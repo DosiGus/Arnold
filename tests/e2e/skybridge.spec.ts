@@ -196,8 +196,20 @@ test("the training card asks for the effort after the last set and Arnold uses t
     .getByRole("heading", { level: 2 })
     .first()
     .innerText();
-  // The first exercise of the session comes with Arnold's warm-up sets.
-  await expect(exercise.getByText(/^Aufwärmen: \d+.* kg × \d+/)).toBeVisible();
+  // The first exercise of the session comes with Arnold's warm-up sets,
+  // whenever Arnold has some for it (none for a bodyweight exercise). Which
+  // session is due depends on what was trained before.
+  const due = (
+    (await callTool(page, "get_workout", {})) as {
+      proposals: {
+        session_name: string;
+        exercises: { warmup?: unknown[] }[];
+      }[];
+    }
+  ).proposals.find((p) => p.session_name === session)!;
+  await expect(exercise.getByText(/^Aufwärmen: \d+.* kg × \d+/)).toHaveCount(
+    due.exercises[0]!.warmup?.length ? 1 : 0,
+  );
   const count = await rows.count();
   for (let i = 0; i < count; i++) {
     // Asked only once the last set is done.
@@ -323,11 +335,13 @@ test("an unusual value and a second training are asked about", async ({
   const next = (await today(page)).proposals.find(
     (p) => p.session_name === shown,
   );
+  // Without confirm_duplicate: on a day the invented history already has
+  // this session, the call is refused and that training is the saved one.
+  // Either way exactly one is stored, so replacing it can be offered.
   await callTool(page, "log_workout", {
     ...savedToday(),
     plan_version_id: next!.plan_version_id,
     session_id: next!.session_id,
-    confirm_duplicate: true,
   });
   await finish.click();
   await expect(app.getByText(/ist für heute schon gespeichert/)).toBeVisible();

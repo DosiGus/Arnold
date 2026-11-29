@@ -421,11 +421,13 @@ export function nextSession(input: PreparedInput): HomeNextSession | null {
         w.status === "completed" &&
         (w.session_id !== null || !!w.session_name_snapshot),
     )
+    // Oldest first, as stored; on a tie the one stored later is the later.
     .sort(
       (a, b) =>
-        compareDate(b.workout_date_local, a.workout_date_local) ||
-        (a.created_at_utc < b.created_at_utc ? 1 : -1),
-    );
+        compareDate(a.workout_date_local, b.workout_date_local) ||
+        (a.created_at_utc < b.created_at_utc ? -1 : 1),
+    )
+    .reverse();
   let index = -1;
   for (const workout of done) {
     index =
