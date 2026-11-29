@@ -469,3 +469,33 @@ describe("a heavy first set and lighter sets after it", () => {
     expect(second.warmup).toBeUndefined();
   });
 });
+
+describe("jumps and throws", () => {
+  it("keeps last time's values instead of stepping up, and has no warm-up ramp", async () => {
+    const r = await logged(["2026-10-20", [benchAt(60, 12, 12, 12), incline]]);
+    const data = await r.store.read();
+    const item = data.planItems.find(
+      (i) => i.plan_item_id === "fixture-item-1",
+    )!;
+    const exercise = data.exercises.find(
+      (e) => e.exercise_id === item.exercise_id,
+    )!;
+    // The same history as strength work would go up a weight step.
+    expect(proposeExercise(data, exercise, item).progression?.decision).toBe(
+      "increase",
+    );
+    const jump = proposeExercise(
+      data,
+      { ...exercise, kind: "plyometric" },
+      { ...item, exercise_role: "main" },
+    );
+    expect(jump.source).toBe("last_time");
+    expect(jump.progression).toBeUndefined();
+    expect(jump.warmup).toBeUndefined();
+    expect(jump.sets.map((s) => [s.reps, s.load_kg])).toEqual([
+      [12, 60],
+      [12, 60],
+      [12, 60],
+    ]);
+  });
+});

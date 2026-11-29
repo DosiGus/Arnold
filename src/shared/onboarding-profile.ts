@@ -661,6 +661,16 @@ export function buildBrief(
       default_load_basis: exercise.default_load_basis,
       default_execution_mode: exercise.default_execution_mode,
       default_implement_count: exercise.default_implement_count,
+      // What it is and what it trains (absent for an unclassified own one).
+      ...(exercise.kind ? { kind: exercise.kind } : {}),
+      ...(exercise.mechanic ? { mechanic: exercise.mechanic } : {}),
+      ...(exercise.level ? { level: exercise.level } : {}),
+      ...(exercise.primary_muscles
+        ? { primary_muscles: exercise.primary_muscles }
+        : {}),
+      ...(exercise.secondary_muscles?.length
+        ? { secondary_muscles: exercise.secondary_muscles }
+        : {}),
     })),
     must_not_invent: [
       "Keine Trainingsgewichte erfinden. target_load_kg nur setzen, wenn der Nutzer das Gewicht genannt hat; sonst weglassen.",
@@ -689,7 +699,7 @@ export function buildBrief(
       constraints: [
         "Den Plan des Nutzers so übernehmen, wie er ist: dieselben Trainingstage, Übungen, Sätze und Wiederholungen. Die Struktur nicht verbessern oder ersetzen.",
         "Fehlt dem Nutzer noch ein Plan im Chat, zuerst darum bitten, ihn als Text einzufügen oder ein Foto davon zu schicken.",
-        "Jede genannte Übung der passenden exercise_id aus exercise_catalog zuordnen. Gibt es keine passende Übung, sie nicht weglassen: in custom_exercises mit key (custom:1, custom:2 …) und name_de so beschreiben, wie der Nutzer sie nennt, und in der Einheit key als exercise_id verwenden. Arnold legt sie als eigene Übung an. Gerät, Muskel und Lastbasis nur angeben, wenn eindeutig.",
+        "Jede genannte Übung der passenden exercise_id aus exercise_catalog zuordnen. Gibt es keine passende Übung, sie nicht weglassen: in custom_exercises mit key (custom:1, custom:2 …) und name_de so beschreiben, wie der Nutzer sie nennt, und in der Einheit key als exercise_id verwenden. Arnold legt sie als eigene Übung an. Dazu immer die trainierten Muskeln (primary_muscles, bei Bedarf secondary_muscles) und die Art (kind) angeben, damit Arnold ihre Sätze mitzählt; Gerät und Lastbasis nur, wenn eindeutig.",
         "Nicht genannte Sätze oder Wiederholungen nicht erfinden: offen lassen und in open_questions nennen; der Nutzer ergänzt sie im Chat.",
         ...shared,
         ...(mobility ? mobilityConstraints(mobility, "own") : []),

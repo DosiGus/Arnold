@@ -112,6 +112,7 @@ import { loadEstimates, withStartLoads } from "./start-loads.js";
 import {
   MUSCLE_GROUPS,
   MUSCLE_GROUP_LABEL,
+  MUSCLE_GROUP_OF,
 } from "../../shared/exercise-starter-catalog.js";
 import {
   checkPlanQuality,
@@ -2031,10 +2032,27 @@ function planQuality(
         target_sets: item.target_sets ?? null,
       })),
     })),
-    catalog: catalog.map((exercise) => ({
-      exercise_id: exercise.exercise_id,
-      primary_muscle: muscleGroupOf(exercise.primary_muscle),
-    })),
+    catalog: catalog.map((exercise) => {
+      const primary = muscleGroupOf(exercise.primary_muscle);
+      return {
+        exercise_id: exercise.exercise_id,
+        primary_muscle: primary,
+        // Every other group the exercise clearly trains counts half.
+        secondary_muscles: [
+          ...new Set(
+            [
+              ...(exercise.primary_muscles ?? []),
+              ...(exercise.secondary_muscles ?? []),
+            ].map((muscle) => MUSCLE_GROUP_OF[muscle]),
+          ),
+        ].filter((group) => group !== primary),
+        isolation:
+          exercise.mechanic === undefined
+            ? null
+            : exercise.mechanic === "isolation",
+        volume: exercise.kind !== "plyometric",
+      };
+    }),
     profile: {
       days_per_week: training.days_per_week,
       session_minutes: training.session_minutes,

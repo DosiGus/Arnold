@@ -375,7 +375,9 @@ describe("rollback script 007 → 6 → 7", () => {
           .rows,
       ).toEqual([{ workout_id: "w1", plan_version_id: null }]);
       await expect(exec(script)).rejects.toThrow(/not applied/);
-      expect(await migrate(url.toString())).toEqual([7, 8, 9, 10, 11, 12, 13, 14]);
+      expect(await migrate(url.toString())).toEqual([
+        7, 8, 9, 10, 11, 12, 13, 14,
+      ]);
       expect(await tables()).toEqual(["plan_adjustments"]);
     } finally {
       await asOwner((c) => c.query(`drop database ${name} with (force)`));

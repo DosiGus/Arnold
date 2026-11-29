@@ -40,6 +40,10 @@ import type {
  * of a plan without roles) gets warm-up sets (src/analytics/warmup.ts). They
  * are shown, never stored.
  *
+ * Jumps and throws (kind `plyometric`) are never stepped up and get no
+ * warm-up ramp: there quality counts, not more repetitions or weight. They
+ * keep last time's values, else the plan's.
+ *
  * In a lighter week (an adjustment for a while marked `lighter`) nothing is
  * stepped up: the weight of the last normal session, repetitions at the
  * bottom of the range, the fewer sets of that week. Sessions trained in a
@@ -267,8 +271,10 @@ export function proposeExercise(
     ...(lighterWeek ? { lighter: true as const } : {}),
   };
   // The exercise the session is built around warms up with a short ramp.
+  const plyometric = exercise.kind === "plyometric";
   const rampUp =
     item !== undefined &&
+    !plyometric &&
     (item.exercise_role === "main" ||
       (item.exercise_role === undefined &&
         item.exercise_order ===
@@ -367,7 +373,7 @@ export function proposeExercise(
     }
     // The first normal session is the last one, so it holds lastSets' values.
     const next =
-      item && options.progression !== false
+      item && options.progression !== false && !plyometric
         ? recommendProgression({
             sessions: comparable,
             load_basis: conventions.load_basis,

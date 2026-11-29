@@ -54,6 +54,11 @@ export interface PlanQualityExercise {
   readonly secondary_muscles?: readonly string[];
   /** True for isolation lifts; null/absent = unknown (counted as a basic lift). */
   readonly isolation?: boolean | null;
+  /**
+   * False for jumps and throws: they take time, but their sets are not
+   * volume for a muscle group. Absent = strength work.
+   */
+  readonly volume?: boolean;
 }
 
 /** A planned strength exercise (structurally a `PlannedExerciseInput`). */
@@ -192,7 +197,7 @@ export function checkPlanQuality(input: PlanQualityInput): PlanQualityResult {
           ? ISOLATION_SET_MINUTES
           : COMPOUND_SET_MINUTES);
       knownSets += count;
-      if (primary === null) continue;
+      if (primary === null || exercise?.volume === false) continue;
       add(primary, count);
       for (const secondary of exercise?.secondary_muscles ?? [])
         add(secondary, count * SECONDARY_SET_WEIGHT);
