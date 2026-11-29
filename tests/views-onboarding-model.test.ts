@@ -9,6 +9,7 @@ import { createFixtureOnboarding } from "../src/server/onboarding/fixture";
 import type { OnboardingState } from "../src/shared/onboarding-contract";
 import { planFixtureDataset } from "../src/server/plan/fixture";
 import {
+  askForArea,
   awaitsChat,
   cardPlanFrom,
   cardProfileOf,
@@ -84,6 +85,37 @@ describe("card taps → service → card", () => {
     expect(view.canCreatePlan).toBe(true);
     expect(view.answered).toBe(view.total);
     expect(view.required.every((r) => r.value !== null)).toBe(true);
+  });
+
+  it("ticks no area by itself and lets every area go off and on", async () => {
+    const { tap, state } = await setup();
+    const fresh = askForArea(
+      cardViewOf(await tap({ path: "arnold_plan" }), "open"),
+    );
+    expect(fresh.profile).toMatchObject({
+      strength: false,
+      run: false,
+      mobility: false,
+      morning: false,
+    });
+    expect(fresh.canCreatePlan).toBe(false);
+    expect(fresh.required.map((r) => r.label)).toEqual([
+      "mindestens ein Bereich",
+    ]);
+    await tap({ run: true });
+    expect(cardProfileOf(state().session.profile).strength).toBe(false);
+    // Strength comes on again after it was off.
+    await tap({ strength: true });
+    expect(cardProfileOf(state().session.profile).strength).toBe(true);
+    await tap({ strength: false });
+    expect(cardProfileOf(state().session.profile).strength).toBe(false);
+    // The last area can be unticked; there is nothing to store then.
+    expect(patchOf(state().session.profile, { run: false })).toBeNull();
+    await tap({ run: false, strength: true });
+    expect(cardProfileOf(state().session.profile)).toMatchObject({
+      strength: true,
+      run: false,
+    });
   });
 
   it("clears answers again and shows what is missing with the card's labels", async () => {

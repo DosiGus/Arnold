@@ -47,6 +47,28 @@ const PLACES_OF_ENVIRONMENT: Record<string, TrainingPlace[]> = {
   mixed: ["gym", "home"],
 };
 
+/** Whether any of the four areas is ticked. */
+export const hasArea = (
+  p: Pick<Profile, "strength" | "run" | "mobility" | "morning">,
+) => p.strength || p.run || p.mobility || p.morning;
+
+/**
+ * Whether anything was said about the training yet. A new setup reads as
+ * "strength only" for stored records, but the card must not tick it for the
+ * user: nothing is chosen until they choose it.
+ */
+const trainingSaid = (t: OnboardingProfile["training"]) =>
+  t.modules !== undefined ||
+  t.primary_goal !== null ||
+  t.experience !== null ||
+  t.strength_background !== undefined ||
+  t.days_per_week !== null ||
+  t.session_minutes !== null ||
+  t.environment !== null ||
+  (t.places?.length ?? 0) > 0 ||
+  t.run !== undefined ||
+  t.mobility?.wants === true;
+
 /** The card's profile from the stored one. */
 export function cardProfileOf(p: OnboardingProfile): Profile {
   const t = p.training;
@@ -70,7 +92,7 @@ export function cardProfileOf(p: OnboardingProfile): Profile {
     ...(t.days_per_week !== null ? { days: t.days_per_week } : {}),
     ...(t.session_minutes !== null ? { minutes: t.session_minutes } : {}),
     ...(places.length ? { places } : {}),
-    strength: modules.strength !== false,
+    strength: trainingSaid(t) && modules.strength !== false,
     run: modules.running,
     mobility:
       modules.mobility_sessions ??
@@ -125,14 +147,18 @@ export function patchOf(
   if (change.days !== undefined) training.days_per_week = change.days;
   if (change.minutes !== undefined) training.session_minutes = change.minutes;
   if (has(change, "places")) training.places = change.places ?? [];
+  // No area at all is not stored (one is needed); the card keeps those taps
+  // until another area is ticked.
   if (
-    has(change, "strength") ||
-    has(change, "run") ||
-    has(change, "mobility") ||
-    has(change, "morning")
+    (has(change, "strength") ||
+      has(change, "run") ||
+      has(change, "mobility") ||
+      has(change, "morning")) &&
+    hasArea(next)
   )
     training.modules = {
-      ...(next.strength ? {} : { strength: false }),
+      // Always said: an omitted value would keep an earlier "no strength".
+      strength: next.strength,
       running: next.run,
       mobility: next.mobility || next.morning,
       morning_routine: next.morning,
@@ -185,6 +211,26 @@ function requiredRows(state: OnboardingState): RequiredRow[] {
       const [key, label] = ROW[field] ?? [field, field];
       return { key, label, value: missing.has(field) ? null : "ok" };
     });
+}
+
+/** Without a ticked area the only open question is which one. */
+export function askForArea<
+  V extends {
+    profile: Profile;
+    required: RequiredRow[];
+    answered: number;
+    total: number;
+    canCreatePlan: boolean;
+  },
+>(view: V): V {
+  if (hasArea(view.profile)) return view;
+  return {
+    ...view,
+    required: [{ key: "area", label: "mindestens ein Bereich", value: null }],
+    answered: 0,
+    total: 1,
+    canCreatePlan: false,
+  };
 }
 
 /* ---------------------------------------------------------------- plan */

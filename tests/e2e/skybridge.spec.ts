@@ -393,6 +393,18 @@ test("the setup starts on a new account", async ({ page }) => {
   await expect(
     app.getByRole("heading", { name: "Erzähl mir von deinem Training" }),
   ).toBeVisible();
+  // Nothing is chosen for the user.
+  const area = app.getByRole("checkbox", {
+    name: "Krafttraining",
+    exact: true,
+  });
+  await expect(area).not.toBeChecked();
+  await expect(area).toBeEnabled();
+  await expect(
+    app.getByText("Es fehlt noch: mindestens ein Bereich"),
+  ).toBeVisible();
+  await shot(page, "setup-no-area");
+  await area.check();
   await expect(app.getByText("1 von 6")).toBeVisible();
   await app.getByRole("radio", { name: "3", exact: true }).click();
   await expect(app.getByText("2 von 6")).toBeVisible();
@@ -658,8 +670,15 @@ test("strength can be deselected; the plan is then runs only", async ({
     name: "Krafttraining",
     exact: true,
   });
-  // One area has to stay.
-  await expect(strength).toBeDisabled();
+  await expect(strength).not.toBeChecked();
+  // The only chosen area can be unticked again, and ticked again.
+  await strength.check();
+  await strength.uncheck();
+  await expect(strength).not.toBeChecked();
+  await expect(
+    app.getByText("Es fehlt noch: mindestens ein Bereich"),
+  ).toBeVisible();
+  await strength.check();
   await app.getByRole("checkbox", { name: "Laufen", exact: true }).check();
   await strength.uncheck();
   await expect(strength).not.toBeChecked();
