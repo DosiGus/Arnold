@@ -17,3 +17,12 @@ body {
   margin: 0;
   padding: 0;
 }
+
+/*
+ * Dark mode: the SDK paints the segment track in the page colour, so a choice
+ * like Geschlecht looks like loose words. The track gets the card tone.
+ */
+[data-theme="dark"] {
+  --segmented-control-background: var(--gray-200);
+  --segmented-control-thumb-background: var(--gray-400);
+}
