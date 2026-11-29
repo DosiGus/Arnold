@@ -347,15 +347,22 @@ export const BodyWeightSchema = z.number().min(30).max(300);
  * exercise ids.
  *
  * The anchors depend on the equipment: per movement the first that fits
- * (`knownLoadAnchors` in onboarding-profile.ts).
+ * (`knownLoadAnchors` in onboarding-profile.ts). Overhead press and deadlift
+ * (since 29.11.2026, asked on the card) come last: they carry over to their
+ * group only when none of the others is named.
  *
  * Older setups stored a bare number, the weight for "8–10" repetitions. It
  * stays readable and counts as 9 repetitions (`knownLoadEntry`).
  */
 export const KNOWN_LOAD_ANCHORS = {
-  push: ["bench-press", "dumbbell-bench-press", "chest-press-machine"],
+  push: [
+    "bench-press",
+    "dumbbell-bench-press",
+    "chest-press-machine",
+    "overhead-press",
+  ],
   pull: ["lat-pulldown", "seated-cable-row", "one-arm-row"],
-  legs: ["squat", "leg-press", "goblet-squat"],
+  legs: ["squat", "leg-press", "goblet-squat", "deadlift"],
 } as const;
 export type KnownLoadGroup = keyof typeof KNOWN_LOAD_ANCHORS;
 export const KNOWN_LOAD_GROUPS = ["push", "pull", "legs"] as const;
@@ -381,6 +388,8 @@ const KNOWN_LOAD_MAX_KG: Record<KnownLoadLift, number> = {
   squat: 500,
   "leg-press": 1000,
   "goblet-squat": 120,
+  "overhead-press": 300,
+  deadlift: 500,
 };
 
 const knownLoad = (maxKg: number) =>
@@ -405,6 +414,17 @@ export const KnownLoadsSchema = z.strictObject(
 );
 export type KnownLoads = z.infer<typeof KnownLoadsSchema>;
 export type KnownLoadEntry = { kg: number; reps: number };
+
+/**
+ * Pull-ups the user can do: extra weight (0 = bodyweight only) and clean
+ * repetitions. Kept apart from `known_loads`, whose weights are the whole
+ * load; here the body is the load and the kilograms come on top.
+ */
+export const KnownPullUpSchema = z.strictObject({
+  added_kg: z.number().min(0).max(150),
+  reps: z.number().int().min(1).max(50),
+});
+export type KnownPullUp = z.infer<typeof KnownPullUpSchema>;
 
 /** One stored answer in the current form; an old bare number counts as 9 reps. */
 export function knownLoadEntry(
@@ -743,6 +763,8 @@ export const TrainingSchema = z.strictObject({
   avoided_exercise_ids: z.array(StarterExerciseIdSchema).max(40).optional(),
   /** Weights the user knows; the start weights of the plan follow them. */
   known_loads: KnownLoadsSchema.optional(),
+  /** Pull-ups the user can do (card, since 29.11.2026). */
+  known_pull_up: KnownPullUpSchema.optional(),
   /**
    * Strength status as the card asks it. When complete it decides
    * `experience` (`experienceOf`); a chat answer may set `experience` alone.
@@ -950,6 +972,7 @@ export const TrainingPatchSchema = z
     preferred_exercise_ids: z.array(StarterExerciseIdSchema).max(40).optional(),
     avoided_exercise_ids: z.array(StarterExerciseIdSchema).max(40).optional(),
     known_loads: KnownLoadsSchema.nullable().optional(),
+    known_pull_up: KnownPullUpSchema.nullable().optional(),
     /** Replaces the stored status; experience follows it once complete. */
     strength_background: StrengthBackgroundSchema.nullable().optional(),
     /** Replaces the stored places; environment follows them. */
