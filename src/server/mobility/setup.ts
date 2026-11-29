@@ -6,6 +6,7 @@
  * the request id like for any other profile write. The answer "no" is stored
  * as well, so the question is never asked again.
  */
+import { createHash } from "node:crypto";
 import type { MobilityPreference } from "../../shared/mobility-contract.js";
 import type { MobilityService } from "./service.js";
 
@@ -27,7 +28,14 @@ export async function recordSetupMobilityProfile(
 ): Promise<void> {
   const response = await mobility.updateProfile(
     {
-      request_id: `setup-mobility-${onboardingSessionId}`,
+      // The answer is part of the id: finishing again with the same answer
+      // repeats the same write, and a setup the user went back into and
+      // finished with another answer writes that answer (a fixed id per
+      // setup made the second finish fail for good).
+      request_id: `setup-mobility-${onboardingSessionId}-${createHash("sha256")
+        .update(JSON.stringify([preference, hasMat ?? null]))
+        .digest("hex")
+        .slice(0, 12)}`,
       preference,
       ...(hasMat === undefined ? {} : { has_mat: hasMat }),
     },

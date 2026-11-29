@@ -10,6 +10,7 @@
 import {
   EFFORT_ANSWERS,
   UNUSUAL_SET_LIMITS,
+  isUnusualSet,
   type SessionProposal,
   type WorkoutContext,
 } from "../../shared/workout-contract.js";
@@ -74,6 +75,14 @@ export function trainingDayOf(proposal: SessionProposal): PlanDay {
           }
         : {}),
       ...(e.set_scheme === "top_backoff" ? { effortAfterFirst: true } : {}),
+      ...(e.set_scheme === "top_backoff" &&
+      e.sets.length > 1 &&
+      e.sets.every((s) => s.load_kg === e.sets[0]!.load_kg)
+        ? {
+            schemeHint:
+              "Erster Satz schwer, die Sätze danach etwa 10 % leichter.",
+          }
+        : {}),
     })),
   };
 }
@@ -306,7 +315,10 @@ export function unusualQuestion(
       if (!r.done || r.stored) continue;
       const kg = number(r.kg);
       const reps = number(r.reps);
-      if (kg !== null && kg > UNUSUAL_SET_LIMITS.load_kg)
+      if (
+        kg !== null &&
+        isUnusualSet({ load_kg: kg, load_basis: e.conventions.load_basis })
+      )
         found.push(`${r.kg.trim()} kg bei ${e.exercise_name}`);
       if (reps !== null && reps > UNUSUAL_SET_LIMITS.reps)
         found.push(`${r.reps.trim()} Wiederholungen bei ${e.exercise_name}`);

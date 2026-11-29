@@ -122,6 +122,11 @@ export type PlanExercise = {
   effort?: string;
   /** Warm-up sets in words, e.g. "40 kg × 5 · 55 kg × 3"; absent without any. */
   warmup?: string;
+  /**
+   * Shown while the lighter sets are not worked out yet (weight unknown or
+   * still the same in every set): what the scheme asks for, in words.
+   */
+  schemeHint?: string;
   /** The effort question belongs to the first set (heavy first set). */
   effortAfterFirst?: boolean;
   /** Primary muscle group (strength only), for the weekly volume overview. */

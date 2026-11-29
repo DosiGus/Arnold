@@ -108,7 +108,8 @@ export type PlanQualityCode =
   | "leg_day_accessory"
   | "hard_run_after_leg_day"
   | "unknown_sets"
-  | "unknown_muscle";
+  | "unknown_muscle"
+  | "session_names_numbered";
 
 export interface PlanQualityFinding {
   readonly code: PlanQualityCode;
@@ -162,6 +163,32 @@ function median(values: readonly number[]): number {
 const REF_MONDAY = "2001-01-08";
 const refDate = (weekday: number, week: 0 | -1) =>
   addDays(REF_MONDAY, weekday - 1 + (week === 0 ? 0 : -7));
+
+/**
+ * Names that are the same once a trailing letter, digit or roman numeral is
+ * taken off ("Ganzkörper A/B/C", "Tag 1/2", "Push II"). The user reads and
+ * says these names every day; a letter tells them nothing.
+ */
+export function numberedNames(names: readonly string[]): string[] {
+  const stem = (name: string) =>
+    name
+      .trim()
+      .toLowerCase()
+      .replace(/(?:^|[\s·:–-]+)(?:[a-h]|\d{1,2}|i{1,3}|iv|v)$/i, "")
+      .trim();
+  const groups = new Map<string, string[]>();
+  for (const name of names) {
+    const key = stem(name);
+    // A name that is nothing but the marker ("A", "1") has no stem at all.
+    groups.set(key, [...(groups.get(key) ?? []), name]);
+  }
+  return [...groups.entries()]
+    .filter(
+      ([key, list]) =>
+        list.length > 1 && list.some((n) => n.trim().toLowerCase() !== key),
+    )
+    .flatMap(([, list]) => list);
+}
 
 /* ----------------------------------------------------------------- check */
 
@@ -333,6 +360,15 @@ export function checkPlanQuality(input: PlanQualityInput): PlanQualityResult {
         session: run.session_name,
       });
   }
+
+  // 7. Session names that differ only by a letter or a number.
+  const numbered = numberedNames(sessions.map((s) => s.session_name));
+  if (numbered.length)
+    findings.push({
+      code: "session_names_numbered",
+      severity: "block",
+      detail: `Die Einheiten ${numbered.map((n) => `„${n}“`).join(", ")} unterscheiden sich nur durch einen Buchstaben oder eine Nummer. Jede Einheit nach ihrem Inhalt benennen, zum Beispiel „Beinfokus“, „Rückenfokus“, „Brustfokus“.`,
+    });
 
   return {
     findings,

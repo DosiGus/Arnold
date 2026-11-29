@@ -31,6 +31,7 @@
  * Onboarding state lives in its own repository, never in the six Arnold tables
  * (`CONFIG.onboarding_storage = BACKEND_ONLY`).
  */
+import { logServerError } from "../tool-log.js";
 import { recoveryFor } from "../../shared/write-recovery.js";
 import type {
   ArnoldDataset,
@@ -1753,10 +1754,11 @@ export class OnboardingService {
         session.onboarding_session_id,
         context,
       );
-    } catch {
+    } catch (error) {
+      logServerError("setup: run profile not stored", error);
       throw new OnboardingError(
         "PLAN_WRITE_UNAVAILABLE",
-        "Dein Plan ist aktiv, aber die Laufangaben konnten noch nicht gespeichert werden. Tippe noch einmal auf „Einrichtung abschließen“.",
+        "Dein Plan ist aktiv, aber die Laufangaben konnten noch nicht gespeichert werden. Bitte gleich noch einmal versuchen.",
         true,
       );
     }
@@ -1795,10 +1797,11 @@ export class OnboardingService {
         context,
         session.profile.training.has_mat ?? undefined,
       );
-    } catch {
+    } catch (error) {
+      logServerError("setup: mobility profile not stored", error);
       throw new OnboardingError(
         "PLAN_WRITE_UNAVAILABLE",
-        "Dein Plan ist aktiv, aber die Mobility-Angaben konnten noch nicht gespeichert werden. Tippe noch einmal auf „Einrichtung abschließen“.",
+        "Dein Plan ist aktiv, aber die Mobility-Angaben konnten noch nicht gespeichert werden. Bitte gleich noch einmal versuchen.",
         true,
       );
     }

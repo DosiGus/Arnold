@@ -47,6 +47,33 @@ export const LogSetSchema = SetMeasurementsSchema.extend({
  * a load above this or more repetitions than this in one set.
  */
 export const UNUSUAL_SET_LIMITS = Object.freeze({ load_kg: 500, reps: 100 });
+/**
+ * The same question asked earlier where the way a weight is counted says
+ * more: 500 kg on a leg press display can be real, 120 kg per dumbbell or
+ * 400 kg on a bar almost never is. Without a known load basis the general
+ * limit applies.
+ */
+export const UNUSUAL_LOAD_BY_BASIS: Readonly<Record<string, number>> =
+  Object.freeze({
+    per_implement: 100,
+    total: 350,
+    added: 150,
+    assistance: 150,
+    machine_display: UNUSUAL_SET_LIMITS.load_kg,
+  });
+/** True for a weight or repetition count that needs the user's yes. */
+export function isUnusualSet(set: {
+  load_kg?: number | null;
+  reps?: number | null;
+  load_basis?: string | null;
+}): boolean {
+  const limit =
+    (set.load_basis ? UNUSUAL_LOAD_BY_BASIS[set.load_basis] : undefined) ??
+    UNUSUAL_SET_LIMITS.load_kg;
+  return (
+    (set.load_kg ?? 0) > limit || (set.reps ?? 0) > UNUSUAL_SET_LIMITS.reps
+  );
+}
 /** Sent only after the user confirmed an unusual value in the chat. */
 const unusual = { confirm_unusual_values: z.literal(true).optional() };
 const correction = {

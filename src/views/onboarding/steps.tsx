@@ -1144,7 +1144,8 @@ export function PlanOverview({
                     </span>
                   </span>
                   <Badge color="secondary" variant="soft" pill>
-                    {d.exercises.length} Übungen
+                    {d.exercises.length}{" "}
+                    {d.exercises.length === 1 ? "Übung" : "Übungen"}
                   </Badge>
                   <ChevronDown
                     className={`size-4 shrink-0 text-secondary transition-transform duration-300 ${open ? "rotate-180" : ""}`}

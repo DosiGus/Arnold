@@ -268,6 +268,9 @@ export function TrainingScreen({
               {e.effort ? ` · ${e.effort}` : ""}
             </span>
           </div>
+          {e.schemeHint && (
+            <p className="m-0 text-sm text-secondary">{e.schemeHint}</p>
+          )}
           {e.warmup && (
             <p className="m-0 text-sm text-secondary">Aufwärmen: {e.warmup}</p>
           )}

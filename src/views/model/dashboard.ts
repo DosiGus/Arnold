@@ -342,7 +342,7 @@ function today(view: ArnoldDashboardView): DashboardToday[] {
       id: next.session_id,
       kind: "strength",
       title: next.session_name,
-      sub: `Nächste Einheit · ${next.exercise_count} Übungen`,
+      sub: `Nächste Einheit · ${next.exercise_count} ${next.exercise_count === 1 ? "Übung" : "Übungen"}`,
       state: "next",
     });
   for (const s of day?.done.filter((x) => x.kind === "run") ?? [])
@@ -436,7 +436,7 @@ export function dashboardModel(view: ArnoldDashboardView): DashboardData {
     next: next
       ? {
           name: next.session_name,
-          sub: `${next.exercise_count} Übungen`,
+          sub: `${next.exercise_count} ${next.exercise_count === 1 ? "Übung" : "Übungen"}`,
           sessionId: next.session_id,
         }
       : null,

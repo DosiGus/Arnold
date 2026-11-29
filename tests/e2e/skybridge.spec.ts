@@ -651,17 +651,19 @@ test("every setup step leads back until the setup is finished", async ({
   await write("submit_onboarding_plan_proposal", {
     name: "Ganzkörper",
     origin: "ai_proposal",
-    sessions: ["A", "B", "C"].map((session_name, i) => ({
-      session_name,
-      exercises: [
-        {
-          exercise_id: brief.exercise_catalog[i]!.exercise_id,
-          target_sets: 3,
-          rep_min: 8,
-          rep_max: 12,
-        },
-      ],
-    })),
+    sessions: ["Beinfokus", "Rückenfokus", "Brustfokus"].map(
+      (session_name, i) => ({
+        session_name,
+        exercises: [
+          {
+            exercise_id: brief.exercise_catalog[i]!.exercise_id,
+            target_sets: 3,
+            rep_min: 8,
+            rep_max: 12,
+          },
+        ],
+      }),
+    ),
   });
 
   const { app, errors } = await open(page, NEW, "?tool=show_arnold_onboarding");

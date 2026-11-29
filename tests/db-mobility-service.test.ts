@@ -527,7 +527,15 @@ async function confirmPlan(subject: string, claim: Record<string, unknown>) {
       origin: "manual",
       sessions: ["bench-press", "lat-pulldown", "squat"].map(
         (exercise_id, i) => ({
-          session_name: `Einheit ${i + 1}`,
+          session_name: [
+            "Beinfokus",
+            "Rückenfokus",
+            "Brustfokus",
+            "Schulterfokus",
+            "Armfokus",
+            "Rumpffokus",
+            "Pofokus",
+          ][i]!,
           exercises: [{ exercise_id, target_sets: 3, rep_min: 8, rep_max: 12 }],
         }),
       ),
