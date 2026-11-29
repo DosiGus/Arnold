@@ -66,7 +66,7 @@ function Area({
 }: {
   label: string;
   checked: boolean;
-  /** Always on (strength is part of every Arnold plan). */
+  /** The only chosen area: one has to stay. */
   locked?: boolean;
   open: boolean;
   done: boolean;
@@ -289,6 +289,8 @@ export function ProfileStep({
 }: Props & { onCreate: () => void }) {
   const p = view.profile;
   const [openArea, setOpenArea] = useState<string | null>(null);
+  const last =
+    [p.strength, p.run, p.mobility, p.morning].filter(Boolean).length === 1;
   const missing = view.required
     .filter((r) => r.value === null)
     .map((r) => r.label);
@@ -372,8 +374,8 @@ export function ProfileStep({
               <div className="flex flex-col gap-2.5">
                 <Area
                   label="Krafttraining"
-                  checked
-                  locked
+                  checked={p.strength}
+                  locked={p.strength && last}
                   open={openArea === "strength"}
                   done={
                     rowAnswered(view, "goal") &&
@@ -411,6 +413,7 @@ export function ProfileStep({
                 <Area
                   label="Laufen"
                   checked={p.run}
+                  locked={p.run && last}
                   open={openArea === "run"}
                   done={
                     rowAnswered(view, "runGoal") &&
@@ -447,6 +450,7 @@ export function ProfileStep({
                 <Area
                   label="Mobility"
                   checked={p.mobility}
+                  locked={p.mobility && last}
                   open={openArea === "mobility"}
                   done={
                     rowAnswered(view, "mobilityFocus") &&
@@ -476,14 +480,16 @@ export function ProfileStep({
                       }))}
                     />
                   </Ask>
-                  <Ask title="Wann soll Mobility stattfinden?">
-                    <Choice
-                      label="Mobility: wann"
-                      value={p.placement}
-                      onChange={(placement) => update({ placement })}
-                      options={PLACEMENTS}
-                    />
-                  </Ask>
+                  {p.strength && (
+                    <Ask title="Wann soll Mobility stattfinden?">
+                      <Choice
+                        label="Mobility: wann"
+                        value={p.placement}
+                        onChange={(placement) => update({ placement })}
+                        options={PLACEMENTS}
+                      />
+                    </Ask>
+                  )}
                   <Ask title="Dein Alltag" done={rowAnswered(view, "job")}>
                     <Choice
                       label="Alltag"
@@ -500,6 +506,7 @@ export function ProfileStep({
                 <Area
                   label="Morgenroutine"
                   checked={p.morning}
+                  locked={p.morning && last}
                   open={openArea === "morning"}
                   done={rowAnswered(view, "morningMinutes")}
                   onChange={(morning) => {
@@ -532,58 +539,62 @@ export function ProfileStep({
               </div>
             </Section>
 
-            <Section
-              title="Trainingstage pro Woche"
-              answered={rowAnswered(view, "days")}
-            >
-              <SegmentedControl
-                aria-label="Tage pro Woche"
-                block
-                pill
-                value={p.days ? String(p.days) : ""}
-                onChange={(d) => update({ days: Number(d) })}
-              >
-                {[1, 2, 3, 4, 5, 6, 7].map((d) => (
-                  <SegmentedControl.Option key={d} value={String(d)}>
-                    {d}
-                  </SegmentedControl.Option>
-                ))}
-              </SegmentedControl>
-            </Section>
+            {p.strength && (
+              <>
+                <Section
+                  title="Trainingstage pro Woche"
+                  answered={rowAnswered(view, "days")}
+                >
+                  <SegmentedControl
+                    aria-label="Tage pro Woche"
+                    block
+                    pill
+                    value={p.days ? String(p.days) : ""}
+                    onChange={(d) => update({ days: Number(d) })}
+                  >
+                    {[1, 2, 3, 4, 5, 6, 7].map((d) => (
+                      <SegmentedControl.Option key={d} value={String(d)}>
+                        {d}
+                      </SegmentedControl.Option>
+                    ))}
+                  </SegmentedControl>
+                </Section>
 
-            <Section
-              title="Minuten pro Training"
-              answered={rowAnswered(view, "minutes")}
-            >
-              <SegmentedControl
-                aria-label="Minuten pro Training"
-                block
-                pill
-                value={p.minutes ? String(p.minutes) : ""}
-                onChange={(m) => update({ minutes: Number(m) })}
-              >
-                {[30, 60, 90, 120].map((m) => (
-                  <SegmentedControl.Option key={m} value={String(m)}>
-                    {m}
-                  </SegmentedControl.Option>
-                ))}
-              </SegmentedControl>
-            </Section>
+                <Section
+                  title="Minuten pro Training"
+                  answered={rowAnswered(view, "minutes")}
+                >
+                  <SegmentedControl
+                    aria-label="Minuten pro Training"
+                    block
+                    pill
+                    value={p.minutes ? String(p.minutes) : ""}
+                    onChange={(m) => update({ minutes: Number(m) })}
+                  >
+                    {[30, 60, 90, 120].map((m) => (
+                      <SegmentedControl.Option key={m} value={String(m)}>
+                        {m}
+                      </SegmentedControl.Option>
+                    ))}
+                  </SegmentedControl>
+                </Section>
 
-            <Section
-              title="Wo trainierst du?"
-              answered={rowAnswered(view, "places")}
-            >
-              <MultiSegmented
-                label="Ort"
-                value={p.places}
-                onChange={(places) => update({ places })}
-                options={PLACES.map((pl) => ({
-                  value: pl,
-                  label: PLACE_LABEL[pl],
-                }))}
-              />
-            </Section>
+                <Section
+                  title="Wo trainierst du?"
+                  answered={rowAnswered(view, "places")}
+                >
+                  <MultiSegmented
+                    label="Ort"
+                    value={p.places}
+                    onChange={(places) => update({ places })}
+                    options={PLACES.map((pl) => ({
+                      value: pl,
+                      label: PLACE_LABEL[pl],
+                    }))}
+                  />
+                </Section>
+              </>
+            )}
 
             <Section title="Wünsche oder Schonbereiche" hint="Freiwillig.">
               <Textarea
@@ -656,7 +667,9 @@ const setsOf = (plan: Plan): [string, number][] =>
 function VolumeChart({ plan }: { plan: Plan }) {
   const rows = setsOf(plan);
   const [open, setOpen] = useState(false);
-  if (!rows.length) return null;
+  // Without strength sessions there are no sets to count.
+  if (!rows.length || !plan.days.some((d) => d.kind === "strength"))
+    return null;
   // The bar is scaled to 20 sets: the upper end of the usual weekly range.
   const scale = Math.max(20, ...rows.map(([, n]) => n));
   // Rows are 20px high with a 10px gap. Closed: two rows in full and the
@@ -1091,15 +1104,21 @@ export function PlanOverview({
 }) {
   const [openId, setOpenId] = useState<string | null>(null);
   const exercises = plan.days.reduce((n, d) => n + d.exercises.length, 0);
+  // Split and exercise count describe strength sessions.
+  const strength = plan.days.some((d) => d.kind === "strength");
   return (
     <div className="flex flex-col gap-5">
-      <div className="grid grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1fr)] gap-2">
-        <Tile label="Aufbau" value={plan.split.replace(" / ", " /\u200b ")} />
+      <div
+        className={`grid gap-2 ${strength ? "grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1fr)]" : "grid-cols-1"}`}
+      >
+        {strength && (
+          <Tile label="Aufbau" value={plan.split.replace(" / ", " /\u200b ")} />
+        )}
         <Tile
           label="Einheiten pro Woche"
           value={String(plan.days.filter((d) => d.kind !== "morning").length)}
         />
-        <Tile label="Übungen gesamt" value={String(exercises)} />
+        {strength && <Tile label="Übungen gesamt" value={String(exercises)} />}
       </div>
 
       <VolumeChart plan={plan} />
@@ -1226,6 +1245,7 @@ export function PlanStep({
   onAsk?: (sentence: string) => void;
 }) {
   const plan = view.plan!;
+  const strength = view.profile.strength;
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-col gap-3">
@@ -1240,21 +1260,34 @@ export function PlanStep({
           <p className="m-0 text-sm">
             <span className="font-medium">Etwas ändern?</span>{" "}
             <span className="text-secondary">
-              Sag es einfach per Sprache in ChatGPT, zum Beispiel „Tausche
-              Kniebeuge gegen Beinpresse“. Arnold übernimmt es. Tippen geht
-              auch.
+              Sag es einfach per Sprache in ChatGPT, zum Beispiel{" "}
+              {strength
+                ? "„Tausche Kniebeuge gegen Beinpresse“"
+                : "„Leg die Einheit auf Dienstag“"}
+              . Arnold übernimmt es. Tippen geht auch.
             </span>
           </p>
         </div>
       </div>
 
-      <PlanOverview plan={plan} profile={view.profile} onAsk={onAsk} />
+      {/* Without strength the proposal starts empty; ChatGPT fills it. */}
+      {plan.days.length ? (
+        <PlanOverview plan={plan} profile={view.profile} onAsk={onAsk} />
+      ) : (
+        <Alert
+          color="info"
+          variant="soft"
+          title="Dein Plan wird noch ergänzt"
+          description="Die Einheiten erscheinen hier, sobald ChatGPT sie eingetragen hat."
+        />
+      )}
 
       <div className="flex flex-col gap-2">
         <Button
           color="primary"
           size="lg"
           block
+          disabled={!plan.days.length}
           loading={busy === "confirm"}
           onClick={onConfirm}
         >
@@ -1268,10 +1301,12 @@ export function PlanStep({
             Angaben ändern
           </Button>
         </div>
-        <p className="m-0 text-center text-sm text-secondary">
-          Gewichte mit ≈ sind vorsichtige Schätzungen. Nach dem ersten Training
-          zählen deine echten Werte.
-        </p>
+        {strength && (
+          <p className="m-0 text-center text-sm text-secondary">
+            Gewichte mit ≈ sind vorsichtige Schätzungen. Nach dem ersten
+            Training zählen deine echten Werte.
+          </p>
+        )}
       </div>
     </div>
   );

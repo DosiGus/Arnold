@@ -46,8 +46,6 @@ const message = (e: unknown) =>
 export function useSetup(
   initial: OnboardingState,
   sendFollowUp: (sentence: string) => unknown,
-  /** Also read the state while the user is asked to send another plan. */
-  watching: (state: OnboardingState) => boolean = () => false,
 ) {
   const [state, setState] = useState(initial);
   const confirmed = useRef(initial);
@@ -155,7 +153,8 @@ export function useSetup(
   // While the plan comes from the chat (built by ChatGPT, or the user's own
   // plan being sent there), read the state until it is there.
   const building = isBuilding(state);
-  const another = watching(state);
+  // Set by the card while it expects the plan to change from the chat.
+  const [another, watch] = useState(false);
   const waiting = awaitsChat(state) || another;
   const { call: read } = readTool;
   useEffect(() => {
@@ -184,6 +183,7 @@ export function useSetup(
   }, [state, wearable, local]);
 
   return {
+    watch,
     view,
     state,
     error,

@@ -453,7 +453,12 @@ export function validateProjection(
   const activeRuns = (version.run_sessions ?? []).filter(
     (session) => session.status === "active",
   );
-  if (!sessions.length && !activeRuns.length)
+  // So is a plan of mobility only.
+  const activeOther =
+    activeRuns.length +
+    (version.mobility_sessions ?? []).filter((s) => s.status === "active")
+      .length;
+  if (!sessions.length && !activeOther)
     found.push(
       issue("error", {
         code: "NO_SESSION",
@@ -461,7 +466,7 @@ export function validateProjection(
           "Der Plan enthält keine Trainingseinheit. Ein aktivierbarer Plan braucht mindestens eine Einheit.",
       }),
     );
-  else if (!activeSessions.length && !activeRuns.length)
+  else if (!activeSessions.length && !activeOther)
     found.push(
       issue("error", {
         code: "NO_ACTIVE_EXERCISE",

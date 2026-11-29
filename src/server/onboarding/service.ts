@@ -92,6 +92,7 @@ import {
   validateProposalAgainstProfile,
   runSetupState,
   wantsRunning,
+  wantsStrength,
   openQuestions,
 } from "./profile.js";
 import {
@@ -1293,10 +1294,11 @@ export class OnboardingService {
             name: input.name,
             origin: input.origin === "manual" ? "manual" : "ai_proposal",
             ...(input.split_key ? { split_key: input.split_key } : {}),
-            ...(training.days_per_week !== null
+            // Answers kept from a deselected strength part do not count.
+            ...(wantsStrength(training) && training.days_per_week !== null
               ? { days_per_week: training.days_per_week }
               : {}),
-            ...(training.primary_goal !== null
+            ...(wantsStrength(training) && training.primary_goal !== null
               ? { goal_key: training.primary_goal }
               : {}),
             // Weights the chat was not told are Arnold's estimate, so the
@@ -2048,6 +2050,7 @@ function planQuality(
   const training = profile.training;
   if (
     profile.path !== "arnold_plan" ||
+    !wantsStrength(training) ||
     training.days_per_week === null ||
     training.session_minutes === null
   )

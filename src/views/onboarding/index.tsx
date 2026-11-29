@@ -59,13 +59,7 @@ export default function Onboarding() {
 
 function Flow({ initial }: { initial: OnboardingState }) {
   const sendFollowUp = useSendFollowUpMessage();
-  // Set below: the user may be about to send their own plan again.
-  const sendingAnother = useRef(false);
-  const s = useSetup(
-    initial,
-    (t) => sendFollowUp(t),
-    () => sendingAnother.current,
-  );
+  const s = useSetup(initial, (t) => sendFollowUp(t));
   const [screen, setScreen] = useState<"setup" | Screen>("setup");
   // "Angaben ändern" while a plan is under review: the answers are shown
   // again; the stored status stays until a new plan is asked for.
@@ -90,7 +84,24 @@ function Flow({ initial }: { initial: OnboardingState }) {
   const own = view.profile.path === "own_plan" && phase === "profile";
   const key =
     s.building && !editing && !onStart ? "building" : own ? "own" : phase;
-  sendingAnother.current = own && view.phase === "plan";
+  // Without strength, runs and mobility arrive after the proposal.
+  const missingKinds =
+    view.phase === "plan" &&
+    !view.profile.strength &&
+    (
+      [
+        ["run", view.profile.run],
+        ["mobility", view.profile.mobility],
+        ["morning", view.profile.morning],
+      ] as const
+    ).some(
+      ([kind, chosen]) =>
+        chosen && !view.plan?.days.some((d) => d.kind === kind),
+    );
+  // The user may send their own plan again, or ChatGPT is still adding.
+  const expecting = (own && view.phase === "plan") || missingKinds;
+  const { watch } = s;
+  useEffect(() => watch(expecting), [watch, expecting]);
 
   // A new or changed proposal is shown wherever the user stepped back to.
   const planKey = s.state.plan

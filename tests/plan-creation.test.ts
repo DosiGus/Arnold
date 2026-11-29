@@ -119,14 +119,19 @@ describe("creating a training plan", () => {
     expect((await h.dataset()).plans).toHaveLength(0);
   });
 
-  it("rejects a plan with no session at all", async () => {
+  it("stores an empty draft, which cannot be activated", async () => {
+    // A plan of runs and mobility only starts empty and is filled by edits.
     const h = harness("empty");
-    const error = await h.fails("create_training_plan", {
+    const created = await h.ok("create_training_plan", {
       request_id: "r1",
       name: "Leer",
       sessions: [],
     });
-    expect(error.code).toBe("VALIDATION_ERROR");
+    const validation = await h.plans.validate({
+      plan_version_id: created.plan!.version.plan_version_id,
+    });
+    expect(validation.activatable).toBe(false);
+    expect(validation.errors.map((e) => e.code)).toContain("NO_SESSION");
   });
 
   it("rejects a session without exercises, because it cannot be stored", async () => {

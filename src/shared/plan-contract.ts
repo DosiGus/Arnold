@@ -599,7 +599,11 @@ export const PlanWriteInputs = {
     split_key: z.string().min(1).max(60).optional(),
     goal_key: z.string().min(1).max(60).optional(),
     days_per_week: positiveInt.max(7).optional(),
-    sessions: z.array(TrainingSessionInputSchema).min(1).max(30),
+    /**
+     * Empty for a plan of runs and mobility only: they are added to the draft
+     * afterwards, and an empty draft cannot be activated.
+     */
+    sessions: z.array(TrainingSessionInputSchema).max(30),
     /** Where the structure came from. A proposal is never activated by itself. */
     origin: z.enum(["manual", "ai_proposal", "imported", "clone"]).optional(),
     /** Continue an existing routine instead of starting a new family. */

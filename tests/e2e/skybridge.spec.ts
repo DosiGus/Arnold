@@ -14,13 +14,12 @@ import { berlinToday } from "../fixtures/berlin-today";
 let DEMO = "";
 let NEW = "";
 let PLAN = "";
+let RUNS = "";
 test.beforeEach(({}, info) => {
   const port = info.project.name === "webkit" ? 8860 : 8850;
-  [DEMO, NEW, PLAN] = [0, 1, 2].map((n) => `http://127.0.0.1:${port + n}`) as [
-    string,
-    string,
-    string,
-  ];
+  [DEMO, NEW, PLAN, RUNS] = [0, 1, 2, 3].map(
+    (n) => `http://127.0.0.1:${port + n}`,
+  ) as [string, string, string, string];
 });
 const SHOTS = resolve("test-results/skybridge");
 mkdirSync(SHOTS, { recursive: true });
@@ -643,5 +642,102 @@ test("every setup step leads back until the setup is finished", async ({
     app.getByRole("heading", { name: "Du bist startklar" }),
   ).toBeVisible();
   await expect(back).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test("strength can be deselected; the plan is then runs only", async ({
+  page,
+}) => {
+  const { app, errors } = await open(
+    page,
+    RUNS,
+    "?tool=show_arnold_onboarding",
+  );
+  await app.getByRole("button", { name: /Plan mit Arnold/ }).click();
+  const strength = app.getByRole("checkbox", {
+    name: "Krafttraining",
+    exact: true,
+  });
+  // One area has to stay.
+  await expect(strength).toBeDisabled();
+  await app.getByRole("checkbox", { name: "Laufen", exact: true }).check();
+  await strength.uncheck();
+  await expect(strength).not.toBeChecked();
+  // The questions about strength sessions are gone.
+  await expect(
+    app.getByRole("heading", { name: "Trainingstage pro Woche" }),
+  ).toHaveCount(0);
+  await app
+    .getByRole("group", { name: "Hauptziel Laufen" })
+    .getByRole("button", { name: "Fit bleiben" })
+    .click();
+  await shot(page, "setup-no-strength");
+
+  const state = () =>
+    callTool(page, "get_onboarding_state") as Promise<unknown> as Promise<{
+      session: { profile: { training: { modules?: unknown } } };
+      plan: { plan_version_id: string; row_revision: number } | null;
+    }>;
+  const write = async (name: string, args: Record<string, unknown>) => {
+    const res = (await callTool(page, name, {
+      request_id: crypto.randomUUID(),
+      ...args,
+    })) as { ok?: boolean; error?: { message: string } } | undefined;
+    expect(res, name).toBeDefined();
+    expect(res?.error?.message, name).toBeUndefined();
+  };
+  await expect
+    .poll(async () => (await state()).session.profile.training.modules)
+    .toMatchObject({ strength: false, running: true });
+  await write("update_onboarding_profile", {
+    profile: {
+      training: {
+        run: {
+          aims: ["fitness"],
+          background: { recent: "gt10", years: "1to3" },
+        },
+      },
+    },
+  });
+  await write("request_onboarding_plan", {});
+  const brief = (await callTool(page, "get_onboarding_brief", {})) as {
+    goal: unknown;
+    task: string;
+  };
+  expect(brief.goal).toBeNull();
+  expect(brief.task).toContain("sessions: []");
+  await write("submit_onboarding_plan_proposal", {
+    name: "Laufplan",
+    origin: "ai_proposal",
+    sessions: [],
+  });
+
+  await open(page, RUNS, "?tool=show_arnold_onboarding");
+  const confirm = app.getByRole("button", { name: "Plan bestätigen" });
+  await expect(app.getByText("Dein Plan wird noch ergänzt")).toBeVisible();
+  await expect(confirm).toBeDisabled();
+  const draft = (await state()).plan!;
+  await write("update_plan_draft", {
+    plan_version_id: draft.plan_version_id,
+    expected_row_revision: draft.row_revision,
+    edits: [
+      { type: "add_run_session", session_name: "Locker", run_type: "base" },
+    ],
+  });
+  // The open card picks the run up by itself.
+  await expect(confirm).toBeEnabled({ timeout: 10_000 });
+  await shot(page, "setup-runs-plan");
+  await confirm.click();
+  await app
+    .getByRole("button", { name: /Ohne Uhr weiter|Später einrichten/ })
+    .click();
+  await expect(
+    app.getByRole("heading", { name: "Du bist startklar" }),
+  ).toBeVisible();
+  await app.getByRole("button", { name: "Dashboard" }).click();
+  await expect(
+    app.getByRole("button", { name: "Laufwoche planen" }),
+  ).toBeVisible();
+  await shot(page, "dashboard-runs-only");
   expect(errors).toEqual([]);
 });

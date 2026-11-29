@@ -1004,7 +1004,7 @@ describe("validation", () => {
     );
   });
 
-  it("does not make a mobility-only plan activatable", async () => {
+  it("accepts a mobility-only plan", async () => {
     const h = harness("empty");
     const created = await h.ok("create_training_plan", {
       request_id: "mo-1",
@@ -1031,8 +1031,8 @@ describe("validation", () => {
     const validation = await h.plans.validate({
       plan_version_id: removed.plan_version_id,
     });
-    expect(validation.valid).toBe(false);
-    expect(validation.errors.map((e) => e.code)).toContain("NO_SESSION");
+    expect(validation.errors).toEqual([]);
+    expect(validation.activatable).toBe(true);
   });
 });
 

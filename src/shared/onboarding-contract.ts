@@ -441,14 +441,16 @@ export type OnboardingCard = z.infer<typeof OnboardingCardSchema>;
 /* ------------------------------------------------------------------ modules */
 
 /**
- * What the user trains besides strength (D-01). Strength is always part of
- * Arnold and has no switch; the morning routine is part of mobility.
+ * What the user trains. Every area is the user's choice, at least one; the
+ * morning routine is part of mobility.
  *
  * Absent in setups from before Onboarding 2.0: then the modules follow from
  * the answers (`modulesOf`), so no stored record needs rewriting.
  */
 export const OnboardingModulesSchema = z
   .strictObject({
+    /** Absent means yes: strength is only missing when deselected. */
+    strength: z.boolean().optional(),
     running: z.boolean(),
     mobility: z.boolean(),
     morning_routine: z.boolean(),
@@ -460,6 +462,11 @@ export const OnboardingModulesSchema = z
      */
     mobility_sessions: z.boolean().optional(),
   })
+  .refine(
+    (modules) =>
+      modules.strength !== false || modules.running || modules.mobility,
+    "Mindestens ein Bereich muss gewählt sein.",
+  )
   .refine(
     (modules) => modules.mobility || !modules.morning_routine,
     "Die Morgenroutine gehört zu Mobility.",
@@ -622,13 +629,18 @@ export function cardMobility(
   const modules = training.modules;
   if (!modules) return null;
   const focus = training.mobility_focus ?? [];
+  // Without strength there is nothing to put the sessions after.
+  const placement =
+    modules.strength === false
+      ? "own_days"
+      : (training.mobility_placement ?? "arnold_decides");
   const sessions =
     modules.mobility_sessions && focus.length
       ? {
-          placement: training.mobility_placement ?? "arnold_decides",
+          placement,
           per_week: CARD_MOBILITY_DEFAULTS.per_week,
           minutes:
-            training.mobility_placement === "own_days"
+            placement === "own_days"
               ? CARD_MOBILITY_DEFAULTS.own_days_minutes
               : CARD_MOBILITY_DEFAULTS.after_strength_minutes,
         }
@@ -878,7 +890,7 @@ export function modulesOf(training: Training): OnboardingModules {
 
 /**
  * The required answers for a path and the chosen modules, in asking order.
- * Strength always counts; running and mobility add their own (D-01).
+ * Each chosen area brings its own.
  */
 export function requiredFieldsFor(
   path: OnboardingPath | null,
@@ -886,9 +898,10 @@ export function requiredFieldsFor(
 ): RequiredProfileField[] {
   if (path === null) return ["path"];
   if (path === "own_plan") return [];
-  const fields: RequiredProfileField[] = TRAINING_REQUIRED_FIELDS.map(
-    (field) => `training.${field}` as const,
-  );
+  const fields: RequiredProfileField[] =
+    modules.strength === false
+      ? []
+      : TRAINING_REQUIRED_FIELDS.map((field) => `training.${field}` as const);
   if (modules.running) fields.push(...RUN_REQUIRED_FIELDS);
   if (modules.mobility_sessions !== undefined) {
     // The setup card asks sessions and morning routine as two areas: each
@@ -1602,7 +1615,8 @@ export const OnboardingToolInputs = {
     name: label,
     origin: PlanProposalOriginSchema,
     split_key: z.string().min(1).max(60).optional(),
-    sessions: z.array(TrainingSessionInputSchema).min(1).max(14),
+    /** Empty only without strength: runs and mobility are added after. */
+    sessions: z.array(TrainingSessionInputSchema).max(14),
     /** Open points the proposal knowingly leaves unresolved. Shown, not hidden. */
     open_questions: z.array(freeText).max(10).optional(),
     /** Exercises outside the catalog, referenced by key in `sessions` (B11). */

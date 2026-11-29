@@ -70,8 +70,7 @@ export function cardProfileOf(p: OnboardingProfile): Profile {
     ...(t.days_per_week !== null ? { days: t.days_per_week } : {}),
     ...(t.session_minutes !== null ? { minutes: t.session_minutes } : {}),
     ...(places.length ? { places } : {}),
-    // Strength is always part of Arnold.
-    strength: true,
+    strength: modules.strength !== false,
     run: modules.running,
     mobility:
       modules.mobility_sessions ??
@@ -126,8 +125,14 @@ export function patchOf(
   if (change.days !== undefined) training.days_per_week = change.days;
   if (change.minutes !== undefined) training.session_minutes = change.minutes;
   if (has(change, "places")) training.places = change.places ?? [];
-  if (has(change, "run") || has(change, "mobility") || has(change, "morning"))
+  if (
+    has(change, "strength") ||
+    has(change, "run") ||
+    has(change, "mobility") ||
+    has(change, "morning")
+  )
     training.modules = {
+      ...(next.strength ? {} : { strength: false }),
       running: next.run,
       mobility: next.mobility || next.morning,
       morning_routine: next.morning,
