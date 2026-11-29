@@ -469,12 +469,30 @@ export function ProfileStep({
                   </Ask>
                   {p.strength && (
                     <Ask title="Wann soll Mobility stattfinden?">
-                      <Choice
-                        label="Mobility: wann"
-                        value={p.placement}
-                        onChange={(placement) => update({ placement })}
-                        options={PLACEMENTS}
-                      />
+                      <div
+                        role="group"
+                        aria-label="Mobility: wann"
+                        className="flex flex-col items-start gap-3"
+                      >
+                        {PLACEMENTS.map((o) => (
+                          <Checkbox
+                            key={o.value}
+                            label={o.label}
+                            checked={!!p.placements?.includes(o.value)}
+                            onCheckedChange={(on) =>
+                              update({
+                                placements: PLACEMENTS.map(
+                                  (x) => x.value,
+                                ).filter((x) =>
+                                  x === o.value
+                                    ? on
+                                    : p.placements?.includes(x),
+                                ),
+                              })
+                            }
+                          />
+                        ))}
+                      </div>
                     </Ask>
                   )}
                   <Ask title="Dein Alltag" done={rowAnswered(view, "job")}>

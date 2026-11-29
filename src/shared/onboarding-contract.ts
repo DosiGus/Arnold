@@ -601,8 +601,15 @@ export const stiffAreasOf = (
   focus: readonly MobilityFocus[],
 ): MobilityArea[] => [...new Set(focus.flatMap((f) => FOCUS_AREAS[f]))];
 
-/** "An eigenen Tagen" or "An Trainingstagen mit einplanen" (Kevin, 26.11.2026). */
-export const CARD_MOBILITY_PLACEMENTS = ["own_days", "after_strength"] as const;
+/**
+ * "An eigenen Tagen", "An Trainingstagen mit einplanen" (Kevin, 26.11.2026) or
+ * both ticked: arnold_decides (Kevin, 29.11.2026: two checkboxes).
+ */
+export const CARD_MOBILITY_PLACEMENTS = [
+  "own_days",
+  "after_strength",
+  "arnold_decides",
+] as const;
 export const CardMobilityPlacementSchema = z.enum(CARD_MOBILITY_PLACEMENTS);
 export type CardMobilityPlacement = z.infer<typeof CardMobilityPlacementSchema>;
 

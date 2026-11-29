@@ -26,6 +26,7 @@ import { requiredFieldsOf } from "../../shared/onboarding-profile.js";
 import type { TrainingPlanVersion } from "../../shared/plan-contract.js";
 import {
   GOALS,
+  PLACEMENTS,
   type Goal,
   type OnboardingView,
   type Phase,
@@ -101,7 +102,14 @@ export function cardProfileOf(p: OnboardingProfile): Profile {
     ...(t.run?.aims?.length ? { runGoals: t.run.aims } : {}),
     ...(t.run?.background ? { runStand: t.run.background } : {}),
     ...(t.mobility_focus?.length ? { mobilityFocus: t.mobility_focus } : {}),
-    ...(t.mobility_placement ? { placement: t.mobility_placement } : {}),
+    ...(t.mobility_placement
+      ? {
+          placements:
+            t.mobility_placement === "arnold_decides"
+              ? PLACEMENTS.map((o) => o.value)
+              : [t.mobility_placement],
+        }
+      : {}),
     ...(t.morning_minutes
       ? { morningMinutes: t.morning_minutes }
       : mobilityWanted?.morning
@@ -174,8 +182,10 @@ export function patchOf(
   }
   if (has(change, "mobilityFocus"))
     training.mobility_focus = change.mobilityFocus ?? [];
-  if (has(change, "placement"))
-    training.mobility_placement = change.placement ?? null;
+  if (has(change, "placements")) {
+    const [first, second] = change.placements ?? [];
+    training.mobility_placement = second ? "arnold_decides" : (first ?? null);
+  }
   if (has(change, "morningMinutes"))
     training.morning_minutes = (change.morningMinutes ?? null) as never;
   if (has(change, "job")) training.job = change.job ?? null;

@@ -55,7 +55,7 @@ describe("card taps → service → card", () => {
     });
     await tap({
       mobilityFocus: ["lower_back"],
-      placement: "own_days",
+      placements: ["own_days"],
       job: "moving",
     });
     const s = await tap({ morningMinutes: 5, notes: "  Knie schonen " });
@@ -75,7 +75,7 @@ describe("card taps → service → card", () => {
       morning: true,
       runGoals: ["longer"],
       mobilityFocus: ["lower_back"],
-      placement: "own_days",
+      placements: ["own_days"],
       job: "moving",
       morningMinutes: 5,
       notes: "Knie schonen",
@@ -85,6 +85,21 @@ describe("card taps → service → card", () => {
     expect(view.canCreatePlan).toBe(true);
     expect(view.answered).toBe(view.total);
     expect(view.required.every((r) => r.value !== null)).toBe(true);
+  });
+
+  it("takes both mobility days at once and none again", async () => {
+    const { tap, state } = await setup();
+    await tap({ path: "arnold_plan" });
+    await tap({ strength: true, mobility: true });
+    const stored = () => state().session.profile.training.mobility_placement;
+    const card = () => cardProfileOf(state().session.profile).placements;
+    await tap({ placements: ["own_days", "after_strength"] });
+    expect(stored()).toBe("arnold_decides");
+    expect(card()).toEqual(["own_days", "after_strength"]);
+    await tap({ placements: ["after_strength"] });
+    expect(stored()).toBe("after_strength");
+    await tap({ placements: [] });
+    expect(card()).toBeUndefined();
   });
 
   it("ticks no area by itself and lets every area go off and on", async () => {

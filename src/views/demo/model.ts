@@ -100,8 +100,8 @@ export type Profile = {
   runGoals?: RunGoal[];
   runStand?: Stand;
   mobilityFocus?: MobFocus[];
-  /** "An eigenen Tagen" or "An Trainingstagen mit einplanen". */
-  placement?: Placement;
+  /** "An eigenen Tagen", "An Trainingstagen mit einplanen" or both. */
+  placements?: Placement[];
   morningMinutes?: number;
   job?: Job;
   notes?: string;

@@ -472,6 +472,23 @@ test("the setup starts on a new account", async ({ page }) => {
   await expect(app.getByText("2 von 6")).toBeVisible();
   await expect(back).toBeVisible();
   await shot(page, "setup-profile-back");
+  // When mobility happens: two checkboxes, both may be ticked.
+  const mobility = app.getByRole("checkbox", {
+    name: "Mobility",
+    exact: true,
+  });
+  await mobility.check();
+  const when = app.getByRole("group", { name: "Mobility: wann" });
+  const own = when.getByRole("checkbox", { name: "An eigenen Tagen" });
+  const after = when.getByRole("checkbox", { name: /An Trainingstagen/ });
+  await own.check();
+  await after.check();
+  await expect(own).toBeChecked();
+  await expect(after).toBeChecked();
+  await shot(page, "setup-mobility-when");
+  await own.uncheck();
+  await after.uncheck();
+  await mobility.uncheck();
   expect(errors).toEqual([]);
 });
 
