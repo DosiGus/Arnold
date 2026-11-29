@@ -20,6 +20,16 @@ module FaceText {
         return out;
     }
 
+    // The set screen of the first exercise with this goal in the catalog.
+    function goalFace(goal as Dictionary) as InstrumentFace {
+        var day = PlayerRig.dayBody(true);
+        PlayerRig.change(day, "cat", 0, "gl", goal);
+        var rig = new PlayerRig(true);
+        rig.session = TrainingSession.start(day, rig.journal, rig.clock, rig.signals);
+        rig.toFirstSet();
+        return SetScreen.face(rig.session, null, 0);
+    }
+
     // A rig whose first exercise has the given sets ([[count, reps, load_g, side?]]).
     function rigWith(sets as Array, perSide as Boolean) as PlayerRig {
         var day = PlayerRig.dayBody(true);
@@ -262,5 +272,46 @@ function pageGoesBackToTheValuesWhenTheSetChanges(logger as Logger) as Boolean {
     TrainingPages.toggle(rig.session);
     TrainingPages.toggle(rig.session);
     Expect.equal(TrainingPages.current(rig.session), 0);
+    return true;
+}
+
+(:test)
+function setFaceShowsTheGoalOfTheExercise(logger as Logger) as Boolean {
+    // without a goal (older server): no line
+    var plain = new PlayerRig(true);
+    plain.toFirstSet();
+    Test.assert(SetScreen.face(plain.session, null, 0).goal == null);
+
+    var f = FaceText.goalFace({ "u" => "g", "t" => 112500, "b" => 60000, "p" => 400 });
+    Expect.equal(f.goal, Lang.format(TrainingText.text(Rez.Strings.UhrGoalKg), ["112" + TrainingText.separator() + "5"]));
+    Expect.equal(f.goalPermille, 400);
+    Expect.equal(f.top[0], "Bankdrücken");
+
+    var reps = FaceText.goalFace({ "u" => "reps", "t" => 12 });
+    Expect.equal(reps.goal, Lang.format(TrainingText.text(Rez.Strings.UhrGoalReps), [12]));
+    // unknown progress: no bar, never 0
+    Test.assert(reps.goalPermille == null);
+
+    // an unknown unit is left out rather than guessed
+    Test.assert(FaceText.goalFace({ "u" => "m", "t" => 5 }).goal == null);
+    return true;
+}
+
+(:test)
+function goalLineAndBarStayAboveTheExerciseName(logger as Logger) as Boolean {
+    var dc = LayoutRig.dc();
+    var f = FaceText.goalFace({ "u" => "g", "t" => 1000000, "p" => 1000 });
+    var width = dc.getTextWidthInPixels(f.goal as String, Graphics.FONT_XTINY);
+    // inside the ring at the height of the goal line (chord of radius 122 there is about 140 of 260)
+    Test.assertMessage(width <= Instrument.scale(dc, 140), "goal text width " + width);
+    // the glyphs (centre +- half the ascent without the padding) do not run into the bar
+    var textBottom = Instrument.scale(dc, Instrument.GOAL_Y) + (Graphics.getFontAscent(Graphics.FONT_XTINY) - Graphics.getFontDescent(Graphics.FONT_XTINY)) / 2;
+    var barTop = Instrument.scale(dc, Instrument.GOAL_BAR_Y);
+    var barBottom = barTop + Instrument.scale(dc, Instrument.GOAL_BAR_HEIGHT);
+    var nameTop = Instrument.scale(dc, Instrument.GOAL_TOP_Y) - dc.getFontHeight(Graphics.FONT_TINY) / 2;
+    logger.debug("goal text " + textBottom + " bar " + barTop + "-" + barBottom + " name " + nameTop + " px " + dc.getHeight());
+    Test.assert(textBottom <= barTop);
+    Test.assert(barBottom <= nameTop + Instrument.scale(dc, 4));
+    Instrument.draw(dc, f);
     return true;
 }

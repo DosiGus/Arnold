@@ -59,6 +59,8 @@ export {
 } from "./period.js";
 export {
   currentGoalValue,
+  exerciseGoalMarks,
+  goalStepsOfWorkout,
   goalPoints,
   goalProgress,
   type GoalPoint,

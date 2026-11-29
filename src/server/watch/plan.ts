@@ -39,6 +39,10 @@ import { nextSession } from "../../analytics/home.js";
 import { trainingView } from "../plan/adjustment-rules.js";
 import { similarExercises } from "../../analytics/alternatives.js";
 import { weightStep } from "../../analytics/progression.js";
+import {
+  exerciseGoalMarks,
+  type ExerciseGoalMark,
+} from "../../analytics/goals.js";
 import { estimateSessionMinutes } from "../../analytics/session-duration.js";
 import {
   pastSessions,
@@ -91,13 +95,32 @@ export function encodeRuns(
   return runs;
 }
 
+/** The goal on the wire; a weight in another load convention is left out. */
+function watchGoal(
+  mark: ExerciseGoalMark | undefined,
+  basis: ProposedExercise["conventions"]["load_basis"],
+): WatchCatalogEntry["gl"] {
+  if (!mark || (mark.kind === "exercise_load" && mark.load_basis !== basis))
+    return undefined;
+  const load = mark.kind === "exercise_load";
+  const value = (v: number) => (load ? grams(v) : Math.round(v));
+  return {
+    u: load ? "g" : "reps",
+    t: value(mark.target_value),
+    ...(mark.current_value === null ? {} : { b: value(mark.current_value) }),
+    ...(mark.progress === null ? {} : { p: Math.round(mark.progress * 1000) }),
+  };
+}
+
 function catalogEntry(
   exercise: ArnoldExercise,
   proposal: ProposedExercise,
   lang: WatchLanguage,
+  mark: ExerciseGoalMark | undefined,
 ): WatchCatalogEntry {
   const { load_basis, reps_basis } = proposal.conventions;
   const suffix = LOAD_SUFFIX[lang][load_basis];
+  const goal = watchGoal(mark, load_basis);
   return {
     id: exercise.exercise_id,
     n: (lang === "en" ? exercise.name_en : null) ?? exercise.name_de,
@@ -105,6 +128,7 @@ function catalogEntry(
     l: { b: load_basis, ...(suffix ? { s: suffix } : {}) },
     ...(reps_basis === "per_side" ? { rb: "per_side" as const } : {}),
     s: encodeRuns(proposal.sets, proposal.missing.includes("reps")),
+    ...(goal ? { gl: goal } : {}),
   };
 }
 
@@ -125,13 +149,16 @@ function sessionBody(
   const items = new Map<string, ArnoldPlanItem>(
     dataset.planItems.map((i) => [i.plan_item_id, i]),
   );
+  const goals = exerciseGoalMarks(dataset);
   const cat: WatchCatalogEntry[] = [];
   const index = new Map<string, number>();
   const add = (exercise: ArnoldExercise, proposed: ProposedExercise) => {
     const known = index.get(exercise.exercise_id);
     if (known !== undefined) return known;
     index.set(exercise.exercise_id, cat.length);
-    cat.push(catalogEntry(exercise, proposed, lang));
+    cat.push(
+      catalogEntry(exercise, proposed, lang, goals.get(exercise.exercise_id)),
+    );
     return cat.length - 1;
   };
   const planned = proposal.exercises.flatMap((proposed) => {
@@ -295,6 +322,7 @@ export function buildRecent(dataset: ArnoldDataset, lang: WatchLanguage) {
         ids.push(set.exercise_id);
     if (ids.length >= MAX_RECENT) break;
   }
+  const goals = exerciseGoalMarks(dataset);
   return WatchPlanRecentSchema.parse({
     ...watchEnvelope(),
     cat: ids.slice(0, MAX_RECENT).map((id) => {
@@ -303,6 +331,7 @@ export function buildRecent(dataset: ArnoldDataset, lang: WatchLanguage) {
         exercise,
         proposeExercise(dataset, exercise, undefined),
         lang,
+        goals.get(id),
       );
     }),
   });

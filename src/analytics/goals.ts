@@ -258,3 +258,88 @@ export function goalProgress(
     points: Object.freeze(points),
   });
 }
+
+/** An active exercise goal as the plan and the watch mark it. */
+export type ExerciseGoalMark = Readonly<{
+  goal_id: string;
+  exercise_id: string;
+  kind: "exercise_load" | "exercise_reps";
+  load_basis: ArnoldLoadBasis | null;
+  target_value: number;
+  /** Best value so far; null while nothing is measured. */
+  current_value: number | null;
+  /** 0 to 1; null while unknown, never 0 for "unknown". */
+  progress: number | null;
+  /** What is still missing; null when unknown or achieved. */
+  remaining: number | null;
+  achieved: boolean;
+}>;
+
+/**
+ * One mark per exercise with an active goal. With both a load and a
+ * repetition goal the load goal is shown; of two alike, the newer one.
+ */
+export function exerciseGoalMarks(
+  dataset: DatasetWithRunInputs,
+): ReadonlyMap<string, ExerciseGoalMark> {
+  const goals = (dataset.goals ?? [])
+    .filter(
+      (g) =>
+        g.status === "active" &&
+        (g.kind === "exercise_load" || g.kind === "exercise_reps"),
+    )
+    .sort(
+      (a, b) =>
+        a.kind.localeCompare(b.kind) ||
+        b.created_at_utc.localeCompare(a.created_at_utc),
+    );
+  const marks = new Map<string, ExerciseGoalMark>();
+  for (const goal of goals) {
+    if (goal.exercise_id === null || marks.has(goal.exercise_id)) continue;
+    const progress = goalProgress(dataset, goal);
+    marks.set(
+      goal.exercise_id,
+      Object.freeze({
+        goal_id: goal.goal_id,
+        exercise_id: goal.exercise_id,
+        kind: goal.kind as ExerciseGoalMark["kind"],
+        load_basis: goal.load_basis,
+        target_value: goal.target_value,
+        current_value: progress.current_value,
+        progress: progress.progress,
+        remaining:
+          progress.current_value === null || progress.achieved
+            ? null
+            : round(Math.abs(goal.target_value - progress.current_value)),
+        achieved: progress.achieved,
+      }),
+    );
+  }
+  return marks;
+}
+
+/**
+ * The goals this workout moved forward: it beat the best of all other
+ * workouts, on the way up to the target. A first measurement beats nothing.
+ */
+export function goalStepsOfWorkout(
+  dataset: DatasetWithRunInputs,
+  workoutId: string,
+): ExerciseGoalMark[] {
+  const only = (mine: boolean) => ({
+    ...dataset,
+    sets: dataset.sets.filter((s) => (s.workout_id === workoutId) === mine),
+  });
+  const before = only(false);
+  const here = only(true);
+  return [...exerciseGoalMarks(dataset).values()].filter((mark) => {
+    const previous = currentGoalValue(goalPoints(before, mark), mark.kind);
+    const now = currentGoalValue(goalPoints(here, mark), mark.kind);
+    return (
+      previous !== null &&
+      now !== null &&
+      now.value > previous.value &&
+      mark.target_value > previous.value
+    );
+  });
+}
