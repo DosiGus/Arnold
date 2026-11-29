@@ -1,14 +1,20 @@
 /**
- * The starter exercise catalog.
+ * Arnold's exercise catalog.
  *
- * One list, two jobs. The onboarding shows it as the "which exercises do you
- * like?" picker, and a new tracker is seeded with it, so every exercise a user
- * can pick also exists as a valid `exercise_id` when the plan is built.
+ * The one source of truth for the exercises Arnold knows: what they are
+ * called, which muscles they train, which equipment they need, how their
+ * weight is counted, and whether they are strength, power or jump work. The
+ * data lives in `exercise-catalog-data.ts`; this module types it, checks it
+ * and answers the questions the rest of the app asks.
  *
- * Deliberately small: the basic lifts a trainer would offer per muscle group,
- * not an encyclopaedia. Each entry says which equipment it needs, so the picker
- * only shows what the user can actually do where they train.
+ * Every account carries the catalog as its own exercise rows (plans and sets
+ * refer to them), and is brought up to date whenever `CATALOG_VERSION` rises
+ * (src/server/db/runtime.ts). The onboarding picker shows only the `featured`
+ * exercises, the basic lifts a trainer would offer first; the plan may use
+ * all of them. Each entry says which equipment it needs, so a user is only
+ * offered what they can do where they train.
  */
+import { CATALOG_ENTRIES } from "./exercise-catalog-data.js";
 import type {
   ArnoldExecutionMode,
   ArnoldLoadBasis,
@@ -45,6 +51,8 @@ export const EQUIPMENT = [
   "pull_up_bar",
   "dip_bars",
   "resistance_bands",
+  "box",
+  "medicine_ball",
 ] as const;
 export type Equipment = (typeof EQUIPMENT)[number];
 
@@ -56,356 +64,142 @@ export const EQUIPMENT_LABEL: Record<Equipment, string> = {
   pull_up_bar: "Klimmzugstange",
   dip_bars: "Dip-Barren",
   resistance_bands: "Widerstandsbänder",
+  box: "Sprungbox oder stabile Bank",
+  medicine_ball: "Medizinball",
 };
 
 /** What only a gym has. Never offered as a choice, always present in a gym. */
 type GymOnly = "machine" | "cable";
 type Requirement = Equipment | GymOnly;
 
+/**
+ * Bump whenever `exercise-catalog-data.ts` changes: every account is then
+ * brought up to date once (new exercises added, changed ones updated).
+ */
+export const CATALOG_VERSION = 2;
+
+/** The muscles the catalog names. Finer than the seven muscle groups. */
+export const MUSCLES = [
+  "chest",
+  "shoulders",
+  "triceps",
+  "biceps",
+  "forearms",
+  "lats",
+  "upper_back",
+  "traps",
+  "lower_back",
+  "abs",
+  "glutes",
+  "quads",
+  "hamstrings",
+  "adductors",
+  "abductors",
+  "calves",
+] as const;
+export type Muscle = (typeof MUSCLES)[number];
+
+export const MUSCLE_LABEL: Record<Muscle, string> = {
+  chest: "Brust",
+  shoulders: "Schultern",
+  triceps: "Trizeps",
+  biceps: "Bizeps",
+  forearms: "Unterarme",
+  lats: "Latissimus",
+  upper_back: "Oberer Rücken",
+  traps: "Nacken",
+  lower_back: "Unterer Rücken",
+  abs: "Bauch",
+  glutes: "Po",
+  quads: "Oberschenkel vorn",
+  hamstrings: "Oberschenkel hinten",
+  adductors: "Adduktoren",
+  abductors: "Abduktoren",
+  calves: "Waden",
+};
+
+/** The muscle group a muscle counts towards (weekly sets, focus). */
+export const MUSCLE_GROUP_OF: Record<Muscle, MuscleGroup> = {
+  chest: "chest",
+  shoulders: "shoulders",
+  triceps: "arms",
+  biceps: "arms",
+  forearms: "arms",
+  lats: "back",
+  upper_back: "back",
+  traps: "back",
+  lower_back: "back",
+  abs: "core",
+  glutes: "glutes",
+  quads: "legs",
+  hamstrings: "legs",
+  adductors: "legs",
+  abductors: "glutes",
+  calves: "legs",
+};
+
+/**
+ * What kind of work an exercise is. `strength`: sets and repetitions with
+ * progressive load. `power`: fast lifts with a weight (cleans, swings).
+ * `plyometric`: jumps and throws, where quality counts and nothing is pushed
+ * to fatigue.
+ */
+export const EXERCISE_KINDS = ["strength", "power", "plyometric"] as const;
+export type ExerciseKind = (typeof EXERCISE_KINDS)[number];
+export const EXERCISE_KIND_LABEL: Record<ExerciseKind, string> = {
+  strength: "Kraft",
+  power: "Schnellkraft",
+  plyometric: "Sprünge und Würfe",
+};
+
+export const EXERCISE_MECHANICS = ["compound", "isolation"] as const;
+export type ExerciseMechanic = (typeof EXERCISE_MECHANICS)[number];
+
+export const EXERCISE_LEVELS = [
+  "beginner",
+  "intermediate",
+  "advanced",
+] as const;
+export type ExerciseLevel = (typeof EXERCISE_LEVELS)[number];
+
 export interface StarterExercise {
   exercise_id: string;
   name_de: string;
+  /** English name, for matching what a user calls it; null when unknown. */
+  name_en: string | null;
   muscle_group: MuscleGroup;
   /** All of these are needed. Empty means bodyweight only. */
   needs: readonly Requirement[];
-  /** Arnold exercise row fields, used when a tracker is seeded. */
+  /** Arnold exercise row fields, used when an account is brought up to date. */
   equipment_label: string;
   family_key: string;
   load_basis: ArnoldLoadBasis;
   execution_mode: ArnoldExecutionMode;
   implement_count: number;
+  kind: ExerciseKind;
+  mechanic: ExerciseMechanic;
+  level: ExerciseLevel;
+  /** The muscles the exercise is done for; each planned set counts fully. */
+  primary_muscles: readonly Muscle[];
+  /** Clearly co-trained muscles; each planned set counts half. */
+  secondary_muscles: readonly Muscle[];
+  /** Offered in the onboarding picker. */
+  featured: boolean;
 }
 
-const entry = (
-  exercise_id: string,
-  name_de: string,
-  muscle_group: MuscleGroup,
-  needs: readonly Requirement[],
-  equipment_label: string,
-  family_key: string,
-  load_basis: ArnoldLoadBasis,
-  execution_mode: ArnoldExecutionMode = "bilateral_simultaneous",
-  implement_count = 1,
-): StarterExercise => ({
-  exercise_id,
-  name_de,
-  muscle_group,
-  needs,
-  equipment_label,
-  family_key,
-  load_basis,
-  execution_mode,
-  implement_count,
-});
-
 /**
- * The list. Ids are storage keys and must never be renamed: plans and logged
- * sets refer to them. The first nine predate this file and keep their ids.
+ * The list, in the order it is shown. Ids are storage keys and must never be
+ * renamed: plans and logged sets refer to them. Checked in
+ * tests/exercise-catalog.test.ts.
  */
-export const STARTER_EXERCISES: readonly StarterExercise[] = [
-  // Brust
-  entry(
-    "bench-press",
-    "Bankdrücken",
-    "chest",
-    ["barbell", "bench"],
-    "Langhantel",
-    "press",
-    "total",
-  ),
-  entry(
-    "dumbbell-bench-press",
-    "Kurzhantel-Bankdrücken",
-    "chest",
-    ["dumbbells", "bench"],
-    "Kurzhantel",
-    "press",
-    "per_implement",
-    "bilateral_simultaneous",
-    2,
-  ),
-  entry(
-    "incline-dumbbell-press",
-    "Schrägbankdrücken mit Kurzhanteln",
-    "chest",
-    ["dumbbells", "bench"],
-    "Kurzhantel",
-    "press",
-    "per_implement",
-    "bilateral_simultaneous",
-    2,
-  ),
-  entry(
-    "chest-press-machine",
-    "Brustpresse",
-    "chest",
-    ["machine"],
-    "Maschine",
-    "press",
-    "machine_display",
-  ),
-  entry(
-    "push-up",
-    "Liegestütze",
-    "chest",
-    [],
-    "Körpergewicht",
-    "press",
-    "bodyweight_only",
-  ),
-  // Rücken
-  entry(
-    "pull-up",
-    "Klimmzüge",
-    "back",
-    ["pull_up_bar"],
-    "Körpergewicht",
-    "pull",
-    "bodyweight_only",
-  ),
-  entry(
-    "lat-pulldown",
-    "Latzug",
-    "back",
-    ["machine"],
-    "Maschine",
-    "pull",
-    "machine_display",
-  ),
-  entry(
-    "barbell-row",
-    "Langhantelrudern",
-    "back",
-    ["barbell"],
-    "Langhantel",
-    "row",
-    "total",
-  ),
-  entry(
-    "one-arm-row",
-    "Rudern einarmig",
-    "back",
-    ["dumbbells"],
-    "Kurzhantel",
-    "row",
-    "per_implement",
-    "unilateral",
-  ),
-  entry(
-    "seated-cable-row",
-    "Rudern am Kabelzug",
-    "back",
-    ["cable"],
-    "Kabelzug",
-    "row",
-    "machine_display",
-  ),
-  entry(
-    "band-row",
-    "Rudern mit Band",
-    "back",
-    ["resistance_bands"],
-    "Widerstandsband",
-    "row",
-    "bodyweight_only",
-  ),
-  entry(
-    "deadlift",
-    "Kreuzheben",
-    "back",
-    ["barbell"],
-    "Langhantel",
-    "hinge",
-    "total",
-  ),
-  // Schultern
-  entry(
-    "overhead-press",
-    "Schulterdrücken mit Langhantel",
-    "shoulders",
-    ["barbell"],
-    "Langhantel",
-    "press",
-    "total",
-  ),
-  entry(
-    "dumbbell-shoulder-press",
-    "Schulterdrücken mit Kurzhanteln",
-    "shoulders",
-    ["dumbbells"],
-    "Kurzhantel",
-    "press",
-    "per_implement",
-    "bilateral_simultaneous",
-    2,
-  ),
-  entry(
-    "lateral-raise",
-    "Seitheben",
-    "shoulders",
-    ["dumbbells"],
-    "Kurzhantel",
-    "raise",
-    "per_implement",
-    "bilateral_simultaneous",
-    2,
-  ),
-  entry(
-    "face-pull",
-    "Face Pulls",
-    "shoulders",
-    ["cable"],
-    "Kabelzug",
-    "pull",
-    "machine_display",
-  ),
-  // Arme
-  entry(
-    "dumbbell-curl",
-    "Bizepscurls mit Kurzhanteln",
-    "arms",
-    ["dumbbells"],
-    "Kurzhantel",
-    "curl",
-    "per_implement",
-    "bilateral_simultaneous",
-    2,
-  ),
-  entry(
-    "triceps-pushdown",
-    "Trizepsdrücken am Kabel",
-    "arms",
-    ["cable"],
-    "Kabelzug",
-    "extension",
-    "machine_display",
-  ),
-  entry(
-    "dips",
-    "Dips",
-    "arms",
-    ["dip_bars"],
-    "Körpergewicht",
-    "press",
-    "bodyweight_only",
-  ),
-  // Beine
-  entry(
-    "squat",
-    "Kniebeugen",
-    "legs",
-    ["barbell"],
-    "Langhantel",
-    "squat",
-    "total",
-  ),
-  entry(
-    "goblet-squat",
-    "Goblet Squats",
-    "legs",
-    ["dumbbells"],
-    "Kurzhantel",
-    "squat",
-    "total",
-  ),
-  entry(
-    "leg-press",
-    "Beinpresse",
-    "legs",
-    ["machine"],
-    "Maschine",
-    "press",
-    "machine_display",
-  ),
-  entry(
-    "lunge",
-    "Ausfallschritte",
-    "legs",
-    [],
-    "Körpergewicht",
-    "lunge",
-    "bodyweight_only",
-    "alternating",
-  ),
-  entry(
-    "leg-curl",
-    "Beinbeuger",
-    "legs",
-    ["machine"],
-    "Maschine",
-    "curl",
-    "machine_display",
-  ),
-  entry(
-    "leg-extension",
-    "Beinstrecker",
-    "legs",
-    ["machine"],
-    "Maschine",
-    "extension",
-    "machine_display",
-  ),
-  entry(
-    "calf-raise",
-    "Wadenheben",
-    "legs",
-    [],
-    "Körpergewicht",
-    "raise",
-    "bodyweight_only",
-  ),
-  // Po
-  entry(
-    "romanian-deadlift",
-    "Rumänisches Kreuzheben",
-    "glutes",
-    ["barbell"],
-    "Langhantel",
-    "hinge",
-    "total",
-  ),
-  entry(
-    "hip-thrust",
-    "Hip Thrust",
-    "glutes",
-    ["barbell", "bench"],
-    "Langhantel",
-    "hinge",
-    "total",
-  ),
-  entry(
-    "glute-bridge",
-    "Glute Bridge",
-    "glutes",
-    [],
-    "Körpergewicht",
-    "hinge",
-    "bodyweight_only",
-  ),
-  // Bauch
-  entry(
-    "crunch",
-    "Crunches",
-    "core",
-    [],
-    "Körpergewicht",
-    "flexion",
-    "bodyweight_only",
-  ),
-  entry(
-    "hanging-leg-raise",
-    "Beinheben hängend",
-    "core",
-    ["pull_up_bar"],
-    "Körpergewicht",
-    "flexion",
-    "bodyweight_only",
-  ),
-];
+export const STARTER_EXERCISES: readonly StarterExercise[] = CATALOG_ENTRIES;
 
 export const STARTER_EXERCISE_IDS = STARTER_EXERCISES.map(
   (exercise) => exercise.exercise_id,
 ) as [string, ...string[]];
+
+/** The exercises the onboarding picker offers: the basic lifts. */
+export const FEATURED_EXERCISES = STARTER_EXERCISES.filter((e) => e.featured);
 
 const BY_ID = new Map(STARTER_EXERCISES.map((e) => [e.exercise_id, e]));
 export const starterExercise = (id: string) => BY_ID.get(id);

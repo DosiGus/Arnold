@@ -532,17 +532,22 @@ export function knownLoadAnchors(
   ) as Record<KnownLoadGroup, KnownLoadLift | null>;
 }
 
-/** The picker tiles for where the user trains, in catalog order. */
+/**
+ * The picker tiles for where the user trains, in catalog order: the basic
+ * lifts only (`featured`). The plan itself may use the whole catalog.
+ */
 export function exerciseChoices(profile: OnboardingProfile): ExerciseChoice[] {
   return exercisesFor(
     profile.training.environment,
     profile.training.equipment ?? [],
-  ).map((exercise) => ({
-    exercise_id: exercise.exercise_id,
-    name_de: exercise.name_de,
-    muscle_group: exercise.muscle_group,
-    muscle_group_label: MUSCLE_GROUP_LABEL[exercise.muscle_group],
-  }));
+  )
+    .filter((exercise) => exercise.featured)
+    .map((exercise) => ({
+      exercise_id: exercise.exercise_id,
+      name_de: exercise.name_de,
+      muscle_group: exercise.muscle_group,
+      muscle_group_label: MUSCLE_GROUP_LABEL[exercise.muscle_group],
+    }));
 }
 
 /**
