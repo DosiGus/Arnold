@@ -217,11 +217,5 @@ export function useSetup(
         return res.state;
       }),
     chooseWearable: (choice: Wearable) => setWearable(choice),
-    /** Back to an earlier collection step; answers stay. */
-    goTo: (step: "welcome" | "profile") =>
-      run("goto", async () => {
-        const res = await updateTool.call({ request_id: requestId(), step });
-        return res.state;
-      }),
   };
 }

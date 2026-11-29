@@ -64,6 +64,8 @@ function Flow({ initial }: { initial: OnboardingState }) {
   // "Angaben ändern" while a plan is under review: the answers are shown
   // again; the stored status stays until a new plan is asked for.
   const [editing, setEditing] = useState(false);
+  // Back on the start page: only the card goes there, the answers stay.
+  const [onStart, setOnStart] = useState(false);
   const [pairedWatch, setPairedWatch] = useState<string | null>(null);
   const openExternal = useOpenExternal();
   const { view } = s;
@@ -73,7 +75,12 @@ function Flow({ initial }: { initial: OnboardingState }) {
     .map((r) => r.label);
   const context = `Arnold-Einrichtung, Schritt "${view.phase}". ${view.answered} von ${view.total} Pflichtangaben. ${missing.length ? `Es fehlt noch: ${missing.join(", ")}.` : "Alle Pflichtangaben da."}${s.building ? " Arnold wartet auf den Planvorschlag von ChatGPT." : ""}`;
 
-  const phase = editing && view.phase === "plan" ? "profile" : view.phase;
+  const phase =
+    onStart && view.phase === "profile"
+      ? "welcome"
+      : editing && view.phase === "plan"
+        ? "profile"
+        : view.phase;
   const key = s.building
     ? "building"
     : view.profile.path === "own_plan" && phase === "profile"
@@ -96,17 +103,26 @@ function Flow({ initial }: { initial: OnboardingState }) {
       </DataLLM>
     );
 
+  // One page back from here, if there is one: a confirmed plan stays.
+  const onBack = s.building
+    ? undefined
+    : view.phase === "plan"
+      ? () => setEditing(!editing)
+      : phase === "profile"
+        ? () => setOnStart(true)
+        : undefined;
+
   return (
     <DataLLM content={context}>
       <main className="mx-auto flex w-full max-w-xl min-w-0 flex-col gap-6 overflow-x-hidden p-4">
         <Stepper
           index={STEP_INDEX[phase]}
           complete={phase === "done"}
+          onBack={onBack}
           onStep={(i) => {
             if (i === 2) return setEditing(false);
             if (i === 1 && view.phase === "plan") return setEditing(true);
-            if (view.phase === "profile" || view.phase === "welcome")
-              void s.goTo(i === 0 ? "welcome" : "profile");
+            if (i === 0 && view.phase === "profile") setOnStart(true);
           }}
         />
 
@@ -139,7 +155,14 @@ function Flow({ initial }: { initial: OnboardingState }) {
                 )}
               </div>
             )}
-            {key === "welcome" && <Welcome update={s.update} />}
+            {key === "welcome" && (
+              <Welcome
+                update={(change) => {
+                  setOnStart(false);
+                  s.update(change);
+                }}
+              />
+            )}
             {key === "own" && <OwnPlan update={s.update} />}
             {key === "profile" && (
               <ProfileStep

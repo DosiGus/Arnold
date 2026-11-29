@@ -398,6 +398,19 @@ test("the setup starts on a new account", async ({ page }) => {
   await app.getByRole("radio", { name: "3", exact: true }).click();
   await expect(app.getByText("2 von 6")).toBeVisible();
   await shot(page, "setup-profile");
+  const back = app.getByRole("button", { name: "Eine Seite zurück" });
+  await back.click();
+  await expect(
+    app.getByRole("button", { name: /Plan mit Arnold/ }),
+  ).toBeVisible();
+  // The first page has nothing to go back to.
+  await expect(back).toHaveCount(0);
+  await shot(page, "setup-back");
+  // Choosing again leads on, with the answers kept.
+  await app.getByRole("button", { name: /Plan mit Arnold/ }).click();
+  await expect(app.getByText("2 von 6")).toBeVisible();
+  await expect(back).toBeVisible();
+  await shot(page, "setup-profile-back");
   expect(errors).toEqual([]);
 });
 
