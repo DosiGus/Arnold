@@ -57,7 +57,6 @@ const rowAnswered = (v: OnboardingView, key: string) =>
 function Area({
   label,
   checked,
-  locked = false,
   open,
   done,
   onChange,
@@ -66,8 +65,6 @@ function Area({
 }: {
   label: string;
   checked: boolean;
-  /** The only chosen area: one has to stay. */
-  locked?: boolean;
   open: boolean;
   done: boolean;
   onChange: (v: boolean) => void;
@@ -77,12 +74,7 @@ function Area({
   return (
     <div className="rounded-2xl border border-subtle bg-surface p-4">
       <div className="flex items-center justify-between gap-3">
-        <Checkbox
-          checked={checked}
-          disabled={locked}
-          onCheckedChange={onChange}
-          label={label}
-        />
+        <Checkbox checked={checked} onCheckedChange={onChange} label={label} />
         {checked && (
           <button
             type="button"
@@ -289,8 +281,6 @@ export function ProfileStep({
 }: Props & { onCreate: () => void }) {
   const p = view.profile;
   const [openArea, setOpenArea] = useState<string | null>(null);
-  const last =
-    [p.strength, p.run, p.mobility, p.morning].filter(Boolean).length === 1;
   const missing = view.required
     .filter((r) => r.value === null)
     .map((r) => r.label);
@@ -375,7 +365,6 @@ export function ProfileStep({
                 <Area
                   label="Krafttraining"
                   checked={p.strength}
-                  locked={p.strength && last}
                   open={openArea === "strength"}
                   done={
                     rowAnswered(view, "goal") &&
@@ -413,7 +402,6 @@ export function ProfileStep({
                 <Area
                   label="Laufen"
                   checked={p.run}
-                  locked={p.run && last}
                   open={openArea === "run"}
                   done={
                     rowAnswered(view, "runGoal") &&
@@ -450,7 +438,6 @@ export function ProfileStep({
                 <Area
                   label="Mobility"
                   checked={p.mobility}
-                  locked={p.mobility && last}
                   open={openArea === "mobility"}
                   done={
                     rowAnswered(view, "mobilityFocus") &&
@@ -506,7 +493,6 @@ export function ProfileStep({
                 <Area
                   label="Morgenroutine"
                   checked={p.morning}
-                  locked={p.morning && last}
                   open={openArea === "morning"}
                   done={rowAnswered(view, "morningMinutes")}
                   onChange={(morning) => {

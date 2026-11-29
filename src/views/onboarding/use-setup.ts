@@ -7,9 +7,11 @@ import {
 import { ArnoldCallError, useArnoldTool } from "../arnold-client.js";
 import type { Profile, Wearable } from "../demo/model.js";
 import {
+  askForArea,
   awaitsChat,
   cardProfileOf,
   cardViewOf,
+  hasArea,
   isBuilding,
   patchOf,
 } from "../model/onboarding.js";
@@ -32,6 +34,13 @@ const message = (e: unknown) =>
   e instanceof ArnoldCallError
     ? e.message
     : "Das hat nicht geklappt. Bitte versuche es noch einmal.";
+
+const AREAS = ["strength", "run", "mobility", "morning"] as const;
+
+const areaTaps = (taps: Partial<Profile>): Partial<Profile> =>
+  Object.fromEntries(
+    AREAS.filter((a) => taps[a] !== undefined).map((a) => [a, taps[a]]),
+  );
 
 /**
  * The setup card's state against Arnold's onboarding service.
@@ -94,6 +103,10 @@ export function useSetup(
       // Keep queued taps visible until this save is actually sent.
       const taps = pending.current;
       pending.current = {};
+      const stored = cardProfileOf(confirmed.current.session.profile);
+      // With every area unticked there is nothing to store yet: keep those
+      // taps, so the next tick starts from what the card shows.
+      const waiting = hasArea({ ...stored, ...taps }) ? {} : areaTaps(taps);
       try {
         const patch = patchOf(confirmed.current.session.profile, taps);
         if (!patch) return;
@@ -106,6 +119,7 @@ export function useSetup(
       } catch (e) {
         setError(`${message(e)} Deine Eingabe ist zurückgesetzt.`);
       } finally {
+        pending.current = { ...waiting, ...pending.current };
         // Shown taps are what is stored now, plus taps made meanwhile.
         setLocal({ ...pending.current });
       }
@@ -174,12 +188,11 @@ export function useSetup(
 
   const view = useMemo(() => {
     const v = cardViewOf(state, wearable);
-    if (Object.keys(local).length === 0) return v;
     // Taps not stored yet are shown at once; the server's answer replaces them.
-    return {
-      ...v,
-      profile: { ...cardProfileOf(state.session.profile), ...local },
-    };
+    const profile = Object.keys(local).length
+      ? { ...cardProfileOf(state.session.profile), ...local }
+      : v.profile;
+    return askForArea({ ...v, profile });
   }, [state, wearable, local]);
 
   return {
