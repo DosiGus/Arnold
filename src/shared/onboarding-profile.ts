@@ -37,6 +37,7 @@ import {
   KNOWN_LOAD_ANCHORS,
   KNOWN_LOAD_GROUPS,
   modulesOf,
+  normalizeKnownLoads,
   cardMobility,
   environmentOfPlaces,
   experienceOf,
@@ -774,6 +775,11 @@ export function buildBrief(
     constraints.push(
       `Hauptziel ist ${GOAL_LABEL[goal]}. Zusätzlich gewünscht: ${secondaryGoals.map((g) => GOAL_LABEL[g]).join(", ")}. Diese Ziele mit berücksichtigen, aber dem Hauptziel unterordnen.`,
     );
+  const performance = currentStrengthText(training);
+  if (performance)
+    constraints.push(
+      `Aktuelle Leistung laut Nutzer: ${performance}. Übungsauswahl, Wiederholungsbereiche und Progression daran ausrichten. Startgewichte setzt Arnold daraus selbst; nicht nachrechnen.`,
+    );
   if (runs) constraints.push(...runConstraints(training, true));
   if (mobility) constraints.push(...mobilityConstraints(mobility, "after"));
   if (training.job)
@@ -906,6 +912,27 @@ function plannedIds(session: TrainingSessionInputLike): string[] {
 }
 
 const nameOf = (id: string) => starterExercise(id)?.name_de ?? null;
+
+const kgText = (kg: number) => String(kg).replace(".", ",");
+
+/**
+ * The weights and pull-ups the user named, as one line for the brief
+ * ("Kniebeuge 100 kg × 5, Klimmzug +10 kg × 6"), or null when none.
+ */
+export function currentStrengthText(
+  training: OnboardingProfile["training"],
+): string | null {
+  const parts = Object.entries(normalizeKnownLoads(training.known_loads)).map(
+    ([lift, entry]) =>
+      `${nameOf(lift) ?? lift} ${kgText(entry.kg)} kg × ${entry.reps}`,
+  );
+  const pullUp = training.known_pull_up;
+  if (pullUp)
+    parts.push(
+      `Klimmzug ${pullUp.added_kg > 0 ? `+${kgText(pullUp.added_kg)} kg` : "mit Körpergewicht"} × ${pullUp.reps}`,
+    );
+  return parts.length ? parts.join(", ") : null;
+}
 const listOf = (names: readonly string[]) =>
   names.length > 1
     ? `${names.slice(0, -1).join(", ")} und ${names[names.length - 1]}`

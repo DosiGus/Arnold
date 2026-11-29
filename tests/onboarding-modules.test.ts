@@ -345,8 +345,18 @@ describe("known_loads as weight × repetitions (D-02, D-03)", () => {
       KnownLoadsSchema.safeParse({ squat: { kg: 0, reps: 5 } }).success,
     ).toBe(false);
     expect(
-      KnownLoadsSchema.safeParse({ deadlift: { kg: 100, reps: 5 } }).success,
+      KnownLoadsSchema.safeParse({ "hip-thrust": { kg: 100, reps: 5 } })
+        .success,
     ).toBe(false);
+  });
+
+  it("takes deadlift and overhead press since the card asks them", () => {
+    expect(
+      KnownLoadsSchema.safeParse({
+        deadlift: { kg: 140, reps: 3 },
+        "overhead-press": { kg: 50, reps: 5 },
+      }).success,
+    ).toBe(true);
   });
 
   it("the old form, a bare number, stays readable as 9 repetitions", () => {
