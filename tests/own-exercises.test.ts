@@ -27,7 +27,14 @@ async function ownPlanSetup() {
 }
 
 const OWN = [
-  { key: "custom:1", name_de: "Landmine Press kniend" },
+  {
+    key: "custom:1",
+    name_de: "Landmine Press kniend",
+    kind: "strength" as const,
+    mechanic: "compound" as const,
+    primary_muscles: ["shoulders" as const],
+    secondary_muscles: ["triceps" as const, "shoulders" as const],
+  },
   {
     key: "custom:2",
     name_de: "Copenhagen Plank",
@@ -93,6 +100,18 @@ describe("own plan with three unknown exercises", () => {
       variant_key: "eigene",
       status: "active",
     });
+    // A classified own exercise is a full one: kind, muscles and the group
+    // its sets count for. A muscle is never both primary and secondary.
+    expect(own.get("Landmine Press kniend")!).toMatchObject({
+      kind: "strength",
+      mechanic: "compound",
+      primary_muscle: "Schultern",
+      primary_muscles: ["shoulders"],
+      secondary_muscles: ["triceps"],
+    });
+    // Not classified stays unknown, never guessed.
+    expect(own.get("Copenhagen Plank")!).not.toHaveProperty("kind");
+    expect(own.get("Copenhagen Plank")!).not.toHaveProperty("primary_muscles");
     // No placeholder key is stored anywhere.
     expect(JSON.stringify(data)).not.toContain("custom:");
 

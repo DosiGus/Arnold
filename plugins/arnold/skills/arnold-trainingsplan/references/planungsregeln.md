@@ -1,6 +1,6 @@
 # Planungsregeln für Arnold-Pläne
 
-Stand 1.2 (November 2026). Die Zahlen hier sind **Produktentscheidungen von Arnold**, abgeleitet aus der Evidenz in `trainingswissenschaft.md`. Sie sind Startwerte für einen guten Plan, keine wissenschaftlich festgelegten Pflichtwerte. Wünsche des Nutzers gehen vor.
+Stand 1.3 (November 2026). Die Zahlen hier sind **Produktentscheidungen von Arnold**, abgeleitet aus der Evidenz in `trainingswissenschaft.md`. Sie sind Startwerte für einen guten Plan, keine wissenschaftlich festgelegten Pflichtwerte. Wünsche des Nutzers gehen vor.
 
 ## 1. Aufteilung nach Trainingstagen
 
@@ -19,7 +19,7 @@ Stand 1.2 (November 2026). Die Zahlen hier sind **Produktentscheidungen von Arno
 
 ## 2. Bewegungsmuster und Katalog
 
-Jede Woche deckt diese Muster ab. Ausgewählt wird nur aus dem `exercise_catalog` des Briefs; die Namen hier sind Beispiele aus Arnolds Startkatalog.
+Jede Woche deckt diese Muster ab. Ausgewählt wird nur aus dem `exercise_catalog` des Briefs; die Namen hier sind Beispiele aus Arnolds Katalog (rund 180 Übungen; der Brief enthält nur die, die am Trainingsort des Nutzers möglich sind).
 
 | Muster                   | Beispiele                                                                                                                   |
 | ------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
@@ -31,8 +31,21 @@ Jede Woche deckt diese Muster ab. Ausgewählt wird nur aus dem `exercise_catalog
 | Ziehen waagrecht         | Rudern am Kabelzug, Rudern einarmig, Langhantelrudern, Rudern mit Band                                                      |
 | Ergänzung                | Seitheben, Face Pulls, Bizepscurls, Trizepsdrücken, Dips, Beinbeuger, Beinstrecker, Wadenheben, Crunches, Beinheben hängend |
 
-- Der Katalog kennt nur grobe Muskelgruppen (`primary_muscle`, z. B. „arms“, „legs“). Plane trotzdem feiner: Bizeps **und** Trizeps, vordere Oberschenkel **und** Beinbeuger/Po.
-- Übungen außerhalb des Katalogs nur, wenn der Nutzer sie ausdrücklich nennt; dann als `custom_exercises`. Für eigene Übungen schätzt Arnold kein Startgewicht.
+Jede Katalogübung sagt, was sie ist. Wähle danach, nicht nach dem Namen:
+
+| Feld                | Bedeutung                                                                                             |
+| ------------------- | ----------------------------------------------------------------------------------------------------- |
+| `primary_muscle`    | Grobe Muskelgruppe (Brust, Rücken, Schultern, Arme, Beine, Po, Bauch); danach zählt das Wochenvolumen |
+| `primary_muscles`   | Die Muskeln, für die die Übung gemacht wird (z. B. `quads`, `glutes`)                                 |
+| `secondary_muscles` | Deutlich mittrainierte Muskeln; ihre Muskelgruppe zählt Arnold mit halben Sätzen                      |
+| `mechanic`          | `compound` (Grundübung, mehrere Gelenke) oder `isolation`                                             |
+| `kind`              | `strength` (Kraft), `power` (schnelle Lifts mit Gewicht), `plyometric` (Sprünge und Würfe)            |
+| `level`             | Ab welchem Niveau die Übung passt: `beginner`, `intermediate`, `advanced`                             |
+
+- Plane fein: Bizeps **und** Trizeps, vordere Oberschenkel **und** Beinbeuger/Po. Die Felder `primary_muscles` zeigen, was eine Übung wirklich abdeckt.
+- **Niveau:** Anfänger nur `level: beginner`. Fortgeschrittene `beginner` und `intermediate`. `advanced` nur für Erfahrene oder auf ausdrücklichen Wunsch.
+- Der größere Katalog ist kein Auftrag zu mehr Vielfalt: Ein guter Plan besteht aus wenigen, bewährten Übungen, die der Nutzer über Wochen steigern kann. Ungewöhnliche Varianten nur mit Grund (Gerät fehlt, Bereich schonen, Wunsch).
+- Übungen außerhalb des Katalogs nur, wenn der Nutzer sie ausdrücklich nennt; dann als `custom_exercises`, immer mit `primary_muscles` und `kind` (bei Bedarf `secondary_muscles`, `mechanic`), sonst zählt Arnold ihre Sätze nicht mit. Für eigene Übungen und für Übungen außerhalb der Grundübungen schätzt Arnold kein Startgewicht; der Nutzer trägt es beim ersten Training ein.
 - Anfänger: leicht erlernbare Varianten (Maschinen, Kurzhanteln, Goblet Squats). Kreuzheben und schwere Langhantel-Kniebeugen eher ab „Fortgeschritten“ oder auf Wunsch.
 - Klimmzüge nur, wenn der Nutzer sie schafft oder es keinen Latzug gibt; sonst Latzug.
 
@@ -93,6 +106,17 @@ Jede Übung eines Planvorschlags bekommt eine Rolle (`exercise_role`) und ein An
 - 3 bis 4 Sätze, Wiederholungsbereich 4–6.
 
 Sonst weglassen: Dann haben alle Sätze dasselbe Gewicht, und das ist für Muskelaufbau, Fitness und Anfänger der richtige Aufbau. Höchstens eine Übung pro Einheit. Die beiden Gewichte nie selbst ausrechnen; Arnold baut sie aus dem Startgewicht bzw. dem letzten Training.
+
+## 4b. Schnellkraft und Sprünge
+
+Übungen mit `kind: "power"` (z. B. Power Clean, Kettlebell Swings, Push Press) und `kind: "plyometric"` (z. B. Box Jumps, Standweitsprung, Medizinball-Würfe). Das sind Faustregeln aus der Trainingspraxis und Produktentscheidungen, keine Studienwerte.
+
+- **Nur mit Anlass:** Der Nutzer wünscht sie, nennt einen Sport oder will explosiver werden. Für Muskelaufbau, Abnehmen und allgemeine Fitness gehören sie nicht von dir aus in den Plan.
+- **Nicht für Anfänger** und nicht, wenn Knie, Sprunggelenk, Hüfte oder unterer Rücken geschont werden sollen. Im Zweifel weglassen und anbieten.
+- **Am Anfang der Einheit**, vor der Hauptübung, wenn der Nutzer frisch ist. Höchstens ein bis zwei solche Übungen pro Einheit.
+- **Wenige, saubere Wiederholungen:** Sprünge und Würfe 2–4 Sätze mit 3–6 Wiederholungen, schnelle Lifts 3–5 Sätze mit 2–5 Wiederholungen. Pause 90–180 s. Nie bis zur Ermüdung: `target_rir` 3, `exercise_role: "secondary"`, kein `set_scheme`.
+- **Arnold steigert Sprünge und Würfe nicht** und zählt ihre Sätze nicht zum Wochenvolumen; sie brauchen aber Zeit im Zeitbudget. Schnelle Lifts mit Gewicht steigert Arnold wie Kraftübungen; wähle den Bereich deshalb eng (z. B. 3–5).
+- Technisch anspruchsvolle Lifts (`level: advanced`, etwa Power Snatch) nur, wenn der Nutzer sie schon kann.
 
 **Aufwärmsätze** plant ChatGPT nicht: Arnold rechnet sie für die Hauptübung selbst und zeigt sie in der Trainingskarte. Sie gehören nicht in `target_sets` und nicht in `notes`.
 

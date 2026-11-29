@@ -1004,7 +1004,7 @@ describe("migration 010: has_mat (D-07, RDS-016)", () => {
           )
         ).rows[0].v,
     );
-    expect(version).toBe(13);
+    expect(version).toBe(14);
     await expect(db.assertReady()).resolves.toBeUndefined();
     const policy = await asOwner(
       async (c) =>
@@ -1124,16 +1124,33 @@ describe("rollback script 009 → 8 → 9", () => {
           `select table_name from information_schema.tables where table_schema = 'arnold' order by 1`,
         )
       ).rows.map((r) => r.table_name as string);
-    /** Every row of every table, as text; mobility_mark and explanation left out (the columns come and go). */
+    /**
+     * Every row of every table, as text. Left out, because the columns come
+     * and go with later migrations: mobility_mark, explanation and the
+     * classification of exercises (014), and with the latter the receipt of
+     * the catalog update, which the rollback of 014 removes.
+     */
+    const COME_AND_GO = [
+      "mobility_mark",
+      "explanation",
+      "kind",
+      "mechanic",
+      "level",
+      "primary_muscles",
+      "secondary_muscles",
+    ]
+      .map((column) => ` - '${column}'`)
+      .join("");
     const snapshot = async (only: readonly string[]) => {
       const out: Record<string, { n: number; hash: string | null }> = {};
       for (const table of only)
         out[table] = (
           await exec(
             `select count(*)::int as n,
-                    md5(string_agg((to_jsonb(t) - 'mobility_mark' - 'explanation')::text, '|'
-                                   order by (to_jsonb(t) - 'mobility_mark' - 'explanation')::text)) as hash
-               from arnold.${table} t`,
+                    md5(string_agg((to_jsonb(t)${COME_AND_GO})::text, '|'
+                                   order by (to_jsonb(t)${COME_AND_GO})::text)) as hash
+               from arnold.${table} t
+              ${table === "operations" ? "where request_id not like 'exercise-catalog-v%'" : ""}`,
           )
         ).rows[0];
       return out;
@@ -1147,7 +1164,7 @@ describe("rollback script 009 → 8 → 9", () => {
     const local = new Database({ url: appUrl.toString() });
     try {
       expect(await migrate(ownerUrl.toString())).toEqual([
-        1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13,
+        1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14,
       ]);
       await expect(local.assertReady()).resolves.toBeUndefined();
       const old = (await tables()).filter((t) => !MOBILITY_TABLES.includes(t));
@@ -1217,6 +1234,7 @@ describe("rollback script 009 → 8 → 9", () => {
 
       // 010 → 9: the column and only the receipt carrying has_mat go; the
       // profile itself stays.
+      await exec(await readFile("db/rollback/014_down.sql", "utf8"));
       await exec(await readFile("db/rollback/013_down.sql", "utf8"));
       await exec(await readFile("db/rollback/012_down.sql", "utf8"));
       await exec(await readFile("db/rollback/011_down.sql", "utf8"));
@@ -1273,14 +1291,16 @@ describe("rollback script 009 → 8 → 9", () => {
 
       // A server built for schema 12 refuses to start on schema 8.
       await expect(local.assertReady()).rejects.toThrow(
-        /Version 8, erwartet 13/,
+        /Version 8, erwartet 14/,
       );
       // A second run of the script refuses instead of half-applying.
       await expect(exec(down)).rejects.toThrow(/not applied/);
 
       // 009 on a database with strength and running data changes no row.
       const atEight = await snapshot(dataTables);
-      expect(await migrate(ownerUrl.toString())).toEqual([9, 10, 11, 12, 13]);
+      expect(await migrate(ownerUrl.toString())).toEqual([
+        9, 10, 11, 12, 13, 14,
+      ]);
       expect(await snapshot(dataTables)).toEqual(atEight);
       expect(
         (await tables()).filter((t) => MOBILITY_TABLES.includes(t)),

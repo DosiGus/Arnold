@@ -385,6 +385,15 @@ export function exerciseOptions(dataset: ArnoldDataset): PlanExerciseOption[] {
       default_load_basis: exercise.default_load_basis,
       default_execution_mode: exercise.default_execution_mode,
       default_implement_count: exercise.default_implement_count,
+      ...(exercise.kind ? { kind: exercise.kind } : {}),
+      ...(exercise.mechanic ? { mechanic: exercise.mechanic } : {}),
+      ...(exercise.level ? { level: exercise.level } : {}),
+      ...(exercise.primary_muscles
+        ? { primary_muscles: exercise.primary_muscles }
+        : {}),
+      ...(exercise.secondary_muscles
+        ? { secondary_muscles: exercise.secondary_muscles }
+        : {}),
     }))
     .sort(
       (a, b) =>

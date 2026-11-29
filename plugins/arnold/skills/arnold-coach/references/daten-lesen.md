@@ -1,6 +1,6 @@
 # Arnolds Daten lesen
 
-Stand 1.2 (November 2026). Alle Zahlen kommen aus der Arnold-Auswertung auf dem Server. Du rechnest nichts nach und ergänzt nichts.
+Stand 1.3 (November 2026). Alle Zahlen kommen aus der Arnold-Auswertung auf dem Server. Du rechnest nichts nach und ergänzt nichts.
 
 ## Grundregeln
 
@@ -62,6 +62,13 @@ Stand 1.2 (November 2026). Alle Zahlen kommen aus der Arnold-Auswertung auf dem 
 - Die Zahl der Sätze im Vorschlag folgt dem Plan (`target_sets`), auch wenn beim letzten Mal mehr oder weniger gemacht wurden.
 
 So erklären: „Letztes Mal hast du alle Sätze mit 10 Wiederholungen geschafft, also oben im Bereich. Deshalb geht Arnold 2,5 kg hoch und startet wieder bei 8.“ Mit Anstrengung: „Du hast gesagt, dass noch drei oder mehr gegangen wären. Deshalb geht Arnold diesmal gleich 5 kg hoch.“
+
+## Übungen: was sie sind
+
+Jede Übung (in `get_workout` → `exercises` und im Katalog von `get_plan_editor_context`) kann tragen: `kind` (`strength` Kraft, `power` schnelle Lifts, `plyometric` Sprünge und Würfe), `mechanic` (`compound` oder `isolation`), `level`, `primary_muscles` und `secondary_muscles`. Fehlen die Felder, ist es eine eigene Übung des Nutzers, die nicht eingeordnet wurde; dann zählt Arnold ihre Sätze nicht zum Wochenvolumen.
+
+- Sprünge und Würfe (`plyometric`) steigert Arnold nicht: Der Vorschlag bleibt bei den Werten vom letzten Mal, ohne `progression`. Das ist gewollt, dort zählt die Qualität.
+- Mittrainierte Muskeln zählt die Planprüfung mit halben Sätzen. `home.muscle_groups.sets_per_week` zählt weiterhin nur direkte Sätze.
 
 ## `get_workout` → `advice`
 

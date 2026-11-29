@@ -22,6 +22,10 @@
  * Writes run in the fixture profile and against the database
  * (src/server/db).
  */
+import {
+  MUSCLE_GROUP_LABEL,
+  MUSCLE_GROUP_OF,
+} from "../../shared/exercise-starter-catalog.js";
 import { recoveryFor } from "../../shared/write-recovery.js";
 import {
   ARNOLD_SCHEMA_VERSION,
@@ -501,7 +505,7 @@ export class TrainingPlanService {
       if (ownExercises.input) input = ownExercises.input;
       if (ownExercises.changes.length)
         warnings.push(
-          `${ownExercises.changes.length} eigene Übung(en) angelegt. Gerät, Muskel und Lastbasis bei Bedarf ergänzen.`,
+          `${ownExercises.changes.length} eigene Übung(en) angelegt. Fehlen Muskeln (primary_muscles) oder Art (kind), zählt Arnold ihre Sätze nicht zum Wochenvolumen.`,
         );
     }
     // The mat answer (D-07): the stored mobility profile first; before it
@@ -721,7 +725,25 @@ export class TrainingPlanService {
         family_key: family,
         variant_key: "eigene",
         equipment: own.equipment ?? "nicht angegeben",
-        primary_muscle: own.primary_muscle ?? "nicht angegeben",
+        // Stated muscles also give the muscle group the weekly sets count
+        // for; without any, the group stays unknown, never guessed.
+        primary_muscle:
+          own.primary_muscle ??
+          (own.primary_muscles
+            ? MUSCLE_GROUP_LABEL[MUSCLE_GROUP_OF[own.primary_muscles[0]]]
+            : "nicht angegeben"),
+        ...(own.kind ? { kind: own.kind } : {}),
+        ...(own.mechanic ? { mechanic: own.mechanic } : {}),
+        ...(own.primary_muscles
+          ? { primary_muscles: own.primary_muscles }
+          : {}),
+        ...(own.secondary_muscles
+          ? {
+              secondary_muscles: own.secondary_muscles.filter(
+                (muscle) => !own.primary_muscles?.includes(muscle),
+              ),
+            }
+          : {}),
         default_load_basis: own.default_load_basis ?? "total",
         default_execution_mode: mode,
         default_implement_count: count,

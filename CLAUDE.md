@@ -21,6 +21,7 @@ npm run deploy:cloud-run -- <projekt-id> <authkit-domain>   # Arnold mit Login a
 - **Kennzahl:** nur in `src/analytics`, rein und ohne I/O. Presenter und UI rechnen nicht nach.
 - **Plan/Workout-Schreiben:** immer über die Dienste in `src/server/plan` bzw. `workout` und `commitWrite` (Revisionen, `request_id`, eine Transaktion mit Audit und Quittung). Nie direkt in die Tabelle.
 - **Datenbank:** Schemaänderung nur als neue Datei in `db/migrations` plus `EXPECTED_SCHEMA_VERSION` in `src/server/db/database.ts`. Jede Nutzertabelle braucht `user_id`, Row Level Security und die Richtlinie `own_rows`; Bezüge enthalten immer `user_id`. Zugriff nur über `Database.asUser`. Test in `tests/db-*.test.ts`.
+- **Übungskatalog:** Daten in `src/shared/exercise-catalog-data.ts`, Typen und Regeln in `exercise-starter-catalog.ts`. Kennungen nie umbenennen oder wiederverwenden; bei jeder Änderung `CATALOG_VERSION` erhöhen, sonst erreicht sie bestehende Konten nicht. Test: `tests/exercise-catalog.test.ts`.
 - **Skills (ChatGPT-Plugin):** `plugins/arnold/skills/<name>/SKILL.md` plus `references/`. Nur veröffentlichte Tools nennen; `trainingswissenschaft.md` in beiden Skills gleich halten. Test: `tests/plugin-skills.test.ts`.
 - **UI:** Ansichten in `src/views`: Laden und Schreiben in `live/`, Abbildung der Antworten in `model/` (rein, Test `tests/views-*`), Aussehen nach `docs/DESIGN.md` (Apps SDK UI). Der einzige Weg zum Server ist `useArnoldTool` (`arnold-client.ts`). Browser-Tests: `tests/e2e` (375 px, hell/dunkel, Axe).
 

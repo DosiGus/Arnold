@@ -48,6 +48,10 @@ import {
 import {
   EQUIPMENT,
   EQUIPMENT_LABEL,
+  EXERCISE_KINDS,
+  EXERCISE_LEVELS,
+  EXERCISE_MECHANICS,
+  MUSCLES,
   MUSCLE_GROUPS,
   MUSCLE_GROUP_LABEL,
   STARTER_EXERCISE_IDS,
@@ -1319,6 +1323,14 @@ export const OnboardingBriefSchema = z.strictObject({
       default_load_basis: ArnoldLoadBasisSchema,
       default_execution_mode: ArnoldExecutionModeSchema,
       default_implement_count: positiveInt,
+      /** strength, power (fast lifts) or plyometric (jumps and throws). */
+      kind: z.enum(EXERCISE_KINDS).optional(),
+      mechanic: z.enum(EXERCISE_MECHANICS).optional(),
+      /** The level an exercise suits from; choose by the user's experience. */
+      level: z.enum(EXERCISE_LEVELS).optional(),
+      /** Muscles it is done for, and clearly co-trained ones. */
+      primary_muscles: z.array(z.enum(MUSCLES)).optional(),
+      secondary_muscles: z.array(z.enum(MUSCLES)).optional(),
     }),
   ),
   /** Hard rules for building the proposal. Phrased for a model to follow. */
