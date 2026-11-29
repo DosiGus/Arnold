@@ -94,6 +94,22 @@ test("progress shows strength and running series", async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
+test("the plan marks the exercise of a goal", async ({ page }) => {
+  const { app, errors } = await overview(page);
+  await app.getByRole("button", { name: /Trainingsplan/ }).click();
+  await app
+    .getByRole("button", { expanded: false })
+    .filter({ hasText: /Übung/ })
+    .first()
+    .click();
+  await expect(
+    app.getByText(/Ziel 100 kg · \d+ % geschafft/).first(),
+  ).toBeVisible();
+  await expect(app.getByLabel("Zielübung").first()).toBeVisible();
+  await shot(page, "plan-goal");
+  expect(errors).toEqual([]);
+});
+
 test("health data shows the watch values", async ({ page }) => {
   const { app, errors } = await overview(page);
   await app.getByRole("button", { name: "Health Data" }).click();
