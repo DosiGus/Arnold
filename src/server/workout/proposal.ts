@@ -26,6 +26,15 @@ import type {
  *   2. else last time's working sets as they were;
  *   3. else the plan's own targets.
  *
+ * The plan sets the number of sets: after a shortened or lighter session, or
+ * after the plan gained or lost a set, the proposal has the plan's count
+ * again (a missing set repeats the last one).
+ *
+ * In a lighter week (an adjustment for a while marked `lighter`) nothing is
+ * stepped up: the weight of the last normal session, repetitions at the
+ * bottom of the range, the fewer sets of that week. Sessions trained in a
+ * lighter week are never what a later recommendation builds on.
+ *
  * Nothing is guessed: a missing weight or repetition count stays missing and
  * the exercise is marked, so the user (or the chat) fills it in first.
  *
@@ -36,7 +45,37 @@ import type {
 type Data = Pick<
   ArnoldDataset,
   "workouts" | "sets" | "exercises" | "planItems"
->;
+> &
+  Partial<Pick<ArnoldDataset, "planAdjustments">>;
+
+/** The temporary plan versions that are lighter weeks. */
+function lighterVersions(data: Data): Set<string> {
+  return new Set(
+    (data.planAdjustments ?? [])
+      .filter((a) => a.lighter === true)
+      .map((a) => a.plan_version_id),
+  );
+}
+
+/**
+ * `sets` with the plan's number of sets: cut after the last planned set, or
+ * filled up by repeating the last set (every side of it). Unchanged when the
+ * plan states no number.
+ */
+export function withPlannedSets(
+  sets: ProposedSet[],
+  targetSets: number | null | undefined,
+  execution: SetConventions["execution_mode"],
+): ProposedSet[] {
+  const perSet = sidesFor(execution).length;
+  if (!targetSets || !sets.length || sets.length % perSet !== 0) return sets;
+  const wanted = targetSets * perSet;
+  if (sets.length >= wanted) return sets.slice(0, wanted);
+  const lastSet = sets.slice(-perSet);
+  const filled = [...sets];
+  while (filled.length < wanted) filled.push(...lastSet.map((s) => ({ ...s })));
+  return filled;
+}
 
 export interface ProposalOptions {
   /** Only workouts on or before this calendar day. */
@@ -99,8 +138,9 @@ export function pastSessions(
   exerciseId: string,
   options: ProposalOptions = {},
   limit = 1,
-): { date: string; sets: ArnoldSet[] }[] {
-  const found: { date: string; sets: ArnoldSet[] }[] = [];
+): { date: string; sets: ArnoldSet[]; lighter: boolean }[] {
+  const found: { date: string; sets: ArnoldSet[]; lighter: boolean }[] = [];
+  const lighter = lighterVersions(data);
   for (const workout of completedNewestFirst(data, options.before)) {
     if (found.length >= limit) break;
     if (workout.workout_id === options.excludeWorkoutId) continue;
@@ -113,7 +153,14 @@ export function pastSessions(
           s.set_type === "working",
       )
       .sort((a, b) => a.set_number - b.set_number);
-    if (sets.length) found.push({ date: workout.workout_date_local, sets });
+    if (sets.length)
+      found.push({
+        date: workout.workout_date_local,
+        sets,
+        lighter:
+          workout.plan_version_id !== null &&
+          lighter.has(workout.plan_version_id),
+      });
   }
   return found;
 }
@@ -153,13 +200,17 @@ export function proposeExercise(
   item: ArnoldPlanItem | undefined,
   options: ProposalOptions = {},
 ): ProposedExercise {
-  const history = pastSessions(
+  const all = pastSessions(
     data,
     exercise.exercise_id,
     options,
     PROGRESSION_HISTORY,
   );
-  const last = history[0];
+  // Never build on a lighter week: without a normal session the plan's own
+  // targets apply, as if the exercise had not been trained yet.
+  const last = all.find((s) => !s.lighter);
+  const lighterWeek =
+    item !== undefined && lighterVersions(data).has(item.plan_version_id);
   const base = {
     plan_item_id: item?.plan_item_id ?? null,
     exercise_id: exercise.exercise_id,
@@ -168,6 +219,7 @@ export function proposeExercise(
     rep_min: item?.rep_min ?? null,
     rep_max: item?.rep_max ?? null,
     ...(item?.target_rir !== undefined ? { target_rir: item.target_rir } : {}),
+    ...(lighterWeek ? { lighter: true as const } : {}),
   };
   if (last) {
     const first = last.sets[0];
@@ -188,11 +240,22 @@ export function proposeExercise(
       date: string;
       sets: ProposedSet[];
       effort_rir: number | null;
+      lighter: boolean;
     }[] = [];
-    for (const session of history) {
+    for (const session of all) {
+      if (session.lighter) {
+        comparable.push({
+          date: session.date,
+          sets: [],
+          effort_rir: null,
+          lighter: true,
+        });
+        continue;
+      }
       if (!session.sets.every((s) => sameMeasure(s, first))) break;
       comparable.push({
         date: session.date,
+        lighter: false,
         effort_rir: reportedEffort(session.sets),
         sets: session.sets.map((s) => ({
           reps: s.reps,
@@ -201,7 +264,26 @@ export function proposeExercise(
         })),
       });
     }
-    // The first session is the last one, so it always holds lastSets' values.
+    const planned = (sets: ProposedSet[]) =>
+      withPlannedSets(sets, item?.target_sets, conventions.execution_mode);
+    // A lighter week: last time's weight, at most the bottom of the range.
+    if (lighterWeek) {
+      const bottom = item!.rep_min ?? item!.rep_max;
+      return {
+        ...base,
+        conventions,
+        sets: planned(
+          lastSets.map((s) => ({
+            ...s,
+            reps: bottom ? Math.min(s.reps, bottom) : s.reps,
+          })),
+        ),
+        source: "last_time",
+        last_date: last.date,
+        missing: [],
+      };
+    }
+    // The first normal session is the last one, so it holds lastSets' values.
     const next =
       item && options.progression !== false
         ? recommendProgression({
@@ -217,7 +299,7 @@ export function proposeExercise(
       return {
         ...base,
         conventions,
-        sets: next.sets,
+        sets: planned(next.sets),
         source: "progression",
         last_date: last.date,
         progression: next.progression,
@@ -226,7 +308,7 @@ export function proposeExercise(
     return {
       ...base,
       conventions,
-      sets: lastSets,
+      sets: planned(lastSets),
       source: "last_time",
       last_date: last.date,
       missing: [],

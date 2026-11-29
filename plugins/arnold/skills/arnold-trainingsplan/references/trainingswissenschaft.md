@@ -1,6 +1,6 @@
 # Trainingswissenschaft für Arnold
 
-Stand 1.2 (November 2026). Diese Datei trennt vier Dinge: was die Quellen zeigen, was Arnold daraus ableitet, praktische Faustregeln und Produktentscheidungen. Im Chat nur so stark formulieren, wie die jeweilige Ebene es trägt. Der Abschnitt 7 (Laufen) ist durchgehend Faustregel und Produktentscheidung (Regelstand 1.2.0), keine Studienaussage.
+Stand 1.3 (November 2026). Diese Datei trennt vier Dinge: was die Quellen zeigen, was Arnold daraus ableitet, praktische Faustregeln und Produktentscheidungen. Im Chat nur so stark formulieren, wie die jeweilige Ebene es trägt. Der Abschnitt 7 (Laufen) ist durchgehend Faustregel und Produktentscheidung (Regelstand 1.2.0), keine Studienaussage.
 
 ## 1. Quellen und was sie zeigen
 
@@ -19,6 +19,21 @@ Stand 1.2 (November 2026). Diese Datei trennt vier Dinge: was die Quellen zeigen
 - Trainingshäufigkeit: für Muskelaufbau mit vernachlässigbarem Effekt vereinbar; für Kraft bringt mehr Häufigkeit mehr, ebenfalls mit abnehmendem Zusatznutzen.
 - Sätze am besten so zählen: voll für den direkt trainierten Muskel, halb für mittrainierte Muskeln („fraktionale“ Zählung).
 
+**Coleman et al. 2024.** „Gaining more from doing less? The effects of a one-week deload period during supervised resistance training on muscular adaptations“, PeerJ, 2024. DOI 10.7717/peerj.16777. 39 trainierte junge Erwachsene, 9 Wochen, eine Gruppe mit einer trainingsfreien Woche in der Mitte.
+
+- Die Pause brachte keinen Vorteil für Muskelaufbau, Schnellkraft oder Kraftausdauer; die Kraft der Beine stieg ohne Pause etwas stärker.
+- Untersucht wurde eine ganze Woche ohne Training, keine Woche mit weniger Training.
+
+**Bell et al. 2023.** „Integrating Deloading into Strength and Physique Sports Training Programmes: An International Delphi Consensus Approach“, Sports Medicine – Open, 2023. DOI 10.1186/s40798-023-00633-0. Befragung erfahrener Trainerinnen und Trainer in drei Runden.
+
+- Entlastung heißt dort: eine Phase mit weniger Trainingsbelastung, um Ermüdung abzubauen. Meist über weniger Sätze oder Wiederholungen.
+- Das ist Erfahrungswissen, kein Experiment. Die Autoren halten selbst fest, dass Studien dazu fehlen.
+
+**Enes et al. 2024.** „Effects of Different Weekly Set Progressions on Muscular Adaptations in Trained Males: Is There a Dose-Response Effect?“, Medicine & Science in Sports & Exercise, 2024. DOI 10.1249/MSS.0000000000003317. 31 trainierte Männer, 12 Wochen Beintraining: gleichbleibende Satzzahl gegen vier bzw. sechs Wochensätze mehr alle zwei Wochen.
+
+- Die Gruppen mit steigender Satzzahl gewannen mehr Beinkraft. Die Autoren sehen Hinweise auf eine Dosis-Wirkung, die bei höherem Volumen abflacht.
+- Eine kleine Studie an einer Muskelgruppe, mit sehr hohen Satzzahlen. Sie zeigt, dass mehr Sätze ein Hebel sind, nicht, wann man ihn zieht.
+
 ## 2. Was Arnold daraus ableitet
 
 - **Fortschritt über die Zeit ist der Kern.** Deshalb rechnet Arnold nach jedem Training Gewicht und Wiederholungen für das nächste Mal.
@@ -26,6 +41,8 @@ Stand 1.2 (November 2026). Diese Datei trennt vier Dinge: was die Quellen zeigen
 - **Häufigkeit ist ein Werkzeug, Volumen zu verteilen.** Für Muskelaufbau ist zweimal pro Woche keine Pflicht, macht aber kürzere Einheiten möglich. Für Kraft sollen die Hauptübungen mindestens zweimal pro Woche vorkommen.
 - **Die Geräteart ist zweitrangig.** Maschine, Kabel oder Kurzhantel nach Studio, Komfort und Verfügbarkeit wählen.
 - **Muskelversagen ist nicht nötig.** Arnold verlangt es nicht. Stattdessen hat jede Übung ein Anstrengungsziel: wie viele Wiederholungen am Satzende noch möglich sein sollen.
+- **Keine Entlastungswoche nach Kalender.** Eine geplante Pause brachte keinen Vorteil. Arnold bietet eine leichtere Woche nur an, wenn die Daten Ermüdung zeigen, und macht daraus weniger Training, keine Pause.
+- **Mehr Sätze sind ein Hebel, kein Automatismus.** Arnold bietet einen Satz mehr nur an, wenn eine Übung feststeckt und die Muskelgruppe wenig Volumen bekommt.
 - **Einfache Progression statt komplizierter Periodisierung.** Ein stabiler Plan mit doppelter Progression ist für die meisten Nutzer ausreichend und gut messbar.
 
 ## 3. Praktische Faustregeln
@@ -48,6 +65,9 @@ Festlegungen des Produkts, keine Forschungsergebnisse:
   - Deutlich leichter als geplant (3 oder mehr in Reserve und mehr als das Ziel): größerer Schritt. Oben im Bereich zwei Gewichtsstufen, wenn das höchstens etwa 10 % mehr ist; sonst zwei Wiederholungen mehr pro Satz. Und kein „leichter“ wegen Stillstand: Wer sich zurückhält, steckt nicht fest.
   - Am Limit, obwohl der Plan Reserve vorsieht (keine mehr): kleinerer Schritt, nur ein Satz bekommt eine Wiederholung mehr. Zwei solche Einheiten in Folge ohne Fortschritt zählen schon als Stillstand (sonst drei).
   - Wie geplant oder nicht beantwortet: die doppelte Progression wie oben. Arnold nimmt nie eine Anstrengung an, die niemand genannt hat.
+- **Leichtere Woche (seit Regelstand 1.2.0):** Arnold rechnet aus den letzten Trainings einen Hinweis (`get_workout` → `advice`). Stecken mindestens die Hälfte der zuletzt trainierten Übungen gleichzeitig fest oder waren am Limit (mindestens zwei von mindestens drei), bietet Arnold eine leichtere Woche an. Sie ist eine Anpassung auf Zeit: jede Übung bleibt, mit etwa halb so vielen Sätzen, dem Gewicht vom letzten Mal, Wiederholungen an der Untergrenze und zwei Wiederholungen mehr in Reserve. In dieser Woche steigert Arnold nichts. Danach geht es beim letzten normalen Training weiter, und was vor der leichteren Woche war, zählt nicht mehr als Stillstand: Es folgt ein neuer Versuch, kein leichteres Gewicht. Nach einer leichteren Woche bietet Arnold vier Wochen lang keine weitere an. Die Schwellen sind Arnolds Festlegung; dass eine solche Woche hilft, ist Praxiserfahrung, nicht belegt.
+- **Ein Satz mehr:** Steckt eine einzelne Übung fest, obwohl noch Reserve war, und bekommt ihre Muskelgruppe weniger als etwa 10 direkte Wochensätze, bietet Arnold einen Satz mehr für diese Übung an (höchstens 5 Sätze pro Übung, höchstens zwei Übungen auf einmal). Das ist eine Planänderung mit Entwurf und Ja. Liegt die Muskelgruppe schon bei 10 oder mehr, bleibt es bei „leichter und neu aufbauen“.
+- **Der Plan bestimmt die Satzzahl.** Nach einem verkürzten oder leichteren Training, oder wenn der Plan einen Satz mehr oder weniger hat, schlägt Arnold wieder die Satzzahl des Plans vor.
 - **Startgewichte** schätzt der Server in der Einrichtung bewusst vorsichtig.
 - **Volumen-, Zeit- und Namensregeln** in `planungsregeln.md`.
 

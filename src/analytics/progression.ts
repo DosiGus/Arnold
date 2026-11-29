@@ -28,6 +28,12 @@ import type { ArnoldLoadBasis } from "../shared/arnold-schema-v1.js";
  *     session earlier.
  *   - As planned, or not reported: the rules above, unchanged.
  *
+ * Since 1.2.0 a lighter week (an adjustment for a while with fewer sets and
+ * more in reserve) is not training to build on: its sessions are left out.
+ * The next normal session starts from the last normal one, and what came
+ * before the lighter week no longer counts as a stall or a miss, so the
+ * lighter week is followed by a fresh try, not by a lighter weight.
+ *
  * Bodyweight and assisted exercises progress by repetitions only; the weight
  * of a person is not Arnold's to change. Everything here is deterministic:
  * the same history always gives the same recommendation. Nothing is guessed:
@@ -36,7 +42,7 @@ import type { ArnoldLoadBasis } from "../shared/arnold-schema-v1.js";
  */
 
 /** Version of the progression rules; bump it whenever a rule changes. */
-export const PROGRESSION_VERSION = "1.1.0";
+export const PROGRESSION_VERSION = "1.2.0";
 
 /** A deload takes about this share off the weight. */
 export const DELOAD_FACTOR = 0.9;
@@ -119,6 +125,23 @@ export interface ProgressionSession<S extends ProgressionSet = ProgressionSet> {
    * this exercise; null or absent when nothing was reported.
    */
   effort_rir?: number | null;
+  /** True for a session of a lighter week; it is never built on. */
+  lighter?: boolean;
+}
+
+/**
+ * The sessions the rules look at, newest first: the normal sessions since
+ * the last lighter week. Right after a lighter week that is only the last
+ * normal session before it, so the count of stalls and misses starts anew.
+ */
+export function sessionsToBuildOn<T extends { lighter?: boolean }>(
+  sessions: readonly T[],
+): T[] {
+  const first = sessions.findIndex((s) => !s.lighter);
+  if (first === -1) return [];
+  if (first > 0) return [sessions[first]];
+  const next = sessions.findIndex((s) => s.lighter);
+  return next === -1 ? [...sessions] : sessions.slice(0, next);
 }
 
 export interface ProgressionInput<S extends ProgressionSet = ProgressionSet> {
@@ -228,9 +251,9 @@ export function deloadLoad(load: number, step: number): number | null {
 export function recommendProgression<S extends ProgressionSet>(
   input: ProgressionInput<S>,
 ): ProgressionResult<S> {
-  const sessions = input.sessions
-    .slice(0, PROGRESSION_HISTORY)
-    .filter((s) => s.sets.length > 0);
+  const sessions = sessionsToBuildOn(
+    input.sessions.slice(0, PROGRESSION_HISTORY),
+  ).filter((s) => s.sets.length > 0);
   const last = sessions[0];
   if (!last) return { status: "not_available", reason: "no_history" };
 

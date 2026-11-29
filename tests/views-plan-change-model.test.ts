@@ -160,4 +160,28 @@ describe("adjustment card", () => {
       "cancelled",
     );
   });
+
+  it("names a lighter week and says what it means", async () => {
+    const created = await server.read(
+      "create_plan_adjustment",
+      PlanAdjustmentWriteResponseSchema,
+      {
+        request_id: randomUUID(),
+        timezone: "Europe/Berlin",
+        kind: "week",
+        lighter: true,
+      },
+    );
+    expect(created.error, created.error?.message).toBeNull();
+    const m = adjustmentModel(created.result!.plan_adjustment);
+    expect(m.title).toBe("Leichtere Woche");
+    expect(m.hints[0]).toContain("halb so viele Sätze");
+    // Fewer sets show up as old → new rows.
+    expect(m.rows.length).toBeGreaterThan(0);
+    await server.read(
+      "cancel_plan_adjustment",
+      PlanAdjustmentWriteResponseSchema,
+      adjustmentInput(m, randomUUID()),
+    );
+  });
 });

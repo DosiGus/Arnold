@@ -289,6 +289,7 @@ export const ARNOLD_TABLE_HEADERS = {
     "minutes_per_session",
     "sessions_per_week",
     "reason",
+    "lighter",
     "status",
     "confirmed_at_utc",
     "cancelled_at_utc",
@@ -1181,6 +1182,11 @@ export const ArnoldPlanAdjustmentSchema = z
     minutes_per_session: z.number().int().min(10).max(180).nullable(),
     sessions_per_week: z.number().int().min(1).max(7).nullable(),
     reason: optionalText,
+    /**
+     * A lighter week (migration 013): about half the sets, more repetitions
+     * in reserve, no progression. Absent for an ordinary adjustment.
+     */
+    lighter: z.literal(true).optional(),
     status: z.enum(["draft", "confirmed", "cancelled"]),
     confirmed_at_utc: ArnoldUtcTimestampSchema.nullable(),
     cancelled_at_utc: ArnoldUtcTimestampSchema.nullable(),

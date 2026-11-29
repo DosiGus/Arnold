@@ -3,6 +3,7 @@ import {
   deloadLoad,
   effortOf,
   recommendProgression,
+  sessionsToBuildOn,
   stalledSessions,
   weightStep,
   type ProgressionInput,
@@ -324,7 +325,7 @@ describe("effort: repetitions in reserve after the last set (1.1.0)", () => {
   it("changes nothing when no effort was reported", () => {
     const r = recommended(barbell(sessions([80, 10, 10, 10])));
     expect(r.progression).toMatchObject({
-      version: "1.1.0",
+      version: "1.2.0",
       effort: null,
       target_rir: 2,
       change_kg: 2.5,
@@ -433,5 +434,73 @@ describe("effort: repetitions in reserve after the last set (1.1.0)", () => {
       step_kg: 0,
     });
     expect(r.sets.map((s) => s.reps)).toEqual([10, 10, 9]);
+  });
+});
+
+describe("lighter week: never built on (1.2.0)", () => {
+  const lighter = (s: ProgressionSession<Set>): ProgressionSession<Set> => ({
+    ...s,
+    lighter: true,
+  });
+
+  it("looks only at the normal sessions since the last lighter week", () => {
+    const [a, b, c, d] = sessions([80, 9], [80, 9], [80, 9], [80, 9]);
+    expect(sessionsToBuildOn([a, b, c, d])).toEqual([a, b, c, d]);
+    expect(sessionsToBuildOn([a, b, lighter(c), d])).toEqual([a, b]);
+    // Right after a lighter week: only the last normal session.
+    expect(sessionsToBuildOn([lighter(a), b, c, d])).toEqual([b]);
+    expect(sessionsToBuildOn([lighter(a), lighter(b)])).toEqual([]);
+  });
+
+  it("starts from the last normal session, not from the lighter one", () => {
+    const [light, ...before] = sessions(
+      [80, 8, 8],
+      [80, 9, 9, 9],
+      [80, 9, 9, 8],
+    );
+    const r = recommended(barbell([lighter(light), ...before]));
+    expect(r.progression.last_date).toBe(before[0].date);
+    expect(r.progression.decision).toBe("more_reps");
+    expect(r.sets.map((s) => s.reps)).toEqual([10, 10, 10]);
+  });
+
+  it("follows a lighter week with a fresh try instead of a lighter weight", () => {
+    const stuck = sessions(
+      [80, 9, 9, 9],
+      [80, 9, 9, 9],
+      [80, 9, 9, 9],
+      [80, 9, 9, 9],
+    );
+    expect(recommended(barbell(stuck)).progression.decision).toBe("reduce");
+    const [light, ...before] = sessions(
+      [80, 8, 8],
+      [80, 9, 9, 9],
+      [80, 9, 9, 9],
+      [80, 9, 9, 9],
+      [80, 9, 9, 9],
+    );
+    const r = recommended(barbell([lighter(light), ...before]));
+    expect(r.progression.decision).toBe("more_reps");
+    expect(r.progression.stalled_sessions).toBe(0);
+  });
+
+  it("does not count misses from before the lighter week", () => {
+    const [light, ...before] = sessions(
+      [80, 6, 6],
+      [80, 6, 6, 6],
+      [80, 6, 6, 6],
+    );
+    expect(recommended(barbell(before)).progression.decision).toBe("reduce");
+    expect(
+      recommended(barbell([lighter(light), ...before])).progression.decision,
+    ).toBe("more_reps");
+  });
+
+  it("has nothing to recommend from lighter sessions alone", () => {
+    const [light] = sessions([80, 8, 8]);
+    expect(recommendProgression(barbell([lighter(light)]))).toEqual({
+      status: "not_available",
+      reason: "no_history",
+    });
   });
 });

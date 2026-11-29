@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { toolErrorSchema } from "./write-recovery.js";
 import { ProgressionSchema } from "../analytics/progression.js";
+import { StrengthAdviceSchema } from "../analytics/strength-advice.js";
 import {
   ArnoldBodyWeightSchema,
   ArnoldGoalKindSchema,
@@ -88,6 +89,8 @@ export const ProposedExerciseSchema = z.strictObject({
   rep_max: z.number().int().nonnegative().nullable(),
   /** The plan's effort target (repetitions in reserve); absent without one. */
   target_rir: z.number().int().nonnegative().optional(),
+  /** True in a lighter week: fewer sets, nothing stepped up. Else absent. */
+  lighter: z.literal(true).optional(),
   missing: z.array(z.enum(["sets", "reps", "load"])),
 });
 export type ProposedExercise = z.infer<typeof ProposedExerciseSchema>;
@@ -432,6 +435,12 @@ export const WorkoutContextSchema = z.strictObject({
   plan_items: z.array(ArnoldPlanItemSchema),
   /** "So gemacht" for every session of the active plan, in session order. */
   proposals: z.array(SessionProposalSchema),
+  /**
+   * Arnold's advice on the strength plan as a whole: whether a lighter week
+   * is worth offering, and exercises that could take one more set. Null or
+   * absent when there is nothing to judge.
+   */
+  advice: StrengthAdviceSchema.nullable().optional(),
   write_mode: z.enum(["disabled", "fixture", "database"]),
   can_write: z.boolean(),
   can_correct_completed: z.boolean(),

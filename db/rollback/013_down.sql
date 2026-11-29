@@ -8,8 +8,10 @@
 --   psql "$DATABASE_ADMIN_URL" -v ON_ERROR_STOP=1 -f db/rollback/013_down.sql
 --
 -- It DELETES the stored roles and effort targets of planned exercises
--- (columns exercise_role and target_rir) and the write receipts whose plan
--- item row carries one (an old server could not read those receipts back).
+-- (columns exercise_role and target_rir), the mark "lighter week" of
+-- adjustments for a while (column lighter; the adjustments themselves stay
+-- and read as ordinary ones) and the write receipts whose row carries one of
+-- these fields (an old server could not read those receipts back).
 -- The plans and their exercises stay, and so does the effort the user
 -- reported for a set (arnold.sets.rir, part of 001). Audit events stay, as
 -- history. One transaction: all of it or nothing. Applying 013 again
@@ -38,10 +40,14 @@ delete from arnold.operations
  where jsonb_path_exists(changes,
    '$[*] ? (@.table == "planItems"
             && (exists(@.after.exercise_role) || exists(@.before.exercise_role)
-                || exists(@.after.target_rir) || exists(@.before.target_rir)))');
+                || exists(@.after.target_rir) || exists(@.before.target_rir)))')
+    or jsonb_path_exists(changes,
+   '$[*] ? (@.table == "planAdjustments"
+            && (exists(@.after.lighter) || exists(@.before.lighter)))');
 
 alter table arnold.plan_items drop column exercise_role;
 alter table arnold.plan_items drop column target_rir;
+alter table arnold.plan_adjustments drop column lighter;
 
 delete from arnold.schema_migrations where version = 13;
 

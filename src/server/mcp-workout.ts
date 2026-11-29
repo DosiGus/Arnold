@@ -10,6 +10,7 @@ import {
 import type { ArnoldDataSource } from "./arnold-source.js";
 import type { WorkoutLoggingService } from "./workout/service.js";
 import { proposeActivePlan } from "./workout/proposal.js";
+import { strengthAdviceFor } from "./workout/advice.js";
 import { trainingView } from "./plan/adjustment-rules.js";
 
 const descriptions: Record<WriteOperation, string> = {
@@ -53,7 +54,7 @@ export function registerWorkoutTools(
     "get_workout",
     {
       description:
-        "Lädt den aktuellen Workout-Zustand mit stabilen IDs und Revisionen, offene Trainings und Katalog-/Planvorschläge für den Logger. Jede Übung im Vorschlag mit progression trägt Arnolds Empfehlung für das nächste Training (decision, change_kg, Wiederholungsbereich, last_sets vom letzten Mal); diese Werte nie selbst neu berechnen. Bestätigt keine zuvor unklare Schreiboperation; dafür dieselbe request_id erneut aufrufen.",
+        "Lädt den aktuellen Workout-Zustand mit stabilen IDs und Revisionen, offene Trainings und Katalog-/Planvorschläge für den Logger. Jede Übung im Vorschlag mit progression trägt Arnolds Empfehlung für das nächste Training (decision, change_kg, Wiederholungsbereich, last_sets vom letzten Mal); diese Werte nie selbst neu berechnen. In einer leichteren Woche trägt die Übung lighter: true, dann steigert Arnold nichts. advice ist Arnolds Hinweis zum Kraftplan als Ganzem: lighter_week.suggested true heißt, mindestens die Hälfte der zuletzt trainierten Übungen steckt gleichzeitig fest oder war am Limit, dann eine leichtere Woche anbieten (create_plan_adjustment mit lighter true, erst nach Ja); more_sets nennt Übungen, die feststecken, obwohl noch Reserve war, und deren Muskelgruppe unter etwa 10 Wochensätzen liegt, dann einen Satz mehr als Planänderung anbieten. Beides nur anbieten, nie selbst umsetzen, und höchstens eines davon pro Gespräch. Bestätigt keine zuvor unklare Schreiboperation; dafür dieselbe request_id erneut aufrufen.",
       inputSchema: z.strictObject({ workout_id: z.string().min(1).optional() }),
       outputSchema: WorkoutContextSchema,
       annotations: {
@@ -77,7 +78,8 @@ export function registerWorkoutTools(
           }
         }
         // UX-008: a running adjustment for a while stands in for the plan.
-        const dataset = trainingView((await source.load()).dataset, clock());
+        const stored = (await source.load()).dataset;
+        const dataset = trainingView(stored, clock());
         const workout =
           dataset.workouts.find((w) => w.workout_id === workout_id) ?? null;
         if (workout_id && !workout)
@@ -107,6 +109,8 @@ export function registerWorkoutTools(
           sets: dataset.sets.filter((s) => s.workout_id === workout_id),
           workouts: dataset.workouts.filter((w) => w.status === "in_progress"),
           proposals: proposeActivePlan(dataset),
+          // About the normal plan, also while an adjustment applies.
+          advice: strengthAdviceFor(stored, clock()),
           exercises: dataset.exercises.filter((e) => e.status === "active"),
           plans: dataset.plans,
           plan_items: dataset.planItems,

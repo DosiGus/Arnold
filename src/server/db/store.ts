@@ -204,7 +204,11 @@ async function readDataset(
     planRunSessions: rows.planRunSessions,
     runs: rows.runs,
     runSegments: rows.runSegments,
-    planAdjustments: rows.planAdjustments,
+    // An ordinary adjustment (lighter null, migration 013) reads back without
+    // the field, so rows and receipts written before the column still match.
+    planAdjustments: (rows.planAdjustments as Record<string, unknown>[]).map(
+      ({ lighter, ...row }) => (lighter === true ? { ...row, lighter } : row),
+    ),
     // A profile without a mat answer (null, migration 010) reads back without
     // has_mat, so rows and receipts written before the column existed still
     // compare equal; unknown stays unknown, never false.

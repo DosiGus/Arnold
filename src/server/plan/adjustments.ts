@@ -17,6 +17,7 @@
  */
 import {
   PLAN_ADJUSTMENT_MAX_DAYS,
+  TARGET_RIR_MAX,
   ArnoldPlanAdjustmentSchema,
   ArnoldPlanItemSchema,
   ArnoldPlanVersionSchema,
@@ -66,7 +67,9 @@ import {
   runningAdjustment,
   sessionsOfVersion,
   type AdjustedSession,
+  LIGHTER_EXTRA_RIR,
 } from "./adjustment-rules.js";
+import { DEFAULT_TARGET_RIR } from "../../analytics/progression.js";
 import type { TrainingPlanService } from "./service.js";
 
 class AdjustmentError extends Error {
@@ -413,6 +416,7 @@ export class PlanAdjustmentService {
         sessions_per_week: input.sessions_per_week ?? null,
         replacements: input.replacements ?? [],
         remove_exercise_ids: input.remove_exercise_ids ?? [],
+        lighter: input.lighter === true,
       },
       next && next.plan_version_id === base.plan_version_id
         ? next.session_id
@@ -457,8 +461,14 @@ export class PlanAdjustmentService {
       row_revision: 1,
     });
     const items = sessions.flatMap((session, k) =>
-      itemRows(session, k, planVersionId, input.kind, exercises, () =>
-        this.newId(),
+      itemRows(
+        session,
+        k,
+        planVersionId,
+        input.kind,
+        exercises,
+        () => this.newId(),
+        input.lighter === true,
       ),
     );
     const adjustment = ArnoldPlanAdjustmentSchema.parse({
@@ -472,6 +482,7 @@ export class PlanAdjustmentService {
       minutes_per_session: input.minutes_per_session ?? null,
       sessions_per_week: input.sessions_per_week ?? null,
       reason: input.reason ?? null,
+      ...(input.lighter === true ? { lighter: true } : {}),
       status: "draft",
       confirmed_at_utc: null,
       cancelled_at_utc: null,
@@ -618,6 +629,7 @@ function itemRows(
   kind: ArnoldPlanAdjustment["kind"],
   exercises: ReadonlyMap<string, ArnoldExercise>,
   id: () => string,
+  lighter = false,
 ): ArnoldPlanItem[] {
   return session.items.map((item, i) => {
     const exercise = exercises.get(item.exercise_id);
@@ -652,9 +664,18 @@ function itemRows(
       ...(item.source.exercise_role !== undefined
         ? { exercise_role: item.source.exercise_role }
         : {}),
-      ...(item.source.target_rir !== undefined
-        ? { target_rir: item.source.target_rir }
-        : {}),
+      // A lighter week leaves more in reserve than the plan (or its standard).
+      ...(lighter
+        ? {
+            target_rir: Math.min(
+              TARGET_RIR_MAX,
+              (item.source.target_rir ?? DEFAULT_TARGET_RIR) +
+                LIGHTER_EXTRA_RIR,
+            ),
+          }
+        : item.source.target_rir !== undefined
+          ? { target_rir: item.source.target_rir }
+          : {}),
     });
   });
 }

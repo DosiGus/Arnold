@@ -2,8 +2,9 @@
  * Migration 013 (effort in the strength plan) against the real test Postgres:
  * role and effort target are written through the plan service (commitWrite),
  * read back unchanged, absent for an exercise without them, cleared with null,
- * kept when the exercise is swapped, and the rollback script 13 → 12 → 13
- * works. All values are invented.
+ * kept when the exercise is swapped; the mark "lighter week" of an adjustment
+ * for a while is stored as true or not at all; and the rollback script
+ * 13 → 12 → 13 works. All values are invented.
  */
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
@@ -137,6 +138,85 @@ describe("plan_items.exercise_role and target_rir", () => {
   });
 });
 
+describe("plan_adjustments.lighter", () => {
+  const STAMP = "2026-11-17T08:00:00.000Z";
+  const version = async (account: Account, status: "active" | "temporary") => {
+    const id = `pv_${randomUUID()}`;
+    await db.asUser(account.userId, (c) =>
+      c.query(
+        `insert into arnold.plan_versions (user_id, plan_version_id, plan_family_id, version_no, name, status, activated_at_utc, created_at_utc, updated_at_utc, row_revision)
+         values ($1, $2, $3, 1, 'Testplan', $4, $5, $6, $6, 1)`,
+        [
+          account.userId,
+          id,
+          `pf_${randomUUID()}`,
+          status,
+          status === "active" ? STAMP : null,
+          STAMP,
+        ],
+      ),
+    );
+    return id;
+  };
+  const adjustment = (
+    account: Account,
+    temp: string,
+    base: string,
+    start: string,
+    lighter: boolean | null,
+  ) =>
+    db.asUser(account.userId, (c) =>
+      c.query(
+        `insert into arnold.plan_adjustments (user_id, plan_adjustment_id, plan_version_id, base_plan_version_id, kind, start_date_local, end_date_local, timezone, lighter, status, created_at_utc, updated_at_utc, row_revision)
+         values ($1, $2, $3, $4, 'range', $5, $5, 'Europe/Berlin', $6, 'draft', $7, $7, 1)`,
+        [
+          account.userId,
+          `pa_${randomUUID()}`,
+          temp,
+          base,
+          start,
+          lighter,
+          STAMP,
+        ],
+      ),
+    );
+
+  it("reads a lighter week back as true and an ordinary adjustment without the field", async () => {
+    const account = await newAccount(db);
+    const base = await version(account, "active");
+    await adjustment(
+      account,
+      await version(account, "temporary"),
+      base,
+      "2026-11-20",
+      true,
+    );
+    await adjustment(
+      account,
+      await version(account, "temporary"),
+      base,
+      "2026-11-27",
+      null,
+    );
+    const rows = (await account.store.read()).planAdjustments;
+    expect(rows).toHaveLength(2);
+    const [light, plain] = [...rows].sort((a, b) =>
+      a.start_date_local < b.start_date_local ? -1 : 1,
+    );
+    expect(light.lighter).toBe(true);
+    expect(plain).not.toHaveProperty("lighter");
+  });
+
+  it("stores only true: false is refused by the table", async () => {
+    const account = await newAccount(db);
+    const base = await version(account, "active");
+    const temp = await version(account, "temporary");
+    await expect(
+      adjustment(account, temp, base, "2026-11-20", false),
+    ).rejects.toThrow(/check/);
+  });
+});
+
 describe("rollback script 013 → 12 → 13", () => {
   it("drops the columns and the receipts carrying them, and 013 applies again", async () => {
     const admin = new URL(inject("databaseAdminUrl"));
@@ -157,7 +237,8 @@ describe("rollback script 013 → 12 → 13", () => {
       (
         await exec(
           `select column_name from information_schema.columns
-            where table_schema = 'arnold' and table_name = 'plan_items'`,
+            where table_schema = 'arnold'
+              and table_name in ('plan_items', 'plan_adjustments')`,
         )
       ).rows.map((r) => r.column_name as string);
     try {
@@ -165,7 +246,7 @@ describe("rollback script 013 → 12 → 13", () => {
         1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13,
       ]);
       expect(await columns()).toEqual(
-        expect.arrayContaining(["exercise_role", "target_rir"]),
+        expect.arrayContaining(["exercise_role", "target_rir", "lighter"]),
       );
       const userId = `usr_${randomUUID()}`;
       await exec(
@@ -175,7 +256,8 @@ describe("rollback script 013 → 12 → 13", () => {
       await exec(
         `insert into arnold.operations (user_id, request_id, fingerprint, actor, changes, result)
          values ($1, 'r-role', 'f', 'a', $2, '{}'), ($1, 'r-rir', 'f', 'a', $3, '{}'),
-                ($1, 'r-plain', 'f', 'a', $4, '{}')`,
+                ($1, 'r-plain', 'f', 'a', $4, '{}'), ($1, 'r-lighter', 'f', 'a', $5, '{}'),
+                ($1, 'r-adjusted', 'f', 'a', $6, '{}')`,
         [
           userId,
           JSON.stringify([
@@ -189,12 +271,23 @@ describe("rollback script 013 → 12 → 13", () => {
             { table: "planItems", before: { target_rir: 2 }, after: {} },
           ]),
           JSON.stringify([{ table: "planItems", before: null, after: {} }]),
+          JSON.stringify([
+            {
+              table: "planAdjustments",
+              before: null,
+              after: { lighter: true },
+            },
+          ]),
+          JSON.stringify([
+            { table: "planAdjustments", before: null, after: { kind: "week" } },
+          ]),
         ],
       );
       const script = await readFile("db/rollback/013_down.sql", "utf8");
       await exec(script);
       expect(await columns()).not.toContain("exercise_role");
       expect(await columns()).not.toContain("target_rir");
+      expect(await columns()).not.toContain("lighter");
       // The effort a user reported for a set is part of 001 and stays.
       expect(
         (
@@ -205,8 +298,12 @@ describe("rollback script 013 → 12 → 13", () => {
         ).rows.map((r) => r.column_name),
       ).toContain("rir");
       expect(
-        (await exec("select request_id from arnold.operations")).rows,
-      ).toEqual([{ request_id: "r-plain" }]);
+        (
+          await exec(
+            "select request_id from arnold.operations order by request_id",
+          )
+        ).rows,
+      ).toEqual([{ request_id: "r-adjusted" }, { request_id: "r-plain" }]);
       expect(
         (
           await exec(
@@ -217,6 +314,7 @@ describe("rollback script 013 → 12 → 13", () => {
       await expect(exec(script)).rejects.toThrow(/not applied/);
       expect(await migrate(url.toString())).toEqual([13]);
       expect(await columns()).toContain("target_rir");
+      expect(await columns()).toContain("lighter");
     } finally {
       await asOwner((c) => c.query(`drop database ${name} with (force)`));
     }

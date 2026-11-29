@@ -8,7 +8,9 @@ import { createFixtureLogging } from "../src/server/workout/fixture";
 import {
   proposeActivePlan,
   proposeExercise,
+  withPlannedSets,
 } from "../src/server/workout/proposal";
+import { strengthAdviceFor } from "../src/server/workout/advice";
 import type { ArnoldDataset } from "../src/shared/arnold-schema-v1";
 import {
   WriteResponseSchema,
@@ -165,7 +167,10 @@ describe("progression in the session proposal", () => {
     // Two misses, but measured two ways: no deload, the machine counts alone.
     expect(bench.conventions.load_basis).toBe("machine_display");
     expect(bench.progression?.decision).toBe("more_reps");
+    // The plan has three sets: the proposal has three again, the third as
+    // the second.
     expect(bench.sets.map((s) => [s.reps, s.load_kg])).toEqual([
+      [7, 50],
       [7, 50],
       [7, 50],
     ]);
@@ -187,5 +192,157 @@ describe("progression in the session proposal", () => {
       [12, 60],
       [12, 60],
     ]);
+  });
+});
+
+describe("the plan sets the number of sets", () => {
+  const set = (reps: number, side: "both" | "left" | "right" = "both") => ({
+    reps,
+    load_kg: 20,
+    side,
+  });
+
+  it("cuts after the last planned set and fills up with the last one", () => {
+    const three = [set(10), set(9), set(8)];
+    expect(withPlannedSets(three, 2, "bilateral_simultaneous")).toEqual([
+      set(10),
+      set(9),
+    ]);
+    expect(withPlannedSets(three, 4, "bilateral_simultaneous")).toEqual([
+      ...three,
+      set(8),
+    ]);
+    expect(withPlannedSets(three, 3, "bilateral_simultaneous")).toEqual(three);
+    // No number in the plan: as it was.
+    expect(withPlannedSets(three, null, "bilateral_simultaneous")).toBe(three);
+  });
+
+  it("counts both sides of a one-sided exercise as one set", () => {
+    const two = [
+      set(10, "left"),
+      set(10, "right"),
+      set(9, "left"),
+      set(8, "right"),
+    ];
+    expect(withPlannedSets(two, 1, "unilateral")).toEqual(two.slice(0, 2));
+    expect(withPlannedSets(two, 3, "unilateral")).toEqual([
+      ...two,
+      set(9, "left"),
+      set(8, "right"),
+    ]);
+  });
+
+  it("proposes the planned sets again after a session with fewer", async () => {
+    const r = await logged(["2026-10-20", [benchAt(60, 10, 10), incline]]);
+    const bench = benchProposal(await r.store.read());
+    expect(bench.target_sets).toBe(3);
+    expect(bench.sets.map((s) => [s.reps, s.load_kg])).toEqual([
+      [11, 60],
+      [11, 60],
+      [11, 60],
+    ]);
+  });
+});
+
+describe("a lighter week in the proposal", () => {
+  /** The stored data with the newest workout turned into a lighter session. */
+  async function withLighterWeek(...days: [string, unknown[]][]) {
+    const r = await logged(...days);
+    const data = await r.store.read();
+    const newest = days.at(-1)![0];
+    const item = data.planItems.find(
+      (i) => i.plan_item_id === "fixture-item-1",
+    )!;
+    const lighterItem = { ...item, plan_version_id: "temp", target_sets: 2 };
+    const lighterData = {
+      ...data,
+      workouts: data.workouts.map((w) =>
+        w.workout_date_local === newest ? { ...w, plan_version_id: "temp" } : w,
+      ),
+      planAdjustments: [
+        { plan_version_id: "temp", lighter: true },
+      ] as unknown as ArnoldDataset["planAdjustments"],
+    };
+    const exercise = data.exercises.find(
+      (e) => e.exercise_id === item.exercise_id,
+    )!;
+    return { data: lighterData, item, lighterItem, exercise };
+  }
+
+  it("takes the last normal weight at the bottom of the range, with the week's sets", async () => {
+    const { data, lighterItem, exercise } = await withLighterWeek(
+      ["2026-10-20", [benchAt(60, 11, 11, 10), incline]],
+      ["2026-10-27", [benchAt(60, 8, 8), incline]],
+    );
+    const proposed = proposeExercise(data, exercise, lighterItem);
+    expect(proposed.lighter).toBe(true);
+    expect(proposed.source).toBe("last_time");
+    expect(proposed.progression).toBeUndefined();
+    expect(proposed.last_date).toBe("2026-10-20");
+    expect(proposed.sets.map((s) => [s.reps, s.load_kg])).toEqual([
+      [8, 60],
+      [8, 60],
+    ]);
+  });
+
+  it("builds the next normal session on the last normal one", async () => {
+    const { data, item, exercise } = await withLighterWeek(
+      ["2026-10-20", [benchAt(60, 11, 11, 10), incline]],
+      ["2026-10-27", [benchAt(60, 8, 8), incline]],
+    );
+    const proposed = proposeExercise(data, exercise, item);
+    expect(proposed.lighter).toBeUndefined();
+    expect(proposed.last_date).toBe("2026-10-20");
+    expect(proposed.progression?.decision).toBe("more_reps");
+    expect(proposed.sets.map((s) => [s.reps, s.load_kg])).toEqual([
+      [12, 60],
+      [12, 60],
+      [11, 60],
+    ]);
+  });
+
+  it("does not turn a stall from before the lighter week into a lighter weight", async () => {
+    const stuck: [string, unknown[]][] = [
+      ["2026-10-06", [benchAt(60, 9, 9, 9), incline]],
+      ["2026-10-13", [benchAt(60, 9, 9, 9), incline]],
+      ["2026-10-20", [benchAt(60, 9, 9, 9), incline]],
+      ["2026-10-27", [benchAt(60, 9, 9, 9), incline]],
+    ];
+    const r = await logged(...stuck);
+    expect(benchProposal(await r.store.read()).progression?.decision).toBe(
+      "reduce",
+    );
+    const { data, item, exercise } = await withLighterWeek(...stuck, [
+      "2026-11-03",
+      [benchAt(60, 8, 8), incline],
+    ]);
+    const proposed = proposeExercise(data, exercise, item);
+    expect(proposed.progression?.decision).toBe("more_reps");
+    expect(proposed.sets[0]).toMatchObject({ reps: 10, load_kg: 60 });
+  });
+});
+
+describe("Arnold's advice from the stored data", () => {
+  it("judges the exercises of the active plan from the newest training day", async () => {
+    const r = await logged(
+      ["2026-10-20", [benchAt(60, 9, 9, 9), incline]],
+      ["2026-10-22", [benchAt(60, 9, 9, 9), incline]],
+    );
+    const data = await r.store.read();
+    const advice = strengthAdviceFor(data, new Date("2026-10-23T10:00:00Z"))!;
+    expect(advice.as_of).toBe("2026-10-22");
+    expect(advice.lighter_week.suggested).toBe(false);
+    expect(advice.lighter_week.judged).toBeGreaterThanOrEqual(1);
+    // Three weeks later the last training says nothing about today.
+    expect(
+      strengthAdviceFor(data, new Date("2026-11-13T10:00:00Z")),
+    ).toBeNull();
+  });
+
+  it("has nothing to say without a completed training", async () => {
+    const r = createFixtureLogging();
+    expect(
+      strengthAdviceFor(await r.store.read(), new Date("2026-10-23T10:00:00Z")),
+    ).toBeNull();
   });
 });
