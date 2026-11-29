@@ -547,23 +547,13 @@ test("running goals stay selected and open while profile saves are queued", asyn
 test("a bodyweight exercise has no weight field and is stored", async ({
   page,
 }) => {
-  await open(page, DEMO);
-  type Ctx = {
-    active_plan_version_id: string;
-    plan: {
-      row_revision: number;
-      sessions: { session_id: string; items?: unknown }[];
-    };
-  };
-  const context = (id?: string) =>
-    callTool(
-      page,
-      "get_plan_editor_context",
-      id ? { plan_version_id: id } : {},
-    ) as Promise<Ctx>;
-  // The session with the pull-ups becomes the one the card proposes.
+  const { app, errors } = await open(page, DEMO);
+  // The session with the pull-ups becomes the one the card proposes. A new
+  // plan version keeps the rotation, so reordering does not do it: the
+  // sessions before it are stored as done until the pull-ups are due.
   const { proposals } = (await callTool(page, "get_workout", {})) as {
     proposals: {
+      plan_version_id: string;
       session_id: string;
       exercises: { conventions: { load_basis: string } }[];
     }[];
@@ -571,28 +561,24 @@ test("a bodyweight exercise has no weight field and is stored", async ({
   const pull = proposals.find((p) =>
     p.exercises.some((e) => e.conventions.load_basis === "bodyweight_only"),
   )!.session_id;
-  const created = (await callTool(page, "create_plan_version", {
-    request_id: "sky-bw-draft",
-    source_plan_version_id: (await context()).active_plan_version_id,
-  })) as { result: { plan: { version: { plan_version_id: string } } } };
-  const draftId = created.result.plan.version.plan_version_id;
-  const draft = (await context(draftId)).plan;
-  const ids = draft.sessions.map((s) => s.session_id);
-  await callTool(page, "update_plan_draft", {
-    request_id: "sky-bw-order",
-    plan_version_id: draftId,
-    expected_row_revision: draft.row_revision,
-    edits: [
-      {
-        type: "reorder_sessions",
-        session_ids: [pull, ...ids.filter((id) => id !== pull)],
-      },
-    ],
-  });
-  const { app, errors } = await open(page, DEMO, "?card=plan_change");
-  const apply = app.getByRole("button", { name: "Übernehmen", exact: true });
-  await apply.click();
-  await expect(apply).toHaveCount(0);
+  const due = async () =>
+    (
+      (await callTool(page, "get_arnold_dashboard", {})) as {
+        home: { next_session: { session_id: string } | null };
+      }
+    ).home.next_session!.session_id;
+  for (let i = 0; i < proposals.length; i++) {
+    const next = await due();
+    if (next === pull) break;
+    const session = proposals.find((p) => p.session_id === next)!;
+    await callTool(page, "log_workout", {
+      ...savedToday(),
+      plan_version_id: session.plan_version_id,
+      session_id: session.session_id,
+      confirm_duplicate: true,
+    });
+  }
+  expect(await due()).toBe(pull);
 
   await open(page, DEMO, "?card=today");
   const reps = app.getByRole("textbox", {

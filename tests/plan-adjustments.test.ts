@@ -220,10 +220,28 @@ describe("shortening a session to the minutes", () => {
       expect(estimate, `${minutes} min`).toBeLessThanOrEqual(minutes);
       expect(short.length).toBeGreaterThanOrEqual(1);
       for (const i of short) {
-        expect(i.target_sets!).toBeLessThanOrEqual(minutes < 30 ? 2 : 3);
-        expect(i.rest_seconds!).toBeLessThanOrEqual(minutes < 30 ? 60 : 90);
+        expect(i.target_sets!).toBeLessThanOrEqual(4);
+        expect(i.rest_seconds!).toBeLessThanOrEqual(180);
       }
     }
+  });
+
+  it("uses the time it was given: 30 minutes are about 30, not 18", () => {
+    for (const minutes of [20, 30, 45]) {
+      const short = shortenSession(session, exercises, minutes);
+      const estimate = estimateSessionMinutes(
+        short.map((i) => ({
+          sets: i.target_sets,
+          rest_seconds: i.rest_seconds,
+        })),
+      )!;
+      // One more set would no longer fit; less than that is left over.
+      expect(estimate, `${minutes} min`).toBeGreaterThan(minutes - 5);
+      expect(estimate).toBeLessThanOrEqual(minutes);
+    }
+    // The heavy basic exercise gets its planned rest back before anything else.
+    const half = shortenSession(session, exercises, 30);
+    expect(half[0]!.rest_seconds).toBe(180);
   });
 
   it("keeps an unknown set count unknown", () => {
