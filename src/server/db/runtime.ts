@@ -25,7 +25,7 @@ import {
 } from "../auth/guarded-server.js";
 import type { AuthenticatedArnoldContext } from "../auth/identity.js";
 import type { AuthSurface } from "../auth/router.js";
-import { newTrackerDataset } from "../account/catalog.js";
+import { catalogChanges, catalogRequestId } from "../account/catalog.js";
 import { DeletionTokens, deletionSummary } from "../account/deletion.js";
 import { AuthenticatedOnboardingAccessControl } from "../onboarding/access.js";
 import { OnboardingService } from "../onboarding/service.js";
@@ -446,26 +446,35 @@ export class DatabaseUserRuntime {
 }
 
 /**
- * A new account starts with the starter exercise catalog and nothing else:
- * no invented workouts, plans or start weights. Runs once; the write lock
- * makes a second instance find the catalog already there.
+ * Brings an account's exercises up to the catalog of this build: a new
+ * account gets the whole catalog (and nothing else: no invented workouts,
+ * plans or start weights), an existing one the exercises it lacks and the
+ * catalog's corrections. A user's own exercises are never touched.
+ *
+ * Runs once per account and catalog version: the write is stored as the
+ * operation "exercise-catalog-v<version>", and the write lock makes a second
+ * instance find it already there. `trackerId` is kept for callers.
  */
 export async function ensureStarterCatalog(
   store: PostgresArnoldStore,
-  trackerId: string,
+  _trackerId: string,
   actor: string,
 ) {
+  const requestId = catalogRequestId();
+  if (await store.hasOperation(requestId)) return;
   await store.write(async (tx) => {
-    if ((await tx.read()).exercises.length) return;
-    const seed = newTrackerDataset(trackerId);
+    if (await tx.operation(requestId)) return;
+    const changes = catalogChanges(
+      (await tx.read()).exercises,
+      new Date().toISOString(),
+    );
     await tx.commit({
-      requestId: "starter-catalog-v1",
-      fingerprint: "starter-catalog-v1",
+      requestId,
+      fingerprint: requestId,
       actor,
-      changes: seed.exercises.map((exercise) => ({
+      changes: changes.map((change) => ({
         table: "exercises" as const,
-        before: null,
-        after: exercise,
+        ...change,
       })),
       audit: [],
       result: { workout: null, sets: [], exercise: null, warnings: [] },

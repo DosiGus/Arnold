@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, it, test } from "vitest";
 import {
   checkPlanQuality,
   type PlanQualityExercise,
@@ -26,6 +26,7 @@ const catalog: PlanQualityExercise[] = [
   { exercise_id: "crunch", primary_muscle: "core", isolation: true },
   { exercise_id: "plank", primary_muscle: "core", isolation: true },
   { exercise_id: "mystery", primary_muscle: null },
+  { exercise_id: "boxjump", primary_muscle: "legs", volume: false },
 ];
 
 const session = (
@@ -308,5 +309,34 @@ describe("checkPlanQuality", () => {
       ),
     );
     expect(codes(wrap)).toContain("hard_run_after_leg_day");
+  });
+});
+
+describe("jumps and throws", () => {
+  it("take time but are not volume for a muscle group", () => {
+    const legs = (extra: [string, number][]) =>
+      checkPlanQuality(
+        input([session("Beine", [["squat", 4], ...extra])], {
+          days_per_week: 1,
+        }),
+      );
+    const plain = legs([]);
+    const withJumps = legs([["boxjump", 4]]);
+    expect(withJumps.weekly_sets).toEqual(plain.weekly_sets);
+    expect(codes(withJumps)).not.toContain("unknown_muscle");
+    // Four more sets make the session longer: with 30 minutes the plain
+    // session fits and the one with jumps does not.
+    const short = (extra: [string, number][]) =>
+      codes(
+        checkPlanQuality(
+          input([session("Beine", [["squat", 4], ...extra])], {
+            days_per_week: 1,
+            session_minutes: 25,
+          }),
+        ),
+        "block",
+      );
+    expect(short([])).not.toContain("time_budget_exceeded");
+    expect(short([["boxjump", 4]])).toContain("time_budget_exceeded");
   });
 });

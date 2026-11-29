@@ -1,6 +1,12 @@
 import { PlanExplanationSchema } from "./plan-explanation.js";
 import { z } from "zod";
 import {
+  EXERCISE_KINDS,
+  EXERCISE_LEVELS,
+  EXERCISE_MECHANICS,
+  MUSCLES,
+} from "./exercise-starter-catalog.js";
+import {
   RUN_LIMITS,
   RunAlarmSettingsSchema,
   RunDistanceSourceSchema,
@@ -84,6 +90,11 @@ export const ARNOLD_TABLE_HEADERS = {
     "default_load_basis",
     "default_execution_mode",
     "default_implement_count",
+    "kind",
+    "mechanic",
+    "level",
+    "primary_muscles",
+    "secondary_muscles",
     "status",
     "created_at_utc",
     "updated_at_utc",
@@ -451,6 +462,15 @@ export const ArnoldExerciseSchema = z
     default_load_basis: ArnoldLoadBasisSchema,
     default_execution_mode: ArnoldExecutionModeSchema,
     default_implement_count: positiveInt,
+    /**
+     * What the exercise is and which muscles it trains (migration 014).
+     * Absent: not stated (a user's own exercise that was not classified).
+     */
+    kind: z.enum(EXERCISE_KINDS).optional(),
+    mechanic: z.enum(EXERCISE_MECHANICS).optional(),
+    level: z.enum(EXERCISE_LEVELS).optional(),
+    primary_muscles: z.array(z.enum(MUSCLES)).min(1).max(4).optional(),
+    secondary_muscles: z.array(z.enum(MUSCLES)).max(8).optional(),
     status: z.enum(["active", "retired"]),
     ...technical,
   })

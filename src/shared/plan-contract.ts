@@ -20,6 +20,12 @@
  * the client states which revision it edited, and the server refuses anything
  * else.
  */
+import {
+  EXERCISE_KINDS,
+  EXERCISE_LEVELS,
+  EXERCISE_MECHANICS,
+  MUSCLES,
+} from "./exercise-starter-catalog.js";
 import { PlanExplanationSchema } from "./plan-explanation.js";
 import { z } from "zod";
 import { toolErrorSchema } from "./write-recovery.js";
@@ -596,6 +602,31 @@ export const CustomExerciseInputSchema = z.strictObject({
   default_load_basis: ArnoldLoadBasisSchema.optional(),
   default_execution_mode: ArnoldExecutionModeSchema.optional(),
   default_implement_count: positiveInt.max(4).optional(),
+  kind: z
+    .enum(EXERCISE_KINDS)
+    .optional()
+    .describe(
+      "Art der Übung: strength (Kraft), power (schnelle Lifts mit Gewicht) oder plyometric (Sprünge und Würfe). Immer angeben.",
+    ),
+  mechanic: z
+    .enum(EXERCISE_MECHANICS)
+    .optional()
+    .describe(
+      "compound (mehrere Gelenke) oder isolation (ein Gelenk). Angeben, wenn klar.",
+    ),
+  primary_muscles: z
+    .array(z.enum(MUSCLES))
+    .min(1)
+    .max(4)
+    .optional()
+    .describe(
+      "Die Muskeln, für die die Übung gemacht wird. Immer angeben: Nur damit zählt Arnold ihre Sätze beim Wochenvolumen mit.",
+    ),
+  secondary_muscles: z
+    .array(z.enum(MUSCLES))
+    .max(8)
+    .optional()
+    .describe("Deutlich mittrainierte Muskeln; sie zählen halb."),
 });
 export type CustomExerciseInput = z.infer<typeof CustomExerciseInputSchema>;
 
@@ -761,6 +792,12 @@ export const PlanExerciseOptionSchema = z.strictObject({
   default_load_basis: ArnoldLoadBasisSchema,
   default_execution_mode: ArnoldExecutionModeSchema,
   default_implement_count: positiveInt,
+  /** What it is and trains; absent for an unclassified own exercise. */
+  kind: z.enum(EXERCISE_KINDS).optional(),
+  mechanic: z.enum(EXERCISE_MECHANICS).optional(),
+  level: z.enum(EXERCISE_LEVELS).optional(),
+  primary_muscles: z.array(z.enum(MUSCLES)).optional(),
+  secondary_muscles: z.array(z.enum(MUSCLES)).optional(),
 });
 export type PlanExerciseOption = z.infer<typeof PlanExerciseOptionSchema>;
 

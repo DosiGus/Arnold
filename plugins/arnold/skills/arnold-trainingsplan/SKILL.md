@@ -239,6 +239,7 @@ Gehe jeden Punkt durch und korrigiere, bevor du speicherst:
 - Pro Einheit höchstens zwei Stoßzeit-Stationen (Langhantel-Bank, Rack, Beinpresse, Latzug, Brustpresse).
 - Jeder Wiederholungsbereich hat `rep_min` und `rep_max`, jede Übung `target_sets` und `rest_seconds` (die Garmin-Uhr zählt diese Pause herunter).
 - Jede Übung hat `exercise_role` und `target_rir`; pro Einheit eine Hauptübung (höchstens zwei), und sie steht vorn.
+- Übungen passen zum Niveau (`level`), Schnellkraft und Sprünge (`kind` `power`, `plyometric`) nur mit Anlass und am Anfang der Einheit (Referenz, Abschnitt 4b).
 - `set_scheme: "top_backoff"` nur bei Kraftziel, nicht für Anfänger, nur an einer Hauptübung mit Gewicht; keine Aufwärmsätze in `target_sets` oder `notes`.
 - Keine gemiedene Übung, keine Übung mit fehlendem Gerät.
 - Namen nach den Regeln oben, alle verschieden.

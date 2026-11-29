@@ -119,6 +119,8 @@ const JSON_COLUMNS: ReadonlySet<string> = new Set([
   "splits_100m",
   "hr_zone_seconds",
   "items",
+  "primary_muscles",
+  "secondary_muscles",
 ]);
 /**
  * Columns whose absence in a row means the column default. A strength
@@ -165,7 +167,26 @@ async function readDataset(
       value,
       description: null,
     })),
-    exercises: rows.exercises,
+    // An exercise without the classification of migration 014 (null) reads
+    // back without the fields, so rows and receipts written before the
+    // columns still match; unknown stays unknown.
+    exercises: (rows.exercises as Record<string, unknown>[]).map(
+      ({
+        kind,
+        mechanic,
+        level,
+        primary_muscles,
+        secondary_muscles,
+        ...row
+      }) => ({
+        ...row,
+        ...(kind == null ? {} : { kind }),
+        ...(mechanic == null ? {} : { mechanic }),
+        ...(level == null ? {} : { level }),
+        ...(primary_muscles == null ? {} : { primary_muscles }),
+        ...(secondary_muscles == null ? {} : { secondary_muscles }),
+      }),
+    ),
     // A plan without an explanation (null, migration 011) reads back without
     // the field, so rows and receipts written before the column still match.
     plans: (rows.plans as Record<string, unknown>[]).map(
