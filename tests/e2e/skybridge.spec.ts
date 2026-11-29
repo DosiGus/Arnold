@@ -184,16 +184,18 @@ test("the training card asks for the effort after the last set and Arnold uses t
   page,
 }) => {
   const { app, errors } = await open(page, DEMO, "?card=today");
-  const session = await app
-    .getByRole("heading", { level: 2 })
-    .first()
-    .innerText();
   const exercise = app.locator("section").first();
   const question = exercise.getByRole("group", {
     name: /Wie viele wären noch gegangen\?/,
   });
   const rows = exercise.getByRole("listitem");
   await expect(rows.first()).toBeVisible();
+  // Read the session's name only once the card shows its sets: before that
+  // the first heading can still be the one of the loading card.
+  const session = await app
+    .getByRole("heading", { level: 2 })
+    .first()
+    .innerText();
   // The first exercise of the session comes with Arnold's warm-up sets.
   await expect(exercise.getByText(/^Aufwärmen: \d+.* kg × \d+/)).toBeVisible();
   const count = await rows.count();
