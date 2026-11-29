@@ -125,6 +125,10 @@ export const ARNOLD_TABLE_HEADERS = {
     "notes",
     "status",
     "row_revision",
+    // Migration 013: role in the session and effort target (both nullable).
+    "exercise_role",
+    "set_scheme",
+    "target_rir",
   ],
   WORKOUTS: [
     "workout_id",
@@ -286,6 +290,7 @@ export const ARNOLD_TABLE_HEADERS = {
     "minutes_per_session",
     "sessions_per_week",
     "reason",
+    "lighter",
     "status",
     "confirmed_at_utc",
     "cancelled_at_utc",
@@ -533,6 +538,31 @@ export const ArnoldPlanVersionSchema = z
       });
   })
   .readonly();
+/**
+ * What a planned exercise is in its session (migration 013): the lift the
+ * session is built around, a second heavy movement, or a small one at the end.
+ */
+export const ArnoldExerciseRoleSchema = z.enum([
+  "main",
+  "secondary",
+  "accessory",
+]);
+export type ArnoldExerciseRole = z.infer<typeof ArnoldExerciseRoleSchema>;
+/**
+ * How the working sets of a planned exercise are built (migration 013).
+ * `top_backoff`: one heavy first set, then lighter sets. Absent: every set
+ * with the same weight.
+ */
+export const ArnoldSetSchemeSchema = z.enum(["top_backoff"]);
+export type ArnoldSetScheme = z.infer<typeof ArnoldSetSchemeSchema>;
+/** The most repetitions in reserve a plan may aim for. */
+export const TARGET_RIR_MAX = 5;
+/** Repetitions in reserve as a target: 0 (to the limit) to 5. */
+export const ArnoldTargetRirSchema = z
+  .number()
+  .int()
+  .min(0)
+  .max(TARGET_RIR_MAX);
 export const ArnoldPlanItemSchema = z
   .strictObject({
     plan_item_id: ArnoldIdSchema,
@@ -553,6 +583,12 @@ export const ArnoldPlanItemSchema = z
     notes: optionalText,
     status: z.enum(["active", "removed"]),
     row_revision: positiveInt,
+    /** What the exercise is in its session. Absent: not stated. */
+    exercise_role: ArnoldExerciseRoleSchema.optional(),
+    /** Repetitions in reserve the working sets aim for. Absent: not stated. */
+    target_rir: ArnoldTargetRirSchema.optional(),
+    /** A heavy first set, then lighter ones. Absent: sets of one weight. */
+    set_scheme: ArnoldSetSchemeSchema.optional(),
   })
   .superRefine((row, ctx) => {
     if (
@@ -1156,6 +1192,11 @@ export const ArnoldPlanAdjustmentSchema = z
     minutes_per_session: z.number().int().min(10).max(180).nullable(),
     sessions_per_week: z.number().int().min(1).max(7).nullable(),
     reason: optionalText,
+    /**
+     * A lighter week (migration 013): about half the sets, more repetitions
+     * in reserve, no progression. Absent for an ordinary adjustment.
+     */
+    lighter: z.literal(true).optional(),
     status: z.enum(["draft", "confirmed", "cancelled"]),
     confirmed_at_utc: ArnoldUtcTimestampSchema.nullable(),
     cancelled_at_utc: ArnoldUtcTimestampSchema.nullable(),

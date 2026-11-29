@@ -92,12 +92,6 @@ export type EditContext = {
   dataset: ArnoldDataset;
   now: string;
   id: () => string;
-  /**
-   * Whether the user has a mat (D-07). Only `true` lets floor exercises into a
-   * morning routine; absent means no mat. The plan service takes it from the
-   * stored mobility profile (migration 010).
-   */
-  has_mat?: boolean;
 };
 
 const fail = planError;
@@ -167,9 +161,29 @@ function itemFrom(
     notes: pick(input.notes, null),
     status: "active",
     row_revision: 1,
+    ...effortOf(input),
   } as ArnoldPlanItem;
   assertTargets(ctx, candidate);
   return ArnoldPlanItemSchema.parse(candidate);
+}
+
+/**
+ * Role and effort target as a row stores them: present when stated, absent
+ * otherwise. Callers say null for "not stated"; a row never holds null there
+ * (migration 013), so older rows and receipts still compare equal.
+ */
+function effortOf(source: {
+  exercise_role?: ArnoldPlanItem["exercise_role"] | null;
+  target_rir?: number | null;
+  set_scheme?: ArnoldPlanItem["set_scheme"] | null;
+}): Pick<ArnoldPlanItem, "exercise_role" | "target_rir" | "set_scheme"> {
+  return {
+    ...(source.exercise_role != null
+      ? { exercise_role: source.exercise_role }
+      : {}),
+    ...(source.target_rir != null ? { target_rir: source.target_rir } : {}),
+    ...(source.set_scheme != null ? { set_scheme: source.set_scheme } : {}),
+  };
 }
 
 /**
@@ -202,7 +216,16 @@ function withTargets(
   base: ArnoldPlanItem,
   patch: Record<string, unknown>,
 ): ArnoldPlanItem {
-  const candidate = { ...base, ...patch } as ArnoldPlanItem;
+  const {
+    exercise_role: _role,
+    target_rir: _rir,
+    set_scheme: _scheme,
+    ...merged
+  } = { ...base, ...patch } as Record<string, unknown>;
+  const candidate = {
+    ...merged,
+    ...effortOf({ ...base, ...patch }),
+  } as ArnoldPlanItem;
   assertTargets(ctx, candidate);
   return ArnoldPlanItemSchema.parse(candidate);
 }
@@ -578,13 +601,11 @@ function timedTemplate(
   kind: ArnoldPlanMobilitySession["kind"],
   minutes: number,
   exerciseIds: readonly string[],
-  hasMat?: boolean,
 ): ArnoldPlanMobilitySession["template"] {
   const routine = buildMobilityRoutine({
     kind,
     minutes,
     exercise_ids: exerciseIds,
-    has_mat: hasMat,
   });
   if (!routine.ok)
     throw fail("VALIDATION_ERROR", routine.message, [
@@ -727,12 +748,7 @@ function addMobilitySession(
     : (edit.placement ??
       (edit.after_session_id ? "after_strength" : "own_day"));
   const weekdays = edit.weekdays ?? [];
-  const template = timedTemplate(
-    edit.kind,
-    edit.minutes,
-    edit.exercise_ids,
-    ctx.has_mat,
-  );
+  const template = timedTemplate(edit.kind, edit.minutes, edit.exercise_ids);
   return insertMobilitySession(
     model,
     ctx,
@@ -753,7 +769,6 @@ function addMobilitySession(
 function updateMobilitySession(
   model: DraftModel,
   edit: Extract<PlanEdit, { type: "update_mobility_session" }>,
-  hasMat?: boolean,
 ) {
   const state = requireMobilitySession(model, edit.session_id);
   const current = state.current;
@@ -784,7 +799,6 @@ function updateMobilitySession(
         current.kind,
         minutes,
         edit.exercise_ids ?? current.template.exercise_ids,
-        hasMat,
       )
     : current.template;
   const row = mobilityRow({
@@ -899,6 +913,7 @@ export function applyEdit(
             target_implement_count: row.target_implement_count,
             rest_seconds: row.rest_seconds,
             notes: row.notes,
+            ...effortOf(row),
           };
         }),
       });
@@ -997,6 +1012,22 @@ export function applyEdit(
               : exercise.default_implement_count,
           rest_seconds: targets.rest_seconds ?? state.current.rest_seconds,
           notes: targets.notes !== undefined ? targets.notes : null,
+          // Role and effort belong to the place in the session, so the new
+          // exercise keeps them unless the caller says otherwise.
+          ...effortOf({
+            exercise_role:
+              targets.exercise_role !== undefined
+                ? targets.exercise_role
+                : state.current.exercise_role,
+            target_rir:
+              targets.target_rir !== undefined
+                ? targets.target_rir
+                : state.current.target_rir,
+            set_scheme:
+              targets.set_scheme !== undefined
+                ? targets.set_scheme
+                : state.current.set_scheme,
+          }),
         },
         state.current.exercise_order,
       );
@@ -1089,7 +1120,7 @@ export function applyEdit(
       return;
     }
     case "update_mobility_session": {
-      updateMobilitySession(model, edit, ctx.has_mat);
+      updateMobilitySession(model, edit);
       return;
     }
     case "remove_mobility_session": {
@@ -1415,6 +1446,7 @@ export function sessionInputsOf(
             target_implement_count: item.target_implement_count,
             rest_seconds: item.rest_seconds,
             notes: item.notes,
+            ...effortOf(item),
           })),
       },
     ]);

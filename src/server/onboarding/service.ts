@@ -92,6 +92,7 @@ import {
   validateProposalAgainstProfile,
   runSetupState,
   wantsRunning,
+  wantsStrength,
   openQuestions,
 } from "./profile.js";
 import {
@@ -263,38 +264,6 @@ export class OnboardingService {
 
   constructor(private options: OnboardingServiceOptions) {
     this.mode = options.access.mode;
-    // RDS-017: until the setup is finished the mobility profile is not stored,
-    // so the plan service asks the open setup for the mat answer (D-07).
-    options.plans?.useSetupMat((context) => this.openSetupHasMat(context));
-  }
-
-  /**
-   * The mat answer of the caller's open setup, for the plan service. The
-   * setup is found through the verified identity in `context` and the access
-   * check, never through tool arguments. A finished, cancelled or expired
-   * setup, a missing answer or any failure gives `undefined` (unknown).
-   */
-  async openSetupHasMat(context: unknown): Promise<boolean | undefined> {
-    try {
-      const principal = await this.options.access.establish(context);
-      const record = await this.options.repository.findLatestByOwner(
-        principal.subject,
-      );
-      if (!record) return undefined;
-      await this.options.access.authorize(record, context);
-      const { session } = record;
-      if (
-        session.status === "COMPLETED" ||
-        session.status === "CANCELLED" ||
-        session.status === "EXPIRED" ||
-        isExpired(session, this.clock())
-      )
-        return undefined;
-      const answer = session.profile.training.has_mat;
-      return typeof answer === "boolean" ? answer : undefined;
-    } catch {
-      return undefined;
-    }
   }
 
   private now() {
@@ -1293,10 +1262,11 @@ export class OnboardingService {
             name: input.name,
             origin: input.origin === "manual" ? "manual" : "ai_proposal",
             ...(input.split_key ? { split_key: input.split_key } : {}),
-            ...(training.days_per_week !== null
+            // Answers kept from a deselected strength part do not count.
+            ...(wantsStrength(training) && training.days_per_week !== null
               ? { days_per_week: training.days_per_week }
               : {}),
-            ...(training.primary_goal !== null
+            ...(wantsStrength(training) && training.primary_goal !== null
               ? { goal_key: training.primary_goal }
               : {}),
             // Weights the chat was not told are Arnold's estimate, so the
@@ -2048,6 +2018,7 @@ function planQuality(
   const training = profile.training;
   if (
     profile.path !== "arnold_plan" ||
+    !wantsStrength(training) ||
     training.days_per_week === null ||
     training.session_minutes === null
   )

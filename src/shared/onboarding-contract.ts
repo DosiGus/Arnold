@@ -441,14 +441,16 @@ export type OnboardingCard = z.infer<typeof OnboardingCardSchema>;
 /* ------------------------------------------------------------------ modules */
 
 /**
- * What the user trains besides strength (D-01). Strength is always part of
- * Arnold and has no switch; the morning routine is part of mobility.
+ * What the user trains. Every area is the user's choice, at least one; the
+ * morning routine is part of mobility.
  *
  * Absent in setups from before Onboarding 2.0: then the modules follow from
  * the answers (`modulesOf`), so no stored record needs rewriting.
  */
 export const OnboardingModulesSchema = z
   .strictObject({
+    /** Absent means yes: strength is only missing when deselected. */
+    strength: z.boolean().optional(),
     running: z.boolean(),
     mobility: z.boolean(),
     morning_routine: z.boolean(),
@@ -460,6 +462,11 @@ export const OnboardingModulesSchema = z
      */
     mobility_sessions: z.boolean().optional(),
   })
+  .refine(
+    (modules) =>
+      modules.strength !== false || modules.running || modules.mobility,
+    "Mindestens ein Bereich muss gewählt sein.",
+  )
   .refine(
     (modules) => modules.mobility || !modules.morning_routine,
     "Die Morgenroutine gehört zu Mobility.",
@@ -622,13 +629,18 @@ export function cardMobility(
   const modules = training.modules;
   if (!modules) return null;
   const focus = training.mobility_focus ?? [];
+  // Without strength there is nothing to put the sessions after.
+  const placement =
+    modules.strength === false
+      ? "own_days"
+      : (training.mobility_placement ?? "arnold_decides");
   const sessions =
     modules.mobility_sessions && focus.length
       ? {
-          placement: training.mobility_placement ?? "arnold_decides",
+          placement,
           per_week: CARD_MOBILITY_DEFAULTS.per_week,
           minutes:
-            training.mobility_placement === "own_days"
+            placement === "own_days"
               ? CARD_MOBILITY_DEFAULTS.own_days_minutes
               : CARD_MOBILITY_DEFAULTS.after_strength_minutes,
         }
@@ -750,10 +762,7 @@ export const TrainingSchema = z.strictObject({
   modules: OnboardingModulesSchema.optional(),
   /** Only with the running module; see OnboardingRunSchema. */
   run: OnboardingRunSchema.optional(),
-  /**
-   * Whether the user has a mat for the morning routine (D-07). Absent means
-   * not asked; only `true` allows floor exercises in the morning.
-   */
+  /** Kept so stored setups stay readable; it no longer limits anything. */
   has_mat: z.boolean().optional(),
   /**
    * The mobility answer (ARN-MOB). Absent means "not asked yet". Never a
@@ -834,7 +843,6 @@ export const MORNING_CARD_REQUIRED_FIELDS = [
 export const MORNING_REQUIRED_FIELDS = [
   "training.mobility.morning.minutes",
   "training.mobility.morning.weekdays",
-  "training.has_mat",
 ] as const;
 
 /** A required answer, as the completeness check and the UI both name it. */
@@ -878,7 +886,7 @@ export function modulesOf(training: Training): OnboardingModules {
 
 /**
  * The required answers for a path and the chosen modules, in asking order.
- * Strength always counts; running and mobility add their own (D-01).
+ * Each chosen area brings its own.
  */
 export function requiredFieldsFor(
   path: OnboardingPath | null,
@@ -886,9 +894,10 @@ export function requiredFieldsFor(
 ): RequiredProfileField[] {
   if (path === null) return ["path"];
   if (path === "own_plan") return [];
-  const fields: RequiredProfileField[] = TRAINING_REQUIRED_FIELDS.map(
-    (field) => `training.${field}` as const,
-  );
+  const fields: RequiredProfileField[] =
+    modules.strength === false
+      ? []
+      : TRAINING_REQUIRED_FIELDS.map((field) => `training.${field}` as const);
   if (modules.running) fields.push(...RUN_REQUIRED_FIELDS);
   if (modules.mobility_sessions !== undefined) {
     // The setup card asks sessions and morning routine as two areas: each
@@ -950,7 +959,7 @@ export const TrainingPatchSchema = z
     morning_minutes: MobilityMorningMinutesSchema.nullable().optional(),
     modules: OnboardingModulesSchema.optional(),
     run: OnboardingRunSchema.nullable().optional(),
-    /** null removes the answer again ("not asked"). */
+    /** Without effect since 29.11.2026; accepted for older callers. */
     has_mat: z.boolean().nullable().optional(),
     /** null removes the answer again ("not asked"). */
     mobility: MobilityPreferenceSchema.nullable().optional(),
@@ -1283,7 +1292,6 @@ export const OnboardingBriefSchema = z.strictObject({
         mode: MobilityModeSchema,
         per_side: z.boolean(),
         position: MobilityPositionSchema,
-        needs_mat: z.boolean(),
         default_s: positiveInt,
         min_s: positiveInt,
         max_s: positiveInt,
@@ -1334,7 +1342,6 @@ export const OPEN_QUESTION_IDS = [
   "training.mobility.stiff_areas",
   "training.mobility.sessions",
   "morning_routine",
-  "training.has_mat",
   // Added with the Skybridge setup card (26.11.2026).
   "training.job",
   "training.mobility_focus",
@@ -1602,7 +1609,8 @@ export const OnboardingToolInputs = {
     name: label,
     origin: PlanProposalOriginSchema,
     split_key: z.string().min(1).max(60).optional(),
-    sessions: z.array(TrainingSessionInputSchema).min(1).max(14),
+    /** Empty only without strength: runs and mobility are added after. */
+    sessions: z.array(TrainingSessionInputSchema).max(14),
     /** Open points the proposal knowingly leaves unresolved. Shown, not hidden. */
     open_questions: z.array(freeText).max(10).optional(),
     /** Exercises outside the catalog, referenced by key in `sessions` (B11). */
@@ -1617,6 +1625,11 @@ export const OnboardingToolInputs = {
   confirm_onboarding_plan: z.object({
     ...request,
     ...expected,
+    /**
+     * Only the setup card: the user can still go back from the watch step, so
+     * the card calls finish_arnold_setup when that step is left.
+     */
+    finish_later: z.boolean().optional(),
     /** Must name the version *and* the revision the user actually saw. */
     confirmation: z.strictObject({
       plan_version_id: id,
@@ -1813,7 +1826,6 @@ export const REQUIRED_FIELD_LABEL: Record<RequiredProfileField, string> = {
   "training.mobility.sessions": "Mobility-Einheiten",
   "training.mobility.morning.minutes": "Minuten der Morgenroutine",
   "training.mobility.morning.weekdays": "Tage der Morgenroutine",
-  "training.has_mat": "Matte für die Morgenroutine",
 };
 
 /** The finding code raised when a required field is still missing. */
@@ -1836,7 +1848,6 @@ export const MISSING_FIELD_CODE: Record<
   "training.mobility.sessions": "MISSING_MOBILITY_DETAILS",
   "training.mobility.morning.minutes": "MISSING_MORNING_ROUTINE",
   "training.mobility.morning.weekdays": "MISSING_MORNING_ROUTINE",
-  "training.has_mat": "MISSING_HAS_MAT",
 };
 
 /** Which step collects which required field, for "fix it where it broke". */
@@ -1856,5 +1867,4 @@ export const FIELD_STEP: Record<RequiredProfileField, OnboardingStep> = {
   "training.mobility.sessions": "profile",
   "training.mobility.morning.minutes": "profile",
   "training.mobility.morning.weekdays": "profile",
-  "training.has_mat": "profile",
 };

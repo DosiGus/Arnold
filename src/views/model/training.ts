@@ -7,9 +7,11 @@
  * back what the user actually did. Unknown stays unknown: an empty weight is
  * sent as no weight, never as 0.
  */
-import type {
-  SessionProposal,
-  WorkoutContext,
+import {
+  EFFORT_ANSWERS,
+  UNUSUAL_SET_LIMITS,
+  type SessionProposal,
+  type WorkoutContext,
 } from "../../shared/workout-contract.js";
 import type { PlanDay } from "../demo/model.js";
 import type { SetRow } from "../onboarding/screens.js";
@@ -55,6 +57,23 @@ export function trainingDayOf(proposal: SessionProposal): PlanDay {
       reps: range(e.rep_min, e.rep_max),
       kg: e.sets[0]?.load_kg ?? null,
       estimated: false,
+      bodyweight: e.conventions.load_basis === "bodyweight_only",
+      ...(e.target_rir !== undefined
+        ? {
+            effort:
+              e.target_rir === 0
+                ? "bis ans Limit"
+                : `${e.target_rir} in Reserve`,
+          }
+        : {}),
+      ...(e.warmup?.length
+        ? {
+            warmup: e.warmup
+              .map((w) => `${kgText(w.load_kg)} kg × ${w.reps}`)
+              .join(" · "),
+          }
+        : {}),
+      ...(e.set_scheme === "top_backoff" ? { effortAfterFirst: true } : {}),
     })),
   };
 }
@@ -104,6 +123,28 @@ function measured(
 }
 
 /**
+ * The effort the user answered for an exercise, as repetitions in reserve:
+ * the answer on its last row (on its first row when the first set is the
+ * heavy one), when that row is ticked. Absent without one.
+ */
+function effortOf(
+  rows: readonly SetRow[],
+  first = false,
+): { effort_rir?: number } {
+  const asked = rows[effortRow(rows.length, first)];
+  return asked?.done && asked.effort
+    ? { effort_rir: EFFORT_ANSWERS[asked.effort] }
+    : {};
+}
+
+/** The row the effort question belongs to; -1 without rows. */
+export const effortRow = (count: number, first = false) =>
+  count === 0 ? -1 : first ? 0 : count - 1;
+
+const heavyFirst = (e: SessionProposal["exercises"][number]) =>
+  e.set_scheme === "top_backoff";
+
+/**
  * The `log_workout` arguments for the ticked sets, or an error sentence when
  * a ticked set cannot be stored as typed.
  */
@@ -127,10 +168,11 @@ export function logWorkoutInput(
       const { reps, kg } = checked;
       sets.push({ reps, ...(kg !== null ? { load_kg: kg } : {}) });
     }
+    const effort = effortOf(rows[keyOf(e, i)] ?? [], heavyFirst(e));
     exercises.push(
       e.plan_item_id
-        ? { plan_item_id: e.plan_item_id, sets }
-        : { exercise_id: e.exercise_id, sets },
+        ? { plan_item_id: e.plan_item_id, sets, ...effort }
+        : { exercise_id: e.exercise_id, sets, ...effort },
     );
   }
   return {
@@ -206,11 +248,18 @@ export function newSetsOf(
   { ok: true; sets: Record<string, unknown>[] } | { ok: false; error: string } {
   const sets: Record<string, unknown>[] = [];
   for (const [i, e] of proposal.exercises.entries()) {
-    for (const [n, r] of (rows[keyOf(e, i)] ?? []).entries()) {
+    const all = rows[keyOf(e, i)] ?? [];
+    for (const [n, r] of all.entries()) {
       if (!r.done || r.stored) continue;
       const checked = measured(e.exercise_name, r);
       if (!checked.ok) return checked;
+      // The effort answer sits on one row of the exercise and is that set's.
+      const effort =
+        n === effortRow(all.length, heavyFirst(e))
+          ? effortOf(all, heavyFirst(e)).effort_rir
+          : undefined;
       sets.push({
+        ...(effort !== undefined ? { rir: effort } : {}),
         exercise_id: e.exercise_id,
         plan_item_id: e.plan_item_id,
         set_type: "working",
@@ -222,4 +271,56 @@ export function newSetsOf(
     }
   }
   return { ok: true, sets };
+}
+
+/* ------------------------------------------------------ Arnold asks back */
+
+/** A refusal the card can answer: its question and the taps that answer it. */
+export interface SaveQuestion {
+  question: string;
+  choices: {
+    label: string;
+    kind: "primary" | "soft" | "ghost";
+    /** Absent: only closes the question, nothing is written. */
+    run?: () => Promise<SaveOutcome>;
+  }[];
+}
+
+/** Null: stored. A string: why not. A question: the user decides. */
+export type SaveOutcome = string | SaveQuestion | null;
+
+/** Server texts address the model; the card keeps what concerns the user. */
+export function cardMessage(message: string): string {
+  const cut = message.indexOf(" Es wurde nichts gespeichert.");
+  return cut < 0 ? message : `${message.slice(0, cut)} Nichts gespeichert.`;
+}
+
+/** Names the ticked values behind a `CONFIRMATION_REQUIRED`. */
+export function unusualQuestion(
+  proposal: SessionProposal,
+  rows: Record<string, SetRow[]>,
+): string {
+  const found: string[] = [];
+  for (const [i, e] of proposal.exercises.entries())
+    for (const r of rows[keyOf(e, i)] ?? []) {
+      if (!r.done || r.stored) continue;
+      const kg = number(r.kg);
+      const reps = number(r.reps);
+      if (kg !== null && kg > UNUSUAL_SET_LIMITS.load_kg)
+        found.push(`${r.kg.trim()} kg bei ${e.exercise_name}`);
+      if (reps !== null && reps > UNUSUAL_SET_LIMITS.reps)
+        found.push(`${r.reps.trim()} Wiederholungen bei ${e.exercise_name}`);
+    }
+  return found.length
+    ? `Ungewöhnlich hoch: ${[...new Set(found)].join(", ")}. Stimmt das?`
+    : "Ein Wert ist ungewöhnlich hoch. Stimmt er?";
+}
+
+/**
+ * The one saved training a `DUPLICATE_WORKOUT` is about (`workout_id=…` in
+ * its details), if unambiguous.
+ */
+export function savedTwinId(details: readonly string[]): string | null {
+  const ids = details.flatMap((d) => /^workout_id=(.+)$/.exec(d)?.[1] ?? []);
+  return ids.length === 1 ? ids[0]! : null;
 }

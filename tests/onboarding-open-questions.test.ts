@@ -341,7 +341,7 @@ describe("mobility never blocks a plan", () => {
     expect(wanted.mobility_catalog![0]).not.toHaveProperty("cue_de");
     const text = wanted.constraints.join("\n");
     expect(text).toContain("add_mobility_session");
-    expect(text).toContain("needs_mat=false");
+    expect(text).toContain("auch Bodenübungen");
     expect(text).toContain("ohne Krafttraining");
     expect(text).toContain("steifen Bereichen");
     expect(text).toMatch(/Sekunden/);

@@ -410,15 +410,12 @@ export const MobilityToolInputs = {
   update_mobility_profile: z.strictObject({
     request_id: requestId,
     preference: MobilityPreferenceSchema,
-    /**
-     * Mat for floor exercises in the morning routine (D-07). Only what the
-     * user said; absent keeps the stored answer (or "not asked yet").
-     */
+    /** Kept for stored answers and older callers; limits nothing. */
     has_mat: z
       .boolean()
       .optional()
       .describe(
-        "Matte für Bodenübungen in der Morgenroutine, nur wenn der Nutzer es sagt; weglassen lässt die gespeicherte Antwort unverändert.",
+        "Ohne Wirkung auf die Übungsauswahl; nicht erfragen und nicht senden.",
       ),
   }),
   log_mobility: z.strictObject({

@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "npm run build:ui && tsx watch src/server/main.ts",
     "dev:preview": "bash scripts/dev-preview.sh",
+    "dev:chatgpt": "tsx watch --clear-screen=false scripts/dev-chatgpt.ts",
     "build:ui": "VIEW=onboarding vite build -c vite.views.config.ts && VIEW=dashboard vite build -c vite.views.config.ts && VIEW=host vite build -c vite.views.config.ts",
     "build": "npm run typecheck && npm run build:ui && tsc -p tsconfig.server.json",
     "start": "node dist/server/main.js",
@@ -64,5 +65,12 @@
     "vite": "8.3.8",
     "vite-plugin-singlefile": "^2.3.0",
     "vitest": "5.1.1"
+  },
+  "overrides": {
+    "lodash": "^4.18.1",
+    "katex": "^0.18.2",
+    "skybridge": {
+      "minimatch": "^11.0.8"
+    }
   }
 }

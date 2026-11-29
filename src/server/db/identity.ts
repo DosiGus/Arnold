@@ -30,7 +30,10 @@ type ResolvedRow = {
 const iso = (value: Date) => value.toISOString();
 
 export class PostgresIdentityRepository implements IdentityRepository {
-  constructor(private readonly db: Database) {}
+  constructor(
+    private readonly db: Database,
+    readonly restrictedUserId?: string,
+  ) {}
 
   private async resolve(
     issuer: string,
@@ -66,11 +69,32 @@ export class PostgresIdentityRepository implements IdentityRepository {
   }
 
   find(issuer: string, subject: string) {
+    if (this.restrictedUserId)
+      return this.findRestrictedIdentity(
+        this.restrictedUserId,
+        issuer,
+        subject,
+      );
     return this.resolve(issuer, subject, false);
   }
 
+  private async findRestrictedIdentity(
+    userId: string,
+    issuer: string,
+    subject: string,
+  ): Promise<ResolvedIdentity | undefined> {
+    const connection = (await this.connectionsFor(userId)).find(
+      (entry) => entry.issuer === issuer && entry.subject === subject,
+    );
+    if (!connection) return undefined;
+    const user = await this.byId(userId);
+    return user ? { user, connection, created: false } : undefined;
+  }
+
   async register(issuer: string, subject: string) {
-    const resolved = await this.resolve(issuer, subject, true);
+    const resolved = this.restrictedUserId
+      ? await this.find(issuer, subject)
+      : await this.resolve(issuer, subject, true);
     if (!resolved) throw new Error("Konto konnte nicht angelegt werden.");
     return resolved;
   }
@@ -87,6 +111,7 @@ export class PostgresIdentityRepository implements IdentityRepository {
   }
 
   async byId(userId: string): Promise<ArnoldUser | undefined> {
+    if (this.restrictedUserId && this.restrictedUserId !== userId) return;
     const row = (
       await this.db.query<{
         user_id: string;

@@ -18,6 +18,8 @@ import { PlanOverview } from "./steps.js";
 import type { GoalChoice, GoalFormUnit, LiveGoal } from "../model/goals.js";
 import { clock } from "../model/dashboard.js";
 import type { LiveSeries } from "../model/stats.js";
+import type { SaveOutcome, SaveQuestion } from "../model/training.js";
+import type { EffortAnswer } from "../../shared/workout-contract.js";
 
 /* -------------------------------------------------------------- shared */
 
@@ -132,7 +134,19 @@ export type SetRow = {
   done: boolean;
   /** Already saved in an open training; shown, not changeable here. */
   stored?: boolean;
+  /**
+   * The answer to "Wie viele wären noch gegangen?", kept on the last set of
+   * the exercise. Absent: not answered, and nothing is assumed.
+   */
+  effort?: EffortAnswer;
 };
+
+/** The three answers of the effort question, in the order shown. */
+const EFFORT_CHOICES: readonly { value: EffortAnswer; label: string }[] = [
+  { value: "none", label: "Keine" },
+  { value: "some", label: "1–2" },
+  { value: "plenty", label: "3 oder mehr" },
+];
 
 export function TrainingScreen({
   view,
@@ -151,8 +165,11 @@ export function TrainingScreen({
   liveDay?: PlanDay;
   /** Arnold's proposal per set (live). */
   initialRows?: Record<string, SetRow[]>;
-  /** Saves the training; resolves with an error text, or null when stored. */
-  onFinish?: (rows: Record<string, SetRow[]>) => Promise<string | null>;
+  /**
+   * Saves the training; resolves with null when stored, an error text, or a
+   * question the user has to answer first.
+   */
+  onFinish?: (rows: Record<string, SetRow[]>) => Promise<SaveOutcome>;
   /** Every change of the rows, so unsaved ticks survive leaving the screen. */
   onRowsChange?: (rows: Record<string, SetRow[]>) => void;
   /** A hint above the sets (live), e.g. an open training being continued. */
@@ -164,6 +181,7 @@ export function TrainingScreen({
     view.plan?.days[0];
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  const [question, setQuestion] = useState<SaveQuestion | null>(null);
   const [sets, setSets] = useState<Record<string, SetRow[]>>(
     () =>
       initialRows ??
@@ -191,6 +209,21 @@ export function TrainingScreen({
     };
     setSets(next);
     onRowsChange?.(next);
+    // An answer must never apply to values that were changed meanwhile.
+    setQuestion(null);
+    setFailure(null);
+  };
+  const settle = (write: () => Promise<SaveOutcome>) => {
+    if (saving) return;
+    setSaving(true);
+    void write().then((outcome) => {
+      setSaving(false);
+      setFailure(typeof outcome === "string" ? outcome : null);
+      setQuestion(
+        outcome !== null && typeof outcome !== "string" ? outcome : null,
+      );
+      if (outcome === null) setSaved(true);
+    });
   };
 
   if (!day)
@@ -232,23 +265,33 @@ export function TrainingScreen({
             <h3 className="heading-xs m-0">{e.name}</h3>
             <span className="text-sm text-secondary">
               Ziel {e.sets ?? "?"} × {e.reps}
+              {e.effort ? ` · ${e.effort}` : ""}
             </span>
           </div>
+          {e.warmup && (
+            <p className="m-0 text-sm text-secondary">Aufwärmen: {e.warmup}</p>
+          )}
           <ul className="m-0 flex list-none flex-col gap-2 p-0">
             {sets[e.id]?.map((r, i) => (
               <li key={i} className="flex items-center gap-2">
                 <span className="w-12 shrink-0 text-sm text-secondary">
                   Satz {i + 1}
                 </span>
-                <Input
-                  aria-label={`${e.name} Satz ${i + 1} Gewicht`}
-                  inputMode="decimal"
-                  value={r.kg}
-                  disabled={r.stored}
-                  endAdornment="kg"
-                  placeholder="offen"
-                  onChange={(ev) => patch(e.id, i, { kg: ev.target.value })}
-                />
+                {e.bodyweight ? (
+                  <span className="w-full text-sm text-secondary">
+                    Körpergewicht
+                  </span>
+                ) : (
+                  <Input
+                    aria-label={`${e.name} Satz ${i + 1} Gewicht`}
+                    inputMode="decimal"
+                    value={r.kg}
+                    disabled={r.stored}
+                    endAdornment="kg"
+                    placeholder="offen"
+                    onChange={(ev) => patch(e.id, i, { kg: ev.target.value })}
+                  />
+                )}
                 <Input
                   aria-label={`${e.name} Satz ${i + 1} Wiederholungen`}
                   inputMode="numeric"
@@ -266,6 +309,49 @@ export function TrainingScreen({
               </li>
             ))}
           </ul>
+          {(() => {
+            // Asked once per exercise, after its last set is ticked (after the
+            // first, when that is the heavy one). Optional: without an answer
+            // Arnold steers by repetitions alone.
+            const rows = sets[e.id] ?? [];
+            const last = e.effortAfterFirst ? 0 : rows.length - 1;
+            if (rows.length === 0 || !rows[last].done || rows[last].stored)
+              return null;
+            const question = e.effortAfterFirst
+              ? "Wie viele wären beim schweren Satz noch gegangen?"
+              : "Wie viele wären noch gegangen?";
+            return (
+              <div
+                className="flex flex-col gap-2"
+                role="group"
+                aria-label={`${e.name}: ${question}`}
+              >
+                <span className="text-sm text-secondary">{question}</span>
+                <div className="grid auto-cols-fr grid-flow-col gap-2">
+                  {EFFORT_CHOICES.map(({ value, label }) => {
+                    const chosen = rows[last].effort === value;
+                    return (
+                      <Button
+                        key={value}
+                        color={chosen ? "primary" : "secondary"}
+                        variant={chosen ? "solid" : "soft"}
+                        size="sm"
+                        block
+                        aria-pressed={chosen}
+                        onClick={() =>
+                          patch(e.id, last, {
+                            effort: chosen ? undefined : value,
+                          })
+                        }
+                      >
+                        {label}
+                      </Button>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })()}
         </Box>
       ))}
       {failure && <Alert color="danger" variant="soft" title={failure} />}
@@ -282,6 +368,29 @@ export function TrainingScreen({
             </>
           )}
         </Box>
+      ) : question ? (
+        <>
+          <Alert color="warning" variant="soft" title={question.question} />
+          {question.choices.map(({ label, kind, run }) => (
+            <Button
+              key={label}
+              color={kind === "primary" ? "primary" : "secondary"}
+              variant={
+                kind === "primary"
+                  ? "solid"
+                  : kind === "soft"
+                    ? "soft"
+                    : "ghost"
+              }
+              block
+              disabled={saving}
+              loading={saving && kind === "primary"}
+              onClick={() => (run ? settle(run) : setQuestion(null))}
+            >
+              {label}
+            </Button>
+          ))}
+        </>
       ) : (
         <Button
           color="primary"
@@ -291,13 +400,7 @@ export function TrainingScreen({
           loading={saving}
           onClick={() => {
             if (!onFinish) return setSaved(true);
-            if (saving) return;
-            setSaving(true);
-            void onFinish(sets).then((error) => {
-              setSaving(false);
-              setFailure(error);
-              if (!error) setSaved(true);
-            });
+            settle(() => onFinish(sets));
           }}
         >
           Training beenden

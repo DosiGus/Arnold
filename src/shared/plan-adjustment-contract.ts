@@ -89,6 +89,12 @@ export const PlanAdjustmentInputs = {
         .max(20)
         .optional()
         .describe("Übungen, die im Zeitraum wegfallen (z. B. kein Gerät)."),
+      lighter: z
+        .boolean()
+        .optional()
+        .describe(
+          "true: leichtere Woche. Jede Übung bleibt, mit etwa halb so vielen Sätzen, gleichem Gewicht, Wiederholungen an der Untergrenze und mehr Reserve; Arnold steigert in dieser Zeit nichts und zählt diese Einheiten danach nicht als Stillstand. Nur auf Wunsch des Nutzers oder nach seinem Ja zu Arnolds Hinweis (get_workout.advice.lighter_week). Üblich: kind range von heute bis heute plus 6 Tage. Nicht mit kind month.",
+        ),
       reason: z
         .string()
         .trim()
@@ -111,11 +117,22 @@ export const PlanAdjustmentInputs = {
           path: ["kind"],
           message: "Anfang und Ende nur bei kind range angeben.",
         });
-      if (input.kind === "today" && input.minutes_per_session === undefined)
+      if (
+        input.kind === "today" &&
+        input.minutes_per_session === undefined &&
+        input.lighter !== true
+      )
         ctx.addIssue({
           code: "custom",
           path: ["minutes_per_session"],
           message: "Für heute gehört die Zeit in Minuten dazu.",
+        });
+      if (input.kind === "month" && input.lighter === true)
+        ctx.addIssue({
+          code: "custom",
+          path: ["lighter"],
+          message:
+            "Eine leichtere Woche nicht mit kind month verbinden; month hält den Stand schon mit kurzen Einheiten.",
         });
     }),
   confirm_plan_adjustment: z.strictObject({

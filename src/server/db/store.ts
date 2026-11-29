@@ -172,7 +172,17 @@ async function readDataset(
       ({ explanation, ...row }) =>
         explanation == null ? row : { ...row, explanation },
     ),
-    planItems: rows.planItems,
+    // A position without a role or an effort target (null, migration 013)
+    // reads back without the fields, so rows and receipts written before the
+    // columns still match.
+    planItems: (rows.planItems as Record<string, unknown>[]).map(
+      ({ exercise_role, target_rir, set_scheme, ...row }) => ({
+        ...row,
+        ...(exercise_role == null ? {} : { exercise_role }),
+        ...(target_rir == null ? {} : { target_rir }),
+        ...(set_scheme == null ? {} : { set_scheme }),
+      }),
+    ),
     // Absent rather than null without a watch, so rows and receipts written
     // before the column existed still compare equal.
     // Likewise a strength workout reads back without activity_type.
@@ -195,7 +205,11 @@ async function readDataset(
     planRunSessions: rows.planRunSessions,
     runs: rows.runs,
     runSegments: rows.runSegments,
-    planAdjustments: rows.planAdjustments,
+    // An ordinary adjustment (lighter null, migration 013) reads back without
+    // the field, so rows and receipts written before the column still match.
+    planAdjustments: (rows.planAdjustments as Record<string, unknown>[]).map(
+      ({ lighter, ...row }) => (lighter === true ? { ...row, lighter } : row),
+    ),
     // A profile without a mat answer (null, migration 010) reads back without
     // has_mat, so rows and receipts written before the column existed still
     // compare equal; unknown stays unknown, never false.

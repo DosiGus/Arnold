@@ -157,6 +157,123 @@ afterEach(async () => {
   await close(http);
 });
 
+it("uses the regular setup and writes for one existing preview account", async () => {
+  const { user } = await runtime.options.identities.register(issuer, alice);
+  await runtime.options.identities.register(issuer, bob);
+
+  const previewHttp = createServer().listen(0, "127.0.0.1");
+  await listen(previewHttp);
+  const previewBase = `http://127.0.0.1:${portOf(previewHttp)}`;
+  const config = loadAuthConfig({
+    AUTH_MODE: "oidc",
+    AUTH_ISSUER: issuer,
+    AUTH_JWKS_URI: `${issuer}jwks`,
+    ARNOLD_PUBLIC_BASE_URL: previewBase,
+  });
+  const identities = new PostgresIdentityRepository(db, user.user_id);
+  const auth = buildAuthSurface({
+    config,
+    repository: identities,
+    authorizationServerMetadata: await fetchAuthorizationServerMetadata({
+      issuer,
+    }),
+    autoProvision: false,
+  });
+  const previewRuntime = new DatabaseArnoldRuntime({
+    db,
+    auth,
+    identities,
+    retentionDays: 30,
+  });
+  previewHttp.on(
+    "request",
+    createHttpApp({
+      env: { ARNOLD_PUBLIC_BASE_URL: previewBase },
+      auth,
+      database: previewRuntime,
+      previewUi: {
+        origin: previewBase,
+        render: async (kind) => `<main>${kind}</main>`,
+      },
+    }),
+  );
+
+  const headers = (subject: string) => ({
+    authorization: `Bearer ${signJwt(
+      key,
+      validClaims({
+        iss: issuer,
+        aud: `${previewBase}/mcp`,
+        sub: subject,
+        scope: scopes,
+      }),
+    )}`,
+  });
+  const client = new Client({ name: "preview-test", version: "1" });
+  try {
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL(`${previewBase}/mcp`), {
+        requestInit: { headers: headers(alice) },
+      }),
+    );
+    const { tools } = await client.listTools();
+    expect(tools.map((tool) => tool.name)).toEqual(
+      (await (await clientFor(alice)).listTools()).tools.map(
+        (tool) => tool.name,
+      ),
+    );
+    const setup = tools.find((tool) => tool.name === "show_arnold_onboarding");
+    expect(setup?.annotations?.readOnlyHint).toBe(false);
+    const deletion = tools.find(
+      (tool) => tool.name === "delete_arnold_account",
+    );
+    expect(deletion?._meta?.ui).toMatchObject({
+      resourceUri: "ui://arnold/dashboard-v2-preview-v1.html",
+    });
+    const { contents } = await client.readResource({
+      uri: "ui://arnold/onboarding-v2-preview-v1.html",
+    });
+    expect(contents[0]).toMatchObject({
+      text: "<main>onboarding</main>",
+      _meta: { ui: { csp: { resourceDomains: [previewBase] } } },
+    });
+    expect(
+      (await client.callTool({ name: "show_arnold_onboarding", arguments: {} }))
+        .isError,
+    ).not.toBe(true);
+    expect(
+      (await client.callTool({ name: "show_arnold_dashboard", arguments: {} }))
+        .isError,
+    ).toBe(true);
+    const saved = asCard(
+      await client.callTool({
+        name: "update_onboarding_profile",
+        arguments: {
+          request_id: randomUUID(),
+          profile: { training: { days_per_week: 3 } },
+        },
+      }),
+    );
+    expect(OnboardingResponseSchema.parse(saved.structuredContent).ok).toBe(
+      true,
+    );
+    const regular = await call(alice, "show_arnold_onboarding", {});
+    expect(
+      OnboardingViewSchema.parse(regular.structuredContent).state.session
+        .profile.training.days_per_week,
+    ).toBe(3);
+    const other = await fetch(`${previewBase}/mcp`, {
+      method: "POST",
+      headers: { ...headers(bob), "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+    });
+    expect(other.status).toBe(403);
+  } finally {
+    await client.close();
+    await close(previewHttp);
+  }
+});
+
 async function clientFor(subject: string, scope = scopes) {
   const id = `${subject}:${scope}`;
   let client = clients.get(id);

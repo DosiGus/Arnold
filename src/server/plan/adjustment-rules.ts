@@ -12,7 +12,8 @@
  *     ONE place the adjustment is laid over the active plan);
  *   - what the sessions of the adjustment look like (`adjustedSessions`):
  *     shortened to a time budget, fewer days, short full-body sessions to hold
- *     the level, exercises swapped for the equipment at hand.
+ *     the level, exercises swapped for the equipment at hand, or a lighter
+ *     week with about half the sets.
  *
  * Everything else (plan list, drafts, comparison, activation, editor) keeps
  * reading the real plans and never sees a temporary version as a draft.
@@ -269,6 +270,32 @@ export interface AdjustmentRequest {
   replacements: readonly { from_exercise_id: string; to_exercise_id: string }[];
   /** Leave these exercises out (e.g. no machine on holiday). */
   remove_exercise_ids: readonly string[];
+  /** A lighter week: about half the sets of every exercise. */
+  lighter?: boolean;
+}
+
+/** A lighter week keeps this share of an exercise's sets, rounded up. */
+export const LIGHTER_SET_SHARE = 0.5;
+/** A lighter week leaves this many more repetitions in reserve. */
+export const LIGHTER_EXTRA_RIR = 2;
+
+/** The sets of one exercise in a lighter week; unknown stays unknown. */
+export function lighterSets(sets: number | null): number | null {
+  return sets === null
+    ? null
+    : Math.max(1, Math.ceil(sets * LIGHTER_SET_SHARE));
+}
+
+/**
+ * A lighter week (Stufe 2): every exercise stays, with about half its sets.
+ * The weights stay too; the proposal for such a session takes last time's
+ * weight at the bottom of the repetition range (workout/proposal.ts).
+ */
+export function lightenSession(items: readonly AdjustedItem[]): AdjustedItem[] {
+  return items.map((item) => ({
+    ...item,
+    target_sets: lighterSets(item.target_sets),
+  }));
 }
 
 /** The sessions of a plan version as positions, in session order. */
@@ -401,7 +428,9 @@ export type AdjustmentContentError =
  * month: `sessions_per_week` (default 2) short full-body sessions of
  *        `minutes_per_session` (default 30) that hold the level.
  * range: the plan with fewer days and/or shorter sessions, as asked.
- * Equipment swaps and removals apply first in every case.
+ * Equipment swaps and removals apply first in every case; a lighter week
+ * halves the sets before anything is shortened (never with month, which
+ * already holds the level with short sessions).
  */
 export function adjustedSessions(
   base: AdjustedSession[],
@@ -409,7 +438,9 @@ export function adjustedSessions(
   request: AdjustmentRequest,
   nextSessionId: string | null,
 ): AdjustedSession[] | AdjustmentContentError {
-  const sessions = withEquipment(fromNext(base, nextSessionId), request);
+  const sessions = withEquipment(fromNext(base, nextSessionId), request).map(
+    (s) => (request.lighter ? { ...s, items: lightenSession(s.items) } : s),
+  );
   if (!sessions.length) return "NO_SESSION_LEFT";
   const shorten = (list: AdjustedSession[]) =>
     request.minutes_per_session === null
@@ -438,7 +469,8 @@ export function adjustedSessions(
     request.minutes_per_session !== null ||
     request.sessions_per_week !== null ||
     request.replacements.length > 0 ||
-    request.remove_exercise_ids.length > 0;
+    request.remove_exercise_ids.length > 0 ||
+    request.lighter === true;
   if (!changed) return "NOTHING_TO_ADJUST";
   return shorten(
     request.sessions_per_week === null

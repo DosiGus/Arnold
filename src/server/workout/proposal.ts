@@ -10,6 +10,7 @@ import {
   recommendProgression,
   weightStep,
 } from "../../analytics/progression.js";
+import { warmupSets } from "../../analytics/warmup.js";
 import type {
   ProposedExercise,
   ProposedSet,
@@ -26,6 +27,24 @@ import type {
  *   2. else last time's working sets as they were;
  *   3. else the plan's own targets.
  *
+ * The plan sets the number of sets: after a shortened or lighter session, or
+ * after the plan gained or lost a set, the proposal has the plan's count
+ * again (a missing set repeats the last one).
+ *
+ * A position with the scheme `top_backoff` has a heavy first set and lighter
+ * sets after it: where the sets still share one weight, the sets after the
+ * first go about 10 % lighter. From then on the history carries the two
+ * weights and the progression moves both.
+ *
+ * The exercise a session is built around (role `main`, or the first position
+ * of a plan without roles) gets warm-up sets (src/analytics/warmup.ts). They
+ * are shown, never stored.
+ *
+ * In a lighter week (an adjustment for a while marked `lighter`) nothing is
+ * stepped up: the weight of the last normal session, repetitions at the
+ * bottom of the range, the fewer sets of that week. Sessions trained in a
+ * lighter week are never what a later recommendation builds on.
+ *
  * Nothing is guessed: a missing weight or repetition count stays missing and
  * the exercise is marked, so the user (or the chat) fills it in first.
  *
@@ -36,7 +55,71 @@ import type {
 type Data = Pick<
   ArnoldDataset,
   "workouts" | "sets" | "exercises" | "planItems"
->;
+> &
+  Partial<Pick<ArnoldDataset, "planAdjustments">>;
+
+/** The temporary plan versions that are lighter weeks. */
+function lighterVersions(data: Data): Set<string> {
+  return new Set(
+    (data.planAdjustments ?? [])
+      .filter((a) => a.lighter === true)
+      .map((a) => a.plan_version_id),
+  );
+}
+
+/** Sets after the heavy first one are about this share of its weight. */
+export const BACKOFF_FACTOR = 0.9;
+
+const round2 = (value: number) => Math.round(value * 100) / 100;
+
+/**
+ * `sets` as a heavy first set and lighter ones after it. Only where every
+ * set still has the same known weight: sets that already differ (the user's
+ * own weights, or the scheme from last time) stay as they are.
+ */
+export function withBackoff(
+  sets: ProposedSet[],
+  conventions: SetConventions,
+  step: number,
+): ProposedSet[] {
+  const perSet = sidesFor(conventions.execution_mode).length;
+  const load = sets[0]?.load_kg;
+  if (
+    conventions.load_basis === "bodyweight_only" ||
+    conventions.load_basis === "assistance" ||
+    load === null ||
+    load === undefined ||
+    !(load > 0) ||
+    !(step > 0) ||
+    sets.length <= perSet ||
+    sets.some((s) => s.load_kg !== load)
+  )
+    return sets;
+  let lighter = round2(Math.round((load * BACKOFF_FACTOR) / step) * step);
+  if (lighter >= load) lighter = round2(load - step);
+  if (lighter <= 0) return sets;
+  return sets.map((s, i) => (i < perSet ? s : { ...s, load_kg: lighter }));
+}
+
+/**
+ * `sets` with the plan's number of sets: cut after the last planned set, or
+ * filled up by repeating the last set (every side of it). Unchanged when the
+ * plan states no number.
+ */
+export function withPlannedSets(
+  sets: ProposedSet[],
+  targetSets: number | null | undefined,
+  execution: SetConventions["execution_mode"],
+): ProposedSet[] {
+  const perSet = sidesFor(execution).length;
+  if (!targetSets || !sets.length || sets.length % perSet !== 0) return sets;
+  const wanted = targetSets * perSet;
+  if (sets.length >= wanted) return sets.slice(0, wanted);
+  const lastSet = sets.slice(-perSet);
+  const filled = [...sets];
+  while (filled.length < wanted) filled.push(...lastSet.map((s) => ({ ...s })));
+  return filled;
+}
 
 export interface ProposalOptions {
   /** Only workouts on or before this calendar day. */
@@ -99,8 +182,9 @@ export function pastSessions(
   exerciseId: string,
   options: ProposalOptions = {},
   limit = 1,
-): { date: string; sets: ArnoldSet[] }[] {
-  const found: { date: string; sets: ArnoldSet[] }[] = [];
+): { date: string; sets: ArnoldSet[]; lighter: boolean }[] {
+  const found: { date: string; sets: ArnoldSet[]; lighter: boolean }[] = [];
+  const lighter = lighterVersions(data);
   for (const workout of completedNewestFirst(data, options.before)) {
     if (found.length >= limit) break;
     if (workout.workout_id === options.excludeWorkoutId) continue;
@@ -113,7 +197,14 @@ export function pastSessions(
           s.set_type === "working",
       )
       .sort((a, b) => a.set_number - b.set_number);
-    if (sets.length) found.push({ date: workout.workout_date_local, sets });
+    if (sets.length)
+      found.push({
+        date: workout.workout_date_local,
+        sets,
+        lighter:
+          workout.plan_version_id !== null &&
+          lighter.has(workout.plan_version_id),
+      });
   }
   return found;
 }
@@ -128,6 +219,22 @@ const sameMeasure = (a: ArnoldSet, b: ArnoldSet) =>
 const bodyweight = (c: SetConventions) => c.load_basis === "bodyweight_only";
 
 /**
+ * The effort of a session with one exercise: the repetitions in reserve of
+ * its last working set that carries one (the lower of two sides). Null when
+ * the user reported none; never assumed.
+ */
+export function reportedEffort(
+  sets: readonly Pick<ArnoldSet, "set_number" | "rir">[],
+): number | null {
+  const rated = sets.filter((s) => s.rir !== null);
+  if (!rated.length) return null;
+  const lastNumber = Math.max(...rated.map((s) => s.set_number));
+  return Math.min(
+    ...rated.filter((s) => s.set_number === lastNumber).map((s) => s.rir!),
+  );
+}
+
+/**
  * One exercise of the proposal. With history the last sets are copied (with
  * their own conventions); otherwise the plan target is expanded into sets.
  */
@@ -137,13 +244,17 @@ export function proposeExercise(
   item: ArnoldPlanItem | undefined,
   options: ProposalOptions = {},
 ): ProposedExercise {
-  const history = pastSessions(
+  const all = pastSessions(
     data,
     exercise.exercise_id,
     options,
     PROGRESSION_HISTORY,
   );
-  const last = history[0];
+  // Never build on a lighter week: without a normal session the plan's own
+  // targets apply, as if the exercise had not been trained yet.
+  const last = all.find((s) => !s.lighter);
+  const lighterWeek =
+    item !== undefined && lighterVersions(data).has(item.plan_version_id);
   const base = {
     plan_item_id: item?.plan_item_id ?? null,
     exercise_id: exercise.exercise_id,
@@ -151,6 +262,47 @@ export function proposeExercise(
     target_sets: item?.target_sets ?? null,
     rep_min: item?.rep_min ?? null,
     rep_max: item?.rep_max ?? null,
+    ...(item?.target_rir !== undefined ? { target_rir: item.target_rir } : {}),
+    ...(item?.set_scheme !== undefined ? { set_scheme: item.set_scheme } : {}),
+    ...(lighterWeek ? { lighter: true as const } : {}),
+  };
+  // The exercise the session is built around warms up with a short ramp.
+  const rampUp =
+    item !== undefined &&
+    (item.exercise_role === "main" ||
+      (item.exercise_role === undefined &&
+        item.exercise_order ===
+          Math.min(
+            ...data.planItems
+              .filter(
+                (i) =>
+                  i.plan_version_id === item.plan_version_id &&
+                  i.session_id === item.session_id &&
+                  i.status === "active",
+              )
+              .map((i) => i.exercise_order),
+          )));
+  const step = (conventions: SetConventions) =>
+    weightStep(exercise.equipment, conventions.load_basis);
+  /** Scheme and set count of the plan, then the warm-up for the result. */
+  const finish = (sets: ProposedSet[], conventions: SetConventions) => {
+    const built = withPlannedSets(
+      item?.set_scheme === "top_backoff"
+        ? withBackoff(sets, conventions, step(conventions))
+        : sets,
+      item?.target_sets,
+      conventions.execution_mode,
+    );
+    const warmup =
+      rampUp && built.length
+        ? warmupSets({
+            load_kg: built[0].load_kg,
+            reps: built[0].reps,
+            load_basis: conventions.load_basis,
+            step_kg: step(conventions),
+          })
+        : [];
+    return { sets: built, ...(warmup.length ? { warmup } : {}) };
   };
   if (last) {
     const first = last.sets[0];
@@ -167,11 +319,27 @@ export function proposeExercise(
     }));
     // Only sessions measured like the last one: a switch from dumbbells to
     // the barbell, or from both sides to one, starts the history anew.
-    const comparable: { date: string; sets: ProposedSet[] }[] = [];
-    for (const session of history) {
+    const comparable: {
+      date: string;
+      sets: ProposedSet[];
+      effort_rir: number | null;
+      lighter: boolean;
+    }[] = [];
+    for (const session of all) {
+      if (session.lighter) {
+        comparable.push({
+          date: session.date,
+          sets: [],
+          effort_rir: null,
+          lighter: true,
+        });
+        continue;
+      }
       if (!session.sets.every((s) => sameMeasure(s, first))) break;
       comparable.push({
         date: session.date,
+        lighter: false,
+        effort_rir: reportedEffort(session.sets),
         sets: session.sets.map((s) => ({
           reps: s.reps,
           load_kg: bodyweight(conventions) ? null : s.load_kg,
@@ -179,7 +347,25 @@ export function proposeExercise(
         })),
       });
     }
-    // The first session is the last one, so it always holds lastSets' values.
+    const planned = (sets: ProposedSet[]) => finish(sets, conventions);
+    // A lighter week: last time's weight, at most the bottom of the range.
+    if (lighterWeek) {
+      const bottom = item!.rep_min ?? item!.rep_max;
+      return {
+        ...base,
+        conventions,
+        ...planned(
+          lastSets.map((s) => ({
+            ...s,
+            reps: bottom ? Math.min(s.reps, bottom) : s.reps,
+          })),
+        ),
+        source: "last_time",
+        last_date: last.date,
+        missing: [],
+      };
+    }
+    // The first normal session is the last one, so it holds lastSets' values.
     const next =
       item && options.progression !== false
         ? recommendProgression({
@@ -187,14 +373,15 @@ export function proposeExercise(
             load_basis: conventions.load_basis,
             rep_min: item.rep_min,
             rep_max: item.rep_max,
-            step_kg: weightStep(exercise.equipment, conventions.load_basis),
+            step_kg: step(conventions),
+            target_rir: item.target_rir ?? null,
           })
         : undefined;
     if (next?.status === "recommended")
       return {
         ...base,
         conventions,
-        sets: next.sets,
+        ...planned(next.sets),
         source: "progression",
         last_date: last.date,
         progression: next.progression,
@@ -203,7 +390,7 @@ export function proposeExercise(
     return {
       ...base,
       conventions,
-      sets: lastSets,
+      ...planned(lastSets),
       source: "last_time",
       last_date: last.date,
       missing: [],
@@ -224,7 +411,7 @@ export function proposeExercise(
   return {
     ...base,
     conventions,
-    sets,
+    ...(missing.length ? { sets } : finish(sets, conventions)),
     source: "plan",
     last_date: null,
     missing,

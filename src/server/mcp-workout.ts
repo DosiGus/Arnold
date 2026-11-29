@@ -10,6 +10,7 @@ import {
 import type { ArnoldDataSource } from "./arnold-source.js";
 import type { WorkoutLoggingService } from "./workout/service.js";
 import { proposeActivePlan } from "./workout/proposal.js";
+import { strengthAdviceFor } from "./workout/advice.js";
 import { trainingView } from "./plan/adjustment-rules.js";
 
 const descriptions: Record<WriteOperation, string> = {
@@ -26,7 +27,7 @@ const descriptions: Record<WriteOperation, string> = {
   cancel_workout:
     "Bricht ein geplantes oder laufendes Training ab. Sätze und historische Referenzen bleiben erhalten.",
   log_workout:
-    "Trägt ein ganzes Training in einem Schritt ein und schließt es ab. Der Standardweg, wenn der Nutzer nach dem Training berichtet (z. B. „Push A gemacht, alles wie letztes Mal“): session_id des Trainingstags aus get_workout (proposals) angeben; ohne exercises werden genau die Sätze des Vorschlags gespeichert (Arnolds Empfehlung aus dem zuletzt gespeicherten Training mit der Übung, auch beim Nachtragen eines früheren Tages; ohne Wiederholungsbereich im Plan die Werte vom letzten Mal; sonst Planziel). Sagt der Nutzer ausdrücklich „alles wie letztes Mal“, same_as_last_time: true senden: dann die Sätze vom letzten Mal statt der Empfehlung. Eine geänderte Satzanzahl behält Wiederholungen und Gewicht des Vorschlags. Zusatzgewicht bei Körpergewichtsübungen mit load_basis added und load_kg. In exercises nur Abweichungen nennen: Tausch (plan_item_id und neue exercise_id), Weglassen (plan_item_id und skip), andere Werte (set_count, reps, load_kg oder sets einzeln) oder eine zusätzliche Übung (nur exercise_id). Sagt der Nutzer klar, was er gemacht hat, sofort speichern und nicht vorher um Bestätigung bitten; nur nachfragen, wenn Werte fehlen (VALIDATION_ERROR nennt sie) oder die Übung unklar ist. Für getauschte oder zusätzliche Übungen das Gewicht so angeben, wie der Nutzer es nennt; nennt er keines, fragt Arnold mit VALIDATION_ERROR nach – dann den Nutzer fragen, nie aus dem Verlauf oder Plan ergänzen. Ist derselbe Trainingstag für dieses Datum schon gespeichert, antwortet Arnold mit DUPLICATE_WORKOUT: den Nutzer fragen, ob ersetzen (replaces_workout_id), zusätzlich speichern (confirm_duplicate: true) oder nichts. Danach show_arnold_dashboard mit card history und der workout_id des gespeicherten Trainings aufrufen: Die Karte zeigt es, dort kann der Nutzer einzelne Sätze korrigieren oder verwerfen. Einzelne Werte im Chat korrigiert update_set; das ganze Training nimmt void_workout nach dem Ja des Nutzers zurück.",
+    "Trägt ein ganzes Training in einem Schritt ein und schließt es ab. Der Standardweg, wenn der Nutzer nach dem Training berichtet (z. B. „Push A gemacht, alles wie letztes Mal“): session_id des Trainingstags aus get_workout (proposals) angeben; ohne exercises werden genau die Sätze des Vorschlags gespeichert (Arnolds Empfehlung aus dem zuletzt gespeicherten Training mit der Übung, auch beim Nachtragen eines früheren Tages; ohne Wiederholungsbereich im Plan die Werte vom letzten Mal; sonst Planziel). Sagt der Nutzer ausdrücklich „alles wie letztes Mal“, same_as_last_time: true senden: dann die Sätze vom letzten Mal statt der Empfehlung. Eine geänderte Satzanzahl behält Wiederholungen und Gewicht des Vorschlags. Zusatzgewicht bei Körpergewichtsübungen mit load_basis added und load_kg. In exercises nur Abweichungen nennen: Tausch (plan_item_id und neue exercise_id), Weglassen (plan_item_id und skip), andere Werte (set_count, reps, load_kg oder sets einzeln) oder eine zusätzliche Übung (nur exercise_id). Sagt der Nutzer klar, was er gemacht hat, sofort speichern und nicht vorher um Bestätigung bitten; nur nachfragen, wenn Werte fehlen (VALIDATION_ERROR nennt sie) oder die Übung unklar ist. Für getauschte oder zusätzliche Übungen das Gewicht so angeben, wie der Nutzer es nennt; nennt er keines, fragt Arnold mit VALIDATION_ERROR nach – dann den Nutzer fragen, nie aus dem Verlauf oder Plan ergänzen. Ist derselbe Trainingstag für dieses Datum schon gespeichert, antwortet Arnold mit DUPLICATE_WORKOUT: den Nutzer fragen, ob ersetzen (replaces_workout_id), zusätzlich speichern (confirm_duplicate: true) oder nichts. Danach show_arnold_dashboard mit card history und der workout_id des gespeicherten Trainings aufrufen: Die Karte zeigt es, dort kann der Nutzer einzelne Sätze korrigieren oder verwerfen. Einzelne Werte im Chat korrigiert update_set; das ganze Training nimmt void_workout nach dem Ja des Nutzers zurück. Sagt der Nutzer, wie schwer eine Übung war („zwei wären noch gegangen“, „ging nichts mehr“), effort_rir bei dieser Übung mitsenden (Wiederholungen in Reserve nach dem letzten Satz, 0 = keine mehr); nie schätzen und nicht danach fragen.",
   void_workout:
     "Nimmt ein gespeichertes oder laufendes Training vollständig zurück: Status verworfen, alle Sätze storniert, nichts wird physisch gelöscht. Nur auf ausdrücklichen Wunsch, z. B. wenn ein Training doppelt oder versehentlich eingetragen wurde. correction_reason kurz angeben.",
   create_exercise:
@@ -53,7 +54,7 @@ export function registerWorkoutTools(
     "get_workout",
     {
       description:
-        "Lädt den aktuellen Workout-Zustand mit stabilen IDs und Revisionen, offene Trainings und Katalog-/Planvorschläge für den Logger. Jede Übung im Vorschlag mit progression trägt Arnolds Empfehlung für das nächste Training (decision, change_kg, Wiederholungsbereich, last_sets vom letzten Mal); diese Werte nie selbst neu berechnen. Bestätigt keine zuvor unklare Schreiboperation; dafür dieselbe request_id erneut aufrufen.",
+        "Lädt den aktuellen Workout-Zustand mit stabilen IDs und Revisionen, offene Trainings und Katalog-/Planvorschläge für den Logger. Jede Übung im Vorschlag mit progression trägt Arnolds Empfehlung für das nächste Training (decision, change_kg, Wiederholungsbereich, last_sets vom letzten Mal); diese Werte nie selbst neu berechnen. warmup sind Arnolds Aufwärmsätze vor dem ersten Arbeitssatz der Hauptübung; sie werden nicht gespeichert, nie als Sätze an log_workout senden. Mit set_scheme top_backoff ist der erste Satz der schwere und die folgenden sind etwa 10 % leichter, zwei Gewichte sind dann gewollt. In einer leichteren Woche trägt die Übung lighter: true, dann steigert Arnold nichts. advice ist Arnolds Hinweis zum Kraftplan als Ganzem: lighter_week.suggested true heißt, mindestens die Hälfte der zuletzt trainierten Übungen steckt gleichzeitig fest oder war am Limit, dann eine leichtere Woche anbieten (create_plan_adjustment mit lighter true, erst nach Ja); more_sets nennt Übungen, die feststecken, obwohl noch Reserve war, und deren Muskelgruppe unter etwa 10 Wochensätzen liegt, dann einen Satz mehr als Planänderung anbieten. Beides nur anbieten, nie selbst umsetzen, und höchstens eines davon pro Gespräch. Bestätigt keine zuvor unklare Schreiboperation; dafür dieselbe request_id erneut aufrufen.",
       inputSchema: z.strictObject({ workout_id: z.string().min(1).optional() }),
       outputSchema: WorkoutContextSchema,
       annotations: {
@@ -77,7 +78,8 @@ export function registerWorkoutTools(
           }
         }
         // UX-008: a running adjustment for a while stands in for the plan.
-        const dataset = trainingView((await source.load()).dataset, clock());
+        const stored = (await source.load()).dataset;
+        const dataset = trainingView(stored, clock());
         const workout =
           dataset.workouts.find((w) => w.workout_id === workout_id) ?? null;
         if (workout_id && !workout)
@@ -107,6 +109,8 @@ export function registerWorkoutTools(
           sets: dataset.sets.filter((s) => s.workout_id === workout_id),
           workouts: dataset.workouts.filter((w) => w.status === "in_progress"),
           proposals: proposeActivePlan(dataset),
+          // About the normal plan, also while an adjustment applies.
+          advice: strengthAdviceFor(stored, clock()),
           exercises: dataset.exercises.filter((e) => e.status === "active"),
           plans: dataset.plans,
           plan_items: dataset.planItems,

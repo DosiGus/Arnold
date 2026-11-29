@@ -49,10 +49,23 @@ export const LEGACY_ONBOARDING_URIS = [
   "ui://arnold/onboarding-v1.html",
 ];
 
-export const dashboardResourceUri = (file: string | undefined) =>
-  `ui://arnold/dashboard-v2-${bundleTag(file)}.html`;
+export interface PreviewUi {
+  origin: string;
+  render: (kind: "dashboard" | "onboarding") => Promise<string>;
+}
+
+const resourceUri = (
+  kind: "dashboard" | "onboarding",
+  file: string | undefined,
+  preview?: PreviewUi,
+) => `ui://arnold/${kind}-v2-${preview ? "preview-v1" : bundleTag(file)}.html`;
+
+export const dashboardResourceUri = (
+  file: string | undefined,
+  preview?: PreviewUi,
+) => resourceUri("dashboard", file, preview);
 export const onboardingResourceUri = (file: string | undefined) =>
-  `ui://arnold/onboarding-v2-${bundleTag(file)}.html`;
+  resourceUri("onboarding", file);
 
 /**
  * `_meta.ui` of a card resource. `domain` is the app's own origin (from the
@@ -92,18 +105,35 @@ export function registerUiBundle(
     legacyUris: readonly string[];
     /** Origin for `_meta.ui.domain`; omitted when not configured. */
     domain?: string;
+    preview?: PreviewUi;
   },
 ): string {
-  const { kind, file, name, legacyName, description, legacyUris, domain } =
-    options;
+  const {
+    kind,
+    file,
+    name,
+    legacyName,
+    description,
+    legacyUris,
+    domain,
+    preview,
+  } = options;
   const UI_META = uiMeta(domain);
-  const currentUri = `ui://arnold/${kind}-v2-${bundleTag(file)}.html`;
+  if (preview) {
+    const ws = new URL(preview.origin);
+    ws.protocol = ws.protocol === "https:" ? "wss:" : "ws:";
+    UI_META.ui.csp.resourceDomains.push(preview.origin);
+    UI_META.ui.csp.connectDomains.push(preview.origin, ws.origin);
+  }
+  const currentUri = resourceUri(kind, file, preview);
   const read = async (uri: string) => ({
     contents: [
       {
         uri,
         mimeType: RESOURCE_MIME_TYPE,
-        text: await readFile(file, "utf8"),
+        text: preview
+          ? await preview.render(kind)
+          : await readFile(file, "utf8"),
         _meta: UI_META,
       },
     ],

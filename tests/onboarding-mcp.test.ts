@@ -209,7 +209,6 @@ describe("tool discovery", () => {
       "runs_per_week",
       "longest_run_4w_min",
       "stiff_areas",
-      "has_mat",
       "weekdays",
     ])
       expect(update).toContain(needle);

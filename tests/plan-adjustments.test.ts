@@ -415,6 +415,112 @@ describe("the three cases of the owner", () => {
   });
 });
 
+describe("a lighter week", () => {
+  const WEEK = {
+    kind: "range",
+    start_date_local: "2026-11-17",
+    end_date_local: "2026-11-23",
+    lighter: true,
+  };
+
+  it("keeps every exercise with about half the sets and more in reserve", async () => {
+    const h = harness("active_ppl", { now: NOW });
+    const before = activeRows(await h.dataset()).items.filter(
+      (i) => i.status === "active",
+    );
+    const view = await create(h, WEEK);
+    expect(view.adjustment.lighter).toBe(true);
+    const data = await h.dataset();
+    const temp = data.planItems.filter(
+      (i) => i.plan_version_id === view.adjustment.plan_version_id,
+    );
+    expect(temp).toHaveLength(before.length);
+    for (const item of temp) {
+      const source = before.find(
+        (i) =>
+          i.session_id === item.session_id &&
+          i.exercise_id === item.exercise_id,
+      )!;
+      expect(item.target_sets).toBe(
+        source.target_sets === null ? null : Math.ceil(source.target_sets / 2),
+      );
+      expect(item.target_load_kg).toBe(source.target_load_kg);
+      expect(item.rep_min).toBe(source.rep_min);
+      // Two more in reserve than the plan (or its standard of two).
+      expect(item.target_rir).toBe(Math.min(5, (source.target_rir ?? 2) + 2));
+    }
+    // The active plan is untouched.
+    expect(activeRows(data).items.filter((i) => i.status === "active")).toEqual(
+      before,
+    );
+  });
+
+  it("is refused together with „diesen Monat keine Zeit“", async () => {
+    const h = harness("active_ppl", { now: NOW });
+    const response = await write(h, "create_plan_adjustment", {
+      request_id: rid(),
+      timezone: TZ,
+      kind: "month",
+      lighter: true,
+    });
+    expect(response.error?.code).toBe("VALIDATION_ERROR");
+  });
+
+  it("proposes the fewer sets without stepping anything up, and is not built on afterwards", async () => {
+    const h = harness("active_ppl", { now: NOW });
+    const stored = await h.dataset();
+    const normalBefore = proposeActivePlan(stored);
+    const view = await create(h, WEEK);
+    await confirm(h, view.adjustment);
+
+    const during = proposeActivePlan(
+      trainingView(await h.dataset(), new Date(NOW)),
+    );
+    const temp = (await h.dataset()).planItems.filter(
+      (i) => i.plan_version_id === view.adjustment.plan_version_id,
+    );
+    for (const session of during)
+      for (const e of session.exercises) {
+        expect(e.lighter).toBe(true);
+        expect(e.progression).toBeUndefined();
+        const item = temp.find((i) => i.plan_item_id === e.plan_item_id)!;
+        if (item.target_sets !== null && e.source !== "plan") {
+          const perSet = e.conventions.execution_mode === "unilateral" ? 2 : 1;
+          expect(e.sets).toHaveLength(item.target_sets * perSet);
+        }
+        const bottom = item.rep_min ?? item.rep_max;
+        if (bottom && e.source !== "plan")
+          for (const s of e.sets) expect(s.reps).toBeLessThanOrEqual(bottom);
+      }
+
+    // Train the first session of the lighter week as proposed.
+    const trackerId = (await h.dataset()).config.tracker_id;
+    const logging = new WorkoutLoggingService({
+      mode: "fixture",
+      trackerId,
+      store: h.store,
+      authorization: new FixtureAuthorizationGuard(trackerId),
+      clock: () => new Date(NOW),
+    });
+    const logged = await logging.execute("log_workout", {
+      request_id: rid(),
+      workout_date_local: "2026-11-17",
+      timezone: TZ,
+      plan_version_id: view.adjustment.plan_version_id,
+      session_id: during[0]!.session_id,
+      source: "ui",
+    });
+    expect(logged.error, logged.error?.message).toBeNull();
+
+    // After the week the normal plan proposes what it proposed before: the
+    // lighter session is no history to build on.
+    const afterwards = proposeActivePlan(
+      trainingView(await h.dataset(), new Date("2026-11-24T09:00:00Z")),
+    );
+    expect(afterwards).toEqual(normalBefore);
+  });
+});
+
 describe("confirm, return, cancel", () => {
   it("takes effect only once confirmed and never touches the active plan", async () => {
     const h = harness("active_ppl", { now: NOW });

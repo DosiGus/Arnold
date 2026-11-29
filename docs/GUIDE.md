@@ -55,11 +55,12 @@ Arnold zeigt im Chat Karten, keine App: kein Logo, kein Menü, kein Hell-Dunkel-
 
 - **Überblick:** Woche, Scores, Heute, Ziele, Rekorde; der Rückblick nach einem neuen Training (`mark_recap_seen`) und der Hinweis auf eine Anpassung auf Zeit.
 - **Korrigieren:** In `history` ändert die Karte einzelne Sätze (`update_set`) oder verwirft sie (`void_set`), unter „Ziele“ verwirft sie den letzten Gewichtseintrag (`void_body_weight`); Verwerfen braucht den zweiten Tipp.
+- **Training:** Bei ungewöhnlichen Werten und bei einer am selben Tag schon gespeicherten Einheit fragt die Karte nach (so speichern, ersetzen, zusätzlich); ein offenes Training lässt sich mit zweitem Tipp verwerfen (`cancel_workout`).
 - **Modellkontext:** Jede Karte beschreibt dem Modell kurz, was sie zeigt (`DataLLM`). Sichtbare Chat-Nachrichten entstehen nur durch einen Tipp.
 
 Es gibt keine Abhängigkeit von `window.openai`. `/host` (auch unter `/` und `/preview`) öffnet die Karten lokal in einem isolierten iframe über `AppBridge` (`?onboarding=1`, `?card=…`, `?tool=…`, `?theme=dark`). Das ist ein Entwicklungswerkzeug, kein Ersatz für einen echten Host. Gestaltungsregeln: `docs/DESIGN.md`.
 
-Nur im früheren Frontend (Git-Tag `archive/old-frontend`), in den Karten heute über den Chat: ganzes Training bearbeiten oder zurücknehmen, offenes Training verwerfen, im Training tauschen, hinzufügen oder „wie letztes Mal“ wählen, Plan in der Karte bearbeiten, ungewöhnliche Werte oder ein doppeltes Training in der Karte trotzdem speichern, Uhr-Stand und die Angebote „Laufen“ und „Mobility“ auf dem Überblick.
+Nur im früheren Frontend (Git-Tag `archive/old-frontend`), in den Karten heute über den Chat: ganzes Training bearbeiten oder zurücknehmen, im Training tauschen, hinzufügen oder „wie letztes Mal“ wählen, Plan in der Karte bearbeiten, Uhr-Stand und die Angebote „Laufen“ und „Mobility“ auf dem Überblick.
 
 ## Datenmodell
 
@@ -142,11 +143,35 @@ Arnold rechnet die Werte fürs nächste Training selbst, ChatGPT erklärt sie nu
 | Dreimal in Folge kein Fortschritt beim selben Gewicht (`stalled`)         | `reduce` wie oben                                                            |
 | Körpergewicht oder Unterstützung an der Obergrenze                        | `top_reached`: Wdh. bleiben, Arnold ändert kein Gewicht                      |
 
+**Anstrengung (Regelversion 1.1.0, Stufe 1 des Kraftplan-Modells).** Eine Planposition kann eine Rolle (`exercise_role`: `main`, `secondary`, `accessory`) und ein Anstrengungsziel (`target_rir`, 0–5 Wiederholungen in Reserve) tragen (Migration `013_plan_effort.sql`; beide Spalten nullable, eine Zeile ohne Angabe liest sich ohne die Felder). Die gemeldete Anstrengung einer Übung liegt in `sets.rir` ihres letzten Arbeitssatzes: Die Trainingskarte fragt nach dem letzten Satz „Wie viele wären noch gegangen?“ und sendet das untere Ende der Antwort (`EFFORT_ANSWERS`: keine = 0, 1–2 = 1, 3 oder mehr = 3) als `effort_rir` der Übung in `log_workout`; im Chat sendet ChatGPT `effort_rir` nur, wenn der Nutzer es sagt. `effortOf` ordnet sie gegen das Ziel ein (ohne Ziel `DEFAULT_TARGET_RIR` = 2), das Ergebnis steht als `effort` in `progression`:
+
+| `effort`                                      | Wirkung                                                                                                                                                               |
+| --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `easy` (≥ 3 in Reserve und mehr als das Ziel) | Obergrenze erreicht: zwei Gewichtsstufen, wenn das für jeden Satz höchstens 10 % sind, sonst eine. Im Bereich: zwei Wdh. mehr pro Satz. Nie `reduce` wegen `stalled`. |
+| `limit` (0 in Reserve bei einem Ziel ≥ 1)     | Im Bereich: nur der erste Satz mit Luft bekommt eine Wdh. mehr. Zwei solche Einheiten in Folge ohne Fortschritt gelten als `stalled` (sonst drei).                    |
+| `on_target` oder `null` (nicht gemeldet)      | Die Tabelle oben, unverändert. Eine Anstrengung wird nie angenommen.                                                                                                  |
+
+Die Uhr-App fragt die Anstrengung noch nicht ab; Trainings von der Uhr rechnen deshalb wie bisher.
+
+**Leichtere Woche und ein Satz mehr (Regelversion 1.2.0, Stufe 2 des Kraftplan-Modells).** Drei Bausteine, keiner ändert einen Plan ohne Ja des Nutzers:
+
+- **Hinweis** (`src/analytics/strength-advice.ts`, rein; `src/server/workout/advice.ts` baut die Eingabe): `get_workout` liefert `advice`. `lighter_week.suggested`, wenn von mindestens drei in den letzten 21 Tagen trainierten Übungen mit Empfehlung mindestens die Hälfte (mindestens zwei) angestrengt ist (`decision: reduce`, oder `effort: limit` mit `stalled_sessions` ≥ 1); gesperrt, solange eine leichtere Woche offen ist oder vor weniger als 28 Tagen endete (`blocked_by`). `more_sets` nennt höchstens zwei Übungen (eine je Muskelgruppe) mit `reduce` wegen `stalled`, nicht am Limit, deren Muskelgruppe im Plan unter 10 direkten Wochensätzen liegt und die weniger als 5 Sätze haben. „Zuletzt“ zählt ab dem letzten Trainingstag (`as_of`), nicht ab der Serveruhr; die Uhr dient nur dazu, nach 14 Tagen ohne Training gar keinen Hinweis mehr zu geben. Der Hinweis betrifft immer den normalen Plan, deshalb bekommt er die gespeicherten Daten und nicht `trainingView`.
+- **Leichtere Woche** als Anpassung auf Zeit: `create_plan_adjustment` mit `lighter: true` (nicht mit `kind: month`). `lightenSession` lässt jede Übung stehen und halbiert die Sätze (aufgerundet), die temporäre Planversion trägt zwei Wiederholungen mehr Reserve (höchstens 5). Gespeichert als `plan_adjustments.lighter` (Migration `013_plan_effort.sql`; nur `true` oder nichts, eine gewöhnliche Anpassung liest sich ohne das Feld).
+- **Vorschlag und Progression:** In einer leichteren Woche schlägt `proposeExercise` das Gewicht des letzten normalen Trainings mit Wiederholungen an der Untergrenze vor (`lighter: true`, ohne `progression`). Trainings einer leichteren Woche (Workout auf einer Planversion mit `lighter`) sind nie Grundlage einer Empfehlung: `sessionsToBuildOn` lässt sie aus, und direkt nach einer leichteren Woche zählt nur das letzte normale Training, sodass Stillstand und verfehlte Bereiche von davor verfallen. Außerdem folgt der Vorschlag jetzt immer der Satzzahl des Plans (`withPlannedSets`): Fehlende Sätze wiederholen den letzten, überzählige entfallen.
+
+**Aufwärmsätze und Satzaufbau (Stufe 3 des Kraftplan-Modells).**
+
+- **Aufwärmsätze** (`src/analytics/warmup.ts`, rein): `proposeExercise` hängt für die Übung, um die die Einheit gebaut ist (`exercise_role: main`, ohne Rolle die erste aktive Position der Einheit), `warmup` an den Vorschlag: bis 6 Wiederholungen 50 % × 5, 70 % × 3, 85 % × 1, sonst 50 % × 8 und 75 % × 3, auf die Gewichtsstufe abgerundet; nur für `total`, `per_implement` und `machine_display` mit bekanntem Gewicht. Die Trainingskarte zeigt sie als Zeile „Aufwärmen: …“. Sie werden nie gespeichert; `set_type: warmup` bleibt dem vorbehalten, was der Nutzer selbst einträgt.
+- **Satzaufbau** (`plan_items.set_scheme`, Migration `013_plan_effort.sql`, einziger Wert `top_backoff`, sonst nicht gesetzt): ein schwerer erster Satz, danach leichtere. `withBackoff` setzt die Sätze nach dem ersten etwa 10 % leichter (`BACKOFF_FACTOR`), aber nur, solange alle Sätze noch dasselbe bekannte Gewicht haben; danach trägt der Verlauf die beiden Gewichte, und die doppelte Progression bewegt beide (sie rechnet ohnehin je Satz). Die Anstrengung gehört dann zum ersten Satz: Die Karte fragt nach dem ersten abgehakten Satz, `log_workout` speichert `effort_rir` auf Satz 1. Wann der Skill den Aufbau setzt: `planungsregeln.md`, Abschnitt 4a.
+- Noch nicht gebaut: Schnellkraft und Sprünge (brauchen einen feineren Übungskatalog), Aufwärmsätze auf der Uhr.
+
+Warum nach Bedarf statt nach Kalender, und warum die Schwelle von 10 Wochensätzen: `plugins/arnold/skills/arnold-coach/references/trainingswissenschaft.md`, Abschnitte 1, 2 und 4. Noch nicht eingerechnet: der Erholungs-Score aus Gesundheitsdaten.
+
 - Gewichtsstufen (`weightStep`): Langhantel und Kabelzug 2,5 kg, Kurzhantel 2 kg je Hantel, Kettlebell 4 kg, Maschine 5 kg; sonst nach Lastdefinition.
 - Ein leichteres Training beendet die Zählung „ohne Fortschritt“; nach einem Deload folgt also nie sofort der nächste. Kann ein Gewicht nicht weiter sinken, baut Arnold Wiederholungen auf.
 - Keine Empfehlung (`source: last_time`, Werte wie beim letzten Mal) ohne Wiederholungsbereich, mit unbekanntem Gewicht, für getauschte oder zusätzliche Übungen. Ohne Verlauf gilt das Planziel bzw. das Startgewicht.
 - Der Vorschlag (`proposals` aus `get_workout`) trägt die Begründung als `progression`; die Trainingsansicht belegt jeden Satz mit diesen Werten vor und speichert, was abgehakt ist. `log_workout` ohne Änderungen speichert genau diesen Vorschlag; die Sätze vom letzten Mal speichert im Chat `same_as_last_time: true`.
-- Bewusst nicht berücksichtigt: Pausen zwischen Trainings (die Karte und das Speichern hätten sonst je nach Uhrzeit verschiedene Werte), Wiederholungen in Reserve (die Karte fragt sie nicht ab). Regelversion: `PROGRESSION_VERSION`.
+- Bewusst nicht berücksichtigt: Pausen zwischen Trainings (die Karte und das Speichern hätten sonst je nach Uhrzeit verschiedene Werte). Regelversion: `PROGRESSION_VERSION`.
 
 ### Trainingspläne (`src/server/plan`, `src/shared/plan-contract.ts`)
 
@@ -167,7 +192,7 @@ Der Ablauf aus Nutzersicht:
 1. **Begrüßung** mit zwei Buttons: „Plan mit Arnold erstellen“ oder „Eigenen Plan übernehmen“ (`profile.path`).
 2. **Plan mit Arnold:** Person (freiwillig, eine Karte) und vier Fragen (Ziele, Erfahrung, Tage und Minuten, Ort), danach freiwillige Wünsche (feste Tage, Aufteilung, Schwerpunkt, Geräte, Lieblings- und gemiedene Übungen, Freitext `notes`). Mehrere Ziele: das erste ist `primary_goal`, die übrigen `secondary_goals`; das Briefing ordnet sie dem Hauptziel unter. „Plan erstellen“ schickt eine Nachricht in den Chat, damit ChatGPT den Plan aus dem Briefing baut.
 3. **Eigener Plan:** keine Fragen. Der Nutzer schickt seinen Plan als Text oder Foto; ChatGPT überträgt ihn mit `origin: existing_routine`.
-4. Prüfen, per Chat ändern, **ausdrücklich genau eine Planrevision bestätigen**. Wurde ein Körpergewicht angegeben, schreibt der Abschluss es als ersten Körpergewicht-Eintrag (`log_body_weight` mit fester `request_id`, also höchstens einmal); scheitert nur das, bleibt die Einrichtung trotzdem abgeschlossen. Die Bestätigung schließt die Einrichtung direkt ab: `finishSetup` aktiviert genau diese Revision und setzt den Status `COMPLETED`. Scheitert nur der Abschluss, bleibt die Bestätigung gespeichert (`READY_TO_FINISH`) und `finish_arnold_setup` holt ihn nach; wiederholbar ohne doppelte Aktivierung.
+4. Prüfen, per Chat ändern, **ausdrücklich genau eine Planrevision bestätigen**. Wurde ein Körpergewicht angegeben, schreibt der Abschluss es als ersten Körpergewicht-Eintrag (`log_body_weight` mit fester `request_id`, also höchstens einmal); scheitert nur das, bleibt die Einrichtung trotzdem abgeschlossen. Die Bestätigung schließt die Einrichtung direkt ab: `finishSetup` aktiviert genau diese Revision und setzt den Status `COMPLETED`. Scheitert nur der Abschluss, bleibt die Bestätigung gespeichert (`READY_TO_FINISH`) und `finish_arnold_setup` holt ihn nach; wiederholbar ohne doppelte Aktivierung. Die Einrichtungskarte bestätigt mit `finish_later`: Sie schließt erst ab, wenn der Uhr-Schritt verlassen wird. Bis dahin führt der Zurück-Pfeil jeden Schritt zurück (vom Uhr-Schritt über `revise_onboarding_plan`, danach neu bestätigen).
 
 Weitere Regeln:
 
@@ -253,6 +278,43 @@ Ohne jede Einstellung läuft `arnold_fixture` mit `ARNOLD_WRITE_MODE=fixture`. H
 - Eine entfernte Datenbank wird nur über TLS mit geprüftem Zertifikat erreicht; `sslmode` in der URL wird ignoriert. Das CA-Zertifikat kommt bei Bedarf aus `DATABASE_CA_CERT`.
 - `HOST`/`ALLOWED_HOSTS`/`ALLOWED_ORIGINS` werden bei jeder Anfrage geprüft (DNS-Rebinding-Schutz). Echte Daten sind ohne Anmeldung nie öffentlich erreichbar.
 - `AUTH_MODE=open` nur mit `ARNOLD_ENV=development` und synthetischen Daten.
+
+## Live-Vorschau in ChatGPT
+
+Für gemeinsame Entwicklungsrunden gibt es das persönliche Custom-MCP-Plugin
+**Arnold Live-Vorschau**. Dieselben ChatGPT-Werkzeuge und Karten speichern
+Einrichtung, Pläne und Training im freigegebenen Arnold-Testkonto.
+Änderungen sind damit auch im regulären Arnold sichtbar. Die Vorschau
+verlangt WorkOS-OAuth mit eigener Audience und akzeptiert nur den
+vorhandenen Login des konfigurierten Kontos. Die Garmin-Uhr und der Abruf
+neuer Garmin-Tageswerte bleiben am regulären Server. Die Vorschau kann
+die bereits gespeicherten Garmin-Daten anzeigen.
+
+1. Einen Arbeitsbranch verwenden. Die feste Adresse stellt Tailscale Funnel
+   (kostenlos nur für nicht-kommerzielle Nutzung). Einmalig: `brew install
+tailscale`, anmelden, Funnel im Tailnet freigeben, die interne Kennung des
+   freigegebenen Kontos nach `~/.config/arnold/preview-user-id` schreiben.
+2. Einmalig in WorkOS Connect → Configuration die Vorschau-Adresse inklusive
+   `/mcp` als zusätzlichen Resource Indicator anlegen (der Live-Endpunkt
+   bleibt der Standard) und in ChatGPT unter Plugins einen separaten
+   benutzerdefinierten MCP-Server mit dieser Adresse und OAuth verbinden.
+3. Starten mit `bash scripts/preview-chatgpt.sh <projekt-id>` (ohne Angabe das
+   aktive gcloud-Projekt). Das Skript startet Tailscale ohne Root, liest die
+   Anmeldeeinstellungen vom laufenden Dienst und die Datenbankverbindung aus
+   Secret Manager in die Prozessumgebung, zeigt die Adresse an und hält den
+   Mac wach, solange es läuft.
+4. In einem neuen Chat „Arnold Live-Vorschau“ auswählen und die gewünschte Karte
+   öffnen. Änderungen an React-Komponenten und CSS laufen über Vite und den
+   WebSocket zum offenen Widget. Serveränderungen starten den lokalen Prozess
+   neu. Nach Änderungen an Tool-Namen, Schemas oder Metadaten in ChatGPT
+   zusätzlich die Vorschau-Verbindung aktualisieren.
+5. Geprüfte Zwischenstände auf dem Arbeitsbranch committen und pushen.
+   Zusammengehörige, abgenommene Änderungen bündeln. Erst den grünen Stand
+   auf `main` als Produktionsrelease deployen.
+
+Die Adresse bleibt über Neustarts gleich. Die Vorschau braucht den lokalen
+Prozess, solange Karten geöffnet sind; ist der Mac aus, ist nur die Vorschau
+nicht erreichbar.
 
 ## Arnold in ChatGPT testen (synthetisch, ohne Konto)
 

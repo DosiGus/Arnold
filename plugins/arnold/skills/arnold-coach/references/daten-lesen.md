@@ -1,6 +1,6 @@
 # Arnolds Daten lesen
 
-Stand 1.0 (November 2026). Alle Zahlen kommen aus der Arnold-Auswertung auf dem Server. Du rechnest nichts nach und ergänzt nichts.
+Stand 1.2 (November 2026). Alle Zahlen kommen aus der Arnold-Auswertung auf dem Server. Du rechnest nichts nach und ergänzt nichts.
 
 ## Grundregeln
 
@@ -52,17 +52,42 @@ Stand 1.0 (November 2026). Alle Zahlen kommen aus der Arnold-Auswertung auf dem 
 
 - `change_kg`: Gewichtsänderung pro Satz gegenüber dem letzten Mal.
 - `last_sets`, `last_date`: worauf die Empfehlung beruht.
-- `stalled_sessions`: Einheiten in Folge ohne Fortschritt beim gleichen Gewicht. Ab 3 senkt Arnold das Gewicht.
+- `stalled_sessions`: Einheiten in Folge ohne Fortschritt beim gleichen Gewicht. Ab 3 senkt Arnold das Gewicht; ab 2, wenn beide Einheiten am Limit waren.
+- `effort`: wie sich das letzte Mal gegen das Ziel anfühlte, aus der Antwort auf „Wie viele wären noch gegangen?“. `easy` (deutlich leichter als geplant): größerer Schritt, also zwei Gewichtsstufen oder zwei Wiederholungen mehr pro Satz, und kein „leichter“ wegen Stillstand. `limit` (nichts mehr drin, obwohl der Plan Reserve vorsieht): kleinerer Schritt, nur ein Satz bekommt eine Wiederholung mehr. `on_target`: die normale Regel. `null`: nicht beantwortet; Arnold nimmt dann nichts an.
+- `target_rir`: die Wiederholungen in Reserve, auf die die Übung im Plan zielt (ohne Angabe 2).
 - Ohne Wiederholungsbereich, ohne Verlauf oder bei unbekanntem Gewicht gibt es keine Empfehlung; dann gelten die Werte vom letzten Mal.
+- `lighter: true` an der Übung: Es läuft eine leichtere Woche. Dann gibt es keine `progression`; Arnold nimmt das Gewicht vom letzten normalen Training, Wiederholungen an der Untergrenze und die wenigeren Sätze dieser Woche.
+- `warmup`: Aufwärmsätze vor dem ersten Arbeitssatz (`reps`, `load_kg`), von Arnold gerechnet, nur für die Übung, um die die Einheit gebaut ist. Sie werden nicht gespeichert und zählen nicht als Training. Fehlt das Feld, gibt es keine (Körpergewicht, unbekanntes Gewicht, Nebenübung).
+- `set_scheme: "top_backoff"`: Der erste Satz ist der schwere, die Sätze danach sind etwa 10 % leichter. Deshalb stehen in `sets` zwei Gewichte; das ist kein Fehler. Die gemeldete Anstrengung gilt dem ersten Satz.
+- Die Zahl der Sätze im Vorschlag folgt dem Plan (`target_sets`), auch wenn beim letzten Mal mehr oder weniger gemacht wurden.
 
-So erklären: „Letztes Mal hast du alle Sätze mit 10 Wiederholungen geschafft, also oben im Bereich. Deshalb geht Arnold 2,5 kg hoch und startet wieder bei 8.“
+So erklären: „Letztes Mal hast du alle Sätze mit 10 Wiederholungen geschafft, also oben im Bereich. Deshalb geht Arnold 2,5 kg hoch und startet wieder bei 8.“ Mit Anstrengung: „Du hast gesagt, dass noch drei oder mehr gegangen wären. Deshalb geht Arnold diesmal gleich 5 kg hoch.“
+
+## `get_workout` → `advice`
+
+Arnolds Hinweis zum Kraftplan als Ganzem. `null` oder fehlend: nichts zu beurteilen (kein aktiver Plan, noch kein Training, oder das letzte Training liegt mehr als zwei Wochen zurück).
+
+| Feld                      | Bedeutung                                                                                                                                                              |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `as_of`                   | Der letzte Trainingstag, von dem aus Arnold rechnet                                                                                                                    |
+| `lighter_week.suggested`  | `true`: eine leichtere Woche anbieten                                                                                                                                  |
+| `lighter_week.judged`     | Übungen des Plans, die in den letzten drei Wochen trainiert wurden und eine Empfehlung haben                                                                           |
+| `lighter_week.strained`   | Davon: Arnold nimmt Gewicht herunter, oder das letzte Mal war am Limit und ohne Fortschritt                                                                            |
+| `lighter_week.blocked_by` | Warum trotz vieler angestrengter Übungen nichts angeboten wird: `lighter_week_open` (eine ist geplant oder läuft), `lighter_week_recent` (vor weniger als vier Wochen) |
+| `more_sets[]`             | Übungen, für die ein Satz mehr passt: `exercise_name`, `target_sets` → `suggested_sets`, `weekly_sets` (direkte Wochensätze der Muskelgruppe im Plan)                  |
+
+- Eine leichtere Woche wird angeboten, wenn mindestens drei Übungen beurteilbar sind und mindestens die Hälfte davon (mindestens zwei) angestrengt ist.
+- Ein Satz mehr wird angeboten, wenn eine Übung wegen Stillstand leichter werden soll, das letzte Mal nicht am Limit war und die Muskelgruppe unter 10 direkten Wochensätzen liegt. Nie gleichzeitig mit einer leichteren Woche.
+- Beides sind Angebote. Nichts davon ändert den Plan, bevor der Nutzer Ja sagt.
+
+So sagen: „In den letzten Trainings hingen vier von sechs Übungen fest oder waren am Limit. Arnold schlägt eine leichtere Woche vor: gleiche Übungen, etwa halb so viele Sätze. Soll ich sie vorbereiten?“
 
 ## Prüfliste bei Stillstand
 
 1. **Ist es Stillstand?** Mindestens drei Einheiten der Übung ohne mehr Gewicht oder Wiederholungen, oder drei bis vier Wochen ohne Anstieg bei `max_load` oder `estimated_1rm`. Steigen die Wiederholungen beim gleichen Gewicht, ist das Fortschritt.
 2. **Regelmäßigkeit:** Erreicht der Nutzer sein Wochenziel (`home.streak.weeks`)? Lücken sind die häufigste Ursache.
 3. **Volumen:** Liegt `sets_per_week` der Muskelgruppe deutlich unter dem Rahmen für seine Erfahrung?
-4. **Progression:** Steht schon `reduce` an? Dann ist der Ausweg geplant: leichter, sauber, neu aufbauen.
+4. **Progression:** Steht schon `reduce` an? Dann ist der Ausweg geplant: leichter, sauber, neu aufbauen. Nennt `advice.more_sets` die Übung, ist ein Satz mehr Arnolds Vorschlag; zeigt `advice.lighter_week.suggested`, betrifft es nicht nur diese Übung.
 5. **Gewichtssprünge:** Bei Kurzhanteln oder Maschinen ist die nächste Stufe oft ein großer Sprung. Mehr Wiederholungen vor dem nächsten Sprung sind dann normal.
 6. **Erst danach fragen** (höchstens zwei Fragen): Schlaf, Stress, genug essen, Beschwerden.
 
@@ -70,7 +95,8 @@ Mögliche Vorschläge, höchstens zwei:
 
 - Dranbleiben und Arnolds Empfehlung folgen, auch wenn sie leichter ist.
 - Regelmäßiger trainieren, bevor etwas am Plan geändert wird.
-- Ein, zwei Sätze mehr für die Muskelgruppe (Planänderung mit Entwurf und Ja).
+- Ein Satz mehr für die Übung, wenn `advice.more_sets` sie nennt (Planänderung mit Entwurf und Ja).
+- Eine leichtere Woche, wenn `advice.lighter_week.suggested` (Anpassung auf Zeit, gilt erst nach Ja).
 - Nach langem Stillstand eine Variante tauschen (z. B. Bankdrücken gegen Kurzhantel-Bankdrücken für einige Wochen).
 
 ## Läufe

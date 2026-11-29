@@ -39,10 +39,12 @@ describe("analytics engine boundaries", () => {
       "series-change.ts",
       "session-duration.ts",
       "start-load.ts",
+      "strength-advice.ts",
       "trends.ts",
       "types.ts",
       "validation.ts",
       "volume.ts",
+      "warmup.ts",
     ]);
   });
 

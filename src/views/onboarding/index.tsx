@@ -3,7 +3,7 @@ import "../index.css";
 import { Alert } from "@openai/apps-sdk-ui/components/Alert";
 import { Button } from "@openai/apps-sdk-ui/components/Button";
 import { Animate } from "@openai/apps-sdk-ui/components/Transition";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   DataLLM,
   useOpenExternal,
@@ -64,6 +64,8 @@ function Flow({ initial }: { initial: OnboardingState }) {
   // "Angaben ändern" while a plan is under review: the answers are shown
   // again; the stored status stays until a new plan is asked for.
   const [editing, setEditing] = useState(false);
+  // Back on the start page: only the card goes there, the answers stay.
+  const [onStart, setOnStart] = useState(false);
   const [pairedWatch, setPairedWatch] = useState<string | null>(null);
   const openExternal = useOpenExternal();
   const { view } = s;
@@ -73,12 +75,66 @@ function Flow({ initial }: { initial: OnboardingState }) {
     .map((r) => r.label);
   const context = `Arnold-Einrichtung, Schritt "${view.phase}". ${view.answered} von ${view.total} Pflichtangaben. ${missing.length ? `Es fehlt noch: ${missing.join(", ")}.` : "Alle Pflichtangaben da."}${s.building ? " Arnold wartet auf den Planvorschlag von ChatGPT." : ""}`;
 
-  const phase = editing && view.phase === "plan" ? "profile" : view.phase;
-  const key = s.building
-    ? "building"
-    : view.profile.path === "own_plan" && phase === "profile"
-      ? "own"
-      : phase;
+  const phase =
+    onStart && (view.phase === "profile" || view.phase === "plan")
+      ? "welcome"
+      : editing && view.phase === "plan"
+        ? "profile"
+        : view.phase;
+  const own = view.profile.path === "own_plan" && phase === "profile";
+  const key =
+    s.building && !editing && !onStart ? "building" : own ? "own" : phase;
+  // Without strength, runs and mobility arrive after the proposal.
+  const missingKinds =
+    view.phase === "plan" &&
+    !view.profile.strength &&
+    (
+      [
+        ["run", view.profile.run],
+        ["mobility", view.profile.mobility],
+        ["morning", view.profile.morning],
+      ] as const
+    ).some(
+      ([kind, chosen]) =>
+        chosen && !view.plan?.days.some((d) => d.kind === kind),
+    );
+  // The user may send their own plan again, or ChatGPT is still adding.
+  const expecting = (own && view.phase === "plan") || missingKinds;
+  const { watch } = s;
+  useEffect(() => watch(expecting), [watch, expecting]);
+
+  // A new or changed proposal is shown wherever the user stepped back to.
+  const planKey = s.state.plan
+    ? `${s.state.plan.plan_version_id}:${s.state.plan.row_revision}`
+    : "";
+  const shownPlan = useRef(planKey);
+  useEffect(() => {
+    if (shownPlan.current === planKey) return;
+    shownPlan.current = planKey;
+    setEditing(false);
+    setOnStart(false);
+  }, [planKey]);
+
+  const showStep = (i: number) => {
+    setOnStart(i === 0);
+    setEditing(i === 1);
+  };
+  // Every step can be left backwards until the setup is finished.
+  const reviewable = s.state.session.status !== "COMPLETED";
+  const goStep = (i: number) => {
+    if (view.phase !== "wearable") return showStep(i);
+    if (!reviewable || s.busy) return;
+    void s.revise().then((ok) => {
+      if (ok) showStep(i);
+    });
+  };
+  const index = STEP_INDEX[phase];
+  const onBack =
+    phase === "wearable" && view.wearable === "connect"
+      ? () => s.chooseWearable("open")
+      : phase === "done" || index === 0 || (index === 3 && !reviewable)
+        ? undefined
+        : () => goStep(index - 1);
 
   if (screen !== "setup")
     return (
@@ -102,12 +158,8 @@ function Flow({ initial }: { initial: OnboardingState }) {
         <Stepper
           index={STEP_INDEX[phase]}
           complete={phase === "done"}
-          onStep={(i) => {
-            if (i === 2) return setEditing(false);
-            if (i === 1 && view.phase === "plan") return setEditing(true);
-            if (view.phase === "profile" || view.phase === "welcome")
-              void s.goTo(i === 0 ? "welcome" : "profile");
-          }}
+          onBack={onBack}
+          onStep={phase === "wearable" && !reviewable ? undefined : goStep}
         />
 
         {s.error && <Alert color="danger" variant="soft" title={s.error} />}
@@ -139,7 +191,15 @@ function Flow({ initial }: { initial: OnboardingState }) {
                 )}
               </div>
             )}
-            {key === "welcome" && <Welcome update={s.update} />}
+            {key === "welcome" && (
+              <Welcome
+                update={(change) => {
+                  setOnStart(false);
+                  setEditing(true);
+                  s.update(change);
+                }}
+              />
+            )}
             {key === "own" && <OwnPlan update={s.update} />}
             {key === "profile" && (
               <ProfileStep
@@ -151,6 +211,17 @@ function Flow({ initial }: { initial: OnboardingState }) {
                   void s.createPlan();
                 }}
               />
+            )}
+            {(key === "profile" || key === "own") && view.phase === "plan" && (
+              <Button
+                color="secondary"
+                variant="soft"
+                block
+                className="mt-4"
+                onClick={() => showStep(2)}
+              >
+                Zurück zum Planvorschlag
+              </Button>
             )}
             {key === "plan" && (
               <PlanStep
@@ -166,14 +237,17 @@ function Flow({ initial }: { initial: OnboardingState }) {
               <WearableStep
                 view={view}
                 busy={s.busy}
-                onChoose={(c) =>
+                // The plan only becomes active when the step is left for good.
+                onChoose={(c) => {
+                  if (c === "connect") return s.chooseWearable(c);
                   void s.finish().then((ok) => {
-                    if (!ok) return;
-                    s.chooseWearable(c);
-                  })
-                }
+                    if (ok) s.chooseWearable(c);
+                  });
+                }}
                 onFinish={() =>
-                  s.chooseWearable(pairedWatch ? "paired" : "later")
+                  void s.finish().then((ok) => {
+                    if (ok) s.chooseWearable(pairedWatch ? "paired" : "later");
+                  })
                 }
                 onOpenStore={() => {
                   if (GARMIN_STORE_URL) openExternal(GARMIN_STORE_URL);
@@ -184,7 +258,7 @@ function Flow({ initial }: { initial: OnboardingState }) {
                       color="success"
                       variant="soft"
                       title={`${pairedWatch} ist mit Arnold verbunden.`}
-                      description="Die Uhr lädt deinen Plan in wenigen Sekunden."
+                      description="Mit „Fertig“ wird dein Plan aktiv und kommt auf die Uhr."
                     />
                   ) : (
                     <WatchPairing onPaired={setPairedWatch} />

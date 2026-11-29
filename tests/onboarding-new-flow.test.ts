@@ -130,3 +130,101 @@ describe("start weight", () => {
     expect((await runtime.store.read()).bodyWeights).toEqual([]);
   });
 });
+
+describe("without strength", () => {
+  it("finishes a setup of mobility only", async () => {
+    const runtime = createFixtureOnboarding();
+    const service = runtime.onboarding;
+    await service.startOnboarding({ request_id: rid() });
+    const saved = await service.updateProfile({
+      request_id: rid(),
+      profile: {
+        path: "arnold_plan",
+        training: {
+          modules: {
+            strength: false,
+            running: false,
+            mobility: true,
+            morning_routine: true,
+            mobility_sessions: false,
+          },
+          morning_minutes: 10,
+          has_mat: true,
+        },
+      },
+    });
+    expect(saved.state!.progress.missing_fields).toEqual([]);
+    // A later module change that does not name strength keeps it off.
+    const again = await service.updateProfile({
+      request_id: rid(),
+      profile: {
+        training: {
+          modules: {
+            running: false,
+            mobility: true,
+            morning_routine: true,
+            mobility_sessions: false,
+          },
+        },
+      },
+    });
+    expect(again.state!.session.profile.training.modules?.strength).toBe(false);
+
+    await service.requestPlanProposal({ request_id: rid() });
+    const brief = await service.getBrief({});
+    expect(brief.goal).toBeNull();
+    expect(brief.constraints.join(" ")).toContain("add_mobility_session");
+    expect(brief.constraints.join(" ")).not.toContain("Kraftvorschlag");
+
+    const withStrength = await service.submitPlanProposal({
+      request_id: rid(),
+      name: "Doch Kraft",
+      origin: "ai_proposal",
+      sessions: [
+        {
+          session_name: "A",
+          exercises: [{ exercise_id: brief.exercise_catalog[0]!.exercise_id }],
+        },
+      ],
+    });
+    expect(withStrength.error?.code).toBe("PLAN_PROPOSAL_INVALID");
+    const submitted = await service.submitPlanProposal({
+      request_id: rid(),
+      name: "Morgens",
+      origin: "ai_proposal",
+      sessions: [],
+    });
+    expect(submitted.ok, submitted.error?.message).toBe(true);
+    expect(submitted.state!.plan_validation?.valid).toBe(false);
+    const draft = submitted.state!.plan!;
+    const edited = await runtime.plans.updatePlanDraft({
+      request_id: rid(),
+      plan_version_id: draft.plan_version_id,
+      expected_row_revision: draft.row_revision,
+      edits: [
+        {
+          type: "add_mobility_session",
+          session_name: "Morgenroutine",
+          kind: "morning",
+          weekdays: [1, 3, 5],
+          minutes: 10,
+          exercise_ids: brief.mobility_catalog!.slice(0, 5).map((e) => e.id),
+        },
+      ],
+    });
+    expect(edited.ok, edited.error?.message).toBe(true);
+    const plan = (await service.resumeOnboarding({})).plan!;
+    const confirmed = await service.confirmPlan({
+      request_id: rid(),
+      confirmation: {
+        plan_version_id: plan.plan_version_id,
+        row_revision: plan.row_revision,
+        confirmed: true,
+      },
+    });
+    expect(confirmed.ok, confirmed.error?.message).toBe(true);
+    const finished = await service.finishSetup({ request_id: rid() });
+    expect(finished.ok, finished.error?.message).toBe(true);
+    expect(finished.state!.session.status).toBe("COMPLETED");
+  });
+});

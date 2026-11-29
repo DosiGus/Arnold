@@ -7,9 +7,11 @@ import {
 import { ArnoldCallError, useArnoldTool } from "../arnold-client.js";
 import type { Profile, Wearable } from "../demo/model.js";
 import {
+  askForArea,
   awaitsChat,
   cardProfileOf,
   cardViewOf,
+  hasArea,
   isBuilding,
   patchOf,
 } from "../model/onboarding.js";
@@ -32,6 +34,13 @@ const message = (e: unknown) =>
   e instanceof ArnoldCallError
     ? e.message
     : "Das hat nicht geklappt. Bitte versuche es noch einmal.";
+
+const AREAS = ["strength", "run", "mobility", "morning"] as const;
+
+const areaTaps = (taps: Partial<Profile>): Partial<Profile> =>
+  Object.fromEntries(
+    AREAS.filter((a) => taps[a] !== undefined).map((a) => [a, taps[a]]),
+  );
 
 /**
  * The setup card's state against Arnold's onboarding service.
@@ -74,6 +83,10 @@ export function useSetup(
     "confirm_onboarding_plan",
     OnboardingResponseSchema,
   );
+  const reviseTool = useArnoldTool(
+    "revise_onboarding_plan",
+    OnboardingResponseSchema,
+  );
   const finishTool = useArnoldTool(
     "finish_arnold_setup",
     OnboardingResponseSchema,
@@ -86,14 +99,17 @@ export function useSetup(
   }, []);
 
   const flush = useCallback(() => {
-    const taps = pending.current;
-    pending.current = {};
-    if (Object.keys(taps).length === 0) return queue.current;
     const send = async () => {
-      // Built at send time, on the state the previous save stored.
-      const patch = patchOf(confirmed.current.session.profile, taps);
-      if (!patch) return;
+      // Keep queued taps visible until this save is actually sent.
+      const taps = pending.current;
+      pending.current = {};
+      const stored = cardProfileOf(confirmed.current.session.profile);
+      // With every area unticked there is nothing to store yet: keep those
+      // taps, so the next tick starts from what the card shows.
+      const waiting = hasArea({ ...stored, ...taps }) ? {} : areaTaps(taps);
       try {
+        const patch = patchOf(confirmed.current.session.profile, taps);
+        if (!patch) return;
         const res = await updateTool.call({
           request_id: requestId(),
           profile: patch,
@@ -102,8 +118,8 @@ export function useSetup(
         setError(null);
       } catch (e) {
         setError(`${message(e)} Deine Eingabe ist zurückgesetzt.`);
-        pending.current = {};
       } finally {
+        pending.current = { ...waiting, ...pending.current };
         // Shown taps are what is stored now, plus taps made meanwhile.
         setLocal({ ...pending.current });
       }
@@ -151,7 +167,9 @@ export function useSetup(
   // While the plan comes from the chat (built by ChatGPT, or the user's own
   // plan being sent there), read the state until it is there.
   const building = isBuilding(state);
-  const waiting = awaitsChat(state);
+  // Set by the card while it expects the plan to change from the chat.
+  const [another, watch] = useState(false);
+  const waiting = awaitsChat(state) || another;
   const { call: read } = readTool;
   useEffect(() => {
     if (!building) setSlow(false);
@@ -161,24 +179,24 @@ export function useSetup(
       if (building && Date.now() - started > BUILD_HINT_MS) setSlow(true);
       read()
         .then((next) => {
-          if (!awaitsChat(next)) accept(next);
+          if (another || !awaitsChat(next)) accept(next);
         })
         .catch(() => undefined);
     }, BUILD_POLL_MS);
     return () => clearInterval(id);
-  }, [building, waiting, read, accept]);
+  }, [building, waiting, another, read, accept]);
 
   const view = useMemo(() => {
     const v = cardViewOf(state, wearable);
-    if (Object.keys(local).length === 0) return v;
     // Taps not stored yet are shown at once; the server's answer replaces them.
-    return {
-      ...v,
-      profile: { ...cardProfileOf(state.session.profile), ...local },
-    };
+    const profile = Object.keys(local).length
+      ? { ...cardProfileOf(state.session.profile), ...local }
+      : v.profile;
+    return askForArea({ ...v, profile });
   }, [state, wearable, local]);
 
   return {
+    watch,
     view,
     state,
     error,
@@ -202,6 +220,7 @@ export function useSetup(
           throw new ArnoldCallError("confirm", "NO_PLAN", "Kein Plan.");
         const res = await confirmTool.call({
           request_id: requestId(),
+          finish_later: true,
           confirmation: {
             plan_version_id: plan.plan_version_id,
             row_revision: plan.row_revision,
@@ -219,10 +238,11 @@ export function useSetup(
         return res.state;
       }),
     chooseWearable: (choice: Wearable) => setWearable(choice),
-    /** Back to an earlier collection step; answers stay. */
-    goTo: (step: "welcome" | "profile") =>
-      run("goto", async () => {
-        const res = await updateTool.call({ request_id: requestId(), step });
+    /** Back from the watch step: the confirmed plan returns to review. */
+    revise: () =>
+      run("revise", async () => {
+        const res = await reviseTool.call({ request_id: requestId() });
+        setWearable("open");
         return res.state;
       }),
   };

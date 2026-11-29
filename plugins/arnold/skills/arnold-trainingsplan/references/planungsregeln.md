@@ -1,6 +1,6 @@
 # Planungsregeln für Arnold-Pläne
 
-Stand 1.0 (November 2026). Die Zahlen hier sind **Produktentscheidungen von Arnold**, abgeleitet aus der Evidenz in `trainingswissenschaft.md`. Sie sind Startwerte für einen guten Plan, keine wissenschaftlich festgelegten Pflichtwerte. Wünsche des Nutzers gehen vor.
+Stand 1.2 (November 2026). Die Zahlen hier sind **Produktentscheidungen von Arnold**, abgeleitet aus der Evidenz in `trainingswissenschaft.md`. Sie sind Startwerte für einen guten Plan, keine wissenschaftlich festgelegten Pflichtwerte. Wünsche des Nutzers gehen vor.
 
 ## 1. Aufteilung nach Trainingstagen
 
@@ -68,6 +68,33 @@ Gezählt werden **Arbeitssätze pro Muskelgruppe und Woche**. Ein Satz zählt vo
 - **Wiederholungsbereich immer mit `rep_min` und `rep_max`, Breite 2–5 Wiederholungen** (z. B. 4–6, 6–10, 8–12, 12–15). Arnolds doppelte Progression braucht diesen Raum: erst Wiederholungen aufbauen, bei allen Sätzen an der Obergrenze eine Gewichtsstufe mehr. Breiter als 10 meldet der Server als Empfehlung.
 - Körpergewichtsübungen (Liegestütze, Klimmzüge, Dips) steigen nur über Wiederholungen. Bereich so wählen, dass Luft nach oben bleibt (z. B. 6–12).
 - `rest_seconds` immer setzen, je Übung nach der Tabelle oben. Die Garmin-Uhr zählt genau diese Pause nach jedem Satz herunter; fehlt sie, nimmt die Uhr pauschal 120 s.
+
+## 4a. Rolle und Anstrengung
+
+Jede Übung eines Planvorschlags bekommt eine Rolle (`exercise_role`) und ein Anstrengungsziel (`target_rir`: wie viele Wiederholungen am Ende jedes Arbeitssatzes noch möglich sein sollen). Das sind Faustregeln und Produktentscheidungen, keine Studienwerte. Arnold steuert damit die Steigerung (`trainingswissenschaft.md`, Abschnitt 4).
+
+| Rolle (`exercise_role`) | Was                                                            | `target_rir` |
+| ----------------------- | -------------------------------------------------------------- | ------------ |
+| `main`                  | Die Grundübung, um die die Einheit gebaut ist; steht am Anfang | 2            |
+| `secondary`             | Weitere Grundübungen und schwere Mehrgelenksübungen            | 2            |
+| `accessory`             | Isolations- und Ergänzungsübungen am Ende                      | 1            |
+
+- Pro Einheit eine Hauptübung, höchstens zwei. Sie steht an erster Stelle (bei zwei: an erster und zweiter).
+- Anfänger: überall 2 bis 3. Technik geht vor Anstrengung.
+- Kraftziel: Hauptübungen 2 bis 3 (schwere Sätze sauber), der Rest wie in der Tabelle.
+- `target_rir: 0` (bis ans Limit) nur auf ausdrücklichen Wunsch des Nutzers und nie für Hauptübungen.
+- Zu schonende Bereiche: Übungen, die den Bereich belasten, mindestens 2.
+- Übernommener eigener Plan (Ablauf B): Rolle und Anstrengungsziel nur setzen, wenn der Nutzer sie nennt; sonst weglassen. Arnold rechnet dann mit 2.
+
+**Hauptsatz und leichtere Folgesätze (`set_scheme: "top_backoff"`).** Der erste Satz ist der schwere, die Sätze danach macht Arnold etwa 10 % leichter. Nur setzen, wenn alles zutrifft:
+
+- Ziel `strength`, und der Nutzer ist kein Anfänger.
+- Die Übung ist die Hauptübung der Einheit (`exercise_role: "main"`) und wird mit Gewicht trainiert (Langhantel, Kurzhantel, Maschine), nicht mit Körpergewicht.
+- 3 bis 4 Sätze, Wiederholungsbereich 4–6.
+
+Sonst weglassen: Dann haben alle Sätze dasselbe Gewicht, und das ist für Muskelaufbau, Fitness und Anfänger der richtige Aufbau. Höchstens eine Übung pro Einheit. Die beiden Gewichte nie selbst ausrechnen; Arnold baut sie aus dem Startgewicht bzw. dem letzten Training.
+
+**Aufwärmsätze** plant ChatGPT nicht: Arnold rechnet sie für die Hauptübung selbst und zeigt sie in der Trainingskarte. Sie gehören nicht in `target_sets` und nicht in `notes`.
 
 ## 5. Zeitbudget
 

@@ -45,6 +45,7 @@ export interface AuthSurfaceOptions {
   /** Overrides the store implied by the configuration. For tests. */
   repository?: IdentityRepository;
   onGuardEvent?: (event: GuardEvent) => void;
+  autoProvision?: boolean;
 }
 
 export interface AuthSurface {
@@ -96,7 +97,10 @@ const passThrough: RequestHandler = (_req, _res, next) => next();
 export function buildAuthSurface(options: AuthSurfaceOptions): AuthSurface {
   const { config } = options;
   const repository = options.repository ?? createRepository(config);
-  const resolver = new ArnoldIdentityResolver({ repository });
+  const resolver = new ArnoldIdentityResolver({
+    repository,
+    autoProvision: options.autoProvision,
+  });
   const resolveRequest = async (request: Request) => {
     if (config.mode !== "oidc" || !request.auth)
       throw new ArnoldAuthError(

@@ -741,12 +741,9 @@ describe("the mat answer on Postgres (D-07, RDS-016)", () => {
     expect(await stored(unknown.userId)).toEqual([{ has_mat: null }]);
     expect(await stored(withoutMat.userId)).toEqual([{ has_mat: false }]);
 
-    expect((await draftWithFloorMorning(a.plans)).error).toBeNull();
-    for (const services of [u, n]) {
-      const refused = await draftWithFloorMorning(services.plans);
-      expect(refused.error?.code).toBe("VALIDATION_ERROR");
-      expect(JSON.stringify(refused.error)).toMatch(/MOBILITY|Matte/);
-    }
+    // The stored answer limits nothing: floor exercises work for everyone.
+    for (const services of [a, u, n])
+      expect((await draftWithFloorMorning(services.plans)).error).toBeNull();
     // Unknown stays unknown: nothing wrote a false.
     expect(await stored(unknown.userId)).toEqual([{ has_mat: null }]);
     expect(

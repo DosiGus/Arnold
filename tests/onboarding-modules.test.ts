@@ -26,11 +26,7 @@ import {
   openQuestions,
   runSetupState,
 } from "../src/shared/onboarding-profile";
-import {
-  MOBILITY_CATALOG,
-  allowedInMorning,
-  mobilityExercise,
-} from "../src/shared/mobility-catalog";
+import { MOBILITY_CATALOG } from "../src/shared/mobility-catalog";
 import { buildMobilityRoutine } from "../src/analytics/mobility/timing";
 import { estimateStartLoad } from "../src/analytics/start-load";
 import { recordSetupRunProfile } from "../src/server/onboarding/run-profile";
@@ -121,7 +117,6 @@ describe("requiredFieldsFor by modules (D-01)", () => {
       "training.mobility.stiff_areas",
       "training.mobility.morning.minutes",
       "training.mobility.morning.weekdays",
-      "training.has_mat",
     ]);
   });
 
@@ -131,7 +126,7 @@ describe("requiredFieldsFor by modules (D-01)", () => {
         "arnold_plan",
         modules({ running: true, mobility: true, morning_routine: true }),
       ),
-    ).toHaveLength(STRENGTH.length + RUN.length + 4);
+    ).toHaveLength(STRENGTH.length + RUN.length + 3);
   });
 
   it("no path asks the path; an own plan asks nothing", () => {
@@ -211,17 +206,12 @@ describe("completeness and progress follow the modules", () => {
       "training.mobility.stiff_areas",
       "training.mobility.morning.minutes",
       "training.mobility.morning.weekdays",
-      "training.has_mat",
     ]);
     const ids = openQuestions(profile, runSetupState(profile.training)).map(
       (q) => q.id,
     );
     // Days and minutes are one question; the old ask-once question is gone.
-    expect(ids).toEqual([
-      "training.mobility.stiff_areas",
-      "morning_routine",
-      "training.has_mat",
-    ]);
+    expect(ids).toEqual(["training.mobility.stiff_areas", "morning_routine"]);
 
     profile = merged(profile, {
       training: {
@@ -234,12 +224,7 @@ describe("completeness and progress follow the modules", () => {
         },
       },
     });
-    expect(missingRequiredFields(profile)).toEqual(["training.has_mat"]);
-    profile = merged(profile, { training: { has_mat: false } });
     expect(isProfileComplete(profile)).toBe(true);
-    // null removes the answer again.
-    profile = merged(profile, { training: { has_mat: null } });
-    expect(missingRequiredFields(profile)).toEqual(["training.has_mat"]);
   });
 
   it("protect areas, sex and notes stay optional", () => {
@@ -514,82 +499,38 @@ describe("start-load with a named weight and its repetitions", () => {
   });
 });
 
-describe("the mat (D-07)", () => {
-  const floor = MOBILITY_CATALOG.filter((e) => e.needs_mat);
-  const standing = MOBILITY_CATALOG.filter((e) => !e.needs_mat);
-
-  it("floor exercises need a mat in the morning; unknown is no mat", () => {
-    expect(floor.length).toBe(20);
-    expect(allowedInMorning(floor[0], true)).toBe(true);
-    expect(allowedInMorning(floor[0], false)).toBe(false);
-    expect(allowedInMorning(floor[0], undefined)).toBe(false);
-    expect(allowedInMorning(standing[0], undefined)).toBe(true);
-  });
-
-  it("the timing engine lets floor exercises into the morning only with has_mat", () => {
-    const ids = [standing[0].id, standing[1].id, floor[0].id];
-    expect(mobilityExercise(floor[0].id)?.needs_mat).toBe(true);
-    const without = buildMobilityRoutine({
-      kind: "morning",
-      minutes: 5,
-      exercise_ids: ids,
-    });
-    expect(without.ok).toBe(false);
-    if (!without.ok) expect(without.code).toBe("MOBILITY_NOT_MORNING_SUITABLE");
+describe("no mat is needed", () => {
+  it("the timing engine takes floor exercises into the morning", () => {
     expect(
       buildMobilityRoutine({
         kind: "morning",
         minutes: 5,
-        exercise_ids: ids,
-        has_mat: false,
-      }).ok,
-    ).toBe(false);
-    expect(
-      buildMobilityRoutine({
-        kind: "morning",
-        minutes: 5,
-        exercise_ids: ids,
-        has_mat: true,
-      }).ok,
-    ).toBe(true);
-    // Sessions never needed the rule.
-    expect(
-      buildMobilityRoutine({
-        kind: "session",
-        minutes: 15,
-        exercise_ids: [...ids, standing[2].id, floor[1].id, floor[2].id],
+        exercise_ids: ["mob_neck_rolls", "mob_cat_cow", "mob_hip_circles"],
       }).ok,
     ).toBe(true);
   });
 
-  it("the brief tells the model what the mat allows", () => {
-    const profile = (has_mat?: boolean) =>
-      merged(empty(), {
-        training: {
-          ...STRENGTH_ANSWERS,
-          modules: modules({ mobility: true, morning_routine: true }),
-          mobility: {
-            wants: true,
-            morning: { weekdays: ["mon"], minutes: 10 },
-            sessions: null,
-            stiff_areas: [],
-          },
-          ...(has_mat === undefined ? {} : { has_mat }),
+  it("the brief never asks for a mat and allows floor exercises", () => {
+    const profile = merged(empty(), {
+      training: {
+        ...STRENGTH_ANSWERS,
+        modules: modules({ mobility: true, morning_routine: true }),
+        mobility: {
+          wants: true,
+          morning: { weekdays: ["mon"], minutes: 10 },
+          sessions: null,
+          stiff_areas: [],
         },
-      });
+      },
+    });
     const input = {
       onboarding_session_id: "00000000-0000-4000-8000-000000000001",
       exercises: [],
       now: "2026-11-24T10:00:00.000Z",
     };
-    const withMat = buildBrief(profile(true), input);
-    expect(withMat.constraints.join("\n")).toContain("needs_mat=true");
-    expect(withMat.mobility_catalog![0]).toHaveProperty("needs_mat");
-    expect(withMat.mobility_catalog![0]).not.toHaveProperty("morning_ok");
-    const noMat = buildBrief(profile(false), input);
-    expect(noMat.constraints.join("\n")).toContain("needs_mat=false");
-    // Unanswered: the brief is not available, the mat is a required answer.
-    expect(() => buildBrief(profile(), input)).toThrow();
+    const brief = buildBrief(profile, input);
+    expect(brief.constraints.join("\n")).toContain("auch Bodenübungen");
+    expect(brief.mobility_catalog![0]).not.toHaveProperty("needs_mat");
   });
 });
 

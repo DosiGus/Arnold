@@ -68,6 +68,13 @@ import { type MobilityPreference } from "./mobility-contract.js";
  * Whether the setup includes running: the running module, or for older
  * setups "Ausdauer und Laufen" as a main or further goal (`modulesOf`).
  */
+/** Strength is part of the setup unless the user deselected it. */
+export function wantsStrength(
+  training: OnboardingProfile["training"],
+): boolean {
+  return modulesOf(training).strength !== false;
+}
+
 export function wantsRunning(training: OnboardingProfile["training"]): boolean {
   return modulesOf(training).running;
 }
@@ -142,11 +149,6 @@ function isAnswered(
     case "training.mobility.morning.minutes":
     case "training.mobility.morning.weekdays":
       return mobility?.morning != null;
-    // Setups from before Onboarding 2.0 (no module choice) never asked for
-    // the mat; they are not held back by it and keep the morning routine
-    // without floor exercises (unknown is no mat, `allowedInMorning`).
-    case "training.has_mat":
-      return training.has_mat !== undefined || training.modules === undefined;
   }
 }
 
@@ -221,7 +223,6 @@ const REQUIRED_QUESTION: Record<RequiredProfileField, string> = {
     "Wie oft pro Woche und wie lange sollen Mobility-Einheiten sein, und lieber an eigenen Tagen oder nach dem Krafttraining?",
   "training.mobility.morning.minutes": MORNING_QUESTION,
   "training.mobility.morning.weekdays": MORNING_QUESTION,
-  "training.has_mat": "Hast du morgens eine Matte für Übungen am Boden?",
 };
 
 /**
@@ -598,6 +599,7 @@ export function buildBrief(
     statements.push({ field: "training.notes", text: training.notes });
 
   const runs = wantsRunning(training);
+  const strength = wantsStrength(training);
   const mobility =
     training.mobility?.wants === true ? training.mobility : undefined;
   const shared = [
@@ -623,7 +625,6 @@ export function buildBrief(
           mode: exercise.mode,
           per_side: exercise.per_side,
           position: exercise.position,
-          needs_mat: exercise.needs_mat,
           default_s: exercise.default_s,
           min_s: exercise.min_s,
           max_s: exercise.max_s,
@@ -686,9 +687,28 @@ export function buildBrief(
         "Jede genannte Übung der passenden exercise_id aus exercise_catalog zuordnen. Gibt es keine passende Übung, sie nicht weglassen: in custom_exercises mit key (custom:1, custom:2 …) und name_de so beschreiben, wie der Nutzer sie nennt, und in der Einheit key als exercise_id verwenden. Arnold legt sie als eigene Übung an. Gerät, Muskel und Lastbasis nur angeben, wenn eindeutig.",
         "Nicht genannte Sätze oder Wiederholungen nicht erfinden: offen lassen und in open_questions nennen; der Nutzer ergänzt sie im Chat.",
         ...shared,
-        ...(mobility
-          ? mobilityConstraints(mobility, true, training.has_mat)
-          : []),
+        ...(mobility ? mobilityConstraints(mobility, "own") : []),
+      ],
+    };
+
+  if (!strength)
+    return {
+      ...base,
+      path: "arnold_plan",
+      ...(runs && training.run ? { running: training.run } : {}),
+      task: "Der Nutzer will kein Krafttraining. Zuerst submit_onboarding_plan_proposal (origin ai_proposal) mit sessions: [] aufrufen, danach die gewählten Einheiten mit update_plan_draft in denselben Entwurf legen. Erst dann den Plan zeigen.",
+      goal: null,
+      experience: null,
+      experience_label: null,
+      availability: null,
+      environment: null,
+      environment_label: null,
+      equipment: [],
+      split: null,
+      constraints: [
+        "Kein Krafttraining planen: sessions bleibt leer. Keine Ernährung, keine medizinischen Hinweise.",
+        ...(runs ? runConstraints(training, false) : []),
+        ...(mobility ? mobilityConstraints(mobility, "direct") : []),
       ],
     };
 
@@ -739,14 +759,8 @@ export function buildBrief(
     constraints.push(
       `Hauptziel ist ${GOAL_LABEL[goal]}. Zusätzlich gewünscht: ${secondaryGoals.map((g) => GOAL_LABEL[g]).join(", ")}. Diese Ziele mit berücksichtigen, aber dem Hauptziel unterordnen.`,
     );
-  if (runs)
-    constraints.push(
-      "Der Nutzer möchte laufen und hat seine Laufangaben in der Einrichtung gemacht. Sie stehen im Feld running: aims (fitness = fit bleiben, faster = schneller werden, longer = länger laufen), background (recent: Läufe in den letzten 3 Monaten gt10 = mehr als 10, lt10 = weniger als 10, none = gar nicht; years: Erfahrung lt1, 1to3, gt3; pause: letzte längere Pause), optional Läufe und Minuten pro Woche, längster Lauf, Umfeld, Wettkampf, Zielzeit, Referenz. Sie werden beim Abschluss ins Laufprofil übernommen. Nicht noch einmal abfragen; fehlende Minuten sind unbekannt, nicht schätzen.",
-      `Nach dem Kraftvorschlag Laufeinheiten in denselben Entwurf legen: update_plan_draft mit add_run_session (session_name, run_type, optional preferred_weekday). Anzahl der Läufe: ${runsPerWeekOf(training.run) ?? "nach Laufstand"} pro Woche, im Zweifel eher weniger; wer zuletzt kaum oder gar nicht gelaufen ist, beginnt mit lockeren Läufen oder Lauf-Geh. Höchstens zwei harte Läufe pro Woche. Kraft- und Lauftage so verteilen, dass sie zu den gewählten Trainingstagen passen.`,
-      "Tempi, Pulszonen, Streckenlängen und Steigerungen nie selbst festlegen oder nennen: Das berechnet Arnold aus dem Laufprofil. Keine Wettkampfzeit versprechen.",
-    );
-  if (mobility)
-    constraints.push(...mobilityConstraints(mobility, false, training.has_mat));
+  if (runs) constraints.push(...runConstraints(training, true));
+  if (mobility) constraints.push(...mobilityConstraints(mobility, "after"));
   if (training.job)
     constraints.push(
       `Alltag des Nutzers: ${DAILY_ACTIVITY_LABEL[training.job]}. Bei viel Sitzen Hüfte, oberen Rücken und hintere Kette etwas mehr beachten; das ist eine Trainingsvorliebe, keine Diagnose.`,
@@ -805,7 +819,20 @@ export function validateProposalAgainstProfile(
 ): OnboardingValidationResult {
   const found: OnboardingValidationIssue[] = [];
 
-  if (!sessions.length)
+  const strength = wantsStrength(profile.training);
+  // An own plan is whatever the user brings; Arnold's follows the choice.
+  const arnold = profile.path === "arnold_plan";
+  if (arnold && !strength && sessions.length)
+    found.push(
+      issue("error", {
+        code: "PROPOSAL_NO_SESSION",
+        message:
+          "Krafttraining ist nicht gewählt. Den Vorschlag mit sessions: [] übergeben.",
+        field: "sessions",
+        step: "plan_review",
+      }),
+    );
+  if (!sessions.length && strength)
     found.push(
       issue("error", {
         code: "PROPOSAL_NO_SESSION",
@@ -832,7 +859,8 @@ export function validateProposalAgainstProfile(
   // has no stated day count to compare against.
   const days = profile.training.days_per_week;
   if (
-    profile.path === "arnold_plan" &&
+    arnold &&
+    strength &&
     days !== null &&
     sessions.length &&
     sessions.length !== days
@@ -954,20 +982,30 @@ const ordered = <T extends string>(values: readonly T[], order: readonly T[]) =>
 const unique = <T>(values: readonly T[]) => [...new Set(values)];
 
 /** The rules for mobility in a proposal, written like the run rules. */
+/** How the runs get into the draft, with or without a strength part. */
+function runConstraints(
+  training: OnboardingProfile["training"],
+  strength: boolean,
+): string[] {
+  return [
+    "Der Nutzer möchte laufen und hat seine Laufangaben in der Einrichtung gemacht. Sie stehen im Feld running: aims (fitness = fit bleiben, faster = schneller werden, longer = länger laufen), background (recent: Läufe in den letzten 3 Monaten gt10 = mehr als 10, lt10 = weniger als 10, none = gar nicht; years: Erfahrung lt1, 1to3, gt3; pause: letzte längere Pause), optional Läufe und Minuten pro Woche, längster Lauf, Umfeld, Wettkampf, Zielzeit, Referenz. Sie werden beim Abschluss ins Laufprofil übernommen. Nicht noch einmal abfragen; fehlende Minuten sind unbekannt, nicht schätzen.",
+    `${strength ? "Nach dem Kraftvorschlag " : ""}Laufeinheiten in denselben Entwurf legen: update_plan_draft mit add_run_session (session_name, run_type, optional preferred_weekday). Anzahl der Läufe: ${runsPerWeekOf(training.run) ?? "nach Laufstand"} pro Woche, im Zweifel eher weniger; wer zuletzt kaum oder gar nicht gelaufen ist, beginnt mit lockeren Läufen oder Lauf-Geh. Höchstens zwei harte Läufe pro Woche.${strength ? " Kraft- und Lauftage so verteilen, dass sie zu den gewählten Trainingstagen passen." : ""}`,
+    "Tempi, Pulszonen, Streckenlängen und Steigerungen nie selbst festlegen oder nennen: Das berechnet Arnold aus dem Laufprofil. Keine Wettkampfzeit versprechen.",
+  ];
+}
+
 function mobilityConstraints(
   mobility: Extract<MobilityPreference, { wants: true }>,
-  own: boolean,
-  hasMat: boolean | undefined,
+  /** When the sessions go into the draft. */
+  when: "own" | "after" | "direct",
 ): string[] {
   const rules = [
     "Der Nutzer möchte Mobility (Feld mobility und mobility_catalog im Brief) und hat seine Angaben in der Einrichtung gemacht. Nicht noch einmal abfragen.",
-    `Mobility kommt erst ${own ? "nach der Planübernahme" : "nach dem Kraftvorschlag"} in denselben Entwurf: update_plan_draft mit add_mobility_session. Nur Übungen aus mobility_catalog verwenden.`,
+    `Mobility kommt ${when === "own" ? "erst nach der Planübernahme " : when === "after" ? "erst nach dem Kraftvorschlag " : ""}in denselben Entwurf: update_plan_draft mit add_mobility_session. Nur Übungen aus mobility_catalog verwenden.`,
   ];
   if (mobility.morning)
     rules.push(
-      hasMat === true
-        ? "Die Morgenroutine darf Übungen mit needs_mat=true (am Boden) enthalten: Der Nutzer hat eine Matte."
-        : "Die Morgenroutine nur aus Übungen mit needs_mat=false zusammenstellen (im Stehen oder an der Wand): Der Nutzer hat keine Matte angegeben.",
+      "Die Morgenroutine darf alle Übungen aus mobility_catalog enthalten, auch Bodenübungen. Nicht nach einer Matte fragen.",
     );
   if (mobility.sessions)
     rules.push(
@@ -1021,6 +1059,14 @@ export function mergeProfile(
   // part. The setup card fills the parts it does not ask with its standard
   // values (Kevin, 26.11.2026); `null` was removed above ("not asked").
   if (patch.training?.mobility) training.mobility = patch.training.mobility;
+
+  // A module change that does not name strength keeps a deselection.
+  if (
+    patch.training?.modules &&
+    patch.training.modules.strength === undefined &&
+    before.training.modules?.strength === false
+  )
+    training.modules = { ...patch.training.modules, strength: false };
 
   // Card mode: the server builds the mobility answer from the card's choices
   // and fills what the card does not ask with standard values.

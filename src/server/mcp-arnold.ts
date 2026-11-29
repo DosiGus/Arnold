@@ -1,4 +1,8 @@
-import { LEGACY_DASHBOARD_URIS, registerUiBundle } from "./ui-resource.js";
+import {
+  LEGACY_DASHBOARD_URIS,
+  registerUiBundle,
+  type PreviewUi,
+} from "./ui-resource.js";
 import {
   failureText,
   recoveryFor,
@@ -364,6 +368,7 @@ export function createArnoldMcpServer(
   runs?: RunService,
   mobility?: MobilityService,
   uiDomain?: string,
+  previewUi?: PreviewUi,
 ) {
   const uiFile = typeof ui === "string" ? ui : ui.dashboard;
   const onboardingUiFile = typeof ui === "string" ? ui : ui.onboarding;
@@ -371,7 +376,7 @@ export function createArnoldMcpServer(
   // watch tools added later — advertises and returns no internals.
   const bare = hideModelInternals(
     new McpServer(
-      { name: "arnold", version: "0.5.0" },
+      { name: previewUi ? "arnold-preview" : "arnold", version: "0.5.0" },
       onboarding ? { instructions: ARNOLD_INSTRUCTIONS } : undefined,
     ),
   );
@@ -448,6 +453,7 @@ export function createArnoldMcpServer(
     description: `Interaktiver Trainingsbegleiter Arnold auf Basis des Arnold-Schemas v1. Quelle: ${sourceLabel}.`,
     legacyUris: LEGACY_DASHBOARD_URIS,
     domain: uiDomain,
+    preview: previewUi,
   });
 
   /**
@@ -759,6 +765,7 @@ export function createArnoldMcpServer(
     onboardingUiFile,
     actorContext,
     uiDomain,
+    previewUi,
   );
   return server;
 }

@@ -10,6 +10,8 @@
  */
 import type {
   ArnoldExecutionMode,
+  ArnoldExerciseRole,
+  ArnoldSetScheme,
   ArnoldLoadBasis,
   ArnoldRepsBasis,
   ArnoldSide,
@@ -40,6 +42,22 @@ export const EXECUTION_MODE_LABEL: Record<ArnoldExecutionMode, string> = {
   unilateral: "Einseitig",
   alternating: "Abwechselnd",
 };
+
+export const EXERCISE_ROLE_LABEL: Record<ArnoldExerciseRole, string> = {
+  main: "Hauptübung",
+  secondary: "Nebenübung",
+  accessory: "Ergänzung",
+};
+
+export const SET_SCHEME_LABEL: Record<ArnoldSetScheme, string> = {
+  top_backoff: "Hauptsatz und leichtere Folgesätze",
+};
+
+/** The effort target in words: how many repetitions should still be possible. */
+export const targetRirLabel = (rir: number) =>
+  rir === 0
+    ? "bis ans Limit"
+    : `${rir} ${rir === 1 ? "Wiederholung" : "Wiederholungen"} in Reserve`;
 
 export const SIDE_LABEL: Record<ArnoldSide, string> = {
   both: "Beidseitig",

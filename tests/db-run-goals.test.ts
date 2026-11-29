@@ -264,7 +264,7 @@ describe("rollback script 012 → 11 → 12", () => {
       ).rows.map((r) => r.column_name as string);
     try {
       expect(await migrate(url.toString())).toEqual([
-        1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12,
+        1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13,
       ]);
       expect(await columns()).toContain("run_distance_m");
       const userId = `usr_${randomUUID()}`;
@@ -296,6 +296,7 @@ describe("rollback script 012 → 11 → 12", () => {
           ]),
         ],
       );
+      await exec(await readFile("db/rollback/013_down.sql", "utf8"));
       const script = await readFile("db/rollback/012_down.sql", "utf8");
       await exec(script);
       expect(await columns()).not.toContain("run_distance_m");
@@ -321,7 +322,7 @@ describe("rollback script 012 → 11 → 12", () => {
         ),
       ).rejects.toMatchObject({ code: "23514" });
       await expect(exec(script)).rejects.toThrow(/not applied/);
-      expect(await migrate(url.toString())).toEqual([12]);
+      expect(await migrate(url.toString())).toEqual([12, 13]);
       expect(await columns()).toContain("run_distance_m");
     } finally {
       await asOwner((c) => c.query(`drop database ${name} with (force)`));

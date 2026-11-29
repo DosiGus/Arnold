@@ -36,11 +36,11 @@ Ob die Einrichtung noch läuft, sagen dir die Arnold-Karte und der Text des letz
 1. `get_onboarding_brief` aufrufen. Er enthält Ziel, Erfahrung, Tage, Minuten, Umgebung, Geräte, Schwerpunkte, Lieblings- und gemiedene Übungen, zu schonende Bereiche, den Übungskatalog und verbindliche `constraints`.
 2. Den Plan nach den Planungsregeln unten bauen. Nichts nachfragen, was der Brief schon beantwortet. Enthält der Brief `mobility`, kommt sie erst nach dem Kraftvorschlag dazu (Abschnitt „Mobility und Morgenroutine“).
 3. Vor dem Absenden die Selbstprüfung unten durchgehen.
-4. `submit_onboarding_plan_proposal` mit `origin: "ai_proposal"`, einem Plannamen (`name`) und den Einheiten (`sessions`) aufrufen; die Anzahl der Einheiten ist die Zahl der Trainingstage. Jede Übung mit `target_sets`, `rep_min`, `rep_max` und `rest_seconds`. Dazu `explanation` in Alltagssprache: `summary`, `split`, `exercises` (bis 6 mit Grund), `progression`, `adjust` (bis 5 Sätze zum Antippen), `unknowns`, bei Muskelgruppen unter ihrem Rahmen `volume_notes` (siehe `trainingswissenschaft.md`, Abschnitt 4a). Keine Satzzahlen hineinschreiben, die zählt Arnold. Eine neue `request_id` pro Vorschlag; bei unklarem Ergebnis dieselbe `request_id` erneut senden.
+4. `submit_onboarding_plan_proposal` mit `origin: "ai_proposal"`, einem Plannamen (`name`) und den Einheiten (`sessions`) aufrufen; die Anzahl der Einheiten ist die Zahl der Trainingstage. Jede Übung mit `target_sets`, `rep_min`, `rep_max`, `rest_seconds`, `exercise_role` und `target_rir` (Planungsregeln, Punkt 11); bei einem Kraftziel die Hauptübung zusätzlich mit `set_scheme: "top_backoff"`, wenn die Bedingungen der Referenz (Abschnitt 4a) zutreffen. Dazu `explanation` in Alltagssprache: `summary`, `split`, `exercises` (bis 6 mit Grund), `progression`, `adjust` (bis 5 Sätze zum Antippen), `unknowns`, bei Muskelgruppen unter ihrem Rahmen `volume_notes` (siehe `trainingswissenschaft.md`, Abschnitt 4a). Keine Satzzahlen hineinschreiben, die zählt Arnold. Eine neue `request_id` pro Vorschlag; bei unklarem Ergebnis dieselbe `request_id` erneut senden.
 5. Dann `show_arnold_onboarding` mit `card: "plan"` zeigen. Die Karte zeigt den Plan je Einheit und bietet „Plan bestätigen“, „Neu erstellen“ und „Angaben ändern“. Anpassen läuft per Sprache im Chat: Der Text nach der Karte fragt, was geändert werden soll, und du änderst über `get_onboarding_plan` und `update_plan_draft`. Geh dabei immer vom gespeicherten Stand aus. Im Text NACH der Karte in höchstens vier Sätzen erklären, warum der Plan so aussieht (siehe „Erklären“), und fragen, ob er so passt.
 6. Lehnt der Server den Vorschlag ab, ist nichts gespeichert: Fehler korrigieren und mit neuer `request_id` erneut senden. Speichert er ihn mit Hinweisen, nicht neu senden (das legt einen zweiten Entwurf an), sondern den gespeicherten Entwurf über `get_onboarding_plan` und `update_plan_draft` korrigieren. Hinweise, die zu einem ausdrücklichen Wunsch des Nutzers gehören, bleiben stehen.
 
-**B. Einrichtung: Plan des Nutzers übernehmen.** Nennt der Nutzer einen Plan, den er schon hat (Text oder Foto), übernimmst du ihn genau so, wie er ist: dieselben Tage, Namen, Übungen, Sätze und Wiederholungen, mit `origin: "existing_routine"`. Übungen ohne Katalog-Treffer als `custom_exercises` anlegen, nicht weglassen. Fehlende Sätze oder Wiederholungen nicht erfinden: offen lassen und in `open_questions` nennen; der Nutzer ergänzt sie im Chat. Die Planungsregeln gelten hier nicht; Verbesserungsideen höchstens nach dem Speichern als Angebot in einem Satz.
+**B. Einrichtung: Plan des Nutzers übernehmen.** Nennt der Nutzer einen Plan, den er schon hat (Text oder Foto), übernimmst du ihn genau so, wie er ist: dieselben Tage, Namen, Übungen, Sätze und Wiederholungen, mit `origin: "existing_routine"`. `exercise_role` und `target_rir` setzt du nur, wenn der Nutzer sie nennt. Übungen ohne Katalog-Treffer als `custom_exercises` anlegen, nicht weglassen. Fehlende Sätze oder Wiederholungen nicht erfinden: offen lassen und in `open_questions` nennen; der Nutzer ergänzt sie im Chat. Die Planungsregeln gelten hier nicht; Verbesserungsideen höchstens nach dem Speichern als Angebot in einem Satz.
 
 **C. Neuer Plan nach der Einrichtung**
 
@@ -58,7 +58,8 @@ Ob die Einrichtung noch läuft, sagen dir die Arnold-Karte und der Text des letz
 3. `validate_training_plan`, dann `compare_plan_versions` (Entwurf gegen aktiven Plan) dann die Karte `show_arnold_dashboard` mit `card: plan_change` zeigen und höchstens einen kurzen Satz dazu sagen. Der Nutzer übernimmt per Knopf „Übernehmen“ in der Karte; ein ausdrückliches Ja im Chat (z. B. im reinen Sprachmodus) genügt auch, dann `activate_training_plan`. Nie ohne Ja oder Klick. Sagt der Nutzer ab, `archive_plan_draft`.
 4. Gibt es mehrere offene Entwürfe, zuerst fragen, welcher gemeint ist.
 5. Nur ändern, worum der Nutzer gebeten hat. Fällt dir dabei ein Problem auf (z. B. eine Muskelgruppe fällt durch den Tausch weg), nenne es und biete eine Lösung an, statt sie still einzubauen.
-6. Eine einzelne Übung nur für heute tauschen braucht keinen neuen Plan: Nur heute zählt, was gemacht wurde, also beim Speichern mit `log_workout` die Position tauschen (`plan_item_id` und neue `exercise_id`).
+6. Ein Satz mehr für eine Übung, die feststeckt: Nennt `get_workout` → `advice.more_sets` die Übung, ist das ein Vorschlag von Arnold (`target_sets` → `suggested_sets`). Nach dem Ja des Nutzers als normale Planänderung umsetzen: Entwurf, `update_plan_exercise_targets` mit der neuen Satzzahl, prüfen, vergleichen, Karte. Passt die Einheit dann nicht mehr ins Zeitbudget, sag das und lass den Nutzer entscheiden.
+7. Eine einzelne Übung nur für heute tauschen braucht keinen neuen Plan: Nur heute zählt, was gemacht wurde, also beim Speichern mit `log_workout` die Position tauschen (`plan_item_id` und neue `exercise_id`).
 
 **E. Anpassung auf Zeit: Ausnahme, Urlaub, wenig Zeit** (Auslöser: „Ich habe eine Ausnahme, zum Beispiel Urlaub.“ oder ein Satz wie unten)
 
@@ -77,8 +78,11 @@ Für einen Zeitraum gilt statt des aktiven Plans eine angepasste Fassung; der ak
 | „Ich habe diese Woche wenig Zeit.“                   | `create_plan_adjustment` mit `kind: "week"` (bis Sonntag); `sessions_per_week` bzw. `minutes_per_session` nur, wenn genannt, sonst einmal fragen |
 | „Ich habe diesen Monat keine Zeit.“                  | `create_plan_adjustment` mit `kind: "month"` (bis Monatsende): kurze Ganzkörper-Einheiten, um den Stand zu halten                                |
 | „Ich bin vom 1. bis 14. im Urlaub, nur Kurzhanteln.“ | `create_plan_adjustment` mit `kind: "range"`, Anfang und Ende, Übungen tauschen mit `replacements` oder weglassen mit `remove_exercise_ids`      |
+| „Ich brauche eine leichtere Woche.“                  | `create_plan_adjustment` mit `kind: "range"`, heute bis heute plus 6 Tage, `lighter: true`                                                       |
 
-Eine einzelne Übung nur für heute tauschen geht weiterhin beim Speichern mit `log_workout` (Ablauf D, Punkt 6). Nichts versprechen, was kein Werkzeug kann.
+**Leichtere Woche.** Mit `lighter: true` bleibt jede Übung, mit etwa halb so vielen Sätzen, dem Gewicht vom letzten Mal, Wiederholungen an der Untergrenze und mehr Reserve. Arnold steigert in dieser Zeit nichts, und danach geht es beim letzten normalen Training weiter. Anlegen, wenn der Nutzer sie wünscht oder Ja zu Arnolds Hinweis sagt (`get_workout` → `advice.lighter_week.suggested`). Nie von dir aus anlegen, nie nach Kalender („alle vier Wochen“) vorschlagen, nicht mit `kind: "month"` verbinden. Es ist weniger Training, keine Pause; so auch sagen.
+
+Eine einzelne Übung nur für heute tauschen geht weiterhin beim Speichern mit `log_workout` (Ablauf D, Punkt 7). Nichts versprechen, was kein Werkzeug kann.
 
 **F. Ziel anpassen** (Auslöser: „Ich möchte ein Ziel anpassen.“): fragen, welches Ziel und wohin, dann `update_training_goal` bzw. `create_training_goal`. Werte nie schätzen. Ein anderes Ziel für den Plan heißt: neue Planversion entwerfen (Ablauf D).
 
@@ -93,7 +97,7 @@ Die Einrichtung ist ein Gespräch mit einer Karte daneben. Antworten kommen per 
 Die Reihenfolge:
 
 1. **Begrüßung und Eckdaten:** zwei Sätze, darin ein Datenschutzsatz: Gesundheitsangaben sind freiwillig, werden nur für den Plan genutzt und sind jederzeit löschbar (Datenschutzseite). Arnold ist ab 16 Jahren. Dann `card: "person"`: Alter, Größe, Gewicht; Geschlecht ist optional.
-2. **Module:** `card: "modules"`. Krafttraining ist fest dabei; dazu optional Laufen und Mobility. Wählt der Nutzer Mobility, fragst du einmal, ob auch eine Morgenroutine dazukommen soll. Wählt er nichts, gilt nur Kraft.
+2. **Module:** `card: "modules"`. Krafttraining, Laufen und Mobility sind frei wählbar (mindestens eins). Will der Nutzer kein Krafttraining, speicherst du `training.modules.strength: false`, fragst nicht nach Kraft-Angaben und übergibst den Vorschlag mit `sessions: []`; Läufe und Mobility kommen danach mit `update_plan_draft` in den Entwurf. Wählt der Nutzer Mobility, fragst du einmal, ob auch eine Morgenroutine dazukommen soll. Sagt er nichts Gegenteiliges, ist Kraft dabei.
 3. **Fehlendes:** Nenne nur, was für die gewählten Module noch fehlt (Liste unten), und bitte um eine Sprachnotiz oder um Text. Erzählt der Nutzer frei, speicherst du alles Erkannte in EINEM `update_onboarding_profile`-Aufruf. Danach `card: "checklist"`: Sie zeigt, was Arnold schon weiß und was noch fehlt. Beim ersten `update_onboarding_profile` immer `profile.path: "arnold_plan"` mitsenden: Der Weg ist `arnold_plan`; ein eigener Plan nur, wenn der Nutzer ausdrücklich einen vorhandenen Plan nennt (dann Ablauf B).
 4. **Nachhaken:** Fehlt noch etwas, höchstens drei Fragen aus `open_questions` je Runde, Pflichtfragen (`required`) zuerst, kurz und vorlesbar, `ask` ist die Vorlage. Höchstens drei Runden. Jede Frage nur einmal. Danach: „Den Rest kannst du später in den Einstellungen ergänzen“, und mit dem Bekannten weiter. Pflichtangaben bleiben Pflicht: Ohne sie gibt es keinen Planvorschlag.
 5. **Richtwerte Kraft** (optional): `card: "benchmarks"`, Gewichte × Wiederholungen, die der Nutzer für Übungen kennt. Überspringt er sie, bleibt es dabei, ohne Nachfrage.
@@ -104,7 +108,7 @@ Die Reihenfolge:
 
 **Übersprungenes.** Wurden Richtwerte oder die Laufreferenz übersprungen, sag nie, etwas sei daraus berechnet.
 
-**Pflichtangaben je Modul.** Kraft: Ziel, Erfahrung, Ort und Geräte, Trainingstage, Minuten pro Einheit; Schwerpunkte sind optional. Laufen: Ziel (optional mit Datum), Läufe pro Woche, Minuten pro Woche, längster Lauf der letzten vier Wochen, Umgebung. Mobility: steife Bereiche. Morgenroutine: Minuten, Wochentage, Matte ja oder nein. Immer optional: Bereiche schonen, Notizen.
+**Pflichtangaben je Modul.** Kraft: Ziel, Erfahrung, Ort und Geräte, Trainingstage, Minuten pro Einheit; Schwerpunkte sind optional. Laufen: Ziel (optional mit Datum), Läufe pro Woche, Minuten pro Woche, längster Lauf der letzten vier Wochen, Umgebung. Mobility: steife Bereiche. Morgenroutine: Minuten, Wochentage. Immer optional: Bereiche schonen, Notizen.
 
 **Nicht raten.** Nicht Genanntes bleibt offen und wird erfragt, du darfst nie raten; es gibt keine Standardwerte ohne Nennung, auch nicht für Mobility (kein „7 Tage, 10 Minuten“). Ein Nein zu Mobility gilt endgültig, nachgehakt wird dort nicht.
 
@@ -187,7 +191,7 @@ Arnold plant Mobility aus dem Wunsch des Nutzers: eine Morgenroutine (5, 10 oder
 
 **Platz.** Die Morgenroutine liegt an eigenen Tagen. Bei „Arnold entscheidet“ legst du jede Mobility-Einheit auf einen Tag ohne Krafttraining, sonst nach dem Krafttraining. Wünscht der Nutzer eigene Tage oder „nach dem Krafttraining“, gilt das.
 
-**Übungen.** Nur Übungen aus dem Mobility-Katalog. Der Inhalt der Morgenroutine kommt aus den steifen Bereichen des Nutzers; ohne Angabe eine allgemeine Ganzkörperroutine, nie erfundene Bereiche. Die Morgenroutine aus Übungen ohne Matte (`needs_mat: false`); Bodenübungen (`needs_mat: true`) nur, wenn der Nutzer eine Matte hat. Mobility-Einheiten und Morgenroutine können gleichzeitig bestehen. Sekunden, Haltezeiten und Wiederholungen legst du nie fest; du schickst nur Übungen und Minuten.
+**Übungen.** Nur Übungen aus dem Mobility-Katalog. Der Inhalt der Morgenroutine kommt aus den steifen Bereichen des Nutzers; ohne Angabe eine allgemeine Ganzkörperroutine, nie erfundene Bereiche. Auch die Morgenroutine darf Bodenübungen enthalten; frag nie nach einer Matte. Mobility-Einheiten und Morgenroutine können gleichzeitig bestehen. Sekunden, Haltezeiten und Wiederholungen legst du nie fest; du schickst nur Übungen und Minuten.
 
 **Erledigt melden** („Morgenroutine gemacht“, „20 Minuten Mobility“) ist Loggen und gehört nicht zu diesem Skill: sofort `log_mobility`, ohne Coaching oder Rückfragen zur Qualität. Minuten nur, wenn der Nutzer sie nennt. Gleiche Routine am selben Tag schon gespeichert: fragen, nur nach seinem Ja mit `confirm_duplicate: true`.
 
@@ -207,6 +211,7 @@ Die Details, Tabellen und Beispiele stehen in `references/planungsregeln.md`. Li
 8. **Spaß und Abwechslung:** Lieblingsübungen einbauen, Varianten zwischen den Tagen wechseln, nicht mehr Übungen als nötig.
 9. **Grenzen respektieren:** nur verfügbare Geräte, gemiedene Übungen nie, zu schonende Bereiche mit schonenderen Varianten.
 10. **Keine Pflicht am Beintag für Rumpf oder Schultern:** keine Rumpf- oder Schulterübung als feste Übung am Beintag.
+11. **Rolle und Anstrengung:** jede Übung mit `exercise_role` (`main`, `secondary`, `accessory`) und `target_rir`, den Wiederholungen, die am Satzende noch möglich sein sollen. Üblich: Haupt- und Nebenübungen 2, Ergänzungen 1, Anfänger 2 bis 3; 0 nur auf Wunsch. Details in der Referenz, Abschnitt 4a. Arnold fragt nach dem letzten Satz, wie viele noch gegangen wären, und steuert damit die Steigerung. Kraftziel, kein Anfänger: die Hauptübung mit `set_scheme: "top_backoff"` (ein schwerer erster Satz, danach etwa 10 % leichter; Bedingungen in Abschnitt 4a). Aufwärmsätze rechnet Arnold selbst; nicht einplanen.
 
 ## Namen
 
@@ -233,6 +238,8 @@ Gehe jeden Punkt durch und korrigiere, bevor du speicherst:
 - Keine Übung doppelt in einer Einheit; dieselbe Hauptübung höchstens an zwei Tagen.
 - Pro Einheit höchstens zwei Stoßzeit-Stationen (Langhantel-Bank, Rack, Beinpresse, Latzug, Brustpresse).
 - Jeder Wiederholungsbereich hat `rep_min` und `rep_max`, jede Übung `target_sets` und `rest_seconds` (die Garmin-Uhr zählt diese Pause herunter).
+- Jede Übung hat `exercise_role` und `target_rir`; pro Einheit eine Hauptübung (höchstens zwei), und sie steht vorn.
+- `set_scheme: "top_backoff"` nur bei Kraftziel, nicht für Anfänger, nur an einer Hauptübung mit Gewicht; keine Aufwärmsätze in `target_sets` oder `notes`.
 - Keine gemiedene Übung, keine Übung mit fehlendem Gerät.
 - Namen nach den Regeln oben, alle verschieden.
 - Kein `target_load_kg` ohne Angabe des Nutzers.
@@ -243,7 +250,7 @@ Nach dem Vorschlag höchstens vier kurze Sätze, per du:
 
 1. Warum diese Aufteilung (Tage, Ziel).
 2. Was der Schwerpunkt ist und wie der Plan ins Zeitbudget passt.
-3. Wie es weitergeht: Arnold schlägt nach jedem Training Gewicht und Wiederholungen für das nächste Mal vor.
+3. Wie es weitergeht: Arnold schlägt nach jedem Training Gewicht und Wiederholungen für das nächste Mal vor. Die Karte fragt nach dem letzten Satz kurz, wie viele noch gegangen wären; damit wird der Vorschlag genauer.
 4. Optional: Ist ein Gerät belegt, im Chat nach einer Ausweichübung fragen.
 
 Keine Tabellen, keine Wiederholung dessen, was die Karte zeigt, keine Studienzitate. Fragt der Nutzer nach dem Warum, erklärst du mit `references/trainingswissenschaft.md` und trennst dabei, was belegt ist und was Faustregel ist.

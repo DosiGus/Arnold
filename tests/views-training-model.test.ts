@@ -11,12 +11,15 @@ import {
   type WorkoutContext,
 } from "../src/shared/workout-contract";
 import {
+  cardMessage,
   logWorkoutInput,
   newSetsOf,
   openWorkoutOf,
   resumeRows,
   rowsOf,
+  savedTwinId,
   trainingDayOf,
+  unusualQuestion,
 } from "../src/views/model/training";
 
 const conventions = {
@@ -77,6 +80,7 @@ describe("training card model", () => {
       ["Bankdrücken", 2, "8–12", 62.5],
       ["Dips", 1, "10", null],
     ]);
+    expect(day.exercises.map((e) => e.bodyweight)).toEqual([false, true]);
     expect(rowsOf(proposal)).toEqual({
       "pi-bench": [
         { kg: "62,5", reps: "8", done: false },
@@ -108,6 +112,124 @@ describe("training card model", () => {
     if (built.ok)
       for (const e of built.input.exercises as unknown[])
         expect(LogWorkoutExerciseSchema.safeParse(e).success).toBe(true);
+  });
+
+  it("shows the plan's effort target next to the goal, only when the plan has one", () => {
+    const withTarget: SessionProposal = {
+      ...proposal,
+      exercises: [
+        { ...proposal.exercises[0]!, target_rir: 2 },
+        { ...proposal.exercises[1]!, target_rir: 0 },
+      ],
+    };
+    expect(trainingDayOf(withTarget).exercises.map((e) => e.effort)).toEqual([
+      "2 in Reserve",
+      "bis ans Limit",
+    ]);
+    for (const e of trainingDayOf(proposal).exercises)
+      expect(e).not.toHaveProperty("effort");
+  });
+
+  it("sends the effort answer of an exercise as repetitions in reserve", () => {
+    const rows = rowsOf(proposal);
+    rows["pi-bench"]![0] = { kg: "65", reps: "9", done: true };
+    rows["pi-bench"]![1] = { kg: "65", reps: "8", done: true, effort: "some" };
+    rows["pi-dips"]![0] = { kg: "", reps: "10", done: true, effort: "none" };
+    const built = logWorkoutInput(proposal, rows, options);
+    if (!built.ok) throw new Error(built.error);
+    expect(built.input.exercises).toEqual([
+      {
+        plan_item_id: "pi-bench",
+        sets: [
+          { reps: 9, load_kg: 65 },
+          { reps: 8, load_kg: 65 },
+        ],
+        effort_rir: 1,
+      },
+      { plan_item_id: "pi-dips", sets: [{ reps: 10 }], effort_rir: 0 },
+    ]);
+    for (const e of built.input.exercises as unknown[])
+      expect(LogWorkoutExerciseSchema.safeParse(e).success).toBe(true);
+  });
+
+  it("shows the warm-up sets in words and asks about the heavy first set", () => {
+    const heavy: SessionProposal = {
+      ...proposal,
+      exercises: [
+        {
+          ...proposal.exercises[0]!,
+          set_scheme: "top_backoff",
+          warmup: [
+            { reps: 5, load_kg: 30 },
+            { reps: 3, load_kg: 42.5 },
+          ],
+        },
+        proposal.exercises[1]!,
+      ],
+    };
+    const [bench, dips] = trainingDayOf(heavy).exercises;
+    expect(bench).toMatchObject({
+      warmup: "30 kg × 5 · 42,5 kg × 3",
+      effortAfterFirst: true,
+    });
+    expect(dips).not.toHaveProperty("warmup");
+    expect(dips).not.toHaveProperty("effortAfterFirst");
+
+    // The answer sits on the first row and is sent although more sets follow.
+    const rows = rowsOf(heavy);
+    rows["pi-bench"]![0] = { kg: "65", reps: "5", done: true, effort: "none" };
+    rows["pi-bench"]![1] = { kg: "57,5", reps: "5", done: true };
+    const built = logWorkoutInput(heavy, rows, options);
+    if (!built.ok) throw new Error(built.error);
+    expect((built.input.exercises as unknown[])[0]).toMatchObject({
+      effort_rir: 0,
+    });
+    // An answer on the last row belongs to nothing here.
+    rows["pi-bench"]![0] = { kg: "65", reps: "5", done: true };
+    rows["pi-bench"]![1] = {
+      kg: "57,5",
+      reps: "5",
+      done: true,
+      effort: "some",
+    };
+    const other = logWorkoutInput(heavy, rows, options);
+    if (!other.ok) throw new Error(other.error);
+    expect((other.input.exercises as unknown[])[0]).not.toHaveProperty(
+      "effort_rir",
+    );
+  });
+
+  it("sends no effort without an answer or when the last set was not done", () => {
+    const rows = rowsOf(proposal);
+    rows["pi-bench"]![0] = { kg: "65", reps: "9", done: true };
+    // An answer left on a set that was unticked again does not count.
+    rows["pi-bench"]![1] = {
+      kg: "65",
+      reps: "8",
+      done: false,
+      effort: "plenty",
+    };
+    rows["pi-dips"]![0] = { kg: "", reps: "10", done: true };
+    const built = logWorkoutInput(proposal, rows, options);
+    if (!built.ok) throw new Error(built.error);
+    for (const e of built.input.exercises as Record<string, unknown>[])
+      expect(e).not.toHaveProperty("effort_rir");
+  });
+
+  it("puts the effort answer on the last set of a continued training", () => {
+    const rows = rowsOf(proposal);
+    rows["pi-bench"]![0] = { kg: "65", reps: "9", done: true };
+    rows["pi-bench"]![1] = {
+      kg: "65",
+      reps: "8",
+      done: true,
+      effort: "plenty",
+    };
+    const built = newSetsOf(proposal, rows);
+    if (!built.ok) throw new Error(built.error);
+    expect(built.sets.map((s) => s.rir)).toEqual([undefined, 3]);
+    for (const set of built.sets)
+      expect(LogSetSchema.safeParse(set).success).toBe(true);
   });
 
   it("never sends a bodyweight set with a weight of 0", () => {
@@ -177,5 +299,37 @@ describe("an open training", () => {
       load_kg: 62.5,
       set_type: "working",
     });
+  });
+});
+
+describe("what the card says when Arnold asks back", () => {
+  it("keeps the server's instructions to the model off the screen", () => {
+    expect(
+      cardMessage(
+        "Es fehlen Angaben: Bankdrücken (Gewicht). Es wurde nichts gespeichert. Den Nutzer nach den fehlenden Werten fragen.",
+      ),
+    ).toBe("Es fehlen Angaben: Bankdrücken (Gewicht). Nichts gespeichert.");
+    expect(cardMessage("Speicher nicht erreichbar.")).toBe(
+      "Speicher nicht erreichbar.",
+    );
+  });
+
+  it("names the unusually high ticked values only", () => {
+    const rows = rowsOf(proposal);
+    const key = Object.keys(rows)[0]!;
+    rows[key]![0] = { kg: "800", reps: "8", done: true };
+    expect(unusualQuestion(proposal, rows)).toBe(
+      "Ungewöhnlich hoch: 800 kg bei Bankdrücken. Stimmt das?",
+    );
+    rows[key]![0] = { kg: "800", reps: "8", done: false };
+    expect(unusualQuestion(proposal, rows)).toBe(
+      "Ein Wert ist ungewöhnlich hoch. Stimmt er?",
+    );
+  });
+
+  it("offers to replace only an unambiguous saved training", () => {
+    expect(savedTwinId(["workout_id=wo-1"])).toBe("wo-1");
+    expect(savedTwinId(["workout_id=wo-1", "workout_id=wo-2"])).toBeNull();
+    expect(savedTwinId([])).toBeNull();
   });
 });

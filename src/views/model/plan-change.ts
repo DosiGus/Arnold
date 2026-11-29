@@ -135,7 +135,8 @@ export type AdjustmentModel = {
 };
 
 function title(view: PlanAdjustmentView): string {
-  const { kind, reason } = view.adjustment;
+  const { kind, reason, lighter } = view.adjustment;
+  if (lighter) return kind === "today" ? "Heute leichter" : "Leichtere Woche";
   if (kind === "today") return "Heute kürzer";
   if (kind === "week") return "Diese Woche";
   if (kind === "month") return "Diesen Monat: Stand halten";
@@ -167,6 +168,9 @@ export function adjustmentModel(view: PlanAdjustmentView): AdjustmentModel {
     })),
     rows: planChangeRows(view.changes),
     hints: [
+      a.lighter
+        ? "Gleiche Übungen, etwa halb so viele Sätze. Arnold steigert in dieser Zeit nichts; danach geht es weiter wie davor."
+        : null,
       view.runs_unchanged
         ? "Deine geplanten Läufe bleiben, wie sie sind."
         : null,

@@ -8,7 +8,7 @@ Gespeichert im Profil (`update_mobility_profile`, `get_mobility_overview` zeigt 
 
 - Nein: `wants: false`. Das gilt endgültig, nicht noch einmal fragen.
 - Ja, mit einer Morgenroutine (Wochentage `mon` … `sun`, 5, 10 oder 15 Minuten) und/oder Mobility-Einheiten (`own_days`, `after_strength` oder `arnold_decides`; 1 bis 3 pro Woche; 15, 20 oder 30 Minuten) und steifen Bereichen.
-- Ohne Details und mit Ja fragst du nach: Es gibt keine Standardwerte. Pflicht sind die steifen Bereiche; bei der Morgenroutine Minuten, Wochentage und Matte ja oder nein. Nie raten, nie „7 Tage, 10 Minuten“ voreintragen. Optional: Bereiche schonen, Notizen.
+- Ohne Details und mit Ja fragst du nach: Es gibt keine Standardwerte. Pflicht sind die steifen Bereiche; bei der Morgenroutine Minuten und Wochentage. Nie raten, nie „7 Tage, 10 Minuten“ voreintragen. Optional: Bereiche schonen, Notizen.
 - Morgenroutine und Mobility-Einheiten können gleichzeitig bestehen.
 
 ## Ablauf nach der Einrichtung („Ich will auch Mobility“)
@@ -43,8 +43,8 @@ Sekunden, Haltezeiten und Wiederholungen schickst du nie mit: Arnold berechnet s
 ## Übungswahl
 
 - Nur `exercise_id` aus dem Mobility-Katalog (Brief oder `get_plan_editor_context`), nie erfinden.
-- Zuerst Übungen für die steifen Bereiche des Nutzers (Nacken, Schultern, oberer Rücken, unterer Rücken, Hüfte, Beinrückseite, Waden und Sprunggelenke, Handgelenke). Ohne Angabe eine allgemeine Ganzkörperroutine, nie erfundene Bereiche. Bodenübungen nur, wenn der Nutzer eine Matte hat.
-- Morgens nur Übungen mit `needs_mat: false`; mit Matte des Nutzers auch Bodenübungen (`needs_mat: true`).
+- Zuerst Übungen für die steifen Bereiche des Nutzers (Nacken, Schultern, oberer Rücken, unterer Rücken, Hüfte, Beinrückseite, Waden und Sprunggelenke, Handgelenke). Ohne Angabe eine allgemeine Ganzkörperroutine, nie erfundene Bereiche.
+- Morgens sind alle Übungen erlaubt, auch Bodenübungen. Frag nie nach einer Matte: Teppich oder Boden reichen.
 - Eine Übung höchstens einmal pro Routine; so viele, wie in die Minuten passen, nie mehr als 15.
 - Steif ist keine Diagnose. Keine medizinischen Aussagen, keine Heilversprechen.
 

@@ -1,6 +1,6 @@
 /**
- * Servers for the browser tests of the card views, three per browser project
- * (`SKYBRIDGE_PORT` and the next two). Synthetic in-memory data only.
+ * Servers for the browser tests of the card views, four per browser project
+ * (`SKYBRIDGE_PORT` and the next three). Synthetic in-memory data only.
  */
 import { createHttpApp } from "../../src/server/http";
 import { newTrackerDataset } from "../../src/server/account/catalog";
@@ -32,3 +32,11 @@ createHttpApp({
   ...common,
   workoutRuntime: createFixturePlanning(),
 }).listen(port + 2, "127.0.0.1");
+
+/** A second new account, for a setup without strength. */
+createHttpApp({
+  ...common,
+  workoutRuntime: createFixtureOnboarding({
+    dataset: newTrackerDataset(planFixtureDataset("empty").config.tracker_id),
+  }),
+}).listen(port + 3, "127.0.0.1");

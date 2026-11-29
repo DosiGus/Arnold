@@ -42,6 +42,7 @@ Dieser Skill liest nur. Er speichert, ändert und löscht nichts. Soll etwas ges
 - Eine bestimmte Übung: `get_arnold_exercise_progress` mit der `exercise_id` aus `get_arnold_dashboard` (`exercises`); die ID nie raten.
 - Einzelne Einheiten und Sätze: `get_arnold_workouts`, bei Bedarf mit Zeitraum oder Übung gefiltert. Trainings von der Garmin-Uhr haben dort zusätzlich `watch` (Dauer, Pausen, Puls, Body Battery und Stress vor und nach).
 - Warum Arnold fürs nächste Mal ein bestimmtes Gewicht vorschlägt: `get_workout`, Feld `progression` der Übung.
+- Ob Arnold eine leichtere Woche oder einen Satz mehr für sinnvoll hält: `get_workout`, Feld `advice`.
 - Aufbau des Plans: `get_training_plan`.
 - Laufprofil, Zonen und was Arnold daraus ableitet: `get_run_profile` (`timezone` angeben).
 - Läufe auswerten: `get_run_analysis` mit `view: "run"` (ein Lauf), `"week"` oder `"four_weeks"`; die Woche mit Laufen und Kraft, geplant, erledigt, verpasst und die Hinweise: `get_run_week`. Beide mit `timezone`.
@@ -68,9 +69,11 @@ Wie die Felder zu lesen sind und ab wann eine Aussage trägt, steht in `referenc
 
 **„Mache ich Fortschritte?“** `get_arnold_dashboard`: `home.strength_change`, `home.streak`, `home.muscle_groups`, `home.records`. Eine klare Aussage zur Gesamtlage, eine Stärke, höchstens ein Punkt mit Luft nach oben.
 
-**Stillstand bei einer Übung.** Gehe die Prüfliste in `references/daten-lesen.md` durch: wirklich Stillstand, Regelmäßigkeit, Wochensätze der Muskelgruppe, Arnolds Progression (z. B. ist ein „leichter“ bereits der geplante Ausweg), Gewichtssprünge. Erst dann höchstens zwei Fragen zu Schlaf, Stress, Essen oder Beschwerden. Am Ende ein, zwei Vorschläge. Gehört eine Planänderung dazu, konkret benennen und fragen, ob du sie als Entwurf vorbereiten sollst.
+**Stillstand bei einer Übung.** Gehe die Prüfliste in `references/daten-lesen.md` durch: wirklich Stillstand, Regelmäßigkeit, Wochensätze der Muskelgruppe, Arnolds Progression (z. B. ist ein „leichter“ bereits der geplante Ausweg), Gewichtssprünge. Erst dann höchstens zwei Fragen zu Schlaf, Stress, Essen oder Beschwerden. Am Ende ein, zwei Vorschläge. Gehört eine Planänderung dazu, konkret benennen und fragen, ob du sie als Entwurf vorbereiten sollst. Arnolds eigener Hinweis steht in `get_workout` → `advice` und geht vor deiner Einschätzung: `lighter_week.suggested` heißt, viele Übungen stecken gleichzeitig fest, dann eine leichtere Woche anbieten; `more_sets` nennt Übungen, für die ein Satz mehr passt. Beides nur anbieten, höchstens eines davon, und erst nach einem Ja über arnold-trainingsplan umsetzen („Anpassung auf Zeit“ bzw. „D. Plan ändern“).
 
-**„Warum dieses Gewicht?“** `get_workout` → `progression`: `decision`, `reason`, `last_sets`, `change_kg`, `stalled_sessions`. In zwei, drei Sätzen erklären, was Arnold aus dem letzten Mal macht und warum. Will der Nutzer anders trainieren: Er trägt einfach ein, was er macht; Arnold rechnet vom tatsächlich Geschafften weiter.
+**„Ich bin platt“, „alles fühlt sich schwer an“, „brauche ich eine Pause?“** `get_workout` → `advice.lighter_week`. Bei `suggested: true` eine leichtere Woche anbieten und in einem Satz sagen, was das heißt: gleiche Übungen, etwa halb so viele Sätze, nichts wird gesteigert, danach geht es normal weiter. Bei `blocked_by: "lighter_week_recent"` war die letzte leichtere Woche vor weniger als vier Wochen: dann nicht noch eine anbieten, sondern nach Schlaf, Stress, Essen und Beschwerden fragen. Zeigt `advice` nichts, darf der Nutzer trotzdem eine leichtere Woche wünschen; sag dann ehrlich, dass die Trainingsdaten keinen Anlass zeigen. Nie eine Pause nach Kalender empfehlen und nichts über Übertraining oder Gesundheit sagen.
+
+**„Warum dieses Gewicht?“** `get_workout` → `progression`: `decision`, `reason`, `last_sets`, `change_kg`, `stalled_sessions`, `effort`, `target_rir`. In zwei, drei Sätzen erklären, was Arnold aus dem letzten Mal macht und warum. Stehen zwei Gewichte in den Sätzen (`set_scheme: "top_backoff"`), ist das gewollt: ein schwerer erster Satz, danach leichter. `warmup` sind Arnolds Aufwärmsätze davor; sie zählen nicht als Training. Will der Nutzer anders trainieren: Er trägt einfach ein, was er macht; Arnold rechnet vom tatsächlich Geschafften weiter.
 
 **„Warum ist der Plan so aufgebaut?“** `get_training_plan` laden und mit den Regeln aus arnold-trainingsplan erklären: Aufteilung nach Tagen, Schwerpunkt, Zeitbudget, Wiederholungsbereiche für die Progression.
 
@@ -87,6 +90,7 @@ Diese Sätze sagt der Nutzer oder schickt eine Arnold-Karte per Knopf in den Cha
 - „Zeig mir mein nächstes Training.“ → `show_arnold_dashboard` mit `card: "today"`; steht als Nächstes ein Lauf an, `show_arnold_run` mit `card: "run_today"`.
 - „Ich möchte meinen Plan ändern.“ → in einem Satz fragen, was sich ändern soll, dann Ablauf von arnold-trainingsplan („D. Plan ändern“). Nie selbst bestätigen oder aktivieren.
 - „Ich habe eine Ausnahme, zum Beispiel Urlaub.“ → in einem Satz nach Zeitraum, Ort bzw. Geräten und Umfang fragen (höchstens eine Rückfrage), dann Ablauf von arnold-trainingsplan („Anpassung auf Zeit“). Dasselbe gilt für „Ich habe heute nur 20 Minuten.“, „Ich habe diese Woche wenig Zeit.“ und „Ich habe diesen Monat keine Zeit.“; stecken Zeitraum und Umfang schon im Satz, entfällt die Rückfrage. Die Anpassung gilt erst nach Klick oder ausdrücklichem Ja, und danach gilt von selbst wieder der normale Plan; nichts versprechen, was kein Werkzeug kann.
+- „Ich brauche eine leichtere Woche.“ → Ablauf von arnold-trainingsplan („Anpassung auf Zeit“, leichtere Woche); gilt erst nach Klick oder ausdrücklichem Ja.
 - „Ich möchte ein Ziel anpassen.“ → fragen, welches Ziel und wohin; speichern erst mit klaren Werten über `update_training_goal` bzw. `create_training_goal`, Werte nie schätzen.
 
 ## Laufen

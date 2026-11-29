@@ -3,6 +3,7 @@ import { Button } from "@openai/apps-sdk-ui/components/Button";
 import {
   CheckCircleFilled,
   CheckMd,
+  ChevronLeft,
 } from "@openai/apps-sdk-ui/components/Icon";
 import type { ReactNode } from "react";
 
@@ -12,17 +13,20 @@ const STEPS = ["Start", "Person", "Plan", "Device"];
 export function Stepper({
   index,
   onStep,
+  onBack,
   complete = false,
 }: {
   index: number;
   onStep?: (i: number) => void;
+  /** One page back; without it there is no arrow. */
+  onBack?: () => void;
   /** All done: the steps slide away and one check with "Fertig" stays. */
   complete?: boolean;
 }) {
-  return (
+  const steps = (
     <ol
       aria-label="Fortschritt der Einrichtung"
-      className="m-0 flex list-none items-center gap-2 p-0"
+      className="m-0 flex min-w-0 flex-1 list-none items-center gap-2 p-0"
     >
       {STEPS.map((label, i) => {
         const done = i < index;
@@ -80,6 +84,24 @@ export function Stepper({
         );
       })}
     </ol>
+  );
+  return (
+    <div className="flex items-center gap-2">
+      {onBack && (
+        <Button
+          color="secondary"
+          variant="soft"
+          size="sm"
+          pill
+          uniform
+          aria-label="Eine Seite zurück"
+          onClick={onBack}
+        >
+          <ChevronLeft className="size-4" />
+        </Button>
+      )}
+      {steps}
+    </div>
   );
 }
 
