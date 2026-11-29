@@ -11,6 +11,7 @@
  * same row the editor opens, an edit in the editor is immediately visible to
  * the onboarding handoff check, and one audit trail describes the whole setup.
  */
+import { recordSetupGoals } from "../workout/setup-goals.js";
 import { logStartWeight } from "../workout/start-weight.js";
 import { recordSetupRunProfile } from "./run-profile.js";
 import { recordSetupMobilityProfile } from "../mobility/setup.js";
@@ -69,6 +70,8 @@ export function createFixtureOnboarding(
     setupFinishAvailable: true,
     recordStartWeight: (weightKg, requestId, context) =>
       logStartWeight(planning.service, weightKg, requestId, context),
+    recordSetupGoals: (goals, sessionId, context) =>
+      recordSetupGoals(planning.service, goals, sessionId, context),
     recordRunProfile: (run, sessionId, context) =>
       recordSetupRunProfile(planning.runs, run, sessionId, context),
     recordMobilityProfile: (preference, sessionId, context, hasMat) =>

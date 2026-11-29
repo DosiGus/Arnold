@@ -426,6 +426,13 @@ export const KnownPullUpSchema = z.strictObject({
 });
 export type KnownPullUp = z.infer<typeof KnownPullUpSchema>;
 
+/** A suggested goal's key, e.g. "exercise_load:squat". */
+export const GoalKeySchema = z
+  .string()
+  .regex(
+    /^(exercise_load|exercise_reps|run_time_for_distance):[a-z0-9-]{1,60}$/,
+  );
+
 /** One stored answer in the current form; an old bare number counts as 9 reps. */
 export function knownLoadEntry(
   value: KnownLoads[KnownLoadLift],
@@ -766,6 +773,12 @@ export const TrainingSchema = z.strictObject({
   /** Pull-ups the user can do (card, since 29.11.2026). */
   known_pull_up: KnownPullUpSchema.optional(),
   /**
+   * Suggested goals the user deselected on the plan proposal, by key
+   * (`suggestSetupGoals` in src/analytics/goal-suggestions.ts). The others
+   * are created when the setup is finished.
+   */
+  goal_opt_out: z.array(GoalKeySchema).max(20).optional(),
+  /**
    * Strength status as the card asks it. When complete it decides
    * `experience` (`experienceOf`); a chat answer may set `experience` alone.
    */
@@ -973,6 +986,8 @@ export const TrainingPatchSchema = z
     avoided_exercise_ids: z.array(StarterExerciseIdSchema).max(40).optional(),
     known_loads: KnownLoadsSchema.nullable().optional(),
     known_pull_up: KnownPullUpSchema.nullable().optional(),
+    /** Replaces the stored list; [] or null selects all suggestions again. */
+    goal_opt_out: z.array(GoalKeySchema).max(20).nullable().optional(),
     /** Replaces the stored status; experience follows it once complete. */
     strength_background: StrengthBackgroundSchema.nullable().optional(),
     /** Replaces the stored places; environment follows them. */

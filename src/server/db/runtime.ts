@@ -6,6 +6,7 @@
  * lock behind it: row level security only shows rows of the user the
  * transaction runs as (see db/migrations/001_arnold.sql).
  */
+import { recordSetupGoals } from "../workout/setup-goals.js";
 import {
   storeSource,
   type ArnoldDataSource,
@@ -361,6 +362,8 @@ export class DatabaseUserRuntime {
       setupFinishAvailable: true,
       recordStartWeight: (weightKg, requestId, context) =>
         logStartWeight(this.service, weightKg, requestId, context),
+      recordSetupGoals: (goals, sessionId, context) =>
+        recordSetupGoals(this.service, goals, sessionId, context),
       recordRunProfile: (run, sessionId, context) =>
         recordSetupRunProfile(this.runs, run, sessionId, context),
       recordMobilityProfile: (preference, sessionId, context, hasMat) =>
