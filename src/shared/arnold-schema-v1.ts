@@ -127,6 +127,7 @@ export const ARNOLD_TABLE_HEADERS = {
     "row_revision",
     // Migration 013: role in the session and effort target (both nullable).
     "exercise_role",
+    "set_scheme",
     "target_rir",
   ],
   WORKOUTS: [
@@ -547,6 +548,13 @@ export const ArnoldExerciseRoleSchema = z.enum([
   "accessory",
 ]);
 export type ArnoldExerciseRole = z.infer<typeof ArnoldExerciseRoleSchema>;
+/**
+ * How the working sets of a planned exercise are built (migration 013).
+ * `top_backoff`: one heavy first set, then lighter sets. Absent: every set
+ * with the same weight.
+ */
+export const ArnoldSetSchemeSchema = z.enum(["top_backoff"]);
+export type ArnoldSetScheme = z.infer<typeof ArnoldSetSchemeSchema>;
 /** The most repetitions in reserve a plan may aim for. */
 export const TARGET_RIR_MAX = 5;
 /** Repetitions in reserve as a target: 0 (to the limit) to 5. */
@@ -579,6 +587,8 @@ export const ArnoldPlanItemSchema = z
     exercise_role: ArnoldExerciseRoleSchema.optional(),
     /** Repetitions in reserve the working sets aim for. Absent: not stated. */
     target_rir: ArnoldTargetRirSchema.optional(),
+    /** A heavy first set, then lighter ones. Absent: sets of one weight. */
+    set_scheme: ArnoldSetSchemeSchema.optional(),
   })
   .superRefine((row, ctx) => {
     if (

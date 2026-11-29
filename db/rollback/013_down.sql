@@ -8,7 +8,7 @@
 --   psql "$DATABASE_ADMIN_URL" -v ON_ERROR_STOP=1 -f db/rollback/013_down.sql
 --
 -- It DELETES the stored roles and effort targets of planned exercises
--- (columns exercise_role and target_rir), the mark "lighter week" of
+-- (columns exercise_role and target_rir), their set scheme (set_scheme), the mark "lighter week" of
 -- adjustments for a while (column lighter; the adjustments themselves stay
 -- and read as ordinary ones) and the write receipts whose row carries one of
 -- these fields (an old server could not read those receipts back).
@@ -40,13 +40,15 @@ delete from arnold.operations
  where jsonb_path_exists(changes,
    '$[*] ? (@.table == "planItems"
             && (exists(@.after.exercise_role) || exists(@.before.exercise_role)
-                || exists(@.after.target_rir) || exists(@.before.target_rir)))')
+                || exists(@.after.target_rir) || exists(@.before.target_rir)
+                || exists(@.after.set_scheme) || exists(@.before.set_scheme)))')
     or jsonb_path_exists(changes,
    '$[*] ? (@.table == "planAdjustments"
             && (exists(@.after.lighter) || exists(@.before.lighter)))');
 
 alter table arnold.plan_items drop column exercise_role;
 alter table arnold.plan_items drop column target_rir;
+alter table arnold.plan_items drop column set_scheme;
 alter table arnold.plan_adjustments drop column lighter;
 
 delete from arnold.schema_migrations where version = 13;

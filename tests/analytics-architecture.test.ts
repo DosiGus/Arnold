@@ -44,6 +44,7 @@ describe("analytics engine boundaries", () => {
       "types.ts",
       "validation.ts",
       "volume.ts",
+      "warmup.ts",
     ]);
   });
 

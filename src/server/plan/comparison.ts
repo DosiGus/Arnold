@@ -15,6 +15,7 @@
 import {
   EXECUTION_MODE_LABEL,
   EXERCISE_ROLE_LABEL,
+  SET_SCHEME_LABEL,
   LOAD_BASIS_LABEL,
   formatNumber,
   targetRirLabel,
@@ -49,6 +50,7 @@ const TARGET_FIELDS = [
   ["notes", "Notiz"],
   ["exercise_role", "Rolle"],
   ["target_rir", "Anstrengung"],
+  ["set_scheme", "Satzaufbau"],
 ] as const;
 
 const EXECUTION_FIELDS = [
@@ -72,6 +74,8 @@ function display(field: Field, value: unknown): string | null {
   if (field === "exercise_role")
     return EXERCISE_ROLE_LABEL[value as keyof typeof EXERCISE_ROLE_LABEL];
   if (field === "target_rir") return targetRirLabel(value as number);
+  if (field === "set_scheme")
+    return SET_SCHEME_LABEL[value as keyof typeof SET_SCHEME_LABEL];
   return String(value);
 }
 

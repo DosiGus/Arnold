@@ -175,12 +175,14 @@ function itemFrom(
 function effortOf(source: {
   exercise_role?: ArnoldPlanItem["exercise_role"] | null;
   target_rir?: number | null;
-}): Pick<ArnoldPlanItem, "exercise_role" | "target_rir"> {
+  set_scheme?: ArnoldPlanItem["set_scheme"] | null;
+}): Pick<ArnoldPlanItem, "exercise_role" | "target_rir" | "set_scheme"> {
   return {
     ...(source.exercise_role != null
       ? { exercise_role: source.exercise_role }
       : {}),
     ...(source.target_rir != null ? { target_rir: source.target_rir } : {}),
+    ...(source.set_scheme != null ? { set_scheme: source.set_scheme } : {}),
   };
 }
 
@@ -217,6 +219,7 @@ function withTargets(
   const {
     exercise_role: _role,
     target_rir: _rir,
+    set_scheme: _scheme,
     ...merged
   } = { ...base, ...patch } as Record<string, unknown>;
   const candidate = {
@@ -1020,6 +1023,10 @@ export function applyEdit(
               targets.target_rir !== undefined
                 ? targets.target_rir
                 : state.current.target_rir,
+            set_scheme:
+              targets.set_scheme !== undefined
+                ? targets.set_scheme
+                : state.current.set_scheme,
           }),
         },
         state.current.exercise_order,

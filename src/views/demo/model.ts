@@ -120,6 +120,10 @@ export type PlanExercise = {
   bodyweight?: boolean;
   /** The plan's effort target in words, e.g. "2 in Reserve"; absent without one. */
   effort?: string;
+  /** Warm-up sets in words, e.g. "40 kg × 5 · 55 kg × 3"; absent without any. */
+  warmup?: string;
+  /** The effort question belongs to the first set (heavy first set). */
+  effortAfterFirst?: boolean;
   /** Primary muscle group (strength only), for the weekly volume overview. */
   muscle?: string;
   /** Free text for runs, mobility and morning routine (instead of sets × reps). */

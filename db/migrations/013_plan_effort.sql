@@ -24,6 +24,12 @@ alter table arnold.plan_items add column exercise_role text
 alter table arnold.plan_items add column target_rir integer
   check (target_rir between 0 and 5);
 
+-- Set scheme (Stufe 3): a heavy first set ("top set") followed by lighter
+-- sets. Null means ordinary sets of one weight; only the named scheme is
+-- ever stored.
+alter table arnold.plan_items add column set_scheme text
+  check (set_scheme in ('top_backoff'));
+
 -- Lighter week (Stufe 2): an adjustment for a while can be a lighter week,
 -- with about half the sets and more repetitions in reserve. Null means an
 -- ordinary adjustment; only true is ever stored. The progression leaves the

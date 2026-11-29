@@ -10,6 +10,7 @@ import {
   recommendProgression,
   weightStep,
 } from "../../analytics/progression.js";
+import { warmupSets } from "../../analytics/warmup.js";
 import type {
   ProposedExercise,
   ProposedSet,
@@ -29,6 +30,15 @@ import type {
  * The plan sets the number of sets: after a shortened or lighter session, or
  * after the plan gained or lost a set, the proposal has the plan's count
  * again (a missing set repeats the last one).
+ *
+ * A position with the scheme `top_backoff` has a heavy first set and lighter
+ * sets after it: where the sets still share one weight, the sets after the
+ * first go about 10 % lighter. From then on the history carries the two
+ * weights and the progression moves both.
+ *
+ * The exercise a session is built around (role `main`, or the first position
+ * of a plan without roles) gets warm-up sets (src/analytics/warmup.ts). They
+ * are shown, never stored.
  *
  * In a lighter week (an adjustment for a while marked `lighter`) nothing is
  * stepped up: the weight of the last normal session, repetitions at the
@@ -55,6 +65,40 @@ function lighterVersions(data: Data): Set<string> {
       .filter((a) => a.lighter === true)
       .map((a) => a.plan_version_id),
   );
+}
+
+/** Sets after the heavy first one are about this share of its weight. */
+export const BACKOFF_FACTOR = 0.9;
+
+const round2 = (value: number) => Math.round(value * 100) / 100;
+
+/**
+ * `sets` as a heavy first set and lighter ones after it. Only where every
+ * set still has the same known weight: sets that already differ (the user's
+ * own weights, or the scheme from last time) stay as they are.
+ */
+export function withBackoff(
+  sets: ProposedSet[],
+  conventions: SetConventions,
+  step: number,
+): ProposedSet[] {
+  const perSet = sidesFor(conventions.execution_mode).length;
+  const load = sets[0]?.load_kg;
+  if (
+    conventions.load_basis === "bodyweight_only" ||
+    conventions.load_basis === "assistance" ||
+    load === null ||
+    load === undefined ||
+    !(load > 0) ||
+    !(step > 0) ||
+    sets.length <= perSet ||
+    sets.some((s) => s.load_kg !== load)
+  )
+    return sets;
+  let lighter = round2(Math.round((load * BACKOFF_FACTOR) / step) * step);
+  if (lighter >= load) lighter = round2(load - step);
+  if (lighter <= 0) return sets;
+  return sets.map((s, i) => (i < perSet ? s : { ...s, load_kg: lighter }));
 }
 
 /**
@@ -219,7 +263,46 @@ export function proposeExercise(
     rep_min: item?.rep_min ?? null,
     rep_max: item?.rep_max ?? null,
     ...(item?.target_rir !== undefined ? { target_rir: item.target_rir } : {}),
+    ...(item?.set_scheme !== undefined ? { set_scheme: item.set_scheme } : {}),
     ...(lighterWeek ? { lighter: true as const } : {}),
+  };
+  // The exercise the session is built around warms up with a short ramp.
+  const rampUp =
+    item !== undefined &&
+    (item.exercise_role === "main" ||
+      (item.exercise_role === undefined &&
+        item.exercise_order ===
+          Math.min(
+            ...data.planItems
+              .filter(
+                (i) =>
+                  i.plan_version_id === item.plan_version_id &&
+                  i.session_id === item.session_id &&
+                  i.status === "active",
+              )
+              .map((i) => i.exercise_order),
+          )));
+  const step = (conventions: SetConventions) =>
+    weightStep(exercise.equipment, conventions.load_basis);
+  /** Scheme and set count of the plan, then the warm-up for the result. */
+  const finish = (sets: ProposedSet[], conventions: SetConventions) => {
+    const built = withPlannedSets(
+      item?.set_scheme === "top_backoff"
+        ? withBackoff(sets, conventions, step(conventions))
+        : sets,
+      item?.target_sets,
+      conventions.execution_mode,
+    );
+    const warmup =
+      rampUp && built.length
+        ? warmupSets({
+            load_kg: built[0].load_kg,
+            reps: built[0].reps,
+            load_basis: conventions.load_basis,
+            step_kg: step(conventions),
+          })
+        : [];
+    return { sets: built, ...(warmup.length ? { warmup } : {}) };
   };
   if (last) {
     const first = last.sets[0];
@@ -264,15 +347,14 @@ export function proposeExercise(
         })),
       });
     }
-    const planned = (sets: ProposedSet[]) =>
-      withPlannedSets(sets, item?.target_sets, conventions.execution_mode);
+    const planned = (sets: ProposedSet[]) => finish(sets, conventions);
     // A lighter week: last time's weight, at most the bottom of the range.
     if (lighterWeek) {
       const bottom = item!.rep_min ?? item!.rep_max;
       return {
         ...base,
         conventions,
-        sets: planned(
+        ...planned(
           lastSets.map((s) => ({
             ...s,
             reps: bottom ? Math.min(s.reps, bottom) : s.reps,
@@ -291,7 +373,7 @@ export function proposeExercise(
             load_basis: conventions.load_basis,
             rep_min: item.rep_min,
             rep_max: item.rep_max,
-            step_kg: weightStep(exercise.equipment, conventions.load_basis),
+            step_kg: step(conventions),
             target_rir: item.target_rir ?? null,
           })
         : undefined;
@@ -299,7 +381,7 @@ export function proposeExercise(
       return {
         ...base,
         conventions,
-        sets: planned(next.sets),
+        ...planned(next.sets),
         source: "progression",
         last_date: last.date,
         progression: next.progression,
@@ -308,7 +390,7 @@ export function proposeExercise(
     return {
       ...base,
       conventions,
-      sets: planned(lastSets),
+      ...planned(lastSets),
       source: "last_time",
       last_date: last.date,
       missing: [],
@@ -329,7 +411,7 @@ export function proposeExercise(
   return {
     ...base,
     conventions,
-    sets,
+    ...(missing.length ? { sets } : finish(sets, conventions)),
     source: "plan",
     last_date: null,
     missing,

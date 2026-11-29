@@ -176,10 +176,11 @@ async function readDataset(
     // reads back without the fields, so rows and receipts written before the
     // columns still match.
     planItems: (rows.planItems as Record<string, unknown>[]).map(
-      ({ exercise_role, target_rir, ...row }) => ({
+      ({ exercise_role, target_rir, set_scheme, ...row }) => ({
         ...row,
         ...(exercise_role == null ? {} : { exercise_role }),
         ...(target_rir == null ? {} : { target_rir }),
+        ...(set_scheme == null ? {} : { set_scheme }),
       }),
     ),
     // Absent rather than null without a watch, so rows and receipts written

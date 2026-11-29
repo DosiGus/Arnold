@@ -1078,7 +1078,8 @@ export class WorkoutLoggingService {
         changes.push({ table: "workouts", before: null, after: workout });
         slots.forEach((slot, index) => {
           const numbers = new Map<string, number>();
-          // The reported effort belongs to the last set of each side.
+          // The reported effort belongs to the last set of each side; with a
+          // heavy first set and lighter ones after it, to that first set.
           const totals = new Map<string, number>();
           for (const planned of slot.sets)
             totals.set(planned.side, (totals.get(planned.side) ?? 0) + 1);
@@ -1109,7 +1110,10 @@ export class WorkoutLoggingService {
                 rpe: null,
                 rir:
                   slot.effort_rir !== undefined &&
-                  number === totals.get(planned.side)
+                  number ===
+                    (slot.set_scheme === "top_backoff"
+                      ? 1
+                      : totals.get(planned.side))
                     ? slot.effort_rir
                     : null,
                 notes: null,

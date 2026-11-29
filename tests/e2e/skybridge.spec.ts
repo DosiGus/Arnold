@@ -194,6 +194,8 @@ test("the training card asks for the effort after the last set and Arnold uses t
   });
   const rows = exercise.getByRole("listitem");
   await expect(rows.first()).toBeVisible();
+  // The first exercise of the session comes with Arnold's warm-up sets.
+  await expect(exercise.getByText(/^Aufwärmen: \d+.* kg × \d+/)).toBeVisible();
   const count = await rows.count();
   for (let i = 0; i < count; i++) {
     // Asked only once the last set is done.

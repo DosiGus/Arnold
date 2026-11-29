@@ -8,6 +8,7 @@ import { createFixtureLogging } from "../src/server/workout/fixture";
 import {
   proposeActivePlan,
   proposeExercise,
+  withBackoff,
   withPlannedSets,
 } from "../src/server/workout/proposal";
 import { strengthAdviceFor } from "../src/server/workout/advice";
@@ -344,5 +345,127 @@ describe("Arnold's advice from the stored data", () => {
     expect(
       strengthAdviceFor(await r.store.read(), new Date("2026-10-23T10:00:00Z")),
     ).toBeNull();
+  });
+});
+
+describe("a heavy first set and lighter sets after it", () => {
+  const conventions = {
+    load_basis: "total",
+    execution_mode: "bilateral_simultaneous",
+    implement_count: 1,
+    reps_basis: "total",
+  } as const;
+  const set = (load_kg: number | null, reps = 5) => ({
+    reps,
+    load_kg,
+    side: "both" as const,
+  });
+
+  it("takes about 10 % off the sets after the first, on the equipment's step", () => {
+    expect(
+      withBackoff([set(100), set(100), set(100)], conventions, 2.5),
+    ).toEqual([set(100), set(90), set(90)]);
+    expect(withBackoff([set(62.5), set(62.5)], conventions, 2.5)).toEqual([
+      set(62.5),
+      set(57.5),
+    ]);
+    // A coarse step still goes down one step.
+    expect(withBackoff([set(20), set(20)], conventions, 5)).toEqual([
+      set(20),
+      set(15),
+    ]);
+  });
+
+  it("leaves sets that already differ, a single set and unknown weights alone", () => {
+    const own = [set(100), set(85), set(85)];
+    expect(withBackoff(own, conventions, 2.5)).toBe(own);
+    const one = [set(100)];
+    expect(withBackoff(one, conventions, 2.5)).toBe(one);
+    const unknown = [set(null), set(null)];
+    expect(withBackoff(unknown, conventions, 2.5)).toBe(unknown);
+    const body = [set(null), set(null)];
+    expect(
+      withBackoff(body, { ...conventions, load_basis: "bodyweight_only" }, 2.5),
+    ).toBe(body);
+  });
+
+  it("keeps both sides of the first set heavy on a one-sided exercise", () => {
+    const sides = (load: number) =>
+      (["left", "right"] as const).map((side) => ({
+        reps: 8,
+        load_kg: load,
+        side,
+      }));
+    expect(
+      withBackoff(
+        [...sides(20), ...sides(20)],
+        {
+          ...conventions,
+          execution_mode: "unilateral",
+          reps_basis: "per_side",
+        },
+        2,
+      ),
+    ).toEqual([...sides(20), ...sides(18)]);
+  });
+
+  it("builds the scheme once and then moves both weights with the progression", async () => {
+    const r = await logged(["2026-10-20", [benchAt(60, 12, 12, 12), incline]]);
+    const data = await r.store.read();
+    const item = {
+      ...data.planItems.find((i) => i.plan_item_id === "fixture-item-1")!,
+      set_scheme: "top_backoff" as const,
+      exercise_role: "main" as const,
+    };
+    const exercise = data.exercises.find(
+      (e) => e.exercise_id === item.exercise_id,
+    )!;
+    const first = proposeExercise(data, exercise, item);
+    expect(first.set_scheme).toBe("top_backoff");
+    expect(first.progression?.decision).toBe("increase");
+    expect(first.sets.map((s) => [s.reps, s.load_kg])).toEqual([
+      [8, 62.5],
+      [8, 57.5],
+      [8, 57.5],
+    ]);
+    // The exercise the session is built around warms up towards the first set.
+    expect(first.warmup).toEqual([
+      { reps: 8, load_kg: 30 },
+      { reps: 3, load_kg: 45 },
+    ]);
+
+    // Trained like that with every set at the top: both weights go up a step.
+    const again = await logged(
+      ["2026-10-20", [benchAt(60, 12, 12, 12), incline]],
+      [
+        "2026-10-27",
+        [
+          {
+            plan_item_id: "fixture-item-1",
+            sets: [
+              { reps: 12, load_kg: 62.5 },
+              { reps: 12, load_kg: 57.5 },
+              { reps: 12, load_kg: 57.5 },
+            ],
+          },
+          incline,
+        ],
+      ],
+    );
+    const next = proposeExercise(await again.store.read(), exercise, item);
+    expect(next.sets.map((s) => [s.reps, s.load_kg])).toEqual([
+      [8, 65],
+      [8, 60],
+      [8, 60],
+    ]);
+  });
+
+  it("warms up only the exercise the session is built around", async () => {
+    const r = await logged(["2026-10-20", [benchAt(60, 10, 10, 10), incline]]);
+    const [bench, second] = proposeActivePlan(await r.store.read())[0]
+      .exercises;
+    // Without roles in the plan: the first position.
+    expect(bench.warmup?.length).toBeGreaterThan(0);
+    expect(second.warmup).toBeUndefined();
   });
 });

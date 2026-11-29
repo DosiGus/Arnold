@@ -268,6 +268,9 @@ export function TrainingScreen({
               {e.effort ? ` · ${e.effort}` : ""}
             </span>
           </div>
+          {e.warmup && (
+            <p className="m-0 text-sm text-secondary">Aufwärmen: {e.warmup}</p>
+          )}
           <ul className="m-0 flex list-none flex-col gap-2 p-0">
             {sets[e.id]?.map((r, i) => (
               <li key={i} className="flex items-center gap-2">
@@ -307,20 +310,23 @@ export function TrainingScreen({
             ))}
           </ul>
           {(() => {
-            // Asked once per exercise, after its last set is ticked. Optional:
-            // without an answer Arnold steers by repetitions alone.
+            // Asked once per exercise, after its last set is ticked (after the
+            // first, when that is the heavy one). Optional: without an answer
+            // Arnold steers by repetitions alone.
             const rows = sets[e.id] ?? [];
-            const last = rows.length - 1;
-            if (last < 0 || !rows[last].done || rows[last].stored) return null;
+            const last = e.effortAfterFirst ? 0 : rows.length - 1;
+            if (rows.length === 0 || !rows[last].done || rows[last].stored)
+              return null;
+            const question = e.effortAfterFirst
+              ? "Wie viele wären beim schweren Satz noch gegangen?"
+              : "Wie viele wären noch gegangen?";
             return (
               <div
                 className="flex flex-col gap-2"
                 role="group"
-                aria-label={`${e.name}: Wie viele wären noch gegangen?`}
+                aria-label={`${e.name}: ${question}`}
               >
-                <span className="text-sm text-secondary">
-                  Wie viele wären noch gegangen?
-                </span>
+                <span className="text-sm text-secondary">{question}</span>
                 <div className="grid auto-cols-fr grid-flow-col gap-2">
                   {EFFORT_CHOICES.map(({ value, label }) => {
                     const chosen = rows[last].effort === value;

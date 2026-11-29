@@ -116,6 +116,7 @@ export function plannedExercise(
     notes: item.notes,
     exercise_role: item.exercise_role ?? null,
     target_rir: item.target_rir ?? null,
+    set_scheme: item.set_scheme ?? null,
     status: item.status,
     row_revision: item.row_revision,
   };

@@ -1,6 +1,6 @@
 # Planungsregeln für Arnold-Pläne
 
-Stand 1.1 (November 2026). Die Zahlen hier sind **Produktentscheidungen von Arnold**, abgeleitet aus der Evidenz in `trainingswissenschaft.md`. Sie sind Startwerte für einen guten Plan, keine wissenschaftlich festgelegten Pflichtwerte. Wünsche des Nutzers gehen vor.
+Stand 1.2 (November 2026). Die Zahlen hier sind **Produktentscheidungen von Arnold**, abgeleitet aus der Evidenz in `trainingswissenschaft.md`. Sie sind Startwerte für einen guten Plan, keine wissenschaftlich festgelegten Pflichtwerte. Wünsche des Nutzers gehen vor.
 
 ## 1. Aufteilung nach Trainingstagen
 
@@ -85,6 +85,16 @@ Jede Übung eines Planvorschlags bekommt eine Rolle (`exercise_role`) und ein An
 - `target_rir: 0` (bis ans Limit) nur auf ausdrücklichen Wunsch des Nutzers und nie für Hauptübungen.
 - Zu schonende Bereiche: Übungen, die den Bereich belasten, mindestens 2.
 - Übernommener eigener Plan (Ablauf B): Rolle und Anstrengungsziel nur setzen, wenn der Nutzer sie nennt; sonst weglassen. Arnold rechnet dann mit 2.
+
+**Hauptsatz und leichtere Folgesätze (`set_scheme: "top_backoff"`).** Der erste Satz ist der schwere, die Sätze danach macht Arnold etwa 10 % leichter. Nur setzen, wenn alles zutrifft:
+
+- Ziel `strength`, und der Nutzer ist kein Anfänger.
+- Die Übung ist die Hauptübung der Einheit (`exercise_role: "main"`) und wird mit Gewicht trainiert (Langhantel, Kurzhantel, Maschine), nicht mit Körpergewicht.
+- 3 bis 4 Sätze, Wiederholungsbereich 4–6.
+
+Sonst weglassen: Dann haben alle Sätze dasselbe Gewicht, und das ist für Muskelaufbau, Fitness und Anfänger der richtige Aufbau. Höchstens eine Übung pro Einheit. Die beiden Gewichte nie selbst ausrechnen; Arnold baut sie aus dem Startgewicht bzw. dem letzten Training.
+
+**Aufwärmsätze** plant ChatGPT nicht: Arnold rechnet sie für die Hauptübung selbst und zeigt sie in der Trainingskarte. Sie gehören nicht in `target_sets` und nicht in `notes`.
 
 ## 5. Zeitbudget
 

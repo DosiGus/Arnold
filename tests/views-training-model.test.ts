@@ -152,6 +152,53 @@ describe("training card model", () => {
       expect(LogWorkoutExerciseSchema.safeParse(e).success).toBe(true);
   });
 
+  it("shows the warm-up sets in words and asks about the heavy first set", () => {
+    const heavy: SessionProposal = {
+      ...proposal,
+      exercises: [
+        {
+          ...proposal.exercises[0]!,
+          set_scheme: "top_backoff",
+          warmup: [
+            { reps: 5, load_kg: 30 },
+            { reps: 3, load_kg: 42.5 },
+          ],
+        },
+        proposal.exercises[1]!,
+      ],
+    };
+    const [bench, dips] = trainingDayOf(heavy).exercises;
+    expect(bench).toMatchObject({
+      warmup: "30 kg × 5 · 42,5 kg × 3",
+      effortAfterFirst: true,
+    });
+    expect(dips).not.toHaveProperty("warmup");
+    expect(dips).not.toHaveProperty("effortAfterFirst");
+
+    // The answer sits on the first row and is sent although more sets follow.
+    const rows = rowsOf(heavy);
+    rows["pi-bench"]![0] = { kg: "65", reps: "5", done: true, effort: "none" };
+    rows["pi-bench"]![1] = { kg: "57,5", reps: "5", done: true };
+    const built = logWorkoutInput(heavy, rows, options);
+    if (!built.ok) throw new Error(built.error);
+    expect((built.input.exercises as unknown[])[0]).toMatchObject({
+      effort_rir: 0,
+    });
+    // An answer on the last row belongs to nothing here.
+    rows["pi-bench"]![0] = { kg: "65", reps: "5", done: true };
+    rows["pi-bench"]![1] = {
+      kg: "57,5",
+      reps: "5",
+      done: true,
+      effort: "some",
+    };
+    const other = logWorkoutInput(heavy, rows, options);
+    if (!other.ok) throw new Error(other.error);
+    expect((other.input.exercises as unknown[])[0]).not.toHaveProperty(
+      "effort_rir",
+    );
+  });
+
   it("sends no effort without an answer or when the last set was not done", () => {
     const rows = rowsOf(proposal);
     rows["pi-bench"]![0] = { kg: "65", reps: "9", done: true };

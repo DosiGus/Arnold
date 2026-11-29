@@ -89,6 +89,23 @@ export const ProposedExerciseSchema = z.strictObject({
   rep_max: z.number().int().nonnegative().nullable(),
   /** The plan's effort target (repetitions in reserve); absent without one. */
   target_rir: z.number().int().nonnegative().optional(),
+  /**
+   * `top_backoff`: the first set is the heavy one, the others are lighter;
+   * the effort question then belongs to the first set. Absent: one weight.
+   */
+  set_scheme: z.enum(["top_backoff"]).optional(),
+  /**
+   * Warm-up sets before the first working set (lighter, few repetitions),
+   * computed by Arnold. They are not stored as training. Absent without any.
+   */
+  warmup: z
+    .array(
+      z.strictObject({
+        reps: z.number().int().positive(),
+        load_kg: z.number().positive(),
+      }),
+    )
+    .optional(),
   /** True in a lighter week: fewer sets, nothing stepped up. Else absent. */
   lighter: z.literal(true).optional(),
   missing: z.array(z.enum(["sets", "reps", "load"])),

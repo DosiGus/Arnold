@@ -1,6 +1,6 @@
 # Arnolds Daten lesen
 
-Stand 1.1 (November 2026). Alle Zahlen kommen aus der Arnold-Auswertung auf dem Server. Du rechnest nichts nach und ergänzt nichts.
+Stand 1.2 (November 2026). Alle Zahlen kommen aus der Arnold-Auswertung auf dem Server. Du rechnest nichts nach und ergänzt nichts.
 
 ## Grundregeln
 
@@ -57,6 +57,8 @@ Stand 1.1 (November 2026). Alle Zahlen kommen aus der Arnold-Auswertung auf dem 
 - `target_rir`: die Wiederholungen in Reserve, auf die die Übung im Plan zielt (ohne Angabe 2).
 - Ohne Wiederholungsbereich, ohne Verlauf oder bei unbekanntem Gewicht gibt es keine Empfehlung; dann gelten die Werte vom letzten Mal.
 - `lighter: true` an der Übung: Es läuft eine leichtere Woche. Dann gibt es keine `progression`; Arnold nimmt das Gewicht vom letzten normalen Training, Wiederholungen an der Untergrenze und die wenigeren Sätze dieser Woche.
+- `warmup`: Aufwärmsätze vor dem ersten Arbeitssatz (`reps`, `load_kg`), von Arnold gerechnet, nur für die Übung, um die die Einheit gebaut ist. Sie werden nicht gespeichert und zählen nicht als Training. Fehlt das Feld, gibt es keine (Körpergewicht, unbekanntes Gewicht, Nebenübung).
+- `set_scheme: "top_backoff"`: Der erste Satz ist der schwere, die Sätze danach sind etwa 10 % leichter. Deshalb stehen in `sets` zwei Gewichte; das ist kein Fehler. Die gemeldete Anstrengung gilt dem ersten Satz.
 - Die Zahl der Sätze im Vorschlag folgt dem Plan (`target_sets`), auch wenn beim letzten Mal mehr oder weniger gemacht wurden.
 
 So erklären: „Letztes Mal hast du alle Sätze mit 10 Wiederholungen geschafft, also oben im Bereich. Deshalb geht Arnold 2,5 kg hoch und startet wieder bei 8.“ Mit Anstrengung: „Du hast gesagt, dass noch drei oder mehr gegangen wären. Deshalb geht Arnold diesmal gleich 5 kg hoch.“

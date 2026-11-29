@@ -33,6 +33,7 @@ async function createPlan(account: Account) {
             rep_max: 10,
             exercise_role: "main",
             target_rir: 2,
+            set_scheme: "top_backoff",
           },
           {
             exercise_id: "lat-pulldown",
@@ -53,17 +54,27 @@ describe("plan_items.exercise_role and target_rir", () => {
     const account = await newAccount(db);
     const plan = await createPlan(account);
     const [bench, pulldown] = plan.sessions[0].exercises;
-    expect(bench).toMatchObject({ exercise_role: "main", target_rir: 2 });
+    expect(bench).toMatchObject({
+      exercise_role: "main",
+      target_rir: 2,
+      set_scheme: "top_backoff",
+    });
     // Not stated stays not stated: null to the caller, no value in the row.
-    expect(pulldown).toMatchObject({ exercise_role: null, target_rir: null });
+    expect(pulldown).toMatchObject({
+      exercise_role: null,
+      target_rir: null,
+      set_scheme: null,
+    });
     const rows = (await account.store.read()).planItems;
     expect(rows.find((r) => r.exercise_id === "bench-press")).toMatchObject({
       exercise_role: "main",
       target_rir: 2,
+      set_scheme: "top_backoff",
     });
     const plain = rows.find((r) => r.exercise_id === "lat-pulldown")!;
     expect(plain).not.toHaveProperty("exercise_role");
     expect(plain).not.toHaveProperty("target_rir");
+    expect(plain).not.toHaveProperty("set_scheme");
   });
 
   it("changes and clears them as targets, and a swap keeps them", async () => {
@@ -125,6 +136,7 @@ describe("plan_items.exercise_role and target_rir", () => {
       { exercise_id: "bench-press", target_rir: 6 },
       { exercise_id: "bench-press", target_rir: -1 },
       { exercise_id: "bench-press", exercise_role: "finisher" },
+      { exercise_id: "bench-press", set_scheme: "pyramid" },
     ]) {
       const response = await account.plans.createTrainingPlan({
         request_id: randomUUID(),
@@ -246,7 +258,12 @@ describe("rollback script 013 → 12 → 13", () => {
         1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13,
       ]);
       expect(await columns()).toEqual(
-        expect.arrayContaining(["exercise_role", "target_rir", "lighter"]),
+        expect.arrayContaining([
+          "exercise_role",
+          "target_rir",
+          "set_scheme",
+          "lighter",
+        ]),
       );
       const userId = `usr_${randomUUID()}`;
       await exec(
@@ -288,6 +305,7 @@ describe("rollback script 013 → 12 → 13", () => {
       expect(await columns()).not.toContain("exercise_role");
       expect(await columns()).not.toContain("target_rir");
       expect(await columns()).not.toContain("lighter");
+      expect(await columns()).not.toContain("set_scheme");
       // The effort a user reported for a set is part of 001 and stays.
       expect(
         (

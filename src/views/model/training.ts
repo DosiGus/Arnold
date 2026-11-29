@@ -66,6 +66,14 @@ export function trainingDayOf(proposal: SessionProposal): PlanDay {
                 : `${e.target_rir} in Reserve`,
           }
         : {}),
+      ...(e.warmup?.length
+        ? {
+            warmup: e.warmup
+              .map((w) => `${kgText(w.load_kg)} kg × ${w.reps}`)
+              .join(" · "),
+          }
+        : {}),
+      ...(e.set_scheme === "top_backoff" ? { effortAfterFirst: true } : {}),
     })),
   };
 }
@@ -116,14 +124,25 @@ function measured(
 
 /**
  * The effort the user answered for an exercise, as repetitions in reserve:
- * the answer on its last row, when that row is ticked. Absent without one.
+ * the answer on its last row (on its first row when the first set is the
+ * heavy one), when that row is ticked. Absent without one.
  */
-function effortOf(rows: readonly SetRow[]): { effort_rir?: number } {
-  const last = rows[rows.length - 1];
-  return last?.done && last.effort
-    ? { effort_rir: EFFORT_ANSWERS[last.effort] }
+function effortOf(
+  rows: readonly SetRow[],
+  first = false,
+): { effort_rir?: number } {
+  const asked = rows[effortRow(rows.length, first)];
+  return asked?.done && asked.effort
+    ? { effort_rir: EFFORT_ANSWERS[asked.effort] }
     : {};
 }
+
+/** The row the effort question belongs to; -1 without rows. */
+export const effortRow = (count: number, first = false) =>
+  count === 0 ? -1 : first ? 0 : count - 1;
+
+const heavyFirst = (e: SessionProposal["exercises"][number]) =>
+  e.set_scheme === "top_backoff";
 
 /**
  * The `log_workout` arguments for the ticked sets, or an error sentence when
@@ -149,7 +168,7 @@ export function logWorkoutInput(
       const { reps, kg } = checked;
       sets.push({ reps, ...(kg !== null ? { load_kg: kg } : {}) });
     }
-    const effort = effortOf(rows[keyOf(e, i)] ?? []);
+    const effort = effortOf(rows[keyOf(e, i)] ?? [], heavyFirst(e));
     exercises.push(
       e.plan_item_id
         ? { plan_item_id: e.plan_item_id, sets, ...effort }
@@ -234,9 +253,11 @@ export function newSetsOf(
       if (!r.done || r.stored) continue;
       const checked = measured(e.exercise_name, r);
       if (!checked.ok) return checked;
-      // The effort answer sits on the exercise's last row and is that set's.
+      // The effort answer sits on one row of the exercise and is that set's.
       const effort =
-        n === all.length - 1 ? effortOf(all).effort_rir : undefined;
+        n === effortRow(all.length, heavyFirst(e))
+          ? effortOf(all, heavyFirst(e)).effort_rir
+          : undefined;
       sets.push({
         ...(effort !== undefined ? { rir: effort } : {}),
         exercise_id: e.exercise_id,

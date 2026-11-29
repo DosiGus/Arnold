@@ -3,7 +3,10 @@ import { createHash, randomUUID } from "node:crypto";
 import { WriteInputs } from "../src/shared/workout-contract";
 import type { WatchUpload } from "../src/server/workout/service";
 import { appDatabase, asOwner, newAccount } from "./fixtures/arnold-db";
-import { createFixtureLogging } from "../src/server/workout/fixture";
+import {
+  createFixtureLogging,
+  workoutFixtureDataset,
+} from "../src/server/workout/fixture";
 import { proposeActivePlan } from "../src/server/workout/proposal";
 import { buildArnoldDashboardAnalytics } from "../src/analytics";
 import {
@@ -723,6 +726,35 @@ describe("log_workout: the effort of an exercise", () => {
       decision: "increase",
       effort: null,
     });
+  });
+
+  it("stores the effort on the heavy first set when lighter sets follow it", async () => {
+    const dataset = workoutFixtureDataset();
+    const r = createFixtureLogging({
+      ...dataset,
+      planItems: dataset.planItems.map((i) =>
+        i.plan_item_id === "fixture-item-1"
+          ? { ...i, set_scheme: "top_backoff" as const }
+          : i,
+      ),
+    });
+    const result = ok(
+      await r.service.execute(
+        "log_workout",
+        base({
+          exercises: [
+            { plan_item_id: "fixture-item-1", load_kg: 60, effort_rir: 1 },
+            { plan_item_id: "fixture-item-2", load_kg: 20 },
+          ],
+        }),
+      ),
+    );
+    const bench = result.sets.filter(
+      (s) => s.plan_item_id === "fixture-item-1",
+    );
+    expect(bench.map((s) => s.rir)).toEqual([1, null, null]);
+    const [next] = proposeActivePlan(await r.store.read());
+    expect(next.exercises[0].progression?.effort).toBe("on_target");
   });
 
   it("takes the effort alone, without other values, once the weight is known", async () => {

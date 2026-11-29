@@ -664,6 +664,9 @@ function itemRows(
       ...(item.source.exercise_role !== undefined
         ? { exercise_role: item.source.exercise_role }
         : {}),
+      ...(item.source.set_scheme !== undefined
+        ? { set_scheme: item.source.set_scheme }
+        : {}),
       // A lighter week leaves more in reserve than the plan (or its standard).
       ...(lighter
         ? {
