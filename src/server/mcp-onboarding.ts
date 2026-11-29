@@ -452,7 +452,7 @@ export function registerOnboardingTools(
     {
       title: "Trainingsplan bestätigen",
       description:
-        "Speichert die ausdrückliche Freigabe des Nutzers für genau eine Planversion und genau eine Revision. Nur aufrufen, wenn der Nutzer den Plan gesehen und seine Bestätigung ausdrücklich erteilt hat – eine erfolgreiche Prüfung ist keine Bestätigung, und ein Planvorschlag darf nie im Namen des Nutzers bestätigt werden. Die confirmation muss plan_version_id und row_revision des aktuellen Entwurfs nennen; eine veraltete Revision wird mit STALE_CONFIRMATION abgelehnt. Nach erfolgreicher Bestätigung aktiviert Arnold genau diese Planversion und schließt die Einrichtung ab. Scheitert nur dieser Abschluss, bleibt die Bestätigung gespeichert (READY_TO_FINISH) und finish_arnold_setup schließt später ab.",
+        "Speichert die ausdrückliche Freigabe des Nutzers für genau eine Planversion und genau eine Revision. Nur aufrufen, wenn der Nutzer den Plan gesehen und seine Bestätigung ausdrücklich erteilt hat – eine erfolgreiche Prüfung ist keine Bestätigung, und ein Planvorschlag darf nie im Namen des Nutzers bestätigt werden. Die confirmation muss plan_version_id und row_revision des aktuellen Entwurfs nennen; eine veraltete Revision wird mit STALE_CONFIRMATION abgelehnt. Nach erfolgreicher Bestätigung aktiviert Arnold genau diese Planversion und schließt die Einrichtung ab. finish_later setzt nur die Einrichtungskarte (sie schließt nach dem Uhr-Schritt selbst ab); im Chat weglassen. Scheitert nur dieser Abschluss, bleibt die Bestätigung gespeichert (READY_TO_FINISH) und finish_arnold_setup schließt später ab.",
       inputSchema: OnboardingToolInputs.confirm_onboarding_plan,
       outputSchema: OnboardingResponseSchema,
       annotations: writing,
@@ -463,6 +463,7 @@ export function registerOnboardingTools(
       // right away spares a second button that would only repeat it; if it
       // fails, the confirmation stands and finish_arnold_setup can retry.
       if (
+        (input as { finish_later?: boolean }).finish_later ||
         !confirmed.ok ||
         confirmed.state?.session.status !== "READY_TO_FINISH" ||
         !confirmed.state.setup_finish_available

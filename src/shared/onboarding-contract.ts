@@ -1617,6 +1617,11 @@ export const OnboardingToolInputs = {
   confirm_onboarding_plan: z.object({
     ...request,
     ...expected,
+    /**
+     * Only the setup card: the user can still go back from the watch step, so
+     * the card calls finish_arnold_setup when that step is left.
+     */
+    finish_later: z.boolean().optional(),
     /** Must name the version *and* the revision the user actually saw. */
     confirmation: z.strictObject({
       plan_version_id: id,

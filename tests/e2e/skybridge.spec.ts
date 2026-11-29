@@ -553,3 +553,95 @@ test("a bodyweight exercise has no weight field and is stored", async ({
   await expect(stored).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+// After the other setup tests: it takes the new account to the watch step.
+test("every setup step leads back until the setup is finished", async ({
+  page,
+}) => {
+  await open(page, NEW);
+  const write = async (name: string, args: Record<string, unknown>) => {
+    const res = await callTool(page, name, {
+      request_id: crypto.randomUUID(),
+      ...args,
+    });
+    expect(res, name).toBeDefined();
+  };
+  await write("update_onboarding_profile", {
+    profile: {
+      path: "arnold_plan",
+      training: {
+        modules: {
+          running: false,
+          mobility: false,
+          morning_routine: false,
+        },
+        primary_goal: "muscle_gain",
+        days_per_week: 3,
+        session_minutes: 60,
+        places: ["gym"],
+        strength_background: { recent: "regular", years: "1to3" },
+      },
+    },
+  });
+  await write("request_onboarding_plan", {});
+  const brief = (await callTool(page, "get_onboarding_brief", {})) as {
+    exercise_catalog: { exercise_id: string }[];
+  };
+  await write("submit_onboarding_plan_proposal", {
+    name: "Ganzkörper",
+    origin: "ai_proposal",
+    sessions: ["A", "B", "C"].map((session_name, i) => ({
+      session_name,
+      exercises: [
+        {
+          exercise_id: brief.exercise_catalog[i]!.exercise_id,
+          target_sets: 3,
+          rep_min: 8,
+          rep_max: 12,
+        },
+      ],
+    })),
+  });
+
+  const { app, errors } = await open(page, NEW, "?tool=show_arnold_onboarding");
+  const back = app.getByRole("button", { name: "Eine Seite zurück" });
+  const proposal = app.getByRole("heading", { name: "Dein Planvorschlag" });
+  const toPlan = app.getByRole("button", { name: "Zurück zum Planvorschlag" });
+  const watch = app.getByRole("heading", {
+    name: "Mit der Garmin-Uhr trainieren",
+  });
+  await expect(proposal).toBeVisible();
+  // Plan → answers → start, and to the own plan from there.
+  await back.click();
+  await expect(toPlan).toBeVisible();
+  await back.click();
+  await app.getByRole("button", { name: /Eigenen Plan/ }).click();
+  await expect(
+    app.getByRole("heading", { name: "Dein eigener Plan" }),
+  ).toBeVisible();
+  await shot(page, "setup-own-plan-back");
+  await toPlan.click();
+  // Watch step → plan, which then needs a new confirmation.
+  await app.getByRole("button", { name: "Plan bestätigen" }).click();
+  await expect(watch).toBeVisible();
+  await shot(page, "setup-watch-back");
+  await back.click();
+  await expect(proposal).toBeVisible();
+  await app.getByRole("button", { name: "Plan bestätigen" }).click();
+  await app
+    .getByRole("button", {
+      name: /Ich habe die App schon|Arnold ist installiert/,
+    })
+    .click();
+  await back.click();
+  await expect(watch).toBeVisible();
+  // Only now is the setup finished; nothing leads back any more.
+  await app
+    .getByRole("button", { name: /Ohne Uhr weiter|Später einrichten/ })
+    .click();
+  await expect(
+    app.getByRole("heading", { name: "Du bist startklar" }),
+  ).toBeVisible();
+  await expect(back).toHaveCount(0);
+  expect(errors).toEqual([]);
+});

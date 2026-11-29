@@ -46,6 +46,8 @@ const message = (e: unknown) =>
 export function useSetup(
   initial: OnboardingState,
   sendFollowUp: (sentence: string) => unknown,
+  /** Also read the state while the user is asked to send another plan. */
+  watching: (state: OnboardingState) => boolean = () => false,
 ) {
   const [state, setState] = useState(initial);
   const confirmed = useRef(initial);
@@ -72,6 +74,10 @@ export function useSetup(
   );
   const confirmTool = useArnoldTool(
     "confirm_onboarding_plan",
+    OnboardingResponseSchema,
+  );
+  const reviseTool = useArnoldTool(
+    "revise_onboarding_plan",
     OnboardingResponseSchema,
   );
   const finishTool = useArnoldTool(
@@ -149,7 +155,8 @@ export function useSetup(
   // While the plan comes from the chat (built by ChatGPT, or the user's own
   // plan being sent there), read the state until it is there.
   const building = isBuilding(state);
-  const waiting = awaitsChat(state);
+  const another = watching(state);
+  const waiting = awaitsChat(state) || another;
   const { call: read } = readTool;
   useEffect(() => {
     if (!building) setSlow(false);
@@ -159,12 +166,12 @@ export function useSetup(
       if (building && Date.now() - started > BUILD_HINT_MS) setSlow(true);
       read()
         .then((next) => {
-          if (!awaitsChat(next)) accept(next);
+          if (another || !awaitsChat(next)) accept(next);
         })
         .catch(() => undefined);
     }, BUILD_POLL_MS);
     return () => clearInterval(id);
-  }, [building, waiting, read, accept]);
+  }, [building, waiting, another, read, accept]);
 
   const view = useMemo(() => {
     const v = cardViewOf(state, wearable);
@@ -200,6 +207,7 @@ export function useSetup(
           throw new ArnoldCallError("confirm", "NO_PLAN", "Kein Plan.");
         const res = await confirmTool.call({
           request_id: requestId(),
+          finish_later: true,
           confirmation: {
             plan_version_id: plan.plan_version_id,
             row_revision: plan.row_revision,
@@ -217,5 +225,12 @@ export function useSetup(
         return res.state;
       }),
     chooseWearable: (choice: Wearable) => setWearable(choice),
+    /** Back from the watch step: the confirmed plan returns to review. */
+    revise: () =>
+      run("revise", async () => {
+        const res = await reviseTool.call({ request_id: requestId() });
+        setWearable("open");
+        return res.state;
+      }),
   };
 }
