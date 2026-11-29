@@ -70,7 +70,7 @@ Wie die Felder zu lesen sind und ab wann eine Aussage trägt, steht in `referenc
 
 **Stillstand bei einer Übung.** Gehe die Prüfliste in `references/daten-lesen.md` durch: wirklich Stillstand, Regelmäßigkeit, Wochensätze der Muskelgruppe, Arnolds Progression (z. B. ist ein „leichter“ bereits der geplante Ausweg), Gewichtssprünge. Erst dann höchstens zwei Fragen zu Schlaf, Stress, Essen oder Beschwerden. Am Ende ein, zwei Vorschläge. Gehört eine Planänderung dazu, konkret benennen und fragen, ob du sie als Entwurf vorbereiten sollst.
 
-**„Warum dieses Gewicht?“** `get_workout` → `progression`: `decision`, `reason`, `last_sets`, `change_kg`, `stalled_sessions`. In zwei, drei Sätzen erklären, was Arnold aus dem letzten Mal macht und warum. Will der Nutzer anders trainieren: Er trägt einfach ein, was er macht; Arnold rechnet vom tatsächlich Geschafften weiter.
+**„Warum dieses Gewicht?“** `get_workout` → `progression`: `decision`, `reason`, `last_sets`, `change_kg`, `stalled_sessions`, `effort`, `target_rir`. In zwei, drei Sätzen erklären, was Arnold aus dem letzten Mal macht und warum. Will der Nutzer anders trainieren: Er trägt einfach ein, was er macht; Arnold rechnet vom tatsächlich Geschafften weiter.
 
 **„Warum ist der Plan so aufgebaut?“** `get_training_plan` laden und mit den Regeln aus arnold-trainingsplan erklären: Aufteilung nach Tagen, Schwerpunkt, Zeitbudget, Wiederholungsbereiche für die Progression.
 

@@ -143,11 +143,21 @@ Arnold rechnet die Werte fürs nächste Training selbst, ChatGPT erklärt sie nu
 | Dreimal in Folge kein Fortschritt beim selben Gewicht (`stalled`)         | `reduce` wie oben                                                            |
 | Körpergewicht oder Unterstützung an der Obergrenze                        | `top_reached`: Wdh. bleiben, Arnold ändert kein Gewicht                      |
 
+**Anstrengung (Regelversion 1.1.0, Stufe 1 des Kraftplan-Modells).** Eine Planposition kann eine Rolle (`exercise_role`: `main`, `secondary`, `accessory`) und ein Anstrengungsziel (`target_rir`, 0–5 Wiederholungen in Reserve) tragen (Migration `013_plan_effort.sql`; beide Spalten nullable, eine Zeile ohne Angabe liest sich ohne die Felder). Die gemeldete Anstrengung einer Übung liegt in `sets.rir` ihres letzten Arbeitssatzes: Die Trainingskarte fragt nach dem letzten Satz „Wie viele wären noch gegangen?“ und sendet das untere Ende der Antwort (`EFFORT_ANSWERS`: keine = 0, 1–2 = 1, 3 oder mehr = 3) als `effort_rir` der Übung in `log_workout`; im Chat sendet ChatGPT `effort_rir` nur, wenn der Nutzer es sagt. `effortOf` ordnet sie gegen das Ziel ein (ohne Ziel `DEFAULT_TARGET_RIR` = 2), das Ergebnis steht als `effort` in `progression`:
+
+| `effort`                                      | Wirkung                                                                                                                                                               |
+| --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `easy` (≥ 3 in Reserve und mehr als das Ziel) | Obergrenze erreicht: zwei Gewichtsstufen, wenn das für jeden Satz höchstens 10 % sind, sonst eine. Im Bereich: zwei Wdh. mehr pro Satz. Nie `reduce` wegen `stalled`. |
+| `limit` (0 in Reserve bei einem Ziel ≥ 1)     | Im Bereich: nur der erste Satz mit Luft bekommt eine Wdh. mehr. Zwei solche Einheiten in Folge ohne Fortschritt gelten als `stalled` (sonst drei).                    |
+| `on_target` oder `null` (nicht gemeldet)      | Die Tabelle oben, unverändert. Eine Anstrengung wird nie angenommen.                                                                                                  |
+
+Die Uhr-App fragt die Anstrengung noch nicht ab; Trainings von der Uhr rechnen deshalb wie bisher.
+
 - Gewichtsstufen (`weightStep`): Langhantel und Kabelzug 2,5 kg, Kurzhantel 2 kg je Hantel, Kettlebell 4 kg, Maschine 5 kg; sonst nach Lastdefinition.
 - Ein leichteres Training beendet die Zählung „ohne Fortschritt“; nach einem Deload folgt also nie sofort der nächste. Kann ein Gewicht nicht weiter sinken, baut Arnold Wiederholungen auf.
 - Keine Empfehlung (`source: last_time`, Werte wie beim letzten Mal) ohne Wiederholungsbereich, mit unbekanntem Gewicht, für getauschte oder zusätzliche Übungen. Ohne Verlauf gilt das Planziel bzw. das Startgewicht.
 - Der Vorschlag (`proposals` aus `get_workout`) trägt die Begründung als `progression`; die Trainingsansicht belegt jeden Satz mit diesen Werten vor und speichert, was abgehakt ist. `log_workout` ohne Änderungen speichert genau diesen Vorschlag; die Sätze vom letzten Mal speichert im Chat `same_as_last_time: true`.
-- Bewusst nicht berücksichtigt: Pausen zwischen Trainings (die Karte und das Speichern hätten sonst je nach Uhrzeit verschiedene Werte), Wiederholungen in Reserve (die Karte fragt sie nicht ab). Regelversion: `PROGRESSION_VERSION`.
+- Bewusst nicht berücksichtigt: Pausen zwischen Trainings (die Karte und das Speichern hätten sonst je nach Uhrzeit verschiedene Werte). Regelversion: `PROGRESSION_VERSION`.
 
 ### Trainingspläne (`src/server/plan`, `src/shared/plan-contract.ts`)
 

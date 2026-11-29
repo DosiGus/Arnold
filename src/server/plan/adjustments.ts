@@ -648,6 +648,13 @@ function itemRows(
       notes: item.replaced ? REPLACED_NOTE : item.source.notes,
       status: "active",
       row_revision: 1,
+      // Role and effort target belong to the place in the session.
+      ...(item.source.exercise_role !== undefined
+        ? { exercise_role: item.source.exercise_role }
+        : {}),
+      ...(item.source.target_rir !== undefined
+        ? { target_rir: item.source.target_rir }
+        : {}),
     });
   });
 }

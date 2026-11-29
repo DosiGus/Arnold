@@ -86,6 +86,8 @@ export const ProposedExerciseSchema = z.strictObject({
   target_sets: z.number().int().positive().nullable(),
   rep_min: z.number().int().nonnegative().nullable(),
   rep_max: z.number().int().nonnegative().nullable(),
+  /** The plan's effort target (repetitions in reserve); absent without one. */
+  target_rir: z.number().int().nonnegative().optional(),
   missing: z.array(z.enum(["sets", "reps", "load"])),
 });
 export type ProposedExercise = z.infer<typeof ProposedExerciseSchema>;
@@ -97,6 +99,22 @@ export const SessionProposalSchema = z.strictObject({
   exercises: z.array(ProposedExerciseSchema),
 });
 export type SessionProposal = z.infer<typeof SessionProposalSchema>;
+
+/**
+ * Effort of one exercise: repetitions in reserve after its last working set.
+ * The training card sends the lower end of its three answers.
+ */
+export const EffortRirSchema = z.number().int().min(0).max(10);
+/** The card's answers to "Wie viele wären noch gegangen?" and what they store. */
+export const EFFORT_ANSWERS = Object.freeze({
+  /** Keine mehr. */
+  none: 0,
+  /** 1 bis 2. */
+  some: 1,
+  /** 3 oder mehr. */
+  plenty: 3,
+});
+export type EffortAnswer = keyof typeof EFFORT_ANSWERS;
 
 /** A set given in `log_workout`; conventions come from the exercise. */
 const QuickSetSchema = z.strictObject({
@@ -145,6 +163,9 @@ export const LogWorkoutExerciseSchema = z
       .describe("Gewicht für jeden Satz, in der Lastdefinition der Übung."),
     load_basis: ArnoldLoadBasisSchema.optional().describe(
       "Nur wenn die Last anders gemeint ist als bei der Übung üblich, z. B. added für Zusatzgewicht bei Klimmzügen oder Dips („mit 10 kg Zusatz“), assistance für Unterstützung an der Maschine.",
+    ),
+    effort_rir: EffortRirSchema.optional().describe(
+      "Anstrengung: wie viele Wiederholungen nach dem letzten Satz dieser Übung noch gegangen wären (0 = keine mehr). Nur wenn der Nutzer es sagt, nie schätzen. Geht auch allein mit plan_item_id, ohne andere Werte.",
     ),
   })
   .refine((v) => v.plan_item_id || v.exercise_id, {

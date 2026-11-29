@@ -25,6 +25,8 @@ import { z } from "zod";
 import { toolErrorSchema } from "./write-recovery.js";
 import {
   ArnoldExecutionModeSchema,
+  ArnoldExerciseRoleSchema,
+  ArnoldTargetRirSchema,
   ArnoldIdSchema,
   ArnoldLoadBasisSchema,
   ArnoldPlanItemSchema,
@@ -103,6 +105,10 @@ export const PlannedExerciseTargetsSchema = z.strictObject({
   target_implement_count: itemRow.target_implement_count,
   rest_seconds: itemRow.rest_seconds,
   notes: notes.nullable(),
+  /** main, secondary or accessory; null when not stated. */
+  exercise_role: ArnoldExerciseRoleSchema.nullable(),
+  /** Repetitions in reserve the working sets aim for; null when not stated. */
+  target_rir: ArnoldTargetRirSchema.nullable(),
 });
 export type PlannedExerciseTargets = z.infer<
   typeof PlannedExerciseTargetsSchema

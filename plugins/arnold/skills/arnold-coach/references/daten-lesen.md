@@ -52,10 +52,12 @@ Stand 1.0 (November 2026). Alle Zahlen kommen aus der Arnold-Auswertung auf dem 
 
 - `change_kg`: Gewichtsänderung pro Satz gegenüber dem letzten Mal.
 - `last_sets`, `last_date`: worauf die Empfehlung beruht.
-- `stalled_sessions`: Einheiten in Folge ohne Fortschritt beim gleichen Gewicht. Ab 3 senkt Arnold das Gewicht.
+- `stalled_sessions`: Einheiten in Folge ohne Fortschritt beim gleichen Gewicht. Ab 3 senkt Arnold das Gewicht; ab 2, wenn beide Einheiten am Limit waren.
+- `effort`: wie sich das letzte Mal gegen das Ziel anfühlte, aus der Antwort auf „Wie viele wären noch gegangen?“. `easy` (deutlich leichter als geplant): größerer Schritt, also zwei Gewichtsstufen oder zwei Wiederholungen mehr pro Satz, und kein „leichter“ wegen Stillstand. `limit` (nichts mehr drin, obwohl der Plan Reserve vorsieht): kleinerer Schritt, nur ein Satz bekommt eine Wiederholung mehr. `on_target`: die normale Regel. `null`: nicht beantwortet; Arnold nimmt dann nichts an.
+- `target_rir`: die Wiederholungen in Reserve, auf die die Übung im Plan zielt (ohne Angabe 2).
 - Ohne Wiederholungsbereich, ohne Verlauf oder bei unbekanntem Gewicht gibt es keine Empfehlung; dann gelten die Werte vom letzten Mal.
 
-So erklären: „Letztes Mal hast du alle Sätze mit 10 Wiederholungen geschafft, also oben im Bereich. Deshalb geht Arnold 2,5 kg hoch und startet wieder bei 8.“
+So erklären: „Letztes Mal hast du alle Sätze mit 10 Wiederholungen geschafft, also oben im Bereich. Deshalb geht Arnold 2,5 kg hoch und startet wieder bei 8.“ Mit Anstrengung: „Du hast gesagt, dass noch drei oder mehr gegangen wären. Deshalb geht Arnold diesmal gleich 5 kg hoch.“
 
 ## Prüfliste bei Stillstand
 

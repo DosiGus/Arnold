@@ -161,9 +161,27 @@ function itemFrom(
     notes: pick(input.notes, null),
     status: "active",
     row_revision: 1,
+    ...effortOf(input),
   } as ArnoldPlanItem;
   assertTargets(ctx, candidate);
   return ArnoldPlanItemSchema.parse(candidate);
+}
+
+/**
+ * Role and effort target as a row stores them: present when stated, absent
+ * otherwise. Callers say null for "not stated"; a row never holds null there
+ * (migration 013), so older rows and receipts still compare equal.
+ */
+function effortOf(source: {
+  exercise_role?: ArnoldPlanItem["exercise_role"] | null;
+  target_rir?: number | null;
+}): Pick<ArnoldPlanItem, "exercise_role" | "target_rir"> {
+  return {
+    ...(source.exercise_role != null
+      ? { exercise_role: source.exercise_role }
+      : {}),
+    ...(source.target_rir != null ? { target_rir: source.target_rir } : {}),
+  };
 }
 
 /**
@@ -196,7 +214,15 @@ function withTargets(
   base: ArnoldPlanItem,
   patch: Record<string, unknown>,
 ): ArnoldPlanItem {
-  const candidate = { ...base, ...patch } as ArnoldPlanItem;
+  const {
+    exercise_role: _role,
+    target_rir: _rir,
+    ...merged
+  } = { ...base, ...patch } as Record<string, unknown>;
+  const candidate = {
+    ...merged,
+    ...effortOf({ ...base, ...patch }),
+  } as ArnoldPlanItem;
   assertTargets(ctx, candidate);
   return ArnoldPlanItemSchema.parse(candidate);
 }
@@ -884,6 +910,7 @@ export function applyEdit(
             target_implement_count: row.target_implement_count,
             rest_seconds: row.rest_seconds,
             notes: row.notes,
+            ...effortOf(row),
           };
         }),
       });
@@ -982,6 +1009,18 @@ export function applyEdit(
               : exercise.default_implement_count,
           rest_seconds: targets.rest_seconds ?? state.current.rest_seconds,
           notes: targets.notes !== undefined ? targets.notes : null,
+          // Role and effort belong to the place in the session, so the new
+          // exercise keeps them unless the caller says otherwise.
+          ...effortOf({
+            exercise_role:
+              targets.exercise_role !== undefined
+                ? targets.exercise_role
+                : state.current.exercise_role,
+            target_rir:
+              targets.target_rir !== undefined
+                ? targets.target_rir
+                : state.current.target_rir,
+          }),
         },
         state.current.exercise_order,
       );
@@ -1400,6 +1439,7 @@ export function sessionInputsOf(
             target_implement_count: item.target_implement_count,
             rest_seconds: item.rest_seconds,
             notes: item.notes,
+            ...effortOf(item),
           })),
       },
     ]);

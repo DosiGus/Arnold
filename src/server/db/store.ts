@@ -172,7 +172,16 @@ async function readDataset(
       ({ explanation, ...row }) =>
         explanation == null ? row : { ...row, explanation },
     ),
-    planItems: rows.planItems,
+    // A position without a role or an effort target (null, migration 013)
+    // reads back without the fields, so rows and receipts written before the
+    // columns still match.
+    planItems: (rows.planItems as Record<string, unknown>[]).map(
+      ({ exercise_role, target_rir, ...row }) => ({
+        ...row,
+        ...(exercise_role == null ? {} : { exercise_role }),
+        ...(target_rir == null ? {} : { target_rir }),
+      }),
+    ),
     // Absent rather than null without a watch, so rows and receipts written
     // before the column existed still compare equal.
     // Likewise a strength workout reads back without activity_type.

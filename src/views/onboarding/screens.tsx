@@ -19,6 +19,7 @@ import type { GoalChoice, GoalFormUnit, LiveGoal } from "../model/goals.js";
 import { clock } from "../model/dashboard.js";
 import type { LiveSeries } from "../model/stats.js";
 import type { SaveOutcome, SaveQuestion } from "../model/training.js";
+import type { EffortAnswer } from "../../shared/workout-contract.js";
 
 /* -------------------------------------------------------------- shared */
 
@@ -133,7 +134,19 @@ export type SetRow = {
   done: boolean;
   /** Already saved in an open training; shown, not changeable here. */
   stored?: boolean;
+  /**
+   * The answer to "Wie viele wären noch gegangen?", kept on the last set of
+   * the exercise. Absent: not answered, and nothing is assumed.
+   */
+  effort?: EffortAnswer;
 };
+
+/** The three answers of the effort question, in the order shown. */
+const EFFORT_CHOICES: readonly { value: EffortAnswer; label: string }[] = [
+  { value: "none", label: "Keine" },
+  { value: "some", label: "1–2" },
+  { value: "plenty", label: "3 oder mehr" },
+];
 
 export function TrainingScreen({
   view,
@@ -252,6 +265,7 @@ export function TrainingScreen({
             <h3 className="heading-xs m-0">{e.name}</h3>
             <span className="text-sm text-secondary">
               Ziel {e.sets ?? "?"} × {e.reps}
+              {e.effort ? ` · ${e.effort}` : ""}
             </span>
           </div>
           <ul className="m-0 flex list-none flex-col gap-2 p-0">
@@ -292,6 +306,46 @@ export function TrainingScreen({
               </li>
             ))}
           </ul>
+          {(() => {
+            // Asked once per exercise, after its last set is ticked. Optional:
+            // without an answer Arnold steers by repetitions alone.
+            const rows = sets[e.id] ?? [];
+            const last = rows.length - 1;
+            if (last < 0 || !rows[last].done || rows[last].stored) return null;
+            return (
+              <div
+                className="flex flex-col gap-2"
+                role="group"
+                aria-label={`${e.name}: Wie viele wären noch gegangen?`}
+              >
+                <span className="text-sm text-secondary">
+                  Wie viele wären noch gegangen?
+                </span>
+                <div className="grid auto-cols-fr grid-flow-col gap-2">
+                  {EFFORT_CHOICES.map(({ value, label }) => {
+                    const chosen = rows[last].effort === value;
+                    return (
+                      <Button
+                        key={value}
+                        color={chosen ? "primary" : "secondary"}
+                        variant={chosen ? "solid" : "soft"}
+                        size="sm"
+                        block
+                        aria-pressed={chosen}
+                        onClick={() =>
+                          patch(e.id, last, {
+                            effort: chosen ? undefined : value,
+                          })
+                        }
+                      >
+                        {label}
+                      </Button>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })()}
         </Box>
       ))}
       {failure && <Alert color="danger" variant="soft" title={failure} />}

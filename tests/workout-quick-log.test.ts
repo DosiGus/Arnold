@@ -679,3 +679,77 @@ function times_on(date: string) {
     ended_at_utc: `${date}T17:00:00Z`,
   };
 }
+
+describe("log_workout: the effort of an exercise", () => {
+  it("stores the reported effort on the last set and steers the next proposal by it", async () => {
+    const r = createFixtureLogging();
+    const result = ok(
+      await r.service.execute(
+        "log_workout",
+        base({
+          exercises: [
+            { plan_item_id: "fixture-item-1", load_kg: 60, effort_rir: 3 },
+            { plan_item_id: "fixture-item-2", load_kg: 20 },
+          ],
+        }),
+      ),
+    );
+    const bench = result.sets.filter(
+      (s) => s.plan_item_id === "fixture-item-1",
+    );
+    expect(bench.map((s) => s.rir)).toEqual([null, null, 3]);
+    // Not reported stays unknown, never assumed.
+    expect(
+      result.sets
+        .filter((s) => s.plan_item_id === "fixture-item-2")
+        .map((s) => s.rir),
+    ).toEqual([null, null, null]);
+
+    const [next] = proposeActivePlan(await r.store.read());
+    const [benchNext, inclineNext] = next.exercises;
+    // 3 x 12 at 60 kg, clearly easy: two steps of 2.5 kg, back to 8.
+    expect(benchNext.progression).toMatchObject({
+      decision: "increase",
+      effort: "easy",
+      target_rir: 2,
+      change_kg: 5,
+    });
+    expect(benchNext.sets.map((s) => [s.load_kg, s.reps])).toEqual([
+      [65, 8],
+      [65, 8],
+      [65, 8],
+    ]);
+    expect(inclineNext.progression).toMatchObject({
+      decision: "increase",
+      effort: null,
+    });
+  });
+
+  it("takes the effort alone, without other values, once the weight is known", async () => {
+    const r = createFixtureLogging();
+    ok(await r.service.execute("log_workout", firstTime()));
+    const result = ok(
+      await r.service.execute(
+        "log_workout",
+        base({
+          workout_date_local: "2026-10-22",
+          exercises: [{ plan_item_id: "fixture-item-1", effort_rir: 0 }],
+        }),
+      ),
+    );
+    expect(
+      result.sets
+        .filter((s) => s.plan_item_id === "fixture-item-1")
+        .map((s) => s.rir),
+    ).toEqual([null, null, 0]);
+  });
+
+  it("refuses an effort that is not a count of repetitions", () => {
+    for (const effort_rir of [-1, 1.5, 11])
+      expect(
+        WriteInputs.log_workout.safeParse(
+          base({ exercises: [{ plan_item_id: "fixture-item-1", effort_rir }] }),
+        ).success,
+      ).toBe(false);
+  });
+});

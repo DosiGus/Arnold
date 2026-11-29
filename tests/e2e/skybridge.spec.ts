@@ -180,6 +180,52 @@ test("plan change card activates only on the click", async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
+test("the training card asks for the effort after the last set and Arnold uses the answer", async ({
+  page,
+}) => {
+  const { app, errors } = await open(page, DEMO, "?card=today");
+  const session = await app
+    .getByRole("heading", { level: 2 })
+    .first()
+    .innerText();
+  const exercise = app.locator("section").first();
+  const question = exercise.getByRole("group", {
+    name: /Wie viele wären noch gegangen\?/,
+  });
+  const rows = exercise.getByRole("listitem");
+  await expect(rows.first()).toBeVisible();
+  const count = await rows.count();
+  for (let i = 0; i < count; i++) {
+    // Asked only once the last set is done.
+    await expect(question).toHaveCount(0);
+    const fields = rows.nth(i).getByRole("textbox");
+    if ((await fields.count()) === 2) await fields.first().fill("100");
+    await fields.last().fill("5");
+    await rows.nth(i).getByRole("checkbox").click();
+  }
+  await expect(question).toBeVisible();
+  const plenty = question.getByRole("button", { name: "3 oder mehr" });
+  await plenty.click();
+  await expect(plenty).toHaveAttribute("aria-pressed", "true");
+  await shot(page, "training-effort");
+  await app.getByRole("button", { name: "Training beenden" }).click();
+  await expect(app.getByText("Training gespeichert.")).toBeVisible();
+  type Context = {
+    proposals: {
+      session_name: string;
+      exercises: { progression?: { effort: string | null } }[];
+    }[];
+  };
+  await expect
+    .poll(async () => {
+      const context = (await callTool(page, "get_workout", {})) as Context;
+      return context.proposals.find((p) => p.session_name === session)
+        ?.exercises[0]?.progression?.effort;
+    })
+    .toBe("easy");
+  expect(errors).toEqual([]);
+});
+
 test("a finished training stays on screen and counts for today", async ({
   page,
 }) => {

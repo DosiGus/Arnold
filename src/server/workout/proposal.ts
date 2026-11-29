@@ -128,6 +128,22 @@ const sameMeasure = (a: ArnoldSet, b: ArnoldSet) =>
 const bodyweight = (c: SetConventions) => c.load_basis === "bodyweight_only";
 
 /**
+ * The effort of a session with one exercise: the repetitions in reserve of
+ * its last working set that carries one (the lower of two sides). Null when
+ * the user reported none; never assumed.
+ */
+export function reportedEffort(
+  sets: readonly Pick<ArnoldSet, "set_number" | "rir">[],
+): number | null {
+  const rated = sets.filter((s) => s.rir !== null);
+  if (!rated.length) return null;
+  const lastNumber = Math.max(...rated.map((s) => s.set_number));
+  return Math.min(
+    ...rated.filter((s) => s.set_number === lastNumber).map((s) => s.rir!),
+  );
+}
+
+/**
  * One exercise of the proposal. With history the last sets are copied (with
  * their own conventions); otherwise the plan target is expanded into sets.
  */
@@ -151,6 +167,7 @@ export function proposeExercise(
     target_sets: item?.target_sets ?? null,
     rep_min: item?.rep_min ?? null,
     rep_max: item?.rep_max ?? null,
+    ...(item?.target_rir !== undefined ? { target_rir: item.target_rir } : {}),
   };
   if (last) {
     const first = last.sets[0];
@@ -167,11 +184,16 @@ export function proposeExercise(
     }));
     // Only sessions measured like the last one: a switch from dumbbells to
     // the barbell, or from both sides to one, starts the history anew.
-    const comparable: { date: string; sets: ProposedSet[] }[] = [];
+    const comparable: {
+      date: string;
+      sets: ProposedSet[];
+      effort_rir: number | null;
+    }[] = [];
     for (const session of history) {
       if (!session.sets.every((s) => sameMeasure(s, first))) break;
       comparable.push({
         date: session.date,
+        effort_rir: reportedEffort(session.sets),
         sets: session.sets.map((s) => ({
           reps: s.reps,
           load_kg: bodyweight(conventions) ? null : s.load_kg,
@@ -188,6 +210,7 @@ export function proposeExercise(
             rep_min: item.rep_min,
             rep_max: item.rep_max,
             step_kg: weightStep(exercise.equipment, conventions.load_basis),
+            target_rir: item.target_rir ?? null,
           })
         : undefined;
     if (next?.status === "recommended")

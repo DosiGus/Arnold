@@ -16,6 +16,18 @@ import type { ArnoldLoadBasis } from "../shared/arnold-schema-v1.js";
  *     sessions in a row without any progress at the same weight: about 10 %
  *     lighter, at the bottom of the range, and work back up from there.
  *
+ * Since 1.1.0 the effort counts too, when the user reported it: how many
+ * repetitions were still possible after the last working set (repetitions in
+ * reserve), compared with what the plan aims for.
+ *
+ *   - Clearly easier than planned: a bigger step (two weight steps where that
+ *     is at most about 10 % more, else two repetitions more per set), and no
+ *     deload for "no progress", because holding back is not a stall.
+ *   - At the limit although the plan leaves repetitions in reserve: a smaller
+ *     step (one repetition more on one set only), and a stall counts one
+ *     session earlier.
+ *   - As planned, or not reported: the rules above, unchanged.
+ *
  * Bodyweight and assisted exercises progress by repetitions only; the weight
  * of a person is not Arnold's to change. Everything here is deterministic:
  * the same history always gives the same recommendation. Nothing is guessed:
@@ -24,7 +36,7 @@ import type { ArnoldLoadBasis } from "../shared/arnold-schema-v1.js";
  */
 
 /** Version of the progression rules; bump it whenever a rule changes. */
-export const PROGRESSION_VERSION = "1.0.0";
+export const PROGRESSION_VERSION = "1.1.0";
 
 /** A deload takes about this share off the weight. */
 export const DELOAD_FACTOR = 0.9;
@@ -32,8 +44,41 @@ export const DELOAD_FACTOR = 0.9;
 export const STALL_SESSIONS = 3;
 /** Sessions in a row mostly below the range before the weight goes down. */
 export const MISSED_SESSIONS = 2;
+/** Sessions without progress before a deload when the last ones were at the limit. */
+export const STALL_SESSIONS_AT_LIMIT = 2;
 /** At most this many past sessions are looked at. */
 export const PROGRESSION_HISTORY = 6;
+/** The effort target when the plan states none: two repetitions in reserve. */
+export const DEFAULT_TARGET_RIR = 2;
+/** From this many repetitions in reserve on, a set was clearly easy. */
+export const EASY_RIR = 3;
+/** A double weight step is taken only up to this share of the weight. */
+export const DOUBLE_STEP_MAX_SHARE = 0.1;
+
+/**
+ * How the last session felt against the plan's target.
+ *   easy       clearly more in reserve than planned
+ *   on_target  about as planned
+ *   limit      nothing left although the plan leaves something in reserve
+ */
+export const ProgressionEffortSchema = z.enum(["easy", "on_target", "limit"]);
+export type ProgressionEffort = z.infer<typeof ProgressionEffortSchema>;
+
+/**
+ * Classifies reported repetitions in reserve against the target. Null when
+ * nothing was reported: Arnold never assumes an effort.
+ */
+export function effortOf(
+  rir: number | null | undefined,
+  targetRir: number | null | undefined,
+): ProgressionEffort | null {
+  if (rir === null || rir === undefined || !Number.isFinite(rir) || rir < 0)
+    return null;
+  const target = targetRir ?? DEFAULT_TARGET_RIR;
+  if (rir >= EASY_RIR && rir > target) return "easy";
+  if (rir === 0 && target >= 1) return "limit";
+  return "on_target";
+}
 
 export const ProgressionDecisionSchema = z.enum([
   /** One weight step more, back to the bottom of the range. */
@@ -69,6 +114,11 @@ export interface ProgressionSet {
 export interface ProgressionSession<S extends ProgressionSet = ProgressionSet> {
   date: string;
   sets: readonly S[];
+  /**
+   * Repetitions in reserve the user reported after the last working set of
+   * this exercise; null or absent when nothing was reported.
+   */
+  effort_rir?: number | null;
 }
 
 export interface ProgressionInput<S extends ProgressionSet = ProgressionSet> {
@@ -82,6 +132,8 @@ export interface ProgressionInput<S extends ProgressionSet = ProgressionSet> {
   rep_max: number | null;
   /** The smallest weight step of the equipment, in the load basis. */
   step_kg: number;
+  /** Repetitions in reserve the plan aims for; null: the standard target. */
+  target_rir?: number | null;
 }
 
 /** The recommendation as the card and the chat see it. */
@@ -104,6 +156,10 @@ export const ProgressionSchema = z.strictObject({
   ),
   /** Sessions in a row without progress at the same weight (0 when there was). */
   stalled_sessions: z.number().int().nonnegative(),
+  /** How last time felt against the target; null when nothing was reported. */
+  effort: ProgressionEffortSchema.nullable(),
+  /** The repetitions in reserve the rule aimed for. */
+  target_rir: z.number().int().nonnegative(),
 });
 export type Progression = z.infer<typeof ProgressionSchema>;
 
@@ -194,6 +250,8 @@ export function recommendProgression<S extends ProgressionSet>(
     return { status: "not_available", reason: "load_unknown" };
 
   const stalled = stalledSessions(sessions);
+  const targetRir = input.target_rir ?? DEFAULT_TARGET_RIR;
+  const effort = effortOf(last.effort_rir, targetRir);
   const base = {
     version: PROGRESSION_VERSION,
     rep_min: bottom,
@@ -201,6 +259,8 @@ export function recommendProgression<S extends ProgressionSet>(
     last_date: last.date,
     last_sets: last.sets.map((s) => ({ reps: s.reps, load_kg: s.load_kg })),
     stalled_sessions: stalled,
+    effort,
+    target_rir: targetRir,
   } as const;
   const recommend = (
     decision: ProgressionDecision,
@@ -217,20 +277,44 @@ export function recommendProgression<S extends ProgressionSet>(
     }),
     sets,
   });
-  const moreReps = (reason: ProgressionReason) =>
-    recommend(
+  const moreReps = (reason: ProgressionReason) => {
+    // At the limit: one repetition more on the first set that has room, the
+    // others stay. Clearly easy: two more per set. Otherwise one more per set.
+    if (effort === "limit") {
+      const first = last.sets.findIndex((s) => s.reps < top);
+      return recommend(
+        "more_reps",
+        reason,
+        0,
+        last.sets.map((s, i) => (i === first ? { ...s, reps: s.reps + 1 } : s)),
+      );
+    }
+    const more = effort === "easy" ? 2 : 1;
+    return recommend(
       "more_reps",
       reason,
       0,
-      last.sets.map((s) => ({ ...s, reps: Math.min(s.reps + 1, top) })),
+      last.sets.map((s) => ({ ...s, reps: Math.min(s.reps + more, top) })),
     );
+  };
 
   // Not reaching the range twice, or no progress for a while: lighter, and
   // work back up. Only where there is a weight to take off.
   const missedTwice =
     sessions.length >= MISSED_SESSIONS &&
     sessions.slice(0, MISSED_SESSIONS).every((s) => missed(s, bottom));
-  if (weighted && (missedTwice || stalled >= STALL_SESSIONS)) {
+  // No progress counts as a stall one session earlier when these sessions
+  // were at the limit, and not at all when the last one was clearly easy.
+  const atLimit =
+    sessions.length >= STALL_SESSIONS_AT_LIMIT &&
+    sessions
+      .slice(0, STALL_SESSIONS_AT_LIMIT)
+      .every((s) => effortOf(s.effort_rir, targetRir) === "limit");
+  const isStalled =
+    effort !== "easy" &&
+    (stalled >= STALL_SESSIONS ||
+      (atLimit && stalled >= STALL_SESSIONS_AT_LIMIT));
+  if (weighted && (missedTwice || isStalled)) {
     const reason = missedTwice ? "missed_range" : "stalled";
     const lighter = last.sets.map((s) => deloadLoad(s.load_kg!, input.step_kg));
     if (lighter.every((l) => l !== null))
@@ -252,13 +336,20 @@ export function recommendProgression<S extends ProgressionSet>(
         0,
         last.sets.map((s) => ({ ...s, reps: top })),
       );
+    // Clearly easy: two steps, where that stays a moderate jump for every set.
+    const double =
+      effort === "easy" &&
+      last.sets.every(
+        (s) => 2 * input.step_kg <= s.load_kg! * DOUBLE_STEP_MAX_SHARE,
+      );
+    const step = double ? 2 * input.step_kg : input.step_kg;
     return recommend(
       "increase",
       "all_sets_at_top",
-      input.step_kg,
+      step,
       last.sets.map((s) => ({
         ...s,
-        load_kg: kg(s.load_kg! + input.step_kg),
+        load_kg: kg(s.load_kg! + step),
         reps: bottom,
       })),
     );

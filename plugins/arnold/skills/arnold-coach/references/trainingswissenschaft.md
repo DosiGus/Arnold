@@ -1,6 +1,6 @@
 # Trainingswissenschaft für Arnold
 
-Stand 1.1 (November 2026). Diese Datei trennt vier Dinge: was die Quellen zeigen, was Arnold daraus ableitet, praktische Faustregeln und Produktentscheidungen. Im Chat nur so stark formulieren, wie die jeweilige Ebene es trägt. Der Abschnitt 7 (Laufen) ist durchgehend Faustregel und Produktentscheidung (Regelstand 1.2.0), keine Studienaussage.
+Stand 1.2 (November 2026). Diese Datei trennt vier Dinge: was die Quellen zeigen, was Arnold daraus ableitet, praktische Faustregeln und Produktentscheidungen. Im Chat nur so stark formulieren, wie die jeweilige Ebene es trägt. Der Abschnitt 7 (Laufen) ist durchgehend Faustregel und Produktentscheidung (Regelstand 1.2.0), keine Studienaussage.
 
 ## 1. Quellen und was sie zeigen
 
@@ -25,7 +25,7 @@ Stand 1.1 (November 2026). Diese Datei trennt vier Dinge: was die Quellen zeigen
 - **Volumen zählt, aber nicht unbegrenzt.** Arnold plant Wochensätze pro Muskelgruppe und hält sie in einem Rahmen, statt immer mehr hinzuzufügen.
 - **Häufigkeit ist ein Werkzeug, Volumen zu verteilen.** Für Muskelaufbau ist zweimal pro Woche keine Pflicht, macht aber kürzere Einheiten möglich. Für Kraft sollen die Hauptübungen mindestens zweimal pro Woche vorkommen.
 - **Die Geräteart ist zweitrangig.** Maschine, Kabel oder Kurzhantel nach Studio, Komfort und Verfügbarkeit wählen.
-- **Muskelversagen ist nicht nötig.** Arnold verlangt es nicht.
+- **Muskelversagen ist nicht nötig.** Arnold verlangt es nicht. Stattdessen hat jede Übung ein Anstrengungsziel: wie viele Wiederholungen am Satzende noch möglich sein sollen.
 - **Einfache Progression statt komplizierter Periodisierung.** Ein stabiler Plan mit doppelter Progression ist für die meisten Nutzer ausreichend und gut messbar.
 
 ## 3. Praktische Faustregeln
@@ -44,6 +44,10 @@ Gängige Praxis im Krafttraining, nicht direkt aus den beiden Quellen belegt. Im
 Festlegungen des Produkts, keine Forschungsergebnisse:
 
 - **Doppelte Progression:** alle Arbeitssätze an der Obergrenze → eine Gewichtsstufe mehr, zurück an die Untergrenze; sonst gleiches Gewicht, eine Wiederholung mehr; zweimal überwiegend unter dem Bereich oder dreimal ohne Fortschritt → etwa 10 % leichter. Körpergewichtsübungen steigen nur über Wiederholungen.
+- **Anstrengung (seit Regelstand 1.1.0):** Die Trainingskarte fragt nach dem letzten Satz einer Übung einmal „Wie viele wären noch gegangen?“ (keine, 1–2, 3 oder mehr); im Chat zählt, was der Nutzer sagt. Die Antwort ist freiwillig. Arnold vergleicht sie mit dem Anstrengungsziel der Übung im Plan (`target_rir`, ohne Angabe 2 Wiederholungen in Reserve):
+  - Deutlich leichter als geplant (3 oder mehr in Reserve und mehr als das Ziel): größerer Schritt. Oben im Bereich zwei Gewichtsstufen, wenn das höchstens etwa 10 % mehr ist; sonst zwei Wiederholungen mehr pro Satz. Und kein „leichter“ wegen Stillstand: Wer sich zurückhält, steckt nicht fest.
+  - Am Limit, obwohl der Plan Reserve vorsieht (keine mehr): kleinerer Schritt, nur ein Satz bekommt eine Wiederholung mehr. Zwei solche Einheiten in Folge ohne Fortschritt zählen schon als Stillstand (sonst drei).
+  - Wie geplant oder nicht beantwortet: die doppelte Progression wie oben. Arnold nimmt nie eine Anstrengung an, die niemand genannt hat.
 - **Startgewichte** schätzt der Server in der Einrichtung bewusst vorsichtig.
 - **Volumen-, Zeit- und Namensregeln** in `planungsregeln.md`.
 

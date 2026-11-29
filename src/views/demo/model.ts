@@ -118,6 +118,8 @@ export type PlanExercise = {
   estimated: boolean;
   /** Trained with bodyweight: there is no weight to type. */
   bodyweight?: boolean;
+  /** The plan's effort target in words, e.g. "2 in Reserve"; absent without one. */
+  effort?: string;
   /** Primary muscle group (strength only), for the weekly volume overview. */
   muscle?: string;
   /** Free text for runs, mobility and morning routine (instead of sets × reps). */

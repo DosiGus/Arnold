@@ -8,6 +8,7 @@
  * sent as no weight, never as 0.
  */
 import {
+  EFFORT_ANSWERS,
   UNUSUAL_SET_LIMITS,
   type SessionProposal,
   type WorkoutContext,
@@ -57,6 +58,14 @@ export function trainingDayOf(proposal: SessionProposal): PlanDay {
       kg: e.sets[0]?.load_kg ?? null,
       estimated: false,
       bodyweight: e.conventions.load_basis === "bodyweight_only",
+      ...(e.target_rir !== undefined
+        ? {
+            effort:
+              e.target_rir === 0
+                ? "bis ans Limit"
+                : `${e.target_rir} in Reserve`,
+          }
+        : {}),
     })),
   };
 }
@@ -106,6 +115,17 @@ function measured(
 }
 
 /**
+ * The effort the user answered for an exercise, as repetitions in reserve:
+ * the answer on its last row, when that row is ticked. Absent without one.
+ */
+function effortOf(rows: readonly SetRow[]): { effort_rir?: number } {
+  const last = rows[rows.length - 1];
+  return last?.done && last.effort
+    ? { effort_rir: EFFORT_ANSWERS[last.effort] }
+    : {};
+}
+
+/**
  * The `log_workout` arguments for the ticked sets, or an error sentence when
  * a ticked set cannot be stored as typed.
  */
@@ -129,10 +149,11 @@ export function logWorkoutInput(
       const { reps, kg } = checked;
       sets.push({ reps, ...(kg !== null ? { load_kg: kg } : {}) });
     }
+    const effort = effortOf(rows[keyOf(e, i)] ?? []);
     exercises.push(
       e.plan_item_id
-        ? { plan_item_id: e.plan_item_id, sets }
-        : { exercise_id: e.exercise_id, sets },
+        ? { plan_item_id: e.plan_item_id, sets, ...effort }
+        : { exercise_id: e.exercise_id, sets, ...effort },
     );
   }
   return {
@@ -208,11 +229,16 @@ export function newSetsOf(
   { ok: true; sets: Record<string, unknown>[] } | { ok: false; error: string } {
   const sets: Record<string, unknown>[] = [];
   for (const [i, e] of proposal.exercises.entries()) {
-    for (const [n, r] of (rows[keyOf(e, i)] ?? []).entries()) {
+    const all = rows[keyOf(e, i)] ?? [];
+    for (const [n, r] of all.entries()) {
       if (!r.done || r.stored) continue;
       const checked = measured(e.exercise_name, r);
       if (!checked.ok) return checked;
+      // The effort answer sits on the exercise's last row and is that set's.
+      const effort =
+        n === all.length - 1 ? effortOf(all).effort_rir : undefined;
       sets.push({
+        ...(effort !== undefined ? { rir: effort } : {}),
         exercise_id: e.exercise_id,
         plan_item_id: e.plan_item_id,
         set_type: "working",

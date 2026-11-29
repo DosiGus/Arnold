@@ -31,6 +31,8 @@ const FIELD_LABEL: Record<string, string> = {
   notes: "Notiz",
   target_execution_mode: "Ausführung",
   target_implement_count: "Anzahl Geräte",
+  exercise_role: "Rolle",
+  target_rir: "Anstrengung",
   // Mobility sessions (ARN-MOB).
   minutes: "Dauer",
   placement: "Platz",

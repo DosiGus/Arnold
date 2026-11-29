@@ -14,8 +14,10 @@
  */
 import {
   EXECUTION_MODE_LABEL,
+  EXERCISE_ROLE_LABEL,
   LOAD_BASIS_LABEL,
   formatNumber,
+  targetRirLabel,
 } from "../../shared/arnold-format.js";
 import type {
   PlanChange,
@@ -45,6 +47,8 @@ const TARGET_FIELDS = [
   ["target_load_basis", "Gewichtsdefinition"],
   ["rest_seconds", "Pause"],
   ["notes", "Notiz"],
+  ["exercise_role", "Rolle"],
+  ["target_rir", "Anstrengung"],
 ] as const;
 
 const EXECUTION_FIELDS = [
@@ -65,6 +69,9 @@ function display(field: Field, value: unknown): string | null {
   if (field === "target_load_kg")
     return `${formatNumber(value as number, 2)} kg`;
   if (field === "rest_seconds") return `${value} s`;
+  if (field === "exercise_role")
+    return EXERCISE_ROLE_LABEL[value as keyof typeof EXERCISE_ROLE_LABEL];
+  if (field === "target_rir") return targetRirLabel(value as number);
   return String(value);
 }
 

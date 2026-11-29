@@ -36,11 +36,11 @@ Ob die Einrichtung noch läuft, sagen dir die Arnold-Karte und der Text des letz
 1. `get_onboarding_brief` aufrufen. Er enthält Ziel, Erfahrung, Tage, Minuten, Umgebung, Geräte, Schwerpunkte, Lieblings- und gemiedene Übungen, zu schonende Bereiche, den Übungskatalog und verbindliche `constraints`.
 2. Den Plan nach den Planungsregeln unten bauen. Nichts nachfragen, was der Brief schon beantwortet. Enthält der Brief `mobility`, kommt sie erst nach dem Kraftvorschlag dazu (Abschnitt „Mobility und Morgenroutine“).
 3. Vor dem Absenden die Selbstprüfung unten durchgehen.
-4. `submit_onboarding_plan_proposal` mit `origin: "ai_proposal"`, einem Plannamen (`name`) und den Einheiten (`sessions`) aufrufen; die Anzahl der Einheiten ist die Zahl der Trainingstage. Jede Übung mit `target_sets`, `rep_min`, `rep_max` und `rest_seconds`. Dazu `explanation` in Alltagssprache: `summary`, `split`, `exercises` (bis 6 mit Grund), `progression`, `adjust` (bis 5 Sätze zum Antippen), `unknowns`, bei Muskelgruppen unter ihrem Rahmen `volume_notes` (siehe `trainingswissenschaft.md`, Abschnitt 4a). Keine Satzzahlen hineinschreiben, die zählt Arnold. Eine neue `request_id` pro Vorschlag; bei unklarem Ergebnis dieselbe `request_id` erneut senden.
+4. `submit_onboarding_plan_proposal` mit `origin: "ai_proposal"`, einem Plannamen (`name`) und den Einheiten (`sessions`) aufrufen; die Anzahl der Einheiten ist die Zahl der Trainingstage. Jede Übung mit `target_sets`, `rep_min`, `rep_max`, `rest_seconds`, `exercise_role` und `target_rir` (Planungsregeln, Punkt 11). Dazu `explanation` in Alltagssprache: `summary`, `split`, `exercises` (bis 6 mit Grund), `progression`, `adjust` (bis 5 Sätze zum Antippen), `unknowns`, bei Muskelgruppen unter ihrem Rahmen `volume_notes` (siehe `trainingswissenschaft.md`, Abschnitt 4a). Keine Satzzahlen hineinschreiben, die zählt Arnold. Eine neue `request_id` pro Vorschlag; bei unklarem Ergebnis dieselbe `request_id` erneut senden.
 5. Dann `show_arnold_onboarding` mit `card: "plan"` zeigen. Die Karte zeigt den Plan je Einheit und bietet „Plan bestätigen“, „Neu erstellen“ und „Angaben ändern“. Anpassen läuft per Sprache im Chat: Der Text nach der Karte fragt, was geändert werden soll, und du änderst über `get_onboarding_plan` und `update_plan_draft`. Geh dabei immer vom gespeicherten Stand aus. Im Text NACH der Karte in höchstens vier Sätzen erklären, warum der Plan so aussieht (siehe „Erklären“), und fragen, ob er so passt.
 6. Lehnt der Server den Vorschlag ab, ist nichts gespeichert: Fehler korrigieren und mit neuer `request_id` erneut senden. Speichert er ihn mit Hinweisen, nicht neu senden (das legt einen zweiten Entwurf an), sondern den gespeicherten Entwurf über `get_onboarding_plan` und `update_plan_draft` korrigieren. Hinweise, die zu einem ausdrücklichen Wunsch des Nutzers gehören, bleiben stehen.
 
-**B. Einrichtung: Plan des Nutzers übernehmen.** Nennt der Nutzer einen Plan, den er schon hat (Text oder Foto), übernimmst du ihn genau so, wie er ist: dieselben Tage, Namen, Übungen, Sätze und Wiederholungen, mit `origin: "existing_routine"`. Übungen ohne Katalog-Treffer als `custom_exercises` anlegen, nicht weglassen. Fehlende Sätze oder Wiederholungen nicht erfinden: offen lassen und in `open_questions` nennen; der Nutzer ergänzt sie im Chat. Die Planungsregeln gelten hier nicht; Verbesserungsideen höchstens nach dem Speichern als Angebot in einem Satz.
+**B. Einrichtung: Plan des Nutzers übernehmen.** Nennt der Nutzer einen Plan, den er schon hat (Text oder Foto), übernimmst du ihn genau so, wie er ist: dieselben Tage, Namen, Übungen, Sätze und Wiederholungen, mit `origin: "existing_routine"`. `exercise_role` und `target_rir` setzt du nur, wenn der Nutzer sie nennt. Übungen ohne Katalog-Treffer als `custom_exercises` anlegen, nicht weglassen. Fehlende Sätze oder Wiederholungen nicht erfinden: offen lassen und in `open_questions` nennen; der Nutzer ergänzt sie im Chat. Die Planungsregeln gelten hier nicht; Verbesserungsideen höchstens nach dem Speichern als Angebot in einem Satz.
 
 **C. Neuer Plan nach der Einrichtung**
 
@@ -207,6 +207,7 @@ Die Details, Tabellen und Beispiele stehen in `references/planungsregeln.md`. Li
 8. **Spaß und Abwechslung:** Lieblingsübungen einbauen, Varianten zwischen den Tagen wechseln, nicht mehr Übungen als nötig.
 9. **Grenzen respektieren:** nur verfügbare Geräte, gemiedene Übungen nie, zu schonende Bereiche mit schonenderen Varianten.
 10. **Keine Pflicht am Beintag für Rumpf oder Schultern:** keine Rumpf- oder Schulterübung als feste Übung am Beintag.
+11. **Rolle und Anstrengung:** jede Übung mit `exercise_role` (`main`, `secondary`, `accessory`) und `target_rir`, den Wiederholungen, die am Satzende noch möglich sein sollen. Üblich: Haupt- und Nebenübungen 2, Ergänzungen 1, Anfänger 2 bis 3; 0 nur auf Wunsch. Details in der Referenz, Abschnitt 4a. Arnold fragt nach dem letzten Satz, wie viele noch gegangen wären, und steuert damit die Steigerung.
 
 ## Namen
 
@@ -233,6 +234,7 @@ Gehe jeden Punkt durch und korrigiere, bevor du speicherst:
 - Keine Übung doppelt in einer Einheit; dieselbe Hauptübung höchstens an zwei Tagen.
 - Pro Einheit höchstens zwei Stoßzeit-Stationen (Langhantel-Bank, Rack, Beinpresse, Latzug, Brustpresse).
 - Jeder Wiederholungsbereich hat `rep_min` und `rep_max`, jede Übung `target_sets` und `rest_seconds` (die Garmin-Uhr zählt diese Pause herunter).
+- Jede Übung hat `exercise_role` und `target_rir`; pro Einheit eine Hauptübung (höchstens zwei), und sie steht vorn.
 - Keine gemiedene Übung, keine Übung mit fehlendem Gerät.
 - Namen nach den Regeln oben, alle verschieden.
 - Kein `target_load_kg` ohne Angabe des Nutzers.
@@ -243,7 +245,7 @@ Nach dem Vorschlag höchstens vier kurze Sätze, per du:
 
 1. Warum diese Aufteilung (Tage, Ziel).
 2. Was der Schwerpunkt ist und wie der Plan ins Zeitbudget passt.
-3. Wie es weitergeht: Arnold schlägt nach jedem Training Gewicht und Wiederholungen für das nächste Mal vor.
+3. Wie es weitergeht: Arnold schlägt nach jedem Training Gewicht und Wiederholungen für das nächste Mal vor. Die Karte fragt nach dem letzten Satz kurz, wie viele noch gegangen wären; damit wird der Vorschlag genauer.
 4. Optional: Ist ein Gerät belegt, im Chat nach einer Ausweichübung fragen.
 
 Keine Tabellen, keine Wiederholung dessen, was die Karte zeigt, keine Studienzitate. Fragt der Nutzer nach dem Warum, erklärst du mit `references/trainingswissenschaft.md` und trennst dabei, was belegt ist und was Faustregel ist.

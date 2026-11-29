@@ -118,13 +118,25 @@ function withoutLoad(slot: ProposedExercise): ProposedExercise {
   return { ...slot, sets, missing: missingOf(slot, sets, true) };
 }
 
+/** An exercise as it is saved: the proposal plus the effort the user reported. */
+export type LoggedExercise = ProposedExercise & { effort_rir?: number };
+
+/** Adds the reported effort of a change to its slot; absent stays absent. */
+const withEffort = (
+  slot: ProposedExercise,
+  change: LogWorkoutExercise,
+): LoggedExercise =>
+  change.effort_rir === undefined
+    ? slot
+    : { ...slot, effort_rir: change.effort_rir };
+
 export function applyChanges(
   data: ArnoldDataset,
   proposal: readonly ProposedExercise[],
   changes: readonly LogWorkoutExercise[],
   options: ProposalOptions,
-): ProposedExercise[] {
-  const slots = [...proposal];
+): LoggedExercise[] {
+  const slots: LoggedExercise[] = [...proposal];
   const exercise = (id: string) => {
     const found = data.exercises.find(
       (e) => e.exercise_id === id && e.status === "active",
@@ -151,7 +163,7 @@ export function applyChanges(
       );
       // An exercise named in the chat brings its own weight. Last time's
       // weight is not assumed: a missing one is asked for, never guessed.
-      slots.push(withValues(withoutLoad(extra), change));
+      slots.push(withEffort(withValues(withoutLoad(extra), change), change));
       continue;
     }
     const index = slots.findIndex(
@@ -197,7 +209,7 @@ export function applyChanges(
       };
       slot = { ...slot, missing: missingOf(slot, sets, reps > 0) };
     }
-    slots[index] = withValues(slot, change);
+    slots[index] = withEffort(withValues(slot, change), change);
   }
   return slots;
 }

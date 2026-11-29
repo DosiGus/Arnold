@@ -114,6 +114,8 @@ export function plannedExercise(
     target_implement_count: item.target_implement_count,
     rest_seconds: item.rest_seconds,
     notes: item.notes,
+    exercise_role: item.exercise_role ?? null,
+    target_rir: item.target_rir ?? null,
     status: item.status,
     row_revision: item.row_revision,
   };

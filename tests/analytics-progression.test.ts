@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   deloadLoad,
+  effortOf,
   recommendProgression,
   stalledSessions,
   weightStep,
@@ -295,5 +296,142 @@ describe("weight steps", () => {
     expect(weightStep("Spezialstange", "total")).toBe(2.5);
     expect(weightStep("Eigenes Gerät", "machine_display")).toBe(5);
     expect(weightStep("", "per_implement")).toBe(2);
+  });
+});
+
+describe("effort: repetitions in reserve after the last set (1.1.0)", () => {
+  /** The newest session with a reported effort; older ones as given. */
+  const felt = (
+    rir: number | null,
+    ...list: [number | null, ...number[]][]
+  ): ProgressionSession<Set>[] =>
+    sessions(...list).map((s, i) => (i === 0 ? { ...s, effort_rir: rir } : s));
+
+  it("classifies the reported effort against the target, never without a report", () => {
+    expect(effortOf(null, 2)).toBeNull();
+    expect(effortOf(undefined, null)).toBeNull();
+    expect(effortOf(3, 2)).toBe("easy");
+    expect(effortOf(3, null)).toBe("easy");
+    expect(effortOf(2, 2)).toBe("on_target");
+    expect(effortOf(1, 2)).toBe("on_target");
+    expect(effortOf(0, 2)).toBe("limit");
+    // To the limit on purpose is on target, and 3 in reserve is the plan at 3.
+    expect(effortOf(0, 0)).toBe("on_target");
+    expect(effortOf(3, 3)).toBe("on_target");
+    expect(effortOf(4, 3)).toBe("easy");
+  });
+
+  it("changes nothing when no effort was reported", () => {
+    const r = recommended(barbell(sessions([80, 10, 10, 10])));
+    expect(r.progression).toMatchObject({
+      version: "1.1.0",
+      effort: null,
+      target_rir: 2,
+      change_kg: 2.5,
+    });
+  });
+
+  it("takes two steps when the top of the range was clearly easy and the jump stays moderate", () => {
+    const r = recommended(barbell(felt(3, [80, 10, 10, 10])));
+    expect(r.progression).toMatchObject({
+      decision: "increase",
+      effort: "easy",
+      change_kg: 5,
+    });
+    expect(r.sets.map((s) => [s.load_kg, s.reps])).toEqual([
+      [85, 8],
+      [85, 8],
+      [85, 8],
+    ]);
+  });
+
+  it("stays at one step when two would be more than about 10 %", () => {
+    const r = recommended(barbell(felt(3, [40, 10, 10, 10])));
+    expect(r.progression).toMatchObject({ effort: "easy", change_kg: 2.5 });
+  });
+
+  it("asks for two more repetitions per set when the range was clearly easy", () => {
+    const r = recommended(barbell(felt(4, [80, 8, 8, 9])));
+    expect(r.progression).toMatchObject({
+      decision: "more_reps",
+      effort: "easy",
+    });
+    expect(r.sets.map((s) => s.reps)).toEqual([10, 10, 10]);
+  });
+
+  it("adds one repetition on one set only when the last set was at the limit", () => {
+    const r = recommended(barbell(felt(0, [80, 10, 9, 8])));
+    expect(r.progression).toMatchObject({
+      decision: "more_reps",
+      effort: "limit",
+    });
+    expect(r.sets.map((s) => s.reps)).toEqual([10, 10, 8]);
+  });
+
+  it("still raises the weight at the top of the range when it was at the limit", () => {
+    const r = recommended(barbell(felt(0, [80, 10, 10, 10])));
+    expect(r.progression).toMatchObject({
+      decision: "increase",
+      effort: "limit",
+      change_kg: 2.5,
+    });
+  });
+
+  it("deloads one session earlier when the sessions without progress were at the limit", () => {
+    const list = sessions([80, 9, 8, 8], [80, 9, 8, 8], [80, 9, 8, 8]).map(
+      (s, i) => (i < 2 ? { ...s, effort_rir: 0 } : s),
+    );
+    const r = recommended(barbell(list));
+    expect(r.progression).toMatchObject({
+      decision: "reduce",
+      reason: "stalled",
+      stalled_sessions: 2,
+    });
+    // Without the report the same history is not yet a stall.
+    expect(
+      recommended(
+        barbell(sessions([80, 9, 8, 8], [80, 9, 8, 8], [80, 9, 8, 8])),
+      ).progression.decision,
+    ).toBe("more_reps");
+  });
+
+  it("does not deload for no progress when the last session was clearly easy", () => {
+    const list = felt(
+      3,
+      [80, 9, 9, 9],
+      [80, 9, 9, 9],
+      [80, 9, 9, 9],
+      [80, 9, 9, 9],
+    );
+    const r = recommended(barbell(list));
+    expect(r.progression).toMatchObject({
+      decision: "more_reps",
+      effort: "easy",
+      stalled_sessions: 3,
+    });
+    expect(r.sets.map((s) => s.reps)).toEqual([10, 10, 10]);
+  });
+
+  it("uses the plan's own target", () => {
+    // To the limit on purpose is as planned for a target of 0.
+    const hard = recommended(
+      barbell(felt(0, [80, 9, 9, 8]), { target_rir: 0 }),
+    );
+    expect(hard.progression).toMatchObject({
+      effort: "on_target",
+      target_rir: 0,
+    });
+    expect(hard.sets.map((s) => s.reps)).toEqual([10, 10, 9]);
+  });
+
+  it("applies to bodyweight exercises by repetitions", () => {
+    const r = recommended({
+      sessions: felt(3, [null, 8, 8, 7]),
+      load_basis: "bodyweight_only",
+      rep_min: 6,
+      rep_max: 12,
+      step_kg: 0,
+    });
+    expect(r.sets.map((s) => s.reps)).toEqual([10, 10, 9]);
   });
 });

@@ -125,6 +125,9 @@ export const ARNOLD_TABLE_HEADERS = {
     "notes",
     "status",
     "row_revision",
+    // Migration 013: role in the session and effort target (both nullable).
+    "exercise_role",
+    "target_rir",
   ],
   WORKOUTS: [
     "workout_id",
@@ -533,6 +536,24 @@ export const ArnoldPlanVersionSchema = z
       });
   })
   .readonly();
+/**
+ * What a planned exercise is in its session (migration 013): the lift the
+ * session is built around, a second heavy movement, or a small one at the end.
+ */
+export const ArnoldExerciseRoleSchema = z.enum([
+  "main",
+  "secondary",
+  "accessory",
+]);
+export type ArnoldExerciseRole = z.infer<typeof ArnoldExerciseRoleSchema>;
+/** The most repetitions in reserve a plan may aim for. */
+export const TARGET_RIR_MAX = 5;
+/** Repetitions in reserve as a target: 0 (to the limit) to 5. */
+export const ArnoldTargetRirSchema = z
+  .number()
+  .int()
+  .min(0)
+  .max(TARGET_RIR_MAX);
 export const ArnoldPlanItemSchema = z
   .strictObject({
     plan_item_id: ArnoldIdSchema,
@@ -553,6 +574,10 @@ export const ArnoldPlanItemSchema = z
     notes: optionalText,
     status: z.enum(["active", "removed"]),
     row_revision: positiveInt,
+    /** What the exercise is in its session. Absent: not stated. */
+    exercise_role: ArnoldExerciseRoleSchema.optional(),
+    /** Repetitions in reserve the working sets aim for. Absent: not stated. */
+    target_rir: ArnoldTargetRirSchema.optional(),
   })
   .superRefine((row, ctx) => {
     if (
