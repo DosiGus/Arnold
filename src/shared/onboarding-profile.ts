@@ -149,11 +149,6 @@ function isAnswered(
     case "training.mobility.morning.minutes":
     case "training.mobility.morning.weekdays":
       return mobility?.morning != null;
-    // Setups from before Onboarding 2.0 (no module choice) never asked for
-    // the mat; they are not held back by it and keep the morning routine
-    // without floor exercises (unknown is no mat, `allowedInMorning`).
-    case "training.has_mat":
-      return training.has_mat !== undefined || training.modules === undefined;
   }
 }
 
@@ -228,7 +223,6 @@ const REQUIRED_QUESTION: Record<RequiredProfileField, string> = {
     "Wie oft pro Woche und wie lange sollen Mobility-Einheiten sein, und lieber an eigenen Tagen oder nach dem Krafttraining?",
   "training.mobility.morning.minutes": MORNING_QUESTION,
   "training.mobility.morning.weekdays": MORNING_QUESTION,
-  "training.has_mat": "Hast du morgens eine Matte für Übungen am Boden?",
 };
 
 /**
@@ -631,7 +625,6 @@ export function buildBrief(
           mode: exercise.mode,
           per_side: exercise.per_side,
           position: exercise.position,
-          needs_mat: exercise.needs_mat,
           default_s: exercise.default_s,
           min_s: exercise.min_s,
           max_s: exercise.max_s,
@@ -694,9 +687,7 @@ export function buildBrief(
         "Jede genannte Übung der passenden exercise_id aus exercise_catalog zuordnen. Gibt es keine passende Übung, sie nicht weglassen: in custom_exercises mit key (custom:1, custom:2 …) und name_de so beschreiben, wie der Nutzer sie nennt, und in der Einheit key als exercise_id verwenden. Arnold legt sie als eigene Übung an. Gerät, Muskel und Lastbasis nur angeben, wenn eindeutig.",
         "Nicht genannte Sätze oder Wiederholungen nicht erfinden: offen lassen und in open_questions nennen; der Nutzer ergänzt sie im Chat.",
         ...shared,
-        ...(mobility
-          ? mobilityConstraints(mobility, "own", training.has_mat)
-          : []),
+        ...(mobility ? mobilityConstraints(mobility, "own") : []),
       ],
     };
 
@@ -717,9 +708,7 @@ export function buildBrief(
       constraints: [
         "Kein Krafttraining planen: sessions bleibt leer. Keine Ernährung, keine medizinischen Hinweise.",
         ...(runs ? runConstraints(training, false) : []),
-        ...(mobility
-          ? mobilityConstraints(mobility, "direct", training.has_mat)
-          : []),
+        ...(mobility ? mobilityConstraints(mobility, "direct") : []),
       ],
     };
 
@@ -771,10 +760,7 @@ export function buildBrief(
       `Hauptziel ist ${GOAL_LABEL[goal]}. Zusätzlich gewünscht: ${secondaryGoals.map((g) => GOAL_LABEL[g]).join(", ")}. Diese Ziele mit berücksichtigen, aber dem Hauptziel unterordnen.`,
     );
   if (runs) constraints.push(...runConstraints(training, true));
-  if (mobility)
-    constraints.push(
-      ...mobilityConstraints(mobility, "after", training.has_mat),
-    );
+  if (mobility) constraints.push(...mobilityConstraints(mobility, "after"));
   if (training.job)
     constraints.push(
       `Alltag des Nutzers: ${DAILY_ACTIVITY_LABEL[training.job]}. Bei viel Sitzen Hüfte, oberen Rücken und hintere Kette etwas mehr beachten; das ist eine Trainingsvorliebe, keine Diagnose.`,
@@ -1012,7 +998,6 @@ function mobilityConstraints(
   mobility: Extract<MobilityPreference, { wants: true }>,
   /** When the sessions go into the draft. */
   when: "own" | "after" | "direct",
-  hasMat: boolean | undefined,
 ): string[] {
   const rules = [
     "Der Nutzer möchte Mobility (Feld mobility und mobility_catalog im Brief) und hat seine Angaben in der Einrichtung gemacht. Nicht noch einmal abfragen.",
@@ -1020,9 +1005,7 @@ function mobilityConstraints(
   ];
   if (mobility.morning)
     rules.push(
-      hasMat === true
-        ? "Die Morgenroutine darf Übungen mit needs_mat=true (am Boden) enthalten: Der Nutzer hat eine Matte."
-        : "Die Morgenroutine nur aus Übungen mit needs_mat=false zusammenstellen (im Stehen oder an der Wand): Der Nutzer hat keine Matte angegeben.",
+      "Die Morgenroutine darf alle Übungen aus mobility_catalog enthalten, auch Bodenübungen. Nicht nach einer Matte fragen.",
     );
   if (mobility.sessions)
     rules.push(

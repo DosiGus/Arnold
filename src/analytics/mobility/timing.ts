@@ -19,7 +19,6 @@
  * error, never a routine that silently misses its length.
  */
 import {
-  allowedInMorning,
   mobilityExercise,
   type MobilityExercise,
 } from "../../shared/mobility-catalog.js";
@@ -60,7 +59,6 @@ export const MOBILITY_TIMING_ERROR_CODES = [
   "MOBILITY_TOO_FEW_EXERCISES",
   "MOBILITY_UNKNOWN_EXERCISE",
   "MOBILITY_DUPLICATE_EXERCISE",
-  "MOBILITY_NOT_MORNING_SUITABLE",
   /** The selection cannot fill the length within the tolerance. */
   "MOBILITY_BUDGET_UNREACHABLE",
 ] as const;
@@ -71,11 +69,6 @@ export type MobilityRoutineRequest = {
   kind: MobilityRoutineKind;
   minutes: number;
   exercise_ids: readonly string[];
-  /**
-   * Whether the user has a mat (D-07). Only `true` lets floor exercises into
-   * the morning routine; absent or false means no mat, as before.
-   */
-  has_mat?: boolean;
 };
 
 export type MobilityRoutineItem = {
@@ -137,11 +130,6 @@ export function buildMobilityRoutine(
         `Die Übung ${exercise.name_de} ist doppelt ausgewählt.`,
       );
     seen.add(id);
-    if (kind === "morning" && !allowedInMorning(exercise, request.has_mat))
-      return fail(
-        "MOBILITY_NOT_MORNING_SUITABLE",
-        `${exercise.name_de} braucht eine Matte und passt nicht in die Morgenroutine.`,
-      );
     exercises.push(exercise);
   }
   if (exercises.length > bounds.max)

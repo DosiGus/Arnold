@@ -195,14 +195,14 @@ describe("buildMobilityRoutine (D-MOB-05)", () => {
       }),
       "MOBILITY_DUPLICATE_EXERCISE",
     );
-    expectCode(
+    // Floor exercises belong to the morning like every other one.
+    expect(
       buildMobilityRoutine({
         kind: "morning",
         minutes: 5,
         exercise_ids: ["mob_neck_rolls", "mob_cat_cow", "mob_hip_circles"],
-      }),
-      "MOBILITY_NOT_MORNING_SUITABLE",
-    );
+      }).ok,
+    ).toBe(true);
     // Nine exercises that are short even at their maximum (2 × 120 s,
     // 5 × 2 × 90 s, 2 × 180 s plus transitions = 1555 s) cannot fill 30 min.
     expectCode(
@@ -276,9 +276,7 @@ describe("buildMobilityRoutine (D-MOB-05)", () => {
       const minutes = Number(pick(Object.keys(MOBILITY_LENGTHS[kind])));
       const { min, max } = MOBILITY_LENGTHS[kind][minutes];
       const count = min + Math.floor(random() * (max - min + 1));
-      const pool = MOBILITY_CATALOG.filter(
-        (e) => kind === "session" || !e.needs_mat,
-      ).map((e) => e.id);
+      const pool = MOBILITY_CATALOG.map((e) => e.id);
       const ids: string[] = [];
       while (ids.length < count) {
         const id = pick(pool);

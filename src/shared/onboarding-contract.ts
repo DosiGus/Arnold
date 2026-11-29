@@ -762,10 +762,7 @@ export const TrainingSchema = z.strictObject({
   modules: OnboardingModulesSchema.optional(),
   /** Only with the running module; see OnboardingRunSchema. */
   run: OnboardingRunSchema.optional(),
-  /**
-   * Whether the user has a mat for the morning routine (D-07). Absent means
-   * not asked; only `true` allows floor exercises in the morning.
-   */
+  /** Kept so stored setups stay readable; it no longer limits anything. */
   has_mat: z.boolean().optional(),
   /**
    * The mobility answer (ARN-MOB). Absent means "not asked yet". Never a
@@ -846,7 +843,6 @@ export const MORNING_CARD_REQUIRED_FIELDS = [
 export const MORNING_REQUIRED_FIELDS = [
   "training.mobility.morning.minutes",
   "training.mobility.morning.weekdays",
-  "training.has_mat",
 ] as const;
 
 /** A required answer, as the completeness check and the UI both name it. */
@@ -963,7 +959,7 @@ export const TrainingPatchSchema = z
     morning_minutes: MobilityMorningMinutesSchema.nullable().optional(),
     modules: OnboardingModulesSchema.optional(),
     run: OnboardingRunSchema.nullable().optional(),
-    /** null removes the answer again ("not asked"). */
+    /** Without effect since 29.11.2026; accepted for older callers. */
     has_mat: z.boolean().nullable().optional(),
     /** null removes the answer again ("not asked"). */
     mobility: MobilityPreferenceSchema.nullable().optional(),
@@ -1296,7 +1292,6 @@ export const OnboardingBriefSchema = z.strictObject({
         mode: MobilityModeSchema,
         per_side: z.boolean(),
         position: MobilityPositionSchema,
-        needs_mat: z.boolean(),
         default_s: positiveInt,
         min_s: positiveInt,
         max_s: positiveInt,
@@ -1347,7 +1342,6 @@ export const OPEN_QUESTION_IDS = [
   "training.mobility.stiff_areas",
   "training.mobility.sessions",
   "morning_routine",
-  "training.has_mat",
   // Added with the Skybridge setup card (26.11.2026).
   "training.job",
   "training.mobility_focus",
@@ -1832,7 +1826,6 @@ export const REQUIRED_FIELD_LABEL: Record<RequiredProfileField, string> = {
   "training.mobility.sessions": "Mobility-Einheiten",
   "training.mobility.morning.minutes": "Minuten der Morgenroutine",
   "training.mobility.morning.weekdays": "Tage der Morgenroutine",
-  "training.has_mat": "Matte für die Morgenroutine",
 };
 
 /** The finding code raised when a required field is still missing. */
@@ -1855,7 +1848,6 @@ export const MISSING_FIELD_CODE: Record<
   "training.mobility.sessions": "MISSING_MOBILITY_DETAILS",
   "training.mobility.morning.minutes": "MISSING_MORNING_ROUTINE",
   "training.mobility.morning.weekdays": "MISSING_MORNING_ROUTINE",
-  "training.has_mat": "MISSING_HAS_MAT",
 };
 
 /** Which step collects which required field, for "fix it where it broke". */
@@ -1875,5 +1867,4 @@ export const FIELD_STEP: Record<RequiredProfileField, OnboardingStep> = {
   "training.mobility.sessions": "profile",
   "training.mobility.morning.minutes": "profile",
   "training.mobility.morning.weekdays": "profile",
-  "training.has_mat": "profile",
 };
