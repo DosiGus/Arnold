@@ -110,8 +110,10 @@ export function Section({
   hint,
   aside,
   answered,
+  optional = false,
   children,
 }: {
+  optional?: boolean;
   title: string;
   hint?: string;
   aside?: ReactNode;
@@ -121,7 +123,10 @@ export function Section({
   return (
     <section className="flex flex-col gap-2.5">
       <div className="flex items-center justify-between gap-2">
-        <h3 className="heading-xs m-0">{title}</h3>
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="heading-xs m-0">{title}</h3>
+          {optional && <OptionalBadge />}
+        </div>
         <div className="flex items-center gap-2">
           {aside}
           {answered !== undefined &&
@@ -140,6 +145,48 @@ export function Section({
       {hint && <p className="m-0 text-sm text-secondary">{hint}</p>}
       {children}
     </section>
+  );
+}
+
+export function OptionalBadge() {
+  return (
+    <Badge color="secondary" variant="soft" size="sm">
+      Freiwillig
+    </Badge>
+  );
+}
+
+/** Single choice as stacked rows, each with a line of explanation. */
+export function HintChoice<T extends string>({
+  options,
+  value,
+  onChange,
+  label,
+}: {
+  options: readonly { value: T; label: string; hint: string }[];
+  value: T | undefined;
+  onChange: (v: T) => void;
+  label: string;
+}) {
+  return (
+    <div role="radiogroup" aria-label={label} className="flex flex-col gap-2">
+      {options.map((o) => {
+        const on = value === o.value;
+        return (
+          <button
+            key={o.value}
+            type="button"
+            role="radio"
+            aria-checked={on}
+            onClick={() => onChange(o.value)}
+            className={`flex flex-col rounded-xl border px-3 py-2.5 text-left transition-colors focus-visible:outline-2 motion-reduce:transition-none ${on ? "border-strong bg-surface-secondary" : "border-default hover:bg-secondary-soft"}`}
+          >
+            <span className="text-sm font-medium">{o.label}</span>
+            <span className="text-xs text-secondary">{o.hint}</span>
+          </button>
+        );
+      })}
+    </div>
   );
 }
 

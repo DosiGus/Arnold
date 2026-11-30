@@ -9,11 +9,14 @@ import { createFixtureOnboarding } from "../src/server/onboarding/fixture";
 import type { OnboardingState } from "../src/shared/onboarding-contract";
 import { planFixtureDataset } from "../src/server/plan/fixture";
 import {
+  areaComplete,
+  areaQuestions,
   askForArea,
   awaitsChat,
   cardPlanFrom,
   cardProfileOf,
   cardViewOf,
+  nextArea,
   patchOf,
   phaseOf,
 } from "../src/views/model/onboarding";
@@ -58,6 +61,7 @@ describe("card taps → service → card", () => {
       placement: "own_days",
       job: "moving",
     });
+    await tap({ runPlacement: "split" } as Partial<Profile>);
     const s = await tap({ morningMinutes: 5, notes: "  Knie schonen " });
     const card = cardProfileOf(s.session.profile);
     expect(card).toMatchObject({
@@ -78,6 +82,7 @@ describe("card taps → service → card", () => {
       placement: "own_days",
       job: "moving",
       morningMinutes: 5,
+      runPlacement: "split",
       notes: "Knie schonen",
     });
     expect(s.session.profile.training.experience).toBe("advanced");
@@ -245,5 +250,103 @@ describe("awaitsChat", () => {
     expect(awaitsChat(state("REVIEWING_PLAN", "own_plan", {}))).toBe(false);
     expect(awaitsChat(state("COMPLETED", "own_plan"))).toBe(false);
     expect(awaitsChat(state("COLLECTING_PROFILE", "arnold_plan"))).toBe(false);
+  });
+});
+
+describe("one question at a time", () => {
+  const ids = (area: Parameters<typeof areaQuestions>[0], p: Profile) =>
+    areaQuestions(area, p).map((q) => q.id);
+  const base: Profile = {
+    path: "arnold_plan",
+    strength: false,
+    run: true,
+    mobility: false,
+    morning: false,
+  };
+
+  it("orders the questions and asks the pause only when needed", () => {
+    expect(ids("strength", { ...base, strength: true })).toEqual([
+      "goals",
+      "recent",
+      "years",
+      "days",
+      "minutes",
+      "places",
+      "performance",
+    ]);
+    expect(ids("run", { ...base, runStand: { recent: "lt10" } })).toEqual([
+      "runGoals",
+      "recent",
+      "years",
+      "pause",
+      "runsPerWeek",
+      "performance",
+    ]);
+    expect(ids("run", { ...base, strength: true })).toContain("runPlacement");
+    expect(ids("run", { ...base, strength: true })).not.toContain(
+      "runsPerWeek",
+    );
+  });
+
+  it("reopens running once strength asks for the split", () => {
+    const run: Profile & { runsPerWeek?: number } = {
+      ...base,
+      runGoals: ["fitness"],
+      runStand: { recent: "gt10", years: "1to3" },
+      runsPerWeek: 3,
+    };
+    expect(areaComplete("run", run)).toBe(true);
+    const both = { ...run, strength: true };
+    expect(areaComplete("run", both)).toBe(false);
+    expect(nextArea("strength", both)).toBe("run");
+    expect(nextArea("run", { ...run, morning: true })).toBe("morning");
+  });
+
+  it("requires runs per week with running alone, the split with both", async () => {
+    const { tap, onboarding } = await setup();
+    await tap({ path: "arnold_plan" });
+    await tap({ run: true, strength: false });
+    let s = await tap({
+      runGoals: ["fitness"],
+      runStand: { recent: "gt10", years: "1to3" },
+    });
+    let view = cardViewOf(s, "open");
+    expect(view.canCreatePlan).toBe(false);
+    expect(view.required.filter((r) => !r.value).map((r) => r.label)).toEqual([
+      "Läufe pro Woche",
+    ]);
+    expect(view.answered).toBe(view.total - 1);
+
+    s = await tap({ runsPerWeek: 3 } as Partial<Profile>);
+    expect(s.session.profile.training.run).toMatchObject({
+      runs_per_week: 3,
+      aims: ["fitness"],
+    });
+    view = cardViewOf(s, "open");
+    expect(view.canCreatePlan).toBe(true);
+    expect(view.answered).toBe(view.total);
+
+    s = await tap({ strength: true });
+    s = await tap({
+      goals: ["muscle_gain"],
+      strengthStand: { recent: "regular", years: "1to3" },
+      days: 4,
+      minutes: 60,
+      places: ["gym"],
+    });
+    view = cardViewOf(s, "open");
+    expect(view.canCreatePlan).toBe(false);
+    expect(view.required.filter((r) => !r.value).map((r) => r.key)).toEqual([
+      "runPlacement",
+    ]);
+
+    await tap({ runPlacement: "combine" } as Partial<Profile>);
+    const stored = await onboarding.getOnboardingState({});
+    expect(stored.session.profile.training.run_placement).toBe("combine");
+    view = cardViewOf(stored as OnboardingState, "open");
+    expect(view.canCreatePlan).toBe(true);
+    expect(cardProfileOf(stored.session.profile)).toMatchObject({
+      runPlacement: "combine",
+    });
   });
 });
