@@ -17,6 +17,15 @@ import {
 } from "../../analytics/running/vdot.js";
 import { MOBILITY_CATALOG } from "../../shared/mobility-catalog.js";
 import {
+  exercisesFor,
+  MUSCLE_GROUP_LABEL,
+  MUSCLE_GROUPS,
+  STARTER_EXERCISES,
+  type Equipment,
+  type MuscleGroup,
+} from "../../shared/exercise-starter-catalog.js";
+import {
+  environmentOfPlaces,
   modulesOf,
   normalizeKnownLoads,
   SPLIT_LABEL,
@@ -110,10 +119,17 @@ export const RUN_PLACEMENTS = [
 ] as const;
 export type RunPlacement = (typeof RUN_PLACEMENTS)[number]["value"];
 
-/** The card's profile plus the two answers about running days. */
+/**
+ * The card's profile plus the two answers about running days and the liked
+ * and avoided exercises.
+ */
 export type CardProfile = Profile & {
   runsPerWeek?: number;
   runPlacement?: RunPlacement;
+  /** Equipment named in chat; the card only reads it for the exercise list. */
+  equipment?: Equipment[];
+  likedExercises?: string[];
+  avoidedExercises?: string[];
 };
 
 /** The card's profile from the stored one. */
@@ -139,6 +155,13 @@ export function cardProfileOf(p: OnboardingProfile): CardProfile {
     ...(t.days_per_week !== null ? { days: t.days_per_week } : {}),
     ...(t.session_minutes !== null ? { minutes: t.session_minutes } : {}),
     ...(places.length ? { places } : {}),
+    ...(t.equipment?.length ? { equipment: t.equipment } : {}),
+    ...(t.preferred_exercise_ids?.length
+      ? { likedExercises: t.preferred_exercise_ids }
+      : {}),
+    ...(t.avoided_exercise_ids?.length
+      ? { avoidedExercises: t.avoided_exercise_ids }
+      : {}),
     strength: trainingSaid(t) && modules.strength !== false,
     run: modules.running,
     mobility:
@@ -283,6 +306,11 @@ export function patchOf(
   if (change.days !== undefined) training.days_per_week = change.days;
   if (change.minutes !== undefined) training.session_minutes = change.minutes;
   if (has(change, "places")) training.places = change.places ?? [];
+  // Both lists together: they exclude each other, and [] clears one.
+  if (has(change, "likedExercises") || has(change, "avoidedExercises")) {
+    training.preferred_exercise_ids = next.likedExercises ?? [];
+    training.avoided_exercise_ids = next.avoidedExercises ?? [];
+  }
   // No area at all is not stored (one is needed); the card keeps those taps
   // until another area is ticked.
   if (
@@ -354,6 +382,130 @@ export function patchOf(
   if (Object.keys(person).length) patch.person = person;
   if (Object.keys(training).length) patch.training = training;
   return Object.keys(patch).length ? patch : null;
+}
+
+/* ----------------------------------------------- liked / avoided lifts */
+
+/** The most exercises either list takes (the profile contract's limit). */
+export const EXERCISE_CHOICES_MAX = 40;
+
+export type ExerciseList = "liked" | "avoided";
+
+/**
+ * The patch for one tap on "Mag ich" or "Meide ich": tapping again takes the
+ * choice back, the other list loses the exercise. Null when the list is full.
+ */
+export function toggleExercise(
+  p: Pick<CardProfile, "likedExercises" | "avoidedExercises">,
+  id: string,
+  list: ExerciseList,
+): Pick<CardProfile, "likedExercises" | "avoidedExercises"> | null {
+  const liked = p.likedExercises ?? [];
+  const avoided = p.avoidedExercises ?? [];
+  const mine = list === "liked" ? liked : avoided;
+  const on = mine.includes(id);
+  if (!on && mine.length >= EXERCISE_CHOICES_MAX) return null;
+  const without = (ids: string[]) => ids.filter((x) => x !== id);
+  return {
+    likedExercises: !on && list === "liked" ? [...liked, id] : without(liked),
+    avoidedExercises:
+      !on && list === "avoided" ? [...avoided, id] : without(avoided),
+  };
+}
+
+export type ExerciseOption = {
+  id: string;
+  name: string;
+  equipment: string;
+};
+
+export type ExerciseGroup = {
+  group: MuscleGroup;
+  label: string;
+  options: ExerciseOption[];
+  /** Whether "Mehr anzeigen" has something to add or to take away. */
+  expandable: boolean;
+};
+
+const searchable = (text: string) =>
+  text.toLocaleLowerCase("de").replace(/[\s-]+/g, "");
+
+/**
+ * The strength exercises to choose from, by muscle group: those possible
+ * where the user trains (`exercisesFor`, as the plan brief reads it) and
+ * those already chosen. A folded group shows its basic lifts and the `kept`
+ * ones; a search looks through all of them.
+ */
+export function exerciseGroups(
+  p: Pick<
+    CardProfile,
+    "places" | "equipment" | "likedExercises" | "avoidedExercises"
+  >,
+  {
+    search = "",
+    expanded = new Set<MuscleGroup>(),
+    kept = new Set<string>(),
+  }: {
+    search?: string;
+    expanded?: ReadonlySet<MuscleGroup>;
+    kept?: ReadonlySet<string>;
+  } = {},
+): ExerciseGroup[] {
+  const possible = new Set(
+    exercisesFor(environmentOfPlaces(p.places ?? []), p.equipment ?? []).map(
+      (e) => e.exercise_id,
+    ),
+  );
+  const chosen = new Set([
+    ...(p.likedExercises ?? []),
+    ...(p.avoidedExercises ?? []),
+    ...kept,
+  ]);
+  const wanted = searchable(search);
+  const offered = STARTER_EXERCISES.filter(
+    (e) =>
+      e.kind === "strength" &&
+      (possible.has(e.exercise_id) || chosen.has(e.exercise_id)),
+  );
+  return MUSCLE_GROUPS.flatMap((group) => {
+    const all = offered.filter((e) => e.muscle_group === group);
+    // The basic lifts stand first, the rest follows in catalog order.
+    const ordered = [
+      ...all.filter((e) => e.featured),
+      ...all.filter((e) => !e.featured),
+    ];
+    const shown = wanted
+      ? ordered.filter((e) => searchable(e.name_de).includes(wanted))
+      : expanded.has(group)
+        ? ordered
+        : ordered.filter((e) => e.featured || chosen.has(e.exercise_id));
+    const expandable =
+      !wanted && all.some((e) => !e.featured && !chosen.has(e.exercise_id));
+    return shown.length || expandable
+      ? [
+          {
+            group,
+            label: MUSCLE_GROUP_LABEL[group],
+            options: shown.map((e) => ({
+              id: e.exercise_id,
+              name: e.name_de,
+              equipment: e.equipment_label,
+            })),
+            expandable,
+          },
+        ]
+      : [];
+  });
+}
+
+function exercisesSummary(p: CardProfile): string | null {
+  const parts = [
+    ...(p.likedExercises?.length ? [`${p.likedExercises.length} mag ich`] : []),
+    ...(p.avoidedExercises?.length
+      ? [`${p.avoidedExercises.length} meide ich`]
+      : []),
+  ];
+  return parts.length ? parts.join(", ") : null;
 }
 
 /* ----------------------------------------------------------- questions */
@@ -478,6 +630,13 @@ export function areaQuestions(area: AreaId, p: CardProfile): CardQuestion[] {
           answer: listOf(p.places, PLACE_LABEL),
         },
         performance(liftsSummary(p)),
+        {
+          id: "exercises",
+          title: "Gibt es Übungen, die du magst oder meidest?",
+          short: "Übungen",
+          answer: exercisesSummary(p),
+          optional: true,
+        },
       ];
     case "run":
       return [

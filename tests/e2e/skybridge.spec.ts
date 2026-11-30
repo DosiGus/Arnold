@@ -488,11 +488,11 @@ test("the setup starts on a new account", async ({ page }) => {
   await area.check();
   const answered = (text: string) => app.getByText(text, { exact: true });
   await expect(answered("1 von 6")).toBeVisible();
-  await expect(answered("Frage 1 von 7")).toBeVisible();
+  await expect(answered("Frage 1 von 8")).toBeVisible();
   await app.getByRole("button", { name: "Muskeln aufbauen" }).click();
   await app.getByRole("button", { name: "Weiter", exact: true }).click();
   await expect(answered("2 von 6")).toBeVisible();
-  await expect(answered("Frage 2 von 7")).toBeVisible();
+  await expect(answered("Frage 2 von 8")).toBeVisible();
   await shot(page, "setup-profile");
   const back = app.getByRole("button", { name: "Eine Seite zurück" });
   await back.click();

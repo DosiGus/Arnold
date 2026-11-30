@@ -7,6 +7,10 @@ import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { createFixtureOnboarding } from "../src/server/onboarding/fixture";
 import type { OnboardingState } from "../src/shared/onboarding-contract";
+import {
+  MUSCLE_GROUPS,
+  STARTER_EXERCISES,
+} from "../src/shared/exercise-starter-catalog";
 import { planFixtureDataset } from "../src/server/plan/fixture";
 import {
   areaComplete,
@@ -16,9 +20,12 @@ import {
   cardPlanFrom,
   cardProfileOf,
   cardViewOf,
+  EXERCISE_CHOICES_MAX,
+  exerciseGroups,
   nextArea,
   patchOf,
   phaseOf,
+  toggleExercise,
 } from "../src/views/model/onboarding";
 import type { Profile } from "../src/views/demo/model";
 
@@ -273,6 +280,7 @@ describe("one question at a time", () => {
       "minutes",
       "places",
       "performance",
+      "exercises",
     ]);
     expect(ids("run", { ...base, runStand: { recent: "lt10" } })).toEqual([
       "runGoals",
@@ -348,5 +356,146 @@ describe("one question at a time", () => {
     expect(cardProfileOf(stored.session.profile)).toMatchObject({
       runPlacement: "combine",
     });
+  });
+});
+
+describe("liked and avoided exercises", () => {
+  const strength: Profile = {
+    path: "arnold_plan",
+    strength: true,
+    run: false,
+    mobility: false,
+    morning: false,
+  };
+  const question = (p: Parameters<typeof areaQuestions>[1]) =>
+    areaQuestions("strength", p).at(-1)!;
+
+  it("asks last, voluntarily, and counts both lists in the line", () => {
+    expect(question(strength)).toMatchObject({
+      id: "exercises",
+      optional: true,
+      answer: null,
+    });
+    expect(
+      question({
+        ...strength,
+        likedExercises: ["bench-press", "squat", "deadlift"],
+        avoidedExercises: ["lunge", "leg-press"],
+      }).answer,
+    ).toBe("3 mag ich, 2 meide ich");
+    expect(question({ ...strength, avoidedExercises: ["lunge"] }).answer).toBe(
+      "1 meide ich",
+    );
+  });
+
+  it("keeps one choice per exercise and takes it back on a second tap", () => {
+    const liked = toggleExercise({}, "squat", "liked")!;
+    expect(liked).toEqual({
+      likedExercises: ["squat"],
+      avoidedExercises: [],
+    });
+    const avoided = toggleExercise(liked, "squat", "avoided")!;
+    expect(avoided).toEqual({
+      likedExercises: [],
+      avoidedExercises: ["squat"],
+    });
+    expect(toggleExercise(avoided, "squat", "avoided")).toEqual({
+      likedExercises: [],
+      avoidedExercises: [],
+    });
+  });
+
+  it("refuses the 41st of a list but still takes one back", () => {
+    const full = {
+      likedExercises: Array.from(
+        { length: EXERCISE_CHOICES_MAX },
+        (_, i) => `e${i}`,
+      ),
+    };
+    expect(toggleExercise(full, "squat", "liked")).toBeNull();
+    expect(toggleExercise(full, "e0", "liked")!.likedExercises).toHaveLength(
+      39,
+    );
+    expect(toggleExercise(full, "squat", "avoided")!.avoidedExercises).toEqual([
+      "squat",
+    ]);
+  });
+
+  it("stores, reloads and clears both lists through the service", async () => {
+    const { tap, state } = await setup();
+    await tap({ path: "arnold_plan" });
+    await tap({ strength: true, places: ["gym"] });
+    await tap({
+      likedExercises: ["bench-press", "squat"],
+      avoidedExercises: ["deadlift"],
+    } as Partial<Profile>);
+    expect(state().session.profile.training).toMatchObject({
+      preferred_exercise_ids: ["bench-press", "squat"],
+      avoided_exercise_ids: ["deadlift"],
+    });
+    expect(cardProfileOf(state().session.profile)).toMatchObject({
+      likedExercises: ["bench-press", "squat"],
+      avoidedExercises: ["deadlift"],
+    });
+    await tap({ likedExercises: [], avoidedExercises: [] } as Partial<Profile>);
+    expect(state().session.profile.training).not.toHaveProperty(
+      "preferred_exercise_ids",
+    );
+    expect(state().session.profile.training).not.toHaveProperty(
+      "avoided_exercise_ids",
+    );
+  });
+
+  const ids = (groups: ReturnType<typeof exerciseGroups>) =>
+    groups.flatMap((g) => g.options.map((o) => o.id));
+
+  it("offers the basic strength lifts first and the rest on demand", () => {
+    const folded = exerciseGroups({ places: ["gym"] });
+    expect(folded.map((g) => g.label)).toEqual([
+      "Brust",
+      "Rücken",
+      "Schultern",
+      "Arme",
+      "Beine",
+      "Po",
+      "Bauch",
+    ]);
+    const featured = STARTER_EXERCISES.filter(
+      (e) => e.featured && e.kind === "strength",
+    ).map((e) => e.exercise_id);
+    expect(ids(folded).sort()).toEqual(featured.sort());
+    expect(folded.every((g) => g.expandable)).toBe(true);
+    const open = exerciseGroups(
+      { places: ["gym"] },
+      { expanded: new Set(["chest"]) },
+    );
+    expect(open[0]!.options.length).toBeGreaterThan(folded[0]!.options.length);
+    expect(open[1]!.options).toEqual(folded[1]!.options);
+    // Strength only: no jumps, throws or power lifts anywhere.
+    const strengthIds = new Set(
+      STARTER_EXERCISES.filter((e) => e.kind === "strength").map(
+        (e) => e.exercise_id,
+      ),
+    );
+    const all = exerciseGroups(
+      { places: ["gym"] },
+      { expanded: new Set(MUSCLE_GROUPS) },
+    );
+    expect(ids(all).sort()).toEqual([...strengthIds].sort());
+  });
+
+  it("follows the place, keeps chosen ones and searches by name", () => {
+    const home = ids(exerciseGroups({ places: ["home"] }));
+    expect(home).not.toContain("bench-press");
+    expect(
+      ids(
+        exerciseGroups({ places: ["home"], likedExercises: ["bench-press"] }),
+      ),
+    ).toContain("bench-press");
+    const found = exerciseGroups({ places: ["gym"] }, { search: "bank drü" });
+    expect(found.length).toBeGreaterThan(0);
+    expect(found.every((g) => !g.expandable)).toBe(true);
+    expect(ids(found)).toContain("bench-press");
+    expect(exerciseGroups({ places: ["gym"] }, { search: "xyz" })).toEqual([]);
   });
 });

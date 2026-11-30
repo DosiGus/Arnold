@@ -76,6 +76,7 @@ import {
   MultiSegmented,
   Section,
 } from "./parts.js";
+import { ExerciseQuestion } from "./exercise-picker.js";
 import { QuestionFlow } from "./question-flow.js";
 
 type Props = {
@@ -596,6 +597,8 @@ function AnswerInput({
       ) : (
         <StrengthPerformance p={p} update={update} />
       );
+    case "exercises":
+      return <ExerciseQuestion p={p} update={update} />;
     case "mobilityFocus":
       return (
         <MultiChoice
