@@ -212,8 +212,20 @@ test("the training card asks for the effort after the last set and Arnold uses t
     .getByRole("heading", { level: 2 })
     .first()
     .innerText();
-  // The first exercise of the session comes with Arnold's warm-up sets.
-  await expect(exercise.getByText(/^Aufwärmen: \d+.* kg × \d+/)).toBeVisible();
+  // The first exercise of the session comes with Arnold's warm-up sets,
+  // whenever Arnold has some for it (none for a bodyweight exercise). Which
+  // session is due depends on what was trained before.
+  const due = (
+    (await callTool(page, "get_workout", {})) as {
+      proposals: {
+        session_name: string;
+        exercises: { warmup?: unknown[] }[];
+      }[];
+    }
+  ).proposals.find((p) => p.session_name === session)!;
+  await expect(exercise.getByText(/^Aufwärmen: \d+.* kg × \d+/)).toHaveCount(
+    due.exercises[0]!.warmup?.length ? 1 : 0,
+  );
   const count = await rows.count();
   for (let i = 0; i < count; i++) {
     // Asked only once the last set is done.
@@ -339,11 +351,13 @@ test("an unusual value and a second training are asked about", async ({
   const next = (await today(page)).proposals.find(
     (p) => p.session_name === shown,
   );
+  // Without confirm_duplicate: on a day the invented history already has
+  // this session, the call is refused and that training is the saved one.
+  // Either way exactly one is stored, so replacing it can be offered.
   await callTool(page, "log_workout", {
     ...savedToday(),
     plan_version_id: next!.plan_version_id,
     session_id: next!.session_id,
-    confirm_duplicate: true,
   });
   await finish.click();
   await expect(app.getByText(/ist für heute schon gespeichert/)).toBeVisible();
@@ -563,23 +577,13 @@ test("running goals stay selected and open while profile saves are queued", asyn
 test("a bodyweight exercise has no weight field and is stored", async ({
   page,
 }) => {
-  await open(page, DEMO);
-  type Ctx = {
-    active_plan_version_id: string;
-    plan: {
-      row_revision: number;
-      sessions: { session_id: string; items?: unknown }[];
-    };
-  };
-  const context = (id?: string) =>
-    callTool(
-      page,
-      "get_plan_editor_context",
-      id ? { plan_version_id: id } : {},
-    ) as Promise<Ctx>;
-  // The session with the pull-ups becomes the one the card proposes.
+  const { app, errors } = await open(page, DEMO);
+  // The session with the pull-ups becomes the one the card proposes. A new
+  // plan version keeps the rotation, so reordering does not do it: the
+  // sessions before it are stored as done until the pull-ups are due.
   const { proposals } = (await callTool(page, "get_workout", {})) as {
     proposals: {
+      plan_version_id: string;
       session_id: string;
       exercises: { conventions: { load_basis: string } }[];
     }[];
@@ -587,28 +591,24 @@ test("a bodyweight exercise has no weight field and is stored", async ({
   const pull = proposals.find((p) =>
     p.exercises.some((e) => e.conventions.load_basis === "bodyweight_only"),
   )!.session_id;
-  const created = (await callTool(page, "create_plan_version", {
-    request_id: "sky-bw-draft",
-    source_plan_version_id: (await context()).active_plan_version_id,
-  })) as { result: { plan: { version: { plan_version_id: string } } } };
-  const draftId = created.result.plan.version.plan_version_id;
-  const draft = (await context(draftId)).plan;
-  const ids = draft.sessions.map((s) => s.session_id);
-  await callTool(page, "update_plan_draft", {
-    request_id: "sky-bw-order",
-    plan_version_id: draftId,
-    expected_row_revision: draft.row_revision,
-    edits: [
-      {
-        type: "reorder_sessions",
-        session_ids: [pull, ...ids.filter((id) => id !== pull)],
-      },
-    ],
-  });
-  const { app, errors } = await open(page, DEMO, "?card=plan_change");
-  const apply = app.getByRole("button", { name: "Übernehmen", exact: true });
-  await apply.click();
-  await expect(apply).toHaveCount(0);
+  const due = async () =>
+    (
+      (await callTool(page, "get_arnold_dashboard", {})) as {
+        home: { next_session: { session_id: string } | null };
+      }
+    ).home.next_session!.session_id;
+  for (let i = 0; i < proposals.length; i++) {
+    const next = await due();
+    if (next === pull) break;
+    const session = proposals.find((p) => p.session_id === next)!;
+    await callTool(page, "log_workout", {
+      ...savedToday(),
+      plan_version_id: session.plan_version_id,
+      session_id: session.session_id,
+      confirm_duplicate: true,
+    });
+  }
+  expect(await due()).toBe(pull);
 
   await open(page, DEMO, "?card=today");
   const reps = app.getByRole("textbox", {
@@ -667,17 +667,19 @@ test("every setup step leads back until the setup is finished", async ({
   await write("submit_onboarding_plan_proposal", {
     name: "Ganzkörper",
     origin: "ai_proposal",
-    sessions: ["A", "B", "C"].map((session_name, i) => ({
-      session_name,
-      exercises: [
-        {
-          exercise_id: brief.exercise_catalog[i]!.exercise_id,
-          target_sets: 3,
-          rep_min: 8,
-          rep_max: 12,
-        },
-      ],
-    })),
+    sessions: ["Beinfokus", "Rückenfokus", "Brustfokus"].map(
+      (session_name, i) => ({
+        session_name,
+        exercises: [
+          {
+            exercise_id: brief.exercise_catalog[i]!.exercise_id,
+            target_sets: 3,
+            rep_min: 8,
+            rep_max: 12,
+          },
+        ],
+      }),
+    ),
   });
 
   const { app, errors } = await open(page, NEW, "?tool=show_arnold_onboarding");

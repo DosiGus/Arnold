@@ -822,7 +822,15 @@ describe("a change after the confirmation", () => {
       origin: "ai_proposal",
       sessions: proposalSessions(ids).map((session, index) => ({
         ...session,
-        session_name: `Ganzkörper ${index + 1}`,
+        session_name: [
+          "Beinfokus",
+          "Rückenfokus",
+          "Brustfokus",
+          "Schulterfokus",
+          "Armfokus",
+          "Rumpffokus",
+          "Pofokus",
+        ][index]!,
       })),
     });
     expect(replacement.ok, replacement.error?.message).toBe(true);

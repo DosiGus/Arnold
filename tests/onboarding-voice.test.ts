@@ -270,7 +270,15 @@ async function confirmedSetup(
     name: "Mein Plan",
     origin: "ai_proposal",
     sessions: brief.exercise_catalog.slice(0, 3).map((e, i) => ({
-      session_name: `Einheit ${i + 1}`,
+      session_name: [
+        "Beinfokus",
+        "Rückenfokus",
+        "Brustfokus",
+        "Schulterfokus",
+        "Armfokus",
+        "Rumpffokus",
+        "Pofokus",
+      ][i]!,
       exercises: [
         { exercise_id: e.exercise_id, target_sets: 3, rep_min: 8, rep_max: 12 },
       ],

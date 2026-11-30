@@ -213,8 +213,13 @@ function byImportance(
  * A session cut to `minutes`: at most `exerciseBudget(minutes).max`
  * exercises (the same rule as the plan check of UX-012), basic exercises
  * kept first, fewer sets and shorter rests, then exercises and sets dropped
- * until the estimate (analytics/session-duration) fits. An unknown set count
- * stays unknown. The result keeps plan order.
+ * until the estimate (analytics/session-duration) fits.
+ *
+ * What is left of the time is then given back, most important first: the
+ * planned rest of the basic exercises (a heavy lift needs it), then the
+ * planned sets, one at a time. So "30 minutes" means about 30 minutes, not
+ * 18, and never more than asked. An unknown set count stays unknown. The
+ * result keeps plan order.
  */
 export function shortenSession(
   items: readonly AdjustedItem[],
@@ -224,14 +229,17 @@ export function shortenSession(
   const short = minutes < 30;
   const maxSets = short ? 2 : 3;
   const maxRest = short ? 60 : 90;
-  const ranked = byImportance(items, exercises)
-    .slice(0, exerciseBudget(minutes).max)
-    .map((item) => ({
-      ...item,
-      target_sets:
-        item.target_sets === null ? null : Math.min(item.target_sets, maxSets),
-      rest_seconds: Math.min(item.rest_seconds ?? maxRest, maxRest),
-    }));
+  const kept = byImportance(items, exercises).slice(
+    0,
+    exerciseBudget(minutes).max,
+  );
+  const ranked = kept.map((item) => ({
+    ...item,
+    target_sets:
+      item.target_sets === null ? null : Math.min(item.target_sets, maxSets),
+    rest_seconds: Math.min(item.rest_seconds ?? maxRest, maxRest),
+  }));
+  const planned = new Map(ranked.map((item, i) => [item, kept[i]!]));
   const fits = () => {
     const estimate = minutesOf(ranked);
     return estimate === null || estimate <= minutes;
@@ -254,6 +262,31 @@ export function shortenSession(
       );
     if (!most) break;
     most.target_sets = most.target_sets! - 1;
+  }
+  if (minutesOf(ranked) !== null && fits()) {
+    for (const item of ranked) {
+      const rest = planned.get(item)!.rest_seconds;
+      if (
+        rest === null ||
+        rest <= item.rest_seconds ||
+        !isBasicExercise(exercises.get(item.exercise_id))
+      )
+        continue;
+      const before = item.rest_seconds;
+      item.rest_seconds = rest;
+      if (!fits()) item.rest_seconds = before;
+    }
+    for (let added = true; added;) {
+      added = false;
+      for (const item of ranked) {
+        const sets = planned.get(item)!.target_sets;
+        if (sets === null || item.target_sets === null) continue;
+        if (item.target_sets >= sets) continue;
+        item.target_sets += 1;
+        if (fits()) added = true;
+        else item.target_sets -= 1;
+      }
+    }
   }
   return ranked.sort(
     (a, b) => a.source.exercise_order - b.source.exercise_order,

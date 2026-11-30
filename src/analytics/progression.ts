@@ -25,7 +25,10 @@ import type { ArnoldLoadBasis } from "../shared/arnold-schema-v1.js";
  *     deload for "no progress", because holding back is not a stall.
  *   - At the limit although the plan leaves repetitions in reserve: a smaller
  *     step (one repetition more on one set only), and a stall counts one
- *     session earlier.
+ *     session earlier. At the top of the range the weight still goes up one
+ *     step, unless that step is more than about 10 % (5 kg on a 20-kg
+ *     machine): then the weight stays until the sets are no longer at the
+ *     limit.
  *   - As planned, or not reported: the rules above, unchanged.
  *
  * Since 1.2.0 a lighter week (an adjustment for a while with fewer sets and
@@ -42,7 +45,7 @@ import type { ArnoldLoadBasis } from "../shared/arnold-schema-v1.js";
  */
 
 /** Version of the progression rules; bump it whenever a rule changes. */
-export const PROGRESSION_VERSION = "1.2.0";
+export const PROGRESSION_VERSION = "1.3.0";
 
 /** A deload takes about this share off the weight. */
 export const DELOAD_FACTOR = 0.9;
@@ -91,7 +94,11 @@ export const ProgressionDecisionSchema = z.enum([
   "increase",
   /** Same weight, one repetition more per set. */
   "more_reps",
-  /** Top of the range reached without a weight to raise (bodyweight, assisted). */
+  /**
+   * Top of the range reached and the weight stays: there is none to raise
+   * (bodyweight, assisted), or the next step would be too big a jump while
+   * the sets are at the limit.
+   */
   "top_reached",
   /** About 10 % lighter, at the bottom of the range. */
   "reduce",
@@ -353,6 +360,18 @@ export function recommendProgression<S extends ProgressionSet>(
 
   if (last.sets.every((s) => s.reps >= top)) {
     if (!weighted)
+      return recommend(
+        "top_reached",
+        "all_sets_at_top",
+        0,
+        last.sets.map((s) => ({ ...s, reps: top })),
+      );
+    // At the limit, a step of more than about 10 % is too much to ask: the
+    // weight and the repetitions stay, until it no longer takes everything.
+    if (
+      effort === "limit" &&
+      last.sets.some((s) => input.step_kg > s.load_kg! * DOUBLE_STEP_MAX_SHARE)
+    )
       return recommend(
         "top_reached",
         "all_sets_at_top",

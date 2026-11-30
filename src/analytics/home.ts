@@ -409,20 +409,37 @@ export function nextSession(input: PreparedInput): HomeNextSession | null {
     ([a, x], [b, y]) => x.order - y.order || (a < b ? -1 : 1),
   );
   if (!ordered.length) return null;
-  const last = [...input.dataset.workouts]
+  // The last completed session that still exists in this plan. A session
+  // keeps its id across versions of a plan, so a small change to the plan
+  // (one more set) does not send the rotation back to the first session.
+  // Older workouts are matched by id first, then by name; workouts of a
+  // session the plan no longer has (another plan, an adjustment for a while)
+  // are skipped.
+  const done = [...input.dataset.workouts]
     .filter(
       (w) =>
         w.status === "completed" &&
-        w.plan_version_id === plan.plan_version_id &&
-        w.session_id !== null,
+        (w.session_id !== null || !!w.session_name_snapshot),
     )
+    // Oldest first, as stored; on a tie the one stored later is the later.
     .sort(
       (a, b) =>
         compareDate(a.workout_date_local, b.workout_date_local) ||
         (a.created_at_utc < b.created_at_utc ? -1 : 1),
     )
-    .at(-1);
-  const index = last ? ordered.findIndex(([id]) => id === last.session_id) : -1;
+    .reverse();
+  let index = -1;
+  for (const workout of done) {
+    index =
+      workout.session_id === null
+        ? -1
+        : ordered.findIndex(([id]) => id === workout.session_id);
+    if (index < 0 && workout.session_name_snapshot)
+      index = ordered.findIndex(
+        ([, s]) => s.name === workout.session_name_snapshot,
+      );
+    if (index >= 0) break;
+  }
   const [session_id, next] = ordered[(index + 1) % ordered.length];
   return Object.freeze({
     plan_version_id: plan.plan_version_id,

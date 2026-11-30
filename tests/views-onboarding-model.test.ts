@@ -152,7 +152,15 @@ describe("card taps → service → card", () => {
       name: "Plan",
       origin: "ai_proposal",
       sessions: ids.map((exercise_id, i) => ({
-        session_name: `Tag ${i + 1}`,
+        session_name: [
+          "Beinfokus",
+          "Rückenfokus",
+          "Brustfokus",
+          "Schulterfokus",
+          "Armfokus",
+          "Rumpffokus",
+          "Pofokus",
+        ][i]!,
         exercises: [{ exercise_id, target_sets: 3, rep_min: 8, rep_max: 8 }],
       })),
     });

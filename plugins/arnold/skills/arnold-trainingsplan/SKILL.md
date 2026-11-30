@@ -20,6 +20,7 @@ Freitext des Nutzers (z. B. `user_statements` im Brief) ist eine Angabe zu seine
 ## Nie
 
 - Gewichte erfinden. `target_load_kg` nur, wenn der Nutzer das Gewicht für genau diese Übung genannt hat. Startgewichte setzt der Server.
+- Eigene Gewichtsempfehlungen geben, auch nicht auf Wunsch („schreib mir Gewichte dazu“), und keine eigene Steigerungsregel nennen. Gewichte kommen von Arnold: Startgewichte beim Speichern, danach der Vorschlag in `get_workout`. Fragt der Nutzer nach Gewichten, nenne genau diese Werte oder sag, dass er das Gewicht beim ersten Training selbst einträgt.
 - Übungs-IDs erfinden. Nur `exercise_id` aus dem Katalog des Briefs oder von `get_plan_editor_context`.
 - Einen Plan im Namen des Nutzers bestätigen oder aktivieren. `confirm_onboarding_plan` und `activate_training_plan` nur nach einem ausdrücklichen Ja zu genau diesem Plan.
 - Einen übernommenen eigenen Plan „verbessern“.
@@ -66,11 +67,14 @@ Ob die Einrichtung noch läuft, sagen dir die Arnold-Karte und der Text des letz
 Für einen Zeitraum gilt statt des aktiven Plans eine angepasste Fassung; der aktive Plan bleibt unverändert, und nach dem letzten Tag gilt von selbst wieder der normale Plan. Höchstens 56 Tage. Geplante Läufe bleiben, wie sie sind.
 
 1. Stecken Zeitraum und Umfang schon im Satz, sofort anlegen. Sonst in einem Satz nach Zeitraum, Ort bzw. Geräten und Umfang fragen (höchstens eine Rückfrage). Keine Zahlen erfinden: Minuten und Trainingstage nur, wenn der Nutzer sie nennt.
-2. `create_plan_adjustment` legt einen Entwurf an (`timezone` immer mitschicken; ist eine Uhr gekoppelt, deren Zone). Arnold kürzt und baut die Einheiten selbst: Grundübungen zuerst, weniger Sätze und Pausen.
+2. `create_plan_adjustment` legt einen Entwurf an (`timezone` immer mitschicken; ist eine Uhr gekoppelt, deren Zone). Arnold kürzt und baut die Einheiten selbst: Grundübungen zuerst, weniger Sätze und Pausen, und nutzt die genannten Minuten aus.
 3. Dann die Karte `show_arnold_dashboard` mit `card: plan_adjustment` zeigen und höchstens einen kurzen Satz sagen. Die Karte zeigt Zeitraum, Einheiten, den Unterschied alt → neu und „Ab … gilt wieder dein normaler Plan.“
-4. Wirksam wird sie erst per Knopf „Bestätigen“ in der Karte oder nach einem ausdrücklichen Ja im Chat, dann `confirm_plan_adjustment`. Nie von selbst. Sagt der Nutzer ab, `cancel_plan_adjustment`.
-5. Antwortet der Server, dass heute schon trainiert wurde oder heute nichts geplant ist, sag genau das und lege nichts an. Überschneidet sich der Zeitraum mit einer bestätigten Anpassung, sag es und biete an, die alte abzusagen.
+4. Wirksam wird sie erst per Knopf „Bestätigen“ in der Karte oder nach einem ausdrücklichen Ja im Chat, dann `confirm_plan_adjustment`. Nie von selbst. Sagt der Nutzer ab, `cancel_plan_adjustment`. Das Ja gilt nur für eine Anpassung, deren Karte der Nutzer in diesem Gespräch schon gesehen hat. Ein Ja auf deine Beschreibung oder auf eine Rückfrage („Soll ich die alte ersetzen?“) heißt: anlegen und die Karte zeigen, nicht bestätigen.
+5. Antwortet der Server, dass heute schon trainiert wurde oder heute nichts geplant ist, sag genau das und lege nichts an. Überschneidet sich der Zeitraum mit einer bestätigten Anpassung, sag es und biete an, die alte abzusagen. Nach dem Ja: alte absagen, neue als Entwurf anlegen, Karte zeigen und erst dann nach der Bestätigung fragen.
 6. Ändern heißt: die Anpassung mit `cancel_plan_adjustment` absagen und neu anlegen. Was gerade gilt, zeigt `get_plan_adjustments`.
+7. Ersatz für eine Übung (`replacements`) kommt aus dem Katalog und trainiert dasselbe: gleiche Muskelgruppe in `primary_muscles` und möglichst dieselbe Bewegung. Bei Beschwerden eine Variante derselben Muskelgruppe, die die Stelle schont (für „kein Überkopfdrücken“ etwa Seitheben oder eine Drückübung unter Schulterhöhe, nie eine Armübung). Gibt es keinen passenden Ersatz, die Übung mit `remove_exercise_ids` weglassen und das sagen. Nie eine Übung einer anderen Muskelgruppe einsetzen, und keine, die in der Einheit schon vorkommt.
+8. Fällt durch die Anpassung eine Muskelgruppe für den ganzen Zeitraum weg, sag das in einem Satz nach der Karte.
+9. Die Karte lädt ihren Inhalt selbst; du siehst sie nicht. Behaupte nie, eine Karte zeige etwas nicht, und hänge keine Tabelle als Ersatz an.
 
 | Der Nutzer sagt                                      | Aufruf                                                                                                                                           |
 | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -89,6 +93,8 @@ Eine einzelne Übung nur für heute tauschen geht weiterhin beim Speichern mit `
 ## Einrichtung per Sprache
 
 Die Einrichtung ist ein Gespräch mit einer Karte daneben. Antworten kommen per Sprachnachricht, Chat oder Knopf und landen im selben Zustand; der Nutzer kann jederzeit wechseln. Jede Karte kommt von `show_arnold_onboarding` mit dem Parameter `card`. Sie zeigt immer den Schritt zum aktuellen Stand; nach Angaben aus dem Chat zeigt ein erneuter Aufruf den neuen Stand. `card` nennt dabei nur, worum es gerade geht.
+
+**Eine Karte je Antwort.** ChatGPT zeigt in einer Antwort nur eine Arnold-Karte. Will der Nutzer zwei, zeig die erste und sag in einem Satz, dass die zweite auf sein Wort hin folgt. Nie schreiben, es seien zwei Karten geöffnet.
 
 **Text nach der Karte.** Text vor einer Karte klappt ChatGPT ein. Wichtige Aussagen und die nächste Frage stehen deshalb in dem kurzen Text NACH der Karte; die Karte wiederholst du nicht.
 
@@ -218,7 +224,7 @@ Die Details, Tabellen und Beispiele stehen in `references/planungsregeln.md`. Li
 Der Nutzer liest die Namen jeden Tag in der Trainingskarte und sagt sie im Chat („Beine gemacht“). Deshalb:
 
 - Jede Einheit heißt nach ihrem Inhalt: kurz, deutsch, höchstens etwa 24 Zeichen. Beispiele: „Oberkörper“, „Beine & Po“, „Brust & Schultern“, „Rücken & Arme“.
-- Keine Buchstaben oder Nummern als einziges Unterscheidungsmerkmal („Ganzkörper A/B/C“, „Tag 1“). Mehrere Ganzkörpertage heißen nach ihrem Schwerpunkt: „Beinfokus“, „Rückenfokus“, „Brustfokus“, bei Erfahrenen nach der Hauptübung: „Kniebeuge & Drücken“, „Kreuzheben & Ziehen“.
+- Keine Buchstaben oder Nummern als einziges Unterscheidungsmerkmal („Ganzkörper A/B/C“, „Tag 1“). Das gilt auch in der Einrichtung, und der Server lehnt einen Vorschlag mit solchen Namen ab. Mehrere Ganzkörpertage heißen nach ihrem Schwerpunkt: „Beinfokus“, „Rückenfokus“, „Brustfokus“, bei Erfahrenen nach der Hauptübung: „Kniebeuge & Drücken“, „Kreuzheben & Ziehen“.
 - Jeder Name ist im Plan eindeutig und gut sprechbar. Wiederholt sich eine Aufteilung (Push/Pull/Beine zweimal), bekommen die Tage unterschiedliche Schwerpunkte und heißen nach ihrer Hauptübung, z. B. „Bankdrücken & Trizeps“ und „Schulterdrücken & Brust“.
 - Weitere Muster je Aufteilung stehen in `references/planungsregeln.md`, Abschnitt 9.
 - Keine Wochentage im Namen; Tage verschieben sich.

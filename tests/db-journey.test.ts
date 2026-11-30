@@ -338,7 +338,15 @@ async function setup(subject: string, person: Record<string, unknown> = {}) {
         origin: "manual",
         sessions: ["bench-press", "lat-pulldown", "squat"].map(
           (exercise_id, i) => ({
-            session_name: `Einheit ${i + 1}`,
+            session_name: [
+              "Beinfokus",
+              "Rückenfokus",
+              "Brustfokus",
+              "Schulterfokus",
+              "Armfokus",
+              "Rumpffokus",
+              "Pofokus",
+            ][i]!,
             exercises: [
               { exercise_id, target_sets: 3, rep_min: 8, rep_max: 12 },
             ],
@@ -536,7 +544,7 @@ describe("signed-in users with the database", () => {
       (await call(alice, "get_workout", {})).structuredContent,
     );
     const day = context.proposals[0];
-    expect(day.session_name).toBe("Einheit 1");
+    expect(day.session_name).toBe("Beinfokus");
     // The setup's plan carries Arnold's start weight: nothing to fill in.
     expect(day.exercises[0].missing).toEqual([]);
     expect(day.exercises[0].sets[0].load_kg).toBeGreaterThan(0);
@@ -1016,7 +1024,15 @@ const proposalInput = (claim: Record<string, unknown>, revision: number) => ({
   name: "Mein Trainingsplan",
   origin: "manual",
   sessions: ["bench-press", "lat-pulldown", "squat"].map((exercise_id, i) => ({
-    session_name: `Einheit ${i + 1}`,
+    session_name: [
+      "Beinfokus",
+      "Rückenfokus",
+      "Brustfokus",
+      "Schulterfokus",
+      "Armfokus",
+      "Rumpffokus",
+      "Pofokus",
+    ][i]!,
     exercises: [{ exercise_id, target_sets: 3, rep_min: 8, rep_max: 12 }],
   })),
 });

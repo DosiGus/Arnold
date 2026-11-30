@@ -325,7 +325,7 @@ describe("effort: repetitions in reserve after the last set (1.1.0)", () => {
   it("changes nothing when no effort was reported", () => {
     const r = recommended(barbell(sessions([80, 10, 10, 10])));
     expect(r.progression).toMatchObject({
-      version: "1.2.0",
+      version: "1.3.0",
       effort: null,
       target_rir: 2,
       change_kg: 2.5,

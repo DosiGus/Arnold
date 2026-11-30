@@ -12,6 +12,7 @@ import {
 } from "../../shared/arnold-schema-v1.js";
 import {
   UNUSUAL_SET_LIMITS,
+  isUnusualSet,
   WriteInputs,
   WriteResponseSchema,
   type WriteOperation,
@@ -52,19 +53,19 @@ import { MISSING_LABEL, applyChanges } from "./log-workout.js";
  * the user confirmed them in the chat (B13, corpus case W2).
  */
 function assertUsualValues(
-  sets: readonly { load_kg?: number | null; reps?: number }[],
+  sets: readonly {
+    load_kg?: number | null;
+    reps?: number;
+    load_basis?: string | null;
+  }[],
   confirmed: true | undefined,
 ) {
   if (confirmed) return;
-  const unusual = sets.filter(
-    (set) =>
-      (set.load_kg ?? 0) > UNUSUAL_SET_LIMITS.load_kg ||
-      (set.reps ?? 0) > UNUSUAL_SET_LIMITS.reps,
-  );
+  const unusual = sets.filter(isUnusualSet);
   if (unusual.length)
     throw new WriteError(
       "CONFIRMATION_REQUIRED",
-      `Ungewöhnlicher Wert (über ${UNUSUAL_SET_LIMITS.load_kg} kg oder über ${UNUSUAL_SET_LIMITS.reps} Wiederholungen). Es wurde nichts gespeichert. Den Nutzer fragen, ob der Wert stimmt; nur nach ausdrücklichem Ja mit confirm_unusual_values: true erneut senden.`,
+      `Ungewöhnlicher Wert (ein Gewicht, das für diese Übung kaum vorkommt, oder über ${UNUSUAL_SET_LIMITS.reps} Wiederholungen). Es wurde nichts gespeichert. Den Nutzer fragen, ob der Wert stimmt; nur nach ausdrücklichem Ja mit confirm_unusual_values: true erneut senden.`,
       false,
       unusual.map(
         (set) => `load_kg=${set.load_kg ?? "–"}, reps=${set.reps ?? "–"}`,
@@ -1029,7 +1030,12 @@ export class WorkoutLoggingService {
             ),
           );
         assertUsualValues(
-          slots.flatMap((slot) => slot.sets),
+          slots.flatMap((slot) =>
+            slot.sets.map((set) => ({
+              ...set,
+              load_basis: slot.conventions.load_basis,
+            })),
+          ),
           input.confirm_unusual_values,
         );
         if (!slots.some((slot) => slot.sets.some((set) => set.reps > 0)))

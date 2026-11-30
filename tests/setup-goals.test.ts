@@ -174,7 +174,7 @@ async function confirmedSetup(optOut?: string[]) {
     name: "Mein Plan",
     origin: "ai_proposal",
     sessions: ids.map((exercise_id, i) => ({
-      session_name: `Einheit ${i + 1}`,
+      session_name: i === 0 ? "Brustfokus" : "Rückenfokus",
       exercises: [{ exercise_id, target_sets: 3, rep_min: 5, rep_max: 8 }],
     })),
   });

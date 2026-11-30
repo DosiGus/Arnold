@@ -65,24 +65,24 @@ const codes = (r: ReturnType<typeof checkPlanQuality>, severity?: string) =>
     .map((f) => f.code);
 
 const cleanPlan = () => [
-  session("Oberkörper A", [
+  session("Drücken & Ziehen", [
     ["bench", 3],
     ["row", 4],
     ["ohp", 3],
     ["pulldown", 3],
   ]),
-  session("Beine A", [
+  session("Kniebeuge & Beine", [
     ["squat", 4],
     ["rdl", 3],
     ["legpress", 3],
   ]),
-  session("Oberkörper B", [
+  session("Ziehen & Drücken", [
     ["incline", 3],
     ["pulldown", 4],
     ["row", 3],
     ["lateral", 3],
   ]),
-  session("Beine B", [
+  session("Kreuzheben & Po", [
     ["legpress", 4],
     ["legcurl", 3],
     ["hipthrust", 3],
@@ -338,5 +338,48 @@ describe("jumps and throws", () => {
       );
     expect(short([])).not.toContain("time_budget_exceeded");
     expect(short([["boxjump", 4]])).toContain("time_budget_exceeded");
+  });
+});
+
+describe("session names", () => {
+  it("blocks names that differ only by a letter or a number", () => {
+    for (const names of [
+      ["Ganzkörper A", "Ganzkörper B", "Ganzkörper C"],
+      ["Tag 1", "Tag 2"],
+      ["Push I", "Push II"],
+      ["Oberkörper", "Oberkörper 2"],
+    ]) {
+      const result = checkPlanQuality(
+        input(
+          names.map((name) => session(name, [["bench", 3]])),
+          { days_per_week: 4, focus_muscle_groups: [] },
+        ),
+      );
+      expect(codes(result, "block"), names.join()).toContain(
+        "session_names_numbered",
+      );
+    }
+  });
+
+  it("accepts names that say what the session is", () => {
+    for (const names of [
+      ["Beinfokus", "Rückenfokus", "Brustfokus"],
+      ["Oberkörper", "Beine"],
+      ["Bankdrücken & Rücken", "Kniebeugen & Beine"],
+      // One session with a letter is no numbering.
+      ["Ganzkörper A"],
+      // A word that merely ends in such a letter is a word.
+      ["Beine", "Bein"],
+    ]) {
+      const result = checkPlanQuality(
+        input(
+          names.map((name) => session(name, [["bench", 3]])),
+          { days_per_week: 4, focus_muscle_groups: [] },
+        ),
+      );
+      expect(codes(result), names.join()).not.toContain(
+        "session_names_numbered",
+      );
+    }
   });
 });

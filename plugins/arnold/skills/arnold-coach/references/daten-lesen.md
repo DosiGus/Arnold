@@ -43,12 +43,12 @@ Stand 1.3 (November 2026). Alle Zahlen kommen aus der Arnold-Auswertung auf dem 
 
 ## `get_workout` → `progression`
 
-| `decision`    | Bedeutung                                                           | typischer `reason`            |
-| ------------- | ------------------------------------------------------------------- | ----------------------------- |
-| `increase`    | Eine Gewichtsstufe mehr, zurück an die Untergrenze                  | `all_sets_at_top`             |
-| `more_reps`   | Gleiches Gewicht, eine Wiederholung mehr pro Satz                   | `building_reps`               |
-| `top_reached` | Obergrenze erreicht, aber kein Gewicht zum Steigern (Körpergewicht) | `all_sets_at_top`             |
-| `reduce`      | Etwa 10 % leichter, an der Untergrenze neu aufbauen                 | `missed_range` oder `stalled` |
+| `decision`    | Bedeutung                                                                                                         | typischer `reason`            |
+| ------------- | ----------------------------------------------------------------------------------------------------------------- | ----------------------------- |
+| `increase`    | Eine Gewichtsstufe mehr, zurück an die Untergrenze                                                                | `all_sets_at_top`             |
+| `more_reps`   | Gleiches Gewicht, eine Wiederholung mehr pro Satz                                                                 | `building_reps`               |
+| `top_reached` | Obergrenze erreicht, das Gewicht bleibt: Körpergewicht, oder die nächste Stufe wäre am Limit ein zu großer Sprung | `all_sets_at_top`             |
+| `reduce`      | Etwa 10 % leichter, an der Untergrenze neu aufbauen                                                               | `missed_range` oder `stalled` |
 
 - `change_kg`: Gewichtsänderung pro Satz gegenüber dem letzten Mal.
 - `last_sets`, `last_date`: worauf die Empfehlung beruht.
