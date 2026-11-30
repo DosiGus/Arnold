@@ -13,6 +13,7 @@ Stand 1.3 (November 2026). Die Zahlen hier sind **Produktentscheidungen von Arno
 | 5    | Oberkörper / Unterkörper + Push / Pull / Beine          | Push / Pull / Beine + OK / UK |
 | 6    | Push / Pull / Beine, je zweimal mit anderem Schwerpunkt | Oberkörper / Unterkörper ×3   |
 
+- „Tage“ meint hier Krafteinheiten (`availability.strength_sessions_per_week`).
 - Der Brief nennt unter `split.fitting` die Aufteilungen, die zu den Tagen passen, und unter `split.preference` den Wunsch des Nutzers. `auto` heißt: du wählst nach dieser Tabelle.
 - Ein Muskelgruppen-Split (jede Muskelgruppe nur einmal pro Woche) nur auf ausdrücklichen Wunsch.
 - `session_order` ist die Reihenfolge in der Woche. Lege sie so, dass zwischen zwei Einheiten für dieselbe Muskelgruppe möglichst ein Tag liegt. Bei festen Wochentagen (`training_days`) gilt das für die tatsächlichen Tage: bei Mo/Di/Do/Fr zum Beispiel Oberkörper, Unterkörper, Oberkörper, Unterkörper.
@@ -139,7 +140,9 @@ Das Zeitbudget gilt für jede einzelne Einheit, nicht im Durchschnitt: Zähle Au
 
 Übungen mit langem Aufbau (Kreuzheben, schwere Kniebeugen mit Aufwärmsätzen) nicht in Einheiten unter 40 Minuten, außer als einzige Grundübung.
 
-Laufen und Beintag: Laufen kommt zusätzlich zu den Krafttagen, nie statt eines Krafttags. Harte Läufe nicht am Tag nach einem schweren Beintag.
+Cardio nach der Krafteinheit (`availability.cardio_finisher_min`) zählt in die Minuten.
+
+Laufen und Krafttage: Zahl der Einheiten und Tage nach `run_placement` (SKILL.md, Punkt 12); bei `combine` nur lockere Läufe (`base`, `recovery`, `run_walk`). Harte Läufe nicht am Tag nach einem schweren Beintag.
 
 ## 6. Alltag und Studio
 
