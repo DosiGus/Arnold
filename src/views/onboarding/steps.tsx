@@ -927,17 +927,17 @@ export function Building({
 }) {
   return (
     <div className="flex flex-col gap-4 py-6">
+      <ShimmerText
+        as="h2"
+        className="heading-lg m-0 motion-reduce:animate-none motion-reduce:bg-none motion-reduce:[-webkit-text-fill-color:currentColor]"
+      >
+        Arnold baut deinen Plan …
+      </ShimmerText>
       <div className="flex flex-col gap-4" aria-live="polite">
-        <ShimmerText
-          as="h2"
-          className="heading-lg m-0 motion-reduce:animate-none motion-reduce:bg-none motion-reduce:[-webkit-text-fill-color:currentColor]"
-        >
+        <p className="m-0 text-secondary">
           {started
             ? "ChatGPT stellt deinen Plan zusammen"
             : "Ich gebe deine Angaben an ChatGPT weiter"}
-        </ShimmerText>
-        <p className="m-0 text-secondary">
-          Dein Planvorschlag erscheint hier in der Karte.
         </p>
         {hint && (
           <p className="m-0">

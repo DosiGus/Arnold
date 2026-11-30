@@ -972,9 +972,12 @@ for (const theme of ["light", "dark"] as const) {
         base,
         `?tool=show_arnold_onboarding&theme=${theme}`,
       );
-      const heading = (name: string) => app.getByRole("heading", { name });
-      const handing = heading("Ich gebe deine Angaben an ChatGPT weiter");
-      const writing = heading("ChatGPT stellt deinen Plan zusammen");
+      // The heading stays; only the line under it changes.
+      const heading = app.getByRole("heading", {
+        name: "Arnold baut deinen Plan …",
+      });
+      const handing = app.getByText("Ich gebe deine Angaben an ChatGPT weiter");
+      const writing = app.getByText("ChatGPT stellt deinen Plan zusammen");
       const notStarted = app.getByText("ChatGPT hat noch nicht angefangen.");
       const slow = app.getByText("Das dauert länger als sonst.");
       const again = app.getByRole("button", { name: "Noch einmal anfragen" });
@@ -992,6 +995,7 @@ for (const theme of ["light", "dark"] as const) {
         ).toBeLessThanOrEqual(0);
       };
 
+      await expect(heading).toBeVisible();
       await expect(handing).toBeVisible();
       // The card is transparent: paint the chat's background behind it.
       await app.locator("body").evaluate((body, dark) => {
@@ -1021,7 +1025,7 @@ for (const theme of ["light", "dark"] as const) {
       await audit("setup-waiting-slow");
 
       await page.emulateMedia({ reducedMotion: "reduce" });
-      await expect(writing).toHaveCSS("animation-name", "none");
+      await expect(heading).toHaveCSS("animation-name", "none");
       expect(errors).toEqual([]);
     } finally {
       server.closeAllConnections();
