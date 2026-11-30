@@ -20,6 +20,7 @@ import {
   exercisesFor,
   MUSCLE_GROUP_LABEL,
   MUSCLE_GROUPS,
+  starterExercise,
   STARTER_EXERCISES,
   type Equipment,
   type MuscleGroup,
@@ -423,6 +424,8 @@ export type ExerciseGroup = {
   group: MuscleGroup;
   label: string;
   options: ExerciseOption[];
+  /** The choices in this group in words; null without one. */
+  chosen: string | null;
   /** Whether "Mehr anzeigen" has something to add or to take away. */
   expandable: boolean;
 };
@@ -433,8 +436,8 @@ const searchable = (text: string) =>
 /**
  * The strength exercises to choose from, by muscle group: those possible
  * where the user trains (`exercisesFor`, as the plan brief reads it) and
- * those already chosen. A folded group shows its basic lifts and the `kept`
- * ones; a search looks through all of them.
+ * those already chosen. Without "Mehr anzeigen" a group lists its basic lifts
+ * and the `kept` ones; a search looks through all of them.
  */
 export function exerciseGroups(
   p: Pick<
@@ -486,6 +489,13 @@ export function exerciseGroups(
           {
             group,
             label: MUSCLE_GROUP_LABEL[group],
+            chosen: countLine(
+              all.filter((e) => p.likedExercises?.includes(e.exercise_id))
+                .length,
+              all.filter((e) => p.avoidedExercises?.includes(e.exercise_id))
+                .length,
+              " · ",
+            ),
             options: shown.map((e) => ({
               id: e.exercise_id,
               name: e.name_de,
@@ -498,14 +508,40 @@ export function exerciseGroups(
   });
 }
 
-function exercisesSummary(p: CardProfile): string | null {
+function countLine(
+  liked: number,
+  avoided: number,
+  separator: string,
+): string | null {
   const parts = [
-    ...(p.likedExercises?.length ? [`${p.likedExercises.length} mag ich`] : []),
-    ...(p.avoidedExercises?.length
-      ? [`${p.avoidedExercises.length} meide ich`]
-      : []),
+    ...(liked ? [`${liked} mag ich`] : []),
+    ...(avoided ? [`${avoided} meide ich`] : []),
   ];
-  return parts.length ? parts.join(", ") : null;
+  return parts.length ? parts.join(separator) : null;
+}
+
+/** Names shown per list before the rest is only counted. */
+const NAMES_SHOWN = 3;
+
+/** "Mag ich: Bankdrücken, Kniebeugen · Meide ich: Kreuzheben", or null. */
+export function exerciseChoiceLine(
+  p: Pick<CardProfile, "likedExercises" | "avoidedExercises">,
+): string | null {
+  const parts = (
+    [
+      ["Mag ich", p.likedExercises ?? []],
+      ["Meide ich", p.avoidedExercises ?? []],
+    ] as const
+  ).flatMap(([label, ids]) => {
+    if (!ids.length) return [];
+    const names = ids
+      .slice(0, NAMES_SHOWN)
+      .map((id) => starterExercise(id)?.name_de ?? id)
+      .join(", ");
+    const more = ids.length - NAMES_SHOWN;
+    return [`${label}: ${names}${more > 0 ? ` +${more}` : ""}`];
+  });
+  return parts.length ? parts.join(" · ") : null;
 }
 
 /* ----------------------------------------------------------- questions */
@@ -634,7 +670,11 @@ export function areaQuestions(area: AreaId, p: CardProfile): CardQuestion[] {
           id: "exercises",
           title: "Gibt es Übungen, die du magst oder meidest?",
           short: "Übungen",
-          answer: exercisesSummary(p),
+          answer: countLine(
+            p.likedExercises?.length ?? 0,
+            p.avoidedExercises?.length ?? 0,
+            ", ",
+          ),
           optional: true,
         },
       ];

@@ -1,14 +1,16 @@
 import { Button } from "@openai/apps-sdk-ui/components/Button";
-import { CheckMd } from "@openai/apps-sdk-ui/components/Icon";
+import { CheckMd, ChevronDown } from "@openai/apps-sdk-ui/components/Icon";
 import { Input } from "@openai/apps-sdk-ui/components/Input";
 import { useState } from "react";
 import type { MuscleGroup } from "../../shared/exercise-starter-catalog.js";
 import {
   EXERCISE_CHOICES_MAX,
+  exerciseChoiceLine,
   exerciseGroups,
   toggleExercise,
   type CardProfile,
   type ExerciseList,
+  type ExerciseOption,
 } from "../model/onboarding.js";
 
 type Props = {
@@ -45,10 +47,12 @@ export function ExerciseQuestion({ p, update }: Props) {
 
 /**
  * Strength exercises by muscle group, each with "Mag ich" and "Meide ich".
- * The list grows with the card; it never scrolls on its own.
+ * The groups start folded and one is open at a time; a search lists its hits
+ * without groups. The list grows with the card and never scrolls on its own.
  */
 function ExercisePicker({ p, update }: Props) {
   const [search, setSearch] = useState("");
+  const [open, setOpen] = useState<MuscleGroup | null>(null);
   const [expanded, setExpanded] = useState<ReadonlySet<MuscleGroup>>(new Set());
   // A row stays where it is when its choice is taken back.
   const [kept, setKept] = useState<ReadonlySet<string>>(
@@ -56,7 +60,9 @@ function ExercisePicker({ p, update }: Props) {
   );
   // The row whose list was full at the last tap.
   const [full, setFull] = useState<string | null>(null);
+  const searching = search.trim() !== "";
   const groups = exerciseGroups(p, { search, expanded, kept });
+  const chosen = exerciseChoiceLine(p);
 
   const tap = (id: string, list: ExerciseList) => {
     const change = toggleExercise(p, id, list);
@@ -71,6 +77,40 @@ function ExercisePicker({ p, update }: Props) {
       if (!next.delete(group)) next.add(group);
       return next;
     });
+  const rows = (options: ExerciseOption[]) => (
+    <ul className="m-0 flex list-none flex-col p-0">
+      {options.map((o) => (
+        <li key={o.id} className="border-b border-subtle py-1">
+          <div className="flex items-center gap-2">
+            <div className="min-w-0 flex-1">
+              <p className="m-0 text-sm break-words hyphens-auto">{o.name}</p>
+              <p className="m-0 text-xs text-secondary">{o.equipment}</p>
+            </div>
+            <div className="flex shrink-0 gap-1">
+              <Toggle
+                label="Mag ich"
+                name={o.name}
+                on={!!p.likedExercises?.includes(o.id)}
+                onClick={() => tap(o.id, "liked")}
+              />
+              <Toggle
+                label="Meide ich"
+                name={o.name}
+                on={!!p.avoidedExercises?.includes(o.id)}
+                onClick={() => tap(o.id, "avoided")}
+              />
+            </div>
+          </div>
+          {full === o.id && (
+            <p role="status" className="m-0 text-xs text-secondary">
+              Höchstens {EXERCISE_CHOICES_MAX} Übungen je Liste. Nimm erst eine
+              heraus.
+            </p>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
 
   return (
     <div className="flex flex-col gap-3">
@@ -81,63 +121,72 @@ function ExercisePicker({ p, update }: Props) {
         value={search}
         onChange={(e) => setSearch(e.target.value)}
       />
-      {groups.length === 0 && (
-        <p role="status" className="m-0 text-sm text-secondary">
-          Keine Übung gefunden.
-        </p>
-      )}
-      {groups.map((g) => (
-        <section key={g.group} aria-label={g.label} className="flex flex-col">
-          <h5 className="m-0 text-xs font-medium text-secondary">{g.label}</h5>
-          <ul className="m-0 flex list-none flex-col p-0">
-            {g.options.map((o) => (
-              <li key={o.id} className="border-b border-subtle py-1">
-                <div className="flex items-center gap-2">
-                  <div className="min-w-0 flex-1">
-                    <p className="m-0 text-sm break-words hyphens-auto">
-                      {o.name}
-                    </p>
-                    <p className="m-0 text-xs text-secondary">{o.equipment}</p>
-                  </div>
-                  <div className="flex shrink-0 gap-1">
-                    <Toggle
-                      label="Mag ich"
-                      name={o.name}
-                      on={!!p.likedExercises?.includes(o.id)}
-                      onClick={() => tap(o.id, "liked")}
+      {chosen && <p className="m-0 text-sm text-secondary">{chosen}</p>}
+      {searching ? (
+        groups.length ? (
+          rows(groups.flatMap((g) => g.options))
+        ) : (
+          <p role="status" className="m-0 text-sm text-secondary">
+            Keine Übung gefunden.
+          </p>
+        )
+      ) : (
+        <div className="flex flex-col">
+          {groups.map((g) => {
+            const shown = open === g.group;
+            return (
+              <section key={g.group} aria-label={g.label}>
+                <h5 className="m-0 border-b border-subtle">
+                  <button
+                    type="button"
+                    aria-expanded={shown}
+                    onClick={(e) => {
+                      const row = e.currentTarget;
+                      setOpen(shown ? null : g.group);
+                      // A group closing above must not carry this row away.
+                      requestAnimationFrame(() =>
+                        row.scrollIntoView({ block: "nearest" }),
+                      );
+                    }}
+                    className="flex min-h-11 w-full items-center gap-2 rounded-lg text-left text-sm font-medium focus-visible:outline-2"
+                  >
+                    <span className="flex-1">{g.label}</span>
+                    {g.chosen && (
+                      <span className="text-xs font-normal text-secondary">
+                        {g.chosen}
+                      </span>
+                    )}
+                    <ChevronDown
+                      aria-hidden
+                      className={`size-4 shrink-0 text-secondary transition-transform duration-300 motion-reduce:transition-none ${shown ? "rotate-180" : ""}`}
                     />
-                    <Toggle
-                      label="Meide ich"
-                      name={o.name}
-                      on={!!p.avoidedExercises?.includes(o.id)}
-                      onClick={() => tap(o.id, "avoided")}
-                    />
+                  </button>
+                </h5>
+                {shown && (
+                  <div className="flex flex-col pl-2">
+                    {rows(g.options)}
+                    {g.expandable && (
+                      <Button
+                        color="secondary"
+                        variant="ghost"
+                        size="lg"
+                        block
+                        aria-expanded={expanded.has(g.group)}
+                        aria-label={`${expanded.has(g.group) ? "Weniger" : "Mehr"} anzeigen: ${g.label}`}
+                        onClick={() => flip(g.group)}
+                      >
+                        {expanded.has(g.group)
+                          ? "Weniger anzeigen"
+                          : "Mehr anzeigen"}
+                      </Button>
+                    )}
                   </div>
-                </div>
-                {full === o.id && (
-                  <p role="status" className="m-0 text-xs text-secondary">
-                    Höchstens {EXERCISE_CHOICES_MAX} Übungen je Liste. Nimm erst
-                    eine heraus.
-                  </p>
                 )}
-              </li>
-            ))}
-          </ul>
-          {g.expandable && (
-            <Button
-              color="secondary"
-              variant="ghost"
-              size="lg"
-              block
-              aria-expanded={expanded.has(g.group)}
-              aria-label={`${expanded.has(g.group) ? "Weniger" : "Mehr"} anzeigen: ${g.label}`}
-              onClick={() => flip(g.group)}
-            >
-              {expanded.has(g.group) ? "Weniger anzeigen" : "Mehr anzeigen"}
-            </Button>
-          )}
-        </section>
-      ))}
+              </section>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }

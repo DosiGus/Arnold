@@ -209,20 +209,39 @@ for (const [theme, account] of [
       button(`${list}: ${exercise}`);
     const pressed = (list: string, exercise: string, on: boolean) =>
       expect(toggle(list, exercise)).toHaveAttribute("aria-pressed", `${on}`);
-    // Basic lifts first; the rest of a group on demand or by search.
-    await expect(toggle("Mag ich", "Bankdrücken")).toBeVisible();
+    // All groups start folded; one is open at a time.
+    const group = (name: string) =>
+      app.getByRole("button", { name: new RegExp(`^${name}`) });
+    const folded = (name: string, closed: boolean) =>
+      expect(group(name)).toHaveAttribute("aria-expanded", `${!closed}`);
+    for (const name of ["Brust", "Rücken", "Beine", "Bauch"])
+      await folded(name, true);
+    await expect(app.getByRole("button", { name: /^Mag ich:/ })).toHaveCount(0);
+    await audit(page, app, `uebungen-eingeklappt-${theme}`);
+
+    // Basic lifts first; the rest of a group on demand.
+    await group("Rücken").click();
+    await group("Brust").click();
+    await folded("Rücken", true);
+    await folded("Brust", false);
+    await expect(toggle("Mag ich", "Latzug")).toHaveCount(0);
     const rows = app.getByRole("region", { name: "Brust" }).locator("li");
-    const folded = await rows.count();
+    await expect(toggle("Mag ich", "Bankdrücken")).toBeVisible();
+    const basic = await rows.count();
     await button("Mehr anzeigen: Brust").click();
-    expect(await rows.count()).toBeGreaterThan(folded);
+    expect(await rows.count()).toBeGreaterThan(basic);
     await button("Weniger anzeigen: Brust").click();
-    await expect(rows).toHaveCount(folded);
+    await expect(rows).toHaveCount(basic);
+
+    // A search lists its hits without groups.
     const search = app.getByRole("searchbox", { name: "Übung suchen" });
     await search.fill("xyz");
     await expect(app.getByText("Keine Übung gefunden.")).toBeVisible();
     await search.fill("kreuzheben");
+    await expect(group("Rücken")).toHaveCount(0);
     await expect(toggle("Mag ich", "Bankdrücken")).toHaveCount(0);
     await expect(toggle("Mag ich", "Kreuzheben")).toBeVisible();
+    await expect(toggle("Mag ich", "Rumänisches Kreuzheben")).toBeVisible();
     await search.fill("");
 
     await toggle("Mag ich", "Bankdrücken").click();
@@ -234,15 +253,28 @@ for (const [theme, account] of [
     await toggle("Mag ich", "Bankdrücken").click();
     await pressed("Mag ich", "Bankdrücken", true);
     await pressed("Meide ich", "Bankdrücken", false);
+    await group("Beine").click();
     await toggle("Mag ich", "Kniebeugen").click();
     await pressed("Mag ich", "Kniebeugen", true);
+    const box = async () => {
+      for (const list of ["Mag ich", "Meide ich"]) {
+        const size = (await toggle(list, "Kniebeugen").boundingBox())!;
+        expect(size.height).toBeGreaterThanOrEqual(44);
+        expect(size.width).toBeGreaterThanOrEqual(44);
+      }
+    };
+    await box();
+    await group("Rücken").click();
     await toggle("Meide ich", "Kreuzheben").click();
     await pressed("Meide ich", "Kreuzheben", true);
-    for (const list of ["Mag ich", "Meide ich"]) {
-      const box = (await toggle(list, "Kniebeugen").boundingBox())!;
-      expect(box.height).toBeGreaterThanOrEqual(44);
-      expect(box.width).toBeGreaterThanOrEqual(44);
-    }
+    await expect(
+      app.getByText(
+        "Mag ich: Bankdrücken, Kniebeugen · Meide ich: Kreuzheben",
+        { exact: true },
+      ),
+    ).toBeVisible();
+    await expect(group("Brust")).toHaveAccessibleName(/1 mag ich$/);
+    await expect(group("Rücken")).toHaveAccessibleName(/1 meide ich$/);
     // The list grows with the card instead of scrolling on its own.
     expect(
       await app
@@ -276,8 +308,12 @@ for (const [theme, account] of [
     await button("Überspringen").click();
     await button("Krafttraining aufklappen").click();
     await line.click();
+    await folded("Brust", true);
+    await group("Brust").click();
     await pressed("Mag ich", "Bankdrücken", true);
+    await group("Beine").click();
     await pressed("Mag ich", "Kniebeugen", true);
+    await group("Rücken").click();
     await pressed("Meide ich", "Kreuzheben", true);
     await create.click();
     await expect(
