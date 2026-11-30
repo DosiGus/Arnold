@@ -40,9 +40,7 @@ import { z } from "zod";
 import { PlanExplanationSchema } from "./plan-explanation.js";
 import { toolErrorSchema } from "./write-recovery.js";
 import {
-  ArnoldExecutionModeSchema,
   ArnoldIdSchema,
-  ArnoldLoadBasisSchema,
   ArnoldUtcTimestampSchema,
 } from "./arnold-schema-v1.js";
 import {
@@ -1373,10 +1371,7 @@ export const OnboardingBriefSchema = z.strictObject({
       name_de: z.string(),
       equipment: z.string(),
       primary_muscle: z.string(),
-      default_load_basis: ArnoldLoadBasisSchema,
-      default_execution_mode: ArnoldExecutionModeSchema,
-      default_implement_count: positiveInt,
-      /** strength, power (fast lifts) or plyometric (jumps and throws). */
+      /** Absent = strength; else power (fast lifts) or plyometric (jumps and throws). */
       kind: z.enum(EXERCISE_KINDS).optional(),
       mechanic: z.enum(EXERCISE_MECHANICS).optional(),
       /** The level an exercise suits from; choose by the user's experience. */
@@ -1562,6 +1557,11 @@ export const OnboardingStateSchema = z.strictObject({
   plan: TrainingPlanVersionSchema.nullable(),
   plan_validation: PlanValidationResultSchema.nullable(),
   handoff: OnboardingHandoffSchema,
+  /**
+   * While a proposal is awaited: set once the model has read the brief for
+   * this request, so the card knows the chat has started (OBP-008).
+   */
+  plan_build_started: z.literal(true).optional(),
   /** Which events the state machine would accept right now. Drives the UI. */
   allowed_events: z.array(z.string()),
   /**

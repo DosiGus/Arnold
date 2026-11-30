@@ -66,6 +66,7 @@ import {
   runRefWhenOf,
   type AreaId,
   type CardProfile,
+  type BuildHint,
 } from "../model/onboarding.js";
 import { KNOWN_LOAD_MAX_KG } from "../../shared/onboarding-contract.js";
 import { Wheel, WheelGroup, WheelUnit } from "./wheel.js";
@@ -913,24 +914,57 @@ export function ProfileStep({
   );
 }
 
-export function Building() {
+/** The wait for ChatGPT's proposal: what is known, and no invented progress. */
+export function Building({
+  started,
+  hint,
+  onAskAgain,
+}: {
+  /** ChatGPT has read the answers and is writing the plan. */
+  started: boolean;
+  hint: BuildHint;
+  onAskAgain: () => void;
+}) {
   return (
-    <div className="flex flex-col gap-4 py-6" aria-live="polite">
-      <ShimmerText as="h2" className="heading-lg m-0">
+    <div className="flex flex-col gap-4 py-6">
+      <ShimmerText
+        as="h2"
+        className="heading-lg m-0 motion-reduce:animate-none motion-reduce:bg-none motion-reduce:[-webkit-text-fill-color:currentColor]"
+      >
         Arnold baut deinen Plan …
       </ShimmerText>
-      <p className="m-0 text-secondary">
-        Ich verteile deine Tage und wähle passende Übungen.
-      </p>
-      <LoadingDots />
-      <div className="flex flex-col gap-2">
-        {[0, 1, 2].map((i) => (
-          <div
-            key={i}
-            className="h-12 animate-pulse rounded-xl bg-secondary-soft"
-            style={{ animationDelay: `${i * 150}ms` }}
-          />
-        ))}
+      <div className="flex flex-col gap-4" aria-live="polite">
+        <p className="m-0 text-secondary">
+          {started
+            ? "ChatGPT stellt deinen Plan zusammen"
+            : "Ich gebe deine Angaben an ChatGPT weiter"}
+        </p>
+        {hint && (
+          <p className="m-0">
+            {hint === "slow"
+              ? "Das dauert länger als sonst."
+              : "ChatGPT hat noch nicht angefangen."}
+          </p>
+        )}
+      </div>
+      {hint && (
+        <Button color="secondary" variant="soft" block onClick={onAskAgain}>
+          Noch einmal anfragen
+        </Button>
+      )}
+      <div className="flex flex-col gap-4" aria-hidden="true">
+        <div className="motion-reduce:*:*:animate-none">
+          <LoadingDots />
+        </div>
+        <div className="flex flex-col gap-2">
+          {[0, 1, 2].map((i) => (
+            <div
+              key={i}
+              className="h-12 animate-pulse rounded-xl bg-secondary-soft motion-reduce:animate-none"
+              style={{ animationDelay: `${i * 150}ms` }}
+            />
+          ))}
+        </div>
       </div>
     </div>
   );

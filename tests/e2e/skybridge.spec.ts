@@ -5,6 +5,11 @@ import { resolve } from "node:path";
 import { callTool } from "./helpers";
 import { open } from "./host";
 import { berlinToday } from "../fixtures/berlin-today";
+import type { AddressInfo } from "node:net";
+import { createHttpApp } from "../../src/server/http";
+import { newTrackerDataset } from "../../src/server/account/catalog";
+import { createFixtureOnboarding } from "../../src/server/onboarding/fixture";
+import { planFixtureDataset } from "../../src/server/plan/fixture";
 
 /**
  * The card views (Skybridge web runtime) in the local test host (official
@@ -154,7 +159,9 @@ test("mobility chat card opens", async ({ page }) => {
 });
 
 test("plan change card activates only on the click", async ({ page }) => {
-  await page.goto(`${DEMO}/host`);
+  // Not /host: leaving it while it connects aborts its calls, which WebKit
+  // reports as errors of the page opened next.
+  await page.goto(`${DEMO}/health`);
   type Ctx = {
     active_plan_version_id: string;
     plan: {
@@ -915,3 +922,114 @@ test("strength can be deselected; the plan is then runs only", async ({
   await shot(page, "dashboard-runs-only");
   expect(errors).toEqual([]);
 });
+
+// OBP-008: the wait for the plan. A server of its own, so the other setup
+// tests keep their accounts; the card's clock is moved forward.
+for (const theme of ["light", "dark"] as const) {
+  test(`the waiting card says what is known (${theme})`, async ({ page }) => {
+    const server = createHttpApp({
+      allowedHosts: ["127.0.0.1"],
+      allowedOrigins: [],
+      workoutRuntime: createFixtureOnboarding({
+        dataset: newTrackerDataset(
+          planFixtureDataset("empty").config.tracker_id,
+        ),
+      }),
+    }).listen(0, "127.0.0.1");
+    try {
+      await new Promise((ready) => server.once("listening", ready));
+      const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+      await page.setViewportSize({ width: 375, height: 800 });
+      await page.goto(`${base}/health`);
+      await callTool(page, "start_arnold_onboarding", {
+        request_id: crypto.randomUUID(),
+      });
+      await callTool(page, "update_onboarding_profile", {
+        request_id: crypto.randomUUID(),
+        profile: {
+          path: "arnold_plan",
+          training: {
+            modules: {
+              running: false,
+              mobility: false,
+              morning_routine: false,
+            },
+            primary_goal: "muscle_gain",
+            days_per_week: 3,
+            session_minutes: 60,
+            places: ["gym"],
+            strength_background: { recent: "regular", years: "1to3" },
+          },
+        },
+      });
+      await callTool(page, "request_onboarding_plan", {
+        request_id: crypto.randomUUID(),
+      });
+
+      await page.clock.install();
+      const { app, errors } = await open(
+        page,
+        base,
+        `?tool=show_arnold_onboarding&theme=${theme}`,
+      );
+      // The heading stays; only the line under it changes.
+      const heading = app.getByRole("heading", {
+        name: "Arnold baut deinen Plan …",
+      });
+      const handing = app.getByText("Ich gebe deine Angaben an ChatGPT weiter");
+      const writing = app.getByText("ChatGPT stellt deinen Plan zusammen");
+      const notStarted = app.getByText("ChatGPT hat noch nicht angefangen.");
+      const slow = app.getByText("Das dauert länger als sonst.");
+      const again = app.getByRole("button", { name: "Noch einmal anfragen" });
+      const sent = page.locator("#host-messages li");
+      const audit = async (name: string) => {
+        await shot(page, `${name}-${theme}`);
+        const axe = await new AxeBuilder({ page })
+          .include(["iframe", "main"])
+          .analyze();
+        expect(axe.violations).toEqual([]);
+        expect(
+          await app
+            .locator("html")
+            .evaluate((e) => e.scrollWidth - e.clientWidth),
+        ).toBeLessThanOrEqual(0);
+      };
+
+      await expect(heading).toBeVisible();
+      await expect(handing).toBeVisible();
+      // The card is transparent: paint the chat's background behind it.
+      await app.locator("body").evaluate((body, dark) => {
+        body.style.background = dark ? "#212121" : "#ffffff";
+      }, theme === "dark");
+      await expect(again).toHaveCount(0);
+      await page.clock.runFor(20_000);
+      await expect(notStarted).toBeVisible();
+      await audit("setup-waiting-no-start");
+
+      await again.click();
+      await expect(sent).toHaveText([
+        "Erstelle mir jetzt bitte meinen Trainingsplan aus meinen Angaben.",
+      ]);
+      await expect(again).toHaveCount(0);
+
+      // ChatGPT reads the answers; the next read of the card shows it.
+      await callTool(page, "get_onboarding_brief", {});
+      await page.clock.runFor(2_500);
+      await expect(writing).toBeVisible();
+      await page.clock.runFor(25_000);
+      await expect(again).toHaveCount(0);
+      await audit("setup-waiting-started");
+      await page.clock.runFor(50_000);
+      await expect(slow).toBeVisible();
+      await expect(again).toBeVisible();
+      await audit("setup-waiting-slow");
+
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await expect(heading).toHaveCSS("animation-name", "none");
+      expect(errors).toEqual([]);
+    } finally {
+      server.closeAllConnections();
+      server.close();
+    }
+  });
+}

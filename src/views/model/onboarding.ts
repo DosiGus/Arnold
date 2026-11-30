@@ -909,6 +909,38 @@ export const isBuilding = (state: OnboardingState) =>
   state.session.status === "WAITING_FOR_PLAN_PROPOSAL";
 
 /**
+ * True when a read made while waiting is the first to say that ChatGPT has
+ * started. A read that is older than what the card holds says nothing.
+ */
+export const signalsBuildStart = (
+  shown: OnboardingState,
+  next: OnboardingState,
+) =>
+  isBuilding(shown) &&
+  isBuilding(next) &&
+  !shown.plan_build_started &&
+  next.plan_build_started === true &&
+  next.session.revision >= shown.session.revision;
+
+/** How long the card has waited: shortly, past the first mark, past both. */
+export type BuildWaited = 0 | 1 | 2;
+
+/**
+ * The hint on the waiting card. Without a start from ChatGPT it comes at the
+ * first mark; once ChatGPT has started, only at the second.
+ */
+export const buildHintOf = (started: boolean, waited: BuildWaited) =>
+  started
+    ? waited === 2
+      ? ("slow" as const)
+      : null
+    : waited > 0
+      ? ("not_started" as const)
+      : null;
+
+export type BuildHint = ReturnType<typeof buildHintOf>;
+
+/**
  * True while the plan comes from the chat: Arnold's plan is being built, or
  * the user's own plan has not been sent yet.
  */

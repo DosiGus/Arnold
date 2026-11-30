@@ -171,25 +171,11 @@ function Flow({ initial }: { initial: OnboardingState }) {
         >
           <div key={key}>
             {key === "building" && (
-              <div className="flex flex-col gap-3">
-                <Building />
-                {s.slow && (
-                  <div className="flex flex-col gap-2">
-                    <p className="m-0 text-sm text-secondary">
-                      Das dauert länger als sonst. Bitte ChatGPT im Chat, den
-                      Plan zu erstellen.
-                    </p>
-                    <Button
-                      color="secondary"
-                      variant="soft"
-                      block
-                      onClick={s.askAgain}
-                    >
-                      Noch einmal anfragen
-                    </Button>
-                  </div>
-                )}
-              </div>
+              <Building
+                started={s.buildStarted}
+                hint={s.buildHint}
+                onAskAgain={s.askAgain}
+              />
             )}
             {key === "welcome" && (
               <Welcome

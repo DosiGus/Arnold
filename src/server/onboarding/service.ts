@@ -234,6 +234,26 @@ export interface OnboardingServiceOptions {
 /** Default setup lifetime: long enough to finish, short enough not to linger. */
 export const DEFAULT_SESSION_TTL_MS = 24 * 60 * 60 * 1000;
 
+/**
+ * The entry in `applied` that says the brief of the current plan request was
+ * read; its value is the revision of that request. Stored there so it needs no
+ * new column or field.
+ */
+const BRIEF_READ = "arnold:brief-read";
+
+/** The entry in `applied` with the revision the last proposal produced. */
+const PROPOSED = "arnold:proposed";
+
+/**
+ * A second own proposal this soon after the first one, with nothing else done
+ * in between, is the same chat request sent twice ("Noch einmal anfragen"),
+ * not a new plan.
+ */
+export const DUPLICATE_PROPOSAL_MS = 5 * 60 * 1000;
+
+/** The exercise catalog, read at most once for one call. */
+type Catalog = () => Promise<readonly ArnoldExercise[]>;
+
 /** How many request ids a session remembers, so the map cannot grow forever. */
 const APPLIED_LIMIT = 64;
 
@@ -342,7 +362,16 @@ export class OnboardingService {
     return this.options.id?.() ?? uuid7();
   }
 
-  private async catalog(): Promise<readonly ArnoldExercise[]> {
+  /**
+   * A reader of the catalog for one call: the first use reads, later uses get
+   * the same rows. Never kept across calls, so never across users.
+   */
+  private catalogReader(): Catalog {
+    let rows: Promise<readonly ArnoldExercise[]> | undefined;
+    return () => (rows ??= this.readCatalog());
+  }
+
+  private async readCatalog(): Promise<readonly ArnoldExercise[]> {
     try {
       return (await this.options.read()).exercises;
     } catch {
@@ -727,7 +756,10 @@ export class OnboardingService {
   }
 
   /** One onboarding state, as every caller sees it. */
-  private async project(record: OnboardingRecord): Promise<OnboardingState> {
+  private async project(
+    record: OnboardingRecord,
+    catalog: Catalog = this.catalogReader(),
+  ): Promise<OnboardingState> {
     const expired =
       record.session.status !== "COMPLETED" &&
       isExpired(record.session, this.clock());
@@ -768,21 +800,25 @@ export class OnboardingService {
         validateProfile(session.profile),
         session.profile,
         plan,
-        plan ? await this.catalog() : [],
+        plan ? await catalog() : [],
       ),
       plan,
       plan_validation: validation,
       handoff,
       allowed_events: expired ? ["CANCEL"] : allowedEvents(machine),
+      ...(session.status === "WAITING_FOR_PLAN_PROPOSAL" &&
+      record.applied[BRIEF_READ] === session.revision
+        ? { plan_build_started: true as const }
+        : {}),
       exercise_choices: exerciseChoices(session.profile),
       load_estimates: plan
-        ? loadEstimates(plan, session.profile, await this.catalog())
+        ? loadEstimates(plan, session.profile, await catalog())
         : [],
       split_options: splitsForDays(session.profile.training.days_per_week),
       run_setup: runSetup,
       open_questions: ended ? [] : openQuestions(session.profile, runSetup),
       plan_insights: plan
-        ? planInsights(plan, session.profile, await this.catalog())
+        ? planInsights(plan, session.profile, await catalog())
         : null,
       proposal: plan
         ? proposalDetails(plan, session.profile, await this.catalog())
@@ -1052,7 +1088,7 @@ export class OnboardingService {
       // No plan yet is an answer the card shows, not an error.
       return PlanCardSchema.parse(empty);
     }
-    const catalog = await this.catalog();
+    const catalog = await this.readCatalog();
     return PlanCardSchema.parse({
       plan,
       plan_insights: planInsights(plan, profile, catalog),
@@ -1244,7 +1280,31 @@ export class OnboardingService {
         validation.errors.map((issue) => `${issue.code}: ${issue.message}`),
       );
     this.assertRunReady(profile);
-    return buildBrief(profile, { exercises: await this.catalog() });
+    const brief = buildBrief(profile, { exercises: await this.readCatalog() });
+    await this.markBriefRead(record);
+    return brief;
+  }
+
+  /**
+   * Notes that the model has started on the requested plan. The revision stays,
+   * so the model's next write is not turned into a conflict. Best effort: a
+   * progress hint must never fail the brief.
+   */
+  private async markBriefRead(record: OnboardingRecord) {
+    const { revision, status } = record.session;
+    if (
+      status !== "WAITING_FOR_PLAN_PROPOSAL" ||
+      record.applied[BRIEF_READ] === revision
+    )
+      return;
+    try {
+      await this.options.repository.updateSession(
+        { ...record, applied: { ...record.applied, [BRIEF_READ]: revision } },
+        revision,
+      );
+    } catch {
+      // Another write came first, or nothing can be written here.
+    }
   }
 
   /** Opens the proposal phase. The model then builds a plan from the brief. */
@@ -1293,7 +1353,7 @@ export class OnboardingService {
       "submit_onboarding_plan_proposal",
       raw,
       context,
-      async (input) => {
+      async (input, catalog) => {
         const { record, principal } = await this.open(
           context,
           input.request_id,
@@ -1302,10 +1362,15 @@ export class OnboardingService {
         // that operation has already advanced the revision.
         if (this.replay(record, input.request_id))
           return {
-            state: await this.project(record),
+            state: await this.project(record, catalog),
             replayed: true,
           };
         this.assertRevision(record, input.expected_revision, input.request_id);
+        if (this.sentTwice(record, input.origin))
+          return {
+            state: await this.project(record, catalog),
+            replayed: true,
+          };
         if (!this.options.plans)
           throw fail(
             "PLAN_WRITE_UNAVAILABLE",
@@ -1342,7 +1407,7 @@ export class OnboardingService {
         const quality = planQuality(
           record.session.profile,
           input.sessions,
-          await this.catalog(),
+          await catalog(),
         );
         if (quality?.blocked) {
           const blocks = quality.findings.filter(
@@ -1402,7 +1467,7 @@ export class OnboardingService {
               withStartLoads(
                 input.sessions,
                 current.session.profile,
-                await this.catalog(),
+                await catalog(),
               ),
             ),
             ...(input.custom_exercises?.length
@@ -1438,6 +1503,7 @@ export class OnboardingService {
             },
             mutate: (next) => ({
               ...next,
+              applied: { ...next.applied, [PROPOSED]: next.session.revision },
               session: {
                 ...next.session,
                 plan_draft_reference: {
@@ -1455,8 +1521,32 @@ export class OnboardingService {
             }),
           },
         );
-        return { state: await this.project(stored) };
+        // Own exercises of this proposal are new in the catalog now.
+        return {
+          state: await this.project(
+            stored,
+            input.custom_exercises?.length ? this.catalogReader() : catalog,
+          ),
+        };
       },
+    );
+  }
+
+  /**
+   * True for a second `ai_proposal` right after the first one: it must not
+   * create a second draft. Any other step of the setup in between (changed
+   * answers, a revision, a new request) moves the revision and ends this.
+   * Changes to a stored draft go through update_plan_draft.
+   */
+  private sentTwice(record: OnboardingRecord, origin: string) {
+    const draft = record.session.plan_draft_reference;
+    return (
+      record.session.status === "REVIEWING_PLAN" &&
+      origin === "ai_proposal" &&
+      draft?.origin === "ai_proposal" &&
+      record.applied[PROPOSED] === record.session.revision &&
+      this.clock().getTime() - Date.parse(draft.proposed_at_utc) <
+        DUPLICATE_PROPOSAL_MS
     );
   }
 
@@ -2050,6 +2140,7 @@ export class OnboardingService {
     context: unknown,
     action: (
       input: ReturnType<(typeof OnboardingToolInputs)[K]["parse"]>,
+      catalog: Catalog,
     ) => Promise<{
       state: OnboardingState;
       replayed?: boolean;
@@ -2060,6 +2151,7 @@ export class OnboardingService {
       raw && typeof raw === "object" && "request_id" in raw
         ? String((raw as { request_id: unknown }).request_id)
         : "";
+    const catalog = this.catalogReader();
     try {
       const input = OnboardingToolInputs[operation].parse(raw) as ReturnType<
         (typeof OnboardingToolInputs)[K]["parse"]
@@ -2067,7 +2159,7 @@ export class OnboardingService {
       // Refusals that explain more than the deployment's write lock run first:
       // a finished account learns it is finished, not that writes are locked.
       await precheck?.();
-      const { state, replayed } = await action(input);
+      const { state, replayed } = await action(input, catalog);
       return OnboardingResponseSchema.parse({
         ok: true,
         operation,
@@ -2084,7 +2176,7 @@ export class OnboardingService {
       let state: OnboardingState | null = null;
       try {
         const { record } = await this.open(context);
-        state = await this.project(record);
+        state = await this.project(record, catalog);
       } catch {
         /* no open setup of this caller: nothing to show */
       }
