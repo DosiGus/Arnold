@@ -79,6 +79,8 @@ export function sessionsOf(
         )
         .map((item) => plannedExercise(item, exercises.get(item.exercise_id))),
       removed_exercise_count: items.length - active.length,
+      preferred_weekday: identity.preferred_weekday ?? null,
+      cardio_finisher_min: identity.cardio_finisher_min ?? null,
       persisted: true,
     });
   }

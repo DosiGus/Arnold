@@ -1004,7 +1004,7 @@ describe("migration 010: has_mat (D-07, RDS-016)", () => {
           )
         ).rows[0].v,
     );
-    expect(version).toBe(14);
+    expect(version).toBe(15);
     await expect(db.assertReady()).resolves.toBeUndefined();
     const policy = await asOwner(
       async (c) =>
@@ -1164,7 +1164,7 @@ describe("rollback script 009 → 8 → 9", () => {
     const local = new Database({ url: appUrl.toString() });
     try {
       expect(await migrate(ownerUrl.toString())).toEqual([
-        1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14,
+        1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
       ]);
       await expect(local.assertReady()).resolves.toBeUndefined();
       const old = (await tables()).filter((t) => !MOBILITY_TABLES.includes(t));
@@ -1234,6 +1234,7 @@ describe("rollback script 009 → 8 → 9", () => {
 
       // 010 → 9: the column and only the receipt carrying has_mat go; the
       // profile itself stays.
+      await exec(await readFile("db/rollback/015_down.sql", "utf8"));
       await exec(await readFile("db/rollback/014_down.sql", "utf8"));
       await exec(await readFile("db/rollback/013_down.sql", "utf8"));
       await exec(await readFile("db/rollback/012_down.sql", "utf8"));
@@ -1299,7 +1300,7 @@ describe("rollback script 009 → 8 → 9", () => {
       // 009 on a database with strength and running data changes no row.
       const atEight = await snapshot(dataTables);
       expect(await migrate(ownerUrl.toString())).toEqual([
-        9, 10, 11, 12, 13, 14,
+        9, 10, 11, 12, 13, 14, 15,
       ]);
       expect(await snapshot(dataTables)).toEqual(atEight);
       expect(

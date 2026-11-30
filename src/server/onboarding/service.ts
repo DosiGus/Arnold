@@ -100,6 +100,7 @@ import {
   runSetupState,
   wantsRunning,
   wantsStrength,
+  withSessionDefaults,
   openQuestions,
 } from "./profile.js";
 import {
@@ -1288,10 +1289,14 @@ export class OnboardingService {
               : {}),
             // Weights the chat was not told are Arnold's estimate, so the
             // first training starts with numbers instead of gaps.
-            sessions: withStartLoads(
-              input.sessions,
+            // Cardio with fat loss and the chosen weekdays (OBP-001).
+            sessions: withSessionDefaults(
               current.session.profile,
-              await this.catalog(),
+              withStartLoads(
+                input.sessions,
+                current.session.profile,
+                await this.catalog(),
+              ),
             ),
             ...(input.custom_exercises?.length
               ? { custom_exercises: input.custom_exercises }
@@ -2131,11 +2136,13 @@ function planInsights(
   const training = profile?.training ?? {
     experience: null,
     training_days: undefined,
+    run_placement: undefined,
   };
   const insights = buildPlanInsights({
     sessions: plan.sessions
       .map((session) => ({
         session_id: session.session_id,
+        preferred_weekday: session.preferred_weekday ?? null,
         exercises: session.exercises
           .filter((item) => item.status === "active")
           .map((item) => ({
@@ -2167,6 +2174,7 @@ function planInsights(
     trainingDays: (training.training_days ?? []).map(
       (day) => WEEKDAYS.indexOf(day) + 1,
     ),
+    runPlacement: training.run_placement ?? null,
   });
   const notes = new Map(
     (plan.explanation?.volume_notes ?? []).map((n) => [n.muscle_group, n.note]),

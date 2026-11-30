@@ -255,7 +255,7 @@ describe("rollback script 013 → 12 → 13", () => {
       ).rows.map((r) => r.column_name as string);
     try {
       expect(await migrate(url.toString())).toEqual([
-        1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14,
+        1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
       ]);
       expect(await columns()).toEqual(
         expect.arrayContaining([
@@ -300,6 +300,7 @@ describe("rollback script 013 → 12 → 13", () => {
           ]),
         ],
       );
+      await exec(await readFile("db/rollback/015_down.sql", "utf8"));
       await exec(await readFile("db/rollback/014_down.sql", "utf8"));
       const script = await readFile("db/rollback/013_down.sql", "utf8");
       await exec(script);
@@ -331,7 +332,7 @@ describe("rollback script 013 → 12 → 13", () => {
         ).rows[0].v,
       ).toBe(12);
       await expect(exec(script)).rejects.toThrow(/not applied/);
-      expect(await migrate(url.toString())).toEqual([13, 14]);
+      expect(await migrate(url.toString())).toEqual([13, 14, 15]);
       expect(await columns()).toContain("target_rir");
       expect(await columns()).toContain("lighter");
     } finally {

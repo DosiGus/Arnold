@@ -835,6 +835,8 @@ export type OnboardingProfile = z.infer<typeof OnboardingProfileSchema>;
 export type TrainingSessionInputLike = {
   session_name: string;
   exercises?: readonly unknown[];
+  /** Easy cardio after the session (OBP-001); undefined = not stated. */
+  cardio_finisher_min?: number | null;
 };
 
 /** Training answers a plan by Arnold cannot be built without. */
@@ -1304,6 +1306,23 @@ export const OnboardingBriefSchema = z.strictObject({
         min: positiveInt,
         max: positiveInt,
       }),
+      /** Strength sessions a week (`weekSessionSplit`, OBP-001). */
+      strength_sessions_per_week: positiveInt.optional(),
+      /** Runs a week, with running chosen. */
+      run_sessions_per_week: z.number().int().min(0).optional(),
+      /** How runs share the week; null = not answered yet (ask). */
+      run_placement: z
+        .enum(["split", "combine", "extra"])
+        .nullable()
+        .optional(),
+      /** Cardio minutes after each strength session; null = none. */
+      cardio_finisher_min: z
+        .number()
+        .int()
+        .min(5)
+        .max(30)
+        .nullable()
+        .optional(),
     })
     .nullable(),
   environment: TrainingEnvironmentSchema.nullable(),
