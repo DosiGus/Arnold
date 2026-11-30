@@ -20,7 +20,16 @@ import {
   Animate,
   AnimateLayout,
 } from "@openai/apps-sdk-ui/components/Transition";
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import {
+  EditError,
+  LoadLegend,
+  MissingLoads,
+  ProposalExercises,
+  type OpenPanel,
+  type ProposalEditor,
+} from "./proposal-exercises.js";
+import { usePlanEdit } from "./use-plan-edit.js";
 import {
   GOAL_LABEL,
   GOALS,
@@ -49,7 +58,6 @@ import {
   PLACEMENTS,
   type OnboardingView,
   type Plan,
-  type PlanDay,
   type Profile,
 } from "../demo/model.js";
 import {
@@ -67,8 +75,17 @@ import {
   type AreaId,
   type CardProfile,
   type BuildHint,
+  missingLoadsOf,
+  proposalSessionsOf,
+  type ProposalSession,
+  weekStripOf,
+  weekUnitsOf,
 } from "../model/onboarding.js";
-import { KNOWN_LOAD_MAX_KG } from "../../shared/onboarding-contract.js";
+import {
+  KNOWN_LOAD_MAX_KG,
+  type OnboardingState,
+} from "../../shared/onboarding-contract.js";
+import { morningTextOf, ProposalWeek, WeekGrid } from "./proposal-week.js";
 import { Wheel, WheelGroup, WheelUnit } from "./wheel.js";
 import {
   Choice,
@@ -1070,64 +1087,20 @@ function VolumeChart({ plan }: { plan: Plan }) {
   );
 }
 
-const WEEK = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
-const KIND_SHORT: Record<PlanDay["kind"], string> = {
-  strength: "Kraft",
-  run: "Lauf",
-  mobility: "Mobil",
-  morning: "",
-};
-
 function SampleWeek({ plan }: { plan: Plan }) {
   // Arnold's example week; without it nothing is arranged by the card.
   const days = plan.week;
   if (!days?.some((d) => d.length)) return null;
-  const morning = plan.morningDays
-    ? plan.morningDays.length > 0
-    : plan.days.some((d) => d.kind === "morning");
-  const morningText =
-    !plan.morningDays || plan.morningDays.length === 7
-      ? "+ Morgenroutine täglich"
-      : `+ Morgenroutine ${plan.morningDays.map((d) => WEEK[d - 1]).join(", ")}`;
+  const morningText = morningTextOf(plan);
   return (
     <section className="flex flex-col gap-2 rounded-2xl border border-subtle bg-surface p-3">
       <div className="flex items-baseline justify-between gap-2">
         <h3 className="heading-xs m-0">Beispielwoche</h3>
-        {morning && (
+        {morningText && (
           <span className="text-xs text-secondary">{morningText}</span>
         )}
       </div>
-      <div className="grid grid-cols-[repeat(7,minmax(0,1fr))] gap-1">
-        {days.map((kinds, i) => (
-          <div
-            key={WEEK[i]}
-            className="flex min-w-0 flex-col items-center gap-1"
-          >
-            <span className="text-xs text-secondary">{WEEK[i]}</span>
-            {kinds.length ? (
-              kinds.map((k, n) => (
-                <span
-                  key={n}
-                  className={[
-                    "w-full truncate rounded-md px-0.5 py-1 text-center text-xs leading-none",
-                    k === "strength"
-                      ? "bg-primary-solid text-primary-solid"
-                      : k === "run"
-                        ? "border border-strong"
-                        : "bg-secondary-soft",
-                  ].join(" ")}
-                >
-                  {KIND_SHORT[k]}
-                </span>
-              ))
-            ) : (
-              <span className="w-full rounded-md py-1 text-center text-xs leading-none text-secondary">
-                –
-              </span>
-            )}
-          </div>
-        ))}
-      </div>
+      <WeekGrid days={weekStripOf(days, [], false)} />
     </section>
   );
 }
@@ -1462,14 +1435,25 @@ export function PlanOverview({
   profile,
   onAsk,
   goals,
+  editing,
+  week,
 }: {
   plan: Plan;
   profile?: Profile;
   onAsk?: (sentence: string) => void;
   /** Exercise id → goal line ("Ziel 110 kg × 5"). */
   goals?: Map<string, string>;
+  /** The setup's proposal: strength sessions get editable rows (OBP-006). */
+  editing?: {
+    sessions: Map<string, ProposalSession>;
+    editor: ProposalEditor;
+  };
+  /** Replaces the example week (the proposal lets the days be chosen). */
+  week?: React.ReactNode;
 }) {
   const [openId, setOpenId] = useState<string | null>(null);
+  const [panel, setPanel] = useState<OpenPanel>(null);
+  const missing = editing ? missingLoadsOf(editing.sessions) : 0;
   const goalOf = (exerciseId?: string) =>
     exerciseId ? goals?.get(exerciseId) : undefined;
   const exercises = plan.days.reduce((n, d) => n + d.exercises.length, 0);
@@ -1491,13 +1475,21 @@ export function PlanOverview({
       </div>
 
       <VolumeChart plan={plan} />
-      <SampleWeek plan={plan} />
+      {week ?? <SampleWeek plan={plan} />}
 
       <PlanExplanationRow plan={plan} profile={profile} onAsk={onAsk} />
+
+      {editing && (
+        <>
+          <EditError editor={editing.editor} />
+          <MissingLoads count={missing} editor={editing.editor} />
+        </>
+      )}
 
       <div className="flex flex-col gap-2.5">
         {plan.days.map((d, i) => {
           const open = openId === d.id;
+          const editable = editing?.sessions.get(d.id);
           const first = i === 0 || plan.days[i - 1].kind !== d.kind;
           const n =
             plan.days.slice(0, i).filter((x) => x.kind === d.kind).length + 1;
@@ -1540,7 +1532,20 @@ export function PlanOverview({
                   enter={{ opacity: 1, duration: 200 }}
                   exit={{ opacity: 0, duration: 100 }}
                 >
-                  {open && (
+                  {open && editable && editing && (
+                    <div
+                      key="edit"
+                      className="border-t border-subtle px-4 pb-1"
+                    >
+                      <ProposalExercises
+                        session={editable}
+                        editor={editing.editor}
+                        panel={panel}
+                        setPanel={setPanel}
+                      />
+                    </div>
+                  )}
+                  {open && !editable && (
                     <ul
                       key="list"
                       className="m-0 flex list-none flex-col border-t border-subtle px-4 pb-2"
@@ -1608,12 +1613,15 @@ export function PlanOverview({
           );
         })}
       </div>
+      {editing && editing.sessions.size > 0 && <LoadLegend />}
     </div>
   );
 }
 
 export function PlanStep({
   view,
+  state,
+  reload,
   busy,
   update,
   onConfirm,
@@ -1622,6 +1630,10 @@ export function PlanStep({
   onAsk,
 }: {
   view: OnboardingView;
+  /** The stored setup state: the proposal the rows edit (OBP-006). */
+  state: OnboardingState;
+  /** Reads the stored state again after an edit. */
+  reload: () => Promise<void>;
   busy: string | null;
   /** Stores a goal (de)selection with the other answers. */
   update: (p: Partial<Profile>) => void;
@@ -1631,6 +1643,8 @@ export function PlanStep({
   onAsk?: (sentence: string) => void;
 }) {
   const plan = view.plan!;
+  const editor = usePlanEdit({ state, reload });
+  const sessions = useMemo(() => proposalSessionsOf(state), [state]);
   const strength = view.profile.strength;
   const optOut = view.profile.goalOptOut ?? [];
   const chosen = (key: string) => !optOut.includes(key);
@@ -1682,6 +1696,12 @@ export function PlanStep({
           profile={view.profile}
           onAsk={onAsk}
           goals={goalLines}
+          editing={{ sessions, editor }}
+          week={
+            state.plan && weekUnitsOf(state.plan).length ? (
+              <ProposalWeek state={state} plan={plan} editor={editor} />
+            ) : undefined
+          }
         />
       ) : (
         <Alert
@@ -1697,7 +1717,8 @@ export function PlanStep({
           color="primary"
           size="lg"
           block
-          disabled={!plan.days.length}
+          // An edit in flight changes the revision the confirmation needs.
+          disabled={!plan.days.length || editor.pending}
           loading={busy === "confirm"}
           onClick={onConfirm}
         >
@@ -1711,7 +1732,8 @@ export function PlanStep({
             Angaben ändern
           </Button>
         </div>
-        {strength && (
+        {/* With editable rows the legend above says it. */}
+        {strength && sessions.size === 0 && (
           <p className="m-0 text-center text-sm text-secondary">
             Gewichte mit ≈ sind vorsichtige Schätzungen. Nach dem ersten
             Training zählen deine echten Werte.

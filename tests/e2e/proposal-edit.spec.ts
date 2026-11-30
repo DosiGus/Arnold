@@ -1,0 +1,332 @@
+import AxeBuilder from "@axe-core/playwright";
+import { test, expect, type FrameLocator, type Page } from "@playwright/test";
+import { spawn, type ChildProcess } from "node:child_process";
+import { mkdirSync } from "node:fs";
+import { resolve } from "node:path";
+import { callTool } from "./helpers";
+import { open } from "./host";
+
+/**
+ * The setup's plan proposal, edited in the card (OBP-006): a weight changed
+ * and left open, Arnold's estimate, an exercise swapped, the order changed by
+ * button and by dragging, then "Plan bestätigen". 375 px, light and dark, Axe.
+ * Own card servers (8890 Chromium, 8894 WebKit); the new accounts are +1 and +3.
+ */
+test.use({ viewport: { width: 375, height: 812 } });
+
+const SHOTS = resolve("test-results/proposal-edit");
+mkdirSync(SHOTS, { recursive: true });
+
+let server: ChildProcess;
+let first = 0;
+test.beforeAll(async ({}, info) => {
+  first = info.project.name === "webkit" ? 8894 : 8890;
+  server = spawn(
+    process.execPath,
+    ["--import", "tsx", "tests/fixtures/skybridge-server.ts"],
+    { env: { ...process.env, SKYBRIDGE_PORT: String(first) }, stdio: "ignore" },
+  );
+  await expect
+    .poll(
+      async () =>
+        Promise.all(
+          [1, 3].map((n) =>
+            fetch(`http://127.0.0.1:${first + n}/health`).then(
+              (r) => r.ok,
+              () => false,
+            ),
+          ),
+        ),
+      { timeout: 20_000 },
+    )
+    .toEqual([true, true]);
+});
+test.afterAll(() => {
+  server?.kill();
+});
+
+async function audit(page: Page, app: FrameLocator, name: string) {
+  await page.waitForTimeout(400);
+  await page
+    .locator("iframe")
+    .screenshot({ path: `${SHOTS}/${name}.png`, animations: "disabled" });
+  const axe = await new AxeBuilder({ page })
+    .include(["iframe", "body"])
+    .disableRules(["region", "page-has-heading-one", "landmark-one-main"])
+    .analyze();
+  expect(
+    axe.violations.flatMap((v) =>
+      v.nodes
+        .filter(
+          (n) =>
+            !(
+              v.id === "color-contrast" &&
+              /data-color="success"[^>]*data-variant="soft"/.test(n.html)
+            ),
+        )
+        .map((n) => `${name} ${v.id}: ${n.html} ${n.failureSummary}`),
+    ),
+  ).toEqual([]);
+  expect(
+    await app
+      .locator("html")
+      .evaluate((e) => e.scrollWidth <= e.clientWidth + 1),
+  ).toBe(true);
+}
+
+type State = {
+  plan: {
+    plan_version_id: string;
+    row_revision: number;
+    sessions: {
+      session_name: string;
+      exercises: {
+        plan_item_id: string;
+        exercise_name: string;
+        status: string;
+        target_load_kg: number | null;
+      }[];
+    }[];
+  } | null;
+  session: { status: string };
+};
+
+const state = (page: Page) =>
+  callTool(page, "get_onboarding_state") as Promise<unknown> as Promise<State>;
+
+/** The active exercise names of the upper-body session, in order. */
+const upper = async (page: Page) =>
+  (await state(page))
+    .plan!.sessions.find((s) => s.session_name === "Oberkörper")!
+    .exercises.filter((e) => e.status === "active");
+
+/** A proposal with an estimated, a later open and a bodyweight position. */
+async function propose(page: Page) {
+  const write = async (name: string, args: Record<string, unknown>) => {
+    const res = await callTool(page, name, {
+      request_id: crypto.randomUUID(),
+      ...args,
+    });
+    expect(res, name).toBeDefined();
+    return res;
+  };
+  await write("update_onboarding_profile", {
+    profile: {
+      path: "arnold_plan",
+      training: {
+        modules: { running: false, mobility: false, morning_routine: false },
+        primary_goal: "muscle_gain",
+        days_per_week: 2,
+        session_minutes: 60,
+        places: ["gym"],
+        strength_background: { recent: "regular", years: "1to3" },
+      },
+    },
+  });
+  await write("request_onboarding_plan", {});
+  const ex = (exercise_id: string) => ({
+    exercise_id,
+    target_sets: 3,
+    rep_min: 8,
+    rep_max: 12,
+  });
+  await write("submit_onboarding_plan_proposal", {
+    name: "Ober/Unter",
+    origin: "ai_proposal",
+    sessions: [
+      {
+        session_name: "Oberkörper",
+        exercises: [
+          ex("bench-press"),
+          ex("dumbbell-shoulder-press"),
+          ex("lat-pulldown"),
+          ex("push-up"),
+        ],
+      },
+      { session_name: "Unterkörper", exercises: [ex("deadlift")] },
+    ],
+  });
+  // The lat pulldown without a weight: "Gewicht offen".
+  const s = await state(page);
+  const lat = (await upper(page)).find((e) => e.exercise_name === "Latzug")!;
+  await write("update_plan_draft", {
+    plan_version_id: s.plan!.plan_version_id,
+    expected_row_revision: s.plan!.row_revision,
+    edits: [
+      {
+        type: "update_plan_exercise_targets",
+        plan_item_id: lat.plan_item_id,
+        targets: { target_load_kg: null },
+      },
+    ],
+  });
+}
+
+for (const [theme, account] of [
+  ["light", 1],
+  ["dark", 3],
+] as const)
+  test(`the proposal's exercises are edited in the card (${theme})`, async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await page.emulateMedia({ colorScheme: theme });
+    const base = `http://127.0.0.1:${first + account}`;
+    const query = `?tool=show_arnold_onboarding&theme=${theme}`;
+    await open(page, base, query);
+    await propose(page);
+    const { app, errors } = await open(page, base, query);
+    await app.locator("body").evaluate((body, dark) => {
+      body.style.background = dark ? "#212121" : "#ffffff";
+    }, theme === "dark");
+    await expect(
+      app.getByRole("heading", { name: "Dein Planvorschlag" }),
+    ).toBeVisible();
+
+    // At rest: warm-up, pills, bodyweight, the hint about the open weight.
+    await app.getByRole("button", { name: /Oberkörper/ }).click();
+    const rows = app.getByRole("list", { name: "Übungen" });
+    await expect(rows).toBeVisible();
+    await expect(
+      app.getByText(/^Aufwärmen: 5 Min\. locker, dann Bankdrücken \d+ × /),
+    ).toBeVisible();
+    await expect(
+      rows.getByRole("button", {
+        name: /^≈ [\d,]+ kg, Gewicht für Bankdrücken/,
+      }),
+    ).toBeVisible();
+    await expect(
+      rows.getByRole("button", {
+        name: /^≈ [\d,]+ kg je Hantel, Gewicht für Schulterdrücken/,
+      }),
+    ).toBeVisible();
+    await expect(
+      rows.getByRole("button", {
+        name: "Gewicht offen, Gewicht für Latzug ändern",
+      }),
+    ).toBeVisible();
+    await expect(
+      rows.getByText("Körpergewicht", { exact: true }),
+    ).toBeVisible();
+    await expect(rows.getByText("Langhantel · 3 × 8–12")).toBeVisible();
+    await expect(
+      app.getByText("Bei 1 Übung fehlt noch ein Gewicht."),
+    ).toBeVisible();
+    await expect(
+      app.getByText(
+        "≈ von Arnold geschätzt. Tippe auf ein Gewicht, um es zu ändern.",
+      ),
+    ).toBeVisible();
+    // No ids anywhere.
+    expect(await app.locator("body").innerText()).not.toMatch(
+      /[0-9a-f]{8}-[0-9a-f]{4}-/,
+    );
+    await rows.scrollIntoViewIfNeeded();
+    await audit(page, app, `rest-${theme}`);
+
+    // Weight: the wheel two steps up, then taken over.
+    const before = (await upper(page))[0]!.target_load_kg!;
+    await rows
+      .getByRole("button", { name: /Gewicht für Bankdrücken ändern/ })
+      .click();
+    const wheel = app.getByRole("spinbutton", {
+      name: "Gewicht für Bankdrücken",
+    });
+    await expect(wheel).toBeVisible();
+    await audit(page, app, `weight-editor-${theme}`);
+    await wheel.focus();
+    await wheel.press("ArrowDown");
+    await wheel.press("ArrowDown");
+    await app.getByRole("button", { name: "Übernehmen" }).click();
+    const set = before + 5;
+    await expect(
+      rows.getByRole("button", {
+        name: `${String(set).replace(".", ",")} kg, Gewicht für Bankdrücken ändern`,
+      }),
+    ).toBeVisible();
+    expect((await upper(page))[0]!.target_load_kg).toBe(set);
+
+    // Left open: null, never 0.
+    await rows
+      .getByRole("button", { name: /Gewicht für Schulterdrücken/ })
+      .click();
+    await app.getByRole("button", { name: "Offen lassen" }).click();
+    await expect(
+      rows.getByRole("button", {
+        name: /^Gewicht offen je Hantel, Gewicht für Schulterdrücken/,
+      }),
+    ).toBeVisible();
+    expect((await upper(page))[1]!.target_load_kg).toBeNull();
+    await expect(
+      app.getByText("Bei 2 Übungen fehlt noch ein Gewicht."),
+    ).toBeVisible();
+
+    // Arnold estimates both; the set weight stays.
+    await app.getByRole("button", { name: /Arnold schätzen lassen/ }).click();
+    await expect(app.getByText(/fehlt noch ein Gewicht/)).toHaveCount(0);
+    await expect(
+      rows.getByRole("button", { name: /^≈ [\d,]+ kg, Gewicht für Latzug/ }),
+    ).toBeVisible();
+    expect((await upper(page))[0]!.target_load_kg).toBe(set);
+
+    // Swap the lat pulldown for the first similar exercise.
+    await rows.getByRole("button", { name: "Übung tauschen: Latzug" }).click();
+    await expect(app.getByText("Ähnliche Übungen")).toBeVisible();
+    await expect(rows.locator("li li button").first()).toBeVisible();
+    // A machine or cable exercise: Arnold estimates its weight.
+    const choice = rows
+      .locator("li li button")
+      .filter({ hasText: /Maschine|Kabelzug/ })
+      .first();
+    await expect(choice).toBeVisible();
+    await audit(page, app, `swap-list-${theme}`);
+    const picked = (await choice.locator("span").first().innerText()).trim();
+    await choice.click();
+    await expect(
+      rows.getByRole("button", { name: `Übung tauschen: ${picked}` }),
+    ).toBeVisible();
+    await expect(
+      rows.getByRole("button", {
+        name: new RegExp(`^≈ [\\d,]+ kg.*Gewicht für ${picked}`),
+      }),
+    ).toBeVisible();
+    expect((await upper(page)).map((e) => e.exercise_name)).toContain(picked);
+
+    // Order by button: the bench press one down.
+    await rows.getByRole("button", { name: "Nach unten: Bankdrücken" }).focus();
+    await page.keyboard.press("Enter");
+    await expect
+      .poll(async () => (await upper(page)).map((e) => e.exercise_name)[1])
+      .toBe("Bankdrücken");
+
+    // Order by dragging: the first row to the end.
+    const names = (await upper(page)).map((e) => e.exercise_name);
+    const handle = rows
+      .locator(":scope > li[data-row]")
+      .first()
+      .locator("[data-handle]");
+    const last = rows.locator(":scope > li[data-row]").last();
+    const from = (await handle.boundingBox())!;
+    const to = (await last.boundingBox())!;
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(from.x + from.width / 2, to.y + to.height - 4, {
+      steps: 8,
+    });
+    await expect(rows.locator("[data-marker]")).toHaveCount(1);
+    await page.mouse.up();
+    await expect
+      .poll(async () => (await upper(page)).map((e) => e.exercise_name))
+      .toEqual([...names.slice(1), names[0]]);
+
+    // Confirm with the revision after all these edits; while one is saved
+    // the button waits.
+    const confirm = app.getByRole("button", { name: "Plan bestätigen" });
+    await expect(app.getByText("speichert …")).toHaveCount(0);
+    await expect(confirm).toHaveAttribute("aria-disabled", "false");
+    await confirm.click();
+    await expect(
+      app.getByRole("heading", { name: "Mit der Garmin-Uhr trainieren" }),
+    ).toBeVisible();
+    expect(errors).toEqual([]);
+  });

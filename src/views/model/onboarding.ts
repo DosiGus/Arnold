@@ -20,6 +20,7 @@ import {
   exercisesFor,
   MUSCLE_GROUP_LABEL,
   MUSCLE_GROUPS,
+  starterExercise,
   STARTER_EXERCISES,
   type Equipment,
   type MuscleGroup,
@@ -423,6 +424,8 @@ export type ExerciseGroup = {
   group: MuscleGroup;
   label: string;
   options: ExerciseOption[];
+  /** The choices in this group in words; null without one. */
+  chosen: string | null;
   /** Whether "Mehr anzeigen" has something to add or to take away. */
   expandable: boolean;
 };
@@ -433,8 +436,8 @@ const searchable = (text: string) =>
 /**
  * The strength exercises to choose from, by muscle group: those possible
  * where the user trains (`exercisesFor`, as the plan brief reads it) and
- * those already chosen. A folded group shows its basic lifts and the `kept`
- * ones; a search looks through all of them.
+ * those already chosen. Without "Mehr anzeigen" a group lists its basic lifts
+ * and the `kept` ones; a search looks through all of them.
  */
 export function exerciseGroups(
   p: Pick<
@@ -486,6 +489,13 @@ export function exerciseGroups(
           {
             group,
             label: MUSCLE_GROUP_LABEL[group],
+            chosen: countLine(
+              all.filter((e) => p.likedExercises?.includes(e.exercise_id))
+                .length,
+              all.filter((e) => p.avoidedExercises?.includes(e.exercise_id))
+                .length,
+              " · ",
+            ),
             options: shown.map((e) => ({
               id: e.exercise_id,
               name: e.name_de,
@@ -498,14 +508,40 @@ export function exerciseGroups(
   });
 }
 
-function exercisesSummary(p: CardProfile): string | null {
+function countLine(
+  liked: number,
+  avoided: number,
+  separator: string,
+): string | null {
   const parts = [
-    ...(p.likedExercises?.length ? [`${p.likedExercises.length} mag ich`] : []),
-    ...(p.avoidedExercises?.length
-      ? [`${p.avoidedExercises.length} meide ich`]
-      : []),
+    ...(liked ? [`${liked} mag ich`] : []),
+    ...(avoided ? [`${avoided} meide ich`] : []),
   ];
-  return parts.length ? parts.join(", ") : null;
+  return parts.length ? parts.join(separator) : null;
+}
+
+/** Names shown per list before the rest is only counted. */
+const NAMES_SHOWN = 3;
+
+/** "Mag ich: Bankdrücken, Kniebeugen · Meide ich: Kreuzheben", or null. */
+export function exerciseChoiceLine(
+  p: Pick<CardProfile, "likedExercises" | "avoidedExercises">,
+): string | null {
+  const parts = (
+    [
+      ["Mag ich", p.likedExercises ?? []],
+      ["Meide ich", p.avoidedExercises ?? []],
+    ] as const
+  ).flatMap(([label, ids]) => {
+    if (!ids.length) return [];
+    const names = ids
+      .slice(0, NAMES_SHOWN)
+      .map((id) => starterExercise(id)?.name_de ?? id)
+      .join(", ");
+    const more = ids.length - NAMES_SHOWN;
+    return [`${label}: ${names}${more > 0 ? ` +${more}` : ""}`];
+  });
+  return parts.length ? parts.join(" · ") : null;
 }
 
 /* ----------------------------------------------------------- questions */
@@ -634,7 +670,11 @@ export function areaQuestions(area: AreaId, p: CardProfile): CardQuestion[] {
           id: "exercises",
           title: "Gibt es Übungen, die du magst oder meidest?",
           short: "Übungen",
-          answer: exercisesSummary(p),
+          answer: countLine(
+            p.likedExercises?.length ?? 0,
+            p.avoidedExercises?.length ?? 0,
+            ", ",
+          ),
           optional: true,
         },
       ];
@@ -1108,3 +1148,330 @@ export const awaitsChat = (state: OnboardingState) =>
   (state.session.profile.path === "own_plan" &&
     !state.plan &&
     state.session.status !== "COMPLETED");
+
+/* ------------------------------------------------- editable proposal (OBP-006) */
+
+/** A weight in German notation: 27.5 → "27,5". */
+export const kgNumber = (kg: number) => String(kg).replace(".", ",");
+
+/** What the weight pill of one proposal row shows. */
+export type ProposalLoad =
+  | { kind: "bodyweight"; text: string }
+  | {
+      kind: "estimated" | "set" | "open";
+      kg: number | null;
+      /** "≈ 60 kg", "60 kg", "Gewicht offen". */
+      text: string;
+      /** "je Hantel" for per_implement, else null. */
+      suffix: string | null;
+    };
+
+export type ProposalRow = {
+  /** plan_item_id: for the server, never shown. */
+  id: string;
+  name: string;
+  /** "Langhantel · 3 × 8–10" */
+  detail: string;
+  load: ProposalLoad;
+  basis: string | null;
+};
+
+export type ProposalSession = {
+  sessionId: string;
+  /** "Aufwärmen: 5 Min. locker, dann …"; null without a warm-up. */
+  warmup: string | null;
+  rows: ProposalRow[];
+};
+
+/** "8 × 27,5 kg und 3 × 40 kg" */
+const andList = (parts: string[]) =>
+  parts.length <= 1
+    ? parts.join("")
+    : `${parts.slice(0, -1).join(", ")} und ${parts[parts.length - 1]}`;
+
+/** The warm-up line of a strength session, from Arnold's figures. */
+export function warmupLineOf(
+  w: NonNullable<OnboardingState["proposal"]>["sessions"][number]["warmup"],
+): string {
+  const start = `Aufwärmen: ${w.general_minutes} Min. locker`;
+  if (w.sets.length && w.exercise_name)
+    return `${start}, dann ${w.exercise_name} ${andList(
+      w.sets.map((s) => `${s.reps} × ${kgNumber(s.load_kg)} kg`),
+    )}`;
+  return w.note ? `${start}. ${w.note}` : start;
+}
+
+/** The pill of one position: estimate, set weight, open or bodyweight. */
+export function proposalLoadOf(args: {
+  kg: number | null;
+  canHaveLoad: boolean;
+  estimated: boolean;
+  basis: string | null | undefined;
+}): ProposalLoad {
+  if (!args.canHaveLoad) return { kind: "bodyweight", text: "Körpergewicht" };
+  const suffix = args.basis === "per_implement" ? "je Hantel" : null;
+  if (args.kg === null)
+    return { kind: "open", kg: null, text: "Gewicht offen", suffix };
+  const kg = `${kgNumber(args.kg)} kg`;
+  return args.estimated
+    ? { kind: "estimated", kg: args.kg, text: `≈ ${kg}`, suffix }
+    : { kind: "set", kg: args.kg, text: kg, suffix };
+}
+
+/**
+ * The editable rows of the setup's proposal, per strength session id. The
+ * card shows only what the server sent: weights, estimates and warm-up sets
+ * are Arnold's figures.
+ */
+export function proposalSessionsOf(
+  state: OnboardingState,
+): Map<string, ProposalSession> {
+  const out = new Map<string, ProposalSession>();
+  if (!state.plan) return out;
+  const estimated = new Set(state.load_estimates.map((e) => e.plan_item_id));
+  const details = new Map(
+    (state.proposal?.sessions ?? []).map((s) => [s.session_id, s]),
+  );
+  for (const session of state.plan.sessions) {
+    const items = session.exercises.filter((e) => e.status === "active");
+    if (!items.length) continue;
+    const extra = details.get(session.session_id);
+    const meta = new Map(
+      (extra?.exercises ?? []).map((e) => [e.plan_item_id, e]),
+    );
+    out.set(session.session_id, {
+      sessionId: session.session_id,
+      warmup: extra ? warmupLineOf(extra.warmup) : null,
+      rows: items.map((item) => {
+        const m = meta.get(item.plan_item_id);
+        const scheme = `${item.target_sets ?? "?"} × ${reps(item.rep_min, item.rep_max)}`;
+        return {
+          id: item.plan_item_id,
+          name: item.exercise_name,
+          detail: m?.equipment_label
+            ? `${m.equipment_label} · ${scheme}`
+            : scheme,
+          basis: item.target_load_basis ?? null,
+          load: proposalLoadOf({
+            kg: item.target_load_kg,
+            canHaveLoad:
+              m?.can_have_load ?? item.target_load_basis !== "bodyweight_only",
+            estimated: estimated.has(item.plan_item_id),
+            basis: item.target_load_basis,
+          }),
+        };
+      }),
+    });
+  }
+  return out;
+}
+
+/** Positions that could carry a weight but have none yet. */
+export const missingLoadsOf = (sessions: Map<string, ProposalSession>) =>
+  [...sessions.values()].reduce(
+    (n, s) => n + s.rows.filter((r) => r.load.kind === "open").length,
+    0,
+  );
+
+/** "Bei 1 Übung fehlt …" / "Bei 3 Übungen fehlt …" */
+export const missingLoadsText = (n: number) =>
+  `Bei ${n} ${n === 1 ? "Übung" : "Übungen"} fehlt noch ein Gewicht.`;
+
+/**
+ * The weights the wheel offers: 2,5-kg steps for a total or machine weight,
+ * 1 kg (up to 10) and then 2 kg per dumbbell; around the current weight,
+ * else from the smallest sensible one. The current weight is always in.
+ */
+export function loadWheelOf(
+  kg: number | null,
+  basis: string | null,
+): { values: number[]; value: number } {
+  const values: number[] = [];
+  if (basis === "per_implement") {
+    const lo = kg === null ? 1 : Math.max(1, kg - 20);
+    const hi = kg === null ? 40 : kg + 20;
+    for (let v = 1; v <= hi; v += v < 10 ? 1 : 2) if (v >= lo) values.push(v);
+  } else {
+    const lo =
+      kg === null ? 2.5 : Math.max(2.5, Math.floor((kg - 50) / 2.5) * 2.5);
+    const hi = kg === null ? 120 : kg + 50;
+    for (let v = lo; v <= hi + 1e-9; v += 2.5)
+      values.push(Math.round(v * 10) / 10);
+  }
+  if (kg !== null && !values.includes(kg)) {
+    values.push(kg);
+    values.sort((a, b) => a - b);
+  }
+  return { values, value: kg ?? values[0] };
+}
+
+/** The ids in a new order: the one at `from` moved to `to`. */
+export function movedIds(ids: string[], from: number, to: number): string[] {
+  if (from === to || from < 0 || from >= ids.length) return ids;
+  const next = [...ids];
+  const [id] = next.splice(from, 1);
+  next.splice(Math.max(0, Math.min(next.length, to)), 0, id);
+  return next;
+}
+
+/* ------------------------------------------- week of the plan proposal */
+
+/** A strength or run session of the draft, as the week of the card lists it. */
+export type WeekUnit = {
+  id: string;
+  name: string;
+  kind: "strength" | "run";
+  /** 1 = Monday; null = no fixed day. */
+  day: number | null;
+};
+
+export const WEEKDAY_NAMES = [
+  "Montag",
+  "Dienstag",
+  "Mittwoch",
+  "Donnerstag",
+  "Freitag",
+  "Samstag",
+  "Sonntag",
+] as const;
+
+export const weekUnitsOf = (plan: TrainingPlanVersion): WeekUnit[] => [
+  ...plan.sessions
+    .filter((s) => s.exercises.some((e) => e.status === "active"))
+    .map((s) => ({
+      id: s.session_id,
+      name: s.session_name,
+      kind: "strength" as const,
+      day: s.preferred_weekday ?? null,
+    })),
+  ...(plan.run_sessions ?? [])
+    .filter((r) => r.status === "active")
+    .map((r) => ({
+      id: r.session_id,
+      name: r.session_name,
+      kind: "run" as const,
+      day: r.preferred_weekday,
+    })),
+];
+
+const weekdayEdit = (session_id: string, preferred_weekday: number | null) => ({
+  type: "set_session_weekday" as const,
+  session_id,
+  preferred_weekday,
+});
+
+/**
+ * Moves one session to a day. A session of the same kind already there takes
+ * the old day in exchange; strength and running may share a day.
+ */
+export function moveUnitEdits(units: WeekUnit[], id: string, day: number) {
+  const unit = units.find((u) => u.id === id);
+  if (!unit || unit.day === day) return [];
+  const other = units.find(
+    (u) => u.id !== id && u.kind === unit.kind && u.day === day,
+  );
+  return [
+    weekdayEdit(id, day),
+    ...(other ? [weekdayEdit(other.id, unit.day)] : []),
+  ];
+}
+
+/** "Flexibel": no session keeps a fixed day. */
+export const flexibleEdits = (units: WeekUnit[]) =>
+  units.map((u) => weekdayEdit(u.id, null));
+
+/**
+ * "Feste Tage": every session takes its day from Arnold's example week, in
+ * the order of the sessions. A session the week has no place for takes the
+ * first day without one of its kind.
+ */
+export function fixedEdits(units: WeekUnit[], week: NonNullable<Plan["week"]>) {
+  const open = (kind: WeekUnit["kind"]) =>
+    week.flatMap((kinds, i) =>
+      kinds.filter((k) => k === kind).map(() => i + 1),
+    );
+  const days = { strength: open("strength"), run: open("run") };
+  const used = { strength: new Set<number>(), run: new Set<number>() };
+  return units.map((u) => {
+    const day =
+      days[u.kind].shift() ??
+      [1, 2, 3, 4, 5, 6, 7].find((d) => !used[u.kind].has(d)) ??
+      1;
+    used[u.kind].add(day);
+    return weekdayEdit(u.id, day);
+  });
+}
+
+const SHORT_PREFIX: [RegExp, string][] = [
+  [/^Ganzkörper/, "GK"],
+  [/^Oberkörper/, "OK"],
+  [/^Unterkörper/, "UK"],
+];
+
+/** A session name short enough for one of seven columns. */
+export function shortSessionName(name: string): string {
+  const head = name.split(/\s+[–—:(|-]\s*|:\s*/)[0]!.trim() || name;
+  const match = SHORT_PREFIX.find(([prefix]) => prefix.test(head));
+  if (match) return head.replace(match[0], match[1]);
+  // Sessions are named after their content ("Beinfokus").
+  const word = head.replace(/(.)-?[Ff]okus$/, "$1");
+  // Five letters fit a column at 375 px.
+  return /^\p{L}{6,}$/u.test(word) ? `${word.slice(0, 4)}.` : word;
+}
+
+export type WeekEntry = {
+  kind: "strength" | "run" | "mobility";
+  label: string;
+};
+
+const KIND_WORD = { strength: "Kraft", run: "Lauf", mobility: "Mobil" };
+
+/**
+ * The seven days of the week strip, Monday first. What lies on a day comes
+ * from Arnold's example week; with fixed days a session lends its name.
+ */
+export function weekStripOf(
+  week: NonNullable<Plan["week"]>,
+  units: WeekUnit[],
+  fixed: boolean,
+): WeekEntry[][] {
+  return week.map((kinds, i) => {
+    const here = fixed ? units.filter((u) => u.day === i + 1) : [];
+    return kinds.map((kind) => {
+      const at = here.findIndex((u) => u.kind === kind);
+      const unit = at < 0 ? undefined : here.splice(at, 1)[0];
+      return {
+        kind,
+        // A run's name is long; its column says "Lauf".
+        label:
+          unit && kind === "strength"
+            ? shortSessionName(unit.name)
+            : KIND_WORD[kind],
+      };
+    });
+  });
+}
+
+/** What "Flexibel" means for this plan, in one calm line. */
+export function flexibleSentence(units: WeekUnit[]): string {
+  const strength = units.filter((u) => u.kind === "strength").length;
+  const runs = units.length - strength;
+  const parts = [
+    strength
+      ? `${strength} ${strength === 1 ? "Krafteinheit" : "Krafteinheiten"}`
+      : null,
+    runs ? `${runs} ${runs === 1 ? "Lauf" : "Läufe"}` : null,
+  ].filter(Boolean);
+  return `${parts.join(" und ")} pro Woche, an Tagen deiner Wahl. Arnold schlägt dir jeweils die nächste Einheit vor.`;
+}
+
+/** Minutes the cardio box switches on. */
+export const CARDIO_FINISHER_MIN = 15;
+
+export const hasCardioFinisher = (plan: TrainingPlanVersion) =>
+  plan.sessions.some((s) => (s.cardio_finisher_min ?? null) !== null);
+
+export const cardioEdit = (on: boolean) => ({
+  type: "set_cardio_finisher" as const,
+  cardio_finisher_min: on ? CARDIO_FINISHER_MIN : null,
+});

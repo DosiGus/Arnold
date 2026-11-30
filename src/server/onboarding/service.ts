@@ -118,11 +118,7 @@ import {
   type OnboardingMachineState,
   type TransitionEffect,
 } from "./state-machine.js";
-import {
-  loadEstimates,
-  startLoadFor,
-  withStartLoads,
-} from "./start-loads.js";
+import { loadEstimates, startLoadFor, withStartLoads } from "./start-loads.js";
 import type { DraftStartLoads } from "../plan/service.js";
 import { warmupSets } from "../../analytics/warmup.js";
 import { weightStep } from "../../analytics/progression.js";
@@ -1110,9 +1106,7 @@ export class OnboardingService {
     const input = ExerciseAlternativesInputSchema.parse(raw);
     const { record } = await this.open(context);
     const draft = record.session.plan_draft_reference;
-    const { plan } = draft
-      ? await this.referencedPlan(record)
-      : { plan: null };
+    const { plan } = draft ? await this.referencedPlan(record) : { plan: null };
     if (!draft || !plan || plan.plan_version_id !== draft.plan_version_id)
       throw fail(
         "PLAN_PROPOSAL_REQUIRED",

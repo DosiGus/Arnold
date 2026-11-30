@@ -21,6 +21,7 @@ import {
   cardProfileOf,
   cardViewOf,
   EXERCISE_CHOICES_MAX,
+  exerciseChoiceLine,
   exerciseGroups,
   nextArea,
   patchOf,
@@ -386,6 +387,29 @@ describe("liked and avoided exercises", () => {
     expect(question({ ...strength, avoidedExercises: ["lunge"] }).answer).toBe(
       "1 meide ich",
     );
+  });
+
+  it("names the choices, shortened, and counts them per group", () => {
+    expect(exerciseChoiceLine({})).toBeNull();
+    const p = {
+      likedExercises: ["bench-press", "squat"],
+      avoidedExercises: ["deadlift"],
+    };
+    expect(exerciseChoiceLine(p)).toBe(
+      "Mag ich: Bankdrücken, Kniebeugen · Meide ich: Kreuzheben",
+    );
+    expect(
+      exerciseChoiceLine({
+        likedExercises: ["bench-press", "squat", "deadlift", "push-up", "dips"],
+      }),
+    ).toBe("Mag ich: Bankdrücken, Kniebeugen, Kreuzheben +2");
+    const groups = exerciseGroups({
+      places: ["gym"],
+      likedExercises: ["bench-press", "push-up"],
+      avoidedExercises: ["chest-press-machine"],
+    });
+    expect(groups[0]!.chosen).toBe("2 mag ich · 1 meide ich");
+    expect(groups[1]!.chosen).toBeNull();
   });
 
   it("keeps one choice per exercise and takes it back on a second tap", () => {

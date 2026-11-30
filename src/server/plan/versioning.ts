@@ -1039,7 +1039,13 @@ export function applyEdit(
       const ids = model.sessionItems.get(sessionId) ?? [];
       const row = withStartLoad(
         ctx,
-        itemFrom(ctx, model.plan.plan_version_id, session, spec, ids.length + 1),
+        itemFrom(
+          ctx,
+          model.plan.plan_version_id,
+          session,
+          spec,
+          ids.length + 1,
+        ),
         edit.target_load_kg,
       );
       model.items.set(row.plan_item_id, { original: null, current: row });
