@@ -20,7 +20,17 @@ import {
   Animate,
   AnimateLayout,
 } from "@openai/apps-sdk-ui/components/Transition";
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import type { OnboardingState } from "../../shared/onboarding-contract.js";
+import {
+  EditError,
+  LoadLegend,
+  MissingLoads,
+  ProposalExercises,
+  type OpenPanel,
+  type ProposalEditor,
+} from "./proposal-exercises.js";
+import { usePlanEdit } from "./use-plan-edit.js";
 import {
   GOAL_LABEL,
   GOALS,
@@ -67,6 +77,9 @@ import {
   type AreaId,
   type CardProfile,
   type BuildHint,
+  missingLoadsOf,
+  proposalSessionsOf,
+  type ProposalSession,
 } from "../model/onboarding.js";
 import { KNOWN_LOAD_MAX_KG } from "../../shared/onboarding-contract.js";
 import { Wheel, WheelGroup, WheelUnit } from "./wheel.js";
@@ -1462,14 +1475,22 @@ export function PlanOverview({
   profile,
   onAsk,
   goals,
+  editing,
 }: {
   plan: Plan;
   profile?: Profile;
   onAsk?: (sentence: string) => void;
   /** Exercise id → goal line ("Ziel 110 kg × 5"). */
   goals?: Map<string, string>;
+  /** The setup's proposal: strength sessions get editable rows (OBP-006). */
+  editing?: {
+    sessions: Map<string, ProposalSession>;
+    editor: ProposalEditor;
+  };
 }) {
   const [openId, setOpenId] = useState<string | null>(null);
+  const [panel, setPanel] = useState<OpenPanel>(null);
+  const missing = editing ? missingLoadsOf(editing.sessions) : 0;
   const goalOf = (exerciseId?: string) =>
     exerciseId ? goals?.get(exerciseId) : undefined;
   const exercises = plan.days.reduce((n, d) => n + d.exercises.length, 0);
@@ -1495,9 +1516,17 @@ export function PlanOverview({
 
       <PlanExplanationRow plan={plan} profile={profile} onAsk={onAsk} />
 
+      {editing && (
+        <>
+          <EditError editor={editing.editor} />
+          <MissingLoads count={missing} editor={editing.editor} />
+        </>
+      )}
+
       <div className="flex flex-col gap-2.5">
         {plan.days.map((d, i) => {
           const open = openId === d.id;
+          const editable = editing?.sessions.get(d.id);
           const first = i === 0 || plan.days[i - 1].kind !== d.kind;
           const n =
             plan.days.slice(0, i).filter((x) => x.kind === d.kind).length + 1;
@@ -1540,7 +1569,20 @@ export function PlanOverview({
                   enter={{ opacity: 1, duration: 200 }}
                   exit={{ opacity: 0, duration: 100 }}
                 >
-                  {open && (
+                  {open && editable && editing && (
+                    <div
+                      key="edit"
+                      className="border-t border-subtle px-4 pb-1"
+                    >
+                      <ProposalExercises
+                        session={editable}
+                        editor={editing.editor}
+                        panel={panel}
+                        setPanel={setPanel}
+                      />
+                    </div>
+                  )}
+                  {open && !editable && (
                     <ul
                       key="list"
                       className="m-0 flex list-none flex-col border-t border-subtle px-4 pb-2"
@@ -1608,12 +1650,15 @@ export function PlanOverview({
           );
         })}
       </div>
+      {editing && editing.sessions.size > 0 && <LoadLegend />}
     </div>
   );
 }
 
 export function PlanStep({
   view,
+  state,
+  reload,
   busy,
   update,
   onConfirm,
@@ -1622,6 +1667,10 @@ export function PlanStep({
   onAsk,
 }: {
   view: OnboardingView;
+  /** The stored setup state: the proposal the rows edit (OBP-006). */
+  state: OnboardingState;
+  /** Reads the stored state again after an edit. */
+  reload: () => Promise<void>;
   busy: string | null;
   /** Stores a goal (de)selection with the other answers. */
   update: (p: Partial<Profile>) => void;
@@ -1631,6 +1680,8 @@ export function PlanStep({
   onAsk?: (sentence: string) => void;
 }) {
   const plan = view.plan!;
+  const editor = usePlanEdit({ state, reload });
+  const sessions = useMemo(() => proposalSessionsOf(state), [state]);
   const strength = view.profile.strength;
   const optOut = view.profile.goalOptOut ?? [];
   const chosen = (key: string) => !optOut.includes(key);
@@ -1682,6 +1733,7 @@ export function PlanStep({
           profile={view.profile}
           onAsk={onAsk}
           goals={goalLines}
+          editing={{ sessions, editor }}
         />
       ) : (
         <Alert
@@ -1697,7 +1749,8 @@ export function PlanStep({
           color="primary"
           size="lg"
           block
-          disabled={!plan.days.length}
+          // An edit in flight changes the revision the confirmation needs.
+          disabled={!plan.days.length || editor.pending}
           loading={busy === "confirm"}
           onClick={onConfirm}
         >
@@ -1711,7 +1764,8 @@ export function PlanStep({
             Angaben ändern
           </Button>
         </div>
-        {strength && (
+        {/* With editable rows the legend above says it. */}
+        {strength && sessions.size === 0 && (
           <p className="m-0 text-center text-sm text-secondary">
             Gewichte mit ≈ sind vorsichtige Schätzungen. Nach dem ersten
             Training zählen deine echten Werte.
