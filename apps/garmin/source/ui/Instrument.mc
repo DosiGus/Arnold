@@ -1,5 +1,6 @@
 import Toybox.Graphics;
 import Toybox.Lang;
+import Toybox.Math;
 import Toybox.WatchUi;
 
 // What one "Instrument" screen shows: a task at the top, one value or a pair of values in the middle,
@@ -31,6 +32,16 @@ class InstrumentFace {
     var bottom as String or Null = null;
     var bottomColor as Graphics.ColorType = Graphics.COLOR_LT_GRAY;
 
+    // The cards of the start screen and the end of a workout.
+    var title as String or Null = null;                  // under the first grey top line: "Push A"
+    var titleColor as Graphics.ColorType = Graphics.COLOR_WHITE;
+    var center as String or Null = null;                 // a word in the middle when there is no number: "Zone 2"
+    var centerColor as Graphics.ColorType = Graphics.COLOR_WHITE;
+    var body as Array<String> = [] as Array<String>;     // short white lines in the middle: records, next time
+    var startMark as Boolean = false;                    // a short thick arc at the START button
+    var pages as Number = 0;                             // dots at the left edge: how many cards, which one is shown
+    var page as Number = 0;
+
     var ring as Ring = RING_NONE;
     var segments as Number = 0;       // RING_SEGMENTS: how many, how many are done, how far the current one is (0..1000)
     var done as Number = 0;
@@ -60,6 +71,21 @@ module Instrument {
     const GOAL_TOP_Y as Number = 60;
     const GOAL_TOP_SECOND_Y as Number = 82;
     const GOAL_TOP_ALONE_Y as Number = 72;
+    // The cards: the grey line and the title under it, the middle word, the body lines, the START arc, the page dots.
+    const CARD_TOP_Y as Number = 54;
+    const CARD_TITLE_Y as Number = 82;
+    const CARD_TITLE_WIDTH as Number = 176;
+    const CENTER_Y as Number = 136;
+    const CENTER_WIDTH as Number = 200;
+    const BODY_Y as Number = 146;
+    const BODY_STEP as Number = 22;
+    const BODY_LINES as Number = 4;
+    const BODY_WIDTH as Number = 184;
+    const START_FROM as Number = 40;      // degrees from twelve o'clock: the START button at the upper right
+    const START_LENGTH as Number = 26;
+    const DOT_RADIUS as Number = 110;
+    const DOT_STEP as Number = 8;         // degrees between two dots
+    const DOT_MAX as Number = 9;
 
     var _hero as Graphics.FontType or Null = null;
     var _big as Graphics.FontType or Null = null;
@@ -111,12 +137,20 @@ module Instrument {
             dc.setAntiAlias(true);
         }
         drawRing(dc, face);
+        if (face.startMark) {
+            arc(dc, START_FROM, START_LENGTH, Graphics.COLOR_WHITE, scale(dc, 6));
+        }
+        drawDots(dc, face);
         drawGoal(dc, face);
         drawTop(dc, face);
         if (face.hero != null) {
             drawHero(dc, face);
         } else if (face.left != null && face.right != null) {
             drawPair(dc, face);
+        } else if (face.center != null) {
+            fitted(dc, scale(dc, CENTER_Y), face.center as String, Graphics.FONT_MEDIUM, Graphics.FONT_SMALL, scale(dc, CENTER_WIDTH), face.centerColor);
+        } else if (face.body.size() > 0) {
+            drawBody(dc, face);
         }
         if (face.bottom != null) {
             // Low on the dial the ring is narrow: a line that would touch it steps down to the smaller font.
@@ -160,6 +194,13 @@ module Instrument {
         var cx = dc.getWidth() / 2;
         var font = Graphics.FONT_TINY;
         var goal = face.goal != null;
+        if (face.title != null) {
+            if (face.top.size() > 0) {
+                topLine(dc, face, scale(dc, CARD_TOP_Y), font);
+            }
+            fitted(dc, scale(dc, CARD_TITLE_Y), face.title as String, Graphics.FONT_SMALL, Graphics.FONT_TINY, scale(dc, CARD_TITLE_WIDTH), face.titleColor);
+            return;
+        }
         if (face.top.size() >= 2) {
             text(dc, cx, scale(dc, goal ? GOAL_TOP_Y : 52), font, LABEL, face.top[0]);
             text(dc, cx, scale(dc, goal ? GOAL_TOP_SECOND_Y : 76), font, LABEL, face.top[1]);
@@ -168,7 +209,12 @@ module Instrument {
         if (face.top.size() == 0) {
             return;
         }
-        var y = scale(dc, goal ? GOAL_TOP_ALONE_Y : 68);
+        topLine(dc, face, scale(dc, goal ? GOAL_TOP_ALONE_Y : 68), font);
+    }
+
+    // The first top line, with the state after it when there is one.
+    function topLine(dc as Dc, face as InstrumentFace, y as Number, font as Graphics.FontType) as Void {
+        var cx = dc.getWidth() / 2;
         var status = face.status;
         if (status == null) {
             text(dc, cx, y, font, LABEL, face.top[0]);
@@ -214,13 +260,69 @@ module Instrument {
         text(dc, line + gap + rightWidth / 2, unitY, Graphics.FONT_TINY, LABEL, face.rightUnit);
     }
 
+    // One line in the larger font, or in the smaller one when it does not fit; cut with "..." if it still does not.
+    function fitted(dc as Dc, y as Number, value as String, large as Graphics.FontType, small as Graphics.FontType, width as Number, color as Graphics.ColorType) as Void {
+        var font = fitFont(dc, value, large, small, width);
+        text(dc, dc.getWidth() / 2, y, font, color, PairingLayout.ellipsize(dc, value, font, width));
+    }
+
+    function fitFont(dc as Dc, value as String, large as Graphics.FontType, small as Graphics.FontType, width as Number) as Graphics.FontType {
+        return dc.getTextWidthInPixels(value, large) <= width ? large : small;
+    }
+
+    // The text as `fitted` draws it (tests).
+    function fitText(dc as Dc, value as String, large as Graphics.FontType, small as Graphics.FontType, width as Number) as String {
+        return PairingLayout.ellipsize(dc, value, fitFont(dc, value, large, small, width), width);
+    }
+
+    // The body lines, wrapped to the width of the dial, at most BODY_LINES, centred around BODY_Y.
+    function drawBody(dc as Dc, face as InstrumentFace) as Void {
+        var font = Graphics.FONT_XTINY;
+        var width = scale(dc, BODY_WIDTH);   // clear of the page dots at the left edge
+        var shown = [] as Array<String>;
+        for (var i = 0; i < face.body.size() && shown.size() < BODY_LINES; i++) {
+            var parts = PairingLayout.wrap(dc, face.body[i], font, width);
+            for (var j = 0; j < parts.size() && shown.size() < BODY_LINES; j++) {
+                shown.add(PairingLayout.ellipsize(dc, parts[j], font, width));
+            }
+        }
+        var step = scale(dc, BODY_STEP);
+        var y = scale(dc, BODY_Y) - (shown.size() - 1) * step / 2;
+        for (var k = 0; k < shown.size(); k++) {
+            text(dc, dc.getWidth() / 2, y + k * step, font, Graphics.COLOR_WHITE, shown[k]);
+        }
+    }
+
+    // Which card of several is shown: dots on an arc at the left edge, the current one larger and white.
+    function drawDots(dc as Dc, face as InstrumentFace) as Void {
+        var count = face.pages > DOT_MAX ? DOT_MAX : face.pages;
+        if (count < 2) {
+            return;
+        }
+        var current = face.page >= count ? count - 1 : face.page;
+        var cx = dc.getWidth() / 2;
+        var cy = dc.getHeight() / 2;
+        var radius = scale(dc, DOT_RADIUS);
+        var big = scale(dc, 4);
+        var small = scale(dc, 2) + 1;
+        for (var i = 0; i < count; i++) {
+            // From above nine o'clock downwards; degrees clockwise from twelve o'clock as for the ring.
+            var degrees = 270 + (count - 1) * DOT_STEP / 2 - i * DOT_STEP;
+            var radians = Math.toRadians(degrees);
+            var x = cx + (radius * Math.sin(radians)).toNumber();
+            var y = cy - (radius * Math.cos(radians)).toNumber();
+            dc.setColor(i == current ? Graphics.COLOR_WHITE : TRACK, Graphics.COLOR_TRANSPARENT);
+            dc.fillCircle(x, y, i == current ? big : small);
+        }
+    }
+
     function drawHero(dc as Dc, face as InstrumentFace) as Void {
         var cx = dc.getWidth() / 2;
         var font = heroFont();
         dc.setColor(face.heroColor, Graphics.COLOR_TRANSPARENT);
         dc.drawText(cx, scale(dc, 160) - Graphics.getFontAscent(font), font, face.hero as String, Graphics.TEXT_JUSTIFY_CENTER);
         if (face.sub != null) {
-            text(dc, cx, scale(dc, 181), Graphics.FONT_SMALL, Graphics.COLOR_WHITE, face.sub as String);
+            fitted(dc, scale(dc, 181), face.sub as String, Graphics.FONT_SMALL, Graphics.FONT_TINY, scale(dc, CARD_TITLE_WIDTH), Graphics.COLOR_WHITE);
         }
     }
 
@@ -247,11 +349,11 @@ module Instrument {
             var from = i * 360 / count + gap / 2;
             var length = (i + 1) * 360 / count - i * 360 / count - gap;
             if (i < face.done) {
-                arc(dc, from, length, Graphics.COLOR_WHITE, thick);
+                arc(dc, from, length, face.ringColor, thick);
             } else if (i == face.done) {
-                arc(dc, from, length, Graphics.COLOR_WHITE, thin);
+                arc(dc, from, length, face.ringColor, thin);
                 if (face.part > 0) {
-                    arc(dc, from, length * face.part / 1000, Graphics.COLOR_WHITE, thick);
+                    arc(dc, from, length * face.part / 1000, face.ringColor, thick);
                 }
             } else {
                 arc(dc, from, length, TRACK, thin);

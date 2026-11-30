@@ -11,13 +11,16 @@ module DesignFaces {
     const OK as Number = 0x55FF55;
     const WARN as Number = 0xFFAA00;
 
-    const FACES as Number = 17;   // 0..7 made up, 8..12 real set and rest faces, 13..16 real run page 1; then the line screens (UHR-05)
+    const FACES as Number = 25;   // 0..7 made up, 8..12 real set and rest faces, 13..16 real run page 1, 17..24 start and end cards; then the line screens (UHR-05)
 
     function count() as Number {
         return FACES + DesignLines.count();
     }
 
     function at(index as Number) as InstrumentFace {
+        if (index >= 17) {
+            return CardGalleryFaces.at(index - 17);    // the real start and end cards (version A, 30.11.2026)
+        }
         if (index >= 13) {
             return RunGalleryFaces.at(index - 13);     // UHR-03: the real RunFaces.first on made-up runs
         }
@@ -164,12 +167,12 @@ class DesignGalleryDelegate extends WatchUi.BehaviorDelegate {
     }
 }
 
-// UHR-05: the screens built from lines (preview, summaries, home, pre-start, run end) with made-up values,
+// UHR-05: the screens built from lines (preview, pre-start, run end) with made-up values,
 // using the same fonts and colours as the real screens.
 (:designGallery)
 module DesignLines {
     function count() as Number {
-        return 5;
+        return 3;
     }
 
     function line(text as String, font as Graphics.FontType, color as Graphics.ColorType) as PairingLine {
@@ -179,26 +182,13 @@ module DesignLines {
     function at(dc as Dc, index as Number) as Array<PairingLine> {
         var out = [] as Array<PairingLine>;
         var white = Graphics.COLOR_WHITE;
-        if (index == 0) {          // start screen
-            out.add(line("Plan: vor 5 Min.", Graphics.FONT_XTINY, Instrument.LABEL).skippable());
-            out.add(line("Heute", Graphics.FONT_XTINY, Instrument.LABEL).skippable());
-            out.add(line("> Push · 52 Min.", Graphics.FONT_TINY, white));
-            out.add(line("Freier Lauf", Graphics.FONT_XTINY, Instrument.LABEL).skippable());
-            out.add(line("Zone 2", Graphics.FONT_TINY, Instrument.LABEL));
-            out.add(line("1 Training wartet", Graphics.FONT_XTINY, Instrument.WARN));
-        } else if (index == 1) {   // exercise preview
+        if (index == 0) {          // exercise preview
             out.add(line("Übung 2 von 6", Graphics.FONT_XTINY, Instrument.LABEL));
             out.add(line("Überzüge am Kabelzug", Graphics.FONT_MEDIUM, white));
             out.add(line("4 Sätze · 8 × 62,5 kg", Graphics.FONT_SMALL, white));
             out.add(line("Pause 1:30", Graphics.FONT_XTINY, Instrument.LABEL));
             out.add(line("Heute 65 kg versuchen", Graphics.FONT_XTINY, white));
-        } else if (index == 2) {   // strength summary
-            out.add(line("Training fertig", Graphics.FONT_MEDIUM, white));
-            out.add(line("52 min", Graphics.FONT_SMALL, white));
-            out.add(line("18 von 20 Sätzen", Graphics.FONT_XTINY, Instrument.LABEL));
-            out.add(line("6 Übungen", Graphics.FONT_XTINY, Instrument.LABEL));
-            out.add(line("START: speichern", Graphics.FONT_XTINY, white));
-        } else if (index == 3) {   // pre-start of a run
+        } else if (index == 1) {   // pre-start of a run
             out.add(line("Grundlage", Graphics.FONT_TINY, Instrument.LABEL).skippable());
             out.add(line("Zone 2 Lauf", Graphics.FONT_SMALL, white));
             out.add(line("45 min · 3 Abschnitte", Graphics.FONT_TINY, Instrument.LABEL).skippable());
@@ -397,5 +387,71 @@ module RunGalleryFaces {
         _index = index;
         _target = seconds;
         _ticked = 0;
+    }
+}
+
+// The start and end cards (version A, 30.11.2026), made by the real HomeCards and SummaryScreen from made-up values.
+(:designGallery)
+module CardGalleryFaces {
+    function at(index as Number) as InstrumentFace {
+        var f = new InstrumentFace();
+        f.startMark = true;
+        f.pages = 4;
+        if (index == 0) {
+            HomeCards.training(f, "Push A", 6, 55);
+            f.bottom = Lang.format(HomeScreen.text(Rez.Strings.HomePlanAge), [Lang.format(HomeScreen.text(Rez.Strings.AgeHours), [2])]);
+            f.bottomColor = Instrument.LABEL;
+        } else if (index == 1) {
+            HomeCards.timed(f, HomeCards.today(Rez.Strings.CardRun), new HomeStop(HomeStop.STOP_RUN, "r1", "").with("Zone 2", 30));
+            f.page = 1;
+        } else if (index == 2) {
+            var morning = new HomeStop(HomeStop.STOP_MOBILITY, "m1", "").with("Hüfte und Rücken", 10);
+            HomeCards.timed(f, HomeScreen.text(Rez.Strings.CardMorning), morning);
+        } else if (index == 3) {
+            HomeCards.word(f, HomeScreen.text(Rez.Strings.HomeFreeRun), HomeScreen.text(Rez.Strings.HomeFreeZone2));
+            HomeCards.pendingLine(f, 1);
+            f.page = 3;
+        } else {
+            return end(index - 4);
+        }
+        return f;
+    }
+
+    // 0: finished, 1: sending, 2: sent with records, 3: next time
+    function end(index as Number) as InstrumentFace {
+        var session = finished();
+        if (index == 0) {
+            var done = SummaryScreen.workoutFace(session, TrainingText.text(Rez.Strings.TrFinished));
+            done.bottom = TrainingText.text(Rez.Strings.SumSave);
+            done.bottomColor = Graphics.COLOR_WHITE;
+            done.startMark = true;
+            return done;
+        }
+        if (index == 1) {
+            var saved = SummaryScreen.workoutFace(session, TrainingText.text(Rez.Strings.CardSaved));
+            saved.bottom = TrainingText.text(Rez.Strings.SumSending);
+            saved.bottomColor = Instrument.LABEL;
+            return saved;
+        }
+        var result = {
+            "records" => ["Neuer Rekord: Überzüge 65 kg", "noch 5 kg bis zum Ziel"],
+            "next" => [{ "exercise_id" => "ex_a", "message" => TrainingText.text(Rez.Strings.SumNext) + " 67,5 kg × 8" }]
+        };
+        return SummaryScreen.sentFace(session, result, index - 2);
+    }
+
+    // The made-up day of GalleryRig, three of four sets done, 52 minutes.
+    function finished() as TrainingSession {
+        var clock = new GalleryClock();
+        var session = TrainingSession.start(GalleryRig.day(62500), new Journal(new GalleryStore()), clock, new GallerySignals());
+        session.confirmPreview();
+        for (var i = 0; i < 4 && !session.isFinished(); i++) {
+            session.confirmSet();
+            clock.now += 13 * 60;
+            if (session.state == TrainingSession.STATE_REST) {
+                session.endRest();
+            }
+        }
+        return session;
     }
 }

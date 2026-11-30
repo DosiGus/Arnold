@@ -108,8 +108,15 @@ class RunRig {
         return headers[name];
     }
 
+    // The texts of all cards of the start screen, one after the other.
     function texts(dc as Dc) as String {
-        return PlanScreens.joined(HomeScreen.stopLines(dc, plan.sync, home, new SessionPicker(), plan.pairing.clock.nowSeconds()));
+        var picker = new SessionPicker();
+        var rows = home.stops(plan.sync, picker);
+        var out = "";
+        for (var i = 0; i < rows.size(); i++) {
+            out += HomeCards.joined(HomeCards.face(rows[i], plan.sync, picker, plan.pairing.clock.nowSeconds(), 0)) + "#";
+        }
+        return out;
     }
 }
 
@@ -343,7 +350,7 @@ function startScreenShowsTodaysRunNextToTheTraining(logger as Logger) as Boolean
     var texts = rig.texts(dc);
     logger.debug(dc.getWidth() + " px, text width " + PairingLayout.textWidth(dc) + ": " + texts);
     Test.assert(texts.find("Heute") != null || texts.find("Today") != null);
-    Test.assert(texts.find("Zone 2 · 45") != null);
+    Test.assert(texts.find("45|Zone 2|") != null);                     // the run's card: its minutes big, the name under them
     Test.assert(texts.find("Day d2") != null);                         // the training is there too
     Test.assert(texts.find("Intervalle") == null);                      // tomorrow's run is not "today"
     var rows = rig.home.stops(rig.plan.sync, new SessionPicker());
@@ -354,13 +361,13 @@ function startScreenShowsTodaysRunNextToTheTraining(logger as Logger) as Boolean
     Expect.equal(rows[3].kind, HomeStop.STOP_ZONE2);
     Expect.equal(rig.home.selectedIndex(rows, rig.plan.sync), 2);
     Test.assert(rows[1].labeled && rows[3].labeled && !rows[2].labeled);   // the free rows name themselves: no section header between them
-    Test.assert(texts.find("Free run · Open") != null || texts.find("Freier Lauf · Frei") != null);
-    Test.assert(texts.find("> ") != null);
+    Test.assert(texts.find("Free run|Open|") != null || texts.find("Freier Lauf|Frei|") != null);
+    Expect.equal(HomeCards.selected(rig.plan.sync, rig.home, new SessionPicker(), 0, 0).page, 2);   // the run's card is shown
     // minutes unknown stay unknown, never "0"
     Test.assert(rig.cache.putUpcoming(rig.upcoming([rig.entry("r9", 0, "Langer Lauf", null, 1)] as Array, true), rig.plan.pairing.clock.now, 0));
-    var unknown = PlanScreens.joined(HomeScreen.stopLines(dc, rig.plan.sync, rig.home, new SessionPicker(), 0));
+    var unknown = rig.texts(dc);
     Test.assert(unknown.find("Langer Lauf") != null);
-    Test.assert(unknown.find("Langer Lauf ·") == null);
+    Test.assert(unknown.find("|0|") == null);                           // no "0" minutes
     return true;
 }
 

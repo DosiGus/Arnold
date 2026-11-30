@@ -307,4 +307,18 @@
     <string id="RunUnitKmEst">km (est.)</string>
     <string id="RunEffortRange">Effort $1$–$2$</string>
     <string id="RunTargetShort">Goal $1$</string>
+    <string id="CardStrength">Strength</string>
+    <string id="CardRun">Run</string>
+    <string id="CardMore">More</string>
+    <string id="CardMorning">Morning routine</string>
+    <string id="CardExercises">exercises</string>
+    <string id="CardExerciseOne">exercise</string>
+    <string id="CardMinutes">min</string>
+    <string id="CardSets">sets</string>
+    <string id="CardGo">START: go</string>
+    <string id="CardSaved">Saved</string>
+    <string id="CardSent">Sent</string>
+    <string id="CardNextHint">DOWN: next time</string>
+    <string id="CardDoneHint">START: done</string>
+    <string id="CardWaiting">Waiting for the phone</string>
 </strings>

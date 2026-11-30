@@ -19,6 +19,8 @@ class HomeStop {
     var text as String;    // the row as shown
     var labeled as Boolean; // the row names itself ("Free run · Zone 2"), so it sits under no section header
     var morning as Boolean; // the open morning routine: on top and preselected (MOB-008)
+    var name as String or Null;      // for the card: the name alone ("Zone 2"), without the minutes
+    var minutes as Number or Null;   // planned minutes, null when unknown (never 0)
 
     function initialize(stopKind as Number, runId as String, rowText as String) {
         kind = stopKind;
@@ -26,6 +28,15 @@ class HomeStop {
         text = rowText;
         labeled = false;
         morning = false;
+        name = null;
+        minutes = null;
+    }
+
+    // The same stop with its name and minutes for the card.
+    function with(stopName as String or Null, stopMinutes as Object or Null) as HomeStop {
+        name = stopName;
+        minutes = stopMinutes instanceof Number ? stopMinutes as Number : null;
+        return self;
     }
 
     // Stable name of the stop, so the selection stays on it when the screen refreshes.
@@ -84,7 +95,7 @@ class RunHome {
             out.add(morningRow as HomeStop);
             mobilityRows.remove(morningRow as HomeStop);
         }
-        out.add(new HomeStop(HomeStop.STOP_STRENGTH, "", strengthText(plan, picker)));
+        out.add(new HomeStop(HomeStop.STOP_STRENGTH, "", strengthText(plan, picker)).with(strengthName(plan, picker), strengthMinutes(plan, picker)));
         var runs = sync.cache.todayRuns(_clock.nowSeconds(), _clock.utcOffsetMinutes());
         var free = new HomeStop(HomeStop.STOP_FREE, "", HomeScreen.text(Rez.Strings.HomeFreeOpen));
         var zone2 = new HomeStop(HomeStop.STOP_ZONE2, "", HomeScreen.text(Rez.Strings.HomeFreeZone2));
@@ -98,7 +109,7 @@ class RunHome {
         for (var i = 0; i < runs.size(); i++) {
             var run = runs[i];
             var row = Lang.format(HomeScreen.text(Rez.Strings.HomeRunRow), [withMinutes(run["n"] as String, run["m"] as Object or Null)]);
-            out.add(new HomeStop(HomeStop.STOP_RUN, run["id"] as String, row));
+            out.add(new HomeStop(HomeStop.STOP_RUN, run["id"] as String, row).with(run["n"] as String, run["m"] as Object or Null));
         }
         for (var m = 0; m < mobilityRows.size(); m++) {
             out.add(mobilityRows[m]);
@@ -138,11 +149,11 @@ class RunHome {
             if (!onToday) {
                 more = true;
             } else if (morning == null && (item["k"] as String).equals("m") && MobilityDay.isMorning(now, offset) && !cache.isDone(item, date)) {
-                var row = new HomeStop(HomeStop.STOP_MOBILITY, item["id"] as String, Lang.format(HomeScreen.text(Rez.Strings.HomeMobMorning), [minutesText(item["m"] as Number)]));
+                var row = new HomeStop(HomeStop.STOP_MOBILITY, item["id"] as String, Lang.format(HomeScreen.text(Rez.Strings.HomeMobMorning), [minutesText(item["m"] as Number)])).with(item["n"] as String, item["m"] as Number);
                 row.morning = true;
                 morning = row;
             } else {
-                later.add(new HomeStop(HomeStop.STOP_MOBILITY, item["id"] as String, Lang.format(HomeScreen.text(Rez.Strings.HomeMobRow), [withMinutes(item["n"] as String, item["m"] as Number)])));
+                later.add(new HomeStop(HomeStop.STOP_MOBILITY, item["id"] as String, Lang.format(HomeScreen.text(Rez.Strings.HomeMobRow), [withMinutes(item["n"] as String, item["m"] as Number)])).with(item["n"] as String, item["m"] as Number));
             }
         }
         if (morning != null) {
@@ -220,6 +231,17 @@ class RunHome {
         }
         var day = picker.selectedDay(dir) as Dictionary;
         return Lang.format(HomeScreen.text(Rez.Strings.HomeStrengthRow), [withMinutes(day["n"] as String, day["m"] as Object or Null)]);
+    }
+
+    // The name of the next training day and its minutes; null without a stored plan.
+    hidden function strengthName(plan as PlanSync, picker as SessionPicker) as String or Null {
+        var dir = plan.cache.directory();
+        return dir == null ? null : (picker.selectedDay(dir) as Dictionary)["n"] as String;
+    }
+
+    hidden function strengthMinutes(plan as PlanSync, picker as SessionPicker) as Object or Null {
+        var dir = plan.cache.directory();
+        return dir == null ? null : (picker.selectedDay(dir) as Dictionary)["m"] as Object or Null;
     }
 
     // "Zone 2 · 45 min"; unknown minutes are left out, not shown as 0.

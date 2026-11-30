@@ -51,6 +51,16 @@ class TrainingView extends WatchUi.View {
             Instrument.draw(dc, TrainingScreen.face(_session, LiveHeart.current(), TrainingPages.current(_session)));
             return;
         }
+        if (_session.isFinished()) {
+            // The end as cards: UP and DOWN turn them (TrainingDelegate), held below the last one.
+            var face = SummaryScreen.face(_session, _sender, SummaryScroll.first);
+            if (face != null) {
+                var last = SummaryScreen.pageCount(_session, _sender) - 1;
+                SummaryScroll.first = SummaryScroll.first > last ? last : SummaryScroll.first;
+                Instrument.draw(dc, face as InstrumentFace);
+                return;
+            }
+        }
         var lines = TrainingScreen.lines(dc, _session, LiveHeart.current(), _sender);
         if (_session.isFinished()) {
             // The summary can be longer than the display: UP and DOWN scroll it (TrainingDelegate).
