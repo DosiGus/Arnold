@@ -718,7 +718,9 @@ describe("rollback script 008 → 7 → 8", () => {
         0,
       );
       await expect(exec(script)).rejects.toThrow(/not applied/);
-      expect(await migrate(url.toString())).toEqual([8, 9, 10, 11, 12, 13, 14, 15]);
+      expect(await migrate(url.toString())).toEqual([
+        8, 9, 10, 11, 12, 13, 14, 15,
+      ]);
       expect(await hasTable("health_daily_raw")).toBe(true);
     } finally {
       await asOwner((c) => c.query(`drop database ${name} with (force)`));
