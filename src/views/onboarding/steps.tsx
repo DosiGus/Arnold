@@ -1,4 +1,5 @@
 import { Alert } from "@openai/apps-sdk-ui/components/Alert";
+import { localToday } from "./local-today.js";
 import { Badge } from "@openai/apps-sdk-ui/components/Badge";
 import { Checkbox } from "@openai/apps-sdk-ui/components/Checkbox";
 import { Button } from "@openai/apps-sdk-ui/components/Button";
@@ -7,6 +8,7 @@ import {
   CheckCircleFilled,
   ChevronDown,
   Dumbbell,
+  Flag,
   Mic,
 } from "@openai/apps-sdk-ui/components/Icon";
 import { Input } from "@openai/apps-sdk-ui/components/Input";
@@ -42,6 +44,7 @@ import {
   PULL_UP_REPS_MAX,
   RUN_REF_DISTANCES,
   RUN_REF_WHEN,
+  type CardGoal,
   type LiftFigure,
   type RunRefWhen,
   PLACEMENTS,
@@ -172,12 +175,6 @@ function Stand({
 }
 
 /* ------------------------------------------------- Aktuelle Leistung */
-
-/** Today on the user's own calendar (the card's device). */
-function localToday(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
 
 const kgOf = (text: string) => {
   const t = text.trim().replace(",", ".");
@@ -1398,16 +1395,63 @@ function PlanExplanationRow({
   );
 }
 
+/** The goals Arnold suggests; the kept ones are created on finishing. */
+function GoalsProposal({
+  goals,
+  chosen,
+  onToggle,
+}: {
+  goals: CardGoal[];
+  chosen: (key: string) => boolean;
+  onToggle: (key: string) => void;
+}) {
+  if (!goals.length) return null;
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex flex-col gap-0.5">
+        <h3 className="heading-xs m-0">Deine Ziele</h3>
+        <p className="m-0 text-sm text-secondary">
+          Aus deiner aktuellen Leistung, ehrgeizig gesetzt. Arnold legt sie an,
+          wenn du den Plan bestätigst. Abwählen mit einem Tipp.
+        </p>
+      </div>
+      <div className="flex flex-col rounded-2xl border border-subtle bg-surface px-4">
+        {goals.map((g) => (
+          <div
+            key={g.key}
+            className="flex items-center justify-between gap-3 border-b border-subtle py-3 last:border-b-0"
+          >
+            <Checkbox
+              checked={chosen(g.key)}
+              onCheckedChange={() => onToggle(g.key)}
+              label={g.label}
+            />
+            <span className="shrink-0 text-sm tabular-nums">
+              <span className="text-secondary">{g.from} → </span>
+              <span className="font-medium">{g.to}</span>
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function PlanOverview({
   plan,
   profile,
   onAsk,
+  goals,
 }: {
   plan: Plan;
   profile?: Profile;
   onAsk?: (sentence: string) => void;
+  /** Exercise id → goal line ("Ziel 110 kg × 5"). */
+  goals?: Map<string, string>;
 }) {
   const [openId, setOpenId] = useState<string | null>(null);
+  const goalOf = (exerciseId?: string) =>
+    exerciseId ? goals?.get(exerciseId) : undefined;
   const exercises = plan.days.reduce((n, d) => n + d.exercises.length, 0);
   // Split and exercise count describe strength sessions.
   const strength = plan.days.some((d) => d.kind === "strength");
@@ -1489,7 +1533,20 @@ export function PlanOverview({
                             {n + 1}
                           </span>
                           <span className="flex min-w-0 flex-1 flex-col gap-1">
-                            <span>{e.name}</span>
+                            <span className="flex items-center gap-1.5">
+                              {goalOf(e.exerciseId) && (
+                                <Flag
+                                  className="size-4 shrink-0 text-success"
+                                  aria-label="Zielübung"
+                                />
+                              )}
+                              {e.name}
+                            </span>
+                            {goalOf(e.exerciseId) && (
+                              <span className="text-xs text-success">
+                                {goalOf(e.exerciseId)}
+                              </span>
+                            )}
                             <span>
                               <Badge
                                 color="secondary"
@@ -1537,6 +1594,7 @@ export function PlanOverview({
 export function PlanStep({
   view,
   busy,
+  update,
   onConfirm,
   onRebuild,
   onBack,
@@ -1544,6 +1602,8 @@ export function PlanStep({
 }: {
   view: OnboardingView;
   busy: string | null;
+  /** Stores a goal (de)selection with the other answers. */
+  update: (p: Partial<Profile>) => void;
   onConfirm: () => void;
   onRebuild: () => void;
   onBack: () => void;
@@ -1551,6 +1611,13 @@ export function PlanStep({
 }) {
   const plan = view.plan!;
   const strength = view.profile.strength;
+  const optOut = view.profile.goalOptOut ?? [];
+  const chosen = (key: string) => !optOut.includes(key);
+  const goalLines = new Map(
+    view.goals
+      .filter((g) => g.exerciseId && chosen(g.key))
+      .map((g) => [g.exerciseId!, `Ziel ${g.to}`]),
+  );
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-col gap-3">
@@ -1576,8 +1643,25 @@ export function PlanStep({
       </div>
 
       {/* Without strength the proposal starts empty; ChatGPT fills it. */}
+      <GoalsProposal
+        goals={view.goals}
+        chosen={chosen}
+        onToggle={(key) =>
+          update({
+            goalOptOut: chosen(key)
+              ? [...optOut, key]
+              : optOut.filter((k) => k !== key),
+          })
+        }
+      />
+
       {plan.days.length ? (
-        <PlanOverview plan={plan} profile={view.profile} onAsk={onAsk} />
+        <PlanOverview
+          plan={plan}
+          profile={view.profile}
+          onAsk={onAsk}
+          goals={goalLines}
+        />
       ) : (
         <Alert
           color="info"

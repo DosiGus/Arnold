@@ -111,6 +111,8 @@ export type Profile = {
   pullUp?: LiftFigure;
   /** A recent run time; the date stands for the chosen "wann" bucket. */
   runRef?: { distance_m: number; time_s: number; date: string };
+  /** Keys of suggested goals the user deselected. */
+  goalOptOut?: string[];
 };
 
 /** A weight and its clean repetitions, as the card asks it. */
@@ -153,6 +155,8 @@ export type RunRefWhen = (typeof RUN_REF_WHEN)[number]["value"];
 
 export type PlanExercise = {
   id: string;
+  /** Catalog id (strength), to mark a goal's exercise. */
+  exerciseId?: string;
   name: string;
   /** null = unknown, shown as "?". Never 0. */
   sets: number | null;
@@ -232,6 +236,19 @@ export type OnboardingView = {
   plan: Plan | null;
   confirmed: boolean;
   wearable: Wearable;
+  /** Goals Arnold suggests for the proposed plan (empty without figures). */
+  goals: CardGoal[];
+};
+
+/** A suggested goal as the plan proposal shows it. */
+export type CardGoal = {
+  key: string;
+  label: string;
+  /** "100 kg", "8 Wdh.", "52:30" */
+  from: string;
+  to: string;
+  /** The exercise it belongs to; absent for a run goal. */
+  exerciseId?: string;
 };
 
 export const GOAL_LABEL: Record<Goal, string> = {
@@ -394,5 +411,6 @@ export function viewOf(s: Snapshot): OnboardingView {
     plan: s.plan,
     confirmed: s.confirmed,
     wearable: s.wearable,
+    goals: [],
   };
 }

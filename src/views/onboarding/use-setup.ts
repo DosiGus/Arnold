@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { localToday } from "./local-today.js";
 import {
   OnboardingResponseSchema,
   OnboardingStateSchema,
@@ -187,7 +188,7 @@ export function useSetup(
   }, [building, waiting, another, read, accept]);
 
   const view = useMemo(() => {
-    const v = cardViewOf(state, wearable);
+    const v = cardViewOf(state, wearable, localToday());
     // Taps not stored yet are shown at once; the server's answer replaces them.
     const profile = Object.keys(local).length
       ? { ...cardProfileOf(state.session.profile), ...local }

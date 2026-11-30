@@ -31,6 +31,12 @@
  * Onboarding state lives in its own repository, never in the six Arnold tables
  * (`CONFIG.onboarding_storage = BACKEND_ONLY`).
  */
+import type { SuggestedGoal } from "../../analytics/goal-suggestions.js";
+import {
+  chosenSetupGoals,
+  suggestionsForSetup,
+} from "../../shared/setup-goals.js";
+import { SETUP_TIME_ZONE } from "../workout/start-weight.js";
 import { recoveryFor } from "../../shared/write-recovery.js";
 import type {
   ArnoldDataset,
@@ -190,6 +196,15 @@ export interface OnboardingServiceOptions {
     context: unknown,
     /** The mat answer of the setup (D-07); absent when not given. */
     hasMat?: boolean,
+  ) => Promise<void>;
+  /**
+   * Creates the goals the user kept on the plan proposal once the setup is
+   * finished. Absent where a deployment keeps no training data.
+   */
+  recordSetupGoals?: (
+    goals: readonly SuggestedGoal[],
+    onboardingSessionId: string,
+    context: unknown,
   ) => Promise<void>;
   clock?: () => Date;
   id?: () => string;
@@ -1706,6 +1721,11 @@ export class OnboardingService {
       // answers silently would leave a plan with runs and no run profile.
       await this.applyRunProfile(done.session, context);
       await this.applyMobilityProfile(done.session, context);
+      await this.applySetupGoals(
+        done.session,
+        confirmed.plan_version_id,
+        context,
+      );
       const weight = done.session.profile.person.body_weight_kg;
       if (weight !== undefined && this.options.recordStartWeight)
         // A convenience on top of a finished setup: the setup is stored and
@@ -1720,6 +1740,40 @@ export class OnboardingService {
           .catch(() => undefined);
       return { state: await this.project(done) };
     });
+  }
+
+  /**
+   * Creates the suggested goals the user kept. Like the start weight a
+   * convenience on top of a finished setup: a refusal leaves the setup
+   * finished. The request ids make a repeated finish create each at most once.
+   */
+  private async applySetupGoals(
+    session: OnboardingRecord["session"],
+    planVersionId: string,
+    context: unknown,
+  ) {
+    if (!this.options.recordSetupGoals) return;
+    const stored = await this.options.plans
+      ?.getPlan({ plan_version_id: planVersionId })
+      .catch(() => null);
+    if (!stored) return;
+    const exerciseIds = stored.plan.sessions.flatMap((s) =>
+      s.exercises
+        .filter((e) => e.status === "active")
+        .map((e) => e.exercise_id),
+    );
+    const training = session.profile.training;
+    const today = new Intl.DateTimeFormat("en-CA", {
+      timeZone: SETUP_TIME_ZONE,
+    }).format(this.clock());
+    const goals = chosenSetupGoals(
+      suggestionsForSetup(training, exerciseIds, today),
+      training,
+    );
+    if (!goals.length) return;
+    await this.options
+      .recordSetupGoals(goals, session.onboarding_session_id, context)
+      .catch(() => undefined);
   }
 
   /**

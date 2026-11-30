@@ -18,6 +18,7 @@ describe("analytics engine boundaries", () => {
       "alternatives.ts",
       "dashboard.ts",
       "eligibility.ts",
+      "goal-suggestions.ts",
       "goals.ts",
       "health-daily.ts",
       "health-summary.ts",

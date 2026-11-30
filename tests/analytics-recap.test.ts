@@ -9,7 +9,7 @@ import { demoHistoryDataset } from "../src/server/plan/demo-history";
 import { proposeActivePlan } from "../src/server/workout/proposal";
 import { emptyTrackerDataset } from "./fixtures/arnold-dashboard";
 
-const TODAY = "2026-11-03";
+const TODAY = "2026-11-04";
 const dataset = demoHistoryDataset(TODAY);
 const view = buildDashboardView(
   dataset,

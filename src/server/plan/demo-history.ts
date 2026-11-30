@@ -70,7 +70,10 @@ export function demoHistoryDataset(
     const step = WEEKS - 1 - w; // 0 = oldest week
     for (const [session, offset] of Object.entries(DAY_OF_SESSION)) {
       const date = addDays(week, offset);
-      if (date > today) continue;
+      // Up to yesterday: a session already logged today would make the
+      // card's "save today's training" collide on Mondays, Tuesdays and
+      // Thursdays (found 30.11.2026, a Monday).
+      if (date >= today) continue;
       // One missed session early on, so the streak starts after it.
       if (step === 1 && session === "pfx-s-pull") continue;
       const sessionItems = items

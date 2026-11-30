@@ -7,6 +7,7 @@
  * counts or derives a figure itself; unknown stays unknown (a missing weight
  * is "Gewicht offen", a missing set count "?").
  */
+import { suggestionsForSetup } from "../../shared/setup-goals.js";
 import { addDays, daysBetween } from "../../analytics/period.js";
 import { RUN_TYPE_NAMES } from "../../analytics/running/catalog.js";
 import {
@@ -35,6 +36,7 @@ import {
   CARD_LIFTS,
   GOALS,
   RUN_REF_WHEN,
+  type CardGoal,
   type CardLift,
   type Goal,
   type LiftFigure,
@@ -125,6 +127,7 @@ export function cardProfileOf(p: OnboardingProfile): Profile {
     ...(t.known_pull_up
       ? { pullUp: { kg: t.known_pull_up.added_kg, reps: t.known_pull_up.reps } }
       : {}),
+    ...(t.goal_opt_out?.length ? { goalOptOut: t.goal_opt_out } : {}),
     ...(t.run?.reference
       ? {
           runRef: {
@@ -277,6 +280,10 @@ export function patchOf(
       if (figure) loads[lift] = figure;
     training.known_loads = Object.keys(loads).length ? loads : null;
   }
+  if (has(change, "goalOptOut"))
+    training.goal_opt_out = change.goalOptOut?.length
+      ? change.goalOptOut
+      : null;
   if (has(change, "pullUp"))
     training.known_pull_up = change.pullUp
       ? { added_kg: change.pullUp.kg, reps: change.pullUp.reps }
@@ -390,6 +397,7 @@ export function cardPlanFrom(
         const kg = item.target_load_kg;
         return {
           id: item.plan_item_id,
+          exerciseId: item.exercise_id,
           name: item.exercise_name,
           sets: item.target_sets,
           reps: reps(item.rep_min, item.rep_max),
@@ -520,7 +528,10 @@ export function phaseOf(state: OnboardingState, wearable: Wearable): Phase {
 export function cardViewOf(
   state: OnboardingState,
   wearable: Wearable,
+  /** The user's local day; without it no goals are suggested. */
+  today?: string,
 ): OnboardingView {
+  const plan = cardPlanOf(state);
   return {
     phase: phaseOf(state, wearable),
     profile: cardProfileOf(state.session.profile),
@@ -528,13 +539,67 @@ export function cardViewOf(
     answered: state.progress.answered_required,
     total: state.progress.total_required,
     canCreatePlan: state.progress.can_request_plan,
-    plan: cardPlanOf(state),
+    plan,
+    goals: today ? cardGoalsOf(state, plan, today) : [],
     confirmed:
       state.session.status === "PLAN_CONFIRMED" ||
       state.session.status === "READY_TO_FINISH" ||
       state.session.status === "COMPLETED",
     wearable,
   };
+}
+
+const GOAL_LABEL_OF: Record<string, string> = {
+  squat: "Kniebeuge",
+  deadlift: "Kreuzheben",
+  "bench-press": "Bankdrücken",
+  "overhead-press": "Schulterdrücken",
+  "pull-up": "Klimmzug",
+};
+const RUN_DISTANCE_LABEL: Record<number, string> = {
+  5000: "5 km",
+  10000: "10 km",
+  21097: "Halbmarathon",
+};
+const kgText = (kg: number) => `${String(kg).replace(".", ",")} kg`;
+
+/** The suggested goals for the proposed plan, in words. */
+export function cardGoalsOf(
+  state: OnboardingState,
+  plan: Plan | null,
+  today: string,
+): CardGoal[] {
+  if (!plan) return [];
+  const ids = plan.days.flatMap((d) =>
+    d.exercises.flatMap((e) => (e.exerciseId ? [e.exerciseId] : [])),
+  );
+  return suggestionsForSetup(state.session.profile.training, ids, today).map(
+    (g) =>
+      g.kind === "exercise_load"
+        ? {
+            key: g.key,
+            label: GOAL_LABEL_OF[g.exercise_id!] ?? g.exercise_id!,
+            from: kgText(g.from),
+            to: kgText(g.target_value),
+            exerciseId: g.exercise_id!,
+          }
+        : g.kind === "exercise_reps"
+          ? {
+              key: g.key,
+              label: GOAL_LABEL_OF[g.exercise_id!] ?? g.exercise_id!,
+              from: `${g.from} Wdh.`,
+              to: `${g.target_value} Wdh.`,
+              exerciseId: g.exercise_id!,
+            }
+          : {
+              key: g.key,
+              label:
+                RUN_DISTANCE_LABEL[g.run_distance_m!] ??
+                `${g.run_distance_m! / 1000} km`,
+              from: formatRunTime(g.from),
+              to: formatRunTime(g.target_value),
+            },
+  );
 }
 
 /** True while ChatGPT is building the plan the card asked for. */

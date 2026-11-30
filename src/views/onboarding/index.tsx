@@ -227,6 +227,7 @@ function Flow({ initial }: { initial: OnboardingState }) {
               <PlanStep
                 view={view}
                 busy={s.busy}
+                update={s.update}
                 onConfirm={() => void s.confirmPlan()}
                 onRebuild={() => void s.createPlan()}
                 onBack={() => setEditing(true)}
