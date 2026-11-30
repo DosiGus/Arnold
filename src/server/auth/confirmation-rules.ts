@@ -174,6 +174,7 @@ export const CONFIRMATION_RULES: Readonly<Record<string, ConfirmationEntry>> = {
   start_arnold_onboarding: setup,
   get_onboarding_state: read,
   get_plan_card: read,
+  get_exercise_alternatives: read,
   get_health_data: read,
   update_onboarding_profile: setup,
   get_onboarding_brief: read,

@@ -60,6 +60,20 @@ function estimateFor(
   });
 }
 
+/**
+ * Arnold's start weight for one position (the "normal" level), or null when
+ * Arnold has none: bodyweight, optional added weight, an exercise without a
+ * table, or a position weighed differently from its exercise. Used by the plan
+ * service when the setup's draft is edited (OBP-005).
+ */
+export function startLoadFor(
+  profile: OnboardingProfile,
+  exercise: ArnoldExercise | undefined,
+  targets: Targets,
+): number | null {
+  return estimateFor(profile, exercise, targets, "normal");
+}
+
 /** The proposal's sessions with every missing, estimable weight filled in. */
 export function withStartLoads(
   sessions: readonly TrainingSessionInput[],
@@ -82,7 +96,11 @@ export function withStartLoads(
   }));
 }
 
-/** The three levels of the "Startgewichte" switch, per draft position. */
+/**
+ * The three levels of the "Startgewichte" switch, per draft position whose
+ * stored weight is one of them, i.e. still Arnold's estimate. A weight the
+ * user set to something else, or cleared, has no entry (OBP-005).
+ */
 export function loadEstimates(
   plan: TrainingPlanVersion | null,
   profile: OnboardingProfile,
@@ -98,7 +116,12 @@ export function loadEstimates(
       const lighter = at("lighter");
       const normal = at("normal");
       const heavier = at("heavier");
-      return lighter !== null && normal !== null && heavier !== null
+      const stored = item.target_load_kg;
+      return lighter !== null &&
+        normal !== null &&
+        heavier !== null &&
+        stored !== null &&
+        [lighter, normal, heavier].includes(stored)
         ? [{ plan_item_id: item.plan_item_id, lighter, normal, heavier }]
         : [];
     }),

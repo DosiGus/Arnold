@@ -59,6 +59,8 @@ import {
   type HandoffStatus,
   type PlanCard,
   type PlanInsights,
+  type PlanProposalDetails,
+  type ProposalWarmup,
   type OnboardingErrorCode,
   type OnboardingHandoff,
   type OnboardingProfile,
@@ -116,11 +118,28 @@ import {
   type OnboardingMachineState,
   type TransitionEffect,
 } from "./state-machine.js";
-import { loadEstimates, withStartLoads } from "./start-loads.js";
+import {
+  loadEstimates,
+  startLoadFor,
+  withStartLoads,
+} from "./start-loads.js";
+import type { DraftStartLoads } from "../plan/service.js";
+import { warmupSets } from "../../analytics/warmup.js";
+import { weightStep } from "../../analytics/progression.js";
+import { similarExercises } from "../../shared/exercise-alternatives.js";
+import {
+  ExerciseAlternativesInputSchema,
+  ExerciseAlternativesSchema,
+  type ExerciseAlternatives,
+} from "../../shared/exercise-alternatives-contract.js";
+import { wantsFatLoss } from "../../shared/onboarding-profile.js";
 import {
   MUSCLE_GROUPS,
   MUSCLE_GROUP_LABEL,
   MUSCLE_GROUP_OF,
+  STARTER_EXERCISES,
+  exercisesFor,
+  starterExercise,
 } from "../../shared/exercise-starter-catalog.js";
 import {
   checkPlanQuality,
@@ -282,6 +301,35 @@ export class OnboardingService {
 
   constructor(private options: OnboardingServiceOptions) {
     this.mode = options.access.mode;
+    // Edits of the setup's draft fill unknown weights with the estimate
+    // (OBP-005); the plan service asks, the profile stays here.
+    options.plans?.useDraftStartLoads((context) =>
+      this.draftStartLoads(context),
+    );
+  }
+
+  /**
+   * The start weights for the draft of the caller's open setup, or null when
+   * there is no open setup with a draft. The identity comes from the context
+   * (token), never from an argument; a failing identity throws.
+   */
+  private async draftStartLoads(
+    context: unknown,
+  ): Promise<DraftStartLoads | null> {
+    const principal = await this.establish(context);
+    const record = await this.options.repository.findLatestByOwner(
+      principal.subject,
+    );
+    if (!record || !this.resumable(record)) return null;
+    if (record.session.status === "COMPLETED") return null;
+    await this.options.access.authorize(record, context);
+    const draft = record.session.plan_draft_reference;
+    if (!draft) return null;
+    const profile = record.session.profile;
+    return {
+      plan_version_id: draft.plan_version_id,
+      estimate: (item, exercise) => startLoadFor(profile, exercise, item),
+    };
   }
 
   private now() {
@@ -736,6 +784,9 @@ export class OnboardingService {
       plan_insights: plan
         ? planInsights(plan, session.profile, await this.catalog())
         : null,
+      proposal: plan
+        ? proposalDetails(plan, session.profile, await this.catalog())
+        : null,
       mode: this.mode,
       setup_finish_available: this.options.setupFinishAvailable ?? false,
       can_write_plan: Boolean(this.options.plans),
@@ -1007,6 +1058,62 @@ export class OnboardingService {
       plan_insights: planInsights(plan, profile, catalog),
       load_estimates: profile ? loadEstimates(plan, profile, catalog) : [],
       profile,
+    });
+  }
+
+  /**
+   * What the proposal card offers to swap one exercise of the setup's draft
+   * for (OBP-005): up to six similar catalog exercises that fit where the
+   * user trains, without the other exercises of the session and without the
+   * avoided ones. A read.
+   */
+  async exerciseAlternatives(
+    raw: unknown,
+    context?: unknown,
+  ): Promise<ExerciseAlternatives> {
+    const input = ExerciseAlternativesInputSchema.parse(raw);
+    const { record } = await this.open(context);
+    const draft = record.session.plan_draft_reference;
+    const { plan } = draft
+      ? await this.referencedPlan(record)
+      : { plan: null };
+    if (!draft || !plan || plan.plan_version_id !== draft.plan_version_id)
+      throw fail(
+        "PLAN_PROPOSAL_REQUIRED",
+        "Für diese Einrichtung liegt kein Planentwurf vor.",
+      );
+    const session = plan.sessions.find((s) =>
+      s.exercises.some(
+        (e) => e.plan_item_id === input.plan_item_id && e.status === "active",
+      ),
+    );
+    if (!session)
+      throw fail(
+        "VALIDATION_ERROR",
+        "Diese Übung gehört nicht zum Planentwurf der Einrichtung.",
+      );
+    const item = session.exercises.find(
+      (e) => e.plan_item_id === input.plan_item_id,
+    )!;
+    const training = record.session.profile.training;
+    const possible = new Set(
+      exercisesFor(training.environment, training.equipment ?? []).map(
+        (e) => e.exercise_id,
+      ),
+    );
+    const exclude = [
+      ...session.exercises
+        .filter((e) => e.status === "active")
+        .map((e) => e.exercise_id),
+      ...(training.avoided_exercise_ids ?? []),
+      // Not possible where the user trains: the setup's own filter.
+      ...STARTER_EXERCISES.filter((e) => !possible.has(e.exercise_id)).map(
+        (e) => e.exercise_id,
+      ),
+    ];
+    return ExerciseAlternativesSchema.parse({
+      plan_item_id: item.plan_item_id,
+      alternatives: similarExercises(item.exercise_id, { exclude }),
     });
   }
 
@@ -2209,4 +2316,90 @@ function muscleGroupOf(primary: string | null | undefined): string | null {
     ([, label]) => label === primary,
   );
   return entry ? entry[0] : null;
+}
+
+/* ------------------------------------------------- editable proposal (OBP-005) */
+
+const GENERAL_WARMUP_MINUTES = 5;
+const WARMUP_HINT =
+  "Vor der ersten Übung zwei, drei leichte Sätze mit wenigen Wiederholungen, dann das Arbeitsgewicht.";
+
+/**
+ * The warm-up of one strength session: five minutes in general, then the
+ * ramp before the first main exercise (role main, else the first position)
+ * from src/analytics/warmup.ts. Without a known weight or repetitions only a
+ * hint without numbers: unknown stays unknown.
+ */
+function sessionWarmup(
+  items: TrainingPlanVersion["sessions"][number]["exercises"],
+  byId: ReadonlyMap<string, ArnoldExercise>,
+): ProposalWarmup {
+  const main = items.find((e) => e.exercise_role === "main") ?? items[0];
+  const exercise = main && byId.get(main.exercise_id);
+  if (!main)
+    return {
+      general_minutes: GENERAL_WARMUP_MINUTES,
+      plan_item_id: null,
+      exercise_name: null,
+      sets: [],
+      note: WARMUP_HINT,
+    };
+  const basis =
+    main.target_load_basis ?? exercise?.default_load_basis ?? "total";
+  const reps = main.rep_max ?? main.rep_min;
+  const sets =
+    exercise?.kind === "plyometric" || reps === null
+      ? []
+      : warmupSets({
+          load_kg: main.target_load_kg,
+          reps,
+          load_basis: basis,
+          step_kg: weightStep(
+            exercise?.equipment ?? main.exercise_equipment,
+            basis,
+          ),
+        });
+  return {
+    general_minutes: GENERAL_WARMUP_MINUTES,
+    plan_item_id: main.plan_item_id,
+    exercise_name: main.exercise_name,
+    sets,
+    note: sets.length ? null : WARMUP_HINT,
+  };
+}
+
+/** What the editable proposal card shows besides the plan itself. */
+function proposalDetails(
+  plan: TrainingPlanVersion,
+  profile: OnboardingProfile,
+  catalog: readonly ArnoldExercise[],
+): PlanProposalDetails {
+  const byId = new Map(catalog.map((e) => [e.exercise_id, e]));
+  const sessions = plan.sessions
+    .map((session) => ({
+      session,
+      items: session.exercises.filter((e) => e.status === "active"),
+    }))
+    .filter(({ items }) => items.length > 0);
+  const runs = (plan.run_sessions ?? []).filter((r) => r.status === "active");
+  return {
+    cardio_recommended: wantsFatLoss(profile.training),
+    run_placement: profile.training.run_placement ?? null,
+    fixed_weekdays:
+      sessions.some(({ session }) => session.preferred_weekday != null) ||
+      runs.some((r) => r.preferred_weekday !== null),
+    sessions: sessions.map(({ session, items }) => ({
+      session_id: session.session_id,
+      warmup: sessionWarmup(items, byId),
+      exercises: items.map((item) => ({
+        plan_item_id: item.plan_item_id,
+        equipment_label:
+          starterExercise(item.exercise_id)?.equipment_label ?? null,
+        can_have_load:
+          (item.target_load_basis ??
+            byId.get(item.exercise_id)?.default_load_basis) !==
+          "bodyweight_only",
+      })),
+    })),
+  };
 }

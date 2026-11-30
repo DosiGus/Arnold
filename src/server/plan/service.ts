@@ -32,6 +32,7 @@ import {
   ArnoldExerciseSchema,
   type ArnoldDataset,
   type ArnoldExercise,
+  type ArnoldPlanItem,
   type ArnoldPlanVersion,
 } from "../../shared/arnold-schema-v1.js";
 import {
@@ -133,8 +134,32 @@ const CHANGE_EVENT: Partial<
   exercise_replaced: { event: "PLAN_EXERCISE_REPLACED", entity: "item" },
 };
 
+/**
+ * Arnold's start weights for the draft of the caller's open setup (OBP-005):
+ * which draft that is, and the estimate for one of its positions (null when
+ * Arnold has none). Handed in by the onboarding service, which owns the
+ * profile; the plan service never reads the setup itself.
+ */
+export type DraftStartLoads = {
+  plan_version_id: string;
+  estimate: (item: ArnoldPlanItem, exercise: ArnoldExercise) => number | null;
+};
+export type DraftStartLoadsProvider = (
+  context: unknown,
+) => Promise<DraftStartLoads | null>;
+
 export class TrainingPlanService {
   readonly mode: WriteMode;
+  private startLoads: DraftStartLoadsProvider | null = null;
+
+  /**
+   * Lets edits of the open setup's draft fill unknown weights with Arnold's
+   * estimate (replace, add, estimate_plan_loads). Set once by the onboarding
+   * service that shares this plan service.
+   */
+  useDraftStartLoads(provider: DraftStartLoadsProvider) {
+    this.startLoads = provider;
+  }
   /** UX-008: adjustments for a while, on the same store and identity. */
   readonly adjustments: PlanAdjustmentService;
 
@@ -446,6 +471,7 @@ export class TrainingPlanService {
     try {
       const actor = await this.actor(context);
       const input = PlanWriteInputs[operation].parse(raw);
+      const startLoads = await this.draftStartLoads(operation, input, context);
       const outcome = await commitWrite<PlanWriteResult>({
         trackerId: this.options.trackerId,
         store: this.options.store,
@@ -454,7 +480,14 @@ export class TrainingPlanService {
         actorSubject: actor.subject,
         clock: this.options.clock ?? (() => new Date()),
         build: (dataset, now) =>
-          this.build(operation, input, hideTemporary(dataset), actor, now),
+          this.build(
+            operation,
+            input,
+            hideTemporary(dataset),
+            actor,
+            now,
+            startLoads,
+          ),
       });
       return PlanWriteResponseSchema.parse({
         ok: true,
@@ -484,6 +517,33 @@ export class TrainingPlanService {
   }
 
   /**
+   * The setup's start weights when this write edits the open setup's draft.
+   * Read before the transaction; the fingerprint stays over the input, so a
+   * repeated request replays its stored result. A failing read of the setup
+   * fails the write (closed), it never drops the estimate silently.
+   */
+  private async draftStartLoads(
+    operation: PlanWriteOperation,
+    input: Record<string, unknown>,
+    context: unknown,
+  ): Promise<DraftStartLoads | null> {
+    if (operation !== "update_plan_draft" || !this.startLoads) return null;
+    let found: DraftStartLoads | null;
+    try {
+      found = await this.startLoads(context);
+    } catch (error) {
+      if (error instanceof PlanError) throw error;
+      throw planError(
+        "PERMISSION_DENIED",
+        "Die Einrichtung zu diesem Entwurf ist nicht zugänglich.",
+      );
+    }
+    return found && found.plan_version_id === input.plan_version_id
+      ? found
+      : null;
+  }
+
+  /**
    * Builds the row changes, the result and the audit trail for one operation.
    *
    * Runs inside the tracker lock with the dataset as just read, so every check
@@ -495,6 +555,7 @@ export class TrainingPlanService {
     dataset: ArnoldDataset,
     actor: Actor,
     now: string,
+    startLoads: DraftStartLoads | null = null,
   ): CommitPlan<PlanWriteResult> {
     const warnings: string[] = [];
     // B11: the user's own exercises are created in the same write as the plan.
@@ -515,6 +576,7 @@ export class TrainingPlanService {
       dataset,
       now,
       id: () => this.newId(),
+      ...(startLoads ? { startLoad: startLoads.estimate } : {}),
     };
 
     if (
