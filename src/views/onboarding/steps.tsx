@@ -1764,7 +1764,8 @@ export function PlanStep({
             Angaben ändern
           </Button>
         </div>
-        {strength && (
+        {/* With editable rows the legend above says it. */}
+        {strength && sessions.size === 0 && (
           <p className="m-0 text-center text-sm text-secondary">
             Gewichte mit ≈ sind vorsichtige Schätzungen. Nach dem ersten
             Training zählen deine echten Werte.

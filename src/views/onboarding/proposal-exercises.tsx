@@ -65,16 +65,23 @@ function LoadEditor({
         />
         <WheelUnit>{perImplement ? "kg je Hantel" : "kg"}</WheelUnit>
       </WheelGroup>
-      <div className="flex flex-wrap justify-end gap-2">
-        <Button color="secondary" variant="ghost" onClick={onCancel}>
-          Abbrechen
-        </Button>
-        <Button color="secondary" variant="soft" onClick={() => onSave(null)}>
-          Offen lassen
-        </Button>
-        <Button color="primary" onClick={() => onSave(value)}>
+      <div className="flex flex-col gap-2">
+        <Button color="primary" block onClick={() => onSave(value)}>
           Übernehmen
         </Button>
+        <div className="grid grid-cols-2 gap-2">
+          <Button
+            color="secondary"
+            variant="soft"
+            block
+            onClick={() => onSave(null)}
+          >
+            Offen lassen
+          </Button>
+          <Button color="secondary" variant="ghost" block onClick={onCancel}>
+            Abbrechen
+          </Button>
+        </div>
       </div>
     </div>
   );
@@ -188,7 +195,7 @@ function Row({
   return (
     <li
       data-row={row.id}
-      className={`border-b border-subtle last:border-b-0 ${dragging ? "rounded-lg bg-secondary-soft" : ""}`}
+      className={`relative border-b border-subtle last:border-b-0 ${dragging ? "rounded-lg bg-secondary-soft" : ""}`}
     >
       <div className="flex items-center gap-1 py-1.5">
         <span
@@ -200,8 +207,8 @@ function Row({
           <DotsVertical className="size-4" />
         </span>
         <span className="flex min-w-0 flex-1 flex-col">
-          <span className="truncate">{row.name}</span>
-          <span className="truncate text-xs text-secondary">
+          <span className="break-words">{row.name}</span>
+          <span className="text-xs break-words text-secondary">
             {saving ? "speichert …" : row.detail}
           </span>
         </span>
@@ -238,14 +245,17 @@ function Row({
           <CompareArrows className="size-4" />
         </button>
       </div>
-      {/* Without dragging: shown when focused (keyboard, screen reader). */}
-      <div className="flex gap-2 has-[:focus-visible]:pb-2">
+      {/*
+        Without dragging: shown over the row while focused (keyboard, screen
+        reader), so the row's height never changes.
+      */}
+      <div className="pointer-events-none absolute top-0 left-9 flex h-14 items-center gap-2">
         <button
           type="button"
           disabled={index === 0}
           aria-label={`Nach oben: ${row.name}`}
           onClick={() => onMove(index - 1)}
-          className="sr-only rounded-lg px-3 text-sm focus-visible:not-sr-only focus-visible:flex focus-visible:min-h-11 focus-visible:items-center focus-visible:gap-1 focus-visible:bg-secondary-soft"
+          className="sr-only rounded-lg px-3 text-sm focus-visible:pointer-events-auto focus-visible:not-sr-only focus-visible:flex focus-visible:min-h-11 focus-visible:items-center focus-visible:gap-1 focus-visible:bg-surface focus-visible:shadow-md"
         >
           <ArrowUpSm className="size-4" /> Nach oben
         </button>
@@ -254,7 +264,7 @@ function Row({
           disabled={index === count - 1}
           aria-label={`Nach unten: ${row.name}`}
           onClick={() => onMove(index + 1)}
-          className="sr-only rounded-lg px-3 text-sm focus-visible:not-sr-only focus-visible:flex focus-visible:min-h-11 focus-visible:items-center focus-visible:gap-1 focus-visible:bg-secondary-soft"
+          className="sr-only rounded-lg px-3 text-sm focus-visible:pointer-events-auto focus-visible:not-sr-only focus-visible:flex focus-visible:min-h-11 focus-visible:items-center focus-visible:gap-1 focus-visible:bg-surface focus-visible:shadow-md"
         >
           <ArrowDownSm className="size-4" /> Nach unten
         </button>
@@ -341,7 +351,9 @@ export function ProposalExercises({
 
   // The gap (0…n) the pointer is over: before the row whose middle is below.
   const gapAt = (y: number) => {
-    const items = [...(list.current?.querySelectorAll(":scope > li") ?? [])];
+    const items = [
+      ...(list.current?.querySelectorAll(":scope > li[data-row]") ?? []),
+    ];
     const i = items.findIndex((el) => {
       const r = el.getBoundingClientRect();
       return y < r.top + r.height / 2;

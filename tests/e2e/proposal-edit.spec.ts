@@ -272,7 +272,12 @@ for (const [theme, account] of [
     // Swap the lat pulldown for the first similar exercise.
     await rows.getByRole("button", { name: "Übung tauschen: Latzug" }).click();
     await expect(app.getByText("Ähnliche Übungen")).toBeVisible();
-    const choice = rows.locator("li li button").first();
+    await expect(rows.locator("li li button").first()).toBeVisible();
+    // A machine or cable exercise: Arnold estimates its weight.
+    const choice = rows
+      .locator("li li button")
+      .filter({ hasText: /Maschine|Kabelzug/ })
+      .first();
     await expect(choice).toBeVisible();
     await audit(page, app, `swap-list-${theme}`);
     const picked = (await choice.locator("span").first().innerText()).trim();
@@ -296,8 +301,11 @@ for (const [theme, account] of [
 
     // Order by dragging: the first row to the end.
     const names = (await upper(page)).map((e) => e.exercise_name);
-    const handle = rows.locator(":scope > li").first().locator("[data-handle]");
-    const last = rows.locator(":scope > li").last();
+    const handle = rows
+      .locator(":scope > li[data-row]")
+      .first()
+      .locator("[data-handle]");
+    const last = rows.locator(":scope > li[data-row]").last();
     const from = (await handle.boundingBox())!;
     const to = (await last.boundingBox())!;
     await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
@@ -311,8 +319,12 @@ for (const [theme, account] of [
       .poll(async () => (await upper(page)).map((e) => e.exercise_name))
       .toEqual([...names.slice(1), names[0]]);
 
-    // Confirm with the revision after all these edits.
-    await app.getByRole("button", { name: "Plan bestätigen" }).click();
+    // Confirm with the revision after all these edits; while one is saved
+    // the button waits.
+    const confirm = app.getByRole("button", { name: "Plan bestätigen" });
+    await expect(app.getByText("speichert …")).toHaveCount(0);
+    await expect(confirm).toHaveAttribute("aria-disabled", "false");
+    await confirm.click();
     await expect(
       app.getByRole("heading", { name: "Mit der Garmin-Uhr trainieren" }),
     ).toBeVisible();
