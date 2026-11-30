@@ -821,7 +821,7 @@ export class OnboardingService {
         ? planInsights(plan, session.profile, await catalog())
         : null,
       proposal: plan
-        ? proposalDetails(plan, session.profile, await this.catalog())
+        ? proposalDetails(plan, session.profile, await catalog())
         : null,
       mode: this.mode,
       setup_finish_available: this.options.setupFinishAvailable ?? false,
