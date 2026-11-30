@@ -225,6 +225,8 @@ export function useSetup(
 
   return {
     watch,
+    /** Reads the stored state again (after an edit of the proposal). */
+    reload: useCallback(async () => accept(await read()), [read, accept]),
     view,
     state,
     error,
