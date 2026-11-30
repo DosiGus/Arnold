@@ -8,6 +8,14 @@
  * lower-body, hinge, jump and olympic lifts were set by hand because the
  * source is uneven there. No images or instructions were taken over.
  *
+ * `name_de` is the name used in a German-speaking gym: German where a German
+ * name is established, the English one where that is what people say, no
+ * word-for-word translations. Equipment is named only where it tells variants
+ * apart, at the end: "mit Kurzhanteln", "mit Langhantel", "mit Kettlebell",
+ * "am Kabel", "an der Maschine", "mit Band". `equipment_label` names the same
+ * equipment as `needs`; gym-only gear without a value of its own (trap bar,
+ * ab wheel, gym ball, hyperextension bench) needs "machine".
+ *
  * Read it through `exercise-starter-catalog.ts`, which types and checks it.
  * Ids are storage keys: never rename or reuse one. A change here needs a
  * higher `CATALOG_VERSION` there, so that existing accounts are brought up to
@@ -106,7 +114,7 @@ export const CATALOG_ENTRIES = [
   },
   {
     exercise_id: "dumbbell-bench-press",
-    name_de: "Kurzhantel-Bankdrücken",
+    name_de: "Bankdrücken mit Kurzhanteln",
     name_en: "Dumbbell Bench Press",
     muscle_group: "chest",
     family_key: "press",
@@ -178,7 +186,7 @@ export const CATALOG_ENTRIES = [
   },
   {
     exercise_id: "incline-dumbbell-fly",
-    name_de: "Fliegende auf der Schrägbank",
+    name_de: "Schrägbank-Fliegende mit Kurzhanteln",
     name_en: "Incline Dumbbell Flyes",
     muscle_group: "chest",
     family_key: "fly",
@@ -340,7 +348,7 @@ export const CATALOG_ENTRIES = [
   },
   {
     exercise_id: "incline-push-up",
-    name_de: "Liegestütze erhöht",
+    name_de: "Liegestütze mit erhöhten Händen",
     name_en: "Incline Push-Up",
     muscle_group: "chest",
     family_key: "press",
@@ -394,12 +402,12 @@ export const CATALOG_ENTRIES = [
   },
   {
     exercise_id: "chest-dips",
-    name_de: "Dips für die Brust",
+    name_de: "Brust-Dips",
     name_en: "Dips - Chest Version",
     muscle_group: "chest",
     family_key: "press",
     needs: ["dip_bars"],
-    equipment_label: "Körpergewicht",
+    equipment_label: "Dip-Barren",
     load_basis: "bodyweight_only",
     execution_mode: "bilateral_simultaneous",
     implement_count: 1,
@@ -435,7 +443,7 @@ export const CATALOG_ENTRIES = [
     muscle_group: "back",
     family_key: "pull",
     needs: ["pull_up_bar"],
-    equipment_label: "Körpergewicht",
+    equipment_label: "Klimmzugstange",
     load_basis: "bodyweight_only",
     execution_mode: "bilateral_simultaneous",
     implement_count: 1,
@@ -453,7 +461,7 @@ export const CATALOG_ENTRIES = [
     muscle_group: "back",
     family_key: "pull",
     needs: ["pull_up_bar"],
-    equipment_label: "Körpergewicht",
+    equipment_label: "Klimmzugstange",
     load_basis: "bodyweight_only",
     execution_mode: "bilateral_simultaneous",
     implement_count: 1,
@@ -471,7 +479,7 @@ export const CATALOG_ENTRIES = [
     muscle_group: "back",
     family_key: "pull",
     needs: ["pull_up_bar"],
-    equipment_label: "Zusatzgewicht",
+    equipment_label: "Klimmzugstange und Zusatzgewicht",
     load_basis: "added",
     execution_mode: "bilateral_simultaneous",
     implement_count: 1,
@@ -484,12 +492,12 @@ export const CATALOG_ENTRIES = [
   },
   {
     exercise_id: "band-assisted-pull-up",
-    name_de: "Klimmzüge mit Bandhilfe",
+    name_de: "Klimmzüge mit Band",
     name_en: "Band Assisted Pull-Up",
     muscle_group: "back",
     family_key: "pull",
     needs: ["pull_up_bar", "resistance_bands"],
-    equipment_label: "Körpergewicht",
+    equipment_label: "Klimmzugstange und Widerstandsband",
     load_basis: "bodyweight_only",
     execution_mode: "bilateral_simultaneous",
     implement_count: 1,
@@ -502,12 +510,12 @@ export const CATALOG_ENTRIES = [
   },
   {
     exercise_id: "inverted-row",
-    name_de: "Umgekehrtes Rudern",
+    name_de: "Inverted Rows",
     name_en: "Inverted Row",
     muscle_group: "back",
     family_key: "row",
     needs: ["barbell"],
-    equipment_label: "Körpergewicht",
+    equipment_label: "Langhantelstange",
     load_basis: "bodyweight_only",
     execution_mode: "bilateral_simultaneous",
     implement_count: 1,
@@ -574,7 +582,7 @@ export const CATALOG_ENTRIES = [
   },
   {
     exercise_id: "straight-arm-pulldown",
-    name_de: "Überzüge am Kabel",
+    name_de: "Straight-Arm Pulldown",
     name_en: "Straight-Arm Pulldown",
     muscle_group: "back",
     family_key: "pull",
@@ -592,7 +600,7 @@ export const CATALOG_ENTRIES = [
   },
   {
     exercise_id: "barbell-row",
-    name_de: "Langhantelrudern",
+    name_de: "Rudern mit Langhantel",
     name_en: "Bent Over Barbell Row",
     muscle_group: "back",
     family_key: "row",
@@ -610,7 +618,7 @@ export const CATALOG_ENTRIES = [
   },
   {
     exercise_id: "reverse-grip-barbell-row",
-    name_de: "Langhantelrudern im Untergriff",
+    name_de: "Rudern im Untergriff mit Langhantel",
     name_en: "Reverse Grip Bent-Over Rows",
     muscle_group: "back",
     family_key: "row",
@@ -646,7 +654,7 @@ export const CATALOG_ENTRIES = [
   },
   {
     exercise_id: "one-arm-row",
-    name_de: "Rudern einarmig",
+    name_de: "Rudern einarmig mit Kurzhantel",
     name_en: "One-Arm Dumbbell Row",
     muscle_group: "back",
     family_key: "row",
@@ -664,7 +672,7 @@ export const CATALOG_ENTRIES = [
   },
   {
     exercise_id: "dumbbell-row",
-    name_de: "Kurzhantelrudern vorgebeugt",
+    name_de: "Rudern vorgebeugt mit Kurzhanteln",
     name_en: "Bent Over Two-Dumbbell Row",
     muscle_group: "back",
     family_key: "row",
@@ -682,7 +690,7 @@ export const CATALOG_ENTRIES = [
   },
   {
     exercise_id: "chest-supported-dumbbell-row",
-    name_de: "Rudern auf der Schrägbank",
+    name_de: "Rudern auf der Schrägbank mit Kurzhanteln",
     name_en: "Dumbbell Incline Row",
     muscle_group: "back",
     family_key: "row",
@@ -700,7 +708,7 @@ export const CATALOG_ENTRIES = [
   },
   {
     exercise_id: "seated-cable-row",
-    name_de: "Rudern am Kabelzug",
+    name_de: "Rudern am Kabel",
     name_en: "Seated Cable Rows",
     muscle_group: "back",
     family_key: "row",
@@ -718,7 +726,7 @@ export const CATALOG_ENTRIES = [
   },
   {
     exercise_id: "one-arm-cable-row",
-    name_de: "Rudern am Kabelzug einarmig",
+    name_de: "Rudern einarmig am Kabel",
     name_en: "Seated One-arm Cable Pulley Rows",
     muscle_group: "back",
     family_key: "row",
@@ -736,7 +744,7 @@ export const CATALOG_ENTRIES = [
   },
   {
     exercise_id: "machine-row",
-    name_de: "Rudermaschine",
+    name_de: "Rudern an der Maschine",
     name_en: "Leverage Iso Row",
     muscle_group: "back",
     family_key: "row",
@@ -754,7 +762,7 @@ export const CATALOG_ENTRIES = [
   },
   {
     exercise_id: "machine-high-row",
-    name_de: "Rudern von oben an der Maschine",
+    name_de: "High Row an der Maschine",
     name_en: "Leverage High Row",
     muscle_group: "back",
     family_key: "row",
@@ -790,7 +798,7 @@ export const CATALOG_ENTRIES = [
   },
   {
     exercise_id: "kettlebell-row",
-    name_de: "Kettlebell-Rudern einarmig",
+    name_de: "Rudern einarmig mit Kettlebell",
     name_en: "One-Arm Kettlebell Row",
     muscle_group: "back",
     family_key: "row",
@@ -868,12 +876,12 @@ export const CATALOG_ENTRIES = [
   },
   {
     exercise_id: "back-extension",
-    name_de: "Rückenstrecker",
+    name_de: "Hyperextensions",
     name_en: "Hyperextensions (Back Extensions)",
     muscle_group: "back",
     family_key: "hinge",
     needs: ["machine"],
-    equipment_label: "Körpergewicht",
+    equipment_label: "Hyperextension-Bank",
     load_basis: "bodyweight_only",
     execution_mode: "bilateral_simultaneous",
     implement_count: 1,
@@ -904,7 +912,7 @@ export const CATALOG_ENTRIES = [
   },
   {
     exercise_id: "barbell-shrug",
-    name_de: "Schulterheben mit Langhantel",
+    name_de: "Shrugs mit Langhantel",
     name_en: "Barbell Shrug",
     muscle_group: "back",
     family_key: "shrug",
@@ -922,7 +930,7 @@ export const CATALOG_ENTRIES = [
   },
   {
     exercise_id: "dumbbell-shrug",
-    name_de: "Schulterheben mit Kurzhanteln",
+    name_de: "Shrugs mit Kurzhanteln",
     name_en: "Dumbbell Shrug",
     muscle_group: "back",
     family_key: "shrug",
@@ -1048,7 +1056,7 @@ export const CATALOG_ENTRIES = [
   },
   {
     exercise_id: "one-arm-dumbbell-press",
-    name_de: "Schulterdrücken einarmig",
+    name_de: "Schulterdrücken einarmig mit Kurzhantel",
     name_en: "Dumbbell One-Arm Shoulder Press",
     muscle_group: "shoulders",
     family_key: "press",
@@ -1264,7 +1272,7 @@ export const CATALOG_ENTRIES = [
   },
   {
     exercise_id: "band-pull-apart",
-    name_de: "Band auseinanderziehen",
+    name_de: "Band Pull-Aparts",
     name_en: "Band Pull Apart",
     muscle_group: "shoulders",
     family_key: "fly",
@@ -1372,7 +1380,7 @@ export const CATALOG_ENTRIES = [
   },
   {
     exercise_id: "barbell-curl",
-    name_de: "Langhantelcurls",
+    name_de: "Bizepscurls mit Langhantel",
     name_en: "Barbell Curl",
     muscle_group: "arms",
     family_key: "curl",
@@ -1534,7 +1542,7 @@ export const CATALOG_ENTRIES = [
   },
   {
     exercise_id: "machine-curl",
-    name_de: "Bizepsmaschine",
+    name_de: "Bizepscurls an der Maschine",
     name_en: "Machine Bicep Curl",
     muscle_group: "arms",
     family_key: "curl",
@@ -1606,7 +1614,7 @@ export const CATALOG_ENTRIES = [
   },
   {
     exercise_id: "rope-pushdown",
-    name_de: "Trizepsdrücken mit Seil",
+    name_de: "Trizepsdrücken am Kabel mit Seil",
     name_en: "Triceps Pushdown - Rope Attachment",
     muscle_group: "arms",
     family_key: "extension",
@@ -1696,7 +1704,7 @@ export const CATALOG_ENTRIES = [
   },
   {
     exercise_id: "triceps-kickback",
-    name_de: "Kickbacks",
+    name_de: "Trizeps-Kickbacks",
     name_en: "Tricep Dumbbell Kickback",
     muscle_group: "arms",
     family_key: "extension",
@@ -1714,7 +1722,7 @@ export const CATALOG_ENTRIES = [
   },
   {
     exercise_id: "machine-triceps-extension",
-    name_de: "Trizepsmaschine",
+    name_de: "Trizepsstrecken an der Maschine",
     name_en: "Machine Triceps Extension",
     muscle_group: "arms",
     family_key: "extension",
@@ -1737,7 +1745,7 @@ export const CATALOG_ENTRIES = [
     muscle_group: "arms",
     family_key: "press",
     needs: ["dip_bars"],
-    equipment_label: "Körpergewicht",
+    equipment_label: "Dip-Barren",
     load_basis: "bodyweight_only",
     execution_mode: "bilateral_simultaneous",
     implement_count: 1,
@@ -1755,7 +1763,7 @@ export const CATALOG_ENTRIES = [
     muscle_group: "arms",
     family_key: "press",
     needs: ["bench"],
-    equipment_label: "Körpergewicht",
+    equipment_label: "Hantelbank",
     load_basis: "bodyweight_only",
     execution_mode: "bilateral_simultaneous",
     implement_count: 1,
@@ -1768,7 +1776,7 @@ export const CATALOG_ENTRIES = [
   },
   {
     exercise_id: "dip-machine",
-    name_de: "Dip-Maschine",
+    name_de: "Dips an der Maschine",
     name_en: "Dip Machine",
     muscle_group: "arms",
     family_key: "press",
@@ -1840,7 +1848,7 @@ export const CATALOG_ENTRIES = [
   },
   {
     exercise_id: "goblet-squat",
-    name_de: "Goblet Squats",
+    name_de: "Goblet Squat",
     name_en: "Goblet Squat",
     muscle_group: "legs",
     family_key: "squat",
@@ -1912,7 +1920,7 @@ export const CATALOG_ENTRIES = [
   },
   {
     exercise_id: "hack-squat",
-    name_de: "Hackenschmidt-Kniebeugen",
+    name_de: "Hack Squat",
     name_en: "Hack Squat",
     muscle_group: "legs",
     family_key: "squat",
@@ -2002,7 +2010,7 @@ export const CATALOG_ENTRIES = [
   },
   {
     exercise_id: "reverse-lunge",
-    name_de: "Ausfallschritte rückwärts",
+    name_de: "Ausfallschritte rückwärts mit Kurzhanteln",
     name_en: "Dumbbell Rear Lunge",
     muscle_group: "legs",
     family_key: "lunge",
@@ -2056,7 +2064,7 @@ export const CATALOG_ENTRIES = [
   },
   {
     exercise_id: "pistol-squat",
-    name_de: "Einbeinige Kniebeugen",
+    name_de: "Pistol Squats",
     name_en: "Kettlebell Pistol Squat",
     muscle_group: "legs",
     family_key: "squat",
@@ -2151,7 +2159,7 @@ export const CATALOG_ENTRIES = [
     muscle_group: "legs",
     family_key: "curl",
     needs: ["machine"],
-    equipment_label: "Körpergewicht",
+    equipment_label: "Gymnastikball",
     load_basis: "bodyweight_only",
     execution_mode: "bilateral_simultaneous",
     implement_count: 1,
@@ -2218,7 +2226,7 @@ export const CATALOG_ENTRIES = [
   },
   {
     exercise_id: "calf-press",
-    name_de: "Wadendrücken an der Beinpresse",
+    name_de: "Wadenheben an der Beinpresse",
     name_en: "Calf Press On The Leg Press Machine",
     muscle_group: "legs",
     family_key: "raise",
@@ -2416,7 +2424,7 @@ export const CATALOG_ENTRIES = [
   },
   {
     exercise_id: "cable-kickback",
-    name_de: "Kickbacks am Kabel",
+    name_de: "Glute Kickbacks am Kabel",
     name_en: "One-Legged Cable Kickback",
     muscle_group: "glutes",
     family_key: "extension",
@@ -2434,7 +2442,7 @@ export const CATALOG_ENTRIES = [
   },
   {
     exercise_id: "glute-kickback",
-    name_de: "Kickbacks im Vierfüßlerstand",
+    name_de: "Glute Kickbacks im Vierfüßlerstand",
     name_en: "Glute Kickback",
     muscle_group: "glutes",
     family_key: "extension",
@@ -2578,7 +2586,7 @@ export const CATALOG_ENTRIES = [
   },
   {
     exercise_id: "ab-crunch-machine",
-    name_de: "Bauchmaschine",
+    name_de: "Crunches an der Maschine",
     name_en: "Ab Crunch Machine",
     muscle_group: "core",
     family_key: "flexion",
@@ -2601,7 +2609,7 @@ export const CATALOG_ENTRIES = [
     muscle_group: "core",
     family_key: "flexion",
     needs: ["pull_up_bar"],
-    equipment_label: "Körpergewicht",
+    equipment_label: "Klimmzugstange",
     load_basis: "bodyweight_only",
     execution_mode: "bilateral_simultaneous",
     implement_count: 1,
@@ -2637,7 +2645,7 @@ export const CATALOG_ENTRIES = [
     muscle_group: "core",
     family_key: "flexion",
     needs: ["dip_bars"],
-    equipment_label: "Körpergewicht",
+    equipment_label: "Dip-Barren",
     load_basis: "bodyweight_only",
     execution_mode: "bilateral_simultaneous",
     implement_count: 1,
@@ -2655,7 +2663,7 @@ export const CATALOG_ENTRIES = [
     muscle_group: "core",
     family_key: "stability",
     needs: ["machine"],
-    equipment_label: "Körpergewicht",
+    equipment_label: "Ab Wheel",
     load_basis: "bodyweight_only",
     execution_mode: "bilateral_simultaneous",
     implement_count: 1,
@@ -2704,7 +2712,7 @@ export const CATALOG_ENTRIES = [
   },
   {
     exercise_id: "bicycle-crunch",
-    name_de: "Fahrrad-Crunches",
+    name_de: "Bicycle Crunches",
     name_en: "Air Bike",
     muscle_group: "core",
     family_key: "rotation",
@@ -2722,7 +2730,7 @@ export const CATALOG_ENTRIES = [
   },
   {
     exercise_id: "cable-wood-chop",
-    name_de: "Holzhacker am Kabel",
+    name_de: "Wood Chops am Kabel",
     name_en: "Standing Cable Wood Chop",
     muscle_group: "core",
     family_key: "rotation",
@@ -2794,7 +2802,7 @@ export const CATALOG_ENTRIES = [
   },
   {
     exercise_id: "trap-bar-deadlift",
-    name_de: "Kreuzheben mit der Trap Bar",
+    name_de: "Kreuzheben mit Trap Bar",
     name_en: "Trap Bar Deadlift",
     muscle_group: "legs",
     family_key: "hinge",
@@ -2938,7 +2946,7 @@ export const CATALOG_ENTRIES = [
   },
   {
     exercise_id: "clean-and-press",
-    name_de: "Umsetzen und Drücken",
+    name_de: "Clean and Press",
     name_en: "Clean and Press",
     muscle_group: "shoulders",
     family_key: "olympic",
@@ -3010,7 +3018,7 @@ export const CATALOG_ENTRIES = [
   },
   {
     exercise_id: "dumbbell-clean",
-    name_de: "Umsetzen mit Kurzhanteln",
+    name_de: "Clean mit Kurzhanteln",
     name_en: "Dumbbell Clean",
     muscle_group: "legs",
     family_key: "olympic",
@@ -3051,7 +3059,7 @@ export const CATALOG_ENTRIES = [
     muscle_group: "legs",
     family_key: "jump",
     needs: ["box"],
-    equipment_label: "Körpergewicht",
+    equipment_label: "Sprungbox",
     load_basis: "bodyweight_only",
     execution_mode: "bilateral_simultaneous",
     implement_count: 1,
@@ -3069,7 +3077,7 @@ export const CATALOG_ENTRIES = [
     muscle_group: "legs",
     family_key: "jump",
     needs: ["box"],
-    equipment_label: "Körpergewicht",
+    equipment_label: "Sprungbox",
     load_basis: "bodyweight_only",
     execution_mode: "alternating",
     implement_count: 1,
@@ -3087,7 +3095,7 @@ export const CATALOG_ENTRIES = [
     muscle_group: "legs",
     family_key: "jump",
     needs: ["box"],
-    equipment_label: "Körpergewicht",
+    equipment_label: "Sprungbox",
     load_basis: "bodyweight_only",
     execution_mode: "bilateral_simultaneous",
     implement_count: 1,

@@ -760,6 +760,7 @@ export const TrainingSchema = z.strictObject({
   secondary_goals: z.array(TrainingGoalSchema).max(3).optional(),
   experience: ExperienceLevelSchema.nullable(),
   days_per_week: DaysPerWeekSchema.nullable(),
+  /** How strength and running share the training days (card, both areas). */
   run_placement: z.enum(["split", "combine", "extra"]).optional(),
   training_days: z.array(WeekdaySchema).max(7).optional(),
   session_minutes: SessionMinutesSchema.nullable(),

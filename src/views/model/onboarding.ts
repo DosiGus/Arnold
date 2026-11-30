@@ -34,8 +34,20 @@ import { requiredFieldsOf } from "../../shared/onboarding-profile.js";
 import type { TrainingPlanVersion } from "../../shared/plan-contract.js";
 import {
   CARD_LIFTS,
+  GOAL_LABEL,
   GOALS,
+  JOB_LABEL,
+  MOB_FOCUS_LABEL,
+  PLACE_LABEL,
+  PLACEMENTS,
+  RUN_GOAL_LABEL,
+  RUN_REF_DISTANCES,
   RUN_REF_WHEN,
+  STAND_PAUSE,
+  STAND_RECENT,
+  STAND_RECENT_RUN,
+  STAND_YEARS,
+  standNeedsPause,
   type CardGoal,
   type CardLift,
   type Goal,
@@ -83,8 +95,29 @@ const trainingSaid = (t: OnboardingProfile["training"]) =>
   t.run !== undefined ||
   t.mobility?.wants === true;
 
+export const RUN_PLACEMENTS = [
+  {
+    value: "split",
+    label: "Aufteilen",
+    hint: "z. B. 2 Kraft und 2 Läufe bei 4 Tagen",
+  },
+  {
+    value: "combine",
+    label: "Kombinieren",
+    hint: "Lauf nach dem Krafttraining am selben Tag",
+  },
+  { value: "extra", label: "Läufe zusätzlich", hint: "an weiteren Tagen" },
+] as const;
+export type RunPlacement = (typeof RUN_PLACEMENTS)[number]["value"];
+
+/** The card's profile plus the two answers about running days. */
+export type CardProfile = Profile & {
+  runsPerWeek?: number;
+  runPlacement?: RunPlacement;
+};
+
 /** The card's profile from the stored one. */
-export function cardProfileOf(p: OnboardingProfile): Profile {
+export function cardProfileOf(p: OnboardingProfile): CardProfile {
   const t = p.training;
   const modules = modulesOf(t);
   const goals = [t.primary_goal, ...(t.secondary_goals ?? [])].filter(
@@ -114,6 +147,10 @@ export function cardProfileOf(p: OnboardingProfile): Profile {
     morning: modules.morning_routine,
     ...(t.run?.aims?.length ? { runGoals: t.run.aims } : {}),
     ...(t.run?.background ? { runStand: t.run.background } : {}),
+    ...(t.run?.runs_per_week !== undefined
+      ? { runsPerWeek: t.run.runs_per_week }
+      : {}),
+    ...(t.run_placement ? { runPlacement: t.run_placement } : {}),
     ...(t.mobility_focus?.length ? { mobilityFocus: t.mobility_focus } : {}),
     ...(t.mobility_placement ? { placement: t.mobility_placement } : {}),
     ...(t.morning_minutes
@@ -210,7 +247,9 @@ const has = (o: object, key: string) =>
  * a fresh read: the chat may have added to it since the card last looked.
  */
 export const buildsOnStored = (change: Partial<Profile>) =>
-  ["runGoals", "runStand", "runRef", "lifts"].some((key) => has(change, key));
+  ["runGoals", "runStand", "runsPerWeek", "runRef", "lifts"].some((key) =>
+    has(change, key),
+  );
 
 /**
  * The patch for a burst of card taps. `current` is the stored profile the
@@ -218,7 +257,7 @@ export const buildsOnStored = (change: Partial<Profile>) =>
  */
 export function patchOf(
   current: OnboardingProfile,
-  change: Partial<Profile>,
+  change: Partial<CardProfile>,
 ): OnboardingProfilePatch | null {
   const before = cardProfileOf(current);
   const next = { ...before, ...change };
@@ -261,11 +300,19 @@ export function patchOf(
       morning_routine: next.morning,
       mobility_sessions: next.mobility,
     };
-  if (has(change, "runGoals") || has(change, "runStand")) {
+  if (change.runPlacement !== undefined)
+    training.run_placement = change.runPlacement;
+  if (
+    has(change, "runGoals") ||
+    has(change, "runStand") ||
+    change.runsPerWeek !== undefined
+  ) {
     const run = { ...(current.training.run ?? {}) };
     if (has(change, "runGoals")) run.aims = change.runGoals ?? [];
     if (has(change, "runStand"))
       run.background = (change.runStand as RunBackground | undefined) ?? {};
+    if (change.runsPerWeek !== undefined)
+      run.runs_per_week = change.runsPerWeek;
     if (!run.aims?.length) delete run.aims;
     training.run = run;
   }
@@ -309,6 +356,216 @@ export function patchOf(
   return Object.keys(patch).length ? patch : null;
 }
 
+/* ----------------------------------------------------------- questions */
+
+export const AREA_IDS = ["strength", "run", "mobility", "morning"] as const;
+export type AreaId = (typeof AREA_IDS)[number];
+
+export type CardQuestion = {
+  id: string;
+  title: string;
+  /** Short name for the answered line. */
+  short: string;
+  /** The answer in words; null while the question is open. */
+  answer: string | null;
+  optional?: boolean;
+};
+
+const labelOf = (
+  list: readonly { value: string; label: string }[],
+  value: string | undefined,
+) => list.find((o) => o.value === value)?.label ?? null;
+
+const listOf = <T extends string>(
+  values: readonly T[] | undefined,
+  labels: Record<T, string>,
+) => (values?.length ? values.map((v) => labels[v]).join(", ") : null);
+
+const standQuestions = (
+  area: "strength" | "run",
+  stand: Profile["strengthStand"],
+): CardQuestion[] => [
+  {
+    id: "recent",
+    title:
+      area === "run"
+        ? "Läufe in den letzten 3 Monaten"
+        : "Trainiert in den letzten 3 Monaten",
+    short: "Letzte 3 Monate",
+    answer: labelOf(
+      area === "run" ? STAND_RECENT_RUN : STAND_RECENT,
+      stand?.recent,
+    ),
+  },
+  {
+    id: "years",
+    title: "Erfahrung insgesamt",
+    short: "Erfahrung",
+    answer: labelOf(STAND_YEARS, stand?.years),
+  },
+  ...(standNeedsPause(stand)
+    ? [
+        {
+          id: "pause",
+          title: "Letzte längere Pause",
+          short: "Pause",
+          answer: labelOf(STAND_PAUSE, stand?.pause),
+        },
+      ]
+    : []),
+];
+
+const performance = (answer: string | null): CardQuestion => ({
+  id: "performance",
+  title: "Aktuelle Leistung",
+  short: "Leistung",
+  answer,
+  optional: true,
+});
+
+const kgShown = (kg: number) => String(kg).replace(".", ",");
+
+function liftsSummary(p: Profile): string | null {
+  const parts = CARD_LIFTS.flatMap(([id, label]) => {
+    const f = p.lifts?.[id];
+    return f ? [`${label} ${kgShown(f.kg)} × ${f.reps}`] : [];
+  });
+  if (p.pullUp)
+    parts.push(
+      `Klimmzug ${p.pullUp.kg ? `+${kgShown(p.pullUp.kg)} kg ` : ""}× ${p.pullUp.reps}`,
+    );
+  return parts.length ? parts.join(" · ") : null;
+}
+
+function runRefSummary(ref: Profile["runRef"]): string | null {
+  if (!ref) return null;
+  const distance =
+    labelOf(RUN_REF_DISTANCES, String(ref.distance_m)) ??
+    `${ref.distance_m / 1000} km`;
+  return `${distance} in ${formatRunTime(ref.time_s)}`;
+}
+
+/** The questions of one area in asking order, with what is answered. */
+export function areaQuestions(area: AreaId, p: CardProfile): CardQuestion[] {
+  const number = (n: number | undefined, unit = "") =>
+    n === undefined ? null : `${n}${unit}`;
+  switch (area) {
+    case "strength":
+      return [
+        {
+          id: "goals",
+          title: "Hauptziel",
+          short: "Hauptziel",
+          answer: listOf(p.goals, GOAL_LABEL),
+        },
+        ...standQuestions("strength", p.strengthStand),
+        {
+          id: "days",
+          title: "Trainingstage pro Woche",
+          short: "Tage pro Woche",
+          answer: number(p.days),
+        },
+        {
+          id: "minutes",
+          title: "Minuten pro Training",
+          short: "Pro Training",
+          answer: number(p.minutes, " Min."),
+        },
+        {
+          id: "places",
+          title: "Wo trainierst du?",
+          short: "Ort",
+          answer: listOf(p.places, PLACE_LABEL),
+        },
+        performance(liftsSummary(p)),
+      ];
+    case "run":
+      return [
+        {
+          id: "runGoals",
+          title: "Hauptziel",
+          short: "Hauptziel",
+          answer: listOf(p.runGoals, RUN_GOAL_LABEL),
+        },
+        ...standQuestions("run", p.runStand),
+        p.strength
+          ? {
+              id: "runPlacement",
+              title:
+                "Wie sollen Kraft und Laufen in deine Trainingstage passen?",
+              short: "Aufteilung",
+              answer: labelOf(RUN_PLACEMENTS, p.runPlacement),
+            }
+          : {
+              id: "runsPerWeek",
+              title: "Wie oft pro Woche möchtest du laufen?",
+              short: "Läufe pro Woche",
+              answer: number(p.runsPerWeek),
+            },
+        performance(runRefSummary(p.runRef)),
+      ];
+    case "mobility":
+      return [
+        {
+          id: "mobilityFocus",
+          title: "Hauptziel",
+          short: "Hauptziel",
+          answer: listOf(p.mobilityFocus, MOB_FOCUS_LABEL),
+        },
+        ...(p.strength
+          ? [
+              {
+                id: "placement",
+                title: "Wann soll Mobility stattfinden?",
+                short: "Wann",
+                answer: labelOf(PLACEMENTS, p.placement),
+                optional: true,
+              },
+            ]
+          : []),
+        {
+          id: "job",
+          title: "Dein Alltag",
+          short: "Alltag",
+          answer: p.job ? JOB_LABEL[p.job] : null,
+        },
+      ];
+    case "morning":
+      return [
+        {
+          id: "morningMinutes",
+          title: "Wie lang darf sie sein?",
+          short: "Dauer",
+          answer: number(p.morningMinutes, " Min."),
+        },
+      ];
+  }
+}
+
+/** Every question that is not voluntary has an answer. */
+export const areaComplete = (area: AreaId, p: CardProfile) =>
+  areaQuestions(area, p).every((q) => q.optional || q.answer !== null);
+
+/** The next chosen area after `done` that still lacks an answer. */
+export function nextArea(done: AreaId, p: CardProfile): AreaId | null {
+  const at = AREA_IDS.indexOf(done);
+  const order = [...AREA_IDS.slice(at + 1), ...AREA_IDS.slice(0, at)];
+  return order.find((a) => p[a] && !areaComplete(a, p)) ?? null;
+}
+
+/** The folded area's one-line summary of its required answers. */
+export const areaSummary = (area: AreaId, p: CardProfile) =>
+  areaQuestions(area, p)
+    .filter((q) => !q.optional && q.answer !== null)
+    .map((q) =>
+      q.id === "days" || q.id === "runsPerWeek"
+        ? `${q.answer}× pro Woche`
+        : q.id === "pause"
+          ? `Pause: ${q.answer}`
+          : q.answer,
+    )
+    .join(" · ");
+
 /* ------------------------------------------------------- required rows */
 
 /** The card's key and label for a required field. */
@@ -325,6 +582,40 @@ const ROW: Partial<Record<RequiredProfileField, [string, string]>> = {
   "training.session_minutes": ["minutes", "Minuten pro Training"],
   "training.environment": ["places", "Ort"],
 };
+
+/**
+ * What only the card insists on, besides the server's required answers: how
+ * strength and running share the days, or with running alone how often. A
+ * field the server already requires is not listed twice.
+ */
+function cardRows(state: OnboardingState): RequiredRow[] {
+  const profile = state.session.profile;
+  const p = cardProfileOf(profile);
+  if (profile.path !== "arnold_plan" || !p.run) return [];
+  const server: readonly string[] = requiredFieldsOf(profile);
+  const [field, key, label, value] = p.strength
+    ? [
+        "training.run_placement",
+        "runPlacement",
+        "Aufteilung Kraft und Laufen",
+        p.runPlacement,
+      ]
+    : [
+        "training.run.runs_per_week",
+        "runsPerWeek",
+        "Läufe pro Woche",
+        p.runsPerWeek,
+      ];
+  return server.includes(field!)
+    ? []
+    : [
+        {
+          key: key as string,
+          label: label as string,
+          value: value === undefined ? null : "ok",
+        },
+      ];
+}
 
 function requiredRows(state: OnboardingState): RequiredRow[] {
   const missing = new Set(state.progress.missing_fields);
@@ -540,13 +831,16 @@ export function cardViewOf(
   today?: string,
 ): OnboardingView {
   const plan = cardPlanOf(state);
+  const own = cardRows(state);
+  const answeredOwn = own.filter((r) => r.value !== null).length;
   return {
     phase: phaseOf(state, wearable),
     profile: cardProfileOf(state.session.profile),
-    required: requiredRows(state),
-    answered: state.progress.answered_required,
-    total: state.progress.total_required,
-    canCreatePlan: state.progress.can_request_plan,
+    required: [...requiredRows(state), ...own],
+    answered: state.progress.answered_required + answeredOwn,
+    total: state.progress.total_required + own.length,
+    canCreatePlan:
+      state.progress.can_request_plan && answeredOwn === own.length,
     plan,
     goals: today ? cardGoalsOf(state, plan, today) : [],
     confirmed:

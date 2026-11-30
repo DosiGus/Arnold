@@ -35,7 +35,6 @@ import {
   STAND_RECENT,
   STAND_RECENT_RUN,
   STAND_YEARS,
-  standNeedsPause,
   type Stand as StandValue,
   RUN_GOAL_LABEL,
   RUN_GOALS,
@@ -54,15 +53,30 @@ import {
   type Profile,
 } from "../demo/model.js";
 import {
+  AREA_IDS,
+  areaComplete,
+  areaQuestions,
+  areaSummary,
   formatRunTime,
+  nextArea,
   parseRunTime,
+  RUN_PLACEMENTS,
   runPacesText,
   runRefDate,
   runRefWhenOf,
+  type AreaId,
+  type CardProfile,
 } from "../model/onboarding.js";
 import { KNOWN_LOAD_MAX_KG } from "../../shared/onboarding-contract.js";
 import { Wheel, WheelGroup, WheelUnit } from "./wheel.js";
-import { Choice, MultiChoice, MultiSegmented, Section } from "./parts.js";
+import {
+  Choice,
+  HintChoice,
+  MultiChoice,
+  MultiSegmented,
+  Section,
+} from "./parts.js";
+import { QuestionFlow } from "./question-flow.js";
 
 type Props = {
   view: OnboardingView;
@@ -70,14 +84,12 @@ type Props = {
   update: (p: Partial<Profile>) => void;
 };
 
-const rowAnswered = (v: OnboardingView, key: string) =>
-  v.required.find((r) => r.key === key)?.value != null;
-
 function Area({
   label,
   checked,
   open,
   done,
+  summary,
   onChange,
   onToggle,
   children,
@@ -86,6 +98,8 @@ function Area({
   checked: boolean;
   open: boolean;
   done: boolean;
+  /** The answers in one line, shown while folded. */
+  summary: string;
   onChange: (v: boolean) => void;
   onToggle: () => void;
   children: React.ReactNode;
@@ -95,82 +109,40 @@ function Area({
       <div className="flex items-center justify-between gap-3">
         <Checkbox checked={checked} onCheckedChange={onChange} label={label} />
         {checked && (
-          <button
-            type="button"
-            aria-expanded={open}
-            aria-label={open ? `${label} zuklappen` : `${label} aufklappen`}
-            onClick={onToggle}
-            className="flex items-center gap-2 rounded-full p-1 text-secondary focus-visible:outline-2"
-          >
-            {done && (
+          <div className="flex items-center gap-2">
+            {/* Beside the button, so its name hides nothing that is shown. */}
+            {done ? (
               <CheckCircleFilled
                 className="size-4 text-success"
+                role="img"
                 aria-label="fertig"
               />
+            ) : (
+              !open && (
+                <Badge color="secondary" variant="soft" size="sm">
+                  unvollständig
+                </Badge>
+              )
             )}
-            <ChevronDown
-              className={`size-4 transition-transform duration-300 ${open ? "rotate-180" : ""}`}
-            />
-          </button>
+            <button
+              type="button"
+              aria-expanded={open}
+              aria-label={open ? `${label} zuklappen` : `${label} aufklappen`}
+              onClick={onToggle}
+              className="rounded-full p-1 text-secondary focus-visible:outline-2"
+            >
+              <ChevronDown
+                className={`size-4 transition-transform duration-300 motion-reduce:transition-none ${open ? "rotate-180" : ""}`}
+              />
+            </button>
+          </div>
         )}
       </div>
-      {checked && open && (
-        <div className="mt-4 flex flex-col gap-4 border-t border-subtle pt-4">
-          {children}
-        </div>
+      {checked && !open && summary && (
+        <p className="m-0 mt-2 text-sm text-secondary">{summary}</p>
       )}
-    </div>
-  );
-}
-
-function Stand({
-  value,
-  onChange,
-  done,
-  label,
-  running,
-}: {
-  running?: boolean;
-  value: StandValue | undefined;
-  onChange: (v: StandValue) => void;
-  done: boolean;
-  label: string;
-}) {
-  const st = value ?? {};
-  return (
-    <div className="flex flex-col gap-4">
-      <Ask
-        title={
-          running
-            ? "Läufe in den letzten 3 Monaten"
-            : "Trainiert in den letzten 3 Monaten"
-        }
-        done={done}
-      >
-        <Choice
-          label={`${label}: letzte 3 Monate`}
-          value={st.recent}
-          onChange={(recent) => onChange({ ...st, recent })}
-          options={running ? STAND_RECENT_RUN : STAND_RECENT}
-        />
-      </Ask>
-      <Ask title="Erfahrung insgesamt">
-        <Choice
-          label={`${label}: Dauer`}
-          value={st.years}
-          onChange={(years) => onChange({ ...st, years })}
-          options={STAND_YEARS}
-        />
-      </Ask>
-      {standNeedsPause(st) && (
-        <Ask title="Letzte längere Pause">
-          <Choice
-            label={`${label}: Pause`}
-            value={st.pause}
-            onChange={(pause) => onChange({ ...st, pause })}
-            options={STAND_PAUSE}
-          />
-        </Ask>
+      {checked && open && (
+        <div className="mt-4 border-t border-subtle pt-4">{children}</div>
       )}
     </div>
   );
@@ -179,50 +151,6 @@ function Stand({
 /* ------------------------------------------------- Aktuelle Leistung */
 
 const kgShown = (kg: number) => String(kg).replace(".", ",");
-
-/** A folded block inside an area: closed it shows only a one-line summary. */
-function Fold({
-  title,
-  summary,
-  children,
-}: {
-  title: string;
-  summary: string | null;
-  children: React.ReactNode;
-}) {
-  const [open, setOpen] = useState(false);
-  return (
-    <div className="rounded-xl border border-subtle">
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen((o) => !o)}
-        className="flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-left focus-visible:outline-2"
-      >
-        <span className="flex min-w-0 flex-col">
-          <span className="text-sm">{title}</span>
-          <span className="truncate text-xs text-secondary">
-            {summary ?? "Freiwillig, macht die Startwerte genauer"}
-          </span>
-        </span>
-        {summary && !open && (
-          <CheckCircleFilled
-            className="size-4 shrink-0 text-success"
-            aria-label="eingetragen"
-          />
-        )}
-        <ChevronDown
-          className={`size-4 shrink-0 text-secondary transition-transform duration-300 ${open ? "rotate-180" : ""}`}
-        />
-      </button>
-      {open && (
-        <div className="flex flex-col gap-3 border-t border-subtle px-3 pt-3 pb-3">
-          {children}
-        </div>
-      )}
-    </div>
-  );
-}
 
 const KG_STEP = 2.5;
 const PULL_UP_KG_MAX = 150;
@@ -355,18 +283,6 @@ function LiftPicker({
   );
 }
 
-function liftsSummary(p: Profile): string | null {
-  const parts = CARD_LIFTS.flatMap(([id, label]) => {
-    const f = p.lifts?.[id];
-    return f ? [`${label} ${kgShown(f.kg)} × ${f.reps}`] : [];
-  });
-  if (p.pullUp)
-    parts.push(
-      `Klimmzug ${p.pullUp.kg ? `+${kgShown(p.pullUp.kg)} kg ` : ""}× ${p.pullUp.reps}`,
-    );
-  return parts.length ? parts.join(" · ") : null;
-}
-
 /** Where each lift's weight wheel stands before the user has said anything. */
 const LIFT_START_KG: Record<(typeof CARD_LIFTS)[number][0], number> = {
   squat: 60,
@@ -393,7 +309,7 @@ function StrengthPerformance({
         : null,
     );
   return (
-    <Fold title="Aktuelle Leistung" summary={liftsSummary(p)}>
+    <div className="flex flex-col gap-3">
       <p className="m-0 text-xs text-secondary">
         Ein schwerer Satz reicht, kein Maximaltest. Eine Wiederholung ist dein
         Maximum. Leer lassen heißt: ich schätze vorsichtig.
@@ -433,7 +349,7 @@ function StrengthPerformance({
           }}
         />
       </div>
-    </Fold>
+    </div>
   );
 }
 
@@ -461,18 +377,8 @@ function RunPerformance({ p, update }: Pick<Props, "update"> & { p: Profile }) {
     });
   };
   const paces = ref ? runPacesText(ref, today) : null;
-  const distLabel = RUN_REF_DISTANCES.find(
-    (x) => x.value === String(ref?.distance_m),
-  )?.label;
   return (
-    <Fold
-      title="Aktuelle Leistung"
-      summary={
-        ref
-          ? `${distLabel ?? `${ref.distance_m / 1000} km`} in ${formatRunTime(ref.time_s)}`
-          : null
-      }
-    >
+    <div className="flex flex-col gap-3">
       <p className="m-0 text-xs text-secondary">
         Deine letzte gute Zeit, aus einem Rennen oder einem schnellen Lauf.
         Daraus rechne ich deine Pace-Bereiche.
@@ -545,34 +451,201 @@ function RunPerformance({ p, update }: Pick<Props, "update"> & { p: Profile }) {
           Zeit entfernen
         </Button>
       )}
-    </Fold>
+    </div>
   );
 }
 
 function Ask({
   title,
-  done,
   children,
 }: {
   title: string;
-  done?: boolean;
   children: React.ReactNode;
 }) {
   return (
     <div className="flex flex-col gap-2">
-      <p className="m-0 flex items-center gap-1.5 text-sm text-secondary">
-        {title}
-        {done && (
-          <CheckCircleFilled
-            className="size-4 text-success"
-            aria-label="beantwortet"
-          />
-        )}
-      </p>
+      <p className="m-0 text-sm text-secondary">{title}</p>
       {children}
     </div>
   );
 }
+
+const numbers = (list: readonly number[], unit = "") =>
+  list.map((n) => ({ value: String(n), label: `${n}${unit}` }));
+
+/** The input of one question. A single choice saves and moves on. */
+function AnswerInput({
+  area,
+  id,
+  p,
+  update,
+  next,
+}: {
+  area: AreaId;
+  id: string;
+  p: CardProfile;
+  update: (change: Partial<CardProfile>) => void;
+  next: () => void;
+}) {
+  const stand = area === "run" ? p.runStand : p.strengthStand;
+  const standName =
+    area === "run" ? "Trainingsstand Laufen" : "Trainingsstand Kraft";
+  const pick = (change: Partial<CardProfile>) => {
+    update(change);
+    next();
+  };
+  const pickStand = (value: StandValue) =>
+    pick(area === "run" ? { runStand: value } : { strengthStand: value });
+  switch (id) {
+    case "goals":
+      return (
+        <MultiChoice
+          label="Hauptziel"
+          value={p.goals}
+          onChange={(goals) => update({ goals })}
+          options={GOALS.map((g) => ({ value: g, label: GOAL_LABEL[g] }))}
+        />
+      );
+    case "recent":
+      return (
+        <Choice
+          label={`${standName}: letzte 3 Monate`}
+          value={stand?.recent}
+          onChange={(recent) => pickStand({ ...stand, recent })}
+          options={area === "run" ? STAND_RECENT_RUN : STAND_RECENT}
+        />
+      );
+    case "years":
+      return (
+        <Choice
+          label={`${standName}: Dauer`}
+          value={stand?.years}
+          onChange={(years) => pickStand({ ...stand, years })}
+          options={STAND_YEARS}
+        />
+      );
+    case "pause":
+      return (
+        <Choice
+          label={`${standName}: Pause`}
+          value={stand?.pause}
+          onChange={(pause) => pickStand({ ...stand, pause })}
+          options={STAND_PAUSE}
+        />
+      );
+    case "days":
+      return (
+        <Choice
+          label="Tage pro Woche"
+          value={p.days ? String(p.days) : undefined}
+          onChange={(d) => pick({ days: Number(d) })}
+          options={numbers([1, 2, 3, 4, 5, 6, 7])}
+        />
+      );
+    case "minutes":
+      return (
+        <Choice
+          label="Minuten pro Training"
+          value={p.minutes ? String(p.minutes) : undefined}
+          onChange={(m) => pick({ minutes: Number(m) })}
+          options={numbers([30, 60, 90, 120])}
+        />
+      );
+    case "places":
+      return (
+        <MultiSegmented
+          label="Ort"
+          value={p.places}
+          onChange={(places) => update({ places })}
+          options={PLACES.map((pl) => ({ value: pl, label: PLACE_LABEL[pl] }))}
+        />
+      );
+    case "runGoals":
+      return (
+        <MultiChoice
+          label="Hauptziel Laufen"
+          value={p.runGoals}
+          onChange={(runGoals) => update({ runGoals })}
+          options={RUN_GOALS.map((g) => ({
+            value: g,
+            label: RUN_GOAL_LABEL[g],
+          }))}
+        />
+      );
+    case "runsPerWeek":
+      return (
+        <Choice
+          label="Läufe pro Woche"
+          value={p.runsPerWeek ? String(p.runsPerWeek) : undefined}
+          onChange={(n) => pick({ runsPerWeek: Number(n) })}
+          options={numbers([1, 2, 3, 4, 5, 6])}
+        />
+      );
+    case "runPlacement":
+      return (
+        <HintChoice
+          label="Aufteilung Kraft und Laufen"
+          value={p.runPlacement}
+          onChange={(runPlacement) => pick({ runPlacement })}
+          options={RUN_PLACEMENTS}
+        />
+      );
+    case "performance":
+      return area === "run" ? (
+        <RunPerformance p={p} update={update} />
+      ) : (
+        <StrengthPerformance p={p} update={update} />
+      );
+    case "mobilityFocus":
+      return (
+        <MultiChoice
+          label="Hauptziel Mobility"
+          value={p.mobilityFocus}
+          onChange={(mobilityFocus) => update({ mobilityFocus })}
+          options={MOB_FOCUS.map((f) => ({
+            value: f,
+            label: MOB_FOCUS_LABEL[f],
+          }))}
+        />
+      );
+    case "placement":
+      return (
+        <Choice
+          label="Mobility: wann"
+          value={p.placement}
+          onChange={(placement) => pick({ placement })}
+          options={PLACEMENTS}
+        />
+      );
+    case "job":
+      return (
+        <Choice
+          label="Alltag"
+          value={p.job}
+          onChange={(job) => pick({ job })}
+          options={JOBS.map((j) => ({ value: j, label: JOB_LABEL[j] }))}
+        />
+      );
+    case "morningMinutes":
+      return (
+        <Choice
+          label="Dauer"
+          value={p.morningMinutes ? String(p.morningMinutes) : undefined}
+          onChange={(m) => pick({ morningMinutes: Number(m) })}
+          options={numbers(MORNING_MINUTES, " Min.")}
+        />
+      );
+    default:
+      return null;
+  }
+}
+
+const AREA_LABEL: Record<AreaId, string> = {
+  strength: "Krafttraining",
+  run: "Laufen",
+  mobility: "Mobility",
+  morning: "Morgenroutine",
+};
 
 /* ------------------------------------------------------------------ Start */
 
@@ -671,8 +744,15 @@ export function ProfileStep({
   update,
   onCreate,
 }: Props & { onCreate: () => void }) {
-  const p = view.profile;
-  const [openArea, setOpenArea] = useState<string | null>(null);
+  const p: CardProfile = view.profile;
+  const [openArea, setOpenArea] = useState<AreaId | null>(null);
+  // Whether the open area opened by itself, after the one before was done.
+  const [followed, setFollowed] = useState(false);
+  const [skipped, setSkipped] = useState<ReadonlySet<string>>(new Set());
+  const show = (area: AreaId | null, byItself = false) => {
+    setFollowed(byItself);
+    setOpenArea(area);
+  };
   const missing = view.required
     .filter((r) => r.value === null)
     .map((r) => r.label);
@@ -708,7 +788,8 @@ export function ProfileStep({
           <div key="form" className="flex flex-col gap-6">
             <Section
               title="Über dich"
-              hint="Freiwillig. Damit schätze ich deine Startgewichte, mehr nicht."
+              optional
+              hint="Damit schätze ich deine Startgewichte, mehr nicht."
             >
               <SegmentedControl
                 aria-label="Geschlecht (optional)"
@@ -754,229 +835,53 @@ export function ProfileStep({
 
             <Section title="Was möchtest du mit Arnold machen?">
               <div className="flex flex-col gap-2.5">
-                <Area
-                  label="Krafttraining"
-                  checked={p.strength}
-                  open={openArea === "strength"}
-                  done={
-                    rowAnswered(view, "goal") &&
-                    rowAnswered(view, "strengthStand")
-                  }
-                  onChange={(strength) => {
-                    update({ strength });
-                    setOpenArea((o) =>
-                      strength ? "strength" : o === "strength" ? null : o,
-                    );
-                  }}
-                  onToggle={() =>
-                    setOpenArea((o) => (o === "strength" ? null : "strength"))
-                  }
-                >
-                  <Ask title="Hauptziel" done={rowAnswered(view, "goal")}>
-                    <MultiChoice
-                      label="Hauptziel"
-                      value={p.goals}
-                      onChange={(goals) => update({ goals })}
-                      options={GOALS.map((g) => ({
-                        value: g,
-                        label: GOAL_LABEL[g],
-                      }))}
-                    />
-                  </Ask>
-                  <Stand
-                    value={p.strengthStand}
-                    onChange={(strengthStand) => update({ strengthStand })}
-                    done={rowAnswered(view, "strengthStand")}
-                    label="Trainingsstand Kraft"
-                  />
-                  <StrengthPerformance p={p} update={update} />
-                </Area>
-
-                <Area
-                  label="Laufen"
-                  checked={p.run}
-                  open={openArea === "run"}
-                  done={
-                    rowAnswered(view, "runGoal") &&
-                    rowAnswered(view, "runStand")
-                  }
-                  onChange={(run) => {
-                    update({ run });
-                    setOpenArea((o) => (run ? "run" : o === "run" ? null : o));
-                  }}
-                  onToggle={() =>
-                    setOpenArea((o) => (o === "run" ? null : "run"))
-                  }
-                >
-                  <Ask title="Hauptziel" done={rowAnswered(view, "runGoal")}>
-                    <MultiChoice
-                      label="Hauptziel Laufen"
-                      value={p.runGoals}
-                      onChange={(runGoals) => update({ runGoals })}
-                      options={RUN_GOALS.map((g) => ({
-                        value: g,
-                        label: RUN_GOAL_LABEL[g],
-                      }))}
-                    />
-                  </Ask>
-                  <Stand
-                    value={p.runStand}
-                    onChange={(runStand) => update({ runStand })}
-                    done={rowAnswered(view, "runStand")}
-                    label="Trainingsstand Laufen"
-                    running
-                  />
-                  <RunPerformance p={p} update={update} />
-                </Area>
-
-                <Area
-                  label="Mobility"
-                  checked={p.mobility}
-                  open={openArea === "mobility"}
-                  done={
-                    rowAnswered(view, "mobilityFocus") &&
-                    rowAnswered(view, "job")
-                  }
-                  onChange={(mobility) => {
-                    update({ mobility });
-                    setOpenArea((o) =>
-                      mobility ? "mobility" : o === "mobility" ? null : o,
-                    );
-                  }}
-                  onToggle={() =>
-                    setOpenArea((o) => (o === "mobility" ? null : "mobility"))
-                  }
-                >
-                  <Ask
-                    title="Hauptziel"
-                    done={rowAnswered(view, "mobilityFocus")}
+                {AREA_IDS.map((area) => (
+                  <Area
+                    key={area}
+                    label={AREA_LABEL[area]}
+                    checked={p[area]}
+                    open={openArea === area}
+                    done={areaComplete(area, p)}
+                    summary={areaSummary(area, p)}
+                    onChange={(checked) => {
+                      update({ [area]: checked });
+                      if (checked) show(area);
+                      else if (openArea === area) show(null);
+                    }}
+                    onToggle={() => show(openArea === area ? null : area)}
                   >
-                    <MultiChoice
-                      label="Hauptziel Mobility"
-                      value={p.mobilityFocus}
-                      onChange={(mobilityFocus) => update({ mobilityFocus })}
-                      options={MOB_FOCUS.map((f) => ({
-                        value: f,
-                        label: MOB_FOCUS_LABEL[f],
-                      }))}
-                    />
-                  </Ask>
-                  {p.strength && (
-                    <Ask title="Wann soll Mobility stattfinden?">
-                      <Choice
-                        label="Mobility: wann"
-                        value={p.placement}
-                        onChange={(placement) => update({ placement })}
-                        options={PLACEMENTS}
-                      />
-                    </Ask>
-                  )}
-                  <Ask title="Dein Alltag" done={rowAnswered(view, "job")}>
-                    <Choice
-                      label="Alltag"
-                      value={p.job}
-                      onChange={(job) => update({ job })}
-                      options={JOBS.map((j) => ({
-                        value: j,
-                        label: JOB_LABEL[j],
-                      }))}
-                    />
-                  </Ask>
-                </Area>
-
-                <Area
-                  label="Morgenroutine"
-                  checked={p.morning}
-                  open={openArea === "morning"}
-                  done={rowAnswered(view, "morningMinutes")}
-                  onChange={(morning) => {
-                    update({ morning });
-                    setOpenArea((o) =>
-                      morning ? "morning" : o === "morning" ? null : o,
-                    );
-                  }}
-                  onToggle={() =>
-                    setOpenArea((o) => (o === "morning" ? null : "morning"))
-                  }
-                >
-                  <Ask
-                    title="Wie lang darf sie sein?"
-                    done={rowAnswered(view, "morningMinutes")}
-                  >
-                    <Choice
-                      label="Dauer"
-                      value={
-                        p.morningMinutes ? String(p.morningMinutes) : undefined
+                    <QuestionFlow
+                      questions={areaQuestions(area, p)}
+                      skipped={
+                        new Set(
+                          [...skipped].flatMap((key) =>
+                            key.startsWith(`${area}:`)
+                              ? [key.slice(area.length + 1)]
+                              : [],
+                          ),
+                        )
                       }
-                      onChange={(m) => update({ morningMinutes: Number(m) })}
-                      options={MORNING_MINUTES.map((m) => ({
-                        value: String(m),
-                        label: `${m} Min.`,
-                      }))}
+                      onSkip={(id) =>
+                        setSkipped((s) => new Set(s).add(`${area}:${id}`))
+                      }
+                      onDone={() => show(nextArea(area, p), true)}
+                      focusOnOpen={followed}
+                      render={(q, { next }) => (
+                        <AnswerInput
+                          area={area}
+                          id={q.id}
+                          p={p}
+                          update={update}
+                          next={next}
+                        />
+                      )}
                     />
-                  </Ask>
-                </Area>
+                  </Area>
+                ))}
               </div>
             </Section>
 
-            {p.strength && (
-              <>
-                <Section
-                  title="Trainingstage pro Woche"
-                  answered={rowAnswered(view, "days")}
-                >
-                  <SegmentedControl
-                    aria-label="Tage pro Woche"
-                    block
-                    pill
-                    value={p.days ? String(p.days) : ""}
-                    onChange={(d) => update({ days: Number(d) })}
-                  >
-                    {[1, 2, 3, 4, 5, 6, 7].map((d) => (
-                      <SegmentedControl.Option key={d} value={String(d)}>
-                        {d}
-                      </SegmentedControl.Option>
-                    ))}
-                  </SegmentedControl>
-                </Section>
-
-                <Section
-                  title="Minuten pro Training"
-                  answered={rowAnswered(view, "minutes")}
-                >
-                  <SegmentedControl
-                    aria-label="Minuten pro Training"
-                    block
-                    pill
-                    value={p.minutes ? String(p.minutes) : ""}
-                    onChange={(m) => update({ minutes: Number(m) })}
-                  >
-                    {[30, 60, 90, 120].map((m) => (
-                      <SegmentedControl.Option key={m} value={String(m)}>
-                        {m}
-                      </SegmentedControl.Option>
-                    ))}
-                  </SegmentedControl>
-                </Section>
-
-                <Section
-                  title="Wo trainierst du?"
-                  answered={rowAnswered(view, "places")}
-                >
-                  <MultiSegmented
-                    label="Ort"
-                    value={p.places}
-                    onChange={(places) => update({ places })}
-                    options={PLACES.map((pl) => ({
-                      value: pl,
-                      label: PLACE_LABEL[pl],
-                    }))}
-                  />
-                </Section>
-              </>
-            )}
-
-            <Section title="Wünsche oder Schonbereiche" hint="Freiwillig.">
+            <Section title="Wünsche oder Schonbereiche" optional>
               <Textarea
                 aria-label="Wünsche"
                 placeholder="Zum Beispiel „Knie schonen“"

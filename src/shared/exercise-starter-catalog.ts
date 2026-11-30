@@ -70,13 +70,13 @@ export const EQUIPMENT_LABEL: Record<Equipment, string> = {
 
 /** What only a gym has. Never offered as a choice, always present in a gym. */
 type GymOnly = "machine" | "cable";
-type Requirement = Equipment | GymOnly;
+export type Requirement = Equipment | GymOnly;
 
 /**
  * Bump whenever `exercise-catalog-data.ts` changes: every account is then
  * brought up to date once (new exercises added, changed ones updated).
  */
-export const CATALOG_VERSION = 2;
+export const CATALOG_VERSION = 3;
 
 /** The muscles the catalog names. Finer than the seven muscle groups. */
 export const MUSCLES = [
