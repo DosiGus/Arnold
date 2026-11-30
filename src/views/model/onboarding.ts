@@ -560,7 +560,9 @@ export const areaSummary = (area: AreaId, p: CardProfile) =>
     .map((q) =>
       q.id === "days" || q.id === "runsPerWeek"
         ? `${q.answer}× pro Woche`
-        : q.answer,
+        : q.id === "pause"
+          ? `Pause: ${q.answer}`
+          : q.answer,
     )
     .join(" · ");
 
