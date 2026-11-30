@@ -841,7 +841,18 @@ describe("mobility skills (MOB-007)", () => {
     expect(setup).not.toContain("Matte ja oder nein");
     expect(plan).toContain("nie „aus deinen Richtwerten berechnet“");
     expect(plan).toContain("mindestens 2 Sätze mehr als der Median");
-    expect(plan).toContain("nie statt eines Krafttags");
+    // OBP-001: the training days follow run_placement, not "runs on top".
+    for (const rule of [
+      "strength_sessions_per_week",
+      "run_sessions_per_week",
+      "`split`",
+      "`combine`",
+      "`extra`",
+      "erst den Nutzer fragen",
+      "set_cardio_finisher",
+    ])
+      expect(plan, rule).toContain(rule);
+    expect(plan).not.toContain("Laufen kommt zusätzlich zu den Krafttagen");
     expect(plan).not.toMatch(/Vorgaben für Mobility stehen im Werkzeugtext/);
   });
 

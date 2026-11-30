@@ -140,6 +140,9 @@ export const ARNOLD_TABLE_HEADERS = {
     "exercise_role",
     "set_scheme",
     "target_rir",
+    // Migration 015: usual weekday and cardio after the session (nullable).
+    "preferred_weekday",
+    "cardio_finisher_min",
   ],
   WORKOUTS: [
     "workout_id",
@@ -609,6 +612,10 @@ export const ArnoldPlanItemSchema = z
     target_rir: ArnoldTargetRirSchema.optional(),
     /** A heavy first set, then lighter ones. Absent: sets of one weight. */
     set_scheme: ArnoldSetSchemeSchema.optional(),
+    /** Usual weekday of the session (1 = Monday). Absent: none. */
+    preferred_weekday: z.number().int().min(1).max(7).optional(),
+    /** Easy cardio after the session in minutes. Absent: none. */
+    cardio_finisher_min: z.number().int().min(5).max(30).optional(),
   })
   .superRefine((row, ctx) => {
     if (

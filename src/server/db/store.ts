@@ -197,11 +197,21 @@ async function readDataset(
     // reads back without the fields, so rows and receipts written before the
     // columns still match.
     planItems: (rows.planItems as Record<string, unknown>[]).map(
-      ({ exercise_role, target_rir, set_scheme, ...row }) => ({
+      ({
+        exercise_role,
+        target_rir,
+        set_scheme,
+        preferred_weekday,
+        cardio_finisher_min,
+        ...row
+      }) => ({
         ...row,
         ...(exercise_role == null ? {} : { exercise_role }),
         ...(target_rir == null ? {} : { target_rir }),
         ...(set_scheme == null ? {} : { set_scheme }),
+        // Migration 015: likewise absent when null.
+        ...(preferred_weekday == null ? {} : { preferred_weekday }),
+        ...(cardio_finisher_min == null ? {} : { cardio_finisher_min }),
       }),
     ),
     // Absent rather than null without a watch, so rows and receipts written

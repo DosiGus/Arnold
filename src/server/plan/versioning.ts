@@ -78,6 +78,11 @@ export type DraftModel = {
   /** Per session, the active position ids in display order. */
   sessionItems: Map<string, string[]>;
   sessionNames: Map<string, string>;
+  /**
+   * Usual weekday and cardio minutes per strength session (OBP-001). Like the
+   * name they are stored on every position of the session; absent = none.
+   */
+  sessionSettings: Map<string, SessionSettings>;
   /** Run sessions of the version by session_id (RUN-008), removed ones included. */
   runSessions: Map<string, RunSessionState>;
   /** Active run session ids in display order. */
@@ -87,6 +92,27 @@ export type DraftModel = {
   /** Active mobility session ids in display order. */
   mobilityOrder: string[];
 };
+
+/** What a strength session carries besides its name and order. */
+export type SessionSettings = {
+  preferred_weekday?: number;
+  cardio_finisher_min?: number;
+};
+
+/** The settings as a row or an input states them; null means none. */
+function settingsOf(source: {
+  preferred_weekday?: number | null;
+  cardio_finisher_min?: number | null;
+}): SessionSettings {
+  return {
+    ...(source.preferred_weekday != null
+      ? { preferred_weekday: source.preferred_weekday }
+      : {}),
+    ...(source.cardio_finisher_min != null
+      ? { cardio_finisher_min: source.cardio_finisher_min }
+      : {}),
+  };
+}
 
 export type EditContext = {
   dataset: ArnoldDataset;
@@ -285,6 +311,7 @@ export function loadModel(
     rows.map((row) => [row.plan_item_id, { original: row, current: row }]),
   );
   const sessionNames = new Map<string, string>();
+  const sessionSettings = new Map<string, SessionSettings>();
   const sessionItems = new Map<string, string[]>();
   const seen = new Map<string, number>();
   for (const row of rows) {
@@ -293,6 +320,7 @@ export function loadModel(
     if (row.status === "active" || !sessionNames.has(row.session_id)) {
       sessionNames.set(row.session_id, row.session_name);
       seen.set(row.session_id, row.session_order);
+      sessionSettings.set(row.session_id, settingsOf(row));
     }
     if (row.status !== "active") continue;
     const bucket = sessionItems.get(row.session_id);
@@ -348,6 +376,7 @@ export function loadModel(
     sessionOrder,
     sessionItems,
     sessionNames,
+    sessionSettings,
     runSessions,
     runOrder,
     mobilitySessions,
@@ -364,6 +393,7 @@ export function newModel(plan: ArnoldPlanVersion): DraftModel {
     sessionOrder: [],
     sessionItems: new Map(),
     sessionNames: new Map(),
+    sessionSettings: new Map(),
     runSessions: new Map(),
     runOrder: [],
     mobilitySessions: new Map(),
@@ -447,6 +477,7 @@ function addSession(
       `Es gibt bereits eine Trainingseinheit mit dem Namen "${input.session_name}".`,
     );
   model.sessionNames.set(sessionId, input.session_name);
+  model.sessionSettings.set(sessionId, settingsOf(input));
   const at =
     input.session_order === undefined
       ? model.sessionOrder.length
@@ -900,6 +931,9 @@ export function applyEdit(
       // the catalog references are reused unchanged.
       const copyId = addSession(model, ctx, {
         session_name: name,
+        // The copy keeps the cardio, not the weekday: it is another day.
+        cardio_finisher_min:
+          model.sessionSettings.get(sessionId)?.cardio_finisher_min,
         exercises: sourceIds.map((id) => {
           const row = model.items.get(id)!.current;
           return {
@@ -924,6 +958,46 @@ export function applyEdit(
         0,
         copyId,
       );
+      return;
+    }
+    case "set_session_weekday": {
+      if (model.sessionOrder.includes(edit.session_id)) {
+        model.sessionSettings.set(
+          edit.session_id,
+          settingsOf({
+            ...model.sessionSettings.get(edit.session_id),
+            preferred_weekday: edit.preferred_weekday,
+          }),
+        );
+        return;
+      }
+      const state = model.runSessions.get(edit.session_id);
+      if (state && state.current.status === "active") {
+        state.current = ArnoldPlanRunSessionSchema.parse({
+          ...state.current,
+          preferred_weekday: edit.preferred_weekday,
+        });
+        return;
+      }
+      throw fail(
+        "SESSION_NOT_FOUND",
+        "Diese Kraft- oder Laufeinheit gehört nicht zum Entwurf.",
+      );
+    }
+    case "set_cardio_finisher": {
+      if (!model.sessionOrder.length)
+        throw fail(
+          "VALIDATION_ERROR",
+          "Der Entwurf hat keine Krafteinheit, nach der Cardio folgen könnte.",
+        );
+      for (const sessionId of model.sessionOrder)
+        model.sessionSettings.set(
+          sessionId,
+          settingsOf({
+            ...model.sessionSettings.get(sessionId),
+            cardio_finisher_min: edit.cardio_finisher_min,
+          }),
+        );
       return;
     }
     case "remove_session": {
@@ -1167,9 +1241,21 @@ export function finalizeModel(model: DraftModel, now: string): EntityChange[] {
   model.sessionOrder.forEach((sessionId, index) => {
     const session_order = index + 1;
     const session_name = model.sessionNames.get(sessionId)!;
+    const settings = model.sessionSettings.get(sessionId) ?? {};
     for (const state of model.items.values())
-      if (state.current.session_id === sessionId)
-        state.current = { ...state.current, session_order, session_name };
+      if (state.current.session_id === sessionId) {
+        const {
+          preferred_weekday: _day,
+          cardio_finisher_min: _cardio,
+          ...row
+        } = state.current;
+        state.current = {
+          ...row,
+          session_order,
+          session_name,
+          ...settings,
+        } as ArnoldPlanItem;
+      }
   });
   for (const [sessionId, ids] of model.sessionItems) {
     if (!model.sessionOrder.includes(sessionId)) continue;
@@ -1429,6 +1515,7 @@ export function sessionInputsOf(
       sessionId,
       {
         session_name: items[0].session_name,
+        ...settingsOf(items[0]),
         exercises: [...items]
           .sort(
             (a, b) =>

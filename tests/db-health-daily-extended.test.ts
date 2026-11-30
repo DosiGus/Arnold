@@ -662,7 +662,7 @@ describe("rollback script 008 → 7 → 8", () => {
       ).rowCount === 1;
     try {
       expect(await migrate(url.toString())).toEqual([
-        1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14,
+        1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
       ]);
       expect(await hasTable("health_daily_raw")).toBe(true);
       expect(await hasColumn("health_daily", "steps")).toBe(true);
@@ -684,6 +684,7 @@ describe("rollback script 008 → 7 → 8", () => {
       );
 
       // 009 sits on top and has to go first.
+      await exec(await readFile("db/rollback/015_down.sql", "utf8"));
       await exec(await readFile("db/rollback/014_down.sql", "utf8"));
       await exec(await readFile("db/rollback/013_down.sql", "utf8"));
       await exec(await readFile("db/rollback/012_down.sql", "utf8"));
@@ -717,7 +718,9 @@ describe("rollback script 008 → 7 → 8", () => {
         0,
       );
       await expect(exec(script)).rejects.toThrow(/not applied/);
-      expect(await migrate(url.toString())).toEqual([8, 9, 10, 11, 12, 13, 14]);
+      expect(await migrate(url.toString())).toEqual([
+        8, 9, 10, 11, 12, 13, 14, 15,
+      ]);
       expect(await hasTable("health_daily_raw")).toBe(true);
     } finally {
       await asOwner((c) => c.query(`drop database ${name} with (force)`));

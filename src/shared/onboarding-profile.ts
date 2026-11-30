@@ -62,7 +62,12 @@ import {
 } from "./onboarding-contract.js";
 import { exercisesFor, starterExercise } from "./exercise-starter-catalog.js";
 import { MOBILITY_CATALOG } from "./mobility-catalog.js";
-import { runsPerWeekOf } from "./run-start.js";
+import {
+  runsPerWeekOf,
+  weekSessionSplit,
+  type WeekSessionSplit,
+} from "./run-start.js";
+import { strengthDaysOf } from "../analytics/plan-insights.js";
 import { type MobilityPreference } from "./mobility-contract.js";
 
 /**
@@ -78,6 +83,87 @@ export function wantsStrength(
 
 export function wantsRunning(training: OnboardingProfile["training"]): boolean {
   return modulesOf(training).running;
+}
+
+/**
+ * How many strength and run sessions the answers ask for a week
+ * (`weekSessionSplit`, OBP-001): `run_placement` decides whether the days
+ * count runs too.
+ */
+export function weekOf(
+  training: OnboardingProfile["training"],
+): WeekSessionSplit {
+  return weekSessionSplit({
+    strength: wantsStrength(training),
+    running: wantsRunning(training),
+    days_per_week: training.days_per_week,
+    run_placement: training.run_placement,
+    runs_per_week: runsPerWeekOf(training.run),
+  });
+}
+
+/** Cardio minutes after each strength session when nothing else is said. */
+export const DEFAULT_CARDIO_FINISHER_MIN = 15;
+
+/** Whether fat loss is the main or a further goal. */
+export function wantsFatLoss(training: OnboardingProfile["training"]): boolean {
+  return (
+    training.primary_goal === "fat_loss" ||
+    (training.secondary_goals ?? []).includes("fat_loss")
+  );
+}
+
+/**
+ * The cardio minutes a proposed session carries: what the model stated
+ * (null = none), else 15 with fat loss as a goal, else none.
+ */
+export function cardioOf(
+  training: OnboardingProfile["training"],
+  stated: number | null | undefined,
+): number | null {
+  if (stated !== undefined) return stated;
+  return wantsFatLoss(training) ? DEFAULT_CARDIO_FINISHER_MIN : null;
+}
+
+/**
+ * What the server fills in a proposal of Arnold's before it is stored
+ * (OBP-001): the cardio minutes (`cardioOf`) and, when the user chose fixed
+ * training days, the weekday of each strength session without one, spread
+ * over the days not yet taken (`strengthDaysOf`; with `split` the days
+ * between stay for the runs). An own plan stays as the user brought it.
+ */
+export function withSessionDefaults<
+  T extends {
+    preferred_weekday?: number | null;
+    cardio_finisher_min?: number | null;
+  },
+>(profile: OnboardingProfile, sessions: readonly T[]): T[] {
+  const training = profile.training;
+  if (profile.path !== "arnold_plan" || !wantsStrength(training))
+    return [...sessions];
+  const chosen = (training.training_days ?? []).map(
+    (day) => WEEKDAYS.indexOf(day) + 1,
+  );
+  const taken = new Set(
+    sessions.map((s) => s.preferred_weekday).filter((d) => d != null),
+  );
+  const open = sessions.filter((s) => s.preferred_weekday === undefined);
+  const days =
+    strengthDaysOf(
+      chosen.filter((d) => !taken.has(d)),
+      open.length,
+    ) ?? [];
+  let next = 0;
+  return sessions.map((session) => {
+    const cardio = cardioOf(training, session.cardio_finisher_min);
+    const day =
+      session.preferred_weekday === undefined ? days[next++] : undefined;
+    return {
+      ...session,
+      ...(cardio !== null ? { cardio_finisher_min: cardio } : {}),
+      ...(day !== undefined ? { preferred_weekday: day } : {}),
+    };
+  });
 }
 
 /**
@@ -614,7 +700,10 @@ export function buildBrief(
     "Satzanzahl zwischen 1 und 20, Wiederholungsbereich mit rep_min <= rep_max und beides zwischen 1 und 100.",
     runs
       ? "Der Vorschlag enthält nur den Kraftanteil. Keine Ernährung, keine medizinischen Hinweise. Laufen kommt nicht als Übung hinein, sondern als Laufeinheit (siehe unten)."
-      : "Ausschließlich Krafttraining. Kein Cardio, keine Ernährung, keine medizinischen Hinweise.",
+      : wantsFatLoss(training) && strength
+        ? "Krafttraining, dazu nur das Cardio nach der Krafteinheit (cardio_finisher_min, siehe unten). Keine Ernährung, keine Kalorien, keine medizinischen Hinweise."
+        : "Ausschließlich Krafttraining. Kein Cardio, keine Ernährung, keine medizinischen Hinweise.",
+    "Keine Aufwärmsätze planen: Arnold berechnet sie selbst für die Hauptübung.",
   ];
   if (protect.length)
     shared.push(
@@ -734,17 +823,26 @@ export function buildBrief(
   const days = training.days_per_week!;
   const minutes = training.session_minutes!;
   const environment = training.environment!;
-  const budget = exerciseBudget(minutes);
+  const week = weekOf(training);
+  const strengthSessions = week.strength_sessions;
+  const cardio = cardioOf(training, undefined);
+  // The cardio after the session counts in its minutes (OBP-001).
+  const budget = exerciseBudget(Math.max(minutes - (cardio ?? 0), 15));
   const split = training.split ?? "auto";
-  const fitting = splitsForDays(days);
+  const fitting = splitsForDays(strengthSessions);
   const weekdays = training.training_days ?? [];
   const secondaryGoals = (training.secondary_goals ?? []).filter(
     (g) => g !== goal,
   );
 
   const constraints = [
-    `Genau ${days} Trainingseinheiten pro Woche planen${weekdays.length ? ` (an ${weekdays.map((day) => WEEKDAY_LABEL[day]).join(", ")})` : ""}.`,
-    `Jede Einheit soll in etwa ${minutes} Minuten durchführbar sein: ${budget.min} bis ${budget.max} Übungen pro Einheit.`,
+    week.placement === "split"
+      ? `Genau ${strengthSessions} Trainingseinheiten mit Krafttraining pro Woche planen: Der Nutzer trainiert an ${days} Tagen insgesamt, ${week.run_sessions} davon sind Lauftage${weekdays.length ? ` (gewählte Tage: ${weekdays.map((day) => WEEKDAY_LABEL[day]).join(", ")}; Kraft und Laufen auf diese Tage verteilen, nie zusätzliche Tage)` : ""}.`
+      : `Genau ${strengthSessions} Trainingseinheiten mit Krafttraining pro Woche planen${weekdays.length ? ` (an ${weekdays.map((day) => WEEKDAY_LABEL[day]).join(", ")})` : ""}.`,
+    weekdays.length
+      ? "Arnold legt jede Krafteinheit auf einen der gewählten Tage (preferred_weekday je Einheit). Nur setzen, wenn der Nutzer einen anderen Tag will; später mit update_plan_draft und set_session_weekday änderbar."
+      : "Feste Wochentage sind nicht gewählt. preferred_weekday je Einheit nur setzen, wenn der Nutzer Tage nennt; später mit update_plan_draft und set_session_weekday.",
+    `Jede Einheit soll in etwa ${minutes} Minuten durchführbar sein: ${budget.min} bis ${budget.max} Übungen pro Einheit${cardio ? ` (das Cardio danach ist mitgerechnet)` : ""}.`,
     split === "auto"
       ? `Die Aufteilung frei wählen, passend zu ${days} Trainingstagen (sinnvoll: ${fitting
           .filter((option) => option !== "auto")
@@ -779,6 +877,10 @@ export function buildBrief(
   if (performance)
     constraints.push(
       `Aktuelle Leistung laut Nutzer: ${performance}. Übungsauswahl, Wiederholungsbereiche und Progression daran ausrichten. Startgewichte setzt Arnold daraus selbst; nicht nachrechnen.`,
+    );
+  if (cardio)
+    constraints.push(
+      `Ziel Abnehmen: nach jeder Krafteinheit 10 bis 15 Minuten lockeres Cardio (Rad, Crosstrainer, zügiges Gehen), im Plan als cardio_finisher_min je Einheit. Ohne Angabe setzt Arnold ${cardio} Minuten. Dem Nutzer kurz erklären: Das Cardio ergänzt den Energieverbrauch, die Kraft erhält die Muskeln. Es zählt in die ${minutes} Minuten. Abwählbar mit update_plan_draft und set_cardio_finisher (null). Keine Ernährungs- oder Kalorienangaben.`,
     );
   if (runs) constraints.push(...runConstraints(training, true));
   if (mobility) constraints.push(...mobilityConstraints(mobility, "after"));
@@ -817,6 +919,14 @@ export function buildBrief(
       training_days: weekdays,
       session_minutes: minutes,
       suggested_exercises_per_session: budget,
+      strength_sessions_per_week: strengthSessions,
+      ...(runs
+        ? {
+            run_sessions_per_week: week.run_sessions,
+            run_placement: week.placement,
+          }
+        : {}),
+      cardio_finisher_min: cardio,
     },
     environment,
     environment_label: ENVIRONMENT_LABEL[environment],
@@ -879,17 +989,22 @@ export function validateProposalAgainstProfile(
   // it. Blocking it here would refuse a plan the user might want. An own plan
   // has no stated day count to compare against.
   const days = profile.training.days_per_week;
+  // With `split` some of the days are run days (`weekOf`).
+  const week = weekOf(profile.training);
   if (
     arnold &&
     strength &&
     days !== null &&
     sessions.length &&
-    sessions.length !== days
+    sessions.length !== week.strength_sessions
   )
     found.push(
       issue("warning", {
         code: "PROPOSAL_DAYS_MISMATCH",
-        message: `Der Vorschlag hat ${sessions.length} Trainingseinheiten, gewünscht waren ${days} Trainingstage pro Woche. Im Chat lässt sich das anpassen.`,
+        message:
+          week.placement === "split"
+            ? `Der Vorschlag hat ${sessions.length} Krafteinheiten, gewünscht waren ${week.strength_sessions} (${days} Trainingstage insgesamt, davon ${week.run_sessions} zum Laufen). Im Chat lässt sich das anpassen.`
+            : `Der Vorschlag hat ${sessions.length} Trainingseinheiten, gewünscht waren ${days} Trainingstage pro Woche. Im Chat lässt sich das anpassen.`,
         field: "sessions",
         step: "plan_review",
       }),
@@ -1003,13 +1118,22 @@ export function proposalFitIssues(
 
   const minutes = training.session_minutes;
   if (minutes !== null && minutes !== undefined) {
-    const { max } = exerciseBudget(minutes);
-    const long = sessions.filter((s) => plannedIds(s).length > max);
+    // The cardio after a session counts in its minutes (OBP-001).
+    const maxOf = (s: TrainingSessionInputLike) =>
+      exerciseBudget(
+        Math.max(
+          minutes - (cardioOf(training, s.cardio_finisher_min) ?? 0),
+          15,
+        ),
+      ).max;
+    const long = sessions.filter((s) => plannedIds(s).length > maxOf(s));
+    const max = long.length ? maxOf(long[0]) : 0;
+    const cardio = long.some((s) => cardioOf(training, s.cardio_finisher_min));
     if (long.length)
       found.push(
         issue("warning", {
           code: "PROPOSAL_OVER_TIME_BUDGET",
-          message: `${long.length === 1 ? `Die Einheit "${long[0].session_name}" hat` : `Die Einheiten ${listOf(long.map((s) => `"${s.session_name}"`))} haben`} mehr Übungen, als in ${minutes} Minuten sinnvoll Platz haben (höchstens ${max}). Im Chat lässt sich das kürzen.`,
+          message: `${long.length === 1 ? `Die Einheit "${long[0].session_name}" hat` : `Die Einheiten ${listOf(long.map((s) => `"${s.session_name}"`))} haben`} mehr Übungen, als in ${minutes} Minuten sinnvoll Platz haben (höchstens ${max}${cardio ? ", das Cardio danach mitgerechnet" : ""}). Im Chat lässt sich das kürzen.`,
           field: "sessions",
           step: "plan_review",
         }),
@@ -1023,6 +1147,25 @@ const ordered = <T extends string>(values: readonly T[], order: readonly T[]) =>
   order.filter((value) => values.includes(value));
 const unique = <T>(values: readonly T[]) => [...new Set(values)];
 
+/**
+ * How runs and strength share the week (`run_placement`, OBP-001), as one
+ * rule for the brief. Unanswered: planned like `extra`, and the model asks.
+ */
+function runPlacementRule(training: OnboardingProfile["training"]): string {
+  const week = weekOf(training);
+  const days = training.days_per_week ?? 0;
+  switch (week.placement) {
+    case "split":
+      return `Die ${days} Trainingstage sind die Gesamtzahl: ${week.strength_sessions} Krafttage und ${week.run_sessions} Lauftage, keine zusätzlichen Tage. Jeden Lauf mit preferred_weekday auf einen Tag ohne Krafteinheit legen, möglichst nicht direkt vor einem Beintag.`;
+    case "combine":
+      return `Laufen kommt an Krafttagen nach dem Krafttraining: ${week.strength_sessions} Krafttage, die Läufe am selben Tag (preferred_weekday wie die Krafteinheit), keine zusätzlichen Tage. Nur lockere Läufe (run_type base, recovery oder run_walk), keine Intervalle oder Tempoläufe.`;
+    case "extra":
+      return `Laufen kommt an zusätzlichen Tagen: ${week.strength_sessions} Krafttage plus ${week.run_sessions} Lauftage, zusammen ${week.training_days} Tage. Die Läufe mit preferred_weekday auf Tage ohne Krafteinheit legen.`;
+    default:
+      return `Offene Frage (run_placement fehlt): Vor dem Vorschlag kurz fragen, wie Laufen und Kraft zusammengehen: "Sind die ${days} Tage alle Trainingstage zusammen (split), läufst du nach dem Krafttraining am selben Tag (combine), oder kommen die Läufe an zusätzlichen Tagen dazu (extra)?" Die Antwort mit update_onboarding_profile als training.run_placement speichern und den Brief neu holen. Ohne Antwort gilt extra: ${week.strength_sessions} Krafttage plus ${week.run_sessions} Lauftage.`;
+  }
+}
+
 /** The rules for mobility in a proposal, written like the run rules. */
 /** How the runs get into the draft, with or without a strength part. */
 function runConstraints(
@@ -1031,7 +1174,8 @@ function runConstraints(
 ): string[] {
   return [
     "Der Nutzer möchte laufen und hat seine Laufangaben in der Einrichtung gemacht. Sie stehen im Feld running: aims (fitness = fit bleiben, faster = schneller werden, longer = länger laufen), background (recent: Läufe in den letzten 3 Monaten gt10 = mehr als 10, lt10 = weniger als 10, none = gar nicht; years: Erfahrung lt1, 1to3, gt3; pause: letzte längere Pause), optional Läufe und Minuten pro Woche, längster Lauf, Umfeld, Wettkampf, Zielzeit, Referenz. Sie werden beim Abschluss ins Laufprofil übernommen. Nicht noch einmal abfragen; fehlende Minuten sind unbekannt, nicht schätzen.",
-    `${strength ? "Nach dem Kraftvorschlag " : ""}Laufeinheiten in denselben Entwurf legen: update_plan_draft mit add_run_session (session_name, run_type, optional preferred_weekday). Anzahl der Läufe: ${runsPerWeekOf(training.run) ?? "nach Laufstand"} pro Woche, im Zweifel eher weniger; wer zuletzt kaum oder gar nicht gelaufen ist, beginnt mit lockeren Läufen oder Lauf-Geh. Höchstens zwei harte Läufe pro Woche.${strength ? " Kraft- und Lauftage so verteilen, dass sie zu den gewählten Trainingstagen passen." : ""}`,
+    `${strength ? "Nach dem Kraftvorschlag " : ""}Laufeinheiten in denselben Entwurf legen: update_plan_draft mit add_run_session (session_name, run_type, optional preferred_weekday). Anzahl der Läufe: ${strength ? weekOf(training).run_sessions : (runsPerWeekOf(training.run) ?? "nach Laufstand")} pro Woche, im Zweifel eher weniger; wer zuletzt kaum oder gar nicht gelaufen ist, beginnt mit lockeren Läufen oder Lauf-Geh. Höchstens zwei harte Läufe pro Woche.`,
+    ...(strength ? [runPlacementRule(training)] : []),
     "Tempi, Pulszonen, Streckenlängen und Steigerungen nie selbst festlegen oder nennen: Das berechnet Arnold aus dem Laufprofil. Keine Wettkampfzeit versprechen.",
   ];
 }

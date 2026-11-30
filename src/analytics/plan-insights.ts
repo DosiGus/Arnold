@@ -36,6 +36,8 @@ export interface InsightExercise {
 export interface InsightSession {
   readonly session_id: string;
   readonly exercises: readonly InsightExercise[];
+  /** ISO weekday, 1 = Monday; null or absent = no fixed day. */
+  readonly preferred_weekday?: number | null;
 }
 export interface InsightRun {
   /** ISO weekday, 1 = Monday; null = no preference. */
@@ -56,8 +58,14 @@ export interface PlanInsightsInput {
   readonly muscleOf: (exerciseId: string) => string | null;
   readonly groups: readonly string[];
   readonly experience: InsightExperience | null;
-  /** Fixed strength weekdays the user chose (1–7), if any. */
+  /** Fixed training weekdays the user chose (1–7), if any. */
   readonly trainingDays: readonly number[];
+  /**
+   * How runs share the week with strength (`training.run_placement`):
+   * `combine` puts a run without a day after a strength session, `split`
+   * on a training day without strength; otherwise on a free day.
+   */
+  readonly runPlacement?: "split" | "combine" | "extra" | null;
 }
 
 export type WeekKind = "strength" | "run" | "mobility";
@@ -93,6 +101,23 @@ const SPREAD: readonly (readonly number[])[] = [
   [1, 2, 3, 4, 5, 6, 7],
 ];
 
+/**
+ * The days `count` strength sessions take out of the chosen training days,
+ * spread evenly (two of Mo, Di, Do, Fr: Mo and Do), so with `split` the days
+ * between stay for the runs. Null when there are fewer days than sessions.
+ */
+export function strengthDaysOf(
+  chosen: readonly number[],
+  count: number,
+): number[] | null {
+  const days = [...new Set(chosen)].sort((a, b) => a - b);
+  if (count <= 0 || days.length < count) return null;
+  return Array.from(
+    { length: count },
+    (_, i) => days[Math.floor((i * days.length) / count)]!,
+  );
+}
+
 export function buildPlanInsights(input: PlanInsightsInput): PlanInsights {
   // ------------------------------------------------------------ weekly sets
   const sets = new Map<string, number>();
@@ -124,19 +149,31 @@ export function buildPlanInsights(input: PlanInsightsInput): PlanInsights {
   // ----------------------------------------------------------- example week
   const days: WeekKind[][] = Array.from({ length: 7 }, () => []);
   const strength = input.sessions.length;
-  const fixed =
-    input.trainingDays.length === strength && strength > 0
-      ? [...input.trainingDays].sort((a, b) => a - b)
-      : null;
-  const strengthDays = fixed ?? SPREAD[Math.min(strength, 7)]!.slice();
+  const isDay = (d: unknown): d is number =>
+    Number.isInteger(d) && (d as number) >= 1 && (d as number) <= 7;
+  const chosen = [...new Set(input.trainingDays.filter(isDay))].sort(
+    (a, b) => a - b,
+  );
+  // A session's own weekday wins; the others take the chosen training days
+  // (spread evenly when there are more days than sessions), else SPREAD.
+  const own = input.sessions.map((s) =>
+    isDay(s.preferred_weekday) ? s.preferred_weekday : null,
+  );
+  const open = own.filter((d) => d === null).length;
+  const taken = new Set(own.filter((d): d is number => d !== null));
+  const free = (list: readonly number[]) => list.filter((d) => !taken.has(d));
+  const spread = SPREAD[Math.min(strength, 7)]!;
+  const picks = strengthDaysOf(free(chosen), open) ??
+    strengthDaysOf(free(spread), open) ?? [...spread];
+  let next = 0;
+  const strengthDays = own.map(
+    (d) => d ?? picks[next++ % Math.max(picks.length, 1)] ?? 1,
+  );
   // More than seven sessions wrap around the week.
   for (let i = 0; i < strength; i++)
-    days[(strengthDays[i % strengthDays.length]! - 1) % 7]!.push("strength");
+    days[(strengthDays[i]! - 1) % 7]!.push("strength");
   const sessionDay = new Map(
-    input.sessions.map((s, i) => [
-      s.session_id,
-      strengthDays[i % strengthDays.length]!,
-    ]),
+    input.sessions.map((s, i) => [s.session_id, strengthDays[i]!]),
   );
 
   /** A free day, preferring one away from strength days. */
@@ -150,8 +187,26 @@ export function buildPlanInsights(input: PlanInsightsInput): PlanInsights {
     return best;
   };
 
-  for (const run of input.runs)
-    days[(run.preferred_weekday ?? freeDay()) - 1]!.push("run");
+  /** Where a run without its own day goes, by the placement. */
+  const runDay = (): number => {
+    if (input.runPlacement === "combine") {
+      const day = strengthDays.find((d) => !days[d - 1]!.includes("run"));
+      if (day !== undefined) return day;
+    }
+    if (input.runPlacement === "split") {
+      const day = chosen.find((d) => days[d - 1]!.length === 0);
+      if (day !== undefined) return day;
+    }
+    return freeDay();
+  };
+  const runs = [
+    ...input.runs.filter((r) => isDay(r.preferred_weekday)),
+    ...input.runs.filter((r) => !isDay(r.preferred_weekday)),
+  ];
+  for (const run of runs)
+    days[
+      (isDay(run.preferred_weekday) ? run.preferred_weekday : runDay()) - 1
+    ]!.push("run");
 
   const morning = new Set<number>();
   for (const routine of input.mobility) {

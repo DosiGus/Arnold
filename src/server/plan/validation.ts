@@ -533,16 +533,22 @@ export function validateProjection(
 
   found.push(...planWideHints(activeSessions));
 
-  // Training guidance, explicitly non-blocking.
+  // Training guidance, explicitly non-blocking. Runs can share a day with a
+  // strength session (`run_placement` combine) or come on days of their own,
+  // so the stated days fit anything from the larger count to the sum
+  // (OBP-001).
+  const strengthCount = activeSessions.length;
+  const runCount = activeRuns.length;
   if (
     version.days_per_week !== null &&
-    activeSessions.length + activeRuns.length > 0 &&
-    version.days_per_week !== activeSessions.length + activeRuns.length
+    strengthCount + runCount > 0 &&
+    (version.days_per_week < Math.max(strengthCount, runCount) ||
+      version.days_per_week > strengthCount + runCount)
   )
     found.push(
       issue("recommendation", {
         code: "DAYS_PER_WEEK_MISMATCH",
-        message: `Der Plan nennt ${version.days_per_week} Trainingstage pro Woche, enthält aber ${activeSessions.length + activeRuns.length} Trainingseinheiten. Beides ist zulässig – etwa bei rotierenden Plänen.`,
+        message: `Der Plan nennt ${version.days_per_week} Trainingstage pro Woche, enthält aber ${runCount ? `${strengthCount} Kraft- und ${runCount} Laufeinheiten` : `${strengthCount} Trainingseinheiten`}. Beides ist zulässig – etwa bei rotierenden Plänen.`,
         field: "days_per_week",
       }),
     );

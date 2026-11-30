@@ -150,6 +150,13 @@ export const TrainingSessionSchema = z.strictObject({
   exercises: z.array(PlannedExerciseSchema),
   /** Tombstoned positions, counted but not listed. */
   removed_exercise_count: nonnegativeInt,
+  /** Usual ISO weekday of the session, 1 = Monday; null or absent = none. */
+  preferred_weekday: z.number().int().min(1).max(7).nullable().optional(),
+  /**
+   * Minutes of easy cardio after the strength part (fat loss, OBP-001);
+   * null or absent = none. The watch does not show it yet.
+   */
+  cardio_finisher_min: z.number().int().min(5).max(30).nullable().optional(),
   /**
    * False only for a session the editor holds locally that has no storable
    * position yet. A session read back from storage is always persisted.
@@ -441,11 +448,18 @@ export const PlannedExerciseInputSchema = z.strictObject({
 });
 export type PlannedExerciseInput = z.infer<typeof PlannedExerciseInputSchema>;
 
+/** Minutes of easy cardio after a strength session, 5 to 30 (OBP-001). */
+export const CardioFinisherMinSchema = z.number().int().min(5).max(30);
+
 /** A session as supplied when a whole plan is proposed at once. */
 export const TrainingSessionInputSchema = z.strictObject({
   session_name: name,
   session_order: positiveInt.optional(),
   exercises: z.array(PlannedExerciseInputSchema).min(1).max(60),
+  /** Usual ISO weekday, 1 = Monday; null = none. */
+  preferred_weekday: z.number().int().min(1).max(7).nullable().optional(),
+  /** Easy cardio after the strength part in minutes; null = none. */
+  cardio_finisher_min: CardioFinisherMinSchema.nullable().optional(),
 });
 export type TrainingSessionInput = z.infer<typeof TrainingSessionInputSchema>;
 
@@ -488,6 +502,18 @@ export const PlanEditSchema = z.discriminatedUnion("type", [
     session_name: name.optional(),
   }),
   z.strictObject({ type: z.literal("remove_session"), session_id: id }),
+  z.strictObject({
+    type: z.literal("set_session_weekday"),
+    /** A strength or a run session of the draft. */
+    session_id: id,
+    /** ISO weekday, 1 = Monday; null removes the day. */
+    preferred_weekday: z.number().int().min(1).max(7).nullable(),
+  }),
+  z.strictObject({
+    type: z.literal("set_cardio_finisher"),
+    /** Minutes for every strength session of the draft; null removes it. */
+    cardio_finisher_min: CardioFinisherMinSchema.nullable(),
+  }),
   z.strictObject({
     type: z.literal("add_plan_exercise"),
     session_id: id,
