@@ -118,7 +118,28 @@ export type EditContext = {
   dataset: ArnoldDataset;
   now: string;
   id: () => string;
+  /**
+   * Arnold's start weight for a position, set only while the draft of an open
+   * setup is edited (OBP-005); null when Arnold has none. Absent: no
+   * estimates, a new or replaced exercise keeps an unknown weight unknown.
+   */
+  startLoad?: (item: ArnoldPlanItem, exercise: ArnoldExercise) => number | null;
 };
+
+/**
+ * A position without a weight, with Arnold's estimate where there is one.
+ * A weight the caller stated (null included) is never touched.
+ */
+function withStartLoad(
+  ctx: EditContext,
+  row: ArnoldPlanItem,
+  stated: number | null | undefined,
+): ArnoldPlanItem {
+  if (!ctx.startLoad || stated !== undefined || row.target_load_kg !== null)
+    return row;
+  const kg = ctx.startLoad(row, catalogEntry(ctx, row.exercise_id));
+  return kg === null ? row : withTargets(ctx, row, { target_load_kg: kg });
+}
 
 const fail = planError;
 /** Same normalisation Task 004 uses, so session names match across both domains. */
@@ -1016,12 +1037,10 @@ export function applyEdit(
       };
       const { type: _type, session_id: _session, ...spec } = edit;
       const ids = model.sessionItems.get(sessionId) ?? [];
-      const row = itemFrom(
+      const row = withStartLoad(
         ctx,
-        model.plan.plan_version_id,
-        session,
-        spec,
-        ids.length + 1,
+        itemFrom(ctx, model.plan.plan_version_id, session, spec, ids.length + 1),
+        edit.target_load_kg,
       );
       model.items.set(row.plan_item_id, { original: null, current: row });
       const at =
@@ -1057,7 +1076,9 @@ export function applyEdit(
       const exercise = catalogEntry(ctx, new_exercise_id);
       // A different movement variant gets its own position id; the replaced one
       // becomes a tombstone so the historical reference stays resolvable.
-      const row = itemFrom(
+      // Sets and repetitions stay; in the setup's draft an unknown weight
+      // becomes Arnold's estimate for the new exercise (OBP-005).
+      const replaced = itemFrom(
         ctx,
         model.plan.plan_version_id,
         session,
@@ -1105,6 +1126,7 @@ export function applyEdit(
         },
         state.current.exercise_order,
       );
+      const row = withStartLoad(ctx, replaced, targets.target_load_kg);
       const ids = [...(model.sessionItems.get(sessionId) ?? [])];
       const at = ids.indexOf(edit.plan_item_id);
       model.items.set(row.plan_item_id, { original: null, current: row });
@@ -1113,6 +1135,19 @@ export function applyEdit(
       after.splice(at < 0 ? after.length : at, 0, row.plan_item_id);
       model.sessionItems.set(sessionId, after);
       reviveSession(model, sessionId);
+      return;
+    }
+    case "estimate_plan_loads": {
+      if (!ctx.startLoad)
+        throw fail(
+          "VALIDATION_ERROR",
+          "Startgewichte schätzt Arnold nur im Planentwurf einer offenen Einrichtung. Hier Zielgewichte mit update_plan_exercise_targets setzen.",
+        );
+      for (const ids of model.sessionItems.values())
+        for (const id of ids) {
+          const state = model.items.get(id)!;
+          state.current = withStartLoad(ctx, state.current, undefined);
+        }
       return;
     }
     case "remove_plan_exercise": {

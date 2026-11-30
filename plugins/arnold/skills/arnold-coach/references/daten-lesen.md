@@ -104,7 +104,7 @@ Mögliche Vorschläge, höchstens zwei:
 - Regelmäßiger trainieren, bevor etwas am Plan geändert wird.
 - Ein Satz mehr für die Übung, wenn `advice.more_sets` sie nennt (Planänderung mit Entwurf und Ja).
 - Eine leichtere Woche, wenn `advice.lighter_week.suggested` (Anpassung auf Zeit, gilt erst nach Ja).
-- Nach langem Stillstand eine Variante tauschen (z. B. Bankdrücken gegen Kurzhantel-Bankdrücken für einige Wochen).
+- Nach langem Stillstand eine Variante tauschen (z. B. Bankdrücken gegen Bankdrücken mit Kurzhanteln für einige Wochen).
 
 ## Läufe
 

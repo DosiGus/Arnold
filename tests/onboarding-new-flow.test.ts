@@ -183,7 +183,7 @@ describe("without strength", () => {
       sessions: [
         {
           session_name: "A",
-          exercises: [{ exercise_id: brief.exercise_catalog[0]!.exercise_id }],
+          exercises: [{ exercise_id: "plan-fx-bench" }],
         },
       ],
     });

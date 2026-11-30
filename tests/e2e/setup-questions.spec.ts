@@ -6,8 +6,8 @@ import { resolve } from "node:path";
 import { open } from "./host";
 
 /**
- * The setup, one question at a time: strength and running by taps alone, on a
- * 375 px phone, light and dark. The two runs need an untouched account each, so
+ * The setup, one question at a time: strength and running by taps alone, with
+ * the voluntary exercise preferences, on a 375 px phone, light and dark. The two runs need an untouched account each, so
  * the file starts its own card servers (8870/8874; the new accounts are +1 and
  * +3).
  */
@@ -83,7 +83,7 @@ for (const [theme, account] of [
   test(`strength and running, one question at a time (${theme})`, async ({
     page,
   }) => {
-    test.setTimeout(90_000);
+    test.setTimeout(120_000);
     await page.emulateMedia({ colorScheme: theme });
     const { app, errors } = await open(
       page,
@@ -142,7 +142,7 @@ for (const [theme, account] of [
     await app
       .getByRole("checkbox", { name: "Krafttraining", exact: true })
       .check();
-    await progress("Frage 1 von 7");
+    await progress("Frage 1 von 8");
     await expect(app.getByText("unvollständig")).toBeVisible();
     await audit(page, app, `kraft-frage-1-${theme}`);
     await button("Muskeln aufbauen").click();
@@ -150,7 +150,7 @@ for (const [theme, account] of [
     await arrived("Trainiert in den letzten 3 Monaten");
     await radio("Unregelmäßig");
     await arrived("Erfahrung insgesamt");
-    await progress("Frage 3 von 8");
+    await progress("Frage 3 von 9");
     await radio("1 bis 3 Jahre");
     await arrived("Letzte längere Pause");
     await audit(page, app, `kraft-drei-zeilen-${theme}`);
@@ -178,6 +178,13 @@ for (const [theme, account] of [
     await expect(create).toBeDisabled();
     await button("Überspringen").click();
 
+    // The voluntary exercise preferences come last; "Überspringen" leaves them.
+    const preferences = "Gibt es Übungen, die du magst oder meidest?";
+    await arrived(preferences);
+    await expect(app.getByText("Arnold plant danach.")).toBeVisible();
+    await audit(page, app, `uebungen-frage-${theme}`);
+    await button("Überspringen").click();
+
     // Strength folds to its summary; running opens with the new question.
     await arrived("Wie sollen Kraft und Laufen in deine Trainingstage passen?");
     await expect(button("Krafttraining aufklappen")).toBeVisible();
@@ -192,6 +199,86 @@ for (const [theme, account] of [
 
     await expect(create).toBeEnabled();
     await audit(page, app, `fertig-${theme}`);
+
+    // The skipped preferences are changed later: two liked, one avoided.
+    await button("Krafttraining aufklappen").click();
+    await app.getByRole("button", { name: /^Übungen Übersprungen/ }).click();
+    await arrived(preferences);
+    await button("Übungen auswählen").click();
+    const toggle = (list: string, exercise: string) =>
+      button(`${list}: ${exercise}`);
+    const pressed = (list: string, exercise: string, on: boolean) =>
+      expect(toggle(list, exercise)).toHaveAttribute("aria-pressed", `${on}`);
+    // Basic lifts first; the rest of a group on demand or by search.
+    await expect(toggle("Mag ich", "Bankdrücken")).toBeVisible();
+    const rows = app.getByRole("region", { name: "Brust" }).locator("li");
+    const folded = await rows.count();
+    await button("Mehr anzeigen: Brust").click();
+    expect(await rows.count()).toBeGreaterThan(folded);
+    await button("Weniger anzeigen: Brust").click();
+    await expect(rows).toHaveCount(folded);
+    const search = app.getByRole("searchbox", { name: "Übung suchen" });
+    await search.fill("xyz");
+    await expect(app.getByText("Keine Übung gefunden.")).toBeVisible();
+    await search.fill("kreuzheben");
+    await expect(toggle("Mag ich", "Bankdrücken")).toHaveCount(0);
+    await expect(toggle("Mag ich", "Kreuzheben")).toBeVisible();
+    await search.fill("");
+
+    await toggle("Mag ich", "Bankdrücken").click();
+    // A second tap takes it back, the other choice replaces it.
+    await toggle("Mag ich", "Bankdrücken").click();
+    await pressed("Mag ich", "Bankdrücken", false);
+    await toggle("Meide ich", "Bankdrücken").click();
+    await pressed("Meide ich", "Bankdrücken", true);
+    await toggle("Mag ich", "Bankdrücken").click();
+    await pressed("Mag ich", "Bankdrücken", true);
+    await pressed("Meide ich", "Bankdrücken", false);
+    await toggle("Mag ich", "Kniebeugen").click();
+    await pressed("Mag ich", "Kniebeugen", true);
+    await toggle("Meide ich", "Kreuzheben").click();
+    await pressed("Meide ich", "Kreuzheben", true);
+    for (const list of ["Mag ich", "Meide ich"]) {
+      const box = (await toggle(list, "Kniebeugen").boundingBox())!;
+      expect(box.height).toBeGreaterThanOrEqual(44);
+      expect(box.width).toBeGreaterThanOrEqual(44);
+    }
+    // The list grows with the card instead of scrolling on its own.
+    expect(
+      await app
+        .locator("section[aria-label]")
+        .evaluateAll((all) =>
+          all.every((e) => e.scrollHeight <= e.clientHeight + 1),
+        ),
+    ).toBe(true);
+    await audit(page, app, `uebungen-auswahl-${theme}`);
+    await button("Weiter").last().click();
+    await button("Krafttraining aufklappen").click();
+    const line = app.getByRole("button", {
+      name: /^Übungen 2 mag ich, 1 meide ich/,
+    });
+    await expect(line).toBeVisible();
+
+    // A reload keeps both lists.
+    await page.waitForTimeout(800);
+    await page.reload();
+    await expect(page.locator("#host-status")).toHaveAttribute(
+      "data-initialized",
+      "true",
+    );
+    await expect(app.locator("html")).toHaveAttribute("data-theme", theme);
+    await app.locator("body").evaluate((body, dark) => {
+      body.style.background = dark ? "#212121" : "#ffffff";
+    }, theme === "dark");
+    await button("Krafttraining aufklappen").click();
+    // "Aktuelle Leistung" was only passed over, so it is open again.
+    await expect(question("Aktuelle Leistung")).toBeVisible();
+    await button("Überspringen").click();
+    await button("Krafttraining aufklappen").click();
+    await line.click();
+    await pressed("Mag ich", "Bankdrücken", true);
+    await pressed("Mag ich", "Kniebeugen", true);
+    await pressed("Meide ich", "Kreuzheben", true);
     await create.click();
     await expect(
       app.getByRole("heading", { name: "Arnold baut deinen Plan …" }),

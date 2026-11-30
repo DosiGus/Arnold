@@ -651,6 +651,55 @@ export function exerciseBudget(minutes: number): { min: number; max: number } {
 }
 
 /**
+ * The starter exercises the user's place and equipment allow; null while that
+ * is unknown (no environment, or home or outdoor without listed equipment).
+ */
+function possibleExerciseIds(
+  training: OnboardingProfile["training"],
+): ReadonlySet<string> | null {
+  const owned = training.equipment ?? [];
+  const known =
+    training.environment === "gym" ||
+    training.environment === "mixed" ||
+    ((training.environment === "home" || training.environment === "outdoor") &&
+      owned.length > 0);
+  return known
+    ? new Set(
+        exercisesFor(training.environment, owned).map((e) => e.exercise_id),
+      )
+    : null;
+}
+
+/**
+ * The exercises a brief offers. Only what the model may choose from, so it has
+ * less to read: nothing without a strength part; the own plan gets everything
+ * (it is transcribed as it is); otherwise without avoided exercises and
+ * without those the equipment does not allow (a preferred one stays, and the
+ * user's own exercises are never judged). A proposal may still use any active
+ * exercise: this narrows the brief, not what is accepted.
+ */
+function briefCatalog(
+  profile: OnboardingProfile,
+  exercises: readonly ArnoldExercise[],
+): ArnoldExercise[] {
+  const training = profile.training;
+  const active = exercises.filter((exercise) => exercise.status === "active");
+  if (profile.path === "own_plan") return active;
+  if (!wantsStrength(training)) return [];
+  const avoided = new Set(training.avoided_exercise_ids ?? []);
+  const preferred = new Set(training.preferred_exercise_ids ?? []);
+  const possible = possibleExerciseIds(training);
+  return active.filter(
+    ({ exercise_id }) =>
+      !avoided.has(exercise_id) &&
+      (!possible ||
+        possible.has(exercise_id) ||
+        preferred.has(exercise_id) ||
+        !starterExercise(exercise_id)),
+  );
+}
+
+/**
  * The brief.
  *
  * Everything a plan proposal needs. The `constraints` and `must_not_invent`
@@ -671,9 +720,7 @@ export function buildBrief(
 
   const person = profile.person;
   const training = profile.training;
-  const catalog = input.exercises.filter(
-    (exercise) => exercise.status === "active",
-  );
+  const catalog = briefCatalog(profile, input.exercises);
   const inCatalog = new Set(catalog.map((exercise) => exercise.exercise_id));
   const reference = (exercise_id: string) => ({
     exercise_id,
@@ -748,11 +795,11 @@ export function buildBrief(
       name_de: exercise.name_de,
       equipment: exercise.equipment,
       primary_muscle: exercise.primary_muscle,
-      default_load_basis: exercise.default_load_basis,
-      default_execution_mode: exercise.default_execution_mode,
-      default_implement_count: exercise.default_implement_count,
       // What it is and what it trains (absent for an unclassified own one).
-      ...(exercise.kind ? { kind: exercise.kind } : {}),
+      // `kind` is left out for plain strength exercises, the usual case.
+      ...(exercise.kind && exercise.kind !== "strength"
+        ? { kind: exercise.kind }
+        : {}),
       ...(exercise.mechanic ? { mechanic: exercise.mechanic } : {}),
       ...(exercise.level ? { level: exercise.level } : {}),
       ...(exercise.primary_muscles
@@ -1090,16 +1137,8 @@ export function proposalFitIssues(
       );
   }
 
-  const owned = training.equipment ?? [];
-  const equipmentKnown =
-    training.environment === "gym" ||
-    training.environment === "mixed" ||
-    ((training.environment === "home" || training.environment === "outdoor") &&
-      owned.length > 0);
-  if (equipmentKnown) {
-    const possible = new Set(
-      exercisesFor(training.environment, owned).map((e) => e.exercise_id),
-    );
+  const possible = possibleExerciseIds(training);
+  if (possible) {
     const missing = unique(
       sessions
         .flatMap(plannedIds)

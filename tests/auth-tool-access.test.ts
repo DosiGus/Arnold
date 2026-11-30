@@ -209,10 +209,11 @@ describe("the classification table", () => {
     const preview = toolsWithAccess("ONBOARDING_PREVIEW");
     expect(preview).toContain("start_arnold_onboarding");
     expect(preview).toContain("confirm_onboarding_plan");
-    // The one non-onboarding name finishes the setup; its credential is the
-    // same session secret.
+    // The non-onboarding names finish the setup or read its draft (OBP-005);
+    // their credential is the same identity.
     expect(preview.filter((tool) => !tool.includes("onboarding"))).toEqual([
       "finish_arnold_setup",
+      "get_exercise_alternatives",
     ]);
   });
 

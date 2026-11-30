@@ -59,6 +59,8 @@ import {
   type HandoffStatus,
   type PlanCard,
   type PlanInsights,
+  type PlanProposalDetails,
+  type ProposalWarmup,
   type OnboardingErrorCode,
   type OnboardingHandoff,
   type OnboardingProfile,
@@ -116,11 +118,28 @@ import {
   type OnboardingMachineState,
   type TransitionEffect,
 } from "./state-machine.js";
-import { loadEstimates, withStartLoads } from "./start-loads.js";
+import {
+  loadEstimates,
+  startLoadFor,
+  withStartLoads,
+} from "./start-loads.js";
+import type { DraftStartLoads } from "../plan/service.js";
+import { warmupSets } from "../../analytics/warmup.js";
+import { weightStep } from "../../analytics/progression.js";
+import { similarExercises } from "../../shared/exercise-alternatives.js";
+import {
+  ExerciseAlternativesInputSchema,
+  ExerciseAlternativesSchema,
+  type ExerciseAlternatives,
+} from "../../shared/exercise-alternatives-contract.js";
+import { wantsFatLoss } from "../../shared/onboarding-profile.js";
 import {
   MUSCLE_GROUPS,
   MUSCLE_GROUP_LABEL,
   MUSCLE_GROUP_OF,
+  STARTER_EXERCISES,
+  exercisesFor,
+  starterExercise,
 } from "../../shared/exercise-starter-catalog.js";
 import {
   checkPlanQuality,
@@ -215,6 +234,26 @@ export interface OnboardingServiceOptions {
 /** Default setup lifetime: long enough to finish, short enough not to linger. */
 export const DEFAULT_SESSION_TTL_MS = 24 * 60 * 60 * 1000;
 
+/**
+ * The entry in `applied` that says the brief of the current plan request was
+ * read; its value is the revision of that request. Stored there so it needs no
+ * new column or field.
+ */
+const BRIEF_READ = "arnold:brief-read";
+
+/** The entry in `applied` with the revision the last proposal produced. */
+const PROPOSED = "arnold:proposed";
+
+/**
+ * A second own proposal this soon after the first one, with nothing else done
+ * in between, is the same chat request sent twice ("Noch einmal anfragen"),
+ * not a new plan.
+ */
+export const DUPLICATE_PROPOSAL_MS = 5 * 60 * 1000;
+
+/** The exercise catalog, read at most once for one call. */
+type Catalog = () => Promise<readonly ArnoldExercise[]>;
+
 /** How many request ids a session remembers, so the map cannot grow forever. */
 const APPLIED_LIMIT = 64;
 
@@ -282,6 +321,35 @@ export class OnboardingService {
 
   constructor(private options: OnboardingServiceOptions) {
     this.mode = options.access.mode;
+    // Edits of the setup's draft fill unknown weights with the estimate
+    // (OBP-005); the plan service asks, the profile stays here.
+    options.plans?.useDraftStartLoads((context) =>
+      this.draftStartLoads(context),
+    );
+  }
+
+  /**
+   * The start weights for the draft of the caller's open setup, or null when
+   * there is no open setup with a draft. The identity comes from the context
+   * (token), never from an argument; a failing identity throws.
+   */
+  private async draftStartLoads(
+    context: unknown,
+  ): Promise<DraftStartLoads | null> {
+    const principal = await this.establish(context);
+    const record = await this.options.repository.findLatestByOwner(
+      principal.subject,
+    );
+    if (!record || !this.resumable(record)) return null;
+    if (record.session.status === "COMPLETED") return null;
+    await this.options.access.authorize(record, context);
+    const draft = record.session.plan_draft_reference;
+    if (!draft) return null;
+    const profile = record.session.profile;
+    return {
+      plan_version_id: draft.plan_version_id,
+      estimate: (item, exercise) => startLoadFor(profile, exercise, item),
+    };
   }
 
   private now() {
@@ -294,7 +362,16 @@ export class OnboardingService {
     return this.options.id?.() ?? uuid7();
   }
 
-  private async catalog(): Promise<readonly ArnoldExercise[]> {
+  /**
+   * A reader of the catalog for one call: the first use reads, later uses get
+   * the same rows. Never kept across calls, so never across users.
+   */
+  private catalogReader(): Catalog {
+    let rows: Promise<readonly ArnoldExercise[]> | undefined;
+    return () => (rows ??= this.readCatalog());
+  }
+
+  private async readCatalog(): Promise<readonly ArnoldExercise[]> {
     try {
       return (await this.options.read()).exercises;
     } catch {
@@ -679,7 +756,10 @@ export class OnboardingService {
   }
 
   /** One onboarding state, as every caller sees it. */
-  private async project(record: OnboardingRecord): Promise<OnboardingState> {
+  private async project(
+    record: OnboardingRecord,
+    catalog: Catalog = this.catalogReader(),
+  ): Promise<OnboardingState> {
     const expired =
       record.session.status !== "COMPLETED" &&
       isExpired(record.session, this.clock());
@@ -720,21 +800,28 @@ export class OnboardingService {
         validateProfile(session.profile),
         session.profile,
         plan,
-        plan ? await this.catalog() : [],
+        plan ? await catalog() : [],
       ),
       plan,
       plan_validation: validation,
       handoff,
       allowed_events: expired ? ["CANCEL"] : allowedEvents(machine),
+      ...(session.status === "WAITING_FOR_PLAN_PROPOSAL" &&
+      record.applied[BRIEF_READ] === session.revision
+        ? { plan_build_started: true as const }
+        : {}),
       exercise_choices: exerciseChoices(session.profile),
       load_estimates: plan
-        ? loadEstimates(plan, session.profile, await this.catalog())
+        ? loadEstimates(plan, session.profile, await catalog())
         : [],
       split_options: splitsForDays(session.profile.training.days_per_week),
       run_setup: runSetup,
       open_questions: ended ? [] : openQuestions(session.profile, runSetup),
       plan_insights: plan
-        ? planInsights(plan, session.profile, await this.catalog())
+        ? planInsights(plan, session.profile, await catalog())
+        : null,
+      proposal: plan
+        ? proposalDetails(plan, session.profile, await catalog())
         : null,
       mode: this.mode,
       setup_finish_available: this.options.setupFinishAvailable ?? false,
@@ -1001,12 +1088,68 @@ export class OnboardingService {
       // No plan yet is an answer the card shows, not an error.
       return PlanCardSchema.parse(empty);
     }
-    const catalog = await this.catalog();
+    const catalog = await this.readCatalog();
     return PlanCardSchema.parse({
       plan,
       plan_insights: planInsights(plan, profile, catalog),
       load_estimates: profile ? loadEstimates(plan, profile, catalog) : [],
       profile,
+    });
+  }
+
+  /**
+   * What the proposal card offers to swap one exercise of the setup's draft
+   * for (OBP-005): up to six similar catalog exercises that fit where the
+   * user trains, without the other exercises of the session and without the
+   * avoided ones. A read.
+   */
+  async exerciseAlternatives(
+    raw: unknown,
+    context?: unknown,
+  ): Promise<ExerciseAlternatives> {
+    const input = ExerciseAlternativesInputSchema.parse(raw);
+    const { record } = await this.open(context);
+    const draft = record.session.plan_draft_reference;
+    const { plan } = draft
+      ? await this.referencedPlan(record)
+      : { plan: null };
+    if (!draft || !plan || plan.plan_version_id !== draft.plan_version_id)
+      throw fail(
+        "PLAN_PROPOSAL_REQUIRED",
+        "Für diese Einrichtung liegt kein Planentwurf vor.",
+      );
+    const session = plan.sessions.find((s) =>
+      s.exercises.some(
+        (e) => e.plan_item_id === input.plan_item_id && e.status === "active",
+      ),
+    );
+    if (!session)
+      throw fail(
+        "VALIDATION_ERROR",
+        "Diese Übung gehört nicht zum Planentwurf der Einrichtung.",
+      );
+    const item = session.exercises.find(
+      (e) => e.plan_item_id === input.plan_item_id,
+    )!;
+    const training = record.session.profile.training;
+    const possible = new Set(
+      exercisesFor(training.environment, training.equipment ?? []).map(
+        (e) => e.exercise_id,
+      ),
+    );
+    const exclude = [
+      ...session.exercises
+        .filter((e) => e.status === "active")
+        .map((e) => e.exercise_id),
+      ...(training.avoided_exercise_ids ?? []),
+      // Not possible where the user trains: the setup's own filter.
+      ...STARTER_EXERCISES.filter((e) => !possible.has(e.exercise_id)).map(
+        (e) => e.exercise_id,
+      ),
+    ];
+    return ExerciseAlternativesSchema.parse({
+      plan_item_id: item.plan_item_id,
+      alternatives: similarExercises(item.exercise_id, { exclude }),
     });
   }
 
@@ -1137,7 +1280,31 @@ export class OnboardingService {
         validation.errors.map((issue) => `${issue.code}: ${issue.message}`),
       );
     this.assertRunReady(profile);
-    return buildBrief(profile, { exercises: await this.catalog() });
+    const brief = buildBrief(profile, { exercises: await this.readCatalog() });
+    await this.markBriefRead(record);
+    return brief;
+  }
+
+  /**
+   * Notes that the model has started on the requested plan. The revision stays,
+   * so the model's next write is not turned into a conflict. Best effort: a
+   * progress hint must never fail the brief.
+   */
+  private async markBriefRead(record: OnboardingRecord) {
+    const { revision, status } = record.session;
+    if (
+      status !== "WAITING_FOR_PLAN_PROPOSAL" ||
+      record.applied[BRIEF_READ] === revision
+    )
+      return;
+    try {
+      await this.options.repository.updateSession(
+        { ...record, applied: { ...record.applied, [BRIEF_READ]: revision } },
+        revision,
+      );
+    } catch {
+      // Another write came first, or nothing can be written here.
+    }
   }
 
   /** Opens the proposal phase. The model then builds a plan from the brief. */
@@ -1186,7 +1353,7 @@ export class OnboardingService {
       "submit_onboarding_plan_proposal",
       raw,
       context,
-      async (input) => {
+      async (input, catalog) => {
         const { record, principal } = await this.open(
           context,
           input.request_id,
@@ -1195,10 +1362,15 @@ export class OnboardingService {
         // that operation has already advanced the revision.
         if (this.replay(record, input.request_id))
           return {
-            state: await this.project(record),
+            state: await this.project(record, catalog),
             replayed: true,
           };
         this.assertRevision(record, input.expected_revision, input.request_id);
+        if (this.sentTwice(record, input.origin))
+          return {
+            state: await this.project(record, catalog),
+            replayed: true,
+          };
         if (!this.options.plans)
           throw fail(
             "PLAN_WRITE_UNAVAILABLE",
@@ -1235,7 +1407,7 @@ export class OnboardingService {
         const quality = planQuality(
           record.session.profile,
           input.sessions,
-          await this.catalog(),
+          await catalog(),
         );
         if (quality?.blocked) {
           const blocks = quality.findings.filter(
@@ -1295,7 +1467,7 @@ export class OnboardingService {
               withStartLoads(
                 input.sessions,
                 current.session.profile,
-                await this.catalog(),
+                await catalog(),
               ),
             ),
             ...(input.custom_exercises?.length
@@ -1331,6 +1503,7 @@ export class OnboardingService {
             },
             mutate: (next) => ({
               ...next,
+              applied: { ...next.applied, [PROPOSED]: next.session.revision },
               session: {
                 ...next.session,
                 plan_draft_reference: {
@@ -1348,8 +1521,32 @@ export class OnboardingService {
             }),
           },
         );
-        return { state: await this.project(stored) };
+        // Own exercises of this proposal are new in the catalog now.
+        return {
+          state: await this.project(
+            stored,
+            input.custom_exercises?.length ? this.catalogReader() : catalog,
+          ),
+        };
       },
+    );
+  }
+
+  /**
+   * True for a second `ai_proposal` right after the first one: it must not
+   * create a second draft. Any other step of the setup in between (changed
+   * answers, a revision, a new request) moves the revision and ends this.
+   * Changes to a stored draft go through update_plan_draft.
+   */
+  private sentTwice(record: OnboardingRecord, origin: string) {
+    const draft = record.session.plan_draft_reference;
+    return (
+      record.session.status === "REVIEWING_PLAN" &&
+      origin === "ai_proposal" &&
+      draft?.origin === "ai_proposal" &&
+      record.applied[PROPOSED] === record.session.revision &&
+      this.clock().getTime() - Date.parse(draft.proposed_at_utc) <
+        DUPLICATE_PROPOSAL_MS
     );
   }
 
@@ -1943,6 +2140,7 @@ export class OnboardingService {
     context: unknown,
     action: (
       input: ReturnType<(typeof OnboardingToolInputs)[K]["parse"]>,
+      catalog: Catalog,
     ) => Promise<{
       state: OnboardingState;
       replayed?: boolean;
@@ -1953,6 +2151,7 @@ export class OnboardingService {
       raw && typeof raw === "object" && "request_id" in raw
         ? String((raw as { request_id: unknown }).request_id)
         : "";
+    const catalog = this.catalogReader();
     try {
       const input = OnboardingToolInputs[operation].parse(raw) as ReturnType<
         (typeof OnboardingToolInputs)[K]["parse"]
@@ -1960,7 +2159,7 @@ export class OnboardingService {
       // Refusals that explain more than the deployment's write lock run first:
       // a finished account learns it is finished, not that writes are locked.
       await precheck?.();
-      const { state, replayed } = await action(input);
+      const { state, replayed } = await action(input, catalog);
       return OnboardingResponseSchema.parse({
         ok: true,
         operation,
@@ -1977,7 +2176,7 @@ export class OnboardingService {
       let state: OnboardingState | null = null;
       try {
         const { record } = await this.open(context);
-        state = await this.project(record);
+        state = await this.project(record, catalog);
       } catch {
         /* no open setup of this caller: nothing to show */
       }
@@ -2209,4 +2408,90 @@ function muscleGroupOf(primary: string | null | undefined): string | null {
     ([, label]) => label === primary,
   );
   return entry ? entry[0] : null;
+}
+
+/* ------------------------------------------------- editable proposal (OBP-005) */
+
+const GENERAL_WARMUP_MINUTES = 5;
+const WARMUP_HINT =
+  "Vor der ersten Übung zwei, drei leichte Sätze mit wenigen Wiederholungen, dann das Arbeitsgewicht.";
+
+/**
+ * The warm-up of one strength session: five minutes in general, then the
+ * ramp before the first main exercise (role main, else the first position)
+ * from src/analytics/warmup.ts. Without a known weight or repetitions only a
+ * hint without numbers: unknown stays unknown.
+ */
+function sessionWarmup(
+  items: TrainingPlanVersion["sessions"][number]["exercises"],
+  byId: ReadonlyMap<string, ArnoldExercise>,
+): ProposalWarmup {
+  const main = items.find((e) => e.exercise_role === "main") ?? items[0];
+  const exercise = main && byId.get(main.exercise_id);
+  if (!main)
+    return {
+      general_minutes: GENERAL_WARMUP_MINUTES,
+      plan_item_id: null,
+      exercise_name: null,
+      sets: [],
+      note: WARMUP_HINT,
+    };
+  const basis =
+    main.target_load_basis ?? exercise?.default_load_basis ?? "total";
+  const reps = main.rep_max ?? main.rep_min;
+  const sets =
+    exercise?.kind === "plyometric" || reps === null
+      ? []
+      : warmupSets({
+          load_kg: main.target_load_kg,
+          reps,
+          load_basis: basis,
+          step_kg: weightStep(
+            exercise?.equipment ?? main.exercise_equipment,
+            basis,
+          ),
+        });
+  return {
+    general_minutes: GENERAL_WARMUP_MINUTES,
+    plan_item_id: main.plan_item_id,
+    exercise_name: main.exercise_name,
+    sets,
+    note: sets.length ? null : WARMUP_HINT,
+  };
+}
+
+/** What the editable proposal card shows besides the plan itself. */
+function proposalDetails(
+  plan: TrainingPlanVersion,
+  profile: OnboardingProfile,
+  catalog: readonly ArnoldExercise[],
+): PlanProposalDetails {
+  const byId = new Map(catalog.map((e) => [e.exercise_id, e]));
+  const sessions = plan.sessions
+    .map((session) => ({
+      session,
+      items: session.exercises.filter((e) => e.status === "active"),
+    }))
+    .filter(({ items }) => items.length > 0);
+  const runs = (plan.run_sessions ?? []).filter((r) => r.status === "active");
+  return {
+    cardio_recommended: wantsFatLoss(profile.training),
+    run_placement: profile.training.run_placement ?? null,
+    fixed_weekdays:
+      sessions.some(({ session }) => session.preferred_weekday != null) ||
+      runs.some((r) => r.preferred_weekday !== null),
+    sessions: sessions.map(({ session, items }) => ({
+      session_id: session.session_id,
+      warmup: sessionWarmup(items, byId),
+      exercises: items.map((item) => ({
+        plan_item_id: item.plan_item_id,
+        equipment_label:
+          starterExercise(item.exercise_id)?.equipment_label ?? null,
+        can_have_load:
+          (item.target_load_basis ??
+            byId.get(item.exercise_id)?.default_load_basis) !==
+          "bodyweight_only",
+      })),
+    })),
+  };
 }

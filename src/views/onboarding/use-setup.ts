@@ -10,18 +10,33 @@ import type { Profile, Wearable } from "../demo/model.js";
 import {
   askForArea,
   awaitsChat,
+  buildHintOf,
   buildsOnStored,
   cardProfileOf,
   cardViewOf,
   hasArea,
   isBuilding,
   patchOf,
+  signalsBuildStart,
+  type BuildWaited,
 } from "../model/onboarding.js";
 
 /** How often the card reads the state while ChatGPT builds the plan. */
 export const BUILD_POLL_MS = 2500;
-/** After this long without a plan the card asks the user to nudge the chat. */
-export const BUILD_HINT_MS = 90_000;
+/** After this long without a start from ChatGPT the card says so. */
+export const BUILD_HINT_MS = 20_000;
+/** After this long ChatGPT, although started, is taking longer than usual. */
+export const BUILD_SLOW_MS = 75_000;
+
+/** Reports when the wait for the plan passes a mark; returns the stop. */
+export function buildClock(onWaited: (waited: BuildWaited) => void) {
+  const first = setTimeout(() => onWaited(1), BUILD_HINT_MS);
+  const second = setTimeout(() => onWaited(2), BUILD_SLOW_MS);
+  return () => {
+    clearTimeout(first);
+    clearTimeout(second);
+  };
+}
 
 /** The sentence the "Plan erstellen" button sends to the chat. */
 export const BUILD_SENTENCE =
@@ -70,7 +85,9 @@ export function useSetup(
   const [wearable, setWearable] = useState<Wearable>(
     initial.session.status === "COMPLETED" ? "later" : "open",
   );
-  const [slow, setSlow] = useState(false);
+  const [waited, setWaited] = useState<BuildWaited>(0);
+  // Counts "ask again": each one starts the wait anew.
+  const [asked, setAsked] = useState(0);
 
   const updateTool = useArnoldTool(
     "update_onboarding_profile",
@@ -175,20 +192,27 @@ export function useSetup(
   const [another, watch] = useState(false);
   const waiting = awaitsChat(state) || another;
   const { call: read } = readTool;
+  // Its own effect: the polls must not move the start of the wait.
   useEffect(() => {
-    if (!building) setSlow(false);
+    setWaited(0);
+    if (building) return buildClock(setWaited);
+  }, [building, asked]);
+  useEffect(() => {
     if (!waiting) return;
-    const started = Date.now();
     const id = setInterval(() => {
-      if (building && Date.now() - started > BUILD_HINT_MS) setSlow(true);
       read()
         .then((next) => {
-          if (another || !awaitsChat(next)) accept(next);
+          if (
+            another ||
+            !awaitsChat(next) ||
+            signalsBuildStart(confirmed.current, next)
+          )
+            accept(next);
         })
         .catch(() => undefined);
     }, BUILD_POLL_MS);
     return () => clearInterval(id);
-  }, [building, waiting, another, read, accept]);
+  }, [waiting, another, read, accept]);
 
   const view = useMemo(() => {
     const v = cardViewOf(state, wearable, localToday());
@@ -206,7 +230,8 @@ export function useSetup(
     error,
     busy,
     building,
-    slow,
+    buildStarted: state.plan_build_started === true,
+    buildHint: buildHintOf(state.plan_build_started === true, waited),
     update,
     createPlan: async () => {
       const ok = await run("plan", async () => {
@@ -215,8 +240,12 @@ export function useSetup(
       });
       if (ok) void sendFollowUp(BUILD_SENTENCE);
     },
-    /** Nudges the chat again when the plan takes long. */
-    askAgain: () => void sendFollowUp(BUILD_SENTENCE),
+    /** Nudges the chat again and starts the wait anew. */
+    askAgain: () => {
+      setWaited(0);
+      setAsked((n) => n + 1);
+      void sendFollowUp(BUILD_SENTENCE);
+    },
     confirmPlan: () =>
       run("confirm", async () => {
         const plan = confirmed.current.plan;
