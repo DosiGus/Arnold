@@ -212,6 +212,8 @@ function Flow({ initial }: { initial: OnboardingState }) {
             {key === "plan" && (
               <PlanStep
                 view={view}
+                state={s.state}
+                reload={s.reload}
                 busy={s.busy}
                 update={s.update}
                 onConfirm={() => void s.confirmPlan()}

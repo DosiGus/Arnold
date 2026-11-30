@@ -1108,3 +1108,168 @@ export const awaitsChat = (state: OnboardingState) =>
   (state.session.profile.path === "own_plan" &&
     !state.plan &&
     state.session.status !== "COMPLETED");
+
+/* ------------------------------------------------- editable proposal (OBP-006) */
+
+/** A weight in German notation: 27.5 → "27,5". */
+export const kgNumber = (kg: number) => String(kg).replace(".", ",");
+
+/** What the weight pill of one proposal row shows. */
+export type ProposalLoad =
+  | { kind: "bodyweight"; text: string }
+  | {
+      kind: "estimated" | "set" | "open";
+      kg: number | null;
+      /** "≈ 60 kg", "60 kg", "Gewicht offen". */
+      text: string;
+      /** "je Hantel" for per_implement, else null. */
+      suffix: string | null;
+    };
+
+export type ProposalRow = {
+  /** plan_item_id: for the server, never shown. */
+  id: string;
+  name: string;
+  /** "Langhantel · 3 × 8–10" */
+  detail: string;
+  load: ProposalLoad;
+  basis: string | null;
+};
+
+export type ProposalSession = {
+  sessionId: string;
+  /** "Aufwärmen: 5 Min. locker, dann …"; null without a warm-up. */
+  warmup: string | null;
+  rows: ProposalRow[];
+};
+
+/** "8 × 27,5 kg und 3 × 40 kg" */
+const andList = (parts: string[]) =>
+  parts.length <= 1
+    ? parts.join("")
+    : `${parts.slice(0, -1).join(", ")} und ${parts[parts.length - 1]}`;
+
+/** The warm-up line of a strength session, from Arnold's figures. */
+export function warmupLineOf(
+  w: NonNullable<OnboardingState["proposal"]>["sessions"][number]["warmup"],
+): string {
+  const start = `Aufwärmen: ${w.general_minutes} Min. locker`;
+  if (w.sets.length && w.exercise_name)
+    return `${start}, dann ${w.exercise_name} ${andList(
+      w.sets.map((s) => `${s.reps} × ${kgNumber(s.load_kg)} kg`),
+    )}`;
+  return w.note ? `${start}. ${w.note}` : start;
+}
+
+/** The pill of one position: estimate, set weight, open or bodyweight. */
+export function proposalLoadOf(args: {
+  kg: number | null;
+  canHaveLoad: boolean;
+  estimated: boolean;
+  basis: string | null | undefined;
+}): ProposalLoad {
+  if (!args.canHaveLoad) return { kind: "bodyweight", text: "Körpergewicht" };
+  const suffix = args.basis === "per_implement" ? "je Hantel" : null;
+  if (args.kg === null)
+    return { kind: "open", kg: null, text: "Gewicht offen", suffix };
+  const kg = `${kgNumber(args.kg)} kg`;
+  return args.estimated
+    ? { kind: "estimated", kg: args.kg, text: `≈ ${kg}`, suffix }
+    : { kind: "set", kg: args.kg, text: kg, suffix };
+}
+
+/**
+ * The editable rows of the setup's proposal, per strength session id. The
+ * card shows only what the server sent: weights, estimates and warm-up sets
+ * are Arnold's figures.
+ */
+export function proposalSessionsOf(
+  state: OnboardingState,
+): Map<string, ProposalSession> {
+  const out = new Map<string, ProposalSession>();
+  if (!state.plan) return out;
+  const estimated = new Set(state.load_estimates.map((e) => e.plan_item_id));
+  const details = new Map(
+    (state.proposal?.sessions ?? []).map((s) => [s.session_id, s]),
+  );
+  for (const session of state.plan.sessions) {
+    const items = session.exercises.filter((e) => e.status === "active");
+    if (!items.length) continue;
+    const extra = details.get(session.session_id);
+    const meta = new Map(
+      (extra?.exercises ?? []).map((e) => [e.plan_item_id, e]),
+    );
+    out.set(session.session_id, {
+      sessionId: session.session_id,
+      warmup: extra ? warmupLineOf(extra.warmup) : null,
+      rows: items.map((item) => {
+        const m = meta.get(item.plan_item_id);
+        const scheme = `${item.target_sets ?? "?"} × ${reps(item.rep_min, item.rep_max)}`;
+        return {
+          id: item.plan_item_id,
+          name: item.exercise_name,
+          detail: m?.equipment_label
+            ? `${m.equipment_label} · ${scheme}`
+            : scheme,
+          basis: item.target_load_basis ?? null,
+          load: proposalLoadOf({
+            kg: item.target_load_kg,
+            canHaveLoad:
+              m?.can_have_load ?? item.target_load_basis !== "bodyweight_only",
+            estimated: estimated.has(item.plan_item_id),
+            basis: item.target_load_basis,
+          }),
+        };
+      }),
+    });
+  }
+  return out;
+}
+
+/** Positions that could carry a weight but have none yet. */
+export const missingLoadsOf = (sessions: Map<string, ProposalSession>) =>
+  [...sessions.values()].reduce(
+    (n, s) => n + s.rows.filter((r) => r.load.kind === "open").length,
+    0,
+  );
+
+/** "Bei 1 Übung fehlt …" / "Bei 3 Übungen fehlt …" */
+export const missingLoadsText = (n: number) =>
+  `Bei ${n} ${n === 1 ? "Übung" : "Übungen"} fehlt noch ein Gewicht.`;
+
+/**
+ * The weights the wheel offers: 2,5-kg steps for a total or machine weight,
+ * 1 kg (up to 10) and then 2 kg per dumbbell; around the current weight,
+ * else from the smallest sensible one. The current weight is always in.
+ */
+export function loadWheelOf(
+  kg: number | null,
+  basis: string | null,
+): { values: number[]; value: number } {
+  const values: number[] = [];
+  if (basis === "per_implement") {
+    const lo = kg === null ? 1 : Math.max(1, kg - 20);
+    const hi = kg === null ? 40 : kg + 20;
+    for (let v = 1; v <= hi; v += v < 10 ? 1 : 2) if (v >= lo) values.push(v);
+  } else {
+    const lo =
+      kg === null ? 2.5 : Math.max(2.5, Math.floor((kg - 50) / 2.5) * 2.5);
+    const hi = kg === null ? 120 : kg + 50;
+    for (let v = lo; v <= hi + 1e-9; v += 2.5)
+      values.push(Math.round(v * 10) / 10);
+  }
+  if (kg !== null && !values.includes(kg)) {
+    values.push(kg);
+    values.sort((a, b) => a - b);
+  }
+  return { values, value: kg ?? values[0] };
+}
+
+/** The ids in a new order: the one at `from` moved to `to`. */
+export function movedIds(ids: string[], from: number, to: number): string[] {
+  if (from === to || from < 0 || from >= ids.length) return ids;
+  const next = [...ids];
+  const [id] = next.splice(from, 1);
+  next.splice(Math.max(0, Math.min(next.length, to)), 0, id);
+  return next;
+}
