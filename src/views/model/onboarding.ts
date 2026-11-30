@@ -1209,7 +1209,9 @@ export function shortSessionName(name: string): string {
   const match = SHORT_PREFIX.find(([prefix]) => prefix.test(head));
   if (match) return head.replace(match[0], match[1]);
   // Sessions are named after their content ("Beinfokus").
-  return head.replace(/(.)-?[Ff]okus$/, "$1");
+  const word = head.replace(/(.)-?[Ff]okus$/, "$1");
+  // Five letters fit a column at 375 px.
+  return /^\p{L}{6,}$/u.test(word) ? `${word.slice(0, 4)}.` : word;
 }
 
 export type WeekEntry = {
