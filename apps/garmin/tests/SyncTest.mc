@@ -382,24 +382,30 @@ function summaryScreenShowsEachStageOfTheEnd(logger as Logger) as Boolean {
     var dc = PairingScreens.deviceDc();
     var rig = new PlayerRig(false);
     rig.finishDay();
-    var summary = PlanScreens.joined(SummaryScreen.lines(dc, rig.session, rig.sender));
+    var card = SummaryScreen.face(rig.session, rig.sender, 0) as InstrumentFace;
+    var summary = HomeCards.joined(card);
     Test.assertMessage(summary.find("6") != null, summary);
     Test.assertMessage(summary.find(TrainingText.text(Rez.Strings.SumSave)) != null, summary);
+    Test.assert(card.startMark && card.done == rig.session.setsDone() && card.segments == rig.session.plan.setCount());
     rig.session.save(rig.outbox);
-    var saved = PlanScreens.joined(SummaryScreen.lines(dc, rig.session, rig.sender));
-    Test.assertMessage(saved.find(TrainingText.text(Rez.Strings.SumSaved)) != null, saved);
-    Test.assertMessage(saved.find(TrainingText.text(Rez.Strings.SumWaiting)) != null, saved);   // saved, not sending yet: no error
+    var saved = HomeCards.joined(SummaryScreen.face(rig.session, rig.sender, 0) as InstrumentFace);
+    Test.assertMessage(saved.find(TrainingText.text(Rez.Strings.CardSaved)) != null, saved);
+    Test.assertMessage(saved.find(TrainingText.text(Rez.Strings.CardWaiting)) != null, saved);   // saved, not sending yet: no error
     rig.sender.sendAll();
     rig.transport.respond(-104, null);
-    var phone = PlanScreens.joined(SummaryScreen.lines(dc, rig.session, rig.sender));
-    Test.assertMessage(phone.find(TrainingText.text(Rez.Strings.SumWaiting)) != null, phone);
+    var phone = HomeCards.joined(SummaryScreen.face(rig.session, rig.sender, 0) as InstrumentFace);
+    Test.assertMessage(phone.find(TrainingText.text(Rez.Strings.CardWaiting)) != null, phone);
     rig.clientTimer.fire();
     rig.transport.respond(200, SyncAnswers.stored());
-    var sent = PlanScreens.joined(SummaryScreen.lines(dc, rig.session, rig.sender));
-    Test.assertMessage(sent.find(TrainingText.text(Rez.Strings.SumSent)) != null, sent);
+    var first = SummaryScreen.face(rig.session, rig.sender, 0) as InstrumentFace;
+    var sent = HomeCards.joined(first);
+    Test.assertMessage(first.title != null && (first.title as String).equals(TrainingText.text(Rez.Strings.CardSent)) && first.titleColor == Instrument.OK, sent);
     Test.assertMessage(sent.find("Neuer Rekord: Bankdrücken 62,5 kg") != null, sent);          // the server's text, unchanged
-    Test.assertMessage(sent.find("Bankdrücken nächstes Mal 65 kg") != null, sent);
-    PairingLayout.draw(dc, SummaryScreen.lines(dc, rig.session, rig.sender));
+    Expect.equal(SummaryScreen.pageCount(rig.session, rig.sender), first.pages);
+    Test.assert(first.pages >= 2 && first.ringColor == Instrument.OK);
+    var next = HomeCards.joined(SummaryScreen.face(rig.session, rig.sender, 1) as InstrumentFace);
+    Test.assertMessage(next.find("Bankdrücken nächstes Mal 65 kg") != null, next);
+    Instrument.draw(dc, first);
     return true;
 }
 
@@ -422,7 +428,8 @@ function summaryScreenShowsRefusalAndEmptyWorkout(logger as Logger) as Boolean {
     var nothing = PlanScreens.joined(SummaryScreen.lines(dc, empty.session, empty.sender));
     Test.assertMessage(nothing.find(TrainingText.text(Rez.Strings.SumNothing)) != null, nothing);
     var many = { "u" => "x", "records" => ["a", "b", "c", "d", "e"], "next" => [] };
-    Expect.equal(SummaryScreen.sentLines(many).size(), 1 + 1 + 3);   // title, label, at most three records
+    Expect.equal(SummaryScreen.sentFace(rig.session, many, 0).body.size(), 3);   // at most three records
+    Expect.equal(SummaryScreen.sentFace(rig.session, many, 4).pages, 1);       // without proposals one card
     return true;
 }
 

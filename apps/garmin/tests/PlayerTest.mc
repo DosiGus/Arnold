@@ -729,8 +729,9 @@ function trainingLauncherStartsContinuesAndNeverDuplicates(logger as Logger) as 
 
 (:test)
 function homeShowsAWorkoutInProgress(logger as Logger) as Boolean {
-    var lines = HomeScreen.resumeLines("Oberkörper A");
-    var texts = PlanScreens.joined(lines);
+    var card = HomeCards.resume("Oberkörper A", 0);
+    var texts = HomeCards.joined(card);
+    Test.assert(card.startMark);
     Test.assertMessage(texts.find("Oberkörper A") != null, texts);
     Test.assertMessage(texts.find(WatchUi.loadResource(Rez.Strings.HomeResume) as String) != null, texts);
     return true;

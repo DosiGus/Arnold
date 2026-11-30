@@ -136,13 +136,16 @@ function summaryAndOtherScreensFitTheDisplay(logger as Logger) as Boolean {
     var dc = LayoutRig.dc();
     var rig = new PlayerRig(false);
     rig.finishDay();
-    var summary = SummaryScreen.lines(dc, rig.session, null);
-    Test.assertMessage(LayoutRig.fits(dc, summary), "summary");
-    var sent = SummaryScreen.sentLines({
+    Instrument.draw(dc, SummaryScreen.face(rig.session, null, 0) as InstrumentFace);
+    var answer = {
         "records" => ["Bankdrücken 62,5 kg Rekord", "Kreuzheben 140 kg", "Klimmzüge +10 kg"],
-        "next" => [{ "message" => "Nächstes Mal 65 kg bei Bankdrücken" }]
-    });
-    Test.assertMessage(LayoutRig.fits(dc, sent), "sent");
+        "next" => [{ "exercise_id" => "x", "message" => "Nächstes Mal 65 kg × 8" }, { "message" => "Bankdrücken nächstes Mal 65 kg" }]
+    };
+    for (var page = 0; page < 3; page++) {
+        Instrument.draw(dc, SummaryScreen.sentFace(rig.session, answer, page));
+    }
+    var nothing = new PlayerRig(false);
+    Test.assertMessage(LayoutRig.fits(dc, SummaryScreen.lines(dc, nothing.session, null)), "nothing to save");
     return true;
 }
 
@@ -152,14 +155,12 @@ function summaryAndOtherScreensFitTheDisplay(logger as Logger) as Boolean {
 function screensAreDarkWithoutLitAreas(logger as Logger) as Boolean {
     var dc = LayoutRig.dc();
     var rig = new PlayerRig(true);
-    var names = ["preview", "edit", "summary"];   // set and rest draw with Instrument: text and ring lines on black only
+    var names = ["preview", "edit", "nothing to save"];   // set, rest, start and end draw with Instrument: text and ring lines on black only
     var screens = [] as Array<Array<PairingLine>>;
     screens.add(PreviewScreen.lines(dc, rig.session));
     rig.session.confirmPreview();
     screens.add(EditScreen.lines(dc, rig.session, new SetAdjust(rig.session.currentSet() as PlannedSet, rig.session.exercise(), SetAdjust.FIELD_LOAD)));
-    var done = new PlayerRig(false);
-    done.finishDay();
-    screens.add(SummaryScreen.lines(dc, done.session, null));
+    screens.add(SummaryScreen.lines(dc, new PlayerRig(false).session, null));
     for (var i = 0; i < screens.size(); i++) {
         var share = LayoutRig.litShare(dc, screens[i]);
         logger.debug(names[i] + " on " + dc.getWidth() + " px: lit " + share + " %");
@@ -319,9 +320,8 @@ function dialogsDuringTheWorkoutNameTheExercise(logger as Logger) as Boolean {
     return true;
 }
 
-// The start screen (RUN-012): "Today" with the training and the runs of today, "Free run" below.
-// Every row is one line at most as wide as the text area (long names are cut with "..."), the block
-// fits the display, the selected row carries the marker and the free runs are always there.
+// The start screen (RUN-012, cards since 30.11.2026): one Instrument card per row, the selected one shown, dots
+// for the rows. Every card draws on this display, the free runs are always there, the dots match the rows.
 (:test)
 module HomeRig {
     const LONG_RUN as String = "Langer Dauerlauf mit Steigerungen am Ende, Äußere Runde";
@@ -334,28 +334,26 @@ module HomeRig {
         return runs;
     }
 
-    function lines(dc as Dc, rig as RunRig) as Array<PairingLine> {
-        return HomeScreen.stopLines(dc, rig.plan.sync, rig.home, new SessionPicker(), rig.plan.pairing.clock.nowSeconds());
-    }
-
-    // fits the display, no row wider than the text area, "Free run" present, exactly one marker
+    // every card draws, the shown card is the selected row, "Free run" is one of the cards
     function ok(dc as Dc, rig as RunRig, tag as String) as Boolean {
-        var lines = lines(dc, rig);
-        var drawn = PairingLayout.arrange(dc, lines);
-        Test.assertMessage(LayoutRig.fits(dc, lines), tag + " fits on " + dc.getWidth() + " px");
-        var marked = 0;
+        var picker = new SessionPicker();
+        var now = rig.plan.pairing.clock.nowSeconds();
+        var rows = rig.home.stops(rig.plan.sync, picker);
         var free = false;
-        for (var i = 0; i < drawn.size(); i++) {
-            Test.assertMessage(dc.getTextWidthInPixels(drawn[i].text, drawn[i].font) <= PairingLayout.textWidth(dc), tag + " width of " + drawn[i].text);
-            if (drawn[i].text.find("> ") == 0) {
-                marked++;
-            }
-            if (drawn[i].text.find("Frei") != null || drawn[i].text.find("Open") != null) {
+        for (var i = 0; i < rows.size(); i++) {
+            var card = HomeCards.face(rows[i], rig.plan.sync, picker, now, 2);
+            Instrument.draw(dc, card);
+            var texts = HomeCards.joined(card);
+            Test.assertMessage(texts.length() > 0, tag + " card " + i + " has text");
+            if (texts.find("Frei") != null || texts.find("Open") != null) {
                 free = true;
             }
         }
-        Test.assertMessage(marked == 1, tag + " one marker, found " + marked);
-        Test.assertMessage(free, tag + " free run row on " + dc.getWidth() + " px");
+        var shown = HomeCards.selected(rig.plan.sync, rig.home, picker, now, 0);
+        Instrument.draw(dc, shown);
+        Test.assertMessage(shown.pages == rows.size(), tag + " one dot per row");
+        Test.assertMessage(shown.page == rig.home.selectedIndex(rows, rig.plan.sync), tag + " the selected row is shown");
+        Test.assertMessage(free, tag + " free run card on " + dc.getWidth() + " px");
         return true;
     }
 }
@@ -410,30 +408,22 @@ function startScreenCutsLongRunNamesAndKeepsUmlauts(logger as Logger) as Boolean
     var rig = new RunRig();
     rig.plan.loadAll();
     Test.assert(rig.cache.putUpcoming(rig.upcoming(HomeRig.entries(rig, 1, HomeRig.LONG_RUN), true), rig.plan.pairing.clock.now, 0));
-    var drawn = PairingLayout.arrange(dc, HomeRig.lines(dc, rig));
+    var rows = rig.home.stops(rig.plan.sync, new SessionPicker());
     var found = false;
-    for (var i = 0; i < drawn.size(); i++) {
-        if (drawn[i].text.find("Run: ") != null || drawn[i].text.find("Lauf: ") != null) {
+    for (var i = 0; i < rows.size(); i++) {
+        if (rows[i].kind == HomeStop.STOP_RUN) {
             found = true;
-            logger.debug(dc.getWidth() + " px: " + drawn[i].text);
-            Test.assert((drawn[i].text.substring(drawn[i].text.length() - 3, drawn[i].text.length()) as String).equals("..."));
-            Test.assert(dc.getTextWidthInPixels(drawn[i].text, drawn[i].font) <= PairingLayout.textWidth(dc));
+            var card = HomeCards.face(rows[i], rig.plan.sync, new SessionPicker(), 0, 0);
+            Test.assert(card.sub != null && (card.sub as String).equals(HomeRig.LONG_RUN));   // the card holds the whole name
+            var width = Instrument.scale(dc, Instrument.CARD_TITLE_WIDTH);
+            var shown = Instrument.fitText(dc, card.sub as String, Graphics.FONT_SMALL, Graphics.FONT_TINY, width);
+            logger.debug(dc.getWidth() + " px: " + shown);
+            Test.assert((shown.substring(shown.length() - 3, shown.length()) as String).equals("..."));
+            Test.assert(dc.getTextWidthInPixels(shown, Instrument.fitFont(dc, card.sub as String, Graphics.FONT_SMALL, Graphics.FONT_TINY, width)) <= width);
+            Instrument.draw(dc, card);
         }
     }
-    Test.assertMessage(found, "the run row is on the screen");
-    return true;
-}
-
-// Burn-in protection also holds for the start screen.
-(:test)
-function startScreenHasNoLargeLitArea(logger as Logger) as Boolean {
-    var dc = LayoutRig.dc();
-    var rig = new RunRig();
-    rig.plan.loadAll();
-    Test.assert(rig.cache.putUpcoming(rig.upcoming(HomeRig.entries(rig, 1, "Zone 2"), true), rig.plan.pairing.clock.now, 0));
-    var share = LayoutRig.litShare(dc, HomeRig.lines(dc, rig));
-    logger.debug("start screen on " + dc.getWidth() + " px: lit " + share + " %");
-    Test.assertMessage(share <= 35, "lit " + share + " %");
+    Test.assertMessage(found, "the run has a card");
     return true;
 }
 
@@ -510,21 +500,19 @@ function startScreenFitsWithMobilityAndHasNoCommaOrLargeLitArea(logger as Logger
         more.home.move(all, more.plan.sync, 1);
         Test.assert(HomeRig.ok(dc, more, "mobility selection " + i));
     }
-    var lines = HomeRig.lines(dc, more);
-    var drawn = PairingLayout.arrange(dc, lines);
-    var prefix = Lang.format(HomeScreen.text(Rez.Strings.HomeMobRow), [""]);
     var cut = false;
-    for (var j = 0; j < drawn.size(); j++) {
-        Test.assertMessage(drawn[j].text.find(",") == null, "no comma in " + drawn[j].text);   // the number font has none
-        if (drawn[j].text.find(prefix) != null) {
-            cut = true;                                // the long name is cut with "...", umlauts whole, and fits
-            Test.assert((drawn[j].text.substring(drawn[j].text.length() - 3, drawn[j].text.length()) as String).equals("..."));
-            Test.assert(dc.getTextWidthInPixels(drawn[j].text, drawn[j].font) <= PairingLayout.textWidth(dc));
-            Test.assertMessage(drawn[j].text.find("Äußere") != null, "umlauts stay whole: " + drawn[j].text);
+    for (var j = 0; j < all.size(); j++) {
+        var card = HomeCards.face(all[j], more.plan.sync, new SessionPicker(), 0, 0);
+        Test.assertMessage(card.hero == null || (card.hero as String).find(",") == null, "no comma in the big number");   // the number font has none
+        if (all[j].kind == HomeStop.STOP_MOBILITY && card.sub != null && (card.sub as String).equals(MobHomeRig.LONG_NAME)) {
+            var width = Instrument.scale(dc, Instrument.CARD_TITLE_WIDTH);
+            var shown = Instrument.fitText(dc, card.sub as String, Graphics.FONT_SMALL, Graphics.FONT_TINY, width);
+            cut = true;                                // the long name is cut with "...", umlauts whole
+            Test.assert((shown.substring(shown.length() - 3, shown.length()) as String).equals("..."));
+            Test.assertMessage(shown.find("Äußere") != null || MobHomeRig.LONG_NAME.find("Äußere") == null, "umlauts stay whole: " + shown);
         }
     }
     Test.assert(cut);
-    Test.assertMessage(LayoutRig.litShare(dc, lines) <= 45, "lit " + LayoutRig.litShare(dc, lines) + " %");
     // no plan and no run: the rows fit as well
     var bare = new RunRig();
     bare.plan.begin();

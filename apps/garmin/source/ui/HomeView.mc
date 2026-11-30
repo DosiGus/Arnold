@@ -70,9 +70,9 @@ class HomeView extends WatchUi.View {
         var running = _launcher.activeName();
         var pending = _launcher.sender().pendingCount();
         if (_controller.isPaired() && running != null) {
-            PairingLayout.draw(dc, HomeScreen.withPending(HomeScreen.resumeLines(running as String), pending));
+            Instrument.draw(dc, HomeCards.resume(running as String, pending));
         } else if (_controller.isPaired()) {
-            PairingLayout.draw(dc, HomeScreen.withPending(HomeScreen.stopLines(dc, _sync, _run, _picker, _clock.nowSeconds()), pending));
+            Instrument.draw(dc, HomeCards.selected(_sync, _run, _picker, _clock.nowSeconds(), pending));
         } else {
             PairingLayout.draw(dc, PairingScreen.lines(dc, _controller));
         }
@@ -100,7 +100,7 @@ class HomeView extends WatchUi.View {
     }
 }
 
-// What the start screen says. Texts come from the string resources.
+// Texts of the start screen and the screens while the plan is missing. Texts come from the string resources.
 module HomeScreen {
 
     function text(id as ResourceId) as String {
@@ -122,42 +122,6 @@ module HomeScreen {
         var offline = sync.state == PlanSync.SYNC_FAILED && sync.problem == PlanSync.PROBLEM_UNREACHABLE;
         var template = text(offline ? Rez.Strings.HomePlanAgeOffline : Rez.Strings.HomePlanAge);
         return new PairingLine(Lang.format(template, [age]), Graphics.FONT_XTINY, offline ? alert : gray);
-    }
-
-    // The start screen: "Today" (training of the plan, runs planned today), then "Free run".
-    // The selected row is white with a marker, the others gray.
-    function stopLines(dc as Dc, sync as PlanSync, run as RunHome, picker as SessionPicker, now as Number) as Array<PairingLine> {
-        var out = [] as Array<PairingLine>;
-        if (sync.cache.directory() != null) {
-            out.add(statusLine(sync, now).skippable());
-        }
-        var rows = run.stops(sync, picker);
-        var selected = run.selectedIndex(rows, sync);
-        // One font for all rows: the smaller one when a row would be cut in the larger one
-        // (wide fonts such as on the AMOLED watches), so the minutes stay readable.
-        var rowFont = Graphics.FONT_TINY;
-        for (var r = 0; r < rows.size(); r++) {
-            if (dc.getTextWidthInPixels(text(Rez.Strings.HomeMarker) + " " + rows[r].text, Graphics.FONT_TINY) > PairingLayout.textWidth(dc)) {
-                rowFont = Graphics.FONT_XTINY;
-            }
-        }
-        var freeHeader = false;
-        var todayHeader = false;
-        for (var i = 0; i < rows.size(); i++) {
-            var kind = rows[i].kind;
-            if (!todayHeader && kind != HomeStop.STOP_RUN_RESUME) {
-                todayHeader = true;
-                out.add(new PairingLine(text(Rez.Strings.HomeToday), Graphics.FONT_XTINY, Instrument.LABEL).skippable());
-            }
-            if (!freeHeader && !rows[i].labeled && (kind == HomeStop.STOP_FREE || kind == HomeStop.STOP_ZONE2)) {
-                freeHeader = true;
-                out.add(new PairingLine(text(Rez.Strings.HomeFreeRun), Graphics.FONT_XTINY, Instrument.LABEL).skippable());
-            }
-            var chosen = i == selected;
-            var row = chosen ? text(Rez.Strings.HomeMarker) + " " + rows[i].text : rows[i].text;
-            out.add(new PairingLine(PairingLayout.ellipsize(dc, row, rowFont, PairingLayout.textWidth(dc)), rowFont, chosen ? Graphics.COLOR_WHITE : Instrument.LABEL));
-        }
-        return out;
     }
 
     function lines(dc as Dc, sync as PlanSync, picker as SessionPicker, now as Number) as Array<PairingLine> {
@@ -197,15 +161,6 @@ module HomeScreen {
             lines.add(new PairingLine(Lang.format(text(pending == 1 ? Rez.Strings.HomePending : Rez.Strings.HomePendingMany), [pending]), Graphics.FONT_XTINY, Instrument.WARN));
         }
         return lines;
-    }
-
-    // A workout is running (or was interrupted): offer to continue it.
-    function resumeLines(name as String) as Array<PairingLine> {
-        var out = [] as Array<PairingLine>;
-        out.add(new PairingLine(text(Rez.Strings.HomeResume), Graphics.FONT_XTINY, Graphics.COLOR_WHITE));
-        out.add(new PairingLine(name, Graphics.FONT_MEDIUM, Graphics.COLOR_WHITE));
-        out.add(new PairingLine(text(Rez.Strings.HomeResumeHint), Graphics.FONT_SMALL, Graphics.COLOR_WHITE));
-        return out;
     }
 
     // Nothing stored: loading, or why there is no plan.
@@ -263,6 +218,152 @@ module HomeScreen {
             return Lang.format(text(Rez.Strings.AgeHours), [age / 3600]);
         }
         return Lang.format(text(Rez.Strings.AgeDays), [age / 86400]);
+    }
+}
+
+// The start screen in the Instrument design: one card per row of RunHome, UP and DOWN turn them,
+// dots at the left edge say which one is shown. START opens the card; the short arc points at the button.
+// The cards are plain data (no dc), so tests read them.
+module HomeCards {
+
+    // The card of the selected row.
+    function selected(sync as PlanSync, run as RunHome, picker as SessionPicker, now as Number, pending as Number) as InstrumentFace {
+        var rows = run.stops(sync, picker);
+        var index = run.selectedIndex(rows, sync);
+        var f = face(rows[index], sync, picker, now, pending);
+        f.pages = rows.size();
+        f.page = index;
+        return f;
+    }
+
+    function face(stop as HomeStop, sync as PlanSync, picker as SessionPicker, now as Number, pending as Number) as InstrumentFace {
+        var f = new InstrumentFace();
+        f.startMark = true;
+        var kind = stop.kind;
+        if (kind == HomeStop.STOP_STRENGTH) {
+            strength(f, stop, sync, picker, now);
+        } else if (kind == HomeStop.STOP_RUN) {
+            timed(f, today(Rez.Strings.CardRun), stop);
+        } else if (kind == HomeStop.STOP_MOBILITY) {
+            timed(f, HomeScreen.text(stop.morning ? Rez.Strings.CardMorning : Rez.Strings.HomeMobPick), stop);
+        } else if (kind == HomeStop.STOP_MOBILITY_PICK) {
+            word(f, HomeScreen.text(Rez.Strings.CardMore), HomeScreen.text(Rez.Strings.HomeMobPick));
+        } else if (kind == HomeStop.STOP_FREE) {
+            word(f, HomeScreen.text(Rez.Strings.HomeFreeRun), HomeScreen.text(Rez.Strings.HomeFreeOpen));
+        } else if (kind == HomeStop.STOP_ZONE2) {
+            word(f, HomeScreen.text(Rez.Strings.HomeFreeRun), HomeScreen.text(Rez.Strings.HomeFreeZone2));
+        } else {
+            word(f, HomeScreen.text(Rez.Strings.CardRun), HomeScreen.text(Rez.Strings.HomeRunResume));
+        }
+        pendingLine(f, pending);
+        return f;
+    }
+
+    // A workout is running (or was interrupted): its card, START continues it.
+    function resume(name as String, pending as Number) as InstrumentFace {
+        var f = new InstrumentFace();
+        f.startMark = true;
+        word(f, HomeScreen.text(Rez.Strings.HomeResume), name);
+        f.bottom = HomeScreen.text(Rez.Strings.HomeResumeHint);
+        f.bottomColor = Graphics.COLOR_WHITE;
+        pendingLine(f, pending);
+        return f;
+    }
+
+    // "Today · Strength", the day's name, exercises | minutes, a ring of one dark segment per exercise,
+    // how current the plan is at the bottom. Without a stored plan: why, and what to do.
+    function strength(f as InstrumentFace, stop as HomeStop, sync as PlanSync, picker as SessionPicker, now as Number) as Void {
+        var dir = sync.cache.directory();
+        if (dir == null) {
+            missing(f, sync);
+            return;
+        }
+        var day = picker.selectedDay(dir) as Dictionary;
+        training(f, stop.name, day["c"] as Number, stop.minutes);
+        if (sync.cache.dayState(day) == PlanCache.DAY_MISSING) {
+            f.bottom = HomeScreen.text(Rez.Strings.HomeDayNotLoaded);
+            f.bottomColor = Instrument.WARN;
+        } else {
+            var status = HomeScreen.statusLine(sync, now);
+            f.bottom = status.text;
+            f.bottomColor = status.color;
+        }
+    }
+
+    // The training's face without the bottom line: its name, exercises | minutes ("–" when unknown), a dark ring.
+    function training(f as InstrumentFace, name as String or Null, count as Number, minutes as Number or Null) as Void {
+        f.top = [today(Rez.Strings.CardStrength)] as Array<String>;
+        f.title = name;
+        f.left = count.toString();
+        f.leftUnit = HomeScreen.text(count == 1 ? Rez.Strings.CardExerciseOne : Rez.Strings.CardExercises);
+        f.right = minutes == null ? SetScreen.DASH : (minutes as Number).toString();
+        f.rightUnit = HomeScreen.text(Rez.Strings.CardMinutes);
+        f.ring = InstrumentFace.RING_SEGMENTS;
+        f.segments = count;
+        f.done = -1;   // all still to come: dark
+    }
+
+    // No plan stored: loading, no plan, setup open, a newer app needed, or not loaded (START tries again).
+    function missing(f as InstrumentFace, sync as PlanSync) as Void {
+        f.top = [HomeScreen.text(Rez.Strings.CardStrength)] as Array<String>;
+        var lines = HomeScreen.noPlanLines(sync);
+        f.center = lines[0].text;
+        f.centerColor = lines[0].color;
+        if (lines.size() > 1) {
+            f.bottom = lines[1].text;
+            f.bottomColor = lines[1].color;
+        }
+    }
+
+    // A run or a routine: the minutes as the one big value and the name under it; unknown minutes: the name alone.
+    function timed(f as InstrumentFace, head as String, stop as HomeStop) as Void {
+        f.top = [head] as Array<String>;
+        var name = stop.name == null ? stop.text : stop.name as String;
+        if (stop.minutes == null) {
+            f.center = name;
+        } else {
+            f.hero = (stop.minutes as Number).toString();
+            f.sub = name;
+            f.bottom = HomeScreen.text(Rez.Strings.CardGo);
+        }
+        f.ring = InstrumentFace.RING_TIME;   // the dark track alone: nothing has run yet
+    }
+
+    // A card that names itself: a grey line and one word in the middle.
+    function word(f as InstrumentFace, head as String, name as String) as Void {
+        f.top = [head] as Array<String>;
+        f.center = name;
+    }
+
+    // "Today · Run"
+    function today(id as ResourceId) as String {
+        return HomeScreen.text(Rez.Strings.HomeToday) + " · " + HomeScreen.text(id);
+    }
+
+    // Workouts waiting to be sent take the bottom line, in the colour of attention.
+    function pendingLine(f as InstrumentFace, pending as Number) as Void {
+        if (pending > 0) {
+            f.bottom = Lang.format(HomeScreen.text(pending == 1 ? Rez.Strings.HomePending : Rez.Strings.HomePendingMany), [pending]);
+            f.bottomColor = Instrument.WARN;
+        }
+    }
+
+    // All texts of a card in one string (tests and the debug log).
+    function joined(f as InstrumentFace) as String {
+        var out = "";
+        for (var i = 0; i < f.top.size(); i++) {
+            out += f.top[i] + "|";
+        }
+        var parts = [f.title, f.center, f.left, f.leftUnit, f.right, f.rightUnit, f.hero, f.sub, f.bottom] as Array<String or Null>;
+        for (var j = 0; j < parts.size(); j++) {
+            if (parts[j] != null && !(parts[j] as String).equals("")) {
+                out += (parts[j] as String) + "|";
+            }
+        }
+        for (var k = 0; k < f.body.size(); k++) {
+            out += f.body[k] + "|";
+        }
+        return out;
     }
 }
 
