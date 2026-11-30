@@ -346,6 +346,34 @@ describe("DailyHealthSync (fetch and store, invented supplier)", () => {
     expect(t.lines.every((l) => !l.includes(alice.userId))).toBe(true);
   });
 
+  it("fetches at once after a revocation and a new consent", async () => {
+    const alice = await newAccount(db);
+    await grantConsent(alice);
+    const t = setup(alice, [
+      { ok: true, days: [day("2026-11-15", 52)] },
+      { ok: true, days: [day("2026-11-16", 51)] },
+    ]);
+    await t.sync.refresh(alice.userId);
+    await revokeConsent(alice);
+    await db.asUser(alice.userId, (c) =>
+      c.query(
+        `update arnold.health_consents set revoked_at = null, granted_at = now()
+          where user_id = $1`,
+        [alice.userId],
+      ),
+    );
+    t.sync.onConsentGranted(alice.userId);
+    await expect.poll(() => count(alice.userId, "health_daily")).toBe(1);
+    expect(t.ranges).toHaveLength(2);
+  });
+
+  it("knows whether the configured account still exists", async () => {
+    const alice = await newAccount(db);
+    expect(await setup(alice, []).sync.configuredUserExists()).toBe(true);
+    const gone = { ...alice, userId: `usr_${crypto.randomUUID()}` };
+    expect(await setup(gone, []).sync.configuredUserExists()).toBe(false);
+  });
+
   it("records an expired key as its own state and keeps the stored days", async () => {
     const alice = await newAccount(db);
     await grantConsent(alice);

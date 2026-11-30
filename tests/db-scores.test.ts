@@ -100,7 +100,7 @@ describe("readScoreHealth", () => {
   });
 });
 
-describe("Health Data is offered only where values can come", () => {
+describe("Health Data values come only where they are fetched", () => {
   it("has a source only for an account daily values are fetched for", async () => {
     const a = await newAccount(db);
     const auth = { assertActive: async () => {} } as never;

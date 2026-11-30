@@ -235,6 +235,9 @@ grep -q "\"release\":\"$RELEASE\"" <<<"$HEALTH" || {
   echo "/health meldet nicht release $RELEASE. Abbruch; Rollback siehe docs/BETRIEB.md." >&2
   exit 1
 }
+if grep -q 'unavailable:unknown_user' <<<"$HEALTH"; then
+  echo "  WARNUNG: arnold-garmin-daily-user gehört zu keinem aktiven Konto (docs/BETRIEB.md)." >&2
+fi
 PRM="$(curl -fsS "$URL/.well-known/oauth-protected-resource/mcp")"
 grep -q "\"resource\":\"$URL/mcp\"" <<<"$PRM" || {
   echo "Protected-Resource-Dokument nennt nicht $URL/mcp: $PRM" >&2
