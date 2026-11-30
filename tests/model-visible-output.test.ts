@@ -566,6 +566,9 @@ async function runOnboardingScenario() {
     }),
   );
   const plan = submitted.state.plan;
+  await onboard("get_exercise_alternatives", {
+    plan_item_id: plan.sessions[0].exercises[0].plan_item_id,
+  });
   await onboard("get_onboarding_plan");
   await onboard("get_onboarding_handoff");
   await onboard("revise_onboarding_plan", {
@@ -630,6 +633,7 @@ describe("model-visible tool output (D-20)", () => {
         "update_onboarding_profile",
         "get_onboarding_state",
         "get_plan_card",
+        "get_exercise_alternatives",
         "submit_onboarding_plan_proposal",
         "get_onboarding_plan",
       ].flatMap(failed),
