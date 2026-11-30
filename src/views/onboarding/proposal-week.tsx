@@ -125,14 +125,13 @@ export function ProposalWeek({
         <SegmentedControl
           aria-label="Trainingstage"
           block
-          size="2xl"
+          // The options sit inside the track: 3xl keeps them at 44 px.
+          size="3xl"
           disabled={pending}
           value={fixed ? "fixed" : "flexible"}
           onChange={(next: string) =>
             store(
-              next === "fixed"
-                ? fixedEdits(units, week)
-                : flexibleEdits(units),
+              next === "fixed" ? fixedEdits(units, week) : flexibleEdits(units),
             )
           }
         >
@@ -152,7 +151,9 @@ export function ProposalWeek({
           />
         )}
         {!fixed && (
-          <p className="m-0 text-sm text-secondary">{flexibleSentence(units)}</p>
+          <p className="m-0 text-sm text-secondary">
+            {flexibleSentence(units)}
+          </p>
         )}
         <div className="flex flex-col gap-1">
           {(!fixed || morning) && (
@@ -176,14 +177,18 @@ export function ProposalWeek({
                     {u.kind === "run" ? "Lauf" : "Kraft"}
                   </span>
                 </span>
-                <div className="w-36 shrink-0">
+                {/* The trigger takes no label of its own. */}
+                <div
+                  role="group"
+                  aria-label={`Tag für ${u.name}`}
+                  className="w-36 shrink-0"
+                >
                   <Select
                     block
                     size="2xl"
                     disabled={pending}
                     placeholder="Tag wählen"
                     triggerClassName="min-h-11"
-                    aria-label={`Tag für ${u.name}`}
                     options={DAY_OPTIONS}
                     value={u.day === null ? "" : String(u.day)}
                     onChange={(o) =>

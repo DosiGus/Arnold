@@ -49,7 +49,6 @@ import {
   PLACEMENTS,
   type OnboardingView,
   type Plan,
-  type PlanDay,
   type Profile,
 } from "../demo/model.js";
 import {
@@ -67,8 +66,14 @@ import {
   type AreaId,
   type CardProfile,
   type BuildHint,
+  weekStripOf,
+  weekUnitsOf,
 } from "../model/onboarding.js";
-import { KNOWN_LOAD_MAX_KG } from "../../shared/onboarding-contract.js";
+import {
+  KNOWN_LOAD_MAX_KG,
+  type OnboardingState,
+} from "../../shared/onboarding-contract.js";
+import { morningTextOf, ProposalWeek, WeekGrid } from "./proposal-week.js";
 import { Wheel, WheelGroup, WheelUnit } from "./wheel.js";
 import {
   Choice,
@@ -1070,64 +1075,20 @@ function VolumeChart({ plan }: { plan: Plan }) {
   );
 }
 
-const WEEK = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
-const KIND_SHORT: Record<PlanDay["kind"], string> = {
-  strength: "Kraft",
-  run: "Lauf",
-  mobility: "Mobil",
-  morning: "",
-};
-
 function SampleWeek({ plan }: { plan: Plan }) {
   // Arnold's example week; without it nothing is arranged by the card.
   const days = plan.week;
   if (!days?.some((d) => d.length)) return null;
-  const morning = plan.morningDays
-    ? plan.morningDays.length > 0
-    : plan.days.some((d) => d.kind === "morning");
-  const morningText =
-    !plan.morningDays || plan.morningDays.length === 7
-      ? "+ Morgenroutine täglich"
-      : `+ Morgenroutine ${plan.morningDays.map((d) => WEEK[d - 1]).join(", ")}`;
+  const morningText = morningTextOf(plan);
   return (
     <section className="flex flex-col gap-2 rounded-2xl border border-subtle bg-surface p-3">
       <div className="flex items-baseline justify-between gap-2">
         <h3 className="heading-xs m-0">Beispielwoche</h3>
-        {morning && (
+        {morningText && (
           <span className="text-xs text-secondary">{morningText}</span>
         )}
       </div>
-      <div className="grid grid-cols-[repeat(7,minmax(0,1fr))] gap-1">
-        {days.map((kinds, i) => (
-          <div
-            key={WEEK[i]}
-            className="flex min-w-0 flex-col items-center gap-1"
-          >
-            <span className="text-xs text-secondary">{WEEK[i]}</span>
-            {kinds.length ? (
-              kinds.map((k, n) => (
-                <span
-                  key={n}
-                  className={[
-                    "w-full truncate rounded-md px-0.5 py-1 text-center text-xs leading-none",
-                    k === "strength"
-                      ? "bg-primary-solid text-primary-solid"
-                      : k === "run"
-                        ? "border border-strong"
-                        : "bg-secondary-soft",
-                  ].join(" ")}
-                >
-                  {KIND_SHORT[k]}
-                </span>
-              ))
-            ) : (
-              <span className="w-full rounded-md py-1 text-center text-xs leading-none text-secondary">
-                –
-              </span>
-            )}
-          </div>
-        ))}
-      </div>
+      <WeekGrid days={weekStripOf(days, [], false)} />
     </section>
   );
 }
@@ -1462,12 +1423,15 @@ export function PlanOverview({
   profile,
   onAsk,
   goals,
+  week,
 }: {
   plan: Plan;
   profile?: Profile;
   onAsk?: (sentence: string) => void;
   /** Exercise id → goal line ("Ziel 110 kg × 5"). */
   goals?: Map<string, string>;
+  /** Replaces the example week (the proposal lets the days be chosen). */
+  week?: React.ReactNode;
 }) {
   const [openId, setOpenId] = useState<string | null>(null);
   const goalOf = (exerciseId?: string) =>
@@ -1491,7 +1455,7 @@ export function PlanOverview({
       </div>
 
       <VolumeChart plan={plan} />
-      <SampleWeek plan={plan} />
+      {week ?? <SampleWeek plan={plan} />}
 
       <PlanExplanationRow plan={plan} profile={profile} onAsk={onAsk} />
 
@@ -1614,6 +1578,8 @@ export function PlanOverview({
 
 export function PlanStep({
   view,
+  state,
+  reload,
   busy,
   update,
   onConfirm,
@@ -1622,6 +1588,9 @@ export function PlanStep({
   onAsk,
 }: {
   view: OnboardingView;
+  state: OnboardingState;
+  /** Reads the stored state again after a change to the proposal. */
+  reload: () => Promise<void>;
   busy: string | null;
   /** Stores a goal (de)selection with the other answers. */
   update: (p: Partial<Profile>) => void;
@@ -1682,6 +1651,11 @@ export function PlanStep({
           profile={view.profile}
           onAsk={onAsk}
           goals={goalLines}
+          week={
+            state.plan && weekUnitsOf(state.plan).length ? (
+              <ProposalWeek state={state} plan={plan} reload={reload} />
+            ) : undefined
+          }
         />
       ) : (
         <Alert

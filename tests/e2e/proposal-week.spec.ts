@@ -78,6 +78,7 @@ async function propose(page: Page, base: string) {
     })) as { error?: { message: string } } | undefined;
     expect(res?.error?.message, name).toBeUndefined();
   };
+  await callTool(page, "show_arnold_onboarding", {});
   await write("update_onboarding_profile", {
     profile: {
       path: "arnold_plan",
@@ -98,7 +99,7 @@ async function propose(page: Page, base: string) {
   await write("submit_onboarding_plan_proposal", {
     name: "Ganzkörper",
     origin: "ai_proposal",
-    sessions: ["Ganzkörper A", "Ganzkörper B", "Ganzkörper C"].map(
+    sessions: ["Beinfokus", "Rückenfokus", "Brustfokus"].map(
       (session_name, i) => ({
         session_name,
         preferred_weekday: [1, 3, 5][i],
@@ -160,13 +161,17 @@ for (const [theme, account] of [
     const days = week.getByRole("list", { name: "Wochentage" });
     const fixed = week.getByRole("radio", { name: "Feste Tage" });
     const flexible = week.getByRole("radio", { name: "Flexibel" });
-    const dayOf = (name: string) => week.getByLabel(`Tag für ${name}`);
+    const dayOf = (name: string) =>
+      week.getByRole("group", { name: `Tag für ${name}` }).getByRole("button");
 
     await expect(fixed).toBeChecked();
-    await expect(dayOf("Ganzkörper A")).toContainText("Montag");
-    await expect(days.getByRole("listitem").nth(0)).toContainText("GK A");
-    for (const target of [fixed, flexible, dayOf("Ganzkörper A")])
-      expect((await target.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await expect(dayOf("Beinfokus")).toContainText("Montag");
+    await expect(days.getByRole("listitem").nth(0)).toContainText("Bein");
+    for (const target of [fixed, flexible, dayOf("Beinfokus")])
+      expect(
+        (await target.boundingBox())!.height,
+        String(target),
+      ).toBeGreaterThanOrEqual(44);
     await week.scrollIntoViewIfNeeded();
     await audit(page, "feste-tage", theme);
 
@@ -175,13 +180,13 @@ for (const [theme, account] of [
     await expect(flexible).toBeChecked();
     await expect(week).toContainText("3 Krafteinheiten pro Woche");
     await expect(week.getByText("Beispiel", { exact: true })).toBeVisible();
-    await expect(dayOf("Ganzkörper A")).toHaveCount(0);
+    await expect(dayOf("Beinfokus")).toHaveCount(0);
     expect(await stored()).toEqual([null, null, null]);
     await audit(page, "flexibel", theme);
 
     // Back to fixed: all days come from the example week at once.
     await fixed.click();
-    await expect(dayOf("Ganzkörper A")).toBeVisible();
+    await expect(dayOf("Beinfokus")).toBeVisible();
     await expect.poll(stored).not.toContain(null);
     const before = await stored();
 
@@ -195,10 +200,10 @@ for (const [theme, account] of [
       "Samstag",
       "Sonntag",
     ];
-    await dayOf("Ganzkörper A").click();
+    await dayOf("Beinfokus").click();
     await app.getByRole("option", { name: names[before[1]! - 1]! }).click();
     await expect.poll(stored).toEqual([before[1], before[0], before[2]]);
-    await expect(dayOf("Ganzkörper B")).toContainText(names[before[0]! - 1]!);
+    await expect(dayOf("Rückenfokus")).toContainText(names[before[0]! - 1]!);
 
     // The cardio box, off and on again.
     const cardio = week.getByRole("checkbox", {

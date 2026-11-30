@@ -1207,7 +1207,9 @@ const SHORT_PREFIX: [RegExp, string][] = [
 export function shortSessionName(name: string): string {
   const head = name.split(/\s+[–—:(|-]\s*|:\s*/)[0]!.trim() || name;
   const match = SHORT_PREFIX.find(([prefix]) => prefix.test(head));
-  return match ? head.replace(match[0], match[1]) : head;
+  if (match) return head.replace(match[0], match[1]);
+  // Sessions are named after their content ("Beinfokus").
+  return head.replace(/(.)-?[Ff]okus$/, "$1");
 }
 
 export type WeekEntry = {

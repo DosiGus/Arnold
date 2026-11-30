@@ -82,6 +82,7 @@ describe("week of the plan proposal", () => {
     expect(shortSessionName("Oberkörper B")).toBe("OK B");
     expect(shortSessionName("Push – Brust und Schulter")).toBe("Push");
     expect(shortSessionName("Beine")).toBe("Beine");
+    expect(shortSessionName("Rückenfokus")).toBe("Rücken");
   });
 
   it("says what flexible means, with and without runs", () => {
