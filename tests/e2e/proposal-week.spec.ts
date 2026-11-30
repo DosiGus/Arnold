@@ -1,0 +1,223 @@
+import AxeBuilder from "@axe-core/playwright";
+import { test, expect, type Page } from "@playwright/test";
+import { spawn, type ChildProcess } from "node:child_process";
+import { mkdirSync } from "node:fs";
+import { resolve } from "node:path";
+import { callTool } from "./helpers";
+import { open } from "./host";
+
+/**
+ * The week of the plan proposal: fixed days or flexible, one session moved,
+ * the cardio box, then confirming. 375 px, light and dark. Each run needs an
+ * untouched account, so the file starts its own card servers (8880/8884; the
+ * new accounts are +1 and +3).
+ */
+test.use({ viewport: { width: 375, height: 812 } });
+
+const SHOTS = resolve("test-results/proposal-week");
+mkdirSync(SHOTS, { recursive: true });
+
+let server: ChildProcess;
+let first = 0;
+test.beforeAll(async ({}, info) => {
+  first = info.project.name === "webkit" ? 8884 : 8880;
+  server = spawn(
+    process.execPath,
+    ["--import", "tsx", "tests/fixtures/skybridge-server.ts"],
+    { env: { ...process.env, SKYBRIDGE_PORT: String(first) }, stdio: "ignore" },
+  );
+  await expect
+    .poll(
+      async () =>
+        Promise.all(
+          [1, 3].map((n) =>
+            fetch(`http://127.0.0.1:${first + n}/health`).then(
+              (r) => r.ok,
+              () => false,
+            ),
+          ),
+        ),
+      { timeout: 20_000 },
+    )
+    .toEqual([true, true]);
+});
+test.afterAll(() => {
+  server?.kill();
+});
+
+async function audit(page: Page, name: string, theme: string) {
+  const app = page.frameLocator("iframe");
+  // Let transitions end before colours are measured.
+  await page.waitForTimeout(600);
+  await page.locator("iframe").screenshot({
+    path: `${SHOTS}/OBP-010-${name}-${theme}.png`,
+    animations: "disabled",
+  });
+  const axe = await new AxeBuilder({ page })
+    .include(["iframe", "section[aria-labelledby=proposal-week]"])
+    .analyze();
+  expect(
+    axe.violations.flatMap((v) =>
+      v.nodes.map((n) => `${name} ${v.id}: ${n.html} ${n.failureSummary}`),
+    ),
+  ).toEqual([]);
+  expect(
+    await app
+      .locator("html")
+      .evaluate((e) => e.scrollWidth <= e.clientWidth + 1),
+  ).toBe(true);
+}
+
+/** A new account with a proposal for losing weight: three strength days. */
+async function propose(page: Page, base: string) {
+  await open(page, base);
+  const write = async (name: string, args: Record<string, unknown>) => {
+    const res = (await callTool(page, name, {
+      request_id: crypto.randomUUID(),
+      ...args,
+    })) as { error?: { message: string } } | undefined;
+    expect(res?.error?.message, name).toBeUndefined();
+  };
+  await write("update_onboarding_profile", {
+    profile: {
+      path: "arnold_plan",
+      training: {
+        modules: { running: false, mobility: false, morning_routine: false },
+        primary_goal: "fat_loss",
+        days_per_week: 3,
+        session_minutes: 60,
+        places: ["gym"],
+        strength_background: { recent: "regular", years: "1to3" },
+      },
+    },
+  });
+  await write("request_onboarding_plan", {});
+  const brief = (await callTool(page, "get_onboarding_brief", {})) as {
+    exercise_catalog: { exercise_id: string }[];
+  };
+  await write("submit_onboarding_plan_proposal", {
+    name: "Ganzkörper",
+    origin: "ai_proposal",
+    sessions: ["Ganzkörper A", "Ganzkörper B", "Ganzkörper C"].map(
+      (session_name, i) => ({
+        session_name,
+        preferred_weekday: [1, 3, 5][i],
+        cardio_finisher_min: 10,
+        exercises: [
+          {
+            exercise_id: brief.exercise_catalog[i]!.exercise_id,
+            target_sets: 3,
+            rep_min: 8,
+            rep_max: 12,
+          },
+        ],
+      }),
+    ),
+  });
+}
+
+type Stored = {
+  plan: {
+    sessions: {
+      session_name: string;
+      preferred_weekday?: number | null;
+      cardio_finisher_min?: number | null;
+    }[];
+  };
+};
+
+for (const [theme, account] of [
+  ["light", 1],
+  ["dark", 3],
+] as const)
+  test(`fixed or flexible days and the cardio box (${theme})`, async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await page.emulateMedia({ colorScheme: theme });
+    const base = `http://127.0.0.1:${first + account}`;
+    await propose(page, base);
+    const { app, errors } = await open(
+      page,
+      base,
+      `?tool=show_arnold_onboarding&theme=${theme}`,
+    );
+    await expect(app.locator("html")).toHaveAttribute("data-theme", theme);
+    await app.locator("body").evaluate((body, dark) => {
+      body.style.background = dark ? "#212121" : "#ffffff";
+    }, theme === "dark");
+
+    const stored = async () =>
+      (
+        (await callTool(page, "get_onboarding_state", {})) as Stored
+      ).plan.sessions.map((s) => s.preferred_weekday ?? null);
+    const cardioStored = async () =>
+      (
+        (await callTool(page, "get_onboarding_state", {})) as Stored
+      ).plan.sessions.map((s) => s.cardio_finisher_min ?? null);
+
+    const week = app.getByRole("region", { name: "Deine Woche" });
+    const days = week.getByRole("list", { name: "Wochentage" });
+    const fixed = week.getByRole("radio", { name: "Feste Tage" });
+    const flexible = week.getByRole("radio", { name: "Flexibel" });
+    const dayOf = (name: string) => week.getByLabel(`Tag für ${name}`);
+
+    await expect(fixed).toBeChecked();
+    await expect(dayOf("Ganzkörper A")).toContainText("Montag");
+    await expect(days.getByRole("listitem").nth(0)).toContainText("GK A");
+    for (const target of [fixed, flexible, dayOf("Ganzkörper A")])
+      expect((await target.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await week.scrollIntoViewIfNeeded();
+    await audit(page, "feste-tage", theme);
+
+    // Flexible: no day is kept, the strip is an example.
+    await flexible.click();
+    await expect(flexible).toBeChecked();
+    await expect(week).toContainText("3 Krafteinheiten pro Woche");
+    await expect(week.getByText("Beispiel", { exact: true })).toBeVisible();
+    await expect(dayOf("Ganzkörper A")).toHaveCount(0);
+    expect(await stored()).toEqual([null, null, null]);
+    await audit(page, "flexibel", theme);
+
+    // Back to fixed: all days come from the example week at once.
+    await fixed.click();
+    await expect(dayOf("Ganzkörper A")).toBeVisible();
+    await expect.poll(stored).not.toContain(null);
+    const before = await stored();
+
+    // A day that is taken: the two sessions swap.
+    const names = [
+      "Montag",
+      "Dienstag",
+      "Mittwoch",
+      "Donnerstag",
+      "Freitag",
+      "Samstag",
+      "Sonntag",
+    ];
+    await dayOf("Ganzkörper A").click();
+    await app.getByRole("option", { name: names[before[1]! - 1]! }).click();
+    await expect.poll(stored).toEqual([before[1], before[0], before[2]]);
+    await expect(dayOf("Ganzkörper B")).toContainText(names[before[0]! - 1]!);
+
+    // The cardio box, off and on again.
+    const cardio = week.getByRole("checkbox", {
+      name: /lockeres Cardio nach jeder Krafteinheit/,
+    });
+    await expect(cardio).toBeChecked();
+    await cardio.scrollIntoViewIfNeeded();
+    await audit(page, "cardio", theme);
+    await cardio.click();
+    await expect(cardio).not.toBeChecked();
+    await expect.poll(cardioStored).toEqual([null, null, null]);
+    await cardio.click();
+    await expect(cardio).toBeChecked();
+    await expect.poll(cardioStored).toEqual([15, 15, 15]);
+
+    // The newest revision is confirmed.
+    await app.getByRole("button", { name: "Plan bestätigen" }).click();
+    await expect(
+      app.getByRole("heading", { name: "Mit der Garmin-Uhr trainieren" }),
+    ).toBeVisible();
+    expect(errors).toEqual([]);
+  });
