@@ -23,6 +23,10 @@ module SetScreen {
             f.bottom = extra;
             return f;
         }
+        f.goal = TrainingText.goalText(ex);
+        if (f.goal != null) {
+            f.goalPermille = ex.goalPermille;
+        }
         f.top = wrap(ex.name, LINE_CHARS);
         if (f.top.size() == 1 && extra != null) {
             f.top.add(extra as String);   // room for a second grey line: "pro Hantel"

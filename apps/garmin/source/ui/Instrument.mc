@@ -11,6 +11,8 @@ class InstrumentFace {
         RING_TIME        // a continuous line: time
     }
 
+    var goal as String or Null = null;                   // small line above the top: "Goal 110 kg"
+    var goalPermille as Number or Null = null;           // its bar (0..1000); null = unknown, no bar
     var top as Array<String> = [] as Array<String>;      // one or two lines
     var status as String or Null = null;                 // shown after the first top line: "Zone 2 · Im Ziel"
     var statusColor as Graphics.ColorType = Graphics.COLOR_WHITE;
@@ -50,6 +52,14 @@ module Instrument {
     const PAIR_WIDTH as Number = 212;
     const PAIR_GAP as Number = 14;
     const BOTTOM_WIDTH as Number = 176;   // inside the ring at the height of the bottom line
+    // The goal above the task: its text, its bar, and the lower rows of the task then.
+    const GOAL_Y as Number = 32;
+    const GOAL_BAR_Y as Number = 45;
+    const GOAL_BAR_WIDTH as Number = 80;
+    const GOAL_BAR_HEIGHT as Number = 4;
+    const GOAL_TOP_Y as Number = 60;
+    const GOAL_TOP_SECOND_Y as Number = 82;
+    const GOAL_TOP_ALONE_Y as Number = 72;
 
     var _hero as Graphics.FontType or Null = null;
     var _big as Graphics.FontType or Null = null;
@@ -101,6 +111,7 @@ module Instrument {
             dc.setAntiAlias(true);
         }
         drawRing(dc, face);
+        drawGoal(dc, face);
         drawTop(dc, face);
         if (face.hero != null) {
             drawHero(dc, face);
@@ -121,18 +132,43 @@ module Instrument {
         dc.drawText(x, y, font, value, Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
     }
 
+    // The goal line with its thin bar; green only once the goal is reached.
+    function drawGoal(dc as Dc, face as InstrumentFace) as Void {
+        if (face.goal == null) {
+            return;
+        }
+        var cx = dc.getWidth() / 2;
+        text(dc, cx, scale(dc, GOAL_Y), Graphics.FONT_XTINY, LABEL, face.goal as String);
+        var part = face.goalPermille;
+        if (part == null) {
+            return;
+        }
+        var width = scale(dc, GOAL_BAR_WIDTH);
+        var height = scale(dc, GOAL_BAR_HEIGHT);
+        var x = cx - width / 2;
+        var y = scale(dc, GOAL_BAR_Y);
+        dc.setColor(TRACK, Graphics.COLOR_TRANSPARENT);
+        dc.fillRectangle(x, y, width, height);
+        var filled = width * (part as Number > 1000 ? 1000 : part as Number) / 1000;
+        if (filled > 0) {
+            dc.setColor(part as Number >= 1000 ? OK : Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
+            dc.fillRectangle(x, y, filled, height);
+        }
+    }
+
     function drawTop(dc as Dc, face as InstrumentFace) as Void {
         var cx = dc.getWidth() / 2;
         var font = Graphics.FONT_TINY;
+        var goal = face.goal != null;
         if (face.top.size() >= 2) {
-            text(dc, cx, scale(dc, 52), font, LABEL, face.top[0]);
-            text(dc, cx, scale(dc, 76), font, LABEL, face.top[1]);
+            text(dc, cx, scale(dc, goal ? GOAL_TOP_Y : 52), font, LABEL, face.top[0]);
+            text(dc, cx, scale(dc, goal ? GOAL_TOP_SECOND_Y : 76), font, LABEL, face.top[1]);
             return;
         }
         if (face.top.size() == 0) {
             return;
         }
-        var y = scale(dc, 68);
+        var y = scale(dc, goal ? GOAL_TOP_ALONE_Y : 68);
         var status = face.status;
         if (status == null) {
             text(dc, cx, y, font, LABEL, face.top[0]);

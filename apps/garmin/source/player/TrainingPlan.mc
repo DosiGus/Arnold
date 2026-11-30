@@ -68,6 +68,10 @@ class PlannedExercise {
     var lastTime as String or Null;      // e.g. "Letztes Mal 8 · 8 · 7"
     var note as String or Null;          // the plan's own note
     var sets as Array<PlannedSet>;
+    // The active goal of the exercise (catalog "gl"); all null without one.
+    var goalTarget as Number or Null;    // grams or repetitions
+    var goalInReps as Boolean;
+    var goalPermille as Number or Null;  // progress from the server; null = unknown
 
     function initialize(item as Dictionary, entry as Dictionary, plannedSets as Array<PlannedSet>) {
         planItemId = item["id"] instanceof String ? item["id"] as String : null;
@@ -96,6 +100,20 @@ class PlannedExercise {
         lastTime = item["l"] instanceof String ? item["l"] as String : null;
         note = item["n"] instanceof String ? item["n"] as String : null;
         sets = plannedSets;
+        goalTarget = null;
+        goalInReps = false;
+        goalPermille = null;
+        var goal = entry["gl"];
+        if (goal instanceof Dictionary) {
+            var unit = (goal as Dictionary)["u"];
+            var target = (goal as Dictionary)["t"];
+            var progress = (goal as Dictionary)["p"];
+            if (unit instanceof String && target instanceof Number && ((unit as String).equals("g") || (unit as String).equals("reps"))) {
+                goalTarget = target as Number;
+                goalInReps = (unit as String).equals("reps");
+                goalPermille = progress instanceof Number ? progress as Number : null;
+            }
+        }
     }
 }
 

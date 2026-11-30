@@ -18,6 +18,10 @@ import {
 import type { WriteErrorCode } from "../../shared/workout-contract.js";
 import type { WatchSetTiming } from "../plan/commit.js";
 import { prepareAnalyticsInput } from "../../analytics/eligibility.js";
+import {
+  goalStepsOfWorkout,
+  type ExerciseGoalMark,
+} from "../../analytics/goals.js";
 import { computeRecords } from "../../analytics/records.js";
 import { proposeExercise, sessionItems } from "../workout/proposal.js";
 import type { DatabaseArnoldRuntime } from "../db/runtime.js";
@@ -192,12 +196,18 @@ const TEXT = {
     maxReps: (name: string, reps: number, load: string) =>
       `Neuer Rekord: ${name} ${reps} Wdh. mit ${load}`,
     next: (load: string, reps: number) => `Nächstes Mal ${load} × ${reps}`,
+    goalLeft: (left: string) => `noch ${left} bis zum Ziel`,
+    goalDone: "Ziel erreicht",
+    reps: (n: number) => `${n} Wdh.`,
   },
   en: {
     maxLoad: (name: string, load: string) => `New record: ${name} ${load}`,
     maxReps: (name: string, reps: number, load: string) =>
       `New record: ${name} ${reps} reps at ${load}`,
     next: (load: string, reps: number) => `Next time ${load} × ${reps}`,
+    goalLeft: (left: string) => `${left} to your goal`,
+    goalDone: "Goal reached",
+    reps: (n: number) => `${n} reps`,
   },
 } as const;
 
@@ -214,22 +224,49 @@ export function summaryFor(
     return (lang === "en" ? e?.name_en : null) ?? e?.name_de ?? id;
   };
   const records = computeRecords(prepareAnalyticsInput(data, ALL));
-  const lines = [
+  const found = [
     ...records.max_load
       .filter((r) => r.workout_id === workoutId && r.kind === "improvement")
-      .map((r) =>
-        text.maxLoad(name(r.exercise_id), loadText(r.value, "total", lang)),
-      ),
+      .map((r) => ({
+        exercise_id: r.exercise_id,
+        line: text.maxLoad(
+          name(r.exercise_id),
+          loadText(r.value, "total", lang),
+        ),
+      })),
     ...records.max_reps_at_load
       .filter((r) => r.workout_id === workoutId && r.kind === "improvement")
-      .map((r) =>
-        text.maxReps(
+      .map((r) => ({
+        exercise_id: r.exercise_id,
+        line: text.maxReps(
           name(r.exercise_id),
           r.value,
           loadText(r.at_load_kg, "total", lang),
         ),
-      ),
-  ].slice(0, 5);
+      })),
+  ];
+  // A goal's distance follows the first record line of its exercise, so the
+  // watch (three lines) shows it; without a record line it is named itself.
+  const steps = new Map(
+    goalStepsOfWorkout(data, workoutId).map((m) => [m.exercise_id, m]),
+  );
+  const distance = (m: ExerciseGoalMark) =>
+    m.remaining === null
+      ? text.goalDone
+      : text.goalLeft(
+          m.kind === "exercise_reps"
+            ? text.reps(m.remaining)
+            : loadText(m.remaining, "total", lang),
+        );
+  const lines: string[] = [];
+  for (const { exercise_id, line } of found) {
+    lines.push(line);
+    const step = steps.get(exercise_id);
+    if (step) lines.push(distance(step));
+    steps.delete(exercise_id);
+  }
+  for (const step of steps.values())
+    lines.push(`${name(step.exercise_id)}: ${distance(step)}`);
   const sets = data.sets.filter(
     (s) => s.workout_id === workoutId && s.status === "active",
   );
@@ -251,7 +288,7 @@ export function summaryFor(
       },
     ];
   });
-  return { records: lines, next };
+  return { records: lines.slice(0, 5), next };
 }
 
 /** App version from `X-Arnold-Watch: <app-version>/<part-number>`. */

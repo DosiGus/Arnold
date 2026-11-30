@@ -141,8 +141,17 @@ export const WatchLoadSchema = z.strictObject({
   p: text.optional(),
   s: text.optional(),
 });
+/** An active goal of the exercise: u=unit, t=target (grams or reps),
+ * b=best so far, p=progress in permille. Unknown values are left out. */
+export const WatchGoalSchema = z.strictObject({
+  u: z.enum(["g", "reps"]),
+  t: positive,
+  b: integer.optional(),
+  p: integer.max(1000).optional(),
+});
 /** Catalog entry: id=exercise ID, n=name, g=step_g, l=load display,
- * rb=reps basis (default total), s=run-length encoded proposed sets. */
+ * rb=reps basis (default total), s=run-length encoded proposed sets,
+ * gl=active goal (ignored by older watch apps). */
 export const WatchCatalogEntrySchema = z.strictObject({
   id,
   n: text,
@@ -150,6 +159,7 @@ export const WatchCatalogEntrySchema = z.strictObject({
   l: WatchLoadSchema,
   rb: z.enum(["total", "per_side"]).optional(),
   s: z.array(WatchSetRunSchema).max(30),
+  gl: WatchGoalSchema.optional(),
 });
 /** Session item: id=plan item ID, c=catalog index, r=rest_s, rr=rep range,
  * x=missing fields, h=hint, l=last time, n=note, a=alternative catalog indices. */
