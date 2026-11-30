@@ -1,3 +1,4 @@
+import AxeBuilder from "@axe-core/playwright";
 import { test, expect, type Page } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
@@ -571,6 +572,65 @@ test("running goals stay selected and open while profile saves are queued", asyn
     releaseModuleSave();
     releaseGoalsSave();
   }
+});
+
+test("current performance is set with wheels, without a keyboard", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  const { app, errors } = await open(page, NEW, "?tool=show_arnold_onboarding");
+  const start = app.getByRole("button", { name: /Plan mit Arnold/ });
+  const area = app.getByRole("checkbox", {
+    name: "Krafttraining",
+    exact: true,
+  });
+  await expect(start.or(area)).toBeVisible();
+  if (await start.isVisible()) await start.click();
+  await area.check();
+  // An area ticked earlier starts folded.
+  const fold = app.getByRole("button", { name: /^Aktuelle Leistung/ });
+  const unfold = app.getByRole("button", { name: "Krafttraining aufklappen" });
+  await expect(fold.or(unfold)).toBeVisible();
+  if (await unfold.isVisible()) await unfold.click();
+  await fold.click();
+  await app.getByRole("button", { name: /^Kniebeuge/ }).click();
+  await expect(app.getByRole("textbox", { name: /Kniebeuge/ })).toHaveCount(0);
+  const kg = app.getByRole("spinbutton", { name: "Kniebeuge: Gewicht" });
+  await expect(kg).toHaveAttribute("aria-valuenow", "60");
+  await kg.press("ArrowDown");
+  await expect(kg).toHaveAttribute("aria-valuenow", "62.5");
+  // A scroll, as a swipe ends, moves the figure too.
+  await kg.evaluate((e) => (e.scrollTop += 36 * 4));
+  await expect(kg).toHaveAttribute("aria-valuenow", "72.5");
+  const reps = app.getByRole("spinbutton", {
+    name: "Kniebeuge: Wiederholungen",
+  });
+  await reps.press("ArrowUp");
+  await expect(reps).toHaveAttribute("aria-valuenow", "4");
+  await shot(page, "setup-wheels");
+  const axe = await new AxeBuilder({ page })
+    .include(["iframe", "[role=spinbutton]"])
+    .analyze();
+  expect(axe.violations).toEqual([]);
+  await app.getByRole("button", { name: "Übernehmen" }).click();
+  await expect(
+    app.getByRole("button", { name: /^Kniebeuge 72,5 kg × 4/ }),
+  ).toBeVisible();
+  // The next empty lift opens by itself.
+  await expect(
+    app.getByRole("spinbutton", { name: "Kreuzheben: Gewicht" }),
+  ).toBeVisible();
+  const stored = async () =>
+    (await callTool(page, "get_onboarding_state"))?.session.profile;
+  await expect
+    .poll(async () => JSON.stringify(await stored()))
+    .toContain('"squat":{"kg":72.5,"reps":4}');
+  await app.getByRole("button", { name: /^Kniebeuge/ }).click();
+  await app.getByRole("button", { name: "Entfernen" }).click();
+  await expect
+    .poll(async () => JSON.stringify(await stored()))
+    .not.toContain('"squat"');
+  expect(errors).toEqual([]);
 });
 
 // Last in the file: it moves another session to the front of the plan.

@@ -378,7 +378,7 @@ export const KNOWN_LOAD_REPS_MAX = 12;
 export const LEGACY_KNOWN_LOAD_REPS = 9;
 
 /** Upper bound per anchor, in the lift's own load basis (per dumbbell for dumbbells). */
-const KNOWN_LOAD_MAX_KG: Record<KnownLoadLift, number> = {
+export const KNOWN_LOAD_MAX_KG: Record<KnownLoadLift, number> = {
   "bench-press": 400,
   "dumbbell-bench-press": 120,
   "chest-press-machine": 400,

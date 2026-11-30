@@ -28,7 +28,7 @@ Von oben nach unten: „Dein Überblick“; einmalig der **Rückblick** auf ein 
 - **Einheiten:** je Training ein Kasten zum Aufklappen; „Satz korrigieren“ öffnet die Sätze mit Feldern, „Speichern“ (nur bei Änderung) und „Verwerfen“.
 - **Ziele:** Liste mit Balken, Formular für Arnolds Zielarten, Körpergewicht eintragen und den letzten Eintrag verwerfen.
 - **Chat-Karten** (Lauf, Mobility, Planänderung, Anpassung, Verlauf, Uhr, Konto): eine Aufgabe je Karte; bei Änderungen nur alt → neu.
-- **Einrichtung:** Begrüßung mit zwei Wegen, Fragen, Plan prüfen, Uhr; Stepper mit vier Schritten (Texte sind abgenommen).
+- **Einrichtung:** Begrüßung mit zwei Wegen, Fragen, Plan prüfen, Uhr; Stepper mit vier Schritten (Texte sind abgenommen). „Aktuelle Leistung“ Kraft wählt Gewicht (2,5-kg-Schritte) und Wiederholungen an zwei Scrollrädern (`onboarding/wheel.tsx`), ohne Tippfeld und ohne Tastatur.
 
 ## Rückmeldung und Datenschutz
 
