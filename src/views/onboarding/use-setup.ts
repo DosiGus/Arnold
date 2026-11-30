@@ -10,6 +10,7 @@ import type { Profile, Wearable } from "../demo/model.js";
 import {
   askForArea,
   awaitsChat,
+  buildsOnStored,
   cardProfileOf,
   cardViewOf,
   hasArea,
@@ -109,6 +110,8 @@ export function useSetup(
       // taps, so the next tick starts from what the card shows.
       const waiting = hasArea({ ...stored, ...taps }) ? {} : areaTaps(taps);
       try {
+        // A failed read saves nothing, like a failed save.
+        if (buildsOnStored(taps)) accept(await readTool.call());
         const patch = patchOf(confirmed.current.session.profile, taps);
         if (!patch) return;
         const res = await updateTool.call({
@@ -127,7 +130,7 @@ export function useSetup(
     };
     queue.current = queue.current.then(send, send);
     return queue.current;
-  }, [updateTool, accept]);
+  }, [updateTool, readTool, accept]);
 
   const update = useCallback(
     (change: Partial<Profile>) => {

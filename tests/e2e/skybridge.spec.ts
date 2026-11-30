@@ -752,15 +752,11 @@ test("strength can be deselected; the plan is then runs only", async ({
   await expect(
     app.getByRole("heading", { name: "Trainingstage pro Woche" }),
   ).toHaveCount(0);
-  await app
-    .getByRole("group", { name: "Hauptziel Laufen" })
-    .getByRole("button", { name: "Fit bleiben" })
-    .click();
-  await shot(page, "setup-no-strength");
-
   const state = () =>
     callTool(page, "get_onboarding_state") as Promise<unknown> as Promise<{
-      session: { profile: { training: { modules?: unknown } } };
+      session: {
+        profile: { training: { modules?: unknown; run?: unknown } };
+      };
       plan: { plan_version_id: string; row_revision: number } | null;
     }>;
   const write = async (name: string, args: Record<string, unknown>) => {
@@ -774,16 +770,21 @@ test("strength can be deselected; the plan is then runs only", async ({
   await expect
     .poll(async () => (await state()).session.profile.training.modules)
     .toMatchObject({ strength: false, running: true });
+  // The chat stores an answer the open card has not read; the card's next tap
+  // on running must keep it.
+  const background = { recent: "gt10", years: "1to3" };
   await write("update_onboarding_profile", {
-    profile: {
-      training: {
-        run: {
-          aims: ["fitness"],
-          background: { recent: "gt10", years: "1to3" },
-        },
-      },
-    },
+    profile: { training: { run: { background } } },
   });
+  await app
+    .getByRole("group", { name: "Hauptziel Laufen" })
+    .getByRole("button", { name: "Fit bleiben" })
+    .click();
+  // The card saves after a pause: nothing below may run before that.
+  await expect
+    .poll(async () => (await state()).session.profile.training.run)
+    .toEqual({ aims: ["fitness"], background });
+  await shot(page, "setup-no-strength");
   await write("request_onboarding_plan", {});
   const brief = (await callTool(page, "get_onboarding_brief", {})) as {
     goal: unknown;

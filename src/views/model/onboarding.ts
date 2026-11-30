@@ -205,6 +205,14 @@ const has = (o: object, key: string) =>
   Object.prototype.hasOwnProperty.call(o, key);
 
 /**
+ * Whether the taps' patch carries over parts of a stored object (the running
+ * answer, the known weights). It replaces that object, so it must be built on
+ * a fresh read: the chat may have added to it since the card last looked.
+ */
+export const buildsOnStored = (change: Partial<Profile>) =>
+  ["runGoals", "runStand", "runRef", "lifts"].some((key) => has(change, key));
+
+/**
  * The patch for a burst of card taps. `current` is the stored profile the
  * taps apply to; lists and the run answer replace the stored ones.
  */
