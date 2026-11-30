@@ -39,6 +39,7 @@ describe("analytics engine boundaries", () => {
       "scores.ts",
       "series-change.ts",
       "session-duration.ts",
+      "start-load-table.ts",
       "start-load.ts",
       "strength-advice.ts",
       "trends.ts",

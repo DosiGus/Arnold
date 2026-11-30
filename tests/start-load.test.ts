@@ -214,6 +214,34 @@ describe("start weights in the setup's plan proposal", () => {
     ).toBe(false);
   });
 
+  it("estimates and marks exercises beyond the first 22 the same way", async () => {
+    const plan = (exercise_id: string) => ({
+      exercise_id,
+      target_sets: 3,
+      rep_min: 8,
+      rep_max: 10,
+    });
+    const { state, items, load } = await proposed(
+      { squat: 100 },
+      ["front-squat", "cable-crunch", "hammer-curl", "weighted-pull-up"].map(
+        plan,
+      ),
+    );
+    const marked = (id: string) =>
+      state.load_estimates.find(
+        (e) =>
+          e.plan_item_id ===
+          items.find((i) => i.exercise_id === id)!.plan_item_id,
+      );
+    for (const id of ["front-squat", "cable-crunch", "hammer-curl"]) {
+      expect(load(id), id).toBeGreaterThan(0);
+      expect(marked(id)?.normal, id).toBe(load(id));
+    }
+    // Optional added weight stays the user's.
+    expect(load("weighted-pull-up")).toBeNull();
+    expect(marked("weighted-pull-up")).toBeUndefined();
+  });
+
   it("stores and clears the known weights in the profile", async () => {
     const service = starter();
     const started = await service.startOnboarding({ request_id: rid() });
