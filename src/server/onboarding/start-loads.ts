@@ -35,7 +35,12 @@ function estimateFor(
   level: StartLoadLevel,
 ): number | null {
   if (!exercise || !canEstimateStartLoad(exercise.exercise_id)) return null;
-  if (exercise.default_load_basis === "bodyweight_only") return null;
+  // Bodyweight, or bodyweight with optional added weight: nothing to estimate.
+  if (
+    exercise.default_load_basis === "bodyweight_only" ||
+    exercise.default_load_basis === "added"
+  )
+    return null;
   // The table is in the exercise's own load basis; a plan item that weighs
   // the exercise differently is left to the user.
   if (
