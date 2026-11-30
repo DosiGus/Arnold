@@ -109,29 +109,33 @@ function Area({
       <div className="flex items-center justify-between gap-3">
         <Checkbox checked={checked} onCheckedChange={onChange} label={label} />
         {checked && (
-          <button
-            type="button"
-            aria-expanded={open}
-            aria-label={open ? `${label} zuklappen` : `${label} aufklappen`}
-            onClick={onToggle}
-            className="flex items-center gap-2 rounded-full p-1 text-secondary focus-visible:outline-2"
-          >
+          <div className="flex items-center gap-2">
+            {/* Beside the button, so its name hides nothing that is shown. */}
             {done ? (
               <CheckCircleFilled
                 className="size-4 text-success"
+                role="img"
                 aria-label="fertig"
               />
             ) : (
               !open && (
-                <Badge color="warning" variant="soft" size="sm">
+                <Badge color="secondary" variant="soft" size="sm">
                   unvollständig
                 </Badge>
               )
             )}
-            <ChevronDown
-              className={`size-4 transition-transform duration-300 motion-reduce:transition-none ${open ? "rotate-180" : ""}`}
-            />
-          </button>
+            <button
+              type="button"
+              aria-expanded={open}
+              aria-label={open ? `${label} zuklappen` : `${label} aufklappen`}
+              onClick={onToggle}
+              className="rounded-full p-1 text-secondary focus-visible:outline-2"
+            >
+              <ChevronDown
+                className={`size-4 transition-transform duration-300 motion-reduce:transition-none ${open ? "rotate-180" : ""}`}
+              />
+            </button>
+          </div>
         )}
       </div>
       {checked && !open && summary && (

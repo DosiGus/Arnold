@@ -44,11 +44,21 @@ export function QuestionFlow({
     questions.find((q) => q.id === current) ?? questions.find(pending) ?? null;
   if (open && open.id !== current) setCurrent(open.id);
 
+  // The new question takes the focus when the user moved there.
+  const focus = useRef(focusOnOpen);
+  // The card's transition wrappers pass new answers down one render after the
+  // tap. So the step happens a tick later, on the answers as they are then.
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
   const advanced = useRef(false);
   const next = () => {
-    advanced.current = true;
-    setHint(false);
-    setCurrent(null);
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => {
+      advanced.current = true;
+      focus.current = true;
+      setHint(false);
+      setCurrent(null);
+    });
   };
   useEffect(() => {
     if (!advanced.current) return;
@@ -56,8 +66,6 @@ export function QuestionFlow({
     if (!questions.some(pending)) onDone();
   });
 
-  // The new question takes the focus when the user moved there.
-  const focus = useRef(focusOnOpen);
   const takeFocus = (title: HTMLHeadingElement | null) => {
     if (!title || !focus.current) return;
     focus.current = false;
@@ -73,10 +81,6 @@ export function QuestionFlow({
   const rows = questions
     .slice(0, index)
     .filter((q) => q.answer !== null || skipped.has(q.id));
-  const forward = () => {
-    focus.current = true;
-    next();
-  };
   const multi = open ? MULTI.has(open.id) : false;
 
   return (
@@ -128,7 +132,7 @@ export function QuestionFlow({
                 </h4>
                 {open.optional && <OptionalBadge />}
               </div>
-              {render(open, { next: forward })}
+              {render(open, { next })}
               {hint && open.answer === null && (
                 <p role="alert" className="m-0 text-sm text-danger">
                   Wähle mindestens eins
@@ -139,7 +143,7 @@ export function QuestionFlow({
                   color="primary"
                   block
                   onClick={() =>
-                    open.answer === null ? setHint(true) : forward()
+                    open.answer === null ? setHint(true) : next()
                   }
                 >
                   Weiter
@@ -152,7 +156,7 @@ export function QuestionFlow({
                   block
                   onClick={() => {
                     if (open.answer === null) onSkip(open.id);
-                    forward();
+                    next();
                   }}
                 >
                   {open.answer === null ? "Überspringen" : "Weiter"}

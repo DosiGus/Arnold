@@ -486,9 +486,13 @@ test("the setup starts on a new account", async ({ page }) => {
   ).toBeVisible();
   await shot(page, "setup-no-area");
   await area.check();
-  await expect(app.getByText("1 von 6")).toBeVisible();
-  await app.getByRole("radio", { name: "3", exact: true }).click();
-  await expect(app.getByText("2 von 6")).toBeVisible();
+  const answered = (text: string) => app.getByText(text, { exact: true });
+  await expect(answered("1 von 6")).toBeVisible();
+  await expect(answered("Frage 1 von 7")).toBeVisible();
+  await app.getByRole("button", { name: "Muskeln aufbauen" }).click();
+  await app.getByRole("button", { name: "Weiter", exact: true }).click();
+  await expect(answered("2 von 6")).toBeVisible();
+  await expect(answered("Frage 2 von 7")).toBeVisible();
   await shot(page, "setup-profile");
   const back = app.getByRole("button", { name: "Eine Seite zurück" });
   await back.click();
@@ -500,7 +504,13 @@ test("the setup starts on a new account", async ({ page }) => {
   await shot(page, "setup-back");
   // Choosing again leads on, with the answers kept.
   await app.getByRole("button", { name: /Plan mit Arnold/ }).click();
-  await expect(app.getByText("2 von 6")).toBeVisible();
+  await expect(answered("2 von 6")).toBeVisible();
+  // The area is folded when the page was built anew, else still open.
+  const kept = app.getByRole("button", { name: /^Hauptziel Muskeln/ });
+  const unfold = app.getByRole("button", { name: "Krafttraining aufklappen" });
+  await expect(kept.or(unfold)).toBeVisible();
+  if (await unfold.isVisible()) await unfold.click();
+  await expect(kept).toBeVisible();
   await expect(back).toBeVisible();
   await shot(page, "setup-profile-back");
   expect(errors).toEqual([]);
@@ -557,7 +567,10 @@ test("running goals stay selected and open while profile saves are queued", asyn
     await expect.poll(() => goalsSent).toBe(true);
     expect(await fit.getAttribute("aria-pressed")).toBe("true");
 
-    await app.getByRole("heading", { name: "Trainingstage pro Woche" }).click();
+    // A multiple choice stays open; a tap elsewhere changes nothing.
+    await app
+      .getByRole("heading", { name: "Erzähl mir von deinem Training" })
+      .click();
     await expect(fit).toBeVisible();
     releaseGoalsSave();
     await expect
@@ -578,21 +591,34 @@ test("current performance is set with wheels, without a keyboard", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 375, height: 800 });
+  // Every strength question answered, so the area opens on the performance.
+  await page.goto(`${NEW}/health`);
+  await callTool(page, "update_onboarding_profile", {
+    request_id: crypto.randomUUID(),
+    profile: {
+      path: "arnold_plan",
+      training: {
+        primary_goal: "muscle_gain",
+        days_per_week: 3,
+        session_minutes: 60,
+        places: ["gym"],
+        strength_background: { recent: "regular", years: "1to3" },
+      },
+    },
+  });
   const { app, errors } = await open(page, NEW, "?tool=show_arnold_onboarding");
-  const start = app.getByRole("button", { name: /Plan mit Arnold/ });
   const area = app.getByRole("checkbox", {
     name: "Krafttraining",
     exact: true,
   });
-  await expect(start.or(area)).toBeVisible();
-  if (await start.isVisible()) await start.click();
+  await expect(area).toBeVisible();
   await area.check();
   // An area ticked earlier starts folded.
-  const fold = app.getByRole("button", { name: /^Aktuelle Leistung/ });
+  const title = app.getByRole("heading", { name: "Aktuelle Leistung" });
   const unfold = app.getByRole("button", { name: "Krafttraining aufklappen" });
-  await expect(fold.or(unfold)).toBeVisible();
+  await expect(title.or(unfold)).toBeVisible();
   if (await unfold.isVisible()) await unfold.click();
-  await fold.click();
+  await expect(title).toBeVisible();
   await app.getByRole("button", { name: /^Kniebeuge/ }).click();
   await expect(app.getByRole("textbox", { name: /Kniebeuge/ })).toHaveCount(0);
   const kg = app.getByRole("spinbutton", { name: "Kniebeuge: Gewicht" });
@@ -812,7 +838,7 @@ test("strength can be deselected; the plan is then runs only", async ({
   await expect(strength).not.toBeChecked();
   // The questions about strength sessions are gone.
   await expect(
-    app.getByRole("heading", { name: "Trainingstage pro Woche" }),
+    app.getByRole("button", { name: /^Krafttraining (auf|zu)klappen$/ }),
   ).toHaveCount(0);
   const state = () =>
     callTool(page, "get_onboarding_state") as Promise<unknown> as Promise<{
