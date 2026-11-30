@@ -1108,3 +1108,161 @@ export const awaitsChat = (state: OnboardingState) =>
   (state.session.profile.path === "own_plan" &&
     !state.plan &&
     state.session.status !== "COMPLETED");
+
+/* ------------------------------------------- week of the plan proposal */
+
+/** A strength or run session of the draft, as the week of the card lists it. */
+export type WeekUnit = {
+  id: string;
+  name: string;
+  kind: "strength" | "run";
+  /** 1 = Monday; null = no fixed day. */
+  day: number | null;
+};
+
+export const WEEKDAY_NAMES = [
+  "Montag",
+  "Dienstag",
+  "Mittwoch",
+  "Donnerstag",
+  "Freitag",
+  "Samstag",
+  "Sonntag",
+] as const;
+
+export const weekUnitsOf = (plan: TrainingPlanVersion): WeekUnit[] => [
+  ...plan.sessions
+    .filter((s) => s.exercises.some((e) => e.status === "active"))
+    .map((s) => ({
+      id: s.session_id,
+      name: s.session_name,
+      kind: "strength" as const,
+      day: s.preferred_weekday ?? null,
+    })),
+  ...(plan.run_sessions ?? [])
+    .filter((r) => r.status === "active")
+    .map((r) => ({
+      id: r.session_id,
+      name: r.session_name,
+      kind: "run" as const,
+      day: r.preferred_weekday,
+    })),
+];
+
+const weekdayEdit = (session_id: string, preferred_weekday: number | null) => ({
+  type: "set_session_weekday" as const,
+  session_id,
+  preferred_weekday,
+});
+
+/**
+ * Moves one session to a day. A session of the same kind already there takes
+ * the old day in exchange; strength and running may share a day.
+ */
+export function moveUnitEdits(units: WeekUnit[], id: string, day: number) {
+  const unit = units.find((u) => u.id === id);
+  if (!unit || unit.day === day) return [];
+  const other = units.find(
+    (u) => u.id !== id && u.kind === unit.kind && u.day === day,
+  );
+  return [
+    weekdayEdit(id, day),
+    ...(other ? [weekdayEdit(other.id, unit.day)] : []),
+  ];
+}
+
+/** "Flexibel": no session keeps a fixed day. */
+export const flexibleEdits = (units: WeekUnit[]) =>
+  units.map((u) => weekdayEdit(u.id, null));
+
+/**
+ * "Feste Tage": every session takes its day from Arnold's example week, in
+ * the order of the sessions. A session the week has no place for takes the
+ * first day without one of its kind.
+ */
+export function fixedEdits(units: WeekUnit[], week: NonNullable<Plan["week"]>) {
+  const open = (kind: WeekUnit["kind"]) =>
+    week.flatMap((kinds, i) =>
+      kinds.filter((k) => k === kind).map(() => i + 1),
+    );
+  const days = { strength: open("strength"), run: open("run") };
+  const used = { strength: new Set<number>(), run: new Set<number>() };
+  return units.map((u) => {
+    const day =
+      days[u.kind].shift() ??
+      [1, 2, 3, 4, 5, 6, 7].find((d) => !used[u.kind].has(d)) ??
+      1;
+    used[u.kind].add(day);
+    return weekdayEdit(u.id, day);
+  });
+}
+
+const SHORT_PREFIX: [RegExp, string][] = [
+  [/^Ganzkörper/, "GK"],
+  [/^Oberkörper/, "OK"],
+  [/^Unterkörper/, "UK"],
+];
+
+/** A session name short enough for one of seven columns. */
+export function shortSessionName(name: string): string {
+  const head = name.split(/\s+[–—:(|-]\s*|:\s*/)[0]!.trim() || name;
+  const match = SHORT_PREFIX.find(([prefix]) => prefix.test(head));
+  return match ? head.replace(match[0], match[1]) : head;
+}
+
+export type WeekEntry = {
+  kind: "strength" | "run" | "mobility";
+  label: string;
+};
+
+const KIND_WORD = { strength: "Kraft", run: "Lauf", mobility: "Mobil" };
+
+/**
+ * The seven days of the week strip, Monday first. What lies on a day comes
+ * from Arnold's example week; with fixed days a session lends its name.
+ */
+export function weekStripOf(
+  week: NonNullable<Plan["week"]>,
+  units: WeekUnit[],
+  fixed: boolean,
+): WeekEntry[][] {
+  return week.map((kinds, i) => {
+    const here = fixed ? units.filter((u) => u.day === i + 1) : [];
+    return kinds.map((kind) => {
+      const at = here.findIndex((u) => u.kind === kind);
+      const unit = at < 0 ? undefined : here.splice(at, 1)[0];
+      return {
+        kind,
+        // A run's name is long; its column says "Lauf".
+        label:
+          unit && kind === "strength"
+            ? shortSessionName(unit.name)
+            : KIND_WORD[kind],
+      };
+    });
+  });
+}
+
+/** What "Flexibel" means for this plan, in one calm line. */
+export function flexibleSentence(units: WeekUnit[]): string {
+  const strength = units.filter((u) => u.kind === "strength").length;
+  const runs = units.length - strength;
+  const parts = [
+    strength
+      ? `${strength} ${strength === 1 ? "Krafteinheit" : "Krafteinheiten"}`
+      : null,
+    runs ? `${runs} ${runs === 1 ? "Lauf" : "Läufe"}` : null,
+  ].filter(Boolean);
+  return `${parts.join(" und ")} pro Woche, an Tagen deiner Wahl. Arnold schlägt dir jeweils die nächste Einheit vor.`;
+}
+
+/** Minutes the cardio box switches on. */
+export const CARDIO_FINISHER_MIN = 15;
+
+export const hasCardioFinisher = (plan: TrainingPlanVersion) =>
+  plan.sessions.some((s) => (s.cardio_finisher_min ?? null) !== null);
+
+export const cardioEdit = (on: boolean) => ({
+  type: "set_cardio_finisher" as const,
+  cardio_finisher_min: on ? CARDIO_FINISHER_MIN : null,
+});
