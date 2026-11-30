@@ -8,6 +8,7 @@ import { Checkbox } from "@openai/apps-sdk-ui/components/Checkbox";
 import { LoadingDots } from "@openai/apps-sdk-ui/components/Indicator";
 import { SegmentedControl } from "@openai/apps-sdk-ui/components/SegmentedControl";
 import { Select } from "@openai/apps-sdk-ui/components/Select";
+import { useState } from "react";
 import type { OnboardingState } from "../../shared/onboarding-contract.js";
 import type { Plan } from "../demo/model.js";
 import {
@@ -22,7 +23,7 @@ import {
   weekUnitsOf,
   type WeekEntry,
 } from "../model/onboarding.js";
-import { usePlanEdit } from "./use-plan-edit.js";
+import type { usePlanEdit } from "./use-plan-edit.js";
 
 const WEEK = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
 
@@ -82,14 +83,17 @@ export function WeekGrid({ days }: { days: WeekEntry[][] }) {
 export function ProposalWeek({
   state,
   plan,
-  reload,
+  editor,
 }: {
   state: OnboardingState;
   /** The card's plan: Arnold's example week and the morning routine. */
   plan: Plan;
-  reload: Parameters<typeof usePlanEdit>[0]["reload"];
+  /** The proposal's one edit queue, shared with the rest of the card. */
+  editor: ReturnType<typeof usePlanEdit>;
 }) {
-  const { edit, pending, error, clearError } = usePlanEdit({ state, reload });
+  const { edit, pending, error, clearError } = editor;
+  // The error is shared: show it here only after a change made here.
+  const [failed, setFailed] = useState(false);
   const draft = state.plan!;
   const units = weekUnitsOf(draft);
   const fixed =
@@ -102,7 +106,8 @@ export function ProposalWeek({
   const store = (edits: Parameters<typeof edit>[0]) => {
     if (!edits.length) return;
     clearError();
-    void edit(edits);
+    setFailed(false);
+    void edit(edits).then((ok) => setFailed(!ok));
   };
   return (
     <section aria-labelledby="proposal-week" className="flex flex-col gap-3">
@@ -142,7 +147,7 @@ export function ProposalWeek({
             Flexibel
           </SegmentedControl.Option>
         </SegmentedControl>
-        {error && (
+        {failed && error && (
           <Alert
             color="danger"
             variant="soft"

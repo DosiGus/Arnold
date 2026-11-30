@@ -74,6 +74,7 @@ import {
   type OnboardingState,
 } from "../../shared/onboarding-contract.js";
 import { morningTextOf, ProposalWeek, WeekGrid } from "./proposal-week.js";
+import { usePlanEdit } from "./use-plan-edit.js";
 import { Wheel, WheelGroup, WheelUnit } from "./wheel.js";
 import {
   Choice,
@@ -1600,6 +1601,7 @@ export function PlanStep({
   onAsk?: (sentence: string) => void;
 }) {
   const plan = view.plan!;
+  const editor = usePlanEdit({ state, reload });
   const strength = view.profile.strength;
   const optOut = view.profile.goalOptOut ?? [];
   const chosen = (key: string) => !optOut.includes(key);
@@ -1653,7 +1655,7 @@ export function PlanStep({
           goals={goalLines}
           week={
             state.plan && weekUnitsOf(state.plan).length ? (
-              <ProposalWeek state={state} plan={plan} reload={reload} />
+              <ProposalWeek state={state} plan={plan} editor={editor} />
             ) : undefined
           }
         />
@@ -1671,7 +1673,7 @@ export function PlanStep({
           color="primary"
           size="lg"
           block
-          disabled={!plan.days.length}
+          disabled={!plan.days.length || editor.pending}
           loading={busy === "confirm"}
           onClick={onConfirm}
         >
