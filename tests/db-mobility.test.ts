@@ -1292,7 +1292,7 @@ describe("rollback script 009 → 8 → 9", () => {
 
       // A server built for schema 12 refuses to start on schema 8.
       await expect(local.assertReady()).rejects.toThrow(
-        /Version 8, erwartet 14/,
+        /Version 8, erwartet 15/,
       );
       // A second run of the script refuses instead of half-applying.
       await expect(exec(down)).rejects.toThrow(/not applied/);
