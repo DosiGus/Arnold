@@ -7,10 +7,18 @@
  * counts or derives a figure itself; unknown stays unknown (a missing weight
  * is "Gewicht offen", a missing set count "?").
  */
+import { suggestionsForSetup } from "../../shared/setup-goals.js";
+import { addDays, daysBetween } from "../../analytics/period.js";
 import { RUN_TYPE_NAMES } from "../../analytics/running/catalog.js";
+import {
+  formatPace,
+  REFERENCE_MAX_AGE_DAYS,
+  referenceTempoZones,
+} from "../../analytics/running/vdot.js";
 import { MOBILITY_CATALOG } from "../../shared/mobility-catalog.js";
 import {
   modulesOf,
+  normalizeKnownLoads,
   SPLIT_LABEL,
   type OnboardingProfile,
   type OnboardingProfilePatch,
@@ -25,8 +33,14 @@ import {
 import { requiredFieldsOf } from "../../shared/onboarding-profile.js";
 import type { TrainingPlanVersion } from "../../shared/plan-contract.js";
 import {
+  CARD_LIFTS,
   GOALS,
+  RUN_REF_WHEN,
+  type CardGoal,
+  type CardLift,
   type Goal,
+  type LiftFigure,
+  type RunRefWhen,
   type OnboardingView,
   type Phase,
   type Plan,
@@ -109,11 +123,94 @@ export function cardProfileOf(p: OnboardingProfile): Profile {
         : {}),
     ...(t.job ? { job: t.job } : {}),
     ...(t.notes ? { notes: t.notes } : {}),
+    ...cardLiftsOf(t),
+    ...(t.known_pull_up
+      ? { pullUp: { kg: t.known_pull_up.added_kg, reps: t.known_pull_up.reps } }
+      : {}),
+    ...(t.goal_opt_out?.length ? { goalOptOut: t.goal_opt_out } : {}),
+    ...(t.run?.reference
+      ? {
+          runRef: {
+            distance_m: t.run.reference.distance_m,
+            time_s: t.run.reference.time_s,
+            date: t.run.reference.date,
+          },
+        }
+      : {}),
   };
+}
+
+const CARD_LIFT_IDS: readonly string[] = CARD_LIFTS.map(([id]) => id);
+
+/** The card's lifts from the stored weights; others (from chat) stay out. */
+function cardLiftsOf(t: OnboardingProfile["training"]): Pick<Profile, "lifts"> {
+  const lifts: Partial<Record<CardLift, LiftFigure>> = {};
+  for (const [lift, entry] of Object.entries(
+    normalizeKnownLoads(t.known_loads),
+  ))
+    if (CARD_LIFT_IDS.includes(lift)) lifts[lift as CardLift] = entry;
+  return Object.keys(lifts).length ? { lifts } : {};
+}
+
+/* ------------------------------------------------- current performance */
+
+/** The stored day for a "wann" bucket, from the user's local today. */
+export const runRefDate = (when: RunRefWhen, today: string) =>
+  addDays(today, -RUN_REF_WHEN.find((w) => w.value === when)!.daysAgo);
+
+/** The bucket a stored reference day falls in. */
+export function runRefWhenOf(date: string, today: string): RunRefWhen {
+  const days = daysBetween(date, today);
+  return days <= 28
+    ? "month"
+    : days <= REFERENCE_MAX_AGE_DAYS
+      ? "quarter"
+      : "older";
+}
+
+/**
+ * The pace bands a run time gives, in words ("Locker 6:05–6:50 /km · …"),
+ * or null when Arnold reads no paces from it (too old, out of range).
+ * The numbers come from `src/analytics/running/vdot.ts`.
+ */
+export function runPacesText(
+  ref: { distance_m: number; time_s: number; date: string },
+  today: string,
+): string | null {
+  const zones = referenceTempoZones({ ...ref, source: "user" }, today).value;
+  if (!zones) return null;
+  const band = (b: { fast_s_per_km: number; slow_s_per_km: number }) =>
+    `${formatPace(b.fast_s_per_km)}–${formatPace(b.slow_s_per_km)}`;
+  return `Locker ${band(zones.e)} /km · Schwelle ${band(zones.t)} /km · Intervall ${band(zones.i)} /km`;
+}
+
+/** "52:30" or "1:52:30" for seconds; "mm:ss" or "h:mm:ss" back. */
+export const formatRunTime = (s: number) => {
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = String(s % 60).padStart(2, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${sec}` : `${m}:${sec}`;
+};
+export function parseRunTime(text: string): number | null {
+  const parts = text.trim().split(":");
+  if (parts.length < 2 || parts.length > 3) return null;
+  if (!parts.every((p) => /^\d{1,2}$/.test(p))) return null;
+  const [a, b, c] = parts.map(Number);
+  const s = parts.length === 3 ? a! * 3600 + b! * 60 + c! : a! * 60 + b!;
+  const last = parts.length === 3 ? c! : b!;
+  return last < 60 && s > 0 ? s : null;
 }
 
 const has = (o: object, key: string) =>
   Object.prototype.hasOwnProperty.call(o, key);
+
+/**
+ * Whether the taps' patch carries over parts of a stored object (the running
+ * answer, the known weights). It replaces that object, so it must be built on
+ * a fresh read: the chat may have added to it since the card last looked.
+ */
+export const buildsOnStored = (change: Partial<Profile>) =>
+  ["runGoals", "runStand", "runRef", "lifts"].some((key) => has(change, key));
 
 /**
  * The patch for a burst of card taps. `current` is the stored profile the
@@ -180,6 +277,32 @@ export function patchOf(
     training.morning_minutes = (change.morningMinutes ?? null) as never;
   if (has(change, "job")) training.job = change.job ?? null;
   if (has(change, "notes")) training.notes = change.notes?.trim() || null;
+  if (has(change, "lifts")) {
+    // Weights named in chat for other lifts stay; the card's four replace theirs.
+    const loads: Record<string, LiftFigure> = Object.fromEntries(
+      Object.entries(normalizeKnownLoads(current.training.known_loads)).filter(
+        ([lift]) => !CARD_LIFT_IDS.includes(lift),
+      ),
+    );
+    for (const [lift, figure] of Object.entries(change.lifts ?? {}))
+      if (figure) loads[lift] = figure;
+    training.known_loads = Object.keys(loads).length ? loads : null;
+  }
+  if (has(change, "goalOptOut"))
+    training.goal_opt_out = change.goalOptOut?.length
+      ? change.goalOptOut
+      : null;
+  if (has(change, "pullUp"))
+    training.known_pull_up = change.pullUp
+      ? { added_kg: change.pullUp.kg, reps: change.pullUp.reps }
+      : null;
+  if (has(change, "runRef")) {
+    const run = { ...(training.run ?? current.training.run ?? {}) };
+    if (change.runRef)
+      run.reference = { ...change.runRef, source: "user" as const };
+    else delete run.reference;
+    training.run = run;
+  }
 
   if (Object.keys(person).length) patch.person = person;
   if (Object.keys(training).length) patch.training = training;
@@ -282,6 +405,7 @@ export function cardPlanFrom(
         const kg = item.target_load_kg;
         return {
           id: item.plan_item_id,
+          exerciseId: item.exercise_id,
           name: item.exercise_name,
           sets: item.target_sets,
           reps: reps(item.rep_min, item.rep_max),
@@ -412,7 +536,10 @@ export function phaseOf(state: OnboardingState, wearable: Wearable): Phase {
 export function cardViewOf(
   state: OnboardingState,
   wearable: Wearable,
+  /** The user's local day; without it no goals are suggested. */
+  today?: string,
 ): OnboardingView {
+  const plan = cardPlanOf(state);
   return {
     phase: phaseOf(state, wearable),
     profile: cardProfileOf(state.session.profile),
@@ -420,13 +547,67 @@ export function cardViewOf(
     answered: state.progress.answered_required,
     total: state.progress.total_required,
     canCreatePlan: state.progress.can_request_plan,
-    plan: cardPlanOf(state),
+    plan,
+    goals: today ? cardGoalsOf(state, plan, today) : [],
     confirmed:
       state.session.status === "PLAN_CONFIRMED" ||
       state.session.status === "READY_TO_FINISH" ||
       state.session.status === "COMPLETED",
     wearable,
   };
+}
+
+const GOAL_LABEL_OF: Record<string, string> = {
+  squat: "Kniebeuge",
+  deadlift: "Kreuzheben",
+  "bench-press": "Bankdrücken",
+  "overhead-press": "Schulterdrücken",
+  "pull-up": "Klimmzug",
+};
+const RUN_DISTANCE_LABEL: Record<number, string> = {
+  5000: "5 km",
+  10000: "10 km",
+  21097: "Halbmarathon",
+};
+const kgText = (kg: number) => `${String(kg).replace(".", ",")} kg`;
+
+/** The suggested goals for the proposed plan, in words. */
+export function cardGoalsOf(
+  state: OnboardingState,
+  plan: Plan | null,
+  today: string,
+): CardGoal[] {
+  if (!plan) return [];
+  const ids = plan.days.flatMap((d) =>
+    d.exercises.flatMap((e) => (e.exerciseId ? [e.exerciseId] : [])),
+  );
+  return suggestionsForSetup(state.session.profile.training, ids, today).map(
+    (g) =>
+      g.kind === "exercise_load"
+        ? {
+            key: g.key,
+            label: GOAL_LABEL_OF[g.exercise_id!] ?? g.exercise_id!,
+            from: kgText(g.from),
+            to: kgText(g.target_value),
+            exerciseId: g.exercise_id!,
+          }
+        : g.kind === "exercise_reps"
+          ? {
+              key: g.key,
+              label: GOAL_LABEL_OF[g.exercise_id!] ?? g.exercise_id!,
+              from: `${g.from} Wdh.`,
+              to: `${g.target_value} Wdh.`,
+              exerciseId: g.exercise_id!,
+            }
+          : {
+              key: g.key,
+              label:
+                RUN_DISTANCE_LABEL[g.run_distance_m!] ??
+                `${g.run_distance_m! / 1000} km`,
+              from: formatRunTime(g.from),
+              to: formatRunTime(g.target_value),
+            },
+  );
 }
 
 /** True while ChatGPT is building the plan the card asked for. */

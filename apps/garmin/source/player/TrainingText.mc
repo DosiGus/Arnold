@@ -27,6 +27,18 @@ module TrainingText {
         return Capabilities.languageCode().equals("de") ? "," : ".";
     }
 
+    // "Goal 110 kg" or "Goal 12 reps"; null without a goal.
+    function goalText(ex as PlannedExercise) as String or Null {
+        var target = ex.goalTarget;
+        if (target == null) {
+            return null;
+        }
+        if (ex.goalInReps) {
+            return Lang.format(text(Rez.Strings.UhrGoalReps), [target]);
+        }
+        return Lang.format(text(Rez.Strings.UhrGoalKg), [kg(target as Number, separator())]);
+    }
+
     // "60 kg"; null when the weight is not known.
     function loadText(set as PlannedSet) as String or Null {
         if (set.loadG == null) {

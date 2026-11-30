@@ -105,10 +105,58 @@ export type Profile = {
   morningMinutes?: number;
   job?: Job;
   notes?: string;
+  /** Current weights the user can lift (optional, card "Aktuelle Leistung"). */
+  lifts?: Partial<Record<CardLift, LiftFigure>>;
+  /** Pull-ups: extra kilograms (0 = bodyweight) and repetitions. */
+  pullUp?: LiftFigure;
+  /** A recent run time; the date stands for the chosen "wann" bucket. */
+  runRef?: { distance_m: number; time_s: number; date: string };
+  /** Keys of suggested goals the user deselected. */
+  goalOptOut?: string[];
 };
+
+/** A weight and its clean repetitions, as the card asks it. */
+export type LiftFigure = { kg: number; reps: number };
+
+/** The lifts the card asks for, with their catalog ids, in card order. */
+export const CARD_LIFTS = [
+  ["squat", "Kniebeuge"],
+  ["deadlift", "Kreuzheben"],
+  ["bench-press", "Bankdrücken"],
+  ["overhead-press", "Schulterdrücken"],
+] as const;
+export type CardLift = (typeof CARD_LIFTS)[number][0];
+/** Repetitions a named weight may be for (the contract's bounds). */
+export const LIFT_REPS_MAX = 12;
+export const PULL_UP_REPS_MAX = 50;
+
+/**
+ * Distances a run reference may have: Arnold reads paces from 3 to 21.1 km
+ * (`referenceVdot`), so no marathon.
+ */
+export const RUN_REF_DISTANCES = [
+  { value: "5000", label: "5 km" },
+  { value: "10000", label: "10 km" },
+  { value: "21097", label: "Halbmarathon" },
+] as const;
+
+/**
+ * When the time was run. A reference counts for twelve weeks
+ * (`REFERENCE_MAX_AGE_DAYS`); each bucket stores a day near its old end, so
+ * the paces never rest on a fresher run than the user said. "Länger her" is
+ * stored too (the plan may use it), but gives no paces.
+ */
+export const RUN_REF_WHEN = [
+  { value: "month", label: "Letzte 4 Wochen", daysAgo: 28 },
+  { value: "quarter", label: "Vor 1–3 Monaten", daysAgo: 77 },
+  { value: "older", label: "Länger her", daysAgo: 180 },
+] as const;
+export type RunRefWhen = (typeof RUN_REF_WHEN)[number]["value"];
 
 export type PlanExercise = {
   id: string;
+  /** Catalog id (strength), to mark a goal's exercise. */
+  exerciseId?: string;
   name: string;
   /** null = unknown, shown as "?". Never 0. */
   sets: number | null;
@@ -193,6 +241,19 @@ export type OnboardingView = {
   plan: Plan | null;
   confirmed: boolean;
   wearable: Wearable;
+  /** Goals Arnold suggests for the proposed plan (empty without figures). */
+  goals: CardGoal[];
+};
+
+/** A suggested goal as the plan proposal shows it. */
+export type CardGoal = {
+  key: string;
+  label: string;
+  /** "100 kg", "8 Wdh.", "52:30" */
+  from: string;
+  to: string;
+  /** The exercise it belongs to; absent for a run goal. */
+  exerciseId?: string;
 };
 
 export const GOAL_LABEL: Record<Goal, string> = {
@@ -355,5 +416,6 @@ export function viewOf(s: Snapshot): OnboardingView {
     plan: s.plan,
     confirmed: s.confirmed,
     wearable: s.wearable,
+    goals: [],
   };
 }

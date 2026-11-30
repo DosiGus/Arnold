@@ -283,6 +283,8 @@
     <string id="RunAlEffort">RPE $1$</string>
     <!-- UHR-01 -->
     <string id="UhrWeightOpen">Weight open</string>
+    <string id="UhrGoalKg">Goal $1$ kg</string>
+    <string id="UhrGoalReps">Goal $1$ reps</string>
     <string id="UhrRepsOpen">Reps open</string>
     <string id="UhrSideOf">$1$ · $2$ of $3$</string>
     <string id="UhrThenSet">Then set $1$</string>

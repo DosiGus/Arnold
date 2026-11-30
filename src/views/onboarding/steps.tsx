@@ -1,4 +1,5 @@
 import { Alert } from "@openai/apps-sdk-ui/components/Alert";
+import { localToday } from "./local-today.js";
 import { Badge } from "@openai/apps-sdk-ui/components/Badge";
 import { Checkbox } from "@openai/apps-sdk-ui/components/Checkbox";
 import { Button } from "@openai/apps-sdk-ui/components/Button";
@@ -7,6 +8,7 @@ import {
   CheckCircleFilled,
   ChevronDown,
   Dumbbell,
+  Flag,
   Mic,
 } from "@openai/apps-sdk-ui/components/Icon";
 import { Input } from "@openai/apps-sdk-ui/components/Input";
@@ -37,12 +39,27 @@ import {
   type Stand as StandValue,
   RUN_GOAL_LABEL,
   RUN_GOALS,
+  CARD_LIFTS,
+  LIFT_REPS_MAX,
+  PULL_UP_REPS_MAX,
+  RUN_REF_DISTANCES,
+  RUN_REF_WHEN,
+  type CardGoal,
+  type LiftFigure,
+  type RunRefWhen,
   PLACEMENTS,
   type OnboardingView,
   type Plan,
   type PlanDay,
   type Profile,
 } from "../demo/model.js";
+import {
+  formatRunTime,
+  parseRunTime,
+  runPacesText,
+  runRefDate,
+  runRefWhenOf,
+} from "../model/onboarding.js";
 import { Choice, MultiChoice, MultiSegmented, Section } from "./parts.js";
 
 type Props = {
@@ -154,6 +171,303 @@ function Stand({
         </Ask>
       )}
     </div>
+  );
+}
+
+/* ------------------------------------------------- Aktuelle Leistung */
+
+const kgOf = (text: string) => {
+  const t = text.trim().replace(",", ".");
+  return t === "" ? undefined : Number(t);
+};
+const kgShown = (kg: number) => String(kg).replace(".", ",");
+
+/** A folded block inside an area: closed it shows only a one-line summary. */
+function Fold({
+  title,
+  summary,
+  children,
+}: {
+  title: string;
+  summary: string | null;
+  children: React.ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="rounded-xl border border-subtle">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+        className="flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-left focus-visible:outline-2"
+      >
+        <span className="flex min-w-0 flex-col">
+          <span className="text-sm">{title}</span>
+          <span className="truncate text-xs text-secondary">
+            {summary ?? "Freiwillig, macht die Startwerte genauer"}
+          </span>
+        </span>
+        {summary && !open && (
+          <CheckCircleFilled
+            className="size-4 shrink-0 text-success"
+            aria-label="eingetragen"
+          />
+        )}
+        <ChevronDown
+          className={`size-4 shrink-0 text-secondary transition-transform duration-300 ${open ? "rotate-180" : ""}`}
+        />
+      </button>
+      {open && (
+        <div className="flex flex-col gap-3 border-t border-subtle px-3 pt-3 pb-3">
+          {children}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** One "kg × Wdh." row; reports a figure, a clear, or nothing (half filled). */
+function LiftRow({
+  label,
+  unit,
+  value,
+  repsMax,
+  onChange,
+}: {
+  label: string;
+  unit: string;
+  value: LiftFigure | undefined;
+  repsMax: number;
+  onChange: (v: LiftFigure | null) => void;
+}) {
+  const [kg, setKg] = useState(value ? kgShown(value.kg) : "");
+  const [reps, setReps] = useState(value ? String(value.reps) : "");
+  const [hint, setHint] = useState<string | null>(null);
+  const pullUp = unit.startsWith("+");
+  const commit = () => {
+    if (kg.trim() === "" && reps.trim() === "") {
+      setHint(null);
+      if (value) onChange(null);
+      return;
+    }
+    const k = kgOf(kg) ?? (pullUp ? 0 : undefined);
+    const r = Number(reps);
+    if (
+      k === undefined ||
+      !Number.isFinite(k) ||
+      k < 0 ||
+      (!pullUp && k === 0) ||
+      !Number.isInteger(r) ||
+      r < 1 ||
+      r > repsMax
+    ) {
+      setHint(
+        reps.trim() === "" || kg.trim() === ""
+          ? pullUp
+            ? "Wiederholungen angeben"
+            : "Gewicht und Wiederholungen angeben"
+          : `1 bis ${repsMax} Wiederholungen`,
+      );
+      return;
+    }
+    setHint(null);
+    if (value?.kg !== k || value?.reps !== r) onChange({ kg: k, reps: r });
+  };
+  return (
+    <div className="flex flex-col gap-1 border-t border-subtle pt-2 first:border-t-0 first:pt-0">
+      <div className="flex items-center justify-between gap-2">
+        <span className="min-w-0 truncate text-sm">{label}</span>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <div className="w-[4.5rem]">
+            <Input
+              inputMode="decimal"
+              aria-label={`${label}: ${pullUp ? "Zusatzgewicht" : "Gewicht"}`}
+              placeholder={pullUp ? "0" : undefined}
+              value={kg}
+              endAdornment={unit}
+              onChange={(e) => setKg(e.target.value)}
+              onBlur={commit}
+            />
+          </div>
+          <span className="text-secondary" aria-hidden>
+            ×
+          </span>
+          <div className="w-[4.5rem]">
+            <Input
+              inputMode="numeric"
+              aria-label={`${label}: Wiederholungen`}
+              value={reps}
+              endAdornment="Wdh."
+              onChange={(e) => setReps(e.target.value)}
+              onBlur={commit}
+            />
+          </div>
+        </div>
+      </div>
+      {hint && <p className="m-0 text-xs text-danger">{hint}</p>}
+    </div>
+  );
+}
+
+function liftsSummary(p: Profile): string | null {
+  const parts = CARD_LIFTS.flatMap(([id, label]) => {
+    const f = p.lifts?.[id];
+    return f ? [`${label} ${kgShown(f.kg)} × ${f.reps}`] : [];
+  });
+  if (p.pullUp)
+    parts.push(
+      `Klimmzug ${p.pullUp.kg ? `+${kgShown(p.pullUp.kg)} kg ` : ""}× ${p.pullUp.reps}`,
+    );
+  return parts.length ? parts.join(" · ") : null;
+}
+
+function StrengthPerformance({
+  p,
+  update,
+}: Pick<Props, "update"> & { p: Profile }) {
+  return (
+    <Fold title="Aktuelle Leistung" summary={liftsSummary(p)}>
+      <p className="m-0 text-xs text-secondary">
+        Ein schwerer Satz reicht, kein Maximaltest. Eine Wiederholung ist dein
+        Maximum. Leer lassen heißt: ich schätze vorsichtig.
+      </p>
+      <div className="flex flex-col gap-2">
+        {CARD_LIFTS.map(([id, label]) => (
+          <LiftRow
+            key={id}
+            label={label}
+            unit="kg"
+            repsMax={LIFT_REPS_MAX}
+            value={p.lifts?.[id]}
+            onChange={(figure) => {
+              const lifts = { ...(p.lifts ?? {}) };
+              if (figure) lifts[id] = figure;
+              else delete lifts[id];
+              update({ lifts });
+            }}
+          />
+        ))}
+        <LiftRow
+          label="Klimmzug"
+          unit="+kg"
+          repsMax={PULL_UP_REPS_MAX}
+          value={p.pullUp}
+          onChange={(pullUp) => update({ pullUp: pullUp ?? undefined })}
+        />
+      </div>
+    </Fold>
+  );
+}
+
+function RunPerformance({ p, update }: Pick<Props, "update"> & { p: Profile }) {
+  const today = localToday();
+  const ref = p.runRef;
+  const [dist, setDist] = useState<string | undefined>(
+    ref ? String(ref.distance_m) : undefined,
+  );
+  const [time, setTime] = useState(ref ? formatRunTime(ref.time_s) : "");
+  const [when, setWhen] = useState<RunRefWhen | undefined>(
+    ref ? runRefWhenOf(ref.date, today) : undefined,
+  );
+  const [hint, setHint] = useState<string | null>(null);
+  const save = (d = dist, t = time, w = when) => {
+    if (!d || !w || t.trim() === "") return;
+    const s = parseRunTime(t);
+    if (s === null) {
+      setHint("Zeit als mm:ss oder h:mm:ss, zum Beispiel 52:30");
+      return;
+    }
+    setHint(null);
+    update({
+      runRef: { distance_m: Number(d), time_s: s, date: runRefDate(w, today) },
+    });
+  };
+  const paces = ref ? runPacesText(ref, today) : null;
+  const distLabel = RUN_REF_DISTANCES.find(
+    (x) => x.value === String(ref?.distance_m),
+  )?.label;
+  return (
+    <Fold
+      title="Aktuelle Leistung"
+      summary={
+        ref
+          ? `${distLabel ?? `${ref.distance_m / 1000} km`} in ${formatRunTime(ref.time_s)}`
+          : null
+      }
+    >
+      <p className="m-0 text-xs text-secondary">
+        Deine letzte gute Zeit, aus einem Rennen oder einem schnellen Lauf.
+        Daraus rechne ich deine Pace-Bereiche.
+      </p>
+      <Choice
+        label="Distanz"
+        value={dist}
+        onChange={(d) => {
+          setDist(d);
+          save(d);
+        }}
+        options={RUN_REF_DISTANCES}
+      />
+      {dist && (
+        <>
+          <label className="flex items-center justify-between gap-3 text-sm">
+            Zeit
+            <div className="w-28">
+              <Input
+                placeholder={dist === "21097" ? "1:55:00" : "52:30"}
+                value={time}
+                onChange={(e) => setTime(e.target.value)}
+                onBlur={() => save()}
+              />
+            </div>
+          </label>
+          {hint && <p className="m-0 text-xs text-danger">{hint}</p>}
+          <Ask title="Wann ungefähr?">
+            <Choice
+              label="Wann gelaufen"
+              value={when}
+              onChange={(w) => {
+                setWhen(w);
+                save(dist, time, w);
+              }}
+              options={RUN_REF_WHEN}
+            />
+          </Ask>
+        </>
+      )}
+      {ref && (
+        <div className="rounded-xl bg-surface-secondary p-3 text-sm">
+          {paces ? (
+            <>
+              <p className="m-0 mb-1 text-xs text-secondary">
+                Deine Pace-Bereiche
+              </p>
+              <p className="m-0">{paces}</p>
+            </>
+          ) : (
+            <p className="m-0 text-secondary">
+              Älter als zwölf Wochen: daraus rechne ich keine Paces, ich fange
+              vorsichtig an.
+            </p>
+          )}
+        </div>
+      )}
+      {ref && (
+        <Button
+          color="secondary"
+          variant="ghost"
+          size="sm"
+          onClick={() => {
+            setDist(undefined);
+            setTime("");
+            setWhen(undefined);
+            update({ runRef: undefined });
+          }}
+        >
+          Zeit entfernen
+        </Button>
+      )}
+    </Fold>
   );
 }
 
@@ -397,6 +711,7 @@ export function ProfileStep({
                     done={rowAnswered(view, "strengthStand")}
                     label="Trainingsstand Kraft"
                   />
+                  <StrengthPerformance p={p} update={update} />
                 </Area>
 
                 <Area
@@ -433,6 +748,7 @@ export function ProfileStep({
                     label="Trainingsstand Laufen"
                     running
                   />
+                  <RunPerformance p={p} update={update} />
                 </Area>
 
                 <Area
@@ -1079,16 +1395,63 @@ function PlanExplanationRow({
   );
 }
 
+/** The goals Arnold suggests; the kept ones are created on finishing. */
+function GoalsProposal({
+  goals,
+  chosen,
+  onToggle,
+}: {
+  goals: CardGoal[];
+  chosen: (key: string) => boolean;
+  onToggle: (key: string) => void;
+}) {
+  if (!goals.length) return null;
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex flex-col gap-0.5">
+        <h3 className="heading-xs m-0">Deine Ziele</h3>
+        <p className="m-0 text-sm text-secondary">
+          Aus deiner aktuellen Leistung, ehrgeizig gesetzt. Arnold legt sie an,
+          wenn du den Plan bestätigst. Abwählen mit einem Tipp.
+        </p>
+      </div>
+      <div className="flex flex-col rounded-2xl border border-subtle bg-surface px-4">
+        {goals.map((g) => (
+          <div
+            key={g.key}
+            className="flex items-center justify-between gap-3 border-b border-subtle py-3 last:border-b-0"
+          >
+            <Checkbox
+              checked={chosen(g.key)}
+              onCheckedChange={() => onToggle(g.key)}
+              label={g.label}
+            />
+            <span className="shrink-0 text-sm tabular-nums">
+              <span className="text-secondary">{g.from} → </span>
+              <span className="font-medium">{g.to}</span>
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function PlanOverview({
   plan,
   profile,
   onAsk,
+  goals,
 }: {
   plan: Plan;
   profile?: Profile;
   onAsk?: (sentence: string) => void;
+  /** Exercise id → goal line ("Ziel 110 kg × 5"). */
+  goals?: Map<string, string>;
 }) {
   const [openId, setOpenId] = useState<string | null>(null);
+  const goalOf = (exerciseId?: string) =>
+    exerciseId ? goals?.get(exerciseId) : undefined;
   const exercises = plan.days.reduce((n, d) => n + d.exercises.length, 0);
   // Split and exercise count describe strength sessions.
   const strength = plan.days.some((d) => d.kind === "strength");
@@ -1171,7 +1534,20 @@ export function PlanOverview({
                             {n + 1}
                           </span>
                           <span className="flex min-w-0 flex-1 flex-col gap-1">
-                            <span>{e.name}</span>
+                            <span className="flex items-center gap-1.5">
+                              {goalOf(e.exerciseId) && (
+                                <Flag
+                                  className="size-4 shrink-0 text-success"
+                                  aria-label="Zielübung"
+                                />
+                              )}
+                              {e.name}
+                            </span>
+                            {goalOf(e.exerciseId) && (
+                              <span className="text-xs text-success">
+                                {goalOf(e.exerciseId)}
+                              </span>
+                            )}
                             <span>
                               <Badge
                                 color="secondary"
@@ -1219,6 +1595,7 @@ export function PlanOverview({
 export function PlanStep({
   view,
   busy,
+  update,
   onConfirm,
   onRebuild,
   onBack,
@@ -1226,6 +1603,8 @@ export function PlanStep({
 }: {
   view: OnboardingView;
   busy: string | null;
+  /** Stores a goal (de)selection with the other answers. */
+  update: (p: Partial<Profile>) => void;
   onConfirm: () => void;
   onRebuild: () => void;
   onBack: () => void;
@@ -1233,6 +1612,13 @@ export function PlanStep({
 }) {
   const plan = view.plan!;
   const strength = view.profile.strength;
+  const optOut = view.profile.goalOptOut ?? [];
+  const chosen = (key: string) => !optOut.includes(key);
+  const goalLines = new Map(
+    view.goals
+      .filter((g) => g.exerciseId && chosen(g.key))
+      .map((g) => [g.exerciseId!, `Ziel ${g.to}`]),
+  );
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-col gap-3">
@@ -1258,8 +1644,25 @@ export function PlanStep({
       </div>
 
       {/* Without strength the proposal starts empty; ChatGPT fills it. */}
+      <GoalsProposal
+        goals={view.goals}
+        chosen={chosen}
+        onToggle={(key) =>
+          update({
+            goalOptOut: chosen(key)
+              ? [...optOut, key]
+              : optOut.filter((k) => k !== key),
+          })
+        }
+      />
+
       {plan.days.length ? (
-        <PlanOverview plan={plan} profile={view.profile} onAsk={onAsk} />
+        <PlanOverview
+          plan={plan}
+          profile={view.profile}
+          onAsk={onAsk}
+          goals={goalLines}
+        />
       ) : (
         <Alert
           color="info"

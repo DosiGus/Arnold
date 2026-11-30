@@ -1,6 +1,8 @@
 import { Alert } from "@openai/apps-sdk-ui/components/Alert";
+import { Button } from "@openai/apps-sdk-ui/components/Button";
 import { useEffect, useState } from "react";
 import { DataLLM } from "skybridge/web";
+import { ArnoldDashboardViewSchema } from "../../shared/arnold-view.js";
 import {
   PlanCardSchema,
   type PlanCard,
@@ -12,12 +14,15 @@ import {
 import { useArnoldTool } from "../arnold-client.js";
 import type { OnboardingView } from "../demo/model.js";
 import { cardPlanFrom, cardProfileOf } from "../model/onboarding.js";
+import { planGoalLines } from "../model/plan-goals.js";
 import { withRunWeek } from "../model/plan-runs.js";
-import { PlanScreen } from "../onboarding/screens.js";
+import { PlanScreen, ScreenHeader } from "../onboarding/screens.js";
+import { PlanOverview } from "../onboarding/steps.js";
 
 /**
  * The plan screen on Arnold's real plan: reads `get_plan_card` (app only)
- * when it opens. Design and layout are the template's PlanScreen.
+ * when it opens. Design and layout are the template's PlanScreen; exercises
+ * with an active goal are marked with the goal line.
  */
 export function LivePlanScreen({
   view,
@@ -48,6 +53,21 @@ export function LivePlanScreen({
       .catch(() => setWeek(null));
   }, [hasRuns, readWeek]);
 
+  // Goal lines of the exercises; the plan shows without them too.
+  const dashboard = useArnoldTool(
+    "get_arnold_dashboard",
+    ArnoldDashboardViewSchema,
+  );
+  const [goals, setGoals] = useState<Map<string, string>>();
+  const readDashboard = dashboard.call;
+  useEffect(() => {
+    readDashboard({
+      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    })
+      .then((d) => setGoals(planGoalLines(d.home)))
+      .catch(() => setGoals(undefined));
+  }, [readDashboard]);
+
   if (failed)
     return (
       <Alert
@@ -76,7 +96,31 @@ export function LivePlanScreen({
           : "Plan-Karte: noch kein Trainingsplan."
       }
     >
-      <PlanScreen view={live} onBack={onBack} onAsk={onAsk} />
+      {live.plan ? (
+        <div className="flex flex-col gap-5">
+          <ScreenHeader title="Dein Plan" onBack={onBack} />
+          <PlanOverview
+            plan={live.plan}
+            profile={live.profile}
+            onAsk={onAsk}
+            goals={goals}
+          />
+          <Button
+            color="secondary"
+            variant="soft"
+            size="lg"
+            block
+            onClick={() => onAsk("Ich möchte meinen Plan anpassen.")}
+          >
+            Plan anpassen
+          </Button>
+          <p className="m-0 text-center text-sm text-secondary">
+            Oder sag im Chat: „Tausche Kniebeuge gegen Beinpresse.“
+          </p>
+        </div>
+      ) : (
+        <PlanScreen view={live} onBack={onBack} onAsk={onAsk} />
+      )}
     </DataLLM>
   );
 }

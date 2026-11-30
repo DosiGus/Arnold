@@ -35,20 +35,27 @@ type Group = "push" | "pull" | "legs";
  * fits; any of them, once named, carries over to its whole group.
  */
 export const ANCHORS: Record<Group, readonly AnchorLift[]> = {
-  push: ["bench-press", "dumbbell-bench-press", "chest-press-machine"],
+  push: [
+    "bench-press",
+    "dumbbell-bench-press",
+    "chest-press-machine",
+    "overhead-press",
+  ],
   pull: ["lat-pulldown", "seated-cable-row", "one-arm-row"],
-  legs: ["squat", "leg-press", "goblet-squat"],
+  legs: ["squat", "leg-press", "goblet-squat", "deadlift"],
 };
 export const ANCHOR_LIFTS = [
   "bench-press",
   "dumbbell-bench-press",
   "chest-press-machine",
+  "overhead-press",
   "lat-pulldown",
   "seated-cable-row",
   "one-arm-row",
   "squat",
   "leg-press",
   "goblet-squat",
+  "deadlift",
 ] as const;
 export type AnchorLift = (typeof ANCHOR_LIFTS)[number];
 /** Repetitions a named weight may be for. */
