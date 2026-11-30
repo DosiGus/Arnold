@@ -60,6 +60,8 @@ import {
   runRefDate,
   runRefWhenOf,
 } from "../model/onboarding.js";
+import { KNOWN_LOAD_MAX_KG } from "../../shared/onboarding-contract.js";
+import { Wheel, WheelGroup, WheelUnit } from "./wheel.js";
 import { Choice, MultiChoice, MultiSegmented, Section } from "./parts.js";
 
 type Props = {
@@ -176,10 +178,6 @@ function Stand({
 
 /* ------------------------------------------------- Aktuelle Leistung */
 
-const kgOf = (text: string) => {
-  const t = text.trim().replace(",", ".");
-  return t === "" ? undefined : Number(t);
-};
 const kgShown = (kg: number) => String(kg).replace(".", ",");
 
 /** A folded block inside an area: closed it shows only a one-line summary. */
@@ -226,85 +224,133 @@ function Fold({
   );
 }
 
-/** One "kg × Wdh." row; reports a figure, a clear, or nothing (half filled). */
+const KG_STEP = 2.5;
+const PULL_UP_KG_MAX = 150;
+
+/** The wheel's numbers; a stored figure off the grid keeps its own place. */
+const wheelValues = (from: number, to: number, step: number, own?: number) => {
+  const values = Array.from(
+    { length: Math.floor((to - from) / step) + 1 },
+    (_, i) => from + i * step,
+  );
+  return own === undefined || values.includes(own)
+    ? values
+    : [...values, own].sort((a, b) => a - b);
+};
+
+/**
+ * One lift: closed it shows its figure, open two wheels for weight and
+ * repetitions. No text field, so no keyboard moves the chat.
+ */
 function LiftRow({
   label,
-  unit,
   value,
+  start,
+  kgMax,
   repsMax,
+  pullUp = false,
+  open,
+  onToggle,
   onChange,
 }: {
   label: string;
-  unit: string;
   value: LiftFigure | undefined;
+  /** Where the wheels stand before anything is stored. */
+  start: LiftFigure;
+  kgMax: number;
   repsMax: number;
+  pullUp?: boolean;
+  open: boolean;
+  onToggle: () => void;
   onChange: (v: LiftFigure | null) => void;
 }) {
-  const [kg, setKg] = useState(value ? kgShown(value.kg) : "");
-  const [reps, setReps] = useState(value ? String(value.reps) : "");
-  const [hint, setHint] = useState<string | null>(null);
-  const pullUp = unit.startsWith("+");
-  const commit = () => {
-    if (kg.trim() === "" && reps.trim() === "") {
-      setHint(null);
-      if (value) onChange(null);
-      return;
-    }
-    const k = kgOf(kg) ?? (pullUp ? 0 : undefined);
-    const r = Number(reps);
-    if (
-      k === undefined ||
-      !Number.isFinite(k) ||
-      k < 0 ||
-      (!pullUp && k === 0) ||
-      !Number.isInteger(r) ||
-      r < 1 ||
-      r > repsMax
-    ) {
-      setHint(
-        reps.trim() === "" || kg.trim() === ""
-          ? pullUp
-            ? "Wiederholungen angeben"
-            : "Gewicht und Wiederholungen angeben"
-          : `1 bis ${repsMax} Wiederholungen`,
-      );
-      return;
-    }
-    setHint(null);
-    if (value?.kg !== k || value?.reps !== r) onChange({ kg: k, reps: r });
-  };
+  const shown = !value
+    ? "Eintragen"
+    : pullUp
+      ? `${value.kg ? `+${kgShown(value.kg)} kg` : "ohne Zusatz"} × ${value.reps}`
+      : `${kgShown(value.kg)} kg × ${value.reps}`;
   return (
-    <div className="flex flex-col gap-1 border-t border-subtle pt-2 first:border-t-0 first:pt-0">
-      <div className="flex items-center justify-between gap-2">
-        <span className="min-w-0 truncate text-sm">{label}</span>
-        <div className="flex shrink-0 items-center gap-1.5">
-          <div className="w-[4.5rem]">
-            <Input
-              inputMode="decimal"
-              aria-label={`${label}: ${pullUp ? "Zusatzgewicht" : "Gewicht"}`}
-              placeholder={pullUp ? "0" : undefined}
-              value={kg}
-              endAdornment={unit}
-              onChange={(e) => setKg(e.target.value)}
-              onBlur={commit}
-            />
-          </div>
-          <span className="text-secondary" aria-hidden>
-            ×
-          </span>
-          <div className="w-[4.5rem]">
-            <Input
-              inputMode="numeric"
-              aria-label={`${label}: Wiederholungen`}
-              value={reps}
-              endAdornment="Wdh."
-              onChange={(e) => setReps(e.target.value)}
-              onBlur={commit}
-            />
-          </div>
-        </div>
-      </div>
-      {hint && <p className="m-0 text-xs text-danger">{hint}</p>}
+    <div className="border-t border-subtle first:border-t-0">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={onToggle}
+        className="flex min-h-11 w-full items-center justify-between gap-2 rounded-lg text-left text-sm focus-visible:outline-2"
+      >
+        <span className="min-w-0 truncate">{label}</span>
+        <span className={`shrink-0 ${value ? "" : "text-secondary"}`}>
+          {shown}
+        </span>
+      </button>
+      {open && (
+        <LiftPicker
+          label={label}
+          initial={value ?? start}
+          kgMax={kgMax}
+          repsMax={repsMax}
+          pullUp={pullUp}
+          onSave={onChange}
+          onRemove={value ? () => onChange(null) : undefined}
+        />
+      )}
+    </div>
+  );
+}
+
+function LiftPicker({
+  label,
+  initial,
+  kgMax,
+  repsMax,
+  pullUp,
+  onSave,
+  onRemove,
+}: {
+  label: string;
+  initial: LiftFigure;
+  kgMax: number;
+  repsMax: number;
+  pullUp: boolean;
+  onSave: (v: LiftFigure) => void;
+  onRemove?: () => void;
+}) {
+  const [kg, setKg] = useState(initial.kg);
+  const [reps, setReps] = useState(initial.reps);
+  return (
+    <div className="flex flex-col gap-2 pb-3">
+      <WheelGroup>
+        <Wheel
+          label={`${label}: ${pullUp ? "Zusatzgewicht" : "Gewicht"}`}
+          values={wheelValues(pullUp ? 0 : KG_STEP, kgMax, KG_STEP, initial.kg)}
+          value={kg}
+          format={kgShown}
+          valueText={(v) => `${kgShown(v)} Kilogramm`}
+          onChange={setKg}
+        />
+        <WheelUnit>{pullUp ? "+kg ×" : "kg ×"}</WheelUnit>
+        <Wheel
+          label={`${label}: Wiederholungen`}
+          values={wheelValues(1, repsMax, 1)}
+          value={reps}
+          onChange={setReps}
+        />
+        <WheelUnit>Wdh.</WheelUnit>
+      </WheelGroup>
+      <Button color="primary" block onClick={() => onSave({ kg, reps })}>
+        Übernehmen
+      </Button>
+      {onRemove && (
+        <Button
+          color="secondary"
+          variant="ghost"
+          size="sm"
+          pill
+          className="self-center"
+          onClick={onRemove}
+        >
+          Entfernen
+        </Button>
+      )}
     </div>
   );
 }
@@ -321,38 +367,70 @@ function liftsSummary(p: Profile): string | null {
   return parts.length ? parts.join(" · ") : null;
 }
 
+/** Where each lift's weight wheel stands before the user has said anything. */
+const LIFT_START_KG: Record<(typeof CARD_LIFTS)[number][0], number> = {
+  squat: 60,
+  deadlift: 80,
+  "bench-press": 40,
+  "overhead-press": 30,
+};
+const START_REPS = 5;
+
 function StrengthPerformance({
   p,
   update,
 }: Pick<Props, "update"> & { p: Profile }) {
+  const [open, setOpen] = useState<string | null>(null);
+  const order = [...CARD_LIFTS.map(([id]) => id), "pull-up" as const];
+  const has = (id: (typeof order)[number]) =>
+    id === "pull-up" ? !!p.pullUp : !!p.lifts?.[id];
+  const toggle = (id: string) => setOpen((o) => (o === id ? null : id));
+  /** After a figure the next empty lift opens; after a removal none. */
+  const advance = (id: (typeof order)[number], figure: LiftFigure | null) =>
+    setOpen(
+      figure
+        ? (order.slice(order.indexOf(id) + 1).find((x) => !has(x)) ?? null)
+        : null,
+    );
   return (
     <Fold title="Aktuelle Leistung" summary={liftsSummary(p)}>
       <p className="m-0 text-xs text-secondary">
         Ein schwerer Satz reicht, kein Maximaltest. Eine Wiederholung ist dein
         Maximum. Leer lassen heißt: ich schätze vorsichtig.
       </p>
-      <div className="flex flex-col gap-2">
+      <div className="flex flex-col">
         {CARD_LIFTS.map(([id, label]) => (
           <LiftRow
             key={id}
             label={label}
-            unit="kg"
+            start={{ kg: LIFT_START_KG[id], reps: START_REPS }}
+            kgMax={KNOWN_LOAD_MAX_KG[id]}
             repsMax={LIFT_REPS_MAX}
             value={p.lifts?.[id]}
+            open={open === id}
+            onToggle={() => toggle(id)}
             onChange={(figure) => {
               const lifts = { ...(p.lifts ?? {}) };
               if (figure) lifts[id] = figure;
               else delete lifts[id];
               update({ lifts });
+              advance(id, figure);
             }}
           />
         ))}
         <LiftRow
           label="Klimmzug"
-          unit="+kg"
+          pullUp
+          start={{ kg: 0, reps: START_REPS }}
+          kgMax={PULL_UP_KG_MAX}
           repsMax={PULL_UP_REPS_MAX}
           value={p.pullUp}
-          onChange={(pullUp) => update({ pullUp: pullUp ?? undefined })}
+          open={open === "pull-up"}
+          onToggle={() => toggle("pull-up")}
+          onChange={(pullUp) => {
+            update({ pullUp: pullUp ?? undefined });
+            advance("pull-up", pullUp);
+          }}
         />
       </div>
     </Fold>
