@@ -307,13 +307,10 @@ export function Dashboard({
   d,
   onAsk,
   go,
-  health = false,
   onRecapSeen,
 }: {
   /** The user dismissed the recap or followed it to the next training. */
   onRecapSeen?: (workoutId: string) => void;
-  /** True when Health Data can show values for this account. */
-  health?: boolean;
   d: DashboardData;
   /** Sends a sentence to the chat (the model answers with the right tool). */
   onAsk: (sentence: string) => void;
@@ -489,19 +486,17 @@ export function Dashboard({
           </section>
         </div>
 
-        <div className={`grid gap-2 ${health ? "grid-cols-2" : ""}`}>
-          {health && (
-            <Button
-              color="secondary"
-              variant="soft"
-              size="lg"
-              block
-              onClick={() => go("health")}
-            >
-              Health Data
-              <ArrowUpRight className="size-4" />
-            </Button>
-          )}
+        <div className="grid grid-cols-2 gap-2">
+          <Button
+            color="secondary"
+            variant="soft"
+            size="lg"
+            block
+            onClick={() => go("health")}
+          >
+            Health Data
+            <ArrowUpRight className="size-4" />
+          </Button>
           <Button
             color="secondary"
             variant="soft"

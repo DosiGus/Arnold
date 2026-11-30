@@ -87,11 +87,8 @@ describe("overview of a new account", () => {
     expect(output).toContain("Alle Rekorde ansehen");
   });
 
-  it("offers Health Data only where values can come", () => {
-    expect(text(<Dashboard d={d} onAsk={noop} go={noop} />)).not.toContain(
-      "Health Data",
-    );
-    expect(text(<Dashboard d={d} health onAsk={noop} go={noop} />)).toContain(
+  it("always keeps the way to Health Data open", () => {
+    expect(text(<Dashboard d={d} onAsk={noop} go={noop} />)).toContain(
       "Health Data",
     );
   });

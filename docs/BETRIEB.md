@@ -45,7 +45,7 @@ curl -s https://arnold-789221393068.europe-west1.run.app/health
 
 ## Garmin-Tageswerte (persönlicher Schlüssel)
 
-Arnold holt tägliche Gesundheitswerte (Ruhepuls, Stress, Body Battery, Schlaf, HRV) für **genau ein** Konto aus Garmin Connect, wenn dieser Nutzer die Übersicht öffnet und der letzte Abruf mindestens 6 Stunden her ist. Gespeichert wird nur mit seiner Einwilligung (`set_garmin_health_consent`); ein Widerruf löscht die Tageswerte. Garmins Personal-Zugang ist nur für die eigenen Daten gedacht, nicht für alle Nutzer.
+Arnold holt tägliche Gesundheitswerte (Ruhepuls, Stress, Body Battery, Schlaf, HRV) für **genau ein** Konto aus Garmin Connect, wenn dieser Nutzer die Übersicht öffnet (oder gerade eingewilligt hat) und der letzte Abruf mindestens 6 Stunden her ist. Gespeichert wird nur mit seiner Einwilligung (`set_garmin_health_consent`); ein Widerruf löscht die Tageswerte. Garmins Personal-Zugang ist nur für die eigenen Daten gedacht, nicht für alle Nutzer.
 
 Seit Migration 008 (Schema 8) sammelt Arnold je Tag alles, was Garmin liefert, damit es später in die Analysen für Kraft, Laufen und Erholung einfließen kann (heute nur Speichern, die Scores ändern sich nicht):
 
@@ -77,7 +77,7 @@ Einrichten (der Owner selbst, der Schlüssel kommt nie in Chat, Repo oder Sheet)
 
 Neuer Schlüssel nach Ablauf (Garmin mailt etwa eine Woche vorher): `gcloud secrets versions add arnold-garmin-personal-key --data-file=-`, danach neu deployen.
 
-Prüfen: `/health` meldet `garmin_daily` als `off`, `active:garmin_personal` oder `unavailable:<grund>` (zum Beispiel `missing_key`); der Start schreibt dieselbe Zeile ins Log. Jeder Abruf schreibt eine Logzeile `garmin daily fetch` mit `outcome` (`ok`, `empty`, `key_expired`, `key_invalid`, `rate_limited`, `upstream_error`, `network_error`, `no_consent`), nie Schlüssel, Token oder Werte. `key_expired` heißt: neuen Schlüssel erstellen.
+Prüfen: `/health` meldet `garmin_daily` als `off`, `active:garmin_personal` oder `unavailable:<grund>` (zum Beispiel `missing_key`); der Start schreibt dieselbe Zeile ins Log. `unavailable:unknown_user` heißt: die Konto-ID gehört zu keinem aktiven Konto mehr (etwa nach Konto-Löschung und Neuanlage); neue Version des Secrets `arnold-garmin-daily-user` anlegen und eine neue Revision starten. Jeder Abruf schreibt eine Logzeile `garmin daily fetch` mit `outcome` (`ok`, `empty`, `key_expired`, `key_invalid`, `rate_limited`, `upstream_error`, `network_error`, `no_consent`), nie Schlüssel, Token oder Werte. `key_expired` heißt: neuen Schlüssel erstellen.
 
 Abschalten: sofort `gcloud run services update arnold --region europe-west1 --update-env-vars GARMIN_DAILY_SOURCE=off`; dauerhaft zusätzlich `GARMIN_DAILY_DISABLE=1` vor den Deploy-Befehl setzen oder das Secret `arnold-garmin-personal-key` löschen. Gespeicherte Tageswerte bleiben, bis der Nutzer die Einwilligung widerruft.
 

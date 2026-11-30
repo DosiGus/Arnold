@@ -464,6 +464,9 @@ export function registerWatchTools(
             return strength + daily + (runs.rows[0]?.erased ?? 0);
           },
         );
+        // Stored: the first daily values need not wait for the next overview.
+        if (granted)
+          runtime.options.dailyHealth?.onConsentGranted(caller.userId);
         const data = SetGarminHealthConsentResponseSchema.parse({
           granted,
           text_version: HEALTH_CONSENT_TEXT_VERSION,

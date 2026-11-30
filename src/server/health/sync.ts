@@ -2,7 +2,9 @@
  * Fetches and stores the daily health values (UX-015).
  *
  * Triggered when the configured user opens the overview, at most every few
- * hours (GARMIN_DAILY_REFRESH_HOURS). It runs in the background: the
+ * hours (GARMIN_DAILY_REFRESH_HOURS), and right after that user gives the
+ * health consent (a revocation also removed the fetch state, so that fetch
+ * is never "recent"). It runs in the background: the
  * overview never waits for it, and nothing it does can make the overview
  * fail. Only the one user named in the configuration is ever fetched; the
  * user comes from the verified login, never from a tool argument.
@@ -106,6 +108,30 @@ export class DailyHealthSync {
 
   /** Fire and forget: never awaited by the overview, never throws. */
   onOverviewOpened(userId: string): void {
+    this.inBackground(userId);
+  }
+
+  /** The same fetch, as soon as the consent is stored. */
+  onConsentGranted(userId: string): void {
+    this.inBackground(userId);
+  }
+
+  /**
+   * False when the configured account does not exist (any more) or is not
+   * active: nobody would ever get daily values. Read as that user.
+   */
+  async configuredUserExists(): Promise<boolean> {
+    const { db, config } = this.options;
+    return db.asUser(config.userId, async (c) => {
+      const found = await c.query(
+        `select 1 from arnold.users where user_id = $1 and status = 'ACTIVE'`,
+        [config.userId],
+      );
+      return found.rowCount === 1;
+    });
+  }
+
+  private inBackground(userId: string): void {
     if (userId !== this.options.config.userId) return;
     void this.refresh(userId).catch(() => {
       this.log(

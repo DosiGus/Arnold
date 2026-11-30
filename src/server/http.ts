@@ -292,6 +292,12 @@ export function createHttpApp(options: ServerOptions = {}) {
     const healthy = options.database
       ? await options.database.options.db.ping()
       : true;
+    // A configured account that no longer exists would otherwise stay silent.
+    const orphaned =
+      healthy &&
+      (await options.database?.options.dailyHealth
+        ?.configuredUserExists()
+        .catch(() => true)) === false;
     res.status(healthy ? 200 : 503).json({
       status: healthy ? "ok" : "error",
       database: options.database
@@ -300,7 +306,9 @@ export function createHttpApp(options: ServerOptions = {}) {
           : "unavailable"
         : "not_configured",
       // Garmin daily values (UX-015): off, unavailable:<reason> or active.
-      garmin_daily: options.database?.options.dailyHealthStatus ?? "off",
+      garmin_daily: orphaned
+        ? "unavailable:unknown_user"
+        : (options.database?.options.dailyHealthStatus ?? "off"),
       app: "arnold",
       auth: auth.summary.mode,
       // Whether this instance serves made-up data. That is the source's own

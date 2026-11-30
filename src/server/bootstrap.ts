@@ -73,6 +73,10 @@ export async function createConfiguredHttpApp(
           source: new GarminPersonalSource({ apiKey: health.apiKey }),
         })
       : undefined;
+  if (dailyHealth && !(await dailyHealth.configuredUserExists()))
+    console.warn(
+      "Garmin-Tageswerte: WARNUNG, GARMIN_DAILY_USER_ID gehört zu keinem aktiven Konto; niemand bekommt Werte.",
+    );
   const runtime = new DatabaseArnoldRuntime({
     db,
     auth,

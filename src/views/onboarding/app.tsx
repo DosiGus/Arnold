@@ -5,7 +5,6 @@ import {
   ArnoldDashboardViewSchema,
   type ArnoldDashboardView,
 } from "../../shared/arnold-view.js";
-import { HealthDataSchema } from "../../shared/health-contract.js";
 import { MarkRecapSeenOutputSchema } from "../../shared/recap-contract.js";
 import { useArnoldTool } from "../arnold-client.js";
 import { PlanAdjustmentCard } from "../live/card-plan-change.js";
@@ -121,19 +120,6 @@ export function AppShell({
   const recapSeen = (workoutId: string) =>
     void markRecapSeen({ workout_id: workoutId }).catch(() => undefined);
 
-  // Health Data is offered only where values can come for this account.
-  const { call: readHealth } = useArnoldTool(
-    "get_health_data",
-    HealthDataSchema,
-  );
-  const [health, setHealth] = useState(false);
-  useEffect(() => {
-    readHealth({ timezone: Intl.DateTimeFormat().resolvedOptions().timeZone })
-      .then((d) => setHealth(d.status !== "not_connected"))
-      // Unknown means not offered; the rest of the overview works without it.
-      .catch(() => setHealth(false));
-  }, [readHealth]);
-
   const [screen, setScreen] = useState<Screen>(initial);
   const [kind, setKind] = useState<PlanKind>("strength");
   const go = (next: Screen, k?: PlanKind) => {
@@ -162,7 +148,6 @@ export function AppShell({
         (dashboard ? (
           <Dashboard
             d={dashboard}
-            health={health}
             onAsk={onAsk}
             go={go}
             onRecapSeen={recapSeen}
