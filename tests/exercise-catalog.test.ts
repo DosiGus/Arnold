@@ -111,6 +111,63 @@ describe("catalog data", () => {
     }
   });
 
+  it("names the same equipment in the label as in needs", () => {
+    // Label → what it requires. A bench or a box may come on top of a weight.
+    const LABEL_NEEDS: Record<string, string[]> = {
+      Körpergewicht: [],
+      Langhantel: ["barbell"],
+      Langhantelstange: ["barbell"],
+      "SZ-Stange": ["barbell"],
+      Kurzhantel: ["dumbbells"],
+      Kettlebell: ["kettlebell"],
+      Kabelzug: ["cable"],
+      Maschine: ["machine"],
+      Multipresse: ["machine"],
+      Widerstandsband: ["resistance_bands"],
+      Medizinball: ["medicine_ball"],
+      Klimmzugstange: ["pull_up_bar"],
+      "Klimmzugstange und Zusatzgewicht": ["pull_up_bar"],
+      "Klimmzugstange und Widerstandsband": ["pull_up_bar", "resistance_bands"],
+      "Dip-Barren": ["dip_bars"],
+      Hantelbank: ["bench"],
+      Sprungbox: ["box"],
+      // Gym-only gear without a `needs` value of its own.
+      "Trap Bar": ["machine"],
+      "Ab Wheel": ["machine"],
+      Gymnastikball: ["machine"],
+      "Hyperextension-Bank": ["machine"],
+    };
+    for (const e of STARTER_EXERCISES) {
+      const required = LABEL_NEEDS[e.equipment_label];
+      expect(required, `${e.exercise_id}: ${e.equipment_label}`).toBeDefined();
+      const needs: string[] = [...e.needs];
+      expect(needs, e.exercise_id).toEqual(expect.arrayContaining(required));
+      const extra = needs.filter((need) => !required.includes(need));
+      const allowed = required.length ? ["bench", "box"] : [];
+      expect(
+        extra.filter((need) => !allowed.includes(need)),
+        e.exercise_id,
+      ).toEqual([]);
+    }
+  });
+
+  it("adds equipment to a name in one spelling, matching needs", () => {
+    const SUFFIXES: [RegExp, string][] = [
+      [/mit Kurzhanteln?$/, "dumbbells"],
+      [/mit Langhantel$/, "barbell"],
+      [/mit Kettlebells?$/, "kettlebell"],
+      [/am Kabel( mit Seil)?$/, "cable"],
+      [/an der Maschine$/, "machine"],
+      [/mit Band$/, "resistance_bands"],
+    ];
+    for (const e of STARTER_EXERCISES) {
+      expect(e.name_de, e.exercise_id).not.toMatch(/Kabelzug|[()]/);
+      for (const [suffix, need] of SUFFIXES)
+        if (suffix.test(e.name_de))
+          expect(e.needs, e.exercise_id).toContain(need);
+    }
+  });
+
   it("files every exercise under the group of one of its primary muscles", () => {
     // Two deliberate exceptions keep the group of the first catalog, which
     // goals and the weekly overview already use.
@@ -216,7 +273,7 @@ describe("bringing an account up to date", () => {
       (c) => c.after.exercise_id === "goblet-squat",
     );
     expect(change.after).toMatchObject({
-      name_de: "Goblet Squats",
+      name_de: "Goblet Squat",
       default_load_basis: "per_implement",
       default_implement_count: 2,
       status: "retired",
