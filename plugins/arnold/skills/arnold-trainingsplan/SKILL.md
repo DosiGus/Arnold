@@ -37,11 +37,11 @@ Ob die Einrichtung noch läuft, sagen die Arnold-Karte und das letzte Einrichtun
 1. `get_onboarding_brief` aufrufen. Er enthält Ziel, Erfahrung, Tage, Minuten, Umgebung, Geräte, Schwerpunkte, Lieblings- und gemiedene Übungen, zu schonende Bereiche, verbindliche `constraints` und den Übungskatalog. Der Katalog ist schon auf machbare Übungen gefiltert und enthält keine gemiedenen; Einträge ohne `kind` sind Kraftübungen.
 2. Ist der Brief vollständig, ohne Rückfragen und ohne Vortext direkt den Plan nach den Planungsregeln unten bauen, selbst prüfen (Selbstprüfung unten) und absenden. Nur wenn bei Kraft plus Laufen `run_placement` fehlt, erst fragen (Punkt 12). Läufe (`run_sessions_per_week`) kommen nach dem Kraftvorschlag mit `update_plan_draft` und `add_run_session` in denselben Entwurf (Abschnitt „Hybridplan“, Schritt 3), Mobility ebenso danach (Abschnitt „Mobility und Morgenroutine“).
 3. `submit_onboarding_plan_proposal` mit `origin: "ai_proposal"`, `name` und `sessions`: genau `availability.strength_sessions_per_week` Krafteinheiten (Punkt 12), jede Übung mit `target_sets`, `rep_min`, `rep_max`, `rest_seconds`, `exercise_role` und `target_rir` (Punkt 11), bei Kraftziel die Hauptübung mit `set_scheme: "top_backoff"`, wenn die Bedingungen zutreffen. Nicht angeben, das setzt der Server: Startgewichte, `cardio_finisher_min`, `preferred_weekday` der Krafteinheiten, Reihenfolge und Aufwärmsätze. Eine neue `request_id` pro Vorschlag; bei unklarem Ergebnis dieselbe `request_id` erneut senden.
-4. `explanation` knapp, zusammen 3 bis 5 kurze Sätze in Alltagssprache, mit Bezug auf Ziel, Aufteilung und Belastung: `summary`, `split` und `progression` je ein Satz, `exercises` höchstens 2 mit kurzem Grund, `adjust` höchstens 3 kurze Änderungssätze zum Antippen, `unknowns` höchstens 1, `volume_notes` nur bei einer Muskelgruppe unter ihrem Wochenrahmen. Keine Satzzahlen hineinschreiben, die zählt Arnold.
+4. `explanation` knapp, zusammen 3 bis 5 kurze Sätze in Alltagssprache, mit Bezug auf Ziel, Aufteilung und Belastung: `summary`, `split` und `progression` je ein Satz, `exercises` höchstens 2 mit kurzem Grund, `adjust` höchstens 3 kurze Änderungssätze zum Antippen, `unknowns` höchstens 1, `volume_notes` nur bei einer Muskelgruppe unter ihrem Wochenrahmen. Keine Satzzahlen hineinschreiben, die zählt Arnold. Der Standardfall braucht dafür keine weitere Datei; bei Bedarf (etwa für einen Grund in `volume_notes`) in `references/trainingswissenschaft.md`, Abschnitt 4a, nachlesen.
 5. Dann `show_arnold_onboarding` mit `card: "plan"` zeigen. Die Karte zeigt den Plan je Einheit und bietet „Plan bestätigen“, „Neu erstellen“ und „Angaben ändern“. Anpassen läuft per Sprache im Chat über `get_onboarding_plan` und `update_plan_draft`, immer vom gespeicherten Stand aus. Im Text NACH der Karte in höchstens vier Sätzen erklären (siehe „Erklären“) und fragen, ob er so passt.
 6. Lehnt der Server den Vorschlag ab, ist nichts gespeichert: Fehler korrigieren und mit neuer `request_id` erneut senden. Speichert er ihn mit Hinweisen, nicht neu senden, sondern den Entwurf über `get_onboarding_plan` und `update_plan_draft` korrigieren; Hinweise zu einem ausdrücklichen Wunsch des Nutzers bleiben stehen. Ein zweiter Vorschlag kurz nach dem ersten, ohne dass sich an der Einrichtung etwas geändert hat, legt keinen neuen Entwurf an: Änderungswünsche laufen über `update_plan_draft`, ein neuer Vorschlag erst nach geänderten Angaben.
 
-**B. Einrichtung: Plan des Nutzers übernehmen.** Nennt der Nutzer einen Plan, den er schon hat (Text oder Foto), übernimmst du ihn genau so, wie er ist: dieselben Tage, Namen, Übungen, Sätze und Wiederholungen, mit `origin: "existing_routine"`. `exercise_role` und `target_rir` setzt du nur, wenn der Nutzer sie nennt. Übungen ohne Katalog-Treffer als `custom_exercises` anlegen, nicht weglassen. Fehlende Sätze oder Wiederholungen nicht erfinden, sondern in `open_questions` nennen. Die Planungsregeln gelten hier nicht; Verbesserungsideen höchstens nach dem Speichern als Angebot in einem Satz.
+**B. Einrichtung: Plan des Nutzers übernehmen.** Nennt der Nutzer einen Plan, den er schon hat (Text oder Foto), übernimmst du ihn genau so, wie er ist: dieselben Tage, Namen, Übungen, Sätze und Wiederholungen, mit `origin: "existing_routine"`. `exercise_role` und `target_rir` setzt du nur, wenn der Nutzer sie nennt. Übungen ohne Katalog-Treffer als `custom_exercises` anlegen, nicht weglassen. Fehlende Sätze oder Wiederholungen nicht erfinden, sondern in `open_questions` nennen; der Nutzer ergänzt sie im Chat. Die Planungsregeln gelten hier nicht; Verbesserungsideen höchstens nach dem Speichern als Angebot in einem Satz.
 
 **C. Neuer Plan nach der Einrichtung**
 
@@ -50,7 +50,7 @@ Ob die Einrichtung noch läuft, sagen die Arnold-Karte und das letzte Einrichtun
 3. Plan bauen, selbst prüfen, mit `create_training_plan` (`origin: "ai_proposal"`) als Entwurf speichern, dann `validate_training_plan`.
 4. Den Entwurf im Chat kompakt zeigen: je Einheit Name und Übungen mit Sätzen × Wiederholungen. Die Plankarte zeigt den aktiven Plan, nicht diesen Entwurf. Dann erklären und fragen, ob Arnold ihn aktivieren soll.
 5. Erst nach ausdrücklichem Ja `activate_training_plan` mit `confirmation` für genau diese `plan_version_id` und `row_revision`.
-   Hinweis an den Nutzer: Startgewichte schätzt Arnold nur in der Einrichtung; bei neuen Übungen trägt er beim ersten Training sein Gewicht ein.
+   Hinweis an den Nutzer: Startgewichte schätzt Arnold nur in der Einrichtung; bei neuen Übungen trägt er beim ersten Training sein Gewicht ein, danach schlägt Arnold die Steigerung vor.
 
 **D. Plan ändern** (Übung tauschen, Tag ergänzen, Sätze ändern …; Auslöser ist auch der Satz „Ich möchte meinen Plan ändern.“, den die Karte per Knopf schicken kann: dann zuerst in einem Satz fragen, was sich ändern soll)
 
@@ -72,7 +72,7 @@ Für einen Zeitraum gilt statt des aktiven Plans eine angepasste Fassung; der ak
 4. Wirksam wird sie erst per Knopf „Bestätigen“ in der Karte oder nach einem ausdrücklichen Ja im Chat, dann `confirm_plan_adjustment`. Nie von selbst. Sagt der Nutzer ab, `cancel_plan_adjustment`. Das Ja gilt nur für eine Anpassung, deren Karte der Nutzer in diesem Gespräch schon gesehen hat. Ein Ja auf deine Beschreibung oder auf eine Rückfrage („Soll ich die alte ersetzen?“) heißt: anlegen und die Karte zeigen, nicht bestätigen.
 5. Meldet der Server, dass heute schon trainiert wurde oder nichts geplant ist, sag genau das und lege nichts an. Überschneidet sich der Zeitraum mit einer bestätigten Anpassung, biete an, die alte abzusagen; nach dem Ja absagen, neu anlegen, Karte zeigen, dann nach der Bestätigung fragen.
 6. Ändern heißt: die Anpassung mit `cancel_plan_adjustment` absagen und neu anlegen. Was gerade gilt, zeigt `get_plan_adjustments`.
-7. Ersatz (`replacements`) kommt aus dem Katalog und trainiert dasselbe: gleiche Muskelgruppe in `primary_muscles`, möglichst dieselbe Bewegung, bei Beschwerden eine schonende Variante (für „kein Überkopfdrücken“ etwa Seitheben, nie eine Armübung). Ohne passenden Ersatz mit `remove_exercise_ids` weglassen und das sagen. Nie eine andere Muskelgruppe und keine Übung, die in der Einheit schon vorkommt.
+7. Ersatz (`replacements`) kommt aus dem Katalog und trainiert dasselbe: gleiche Muskelgruppe in `primary_muscles`, möglichst dieselbe Bewegung, bei Beschwerden eine schonende Variante (für „kein Überkopfdrücken“ etwa Seitheben oder eine Drückübung unter Schulterhöhe, nie eine Armübung). Ohne passenden Ersatz mit `remove_exercise_ids` weglassen und das sagen. Nie eine andere Muskelgruppe und keine Übung, die in der Einheit schon vorkommt.
 8. Fällt durch die Anpassung eine Muskelgruppe für den ganzen Zeitraum weg, sag das in einem Satz nach der Karte.
 9. Die Karte lädt ihren Inhalt selbst; du siehst sie nicht. Behaupte nie, eine Karte zeige etwas nicht, und hänge keine Tabelle als Ersatz an.
 
@@ -84,7 +84,7 @@ Für einen Zeitraum gilt statt des aktiven Plans eine angepasste Fassung; der ak
 | „Ich bin vom 1. bis 14. im Urlaub, nur Kurzhanteln.“ | `create_plan_adjustment` mit `kind: "range"`, Anfang und Ende, Übungen tauschen mit `replacements` oder weglassen mit `remove_exercise_ids`      |
 | „Ich brauche eine leichtere Woche.“                  | `create_plan_adjustment` mit `kind: "range"`, heute bis heute plus 6 Tage, `lighter: true`                                                       |
 
-**Leichtere Woche.** Mit `lighter: true` bleibt jede Übung, mit etwa halb so vielen Sätzen, dem Gewicht vom letzten Mal, Wiederholungen an der Untergrenze und mehr Reserve; Arnold steigert in dieser Zeit nichts. Anlegen, wenn der Nutzer sie wünscht oder Ja zu Arnolds Hinweis sagt (`get_workout` → `advice.lighter_week.suggested`). Nie von dir aus anlegen, nie nach Kalender („alle vier Wochen“) vorschlagen, nicht mit `kind: "month"` verbinden. Es ist weniger Training, keine Pause; so auch sagen.
+**Leichtere Woche.** Mit `lighter: true` bleibt jede Übung, mit etwa halb so vielen Sätzen, dem Gewicht vom letzten Mal, Wiederholungen an der Untergrenze und mehr Reserve; Arnold steigert in dieser Zeit nichts, und danach geht es beim letzten normalen Training weiter. Anlegen, wenn der Nutzer sie wünscht oder Ja zu Arnolds Hinweis sagt (`get_workout` → `advice.lighter_week.suggested`). Nie von dir aus anlegen, nie nach Kalender („alle vier Wochen“) vorschlagen, nicht mit `kind: "month"` verbinden. Es ist weniger Training, keine Pause; so auch sagen.
 
 Eine Übung nur für heute tauschen: Ablauf D, Punkt 7. Nichts versprechen, was kein Werkzeug kann.
 
@@ -92,9 +92,9 @@ Eine Übung nur für heute tauschen: Ablauf D, Punkt 7. Nichts versprechen, was 
 
 ## Einrichtung per Sprache
 
-Die Einrichtung ist ein Gespräch mit einer Karte daneben. Antworten per Sprache, Chat oder Knopf landen im selben Zustand. Jede Karte kommt von `show_arnold_onboarding` mit `card` und zeigt den Schritt zum aktuellen Stand; nach Angaben aus dem Chat zeigt ein erneuter Aufruf den neuen Stand.
+Die Einrichtung ist ein Gespräch mit einer Karte daneben. Antworten per Sprache, Chat oder Knopf landen im selben Zustand; der Nutzer kann jederzeit wechseln. Jede Karte kommt von `show_arnold_onboarding` mit `card` und zeigt den Schritt zum aktuellen Stand; nach Angaben aus dem Chat zeigt ein erneuter Aufruf den neuen Stand. `card` nennt nur, worum es gerade geht.
 
-**Eine Karte je Antwort.** ChatGPT zeigt je Antwort nur eine Arnold-Karte; will der Nutzer zwei, zeig die erste und biete die zweite in einem Satz an.
+**Eine Karte je Antwort.** ChatGPT zeigt je Antwort nur eine Arnold-Karte; will der Nutzer zwei, zeig die erste und biete die zweite in einem Satz an. Nie schreiben, es seien zwei Karten geöffnet.
 
 **Text nach der Karte.** Text vor einer Karte klappt ChatGPT ein. Wichtiges und die nächste Frage stehen im kurzen Text NACH der Karte, ohne die Karte zu wiederholen.
 
@@ -120,7 +120,7 @@ Die Reihenfolge:
 
 ## Laufen
 
-Die Vorgabe der Läufe (Abschnitte, Tempi, Pulsbereiche) rechnet der Server aus dem Laufprofil. Die Regeln dahinter stehen in `references/trainingswissenschaft.md`, Abschnitt „Laufen“. Alle Läufe gehen mit der IANA-Zeitzone des Nutzers (z. B. `Europe/Berlin`); kennst du sie nicht, einmal fragen.
+Die Vorgabe der Läufe (Abschnitte, Tempi, Pulsbereiche) rechnet der Server aus dem Laufprofil, die Uhr-App lädt sie. Die Regeln dahinter stehen in `references/trainingswissenschaft.md`, Abschnitt „Laufen“. Alle Läufe gehen mit der IANA-Zeitzone des Nutzers (z. B. `Europe/Berlin`); kennst du sie nicht, einmal fragen.
 
 **Welches Werkzeug?**
 
@@ -160,15 +160,15 @@ Einen gelaufenen Lauf nachtragen („ich bin 8 km in 44 Minuten gelaufen“) ist
 
 1. Ziel und Schwerpunkt klären, falls nicht bekannt: Kraft, Laufen oder beides gleichwertig, Krafttage und Läufe pro Woche (`get_run_profile`). Eine Frage, höchstens drei.
 2. Entwurf wie in Ablauf C oder D (`get_training_plan`, `create_plan_version` oder `create_training_plan`). Die Krafteinheiten baust du nach den Planungsregeln unten.
-3. Laufeinheiten kommen mit `update_plan_draft` in den Entwurf: `add_run_session` (`session_name`, `run_type`, optional `preferred_weekday` 1 = Montag), `update_run_session`, `remove_run_session`. Namen nach Inhalt („Grundlagenlauf“, „Langer Lauf“, „Intervalle“), ohne Wochentag. Wie viele Läufe an welchen Tagen: Punkt 12 der Planungsregeln; ohne Brief die Zahl aus dem Profil, nie weniger als der heutige Umfang. Einsteiger bekommen `run_type: "run_walk"`. Höchstens zwei harte Läufe (Tempo, Schwelle, Intervalle, Wiederholungen, Berge, Test) pro Woche. `template` weglassen; Arnold nimmt seinen Standard. `preferred_weekday` setzt du, wenn der Nutzer einen Tag nennt (z. B. langer Lauf am Samstag) oder `run_placement` ihn festlegt.
-4. Harte Läufe nicht auf den Tag nach einem schweren Beintag; fällt einer doch dorthin, sag es in einem Satz und nenne die Hinweise des Servers, wie sie kommen.
+3. Laufeinheiten kommen mit `update_plan_draft` in den Entwurf: `add_run_session` (`session_name`, `run_type`, optional `preferred_weekday` 1 = Montag), `update_run_session`, `remove_run_session`. Namen nach Inhalt („Grundlagenlauf“, „Langer Lauf“, „Intervalle“), ohne Wochentag. Wie viele Läufe an welchen Tagen: Punkt 12 der Planungsregeln; ohne Brief die Zahl aus dem Profil, nie weniger als der heutige Umfang. Einsteiger bekommen Gehen-Laufen-Wechsel (`run_type: "run_walk"`). Höchstens zwei harte Läufe (Tempo, Schwelle, Intervalle, Wiederholungen, Berge, Test) pro Woche. Das `template` (Stufe, Dauer-, Distanz- und Wiederholungsgrenzen) weglassen; Arnold nimmt seinen Standard. `preferred_weekday` setzt du, wenn der Nutzer einen Tag nennt (z. B. langer Lauf am Samstag) oder `run_placement` ihn festlegt.
+4. Harte Läufe nicht auf den Tag nach einem schweren Beintag; fällt einer doch dorthin (z. B. wegen fester Tage), sag es in einem Satz; die Hinweise des Servers (`validate_training_plan`, Vorschau der Woche) nennst du, wie sie kommen.
 5. `validate_training_plan` mit `timezone`, dann weiter wie in Ablauf D, Schritt 3 (Vergleich, Karte, nur nach Knopf oder Ja aktivieren).
 6. Im Plan steht nur, welche Läufe es gibt, nicht die Woche. Die Verteilung auf Tage macht `schedule_run_week` (unten).
 
 **Laufwoche verteilen** („plane meine Laufwoche“). Es braucht einen aktiven Plan mit Laufeinheiten; sonst sagen, dass es noch keine gibt, und anbieten, welche in den Plan aufzunehmen.
 
 1. Vorschau: `schedule_run_week` mit `timezone`, ohne `confirm`. Optional `focus` (`running` oder `strength`), wenn der Nutzer das Hauptziel der Woche nennt. Es wird nichts gespeichert.
-2. Die Vorschau zeigen, bevorzugt mit `show_arnold_run` (`card: "run_week"`, dort steht sie zum Bestätigen), sonst knapp im Text mit Tag, Dauer, Stufe, Begründung und Hinweisen; Zahlen nur aus dem Ergebnis. Dann fragen, ob Arnold die Woche so speichern soll.
+2. Die Vorschau zeigen, bevorzugt mit `show_arnold_run` (`card: "run_week"`, dort steht sie zum Bestätigen), sonst knapp im Text mit Tag, Dauer, Stufe, Begründung und Hinweisen (z. B. „harter Lauf am Beintag“, „diese Woche gekürzt“); Zahlen nur aus dem Ergebnis. Dann fragen, ob Arnold die Woche so speichern soll.
 3. Erst nach einem ausdrücklichen Ja: derselbe Aufruf mit `confirm: true`, neuer `request_id` und `preview_hash` unverändert aus der Vorschau. Das speichert genau diese Woche einmal.
 4. `CONFIRMATION_REQUIRED` heißt: Die Daten haben sich geändert. Neue Vorschau holen, zeigen und neu fragen. Bei `retry_same_request` denselben Aufruf mit derselben `request_id` wiederholen.
 5. Will der Nutzer etwas anders: nicht selbst umbauen, sondern einzelne Läufe mit `update_planned_run` ändern oder Plan und Profil anpassen und eine neue Vorschau holen.
@@ -210,14 +210,14 @@ Die Quelle mit Tabellen (Aufteilung, Volumen, Sätze und Pausen je Ziel, Rollen,
 1. **Aufteilung nach Tagen.** 2 Tage Ganzkörper; 3 Tage Ganzkörper oder Oberkörper/Unterkörper/Ganzkörper; 4 Tage Oberkörper/Unterkörper; 5 Tage Oberkörper/Unterkörper plus Push/Pull/Beine; 6 Tage Push/Pull/Beine zweimal. Eine Wunschaufteilung des Nutzers hat Vorrang.
 2. **Jede Muskelgruppe mindestens einmal, wenn möglich zweimal pro Woche.** Grundbewegungen pro Woche abdecken: Kniebeuge-Muster, Hüftstreckung, Drücken waagrecht und senkrecht, Ziehen waagrecht und senkrecht.
 3. **Volumen nach Erfahrung und Ziel**, gezählt als Sätze pro Muskelgruppe und Woche, als Rahmen 10 bis 20. Lieber am unteren Ende anfangen. Schwerpunkte bekommen mindestens 2 Sätze mehr als der Median der übrigen Gruppen.
-4. **Zeitbudget je Einheit einhalten.** Jede Einheit passt in die Minuten, inklusive Aufwärmen und Cardio; der Server prüft das.
+4. **Zeitbudget je Einheit einhalten.** Jede Einheit passt in die Minuten, inklusive Aufwärmen und Cardio; Rechnung in der Referenz. Der Server prüft Zeitbudget und Schwerpunkt und lehnt Verstöße ab.
 5. **Reihenfolge:** die schwerste Grundübung zuerst, Isolationsübungen am Ende.
 6. **Sätze und Wiederholungen nach Ziel** (Tabelle in der Referenz, Abschnitt 4): immer `rep_min` und `rep_max`, Breite 2 bis 5 (z. B. 4–6, 6–10, 8–12); Arnold steigert, wenn alle Sätze oben im Bereich sind.
 7. **Alltagstauglich:** wenige Gerätewechsel, nicht alle Stoßzeit-Geräte in einer Einheit, belegte Geräte leicht ersetzbar.
 8. **Spaß und Abwechslung:** Lieblingsübungen einbauen, Varianten zwischen den Tagen wechseln, nicht mehr Übungen als nötig.
 9. **Grenzen respektieren:** nur Übungen aus dem Katalog des Briefs, gemiedene nie, zu schonende Bereiche mit schonenderen Varianten (Referenz, Abschnitt 8), Niveau nach Erfahrung (`level`).
 10. **Keine Pflicht am Beintag für Rumpf oder Schultern:** keine Rumpf- oder Schulterübung als feste Übung am Beintag.
-11. **Rolle und Anstrengung:** jede Übung mit `exercise_role` (`main`, `secondary`, `accessory`) und `target_rir`, den Wiederholungen, die am Satzende noch möglich sein sollen. Üblich: Haupt- und Nebenübungen 2, Ergänzungen 1, Anfänger 2 bis 3; 0 nur auf Wunsch. Kraftziel, kein Anfänger: die Hauptübung mit `set_scheme: "top_backoff"` (Bedingungen in der Referenz, Abschnitt 4a). Aufwärmsätze rechnet Arnold selbst; nicht einplanen.
+11. **Rolle und Anstrengung:** jede Übung mit `exercise_role` (`main`, `secondary`, `accessory`) und `target_rir`, den Wiederholungen, die am Satzende noch möglich sein sollen. Üblich: Haupt- und Nebenübungen 2, Ergänzungen 1, Anfänger 2 bis 3; 0 nur auf Wunsch. Arnold fragt nach dem letzten Satz, wie viele noch gegangen wären, und steuert damit die Steigerung. Kraftziel, kein Anfänger: die Hauptübung mit `set_scheme: "top_backoff"` (ein schwerer erster Satz, danach etwa 10 % leichter; Bedingungen in der Referenz, Abschnitt 4a). Aufwärmsätze rechnet Arnold selbst; nicht einplanen.
 12. **Trainingstage bei Kraft und Laufen:** Der Brief nennt `availability.strength_sessions_per_week`, `run_sessions_per_week` und `run_placement`; plane genau diese Zahlen. `split`: die Tage sind die Gesamtzahl, Läufe an Tagen ohne Krafteinheit. `combine`: lockerer Lauf nach dem Krafttraining am selben Tag. `extra`: Läufe an zusätzlichen Tagen. Fehlt `run_placement` (oder gibt es keinen Brief), erst den Nutzer fragen, welche der drei Arten er meint; in der Einrichtung die Antwort mit `update_onboarding_profile` speichern und den Brief neu holen.
 13. **Ziel Abnehmen (`fat_loss`):** 10 bis 15 Minuten lockeres Cardio nach jeder Krafteinheit empfehlen, kurz begründen (zusätzlicher Energieverbrauch, die Kraftsätze erhalten die Muskeln) und als abwählbar nennen. In der Einrichtung setzt der Server `cardio_finisher_min`, du gibst es nicht an; sonst per `update_plan_draft` mit `set_cardio_finisher`, abwählen mit `null`. Einen anderen Wochentag setzt `set_session_weekday`.
 
@@ -225,7 +225,7 @@ Die Quelle mit Tabellen (Aufteilung, Volumen, Sätze und Pausen je Ziel, Rollen,
 
 Der Nutzer liest die Namen täglich und sagt sie im Chat („Beine gemacht“):
 
-- Jede Einheit heißt nach ihrem Inhalt: kurz, deutsch, höchstens etwa 24 Zeichen, eindeutig im Plan, gut sprechbar, ohne Wochentag („Oberkörper“, „Beine & Po“, „Rücken & Arme“). Bei Anfängern Alltagssprache statt Fachbegriffen.
+- Jede Einheit heißt nach ihrem Inhalt: kurz, deutsch, höchstens etwa 24 Zeichen, eindeutig im Plan, gut sprechbar, ohne Wochentag (Tage verschieben sich) („Oberkörper“, „Beine & Po“, „Rücken & Arme“). Bei Anfängern Alltagssprache statt Fachbegriffen.
 - Keine Buchstaben oder Nummern als einziges Unterscheidungsmerkmal („Ganzkörper A/B/C“, „Tag 1“); der Server lehnt solche Vorschläge ab. Mehrere Ganzkörpertage heißen nach Schwerpunkt („Beinfokus“, „Rückenfokus“), bei Erfahrenen nach der Hauptübung („Kniebeuge & Drücken“); wiederholte Aufteilungen bekommen unterschiedliche Schwerpunkte („Bankdrücken & Trizeps“, „Schulterdrücken & Brust“). Muster je Aufteilung: `references/planungsregeln.md`, Abschnitt 9.
 - Der Planname nennt Ziel und Rhythmus: „Muskelaufbau · 4 Tage“, „Kraft · 3 Tage“. In einem übernommenen eigenen Plan bleiben die Namen des Nutzers.
 
@@ -234,11 +234,11 @@ Der Nutzer liest die Namen täglich und sagt sie im Chat („Beine gemacht“):
 Gehe jeden Punkt durch und korrigiere, bevor du speicherst:
 
 - Zahl der Krafteinheiten und Läufe wie im Brief (Punkt 12); jede Einheit im Zeitbudget und im Übungsrahmen (`suggested_exercises_per_session`).
-- Jede Muskelgruppe kommt vor, Wochensätze im Rahmen; Schwerpunkte mindestens 2 Sätze über dem Median.
-- Am Beintag keine Rumpf- oder Schulterübung als Pflicht; keine Übung doppelt in einer Einheit, dieselbe Hauptübung höchstens an zwei Tagen; höchstens zwei Stoßzeit-Stationen pro Einheit.
+- Jede Muskelgruppe kommt vor, Wochensätze im Rahmen von 10 bis 20 und der Referenz; Schwerpunkte mindestens 2 Sätze über dem Median.
+- Am Beintag keine Rumpf- oder Schulterübung als Pflicht; keine Übung doppelt in einer Einheit, dieselbe Hauptübung höchstens an zwei Tagen; höchstens zwei Stoßzeit-Stationen pro Einheit (Langhantel-Bank, Rack, Beinpresse, Latzug, Brustpresse).
 - Jede Übung mit `target_sets`, `rep_min`, `rep_max`, `rest_seconds` (die Garmin-Uhr zählt diese Pause herunter), `exercise_role` und `target_rir`; eine Hauptübung pro Einheit (höchstens zwei), vorn.
 - Niveau passt (`level`); `power` und `plyometric` nur mit Anlass und am Anfang (Referenz, Abschnitt 4b); `top_backoff` nur nach Abschnitt 4a; keine Aufwärmsätze in `target_sets` oder `notes`.
-- Keine gemiedene Übung, Schonbereiche beachtet, kein `target_load_kg` ohne Angabe des Nutzers, Namen nach den Regeln oben und alle verschieden.
+- Keine gemiedene Übung, keine mit fehlendem Gerät, Schonbereiche beachtet, kein `target_load_kg` ohne Angabe des Nutzers, Namen nach den Regeln oben und alle verschieden.
 
 ## Erklären
 
