@@ -528,6 +528,14 @@ export const PlanEditSchema = z.discriminatedUnion("type", [
     ...partialTargets.shape,
   }),
   z.strictObject({
+    /**
+     * Fills every position without a weight with Arnold's start-weight
+     * estimate ("Arnold schätzen lassen", OBP-005). Only for the draft of an
+     * open setup; positions Arnold cannot estimate stay without a weight.
+     */
+    type: z.literal("estimate_plan_loads"),
+  }),
+  z.strictObject({
     type: z.literal("remove_plan_exercise"),
     plan_item_id: id,
   }),

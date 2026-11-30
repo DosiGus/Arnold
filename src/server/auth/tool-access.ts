@@ -140,6 +140,9 @@ export const TOOL_ACCESS: Readonly<Record<string, ToolAccessClass>> = {
   cancel_onboarding: "ONBOARDING_PREVIEW",
   // Skybridge plan card (app only): reads the user's plan like get_training_plan.
   get_plan_card: "AUTHENTICATED_READ",
+  // OBP-005, proposal card (app only): alternatives for one exercise of the
+  // setup's draft. A read of the setup, authorized like get_onboarding_state.
+  get_exercise_alternatives: "ONBOARDING_PREVIEW",
 };
 
 export class UnclassifiedToolError extends Error {

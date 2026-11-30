@@ -1473,6 +1473,59 @@ export const PlanInsightsSchema = z.strictObject({
 export type PlanInsights = z.infer<typeof PlanInsightsSchema>;
 
 /**
+ * What the editable plan proposal of the setup shows besides the plan itself
+ * (OBP-005). The plan's own fields stay in `plan`: per position
+ * `target_load_basis` (per_implement = je Hantel, total = gesamt, …), per
+ * strength session `preferred_weekday` and `cardio_finisher_min`, per run
+ * `preferred_weekday`. This adds only what the plan does not carry.
+ */
+export const ProposalWarmupSchema = z.strictObject({
+  /** General warm-up before the first exercise, in minutes. */
+  general_minutes: z.literal(5),
+  /** The first main exercise of the session; null without one that ramps. */
+  plan_item_id: ArnoldIdSchema.nullable(),
+  exercise_name: z.string().nullable(),
+  /**
+   * Ramp sets before the first working set (src/analytics/warmup.ts). Empty
+   * when the working weight is unknown or the exercise has no scalable weight.
+   */
+  sets: z.array(
+    z.strictObject({
+      reps: z.number().int().positive(),
+      load_kg: z.number().positive(),
+    }),
+  ),
+  /** A general hint without numbers when there are no sets; else null. */
+  note: z.string().nullable(),
+});
+export type ProposalWarmup = z.infer<typeof ProposalWarmupSchema>;
+
+export const PlanProposalDetailsSchema = z.strictObject({
+  /** True when fat loss is a goal: the card offers the cardio check box. */
+  cardio_recommended: z.boolean(),
+  /** How strength and running share the days; null when not answered. */
+  run_placement: z.enum(["split", "combine", "extra"]).nullable(),
+  /** True when at least one strength or run session has a weekday. */
+  fixed_weekdays: z.boolean(),
+  sessions: z.array(
+    z.strictObject({
+      session_id: ArnoldIdSchema,
+      warmup: ProposalWarmupSchema,
+      exercises: z.array(
+        z.strictObject({
+          plan_item_id: ArnoldIdSchema,
+          /** Catalog label ("Kurzhanteln", "Kabelzug", …); null when unknown. */
+          equipment_label: z.string().nullable(),
+          /** False for bodyweight-only exercises: no weight field. */
+          can_have_load: z.boolean(),
+        }),
+      ),
+    }),
+  ),
+});
+export type PlanProposalDetails = z.infer<typeof PlanProposalDetailsSchema>;
+
+/**
  * The plan card after the setup (`get_plan_card`, app only): the active plan
  * or newest draft, Arnold's figures for it, the start-weight estimates and
  * the saved setup answers the card names under "Das habe ich berücksichtigt".
@@ -1551,6 +1604,12 @@ export const OnboardingStateSchema = z.strictObject({
    * null without a plan.
    */
   plan_insights: PlanInsightsSchema.nullable().default(null),
+  /**
+   * What the editable proposal card shows besides the plan (OBP-005):
+   * equipment, weight possible, warm-up per session, cardio and weekday
+   * flags. Null without a plan.
+   */
+  proposal: PlanProposalDetailsSchema.nullable().default(null),
   /** `production` when the setup belongs to a verified account. */
   mode: z.enum(["fixture", "production"]),
   setup_finish_available: z.boolean().default(false),

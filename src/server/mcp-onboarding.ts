@@ -22,6 +22,10 @@
  *     cheerful message about something that did not happen.
  */
 import {
+  ExerciseAlternativesInputSchema,
+  ExerciseAlternativesSchema,
+} from "../shared/exercise-alternatives-contract.js";
+import {
   LEGACY_ONBOARDING_URIS,
   onboardingResourceUri,
   registerUiBundle,
@@ -322,6 +326,35 @@ export function registerOnboardingTools(
           card.plan
             ? `${card.plan.name}: ${card.plan.session_count} Trainingseinheiten.`
             : "Noch kein Trainingsplan.",
+        );
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  );
+
+  server.registerTool(
+    "get_exercise_alternatives",
+    {
+      title: "Übungsalternativen laden",
+      description:
+        "Nur für die Vorschlagskarte der Einrichtung: bis zu sechs ähnliche Übungen für eine Übung des Planentwurfs (plan_item_id), passend zu Trainingsort und Geräten, ohne Übungen derselben Einheit und ohne gemiedene Übungen. Ändert nichts; getauscht wird mit update_plan_draft und replace_plan_exercise.",
+      inputSchema: ExerciseAlternativesInputSchema,
+      outputSchema: ExerciseAlternativesSchema,
+      annotations: readOnly,
+      _meta: { ui: { visibility: ["app"] } },
+    },
+    async (input) => {
+      try {
+        const found = await onboarding.exerciseAlternatives(
+          input,
+          actorContext,
+        );
+        return ok(
+          found,
+          found.alternatives.length
+            ? `${found.alternatives.length} Alternativen.`
+            : "Keine passende Alternative.",
         );
       } catch (error) {
         return failure(error);
