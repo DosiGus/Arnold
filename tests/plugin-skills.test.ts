@@ -425,7 +425,7 @@ describe("running skills (RUN-011)", () => {
       join(SKILLS, "arnold-coach", "references", "trainingswissenschaft.md"),
     );
     expect(science).toContain("## 7. Laufen");
-    expect(RUN_RULES_VERSION).toBe("1.2.0");
+    expect(RUN_RULES_VERSION).toBe("1.3.0");
     expect(science).toContain(`Regelstand ${RUN_RULES_VERSION}`);
     const shares = LONG_SHARE_MAX_BY_RUNS;
     expect(science).toContain(

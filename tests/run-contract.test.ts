@@ -6,6 +6,7 @@ import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { ArnoldIdSchema } from "../src/shared/arnold-schema-v1";
 import {
+  HARD_RUN_TYPES,
   RUN_ENVIRONMENTS,
   RUN_LIMITS,
   RUN_TYPES,
@@ -309,5 +310,34 @@ describe("POST /runs", () => {
     expect(
       WatchRunRpeRequestSchema.safeParse({ request_id: "r-1", rpe: 0 }).success,
     ).toBe(false);
+  });
+});
+
+describe("hard run types (D-027, W2-02)", () => {
+  it("count fartlek and progression as hard, never long runs or strides", () => {
+    expect(HARD_RUN_TYPES).toContain("fartlek");
+    expect(HARD_RUN_TYPES).toContain("progression");
+    expect(HARD_RUN_TYPES).not.toContain("long");
+    expect(HARD_RUN_TYPES).not.toContain("strides");
+  });
+
+  it("keep the run types of the wire codes unchanged (append-only)", () => {
+    expect([...RUN_TYPES]).toEqual([
+      "recovery",
+      "base",
+      "long",
+      "progression",
+      "tempo",
+      "threshold_intervals",
+      "intervals",
+      "repetitions",
+      "strides",
+      "hills",
+      "fartlek",
+      "run_walk",
+      "test",
+      "free",
+    ]);
+    for (const type of HARD_RUN_TYPES) expect(RUN_TYPES).toContain(type);
   });
 });

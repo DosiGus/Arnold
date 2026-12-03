@@ -1,6 +1,10 @@
 import type { RunType } from "../../shared/run-contract.js";
-import { HARD_RUN_TYPES } from "../../shared/run-contract.js";
 import { addDays, compareDate } from "../period.js";
+import { LEG_MUSCLES as PLANNER_LEG_MUSCLES } from "../planner/constants.js";
+import { traitsOf } from "../planner/exercise-traits.js";
+import { legLoadOfDay } from "../planner/leg-load.js";
+import { countsAsHard } from "../planner/run-classes.js";
+import type { CountedItem } from "../planner/types.js";
 import {
   day,
   dayLabel,
@@ -70,27 +74,68 @@ export interface StrengthDataInput {
     readonly workout_id: string;
     readonly exercise_id: string | null;
     readonly set_type: string;
+    /** Repetitions (jump contacts); absent = unknown. */
+    readonly reps?: number | null;
+    /** Reps in reserve; null or absent = unknown (counts like RIR <= 2). */
+    readonly rir?: number | null;
   }[];
   readonly exercises: readonly {
     readonly exercise_id: string;
     readonly primary_muscle: string | null;
+    /** All primary muscles; absent: `[primary_muscle]` (OR-26). */
+    readonly primary_muscles?: readonly string[] | null;
+    readonly secondary_muscles?: readonly string[] | null;
+    readonly kind?: string | null;
+    readonly mechanic?: string | null;
+    readonly default_execution_mode?: string | null;
   }[];
 }
 
 const heavy = (sets: number | null) =>
   sets === null ? null : sets >= HEAVY_LEG_MIN_WORKING_SETS;
 
+/** Legacy leg names that mean one planner muscle (the rest of them: quads). */
+const LEGACY_TO_PLANNER: Readonly<Record<string, string>> = {
+  glute: "glutes",
+  gesäß: "glutes",
+  gesaess: "glutes",
+  po: "glutes",
+  beinbeuger: "hamstrings",
+};
+
+/**
+ * A muscle name as the planner counts it: `legs` and the other legacy names
+ * of this module become a leg muscle (OR-26), calves and the like stay what
+ * they are and never count.
+ */
+function plannerMuscle(muscle: string): string {
+  const key = muscle.trim().toLowerCase();
+  if ((PLANNER_LEG_MUSCLES as readonly string[]).includes(key)) return key;
+  if (LEGACY_TO_PLANNER[key] !== undefined) return LEGACY_TO_PLANNER[key];
+  return LEG_MUSCLES.has(key) ? "quads" : key;
+}
+
+const primaryOf = (exercise: StrengthDataInput["exercises"][number]) => [
+  ...new Set(
+    (exercise.primary_muscles?.length
+      ? exercise.primary_muscles
+      : exercise.primary_muscle === null
+        ? []
+        : [exercise.primary_muscle]
+    ).map(plannerMuscle),
+  ),
+];
+
 /**
  * Strength days from the stored training: completed strength workouts, one
- * entry per calendar day (`workout_date_local`), leg working sets summed over
- * the sessions of that day. Warm-up sets do not count. A set whose exercise
- * is unknown makes the count a lower bound; if that could decide a heavy leg
- * day, the day is unknown.
+ * entry per calendar day (`workout_date_local`). The leg load of a day is the
+ * planner's (`legLoadOfDay`, F27): whole working sets with a leg muscle in the
+ * primary muscles (deadlift counts, calves never), at the lowest logged RIR
+ * of an exercise. A day with an unknown exercise, set count or RIR is
+ * unknown (`heavy_legs: null`, unknown is not 0). Warm-up sets do not count.
  */
 export function strengthDays(data: StrengthDataInput): StrengthDay[] {
-  const muscles = new Map(
-    data.exercises.map((e) => [e.exercise_id, e.primary_muscle]),
-  );
+  const exercises = new Map(data.exercises.map((e) => [e.exercise_id, e]));
   const workouts = new Map(
     data.workouts
       .filter(
@@ -100,28 +145,86 @@ export function strengthDays(data: StrengthDataInput): StrengthDay[] {
       )
       .map((w) => [w.workout_id, day(w.workout_date_local)]),
   );
-  const byDate = new Map<string, { legs: number; unknown: number }>();
+  /** Per day and exercise: working sets, their RIR and reps. */
+  type Group = { sets: number; rirs: (number | null)[]; reps: number | null };
+  const byDate = new Map<string, Map<string, Group>>();
   for (const date of workouts.values())
-    if (!byDate.has(date)) byDate.set(date, { legs: 0, unknown: 0 });
+    if (!byDate.has(date)) byDate.set(date, new Map());
   for (const set of data.sets) {
     const date = workouts.get(set.workout_id);
     if (date === undefined || set.set_type === "warmup") continue;
-    const entry = byDate.get(date)!;
-    const muscle =
-      set.exercise_id === null ? undefined : muscles.get(set.exercise_id);
-    if (muscle === undefined) entry.unknown += 1;
-    else if (isLegMuscle(muscle)) entry.legs += 1;
+    const groups = byDate.get(date)!;
+    // A set without an exercise cannot be told from a leg set: one unknown group.
+    const id = set.exercise_id ?? "";
+    const group = groups.get(id) ?? { sets: 0, rirs: [], reps: null };
+    group.sets += 1;
+    group.rirs.push(set.rir ?? null);
+    if (set.reps != null) group.reps = Math.max(group.reps ?? 0, set.reps);
+    groups.set(id, group);
   }
+  const muscles = (id: string) => {
+    const exercise = exercises.get(id);
+    return { primary: exercise === undefined ? [] : primaryOf(exercise) };
+  };
+  const traits = (id: string) => {
+    const exercise = exercises.get(id);
+    return traitsOf({
+      exercise_id: id,
+      name_de: "",
+      status: "active",
+      family_key: "",
+      muscle_group: exercise?.primary_muscle ?? "",
+      primary_muscles: exercise === undefined ? [] : primaryOf(exercise),
+      secondary_muscles: [...(exercise?.secondary_muscles ?? [])],
+      mechanic:
+        exercise?.mechanic === "compound" || exercise?.mechanic === "isolation"
+          ? exercise.mechanic
+          : null,
+      kind: exercise?.kind ?? null,
+      level: null,
+      needs: [],
+      default_execution_mode: exercise?.default_execution_mode ?? null,
+    });
+  };
   return [...byDate]
     .sort(([a], [b]) => compareDate(a, b))
-    .map(([date, { legs, unknown }]) => {
-      const decided =
-        legs >= HEAVY_LEG_MIN_WORKING_SETS ||
-        legs + unknown < HEAVY_LEG_MIN_WORKING_SETS;
+    .map(([date, groups]) => {
+      const items: CountedItem[] = [...groups].map(([id, group]) => ({
+        exercise_id: id,
+        sets: group.sets,
+        target_rir: group.rirs.some((rir) => rir === null)
+          ? null
+          : Math.min(...(group.rirs as number[])),
+        reps_max: group.reps,
+        target_seconds: null,
+        warmup_drill: false,
+      }));
+      const load = legLoadOfDay(items, traits, muscles);
+      // What is known can already decide: six known leg sets or known jumps
+      // make the day heavy whatever is unknown beside them (as before W2-02).
+      const knownLegSets = items
+        .filter(
+          (item) =>
+            traits(item.exercise_id).plyo === null &&
+            muscles(item.exercise_id).primary.some((m) =>
+              (PLANNER_LEG_MUSCLES as readonly string[]).includes(m),
+            ),
+        )
+        .reduce((sum, item) => sum + (item.sets ?? 0), 0);
+      const decidedHeavy =
+        load.level === "heavy" &&
+        (knownLegSets >= HEAVY_LEG_MIN_WORKING_SETS ||
+          load.reasons.some((reason) =>
+            ["leg_sets_ge_6", "plyo_low_gt_40", "plyo_high"].includes(reason),
+          ));
       return {
         date,
-        leg_sets: unknown === 0 ? legs : null,
-        heavy_legs: decided ? legs >= HEAVY_LEG_MIN_WORKING_SETS : null,
+        leg_sets: load.leg_sets,
+        heavy_legs: decidedHeavy
+          ? true
+          : load.unknown
+            ? null
+            : load.level === "heavy",
         planned: false,
       };
     });
@@ -137,12 +240,20 @@ export function plannedStrengthDay(
   items: readonly {
     readonly target_sets: number | null;
     readonly primary_muscle: string | null;
+    /** All primary muscles; a leg muscle among them counts (OR-26). */
+    readonly primary_muscles?: readonly string[] | null;
   }[],
 ): StrengthDay {
   let legs = 0;
   let unknown = false;
   for (const item of items) {
-    if (!isLegMuscle(item.primary_muscle)) continue;
+    if (
+      !isLegMuscle(item.primary_muscle) &&
+      !(item.primary_muscles ?? []).some((m) =>
+        (PLANNER_LEG_MUSCLES as readonly string[]).includes(plannerMuscle(m)),
+      )
+    )
+      continue;
     if (item.target_sets === null) unknown = true;
     else legs += item.target_sets;
   }
@@ -171,7 +282,8 @@ export function legLoadOn(
   return { strength: true, heavy: sum >= HEAVY_LEG_MIN_WORKING_SETS };
 }
 
-export const isHardRun = (type: RunType) => HARD_RUN_TYPES.includes(type);
+/** Alias of `countsAsHard` for a run type (fartlek and progression count, D-027). */
+export const isHardRun = (type: RunType) => countsAsHard({ run_type: type });
 
 /**
  * Interference of one run on `date` with the strength days around it. The
