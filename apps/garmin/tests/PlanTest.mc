@@ -809,3 +809,46 @@ function planSyncWithoutMarkSendsNoConfirmation(logger as Logger) as Boolean {
     Expect.equal(rig.pairing.client.pendingCount(), 0);
     return true;
 }
+
+// ---- the hold time of a plan item (W5-04) ----
+
+(:test)
+function aPlanItemWithAHoldTimeIsAHoldAndItsSetsCarryTheSeconds(logger as Logger) as Boolean {
+    var day = PlayerRig.dayBody(false);
+    PlayerRig.change(day, "items", 0, "hs", 45);
+    var plan = new TrainingPlan(day);
+    Test.assert(plan.exercises[0].isHold());
+    Expect.equal(plan.exercises[0].holdSeconds, 45);
+    Expect.equal(plan.exercises[0].sets[0].reps, 45);     // hs is the truth, the reps are only its copy
+    Expect.equal(plan.exercises[0].sets[2].reps, 45);
+    Test.assert(!plan.exercises[1].isHold());
+    Expect.equal(plan.exercises[1].sets[0].reps, 10);     // the others stay as they are
+    return true;
+}
+
+(:test)
+function aPlanItemWithoutOrWithAnInvalidHoldTimeIsNoHold(logger as Logger) as Boolean {
+    var plain = new TrainingPlan(PlayerRig.dayBody(false));
+    Test.assert(!plain.exercises[0].isHold());
+    Test.assert(plain.exercises[0].holdSeconds == null);
+    var values = [0, -5, 601, "30", null] as Array;
+    for (var i = 0; i < values.size(); i++) {
+        var day = PlayerRig.dayBody(false);
+        PlayerRig.change(day, "items", 0, "hs", values[i] as Object or Null);
+        var plan = new TrainingPlan(day);
+        Test.assert(!plan.exercises[0].isHold());
+        Expect.equal(plan.exercises[0].sets[0].reps, 8);   // the repetitions of an older plan stay
+    }
+    return true;
+}
+
+(:test)
+function aSwappedHoldIsNoHoldAnymore(logger as Logger) as Boolean {
+    var day = PlayerRig.dayBody(false);
+    PlayerRig.change(day, "items", 0, "hs", 30);
+    PlayerRig.change(day, "items", 0, "a", [3] as Array);
+    var plan = new TrainingPlan(day);
+    plan.swap(0, 3);
+    Test.assert(!plan.exercises[0].isHold());
+    return true;
+}

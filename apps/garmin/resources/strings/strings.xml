@@ -69,6 +69,8 @@
     <string id="TrRepsOnly">$1$ x</string>
     <string id="TrKgAndReps">kg x $1$</string>
     <string id="TrRepsUnit">reps</string>
+    <string id="TrHoldUnit">sec</string>
+    <string id="TrHold">Hold</string>
     <string id="TrHeartRate">$1$ bpm</string>
     <string id="TrRest">Rest</string>
     <string id="TrNextSet">Next: set $1$ of $2$</string>

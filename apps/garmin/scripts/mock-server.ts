@@ -49,6 +49,7 @@ import {
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { WatchRunRequestSchema } from "../../../src/shared/run-contract.js";
+import { WatchWorkoutRequestSchema } from "../../../src/shared/watch-contract.js";
 import { WatchMobilityRequestSchema } from "../../../src/shared/mobility-contract.js";
 
 const BASE = "/api/watch/v1";
@@ -467,18 +468,19 @@ function route(
       : { status: 200, body: found.detail, headers: { ETag: found.etag } };
   }
   if (method === "POST" && path === "/workouts") {
-    const requestId = body?.request_id;
-    const sessionUuid = body?.session_uuid;
-    if (
-      typeof requestId !== "string" ||
-      typeof sessionUuid !== "string" ||
-      !Array.isArray(body?.exercises) ||
-      body.exercises.length === 0
-    )
+    // The strength upload is checked against the real server schema (W5-04): d (held seconds) and srpe included;
+    // the upload of an older watch app without them passes as well.
+    const parsed = WatchWorkoutRequestSchema.safeParse(body);
+    if (!parsed.success)
       return fail(
         "VALIDATION_ERROR",
-        "request_id, session_uuid und exercises fehlen.",
+        parsed.error.issues
+          .map((issue) => `${issue.path.join(".")}: ${issue.message}`)
+          .join("; ")
+          .slice(0, 300),
       );
+    const requestId = parsed.data.request_id;
+    const sessionUuid = parsed.data.session_uuid;
     const hash = bodyHash(body);
     const seen = state.workouts.get(requestId);
     if (seen) {
@@ -1073,7 +1075,18 @@ async function selfTest(port: number, fixturesDir: string) {
   const workout = {
     request_id: "r-self-test",
     session_uuid: sessionUuid,
-    exercises: [{ exercise_id: "ex_1", sets: [] }],
+    plan_version_id: "plv_1",
+    session_id: "ses_1",
+    workout_date_local: "2026-12-03",
+    utc_offset_min: 60,
+    started_at_utc: "2026-12-03T08:00:00Z",
+    ended_at_utc: "2026-12-03T08:50:00Z",
+    exercises: [
+      {
+        exercise_id: "ex_1",
+        sets: [{ reps: 8, load_g: 60000, side: "both", t0: 1000, t1: 1040 }],
+      },
+    ],
   };
   const pending = await call(
     "PUT",
@@ -1100,7 +1113,7 @@ async function selfTest(port: number, fixturesDir: string) {
       await call(
         "POST",
         `${BASE}/workouts`,
-        { ...workout, exercises: [{ skip: true }] },
+        { ...workout, exercises: [{ plan_item_id: "it_1", skip: true }] },
         auth,
       )
     ).status === 409,
@@ -1512,6 +1525,84 @@ async function runE2e(port: number, fixturesDir: string, file: string) {
       renamed.status === 409 &&
         JSON.stringify(renamed.body).includes("DUPLICATE_WORKOUT"),
     );
+  }
+  // W5-04: the strength uploads the simulator printed (`WORKPAYLOAD <name> <json>`): one as the watch built it before
+  // the held seconds and the effort ("kraft-alt"), one with a hold and srpe ("kraft-neu"). Both pass the server's
+  // schema (the mock checks WatchWorkoutRequestSchema), a repeat is the same workout, and the new fields are there
+  // (or, in the old one, not).
+  const strength = new Map<string, Json>();
+  for (const line of readFileSync(file, "utf8")
+    .split("\n")
+    .filter((l) => l.includes("WORKPAYLOAD "))) {
+    const match = /WORKPAYLOAD (\S+) (\{.*\})\s*$/.exec(line);
+    if (match)
+      strength.set(
+        match[1]!,
+        JSON.parse(match[2]!.replace(/\\"/g, '"')) as Json,
+      );
+  }
+  for (const name of ["kraft-alt", "kraft-neu"])
+    check(`${name}: vom Simulator ausgegeben`, strength.has(name));
+  const setsOf = (payload: Json | undefined): Json[] =>
+    ((payload?.exercises as Json[]) ?? []).flatMap(
+      (exercise) => (exercise.sets as Json[] | undefined) ?? [],
+    );
+  const oldStrength = strength.get("kraft-alt");
+  const newStrength = strength.get("kraft-neu");
+  if (oldStrength)
+    check(
+      "kraft-alt: ohne d und srpe",
+      oldStrength.srpe === undefined &&
+        setsOf(oldStrength).every((set) => set.d === undefined),
+    );
+  if (newStrength)
+    check(
+      "kraft-neu: Halten mit d (ohne Wiederholungen) und srpe",
+      typeof newStrength.srpe === "number" &&
+        setsOf(newStrength).some((set) => set.d === 30 && set.reps === 0) &&
+        setsOf(newStrength).some((set) => set.d === undefined),
+    );
+  for (const [name, payload] of strength) {
+    const first = await call("POST", `${BASE}/workouts`, payload, auth);
+    if (first.status !== 200) console.log(JSON.stringify(first.body));
+    check(
+      `${name}: Server-Schema nimmt die Einheit an`,
+      first.status === 200 && first.body?.replayed === false,
+    );
+    const again = await call("POST", `${BASE}/workouts`, payload, auth);
+    check(
+      `${name}: Wiederholung ist dieselbe Einheit (replayed)`,
+      again.status === 200 &&
+        again.body?.replayed === true &&
+        again.body?.workout_id === first.body?.workout_id,
+    );
+  }
+  // The schema is real: a hold with d = 0 or a srpe of 11 is refused (422 VALIDATION_ERROR).
+  if (newStrength) {
+    const refused = [
+      {
+        ...newStrength,
+        request_id: `gw_${randomUUID()}`,
+        srpe: 11,
+      },
+      {
+        ...newStrength,
+        request_id: `gw_${randomUUID()}`,
+        exercises: [
+          {
+            exercise_id: "ex_x",
+            sets: [{ reps: 0, load_g: 0, side: "both", t0: 1, t1: 2, d: 0 }],
+          },
+        ],
+      },
+    ];
+    for (const [i, body] of refused.entries()) {
+      const r = await call("POST", `${BASE}/workouts`, body, auth);
+      check(
+        `kraft-neu: ungültiges ${i === 0 ? "srpe" : "d"} wird abgewiesen`,
+        r.status === 422 && JSON.stringify(r.body).includes("VALIDATION_ERROR"),
+      );
+    }
   }
   // A server without the consent: the watch's run without heart rate values loses nothing.
   await call("POST", "/__mock/health-consent", { on: false });

@@ -72,6 +72,9 @@ class PlannedExercise {
     var goalTarget as Number or Null;    // grams or repetitions
     var goalInReps as Boolean;
     var goalPermille as Number or Null;  // progress from the server; null = unknown
+    // Hold time target in seconds (plan item "hs", ARN-WP W5-04); null: not a hold. A hold counts
+    // down on the set screen; its sets carry the seconds as reps (as before, for older watches).
+    var holdSeconds as Number or Null;
 
     function initialize(item as Dictionary, entry as Dictionary, plannedSets as Array<PlannedSet>) {
         planItemId = item["id"] instanceof String ? item["id"] as String : null;
@@ -100,6 +103,14 @@ class PlannedExercise {
         lastTime = item["l"] instanceof String ? item["l"] as String : null;
         note = item["n"] instanceof String ? item["n"] as String : null;
         sets = plannedSets;
+        holdSeconds = null;
+        var hold = item["hs"];
+        if (hold instanceof Number && (hold as Number) >= 1 && (hold as Number) <= 600) {
+            holdSeconds = hold as Number;
+            for (var i = 0; i < sets.size(); i++) {
+                sets[i].reps = holdSeconds;   // hs is the truth for a new watch; the reps are only its copy
+            }
+        }
         goalTarget = null;
         goalInReps = false;
         goalPermille = null;
@@ -114,6 +125,11 @@ class PlannedExercise {
                 goalPermille = progress instanceof Number ? progress as Number : null;
             }
         }
+    }
+
+    // A hold exercise counts down instead of counting repetitions.
+    function isHold() as Boolean {
+        return holdSeconds != null;
     }
 }
 
