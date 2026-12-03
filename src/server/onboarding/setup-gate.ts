@@ -30,6 +30,7 @@ export const SETUP_GATED_TOOLS: ReadonlySet<string> = new Set([
   "complete_workout",
   "cancel_workout",
   "log_workout",
+  "rate_workout",
   "mark_recap_seen",
   "void_workout",
   "create_exercise",
