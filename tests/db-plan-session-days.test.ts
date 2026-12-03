@@ -10,6 +10,7 @@ import { readFile } from "node:fs/promises";
 import pg from "pg";
 import { afterAll, describe, expect, inject, it } from "vitest";
 import { migrate } from "../src/server/db/migrate";
+import { rollbackTo, versionsFrom } from "./fixtures/migrations";
 import type { PlanEdit } from "../src/shared/plan-contract";
 import { appDatabase, asOwner, newAccount } from "./fixtures/arnold-db.js";
 
@@ -274,6 +275,8 @@ describe("rollback script 015 → 14 → 15", () => {
         after: { preferred_weekday: 3 },
       });
 
+      // Later migrations are undone first; for 015 itself this is a no-op.
+      await rollbackTo(url.toString(), 15);
       const script = await readFile("db/rollback/015_down.sql", "utf8");
       await exec(script);
       for (const column of added) expect(await columns()).not.toContain(column);
@@ -292,7 +295,7 @@ describe("rollback script 015 → 14 → 15", () => {
         ).rows[0].v,
       ).toBe(14);
       await expect(exec(script)).rejects.toThrow(/not applied/);
-      expect(await migrate(url.toString())).toEqual([15]);
+      expect(await migrate(url.toString())).toEqual(versionsFrom(15));
       expect(await columns()).toEqual(expect.arrayContaining(added));
     } finally {
       await asOwner((c) => c.query(`drop database ${name} with (force)`));

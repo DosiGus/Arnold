@@ -9,6 +9,11 @@ import { readFile } from "node:fs/promises";
 import pg from "pg";
 import { afterAll, describe, expect, inject, it } from "vitest";
 import { migrate } from "../src/server/db/migrate";
+import {
+  migrateThrough,
+  rollbackTo,
+  versionsFrom,
+} from "./fixtures/migrations";
 import { commitWrite } from "../src/server/plan/commit";
 import { fingerprint } from "../src/server/workout/infrastructure";
 import type { EntityChange } from "../src/server/workout/infrastructure";
@@ -540,23 +545,14 @@ describe("rollback script 004 → 3 → 4", () => {
         )
       ).rows.map((r) => r.table_name as string);
     try {
-      expect(await migrate(url.toString())).toEqual([
-        1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
-      ]);
-      // 005 to 009 sit on top of 004 and are undone first (db/rollback).
-      const LATER = [
-        "health_daily",
-        "health_daily_raw",
-        "health_daily_sync",
-        "watch_plan_receipts",
-        "plan_adjustments",
-        "mobility_profiles",
-        "plan_mobility_sessions",
-        "mobility_results",
-      ];
-      const before3 = (await columns()).filter(
-        (t) => !RUN_TABLES.includes(t) && !LATER.includes(t),
+      // The tables before 004 are what the rollback must leave behind; the
+      // list comes from the migration files, so a later migration with new
+      // tables changes nothing here.
+      expect(await migrateThrough(url.toString(), 3)).toEqual(
+        versionsFrom(1).filter((v) => v <= 3),
       );
+      const before3 = await columns();
+      expect(await migrate(url.toString())).toEqual(versionsFrom(4));
       // Data on both sides of the line: a strength workout stays, a run goes.
       await exec("insert into arnold.users (user_id) values ($1)", [userId]);
       const strength = randomUUID();
@@ -585,22 +581,7 @@ describe("rollback script 004 → 3 → 4", () => {
         ],
       );
 
-      await exec(await readFile("db/rollback/015_down.sql", "utf8"));
-      await exec(await readFile("db/rollback/014_down.sql", "utf8"));
-
-      await exec(await readFile("db/rollback/013_down.sql", "utf8"));
-
-      await exec(await readFile("db/rollback/012_down.sql", "utf8"));
-      await exec(await readFile("db/rollback/011_down.sql", "utf8"));
-      await exec(await readFile("db/rollback/010_down.sql", "utf8"));
-
-      await exec(await readFile("db/rollback/009_down.sql", "utf8"));
-      await exec(await readFile("db/rollback/008_down.sql", "utf8"));
-      await exec(await readFile("db/rollback/007_down.sql", "utf8"));
-      await exec(await readFile("db/rollback/006_down.sql", "utf8"));
-      await exec(await readFile("db/rollback/005_down.sql", "utf8"));
-      await exec(await readFile("db/rollback/004_down.sql", "utf8"));
-
+      await rollbackTo(url.toString(), 3);
       expect(
         (
           await exec(
@@ -637,9 +618,7 @@ describe("rollback script 004 → 3 → 4", () => {
         exec(await readFile("db/rollback/004_down.sql", "utf8")),
       ).rejects.toThrow(/not applied/);
 
-      expect(await migrate(url.toString())).toEqual([
-        4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
-      ]);
+      expect(await migrate(url.toString())).toEqual(versionsFrom(4));
       expect(
         (await exec("select activity_type from arnold.workouts")).rows,
       ).toEqual([{ activity_type: "strength" }]);

@@ -11,6 +11,12 @@ import pg from "pg";
 import { afterAll, describe, expect, inject, it } from "vitest";
 import { Database } from "../src/server/db/database";
 import { migrate } from "../src/server/db/migrate";
+import {
+  LATEST_MIGRATION,
+  migrateThrough,
+  rollbackTo,
+  versionsFrom,
+} from "./fixtures/migrations";
 import { commitWrite } from "../src/server/plan/commit";
 import { fingerprint } from "../src/server/workout/infrastructure";
 import type { EntityChange } from "../src/server/workout/infrastructure";
@@ -1004,7 +1010,7 @@ describe("migration 010: has_mat (D-07, RDS-016)", () => {
           )
         ).rows[0].v,
     );
-    expect(version).toBe(15);
+    expect(version).toBe(LATEST_MIGRATION);
     await expect(db.assertReady()).resolves.toBeUndefined();
     const policy = await asOwner(
       async (c) =>
@@ -1163,11 +1169,14 @@ describe("rollback script 009 → 8 → 9", () => {
       ).rows[0].v;
     const local = new Database({ url: appUrl.toString() });
     try {
-      expect(await migrate(ownerUrl.toString())).toEqual([
-        1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
-      ]);
+      // The schema at version 8 is what the rollback must restore; it comes
+      // from the migration files, so later migrations change nothing here.
+      expect(await migrateThrough(ownerUrl.toString(), 8)).toEqual(
+        versionsFrom(1).filter((v) => v <= 8),
+      );
+      const old = await tables();
+      expect(await migrate(ownerUrl.toString())).toEqual(versionsFrom(9));
       await expect(local.assertReady()).resolves.toBeUndefined();
-      const old = (await tables()).filter((t) => !MOBILITY_TABLES.includes(t));
       // The version list itself moves; everything else must not.
       const dataTables = old.filter((t) => t !== "schema_migrations");
 
@@ -1234,11 +1243,7 @@ describe("rollback script 009 → 8 → 9", () => {
 
       // 010 → 9: the column and only the receipt carrying has_mat go; the
       // profile itself stays.
-      await exec(await readFile("db/rollback/015_down.sql", "utf8"));
-      await exec(await readFile("db/rollback/014_down.sql", "utf8"));
-      await exec(await readFile("db/rollback/013_down.sql", "utf8"));
-      await exec(await readFile("db/rollback/012_down.sql", "utf8"));
-      await exec(await readFile("db/rollback/011_down.sql", "utf8"));
+      await rollbackTo(ownerUrl.toString(), 10);
       const down10 = await readFile("db/rollback/010_down.sql", "utf8");
       await exec(down10);
       expect(await version()).toBe(9);
@@ -1292,16 +1297,14 @@ describe("rollback script 009 → 8 → 9", () => {
 
       // A server built for schema 12 refuses to start on schema 8.
       await expect(local.assertReady()).rejects.toThrow(
-        /Version 8, erwartet 15/,
+        new RegExp(`Version 8, erwartet ${LATEST_MIGRATION}`),
       );
       // A second run of the script refuses instead of half-applying.
       await expect(exec(down)).rejects.toThrow(/not applied/);
 
       // 009 on a database with strength and running data changes no row.
       const atEight = await snapshot(dataTables);
-      expect(await migrate(ownerUrl.toString())).toEqual([
-        9, 10, 11, 12, 13, 14, 15,
-      ]);
+      expect(await migrate(ownerUrl.toString())).toEqual(versionsFrom(9));
       expect(await snapshot(dataTables)).toEqual(atEight);
       expect(
         (await tables()).filter((t) => MOBILITY_TABLES.includes(t)),

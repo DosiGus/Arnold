@@ -8,6 +8,7 @@ import { readFile } from "node:fs/promises";
 import pg from "pg";
 import { afterAll, describe, expect, inject, it } from "vitest";
 import { migrate } from "../src/server/db/migrate";
+import { rollbackTo, versionsFrom } from "./fixtures/migrations";
 import { appDatabase, asOwner, newAccount } from "./fixtures/arnold-db.js";
 
 const db = appDatabase();
@@ -152,20 +153,10 @@ describe("rollback script 006 → 5 → 6", () => {
         )
       ).rows.map((r) => r.table_name as string);
     try {
-      expect(await migrate(url.toString())).toEqual([
-        1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
-      ]);
+      expect(await migrate(url.toString())).toEqual(versionsFrom(1));
       expect(await tables()).toEqual(["watch_plan_receipts"]);
       // 007 and 008 sit on top and have to go first.
-      await exec(await readFile("db/rollback/015_down.sql", "utf8"));
-      await exec(await readFile("db/rollback/014_down.sql", "utf8"));
-      await exec(await readFile("db/rollback/013_down.sql", "utf8"));
-      await exec(await readFile("db/rollback/012_down.sql", "utf8"));
-      await exec(await readFile("db/rollback/011_down.sql", "utf8"));
-      await exec(await readFile("db/rollback/010_down.sql", "utf8"));
-      await exec(await readFile("db/rollback/009_down.sql", "utf8"));
-      await exec(await readFile("db/rollback/008_down.sql", "utf8"));
-      await exec(await readFile("db/rollback/007_down.sql", "utf8"));
+      await rollbackTo(url.toString(), 6);
       const script = await readFile("db/rollback/006_down.sql", "utf8");
       await exec(script);
       expect(
@@ -177,9 +168,7 @@ describe("rollback script 006 → 5 → 6", () => {
       ).toBe(5);
       expect(await tables()).toEqual([]);
       await expect(exec(script)).rejects.toThrow(/not applied/);
-      expect(await migrate(url.toString())).toEqual([
-        6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
-      ]);
+      expect(await migrate(url.toString())).toEqual(versionsFrom(6));
       expect(await tables()).toEqual(["watch_plan_receipts"]);
     } finally {
       await asOwner((c) => c.query(`drop database ${name} with (force)`));
