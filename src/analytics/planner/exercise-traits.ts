@@ -143,10 +143,7 @@ export function traitsOf(exercise: PlannerExercise): ExerciseTraits {
       pattern === "isolation_upper"
         ? isolationGroupOf(exercise.exercise_id, exercise.primary_muscles)
         : null,
-    main_ok:
-      compound &&
-      exercise.kind === "strength" &&
-      !NOT_MAIN.has(pattern),
+    main_ok: compound && exercise.kind === "strength" && !NOT_MAIN.has(pattern),
     compound,
     unilateral,
     long_setup: longSetup,
