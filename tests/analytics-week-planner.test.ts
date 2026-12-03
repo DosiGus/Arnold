@@ -443,7 +443,9 @@ describe("B01 to B37, one by one (E5 1.3)", () => {
       expect(r.minutes_max).toBeGreaterThanOrEqual(20);
     }
     for (const s of long.sessions.filter((x) => x.combine_run_min !== null))
-      expect(s.budget_min).toBeLessThanOrEqual(85);
+      expect(s.budget_min - (s.combine_run_min ?? 0) - 5).toBeLessThanOrEqual(
+        85,
+      ); // A-03: budget = session
     const c = tplOf("B19c");
     expect(c.runs).toEqual([]);
     expect(c.cardio).toEqual([]);

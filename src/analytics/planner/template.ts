@@ -637,7 +637,10 @@ function familyListsOf(
     (k < 3 || (level === "beginner" && k < 6))
   )
     wish = "auto";
-  if (wish === "upper_lower" && (k < 2 || (level === "beginner" && k % 2 === 1)))
+  if (
+    wish === "upper_lower" &&
+    (k < 2 || (level === "beginner" && k % 2 === 1))
+  )
     wish = "auto";
   if (wish === "full_body") main = full(k);
   else if (wish === "upper_lower") main = repeat(["upper", "lower"], k);
@@ -1439,13 +1442,13 @@ export function planTemplate(
     c.hosts ? 0 : 1,
     c.placement === null ? 1 : 0,
     c.placement?.penalty ?? 0,
-    // A-15 (W2-09a, U-a-15): fewer heavy days only when spacing needs it,
-    // not for the F9 pattern.
-    -c.heavy,
+    // A-15 stays open (W2-09a): "more heavy days" before the F9 pattern
+    // breaks E5 B10 (Mo K-h, Di K-0, Mi K-l); needs a decision.
     c.placement?.key[1] ?? 0,
     fullAdjacent(c),
     -noneHosts(c),
     c.listIndex,
+    -c.heavy,
   ];
   candidates.sort((a, b) => compareKeys(candKey(a), candKey(b)));
   const chosen = candidates[0]!;
@@ -2032,7 +2035,11 @@ export function planTemplate(
       if (hit) {
         const legNow = legSetsOf(itemsOf(session, final), musclesOf) ?? 0;
         const leg = isLegExercise(hit.exercise_id);
-        if (leg && session.leg_load === "light" && legNow + 2 > LEG_DAY_CAP_LIGHT)
+        if (
+          leg &&
+          session.leg_load === "light" &&
+          legNow + 2 > LEG_DAY_CAP_LIGHT
+        )
           continue;
         restoredSets[hit.slot.slot_id] = Math.min(hit.slot.sets_target, 2);
         restored = hit.slot.slot_id;
@@ -2067,14 +2074,10 @@ export function planTemplate(
   for (const notice of final.notices) notices.push(notice);
   mobility.splice(0, mobility.length, ...final.mobility);
   restI = final.restI;
-  // F27, only downwards (W2-09a): a light session whose slots keep no leg
-  // set is K-0, so day, session and leg sets agree (test.fails 6).
-  const sessions = final.sessions.map((session) =>
-    session.leg_load === "light" &&
-    (legSetsOf(itemsOf(session, final), musclesOf) ?? 0) === 0
-      ? { ...session, leg_load: "none" as LegLoadLevel }
-      : session,
-  );
+  // leg_load stays the planned upper bound (OR-40): a light day can end with
+  // 0 leg sets when G-2 gives the heavy days their six first; the downward
+  // recount per week is W2-09b (B-12).
+  const sessions = final.sessions;
 
   // Weekly sets: T is the planned value of the final slots (U-b-7, E6 2.13).
   const weekly_sets: WeekTemplate["weekly_sets"] = {};
@@ -2099,8 +2102,7 @@ export function planTemplate(
     [VolumeGroup, NonNullable<WeekTemplate["weekly_sets"][VolumeGroup]>]
   >)
     weekly_sets[g] = withPlannedTarget(entry, roundHalfUp(planned[g] ?? 0));
-  const legSetsPerWeek =
-    volume.leg_sets_per_week === null ? null : legSetsWeek;
+  const legSetsPerWeek = volume.leg_sets_per_week === null ? null : legSetsWeek;
   const feasibilityCodes: FeasibilityCode[] = [...runs.feasibility_codes];
   const strengthGoal = STRENGTH_GOALS.has(profile.primary_goal);
   if (strength && strengthGoal) {

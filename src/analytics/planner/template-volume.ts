@@ -710,12 +710,13 @@ export function fitWeekSets(input: FitInput): Record<string, number> {
     g: VolumeGroup,
     floorTotal: number,
     focusToo = false,
+    minCredit = 1,
   ): boolean => {
     const primary = input.slots
       .filter(
         (s) =>
           !s.leg &&
-          (s.credits[g] ?? 0) >= 1 &&
+          (s.credits[g] ?? 0) >= minCredit &&
           (focusToo || !hasFocusCredit(s)),
       )
       .sort((a, b) => -order(a, b));
@@ -728,14 +729,39 @@ export function fitWeekSets(input: FitInput): Record<string, number> {
     }
     return false;
   };
+  /** Last resort of the 20-cap: an accessory that trains the group falls out. */
+  const dropAccessory = (g: VolumeGroup): boolean => {
+    const s = input.slots
+      .filter(
+        (x) =>
+          x.role === "accessory" &&
+          (x.credits[g] ?? 0) > 0 &&
+          (sets[x.slot_id] ?? 0) > 0,
+      )
+      .sort((a, b) => -order(a, b))[0];
+    if (!s) return false;
+    sets[s.slot_id] = 0;
+    return true;
+  };
   const upper = (Object.keys(input.targets) as VolumeGroup[]).filter(
     (g) => !LEG_GROUPS.includes(g),
   );
+  // U-b-8: legs never above 20 either (secondary credits of other slots count).
+  for (const g of LEG_GROUPS) {
+    const legSlots = input.slots
+      .filter((s) => s.leg && (s.credits[g] ?? 0) >= 1)
+      .sort((a, b) => -order(a, b));
+    while (total(g) > WEEKLY_SETS_HARD_CAP_NO_WISH) {
+      const s = legSlots.find((x) => (sets[x.slot_id] ?? 0) > fitFloor(x));
+      if (!s) break;
+      sets[s.slot_id]! -= 1;
+    }
+  }
   for (const g of upper) {
     // U-b-8: never above 20 weekly sets without a wish, focus included.
     while (
       total(g) > WEEKLY_SETS_HARD_CAP_NO_WISH &&
-      lowerOnce(g, 0, true)
+      (lowerOnce(g, 0, true) || lowerOnce(g, 0, true, 0.5) || dropAccessory(g))
     );
     if (input.focus.includes(g)) continue;
     const target = input.targets[g] ?? 0;

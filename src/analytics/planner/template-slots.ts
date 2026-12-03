@@ -1071,9 +1071,7 @@ export function sessionSlots(input: SessionSlotsInput): SessionSlotsResult {
     if (over(TIME_PLANNER_MAX_FOR_MINIMUM)) {
       // Step 8: compounds go only above the leeway; never the main lift.
       const order = built
-        .filter(
-          (b) => b.slot.role === "secondary" && !keep.has(b.slot.slot_id),
-        )
+        .filter((b) => b.slot.role === "secondary" && !keep.has(b.slot.slot_id))
         .sort(
           (x, y) =>
             Number(isFocus(profile, x.top)) - Number(isFocus(profile, y.top)) ||
