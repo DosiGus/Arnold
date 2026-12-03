@@ -297,8 +297,10 @@ describe("sets on the slots (B-02, B-11, B-12, B-16, B-18)", () => {
     expect(four.weekly_sets_target.chest).toBe(
       Math.min(t.weekly_sets.chest!.target, row.start),
     );
+    // W2-09c (OR-54 Nr. 1): stage 5 is a ramp; its 2 sets per exercise are
+    // T, at most the beginner minimum.
     const five = planWeek(t, stateOf(t, { strength_gap_days: 200 }), p);
-    expect(five.weekly_sets_target.chest).toBe(
+    expect(five.weekly_sets_target.chest!).toBeLessThanOrEqual(
       Math.min(t.weekly_sets.chest!.target, row.min),
     );
   });

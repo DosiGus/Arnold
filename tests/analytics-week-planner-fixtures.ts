@@ -20,6 +20,7 @@ import type {
   PlannerProfile,
   PlannerState,
   PrimaryGoal,
+  VolumeGroup,
   WeekTemplate,
 } from "../src/analytics/planner/types";
 import { standardStateFor } from "../src/analytics/planner/week";
@@ -971,3 +972,41 @@ export const B_CASES: BCase[] = [
   },
   { id: "B37", mode: "rebuild", profile: B03(), start: "2026-12-10" },
 ];
+
+/**
+ * W2-09c (OR-53 Nr. 1, OR-54 Nr. 1): fractional sets of a group in a planned
+ * week, counted with the slots' `group_credits` as the template counts T
+ * (F22, U-b-7). Skipped days do not count.
+ */
+export function groupSetsOfWeek(
+  t: WeekTemplate,
+  w: {
+    days: Array<{
+      skipped?: boolean;
+      strength: {
+        session_key: string;
+        slots: Array<{ slot_id: string; sets_target: number }>;
+      } | null;
+    }>;
+  },
+  group: VolumeGroup,
+): number {
+  let sum = 0;
+  for (const d of w.days) {
+    if (d.strength === null || d.skipped) continue;
+    const s = t.sessions.find(
+      (x) => x.session_key === d.strength!.session_key,
+    )!;
+    for (const slot of d.strength.slots) {
+      const def = s.slots.find((x) => x.slot_id === slot.slot_id)!;
+      sum += (def.group_credits?.[group] ?? 0) * slot.sets_target;
+    }
+  }
+  return sum;
+}
+
+/** Tolerance of `weekly_sets_out_of_tolerance` (D-060): `[T − d, min(T + d, 20)]`, `d = max(2, round_half_up(0.15 × T))`. */
+export function withinSetTolerance(sets: number, T: number): boolean {
+  const d = Math.max(2, Math.floor(0.15 * T + 0.5));
+  return sets >= T - d && sets <= Math.min(T + d, 20);
+}

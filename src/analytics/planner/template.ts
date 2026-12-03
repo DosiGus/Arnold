@@ -2075,7 +2075,7 @@ export function planTemplate(
       if (
         isLegExercise(hit.exercise_id) &&
         session.leg_load === "light" &&
-        (legNow === null || legNow + 2 > LEG_DAY_CAP_LIGHT)
+        (legNow === null || legNow + SLOT_SETS_FLOOR > LEG_DAY_CAP_LIGHT)
       )
         continue;
       restoredSets[hit.slot.slot_id] = SLOT_SETS_FLOOR;
@@ -2134,13 +2134,30 @@ export function planTemplate(
   // leg_load stays the planned upper bound (OR-40); the downward recount per
   // week is W2-09b (B-12). Only a light day whose leg slot fell away for time
   // is what F27 calls `none` (0 leg sets), so it says so (W2-09a, known 6).
-  const sessions = final.sessions.map((session) =>
-    session.leg_load === "light" &&
-    !session.supplementary &&
-    legSetsOf(itemsOf(session, final), musclesOf) === 0
-      ? { ...session, leg_load: "none" as const }
-      : session,
-  );
+  const sessions = final.sessions
+    .map((session) =>
+      session.leg_load === "light" &&
+      !session.supplementary &&
+      legSetsOf(itemsOf(session, final), musclesOf) === 0
+        ? { ...session, leg_load: "none" as const }
+        : session,
+    )
+    .map((session) => {
+      // OR-53 Nr. 1 (W2-09c): each slot keeps its representative and its
+      // fractional credit per set, so the week counts T as the template does.
+      const reps = final.results.get(session.session_key)!.representatives;
+      return {
+        ...session,
+        slots: session.slots.map((slot) => {
+          const id = reps[slot.slot_id] ?? null;
+          return {
+            ...slot,
+            representative_id: id,
+            group_credits: id === null ? {} : creditOf(id),
+          };
+        }),
+      };
+    });
 
   // Weekly sets: T is the planned value of the final slots (U-b-7, E6 2.13).
   const weekly_sets: WeekTemplate["weekly_sets"] = {};

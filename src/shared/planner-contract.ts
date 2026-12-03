@@ -216,6 +216,7 @@ export const PlannerNoticeCodeSchema = z.enum([
   "taper_run_dropped",
   "pattern_week_uncovered",
   "split_wish_fallback",
+  "focus_margin_unreachable",
 ]);
 export const PlanRuleCodeSchema = z.enum(PLAN_RULE_CODES);
 export const OverrideErrorCodeSchema = z.enum([
@@ -461,6 +462,8 @@ export const SessionSlotSchema = z.object({
     exclude_ids: z.array(z.string()).optional(),
   }),
   superset_with: z.string().nullable(),
+  representative_id: z.string().nullable().optional(),
+  group_credits: z.partialRecord(VolumeGroupSchema, z.number()).optional(),
 });
 
 export const SessionTemplateSchema = z.object({
@@ -625,6 +628,7 @@ export const DayPlanSchema = z.object({
         }),
       ),
       planned_min: z.number().nullable(),
+      combine_run_min: z.number().nullable().optional(),
     })
     .nullable(),
   runs: z.array(

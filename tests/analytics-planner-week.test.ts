@@ -3,7 +3,10 @@ import {
   PLANNER_TARGET_RIR_MAX,
   WEEKLY_SET_RANGES,
 } from "../src/analytics/planner/constants";
-import { droppedDays } from "./analytics-week-planner-fixtures";
+import {
+  droppedDays,
+  groupSetsOfWeek,
+} from "./analytics-week-planner-fixtures";
 import {
   PlannerInputError,
   planTemplate,
@@ -540,7 +543,12 @@ describe("B20 / F71: strength after a pause", () => {
     }
     const five = gap(181);
     expect(five.modifiers).toContain("ramp");
+    // W2-09c (OR-54 Nr. 1): T is what the 2 sets per exercise give, never
+    // above the beginner minimum (was T = 6 over 4 planned sets).
     expect(five.weekly_sets_target.chest).toBe(
+      Math.round(groupSetsOfWeek(t, five, "chest")),
+    );
+    expect(five.weekly_sets_target.chest!).toBeLessThanOrEqual(
       Math.min(t.weekly_sets.chest!.target, row.min),
     );
     expect(Math.max(...setsOf(five))).toBeLessThanOrEqual(2);
@@ -558,12 +566,14 @@ describe("B25 / R-F74-04: from 65", () => {
     // W2-09a (OR-52 d): the ramp goes to the floor of the range, never above
     // the planned T (U-b-7); chest T = 8 is what two upper days hold (one
     // chest slot of at most 4 sets each), so the ramp keeps 8 (was 10).
+    // W2-09c (OR-54 Nr. 1): the slots carry T, so the ramp's 2 sets per
+    // exercise are its T (two chest slots: 4; was 8 over 4 planned sets).
     const chest = t.weekly_sets.chest!;
     expect(w1.weekly_sets_target.chest).toBe(
-      Math.min(chest.target, chest.range_min),
+      Math.round(groupSetsOfWeek(t, w1, "chest")),
     );
-    expect(w1.weekly_sets_target.chest!).toBeGreaterThanOrEqual(
-      chest.allowed_min,
+    expect(w1.weekly_sets_target.chest!).toBeLessThanOrEqual(
+      Math.min(chest.target, chest.range_min),
     );
     expect(planWeek(t, stateOf(t, {}, 3), old).modifiers).not.toContain("ramp");
     expect(planWeek(t, stateOf(t, {}, 1), young).modifiers).not.toContain(
@@ -681,7 +691,11 @@ describe("B27 / F40, F47, F103: race and taper (G-13)", () => {
     expect(w.leg_sets_week).toBe(
       Math.max(3, Math.round(t.leg_sets_per_week! * 0.5)),
     );
-    expect(w.weekly_sets_target.chest).toBe(
+    // W2-09c (OR-54 Nr. 1): T × 0.6 on the units the week keeps (race day,
+    // X−1 and B-04 drop two of three), so T is the slots that remain.
+    const chestT = w.weekly_sets_target.chest!;
+    expect(chestT).toBe(Math.round(groupSetsOfWeek(t, w, "chest")));
+    expect(chestT).toBeLessThanOrEqual(
       Math.round(t.weekly_sets.chest!.target * 0.6),
     );
   });
