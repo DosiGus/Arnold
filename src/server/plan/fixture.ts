@@ -192,7 +192,16 @@ const CATALOG = [
   ],
 ] as const;
 
-export type PlanFixtureShape = "active_ppl" | "empty" | "draft_only";
+export type PlanFixtureShape =
+  | "active_ppl"
+  | "empty"
+  | "draft_only"
+  /**
+   * W5-06: one active plan without history whose only strength session holds
+   * a hold exercise (45 s) and a superset, plus an own cardio unit. For the
+   * training card; the other shapes stay as they were.
+   */
+  | "hold_cardio";
 
 /**
  * A synthetic tracker.
@@ -257,6 +266,112 @@ export function planFixtureDataset(
     })),
     exercises,
   };
+  if (shape === "hold_cardio") {
+    const rows = [
+      // [id, exercise, order, sets, rep_min, rep_max, kg, basis, mode, n, hold]
+      [
+        "pfx-i-301",
+        "plan-fx-plank",
+        1,
+        3,
+        null,
+        null,
+        null,
+        "bodyweight_only",
+        "bilateral_simultaneous",
+        1,
+        45,
+      ],
+      [
+        "pfx-i-302",
+        "plan-fx-lateral",
+        2,
+        3,
+        12,
+        15,
+        10,
+        "per_implement",
+        "bilateral_simultaneous",
+        2,
+        null,
+      ],
+    ] as const;
+    return ArnoldDatasetSchema.parse({
+      ...base,
+      exercises: [
+        ...exercises,
+        {
+          ...technical,
+          exercise_id: "plan-fx-plank",
+          name_de: "Demo Plank",
+          name_en: null,
+          family_key: "core_hold",
+          variant_key: "plank",
+          equipment: "Körpergewicht",
+          primary_muscle: "Rumpf",
+          default_load_basis: "bodyweight_only",
+          default_execution_mode: "bilateral_simultaneous",
+          default_implement_count: 1,
+          status: "active",
+        },
+      ],
+      plans: [
+        {
+          ...technical,
+          plan_version_id: "pfx-hold",
+          plan_family_id: "pfx-family-hold",
+          version_no: 1,
+          name: "Rumpf mit Halten und Cardio",
+          split_key: null,
+          status: "active",
+          goal_key: "hypertrophy",
+          days_per_week: 2,
+          activated_at_utc: "2026-04-01T06:00:00Z",
+          retired_at_utc: null,
+          created_at_utc: "2026-03-25T06:00:00Z",
+          updated_at_utc: "2026-04-01T06:00:00Z",
+        },
+      ],
+      planItems: rows.map((r) => ({
+        plan_item_id: r[0],
+        plan_version_id: "pfx-hold",
+        session_id: "pfx-s-core",
+        session_order: 1,
+        session_name: "Rumpf",
+        exercise_id: r[1],
+        exercise_order: r[2],
+        target_sets: r[3],
+        rep_min: r[4],
+        rep_max: r[5],
+        target_load_kg: r[6],
+        target_load_basis: r[7],
+        target_execution_mode: r[8],
+        target_implement_count: r[9],
+        rest_seconds: 60,
+        notes: null,
+        status: "active",
+        row_revision: 1,
+        superset_group: 1,
+        ...(r[10] === null ? {} : { target_seconds: r[10] }),
+      })),
+      planCardioSessions: [
+        {
+          plan_cardio_session_id: "pfx-c-1",
+          plan_version_id: "pfx-hold",
+          session_id: "pfx-s-cardio",
+          session_order: 2,
+          session_name: "Cardio",
+          minutes: 30,
+          intensity: "easy",
+          modality: "bike",
+          status: "active",
+          row_revision: 1,
+        },
+      ],
+      workouts: [],
+      sets: [],
+    });
+  }
   if (shape === "empty")
     return ArnoldDatasetSchema.parse({
       ...base,
