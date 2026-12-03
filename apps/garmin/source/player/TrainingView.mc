@@ -9,6 +9,7 @@ class TrainingView extends WatchUi.View {
     private var _session as TrainingSession;
     private var _sender as OutboxSender;
     private var _timer as Timer.Timer or Null;
+    private var _asking as Boolean = false;   // the effort question is on screen
 
     function initialize(session as TrainingSession, sender as OutboxSender) {
         View.initialize();
@@ -23,6 +24,17 @@ class TrainingView extends WatchUi.View {
         _timer = timer;
         _session.tick();
         _sender.setObserver(method(:onSendChanged));
+        _asking = false;
+        askEffort();
+    }
+
+    // Once the workout is finished the optional question comes first (how hard was it, 0 to 10; BACK skips),
+    // then the summary. Asked once: the answer or the skip is a journal event.
+    hidden function askEffort() as Void {
+        if (!_asking && _session.needsEffort()) {
+            _asking = true;
+            EffortLauncher.open(_session);
+        }
     }
 
     // The sending moved on: redraw, and ask what needs an answer.
@@ -42,6 +54,7 @@ class TrainingView extends WatchUi.View {
 
     function onTick() as Void {
         _session.tick();
+        askEffort();   // a hold or a set that was the last one finishes the workout in a tick
         WatchUi.requestUpdate();
     }
 

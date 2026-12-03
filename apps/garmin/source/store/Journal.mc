@@ -9,6 +9,11 @@ import Toybox.Lang;
 //   sess:<uuid>:plan  the training day the workout runs on (copied at the start)
 //   sess:<uuid>:<n>   one event per set or change, appended and never rewritten
 //
+// A set event of a hold exercise carries "h", the seconds held (W5-04; "d" of an event is the
+// side, so the key on the watch is "h", only the upload calls it "d"). Events and heads of
+// older versions have no "h" and stay readable: the checksum only counts it when it is there.
+// The head of a running hold has "hr", the second the hold started at (0 or absent: none).
+//
 // Writing order: the event first, then the head. A crash in between leaves an
 // event the head does not count yet; reading finds it by its number and its
 // checksum and takes it over. An event that was only half written fails its
@@ -23,7 +28,8 @@ class Journal {
         EVENT_SWAP = 6,     // the exercise was swapped: e, s = catalog index of the new one
         EVENT_ADD_EXERCISE = 7,   // an exercise was added at the end: e = its index, s = catalog index
         EVENT_ADD_SET = 8,  // a set was added to exercise e (a copy of its last set)
-        EVENT_REMOVE_SET = 9      // the last set s of exercise e was removed
+        EVENT_REMOVE_SET = 9,     // the last set s of exercise e was removed
+        EVENT_RPE = 10            // the effort of the whole workout, asked at the end: r = 0..10, -1 = skipped
     }
 
     private var _store as KeyValueStore;
@@ -158,6 +164,10 @@ class Journal {
             var value = event[keys[i]];
             var v = value instanceof Number ? (value as Number) : -1;
             acc = (acc * 31 + (v % 65521) + 65521 + i) % 65521;
+        }
+        var held = event["h"];
+        if (held instanceof Number) {
+            acc = (acc * 31 + ((held as Number) % 65521) + 65521 + keys.size()) % 65521;   // only counted when present: old events keep their sum
         }
         return acc;
     }

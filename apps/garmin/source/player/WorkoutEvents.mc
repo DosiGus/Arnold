@@ -7,6 +7,7 @@ import Toybox.Lang;
 //   SET      a set was confirmed (again after an undo: it replaces the old entry)
 //   CORRECT  the values of a confirmed set were changed (times stay)
 //   UNDO     a confirmed set was taken back
+//   RPE      the effort of the whole workout (not a set; asked once at the end)
 module WorkoutEvents {
 
     // The confirmed sets, in the order they were confirmed. Each is a dictionary with
@@ -30,6 +31,14 @@ module WorkoutEvents {
             } else if (at >= 0) {
                 var entry = out[at];
                 entry["r"] = event["r"];
+                if (entry.hasKey("h")) {
+                    // a hold: the corrected seconds are the held seconds (reps and seconds are the same number)
+                    if ((event["r"] as Number) >= 1) {
+                        entry["h"] = event["r"];
+                    } else {
+                        entry.remove("h");
+                    }
+                }
                 if (event.hasKey("g")) {
                     entry["g"] = event["g"];
                 } else {
@@ -51,6 +60,27 @@ module WorkoutEvents {
         return out;
     }
 
+    // The effort of the whole workout (0..10) the user gave at the end; null if none was given or it was skipped.
+    function effort(events as Array<Dictionary>) as Number or Null {
+        var out = null;
+        for (var i = 0; i < events.size(); i++) {
+            if ((events[i]["k"] as Number) == Journal.EVENT_RPE && (events[i]["r"] as Number) >= 0) {
+                out = events[i]["r"] as Number;
+            }
+        }
+        return out;
+    }
+
+    // True once the question after the workout was answered or skipped.
+    function effortAsked(events as Array<Dictionary>) as Boolean {
+        for (var i = 0; i < events.size(); i++) {
+            if ((events[i]["k"] as Number) == Journal.EVENT_RPE) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     function indexOf(list as Array<Dictionary>, exercise as Number, set as Number) as Number {
         for (var i = 0; i < list.size(); i++) {
             if ((list[i]["e"] as Number) == exercise && (list[i]["s"] as Number) == set) {
@@ -64,6 +94,9 @@ module WorkoutEvents {
         var entry = { "e" => event["e"], "s" => event["s"], "r" => event["r"], "d" => event["d"], "a" => event["a"], "b" => event["b"] };
         if (event.hasKey("g")) {
             entry["g"] = event["g"];
+        }
+        if (event["h"] instanceof Number) {
+            entry["h"] = event["h"];
         }
         return entry;
     }
