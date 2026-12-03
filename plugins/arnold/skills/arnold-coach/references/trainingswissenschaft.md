@@ -1,6 +1,6 @@
 # Trainingswissenschaft für Arnold
 
-Stand 1.5 (November 2026). Diese Datei trennt vier Dinge: was die Quellen zeigen, was Arnold daraus ableitet, praktische Faustregeln und Produktentscheidungen. Im Chat nur so stark formulieren, wie die jeweilige Ebene es trägt. Der Abschnitt 7 (Laufen) ist durchgehend Faustregel und Produktentscheidung (Regelstand 1.2.0), keine Studienaussage.
+Stand 1.5 (November 2026). Diese Datei trennt vier Dinge: was die Quellen zeigen, was Arnold daraus ableitet, praktische Faustregeln und Produktentscheidungen. Im Chat nur so stark formulieren, wie die jeweilige Ebene es trägt. Der Abschnitt 7 (Laufen) ist durchgehend Faustregel und Produktentscheidung (Regelstand 1.3.0), keine Studienaussage.
 
 ## 1. Quellen und was sie zeigen
 

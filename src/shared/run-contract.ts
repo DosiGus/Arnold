@@ -62,7 +62,13 @@ export const RUN_TYPES = [
 export const RunTypeSchema = z.enum(RUN_TYPES);
 export type RunType = z.infer<typeof RunTypeSchema>;
 
-/** Hard run types (spec "Wochenplanung": at most two per week). */
+/**
+ * Run types that count as hard (spec "Wochenplanung": at most two per week):
+ * the hard class and the moderate class of F43. Fartlek and progression
+ * count as hard (D-027); long runs count as leg-demanding, not as hard, and
+ * strides do not count at all. The single source: `planner/run-classes.ts`
+ * derives its classes from this list.
+ */
 export const HARD_RUN_TYPES: readonly RunType[] = [
   "tempo",
   "threshold_intervals",
@@ -70,6 +76,8 @@ export const HARD_RUN_TYPES: readonly RunType[] = [
   "repetitions",
   "hills",
   "test",
+  "fartlek",
+  "progression",
 ];
 
 /** Where the run happens. Position = wire code `e` (append-only). */

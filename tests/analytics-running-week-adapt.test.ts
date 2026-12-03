@@ -319,6 +319,12 @@ describe("strength days from existing data (fixtures)", () => {
     exercise({ exercise_id: "ex-hip", primary_muscle: "glutes" }),
     exercise({ exercise_id: "ex-press", primary_muscle: "chest" }),
     exercise({ exercise_id: "ex-calf", primary_muscle: "calves" }),
+    // Deadlift: the group is the back, the primary muscles name the legs (F27).
+    exercise({
+      exercise_id: "ex-deadlift",
+      primary_muscle: "back",
+      primary_muscles: ["lower_back", "hamstrings", "glutes"],
+    }),
   ];
   const data = (sets: ReturnType<typeof set>[], over = {}) =>
     dataset({
@@ -340,18 +346,67 @@ describe("strength days from existing data (fixtures)", () => {
     expect(six).toEqual([
       { date: "2026-03-03", leg_sets: 6, heavy_legs: true, planned: false },
     ]);
-    const five = strengthDays(data(legs(5)));
+    const five = strengthDays(data(legs(5, { rir: 3 })));
     expect(five[0].heavy_legs).toBe(false);
     expect(five[0].leg_sets).toBe(5);
+  });
+
+  it("is heavy below six sets when the reps in reserve are low, unknown when not logged (F27)", () => {
+    expect(strengthDays(data(legs(5, { rir: 2 })))[0].heavy_legs).toBe(true);
+    // OR-34: a missing RIR alone does not make 1 to 5 leg sets unknown ...
+    const unlogged = strengthDays(data(legs(3)))[0];
+    expect(unlogged.leg_sets).toBe(3);
+    expect(unlogged.heavy_legs).toBe(false);
+    expect(strengthDays(data(legs(5)))[0].heavy_legs).toBe(false);
+    // ... a logged low RIR on any leg exercise stays heavy ...
+    expect(
+      strengthDays(data([...legs(2), ...legs(1, { rir: 2 })]))[0].heavy_legs,
+    ).toBe(true);
+    // ... six sets stay heavy, missing exercises stay unknown.
+    expect(strengthDays(data(legs(6)))[0].heavy_legs).toBe(true);
+    expect(
+      strengthDays(
+        unvalidated([
+          mk({ exercise_id: "ex-squat" }),
+          mk({ exercise_id: null }),
+        ]),
+      )[0].heavy_legs,
+    ).toBeNull();
+  });
+
+  it("counts a deadlift as leg sets and a calf raise not at all (E5 3.2)", () => {
+    const deadlift = strengthDays(
+      data(
+        Array.from({ length: 4 }, () =>
+          mk({ exercise_id: "ex-deadlift", rir: 3 }),
+        ),
+      ),
+    )[0];
+    expect(deadlift.leg_sets).toBe(4);
+    expect(deadlift.heavy_legs).toBe(false);
+    const noRir = strengthDays(
+      data(Array.from({ length: 4 }, () => mk({ exercise_id: "ex-deadlift" }))),
+    )[0];
+    expect(noRir.leg_sets).toBe(4);
+    expect(noRir.heavy_legs).toBe(false);
+    const calves = strengthDays(
+      data(
+        Array.from({ length: 12 }, () =>
+          mk({ exercise_id: "ex-calf", rir: 3 }),
+        ),
+      ),
+    )[0];
+    expect(calves.leg_sets).toBe(0);
+    expect(calves.heavy_legs).toBe(false);
   });
 
   it("does not count warm-up sets, calves or upper-body sets", () => {
     const days = strengthDays(
       data([
-        ...legs(5),
+        ...legs(5, { rir: 3 }),
         ...legs(3, { set_type: "warmup" }),
-        mk({ exercise_id: "ex-calf" }),
-        mk({ exercise_id: "ex-press" }),
+        mk({ exercise_id: "ex-calf", rir: 3 }),
+        mk({ exercise_id: "ex-press", rir: 3 }),
       ]),
     );
     expect(days[0].leg_sets).toBe(5);
@@ -384,14 +439,14 @@ describe("strength days from existing data (fixtures)", () => {
     expect(two).toHaveLength(1);
     expect(two[0].leg_sets).toBe(6);
     expect(two[0].heavy_legs).toBe(true);
-    // sets without a known exercise could be legs: below the threshold that is unknown
+    // sets without a known exercise could be legs: unknown is heavy and unknown (R-F27-05)
     const unknown = strengthDays(
       unvalidated([
         mk({ exercise_id: "ex-bar-press" }),
         mk({ exercise_id: null }),
       ]),
     );
-    expect(unknown[0].heavy_legs).toBe(false);
+    expect(unknown[0].heavy_legs).toBeNull();
   });
 
   it("plans a strength day from plan items (target sets); missing target sets are unknown", () => {
