@@ -13,13 +13,10 @@
  * is the only stable statement of "the same movement" — never the display name.
  */
 import {
-  EXECUTION_MODE_LABEL,
-  EXERCISE_ROLE_LABEL,
-  SET_SCHEME_LABEL,
-  LOAD_BASIS_LABEL,
-  formatNumber,
-  targetRirLabel,
-} from "../../shared/arnold-format.js";
+  comparisonFields,
+  displayField,
+  type PlanItemField,
+} from "../../shared/plan-item-fields.js";
 import type {
   PlanChange,
   PlannedExercise,
@@ -40,44 +37,24 @@ const normalize = (value: string) =>
     .replace(/[^\p{L}\p{N}]/gu, "");
 
 /** Target fields whose change is a retargeting rather than a replacement. */
-const TARGET_FIELDS = [
-  ["target_sets", "Zielsätze"],
-  ["rep_min", "Wiederholungsminimum"],
-  ["rep_max", "Wiederholungsmaximum"],
-  ["target_load_kg", "Zielgewicht"],
-  ["target_load_basis", "Gewichtsdefinition"],
-  ["rest_seconds", "Pause"],
-  ["notes", "Notiz"],
-  ["exercise_role", "Rolle"],
-  ["target_rir", "Anstrengung"],
-  ["set_scheme", "Satzaufbau"],
-] as const;
+const TARGET_FIELDS = comparisonFields("target") as readonly (readonly [
+  Field,
+  string,
+])[];
 
-const EXECUTION_FIELDS = [
-  ["target_execution_mode", "Ausführung"],
-  ["target_implement_count", "Anzahl Geräte"],
-] as const;
+const EXECUTION_FIELDS = comparisonFields("execution") as readonly (readonly [
+  Field,
+  string,
+])[];
 
-type Field =
-  (typeof TARGET_FIELDS)[number][0] | (typeof EXECUTION_FIELDS)[number][0];
+type Field = Exclude<
+  PlanItemField,
+  "preferred_weekday" | "cardio_finisher_min"
+>;
 
 /** Field values as the user sees them, so a change line needs no decoding. */
-function display(field: Field, value: unknown): string | null {
-  if (value === null || value === undefined) return null;
-  if (field === "target_load_basis")
-    return LOAD_BASIS_LABEL[value as keyof typeof LOAD_BASIS_LABEL];
-  if (field === "target_execution_mode")
-    return EXECUTION_MODE_LABEL[value as keyof typeof EXECUTION_MODE_LABEL];
-  if (field === "target_load_kg")
-    return `${formatNumber(value as number, 2)} kg`;
-  if (field === "rest_seconds") return `${value} s`;
-  if (field === "exercise_role")
-    return EXERCISE_ROLE_LABEL[value as keyof typeof EXERCISE_ROLE_LABEL];
-  if (field === "target_rir") return targetRirLabel(value as number);
-  if (field === "set_scheme")
-    return SET_SCHEME_LABEL[value as keyof typeof SET_SCHEME_LABEL];
-  return String(value);
-}
+const display = (field: Field, value: unknown): string | null =>
+  displayField(field, value);
 
 const activeOf = (session: TrainingSession) =>
   session.exercises.filter((exercise) => exercise.status === "active");

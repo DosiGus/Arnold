@@ -1,4 +1,5 @@
 import type { PlanChange } from "./plan-contract.js";
+import { rowLabels } from "./plan-item-fields.js";
 
 /**
  * Turns the server's plan comparison into the rows of the change card.
@@ -22,18 +23,8 @@ const FIELD_LABEL: Record<string, string> = {
   split_key: "Split",
   goal_key: "Trainingsziel",
   days_per_week: "Trainingstage pro Woche",
-  target_sets: "Sätze",
-  rep_min: "Wiederholungen ab",
-  rep_max: "Wiederholungen bis",
-  target_load_kg: "Gewicht",
-  target_load_basis: "Gewichtsdefinition",
-  rest_seconds: "Pause",
-  notes: "Notiz",
-  target_execution_mode: "Ausführung",
-  target_implement_count: "Anzahl Geräte",
-  exercise_role: "Rolle",
-  target_rir: "Anstrengung",
-  set_scheme: "Satzaufbau",
+  // The position fields come from the register.
+  ...rowLabels(),
   // Mobility sessions (ARN-MOB).
   minutes: "Dauer",
   placement: "Platz",

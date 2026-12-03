@@ -70,6 +70,7 @@ import {
   LIGHTER_EXTRA_RIR,
 } from "./adjustment-rules.js";
 import { DEFAULT_TARGET_RIR } from "../../analytics/progression.js";
+import { POSITION_FIELDS } from "../../shared/plan-item-fields.js";
 import type { TrainingPlanService } from "./service.js";
 
 class AdjustmentError extends Error {
@@ -621,8 +622,47 @@ function overlapError(taken: ArnoldPlanAdjustment) {
   );
 }
 
+/**
+ * The register-driven fields of one adjusted position: copied from the base
+ * position, unknown or the catalog default for a swapped exercise, or taken
+ * from the adjusted position (shortened sets and rest). Session settings are
+ * not carried into the temporary version.
+ */
+function adjustedFields(
+  item: AdjustedSession["items"][number],
+  exercise: ArnoldExercise | undefined,
+): Record<string, unknown> {
+  const source = item.source as unknown as Record<string, unknown>;
+  const adjusted = item as unknown as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  for (const spec of POSITION_FIELDS) {
+    if (spec.on_adjustment === "skip") continue;
+    const kept = source[spec.field];
+    let value: unknown;
+    switch (spec.on_adjustment) {
+      case "adjusted":
+        value = adjusted[spec.field];
+        break;
+      case "null_if_replaced":
+        value = item.replaced ? null : kept;
+        break;
+      case "catalog_default_if_replaced":
+        value = item.replaced
+          ? ((spec.catalog_default && exercise?.[spec.catalog_default]) ?? null)
+          : kept;
+        break;
+      default:
+        value = kept;
+    }
+    // Fields a row leaves out when empty are copied only when the base had them.
+    if (spec.absent_when_null && value === undefined) continue;
+    out[spec.field] = value;
+  }
+  return out;
+}
+
 /** The plan rows of one adjusted session in the temporary version. */
-function itemRows(
+export function itemRows(
   session: AdjustedSession,
   index: number,
   planVersionId: string,
@@ -642,31 +682,11 @@ function itemRows(
       session_name: session.session_name,
       exercise_id: item.exercise_id,
       exercise_order: kind === "month" ? i + 1 : item.source.exercise_order,
-      target_sets: item.target_sets,
-      rep_min: item.source.rep_min,
-      rep_max: item.source.rep_max,
-      // A swapped exercise has no planned load: unknown, never carried over.
-      target_load_kg: item.replaced ? null : item.source.target_load_kg,
-      target_load_basis: item.replaced
-        ? (exercise?.default_load_basis ?? null)
-        : item.source.target_load_basis,
-      target_execution_mode: item.replaced
-        ? (exercise?.default_execution_mode ?? null)
-        : item.source.target_execution_mode,
-      target_implement_count: item.replaced
-        ? null
-        : item.source.target_implement_count,
-      rest_seconds: item.rest_seconds,
-      notes: item.replaced ? REPLACED_NOTE : item.source.notes,
+      ...adjustedFields(item, exercise),
+      // A swapped exercise says so in its note.
+      ...(item.replaced ? { notes: REPLACED_NOTE } : {}),
       status: "active",
       row_revision: 1,
-      // Role and effort target belong to the place in the session.
-      ...(item.source.exercise_role !== undefined
-        ? { exercise_role: item.source.exercise_role }
-        : {}),
-      ...(item.source.set_scheme !== undefined
-        ? { set_scheme: item.source.set_scheme }
-        : {}),
       // A lighter week leaves more in reserve than the plan (or its standard).
       ...(lighter
         ? {
@@ -676,9 +696,7 @@ function itemRows(
                 LIGHTER_EXTRA_RIR,
             ),
           }
-        : item.source.target_rir !== undefined
-          ? { target_rir: item.source.target_rir }
-          : {}),
+        : {}),
     });
   });
 }

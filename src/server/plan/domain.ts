@@ -14,6 +14,10 @@
  * rather than silently picking one row's opinion.
  */
 import { isStrengthWorkout } from "../../shared/arnold-schema-v1.js";
+import {
+  POSITION_FIELDS,
+  type PlanItemField,
+} from "../../shared/plan-item-fields.js";
 import type {
   ArnoldDataset,
   ArnoldExercise,
@@ -92,6 +96,21 @@ export function sessionsOf(
   );
 }
 
+/**
+ * The register's position fields of a row as a displayed position states
+ * them: a field a row leaves out when empty reads as null. Session settings
+ * belong to the session, not to the position.
+ */
+function targetValuesOf(item: ArnoldPlanItem) {
+  const row = item as unknown as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  for (const spec of POSITION_FIELDS) out[spec.field] = row[spec.field] ?? null;
+  return out as Pick<
+    PlannedExercise,
+    Exclude<PlanItemField, "preferred_weekday" | "cardio_finisher_min">
+  >;
+}
+
 /** One PLAN_ITEMS row with its catalog label resolved for display. */
 export function plannedExercise(
   item: ArnoldPlanItem,
@@ -107,18 +126,7 @@ export function plannedExercise(
     exercise_primary_muscle: exercise?.primary_muscle ?? "",
     exercise_active: exercise?.status === "active",
     exercise_order: item.exercise_order,
-    target_sets: item.target_sets,
-    rep_min: item.rep_min,
-    rep_max: item.rep_max,
-    target_load_kg: item.target_load_kg,
-    target_load_basis: item.target_load_basis,
-    target_execution_mode: item.target_execution_mode,
-    target_implement_count: item.target_implement_count,
-    rest_seconds: item.rest_seconds,
-    notes: item.notes,
-    exercise_role: item.exercise_role ?? null,
-    target_rir: item.target_rir ?? null,
-    set_scheme: item.set_scheme ?? null,
+    ...targetValuesOf(item),
     status: item.status,
     row_revision: item.row_revision,
   };
