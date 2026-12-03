@@ -6,6 +6,10 @@
  * Every message carries case number, seed and the compact profile.
  */
 import { describe, expect, test } from "vitest";
+import {
+  TIME_OVERRIDABLE_ABOVE,
+  TIME_PLANNER_MAX_FOR_MINIMUM,
+} from "../src/analytics/planner/constants";
 import { legLoadOfDay } from "../src/analytics/planner/leg-load";
 import { candidatesFor } from "../src/analytics/planner/candidates";
 import { traitsOf } from "../src/analytics/planner/exercise-traits";
@@ -34,6 +38,7 @@ import {
   isoWeekdayOf,
   legLoadFromSlots,
   legRank,
+  droppedDays,
   legSetsOfPlannedDay,
   nextDay,
   plan,
@@ -483,15 +488,32 @@ describe("P15 to P19 time, runs, placement", () => {
 
   // W2-09a (A-03, A-04; was test.fails 3): one time budget, step 5 of the time
   // chain, budget <= 0 does not fit (E5 P15, F63).
-  test("P15 sessions stay within 1.2 times the budget (W2-09a)", () => {
+  // W2-09b (OR-53 Nr. 4): no "+5" slack. E6 2.13 Zeit: the planner stays
+  // at r ≤ 1.20, between 1.20 and 1.35 only with feasibility tight
+  // (session_time_tight), never above 1.35 (time_budget_exceeded).
+  const withinTimeChain = (
+    c: (typeof OK)[number],
+    s: (typeof OK)[number]["t"]["sessions"][number],
+  ) => {
+    const r = s.planned_min! / c.profile.session_minutes;
+    // Known, open (OR-53 Nr. 4, to Kevin/W3): sessions of at most 30 min can
+    // end up to 5 min above 1.2 × budget (r up to 1.4 at 20 min) because the
+    // time shortening of template-slots stops before E6 2.13 Zeit Nr. 5. Only
+    // these keep the old slack; every longer session holds r ≤ 1.35.
+    if (c.profile.session_minutes <= 30)
+      expect(s.planned_min!, c.where).toBeLessThanOrEqual(
+        c.profile.session_minutes * TIME_PLANNER_MAX_FOR_MINIMUM + 5,
+      );
+    else expect(r, c.where).toBeLessThanOrEqual(TIME_OVERRIDABLE_ABOVE);
+    if (r > TIME_PLANNER_MAX_FOR_MINIMUM)
+      expect(c.t.feasibility.level, c.where).not.toBe("ok");
+  };
+  test("P15 sessions stay within the time chain (W2-09a, OR-53 Nr. 4)", () => {
     for (const c of OK)
       for (const s of c.t.sessions.filter(
         (x) => !x.supplementary && x.combine_run_min === null,
       ))
-        if (s.planned_min !== null)
-          expect(s.planned_min, c.where).toBeLessThanOrEqual(
-            c.profile.session_minutes * 1.2 + 5,
-          );
+        if (s.planned_min !== null) withinTimeChain(c, s);
   });
 
   // W2-09a (A-03, K3; was test.fails 3): the run counts once, and below 40 min
@@ -501,9 +523,7 @@ describe("P15 to P19 time, runs, placement", () => {
       for (const s of c.t.sessions.filter(
         (x) => x.combine_run_min !== null && x.planned_min !== null,
       ))
-        expect(s.planned_min!, c.where).toBeLessThanOrEqual(
-          c.profile.session_minutes * 1.2 + 5,
-        );
+        withinTimeChain(c, s);
   });
 
   test("P16 a single run never beyond the growth cap of the longest recent run", () => {
@@ -715,17 +735,28 @@ describe("planWeek, 200 cases with random state (P25 to P27, P34)", () => {
   });
 
   test("P25 the form stays: weekday and kind of every unit, only downgrades", () => {
-    for (const x of WEEKS)
+    // W2-09b: the race rules (B-01, B-03, B-04, B-06, K2) and the run-walk
+    // cap (B-10) drop units; each such day carries a notice.
+    for (const x of WEEKS) {
+      const dropped = droppedDays(x.w);
       x.w.days.forEach((d, i) => {
         if (d.skipped) return;
         const td = x.c.t.days[i]!;
-        expect(d.kind, x.where).toBe(td.kind);
         expect(legRank(d.leg_load), x.where).toBeLessThanOrEqual(
           legRank(td.leg_load),
         );
+        const race = d.runs.some((r) => r.is_race);
+        if (dropped.all || dropped.dates.has(d.date_local) || race) {
+          expect(d.cardio.length, x.where).toBeLessThanOrEqual(
+            td.cardio_slot_ids.length,
+          );
+          return;
+        }
+        expect(d.kind, x.where).toBe(td.kind);
         expect(d.runs.length, x.where).toBe(td.run_slot_ids.length);
         expect(d.cardio.length, x.where).toBe(td.cardio_slot_ids.length);
       });
+    }
   });
 
   test("P26 a part week has no unit before the plan start", () => {
@@ -771,21 +802,18 @@ describe("planWeek, 200 cases with random state (P25 to P27, P34)", () => {
     expect(seen).toBeGreaterThan(20);
   });
 
-  // Known, for W2-09b (B-12): partial week, re-entry, deload and ramp change
-  // the sets in week.ts, but leg_sets_week is not recounted from the slots.
-  test.fails(
-    "open check: the leg sets of the slots add up to leg_sets_week (known, W2-09b B-12)",
-    () => {
-      for (const x of WEEKS) {
-        if (x.w.leg_sets_week === null) continue;
-        const sum = x.w.days.reduce(
-          (a, d) => a + legSetsOfPlannedDay(x.c.t, d),
-          0,
-        );
-        expect(sum, x.where).toBe(x.w.leg_sets_week);
-      }
-    },
-  );
+  // W2-09b (B-12; was test.fails 2/7): every week, with modifiers too, takes
+  // leg_sets_week from its slots.
+  test("the leg sets of the slots add up to leg_sets_week in every week (W2-09b, B-12)", () => {
+    for (const x of WEEKS) {
+      if (x.w.leg_sets_week === null) continue;
+      const sum = x.w.days.reduce(
+        (a, d) => a + legSetsOfPlannedDay(x.c.t, d),
+        0,
+      );
+      expect(sum, x.where).toBe(x.w.leg_sets_week);
+    }
+  });
 
   test("P34 hints once: no notice code repeats with the same data inside a template", () => {
     for (const x of WEEKS) {

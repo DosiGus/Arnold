@@ -163,9 +163,9 @@ describe("B01 to B37, one by one (E5 1.3)", () => {
         expect(slot.target_rir === null || slot.target_rir >= 3).toBe(true);
   });
 
-  // Known, to Fable (OR-40): a K-h day with fewer than 6 leg sets stays K-h, so
-  // E5 B01 "week 1 and 2 all K-l" does not hold for a pure strength beginner.
-  test.fails("B01 week 1 has no heavy day (E5 B01; known, OR-40)", () => {
+  // W2-09b (B-12; was test.fails 2): the ramp gives 2 sets per exercise and
+  // the week recounts the leg load after F27, so week 1 is all K-l.
+  test("B01 week 1 has no heavy day (E5 B01; W2-09b, B-12)", () => {
     const t = tplOf("B01");
     const first = planWeek(
       t,
@@ -289,9 +289,11 @@ describe("B01 to B37, one by one (E5 1.3)", () => {
     ).toEqual([]);
   });
 
-  // Known, to Fable: R-F14-01 caps a run beginner's week at 4 total days, so the
-  // 4 + 2 of the option becomes 4 days with one run (E5 B07 wants 2 runs; R-F14-07
-  // limits the cap to the module that is beginner). No OR line covers it.
+  // Open for Kevin (W2-09b, OR-49): R-F14-01 caps a run beginner's week at 4
+  // total days, so the 4 + 2 of the option becomes 4 days with one run. E5 B07
+  // (derived) wants 2 runs on 6 days; R-F14-07 limits the cap to the beginner
+  // module, which would allow it. Rules against each other, not a code bug:
+  // stays test.fails until Kevin decides which line wins.
   test.fails(
     "B07 after option 4 + 2: two run-walk runs (E5 B07; known, R-F14-01/-07)",
     () => {
@@ -359,8 +361,11 @@ describe("B01 to B37, one by one (E5 1.3)", () => {
     for (const s of t.sessions) expect(s.budget_min).toBeLessThanOrEqual(36);
   });
 
-  // Known, to Fable (OR-40, G11): E5 B12 "Mo K-l, Do K-l"; the planner keeps a K-h
-  // for Monday (6 leg sets) because the leg target follows F106.
+  // Open for Kevin (W2-09b, OR-49): E5 B12 (derived) wants "Mo K-l, Do K-l";
+  // E6 2.13 Beinuntergrenze gives 6 leg sets and G-2 fills the heavy day to 6
+  // first, so Monday is K-h by F27 (6 leg sets). Both K-l would need 3 + 3,
+  // i.e. a change of G-2 for two strength days. Stays test.fails until Kevin
+  // decides (E5 G11 is a known gap).
   test.fails("B12 both days K-l (E5 B12; known, OR-40)", () => {
     for (const s of tplOf("B12").sessions) expect(s.leg_load).not.toBe("heavy");
   });

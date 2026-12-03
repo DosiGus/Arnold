@@ -41,6 +41,7 @@ import {
   LEG_MUSCLES,
   RUNNER_STRENGTH_MIN,
   SETS_BELOW_MINIMUM_HINT,
+  SLOT_SETS_FLOOR,
   roundHalfUp,
 } from "./constants.js";
 import { fractionalSets, legSetsOf } from "./set-count.js";
@@ -603,6 +604,31 @@ interface FamilyList {
 }
 
 /**
+ * The split the week builds on (A-07, A-08, W2-09a; U-a-5, R-F70-04): a
+ * wished split that leaves out a weekly pattern (push/pull/legs on 2 days)
+ * or, for a beginner, trains a group less than twice a week falls back to
+ * auto (full body). OR-53 Nr. 3 (W2-09b): the caller notes the fallback.
+ */
+function effectiveSplitOf(
+  k: number,
+  profile: PlannerProfile,
+  level: Level,
+): PlannerProfile["split"] {
+  const wish = profile.split;
+  if (
+    (wish === "push_pull_legs" || wish === "body_part") &&
+    (k < 3 || (level === "beginner" && k < 6))
+  )
+    return "auto";
+  if (
+    wish === "upper_lower" &&
+    (k < 2 || (level === "beginner" && k % 2 === 1))
+  )
+    return "auto";
+  return wish;
+}
+
+/**
  * Session families per strength days (F15, F16, F17, U-a-46). `heavy_ok`
  * marks the days that may carry heavy legs: lower and leg days, and every
  * second full-body day (F9 patterns: K-h, K-l, K-h).
@@ -629,20 +655,7 @@ function familyListsOf(
   });
   if (k <= 0) return [{ families: [], fixed: false }];
   let main: FamilyList;
-  let wish = profile.split;
-  // A-07, A-08 (W2-09a; U-a-5, R-F70-04): a wished split that leaves out a
-  // weekly pattern (push/pull/legs on 2 days) or, for a beginner, trains a
-  // group less than twice a week falls back to auto (full body).
-  if (
-    (wish === "push_pull_legs" || wish === "body_part") &&
-    (k < 3 || (level === "beginner" && k < 6))
-  )
-    wish = "auto";
-  if (
-    wish === "upper_lower" &&
-    (k < 2 || (level === "beginner" && k % 2 === 1))
-  )
-    wish = "auto";
+  const wish = effectiveSplitOf(k, profile, level);
   if (wish === "full_body") main = full(k);
   else if (wish === "upper_lower") main = repeat(["upper", "lower"], k);
   else if (wish === "push_pull_legs" || wish === "body_part")
@@ -1365,6 +1378,16 @@ export function planTemplate(
   const lists = strength
     ? familyListsOf(counts.k, profile, strengthLevel!, priority)
     : [{ families: [], fixed: false }];
+  if (
+    strength &&
+    counts.k > 0 &&
+    profile.split !== "auto" &&
+    effectiveSplitOf(counts.k, profile, strengthLevel!) !== profile.split
+  )
+    notices.push({
+      code: "split_wish_fallback",
+      data: { wish: profile.split, strength_days: counts.k },
+    });
   interface Candidate {
     units: UnitSet;
     blocks: Block[];
@@ -2046,14 +2069,16 @@ export function planTemplate(
       ];
       const hit = options.find((d) => need.includes(d.slot.pattern));
       if (!hit) continue;
-      const legNow = legSetsOf(itemsOf(session, final), musclesOf) ?? 0;
+      // OR-53 Nr. 5 (W2-09b): unknown leg sets are unknown, not 0, so an
+      // unknown light day takes no extra leg slot.
+      const legNow = legSetsOf(itemsOf(session, final), musclesOf);
       if (
         isLegExercise(hit.exercise_id) &&
         session.leg_load === "light" &&
-        legNow + 2 > LEG_DAY_CAP_LIGHT
+        (legNow === null || legNow + 2 > LEG_DAY_CAP_LIGHT)
       )
         continue;
-      restoredSets[hit.slot.slot_id] = 2;
+      restoredSets[hit.slot.slot_id] = SLOT_SETS_FLOOR;
       restored = hit.slot.slot_id;
       present.add(hit.slot.pattern);
     }
@@ -2084,6 +2109,14 @@ export function planTemplate(
       }
     }
   }
+  // OR-53 Nr. 2 (W2-09b): a weekly pattern without any candidate (home
+  // without equipment, no pull) is said, not silently ok.
+  for (const need of needs)
+    if (!need.some((p) => present.has(p)))
+      notices.push({
+        code: "pattern_week_uncovered",
+        data: { patterns: need.join(",") },
+      });
   if (keep.size > 0) {
     // The rebuilt pass must not push out the last carrier of another weekly
     // pattern (R-F26-05): those slots are kept too.
@@ -2104,7 +2137,7 @@ export function planTemplate(
   const sessions = final.sessions.map((session) =>
     session.leg_load === "light" &&
     !session.supplementary &&
-    (legSetsOf(itemsOf(session, final), musclesOf) ?? 0) === 0
+    legSetsOf(itemsOf(session, final), musclesOf) === 0
       ? { ...session, leg_load: "none" as const }
       : session,
   );
@@ -2120,7 +2153,13 @@ export function planTemplate(
       fractionalSets(items, musclesOf, volume.leg_split),
     ))
       planned[g as VolumeGroup] = (planned[g as VolumeGroup] ?? 0) + (v ?? 0);
-    const legs = legSetsOf(items, musclesOf) ?? 0;
+    // OR-53 Nr. 5 (W2-09b): the representatives come from the catalog, so
+    // unknown leg sets break an invariant (fail closed, never 0).
+    const legs = legSetsOf(items, musclesOf);
+    if (legs === null)
+      throw new PlannerInputError(
+        `leg sets of ${session.session_key} are unknown`,
+      );
     legSetsWeek += legs;
     if (session.weekday !== null)
       legSetsByDay.set(
