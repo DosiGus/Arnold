@@ -688,7 +688,6 @@ export function fitWeekSets(input: FitInput): Record<string, number> {
         }
       : null;
   let chainFront = 0;
-  let chainBack = 0;
   let legsSoFar = 0;
   input.day_leg_sets.forEach((target, session) => {
     if (target === null) return;
@@ -748,7 +747,6 @@ export function fitWeekSets(input: FitInput): Record<string, number> {
       left -= best.add;
     }
     chainFront += dayChain("legs_front");
-    chainBack += dayChain("legs_back");
   });
 
   // Upper groups: never below T, focus slots untouched.

@@ -805,31 +805,6 @@ const emptyTemplate = (
   feasibility: { level: "ok", codes: [], options_de: [] },
 });
 
-/** Group of a slot pattern for the weekly floor check (main groups, F19). */
-function groupOfPattern(
-  pattern: string,
-  legSplit: boolean,
-): VolumeGroup | null {
-  switch (pattern) {
-    case "push_horizontal":
-      return "chest";
-    case "push_vertical":
-      return "shoulders";
-    case "pull_horizontal":
-    case "pull_vertical":
-      return "back";
-    case "squat":
-    case "knee_extension":
-      return legSplit ? "legs_front" : "legs";
-    case "hinge":
-    case "hip_extension":
-    case "knee_flexion":
-      return legSplit ? "legs_back" : "legs";
-    default:
-      return null;
-  }
-}
-
 /**
  * The week template (W2-06). Deterministic for the same profile; set fields
  * are sorted first (Festlegung 4.3 Nr. 4).
