@@ -275,6 +275,7 @@ export const BODY_AREAS = [
   "lower_back",
   "hip",
   "knee",
+  "ankle",
 ] as const;
 export const BodyAreaSchema = z.enum(BODY_AREAS);
 export type BodyArea = z.infer<typeof BodyAreaSchema>;
@@ -1989,6 +1990,7 @@ export const BODY_AREA_LABEL: Record<BodyArea, string> = {
   lower_back: "Unterer Rücken",
   hip: "Hüfte",
   knee: "Knie",
+  ankle: "Sprunggelenk",
 };
 
 export const WEEKDAY_LABEL: Record<Weekday, string> = {

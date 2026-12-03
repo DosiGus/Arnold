@@ -37,6 +37,7 @@ export const PROTECTED_AREA_TO_MOBILITY: Readonly<
   lower_back: "lower_back",
   hip: "hips",
   wrist: "wrists",
+  ankle: "calves_ankles",
 });
 
 const AREA_TEXT: Readonly<Record<MobilityArea, string>> = Object.freeze({
