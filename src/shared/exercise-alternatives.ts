@@ -4,6 +4,7 @@
  * (`analytics/alternatives.ts` works on the account's own exercise rows).
  */
 import {
+  CATALOG_4_NEW_IDS,
   EXERCISE_LEVELS,
   STARTER_EXERCISES,
   starterExercise,
@@ -42,6 +43,8 @@ const REAR_SHOULDER = new Set([
   "cable-rear-delt-fly",
   "rear-delt-raise",
   "band-pull-apart",
+  "dumbbell-y-raise",
+  "band-face-pull",
 ]);
 const pattern = (e: StarterExercise) =>
   REAR_SHOULDER.has(e.exercise_id) ? "rear_shoulder" : e.family_key;
@@ -97,6 +100,10 @@ export function similarExercises(
   return STARTER_EXERCISES.filter(
     (other) =>
       !excluded.has(other.exercise_id) &&
+      // Catalog 4 is not offered as a swap until W8-03, unless the swapped
+      // exercise is itself new (W1-04, OR-07).
+      (!CATALOG_4_NEW_IDS.has(other.exercise_id) ||
+        CATALOG_4_NEW_IDS.has(exerciseId)) &&
       sharedPrimaries(source, other) > 0 &&
       (other.kind === "strength") === (source.kind === "strength") &&
       levelOf(other) <= levelOf(source) + 1 &&

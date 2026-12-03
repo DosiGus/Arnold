@@ -13,7 +13,10 @@ import { migrate } from "../src/server/db/migrate";
 import { rollbackTo, versionsFrom } from "./fixtures/migrations";
 import { ensureStarterCatalog } from "../src/server/db/runtime";
 import { catalogRequestId } from "../src/server/account/catalog";
-import { STARTER_EXERCISES } from "../src/shared/exercise-starter-catalog";
+import {
+  CATALOG_4_NEW_IDS,
+  STARTER_EXERCISES,
+} from "../src/shared/exercise-starter-catalog";
 import { appDatabase, asOwner, newAccount } from "./fixtures/arnold-db.js";
 
 const db = appDatabase();
@@ -111,6 +114,43 @@ describe("the catalog in an account", () => {
     expect(own).toMatchObject({ name_de: "Landmine Press", row_revision: 1 });
     expect(own).not.toHaveProperty("kind");
     expect(own).not.toHaveProperty("primary_muscles");
+  });
+
+  it("gives an account of catalog 3 the 138 new exercises at its next start", async () => {
+    const account = await newAccount(db);
+    // Turn it into an account of catalog 3: the new rows are gone, the five
+    // leg raises have their old muscles, the catalog's own record is cleared.
+    await asOwner(async (c) => {
+      await c.query("delete from arnold.operations where user_id = $1", [
+        account.userId,
+      ]);
+      await c.query(
+        "delete from arnold.exercises where user_id = $1 and exercise_id = any($2)",
+        [account.userId, [...CATALOG_4_NEW_IDS]],
+      );
+      await c.query(
+        `update arnold.exercises set secondary_muscles = '[]'::jsonb
+          where user_id = $1 and exercise_id = 'hanging-leg-raise'`,
+        [account.userId],
+      );
+    });
+    const before = (await account.store.read()).exercises;
+    expect(before).toHaveLength(STARTER_EXERCISES.length - 138);
+
+    await ensureStarterCatalog(
+      account.store,
+      account.trackerId,
+      account.userId,
+    );
+
+    const after = (await account.store.read()).exercises;
+    expect(after).toHaveLength(320);
+    const ids = new Set(after.map((r) => r.exercise_id));
+    for (const id of CATALOG_4_NEW_IDS) expect(ids.has(id), id).toBe(true);
+    expect(
+      after.find((r) => r.exercise_id === "hanging-leg-raise")
+        ?.secondary_muscles,
+    ).toContain("hip_flexors");
   });
 
   it("refuses a kind or muscle list the table does not know", async () => {
