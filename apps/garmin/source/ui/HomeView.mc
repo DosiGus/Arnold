@@ -244,6 +244,8 @@ module HomeCards {
             strength(f, stop, sync, picker, now);
         } else if (kind == HomeStop.STOP_RUN) {
             timed(f, today(Rez.Strings.CardRun), stop);
+        } else if (kind == HomeStop.STOP_CARDIO) {
+            cardio(f, stop);
         } else if (kind == HomeStop.STOP_MOBILITY) {
             timed(f, HomeScreen.text(stop.morning ? Rez.Strings.CardMorning : Rez.Strings.HomeMobPick), stop);
         } else if (kind == HomeStop.STOP_MOBILITY_PICK) {
@@ -329,6 +331,19 @@ module HomeCards {
         f.ring = InstrumentFace.RING_TIME;   // the dark track alone: nothing has run yet
     }
 
+    // W5-07: a cardio session of today as a note: the minutes as the one big value, "min · Bike" under it and the
+    // intensity at the bottom. No START arc: the card records nothing, that is done with a Garmin activity.
+    function cardio(f as InstrumentFace, stop as HomeStop) as Void {
+        f.top = [today(Rez.Strings.CardCardio)] as Array<String>;
+        f.startMark = false;
+        f.hero = (stop.minutes as Number).toString();
+        f.sub = HomeScreen.text(Rez.Strings.CardMinutes) + " · " + (stop.name as String);
+        if (!stop.detail.equals("")) {
+            f.bottom = stop.detail;
+        }
+        f.ring = InstrumentFace.RING_TIME;
+    }
+
     // A card that names itself: a grey line and one word in the middle.
     function word(f as InstrumentFace, head as String, name as String) as Void {
         f.top = [head] as Array<String>;
@@ -364,6 +379,35 @@ module HomeCards {
             out += f.body[k] + "|";
         }
         return out;
+    }
+}
+
+// W5-07: the words of a cardio card, from the string resources. A value this app does not know is shown
+// as the plain word "Cardio" (modality) or left out (intensity), never as the raw code.
+module CardioText {
+
+    function modality(code as String) as String {
+        if (code.equals("bike")) {
+            return HomeScreen.text(Rez.Strings.CardioBike);
+        } else if (code.equals("cross_trainer")) {
+            return HomeScreen.text(Rez.Strings.CardioCross);
+        } else if (code.equals("rowing")) {
+            return HomeScreen.text(Rez.Strings.CardioRowing);
+        } else if (code.equals("walking")) {
+            return HomeScreen.text(Rez.Strings.CardioWalking);
+        }
+        return HomeScreen.text(Rez.Strings.CardCardio);
+    }
+
+    function intensity(code as String) as String {
+        if (code.equals("easy")) {
+            return HomeScreen.text(Rez.Strings.CardioEasy);
+        } else if (code.equals("moderate")) {
+            return HomeScreen.text(Rez.Strings.CardioModerate);
+        } else if (code.equals("hard")) {
+            return HomeScreen.text(Rez.Strings.CardioHard);
+        }
+        return "";
     }
 }
 

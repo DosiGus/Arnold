@@ -323,4 +323,13 @@
     <string id="CardNextHint">RUNTER: nächstes Mal</string>
     <string id="CardDoneHint">START: fertig</string>
     <string id="CardWaiting">Wartet aufs Handy</string>
+    <string id="CardCardio">Cardio</string>
+    <string id="HomeCardioRow">Cardio: $1$</string>
+    <string id="CardioBike">Rad</string>
+    <string id="CardioCross">Crosstrainer</string>
+    <string id="CardioRowing">Rudern</string>
+    <string id="CardioWalking">Gehen</string>
+    <string id="CardioEasy">locker</string>
+    <string id="CardioModerate">mittel</string>
+    <string id="CardioHard">hart</string>
 </strings>
