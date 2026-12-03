@@ -90,6 +90,16 @@ export const keepStoredSecrets = (
 /** How long after expiry a record is kept before it is collectable. */
 export const ONBOARDING_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 
+/**
+ * What the health notice leaves behind (D-170, R-F109-04): the text version,
+ * the time and that the user confirmed being an adult. Nothing else.
+ */
+export interface HealthNoticeRow {
+  readonly text_version: string;
+  readonly acknowledged_at_utc: string;
+  readonly adult_confirmed: true;
+}
+
 export interface OnboardingStateRepository {
   /**
    * `memory` is per process, `local` survives a restart on one machine,
@@ -110,11 +120,14 @@ export interface OnboardingStateRepository {
    * Refuses when `expectedRevision` no longer matches the stored one. The
    * session and its audit events are stored together or not at all where
    * `auditInTransaction` is true.
+   * `recordHealthNotice` rides along like `audit`: the same transaction, so
+   * the confirmation exists exactly when the session update does (OR-10).
    */
   updateSession(
     record: OnboardingRecord,
     expectedRevision: number,
     audit?: readonly AuditEvent[],
+    recordHealthNotice?: HealthNoticeRow,
   ): Promise<OnboardingRecord>;
   /**
    * True when `createSession`/`updateSession` store the audit events in the
@@ -199,6 +212,8 @@ abstract class BaseOnboardingRepository implements OnboardingStateRepository {
     record: OnboardingRecord,
     expectedRevision: number,
     _audit?: readonly AuditEvent[],
+    // Only the Postgres backend keeps the confirmation (own table).
+    _recordHealthNotice?: HealthNoticeRow,
   ) {
     return this.queue.exclusive(this.lock, async () => {
       const parsed = OnboardingRecordSchema.parse(record);

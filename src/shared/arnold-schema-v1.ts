@@ -243,6 +243,9 @@ export const ARNOLD_TABLE_HEADERS = {
     "created_at_utc",
     "updated_at_utc",
     "row_revision",
+    // Migration 016: long run, limit and "firm" (nullable).
+    "long_run_minutes_max",
+    "long_run_minutes_firm",
   ],
   PLAN_RUN_SESSIONS: [
     "plan_run_session_id",
@@ -1000,6 +1003,10 @@ export const ArnoldRunProfileSchema = z
     longest_run_4w_min: z.number().int().min(0).max(600).nullable(),
     alarm_settings: RunAlarmSettingsSchema.nullable(),
     ...technical,
+    /** Longest long run in minutes (016); absent: not stated. */
+    long_run_minutes_max: z.number().int().min(30).max(240).optional(),
+    /** The long-run limit is a fixed wish (016); absent: not stated. */
+    long_run_minutes_firm: z.boolean().optional(),
   })
   .refine(chronological, {
     path: ["updated_at_utc"],
@@ -1117,7 +1124,7 @@ export const ArnoldMobilityProfileSchema = z
     sessions_minutes: z
       .union([z.literal(15), z.literal(20), z.literal(30)])
       .nullable(),
-    stiff_areas: z.array(MobilityAreaSchema).max(8),
+    stiff_areas: z.array(MobilityAreaSchema).max(10),
     /**
      * Mat for floor exercises in the morning routine (D-07, migration 010).
      * Absent means "not asked yet": no floor exercises in the morning, and

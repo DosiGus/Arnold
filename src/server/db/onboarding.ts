@@ -12,6 +12,7 @@ import {
   RepositoryConflictError,
   keepStoredSecrets,
   withExtraToken,
+  type HealthNoticeRow,
   type OnboardingRecord,
   type OnboardingStateRepository,
 } from "../onboarding/repository.js";
@@ -94,6 +95,7 @@ export class PostgresOnboardingRepository implements OnboardingStateRepository {
     record: OnboardingRecord,
     expectedRevision: number,
     audit: readonly AuditEvent[] = [],
+    recordHealthNotice?: HealthNoticeRow,
   ) {
     const parsed = parse(record);
     return this.run(async (client) => {
@@ -121,6 +123,21 @@ export class PostgresOnboardingRepository implements OnboardingStateRepository {
       const next = parse(keepStoredSecrets(current, parsed));
       await this.store(client, next, false);
       await appendAudit(client, this.userId, audit);
+      if (recordHealthNotice)
+        // Same transaction as the session. One row per text version; a
+        // repeat of the same version keeps the first confirmation.
+        await client.query(
+          `insert into arnold.health_notice_acknowledgements
+             (user_id, text_version, acknowledged_at_utc, adult_confirmed)
+           values ($1, $2, $3, $4)
+           on conflict (user_id, text_version) do nothing`,
+          [
+            this.userId,
+            recordHealthNotice.text_version,
+            recordHealthNotice.acknowledged_at_utc,
+            recordHealthNotice.adult_confirmed,
+          ],
+        );
       return next;
     });
   }

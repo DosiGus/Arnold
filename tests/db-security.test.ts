@@ -71,6 +71,9 @@ describe("row level security", () => {
       "mobility_profiles",
       "plan_mobility_sessions",
       "mobility_results",
+      // Planner v2 (migration 016).
+      "plan_cardio_sessions",
+      "health_notice_acknowledgements",
     ])
       expect(await count(null, table), table).toBe(0);
   });
@@ -196,6 +199,14 @@ describe("row level security", () => {
         ),
       ),
     ).rejects.toMatchObject({ code: "23503" });
+    // A confirmation of the health notice goes with the account too.
+    await db.asUser(alice.userId, (c) =>
+      c.query(
+        `insert into arnold.health_notice_acknowledgements (user_id, text_version, acknowledged_at_utc, adult_confirmed)
+         values ($1, 'hn-1', '2026-12-03T06:00:00Z', true)`,
+        [alice.userId],
+      ),
+    );
     expect(await alice.identities.remove(alice.userId)).toBe(true);
     const left = await asOwner(async (c) => {
       const totals: number[] = [];
@@ -282,6 +293,8 @@ describe("accounts", () => {
         "mobility_profiles",
         "plan_mobility_sessions",
         "mobility_results",
+        "plan_cardio_sessions",
+        "health_notice_acknowledgements",
       ])
         totals[table] = (
           await c.query<{ n: number }>(
