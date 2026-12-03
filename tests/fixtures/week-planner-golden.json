@@ -270,6 +270,7 @@
     "sessions": ["1:fb_a:heavy", "4:fb_light:light"],
     "feasibility": "ok:",
     "notices": [
+      "pattern_week_uncovered",
       "slot_dropped_no_candidate",
       "slot_dropped_no_candidate",
       "slot_dropped_no_candidate"
@@ -703,6 +704,9 @@
     "sessions": ["1:fb_a:heavy", "3:fb_light:light", "5:fb_b:heavy"],
     "feasibility": "tight:strength_sets_below_minimum",
     "notices": [
+      "pattern_week_uncovered",
+      "pattern_week_uncovered",
+      "pattern_week_uncovered",
       "slot_dropped_no_candidate",
       "slot_dropped_no_candidate",
       "slot_dropped_no_candidate",

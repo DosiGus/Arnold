@@ -392,3 +392,24 @@ describe("race helpers stay consistent", () => {
     expect(w.days[6]!.strength).toBeNull();
   });
 });
+
+describe("template follow-ups of W2-09a (OR-53)", () => {
+  test("OR-53 Nr. 2: a weekly pattern without a candidate is said (B12 home without equipment)", () => {
+    const t = tplOf(byId("B12").profile);
+    expect(t.notices.map((n) => n.code)).toContain("pattern_week_uncovered");
+  });
+
+  test("OR-53 Nr. 3: a wished split that falls back to full body is said", () => {
+    const p = p0({
+      split: "upper_lower",
+      strength_level: "beginner",
+      days_per_week: 3,
+    });
+    const t = tplOf(p);
+    expect(t.notices.map((n) => n.code)).toContain("split_wish_fallback");
+    expect(t.sessions.every((s) => s.template.startsWith("fb_"))).toBe(true);
+    expect(tplOf(p0()).notices.map((n) => n.code)).not.toContain(
+      "split_wish_fallback",
+    );
+  });
+});

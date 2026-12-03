@@ -604,6 +604,31 @@ interface FamilyList {
 }
 
 /**
+ * The split the week builds on (A-07, A-08, W2-09a; U-a-5, R-F70-04): a
+ * wished split that leaves out a weekly pattern (push/pull/legs on 2 days)
+ * or, for a beginner, trains a group less than twice a week falls back to
+ * auto (full body). OR-53 Nr. 3 (W2-09b): the caller notes the fallback.
+ */
+function effectiveSplitOf(
+  k: number,
+  profile: PlannerProfile,
+  level: Level,
+): PlannerProfile["split"] {
+  const wish = profile.split;
+  if (
+    (wish === "push_pull_legs" || wish === "body_part") &&
+    (k < 3 || (level === "beginner" && k < 6))
+  )
+    return "auto";
+  if (
+    wish === "upper_lower" &&
+    (k < 2 || (level === "beginner" && k % 2 === 1))
+  )
+    return "auto";
+  return wish;
+}
+
+/**
  * Session families per strength days (F15, F16, F17, U-a-46). `heavy_ok`
  * marks the days that may carry heavy legs: lower and leg days, and every
  * second full-body day (F9 patterns: K-h, K-l, K-h).
@@ -630,20 +655,7 @@ function familyListsOf(
   });
   if (k <= 0) return [{ families: [], fixed: false }];
   let main: FamilyList;
-  let wish = profile.split;
-  // A-07, A-08 (W2-09a; U-a-5, R-F70-04): a wished split that leaves out a
-  // weekly pattern (push/pull/legs on 2 days) or, for a beginner, trains a
-  // group less than twice a week falls back to auto (full body).
-  if (
-    (wish === "push_pull_legs" || wish === "body_part") &&
-    (k < 3 || (level === "beginner" && k < 6))
-  )
-    wish = "auto";
-  if (
-    wish === "upper_lower" &&
-    (k < 2 || (level === "beginner" && k % 2 === 1))
-  )
-    wish = "auto";
+  const wish = effectiveSplitOf(k, profile, level);
   if (wish === "full_body") main = full(k);
   else if (wish === "upper_lower") main = repeat(["upper", "lower"], k);
   else if (wish === "push_pull_legs" || wish === "body_part")
@@ -1366,6 +1378,16 @@ export function planTemplate(
   const lists = strength
     ? familyListsOf(counts.k, profile, strengthLevel!, priority)
     : [{ families: [], fixed: false }];
+  if (
+    strength &&
+    counts.k > 0 &&
+    profile.split !== "auto" &&
+    effectiveSplitOf(counts.k, profile, strengthLevel!) !== profile.split
+  )
+    notices.push({
+      code: "split_wish_fallback",
+      data: { wish: profile.split, strength_days: counts.k },
+    });
   interface Candidate {
     units: UnitSet;
     blocks: Block[];
@@ -2087,6 +2109,14 @@ export function planTemplate(
       }
     }
   }
+  // OR-53 Nr. 2 (W2-09b): a weekly pattern without any candidate (home
+  // without equipment, no pull) is said, not silently ok.
+  for (const need of needs)
+    if (!need.some((p) => present.has(p)))
+      notices.push({
+        code: "pattern_week_uncovered",
+        data: { patterns: need.join(",") },
+      });
   if (keep.size > 0) {
     // The rebuilt pass must not push out the last carrier of another weekly
     // pattern (R-F26-05): those slots are kept too.
