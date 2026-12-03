@@ -1133,12 +1133,14 @@ describe("rollback script 009 → 8 → 9", () => {
     /**
      * Every row of every table, as text. Left out, because the columns come
      * and go with later migrations: mobility_mark, explanation and the
-     * classification of exercises (014), and with the latter the receipt of
+     * classification of exercises (014), scaffold and exceptions of a plan (016), and with the latter the receipt of
      * the catalog update, which the rollback of 014 removes.
      */
     const COME_AND_GO = [
       "mobility_mark",
       "explanation",
+      "week_scaffold",
+      "overrides",
       "kind",
       "mechanic",
       "level",
