@@ -11,7 +11,7 @@ module PreviewScreen {
         out.add(new PairingLine(Lang.format(TrainingText.text(Rez.Strings.TrExerciseOf), [number, session.plan.exerciseCount()]), Graphics.FONT_XTINY, Instrument.LABEL));
         out.add(new PairingLine(ex.name, Graphics.FONT_MEDIUM, Graphics.COLOR_WHITE));
         out.add(new PairingLine(summary(ex), Graphics.FONT_SMALL, Graphics.COLOR_WHITE));
-        out.add(new PairingLine(Lang.format(TrainingText.text(Rez.Strings.TrRestOf), [TrainingText.clock(ex.restSeconds)]), Graphics.FONT_XTINY, Instrument.LABEL));
+        out.add(new PairingLine(Lang.format(TrainingText.text(Rez.Strings.TrRestOf), [TrainingText.clock(session.restAfter(session.exIdx, 0))]), Graphics.FONT_XTINY, Instrument.LABEL));
         if (ex.hint != null) {
             out.add(new PairingLine(ex.hint as String, Graphics.FONT_XTINY, Graphics.COLOR_WHITE));
         }

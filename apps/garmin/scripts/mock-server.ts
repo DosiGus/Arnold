@@ -1541,7 +1541,7 @@ async function runE2e(port: number, fixturesDir: string, file: string) {
         JSON.parse(match[2]!.replace(/\\"/g, '"')) as Json,
       );
   }
-  for (const name of ["kraft-alt", "kraft-neu"])
+  for (const name of ["kraft-alt", "kraft-neu", "kraft-supersatz"])
     check(`${name}: vom Simulator ausgegeben`, strength.has(name));
   const setsOf = (payload: Json | undefined): Json[] =>
     ((payload?.exercises as Json[]) ?? []).flatMap(
@@ -1562,6 +1562,50 @@ async function runE2e(port: number, fixturesDir: string, file: string) {
         setsOf(newStrength).some((set) => set.d === 30 && set.reps === 0) &&
         setsOf(newStrength).some((set) => set.d === undefined),
     );
+  // W5-05: a superset day. The watch lists the sets per exercise (plan order) and the set times run alternately;
+  // mapUpload of the real server turns them into one timeline keyed by exercise_order and set_number: A1 B1 A2 B2, C.
+  const superset = strength.get("kraft-supersatz");
+  if (superset) {
+    const parsed = WatchWorkoutRequestSchema.safeParse(superset);
+    check("kraft-supersatz: Schema nimmt die Einheit an", parsed.success);
+    if (parsed.success) {
+      const { mapUpload } =
+        await import("../../../src/server/watch/workouts.js");
+      const planItems = ["it_a", "it_b", "it_c"].map((id, i) => ({
+        plan_item_id: id,
+        exercise_order: i + 1,
+        plan_version_id: parsed.data.plan_version_id,
+        session_id: parsed.data.session_id,
+        status: "active",
+      }));
+      const { input, timings } = mapUpload(
+        parsed.data,
+        { planItems: planItems as never },
+        "Europe/Berlin",
+      );
+      check(
+        "kraft-supersatz: mapUpload ordnet die Zeiten abwechselnd (A1 B1 A2 B2, C)",
+        timings.map((t) => `${t.exercise_order}.${t.set_number}`).join(" ") ===
+          "1.1 2.1 1.2 2.2 3.1",
+      );
+      check(
+        "kraft-supersatz: Pausen vor jedem Satz außer dem ersten bekannt und nicht negativ",
+        timings[0]?.rest_before_s === null &&
+          timings
+            .slice(1)
+            .every(
+              (t) =>
+                typeof t.rest_before_s === "number" && t.rest_before_s >= 0,
+            ),
+      );
+      check(
+        "kraft-supersatz: Sätze je Übung in Planreihenfolge (2, 2, 1)",
+        input.exercises
+          .map((e) => ("sets" in e ? e.sets.length : 0))
+          .join(",") === "2,2,1",
+      );
+    }
+  }
   for (const [name, payload] of strength) {
     const first = await call("POST", `${BASE}/workouts`, payload, auth);
     if (first.status !== 200) console.log(JSON.stringify(first.body));
