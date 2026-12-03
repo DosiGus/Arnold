@@ -44,6 +44,75 @@ export const RecapRunSchema = z.strictObject({
   pace_s_per_km: z.number().positive().finite().nullable(),
 });
 
+/**
+ * Views of the planner's read-only results (ARN-WP, W5-01). Every field of
+ * them is optional where it sits (recap, overview, `get_workout`): an old
+ * server leaves it out, a new one only sets it when there is something to
+ * say. They mirror `WeekLoad`, `RestAdherence` and `ReadinessOffer` of
+ * `src/analytics/planner/types.ts`; the interface shows them and computes
+ * nothing. They are read from the data every time, never stored.
+ */
+export const RestHintViewSchema = z.strictObject({
+  exercise_id: ArnoldIdSchema,
+  kind: z.enum(["short_rests", "long_rests"]),
+  message_de: z.string().min(1),
+});
+export type RestHintView = z.infer<typeof RestHintViewSchema>;
+
+const SessionLoadViewSchema = z.strictObject({
+  date_local: z.iso.date(),
+  kind: z.enum(["strength", "run", "mobility", "cardio"]),
+  status: z.enum(["planned", "done"]),
+  minutes: count.nullable(),
+  minutes_source: z.enum(["set_times", "duration", "planned"]).nullable(),
+  rpe: z.number().min(0).max(10).nullable(),
+  rpe_source: z
+    .enum(["session_rpe", "run_rpe", "rir", "planned", "none"])
+    .nullable(),
+  /** Unknown stays null, never 0. */
+  load_au: z.number().finite().nonnegative().nullable(),
+});
+export const WeekLoadViewSchema = z.strictObject({
+  week_start_local: z.iso.date(),
+  sessions: z.array(SessionLoadViewSchema),
+  week_load_au: z.number().finite().nonnegative().nullable(),
+  known_share: z.number().min(0).max(1),
+  reference_load_au: z.number().finite().nonnegative().nullable(),
+  ratio: z.number().finite().nonnegative().nullable(),
+  finding: z.enum(["week_load_above_reference"]).nullable(),
+  low_weeks_in_row: count,
+});
+export type WeekLoadView = z.infer<typeof WeekLoadViewSchema>;
+
+export const ReadinessOfferViewSchema = z.strictObject({
+  /** `${today_local}:${session_id}:${kind}`. */
+  offer_id: z.string().min(1),
+  kind: z.enum(["swap", "lighter", "move"]),
+  groups: z.array(z.enum(["heart", "sleep", "self"])).min(1),
+  message_de: z.string().min(1),
+  /** Null for "move": moving is offered in the conversation. */
+  apply: z
+    .strictObject({
+      tool: z.literal("create_plan_adjustment"),
+      input: z.strictObject({
+        kind: z.literal("today"),
+        lighter: z.literal(true).optional(),
+        session_id: ArnoldIdSchema.optional(),
+      }),
+    })
+    .nullable(),
+});
+export type ReadinessOfferView = z.infer<typeof ReadinessOfferViewSchema>;
+
+/** One session the adjustment shortened (`create_plan_adjustment`, W6-02). */
+export const ShortenedViewSchema = z.strictObject({
+  session_id: ArnoldIdSchema,
+  dropped: z.array(ArnoldIdSchema),
+  steps: z.array(z.number().int()),
+  fits: z.boolean(),
+});
+export type ShortenedView = z.infer<typeof ShortenedViewSchema>;
+
 export const ArnoldRecapSchema = z.strictObject({
   /** Absent means a strength workout (before UX-014). */
   kind: z.enum(["strength", "run"]).optional(),
@@ -68,6 +137,10 @@ export const ArnoldRecapSchema = z.strictObject({
   suggestion: RecapSuggestionSchema.nullable(),
   /** Session the suggestion belongs to, so the card can open it. */
   next_session_id: ArnoldIdSchema.nullable(),
+  /** ARN-WP (optional): rest times far off the plan. Absent without a finding. */
+  rest_hint: RestHintViewSchema.optional(),
+  /** ARN-WP (optional): load of the calendar week. Absent without data. */
+  week_load: WeekLoadViewSchema.optional(),
 });
 export type ArnoldRecap = z.infer<typeof ArnoldRecapSchema>;
 

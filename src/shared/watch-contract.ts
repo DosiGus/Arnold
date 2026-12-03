@@ -4,6 +4,7 @@ import {
   ArnoldLoadBasisSchema,
   ArnoldUtcTimestampSchema,
 } from "./arnold-schema-v1.js";
+import { CardioModalitySchema } from "./planner-contract.js";
 
 /** Watch API v1. Integers on the wire are grams, seconds or whole minutes. */
 export const WATCH_API_VERSION = 1;
@@ -101,7 +102,17 @@ export const WatchDeviceDeleteResponseSchema = z.strictObject({
 export const WatchPlanMarkSchema = z.string().regex(/^[0-9a-f]{16}$/);
 /** D-22: p=plan version, next=next session; days: id, n=name, c=exercise count,
  * m=estimated minutes, tag=ETag of the independently cached session response;
- * v=plan mark (UX-007, ignored by older watch apps). */
+ * v=plan mark (UX-007, ignored by older watch apps).
+ * cardio (ARN-WP, optional, display only): the own cardio sessions of the
+ * plan, wd=ISO weekday (absent: no fixed day), m=minutes, int=intensity,
+ * mod=modality. `days` and `next` stay strength days. Older watch apps
+ * ignore the field. */
+export const WatchCardioSchema = z.strictObject({
+  wd: z.number().int().min(1).max(7).optional(),
+  m: z.number().int().min(1).max(600),
+  int: z.enum(["easy", "moderate", "hard"]),
+  mod: CardioModalitySchema,
+});
 export const WatchPlanDirectorySchema = z
   .strictObject({
     ...envelope,
@@ -119,6 +130,7 @@ export const WatchPlanDirectorySchema = z
         }),
       )
       .min(1),
+    cardio: z.array(WatchCardioSchema).max(7).optional(),
   })
   .superRefine((v, ctx) => {
     if (
@@ -162,7 +174,10 @@ export const WatchCatalogEntrySchema = z.strictObject({
   gl: WatchGoalSchema.optional(),
 });
 /** Session item: id=plan item ID, c=catalog index, r=rest_s, rr=rep range,
- * x=missing fields, h=hint, l=last time, n=note, a=alternative catalog indices. */
+ * x=missing fields, h=hint, l=last time, n=note, a=alternative catalog indices,
+ * hs=hold time target in seconds, sg=superset group of the session (both
+ * optional, ARN-WP; older watch apps ignore them and read the seconds as
+ * repetitions instead). */
 export const WatchPlanItemSchema = z
   .strictObject({
     id,
@@ -174,6 +189,8 @@ export const WatchPlanItemSchema = z
     l: text.optional(),
     n: text.optional(),
     a: z.array(integer).max(3).optional(),
+    hs: positive.max(600).optional(),
+    sg: positive.max(20).optional(),
   })
   .refine((v) => !v.rr || v.rr[0] <= v.rr[1], "Invalid rep range.");
 /** p=plan version, id=session ID, n=session name; cat is local to this day. */
@@ -208,6 +225,8 @@ export const WatchPlanRecentSchema = z.strictObject({
   ...envelope,
   cat: z.array(WatchCatalogEntrySchema).max(10),
 });
+/** d = held seconds of a hold exercise (optional, ARN-WP); absent from older
+ * watch apps, which send the seconds as reps. */
 export const WatchWorkoutSetSchema = z
   .strictObject({
     reps: integer,
@@ -215,6 +234,7 @@ export const WatchWorkoutSetSchema = z
     side: WatchSideSchema,
     t0: integer,
     t1: integer,
+    d: positive.max(3600).optional(),
   })
   .refine((v) => v.t1 >= v.t0, "Set end precedes start.");
 export const WatchWorkoutExerciseSchema = z.union([
@@ -237,6 +257,8 @@ export const WatchWorkoutRequestSchema = z
     ended_at_utc: ArnoldUtcTimestampSchema,
     confirm_duplicate: z.boolean().optional(),
     confirm_unusual_values: z.boolean().optional(),
+    /** Session RPE 0 to 10 (optional, ARN-WP); absent from older watch apps. */
+    srpe: z.number().int().min(0).max(10).optional(),
     exercises: z.array(WatchWorkoutExerciseSchema).min(1).max(30),
   })
   .refine(

@@ -10,6 +10,7 @@ import {
   ArnoldPlanAdjustmentSchema,
   ArnoldPlanItemSchema,
   ArnoldPlanMobilitySessionSchema,
+  ArnoldCardioResultSchema,
   ArnoldPlanCardioSessionSchema,
   ArnoldPlanRunSessionSchema,
   ArnoldPlanVersionSchema,
@@ -27,6 +28,7 @@ import {
   type ArnoldPlanAdjustment,
   type ArnoldPlanItem,
   type ArnoldPlanMobilitySession,
+  type ArnoldCardioResult,
   type ArnoldPlanCardioSession,
   type ArnoldPlanRunSession,
   type ArnoldPlanVersion,
@@ -200,6 +202,12 @@ const ChangeSchema = z.discriminatedUnion("table", [
     before: ArnoldPlanCardioSessionSchema.nullable(),
     after: ArnoldPlanCardioSessionSchema,
   }),
+  // Migration 017: done own cardio sessions, keyed by their workout.
+  z.object({
+    table: z.literal("cardioResults"),
+    before: ArnoldCardioResultSchema.nullable(),
+    after: ArnoldCardioResultSchema,
+  }),
 ]);
 export type EntityChange = z.infer<typeof ChangeSchema>;
 export type Entity =
@@ -218,7 +226,8 @@ export type Entity =
   | ArnoldMobilityProfile
   | ArnoldPlanMobilitySession
   | ArnoldMobilityResult
-  | ArnoldPlanCardioSession;
+  | ArnoldPlanCardioSession
+  | ArnoldCardioResult;
 /**
  * Order matters: a set also carries workout_id and plan_item_id, a plan item a
  * plan_version_id, a goal an exercise_id, a run segment a workout_id, a run
@@ -226,7 +235,9 @@ export type Entity =
  * mobility result; a mobility session carries a plan_version_id, and so does
  * a cardio session (016): its own branch comes first, otherwise the id of
  * the plan version would be returned and `changedDataset` would hit the wrong
- * row. The compiler does not notice that.
+ * row. The compiler does not notice that. A cardio result (017) carries
+ * workout_id and plan_version_id: it is keyed by its workout, so the
+ * workout_id branch must stay before plan_version_id in `entityIdStrength`.
  */
 export const entityId = (row: Entity): string =>
   "plan_cardio_session_id" in row
@@ -576,6 +587,8 @@ const STABLE_COLUMNS = {
     "plan_version_id",
     "session_id",
   ],
+  // Cardio (017): a result stays the result of its workout.
+  cardioResults: ["workout_id"],
 } as const satisfies Record<EntityChange["table"], readonly string[]>;
 /** Fields of PLANS that describe the training content rather than the lifecycle. */
 const PLAN_CONTENT_COLUMNS = [
