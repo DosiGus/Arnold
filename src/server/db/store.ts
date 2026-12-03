@@ -83,6 +83,11 @@ const TABLES = {
     table: "plan_cardio_sessions",
     columns: ARNOLD_TABLE_HEADERS.PLAN_CARDIO_SESSIONS,
   },
+  // Done own cardio sessions (migration 017).
+  cardioResults: {
+    table: "cardio_results",
+    columns: ARNOLD_TABLE_HEADERS.CARDIO_RESULTS,
+  },
 } as const satisfies Record<
   EntityChange["table"],
   { table: string; columns: readonly string[] }
@@ -112,6 +117,7 @@ const ID_COLUMN = {
   planMobilitySessions: "plan_mobility_session_id",
   mobilityResults: "workout_id",
   planCardioSessions: "plan_cardio_session_id",
+  cardioResults: "workout_id",
 } as const satisfies Record<EntityChange["table"], string>;
 
 /**
@@ -217,15 +223,27 @@ async function readDataset(
     ),
     // Absent rather than null without a watch, so rows and receipts written
     // before the column existed still compare equal.
-    // Likewise a strength workout reads back without activity_type.
+    // Likewise a strength workout reads back without activity_type, and a
+    // workout without a session RPE (null, migration 017) without the field.
     workouts: (rows.workouts as Record<string, unknown>[]).map(
-      ({ client_session_id, activity_type, ...row }) => ({
+      ({ client_session_id, activity_type, session_rpe, ...row }) => ({
         ...row,
         ...(client_session_id == null ? {} : { client_session_id }),
         ...(activity_type === "strength" ? {} : { activity_type }),
+        ...(session_rpe == null ? {} : { session_rpe }),
       }),
     ),
-    sets: rows.sets,
+    // A set without hold time or times (null, migration 017) reads back
+    // without the fields, so rows and receipts written before the columns
+    // still match; unknown stays unknown, never 0.
+    sets: (rows.sets as Record<string, unknown>[]).map(
+      ({ duration_s, started_at_utc, ended_at_utc, ...row }) => ({
+        ...row,
+        ...(duration_s == null ? {} : { duration_s }),
+        ...(started_at_utc == null ? {} : { started_at_utc }),
+        ...(ended_at_utc == null ? {} : { ended_at_utc }),
+      }),
+    ),
     // A goal without a run distance (null, migration 012) reads back without
     // the field, so rows and receipts written before the column still match.
     goals: (rows.goals as Record<string, unknown>[]).map(
@@ -276,6 +294,14 @@ async function readDataset(
       (rows.planCardioSessions as Record<string, unknown>[]).map(
         ({ preferred_weekday, ...row }) =>
           preferred_weekday == null ? row : { ...row, preferred_weekday },
+      ),
+    ),
+    // A cardio result reads back without what is unknown (null): the plan
+    // reference of free cardio, minutes, intensity, modality.
+    ...optionalList(
+      "cardioResults",
+      (rows.cardioResults as Record<string, unknown>[]).map((row) =>
+        Object.fromEntries(Object.entries(row).filter(([, v]) => v != null)),
       ),
     ),
   });

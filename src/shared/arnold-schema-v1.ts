@@ -48,16 +48,22 @@ export const ARNOLD_SCHEMA_ID = "arnold.training_raw";
  * 1.0.0 dataset is a valid 1.1.0 dataset.
  */
 /**
+ * 1.3.0 (migration 017) adds set times (hold time, start and end of a set),
+ * the session RPE of a workout, workouts of activity_type "cardio" and their
+ * results. Additive: every 1.0.0 to 1.2.0 dataset is a valid 1.3.0 dataset.
+ */
+/**
  * 1.2.0 (migration 009) adds mobility: workouts.activity_type "mobility",
  * the mobility profile, mobility routines of a plan version and mobility
  * results. Additive: every 1.0.0 and 1.1.0 dataset is a valid 1.2.0 dataset.
  */
-export const ARNOLD_SCHEMA_VERSION = "1.2.0";
+export const ARNOLD_SCHEMA_VERSION = "1.3.0";
 /** Versions whose stored results (write receipts) still read back. */
 export const ARNOLD_COMPATIBLE_SCHEMA_VERSIONS = [
   "1.0.0",
   "1.1.0",
   "1.2.0",
+  "1.3.0",
 ] as const;
 export const ArnoldSchemaVersionSchema = z.enum(
   ARNOLD_COMPATIBLE_SCHEMA_VERSIONS,
@@ -82,6 +88,8 @@ export const ARNOLD_TABLES = [
   "MOBILITY_RESULTS",
   // Planner v2, migration 016 (ARN-WP): own cardio sessions of a plan version.
   "PLAN_CARDIO_SESSIONS",
+  // Migration 017 (ARN-WP): done own cardio sessions.
+  "CARDIO_RESULTS",
 ] as const;
 export type ArnoldTable = (typeof ARNOLD_TABLES)[number];
 export const ARNOLD_TABLE_HEADERS = {
@@ -174,6 +182,8 @@ export const ARNOLD_TABLE_HEADERS = {
     "updated_at_utc",
     "row_revision",
     "activity_type",
+    // Migration 017: session RPE 0 to 10 (nullable).
+    "session_rpe",
   ],
   SETS: [
     "set_id",
@@ -199,6 +209,10 @@ export const ARNOLD_TABLE_HEADERS = {
     "created_at_utc",
     "updated_at_utc",
     "row_revision",
+    // Migration 017: hold time and start and end of the set (nullable).
+    "duration_s",
+    "started_at_utc",
+    "ended_at_utc",
   ],
   GOALS: [
     "goal_id",
@@ -397,6 +411,20 @@ export const ARNOLD_TABLE_HEADERS = {
     "intensity",
     "modality",
     "status",
+    "row_revision",
+  ],
+  // Migration 017 (no user_id and no seq, like every other table).
+  CARDIO_RESULTS: [
+    "workout_id",
+    "activity_type",
+    "plan_version_id",
+    "session_id",
+    "minutes",
+    "intensity",
+    "modality",
+    "result_source",
+    "created_at_utc",
+    "updated_at_utc",
     "row_revision",
   ],
 } as const satisfies Record<ArnoldTable, readonly string[]>;
@@ -687,8 +715,13 @@ export const ArnoldPlanItemSchema = z
       });
   })
   .readonly();
-/** What a workout is (1.1.0: run; 1.2.0: mobility). */
-export const ArnoldActivityTypeSchema = z.enum(["strength", "run", "mobility"]);
+/** What a workout is (1.1.0: run; 1.2.0: mobility; 1.3.0: cardio). */
+export const ArnoldActivityTypeSchema = z.enum([
+  "strength",
+  "run",
+  "mobility",
+  "cardio",
+]);
 export type ArnoldActivityType = z.infer<typeof ArnoldActivityTypeSchema>;
 /** True for strength workouts, including rows written before 1.1.0. */
 export const isStrengthWorkout = (workout: {
@@ -701,6 +734,13 @@ export const isRunWorkout = (workout: { activity_type?: ArnoldActivityType }) =>
 export const isMobilityWorkout = (workout: {
   activity_type?: ArnoldActivityType;
 }) => workout.activity_type === "mobility";
+/**
+ * True for own cardio sessions (1.3.0): minutes, intensity and modality, no
+ * sets. Never a strength day and never strength load.
+ */
+export const isCardioWorkout = (workout: {
+  activity_type?: ArnoldActivityType;
+}) => workout.activity_type === "cardio";
 
 export const ArnoldWorkoutSchema = z
   .strictObject({
@@ -735,6 +775,11 @@ export const ArnoldWorkoutSchema = z
      * rows and receipts written before the column existed read back unchanged.
      */
     activity_type: ArnoldActivityTypeSchema.optional(),
+    /**
+     * 1.3.0 (migration 017): how hard the whole session felt, 0 to 10.
+     * Absent means not asked or not answered, never 0.
+     */
+    session_rpe: z.number().int().min(0).max(10).optional(),
   })
   .refine(chronological, {
     path: ["updated_at_utc"],
@@ -747,6 +792,13 @@ export const ArnoldWorkoutSchema = z
         path: ["status"],
         message:
           "Ein Lauf wird erst nach dem Ende gespeichert und ist nie in_progress.",
+      });
+    if (row.activity_type === "cardio" && row.status === "in_progress")
+      ctx.addIssue({
+        code: "custom",
+        path: ["status"],
+        message:
+          "Eine Cardio-Einheit wird erst nach dem Ende gespeichert und ist nie in_progress.",
       });
     if (
       row.activity_type === "mobility" &&
@@ -793,12 +845,30 @@ export const ArnoldSetSchema = z
     status: z.enum(["active", "voided"]),
     source: ArnoldSourceSchema,
     ...technical,
+    /**
+     * 1.3.0 (migration 017): held seconds of a hold exercise (the set then
+     * stores reps 0), and when the set began and ended. Each absent when
+     * unknown, never 0.
+     */
+    duration_s: z.number().int().min(1).max(3600).optional(),
+    started_at_utc: ArnoldUtcTimestampSchema.optional(),
+    ended_at_utc: ArnoldUtcTimestampSchema.optional(),
   })
   .refine(chronological, {
     path: ["updated_at_utc"],
     message: "updated_at_utc liegt vor created_at_utc.",
   })
   .superRefine((row, ctx) => {
+    if (
+      row.started_at_utc !== undefined &&
+      row.ended_at_utc !== undefined &&
+      Date.parse(row.ended_at_utc) < Date.parse(row.started_at_utc)
+    )
+      ctx.addIssue({
+        code: "custom",
+        path: ["ended_at_utc"],
+        message: "Satz-Ende liegt vor dem Satzbeginn.",
+      });
     if (
       row.load_basis === "bodyweight_only"
         ? row.load_kg !== null && row.load_kg !== 0
@@ -1097,6 +1167,39 @@ export const ArnoldPlanCardioSessionSchema = z
     modality: CardioModalitySchema,
     status: z.enum(["active", "removed"]),
     row_revision: positiveInt,
+  })
+  .readonly();
+
+/**
+ * The result of an own cardio session (1.3.0, migration 017, AB-60): one row
+ * per cardio workout. Minutes, intensity and modality are optional, because
+ * unknown stays unknown (never 0). The reference to the planned session
+ * (plan_cardio_sessions) is absent for free cardio. No sets, no heart rate;
+ * the session RPE stands in workouts.session_rpe, as for strength.
+ */
+export const ArnoldCardioResultSchema = z
+  .strictObject({
+    workout_id: ArnoldIdSchema,
+    activity_type: z.literal("cardio"),
+    plan_version_id: ArnoldIdSchema.optional(),
+    session_id: ArnoldIdSchema.optional(),
+    minutes: z.number().int().min(1).max(600).optional(),
+    intensity: z.enum(["easy", "moderate", "hard"]).optional(),
+    modality: CardioModalitySchema.optional(),
+    result_source: z.enum(["chat", "card", "watch"]),
+    ...technical,
+  })
+  .refine(chronological, {
+    path: ["updated_at_utc"],
+    message: "updated_at_utc liegt vor created_at_utc.",
+  })
+  .superRefine((row, ctx) => {
+    if ((row.plan_version_id === undefined) !== (row.session_id === undefined))
+      ctx.addIssue({
+        code: "custom",
+        path: ["session_id"],
+        message: "plan_version_id und session_id nur gemeinsam.",
+      });
   })
   .readonly();
 
@@ -1523,6 +1626,8 @@ const datasetBase = z.strictObject({
     .array(ArnoldPlanCardioSessionSchema)
     .readonly()
     .optional(),
+  // 1.3.0 (017): done own cardio sessions; optional like the lists above.
+  cardioResults: z.array(ArnoldCardioResultSchema).readonly().optional(),
 });
 export const ArnoldDatasetSchema = datasetBase
   .superRefine((data, ctx) => {
@@ -1691,7 +1796,9 @@ export const ArnoldDatasetSchema = datasetBase
         ? runSessions
         : isMobilityWorkout(row)
           ? mobilitySessions
-          : sessions;
+          : isCardioWorkout(row)
+            ? cardioSessions
+            : sessions;
       if (
         row.session_id !== null &&
         (row.plan_version_id === null ||
@@ -1788,6 +1895,38 @@ export const ArnoldDatasetSchema = datasetBase
           "Planversion und Session passen nicht zum Training.",
         );
     });
+    // Cardio results (1.3.0): exactly one per cardio workout, matching its
+    // plan reference (a cardio session of the version, or none).
+    const cardioResults = index(
+      data.cardioResults ?? [],
+      "workout_id",
+      "cardioResults",
+    );
+    data.workouts.forEach((row, i) => {
+      if (isCardioWorkout(row) && !cardioResults.has(row.workout_id))
+        issue(
+          ["workouts", i, "activity_type"],
+          "Zur Cardio-Einheit fehlt CARDIO_RESULTS.",
+        );
+    });
+    (data.cardioResults ?? []).forEach((row, i) => {
+      const workout = workouts.get(row.workout_id);
+      if (!workout || !isCardioWorkout(workout)) {
+        issue(
+          ["cardioResults", i, "workout_id"],
+          "Referenz auf ein Training der Art cardio fehlt.",
+        );
+        return;
+      }
+      if (
+        (row.plan_version_id ?? null) !== workout.plan_version_id ||
+        (row.session_id ?? null) !== workout.session_id
+      )
+        issue(
+          ["cardioResults", i, "session_id"],
+          "Planversion und Session passen nicht zum Training.",
+        );
+    });
     if ((data.mobilityProfiles ?? []).length > 1)
       issue(["mobilityProfiles"], "Höchstens ein Mobility-Profil.");
     index(
@@ -1807,6 +1946,11 @@ export const ArnoldDatasetSchema = datasetBase
         issue(
           ["sets", i, "workout_id"],
           "Eine Mobility-Routine hat keine Sätze.",
+        );
+      else if (isCardioWorkout(workout))
+        issue(
+          ["sets", i, "workout_id"],
+          "Eine Cardio-Einheit hat keine Sätze.",
         );
       else if (!isStrengthWorkout(workout))
         issue(["sets", i, "workout_id"], "Ein Lauf hat keine Sätze.");
@@ -1934,7 +2078,8 @@ export const ArnoldDatasetSchema = datasetBase
         data.mobilityProfiles?.length ||
         data.planMobilitySessions?.length ||
         data.mobilityResults?.length ||
-        data.planCardioSessions?.length)
+        data.planCardioSessions?.length ||
+        data.cardioResults?.length)
     )
       issue(
         ["config", "file_role"],
@@ -1975,6 +2120,7 @@ export type ArnoldPlanMobilitySession = z.infer<
   typeof ArnoldPlanMobilitySessionSchema
 >;
 export type ArnoldMobilityResult = z.infer<typeof ArnoldMobilityResultSchema>;
+export type ArnoldCardioResult = z.infer<typeof ArnoldCardioResultSchema>;
 export type ArnoldPlanCardioSession = z.infer<
   typeof ArnoldPlanCardioSessionSchema
 >;
@@ -1998,6 +2144,7 @@ export function strengthTrainingView(data: ArnoldDataset): ArnoldDataset {
     data.planMobilitySessions?.length ||
     data.mobilityResults?.length ||
     data.planCardioSessions?.length ||
+    data.cardioResults?.length ||
     data.workouts.some((w) => !isStrengthWorkout(w) || w.status === "planned");
   if (!hasOther) return data;
   const workouts = data.workouts.filter(
@@ -2011,6 +2158,7 @@ export function strengthTrainingView(data: ArnoldDataset): ArnoldDataset {
     planMobilitySessions: _sessions,
     mobilityResults: _results,
     planCardioSessions: _cardio,
+    cardioResults: _cardioResults,
     ...rest
   } = data;
   return Object.freeze({

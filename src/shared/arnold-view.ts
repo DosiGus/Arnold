@@ -23,7 +23,13 @@ import {
   ArnoldLoadBasisSchema,
 } from "./arnold-schema-v1.js";
 import { DASHBOARD_CARDS } from "./dashboard-cards.js";
-import { ArnoldRecapSchema } from "./recap-contract.js";
+import {
+  ArnoldRecapSchema,
+  ReadinessOfferViewSchema,
+  RestHintViewSchema,
+  ShortenedViewSchema,
+  WeekLoadViewSchema,
+} from "./recap-contract.js";
 import { ArnoldScoresSchema } from "./scores-contract.js";
 import { WatchDeliverySchema } from "./watch-contract.js";
 import {
@@ -707,6 +713,16 @@ export const ArnoldDashboardViewSchema = z.object({
   plan_rules_offer: z.boolean().optional(),
   /** Which route the server runs; absent (old server) means v1. */
   planner_route: z.enum(["v1", "v2"]).optional(),
+  /**
+   * ARN-WP (W5-01, all optional; an old server leaves them out; filled by
+   * W6-03/W6-04b). Recomputed on every read, nothing is stored: the load of
+   * the calendar week, a rest-time hint, today's offer from the watch
+   * values (readiness) and what an adjustment shortened.
+   */
+  week_load: WeekLoadViewSchema.optional(),
+  rest_hint: RestHintViewSchema.optional(),
+  readiness_offer: ReadinessOfferViewSchema.optional(),
+  shortened: z.array(ShortenedViewSchema).optional(),
 });
 export type ArnoldDashboardView = z.infer<typeof ArnoldDashboardViewSchema>;
 

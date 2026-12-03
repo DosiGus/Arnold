@@ -165,8 +165,8 @@ const workouts = (data: Record<string, unknown>) =>
   data.workouts as Record<string, unknown>[];
 
 describe("schema 1.2.0", () => {
-  it("is version 1.2.0 with the three mobility tables", () => {
-    expect(ARNOLD_SCHEMA_VERSION).toBe("1.2.0");
+  it("has the three mobility tables (version 1.3.0 since migration 017)", () => {
+    expect(ARNOLD_SCHEMA_VERSION).toBe("1.3.0");
     for (const t of [
       "MOBILITY_PROFILES",
       "PLAN_MOBILITY_SESSIONS",
@@ -239,7 +239,7 @@ describe("schema 1.2.0", () => {
 
   it("rejects an unknown schema version", () => {
     const data = base();
-    (data.config as Record<string, unknown>).schema_version = "1.3.0";
+    (data.config as Record<string, unknown>).schema_version = "1.4.0";
     expect(parse(data).success).toBe(false);
   });
 });

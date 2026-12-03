@@ -193,3 +193,125 @@ describe("watch v1 wire contract (GAR-B1-01, D-22)", () => {
     ).toBe(false);
   });
 });
+
+describe("watch v1 wire contract, optional fields of ARN-WP (W5-01)", () => {
+  const cardio = [
+    { wd: 6, m: 40, int: "easy", mod: "bike" },
+    { m: 25, int: "moderate", mod: "cross_trainer" },
+  ];
+  it("parses the old fixtures unchanged, without cardio, hs, sg, d and srpe", () => {
+    for (const [name, schema] of [
+      ["directory", contract.WatchPlanDirectorySchema],
+      ["typical-day", contract.WatchPlanSessionSchema],
+      ["extreme-day", contract.WatchPlanSessionSchema],
+    ] as const) {
+      const data = fixture(name);
+      const parsed = schema.parse(data);
+      expect(parsed).toEqual(data);
+      expect(JSON.stringify(parsed)).not.toMatch(
+        /"cardio"|"hs"|"sg"|"srpe"|"d":/,
+      );
+    }
+    expect(contract.WatchWorkoutRequestSchema.parse(workout)).toEqual(workout);
+    expect(
+      contract.WatchWorkoutRequestSchema.parse(workout),
+    ).not.toHaveProperty("srpe");
+  });
+  it("adds the cardio display list to the directory only, days stay strength days", () => {
+    const directory = fixture("directory");
+    const parsed = contract.WatchPlanDirectorySchema.parse({
+      ...directory,
+      cardio,
+    });
+    expect(parsed.cardio).toEqual(cardio);
+    expect(parsed.days).toEqual(directory.days);
+    expect(parsed.next).toBe(directory.next);
+    roundtrip(contract.WatchPlanDirectorySchema, { ...directory, cardio });
+    expect(
+      contract.WatchPlanDirectorySchema.safeParse({ ...directory, cardio: [] })
+        .success,
+    ).toBe(true);
+    for (const bad of [
+      [{ m: 0, int: "easy", mod: "bike" }],
+      [{ m: 30, int: "brutal", mod: "bike" }],
+      [{ m: 30, int: "easy", mod: "swimming" }],
+      [{ wd: 8, m: 30, int: "easy", mod: "bike" }],
+      [{ m: 30, int: "easy", mod: "bike", x: 1 }],
+      Array.from({ length: 8 }, () => ({ m: 30, int: "easy", mod: "bike" })),
+    ])
+      expect(
+        contract.WatchPlanDirectorySchema.safeParse({
+          ...directory,
+          cardio: bad,
+        }).success,
+      ).toBe(false);
+  });
+  it("shows how much room seven cardio entries take in the directory", () => {
+    const directory = {
+      ...fixture("directory"),
+      cardio: Array.from({ length: 7 }, (_, i) => ({
+        wd: i + 1,
+        m: 90,
+        int: "moderate",
+        mod: "cross_trainer",
+      })),
+    };
+    // Information for W5-03: the field must fit the directory budget there.
+    const added =
+      Buffer.byteLength(JSON.stringify(directory), "utf8") -
+      Buffer.byteLength(JSON.stringify(fixture("directory")), "utf8");
+    expect(added).toBeLessThan(400);
+  });
+  it("takes hold time and superset group on plan items, both optional", () => {
+    const day = fixture("typical-day");
+    const item = { ...day.items[0], hs: 45, sg: 2 };
+    const parsed = contract.WatchPlanSessionSchema.parse({
+      ...day,
+      items: [item, ...day.items.slice(1)],
+    });
+    expect(parsed.items[0]).toMatchObject({ hs: 45, sg: 2 });
+    for (const bad of [{ hs: 0 }, { hs: 601 }, { sg: 0 }, { sg: 1.5 }])
+      expect(
+        contract.WatchPlanItemSchema.safeParse({ ...day.items[0], ...bad })
+          .success,
+      ).toBe(false);
+    expect(
+      contract.WatchPlanItemSchema.safeParse({ ...day.items[0], zz: 1 })
+        .success,
+    ).toBe(false);
+  });
+  it("takes held seconds per set and the session RPE in the workout upload", () => {
+    const set = workout.exercises[0].sets[0];
+    const upload = {
+      ...workout,
+      srpe: 7,
+      exercises: [
+        { ...workout.exercises[0], sets: [{ ...set, reps: 0, d: 45 }] },
+      ],
+    };
+    const parsed = contract.WatchWorkoutRequestSchema.parse(upload);
+    expect(parsed.srpe).toBe(7);
+    roundtrip(contract.WatchWorkoutRequestSchema, upload);
+    expect(
+      contract.WatchWorkoutRequestSchema.parse({ ...workout, srpe: 0 }).srpe,
+    ).toBe(0);
+    for (const bad of [{ srpe: 11 }, { srpe: -1 }, { srpe: 6.5 }])
+      expect(
+        contract.WatchWorkoutRequestSchema.safeParse({ ...workout, ...bad })
+          .success,
+      ).toBe(false);
+    for (const bad of [{ d: 0 }, { d: 3601 }, { d: 1.5 }])
+      expect(
+        contract.WatchWorkoutSetSchema.safeParse({ ...set, ...bad }).success,
+      ).toBe(false);
+    // The end of a set stays checked against its start.
+    expect(
+      contract.WatchWorkoutSetSchema.safeParse({
+        ...set,
+        d: 30,
+        t0: 20,
+        t1: 10,
+      }).success,
+    ).toBe(false);
+  });
+});

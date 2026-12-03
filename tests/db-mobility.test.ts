@@ -1170,6 +1170,13 @@ describe("rollback script 009 → 8 → 9", () => {
       "level",
       "primary_muscles",
       "secondary_muscles",
+      // 017: hold time, set times (the two timestamps also leave the
+      // workouts hash), session RPE, readiness switch of the consent.
+      "duration_s",
+      "started_at_utc",
+      "ended_at_utc",
+      "session_rpe",
+      "readiness_hints",
     ]
       .map((column) => ` - '${column}'`)
       .join("");
