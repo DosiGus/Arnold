@@ -41,6 +41,13 @@ import type {
   PlannedExerciseInput,
   TrainingSessionInput,
 } from "../../shared/plan-contract.js";
+import {
+  POSITION_FIELDS,
+  SPARSE_POSITION_FIELDS,
+  duplicatedFields,
+  fieldsAsStored,
+  sessionSettingsOf,
+} from "../../shared/plan-item-fields.js";
 import { canonical, type EntityChange } from "../workout/infrastructure.js";
 import { plannedExercise } from "./domain.js";
 import { planError } from "./errors.js";
@@ -104,14 +111,7 @@ function settingsOf(source: {
   preferred_weekday?: number | null;
   cardio_finisher_min?: number | null;
 }): SessionSettings {
-  return {
-    ...(source.preferred_weekday != null
-      ? { preferred_weekday: source.preferred_weekday }
-      : {}),
-    ...(source.cardio_finisher_min != null
-      ? { cardio_finisher_min: source.cardio_finisher_min }
-      : {}),
-  };
+  return sessionSettingsOf(source);
 }
 
 export type EditContext = {
@@ -178,8 +178,6 @@ function itemFrom(
   exerciseOrder: number,
 ): ArnoldPlanItem {
   const exercise = catalogEntry(ctx, input.exercise_id);
-  const pick = <T>(value: T | undefined, fallback: T): T =>
-    value !== undefined ? value : fallback;
   const candidate = {
     plan_item_id: ctx.id(),
     plan_version_id: planVersionId,
@@ -188,27 +186,9 @@ function itemFrom(
     session_name: session.session_name,
     exercise_id: input.exercise_id,
     exercise_order: exerciseOrder,
-    target_sets: pick(input.target_sets, null),
-    rep_min: pick(input.rep_min, null),
-    rep_max: pick(input.rep_max, null),
-    target_load_kg: pick(input.target_load_kg, null),
-    target_load_basis: pick(
-      input.target_load_basis,
-      exercise.default_load_basis,
-    ),
-    target_execution_mode: pick(
-      input.target_execution_mode,
-      exercise.default_execution_mode,
-    ),
-    target_implement_count: pick(
-      input.target_implement_count,
-      exercise.default_implement_count,
-    ),
-    rest_seconds: pick(input.rest_seconds, null),
-    notes: pick(input.notes, null),
+    ...targetsFrom(input, exercise),
     status: "active",
     row_revision: 1,
-    ...effortOf(input),
   } as ArnoldPlanItem;
   assertTargets(ctx, candidate);
   return ArnoldPlanItemSchema.parse(candidate);
@@ -219,18 +199,31 @@ function itemFrom(
  * otherwise. Callers say null for "not stated"; a row never holds null there
  * (migration 013), so older rows and receipts still compare equal.
  */
-function effortOf(source: {
-  exercise_role?: ArnoldPlanItem["exercise_role"] | null;
-  target_rir?: number | null;
-  set_scheme?: ArnoldPlanItem["set_scheme"] | null;
-}): Pick<ArnoldPlanItem, "exercise_role" | "target_rir" | "set_scheme"> {
-  return {
-    ...(source.exercise_role != null
-      ? { exercise_role: source.exercise_role }
-      : {}),
-    ...(source.target_rir != null ? { target_rir: source.target_rir } : {}),
-    ...(source.set_scheme != null ? { set_scheme: source.set_scheme } : {}),
-  };
+function effortOf(source: object): Record<string, unknown> {
+  return fieldsAsStored(source, SPARSE_POSITION_FIELDS);
+}
+
+/**
+ * The fields of a new position from an input: stated values, else the catalog
+ * default of the field, else unknown (`null`). Fields a row leaves out when
+ * empty appear only when stated. Which is which comes from the register.
+ */
+function targetsFrom(
+  input: object,
+  exercise: ArnoldExercise,
+): Record<string, unknown> {
+  const stated = input as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  for (const spec of POSITION_FIELDS) {
+    if (spec.absent_when_null) continue;
+    out[spec.field] =
+      stated[spec.field] !== undefined
+        ? stated[spec.field]
+        : spec.catalog_default
+          ? exercise[spec.catalog_default]
+          : null;
+  }
+  return { ...out, ...effortOf(input) };
 }
 
 /**
@@ -257,18 +250,43 @@ function assertTargets(ctx: EditContext, candidate: ArnoldPlanItem): void {
     );
 }
 
+/**
+ * The fields a replacing position starts with, by the register's rule per
+ * field. Sets, repetitions and rest stay (a stated value wins). A weight, its
+ * convention, the execution, the implement count and the note belong to the
+ * old movement: only a stated value is taken, otherwise the catalog default or
+ * unknown applies. Role, effort target and set scheme belong to the place in
+ * the session: they stay, and the caller may state or clear them.
+ */
+function replacementFields(
+  current: ArnoldPlanItem,
+  targets: object,
+): Record<string, unknown> {
+  const stated = targets as Record<string, unknown>;
+  const before = current as unknown as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  for (const spec of POSITION_FIELDS) {
+    const value = stated[spec.field];
+    out[spec.field] =
+      spec.on_replace === "keep"
+        ? (value ?? before[spec.field])
+        : spec.on_replace === "clear"
+          ? value
+          : value !== undefined
+            ? value
+            : before[spec.field];
+  }
+  return out;
+}
+
 /** Applies a patch to a position: validated, then parsed. */
 function withTargets(
   ctx: EditContext,
   base: ArnoldPlanItem,
   patch: Record<string, unknown>,
 ): ArnoldPlanItem {
-  const {
-    exercise_role: _role,
-    target_rir: _rir,
-    set_scheme: _scheme,
-    ...merged
-  } = { ...base, ...patch } as Record<string, unknown>;
+  const merged: Record<string, unknown> = { ...base, ...patch };
+  for (const spec of SPARSE_POSITION_FIELDS) delete merged[spec.field];
   const candidate = {
     ...merged,
     ...effortOf({ ...base, ...patch }),
@@ -953,22 +971,12 @@ export function applyEdit(
       const copyId = addSession(model, ctx, {
         session_name: name,
         // The copy keeps the cardio, not the weekday: it is another day.
-        cardio_finisher_min:
-          model.sessionSettings.get(sessionId)?.cardio_finisher_min,
+        ...sessionSettingsOf(model.sessionSettings.get(sessionId) ?? {}, true),
         exercises: sourceIds.map((id) => {
           const row = model.items.get(id)!.current;
           return {
             exercise_id: row.exercise_id,
-            target_sets: row.target_sets,
-            rep_min: row.rep_min,
-            rep_max: row.rep_max,
-            target_load_kg: row.target_load_kg,
-            target_load_basis: row.target_load_basis,
-            target_execution_mode: row.target_execution_mode,
-            target_implement_count: row.target_implement_count,
-            rest_seconds: row.rest_seconds,
-            notes: row.notes,
-            ...effortOf(row),
+            ...duplicatedFields(row),
           };
         }),
       });
@@ -1079,7 +1087,7 @@ export function applyEdit(
         session_name: model.sessionNames.get(sessionId)!,
         session_order: state.current.session_order,
       };
-      const exercise = catalogEntry(ctx, new_exercise_id);
+      catalogEntry(ctx, new_exercise_id);
       // A different movement variant gets its own position id; the replaced one
       // becomes a tombstone so the historical reference stays resolvable.
       // Sets and repetitions stay; in the setup's draft an unknown weight
@@ -1090,45 +1098,7 @@ export function applyEdit(
         session,
         {
           exercise_id: new_exercise_id,
-          target_sets: targets.target_sets ?? state.current.target_sets,
-          rep_min: targets.rep_min ?? state.current.rep_min,
-          rep_max: targets.rep_max ?? state.current.rep_max,
-          // Targets tied to the old movement are not carried over blind: a
-          // weight and its convention belong to the exercise they were set for.
-          target_load_kg:
-            targets.target_load_kg !== undefined
-              ? targets.target_load_kg
-              : null,
-          target_load_basis:
-            targets.target_load_basis !== undefined
-              ? targets.target_load_basis
-              : exercise.default_load_basis,
-          target_execution_mode:
-            targets.target_execution_mode !== undefined
-              ? targets.target_execution_mode
-              : exercise.default_execution_mode,
-          target_implement_count:
-            targets.target_implement_count !== undefined
-              ? targets.target_implement_count
-              : exercise.default_implement_count,
-          rest_seconds: targets.rest_seconds ?? state.current.rest_seconds,
-          notes: targets.notes !== undefined ? targets.notes : null,
-          // Role and effort belong to the place in the session, so the new
-          // exercise keeps them unless the caller says otherwise.
-          ...effortOf({
-            exercise_role:
-              targets.exercise_role !== undefined
-                ? targets.exercise_role
-                : state.current.exercise_role,
-            target_rir:
-              targets.target_rir !== undefined
-                ? targets.target_rir
-                : state.current.target_rir,
-            set_scheme:
-              targets.set_scheme !== undefined
-                ? targets.set_scheme
-                : state.current.set_scheme,
-          }),
+          ...replacementFields(state.current, targets),
         },
         state.current.exercise_order,
       );
@@ -1565,16 +1535,7 @@ export function sessionInputsOf(
           )
           .map((item) => ({
             exercise_id: item.exercise_id,
-            target_sets: item.target_sets,
-            rep_min: item.rep_min,
-            rep_max: item.rep_max,
-            target_load_kg: item.target_load_kg,
-            target_load_basis: item.target_load_basis,
-            target_execution_mode: item.target_execution_mode,
-            target_implement_count: item.target_implement_count,
-            rest_seconds: item.rest_seconds,
-            notes: item.notes,
-            ...effortOf(item),
+            ...duplicatedFields(item),
           })),
       },
     ]);

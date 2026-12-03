@@ -27,6 +27,7 @@ import {
   type EntityChange,
   type StoredOperation,
 } from "../workout/infrastructure.js";
+import { rowWithoutNulls } from "../../shared/plan-item-fields.js";
 import type { Database, Queryable } from "./database.js";
 
 /** Dataset key → database table and its columns, in schema order. */
@@ -196,23 +197,10 @@ async function readDataset(
     // A position without a role or an effort target (null, migration 013)
     // reads back without the fields, so rows and receipts written before the
     // columns still match.
+    // Migration 015 does the same for the weekday and the cardio minutes.
+    // Which columns are meant comes from the position-field register.
     planItems: (rows.planItems as Record<string, unknown>[]).map(
-      ({
-        exercise_role,
-        target_rir,
-        set_scheme,
-        preferred_weekday,
-        cardio_finisher_min,
-        ...row
-      }) => ({
-        ...row,
-        ...(exercise_role == null ? {} : { exercise_role }),
-        ...(target_rir == null ? {} : { target_rir }),
-        ...(set_scheme == null ? {} : { set_scheme }),
-        // Migration 015: likewise absent when null.
-        ...(preferred_weekday == null ? {} : { preferred_weekday }),
-        ...(cardio_finisher_min == null ? {} : { cardio_finisher_min }),
-      }),
+      rowWithoutNulls,
     ),
     // Absent rather than null without a watch, so rows and receipts written
     // before the column existed still compare equal.
