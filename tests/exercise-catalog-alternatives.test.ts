@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { similarExercises } from "../src/shared/exercise-alternatives";
 import {
+  CATALOG_4_NEW_IDS,
   EXERCISE_LEVELS,
   FEATURED_EXERCISES,
   STARTER_EXERCISES,
@@ -28,8 +29,7 @@ describe("similar exercises", () => {
   });
 
   it("offers the other rear shoulder exercises first for the face pull", () => {
-    expect(ids("face-pull").slice(0, 5).sort()).toEqual([
-      "band-face-pull",
+    expect(ids("face-pull").slice(0, 4).sort()).toEqual([
       "band-pull-apart",
       "cable-rear-delt-fly",
       "rear-delt-raise",
@@ -82,5 +82,19 @@ describe("similar exercises", () => {
 
   it("has nothing for an unknown id", () => {
     expect(similarExercises("custom-landmine-press")).toEqual([]);
+  });
+});
+
+describe("catalog 4 as a swap", () => {
+  it("is not offered for an old exercise, but for a new one", () => {
+    for (const source of STARTER_EXERCISES.slice(0, 182))
+      for (const found of similarExercises(source.exercise_id))
+        expect(
+          CATALOG_4_NEW_IDS.has(found.exercise_id),
+          source.exercise_id,
+        ).toBe(false);
+    expect(
+      similarExercises("band-face-pull").map((a) => a.exercise_id),
+    ).not.toHaveLength(0);
   });
 });
