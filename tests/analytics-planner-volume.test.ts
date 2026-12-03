@@ -248,12 +248,56 @@ describe("weekly sets per group (P14, B02, B24 after G-1)", () => {
     });
   });
 
-  test("leg split (F106): muscle gain without running or priority strength", () => {
-    expect(legSplitOf("muscle_gain", "strength", false)).toBe(true);
-    expect(legSplitOf("muscle_gain", "balanced", true)).toBe(false);
-    expect(legSplitOf("strength", "strength", true)).toBe(true);
-    expect(legSplitOf("endurance_running", "running", true)).toBe(false);
-    expect(legSplitOf("fat_loss", "balanced", true)).toBe(false);
+  test("leg split (F106, OR-32): only primary muscle_gain, without running or with priority strength", () => {
+    const cases: [PrimaryGoal, Priority, boolean, boolean][] = [
+      ["muscle_gain", "strength", false, true],
+      ["muscle_gain", "balanced", false, true],
+      ["muscle_gain", "strength", true, true],
+      ["muscle_gain", "balanced", true, false],
+      ["muscle_gain", "running", true, false],
+      ["strength", "strength", false, false],
+      ["fat_loss", "strength", false, false],
+      ["general_fitness", "strength", false, false],
+      ["endurance_running", "running", true, false],
+      ["fat_loss", "balanced", true, false],
+    ];
+    for (const [goal, priority, running, expected] of cases)
+      expect(
+        legSplitOf(goal, priority, running),
+        `${goal}/${priority}/${running}`,
+      ).toBe(expected);
+  });
+
+  test("strength-only plans of other primary goals keep legs together; secondary muscle_gain does not split", () => {
+    for (const primary_goal of [
+      "strength",
+      "fat_loss",
+      "general_fitness",
+    ] as const) {
+      const v = templateVolume(input({ primary_goal, priority: "strength" }));
+      expect(v.leg_split, primary_goal).toBe(false);
+      expect(v.weekly_sets.legs).toBeDefined();
+    }
+    const v = templateVolume(
+      input({ primary_goal: "strength", secondary_goals: ["muscle_gain"] }),
+    );
+    expect(v.leg_split).toBe(false);
+  });
+
+  test("B01 after G-1/OR-32: beginner muscle gain, strength only, splits legs (sum of both chains)", () => {
+    const v = templateVolume(
+      input({
+        level: "beginner",
+        strength_day_loads: ["none", "heavy", "none"],
+      }),
+    );
+    expect(v.leg_split).toBe(true);
+    expect(v.weekly_sets.legs).toBeUndefined();
+    const front = v.weekly_sets.legs_front!.target;
+    const back = v.weekly_sets.legs_back!.target;
+    expect(front + back).toBe(v.leg_sets_per_week);
+    expect(front).toBe(back);
+    expect(v.day_leg_sets.reduce((a, b) => a + b, 0)).toBe(v.leg_sets_per_week);
   });
 
   test("secondary goal muscle gain: start + 2 (R-F19-06)", () => {

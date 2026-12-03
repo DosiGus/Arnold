@@ -133,16 +133,18 @@ const LEG_GROUPS: readonly VolumeGroup[] = ["legs", "legs_front", "legs_back"];
 /* ------------------------------------------------------------ small rules */
 
 /**
- * Split legs (F106, R-F19-07, D-067, G-1): `muscle_gain` without running, or
- * priority `strength`. Literal rule; note that a strength-only plan has
- * priority `strength` (R-F2-01) and so always splits.
+ * Split legs (F106, R-F19-07, D-067, G-1, OR-32): only when the primary goal
+ * is `muscle_gain`, and then without running or with priority `strength`.
+ * The literal "or priority strength" is not used on its own: a strength-only
+ * plan always has priority `strength` (R-F2-01) and would always split. A
+ * secondary goal `muscle_gain` does not split legs.
  */
 export function legSplitOf(
   primaryGoal: PrimaryGoal,
   priority: Priority,
   running: boolean,
 ): boolean {
-  return (primaryGoal === "muscle_gain" && !running) || priority === "strength";
+  return primaryGoal === "muscle_gain" && (!running || priority === "strength");
 }
 
 /** Tolerance d = max(2, round_half_up(0.15 × T)) (F80, E6 2.13). */
