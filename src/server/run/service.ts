@@ -425,6 +425,17 @@ export class RunService {
         "VALIDATION_ERROR",
         "Es gibt noch kein Laufprofil; expected_row_revision weglassen.",
       );
+    // The long-run limit belongs to planner v2 (W4-01). Planner v1 refuses it
+    // with the validation error instead of dropping it silently (OR-16).
+    if (
+      this.planner === "v1" &&
+      (input.long_run_minutes_max !== undefined ||
+        input.long_run_minutes_firm !== undefined)
+    )
+      throw new WriteError(
+        "VALIDATION_ERROR",
+        "Die Obergrenze für den langen Lauf wird von diesem Server noch nicht gespeichert. Es wurde nichts gespeichert.",
+      );
     const base: ArnoldRunProfile = before ?? {
       run_profile_id: this.id(),
       goal: "fitness",
@@ -478,6 +489,8 @@ export class RunService {
       ...set("preferred_environment", input.preferred_environment),
       ...set("base_minutes_per_week", input.base_minutes_per_week),
       ...set("longest_run_4w_min", input.longest_run_4w_min),
+      ...set("long_run_minutes_max", input.long_run_minutes_max),
+      ...set("long_run_minutes_firm", input.long_run_minutes_firm),
       ...set("alarm_settings", input.alarm_settings),
       updated_at_utc: now,
       row_revision: base.row_revision + 1,

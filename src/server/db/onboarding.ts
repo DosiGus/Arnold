@@ -142,6 +142,31 @@ export class PostgresOnboardingRepository implements OnboardingStateRepository {
     });
   }
 
+  /** This user's confirmation of one text version (own table, RLS). */
+  findHealthNotice(_owner: string, textVersion: string) {
+    return this.run(async (client) => {
+      const row = (
+        await client.query<{
+          text_version: string;
+          acknowledged_at_utc: string;
+          adult_confirmed: boolean;
+        }>(
+          `select text_version, acknowledged_at_utc, adult_confirmed
+             from arnold.health_notice_acknowledgements
+            where user_id = $1 and text_version = $2`,
+          [this.userId, textVersion],
+        )
+      ).rows[0];
+      return row?.adult_confirmed
+        ? ({
+            text_version: row.text_version,
+            acknowledged_at_utc: row.acknowledged_at_utc,
+            adult_confirmed: true,
+          } satisfies HealthNoticeRow)
+        : undefined;
+    });
+  }
+
   expireSession(sessionId: string) {
     return this.run(async (client) => {
       const current = await this.load(client, sessionId, true);
