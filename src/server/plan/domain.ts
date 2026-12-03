@@ -102,27 +102,19 @@ export function sessionsOf(
  * belong to the session, not to the position.
  */
 /**
- * Fields the dataset carries that `PlannedExercise` does not show yet (OR-09):
- * hold time and superset until W1-03 releases them; `slot_id` for good.
+ * Fields the dataset carries that `PlannedExercise` never shows: `slot_id` is
+ * the server's alone (OR-09). Hold time and superset are shown since W1-03.
  */
-const NOT_YET_DISPLAYED: ReadonlySet<string> = new Set([
-  "target_seconds",
-  "superset_group",
-  "slot_id",
-]);
+const NOT_DISPLAYED: ReadonlySet<string> = new Set(["slot_id"]);
 type DisplayedField = Exclude<
   PlanItemField,
-  | "preferred_weekday"
-  | "cardio_finisher_min"
-  | "target_seconds"
-  | "superset_group"
-  | "slot_id"
+  "preferred_weekday" | "cardio_finisher_min" | "slot_id"
 >;
 function targetValuesOf(item: ArnoldPlanItem) {
   const row = item as unknown as Record<string, unknown>;
   const out: Record<string, unknown> = {};
   for (const spec of POSITION_FIELDS)
-    if (!NOT_YET_DISPLAYED.has(spec.field))
+    if (!NOT_DISPLAYED.has(spec.field))
       out[spec.field] = row[spec.field] ?? null;
   return out as Pick<PlannedExercise, DisplayedField>;
 }

@@ -58,6 +58,20 @@ export {
   type PlanMobilityPlacement,
 };
 import { WatchDeliverySchema } from "./watch-contract.js";
+import {
+  CandidateSchema,
+  CardioModalitySchema,
+  FindingSchema,
+  IsoWeekdaySchema,
+  LegLoadLevelSchema,
+  OverrideSchema,
+  OverrideScopeSchema,
+  PatternSchema,
+  PlanRuleCodeSchema,
+  PlannerProfilePatchSchema,
+  SlotPickSchema,
+  SlotRoleSchema,
+} from "./planner-contract.js";
 
 export const PLAN_CONTRACT = "arnold.plan/1";
 
@@ -118,6 +132,14 @@ export const PlannedExerciseTargetsSchema = z.strictObject({
   target_rir: ArnoldTargetRirSchema.nullable(),
   /** top_backoff: a heavy first set, then lighter sets; null: one weight. */
   set_scheme: ArnoldSetSchemeSchema.nullable(),
+  /**
+   * Hold time in seconds instead of repetitions (016, W1-03); absent or null
+   * when none. Never together with rep_min/rep_max (data contract). `slot_id`
+   * is deliberately not here: it is a server field the model never sets.
+   */
+  target_seconds: itemRow.target_seconds.nullish(),
+  /** Superset group 1 to 20 (016, W1-03); absent or null when none. */
+  superset_group: itemRow.superset_group.nullish(),
 });
 export type PlannedExerciseTargets = z.infer<
   typeof PlannedExerciseTargetsSchema
@@ -181,6 +203,12 @@ export const PlanRunSessionSchema = z.strictObject({
   preferred_weekday: z.number().int().min(1).max(7).nullable(),
   status: z.enum(["active", "removed"]),
   row_revision: positiveInt,
+  /** Own day or right after a strength session (016); absent: not stated. */
+  placement: z.enum(["own_day", "after_strength"]).optional(),
+  /** The strength session the run follows; only with `after_strength`. */
+  after_session_id: id.optional(),
+  /** A race (016); absent: no race. */
+  is_race: z.boolean().optional(),
 });
 export type PlanRunSession = z.infer<typeof PlanRunSessionSchema>;
 
@@ -211,6 +239,90 @@ export const PlanMobilitySessionSchema = z
   .superRefine(checkMobilitySessionShape);
 export type PlanMobilitySession = z.infer<typeof PlanMobilitySessionSchema>;
 
+/**
+ * An own cardio session of a plan version (016, AB-60, W1-03). Arnold builds
+ * it from the week scaffold; the user may move or resize it by edit. It shares
+ * the session_id space of the version with the other session kinds.
+ */
+export const TrainingPlanCardioSessionSchema = z.strictObject({
+  plan_cardio_session_id: id,
+  session_id: id,
+  session_name: z.string(),
+  session_order: positiveInt,
+  /** ISO weekday, 1 = Monday; null or absent = no fixed day. */
+  preferred_weekday: isoWeekday.nullable().optional(),
+  minutes: z.number().int().min(10).max(90),
+  intensity: z.enum(["easy", "moderate", "hard"]),
+  modality: CardioModalitySchema,
+  status: z.enum(["active", "removed"]),
+  row_revision: positiveInt,
+});
+export type TrainingPlanCardioSession = z.infer<
+  typeof TrainingPlanCardioSessionSchema
+>;
+
+/**
+ * What a plan says about the week scaffold it came from, for display: days,
+ * leg load and places without a candidate. Never the profile (W1-03).
+ */
+export const ScaffoldSummarySchema = z.strictObject({
+  kind: z.enum(["planned", "analysis"]),
+  planner_version: z.string(),
+  days: z
+    .array(
+      z.strictObject({
+        weekday: IsoWeekdaySchema,
+        leg_load: LegLoadLevelSchema,
+        session_key: z.string().nullable(),
+      }),
+    )
+    .optional(),
+  slots_without_candidates: z.array(z.string()).optional(),
+});
+export type ScaffoldSummary = z.infer<typeof ScaffoldSummarySchema>;
+
+/** One recorded exception as the user sees it (no internals). */
+export const OverrideViewSchema = OverrideSchema.pick({
+  code: true,
+  scope: true,
+  user_wording: true,
+  drawback_de: true,
+  created_at: true,
+});
+export type OverrideView = z.infer<typeof OverrideViewSchema>;
+
+/**
+ * An exception as a caller states it (create_training_plan, set_plan_override).
+ * The server validates wording length, class and limit with its own codes
+ * (OVERRIDE_*), not with Zod, and fills `drawback_de`, `created_at` and
+ * `plan_version`.
+ */
+export const OverrideInputSchema = z.strictObject({
+  code: PlanRuleCodeSchema,
+  scope: OverrideScopeSchema.optional(),
+  user_wording: z.string().max(2000),
+  value: z.number().optional(),
+});
+export type OverrideInput = z.infer<typeof OverrideInputSchema>;
+
+/** The route a server runs: tells the surface which cards and fields apply. */
+export const PlannerRouteSchema = z.enum(["v1", "v2"]);
+
+/** One place of the week template with its candidates, for the editor. */
+export const EditorSlotSchema = z.strictObject({
+  slot_id: z.string(),
+  session_key: z.string().nullable(),
+  pattern: PatternSchema,
+  role: SlotRoleSchema,
+  required: z.boolean(),
+  sets: z.number(),
+  reps: z.tuple([z.number(), z.number()]).nullable(),
+  target_seconds: z.number().nullable(),
+  /** At most 8, best first. */
+  candidates: z.array(CandidateSchema).max(8),
+});
+export type EditorSlot = z.infer<typeof EditorSlotSchema>;
+
 /** One immutable-once-activated state of a plan. */
 export const TrainingPlanVersionSchema = z.strictObject({
   plan_version_id: id,
@@ -231,6 +343,12 @@ export const TrainingPlanVersionSchema = z.strictObject({
   run_sessions: z.array(PlanRunSessionSchema).optional(),
   /** Mobility routines; absent while the version has none. */
   mobility_sessions: z.array(PlanMobilitySessionSchema).optional(),
+  /** Own cardio sessions (AB-60); absent while the version has none. */
+  cardio_sessions: z.array(TrainingPlanCardioSessionSchema).optional(),
+  /** The week scaffold in short; absent for a plan without one. */
+  scaffold: ScaffoldSummarySchema.optional(),
+  /** Recorded exceptions; absent while there are none. */
+  overrides: z.array(OverrideViewSchema).optional(),
   /** Why the plan looks the way it does; absent when none was written. */
   explanation: PlanExplanationSchema.optional(),
   session_count: nonnegativeInt,
@@ -308,6 +426,9 @@ export const PLAN_CHANGE_KINDS = [
   "exercise_reordered",
   "targets_changed",
   "execution_changed",
+  "override_recorded",
+  "override_removed",
+  "superset_changed",
 ] as const;
 export const PlanChangeKindSchema = z.enum(PLAN_CHANGE_KINDS);
 export type PlanChangeKind = z.infer<typeof PlanChangeKindSchema>;
@@ -390,6 +511,11 @@ export const PLAN_VALIDATION_CODES = [
   "MOBILITY_STIFF_AREA_UNCOVERED",
   "MOBILITY_PROTECTED_AREA",
   "MOBILITY_PROFILE_MISSING",
+  // Planner v2 (W1-03): findings of the rule check and hold/superset targets.
+  "PLAN_RULE_VIOLATION",
+  "PLAN_RULE_HINT",
+  "INVALID_HOLD",
+  "INVALID_SUPERSET",
 ] as const;
 export const PlanValidationCodeSchema = z.enum(PLAN_VALIDATION_CODES);
 export type PlanValidationCode = z.infer<typeof PlanValidationCodeSchema>;
@@ -422,6 +548,10 @@ export const PlanValidationResultSchema = z.strictObject({
   recommendations: z.array(PlanValidationIssueSchema),
   /** True when a confirmation for exactly this revision may be issued. */
   activatable: z.boolean(),
+  /** Findings of the rule check (planner v2); absent in route v1. */
+  findings: z.array(FindingSchema).optional(),
+  /** Which check ran; absent in route v1. */
+  rule_mode: z.enum(["v1", "planned", "analysis"]).optional(),
 });
 export type PlanValidationResult = z.infer<typeof PlanValidationResultSchema>;
 
@@ -610,6 +740,39 @@ export const PlanEditSchema = z.discriminatedUnion("type", [
     type: z.literal("replace_draft_sessions"),
     sessions: z.array(TrainingSessionInputSchema).min(1).max(30),
   }),
+  // Planner v2 (W1-03): until the services of W3-07 take them, the draft
+  // service refuses these with VALIDATION_ERROR, never silently.
+  z.strictObject({
+    type: z.literal("set_plan_override"),
+    code: PlanRuleCodeSchema,
+    scope: OverrideScopeSchema.optional(),
+    user_wording: z.string().max(2000),
+    value: z.number().optional(),
+  }),
+  z.strictObject({
+    type: z.literal("remove_plan_override"),
+    code: PlanRuleCodeSchema,
+    scope: OverrideScopeSchema.optional(),
+  }),
+  z.strictObject({
+    type: z.literal("add_cardio_session"),
+    session_name: name.optional(),
+    session_order: positiveInt.optional(),
+    preferred_weekday: isoWeekday.nullable().optional(),
+    minutes: z.number().int().min(10).max(90),
+    intensity: z.enum(["easy", "moderate", "hard"]),
+    modality: CardioModalitySchema,
+  }),
+  z.strictObject({
+    type: z.literal("update_cardio_session"),
+    session_id: id,
+    session_name: name.optional(),
+    preferred_weekday: isoWeekday.nullable().optional(),
+    minutes: z.number().int().min(10).max(90).optional(),
+    intensity: z.enum(["easy", "moderate", "hard"]).optional(),
+    modality: CardioModalitySchema.optional(),
+  }),
+  z.strictObject({ type: z.literal("remove_cardio_session"), session_id: id }),
 ]);
 export type PlanEdit = z.infer<typeof PlanEditSchema>;
 export type PlanEditType = PlanEdit["type"];
@@ -686,6 +849,12 @@ export const PlanWriteInputs = {
     custom_exercises: z.array(CustomExerciseInputSchema).max(20).optional(),
     /** Why the plan looks the way it does (proposal card). */
     explanation: PlanExplanationSchema.optional(),
+    /** Planner v2 (W4-04): picks per place. Refused in route v1. */
+    picks: z.array(SlotPickSchema).max(80).optional(),
+    /** Planner v2: up to 5 exceptions. Refused in route v1. */
+    overrides: z.array(OverrideInputSchema).max(5).optional(),
+    /** Planner v2: changes to the planner profile. Refused in route v1. */
+    profile_changes: PlannerProfilePatchSchema.optional(),
   }),
   create_plan_version: z.strictObject({
     ...request,
@@ -789,6 +958,12 @@ export const PlanErrorCodeSchema = z.enum([
   "AUTH_REQUIRED",
   "PERMISSION_DENIED",
   "STORAGE_UNAVAILABLE",
+  // Planner v2 (W1-03, PB-04/PB-09), appended.
+  "OVERRIDE_NOT_ALLOWED",
+  "OVERRIDE_REASON_MISSING",
+  "OVERRIDE_LIMIT_EXCEEDED",
+  "PLANNER_FAILED",
+  "CARDIO_EDIT_INVALID",
 ]);
 export type PlanErrorCode = z.infer<typeof PlanErrorCodeSchema>;
 
@@ -856,6 +1031,10 @@ export const PlanContextSchema = z.strictObject({
   can_write: z.boolean(),
   schema_limits: z.array(PlanSchemaLimitSchema),
   generated_at: ArnoldUtcTimestampSchema,
+  /** Places with up to 8 candidates from the current profile (planner v2). */
+  slots: z.array(EditorSlotSchema).optional(),
+  /** Which route the server runs; absent (old server) means v1. */
+  planner_route: PlannerRouteSchema.optional(),
 });
 export type PlanContext = z.infer<typeof PlanContextSchema>;
 

@@ -128,6 +128,27 @@ function row(change: PlanChange, index: number): PlanChangeRow {
         before: position(change.before),
         after: position(change.after),
       };
+    case "override_recorded":
+      return {
+        key,
+        label: "Ausnahme gespeichert",
+        before: change.before ?? NOT_THERE,
+        after: change.after ?? UNSET,
+      };
+    case "override_removed":
+      return {
+        key,
+        label: "Ausnahme entfernt",
+        before: change.before ?? UNSET,
+        after: GONE,
+      };
+    case "superset_changed":
+      return {
+        key,
+        label: `${fallbackLabel} · Supersatz geändert`,
+        before: change.before ?? UNSET,
+        after: change.after ?? UNSET,
+      };
     case "targets_changed":
     case "execution_changed":
       return {

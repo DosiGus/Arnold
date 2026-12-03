@@ -240,6 +240,11 @@ function isAnswered(
     case "training.mobility.morning.minutes":
     case "training.mobility.morning.weekdays":
       return mobility?.morning != null;
+    // Route v2 only (OR-10): where runs go next to strength, and the notice.
+    case "training.run_placement":
+      return training.run_placement !== undefined;
+    case "person.health_notice":
+      return profile.person.health_notice?.adult_confirmed === true;
   }
 }
 
@@ -314,6 +319,10 @@ const REQUIRED_QUESTION: Record<RequiredProfileField, string> = {
     "Wie oft pro Woche und wie lange sollen Mobility-Einheiten sein, und lieber an eigenen Tagen oder nach dem Krafttraining?",
   "training.mobility.morning.minutes": MORNING_QUESTION,
   "training.mobility.morning.weekdays": MORNING_QUESTION,
+  "training.run_placement":
+    "Wie soll das Laufen zum Krafttraining passen – an eigenen Tagen, direkt nach dem Krafttraining oder soll Arnold es entscheiden?",
+  "person.health_notice":
+    "Bitte bestätige den Gesundheitshinweis und dass du mindestens 18 Jahre alt bist.",
 };
 
 /**

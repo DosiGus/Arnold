@@ -1353,6 +1353,13 @@ export class OnboardingService {
       raw,
       context,
       async (input, catalog) => {
+        // Planner v2 fields (W1-03): this server cannot take them before
+        // W4-03. Refuse with the existing validation error, never skip.
+        if (input.picks !== undefined || input.overrides !== undefined)
+          throw fail(
+            "VALIDATION_ERROR",
+            "Plätze (picks) und Ausnahmen (overrides) werden von diesem Server noch nicht unterstützt. Es wurde nichts gespeichert.",
+          );
         const { record, principal } = await this.open(
           context,
           input.request_id,
