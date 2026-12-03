@@ -7,6 +7,7 @@
  * access classes, the user's calendar day, and the delivery status that needs
  * the mobility mark for a plan with mobility. All values are invented.
  */
+import { DEFAULT_PLANNER } from "./helpers/planner-modes";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import express from "express";
 import type { Server } from "node:http";
@@ -104,6 +105,7 @@ async function athlete(now = NOW) {
     }),
   } as AuthorizationGuard;
   const options = {
+    planner: DEFAULT_PLANNER,
     mode: "database" as const,
     trackerId: account.trackerId,
     store: account.store,

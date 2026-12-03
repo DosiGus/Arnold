@@ -2,6 +2,7 @@
  * Helpers for tests against the real test Postgres (tests/setup/postgres.ts).
  * Every helper creates fresh, random users, so tests never share data.
  */
+import { DEFAULT_PLANNER } from "../helpers/planner-modes";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { inject } from "vitest";
@@ -56,12 +57,14 @@ export async function newAccount(db: Database) {
     store,
     identities,
     logging: new WorkoutLoggingService({
+      planner: DEFAULT_PLANNER,
       mode: "database",
       trackerId,
       store,
       authorization,
     }),
     plans: new TrainingPlanService({
+      planner: DEFAULT_PLANNER,
       mode: "database",
       trackerId,
       store,

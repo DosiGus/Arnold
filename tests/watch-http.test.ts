@@ -4,6 +4,7 @@
  * limits, rate limits and log privacy. The routes here are test handlers on
  * real, classified paths; the product handlers come with their own tasks.
  */
+import { DEFAULT_PLANNER } from "./helpers/planner-modes";
 import {
   afterAll,
   afterEach,
@@ -124,6 +125,7 @@ async function productServer() {
     }),
   });
   runtime = new DatabaseArnoldRuntime({
+    planner: DEFAULT_PLANNER,
     db,
     auth,
     identities,

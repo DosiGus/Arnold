@@ -43,6 +43,29 @@ curl -s https://arnold-789221393068.europe-west1.run.app/health
 
 `release` ist der Commit.
 
+## Schalter Wochenplaner (`ARNOLD_PLANNER_V2`)
+
+Der Schalter wählt beim Start, ob der Server die Woche auf dem alten (v1) oder dem neuen Weg (v2) plant. Er gilt für den ganzen Server, nicht je Konto.
+
+| Wert                            | Bedeutung                                                       |
+| ------------------------------- | --------------------------------------------------------------- |
+| leer oder `off`                 | Weg v1 (heute)                                                  |
+| `on`                            | Weg v2                                                          |
+| alles andere (`ON`, `yes`, `1`) | der Server startet nicht; die Meldung nennt die erlaubten Werte |
+
+Beim Start steht in der Logzeile „Planung: Weg v1“ oder „Planung: Weg v2“.
+
+Das Deploy-Skript trägt den Schalter aus der Umgebung des Aufrufs mit (`ARNOLD_PLANNER_V2=on npm run deploy:cloud-run -- …`). Ohne Angabe setzt jeder Deploy ihn auf leer, also v1, weil das Skript alle Variablen ersetzt.
+
+Umlegen ohne neues Image (legt eine neue Revision an, der Stand bleibt derselbe):
+
+```bash
+gcloud run services update arnold --region europe-west1 --update-env-vars ARNOLD_PLANNER_V2=on
+gcloud run services update arnold --region europe-west1 --update-env-vars ARNOLD_PLANNER_V2=off
+```
+
+Danach `/health` prüfen. Einschalten in Produktion nur nach Freigabe (Handbuch Teil 3.5).
+
 ## Garmin-Tageswerte (persönlicher Schlüssel)
 
 Arnold holt tägliche Gesundheitswerte (Ruhepuls, Stress, Body Battery, Schlaf, HRV) für **genau ein** Konto aus Garmin Connect, wenn dieser Nutzer die Übersicht öffnet (oder gerade eingewilligt hat) und der letzte Abruf mindestens 6 Stunden her ist. Gespeichert wird nur mit seiner Einwilligung (`set_garmin_health_consent`); ein Widerruf löscht die Tageswerte. Garmins Personal-Zugang ist nur für die eigenen Daten gedacht, nicht für alle Nutzer.

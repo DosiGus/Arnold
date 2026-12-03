@@ -22,6 +22,7 @@
  * Writes run in the fixture profile and against the database
  * (src/server/db).
  */
+import type { PlannerRoute } from "../planner-config.js";
 import {
   MUSCLE_GROUP_LABEL,
   MUSCLE_GROUP_OF,
@@ -101,6 +102,8 @@ import {
 } from "./versioning.js";
 
 export interface PlanServiceOptions {
+  /** The way the server plans, read once at start (ARNOLD_PLANNER_V2). */
+  planner: PlannerRoute;
   mode: WriteMode;
   trackerId: string;
   store: ArnoldStore;
@@ -162,10 +165,13 @@ export class TrainingPlanService {
   }
   /** UX-008: adjustments for a while, on the same store and identity. */
   readonly adjustments: PlanAdjustmentService;
+  readonly planner: PlannerRoute;
 
   constructor(private options: PlanServiceOptions) {
     this.mode = options.mode;
+    this.planner = options.planner;
     this.adjustments = new PlanAdjustmentService(this, {
+      planner: options.planner,
       trackerId: options.trackerId,
       store: options.store,
       clock: options.clock,

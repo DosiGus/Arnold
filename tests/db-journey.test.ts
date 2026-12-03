@@ -3,6 +3,7 @@
  * real token verification and the real Postgres. Two people use Arnold at the
  * same time; neither ever sees the other.
  */
+import { DEFAULT_PLANNER } from "./helpers/planner-modes";
 import { deleteConfirmation } from "../src/views/model/settings";
 import {
   afterAll,
@@ -140,6 +141,7 @@ beforeEach(async () => {
     }),
   });
   runtime = new DatabaseArnoldRuntime({
+    planner: DEFAULT_PLANNER,
     db,
     auth,
     identities,
@@ -180,6 +182,7 @@ it("uses the regular setup and writes for one existing preview account", async (
     autoProvision: false,
   });
   const previewRuntime = new DatabaseArnoldRuntime({
+    planner: DEFAULT_PLANNER,
     db,
     auth,
     identities,

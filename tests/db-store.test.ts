@@ -3,6 +3,7 @@
  * nothing, a repeated request is replayed instead of written twice, and
  * concurrent writers (also from two server instances) never collide.
  */
+import { DEFAULT_PLANNER } from "./helpers/planner-modes";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import type { Database } from "../src/server/db/database";
@@ -215,6 +216,7 @@ describe("PostgresArnoldStore", () => {
     const second = appDatabase(10);
     try {
       const other = new WorkoutLoggingService({
+        planner: DEFAULT_PLANNER,
         mode: "database",
         trackerId: account.trackerId,
         store: new PostgresArnoldStore(
@@ -356,6 +358,7 @@ describe("PostgresOnboardingRepository", () => {
     const account = await newAccount(db);
     const repository = new PostgresOnboardingRepository(db, account.userId);
     const service = new OnboardingService({
+      planner: DEFAULT_PLANNER,
       trackerId: account.trackerId,
       repository,
       access: new AuthenticatedOnboardingAccessControl(account.userId),

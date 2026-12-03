@@ -12,6 +12,7 @@
  * (`timezone`), else from the user's last workout; without either the call is
  * refused rather than answered with a UTC day.
  */
+import type { PlannerRoute } from "../planner-config.js";
 import { z } from "zod";
 import { MOBILITY_RULES_VERSION } from "../../analytics/mobility/timing.js";
 import {
@@ -317,10 +318,12 @@ type ResultInput = {
 
 export class MobilityService {
   readonly mode: LoggingOptions["mode"];
+  readonly planner: PlannerRoute;
   private readonly logging: WorkoutLoggingService;
 
   constructor(readonly options: MobilityServiceOptions) {
     this.mode = options.mode;
+    this.planner = options.planner;
     this.logging = new WorkoutLoggingService(options);
   }
 

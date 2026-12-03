@@ -1,3 +1,4 @@
+import { DEFAULT_PLANNER } from "./helpers/planner-modes";
 import { describe, expect, it } from "vitest";
 import {
   createFixtureLogging,
@@ -69,6 +70,7 @@ async function withSet() {
 }
 function custom(store: ArnoldStore) {
   return new WorkoutLoggingService({
+    planner: DEFAULT_PLANNER,
     mode: "fixture",
     trackerId: "arnold-fixture-tracker",
     store,
@@ -653,6 +655,7 @@ describe("catalog and safety modes", () => {
   it("requires identity and tracker permission even through the application service", async () => {
     const r = createFixtureLogging();
     const service = new WorkoutLoggingService({
+      planner: DEFAULT_PLANNER,
       mode: "fixture",
       trackerId: "arnold-fixture-tracker",
       store: r.store,
@@ -660,6 +663,7 @@ describe("catalog and safety modes", () => {
     });
     code(await service.startWorkout(startInput()), "AUTH_REQUIRED");
     const foreign = new WorkoutLoggingService({
+      planner: DEFAULT_PLANNER,
       mode: "fixture",
       trackerId: "foreign",
       store: r.store,
@@ -693,6 +697,7 @@ describe("catalog and safety modes", () => {
     expect(
       () =>
         new WorkoutLoggingService({
+          planner: DEFAULT_PLANNER,
           mode: "database",
           trackerId: "x",
           store: r.store,
@@ -891,6 +896,7 @@ describe("additional safety boundaries", () => {
       },
     };
     const service = new WorkoutLoggingService({
+      planner: DEFAULT_PLANNER,
       mode: "fixture",
       trackerId: "arnold-fixture-tracker",
       store: r.store,

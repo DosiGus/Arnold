@@ -31,6 +31,7 @@
  * Onboarding state lives in its own repository, never in the six Arnold tables
  * (`CONFIG.onboarding_storage = BACKEND_ONLY`).
  */
+import type { PlannerRoute } from "../planner-config.js";
 import type { SuggestedGoal } from "../../analytics/goal-suggestions.js";
 import {
   chosenSetupGoals,
@@ -162,6 +163,8 @@ const fail = (
 ) => new OnboardingError(code, message, false, details);
 
 export interface OnboardingServiceOptions {
+  /** The way the server plans, read once at start (ARNOLD_PLANNER_V2). */
+  planner: PlannerRoute;
   setupFinishAvailable?: boolean;
   repository: OnboardingStateRepository;
   access: OnboardingAccessControl;
@@ -314,9 +317,11 @@ function publicSession(
 
 export class OnboardingService {
   readonly mode: "fixture" | "production";
+  readonly planner: PlannerRoute;
 
   constructor(private options: OnboardingServiceOptions) {
     this.mode = options.access.mode;
+    this.planner = options.planner;
     // Edits of the setup's draft fill unknown weights with the estimate
     // (OBP-005); the plan service asks, the profile stays here.
     options.plans?.useDraftStartLoads((context) =>

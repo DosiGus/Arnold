@@ -5,6 +5,7 @@
  * The clock is fixed in every test; no test depends on the time or zone of
  * the machine it runs on.
  */
+import { DEFAULT_PLANNER } from "./helpers/planner-modes";
 import { describe, expect, it } from "vitest";
 import { harness, type Harness } from "./fixtures/arnold-plan";
 import {
@@ -283,6 +284,7 @@ describe("the three cases of the owner", () => {
   it("says so instead of adjusting when today was already trained", async () => {
     const h = harness("active_ppl", { now: NOW });
     const logging = new WorkoutLoggingService({
+      planner: DEFAULT_PLANNER,
       mode: "fixture",
       trackerId: (await h.dataset()).config.tracker_id,
       store: h.store,
@@ -514,6 +516,7 @@ describe("a lighter week", () => {
     // Train the first session of the lighter week as proposed.
     const trackerId = (await h.dataset()).config.tracker_id;
     const logging = new WorkoutLoggingService({
+      planner: DEFAULT_PLANNER,
       mode: "fixture",
       trackerId,
       store: h.store,
@@ -742,6 +745,7 @@ describe("temporary versions stay out of the plan flows", () => {
     const view = await create(h, { kind: "today", minutes_per_session: 20 });
     const trackerId = (await h.dataset()).config.tracker_id;
     const logging = new WorkoutLoggingService({
+      planner: DEFAULT_PLANNER,
       mode: "fixture",
       trackerId,
       store: h.store,

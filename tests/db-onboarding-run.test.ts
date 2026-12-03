@@ -4,6 +4,7 @@
  * else's; a running goal without them cannot ask for a plan; and repeating
  * the finish never saves the run profile twice.
  */
+import { DEFAULT_PLANNER } from "./helpers/planner-modes";
 import {
   afterAll,
   afterEach,
@@ -120,6 +121,7 @@ beforeEach(async () => {
     }),
   });
   runtime = new DatabaseArnoldRuntime({
+    planner: DEFAULT_PLANNER,
     db,
     auth,
     identities,

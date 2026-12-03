@@ -4,6 +4,7 @@
  * deletion cascades, and the rollback script 7 → 6 → 7 on a database of its
  * own. All values are invented.
  */
+import { DEFAULT_PLANNER } from "./helpers/planner-modes";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import pg from "pg";
@@ -180,6 +181,7 @@ describe("plan_adjustments: checks", () => {
 /** The account's plan service, on a fixed clock (Tuesday, 17 Nov 2026). */
 function plansAt(account: Account, now = "2026-11-17T09:00:00Z") {
   return new TrainingPlanService({
+    planner: DEFAULT_PLANNER,
     mode: "database",
     trackerId: account.trackerId,
     store: account.store,

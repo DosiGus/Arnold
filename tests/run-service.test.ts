@@ -3,6 +3,7 @@
  * (upcoming, detail, result, effort), heart rate only with consent, replay
  * and conflicts by request_id, and that a second user sees nothing.
  */
+import { DEFAULT_PLANNER } from "./helpers/planner-modes";
 import { randomUUID } from "node:crypto";
 import { afterAll, describe, expect, it } from "vitest";
 import { analyseRuns, RunNotFoundError } from "../src/server/run/analysis";
@@ -20,6 +21,7 @@ afterAll(() => db.close());
 type Account = Awaited<ReturnType<typeof newAccount>>;
 const service = (account: Account, consent: boolean) =>
   new RunService({
+    planner: DEFAULT_PLANNER,
     mode: "database",
     trackerId: account.trackerId,
     store: account.store,

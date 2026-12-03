@@ -7,6 +7,7 @@
  * durations and intensity come from the engine in src/analytics/running, never
  * from the caller. A value that is not known stays null with a reason.
  */
+import type { PlannerRoute } from "../planner-config.js";
 import { z } from "zod";
 import {
   buildRunPrescription,
@@ -212,10 +213,12 @@ function auditEvents(
 
 export class RunService {
   readonly mode: LoggingOptions["mode"];
+  readonly planner: PlannerRoute;
   private readonly logging: WorkoutLoggingService;
 
   constructor(readonly options: RunServiceOptions) {
     this.mode = options.mode;
+    this.planner = options.planner;
     this.logging = new WorkoutLoggingService(options);
   }
 

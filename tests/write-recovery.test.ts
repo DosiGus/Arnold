@@ -5,6 +5,7 @@
  * all, and a retry with the same request_id is always safe (a stored write is
  * replayed, a missing one is written).
  */
+import { DEFAULT_PLANNER } from "./helpers/planner-modes";
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
@@ -66,6 +67,7 @@ function setup() {
     },
   };
   const options = {
+    planner: DEFAULT_PLANNER,
     mode: "fixture" as const,
     trackerId: dataset.config.tracker_id,
     store,

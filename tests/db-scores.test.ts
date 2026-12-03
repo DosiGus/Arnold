@@ -4,6 +4,7 @@
  * revocation stops them at once. All values are invented; the instant is
  * fixed, nothing depends on the clock.
  */
+import { DEFAULT_PLANNER } from "./helpers/planner-modes";
 import { afterAll, describe, expect, it } from "vitest";
 import {
   DatabaseUserRuntime,
@@ -104,8 +105,15 @@ describe("Health Data values come only where they are fetched", () => {
   it("has a source only for an account daily values are fetched for", async () => {
     const a = await newAccount(db);
     const auth = { assertActive: async () => {} } as never;
-    const create = (dailyValues?: boolean) =>
-      DatabaseUserRuntime.create(db, a.userId, a.trackerId, auth, dailyValues);
+    const create = (dailyValues = false) =>
+      DatabaseUserRuntime.create(
+        db,
+        a.userId,
+        a.trackerId,
+        auth,
+        dailyValues,
+        DEFAULT_PLANNER,
+      );
     expect((await create()).source.healthDays).toBeUndefined();
     expect((await create(true)).source.healthDays).toBeDefined();
   });

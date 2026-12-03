@@ -10,6 +10,7 @@
  * one revision, it must lapse when the draft moves, and it must lapse even when
  * the draft was moved by the plan editor without onboarding being told.
  */
+import { DEFAULT_PLANNER } from "./helpers/planner-modes";
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
@@ -1540,6 +1541,7 @@ describe("one setup per account", () => {
   it("prefers the deployment's own evidence that the account is set up", async () => {
     const runtime = createFixtureOnboarding();
     const ready = new OnboardingService({
+      planner: DEFAULT_PLANNER,
       repository: new InMemoryOnboardingRepository(),
       access: new AuthenticatedOnboardingAccessControl("user-1"),
       plans: runtime.plans,
