@@ -828,6 +828,18 @@ export const RUN_WALK_START = { run_s: 60, walk_s: 90, reps: 8 } as const;
 /** sessions / week. Source: R-F96-02 (OR-37). */
 export const RUN_WALK_SESSIONS_PER_WEEK = 3;
 
+/** factor (F71 stage 2: sets × 0.67). Source: F71, OR-47 (VA-4). */
+export const READINESS_STAGE2_SETS_FACTOR = 0.67;
+
+/** sets per exercise in ramp weeks 1–2. Source: R-F24-01, OR-47 (VA-4). */
+export const RAMP_SETS_PER_EXERCISE = 2;
+
+/** min, easy run on the day before a race (K1, OR-51). Source: R-F103-02, OR-47 (VA-4). */
+export const RACE_EVE_RUN_MIN = [15, 20] as const;
+
+/** min: below this, combine has no combined run (K3, OR-51). Source: GUTACHTEN-W2 K3, A-04 (W2-09a). */
+export const COMBINE_SESSION_MIN_MIN = 40;
+
 /** s (+). Source: F96. */
 export const RUN_WALK_STEP_RUN_S = 30;
 
@@ -2041,6 +2053,26 @@ export const CONSTANT_META = {
   },
   STRIDES: { unit: "count x s", source: "F43, F90", evidence: "faustregel" },
   RUN_WALK_START: { unit: "s / reps", source: "F96", evidence: "faustregel" },
+  READINESS_STAGE2_SETS_FACTOR: {
+    unit: "factor",
+    source: "F71, OR-47",
+    evidence: "faustregel",
+  },
+  RAMP_SETS_PER_EXERCISE: {
+    unit: "sets",
+    source: "R-F24-01, OR-47",
+    evidence: "faustregel",
+  },
+  RACE_EVE_RUN_MIN: {
+    unit: "min",
+    source: "R-F103-02, OR-47, K1",
+    evidence: "faustregel",
+  },
+  COMBINE_SESSION_MIN_MIN: {
+    unit: "min",
+    source: "GUTACHTEN-W2 K3, A-04",
+    evidence: "produkt",
+  },
   RUN_WALK_SESSIONS_PER_WEEK: {
     unit: "sessions / week",
     source: "R-F96-02",

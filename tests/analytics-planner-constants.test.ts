@@ -170,6 +170,10 @@ const SCALARS: Array<[string, number]> = [
   ["RUN_WALK_BLOCK_MIN_REPS", 4],
   ["RUN_WALK_BUFFER_S", 300],
   ["RUN_WALK_SESSIONS_PER_WEEK", 3],
+  // VA-4 (OR-47, OR-50) and K3 (W2-09a).
+  ["READINESS_STAGE2_SETS_FACTOR", 0.67],
+  ["RAMP_SETS_PER_EXERCISE", 2],
+  ["COMBINE_SESSION_MIN_MIN", 40],
   ["RUN_WALK_ADVANCE_FULFILMENT", 0.9],
   ["RUN_WALK_ADVANCE_RPE_MAX", 5],
   ["FIRST_CONTINUOUS_RUN_STEP_MAX", 3],
@@ -245,6 +249,7 @@ const SCALARS: Array<[string, number]> = [
 
 /** Structured constants of Handbuch 5.4. */
 const STRUCTURES: Array<[string, unknown]> = [
+  ["RACE_EVE_RUN_MIN", [15, 20]],
   ["LEG_MUSCLES", ["quads", "hamstrings", "glutes", "adductors", "abductors"]],
   [
     "WEEKLY_SET_RANGES",

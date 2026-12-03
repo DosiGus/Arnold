@@ -179,6 +179,7 @@ export const FeasibilityCodeSchema = z.enum([
   "race_half_short_prep",
   "race_half_small_base",
   "long_run_above_max",
+  "session_time_tight",
 ] as const satisfies readonly FeasibilityCode[]);
 export const LegLoadReasonSchema = z.enum([
   "no_leg_work",
@@ -205,6 +206,9 @@ export const PlannerNoticeCodeSchema = z.enum([
   "focus_bonus_halved",
   "run_walk_capped",
   "runs_over_week_limit",
+  "runner_strength_dropped_time",
+  "days_capped_fixed_weekdays",
+  "combine_run_moved_short_session",
 ]);
 export const PlanRuleCodeSchema = z.enum(PLAN_RULE_CODES);
 export const OverrideErrorCodeSchema = z.enum([
@@ -248,6 +252,7 @@ export const PlannerProfileSchema = z.object({
     "body_part",
   ]),
   focus_muscle_groups: z.array(z.string()).max(3),
+  strength_days_wish: z.number().nullable().optional(),
   preferred_exercise_ids: z.array(z.string()),
   avoided_exercise_ids: z.array(z.string()),
   protect_areas: z.array(BodyAreaSchema),

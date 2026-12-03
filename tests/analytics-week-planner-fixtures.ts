@@ -5,6 +5,7 @@
  * output back (week codes, spacing pairs, leg-load recomputation).
  */
 import { planTemplate } from "../src/analytics/planner/template";
+import { LEG_SET_PATTERNS } from "../src/analytics/planner/template-slots";
 import {
   isForbiddenForPlanner,
   legsEntry,
@@ -243,14 +244,11 @@ export function forbiddenPairs(t: WeekTemplate): string[] {
   return found;
 }
 
-/** Leg patterns of a slot (LEG_PATTERNS is not exported yet, VA-4, OR-47). */
-export const LEG_SLOT_PATTERNS = new Set([
-  "squat",
-  "hinge",
-  "hip_extension",
-  "knee_flexion",
-  "knee_extension",
-]);
+/**
+ * Patterns of a slot that carries leg sets (VA-4: `LEG_SET_PATTERNS`, the leg
+ * patterns plus `isolation_lower`; a slot is named after its representative).
+ */
+export const LEG_SLOT_PATTERNS: ReadonlySet<string> = new Set(LEG_SET_PATTERNS);
 export type LegLevel = "none" | "light" | "heavy";
 const LEG_RANK: Record<LegLevel, number> = { none: 0, light: 1, heavy: 2 };
 export const legRank = (l: LegLevel): number => LEG_RANK[l];
@@ -268,7 +266,10 @@ export function legLoadFromSlots(
     if (!LEG_SLOT_PATTERNS.has(slot.pattern)) continue;
     sets += slot.sets_target;
     if (slot.sets_target > 0) {
-      if (slot.target_rir === null) unknown = true;
+      // A hold row has no RIR target: null has no effect there (CountedItem).
+      if (slot.target_rir === null && slot.target_seconds === null)
+        unknown = true;
+      else if (slot.target_rir === null) continue;
       else if (slot.target_rir < 3) lowRir = true;
     }
   }

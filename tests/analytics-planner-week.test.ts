@@ -422,7 +422,15 @@ describe("B08: strength beginner, experienced runner, 10 km", () => {
         w.days.some((d) => d.leg_load === "heavy"),
         `week ${n}`,
       ).toBe(false);
-      expect(w.leg_sets_week).toBe(6);
+      // W2-09a (OR-52 d): the week's leg sets follow the slots (fb_a 3 + 2,
+      // runner_strength 2 = 7, was 6) and stay inside the legs window.
+      expect(w.leg_sets_week).toBe(t.leg_sets_per_week);
+      expect(w.leg_sets_week!).toBeGreaterThanOrEqual(
+        t.weekly_sets.legs!.allowed_min,
+      );
+      expect(w.leg_sets_week!).toBeLessThanOrEqual(
+        t.weekly_sets.legs!.allowed_max,
+      );
       expect(w.max_hard_units_week).toBe(2);
       expect(w.hard_units_planned).toBe(1);
     }
@@ -522,7 +530,16 @@ describe("B25 / R-F74-04: from 65", () => {
     expect(JSON.stringify(template(young).days)).toBe(JSON.stringify(t.days));
     const w1 = planWeek(t, stateOf(t, {}, 1), old);
     expect(w1.modifiers).toContain("ramp");
-    expect(w1.weekly_sets_target.chest).toBe(t.weekly_sets.chest!.range_min);
+    // W2-09a (OR-52 d): the ramp goes to the floor of the range, never above
+    // the planned T (U-b-7); chest T = 8 is what two upper days hold (one
+    // chest slot of at most 4 sets each), so the ramp keeps 8 (was 10).
+    const chest = t.weekly_sets.chest!;
+    expect(w1.weekly_sets_target.chest).toBe(
+      Math.min(chest.target, chest.range_min),
+    );
+    expect(w1.weekly_sets_target.chest!).toBeGreaterThanOrEqual(
+      chest.allowed_min,
+    );
     expect(planWeek(t, stateOf(t, {}, 3), old).modifiers).not.toContain("ramp");
     expect(planWeek(t, stateOf(t, {}, 1), young).modifiers).not.toContain(
       "ramp",

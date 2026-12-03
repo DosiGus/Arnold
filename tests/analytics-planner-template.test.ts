@@ -11,6 +11,7 @@ import {
   runEntry,
   type SpacingEntry,
 } from "../src/analytics/planner/spacing";
+import { COMBINE_TRANSITION_MIN as COMBINE_CHANGE } from "../src/analytics/planner/constants";
 import { PLAN_RULE_CODES_HARD } from "../src/analytics/planner/types";
 import type {
   IsoWeekday,
@@ -630,17 +631,24 @@ describe("E5 B cases", () => {
     const t = plan(B19());
     expect(week(t)).toEqual(["Kh", "K0+Le", "R", "Kh", "K0+Le", "R", "R"]);
     for (const r of t.runs) expect(r.minutes_max).toBe(25);
+    // A-03 (W2-09a): budget_min is the whole session (R-F63-04); the run and
+    // the 5 min change count once, in the estimate: strength 90 - 25 - 5 = 60.
     const hosts = t.sessions.filter((s) => s.combine_run_min !== null);
-    expect(hosts.map((s) => s.budget_min)).toEqual([60, 60]);
+    expect(hosts.map((s) => s.budget_min)).toEqual([90, 90]);
+    expect(
+      hosts.map((s) => s.budget_min - s.combine_run_min! - COMBINE_CHANGE),
+    ).toEqual([60, 60]);
+    for (const s of hosts)
+      expect(s.planned_min!).toBeLessThanOrEqual(s.budget_min * 1.2);
   });
 
   test("B19b 120 min combine: run 30, strength 85 (PB-05)", () => {
     const t = plan({ ...B19(), session_minutes: 120 });
     for (const r of t.runs) expect(r.minutes_max).toBe(30);
+    const hosts = t.sessions.filter((s) => s.combine_run_min !== null);
+    expect(hosts.map((s) => s.budget_min)).toEqual([120, 120]);
     expect(
-      t.sessions
-        .filter((s) => s.combine_run_min !== null)
-        .map((s) => s.budget_min),
+      hosts.map((s) => s.budget_min - s.combine_run_min! - COMBINE_CHANGE),
     ).toEqual([85, 85]);
   });
 

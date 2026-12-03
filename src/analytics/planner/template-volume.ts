@@ -613,3 +613,240 @@ export function volumeHintsOf(
   }
   return hints;
 }
+
+/* ------------------------------------------------------------ slots (W2-09a) */
+
+/** One slot of the week as the fit sees it (representative candidate, U-b-7). */
+export interface FitSlot {
+  slot_id: string;
+  /** Index of the strength session in week order (aligned with `day_leg_sets`). */
+  session: number;
+  role: "main" | "secondary" | "accessory";
+  sets_min: number;
+  sets_max: number;
+  /** Fractional credit per group and set of the representative (F22). */
+  credits: Partial<Record<VolumeGroup, number>>;
+  /** The representative has a leg muscle in `primary_muscles` (R-F27-01). */
+  leg: boolean;
+}
+
+export interface FitInput {
+  slots: readonly FitSlot[];
+  /** Whole leg sets per strength session (G-2); `null` = no target (keep the table). */
+  day_leg_sets: readonly (number | null)[];
+  /** Weekly targets T of the main groups (after `capToSessions`). */
+  targets: Partial<Record<VolumeGroup, number>>;
+  /** Focus groups: their slots keep the table value ("Schwerpunkt zuerst"). */
+  focus: readonly VolumeGroup[];
+  /** Margin of `focus_not_emphasised` per focus group (U-a-10). */
+  focus_margin: Partial<Record<VolumeGroup, number>>;
+  /** Lower bound of the F19 range per group: others give way for a focus only down to it (R-F20-03). */
+  range_min: Partial<Record<VolumeGroup, number>>;
+}
+
+const ROLE_ORDER = { main: 0, secondary: 1, accessory: 2 } as const;
+const compareKey = (a: readonly number[], b: readonly number[]): number => {
+  for (let i = 0; i < a.length; i += 1) {
+    const d = (a[i] ?? 0) - (b[i] ?? 0);
+    if (d !== 0) return d;
+  }
+  return 0;
+};
+/** Lowest sets of a slot when the fit lowers it: main keeps its minimum, others 2 (R-F26-02). */
+const fitFloor = (s: FitSlot): number =>
+  s.role === "main" ? s.sets_min : Math.min(s.sets_min, 2);
+
+/**
+ * Sets per slot from the week targets (W2-09a, A-01, A-02, B-19; E6 2.13
+ * "Satztoleranz", U-b-7, G-2). Legs: the leg slots of a session share the
+ * leg sets of their day; main first, then secondary, then accessory, each at
+ * least its floor; a leg slot that no longer fits gets 0 (left out). Other
+ * groups: slots that train a non-focus group as primary muscle come down set
+ * by set (accessory first, main last) while the group stays at or above T.
+ * Focus groups keep their slots; when a focus group still misses the median
+ * of the other upper groups plus its margin (U-a-10), the largest other upper
+ * groups come down further. The caller then sets T := the fractional sum of
+ * the slots, so the planner meets T exactly.
+ */
+export function fitWeekSets(input: FitInput): Record<string, number> {
+  const sets: Record<string, number> = {};
+  for (const s of input.slots) sets[s.slot_id] = s.sets_max;
+  const order = (a: FitSlot, b: FitSlot) =>
+    ROLE_ORDER[a.role] - ROLE_ORDER[b.role] ||
+    input.slots.indexOf(a) - input.slots.indexOf(b);
+
+  // Legs: day by day (G-2). Main and secondary leg slots always stay
+  // (R-F26-09: slots 1–3 filled); accessories join and sets rise one step at
+  // a time. With split legs each step goes where the two chains come closest
+  // to their weekly targets (B24: 9 + 9), so the chains add up over the week.
+  const chainTargets =
+    input.targets.legs_front !== undefined &&
+    input.targets.legs_back !== undefined
+      ? {
+          front: input.targets.legs_front,
+          back: input.targets.legs_back,
+        }
+      : null;
+  let chainFront = 0;
+  let legsSoFar = 0;
+  input.day_leg_sets.forEach((target, session) => {
+    if (target === null) return;
+    const legs = input.slots
+      .filter((s) => s.session === session && s.leg)
+      .sort(order);
+    let left = target;
+    const taken = new Set<FitSlot>();
+    for (const s of legs) {
+      if (s.role === "accessory") {
+        sets[s.slot_id] = 0;
+        continue;
+      }
+      taken.add(s);
+      sets[s.slot_id] = fitFloor(s);
+      left -= fitFloor(s);
+    }
+    const dayChain = (key: "legs_front" | "legs_back") =>
+      legs.reduce(
+        (sum, s) => sum + (s.credits[key] ?? 0) * (sets[s.slot_id] ?? 0),
+        0,
+      );
+    legsSoFar += target;
+    const share =
+      chainTargets && chainTargets.front + chainTargets.back > 0
+        ? chainTargets.front / (chainTargets.front + chainTargets.back)
+        : null;
+    const wantFront =
+      share === null ? 0 : roundHalfUp(share * legsSoFar) - chainFront;
+    const wantBack = share === null ? 0 : target - wantFront;
+    const error = (s: FitSlot | null, add: number): number => {
+      if (share === null) return 0;
+      const f = dayChain("legs_front") + (s?.credits.legs_front ?? 0) * add;
+      const b = dayChain("legs_back") + (s?.credits.legs_back ?? 0) * add;
+      return Math.abs(f - wantFront) + Math.abs(b - wantBack);
+    };
+    for (;;) {
+      let best: { s: FitSlot; add: number; key: number[] } | null = null;
+      for (const s of legs) {
+        const n = sets[s.slot_id] ?? 0;
+        const add = taken.has(s) ? 1 : fitFloor(s);
+        if (add > left || (taken.has(s) && n >= s.sets_max)) continue;
+        // Closest chains first; then a new slot (accessory in table
+        // order) before more sets; more sets go to the slot with fewest.
+        const key = [
+          error(s, add),
+          taken.has(s) ? 1 : 0,
+          taken.has(s) ? n : 0,
+          ROLE_ORDER[s.role],
+          input.slots.indexOf(s),
+        ];
+        if (!best || compareKey(key, best.key) < 0) best = { s, add, key };
+      }
+      if (!best) break;
+      taken.add(best.s);
+      sets[best.s.slot_id] = (sets[best.s.slot_id] ?? 0) + best.add;
+      left -= best.add;
+    }
+    chainFront += dayChain("legs_front");
+  });
+
+  // Upper groups: never below T, focus slots untouched.
+  const total = (g: VolumeGroup) =>
+    input.slots.reduce(
+      (sum, s) => sum + (s.credits[g] ?? 0) * (sets[s.slot_id] ?? 0),
+      0,
+    );
+  const hasFocusCredit = (s: FitSlot) =>
+    input.focus.some((f) => (s.credits[f] ?? 0) >= 1);
+  const lowerOnce = (
+    g: VolumeGroup,
+    floorTotal: number,
+    focusToo = false,
+    minCredit = 1,
+    legsToo = false,
+  ): boolean => {
+    const primary = input.slots
+      .filter(
+        (s) =>
+          (legsToo || !s.leg) &&
+          (s.credits[g] ?? 0) >= minCredit &&
+          (focusToo || !hasFocusCredit(s)),
+      )
+      .sort((a, b) => -order(a, b));
+    for (const s of primary) {
+      const n = sets[s.slot_id] ?? 0;
+      if (n <= fitFloor(s)) continue;
+      if (total(g) - (s.credits[g] ?? 0) < floorTotal) continue;
+      sets[s.slot_id] = n - 1;
+      return true;
+    }
+    return false;
+  };
+  /** Last resort of the 20-cap: an accessory that trains the group falls out. */
+  const dropAccessory = (g: VolumeGroup): boolean => {
+    const s = input.slots
+      .filter(
+        (x) =>
+          x.role === "accessory" &&
+          (x.credits[g] ?? 0) > 0 &&
+          (sets[x.slot_id] ?? 0) > 0,
+      )
+      .sort((a, b) => -order(a, b))[0];
+    if (!s) return false;
+    sets[s.slot_id] = 0;
+    return true;
+  };
+  const upper = (Object.keys(input.targets) as VolumeGroup[]).filter(
+    (g) => !LEG_GROUPS.includes(g),
+  );
+  // U-b-8: legs never above 20 either (secondary credits of other slots count).
+  for (const g of LEG_GROUPS) {
+    const legSlots = input.slots
+      .filter((s) => s.leg && (s.credits[g] ?? 0) >= 1)
+      .sort((a, b) => -order(a, b));
+    // Last resort: a main lift down to two sets (R-F23-03: 2–4 working sets).
+    const capFloor = (x: FitSlot, deep: boolean) =>
+      deep ? Math.min(fitFloor(x), 2) : fitFloor(x);
+    for (const deep of [false, true])
+      while (total(g) > WEEKLY_SETS_HARD_CAP_NO_WISH) {
+        const s = legSlots.find(
+          (x) => (sets[x.slot_id] ?? 0) > capFloor(x, deep),
+        );
+        if (!s) break;
+        sets[s.slot_id]! -= 1;
+      }
+  }
+  for (const g of upper) {
+    // U-b-8: never above 20 weekly sets without a wish, focus included.
+    while (
+      total(g) > WEEKLY_SETS_HARD_CAP_NO_WISH &&
+      (lowerOnce(g, 0, true) ||
+        lowerOnce(g, 0, true, 0.5) ||
+        // A hinge credits back as a primary muscle (lower_back): it gives way too.
+        lowerOnce(g, 0, true, 0.5, true) ||
+        dropAccessory(g))
+    );
+    if (input.focus.includes(g)) continue;
+    const target = input.targets[g] ?? 0;
+    while (total(g) > target && lowerOnce(g, target));
+  }
+  const others = upper.filter((g) => !input.focus.includes(g));
+  for (const f of input.focus) {
+    if (!upper.includes(f) || others.length === 0) continue;
+    const margin = input.focus_margin[f] ?? 0;
+    for (let guard = 0; guard < 200; guard += 1) {
+      const values = others
+        .map((g) => roundHalfUp(total(g)))
+        .sort((a, b) => a - b);
+      const mid = Math.floor(values.length / 2);
+      const median =
+        values.length % 2 === 1
+          ? values[mid]!
+          : (values[mid - 1]! + values[mid]!) / 2;
+      if (roundHalfUp(total(f)) >= median + margin) break;
+      // R-F20-03: the other groups give way evenly, each down to its F19 floor.
+      const largest = [...others].sort((a, b) => total(b) - total(a));
+      if (!largest.some((g) => lowerOnce(g, input.range_min[g] ?? 0))) break;
+    }
+  }
+  return sets;
+}
