@@ -25,6 +25,7 @@ import type {
   SessionProposal,
 } from "../../shared/workout-contract.js";
 import {
+  WATCH_PLAN_BUDGET_BYTES,
   WatchPlanAckRequestSchema,
   WatchPlanAckResponseSchema,
   WatchPlanDirectorySchema,
@@ -44,6 +45,11 @@ import {
   type ExerciseGoalMark,
 } from "../../analytics/goals.js";
 import { estimateSessionMinutes } from "../../analytics/session-duration.js";
+import { WARMUP_BASE_MIN } from "../../analytics/planner/constants.js";
+import { traitsOf } from "../../analytics/planner/exercise-traits.js";
+import { estimateSessionTime } from "../../analytics/planner/session-time.js";
+import type { SessionTimeInput } from "../../analytics/planner/types.js";
+import type { PlannerRoute } from "../planner-config.js";
 import {
   pastSessions,
   proposeActivePlan,
@@ -69,7 +75,11 @@ type SetRun = WatchCatalogEntry["s"][number];
 
 const grams = (kg: number) => Math.round(kg * 1000);
 
-/** [count, reps, load_g, side?]; side is left out for "both" (D-22). */
+/**
+ * [count, reps, load_g, side?]; side is left out for "both" (D-22). A hold
+ * exercise carries its seconds as repetitions (Teil 4.10 Nr. 12): an old watch
+ * reads those, a new one reads `hs` of the item.
+ */
 export function encodeRuns(
   sets: readonly ProposedSet[],
   repsUnknown: boolean,
@@ -77,7 +87,7 @@ export function encodeRuns(
   const runs: SetRun[] = [];
   let key = "";
   for (const set of sets) {
-    const reps = repsUnknown ? null : set.reps;
+    const reps = repsUnknown ? null : (set.duration_s ?? set.reps);
     const load = set.load_kg === null ? null : grams(set.load_kg);
     const next = JSON.stringify([reps, load, set.side]);
     const last = runs.at(-1);
@@ -192,6 +202,10 @@ function sessionBody(
       r: item.rest_seconds ?? DEFAULT_REST_S,
       rr: lo !== null && hi !== null ? ([lo, hi] as [number, number]) : null,
       ...(proposed.missing.length ? { x: proposed.missing } : {}),
+      ...(proposed.target_seconds !== undefined
+        ? { hs: proposed.target_seconds }
+        : {}),
+      ...(item.superset_group !== undefined ? { sg: item.superset_group } : {}),
       ...(hint ? { h: hint } : {}),
       ...(lastText ? { l: lastText } : {}),
       ...(item.notes?.trim() ? { n: item.notes.trim() } : {}),
@@ -237,27 +251,129 @@ const ALL = {
   workout_statuses: null,
 } as const;
 
-/** The directory without envelope and mark, in one language. */
-function directoryCore(dataset: ArnoldDataset, lang: WatchLanguage) {
+/** Planned exercise of the time model, from a catalog row (traits, F63). */
+function plannerExercise(exercise: ArnoldExercise) {
+  return {
+    exercise_id: exercise.exercise_id,
+    name_de: exercise.name_de,
+    status: exercise.status,
+    family_key: exercise.family_key,
+    muscle_group: exercise.primary_muscle,
+    primary_muscles: [...(exercise.primary_muscles ?? [])],
+    secondary_muscles: [...(exercise.secondary_muscles ?? [])],
+    mechanic: exercise.mechanic ?? null,
+    kind: exercise.kind ?? null,
+    level: exercise.level ?? null,
+    // Only the barbell matters for the time model (changeover); the label is
+    // free text, so it is read the way the plan editor words it.
+    needs: /langhantel|barbell/i.test(exercise.equipment) ? ["barbell"] : [],
+    default_execution_mode: exercise.default_execution_mode,
+  };
+}
+
+/**
+ * Way v2: the minutes of one day from the single time model (OR-22, whole
+ * minutes rounded up). The watch knows no budget, no combined run and no
+ * mobility, so those stay out; the finisher is the longest one the plan names.
+ * null when a position is unknown (never a guess).
+ */
+function sessionMinutesV2(
+  dataset: ArnoldDataset,
+  proposal: SessionProposal,
+): number | null {
+  const exercises = new Map(dataset.exercises.map((e) => [e.exercise_id, e]));
+  const items = new Map(dataset.planItems.map((i) => [i.plan_item_id, i]));
+  const rows: SessionTimeInput["items"] = [];
+  const finishers: number[] = [];
+  for (const proposed of proposal.exercises) {
+    const exercise = exercises.get(proposed.exercise_id);
+    const item = proposed.plan_item_id
+      ? items.get(proposed.plan_item_id)
+      : undefined;
+    if (!item) continue;
+    if (item.cardio_finisher_min !== undefined)
+      finishers.push(item.cardio_finisher_min);
+    const traits = exercise ? traitsOf(plannerExercise(exercise)) : null;
+    rows.push({
+      plan_item_id: item.plan_item_id,
+      // A plan item with a hold time is a hold, also for an own exercise.
+      traits:
+        traits && item.target_seconds !== undefined
+          ? { ...traits, measure: "seconds" as const }
+          : traits,
+      role: item.exercise_role ?? null,
+      // A one-sided exercise lists both sides; the model doubles the work.
+      sets: proposed.missing.includes("sets")
+        ? null
+        : proposed.sets.filter((s) => s.side !== "right").length,
+      reps_min: item.rep_min,
+      reps_max: item.rep_max,
+      target_seconds: item.target_seconds ?? null,
+      rest_seconds: item.rest_seconds,
+      superset_group: item.superset_group ?? null,
+      exercise_order: item.exercise_order,
+    });
+  }
+  return estimateSessionTime({
+    items: rows,
+    warmup_sets_main: null,
+    general_warmup_min: WARMUP_BASE_MIN,
+    cardio_finisher_min: finishers.length ? Math.max(...finishers) : null,
+    mobility_after_min: null,
+    combine_run_min: null,
+    budget_min: null,
+  }).minutes;
+}
+
+/** The own cardio sessions of the active plan, for display (at most seven). */
+function cardioOf(dataset: ArnoldDataset, planVersionId: string) {
+  return (dataset.planCardioSessions ?? [])
+    .filter((c) => c.plan_version_id === planVersionId && c.status === "active")
+    .sort((a, b) => a.session_order - b.session_order)
+    .slice(0, 7)
+    .map((c) => ({
+      ...(c.preferred_weekday !== undefined ? { wd: c.preferred_weekday } : {}),
+      m: c.minutes,
+      int: c.intensity,
+      mod: c.modality,
+    }));
+}
+
+/**
+ * The directory without envelope and mark, in one language. `cardio` appears
+ * only when the plan has cardio sessions, so a plan without them hashes and
+ * reads exactly as before.
+ */
+function directoryCore(
+  dataset: ArnoldDataset,
+  lang: WatchLanguage,
+  planner: PlannerRoute,
+) {
   const { plan, proposals } = activePlan(dataset);
   const next = nextSession(prepareAnalyticsInput(dataset, ALL));
   const days = proposals.map((proposal) => ({
     id: proposal.session_id,
     n: proposal.session_name,
     c: proposal.exercises.length,
-    // 07 D-27; unknown set counts make it null, never a guess.
-    m: estimateSessionMinutes(
-      proposal.exercises.map((exercise) => ({
-        sets: exercise.missing.includes("sets") ? null : exercise.sets.length,
-        rest_seconds:
-          dataset.planItems.find(
-            (i) => i.plan_item_id === exercise.plan_item_id,
-          )?.rest_seconds ?? null,
-      })),
-    ),
+    // 07 D-27; unknown set counts make it null, never a guess. Way v2 asks the
+    // single time model instead (W5-03).
+    m:
+      planner === "v2"
+        ? sessionMinutesV2(dataset, proposal)
+        : estimateSessionMinutes(
+            proposal.exercises.map((exercise) => ({
+              sets: exercise.missing.includes("sets")
+                ? null
+                : exercise.sets.length,
+              rest_seconds:
+                dataset.planItems.find(
+                  (i) => i.plan_item_id === exercise.plan_item_id,
+                )?.rest_seconds ?? null,
+            })),
+          ),
     tag: etagOf(sessionBody(dataset, proposal, lang)),
   }));
-  return {
+  const head = {
     p: plan.plan_version_id,
     next:
       next && days.some((d) => d.id === next.session_id)
@@ -265,6 +381,22 @@ function directoryCore(dataset: ArnoldDataset, lang: WatchLanguage) {
         : days[0]!.id,
     days,
   };
+  // The cardio list is display only: it gives way before the strength days
+  // when the directory would leave its byte budget (D-22).
+  const cardio = cardioOf(dataset, plan.plan_version_id);
+  const size = (list: unknown[]) =>
+    Buffer.byteLength(
+      JSON.stringify({
+        ...watchEnvelope(),
+        ...head,
+        v: "0".repeat(16),
+        ...(list.length ? { cardio: list } : {}),
+      }),
+      "utf8",
+    );
+  while (cardio.length && size(cardio) > WATCH_PLAN_BUDGET_BYTES.directory)
+    cardio.pop();
+  return { ...head, ...(cardio.length ? { cardio } : {}) };
 }
 
 /**
@@ -273,9 +405,12 @@ function directoryCore(dataset: ArnoldDataset, lang: WatchLanguage) {
  * time"). Always computed in German, so a watch in English confirms the same
  * mark. Throws `NO_ACTIVE_PLAN` like the directory. Pure: no clock, no I/O.
  */
-export function planMark(dataset: ArnoldDataset): string {
+export function planMark(
+  dataset: ArnoldDataset,
+  planner: PlannerRoute = "v1",
+): string {
   return createHash("sha256")
-    .update(JSON.stringify(directoryCore(dataset, "de")))
+    .update(JSON.stringify(directoryCore(dataset, "de", planner)))
     .digest("hex")
     .slice(0, 16);
 }
@@ -284,14 +419,16 @@ export function planMark(dataset: ArnoldDataset): string {
 export function buildDirectory(
   dataset: ArnoldDataset,
   lang: WatchLanguage,
+  planner: PlannerRoute = "v1",
 ): WatchPlanDirectory {
-  const core = directoryCore(dataset, lang);
+  const core = directoryCore(dataset, lang, planner);
   return WatchPlanDirectorySchema.parse({
     ...watchEnvelope(),
     p: core.p,
     next: core.next,
-    v: planMark(dataset),
+    v: planMark(dataset, planner),
     days: core.days,
+    ...(core.cardio ? { cardio: core.cardio } : {}),
   });
 }
 
@@ -337,6 +474,19 @@ export function buildRecent(dataset: ArnoldDataset, lang: WatchLanguage) {
   });
 }
 
+/**
+ * What the watch plan routes read: the strength view of the data, plus the
+ * plan's own cardio sessions (display only). A plan without cardio gives
+ * exactly the plain strength view.
+ */
+export function watchPlanView(dataset: ArnoldDataset): ArnoldDataset {
+  const strength = strengthTrainingView(dataset);
+  const cardio = dataset.planCardioSessions;
+  return cardio?.length
+    ? Object.freeze({ ...strength, planCardioSessions: cardio })
+    : strength;
+}
+
 /** The user's data, after the same setup gate the tools use. */
 export async function dataFor(runtime: DatabaseArnoldRuntime, call: WatchCall) {
   const context = call.principal!.context;
@@ -349,7 +499,7 @@ export async function dataFor(runtime: DatabaseArnoldRuntime, call: WatchCall) {
   const now = runtime.options.now
     ? new Date(runtime.options.now())
     : new Date();
-  return trainingView(strengthTrainingView(await user.store.read()), now);
+  return trainingView(watchPlanView(await user.store.read()), now);
 }
 
 /** 304 when the watch already has exactly this body. */
@@ -401,7 +551,14 @@ export function planRoutes(runtime: DatabaseArnoldRuntime): WatchRoute[] {
       method: "GET",
       path: "/plan",
       handler: async (call) =>
-        withETag(call, buildDirectory(await dataFor(runtime, call), call.lang)),
+        withETag(
+          call,
+          buildDirectory(
+            await dataFor(runtime, call),
+            call.lang,
+            runtime.options.planner,
+          ),
+        ),
     },
     {
       method: "GET",

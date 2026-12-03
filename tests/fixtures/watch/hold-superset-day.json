@@ -1,0 +1,75 @@
+{
+  "api_version": 1,
+  "min_app_version": "1.0.0",
+  "p": "fixture-plan-v1",
+  "id": "fixture-hold",
+  "n": "Demo Halten",
+  "cat": [
+    {
+      "id": "fixture-plank",
+      "n": "Demo Unterarmstütz",
+      "g": 2500,
+      "l": {
+        "b": "bodyweight_only"
+      },
+      "s": [[3, 30, null]]
+    },
+    {
+      "id": "soleus-wall-hold",
+      "n": "Demo Wandsitzen",
+      "g": 2500,
+      "l": {
+        "b": "bodyweight_only"
+      },
+      "s": [[2, 40, null]]
+    },
+    {
+      "id": "fixture-bench",
+      "n": "Demo Bankdrücken",
+      "g": 2500,
+      "l": {
+        "b": "total"
+      },
+      "s": []
+    },
+    {
+      "id": "fixture-curl",
+      "n": "Demo Curls alternierend",
+      "g": 2000,
+      "l": {
+        "b": "per_implement",
+        "s": "pro Hantel"
+      },
+      "s": []
+    },
+    {
+      "id": "fixture-pullup",
+      "n": "Demo Klimmzüge",
+      "g": 2500,
+      "l": {
+        "b": "bodyweight_only"
+      },
+      "s": []
+    }
+  ],
+  "items": [
+    {
+      "id": "fixture-hold-1",
+      "c": 0,
+      "r": 60,
+      "rr": null,
+      "a": [2, 3, 4],
+      "hs": 30,
+      "sg": 1
+    },
+    {
+      "id": "fixture-hold-2",
+      "c": 1,
+      "r": 60,
+      "rr": null,
+      "a": [2, 3, 4],
+      "hs": 40,
+      "sg": 1
+    }
+  ]
+}

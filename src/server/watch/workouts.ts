@@ -105,8 +105,12 @@ export function mapUpload(
         : {
             ...(e.plan_item_id ? { plan_item_id: e.plan_item_id } : {}),
             exercise_id: e.exercise_id,
+            // `d` (new watch, hold exercise): the held seconds, reps 0. Without
+            // `d` the reps stay as they are: for a hold they mean seconds (old
+            // watch), and log_workout turns them into duration_s.
             sets: e.sets.map((s) => ({
-              reps: s.reps,
+              reps: s.d === undefined ? s.reps : 0,
+              ...(s.d === undefined ? {} : { duration_s: s.d }),
               ...(s.load_g === null ? {} : { load_kg: s.load_g / 1000 }),
               side: s.side,
             })),
@@ -160,6 +164,7 @@ export function mapUpload(
       exercises,
       started_at_utc: request.started_at_utc,
       ended_at_utc: request.ended_at_utc,
+      ...(request.srpe !== undefined ? { session_rpe: request.srpe } : {}),
       ...(request.confirm_duplicate ? { confirm_duplicate: true } : {}),
       ...(request.confirm_unusual_values
         ? { confirm_unusual_values: true }

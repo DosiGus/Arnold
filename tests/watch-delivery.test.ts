@@ -19,6 +19,7 @@ import {
   buildDirectory,
   planMark,
   planRoutes,
+  watchPlanView,
 } from "../src/server/watch/plan.js";
 import {
   compareVersions,
@@ -117,6 +118,40 @@ describe("plan mark", () => {
   it("changes when the plan changes and is stable otherwise", () => {
     expect(planMark(demoHistoryDataset(TODAY))).toBe(planMark(demo));
     expect(planMark(withChangedRest(demo))).not.toBe(planMark(demo));
+  });
+
+  it("v1 mark of a plan without cardio is the one from before W5-03 (W5-03)", () => {
+    expect(planMark(demo)).toBe("49b5c07ea18d9972");
+    expect(currentPlanMark(demo)).toBe("49b5c07ea18d9972");
+  });
+
+  it("the delivery mark covers own cardio and the way, like GET /plan (W5-03)", () => {
+    const plan = demo.plans.find((p) => p.status === "active")!;
+    const withCardio = ArnoldDatasetSchema.parse({
+      ...demo,
+      planCardioSessions: [
+        {
+          plan_cardio_session_id: "cardio-a",
+          plan_version_id: plan.plan_version_id,
+          session_id: "cardio-session-a",
+          session_order: 9,
+          session_name: "Rad locker",
+          preferred_weekday: 6,
+          minutes: 40,
+          intensity: "easy",
+          modality: "bike",
+          status: "active",
+          row_revision: 1,
+        },
+      ],
+    });
+    const mark = currentPlanMark(withCardio);
+    expect(mark).not.toBe(currentPlanMark(demo));
+    expect(mark).toBe(buildDirectory(watchPlanView(withCardio), "de").v);
+    expect(currentPlanMark(withCardio, "v2")).toBe(
+      buildDirectory(watchPlanView(withCardio), "de", "v2").v,
+    );
+    expect(currentPlanMark(withCardio, "v2")).not.toBe(mark);
   });
 
   it("is null without an active plan", () => {
