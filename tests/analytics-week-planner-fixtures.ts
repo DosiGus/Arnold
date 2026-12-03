@@ -495,7 +495,7 @@ export function randomProfile(
       [3, 5],
     ]),
   );
-  return p0({
+  const profile = p0({
     modules: { ...MODULES, strength, running },
     primary_goal: primary,
     secondary_goals:
@@ -551,6 +551,32 @@ export function randomProfile(
     current_cardio_minutes_week: rng() < 0.3 ? Math.floor(rng() * 120) : null,
     run,
   });
+  if (stream !== "d") return profile;
+  // Stream d: the 15 clean cells of the F9 table (days 2 to 6 x priority).
+  return {
+    ...profile,
+    run_placement: "split",
+    training_days: null,
+    strength_level: "intermediate",
+    strength_last_training: "current",
+    inactive_3m: false,
+    protect_areas: [],
+    protect_areas_temp: [],
+    age_years: null,
+    job: "moving",
+    secondary_goals: [],
+    run: profile.run
+      ? {
+          ...profile.run,
+          runs_per_week: null,
+          run_level: "intermediate",
+          run_gap: "none",
+          longest_run_4w_min: 45,
+          long_run_weekday: null,
+          long_run_minutes_max: null,
+        }
+      : null,
+  };
 }
 
 /** A random state for planWeek (E5 2.1 "Zustand"). */
