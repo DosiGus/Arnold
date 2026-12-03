@@ -25,13 +25,19 @@ import {
   MOBILITY_REPS_MIN,
   MOBILITY_TEXT_LIMITS,
   MobilityAreaSchema,
+  MobilityEffectSchema,
   MobilityExerciseIdSchema,
+  MobilityTimingUseSchema,
 } from "./mobility-catalog.js";
 import { RUN_WATCH_API_VERSION, RunIdSchema } from "./run-contract.js";
 import { WEEKDAYS, WeekdaySchema } from "./weekdays.js";
 import { toolErrorSchema } from "./write-recovery.js";
 
-export { MOBILITY_CATALOG_VERSION };
+export {
+  MOBILITY_CATALOG_VERSION,
+  MobilityEffectSchema,
+  MobilityTimingUseSchema,
+};
 
 const int = z.number().int();
 const nonneg = int.nonnegative();
@@ -122,7 +128,7 @@ export const MobilityWantedPreferenceSchema = z
     wants: z.literal(true),
     morning: MobilityMorningPrefSchema.nullable(),
     sessions: MobilitySessionsPrefSchema.nullable(),
-    stiff_areas: z.array(MobilityAreaSchema).max(8),
+    stiff_areas: z.array(MobilityAreaSchema).max(10),
   })
   .superRefine((value, ctx) => {
     if (value.morning === null && value.sessions === null)

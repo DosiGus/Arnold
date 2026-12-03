@@ -48,6 +48,8 @@ const AREA_TEXT: Readonly<Record<MobilityArea, string>> = Object.freeze({
   hamstrings: "Oberschenkelrückseite",
   calves_ankles: "Waden und Sprunggelenke",
   wrists: "Handgelenke",
+  feet: "Füße",
+  adductors: "Adduktoren",
 });
 
 const issue = (
