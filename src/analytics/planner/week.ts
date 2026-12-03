@@ -969,8 +969,38 @@ export function planWeek(
   const focus = new Set<VolumeGroup>(
     (profile.focus_muscle_groups ?? []) as VolumeGroup[],
   );
+  const PATTERN_GROUP: Partial<Record<Pattern, VolumeGroup>> = {
+    push_horizontal: "chest",
+    pull_horizontal: "back",
+    pull_vertical: "back",
+    push_vertical: "shoulders",
+    core: "core",
+    calves: "calves",
+  };
+  // Ramp (R-F24-01): T follows the 2 sets per exercise of the slots of its
+  // patterns, never below the lower bound and never above the template.
+  const rampShareOf = (g: VolumeGroup): number => {
+    let before = 0;
+    let after = 0;
+    for (const session of template.sessions)
+      for (const slot of session.slots) {
+        if (isLegSetPattern(slot.pattern) || slot.pattern === "plyo") continue;
+        const own = PATTERN_GROUP[slot.pattern];
+        if (own !== undefined && own !== g && template.weekly_sets[own])
+          continue;
+        before += slot.sets_target;
+        after += Math.min(slot.sets_target, RAMP_SETS_PER_EXERCISE);
+      }
+    return before > 0 ? after / before : 1;
+  };
   const lowered: Partial<Record<VolumeGroup, number>> = {};
-  if (ramp || lowWeek) {
+  if (ramp) {
+    for (const [g, e] of upperGroups)
+      lowered[g] = Math.min(
+        e.target,
+        Math.max(floorOf(e), roundHalfUp(e.target * rampShareOf(g))),
+      );
+  } else if (lowWeek) {
     const median = (xs: number[]) => {
       const v = [...xs].sort((a, b) => a - b);
       const m = Math.floor(v.length / 2);
@@ -1003,14 +1033,6 @@ export function planWeek(
     0,
   );
   const overallShare = upperOld > 0 ? upperNew / upperOld : 1;
-  const PATTERN_GROUP: Partial<Record<Pattern, VolumeGroup>> = {
-    push_horizontal: "chest",
-    pull_horizontal: "back",
-    pull_vertical: "back",
-    push_vertical: "shoulders",
-    core: "core",
-    calves: "calves",
-  };
   const slotShare = (p: Pattern) => {
     const g = PATTERN_GROUP[p];
     return g !== undefined && template.weekly_sets[g] !== undefined
