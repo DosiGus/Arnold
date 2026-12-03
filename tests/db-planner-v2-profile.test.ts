@@ -231,6 +231,25 @@ describe("health notice confirmation", () => {
     ]);
   });
 
+  it("can be read back with the setup's reader, by version", async () => {
+    const { account, repository, record, next } = await openSetup();
+    expect(
+      await repository.findHealthNotice(account.userId, "hn-1"),
+    ).toBeUndefined();
+    await repository.updateSession(
+      next(),
+      record.session.revision,
+      [],
+      notice(),
+    );
+    expect(await repository.findHealthNotice(account.userId, "hn-1")).toEqual(
+      notice(),
+    );
+    expect(
+      await repository.findHealthNotice(account.userId, "hn-2"),
+    ).toBeUndefined();
+  });
+
   it("stores nothing when the session update fails", async () => {
     const { account, repository, record, next } = await openSetup();
     const broken = {

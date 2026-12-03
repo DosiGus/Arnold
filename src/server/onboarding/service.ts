@@ -92,6 +92,7 @@ import {
 } from "./access.js";
 import {
   mergeProfile,
+  missingRequiredFields,
   buildBrief,
   buildProgress,
   exerciseChoices,
@@ -109,6 +110,7 @@ import {
 import {
   RepositoryConflictError,
   isExpired,
+  type HealthNoticeRow,
   type OnboardingRecord,
   type OnboardingStateRepository,
 } from "./repository.js";
@@ -120,6 +122,8 @@ import {
   type TransitionEffect,
 } from "./state-machine.js";
 import { loadEstimates, startLoadFor, withStartLoads } from "./start-loads.js";
+import { HEALTH_NOTICE_TEXT_VERSION } from "../../shared/health-notice.js";
+import { MIN_AGE_YEARS } from "../../analytics/planner/constants.js";
 import type { DraftStartLoads } from "../plan/service.js";
 import { warmupSets } from "../../analytics/warmup.js";
 import { weightStep } from "../../analytics/progression.js";
@@ -443,7 +447,7 @@ export class OnboardingService {
       status: record.session.status,
       step: record.session.current_step,
       path: record.session.profile.path,
-      profile_complete: isProfileComplete(record.session.profile),
+      profile_complete: isProfileComplete(record.session.profile, this.planner),
       has_plan_draft: record.session.plan_draft_reference !== null,
       has_confirmation: record.session.confirmed_plan_reference !== null,
       expired:
@@ -548,6 +552,8 @@ export class OnboardingService {
       step?: OnboardingStep;
       fields?: Record<string, { before: unknown; after: unknown }>;
       reason?: string | null;
+      /** Stored in the same transaction as the session (D-170, I-24). */
+      healthNotice?: HealthNoticeRow;
     },
   ): Promise<OnboardingRecord> {
     const transition = transitionOnboarding(this.machineState(record), event);
@@ -620,6 +626,7 @@ export class OnboardingService {
       next,
       previousRevision,
       events,
+      options.healthNotice,
     );
     await this.appendAudit(events);
     return stored;
@@ -747,7 +754,53 @@ export class OnboardingService {
     return runSetupState(profile.training);
   }
 
+  /** The stored confirmation of the current notice text, planner v2 only. */
+  private async earlierNotice(
+    owner: string,
+  ): Promise<HealthNoticeRow | undefined> {
+    if (this.planner !== "v2") return undefined;
+    return this.options.repository.findHealthNotice(
+      owner,
+      HEALTH_NOTICE_TEXT_VERSION,
+    );
+  }
+
+  /**
+   * Planner v2 only (R-F1-02/-03/-07, I-24): no plan without the answers of
+   * the new route. Underage and a missing or outdated health notice are named
+   * by their own codes; a missing run placement is an incomplete profile.
+   */
+  private assertPlannerReady(profile: OnboardingProfile) {
+    if (this.planner !== "v2") return;
+    this.assertAdult(profile);
+    const missing = missingRequiredFields(profile, "v2");
+    if (missing.includes("person.health_notice"))
+      throw fail(
+        "HEALTH_NOTICE_REQUIRED",
+        "Vor dem Plan braucht Arnold die Bestätigung des Gesundheitshinweises (aktuelle Fassung) und dass du mindestens 18 Jahre alt bist.",
+        ["person.health_notice: Bestätigung fehlt"],
+      );
+    if (missing.length > 0)
+      throw fail(
+        "PROFILE_INCOMPLETE",
+        "Für einen Planvorschlag fehlen noch Pflichtangaben.",
+        missing.map((field) => `${field}: fehlt`),
+      );
+  }
+
+  /** Planner v2: no plan below the minimum age (D-172, AB-58). */
+  private assertAdult(profile: OnboardingProfile) {
+    const age = profile.person.age_years;
+    if (this.planner === "v2" && age !== undefined && age < MIN_AGE_YEARS)
+      throw fail(
+        "AGE_BELOW_MINIMUM",
+        `Arnold erstellt Pläne erst ab ${MIN_AGE_YEARS} Jahren. Es wurde nichts gespeichert und es entsteht kein Plan.`,
+        ["person.age_years: unter dem Mindestalter"],
+      );
+  }
+
   private assertRunReady(profile: OnboardingProfile) {
+    this.assertPlannerReady(profile);
     if (this.runSetup(profile).ready) return;
     throw fail(
       "PROFILE_INCOMPLETE",
@@ -770,7 +823,7 @@ export class OnboardingService {
     const session = expired
       ? { ...record.session, status: "EXPIRED" as const }
       : record.session;
-    const complete = isProfileComplete(session.profile);
+    const complete = isProfileComplete(session.profile, this.planner);
     const runSetup = this.runSetup(session.profile);
     // Questions are moot once the setup has ended.
     const ended =
@@ -796,9 +849,10 @@ export class OnboardingService {
           !expired &&
           allowedEvents(machine).includes("CONFIRM_PLAN") &&
           (validation?.valid ?? false),
+        route: this.planner,
       }),
       validation: withProposalHints(
-        validateProfile(session.profile),
+        validateProfile(session.profile, this.planner),
         session.profile,
         plan,
         plan ? await catalog() : [],
@@ -817,7 +871,9 @@ export class OnboardingService {
         : [],
       split_options: splitsForDays(session.profile.training.days_per_week),
       run_setup: runSetup,
-      open_questions: ended ? [] : openQuestions(session.profile, runSetup),
+      open_questions: ended
+        ? []
+        : openQuestions(session.profile, runSetup, this.planner),
       plan_insights: plan
         ? planInsights(plan, session.profile, await catalog())
         : null,
@@ -906,7 +962,13 @@ export class OnboardingService {
     // The column predates D-11: a random secret's hash, never handed out.
     const token = createSessionToken();
     const now = this.now();
-    const profile = emptyProfile();
+    const fresh = emptyProfile();
+    // A confirmation of the current text version, given earlier, still counts
+    // (I-24): the user is not asked again for the same text.
+    const earlier = await this.earlierNotice(principal.subject);
+    const profile: OnboardingProfile = earlier
+      ? { ...fresh, person: { ...fresh.person, health_notice: earlier } }
+      : fresh;
     const record: OnboardingRecord = {
       session: {
         onboarding_session_id: `onb-${this.newId()}`,
@@ -1197,13 +1259,72 @@ export class OnboardingService {
 
         const before = record.session.profile;
         const patch = input.profile;
-        const profile: OnboardingProfile = patch
+        // The acknowledgement is not a stored answer of the profile: the
+        // server sets the time and keeps it in its own table (D-170).
+        const acknowledging = patch?.person?.health_notice;
+        if (acknowledging !== undefined && this.planner === "v1")
+          throw fail(
+            "VALIDATION_ERROR",
+            "Der Gesundheitshinweis gehört zur neuen Planung und wird von diesem Server noch nicht angenommen. Es wurde nichts gespeichert.",
+          );
+        if (acknowledging === null)
+          throw fail(
+            "VALIDATION_ERROR",
+            "Eine Bestätigung des Gesundheitshinweises lässt sich nicht zurücknehmen. Es wurde nichts gespeichert.",
+          );
+        if (
+          acknowledging &&
+          acknowledging.text_version !== HEALTH_NOTICE_TEXT_VERSION
+        )
+          throw fail(
+            "HEALTH_NOTICE_REQUIRED",
+            `Der Gesundheitshinweis gilt in der Fassung ${HEALTH_NOTICE_TEXT_VERSION}. Diese Fassung muss bestätigt werden. Es wurde nichts gespeichert.`,
+            ["person.health_notice: Textversion nicht aktuell"],
+          );
+        const { health_notice: _acknowledged, ...personAnswers } =
+          patch?.person ?? {};
+        const mergeable = patch
           ? {
-              ...mergeProfile(before, patch),
+              ...patch,
+              ...(patch.person ? { person: personAnswers } : {}),
+            }
+          : undefined;
+        const merged = mergeable ? mergeProfile(before, mergeable) : undefined;
+        const alreadyConfirmed =
+          before.person.health_notice?.text_version ===
+          HEALTH_NOTICE_TEXT_VERSION;
+        // The first confirmation of a version keeps its time; a repeat
+        // writes nothing.
+        const notice: HealthNoticeRow | undefined =
+          acknowledging && !alreadyConfirmed
+            ? {
+                text_version: HEALTH_NOTICE_TEXT_VERSION,
+                acknowledged_at_utc: this.now(),
+                adult_confirmed: true,
+              }
+            : undefined;
+        // An earlier confirmation of the current text (another setup) counts.
+        const earlier =
+          this.planner === "v2" && !acknowledging && !alreadyConfirmed
+            ? await this.earlierNotice(principal.subject)
+            : undefined;
+        const profile: OnboardingProfile = merged
+          ? {
+              ...merged,
+              person: {
+                ...merged.person,
+                ...(notice
+                  ? { health_notice: notice }
+                  : earlier
+                    ? { health_notice: earlier }
+                    : {}),
+              },
               revision: before.revision + 1,
               updated_at_utc: this.now(),
             }
           : before;
+        // Planner v2 plans only for adults; the answer is not stored then.
+        this.assertAdult(profile);
 
         // Only field names and enum or numeric training answers reach the audit
         // trail. Person data and free text are personal and are recorded as
@@ -1229,7 +1350,7 @@ export class OnboardingService {
             after: input.step,
           };
 
-        const complete = isProfileComplete(profile);
+        const complete = isProfileComplete(profile, this.planner);
         // A step-only call is navigation; the machine decides whether moving back
         // is allowed from here. A patch is a save, which may complete the profile
         // and, by choosing a path, decides the next screen.
@@ -1249,8 +1370,11 @@ export class OnboardingService {
           // question still open; an explicit step (the wizard's) wins.
           step:
             input.step ??
-            (patch && !complete ? firstOpenStep(profile) : undefined),
+            (patch && !complete
+              ? firstOpenStep(profile, this.planner)
+              : undefined),
           fields,
+          healthNotice: notice,
           mutate: (next) => ({
             ...next,
             session: { ...next.session, profile },
