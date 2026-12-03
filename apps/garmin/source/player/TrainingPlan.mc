@@ -75,6 +75,9 @@ class PlannedExercise {
     // Hold time target in seconds (plan item "hs", ARN-WP W5-04); null: not a hold. A hold counts
     // down on the set screen; its sets carry the seconds as reps (as before, for older watches).
     var holdSeconds as Number or Null;
+    // Superset group of the plan item ("sg", ARN-WP W5-05); null: none (an older server, or a plain exercise).
+    // Two exercises that follow each other with the same group are a pair the player alternates (TrainingSession).
+    var supersetGroup as Number or Null;
 
     function initialize(item as Dictionary, entry as Dictionary, plannedSets as Array<PlannedSet>) {
         planItemId = item["id"] instanceof String ? item["id"] as String : null;
@@ -110,6 +113,11 @@ class PlannedExercise {
             for (var i = 0; i < sets.size(); i++) {
                 sets[i].reps = holdSeconds;   // hs is the truth for a new watch; the reps are only its copy
             }
+        }
+        supersetGroup = null;
+        var group = item["sg"];
+        if (group instanceof Number && (group as Number) >= 1 && (group as Number) <= 20) {
+            supersetGroup = group as Number;
         }
         goalTarget = null;
         goalInReps = false;
@@ -216,7 +224,7 @@ class TrainingPlan {
     function swap(index as Number, catIdx as Number) as Void {
         var old = exercises[index];
         var range = old.repMin != null && old.repMax != null ? [old.repMin, old.repMax] : null;
-        var slot = slotFrom(catIdx, { "id" => old.planItemId, "r" => old.restSeconds, "rr" => range });
+        var slot = slotFrom(catIdx, { "id" => old.planItemId, "r" => old.restSeconds, "rr" => range, "sg" => old.supersetGroup });
         slot.options = old.options;
         exercises[index] = slot;
     }
