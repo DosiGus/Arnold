@@ -2,6 +2,10 @@ import type { RunType } from "../../shared/run-contract.js";
 import { addDays, compareDate } from "../period.js";
 import { LEG_MUSCLES as PLANNER_LEG_MUSCLES } from "../planner/constants.js";
 import { traitsOf } from "../planner/exercise-traits.js";
+import {
+  HIGH_DAMAGE_HEAVY_RIR_MAX,
+  LIGHT_LEG_RIR_MIN,
+} from "../planner/constants.js";
 import { legLoadOfDay } from "../planner/leg-load.js";
 import { countsAsHard } from "../planner/run-classes.js";
 import type { CountedItem } from "../planner/types.js";
@@ -131,8 +135,9 @@ const primaryOf = (exercise: StrengthDataInput["exercises"][number]) => [
  * entry per calendar day (`workout_date_local`). The leg load of a day is the
  * planner's (`legLoadOfDay`, F27): whole working sets with a leg muscle in the
  * primary muscles (deadlift counts, calves never), at the lowest logged RIR
- * of an exercise. A day with an unknown exercise, set count or RIR is
- * unknown (`heavy_legs: null`, unknown is not 0). Warm-up sets do not count.
+ * of an exercise. A day with an unknown exercise or set count is unknown
+ * (`heavy_legs: null`, unknown is not 0); a missing RIR alone is not, for 1 to
+ * 5 leg sets (OR-34). Warm-up sets do not count.
  */
 export function strengthDays(data: StrengthDataInput): StrengthDay[] {
   const exercises = new Map(data.exercises.map((e) => [e.exercise_id, e]));
@@ -217,14 +222,45 @@ export function strengthDays(data: StrengthDataInput): StrengthDay[] {
           load.reasons.some((reason) =>
             ["leg_sets_ge_6", "plyo_low_gt_40", "plyo_high"].includes(reason),
           ));
+      // OR-34: in the history a missing RIR alone does not make a day with
+      // 1 to 5 leg sets unknown (most users log no RIR). No RIR is invented:
+      // the day is light when the planner's only reasons for "unknown" are
+      // the missing RIR and no logged RIR is low. A logged low RIR stays
+      // heavy, unknown sets or exercises stay unknown (R-F27-05).
+      const onlyRirMissing =
+        load.unknown &&
+        load.leg_sets !== null &&
+        load.leg_sets >= 1 &&
+        load.leg_sets < HEAVY_LEG_MIN_WORKING_SETS &&
+        !load.reasons.some(
+          (reason) => reason !== "unknown_rir" && reason !== "high_damage_rir",
+        );
+      const loggedLowRir = [...groups].some(([id, group]) => {
+        const logged = group.rirs.filter((rir): rir is number => rir !== null);
+        if (logged.length === 0) return false;
+        const lowest = Math.min(...logged);
+        const highDamage = traits(id).leg_damage === "high";
+        const legWork =
+          highDamage ||
+          muscles(id).primary.some((m) =>
+            (PLANNER_LEG_MUSCLES as readonly string[]).includes(m),
+          );
+        return (
+          legWork &&
+          (lowest < LIGHT_LEG_RIR_MIN ||
+            (highDamage && lowest <= HIGH_DAMAGE_HEAVY_RIR_MAX))
+        );
+      });
       return {
         date,
         leg_sets: load.leg_sets,
         heavy_legs: decidedHeavy
           ? true
-          : load.unknown
-            ? null
-            : load.level === "heavy",
+          : onlyRirMissing
+            ? loggedLowRir
+            : load.unknown
+              ? null
+              : load.level === "heavy",
         planned: false,
       };
     });
