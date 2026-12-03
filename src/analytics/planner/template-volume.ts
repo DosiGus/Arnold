@@ -645,6 +645,13 @@ export interface FitInput {
 }
 
 const ROLE_ORDER = { main: 0, secondary: 1, accessory: 2 } as const;
+const compareKey = (a: readonly number[], b: readonly number[]): number => {
+  for (let i = 0; i < a.length; i += 1) {
+    const d = (a[i] ?? 0) - (b[i] ?? 0);
+    if (d !== 0) return d;
+  }
+  return 0;
+};
 /** Lowest sets of a slot when the fit lowers it: main keeps its minimum, others 2 (R-F26-02). */
 const fitFloor = (s: FitSlot): number =>
   s.role === "main" ? s.sets_min : Math.min(s.sets_min, 2);
@@ -668,34 +675,80 @@ export function fitWeekSets(input: FitInput): Record<string, number> {
     ROLE_ORDER[a.role] - ROLE_ORDER[b.role] ||
     input.slots.indexOf(a) - input.slots.indexOf(b);
 
-  // Legs: day by day (G-2).
+  // Legs: day by day (G-2). Main and secondary leg slots always stay
+  // (R-F26-09: slots 1–3 filled); accessories join and sets rise one step at
+  // a time. With split legs each step goes where the two chains come closest
+  // to their weekly targets (B24: 9 + 9), so the chains add up over the week.
+  const chainTargets =
+    input.targets.legs_front !== undefined &&
+    input.targets.legs_back !== undefined
+      ? {
+          front: input.targets.legs_front,
+          back: input.targets.legs_back,
+        }
+      : null;
+  let chainFront = 0;
+  let chainBack = 0;
+  let legsSoFar = 0;
   input.day_leg_sets.forEach((target, session) => {
     if (target === null) return;
     const legs = input.slots
       .filter((s) => s.session === session && s.leg)
       .sort(order);
     let left = target;
-    const taken: FitSlot[] = [];
+    const taken = new Set<FitSlot>();
     for (const s of legs) {
-      const floor = fitFloor(s);
-      if (s.role === "main" || floor <= left) {
-        taken.push(s);
-        sets[s.slot_id] = floor;
-        left -= floor;
-      } else sets[s.slot_id] = 0;
-    }
-    let moved = true;
-    while (left > 0 && moved) {
-      moved = false;
-      for (const s of taken) {
-        if (left <= 0) break;
-        if (sets[s.slot_id]! < s.sets_max) {
-          sets[s.slot_id]! += 1;
-          left -= 1;
-          moved = true;
-        }
+      if (s.role === "accessory") {
+        sets[s.slot_id] = 0;
+        continue;
       }
+      taken.add(s);
+      sets[s.slot_id] = fitFloor(s);
+      left -= fitFloor(s);
     }
+    const dayChain = (key: "legs_front" | "legs_back") =>
+      legs.reduce(
+        (sum, s) => sum + (s.credits[key] ?? 0) * (sets[s.slot_id] ?? 0),
+        0,
+      );
+    legsSoFar += target;
+    const share =
+      chainTargets && chainTargets.front + chainTargets.back > 0
+        ? chainTargets.front / (chainTargets.front + chainTargets.back)
+        : null;
+    const wantFront =
+      share === null ? 0 : roundHalfUp(share * legsSoFar) - chainFront;
+    const wantBack = share === null ? 0 : target - wantFront;
+    const error = (s: FitSlot | null, add: number): number => {
+      if (share === null) return 0;
+      const f = dayChain("legs_front") + (s?.credits.legs_front ?? 0) * add;
+      const b = dayChain("legs_back") + (s?.credits.legs_back ?? 0) * add;
+      return Math.abs(f - wantFront) + Math.abs(b - wantBack);
+    };
+    for (;;) {
+      let best: { s: FitSlot; add: number; key: number[] } | null = null;
+      for (const s of legs) {
+        const n = sets[s.slot_id] ?? 0;
+        const add = taken.has(s) ? 1 : fitFloor(s);
+        if (add > left || (taken.has(s) && n >= s.sets_max)) continue;
+        // Closest chains first; then a new slot (accessory in table
+        // order) before more sets; more sets go to the slot with fewest.
+        const key = [
+          error(s, add),
+          taken.has(s) ? 1 : 0,
+          taken.has(s) ? n : 0,
+          ROLE_ORDER[s.role],
+          input.slots.indexOf(s),
+        ];
+        if (!best || compareKey(key, best.key) < 0) best = { s, add, key };
+      }
+      if (!best) break;
+      taken.add(best.s);
+      sets[best.s.slot_id] = (sets[best.s.slot_id] ?? 0) + best.add;
+      left -= best.add;
+    }
+    chainFront += dayChain("legs_front");
+    chainBack += dayChain("legs_back");
   });
 
   // Upper groups: never below T, focus slots untouched.
@@ -751,11 +804,17 @@ export function fitWeekSets(input: FitInput): Record<string, number> {
     const legSlots = input.slots
       .filter((s) => s.leg && (s.credits[g] ?? 0) >= 1)
       .sort((a, b) => -order(a, b));
-    while (total(g) > WEEKLY_SETS_HARD_CAP_NO_WISH) {
-      const s = legSlots.find((x) => (sets[x.slot_id] ?? 0) > fitFloor(x));
-      if (!s) break;
-      sets[s.slot_id]! -= 1;
-    }
+    // Last resort: a main lift down to two sets (R-F23-03: 2–4 working sets).
+    const capFloor = (x: FitSlot, deep: boolean) =>
+      deep ? Math.min(fitFloor(x), 2) : fitFloor(x);
+    for (const deep of [false, true])
+      while (total(g) > WEEKLY_SETS_HARD_CAP_NO_WISH) {
+        const s = legSlots.find(
+          (x) => (sets[x.slot_id] ?? 0) > capFloor(x, deep),
+        );
+        if (!s) break;
+        sets[s.slot_id]! -= 1;
+      }
   }
   for (const g of upper) {
     // U-b-8: never above 20 weekly sets without a wish, focus included.

@@ -118,21 +118,17 @@ describe("carrying-capacity matrix", () => {
     expect(ROWS).toHaveLength(7 * 3 * 3 * 4);
   });
 
-  // Known, to Fable (E5 W2-6, OR-40): with both modules and 2 to 3 days the volume cannot reach
-  // the minimum, so 35.6 % of this matrix (not 10 %) carry strength_sets_below_minimum.
-  test.fails(
-    "strength_sets_below_minimum in at most 10 % of the usual profiles (known)",
-    () => {
-      const usual = ROWS.filter(
-        (r) =>
-          r.status === "ok" && r.days >= 2 && r.days <= 6 && r.minutes >= 45,
-      );
-      const below = usual.filter((r) =>
-        BELOW.some((code) => r.codes.includes(code)),
-      );
-      expect(below.length / usual.length).toBeLessThanOrEqual(0.1);
-    },
-  );
+  // W2-09a (A-09; was test.fails 5, 35.6 %): slot sets from T, the count by
+  // fractional sets of the representative and the restored weekly patterns.
+  test("strength_sets_below_minimum in at most 10 % of the usual profiles (W2-09a)", () => {
+    const usual = ROWS.filter(
+      (r) => r.status === "ok" && r.days >= 2 && r.days <= 6 && r.minutes >= 45,
+    );
+    const below = usual.filter((r) =>
+      BELOW.some((code) => r.codes.includes(code)),
+    );
+    expect(below.length / usual.length).toBeLessThanOrEqual(0.1);
+  });
 
   test("every combination ends in a defined state, never an exception; one day and seven days are the edges", () => {
     for (const r of ROWS)

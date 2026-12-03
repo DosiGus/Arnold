@@ -66,7 +66,8 @@ export type FeasibilityCode =
   | "race_half_few_runs" // R-F5-06
   | "race_half_short_prep" // R-F5-06
   | "race_half_small_base" // R-F5-06
-  | "long_run_above_max"; // R-F5-07
+  | "long_run_above_max" // R-F5-07
+  | "session_time_tight"; // E6 2.13 Zeit Schritt 4: a session between 1.20 and 1.35 of its budget (VA-4, OR-52)
 
 /** Reason of a leg load class (F27, R-F27-02 to R-F27-05). */
 export type LegLoadReason =
@@ -218,6 +219,8 @@ export interface PlannerProfile {
   split: "auto" | "full_body" | "upper_lower" | "push_pull_legs" | "body_part";
   /** Schwerpunktgruppen (Namen aus MUSCLE_GROUPS), höchstens 3. */
   focus_muscle_groups: string[];
+  /** E5 B09b: gewünschte Krafttage; null/fehlt = kein Wunsch (VA-4, OR-52). */
+  strength_days_wish?: number | null;
   preferred_exercise_ids: string[];
   /** Im Plan hart verboten (avoided_exercise). */
   avoided_exercise_ids: string[];
@@ -431,7 +434,10 @@ export type PlannerNoticeCode =
   | "unit_dropped_for_spacing"
   | "focus_bonus_halved" // R-F20-02: more than two focus groups (OR-33)
   | "run_walk_capped" // R-F96-02: more than RUN_WALK_SESSIONS_PER_WEEK (OR-37)
-  | "runs_over_week_limit"; // F46, U-a-42: minimum durations exceed the week limit (OR-37)
+  | "runs_over_week_limit" // F46, U-a-42: minimum durations exceed the week limit (OR-37)
+  | "runner_strength_dropped_time" // R-F9-03: runner_strength falls away for time (VA-4, OR-52)
+  | "days_capped_fixed_weekdays" // fixed weekdays cut the training days (VA-4, OR-52)
+  | "combine_run_moved_short_session"; // K3 (OR-51): combine below 40 min, the run moves to a free day (VA-4, OR-52)
 
 /** Ergebnis von planTemplate: stabil, mit dem Plan gespeichert (D-004, R-F13-01). */
 export interface WeekTemplate {

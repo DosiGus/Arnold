@@ -234,8 +234,9 @@ interface Scored {
  * Up to eight candidates, best first. Order: preferred exercises, then
  * (for runner and accessory slots) an unused runner type this week, then
  * no medium load in a protected area, then exercises that train their
- * pattern (`trainsItsPattern`, W2-09a), then compound before isolation on
- * main and secondary slots, external load before bodyweight there, lower `leg_damage` on
+ * pattern (`trainsItsPattern`, W2-09a), then the slot's first pattern
+ * before its fallback, then compound before isolation on main and
+ * secondary slots, external load before bodyweight and bands there, lower `leg_damage` on
  * light slots; ties by `exercise_id` ascending (Festlegungen zu 4.3 Nr. 4).
  */
 export function candidatesFor(
@@ -297,9 +298,18 @@ export function rankedCandidates(
     );
     for (const a of mediumAreas) why.push(`protect_area_medium:${a}`);
     if (light) why.push(`leg_damage:${traits.leg_damage}`);
-    // Main and secondary: external load before bodyweight (F32 rank 5 sense).
+    // Main and secondary: external load before bodyweight and bands (F32
+    // rank 5 sense; A-11: no band press as the gym's bench press).
     const bodyweightLift =
-      slot.role !== "accessory" && exercise.needs.length === 0;
+      slot.role !== "accessory" &&
+      exercise.needs.every((n) => n === "resistance_bands");
+    // "/" in the slot table (two patterns): the first is the slot's own, the
+    // other the fallback (upper slot 4 = the other plane, R-F26-05). Runner
+    // slots and "any leg pattern" slots take every pattern alike.
+    const patternRank =
+      slot.runner_slot_type !== null || slot.filter.patterns.length !== 2
+        ? 0
+        : Math.max(0, slot.filter.patterns.indexOf(traits.pattern));
     scored.push({
       exercise,
       traits,
@@ -310,6 +320,7 @@ export function rankedCandidates(
         freshRunner ? 0 : 1,
         mediumAreas.length,
         trainsItsPattern(exercise, traits) ? 0 : 1,
+        patternRank,
         slot.role !== "accessory" && !traits.compound ? 1 : 0,
         bodyweightLift ? 1 : 0,
         light ? DAMAGE_RANK[traits.leg_damage] : 0,

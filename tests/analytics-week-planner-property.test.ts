@@ -362,29 +362,24 @@ describe("P11 to P14 leg load and sets", () => {
       for (const d of c.t.days) {
         if (d.leg_load === "none") expect(d.leg_sets, c.where).toBe(0);
         if (d.leg_load === "light") {
-          expect(d.leg_sets, c.where).toBeGreaterThanOrEqual(0); // known: a light day can carry 0 leg sets (stream free case 3)
+          expect(d.leg_sets, c.where).toBeGreaterThanOrEqual(1); // W2-09a: F27 light = 1 to 5 (was known: 0, stream free case 3)
           expect(d.leg_sets, c.where).toBeLessThanOrEqual(5);
         }
       }
   });
 
-  // Known, to Fable (OR-40, VA-4): the leg sets of a day come from the volume
-  // distribution, the sets of its slots from the slot table; the two differ by
-  // 1 to 3 sets, and a light day can carry 6 or more leg sets in its slots
-  // (stream free, case 34: lower_light with 3 + 3 + 2). Recomputed from the
-  // slots, the stated leg_load is then no upper bound (E5 P11).
-  test.fails(
-    "P11 strict: leg_load is an upper bound of the load recomputed from the slots (known, OR-40)",
-    () => {
-      for (const c of OK)
-        for (const s of c.t.sessions) {
-          const { level } = legLoadFromSlots(c.t, s.session_key);
-          expect(legRank(s.leg_load), c.where).toBeGreaterThanOrEqual(
-            legRank(level),
-          );
-        }
-    },
-  );
+  // W2-09a (A-01, A-02, A-05, A-06; was test.fails 1): the slots carry the leg
+  // sets of their day and the RIR of a light day, so leg_load bounds the load
+  // recomputed from the slots (E5 P11).
+  test("P11 strict: leg_load is an upper bound of the load recomputed from the slots (W2-09a)", () => {
+    for (const c of OK)
+      for (const s of c.t.sessions) {
+        const { level } = legLoadFromSlots(c.t, s.session_key);
+        expect(legRank(s.leg_load), c.where).toBeGreaterThanOrEqual(
+          legRank(level),
+        );
+      }
+  });
 
   test("P12 calves never count as leg sets: ten extra calf sets leave a K-0 day K-0", () => {
     const calf = CATALOG.find(
@@ -486,10 +481,9 @@ describe("P15 to P19 time, runs, placement", () => {
     }
   });
 
-  // Known, to Fable: strength sessions can exceed 1.2 times the budget (stream free case 161:
-  // 35 min planned for a 24 min budget) and, with run_placement combine at 30 minutes, the
-  // strength budget is 30 - 20 - 5 = 5 minutes while 44 are planned (E5 P15, F63).
-  test.fails("P15 sessions stay within 1.2 times the budget (known)", () => {
+  // W2-09a (A-03, A-04; was test.fails 3): one time budget, step 5 of the time
+  // chain, budget <= 0 does not fit (E5 P15, F63).
+  test("P15 sessions stay within 1.2 times the budget (W2-09a)", () => {
     for (const c of OK)
       for (const s of c.t.sessions.filter(
         (x) => !x.supplementary && x.combine_run_min === null,
@@ -500,20 +494,17 @@ describe("P15 to P19 time, runs, placement", () => {
           );
   });
 
-  // Known, to Fable: with run_placement combine and 30 minutes the strength budget is
-  // 30 - 20 - 5 = 5 minutes, but the session is planned with 44 (E5 P15, F63).
-  test.fails(
-    "P15 combine hosts also stay within 1.2 times the budget (known; stream free case 38)",
-    () => {
-      for (const c of OK)
-        for (const s of c.t.sessions.filter(
-          (x) => x.combine_run_min !== null && x.planned_min !== null,
-        ))
-          expect(s.planned_min!, c.where).toBeLessThanOrEqual(
-            c.profile.session_minutes * 1.2 + 5,
-          );
-    },
-  );
+  // W2-09a (A-03, K3; was test.fails 3): the run counts once, and below 40 min
+  // combine has no combined run (E5 P15, F63, OR-51).
+  test("P15 combine hosts also stay within 1.2 times the budget (W2-09a; stream free case 38)", () => {
+    for (const c of OK)
+      for (const s of c.t.sessions.filter(
+        (x) => x.combine_run_min !== null && x.planned_min !== null,
+      ))
+        expect(s.planned_min!, c.where).toBeLessThanOrEqual(
+          c.profile.session_minutes * 1.2 + 5,
+        );
+  });
 
   test("P16 a single run never beyond the growth cap of the longest recent run", () => {
     for (const c of OK) {
@@ -602,13 +593,10 @@ describe("P20 to P23 slots, catalog, beginners, fat loss", () => {
       for (const s of c.t.sessions.filter(
         (x) => x.template !== "runner_strength",
       )) {
-        if (s.slots.length === 0) continue; // known, to Fable: a session can end without slots (stream free case 186)
-
-        // known: the first slot can be optional (stream free case 868)
-        expect(
-          s.slots.some((x) => x.required) || s.slots.length > 0,
-          c.where,
-        ).toBe(true);
+        // W2-09a (A-03, A-07; was known: stream free cases 186, 868): never
+        // a session without slots, and its first slot is required.
+        expect(s.slots.length, c.where).toBeGreaterThan(0);
+        expect(s.slots[0]!.required, c.where).toBe(true);
       }
   });
 
@@ -766,9 +754,27 @@ describe("planWeek, 200 cases with random state (P25 to P27, P34)", () => {
     }
   });
 
-  // Known, to Fable (OR-40): see P11; the sum of the leg slots differs from leg_sets_week by 1 to 3.
+  // W2-09a (A-01, A-02; was test.fails 1): in a week without modifiers the
+  // leg sets of the slots add up to leg_sets_week.
+  test("the leg sets of the slots add up to leg_sets_week in a plain week (W2-09a)", () => {
+    let seen = 0;
+    for (const x of WEEKS) {
+      if (x.w.leg_sets_week === null || x.w.modifiers.length > 0) continue;
+      seen += 1;
+      const sum = x.w.days.reduce(
+        (a, d) => a + legSetsOfPlannedDay(x.c.t, d),
+        0,
+      );
+      expect(sum, x.where).toBe(x.w.leg_sets_week);
+      expect(x.w.leg_sets_week, x.where).toBe(x.c.t.leg_sets_per_week);
+    }
+    expect(seen).toBeGreaterThan(20);
+  });
+
+  // Known, for W2-09b (B-12): partial week, re-entry, deload and ramp change
+  // the sets in week.ts, but leg_sets_week is not recounted from the slots.
   test.fails(
-    "open check: the leg sets of the slots add up to leg_sets_week (known)",
+    "open check: the leg sets of the slots add up to leg_sets_week (known, W2-09b B-12)",
     () => {
       for (const x of WEEKS) {
         if (x.w.leg_sets_week === null) continue;
