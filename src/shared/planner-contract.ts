@@ -203,6 +203,8 @@ export const PlannerNoticeCodeSchema = z.enum([
   "downgraded_for_spacing",
   "unit_dropped_for_spacing",
   "focus_bonus_halved",
+  "run_walk_capped",
+  "runs_over_week_limit",
 ]);
 export const PlanRuleCodeSchema = z.enum(PLAN_RULE_CODES);
 export const OverrideErrorCodeSchema = z.enum([

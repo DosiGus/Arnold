@@ -429,7 +429,9 @@ export type PlannerNoticeCode =
   | "run_dropped_no_light_day"
   | "downgraded_for_spacing"
   | "unit_dropped_for_spacing"
-  | "focus_bonus_halved"; // R-F20-02: more than two focus groups (OR-33)
+  | "focus_bonus_halved" // R-F20-02: more than two focus groups (OR-33)
+  | "run_walk_capped" // R-F96-02: more than RUN_WALK_SESSIONS_PER_WEEK (OR-37)
+  | "runs_over_week_limit"; // F46, U-a-42: minimum durations exceed the week limit (OR-37)
 
 /** Ergebnis von planTemplate: stabil, mit dem Plan gespeichert (D-004, R-F13-01). */
 export interface WeekTemplate {
