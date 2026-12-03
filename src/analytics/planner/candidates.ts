@@ -87,8 +87,7 @@ export function equipmentOk(
   profile: PlannerProfile,
 ): boolean {
   const resolved: Place =
-    place ??
-    (profile.environment === "mixed" ? "home" : profile.environment);
+    place ?? (profile.environment === "mixed" ? "home" : profile.environment);
   if (resolved === "gym") return true;
   const have = new Set<string>(profile.equipment);
   if (resolved === "outdoor") for (const n of OUTDOOR_BASE) have.add(n);
@@ -97,8 +96,9 @@ export function equipmentOk(
 
 /** Areas the user protects now (fixed and temporary, R-F72-08). */
 export function protectedAreasOf(profile: PlannerProfile): BodyArea[] {
-  return [...new Set([...profile.protect_areas, ...profile.protect_areas_temp])]
-    .sort();
+  return [
+    ...new Set([...profile.protect_areas, ...profile.protect_areas_temp]),
+  ].sort();
 }
 
 const levelRank = (level: string | null): number =>
@@ -111,7 +111,8 @@ export function fitsSlot(
   traits: ExerciseTraits,
 ): boolean {
   const f = slot.filter;
-  if (exercise.status !== "active" || exercise.kind !== "strength") return false;
+  if (exercise.status !== "active" || exercise.kind !== "strength")
+    return false;
   if (!f.patterns.includes(traits.pattern)) return false;
   if (f.main_ok === true && !traits.main_ok) return false;
   if (f.measure !== null && traits.measure !== f.measure) return false;
@@ -144,7 +145,11 @@ export function fitsSlot(
     !exercise.needs.includes("machine")
   )
     return false;
-  if (f.squat_unilateral_only && traits.pattern === "squat" && !traits.unilateral)
+  if (
+    f.squat_unilateral_only &&
+    traits.pattern === "squat" &&
+    !traits.unilateral
+  )
     return false;
   if (DAMAGE_RANK[traits.leg_damage] > DAMAGE_RANK[slot.leg_damage_max])
     return false;
@@ -200,7 +205,7 @@ interface Scored {
  * Up to eight candidates, best first. Order: preferred exercises, then
  * (for runner and accessory slots) an unused runner type this week, then
  * no medium load in a protected area, then compound before isolation on
- * main and secondary slots, the user's own level, lower `leg_damage` on
+ * main and secondary slots, external load before bodyweight there, lower `leg_damage` on
  * light slots; ties by `exercise_id` ascending (Festlegungen zu 4.3 Nr. 4).
  */
 export function candidatesFor(
@@ -241,7 +246,6 @@ export function rankedCandidates(
   const preferredIds = new Set(profile.preferred_exercise_ids);
   const used = new Set<number>(usedRunnerTypesThisWeek);
   const light = slot.leg_damage_max !== "high";
-  const userLevel = slot.filter.level_max;
   const scored: Scored[] = [];
   for (const exercise of catalog) {
     const traits = traitsOf(exercise);
@@ -263,10 +267,9 @@ export function rankedCandidates(
     );
     for (const a of mediumAreas) why.push(`protect_area_medium:${a}`);
     if (light) why.push(`leg_damage:${traits.leg_damage}`);
-    const levelGap =
-      userLevel === null
-        ? 0
-        : Math.abs(LEVEL_RANK[userLevel] - levelRank(exercise.level));
+    // Main and secondary: external load before bodyweight (F32 rank 5 sense).
+    const bodyweightLift =
+      slot.role !== "accessory" && exercise.needs.length === 0;
     scored.push({
       exercise,
       traits,
@@ -277,7 +280,7 @@ export function rankedCandidates(
         freshRunner ? 0 : 1,
         mediumAreas.length,
         slot.role !== "accessory" && !traits.compound ? 1 : 0,
-        levelGap,
+        bodyweightLift ? 1 : 0,
         light ? DAMAGE_RANK[traits.leg_damage] : 0,
       ],
     });
