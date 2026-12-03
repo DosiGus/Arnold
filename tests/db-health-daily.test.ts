@@ -9,6 +9,7 @@ import { readFile } from "node:fs/promises";
 import pg from "pg";
 import { afterAll, describe, expect, inject, it } from "vitest";
 import { migrate } from "../src/server/db/migrate";
+import { rollbackTo, versionsFrom } from "./fixtures/migrations";
 import { opensOverview } from "../src/server/http";
 import { DailyHealthSync, readDailyHealth } from "../src/server/health/sync";
 import {
@@ -207,25 +208,14 @@ describe("rollback script 005 → 4 → 5", () => {
         )
       ).rows.map((r) => r.table_name as string);
     try {
-      expect(await migrate(url.toString())).toEqual([
-        1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
-      ]);
+      expect(await migrate(url.toString())).toEqual(versionsFrom(1));
       expect(await tables()).toEqual([
         "health_daily",
         "health_daily_raw",
         "health_daily_sync",
       ]);
       // 006 to 008 sit on top of 005 and are undone first (db/rollback).
-      await exec(await readFile("db/rollback/015_down.sql", "utf8"));
-      await exec(await readFile("db/rollback/014_down.sql", "utf8"));
-      await exec(await readFile("db/rollback/013_down.sql", "utf8"));
-      await exec(await readFile("db/rollback/012_down.sql", "utf8"));
-      await exec(await readFile("db/rollback/011_down.sql", "utf8"));
-      await exec(await readFile("db/rollback/010_down.sql", "utf8"));
-      await exec(await readFile("db/rollback/009_down.sql", "utf8"));
-      await exec(await readFile("db/rollback/008_down.sql", "utf8"));
-      await exec(await readFile("db/rollback/007_down.sql", "utf8"));
-      await exec(await readFile("db/rollback/006_down.sql", "utf8"));
+      await rollbackTo(url.toString(), 5);
       const script = await readFile("db/rollback/005_down.sql", "utf8");
       await exec(script);
       expect(
@@ -244,9 +234,7 @@ describe("rollback script 005 → 4 → 5", () => {
         ).rows[0].n,
       ).toBe(0);
       await expect(exec(script)).rejects.toThrow(/not applied/);
-      expect(await migrate(url.toString())).toEqual([
-        5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
-      ]);
+      expect(await migrate(url.toString())).toEqual(versionsFrom(5));
       expect(await tables()).toEqual([
         "health_daily",
         "health_daily_raw",

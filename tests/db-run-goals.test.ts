@@ -13,6 +13,7 @@ import { afterAll, describe, expect, inject, it } from "vitest";
 import { buildHomeAnalytics } from "../src/analytics";
 import { storeSource } from "../src/server/arnold-source";
 import { migrate } from "../src/server/db/migrate";
+import { rollbackTo, versionsFrom } from "./fixtures/migrations";
 import { commitWrite } from "../src/server/plan/commit";
 import {
   fingerprint,
@@ -263,9 +264,7 @@ describe("rollback script 012 → 11 → 12", () => {
         )
       ).rows.map((r) => r.column_name as string);
     try {
-      expect(await migrate(url.toString())).toEqual([
-        1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
-      ]);
+      expect(await migrate(url.toString())).toEqual(versionsFrom(1));
       expect(await columns()).toContain("run_distance_m");
       const userId = `usr_${randomUUID()}`;
       await exec(
@@ -296,9 +295,7 @@ describe("rollback script 012 → 11 → 12", () => {
           ]),
         ],
       );
-      await exec(await readFile("db/rollback/015_down.sql", "utf8"));
-      await exec(await readFile("db/rollback/014_down.sql", "utf8"));
-      await exec(await readFile("db/rollback/013_down.sql", "utf8"));
+      await rollbackTo(url.toString(), 12);
       const script = await readFile("db/rollback/012_down.sql", "utf8");
       await exec(script);
       expect(await columns()).not.toContain("run_distance_m");
@@ -324,7 +321,7 @@ describe("rollback script 012 → 11 → 12", () => {
         ),
       ).rejects.toMatchObject({ code: "23514" });
       await expect(exec(script)).rejects.toThrow(/not applied/);
-      expect(await migrate(url.toString())).toEqual([12, 13, 14, 15]);
+      expect(await migrate(url.toString())).toEqual(versionsFrom(12));
       expect(await columns()).toContain("run_distance_m");
     } finally {
       await asOwner((c) => c.query(`drop database ${name} with (force)`));

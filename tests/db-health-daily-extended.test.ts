@@ -10,6 +10,7 @@ import { readFile } from "node:fs/promises";
 import pg from "pg";
 import { afterAll, describe, expect, inject, it } from "vitest";
 import { migrate } from "../src/server/db/migrate";
+import { rollbackTo, versionsFrom } from "./fixtures/migrations";
 import {
   DailyHealthSync,
   readDailyHealth,
@@ -661,9 +662,7 @@ describe("rollback script 008 → 7 → 8", () => {
         )
       ).rowCount === 1;
     try {
-      expect(await migrate(url.toString())).toEqual([
-        1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
-      ]);
+      expect(await migrate(url.toString())).toEqual(versionsFrom(1));
       expect(await hasTable("health_daily_raw")).toBe(true);
       expect(await hasColumn("health_daily", "steps")).toBe(true);
       expect(await hasColumn("health_daily_sync", "endpoint_outcomes")).toBe(
@@ -684,13 +683,7 @@ describe("rollback script 008 → 7 → 8", () => {
       );
 
       // 009 sits on top and has to go first.
-      await exec(await readFile("db/rollback/015_down.sql", "utf8"));
-      await exec(await readFile("db/rollback/014_down.sql", "utf8"));
-      await exec(await readFile("db/rollback/013_down.sql", "utf8"));
-      await exec(await readFile("db/rollback/012_down.sql", "utf8"));
-      await exec(await readFile("db/rollback/011_down.sql", "utf8"));
-      await exec(await readFile("db/rollback/010_down.sql", "utf8"));
-      await exec(await readFile("db/rollback/009_down.sql", "utf8"));
+      await rollbackTo(url.toString(), 8);
       const script = await readFile("db/rollback/008_down.sql", "utf8");
       await exec(script);
       expect(
@@ -718,9 +711,7 @@ describe("rollback script 008 → 7 → 8", () => {
         0,
       );
       await expect(exec(script)).rejects.toThrow(/not applied/);
-      expect(await migrate(url.toString())).toEqual([
-        8, 9, 10, 11, 12, 13, 14, 15,
-      ]);
+      expect(await migrate(url.toString())).toEqual(versionsFrom(8));
       expect(await hasTable("health_daily_raw")).toBe(true);
     } finally {
       await asOwner((c) => c.query(`drop database ${name} with (force)`));
