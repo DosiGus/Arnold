@@ -4,6 +4,7 @@
  */
 import { describe, expect, it } from "vitest";
 import {
+  CATALOG_4_NEW_IDS,
   CATALOG_VERSION,
   EQUIPMENT,
   FEATURED_EXERCISES,
@@ -13,6 +14,7 @@ import {
   STARTER_EXERCISES,
   exercisesFor,
 } from "../src/shared/exercise-starter-catalog";
+import { TABLE as START_LOADS } from "../src/analytics/start-load-table";
 import {
   catalogChanges,
   catalogRequestId,
@@ -60,6 +62,192 @@ const FIRST_CATALOG = [
   "glute-bridge",
   "crunch",
   "hanging-leg-raise",
+];
+
+/** The 182 ids of catalog 3: none may ever disappear or change place. */
+const CATALOG_3_IDS = [
+  "bench-press",
+  "incline-bench-press",
+  "decline-bench-press",
+  "close-grip-bench-press",
+  "floor-press",
+  "dumbbell-bench-press",
+  "incline-dumbbell-press",
+  "dumbbell-floor-press",
+  "dumbbell-fly",
+  "incline-dumbbell-fly",
+  "dumbbell-pullover",
+  "chest-press-machine",
+  "incline-chest-press-machine",
+  "smith-bench-press",
+  "pec-deck",
+  "cable-crossover",
+  "low-cable-crossover",
+  "push-up",
+  "incline-push-up",
+  "decline-push-up",
+  "close-grip-push-up",
+  "chest-dips",
+  "band-chest-press",
+  "pull-up",
+  "chin-up",
+  "weighted-pull-up",
+  "band-assisted-pull-up",
+  "inverted-row",
+  "lat-pulldown",
+  "close-grip-lat-pulldown",
+  "underhand-lat-pulldown",
+  "straight-arm-pulldown",
+  "barbell-row",
+  "reverse-grip-barbell-row",
+  "t-bar-row",
+  "one-arm-row",
+  "dumbbell-row",
+  "chest-supported-dumbbell-row",
+  "seated-cable-row",
+  "one-arm-cable-row",
+  "machine-row",
+  "machine-high-row",
+  "band-row",
+  "kettlebell-row",
+  "deadlift",
+  "sumo-deadlift",
+  "rack-pull",
+  "back-extension",
+  "good-morning",
+  "barbell-shrug",
+  "dumbbell-shrug",
+  "overhead-press",
+  "seated-barbell-press",
+  "push-press",
+  "dumbbell-shoulder-press",
+  "seated-dumbbell-press",
+  "arnold-press",
+  "one-arm-dumbbell-press",
+  "machine-shoulder-press",
+  "kettlebell-press",
+  "band-shoulder-press",
+  "lateral-raise",
+  "cable-lateral-raise",
+  "band-lateral-raise",
+  "front-raise",
+  "rear-delt-raise",
+  "reverse-fly-machine",
+  "cable-rear-delt-fly",
+  "face-pull",
+  "band-pull-apart",
+  "upright-row",
+  "dumbbell-upright-row",
+  "cable-external-rotation",
+  "band-external-rotation",
+  "handstand-push-up",
+  "barbell-curl",
+  "ez-bar-curl",
+  "preacher-curl",
+  "dumbbell-curl",
+  "hammer-curl",
+  "incline-dumbbell-curl",
+  "concentration-curl",
+  "cable-curl",
+  "cable-hammer-curl",
+  "machine-curl",
+  "reverse-curl",
+  "wrist-curl",
+  "triceps-pushdown",
+  "rope-pushdown",
+  "overhead-cable-extension",
+  "skull-crusher",
+  "dumbbell-triceps-extension",
+  "lying-dumbbell-triceps-extension",
+  "triceps-kickback",
+  "machine-triceps-extension",
+  "dips",
+  "bench-dips",
+  "dip-machine",
+  "squat",
+  "front-squat",
+  "box-squat",
+  "goblet-squat",
+  "dumbbell-squat",
+  "bodyweight-squat",
+  "smith-squat",
+  "hack-squat",
+  "leg-press",
+  "lunge",
+  "dumbbell-lunge",
+  "barbell-lunge",
+  "reverse-lunge",
+  "bulgarian-split-squat",
+  "step-up",
+  "pistol-squat",
+  "leg-extension",
+  "leg-curl",
+  "seated-leg-curl",
+  "nordic-curl",
+  "ball-leg-curl",
+  "calf-raise",
+  "standing-calf-raise-machine",
+  "seated-calf-raise",
+  "calf-press",
+  "adductor-machine",
+  "abductor-machine",
+  "romanian-deadlift",
+  "dumbbell-romanian-deadlift",
+  "single-leg-deadlift",
+  "hip-thrust",
+  "barbell-glute-bridge",
+  "glute-bridge",
+  "single-leg-glute-bridge",
+  "cable-pull-through",
+  "cable-kickback",
+  "glute-kickback",
+  "monster-walk",
+  "kettlebell-swing",
+  "reverse-hyperextension",
+  "crunch",
+  "reverse-crunch",
+  "sit-up",
+  "cable-crunch",
+  "ab-crunch-machine",
+  "hanging-leg-raise",
+  "lying-leg-raise",
+  "knee-raise",
+  "ab-wheel",
+  "dead-bug",
+  "russian-twist",
+  "bicycle-crunch",
+  "cable-wood-chop",
+  "pallof-press",
+  "mountain-climber",
+  "dumbbell-side-bend",
+  "trap-bar-deadlift",
+  "kettlebell-goblet-squat",
+  "kettlebell-clean",
+  "kettlebell-snatch",
+  "kettlebell-thruster",
+  "turkish-get-up",
+  "power-clean",
+  "hang-clean",
+  "clean-and-press",
+  "power-snatch",
+  "clean-pull",
+  "jump-squat-weighted",
+  "dumbbell-clean",
+  "jump-squat",
+  "box-jump",
+  "lateral-box-jump",
+  "depth-jump",
+  "standing-long-jump",
+  "knee-tuck-jump",
+  "split-jump",
+  "lateral-bound",
+  "single-leg-hop",
+  "hurdle-hop",
+  "plyo-push-up",
+  "medicine-ball-slam",
+  "medicine-ball-chest-pass",
+  "medicine-ball-scoop-throw",
+  "medicine-ball-rotational-throw",
 ];
 
 describe("catalog data", () => {
@@ -129,6 +317,9 @@ describe("catalog data", () => {
       "Klimmzugstange und Zusatzgewicht": ["pull_up_bar"],
       "Klimmzugstange und Widerstandsband": ["pull_up_bar", "resistance_bands"],
       "Dip-Barren": ["dip_bars"],
+      "Dip-Barren und Widerstandsband": ["dip_bars", "resistance_bands"],
+      // Landmine: a bar in a corner, the rest is a plain barbell.
+      Landmine: ["barbell"],
       Hantelbank: ["bench"],
       Sprungbox: ["box"],
       // Gym-only gear without a `needs` value of its own.
@@ -206,6 +397,94 @@ describe("catalog data", () => {
     expect(exercisesFor("home", ["box"]).map((e) => e.exercise_id)).toContain(
       "box-jump",
     );
+  });
+});
+
+describe("catalog 4", () => {
+  const byId = new Map(STARTER_EXERCISES.map((e) => [e.exercise_id, e]));
+
+  it("has 320 active exercises: the 182 of before, in place, and 138 new", () => {
+    expect(CATALOG_VERSION).toBe(4);
+    expect(STARTER_EXERCISES).toHaveLength(320);
+    expect(STARTER_EXERCISES.slice(0, 182).map((e) => e.exercise_id)).toEqual(
+      CATALOG_3_IDS,
+    );
+    // The new ids are exactly the ones after them (checked against the
+    // `source: neu` rows of the feature table when the catalog was made).
+    expect(STARTER_EXERCISES.slice(182).map((e) => e.exercise_id)).toEqual([
+      ...CATALOG_4_NEW_IDS,
+    ]);
+    expect(CATALOG_4_NEW_IDS.size).toBe(138);
+  });
+
+  it("keeps the new ones out of the picker", () => {
+    for (const id of CATALOG_4_NEW_IDS)
+      expect(byId.get(id)?.featured, id).toBe(false);
+  });
+
+  it("parses every row as an exercise of an account", () => {
+    for (const e of STARTER_EXERCISES) {
+      const parsed = ArnoldExerciseSchema.safeParse(catalogRow(e, STAMP));
+      expect(parsed.success, e.exercise_id).toBe(true);
+    }
+  });
+
+  it("names the new muscles and families", () => {
+    expect(MUSCLES).toContain("tibialis");
+    expect(MUSCLES).toContain("hip_flexors");
+    expect(MUSCLE_GROUP_OF.tibialis).toBe("legs");
+    expect(MUSCLE_GROUP_OF.hip_flexors).toBe("core");
+    const families = new Set(STARTER_EXERCISES.map((e) => e.family_key));
+    expect(families).toContain("carry");
+    expect(families).toContain("hold");
+  });
+
+  it("gives five old exercises hip flexors as a secondary muscle, and changes nothing else of them", () => {
+    const five = [
+      "hanging-leg-raise",
+      "lying-leg-raise",
+      "knee-raise",
+      "reverse-crunch",
+      "mountain-climber",
+    ];
+    for (const id of five)
+      expect(byId.get(id)?.secondary_muscles, id).toContain("hip_flexors");
+    expect(
+      STARTER_EXERCISES.slice(0, 182)
+        .filter((e) =>
+          [...e.primary_muscles, ...e.secondary_muscles].includes(
+            "hip_flexors",
+          ),
+        )
+        .map((e) => e.exercise_id)
+        .sort(),
+    ).toEqual([...five].sort());
+  });
+
+  it("asks for a plain barbell for the landmine, and files the reverse plank under the glutes", () => {
+    for (const id of [
+      "landmine-squat",
+      "landmine-rotation",
+      "landmine-press",
+      "meadows-row",
+    ])
+      expect(byId.get(id)?.needs, id).toEqual(["barbell"]);
+    expect(byId.get("band-assisted-dip")?.needs).toEqual([
+      "dip_bars",
+      "resistance_bands",
+    ]);
+    expect(byId.get("reverse-plank")?.muscle_group).toBe("glutes");
+  });
+
+  it("has a start weight for every new exercise with external load", () => {
+    const external = new Set(["total", "per_implement", "machine_display"]);
+    const loaded = [...CATALOG_4_NEW_IDS].filter((id) =>
+      external.has(byId.get(id)!.load_basis),
+    );
+    expect(loaded).toHaveLength(57);
+    for (const id of loaded) expect(START_LOADS, id).toHaveProperty(id);
+    // Assistance and bodyweight work have none: unknown is not 0.
+    expect(START_LOADS).not.toHaveProperty("band-assisted-dip");
   });
 });
 

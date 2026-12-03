@@ -10,6 +10,7 @@ import { createFixtureOnboarding } from "../src/server/onboarding/fixture";
 import { DUPLICATE_PROPOSAL_MS } from "../src/server/onboarding/service";
 import { planFixtureDataset } from "../src/server/plan/fixture";
 import {
+  CATALOG_4_NEW_IDS,
   exercisesFor,
   STARTER_EXERCISES,
 } from "../src/shared/exercise-starter-catalog";
@@ -108,7 +109,10 @@ describe("the brief only holds what the model chooses from", () => {
     expect(ids).not.toContain(avoided);
     expect(ids).not.toContain(needsMore);
     expect(ids).toContain(preferred);
-    expect(ids.length).toBe(possible.length - 1 + 1);
+    // Catalog 4 stays out of the brief unless preferred (W1-04).
+    expect(ids.length).toBe(
+      possible.filter((id) => !CATALOG_4_NEW_IDS.has(id)).length - 1 + 1,
+    );
     const entry = brief.exercise_catalog[0]!;
     expect(Object.keys(entry)).not.toContain("default_load_basis");
     expect(entry).toMatchObject({
@@ -121,10 +125,37 @@ describe("the brief only holds what the model chooses from", () => {
     );
   });
 
-  it("keeps the whole catalog for the user's own plan", async () => {
+  it("keeps the catalog of before catalog 4 for the user's own plan", async () => {
     const { service } = await setup(atHome, "own_plan");
     const brief = await service.getBrief({});
-    expect(brief.exercise_catalog.length).toBe(STARTER_EXERCISES.length);
+    expect(brief.exercise_catalog.length).toBe(
+      STARTER_EXERCISES.length - CATALOG_4_NEW_IDS.size,
+    );
+  });
+
+  it("offers an account without preferences exactly the 182 exercises of before catalog 4", async () => {
+    const before = STARTER_EXERCISES.slice(0, 182).map((e) => e.exercise_id);
+    // The 138 new ids are the rest of the list, and none of them is offered.
+    expect(
+      STARTER_EXERCISES.slice(182)
+        .map((e) => e.exercise_id)
+        .sort(),
+    ).toEqual([...CATALOG_4_NEW_IDS].sort());
+    const { service } = await setup(TRAINING);
+    const brief = await service.getBrief({});
+    expect(brief.exercise_catalog.map((e) => e.exercise_id)).toEqual(before);
+  });
+
+  it("offers a new exercise the user prefers", async () => {
+    const preferred = [...CATALOG_4_NEW_IDS][0]!;
+    const { service } = await setup({
+      ...TRAINING,
+      preferred_exercise_ids: [preferred],
+    });
+    const brief = await service.getBrief({});
+    const ids = brief.exercise_catalog.map((e) => e.exercise_id);
+    expect(ids).toContain(preferred);
+    expect(ids).toHaveLength(183);
   });
 
   it("still accepts any catalog exercise in a proposal", async () => {

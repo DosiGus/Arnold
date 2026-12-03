@@ -28,7 +28,8 @@ describe("similar exercises", () => {
   });
 
   it("offers the other rear shoulder exercises first for the face pull", () => {
-    expect(ids("face-pull").slice(0, 4).sort()).toEqual([
+    expect(ids("face-pull").slice(0, 5).sort()).toEqual([
+      "band-face-pull",
       "band-pull-apart",
       "cable-rear-delt-fly",
       "rear-delt-raise",
