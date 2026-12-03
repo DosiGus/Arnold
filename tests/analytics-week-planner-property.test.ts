@@ -491,19 +491,21 @@ describe("P15 to P19 time, runs, placement", () => {
   // W2-09b (OR-53 Nr. 4): no "+5" slack. E6 2.13 Zeit: the planner stays
   // at r ≤ 1.20, between 1.20 and 1.35 only with feasibility tight
   // (session_time_tight), never above 1.35 (time_budget_exceeded).
+  /** Test bounds of OR-54 Nr. 4 (open case at Kevin, no product constant). */
+  const SHORT_SESSION_MAX_MIN = 30;
+  const SHORT_SESSION_MAX_RATIO = 1.4;
   const withinTimeChain = (
     c: (typeof OK)[number],
     s: (typeof OK)[number]["t"]["sessions"][number],
   ) => {
     const r = s.planned_min! / c.profile.session_minutes;
-    // Known, open (OR-53 Nr. 4, to Kevin/W3): sessions of at most 30 min can
-    // end up to 5 min above 1.2 × budget (r up to 1.4 at 20 min) because the
-    // time shortening of template-slots stops before E6 2.13 Zeit Nr. 5. Only
-    // these keep the old slack; every longer session holds r ≤ 1.35.
-    if (c.profile.session_minutes <= 30)
-      expect(s.planned_min!, c.where).toBeLessThanOrEqual(
-        c.profile.session_minutes * TIME_PLANNER_MAX_FOR_MINIMUM + 5,
-      );
+    // W2-09c (OR-54 Nr. 4): sessions of at most 30 min hold r ≤ 1.4 (was
+    // 1.2 × budget + 5 min); every longer session holds r ≤ 1.35.
+    // OPEN for Kevin (not changed further): 20 min can reach r = 1.40 (28
+    // min), above the 1.35 of E6 2.13 Zeit, because the time shortening of
+    // template-slots stops before Zeit Nr. 5 for the minimum template.
+    if (c.profile.session_minutes <= SHORT_SESSION_MAX_MIN)
+      expect(r, c.where).toBeLessThanOrEqual(SHORT_SESSION_MAX_RATIO);
     else expect(r, c.where).toBeLessThanOrEqual(TIME_OVERRIDABLE_ABOVE);
     if (r > TIME_PLANNER_MAX_FOR_MINIMUM)
       expect(c.t.feasibility.level, c.where).not.toBe("ok");

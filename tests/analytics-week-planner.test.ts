@@ -361,11 +361,12 @@ describe("B01 to B37, one by one (E5 1.3)", () => {
     for (const s of t.sessions) expect(s.budget_min).toBeLessThanOrEqual(36);
   });
 
-  // Open for Kevin (W2-09b, OR-49): E5 B12 (derived) wants "Mo K-l, Do K-l";
-  // E6 2.13 Beinuntergrenze gives 6 leg sets and G-2 fills the heavy day to 6
-  // first, so Monday is K-h by F27 (6 leg sets). Both K-l would need 3 + 3,
-  // i.e. a change of G-2 for two strength days. Stays test.fails until Kevin
-  // decides (E5 G11 is a known gap).
+  // Open for Kevin (W2-09b, OR-49): E5 B12 (derived) wants "Mo K-l, Do K-l".
+  // Monday holds 3 + 2 = 5 leg sets (W2-09c, checked), Thursday 2, so by sets
+  // F27 would allow light on both days; Monday keeps the label heavy because the
+  // template's leg_load is the planned upper bound (OR-40), not the recount.
+  // Both K-l needs a decision on that label for two strength days. Stays
+  // test.fails until Kevin decides (E5 G11 is a known gap).
   test.fails("B12 both days K-l (E5 B12; known, OR-40)", () => {
     for (const s of tplOf("B12").sessions) expect(s.leg_load).not.toBe("heavy");
   });

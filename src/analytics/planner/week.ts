@@ -302,6 +302,8 @@ interface DayDraft {
 
 /** Float guard when comparing fractional set sums (multiples of 0.5); no training value. */
 const SUM_EPSILON = 1e-9;
+/** Half a set: a fractional sum at or above `T − 0.5` rounds half up to T (G-16). */
+const HALF_SET = 0.5;
 const isHardRun = (r: DayRun) => r.counts_as_hard && !r.is_race;
 const isLegSetPattern = (p: Pattern) => LEG_SET_PATTERNS.includes(p);
 
@@ -1156,51 +1158,65 @@ export function planWeek(
 
   // W2-09c (OR-54 Nr. 1): where the rule lowers a group's T (F71, B-16,
   // lighter week, taper), the slots meet it, scaled to the units the week
-  // keeps: after the even share the upper slot of the group with the most
-  // sets (the later one on a tie) gives one more set while the group stays
-  // at or above that value; never below 1 set, never a leg slot or a slot
-  // of another focus group.
+  // keeps. After the even share, set by set: above the value the upper slot
+  // of the group with the most sets gives one (ties: the day with more of the
+  // group), below it the slot with the fewest sets gets one back (never above
+  // the template). Never below 1 set, never a leg slot or a slot of another
+  // focus group; the ramp keeps its 2 sets per exercise (R-F24-01).
   const ruleTarget = (entry: { target: number }, g: VolumeGroup): number => {
     let t = lowered[g] ?? entry.target;
     if (strengthFactor < 1 && t > 0)
       t = Math.min(t, Math.max(1, roundHalfUp(entry.target * strengthFactor)));
     return t;
   };
-  if (counted)
+  const pickSlot = (g: VolumeGroup, down: boolean) => {
+    let best: { x: DayDraft; i: number; key: number[] } | null = null;
+    for (const x of live) {
+      if (x.session === null) continue;
+      x.session.slots.forEach((slot, i) => {
+        if (isLegSetPattern(slot.pattern) || slot.pattern === "plyo") return;
+        const n = x.slots[i]!.sets_target;
+        if (creditOf(slot, g) < 1) return;
+        if (down ? n <= 1 : n >= slot.sets_target) return;
+        if ([...focus].some((f) => f !== g && creditOf(slot, f) >= 1)) return;
+        const day = groupSum([x], g, "week");
+        const key = down ? [n, day] : [-n, -day];
+        if (
+          best === null ||
+          key[0]! > best.key[0]! ||
+          (key[0] === best.key[0] && key[1]! >= best.key[1]!)
+        )
+          best = { x, i, key };
+      });
+    }
+    return best as { x: DayDraft; i: number; key: number[] } | null;
+  };
+  if (counted && !ramp)
     for (const [g, e] of upperGroups) {
       const rule = ruleTarget(e, g);
       const all = groupSum(drafts, g, "planned");
       if (rule >= e.target || all <= 0) continue;
       const goal = (rule * groupSum(live, g, "kept")) / all;
-      for (;;) {
-        let best: { x: DayDraft; i: number; key: number[] } | null = null;
-        for (const x of live) {
-          if (x.session === null) continue;
-          x.session.slots.forEach((slot, i) => {
-            if (isLegSetPattern(slot.pattern) || slot.pattern === "plyo")
-              return;
-            if (creditOf(slot, g) < 1 || x.slots[i]!.sets_target <= 1) return;
-            if ([...focus].some((f) => f !== g && creditOf(slot, f) >= 1))
-              return;
-            // Ties: the day with more of the group gives first (even spread).
-            const key = [x.slots[i]!.sets_target, groupSum([x], g, "week")];
-            if (
-              best === null ||
-              key[0]! > best.key[0]! ||
-              (key[0] === best.key[0] && key[1]! >= best.key[1]!)
-            )
-              best = { x, i, key };
-          });
-        }
-        if (best === null) break;
-        const { x, i } = best as { x: DayDraft; i: number; key: number[] };
-        const c = creditOf(x.session!.slots[i]!, g);
-        if (groupSum(live, g, "week") - c < goal - 0.5) break;
-        x.slots[i] = {
-          ...x.slots[i]!,
-          sets_target: x.slots[i]!.sets_target - 1,
+      const step = (down: boolean): boolean => {
+        const hit = pickSlot(g, down);
+        if (hit === null) return false;
+        const c = creditOf(hit.x.session!.slots[hit.i]!, g);
+        const now = groupSum(live, g, "week");
+        // Down while the group stays at or above the value (rounded half up);
+        // up only while that brings it closer.
+        if (down ? now - c < goal - HALF_SET : now >= goal - HALF_SET)
+          return false;
+        if (!down && Math.abs(now + c - goal) >= Math.abs(now - goal))
+          return false;
+        const n = hit.x.slots[hit.i]!.sets_target;
+        hit.x.slots[hit.i] = {
+          ...hit.x.slots[hit.i]!,
+          sets_target: n + (down ? -1 : 1),
         };
-      }
+        return true;
+      };
+      while (step(true));
+      while (step(false));
     }
 
   const legIdxOf = (s: SessionTemplate | null) =>

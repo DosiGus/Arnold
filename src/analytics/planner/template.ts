@@ -42,6 +42,7 @@ import {
   RUNNER_STRENGTH_MIN,
   SETS_BELOW_MINIMUM_HINT,
   SLOT_SETS_FLOOR,
+  FOCUS_MARGIN_SETS,
   roundHalfUp,
 } from "./constants.js";
 import { fractionalSets, legSetsOf } from "./set-count.js";
@@ -75,6 +76,7 @@ import {
   distributeLegSets,
   fitWeekSets,
   focusMarginOf,
+  medianOf,
   templateVolume,
   withPlannedTarget,
   type FitSlot,
@@ -980,6 +982,15 @@ export function planTemplate(
   const strengthBeginner = strength && strengthLevel === "beginner";
   const beginnerAny = strengthBeginner || (running && runLevel === "beginner");
   const days = Math.floor(profile.days_per_week);
+  // OR-53 Nr. 7 (W2-09c, E5 B09b): the wished number of strength days caps
+  // the strength days (never raises them); null = no wish.
+  const wish =
+    typeof profile.strength_days_wish === "number" &&
+    Number.isFinite(profile.strength_days_wish) &&
+    profile.strength_days_wish >= 1
+      ? Math.floor(profile.strength_days_wish)
+      : null;
+  const wished = (n: number) => (wish === null ? n : Math.min(n, wish));
 
   // ---------------------------------------------------- counts (F9, F14, F104, G-3, G-7)
   const counts: Counts = {
@@ -1003,7 +1014,7 @@ export function planTemplate(
     );
 
   if (!both) {
-    let n = days;
+    let n = strength ? wished(days) : days;
     if (strength && strengthBeginner) {
       // R-F14-03: three full-body days, four on the wish (upper/lower).
       const cap =
@@ -1036,7 +1047,7 @@ export function planTemplate(
     counts.days_cap = n;
   } else if (placement === "extra") {
     // R-F104-01: strength days = days_per_week, runs on own days.
-    let k = days;
+    let k = wished(days);
     let l = Math.max(1, Math.min(runsWanted ?? runsDefault(), runsCap));
     if (k + l > EXTRA_MAX_DAYS) {
       const keep = Math.max(1, EXTRA_MAX_DAYS - l);
@@ -1097,7 +1108,7 @@ export function planTemplate(
     counts.days_cap = d;
     if (placement === "combine") {
       // R-F104-02: runs = min(runs, strength days), all after strength.
-      counts.k = d;
+      counts.k = wished(d);
       // A-08 (W2-09a, R-F14-03): a strength beginner keeps three strength
       // days, four on the upper/lower wish, also with combine.
       const beginnerCap =
@@ -1157,6 +1168,12 @@ export function planTemplate(
         const surplus = k - BEGINNER_MAX_STRENGTH_DAYS_DEFAULT;
         k = BEGINNER_MAX_STRENGTH_DAYS_DEFAULT;
         l = Math.min(l + surplus, runsCap);
+      }
+      // OR-53 Nr. 7: fewer strength days on the wish; the days go to the
+      // runs as far as the running stage and the run wish allow (R-F14-07).
+      if (wish !== null && k > wish && !counts.combined) {
+        l = Math.min(l + k - wish, runsCap, runsWanted ?? runsCap);
+        k = wish;
       }
       counts.k = k;
       counts.l = Math.max(0, l);
@@ -2188,6 +2205,26 @@ export function planTemplate(
     [VolumeGroup, NonNullable<WeekTemplate["weekly_sets"][VolumeGroup]>]
   >)
     weekly_sets[g] = withPlannedTarget(entry, roundHalfUp(planned[g] ?? 0));
+  // OR-53 Nr. 8 (W2-09c, U-a-10, R-F20-03): where the fit could not lift a
+  // focus over the median of the other main groups plus its margin (short
+  // sessions, few days, the other groups at their F19 floor), it is said.
+  for (const g of volume.focus.groups) {
+    const own = weekly_sets[g];
+    if (own === undefined) continue;
+    const others = (Object.keys(weekly_sets) as VolumeGroup[])
+      .filter((x) => !volume.focus.groups.includes(x))
+      .map((x) => weekly_sets[x]!.target);
+    if (others.length === 0) continue;
+    const median = medianOf(others);
+    // The notice takes the full margin of R-F20-06 (FOCUS_MARGIN_SETS), also
+    // where the bonus could not be granted (U-a-10 lowers only the check).
+    const margin = FOCUS_MARGIN_SETS;
+    if (own.target < median + margin)
+      notices.push({
+        code: "focus_margin_unreachable",
+        data: { group: g, sets: own.target, median, margin },
+      });
+  }
   const legSetsPerWeek = volume.leg_sets_per_week === null ? null : legSetsWeek;
   const feasibilityCodes: FeasibilityCode[] = [...runs.feasibility_codes];
   const strengthGoal = STRENGTH_GOALS.has(profile.primary_goal);
