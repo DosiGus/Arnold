@@ -69,9 +69,6 @@ function withValues(
   // Seconds without repetitions: a hold, also of an own exercise.
   const timed =
     hold || (change.duration_s !== undefined && (change.reps ?? 0) === 0);
-  const timedGiven =
-    change.duration_s !== undefined ||
-    (change.sets ?? []).some((q) => q.duration_s !== undefined);
   const seconds = (set: ProposedSet): ProposedSet =>
     set.duration_s === undefined && !(set.reps > 0) ? set : asHoldSet(set);
   // "Klimmzüge mit 10 kg Zusatz": the load means something else today.
