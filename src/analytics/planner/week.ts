@@ -58,6 +58,7 @@ import {
   TAPER_STRENGTH_SETS,
   roundHalfUp,
 } from "./constants.js";
+import { CONTINUOUS_MINUTES } from "../running/catalog.js";
 import { PlannerInputError } from "./template.js";
 import {
   type RaceDistance,
@@ -71,6 +72,7 @@ import type {
   DayPlan,
   IsoWeekday,
   LegLoadLevel,
+  Level,
   Pattern,
   PlannerProfile,
   PlannerState,
@@ -283,6 +285,13 @@ interface DayDraft {
 }
 
 const isHardRun = (r: DayRun) => r.counts_as_hard && !r.is_race;
+
+/** Minimum minutes of a continuous run type (CONTINUOUS_MINUTES); interval types have none (0). */
+function typeMinimum(runType: string, level: Level | null): number {
+  if (!(runType in CONTINUOUS_MINUTES)) return 0;
+  const type = runType as keyof typeof CONTINUOUS_MINUTES;
+  return CONTINUOUS_MINUTES[type].span[level ?? "beginner"].min;
+}
 
 function easyOf(run: DayRun, minutes = run.minutes): DayRun {
   return {
@@ -555,14 +564,6 @@ export function planWeek(
             long: false,
             downgraded: true,
           };
-        } else if (runFactor < 1) {
-          run.minutes = Math.min(
-            slot.minutes_max,
-            Math.max(
-              slot.minutes_min,
-              Math.floor(slot.minutes_max * runFactor),
-            ),
-          );
         }
         if (run.counts_as_hard && hardLockedOn(d)) run = easyOf(run);
         // Last 2 days before the race only easy (R-F47-04); after it easy (R-F103-03).
@@ -574,6 +575,15 @@ export function planWeek(
             postRaceLocked(d))
         )
           run = easyOf(run);
+        // Volume factor (F46, F47, F103); never under the minimum of the run type (R-F47-03, U-a-42).
+        if (!runWalkReentry && runFactor < 1)
+          run.minutes = Math.min(
+            run.minutes,
+            Math.max(
+              typeMinimum(run.run_type, runLevel),
+              Math.floor(run.minutes * runFactor),
+            ),
+          );
         return { ...run, slot };
       });
     if (
@@ -754,9 +764,12 @@ export function planWeek(
   for (const [group, entry] of Object.entries(template.weekly_sets) as Array<
     [VolumeGroup, NonNullable<WeekTemplate["weekly_sets"][VolumeGroup]>]
   >) {
-    let t =
-      ramp || stageLow ? rampTargetOf(entry, "beginner", 0) : entry.target;
     const leg = LEG_GROUPS.includes(group);
+    // Legs follow F21 and keep their week value in the ramp (B08: 6 leg sets in weeks 1–4).
+    let t =
+      (ramp || stageLow) && !leg
+        ? rampTargetOf(entry, "beginner", 0)
+        : entry.target;
     const f = leg ? legFactor : strengthFactor;
     if (f < 1 && t > 0) t = Math.max(1, roundHalfUp(t * f));
     weekly[group] = t;
