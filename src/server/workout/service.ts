@@ -50,6 +50,43 @@ import { proposeSession } from "./proposal.js";
 import { MISSING_LABEL, applyChanges } from "./log-workout.js";
 
 /**
+ * ARN-WP W5-01b, removed again by W5-02: the contract already accepts cardio
+ * workouts, session RPE and set times/hold seconds, but the service does not
+ * store them yet. Until then any such value is refused (fail closed, nothing
+ * written) instead of being dropped silently.
+ */
+const NEW_FIELDS_MESSAGE =
+  "Dieses Feld wird noch nicht gespeichert (Cardio, Einheiten-RPE, Satzzeiten und Haltezeiten kommen mit einem späteren Update). Es wurde nichts gespeichert. Ohne dieses Feld erneut senden.";
+const SET_NEW_KEYS = ["duration_s", "started_at_utc", "ended_at_utc"] as const;
+function rejectNewFieldsUntilW502(operation: string, input: unknown): void {
+  const has = (o: unknown, keys: readonly string[]) =>
+    !!o &&
+    typeof o === "object" &&
+    keys.some((k) => (o as Record<string, unknown>)[k] !== undefined);
+  const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+  const i = input as Record<string, unknown>;
+  let found = false;
+  if (operation === "log_workout") {
+    found =
+      has(i, ["kind", "minutes", "intensity", "modality", "session_rpe"]) ||
+      list(i.exercises).some(
+        (e) =>
+          has(e, ["duration_s"]) ||
+          list((e as Record<string, unknown>).sets).some((s) =>
+            has(s, ["duration_s"]),
+          ),
+      );
+  } else if (operation === "complete_workout") {
+    found = has(i, ["session_rpe"]);
+  } else if (operation === "log_workout_sets") {
+    found = list(i.sets).some((s) => has(s, SET_NEW_KEYS));
+  } else if (operation === "update_set") {
+    found = has(i.changes, SET_NEW_KEYS);
+  }
+  if (found) throw new WriteError("VALIDATION_ERROR", NEW_FIELDS_MESSAGE);
+}
+
+/**
  * Refuses values that are almost certainly a slip (1000 kg, 300 reps) until
  * the user confirmed them in the chat (B13, corpus case W2).
  */
@@ -413,6 +450,7 @@ export class WorkoutLoggingService {
     try {
       const actor = await this.actor(context);
       const input = WriteInputs[operation].parse(raw);
+      rejectNewFieldsUntilW502(operation, input);
       if (internal && operation !== "log_workout")
         throw new WriteError(
           "PERMISSION_DENIED",
