@@ -155,7 +155,7 @@ describe("adding mobility sessions", () => {
       status: "active",
       row_revision: 1,
     });
-    expect(row.template.catalog_version).toBe("mob-1");
+    expect(row.template.catalog_version).toBe("mob-2");
     expect(row.template.rules_version).toBe("mob-timing-1");
     expect(row.template.exercise_ids).toEqual(M.slice(0, 5));
     expect(row.template.items).toHaveLength(5);
@@ -1413,7 +1413,7 @@ describe("the audit trail", () => {
 describe("the mobility catalog for the editor", () => {
   it("has the choice data and no cue texts", () => {
     const rows = mobilityCatalogRows();
-    expect(rows).toHaveLength(40);
+    expect(rows).toHaveLength(132);
     for (const row of rows) {
       expect(Object.keys(row).sort()).toEqual(
         [
@@ -1430,8 +1430,8 @@ describe("the mobility catalog for the editor", () => {
       );
     }
     const text = mobilityCatalogText();
-    expect(text).toMatch(/^Mobility-Katalog \(Version mob-1;/);
-    expect(text.split("\n")).toHaveLength(41);
+    expect(text).toMatch(/^Mobility-Katalog \(Version mob-2;/);
+    expect(text.split("\n")).toHaveLength(133);
     expect(text).toMatch(/mob_neck_rolls \| Nackenkreisen \|/);
     expect(text).not.toMatch(/cue/);
   });

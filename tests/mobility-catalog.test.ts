@@ -5,7 +5,9 @@ import {
   MOBILITY_CATALOG_VERSION,
   MOBILITY_EXERCISE_IDS,
   MOBILITY_TEXT_LIMITS,
+  MobilityEffectSchema,
   MobilityExerciseIdSchema,
+  MobilityTimingUseSchema,
   mobilityExercise,
 } from "../src/shared/mobility-catalog.js";
 
@@ -55,14 +57,87 @@ const FLOOR_IDS = [
 ];
 
 describe("mobility catalog (D-MOB-04)", () => {
-  it("has exactly 40 entries with unique, required IDs", () => {
-    expect(MOBILITY_CATALOG_VERSION).toBe("mob-1");
-    expect(MOBILITY_CATALOG).toHaveLength(40);
+  it("has exactly 132 entries with unique IDs and keeps the original 40 first", () => {
+    expect(MOBILITY_CATALOG_VERSION).toBe("mob-2");
+    expect(MOBILITY_CATALOG).toHaveLength(132);
     const ids = MOBILITY_CATALOG.map((e) => e.id);
-    expect(new Set(ids).size).toBe(40);
-    expect([...ids].sort()).toEqual([...MORNING_IDS, ...FLOOR_IDS].sort());
+    expect(new Set(ids).size).toBe(132);
+    // No ID is ever removed or reordered: the first 40 are the mob-1 set.
+    expect([...ids.slice(0, 40)].sort()).toEqual(
+      [...MORNING_IDS, ...FLOOR_IDS].sort(),
+    );
+    expect(ids.slice(0, 20)).toEqual(MORNING_IDS);
+    expect(ids.slice(20, 40)).toEqual(FLOOR_IDS);
     expect(MOBILITY_EXERCISE_IDS).toEqual(ids);
     expect(MobilityExerciseIdSchema.options).toEqual(ids);
+  });
+
+  it("has ten areas, each with at least 4 exercises, feet and adductors included", () => {
+    expect(MOBILITY_AREAS).toHaveLength(10);
+    expect(MOBILITY_AREAS).toContain("feet");
+    expect(MOBILITY_AREAS).toContain("adductors");
+    const count = (a: string) =>
+      MOBILITY_CATALOG.filter((e) => (e.areas as readonly string[]).includes(a))
+        .length;
+    expect(count("feet")).toBe(14);
+    expect(count("adductors")).toBe(8);
+  });
+
+  it("gives every exercise one effect and an explicit timing_use", () => {
+    for (const e of MOBILITY_CATALOG) {
+      expect(MobilityEffectSchema.safeParse(e.effect).success, e.id).toBe(true);
+      expect(
+        MobilityTimingUseSchema.safeParse(e.timing_use).success,
+        e.id,
+      ).toBe(true);
+    }
+    const tally = (key: "effect" | "timing_use") => {
+      const out: Record<string, number> = {};
+      for (const e of MOBILITY_CATALOG)
+        out[e[key]] =
+          (out[key === "effect" ? e.effect : e.timing_use] ?? 0) + 1;
+      return out;
+    };
+    expect(tally("timing_use")).toEqual({ pre: 83, post: 43, both: 6 });
+    expect(Object.keys(tally("effect")).sort()).toEqual(
+      ["activate", "balance", "mobilize", "pulse", "stretch"].sort(),
+    );
+  });
+
+  it("marks the 7 special timing cases (E3 4.3)", () => {
+    const use = (id: string) => mobilityExercise(id)?.timing_use;
+    for (const id of [
+      "mob_deep_squat_hold",
+      "mob_split_stance_hip",
+      "mob_short_foot_single",
+      "mob_single_leg_stand",
+      "mob_side_plank_knee",
+      "mob_wrist_flexor",
+    ])
+      expect(use(id), id).toBe("both");
+    // A flow that is never a warm-up.
+    expect(mobilityExercise("mob_belly_breathing")?.mode).toBe("flow");
+    expect(use("mob_belly_breathing")).toBe("post");
+  });
+
+  it("resolves the effect of the three doubles to a single value", () => {
+    const effect = (id: string) => mobilityExercise(id)?.effect;
+    expect(effect("mob_short_foot_single")).toBe("activate");
+    expect(effect("mob_hip_airplane")).toBe("activate");
+    expect(effect("mob_standing_figure_four")).toBe("stretch");
+  });
+
+  it("uses the chair position six times, has no prop field and a contact guide for the drills", () => {
+    expect(MOBILITY_CATALOG.filter((e) => e.position === "chair")).toHaveLength(
+      6,
+    );
+    for (const e of MOBILITY_CATALOG) {
+      expect(e).not.toHaveProperty("prop");
+      const drill = ["mob_pogo", "mob_skipping", "mob_high_knees"].includes(
+        e.id,
+      );
+      expect(e.contacts_per_min !== undefined, e.id).toBe(drill);
+    }
   });
 
   it("keeps IDs, names and cues within their lengths", () => {

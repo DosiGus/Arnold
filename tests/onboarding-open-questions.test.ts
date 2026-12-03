@@ -337,7 +337,7 @@ describe("mobility never blocks a plan", () => {
       input,
     );
     expect(wanted.mobility?.wants).toBe(true);
-    expect(wanted.mobility_catalog).toHaveLength(40);
+    expect(wanted.mobility_catalog).toHaveLength(132);
     expect(wanted.mobility_catalog![0]).not.toHaveProperty("cue_de");
     const text = wanted.constraints.join("\n");
     expect(text).toContain("add_mobility_session");
