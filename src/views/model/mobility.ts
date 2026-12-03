@@ -217,6 +217,8 @@ export const AREA_LABEL: Record<MobilityArea, string> = {
   hamstrings: "Beinrückseite",
   calves_ankles: "Waden/Sprunggelenke",
   wrists: "Handgelenke",
+  feet: "Füße",
+  adductors: "Adduktoren",
 };
 
 export const wantsMorning = (c: MobilityChoice | null) =>
