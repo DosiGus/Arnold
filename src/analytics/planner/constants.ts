@@ -18,7 +18,6 @@ import type {
   LegDamage,
   Level,
   Pattern,
-  PlanRuleCode,
   PrimaryGoal,
   Priority,
   PushAngle,
@@ -1244,122 +1243,19 @@ export const CARDIO_MODALITIES = [
 
 /* ------------------------------------------------------------ check codes */
 
-/** Check codes of class hard (18). Handbuch 5.3 / E6 3.1. */
-export const PLAN_RULE_CODES_HARD = [
-  "missing_required_input",
-  "age_below_minimum",
-  "days_total_exceeded",
-  "fixed_day_violated",
-  "no_rest_day",
-  "main_slot_unfilled",
-  "pattern_week_missing",
-  "no_compound",
-  "main_not_first",
-  "main_in_superset",
-  "rep_range_missing",
-  "hard_run_forbidden",
-  "avoided_exercise",
-  "equipment_impossible",
-  "unknown_exercise",
-  "warning_sign_active",
-  "race_beyond_half_marathon",
-  "session_names_numbered",
-] as const satisfies readonly PlanRuleCode[];
-
-/** Check codes of class overridable (23; run_inside_heavy_leg_session by decision 38). E6 3.2. */
-export const PLAN_RULE_CODES_OVERRIDABLE = [
-  "run_inside_heavy_leg_session",
-  "strength_sessions_mismatch",
-  "run_sessions_mismatch",
-  "fewer_days_than_skeleton",
-  "hard_run_after_heavy_legs",
-  "hard_run_same_day_heavy_legs",
-  "long_run_next_to_heavy_legs",
-  "hard_runs_too_close",
-  "hard_run_next_to_long_run",
-  "hard_run_in_combine",
-  "hard_runs_exceeded",
-  "hard_units_exceeded",
-  "leg_load_above_skeleton",
-  "weekly_sets_out_of_tolerance",
-  "focus_not_emphasised",
-  "protect_area_high_load",
-  "rir_zero_main_lift",
-  "top_backoff_beginner",
-  "plyometric_beginner",
-  "beginner_strength_sessions_exceeded",
-  "beginner_days_exceeded",
-  "beginner_group_frequency_low",
-  "time_budget_exceeded",
-] as const satisfies readonly PlanRuleCode[];
-
-/** Check codes of class hint (50). E6 3.3. */
-export const PLAN_RULE_CODES_HINT = [
-  "hard_run_before_heavy_legs",
-  "long_run_before_heavy_legs",
-  "easy_run_same_day_heavy_legs",
-  "easy_run_after_heavy_too_long",
-  "heavy_legs_back_to_back",
-  "plyo_before_hard_run",
-  "race_after_heavy_legs",
-  "strength_day_before_race",
-  "max_days_in_row_exceeded",
-  "beginner_days_capped",
-  "time_budget_long",
-  "weekly_sets_below_minimum",
-  "volume_below_range",
-  "session_group_overload",
-  "session_sets_max",
-  "heavy_leg_sets_range",
-  "split_low_frequency",
-  "split_missing_group",
-  "split_days_mismatch",
-  "week_pattern_soft",
-  "pattern_uncovered",
-  "compound_lt_isolation",
-  "wide_rep_range",
-  "rep_range_extreme",
-  "rest_below_60",
-  "preferred_not_placed",
-  "secondary_goal_dropped_time",
-  "feasibility",
-  "hard_share_high",
-  "easy_share_min",
-  "single_run_growth",
-  "strength_priority_run_volume_high",
-  "runner_no_leg_or_calf",
-  "runner_slot_unfilled",
-  "runner_foot_missing",
-  "stretch_before_training_long",
-  "stretch_time_low",
-  "low_time_slow_progress",
-  "warmup_sets_skipped_heavy_main",
-  "cardio_gap",
-  "week_load_above_reference",
-  "short_rests",
-  "long_rests",
-  "protect_area_high_load_unreviewed",
-  "protect_area_medium_intensity",
-  "unknown_sets",
-  "unknown_muscle",
-  "equipment_missing",
-  "leg_day_accessory",
-  "override_unused",
-] as const satisfies readonly PlanRuleCode[];
-
-/** All 91 check codes in register order: hard, overridable, hint. */
-export const PLAN_RULE_CODES = [
-  ...PLAN_RULE_CODES_HARD,
-  ...PLAN_RULE_CODES_OVERRIDABLE,
-  ...PLAN_RULE_CODES_HINT,
-] as const;
-
 /** Thrown error codes of overrides (E6 3.1); not check codes. */
 export const OVERRIDE_ERROR_CODES = [
   "OVERRIDE_NOT_ALLOWED",
   "OVERRIDE_REASON_MISSING",
   "OVERRIDE_LIMIT_EXCEEDED",
 ] as const;
+
+export {
+  PLAN_RULE_CODES,
+  PLAN_RULE_CODES_HARD,
+  PLAN_RULE_CODES_HINT,
+  PLAN_RULE_CODES_OVERRIDABLE,
+} from "./types.js";
 
 /** Names that were dropped as duplicates (E6 3, "Entfallen"); must never come back. */
 export const REMOVED_RULE_CODES = [
