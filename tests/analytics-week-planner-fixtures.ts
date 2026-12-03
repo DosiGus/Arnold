@@ -626,6 +626,33 @@ export function randomState(
     weeks_since_lighter_week: Math.floor(rng() * 9),
     run_build_week: 1 + Math.floor(rng() * 4),
     leg_block_week: 1 + Math.floor(rng() * 8),
+    // W2-09b (B-17): the branches without a property test so far.
+    ...randomLocks(rng, mon),
+  };
+}
+
+function randomLocks(
+  rng: () => number,
+  mon: string,
+): Pick<
+  PlannerState,
+  | "run_block_start_date"
+  | "lighter_week"
+  | "days_since_race"
+  | "last_race_distance"
+  | "plyo_block_week"
+> {
+  const since = rng() < 0.2 ? Math.floor(rng() * 9) : null;
+  const lighter = rng();
+  return {
+    run_block_start_date:
+      rng() < 0.3 ? addDays(mon, -Math.floor(rng() * 40)) : null,
+    lighter_week:
+      lighter < 0.1 ? "strength" : lighter < 0.15 ? "overload" : null,
+    days_since_race: since,
+    last_race_distance:
+      since === null ? null : pick(rng, ["5k", "10k", "half_marathon", null]),
+    plyo_block_week: rng() < 0.2 ? 1 + Math.floor(rng() * 16) : null,
   };
 }
 
