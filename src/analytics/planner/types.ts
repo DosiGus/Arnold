@@ -437,7 +437,14 @@ export type PlannerNoticeCode =
   | "runs_over_week_limit" // F46, U-a-42: minimum durations exceed the week limit (OR-37)
   | "runner_strength_dropped_time" // R-F9-03: runner_strength falls away for time (VA-4, OR-52)
   | "days_capped_fixed_weekdays" // fixed weekdays cut the training days (VA-4, OR-52)
-  | "combine_run_moved_short_session"; // K3 (OR-51): combine below 40 min, the run moves to a free day (VA-4, OR-52)
+  | "combine_run_moved_short_session" // K3 (OR-51): combine below 40 min, the run moves to a free day (VA-4, OR-52)
+  | "race_day_units_dropped" // B-01 (W2-09b): the race day holds the race only (G-13, R-F103-01)
+  | "race_eve_strength_dropped" // B-03, K1 (W2-09b): no strength or cardio on X−1 (R-F103-02)
+  | "post_race_run_dropped" // B-06 (W2-09b): no run on X+1 (R-F103-03)
+  | "taper_strength_dropped" // B-04 (W2-09b): running priority, 1 strength unit per taper week (R-F40-03)
+  | "taper_run_dropped" // K2 (W2-09b, OR-51): an easy run falls away to reach the taper factor
+  | "pattern_week_uncovered" // OR-53 Nr. 2 (W2-09b): a weekly pattern has no candidate
+  | "split_wish_fallback"; // OR-53 Nr. 3 (W2-09b): the wished split falls back to full body
 
 /** Ergebnis von planTemplate: stabil, mit dem Plan gespeichert (D-004, R-F13-01). */
 export interface WeekTemplate {
@@ -688,6 +695,7 @@ export interface WeekScaffold {
     | "run_walk"
     | "first_28_days"
     | "inactive_start"
+    | "start_low_volume" // W2-09b (B-16): R-F7-02 physical job, R-F6-02 run beginner, first 4 weeks
   >;
   days: DayPlan[];
   /** Woche: 0 in den ersten 28 Tagen, Wiedereinstieg, Lauf-Geh, Inaktive (4 Wochen). */
@@ -701,6 +709,11 @@ export interface WeekScaffold {
   /** Standard: min(max(x, min(6, caps)), caps); modifiziert: max(round_half_up(x·f), 3) bzw. 0 ohne Krafttag. */
   leg_sets_week: number | null;
   planned_load_au: number | null;
+  /** W2-09b: what the week dropped or capped (race, X−1, X+1, taper, run-walk, run limits). */
+  notices?: Array<{
+    code: PlannerNoticeCode;
+    data: Record<string, string | number | boolean | null>;
+  }>;
 }
 
 export interface DayPlan {

@@ -1,5 +1,9 @@
 import { describe, expect, test } from "vitest";
-import { PLANNER_TARGET_RIR_MAX } from "../src/analytics/planner/constants";
+import {
+  PLANNER_TARGET_RIR_MAX,
+  WEEKLY_SET_RANGES,
+} from "../src/analytics/planner/constants";
+import { droppedDays } from "./analytics-week-planner-fixtures";
 import {
   PlannerInputError,
   planTemplate,
@@ -327,7 +331,15 @@ describe("P25: planWeek keeps the shape", () => {
     ];
     for (const over of states) {
       const w = planWeek(t, stateOf(t, over), B27);
-      expect(shapeOf(w), JSON.stringify(over)).toEqual(ref);
+      // W2-09b (B-04): a taper week with running priority keeps one strength
+      // unit; the dropped day says so in the notices.
+      const dropped = droppedDays(w);
+      const shape = shapeOf(w).filter(
+        (_, i) => !dropped.dates.has(w.days[i]!.date_local),
+      );
+      expect(shape, JSON.stringify(over)).toEqual(
+        ref.filter((_, i) => !dropped.dates.has(w.days[i]!.date_local)),
+      );
     }
   });
 
@@ -424,7 +436,11 @@ describe("B08: strength beginner, experienced runner, 10 km", () => {
       ).toBe(false);
       // W2-09a (OR-52 d): the week's leg sets follow the slots (fb_a 3 + 2,
       // runner_strength 2 = 7, was 6) and stay inside the legs window.
-      expect(w.leg_sets_week).toBe(t.leg_sets_per_week);
+      // W2-09b (B-02, B-12, R-F24-01): weeks 1–2 are ramp weeks with 2 sets
+      // per exercise, so fb_a carries 2 + 2 there (6 in all).
+      expect(w.leg_sets_week).toBe(
+        n <= 2 ? t.leg_sets_per_week! - 1 : t.leg_sets_per_week,
+      );
       expect(w.leg_sets_week!).toBeGreaterThanOrEqual(
         t.weekly_sets.legs!.allowed_min,
       );
@@ -513,12 +529,21 @@ describe("B20 / F71: strength after a pause", () => {
     }
     for (const d of [29, 90])
       expect(Math.min(...rirs(gap(d)))).toBeGreaterThanOrEqual(3);
-    for (const d of [91, 180, 181]) {
+    // W2-09b (B-11): stage 4 takes the beginner start of the F19 row, stage 5
+    // (a ramp) the beginner minimum; 2 sets per exercise in stage 5.
+    const row = WEEKLY_SET_RANGES[p0().primary_goal].beginner;
+    for (const d of [91, 180]) {
       const w = gap(d);
       expect(w.weekly_sets_target.chest).toBe(
-        Math.min(t.weekly_sets.chest!.target, t.weekly_sets.chest!.range_min),
+        Math.min(t.weekly_sets.chest!.target, row.start),
       );
     }
+    const five = gap(181);
+    expect(five.modifiers).toContain("ramp");
+    expect(five.weekly_sets_target.chest).toBe(
+      Math.min(t.weekly_sets.chest!.target, row.min),
+    );
+    expect(Math.max(...setsOf(five))).toBeLessThanOrEqual(2);
   });
 });
 
@@ -644,7 +669,9 @@ describe("B27 / F40, F47, F103: race and taper (G-13)", () => {
     // Last heavy at least 5 days before the race (Mon, Tue at most).
     for (const d of w.days.slice(2)) expect(d.leg_load).not.toBe("heavy");
     // Volume ≈ 0.55 × usual (±10 %), at least 80 % of the runs (race counts).
-    const ratio = runMinutes(w) / runMinutes(std);
+    // W2-09b (K1): X−1 is 15–20 min, so the usual is E5's week before (150
+    // min); against the template (161 min) the week lands at 0.48.
+    const ratio = runMinutes(w) / 150;
     expect(ratio).toBeGreaterThan(0.55 * 0.9);
     expect(ratio).toBeLessThan(0.55 * 1.1);
     expect(w.days.flatMap((d) => d.runs).length).toBeGreaterThanOrEqual(
@@ -659,10 +686,25 @@ describe("B27 / F40, F47, F103: race and taper (G-13)", () => {
     );
   });
 
-  test("10 km taper window of 10 days: Sunday at X−10 tapers, at X−11 not", () => {
-    expect(week(B27, { days_to_race: 16 }).w.modifiers).toContain("taper");
-    const { w } = week(B27, { days_to_race: 17 });
-    expect(w.modifiers).not.toContain("taper");
+  // W2-09b (B-05): the window is day by day. A week tapers when it holds the
+  // race or at least TAPER_WEEK_MIN_DAYS (4) window days; the run factor acts
+  // only on window days. Was: "Sunday at X−10 tapers" (taper up to 6 days early).
+  test("10 km taper window of 10 days: four window days taper the week, one does not (B-05)", () => {
+    const std = planWeek(
+      template(B27),
+      standardStateFor(template(B27), MON),
+      B27,
+    );
+    const one = week(B27, { days_to_race: 16 }).w;
+    expect(one.modifiers).not.toContain("taper");
+    expect(runMinutes(one)).toBe(runMinutes(std));
+    const { w } = week(B27, { days_to_race: 13 });
+    expect(w.modifiers).toContain("taper");
+    // Mon–Wed lie before the window (X−13 … X−11) and keep their minutes.
+    for (const i of [0, 1, 2])
+      expect(w.days[i]!.runs.map((r) => r.minutes)).toEqual(
+        std.days[i]!.runs.map((r) => r.minutes),
+      );
     expect(w.days.flatMap((d) => d.runs).some((r) => r.is_race)).toBe(false);
   });
 
@@ -903,6 +945,13 @@ describe("property test planTemplate → planWeek (mulberry32(SEED + i × 7919))
         const ref = std.days[d.weekday - 1]!;
         if (d.skipped) {
           expect(units(d), where).toBe(0);
+          continue;
+        }
+        // W2-09b: race day, X−1, X+1, taper and run-walk cap drop units with a notice.
+        const dropped = droppedDays(w);
+        if (dropped.all || dropped.dates.has(d.date_local)) continue;
+        if (d.runs.some((r) => r.is_race)) {
+          expect(d.strength, where).toBeNull();
           continue;
         }
         expect(d.strength?.session_key ?? null, where).toBe(

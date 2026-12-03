@@ -209,6 +209,13 @@ export const PlannerNoticeCodeSchema = z.enum([
   "runner_strength_dropped_time",
   "days_capped_fixed_weekdays",
   "combine_run_moved_short_session",
+  "race_day_units_dropped",
+  "race_eve_strength_dropped",
+  "post_race_run_dropped",
+  "taper_strength_dropped",
+  "taper_run_dropped",
+  "pattern_week_uncovered",
+  "split_wish_fallback",
 ]);
 export const PlanRuleCodeSchema = z.enum(PLAN_RULE_CODES);
 export const OverrideErrorCodeSchema = z.enum([
@@ -661,6 +668,7 @@ export const WeekScaffoldSchema = z.object({
       "run_walk",
       "first_28_days",
       "inactive_start",
+      "start_low_volume",
     ]),
   ),
   days: z.array(DayPlanSchema),
@@ -670,6 +678,9 @@ export const WeekScaffoldSchema = z.object({
   weekly_sets_target: z.partialRecord(VolumeGroupSchema, z.number()),
   leg_sets_week: z.number().nullable(),
   planned_load_au: z.number().nullable(),
+  notices: z
+    .array(z.object({ code: PlannerNoticeCodeSchema, data: PlannerDataSchema }))
+    .optional(),
 });
 
 export const StoredScaffoldSchema = z.discriminatedUnion("kind", [

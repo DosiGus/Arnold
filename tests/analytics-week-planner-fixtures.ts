@@ -278,6 +278,22 @@ export function legLoadFromSlots(
   return { level: sets === 0 ? "none" : "light", legSets: sets };
 }
 
+/**
+ * W2-09b: days on which the week dropped a unit with a notice (race day, X−1,
+ * X+1, taper, K2); `all` when the run-walk re-entry capped the runs.
+ */
+export function droppedDays(w: {
+  notices?: Array<{ code: string; data: Record<string, unknown> }>;
+}): { dates: Set<string>; all: boolean } {
+  const dates = new Set<string>();
+  let all = false;
+  for (const n of w.notices ?? []) {
+    if (n.code === "run_walk_capped") all = true;
+    if (typeof n.data.date_local === "string") dates.add(n.data.date_local);
+  }
+  return { dates, all };
+}
+
 /** Leg sets of one planned day, from its slots (calves and the rest never count). */
 export function legSetsOfPlannedDay(
   t: WeekTemplate,

@@ -34,6 +34,7 @@ import {
   isoWeekdayOf,
   legLoadFromSlots,
   legRank,
+  droppedDays,
   legSetsOfPlannedDay,
   nextDay,
   plan,
@@ -715,17 +716,28 @@ describe("planWeek, 200 cases with random state (P25 to P27, P34)", () => {
   });
 
   test("P25 the form stays: weekday and kind of every unit, only downgrades", () => {
-    for (const x of WEEKS)
+    // W2-09b: the race rules (B-01, B-03, B-04, B-06, K2) and the run-walk
+    // cap (B-10) drop units; each such day carries a notice.
+    for (const x of WEEKS) {
+      const dropped = droppedDays(x.w);
       x.w.days.forEach((d, i) => {
         if (d.skipped) return;
         const td = x.c.t.days[i]!;
-        expect(d.kind, x.where).toBe(td.kind);
         expect(legRank(d.leg_load), x.where).toBeLessThanOrEqual(
           legRank(td.leg_load),
         );
+        const race = d.runs.some((r) => r.is_race);
+        if (dropped.all || dropped.dates.has(d.date_local) || race) {
+          expect(d.cardio.length, x.where).toBeLessThanOrEqual(
+            td.cardio_slot_ids.length,
+          );
+          return;
+        }
+        expect(d.kind, x.where).toBe(td.kind);
         expect(d.runs.length, x.where).toBe(td.run_slot_ids.length);
         expect(d.cardio.length, x.where).toBe(td.cardio_slot_ids.length);
       });
+    }
   });
 
   test("P26 a part week has no unit before the plan start", () => {
@@ -771,21 +783,18 @@ describe("planWeek, 200 cases with random state (P25 to P27, P34)", () => {
     expect(seen).toBeGreaterThan(20);
   });
 
-  // Known, for W2-09b (B-12): partial week, re-entry, deload and ramp change
-  // the sets in week.ts, but leg_sets_week is not recounted from the slots.
-  test.fails(
-    "open check: the leg sets of the slots add up to leg_sets_week (known, W2-09b B-12)",
-    () => {
-      for (const x of WEEKS) {
-        if (x.w.leg_sets_week === null) continue;
-        const sum = x.w.days.reduce(
-          (a, d) => a + legSetsOfPlannedDay(x.c.t, d),
-          0,
-        );
-        expect(sum, x.where).toBe(x.w.leg_sets_week);
-      }
-    },
-  );
+  // W2-09b (B-12; was test.fails 2/7): every week, with modifiers too, takes
+  // leg_sets_week from its slots.
+  test("the leg sets of the slots add up to leg_sets_week in every week (W2-09b, B-12)", () => {
+    for (const x of WEEKS) {
+      if (x.w.leg_sets_week === null) continue;
+      const sum = x.w.days.reduce(
+        (a, d) => a + legSetsOfPlannedDay(x.c.t, d),
+        0,
+      );
+      expect(sum, x.where).toBe(x.w.leg_sets_week);
+    }
+  });
 
   test("P34 hints once: no notice code repeats with the same data inside a template", () => {
     for (const x of WEEKS) {

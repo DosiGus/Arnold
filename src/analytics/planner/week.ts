@@ -26,6 +26,7 @@
 import {
   BEGINNER_FIRST_WEEKS_DAYS,
   BUILD_WEEKS,
+  COMBINE_TRANSITION_MIN,
   FIRST_WEEK_COUNTS_SHARE,
   INACTIVE_NO_HARD_WEEKS,
   LAST_HEAVY_LEGS_BEFORE_RACE_DAYS,
@@ -34,6 +35,7 @@ import {
   LEG_DAY_CAP_LIGHT,
   LEG_SETS_MIN_MODIFIED_WEEK,
   LIGHT_LEG_RIR_MIN,
+  LIGHT_LEG_SETS_MAX,
   LIGHTER_RIR_ADD,
   LIGHTER_SETS_FACTOR,
   MAX_HARD_RUNS_BASE_PHASE,
@@ -43,6 +45,8 @@ import {
   POST_RACE_FIRST_RUN_MAX_MIN,
   POST_RACE_NO_HARD_DAYS,
   POST_RACE_VOLUME_FACTOR,
+  RACE_EVE_RUN_MIN,
+  RAMP_SETS_PER_EXERCISE,
   RAMP_WEEKS,
   READINESS_LIGHTER_SETS_FACTOR,
   REENTRY,
@@ -51,11 +55,22 @@ import {
   RIR_BONUS_NO_HISTORY_WEEKS,
   RUN_DELOAD_FACTOR,
   RUN_DELOAD_LEG_SETS_FACTOR,
+  RUN_WALK_SESSIONS_PER_WEEK,
+  SINGLE_RUN_GROWTH,
+  SINGLE_RUN_GROWTH_MAX_ADD,
+  SINGLE_RUN_GROWTH_MIN_ADD,
   STRENGTH_GAP_STAGES,
   TAPER,
   TAPER_LAST_HARD_DAYS_BEFORE,
   TAPER_LEG_SETS,
+  TAPER_MIN_RUN_SHARE,
   TAPER_STRENGTH_SETS,
+  TAPER_WEEK_MIN_DAYS,
+  VOLUME_GROWTH_LOW_BASE_BELOW_MIN,
+  VOLUME_GROWTH_LOW_BASE_MAX_ADD,
+  VOLUME_GROWTH_LOW_BASE_SHARE,
+  VOLUME_GROWTH_MAX,
+  WEEKLY_SET_RANGES,
   roundHalfUp,
 } from "./constants.js";
 import { CONTINUOUS_MINUTES } from "../running/catalog.js";
@@ -66,7 +81,7 @@ import {
   racePhaseOf,
   runWalkMinutes,
 } from "./template-runs.js";
-import { rampTargetOf } from "./template-volume.js";
+import { LEG_SET_PATTERNS } from "./template-slots.js";
 import { plannedRpeOf, strengthLoadMinutes } from "./week-load.js";
 import type {
   DayPlan,
@@ -105,18 +120,9 @@ const MODIFIER_ORDER: readonly Modifier[] = [
   "run_walk",
   "first_28_days",
   "inactive_start",
+  "start_low_volume",
 ];
 
-/** Patterns that carry leg sets (as `LEG_PATTERNS` of template-slots, plus jumps and lower isolation). */
-const LEG_PATTERNS: readonly Pattern[] = [
-  "squat",
-  "hinge",
-  "hip_extension",
-  "knee_flexion",
-  "knee_extension",
-  "isolation_lower",
-  "plyo",
-];
 const LEG_GROUPS: readonly VolumeGroup[] = ["legs", "legs_front", "legs_back"];
 
 /** Race distance classes by kilometres, as in planTemplate. */
@@ -274,17 +280,27 @@ const NO_DETAIL: SessionTimeEstimate = {
   model_version: "",
 };
 
+type WeekNotice = NonNullable<WeekScaffold["notices"]>[number];
+
 interface DayDraft {
   day: number;
   weekday: IsoWeekday;
   skipped: boolean;
+  /** The template's session of the day (also on skipped and dropped days). */
+  planned: SessionTemplate | null;
   session: SessionTemplate | null;
   leg_load: LegLoadLevel;
   runs: Array<DayRun & { slot: RunSlot | null }>;
   cardio: DayCardio[];
+  mobility: string[];
+  /** A unit of the template fell away (race day, X−1, taper, X+1, run-walk cap). */
+  changed: boolean;
+  /** Slot sets and RIR of the day's session (filled after the runs). */
+  slots: DaySlot[];
 }
 
 const isHardRun = (r: DayRun) => r.counts_as_hard && !r.is_race;
+const isLegSetPattern = (p: Pattern) => LEG_SET_PATTERNS.includes(p);
 
 /** Minimum minutes of a continuous run type (CONTINUOUS_MINUTES); interval types have none (0). */
 function typeMinimum(runType: string, level: Level | null): number {
@@ -304,11 +320,61 @@ function easyOf(run: DayRun, minutes = run.minutes): DayRun {
   };
 }
 
+/** R-F46-01: the longest single run from the longest run of the last 30 days. */
+function singleRunCapOf(longest: number): number {
+  return Math.floor(
+    Math.min(
+      Math.max(
+        longest * (1 + SINGLE_RUN_GROWTH),
+        longest + SINGLE_RUN_GROWTH_MIN_ADD,
+      ),
+      longest + SINGLE_RUN_GROWTH_MAX_ADD,
+    ),
+  );
+}
+
+/** R-F46-03 / U32: the week's run minutes from last week's run minutes. */
+function weekRunCapOf(lastWeek: number): number {
+  return Math.floor(
+    lastWeek < VOLUME_GROWTH_LOW_BASE_BELOW_MIN
+      ? Math.min(
+          lastWeek * (1 + VOLUME_GROWTH_LOW_BASE_SHARE),
+          lastWeek + VOLUME_GROWTH_LOW_BASE_MAX_ADD,
+        )
+      : lastWeek * (1 + VOLUME_GROWTH_MAX),
+  );
+}
+
+/**
+ * Whole parts of `total` in proportion to `weights` (largest remainder,
+ * earliest first on a tie); never above a weight.
+ */
+function shareOut(total: number, weights: readonly number[]): number[] {
+  const sum = weights.reduce((a, b) => a + b, 0);
+  if (sum <= 0) return weights.map(() => 0);
+  if (total >= sum) return [...weights];
+  const raw = weights.map((w) => (total * w) / sum);
+  const out = raw.map((x) => Math.floor(x));
+  let left = total - out.reduce((a, b) => a + b, 0);
+  const order = raw
+    .map((x, i) => ({ i, frac: x - Math.floor(x) }))
+    .sort((a, b) => b.frac - a.frac || a.i - b.i);
+  for (const { i } of order) {
+    if (left <= 0) break;
+    if (out[i]! < weights[i]!) {
+      out[i]! += 1;
+      left -= 1;
+    }
+  }
+  return out;
+}
+
 /**
  * The concrete week (R-F13-02, R-F102-01/-02). Throws `PlannerInputError`
- * when the template is not `ok`, when `week_start_local` is no Monday, when a
- * date is not a local date, or when a race is in reach without a known
- * distance (fail closed; Festlegungen zu 4.3 Nr. 1).
+ * when the template is not `ok`, when the stored profile is missing, when
+ * `week_start_local` is no Monday, when a date is not a local date, or when a
+ * race is in reach without a known distance (fail closed; Festlegungen zu 4.3
+ * Nr. 1, B-08).
  */
 export function planWeek(
   template: WeekTemplate,
@@ -319,6 +385,10 @@ export function planWeek(
     throw new PlannerInputError(
       `planWeek needs a template with status ok, got ${template.status}`,
     );
+  // B-08 (W2-09b): without the stored profile the rules on age, inactivity,
+  // job and last training would stay off, so the week fails closed.
+  if (profile === null)
+    throw new PlannerInputError("planWeek needs the stored profile");
   const weekStart = dayNumber(state.week_start_local, "week_start_local");
   if (weekdayOf(weekStart) !== 1)
     throw new PlannerInputError("week_start_local is not a Monday");
@@ -330,9 +400,7 @@ export function planWeek(
   const strengthLevel = template.levels.strength;
   const runLevel = template.levels.run;
   const older =
-    profile?.age_years !== null &&
-    profile?.age_years !== undefined &&
-    profile.age_years >= OLDER_AGE_YEARS;
+    profile.age_years !== null && profile.age_years >= OLDER_AGE_YEARS;
   const unitsOn = (weekday: number) => {
     const td = template.days[weekday - 1]!;
     return (
@@ -341,6 +409,7 @@ export function planWeek(
       td.cardio_slot_ids.length
     );
   };
+  const notices: WeekNotice[] = [];
 
   // ---------------------------------------------- week number (F102-03, G-19)
   const planStartMonday = mondayOf(planStart);
@@ -359,7 +428,7 @@ export function planWeek(
   const raceDist =
     state.days_to_race === null
       ? null
-      : raceDistanceOf(profile?.run?.race_distance_km ?? null);
+      : raceDistanceOf(profile.run?.race_distance_km ?? null);
   if (state.days_to_race !== null && raceDist === null)
     throw new PlannerInputError(
       "days_to_race needs the profile with a race distance",
@@ -369,19 +438,32 @@ export function planWeek(
   const raceAhead: number | null =
     raceDay !== null && raceDay >= weekStart ? raceDay : null;
   const usualRunMin = template.runs.reduce((s, r) => s + r.minutes_max, 0);
+  const lowVolume = usualRunMin < TAPER.low_volume.below_min_per_week;
+  const taperDays =
+    raceDist === null
+      ? 0
+      : lowVolume
+        ? TAPER.low_volume.days
+        : TAPER[raceDist].days;
+  // B-05 (W2-09b): the taper window is day by day, [X − days, X]. A week
+  // tapers when the race lies in it or the window covers at least
+  // TAPER_WEEK_MIN_DAYS of its days; the run factor acts only on window days.
+  const inTaperWindow = (d: number) =>
+    raceAhead !== null && d <= raceAhead && raceAhead - d <= taperDays;
   let taperFactor: number | null = null;
-  if (raceAhead !== null && raceDist !== null) {
-    const low = usualRunMin < TAPER.low_volume.below_min_per_week;
-    const taperDays = low ? TAPER.low_volume.days : TAPER[raceDist].days;
-    if (raceAhead - sunday <= taperDays)
-      taperFactor = low
-        ? TAPER.low_volume.factor
-        : raceDist === "half_marathon"
-          ? raceAhead - weekStart <= 6
-            ? TAPER.half_marathon.factor_last_week
-            : TAPER.half_marathon.factor
-          : TAPER[raceDist].factor;
-  }
+  if (
+    raceAhead !== null &&
+    raceDist !== null &&
+    (raceAhead <= sunday ||
+      days.filter(inTaperWindow).length >= TAPER_WEEK_MIN_DAYS)
+  )
+    taperFactor = lowVolume
+      ? TAPER.low_volume.factor
+      : raceDist === "half_marathon"
+        ? raceAhead <= sunday
+          ? TAPER.half_marathon.factor_last_week
+          : TAPER.half_marathon.factor
+        : TAPER[raceDist].factor;
   const taper = taperFactor !== null;
   const phase = taper
     ? "taper"
@@ -390,9 +472,10 @@ export function planWeek(
       : "none";
 
   // ---------------------------------------------- after the race (F103, G-8)
+  // B-07 (W2-09b): a known race day before this week locks it as well.
   const postRace: { day: number; n: number } | null =
-    raceAhead !== null && raceDist !== null && raceAhead <= sunday
-      ? { day: raceAhead, n: POST_RACE_NO_HARD_DAYS[raceDist] }
+    raceDay !== null && raceDist !== null && raceDay <= sunday
+      ? { day: raceDay, n: POST_RACE_NO_HARD_DAYS[raceDist] }
       : state.days_since_race !== null
         ? {
             day: today - state.days_since_race,
@@ -426,24 +509,38 @@ export function planWeek(
           : null;
   const noHardReentry = runGap !== null && runGap > REENTRY_NO_HARD_ABOVE_DAYS;
   const runWalkTemplate = template.runs.some((r) => r.run_type === "run_walk");
-  const stage =
-    template.sessions.length > 0 ? activeStage(state, profile, week, older) : 0;
+  const hasSessions = template.sessions.length > 0;
+  const stage = hasSessions ? activeStage(state, profile, week, older) : 0;
+  // B-08 (W2-09b, G-8): without a known block start the plan start is the
+  // block start (fail closed: never an open hard run for a run beginner).
   const blockStart =
-    runLevel === "beginner" && state.run_block_start_date !== null
-      ? dayNumber(state.run_block_start_date, "run_block_start_date")
+    runLevel === "beginner"
+      ? dayNumber(
+          state.run_block_start_date ?? state.plan_start_date,
+          "run_block_start_date",
+        )
       : null;
   const first28 = (d: number) =>
     blockStart !== null && d < blockStart + BEGINNER_FIRST_WEEKS_DAYS;
   const inactive =
-    profile?.inactive_3m === true && week <= INACTIVE_NO_HARD_WEEKS;
+    profile.inactive_3m === true && week <= INACTIVE_NO_HARD_WEEKS;
   const beginnerAny = strengthLevel === "beginner" || runLevel === "beginner";
   const strengthBeginnerLight =
     strengthLevel === "beginner" && runLevel !== null && firstFourWeeks;
+  // Stage 5 is "like a beginner" for the weeks the caller passes the gap
+  // (F71); from `last_training` activeStage keeps it to weeks 1–2.
   const ramp =
-    (strengthLevel === "beginner" || older || stage === 5) &&
-    template.sessions.length > 0 &&
-    week <= RAMP_WEEKS;
-  const physicalEarly = profile?.job === "physical" && firstFourWeeks;
+    hasSessions &&
+    (((strengthLevel === "beginner" || older) && week <= RAMP_WEEKS) ||
+      stage === 5);
+  const physicalEarly = profile.job === "physical" && firstFourWeeks;
+  // R-F6-02: a run beginner with strength from intermediate keeps the leg
+  // sets at the lower end of the range in the first 4 weeks.
+  const runBeginnerLegsLow =
+    runLevel === "beginner" &&
+    strengthLevel !== null &&
+    strengthLevel !== "beginner" &&
+    firstFourWeeks;
 
   // ---------------------------------------------- factors (not multiplied, E6 2.13)
   const minOf = (...values: Array<number | null | false>) =>
@@ -451,7 +548,7 @@ export function planWeek(
   const strengthFactor = minOf(
     lighter !== null && LIGHTER_SETS_FACTOR,
     taper && TAPER_STRENGTH_SETS,
-    // F71 stage 2: sets × 0.67 (same value as READINESS_LIGHTER_SETS_FACTOR; no own constant).
+    // F71 stage 2: sets × 0.67 (OR-53 Nr. 7: the one constant of F67/F71).
     stage === 2 && READINESS_LIGHTER_SETS_FACTOR,
   );
   const legFactor = minOf(
@@ -460,13 +557,14 @@ export function planWeek(
     taper && TAPER_LEG_SETS,
     stage === 2 && READINESS_LIGHTER_SETS_FACTOR,
   );
-  const runFactor = minOf(
-    runDeload && RUN_DELOAD_FACTOR,
-    lighter === "overload" && RUN_DELOAD_FACTOR,
-    taperFactor ?? false,
-    reentryRunFactor ?? false,
-    postRaceWeek && POST_RACE_VOLUME_FACTOR,
-  );
+  const runFactorOn = (d: number) =>
+    minOf(
+      runDeload && RUN_DELOAD_FACTOR,
+      lighter === "overload" && RUN_DELOAD_FACTOR,
+      inTaperWindow(d) && (taperFactor ?? false),
+      reentryRunFactor ?? false,
+      postRaceWeek && POST_RACE_VOLUME_FACTOR,
+    );
 
   // ---------------------------------------------- max hard runs and units (F44, F83)
   let maxHardRuns = template.max_hard_runs;
@@ -495,13 +593,12 @@ export function planWeek(
   if (lighter === "overload") maxHardUnits = 0;
 
   // ---------------------------------------------- days: loads, runs, cardio
+  const nearRace = (d: number) =>
+    raceDay !== null &&
+    d < raceDay &&
+    raceDay - d < TAPER_LAST_HARD_DAYS_BEFORE;
   const hardLockedOn = (d: number) =>
-    maxHardRuns === 0 ||
-    first28(d) ||
-    postRaceLocked(d) ||
-    (raceDay !== null &&
-      d < raceDay &&
-      raceDay - d < TAPER_LAST_HARD_DAYS_BEFORE);
+    maxHardRuns === 0 || first28(d) || postRaceLocked(d) || nearRace(d);
   const heavyLockedOn = (d: number) =>
     strengthBeginnerLight ||
     lighter === "overload" ||
@@ -516,15 +613,22 @@ export function planWeek(
     noHardReentry ||
     postRaceLocked(d) ||
     (raceDay !== null &&
-      d < raceDay &&
+      d <= raceDay &&
       raceDay - d < TAPER_LAST_HARD_DAYS_BEFORE);
-  let firstRunAfterRace = true;
+  const singleCap =
+    hasRuns && state.longest_30d_min !== null
+      ? singleRunCapOf(state.longest_30d_min)
+      : null;
+  const reentryOrTaper = (d: number) =>
+    reentryRunFactor !== null || inTaperWindow(d);
+  const note = (code: WeekNotice["code"], d: number, extra = {}) =>
+    notices.push({ code, data: { date_local: dateOf(d), ...extra } });
 
   const drafts: DayDraft[] = days.map((d, i) => {
     const td = template.days[i]!;
     const weekday = (i + 1) as IsoWeekday;
     const skipped = d < planStart || d < today;
-    const session =
+    const planned =
       td.session_key === null
         ? null
         : (template.sessions.find((s) => s.session_key === td.session_key) ??
@@ -534,13 +638,18 @@ export function planWeek(
         day: d,
         weekday,
         skipped,
+        planned,
         session: null,
         leg_load: "none",
         runs: [],
         cardio: [],
+        mobility: [],
+        changed: false,
+        slots: [],
       };
     let legLoad = td.leg_load;
     if (legLoad === "heavy" && heavyLockedOn(d)) legLoad = "light";
+    const runFactor = runFactorOn(d);
 
     let runs: DayDraft["runs"] = td.run_slot_ids
       .map((id) => template.runs.find((r) => r.run_slot_id === id))
@@ -567,16 +676,18 @@ export function planWeek(
         }
         if (run.counts_as_hard && hardLockedOn(d)) run = easyOf(run);
         // Last 2 days before the race only easy (R-F47-04); after it easy (R-F103-03).
-        if (
-          run.long &&
-          ((raceDay !== null &&
-            d < raceDay &&
-            raceDay - d < TAPER_LAST_HARD_DAYS_BEFORE) ||
-            postRaceLocked(d))
-        )
-          run = easyOf(run);
-        // Volume factor (F46, F47, F103); never under the minimum of the run type (R-F47-03, U-a-42).
-        if (!runWalkReentry && runFactor < 1)
+        if (run.long && (nearRace(d) || postRaceLocked(d))) run = easyOf(run);
+        if (!runWalkReentry && runFactor < 1) {
+          // K2 / B-09 (OR-51): in the taper and the re-entry a long run that
+          // the factor pushes under its minimum becomes `base`.
+          if (
+            run.long &&
+            reentryOrTaper(d) &&
+            Math.floor(run.minutes * runFactor) <
+              typeMinimum(run.run_type, runLevel)
+          )
+            run = easyOf(run);
+          // Volume factor (F46, F47, F103); never under the minimum of the run type (R-F47-03, U-a-42).
           run.minutes = Math.min(
             run.minutes,
             Math.max(
@@ -584,25 +695,42 @@ export function planWeek(
               Math.floor(run.minutes * runFactor),
             ),
           );
+        }
+        // B-09 (W2-09b, R-F46-01, R-F46-09): never longer than the single-run
+        // cap of the last 30 days; the safety cap goes before the minimum.
+        if (singleCap !== null && !runWalkReentry && run.minutes > singleCap) {
+          if (run.long && singleCap < typeMinimum(run.run_type, runLevel))
+            run = easyOf(run);
+          run.minutes = singleCap;
+        }
         return { ...run, slot };
       });
-    if (
-      postRace !== null &&
-      d > postRace.day &&
-      runs.length > 0 &&
-      firstRunAfterRace
-    ) {
-      firstRunAfterRace = false;
-      runs = runs.map((r) =>
-        r.minutes > POST_RACE_FIRST_RUN_MAX_MIN || r.counts_as_hard || r.long
-          ? {
-              ...easyOf(r, Math.min(r.minutes, POST_RACE_FIRST_RUN_MAX_MIN)),
-              slot: r.slot,
-            }
-          : r,
-      );
-    }
+    let session = planned;
+    let cardio: DayCardio[] = td.cardio_slot_ids
+      .map((id) => template.cardio.find((c) => c.cardio_slot_id === id))
+      .filter((c): c is NonNullable<typeof c> => c !== undefined)
+      .map((c): DayCardio => {
+        const down = c.intensity === "hard" && cardioHardLockedOn(d);
+        return {
+          cardio_slot_id: c.cardio_slot_id,
+          minutes: c.minutes,
+          intensity: down ? "easy" : c.intensity,
+          modality: c.modality,
+          downgraded: down,
+        };
+      });
+    let mobility = [...td.mobility_slot_ids];
+    let changed = false;
+
     if (raceDay === d && raceDist !== null) {
+      // B-01 (W2-09b, G-13, R-F103-01, O1): the race day holds the race only.
+      if (session !== null || cardio.length > 0 || mobility.length > 0) {
+        note("race_day_units_dropped", d);
+        changed = true;
+      }
+      session = null;
+      cardio = [];
+      mobility = [];
       const race = raceSlot(raceDist, runLevel ?? "beginner", weekday);
       runs = [
         {
@@ -616,34 +744,426 @@ export function planWeek(
           slot: null,
         },
       ];
+    } else if (raceDay !== null && d === raceDay - 1) {
+      // B-03 / K1 (W2-09b, R-F103-02, OR-51): X−1 rest or 15–20 min easy,
+      // no strength and no cardio; the short run is the named exception to
+      // the minimum duration (U-a-33).
+      if (session !== null || cardio.length > 0) {
+        note("race_eve_strength_dropped", d);
+        changed = true;
+      }
+      session = null;
+      cardio = [];
+      if (runs.length > 1) changed = true;
+      runs = runs.slice(0, 1).map((r) => ({
+        ...easyOf(
+          r,
+          Math.min(
+            RACE_EVE_RUN_MIN[1],
+            Math.max(RACE_EVE_RUN_MIN[0], r.minutes),
+          ),
+        ),
+        slot: r.slot,
+      }));
+    } else if (postRace !== null && d === postRace.day + 1 && runs.length > 0) {
+      // B-06 (W2-09b, R-F103-03): the first run comes at X+2 at the earliest.
+      note("post_race_run_dropped", d);
+      runs = [];
+      changed = true;
     }
-
-    const cardio: DayCardio[] = td.cardio_slot_ids
-      .map((id) => template.cardio.find((c) => c.cardio_slot_id === id))
-      .filter((c): c is NonNullable<typeof c> => c !== undefined)
-      .map((c): DayCardio => {
-        const down = c.intensity === "hard" && cardioHardLockedOn(d);
-        return {
-          cardio_slot_id: c.cardio_slot_id,
-          minutes: c.minutes,
-          intensity: down ? "easy" : c.intensity,
-          modality: c.modality,
-          downgraded: down,
-        };
-      });
     return {
       day: d,
       weekday,
       skipped,
+      planned,
       session,
-      leg_load: legLoad,
+      leg_load: session === null ? "none" : legLoad,
       runs,
       cardio,
+      mobility,
+      changed,
+      slots: [],
     };
   });
+  const live = drafts.filter((x) => !x.skipped);
+
+  // First run after the race: easy, at most 30 min (R-F103-03).
+  if (postRace !== null) {
+    const first = live.find((x) => x.day > postRace.day && x.runs.length > 0);
+    if (first)
+      first.runs = first.runs.map((r) =>
+        r.minutes > POST_RACE_FIRST_RUN_MAX_MIN || r.counts_as_hard || r.long
+          ? {
+              ...easyOf(r, Math.min(r.minutes, POST_RACE_FIRST_RUN_MAX_MIN)),
+              slot: r.slot,
+            }
+          : r,
+      );
+  }
+
+  // B-10 (W2-09b, R-F96-02): run-walk re-entry keeps at most 3 sessions, never
+  // on two days in a row; the others fall away with a notice.
+  if (runWalkReentry) {
+    let kept = 0;
+    let last: number | null = null;
+    let dropped = 0;
+    for (const x of live) {
+      if (x.runs.length === 0) continue;
+      if (kept < RUN_WALK_SESSIONS_PER_WEEK && last !== x.day - 1) {
+        kept += 1;
+        last = x.day;
+        if (x.runs.length > 1) {
+          x.runs = x.runs.slice(0, 1);
+          dropped += 1;
+          x.changed = true;
+        }
+      } else {
+        dropped += x.runs.length;
+        x.runs = [];
+        x.changed = true;
+      }
+    }
+    if (dropped > 0)
+      notices.push({
+        code: "run_walk_capped",
+        data: { kept, dropped, max: RUN_WALK_SESSIONS_PER_WEEK },
+      });
+  }
+
+  // B-09 (W2-09b, R-F46-03): the week's run minutes from last week's. A
+  // return after the deload (build week 1) is no increase.
+  if (
+    hasRuns &&
+    !runWalkReentry &&
+    state.last_week_run_minutes !== null &&
+    state.run_build_week !== 1
+  ) {
+    const cap = weekRunCapOf(state.last_week_run_minutes);
+    const plain = live.flatMap((x) => x.runs.filter((r) => !r.is_race));
+    const total = plain.reduce((s, r) => s + r.minutes, 0);
+    if (total > cap && total > 0) {
+      const f = cap / total;
+      for (const r of plain)
+        r.minutes = Math.min(
+          r.minutes,
+          Math.max(
+            typeMinimum(r.run_type, runLevel),
+            Math.floor(r.minutes * f),
+          ),
+        );
+      const after = plain.reduce((s, r) => s + r.minutes, 0);
+      if (after > cap)
+        notices.push({
+          code: "runs_over_week_limit",
+          data: { reason: "last_week", cap, minutes: after },
+        });
+    }
+  }
+
+  // K2 (W2-09b, OR-51): if the taper misses its factor with the runs at their
+  // minimum, one easy run falls away while the runs stay at 80 % or more of
+  // the usual ones (race counted); otherwise a notice.
+  if (taper && taperFactor !== null) {
+    const windowDays = live.filter((x) => inTaperWindow(x.day));
+    const usual = windowDays.reduce(
+      (s, x) =>
+        s +
+        template.days[x.weekday - 1]!.run_slot_ids.reduce(
+          (a, id) =>
+            a +
+            (template.runs.find((r) => r.run_slot_id === id)?.minutes_max ?? 0),
+          0,
+        ),
+      0,
+    );
+    const target = roundHalfUp(usual * taperFactor);
+    const minutesNow = () =>
+      windowDays.reduce(
+        (s, x) =>
+          s +
+          x.runs.filter((r) => !r.is_race).reduce((a, r) => a + r.minutes, 0),
+        0,
+      );
+    if (minutesNow() > target) {
+      const runCount = live.reduce((s, x) => s + x.runs.length, 0);
+      const keepAtLeast = Math.ceil(TAPER_MIN_RUN_SHARE * template.runs.length);
+      const easy = windowDays
+        .flatMap((x) =>
+          x.runs
+            .map((r, k) => ({ x, k, r }))
+            .filter(
+              ({ r, x: y }) =>
+                !r.is_race &&
+                !r.counts_as_hard &&
+                !(raceDay !== null && y.day === raceDay - 1),
+            ),
+        )
+        .sort((a, b) => b.r.minutes - a.r.minutes || a.x.day - b.x.day);
+      const pick = easy[0];
+      if (pick && runCount - 1 >= keepAtLeast) {
+        pick.x.runs.splice(pick.k, 1);
+        pick.x.changed = true;
+        note("taper_run_dropped", pick.x.day);
+      }
+      if (minutesNow() > target)
+        notices.push({
+          code: "runs_over_week_limit",
+          data: { reason: "taper", target, minutes: minutesNow() },
+        });
+    }
+  }
+
+  // B-04 (W2-09b, R-F40-03): with running priority one strength unit per
+  // taper week, the earliest one at least 2 days before the race.
+  if (taper && template.priority === "running") {
+    const withSession = live.filter((x) => x.session !== null);
+    const keep =
+      withSession.find(
+        (x) => raceDay === null || x.day <= raceDay - 2 || x.day > raceDay,
+      ) ?? null;
+    for (const x of withSession) {
+      if (x === keep) continue;
+      x.session = null;
+      x.leg_load = "none";
+      x.changed = true;
+      note("taper_strength_dropped", x.day);
+    }
+  }
+
+  // ---------------------------------------------- strength slots (F24, F35, F41, F71)
+  const rirAddWeek =
+    (lighter !== null ? LIGHTER_RIR_ADD : 0) +
+    (week <= RIR_BONUS_NO_HISTORY_WEEKS ? RIR_BONUS_NO_HISTORY : 0) +
+    (stage >= 4 ? RIR_BONUS_NO_HISTORY : 0);
+  const plyoPause =
+    state.plyo_block_week !== null && state.plyo_block_week > PLYO_BLOCK_WEEKS;
+  const earlyLegBlock =
+    strengthLevel === "beginner" ||
+    (state.leg_block_week !== null &&
+      state.leg_block_week <= LEG_BLOCK_EARLY_WEEKS);
+
+  // Upper groups (B-02, B-11, B-16; R-F24-01, F71 stages 3–5, R-F7-02): the
+  // ramp gives 2 sets per exercise and T at the lower bound; stage 3, stage 4
+  // and the physical job lower T to the lower bound (stage 4: the beginner
+  // start, stage 5 in the ramp: the beginner minimum) and the slots of a
+  // group by the same share. A focus group keeps its distance to the median
+  // of the other groups (U-a-10), so the focus stays visible.
+  const beginnerRow = WEEKLY_SET_RANGES[profile.primary_goal].beginner;
+  const upperGroups = (
+    Object.entries(template.weekly_sets) as Array<
+      [VolumeGroup, NonNullable<WeekTemplate["weekly_sets"][VolumeGroup]>]
+    >
+  ).filter(([g]) => !LEG_GROUPS.includes(g));
+  const lowWeek = !ramp && (stage === 3 || stage === 4 || physicalEarly);
+  const floorOf = (entry: { target: number; range_min: number }) =>
+    Math.min(
+      entry.target,
+      ramp
+        ? stage === 5
+          ? Math.min(entry.range_min, beginnerRow.min)
+          : entry.range_min
+        : stage === 4
+          ? beginnerRow.start
+          : entry.range_min,
+    );
+  const focus = new Set<VolumeGroup>(
+    (profile.focus_muscle_groups ?? []) as VolumeGroup[],
+  );
+  const lowered: Partial<Record<VolumeGroup, number>> = {};
+  if (ramp || lowWeek) {
+    const median = (xs: number[]) => {
+      const v = [...xs].sort((a, b) => a - b);
+      const m = Math.floor(v.length / 2);
+      return v.length === 0
+        ? 0
+        : v.length % 2 === 1
+          ? v[m]!
+          : (v[m - 1]! + v[m]!) / 2;
+    };
+    const plain = upperGroups.filter(([g]) => !focus.has(g));
+    for (const [g, e] of plain) lowered[g] = floorOf(e);
+    const before = median(plain.map(([, e]) => e.target));
+    const after = median(plain.map(([g]) => lowered[g]!));
+    for (const [g, e] of upperGroups)
+      if (focus.has(g))
+        lowered[g] = Math.min(
+          e.target,
+          Math.max(floorOf(e), roundHalfUp(after + (e.target - before))),
+        );
+  }
+  const groupShare = (g: VolumeGroup) => {
+    const e = template.weekly_sets[g];
+    return e && e.target > 0 && lowered[g] !== undefined
+      ? lowered[g]! / e.target
+      : 1;
+  };
+  const upperOld = upperGroups.reduce((s, [, e]) => s + e.target, 0);
+  const upperNew = upperGroups.reduce(
+    (s, [g, e]) => s + (lowered[g] ?? e.target),
+    0,
+  );
+  const overallShare = upperOld > 0 ? upperNew / upperOld : 1;
+  const PATTERN_GROUP: Partial<Record<Pattern, VolumeGroup>> = {
+    push_horizontal: "chest",
+    pull_horizontal: "back",
+    pull_vertical: "back",
+    push_vertical: "shoulders",
+    core: "core",
+    calves: "calves",
+  };
+  const slotShare = (p: Pattern) => {
+    const g = PATTERN_GROUP[p];
+    return g !== undefined && template.weekly_sets[g] !== undefined
+      ? groupShare(g)
+      : overallShare;
+  };
+
+  // Legs (B-12, U-a-7, R-F6-02): the week's leg target as E6 2.13, then
+  // shared over the days in proportion to the template and over the leg
+  // slots of each day, so leg_sets_week is the sum of the slots.
+  const legEntries = (
+    Object.entries(template.weekly_sets) as Array<
+      [VolumeGroup, NonNullable<WeekTemplate["weekly_sets"][VolumeGroup]>]
+    >
+  ).filter(([g]) => LEG_GROUPS.includes(g));
+  const legRangeMin = legEntries.reduce((s, [, e]) => s + e.range_min, 0);
+  const legsLow = lowWeek || runBeginnerLegsLow;
+
+  const setsOf = (x: DayDraft): DaySlot[] =>
+    (x.session?.slots ?? []).map((slot: SessionSlot) => {
+      let sets = slot.sets_target;
+      const legSet = isLegSetPattern(slot.pattern);
+      if (slot.pattern === "plyo") {
+        if (legFactor < 1) sets = Math.max(1, roundHalfUp(sets * legFactor));
+        if (ramp) sets = Math.min(sets, RAMP_SETS_PER_EXERCISE);
+        if (plyoPause) sets = 0;
+      } else if (legSet) {
+        if (ramp) sets = Math.min(sets, RAMP_SETS_PER_EXERCISE);
+      } else {
+        if (ramp) sets = Math.min(sets, RAMP_SETS_PER_EXERCISE);
+        const f = Math.min(
+          strengthFactor,
+          lowWeek ? slotShare(slot.pattern) : 1,
+        );
+        if (f < 1)
+          sets = Math.min(sets, Math.max(1, roundHalfUp(slot.sets_target * f)));
+      }
+      return {
+        slot_id: slot.slot_id,
+        sets_target: sets,
+        target_rir: slot.target_rir,
+        rest_s: slot.rest_s,
+        target_seconds: slot.target_seconds,
+        set_scheme: slot.set_scheme,
+      };
+    });
+  for (const x of live) x.slots = setsOf(x);
+
+  const legIdxOf = (s: SessionTemplate | null) =>
+    (s?.slots ?? [])
+      .map((slot, i) => (isLegSetPattern(slot.pattern) ? i : -1))
+      .filter((i) => i >= 0);
+  const legSetsOfDraft = (x: DayDraft) =>
+    legIdxOf(x.session).reduce((s, i) => s + x.slots[i]!.sets_target, 0);
+  const tplLegs = template.leg_sets_per_week;
+  if (tplLegs !== null) {
+    let target = tplLegs;
+    if (legFactor < 1)
+      target = Math.min(
+        target,
+        Math.max(roundHalfUp(tplLegs * legFactor), LEG_SETS_MIN_MODIFIED_WEEK),
+      );
+    if (legsLow && legRangeMin > 0) target = Math.min(target, legRangeMin);
+    // Shares over all strength days of the template: a skipped day takes
+    // its share with it; the share of a day the week dropped (race, X−1,
+    // taper) goes to the remaining days, never above their own sets.
+    const weights = drafts.map((x) =>
+      legIdxOf(x.planned).reduce(
+        (s, i) => s + x.planned!.slots[i]!.sets_target,
+        0,
+      ),
+    );
+    const shares = shareOut(target, weights);
+    const liveTarget = drafts.reduce(
+      (s, x, k) => (x.skipped ? s : s + shares[k]!),
+      0,
+    );
+    const liveShares = shareOut(
+      liveTarget,
+      drafts.map((x) =>
+        x.skipped || x.session === null ? 0 : legSetsOfDraft(x),
+      ),
+    );
+    drafts.forEach((x, k) => {
+      if (x.skipped || x.session === null) return;
+      lowerLegSets(x.session.slots, x.slots, liveShares[k]!);
+    });
+  }
+
+  // RIR (F35, F41, F71, U-b-37) and the heavy → light cap.
+  let firstSession = true;
+  const rirOf = (x: DayDraft, legBeforeHard: boolean) => {
+    const extraRir = rirAddWeek + (stage === 1 && firstSession ? 1 : 0);
+    const downgradedToLight =
+      x.planned !== null &&
+      x.planned.leg_load === "heavy" &&
+      x.leg_load !== "heavy";
+    x.slots = x.slots.map((s, i) => {
+      const slot = x.session!.slots[i]!;
+      const leg = isLegSetPattern(slot.pattern) || slot.pattern === "plyo";
+      let rir = slot.target_rir;
+      if (rir !== null) {
+        rir += extraRir + (leg && legBeforeHard ? 1 : 0);
+        if (stage === 3) rir = Math.max(rir, 3);
+        if (leg && downgradedToLight) rir = Math.max(rir, LIGHT_LEG_RIR_MIN);
+        rir = Math.min(rir, PLANNER_TARGET_RIR_MAX);
+      }
+      return { ...s, target_rir: rir };
+    });
+    if (downgradedToLight) capLegSets(x.session!.slots, x.slots);
+  };
+  for (const x of live) {
+    if (x.session === null) continue;
+    rirOf(x, false);
+    firstSession = false;
+  }
+
+  // B-12 (W2-09b, F27): the leg load follows the sets and RIR of the slots,
+  // only downwards: ≤ 5 leg sets with every leg RIR ≥ 3 and no jumps is light,
+  // no leg work is none.
+  const recount = (x: DayDraft) => {
+    if (x.session === null) return;
+    // Only where the week changed sets or RIR; the standard week stays the
+    // template (Festlegungen zu 4.3 Nr. 2, OR-40).
+    const same = x.session.slots.every(
+      (slot, i) =>
+        slot.sets_target === x.slots[i]!.sets_target &&
+        slot.target_rir === x.slots[i]!.target_rir,
+    );
+    if (same) return;
+    const legs = legSetsOfDraft(x);
+    const slots = x.session.slots;
+    const jumps = x.slots.some(
+      (s, i) => slots[i]!.pattern === "plyo" && s.sets_target > 0,
+    );
+    const legRirOk = legIdxOf(x.session).every(
+      (i) =>
+        x.slots[i]!.sets_target === 0 ||
+        (x.slots[i]!.target_rir !== null &&
+          x.slots[i]!.target_rir! >= LIGHT_LEG_RIR_MIN),
+    );
+    if (legs === 0 && !jumps) x.leg_load = "none";
+    else if (
+      x.leg_load === "heavy" &&
+      legs <= LIGHT_LEG_SETS_MAX &&
+      legRirOk &&
+      !jumps
+    )
+      x.leg_load = "light";
+  };
+  for (const x of live) recount(x);
 
   // ---------------------------------------------- weekly limits (F44, F83, AB-60)
-  const live = drafts.filter((x) => !x.skipped);
   const hardRunRefs = () =>
     live.flatMap((x) =>
       x.runs.flatMap((r, k) => (isHardRun(r) ? [{ x, k }] : [])),
@@ -680,117 +1200,100 @@ export function planWeek(
       run.x.runs[run.k] = { ...easyOf(r), slot: r.slot };
     } else if (heavy !== undefined) {
       heavy.leg_load = "light";
+      // A K-h day lowered here keeps the light caps (R-F6-03, F83).
+      heavy.slots = heavy.slots.map((s, i) => {
+        const slot = heavy.session!.slots[i]!;
+        const leg = isLegSetPattern(slot.pattern) || slot.pattern === "plyo";
+        return leg && s.target_rir !== null
+          ? { ...s, target_rir: Math.max(s.target_rir, LIGHT_LEG_RIR_MIN) }
+          : s;
+      });
+      capLegSets(heavy.session!.slots, heavy.slots);
+      recount(heavy);
     } else break;
   }
-
-  // ---------------------------------------------- strength slots (F24, F35, F41, F71)
-  const rirAddWeek =
-    (lighter !== null ? LIGHTER_RIR_ADD : 0) +
-    (week <= RIR_BONUS_NO_HISTORY_WEEKS ? RIR_BONUS_NO_HISTORY : 0) +
-    (stage >= 4 ? RIR_BONUS_NO_HISTORY : 0);
-  const plyoPause =
-    state.plyo_block_week !== null && state.plyo_block_week > PLYO_BLOCK_WEEKS;
-  const earlyLegBlock =
-    strengthLevel === "beginner" ||
-    (state.leg_block_week !== null &&
-      state.leg_block_week <= LEG_BLOCK_EARLY_WEEKS);
+  // F50: a heavy leg day in the early leg block two days before a hard run: leg RIR +1.
   const hardRunOn = (d: number) =>
-    drafts.some((x) => x.day === d && !x.skipped && x.runs.some(isHardRun));
-  let firstSession = true;
+    live.some((x) => x.day === d && x.runs.some(isHardRun));
+  for (const x of live) {
+    if (x.session === null || x.leg_load !== "heavy") continue;
+    if (!(earlyLegBlock && hardRunOn(x.day + 2))) continue;
+    x.slots = x.slots.map((s, i) => {
+      const slot = x.session!.slots[i]!;
+      const leg = isLegSetPattern(slot.pattern) || slot.pattern === "plyo";
+      return leg && s.target_rir !== null
+        ? {
+            ...s,
+            target_rir: Math.min(s.target_rir + 1, PLANNER_TARGET_RIR_MAX),
+          }
+        : s;
+    });
+  }
 
   const dayPlans: DayPlan[] = drafts.map((x, i) => {
     const td = template.days[i]!;
     let kind = td.kind;
-    if (x.runs.some((r) => r.is_race))
+    if (!x.skipped && (x.changed || x.runs.some((r) => r.is_race))) {
+      const s = x.session !== null;
+      const r = x.runs.length > 0;
       kind =
-        kind === "strength" || kind === "strength_run"
+        s && r
           ? "strength_run"
-          : kind === "cardio"
-            ? kind
-            : "run";
-    let strength: DayPlan["strength"] = null;
-    if (x.session !== null) {
-      const downgradedToLight =
-        td.leg_load === "heavy" && x.leg_load !== "heavy";
-      const extraRir = rirAddWeek + (stage === 1 && firstSession ? 1 : 0);
-      firstSession = false;
-      const legBeforeHard =
-        x.leg_load === "heavy" && earlyLegBlock && hardRunOn(x.day + 2);
-      const slots: DaySlot[] = x.session.slots.map((slot: SessionSlot) => {
-        const leg = LEG_PATTERNS.includes(slot.pattern);
-        const factor = leg ? legFactor : strengthFactor;
-        let sets = slot.sets_target;
-        if (factor < 1) sets = Math.max(1, roundHalfUp(sets * factor));
-        if (plyoPause && slot.pattern === "plyo") sets = 0;
-        let rir = slot.target_rir;
-        if (rir !== null) {
-          rir += extraRir + (leg && legBeforeHard ? 1 : 0);
-          if (stage === 3) rir = Math.max(rir, 3);
-          if (leg && downgradedToLight) rir = Math.max(rir, LIGHT_LEG_RIR_MIN);
-          rir = Math.min(rir, PLANNER_TARGET_RIR_MAX);
-        }
-        return {
-          slot_id: slot.slot_id,
-          sets_target: sets,
-          target_rir: rir,
-          rest_s: slot.rest_s,
-          target_seconds: slot.target_seconds,
-          set_scheme: slot.set_scheme,
-        };
-      });
-      if (downgradedToLight) capLegSets(x.session.slots, slots);
-      strength = {
-        session_key: x.session.session_key,
-        slots,
-        planned_min: x.session.planned_min,
-      };
+          : s
+            ? "strength"
+            : r
+              ? "run"
+              : x.cardio.length > 0
+                ? "cardio"
+                : x.mobility.length > 0
+                  ? "mobility_only"
+                  : "rest";
     }
     return {
       date_local: dateOf(x.day),
       weekday: x.weekday,
       kind,
-      leg_load: x.leg_load,
-      strength,
+      leg_load: x.skipped ? "none" : x.leg_load,
+      strength:
+        x.session === null
+          ? null
+          : {
+              session_key: x.session.session_key,
+              slots: x.slots,
+              planned_min: x.session.planned_min,
+            },
       runs: x.runs.map(({ slot: _slot, ...r }) => r),
       cardio: x.cardio,
-      mobility_slot_ids: x.skipped ? [] : [...td.mobility_slot_ids],
+      mobility_slot_ids: x.skipped ? [] : x.mobility,
       skipped: x.skipped,
     };
   });
 
   // ---------------------------------------------- weekly T (G-22, U-a-7)
-  const stageLow = stage >= 3;
   const weekly: WeekScaffold["weekly_sets_target"] = {};
-  for (const [group, entry] of Object.entries(template.weekly_sets) as Array<
-    [VolumeGroup, NonNullable<WeekTemplate["weekly_sets"][VolumeGroup]>]
-  >) {
-    const leg = LEG_GROUPS.includes(group);
-    // Legs follow F21 and keep their week value in the ramp (B08: 6 leg sets in weeks 1–4).
-    let t =
-      (ramp || stageLow) && !leg
-        ? rampTargetOf(entry, "beginner", 0)
-        : entry.target;
-    const f = leg ? legFactor : strengthFactor;
-    if (f < 1 && t > 0) t = Math.max(1, roundHalfUp(t * f));
+  for (const [group, entry] of upperGroups) {
+    let t = lowered[group] ?? entry.target;
+    if (strengthFactor < 1 && t > 0)
+      t = Math.min(t, Math.max(1, roundHalfUp(entry.target * strengthFactor)));
     weekly[group] = t;
   }
-  const hasStrengthDay = template.sessions.some((s) => s.weekday !== null);
-  let legSetsWeek = template.leg_sets_per_week;
-  if (legSetsWeek !== null && legFactor < 1)
-    legSetsWeek = hasStrengthDay
-      ? Math.min(
-          legSetsWeek,
-          Math.max(
-            roundHalfUp(legSetsWeek * legFactor),
-            LEG_SETS_MIN_MODIFIED_WEEK,
-          ),
-        )
-      : 0;
-  if (legSetsWeek !== null && legFactor < 1 && weekly.legs !== undefined)
-    weekly.legs = legSetsWeek;
+  const liveDays = dayPlans.filter((d) => !d.skipped);
+  const legSetsWeek =
+    tplLegs === null ? null : live.reduce((s, x) => s + legSetsOfDraft(x), 0);
+  for (const [group, entry] of legEntries) {
+    // Legs follow the slots (B-12, B-18): the chains keep their share.
+    weekly[group] =
+      legSetsWeek === null ||
+      tplLegs === null ||
+      tplLegs === 0 ||
+      legSetsWeek === tplLegs
+        ? entry.target
+        : group === "legs"
+          ? legSetsWeek
+          : roundHalfUp((entry.target * legSetsWeek) / tplLegs);
+  }
 
   // ---------------------------------------------- counts and load (G-13, F82)
-  const liveDays = dayPlans.filter((d) => !d.skipped);
   const hardUnitsPlanned = liveDays.reduce(
     (s, d) =>
       s +
@@ -814,6 +1317,7 @@ export function planWeek(
   if (days.some((d) => !(d < planStart || d < today) && first28(d)))
     modifiers.add("first_28_days");
   if (inactive) modifiers.add("inactive_start");
+  if (physicalEarly || runBeginnerLegsLow) modifiers.add("start_low_volume");
 
   return {
     planner_version: PLANNER_VERSION,
@@ -826,7 +1330,42 @@ export function planWeek(
     weekly_sets_target: weekly,
     leg_sets_week: legSetsWeek,
     planned_load_au: plannedLoadOf(liveDays, template),
+    notices,
   };
+}
+
+/**
+ * Lowers the leg slots of one day to `target` leg sets (B-12): one set less
+ * on the slot with the most sets (the later one on a tie) while it has more
+ * than one; then the last leg slots fall to 0.
+ */
+function lowerLegSets(
+  source: readonly SessionSlot[],
+  slots: DaySlot[],
+  target: number,
+): void {
+  const legIdx = source
+    .map((s, i) => (isLegSetPattern(s.pattern) ? i : -1))
+    .filter((i) => i >= 0);
+  const sum = () => legIdx.reduce((s, i) => s + slots[i]!.sets_target, 0);
+  while (sum() > target) {
+    let best: number | null = null;
+    for (const i of legIdx)
+      if (
+        slots[i]!.sets_target > 1 &&
+        (best === null || slots[i]!.sets_target >= slots[best]!.sets_target)
+      )
+        best = i;
+    if (best === null) break;
+    slots[best] = {
+      ...slots[best]!,
+      sets_target: slots[best]!.sets_target - 1,
+    };
+  }
+  for (const i of [...legIdx].reverse()) {
+    if (sum() <= target) break;
+    slots[i] = { ...slots[i]!, sets_target: 0 };
+  }
 }
 
 /**
@@ -836,7 +1375,7 @@ export function planWeek(
  */
 function capLegSets(source: readonly SessionSlot[], slots: DaySlot[]): void {
   const legIdx = source
-    .map((s, i) => (LEG_PATTERNS.includes(s.pattern) ? i : -1))
+    .map((s, i) => (isLegSetPattern(s.pattern) ? i : -1))
     .filter((i) => i >= 0);
   const sum = () => legIdx.reduce((s, i) => s + slots[i]!.sets_target, 0);
   while (sum() > LEG_DAY_CAP_LIGHT) {
@@ -847,9 +1386,11 @@ function capLegSets(source: readonly SessionSlot[], slots: DaySlot[]): void {
 }
 
 /**
- * Planned week load in AU (F82, OR-28): strength load minutes (half the
- * session minutes without detail, scaled with the planned sets) × planned RPE,
+ * Planned week load in AU (F82, OR-28): strength load minutes × planned RPE,
  * the cardio finisher, runs and cardio by their minutes; mobility 0 (O5).
+ * B-14 (W2-09b, E6 4.8): the strength minutes are the session without its
+ * warm-up, cardio finisher, mobility and combined run (those count on their
+ * own or not at all), halved without detail and scaled with the planned sets.
  * Skipped days do not count. Rounded to whole AU.
  */
 function plannedLoadOf(
@@ -862,10 +1403,22 @@ function plannedLoadOf(
       const session = template.sessions.find(
         (s) => s.session_key === d.strength!.session_key,
       )!;
-      const minutes = strengthLoadMinutes(
-        NO_DETAIL,
-        session.planned_min ?? session.budget_min,
-      );
+      const whole = session.planned_min ?? session.budget_min;
+      const strengthOnly =
+        whole === null
+          ? null
+          : Math.max(
+              0,
+              whole -
+                session.general_warmup_min -
+                session.slots.reduce((s, x) => s + x.warmup_sets, 0) -
+                (session.cardio_finisher_min ?? 0) -
+                (session.mobility_after_min ?? 0) -
+                (session.combine_run_min === null
+                  ? 0
+                  : session.combine_run_min + COMBINE_TRANSITION_MIN),
+            );
+      const minutes = strengthLoadMinutes(NO_DETAIL, strengthOnly);
       const base = session.slots.reduce((s, x) => s + x.sets_target, 0);
       const now = d.strength.slots.reduce((s, x) => s + x.sets_target, 0);
       const share = base > 0 ? now / base : 1;

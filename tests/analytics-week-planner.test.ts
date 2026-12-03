@@ -163,9 +163,9 @@ describe("B01 to B37, one by one (E5 1.3)", () => {
         expect(slot.target_rir === null || slot.target_rir >= 3).toBe(true);
   });
 
-  // Known, to Fable (OR-40): a K-h day with fewer than 6 leg sets stays K-h, so
-  // E5 B01 "week 1 and 2 all K-l" does not hold for a pure strength beginner.
-  test.fails("B01 week 1 has no heavy day (E5 B01; known, OR-40)", () => {
+  // W2-09b (B-12; was test.fails 2): the ramp gives 2 sets per exercise and
+  // the week recounts the leg load after F27, so week 1 is all K-l.
+  test("B01 week 1 has no heavy day (E5 B01; W2-09b, B-12)", () => {
     const t = tplOf("B01");
     const first = planWeek(
       t,
