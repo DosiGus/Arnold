@@ -834,6 +834,12 @@ export const RAMP_SETS_PER_EXERCISE = 2;
 /** min, easy run on the day before a race (K1, OR-51). Source: R-F103-02, OR-47 (VA-4). */
 export const RACE_EVE_RUN_MIN = [15, 20] as const;
 
+/** sets: lowest sets of a non-main slot when the week fit lowers it, and of a restored slot (OR-53 Nr. 6, W2-09b). Source: R-F26-02, R-F23-03. */
+export const SLOT_SETS_FLOOR = 2;
+
+/** steps: upper bound of the focus loop in the week fit (OR-53 Nr. 6, W2-09b); a loop guard, no training value. Source: W2-09a. */
+export const FOCUS_FIT_MAX_STEPS = 200;
+
 /** days of a week inside the taper window that make it a taper week (B-05, W2-09b). Source: E6 2.13 Taper, TAPER. */
 export const TAPER_WEEK_MIN_DAYS = 4;
 
@@ -2062,6 +2068,16 @@ export const CONSTANT_META = {
     unit: "min",
     source: "R-F103-02, OR-47, K1",
     evidence: "faustregel",
+  },
+  SLOT_SETS_FLOOR: {
+    unit: "sets",
+    source: "R-F26-02, R-F23-03",
+    evidence: "faustregel",
+  },
+  FOCUS_FIT_MAX_STEPS: {
+    unit: "steps",
+    source: "W2-09a, OR-53",
+    evidence: "produkt",
   },
   TAPER_WEEK_MIN_DAYS: {
     unit: "days",

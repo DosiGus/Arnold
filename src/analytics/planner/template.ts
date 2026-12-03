@@ -41,6 +41,7 @@ import {
   LEG_MUSCLES,
   RUNNER_STRENGTH_MIN,
   SETS_BELOW_MINIMUM_HINT,
+  SLOT_SETS_FLOOR,
   roundHalfUp,
 } from "./constants.js";
 import { fractionalSets, legSetsOf } from "./set-count.js";
@@ -2046,14 +2047,16 @@ export function planTemplate(
       ];
       const hit = options.find((d) => need.includes(d.slot.pattern));
       if (!hit) continue;
-      const legNow = legSetsOf(itemsOf(session, final), musclesOf) ?? 0;
+      // OR-53 Nr. 5 (W2-09b): unknown leg sets are unknown, not 0, so an
+      // unknown light day takes no extra leg slot.
+      const legNow = legSetsOf(itemsOf(session, final), musclesOf);
       if (
         isLegExercise(hit.exercise_id) &&
         session.leg_load === "light" &&
-        legNow + 2 > LEG_DAY_CAP_LIGHT
+        (legNow === null || legNow + 2 > LEG_DAY_CAP_LIGHT)
       )
         continue;
-      restoredSets[hit.slot.slot_id] = 2;
+      restoredSets[hit.slot.slot_id] = SLOT_SETS_FLOOR;
       restored = hit.slot.slot_id;
       present.add(hit.slot.pattern);
     }
@@ -2104,7 +2107,7 @@ export function planTemplate(
   const sessions = final.sessions.map((session) =>
     session.leg_load === "light" &&
     !session.supplementary &&
-    (legSetsOf(itemsOf(session, final), musclesOf) ?? 0) === 0
+    legSetsOf(itemsOf(session, final), musclesOf) === 0
       ? { ...session, leg_load: "none" as const }
       : session,
   );
@@ -2120,7 +2123,13 @@ export function planTemplate(
       fractionalSets(items, musclesOf, volume.leg_split),
     ))
       planned[g as VolumeGroup] = (planned[g as VolumeGroup] ?? 0) + (v ?? 0);
-    const legs = legSetsOf(items, musclesOf) ?? 0;
+    // OR-53 Nr. 5 (W2-09b): the representatives come from the catalog, so
+    // unknown leg sets break an invariant (fail closed, never 0).
+    const legs = legSetsOf(items, musclesOf);
+    if (legs === null)
+      throw new PlannerInputError(
+        `leg sets of ${session.session_key} are unknown`,
+      );
     legSetsWeek += legs;
     if (session.weekday !== null)
       legSetsByDay.set(

@@ -21,6 +21,7 @@ import {
   FOCUS_BONUS_MIN,
   FOCUS_BONUS_SHARE,
   FOCUS_GROUPS_AUTO_MAX,
+  FOCUS_FIT_MAX_STEPS,
   FOCUS_MARGIN_SETS,
   HEAVY_LEG_MIN_WORKING_SETS,
   LEG_CHAIN_SHARE,
@@ -38,7 +39,9 @@ import {
   RUN_MINUTES_ASSUMED_PER_RUN,
   SECONDARY_GOAL_MUSCLE_BONUS,
   SESSION_CAP_FRACTIONAL,
+  SECONDARY_SET_WEIGHT,
   SETS_BELOW_MINIMUM_HINT,
+  SLOT_SETS_FLOOR,
   TOLERANCE_MIN,
   TOLERANCE_SHARE,
   WEEKLY_SETS_HARD_CAP_NO_WISH,
@@ -654,7 +657,7 @@ const compareKey = (a: readonly number[], b: readonly number[]): number => {
 };
 /** Lowest sets of a slot when the fit lowers it: main keeps its minimum, others 2 (R-F26-02). */
 const fitFloor = (s: FitSlot): number =>
-  s.role === "main" ? s.sets_min : Math.min(s.sets_min, 2);
+  s.role === "main" ? s.sets_min : Math.min(s.sets_min, SLOT_SETS_FLOOR);
 
 /**
  * Sets per slot from the week targets (W2-09a, A-01, A-02, B-19; E6 2.13
@@ -805,7 +808,7 @@ export function fitWeekSets(input: FitInput): Record<string, number> {
       .sort((a, b) => -order(a, b));
     // Last resort: a main lift down to two sets (R-F23-03: 2–4 working sets).
     const capFloor = (x: FitSlot, deep: boolean) =>
-      deep ? Math.min(fitFloor(x), 2) : fitFloor(x);
+      deep ? Math.min(fitFloor(x), SLOT_SETS_FLOOR) : fitFloor(x);
     for (const deep of [false, true])
       while (total(g) > WEEKLY_SETS_HARD_CAP_NO_WISH) {
         const s = legSlots.find(
@@ -820,9 +823,9 @@ export function fitWeekSets(input: FitInput): Record<string, number> {
     while (
       total(g) > WEEKLY_SETS_HARD_CAP_NO_WISH &&
       (lowerOnce(g, 0, true) ||
-        lowerOnce(g, 0, true, 0.5) ||
+        lowerOnce(g, 0, true, SECONDARY_SET_WEIGHT) ||
         // A hinge credits back as a primary muscle (lower_back): it gives way too.
-        lowerOnce(g, 0, true, 0.5, true) ||
+        lowerOnce(g, 0, true, SECONDARY_SET_WEIGHT, true) ||
         dropAccessory(g))
     );
     if (input.focus.includes(g)) continue;
@@ -833,7 +836,7 @@ export function fitWeekSets(input: FitInput): Record<string, number> {
   for (const f of input.focus) {
     if (!upper.includes(f) || others.length === 0) continue;
     const margin = input.focus_margin[f] ?? 0;
-    for (let guard = 0; guard < 200; guard += 1) {
+    for (let guard = 0; guard < FOCUS_FIT_MAX_STEPS; guard += 1) {
       const values = others
         .map((g) => roundHalfUp(total(g)))
         .sort((a, b) => a - b);
