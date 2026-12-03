@@ -120,6 +120,8 @@ describe("leg load levels (F27, R-F27-02 to R-F27-04)", () => {
     const result = load([item("leg-extension", 5, { target_rir: 2 })]);
     expect(result.level).toBe("heavy");
     expect(result.unknown).toBe(false);
+    // OR-33: the heavy day names its reason.
+    expect(result.reasons).toEqual(["leg_rir_below_light"]);
   });
 
   test("Grenzwerte 1.6: RIR 4 and higher stays `light`", () => {

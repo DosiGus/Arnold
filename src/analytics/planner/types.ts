@@ -33,7 +33,8 @@ export type AssumptionReason =
   | "run_level_unknown" // R-F1-05, R-F1-08: unknown run minutes = beginner
   | "strength_level_unknown" // R-F1-08: unclear level, beginner values
   | "equipment_bodyweight_default" // R-F1-05: no equipment named = body weight
-  | "training_days_free"; // R-F1-05: no fixed days, spread freely
+  | "training_days_free" // R-F1-05: no fixed days, spread freely
+  | "run_minutes_assumed"; // R-F21-09: run minutes unknown, runs x 40 (OR-33)
 
 /** Reason of a decision (F99, R-F99-01, R-F99-02, R-F99-04). */
 export type DecisionReason =
@@ -77,7 +78,8 @@ export type LegLoadReason =
   | "plyo_high" // R-F27-04: high or drop contacts
   | "unknown_sets" // R-F27-05
   | "unknown_rir" // R-F27-05
-  | "unknown_exercise"; // R-F27-05
+  | "unknown_exercise" // R-F27-05
+  | "leg_rir_below_light"; // R-F27-03: a leg exercise below LIGHT_LEG_RIR_MIN (OR-33)
 
 /** ISO-Wochentag, 1 = Montag … 7 = Sonntag. Heißt bewusst nicht `Weekday`: Diesen Namen trägt im Bestand der Typ "mon"…"sun" (shared/weekdays.ts). */
 export type IsoWeekday = 1 | 2 | 3 | 4 | 5 | 6 | 7;
@@ -426,7 +428,8 @@ export type PlannerNoticeCode =
   | "slot_dropped_no_candidate"
   | "run_dropped_no_light_day"
   | "downgraded_for_spacing"
-  | "unit_dropped_for_spacing";
+  | "unit_dropped_for_spacing"
+  | "focus_bonus_halved"; // R-F20-02: more than two focus groups (OR-33)
 
 /** Ergebnis von planTemplate: stabil, mit dem Plan gespeichert (D-004, R-F13-01). */
 export interface WeekTemplate {

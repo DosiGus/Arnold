@@ -50,6 +50,7 @@ export function legLoadOfDay(
   let legWork = false;
   let highDamageLowRir = false;
   let legRirBelowLight = false;
+  let statedRirBelowLight = false;
 
   const strengthItems: CountedItem[] = [];
   for (const item of items) {
@@ -102,7 +103,10 @@ export function legLoadOfDay(
       if (highDamage) highDamageLowRir = true;
       continue;
     }
-    if (item.target_rir < LIGHT_LEG_RIR_MIN) legRirBelowLight = true;
+    if (item.target_rir < LIGHT_LEG_RIR_MIN) {
+      legRirBelowLight = true;
+      statedRirBelowLight = true;
+    }
     if (highDamage && item.target_rir <= HIGH_DAMAGE_HEAVY_RIR_MAX)
       highDamageLowRir = true;
   }
@@ -116,6 +120,7 @@ export function legLoadOfDay(
     contacts.drop > 0;
 
   if (heavyBySets) reasons.add("leg_sets_ge_6");
+  if (statedRirBelowLight) reasons.add("leg_rir_below_light");
   if (highDamageLowRir) reasons.add("high_damage_rir");
   if (contacts.low > LIGHT_PLYO_CONTACTS_MAX) reasons.add("plyo_low_gt_40");
   if (contacts.high > 0 || contacts.drop > 0) reasons.add("plyo_high");
