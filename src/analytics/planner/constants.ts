@@ -825,6 +825,9 @@ export const STRIDES = { count: [4, 8], seconds: [15, 20] } as const;
 /** s / reps. Source: F96. */
 export const RUN_WALK_START = { run_s: 60, walk_s: 90, reps: 8 } as const;
 
+/** sessions / week. Source: R-F96-02 (OR-37). */
+export const RUN_WALK_SESSIONS_PER_WEEK = 3;
+
 /** s (+). Source: F96. */
 export const RUN_WALK_STEP_RUN_S = 30;
 
@@ -2038,6 +2041,11 @@ export const CONSTANT_META = {
   },
   STRIDES: { unit: "count x s", source: "F43, F90", evidence: "faustregel" },
   RUN_WALK_START: { unit: "s / reps", source: "F96", evidence: "faustregel" },
+  RUN_WALK_SESSIONS_PER_WEEK: {
+    unit: "sessions / week",
+    source: "R-F96-02",
+    evidence: "faustregel",
+  },
   RUN_WALK_STEP_RUN_S: { unit: "s (+)", source: "F96", evidence: "faustregel" },
   RUN_WALK_STEP_WALK_S: {
     unit: "s (-)",

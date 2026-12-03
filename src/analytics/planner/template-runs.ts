@@ -49,6 +49,7 @@ import {
   PEAK_WEEKS,
   RUN_WALK_BLOCK_MIN_REPS,
   RUN_WALK_BUFFER_S,
+  RUN_WALK_SESSIONS_PER_WEEK,
   RUN_WALK_START,
   SINGLE_RUN_GROWTH,
   SINGLE_RUN_GROWTH_MAX_ADD,
@@ -561,8 +562,8 @@ export function planTemplateRuns(input: TemplateRunsInput): TemplateRuns {
   return result;
 }
 
-/** Run-walk sessions a week (R-F96-02: 3). */
-export const RUN_WALK_START_PER_WEEK = 3;
+/** Run-walk sessions a week (R-F96-02), kept as an alias of the constant (OR-37). */
+export const RUN_WALK_START_PER_WEEK = RUN_WALK_SESSIONS_PER_WEEK;
 
 /**
  * Minutes of a run-walk session at the start stage (R-F96-02, U-b-19): 5 min
