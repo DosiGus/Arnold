@@ -28,7 +28,12 @@ import {
   watchDelivery,
 } from "../src/server/watch/delivery.js";
 import { mountWatchApi } from "../src/server/watch/router.js";
-import type { DatabaseArnoldRuntime } from "../src/server/db/runtime.js";
+import {
+  DatabaseUserRuntime,
+  type DatabaseArnoldRuntime,
+} from "../src/server/db/runtime.js";
+import type { AuthSurface } from "../src/server/auth/router.js";
+import type { PlannerRoute } from "../src/server/planner-config.js";
 import {
   hashWatchToken,
   newWatchToken,
@@ -52,6 +57,29 @@ function withChangedRest(dataset: ArnoldDataset): ArnoldDataset {
       changed = true;
       return { ...item, rest_seconds: (item.rest_seconds ?? 120) + 15 };
     }),
+  });
+}
+
+/** The demo plan with one own cardio session: the two ways mark it apart. */
+function withOwnCardio(dataset: ArnoldDataset): ArnoldDataset {
+  const plan = dataset.plans.find((p) => p.status === "active")!;
+  return ArnoldDatasetSchema.parse({
+    ...dataset,
+    planCardioSessions: [
+      {
+        plan_cardio_session_id: "cardio-w306",
+        plan_version_id: plan.plan_version_id,
+        session_id: "cardio-session-w306",
+        session_order: 9,
+        session_name: "Rad locker",
+        preferred_weekday: 6,
+        minutes: 40,
+        intensity: "easy",
+        modality: "bike",
+        status: "active",
+        row_revision: 1,
+      },
+    ],
   });
 }
 
@@ -334,6 +362,34 @@ describe("POST /plan/ack and watch_delivery (real Postgres)", () => {
     expect(await watchDelivery(db, bob.userId, alice.state.dataset)).toBe(
       "no_watch",
     );
+  });
+
+  it("the account runtime reports the mark of the server's way (OR-41, OR-55 F9)", async () => {
+    const { account, state, call } = await serve();
+    state.dataset = withOwnCardio(state.dataset);
+    const v1 = currentPlanMark(state.dataset, "v1");
+    const v2 = currentPlanMark(state.dataset, "v2");
+    expect(v2).not.toBe(v1);
+    // The watch confirms what a v2 server delivers.
+    await call("/plan/ack", {
+      method: "POST",
+      body: { v: v2 },
+      version: "0.2.0",
+    });
+    const runtime = (planner: PlannerRoute) =>
+      DatabaseUserRuntime.create(
+        db,
+        account.userId,
+        account.trackerId,
+        { assertActive: async () => {} } as unknown as AuthSurface,
+        false,
+        planner,
+      );
+    const delivery = async (planner: PlannerRoute) =>
+      (await runtime(planner)).source.watchDelivery!(state.dataset);
+    expect(await delivery("v2")).toBe("delivered");
+    // A v1 server compares with its own mark: the same watch is pending.
+    expect(await delivery("v1")).toBe("pending");
   });
 
   it("is no_watch once the only watch is unpaired", async () => {

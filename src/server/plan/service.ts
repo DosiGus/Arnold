@@ -79,6 +79,7 @@ import {
 } from "./domain.js";
 import { PlanError, planError, toPlanError } from "./errors.js";
 import { PlanAdjustmentService } from "./adjustments.js";
+import type { PlannerProfileSource } from "./planner-profile.js";
 
 /** The user's own exercises created alongside a new plan (B11). */
 interface OwnExercises {
@@ -162,6 +163,16 @@ export class TrainingPlanService {
    */
   useDraftStartLoads(provider: DraftStartLoadsProvider) {
     this.startLoads = provider;
+  }
+  /** W3-06: the caller's planner profile, supplied by the setup side. */
+  private profileSource: PlannerProfileSource | null = null;
+  /**
+   * Hands in the supplier of the planner profile (Handbuch 4.6, OR-55 F10).
+   * Set once where the service is built; the plan service never reads the
+   * setup itself. Planner v2 only (W3-07a reads it).
+   */
+  usePlannerProfileSource(source: PlannerProfileSource) {
+    this.profileSource = source;
   }
   /** UX-008: adjustments for a while, on the same store and identity. */
   readonly adjustments: PlanAdjustmentService;

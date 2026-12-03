@@ -1,0 +1,524 @@
+/**
+ * Planner inputs from the stored answers (ARN-WP W3-06, Handbuch 4.3, 4.6).
+ *
+ * The one place that turns setup answers, the run profile and the mobility
+ * profile into a `PlannerProfile`, the account's history into a
+ * `PlannerState`, and catalog rows into `PlannerExercise`s. Pure: it reads
+ * nothing itself. What it translates is handed in by a supplier
+ * (`PlannerProfileSource`, src/server/onboarding/planner-source.ts), so the
+ * plan service never reads the setup (service.ts, "never reads the setup
+ * itself") and this module imports nothing from src/server/onboarding.
+ *
+ * The profile never comes from tool arguments (I-12): the supplier takes the
+ * identity from the verified context only.
+ */
+import {
+  BODY_AREAS,
+  BUILD_WEEKS,
+  REENTRY,
+} from "../../analytics/planner/constants.js";
+import type {
+  BodyArea,
+  IsoWeekday,
+  Level,
+  PlannerExercise,
+  PlannerProfile,
+  PlannerProfilePatch,
+  PlannerState,
+  PrimaryGoal,
+  WeekTemplate,
+} from "../../analytics/planner/types.js";
+import {
+  STARTER_EXERCISES,
+  EQUIPMENT,
+  EQUIPMENT_LABEL,
+  MUSCLE_GROUP_OF,
+} from "../../shared/exercise-starter-catalog.js";
+import {
+  isMobilityWorkout,
+  isRunWorkout,
+  isStrengthWorkout,
+  type ArnoldDataset,
+  type ArnoldExercise,
+  type ArnoldMobilityProfile,
+  type ArnoldRunProfile,
+} from "../../shared/arnold-schema-v1.js";
+import {
+  TRAINING_GOALS,
+  environmentOfPlaces,
+  experienceOf,
+  modulesOf,
+  type OnboardingProfile,
+  type RunBackground,
+  type StrengthBackground,
+  type Weekday,
+} from "../../shared/onboarding-contract.js";
+import { localDay } from "../run/views.js";
+
+/* ------------------------------------------------------------ the supplier */
+
+/**
+ * The raw answers the supplier hands over. During a setup they are the open
+ * setup's answers (run and mobility profiles are only written when it
+ * finishes); afterwards the newest completed setup (A1 K3) plus the stored
+ * run and mobility profiles, which win over the setup's copies because the
+ * user may have changed them since.
+ */
+export interface PlannerProfileRaw {
+  setup: OnboardingProfile;
+  /** Newest stored run profile; null = none (then the setup's run answers). */
+  run_profile: ArnoldRunProfile | null;
+  /** Newest stored mobility profile; null = none (then the setup's answer). */
+  mobility_profile: ArnoldMobilityProfile | null;
+  /** A confirmed health notice (D-170); null = none. */
+  health_notice: { text_version: string; adult_confirmed: true } | null;
+  /** The active plan version, for old accounts (A1 6.3); null = none. */
+  active_plan: { days_per_week: number | null; goal_key: string | null } | null;
+}
+
+/** Festlegungen zu 4.3 Nr. 3: a profile, or the required answers it lacks. */
+export type PlannerProfileResult =
+  { ok: true; profile: PlannerProfile } | { ok: false; missing: string[] };
+
+/**
+ * Supplies the caller's planner profile to the plan service (Handbuch 4.6
+ * "Profil und Gerüst", OR-55 F10). The identity comes from `context` (the
+ * verified token), never from an argument; an identity failure throws.
+ * `null` = the account has no setup to plan from.
+ */
+export interface PlannerProfileSource {
+  profileFor(context: unknown): Promise<PlannerProfileResult | null>;
+}
+
+/* ------------------------------------------------------------ translation */
+
+/** OR-17, OR-55 F12: the setup's weekday keys as planner weekdays. */
+export const ISO_WEEKDAY: Readonly<Record<Weekday, IsoWeekday>> = {
+  mon: 1,
+  tue: 2,
+  wed: 3,
+  thu: 4,
+  fri: 5,
+  sat: 6,
+  sun: 7,
+};
+
+const isoDays = (days: readonly Weekday[]): IsoWeekday[] =>
+  [...new Set(days.map((d) => ISO_WEEKDAY[d]))].sort((a, b) => a - b);
+
+const isoNumbers = (days: readonly number[]): IsoWeekday[] =>
+  [...new Set(days)]
+    .filter((d): d is IsoWeekday => Number.isInteger(d) && d >= 1 && d <= 7)
+    .sort((a, b) => a - b);
+
+const RACE_KM = { "5k": 5, "10k": 10, half_marathon: 21.0975 } as const;
+
+/** The run goal a profile without one stands for: no race distance. */
+const RUN_GOAL_WITHOUT_ANSWER = "fitness";
+
+const isGoal = (value: string | null | undefined): value is PrimaryGoal =>
+  value !== null &&
+  value !== undefined &&
+  (TRAINING_GOALS as readonly string[]).includes(value);
+
+const PLANNER_AREAS: ReadonlySet<string> = new Set(BODY_AREAS);
+
+/**
+ * D-161: the answer, or from recent/pause; unknown stays null. Regular
+ * training is "current"; otherwise the last break names the stage.
+ */
+function lastTrainingOf(
+  b: StrengthBackground | undefined,
+): PlannerProfile["strength_last_training"] {
+  if (!b) return null;
+  if (b.last_training) return b.last_training;
+  if (b.recent === "regular") return "current";
+  if (b.recent === undefined || b.pause === undefined) return null;
+  return b.pause === "none" ? "current" : b.pause;
+}
+
+/**
+ * AB-25, F109-03: true only when both strength and running are known to have
+ * been absent in the last three months; known activity is false; else null.
+ */
+function inactiveOf(
+  strength: StrengthBackground | undefined,
+  run: RunBackground | undefined,
+): boolean | null {
+  const sr = strength?.recent;
+  const rr = run?.recent;
+  if (sr === "regular" || sr === "irregular" || rr === "gt10" || rr === "lt10")
+    return false;
+  return sr === "none" && rr === "none" ? true : null;
+}
+
+/** Run break of the running status; regular running is no break. */
+function runGapOf(
+  b: RunBackground | undefined,
+): NonNullable<PlannerProfile["run"]>["run_gap"] {
+  if (!b) return null;
+  if (b.recent === "gt10") return "none";
+  return b.pause ?? null;
+}
+
+function runOf(raw: PlannerProfileRaw): PlannerProfile["run"] {
+  const stored = raw.run_profile;
+  const setup = raw.setup.training.run;
+  const goal = stored?.goal ?? setup?.goal ?? RUN_GOAL_WITHOUT_ANSWER;
+  const race_date = stored?.race_date ?? setup?.race_date ?? null;
+  return {
+    goal,
+    race_date,
+    // A distance only with a race date: a goal "10k" alone is no race.
+    race_distance_km:
+      race_date !== null && goal !== "fitness" ? RACE_KM[goal] : null,
+    runs_per_week: stored?.runs_per_week ?? setup?.runs_per_week ?? null,
+    long_run_weekday:
+      isoNumbers(
+        stored?.long_run_weekday != null ? [stored.long_run_weekday] : [],
+      )[0] ?? null,
+    base_minutes_per_week:
+      stored?.base_minutes_per_week ?? setup?.base_minutes_per_week ?? null,
+    longest_run_4w_min:
+      stored?.longest_run_4w_min ?? setup?.longest_run_4w_min ?? null,
+    long_run_minutes_max:
+      stored?.long_run_minutes_max ?? setup?.long_run_minutes_max ?? null,
+    long_run_minutes_firm:
+      stored?.long_run_minutes_firm ?? setup?.long_run_minutes_firm ?? null,
+    run_level: experienceOf(setup?.background) as Level | null,
+    run_gap: runGapOf(setup?.background),
+  };
+}
+
+function mobilityOf(raw: PlannerProfileRaw): PlannerProfile["mobility"] {
+  const stored = raw.mobility_profile;
+  if (stored?.wants)
+    return {
+      stiff_areas: [...stored.stiff_areas],
+      morning_minutes: stored.morning_minutes,
+      morning_weekdays:
+        stored.morning_weekdays === null
+          ? null
+          : isoNumbers(stored.morning_weekdays),
+      sessions_per_week: stored.sessions_per_week,
+      sessions_minutes: stored.sessions_minutes,
+      placement: stored.sessions_placement,
+    };
+  const answer = raw.setup.training.mobility;
+  if (answer?.wants)
+    return {
+      stiff_areas: [...answer.stiff_areas],
+      morning_minutes: answer.morning?.minutes ?? null,
+      morning_weekdays: answer.morning
+        ? isoDays(answer.morning.weekdays)
+        : null,
+      sessions_per_week: answer.sessions?.per_week ?? null,
+      sessions_minutes: answer.sessions?.minutes ?? null,
+      placement: answer.sessions?.placement ?? null,
+    };
+  // The module is chosen but not answered yet: nothing is known.
+  return {
+    stiff_areas: [],
+    morning_minutes: null,
+    morning_weekdays: null,
+    sessions_per_week: null,
+    sessions_minutes: null,
+    placement: null,
+  };
+}
+
+/** Applies `PlannerProfilePatch` (9.1, profile_changes of a rebuild). */
+function patched(
+  profile: PlannerProfile,
+  changes: PlannerProfilePatch | undefined,
+): PlannerProfile {
+  if (!changes) return profile;
+  const { run, ...rest } = changes;
+  const next: PlannerProfile = { ...profile, ...rest };
+  if (rest.training_days) next.training_days = isoNumbers(rest.training_days);
+  if (run && profile.run) next.run = { ...profile.run, ...run };
+  return next;
+}
+
+/**
+ * The planner profile of the raw answers, or the required answers it lacks
+ * (`days_per_week`, `session_minutes`, `primary_goal`, `environment`, with the
+ * field paths of `requiredFieldsFor`). Pure; never throws on content.
+ */
+export function plannerProfileFor(
+  raw: PlannerProfileRaw,
+  changes?: PlannerProfilePatch,
+): PlannerProfileResult {
+  const { setup } = raw;
+  const t = setup.training;
+  const modules = modulesOf(t);
+  const days =
+    t.days_per_week ??
+    (t.training_days?.length ? t.training_days.length : null) ??
+    raw.active_plan?.days_per_week ??
+    null;
+  const primary =
+    t.primary_goal ??
+    (isGoal(raw.active_plan?.goal_key) ? raw.active_plan.goal_key : null);
+  const environment = t.environment ?? environmentOfPlaces(t.places ?? []);
+  const missing: string[] = [];
+  if (setup.path === null) missing.push("path");
+  if (primary === null) missing.push("training.primary_goal");
+  if (days === null) missing.push("training.days_per_week");
+  if (t.session_minutes === null) missing.push("training.session_minutes");
+  if (environment === null) missing.push("training.environment");
+  if (
+    missing.length ||
+    setup.path === null ||
+    primary === null ||
+    days === null ||
+    t.session_minutes === null ||
+    environment === null
+  )
+    return { ok: false, missing };
+
+  const notice = raw.health_notice ?? setup.person.health_notice ?? null;
+  const placeByWeekday = t.place_by_weekday
+    ? Object.fromEntries(
+        Object.entries(t.place_by_weekday).map(([day, place]) => [
+          ISO_WEEKDAY[day as Weekday],
+          place,
+        ]),
+      )
+    : null;
+  const mobilityWanted =
+    raw.mobility_profile?.wants ?? t.mobility?.wants ?? false;
+  const profile: PlannerProfile = {
+    path: setup.path,
+    modules: {
+      strength: modules.strength !== false,
+      running: modules.running,
+      mobility: modules.mobility,
+      morning_routine: modules.morning_routine,
+      // Absent in older setups: mobility without a morning routine means
+      // sessions (OnboardingModulesSchema).
+      mobility_sessions:
+        modules.mobility_sessions ??
+        (mobilityWanted
+          ? (raw.mobility_profile?.sessions_per_week ??
+              (t.mobility?.wants ? t.mobility.sessions?.per_week : null) ??
+              null) !== null
+          : modules.mobility && !modules.morning_routine),
+    },
+    primary_goal: primary,
+    secondary_goals: (t.secondary_goals ?? [])
+      .filter((g) => g !== primary)
+      .slice(0, 3),
+    strength_level:
+      t.experience ?? (experienceOf(t.strength_background) as Level | null),
+    strength_last_training: lastTrainingOf(t.strength_background),
+    inactive_3m: inactiveOf(t.strength_background, t.run?.background),
+    days_per_week: days,
+    training_days: t.training_days?.length ? isoDays(t.training_days) : null,
+    days_change_weekly: t.days_change_weekly ?? null,
+    session_minutes: t.session_minutes,
+    run_placement: t.run_placement ?? null,
+    priority_override: t.priority_override ?? null,
+    environment,
+    place_by_weekday: placeByWeekday,
+    equipment: [...new Set(t.equipment ?? [])].sort(),
+    split: t.split ?? "auto",
+    focus_muscle_groups: [...new Set(t.focus_muscle_groups ?? [])].sort(),
+    preferred_exercise_ids: [...new Set(t.preferred_exercise_ids ?? [])].sort(),
+    avoided_exercise_ids: [...new Set(t.avoided_exercise_ids ?? [])].sort(),
+    protect_areas: [...new Set(setup.person.protect_areas ?? [])]
+      .filter((a): a is BodyArea => PLANNER_AREAS.has(a))
+      .sort(),
+    // F100: temporary areas and the safety state have no source before W8-04.
+    protect_areas_temp: [],
+    safety_state: "none",
+    job: t.job ?? null,
+    age_years: setup.person.age_years ?? null,
+    health_notice: notice
+      ? { text_version: notice.text_version, adult_confirmed: true }
+      : null,
+    supersets_allowed: t.supersets_allowed ?? true,
+    short_rests_by_choice: t.short_rests_by_choice ?? null,
+    cardio_finisher_wanted: t.cardio_finisher_wanted ?? null,
+    current_cardio_minutes_week: t.current_cardio_minutes_week ?? null,
+    run: modules.running ? runOf(raw) : null,
+    mobility: modules.mobility ? mobilityOf(raw) : null,
+  };
+  return { ok: true, profile: patched(profile, changes) };
+}
+
+/* ------------------------------------------------------------ catalog */
+
+const STARTER = new Map(STARTER_EXERCISES.map((e) => [e.exercise_id, e]));
+
+/**
+ * Requirements of an own exercise from its free equipment text. Unknown
+ * equipment is a requirement no home has, so the exercise is only offered
+ * where everything is there (gym) instead of being guessed as bodyweight.
+ */
+function needsOf(exercise: ArnoldExercise): string[] {
+  const text = exercise.equipment.toLowerCase();
+  if (/körpergewicht|bodyweight|ohne/.test(text)) return [];
+  const found = EQUIPMENT.filter(
+    (key) =>
+      text.includes(key.replace(/_/g, " ")) ||
+      text.includes(EQUIPMENT_LABEL[key].toLowerCase()),
+  );
+  if (/maschine|machine/.test(text)) return [...found, "machine"];
+  if (/kabel|cable/.test(text)) return [...found, "cable"];
+  return found.length ? [...found] : ["unknown_equipment"];
+}
+
+/**
+ * The account's exercises as the planner sees them. Catalog exercises keep
+ * the catalog's group and requirements; own exercises get them from their
+ * muscles and equipment text. Unclassified fields stay null (never a guess).
+ */
+export function catalogForPlanner(
+  dataset: Pick<ArnoldDataset, "exercises">,
+): PlannerExercise[] {
+  return dataset.exercises
+    .map((e): PlannerExercise => {
+      const starter = STARTER.get(e.exercise_id);
+      const primary = [
+        ...(e.primary_muscles ?? starter?.primary_muscles ?? []),
+      ];
+      return {
+        exercise_id: e.exercise_id,
+        name_de: e.name_de,
+        status: e.status,
+        family_key: e.family_key,
+        muscle_group:
+          starter?.muscle_group ??
+          (primary[0] ? MUSCLE_GROUP_OF[primary[0]] : e.primary_muscle),
+        primary_muscles: primary,
+        secondary_muscles: [
+          ...(e.secondary_muscles ?? starter?.secondary_muscles ?? []),
+        ],
+        mechanic: e.mechanic ?? starter?.mechanic ?? null,
+        kind: e.kind ?? starter?.kind ?? null,
+        level: e.level ?? starter?.level ?? null,
+        needs: starter ? [...starter.needs] : needsOf(e),
+        default_execution_mode: e.default_execution_mode,
+      };
+    })
+    .sort((a, b) => (a.exercise_id < b.exercise_id ? -1 : 1));
+}
+
+/* ------------------------------------------------------------ week state */
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const dayNo = (date: string) =>
+  Math.round(Date.parse(`${date}T00:00:00Z`) / DAY_MS);
+const dateOf = (n: number) => new Date(n * DAY_MS).toISOString().slice(0, 10);
+const mondayNo = (n: number) => n - ((((n + 3) % 7) + 7) % 7);
+/** Calendar days between two local dates (b − a). */
+const daysBetween = (a: string, b: string) => dayNo(b) - dayNo(a);
+
+/** 3:1 counter of the run weeks (AB-26): build weeks plus one easier week. */
+const RUN_CYCLE_WEEKS = BUILD_WEEKS + 1;
+/** The window the state field `longest_30d_min` names. */
+const LONGEST_WINDOW_DAYS = 30;
+
+export interface PlannerStateInput {
+  template: WeekTemplate;
+  profile: PlannerProfile;
+  dataset: Pick<ArnoldDataset, "workouts" | "runs">;
+  /** The dataset's time zone (Handbuch 4.6): "today" is a local day there. */
+  timezone: string;
+  now: Date;
+  /** First local day of the plan version. */
+  plan_start_local: string;
+}
+
+/**
+ * The state of the week that contains today (R-F102-01: the planner knows
+ * no "today" but this). Counts and gaps come only from `workout_date_local`
+ * of completed workouts and the dataset's time zone, never from a UTC
+ * conversion. Unknown values stay null (unknown is not 0); lighter weeks and
+ * jump blocks have no record yet and stay null.
+ */
+export function plannerStateFor(input: PlannerStateInput): PlannerState {
+  const { profile, dataset, plan_start_local } = input;
+  const today = localDay(input.now.toISOString(), input.timezone);
+  const todayNo = dayNo(today);
+  const weekStart = mondayNo(todayNo);
+  const done = dataset.workouts.filter(
+    (w) => w.status === "completed" && w.workout_date_local <= today,
+  );
+  const since = done.filter((w) => w.workout_date_local >= plan_start_local);
+  const last = (pick: (w: (typeof done)[number]) => boolean) => {
+    const dates = done.filter(pick).map((w) => w.workout_date_local);
+    return dates.length ? dates.sort().at(-1)! : null;
+  };
+  const lastStrength = last(isStrengthWorkout);
+  const lastRun = last(isRunWorkout);
+
+  const runMinutes = new Map(
+    dataset.runs
+      .filter((r) => r.timer_s !== null)
+      .map((r) => [r.workout_id, Math.round((r.timer_s ?? 0) / 60)]),
+  );
+  const runsIn = (from: number, to: number) =>
+    done.filter(
+      (w) =>
+        isRunWorkout(w) &&
+        runMinutes.has(w.workout_id) &&
+        dayNo(w.workout_date_local) >= from &&
+        dayNo(w.workout_date_local) <= to,
+    );
+  const last30 = runsIn(todayNo - (LONGEST_WINDOW_DAYS - 1), todayNo);
+  const lastWeek = runsIn(weekStart - 7, weekStart - 1);
+
+  const race = profile.run?.race_date ?? null;
+  const raceIn = race === null ? null : daysBetween(today, race);
+  const planWeeks = Math.max(
+    0,
+    Math.floor((weekStart - mondayNo(dayNo(plan_start_local))) / 7),
+  );
+  const strengthGap =
+    lastStrength === null ? null : daysBetween(lastStrength, today);
+  const running = profile.modules.running && input.template.runs.length > 0;
+  return {
+    week_start_local: dateOf(weekStart),
+    today_local: today,
+    plan_start_date: plan_start_local,
+    completed: {
+      strength: since.filter(isStrengthWorkout).length,
+      runs: since.filter(isRunWorkout).length,
+      mobility: since.filter(isMobilityWorkout).length,
+    },
+    days_to_race: raceIn !== null && raceIn >= 0 ? raceIn : null,
+    days_since_race: raceIn !== null && raceIn < 0 ? -raceIn : null,
+    last_race_distance:
+      raceIn !== null &&
+      raceIn < 0 &&
+      profile.run &&
+      profile.run.goal !== "fitness"
+        ? profile.run.goal
+        : null,
+    longest_30d_min: last30.length
+      ? Math.max(...last30.map((w) => runMinutes.get(w.workout_id)!))
+      : null,
+    last_week_run_minutes: lastWeek.length
+      ? lastWeek.reduce((s, w) => s + runMinutes.get(w.workout_id)!, 0)
+      : null,
+    strength_gap_days: strengthGap,
+    run_gap_days: lastRun === null ? null : daysBetween(lastRun, today),
+    // G-8: without a known block start planWeek takes the plan start.
+    run_block_start_date: null,
+    run_build_week: running ? (planWeeks % RUN_CYCLE_WEEKS) + 1 : null,
+    weeks_since_lighter_week: null,
+    days_since_lighter_week: null,
+    // U-a-38: calendar weeks of the version; anew after a strength break
+    // over 28 days.
+    leg_block_week:
+      profile.modules.strength && input.template.sessions.length > 0
+        ? strengthGap !== null && strengthGap > REENTRY.restart_over_days
+          ? 1
+          : planWeeks + 1
+        : null,
+    plyo_block_week: null,
+    lighter_week: null,
+  };
+}

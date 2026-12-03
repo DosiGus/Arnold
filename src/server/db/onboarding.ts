@@ -199,6 +199,20 @@ export class PostgresOnboardingRepository implements OnboardingStateRepository {
     });
   }
 
+  findLatestCompletedByOwner(owner: string) {
+    return this.run(async (client) => {
+      const row = (
+        await client.query<{ record: unknown }>(
+          `select record from arnold.onboarding_sessions
+            where user_id = $1 and owner_subject = $2 and status = 'COMPLETED'
+            order by updated_at desc, revision desc limit 1`,
+          [this.userId, owner],
+        )
+      ).rows[0];
+      return row ? parse(row.record) : undefined;
+    });
+  }
+
   addToken(sessionId: string, fingerprint: string) {
     return this.run(async (client) => {
       const current = await this.load(client, sessionId, true);
