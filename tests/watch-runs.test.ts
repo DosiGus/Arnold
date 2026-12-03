@@ -6,6 +6,7 @@
  * error cases, and that no heart-rate value or zone bound reaches the
  * database without the health consent.
  */
+import { DEFAULT_PLANNER } from "./helpers/planner-modes";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import express from "express";
 import type { Server } from "node:http";
@@ -74,6 +75,7 @@ type Account = Awaited<ReturnType<typeof newAccount>>;
 async function athlete() {
   const account = await newAccount(db);
   const runs = new RunService({
+    planner: DEFAULT_PLANNER,
     mode: "database",
     trackerId: account.trackerId,
     store: account.store,

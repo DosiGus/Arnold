@@ -8,6 +8,11 @@ import { DatabaseArnoldRuntime } from "./db/runtime.js";
 import { retentionDaysFrom, scheduleRetention } from "./account/retention.js";
 import { logServerError } from "./tool-log.js";
 import {
+  loadPlannerConfig,
+  PLANNER_SWITCH,
+  type PlannerRoute,
+} from "./planner-config.js";
+import {
   dailyHealthStartMessage,
   describeDailyHealthConfig,
   loadDailyHealthConfig,
@@ -24,6 +29,9 @@ export async function createConfiguredHttpApp(
   options: Pick<ServerOptions, "root" | "host"> = {},
   env: NodeJS.ProcessEnv = process.env,
 ) {
+  // Read once here: an invalid value stops the start (Teil 3.5).
+  const { planner } = loadPlannerConfig(env);
+  console.log(plannerStartMessage(planner));
   const config = loadAuthConfig(env);
   const metadata = config.oidc
     ? await fetchAuthorizationServerMetadata({
@@ -35,7 +43,7 @@ export async function createConfiguredHttpApp(
       config,
       authorizationServerMetadata: metadata,
     });
-    return createHttpApp({ ...options, env, auth });
+    return createHttpApp({ ...options, env, auth, planner });
   }
 
   // Real accounts: a login is required and the identity store is the
@@ -78,6 +86,7 @@ export async function createConfiguredHttpApp(
       "Garmin-Tageswerte: WARNUNG, GARMIN_DAILY_USER_ID gehört zu keinem aktiven Konto; niemand bekommt Werte.",
     );
   const runtime = new DatabaseArnoldRuntime({
+    planner,
     db,
     auth,
     identities,
@@ -90,7 +99,14 @@ export async function createConfiguredHttpApp(
       logServerError("retention failed", error);
     }),
   );
-  return createHttpApp({ ...options, env, auth, database: runtime });
+  return createHttpApp({ ...options, env, auth, database: runtime, planner });
+}
+
+/** The start message names the way, so nobody has to guess which one runs. */
+export function plannerStartMessage(planner: PlannerRoute): string {
+  return planner === "v2"
+    ? `Planung: Weg v2 (${PLANNER_SWITCH}=on).`
+    : `Planung: Weg v1 (${PLANNER_SWITCH} leer oder off).`;
 }
 
 /** Connections per instance. Fails closed on anything but a small integer. */

@@ -3,6 +3,7 @@
  * verification for ChatGPT, real MCP tools, real watch endpoints and the test
  * Postgres. From the code on the watch to a working watch token.
  */
+import { DEFAULT_PLANNER } from "./helpers/planner-modes";
 import {
   afterAll,
   afterEach,
@@ -115,6 +116,7 @@ beforeEach(async () => {
     }),
   });
   const runtime = new DatabaseArnoldRuntime({
+    planner: DEFAULT_PLANNER,
     db,
     auth,
     identities,

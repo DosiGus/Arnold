@@ -9,6 +9,7 @@
  * becoming reachable. The classification table is only as good as the
  * guarantee that nothing escapes it.
  */
+import { DEFAULT_PLANNER } from "./helpers/planner-modes";
 import { afterEach, describe, expect, it } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -83,6 +84,17 @@ describe("every published tool is classified", () => {
     const server = createArnoldMcpServer(
       runtime.source,
       "dist/views/dashboard/dashboard.html",
+      undefined, // clock
+      undefined, // logging
+      undefined, // actorContext
+      undefined, // plans
+      undefined, // onboarding
+      undefined, // guard
+      undefined, // runs
+      undefined, // mobility
+      undefined, // uiDomain
+      undefined, // previewUi
+      DEFAULT_PLANNER,
     );
     const tools = await publishedTools(server);
 
@@ -102,6 +114,12 @@ describe("every published tool is classified", () => {
       undefined,
       runtime.plans,
       runtime.onboarding,
+      undefined, // guard
+      undefined, // runs
+      undefined, // mobility
+      undefined, // uiDomain
+      undefined, // previewUi
+      DEFAULT_PLANNER,
     );
     const tools = await publishedTools(server);
 
@@ -119,6 +137,17 @@ describe("every published tool is classified", () => {
       createArnoldMcpServer(
         runtime.source,
         "dist/views/dashboard/dashboard.html",
+        undefined, // clock
+        undefined, // logging
+        undefined, // actorContext
+        undefined, // plans
+        undefined, // onboarding
+        undefined, // guard
+        undefined, // runs
+        undefined, // mobility
+        undefined, // uiDomain
+        undefined, // previewUi
+        DEFAULT_PLANNER,
       ),
     );
 
@@ -144,6 +173,9 @@ describe("every published tool is classified", () => {
           undefined,
           createFixtureLogging().runs,
           runtime.mobility,
+          undefined, // uiDomain
+          undefined, // previewUi
+          DEFAULT_PLANNER,
         ),
       ),
     );

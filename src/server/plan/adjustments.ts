@@ -15,6 +15,7 @@
  * moment it is created; changing an adjustment means cancelling it and
  * creating a new one.
  */
+import type { PlannerRoute } from "../planner-config.js";
 import {
   PLAN_ADJUSTMENT_MAX_DAYS,
   TARGET_RIR_MAX,
@@ -204,15 +205,20 @@ export function adjustmentView(
 const REPLACED_NOTE = "Getauscht für diesen Zeitraum";
 
 export class PlanAdjustmentService {
+  readonly planner: PlannerRoute;
+
   constructor(
     private readonly plans: TrainingPlanService,
     private readonly options: {
+      planner: PlannerRoute;
       trackerId: string;
       store: ArnoldStore;
       clock?: () => Date;
       id?: () => string;
     },
-  ) {}
+  ) {
+    this.planner = options.planner;
+  }
 
   private clock() {
     return this.options.clock?.() ?? new Date();

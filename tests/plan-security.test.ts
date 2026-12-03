@@ -1,3 +1,4 @@
+import { DEFAULT_PLANNER } from "./helpers/planner-modes";
 import { describe, expect, it } from "vitest";
 import { draft, harness, itemOf, session } from "./fixtures/arnold-plan";
 import {
@@ -26,6 +27,7 @@ function serviceWith(
 ) {
   const dataset = options.dataset ?? planFixtureDataset();
   return new TrainingPlanService({
+    planner: DEFAULT_PLANNER,
     mode: options.mode ?? "fixture",
     trackerId: options.trackerId ?? dataset.config.tracker_id,
     store: new InMemoryArnoldStore(dataset),
@@ -72,6 +74,7 @@ describe("write protection", () => {
     expect(
       () =>
         new TrainingPlanService({
+          planner: DEFAULT_PLANNER,
           mode: "database",
           trackerId: dataset.config.tracker_id,
           store: new InMemoryArnoldStore(dataset),

@@ -1,3 +1,4 @@
+import { DEFAULT_PLANNER } from "./helpers/planner-modes";
 import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
 import EmbeddedPostgres from "embedded-postgres";
 import { randomBytes } from "node:crypto";
@@ -88,6 +89,7 @@ async function endpoint(db?: Database) {
     : undefined;
   const runtime = db
     ? new DatabaseArnoldRuntime({
+        planner: DEFAULT_PLANNER,
         db,
         auth: auth!,
         identities: identities!,

@@ -19,6 +19,9 @@ export STORAGE_MODE=arnold_fixture
 export ARNOLD_WRITE_MODE=fixture
 export AUTH_MODE=open
 export ALLOWED_HOSTS="127.0.0.1,localhost"
+# Wochenplaner: leer oder off = Weg v1, on = Weg v2, alles andere bricht den
+# Start ab. Zum Ausprobieren: ARNOLD_PLANNER_V2=on npm run dev:preview
+export ARNOLD_PLANNER_V2="${ARNOLD_PLANNER_V2:-}"
 # Skybridge-DevTools o. ä. dürfen sich lokal verbinden.
 export ALLOWED_ORIGINS="${ALLOWED_ORIGINS:-http://127.0.0.1:3100,http://localhost:3100}"
 

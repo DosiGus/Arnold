@@ -1,3 +1,4 @@
+import type { PlannerRoute } from "../planner-config.js";
 import {
   ArnoldDatasetSchema,
   type ArnoldDataset,
@@ -147,7 +148,11 @@ export function workoutFixtureDataset(): ArnoldDataset {
 }
 export function createFixtureLogging(
   dataset = workoutFixtureDataset(),
-  options: { healthConsent?: () => Promise<boolean> } = {},
+  options: {
+    healthConsent?: () => Promise<boolean>;
+    /** The planning way the services carry; fixtures default to v1. */
+    planner?: PlannerRoute;
+  } = {},
 ) {
   const store = new InMemoryArnoldStore(dataset);
   const source = storeSource(store, {
@@ -156,13 +161,16 @@ export function createFixtureLogging(
     description:
       "Ausschließlich synthetische Trainingsdaten. Lokaler Testmodus; kein persönliches Nutzerkonto.",
   });
+  const planner = options.planner ?? "v1";
   const service = new WorkoutLoggingService({
+    planner,
     mode: "fixture",
     trackerId: dataset.config.tracker_id,
     store,
     authorization: new FixtureAuthorizationGuard(dataset.config.tracker_id),
   });
   const runs = new RunService({
+    planner,
     mode: "fixture",
     trackerId: dataset.config.tracker_id,
     store,
@@ -170,6 +178,7 @@ export function createFixtureLogging(
     healthConsent: options.healthConsent,
   });
   const mobility = new MobilityService({
+    planner,
     mode: "fixture",
     trackerId: dataset.config.tracker_id,
     store,

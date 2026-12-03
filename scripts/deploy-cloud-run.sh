@@ -173,6 +173,9 @@ env_vars() {
     ARNOLD_TOOL_LOG=json
     "ARNOLD_RELEASE=$RELEASE"
     "ALLOWED_HOSTS=$1"
+    # Wochenplaner (docs/BETRIEB.md): --set-env-vars ersetzt alle Variablen,
+    # ohne diesen Eintrag fiele der Schalter bei jedem Deploy auf "aus" zurück.
+    "ARNOLD_PLANNER_V2=${ARNOLD_PLANNER_V2:-}"
   )
   if [[ "$PROFILE" == database ]]; then
     # production switches on the strict start checks in src/server/auth/config.ts

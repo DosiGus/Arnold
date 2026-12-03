@@ -64,6 +64,7 @@ const auth = buildAuthSurface({
   autoProvision: false,
 });
 const database = new DatabaseArnoldRuntime({
+  planner: "v1",
   db,
   auth,
   identities,

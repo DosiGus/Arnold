@@ -1,3 +1,4 @@
+import type { PlannerRoute } from "../planner-config.js";
 import { recoveryFor } from "../../shared/write-recovery.js";
 import { z } from "zod";
 import { analyzeSetLoad } from "../../analytics/load.js";
@@ -90,6 +91,8 @@ interface InternalWrite {
 }
 
 export interface LoggingOptions {
+  /** The way the server plans, read once at start (ARNOLD_PLANNER_V2). */
+  planner: PlannerRoute;
   mode: WriteMode;
   trackerId: string;
   store: ArnoldStore;
@@ -247,8 +250,10 @@ function trainablePlan(data: ArnoldDataset, planVersionId: string): boolean {
 
 export class WorkoutLoggingService {
   readonly mode: WriteMode;
+  readonly planner: PlannerRoute;
   constructor(private options: LoggingOptions) {
     this.mode = options.mode;
+    this.planner = options.planner;
     if (this.mode !== "disabled" && this.mode !== options.store.kind)
       throw new WriteError(
         "PERMISSION_DENIED",

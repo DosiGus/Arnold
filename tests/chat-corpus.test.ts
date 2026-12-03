@@ -6,6 +6,7 @@
  * without an explicit yes (W2), "yesterday" is the local calendar day (M5),
  * and the descriptions carry the rules the corpus expects.
  */
+import { DEFAULT_PLANNER } from "./helpers/planner-modes";
 import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
@@ -35,6 +36,7 @@ function service() {
   return {
     memory,
     logging: new WorkoutLoggingService({
+      planner: DEFAULT_PLANNER,
       mode: "fixture",
       trackerId: dataset.config.tracker_id,
       store: memory,

@@ -34,6 +34,15 @@ export default defineConfig({
       reuseExistingServer: false,
       env: { SKYBRIDGE_PORT: port },
     })),
+    // The same four servers in the new planning way (ARNOLD_PLANNER_V2=on):
+    // 8870-8873 for Chromium, 8880-8883 for WebKit. Nothing reads the way yet,
+    // so the cards are the same; later packages point their v2 specs here.
+    ...["8870", "8880"].map((port) => ({
+      command: "npx tsx tests/fixtures/skybridge-server.ts",
+      url: `http://127.0.0.1:${port}/health`,
+      reuseExistingServer: false,
+      env: { SKYBRIDGE_PORT: port, SKYBRIDGE_PLANNER: "v2" },
+    })),
     // DATE-001: the overview on a clock shortly before and after midnight UTC
     // (22 Nov 23:30 and 23 Nov 00:30 UTC; Berlin is already or just past the
     // turn of the day). 8840 and 8841.

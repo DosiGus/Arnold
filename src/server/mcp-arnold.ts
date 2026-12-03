@@ -1,3 +1,4 @@
+import type { PlannerRoute } from "./planner-config.js";
 import {
   LEGACY_DASHBOARD_URIS,
   registerUiBundle,
@@ -360,16 +361,19 @@ export function createArnoldMcpServer(
   source: ArnoldDataSource,
   ui: string | UiFiles,
   clock: ArnoldServerClock = () => new Date(),
-  logging?: WorkoutLoggingService,
-  actorContext?: unknown,
-  plans?: TrainingPlanService,
-  onboarding?: OnboardingService,
-  guard?: ArnoldToolGuard,
-  runs?: RunService,
-  mobility?: MobilityService,
-  uiDomain?: string,
-  previewUi?: PreviewUi,
+  logging: WorkoutLoggingService | undefined,
+  actorContext: unknown,
+  plans: TrainingPlanService | undefined,
+  onboarding: OnboardingService | undefined,
+  guard: ArnoldToolGuard | undefined,
+  runs: RunService | undefined,
+  mobility: MobilityService | undefined,
+  uiDomain: string | undefined,
+  previewUi: PreviewUi | undefined,
+  /** The way the server plans, read once at start (ARNOLD_PLANNER_V2). */
+  planner: PlannerRoute,
 ) {
+  void planner; // carried for the planning packages; nothing reads it yet
   const uiFile = typeof ui === "string" ? ui : ui.dashboard;
   const onboardingUiFile = typeof ui === "string" ? ui : ui.onboarding;
   // D-20: patched first, so every registration below — and account and
