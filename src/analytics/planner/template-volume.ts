@@ -764,11 +764,12 @@ export function fitWeekSets(input: FitInput): Record<string, number> {
     floorTotal: number,
     focusToo = false,
     minCredit = 1,
+    legsToo = false,
   ): boolean => {
     const primary = input.slots
       .filter(
         (s) =>
-          !s.leg &&
+          (legsToo || !s.leg) &&
           (s.credits[g] ?? 0) >= minCredit &&
           (focusToo || !hasFocusCredit(s)),
       )
@@ -820,7 +821,11 @@ export function fitWeekSets(input: FitInput): Record<string, number> {
     // U-b-8: never above 20 weekly sets without a wish, focus included.
     while (
       total(g) > WEEKLY_SETS_HARD_CAP_NO_WISH &&
-      (lowerOnce(g, 0, true) || lowerOnce(g, 0, true, 0.5) || dropAccessory(g))
+      (lowerOnce(g, 0, true) ||
+        lowerOnce(g, 0, true, 0.5) ||
+        // A hinge credits back as a primary muscle (lower_back): it gives way too.
+        lowerOnce(g, 0, true, 0.5, true) ||
+        dropAccessory(g))
     );
     if (input.focus.includes(g)) continue;
     const target = input.targets[g] ?? 0;

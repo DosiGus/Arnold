@@ -317,10 +317,14 @@ export function rankedCandidates(
       why,
       key: [
         preferred ? 0 : 1,
+        // Main and secondary: the slot's own pattern before a fresh runner
+        // type (A-07: the weekly pull planes, R-F26-05); accessories (slots
+        // 4–6) take the runner type first (R-F26-04).
+        slot.role === "accessory" ? 0 : patternRank,
         freshRunner ? 0 : 1,
         mediumAreas.length,
         trainsItsPattern(exercise, traits) ? 0 : 1,
-        patternRank,
+        slot.role === "accessory" ? patternRank : 0,
         slot.role !== "accessory" && !traits.compound ? 1 : 0,
         bodyweightLift ? 1 : 0,
         light ? DAMAGE_RANK[traits.leg_damage] : 0,

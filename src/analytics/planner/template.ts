@@ -1450,8 +1450,8 @@ export function planTemplate(
     c.hosts ? 0 : 1,
     c.placement === null ? 1 : 0,
     c.placement?.penalty ?? 0,
-    // A-15 stays open (W2-09a): "more heavy days" before the F9 pattern
-    // breaks E5 B10 (Mo K-h, Di K-0, Mi K-l); needs a decision.
+    // A-15 no fault (OR-52 c): the F9 pattern ranks before "more heavy
+    // days", because E5 B10 (Mo K-h, Di K-0, Mi K-l) goes first.
     c.placement?.key[1] ?? 0,
     fullAdjacent(c),
     -noneHosts(c),
@@ -1771,6 +1771,7 @@ export function planTemplate(
   const buildSessions = (
     setsBySlot: Readonly<Record<string, number>> | undefined,
     keep: ReadonlySet<string>,
+    prefer: Readonly<Record<string, Pattern>> = {},
   ): SessionPass => {
     const pass: SessionPass = {
       sessions: [],
@@ -1856,6 +1857,7 @@ export function planTemplate(
         used_runner_types: [...usedRunner],
         ...(setsBySlot ? { sets_by_slot: setsBySlot } : {}),
         ...(keep.size > 0 ? { keep_slots: [...keep] } : {}),
+        ...(Object.keys(prefer).length > 0 ? { prefer_patterns: prefer } : {}),
       });
       if (
         s.family === "runner" &&
@@ -2037,6 +2039,7 @@ export function planTemplate(
         .flatMap((s) => s.slots.map((x) => x.pattern)),
     );
   const keep = new Set<string>();
+  const prefer: Record<string, Pattern> = {};
   const restoredSets: Record<string, number> = { ...setsBySlot };
   const present = weekPatterns(final);
   for (const need of needs) {
@@ -2080,8 +2083,43 @@ export function planTemplate(
       present.add(hit.slot.pattern);
     }
     if (restored !== null) keep.add(restored);
+    else {
+      // No slot of the pattern fell away: a kept slot that may take it
+      // (fb_light's any-leg slot) gets it, if its own pattern has another
+      // carrier in the week.
+      const all = final.sessions
+        .filter((x) => !x.supplementary)
+        .flatMap((x) => x.slots);
+      const free = (slot: SessionSlot) =>
+        all.filter((y) => y.pattern === slot.pattern).length > 1 ||
+        !needs.some((n) => n.includes(slot.pattern));
+      for (const session of bySlack) {
+        const slot = session.slots.find(
+          (x) =>
+            !(x.slot_id in prefer) &&
+            free(x) &&
+            need.some((p) => x.filter.patterns.includes(p)),
+        );
+        if (!slot) continue;
+        const p = need.find((q) => slot.filter.patterns.includes(q))!;
+        prefer[slot.slot_id] = p;
+        keep.add(slot.slot_id);
+        present.add(p);
+        break;
+      }
+    }
   }
-  if (keep.size > 0) final = buildSessions(restoredSets, keep);
+  if (keep.size > 0) {
+    // The rebuilt pass must not push out the last carrier of another weekly
+    // pattern (R-F26-05): those slots are kept too.
+    for (const need of needs) {
+      const carriers = final.sessions
+        .filter((x) => !x.supplementary)
+        .flatMap((x) => x.slots.filter((y) => need.includes(y.pattern)));
+      if (carriers.length === 1) keep.add(carriers[0]!.slot_id);
+    }
+    final = buildSessions(restoredSets, keep, prefer);
+  }
   for (const notice of final.notices) notices.push(notice);
   mobility.splice(0, mobility.length, ...final.mobility);
   restI = final.restI;

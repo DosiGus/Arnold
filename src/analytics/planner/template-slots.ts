@@ -440,6 +440,8 @@ export interface SessionSlotsInput {
   sets_by_slot?: Readonly<Record<string, number>>;
   /** W2-09a (A-07): slots that time shortening never drops (last slot of a weekly pattern). */
   keep_slots?: readonly string[];
+  /** W2-09a (A-07): slot_id → pattern its representative should have (a weekly pattern no other slot carries). */
+  prefer_patterns?: Readonly<Record<string, Pattern>>;
 }
 
 export type SlotHint =
@@ -704,6 +706,13 @@ function rankedFor(
   // takes the next candidate (two pull slots are not the same pull-up).
   const fresh = ranked.filter((c) => !usedIds.has(c.exercise.exercise_id));
   if (fresh.length > 0) ranked = fresh;
+  // The slot's filter keeps only that pattern, so every later candidate
+  // list (candidatesFor) agrees with the representative.
+  const wanted = input.prefer_patterns?.[slot.slot_id];
+  if (wanted && ranked.some((c) => c.traits.pattern === wanted)) {
+    ranked = ranked.filter((c) => c.traits.pattern === wanted);
+    slot.filter.patterns = [wanted];
+  }
   if (slot.filter.push_angle_differs_from === null || firstTop === null)
     return ranked;
   return ranked.filter((c) => c.traits.push_angle !== firstTop.push_angle);

@@ -166,6 +166,12 @@ export const longRunBudget = (
  * `run = clamp(round5(0.3 × session_minutes), 20, 30)`; a wish raises it up
  * to 45, never more; always within the single run cap (F46). Strength gets
  * `session_minutes − run − 5`. 90 → 25 + 60; 120 → 30 + 85; 60 → 20 + 35.
+ *
+ * A-14 (W2-09a): E6 G-9/4.5 still name `COMBINE_RUN_DEFAULT_MIN = 25`; the
+ * handbook decided PB-05 (share 0.3, clamped to 20–30) instead, so 25 is only
+ * the 90-minute value here and E6 follows PB-05 (orchestrator). The single run
+ * cap may take the run below 20 (stays a reading of OR-36). The template keeps
+ * `budget_min = session_minutes` and counts run + 5 once in the estimate (A-03).
  */
 export function combineMinutes(
   sessionMinutes: number,
