@@ -1073,7 +1073,13 @@ export function planTemplate(
           : BEGINNER_MAX_DAYS_TOTAL;
       if (k + l > cap) cappedFrom = k + l;
       while (k + l > cap) {
-        if ((priority === "running" ? k : l) > 1) {
+        // OR-56 Nr. 1 (Kevin, W2-09c, E5 B07): a run beginner keeps the
+        // larger module giving way first, so 4 strength + 2 runs become
+        // 2 + 2 (R-F14-01 before E5 B07), with beginner_days_capped.
+        if (running && runLevel === "beginner" && k !== l) {
+          if (k > l) k -= 1;
+          else l -= 1;
+        } else if ((priority === "running" ? k : l) > 1) {
           if (priority === "running") k -= 1;
           else l -= 1;
         } else if (k > 1) k -= 1;
