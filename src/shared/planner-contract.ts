@@ -437,6 +437,16 @@ export const SessionSlotSchema = z.object({
     unilateral: z.boolean().nullable(),
     main_ok: z.boolean().nullable(),
     level_max: LevelSchema.nullable(),
+    // OR-38 (VA-3): optional filter fields of the slot templates.
+    isolation_groups: z
+      .array(z.enum(["shoulder", "arms", "chest_back"]))
+      .nullable()
+      .optional(),
+    primary_muscles_any: z.array(z.string()).nullable().optional(),
+    unilateral_or_machine: z.boolean().optional(),
+    squat_unilateral_only: z.boolean().optional(),
+    leg_damage_in: z.array(LegDamageSchema).nullable().optional(),
+    exclude_ids: z.array(z.string()).optional(),
   }),
   superset_with: z.string().nullable(),
 });

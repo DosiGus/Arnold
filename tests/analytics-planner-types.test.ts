@@ -370,3 +370,37 @@ describe("planner-contract at runtime", () => {
     ).toBe(true);
   });
 });
+
+describe("slot filter fields of VA-3 (OR-38)", () => {
+  const base = {
+    patterns: ["isolation_upper"],
+    roles_ok: ["accessory"],
+    core_types: null,
+    delt_heads: null,
+    push_angle_differs_from: null,
+    measure: null,
+    exclude_high_area: [],
+    exclude_jumps_and_fast_lifts: false,
+    place: null,
+    unilateral: null,
+    main_ok: null,
+    level_max: null,
+  };
+  const filter = SessionSlotSchema.shape.filter;
+
+  test("keeps the optional template filters", () => {
+    const extra = {
+      isolation_groups: ["shoulder"],
+      primary_muscles_any: ["triceps"],
+      unilateral_or_machine: true,
+      squat_unilateral_only: false,
+      leg_damage_in: ["medium"],
+      exclude_ids: ["nordic-curl"],
+    };
+    expect(filter.parse({ ...base, ...extra })).toEqual({ ...base, ...extra });
+  });
+
+  test("a filter without them parses as before", () => {
+    expect(filter.parse(base)).toEqual(base);
+  });
+});

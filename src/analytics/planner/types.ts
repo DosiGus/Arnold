@@ -597,6 +597,18 @@ export interface SessionSlot {
     main_ok: boolean | null;
     /** Höchste erlaubte Katalog-Stufe (level ≤ Erfahrung). */
     level_max: Level | null;
+    /** OR-38 (VA-3), optional: `isolation_upper` only from these groups (4.2); null = any. */
+    isolation_groups?: Array<"shoulder" | "arms" | "chest_back"> | null;
+    /** OR-38: at least one of these muscles in `primary_muscles` (Trizeps, Bizeps). */
+    primary_muscles_any?: string[] | null;
+    /** OR-38: unilateral execution or a machine (fb_b slot 4). */
+    unilateral_or_machine?: boolean;
+    /** OR-38: squats must be unilateral; other patterns pass (lower_heavy 3). */
+    squat_unilateral_only?: boolean;
+    /** OR-38: allowed `leg_damage` values (lower_light 2: medium only). */
+    leg_damage_in?: LegDamage[] | null;
+    /** OR-38: exercises the template excludes (lower_light 3: no nordic-curl). */
+    exclude_ids?: string[];
   };
   superset_with: string | null;
 }

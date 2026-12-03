@@ -29,30 +29,19 @@ export const CANDIDATES_MAX = 8;
 /** Fewer than this many candidates: hint instead of an A/B change (E3 3.3). */
 export const FEW_CANDIDATES_BELOW = 3;
 
-/**
- * Filter fields the contract of `SessionSlot.filter` does not have yet
- * (Vertragsänderung, see the W2-05 report). They travel on the slot object
- * as optional extra properties; a slot without them filters as before.
- */
-export interface SlotFilterExtra {
-  /** `isolation_upper` only from these groups (4.2); null = any group. */
-  isolation_groups?: Array<"shoulder" | "arms" | "chest_back"> | null;
-  /** At least one of these muscles in `primary_muscles` (Trizeps, Bizeps). */
-  primary_muscles_any?: string[] | null;
-  /** Unilateral execution or a machine (fb_b slot 4). */
-  unilateral_or_machine?: boolean;
-  /** Squats must be unilateral; other patterns pass (lower_heavy 3). */
-  squat_unilateral_only?: boolean;
-  /** Allowed `leg_damage` values (lower_light 2: medium only). */
-  leg_damage_in?: LegDamage[] | null;
-  /** Exercises excluded by the template (lower_light 3: no nordic-curl). */
-  exclude_ids?: string[];
-}
+/** The optional filter fields of the slot templates (OR-38, now in the contract). */
+export type SlotFilterExtra = Pick<
+  SessionSlot["filter"],
+  | "isolation_groups"
+  | "primary_muscles_any"
+  | "unilateral_or_machine"
+  | "squat_unilateral_only"
+  | "leg_damage_in"
+  | "exclude_ids"
+>;
 
-/** A slot as W2-05 builds it: the contract slot plus the extra filter. */
-export type PlannedSlot = SessionSlot & {
-  filter: SessionSlot["filter"] & SlotFilterExtra;
-};
+/** A slot as W2-05 builds it (same as the contract slot since VA-3). */
+export type PlannedSlot = SessionSlot;
 
 const LEVEL_RANK: Record<Level, number> = {
   beginner: 0,
