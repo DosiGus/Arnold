@@ -10,6 +10,7 @@ import {
   ArnoldPlanAdjustmentSchema,
   ArnoldPlanItemSchema,
   ArnoldPlanMobilitySessionSchema,
+  ArnoldPlanCardioSessionSchema,
   ArnoldPlanRunSessionSchema,
   ArnoldPlanVersionSchema,
   ArnoldRunProfileSchema,
@@ -26,6 +27,7 @@ import {
   type ArnoldPlanAdjustment,
   type ArnoldPlanItem,
   type ArnoldPlanMobilitySession,
+  type ArnoldPlanCardioSession,
   type ArnoldPlanRunSession,
   type ArnoldPlanVersion,
   type ArnoldRun,
@@ -192,6 +194,12 @@ const ChangeSchema = z.discriminatedUnion("table", [
     before: ArnoldMobilityResultSchema.nullable(),
     after: ArnoldMobilityResultSchema,
   }),
+  // Planner v2 (migration 016): own cardio sessions of a plan version.
+  z.object({
+    table: z.literal("planCardioSessions"),
+    before: ArnoldPlanCardioSessionSchema.nullable(),
+    after: ArnoldPlanCardioSessionSchema,
+  }),
 ]);
 export type EntityChange = z.infer<typeof ChangeSchema>;
 export type Entity =
@@ -209,21 +217,34 @@ export type Entity =
   | ArnoldPlanAdjustment
   | ArnoldMobilityProfile
   | ArnoldPlanMobilitySession
-  | ArnoldMobilityResult;
+  | ArnoldMobilityResult
+  | ArnoldPlanCardioSession;
 /**
  * Order matters: a set also carries workout_id and plan_item_id, a plan item a
  * plan_version_id, a goal an exercise_id, a run segment a workout_id, a run
  * session a plan_version_id. A run is keyed by its workout_id, and so is a
- * mobility result; a mobility session carries a plan_version_id.
+ * mobility result; a mobility session carries a plan_version_id, and so does
+ * a cardio session (016): its own branch comes first, otherwise the id of
+ * the plan version would be returned and `changedDataset` would hit the wrong
+ * row. The compiler does not notice that.
  */
 export const entityId = (row: Entity): string =>
+  "plan_cardio_session_id" in row
+    ? row.plan_cardio_session_id
+    : entityIdWithoutCardio(row);
+const entityIdWithoutCardio = (
+  row: Exclude<Entity, ArnoldPlanCardioSession>,
+): string =>
   "plan_mobility_session_id" in row
     ? row.plan_mobility_session_id
     : "mobility_profile_id" in row
       ? row.mobility_profile_id
       : entityIdWithoutMobility(row);
 const entityIdWithoutMobility = (
-  row: Exclude<Entity, ArnoldPlanMobilitySession | ArnoldMobilityProfile>,
+  row: Exclude<
+    Entity,
+    ArnoldPlanCardioSession | ArnoldPlanMobilitySession | ArnoldMobilityProfile
+  >,
 ): string =>
   "plan_adjustment_id" in row
     ? row.plan_adjustment_id
@@ -243,6 +264,7 @@ const entityIdStrength = (
     | ArnoldPlanAdjustment
     | ArnoldPlanMobilitySession
     | ArnoldMobilityProfile
+    | ArnoldPlanCardioSession
   >,
 ): string =>
   "goal_id" in row
@@ -548,6 +570,12 @@ const STABLE_COLUMNS = {
     "session_id",
   ],
   mobilityResults: ["workout_id"],
+  // Planner v2 (016): a cardio session stays in its version and session.
+  planCardioSessions: [
+    "plan_cardio_session_id",
+    "plan_version_id",
+    "session_id",
+  ],
 } as const satisfies Record<EntityChange["table"], readonly string[]>;
 /** Fields of PLANS that describe the training content rather than the lifecycle. */
 const PLAN_CONTENT_COLUMNS = [
@@ -555,6 +583,9 @@ const PLAN_CONTENT_COLUMNS = [
   "split_key",
   "goal_key",
   "days_per_week",
+  // Planner v2 (016, I-10): scaffold and exceptions are frozen with the version.
+  "week_scaffold",
+  "overrides",
 ] as const;
 const field = (row: object | null, key: string) =>
   canonical((row as Record<string, unknown> | null)?.[key]);
@@ -632,7 +663,8 @@ export function changedDataset(
     if (
       (change.table === "planItems" ||
         change.table === "planRunSessions" ||
-        change.table === "planMobilitySessions") &&
+        change.table === "planMobilitySessions" ||
+        change.table === "planCardioSessions") &&
       !draftVersions.has(change.after.plan_version_id) &&
       !(
         change.table === "planRunSessions" &&

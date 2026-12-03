@@ -78,6 +78,11 @@ const TABLES = {
     table: "mobility_results",
     columns: ARNOLD_TABLE_HEADERS.MOBILITY_RESULTS,
   },
+  // Planner v2 (migration 016).
+  planCardioSessions: {
+    table: "plan_cardio_sessions",
+    columns: ARNOLD_TABLE_HEADERS.PLAN_CARDIO_SESSIONS,
+  },
 } as const satisfies Record<
   EntityChange["table"],
   { table: string; columns: readonly string[] }
@@ -106,6 +111,7 @@ const ID_COLUMN = {
   mobilityProfiles: "mobility_profile_id",
   planMobilitySessions: "plan_mobility_session_id",
   mobilityResults: "workout_id",
+  planCardioSessions: "plan_cardio_session_id",
 } as const satisfies Record<EntityChange["table"], string>;
 
 /**
@@ -115,6 +121,8 @@ const ID_COLUMN = {
 const JSON_COLUMNS: ReadonlySet<string> = new Set([
   "alarm_settings",
   "explanation",
+  "week_scaffold",
+  "overrides",
   "template",
   "prescription",
   "splits_100m",
@@ -190,9 +198,14 @@ async function readDataset(
     ),
     // A plan without an explanation (null, migration 011) reads back without
     // the field, so rows and receipts written before the column still match.
+    // The same holds for the scaffold and the exceptions (null, migration 016).
     plans: (rows.plans as Record<string, unknown>[]).map(
-      ({ explanation, ...row }) =>
-        explanation == null ? row : { ...row, explanation },
+      ({ explanation, week_scaffold, overrides, ...row }) => ({
+        ...row,
+        ...(explanation == null ? {} : { explanation }),
+        ...(week_scaffold == null ? {} : { week_scaffold }),
+        ...(overrides == null ? {} : { overrides }),
+      }),
     ),
     // A position without a role or an effort target (null, migration 013)
     // reads back without the fields, so rows and receipts written before the
@@ -221,7 +234,16 @@ async function readDataset(
     ),
     bodyWeights: rows.bodyWeights,
     runProfiles: rows.runProfiles,
-    planRunSessions: rows.planRunSessions,
+    // A run without a placement or race flag (null, migration 016) reads back
+    // without the fields, so older rows and receipts still compare equal.
+    planRunSessions: (rows.planRunSessions as Record<string, unknown>[]).map(
+      ({ placement, after_session_id, is_race, ...row }) => ({
+        ...row,
+        ...(placement == null ? {} : { placement }),
+        ...(after_session_id == null ? {} : { after_session_id }),
+        ...(is_race == null ? {} : { is_race }),
+      }),
+    ),
     runs: rows.runs,
     runSegments: rows.runSegments,
     // An ordinary adjustment (lighter null, migration 013) reads back without
@@ -240,6 +262,14 @@ async function readDataset(
     ),
     ...optionalList("planMobilitySessions", rows.planMobilitySessions),
     ...optionalList("mobilityResults", rows.mobilityResults),
+    // A cardio session without a fixed weekday (null) reads back without it.
+    ...optionalList(
+      "planCardioSessions",
+      (rows.planCardioSessions as Record<string, unknown>[]).map(
+        ({ preferred_weekday, ...row }) =>
+          preferred_weekday == null ? row : { ...row, preferred_weekday },
+      ),
+    ),
   });
   if (!parsed.success)
     throw new WriteError(
