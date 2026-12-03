@@ -12,7 +12,9 @@ permissions:
 
 concurrency:
   group: check-${{ github.ref }}
-  cancel-in-progress: true
+  # Every commit on main keeps its own run: a deploy needs a green run on
+  # exactly the commit it ships (ARN-WP OR-44). Branches still cancel.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   check:
