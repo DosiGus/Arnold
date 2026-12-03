@@ -1,0 +1,49 @@
+{
+  "request_id": "gw_00000000-0000-4000-8000-000000000003",
+  "session_uuid": "00000000-0000-4000-8000-000000000003",
+  "plan_version_id": "fixture-plan-v1",
+  "session_id": "fixture-hold",
+  "workout_date_local": "2026-11-09",
+  "utc_offset_min": 60,
+  "started_at_utc": "2026-11-09T17:00:00Z",
+  "ended_at_utc": "2026-11-09T17:20:00Z",
+  "srpe": 7,
+  "exercises": [
+    {
+      "plan_item_id": "fixture-hold-1",
+      "exercise_id": "fixture-plank",
+      "sets": [
+        {
+          "reps": 0,
+          "load_g": null,
+          "side": "both",
+          "t0": 1762707650,
+          "t1": 1762707685,
+          "d": 35
+        },
+        {
+          "reps": 0,
+          "load_g": null,
+          "side": "both",
+          "t0": 1762707800,
+          "t1": 1762707831,
+          "d": 31
+        }
+      ]
+    },
+    {
+      "plan_item_id": "fixture-hold-2",
+      "exercise_id": "soleus-wall-hold",
+      "sets": [
+        {
+          "reps": 0,
+          "load_g": null,
+          "side": "both",
+          "t0": 1762707700,
+          "t1": 1762707740,
+          "d": 40
+        }
+      ]
+    }
+  ]
+}

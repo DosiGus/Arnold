@@ -7,10 +7,7 @@
  * read error or with a watch app that cannot confirm, the answer is
  * `unknown`, never `delivered`.
  */
-import {
-  strengthTrainingView,
-  type ArnoldDataset,
-} from "../../shared/arnold-schema-v1.js";
+import type { ArnoldDataset } from "../../shared/arnold-schema-v1.js";
 import {
   WATCH_ACK_MIN_APP_VERSION,
   type WatchDelivery,
@@ -22,7 +19,8 @@ import {
   hasWatchMobility,
   mobilityMark,
 } from "./mobility.js";
-import { planMark } from "./plan.js";
+import type { PlannerRoute } from "../planner-config.js";
+import { planMark, watchPlanView } from "./plan.js";
 
 /** One active watch: its app version and the mark it confirmed last, if any. */
 export interface WatchReceiptState {
@@ -75,10 +73,14 @@ export function deliveryOf(
 }
 
 /** The mark of what the watch would load now, or null without a plan. */
-export function currentPlanMark(dataset: ArnoldDataset): string | null {
+export function currentPlanMark(
+  dataset: ArnoldDataset,
+  planner: PlannerRoute = "v1",
+): string | null {
   try {
-    // The watch routes never see runs or planned workouts (RUN-003).
-    return planMark(strengthTrainingView(dataset));
+    // The watch routes never see runs or planned workouts (RUN-003); they do
+    // see the plan's own cardio sessions (W5-03), so the mark must too.
+    return planMark(watchPlanView(dataset), planner);
   } catch {
     return null;
   }
@@ -122,10 +124,11 @@ export async function watchDelivery(
   db: Database,
   userId: string,
   dataset: ArnoldDataset,
+  planner: PlannerRoute = "v1",
 ): Promise<WatchDelivery> {
   try {
     return deliveryOf(
-      currentPlanMark(dataset),
+      currentPlanMark(dataset, planner),
       await readWatchReceipts(db, userId),
       currentMobilityMark(dataset),
     );

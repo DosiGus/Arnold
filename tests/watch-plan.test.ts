@@ -7,6 +7,7 @@ import { afterAll, afterEach, describe, expect, it } from "vitest";
 import express from "express";
 import type { Server } from "node:http";
 import { createHash, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import {
   ArnoldDatasetSchema,
   type ArnoldDataset,
@@ -19,6 +20,14 @@ import { demoHistoryDataset } from "../src/server/plan/demo-history.js";
 import { proposeActivePlan } from "../src/server/workout/proposal.js";
 import { weightStep } from "../src/analytics/progression.js";
 import { estimateSessionMinutes } from "../src/analytics/session-duration.js";
+import { estimateSessionTime } from "../src/analytics/planner/session-time.js";
+import { traitsOf } from "../src/analytics/planner/exercise-traits.js";
+import { WARMUP_BASE_MIN } from "../src/analytics/planner/constants.js";
+import { workoutFixtureDataset } from "../src/server/workout/fixture.js";
+import {
+  WatchPlanDirectorySchema,
+  WatchPlanSessionSchema,
+} from "../src/shared/watch-contract.js";
 import { nextSession } from "../src/analytics/home.js";
 import { prepareAnalyticsInput } from "../src/analytics/eligibility.js";
 import {
@@ -27,7 +36,9 @@ import {
   buildRecent,
   buildSession,
   etagOf,
+  planMark,
   planRoutes,
+  watchPlanView,
 } from "../src/server/watch/plan.js";
 import { LOAD_SUFFIX } from "../src/server/watch/i18n.js";
 import { mountWatchApi } from "../src/server/watch/router.js";
@@ -392,6 +403,318 @@ describe("watch plan builders (GAR-B2-04)", () => {
   });
 });
 
+/* ------------------------------------------------------------- W5-03 --- */
+
+/**
+ * The fixture plan plus a hold day (two holds as a superset), a superset on
+ * the push day, and own cardio sessions. Fixed ids, so fixtures stay stable.
+ */
+function holdDataset(withCardio = true): ArnoldDataset {
+  const base = workoutFixtureDataset();
+  const bodyweight = {
+    target_load_kg: null,
+    target_load_basis: "bodyweight_only",
+    target_execution_mode: "bilateral_simultaneous",
+    target_implement_count: 1,
+    rest_seconds: 60,
+    notes: null,
+    status: "active",
+    row_revision: 1,
+  };
+  const hold = (id: string, name: string) => ({
+    ...technical,
+    exercise_id: id,
+    name_de: name,
+    name_en: null,
+    equipment: "bodyweight",
+    family_key: id,
+    variant_key: "fixture",
+    primary_muscle: "Demo",
+    default_load_basis: "bodyweight_only",
+    default_execution_mode: "bilateral_simultaneous",
+    default_implement_count: 1,
+    status: "active",
+  });
+  const holdItem = (n: number, id: string, seconds: number, sets: number) => ({
+    ...bodyweight,
+    plan_item_id: `fixture-hold-${n}`,
+    plan_version_id: "fixture-plan-v1",
+    session_id: "fixture-hold",
+    session_order: 2,
+    session_name: "Demo Halten",
+    exercise_id: id,
+    exercise_order: n,
+    target_sets: sets,
+    rep_min: null,
+    rep_max: null,
+    target_seconds: seconds,
+    superset_group: 1,
+  });
+  const cardio = (n: string, extra: Record<string, unknown>) => ({
+    plan_cardio_session_id: `fixture-cardio-${n}`,
+    plan_version_id: "fixture-plan-v1",
+    session_id: `fixture-cardio-session-${n}`,
+    session_order: 3,
+    session_name: "Rad locker",
+    minutes: 30,
+    intensity: "easy",
+    modality: "bike",
+    status: "active",
+    row_revision: 1,
+    ...extra,
+  });
+  return ArnoldDatasetSchema.parse({
+    ...base,
+    plans: [
+      ...base.plans,
+      {
+        ...base.plans[0]!,
+        plan_version_id: "fixture-plan-v0",
+        version_no: 2,
+        status: "archived",
+        retired_at_utc: "2026-01-02T00:00:00Z",
+      },
+    ],
+    exercises: [
+      ...base.exercises,
+      hold("soleus-wall-hold", "Demo Wandsitzen"),
+      hold("fixture-plank", "Demo Unterarmstütz"),
+    ],
+    planItems: [
+      ...base.planItems.map((i) => ({
+        ...i,
+        target_load_kg: i.target_load_basis === "bodyweight_only" ? null : 40,
+        superset_group: 2,
+      })),
+      holdItem(1, "fixture-plank", 30, 3),
+      holdItem(2, "soleus-wall-hold", 40, 2),
+    ],
+    ...(withCardio
+      ? {
+          planCardioSessions: [
+            cardio("b", {
+              session_order: 5,
+              minutes: 25,
+              intensity: "moderate",
+              modality: "cross_trainer",
+            }),
+            cardio("a", { session_order: 4, preferred_weekday: 3 }),
+            cardio("gone", { session_order: 6, status: "removed" }),
+            cardio("other", { plan_version_id: "fixture-plan-v0" }),
+          ],
+        }
+      : {}),
+  });
+}
+
+const fixtureFile = (name: string) =>
+  new URL(`./fixtures/watch/${name}.json`, import.meta.url);
+const readFixture = (name: string) =>
+  JSON.parse(readFileSync(fixtureFile(name), "utf8"));
+const sha16 = (value: unknown) =>
+  createHash("sha256").update(JSON.stringify(value)).digest("hex").slice(0, 16);
+
+describe("watch plan with hold, superset and cardio (W5-03)", () => {
+  it("v1 without any of them: the same answer and mark as before", () => {
+    // Values taken from the code before W5-03 (demo plan, German).
+    const demo = demoHistoryDataset(TODAY);
+    const directory = buildDirectory(demo, "de");
+    expect(directory.v).toBe("49b5c07ea18d9972");
+    expect(sha16(directory)).toBe("8f5d0534e9357014");
+    expect(
+      directory.days.map((d) => sha16(buildSession(demo, d.id, "de"))),
+    ).toEqual(["da5350cdd3f7dd27", "0dad8b6c962180fe", "6c5f3516aa732cb6"]);
+    const text = JSON.stringify([
+      directory,
+      ...directory.days.map((d) => buildSession(demo, d.id, "de")),
+    ]);
+    expect(text).not.toMatch(/"cardio"|"hs"|"sg"/);
+    // A plan without cardio is read the same through the cardio-aware view.
+    expect(watchPlanView(demo)).toBe(demo);
+  });
+
+  it("items carry hs and sg; the seconds also stand as repetitions for old watches", () => {
+    const view = watchPlanView(holdDataset());
+    const day = buildSession(view, "fixture-hold", "de");
+    expect(WatchPlanSessionSchema.parse(day)).toEqual(day);
+    expect(day.items).toMatchObject([
+      { id: "fixture-hold-1", hs: 30, sg: 1 },
+      { id: "fixture-hold-2", hs: 40, sg: 1 },
+    ]);
+    expect(day.cat[day.items[0]!.c]!.s).toEqual([[3, 30, null]]);
+    expect(day.cat[day.items[1]!.c]!.s).toEqual([[2, 40, null]]);
+    expect(day.items[0]!.x).toBeUndefined();
+    // A superset on a normal day: sg without hs.
+    const push = buildSession(view, "fixture-push", "de");
+    expect(push.items.map((i) => [i.hs, i.sg])).toEqual([
+      [undefined, 2],
+      [undefined, 2],
+    ]);
+  });
+
+  it("the directory lists own cardio for display; days and next stay strength days", () => {
+    const view = watchPlanView(holdDataset());
+    const directory = buildDirectory(view, "de");
+    expect(WatchPlanDirectorySchema.parse(directory)).toEqual(directory);
+    expect(directory.cardio).toEqual([
+      { wd: 3, m: 30, int: "easy", mod: "bike" },
+      { m: 25, int: "moderate", mod: "cross_trainer" },
+    ]);
+    expect(directory.days.map((d) => d.id)).toEqual([
+      "fixture-push",
+      "fixture-hold",
+    ]);
+    expect(["fixture-push", "fixture-hold"]).toContain(directory.next);
+    // Removed sessions and other plan versions never show.
+    expect(JSON.stringify(directory)).not.toContain("gone");
+  });
+
+  it("cardio moves the plan mark; without it the mark is the strength one", () => {
+    const withCardio = watchPlanView(holdDataset(true));
+    const without = watchPlanView(holdDataset(false));
+    expect(planMark(withCardio)).not.toBe(planMark(without));
+    expect(buildDirectory(withCardio, "de").v).toBe(planMark(withCardio));
+    expect(buildDirectory(without, "de")).not.toHaveProperty("cardio");
+  });
+
+  it("way v2 takes the minutes from the time model, way v1 keeps the old estimate", () => {
+    const view = watchPlanView(holdDataset());
+    const v1 = buildDirectory(view, "de", "v1");
+    const v2 = buildDirectory(view, "de", "v2");
+    const hold = view.planItems.filter((i) => i.session_id === "fixture-hold");
+    // Two holds as one superset block: rounds 3, work (30+10) and (40+10) per
+    // round, the longest rest per round, warm-up 5 min, no main lift.
+    const expected = estimateSessionTime({
+      items: hold.map((i) => ({
+        plan_item_id: i.plan_item_id,
+        traits: {
+          ...traitsOf({
+            exercise_id: i.exercise_id,
+            name_de: "",
+            status: "active",
+            family_key: i.exercise_id,
+            muscle_group: "Demo",
+            primary_muscles: [],
+            secondary_muscles: [],
+            mechanic: null,
+            kind: null,
+            level: null,
+            needs: [],
+            default_execution_mode: "bilateral_simultaneous",
+          }),
+          measure: "seconds" as const,
+        },
+        role: null,
+        sets: i.target_sets,
+        reps_min: null,
+        reps_max: null,
+        target_seconds: i.target_seconds ?? null,
+        rest_seconds: i.rest_seconds,
+        superset_group: 1,
+        exercise_order: i.exercise_order,
+      })),
+      warmup_sets_main: null,
+      general_warmup_min: WARMUP_BASE_MIN,
+      cardio_finisher_min: null,
+      mobility_after_min: null,
+      combine_run_min: null,
+      budget_min: null,
+    }).minutes;
+    expect(expected).not.toBeNull();
+    expect(Number.isInteger(expected)).toBe(true);
+    expect(v2.days.find((d) => d.id === "fixture-hold")!.m).toBe(expected);
+    // v1: the old estimate from sets and rest.
+    expect(v1.days.find((d) => d.id === "fixture-hold")!.m).toBe(
+      estimateSessionMinutes([
+        { sets: 3, rest_seconds: 60 },
+        { sets: 2, rest_seconds: 60 },
+      ]),
+    );
+    // The mark follows the way.
+    expect(v1.v).toBe(planMark(view, "v1"));
+    expect(v2.v).toBe(planMark(view, "v2"));
+    expect(v2.v).not.toBe(v1.v);
+  });
+
+  it("unknown sets stay unknown minutes in way v2 (never 0)", () => {
+    const data = holdDataset(false);
+    const unknown = ArnoldDatasetSchema.parse({
+      ...data,
+      planItems: data.planItems.map((i) =>
+        i.plan_item_id === "fixture-item-1" ? { ...i, target_sets: null } : i,
+      ),
+    });
+    expect(
+      buildDirectory(unknown, "de", "v2").days.find(
+        (d) => d.id === "fixture-push",
+      )!.m,
+    ).toBeNull();
+  });
+
+  it("stays within the directory and day budgets with seven cardio entries and superset items", () => {
+    const week = syntheticDataset({
+      days: 7,
+      perDay: 6,
+      alternatives: 1,
+      varied: false,
+    });
+    const plan = week.plans.find((p) => p.status === "active")!;
+    const cardio = Array.from({ length: 7 }, (_, i) => ({
+      plan_cardio_session_id: `pcs_${randomUUID()}`,
+      plan_version_id: plan.plan_version_id,
+      session_id: `s_${randomUUID()}`,
+      session_order: 10 + i,
+      session_name: "Cardio",
+      preferred_weekday: i + 1,
+      minutes: 90,
+      intensity: "moderate" as const,
+      modality: "cross_trainer" as const,
+      status: "active" as const,
+      row_revision: 1,
+    }));
+    const full = ArnoldDatasetSchema.parse({
+      ...week,
+      planItems: week.planItems.map((i) => ({
+        ...i,
+        superset_group: 1 + (i.exercise_order % 3),
+      })),
+      planCardioSessions: cardio,
+    });
+    const view = watchPlanView(full);
+    const directory = buildDirectory(view, "de", "v2");
+    // Seven strength days leave room for some cardio only: the display list
+    // gives way, the days never do.
+    expect(directory.days).toHaveLength(7);
+    expect(directory.cardio?.length ?? 0).toBeLessThan(7);
+    expect(bytes(directory)).toBeLessThanOrEqual(
+      WATCH_PLAN_BUDGET_BYTES.directory,
+    );
+    // Four strength days and three cardio sessions fit completely.
+    const fewer = ArnoldDatasetSchema.parse({
+      ...full,
+      planItems: full.planItems.filter((i) =>
+        directory.days.slice(0, 4).some((d) => d.id === i.session_id),
+      ),
+      planCardioSessions: cardio.slice(0, 3),
+    });
+    const small = buildDirectory(watchPlanView(fewer), "de", "v2");
+    expect(small.days).toHaveLength(4);
+    expect(small.cardio).toHaveLength(3);
+    expect(bytes(small)).toBeLessThanOrEqual(WATCH_PLAN_BUDGET_BYTES.directory);
+    const day = buildSession(view, directory.days[0]!.id, "de");
+    expect(day.items.every((i) => i.sg !== undefined)).toBe(true);
+    expect(bytes(day)).toBeLessThanOrEqual(WATCH_PLAN_BUDGET_BYTES.typical);
+  });
+
+  it("matches the fixtures the watch app builds against", () => {
+    const view = watchPlanView(holdDataset());
+    const directory = buildDirectory(view, "de");
+    const day = buildSession(view, "fixture-hold", "de");
+    expect(readFixture("directory-cardio")).toEqual(directory);
+    expect(readFixture("hold-superset-day")).toEqual(day);
+  });
+});
+
 describe("watch plan routes (GAR-B2-04)", () => {
   const db = appDatabase();
   const servers: Server[] = [];
@@ -518,6 +841,22 @@ describe("watch plan routes (GAR-B2-04)", () => {
     const response = await noPlan.get("/plan/sessions/x");
     expect(response.status).toBe(404);
     expect((await response.json()).error.code).toBe("NO_ACTIVE_PLAN");
+  });
+
+  it("serves the cardio list in the directory and keeps NO_ACTIVE_PLAN without strength days (W5-03)", async () => {
+    const { get } = await serve(holdDataset());
+    const directory = await (await get("/plan")).json();
+    expect(directory.cardio).toHaveLength(2);
+    expect(directory.days.map((d: { id: string }) => d.id)).toEqual([
+      "fixture-push",
+      "fixture-hold",
+    ]);
+    const cardioOnly = await serve(
+      ArnoldDatasetSchema.parse({ ...holdDataset(), planItems: [] }),
+    );
+    const none = await cardioOnly.get("/plan");
+    expect(none.status).toBe(404);
+    expect((await none.json()).error.code).toBe("NO_ACTIVE_PLAN");
   });
 
   it("refuses a request without watch token", async () => {

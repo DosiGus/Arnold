@@ -19,7 +19,11 @@ import {
   hashWatchToken,
   newWatchToken,
 } from "../src/server/auth/watch-token.js";
-import { WatchWorkoutResponseSchema } from "../src/shared/watch-contract.js";
+import {
+  WatchWorkoutRequestSchema,
+  WatchWorkoutResponseSchema,
+} from "../src/shared/watch-contract.js";
+import { readFileSync } from "node:fs";
 import { appDatabase, asOwner, newAccount } from "./fixtures/arnold-db.js";
 
 const db = appDatabase(10);
@@ -45,12 +49,14 @@ const day = new Intl.DateTimeFormat("en-CA", {
 const startedAt = `${day}T12:00:00Z`;
 const endedAt = `${day}T13:00:00Z`;
 const t0 = Date.parse(startedAt) / 1000;
+const iso = (epochSeconds: number) =>
+  new Date(epochSeconds * 1000).toISOString().replace(".000Z", "Z");
 const berlinOffset = offsetMinutes("Europe/Berlin", new Date(startedAt));
 
 type Account = Awaited<ReturnType<typeof newAccount>>;
 
 /** An account with an active two-exercise plan and a paired watch. */
-async function athlete() {
+async function athlete(hold = false) {
   const account = await newAccount(db);
   const created = await account.plans.createTrainingPlan({
     request_id: randomUUID(),
@@ -73,6 +79,9 @@ async function athlete() {
             rep_max: 12,
             target_load_kg: 24,
           },
+          ...(hold
+            ? [{ exercise_id: "plank", target_sets: 2, target_seconds: 30 }]
+            : []),
         ],
       },
     ],
@@ -120,6 +129,7 @@ async function athlete() {
     session: items[0]!.session_id,
     bench: items[0]!.plan_item_id,
     row: items[1]!.plan_item_id,
+    plank: items[2]?.plan_item_id,
   };
 }
 
@@ -251,6 +261,141 @@ describe("watch upload mapping (GAR-B2-06)", () => {
       [2, 860],
     ]);
   });
+
+  it("takes held seconds, session RPE and a superset order the way the plan says (W5-03)", () => {
+    const items = ["a", "b"].map((id, i) => ({
+      plan_item_id: id,
+      exercise_order: i + 1,
+      plan_version_id: "p",
+      session_id: "s",
+      status: "active",
+    }));
+    const { input, timings } = mapUpload(
+      {
+        request_id: "gw_2",
+        session_uuid: randomUUID(),
+        plan_version_id: "p",
+        session_id: "s",
+        workout_date_local: day,
+        utc_offset_min: 60,
+        started_at_utc: startedAt,
+        ended_at_utc: endedAt,
+        srpe: 7,
+        exercises: [
+          // A superset: the watch alternates, the exercises are listed apart.
+          {
+            plan_item_id: "b",
+            exercise_id: "plank",
+            sets: [
+              { ...set(0, null, 50), d: 45 },
+              { ...set(0, null, 170), d: 40 },
+            ],
+          },
+          {
+            plan_item_id: "a",
+            exercise_id: "bench-press",
+            sets: [set(8, 60000, 0), set(8, 60000, 120)],
+          },
+        ],
+      },
+      { planItems: items as never },
+      "Europe/Berlin",
+    );
+    expect(input.session_rpe).toBe(7);
+    expect(input.exercises).toEqual([
+      {
+        plan_item_id: "b",
+        exercise_id: "plank",
+        sets: [
+          { reps: 0, duration_s: 45, side: "both" },
+          { reps: 0, duration_s: 40, side: "both" },
+        ],
+      },
+      {
+        plan_item_id: "a",
+        exercise_id: "bench-press",
+        sets: [
+          { reps: 8, load_kg: 60, side: "both" },
+          { reps: 8, load_kg: 60, side: "both" },
+        ],
+      },
+    ]);
+    // Times are keyed by plan order (exercise_order), set number and side,
+    // and run in time order across the alternating exercises.
+    expect(
+      timings.map((t) => [
+        t.exercise_order,
+        t.set_number,
+        t.side,
+        t.started_at_utc,
+        t.ended_at_utc,
+      ]),
+    ).toEqual([
+      [1, 1, "both", iso(t0), iso(t0 + 40)],
+      [2, 1, "both", iso(t0 + 50), iso(t0 + 90)],
+      [1, 2, "both", iso(t0 + 120), iso(t0 + 160)],
+      [2, 2, "both", iso(t0 + 170), iso(t0 + 210)],
+    ]);
+    expect(timings.map((t) => t.rest_before_s)).toEqual([null, 10, 30, 10]);
+  });
+
+  it("maps the upload fixture of the new watch: seconds, srpe, times in plan order (W5-03)", () => {
+    const upload = WatchWorkoutRequestSchema.parse(
+      JSON.parse(
+        readFileSync(
+          new URL("./fixtures/watch/upload-hold.json", import.meta.url),
+          "utf8",
+        ),
+      ),
+    );
+    const planItems = ["fixture-hold-1", "fixture-hold-2"].map((id, i) => ({
+      plan_item_id: id,
+      plan_version_id: "fixture-plan-v1",
+      session_id: "fixture-hold",
+      exercise_order: i + 1,
+      status: "active",
+    }));
+    const { input, timings } = mapUpload(
+      upload,
+      { planItems: planItems as never },
+      "Europe/Berlin",
+    );
+    expect(input.session_rpe).toBe(7);
+    expect(input.exercises.map((e) => (e as { sets: object[] }).sets)).toEqual([
+      [
+        { reps: 0, duration_s: 35, side: "both" },
+        { reps: 0, duration_s: 31, side: "both" },
+      ],
+      [{ reps: 0, duration_s: 40, side: "both" }],
+    ]);
+    expect(timings.map((t) => [t.exercise_order, t.set_number])).toEqual([
+      [1, 1],
+      [2, 1],
+      [1, 2],
+    ]);
+  });
+
+  it("leaves an old upload as it is: no srpe, reps stay reps (they mean seconds for a hold)", () => {
+    const { input } = mapUpload(
+      {
+        request_id: "gw_3",
+        session_uuid: randomUUID(),
+        plan_version_id: "p",
+        session_id: "s",
+        workout_date_local: day,
+        utc_offset_min: 60,
+        started_at_utc: startedAt,
+        ended_at_utc: endedAt,
+        exercises: [{ exercise_id: "plank", sets: [set(60, null, 0)] }],
+      },
+      { planItems: [] },
+      "Europe/Berlin",
+    );
+    expect(input).not.toHaveProperty("session_rpe");
+    expect(input.exercises).toEqual([
+      { exercise_id: "plank", sets: [{ reps: 60, side: "both" }] },
+    ]);
+  });
 });
 
 describe("POST /workouts (GAR-B2-06)", () => {
@@ -305,6 +450,61 @@ describe("POST /workouts (GAR-B2-06)", () => {
     });
     expect(changed.status).toBe(409);
     expect((await changed.json()).error.code).toBe("DUPLICATE_OPERATION");
+  });
+
+  it("saves held seconds and the session RPE of the new watch, and old seconds-as-reps (W5-03)", async () => {
+    const a = await athlete(true);
+    expect(a.plank).toBeDefined();
+    const post = await serve([a]);
+    const holdSets = (extra: object[]) => [
+      {
+        plan_item_id: a.bench,
+        exercise_id: "bench-press",
+        sets: [set(8, 62500, 60)],
+      },
+      { plan_item_id: a.plank, exercise_id: "plank", sets: extra },
+    ];
+    const fresh = await post(a.token, {
+      ...request(a, { srpe: 8 }),
+      exercises: holdSets([
+        { ...set(0, null, 200), d: 35 },
+        { ...set(0, null, 300), d: 31 },
+      ]),
+    });
+    expect(fresh.status, JSON.stringify(await fresh.clone().json())).toBe(201);
+    const newId = (await fresh.json()).workout_id as string;
+    const data = await a.store.read();
+    expect(data.workouts.find((w) => w.workout_id === newId)?.session_rpe).toBe(
+      8,
+    );
+    expect(
+      data.sets
+        .filter((s) => s.workout_id === newId && s.exercise_id === "plank")
+        .map((s) => [s.reps, s.duration_s]),
+    ).toEqual([
+      [0, 35],
+      [0, 31],
+    ]);
+    // An old watch sends the seconds as reps and no srpe: same result shape.
+    const old = await post(a.token, {
+      ...request(a),
+      exercises: holdSets([set(33, null, 200), set(30, null, 300)]),
+      confirm_duplicate: true,
+    });
+    expect(old.status, JSON.stringify(await old.clone().json())).toBe(201);
+    const oldId = (await old.json()).workout_id as string;
+    const after = await a.store.read();
+    expect(
+      after.sets
+        .filter((s) => s.workout_id === oldId && s.exercise_id === "plank")
+        .map((s) => [s.reps, s.duration_s]),
+    ).toEqual([
+      [0, 33],
+      [0, 30],
+    ]);
+    expect(
+      after.workouts.find((w) => w.workout_id === oldId)?.session_rpe,
+    ).toBeUndefined();
   });
 
   it("asks before a second training of the same day and saves it with a new request id", async () => {

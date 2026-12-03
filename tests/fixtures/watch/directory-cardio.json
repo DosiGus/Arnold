@@ -1,0 +1,36 @@
+{
+  "api_version": 1,
+  "min_app_version": "1.0.0",
+  "p": "fixture-plan-v1",
+  "next": "fixture-push",
+  "v": "7503c0e6793e3001",
+  "days": [
+    {
+      "id": "fixture-push",
+      "n": "Demo Push",
+      "c": 2,
+      "m": 14,
+      "tag": "\"0e3d2069774e4aa6810f55d0b239d132f11fd1be704bf52ee5795a302ad1bc0d\""
+    },
+    {
+      "id": "fixture-hold",
+      "n": "Demo Halten",
+      "c": 2,
+      "m": 8,
+      "tag": "\"871a7253fa3a9c63bf0e61989f0a1a7fd812b31dfd8f9b7b5c5983b9f6b31fbc\""
+    }
+  ],
+  "cardio": [
+    {
+      "wd": 3,
+      "m": 30,
+      "int": "easy",
+      "mod": "bike"
+    },
+    {
+      "m": 25,
+      "int": "moderate",
+      "mod": "cross_trainer"
+    }
+  ]
+}
