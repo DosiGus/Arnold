@@ -669,6 +669,10 @@ export const RunWriteInputs = {
       preferred_environment: RunEnvironmentSchema.optional(),
       base_minutes_per_week: int.min(0).max(3000).nullable().optional(),
       longest_run_4w_min: int.min(0).max(600).nullable().optional(),
+      /** Planner v2 (W1-03): longest single run wanted, 30 to 240 minutes. */
+      long_run_minutes_max: int.min(30).max(240).optional(),
+      /** True: a hard limit, not a wish (AB-24). */
+      long_run_minutes_firm: z.boolean().optional(),
       alarm_settings: RunAlarmSettingsSchema.nullable().optional(),
     })
     .refine(
@@ -948,6 +952,9 @@ export const RunProfileViewSchema = z.strictObject({
   preferred_environment: RunEnvironmentSchema,
   base_minutes_per_week: nullableInt,
   longest_run_4w_min: nullableInt,
+  /** Absent while not stated (016). */
+  long_run_minutes_max: int.optional(),
+  long_run_minutes_firm: z.boolean().optional(),
   alarm_settings: RunAlarmSettingsSchema.nullable(),
 });
 export type RunProfileView = z.infer<typeof RunProfileViewSchema>;

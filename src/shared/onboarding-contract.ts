@@ -37,6 +37,7 @@
  * activates that plan, can complete a setup.
  */
 import { z } from "zod";
+import { BriefWeekSchema, SlotPickSchema } from "./planner-contract.js";
 import { PlanExplanationSchema } from "./plan-explanation.js";
 import { toolErrorSchema } from "./write-recovery.js";
 import {
@@ -61,6 +62,8 @@ import {
   TrainingPlanVersionSchema,
   TrainingSessionInputSchema,
   CustomExerciseInputSchema,
+  OverrideInputSchema,
+  PlannerRouteSchema,
 } from "./plan-contract.js";
 import {
   RUN_LIMITS,
@@ -512,6 +515,17 @@ const MuscleGroupSchema = z.enum(MUSCLE_GROUPS);
 
 /** The Person card. Every field is optional. */
 export const PersonSchema = z.strictObject({
+  /**
+   * The health notice the user acknowledged (W1-03, planner v2). The server
+   * sets the time; see `health-notice.ts` for the text.
+   */
+  health_notice: z
+    .strictObject({
+      text_version: z.string().min(1).max(20),
+      acknowledged_at_utc: ArnoldUtcTimestampSchema,
+      adult_confirmed: z.literal(true),
+    })
+    .optional(),
   age_years: AgeSchema.optional(),
   sex: SexSchema.optional(),
   height_cm: HeightSchema.optional(),
@@ -546,9 +560,18 @@ const backgroundShape = {
   years: z.enum(BACKGROUND_YEARS).optional(),
   pause: z.enum(BACKGROUND_PAUSES).optional(),
 };
+export const STRENGTH_LAST_TRAINING = [
+  "current",
+  "lt3m",
+  "3to12m",
+  "gt12m",
+  "never",
+] as const;
 export const StrengthBackgroundSchema = z.strictObject({
   recent: z.enum(STRENGTH_RECENT).optional(),
   ...backgroundShape,
+  /** When the user last trained strength (W1-03, planner v2). */
+  last_training: z.enum(STRENGTH_LAST_TRAINING).optional(),
 });
 export type StrengthBackground = z.infer<typeof StrengthBackgroundSchema>;
 export const RunBackgroundSchema = z.strictObject({
@@ -732,6 +755,10 @@ export const OnboardingRunSchema = z.strictObject({
    */
   runs_per_week: z.number().int().min(1).max(7).optional(),
   base_minutes_per_week: z.number().int().min(0).max(3000).optional(),
+  /** Longest single run the user wants, in minutes (W1-03). */
+  long_run_minutes_max: z.number().int().min(30).max(240).optional(),
+  /** True: a hard limit, not a wish (AB-24). */
+  long_run_minutes_firm: z.boolean().optional(),
   longest_run_4w_min: z.number().int().min(0).max(600).optional(),
   preferred_environment: RunEnvironmentSchema.optional(),
   /** Running status: runs in the last three months, years, last break. */
@@ -801,6 +828,16 @@ export const TrainingSchema = z.strictObject({
   modules: OnboardingModulesSchema.optional(),
   /** Only with the running module; see OnboardingRunSchema. */
   run: OnboardingRunSchema.optional(),
+  /** Planner v2 (W1-03): the source of the same-named PlannerProfile fields. */
+  priority_override: z.enum(["strength", "running", "balanced"]).optional(),
+  place_by_weekday: z
+    .partialRecord(WeekdaySchema, z.enum(["gym", "home", "outdoor"]))
+    .optional(),
+  days_change_weekly: z.boolean().optional(),
+  current_cardio_minutes_week: z.number().int().min(0).max(1500).optional(),
+  supersets_allowed: z.boolean().optional(),
+  short_rests_by_choice: z.boolean().optional(),
+  cardio_finisher_wanted: z.boolean().optional(),
   /** Kept so stored setups stay readable; it no longer limits anything. */
   has_mat: z.boolean().optional(),
   /**
@@ -895,7 +932,13 @@ export type RequiredProfileField =
   | (typeof MOBILITY_SESSIONS_REQUIRED_FIELDS)[number]
   | (typeof MOBILITY_CARD_REQUIRED_FIELDS)[number]
   | (typeof MORNING_CARD_REQUIRED_FIELDS)[number]
-  | (typeof MORNING_REQUIRED_FIELDS)[number];
+  | (typeof MORNING_REQUIRED_FIELDS)[number]
+  // Route v2 only (OR-10): never returned for route "v1".
+  | "training.run_placement"
+  | "person.health_notice";
+
+/** The route a caller computes the required answers for. */
+export type RequiredFieldsRoute = "v1" | "v2";
 
 /** Strength only: what a profile without modules and answers trains. */
 export const STRENGTH_ONLY: OnboardingModules = Object.freeze({
@@ -932,6 +975,7 @@ export function modulesOf(training: Training): OnboardingModules {
 export function requiredFieldsFor(
   path: OnboardingPath | null,
   modules: OnboardingModules = STRENGTH_ONLY,
+  route: RequiredFieldsRoute = "v1",
 ): RequiredProfileField[] {
   if (path === null) return ["path"];
   if (path === "own_plan") return [];
@@ -940,6 +984,13 @@ export function requiredFieldsFor(
       ? []
       : TRAINING_REQUIRED_FIELDS.map((field) => `training.${field}` as const);
   if (modules.running) fields.push(...RUN_REQUIRED_FIELDS);
+  if (route === "v2") {
+    // Planner v2 asks two more answers (OR-10): where runs go next to
+    // strength, and the health notice.
+    if (modules.running && modules.strength !== false)
+      fields.push("training.run_placement");
+    fields.push("person.health_notice");
+  }
   if (modules.mobility_sessions !== undefined) {
     // The setup card asks sessions and morning routine as two areas: each
     // brings its own answers. A morning routine alone needs no stiff areas
@@ -963,6 +1014,15 @@ export function requiredFieldsFor(
  * replace the stored list, so sending `[]` clears one.
  */
 export const PersonPatchSchema = z.strictObject({
+  /** The server sets the time of the acknowledgement. */
+  health_notice: z
+    .strictObject({
+      acknowledge: z.literal(true),
+      text_version: z.string().min(1).max(20),
+      adult_confirmed: z.literal(true),
+    })
+    .nullable()
+    .optional(),
   age_years: AgeInputSchema.nullable().optional(),
   sex: SexSchema.nullable().optional(),
   height_cm: HeightSchema.nullable().optional(),
@@ -1004,6 +1064,16 @@ export const TrainingPatchSchema = z
     morning_minutes: MobilityMorningMinutesSchema.nullable().optional(),
     modules: OnboardingModulesSchema.optional(),
     run: OnboardingRunSchema.nullable().optional(),
+    /** Planner v2 (W1-03): the source of the same-named PlannerProfile fields. */
+    priority_override: z.enum(["strength", "running", "balanced"]).optional(),
+    place_by_weekday: z
+      .partialRecord(WeekdaySchema, z.enum(["gym", "home", "outdoor"]))
+      .optional(),
+    days_change_weekly: z.boolean().optional(),
+    current_cardio_minutes_week: z.number().int().min(0).max(1500).optional(),
+    supersets_allowed: z.boolean().optional(),
+    short_rests_by_choice: z.boolean().optional(),
+    cardio_finisher_wanted: z.boolean().optional(),
     /** Without effect since 29.11.2026; accepted for older callers. */
     has_mat: z.boolean().nullable().optional(),
     /** null removes the answer again ("not asked"). */
@@ -1062,6 +1132,11 @@ export const ONBOARDING_VALIDATION_CODES = [
   "MISSING_MOBILITY_DETAILS",
   "MISSING_MORNING_ROUTINE",
   "MISSING_HAS_MAT",
+  // Planner v2 (W1-03), appended.
+  "PLAN_RULE_VIOLATION",
+  "PLAN_RULE_HINT",
+  "MISSING_RUN_PLACEMENT",
+  "MISSING_HEALTH_NOTICE",
 ] as const;
 export const OnboardingValidationCodeSchema = z.enum(
   ONBOARDING_VALIDATION_CODES,
@@ -1381,6 +1456,13 @@ export const OnboardingBriefSchema = z.strictObject({
       secondary_muscles: z.array(z.enum(MUSCLES)).optional(),
     }),
   ),
+  /**
+   * Planner v2 (W4-02): the week with places and candidates. `inputs_hash`
+   * lets the proposal detect a profile that changed since the brief.
+   */
+  week_plan: BriefWeekSchema.extend({ inputs_hash: z.string() }).optional(),
+  /** Which route the server runs; absent (old server) means v1. */
+  planner_route: PlannerRouteSchema.optional(),
   /** Hard rules for building the proposal. Phrased for a model to follow. */
   constraints: z.array(z.string()),
   /** Named things a proposal must not fabricate. */
@@ -1413,6 +1495,9 @@ export const OPEN_QUESTION_IDS = [
   "training.job",
   "training.mobility_focus",
   "training.morning_minutes",
+  // Planner v2 (W1-03), appended.
+  "training.run_placement",
+  "person.health_notice",
 ] as const;
 export const OpenQuestionIdSchema = z.enum(OPEN_QUESTION_IDS);
 export type OpenQuestionId = z.infer<typeof OpenQuestionIdSchema>;
@@ -1460,6 +1545,9 @@ export const PlanInsightsSchema = z.strictObject({
       z.strictObject({
         weekday: IsoWeekdaySchema,
         kinds: z.array(z.enum(["strength", "run", "mobility"])),
+        /** Planner v2: leg load of the day and planned minutes. */
+        leg_load: z.enum(["none", "light", "heavy"]).optional(),
+        minutes: z.number().int().nullable().optional(),
       }),
     )
     .length(7),
@@ -1642,6 +1730,8 @@ export const OnboardingViewSchema = z.strictObject({
   state: OnboardingStateSchema,
   /** Shown once when a session was resumed rather than created. */
   resumed: z.boolean(),
+  /** Which route the server runs; absent (old server) means v1. */
+  planner_route: PlannerRouteSchema.optional(),
   source: z.strictObject({
     label: z.string(),
     description: z.string(),
@@ -1674,6 +1764,13 @@ export const ONBOARDING_ERROR_CODES = [
   "PLAN_WRITE_UNAVAILABLE",
   "STORAGE_UNAVAILABLE",
   "DUPLICATE_OPERATION",
+  // Planner v2 (W1-03, PB-04), appended.
+  "HEALTH_NOTICE_REQUIRED",
+  "AGE_BELOW_MINIMUM",
+  "PLANNER_FAILED",
+  "OVERRIDE_NOT_ALLOWED",
+  "OVERRIDE_REASON_MISSING",
+  "OVERRIDE_LIMIT_EXCEEDED",
 ] as const;
 export const OnboardingErrorCodeSchema = z.enum(ONBOARDING_ERROR_CODES);
 export type OnboardingErrorCode = z.infer<typeof OnboardingErrorCodeSchema>;
@@ -1751,6 +1848,10 @@ export const OnboardingToolInputs = {
      * zum Plan"). No set counts: Arnold counts them from the plan itself.
      */
     explanation: PlanExplanationSchema.optional(),
+    /** Planner v2 (W4-03): picks per place. Refused in route v1. */
+    picks: z.array(SlotPickSchema).max(80).optional(),
+    /** Planner v2 (W4-03): up to 5 exceptions. Refused in route v1. */
+    overrides: z.array(OverrideInputSchema).max(5).optional(),
   }),
   get_onboarding_plan: z.object({}),
   confirm_onboarding_plan: z.object({
@@ -1957,6 +2058,8 @@ export const REQUIRED_FIELD_LABEL: Record<RequiredProfileField, string> = {
   "training.mobility.sessions": "Mobility-Einheiten",
   "training.mobility.morning.minutes": "Minuten der Morgenroutine",
   "training.mobility.morning.weekdays": "Tage der Morgenroutine",
+  "training.run_placement": "Laufen neben Kraft",
+  "person.health_notice": "Gesundheitshinweis",
 };
 
 /** The finding code raised when a required field is still missing. */
@@ -1979,6 +2082,8 @@ export const MISSING_FIELD_CODE: Record<
   "training.mobility.sessions": "MISSING_MOBILITY_DETAILS",
   "training.mobility.morning.minutes": "MISSING_MORNING_ROUTINE",
   "training.mobility.morning.weekdays": "MISSING_MORNING_ROUTINE",
+  "training.run_placement": "MISSING_RUN_PLACEMENT",
+  "person.health_notice": "MISSING_HEALTH_NOTICE",
 };
 
 /** Which step collects which required field, for "fix it where it broke". */
@@ -1998,4 +2103,6 @@ export const FIELD_STEP: Record<RequiredProfileField, OnboardingStep> = {
   "training.mobility.sessions": "profile",
   "training.mobility.morning.minutes": "profile",
   "training.mobility.morning.weekdays": "profile",
+  "training.run_placement": "profile",
+  "person.health_notice": "profile",
 };

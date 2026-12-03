@@ -102,6 +102,11 @@ export const PlanAdjustmentInputs = {
         .max(80)
         .optional()
         .describe("Kurzer Anlass in Worten des Nutzers, z. B. „Urlaub“."),
+      session_id: id
+        .optional()
+        .describe(
+          "Nur bei kind today: diese Einheit statt der fälligen kürzen (Planer v2).",
+        ),
     })
     .superRefine((input, ctx) => {
       const range = input.kind === "range";
@@ -189,6 +194,17 @@ export const PlanAdjustmentViewSchema = z.strictObject({
   capped: z.boolean(),
   /** True while the adjustment applies today (in its own zone). */
   running: z.boolean(),
+  /** Sessions shortened by the planner (v2); absent otherwise. */
+  shortened: z
+    .array(
+      z.strictObject({
+        session_id: id,
+        dropped: z.array(id),
+        steps: z.array(z.number().int()),
+        fits: z.boolean(),
+      }),
+    )
+    .optional(),
 });
 export type PlanAdjustmentView = z.infer<typeof PlanAdjustmentViewSchema>;
 
@@ -214,6 +230,8 @@ export const PlanAdjustmentErrorCodeSchema = z.enum([
   "AUTH_REQUIRED",
   "PERMISSION_DENIED",
   "STORAGE_UNAVAILABLE",
+  // Planner v2 (W1-03), appended: under 15 minutes no strength session fits.
+  "TOO_SHORT_FOR_STRENGTH",
 ]);
 export type PlanAdjustmentErrorCode = z.infer<
   typeof PlanAdjustmentErrorCodeSchema

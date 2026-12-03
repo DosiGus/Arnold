@@ -1230,6 +1230,17 @@ export function applyEdit(
       assertNoDanglingMobility(model);
       return;
     }
+    // Planner v2 edits (W1-03): the contract knows them, the services of W3-07
+    // do not yet. Refuse, never skip silently.
+    case "set_plan_override":
+    case "remove_plan_override":
+    case "add_cardio_session":
+    case "update_cardio_session":
+    case "remove_cardio_session":
+      throw fail(
+        "VALIDATION_ERROR",
+        `Die Änderung "${edit.type}" wird von diesem Server noch nicht unterstützt. Es wurde nichts geändert.`,
+      );
   }
 }
 
@@ -1552,8 +1563,17 @@ export function buildNewPlan(
     sessions: readonly TrainingSessionInput[];
     plan_family_id?: string;
     explanation?: PlanExplanation;
+    picks?: unknown;
+    overrides?: unknown;
+    profile_changes?: unknown;
   },
 ): DraftModel {
+  // Planner v2 inputs (W1-03): not supported before W4-04. Refuse, never skip.
+  if (input.picks || input.overrides || input.profile_changes)
+    throw fail(
+      "VALIDATION_ERROR",
+      "Plätze (picks), Ausnahmen (overrides) und Profiländerungen (profile_changes) werden von diesem Server noch nicht unterstützt. Es wurde nichts gespeichert.",
+    );
   const family = input.plan_family_id ?? ctx.id();
   if (
     input.plan_family_id &&

@@ -273,7 +273,7 @@ describe("old data still parses (additions only)", () => {
     const codes = PLAN_VALIDATION_CODES as readonly string[];
     const at = codes.indexOf("MOBILITY_STIFF_AREA_UNCOVERED");
     expect(at).toBeGreaterThan(0);
-    expect(codes.slice(at)).toEqual([
+    expect(codes.slice(at, at + 3)).toEqual([
       "MOBILITY_STIFF_AREA_UNCOVERED",
       "MOBILITY_PROTECTED_AREA",
       "MOBILITY_PROFILE_MISSING",

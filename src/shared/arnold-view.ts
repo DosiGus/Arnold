@@ -699,6 +699,14 @@ export const ArnoldDashboardViewSchema = z.object({
       workout_id: ArnoldIdSchema.nullable(),
     })
     .optional(),
+  /**
+   * Planner v2 (W1-03): true while the active plan has no week scaffold and
+   * the one-time offer to adopt the rules is still open. Read, never stored
+   * by the read tool (Handbuch 4.10 Nr. 8). Absent: no offer.
+   */
+  plan_rules_offer: z.boolean().optional(),
+  /** Which route the server runs; absent (old server) means v1. */
+  planner_route: z.enum(["v1", "v2"]).optional(),
 });
 export type ArnoldDashboardView = z.infer<typeof ArnoldDashboardViewSchema>;
 
