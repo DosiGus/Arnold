@@ -148,6 +148,7 @@ export const AssumptionReasonSchema = z.enum([
   "strength_level_unknown",
   "equipment_bodyweight_default",
   "training_days_free",
+  "run_minutes_assumed",
 ] as const satisfies readonly AssumptionReason[]);
 export const DecisionReasonSchema = z.enum([
   "daily_sitting",
@@ -189,6 +190,7 @@ export const LegLoadReasonSchema = z.enum([
   "unknown_sets",
   "unknown_rir",
   "unknown_exercise",
+  "leg_rir_below_light",
 ] as const satisfies readonly LegLoadReason[]);
 export const PlannerNoticeCodeSchema = z.enum([
   "assumed_run_placement_split",
@@ -200,6 +202,7 @@ export const PlannerNoticeCodeSchema = z.enum([
   "run_dropped_no_light_day",
   "downgraded_for_spacing",
   "unit_dropped_for_spacing",
+  "focus_bonus_halved",
 ]);
 export const PlanRuleCodeSchema = z.enum(PLAN_RULE_CODES);
 export const OverrideErrorCodeSchema = z.enum([
