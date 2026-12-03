@@ -530,6 +530,30 @@ describe("mobility profile checks", () => {
       await rejectsWith(rawProfile(alice.userId, over), "23514");
     expect(await count(alice.userId, "mobility_profiles")).toBe(0);
   });
+
+  it("allows up to 10 stiff areas including feet and adductors (migration 016)", async () => {
+    const alice = await newAccount(db);
+    const ten = [
+      "neck",
+      "shoulders",
+      "upper_back",
+      "lower_back",
+      "hips",
+      "hamstrings",
+      "calves_ankles",
+      "wrists",
+      "feet",
+      "adductors",
+    ];
+    await expect(
+      rawProfile(alice.userId, { stiff_areas: ten }),
+    ).resolves.toBeDefined();
+    const bob = await newAccount(db);
+    await rejectsWith(
+      rawProfile(bob.userId, { stiff_areas: [...ten, "neck"] }),
+      "23514",
+    );
+  });
 });
 
 describe("plan mobility session checks", () => {

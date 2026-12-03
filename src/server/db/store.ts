@@ -233,7 +233,15 @@ async function readDataset(
         run_distance_m == null ? row : { ...row, run_distance_m },
     ),
     bodyWeights: rows.bodyWeights,
-    runProfiles: rows.runProfiles,
+    // A profile without a long-run limit (null, migration 016) reads back
+    // without the fields, so older rows and receipts still compare equal.
+    runProfiles: (rows.runProfiles as Record<string, unknown>[]).map(
+      ({ long_run_minutes_max, long_run_minutes_firm, ...row }) => ({
+        ...row,
+        ...(long_run_minutes_max == null ? {} : { long_run_minutes_max }),
+        ...(long_run_minutes_firm == null ? {} : { long_run_minutes_firm }),
+      }),
+    ),
     // A run without a placement or race flag (null, migration 016) reads back
     // without the fields, so older rows and receipts still compare equal.
     planRunSessions: (rows.planRunSessions as Record<string, unknown>[]).map(
