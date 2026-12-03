@@ -56,6 +56,23 @@ const fail = (
   fix_hint_de: fix_hint_de ?? OVERRIDE_ERRORS[error].fix_hint_de,
 });
 
+const FIELD_LABELS_DE: Record<keyof OverrideScope, string> = {
+  weekday: "den Wochentag",
+  session_id: "die Einheit",
+  run_session_id: "den Lauf",
+  muscle_group: "die Muskelgruppe",
+};
+
+/** The scope fields of a code that an override must name (OR-58 Nr. 1). */
+function missingFields(
+  code: PlanRuleCode,
+  scope: OverrideScope,
+): Array<keyof OverrideScope> {
+  return (specOf(code).overridable_scope ?? []).filter(
+    (field) => scope[field] === undefined,
+  );
+}
+
 /** Is every set scope field allowed for the code and well formed? */
 function scopeIsValid(code: PlanRuleCode, scope: OverrideScope): boolean {
   const allowed = specOf(code).overridable_scope ?? [];
@@ -111,11 +128,28 @@ export function validateOverride(
       "OVERRIDE_NOT_ALLOWED",
       "Diese Ausnahme gilt nur für die ganze Woche oder für die passende Einheit, den Tag oder die Muskelgruppe.",
     );
+  // An override without its scope fields would lift every finding of the
+  // code in the version (OR-58 Nr. 1); only codes without fields take `{}`.
+  const missing = missingFields(input.code, input.scope ?? {});
+  if (missing.length > 0)
+    return fail(
+      "OVERRIDE_NOT_ALLOWED",
+      `Diese Ausnahme braucht eine genaue Stelle: bitte nenne ${missing
+        .map((field) => FIELD_LABELS_DE[field])
+        .join(" und ")}.`,
+    );
   if (
     input.value !== undefined &&
     (!Number.isFinite(input.value) || input.value < 0)
   )
     return fail("OVERRIDE_NOT_ALLOWED");
+  // Same code and same place twice would count twice (OR-58 Nr. 4).
+  const key = scopeKey(input.scope ?? {});
+  if (existing.some((o) => o.code === input.code && scopeKey(o.scope) === key))
+    return fail(
+      "OVERRIDE_NOT_ALLOWED",
+      "Für diese Stelle gibt es schon eine Ausnahme; sie gilt weiter.",
+    );
   if (existing.length >= OVERRIDES_MAX_PER_VERSION)
     return fail("OVERRIDE_LIMIT_EXCEEDED");
   return { ok: true };
@@ -142,8 +176,9 @@ export function scopeKey(scope: OverrideScope): string {
 }
 
 /**
- * Does the override lift the finding? Same code; every field the override
- * sets has the same value in the finding's scope (`{}` = the whole version);
+ * Does the override lift the finding? Same code; the override sets every
+ * scope field of its code (`{}` only for codes without fields, OR-58 Nr. 1)
+ * and each has the same value in the finding's scope;
  * with `value`, the finding's `data.value` must be a number not above it
  * (e.g. the allowed weekly sets, R-F80-04). Only overridable codes match.
  */
@@ -154,6 +189,7 @@ export function overrideCovers(
   if (override.code !== finding.code) return false;
   if (!isPlanRuleCode(override.code)) return false;
   if (specOf(override.code).class !== "overridable") return false;
+  if (missingFields(override.code, override.scope).length > 0) return false;
   for (const field of SCOPE_FIELDS) {
     const wanted = override.scope[field];
     if (wanted !== undefined && finding.scope[field] !== wanted) return false;

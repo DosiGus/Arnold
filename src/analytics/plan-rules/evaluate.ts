@@ -50,7 +50,7 @@ import type {
   WeekScaffold,
 } from "../planner/types.js";
 import { planWeek, standardStateFor } from "../planner/week.js";
-import type { RunType } from "../../shared/run-contract.js";
+import { RUN_TYPES, type RunType } from "../../shared/run-contract.js";
 import {
   ANALYSIS_HINTS_MAX,
   PROFILE_RULE_CODES,
@@ -75,6 +75,9 @@ export const PLAN_RULE_SET: readonly PlanRule[] = [
   ...TIME_RULES,
   ...RUN_RULES,
 ];
+
+const isKnownRunType = (value: string): value is RunType =>
+  (RUN_TYPES as readonly string[]).includes(value);
 
 /** Codes no rule may claim: evaluate writes `override_unused` itself. */
 const EVALUATE_OWNED: readonly PlanRuleCode[] = ["override_unused"];
@@ -288,11 +291,14 @@ export function deriveRuleInput(
   ).length;
   const hard_units =
     plan.runs.filter((r) =>
-      countsAsHard({
-        run_type: r.run_type as RunType,
-        is_race: r.is_race,
-        minutes: r.minutes,
-      }),
+      isKnownRunType(r.run_type)
+        ? countsAsHard({
+            run_type: r.run_type,
+            is_race: r.is_race,
+            minutes: r.minutes,
+          })
+        : // An unknown run type is not easy by default (OR-58 Nr. 3); a race stays a race.
+          r.is_race !== true,
     ).length +
     plan.cardio.filter((c) => c.intensity === "hard").length +
     heavyDays +
@@ -326,6 +332,21 @@ interface Ranked {
 /** Full finding from a raw one; class, rule id, texts from the register. */
 function complete(raw: RawFinding): Finding {
   const spec = specOf(raw.code);
+  if (spec.class === "overridable") {
+    // OR-58 Nr. 2: the scope carries exactly the fields of the code, all set;
+    // otherwise an override could never match (or would match too much).
+    const allowed = spec.overridable_scope ?? [];
+    const set = (
+      Object.keys(raw.scope) as Array<keyof typeof raw.scope>
+    ).filter((field) => raw.scope[field] !== undefined);
+    const outside = set.filter((field) => !allowed.includes(field));
+    const missing = allowed.filter((field) => raw.scope[field] === undefined);
+    if (outside.length > 0 || missing.length > 0)
+      throw new Error(
+        `finding ${raw.code}: scope must set exactly [${allowed.join(", ")}]` +
+          ` (outside: [${outside.join(", ")}], missing: [${missing.join(", ")}])`,
+      );
+  }
   const message = raw.message_de.trim();
   return {
     code: raw.code,

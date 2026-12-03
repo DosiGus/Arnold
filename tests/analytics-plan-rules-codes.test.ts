@@ -17,6 +17,15 @@ import {
   specOf,
 } from "../src/analytics/plan-rules/codes";
 import {
+  PLAN_RULE_SET,
+  evaluatePlanWith,
+} from "../src/analytics/plan-rules/evaluate";
+import {
+  expectFindingTextsOk,
+  expectRuleTextsOk,
+  expectTextOk,
+} from "./helpers/plan-rules-text";
+import {
   DECISION_TEXT_MAX,
   OVERRIDE_ERROR_CODES,
   REMOVED_RULE_CODES,
@@ -97,6 +106,65 @@ describe("register of the check codes", () => {
       if (where !== "age_below_minimum.text_de")
         expect(/\d/.test(text), where).toBe(false);
     }
+  });
+
+  test("text helper for W3-02 to W3-04 (OR-58 Nr. 5): accepts the register, refuses bad texts", () => {
+    expect(() => expectRuleTextsOk(PLAN_RULE_SET)).not.toThrow();
+    expect(() =>
+      expectRuleTextsOk([
+        { codes: PLAN_RULES.map((s) => s.code), check: () => [] },
+      ]),
+    ).not.toThrow();
+    const finding = (
+      message_de: string,
+      fix_hint_de: string | null = null,
+    ) => ({
+      code: "no_rest_day",
+      message_de,
+      fix_hint_de,
+      drawback_de: null,
+    });
+    expect(() =>
+      expectFindingTextsOk([finding("Ein Ruhetag fehlt.")]),
+    ).not.toThrow();
+    for (const bad of [
+      "x".repeat(141) + ".",
+      "Drei Tage am Stück.".replace("Drei", "3"),
+      "Das ist optimal geplant.",
+      "Das ist garantiert gut.",
+      "Ohne Satzzeichen",
+      "",
+    ])
+      expect(() => expectFindingTextsOk([finding(bad)]), bad).toThrow();
+    expect(() =>
+      expectFindingTextsOk([finding("Ok.", "Plane 2 Tage.")]),
+    ).toThrow();
+    expect(() =>
+      expectFindingTextsOk([
+        { ...finding("Ok."), drawback_de: "Mehr als 5 Einheiten." },
+      ]),
+    ).toThrow();
+    // Only the age code keeps its number.
+    expect(() =>
+      expectTextOk("age", "Mindestalter 16.", "age_below_minimum"),
+    ).not.toThrow();
+    expect(() =>
+      expectTextOk("age", "Mindestalter 16.", "no_rest_day"),
+    ).toThrow();
+    // Findings from a real evaluation (no rules yet: none, still callable).
+    const result = evaluatePlanWith(
+      [],
+      { sessions: [], runs: [], cardio: [], mobility: [] } as never,
+      null,
+      null,
+      [],
+      {
+        week_state: null,
+        version_state: "draft",
+        hints_already_reported: [],
+      },
+    );
+    expect(() => expectFindingTextsOk(result.findings)).not.toThrow();
   });
 
   test("every hard and overridable code has a fix hint", () => {

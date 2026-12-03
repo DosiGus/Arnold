@@ -19,6 +19,7 @@ import { drawbackOf } from "../src/analytics/plan-rules/overrides";
 import { candidatesFor } from "../src/analytics/planner/candidates";
 import { traitsOf } from "../src/analytics/planner/exercise-traits";
 import { PlannerInputError } from "../src/analytics/planner/template";
+import { PLAN_RULE_CODES_OVERRIDABLE } from "../src/analytics/planner/types";
 import type {
   CheckContext,
   Finding,
@@ -144,9 +145,20 @@ const ctx = (over: Partial<CheckContext> = {}): CheckContext => ({
   ...over,
 });
 const WORDS = "Ich will es genau so haben.";
+const FIELD_VALUES = {
+  weekday: 3,
+  session_id: "s1",
+  run_session_id: "r1",
+  muscle_group: "legs",
+} as const;
+/** Every scope field of an overridable code, set (OR-58 Nr. 2); `{}` for others. */
+const fullScope = (code: PlanRuleCode): Override["scope"] =>
+  Object.fromEntries(
+    (specOf(code).overridable_scope ?? []).map((f) => [f, FIELD_VALUES[f]]),
+  );
 const override = (
   code: PlanRuleCode,
-  scope: Override["scope"] = {},
+  scope: Override["scope"] = fullScope(code),
 ): Override => ({
   code,
   scope,
@@ -159,7 +171,7 @@ const override = (
 type Raw = ReturnType<PlanRule["check"]>[number];
 const raw = (
   code: PlanRuleCode,
-  scope: Raw["scope"] = {},
+  scope: Raw["scope"] = fullScope(code),
   data: Raw["data"] = {},
 ): Raw => ({
   code,
@@ -603,7 +615,12 @@ describe("overrides in the check (U-b-32, P30, I-11)", () => {
   );
 
   test("a draft override lifts the finding as pending; an active one as overridden", () => {
-    const ovr = [override("hard_run_after_heavy_legs", { weekday: 3 })];
+    const ovr = [
+      override("hard_run_after_heavy_legs", {
+        run_session_id: "r1",
+        weekday: 3,
+      }),
+    ];
     const draft = evaluatePlanWith([rule], PLAN, SCAFFOLD, PROFILE, ovr, ctx());
     expect(draft.findings[0]?.status).toBe("overridden_pending");
     expect(draft.passes).toBe(true);
@@ -628,7 +645,10 @@ describe("overrides in the check (U-b-32, P30, I-11)", () => {
 
   test("an override without effect becomes override_unused (R-F76-03)", () => {
     const ovr = [
-      override("hard_run_after_heavy_legs", { weekday: 4 }),
+      override("hard_run_after_heavy_legs", {
+        run_session_id: "r1",
+        weekday: 4,
+      }),
       override("hard_units_exceeded"),
     ];
     const result = evaluatePlanWith(
@@ -772,5 +792,120 @@ describe("analysis mode (U-b-30, U-b-31, P29, I-13 in the reading of AB-53)", ()
     expect(input.scaffold).toBeNull();
     expect(input.week).toBeNull();
     expect(input.matches.every((m) => m.via === "none")).toBe(true);
+  });
+});
+
+describe("scope of a finding (OR-58 Nr. 2)", () => {
+  const run = (findings: Raw[]) =>
+    evaluatePlanWith(
+      [
+        ruleOf(
+          ["weekly_sets_out_of_tolerance", "hard_units_exceeded"],
+          findings,
+        ),
+      ],
+      PLAN,
+      SCAFFOLD,
+      PROFILE,
+      [],
+      ctx(),
+    );
+
+  test("a field outside the code's overridable_scope throws", () => {
+    expect(() =>
+      run([
+        raw("weekly_sets_out_of_tolerance", {
+          muscle_group: "legs",
+          weekday: 2,
+        }),
+      ]),
+    ).toThrow(/outside: \[weekday\]/);
+    expect(() =>
+      run([raw("hard_units_exceeded", { session_id: "s1" })]),
+    ).toThrow(/outside: \[session_id\]/);
+  });
+
+  test("a missing field of a code with fields throws", () => {
+    expect(() => run([raw("weekly_sets_out_of_tolerance", {})])).toThrow(
+      /missing: \[muscle_group\]/,
+    );
+    expect(() =>
+      run([raw("weekly_sets_out_of_tolerance", { muscle_group: undefined })]),
+    ).toThrow(/missing/);
+  });
+
+  test("exactly the fields of the code pass; codes without fields take {}", () => {
+    const result = run([
+      raw("weekly_sets_out_of_tolerance", { muscle_group: "legs" }),
+      raw("hard_units_exceeded", {}),
+    ]);
+    expect(result.findings).toHaveLength(2);
+  });
+
+  test("every overridable code's default finding passes with its full scope", () => {
+    for (const code of PLAN_RULE_CODES_OVERRIDABLE)
+      expect(() =>
+        evaluatePlanWith(
+          [ruleOf([code], [raw(code)])],
+          PLAN,
+          SCAFFOLD,
+          PROFILE,
+          [],
+          ctx(),
+        ),
+      ).not.toThrow();
+  });
+});
+
+describe("unknown run type counts as hard (OR-58 Nr. 3)", () => {
+  const withRun = (run_type: string, is_race = false) => {
+    let seen: RuleInput | null = null;
+    const spy: PlanRule = {
+      codes: ["feasibility"],
+      check: (input) => {
+        seen = input;
+        return [];
+      },
+    };
+    const slot = {
+      run_slot_id: "r-x",
+      weekday: 6,
+      run_type,
+      intensity_class: "easy",
+      counts_as_hard: false,
+      long: false,
+      is_race,
+      leg_demanding: false,
+      minutes_min: 30,
+      minutes_max: 40,
+      budget_min: 40,
+      placement: "own_day",
+      after_session_key: null,
+    } as unknown as PlanUnderCheck["runs"][number];
+    evaluatePlanWith(
+      [spy],
+      { ...PLAN, runs: [slot] },
+      SCAFFOLD,
+      PROFILE,
+      [],
+      ctx(),
+    );
+    return (seen as unknown as RuleInput).hard_units;
+  };
+  const heavy = Object.values(
+    evaluatePlanWith([], PLAN, SCAFFOLD, PROFILE, [], ctx())
+      .leg_load_by_weekday,
+  ).filter((l) => l.level === "heavy").length;
+
+  test("an unknown type adds a hard unit, an easy one does not", () => {
+    expect(withRun("base")).toBe(heavy);
+    expect(withRun("tempo")).toBe(heavy + 1);
+    expect(withRun("no_such_type")).toBe(heavy + 1);
+    expect(withRun("")).toBe(heavy + 1);
+  });
+
+  test("a race stays out of the hard units, known or not", () => {
+    expect(withRun("no_such_type", true)).toBe(heavy);
+    expect(withRun("test", true)).toBe(heavy);
   });
 });
