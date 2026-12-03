@@ -25,6 +25,7 @@ import {
   BEGINNER_MAX_RUNS,
   BEGINNER_MAX_STRENGTH_DAYS_DEFAULT,
   BEGINNER_MAX_STRENGTH_DAYS_WISH,
+  COMBINE_SESSION_MIN_MIN,
   DECISION_TEXT_MAX,
   DECISIONS_PRIORITY1_MAX,
   EXTRA_MAX_DAYS,
@@ -36,9 +37,13 @@ import {
   MIN_AGE_YEARS,
   PENALTY_LONG_RUN_WEEKDAY_MISSED,
   PENALTY_SAME_SESSION_BACK_TO_BACK,
+  LEG_DAY_CAP_LIGHT,
+  LEG_MUSCLES,
   RUNNER_STRENGTH_MIN,
   SETS_BELOW_MINIMUM_HINT,
+  roundHalfUp,
 } from "./constants.js";
+import { fractionalSets, legSetsOf } from "./set-count.js";
 import { isLegDemandingRun } from "./run-classes.js";
 import {
   easyAfterHeavyCapMin,
@@ -58,8 +63,21 @@ import {
   type RaceDistance,
   type TemplateRuns,
 } from "./template-runs.js";
-import { mobilitySlots, pickTemplate, sessionSlots } from "./template-slots.js";
-import { capToSessions, templateVolume } from "./template-volume.js";
+import {
+  mobilitySlots,
+  pickTemplate,
+  sessionSlots,
+  type SessionSlotsResult,
+} from "./template-slots.js";
+import {
+  capToSessions,
+  distributeLegSets,
+  fitWeekSets,
+  focusMarginOf,
+  templateVolume,
+  withPlannedTarget,
+  type FitSlot,
+} from "./template-volume.js";
 import type {
   CardioSlot,
   DecisionReason,
@@ -68,6 +86,7 @@ import type {
   LegLoadLevel,
   Level,
   MobilitySlot,
+  Pattern,
   Place,
   PlannerExercise,
   PlannerMode,
@@ -609,7 +628,17 @@ function familyListsOf(
   });
   if (k <= 0) return [{ families: [], fixed: false }];
   let main: FamilyList;
-  const wish = profile.split;
+  let wish = profile.split;
+  // A-07, A-08 (W2-09a; U-a-5, R-F70-04): a wished split that leaves out a
+  // weekly pattern (push/pull/legs on 2 days) or, for a beginner, trains a
+  // group less than twice a week falls back to auto (full body).
+  if (
+    (wish === "push_pull_legs" || wish === "body_part") &&
+    (k < 3 || (level === "beginner" && k < 6))
+  )
+    wish = "auto";
+  if (wish === "upper_lower" && (k < 2 || (level === "beginner" && k % 2 === 1)))
+    wish = "auto";
   if (wish === "full_body") main = full(k);
   else if (wish === "upper_lower") main = repeat(["upper", "lower"], k);
   else if (wish === "push_pull_legs" || wish === "body_part")
@@ -651,7 +680,12 @@ function familyListsOf(
   }
   const lists = [main];
   // R-F12-02 / B10 / B11: three strength days as lower, upper, full body.
-  if (k === 3 && wish === "auto" && priority !== "running")
+  if (
+    k === 3 &&
+    wish === "auto" &&
+    priority !== "running" &&
+    level !== "beginner"
+  )
     lists.push({
       families: [
         { family: "lower", heavy_ok: true },
@@ -904,6 +938,15 @@ export function planTemplate(
     });
     notices.push({ code: "assumed_run_placement_split", data: {} });
   }
+  // K3 (OR-51): combine below COMBINE_SESSION_MIN_MIN has no combined run
+  // (run 20 + change 5 leave no room for the main lift, A-04); the runs go to
+  // free days or fall away with a notice. Every day of a combine week is a
+  // strength day and P2 allows no extra day, so here the runs fall away.
+  // Own notice code: VA-4 mirror pending.
+  const k3 =
+    placement === "combine" &&
+    profile.session_minutes < COMBINE_SESSION_MIN_MIN;
+  let k3Split = false;
 
   // ---------------------------------------------------- runs wanted (R-F1-05, F14, F96)
   const run = running ? profile.run! : null;
@@ -1062,8 +1105,20 @@ export function planTemplate(
     if (placement === "combine") {
       // R-F104-02: runs = min(runs, strength days), all after strength.
       counts.k = d;
-      counts.l = Math.min(runsWanted ?? runsDefault(), d, runsCap);
-      counts.combined = true;
+      // A-08 (W2-09a, R-F14-03): a strength beginner keeps three strength
+      // days, four on the upper/lower wish, also with combine.
+      const beginnerCap =
+        profile.split === "upper_lower"
+          ? BEGINNER_MAX_STRENGTH_DAYS_WISH
+          : BEGINNER_MAX_STRENGTH_DAYS_DEFAULT;
+      if (strengthBeginner && counts.k > beginnerCap) {
+        cappedFrom ??= d;
+        counts.k = beginnerCap;
+      }
+      counts.l = k3
+        ? 0
+        : Math.min(runsWanted ?? runsDefault(), counts.k, runsCap);
+      counts.combined = !k3;
     } else if (d === 1) {
       counts.k = priority === "running" ? 0 : 1;
       counts.l = priority === "running" ? 1 : 0;
@@ -1078,8 +1133,12 @@ export function planTemplate(
         profile.primary_goal === "fat_loss" && d === 2 ? "strength" : priority;
       let [k, l] = F9_COUNTS[d]![row];
       if (row === "strength" && d === 2) {
-        // R-F9-09: two strength days, the run combined on the light day.
-        counts.combined = true;
+        // R-F9-09: two strength days, the run combined on the light day;
+        // K3 (OR-51): below 40 min there is no combined run, it falls away.
+        if (profile.session_minutes < COMBINE_SESSION_MIN_MIN) {
+          l = 0;
+          k3Split = true;
+        } else counts.combined = true;
       }
       // R-F9-04, R-F73-01: fat loss keeps at least two strength sessions.
       if (
@@ -1130,6 +1189,15 @@ export function planTemplate(
   if (both && counts.k > 0 && counts.l === 0 && days > 1) {
     notices.push({ code: "modules_exceed_days", data: { days } });
   }
+
+  if (k3 || k3Split)
+    notices.push({
+      code: "run_dropped_no_light_day",
+      data: {
+        reason: "combine_below_40_min",
+        runs: counts.l,
+      },
+    });
 
   // ---------------------------------------------------- runs (W2-04)
   const raceDistance = raceDistanceOf(raceKm);
@@ -1371,11 +1439,13 @@ export function planTemplate(
     c.hosts ? 0 : 1,
     c.placement === null ? 1 : 0,
     c.placement?.penalty ?? 0,
+    // A-15 (W2-09a, U-a-15): fewer heavy days only when spacing needs it,
+    // not for the F9 pattern.
+    -c.heavy,
     c.placement?.key[1] ?? 0,
     fullAdjacent(c),
     -noneHosts(c),
     c.listIndex,
-    -c.heavy,
   ];
   candidates.sort((a, b) => compareKeys(candKey(a), candKey(b)));
   const chosen = candidates[0]!;
@@ -1634,18 +1704,16 @@ export function planTemplate(
     }
   }
 
-  // Sessions (W2-05) with the inputs of OR-27.
+  // Sessions (W2-05) with the inputs of OR-27. W2-09a builds them in passes:
+  // table sets → sets fitted to T and to the leg sets of each day (A-01,
+  // A-02, B-19) → slots kept for the weekly patterns (A-07). T, the leg sets
+  // of the days and of the week are then read off the final slots (U-b-7).
   const finisherKeys = new Set(
     drafts
       .filter((s) => s.family !== "runner" && s.combined === null)
       .slice(0, cardioResult.finisher_sessions)
       .map((s) => s.key),
   );
-  const fullIndex = { heavy: 0 };
-  const sessions: SessionTemplate[] = [];
-  const usedRunner: StrengthRunnerSlotType[] = [];
-  const templateCount = new Map<SessionTemplateKey, number>();
-  let upperSeen = 0;
   const placeOf = (day: IsoWeekday): Place | null =>
     profile.environment === "mixed"
       ? (profile.place_by_weekday?.[day] ?? "home")
@@ -1653,148 +1721,403 @@ export function planTemplate(
   const legDaySet = new Set(
     drafts.filter((s) => s.leg !== "none").map((s) => s.day),
   );
-  for (const s of drafts) {
-    let order: SessionTemplateKey[];
-    if (s.family === "runner") order = ["runner_strength"];
-    else if (s.family === "full") {
-      if (s.leg === "heavy") {
-        const rot: SessionTemplateKey[] = ["fb_a", "fb_b", "fb_c"];
-        const i = fullIndex.heavy++ % 3;
-        order = [...rot.slice(i), ...rot.slice(0, i)];
-      } else order = ["fb_light"];
-    } else if (s.family === "lower")
-      order = [s.leg === "heavy" ? "lower_heavy" : "lower_light"];
-    else if (s.family === "legs")
-      order = [s.leg === "heavy" ? "legs_heavy" : "legs_light"];
-    else if (s.family === "upper") order = ["upper"];
-    else if (s.family === "push") order = ["push", "upper"];
-    else order = ["pull", "upper"];
-    const place = placeOf(s.day);
-    const template = pickTemplate(order, {
-      profile,
-      catalog,
-      level: strengthLevel,
-      place,
-      leg_load: s.leg,
-      session_key: s.key,
-    });
-    const count = (templateCount.get(template) ?? 0) + 1;
-    templateCount.set(template, count);
-    const runnerRun = s.runnerHost
-      ? placedRuns.find((r) => r.run_slot_id === s.runnerHost!.run_slot_id)
-      : null;
-    const budget =
-      s.family === "runner"
-        ? Math.min(
-            RUNNER_STRENGTH_MIN[1],
-            Math.max(
-              0,
-              profile.session_minutes -
-                (runnerRun
-                  ? (runs.planned_min[runnerRun.run_slot_id] ??
-                    runnerRun.minutes_min)
-                  : 0),
-            ),
-          )
-        : s.combined !== null
-          ? (runs.combine_strength_min ?? profile.session_minutes)
-          : profile.session_minutes;
-    const after = mobility.find(
-      (m) => m.kind === "after_strength" && m.weekdays.includes(s.day),
+  const near = (d: IsoWeekday) =>
+    [1, 2].some(
+      (g) =>
+        legDaySet.has((((d - 1 + g) % 7) + 1) as IsoWeekday) ||
+        legDaySet.has((((d - 1 - g + 14) % 7) + 1) as IsoWeekday),
     );
-    const near = (d: IsoWeekday) =>
-      [1, 2].some(
-        (g) =>
-          legDaySet.has((((d - 1 + g) % 7) + 1) as IsoWeekday) ||
-          legDaySet.has((((d - 1 - g + 14) % 7) + 1) as IsoWeekday),
-      );
-    if (template === "upper") upperSeen += 1;
-    const result = sessionSlots({
-      session_key: s.key,
-      template,
-      profile,
-      catalog,
-      level: strengthLevel,
-      weekday: s.day,
-      leg_load: s.leg,
-      place,
-      wave_day:
-        template === "runner_strength" ? null : count % 2 === 1 ? "A" : "B",
-      budget_min: budget,
-      combine_run_min: s.combined !== null ? runs.combine_run_min : null,
-      cardio_finisher_min: finisherKeys.has(s.key)
-        ? cardioResult.cardio_finisher_min
-        : null,
-      mobility_after_min: after?.minutes ?? null,
-      swap_pull_planes: template === "upper" && upperSeen % 2 === 0,
-      leg_day_within_48h: near(s.day),
-      priority,
-      used_runner_types: [...usedRunner],
-    });
-    if (
-      s.family === "runner" &&
-      (result.unit_dropped || budget < RUNNER_STRENGTH_MIN[0])
-    ) {
-      // R-F9-03: runner_strength falls away when the time is short.
-      notices.push({
-        code: "unit_dropped_for_spacing",
-        data: { unit: s.key, reason: "time" },
-      });
-      continue;
-    }
-    for (const notice of result.notices) notices.push(notice);
-    if (result.mobility_moved && after) {
-      after.kind = "session";
-      after.weekdays =
-        restDays.length > 0 ? [restDays[restI++ % restDays.length]!] : [];
-    }
-    for (const slot of result.session.slots)
-      if (slot.runner_slot_type !== null)
-        usedRunner.push(slot.runner_slot_type);
-    sessions.push({
-      ...result.session,
-      weekday: s.day,
-      leg_load: s.leg,
-      supplementary: s.family === "runner",
-    });
+  // A-16 (W2-09a): before runner_strength falls away for time, the easy run
+  // next to it comes down to its minimum duration.
+  for (const s of drafts) {
+    if (s.family !== "runner" || !s.runnerHost) continue;
+    const idx = placedRuns.findIndex(
+      (r) => r.run_slot_id === s.runnerHost!.run_slot_id,
+    );
+    if (idx < 0) continue;
+    const host = placedRuns[idx]!;
+    const planned = runs.planned_min[host.run_slot_id] ?? host.minutes_min;
+    if (profile.session_minutes - planned >= RUNNER_STRENGTH_MIN[0]) continue;
+    const fit = Math.max(
+      host.minutes_min,
+      profile.session_minutes - RUNNER_STRENGTH_MIN[0],
+    );
+    if (fit >= planned) continue;
+    runs.planned_min[host.run_slot_id] = fit;
+    placedRuns[idx] = {
+      ...host,
+      minutes_max: Math.max(host.minutes_min, Math.min(host.minutes_max, fit)),
+    };
   }
 
-  // Weekly sets: planned targets capped to the sessions that train a group (U-b-7, R-F23-01).
-  const weekly_sets: WeekTemplate["weekly_sets"] = {};
-  const planned: Partial<Record<VolumeGroup, number>> = {};
+  interface SessionPass {
+    sessions: SessionTemplate[];
+    results: Map<string, SessionSlotsResult>;
+    notices: Notice[];
+    mobility: MobilitySlot[];
+    restI: number;
+  }
+  const buildSessions = (
+    setsBySlot: Readonly<Record<string, number>> | undefined,
+    keep: ReadonlySet<string>,
+  ): SessionPass => {
+    const pass: SessionPass = {
+      sessions: [],
+      results: new Map(),
+      notices: [],
+      mobility: mobility.map((m) => ({ ...m, weekdays: [...m.weekdays] })),
+      restI,
+    };
+    const fullIndex = { heavy: 0 };
+    const usedRunner: StrengthRunnerSlotType[] = [];
+    const templateCount = new Map<SessionTemplateKey, number>();
+    let upperSeen = 0;
+    for (const s of drafts) {
+      let order: SessionTemplateKey[];
+      if (s.family === "runner") order = ["runner_strength"];
+      else if (s.family === "full") {
+        if (s.leg === "heavy") {
+          const rot: SessionTemplateKey[] = ["fb_a", "fb_b", "fb_c"];
+          const i = fullIndex.heavy++ % 3;
+          order = [...rot.slice(i), ...rot.slice(0, i)];
+        } else order = ["fb_light"];
+      } else if (s.family === "lower")
+        order = [s.leg === "heavy" ? "lower_heavy" : "lower_light"];
+      else if (s.family === "legs")
+        order = [s.leg === "heavy" ? "legs_heavy" : "legs_light"];
+      else if (s.family === "upper") order = ["upper"];
+      else if (s.family === "push") order = ["push", "upper"];
+      else order = ["pull", "upper"];
+      const place = placeOf(s.day);
+      const template = pickTemplate(order, {
+        profile,
+        catalog,
+        level: strengthLevel,
+        place,
+        leg_load: s.leg,
+        session_key: s.key,
+      });
+      const count = (templateCount.get(template) ?? 0) + 1;
+      templateCount.set(template, count);
+      const runnerRun = s.runnerHost
+        ? placedRuns.find((r) => r.run_slot_id === s.runnerHost!.run_slot_id)
+        : null;
+      // A-03 (W2-09a): a combined session has the whole session as budget;
+      // the run (+5 min change) is counted once, in the estimate (G-9, R-F63-04).
+      const budget =
+        s.family === "runner"
+          ? Math.min(
+              RUNNER_STRENGTH_MIN[1],
+              Math.max(
+                0,
+                profile.session_minutes -
+                  (runnerRun
+                    ? (runs.planned_min[runnerRun.run_slot_id] ??
+                      runnerRun.minutes_min)
+                    : 0),
+              ),
+            )
+          : profile.session_minutes;
+      const after = pass.mobility.find(
+        (m) => m.kind === "after_strength" && m.weekdays.includes(s.day),
+      );
+      if (template === "upper") upperSeen += 1;
+      const result = sessionSlots({
+        session_key: s.key,
+        template,
+        profile,
+        catalog,
+        level: strengthLevel,
+        weekday: s.day,
+        leg_load: s.leg,
+        place,
+        wave_day:
+          template === "runner_strength" ? null : count % 2 === 1 ? "A" : "B",
+        budget_min: budget,
+        combine_run_min: s.combined !== null ? runs.combine_run_min : null,
+        cardio_finisher_min: finisherKeys.has(s.key)
+          ? cardioResult.cardio_finisher_min
+          : null,
+        mobility_after_min: after?.minutes ?? null,
+        swap_pull_planes: template === "upper" && upperSeen % 2 === 0,
+        leg_day_within_48h: near(s.day),
+        priority,
+        used_runner_types: [...usedRunner],
+        ...(setsBySlot ? { sets_by_slot: setsBySlot } : {}),
+        ...(keep.size > 0 ? { keep_slots: [...keep] } : {}),
+      });
+      if (
+        s.family === "runner" &&
+        (result.unit_dropped || budget < RUNNER_STRENGTH_MIN[0])
+      ) {
+        // R-F9-03: runner_strength falls away when the time is short.
+        pass.notices.push({
+          code: "unit_dropped_for_spacing",
+          data: { unit: s.key, reason: "time" },
+        });
+        continue;
+      }
+      for (const notice of result.notices) pass.notices.push(notice);
+      if (result.mobility_moved && after) {
+        after.kind = "session";
+        after.weekdays =
+          restDays.length > 0
+            ? [restDays[pass.restI++ % restDays.length]!]
+            : [];
+      }
+      for (const slot of result.session.slots)
+        if (slot.runner_slot_type !== null)
+          usedRunner.push(slot.runner_slot_type);
+      pass.results.set(s.key, result);
+      pass.sessions.push({
+        ...result.session,
+        weekday: s.day,
+        leg_load: s.leg,
+        supplementary: s.family === "runner",
+      });
+    }
+    return pass;
+  };
+
+  const byId = new Map(catalog.map((e) => [e.exercise_id, e]));
+  const musclesOf = (id: string) => {
+    const e = byId.get(id);
+    return {
+      primary: e?.primary_muscles ?? [],
+      secondary: e?.secondary_muscles ?? [],
+    };
+  };
+  const itemsOf = (session: SessionTemplate, pass: SessionPass) => {
+    const reps = pass.results.get(session.session_key)!.representatives;
+    return session.slots.map((slot) => ({
+      exercise_id: reps[slot.slot_id] ?? "",
+      sets: slot.sets_target,
+      reps_max: slot.reps_max,
+      target_rir: slot.target_rir,
+      target_seconds: slot.target_seconds,
+      warmup_drill: false,
+    }));
+  };
+  const creditOf = (id: string): Partial<Record<VolumeGroup, number>> => {
+    const credit = fractionalSets(
+      [
+        {
+          exercise_id: id,
+          sets: 1,
+          reps_max: 10,
+          target_rir: 2,
+          target_seconds: null,
+          warmup_drill: false,
+        },
+      ],
+      musclesOf,
+      volume.leg_split,
+    );
+    const out: Partial<Record<VolumeGroup, number>> = {};
+    for (const [g, v] of Object.entries(credit))
+      if (v !== null && v !== undefined) out[g as VolumeGroup] = v;
+    return out;
+  };
+  const isLegExercise = (id: string) =>
+    musclesOf(id).primary.some((m) =>
+      (LEG_MUSCLES as readonly string[]).includes(m),
+    );
+
+  const first = buildSessions(undefined, new Set());
+  // Targets: T capped to the sessions that train a group (U-b-7, R-F23-01).
   const frequency: Partial<Record<VolumeGroup, number>> = {};
-  for (const session of sessions) {
+  const fitSlots: FitSlot[] = [];
+  const capacity = drafts.map(() => 0);
+  drafts.forEach((draft, index) => {
+    const session = first.sessions.find((x) => x.session_key === draft.key);
+    if (!session) return;
+    const reps = first.results.get(session.session_key)!.representatives;
     const seen = new Set<VolumeGroup>();
     for (const slot of session.slots) {
-      const g = groupOfPattern(slot.pattern, volume.leg_split);
-      if (g === null) continue;
-      planned[g] = (planned[g] ?? 0) + slot.sets_target;
-      seen.add(g);
+      const id = reps[slot.slot_id] ?? "";
+      const credits = creditOf(id);
+      const leg = isLegExercise(id);
+      for (const [g, v] of Object.entries(credits))
+        if ((v ?? 0) >= 1) seen.add(g as VolumeGroup);
+      if (leg) capacity[index]! += slot.sets_max;
+      fitSlots.push({
+        slot_id: slot.slot_id,
+        session: index,
+        role: slot.role,
+        sets_min: slot.sets_min,
+        sets_max: slot.sets_max,
+        credits,
+        leg,
+      });
     }
-    for (const g of seen) frequency[g] = (frequency[g] ?? 0) + 1;
-  }
-  const feasibilityCodes: FeasibilityCode[] = [...runs.feasibility_codes];
+    if (!session.supplementary)
+      for (const g of seen) frequency[g] = (frequency[g] ?? 0) + 1;
+  });
+  const targets: Partial<Record<VolumeGroup, number>> = {};
   for (const [g, entry] of Object.entries(volume.weekly_sets) as Array<
     [VolumeGroup, NonNullable<WeekTemplate["weekly_sets"][VolumeGroup]>]
-  >) {
-    weekly_sets[g] = capToSessions(
-      entry,
-      frequency[g] ?? 0,
-      strengthLevel ?? "beginner",
+  >)
+    targets[g] =
+      frequency[g] === undefined
+        ? entry.target
+        : capToSessions(entry, frequency[g]!, strengthLevel ?? "beginner")
+            .target;
+  // G-2: the week's leg sets over the days, within what their slots hold.
+  const dayCaps = drafts.map((_, i) =>
+    Math.min(volume.day_leg_caps[i] ?? 0, capacity[i]!),
+  );
+  const legTotal =
+    volume.leg_sets_per_week === null
+      ? null
+      : Math.min(
+          volume.leg_sets_per_week,
+          dayCaps.reduce((a, b) => a + b, 0),
+        );
+  const dayLegTargets: (number | null)[] =
+    legTotal === null
+      ? drafts.map(() => null)
+      : distributeLegSets(
+          legTotal,
+          drafts.map((d) => d.leg),
+          dayCaps,
+        );
+  const focusMargin: Partial<Record<VolumeGroup, number>> = {};
+  for (const g of volume.focus.groups)
+    focusMargin[g] = focusMarginOf(volume.focus.applied_bonus[g] ?? 0);
+  const rangeMin: Partial<Record<VolumeGroup, number>> = {};
+  for (const [g, entry] of Object.entries(volume.weekly_sets))
+    if (entry) rangeMin[g as VolumeGroup] = entry.range_min;
+  const setsBySlot = fitWeekSets({
+    slots: fitSlots,
+    day_leg_sets: dayLegTargets,
+    targets,
+    focus: volume.focus.groups,
+    focus_margin: focusMargin,
+    range_min: rangeMin,
+  });
+  let final = buildSessions(setsBySlot, new Set());
+
+  // A-07 (W2-09a, U-a-5, E6 2.13 Zeit Nr. 3): a slot that carried the last
+  // slot of a weekly pattern comes back (time shortening keeps it).
+  const fullCount = final.sessions.filter((s) => !s.supplementary).length;
+  const needs: Pattern[][] =
+    fullCount === 0
+      ? []
+      : [
+          ["squat"],
+          ["hinge", "hip_extension"],
+          ["push_horizontal"],
+          ["pull_vertical", "pull_horizontal"],
+          ...(fullCount >= 3
+            ? [["pull_vertical"] as Pattern[], ["pull_horizontal"] as Pattern[]]
+            : []),
+        ];
+  const weekPatterns = (pass: SessionPass) =>
+    new Set(
+      pass.sessions
+        .filter((s) => !s.supplementary)
+        .flatMap((s) => s.slots.map((x) => x.pattern)),
     );
-    if (frequency[g] === undefined) weekly_sets[g] = entry;
+  const keep = new Set<string>();
+  const restoredSets: Record<string, number> = { ...setsBySlot };
+  const present = weekPatterns(final);
+  for (const need of needs) {
+    if (need.some((p) => present.has(p))) continue;
+    let restored: string | null = null;
+    for (const session of final.sessions) {
+      if (session.supplementary) continue;
+      const hit = final.results
+        .get(session.session_key)!
+        .dropped.find((d) => need.includes(d.slot.pattern));
+      if (hit) {
+        const legNow = legSetsOf(itemsOf(session, final), musclesOf) ?? 0;
+        const leg = isLegExercise(hit.exercise_id);
+        if (leg && session.leg_load === "light" && legNow + 2 > LEG_DAY_CAP_LIGHT)
+          continue;
+        restoredSets[hit.slot.slot_id] = Math.min(hit.slot.sets_target, 2);
+        restored = hit.slot.slot_id;
+        break;
+      }
+    }
+    if (restored === null)
+      for (const session of first.sessions) {
+        if (session.supplementary) continue;
+        const slot = session.slots.find(
+          (x) => need.includes(x.pattern) && setsBySlot[x.slot_id] === 0,
+        );
+        if (!slot) continue;
+        const now = final.sessions.find(
+          (x) => x.session_key === session.session_key,
+        );
+        const legNow = now
+          ? (legSetsOf(itemsOf(now, final), musclesOf) ?? 0)
+          : 0;
+        if (session.leg_load === "light" && legNow + 2 > LEG_DAY_CAP_LIGHT)
+          continue;
+        restoredSets[slot.slot_id] = 2;
+        restored = slot.slot_id;
+        break;
+      }
+    if (restored !== null) {
+      keep.add(restored);
+      for (const p of need) present.add(p);
+    }
   }
+  if (keep.size > 0) final = buildSessions(restoredSets, keep);
+  for (const notice of final.notices) notices.push(notice);
+  mobility.splice(0, mobility.length, ...final.mobility);
+  restI = final.restI;
+  // F27, only downwards (W2-09a): a light session whose slots keep no leg
+  // set is K-0, so day, session and leg sets agree (test.fails 6).
+  const sessions = final.sessions.map((session) =>
+    session.leg_load === "light" &&
+    (legSetsOf(itemsOf(session, final), musclesOf) ?? 0) === 0
+      ? { ...session, leg_load: "none" as LegLoadLevel }
+      : session,
+  );
+
+  // Weekly sets: T is the planned value of the final slots (U-b-7, E6 2.13).
+  const weekly_sets: WeekTemplate["weekly_sets"] = {};
+  const planned: Partial<Record<VolumeGroup, number>> = {};
+  const legSetsByDay = new Map<IsoWeekday, number>();
+  let legSetsWeek = 0;
+  for (const session of sessions) {
+    const items = itemsOf(session, final);
+    for (const [g, v] of Object.entries(
+      fractionalSets(items, musclesOf, volume.leg_split),
+    ))
+      planned[g as VolumeGroup] = (planned[g as VolumeGroup] ?? 0) + (v ?? 0);
+    const legs = legSetsOf(items, musclesOf) ?? 0;
+    legSetsWeek += legs;
+    if (session.weekday !== null)
+      legSetsByDay.set(
+        session.weekday,
+        (legSetsByDay.get(session.weekday) ?? 0) + legs,
+      );
+  }
+  for (const [g, entry] of Object.entries(volume.weekly_sets) as Array<
+    [VolumeGroup, NonNullable<WeekTemplate["weekly_sets"][VolumeGroup]>]
+  >)
+    weekly_sets[g] = withPlannedTarget(entry, roundHalfUp(planned[g] ?? 0));
+  const legSetsPerWeek =
+    volume.leg_sets_per_week === null ? null : legSetsWeek;
+  const feasibilityCodes: FeasibilityCode[] = [...runs.feasibility_codes];
   const strengthGoal = STRENGTH_GOALS.has(profile.primary_goal);
   if (strength && strengthGoal) {
     const full = sessions.filter((s) => !s.supplementary).length;
     if (full === 0) feasibilityCodes.push("no_strength_session");
     else if (full === 1) feasibilityCodes.push("strength_single_session");
-    // OR-38: a main group never below four weekly sets.
+    // OR-38: a main group never below four weekly sets (counted F22, A-09).
     const below = Object.keys(volume.weekly_sets).some(
       (g) => (planned[g as VolumeGroup] ?? 0) < SETS_BELOW_MINIMUM_HINT,
     );
     if (below && full > 0) feasibilityCodes.push("strength_sets_below_minimum");
   }
+  // A-12 (W2-09a, E6 2.13 Zeit Schritt 4): a session between 1.20 and 1.35
+  // makes the week tight. Its own code waits for the contract (VA-4 mirror).
+  const timeTight = sessions.some(
+    (s) => final.results.get(s.session_key)?.tight === true,
+  );
   // F5 for races (no date in the template: only the run counts).
   const runCount = placedRuns.length;
   if (raceDistance === "5k" && runCount <= 2)
@@ -1809,7 +2132,11 @@ export function planTemplate(
     feasibilityCodes.includes("race_half_few_runs");
   const codes = [...new Set(feasibilityCodes)];
   const feasibility: WeekTemplate["feasibility"] = {
-    level: codes.length === 0 ? "ok" : unrealistic ? "unrealistic" : "tight",
+    level: unrealistic
+      ? "unrealistic"
+      : codes.length > 0 || timeTight
+        ? "tight"
+        : "ok",
     codes,
     options_de: [
       ...new Set(
@@ -1840,7 +2167,7 @@ export function planTemplate(
     const index = main
       ? drafts.findIndex((d) => d.key === main.session_key)
       : -1;
-    const legSets = index >= 0 ? (volume.day_leg_sets[index] ?? 0) : 0;
+    const legSets = index >= 0 ? (legSetsByDay.get(day) ?? 0) : 0;
     const training = kind !== "rest" && kind !== "mobility_only";
     return {
       weekday: day,
@@ -1927,7 +2254,7 @@ export function planTemplate(
     mobility,
     leg_split: volume.leg_split,
     weekly_sets,
-    leg_sets_per_week: volume.leg_sets_per_week,
+    leg_sets_per_week: legSetsPerWeek,
     calf_sets_per_week: volume.calf_sets_per_week,
     core_sets_per_week: volume.core_sets_per_week,
     max_hard_runs: runs.max_hard_runs,

@@ -10,6 +10,7 @@
  * `isolation_group` (4.2). A preferred exercise that fits is always listed
  * (R-F31-01). Pure: no clock, no randomness, no I/O.
  */
+import { LEG_MUSCLES } from "./constants.js";
 import { traitsOf } from "./exercise-traits.js";
 import type {
   BodyArea,
@@ -182,6 +183,45 @@ function profileOk(
   return true;
 }
 
+/** Patterns whose working sets are leg sets (R-F27-01: a leg muscle in `primary_muscles`). */
+const LEG_SET_PATTERN_LIST: readonly string[] = [
+  "squat",
+  "hinge",
+  "hip_extension",
+  "knee_flexion",
+  "knee_extension",
+  "isolation_lower",
+];
+/** Target muscles of a pattern for the main muscle check (A-11). */
+const PATTERN_MUSCLES: Readonly<Record<string, readonly string[]>> = {
+  push_horizontal: ["chest"],
+  push_vertical: ["shoulders"],
+  pull_horizontal: ["lats", "upper_back", "traps"],
+  pull_vertical: ["lats", "upper_back"],
+};
+
+/**
+ * Does the exercise train what its pattern says (W2-09a, A-10, A-11)? A leg
+ * pattern needs a leg muscle in `primary_muscles` and a non-leg pattern none
+ * (so slot pattern, leg sets and leg load agree, F27); push and pull need
+ * their target muscle as a primary muscle (no band-assisted dip as bench
+ * press). Such exercises rank before the others.
+ */
+export function trainsItsPattern(
+  exercise: PlannerExercise,
+  traits: ExerciseTraits,
+): boolean {
+  const leg = exercise.primary_muscles.some((m) =>
+    (LEG_MUSCLES as readonly string[]).includes(m),
+  );
+  if (leg !== LEG_SET_PATTERN_LIST.includes(traits.pattern)) return false;
+  const target = PATTERN_MUSCLES[traits.pattern];
+  return (
+    target === undefined ||
+    exercise.primary_muscles.some((m) => target.includes(m))
+  );
+}
+
 interface Scored {
   exercise: PlannerExercise;
   traits: ExerciseTraits;
@@ -193,7 +233,8 @@ interface Scored {
 /**
  * Up to eight candidates, best first. Order: preferred exercises, then
  * (for runner and accessory slots) an unused runner type this week, then
- * no medium load in a protected area, then compound before isolation on
+ * no medium load in a protected area, then exercises that train their
+ * pattern (`trainsItsPattern`, W2-09a), then compound before isolation on
  * main and secondary slots, external load before bodyweight there, lower `leg_damage` on
  * light slots; ties by `exercise_id` ascending (Festlegungen zu 4.3 Nr. 4).
  */
@@ -268,6 +309,7 @@ export function rankedCandidates(
         preferred ? 0 : 1,
         freshRunner ? 0 : 1,
         mediumAreas.length,
+        trainsItsPattern(exercise, traits) ? 0 : 1,
         slot.role !== "accessory" && !traits.compound ? 1 : 0,
         bodyweightLift ? 1 : 0,
         light ? DAMAGE_RANK[traits.leg_damage] : 0,

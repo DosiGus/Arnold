@@ -771,9 +771,14 @@ export declare function planTemplate(
   mode: PlannerMode,
   catalog: readonly PlannerExercise[],
 ): WeekTemplate;
+/**
+ * OR-47, VA-4 (W2-09a): the profile carries race distance, age, inactive_3m,
+ * job and strength_last_training; without it these rules stay off.
+ */
 export declare function planWeek(
   template: WeekTemplate,
   state: PlannerState,
+  profile?: PlannerProfile | null,
 ): WeekScaffold;
 export declare function traitsOf(exercise: PlannerExercise): ExerciseTraits;
 export declare function legLoadOfDay(
