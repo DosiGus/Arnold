@@ -28,7 +28,12 @@ export function setsLine(block: Block): string | undefined {
   const groups: { text: string; count: number }[] = [];
   for (const set of block.sets) {
     if (set.voided || set.set_type !== "working") continue;
-    const text = formatSetLine(set);
+    // A hold set (reps 0) shows the held seconds when the answer carries them.
+    const held = (set as { duration_s?: number | null }).duration_s;
+    const text =
+      set.reps === 0 && typeof held === "number"
+        ? `${formatNumber(held, 0)} s`
+        : formatSetLine(set);
     const last = groups[groups.length - 1];
     if (last?.text === text) last.count += 1;
     else groups.push({ text, count: 1 });

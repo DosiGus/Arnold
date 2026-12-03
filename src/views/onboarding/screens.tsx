@@ -2,11 +2,11 @@ import { Alert } from "@openai/apps-sdk-ui/components/Alert";
 import { Badge } from "@openai/apps-sdk-ui/components/Badge";
 import { Button } from "@openai/apps-sdk-ui/components/Button";
 import { Checkbox } from "@openai/apps-sdk-ui/components/Checkbox";
-import { ChevronLeft } from "@openai/apps-sdk-ui/components/Icon";
+import { ChevronLeft, Play } from "@openai/apps-sdk-ui/components/Icon";
 import { Input } from "@openai/apps-sdk-ui/components/Input";
 import { SegmentedControl } from "@openai/apps-sdk-ui/components/SegmentedControl";
 import { Select } from "@openai/apps-sdk-ui/components/Select";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { HealthData } from "../demo/dashboard.js";
 import {
   PLACE_LABEL,
@@ -18,7 +18,14 @@ import { PlanOverview } from "./steps.js";
 import type { GoalChoice, GoalFormUnit, LiveGoal } from "../model/goals.js";
 import { clock } from "../model/dashboard.js";
 import type { LiveSeries } from "../model/stats.js";
-import type { SaveOutcome, SaveQuestion } from "../model/training.js";
+import {
+  runningText,
+  setDuration,
+  startSet,
+  tick,
+  type SaveOutcome,
+  type SaveQuestion,
+} from "../model/training.js";
 import type { EffortAnswer } from "../../shared/workout-contract.js";
 
 /* -------------------------------------------------------------- shared */
@@ -139,6 +146,14 @@ export type SetRow = {
    * the exercise. Absent: not answered, and nothing is assumed.
    */
   effort?: EffortAnswer;
+  /** Hold exercises: the held seconds as typed; repetitions stay unused. */
+  seconds?: string;
+  /**
+   * UTC moments of the device clock: set by "Satz starten" and by the tick.
+   * Absent: not started, and nothing is estimated from other times (A1 9.5).
+   */
+  startedAt?: string;
+  endedAt?: string;
 };
 
 /** The three answers of the effort question, in the order shown. */
@@ -147,6 +162,47 @@ const EFFORT_CHOICES: readonly { value: EffortAnswer; label: string }[] = [
   { value: "some", label: "1–2" },
   { value: "plenty", label: "3 oder mehr" },
 ];
+
+/** The optional question after the training: 0 = not at all, 10 = maximal. */
+export function SessionRpeAsk({
+  value,
+  onChange,
+}: {
+  value: number | null;
+  onChange: (rpe: number | null) => void;
+}) {
+  return (
+    <div
+      className="flex flex-col gap-2"
+      role="group"
+      aria-label="Wie anstrengend war die Einheit?"
+    >
+      <span className="font-medium">Wie anstrengend war die Einheit?</span>
+      <span className="text-sm text-secondary">
+        freiwillig · 0 = gar nicht, 10 = maximal
+      </span>
+      <div className="grid grid-cols-6 gap-2">
+        {Array.from({ length: 11 }, (_, n) => {
+          const chosen = value === n;
+          return (
+            <Button
+              key={n}
+              color={chosen ? "primary" : "secondary"}
+              variant={chosen ? "solid" : "soft"}
+              size="sm"
+              block
+              aria-pressed={chosen}
+              aria-label={`Anstrengung ${n} von 10`}
+              onClick={() => onChange(chosen ? null : n)}
+            >
+              {n}
+            </Button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
 
 export function TrainingScreen({
   view,
@@ -157,6 +213,9 @@ export function TrainingScreen({
   onFinish,
   onRowsChange,
   notice,
+  holds,
+  initialRpe,
+  onRpeChange,
 }: {
   view: OnboardingView;
   kind: PlanKind;
@@ -169,11 +228,22 @@ export function TrainingScreen({
    * Saves the training; resolves with null when stored, an error text, or a
    * question the user has to answer first.
    */
-  onFinish?: (rows: Record<string, SetRow[]>) => Promise<SaveOutcome>;
+  onFinish?: (
+    rows: Record<string, SetRow[]>,
+    sessionRpe: number | null,
+  ) => Promise<SaveOutcome>;
   /** Every change of the rows, so unsaved ticks survive leaving the screen. */
   onRowsChange?: (rows: Record<string, SetRow[]>) => void;
   /** A hint above the sets (live), e.g. an open training being continued. */
   notice?: string;
+  /**
+   * Hold exercises (id → target seconds, null when unknown): their sets
+   * count seconds. Absent: every exercise counts repetitions.
+   */
+  holds?: Record<string, number | null>;
+  /** The answer to the session question kept in the draft (live). */
+  initialRpe?: number | null;
+  onRpeChange?: (rpe: number | null) => void;
 }) {
   const day: PlanDay | undefined =
     liveDay ??
@@ -197,15 +267,27 @@ export function TrainingScreen({
       ),
   );
   const [saved, setSaved] = useState(false);
+  const [rpe, setRpe] = useState<number | null>(initialRpe ?? null);
+  const [now, setNow] = useState(() => new Date());
+  const running = Object.values(sets).some((r) =>
+    r.some((x) => x.startedAt && !x.done && !x.stored),
+  );
+  useEffect(() => {
+    if (!running) return;
+    const timer = setInterval(() => setNow(new Date()), 1000);
+    return () => clearInterval(timer);
+  }, [running]);
   const total = Object.values(sets).reduce((n, r) => n + r.length, 0);
   const done = Object.values(sets).reduce(
     (n, r) => n + r.filter((x) => x.done).length,
     0,
   );
-  const patch = (id: string, i: number, p: Partial<SetRow>) => {
+  const patch = (id: string, i: number, p: Partial<SetRow>) =>
+    change(id, i, (r) => ({ ...r, ...p }));
+  const change = (id: string, i: number, f: (row: SetRow) => SetRow) => {
     const next = {
       ...sets,
-      [id]: sets[id].map((r, k) => (k === i ? { ...r, ...p } : r)),
+      [id]: sets[id].map((r, k) => (k === i ? f(r) : r)),
     };
     setSets(next);
     onRowsChange?.(next);
@@ -259,104 +341,170 @@ export function TrainingScreen({
       </p>
       {notice && <Alert color="info" variant="soft" title={notice} />}
       <Bar value={total ? done / total : 0} />
-      {day.exercises.map((e) => (
-        <Box key={e.id}>
-          <div className="flex items-baseline justify-between gap-3">
-            <h3 className="heading-xs m-0">{e.name}</h3>
-            <span className="text-sm text-secondary">
-              Ziel {e.sets ?? "?"} × {e.reps}
-              {e.effort ? ` · ${e.effort}` : ""}
-            </span>
-          </div>
-          {e.schemeHint && (
-            <p className="m-0 text-sm text-secondary">{e.schemeHint}</p>
-          )}
-          {e.warmup && (
-            <p className="m-0 text-sm text-secondary">Aufwärmen: {e.warmup}</p>
-          )}
-          <ul className="m-0 flex list-none flex-col gap-2 p-0">
-            {sets[e.id]?.map((r, i) => (
-              <li key={i} className="flex items-center gap-2">
-                <span className="w-12 shrink-0 text-sm text-secondary">
-                  Satz {i + 1}
-                </span>
-                {e.bodyweight ? (
-                  <span className="w-full text-sm text-secondary">
-                    Körpergewicht
+      {day.exercises.map((e) => {
+        const hold = holds?.[e.id];
+        return (
+          <Box key={e.id}>
+            <div className="flex items-baseline justify-between gap-3">
+              <h3 className="heading-xs m-0">{e.name}</h3>
+              <span className="text-sm text-secondary">
+                {hold !== undefined
+                  ? hold === null
+                    ? "Halteübung"
+                    : `${e.sets ?? "?"} × ${hold} s halten`
+                  : `Ziel ${e.sets ?? "?"} × ${e.reps}`}
+                {e.effort ? ` · ${e.effort}` : ""}
+              </span>
+            </div>
+            {e.schemeHint && (
+              <p className="m-0 text-sm text-secondary">{e.schemeHint}</p>
+            )}
+            {e.warmup && (
+              <p className="m-0 text-sm text-secondary">
+                Aufwärmen: {e.warmup}
+              </p>
+            )}
+            <ul className="m-0 flex list-none flex-col gap-2 p-0">
+              {sets[e.id]?.map((r, i) => (
+                <li key={i} className="flex items-center gap-2">
+                  <span className="w-12 shrink-0 text-sm text-secondary">
+                    Satz {i + 1}
                   </span>
-                ) : (
-                  <Input
-                    aria-label={`${e.name} Satz ${i + 1} Gewicht`}
-                    inputMode="decimal"
-                    value={r.kg}
+                  {hold !== undefined ? (
+                    <Input
+                      aria-label={`${e.name} Satz ${i + 1} Sekunden`}
+                      inputMode="numeric"
+                      value={r.seconds ?? ""}
+                      disabled={r.stored}
+                      endAdornment="s"
+                      onChange={(ev) =>
+                        patch(e.id, i, { seconds: ev.target.value })
+                      }
+                    />
+                  ) : e.bodyweight ? (
+                    <span className="w-full text-sm text-secondary">
+                      Körpergewicht
+                    </span>
+                  ) : (
+                    <Input
+                      aria-label={`${e.name} Satz ${i + 1} Gewicht`}
+                      inputMode="decimal"
+                      value={r.kg}
+                      disabled={r.stored}
+                      endAdornment="kg"
+                      placeholder="offen"
+                      onChange={(ev) => patch(e.id, i, { kg: ev.target.value })}
+                    />
+                  )}
+                  {hold === undefined && (
+                    <Input
+                      aria-label={`${e.name} Satz ${i + 1} Wiederholungen`}
+                      inputMode="numeric"
+                      value={r.reps}
+                      disabled={r.stored}
+                      endAdornment="×"
+                      onChange={(ev) =>
+                        patch(e.id, i, { reps: ev.target.value })
+                      }
+                    />
+                  )}
+                  {/* Voluntary: without a start the beginning stays empty. */}
+                  {!r.stored && !r.done && !r.startedAt && onFinish && (
+                    <Button
+                      color="secondary"
+                      variant="ghost"
+                      size="sm"
+                      uniform
+                      aria-label={`${e.name} Satz ${i + 1} starten`}
+                      title="Satz starten"
+                      onClick={() =>
+                        change(e.id, i, (row) => startSet(row, new Date()))
+                      }
+                    >
+                      <Play className="size-4" />
+                    </Button>
+                  )}
+                  {runningText(r, now) && (
+                    <span className="shrink-0 whitespace-nowrap text-sm font-medium text-info">
+                      {runningText(r, now)}
+                    </span>
+                  )}
+                  {setDuration(r) && (
+                    <span
+                      className="shrink-0 text-sm text-secondary"
+                      aria-label={`Satzdauer ${setDuration(r)}`}
+                    >
+                      {setDuration(r)}
+                    </span>
+                  )}
+                  <Checkbox
+                    aria-label="Satz erledigt"
+                    checked={r.done}
                     disabled={r.stored}
-                    endAdornment="kg"
-                    placeholder="offen"
-                    onChange={(ev) => patch(e.id, i, { kg: ev.target.value })}
+                    onCheckedChange={(v) =>
+                      change(e.id, i, (row) => tick(row, v, new Date()))
+                    }
                   />
-                )}
-                <Input
-                  aria-label={`${e.name} Satz ${i + 1} Wiederholungen`}
-                  inputMode="numeric"
-                  value={r.reps}
-                  disabled={r.stored}
-                  endAdornment="×"
-                  onChange={(ev) => patch(e.id, i, { reps: ev.target.value })}
-                />
-                <Checkbox
-                  aria-label="Satz erledigt"
-                  checked={r.done}
-                  disabled={r.stored}
-                  onCheckedChange={(v) => patch(e.id, i, { done: v })}
-                />
-              </li>
-            ))}
-          </ul>
-          {(() => {
-            // Asked once per exercise, after its last set is ticked (after the
-            // first, when that is the heavy one). Optional: without an answer
-            // Arnold steers by repetitions alone.
-            const rows = sets[e.id] ?? [];
-            const last = e.effortAfterFirst ? 0 : rows.length - 1;
-            if (rows.length === 0 || !rows[last].done || rows[last].stored)
-              return null;
-            const question = e.effortAfterFirst
-              ? "Wie viele wären beim schweren Satz noch gegangen?"
-              : "Wie viele wären noch gegangen?";
-            return (
-              <div
-                className="flex flex-col gap-2"
-                role="group"
-                aria-label={`${e.name}: ${question}`}
-              >
-                <span className="text-sm text-secondary">{question}</span>
-                <div className="grid auto-cols-fr grid-flow-col gap-2">
-                  {EFFORT_CHOICES.map(({ value, label }) => {
-                    const chosen = rows[last].effort === value;
-                    return (
-                      <Button
-                        key={value}
-                        color={chosen ? "primary" : "secondary"}
-                        variant={chosen ? "solid" : "soft"}
-                        size="sm"
-                        block
-                        aria-pressed={chosen}
-                        onClick={() =>
-                          patch(e.id, last, {
-                            effort: chosen ? undefined : value,
-                          })
-                        }
-                      >
-                        {label}
-                      </Button>
-                    );
-                  })}
+                </li>
+              ))}
+            </ul>
+            {(() => {
+              // Asked once per exercise, after its last set is ticked (after the
+              // first, when that is the heavy one). Optional: without an answer
+              // Arnold steers by repetitions alone.
+              const rows = sets[e.id] ?? [];
+              const last = e.effortAfterFirst ? 0 : rows.length - 1;
+              if (rows.length === 0 || !rows[last].done || rows[last].stored)
+                return null;
+              const question = e.effortAfterFirst
+                ? "Wie viele wären beim schweren Satz noch gegangen?"
+                : "Wie viele wären noch gegangen?";
+              return (
+                <div
+                  className="flex flex-col gap-2"
+                  role="group"
+                  aria-label={`${e.name}: ${question}`}
+                >
+                  <span className="text-sm text-secondary">{question}</span>
+                  <div className="grid auto-cols-fr grid-flow-col gap-2">
+                    {EFFORT_CHOICES.map(({ value, label }) => {
+                      const chosen = rows[last].effort === value;
+                      return (
+                        <Button
+                          key={value}
+                          color={chosen ? "primary" : "secondary"}
+                          variant={chosen ? "solid" : "soft"}
+                          size="sm"
+                          block
+                          aria-pressed={chosen}
+                          onClick={() =>
+                            patch(e.id, last, {
+                              effort: chosen ? undefined : value,
+                            })
+                          }
+                        >
+                          {label}
+                        </Button>
+                      );
+                    })}
+                  </div>
                 </div>
-              </div>
-            );
-          })()}
+              );
+            })()}
+          </Box>
+        );
+      })}
+      {onFinish && done > 0 && !saved && (
+        <Box>
+          <SessionRpeAsk
+            value={rpe}
+            onChange={(v) => {
+              setRpe(v);
+              onRpeChange?.(v);
+            }}
+          />
         </Box>
-      ))}
+      )}
       {failure && <Alert color="danger" variant="soft" title={failure} />}
       {saved ? (
         <Box>
@@ -395,19 +543,37 @@ export function TrainingScreen({
           ))}
         </>
       ) : (
-        <Button
-          color="primary"
-          size="lg"
-          block
-          disabled={done === 0 || saving}
-          loading={saving}
-          onClick={() => {
-            if (!onFinish) return setSaved(true);
-            settle(() => onFinish(sets));
-          }}
-        >
-          Training beenden
-        </Button>
+        <>
+          <Button
+            color="primary"
+            size="lg"
+            block
+            disabled={done === 0 || saving}
+            loading={saving}
+            onClick={() => {
+              if (!onFinish) return setSaved(true);
+              settle(() => onFinish(sets, rpe));
+            }}
+          >
+            Training beenden
+          </Button>
+          {onFinish && done > 0 && (
+            <Button
+              color="secondary"
+              variant="ghost"
+              block
+              disabled={saving}
+              onClick={() => {
+                // Skipping the question is an answer: nothing is rated.
+                setRpe(null);
+                onRpeChange?.(null);
+                settle(() => onFinish(sets, null));
+              }}
+            >
+              Überspringen
+            </Button>
+          )}
+        </>
       )}
     </div>
   );

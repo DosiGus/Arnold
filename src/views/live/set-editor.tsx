@@ -134,10 +134,13 @@ function SetFields({
   const discard = useCardWrite("void_set", WriteResponseSchema);
   const [kg, setKg] = useState(form.kg);
   const [reps, setReps] = useState(form.reps);
+  const [seconds, setSeconds] = useState(form.seconds);
   const [invalid, setInvalid] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   const busy = update.pending || discard.pending;
-  const dirty = kg !== form.kg || reps !== form.reps;
+  const dirty =
+    kg !== form.kg ||
+    (form.hold ? seconds !== form.seconds : reps !== form.reps);
   /** Arnold asks before it stores an unusually high value. */
   const unusual = update.error?.code === "CONFIRMATION_REQUIRED";
   const onFail = (f: { code: string }) => {
@@ -146,7 +149,7 @@ function SetFields({
   const save = async (confirmed: boolean) => {
     setInvalid(null);
     discard.clear();
-    const built = updateSetInput(form, { kg, reps }, completed);
+    const built = updateSetInput(form, { kg, reps, seconds }, completed);
     if (!built.ok) return setInvalid(built.error);
     if (!built.input) return;
     const input = {
@@ -189,14 +192,25 @@ function SetFields({
             endAdornment="kg"
             onChange={(e) => setKg(e.target.value)}
           />
-          <Input
-            aria-label={`${name} Wiederholungen`}
-            inputMode="numeric"
-            value={reps}
-            disabled={busy}
-            endAdornment="×"
-            onChange={(e) => setReps(e.target.value)}
-          />
+          {form.hold ? (
+            <Input
+              aria-label={`${name} Sekunden`}
+              inputMode="numeric"
+              value={seconds}
+              disabled={busy}
+              endAdornment="s"
+              onChange={(e) => setSeconds(e.target.value)}
+            />
+          ) : (
+            <Input
+              aria-label={`${name} Wiederholungen`}
+              inputMode="numeric"
+              value={reps}
+              disabled={busy}
+              endAdornment="×"
+              onChange={(e) => setReps(e.target.value)}
+            />
+          )}
         </div>
       </div>
       <div className="flex justify-end gap-2">

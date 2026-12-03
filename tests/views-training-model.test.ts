@@ -333,3 +333,357 @@ describe("what the card says when Arnold asks back", () => {
     expect(savedTwinId([])).toBeNull();
   });
 });
+
+/* ------------------------------------------------ W5-06: holds, set times */
+
+import {
+  cardioInput,
+  cardioTitle,
+  cardioUnitsOf,
+  hasSetTimes,
+  holdsOf,
+  isHold,
+  rpeInput,
+  runningText,
+  setDuration,
+  startSet,
+  tick,
+  utcNow,
+  type TrainingDraft,
+} from "../src/views/model/training";
+import { draftOf, dropDraft } from "../src/views/live/drafts";
+import type { PlanContext } from "../src/shared/plan-contract";
+
+const bodyweight = {
+  load_basis: "bodyweight_only",
+  execution_mode: "bilateral_simultaneous",
+  implement_count: 1,
+  reps_basis: "total",
+} as const;
+
+const holdProposal: SessionProposal = {
+  plan_version_id: "pv-2",
+  session_id: "s-core",
+  session_name: "Rumpf",
+  session_order: 1,
+  exercises: [
+    {
+      plan_item_id: "pi-plank",
+      exercise_id: "plank",
+      exercise_name: "Plank",
+      conventions: bodyweight,
+      sets: [
+        { reps: 0, load_kg: null, side: "both", duration_s: 45 },
+        { reps: 0, load_kg: null, side: "both", duration_s: 45 },
+        { reps: 0, load_kg: null, side: "both", duration_s: 45 },
+      ],
+      source: "plan",
+      last_date: null,
+      target_sets: 3,
+      rep_min: null,
+      rep_max: null,
+      target_seconds: 45,
+      missing: [],
+    },
+    {
+      plan_item_id: "pi-raise",
+      exercise_id: "raise",
+      exercise_name: "Seitheben",
+      conventions: { ...conventions, load_basis: "per_implement" },
+      sets: [{ reps: 12, load_kg: 10, side: "both" }],
+      source: "plan",
+      last_date: null,
+      target_sets: 1,
+      rep_min: 12,
+      rep_max: 15,
+      missing: [],
+    },
+  ],
+};
+const T0 = new Date("2026-12-03T17:00:00Z");
+const at = (seconds: number) => new Date(T0.getTime() + seconds * 1000);
+const saveOptions = {
+  requestId: "r1",
+  date: "2026-12-03",
+  timezone: "Europe/Berlin",
+};
+
+describe("hold exercises count seconds", () => {
+  it("only an answer with target_seconds or duration_s makes a hold", () => {
+    expect(isHold(holdProposal.exercises[0]!)).toBe(true);
+    expect(isHold(holdProposal.exercises[1]!)).toBe(false);
+    expect(holdsOf(holdProposal)).toEqual({ "pi-plank": 45 });
+    // An ordinary session has no hold: the card looks as it did.
+    expect(holdsOf(proposal)).toEqual({});
+  });
+
+  it("rows carry seconds instead of repetitions, ordinary rows stay as they were", () => {
+    const rows = rowsOf(holdProposal);
+    expect(rows["pi-plank"]![0]).toEqual({
+      kg: "",
+      reps: "0",
+      seconds: "45",
+      done: false,
+    });
+    expect(rows["pi-raise"]![0]).toEqual({ kg: "10", reps: "12", done: false });
+  });
+
+  it("stores duration_s with reps 0, never repetitions", () => {
+    const rows = rowsOf(holdProposal);
+    rows["pi-plank"]![0] = {
+      ...rows["pi-plank"]![0]!,
+      seconds: "50",
+      done: true,
+    };
+    const built = logWorkoutInput(holdProposal, rows, saveOptions);
+    expect(built.ok && built.input.exercises).toEqual([
+      { plan_item_id: "pi-plank", sets: [{ reps: 0, duration_s: 50 }] },
+      { plan_item_id: "pi-raise", skip: true },
+    ]);
+    expect(
+      LogWorkoutExerciseSchema.safeParse(
+        built.ok && (built.input.exercises as unknown[])[0],
+      ).success,
+    ).toBe(true);
+  });
+
+  it("a ticked hold without seconds is named, not stored", () => {
+    const rows = rowsOf(holdProposal);
+    rows["pi-plank"]![0] = {
+      ...rows["pi-plank"]![0]!,
+      seconds: "",
+      done: true,
+    };
+    expect(logWorkoutInput(holdProposal, rows, saveOptions)).toEqual({
+      ok: false,
+      error: "Bei Plank fehlen die Sekunden eines erledigten Satzes.",
+    });
+  });
+
+  it("asks about a hold above ten minutes before storing it", () => {
+    const rows = rowsOf(holdProposal);
+    rows["pi-plank"]![0] = {
+      ...rows["pi-plank"]![0]!,
+      seconds: "700",
+      done: true,
+    };
+    expect(unusualQuestion(holdProposal, rows)).toContain(
+      "700 Sekunden bei Plank",
+    );
+  });
+
+  it("a stored hold set comes back as seconds when an open training is continued", () => {
+    const stored = [
+      {
+        set_id: "st1",
+        exercise_id: "plank",
+        plan_item_id: "pi-plank",
+        set_number: 1,
+        status: "active",
+        reps: 0,
+        duration_s: 40,
+        load_kg: null,
+        started_at_utc: "2026-12-03T17:00:00Z",
+        ended_at_utc: "2026-12-03T17:00:40Z",
+      },
+    ] as unknown as WorkoutContext["sets"];
+    const row = resumeRows(holdProposal, stored)["pi-plank"]![0]!;
+    expect(row).toMatchObject({ seconds: "40", done: true, stored: true });
+    expect(setDuration(row)).toBe("0:40");
+  });
+});
+
+describe("set times come from the user's taps, never from estimates", () => {
+  const base = { kg: "", reps: "0", seconds: "45", done: false };
+
+  it("a tick without a start leaves the beginning empty", () => {
+    const row = tick(base, true, at(60));
+    expect(row.done).toBe(true);
+    expect(row.startedAt).toBeUndefined();
+    expect(row.endedAt).toBeUndefined();
+    expect(setDuration(row)).toBeNull();
+    expect(runningText(row, at(90))).toBeNull();
+  });
+
+  it("start shows the running time, the tick sets the end and shows the duration", () => {
+    const started = startSet(base, T0);
+    expect(started.startedAt).toBe("2026-12-03T17:00:00Z");
+    expect(runningText(started, at(21))).toBe("läuft 0:21");
+    const ended = tick(started, true, at(48));
+    expect(ended.endedAt).toBe("2026-12-03T17:00:48Z");
+    expect(setDuration(ended)).toBe("0:48");
+    expect(runningText(ended, at(60))).toBeNull();
+  });
+
+  it("unticking removes the end but keeps the start", () => {
+    const row = tick(tick(startSet(base, T0), true, at(48)), false, at(50));
+    expect(row.endedAt).toBeUndefined();
+    expect(row.startedAt).toBe("2026-12-03T17:00:00Z");
+  });
+
+  it("times are UTC without milliseconds", () => {
+    expect(utcNow(new Date("2026-12-03T18:30:15.987Z"))).toBe(
+      "2026-12-03T18:30:15Z",
+    );
+  });
+
+  it("only started sets send started_at_utc/ended_at_utc to log_workout_sets", () => {
+    const rows = rowsOf(holdProposal);
+    rows["pi-plank"]![0] = tick(
+      startSet(rows["pi-plank"]![0]!, T0),
+      true,
+      at(48),
+    );
+    rows["pi-plank"]![1] = tick(rows["pi-plank"]![1]!, true, at(120));
+    expect(hasSetTimes(rows)).toBe(true);
+    const built = newSetsOf(holdProposal, rows);
+    expect(built.ok).toBe(true);
+    if (!built.ok) return;
+    expect(built.sets).toHaveLength(2);
+    expect(built.sets[0]).toMatchObject({
+      reps: 0,
+      duration_s: 45,
+      started_at_utc: "2026-12-03T17:00:00Z",
+      ended_at_utc: "2026-12-03T17:00:48Z",
+    });
+    expect(built.sets[1]).not.toHaveProperty("started_at_utc");
+    expect(built.sets[1]).not.toHaveProperty("ended_at_utc");
+    for (const set of built.sets)
+      expect(LogSetSchema.safeParse(set).success).toBe(true);
+  });
+
+  it("without any start the plain log_workout path stays", () => {
+    const rows = rowsOf(holdProposal);
+    rows["pi-plank"]![0] = tick(rows["pi-plank"]![0]!, true, at(48));
+    expect(hasSetTimes(rows)).toBe(false);
+  });
+});
+
+describe("session RPE is optional", () => {
+  const ticked = () => {
+    const rows = rowsOf(proposal);
+    const first = Object.keys(rows)[0]!;
+    rows[first]![0] = { ...rows[first]![0]!, done: true };
+    return rows;
+  };
+
+  it("is sent only when chosen, 0 included", () => {
+    expect(rpeInput(null)).toEqual({});
+    expect(rpeInput(undefined)).toEqual({});
+    expect(rpeInput(0)).toEqual({ session_rpe: 0 });
+    for (const [rpe, sent] of [
+      [null, false],
+      [0, true],
+      [7, true],
+    ] as const) {
+      const built = logWorkoutInput(proposal, ticked(), {
+        ...saveOptions,
+        sessionRpe: rpe,
+      });
+      expect(built.ok && "session_rpe" in built.input).toBe(sent);
+    }
+  });
+});
+
+describe("the running training survives leaving the card", () => {
+  it("rows and the answer stay in the draft until a confirmed write", () => {
+    const key = "test:w5-06";
+    const draft = draftOf<TrainingDraft>(key);
+    const rows = rowsOf(holdProposal);
+    rows["pi-plank"]![0] = startSet(rows["pi-plank"]![0]!, T0);
+    draft.value = { rows, rpe: 6 };
+    // The card was left and opened again: the same draft, same request id.
+    const again = draftOf<TrainingDraft>(key);
+    expect(again.requestId).toBe(draft.requestId);
+    expect(again.value?.rows["pi-plank"]![0]!.startedAt).toBe(
+      "2026-12-03T17:00:00Z",
+    );
+    expect(again.value?.rpe).toBe(6);
+    dropDraft(key);
+    expect(draftOf<TrainingDraft>(key).value).toBeNull();
+    dropDraft(key);
+  });
+});
+
+describe("cardio unit", () => {
+  const context = {
+    plan: {
+      plan_version_id: "pv-2",
+      cardio_sessions: [
+        {
+          plan_cardio_session_id: "c1",
+          session_id: "s-cardio",
+          session_name: "Cardio",
+          session_order: 2,
+          minutes: 30,
+          intensity: "easy",
+          modality: "bike",
+          status: "active",
+          row_revision: 1,
+        },
+        {
+          plan_cardio_session_id: "c2",
+          session_id: "s-cardio-2",
+          session_name: "Rudern",
+          session_order: 3,
+          preferred_weekday: 2,
+          minutes: 20,
+          intensity: "hard",
+          modality: "rowing",
+          status: "active",
+          row_revision: 1,
+        },
+        {
+          plan_cardio_session_id: "c3",
+          session_id: "s-cardio-3",
+          session_name: "Alt",
+          session_order: 4,
+          minutes: 20,
+          intensity: "hard",
+          modality: "rowing",
+          status: "removed",
+          row_revision: 1,
+        },
+      ],
+    },
+  } as unknown as PlanContext;
+
+  it("shows only what the answer carries and what is due", () => {
+    expect(cardioUnitsOf(null, 1)).toEqual([]);
+    expect(
+      cardioUnitsOf(
+        { plan: { plan_version_id: "x" } } as unknown as PlanContext,
+        1,
+      ),
+    ).toEqual([]);
+    expect(cardioUnitsOf(context, 1).map((c) => c.sessionId)).toEqual([
+      "s-cardio",
+    ]);
+    expect(cardioUnitsOf(context, 2).map((c) => c.sessionId)).toEqual([
+      "s-cardio",
+      "s-cardio-2",
+    ]);
+  });
+
+  it("is titled and stored as one cardio workout with minutes as typed", () => {
+    const unit = cardioUnitsOf(context, 1)[0]!;
+    expect(cardioTitle(unit)).toBe("Cardio: Rad, locker");
+    const built = cardioInput(unit, "28", { ...saveOptions, sessionRpe: 4 });
+    expect(built).toEqual({
+      ok: true,
+      input: {
+        request_id: "r1",
+        workout_date_local: "2026-12-03",
+        timezone: "Europe/Berlin",
+        plan_version_id: "pv-2",
+        session_id: "s-cardio",
+        kind: "cardio",
+        minutes: 28,
+        intensity: "easy",
+        modality: "bike",
+        session_rpe: 4,
+      },
+    });
+    expect(cardioInput(unit, "", saveOptions).ok).toBe(false);
+  });
+});
