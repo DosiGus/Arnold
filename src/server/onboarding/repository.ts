@@ -153,6 +153,14 @@ export interface OnboardingStateRepository {
    */
   findLatestByOwner(owner: string): Promise<OnboardingRecord | undefined>;
   /**
+   * The owner's most recently updated completed setup (A1 K3: completed
+   * setups stay stored). The planner profile of an account starts from it
+   * once the setup is over (W3-06).
+   */
+  findLatestCompletedByOwner(
+    owner: string,
+  ): Promise<OnboardingRecord | undefined>;
+  /**
    * Adds a secret, so a verified owner who opens the setup again (a new chat,
    * a second card) gets one of their own. Earlier secrets keep working, up to
    * `MAX_EXTRA_TOKENS`; the revision does not change.
@@ -306,6 +314,20 @@ abstract class BaseOnboardingRepository implements OnboardingStateRepository {
       (record) => record.owner_subject === owner,
     );
     const latest = mine.sort(
+      (a, b) =>
+        Date.parse(b.session.updated_at_utc) -
+          Date.parse(a.session.updated_at_utc) ||
+        b.session.revision - a.session.revision,
+    )[0];
+    return latest && structuredClone(latest);
+  }
+
+  async findLatestCompletedByOwner(owner: string) {
+    const completed = (await this.load()).filter(
+      (record) =>
+        record.owner_subject === owner && record.session.status === "COMPLETED",
+    );
+    const latest = completed.sort(
       (a, b) =>
         Date.parse(b.session.updated_at_utc) -
           Date.parse(a.session.updated_at_utc) ||

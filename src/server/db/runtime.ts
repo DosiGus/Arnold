@@ -31,6 +31,7 @@ import { catalogChanges, catalogRequestId } from "../account/catalog.js";
 import { DeletionTokens, deletionSummary } from "../account/deletion.js";
 import { AuthenticatedOnboardingAccessControl } from "../onboarding/access.js";
 import { OnboardingService } from "../onboarding/service.js";
+import { createPlannerProfileSource } from "../onboarding/planner-source.js";
 import { TrainingPlanService } from "../plan/service.js";
 import {
   InProcessWriteCoordinator,
@@ -324,7 +325,8 @@ export class DatabaseUserRuntime {
           "Deine Trainingsdaten, gespeichert in deinem Arnold-Konto.",
       }),
       watchRecordings: (ids) => watchRecordings(db, userId, ids),
-      watchDelivery: (dataset) => watchDelivery(db, userId, dataset),
+      // OR-41, OR-55 F9: the delivery mark follows the server's way.
+      watchDelivery: (dataset) => watchDelivery(db, userId, dataset, planner),
       scoreHealth: (referenceDate, now) =>
         readScoreHealth(db, userId, referenceDate, now),
       // Without a source of daily values the Health Data screen is not
@@ -357,11 +359,21 @@ export class DatabaseUserRuntime {
       store: this.store,
       authorization,
     });
+    const onboardingRepository = new PostgresOnboardingRepository(db, userId);
+    const onboardingAccess = new AuthenticatedOnboardingAccessControl(userId);
+    // W3-06: the plan service gets the planner profile from the setup side.
+    this.plans.usePlannerProfileSource(
+      createPlannerProfileSource({
+        repository: onboardingRepository,
+        access: onboardingAccess,
+        read: () => this.store.read(),
+      }),
+    );
     this.onboarding = new OnboardingService({
       planner,
       trackerId,
-      repository: new PostgresOnboardingRepository(db, userId),
-      access: new AuthenticatedOnboardingAccessControl(userId),
+      repository: onboardingRepository,
+      access: onboardingAccess,
       plans: this.plans,
       read: () => this.store.read(),
       audit: this.store.audit,
