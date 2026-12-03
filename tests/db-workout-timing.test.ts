@@ -1019,7 +1019,7 @@ describe("contracts of the workout, recap and overview (all fields optional)", (
       DeclineTrainingOfferInputSchema.safeParse({ request_id: "r" }).success,
     ).toBe(false);
     // Not registered as write operations yet (tool access is W5-02/W6-04b).
-    expect(Object.keys(WriteInputs)).not.toContain("rate_workout");
+    expect(Object.keys(WriteInputs)).toContain("rate_workout"); // W5-02 (OR-39)
     expect(Object.keys(WriteInputs)).not.toContain("decline_training_offer");
   });
 

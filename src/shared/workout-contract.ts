@@ -253,6 +253,19 @@ export const LogWorkoutExerciseSchema = z
   });
 export type LogWorkoutExercise = z.infer<typeof LogWorkoutExerciseSchema>;
 
+/**
+ * Input of `rate_workout` (W5-02): the session RPE of a completed strength or
+ * cardio workout, added afterwards. The first value needs no reason; another
+ * value than the saved one needs the actor `correct_completed`.
+ */
+export const RateWorkoutInputSchema = z.strictObject({
+  ...request,
+  workout_id: id,
+  session_rpe: SessionRpeSchema,
+  expected_row_revision: z.number().int().positive().optional(),
+});
+export type RateWorkoutInput = z.infer<typeof RateWorkoutInputSchema>;
+
 export const WriteInputs = {
   start_workout: z.strictObject({
     ...request,
@@ -406,6 +419,7 @@ export const WriteInputs = {
           if (v[key] !== undefined)
             issue(key, `${key} gibt es nur bei kind cardio.`);
     }),
+  rate_workout: RateWorkoutInputSchema,
   void_workout: z.strictObject({
     ...request,
     workout_id: id,
@@ -479,18 +493,6 @@ export const WriteInputs = {
     expected_row_revision: z.number().int().positive(),
   }),
 } as const;
-/**
- * Input of `rate_workout` (W5-02): the session RPE of a completed strength or
- * cardio workout, added afterwards. Not in `WriteInputs` until the tool is
- * registered (tool access in `src/server/auth/tool-access.ts`).
- */
-export const RateWorkoutInputSchema = z.strictObject({
-  ...request,
-  workout_id: id,
-  session_rpe: SessionRpeSchema,
-  expected_row_revision: z.number().int().positive().optional(),
-});
-export type RateWorkoutInput = z.infer<typeof RateWorkoutInputSchema>;
 /**
  * Input of `decline_training_offer` (W6-04b): a no to an offer (watch values,
  * old-plan offer "plan-rules-offer"); stored as the receipt

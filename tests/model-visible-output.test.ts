@@ -394,13 +394,20 @@ async function runTrackerScenario() {
     workout_id: second.workout_id,
     expected_row_revision: second.row_revision,
   });
-  await call("log_workout", {
+  const ratedLog = card(
+    await call("log_workout", {
+      request_id: rid(),
+      workout_date_local: today,
+      timezone: TZ,
+      session_name: "Nachgetragen",
+      exercises: [{ exercise_id: exercise, sets: [{ reps: 10, load_kg: 50 }] }],
+      confirm_duplicate: true,
+    }),
+  ).result?.workout;
+  await call("rate_workout", {
     request_id: rid(),
-    workout_date_local: today,
-    timezone: TZ,
-    session_name: "Nachgetragen",
-    exercises: [{ exercise_id: exercise, sets: [{ reps: 10, load_kg: 50 }] }],
-    confirm_duplicate: true,
+    workout_id: ratedLog?.workout_id,
+    session_rpe: 7,
   });
   await call("create_exercise", {
     request_id: rid(),
