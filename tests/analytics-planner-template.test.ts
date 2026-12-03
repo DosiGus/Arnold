@@ -829,6 +829,36 @@ describe("determinism (P1, I-03, Festlegung Nr. 4)", () => {
   test("the template passes the contract schema", () => {
     expect(WeekTemplateSchema.safeParse(plan(B03())).success).toBe(true);
   });
+
+  test("mobility sessions lie on rest days and never count as training days (R-F58-05, S6)", () => {
+    const t = plan(
+      p0({
+        days_per_week: 3,
+        modules: {
+          strength: true,
+          running: false,
+          mobility: true,
+          morning_routine: false,
+          mobility_sessions: true,
+        },
+        mobility: {
+          stiff_areas: ["hips"],
+          morning_minutes: null,
+          morning_weekdays: null,
+          sessions_per_week: 2,
+          sessions_minutes: 20,
+          placement: "own_days",
+        },
+      }),
+    );
+    const sessions = t.mobility.filter((m) => m.kind === "session");
+    expect(sessions).toHaveLength(2);
+    for (const m of sessions) {
+      expect(m.weekdays).toHaveLength(1);
+      expect(t.days[m.weekdays[0]! - 1]!.kind).toBe("mobility_only");
+    }
+    expect(trainingDays(t)).toHaveLength(3);
+  });
 });
 
 /* ---------------------------------------------------------------- property test */
