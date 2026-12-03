@@ -48,7 +48,20 @@ const SAMPLE: Record<PlanItemField, unknown> = {
   set_scheme: "top_backoff",
   preferred_weekday: 3,
   cardio_finisher_min: 10,
+  target_seconds: 45,
+  superset_group: 2,
+  slot_id: "slot-a",
 };
+
+/**
+ * Migration 016 (OR-09): no tool reads or writes these three yet (W1-03 and
+ * W3-07 follow), so tests that go through `create_training_plan` leave them
+ * out; they are tested at the dataset level in db-planner-v2.test.ts.
+ */
+const DATASET_ONLY = ["target_seconds", "superset_group", "slot_id"];
+const TOOL_FIELDS = PLAN_ITEM_FIELDS.filter(
+  (spec) => !DATASET_ONLY.includes(spec.field),
+);
 
 function schemaKeys(): string[] {
   // The schema is wrapped (refinement, readonly); walk down to the object.
@@ -105,6 +118,9 @@ describe("register of plan position fields (I-08)", () => {
       "set_scheme",
       "preferred_weekday",
       "cardio_finisher_min",
+      "target_seconds",
+      "superset_group",
+      "slot_id",
     ]);
   });
 
@@ -157,7 +173,9 @@ describe("register of plan position fields (I-08)", () => {
 const full = () =>
   session("Voll", ["plan-fx-bench"], {
     ...Object.fromEntries(
-      POSITION_FIELDS.map((spec) => [spec.field, SAMPLE[spec.field]]),
+      POSITION_FIELDS.filter((spec) => !DATASET_ONLY.includes(spec.field)).map(
+        (spec) => [spec.field, SAMPLE[spec.field]],
+      ),
     ),
   });
 
@@ -186,7 +204,7 @@ describe("a field with on_duplicate survives every copy path", () => {
     const h = harness("empty");
     const version = await fullDraft(h);
     const [row] = await rowsOf(h, version.plan_version_id);
-    for (const spec of PLAN_ITEM_FIELDS)
+    for (const spec of TOOL_FIELDS)
       expect(row[spec.field], spec.field).toEqual(SAMPLE[spec.field]);
   });
 
@@ -208,7 +226,7 @@ describe("a field with on_duplicate survives every copy path", () => {
     const rows = await rowsOf(h, result.plan!.version.plan_version_id);
     const copy = rows.find((row) => row.session_name === "Kopie")!;
     expect(copy).toBeDefined();
-    for (const spec of PLAN_ITEM_FIELDS) {
+    for (const spec of TOOL_FIELDS) {
       if (spec.on_duplicate)
         expect(copy[spec.field], spec.field).toEqual(SAMPLE[spec.field]);
       else expect(copy[spec.field], spec.field).toBeUndefined();
@@ -226,7 +244,7 @@ describe("a field with on_duplicate survives every copy path", () => {
     ).plan!.version;
     const [row] = await rowsOf(h, derived.plan_version_id);
     // Deriving keeps the day as well; every field survives.
-    for (const spec of PLAN_ITEM_FIELDS)
+    for (const spec of TOOL_FIELDS)
       expect(row[spec.field], spec.field).toEqual(SAMPLE[spec.field]);
   });
 
@@ -259,7 +277,7 @@ describe("a field with on_duplicate survives every copy path", () => {
       () => `new-${++n}`,
     );
     const row = out as unknown as Record<string, unknown>;
-    for (const spec of PLAN_ITEM_FIELDS) {
+    for (const spec of TOOL_FIELDS) {
       if (spec.kind === "session_setting")
         expect(row[spec.field], spec.field).toBeUndefined();
       else expect(row[spec.field], spec.field).toEqual(SAMPLE[spec.field]);
@@ -325,7 +343,8 @@ describe("replacing an exercise follows the register", () => {
     const [row] = await rowsOf(h, result.plan!.version.plan_version_id);
     expect(row.exercise_id).toBe("plan-fx-db-bench");
     for (const spec of POSITION_FIELDS) {
-      if (spec.on_replace === "clear") continue;
+      if (spec.on_replace === "clear" || DATASET_ONLY.includes(spec.field))
+        continue;
       expect(row[spec.field], spec.field).toEqual(SAMPLE[spec.field]);
     }
     expect(row.target_load_kg).toBeNull();

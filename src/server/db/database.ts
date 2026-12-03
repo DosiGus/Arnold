@@ -13,7 +13,7 @@
 import pg from "pg";
 
 /** The schema version this build expects. Bump together with a migration. */
-export const EXPECTED_SCHEMA_VERSION = 15;
+export const EXPECTED_SCHEMA_VERSION = 16;
 
 export type Queryable = Pick<pg.PoolClient, "query">;
 

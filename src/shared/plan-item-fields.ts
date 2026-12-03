@@ -261,6 +261,41 @@ export const PLAN_ITEM_FIELDS: readonly PlanItemFieldSpec[] = [
     compare: null,
     row_label: null,
   },
+  // Migration 016. Hold time and superset belong to the position; the place
+  // binding is the server's alone and never part of a tool's targets (OR-09).
+  {
+    field: "target_seconds",
+    kind: "target",
+    on_duplicate: true,
+    on_replace: "place",
+    on_adjustment: "copy",
+    absent_when_null: true,
+    catalog_default: null,
+    compare: null,
+    row_label: null,
+  },
+  {
+    field: "superset_group",
+    kind: "target",
+    on_duplicate: true,
+    on_replace: "place",
+    on_adjustment: "copy",
+    absent_when_null: true,
+    catalog_default: null,
+    compare: null,
+    row_label: null,
+  },
+  {
+    field: "slot_id",
+    kind: "server",
+    on_duplicate: true,
+    on_replace: "place",
+    on_adjustment: "copy",
+    absent_when_null: true,
+    catalog_default: null,
+    compare: null,
+    row_label: null,
+  },
 ];
 
 const SPEC_BY_FIELD = new Map<string, PlanItemFieldSpec>(

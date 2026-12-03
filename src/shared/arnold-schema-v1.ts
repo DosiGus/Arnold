@@ -1,4 +1,9 @@
 import { PlanExplanationSchema } from "./plan-explanation.js";
+import {
+  CardioModalitySchema,
+  OverrideSchema,
+  StoredScaffoldSchema,
+} from "./planner-contract.js";
 import { z } from "zod";
 import {
   EXERCISE_KINDS,
@@ -75,6 +80,8 @@ export const ARNOLD_TABLES = [
   "MOBILITY_PROFILES",
   "PLAN_MOBILITY_SESSIONS",
   "MOBILITY_RESULTS",
+  // Planner v2, migration 016 (ARN-WP): own cardio sessions of a plan version.
+  "PLAN_CARDIO_SESSIONS",
 ] as const;
 export type ArnoldTable = (typeof ARNOLD_TABLES)[number];
 export const ARNOLD_TABLE_HEADERS = {
@@ -116,6 +123,9 @@ export const ARNOLD_TABLE_HEADERS = {
     "row_revision",
     // Migration 011: the plan explanation of a proposal (jsonb, nullable).
     "explanation",
+    // Migration 016: scaffold and exceptions of the planner (jsonb, nullable).
+    "week_scaffold",
+    "overrides",
   ],
   PLAN_ITEMS: [
     "plan_item_id",
@@ -143,6 +153,10 @@ export const ARNOLD_TABLE_HEADERS = {
     // Migration 015: usual weekday and cardio after the session (nullable).
     "preferred_weekday",
     "cardio_finisher_min",
+    // Migration 016: hold time, superset, place binding (nullable).
+    "superset_group",
+    "target_seconds",
+    "slot_id",
   ],
   WORKOUTS: [
     "workout_id",
@@ -241,6 +255,10 @@ export const ARNOLD_TABLE_HEADERS = {
     "preferred_weekday",
     "status",
     "row_revision",
+    // Migration 016: placement of the run and race flag (nullable).
+    "placement",
+    "after_session_id",
+    "is_race",
   ],
   RUNS: [
     "workout_id",
@@ -362,6 +380,20 @@ export const ARNOLD_TABLE_HEADERS = {
     "rules_version",
     "created_at_utc",
     "updated_at_utc",
+    "row_revision",
+  ],
+  // Migration 016 (no user_id and no seq, like every other table).
+  PLAN_CARDIO_SESSIONS: [
+    "plan_cardio_session_id",
+    "plan_version_id",
+    "session_id",
+    "session_order",
+    "session_name",
+    "preferred_weekday",
+    "minutes",
+    "intensity",
+    "modality",
+    "status",
     "row_revision",
   ],
 } as const satisfies Record<ArnoldTable, readonly string[]>;
@@ -503,6 +535,13 @@ export const ArnoldPlanVersionSchema = z
      * Absent when none was written: older plans and plans built by hand.
      */
     explanation: PlanExplanationSchema.optional(),
+    /**
+     * The planner's scaffold of the week (migration 016, planner v2).
+     * Absent: an older plan or one written by hand.
+     */
+    week_scaffold: StoredScaffoldSchema.optional(),
+    /** Exceptions the user chose (016). Absent: none; otherwise 1 to 5. */
+    overrides: z.array(OverrideSchema).min(1).max(5).optional(),
     ...technical,
   })
   .refine(chronological, {
@@ -616,8 +655,23 @@ export const ArnoldPlanItemSchema = z
     preferred_weekday: z.number().int().min(1).max(7).optional(),
     /** Easy cardio after the session in minutes. Absent: none. */
     cardio_finisher_min: z.number().int().min(5).max(30).optional(),
+    /** Superset group 1 to 20 (016). Absent: none. */
+    superset_group: z.number().int().min(1).max(20).optional(),
+    /** Hold time in seconds (016), instead of repetitions. Absent: none. */
+    target_seconds: z.number().int().min(5).max(600).optional(),
+    /** The place of the exercise in the week template (016). Absent: unbound. */
+    slot_id: z.string().min(1).max(40).optional(),
   })
   .superRefine((row, ctx) => {
+    if (
+      row.target_seconds !== undefined &&
+      (row.rep_min !== null || row.rep_max !== null)
+    )
+      ctx.addIssue({
+        code: "custom",
+        path: ["target_seconds"],
+        message: "Haltezeit und Wiederholungen schließen sich aus.",
+      });
     if (
       row.rep_min !== null &&
       row.rep_max !== null &&
@@ -995,6 +1049,45 @@ export const ArnoldPlanRunSessionSchema = z
     template: RunSessionTemplateSchema,
     /** ISO weekday, 1 = Monday. */
     preferred_weekday: weekday.nullable(),
+    status: z.enum(["active", "removed"]),
+    row_revision: positiveInt,
+    /** Own day or right after a strength session (016). Absent: not stated. */
+    placement: z.enum(["own_day", "after_strength"]).optional(),
+    /** The strength session the run follows; only with `after_strength`. */
+    after_session_id: ArnoldIdSchema.optional(),
+    /** A race (016); does not count as a hard session. Absent: no race. */
+    is_race: z.boolean().optional(),
+  })
+  .superRefine((row, ctx) => {
+    if (
+      (row.placement === "after_strength") !==
+      (row.after_session_id !== undefined)
+    )
+      ctx.addIssue({
+        code: "custom",
+        path: ["after_session_id"],
+        message:
+          "after_session_id gehört genau zur Platzierung after_strength.",
+      });
+  })
+  .readonly();
+
+/**
+ * An own cardio session of a plan version (016, AB-60). Shares the session_id
+ * space of the version with strength, run and mobility sessions.
+ */
+export const ArnoldPlanCardioSessionSchema = z
+  .strictObject({
+    plan_cardio_session_id: ArnoldIdSchema,
+    plan_version_id: ArnoldIdSchema,
+    session_id: ArnoldIdSchema,
+    session_order: positiveInt,
+    session_name: text,
+    /** ISO weekday, 1 = Monday. Absent: no fixed day. */
+    preferred_weekday: weekday.optional(),
+    minutes: z.number().int().min(10).max(90),
+    intensity: z.enum(["easy", "moderate", "hard"]),
+    modality: CardioModalitySchema,
     status: z.enum(["active", "removed"]),
     row_revision: positiveInt,
   })
@@ -1418,6 +1511,11 @@ const datasetBase = z.strictObject({
     .readonly()
     .optional(),
   mobilityResults: z.array(ArnoldMobilityResultSchema).readonly().optional(),
+  // Planner v2 (016): optional like the 1.2.0 lists; absent means none.
+  planCardioSessions: z
+    .array(ArnoldPlanCardioSessionSchema)
+    .readonly()
+    .optional(),
 });
 export const ArnoldDatasetSchema = datasetBase
   .superRefine((data, ctx) => {
@@ -1541,6 +1639,42 @@ export const ArnoldDatasetSchema = datasetBase
         issue(
           ["planMobilitySessions", i, "after_session_id"],
           "Die Krafteinheit, der die Mobility-Einheit folgt, fehlt in der Planversion.",
+        );
+    });
+    // Own cardio sessions (016) share it as well.
+    const planCardioSessions = data.planCardioSessions ?? [];
+    const cardioSessions = new Set<string>();
+    index(planCardioSessions, "plan_cardio_session_id", "planCardioSessions");
+    planCardioSessions.forEach((row, i) => {
+      if (!plans.has(row.plan_version_id))
+        issue(
+          ["planCardioSessions", i, "plan_version_id"],
+          "Referenz auf PLANS fehlt.",
+        );
+      const key = JSON.stringify([row.plan_version_id, row.session_id]);
+      if (
+        cardioSessions.has(key) ||
+        mobilitySessions.has(key) ||
+        runSessions.has(key) ||
+        sessions.has(key)
+      )
+        issue(
+          ["planCardioSessions", i, "session_id"],
+          "Session-ID innerhalb der Planversion doppelt.",
+        );
+      cardioSessions.add(key);
+    });
+    // A run that follows a strength session needs that session in its version.
+    data.planRunSessions.forEach((row, i) => {
+      if (
+        row.after_session_id !== undefined &&
+        !sessions.has(
+          JSON.stringify([row.plan_version_id, row.after_session_id]),
+        )
+      )
+        issue(
+          ["planRunSessions", i, "after_session_id"],
+          "Die Krafteinheit, der der Lauf folgt, fehlt in der Planversion.",
         );
     });
     data.workouts.forEach((row, i) => {
@@ -1792,7 +1926,8 @@ export const ArnoldDatasetSchema = datasetBase
         data.planAdjustments.length ||
         data.mobilityProfiles?.length ||
         data.planMobilitySessions?.length ||
-        data.mobilityResults?.length)
+        data.mobilityResults?.length ||
+        data.planCardioSessions?.length)
     )
       issue(
         ["config", "file_role"],
@@ -1833,6 +1968,9 @@ export type ArnoldPlanMobilitySession = z.infer<
   typeof ArnoldPlanMobilitySessionSchema
 >;
 export type ArnoldMobilityResult = z.infer<typeof ArnoldMobilityResultSchema>;
+export type ArnoldPlanCardioSession = z.infer<
+  typeof ArnoldPlanCardioSessionSchema
+>;
 
 /**
  * The dataset as every strength reader sees it: strength workouts that took
@@ -1852,6 +1990,7 @@ export function strengthTrainingView(data: ArnoldDataset): ArnoldDataset {
     data.mobilityProfiles?.length ||
     data.planMobilitySessions?.length ||
     data.mobilityResults?.length ||
+    data.planCardioSessions?.length ||
     data.workouts.some((w) => !isStrengthWorkout(w) || w.status === "planned");
   if (!hasOther) return data;
   const workouts = data.workouts.filter(
@@ -1864,6 +2003,7 @@ export function strengthTrainingView(data: ArnoldDataset): ArnoldDataset {
     mobilityProfiles: _profiles,
     planMobilitySessions: _sessions,
     mobilityResults: _results,
+    planCardioSessions: _cardio,
     ...rest
   } = data;
   return Object.freeze({

@@ -101,14 +101,30 @@ export function sessionsOf(
  * them: a field a row leaves out when empty reads as null. Session settings
  * belong to the session, not to the position.
  */
+/**
+ * Fields the dataset carries that `PlannedExercise` does not show yet (OR-09):
+ * hold time and superset until W1-03 releases them; `slot_id` for good.
+ */
+const NOT_YET_DISPLAYED: ReadonlySet<string> = new Set([
+  "target_seconds",
+  "superset_group",
+  "slot_id",
+]);
+type DisplayedField = Exclude<
+  PlanItemField,
+  | "preferred_weekday"
+  | "cardio_finisher_min"
+  | "target_seconds"
+  | "superset_group"
+  | "slot_id"
+>;
 function targetValuesOf(item: ArnoldPlanItem) {
   const row = item as unknown as Record<string, unknown>;
   const out: Record<string, unknown> = {};
-  for (const spec of POSITION_FIELDS) out[spec.field] = row[spec.field] ?? null;
-  return out as Pick<
-    PlannedExercise,
-    Exclude<PlanItemField, "preferred_weekday" | "cardio_finisher_min">
-  >;
+  for (const spec of POSITION_FIELDS)
+    if (!NOT_YET_DISPLAYED.has(spec.field))
+      out[spec.field] = row[spec.field] ?? null;
+  return out as Pick<PlannedExercise, DisplayedField>;
 }
 
 /** One PLAN_ITEMS row with its catalog label resolved for display. */
@@ -354,6 +370,14 @@ export function hideTemporary<T extends ArnoldDataset>(dataset: T): T {
     ...dataset,
     plans: dataset.plans.filter((p) => !hidden.has(p.plan_version_id)),
     planItems: dataset.planItems.filter((i) => !hidden.has(i.plan_version_id)),
+    // A temporary version inherits no cardio sessions (016).
+    ...(dataset.planCardioSessions
+      ? {
+          planCardioSessions: dataset.planCardioSessions.filter(
+            (s) => !hidden.has(s.plan_version_id),
+          ),
+        }
+      : {}),
   };
 }
 
