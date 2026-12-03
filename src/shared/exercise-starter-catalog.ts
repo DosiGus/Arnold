@@ -76,7 +76,7 @@ export type Requirement = Equipment | GymOnly;
  * Bump whenever `exercise-catalog-data.ts` changes: every account is then
  * brought up to date once (new exercises added, changed ones updated).
  */
-export const CATALOG_VERSION = 3;
+export const CATALOG_VERSION = 4;
 
 /** The muscles the catalog names. Finer than the seven muscle groups. */
 export const MUSCLES = [
@@ -96,6 +96,8 @@ export const MUSCLES = [
   "adductors",
   "abductors",
   "calves",
+  "tibialis",
+  "hip_flexors",
 ] as const;
 export type Muscle = (typeof MUSCLES)[number];
 
@@ -116,6 +118,8 @@ export const MUSCLE_LABEL: Record<Muscle, string> = {
   adductors: "Adduktoren",
   abductors: "Abduktoren",
   calves: "Waden",
+  tibialis: "Schienbeinmuskel",
+  hip_flexors: "Hüftbeuger",
 };
 
 /** The muscle group a muscle counts towards (weekly sets, focus). */
@@ -136,6 +140,10 @@ export const MUSCLE_GROUP_OF: Record<Muscle, MuscleGroup> = {
   adductors: "legs",
   abductors: "glutes",
   calves: "legs",
+  tibialis: "legs",
+  // Hip flexors train with the abdominal work (leg raises, L-sit), and as
+  // "legs" they would inflate a runner's leg volume.
+  hip_flexors: "core",
 };
 
 /**
@@ -200,6 +208,154 @@ export const STARTER_EXERCISE_IDS = STARTER_EXERCISES.map(
 
 /** The exercises the onboarding picker offers: the basic lifts. */
 export const FEATURED_EXERCISES = STARTER_EXERCISES.filter((e) => e.featured);
+
+/**
+ * The 138 exercises catalog 4 added (CATALOG_VERSION 4). The brief of the
+ * route without the planner switch (`briefCatalog`) leaves them out unless the
+ * user prefers one, so that it keeps its size and offers no hold exercise the
+ * old route cannot time. A proposal may still use any active exercise.
+ * Removed with W8-03.
+ */
+export const CATALOG_4_NEW_IDS: ReadonlySet<string> = new Set([
+  "single-leg-calf-raise",
+  "single-leg-dumbbell-calf-raise",
+  "barbell-calf-raise",
+  "eccentric-calf-raise",
+  "single-leg-calf-raise-hold",
+  "bent-knee-calf-raise",
+  "seated-dumbbell-calf-raise",
+  "soleus-wall-hold",
+  "tibialis-raise",
+  "banded-dorsiflexion",
+  "split-squat",
+  "dumbbell-split-squat",
+  "bodyweight-reverse-lunge",
+  "bodyweight-bulgarian-split-squat",
+  "bodyweight-step-up",
+  "lateral-step-up",
+  "step-down",
+  "skater-squat",
+  "single-leg-box-squat",
+  "single-leg-leg-press",
+  "copenhagen-plank-short",
+  "copenhagen-plank-long",
+  "copenhagen-adduction",
+  "side-lying-hip-adduction",
+  "cable-hip-adduction",
+  "adductor-squeeze",
+  "band-assisted-nordic-curl",
+  "slider-leg-curl",
+  "wall-sit",
+  "spanish-squat",
+  "reverse-nordic",
+  "terminal-knee-extension",
+  "pogo-hops",
+  "single-leg-pogo-hops",
+  "bounding",
+  "goblet-squat-kettlebell",
+  "kettlebell-deadlift",
+  "kettlebell-suitcase-deadlift",
+  "kettlebell-front-rack-lunge",
+  "dumbbell-deadlift",
+  "dumbbell-sumo-squat",
+  "dumbbell-lateral-lunge",
+  "dumbbell-walking-lunge",
+  "landmine-squat",
+  "zercher-squat",
+  "standing-leg-curl",
+  "single-leg-extension",
+  "box-sit-to-stand",
+  "lateral-lunge",
+  "cossack-squat",
+  "band-squat",
+  "bodyweight-single-leg-deadlift",
+  "dumbbell-single-leg-deadlift",
+  "side-plank-hip-abduction",
+  "side-lying-hip-abduction",
+  "clamshell",
+  "hip-hike",
+  "standing-band-hip-abduction",
+  "cable-hip-abduction",
+  "single-leg-hip-thrust",
+  "single-leg-dumbbell-hip-thrust",
+  "elevated-single-leg-bridge",
+  "kettlebell-one-arm-swing",
+  "dumbbell-hip-thrust",
+  "dumbbell-curtsy-lunge",
+  "hip-thrust-machine",
+  "glute-kickback-machine",
+  "band-good-morning",
+  "band-pull-through",
+  "band-glute-kickback",
+  "plank",
+  "side-plank",
+  "side-plank-knees",
+  "bird-dog",
+  "suitcase-carry",
+  "band-pallof-press",
+  "kettlebell-suitcase-carry",
+  "kettlebell-rack-carry",
+  "kettlebell-windmill",
+  "dumbbell-wood-chop",
+  "landmine-rotation",
+  "rotary-torso-machine",
+  "hanging-knee-raise",
+  "l-sit",
+  "hollow-hold",
+  "bear-hold",
+  "plank-shoulder-tap",
+  "reverse-plank",
+  "stir-the-pot",
+  "v-up",
+  "banded-knee-drive",
+  "psoas-march",
+  "kettlebell-farmer-carry",
+  "dumbbell-farmer-carry",
+  "renegade-row",
+  "pendlay-row",
+  "meadows-row",
+  "neutral-grip-lat-pulldown",
+  "assisted-pull-up-machine",
+  "back-extension-machine",
+  "dead-hang",
+  "scapular-pull-up",
+  "negative-pull-up",
+  "flexed-arm-hang",
+  "australian-pull-up",
+  "band-lat-pulldown",
+  "superman-hold",
+  "kettlebell-one-arm-press",
+  "kettlebell-overhead-carry",
+  "dumbbell-z-press",
+  "dumbbell-push-press",
+  "dumbbell-y-raise",
+  "dumbbell-side-lying-external-rotation",
+  "landmine-press",
+  "lateral-raise-machine",
+  "scapular-push-up",
+  "pike-push-up",
+  "elevated-pike-push-up",
+  "wall-handstand-hold",
+  "band-face-pull",
+  "kettlebell-floor-press",
+  "single-arm-cable-chest-press",
+  "cable-fly-mid",
+  "smith-incline-bench-press",
+  "wall-push-up",
+  "knee-push-up",
+  "archer-push-up",
+  "dumbbell-zottman-curl",
+  "dumbbell-preacher-curl",
+  "dumbbell-tate-press",
+  "dumbbell-wrist-curl",
+  "bayesian-curl",
+  "dip-support-hold",
+  "negative-dip",
+  "band-assisted-dip",
+  "band-curl",
+  "band-triceps-pushdown",
+  "band-overhead-triceps-extension",
+]);
 
 const BY_ID = new Map(STARTER_EXERCISES.map((e) => [e.exercise_id, e]));
 export const starterExercise = (id: string) => BY_ID.get(id);

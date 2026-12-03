@@ -229,6 +229,79 @@ export const DERIVED: Record<string, Derived> = {
   "barbell-glute-bridge": of("hip-thrust", 0.9, "barbell"),
   // Per leg.
   "cable-kickback": of("hip-thrust", 0.12, "cableLight"),
+
+  // Catalog 4 (W1-04). A share of the nearest existing variant of the same
+  // family and equipment; where there is none, an estimate from the anchor.
+  // Carries, rotations and the windmill are core work: they stay in group
+  // "core" so that a named lift does not reach them.
+  // Calves
+  "single-leg-dumbbell-calf-raise": of("goblet-squat", 0.45, "dumbbell"),
+  "barbell-calf-raise": of("squat", 0.5, "barbell"),
+  "seated-dumbbell-calf-raise": of("one-arm-row", 0.5, "dumbbell", "legs"),
+  // Squat, lunge, hinge (total)
+  "goblet-squat-kettlebell": of("goblet-squat", 0.55, "kettlebell"),
+  "kettlebell-deadlift": of("deadlift", 0.35, "kettlebell"),
+  "kettlebell-suitcase-deadlift": of("deadlift", 0.3, "kettlebell"),
+  "dumbbell-sumo-squat": of("goblet-squat", 1, "dumbbell"),
+  "dumbbell-lateral-lunge": of("goblet-squat", 0.4, "dumbbell"),
+  "landmine-squat": of("squat", 0.4, "barbell"),
+  "zercher-squat": of("squat", 0.75, "barbell"),
+  "dumbbell-single-leg-deadlift": of("romanian-deadlift", 0.3, "dumbbell"),
+  "single-leg-dumbbell-hip-thrust": of("hip-thrust", 0.2, "dumbbell"),
+  "kettlebell-one-arm-swing": of("romanian-deadlift", 0.3, "kettlebell"),
+  "dumbbell-hip-thrust": of("hip-thrust", 0.35, "dumbbell"),
+  // Lunge, hinge (per dumbbell or kettlebell)
+  "dumbbell-split-squat": of("goblet-squat", 0.4, "dumbbell"),
+  "kettlebell-front-rack-lunge": of("goblet-squat", 0.45, "kettlebell"),
+  "dumbbell-deadlift": of("romanian-deadlift", 0.3, "dumbbell"),
+  "dumbbell-walking-lunge": of("goblet-squat", 0.45, "dumbbell"),
+  "dumbbell-curtsy-lunge": of("goblet-squat", 0.4, "dumbbell"),
+  // Carries (seconds, not repetitions)
+  "suitcase-carry": of("goblet-squat", 1, "dumbbell", "core"),
+  "kettlebell-suitcase-carry": of("goblet-squat", 1, "kettlebell", "core"),
+  "kettlebell-overhead-carry": of("goblet-squat", 0.5, "kettlebell", "core"),
+  "kettlebell-rack-carry": of("goblet-squat", 0.5, "kettlebell", "core"),
+  "kettlebell-farmer-carry": of("goblet-squat", 1.2, "kettlebell", "core"),
+  "dumbbell-farmer-carry": of("goblet-squat", 1.2, "dumbbell", "core"),
+  // Core
+  "kettlebell-windmill": of("goblet-squat", 0.4, "kettlebell", "core"),
+  "dumbbell-wood-chop": of("goblet-squat", 0.5, "dumbbell", "core"),
+  "landmine-rotation": of("squat", 0.2, "barbell", "core"),
+  "rotary-torso-machine": of("lat-pulldown", 0.5, "machine", "core"),
+  "back-extension-machine": of("lat-pulldown", 0.6, "machine", "core"),
+  // Back
+  "pendlay-row": of("barbell-row", 0.9, "barbell"),
+  "meadows-row": of("barbell-row", 0.5, "barbell"),
+  "renegade-row": of("one-arm-row", 0.5, "dumbbell"),
+  "neutral-grip-lat-pulldown": of("lat-pulldown", 1, "machine"),
+  // Shoulders
+  "landmine-press": of("overhead-press", 0.6, "barbell"),
+  "kettlebell-one-arm-press": of("dumbbell-shoulder-press", 0.9, "kettlebell"),
+  "dumbbell-z-press": of("dumbbell-shoulder-press", 0.8, "dumbbell"),
+  "dumbbell-push-press": of("dumbbell-shoulder-press", 1.05, "dumbbell"),
+  "dumbbell-y-raise": of("lateral-raise", 0.7, "dumbbell"),
+  "dumbbell-side-lying-external-rotation": of("lateral-raise", 0.5, "dumbbell"),
+  "lateral-raise-machine": of("overhead-press", 0.5, "machine"),
+  // Chest
+  "kettlebell-floor-press": of("dumbbell-bench-press", 0.9, "kettlebell"),
+  "single-arm-cable-chest-press": of("chest-press-machine", 0.25, "cable"),
+  "cable-fly-mid": of("chest-press-machine", 0.2, "cableLight"),
+  "smith-incline-bench-press": of("bench-press", 0.7, "plates"),
+  // Arms
+  "dumbbell-zottman-curl": of("dumbbell-curl", 0.8, "dumbbell"),
+  "dumbbell-preacher-curl": of("dumbbell-curl", 0.9, "dumbbell"),
+  "dumbbell-tate-press": of("triceps-pushdown", 0.3, "dumbbell"),
+  "dumbbell-wrist-curl": of("dumbbell-curl", 0.6, "dumbbell"),
+  "bayesian-curl": of("dumbbell-curl", 1.2, "cable"),
+  // Leg and hip machines, one leg
+  "single-leg-leg-press": of("leg-press", 0.5, "machine"),
+  "standing-leg-curl": of("leg-curl", 0.5, "machine"),
+  "single-leg-extension": of("leg-extension", 0.5, "machine"),
+  "hip-thrust-machine": of("hip-thrust", 1, "machine"),
+  "glute-kickback-machine": of("hip-thrust", 0.25, "machine"),
+  // Per leg.
+  "cable-hip-adduction": of("hip-thrust", 0.1, "cableLight"),
+  "cable-hip-abduction": of("hip-thrust", 0.1, "cableLight"),
 };
 
 /**

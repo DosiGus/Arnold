@@ -42,6 +42,8 @@ const REAR_SHOULDER = new Set([
   "cable-rear-delt-fly",
   "rear-delt-raise",
   "band-pull-apart",
+  "dumbbell-y-raise",
+  "band-face-pull",
 ]);
 const pattern = (e: StarterExercise) =>
   REAR_SHOULDER.has(e.exercise_id) ? "rear_shoulder" : e.family_key;

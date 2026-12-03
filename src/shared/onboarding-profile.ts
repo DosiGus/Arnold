@@ -60,7 +60,11 @@ import {
   type RequiredProfileField,
   type TrainingSessionInputLike,
 } from "./onboarding-contract.js";
-import { exercisesFor, starterExercise } from "./exercise-starter-catalog.js";
+import {
+  CATALOG_4_NEW_IDS,
+  exercisesFor,
+  starterExercise,
+} from "./exercise-starter-catalog.js";
 import { MOBILITY_CATALOG } from "./mobility-catalog.js";
 import {
   runsPerWeekOf,
@@ -683,11 +687,18 @@ function briefCatalog(
   exercises: readonly ArnoldExercise[],
 ): ArnoldExercise[] {
   const training = profile.training;
-  const active = exercises.filter((exercise) => exercise.status === "active");
-  if (profile.path === "own_plan") return active;
-  if (!wantsStrength(training)) return [];
   const avoided = new Set(training.avoided_exercise_ids ?? []);
   const preferred = new Set(training.preferred_exercise_ids ?? []);
+  // Catalog 4 stays out of this route's brief unless the user prefers it
+  // (W1-04, removed with W8-03).
+  const active = exercises.filter(
+    (exercise) =>
+      exercise.status === "active" &&
+      (!CATALOG_4_NEW_IDS.has(exercise.exercise_id) ||
+        preferred.has(exercise.exercise_id)),
+  );
+  if (profile.path === "own_plan") return active;
+  if (!wantsStrength(training)) return [];
   const possible = possibleExerciseIds(training);
   return active.filter(
     ({ exercise_id }) =>
