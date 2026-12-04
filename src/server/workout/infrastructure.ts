@@ -364,6 +364,11 @@ export const AuditEventSchema = z.object({
     // the user's words (I-11).
     "PLAN_OVERRIDE_RECORDED",
     "PLAN_OVERRIDE_REMOVED",
+    // Own cardio sessions of a plan (W3-07c, AB-60): minutes, intensity,
+    // kind, weekday and status only, never a name.
+    "PLAN_CARDIO_SESSION_CREATED",
+    "PLAN_CARDIO_SESSION_UPDATED",
+    "PLAN_CARDIO_SESSION_REMOVED",
     // UX-008 adjustment for a while: kind, days and status only.
     "PLAN_ADJUSTMENT_CREATED",
     "PLAN_ADJUSTMENT_CONFIRMED",

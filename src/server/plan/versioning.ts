@@ -57,6 +57,7 @@ import {
   sessionSettingsOf,
 } from "../../shared/plan-item-fields.js";
 import { canonical, type EntityChange } from "../workout/infrastructure.js";
+import { cardioSessionName } from "./cardio-sessions.js";
 import { plannedExercise } from "./domain.js";
 import { planError } from "./errors.js";
 import { validatePlannedExercise } from "./validation.js";
@@ -144,8 +145,9 @@ export type EditContext = {
   startLoad?: (item: ArnoldPlanItem, exercise: ArnoldExercise) => number | null;
   /**
    * The planning route (Handbuch 3.5). Only route v2 takes the exception
-   * edits `set_plan_override`/`remove_plan_override`; absent or "v1" refuses
-   * them as before (W1-03, fail closed).
+   * edits `set_plan_override`/`remove_plan_override` and the cardio edits
+   * `add`/`update`/`remove_cardio_session`; absent or "v1" refuses them as
+   * before (W1-03, fail closed).
    */
   route?: "v1" | "v2";
 };
@@ -494,7 +496,8 @@ function nameTaken(
         id !== exceptSessionId &&
         normalizeName(model.sessionNames.get(id) ?? "") === wanted,
     ) ||
-    // Strength, run and mobility sessions share one name space inside a version.
+    // Strength, run, mobility and cardio sessions share one name space
+    // inside a version (C1 8 Nr. 13).
     model.runOrder.some(
       (id) =>
         id !== exceptSessionId &&
@@ -506,6 +509,13 @@ function nameTaken(
         id !== exceptSessionId &&
         normalizeName(
           model.mobilitySessions.get(id)?.current.session_name ?? "",
+        ) === wanted,
+    ) ||
+    model.cardioOrder.some(
+      (id) =>
+        id !== exceptSessionId &&
+        normalizeName(
+          model.cardioSessions.get(id)?.current.session_name ?? "",
         ) === wanted,
     )
   );
@@ -614,8 +624,9 @@ function reviveSession(model: DraftModel, sessionId: string) {
 }
 
 /**
- * The session_id space of a version is shared by strength, run and mobility
- * sessions: an id is taken when any of them (removed ones included) has it.
+ * The session_id space of a version is shared by strength, run, mobility and
+ * cardio sessions: an id is taken when any of them (removed ones included)
+ * has it.
  */
 function sessionIdTaken(
   model: DraftModel,
@@ -625,6 +636,7 @@ function sessionIdTaken(
   return (
     model.runSessions.has(sessionId) ||
     model.mobilitySessions.has(sessionId) ||
+    model.cardioSessions.has(sessionId) ||
     model.sessionNames.has(sessionId) ||
     ctx.dataset.planItems.some(
       (item) =>
@@ -1283,16 +1295,187 @@ export function applyEdit(
       else removeOverride(model, edit);
       return;
     }
-    // Planner v2 edits (W1-03): the contract knows them, the services of W3-07c
-    // do not yet. Refuse, never skip silently.
+    // Own cardio sessions (AB-60, W3-07c). Route v1 refuses them as before
+    // (W1-03, Handbuch 3.5): fail closed, never skipped silently.
     case "add_cardio_session":
     case "update_cardio_session":
-    case "remove_cardio_session":
-      throw fail(
-        "VALIDATION_ERROR",
-        `Die Änderung "${edit.type}" wird von diesem Server noch nicht unterstützt. Es wurde nichts geändert.`,
-      );
+    case "remove_cardio_session": {
+      if (ctx.route !== "v2")
+        throw fail(
+          "VALIDATION_ERROR",
+          `Die Änderung "${edit.type}" wird von diesem Server noch nicht unterstützt. Es wurde nichts geändert.`,
+        );
+      if (edit.type === "add_cardio_session")
+        addCardioSession(model, ctx, edit);
+      else if (edit.type === "update_cardio_session")
+        updateCardioSession(model, edit);
+      else {
+        const state = requireCardioSession(model, edit.session_id);
+        // A tombstone: the row stays, so history and receipts resolve.
+        state.current = { ...state.current, status: "removed" };
+        model.cardioOrder = model.cardioOrder.filter(
+          (id) => id !== edit.session_id,
+        );
+      }
+      return;
+    }
   }
+}
+
+function requireCardioSession(
+  model: DraftModel,
+  sessionId: string,
+): CardioSessionState {
+  const state = model.cardioSessions.get(sessionId);
+  if (!state || state.current.status !== "active")
+    throw fail(
+      "SESSION_NOT_FOUND",
+      "Diese Cardio-Einheit gehört nicht zum Entwurf oder ist bereits entfernt.",
+    );
+  return state;
+}
+
+/**
+ * The row, parsed; minutes outside 10–90, an unknown intensity or kind are
+ * `CARDIO_EDIT_INVALID` (PB-09), never a bare shape error.
+ */
+function cardioRow(candidate: unknown): ArnoldPlanCardioSession {
+  const parsed = ArnoldPlanCardioSessionSchema.safeParse(candidate);
+  if (!parsed.success)
+    throw fail(
+      "CARDIO_EDIT_INVALID",
+      "Die Cardio-Einheit ist ungültig: Minuten 10 bis 90, Intensität easy, moderate oder hard, Art bike, cross_trainer, rowing, walking oder other.",
+      parsed.error.issues.map(
+        (issue) => `${issue.path.join(".")}: ${issue.message}`,
+      ),
+    );
+  return parsed.data as ArnoldPlanCardioSession;
+}
+
+/**
+ * The weekdays a cardio session cannot take: those of the live strength,
+ * run and other cardio sessions of the draft. An own cardio session lies on
+ * a free day (AB-60); mobility never counts as a training day (D-020).
+ */
+function occupiedWeekdays(
+  model: DraftModel,
+  exceptSessionId?: string,
+): Set<number> {
+  const days = new Set<number>();
+  for (const id of model.sessionOrder) {
+    const day = model.sessionSettings.get(id)?.preferred_weekday;
+    if (day !== undefined) days.add(day);
+  }
+  for (const id of model.runOrder) {
+    const day = model.runSessions.get(id)?.current.preferred_weekday;
+    if (day !== null && day !== undefined) days.add(day);
+  }
+  for (const id of model.cardioOrder) {
+    if (id === exceptSessionId) continue;
+    const day = model.cardioSessions.get(id)?.current.preferred_weekday;
+    if (day !== undefined) days.add(day);
+  }
+  return days;
+}
+
+function assertCardioDayFree(
+  model: DraftModel,
+  weekday: number | null | undefined,
+  exceptSessionId?: string,
+) {
+  if (weekday === null || weekday === undefined) return;
+  if (occupiedWeekdays(model, exceptSessionId).has(weekday))
+    throw fail(
+      "CARDIO_EDIT_INVALID",
+      "An diesem Wochentag liegt schon eine Kraft-, Lauf- oder Cardio-Einheit. Eine eigene Cardio-Einheit braucht einen freien Tag oder keinen festen Tag.",
+      [`preferred_weekday: ${weekday}`],
+    );
+}
+
+function addCardioSession(
+  model: DraftModel,
+  ctx: EditContext,
+  edit: Extract<PlanEdit, { type: "add_cardio_session" }>,
+) {
+  const sessionName =
+    edit.session_name ?? cardioSessionName(edit.modality, edit.intensity);
+  if (nameTaken(model, sessionName))
+    throw fail(
+      "VALIDATION_ERROR",
+      `Es gibt bereits eine Einheit mit dem Namen "${sessionName}".`,
+    );
+  assertCardioDayFree(model, edit.preferred_weekday);
+  const sessionId = ctx.id();
+  if (sessionIdTaken(model, ctx, sessionId))
+    throw fail("VALIDATION_ERROR", "Diese Einheits-ID ist schon vergeben.");
+  const at =
+    edit.session_order === undefined
+      ? model.cardioOrder.length
+      : Math.min(
+          Math.max(edit.session_order - 1, 0),
+          model.cardioOrder.length,
+        );
+  const row = cardioRow({
+    plan_cardio_session_id: ctx.id(),
+    plan_version_id: model.plan.plan_version_id,
+    session_id: sessionId,
+    session_order: at + 1,
+    session_name: sessionName,
+    // Absent = no fixed day (the row has no null, 016 mapping).
+    ...(edit.preferred_weekday == null
+      ? {}
+      : { preferred_weekday: edit.preferred_weekday }),
+    minutes: edit.minutes,
+    intensity: edit.intensity,
+    modality: edit.modality,
+    status: "active",
+    row_revision: 1,
+  });
+  model.cardioOrder.splice(at, 0, sessionId);
+  model.cardioSessions.set(sessionId, { original: null, current: row });
+}
+
+function updateCardioSession(
+  model: DraftModel,
+  edit: Extract<PlanEdit, { type: "update_cardio_session" }>,
+) {
+  const state = requireCardioSession(model, edit.session_id);
+  const current = state.current;
+  const intensity = edit.intensity ?? current.intensity;
+  const modality = edit.modality ?? current.modality;
+  // A name Arnold gave follows kind and intensity; a name of the user stays.
+  const generated =
+    current.session_name ===
+    cardioSessionName(current.modality, current.intensity);
+  const sessionName =
+    edit.session_name ??
+    (generated ? cardioSessionName(modality, intensity) : current.session_name);
+  if (
+    sessionName !== current.session_name &&
+    nameTaken(model, sessionName, edit.session_id)
+  )
+    throw fail(
+      "VALIDATION_ERROR",
+      `Es gibt bereits eine Einheit mit dem Namen "${sessionName}".`,
+    );
+  // Only a day that changes is checked: the day the session already has
+  // stays its own (the plan from the scaffold may combine, the check judges).
+  if (
+    edit.preferred_weekday !== undefined &&
+    edit.preferred_weekday !== (current.preferred_weekday ?? null)
+  )
+    assertCardioDayFree(model, edit.preferred_weekday, edit.session_id);
+  const { preferred_weekday: day, ...rest } = current;
+  const weekday =
+    edit.preferred_weekday !== undefined ? edit.preferred_weekday : day;
+  state.current = cardioRow({
+    ...rest,
+    session_name: sessionName,
+    ...(weekday == null ? {} : { preferred_weekday: weekday }),
+    minutes: edit.minutes ?? current.minutes,
+    intensity,
+    modality,
+  });
 }
 
 /** Every live session id of the draft: strength, run, mobility and cardio. */
