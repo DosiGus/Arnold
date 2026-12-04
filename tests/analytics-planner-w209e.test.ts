@@ -170,7 +170,7 @@ function caseOf(
   );
   const notices = [
     ...scaffold.template.notices,
-    ...scaffold.standard_week.notices,
+    ...(scaffold.standard_week.notices ?? []),
   ].map((n) => n.code);
   return { id, scaffold, plan, findings, notices };
 }
