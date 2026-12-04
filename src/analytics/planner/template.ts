@@ -43,7 +43,10 @@ import {
   LEG_MUSCLES,
   RUNNER_STRENGTH_MIN,
   SETS_BELOW_MINIMUM_HINT,
+  SHORT_SESSION_MAX_MIN,
+  SHORT_SESSION_MAX_RATIO,
   SLOT_SETS_FLOOR,
+  TIME_OVERRIDABLE_ABOVE,
   FOCUS_MARGIN_SETS,
   roundHalfUp,
   WEEKLY_SETS_HARD_CAP_NO_WISH,
@@ -2357,7 +2360,52 @@ export function planTemplate(
           .flatMap((x) => x.slots.filter((y) => need.includes(y.pattern)));
         if (carriers.length === 1) keep.add(carriers[0]!.slot_id);
       }
-      final = buildSessions(restoredSets, keep, prefer);
+      // OR-67 W2-09f (c): the rebuilt pass must not push out a slot that
+      // gives a group its second session (time shortening of short
+      // sessions), so the carriers of a group at the minimum are kept too,
+      // unless that puts a session above its block limit (R-F63-03; then
+      // the time wins, as before).
+      const guard = new Set<string>();
+      for (const group of Object.keys(volume.weekly_sets) as VolumeGroup[]) {
+        const carriers = full.flatMap((x) => {
+          const reps = final.results.get(x.session_key)!.representatives;
+          const slot = x.slots.find((y) => {
+            const id = reps[y.slot_id];
+            return (
+              id !== undefined &&
+              y.sets_target > 0 &&
+              (creditOf(id)[group] ?? 0) >= 1 - 1e-9
+            );
+          });
+          return slot === undefined ? [] : [slot.slot_id];
+        });
+        if (carriers.length <= BEGINNER_GROUP_FREQUENCY)
+          for (const id of carriers) if (!keep.has(id)) guard.add(id);
+      }
+      const plain = buildSessions(restoredSets, keep, prefer);
+      const guarded =
+        guard.size === 0
+          ? plain
+          : buildSessions(restoredSets, new Set([...keep, ...guard]), prefer);
+      const blocked = (pass: SessionPass, key: string) => {
+        const s = pass.sessions.find((x) => x.session_key === key);
+        const ratio = pass.results.get(key)?.time.budget_ratio ?? null;
+        if (s === undefined || ratio === null) return false;
+        return (
+          ratio >
+          (s.budget_min <= SHORT_SESSION_MAX_MIN
+            ? SHORT_SESSION_MAX_RATIO
+            : TIME_OVERRIDABLE_ABOVE)
+        );
+      };
+      const worse = guarded.sessions.some(
+        (s) =>
+          blocked(guarded, s.session_key) && !blocked(plain, s.session_key),
+      );
+      if (guard.size > 0 && !worse) {
+        for (const id of guard) keep.add(id);
+        final = guarded;
+      } else final = plain;
     }
     // OR-67 W2-09f (c, rest): where no slot fell away, a kept slot with a
     // choice of patterns (fb_light's any-leg slot) takes a pattern that
