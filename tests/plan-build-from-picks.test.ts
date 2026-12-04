@@ -6,6 +6,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { candidatesFor } from "../src/analytics/planner/candidates";
+import { traitsOf } from "../src/analytics/planner/exercise-traits";
 import type { SlotPick } from "../src/analytics/planner/types";
 import { buildPlanFromPicks } from "../src/server/plan/build-from-picks";
 import {
@@ -161,18 +162,107 @@ describe("picks", () => {
       rep_max: 5,
       target_seconds: null,
     });
-    const hold = buildPlanFromPicks(
+  });
+
+  it("lets the picked exercise's measure decide seconds or reps and reports a mismatch (OR-59 Nr. 1)", () => {
+    const repsId = [...candidates].find(
+      (id) =>
+        traitsOf(CATALOG.find((e) => e.exercise_id === id)!).measure === "reps",
+    )!;
+    // A reps exercise with seconds in the pick stays a reps exercise.
+    const asked = buildPlanFromPicks(
       scaffold,
-      [{ ...picks[0]!, target_seconds: 40 }],
+      [{ slot_id: slot.slot_id, exercise_id: repsId, target_seconds: 40 }],
       CATALOG,
-    )
-      .strength.flatMap((s) => s.exercises)
+    );
+    const position = asked.strength
+      .flatMap((s) => s.exercises)
       .find((p) => p.slot_id === slot.slot_id)!;
-    expect(hold).toMatchObject({
-      target_seconds: 40,
+    expect(position.target_seconds).toBeNull();
+    expect(position.rep_min).not.toBeNull();
+    expect(asked.measure_mismatch_slot_ids).toEqual([slot.slot_id]);
+    // A hold exercise on a reps place is held for seconds, never for reps.
+    const holdExercise = CATALOG.find(
+      (e) => traitsOf(e).measure === "seconds",
+    )!;
+    const held = buildPlanFromPicks(
+      scaffold,
+      [{ slot_id: slot.slot_id, exercise_id: holdExercise.exercise_id }],
+      CATALOG,
+    );
+    const holdPosition = held.strength
+      .flatMap((s) => s.exercises)
+      .find((p) => p.slot_id === slot.slot_id)!;
+    expect(holdPosition).toMatchObject({
+      target_seconds: traitsOf(holdExercise).hold_s,
       rep_min: null,
       rep_max: null,
     });
+    expect(held.measure_mismatch_slot_ids).toEqual([slot.slot_id]);
+    // A fitting pick reports nothing.
+    expect(
+      buildPlanFromPicks(
+        scaffold,
+        [{ slot_id: slot.slot_id, exercise_id: repsId }],
+        CATALOG,
+      ).measure_mismatch_slot_ids,
+    ).toEqual([]);
+  });
+
+  it("reports a place picked twice and keeps the first pick (OR-59 Nr. 2)", () => {
+    const [first, second] = [...candidates];
+    const built = buildPlanFromPicks(
+      scaffold,
+      [
+        { slot_id: slot.slot_id, exercise_id: first! },
+        { slot_id: slot.slot_id, exercise_id: second ?? first! },
+      ],
+      CATALOG,
+    );
+    expect(built.duplicate_pick_slot_ids).toEqual([slot.slot_id]);
+    expect(
+      built.strength
+        .flatMap((s) => s.exercises)
+        .filter((p) => p.slot_id === slot.slot_id)
+        .map((p) => p.exercise_id),
+    ).toEqual([first]);
+  });
+
+  it("reports a pick on a place the week gives no sets instead of dropping it silently (OR-59 Nr. 2)", () => {
+    const noSets: PlannedScaffold = {
+      ...scaffold,
+      standard_week: {
+        ...scaffold.standard_week,
+        days: scaffold.standard_week.days.map((d) =>
+          d.strength
+            ? {
+                ...d,
+                strength: {
+                  ...d.strength,
+                  slots: d.strength.slots.map((x) =>
+                    x.slot_id === slot.slot_id ? { ...x, sets_target: 0 } : x,
+                  ),
+                },
+              }
+            : d,
+        ),
+      },
+    };
+    const built = buildPlanFromPicks(
+      noSets,
+      [{ slot_id: slot.slot_id, exercise_id: [...candidates][0]! }],
+      CATALOG,
+    );
+    expect(built.zero_set_pick_slot_ids).toEqual([slot.slot_id]);
+    expect(
+      built.strength
+        .flatMap((s) => s.exercises)
+        .some((p) => p.slot_id === slot.slot_id),
+    ).toBe(false);
+    // Without a pick the empty place is no news.
+    expect(
+      buildPlanFromPicks(noSets, [], CATALOG).zero_set_pick_slot_ids,
+    ).toEqual([]);
   });
 
   it("reports picks for places the scaffold does not have and builds them nowhere", () => {

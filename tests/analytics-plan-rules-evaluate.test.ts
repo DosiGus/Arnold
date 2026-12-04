@@ -241,6 +241,35 @@ describe("derived values (computed once, handed to every rule)", () => {
     expect(deriveRuleInput(PLAN, null, PROFILE, ctx()).week).toBeNull();
   });
 
+  test("the time estimate takes the warm-up sets of the main position as the planner does (OR-64 Nr. 6)", () => {
+    const first = SCAFFOLD.template.sessions[0]!;
+    const main = first.slots.find((slot) => slot.role === "main");
+    expect(main).toBeDefined();
+    const withWarmup = (sets: number): Planned => ({
+      ...SCAFFOLD,
+      template: {
+        ...SCAFFOLD.template,
+        sessions: SCAFFOLD.template.sessions.map((s, i) =>
+          i === 0
+            ? {
+                ...s,
+                slots: s.slots.map((slot) =>
+                  slot.role === "main" ? { ...slot, warmup_sets: sets } : slot,
+                ),
+              }
+            : s,
+        ),
+      },
+    });
+    const warmupOf = (scaffold: Planned) =>
+      deriveRuleInput(PLAN, scaffold, PROFILE, ctx()).session_minutes[
+        `sess-${first.session_key}`
+      ]?.parts.warmup;
+    expect(warmupOf(withWarmup(0))).toBe(first.general_warmup_min);
+    expect(warmupOf(withWarmup(1))).toBe(first.general_warmup_min + 1);
+    expect(warmupOf(withWarmup(3))).toBe(first.general_warmup_min + 3);
+  });
+
   test("a planner input error is never swallowed", () => {
     const broken: Planned = {
       ...SCAFFOLD,
