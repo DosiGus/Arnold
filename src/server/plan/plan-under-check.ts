@@ -86,6 +86,28 @@ export function checkTimezone(
   return isZone(stated) ? stated : "UTC";
 }
 
+/** Postgres `jsonb` key order: shorter keys first, then by bytes. */
+const byStoredOrder = (a: string, b: string) =>
+  Buffer.byteLength(a) - Buffer.byteLength(b) ||
+  Buffer.compare(Buffer.from(a), Buffer.from(b));
+
+/**
+ * A JSON value with its object keys in the order the database returns them
+ * (Handbuch 4.6). The rules read key order (the week's groups follow
+ * `template.weekly_sets`, the findings follow the groups), so scaffold,
+ * exceptions and profile pass through this in the write path and the read
+ * path alike; otherwise a plan checked before saving reports its findings in
+ * another order than the same plan read back. Pure; returns a copy.
+ */
+export function asStored<T>(value: T): T {
+  if (Array.isArray(value)) return value.map((v: unknown) => asStored(v)) as T;
+  if (value === null || typeof value !== "object") return value;
+  const out: Record<string, unknown> = {};
+  for (const key of Object.keys(value).sort(byStoredOrder))
+    out[key] = asStored((value as Record<string, unknown>)[key]);
+  return out as T;
+}
+
 const isoDay = (value: number | null | undefined): IsoWeekday | null =>
   value !== null &&
   value !== undefined &&
