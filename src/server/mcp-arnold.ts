@@ -11,7 +11,11 @@ import {
 } from "../shared/write-recovery.js";
 import { registerWorkoutTools } from "./mcp-workout.js";
 import { registerRecapTool } from "./mcp-recap.js";
-import { withRecap, withReview } from "./workout/recap.js";
+import {
+  withRecap,
+  withReview,
+  type DatasetWithWeekLoadExtras,
+} from "./workout/recap.js";
 import {
   isTimeZone,
   referenceDay,
@@ -417,7 +421,21 @@ export function createArnoldMcpServer(
   // adjustment for a while stands in for the active plan.
   const load = async (): Promise<DatasetSnapshot> => {
     const snapshot = await source.load();
-    return { ...snapshot, dataset: trainingView(snapshot.dataset, clock()) };
+    const viewed = trainingView(snapshot.dataset, clock());
+    // W6-03b: the week-load extras are not enumerable; a training view that
+    // copied the dataset must not lose them.
+    const extras = (snapshot.dataset as DatasetWithWeekLoadExtras)
+      .weekLoadExtras;
+    const dataset =
+      extras && viewed !== snapshot.dataset
+        ? Object.freeze(
+            Object.defineProperty({ ...viewed }, "weekLoadExtras", {
+              value: extras,
+              enumerable: false,
+            }),
+          )
+        : viewed;
+    return { ...snapshot, dataset };
   };
   /** The overview hint while an adjustment for a while applies (UX-008). */
   const withAdjustment = <T extends object>(
