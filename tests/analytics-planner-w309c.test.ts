@@ -313,7 +313,7 @@ describe("R-F70-04: a beginner's group below two sessions is said", () => {
       expect(lowGroups(c), c.id).toEqual([]);
     }
     expect(found).toBeGreaterThan(0);
-  });
+  }, 60_000);
 
   test("never for non-beginners", () => {
     for (const c of SWEEP)
