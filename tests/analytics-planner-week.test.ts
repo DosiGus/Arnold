@@ -206,6 +206,13 @@ const B27 = withRun(
   },
 );
 
+/** planWeek as a caller outside the type system sees it (no profile: fails closed, B-08). */
+const planWeekUntyped = planWeek as unknown as (
+  t: WeekTemplate,
+  s: PlannerState,
+  profile?: PlannerProfile | null,
+) => ReturnType<typeof planWeek>;
+
 describe("invariants of the call (Festlegungen zu 4.3 Nr. 1)", () => {
   test("planWeek throws for a template that is not ok", () => {
     const t = planTemplate(
@@ -214,11 +221,11 @@ describe("invariants of the call (Festlegungen zu 4.3 Nr. 1)", () => {
       CATALOG,
     );
     expect(t.status).toBe("needs_input");
-    expect(() => planWeek(t, stateOf({ ...t, status: "ok" }))).not.toThrow(
-      TypeError,
-    );
     expect(() =>
-      planWeek(t, standardStateFor({ ...t, status: "ok" }, MON)),
+      planWeekUntyped(t, stateOf({ ...t, status: "ok" })),
+    ).not.toThrow(TypeError);
+    expect(() =>
+      planWeekUntyped(t, standardStateFor({ ...t, status: "ok" }, MON)),
     ).toThrow(PlannerInputError);
     expect(() => standardStateFor(t, MON)).toThrow(PlannerInputError);
   });
@@ -231,26 +238,26 @@ describe("invariants of the call (Festlegungen zu 4.3 Nr. 1)", () => {
     );
     expect(t.status).toBe("conflict");
     expect(() =>
-      planWeek(t, standardStateFor({ ...t, status: "ok" }, MON)),
+      planWeekUntyped(t, standardStateFor({ ...t, status: "ok" }, MON)),
     ).toThrow(PlannerInputError);
   });
 
   test("week_start_local must be a Monday and a local date", () => {
     const t = template(p0());
     expect(() =>
-      planWeek(t, { ...stateOf(t), week_start_local: "2026-12-08" }),
+      planWeek(t, { ...stateOf(t), week_start_local: "2026-12-08" }, p0()),
     ).toThrow(PlannerInputError);
     expect(() =>
-      planWeek(t, { ...stateOf(t), week_start_local: "2026-02-30" }),
+      planWeek(t, { ...stateOf(t), week_start_local: "2026-02-30" }, p0()),
     ).toThrow(PlannerInputError);
     expect(() =>
-      planWeek(t, { ...stateOf(t), today_local: "2026-12-07T10:00:00Z" }),
+      planWeek(t, { ...stateOf(t), today_local: "2026-12-07T10:00:00Z" }, p0()),
     ).toThrow(PlannerInputError);
   });
 
   test("a race in reach needs the profile with the distance (fail closed)", () => {
     const t = template(B27);
-    expect(() => planWeek(t, stateOf(t, { days_to_race: 6 }))).toThrow(
+    expect(() => planWeekUntyped(t, stateOf(t, { days_to_race: 6 }))).toThrow(
       PlannerInputError,
     );
   });

@@ -7,6 +7,8 @@
  */
 import { describe, expect, test } from "vitest";
 import {
+  SHORT_SESSION_MAX_MIN,
+  SHORT_SESSION_MAX_RATIO,
   TIME_OVERRIDABLE_ABOVE,
   TIME_PLANNER_MAX_FOR_MINIMUM,
 } from "../src/analytics/planner/constants";
@@ -491,9 +493,6 @@ describe("P15 to P19 time, runs, placement", () => {
   // W2-09b (OR-53 Nr. 4): no "+5" slack. E6 2.13 Zeit: the planner stays
   // at r ≤ 1.20, between 1.20 and 1.35 only with feasibility tight
   // (session_time_tight), never above 1.35 (time_budget_exceeded).
-  /** Test bounds of OR-54 Nr. 4 (open case at Kevin, no product constant). */
-  const SHORT_SESSION_MAX_MIN = 30;
-  const SHORT_SESSION_MAX_RATIO = 1.4;
   const withinTimeChain = (
     c: (typeof OK)[number],
     s: (typeof OK)[number]["t"]["sessions"][number],
@@ -501,9 +500,8 @@ describe("P15 to P19 time, runs, placement", () => {
     const r = s.planned_min! / c.profile.session_minutes;
     // W2-09c (OR-54 Nr. 4): sessions of at most 30 min hold r ≤ 1.4 (was
     // 1.2 × budget + 5 min); every longer session holds r ≤ 1.35.
-    // OPEN for Kevin (not changed further): 20 min can reach r = 1.40 (28
-    // min), above the 1.35 of E6 2.13 Zeit, because the time shortening of
-    // template-slots stops before Zeit Nr. 5 for the minimum template.
+    // OR-56 Nr. 3 (Kevin): 20 min may reach r = 1.40 (28 min), feasibility
+    // reports it (session_time_tight); OR-61 Nr. 4: constants in constants.ts.
     if (c.profile.session_minutes <= SHORT_SESSION_MAX_MIN)
       expect(r, c.where).toBeLessThanOrEqual(SHORT_SESSION_MAX_RATIO);
     else expect(r, c.where).toBeLessThanOrEqual(TIME_OVERRIDABLE_ABOVE);

@@ -983,14 +983,21 @@ export function planTemplate(
   const beginnerAny = strengthBeginner || (running && runLevel === "beginner");
   const days = Math.floor(profile.days_per_week);
   // OR-53 Nr. 7 (W2-09c, E5 B09b): the wished number of strength days caps
-  // the strength days (never raises them); null = no wish.
+  // the strength days (never raises them); null = no wish. OR-61 Nr. 2
+  // (W2-09d): fat loss keeps two strength sessions (R-F9-04, R-F73-01), so a
+  // wish of 1 gives 2 with the notice strength_days_wish_raised.
   const wish =
     typeof profile.strength_days_wish === "number" &&
     Number.isFinite(profile.strength_days_wish) &&
     profile.strength_days_wish >= 1
       ? Math.floor(profile.strength_days_wish)
       : null;
-  const wished = (n: number) => (wish === null ? n : Math.min(n, wish));
+  const wishFloor =
+    strength && profile.primary_goal === "fat_loss"
+      ? FAT_LOSS_MIN_STRENGTH_SESSIONS
+      : 1;
+  const wishEff = wish === null ? null : Math.max(wish, wishFloor);
+  const wished = (n: number) => (wishEff === null ? n : Math.min(n, wishEff));
 
   // ---------------------------------------------------- counts (F9, F14, F104, G-3, G-7)
   const counts: Counts = {
@@ -1067,8 +1074,11 @@ export function planTemplate(
     }
     // G-3 first: the user's sum above six is a conflict; then the beginner cap (G-7).
     if (beginnerAny) {
+      // OR-61 Nr. 1 (W2-09d, R-F14-01): the sum of 5 is the user's own only
+      // when days + runs give it; a wish that lowers the strength days must
+      // not turn a sum above 5 into the exception.
       const cap =
-        k + l === BEGINNER_DAYS_OVERRIDABLE_ABOVE
+        days + l === BEGINNER_DAYS_OVERRIDABLE_ABOVE
           ? BEGINNER_DAYS_OVERRIDABLE_ABOVE
           : BEGINNER_MAX_DAYS_TOTAL;
       if (k + l > cap) cappedFrom = k + l;
@@ -1177,9 +1187,9 @@ export function planTemplate(
       }
       // OR-53 Nr. 7: fewer strength days on the wish; the days go to the
       // runs as far as the running stage and the run wish allow (R-F14-07).
-      if (wish !== null && k > wish && !counts.combined) {
-        l = Math.min(l + k - wish, runsCap, runsWanted ?? runsCap);
-        k = wish;
+      if (wishEff !== null && k > wishEff && !counts.combined) {
+        l = Math.min(l + k - wishEff, runsCap, runsWanted ?? runsCap);
+        k = wishEff;
       }
       counts.k = k;
       counts.l = Math.max(0, l);
@@ -1187,6 +1197,12 @@ export function planTemplate(
       counts.runner = priority === "running" && d === 4 && k === 1;
     }
   }
+  // OR-61 Nr. 2: the fat-loss minimum won against a wish of 1 strength day.
+  if (wish !== null && counts.k > wish && wishEff !== null && wishEff > wish)
+    notices.push({
+      code: "strength_days_wish_raised",
+      data: { wish, strength_days: counts.k },
+    });
   if (
     cappedFrom !== null &&
     cappedFrom > counts.k + (counts.combined ? 0 : counts.l)

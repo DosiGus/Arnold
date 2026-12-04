@@ -195,8 +195,15 @@ describe("fail closed (B-08)", () => {
 
   test("B-08b: without the stored profile planWeek throws", () => {
     const t = tplOf(p0());
-    expect(() => planWeek(t, stateOf(t))).toThrow(PlannerInputError);
-    expect(() => planWeek(t, stateOf(t), null)).toThrow(PlannerInputError);
+    expect(() =>
+      (planWeek as (t: WeekTemplate, s: PlannerState) => unknown)(
+        t,
+        stateOf(t),
+      ),
+    ).toThrow(PlannerInputError);
+    expect(() =>
+      planWeek(t, stateOf(t), null as unknown as PlannerProfile),
+    ).toThrow(PlannerInputError);
   });
 });
 

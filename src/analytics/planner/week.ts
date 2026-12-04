@@ -384,7 +384,9 @@ function shareOut(total: number, weights: readonly number[]): number[] {
 export function planWeek(
   template: WeekTemplate,
   state: PlannerState,
-  profile: PlannerProfile | null = null,
+  // OR-61 Nr. 6: the type is `profile: PlannerProfile` as in types.ts; the
+  // run-time check below stays for callers outside the type system (B-08).
+  profile: PlannerProfile,
 ): WeekScaffold {
   if (template.status !== "ok")
     throw new PlannerInputError(
@@ -392,7 +394,7 @@ export function planWeek(
     );
   // B-08 (W2-09b): without the stored profile the rules on age, inactivity,
   // job and last training would stay off, so the week fails closed.
-  if (profile === null)
+  if ((profile as PlannerProfile | null | undefined) == null)
     throw new PlannerInputError("planWeek needs the stored profile");
   const weekStart = dayNumber(state.week_start_local, "week_start_local");
   if (weekdayOf(weekStart) !== 1)
@@ -965,7 +967,9 @@ export function planWeek(
       state.leg_block_week <= LEG_BLOCK_EARLY_WEEKS);
 
   // Upper groups (B-02, B-11, B-16; R-F24-01, F71 stages 3–5, R-F7-02): the
-  // ramp gives 2 sets per exercise and T at the lower bound; stage 3, stage 4
+  // ramp gives 2 sets per exercise (the slots), and the week's T follows them
+  // and may fall below range_min (OR-61 Nr. 3, notice ramp_below_range; the
+  // rule value in `lowered` keeps the lower bound as its floor); stage 3, stage 4
   // and the physical job lower T to the lower bound (stage 4: the beginner
   // start, stage 5 in the ramp: the beginner minimum) and the slots of a
   // group by the same share. A focus group keeps its distance to the median
@@ -1036,8 +1040,10 @@ export function planWeek(
         )
       );
     }, 0);
-  // Ramp (R-F24-01): T follows the 2 sets per exercise of the slots of its
-  // patterns, never below the lower bound and never above the template.
+  // Ramp (R-F24-01): the rule value follows the 2 sets per exercise of the
+  // slots of its patterns, floored at the lower bound and never above the
+  // template. The week's T below follows the slots themselves (OR-61 Nr. 3):
+  // with 2 sets per exercise it may lie below range_min.
   const rampShareOf = (g: VolumeGroup): number => {
     let before = 0;
     let after = 0;
@@ -1465,6 +1471,13 @@ export function planWeek(
         Math.abs(now - before) < SUM_EPSILON ? entry.target : roundHalfUp(now);
     }
     weekly[group] = t;
+    // OR-61 Nr. 3 (R-F24-01): 2 sets per exercise may leave T below the
+    // lower bound; the week says so instead of the check reading a shortfall.
+    if (ramp && t < entry.range_min)
+      notices.push({
+        code: "ramp_below_range",
+        data: { group, sets: t, range_min: entry.range_min },
+      });
   }
   const liveDays = dayPlans.filter((d) => !d.skipped);
   const legSetsWeek =
