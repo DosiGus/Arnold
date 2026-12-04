@@ -6,10 +6,13 @@
  * candidate. Every position carries its `slot_id`. Runs keep `placement` and
  * `is_race`, own cardio sessions and mobility come from the scaffold, and so
  * do the weekdays. A pick outside the candidates is taken as it is: the
- * check (`evaluatePlan`, W3) decides about it, not this builder. Pure; no
+ * check (`evaluatePlan`, W3) decides about it, not this builder. Picks it
+ * cannot take as they are (unknown place, twice, on a place without sets,
+ * other measure) are listed, never dropped silently (OR-59). Pure; no
  * storage access. `createFromScaffold` (W3-07a) writes the result.
  */
 import { candidatesFor } from "../../analytics/planner/candidates.js";
+import { traitsOf } from "../../analytics/planner/exercise-traits.js";
 import { RUN_TYPE_NAMES } from "../../analytics/running/catalog.js";
 import type {
   CardioSlot,
@@ -92,6 +95,19 @@ export interface BuiltPlan {
   unfilled_slot_ids: string[];
   /** Picks naming a place this scaffold does not have; not built in. */
   unknown_pick_slot_ids: string[];
+  /**
+   * OR-59 Nr. 2: places picked more than once (the first pick counts) and
+   * picks on a place the week gives no sets (not built in), each reported
+   * instead of being dropped silently.
+   */
+  duplicate_pick_slot_ids: string[];
+  zero_set_pick_slot_ids: string[];
+  /**
+   * OR-59 Nr. 1: places where the picked exercise is measured differently
+   * from the place (seconds against repetitions) or the pick states the
+   * other measure. The exercise's measure wins; the place is reported.
+   */
+  measure_mismatch_slot_ids: string[];
 }
 
 const MODALITY_NAME: Record<CardioSlot["modality"], string> = {
@@ -117,15 +133,27 @@ type DaySlot = NonNullable<
   PlannedScaffold["standard_week"]["days"][number]["strength"]
 >["slots"][number];
 
-/** The targets of one place: the pick's own numbers, else the standard week's. */
+type Measure = "reps" | "seconds";
+
+/**
+ * The targets of one place: the pick's own numbers, else the standard
+ * week's. Seconds or repetitions follow the measure of the picked exercise
+ * (OR-59 Nr. 1); only an exercise the catalog does not know follows the
+ * place. A hold exercise without seconds anywhere takes its own hold time.
+ */
 function targetsOf(
   slot: SessionSlot,
   week: DaySlot | undefined,
   pick: SlotPick | undefined,
+  measure: Measure | null,
+  holdS: number | null,
 ): Omit<BuiltExercise, "exercise_id" | "exercise_order" | "slot_id"> {
-  const seconds =
-    pick?.target_seconds ?? week?.target_seconds ?? slot.target_seconds;
-  const hold = seconds !== null && seconds !== undefined;
+  const placeSeconds = week?.target_seconds ?? slot.target_seconds ?? null;
+  const hold =
+    measure === null
+      ? (pick?.target_seconds ?? placeSeconds) !== null
+      : measure === "seconds";
+  const seconds = hold ? (pick?.target_seconds ?? placeSeconds ?? holdS) : null;
   return {
     target_sets: pick?.target_sets ?? week?.sets_target ?? slot.sets_target,
     rep_min: hold ? null : (pick?.rep_min ?? slot.reps_min),
@@ -159,10 +187,17 @@ export function buildPlanFromPicks(
   );
   const byId = new Map<string, SlotPick>();
   const unknown: string[] = [];
+  const duplicate = new Set<string>();
   for (const pick of picks) {
     if (!known.has(pick.slot_id)) unknown.push(pick.slot_id);
-    else if (!byId.has(pick.slot_id)) byId.set(pick.slot_id, pick);
+    else if (byId.has(pick.slot_id)) duplicate.add(pick.slot_id);
+    else byId.set(pick.slot_id, pick);
   }
+  const catalogById = new Map(catalog.map((e) => [e.exercise_id, e]));
+  const traitsById = (id: string) => {
+    const exercise = catalogById.get(id);
+    return exercise === undefined ? null : traitsOf(exercise);
+  };
   const weekSlots = new Map<string, DaySlot>();
   const dayOfSession = new Map<string, IsoWeekday>();
   for (const day of scaffold.standard_week.days)
@@ -188,6 +223,8 @@ export function buildPlanFromPicks(
 
   let order = 0;
   const unfilled: string[] = [];
+  const zeroSet: string[] = [];
+  const mismatch: string[] = [];
   const used: StrengthRunnerSlotType[] = [];
   const strength: BuiltStrengthSession[] = [];
   for (const session of t.sessions) {
@@ -207,9 +244,37 @@ export function buildPlanFromPicks(
         unfilled.push(slot.slot_id);
         continue;
       }
-      const targets = targetsOf(slot, week, pick);
-      // A place the standard week sets to no sets is not part of the week.
-      if (targets.target_sets === 0 && !pick?.target_sets) continue;
+      const traits = traitsById(exerciseId);
+      const measure = traits?.measure ?? null;
+      const targets = targetsOf(
+        slot,
+        week,
+        pick,
+        measure,
+        traits?.hold_s ?? null,
+      );
+      // A place the standard week sets to no sets is not part of the week;
+      // a pick there is reported, not dropped silently (OR-59 Nr. 2).
+      if (targets.target_sets === 0 && !pick?.target_sets) {
+        if (pick !== undefined) zeroSet.push(slot.slot_id);
+        continue;
+      }
+      const placeMeasure: Measure =
+        (week?.target_seconds ?? slot.target_seconds ?? null) !== null
+          ? "seconds"
+          : "reps";
+      const pickMeasure: Measure | null =
+        pick?.target_seconds != null
+          ? "seconds"
+          : pick?.rep_min != null || pick?.rep_max != null
+            ? "reps"
+            : null;
+      if (
+        measure !== null &&
+        (measure !== placeMeasure ||
+          (pickMeasure !== null && pickMeasure !== measure))
+      )
+        mismatch.push(slot.slot_id);
       const group = groups.get(slot.slot_id);
       exercises.push({
         exercise_id: exerciseId,
@@ -295,5 +360,8 @@ export function buildPlanFromPicks(
     mobility,
     unfilled_slot_ids: unfilled,
     unknown_pick_slot_ids: unknown,
+    duplicate_pick_slot_ids: [...duplicate],
+    zero_set_pick_slot_ids: zeroSet,
+    measure_mismatch_slot_ids: mismatch,
   };
 }

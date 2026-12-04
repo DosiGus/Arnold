@@ -21,6 +21,7 @@ import type {
   PlanChange,
   PlannedExercise,
   PlanVersionComparison,
+  TrainingPlanCardioSession,
   TrainingPlanVersion,
   TrainingPlanVersionSummary,
   TrainingSession,
@@ -357,6 +358,88 @@ export function diffVersions(
       to: strengthNames(to),
     }),
   );
+  // Own cardio sessions (AB-60, W3-07a) with the same kinds.
+  changes.push(...diffCardioSessions(from.cardio_sessions, to.cardio_sessions));
+  return changes;
+}
+
+const CARDIO_WEEKDAY = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
+
+/**
+ * Differences of the own cardio sessions: added, removed and changed
+ * (minutes, intensity, modality, weekday). Paired by session id, then by
+ * name, like the run sessions.
+ */
+export function diffCardioSessions(
+  from: readonly TrainingPlanCardioSession[] | undefined,
+  to: readonly TrainingPlanCardioSession[] | undefined,
+): PlanChange[] {
+  const active = (list: readonly TrainingPlanCardioSession[] | undefined) =>
+    (list ?? []).filter((s) => s.status === "active");
+  const before = active(from);
+  const after = active(to);
+  const unmatched = new Set(before);
+  const changes: PlanChange[] = [];
+  const day = (value: number | null | undefined) =>
+    value === null || value === undefined
+      ? null
+      : (CARDIO_WEEKDAY[value - 1] ?? String(value));
+  for (const target of after) {
+    const source =
+      before.find(
+        (s) => unmatched.has(s) && s.session_id === target.session_id,
+      ) ??
+      before.find(
+        (s) => unmatched.has(s) && s.session_name === target.session_name,
+      );
+    const parts = {
+      session_id: target.session_id,
+      session_name: target.session_name,
+    };
+    if (!source) {
+      changes.push(
+        change(
+          "session_added",
+          `Cardio-Einheit "${target.session_name}" hinzugefügt (${target.minutes} min)`,
+          { ...parts, after: target.session_name },
+        ),
+      );
+      continue;
+    }
+    unmatched.delete(source);
+    const fields: [string, string, string | null, string | null][] = [
+      ["minutes", "Minuten", String(source.minutes), String(target.minutes)],
+      ["intensity", "Intensität", source.intensity, target.intensity],
+      ["modality", "Art", source.modality, target.modality],
+      [
+        "preferred_weekday",
+        "Wunschtag",
+        day(source.preferred_weekday),
+        day(target.preferred_weekday),
+      ],
+    ];
+    for (const [field, name, old, next] of fields)
+      if (old !== next)
+        changes.push(
+          change(
+            "targets_changed",
+            `Cardio-Einheit "${target.session_name}": ${name} ${old ?? "–"} → ${next ?? "–"}`,
+            { ...parts, field, before: old, after: next },
+          ),
+        );
+  }
+  for (const source of unmatched)
+    changes.push(
+      change(
+        "session_removed",
+        `Cardio-Einheit "${source.session_name}" entfernt`,
+        {
+          session_id: source.session_id,
+          session_name: source.session_name,
+          before: source.session_name,
+        },
+      ),
+    );
   return changes;
 }
 
