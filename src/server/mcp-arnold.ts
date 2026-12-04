@@ -57,6 +57,7 @@ import {
   buildDashboardView,
   buildExerciseProgressView,
   buildWorkoutHistoryView,
+  planHasNoScaffold,
   watchSessionsOf,
   withWatchRecordings,
 } from "./arnold-presenter.js";
@@ -82,6 +83,16 @@ import {
   HealthDataSchema,
 } from "../shared/health-contract.js";
 import { runningAdjustment, trainingView } from "./plan/adjustment-rules.js";
+
+/**
+ * The receipt key behind the one-time plan offer (`offer-declined:<id>`,
+ * W6-04b). A source that stores receipts offers `offerDeclined` (W6-04b
+ * adds it); until then none has a "no" to report.
+ */
+const PLAN_RULES_OFFER_ID = "plan-rules-offer";
+type OfferSource = ArnoldDataSource & {
+  offerDeclined?(offerId: string): Promise<boolean>;
+};
 
 /** The first fixed dashboard URI; the live one comes from `dashboardResourceUri`. */
 export const ARNOLD_RESOURCE_URI = LEGACY_DASHBOARD_URIS[0];
@@ -373,7 +384,6 @@ export function createArnoldMcpServer(
   /** The way the server plans, read once at start (ARNOLD_PLANNER_V2). */
   planner: PlannerRoute,
 ) {
-  void planner; // carried for the planning packages; nothing reads it yet
   const uiFile = typeof ui === "string" ? ui : ui.dashboard;
   const onboardingUiFile = typeof ui === "string" ? ui : ui.onboarding;
   // D-20: patched first, so every registration below — and account and
@@ -429,6 +439,37 @@ export function createArnoldMcpServer(
           }
         : null,
     };
+  };
+  /**
+   * Route v2 (W3-08): the route and the one-time offer to rebuild an old plan
+   * with the planner rules. Read only, nothing is stored (Handbuch 4.10 Nr. 8):
+   * the offer stands while the active version has no scaffold, no adjustment
+   * runs and the source knows no "no" (`offer-declined:plan-rules-offer`, a
+   * receipt of `decline_training_offer`, W6-04b). A source without receipts has no "no";
+   * one that fails to answer makes no offer. Route v1 returns the view unchanged.
+   */
+  const withPlanner = async <T extends object>(
+    dataset: ArnoldDataset,
+    view: T,
+    now: Date,
+  ): Promise<T & { planner_route?: "v2"; plan_rules_offer?: true }> => {
+    if (planner !== "v2") return view;
+    const out: T & { planner_route?: "v2"; plan_rules_offer?: true } = {
+      ...view,
+      planner_route: "v2",
+    };
+    if (!planHasNoScaffold(dataset) || runningAdjustment(dataset, now))
+      return out;
+    let declined = false;
+    try {
+      declined =
+        (await (source as OfferSource).offerDeclined?.(PLAN_RULES_OFFER_ID)) ??
+        false;
+    } catch {
+      declined = true;
+    }
+    if (!declined) out.plan_rules_offer = true;
+    return out;
   };
   // UX-007: only a database source knows the watches; otherwise absent (unknown).
   const withWatch = async <T extends object>(
@@ -506,7 +547,7 @@ export function createArnoldMcpServer(
           );
         const now = clock();
         const day = referenceDay(now, input.timezone);
-        const base = withAdjustment(
+        const adjusted = withAdjustment(
           snapshot.dataset,
           await withWatch(
             snapshot.dataset,
@@ -531,6 +572,7 @@ export function createArnoldMcpServer(
           ),
           now,
         );
+        const base = await withPlanner(snapshot.dataset, adjusted, now);
         const view = input.card
           ? {
               ...base,
@@ -573,7 +615,7 @@ export function createArnoldMcpServer(
         const snapshot = await load();
         const now = clock();
         const day = referenceDay(now, input.timezone);
-        const view = withAdjustment(
+        const adjusted = withAdjustment(
           snapshot.dataset,
           await withWatch(
             snapshot.dataset,
@@ -607,6 +649,7 @@ export function createArnoldMcpServer(
           ),
           now,
         );
+        const view = await withPlanner(snapshot.dataset, adjusted, now);
         const volume = view.kpis.find((k) => k.key === "nominal_volume");
         return result(
           view,

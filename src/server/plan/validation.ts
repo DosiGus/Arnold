@@ -62,6 +62,10 @@ const MAX_LOAD_KG = 1000;
  */
 const SENSIBLE_SETS = 20;
 const SENSIBLE_REPS = 100;
+/** Hold time and superset group bounds of the data contract (016). */
+const HOLD_SECONDS_MIN = 5;
+const HOLD_SECONDS_MAX = 600;
+const SUPERSET_GROUP_MAX = 20;
 
 /**
  * Checks one planned exercise in isolation.
@@ -95,6 +99,48 @@ export function validatePlannedExercise(
         code: "RETIRED_EXERCISE",
         message: `"${catalog.name_de}" ist im Katalog ausgemustert. Der Plan bleibt speicherbar; ein Austausch ist empfehlenswert.`,
         field: "exercise_id",
+      }),
+    );
+
+  // Hold time and superset group (W3-08, I-16, I-17): only a position that
+  // states them is judged, so plans without them are checked as before.
+  if (exercise.target_seconds != null) {
+    const seconds = exercise.target_seconds;
+    if (
+      !Number.isInteger(seconds) ||
+      seconds < HOLD_SECONDS_MIN ||
+      seconds > HOLD_SECONDS_MAX
+    )
+      found.push(
+        issue("error", {
+          ...where,
+          code: "INVALID_HOLD",
+          message: `Die Haltezeit von "${exercise.exercise_name}" muss eine ganze Zahl zwischen ${HOLD_SECONDS_MIN} und ${HOLD_SECONDS_MAX} Sekunden sein.`,
+          field: "target_seconds",
+        }),
+      );
+    if (exercise.rep_min !== null || exercise.rep_max !== null)
+      found.push(
+        issue("error", {
+          ...where,
+          code: "INVALID_HOLD",
+          message: `"${exercise.exercise_name}" hat Haltezeit und Wiederholungen. Eine Halteübung wird in Sekunden gemessen: Wiederholungen leeren oder die Haltezeit entfernen.`,
+          field: "target_seconds",
+        }),
+      );
+  }
+  if (
+    exercise.superset_group != null &&
+    (!Number.isInteger(exercise.superset_group) ||
+      exercise.superset_group < 1 ||
+      exercise.superset_group > SUPERSET_GROUP_MAX)
+  )
+    found.push(
+      issue("error", {
+        ...where,
+        code: "INVALID_SUPERSET",
+        message: `Die Supersatz-Gruppe von "${exercise.exercise_name}" muss eine ganze Zahl zwischen 1 und ${SUPERSET_GROUP_MAX} sein.`,
+        field: "superset_group",
       }),
     );
 
@@ -362,6 +408,42 @@ function validateSession(session: TrainingSession): PlanValidationIssue[] {
           field: "exercise_order",
         }),
       );
+
+  // A superset is exactly two positions of this session with consecutive
+  // places (I-16). The group number is only a label inside one session.
+  const groups = new Map<number, PlannedExercise[]>();
+  for (const exercise of active)
+    if (
+      exercise.superset_group != null &&
+      Number.isInteger(exercise.superset_group)
+    ) {
+      const bucket = groups.get(exercise.superset_group);
+      if (bucket) bucket.push(exercise);
+      else groups.set(exercise.superset_group, [exercise]);
+    }
+  for (const [group, members] of groups) {
+    const ordered = [...active].sort(
+      (a, b) => a.exercise_order - b.exercise_order,
+    );
+    const places = members.map((m) => ordered.indexOf(m)).sort((a, b) => a - b);
+    const problem =
+      members.length !== 2
+        ? `Ein Supersatz besteht aus genau zwei Übungen, Gruppe ${group} in "${session.session_name}" hat ${members.length}.`
+        : places[1] - places[0] !== 1
+          ? `Die zwei Übungen des Supersatzes ${group} in "${session.session_name}" müssen direkt aufeinander folgen.`
+          : null;
+    if (problem)
+      found.push(
+        issue("error", {
+          session_id: session.session_id,
+          plan_item_id: members[0].plan_item_id,
+          exercise_id: members[0].exercise_id,
+          code: "INVALID_SUPERSET",
+          message: problem,
+          field: "superset_group",
+        }),
+      );
+  }
 
   const seen = new Map<string, PlannedExercise>();
   for (const exercise of active) {

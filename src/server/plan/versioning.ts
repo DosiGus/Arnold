@@ -956,6 +956,79 @@ function assertNoDanglingMobility(model: DraftModel) {
   }
 }
 
+/* ------------------------------------------------------------ supersets */
+
+/**
+ * Superset pairs of a session (I-16, route v2): the active positions by group
+ * number, in display order. The number is only a label inside one session.
+ */
+function supersetGroups(
+  model: DraftModel,
+  sessionId: string,
+): Map<number, string[]> {
+  const groups = new Map<number, string[]>();
+  for (const id of model.sessionItems.get(sessionId) ?? []) {
+    const group = model.items.get(id)?.current.superset_group;
+    if (group == null) continue;
+    const bucket = groups.get(group);
+    if (bucket) bucket.push(id);
+    else groups.set(group, [id]);
+  }
+  return groups;
+}
+
+/** A third member is refused: a superset is exactly two positions (I-16). */
+function assertSupersetSize(model: DraftModel, sessionId: string) {
+  for (const [group, ids] of supersetGroups(model, sessionId))
+    if (ids.length > 2)
+      throw fail(
+        "VALIDATION_ERROR",
+        `Ein Supersatz besteht aus genau zwei Übungen. Die Gruppe ${group} hätte ${ids.length}.`,
+        [`INVALID_SUPERSET: group ${group}`],
+      );
+}
+
+/**
+ * Keeps each complete pair together: the second member sits directly after
+ * the first, which keeps its place. Only a pair that drifted apart moves.
+ */
+function joinSupersets(model: DraftModel, sessionId: string) {
+  for (const ids of supersetGroups(model, sessionId).values()) {
+    if (ids.length !== 2) continue;
+    const order = [...(model.sessionItems.get(sessionId) ?? [])];
+    const first = order.indexOf(ids[0]);
+    const second = order.indexOf(ids[1]);
+    if (second - first === 1) continue;
+    order.splice(second, 1);
+    order.splice(order.indexOf(ids[0]) + 1, 0, ids[1]);
+    model.sessionItems.set(sessionId, order);
+  }
+}
+
+/** Takes the group off the other members: a pair never leaves one member alone. */
+function dissolveSuperset(
+  model: DraftModel,
+  sessionId: string,
+  group: number,
+  exceptId: string,
+) {
+  for (const id of supersetGroups(model, sessionId).get(group) ?? []) {
+    if (id === exceptId) continue;
+    const state = model.items.get(id)!;
+    const { superset_group: _group, ...rest } = state.current;
+    state.current = rest as ArnoldPlanItem;
+  }
+}
+
+/** The usual weekdays another session of the draft already holds with cardio. */
+function cardioOnDay(model: DraftModel, weekday: number) {
+  for (const id of model.cardioOrder) {
+    const row = model.cardioSessions.get(id)?.current;
+    if (row?.preferred_weekday === weekday) return row;
+  }
+  return undefined;
+}
+
 export function applyEdit(
   model: DraftModel,
   edit: PlanEdit,
@@ -1027,9 +1100,12 @@ export function applyEdit(
         ...sessionSettingsOf(model.sessionSettings.get(sessionId) ?? {}, true),
         exercises: sourceIds.map((id) => {
           const row = model.items.get(id)!.current;
+          // Route v2: the copy is no place of the week template, so it must
+          // not repeat a `slot_id` (two positions on one place).
+          const { slot_id: _slot, ...fields } = duplicatedFields(row);
           return {
             exercise_id: row.exercise_id,
-            ...duplicatedFields(row),
+            ...(ctx.route === "v2" ? fields : duplicatedFields(row)),
           };
         }),
       });
@@ -1043,6 +1119,30 @@ export function applyEdit(
       return;
     }
     case "set_session_weekday": {
+      // Route v2: a session does not move onto the day of an own cardio
+      // session (AB-60); reported like the cardio edits do, nothing changes.
+      if (ctx.route === "v2") {
+        const known =
+          model.sessionOrder.includes(edit.session_id) ||
+          model.runSessions.get(edit.session_id)?.current.status === "active";
+        const now = model.sessionSettings.get(
+          edit.session_id,
+        )?.preferred_weekday;
+        const run = model.runSessions.get(edit.session_id)?.current
+          .preferred_weekday;
+        const clash =
+          known &&
+          edit.preferred_weekday != null &&
+          edit.preferred_weekday !== (now ?? run ?? null)
+            ? cardioOnDay(model, edit.preferred_weekday)
+            : undefined;
+        if (clash)
+          throw fail(
+            "CARDIO_EDIT_INVALID",
+            `An diesem Wochentag liegt schon die Cardio-Einheit "${clash.session_name}". Eine Einheit braucht einen freien Tag, oder die Cardio-Einheit zuerst verschieben.`,
+            [`preferred_weekday: ${edit.preferred_weekday}`],
+          );
+      }
       if (model.sessionOrder.includes(edit.session_id)) {
         model.sessionSettings.set(
           edit.session_id,
@@ -1118,6 +1218,11 @@ export function applyEdit(
       next.splice(at, 0, row.plan_item_id);
       model.sessionItems.set(sessionId, next);
       reviveSession(model, sessionId);
+      if (ctx.route === "v2") {
+        assertSupersetSize(model, sessionId);
+        // A new position never lands between the two of a pair.
+        joinSupersets(model, sessionId);
+      }
       return;
     }
     case "replace_plan_exercise": {
@@ -1145,13 +1250,31 @@ export function applyEdit(
       // becomes a tombstone so the historical reference stays resolvable.
       // Sets and repetitions stay; in the setup's draft an unknown weight
       // becomes Arnold's estimate for the new exercise (OBP-005).
+      const fields = replacementFields(state.current, targets);
+      if (ctx.route === "v2") {
+        // Seconds or repetitions follow the movement the caller states: a
+        // stated hold clears repetitions, stated repetitions clear the hold.
+        const stated = targets as Record<string, unknown>;
+        if (
+          stated.target_seconds != null &&
+          stated.rep_min === undefined &&
+          stated.rep_max === undefined
+        ) {
+          fields.rep_min = null;
+          fields.rep_max = null;
+        } else if (
+          (stated.rep_min != null || stated.rep_max != null) &&
+          stated.target_seconds === undefined
+        )
+          fields.target_seconds = null;
+      }
       const replaced = itemFrom(
         ctx,
         model.plan.plan_version_id,
         session,
         {
           exercise_id: new_exercise_id,
-          ...replacementFields(state.current, targets),
+          ...fields,
         },
         state.current.exercise_order,
       );
@@ -1180,7 +1303,16 @@ export function applyEdit(
       return;
     }
     case "remove_plan_exercise": {
-      removeItem(model, requireItem(model, edit.plan_item_id));
+      const removed = requireItem(model, edit.plan_item_id);
+      // Route v2: removing one member dissolves the pair (I-16).
+      if (ctx.route === "v2" && removed.current.superset_group != null)
+        dissolveSuperset(
+          model,
+          removed.current.session_id,
+          removed.current.superset_group,
+          removed.current.plan_item_id,
+        );
+      removeItem(model, removed);
       assertNoDanglingMobility(model);
       return;
     }
@@ -1199,11 +1331,30 @@ export function applyEdit(
           current,
         );
       model.sessionItems.set(sessionId, [...requested]);
+      // Route v2: pairs stay together, whatever order was asked for (I-16).
+      if (ctx.route === "v2") joinSupersets(model, sessionId);
       return;
     }
     case "update_plan_exercise_targets": {
       const state = requireItem(model, edit.plan_item_id);
+      const before = state.current.superset_group ?? null;
       state.current = withTargets(ctx, state.current, clean(edit.targets));
+      if (ctx.route === "v2") {
+        const after = state.current.superset_group ?? null;
+        const sessionId = state.current.session_id;
+        // Leaving a pair dissolves it; joining one brings the two together.
+        if (before !== null && before !== after)
+          dissolveSuperset(
+            model,
+            sessionId,
+            before,
+            state.current.plan_item_id,
+          );
+        if (after !== null) {
+          assertSupersetSize(model, sessionId);
+          joinSupersets(model, sessionId);
+        }
+      }
       return;
     }
     case "update_plan_exercise_execution": {
