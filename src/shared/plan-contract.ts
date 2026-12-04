@@ -615,6 +615,11 @@ export const PlanEditSchema = z.discriminatedUnion("type", [
     session_order: positiveInt.optional(),
     /** At least one exercise: an empty session has no storable row. */
     exercises: z.array(PlannedExerciseInputSchema).min(1).max(60),
+    /**
+     * W3-09a (A-1), appended: ISO weekday of the new session, 1 = Monday.
+     * Planner v2 only; route v1 refuses it.
+     */
+    preferred_weekday: z.number().int().min(1).max(7).optional(),
   }),
   z.strictObject({
     type: z.literal("rename_session"),
@@ -630,6 +635,11 @@ export const PlanEditSchema = z.discriminatedUnion("type", [
     type: z.literal("duplicate_session"),
     session_id: id,
     session_name: name.optional(),
+    /**
+     * W3-09a (A-1), appended: ISO weekday of the copy, 1 = Monday (the copy
+     * never takes its original's day). Planner v2 only; route v1 refuses it.
+     */
+    preferred_weekday: z.number().int().min(1).max(7).optional(),
   }),
   z.strictObject({ type: z.literal("remove_session"), session_id: id }),
   z.strictObject({

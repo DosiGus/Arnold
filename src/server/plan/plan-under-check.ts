@@ -25,6 +25,7 @@ import type {
   Override,
   PlannerExercise,
   PlannerProfile,
+  PlannerState,
   PlanUnderCheck,
   StoredScaffold,
 } from "../../analytics/planner/types.js";
@@ -68,12 +69,14 @@ function isZone(value: string | null | undefined): value is string {
 /**
  * The dataset's time zone for "today" of the check (Handbuch 4.6). The
  * dataset has no zone of its own (`config` carries none), so it is the zone
- * of the newest workout (`workout_date_local` first); without any workout
- * the zone the caller stated, and only then UTC.
+ * of the newest workout (`workout_date_local` first), else of the newest
+ * adjustment for a while, and only then UTC. B-13 (W3-09a): a zone the
+ * caller states does not count, so writing, reading, validating and
+ * activating see the same "today" for the same data (one zone, all paths).
  */
 export function checkTimezone(
-  dataset: Pick<ArnoldDataset, "workouts">,
-  stated?: string,
+  dataset: Pick<ArnoldDataset, "workouts"> &
+    Partial<Pick<ArnoldDataset, "planAdjustments">>,
 ): string {
   const newest = [...dataset.workouts]
     .filter((w) => isZone(w.timezone))
@@ -83,7 +86,52 @@ export function checkTimezone(
         (b.started_at_utc ?? "").localeCompare(a.started_at_utc ?? ""),
     )[0];
   if (newest) return newest.timezone;
-  return isZone(stated) ? stated : "UTC";
+  const adjustment = [...(dataset.planAdjustments ?? [])]
+    .filter((a) => isZone(a.timezone))
+    .sort((a, b) => b.created_at_utc.localeCompare(a.created_at_utc))[0];
+  return adjustment ? adjustment.timezone : "UTC";
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const dayNo = (date: string) =>
+  Math.round(Date.parse(`${date}T00:00:00Z`) / DAY_MS);
+
+/**
+ * The week a draft is checked against (B-12, W3-09a): the whole week of
+ * its start, not the rest of it from today. A draft is not in force yet, so
+ * none of its days lie behind it; checked from today on, the days already
+ * passed fell out of the count, and the same draft had other findings on a
+ * Monday than on a Friday (a hard lock turned overridable). The locks stay
+ * what the account's state says (pause, re-entry, race, run block, first
+ * weeks): only "today" moves to the Monday of the week, the plan starts on
+ * that Monday, nothing of it is completed, and race days count from that
+ * Monday, so a race earlier this week is still a race of this week. Gaps
+ * since the last training stay as of today (they say how long the pause
+ * is). Pure. An active version keeps the state of the current week.
+ */
+export function draftWeekState(state: PlannerState): PlannerState {
+  const shift = dayNo(state.today_local) - dayNo(state.week_start_local);
+  let days_to_race = state.days_to_race;
+  let days_since_race = state.days_since_race;
+  let last_race_distance = state.last_race_distance;
+  if (days_to_race !== null) days_to_race += shift;
+  else if (days_since_race !== null) {
+    const fromMonday = days_since_race - shift;
+    if (fromMonday <= 0) {
+      days_to_race = -fromMonday;
+      days_since_race = null;
+      last_race_distance = null;
+    } else days_since_race = fromMonday;
+  }
+  return {
+    ...state,
+    today_local: state.week_start_local,
+    plan_start_date: state.week_start_local,
+    completed: { strength: 0, runs: 0, mobility: 0 },
+    days_to_race,
+    days_since_race,
+    last_race_distance,
+  };
 }
 
 /** Postgres `jsonb` key order: shorter keys first, then by bytes. */

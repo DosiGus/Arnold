@@ -105,7 +105,8 @@ export interface BuiltPlan {
   /**
    * OR-59 Nr. 1: places where the picked exercise is measured differently
    * from the place (seconds against repetitions) or the pick states the
-   * other measure. The exercise's measure wins; the place is reported.
+   * other measure. The exercise's measure wins where it has a target, else
+   * the place's (B-03); the place is reported either way.
    */
   measure_mismatch_slot_ids: string[];
 }
@@ -129,6 +130,49 @@ const MOBILITY_NAME: Record<MobilitySlot["kind"], string> = {
   warmup: "Mobility zum Aufwärmen",
 };
 
+const WEEKDAY_NAME = [
+  "Montag",
+  "Dienstag",
+  "Mittwoch",
+  "Donnerstag",
+  "Freitag",
+  "Samstag",
+  "Sonntag",
+] as const;
+
+/** Names compared the way the plan edits compare them (C1 8 Nr. 13). */
+const nameKey = (value: string) =>
+  value
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]/gu, "");
+
+/**
+ * B-01 (W3-09a): strength, run and cardio units share one name space, and
+ * the server numbers no names in route v2. A name that more than one unit
+ * would carry gets the unit's weekday ("Drücken (Montag)", "Lockerer Lauf
+ * (Samstag)"), never a number or letter. A unit without a weekday keeps its
+ * name; a pair left equal is refused by `createFromScaffold` (fail closed).
+ * Names the planner already made unique stay as they are.
+ */
+function distinctNames(
+  units: Array<{ session_name: string; preferred_weekday: IsoWeekday | null }>,
+): void {
+  const count = new Map<string, number>();
+  for (const u of units)
+    count.set(
+      nameKey(u.session_name),
+      (count.get(nameKey(u.session_name)) ?? 0) + 1,
+    );
+  for (const u of units)
+    if (
+      (count.get(nameKey(u.session_name)) ?? 0) > 1 &&
+      u.preferred_weekday !== null
+    )
+      u.session_name = `${u.session_name} (${WEEKDAY_NAME[u.preferred_weekday - 1]})`;
+}
+
 type DaySlot = NonNullable<
   PlannedScaffold["standard_week"]["days"][number]["strength"]
 >["slots"][number];
@@ -140,6 +184,13 @@ type Measure = "reps" | "seconds";
  * week's. Seconds or repetitions follow the measure of the picked exercise
  * (OR-59 Nr. 1); only an exercise the catalog does not know follows the
  * place. A hold exercise without seconds anywhere takes its own hold time.
+ *
+ * B-03 (W3-09a, OR-73): the measure of the place wins where the exercise's
+ * own measure has no target: an exercise counted in repetitions on a hold
+ * place, picked without repetitions, keeps the place's seconds (the place
+ * has no repetitions to give). So a position never ends up without any
+ * target; the mismatch stays reported (`measure_mismatch_slot_ids`) and
+ * the check judges the exercise by its own measure.
  */
 function targetsOf(
   slot: SessionSlot,
@@ -149,10 +200,14 @@ function targetsOf(
   holdS: number | null,
 ): Omit<BuiltExercise, "exercise_id" | "exercise_order" | "slot_id"> {
   const placeSeconds = week?.target_seconds ?? slot.target_seconds ?? null;
+  const repsKnown =
+    (pick?.rep_min ?? slot.reps_min) !== null ||
+    (pick?.rep_max ?? slot.reps_max) !== null;
   const hold =
     measure === null
       ? (pick?.target_seconds ?? placeSeconds) !== null
-      : measure === "seconds";
+      : measure === "seconds" ||
+        (!repsKnown && (pick?.target_seconds ?? placeSeconds) !== null);
   const seconds = hold ? (pick?.target_seconds ?? placeSeconds ?? holdS) : null;
   return {
     target_sets: pick?.target_sets ?? week?.sets_target ?? slot.sets_target,
@@ -364,6 +419,8 @@ export function buildPlanFromPicks(
       require_runner_type_7: m.require_runner_type_7,
     };
   });
+
+  distinctNames([...strength, ...runs, ...cardio]);
 
   return {
     strength,

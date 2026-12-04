@@ -550,11 +550,19 @@ describe.each(PLANNER_MODES)(
         );
       const before = count(await h.dataset()).length;
       expect(before).toBeGreaterThan(0);
+      // Route v2: the copy of a planned draft needs its own day (A-1).
+      const taken = new Set([
+        ...version.sessions.map((s) => s.preferred_weekday),
+        ...(version.run_sessions ?? []).map((s) => s.preferred_weekday),
+        ...(version.cardio_sessions ?? []).map((s) => s.preferred_weekday),
+      ]);
+      const free = [1, 2, 3, 4, 5, 6, 7].find((d) => !taken.has(d))!;
       const r = await edit(h, version, [
         {
           type: "duplicate_session",
           session_id: session.session_id,
           session_name: "Kopie der Einheit",
+          ...(planner === "v2" ? { preferred_weekday: free } : {}),
         },
       ]);
       expect(r.error, JSON.stringify(r.error)).toBeNull();
