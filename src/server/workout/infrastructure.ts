@@ -360,6 +360,10 @@ export const AuditEventSchema = z.object({
     "PLAN_EXERCISE_ADDED",
     "PLAN_EXERCISE_REPLACED",
     "PLAN_EXERCISE_REMOVED",
+    // Exceptions to a plan rule (W3-07b, D-006): code and place only, never
+    // the user's words (I-11).
+    "PLAN_OVERRIDE_RECORDED",
+    "PLAN_OVERRIDE_REMOVED",
     // UX-008 adjustment for a while: kind, days and status only.
     "PLAN_ADJUSTMENT_CREATED",
     "PLAN_ADJUSTMENT_CONFIRMED",

@@ -381,6 +381,104 @@ describe("derived values (computed once, handed to every rule)", () => {
   });
 });
 
+describe("derived values count the checked week (W3-01c)", () => {
+  /** The standard state of the template, with today moved forward (partial week). */
+  const partialState = (today: string) => ({
+    ...standardStateFor(SCAFFOLD.template, MON),
+    today_local: today,
+  });
+  const first = PLAN.sessions.find(
+    (s) => s.weekday !== null && s.weekday <= 6 && s.items.length > 0,
+  );
+  const day = first?.weekday as IsoWeekday;
+  const sum = (sets: RuleInput["weekly_sets"]) =>
+    Object.values(sets).reduce<number>((a, v) => a + (v ?? 0), 0);
+
+  test("a skipped day of a partial week counts no sets; a moved session counts as stored", () => {
+    expect(first).toBeDefined();
+    const state = partialState(addDays(MON, day));
+    const week = planWeek(SCAFFOLD.template, state, SCAFFOLD.profile);
+    expect(week.days[day - 1]?.skipped).toBe(true);
+    const standard = deriveRuleInput(PLAN, SCAFFOLD, PROFILE, ctx());
+    const partial = deriveRuleInput(
+      PLAN,
+      SCAFFOLD,
+      PROFILE,
+      ctx({ week_state: state }),
+    );
+    expect(partial.leg_load_by_weekday[day]?.level).toBe("none");
+    expect(sum(partial.weekly_sets)).toBeLessThan(sum(standard.weekly_sets));
+    // The user moved the session to Sunday: it counts with its stored sets.
+    const moved = structuredClone(PLAN);
+    const session = moved.sessions.find(
+      (s) => s.session_id === first?.session_id,
+    ) as PlanUnderCheck["sessions"][number];
+    session.weekday = 7;
+    const movedInput = deriveRuleInput(
+      moved,
+      SCAFFOLD,
+      PROFILE,
+      ctx({ week_state: state }),
+    );
+    expect(movedInput.leg_load_by_weekday[7]).toEqual(
+      standard.leg_load_by_weekday[day],
+    );
+  });
+
+  test("a changed or duplicated position keeps its stored sets", () => {
+    const state = partialState(addDays(MON, day));
+    const items = (first as PlanUnderCheck["sessions"][number]).items;
+    const target =
+      items[0] as PlanUnderCheck["sessions"][number]["items"][number];
+    const setsOf = (p: PlanUnderCheck) =>
+      sum(
+        deriveRuleInput(p, SCAFFOLD, PROFILE, ctx({ week_state: state }))
+          .weekly_sets,
+      );
+    const base = setsOf(PLAN);
+    // Changed: one set more than created, counted as stored (not 0).
+    const changed = structuredClone(PLAN);
+    const item = changed.sessions
+      .find((s) => s.session_id === first?.session_id)
+      ?.items.find((i) => i.plan_item_id === target.plan_item_id);
+    (item as typeof target).sets = (target.sets as number) + 1;
+    expect(setsOf(changed)).toBeGreaterThan(base);
+    // A duplicate of the slot's position (same slot_id) counts as stored.
+    const duplicated = structuredClone(PLAN);
+    const session = duplicated.sessions.find(
+      (s) => s.session_id === first?.session_id,
+    ) as PlanUnderCheck["sessions"][number];
+    session.items.push({
+      ...structuredClone(target),
+      plan_item_id: "dup-1",
+      exercise_order: 99,
+    });
+    expect(setsOf(duplicated)).toBeGreaterThan(base);
+  });
+
+  test("hard units count the heavy days of the week, not the stored ones", () => {
+    const profile = p0({ strength_last_training: "gt12m", days_per_week: 6 });
+    const sc = scaffoldOf(profile);
+    const state = {
+      ...standardStateFor(sc.template, MON),
+      plan_start_date: MON,
+      today_local: MON,
+      run_block_start_date: null,
+    };
+    const week = planWeek(sc.template, state, profile);
+    expect(week.modifiers).toContain("reentry_strength");
+    const own = planOf(sc);
+    const input = deriveRuleInput(own, sc, profile, ctx({ week_state: state }));
+    const standard = deriveRuleInput(own, sc, profile, ctx());
+    expect(input.hard_units).toBeLessThan(standard.hard_units);
+    expect(input.hard_units).toBe(
+      Object.values(input.leg_load_by_weekday).filter(
+        (l) => l.level === "heavy",
+      ).length,
+    );
+  });
+});
+
 describe("slot matching (AB-61)", () => {
   test("stored slot ids are kept", () => {
     const matches = matchSlots(PLAN, SCAFFOLD);

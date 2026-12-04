@@ -9,8 +9,12 @@
  *    (`RuleInput`): the week `planWeek(template, week_state ??
  *    standardStateFor(template, standard_week.week_start_local),
  *    scaffold.profile)`, slot matches, leg load per weekday, weekly sets,
- *    minutes per session and hard units. A `PlannerInputError` of the
- *    planner is never swallowed (the server maps it to `PLANNER_FAILED`).
+ *    minutes per session and hard units. Leg load, weekly sets and hard
+ *    units count the checked week (W3-01c, OR-62 F1): positions, runs and
+ *    cardio left as created count with the week's values
+ *    (`weekValuesOf`, `effectiveRuns`, `effectiveCardio`), own changes as
+ *    stored. A `PlannerInputError` of the planner is never swallowed (the
+ *    server maps it to `PLANNER_FAILED`).
  * 3. The six rule files run; class, rule id, status and source come from the
  *    register. With `profile = null` the four profile rules fall away.
  * 4. Every code + scope appears at most once per result (OR-55 F1); hints in
@@ -25,7 +29,6 @@
  */
 import { WARMUP_BASE_MIN } from "../planner/constants.js";
 import { legLoadOfDay } from "../planner/leg-load.js";
-import { countsAsHard } from "../planner/run-classes.js";
 import { estimateSessionTime } from "../planner/session-time.js";
 import { fractionalSets } from "../planner/set-count.js";
 import type {
@@ -50,7 +53,6 @@ import type {
   WeekScaffold,
 } from "../planner/types.js";
 import { planWeek, standardStateFor } from "../planner/week.js";
-import { RUN_TYPES, type RunType } from "../../shared/run-contract.js";
 import {
   ANALYSIS_HINTS_MAX,
   PROFILE_RULE_CODES,
@@ -63,8 +65,13 @@ import { RUN_RULES } from "./rules-run.js";
 import { SPACING_RULES } from "./rules-spacing.js";
 import { STRENGTH_RULES } from "./rules-strength.js";
 import { TIME_RULES } from "./rules-time.js";
-import { VOLUME_RULES } from "./rules-volume.js";
-import { WEEK_RULES } from "./rules-week.js";
+import { VOLUME_RULES, weekValuesOf } from "./rules-volume.js";
+import {
+  WEEK_RULES,
+  effectiveCardio,
+  effectiveRuns,
+  isHardRun,
+} from "./rules-week.js";
 
 /** The six rule files in a fixed order. */
 export const PLAN_RULE_SET: readonly PlanRule[] = [
@@ -75,9 +82,6 @@ export const PLAN_RULE_SET: readonly PlanRule[] = [
   ...TIME_RULES,
   ...RUN_RULES,
 ];
-
-const isKnownRunType = (value: string): value is RunType =>
-  (RUN_TYPES as readonly string[]).includes(value);
 
 /** Codes no rule may claim: evaluate writes `override_unused` itself. */
 const EVALUATE_OWNED: readonly PlanRuleCode[] = ["override_unused"];
@@ -127,15 +131,6 @@ const UNKNOWN_TRAITS: ExerciseTraits = {
   long_setup: false,
   derived: true,
 };
-
-const countedOf = (item: Item): CountedItem => ({
-  exercise_id: item.exercise_id,
-  sets: item.sets,
-  target_rir: item.target_rir,
-  reps_max: item.reps_max,
-  target_seconds: item.target_seconds,
-  warmup_drill: false,
-});
 
 /** Lookups by exercise id; an unknown exercise has no muscles (→ unknown). */
 function lookups(plan: PlanUnderCheck) {
@@ -260,6 +255,20 @@ export function deriveRuleInput(
 ): RuleInput {
   const week = weekOf(scaffold, context);
   const { traits, muscles } = lookups(plan);
+  // Positions, runs and cardio as the checked week has them (W3-01c,
+  // OR-62 F1): leg load, weekly sets and hard units count the week.
+  const weekValues = weekValuesOf({ plan, scaffold, week });
+  const countedOf = (item: Item): CountedItem => {
+    const values = weekValues.get(item.plan_item_id);
+    return {
+      exercise_id: item.exercise_id,
+      sets: values?.sets ?? item.sets,
+      target_rir: values === undefined ? item.target_rir : values.target_rir,
+      reps_max: item.reps_max,
+      target_seconds: item.target_seconds,
+      warmup_drill: false,
+    };
+  };
   const loadOf = (sessions: readonly Session[]): LegLoad =>
     legLoadOfDay(
       sessions.flatMap((s) => s.items.map(countedOf)),
@@ -288,8 +297,8 @@ export function deriveRuleInput(
       legSplit,
     );
 
-  // Hard units without races (G-13): hard runs, hard cardio, heavy leg days;
-  // a heavy session without a weekday counts on its own.
+  // Hard units without races (G-13): hard runs, hard cardio, heavy leg days
+  // of the checked week; a heavy session without a weekday counts on its own.
   const heavyDays = Object.values(leg_load_by_weekday).filter(
     (load) => load.level === "heavy",
   ).length;
@@ -297,17 +306,10 @@ export function deriveRuleInput(
     (s) => s.weekday === null && loadOf([s]).level === "heavy",
   ).length;
   const hard_units =
-    plan.runs.filter((r) =>
-      isKnownRunType(r.run_type)
-        ? countsAsHard({
-            run_type: r.run_type,
-            is_race: r.is_race,
-            minutes: r.minutes,
-          })
-        : // An unknown run type is not easy by default (OR-58 Nr. 3); a race stays a race.
-          r.is_race !== true,
+    effectiveRuns({ plan, scaffold, week }).filter(isHardRun).length +
+    effectiveCardio({ plan, scaffold, week }).filter(
+      (c) => c.intensity === "hard",
     ).length +
-    plan.cardio.filter((c) => c.intensity === "hard").length +
     heavyDays +
     heavyLoose;
 

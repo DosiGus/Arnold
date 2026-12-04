@@ -293,6 +293,19 @@ export function projectVersion(
     ...(mobilitySessions.length ? { mobility_sessions: mobilitySessions } : {}),
     // Own cardio sessions (AB-60) only where the version has some.
     ...(cardioSessions.length ? { cardio_sessions: cardioSessions } : {}),
+    // Recorded exceptions with the user's words and the server's drawback, as
+    // the plan card shows them (D-006, Handbuch 4.14); only where some exist.
+    ...(plan.overrides?.length
+      ? {
+          overrides: plan.overrides.map((o) => ({
+            code: o.code,
+            scope: { ...o.scope },
+            user_wording: o.user_wording,
+            drawback_de: o.drawback_de,
+            created_at: o.created_at,
+          })),
+        }
+      : {}),
     ...(plan.explanation ? { explanation: plan.explanation } : {}),
     session_count: sessions.filter((s) =>
       s.exercises.some((e) => e.status === "active"),
