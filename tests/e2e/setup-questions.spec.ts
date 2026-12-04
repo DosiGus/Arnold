@@ -17,31 +17,48 @@ const SHOTS = resolve("test-results/setup-questions");
 mkdirSync(SHOTS, { recursive: true });
 
 let server: ChildProcess;
+let serverV2: ChildProcess;
 let first = 0;
+let firstV2 = 0;
 test.beforeAll(async ({}, info) => {
   first = info.project.name === "webkit" ? 8874 : 8870;
-  server = spawn(
-    process.execPath,
-    ["--import", "tsx", "tests/fixtures/skybridge-server.ts"],
-    { env: { ...process.env, SKYBRIDGE_PORT: String(first) }, stdio: "ignore" },
-  );
+  // The new planning way has its own pair (8940/8944), same layout.
+  firstV2 = info.project.name === "webkit" ? 8944 : 8940;
+  const start = (port: number, planner: "v1" | "v2") =>
+    spawn(
+      process.execPath,
+      ["--import", "tsx", "tests/fixtures/skybridge-server.ts"],
+      {
+        env: {
+          ...process.env,
+          SKYBRIDGE_PORT: String(port),
+          SKYBRIDGE_PLANNER: planner,
+        },
+        stdio: "ignore",
+      },
+    );
+  server = start(first, "v1");
+  serverV2 = start(firstV2, "v2");
   await expect
     .poll(
       async () =>
         Promise.all(
-          [1, 3].map((n) =>
-            fetch(`http://127.0.0.1:${first + n}/health`).then(
-              (r) => r.ok,
-              () => false,
+          [first, firstV2].flatMap((base) =>
+            [1, 3].map((n) =>
+              fetch(`http://127.0.0.1:${base + n}/health`).then(
+                (r) => r.ok,
+                () => false,
+              ),
             ),
           ),
         ),
-      { timeout: 20_000 },
+      { timeout: 30_000 },
     )
-    .toEqual([true, true]);
+    .toEqual([true, true, true, true]);
 });
 test.afterAll(() => {
   server?.kill();
+  serverV2?.kill();
 });
 
 async function audit(page: Page, app: FrameLocator, name: string) {
@@ -113,6 +130,8 @@ for (const [theme, account] of [
     const create = button("Trainingsplan erstellen");
 
     await app.getByRole("button", { name: /Plan mit Arnold/ }).click();
+    // The old planning way asks nothing new: no health notice here.
+    await expect(app.getByText("Bevor wir anfangen")).toHaveCount(0);
 
     // Running alone first: it asks how often.
     await app.getByRole("checkbox", { name: "Laufen", exact: true }).check();
@@ -176,6 +195,12 @@ for (const [theme, account] of [
       await expect(day(d)).toHaveAttribute("aria-pressed", "true");
     await button("Weiter").click();
     await arrived("Minuten pro Training");
+    // Unchanged on the old route: 45 and 75 belong to the new one.
+    await expect(
+      app
+        .getByRole("radiogroup", { name: "Minuten pro Training" })
+        .getByRole("radio"),
+    ).toHaveText(["30", "60", "90", "120"]);
     await radio("60");
     await arrived("Wo trainierst du?");
     await button("Studio").click();
@@ -335,5 +360,142 @@ for (const [theme, account] of [
     await expect(
       app.getByRole("heading", { name: "Deine Angaben werden ausgewertet …" }),
     ).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+
+for (const [theme, account] of [
+  ["light", 1],
+  ["dark", 3],
+] as const)
+  test(`planner v2 asks the new questions (${theme})`, async ({ page }) => {
+    test.setTimeout(150_000);
+    await page.emulateMedia({ colorScheme: theme });
+    const { app, errors } = await open(
+      page,
+      `http://127.0.0.1:${firstV2 + account}`,
+      `?tool=show_arnold_onboarding&theme=${theme}`,
+    );
+    await expect(app.locator("html")).toHaveAttribute("data-theme", theme);
+    await app.locator("body").evaluate((body, dark) => {
+      body.style.background = dark ? "#212121" : "#ffffff";
+    }, theme === "dark");
+
+    const question = (name: string) =>
+      app.getByRole("heading", { level: 4, name, exact: true });
+    const arrived = async (name: string) => {
+      await expect(question(name)).toBeFocused();
+      await expect(app.getByRole("heading", { level: 4 })).toHaveCount(1);
+    };
+    const radio = (name: string) =>
+      app.getByRole("radio", { name, exact: true }).click();
+    const button = (name: string) =>
+      app.getByRole("button", { name, exact: true });
+    const create = button("Trainingsplan erstellen");
+    const skip = () => button("Überspringen").click();
+
+    await app.getByRole("button", { name: /Plan mit Arnold/ }).click();
+
+    // The health notice comes first and is required.
+    await expect(app.getByText("Bevor wir anfangen")).toBeVisible();
+    await expect(app.getByText("Pflicht", { exact: true })).toBeVisible();
+    const read = app.getByRole("checkbox", { name: "Ich habe das gelesen" });
+    const adult = app.getByRole("checkbox", {
+      name: "Ich bin mindestens 18 Jahre alt",
+    });
+    await read.check();
+    await expect(
+      app.getByText("Arnold erstellt Pläne erst ab 18."),
+    ).toBeVisible();
+    await audit(page, app, `v2-hinweis-unter-18-${theme}`);
+    await adult.check();
+    await expect(
+      app.getByText("Arnold erstellt Pläne erst ab 18."),
+    ).toHaveCount(0);
+    await expect(app.getByRole("img", { name: "bestätigt" })).toBeVisible();
+    await expect(read).toBeDisabled();
+    await expect(create).toBeDisabled();
+    await audit(page, app, `v2-hinweis-${theme}`);
+
+    // Strength: the new questions in their place.
+    await app
+      .getByRole("checkbox", { name: "Krafttraining", exact: true })
+      .check();
+    await button("Abnehmen").click();
+    await button("Weiter").click();
+    await arrived("Trainiert in den letzten 3 Monaten");
+    await radio("Unregelmäßig");
+    await arrived("Erfahrung insgesamt");
+    await radio("1 bis 3 Jahre");
+    await arrived("Letzte längere Pause");
+    await radio("Keine");
+    await arrived("Wechseln deine Trainingstage jede Woche?");
+    await expect(app.getByText("Freiwillig").first()).toBeVisible();
+    await audit(page, app, `v2-wechselnde-tage-${theme}`);
+    await radio("Nein, meist gleich");
+    await arrived("Trainingstage pro Woche");
+    await button("Weiter").click();
+    await arrived("Minuten pro Training");
+    await expect(
+      app
+        .getByRole("radiogroup", { name: "Minuten pro Training" })
+        .getByRole("radio"),
+    ).toHaveText(["30", "45", "60", "75", "90", "120"]);
+    await radio("75");
+    await arrived("Wo trainierst du?");
+    await button("Studio").click();
+    await button("Zuhause").click();
+    await button("Weiter").click();
+
+    await arrived("Wo trainierst du an welchem Tag?");
+    const day = (name: string) => app.getByRole("radiogroup", { name });
+    await day("Montag").getByRole("radio", { name: "Studio" }).click();
+    await day("Mittwoch").getByRole("radio", { name: "Zuhause" }).click();
+    await audit(page, app, `v2-ort-je-tag-${theme}`);
+    await button("Weiter").click();
+
+    await arrived("Wie viele Minuten Ausdauer machst du pro Woche?");
+    await audit(page, app, `v2-ausdauer-${theme}`);
+    await radio("60");
+    await arrived("Wie sieht dein Alltag aus?");
+    await skip();
+    await arrived("Gibt es Bereiche, die du schonen willst?");
+    await button("Sprunggelenk").click();
+    await expect(button("Sprunggelenk")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await audit(page, app, `v2-schonen-${theme}`);
+    await button("Weiter").click();
+    await arrived("Aktuelle Leistung");
+    await skip();
+    await arrived("Gibt es Übungen, die du magst oder meidest?");
+    await skip();
+    // Strength alone has everything the server asks for.
+    await expect(create).toBeEnabled();
+
+    // Running: the weekdays give the placement; the long run is voluntary.
+    await app.getByRole("checkbox", { name: "Laufen", exact: true }).check();
+    await button("Fit bleiben").click();
+    await button("Weiter").click();
+    await arrived("Läufe in den letzten 3 Monaten");
+    await radio("Mehr als 10");
+    await arrived("Erfahrung insgesamt");
+    await radio("1 bis 3 Jahre");
+    await arrived("An welchen Tagen möchtest du laufen?");
+    await button("Weiter").click();
+    await arrived("Wie lang darf dein langer Lauf höchstens sein?");
+    const firm = app.getByRole("checkbox", { name: "Diese Grenze ist fest" });
+    await expect(firm).toBeDisabled();
+    await radio("90");
+    await expect(firm).toBeEnabled();
+    await firm.check();
+    await audit(page, app, `v2-langer-lauf-${theme}`);
+    await button("Weiter").click();
+    await arrived("Aktuelle Leistung");
+    await skip();
+
+    // Every required answer is there, the derived placement included.
+    await expect(create).toBeEnabled();
+    await audit(page, app, `v2-fertig-${theme}`);
     expect(errors).toEqual([]);
   });

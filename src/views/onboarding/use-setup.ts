@@ -74,6 +74,8 @@ const areaTaps = (taps: Partial<Profile>): Partial<Profile> =>
 export function useSetup(
   initial: OnboardingState,
   sendFollowUp: (sentence: string) => unknown,
+  /** `planner_route` of the opening result; absent (old server) means v1. */
+  route: "v1" | "v2" = "v1",
 ) {
   const [state, setState] = useState(initial);
   const confirmed = useRef(initial);
@@ -243,16 +245,20 @@ export function useSetup(
   }, [waiting, another, read, accept]);
 
   const view = useMemo(() => {
-    const v = cardViewOf(state, wearable, localToday());
+    const v = cardViewOf(state, wearable, localToday(), route);
     // Taps not stored yet are shown at once; the server's answer replaces them.
     const profile = Object.keys(local).length
-      ? { ...cardProfileOf(state.session.profile), ...local }
+      ? {
+          ...cardProfileOf(state.session.profile),
+          ...(route === "v2" ? { v2: true } : {}),
+          ...local,
+        }
       : v.profile;
     return askForArea({
       ...v,
       profile: runDays ? { ...profile, runDays } : profile,
     });
-  }, [state, wearable, local, runDays]);
+  }, [state, wearable, local, runDays, route]);
 
   return {
     watch,
