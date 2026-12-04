@@ -62,14 +62,19 @@ import { activePlan, projectVersion } from "./domain.js";
 import { PlanError } from "./errors.js";
 import {
   adjustedSessions,
+  adjustedSessionsV2,
   adjustmentPeriod,
   appliesAt,
   overlapping,
   runningAdjustment,
+  sessionMinutesV2,
   sessionsOfVersion,
   type AdjustedSession,
+  type ShortenedSession,
   LIGHTER_EXTRA_RIR,
 } from "./adjustment-rules.js";
+import { catalogForPlanner } from "./planner-profile.js";
+import { PLANNER_FAILED_MESSAGE } from "./errors.js";
 import { DEFAULT_TARGET_RIR } from "../../analytics/progression.js";
 import { POSITION_FIELDS } from "../../shared/plan-item-fields.js";
 import type { TrainingPlanService } from "./service.js";
@@ -134,8 +139,15 @@ export function adjustmentView(
   adjustment: ArnoldPlanAdjustment,
   now: Date,
   capped = false,
+  planner: PlannerRoute = "v1",
+  shortened: readonly ShortenedSession[] = [],
 ): PlanAdjustmentView {
   const exercises = new Map(dataset.exercises.map((e) => [e.exercise_id, e]));
+  // Route v2 reads the minutes from the one time model; v1 keeps its own.
+  const catalog =
+    planner === "v2"
+      ? new Map(catalogForPlanner(dataset).map((e) => [e.exercise_id, e]))
+      : null;
   const temp = dataset.plans.find(
     (p) => p.plan_version_id === adjustment.plan_version_id,
   )!;
@@ -168,12 +180,19 @@ export function adjustmentView(
     sessions: sessions.map((session) => ({
       session_id: session.session_id,
       session_name: session.session_name,
-      minutes: estimateSessionMinutes(
-        session.items.map((i) => ({
-          sets: i.target_sets,
-          rest_seconds: i.rest_seconds,
-        })),
-      ),
+      minutes: catalog
+        ? sessionMinutesV2(
+            session.items,
+            catalog,
+            adjustment.minutes_per_session ??
+              (adjustment.kind === "month" ? 30 : null),
+          )
+        : estimateSessionMinutes(
+            session.items.map((i) => ({
+              sets: i.target_sets,
+              rest_seconds: i.rest_seconds,
+            })),
+          ),
       exercises: session.items.map((item) => ({
         exercise_id: item.exercise_id,
         exercise_name:
@@ -198,6 +217,16 @@ export function adjustmentView(
     ),
     capped,
     running: appliesAt(adjustment, now),
+    ...(shortened.length
+      ? {
+          shortened: shortened.map(({ session_id, result }) => ({
+            session_id,
+            dropped: [...result.dropped],
+            steps: result.steps.map((s) => s.step),
+            fits: result.fits,
+          })),
+        }
+      : {}),
   };
 }
 
@@ -244,14 +273,16 @@ export class PlanAdjustmentService {
       throw fail("ADJUSTMENT_NOT_FOUND", "Diese Anpassung gibt es nicht.");
     const running = runningAdjustment(dataset, now);
     return PlanAdjustmentListSchema.parse({
-      running: running ? adjustmentView(dataset, running, now) : null,
+      running: running
+        ? adjustmentView(dataset, running, now, false, this.planner)
+        : null,
       adjustments: open
         .sort(
           (a, b) =>
             (a.start_date_local < b.start_date_local ? -1 : 1) ||
             (a.created_at_utc < b.created_at_utc ? 1 : -1),
         )
-        .map((a) => adjustmentView(dataset, a, now)),
+        .map((a) => adjustmentView(dataset, a, now, false, this.planner)),
       can_write: canWrite,
       max_days: PLAN_ADJUSTMENT_MAX_DAYS,
     });
@@ -414,21 +445,79 @@ export class PlanAdjustmentService {
           "Heute wurde schon trainiert. Es gibt heute nichts mehr zu kürzen.",
         );
     }
-    const sessions = adjustedSessions(
-      sessionsOfVersion(dataset.planItems, base.plan_version_id),
-      exercises,
-      {
-        kind: input.kind,
-        minutes_per_session: input.minutes_per_session ?? null,
-        sessions_per_week: input.sessions_per_week ?? null,
-        replacements: input.replacements ?? [],
-        remove_exercise_ids: input.remove_exercise_ids ?? [],
-        lighter: input.lighter === true,
-      },
+    if (input.session_id !== undefined) {
+      if (this.planner !== "v2")
+        throw fail(
+          "VALIDATION_ERROR",
+          "Eine bestimmte Einheit zu kürzen (session_id) geht nur mit dem neuen Planer. Ohne session_id wird die fällige Einheit gekürzt.",
+        );
+      if (input.kind !== "today")
+        throw fail(
+          "VALIDATION_ERROR",
+          "session_id gilt nur bei kind today: diese Einheit statt der fälligen kürzen.",
+        );
+    }
+    const request = {
+      kind: input.kind,
+      minutes_per_session: input.minutes_per_session ?? null,
+      sessions_per_week: input.sessions_per_week ?? null,
+      replacements: input.replacements ?? [],
+      remove_exercise_ids: input.remove_exercise_ids ?? [],
+      lighter: input.lighter === true,
+    };
+    const baseSessions = sessionsOfVersion(
+      dataset.planItems,
+      base.plan_version_id,
+    );
+    const dueId =
       next && next.plan_version_id === base.plan_version_id
         ? next.session_id
-        : null,
-    );
+        : null;
+    let sessions: ReturnType<typeof adjustedSessions>;
+    let shortened: ShortenedSession[] = [];
+    if (this.planner === "v2") {
+      let outcome: ReturnType<typeof adjustedSessionsV2>;
+      try {
+        // Route v2: `shorten` (W6-01) is the only shortening. A failure is
+        // not answered by route v1 (Handbuch 3.5).
+        outcome = adjustedSessionsV2(
+          baseSessions,
+          exercises,
+          request,
+          dueId,
+          {
+            goal: base.goal_key ?? null,
+            scaffold:
+              base.week_scaffold?.kind === "planned"
+                ? base.week_scaffold
+                : null,
+            catalog: new Map(
+              catalogForPlanner(dataset).map((e) => [e.exercise_id, e]),
+            ),
+          },
+          input.session_id ?? null,
+        );
+      } catch {
+        throw fail("VALIDATION_ERROR", PLANNER_FAILED_MESSAGE);
+      }
+      if (outcome === "TOO_SHORT_FOR_STRENGTH")
+        throw fail(
+          "TOO_SHORT_FOR_STRENGTH",
+          "Unter 15 Minuten gibt es keine Krafteinheit. Arnold kann stattdessen Mobility oder einen lockeren Lauf anbieten oder die Einheit verschieben. Es wurde nichts angelegt.",
+        );
+      if (outcome === "NOT_SHORTENABLE")
+        throw fail(
+          "VALIDATION_ERROR",
+          `Arnold kann diese Einheit nicht sicher auf ${input.minutes_per_session ?? 30} Minuten kürzen, weil Sätze oder Übungsangaben fehlen. Es wurde nichts angelegt. Die Angaben im Plan ergänzen oder eine längere Zeit wählen.`,
+        );
+      if (outcome === "SESSION_NOT_FOUND")
+        throw fail(
+          "VALIDATION_ERROR",
+          "Diese Einheit gibt es im aktiven Plan nicht (session_id).",
+        );
+      if (typeof outcome === "string") sessions = outcome;
+      else ({ sessions, shortened } = outcome);
+    } else sessions = adjustedSessions(baseSessions, exercises, request, dueId);
     if (sessions === "NO_SESSION_TODAY")
       throw fail(
         "NO_SESSION_TODAY",
@@ -515,7 +604,14 @@ export class PlanAdjustmentService {
     return {
       changes,
       result: {
-        plan_adjustment: adjustmentView(next_dataset, adjustment, now, capped),
+        plan_adjustment: adjustmentView(
+          next_dataset,
+          adjustment,
+          now,
+          capped,
+          this.planner,
+          shortened,
+        ),
       },
       audit: [
         this.event(
@@ -604,7 +700,15 @@ export class PlanAdjustmentService {
       changes: [
         { table: "planAdjustments", before, after } satisfies EntityChange,
       ],
-      result: { plan_adjustment: adjustmentView(next_dataset, after, now) },
+      result: {
+        plan_adjustment: adjustmentView(
+          next_dataset,
+          after,
+          now,
+          false,
+          this.planner,
+        ),
+      },
       audit: [
         this.event(
           confirm ? "PLAN_ADJUSTMENT_CONFIRMED" : "PLAN_ADJUSTMENT_CANCELLED",
@@ -663,6 +767,11 @@ function adjustedFields(
     // Fields a row leaves out when empty are copied only when the base had them.
     if (spec.absent_when_null && value === undefined) continue;
     out[spec.field] = value;
+  }
+  // Route v2: `shorten` may have dissolved a superset (null) or kept it.
+  if (item.superset_group !== undefined) {
+    if (item.superset_group === null) delete out.superset_group;
+    else out.superset_group = item.superset_group;
   }
   return out;
 }

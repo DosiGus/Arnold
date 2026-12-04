@@ -27,8 +27,27 @@ import {
   type ArnoldPlanVersion,
 } from "../../shared/arnold-schema-v1.js";
 import { exerciseBudget } from "../../shared/onboarding-profile.js";
+import { TRAINING_GOALS } from "../../shared/onboarding-contract.js";
 import { addDays, weekStart } from "../../analytics/period.js";
 import { estimateSessionMinutes } from "../../analytics/session-duration.js";
+import {
+  SHORTEN_MIN_STRENGTH_MIN,
+  WARMUP_BASE_MIN,
+  WARMUP_SHORT_MIN,
+} from "../../analytics/planner/constants.js";
+import { traitsOf } from "../../analytics/planner/exercise-traits.js";
+import { fractionalSets } from "../../analytics/planner/set-count.js";
+import { estimateSessionTime } from "../../analytics/planner/session-time.js";
+import { shorten } from "../../analytics/planner/shorten.js";
+import { planTemplate } from "../../analytics/planner/template.js";
+import type { PlannedScaffold } from "./scaffold.js";
+import type {
+  PlannerExercise,
+  PrimaryGoal,
+  SessionTimeInput,
+  ShortenResult,
+  VolumeGroup,
+} from "../../analytics/planner/types.js";
 import { localDayOf } from "../reference-day.js";
 
 export type AdjustmentKind = ArnoldPlanAdjustment["kind"];
@@ -180,6 +199,8 @@ export interface AdjustedItem {
   rest_seconds: number | null;
   /** True when the exercise was swapped: the planned load no longer applies. */
   replaced: boolean;
+  /** Set by the planner's `shorten` (route v2); absent: the source's value. */
+  superset_group?: number | null;
 }
 
 export interface AdjustedSession {
@@ -404,6 +425,8 @@ function maintenanceSessions(
   exercises: ReadonlyMap<string, ArnoldExercise>,
   count: number,
   minutes: number,
+  finish: (items: AdjustedItem[]) => AdjustedItem[] = (items) =>
+    shortenSession(items, exercises, minutes),
 ): AdjustedSession[] {
   const seen = new Set<string>();
   const pool = byImportance(
@@ -437,17 +460,105 @@ function maintenanceSessions(
     result.push({
       session_id: `full-body-${k + 1}`,
       session_name: `Ganzkörper kurz ${String.fromCharCode(65 + k)}`,
-      items: shortenSession(
+      items: finish(
         picked.map((item, i) => ({
           ...item,
           source: { ...item.source, exercise_order: i + 1 },
         })),
-        exercises,
-        minutes,
       ),
     });
   }
   return result;
+}
+
+/**
+ * The month's short full-body sessions from `planTemplate` (W6-02b, OR-88):
+ * the stored profile with the time budget and the number of days gives the
+ * template; each slot takes an exercise of the active plan (the slot's
+ * representative first, else one with the slot's pattern), so nothing outside
+ * the plan is introduced. null when it cannot be built: the caller falls back
+ * to the pool of the plan.
+ */
+function templateMaintenance(
+  sessions: AdjustedSession[],
+  exercises: ReadonlyMap<string, ArnoldExercise>,
+  count: number,
+  minutes: number,
+  context: PlannerShortenContext,
+  finish: (items: AdjustedItem[]) => AdjustedItem[],
+): AdjustedSession[] | null {
+  const scaffold = context.scaffold ?? null;
+  if (!scaffold) return null;
+  let template;
+  try {
+    template = planTemplate(
+      {
+        ...scaffold.profile,
+        session_minutes: minutes,
+        days_per_week: count,
+        training_days: null,
+        strength_days_wish: count,
+      },
+      "rebuild",
+      [...context.catalog.values()],
+    );
+  } catch {
+    return null;
+  }
+  if (template.status !== "ok") return null;
+  const seen = new Set<string>();
+  const pool = byImportance(
+    sessions.flatMap((s) => s.items),
+    exercises,
+  ).filter((item) => {
+    if (seen.has(item.exercise_id)) return false;
+    seen.add(item.exercise_id);
+    return true;
+  });
+  const patternOf = (item: AdjustedItem) => {
+    const e = context.catalog.get(item.exercise_id);
+    return e ? traitsOf(e).pattern : null;
+  };
+  const budget = exerciseBudget(minutes).max;
+  const used = new Set<string>();
+  const result: AdjustedSession[] = [];
+  const templateSessions = template.sessions
+    .filter((s) => !s.supplementary && s.slots.length > 0)
+    .slice(0, count);
+  for (const [k, t] of templateSessions.entries()) {
+    const picked: AdjustedItem[] = [];
+    for (const slot of t.slots) {
+      if (picked.length >= budget) break;
+      const free = pool.filter((i) => !picked.includes(i));
+      const fits = (i: AdjustedItem) => {
+        const pattern = patternOf(i);
+        return pattern !== null && slot.filter.patterns.includes(pattern);
+      };
+      const item =
+        free.find(
+          (i) =>
+            i.exercise_id === slot.representative_id &&
+            !used.has(i.exercise_id),
+        ) ??
+        free.find((i) => fits(i) && !used.has(i.exercise_id)) ??
+        free.find((i) => i.exercise_id === slot.representative_id) ??
+        free.find(fits);
+      if (item) picked.push(item);
+    }
+    if (!picked.length) return null;
+    picked.forEach((item) => used.add(item.exercise_id));
+    result.push({
+      session_id: `full-body-${k + 1}`,
+      session_name: `Ganzkörper kurz ${String.fromCharCode(65 + k)}`,
+      items: finish(
+        picked.map((item, i) => ({
+          ...item,
+          source: { ...item.source, exercise_order: i + 1 },
+        })),
+      ),
+    });
+  }
+  return result.length ? result : null;
 }
 
 export type AdjustmentContentError =
@@ -510,4 +621,303 @@ export function adjustedSessions(
       ? sessions
       : sessions.slice(0, request.sessions_per_week),
   );
+}
+
+/* ------------------------------------------------------- route v2: shorten */
+
+/** What route v2 needs besides the sessions: the plan's goal and the catalog. */
+export interface PlannerShortenContext {
+  /** `goal_key` of the base plan; an unknown key counts as general fitness. */
+  goal: string | null;
+  /** `catalogForPlanner`, by exercise id. */
+  catalog: ReadonlyMap<string, PlannerExercise>;
+  /**
+   * W6-02b (OR-88): the planned scaffold stored with the base version. Goal,
+   * priority, focus groups and leg split come from it, and the month's
+   * sessions are built from its profile. Absent (analysis scaffold, own
+   * plan, old version): the careful defaults of W6-02.
+   */
+  scaffold?: PlannedScaffold | null;
+}
+
+/** One session as `shorten` (W6-01) cut it, for the view's `shortened`. */
+export interface ShortenedSession {
+  session_id: string;
+  result: ShortenResult;
+}
+
+/**
+ * Errors of route v2 on top of the content errors. `TOO_SHORT_FOR_STRENGTH`:
+ * under 15 minutes no strength session (G-18). `NOT_SHORTENABLE`: the session
+ * is unchanged and does not fit (unknown sets or traits), which must not pass
+ * silently (OR-80).
+ */
+export type AdjustmentV2Error =
+  "TOO_SHORT_FOR_STRENGTH" | "NOT_SHORTENABLE" | "SESSION_NOT_FOUND";
+
+export interface AdjustedSessionsV2 {
+  /** Month only: the sessions came from `planTemplate` or from the plan's pool. */
+  maintenance_source?: "template" | "pool";
+  sessions: AdjustedSession[];
+  /** Empty without a time budget (e.g. only swaps or a lighter week). */
+  shortened: ShortenedSession[];
+}
+
+const goalOf = (key: string | null): PrimaryGoal =>
+  (TRAINING_GOALS as readonly string[]).includes(key ?? "")
+    ? (key as PrimaryGoal)
+    : "general_fitness";
+
+const supersetOf = (item: AdjustedItem): number | null =>
+  item.superset_group !== undefined
+    ? item.superset_group
+    : (item.source.superset_group ?? null);
+
+/**
+ * The input of the one time model for a session of adjusted positions (the
+ * same assembly as the watch's and the plan check's). A position with a hold
+ * time is a hold, also for an own exercise. The finisher and the session
+ * settings are not carried into a temporary version (register), so they are
+ * not part of the time either.
+ */
+export function sessionTimeInput(
+  items: readonly AdjustedItem[],
+  catalog: ReadonlyMap<string, PlannerExercise>,
+  budgetMin: number | null,
+): SessionTimeInput {
+  return {
+    items: items.map((item) => {
+      const exercise = catalog.get(item.exercise_id);
+      const traits = exercise ? traitsOf(exercise) : null;
+      const src = item.source;
+      return {
+        plan_item_id: src.plan_item_id,
+        traits:
+          traits && src.target_seconds !== undefined
+            ? { ...traits, measure: "seconds" as const }
+            : traits,
+        role: src.exercise_role ?? null,
+        sets: item.target_sets,
+        reps_min: src.rep_min,
+        reps_max: src.rep_max,
+        target_seconds: src.target_seconds ?? null,
+        rest_seconds: item.rest_seconds,
+        superset_group: supersetOf(item),
+        exercise_order: src.exercise_order,
+      };
+    }),
+    warmup_sets_main: null,
+    general_warmup_min: WARMUP_BASE_MIN,
+    cardio_finisher_min: null,
+    mobility_after_min: null,
+    combine_run_min: null,
+    budget_min: budgetMin,
+  };
+}
+
+/**
+ * Minutes of a session from the time model (route v2); null while unknown.
+ * With a budget (the adjustment's minutes), the short warm-up of F64 step 2
+ * applies when the full one would not fit: `shorten` shortens it only as a
+ * recommendation, it is not stored, so the view reads it the same way.
+ */
+export function sessionMinutesV2(
+  items: readonly AdjustedItem[],
+  catalog: ReadonlyMap<string, PlannerExercise>,
+  budgetMin: number | null = null,
+): number | null {
+  const input = sessionTimeInput(items, catalog, null);
+  const full = estimateSessionTime(input).minutes;
+  if (budgetMin === null || full === null || full <= budgetMin) return full;
+  return estimateSessionTime({ ...input, general_warmup_min: WARMUP_SHORT_MIN })
+    .minutes;
+}
+
+/** Weekly sets per group of the other sessions; null = unknown (never 0). */
+function weekSetsOf(
+  sessions: readonly (readonly AdjustedItem[])[],
+  catalog: ReadonlyMap<string, PlannerExercise>,
+): Partial<Record<VolumeGroup, number | null>> {
+  return fractionalSets(
+    sessions.flat().map((item) => ({
+      exercise_id: item.exercise_id,
+      sets: item.target_sets,
+      target_rir: item.source.target_rir ?? null,
+      reps_max: item.source.rep_max,
+      target_seconds: item.source.target_seconds ?? null,
+      warmup_drill: false,
+    })),
+    (id) => {
+      const e = catalog.get(id);
+      return {
+        primary: e ? [...e.primary_muscles] : [],
+        secondary: e ? [...e.secondary_muscles] : [],
+      };
+    },
+    false,
+  );
+}
+
+/** The session's items as `shorten` left them; the rest is dropped. */
+function applyShortened(
+  items: readonly AdjustedItem[],
+  result: ShortenResult,
+): AdjustedItem[] {
+  const by = new Map(result.items.map((r) => [r.plan_item_id, r]));
+  return items
+    .filter((item) => by.has(item.source.plan_item_id))
+    .map((item) => {
+      const r = by.get(item.source.plan_item_id)!;
+      return {
+        ...item,
+        target_sets: r.sets,
+        rest_seconds: r.rest_seconds,
+        superset_group: r.superset_group,
+      };
+    })
+    .sort((a, b) => a.source.exercise_order - b.source.exercise_order);
+}
+
+/**
+ * The sessions of an adjustment on route v2: the same selection as
+ * `adjustedSessions`, but every session is cut by `shorten` (W6-01), the only
+ * shortening calculation. `week_sets_other` comes from the other sessions of
+ * the period (today: the rest of the active plan; unknown sets stay null).
+ * `sessionId` (kind today only) names the session to cut instead of the one
+ * due. Missed sessions (F86): sessions left out by fewer days are never
+ * merged into the others (R-F86-03) and never carried into the next week
+ * (R-F86-04); the adjustment ends on its last day and the plan starts anew.
+ */
+export function adjustedSessionsV2(
+  base: AdjustedSession[],
+  exercises: ReadonlyMap<string, ArnoldExercise>,
+  request: AdjustmentRequest,
+  nextSessionId: string | null,
+  context: PlannerShortenContext,
+  sessionId: string | null = null,
+): AdjustedSessionsV2 | AdjustmentContentError | AdjustmentV2Error {
+  const sessions = withEquipment(fromNext(base, nextSessionId), request).map(
+    (s) => (request.lighter ? { ...s, items: lightenSession(s.items) } : s),
+  );
+  if (!sessions.length) return "NO_SESSION_LEFT";
+  const minutes =
+    request.minutes_per_session ?? (request.kind === "month" ? 30 : null);
+  let list: AdjustedSession[];
+  let maintenanceSource: "template" | "pool" | undefined;
+  if (request.kind === "today") {
+    if (sessionId !== null) {
+      const chosen = sessions.find((s) => s.session_id === sessionId);
+      if (!chosen)
+        return base.some((s) => s.session_id === sessionId)
+          ? "NO_SESSION_LEFT"
+          : "SESSION_NOT_FOUND";
+      list = [chosen];
+    } else {
+      if (!nextSessionId || sessions[0]!.session_id !== nextSessionId)
+        return "NO_SESSION_TODAY";
+      list = [sessions[0]!];
+    }
+  } else if (request.kind === "month") {
+    // Full-body sessions; each one is cut below. Only one position may stay
+    // the main lift of a session.
+    const count = Math.min(request.sessions_per_week ?? 2, sessions.length);
+    const finish = (items: AdjustedItem[]) => {
+      let main = false;
+      return items.map((item) => {
+        if (item.source.exercise_role !== "main") return item;
+        if (!main) {
+          main = true;
+          return item;
+        }
+        return {
+          ...item,
+          source: { ...item.source, exercise_role: "secondary" as const },
+        };
+      });
+    };
+    // W6-02b: from the template of the stored profile; when that gives no
+    // usable session (no scaffold, no template, nothing matches), the pool of
+    // the active plan as before.
+    const fromTemplate = templateMaintenance(
+      sessions,
+      exercises,
+      count,
+      minutes!,
+      context,
+      finish,
+    );
+    maintenanceSource = fromTemplate ? "template" : "pool";
+    list =
+      fromTemplate ??
+      maintenanceSessions(sessions, exercises, count, minutes!, finish);
+  } else {
+    const changed =
+      request.minutes_per_session !== null ||
+      request.sessions_per_week !== null ||
+      request.replacements.length > 0 ||
+      request.remove_exercise_ids.length > 0 ||
+      request.lighter === true;
+    if (!changed) return "NOTHING_TO_ADJUST";
+    list =
+      request.sessions_per_week === null
+        ? sessions
+        : sessions.slice(0, request.sessions_per_week);
+  }
+  if (minutes === null) return { sessions: list, shortened: [] };
+  const scaffold = context.scaffold ?? null;
+
+  const muscles: Record<string, { primary: string[]; secondary: string[] }> =
+    {};
+  for (const e of context.catalog.values())
+    muscles[e.exercise_id] = {
+      primary: [...e.primary_muscles],
+      secondary: [...e.secondary_muscles],
+    };
+  // Today: the rest of the active plan stays as it is. Otherwise the other
+  // sessions of the period, as already cut or still to be cut.
+  const rest =
+    request.kind === "today"
+      ? sessions.filter((s) => s.session_id !== list[0]!.session_id)
+      : null;
+  const current = list.map((s) => s.items);
+  const shortened: ShortenedSession[] = [];
+  const cutSessions: AdjustedSession[] = [];
+  for (const [i, session] of list.entries()) {
+    const others = rest
+      ? rest.map((s) => s.items)
+      : current.filter((_, j) => j !== i);
+    const cut = shorten({
+      scope: request.kind,
+      available_min: minutes,
+      session: sessionTimeInput(session.items, context.catalog, minutes),
+      goal: scaffold ? scaffold.profile.primary_goal : goalOf(context.goal),
+      priority: scaffold ? scaffold.template.priority : "strength",
+      focus_muscle_groups: scaffold
+        ? [...scaffold.profile.focus_muscle_groups]
+        : [],
+      preferred_exercise_ids: [],
+      // Never introduces a superset the plan did not have.
+      supersets_allowed: session.items.some(
+        (item) => supersetOf(item) !== null,
+      ),
+      week_sets_other: weekSetsOf(others, context.catalog),
+      leg_split: scaffold ? scaffold.template.leg_split : false,
+      muscles,
+    });
+    shortened.push({ session_id: session.session_id, result: cut });
+    if (
+      cut.status === "no_strength_session" ||
+      minutes < SHORTEN_MIN_STRENGTH_MIN
+    )
+      return "TOO_SHORT_FOR_STRENGTH";
+    if (cut.status === "unchanged" && !cut.fits) return "NOT_SHORTENABLE";
+    const items = applyShortened(session.items, cut);
+    current[i] = items;
+    cutSessions.push({ ...session, items });
+  }
+  return {
+    ...(maintenanceSource ? { maintenance_source: maintenanceSource } : {}),
+    sessions: cutSessions,
+    shortened,
+  };
 }

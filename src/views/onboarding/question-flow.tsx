@@ -171,4 +171,11 @@ export function QuestionFlow({
 }
 
 /** Questions with several answers: they move on with "Weiter". */
-const MULTI = new Set(["goals", "places", "runGoals", "mobilityFocus"]);
+const MULTI = new Set([
+  "goals",
+  "days",
+  "runDays",
+  "places",
+  "runGoals",
+  "mobilityFocus",
+]);

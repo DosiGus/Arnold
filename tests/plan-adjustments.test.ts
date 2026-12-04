@@ -5,7 +5,7 @@
  * The clock is fixed in every test; no test depends on the time or zone of
  * the machine it runs on.
  */
-import { DEFAULT_PLANNER } from "./helpers/planner-modes";
+import { DEFAULT_PLANNER, PLANNER_MODES } from "./helpers/planner-modes";
 import { describe, expect, it } from "vitest";
 import { harness, type Harness } from "./fixtures/arnold-plan";
 import {
@@ -767,3 +767,187 @@ describe("temporary versions stay out of the plan flows", () => {
     expect(started.ok, started.error?.message).toBe(true);
   });
 });
+
+/* ------------------------------------------------------------ route v2 */
+
+describe.each(PLANNER_MODES)(
+  "time adjustments, route %s (W6-02)",
+  (planner) => {
+    const v2 = planner === "v2";
+    const open = () => harness("active_ppl", { now: NOW, planner });
+
+    it("v1 gives no `shortened`; v2 reports every cut session", async () => {
+      const h = open();
+      const view = await create(h, { kind: "today", minutes_per_session: 30 });
+      if (!v2) {
+        expect(view.shortened).toBeUndefined();
+        return;
+      }
+      expect(view.shortened).toHaveLength(1);
+      expect(view.shortened![0]!.session_id).toBe(view.sessions[0]!.session_id);
+      expect(view.shortened![0]!.fits).toBe(true);
+    });
+
+    it("20 and 30 minutes: the time model says it fits, 30 holds at least as much as 20", async () => {
+      if (!v2) return;
+      const short = await create(open(), {
+        kind: "today",
+        minutes_per_session: 20,
+      });
+      const long = await create(open(), {
+        kind: "today",
+        minutes_per_session: 30,
+      });
+      // `fits` is the planner's verdict; when it fits, the card agrees. The
+      // fixture plan has no roles and thin weekly sets (4 per group stay),
+      // so 20 minutes may not fit: that is said in `fits`, not hidden.
+      for (const [view, minutes] of [
+        [short, 20],
+        [long, 30],
+      ] as const)
+        if (view.shortened![0]!.fits)
+          expect(view.sessions[0]!.minutes!).toBeLessThanOrEqual(minutes);
+        else expect(view.sessions[0]!.minutes!).toBeGreaterThan(minutes);
+      expect(long.shortened![0]!.fits).toBe(true);
+      const sets = (v: typeof short) =>
+        v.sessions[0]!.exercises.reduce((n, e) => n + (e.target_sets ?? 0), 0);
+      expect(sets(long)).toBeGreaterThanOrEqual(sets(short));
+    });
+
+    it("session_id: v2 cuts that session instead of the due one; v1 refuses it", async () => {
+      const h = open();
+      const data = await h.dataset();
+      const due = nextSession(prepareAnalyticsInput(data, ALL))!;
+      const other = [
+        ...new Set(
+          data.planItems
+            .filter((i) => i.plan_version_id === "pfx-v2")
+            .map((i) => i.session_id),
+        ),
+      ].find((id) => id !== due.session_id)!;
+      const response = await write(h, "create_plan_adjustment", {
+        request_id: rid(),
+        timezone: TZ,
+        kind: "today",
+        minutes_per_session: 30,
+        session_id: other,
+      });
+      if (!v2) {
+        expect(response.error?.code).toBe("VALIDATION_ERROR");
+        return;
+      }
+      expect(response.error).toBeNull();
+      const view = response.result!.plan_adjustment;
+      expect(view.sessions.map((s) => s.session_id)).toEqual([other]);
+      expect(view.shortened![0]!.session_id).toBe(other);
+    });
+
+    it("session_id only with kind today, and only for a session of the plan", async () => {
+      if (!v2) return;
+      const h = open();
+      const week = await write(h, "create_plan_adjustment", {
+        request_id: rid(),
+        timezone: TZ,
+        kind: "week",
+        minutes_per_session: 30,
+        session_id: "x",
+      });
+      expect(week.error?.code).toBe("VALIDATION_ERROR");
+      const unknown = await write(h, "create_plan_adjustment", {
+        request_id: rid(),
+        timezone: TZ,
+        kind: "today",
+        minutes_per_session: 30,
+        session_id: "no-such-session",
+      });
+      expect(unknown.error?.code).toBe("VALIDATION_ERROR");
+    });
+
+    it("under 15 minutes there is no strength session and nothing is written", async () => {
+      if (!v2) return;
+      const h = open();
+      const before = await h.dataset();
+      for (const kind of ["today", "week", "month"]) {
+        const response = await write(h, "create_plan_adjustment", {
+          request_id: rid(),
+          timezone: TZ,
+          kind,
+          minutes_per_session: 14,
+        });
+        expect(response.error?.code).toBe("TOO_SHORT_FOR_STRENGTH");
+      }
+      const after = await h.dataset();
+      expect(after.planAdjustments ?? []).toEqual(before.planAdjustments ?? []);
+      expect(after.planItems).toHaveLength(before.planItems.length);
+      // 15 minutes is the limit and still a strength session.
+      const ok = await create(h, { kind: "today", minutes_per_session: 15 });
+      expect(ok.sessions).toHaveLength(1);
+    });
+
+    it("week and month cut every session with shorten; left-out sessions are not merged (F86)", async () => {
+      if (!v2) return;
+      const h = open();
+      const data = await h.dataset();
+      const week = await create(h, {
+        kind: "week",
+        sessions_per_week: 2,
+        minutes_per_session: 30,
+      });
+      expect(week.sessions).toHaveLength(2);
+      expect(week.shortened!.map((s) => s.session_id)).toEqual(
+        week.sessions.map((s) => s.session_id),
+      );
+      for (const s of week.sessions) expect(s.minutes!).toBeLessThanOrEqual(30);
+      // Nothing of the left-out session is added to the others (R-F86-03):
+      // every exercise shown was already in the session it is shown in.
+      const own = new Map(
+        week.sessions.map((s) => [
+          s.session_id,
+          new Set(
+            data.planItems
+              .filter(
+                (i) =>
+                  i.plan_version_id === "pfx-v2" &&
+                  i.session_id === s.session_id,
+              )
+              .map((i) => i.exercise_id),
+          ),
+        ]),
+      );
+      for (const s of week.sessions)
+        for (const e of s.exercises)
+          expect(own.get(s.session_id)!.has(e.exercise_id)).toBe(true);
+      // Never carried into the next week (R-F86-04): it ends on Sunday.
+      expect(week.adjustment.end_date_local).toBe("2026-11-22");
+      expect(week.normal_from).toBe("2026-11-23");
+      await write(h, "cancel_plan_adjustment", {
+        request_id: rid(),
+        plan_adjustment_id: week.adjustment.plan_adjustment_id,
+        expected_row_revision: week.adjustment.row_revision,
+      });
+      const month = await create(h, { kind: "month" });
+      expect(month.sessions).toHaveLength(2);
+      expect(month.shortened).toHaveLength(2);
+      for (const s of month.sessions) {
+        expect(s.session_name).toMatch(/^Ganzkörper kurz [AB]$/);
+        expect(s.minutes!).toBeLessThanOrEqual(30);
+      }
+    });
+
+    it("the temporary version stores the cut values for the watch", async () => {
+      if (!v2) return;
+      const h = open();
+      const view = await create(h, { kind: "today", minutes_per_session: 20 });
+      await confirm(h, view.adjustment);
+      const data = await h.dataset();
+      const rows = data.planItems.filter(
+        (i) => i.plan_version_id === view.adjustment.plan_version_id,
+      );
+      expect(rows.length).toBe(view.sessions[0]!.exercises.length);
+      for (const r of rows) {
+        expect(r.target_sets).not.toBeNull();
+        expect(r.rest_seconds).not.toBeNull();
+      }
+    });
+  },
+);
