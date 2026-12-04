@@ -20,6 +20,7 @@ import type { Screen } from "./dashboard.js";
 import { Stepper } from "./parts.js";
 import {
   Building,
+  buildFactsOf,
   Done,
   GARMIN_STORE_URL,
   OwnPlan,
@@ -174,6 +175,7 @@ function Flow({ initial }: { initial: OnboardingState }) {
               <Building
                 started={s.buildStarted}
                 hint={s.buildHint}
+                facts={buildFactsOf(view.profile)}
                 onAskAgain={s.askAgain}
               />
             )}

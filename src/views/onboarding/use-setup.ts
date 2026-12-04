@@ -19,6 +19,7 @@ import {
   patchOf,
   signalsBuildStart,
   type BuildWaited,
+  type CardProfile,
 } from "../model/onboarding.js";
 
 /** How often the card reads the state while ChatGPT builds the plan. */
@@ -149,8 +150,13 @@ export function useSetup(
     return queue.current;
   }, [updateTool, readTool, accept]);
 
+  // Card-only: the running weekdays (the service keeps count and placement).
+  const [runDays, setRunDays] = useState<CardProfile["runDays"]>();
+
   const update = useCallback(
-    (change: Partial<Profile>) => {
+    (all: Partial<CardProfile>) => {
+      const { runDays: days, ...change } = all;
+      if (days) setRunDays(days);
       setLocal((l) => ({ ...l, ...change }));
       pending.current = { ...pending.current, ...change };
       if (timer.current) clearTimeout(timer.current);
@@ -220,8 +226,11 @@ export function useSetup(
     const profile = Object.keys(local).length
       ? { ...cardProfileOf(state.session.profile), ...local }
       : v.profile;
-    return askForArea({ ...v, profile });
-  }, [state, wearable, local]);
+    return askForArea({
+      ...v,
+      profile: runDays ? { ...profile, runDays } : profile,
+    });
+  }, [state, wearable, local, runDays]);
 
   return {
     watch,

@@ -6,14 +6,20 @@ import { Button } from "@openai/apps-sdk-ui/components/Button";
 import {
   ArrowRotateCcw,
   CheckCircleFilled,
+  Chart,
   ChevronDown,
   Dumbbell,
   Flag,
+  Flask,
+  Heart,
   Mic,
+  Pulse,
+  SettingsSlider,
+  ShieldCheck,
+  Trending,
 } from "@openai/apps-sdk-ui/components/Icon";
 import { Input } from "@openai/apps-sdk-ui/components/Input";
 import { SegmentedControl } from "@openai/apps-sdk-ui/components/SegmentedControl";
-import { LoadingDots } from "@openai/apps-sdk-ui/components/Indicator";
 import { ShimmerText } from "@openai/apps-sdk-ui/components/ShimmerText";
 import { Textarea } from "@openai/apps-sdk-ui/components/Textarea";
 import {
@@ -64,13 +70,12 @@ import {
   AREA_IDS,
   areaComplete,
   areaQuestions,
-  areaSummary,
   formatRunTime,
   nextArea,
   parseRunTime,
-  RUN_PLACEMENTS,
   runPacesText,
   runRefDate,
+  runDaysChange,
   runRefWhenOf,
   type AreaId,
   type CardProfile,
@@ -80,20 +85,16 @@ import {
   type ProposalSession,
   weekStripOf,
   weekUnitsOf,
+  WEEKDAY_SHORT,
 } from "../model/onboarding.js";
+import { WEEKDAYS, type Weekday } from "../../shared/weekdays.js";
 import {
   KNOWN_LOAD_MAX_KG,
   type OnboardingState,
 } from "../../shared/onboarding-contract.js";
 import { morningTextOf, ProposalWeek, WeekGrid } from "./proposal-week.js";
 import { Wheel, WheelGroup, WheelUnit } from "./wheel.js";
-import {
-  Choice,
-  HintChoice,
-  MultiChoice,
-  MultiSegmented,
-  Section,
-} from "./parts.js";
+import { Choice, MultiChoice, MultiSegmented, Section } from "./parts.js";
 import { ExerciseQuestion } from "./exercise-picker.js";
 import { QuestionFlow } from "./question-flow.js";
 
@@ -108,7 +109,6 @@ function Area({
   checked,
   open,
   done,
-  summary,
   onChange,
   onToggle,
   children,
@@ -117,8 +117,6 @@ function Area({
   checked: boolean;
   open: boolean;
   done: boolean;
-  /** The answers in one line, shown while folded. */
-  summary: string;
   onChange: (v: boolean) => void;
   onToggle: () => void;
   children: React.ReactNode;
@@ -157,9 +155,6 @@ function Area({
           </div>
         )}
       </div>
-      {checked && !open && summary && (
-        <p className="m-0 mt-2 text-sm text-secondary">{summary}</p>
-      )}
       {checked && open && (
         <div className="mt-4 border-t border-subtle pt-4">{children}</div>
       )}
@@ -489,6 +484,20 @@ function Ask({
   );
 }
 
+/** Preselected weekdays; the user confirms or changes them with "Weiter". */
+const DEFAULT_STRENGTH_DAYS: Weekday[] = ["mon", "wed", "fri"];
+const DEFAULT_RUN_DAYS: Weekday[] = ["thu", "sun"];
+
+/** Applies a default once, when its question opens and nothing is answered. */
+function DefaultOnOpen({ when, apply }: { when: boolean; apply: () => void }) {
+  useEffect(() => {
+    if (when) apply();
+    // Only when the question opens: later taps must not be overwritten.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return null;
+}
+
 const numbers = (list: readonly number[], unit = "") =>
   list.map((n) => ({ value: String(n), label: `${n}${unit}` }));
 
@@ -554,12 +563,24 @@ function AnswerInput({
       );
     case "days":
       return (
-        <Choice
-          label="Tage pro Woche"
-          value={p.days ? String(p.days) : undefined}
-          onChange={(d) => pick({ days: Number(d) })}
-          options={numbers([1, 2, 3, 4, 5, 6, 7])}
-        />
+        <>
+          <DefaultOnOpen
+            when={p.days === undefined}
+            apply={() => update({ trainingDays: DEFAULT_STRENGTH_DAYS })}
+          />
+          <MultiSegmented
+            label="Trainingstage"
+            value={p.trainingDays}
+            onChange={(trainingDays) => {
+              // At least one day stays: an empty list would not be stored.
+              if (trainingDays.length) update({ trainingDays });
+            }}
+            options={WEEKDAYS.map((d, i) => ({
+              value: d,
+              label: WEEKDAY_SHORT[i],
+            }))}
+          />
+        </>
       );
     case "minutes":
       return (
@@ -591,24 +612,45 @@ function AnswerInput({
           }))}
         />
       );
-    case "runsPerWeek":
+    case "runDays":
       return (
-        <Choice
-          label="Läufe pro Woche"
-          value={p.runsPerWeek ? String(p.runsPerWeek) : undefined}
-          onChange={(n) => pick({ runsPerWeek: Number(n) })}
-          options={numbers([1, 2, 3, 4, 5, 6])}
-        />
+        <>
+          <DefaultOnOpen
+            when={p.runsPerWeek === undefined}
+            apply={() =>
+              update({
+                runDays: DEFAULT_RUN_DAYS,
+                ...runDaysChange(DEFAULT_RUN_DAYS, p.trainingDays, p.strength),
+              })
+            }
+          />
+          {p.strength && (
+            <p className="m-0 text-xs text-secondary">
+              Harte Läufe und Beintraining werden nie am selben Tag geplant.
+            </p>
+          )}
+          <MultiSegmented
+            label="Lauftage"
+            value={p.runDays}
+            onChange={(runDays) => {
+              // At least one day stays: a run answer needs one.
+              if (runDays.length)
+                update({
+                  runDays,
+                  ...runDaysChange(runDays, p.trainingDays, p.strength),
+                });
+            }}
+            options={WEEKDAYS.map((d, i) => ({
+              value: d,
+              label: WEEKDAY_SHORT[i],
+              ...(p.strength && p.trainingDays?.includes(d)
+                ? { hint: "Kraft" }
+                : {}),
+            }))}
+          />
+        </>
       );
-    case "runPlacement":
-      return (
-        <HintChoice
-          label="Aufteilung Kraft und Laufen"
-          value={p.runPlacement}
-          onChange={(runPlacement) => pick({ runPlacement })}
-          options={RUN_PLACEMENTS}
-        />
-      );
+
     case "performance":
       return area === "run" ? (
         <RunPerformance p={p} update={update} />
@@ -863,7 +905,6 @@ export function ProfileStep({
                     checked={p[area]}
                     open={openArea === area}
                     done={areaComplete(area, p)}
-                    summary={areaSummary(area, p)}
                     onChange={(checked) => {
                       update({ [area]: checked });
                       if (checked) show(area);
@@ -934,15 +975,126 @@ export function ProfileStep({
   );
 }
 
+type BuildFact = {
+  icon: typeof Flask;
+  title: string;
+  text: string;
+};
+
+const FACT_SCIENCE: BuildFact = {
+  icon: Flask,
+  title: "Wissenschaftlich fundiert",
+  text: "Dein Plan folgt aktuellen Erkenntnissen der Trainingswissenschaft. Volumen, Intensität und Erholung richten sich nach deinem Ziel und deiner Erfahrung.",
+};
+const FACT_INDIVIDUAL: BuildFact = {
+  icon: SettingsSlider,
+  title: "Individuell berechnet",
+  text: "Trainingstage, Dauer, Ort und Equipment bestimmen den Aufbau deiner Woche. Kein Standardplan, sondern deiner.",
+};
+const FACT_EXERCISES: BuildFact = {
+  icon: Dumbbell,
+  title: "Gezielte Übungsauswahl",
+  text: "Aus über 300 Übungen wählt Arnold die, die zu deinem Ziel, deinem Equipment und deinen Vorlieben passen.",
+};
+const FACT_LOADS: BuildFact = {
+  icon: Chart,
+  title: "Präzise Startgewichte",
+  text: "Arnold schätzt deine Ausgangslast aus deinen Angaben und startet kontrolliert. So sitzt die Technik, und die Steigerung bleibt planbar.",
+};
+const FACT_PROGRESSION: BuildFact = {
+  icon: Trending,
+  title: "Einlaufphase, dann Progression",
+  text: "Die ersten Wochen legen die Basis. Danach übernimmt Arnold die progressive Überlastung und passt Gewicht und Wiederholungen an deine Fortschritte an.",
+};
+const FACT_RUN: BuildFact = {
+  icon: Pulse,
+  title: "Laufen mit System",
+  text: "Umfang und Intensität steigen schrittweise, harte Einheiten sind gezielt verteilt. So wirst du schneller, ohne dich zu überlasten.",
+};
+const FACT_BOTH: BuildFact = {
+  icon: ShieldCheck,
+  title: "Kraft und Laufen im Einklang",
+  text: "Harte Läufe und Beintraining liegen nie am selben Tag. Belastung und Erholung sind aufeinander abgestimmt.",
+};
+const FACT_MOBILITY: BuildFact = {
+  icon: Heart,
+  title: "Beweglichkeit mit Plan",
+  text: "Mobility und Morgenroutine fügen sich in deine Woche ein, ohne dein Training zu stören.",
+};
+
+/** What Arnold takes into account, for the areas the user chose. */
+export function buildFactsOf(
+  p: Pick<Profile, "strength" | "run" | "mobility" | "morning">,
+): BuildFact[] {
+  return [
+    FACT_SCIENCE,
+    FACT_INDIVIDUAL,
+    ...(p.strength ? [FACT_EXERCISES, FACT_LOADS, FACT_PROGRESSION] : []),
+    ...(p.run ? [FACT_RUN] : []),
+    ...(p.strength && p.run ? [FACT_BOTH] : []),
+    ...(p.mobility || p.morning ? [FACT_MOBILITY] : []),
+  ];
+}
+
+const FACT_MS = 5500;
+
+/** Rotating facts while the plan is built: what Arnold does, no fake progress. */
+function BuildFacts({ facts }: { facts: BuildFact[] }) {
+  const [at, setAt] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => setAt((i) => (i + 1) % facts.length), FACT_MS);
+    return () => clearInterval(id);
+  }, [facts.length, at]);
+  const fact = facts[at % facts.length]!;
+  const Icon = fact.icon;
+  return (
+    <div className="flex flex-col gap-3">
+      <p className="m-0 text-xs text-secondary">Worauf Arnold achtet</p>
+      <Animate
+        as="div"
+        initial={{ opacity: 0 }}
+        enter={{ opacity: 1, duration: 300 }}
+        exit={{ opacity: 0, duration: 0 }}
+        className="motion-reduce:*:!transition-none"
+      >
+        <div
+          key={at}
+          className="flex min-h-36 flex-col gap-2 rounded-2xl border border-subtle bg-surface p-4"
+        >
+          <div className="flex items-center gap-2.5">
+            <Icon className="size-5 text-secondary" aria-hidden="true" />
+            <h3 className="heading-xs m-0">{fact.title}</h3>
+          </div>
+          <p className="m-0 text-sm text-secondary">{fact.text}</p>
+        </div>
+      </Animate>
+      <div className="flex justify-center gap-1.5">
+        {facts.map((f, i) => (
+          <button
+            key={f.title}
+            type="button"
+            aria-label={f.title}
+            aria-current={i === at % facts.length}
+            onClick={() => setAt(i)}
+            className={`size-1.5 rounded-full transition-colors focus-visible:outline-2 ${i === at % facts.length ? "bg-primary-solid" : "bg-[var(--color-border-strong)]"}`}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
+
 /** The wait for ChatGPT's proposal: what is known, and no invented progress. */
 export function Building({
   started,
   hint,
+  facts,
   onAskAgain,
 }: {
   /** ChatGPT has read the answers and is writing the plan. */
   started: boolean;
   hint: BuildHint;
+  facts: BuildFact[];
   onAskAgain: () => void;
 }) {
   return (
@@ -951,41 +1103,28 @@ export function Building({
         as="h2"
         className="heading-lg m-0 motion-reduce:animate-none motion-reduce:bg-none motion-reduce:[-webkit-text-fill-color:currentColor]"
       >
-        Arnold baut deinen Plan …
+        Deine Angaben werden ausgewertet …
       </ShimmerText>
       <div className="flex flex-col gap-4" aria-live="polite">
         <p className="m-0 text-secondary">
           {started
-            ? "ChatGPT stellt deinen Plan zusammen"
-            : "Ich gebe deine Angaben an ChatGPT weiter"}
+            ? "Dein Plan nimmt Form an: Übungen und Startgewichte werden zugeordnet"
+            : "Unser Algorithmus berechnet den auf dich zugeschnittenen Trainingsplan"}
         </p>
-        {hint && (
-          <p className="m-0">
+      </div>
+      <BuildFacts facts={facts} />
+      {hint && (
+        <div className="flex flex-col gap-3">
+          <p className="m-0" aria-live="polite">
             {hint === "slow"
               ? "Das dauert länger als sonst."
-              : "ChatGPT hat noch nicht angefangen."}
+              : "Die Planerstellung hat noch nicht begonnen."}
           </p>
-        )}
-      </div>
-      {hint && (
-        <Button color="secondary" variant="soft" block onClick={onAskAgain}>
-          Noch einmal anfragen
-        </Button>
+          <Button color="secondary" variant="soft" block onClick={onAskAgain}>
+            Noch einmal anfragen
+          </Button>
+        </div>
       )}
-      <div className="flex flex-col gap-4" aria-hidden="true">
-        <div className="motion-reduce:*:*:animate-none">
-          <LoadingDots />
-        </div>
-        <div className="flex flex-col gap-2">
-          {[0, 1, 2].map((i) => (
-            <div
-              key={i}
-              className="h-12 animate-pulse rounded-xl bg-secondary-soft motion-reduce:animate-none"
-              style={{ animationDelay: `${i * 150}ms` }}
-            />
-          ))}
-        </div>
-      </div>
     </div>
   );
 }
