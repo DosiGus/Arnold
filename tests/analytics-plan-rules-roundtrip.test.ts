@@ -166,30 +166,23 @@ const RESIDUALS: Record<
   { standard: number; state: number; cause: string }
 > = {
   beginner_group_frequency_low: {
-    standard: 53,
-    state: 53,
+    standard: 38,
+    state: 38,
     cause:
-      "R-F70-04: the planner does not give every main group two sessions to beginners with three strength sessions (pattern_week_uncovered, slot_dropped_no_candidate, unit_dropped_for_spacing)",
-  },
-  focus_not_emphasised: {
-    standard: 119,
-    state: 119,
-    cause:
-      "the planner announces focus_margin_unreachable and builds the plan anyway; the check keeps the finding by decision (OR-60 b), so plan and check contradict each other",
-  },
-  time_budget_exceeded: {
-    standard: 6,
-    state: 7,
-    cause:
-      "own run slots above the time budget (66 min of 45, 99 min of 45; W2-09f i); one state case with a 64 min session against 45",
-  },
-  weekly_sets_out_of_tolerance: {
-    standard: 0,
-    state: 1,
-    cause:
-      "with a re-entry state planWeek's slot sets for legs (9) exceed its own target 6 + tolerance (allowed 4 to 8)",
+      "R-F70-04, structural after W2-09f: no back exercise with the equipment (pattern_week_uncovered, slot_dropped_no_candidate), or three light days with one leg slot each for two leg chains; the planner has no notice code for it (contract wish)",
   },
 };
+
+/**
+ * Codes W2-09f fixed (OR-67, OR-69, OR-72): no case in either sweep.
+ * Before: focus_not_emphasised 119/119, time_budget_exceeded 6/7,
+ * weekly_sets_out_of_tolerance 0/1.
+ */
+const FIXED: readonly PlanRuleCode[] = [
+  "focus_not_emphasised",
+  "time_budget_exceeded",
+  "weekly_sets_out_of_tolerance",
+];
 
 describe("P5 round trip: the planner's own plans pass its own check", () => {
   test("at least 1000 cases are evaluated, the three special streams are in", () => {
@@ -236,6 +229,12 @@ describe("P5 round trip: the planner's own plans pass its own check", () => {
     expect(STANDARD.badHints.slice(0, 10)).toEqual([]);
     expect(WITH_STATE.badHints.slice(0, 10)).toEqual([]);
   });
+
+  for (const code of FIXED)
+    test(`W2-09f: no block ${code} on the planner's own plans (standard week and random state)`, () => {
+      expect(STANDARD.blocks.get(code) ?? []).toEqual([]);
+      expect(WITH_STATE.blocks.get(code) ?? []).toEqual([]);
+    });
 
   for (const [code, r] of Object.entries(RESIDUALS))
     test.fails(

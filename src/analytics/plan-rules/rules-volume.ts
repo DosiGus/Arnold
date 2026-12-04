@@ -43,6 +43,7 @@ import type {
   SessionSlot,
   SessionTemplate,
   VolumeGroup,
+  WeekScaffold,
 } from "../planner/types.js";
 
 /* ------------------------------------------------------------ local numbers */
@@ -557,17 +558,18 @@ function appliedMarginOf(
 }
 
 /**
- * Fractional sets of a group in the planner's checked week (OR-69): the
- * credits of the template slots times the week's slot sets; null without a
+ * Fractional sets of a group in a planner week (OR-69, OR-72 Nr. 2): the
+ * credits of the template slots times the week's slot sets. Null without a
  * scaffold or week, or where a slot carries no credits (older templates).
  */
 function plannerWeekSetsOf(
   input: RuleInput,
+  week: WeekScaffold | null,
   group: VolumeGroup,
 ): number | null {
-  if (input.scaffold === null || input.week === null) return null;
+  if (input.scaffold === null || week === null) return null;
   let sum = 0;
-  for (const day of input.week.days) {
+  for (const day of week.days) {
     if (day.skipped || day.strength === null) continue;
     const session = input.scaffold.template.sessions.find(
       (s) => s.session_key === day.strength!.session_key,
@@ -627,11 +629,19 @@ const focusRule: PlanRule = {
         .filter((n) => n.code === "focus_margin_unreachable")
         .map((n) => String(n.data.group)),
     );
-    // OR-72 Nr. 2: the median of the other groups in the planner's week.
-    const plannerOthers = others.map((g) => plannerWeekSetsOf(input, g));
-    const plannerMedian = plannerOthers.some((v) => v === null)
-      ? null
-      : medianOf(plannerOthers as number[]);
+    // OR-69, OR-72 Nr. 2: the planner's own levels, in the stored standard
+    // week (the week the plan is built from) and in the checked week.
+    const plannerWeeks = [input.scaffold?.standard_week ?? null, input.week]
+      .filter((w): w is WeekScaffold => w !== null)
+      .map((w) => {
+        const rest = others.map((g) => plannerWeekSetsOf(input, w, g));
+        return {
+          week: w,
+          median: rest.some((v) => v === null)
+            ? null
+            : medianOf(rest as number[]),
+        };
+      });
     for (const group of [...focus].sort()) {
       const sets = weekly[group] ?? 0;
       if (sets === null) continue;
@@ -642,16 +652,18 @@ const focusRule: PlanRule = {
       // shortfall is the planner's and its notice says so: at most a hint
       // (OR-55 F3), so no blocking finding. Otherwise (the user cut the
       // focus or raised the others) the finding stays.
-      const own = unreachable.has(group)
-        ? plannerWeekSetsOf(input, group)
-        : null;
-      if (
-        own !== null &&
-        plannerMedian !== null &&
-        sets >= own - EPS &&
-        median <= plannerMedian + EPS
-      )
-        continue;
+      const plannerLevel =
+        unreachable.has(group) &&
+        plannerWeeks.some(({ week, median: plannerMedian }) => {
+          const own = plannerWeekSetsOf(input, week, group);
+          return (
+            own !== null &&
+            plannerMedian !== null &&
+            sets >= own - EPS &&
+            median <= plannerMedian + EPS
+          );
+        });
+      if (plannerLevel) continue;
       const margin = unreachable.has(group)
         ? baseMargin
         : appliedMarginOf(input, group, baseMargin, counter.legSplit);
