@@ -91,9 +91,7 @@ export function boundTemplates(input: RuleInput): Map<string, SessionTemplate> {
   const { bindings, template } = input.scaffold;
   for (const [key, sessionId] of Object.entries(bindings)) {
     if (!key.startsWith("s:") || out.has(sessionId)) continue;
-    const found = template.sessions.find(
-      (s) => s.session_key === key.slice(2),
-    );
+    const found = template.sessions.find((s) => s.session_key === key.slice(2));
     if (found !== undefined) out.set(sessionId, found);
   }
   return out;
@@ -142,7 +140,10 @@ const countedOf = (item: Item): CountedItem => ({
 /** Muscles of a position; an unknown exercise has none (unknown, not 0). */
 export const musclesOf = (item: Item) =>
   item.catalog.known && item.traits !== null
-    ? { primary: [...item.primary_muscles], secondary: [...item.secondary_muscles] }
+    ? {
+        primary: [...item.primary_muscles],
+        secondary: [...item.secondary_muscles],
+      }
     : { primary: [] as string[], secondary: [] as string[] };
 
 /** Leg split exactly when the week's targets split the legs (F106, G-1). */
@@ -180,7 +181,11 @@ export function volumeCounter(input: RuleInput) {
     if (!isWorkingItem(counted)) return {};
     const fromSlot = slotCredits.get(item.plan_item_id);
     if (fromSlot !== undefined) return fromSlot;
-    const one = fractionalSets([{ ...counted, sets: 1 }], () => musclesOf(item), legSplit);
+    const one = fractionalSets(
+      [{ ...counted, sets: 1 }],
+      () => musclesOf(item),
+      legSplit,
+    );
     return one as Credits;
   };
   const setsOf = (items: readonly Item[]) => {
@@ -273,11 +278,15 @@ const toleranceRule: PlanRule = {
         if (sets === null) continue;
         if (sets < ANALYSIS_VOLUME_MIN_SETS - EPS)
           out.push(
-            finding("volume_below_range", { muscle_group: group }, {
-              sets,
-              threshold: ANALYSIS_VOLUME_MIN_SETS,
-              value: sets,
-            }),
+            finding(
+              "volume_below_range",
+              { muscle_group: group },
+              {
+                sets,
+                threshold: ANALYSIS_VOLUME_MIN_SETS,
+                value: sets,
+              },
+            ),
           );
       }
       return out;
@@ -286,7 +295,9 @@ const toleranceRule: PlanRule = {
     const { template } = input.scaffold;
     const counter = volumeCounter(input);
     const weekly = counter.setsOf(input.plan.sessions.flatMap((s) => s.items));
-    const raceWeek = noticesOf(input).some((n) => RACE_NOTICES.includes(n.code));
+    const raceWeek = noticesOf(input).some((n) =>
+      RACE_NOTICES.includes(n.code),
+    );
     const ramped = new Set(
       noticesOf(input)
         .filter((n) => n.code === "ramp_below_range")
@@ -315,13 +326,17 @@ const toleranceRule: PlanRule = {
       const above = sets > high + EPS;
       if (above || sets < low - EPS)
         out.push(
-          finding("weekly_sets_out_of_tolerance", { muscle_group: group }, {
-            sets,
-            target: T,
-            allowed_min: low,
-            allowed_max: high,
-            ...(above ? { value: sets } : {}),
-          }),
+          finding(
+            "weekly_sets_out_of_tolerance",
+            { muscle_group: group },
+            {
+              sets,
+              target: T,
+              allowed_min: low,
+              allowed_max: high,
+              ...(above ? { value: sets } : {}),
+            },
+          ),
         );
 
       const rampShortfall = ramped.has(group) && sets >= low - EPS;
@@ -329,18 +344,26 @@ const toleranceRule: PlanRule = {
       const rangeMin = template.weekly_sets[group]?.range_min;
       if (sets < SETS_BELOW_MINIMUM_HINT - EPS)
         out.push(
-          finding("weekly_sets_below_minimum", { muscle_group: group }, {
-            sets,
-            value: sets,
-          }),
+          finding(
+            "weekly_sets_below_minimum",
+            { muscle_group: group },
+            {
+              sets,
+              value: sets,
+            },
+          ),
         );
       else if (rangeMin !== undefined && sets < rangeMin - EPS)
         out.push(
-          finding("volume_below_range", { muscle_group: group }, {
-            sets,
-            range_min: rangeMin,
-            value: sets,
-          }),
+          finding(
+            "volume_below_range",
+            { muscle_group: group },
+            {
+              sets,
+              range_min: rangeMin,
+              value: sets,
+            },
+          ),
         );
     }
 
@@ -351,11 +374,15 @@ const toleranceRule: PlanRule = {
       if (group in targets || sets === null) continue;
       if (sets > WEEKLY_SETS_HARD_CAP_NO_WISH + EPS)
         out.push(
-          finding("weekly_sets_out_of_tolerance", { muscle_group: group }, {
-            sets,
-            allowed_max: WEEKLY_SETS_HARD_CAP_NO_WISH,
-            value: sets,
-          }),
+          finding(
+            "weekly_sets_out_of_tolerance",
+            { muscle_group: group },
+            {
+              sets,
+              allowed_max: WEEKLY_SETS_HARD_CAP_NO_WISH,
+              value: sets,
+            },
+          ),
         );
     }
     return out;
@@ -396,12 +423,16 @@ const focusRule: PlanRule = {
       if (sets === null) continue;
       if (sets < median + margin - EPS)
         out.push(
-          finding("focus_not_emphasised", { muscle_group: group }, {
-            sets,
-            median,
-            margin,
-            value: sets,
-          }),
+          finding(
+            "focus_not_emphasised",
+            { muscle_group: group },
+            {
+              sets,
+              median,
+              margin,
+              value: sets,
+            },
+          ),
         );
     }
     return out;
@@ -470,11 +501,15 @@ const legLoadRule: PlanRule = {
         load.leg_sets > cap
       )
         out.push(
-          finding("heavy_leg_sets_range", { weekday }, {
-            leg_sets: load.leg_sets,
-            cap,
-            value: load.leg_sets,
-          }),
+          finding(
+            "heavy_leg_sets_range",
+            { weekday },
+            {
+              leg_sets: load.leg_sets,
+              cap,
+              value: load.leg_sets,
+            },
+          ),
         );
     }
     return out;
@@ -509,11 +544,15 @@ const sessionCapRule: PlanRule = {
         .reduce((sum, i) => sum + (i.sets ?? 0), 0);
       if (working > SESSION_WORKING_SETS_MAX)
         out.push(
-          finding("session_sets_max", { session_id: session.session_id }, {
-            sets: working,
-            cap: SESSION_WORKING_SETS_MAX,
-            value: working,
-          }),
+          finding(
+            "session_sets_max",
+            { session_id: session.session_id },
+            {
+              sets: working,
+              cap: SESSION_WORKING_SETS_MAX,
+              value: working,
+            },
+          ),
         );
     }
     return out;
@@ -552,7 +591,11 @@ const frequencyRule: PlanRule = {
     const beginner = strengthLevelOf(input) === "beginner";
     for (const group of groups) {
       const f = frequency.get(group) ?? 0;
-      if (beginner && n >= BEGINNER_FREQUENCY_MIN_SESSIONS && f < GROUP_FREQUENCY_MIN) {
+      if (
+        beginner &&
+        n >= BEGINNER_FREQUENCY_MIN_SESSIONS &&
+        f < GROUP_FREQUENCY_MIN
+      ) {
         out.push(
           finding(
             "beginner_group_frequency_low",
@@ -564,17 +607,25 @@ const frequencyRule: PlanRule = {
       }
       if (f === 0)
         out.push(
-          finding("split_missing_group", { muscle_group: group }, {
-            sessions: n,
-            value: f,
-          }),
+          finding(
+            "split_missing_group",
+            { muscle_group: group },
+            {
+              sessions: n,
+              value: f,
+            },
+          ),
         );
       else if (n >= GROUP_FREQUENCY_MIN && f < GROUP_FREQUENCY_MIN)
         out.push(
-          finding("split_low_frequency", { muscle_group: group }, {
-            sessions: n,
-            value: f,
-          }),
+          finding(
+            "split_low_frequency",
+            { muscle_group: group },
+            {
+              sessions: n,
+              value: f,
+            },
+          ),
         );
     }
 
@@ -585,9 +636,7 @@ const frequencyRule: PlanRule = {
       (cycle !== undefined && n % cycle !== 0) ||
       (wish === "body_part" && n < MAIN_GROUPS.length);
     if (mismatch)
-      out.push(
-        finding("split_days_mismatch", {}, { split: wish, value: n }),
-      );
+      out.push(finding("split_days_mismatch", {}, { split: wish, value: n }));
     return out;
   },
 };

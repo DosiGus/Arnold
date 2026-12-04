@@ -89,7 +89,10 @@ const shareRule: PlanRule = {
       (s, x) => s + (x.cardio_finisher_min ?? 0),
       0,
     );
-    const cardioMin = plan.cardio.reduce((s, c) => s + (c.minutes as number), 0);
+    const cardioMin = plan.cardio.reduce(
+      (s, c) => s + (c.minutes as number),
+      0,
+    );
     const cardioHard = plan.cardio
       .filter((c) => c.intensity === "hard")
       .reduce((s, c) => s + (c.minutes as number), 0);
@@ -99,18 +102,26 @@ const shareRule: PlanRule = {
     const easyShare = 1 - hardShare;
     if (hardShare > HARD_SHARE_HINT)
       out.push(
-        finding("hard_share_high", {}, {
-          hard_minutes: runHard + cardioHard,
-          total_minutes: total,
-          value: hardShare,
-        }),
+        finding(
+          "hard_share_high",
+          {},
+          {
+            hard_minutes: runHard + cardioHard,
+            total_minutes: total,
+            value: hardShare,
+          },
+        ),
       );
     if (easyShare < EASY_SHARE_MIN)
       out.push(
-        finding("easy_share_min", {}, {
-          total_minutes: total,
-          value: easyShare,
-        }),
+        finding(
+          "easy_share_min",
+          {},
+          {
+            total_minutes: total,
+            value: easyShare,
+          },
+        ),
       );
     return out;
   },
@@ -134,11 +145,15 @@ const singleRunRule: PlanRule = {
     for (const run of input.plan.runs)
       if (!run.is_race && run.minutes !== null && run.minutes > cap)
         out.push(
-          finding("single_run_growth", { run_session_id: run.session_id }, {
-            minutes: run.minutes,
-            cap,
-            value: run.minutes,
-          }),
+          finding(
+            "single_run_growth",
+            { run_session_id: run.session_id },
+            {
+              minutes: run.minutes,
+              cap,
+              value: run.minutes,
+            },
+          ),
         );
     return out;
   },
@@ -170,12 +185,16 @@ const strengthPriorityRule: PlanRule = {
           hard > HYPERTROPHY_HARD_RUNS_MAX))
     )
       out.push(
-        finding("strength_priority_run_volume_high", {}, {
-          run_minutes: minutes,
-          runs: runs.length,
-          hard_runs: hard,
-          value: minutes,
-        }),
+        finding(
+          "strength_priority_run_volume_high",
+          {},
+          {
+            run_minutes: minutes,
+            runs: runs.length,
+            hard_runs: hard,
+            value: minutes,
+          },
+        ),
       );
     return out;
   },
@@ -222,10 +241,14 @@ const runnerRule: PlanRule = {
         for (const slot of template.slots)
           if (slot.runner_slot_type !== null && !filled.has(slot.slot_id))
             out.push(
-              finding("runner_slot_unfilled", { session_id: sessionId }, {
-                slot_id: slot.slot_id,
-                value: slot.runner_slot_type,
-              }),
+              finding(
+                "runner_slot_unfilled",
+                { session_id: sessionId },
+                {
+                  slot_id: slot.slot_id,
+                  value: slot.runner_slot_type,
+                },
+              ),
             );
       }
     }
@@ -263,9 +286,13 @@ const mobilityRule: PlanRule = {
         for (const m of routines)
           if (!hasFeet(m))
             out.push(
-              finding("runner_foot_missing", { session_id: m.session_id }, {
-                kind: m.kind,
-              }),
+              finding(
+                "runner_foot_missing",
+                { session_id: m.session_id },
+                {
+                  kind: m.kind,
+                },
+              ),
             );
       } else if (!plan.mobility.some((m) => m.kind === "warmup" && hasFeet(m)))
         out.push(finding("runner_foot_missing", {}, { kind: "warmup" }));
@@ -285,11 +312,15 @@ const mobilityRule: PlanRule = {
       const first = long[0];
       if (first !== undefined)
         out.push(
-          finding("stretch_before_training_long", { session_id: m.session_id }, {
-            area: first[0],
-            before_session_id: m.before_session_id,
-            value: first[1],
-          }),
+          finding(
+            "stretch_before_training_long",
+            { session_id: m.session_id },
+            {
+              area: first[0],
+              before_session_id: m.before_session_id,
+              value: first[1],
+            },
+          ),
         );
     }
 
@@ -313,11 +344,15 @@ const mobilityRule: PlanRule = {
       const first = low[0];
       if (first !== undefined)
         out.push(
-          finding("stretch_time_low", {}, {
-            area: first[0],
-            areas: low.length,
-            value: first[1],
-          }),
+          finding(
+            "stretch_time_low",
+            {},
+            {
+              area: first[0],
+              areas: low.length,
+              value: first[1],
+            },
+          ),
         );
     }
     return out;
@@ -361,11 +396,15 @@ const cardioRule: PlanRule = {
     const planned = runs + finishers + cardio;
     if (planned < target)
       out.push(
-        finding("cardio_gap", {}, {
-          target,
-          planned,
-          value: target - planned,
-        }),
+        finding(
+          "cardio_gap",
+          {},
+          {
+            target,
+            planned,
+            value: target - planned,
+          },
+        ),
       );
     return out;
   },

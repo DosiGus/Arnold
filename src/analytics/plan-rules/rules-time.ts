@@ -134,16 +134,24 @@ const budgetRule: PlanRule = {
       const slot = runSlots.get(run.session_id);
       const long = slot?.long ?? run.run_type === "long";
       const max = profile?.run?.long_run_minutes_max ?? null;
-      if (long && profile?.run?.long_run_minutes_firm === true && max !== null) {
+      if (
+        long &&
+        profile?.run?.long_run_minutes_firm === true &&
+        max !== null
+      ) {
         // R-F101-05: a firm limit allows no margin (75 ok, 76 blocks).
         if (run.minutes > max)
           out.push(
-            finding("time_budget_exceeded", { session_id: run.session_id }, {
-              minutes: run.minutes,
-              budget: max,
-              ratio: settle(run.minutes / max),
-              value: run.minutes,
-            }),
+            finding(
+              "time_budget_exceeded",
+              { session_id: run.session_id },
+              {
+                minutes: run.minutes,
+                budget: max,
+                ratio: settle(run.minutes / max),
+                value: run.minutes,
+              },
+            ),
           );
         continue;
       }
@@ -185,11 +193,15 @@ const lowTimeRule: PlanRule = {
       profile.days_per_week <= LOW_TIME_DAYS_MAX
     )
       out.push(
-        finding("low_time_slow_progress", {}, {
-          session_minutes: profile.session_minutes,
-          days_per_week: profile.days_per_week,
-          value: profile.session_minutes,
-        }),
+        finding(
+          "low_time_slow_progress",
+          {},
+          {
+            session_minutes: profile.session_minutes,
+            days_per_week: profile.days_per_week,
+            value: profile.session_minutes,
+          },
+        ),
       );
     if (hasNotice(input, "secondary_goal_dropped_time"))
       out.push(finding("secondary_goal_dropped_time", {}, {}));
