@@ -260,18 +260,12 @@ describe("round trip through the server (W3-09d)", () => {
     expect(mismatch).toEqual([]);
     // Known residual (OR-79, W4-02): several long picks exceed the budget.
     expect(residual.get("time_budget_exceeded")).toBe(1);
-    // Real bug (offered candidates, hard finding), see the test.fails below.
-    expect(residual.get("leg_load_above_skeleton")).toBe(33);
-    expect([...residual.keys()].sort()).toEqual([
-      "leg_load_above_skeleton",
-      "time_budget_exceeded",
-    ]);
+    expect([...residual.keys()].sort()).toEqual(["time_budget_exceeded"]);
     pickResidual = residual;
   }, 120_000);
 
-  // BUG (W3-09d): picks offered by candidatesFor can raise the leg load of
-  // a day above the skeleton (hard finding). Flip to `it` once fixed.
-  it.fails("random picks never raise leg_load_above_skeleton", () => {
+  // W3-09e: offered candidates never raise the leg load above the skeleton.
+  it("random picks never raise leg_load_above_skeleton", () => {
     expect(pickResidual.get("leg_load_above_skeleton") ?? 0).toBe(0);
   });
 });

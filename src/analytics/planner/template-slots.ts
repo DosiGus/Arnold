@@ -1404,6 +1404,13 @@ export function adjacentSupersets(session: SessionTemplate): SessionTemplate {
   return { ...session, slots };
 }
 
+const LEG_DAMAGE_RANK: Record<string, number> = {
+  none: 0,
+  low: 1,
+  medium: 2,
+  high: 3,
+};
+
 /**
  * Candidates the final template still offers per slot (B-04, B-08, W3-09c):
  * every exercise the model may pick from the list keeps the planner's plan
@@ -1424,6 +1431,10 @@ export function adjacentSupersets(session: SessionTemplate): SessionTemplate {
  *   (`leg_load_above_skeleton`, F27).
  * - The only compound slot of a session lists only compounds
  *   (`no_compound`, R-F26-09).
+ * - A slot without leg work lists none with leg work (leg muscle or high
+ *   leg damage), on any day: the week may lower a heavy day. On a day below
+ *   heavy a leg slot lists none with higher leg damage than its
+ *   representative (W3-09e, `leg_load_above_skeleton`).
  * - A candidate that on its own (the other slots at their representative)
  *   puts the session above its block limit (1.40 up to 30 min, else 1.35)
  *   is left out (`time_budget_exceeded`, R-F81-03).
@@ -1448,6 +1459,11 @@ export function guardedCandidates(
     e.primary_muscles.some((m) =>
       (LEG_MUSCLES as readonly string[]).includes(m),
     );
+  // Leg work in the sense of the leg load: a leg muscle or high leg damage.
+  const legWorkOf = (c: {
+    exercise: PlannerExercise;
+    traits: ExerciseTraits;
+  }) => legOf(c.exercise) || c.traits.leg_damage === "high";
   const limit =
     session.budget_min <= SHORT_SESSION_MAX_MIN
       ? SHORT_SESSION_MAX_RATIO
@@ -1499,10 +1515,17 @@ export function guardedCandidates(
       if (own !== null && c.traits.pattern !== own) return true;
       // A slot without leg work on a day below heavy never brings leg sets
       // in (F27: light 1–5, none 0; `leg_load_above_skeleton`).
+      // Leg work counts with a leg muscle or high leg damage (W3-09e).
+      // Also on a heavy day: the week may lower the day (beginner, taper,
+      // runs nearby) and then a leg pick in a non-leg slot is extra leg sets.
+      if (!legWorkOf(rep) && legWorkOf(c)) return true;
+      // On a light day a leg slot never lists a heavier leg exercise: no
+      // higher leg damage than its representative (W3-09e).
       if (
         session.leg_load !== "heavy" &&
-        !legOf(rep.exercise) &&
-        legOf(c.exercise)
+        legWorkOf(rep) &&
+        LEG_DAMAGE_RANK[c.traits.leg_damage] >
+          LEG_DAMAGE_RANK[rep.traits.leg_damage]
       )
         return true;
       const keepPatterns = locked.get(slot.slot_id);
