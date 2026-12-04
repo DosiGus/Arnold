@@ -11,6 +11,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlanRule, PlanRuleCode } from "../src/analytics/planner/types";
 import { newTrackerDataset } from "../src/server/account/catalog";
 import { planFixtureDataset } from "../src/server/plan/fixture";
+import { asStored } from "../src/server/plan/plan-under-check";
 import type { PlannerProfileSource } from "../src/server/plan/planner-profile";
 import { runValidationIssues } from "../src/server/plan/run-validation";
 import { ArnoldDatasetSchema } from "../src/shared/arnold-schema-v1";
@@ -330,5 +331,30 @@ describe("route v2: analysis mode (plans without a scaffold)", () => {
     });
     expect(read.validation!.findings).toEqual(context.validation!.findings);
     expect(read.validation!.valid).toBe(false);
+  });
+});
+
+describe("same rule inputs when writing and reading a plan", () => {
+  it("hands the rules scaffold, exceptions and profile in the stored jsonb key order", () => {
+    const written = {
+      weekly_sets: { chest: 7, back: 6, shoulders: 6.5, legs: 9 },
+      overrides: [{ scope: { muscle_group: "back", session_id: "s" } }],
+    };
+    const stored = asStored(written);
+    // Postgres jsonb: shorter keys first, then by bytes.
+    expect(Object.keys(stored)).toEqual(["overrides", "weekly_sets"]);
+    expect(Object.keys(stored.weekly_sets)).toEqual([
+      "back",
+      "legs",
+      "chest",
+      "shoulders",
+    ]);
+    expect(Object.keys(stored.overrides[0].scope)).toEqual([
+      "session_id",
+      "muscle_group",
+    ]);
+    expect(stored).toEqual(written);
+    // A value read back keeps its order.
+    expect(JSON.stringify(asStored(stored))).toBe(JSON.stringify(stored));
   });
 });

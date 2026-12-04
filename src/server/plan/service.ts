@@ -110,6 +110,7 @@ import type {
 } from "../../shared/plan-contract.js";
 import type { BuiltPlan } from "./build-from-picks.js";
 import {
+  asStored,
   checkTimezone,
   planUnderCheck,
   type CheckRules,
@@ -153,6 +154,8 @@ export interface CreateFromScaffoldInput {
   name?: string;
   /** Builds and checks only; nothing is written (proposal in the setup). */
   dry_run?: boolean;
+  /** The caller's zone for "today" of the check, as `validate` takes it. */
+  timezone?: string;
 }
 
 /** A finding as a validation issue (Handbuch 4.6 "Prüfen"). */
@@ -476,7 +479,9 @@ export class TrainingPlanService {
     timezone?: string,
   ): CheckRules | null {
     if (this.planner !== "v2") return null;
-    const scaffold = plan.week_scaffold ?? null;
+    // Stored key order in both paths: the write path checks the model before
+    // it passes through jsonb, the read path what came back (asStored).
+    const scaffold = asStored(plan.week_scaffold ?? null);
     const slot_ids = new Map<string, string>();
     for (const item of items)
       if (
@@ -507,14 +512,14 @@ export class TrainingPlanService {
     }
     return {
       scaffold,
-      overrides: [...(plan.overrides ?? [])],
+      overrides: asStored([...(plan.overrides ?? [])]),
       slot_ids,
       context: {
         week_state,
         version_state: plan.status === "draft" ? "draft" : "active",
         hints_already_reported: [],
       },
-      profile,
+      profile: asStored(profile),
     };
   }
 
@@ -1098,12 +1103,13 @@ export class TrainingPlanService {
       projected,
       candidate,
       undefined,
-      undefined,
+      input.timezone,
       this.rulesFor(
         candidate,
         model.plan,
         [...model.items.values()].map((state) => state.current),
         scaffold.profile,
+        input.timezone,
       ),
     );
     this.assertStorable(validation);
