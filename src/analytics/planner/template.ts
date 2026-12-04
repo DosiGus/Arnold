@@ -45,6 +45,7 @@ import {
   FOCUS_MARGIN_SETS,
   roundHalfUp,
 } from "./constants.js";
+import { traitsOf } from "./exercise-traits.js";
 import { fractionalSets, legSetsOf } from "./set-count.js";
 import { isLegDemandingRun } from "./run-classes.js";
 import {
@@ -2148,14 +2149,6 @@ export function planTemplate(
       }
     }
   }
-  // OR-53 Nr. 2 (W2-09b): a weekly pattern without any candidate (home
-  // without equipment, no pull) is said, not silently ok.
-  for (const need of needs)
-    if (!need.some((p) => present.has(p)))
-      notices.push({
-        code: "pattern_week_uncovered",
-        data: { patterns: need.join(",") },
-      });
   if (keep.size > 0) {
     // The rebuilt pass must not push out the last carrier of another weekly
     // pattern (R-F26-05): those slots are kept too.
@@ -2167,6 +2160,27 @@ export function planTemplate(
     }
     final = buildSessions(restoredSets, keep, prefer);
   }
+  // OR-53 Nr. 2 (W2-09b), OR-65 W2-09e (b): a weekly pattern counts only
+  // where a slot of the final pass really carries it (representative with
+  // repetitions and sets; holds do not count, E3 1.1). Otherwise it is
+  // said (home without equipment, no pull), never silently ok.
+  const carried = new Set<Pattern>();
+  for (const session of final.sessions) {
+    if (session.supplementary) continue;
+    const reps = final.results.get(session.session_key)!.representatives;
+    for (const slot of session.slots) {
+      const exercise = byId.get(reps[slot.slot_id] ?? "");
+      if (exercise === undefined || slot.sets_target <= 0) continue;
+      const traits = traitsOf(exercise);
+      if (traits.measure === "reps") carried.add(traits.pattern);
+    }
+  }
+  for (const need of needs)
+    if (!need.some((p) => carried.has(p)))
+      notices.push({
+        code: "pattern_week_uncovered",
+        data: { patterns: need.join(",") },
+      });
   for (const notice of final.notices) notices.push(notice);
   mobility.splice(0, mobility.length, ...final.mobility);
   restI = final.restI;
