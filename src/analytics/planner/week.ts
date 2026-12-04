@@ -73,6 +73,8 @@ import {
   VOLUME_GROWTH_MAX,
   WEEKLY_SET_RANGES,
   roundHalfUp,
+  FOCUS_GROUPS_AUTO_MAX,
+  FOCUS_MARGIN_SETS,
 } from "./constants.js";
 import { CONTINUOUS_MINUTES } from "../running/catalog.js";
 import { PlannerInputError } from "./template.js";
@@ -83,6 +85,7 @@ import {
   runWalkMinutes,
 } from "./template-runs.js";
 import { LEG_SET_PATTERNS } from "./template-slots.js";
+import { focusGroupsOf } from "./template-volume.js";
 import { plannedRpeOf, strengthLoadMinutes } from "./week-load.js";
 import type {
   DayPlan,
@@ -1454,6 +1457,57 @@ export function planWeek(
       skipped: x.skipped,
     };
   });
+
+  // OR-65 W2-09e (k), U-a-10: a lowered week (re-entry, deload, ramp,
+  // lighter week) keeps the focus distance. While a focus group lies below
+  // the median of the other groups plus its margin, its slots get a set back
+  // (never above the template, never a leg slot); where that is not enough,
+  // the week says so (`focus_margin_unreachable`).
+  if (counted) {
+    const names = [...new Set(profile.focus_muscle_groups ?? [])];
+    const legSplit = template.weekly_sets.legs_front !== undefined;
+    const tracked = Object.keys(template.weekly_sets) as VolumeGroup[];
+    const focusWeek = new Set(
+      names
+        .flatMap((n) => focusGroupsOf(n, legSplit) ?? [])
+        .filter((g) => tracked.includes(g)),
+    );
+    const others = tracked.filter((g) => !focusWeek.has(g));
+    // The halved bonus of more than two focus groups is at least 1 (U-a-10).
+    const margin =
+      names.length > FOCUS_GROUPS_AUTO_MAX ? 1 : FOCUS_MARGIN_SETS;
+    const medianNow = () => {
+      const v = others.map((g) => groupSum(live, g, "week")).sort((a, b) => a - b);
+      const m = Math.floor(v.length / 2);
+      return v.length % 2 === 1 ? v[m]! : (v[m - 1]! + v[m]!) / 2;
+    };
+    const lowered = (g: VolumeGroup) =>
+      groupSum(live, g, "week") < groupSum(live, g, "kept") - SUM_EPSILON;
+    const weekLowered = tracked.some(lowered);
+    if (others.length > 0 && weekLowered)
+      for (const g of [...focusWeek].sort()) {
+        const short = () =>
+          groupSum(live, g, "week") < medianNow() + margin - SUM_EPSILON;
+        while (short()) {
+          const hit = pickSlot(g, false);
+          if (hit === null) break;
+          hit.x.slots[hit.i] = {
+            ...hit.x.slots[hit.i]!,
+            sets_target: hit.x.slots[hit.i]!.sets_target + 1,
+          };
+        }
+        if (short())
+          notices.push({
+            code: "focus_margin_unreachable",
+            data: {
+              group: g,
+              sets: roundHalfUp(groupSum(live, g, "week")),
+              median: medianNow(),
+              margin,
+            },
+          });
+      }
+  }
 
   // ---------------------------------------------- weekly T (G-22, U-a-7)
   // W2-09c (OR-54 Nr. 1): with the credits T is what the week's slots give

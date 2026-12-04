@@ -2363,15 +2363,20 @@ export function planTemplate(
   for (const g of volume.focus.groups) {
     const own = weekly_sets[g];
     if (own === undefined) continue;
+    // OR-65 W2-09e: fractional sets, as the check counts them (a rounded
+    // T of 5 can hide 4.5 sets below median + margin).
     const others = (Object.keys(weekly_sets) as VolumeGroup[])
       .filter((x) => !volume.focus.groups.includes(x))
-      .map((x) => weekly_sets[x]!.target);
+      .map((x) => planned[x] ?? 0);
     if (others.length === 0) continue;
     const median = medianOf(others);
     // The notice takes the full margin of R-F20-06 (FOCUS_MARGIN_SETS), also
     // where the bonus could not be granted (U-a-10 lowers only the check).
     const margin = FOCUS_MARGIN_SETS;
-    if (own.target < median + margin)
+    if (
+      own.target < medianOf(others.map(roundHalfUp)) + margin ||
+      (planned[g] ?? 0) < median + margin - 1e-9
+    )
       notices.push({
         code: "focus_margin_unreachable",
         data: { group: g, sets: own.target, median, margin },

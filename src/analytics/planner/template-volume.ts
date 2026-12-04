@@ -362,7 +362,10 @@ export function distributeLegSets(
 /* ------------------------------------------------------------ focus */
 
 /** Focus names (MUSCLE_GROUPS) → volume groups; glutes follow set-count (W-10). */
-function focusGroupsOf(name: string, legSplit: boolean): VolumeGroup[] | null {
+export function focusGroupsOf(
+  name: string,
+  legSplit: boolean,
+): VolumeGroup[] | null {
   switch (name) {
     case "chest":
     case "back":
