@@ -10,6 +10,10 @@
  * - At most `OVERRIDES_MAX_PER_VERSION` per plan version; the next one is
  *   `OVERRIDE_LIMIT_EXCEEDED` (R-F76-04, U-b-33).
  * - `drawback_de` comes from `drawbackOf`, never from the model (R-F76-05).
+ * - A code with a quantity (`QUANTITY_CODES`, A-7, A-11, B-14, B-15) is
+ *   covered only with `value`, in the direction of the deviation and up to
+ *   `value`; `overrideValueOf` gives the number of an open finding for the
+ *   server to store.
  */
 import {
   OVERRIDES_MAX_PER_VERSION,
@@ -175,12 +179,117 @@ export function scopeKey(scope: OverrideScope): string {
     .join(";");
 }
 
+type Data = Finding["data"];
+
+const numberOf = (value: unknown): number | null =>
+  typeof value === "number" && Number.isFinite(value) ? value : null;
+
+/**
+ * How a finding of a code with a quantity grows worse (A-7, A-11, B-14,
+ * B-15; R-F80-04, R-F80-11, R-F76-06/-08, D-006): the number in the finding
+ * the override's `value` bounds, and the direction.
+ * - `up`: more is worse; the override covers up to `value`.
+ * - `down`: less is worse; the override covers down to `value`.
+ * - `band`: both ways out of `[low, high]`; the override covers the side its
+ *   `value` lies on, up to (or down to) `value`.
+ * Per-session codes count their positions (`data.count`): a further position
+ * with the same disadvantage in the session is a new finding, not covered.
+ */
+interface Quantity {
+  readonly actual: (data: Data) => number | null;
+  readonly direction: "up" | "down" | "band";
+  readonly band?: (data: Data) => { low: number; high: number } | null;
+}
+
+const byValue = (direction: "up" | "down"): Quantity => ({
+  actual: (data) => numberOf(data.value),
+  direction,
+});
+const byCount: Quantity = {
+  actual: (data) => numberOf(data.count),
+  direction: "up",
+};
+const aroundExpected: Quantity = {
+  actual: (data) => numberOf(data.value),
+  direction: "band",
+  band: (data) => {
+    const expected = numberOf(data.expected);
+    return expected === null ? null : { low: expected, high: expected };
+  },
+};
+
+/** The overridable codes with a quantity: an override needs `value` (A-7, B-14). */
+export const QUANTITY_CODES: Readonly<Partial<Record<PlanRuleCode, Quantity>>> =
+  {
+    strength_sessions_mismatch: aroundExpected,
+    run_sessions_mismatch: aroundExpected,
+    fewer_days_than_skeleton: byValue("down"),
+    hard_runs_exceeded: byValue("up"),
+    hard_units_exceeded: byValue("up"),
+    leg_load_above_skeleton: byValue("up"),
+    weekly_sets_out_of_tolerance: {
+      actual: (data) => numberOf(data.sets),
+      direction: "band",
+      band: (data) => {
+        const high = numberOf(data.allowed_max);
+        if (high === null) return null;
+        return {
+          low: numberOf(data.allowed_min) ?? Number.NEGATIVE_INFINITY,
+          high,
+        };
+      },
+    },
+    focus_not_emphasised: byValue("down"),
+    protect_area_high_load: byCount,
+    rir_zero_main_lift: byCount,
+    top_backoff_beginner: byCount,
+    plyometric_beginner: byCount,
+    beginner_strength_sessions_exceeded: byValue("up"),
+    beginner_days_exceeded: byValue("up"),
+    beginner_group_frequency_low: byValue("down"),
+    time_budget_exceeded: byValue("up"),
+  };
+
+/**
+ * The `value` an override for this finding takes (B-14: the server sets it
+ * from the open finding when the model names none): the finding's quantity,
+ * or null for a code without one or a finding without a number.
+ */
+export function overrideValueOf(
+  finding: Pick<Finding, "code" | "data">,
+): number | null {
+  const quantity = QUANTITY_CODES[finding.code];
+  return quantity === undefined ? null : quantity.actual(finding.data);
+}
+
+/** Does `value` cover the quantity `actual` of a finding in its direction? */
+function withinValue(
+  quantity: Quantity,
+  data: Data,
+  actual: number,
+  value: number,
+): boolean {
+  if (quantity.direction === "up") return actual <= value;
+  if (quantity.direction === "down") return actual >= value;
+  const band = quantity.band?.(data) ?? null;
+  if (band === null) return actual <= value;
+  if (actual > band.high) return value >= actual;
+  if (actual < band.low) return value <= actual;
+  return false;
+}
+
 /**
  * Does the override lift the finding? Same code; the override sets every
  * scope field of its code (`{}` only for codes without fields, OR-58 Nr. 1)
- * and each has the same value in the finding's scope;
- * with `value`, the finding's `data.value` must be a number not above it
- * (e.g. the allowed weekly sets, R-F80-04). Only overridable codes match.
+ * and each has the same value in the finding's scope. Only overridable
+ * codes match.
+ * - A code with a quantity (`QUANTITY_CODES`): a finding with its number
+ *   needs an override with `value`, and is covered only in the direction of
+ *   the deviation up to `value` (A-7, A-11, B-14, B-15); without `value` it
+ *   stays open. A finding without the number takes no `value` (unknown is
+ *   not 0).
+ * - Any other code with `value`: the finding's `data.value` must be a number
+ *   not above it.
  */
 export function overrideCovers(
   override: Override,
@@ -193,6 +302,13 @@ export function overrideCovers(
   for (const field of SCOPE_FIELDS) {
     const wanted = override.scope[field];
     if (wanted !== undefined && finding.scope[field] !== wanted) return false;
+  }
+  const quantity = QUANTITY_CODES[override.code];
+  if (quantity !== undefined) {
+    const actual = quantity.actual(finding.data);
+    if (actual === null) return override.value === undefined;
+    if (override.value === undefined) return false;
+    return withinValue(quantity, finding.data, actual, override.value);
   }
   if (override.value !== undefined) {
     const actual = finding.data.value;

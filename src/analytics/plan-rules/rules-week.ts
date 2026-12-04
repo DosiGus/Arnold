@@ -10,8 +10,13 @@
  *   cardio unit (G-3, AB-60). Mobility never counts (D-020). A day with
  *   nothing but a race does not count either: a race may lie outside the
  *   training days (E5 B27a) and race notes trigger no block rule (OR-55 F3).
- * - Units without weekday have no day; rules that need all days of the plan
- *   (fewer days than the scaffold) stay silent then (unknown is unknown).
+ * - A run after the strength work of a session (`after_strength`) is on that
+ *   session's day (A-2, AB-23), never on its own stored weekday.
+ * - A unit without weekday counts cautiously as a training day of its own
+ *   (A-1, G-15, R-F79-02): for the day limits, the rest day, the beginner
+ *   days and the fixed days (it fills the free fixed days first);
+ *   `fewer_days_than_skeleton` then only reports a sure shortfall, and the
+ *   chain of U-a-17 only knows the placed days.
  * - Units are compared with the stored template (the plan is built from it);
  *   training days with the stored standard week (OR-55 F3: the planner's
  *   own caps `days_capped_fixed_weekdays`, `beginner_days_capped`,
@@ -93,17 +98,37 @@ export const isHardRun = (run: Run): boolean =>
       })
     : true);
 
-function weekdayOfRun(run: Run, plan: PlanUnderCheck): IsoWeekday | null {
-  if (run.weekday !== null) return run.weekday;
-  if (run.placement !== "after_strength" || run.after_session_id === null)
-    return null;
-  return (
-    plan.sessions.find((s) => s.session_id === run.after_session_id)?.weekday ??
-    null
-  );
+/**
+ * Weekday of a run (A-2, O1, AB-23): a run after the strength work of a known
+ * session (`after_strength`) is on that session's day, whatever its own
+ * stored weekday says (moving the session moves the run); null when that
+ * session has no weekday. Every other run has its own weekday.
+ */
+export function weekdayOfRun(
+  run: Run,
+  plan: PlanUnderCheck,
+): IsoWeekday | null {
+  if (run.placement === "after_strength" && run.after_session_id !== null) {
+    const session = plan.sessions.find(
+      (s) => s.session_id === run.after_session_id,
+    );
+    if (session !== undefined) return session.weekday;
+  }
+  return run.weekday;
 }
 
-/** Training days of the plan (see the conventions above) and unplaced units. */
+/** A run that is part of a strength session of the plan (`after_strength`). */
+const inSession = (run: Run, plan: PlanUnderCheck): boolean =>
+  run.placement === "after_strength" &&
+  run.after_session_id !== null &&
+  plan.sessions.some((s) => s.session_id === run.after_session_id);
+
+/**
+ * Training days of the plan (see the conventions above) and unplaced units:
+ * strength sessions, runs (no race) and own cardio units without weekday. A
+ * run after a session without weekday is part of that session, not a unit of
+ * its own.
+ */
 export function planDays(plan: PlanUnderCheck): {
   days: Set<IsoWeekday>;
   unplaced: number;
@@ -115,9 +140,23 @@ export function planDays(plan: PlanUnderCheck): {
     else days.add(day);
   };
   for (const s of plan.sessions) put(s.weekday);
-  for (const r of plan.runs) if (r.is_race !== true) put(weekdayOfRun(r, plan));
+  for (const r of plan.runs) {
+    if (r.is_race === true) continue;
+    const day = weekdayOfRun(r, plan);
+    if (day === null && inSession(r, plan)) continue;
+    put(day);
+  }
   for (const c of plan.cardio) put(c.weekday);
   return { days, unplaced };
+}
+
+/**
+ * Training days counted cautiously (A-1, G-15, R-F79-02): every unit without
+ * a weekday is a training day of its own, at most seven in all.
+ */
+export function cautiousDayCount(plan: PlanUnderCheck): number {
+  const { days, unplaced } = planDays(plan);
+  return Math.min(WEEK.length, days.size + unplaced);
 }
 
 /** Training days of the stored standard week, counted like the plan's. */
@@ -371,27 +410,38 @@ const daysRule: PlanRule = {
     const { plan, scaffold, profile } = input;
     const out: RawFinding[] = [];
     const { days, unplaced } = planDays(plan);
-    const count = days.size;
+    // A-1: a unit without weekday is a training day of its own (cautious).
+    const count = cautiousDayCount(plan);
 
     const allowed = allowedDays(input);
     if (allowed !== null && count > allowed)
-      out.push(finding("days_total_exceeded", { value: count, allowed }));
+      out.push(
+        finding("days_total_exceeded", { value: count, allowed, unplaced }),
+      );
 
     const fixed = fixedDays(profile ?? scaffold?.profile ?? null);
     if (fixed !== null) {
       const outside = [...days].filter((d) => !fixed.includes(d));
-      if (outside.length > 0)
+      // A-1: units without weekday fill the free fixed days first; the rest
+      // lies outside them.
+      const freeFixed = fixed.filter((d) => !days.has(d)).length;
+      const loose = Math.max(0, unplaced - freeFixed);
+      if (outside.length + loose > 0)
         out.push(
           finding("fixed_day_violated", {
-            value: outside.length,
-            weekday: Math.min(...outside),
+            value: outside.length + loose,
+            weekday: outside.length > 0 ? Math.min(...outside) : null,
+            unplaced: loose,
           }),
         );
     }
 
-    if (count === 7) out.push(finding("no_rest_day", { value: count }));
+    if (count === 7)
+      out.push(finding("no_rest_day", { value: count, unplaced }));
 
-    if (scaffold !== null && unplaced === 0) {
+    // With units without weekday: fewer days only when even every one of
+    // them on a day of its own stays below the scaffold (a sure shortfall).
+    if (scaffold !== null) {
       const expected = standardDays(scaffold).size;
       if (count < expected)
         out.push(
@@ -408,7 +458,8 @@ const daysRule: PlanRule = {
     )
       out.push(finding("beginner_days_exceeded", { value: count }));
 
-    // U-a-17: only an avoidable chain; never with six days or more.
+    // U-a-17: only an avoidable chain; never with six days or more. Units
+    // without weekday have no place in a chain.
     const chain = longestChain(days);
     const limit =
       beginner &&
@@ -519,15 +570,16 @@ export function effectiveRuns(
   return plan.runs.flatMap((run) => {
     const slotId = slotOfRun.get(run.session_id);
     const slot = slotId === undefined ? undefined : slots.get(slotId);
+    // A-9: a run moved to another day is an own change as well.
     if (
       slot === undefined ||
       run.run_type !== slot.run_type ||
-      run.minutes !== slot.minutes_max
+      run.minutes !== slot.minutes_max ||
+      weekdayOfRun(run, plan) !== slot.weekday
     )
       return [run];
     const inWeek = weekRuns.get(slot.run_slot_id);
-    if (inWeek === undefined)
-      return weekdayOfRun(run, plan) === slot.weekday ? [] : [run];
+    if (inWeek === undefined) return [];
     if (!inWeek.downgraded) return [run];
     return [{ ...run, run_type: inWeek.run_type, minutes: inWeek.minutes }];
   });
@@ -559,15 +611,16 @@ export function effectiveCardio(
   return plan.cardio.flatMap((unit) => {
     const slotId = slotOfUnit.get(unit.session_id);
     const slot = slotId === undefined ? undefined : slots.get(slotId);
+    // A-9: a unit moved to another day is an own change as well.
     if (
       slot === undefined ||
       unit.intensity !== slot.intensity ||
-      unit.minutes !== slot.minutes
+      unit.minutes !== slot.minutes ||
+      unit.weekday !== slot.weekday
     )
       return [unit];
     const inWeek = weekUnits.get(slot.cardio_slot_id);
-    if (inWeek === undefined)
-      return unit.weekday === slot.weekday ? [] : [unit];
+    if (inWeek === undefined) return [];
     if (!inWeek.downgraded) return [unit];
     return [{ ...unit, intensity: inWeek.intensity, minutes: inWeek.minutes }];
   });

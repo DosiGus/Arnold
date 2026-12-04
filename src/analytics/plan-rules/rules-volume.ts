@@ -594,7 +594,8 @@ function plannerWeekSetsOf(
  * `focus_margin_unreachable` the full margin counts (OR-60 b), but a plan
  * that keeps at least the planner week's sets of that group, with the other
  * groups not above the planner week's median, gets no blocking finding
- * (OR-69, OR-72 Nr. 2).
+ * (OR-69, OR-72 Nr. 2); the planner's `focus_bonus_halved` opens the same
+ * way for every focus group (B-07).
  */
 const focusRule: PlanRule = {
   codes: ["focus_not_emphasised"],
@@ -629,6 +630,7 @@ const focusRule: PlanRule = {
         .filter((n) => n.code === "focus_margin_unreachable")
         .map((n) => String(n.data.group)),
     );
+    const halved = hasNotice(input, "focus_bonus_halved");
     // OR-69, OR-72 Nr. 2: the planner's own levels, in the stored standard
     // week (the week the plan is built from) and in the checked week.
     const plannerWeeks = [input.scaffold?.standard_week ?? null, input.week]
@@ -652,8 +654,11 @@ const focusRule: PlanRule = {
       // shortfall is the planner's and its notice says so: at most a hint
       // (OR-55 F3), so no blocking finding. Otherwise (the user cut the
       // focus or raised the others) the finding stays.
+      // B-07: the planner's `focus_bonus_halved` (more than two focus groups,
+      // R-F20-02) names the same cause for every focus group: the halved
+      // bonus may not reach the margin either.
       const plannerLevel =
-        unreachable.has(group) &&
+        (unreachable.has(group) || halved) &&
         plannerWeeks.some(({ week, median: plannerMedian }) => {
           const own = plannerWeekSetsOf(input, week, group);
           return (
@@ -686,10 +691,15 @@ const focusRule: PlanRule = {
 };
 
 /**
- * Leg load per day (R-F75-26, R-F80-07, G-20): above the skeleton's day
- * (`TemplateDay.leg_load`; a week day may raise it, race and taper weeks
- * never lower it, OR-55 F3); lower is allowed. Heavy days above 16 leg sets
- * (beginner 10) get a hint (R-F23-04).
+ * Leg load per day (R-F75-26, R-F80-07, G-20, G-22): above the day of the
+ * checked week (A-6): where the week holds strength on that weekday, its
+ * `leg_load` is the limit (the beginner weeks of F6-03 and G-24 are `light`,
+ * a lighter or taper week lowers it); positions left as created count with
+ * the week's values, so Arnold's own plan stays within. Where the week has
+ * no strength on the day (a day the week drops for the race, a skipped day,
+ * analysis without a week) the skeleton's day counts (`TemplateDay.leg_load`;
+ * race notes trigger no block, OR-55 F3). Lower is allowed. Heavy days above
+ * 16 leg sets (beginner 10) get a hint (R-F23-04).
  */
 const legLoadRule: PlanRule = {
   codes: ["leg_load_above_skeleton", "heavy_leg_sets_range"],
@@ -706,12 +716,13 @@ const legLoadRule: PlanRule = {
           (d) => d.weekday === weekday,
         );
         const weekDay = input.week?.days.find(
-          (d) => d.weekday === weekday && !d.skipped,
+          (d) => d.weekday === weekday && !d.skipped && d.strength !== null,
         );
-        const allowed = Math.max(
-          LEG_RANK[tplDay?.leg_load ?? "none"],
-          LEG_RANK[weekDay?.leg_load ?? "none"],
-        );
+        const allowedLevel: LegLoadLevel =
+          weekDay !== undefined
+            ? weekDay.leg_load
+            : (tplDay?.leg_load ?? "none");
+        const allowed = LEG_RANK[allowedLevel];
         if (LEG_RANK[load.level] > allowed) {
           const sessions = input.plan.sessions.filter(
             (s) => s.weekday === weekday,
@@ -733,7 +744,7 @@ const legLoadRule: PlanRule = {
                 { weekday, session_id: session.session_id },
                 {
                   level: load.level,
-                  allowed: tplDay?.leg_load ?? "none",
+                  allowed: allowedLevel,
                   leg_sets: load.leg_sets,
                   value: LEG_RANK[load.level],
                 },
@@ -804,10 +815,56 @@ const sessionCapRule: PlanRule = {
 };
 
 /**
+ * Planner notices that explain a beginner's main group below twice a week
+ * (R-F70-04, OR-73: too little equipment or too few slots; the planner says
+ * so instead of the check blocking). `data.group` names the group. The code
+ * is the one W3-09c gives the planner.
+ */
+export const FREQUENCY_NOTICES: readonly string[] = [
+  "group_frequency_unreachable",
+];
+
+/**
+ * How often the planner trains a group in a week (OR-69 pattern: the
+ * planner's level): the full strength sessions of the stored standard week
+ * whose slots give the group a full credit. Null when not derivable (no
+ * scaffold, a slot without credits).
+ */
+function plannerFrequencyOf(
+  input: RuleInput,
+  group: VolumeGroup,
+): number | null {
+  const scaffold = input.scaffold;
+  if (scaffold === null) return null;
+  let n = 0;
+  for (const day of scaffold.standard_week.days) {
+    if (day.skipped || day.strength === null) continue;
+    const session = scaffold.template.sessions.find(
+      (s) => s.session_key === day.strength!.session_key,
+    );
+    if (session === undefined) return null;
+    if (session.supplementary) continue;
+    let trains = false;
+    for (const slot of day.strength.slots) {
+      const credits = session.slots.find(
+        (s) => s.slot_id === slot.slot_id,
+      )?.group_credits;
+      if (credits === undefined) return null;
+      if ((credits[group] ?? 0) >= 1 - EPS && slot.sets_target > 0)
+        trains = true;
+    }
+    if (trains) n += 1;
+  }
+  return n;
+}
+
+/**
  * Frequency and split (F15, F17, F18, R-F70-04): a strength session trains a
  * group when a position has it as primary muscle (one full credit, like the
  * planner). Beginners with at least 3 strength sessions need every main group
- * twice (`beginner_group_frequency_low`, overridable); otherwise a main group
+ * twice (`beginner_group_frequency_low`, overridable; not with a planner
+ * notice of `FREQUENCY_NOTICES` for the group while the plan keeps the
+ * planner's frequency of it, OR-69 pattern); otherwise a main group
  * only once with at least 2 sessions is `split_low_frequency`, never trained
  * at all `split_missing_group`. A wished split that does not fit the number of
  * strength sessions, or the planner's fallback from it (`split_wish_fallback`,
@@ -833,6 +890,14 @@ const frequencyRule: PlanRule = {
       for (const g of trained) frequency.set(g, (frequency.get(g) ?? 0) + 1);
     }
     const beginner = strengthLevelOf(input) === "beginner";
+    // OR-73 (W3-09c planner, W3-09b check), OR-69 pattern: with the planner's
+    // notice for the group and at least the planner's own frequency of it,
+    // the shortfall is the planner's and its notice says so: no finding.
+    const explained = new Set(
+      noticesOf(input)
+        .filter((x) => FREQUENCY_NOTICES.includes(x.code as string))
+        .map((x) => String(x.data.group)),
+    );
     for (const group of groups) {
       const f = frequency.get(group) ?? 0;
       if (
@@ -840,6 +905,8 @@ const frequencyRule: PlanRule = {
         n >= BEGINNER_FREQUENCY_MIN_SESSIONS &&
         f < GROUP_FREQUENCY_MIN
       ) {
+        const planner = plannerFrequencyOf(input, group);
+        if (explained.has(group) && planner !== null && f >= planner) continue;
         out.push(
           finding(
             "beginner_group_frequency_low",

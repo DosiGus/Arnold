@@ -23,6 +23,8 @@ import {
 import {
   PROTECT_AREA_MEDIUM_REPS_MIN,
   PROTECT_AREA_MEDIUM_RIR_MIN,
+  PROTECT_AREA_OVERRIDE_REPS_MIN,
+  PROTECT_AREA_OVERRIDE_RIR_MIN,
   REP_EXTREME_MAX,
   REP_EXTREME_MIN,
   REP_RANGES,
@@ -49,6 +51,7 @@ import type {
   SessionTemplateKey,
 } from "../planner/types.js";
 import { STARTER_EXERCISES } from "../../shared/exercise-starter-catalog.js";
+import { mainItemIds } from "./matching.js";
 
 type Session = PlanUnderCheck["sessions"][number];
 type Item = Session["items"][number];
@@ -210,15 +213,26 @@ function templatesOf(scaffold: Planned | null): Map<string, SessionTemplate> {
   return out;
 }
 
-/** Strength beginner: the planner's resolved level, else the profile; null counts as beginner like in the planner. */
+/**
+ * Strength beginner (A-14, R-F37-04, R-F90-06): the scaffold's resolved
+ * level first (as `rules-week.ts`), also with `profile = null`; without a
+ * scaffold the profile like the planner (R-F1-08, U-b-37: unknown or
+ * `last_training = never` is a beginner); without both the level is unknown
+ * (OR-65 F4).
+ */
 function isBeginner(input: RuleInput): boolean {
-  // Without a profile the level is unknown (OR-58, like the profile rules).
-  if (input.profile === null) return false;
-  const level =
-    input.scaffold?.template.levels.strength ??
-    input.profile?.strength_level ??
-    null;
-  return level === null || level === "beginner";
+  const { scaffold, profile } = input;
+  if (scaffold !== null)
+    return (
+      scaffold.template.levels.strength === null ||
+      scaffold.template.levels.strength === "beginner"
+    );
+  if (profile === null) return false;
+  return (
+    profile.strength_level === null ||
+    profile.strength_level === "beginner" ||
+    profile.strength_last_training === "never"
+  );
 }
 
 /* ----------------------------------------------------------------- Data rules */
@@ -302,8 +316,11 @@ function placeOf(session: Session, profile: PlannerProfile): Place | null {
  * `avoided_exercise` (R-F32-03, R-F75-07), `equipment_impossible`
  * (R-F32-02, R-F75-08), `equipment_missing` (R-F79), `preferred_not_placed`
  * (R-F31-03). Equipment: the planner's own check (`equipmentOk`). With
- * `mixed` and no known place the smallest common set applies (home); a lack
- * is hard, and only a hint when the profile has a gym day to move to.
+ * `mixed` and no known place the smallest common set applies (home, F107);
+ * a lack there is hard like at a known place (A-8, OR-65 F2 as written): a
+ * gym day elsewhere does not make it a hint, since the session is not bound
+ * to it. `equipment_missing` stays in the register for a substitute the
+ * place offers (5.3); the check has no such case left.
  */
 const CHOICE_RULE: PlanRule = {
   codes: [
@@ -316,9 +333,6 @@ const CHOICE_RULE: PlanRule = {
     const profile = input.profile;
     if (profile === null) return [];
     const avoided = new Set(profile.avoided_exercise_ids);
-    const hasGymDay = Object.values(profile.place_by_weekday ?? {}).includes(
-      "gym",
-    );
     const out: Raw[] = [];
     for (const session of input.plan.sessions) {
       out.push(
@@ -330,22 +344,13 @@ const CHOICE_RULE: PlanRule = {
       );
       const place = placeOf(session, profile);
       // An unknown place plans with the smallest common set (home, F107):
-      // `equipmentOk(null)` is that check. A missing device is then still
-      // hard, unless the profile has a gym day the exercise can move to
-      // (OR-65 F2: a hint only when a place with the device exists).
+      // `equipmentOk(null)` is that check, and a missing device is hard
+      // (A-8, OR-65 F2).
       const lacking = session.items.filter(
         (item) =>
           item.catalog.known && !equipmentOk(asExercise(item), place, profile),
       );
-      out.push(
-        ...perSession(
-          place === null && hasGymDay
-            ? "equipment_missing"
-            : "equipment_impossible",
-          session,
-          lacking,
-        ),
-      );
+      out.push(...perSession("equipment_impossible", session, lacking));
     }
     const placed = new Set(
       input.plan.sessions.flatMap((s) => s.items.map((i) => i.exercise_id)),
@@ -375,7 +380,11 @@ const CHOICE_RULE: PlanRule = {
  * `protect_area_high_load` (R-F32-04, R-F72-09: reviewed `high` only),
  * `protect_area_high_load_unreviewed` (E3-10: unreviewed `high`),
  * `protect_area_medium_intensity` (R-F72-03, G-17: `medium` with too little
- * reserve or too few repetitions; RIR floor per role after F35).
+ * reserve or too few repetitions; RIR floor per role after F35; A-10,
+ * R-F72-09: also a reviewed `high` exercise below the conditions of an
+ * override, RIR `PROTECT_AREA_OVERRIDE_RIR_MIN` and
+ * `PROTECT_AREA_OVERRIDE_REPS_MIN` repetitions, so the hint stays once the
+ * block is overridden).
  */
 const PROTECT_RULE: PlanRule = {
   codes: [
@@ -405,6 +414,20 @@ const PROTECT_RULE: PlanRule = {
         item.target_rir < rirFloor(item) ||
         item.reps_min === null ||
         item.reps_min < PROTECT_AREA_MEDIUM_REPS_MIN);
+    // A-10, R-F72-09: a reviewed `high` exercise kept by an override still
+    // wants RIR ≥ 3 and at least 10 repetitions; harder is the hint.
+    const tooHardKept = (item: Item): boolean =>
+      !isHold(item) &&
+      (item.target_rir === null ||
+        item.target_rir < PROTECT_AREA_OVERRIDE_RIR_MIN ||
+        item.reps_min === null ||
+        item.reps_min < PROTECT_AREA_OVERRIDE_REPS_MIN);
+    const intensityHit = (item: Item): BodyArea | null =>
+      areaWith(item, (l) => l.level === "medium") !== null && tooHard(item)
+        ? areaWith(item, (l) => l.level === "medium")
+        : tooHardKept(item)
+          ? areaWith(item, (l) => l.level === "high" && l.reviewed)
+          : null;
     const out: Raw[] = [];
     for (const session of input.plan.sessions) {
       const group = (
@@ -413,10 +436,9 @@ const PROTECT_RULE: PlanRule = {
           level: "medium" | "high";
           reviewed: boolean;
         }) => boolean,
-        extra: (item: Item) => boolean = () => true,
       ) => {
         const hits = session.items.filter(
-          (item) => areaWith(item, test) !== null && extra(item),
+          (item) => areaWith(item, test) !== null,
         );
         const first = hits[0];
         return first === undefined
@@ -434,12 +456,17 @@ const PROTECT_RULE: PlanRule = {
           "protect_area_high_load_unreviewed",
           (l) => l.level === "high" && !l.reviewed,
         ),
-        ...group(
-          "protect_area_medium_intensity",
-          (l) => l.level === "medium",
-          tooHard,
-        ),
       );
+      const intense = session.items.filter(
+        (item) => intensityHit(item) !== null,
+      );
+      const firstIntense = intense[0];
+      if (firstIntense !== undefined)
+        out.push(
+          ...perSession("protect_area_medium_intensity", session, intense, {
+            area: intensityHit(firstIntense),
+          }),
+        );
     }
     return out;
   },
@@ -806,6 +833,10 @@ const SESSION_RULE: PlanRule = {
       ),
     );
     const strengthGoal = input.profile?.primary_goal === "strength";
+    // A-4: the main lift is the position on a main slot (matching), the
+    // stored role only besides it.
+    const mains = mainItemIds(input);
+    const isMain = (item: Item) => mains.has(item.plan_item_id);
     for (const session of input.plan.sessions) {
       const items = ordered(session);
       const known = items.filter(isKnown);
@@ -852,7 +883,7 @@ const SESSION_RULE: PlanRule = {
 
       // Main lift first, or second behind one power/plyo exercise.
       const misplaced = items.filter((item, index) => {
-        if (item.role !== "main") return false;
+        if (!isMain(item)) return false;
         if (index === 0) return false;
         return !(index === 1 && isPowerOrPlyo(items[0] as Item));
       });
@@ -870,7 +901,7 @@ const SESSION_RULE: PlanRule = {
             session,
             items.filter(
               (item) =>
-                item.role === "main" &&
+                isMain(item) &&
                 item.superset_group !== null &&
                 items.some(
                   (other) =>
@@ -917,7 +948,7 @@ const SESSION_RULE: PlanRule = {
           "warmup_sets_skipped_heavy_main",
           session,
           items.filter((item) => {
-            if (item.role !== "main" || isHold(item)) return false;
+            if (!isMain(item) || isHold(item)) return false;
             if (item.reps_max === null || item.reps_max > HEAVY_MAIN_REPS_MAX)
               return false;
             const slotId = slotOf.get(item.plan_item_id) ?? null;
@@ -956,6 +987,7 @@ const DOSE_RULE: PlanRule = {
   ],
   check(input) {
     const beginner = isBeginner(input);
+    const mains = mainItemIds(input);
     const out: Raw[] = [];
     for (const session of input.plan.sessions) {
       const items = ordered(session);
@@ -1009,7 +1041,7 @@ const DOSE_RULE: PlanRule = {
           items.filter(
             (item) =>
               item.target_rir === 0 &&
-              (item.role === "main" ||
+              (mains.has(item.plan_item_id) ||
                 // Unknown traits count as high damage (unknown is not 0).
                 item.traits === null ||
                 item.traits.leg_damage === "high"),
