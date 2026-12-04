@@ -1,8 +1,18 @@
 # Planungsregeln für Arnold-Pläne
 
-Stand 1.4 (November 2026). Die Zahlen sind Produktentscheidungen von Arnold, abgeleitet aus der Evidenz in `trainingswissenschaft.md`: Startwerte für einen guten Plan, keine wissenschaftlich festgelegten Pflichtwerte. Wünsche des Nutzers gehen vor. Startgewichte, Cardio-Minuten, Wochentage und Reihenfolge der Krafteinheiten sowie Aufwärmsätze setzt der Server; plane sie nicht. Bei festen Wochentagen (`training_days`) legt er die Einheiten so, dass zwischen zwei Einheiten derselben Muskelgruppe möglichst ein Tag liegt.
+Stand 1.5 (Dezember 2026). Die Zahlen sind Produktentscheidungen von Arnold, abgeleitet aus der Evidenz in `trainingswissenschaft.md`: Startwerte für einen guten Plan, keine wissenschaftlich festgelegten Pflichtwerte. Wünsche des Nutzers gehen vor. Startgewichte, Cardio-Minuten, Wochentage und Reihenfolge der Krafteinheiten sowie Aufwärmsätze setzt der Server; plane sie nicht. Bei festen Wochentagen (`training_days`) legt er die Einheiten so, dass zwischen zwei Einheiten derselben Muskelgruppe möglichst ein Tag liegt.
 
-## 1. Aufteilung nach Trainingstagen
+## 0. Zwei Wege: wer entscheidet was
+
+Liefert `get_onboarding_brief` das Feld `week_plan` (und `get_plan_editor_context` Plätze in `slots`), plant der Server die Woche (Weg v2). Dann gilt:
+
+- **Arnold legt fest:** Aufteilung, Wochentage, Zahl der Plätze je Einheit, Sätze, Wiederholungen oder Haltezeiten, Pausen, Zeitbudget, Läufe und Cardio samt harter Läufe und Abständen, Volumenrahmen, Beintage und Startgewichte. Diese Zahlen stehen jetzt im Code (Regeln F3, F8, F19, F44, F52, F63, F64, K-C); du wiederholst sie nicht als Regel, du erklärst sie höchstens („Arnold hat das so gerechnet“) und nennst Zahlen nur aus dem Brief oder aus einem Befund.
+- **Du wählst:** je Platz die Übung (`picks`), mit Blick auf Lieblingsübungen, gemiedene Übungen, zu schonende Bereiche, Geräte im Studio, Abwechslung und Ersetzbarkeit (Abschnitte 2, 6, 7, 8). Gewählt wird aus den `candidates` des Platzes, der erste Kandidat ist Arnolds Wahl; eine Übung außerhalb der Kandidaten geht nur, wenn sie das Muster des Platzes hat.
+- **Der Nutzer entscheidet** über Abweichungen: `overrides` nur mit seinen eigenen Worten (SKILL.md, Ablauf A2).
+
+Ohne `week_plan` (Weg v1, bis zum Einschalten live) gelten die Abschnitte 1 bis 5 unten wie bisher: dort baust du die Einheiten selbst. Die Abschnitte 2, 4a, 4b und 6 bis 9 gelten in beiden Wegen.
+
+## 1. Aufteilung nach Trainingstagen (Weg v1)
 
 „Tage“ meint Krafteinheiten (`availability.strength_sessions_per_week`). `split.fitting` im Brief nennt passende Aufteilungen, `split.preference` den Wunsch; `auto` heißt: nach dieser Tabelle.
 
@@ -40,7 +50,7 @@ Wähle nach den Feldern, nicht nach dem Namen: `primary_muscle` (grobe Gruppe: B
 - Klimmzüge nur, wenn der Nutzer sie schafft oder es keinen Latzug gibt; sonst Latzug.
 - Übungen außerhalb des Katalogs nur, wenn der Nutzer sie nennt: als `custom_exercises` mit `primary_muscles` und `kind` (bei Bedarf `secondary_muscles`, `mechanic`), sonst zählt Arnold ihre Sätze nicht. Für eigene Übungen und Übungen außerhalb der Grundübungen schätzt Arnold kein Startgewicht; der Nutzer trägt es beim ersten Training ein.
 
-## 3. Wochenvolumen
+## 3. Wochenvolumen (Weg v1; im Weg v2 rechnet der Planer, Regel F19)
 
 Gezählt werden Arbeitssätze pro Muskelgruppe und Woche: voll für den Hauptmuskel, halb für deutlich mittrainierte (Bankdrücken: Brust 1, Trizeps 0,5; Rudern: Rücken 1, Bizeps 0,5).
 
@@ -55,7 +65,7 @@ Gezählt werden Arbeitssätze pro Muskelgruppe und Woche: voll für den Hauptmus
 - Bei knapper Zeit lieber das untere Ende für alle als das obere für wenige.
 - Am Beintag keine Rumpf- oder Schulterübung als Pflicht; Crunches, Seitheben und Ähnliches gehören an andere Tage.
 
-## 4. Sätze, Wiederholungen, Pausen nach Ziel
+## 4. Sätze, Wiederholungen, Pausen nach Ziel (Weg v1; im Weg v2 setzt der Planer sie je Platz)
 
 | Ziel (`goal.primary`) | Grundübungen                              | Ergänzung / Isolation | Pause               |
 | --------------------- | ----------------------------------------- | --------------------- | ------------------- |
@@ -96,7 +106,11 @@ Jede Übung bekommt eine Rolle und ein Anstrengungsziel (`target_rir`: wie viele
 - Am Anfang der Einheit vor der Hauptübung, solange der Nutzer frisch ist; höchstens ein bis zwei. Wenige saubere Wiederholungen: Sprünge und Würfe 2–4 × 3–6, schnelle Lifts 3–5 × 2–5, Pause 90–180 s. Nie bis zur Ermüdung: `target_rir` 3, `exercise_role: "secondary"`, kein `set_scheme`.
 - Sprünge und Würfe steigert Arnold nicht und zählt sie nicht zum Volumen; sie brauchen aber Zeit. Schnelle Lifts mit Gewicht steigert er wie Kraftübungen, deshalb den Bereich eng wählen (z. B. 3–5). `level: advanced` (z. B. Power Snatch) nur, wenn der Nutzer sie kann.
 
-## 5. Zeitbudget
+## 5. Zeitbudget (Weg v1; im Weg v2 rechnet der Planer, Regel F63)
+
+Im Weg v2 gilt: Der Planer baut jede Einheit auf das Budget (Aufwärmen, Umbau, Pausen und Cardio eingerechnet). Liegt eine Einheit mehr als 20 % darüber, meldet die Prüfung einen Hinweis; über 35 % ist es ein abänderbarer Befund. Bei Einheiten bis 30 Minuten sind bis 40 % möglich (`session_time_tight`); sag dem Nutzer, dass es dann knapp wird. Kürze nie selbst: Wähle eine andere Übung oder lass Arnold die Einheit neu rechnen.
+
+Weg v1:
 
 Jede einzelne Einheit muss in `availability.session_minutes` passen, inklusive Cardio nach der Einheit (`cardio_finisher_min`); der Server prüft das. Rechnung: 8 Minuten Aufwärmen und Umbau, je Satz einer Grundübung 3 Minuten, je Isolationssatz 2 Minuten. Zähle jede Einheit einzeln nach (nicht im Durchschnitt) und kürze, bis sie passt. Bei Abweichung gilt `suggested_exercises_per_session` aus dem Brief.
 

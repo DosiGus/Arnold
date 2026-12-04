@@ -12,10 +12,17 @@ import { describe, expect, it } from "vitest";
 import { TOOL_ACCESS } from "../src/server/auth/tool-access.js";
 import { ARNOLD_INSTRUCTIONS } from "../src/server/mcp-arnold.js";
 import {
-  LONG_GROWTH_MAX_MIN,
+  HARD_SPACING_DAYS,
   LONG_SHARE_MAX_BY_RUNS,
+  LONG_SHARE_MAX_FROM_5_RUNS,
+  SINGLE_RUN_GROWTH_MAX_ADD,
   TAPER,
-} from "../src/analytics/running/week-context.js";
+  TIME_HINT_ABOVE,
+  TIME_OVERRIDABLE_ABOVE,
+  WEEKLY_SET_RANGES,
+} from "../src/analytics/planner/constants.js";
+import { SAME_DAY_GAP_HOURS } from "../src/analytics/running/interference.js";
+import { HARD_RUN_TYPES } from "../src/shared/run-contract.js";
 import { RUN_RULES_VERSION } from "../src/analytics/running/version.js";
 import { PlanAdjustmentInputs } from "../src/shared/plan-adjustment-contract.js";
 import { MOBILITY_CATALOG } from "../src/shared/mobility-catalog.js";
@@ -427,17 +434,32 @@ describe("running skills (RUN-011)", () => {
     expect(science).toContain("## 7. Laufen");
     expect(RUN_RULES_VERSION).toBe("1.3.0");
     expect(science).toContain(`Regelstand ${RUN_RULES_VERSION}`);
+    // Numbers the planner decides (E5 W4-6, I-26): the skill's explanation
+    // must not contradict `planner/constants.ts`.
     const shares = LONG_SHARE_MAX_BY_RUNS;
     expect(science).toContain(
-      `${shares[5] * 100} % der Wochenlaufzeit bei fünf und mehr Läufen, ${shares[4] * 100} % bei vier, ${shares[3] * 100} % bei drei und ${shares[2] * 100} % bei zwei Läufen`,
+      `${LONG_SHARE_MAX_FROM_5_RUNS * 100} % der Wochenlaufzeit bei fünf und mehr Läufen, ${shares[4] * 100} % bei vier, ${shares[3] * 100} % bei drei und ${shares[2] * 100} % bei zwei Läufen`,
     );
-    expect(science).toContain(`${LONG_GROWTH_MAX_MIN} Minuten länger`);
-    expect(science).toContain(`+${LONG_GROWTH_MAX_MIN}-Minuten-Regel`);
+    expect(science).toContain(`${SINGLE_RUN_GROWTH_MAX_ADD} Minuten länger`);
+    expect(science).toContain(`+${SINGLE_RUN_GROWTH_MAX_ADD}-Minuten-Regel`);
     for (const [distance, taper] of Object.entries(TAPER)) {
       expect(taper.days, distance).toBeGreaterThan(0);
-      expect(science).toContain(`${taper.days} Tage`);
-      expect(science).toContain(`${Math.round(taper.factor * 100)} %`);
+      expect(science, distance).toContain(
+        `${taper.days} Tage mit rund ${Math.round(taper.factor * 100)} %`,
+      );
+      if ("factor_last_week" in taper)
+        expect(science).toContain(
+          `rund ${Math.round(taper.factor_last_week * 100)} %`,
+        );
     }
+    expect(science).toContain(`mindestens ${HARD_SPACING_DAYS * 24} Stunden`);
+    expect(SAME_DAY_GAP_HOURS).toBe(6);
+    expect(science).toContain("mindestens sechs Stunden Abstand");
+    // OR-26: every hard run type of the code is named in the science.
+    expect(HARD_RUN_TYPES).toContain("fartlek");
+    expect(HARD_RUN_TYPES).toContain("progression");
+    for (const word of ["Fahrtspiel", "Steigerungslauf", "Test/Wettkampf"])
+      expect(science).toContain(word);
     for (const word of [
       "80/20",
       "Interferenz",
@@ -605,8 +627,15 @@ describe("start view buttons and chat tone (UX-003)", () => {
       [...text.matchAll(/\b[a-z]+(?:_[a-z]+)+\b/g)].map(([n]) => n);
     for (const text of texts)
       expect(
-        names(text).filter((n) =>
-          /temporary|vacation|holiday|exception|override|pause|travel/.test(n),
+        names(text).filter(
+          (n) =>
+            /temporary|vacation|holiday|exception|override|pause|travel/.test(
+              n,
+            ) &&
+            // Plan edits of route v2 (W3-07b), a profile field and a finding
+            // code are no tools.
+            !PLAN_EDITS.has(n) &&
+            !["priority_override", "override_unused"].includes(n),
         ),
       ).toEqual([]);
   });
@@ -955,5 +984,88 @@ describe("setup cards", () => {
     for (const skill of skillNames)
       for (const file of markdownOf(skill))
         for (const name of old) expect(read(file), file).not.toContain(name);
+  });
+});
+
+describe("skills for the planner (W4-05)", () => {
+  const sciencePaths = [
+    join(SKILLS, "arnold-coach", "references", "trainingswissenschaft.md"),
+    join(
+      SKILLS,
+      "arnold-trainingsplan",
+      "references",
+      "trainingswissenschaft.md",
+    ),
+  ];
+  const planSkill = read(join(SKILLS, "arnold-trainingsplan", "SKILL.md"));
+  const rules = read(
+    join(SKILLS, "arnold-trainingsplan", "references", "planungsregeln.md"),
+  );
+  const levels = ["beginner", "intermediate", "advanced"] as const;
+  const range = (goal: keyof typeof WEEKLY_SET_RANGES) => {
+    const [a, b, c] = levels.map(
+      (level) =>
+        `${WEEKLY_SET_RANGES[goal][level].min}–${WEEKLY_SET_RANGES[goal][level].max}`,
+    );
+    return `${a}, ${b} und ${c}`;
+  };
+
+  it("keeps both copies of the science identical and names no later tool", () => {
+    expect(read(sciencePaths[0])).toBe(read(sciencePaths[1]));
+    for (const skill of skillNames)
+      for (const file of markdownOf(skill)) {
+        expect(read(file), file).not.toContain("rate_workout");
+        expect(read(file), file).not.toContain("decline_training_offer");
+      }
+  });
+
+  it("explains the weekly planner flow without contradicting either route", () => {
+    for (const word of [
+      "week_plan",
+      "picks",
+      "candidates",
+      "conflicts",
+      "user_wording",
+      "PLAN_PROPOSAL_INVALID",
+      "Brief neu holen",
+      "inputs_hash",
+      "set_plan_override",
+      "planner_route",
+    ])
+      expect(planSkill, word).toContain(word);
+    // Runs and cardio come from the server in route v2; mobility follows.
+    expect(planSkill).toContain("kein `add_run_session`");
+    expect(planSkill).toContain("add_mobility_session");
+    // Route v1 stays described until the switch is on.
+    expect(planSkill).toContain("submit_onboarding_plan_proposal");
+    expect(planSkill).toContain("`sessions`");
+  });
+
+  it("keeps the set ranges and the time shares in step with the code", () => {
+    const science = read(sciencePaths[0]);
+    for (const level of levels)
+      expect(science).toContain(
+        `${WEEKLY_SET_RANGES.muscle_gain[level].min}–${WEEKLY_SET_RANGES.muscle_gain[level].max}`,
+      );
+    expect(science).toContain(`Abnehmen ${range("fat_loss")}`);
+    expect(science).toContain(`Kraft ${range("strength")}`);
+    expect(science).toContain(`Fitness ${range("general_fitness")}`);
+    expect(science).toContain(`Laufen ${range("endurance_running")}`);
+    expect(rules).toContain(`${Math.round((TIME_HINT_ABOVE - 1) * 100)} %`);
+    expect(rules).toContain(
+      `${Math.round((TIME_OVERRIDABLE_ABOVE - 1) * 100)} %`,
+    );
+  });
+
+  it("keeps the safety and wording rules in both skills", () => {
+    const coach = read(join(SKILLS, "arnold-coach", "SKILL.md"));
+    const science = read(sciencePaths[0]);
+    for (const text of [planSkill, coach, science]) {
+      expect(text).toContain("Schwangerschaft");
+      expect(text).toContain("Fettverbrennungszone");
+      expect(text).toContain("nach der ersten Woche normal steigern");
+    }
+    for (const text of [planSkill, coach])
+      expect(text).toContain("Herzstolpern");
   });
 });
