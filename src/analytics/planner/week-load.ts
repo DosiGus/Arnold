@@ -10,6 +10,11 @@
  * `SESSION_RPE_PLANNED`. `planWeek` (W2-07) uses both for `planned_load_au`;
  * `weekLoad` (W6-03) rates the calendar week against the reference.
  */
+import {
+  isCardioWorkout,
+  isMobilityWorkout,
+  type ArnoldDataset,
+} from "../../shared/arnold-schema-v1.js";
 import { RUN_TYPES, type RunType } from "../../shared/run-contract.js";
 import { addDays, compareDate } from "../period.js";
 import {
@@ -322,4 +327,62 @@ export function doneStrengthMinutes(input: {
   return minutes === null
     ? { minutes: null, minutes_source: null }
     : { minutes, minutes_source: "duration" };
+}
+
+/**
+ * Facts the overview's strength-only dataset does not carry but the week load
+ * needs (W6-03b, OR-82): own cardio sessions, the recorded run effort and the
+ * days of done mobility. Read from the raw dataset by the loader and carried
+ * next to it; plain data, no rating.
+ */
+export interface WeekLoadExtras {
+  cardio: ReadonlyArray<{
+    date_local: string;
+    minutes: number | null;
+    intensity: "easy" | "moderate" | "hard" | null;
+    session_rpe: number | null;
+  }>;
+  /** Recorded effort (1-10) per completed run; null when none was recorded. */
+  run_rpe: ReadonlyArray<{ workout_id: string; rpe: number | null }>;
+  mobility_dates: readonly string[];
+}
+
+/**
+ * The extras of a raw dataset: done own cardio with its minutes (result row,
+ * else the span from start to end, else unknown), intensity and session RPE;
+ * the run RPE of runs; the days of done mobility.
+ */
+export function weekLoadExtrasOf(
+  dataset: Pick<ArnoldDataset, "workouts" | "runs" | "cardioResults">,
+): WeekLoadExtras {
+  const cardio: Array<WeekLoadExtras["cardio"][number]> = [];
+  const results = new Map(
+    (dataset.cardioResults ?? []).map((r) => [r.workout_id, r]),
+  );
+  for (const w of dataset.workouts) {
+    if (w.status !== "completed" || !isCardioWorkout(w)) continue;
+    const result = results.get(w.workout_id);
+    const start = w.started_at_utc ? Date.parse(w.started_at_utc) : NaN;
+    const end = w.ended_at_utc ? Date.parse(w.ended_at_utc) : NaN;
+    const span =
+      Number.isFinite(start) && Number.isFinite(end) && end >= start
+        ? (end - start) / 60_000
+        : null;
+    cardio.push({
+      date_local: w.workout_date_local,
+      minutes: result?.minutes ?? span,
+      intensity: result?.intensity ?? null,
+      session_rpe: w.session_rpe ?? null,
+    });
+  }
+  return {
+    cardio,
+    run_rpe: (dataset.runs ?? []).map((r) => ({
+      workout_id: r.workout_id,
+      rpe: r.rpe,
+    })),
+    mobility_dates: dataset.workouts
+      .filter((w) => w.status === "completed" && isMobilityWorkout(w))
+      .map((w) => w.workout_date_local),
+  };
 }
