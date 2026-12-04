@@ -14,7 +14,10 @@ import {
   exercisesFor,
   STARTER_EXERCISES,
 } from "../src/shared/exercise-starter-catalog";
+import { HEALTH_NOTICE_TEXT_VERSION } from "../src/shared/health-notice";
 import type { OnboardingProfilePatch } from "../src/shared/onboarding-contract";
+import type { PlannerRoute } from "../src/server/planner-config";
+import { PLANNER_MODES } from "./helpers/planner-modes";
 
 const rid = () => randomUUID();
 
@@ -36,6 +39,7 @@ const atHome: OnboardingProfilePatch["training"] = {
 async function setup(
   training: OnboardingProfilePatch["training"] = TRAINING,
   path: "arnold_plan" | "own_plan" = "arnold_plan",
+  planner: PlannerRoute = "v1",
 ) {
   let now = Date.parse("2026-11-30T10:00:00Z");
   const runtime = createFixtureOnboarding({
@@ -46,12 +50,28 @@ async function setup(
       ),
     },
     clock: () => new Date(now),
+    planner,
   });
   const service = runtime.onboarding;
   await service.startOnboarding({ request_id: rid() });
   const saved = await service.updateProfile({
     request_id: rid(),
-    profile: { path, training },
+    profile: {
+      path,
+      training,
+      // Route v2 needs the confirmed health notice (W4-01).
+      ...(planner === "v2"
+        ? {
+            person: {
+              health_notice: {
+                acknowledge: true,
+                text_version: HEALTH_NOTICE_TEXT_VERSION,
+                adult_confirmed: true,
+              },
+            },
+          }
+        : {}),
+    },
   });
   expect(saved.ok, saved.error?.message).toBe(true);
   return {
@@ -204,6 +224,30 @@ describe("dataset reads per call", () => {
     expect(submit).toBe(2);
     // The same two for a state with a draft.
     expect(await count(() => service.getOnboardingState({}))).toBe(2);
+  });
+});
+
+describe.each(PLANNER_MODES)("the brief, planner %s (W4-02)", (planner) => {
+  it("reads the data once per brief", async () => {
+    const { runtime, service } = await setup(TRAINING, "arnold_plan", planner);
+    const read = vi.spyOn(runtime.store, "read");
+    await service.getBrief({});
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
+  it("marks the start once the brief of the open request was read", async () => {
+    const { service } = await setup(TRAINING, "arnold_plan", planner);
+    await service.getBrief({});
+    const asked = await service.requestPlanProposal({ request_id: rid() });
+    expect(asked.ok, asked.error?.message).toBe(true);
+    expect(asked.state!.plan_build_started).toBeUndefined();
+    const brief = await service.getBrief({});
+    // Route v1 hands the catalog, route v2 the week with places.
+    expect(brief.exercise_catalog.length > 0).toBe(planner === "v1");
+    expect(brief.week_plan !== undefined).toBe(planner === "v2");
+    const state = await service.getOnboardingState({});
+    expect(state.plan_build_started).toBe(true);
+    expect(state.session.revision).toBe(asked.state!.session.revision);
   });
 });
 
