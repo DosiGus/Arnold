@@ -75,7 +75,19 @@ export function recoveryFor(code: string, retryable: boolean): Recovery {
     case "SCHEMA_MISMATCH":
     case "TEMPLATE_WRITE_FORBIDDEN":
     case "PERMISSION_DENIED":
+    // Planner v2 (Handbuch 4.6 "Fehler"): the planner or the check failed;
+    // the same request fails again, and there is no fallback to v1.
+    case "PLANNER_FAILED":
       return "contact_support";
+    // Planner v2: the request must change (CODE_HINT says how); sending it
+    // again as it is fails the same way.
+    case "OVERRIDE_NOT_ALLOWED":
+    case "OVERRIDE_REASON_MISSING":
+    case "OVERRIDE_LIMIT_EXCEEDED":
+    case "CARDIO_EDIT_INVALID":
+    case "HEALTH_NOTICE_REQUIRED":
+    case "AGE_BELOW_MINIMUM":
+      return "none";
     default:
       return retryable ? "retry_same_request" : "none";
   }
@@ -95,12 +107,33 @@ export const RECOVERY_HINT: Record<Recovery, string> = {
     "Nächster Schritt: Das kann der Nutzer nicht selbst lösen. Nicht wiederholen, sondern auf den Support verweisen.",
 };
 
+/**
+ * The next step for the codes of planner v2 (W4-03) whose recovery is
+ * "none": what to change before sending again. Route v1 never raises them.
+ */
+export const CODE_HINT: Readonly<Record<string, string>> = {
+  OVERRIDE_NOT_ALLOWED:
+    "Nächster Schritt: Eine Ausnahme gibt es nur für einen Befund, der sie erlaubt, und nur für eine Einheit dieses Plans; sonst den Plan ändern.",
+  OVERRIDE_REASON_MISSING:
+    "Nächster Schritt: den Nutzer fragen und seinen eigenen Wortlaut als Begründung mitgeben, nie selbst formulieren.",
+  OVERRIDE_LIMIT_EXCEEDED:
+    "Nächster Schritt: Es gibt nur wenige Ausnahmen je Plan; eine bestehende entfernen oder den Plan ändern.",
+  CARDIO_EDIT_INVALID:
+    "Nächster Schritt: die Cardio-Einheit mit gültigen Werten erneut senden.",
+  HEALTH_NOTICE_REQUIRED:
+    "Nächster Schritt: den Gesundheitshinweis in der Einrichtung zeigen und vom Nutzer bestätigen lassen.",
+  AGE_BELOW_MINIMUM:
+    "Nächster Schritt: Arnold erstellt für diese Angabe keinen Plan; nicht wiederholen.",
+};
+
 /** The text line of a failed tool call: code, message and next step. */
 export function failureText(
   code: string,
   message: string,
   recovery: Recovery,
 ): string {
-  const hint = RECOVERY_HINT[recovery];
+  const hint =
+    RECOVERY_HINT[recovery] ||
+    (recovery === "none" ? (CODE_HINT[code] ?? "") : "");
   return hint ? `${code}: ${message} ${hint}` : `${code}: ${message}`;
 }

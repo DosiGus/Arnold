@@ -37,6 +37,7 @@ import {
   type PreviewUi,
 } from "./ui-resource.js";
 import { failureText, recoveryFor } from "../shared/write-recovery.js";
+import type { PlannerRoute } from "./planner-config.js";
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { registerAppTool } from "@modelcontextprotocol/ext-apps/server";
@@ -147,12 +148,22 @@ const ok = (data: Record<string, unknown>, text: string) => ({
  *
  * Mentions no session id and no token: this text lands in the chat transcript.
  */
-function runHint(state: OnboardingState): string {
+function runHint(state: OnboardingState, route: PlannerRoute): string {
   if (!state.run_setup.required) return "";
-  return state.run_setup.ready
-    ? " Laufziel „Ausdauer und Laufen“: die Laufangaben stehen im Brief (Feld running) und werden beim Abschluss ins Laufprofil übernommen; nicht erneut abfragen. Nach dem Kraftvorschlag Laufeinheiten mit update_plan_draft (add_run_session) in den Entwurf legen, im Plan mit Laufeinheiten bauen. Tempi und Pulszonen nie selbst festlegen: Das berechnet Arnold."
-    : " Laufziel „Ausdauer und Laufen“: Die Laufangaben (Ziel, Läufe und Minuten pro Woche, längster Lauf, Umfeld) trägt der Nutzer in der App ein; Arnold übernimmt sie beim Abschluss ins Laufprofil. Vorher keinen Plan erstellen und keine Tempi oder Zonen festlegen.";
+  if (!state.run_setup.ready)
+    return " Laufziel „Ausdauer und Laufen“: Die Laufangaben (Ziel, Läufe und Minuten pro Woche, längster Lauf, Umfeld) trägt der Nutzer in der App ein; Arnold übernimmt sie beim Abschluss ins Laufprofil. Vorher keinen Plan erstellen und keine Tempi oder Zonen festlegen.";
+  // Route v2 (W4-03, OR-84): runs and cardio come from the planned week
+  // with the proposal; the model does not add them.
+  return route === "v2"
+    ? " Laufziel „Ausdauer und Laufen“: die Laufangaben stehen im Brief (Feld running) und werden beim Abschluss ins Laufprofil übernommen; nicht erneut abfragen. Läufe und Cardio legt Arnold mit dem Vorschlag aus der geplanten Woche selbst an; nicht mit add_run_session nachlegen. Tempi und Pulszonen nie selbst festlegen: Das berechnet Arnold."
+    : " Laufziel „Ausdauer und Laufen“: die Laufangaben stehen im Brief (Feld running) und werden beim Abschluss ins Laufprofil übernommen; nicht erneut abfragen. Nach dem Kraftvorschlag Laufeinheiten mit update_plan_draft (add_run_session) in den Entwurf legen, im Plan mit Laufeinheiten bauen. Tempi und Pulszonen nie selbst festlegen: Das berechnet Arnold.";
 }
+
+/** How the proposal is handed over: route v2 sends picks, not sessions. */
+const proposalHow = (route: PlannerRoute) =>
+  route === "v2"
+    ? "mit submit_onboarding_plan_proposal (origin ai_proposal, sessions leer, je Platz aus week_plan eine Übung als picks mit slot_id und exercise_id) einen Vorschlag übergeben"
+    : "mit submit_onboarding_plan_proposal (origin ai_proposal) einen Vorschlag übergeben";
 
 /**
  * The next open questions, at most three per message, as short sentences the
@@ -164,7 +175,7 @@ export function questionsHint(state: OnboardingState): string {
   return ` Offene Fragen (höchstens drei in einer Nachricht): ${asks.join(" ")}`;
 }
 
-function summarize(state: OnboardingState): string {
+function summarize(state: OnboardingState, route: PlannerRoute = "v1"): string {
   const { session, progress, handoff } = state;
   const training = session.profile.training;
   const where = `${STATUS_LABEL[session.status]} · Schritt "${STEP_LABEL[session.current_step]}"`;
@@ -176,18 +187,20 @@ function summarize(state: OnboardingState): string {
     return `${where}. Der Trainingsplan ist bestätigt, aber noch nicht aktiv. ${state.setup_finish_available ? "finish_arnold_setup aufrufen, um die Einrichtung abzuschließen." : "Der Abschluss ist in dieser Umgebung nicht verfügbar."}`;
   if (handoff.status === "superseded")
     return `${where}. ${handoff.blocked_reason}`;
-  const run = runHint(state);
+  const run = runHint(state, route);
   const questions = questionsHint(state);
   if (session.status === "REVIEWING_PLAN" && state.plan)
     return `${where}. Entwurf "${state.plan.name}": ${state.plan.session_count} Trainingseinheiten, ${state.plan.exercise_count} Übungen, Revision ${state.plan.row_revision}. ${
       progress.can_confirm_plan
         ? "Den Plan kurz vorstellen und fragen, ob er passt. Änderungswünsche mit update_plan_draft umsetzen. Bestätigt wird nur auf ausdrücklichen Wunsch des Nutzers (Button in der App oder confirm_onboarding_plan)."
-        : "Der Plan ist noch nicht bestätigungsfähig; die offenen Punkte mit dem Nutzer klären und im Entwurf ergänzen."
+        : route === "v2"
+          ? "Der Plan ist noch nicht bestätigungsfähig: Die Prüfung meldet offene Befunde (plan_validation.findings). Jeden mit seiner Lösung im Entwurf beheben (update_plan_draft) oder, nur auf ausdrücklichen Wunsch des Nutzers, eine Ausnahme mit seinem Wortlaut aufnehmen."
+          : "Der Plan ist noch nicht bestätigungsfähig; die offenen Punkte mit dem Nutzer klären und im Entwurf ergänzen."
     }${run}`;
   if (session.status === "WAITING_FOR_PLAN_PROPOSAL")
     return session.profile.path === "own_plan"
       ? `${where}. Den Nutzer bitten, seinen Plan als Text oder Foto in den Chat zu geben, falls noch nicht geschehen. Dann get_onboarding_brief aufrufen und den Plan mit submit_onboarding_plan_proposal (origin existing_routine) übergeben.`
-      : `${where}. Jetzt den Plan erstellen: get_onboarding_brief aufrufen und daraus mit submit_onboarding_plan_proposal (origin ai_proposal) einen Vorschlag übergeben.${run}`;
+      : `${where}. Jetzt den Plan erstellen: get_onboarding_brief aufrufen und daraus ${proposalHow(route)}.${run}`;
   if (session.profile.path === null)
     return `${where}. Kurz begrüßen und die Karte zeigen (show_arnold_onboarding). Erzählt der Nutzer schon etwas, alles Erkannte in einem Aufruf mit update_onboarding_profile speichern, nichts raten.${questions}`;
   if (session.profile.path === "own_plan")
@@ -195,7 +208,7 @@ function summarize(state: OnboardingState): string {
   if (progress.profile_complete && !state.run_setup.ready)
     return `${where}. Angaben bis auf die Laufangaben vollständig.${run}${questions}`;
   if (progress.profile_complete)
-    return `${where}. Angaben vollständig: ${training.primary_goal ? GOAL_LABEL[training.primary_goal] : "—"}, ${training.days_per_week} Tage pro Woche, ${training.session_minutes} Minuten je Einheit. Sobald der Nutzer "Plan erstellen" wählt oder darum bittet: get_onboarding_brief aufrufen und mit submit_onboarding_plan_proposal (origin ai_proposal) einen Vorschlag übergeben.${run}${questions}`;
+    return `${where}. Angaben vollständig: ${training.primary_goal ? GOAL_LABEL[training.primary_goal] : "—"}, ${training.days_per_week} Tage pro Woche, ${training.session_minutes} Minuten je Einheit. Sobald der Nutzer "Plan erstellen" wählt oder darum bittet: get_onboarding_brief aufrufen und ${proposalHow(route)}.${run}${questions}`;
   return `${where}. Der Nutzer kann die Angaben per Sprachnachricht, im Chat oder mit den Karten in der App machen; alles landet im selben Zustand. Noch offen: ${progress.missing_fields
     .map(
       (field) =>
@@ -208,7 +221,7 @@ function summarize(state: OnboardingState): string {
 }
 
 /** Shapes a write response into an MCP result. */
-function respond(payload: OnboardingResponse) {
+function respond(payload: OnboardingResponse, route: PlannerRoute = "v1") {
   return {
     isError: !payload.ok,
     structuredContent: payload,
@@ -222,9 +235,9 @@ function respond(payload: OnboardingResponse) {
               payload.error!.recovery,
             )
           : payload.replayed
-            ? `Bereits ausgeführt; keine doppelte Änderung. ${payload.state ? summarize(payload.state) : ""}`
+            ? `Bereits ausgeführt; keine doppelte Änderung. ${payload.state ? summarize(payload.state, route) : ""}`
             : payload.state
-              ? summarize(payload.state)
+              ? summarize(payload.state, route)
               : "Gespeichert.",
       },
     ],
@@ -244,6 +257,18 @@ const PROFILE_QUESTIONS_V2 =
   "“ in der Fassung " +
   HEALTH_NOTICE_TEXT_VERSION +
   " dem Nutzer vorlesen oder zeigen; die Zeit setzt der Server, nie raten oder selbst bestätigen); eine neue Textversion verlangt eine neue Bestätigung. Unter 18 Jahren erstellt Arnold keinen Plan (AGE_BELOW_MINIMUM). Freiwillig, nur wenn der Nutzer es nennt: Pause im Krafttraining (strength_background.last_training: current, lt3m, 3to12m, gt12m, never), Alltag (job), Obergrenze des langen Laufs in Minuten bei 10 km oder Halbmarathon (run.long_run_minutes_max, run.long_run_minutes_firm = feste Grenze statt Wunsch), Ort je Wochentag bei gemischtem Training (place_by_weekday, Schlüssel mon bis sun, Wert gym, home oder outdoor), bisherige Ausdauer in Minuten pro Woche beim Abnehmen (current_cardio_minutes_week), wechselnde Trainingstage (days_change_weekly), Vorrang bei Kraft und Laufen (priority_override), Supersätze erlaubt (supersets_allowed), kurze Pausen gewollt (short_rests_by_choice), Cardio nach dem Krafttraining (cardio_finisher_wanted) und Sprunggelenk als zu schonender Bereich (person.protect_areas ankle).";
+
+/** The proposal's description in route v1, unchanged (4.10 Nr. 10). */
+const SUBMIT_DESCRIPTION_V1 =
+  "Übergibt einen Trainingsplanvorschlag; der Server prüft ihn und speichert ihn als bearbeitbaren Entwurf. Jede Einheit braucht einen Namen und mindestens eine Übung; es gibt keinen vorgeschriebenen Split. exercise_id-Werte stammen aus dem Übungskatalog, unbekannte IDs werden abgelehnt. Eine Übung, die es dort nicht gibt, in custom_exercises beschreiben (key custom:1, custom:2 …, name_de) und den key als exercise_id verwenden. Nicht angeben, das setzt der Server: Startgewichte (target_load_kg nur, wenn der Nutzer das Gewicht genannt hat, nie schätzen), cardio_finisher_min, preferred_weekday der Krafteinheiten, session_order, exercise_order und Aufwärmsätze. origin: ai_proposal für einen eigenen Vorschlag (Weg arnold_plan), existing_routine für den übernommenen Plan des Nutzers (Weg own_plan), manual für eine diktierte Struktur. Kein vorheriger request_onboarding_plan nötig. explanation (beim Weg arnold_plan mitgeben) knapp halten, zusammen 3 bis 5 kurze Sätze: summary, split und progression je ein Satz, exercises höchstens 2 mit kurzem Grund (sonst leer), adjust höchstens 3 kurze Änderungssätze, unknowns höchstens 1, volume_notes nur bei einer Muskelgruppe unter ihrem Wochenrahmen. Keine Satzzahlen hineinschreiben, die rechnet Arnold. Der Plan wird NICHT aktiviert; dafür braucht es ein ausdrückliches Ja über confirm_onboarding_plan. Nach unklarem Ergebnis dieselbe request_id erneut senden. Ein zweiter ai_proposal kurz nach dem ersten, ohne dass sich an der Einrichtung etwas geändert hat, legt nichts Neues an: Änderungen laufen über update_plan_draft.";
+
+/**
+ * The proposal's description in route v2 (W4-03, OR-84): picks per place,
+ * the check before saving, exceptions with the user's wording; runs and
+ * cardio come from the server, mobility stays with add_mobility_session.
+ */
+const SUBMIT_DESCRIPTION_V2 =
+  "Übergibt den Trainingsplanvorschlag; Arnold prüft ihn vor dem Speichern und legt ihn als bearbeitbaren Entwurf an. Weg arnold_plan: origin ai_proposal, sessions leer lassen und je Platz aus week_plan.sessions des Briefs eine Übung als picks {slot_id, exercise_id} senden, bevorzugt aus candidates; ohne Krafteinheiten im Brief keine picks. Einen Platz ohne pick füllt Arnold mit dem ersten Kandidaten. target_sets, rep_min, rep_max und target_seconds nur auf ausdrücklichen Wunsch des Nutzers. Wochentage, Sätze, Wiederholungen, Startgewichte, Läufe und Cardio legt Arnold aus der geplanten Woche fest; Läufe nicht mit add_run_session nachlegen. Mobility danach wie bisher mit add_mobility_session anlegen. Bei offenen Befunden wird nichts gespeichert: PLAN_PROPOSAL_INVALID nennt jeden Befund mit Lösung; dann eine andere Übung aus den candidates des Platzes wählen und erneut senden. Haben sich die Angaben seit dem Brief geändert (week_plan.inputs_hash), den Brief neu holen. overrides (Ausnahmen) nur, wenn der Nutzer eine Abweichung ausdrücklich will: code des Befunds, scope mit dem session_key der Einheit als session_id bzw. run_slot_id oder cardio_slot_id als run_session_id, user_wording mit seinem eigenen Wortlaut, bei Mengen value; den Nachteil ergänzt Arnold. Ausnahmen gelten erst mit dem Abschluss der Einrichtung. Weg own_plan: sessions mit exercise_id aus exercise_catalog, origin existing_routine, ohne picks und overrides; explanation knapp halten, keine Satzzahlen. Der Plan wird NICHT aktiviert; dafür braucht es ein ausdrückliches Ja über confirm_onboarding_plan. Nach unklarem Ergebnis dieselbe request_id erneut senden.";
 
 /** The brief's description in route v1, unchanged (4.10 Nr. 10). */
 const BRIEF_DESCRIPTION_V1 =
@@ -327,7 +352,7 @@ export function registerOnboardingTools(
             resumed: opened.resumed,
             source: sourceFor(opened.state, opened.resumed),
           },
-          summarize(opened.state),
+          summarize(opened.state, onboarding.planner),
         );
       } catch (error) {
         return failure(error);
@@ -346,7 +371,10 @@ export function registerOnboardingTools(
       annotations: writing,
     },
     async (input: unknown) =>
-      respond(await onboarding.startOnboarding(input, actorContext)),
+      respond(
+        await onboarding.startOnboarding(input, actorContext),
+        onboarding.planner,
+      ),
   );
 
   server.registerTool(
@@ -417,7 +445,7 @@ export function registerOnboardingTools(
     async (input) => {
       try {
         const state = await onboarding.getOnboardingState(input, actorContext);
-        return ok(state, summarize(state));
+        return ok(state, summarize(state, onboarding.planner));
       } catch (error) {
         return failure(error);
       }
@@ -436,7 +464,10 @@ export function registerOnboardingTools(
       annotations: writing,
     },
     async (input: unknown) =>
-      respond(await onboarding.updateProfile(input, actorContext)),
+      respond(
+        await onboarding.updateProfile(input, actorContext),
+        onboarding.planner,
+      ),
   );
 
   server.registerTool(
@@ -479,7 +510,10 @@ export function registerOnboardingTools(
       annotations: writing,
     },
     async (input: unknown) =>
-      respond(await onboarding.requestPlanProposal(input, actorContext)),
+      respond(
+        await onboarding.requestPlanProposal(input, actorContext),
+        onboarding.planner,
+      ),
   );
 
   server.registerTool(
@@ -487,13 +521,18 @@ export function registerOnboardingTools(
     {
       title: "Trainingsplanvorschlag übergeben",
       description:
-        "Übergibt einen Trainingsplanvorschlag; der Server prüft ihn und speichert ihn als bearbeitbaren Entwurf. Jede Einheit braucht einen Namen und mindestens eine Übung; es gibt keinen vorgeschriebenen Split. exercise_id-Werte stammen aus dem Übungskatalog, unbekannte IDs werden abgelehnt. Eine Übung, die es dort nicht gibt, in custom_exercises beschreiben (key custom:1, custom:2 …, name_de) und den key als exercise_id verwenden. Nicht angeben, das setzt der Server: Startgewichte (target_load_kg nur, wenn der Nutzer das Gewicht genannt hat, nie schätzen), cardio_finisher_min, preferred_weekday der Krafteinheiten, session_order, exercise_order und Aufwärmsätze. origin: ai_proposal für einen eigenen Vorschlag (Weg arnold_plan), existing_routine für den übernommenen Plan des Nutzers (Weg own_plan), manual für eine diktierte Struktur. Kein vorheriger request_onboarding_plan nötig. explanation (beim Weg arnold_plan mitgeben) knapp halten, zusammen 3 bis 5 kurze Sätze: summary, split und progression je ein Satz, exercises höchstens 2 mit kurzem Grund (sonst leer), adjust höchstens 3 kurze Änderungssätze, unknowns höchstens 1, volume_notes nur bei einer Muskelgruppe unter ihrem Wochenrahmen. Keine Satzzahlen hineinschreiben, die rechnet Arnold. Der Plan wird NICHT aktiviert; dafür braucht es ein ausdrückliches Ja über confirm_onboarding_plan. Nach unklarem Ergebnis dieselbe request_id erneut senden. Ein zweiter ai_proposal kurz nach dem ersten, ohne dass sich an der Einrichtung etwas geändert hat, legt nichts Neues an: Änderungen laufen über update_plan_draft.",
+        onboarding.planner === "v2"
+          ? SUBMIT_DESCRIPTION_V2
+          : SUBMIT_DESCRIPTION_V1,
       inputSchema: OnboardingToolInputs.submit_onboarding_plan_proposal,
       outputSchema: OnboardingResponseSchema,
       annotations: writing,
     },
     async (input: unknown) =>
-      respond(await onboarding.submitPlanProposal(input, actorContext)),
+      respond(
+        await onboarding.submitPlanProposal(input, actorContext),
+        onboarding.planner,
+      ),
   );
 
   server.registerTool(
@@ -548,13 +587,13 @@ export function registerOnboardingTools(
         confirmed.state?.session.status !== "READY_TO_FINISH" ||
         !confirmed.state.setup_finish_available
       )
-        return respond(confirmed);
+        return respond(confirmed, onboarding.planner);
       const { request_id } = input as { request_id: string };
       const finished = await onboarding.finishSetup(
         { request_id: `${request_id}:finish` },
         actorContext,
       );
-      return respond(finished.ok ? finished : confirmed);
+      return respond(finished.ok ? finished : confirmed, onboarding.planner);
     },
   );
 
@@ -569,7 +608,10 @@ export function registerOnboardingTools(
       annotations: writing,
     },
     async (input: unknown) =>
-      respond(await onboarding.finishSetup(input, actorContext)),
+      respond(
+        await onboarding.finishSetup(input, actorContext),
+        onboarding.planner,
+      ),
   );
 
   server.registerTool(
@@ -583,7 +625,10 @@ export function registerOnboardingTools(
       annotations: writing,
     },
     async (input: unknown) =>
-      respond(await onboarding.revisePlan(input, actorContext)),
+      respond(
+        await onboarding.revisePlan(input, actorContext),
+        onboarding.planner,
+      ),
   );
 
   server.registerTool(
@@ -628,6 +673,9 @@ export function registerOnboardingTools(
       annotations: { ...writing, destructiveHint: true },
     },
     async (input: unknown) =>
-      respond(await onboarding.cancelOnboarding(input, actorContext)),
+      respond(
+        await onboarding.cancelOnboarding(input, actorContext),
+        onboarding.planner,
+      ),
   );
 }
