@@ -17,6 +17,8 @@ import {
   areaQuestions,
   askForArea,
   awaitsChat,
+  buildsOnStored,
+  type CardProfile,
   cardPlanFrom,
   cardProfileOf,
   cardViewOf,
@@ -26,11 +28,13 @@ import {
   nextArea,
   patchOf,
   phaseOf,
+  placeByDayAsked,
   runDaysChange,
   weekdaysText,
   toggleExercise,
 } from "../src/views/model/onboarding";
 import type { Profile } from "../src/views/demo/model";
+import { HEALTH_NOTICE_TEXT_VERSION } from "../src/shared/health-notice";
 
 const rid = () => randomUUID();
 
@@ -277,6 +281,199 @@ describe("training and run days as weekdays", () => {
     expect(p.runsPerWeek).toBe(2);
     expect(p.runPlacement).toBe("extra");
     expect(p.trainingDays).toEqual(["mon", "wed", "fri"]);
+  });
+});
+
+async function setupV2() {
+  const { onboarding } = createFixtureOnboarding({ planner: "v2" });
+  const started = await onboarding.startOnboarding({ request_id: rid() });
+  let state = started.state!;
+  const tap = async (change: Partial<CardProfile>) => {
+    const profile = patchOf(state.session.profile, change);
+    expect(profile).not.toBeNull();
+    const res = await onboarding.updateProfile({ request_id: rid(), profile });
+    expect(res.ok, res.error?.message).toBe(true);
+    state = res.state!;
+    return state;
+  };
+  return { tap, state: () => state };
+}
+
+describe("planner v2: the new setup questions (W7-01)", () => {
+  const strength: CardProfile = {
+    path: "arnold_plan",
+    strength: true,
+    run: false,
+    mobility: false,
+    morning: false,
+    goals: ["fat_loss"],
+    trainingDays: ["mon", "wed"],
+    places: ["gym", "home"],
+  };
+  const ids = (area: "strength" | "run", p: CardProfile) =>
+    areaQuestions(area, p).map((q) => q.id);
+
+  it("asks them only on the v2 route or when the answer carries the field", () => {
+    const v1 = ids("strength", strength);
+    for (const id of [
+      "daysChange",
+      "placeByDay",
+      "cardioMinutes",
+      "job",
+      "protect",
+    ])
+      expect(v1).not.toContain(id);
+    expect(ids("strength", { ...strength, v2: true })).toEqual([
+      "goals",
+      "recent",
+      "years",
+      "daysChange",
+      "days",
+      "minutes",
+      "places",
+      "placeByDay",
+      "cardioMinutes",
+      "job",
+      "protect",
+      "performance",
+      "exercises",
+    ]);
+    // A stored field brings its question back on the old route.
+    expect(ids("strength", { ...strength, cardioMinutes: 60 })).toContain(
+      "cardioMinutes",
+    );
+    expect(ids("strength", { ...strength, protectAreas: ["ankle"] })).toContain(
+      "protect",
+    );
+    const run = { ...strength, strength: false, run: true } as CardProfile;
+    expect(ids("run", run)).not.toContain("longRun");
+    expect(ids("run", { ...run, v2: true })).toEqual([
+      "runGoals",
+      "recent",
+      "years",
+      "runDays",
+      "longRun",
+      "protect",
+      "performance",
+    ]);
+  });
+
+  it("asks the endurance only for fat loss and the place per day only for mixed places and fixed days", () => {
+    const v2 = { ...strength, v2: true };
+    expect(ids("strength", { ...v2, goals: ["muscle_gain"] })).not.toContain(
+      "cardioMinutes",
+    );
+    expect(placeByDayAsked(v2)).toBe(true);
+    expect(placeByDayAsked({ ...v2, places: ["gym"] })).toBe(false);
+    expect(placeByDayAsked({ ...v2, trainingDays: undefined })).toBe(false);
+    expect(placeByDayAsked({ ...v2, daysChange: true })).toBe(false);
+    // Spare areas and the Alltag are asked once: with mobility the Alltag
+    // belongs to it, and the spare areas go to the first chosen area.
+    expect(ids("strength", { ...v2, mobility: true })).not.toContain("job");
+    expect(ids("run", { ...v2, run: true })).not.toContain("protect");
+  });
+
+  it("keeps a zero as an answer and an empty field as unknown", () => {
+    const q = (p: CardProfile) =>
+      areaQuestions("strength", p).find((x) => x.id === "cardioMinutes")!
+        .answer;
+    expect(q({ ...strength, v2: true })).toBeNull();
+    expect(q({ ...strength, v2: true, cardioMinutes: 0 })).toBe("0 Min./Woche");
+  });
+
+  it("stores every new answer through the v2 service and reads it back", async () => {
+    const { tap, state } = await setupV2();
+    await tap({ path: "arnold_plan", strength: true, run: true });
+    await tap({
+      healthNotice: true,
+      goals: ["fat_loss"],
+      places: ["gym", "home"],
+      trainingDays: ["mon", "wed", "fri"],
+      minutes: 45,
+    });
+    await tap({ placeByDay: { mon: "gym", fri: "gym" } });
+    await tap({ placeByDay: { wed: "home" } });
+    await tap({
+      protectAreas: ["ankle", "knee"],
+      daysChange: false,
+      cardioMinutes: 0,
+      job: "sitting",
+    });
+    await tap({ longRunMax: 90, longRunFirm: true });
+    const profile = state().session.profile;
+    expect(profile.person.health_notice).toMatchObject({
+      text_version: HEALTH_NOTICE_TEXT_VERSION,
+      adult_confirmed: true,
+    });
+    expect(profile.training.place_by_weekday).toEqual({
+      mon: "gym",
+      wed: "home",
+      fri: "gym",
+    });
+    const card = cardProfileOf(profile);
+    expect(card).toMatchObject({
+      healthNotice: true,
+      protectAreas: ["ankle", "knee"],
+      daysChange: false,
+      cardioMinutes: 0,
+      job: "sitting",
+      minutes: 45,
+      longRunMax: 90,
+      longRunFirm: true,
+      placeByDay: { mon: "gym", wed: "home", fri: "gym" },
+    });
+    await tap({ minutes: 75 });
+    expect(cardProfileOf(state().session.profile).minutes).toBe(75);
+  });
+
+  it("lists the same required answers as the server and no more", async () => {
+    const { tap, state } = await setupV2();
+    await tap({ path: "arnold_plan", strength: true, run: true });
+    const view = () => cardViewOf(state(), "open", undefined, "v2");
+    const labels = () => view().required.map((r) => r.label);
+    expect(labels()).toEqual(
+      expect.arrayContaining([
+        "Gesundheitshinweis",
+        "Aufteilung Kraft und Laufen",
+      ]),
+    );
+    // Each required row stands once, and the counts are the server's.
+    expect(new Set(labels()).size).toBe(labels().length);
+    expect(view().total).toBe(state().progress.total_required);
+    // The old route lists neither.
+    const old = cardViewOf(state(), "open").required.map((r) => r.label);
+    expect(old).not.toContain("Gesundheitshinweis");
+    // A confirmed notice and a derived placement answer both rows.
+    await tap({
+      healthNotice: true,
+      trainingDays: ["mon", "wed"],
+      ...runDaysChange(["thu", "sun"], ["mon", "wed"], true),
+    });
+    const rows = view().required;
+    expect(rows.find((r) => r.label === "Gesundheitshinweis")?.value).toBe(
+      "ok",
+    );
+    expect(
+      rows.find((r) => r.label === "Aufteilung Kraft und Laufen")?.value,
+    ).toBe("ok");
+  });
+
+  it("does not overwrite what chat stored when the card builds on it", async () => {
+    const { tap, state } = await setupV2();
+    await tap({ path: "arnold_plan", strength: true, places: ["gym", "home"] });
+    // Chat names the Wednesday; the card was opened before and taps Monday.
+    const before = state().session.profile;
+    await tap({ placeByDay: { wed: "home" } });
+    const stale = { ...before };
+    const patch = patchOf(stale, { placeByDay: { mon: "gym" } })!;
+    expect(patch.training?.place_by_weekday).toEqual({ mon: "gym" });
+    expect(
+      buildsOnStored({ placeByDay: { mon: "gym" } } as Partial<Profile>),
+    ).toBe(true);
+    expect(
+      patchOf(state().session.profile, { placeByDay: { mon: "gym" } })!.training
+        ?.place_by_weekday,
+    ).toEqual({ wed: "home", mon: "gym" });
   });
 });
 

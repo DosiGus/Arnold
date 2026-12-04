@@ -55,12 +55,20 @@ export default function Onboarding() {
         <Alert color="danger" variant="soft" title={opening.error.message} />
       </main>
     );
-  return <Flow initial={opening.data.state} />;
+  return (
+    <Flow initial={opening.data.state} route={opening.data.planner_route} />
+  );
 }
 
-function Flow({ initial }: { initial: OnboardingState }) {
+function Flow({
+  initial,
+  route,
+}: {
+  initial: OnboardingState;
+  route?: "v1" | "v2";
+}) {
   const sendFollowUp = useSendFollowUpMessage();
-  const s = useSetup(initial, (t) => sendFollowUp(t));
+  const s = useSetup(initial, (t) => sendFollowUp(t), route);
   const [screen, setScreen] = useState<"setup" | Screen>("setup");
   // "Angaben ändern" while a plan is under review: the answers are shown
   // again; the stored status stays until a new plan is asked for.

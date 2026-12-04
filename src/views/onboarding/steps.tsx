@@ -85,13 +85,20 @@ import {
   type ProposalSession,
   weekStripOf,
   weekUnitsOf,
+  WEEKDAY_NAMES,
   WEEKDAY_SHORT,
 } from "../model/onboarding.js";
 import { WEEKDAYS, type Weekday } from "../../shared/weekdays.js";
 import {
+  BODY_AREA_LABEL,
+  BODY_AREAS,
   KNOWN_LOAD_MAX_KG,
   type OnboardingState,
 } from "../../shared/onboarding-contract.js";
+import {
+  HEALTH_NOTICE_ADULT_DE,
+  HEALTH_NOTICE_TEXT_DE,
+} from "../../shared/health-notice.js";
 import { morningTextOf, ProposalWeek, WeekGrid } from "./proposal-week.js";
 import { Wheel, WheelGroup, WheelUnit } from "./wheel.js";
 import { Choice, MultiChoice, MultiSegmented, Section } from "./parts.js";
@@ -561,7 +568,31 @@ function AnswerInput({
           options={STAND_PAUSE}
         />
       );
+    case "daysChange":
+      return (
+        <SegmentedControl
+          aria-label="Wechselnde Trainingstage"
+          pill
+          block
+          value={p.daysChange === undefined ? "" : p.daysChange ? "yes" : "no"}
+          onChange={(v) => pick({ daysChange: v === "yes" })}
+        >
+          <SegmentedControl.Option value="yes">Ja</SegmentedControl.Option>
+          <SegmentedControl.Option value="no">
+            Nein, meist gleich
+          </SegmentedControl.Option>
+        </SegmentedControl>
+      );
     case "days":
+      if (p.daysChange)
+        return (
+          <Choice
+            label="Tage pro Woche"
+            value={p.days ? String(p.days) : undefined}
+            onChange={(d) => pick({ days: Number(d) })}
+            options={numbers([1, 2, 3, 4, 5, 6, 7])}
+          />
+        );
       return (
         <>
           <DefaultOnOpen
@@ -588,8 +619,113 @@ function AnswerInput({
           label="Minuten pro Training"
           value={p.minutes ? String(p.minutes) : undefined}
           onChange={(m) => pick({ minutes: Number(m) })}
-          options={numbers([30, 60, 90, 120])}
+          // Planner v2: the contract's presets (45 and 75 are new).
+          options={numbers(
+            p.v2 ? [30, 45, 60, 75, 90, 120] : [30, 60, 90, 120],
+          )}
         />
+      );
+    case "placeByDay":
+      return (
+        <div className="flex flex-col gap-3">
+          <p className="m-0 text-xs text-secondary">
+            Ohne Angabe bekommst du Übungen, die überall gehen.
+          </p>
+          {(p.trainingDays ?? []).map((d) => (
+            <div key={d} className="flex flex-col gap-1.5">
+              <span className="text-sm">
+                {WEEKDAY_NAMES[WEEKDAYS.indexOf(d)]}
+              </span>
+              <Choice
+                label={WEEKDAY_NAMES[WEEKDAYS.indexOf(d)]!}
+                value={p.placeByDay?.[d]}
+                onChange={(place) =>
+                  update({ placeByDay: { ...p.placeByDay, [d]: place } })
+                }
+                options={(p.places ?? []).map((pl) => ({
+                  value: pl,
+                  label: PLACE_LABEL[pl],
+                }))}
+              />
+            </div>
+          ))}
+        </div>
+      );
+    case "cardioMinutes":
+      return (
+        <>
+          <Choice
+            label="Ausdauer pro Woche"
+            value={
+              p.cardioMinutes === undefined
+                ? undefined
+                : String(p.cardioMinutes)
+            }
+            onChange={(m) => pick({ cardioMinutes: Number(m) })}
+            options={[0, 30, 60, 90, 120, 150].map((m) => ({
+              value: String(m),
+              label: m === 150 ? "150+" : String(m),
+            }))}
+          />
+          <p className="m-0 text-xs text-secondary">
+            Gehen, Radfahren, Laufen zusammen. Ungefähr reicht.
+          </p>
+        </>
+      );
+    case "protect":
+      return (
+        <div
+          role="group"
+          aria-label="Schonbereiche"
+          className="flex flex-wrap gap-2"
+        >
+          {BODY_AREAS.map((a) => {
+            const on = p.protectAreas?.includes(a) === true;
+            return (
+              <Button
+                key={a}
+                aria-pressed={on}
+                pill
+                size="md"
+                color={on ? "primary" : "secondary"}
+                variant={on ? "solid" : "outline"}
+                onClick={() =>
+                  update({
+                    protectAreas: on
+                      ? (p.protectAreas ?? []).filter((x) => x !== a)
+                      : [...(p.protectAreas ?? []), a],
+                  })
+                }
+              >
+                {BODY_AREA_LABEL[a]}
+              </Button>
+            );
+          })}
+        </div>
+      );
+    case "longRun":
+      return (
+        <div className="flex flex-col gap-3">
+          <Choice
+            label="Langer Lauf in Minuten"
+            value={
+              p.longRunMax === undefined ? undefined : String(p.longRunMax)
+            }
+            onChange={(m) =>
+              update({ longRunMax: Number(m), longRunFirm: p.longRunFirm })
+            }
+            options={numbers([45, 60, 90, 120, 150, 180])}
+          />
+          <Checkbox
+            checked={p.longRunFirm === true}
+            onCheckedChange={(longRunFirm) => update({ longRunFirm })}
+            label="Diese Grenze ist fest"
+            disabled={p.longRunMax === undefined}
+          />
+          <p className="m-0 text-xs text-secondary">
+            Fest: Arnold plant nie darüber. Sonst ist es ein Richtwert.
+          </p>
+        </div>
       );
     case "places":
       return (
@@ -802,6 +938,70 @@ export function Tile({ label, value }: { label: string; value: string }) {
   );
 }
 
+/**
+ * Planner v2: the health notice comes first and is required. Two ticks send
+ * one confirmation (the server sets the time and keeps the text version); it
+ * is not taken back here.
+ */
+function HealthNotice({
+  confirmed,
+  update,
+}: {
+  confirmed: boolean;
+  update: (change: Partial<CardProfile>) => void;
+}) {
+  const [read, setRead] = useState(false);
+  const [adult, setAdult] = useState(false);
+  const tick = (which: "read" | "adult", on: boolean) => {
+    const next = { read, adult, [which]: on };
+    setRead(next.read);
+    setAdult(next.adult);
+    if (next.read && next.adult) update({ healthNotice: true });
+  };
+  return (
+    <Section
+      title="Bevor wir anfangen"
+      aside={
+        confirmed ? (
+          <CheckCircleFilled
+            className="size-4 text-success"
+            role="img"
+            aria-label="bestätigt"
+          />
+        ) : (
+          <Badge color="secondary" variant="soft" size="sm">
+            Pflicht
+          </Badge>
+        )
+      }
+    >
+      <p className="m-0 text-sm text-secondary">{HEALTH_NOTICE_TEXT_DE}</p>
+      <div className="flex flex-col gap-2.5">
+        <Checkbox
+          checked={confirmed || read}
+          disabled={confirmed}
+          onCheckedChange={(on) => tick("read", on)}
+          label="Ich habe das gelesen"
+        />
+        <Checkbox
+          checked={confirmed || adult}
+          disabled={confirmed}
+          onCheckedChange={(on) => tick("adult", on)}
+          label={HEALTH_NOTICE_ADULT_DE.replace(/\.$/, "")}
+        />
+      </div>
+      {!confirmed && read && !adult && (
+        <Alert
+          color="info"
+          variant="soft"
+          title="Arnold erstellt Pläne erst ab 18."
+          description="Ohne diese Bestätigung kann ich keinen Plan bauen."
+        />
+      )}
+    </Section>
+  );
+}
+
 export function ProfileStep({
   view,
   update,
@@ -849,6 +1049,13 @@ export function ProfileStep({
       >
         {
           <div key="form" className="flex flex-col gap-6">
+            {p.v2 && (
+              <HealthNotice
+                confirmed={p.healthNotice === true}
+                update={update}
+              />
+            )}
+
             <Section
               title="Über dich"
               optional
