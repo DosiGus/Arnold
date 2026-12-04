@@ -59,6 +59,7 @@ import {
   WARMUP_STATIC_HOLD_MAX_S,
   type NumberPair,
   type RirValue,
+  REP_WIDTH_BODYWEIGHT,
 } from "./constants.js";
 import { estimateSessionTime } from "./session-time.js";
 import type {
@@ -723,6 +724,14 @@ function rankedFor(
   return ranked.filter((c) => c.traits.push_angle !== firstTop.push_angle);
 }
 
+/** Equipment that only carries the body (as the check counts bodyweight, U-a-22). */
+const BODY_ONLY_NEEDS: ReadonlySet<string> = new Set([
+  "pull_up_bar",
+  "dip_bars",
+  "bench",
+  "box",
+]);
+
 /** Sets values that depend on the representative (first) candidate. */
 function finishSlot(input: SessionSlotsInput, b: Built): void {
   const { profile } = input;
@@ -769,6 +778,28 @@ function finishSlot(input: SessionSlotsInput, b: Built): void {
       const width = slot.reps_max - slot.reps_min;
       slot.reps_min = PROTECT_AREA_MEDIUM_REPS_MIN;
       slot.reps_max = PROTECT_AREA_MEDIUM_REPS_MIN + width;
+    }
+    // OR-65 W2-09e (f), R-F80-10, U-a-22: a bodyweight exercise (nothing
+    // but bar, dip bars, bench or box) progresses by repetitions, so its
+    // range is at least REP_WIDTH_BODYWEIGHT[0] wide (at most [1]). It
+    // widens around its middle (the time model counts the middle), never
+    // below 1 or the protected-area floor (R-F72-03).
+    if (
+      slot.reps_min !== null &&
+      slot.reps_max !== null &&
+      top.exercise.needs.every((need) => BODY_ONLY_NEEDS.has(need))
+    ) {
+      const [lo, hi] = REP_WIDTH_BODYWEIGHT;
+      const width = slot.reps_max - slot.reps_min;
+      if (width < lo) {
+        const floor = medium ? PROTECT_AREA_MEDIUM_REPS_MIN : 1;
+        const min = Math.max(
+          floor,
+          Math.min(slot.reps_min, slot.reps_min - Math.ceil((lo - width) / 2)),
+        );
+        slot.reps_max = Math.max(slot.reps_max, min + lo);
+        slot.reps_min = min;
+      } else if (width > hi) slot.reps_max = slot.reps_min + hi;
     }
   }
   // R-F36-03: leg compound with high leg damage rests 30 s longer.
