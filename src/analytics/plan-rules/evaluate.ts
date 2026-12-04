@@ -56,14 +56,13 @@ import {
   registerIndexOf,
   specOf,
 } from "./codes.js";
-import { dayLoadCounter } from "./day-load.js";
 import { matchSlots } from "./matching.js";
 import { drawbackOf, overrideCovers, scopeKey } from "./overrides.js";
 import { RUN_RULES } from "./rules-run.js";
 import { SPACING_RULES } from "./rules-spacing.js";
 import { STRENGTH_RULES } from "./rules-strength.js";
 import { TIME_RULES } from "./rules-time.js";
-import { VOLUME_RULES } from "./rules-volume.js";
+import { VOLUME_RULES, dayLoadCounter } from "./rules-volume.js";
 import {
   WEEK_RULES,
   effectiveCardio,

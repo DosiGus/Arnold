@@ -31,10 +31,13 @@ import {
   isWorkingItem,
   volumeGroupOf,
 } from "../planner/set-count.js";
+import { legLoadOfDay } from "../planner/leg-load.js";
 import { medianOf, toleranceOf } from "../planner/template-volume.js";
 import type {
   CountedItem,
+  ExerciseTraits,
   IsoWeekday,
+  LegLoad,
   LegLoadLevel,
   PlannerNoticeCode,
   PlanRule,
@@ -212,6 +215,77 @@ export function weekValuesOf(
     }
   }
   return out;
+}
+
+/*
+ * Leg load of plan sessions as the checked week has them (W3-01c, W3-09b):
+ * one counting for `evaluate` (load per weekday, hard units) and the
+ * distance rules (a session without weekday, A-1). An unknown exercise has
+ * no muscles and high damage (unknown is not 0, G-15).
+ */
+
+/** Stand-in traits of an unknown exercise: no jumps, high damage (unknown is not 0). */
+export const UNKNOWN_TRAITS: ExerciseTraits = {
+  exercise_id: "",
+  pattern: "isolation_lower",
+  leg_damage: "high",
+  area_load: {},
+  core_type: null,
+  runner_slot_types: [],
+  measure: "reps",
+  hold_s: null,
+  plyo: null,
+  delt_head: null,
+  push_angle: null,
+  isolation_group: null,
+  main_ok: false,
+  compound: false,
+  unilateral: false,
+  long_setup: false,
+  derived: true,
+};
+
+/** Lookups by exercise id; an unknown exercise has no muscles (→ unknown). */
+export function lookups(plan: PlanUnderCheck) {
+  const traits = new Map<string, ExerciseTraits>();
+  const muscles = new Map<string, { primary: string[]; secondary: string[] }>();
+  for (const session of plan.sessions)
+    for (const item of session.items) {
+      const known = item.catalog.known && item.traits !== null;
+      if (!traits.has(item.exercise_id) || !known)
+        traits.set(item.exercise_id, item.traits ?? UNKNOWN_TRAITS);
+      if (!muscles.has(item.exercise_id) || !known)
+        muscles.set(
+          item.exercise_id,
+          known
+            ? {
+                primary: [...item.primary_muscles],
+                secondary: [...item.secondary_muscles],
+              }
+            : { primary: [], secondary: [] },
+        );
+    }
+  return {
+    traits: (id: string) => traits.get(id) ?? UNKNOWN_TRAITS,
+    muscles: (id: string) => muscles.get(id) ?? { primary: [], secondary: [] },
+  };
+}
+
+/** The counting of one check: counted positions (week values) and the load of sessions. */
+export function dayLoadCounter(
+  input: Pick<RuleInput, "plan" | "scaffold" | "week">,
+) {
+  const { traits, muscles } = lookups(input.plan);
+  const weekValues = weekValuesOf(input);
+  const counted = (item: Item): CountedItem =>
+    countedOf(item, weekValues.get(item.plan_item_id));
+  const loadOf = (sessions: readonly Session[]): LegLoad =>
+    legLoadOfDay(
+      sessions.flatMap((s) => s.items.map(counted)),
+      traits,
+      muscles,
+    );
+  return { traits, muscles, countedOf: counted, loadOf };
 }
 
 const countedOf = (item: Item, week?: WeekValues): CountedItem => ({

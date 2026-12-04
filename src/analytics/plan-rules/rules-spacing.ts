@@ -65,8 +65,7 @@ import type {
   PlanUnderCheck,
   RuleInput,
 } from "../planner/types.js";
-import { dayLoadCounter } from "./day-load.js";
-import { weekValuesOf } from "./rules-volume.js";
+import { dayLoadCounter, weekValuesOf } from "./rules-volume.js";
 import { effectiveCardio, effectiveRuns, weekdayOfRun } from "./rules-week.js";
 
 type RawFinding = ReturnType<PlanRule["check"]>[number];
