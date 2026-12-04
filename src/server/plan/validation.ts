@@ -50,6 +50,15 @@ function issue(
   };
 }
 
+/**
+ * Route of the check. Hold time and superset findings are errors in route v2
+ * and only warnings in route v1, which has no group logic and must not block
+ * itself on them (OR-68). Callers that do not say, get route v2.
+ */
+export type PlanRoute = "v1" | "v2";
+const newFieldSeverity = (route: PlanRoute) =>
+  route === "v1" ? "warning" : "error";
+
 /** Hard numeric bounds. Beyond these a value is a data defect, not a choice. */
 const MAX_SETS = 50;
 const MAX_REPS = 1000;
@@ -76,6 +85,7 @@ const SUPERSET_GROUP_MAX = 20;
 export function validatePlannedExercise(
   exercise: PlannedExercise,
   catalog: ArnoldExercise | undefined,
+  route: PlanRoute = "v2",
 ): PlanValidationIssue[] {
   const found: PlanValidationIssue[] = [];
   const where = {
@@ -112,7 +122,7 @@ export function validatePlannedExercise(
       seconds > HOLD_SECONDS_MAX
     )
       found.push(
-        issue("error", {
+        issue(newFieldSeverity(route), {
           ...where,
           code: "INVALID_HOLD",
           message: `Die Haltezeit von "${exercise.exercise_name}" muss eine ganze Zahl zwischen ${HOLD_SECONDS_MIN} und ${HOLD_SECONDS_MAX} Sekunden sein.`,
@@ -121,7 +131,7 @@ export function validatePlannedExercise(
       );
     if (exercise.rep_min !== null || exercise.rep_max !== null)
       found.push(
-        issue("error", {
+        issue(newFieldSeverity(route), {
           ...where,
           code: "INVALID_HOLD",
           message: `"${exercise.exercise_name}" hat Haltezeit und Wiederholungen. Eine Halteübung wird in Sekunden gemessen: Wiederholungen leeren oder die Haltezeit entfernen.`,
@@ -136,7 +146,7 @@ export function validatePlannedExercise(
       exercise.superset_group > SUPERSET_GROUP_MAX)
   )
     found.push(
-      issue("error", {
+      issue(newFieldSeverity(route), {
         ...where,
         code: "INVALID_SUPERSET",
         message: `Die Supersatz-Gruppe von "${exercise.exercise_name}" muss eine ganze Zahl zwischen 1 und ${SUPERSET_GROUP_MAX} sein.`,
@@ -372,7 +382,10 @@ export function validatePlannedExercise(
 }
 
 /** Structural checks across one session. */
-function validateSession(session: TrainingSession): PlanValidationIssue[] {
+function validateSession(
+  session: TrainingSession,
+  route: PlanRoute,
+): PlanValidationIssue[] {
   const found: PlanValidationIssue[] = [];
   const active = session.exercises.filter((e) => e.status === "active");
   if (!active.length)
@@ -434,7 +447,7 @@ function validateSession(session: TrainingSession): PlanValidationIssue[] {
           : null;
     if (problem)
       found.push(
-        issue("error", {
+        issue(newFieldSeverity(route), {
           session_id: session.session_id,
           plan_item_id: members[0].plan_item_id,
           exercise_id: members[0].exercise_id,
@@ -514,9 +527,10 @@ function planWideHints(
 export function validateProjection(
   version: TrainingPlanVersion,
   catalog: ReadonlyMap<string, ArnoldExercise>,
-  options: { requireDraft?: boolean } = {},
+  options: { requireDraft?: boolean; route?: PlanRoute } = {},
 ): PlanValidationResult {
   const found: PlanValidationIssue[] = [];
+  const route = options.route ?? "v2";
   if (options.requireDraft !== false && version.status !== "draft")
     found.push(
       issue("error", {
@@ -593,7 +607,7 @@ export function validateProjection(
       );
 
   for (const session of sessions) {
-    found.push(...validateSession(session));
+    found.push(...validateSession(session, route));
     for (const exercise of session.exercises) {
       if (exercise.status !== "active") continue;
       if (exercise.session_id !== session.session_id)
@@ -608,7 +622,11 @@ export function validateProjection(
           }),
         );
       found.push(
-        ...validatePlannedExercise(exercise, catalog.get(exercise.exercise_id)),
+        ...validatePlannedExercise(
+          exercise,
+          catalog.get(exercise.exercise_id),
+          route,
+        ),
       );
     }
   }
@@ -658,7 +676,7 @@ export function validateProjection(
 export function validatePlanVersion(
   dataset: ArnoldDataset,
   planVersionId: string,
-  options: { requireDraft?: boolean } = {},
+  options: { requireDraft?: boolean; route?: PlanRoute } = {},
 ): PlanValidationResult | null {
   const plan = findPlan(dataset, planVersionId);
   if (!plan) return null;

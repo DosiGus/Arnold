@@ -267,6 +267,7 @@ function assertTargets(ctx: EditContext, candidate: ArnoldPlanItem): void {
   const errors = validatePlannedExercise(
     plannedExercise(candidate, catalog),
     catalog,
+    ctx.route ?? "v1",
   ).filter((issue) => issue.severity === "error");
   if (errors.length)
     throw planError(
@@ -1020,7 +1021,27 @@ function dissolveSuperset(
   }
 }
 
-/** The usual weekdays another session of the draft already holds with cardio. */
+/**
+ * After a position changed its group (route v2): the pair it left dissolves,
+ * the pair it joined is limited to two and brought together (I-16).
+ */
+function applyGroupChange(
+  model: DraftModel,
+  planItemId: string,
+  before: number | null,
+) {
+  const current = model.items.get(planItemId)!.current;
+  const after = current.superset_group ?? null;
+  const sessionId = current.session_id;
+  if (before !== null && before !== after)
+    dissolveSuperset(model, sessionId, before, planItemId);
+  if (after !== null) {
+    assertSupersetSize(model, sessionId);
+    joinSupersets(model, sessionId);
+  }
+}
+
+/** The live own cardio session of the draft that sits on this weekday, if any. */
 function cardioOnDay(model: DraftModel, weekday: number) {
   for (const id of model.cardioOrder) {
     const row = model.cardioSessions.get(id)?.current;
@@ -1100,13 +1121,10 @@ export function applyEdit(
         ...sessionSettingsOf(model.sessionSettings.get(sessionId) ?? {}, true),
         exercises: sourceIds.map((id) => {
           const row = model.items.get(id)!.current;
-          // Route v2: the copy is no place of the week template, so it must
-          // not repeat a `slot_id` (two positions on one place).
+          // The copy is no place of the week template, so it must not repeat
+          // a `slot_id` (two positions on one place); both routes (OR-68).
           const { slot_id: _slot, ...fields } = duplicatedFields(row);
-          return {
-            exercise_id: row.exercise_id,
-            ...(ctx.route === "v2" ? fields : duplicatedFields(row)),
-          };
+          return { exercise_id: row.exercise_id, ...fields };
         }),
       });
       // Place the copy directly after its original.
@@ -1237,7 +1255,10 @@ export function applyEdit(
       if (new_exercise_id === state.current.exercise_id) {
         // Same movement: this is a retargeting, not a replacement, and the
         // position keeps its identity.
+        const before = state.current.superset_group ?? null;
         state.current = withTargets(ctx, state.current, clean(targets));
+        if (ctx.route === "v2")
+          applyGroupChange(model, state.current.plan_item_id, before);
         return;
       }
       const session = {
@@ -1287,6 +1308,12 @@ export function applyEdit(
       after.splice(at < 0 ? after.length : at, 0, row.plan_item_id);
       model.sessionItems.set(sessionId, after);
       reviveSession(model, sessionId);
+      if (ctx.route === "v2")
+        applyGroupChange(
+          model,
+          row.plan_item_id,
+          state.current.superset_group ?? null,
+        );
       return;
     }
     case "estimate_plan_loads": {
@@ -1339,22 +1366,8 @@ export function applyEdit(
       const state = requireItem(model, edit.plan_item_id);
       const before = state.current.superset_group ?? null;
       state.current = withTargets(ctx, state.current, clean(edit.targets));
-      if (ctx.route === "v2") {
-        const after = state.current.superset_group ?? null;
-        const sessionId = state.current.session_id;
-        // Leaving a pair dissolves it; joining one brings the two together.
-        if (before !== null && before !== after)
-          dissolveSuperset(
-            model,
-            sessionId,
-            before,
-            state.current.plan_item_id,
-          );
-        if (after !== null) {
-          assertSupersetSize(model, sessionId);
-          joinSupersets(model, sessionId);
-        }
-      }
+      if (ctx.route === "v2")
+        applyGroupChange(model, state.current.plan_item_id, before);
       return;
     }
     case "update_plan_exercise_execution": {

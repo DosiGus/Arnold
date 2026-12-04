@@ -250,6 +250,60 @@ describe("supersets, planner v2 (I-16)", () => {
     ]);
   });
 
+  it("replace with superset_group null dissolves the pair (same movement)", async () => {
+    const h = harness("active_ppl", { planner: "v2" });
+    const v = await pairedPlan(h);
+    const [a] = active(v);
+    const r = await edit(h, v, [
+      {
+        type: "replace_plan_exercise",
+        plan_item_id: a!.plan_item_id,
+        new_exercise_id: a!.exercise_id,
+        superset_group: null,
+      },
+    ]);
+    expect(r.error, JSON.stringify(r.error)).toBeNull();
+    const after = active(await current(h, v.plan_version_id));
+    expect(after.every((e) => (e.superset_group ?? null) === null)).toBe(true);
+  });
+
+  it("replace with superset_group null dissolves the pair (other movement)", async () => {
+    const h = harness("active_ppl", { planner: "v2" });
+    const v = await pairedPlan(h);
+    const [a] = active(v);
+    const r = await edit(h, v, [
+      {
+        type: "replace_plan_exercise",
+        plan_item_id: a!.plan_item_id,
+        new_exercise_id: "plan-fx-incline",
+        superset_group: null,
+      },
+    ]);
+    expect(r.error, JSON.stringify(r.error)).toBeNull();
+    const after = active(await current(h, v.plan_version_id));
+    expect(after.every((e) => (e.superset_group ?? null) === null)).toBe(true);
+  });
+
+  it("replace into a full group is refused (both branches)", async () => {
+    const h = harness("active_ppl", { planner: "v2" });
+    const v = await pairedPlan(h);
+    const [, , c] = active(v);
+    for (const new_exercise_id of [c!.exercise_id, "plan-fx-incline"]) {
+      const r = await h.fails(
+        "update_plan_draft",
+        body(v, [
+          {
+            type: "replace_plan_exercise",
+            plan_item_id: c!.plan_item_id,
+            new_exercise_id,
+            superset_group: 1,
+          },
+        ]),
+      );
+      expect(r.details.join(" ")).toContain("INVALID_SUPERSET");
+    }
+  });
+
   it("shows the superset in the comparison with the active plan", async () => {
     const h = harness("active_ppl", { planner: "v2" });
     const v = await pairedPlan(h);
@@ -264,7 +318,10 @@ describe("supersets, planner v2 (I-16)", () => {
 
 describe("validation of supersets (INVALID_SUPERSET)", () => {
   /** A projected version with the given group labels, one session. */
-  const findings = async (groups: (number | null)[]) => {
+  const findings = async (
+    groups: (number | null)[],
+    route: "v1" | "v2" = "v2",
+  ) => {
     const h = harness("active_ppl", { planner: "v2" });
     const v = await plan(h, IDS.slice(0, groups.length));
     const session = v.sessions[0]!;
@@ -284,6 +341,7 @@ describe("validation of supersets (INVALID_SUPERSET)", () => {
     return validateProjection(
       withGroups,
       new Map(dataset.exercises.map((x) => [x.exercise_id, x])),
+      { route },
     );
   };
   const count = (r: Awaited<ReturnType<typeof findings>>) =>
@@ -302,6 +360,14 @@ describe("validation of supersets (INVALID_SUPERSET)", () => {
     const r = await findings([1, null, 1]);
     expect(count(r)).toBe(1);
     expect(r.activatable).toBe(false);
+  });
+  it("is only a warning in route v1, where it never blocks", async () => {
+    const r = await findings([1, null, 1], "v1");
+    expect(count(r)).toBe(0);
+    expect(
+      r.warnings.filter((w) => w.code === "INVALID_SUPERSET"),
+    ).toHaveLength(1);
+    expect(r.activatable).toBe(true);
   });
   it("flags a group outside 1 to 20", async () => {
     expect(count(await findings([21, 21]))).toBeGreaterThanOrEqual(1);
@@ -415,7 +481,7 @@ describe("hold time, planner v2 (INVALID_HOLD)", () => {
 describe.each(PLANNER_MODES)(
   "duplicate_session, planner %s (OR-67)",
   (planner) => {
-    it("copies a position without its slot_id on route v2 only", async () => {
+    it("copies a position without its slot_id", async () => {
       // A stored draft from the scaffold of B22: its positions carry places.
       const seed = harness("empty", {
         dataset: SCAFFOLD_DATASET,
@@ -459,14 +525,9 @@ describe.each(PLANNER_MODES)(
       expect(r.error, JSON.stringify(r.error)).toBeNull();
       const rows = count(await h.dataset());
       const slots = rows.map((row) => row.slot_id);
-      if (planner === "v2") {
-        // The copy carries no place, so no place is bound twice.
-        expect(rows).toHaveLength(before);
-        expect(new Set(slots).size).toBe(slots.length);
-      } else {
-        // Route v1 keeps copying it, as before.
-        expect(rows.length).toBeGreaterThan(before);
-      }
+      // The copy carries no place, so no place is bound twice (OR-68, both routes).
+      expect(rows).toHaveLength(before);
+      expect(new Set(slots).size).toBe(slots.length);
     });
   },
 );
