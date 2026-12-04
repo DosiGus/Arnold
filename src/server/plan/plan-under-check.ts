@@ -108,20 +108,32 @@ const dayNo = (date: string) =>
  * Monday, so a race earlier this week is still a race of this week. Gaps
  * since the last training stay as of today (they say how long the pause
  * is). Pure. An active version keeps the state of the current week.
+ *
+ * OR-75 Nr. 3: a race earlier this week becomes a race ahead of that
+ * Monday only when its distance is known (the week plans a race ahead only
+ * with one). Without the distance it stays a race behind, at most on the
+ * Monday itself (`days_since_race` 0), with its distance as stated, so the
+ * lock after the race stays on (the longest one for an unknown distance)
+ * and nothing fails.
  */
-export function draftWeekState(state: PlannerState): PlannerState {
+export function draftWeekState(
+  state: PlannerState,
+  profile: Pick<PlannerProfile, "run"> | null,
+): PlannerState {
   const shift = dayNo(state.today_local) - dayNo(state.week_start_local);
   let days_to_race = state.days_to_race;
   let days_since_race = state.days_since_race;
   let last_race_distance = state.last_race_distance;
+  const distanceKnown = (profile?.run?.race_distance_km ?? null) !== null;
   if (days_to_race !== null) days_to_race += shift;
   else if (days_since_race !== null) {
     const fromMonday = days_since_race - shift;
-    if (fromMonday <= 0) {
+    if (fromMonday > 0) days_since_race = fromMonday;
+    else if (distanceKnown) {
       days_to_race = -fromMonday;
       days_since_race = null;
       last_race_distance = null;
-    } else days_since_race = fromMonday;
+    } else days_since_race = 0;
   }
   return {
     ...state,

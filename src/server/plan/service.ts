@@ -145,6 +145,7 @@ import {
   finalizeModel,
   loadModel,
   rebindSessions,
+  settleRunAnchors,
   unitWeekdays,
   type DraftModel,
   type EditContext,
@@ -579,7 +580,10 @@ export class TrainingPlanService {
         // B-12: a draft (also the one being activated) is checked against
         // the whole week of its start, never the rest of it from today; an
         // active version keeps the current week.
-        week_state = plan.status === "draft" ? draftWeekState(state) : state;
+        week_state =
+          plan.status === "draft"
+            ? draftWeekState(state, scaffold.profile)
+            : state;
       } catch {
         throw plannerFailed();
       }
@@ -1430,9 +1434,11 @@ export class TrainingPlanService {
       model = loadModel(dataset, plan);
       const weekdaysBefore = unitWeekdays(model);
       for (const edit of parsed.edits) applyEdit(model, edit, ctx);
-      // Route v2 with a planned scaffold: a new session takes over the
-      // place of a gone one (A-5), and every unit the batch added or moved
-      // has a weekday (A-1).
+      // Route v2, after the whole batch: a run after strength keeps a
+      // strength session to follow (B-10), with a planned scaffold a new
+      // session takes over the place of a gone one (A-5), and every unit the
+      // batch added or moved has a weekday (A-1).
+      settleRunAnchors(model, ctx);
       rebindSessions(model, ctx);
       assertWeekdays(model, ctx, weekdaysBefore);
       basedOn = null;

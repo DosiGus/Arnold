@@ -102,6 +102,21 @@ const blocks = (
     .map((f) => f.code)
     .sort();
 
+/** The same data under "src-" ids in a fresh harness (ids never collide). */
+async function fork(from: Harness, version: TrainingPlanVersion) {
+  const h = harness("empty", {
+    dataset: ArnoldDatasetSchema.parse(
+      JSON.parse(
+        JSON.stringify(await from.dataset()).replaceAll('"gen-', '"src-'),
+      ),
+    ),
+    planner: "v2",
+    now: MONDAY,
+  });
+  const id = version.plan_version_id.replace(/^gen-/, "src-");
+  return { h, version: (await h.plans.getPlan({ plan_version_id: id })).plan };
+}
+
 const combine = () =>
   withRun(
     { run_placement: "combine", days_per_week: 3, session_minutes: 75 },
@@ -204,7 +219,7 @@ describe("run fields placement, after_session_id, is_race (B-10, B-11)", () => {
     },
   );
 
-  it("route v2 refuses to remove a strength session a run follows", async () => {
+  it("route v2 refuses to remove a strength session a run follows, in any order of the batch", async () => {
     const s = setup(combine());
     const version = (await create(s.h, s)).plan!.version;
     const run = (version.run_sessions ?? []).find(
@@ -216,6 +231,81 @@ describe("run fields placement, after_session_id, is_race (B-10, B-11)", () => {
     expect(r.ok).toBe(false);
     expect(r.error!.code).toBe("VALIDATION_ERROR");
     expect(r.error!.message).toContain(run.session_name);
+    // OR-75 Nr. 2: checked after the whole batch, so removing the session
+    // first and its run second is the same as the other way round.
+    for (const edits of [
+      [
+        { type: "remove_session", session_id: run.after_session_id },
+        { type: "remove_run_session", session_id: run.session_id },
+      ],
+      [
+        { type: "remove_run_session", session_id: run.session_id },
+        { type: "remove_session", session_id: run.after_session_id },
+      ],
+    ]) {
+      const f = await fork(s.h, version);
+      const done = await edit(
+        f.h,
+        f.version,
+        JSON.parse(JSON.stringify(edits).replaceAll('"gen-', '"src-')),
+      );
+      expect(done.error, JSON.stringify(done.error)).toBeNull();
+    }
+  });
+
+  it("replace_draft_sessions: a run follows the new session on its day, else the batch is refused", async () => {
+    const s = setup(combine());
+    const version = (await create(s.h, s)).plan!.version;
+    const reps = CATALOG.find(
+      (e) =>
+        e.status === "active" &&
+        e.kind === "strength" &&
+        traitsOf(e).measure === "reps",
+    )!;
+    const inputs = (keep: (day: number | null) => boolean) =>
+      version.sessions
+        .filter((x) => keep(x.preferred_weekday ?? null))
+        .map((x) => ({
+          session_name: `${x.session_name} neu`,
+          preferred_weekday: x.preferred_weekday,
+          exercises: [
+            {
+              exercise_id: reps.exercise_id,
+              target_sets: 3,
+              rep_min: 8,
+              rep_max: 12,
+            },
+          ],
+        }));
+    const runs = (version.run_sessions ?? []).filter(
+      (r) => r.placement === "after_strength",
+    );
+    // Same days: every run follows the new session on its weekday.
+    const f = await fork(s.h, version);
+    const same = await edit(f.h, f.version, [
+      { type: "replace_draft_sessions", sessions: inputs(() => true) },
+    ]);
+    expect(same.error, JSON.stringify(same.error)).toBeNull();
+    const after = same.result!.plan!.version;
+    const dayOf = new Map(
+      after.sessions.map((x) => [x.session_id, x.preferred_weekday]),
+    );
+    for (const run of after.run_sessions ?? [])
+      if (run.placement === "after_strength") {
+        expect(dayOf.has(run.after_session_id!)).toBe(true);
+        expect(dayOf.get(run.after_session_id!)).toBe(run.preferred_weekday);
+      }
+    // Without a session on the run's day: refused, naming the run.
+    const gone = runs[0]!.preferred_weekday;
+    const refused = await edit(s.h, version, [
+      {
+        type: "replace_draft_sessions",
+        sessions: inputs((day) => day !== gone),
+      },
+    ]);
+    expect(refused.ok).toBe(false);
+    expect(refused.error!.code).toBe("VALIDATION_ERROR");
+    expect(refused.error!.message).toContain(runs[0]!.session_name);
   });
 });
 
@@ -345,7 +435,15 @@ describe("a draft is checked against the whole week of its start (B-12)", () => 
       plyo_block_week: null,
       lighter_week: null,
     };
-    expect(draftWeekState(base)).toEqual({
+    const known = { run: { race_distance_km: 10 } } as Pick<
+      PlannerProfile,
+      "run"
+    >;
+    const unknown = { run: { race_distance_km: null } } as Pick<
+      PlannerProfile,
+      "run"
+    >;
+    expect(draftWeekState(base, known)).toEqual({
       ...base,
       today_local: "2026-12-07",
       plan_start_date: "2026-12-07",
@@ -353,25 +451,37 @@ describe("a draft is checked against the whole week of its start (B-12)", () => 
       days_to_race: 14,
     });
     // A race on Wednesday seen from Friday is a race of this week.
-    const after = draftWeekState({
+    const earlier = {
       ...base,
       days_to_race: null,
       days_since_race: 2,
-      last_race_distance: "10k",
-    });
-    expect(after).toMatchObject({
+      last_race_distance: "10k" as const,
+    };
+    expect(draftWeekState(earlier, known)).toMatchObject({
       days_to_race: 2,
       days_since_race: null,
       last_race_distance: null,
     });
+    // OR-75 Nr. 3: without a known distance it stays a race behind, at
+    // most on the Monday, with its distance; nothing is turned into a race
+    // ahead that the week could not plan.
+    for (const profile of [unknown, null])
+      expect(draftWeekState(earlier, profile)).toMatchObject({
+        days_to_race: null,
+        days_since_race: 0,
+        last_race_distance: "10k",
+      });
     // A race before this week stays behind it.
     expect(
-      draftWeekState({
-        ...base,
-        days_to_race: null,
-        days_since_race: 9,
-        last_race_distance: "5k",
-      }),
+      draftWeekState(
+        {
+          ...base,
+          days_to_race: null,
+          days_since_race: 9,
+          last_race_distance: "5k",
+        },
+        unknown,
+      ),
     ).toMatchObject({
       days_to_race: null,
       days_since_race: 5,
@@ -383,7 +493,46 @@ describe("a draft is checked against the whole week of its start (B-12)", () => 
       today_local: "2026-12-07",
       plan_start_date: "2026-12-07",
     };
-    expect(draftWeekState(monday).days_to_race).toBe(10);
+    expect(draftWeekState(monday, known).days_to_race).toBe(10);
+  });
+
+  it("a race earlier this week without a known distance does not fail the check", async () => {
+    const profile = withRun(
+      { run_placement: "split", days_per_week: 4 },
+      { goal: "10k", race_date: "2026-12-09", race_distance_km: null },
+    );
+    const built = buildStoredScaffold({
+      profile,
+      mode: "onboarding",
+      catalog: CATALOG,
+      plan_start_local: "2026-12-11",
+      now: new Date(FRIDAY),
+    });
+    expect(built.status).toBe("ok");
+    if (built.status !== "ok") return;
+    const seen: (PlannerState | null)[] = [];
+    const h = harness("empty", {
+      dataset: DATASET,
+      planner: "v2",
+      now: FRIDAY,
+      planRules: [
+        ...PLAN_RULE_SET.filter((r) => !r.codes.includes("no_rest_day")),
+        recorder(seen),
+      ],
+    });
+    const response = await h.plans.createFromScaffold({
+      request_id: "race-no-distance",
+      scaffold: built.scaffold,
+      built: buildPlanFromPicks(built.scaffold, [], CATALOG),
+      overrides: [],
+      origin: "ai_proposal",
+      dry_run: true,
+    });
+    expect(response.error, JSON.stringify(response.error)).toBeNull();
+    expect(seen.at(-1)).toMatchObject({
+      days_to_race: null,
+      days_since_race: 0,
+    });
   });
 });
 
@@ -468,94 +617,143 @@ describe("no numbered names in route v2 (B-01)", () => {
 /* ------------------------------------------------------------ B-03 */
 
 describe("measure of a pick (B-03)", () => {
-  it("a repetitions exercise on a hold place without repetitions keeps the place's seconds", () => {
-    // Find a hold place and an exercise counted in repetitions.
-    for (const i of [18, 5, 0, 1, 2, 3, 4, 6, 7, 8]) {
+  it("a repetitions exercise on a hold place gets the role's range, a hold on a reps place its seconds", () => {
+    let holdPlace = false;
+    let repsPlace = false;
+    for (let i = 0; i < 40 && !(holdPlace && repsPlace); i++) {
       const s = setup(randomProfileOf("free", i));
-      const slot = s.scaffold.template.sessions
-        .flatMap((x) => x.slots)
-        .find((x) => x.target_seconds !== null);
-      if (!slot) continue;
+      const slots = s.scaffold.template.sessions.flatMap((x) => x.slots);
+      const itemOf = (
+        plan: ReturnType<typeof buildPlanFromPicks>,
+        id: string,
+      ) =>
+        plan.strength.flatMap((x) => x.exercises).find((e) => e.slot_id === id);
+      const hold = slots.find((x) => x.target_seconds !== null);
       const reps = CATALOG.find(
         (e) =>
           e.status === "active" &&
           e.kind === "strength" &&
           traitsOf(e).measure === "reps",
       )!;
-      const plain = buildPlanFromPicks(
-        s.scaffold,
-        [{ slot_id: slot.slot_id, exercise_id: reps.exercise_id }],
-        CATALOG,
-      );
-      const item = plain.strength
-        .flatMap((x) => x.exercises)
-        .find((e) => e.slot_id === slot.slot_id)!;
-      expect(item.target_seconds).not.toBeNull();
-      expect(item.rep_min).toBeNull();
-      expect(plain.measure_mismatch_slot_ids).toContain(slot.slot_id);
-      // With its own repetitions the exercise's measure wins.
-      const own = buildPlanFromPicks(
-        s.scaffold,
-        [
-          {
-            slot_id: slot.slot_id,
-            exercise_id: reps.exercise_id,
+      if (hold && !holdPlace) {
+        const plan = buildPlanFromPicks(
+          s.scaffold,
+          [{ slot_id: hold.slot_id, exercise_id: reps.exercise_id }],
+          CATALOG,
+        );
+        const item = itemOf(plan, hold.slot_id);
+        if (item) {
+          holdPlace = true;
+          expect(item.target_seconds).toBeNull();
+          expect(item.rep_min).not.toBeNull();
+          expect(item.rep_max).not.toBeNull();
+          expect(item.rep_max!).toBeGreaterThanOrEqual(item.rep_min!);
+          expect(item.target_rir).not.toBeNull();
+          expect(plan.measure_mismatch_slot_ids).toContain(hold.slot_id);
+          // With its own repetitions the pick's numbers win.
+          const own = buildPlanFromPicks(
+            s.scaffold,
+            [
+              {
+                slot_id: hold.slot_id,
+                exercise_id: reps.exercise_id,
+                rep_min: 10,
+                rep_max: 15,
+              },
+            ],
+            CATALOG,
+          );
+          expect(itemOf(own, hold.slot_id)).toMatchObject({
             rep_min: 10,
             rep_max: 15,
-          },
-        ],
-        CATALOG,
-      );
-      const ownItem = own.strength
-        .flatMap((x) => x.exercises)
-        .find((e) => e.slot_id === slot.slot_id)!;
-      expect(ownItem).toMatchObject({
-        rep_min: 10,
-        rep_max: 15,
-        target_seconds: null,
-      });
-      return;
+            target_seconds: null,
+          });
+        }
+      }
+      const repsSlot = slots.find((x) => x.reps_min !== null);
+      const timed = CATALOG.find(
+        (e) =>
+          e.status === "active" &&
+          e.kind === "strength" &&
+          traitsOf(e).measure === "seconds",
+      )!;
+      if (repsSlot && !repsPlace) {
+        const plan = buildPlanFromPicks(
+          s.scaffold,
+          [{ slot_id: repsSlot.slot_id, exercise_id: timed.exercise_id }],
+          CATALOG,
+        );
+        const item = itemOf(plan, repsSlot.slot_id);
+        if (item) {
+          repsPlace = true;
+          expect(item).toMatchObject({
+            rep_min: null,
+            rep_max: null,
+            target_rir: null,
+          });
+          expect(item.target_seconds).toBe(traitsOf(timed).hold_s);
+        }
+      }
     }
-    throw new Error("no hold place found");
+    expect(holdPlace && repsPlace).toBe(true);
   });
 
-  it("no position is left without any target, whichever offered candidate is picked", () => {
+  it("no offered candidate leaves rep_range_missing (dry run through the service, real dose rule)", async () => {
+    const dose = PLAN_RULE_SET.filter((r) =>
+      r.codes.includes("rep_range_missing"),
+    );
     let checked = 0;
-    for (let i = 0; i < 25; i++) {
-      const built = buildStoredScaffold({
-        profile: randomProfileOf("free", i),
+    let mismatched = 0;
+    for (let i = 0; i < 40; i++) {
+      const profile = randomProfileOf("free", i);
+      const status = buildStoredScaffold({
+        profile,
         mode: "onboarding",
         catalog: CATALOG,
         plan_start_local: MONDAY.slice(0, 10),
         now: new Date(MONDAY),
-      });
-      if (built.status !== "ok") continue;
-      const { scaffold } = built;
-      for (const slot of scaffold.template.sessions.flatMap((x) => x.slots))
-        for (const candidate of candidatesFor(
+      }).status;
+      if (status !== "ok") continue; // needs_input / conflict: no plan
+      const s = setup(profile, MONDAY, { planRules: dose });
+      const { scaffold } = s;
+      // Every candidate of every place, one pick per place and round.
+      const offers = scaffold.template.sessions
+        .flatMap((x) => x.slots)
+        .map((slot) => ({
           slot,
-          scaffold.profile,
-          CATALOG,
-          [],
-        )) {
-          const plan = buildPlanFromPicks(
-            scaffold,
-            [{ slot_id: slot.slot_id, exercise_id: candidate.exercise_id }],
-            CATALOG,
-          );
-          const item = plan.strength
-            .flatMap((x) => x.exercises)
-            .find((e) => e.slot_id === slot.slot_id);
-          if (item === undefined) continue; // a place without sets this week
-          checked++;
-          expect(
-            item.target_seconds !== null ||
-              (item.rep_min !== null && item.rep_max !== null),
-            `${slot.slot_id} ${candidate.exercise_id}`,
-          ).toBe(true);
+          ids: candidatesFor(slot, scaffold.profile, CATALOG, []).map(
+            (c) => c.exercise_id,
+          ),
+        }));
+      const rounds = Math.max(0, ...offers.map((o) => o.ids.length));
+      for (let k = 0; k < rounds; k++) {
+        const picks = offers
+          .filter((o) => o.ids[k] !== undefined)
+          .map((o) => ({ slot_id: o.slot.slot_id, exercise_id: o.ids[k]! }));
+        const built = buildPlanFromPicks(scaffold, picks, CATALOG);
+        mismatched += built.measure_mismatch_slot_ids.length;
+        const response = await s.h.plans.createFromScaffold({
+          request_id: `b03-${i}-${k}`,
+          scaffold,
+          built,
+          overrides: [],
+          origin: "ai_proposal",
+          dry_run: true,
+        });
+        // B-02 (catalog, W3-09k) can still refuse a whole plan; that is not this finding.
+        if (!response.ok) {
+          expect(response.error!.code).toBe("VALIDATION_ERROR");
+          continue;
         }
+        checked += built.strength.flatMap((x) => x.exercises).length;
+        const missing = response.result!.validation!.findings!.filter(
+          (f) => f.code === "rep_range_missing",
+        );
+        expect(missing, `free-${i} round ${k}`).toEqual([]);
+      }
     }
-    expect(checked).toBeGreaterThan(100);
+    expect(checked).toBeGreaterThan(500);
+    expect(mismatched).toBeGreaterThan(0);
   });
 });
 

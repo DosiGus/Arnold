@@ -967,23 +967,44 @@ function assertNoDanglingMobility(model: DraftModel) {
 }
 
 /**
- * Route v2 (B-10, W3-09a): a strength session a run follows ("after
- * strength") cannot disappear either, now that the check reads the anchor.
- * Refused with the names, like mobility; route v1 keeps its behaviour.
+ * Route v2 (B-10, W3-09a, OR-75): after the whole batch (the order of the
+ * edits in it does not matter), every run that follows a strength session
+ * ("after strength") still has one, now that the check reads the anchor.
+ * A run whose session is gone (removed, or every session replaced) follows
+ * the one live strength session on its own weekday; without exactly one
+ * there, the batch is refused with the run's name. Route v1 keeps its
+ * behaviour.
  */
-function assertNoDanglingRuns(model: DraftModel, ctx: EditContext) {
+export function settleRunAnchors(model: DraftModel, ctx: EditContext): void {
   if (ctx.route !== "v2") return;
+  const live = new Set(model.sessionOrder);
   for (const id of model.runOrder) {
-    const row = model.runSessions.get(id)!.current;
+    const state = model.runSessions.get(id)!;
+    const row = state.current;
     if (
-      row.placement === "after_strength" &&
-      row.after_session_id !== undefined &&
-      !model.sessionOrder.includes(row.after_session_id)
+      row.placement !== "after_strength" ||
+      row.after_session_id === undefined ||
+      live.has(row.after_session_id)
     )
-      throw fail(
-        "VALIDATION_ERROR",
-        `Die Krafteinheit "${model.sessionNames.get(row.after_session_id) ?? "?"}" lässt sich nicht entfernen: Der Lauf "${row.session_name}" folgt ihr. Erst den Lauf entfernen oder an einem eigenen Tag neu anlegen.`,
-      );
+      continue;
+    const sameDay = model.sessionOrder.filter(
+      (sessionId) =>
+        row.preferred_weekday !== null &&
+        model.sessionSettings.get(sessionId)?.preferred_weekday ===
+          row.preferred_weekday,
+    );
+    if (sameDay.length === 1) {
+      state.current = ArnoldPlanRunSessionSchema.parse({
+        ...row,
+        after_session_id: sameDay[0],
+      });
+      continue;
+    }
+    throw fail(
+      "VALIDATION_ERROR",
+      `Der Lauf "${row.session_name}" folgt der Krafteinheit "${model.sessionNames.get(row.after_session_id) ?? "?"}", die es im Entwurf nicht mehr gibt, und an seinem Wochentag liegt keine eindeutige andere Krafteinheit. Den Lauf entfernen oder an einem eigenen Tag neu anlegen, oder die Krafteinheit an diesem Tag behalten. Es wurde nichts geändert.`,
+      [`run: ${row.session_name} (session_id ${row.session_id})`],
+    );
   }
 }
 
@@ -1409,7 +1430,6 @@ export function applyEdit(
       for (const id of [...(model.sessionItems.get(sessionId) ?? [])])
         removeItem(model, model.items.get(id)!);
       assertNoDanglingMobility(model);
-      assertNoDanglingRuns(model, ctx);
       return;
     }
     case "add_plan_exercise": {
@@ -1546,7 +1566,6 @@ export function applyEdit(
         );
       removeItem(model, removed);
       assertNoDanglingMobility(model);
-      assertNoDanglingRuns(model, ctx);
       return;
     }
     case "reorder_plan_exercises": {
@@ -1658,7 +1677,6 @@ export function applyEdit(
       // what the data contract expects.
       for (const session of edit.sessions) addSession(model, ctx, session);
       assertNoDanglingMobility(model);
-      assertNoDanglingRuns(model, ctx);
       return;
     }
     case "set_plan_override":
