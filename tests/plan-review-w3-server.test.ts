@@ -1002,3 +1002,132 @@ describe("a new session takes over the binding of a gone one (A-5)", () => {
     expect(unfilled.map((f) => f.scope.session_id)).toContain(fresh.session_id);
   });
 });
+
+/* ------------------------------------------------------------ B-14, B-16 */
+
+describe("exceptions set by the server (B-14, B-16; OR-76)", () => {
+  const split = () =>
+    withRun({ run_placement: "split", days_per_week: 5 }, { runs_per_week: 2 });
+  const findingOf = (
+    v: {
+      findings?: readonly {
+        code: string;
+        scope: object;
+        status: string;
+        data: Record<string, unknown>;
+      }[];
+    },
+    code: string,
+  ) => v.findings!.find((f) => f.code === code);
+
+  it("an exception without value covers exactly today's deviation, not a later larger one", async () => {
+    const s = setup(split(), MONDAY);
+    let v = (await create(s.h, s)).plan!.version;
+    const r = await edit(s.h, v, [
+      {
+        type: "add_run_session",
+        session_name: "Intervalle X",
+        run_type: "intervals",
+        preferred_weekday: 2,
+      },
+      {
+        type: "add_run_session",
+        session_name: "Tempo X",
+        run_type: "tempo",
+        preferred_weekday: 3,
+      },
+    ]);
+    expect(r.error, JSON.stringify(r.error)).toBeNull();
+    v = r.result!.plan!.version;
+    const open = findingOf(r.result!.validation!, "hard_units_exceeded")!;
+    expect(open.status).toBe("open");
+    const today = open.data.value as number;
+    const set = await edit(s.h, v, [
+      {
+        type: "set_plan_override",
+        code: "hard_units_exceeded",
+        scope: {},
+        user_wording: WORDS,
+      },
+    ]);
+    expect(set.error, JSON.stringify(set.error)).toBeNull();
+    v = set.result!.plan!.version;
+    const stored = (await s.h.dataset()).plans
+      .find((p) => p.plan_version_id === v.plan_version_id)!
+      .overrides!.find((o) => o.code === "hard_units_exceeded")!;
+    expect(stored.value).toBe(today);
+    expect(
+      findingOf(set.result!.validation!, "hard_units_exceeded")!.status,
+    ).toBe("overridden_pending");
+    // One more hard unit: the exception no longer covers it.
+    const more = await edit(s.h, v, [
+      {
+        type: "add_run_session",
+        session_name: "Intervalle Y",
+        run_type: "intervals",
+        preferred_weekday: 5,
+      },
+    ]);
+    expect(more.error, JSON.stringify(more.error)).toBeNull();
+    const after = findingOf(more.result!.validation!, "hard_units_exceeded")!;
+    expect(after.data.value as number).toBeGreaterThan(today);
+    expect(after.status).toBe("open");
+  });
+
+  it("an exception names a hard cardio session in run_session_id", async () => {
+    const s = setup(split(), MONDAY);
+    let v = (await create(s.h, s)).plan!.version;
+    const taken = new Set([
+      ...v.sessions.map((x) => x.preferred_weekday),
+      ...(v.run_sessions ?? []).map((x) => x.preferred_weekday),
+    ]);
+    const cardioIds = new Set<string>();
+    let target: { code: string; scope: Record<string, unknown> } | undefined;
+    for (const day of [1, 2, 3, 4, 5, 6, 7].filter((d) => !taken.has(d))) {
+      const r = await edit(s.h, v, [
+        {
+          type: "add_cardio_session",
+          minutes: 40,
+          intensity: "hard",
+          modality: "rowing",
+          preferred_weekday: day,
+        },
+      ]);
+      if (!r.ok) continue;
+      const next = r.result!.plan!.version;
+      for (const c of next.cardio_sessions ?? []) cardioIds.add(c.session_id);
+      target = r.result!.validation!.findings!.find(
+        (f) =>
+          f.class === "overridable" &&
+          f.status === "open" &&
+          typeof f.scope.run_session_id === "string" &&
+          cardioIds.has(f.scope.run_session_id),
+      );
+      v = next;
+      if (target) break;
+      const removed = await edit(s.h, v, [
+        {
+          type: "remove_cardio_session",
+          session_id: next.cardio_sessions![0]!.session_id,
+        },
+      ]);
+      v = removed.result!.plan!.version;
+    }
+    expect(target, "a finding at a hard cardio session").toBeDefined();
+    const set = await edit(s.h, v, [
+      {
+        type: "set_plan_override",
+        code: target!.code,
+        scope: target!.scope,
+        user_wording: WORDS,
+      },
+    ]);
+    expect(set.error, JSON.stringify(set.error)).toBeNull();
+    const now = set.result!.validation!.findings!.find(
+      (f) =>
+        f.code === target!.code &&
+        f.scope.run_session_id === target!.scope.run_session_id,
+    )!;
+    expect(now.status).toBe("overridden_pending");
+  });
+});

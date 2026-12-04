@@ -93,7 +93,9 @@ import {
   PLAN_RULE_SET,
 } from "../../analytics/plan-rules/evaluate.js";
 import {
+  QUANTITY_CODES,
   drawbackOf,
+  overrideValueOf,
   scopeKey,
   validateOverride,
 } from "../../analytics/plan-rules/overrides.js";
@@ -1213,7 +1215,12 @@ export class TrainingPlanService {
       ...Object.values(runIds),
       ...Object.values(cardioIds),
     ]);
-    const runLike = new Set(Object.values(runIds));
+    // B-16 (OR-76): spacing findings name a hard cardio session in
+    // `run_session_id` too.
+    const runLike = new Set([
+      ...Object.values(runIds),
+      ...Object.values(cardioIds),
+    ]);
     const overrides: Override[] = [];
     for (const raw of input.overrides) {
       const scope = {
@@ -1242,7 +1249,7 @@ export class TrainingPlanService {
       )
         throw planError(
           "OVERRIDE_NOT_ALLOWED",
-          "Diesen Lauf gibt es im Plan nicht. Nenne einen Lauf des Gerüsts.",
+          "Diesen Lauf gibt es im Plan nicht. Nenne einen Lauf oder eine Cardio-Einheit des Gerüsts.",
         );
       overrides.push({
         code: raw.code,
@@ -1261,6 +1268,11 @@ export class TrainingPlanService {
     };
 
     const changes = finalizeModel(model, now);
+    // B-14 (OR-76): an exception with a quantity takes the number of its
+    // finding when the caller names none; finalizeModel puts the version's
+    // own row first.
+    if (this.fillOverrideValues(dataset, model, scaffold.profile))
+      changes[0] = { table: "plans", before: null, after: model.plan };
     const candidate = this.candidateDataset(dataset, model);
     const projected = projectVersion(candidate, model.plan);
     const validation = this.checked(
@@ -1463,9 +1475,12 @@ export class TrainingPlanService {
     // An exception set in this batch is kept only where an open finding
     // takes it (Handbuch 4.14): otherwise it is not stored, with the hint
     // `override_unused`. Code only in the hint, never the user's words.
+    // An exception with a quantity and no `value` first takes the number of
+    // its finding (B-14), so the check below sees what will be stored.
+    const filled = this.fillOverrideValues(dataset, model, profile);
     const unusedCodes = this.dropUnusedOverrides(dataset, model, profile);
     // finalizeModel puts the version's own row first.
-    if (unusedCodes.length)
+    if (unusedCodes.length || filled)
       changes[0] = {
         table: "plans",
         before: model.planOriginal,
@@ -1517,6 +1532,64 @@ export class TrainingPlanService {
         ...this.auditFor(operation, input, model, planChanges, actor, now),
       ],
     };
+  }
+
+  /**
+   * B-14 (W3-09a2, OR-76): an exception this batch set for a code with a
+   * quantity (`QUANTITY_CODES`) and without `value` gets the number of its
+   * finding (same code and scope) as `value`, so it covers exactly today's
+   * deviation and not a larger one later. Without such a finding nothing
+   * changes (the exception stays unused or is refused as before). Returns
+   * whether the model changed. Route v2 only (rulesFor is null otherwise).
+   */
+  private fillOverrideValues(
+    dataset: ArnoldDataset,
+    model: DraftModel,
+    profile: PlannerProfile | null,
+  ): boolean {
+    const keyOf = (o: Override) => `${o.code}|${scopeKey(o.scope)}`;
+    const kept = new Set((model.planOriginal?.overrides ?? []).map(keyOf));
+    const overrides = model.plan.overrides ?? [];
+    const pending = overrides.filter(
+      (o) =>
+        o.value === undefined &&
+        QUANTITY_CODES[o.code] !== undefined &&
+        !kept.has(keyOf(o)),
+    );
+    if (!pending.length) return false;
+    const rules = this.rulesFor(
+      dataset,
+      model.plan,
+      [...model.items.values()].map((state) => state.current),
+      profile,
+    );
+    if (rules === null) return false;
+    const findings = this.evaluate(
+      this.projectModel(dataset, model),
+      dataset,
+      rules,
+    ).findings;
+    let changed = false;
+    const next = overrides.map((o) => {
+      if (!pending.includes(o)) return o;
+      const finding = findings.find(
+        (f) =>
+          f.code === o.code &&
+          f.class === "overridable" &&
+          f.status !== "overridden" &&
+          scopeKey(f.scope) === scopeKey(o.scope),
+      );
+      const value = finding === undefined ? null : overrideValueOf(finding);
+      if (value === null) return o;
+      changed = true;
+      return { ...o, value };
+    });
+    if (changed)
+      model.plan = ArnoldPlanVersionSchema.parse({
+        ...model.plan,
+        overrides: next,
+      });
+    return changed;
   }
 
   /**

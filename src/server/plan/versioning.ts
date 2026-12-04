@@ -1935,13 +1935,16 @@ function setOverride(
       "OVERRIDE_NOT_ALLOWED",
       "Diese Einheit gibt es im Entwurf nicht. Nenne eine Einheit des Entwurfs (session_id aus get_training_plan).",
     );
+  // B-16 (OR-76): the spacing rules name a hard own cardio session by its
+  // id in `run_session_id` too, so a cardio session of the draft counts.
   if (
     scope.run_session_id !== undefined &&
-    !model.runOrder.includes(scope.run_session_id)
+    !model.runOrder.includes(scope.run_session_id) &&
+    !model.cardioOrder.includes(scope.run_session_id)
   )
     throw fail(
       "OVERRIDE_NOT_ALLOWED",
-      "Diesen Lauf gibt es im Entwurf nicht. Nenne einen Lauf des Entwurfs (session_id aus run_sessions).",
+      "Diesen Lauf gibt es im Entwurf nicht. Nenne einen Lauf oder eine Cardio-Einheit des Entwurfs (session_id aus run_sessions oder cardio_sessions).",
     );
   const override: Override = {
     code: edit.code,
