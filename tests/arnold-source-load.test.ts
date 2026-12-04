@@ -150,9 +150,10 @@ describe("the store source carries the extras (W6-03b)", () => {
     });
   const NOW = new Date("2026-10-29T12:00:00Z");
 
-  it("data without cardio, run effort or mobility stays unchanged", async () => {
+  it("the extras are not enumerable, so readers and comparisons see the dataset as before", async () => {
     const loaded = await sourceOf(demoHistoryDataset(REF, NOW)).load();
-    expect("weekLoadExtras" in loaded.dataset).toBe(false);
+    expect(Object.keys(loaded.dataset)).not.toContain("weekLoadExtras");
+    expect({ ...loaded.dataset }).not.toHaveProperty("weekLoadExtras");
   });
 
   it("carries done cardio next to the strength view", async () => {

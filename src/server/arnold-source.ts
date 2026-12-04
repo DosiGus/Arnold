@@ -230,17 +230,17 @@ export function storeSource(
             }
           : withRuns;
       // W6-03b: the week load also counts own cardio, the recorded run effort
-      // and done mobility, which the strength view leaves out. Carried only
-      // where there is something (anything else stays byte-identical).
-      const extras = weekLoadExtrasOf(parsed.data);
+      // and done mobility, which the strength view leaves out. The field is
+      // not enumerable, so the strength readers and their comparisons see the
+      // dataset exactly as before; a copy that drops it falls back to the
+      // lower bound (no cardio, no run effort), never to a wrong value.
       const dataset: DatasetWithRunDays &
         DatasetWithMobility &
-        DatasetWithWeekLoadExtras =
-        extras.cardio.length ||
-        extras.mobility_dates.length ||
-        extras.run_rpe.some((r) => r.rpe !== null)
-          ? { ...withMobility, weekLoadExtras: extras }
-          : withMobility;
+        DatasetWithWeekLoadExtras = { ...withMobility };
+      Object.defineProperty(dataset, "weekLoadExtras", {
+        value: weekLoadExtrasOf(parsed.data),
+        enumerable: false,
+      });
       return {
         // Dashboard, analytics and workout lists read strength training
         // only; runs and planned workouts are left out (RUN-003).
