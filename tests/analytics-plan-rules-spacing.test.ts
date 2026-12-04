@@ -827,12 +827,32 @@ describe("context of the table", () => {
     expect(t.status).toBe("ok");
   });
 
-  test("units without weekday have no distance", () => {
+  test("A-1 (W3-09b): a unit without weekday could lie on any day, so every distance it could break counts", () => {
     const p = planWith(
       [session("s1", MO, "heavy")],
       [run("r1", null, "tempo", 40)],
     );
-    expect(check(p)).toEqual([]);
+    const found = check(p);
+    expect(codesOf(found)).toEqual(
+      expect.arrayContaining([
+        "hard_run_same_day_heavy_legs",
+        "hard_run_after_heavy_legs",
+      ]),
+    );
+    // The scope names the placed counterpart's day; the finding says why.
+    for (const f of find(found, "hard_run_after_heavy_legs")) {
+      expect(f.scope).toEqual({ run_session_id: "r1", weekday: MO });
+      expect(f.data.unplaced).toBe(true);
+    }
+    // An easy short run without weekday breaks no distance.
+    expect(
+      check(
+        planWith(
+          [session("s1", MO, "heavy")],
+          [run("r1", null, "base", EASY_AFTER_HEAVY_MAX_MIN)],
+        ),
+      ).filter((f) => specOf(f.code).class !== "hint"),
+    ).toEqual([]);
   });
 });
 

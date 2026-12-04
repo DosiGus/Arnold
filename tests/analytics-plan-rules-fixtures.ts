@@ -10,7 +10,10 @@ import {
   evaluatePlan,
 } from "../src/analytics/plan-rules/evaluate";
 import { volumeCounter } from "../src/analytics/plan-rules/rules-volume";
-import { drawbackOf } from "../src/analytics/plan-rules/overrides";
+import {
+  drawbackOf,
+  overrideValueOf,
+} from "../src/analytics/plan-rules/overrides";
 import { specOf } from "../src/analytics/plan-rules/codes";
 import {
   effectiveRuns,
@@ -266,11 +269,17 @@ export const findingOf = (
 
 export const WORDS = "Ich will es genau so haben, das ist mir wichtig.";
 
-/** An override for a finding: its own code and scope, the server's drawback. */
+/**
+ * An override for a finding: its own code and scope, the server's drawback
+ * and, for a code with a quantity, the finding's number as `value` (A-7,
+ * B-14: as the server sets it from the open finding).
+ */
 export function overrideFor(f: Finding): Override {
+  const value = overrideValueOf(f);
   return {
     code: f.code,
     scope: { ...f.scope },
+    ...(value === null ? {} : { value }),
     user_wording: WORDS,
     drawback_de: drawbackOf(f.code, f.scope),
     created_at: "2026-12-01T10:00:00.000Z",
