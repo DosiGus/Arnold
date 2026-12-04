@@ -2747,7 +2747,7 @@ export function planTemplate(
       const sessionsOf = frequency.get(group) ?? 0;
       if (sessionsOf < BEGINNER_GROUP_FREQUENCY)
         notices.push({
-          code: "beginner_frequency_unreachable",
+          code: "group_frequency_unreachable",
           data: {
             group,
             sessions: sessionsOf,

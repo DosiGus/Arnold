@@ -448,7 +448,7 @@ export type PlannerNoticeCode =
   | "focus_margin_unreachable" // OR-53 Nr. 8 (W2-09c): the focus misses median + margin for structural reasons (U-a-10)
   | "strength_days_wish_raised" // OR-61 Nr. 2 (W2-09d): fat loss keeps 2 strength days against a wish of 1 (R-F9-04, R-F73-01)
   | "ramp_below_range" // OR-61 Nr. 3 (W2-09d): ramp week, 2 sets per exercise put T below range_min (R-F24-01)
-  | "beginner_frequency_unreachable"; // W3-09c (OR-73): a beginner's main group stays below two sessions for structural reasons (R-F70-04); data group, sessions, required
+  | "group_frequency_unreachable"; // W3-09c (OR-73): a beginner's main group stays below two sessions for structural reasons (R-F70-04); data group, sessions, required
 
 /** Ergebnis von planTemplate: stabil, mit dem Plan gespeichert (D-004, R-F13-01). */
 export interface WeekTemplate {

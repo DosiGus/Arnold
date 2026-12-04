@@ -169,7 +169,7 @@ const RESIDUALS: Record<
     standard: 38,
     state: 38,
     cause:
-      "R-F70-04, structural after W2-09f: no back exercise with the equipment (pattern_week_uncovered, slot_dropped_no_candidate), or three light days with one leg slot each for two leg chains; since W3-09c the planner names each case with beginner_frequency_unreachable at the plan's level, the check's suppression is W3-09b",
+      "R-F70-04, structural after W2-09f: no back exercise with the equipment (pattern_week_uncovered, slot_dropped_no_candidate), or three light days with one leg slot each for two leg chains; since W3-09c the planner names each case with group_frequency_unreachable at the plan's level, the check's suppression is W3-09b",
   },
 };
 

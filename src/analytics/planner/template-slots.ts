@@ -1305,7 +1305,7 @@ export function sessionSlots(input: SessionSlotsInput): SessionSlotsResult {
       // of the budget (1.40 up to 30 min, else 1.35), the slots kept for a
       // weekly pattern or R-F70-04 go too, last first; never the main lift.
       // The time wins (as OR-67 W2-09f c): the week says what is missing
-      // (`pattern_week_uncovered`, `beginner_frequency_unreachable`).
+      // (`pattern_week_uncovered`, `group_frequency_unreachable`).
       const limit =
         input.budget_min <= SHORT_SESSION_MAX_MIN
           ? SHORT_SESSION_MAX_RATIO

@@ -5,7 +5,7 @@
  * B-05 short sessions never above 1.40, B-06 no group above 20 weekly sets,
  * B-08 the candidate lists keep the plan inside its check, R-F70-04 a
  * beginner's group that stays below two sessions is said
- * (`beginner_frequency_unreachable`), OR-71 a run the single-run cap
+ * (`group_frequency_unreachable`), OR-71 a run the single-run cap
  * shortens is `downgraded`. Profiles come from the W3-05 generator; no test
  * relies on fixed planner numbers.
  */
@@ -277,7 +277,7 @@ describe("B-06: no group above 20 weekly sets", () => {
 
 describe("R-F70-04: a beginner's group below two sessions is said", () => {
   const notesOf = (t: WeekTemplate) =>
-    t.notices.filter((n) => n.code === "beginner_frequency_unreachable");
+    t.notices.filter((n) => n.code === "group_frequency_unreachable");
 
   test("every beginner_group_frequency_low on a planner plan has the notice at the plan's level", () => {
     let found = 0;
