@@ -142,6 +142,30 @@ describe.each(PLANNER_MODES)("planner %s", (planner) => {
       }
     });
 
+    it("describes create_training_plan and the editor context per route (W4-04)", async () => {
+      const tools = (await client.listTools()).tools;
+      const create = tools.find((t) => t.name === "create_training_plan")!;
+      const context = tools.find((t) => t.name === "get_plan_editor_context")!;
+      if (planner === "v1") {
+        // Route v1: character for character as before W4-04.
+        expect(context.description).toBe(
+          "Lädt alles zum Ansehen und Ändern eines Plans: die angezeigte Planversion, den aktiven Plan, offene Entwürfe, die Planhistorie, den Übungskatalog für die Übungsauswahl, im Text zusätzlich den Mobility-Katalog (ohne Anleitungstexte), das Prüfergebnis und die Schreibrechte dieser Verbindung. Bestätigt keinen zuvor unklaren Schreibvorgang; dafür denselben Vorgang mit derselben request_id erneut aufrufen.",
+        );
+        expect(create.description).toBe(
+          "Legt einen neuen Trainingsplan als Entwurf an. Beliebige Trainingssplits mit beliebig vielen Trainingseinheiten und frei benannten Einheiten; jede Einheit braucht mindestens eine Übung. Der Plan wird NICHT aktiviert – dafür ist activate_training_plan mit ausdrücklicher Bestätigung zuständig. Mit plan_family_id wird eine bestehende Routine fortgeführt, ohne Angabe eine neue Planfamilie begonnen. Übungen außerhalb des Katalogs in custom_exercises beschreiben und in der Einheit über ihren key (custom:…) verwenden; sie werden im selben Vorgang als eigene Übungen angelegt. Bei einem Fehler mit retry_same_request denselben Aufruf mit derselben request_id wiederholen; ein bereits gespeicherter Vorgang wird nicht doppelt ausgeführt. Erfolg wird erst gemeldet, wenn Änderung, Protokoll und Quittung gemeinsam gespeichert sind. Aktiver Modus: fixture.",
+        );
+        for (const word of ["picks", "slots", "overrides", "profile_changes"]) {
+          expect(create.description).not.toContain(word);
+          expect(context.description).not.toContain(word);
+        }
+      } else {
+        expect(create.description).toContain("picks");
+        expect(create.description).toContain("profile_changes");
+        expect(create.description).toContain("origin imported");
+        expect(context.description).toContain("slots");
+      }
+    });
+
     it("marks activation and discarding as the operations needing confirmation", async () => {
       const tools = (await client.listTools()).tools;
       const destructive = Object.fromEntries(
