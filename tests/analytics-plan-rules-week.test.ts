@@ -14,6 +14,8 @@ import {
 import { drawbackOf } from "../src/analytics/plan-rules/overrides";
 import {
   WEEK_RULES,
+  effectiveCardio,
+  effectiveRuns,
   planDays,
   longestChain,
   shortestPossibleChain,
@@ -27,6 +29,7 @@ import {
   BEGINNER_MAX_STRENGTH_DAYS_WISH,
   CARDIO_HARD_UNITS_MAX,
   HARD_RUNS_ABSOLUTE_MAX,
+  LEG_MUSCLES,
   MIN_AGE_YEARS,
   REENTRY_NO_HARD_ABOVE_DAYS,
 } from "../src/analytics/planner/constants";
@@ -991,6 +994,120 @@ describe("hard runs and hard units (U-a-13, G-5, G-13, F83, AB-60)", () => {
       );
     }
     expect(tested).toBeGreaterThan(0);
+  });
+
+  test("a fresh strength profile with reentry_strength passes its own plan; raised leg sets on the lowered day count as stored (W3-01c)", () => {
+    const profile = p0({ strength_last_training: "gt12m", days_per_week: 6 });
+    const sc = scaffoldOf(profile);
+    const first: PlannerState = {
+      ...standardStateFor(sc.template, MON),
+      plan_start_date: MON,
+      today_local: MON,
+      run_block_start_date: null,
+    };
+    const w = weekOf(sc, first);
+    expect(w.modifiers).toContain("reentry_strength");
+    // Days the week lowers from heavy (the template's) to light.
+    const lowered = w.days.filter(
+      (d) =>
+        d.strength !== null &&
+        d.leg_load !== "heavy" &&
+        sc.template.days[d.weekday - 1]?.leg_load === "heavy",
+    );
+    expect(lowered.length).toBeGreaterThan(0);
+    const own = planOf(sc);
+    const input = deriveRuleInput(own, sc, profile, ctx(first));
+    for (const d of lowered)
+      expect(input.leg_load_by_weekday[d.weekday]?.level).not.toBe("heavy");
+    expect(input.hard_units).toBeLessThanOrEqual(w.max_hard_units_week);
+    expect(codesOf(check(own, sc, profile, first))).not.toContain(
+      "hard_units_exceeded",
+    );
+    // The user raised the leg sets of the lowered days: measured as stored.
+    const raised = copy(own);
+    for (const d of lowered)
+      for (const s of raised.sessions.filter((x) => x.weekday === d.weekday))
+        for (const item of s.items)
+          if (
+            item.sets !== null &&
+            item.sets > 0 &&
+            item.primary_muscles.some((m) =>
+              (LEG_MUSCLES as readonly string[]).includes(m),
+            )
+          )
+            item.sets += 1;
+    const found = one(check(raised, sc, profile, first), "hard_units_exceeded");
+    expect(found?.data.value).toBeGreaterThan(w.max_hard_units_week);
+  });
+
+  test("runs the week drops count not at all; a changed or moved run counts as stored (W3-01c)", () => {
+    const run = s.template.runs.find(
+      (r) =>
+        !r.is_race &&
+        r.placement === "own_day" &&
+        r.weekday !== null &&
+        r.weekday <= 6,
+    );
+    expect(run).toBeDefined();
+    const day = run?.weekday as IsoWeekday;
+    // Partial week: the run's day lies before today and is skipped.
+    const state: PlannerState = {
+      ...standardStateFor(s.template, MON),
+      today_local: addDays(MON, day),
+    };
+    expect(weekOf(s, state).days[day - 1]?.skipped).toBe(true);
+    const id = `run-${run?.run_slot_id}`;
+    const ids = (p: PlanUnderCheck) =>
+      effectiveRuns(deriveRuleInput(p, s, profile, ctx(state))).map(
+        (r) => r.session_id,
+      );
+    const own = planOf(s);
+    expect(ids(own)).not.toContain(id);
+    expect(ids(own)).toHaveLength(own.runs.length - 1);
+    const changed = copy(own);
+    const changedRun = changed.runs.find((r) => r.session_id === id) as Run;
+    changedRun.minutes = (changedRun.minutes as number) + 5;
+    expect(ids(changed)).toContain(id);
+    const moved = copy(own);
+    (moved.runs.find((r) => r.session_id === id) as Run).weekday = 7;
+    expect(ids(moved)).toContain(id);
+  });
+
+  test("own cardio: the week's downgrade and drop count, a changed unit as stored (W3-01c)", () => {
+    const sc = structuredClone(WS);
+    const p = copy(planOf(WS));
+    const day = freeDays(p)[0] as IsoWeekday;
+    sc.template.cardio = [
+      {
+        cardio_slot_id: "C9",
+        weekday: day,
+        minutes: 40,
+        intensity: "hard",
+        counts_as_hard: true,
+        modality: "bike",
+      },
+    ];
+    sc.bindings["c:C9"] = "cardio-C9";
+    p.cardio = [cardio("cardio-C9", day, "hard")];
+    const week = structuredClone(weekOf(WS));
+    const weekDay = week.days[day - 1] as WeekScaffold["days"][number];
+    weekDay.cardio = [
+      {
+        cardio_slot_id: "C9",
+        minutes: 40,
+        intensity: "easy",
+        modality: "bike",
+        downgraded: true,
+      },
+    ];
+    const of = (plan: PlanUnderCheck) =>
+      effectiveCardio({ plan, scaffold: sc, week }).map((c) => c.intensity);
+    expect(of(p)).toEqual(["easy"]);
+    weekDay.cardio = [];
+    expect(of(p)).toEqual([]);
+    const changed = copy(p);
+    (changed.cardio[0] as Cardio).minutes = 45;
+    expect(of(changed)).toEqual(["hard"]);
   });
 
   test("hard cardio for beginners: week 4 is locked, week 5 is not (AB-60, OR-62 F2)", () => {

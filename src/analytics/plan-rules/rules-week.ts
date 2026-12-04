@@ -51,6 +51,7 @@ import type {
 
 type RawFinding = ReturnType<PlanRule["check"]>[number];
 type Run = PlanUnderCheck["runs"][number];
+type Cardio = PlanUnderCheck["cardio"][number];
 type Planned = NonNullable<RuleInput["scaffold"]>;
 
 /**
@@ -490,38 +491,85 @@ const unitsRule: PlanRule = {
 /* ------------------------------------------------------------ hard runs */
 
 /**
- * The runs as the checked week has them (OR-62 F1): a run bound to a
- * template run slot that the user left as the template has it (same type and
- * minutes) and that `planWeek` downgrades this week counts with the week's
- * type and minutes. A run the user changed, or one without binding or
- * without a week, counts with its stored type (cautious: own changes stay
- * locked).
+ * The runs as the checked week has them (OR-62 F1, W3-01c): a run bound to a
+ * template run slot that the user left as the template has it (same type,
+ * minutes and day) counts as the week holds it: with the week's type and
+ * minutes where `planWeek` downgrades it, not at all where the week drops it
+ * (skipped day of a partial week, `post_race_run_dropped`,
+ * `run_walk_capped`, race and taper drops). A run the user changed, or one
+ * without binding or without a week, counts with its stored type (cautious:
+ * own changes stay locked).
  */
-function effectiveRuns(input: RuleInput): Run[] {
+export function effectiveRuns(
+  input: Pick<RuleInput, "plan" | "scaffold" | "week">,
+): Run[] {
   const { plan, scaffold, week } = input;
   if (scaffold === null || week === null) return plan.runs;
   const slotOfRun = new Map<string, string>();
   for (const [key, sessionId] of Object.entries(scaffold.bindings))
     if (key.startsWith("r:")) slotOfRun.set(sessionId, key.slice(2));
   const weekRuns = new Map(
-    week.days.flatMap((d) => d.runs.map((r) => [r.run_slot_id, r] as const)),
+    week.days.flatMap((d) =>
+      d.skipped ? [] : d.runs.map((r) => [r.run_slot_id, r] as const),
+    ),
   );
   const slots = new Map(
     scaffold.template.runs.map((r) => [r.run_slot_id, r] as const),
   );
-  return plan.runs.map((run) => {
+  return plan.runs.flatMap((run) => {
     const slotId = slotOfRun.get(run.session_id);
     const slot = slotId === undefined ? undefined : slots.get(slotId);
-    const inWeek = slotId === undefined ? undefined : weekRuns.get(slotId);
     if (
       slot === undefined ||
-      inWeek === undefined ||
-      !inWeek.downgraded ||
       run.run_type !== slot.run_type ||
       run.minutes !== slot.minutes_max
     )
-      return run;
-    return { ...run, run_type: inWeek.run_type, minutes: inWeek.minutes };
+      return [run];
+    const inWeek = weekRuns.get(slot.run_slot_id);
+    if (inWeek === undefined)
+      return weekdayOfRun(run, plan) === slot.weekday ? [] : [run];
+    if (!inWeek.downgraded) return [run];
+    return [{ ...run, run_type: inWeek.run_type, minutes: inWeek.minutes }];
+  });
+}
+
+/**
+ * Own cardio units as the checked week has them (W3-01c, like the runs): a
+ * unit bound to a template cardio slot and left as the template has it (same
+ * intensity, minutes and day) counts with the week's intensity where
+ * `planWeek` downgrades it (hard units of the week) and not at all where the
+ * week drops it; every other unit counts as stored.
+ */
+export function effectiveCardio(
+  input: Pick<RuleInput, "plan" | "scaffold" | "week">,
+): Cardio[] {
+  const { plan, scaffold, week } = input;
+  if (scaffold === null || week === null) return plan.cardio;
+  const slotOfUnit = new Map<string, string>();
+  for (const [key, sessionId] of Object.entries(scaffold.bindings))
+    if (key.startsWith("c:")) slotOfUnit.set(sessionId, key.slice(2));
+  const weekUnits = new Map(
+    week.days.flatMap((d) =>
+      d.skipped ? [] : d.cardio.map((c) => [c.cardio_slot_id, c] as const),
+    ),
+  );
+  const slots = new Map(
+    scaffold.template.cardio.map((c) => [c.cardio_slot_id, c] as const),
+  );
+  return plan.cardio.flatMap((unit) => {
+    const slotId = slotOfUnit.get(unit.session_id);
+    const slot = slotId === undefined ? undefined : slots.get(slotId);
+    if (
+      slot === undefined ||
+      unit.intensity !== slot.intensity ||
+      unit.minutes !== slot.minutes
+    )
+      return [unit];
+    const inWeek = weekUnits.get(slot.cardio_slot_id);
+    if (inWeek === undefined)
+      return unit.weekday === slot.weekday ? [] : [unit];
+    if (!inWeek.downgraded) return [unit];
+    return [{ ...unit, intensity: inWeek.intensity, minutes: inWeek.minutes }];
   });
 }
 
@@ -584,14 +632,15 @@ function forbiddenReason(
 const hardRule: PlanRule = {
   codes: ["hard_run_forbidden", "hard_runs_exceeded", "hard_units_exceeded"],
   check(input) {
-    const { plan, week, scaffold, hard_units } = input;
+    const { week, scaffold } = input;
     const out: RawFinding[] = [];
+    // Runs, cardio and `hard_units` as the checked week has them (OR-62 F1,
+    // W3-01c); evaluate counts `hard_units` with the same runs and cardio.
     const hardRuns = effectiveRuns(input).filter(isHardRun);
-    // `hard_units` counts the stored run types; the downgrades of the week
-    // come off (OR-62 F1).
-    const hardUnits =
-      hard_units - plan.runs.filter(isHardRun).length + hardRuns.length;
-    const hardCardio = plan.cardio.filter((c) => c.intensity === "hard").length;
+    const hardUnits = input.hard_units;
+    const hardCardio = effectiveCardio(input).filter(
+      (c) => c.intensity === "hard",
+    ).length;
     const reason = forbiddenReason(input, hardRuns, hardCardio);
     if (reason !== null)
       out.push(
