@@ -24,12 +24,20 @@
 import type { PlanExplanation } from "../../shared/plan-explanation.js";
 import { buildMobilityRoutine } from "../../analytics/mobility/timing.js";
 import {
+  drawbackOf,
+  scopeKey,
+  validateOverride,
+} from "../../analytics/plan-rules/overrides.js";
+import type { Override } from "../../analytics/planner/types.js";
+import {
+  ArnoldPlanCardioSessionSchema,
   ArnoldPlanItemSchema,
   ArnoldPlanMobilitySessionSchema,
   ArnoldPlanRunSessionSchema,
   ArnoldPlanVersionSchema,
   type ArnoldDataset,
   type ArnoldExercise,
+  type ArnoldPlanCardioSession,
   type ArnoldPlanItem,
   type ArnoldPlanMobilitySession,
   type ArnoldPlanRunSession,
@@ -71,6 +79,12 @@ export type MobilitySessionState = {
   current: ArnoldPlanMobilitySession;
 };
 
+export type CardioSessionState = {
+  /** The row as read from storage; null for a cardio session created in this batch. */
+  original: ArnoldPlanCardioSession | null;
+  current: ArnoldPlanCardioSession;
+};
+
 /** At most one active morning routine and four mobility routines in all (ARN-MOB). */
 export const MOBILITY_MAX_ACTIVE = 4;
 export const MOBILITY_MAX_MORNING = 1;
@@ -98,6 +112,10 @@ export type DraftModel = {
   mobilitySessions: Map<string, MobilitySessionState>;
   /** Active mobility session ids in display order. */
   mobilityOrder: string[];
+  /** Own cardio sessions of the version by session_id (AB-60), removed ones included. */
+  cardioSessions: Map<string, CardioSessionState>;
+  /** Active cardio session ids in display order. */
+  cardioOrder: string[];
 };
 
 /** What a strength session carries besides its name and order. */
@@ -124,6 +142,12 @@ export type EditContext = {
    * estimates, a new or replaced exercise keeps an unknown weight unknown.
    */
   startLoad?: (item: ArnoldPlanItem, exercise: ArnoldExercise) => number | null;
+  /**
+   * The planning route (Handbuch 3.5). Only route v2 takes the exception
+   * edits `set_plan_override`/`remove_plan_override`; absent or "v1" refuses
+   * them as before (W1-03, fail closed).
+   */
+  route?: "v1" | "v2";
 };
 
 /**
@@ -408,6 +432,19 @@ export function loadModel(
         (a.current.session_id < b.current.session_id ? -1 : 1),
     )
     .map((state) => state.current.session_id);
+  const cardioSessions = new Map<string, CardioSessionState>(
+    (dataset.planCardioSessions ?? [])
+      .filter((row) => row.plan_version_id === plan.plan_version_id)
+      .map((row) => [row.session_id, { original: row, current: row }]),
+  );
+  const cardioOrder = [...cardioSessions.values()]
+    .filter((state) => state.current.status === "active")
+    .sort(
+      (a, b) =>
+        a.current.session_order - b.current.session_order ||
+        (a.current.session_id < b.current.session_id ? -1 : 1),
+    )
+    .map((state) => state.current.session_id);
   return {
     plan,
     planOriginal: plan,
@@ -420,6 +457,8 @@ export function loadModel(
     runOrder,
     mobilitySessions,
     mobilityOrder,
+    cardioSessions,
+    cardioOrder,
   };
 }
 
@@ -437,6 +476,8 @@ export function newModel(plan: ArnoldPlanVersion): DraftModel {
     runOrder: [],
     mobilitySessions: new Map(),
     mobilityOrder: [],
+    cardioSessions: new Map(),
+    cardioOrder: [],
   };
 }
 
@@ -1230,10 +1271,20 @@ export function applyEdit(
       assertNoDanglingMobility(model);
       return;
     }
-    // Planner v2 edits (W1-03): the contract knows them, the services of W3-07
-    // do not yet. Refuse, never skip silently.
     case "set_plan_override":
-    case "remove_plan_override":
+    case "remove_plan_override": {
+      // Route v1 refuses them as before (W1-03, Handbuch 3.5): fail closed.
+      if (ctx.route !== "v2")
+        throw fail(
+          "VALIDATION_ERROR",
+          `Die Änderung "${edit.type}" wird von diesem Server noch nicht unterstützt. Es wurde nichts geändert.`,
+        );
+      if (edit.type === "set_plan_override") setOverride(model, edit, ctx);
+      else removeOverride(model, edit);
+      return;
+    }
+    // Planner v2 edits (W1-03): the contract knows them, the services of W3-07c
+    // do not yet. Refuse, never skip silently.
     case "add_cardio_session":
     case "update_cardio_session":
     case "remove_cardio_session":
@@ -1242,6 +1293,102 @@ export function applyEdit(
         `Die Änderung "${edit.type}" wird von diesem Server noch nicht unterstützt. Es wurde nichts geändert.`,
       );
   }
+}
+
+/** Every live session id of the draft: strength, run, mobility and cardio. */
+function liveSessionIds(model: DraftModel): Set<string> {
+  return new Set([
+    ...model.sessionOrder,
+    ...model.runOrder,
+    ...model.mobilityOrder,
+    ...model.cardioOrder,
+  ]);
+}
+
+/**
+ * Records an exception on the draft (Handbuch 4.14 "Ausnahme speichern",
+ * A1 5, D-006). Only a draft with a planned scaffold takes one (analysis
+ * mode gives hints only, AB-37); the checks of `validateOverride` come first
+ * (class, words, scope, duplicate, limit), then the places the scope names
+ * must exist in the draft (OR-63 A4: an unknown session is refused, never a
+ * silent `override_unused`). The server sets the disadvantage sentence, the
+ * time and the version; the words are kept as said, trimmed. Whether a
+ * finding is open at that place is decided by the service after all edits
+ * (`TrainingPlanService.build`).
+ */
+function setOverride(
+  model: DraftModel,
+  edit: Extract<PlanEdit, { type: "set_plan_override" }>,
+  ctx: EditContext,
+): void {
+  const scaffold = model.plan.week_scaffold;
+  if (scaffold?.kind !== "planned")
+    throw fail(
+      "OVERRIDE_NOT_ALLOWED",
+      "Dieser Plan wird nur mit Hinweisen geprüft (eigener oder älterer Plan); Ausnahmen gibt es dafür nicht.",
+    );
+  const existing = model.plan.overrides ?? [];
+  const scope = clean(edit.scope ?? {});
+  const check = validateOverride(
+    {
+      code: edit.code,
+      scope,
+      user_wording: edit.user_wording,
+      ...(edit.value === undefined ? {} : { value: edit.value }),
+    },
+    existing,
+    scaffold.profile.path,
+  );
+  if (!check.ok) throw fail(check.error, check.fix_hint_de);
+  if (
+    scope.session_id !== undefined &&
+    !liveSessionIds(model).has(scope.session_id)
+  )
+    throw fail(
+      "OVERRIDE_NOT_ALLOWED",
+      "Diese Einheit gibt es im Entwurf nicht. Nenne eine Einheit des Entwurfs (session_id aus get_training_plan).",
+    );
+  if (
+    scope.run_session_id !== undefined &&
+    !model.runOrder.includes(scope.run_session_id)
+  )
+    throw fail(
+      "OVERRIDE_NOT_ALLOWED",
+      "Diesen Lauf gibt es im Entwurf nicht. Nenne einen Lauf des Entwurfs (session_id aus run_sessions).",
+    );
+  const override: Override = {
+    code: edit.code,
+    scope,
+    user_wording: edit.user_wording.trim(),
+    ...(edit.value === undefined ? {} : { value: edit.value }),
+    drawback_de: drawbackOf(edit.code, scope),
+    created_at: ctx.now,
+    plan_version: model.plan.plan_version_id,
+  };
+  model.plan = { ...model.plan, overrides: [...existing, override] };
+}
+
+/**
+ * Takes an exception off the draft: the one with the same code and scope.
+ * One that does not exist is refused; nothing is skipped silently.
+ */
+function removeOverride(
+  model: DraftModel,
+  edit: Extract<PlanEdit, { type: "remove_plan_override" }>,
+): void {
+  const key = scopeKey(clean(edit.scope ?? {}));
+  const existing = model.plan.overrides ?? [];
+  const index = existing.findIndex(
+    (o) => o.code === edit.code && scopeKey(o.scope) === key,
+  );
+  if (index < 0)
+    throw fail(
+      "VALIDATION_ERROR",
+      "Für diese Regel und Stelle gibt es im Entwurf keine Ausnahme. Es wurde nichts geändert.",
+    );
+  const rest = existing.filter((_, i) => i !== index);
+  const { overrides: _removed, ...plan } = model.plan;
+  model.plan = rest.length ? { ...plan, overrides: rest } : plan;
 }
 
 /** Drops `undefined` so an absent field never overwrites a stored value. */
@@ -1399,6 +1546,45 @@ export function finalizeModel(model: DraftModel, now: string): EntityChange[] {
     });
   }
 
+  // Own cardio sessions (AB-60): the same rules as run sessions.
+  model.cardioOrder.forEach((sessionId, index) => {
+    const state = model.cardioSessions.get(sessionId)!;
+    state.current = { ...state.current, session_order: index + 1 };
+  });
+  for (const state of [...model.cardioSessions.values()].sort((a, b) =>
+    a.current.session_id < b.current.session_id ? -1 : 1,
+  )) {
+    if (!state.original) {
+      state.current = ArnoldPlanCardioSessionSchema.parse({
+        ...state.current,
+        row_revision: 1,
+      });
+      changes.push({
+        table: "planCardioSessions",
+        before: null,
+        after: state.current,
+      });
+      continue;
+    }
+    const normalized = {
+      ...state.current,
+      row_revision: state.original.row_revision,
+    };
+    if (canonical(normalized) === canonical(state.original)) {
+      state.current = state.original;
+      continue;
+    }
+    state.current = ArnoldPlanCardioSessionSchema.parse({
+      ...state.current,
+      row_revision: state.original.row_revision + 1,
+    });
+    changes.push({
+      table: "planCardioSessions",
+      before: state.original,
+      after: state.current,
+    });
+  }
+
   // The version's own row is the single optimistic-concurrency token for the
   // whole draft, so any edit advances it even when only positions moved.
   const plan = ArnoldPlanVersionSchema.parse(
@@ -1509,6 +1695,43 @@ export function deriveDraft(
       options.asNewFamily ? ctx.id() : row.session_id,
     );
   }
+  // Own cardio sessions travel with the version like the runs (AB-60).
+  for (const row of (ctx.dataset.planCardioSessions ?? [])
+    .filter(
+      (r) =>
+        r.plan_version_id === source.plan_version_id && r.status === "active",
+    )
+    .sort(
+      (a, b) =>
+        a.session_order - b.session_order ||
+        (a.session_id < b.session_id ? -1 : 1),
+    )) {
+    const sessionId = options.asNewFamily ? ctx.id() : row.session_id;
+    model.cardioSessions.set(sessionId, {
+      original: null,
+      current: ArnoldPlanCardioSessionSchema.parse({
+        ...row,
+        plan_cardio_session_id: ctx.id(),
+        plan_version_id: model.plan.plan_version_id,
+        session_id: sessionId,
+        row_revision: 1,
+      }),
+    });
+    model.cardioOrder.push(sessionId);
+  }
+  // Week scaffold and exceptions travel unchanged, in both routes: copying
+  // is data care, not a rule (Handbuch 3.5, 4.6; OR-63). Within the family
+  // every session keeps its id, so bindings and scopes still fit; an
+  // exception that no longer fits becomes the hint `override_unused`. A new
+  // family re-issues the session ids: it takes neither scaffold nor
+  // exceptions and runs in analysis mode. `slot_id` comes with every
+  // position (register field, `sessionInputsOf`).
+  if (!options.asNewFamily)
+    model.plan = ArnoldPlanVersionSchema.parse({
+      ...model.plan,
+      ...(source.week_scaffold ? { week_scaffold: source.week_scaffold } : {}),
+      ...(source.overrides?.length ? { overrides: source.overrides } : {}),
+    });
   return model;
 }
 
