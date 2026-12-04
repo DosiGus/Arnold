@@ -822,6 +822,26 @@ describe("session structure", () => {
     expect(codes(check({ plan: one }))).not.toContain("no_compound");
   });
 
+  test("no_compound: the supplementary runner session has no compound duty (G-12)", () => {
+    const b08 = B_CASES.find((c) => c.id === "B08")!.profile;
+    const scaffold = scaffoldOf(b08);
+    const runner = indexOfTemplate(scaffold, "runner_strength");
+    const plan = setItems(planOf(scaffold), runner, () => [
+      itemOf("leg-extension", { plan_item_id: "r1", exercise_order: 1 }),
+      itemOf("plank", {
+        plan_item_id: "r2",
+        exercise_order: 2,
+        reps_min: null,
+        reps_max: null,
+        target_seconds: 30,
+        target_rir: null,
+      }),
+    ]);
+    const result = check({ plan, scaffold, profile: b08 });
+    expect(codes(result)).not.toContain("no_compound");
+    expect(codes(result)).not.toContain("compound_lt_isolation");
+  });
+
   test("compound_lt_isolation: more isolation than compounds is a hint; not in fb_light", () => {
     const mix = (plan: PlanUnderCheck, index: number) =>
       setItems(plan, index, () => [

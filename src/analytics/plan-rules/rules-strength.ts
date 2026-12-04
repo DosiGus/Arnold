@@ -794,10 +794,11 @@ const SESSION_RULE: PlanRule = {
       const template = templates.get(session.session_id);
 
       // Compounds; an unknown exercise leaves it open (unknown_exercise blocks).
+      // The supplementary runner session has runner slots, no compound duty (G-12).
       if (known.length > 0 && known.length === items.length) {
         const compounds = known.filter(isCompound).length;
         const isolations = known.length - compounds;
-        if (compounds === 0)
+        if (compounds === 0 && template?.supplementary !== true)
           out.push(
             finding(
               "no_compound",
