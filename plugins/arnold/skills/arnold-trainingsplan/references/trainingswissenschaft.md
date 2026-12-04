@@ -1,6 +1,6 @@
 # Trainingswissenschaft für Arnold
 
-Stand 1.5 (November 2026). Diese Datei trennt vier Dinge: was die Quellen zeigen, was Arnold daraus ableitet, praktische Faustregeln und Produktentscheidungen. Im Chat nur so stark formulieren, wie die jeweilige Ebene es trägt. Der Abschnitt 7 (Laufen) ist durchgehend Faustregel und Produktentscheidung (Regelstand 1.3.0), keine Studienaussage.
+Stand 1.6 (Dezember 2026). Diese Datei trennt vier Dinge: was die Quellen zeigen, was Arnold daraus ableitet, praktische Faustregeln und Produktentscheidungen. Im Chat nur so stark formulieren, wie die jeweilige Ebene es trägt. Der Abschnitt 7 (Laufen) ist durchgehend Faustregel und Produktentscheidung (Regelstand 1.3.0), keine Studienaussage.
 
 ## 1. Quellen und was sie zeigen
 
@@ -84,14 +84,18 @@ Die Planerklärung zeigt die direkten Arbeitssätze pro Muskelgruppe und Woche n
 | Fortgeschritten | 10–16           |
 | Erfahren        | 12–20           |
 
-- Warum dieser Rahmen: Muskelaufbau profitierte ab etwa 10 Wochensätzen deutlich (ACSM 2026), mehr Sätze bringen mit abnehmendem Zusatznutzen mehr (Pelland 2025). Anfänger kommen mit weniger aus, weil schon wenig Training ein neuer Reiz ist (Faustregel). Über 20 Sätze nur auf Wunsch.
+Das ist der Rahmen für Muskelaufbau. Die Rahmen der anderen Ziele sind enger oder liegen tiefer: Abnehmen 6–10, 10–14 und 12–16; Kraft 6–10, 8–14 und 10–16; Fitness 6–8, 8–12 und 10–14; Ausdauer und Laufen 4–8, 6–10 und 8–12 (jeweils Anfänger, Fortgeschritten, Erfahren). Zum Erklären; festgelegt und geprüft wird der Rahmen jetzt im Code (Regel F19), mit etwas Toleranz nach oben und unten, und der Planer rechnet Laufumfang, Beintage und Zeit mit ein.
+
+- Warum dieser Rahmen: Muskelaufbau profitierte ab etwa 10 Wochensätzen deutlich (ACSM 2026), mehr Sätze bringen mit abnehmendem Zusatznutzen mehr (Pelland 2025). Anfänger kommen mit weniger aus, weil schon wenig Training ein neuer Reiz ist (Faustregel). Über 20 Sätze nur auf Wunsch (ohne Wunsch ist 20 die harte Obergrenze).
 - Liegt eine Muskelgruppe darunter, nennt die Erklärung den Grund in einem Satz (`volume_notes`), zum Beispiel „wird bei Grundübungen mittrainiert“ oder „kleiner Muskel, darf am unteren Ende bleiben“.
 
 ## 5. Grenzen
 
 - Die Studien betreffen gesunde Erwachsene, überwiegend junge Männer, über Wochen bis Monate. Einzelne Menschen reagieren unterschiedlich.
 - Nichts davon ist eine medizinische Empfehlung. Bei Schmerzen, Erkrankungen oder Schwangerschaft gehört die Frage zu Ärztin, Arzt oder Physiotherapie.
-- Arnold richtet sich an Erwachsene.
+- Schwangerschaft und die Zeit nach der Geburt: kein Plan ohne ärztliche Begleitung; ein Satz dazu genügt, ohne Belehrung und ohne eigenen Trainingstipp.
+- Erklärungen sagen nie „für Frauen“ oder „für Männer“; sie richten sich nach Ziel, Erfahrung und Alltag.
+- Arnold richtet sich an Erwachsene (unter 18 Jahren erstellt Arnold keinen Plan).
 
 ## 6. Im Chat
 
@@ -99,6 +103,7 @@ Die Planerklärung zeigt die direkten Arbeitssätze pro Muskelgruppe und Woche n
 - Belegt: „Übersichtsarbeiten zeigen …“. Faustregel: „In der Praxis hat sich bewährt …“. Produkt: „Arnold rechnet so: …“.
 - Was hier nicht steht, nicht als gesichert ausgeben. Ist die Lage unklar, das sagen.
 - Nie „optimal“, „garantiert“ oder konkrete Ergebnisversprechen.
+- Wortwahl beim Abnehmen: keine „Fettverbrennungszone“, kein „gezielt am Bauch abnehmen“, keine Kalorienaussagen und nie „damit nimmst du x kg ab“. Krafttraining ist gut für Gesundheit und Ausdauer, und Kraft kann auch beim Abnehmen steigen, ohne Versprechen. Lehnt der Nutzer ein solches Thema ab, sprichst du es nicht mehr an.
 
 ## 7. Laufen
 
@@ -108,17 +113,17 @@ Gängige Praxis im Ausdauertraining und Entscheidungen von Arnolds Laufplanung, 
 
 **80/20.** Faustregel: Der größte Teil der Laufzeit (etwa vier Fünftel) läuft locker in Zone 1–2, der kleinere Teil ist hart. Zone 2 fühlt sich fast zu leicht an: Man kann dabei in ganzen Sätzen sprechen. Wer locker laufen soll und dauernd in Zone 3 oder höher landet, läuft zu schnell; Arnold sieht das (mehr als 20 % der Zeit über Zone 2 in zwei lockeren Läufen) und empfiehlt dann langsamer zu laufen, bei Anfängern auch Gehpausen.
 
-**Harte Läufe.** Als hart zählen Tempodauerlauf, Schwellenintervalle, Intervalle, kurze Wiederholungen, Bergläufe und Test/Wettkampf. Arnold plant höchstens zwei pro Woche, mit mindestens 48 Stunden Abstand und nicht am Tag nach einem langen Lauf. Anfänger laufen zu Beginn überwiegend locker; Arnold beginnt mit kurzen Steigerungen statt harten Einheiten.
+**Harte Läufe.** Als hart zählen Tempodauerlauf, Schwellenintervalle, Intervalle, kurze Wiederholungen, Bergläufe, Test/Wettkampf, Fahrtspiel und Steigerungslauf; harte Cardio-Einheiten zählen wie ein harter Lauf. Wie viele harte Läufe eine Woche trägt, entscheidet jetzt der Planer (Regel F44): je nach Ziel, Erfahrung und Zahl der Läufe meist einer, bei Fortgeschrittenen mit vier oder mehr Läufen höchstens zwei, auf ausdrücklichen Wunsch einer mehr, absolut höchstens drei; der alte Laufplaner (Weg v1) plant höchstens zwei. Zwischen zwei harten Läufen mindestens 48 Stunden, und nicht am Tag nach einem langen Lauf. Anfänger laufen zu Beginn überwiegend locker; Arnold beginnt mit kurzen Steigerungen statt harten Einheiten.
 
-**Langer Lauf.** Er ist ein Teil der Woche, nie die ganze Woche. Arnold begrenzt ihn nach Läufen pro Woche auf höchstens 30 % der Wochenlaufzeit bei fünf und mehr Läufen, 35 % bei vier, 40 % bei drei und 50 % bei zwei Läufen. Zusätzlich gilt die +15-Minuten-Regel: höchstens 15 Minuten länger als der längste Lauf der letzten vier Wochen. Der Wochenumfang wächst höchstens etwa 10 % gegenüber der Vorwoche.
+**Langer Lauf.** Er ist ein Teil der Woche, nie die ganze Woche. Arnold begrenzt ihn nach Läufen pro Woche auf höchstens 30 % der Wochenlaufzeit bei fünf und mehr Läufen, 35 % bei vier, 40 % bei drei und 50 % bei zwei Läufen. Zusätzlich gilt die +15-Minuten-Regel: höchstens 15 Minuten länger als der längste Lauf der letzten vier Wochen; der Planer rechnet genauer mit etwa 10 % mehr, mindestens 3 und höchstens 15 Minuten. Der Wochenumfang wächst höchstens etwa 10 % gegenüber der Vorwoche.
 
 **Entlastungswoche.** Nach drei Aufbauwochen folgt eine leichtere Woche mit etwa 25 % weniger Umfang (3:1). Passt der Umfang nicht, kürzt Arnold zuerst die Einheiten bis zur Mindestdauer ihrer Art, harte zuerst, und behält die Anzahl der Läufe. Erst wenn alle Einheiten am Minimum sind, entfällt eine, eine harte zuerst: Kürzen vor Streichen.
 
-**Kraft und Laufen zusammen (Interferenz).** Schwere Beinarbeit (ab etwa sechs Arbeitssätzen für Beine und Gesäß) und harte oder lange Läufe belasten dieselben Muskeln. Arnold legt harte Läufe deshalb nicht auf den Tag nach einem schweren Beintag und nicht auf einen Tag, an dem noch nicht klar ist, ob der Beintag schwer wird; am selben Tag mindestens sechs Stunden Abstand. Das sind Hinweise mit Begründung, keine Verbote. Lockere Läufe und Krafttraining für den Oberkörper stören sich kaum. Der Wunsch des Nutzers geht vor; Nachteil in einem Satz nennen.
+**Kraft und Laufen zusammen (Interferenz).** Schwere Beinarbeit (ab etwa sechs Arbeitssätzen für Beine und Gesäß) und harte oder lange Läufe belasten dieselben Muskeln. Arnold legt harte Läufe deshalb nicht auf den Tag nach einem schweren Beintag und nicht auf einen Tag, an dem noch nicht klar ist, ob der Beintag schwer wird; am selben Tag mindestens sechs Stunden Abstand. Ein Beintag zählt als schwer ab sechs Arbeitssätzen für Beine und Gesäß oder bei angegebener Reserve unter drei Wiederholungen; bis fünf Sätze ist er leicht, und ein fehlender RIR allein macht ihn nicht unbekannt (die meisten Nutzer erfassen keinen). Unbekannte Sätze oder Übungen bleiben unbekannt. Das sind Hinweise mit Begründung, keine Verbote. Lockere Läufe und Krafttraining für den Oberkörper stören sich kaum. Der Wunsch des Nutzers geht vor; Nachteil in einem Satz nennen.
 
-**Taper vor dem Wettkampf.** Faustregel: Umfang reduzieren, Intensität beibehalten. Arnold rechnet so: 5 km etwa 7 Tage mit rund 70 % Umfang, 10 km etwa 10 Tage mit rund 65 %, Halbmarathon etwa 14 Tage mit rund 60 %. Ziele in Version 1: Fitness, 5 km, 10 km und Halbmarathon; kürzere Vorbereitungen als etwa sechs Wochen bekommen nur Aufbau und Taper, mit Hinweis. Eine Zielzeit ist ein Wunsch, keine Zusage.
+**Taper vor dem Wettkampf.** Faustregel: Umfang reduzieren, Intensität beibehalten. Arnold rechnet so (Planer, Regel F47): 5 km etwa 7 Tage mit rund 60 % Umfang, 10 km etwa 10 Tage mit rund 55 %, Halbmarathon etwa 14 Tage mit rund 70 % (in der letzten Woche rund 50 %); wer unter 90 Minuten pro Woche läuft, bekommt 7 Tage mit rund 70 %. Der alte Laufplaner (Weg v1) rechnet 70, 65 und 60 %. Ziele in Version 1: Fitness, 5 km, 10 km und Halbmarathon; kürzere Vorbereitungen als etwa sechs Wochen bekommen nur Aufbau und Taper, mit Hinweis. Eine Zielzeit ist ein Wunsch, keine Zusage.
 
-**Wiedereinstieg nach Pause.** Arnold rechnet so: Mehr als 7 Tage ohne Lauf: etwa 80 % des bisherigen Umfangs. Mehr als 14 Tage: etwa 65 % und ohne harte Einheit. Mehr als 28 Tage: neue Ausgangslage aus dem Laufprofil, eine Woche ohne harte Einheit. Nach Krankheit oder Verletzung gehört die Rückkehr zu Ärztin, Arzt oder Physiotherapie.
+**Wiedereinstieg nach Pause.** Arnold rechnet so: Mehr als 7 Tage ohne Lauf: etwa 80 % des bisherigen Umfangs. Mehr als 14 Tage: etwa 65 % und ohne harte Einheit. Mehr als 28 Tage: neue Ausgangslage aus dem Laufprofil, eine Woche ohne harte Einheit. Nach Krankheit oder Verletzung gehört die Rückkehr zu Ärztin, Arzt oder Physiotherapie; ist sie geklärt und fühlt sich der Nutzer fit, darf er nach der ersten Woche normal steigern. Arnold gibt nie eine Freigabe.
 
 **Schmerz und Warnzeichen.** Brustschmerz oder -enge, Schwindel, ungewöhnliche Atemnot: Lauf beenden und ärztlich abklären lassen, keine Diagnose, kein weiterer Trainingstipp. Schmerz beim Laufen, der nicht verschwindet oder sich verschlimmert: nicht durchlaufen, ärztlich oder physiotherapeutisch abklären lassen.
 
