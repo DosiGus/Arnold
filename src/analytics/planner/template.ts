@@ -204,7 +204,10 @@ const SPREAD: readonly (readonly IsoWeekday[])[] = [
   [1, 2, 3, 4, 5, 6, 7],
 ];
 
-/** `strengthDaysOf` of plan-insights (G-14), reimplemented: the planner may not import it. */
+/**
+ * The even pick of `count` days out of `chosen`: `strengthDaysOf` of
+ * plan-insights (G-14), reimplemented (the planner may not import it).
+ */
 function evenPick(chosen: readonly IsoWeekday[], count: number): IsoWeekday[] {
   return Array.from(
     { length: count },
@@ -212,7 +215,7 @@ function evenPick(chosen: readonly IsoWeekday[], count: number): IsoWeekday[] {
   );
 }
 
-/** Longest run of consecutive days per weekday bit mask (bit d-1 = day d), the week read as a circle (as the check reads it, U-a-17). */
+/** Longest run of consecutive days per weekday bit mask (bit d-1 = day d). */
 const CHAIN_BY_MASK: readonly number[] = Array.from(
   { length: 128 },
   (_, mask) => {
@@ -227,6 +230,7 @@ const CHAIN_BY_MASK: readonly number[] = Array.from(
   },
 );
 
+/** Longest run of consecutive training days, the week read as a circle (as the check reads it, U-a-17). */
 function longestDayChain(days: Iterable<IsoWeekday>): number {
   let mask = 0;
   for (const d of days) mask |= 1 << (d - 1);
@@ -497,6 +501,35 @@ interface Placement {
   key: number[];
 }
 
+/**
+ * OR-72 Nr. 1 (W2-09g): soft cost of a chain of days the check names
+ * (U-a-17), below the leg-recovery penalties of spacing.ts (heavy after
+ * heavy 50, hard before heavy 20, heavy after long 20), so leg recovery
+ * keeps the upper hand.
+ */
+export const PENALTY_AVOIDABLE_CHAIN = 15;
+
+/**
+ * Cost of a placement's chain of days (OR-67 W2-09f l, OR-72 Nr. 1,
+ * R-F10-04, U-a-17): `PENALTY_AVOIDABLE_CHAIN` where the check would name
+ * it (four days in a row for a beginner on up to four days, five on up to
+ * five), else 0. The search only pays it where a cheaper choice is missing.
+ */
+export function chainCostOf(
+  days: readonly IsoWeekday[],
+  beginner: boolean,
+): number {
+  const n = days.length;
+  if (n > MAX_DAYS_IN_ROW_HINT) return 0;
+  const chain = longestDayChain(days);
+  return (beginner &&
+    n <= MAX_DAYS_IN_ROW_HINT_BEGINNER &&
+    chain >= MAX_DAYS_IN_ROW_HINT_BEGINNER) ||
+    chain >= MAX_DAYS_IN_ROW_HINT
+    ? PENALTY_AVOIDABLE_CHAIN
+    : 0;
+}
+
 const gapOf = (from: IsoWeekday, to: IsoWeekday) => (to - from + 7) % 7;
 
 /** Cost of block a on its day and block b `gap` days later (both directions are asked separately). */
@@ -600,21 +633,11 @@ function search(blocks: Block[], ctx: SearchContext): Placement | null {
     const sortedDays = [...days].sort((a, b) => a - b);
     const spreadMiss = sortedDays.filter((d) => !ctx.spread.has(d)).length;
     const order = sortedDays.map((d) => byDay.get(d)!);
-    // OR-67 W2-09f (l), R-F10-04, U-a-17: a chain the check names (four days
-    // in a row for a beginner on up to four days, five on up to five) goes
-    // before every soft cost; the search only meets it where no choice of
-    // the allowed days avoids it.
-    const chain = n <= MAX_DAYS_IN_ROW_HINT ? longestDayChain(days) : 0;
-    const chainHint =
-      (ctx.beginner &&
-        n <= MAX_DAYS_IN_ROW_HINT_BEGINNER &&
-        chain >= MAX_DAYS_IN_ROW_HINT_BEGINNER) ||
-      (n <= MAX_DAYS_IN_ROW_HINT && chain >= MAX_DAYS_IN_ROW_HINT)
-        ? 1
-        : 0;
+    // OR-67 W2-09f (l), OR-72 Nr. 1: the chain of days as a soft cost.
+    const chainCost = chainCostOf(days, ctx.beginner);
+    const total = penalty + chainCost;
     const key = [
-      chainHint,
-      penalty,
+      total,
       patternMiss,
       gymMiss,
       spreadMiss,
@@ -623,7 +646,7 @@ function search(blocks: Block[], ctx: SearchContext): Placement | null {
       ...order.map((i) => blocks[i]!.rank),
     ];
     if (best === null || compareKeys(key, best.key) < 0)
-      best = { days: [...days], penalty, key };
+      best = { days: [...days], penalty: total, key };
   };
 
   const place = (i: number, penalty: number) => {
@@ -1577,12 +1600,10 @@ export function planTemplate(
   const candKey = (c: Candidate) => [
     c.hosts ? 0 : 1,
     c.placement === null ? 1 : 0,
-    // W2-09f (l): an avoidable chain the check names (key[0]) first.
-    c.placement?.key[0] ?? 0,
     c.placement?.penalty ?? 0,
     // A-15 no fault (OR-52 c): the F9 pattern ranks before "more heavy
     // days", because E5 B10 (Mo K-h, Di K-0, Mi K-l) goes first.
-    c.placement?.key[2] ?? 0,
+    c.placement?.key[1] ?? 0,
     fullAdjacent(c),
     -noneHosts(c),
     c.listIndex,

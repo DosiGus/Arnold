@@ -810,20 +810,22 @@ describe("focus_not_emphasised (R-F20-06, R-F80-06, U-a-10, E5 B18)", () => {
     ).toMatchObject({ margin: 2 });
   });
 
-  test("OR-69: with focus_margin_unreachable a plan at the planner week's sets of the group gets no blocking finding, one set below keeps it", () => {
+  describe("OR-69, OR-72 Nr. 2: focus_margin_unreachable on the planner's own level", () => {
     const profile = p0({ focus_muscle_groups: ["chest"] });
     const base = scaffoldOf(profile);
-    const own = plannerSets(base, profile, "chest");
-    // Median 12 + margin 2 = 14 lies above the planner's own chest sets.
-    const short = Math.floor(own) - 1;
-    const high = { weekly_sets_target: { chest: 14, back: 20, shoulders: 20 } };
-    const plan = (chest: number) =>
+    const own = Math.round(plannerSets(base, profile, "chest"));
+    const back = Math.round(plannerSets(base, profile, "back"));
+    const shoulders = Math.round(plannerSets(base, profile, "shoulders"));
+    const week = {
+      weekly_sets_target: { chest: own, back, shoulders },
+    };
+    const plan = (c: number, b: number, s: number) =>
       freePlan([
         {
           items: [
-            itemOf("pec-deck", chest),
-            itemOf("straight-arm-pulldown", 20),
-            itemOf("lateral-raise", 20),
+            itemOf("pec-deck", c),
+            itemOf("straight-arm-pulldown", b),
+            itemOf("lateral-raise", s),
           ],
         },
       ]);
@@ -837,21 +839,37 @@ describe("focus_not_emphasised (R-F20-06, R-F80-06, U-a-10, E5 B18)", () => {
           ),
           {
             code: "focus_margin_unreachable",
-            data: { group, sets: own, median: 20, margin: 2 },
+            data: { group, sets: own, median: back, margin: 2 },
           },
         ],
       },
     });
-    const run = (scaffold: Planned, chest: number) =>
+    const found = (scaffold: Planned, c: number, b: number, s: number) =>
       of(
-        check(VOLUME_RULES, inputOf(plan(chest), scaffold, profile, high)),
+        check(VOLUME_RULES, inputOf(plan(c, b, s), scaffold, profile, week)),
         "focus_not_emphasised",
-      ).length;
-    const atOwn = Math.ceil(own);
-    expect(run(withNotice("chest"), atOwn)).toBe(0);
-    expect(run(withNotice("chest"), short)).toBe(1);
-    // The notice of another group does not cover chest.
-    expect(run(withNotice("back"), atOwn)).toBe(1);
+      );
+
+    test("the planner's own level misses median + 2, so the case is real", () => {
+      expect(own).toBeLessThan((back + shoulders) / 2 + FOCUS_MARGIN_SETS);
+      expect(own).toBeGreaterThanOrEqual(1);
+    });
+
+    test("focus and the other groups at the planner's level: no blocking finding", () => {
+      expect(found(withNotice("chest"), own, back, shoulders)).toEqual([]);
+    });
+
+    test("the focus cut one set below the planner's level: the finding stays with the full margin", () => {
+      const f = found(withNotice("chest"), own - 1, back, shoulders);
+      expect(f.length).toBe(1);
+      expect(f[0]!.data).toMatchObject({ margin: FOCUS_MARGIN_SETS });
+    });
+
+    test("other groups raised above the planner week's median, focus at the planner's level: the finding stays overridable", () => {
+      const f = found(withNotice("chest"), own, back + 2, shoulders + 2);
+      expect(f.length).toBe(1);
+      expect(specOf("focus_not_emphasised").class).toBe("overridable");
+    });
   });
 
   test("without a focus nothing; the planner's focus plan through evaluate is overridable at most", () => {

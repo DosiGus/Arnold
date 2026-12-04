@@ -14,10 +14,17 @@ import { evaluatePlan } from "../src/analytics/plan-rules/evaluate";
 import {
   HARD_SHARE_HINT,
   MAX_DAYS_IN_ROW_HINT_BEGINNER,
+  PENALTY_HARD_BEFORE_HEAVY,
+  PENALTY_HEAVY_AFTER_HEAVY,
+  PENALTY_HEAVY_AFTER_LONG,
   RUN_WORK_SHARE,
 } from "../src/analytics/planner/constants";
 import { traitsOf } from "../src/analytics/planner/exercise-traits";
-import { PlannerInputError } from "../src/analytics/planner/template";
+import {
+  PENALTY_AVOIDABLE_CHAIN,
+  PlannerInputError,
+  chainCostOf,
+} from "../src/analytics/planner/template";
 import type {
   CheckContext,
   Finding,
@@ -550,6 +557,64 @@ const usedDays = (t: WeekTemplate) =>
     .map((d) => d.weekday);
 
 describe("(l) fixed weekdays without an avoidable chain", () => {
+  test("OR-72 Nr. 1: the chain is a soft cost below every leg-recovery penalty", () => {
+    expect(PENALTY_AVOIDABLE_CHAIN).toBeGreaterThan(0);
+    for (const recovery of [
+      PENALTY_HEAVY_AFTER_HEAVY,
+      PENALTY_HARD_BEFORE_HEAVY,
+      PENALTY_HEAVY_AFTER_LONG,
+    ])
+      expect(PENALTY_AVOIDABLE_CHAIN).toBeLessThan(recovery);
+    const d = (...x: number[]) => x as IsoWeekday[];
+    // Beginners from four days in a row on up to four days, else five on up to five.
+    expect(chainCostOf(d(1, 2, 3, 4), true)).toBe(PENALTY_AVOIDABLE_CHAIN);
+    expect(chainCostOf(d(1, 2, 3, 4), false)).toBe(0);
+    expect(chainCostOf(d(7, 1, 2, 3), true)).toBe(PENALTY_AVOIDABLE_CHAIN);
+    expect(chainCostOf(d(1, 2, 4, 5), true)).toBe(0);
+    expect(chainCostOf(d(1, 2, 3, 4, 5), false)).toBe(PENALTY_AVOIDABLE_CHAIN);
+    expect(chainCostOf(d(1, 2, 3, 4, 6), true)).toBe(0);
+    // Six days or more: no chain the check names.
+    expect(chainCostOf(d(1, 2, 3, 4, 5, 6), false)).toBe(0);
+  });
+
+  test("OR-72 Nr. 1: with fixed days the planner keeps leg recovery (never heavy legs on two days in a row)", () => {
+    const sets: IsoWeekday[][] = [];
+    for (let skip = 1; skip <= 7; skip++)
+      for (let skip2 = skip + 1; skip2 <= 7; skip2++)
+        sets.push(
+          ([1, 2, 3, 4, 5, 6, 7] as IsoWeekday[]).filter(
+            (x) => x !== skip && x !== skip2,
+          ),
+        );
+    let checked = 0;
+    for (const days of sets)
+      for (const runs of [1, 2] as const)
+        for (const prio of ["strength", "running", "balanced"] as const) {
+          const profile = withRun(
+            {
+              strength_level: "beginner",
+              days_per_week: 4,
+              training_days: days,
+              run_placement: "extra",
+              priority_override: prio,
+            },
+            { runs_per_week: runs, run_level: "intermediate" },
+          );
+          const t = plan(profile);
+          if (t.status !== "ok") continue;
+          checked += 1;
+          const heavy = new Set(
+            t.days.filter((x) => x.leg_load === "heavy").map((x) => x.weekday),
+          );
+          for (const h of heavy)
+            expect(
+              heavy.has(((h % 7) + 1) as IsoWeekday),
+              `${days} ${prio}`,
+            ).toBe(false);
+        }
+    expect(checked).toBeGreaterThan(50);
+  });
+
   test("a beginner on four of Mon, Tue, Wed, Thu, Sun does not train Mon to Thu", () => {
     const profile = p0({
       strength_level: "beginner",
