@@ -21,7 +21,7 @@ async function v2Account() {
     authorize: async () => ({
       subject: account.userId,
       trackerId: account.trackerId,
-      verified: true,
+      verified: true as const,
       kind: "authenticated" as const,
       permissions: ["write" as const, "correct_completed" as const],
     }),
