@@ -33,6 +33,8 @@ import {
   HEAVY_DAYS_MAX_WITH_RUNS,
   HEAVY_DAYS_MAX_WITH_RUNS_RUNNING,
   LAST_TRAINING_TO_STAGE,
+  MAX_DAYS_IN_ROW_HINT,
+  MAX_DAYS_IN_ROW_HINT_BEGINNER,
   MAX_HARD_UNITS_WEEK,
   MIN_AGE_YEARS,
   PENALTY_LONG_RUN_WEEKDAY_MISSED,
@@ -200,15 +202,54 @@ const SPREAD: readonly (readonly IsoWeekday[])[] = [
 ];
 
 /** `strengthDaysOf` of plan-insights (G-14), reimplemented: the planner may not import it. */
+function evenPick(chosen: readonly IsoWeekday[], count: number): IsoWeekday[] {
+  return Array.from(
+    { length: count },
+    (_, i) => chosen[Math.floor((i * chosen.length) / count)]!,
+  );
+}
+
+/** Longest run of consecutive days, the week read as a circle (as the check reads it, U-a-17). */
+function longestDayChain(days: ReadonlySet<IsoWeekday>): number {
+  if (days.size === 7) return 7;
+  let best = 0;
+  for (const start of WEEK) {
+    let n = 0;
+    while (n < 7 && days.has((((start - 1 + n) % 7) + 1) as IsoWeekday)) n++;
+    best = Math.max(best, n);
+  }
+  return best;
+}
+
+/**
+ * The spread over fixed weekdays (G-14). OR-67 W2-09f (l), R-F10-04, U-a-17:
+ * among all choices of `count` days the one with the shortest longest chain,
+ * so no avoidable chain of four or five days in a row; ties go to the even
+ * pick of plan-insights (most days in common), then to earlier days.
+ */
 function spreadOver(
   chosen: readonly IsoWeekday[],
   count: number,
 ): IsoWeekday[] {
   if (count <= 0 || chosen.length < count) return [...chosen];
-  return Array.from(
-    { length: count },
-    (_, i) => chosen[Math.floor((i * chosen.length) / count)]!,
-  );
+  const even = evenPick(chosen, count);
+  let best: { days: IsoWeekday[]; key: number[] } | null = null;
+  const pick = (from: number, days: IsoWeekday[]) => {
+    if (days.length === count) {
+      const key = [
+        longestDayChain(new Set(days)),
+        -days.filter((d) => even.includes(d)).length,
+        ...days,
+      ];
+      if (best === null || compareKeys(key, best.key) < 0)
+        best = { days: [...days], key };
+      return;
+    }
+    for (let i = from; i < chosen.length; i++)
+      pick(i + 1, [...days, chosen[i]!]);
+  };
+  pick(0, []);
+  return best === null ? even : (best as { days: IsoWeekday[] }).days;
 }
 
 /* ------------------------------------------------------------ normalising */
@@ -434,6 +475,8 @@ interface SearchContext {
   spread: ReadonlySet<IsoWeekday>;
   gymDays: ReadonlySet<IsoWeekday> | null;
   longWeekday: IsoWeekday | null;
+  /** W2-09f (l): a beginner (strength or run), for the chain hint of U-a-17. */
+  beginner: boolean;
 }
 
 interface Placement {
@@ -545,7 +588,20 @@ function search(blocks: Block[], ctx: SearchContext): Placement | null {
     const sortedDays = [...days].sort((a, b) => a - b);
     const spreadMiss = sortedDays.filter((d) => !ctx.spread.has(d)).length;
     const order = sortedDays.map((d) => byDay.get(d)!);
+    // OR-67 W2-09f (l), R-F10-04, U-a-17: a chain the check names (four days
+    // in a row for a beginner on up to four days, five on up to five) goes
+    // before every soft cost; the search only meets it where no choice of
+    // the allowed days avoids it.
+    const chain = longestDayChain(new Set(days));
+    const chainHint =
+      (ctx.beginner &&
+        n <= MAX_DAYS_IN_ROW_HINT_BEGINNER &&
+        chain >= MAX_DAYS_IN_ROW_HINT_BEGINNER) ||
+      (n <= MAX_DAYS_IN_ROW_HINT && chain >= MAX_DAYS_IN_ROW_HINT)
+        ? 1
+        : 0;
     const key = [
+      chainHint,
       penalty,
       patternMiss,
       gymMiss,
@@ -598,6 +654,24 @@ function easyRunOf(run: RunSlot): RunSlot {
       run_type: "base",
       minutes: run.minutes_max,
     }),
+  };
+}
+
+/**
+ * An easy run that is no long run (any more) fits the session time
+ * (R-F63-04, W2-09f i): its budget is the session's, at most that many
+ * minutes, the lower bound with it. The leg demand follows the new minutes.
+ */
+function withinSessionBudget(run: RunSlot, budget: number): RunSlot {
+  if (run.long || !(budget > 0)) return run;
+  if (run.minutes_max <= budget) return { ...run, budget_min: budget };
+  return {
+    ...run,
+    minutes_max: budget,
+    minutes_min: Math.min(run.minutes_min, budget),
+    budget_min: budget,
+    // Only easy runs come here (easyRunOf).
+    leg_demanding: isLegDemandingRun({ run_type: "base", minutes: budget }),
   };
 }
 
@@ -1368,6 +1442,7 @@ export function planTemplate(
     spread: spreadDays,
     gymDays,
     longWeekday,
+    beginner: beginnerAny,
   };
 
   const hardUnitsOf = (u: UnitSet) =>
@@ -1490,10 +1565,12 @@ export function planTemplate(
   const candKey = (c: Candidate) => [
     c.hosts ? 0 : 1,
     c.placement === null ? 1 : 0,
+    // W2-09f (l): an avoidable chain the check names (key[0]) first.
+    c.placement?.key[0] ?? 0,
     c.placement?.penalty ?? 0,
     // A-15 no fault (OR-52 c): the F9 pattern ranks before "more heavy
     // days", because E5 B10 (Mo K-h, Di K-0, Mi K-l) goes first.
-    c.placement?.key[1] ?? 0,
+    c.placement?.key[2] ?? 0,
     fullAdjacent(c),
     -noneHosts(c),
     c.listIndex,
@@ -1554,7 +1631,13 @@ export function planTemplate(
       } else {
         const r = next.runs.findIndex((x) => x.long);
         if (r >= 0) {
-          next.runs[r] = easyRunOf(next.runs[r]!);
+          // OR-67 W2-09f (i): a long run downgraded to an easy run is no long
+          // run any more, so the session time is its budget (R-F63-04): its
+          // minutes come down to the session (was 66 min at a budget of 30).
+          next.runs[r] = withinSessionBudget(
+            easyRunOf(next.runs[r]!),
+            profile.session_minutes,
+          );
           changed = true;
         }
       }
@@ -2276,6 +2359,148 @@ export function planTemplate(
       }
       final = buildSessions(restoredSets, keep, prefer);
     }
+    // OR-67 W2-09f (c, rest): where no slot fell away, a kept slot with a
+    // choice of patterns (fb_light's any-leg slot) takes a pattern that
+    // trains the group, if no group falls below twice a week by it, every
+    // weekly pattern keeps its carrier and no session becomes tight (split
+    // legs: both light days took the back chain, the front chain stayed at
+    // one session).
+    const trainedIn = (pass: SessionPass, session: SessionTemplate) => {
+      const reps = pass.results.get(session.session_key)!.representatives;
+      const out = new Set<VolumeGroup>();
+      for (const slot of session.slots) {
+        const id = reps[slot.slot_id];
+        if (id === undefined || slot.sets_target <= 0) continue;
+        for (const [g, credit] of Object.entries(creditOf(id)))
+          if ((credit ?? 0) >= 1 - 1e-9) out.add(g as VolumeGroup);
+      }
+      return out;
+    };
+    const countIn = (pass: SessionPass) => {
+      const out = new Map<VolumeGroup, number>();
+      for (const s of pass.sessions)
+        if (!s.supplementary)
+          for (const g of trainedIn(pass, s)) out.set(g, (out.get(g) ?? 0) + 1);
+      return out;
+    };
+    const carriedIn = (pass: SessionPass) => {
+      const out = new Set<Pattern>();
+      for (const s of pass.sessions) {
+        if (s.supplementary) continue;
+        const reps = pass.results.get(s.session_key)!.representatives;
+        for (const slot of s.slots) {
+          const exercise = byId.get(reps[slot.slot_id] ?? "");
+          if (exercise === undefined || slot.sets_target <= 0) continue;
+          const traits = traitsOf(exercise);
+          if (traits.measure === "reps") out.add(traits.pattern);
+        }
+      }
+      return out;
+    };
+    const groups = Object.keys(volume.weekly_sets) as VolumeGroup[];
+    for (const group of groups) {
+      const now = countIn(final);
+      if ((now.get(group) ?? 0) >= BEGINNER_GROUP_FREQUENCY) continue;
+      const carried = carriedIn(final);
+      const covered = needs.filter((need) => need.some((p) => carried.has(p)));
+      const bySlack = final.sessions
+        .filter((x) => !x.supplementary)
+        .sort(
+          (a, b) =>
+            (final.results.get(a.session_key)?.time.budget_ratio ?? 1) -
+            (final.results.get(b.session_key)?.time.budget_ratio ?? 1),
+        );
+      let swapped: SessionPass | null = null;
+      for (const session of bySlack) {
+        if (swapped !== null) break;
+        if (trainedIn(final, session).has(group)) continue;
+        for (const slot of session.slots) {
+          if (swapped !== null) break;
+          if (slot.slot_id in prefer || slot.sets_target <= 0) continue;
+          for (const p of slot.filter.patterns) {
+            if (p === slot.pattern) continue;
+            const tryPrefer = { ...prefer, [slot.slot_id]: p };
+            const tryKeep = new Set([...keep, slot.slot_id]);
+            const trial = buildSessions(restoredSets, tryKeep, tryPrefer);
+            const after = countIn(trial);
+            const carriedAfter = carriedIn(trial);
+            const ok =
+              (after.get(group) ?? 0) > (now.get(group) ?? 0) &&
+              groups.every(
+                (g) =>
+                  (after.get(g) ?? 0) >=
+                  Math.min(BEGINNER_GROUP_FREQUENCY, now.get(g) ?? 0),
+              ) &&
+              covered.every((need) => need.some((q) => carriedAfter.has(q))) &&
+              trial.sessions.every(
+                (s) =>
+                  trial.results.get(s.session_key)?.tight !== true ||
+                  final.results.get(s.session_key)?.tight === true,
+              );
+            if (!ok) continue;
+            prefer[slot.slot_id] = p;
+            keep.add(slot.slot_id);
+            swapped = trial;
+            break;
+          }
+        }
+      }
+      if (swapped !== null) final = swapped;
+    }
+  }
+  // OR-67 W2-09f, R-F80-11 (U-b-8): a slot brought back for a weekly pattern
+  // or for R-F70-04 never pushes a group with a week target above 20 sets
+  // (the fit never saw it: a hinge restored on a lower day credits the back
+  // fully). An accessory that trains only that group gives way, the one
+  // with the most sets first; a slot brought back stays.
+  if (keep.size > 0) {
+    const plannedOf = () => {
+      const out: Partial<Record<VolumeGroup, number>> = {};
+      for (const s of final.sessions)
+        for (const [g, v] of Object.entries(
+          fractionalSets(itemsOf(s, final), musclesOf, volume.leg_split),
+        ))
+          out[g as VolumeGroup] = (out[g as VolumeGroup] ?? 0) + (v ?? 0);
+      return out;
+    };
+    const full = (v: number | undefined) => (v ?? 0) >= 1 - 1e-9;
+    const setsNow = (slot: SessionSlot) =>
+      restoredSets[slot.slot_id] ?? slot.sets_target;
+    let lowered = false;
+    const planned = plannedOf();
+    for (const group of Object.keys(volume.weekly_sets) as VolumeGroup[]) {
+      if (group.startsWith("legs")) continue;
+      let over = (planned[group] ?? 0) - WEEKLY_SETS_HARD_CAP_NO_WISH;
+      if (over <= 1e-9) continue;
+      const only = final.sessions
+        .flatMap((s) => {
+          const reps = final.results.get(s.session_key)!.representatives;
+          return s.slots.map((slot) => ({ slot, id: reps[slot.slot_id] }));
+        })
+        .filter(
+          ({ slot, id }) =>
+            id !== undefined &&
+            slot.role === "accessory" &&
+            !keep.has(slot.slot_id) &&
+            slot.sets_target > 0 &&
+            full(creditOf(id)[group]) &&
+            !Object.entries(creditOf(id)).some(
+              ([g, v]) => g !== group && full(v) && g in volume.weekly_sets,
+            ),
+        );
+      while (over > 1e-9) {
+        const next = only
+          .filter(({ slot }) => setsNow(slot) > 0)
+          .sort((a, b) => setsNow(b.slot) - setsNow(a.slot))[0];
+        if (next === undefined) break;
+        const now = setsNow(next.slot);
+        const to = now - 1 < SLOT_SETS_FLOOR ? 0 : now - 1;
+        restoredSets[next.slot.slot_id] = to;
+        over -= now - to;
+        lowered = true;
+      }
+    }
+    if (lowered) final = buildSessions(restoredSets, keep, prefer);
   }
   // OR-53 Nr. 2 (W2-09b), OR-65 W2-09e (b): a weekly pattern counts only
   // where a slot of the final pass really carries it (representative with

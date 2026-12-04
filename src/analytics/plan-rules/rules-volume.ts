@@ -560,9 +560,39 @@ function appliedMarginOf(
  * Focus (R-F20-06, R-F80-06, U-a-10): a focus group needs at least the median
  * of the other main groups plus the margin; the margin is 2, with more than
  * two focus groups (halved bonus) 1, lowered to the bonus the planner
- * actually granted (`appliedMarginOf`, OR-64 Nr. 3). `focus_margin_unreachable`
- * does not suppress it and keeps the full margin (OR-60 b).
+ * actually granted (`appliedMarginOf`, OR-64 Nr. 3). With
+ * `focus_margin_unreachable` the full margin counts (OR-60 b), but a plan
+ * that keeps at least the planner week's sets of that group gets no
+ * blocking finding (OR-69).
  */
+/**
+ * Fractional sets of a group in the planner's checked week (OR-69): the
+ * credits of the template slots times the week's slot sets; null without a
+ * scaffold or week, or where a slot carries no credits (older templates).
+ */
+function plannerWeekSetsOf(
+  input: RuleInput,
+  group: VolumeGroup,
+): number | null {
+  if (input.scaffold === null || input.week === null) return null;
+  let sum = 0;
+  for (const day of input.week.days) {
+    if (day.skipped || day.strength === null) continue;
+    const session = input.scaffold.template.sessions.find(
+      (s) => s.session_key === day.strength!.session_key,
+    );
+    if (session === undefined) return null;
+    for (const slot of day.strength.slots) {
+      const credits = session.slots.find(
+        (s) => s.slot_id === slot.slot_id,
+      )?.group_credits;
+      if (credits === undefined) return null;
+      sum += (credits[group] ?? 0) * slot.sets_target;
+    }
+  }
+  return sum;
+}
+
 const focusRule: PlanRule = {
   codes: ["focus_not_emphasised"],
   check(input) {
@@ -599,6 +629,16 @@ const focusRule: PlanRule = {
     for (const group of [...focus].sort()) {
       const sets = weekly[group] ?? 0;
       if (sets === null) continue;
+      // OR-69: Arnold's own plan never fails at Arnold's own limit. With the
+      // planner's `focus_margin_unreachable` for this group in the checked
+      // week and the plan at least at the planner week's sets of it, the
+      // shortfall is the planner's and its notice says so: at most a hint
+      // (OR-55 F3), so no blocking finding. Below that (the user cut sets)
+      // the finding stays.
+      const own = unreachable.has(group)
+        ? plannerWeekSetsOf(input, group)
+        : null;
+      if (own !== null && sets >= own - EPS) continue;
       const margin = unreachable.has(group)
         ? baseMargin
         : appliedMarginOf(input, group, baseMargin, counter.legSplit);

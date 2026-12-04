@@ -783,7 +783,7 @@ const countedOf = (item: Item) => ({
  * is not light; a leg day is a leg template of the scaffold, without one a
  * session with at least half leg sets),
  * `warmup_sets_skipped_heavy_main` (R-F93-08: a heavy main lift on a slot
- * without warm-up sets).
+ * without warm-up sets; the position's own `warmup_sets` before the slot's).
  */
 const SESSION_RULE: PlanRule = {
   codes: [
@@ -922,7 +922,10 @@ const SESSION_RULE: PlanRule = {
               return false;
             const slotId = slotOf.get(item.plan_item_id) ?? null;
             const slot = slotId === null ? undefined : slotsById.get(slotId);
-            return slot !== undefined && slot.warmup_sets === 0;
+            if (slot === undefined) return false;
+            // OR-67 W2-09f: the position's own warm-up sets come first (OR-65
+            // W2-09e g, as evaluate.ts counts the time), else the slot's.
+            return (item.warmup_sets ?? slot.warmup_sets) === 0;
           }),
         ),
       );
