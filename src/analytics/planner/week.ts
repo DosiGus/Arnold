@@ -625,9 +625,14 @@ export function planWeek(
     (raceDay !== null &&
       d <= raceDay &&
       raceDay - d < TAPER_LAST_HARD_DAYS_BEFORE);
+  // OR-65 W2-09e (e), U-a-31: the longest run of the last 30 days, else the
+  // profile's longest run of the last four weeks (as the check reads it);
+  // unknown or 0 → no formula.
+  const longestKnown =
+    state.longest_30d_min ?? profile.run?.longest_run_4w_min ?? null;
   const singleCap =
-    hasRuns && state.longest_30d_min !== null
-      ? singleRunCapOf(state.longest_30d_min)
+    hasRuns && longestKnown !== null && longestKnown > 0
+      ? singleRunCapOf(longestKnown)
       : null;
   const reentryOrTaper = (d: number) =>
     reentryRunFactor !== null || inTaperWindow(d);
@@ -708,7 +713,8 @@ export function planWeek(
         }
         // B-09 (W2-09b, R-F46-01, R-F46-09): never longer than the single-run
         // cap of the last 30 days; the safety cap goes before the minimum.
-        if (singleCap !== null && !runWalkReentry && run.minutes > singleCap) {
+        // OR-65 W2-09e (e): run-walk sessions of the re-entry too.
+        if (singleCap !== null && !run.is_race && run.minutes > singleCap) {
           if (run.long && singleCap < typeMinimum(run.run_type, runLevel))
             run = easyOf(run);
           run.minutes = singleCap;
