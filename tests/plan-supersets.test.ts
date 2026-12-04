@@ -374,6 +374,41 @@ describe("validation of supersets (INVALID_SUPERSET)", () => {
   });
 });
 
+describe.each(PLANNER_MODES)(
+  "INVALID_SUPERSET through the service, planner %s (OR-68)",
+  (planner) => {
+    it(
+      planner === "v1"
+        ? "is a warning and the plan stays activatable"
+        : "is an error and blocks activation",
+      async () => {
+        const h = harness("active_ppl", { planner });
+        const v = await plan(h);
+        const [a] = active(v);
+        // A lone member of a group: v1 has no group logic, v2 leaves it to
+        // the check.
+        const r = await edit(h, v, [
+          targets(a!.plan_item_id, { superset_group: 1 }),
+        ]);
+        expect(r.error, JSON.stringify(r.error)).toBeNull();
+        const result = await h.plans.validate({
+          plan_version_id: v.plan_version_id,
+        });
+        const codes = (list: { code: string }[]) =>
+          list.filter((i) => i.code === "INVALID_SUPERSET").length;
+        if (planner === "v1") {
+          expect(codes(result.errors)).toBe(0);
+          expect(codes(result.warnings)).toBe(1);
+          expect(result.activatable).toBe(true);
+        } else {
+          expect(codes(result.errors)).toBe(1);
+          expect(result.activatable).toBe(false);
+        }
+      },
+    );
+  },
+);
+
 describe.each(PLANNER_MODES)("hold time, planner %s (I-17)", (planner) => {
   it("takes seconds without repetitions", async () => {
     const h = harness("active_ppl", { planner });

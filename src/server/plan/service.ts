@@ -371,6 +371,7 @@ export class TrainingPlanService {
     base: PlanValidationResult = validateProjection(
       version,
       this.catalog(dataset),
+      { route: this.planner },
     ),
     timezone = "UTC",
     rules: CheckRules | null = null,
@@ -683,7 +684,9 @@ export class TrainingPlanService {
     actorContext?: unknown,
   ): Promise<PlanValidationResult> {
     const dataset = hideTemporary(await this.options.store.read());
-    const result = validatePlanVersion(dataset, input.plan_version_id);
+    const result = validatePlanVersion(dataset, input.plan_version_id, {
+      route: this.planner,
+    });
     const plan = findPlan(dataset, input.plan_version_id);
     if (!result || !plan)
       throw planError(
