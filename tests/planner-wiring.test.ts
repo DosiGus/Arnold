@@ -143,7 +143,14 @@ describe("both ways look the same", () => {
   it("serves the same tools and the same overview card", async () => {
     const [v1, v2] = [await cardsFor("v1"), await cardsFor("v2")];
     expect(v1.isError).not.toBe(true);
-    expect(v2).toEqual(v1);
+    // W3-08: route v2 names itself and may carry the one-time plan offer;
+    // everything else in the card is the same.
+    const { planner_route, plan_rules_offer, ...rest } = v2.card;
+    expect(planner_route).toBe("v2");
+    expect(plan_rules_offer === undefined || plan_rules_offer === true).toBe(
+      true,
+    );
+    expect({ ...v2, card: rest }).toEqual(v1);
   });
 });
 

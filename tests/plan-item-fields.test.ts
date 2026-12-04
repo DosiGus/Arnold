@@ -136,6 +136,8 @@ describe("register of plan position fields (I-08)", () => {
       "exercise_role",
       "target_rir",
       "set_scheme",
+      "target_seconds",
+      "superset_group",
     ]);
     expect(comparisonFields("execution")).toEqual([
       ["target_execution_mode", "Ausführung"],

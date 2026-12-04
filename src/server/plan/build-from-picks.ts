@@ -284,6 +284,18 @@ export function buildPlanFromPicks(
         ...(group !== undefined ? { superset_group: group } : {}),
       });
     }
+    // A superset is two neighbouring positions (I-16). When a place was
+    // skipped (no sets, no candidate) or the two places are not neighbours,
+    // the group is left out rather than stored broken.
+    for (const [index, exercise] of exercises.entries()) {
+      const group = exercise.superset_group;
+      if (group === undefined) continue;
+      const partners = exercises.flatMap((e, i) =>
+        e.superset_group === group && i !== index ? [i] : [],
+      );
+      if (partners.length !== 1 || Math.abs(partners[0]! - index) !== 1)
+        delete exercise.superset_group;
+    }
     for (const slot of session.slots)
       if (slot.runner_slot_type !== null) used.push(slot.runner_slot_type);
     if (!exercises.length) continue;

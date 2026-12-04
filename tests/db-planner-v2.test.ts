@@ -355,7 +355,7 @@ describe("plan_items.superset_group, target_seconds and slot_id", () => {
       ).rejects.toMatchObject({ code: "23514" });
   });
 
-  it("keeps slot_id when a session is duplicated and an exercise replaced (I-08)", async () => {
+  it("drops slot_id on a duplicated session and keeps it on a replaced exercise (I-08)", async () => {
     const alice = await newAccount(db);
     const plan = planRow();
     const item = itemRow(plan.plan_version_id, {
@@ -380,7 +380,8 @@ describe("plan_items.superset_group, target_seconds and slot_id", () => {
     const copy = (await alice.store.read()).planItems.find(
       (row) => row.session_name === "Kopie",
     )!;
-    expect(copy.slot_id).toBe("slot-chest");
+    // The copy is no place of the template (OR-68); the group label stays.
+    expect(copy.slot_id).toBeUndefined();
     expect(copy.superset_group).toBe(1);
 
     const replaced = await alice.plans.updatePlanDraft({

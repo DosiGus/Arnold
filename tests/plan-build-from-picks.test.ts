@@ -285,3 +285,33 @@ describe("picks", () => {
     expect(built.unfilled_slot_ids.length).toBeGreaterThan(0);
   });
 });
+
+describe("superset pairs in the built plan (I-16, OR-68)", () => {
+  /** B01 with the first session's pairs set to `pairs` (slot indexes). */
+  const withPairs = (pairs: Array<[number, number | string]>) => {
+    const scaffold = structuredClone(scaffoldOf("B01")) as PlannedScaffold;
+    const session = scaffold.template.sessions[0]!;
+    const id = (i: number | string) =>
+      typeof i === "string" ? i : session.slots[i]!.slot_id;
+    session.superset_pairs = pairs.map(([a, b]) => [id(a), id(b)]);
+    const built = buildPlanFromPicks(scaffold, [], CATALOG);
+    return built.strength.find((s) => s.session_key === session.session_key)!
+      .exercises;
+  };
+
+  it("keeps a pair of two neighbouring places", () => {
+    const exercises = withPairs([[0, 1]]);
+    expect(exercises[0]!.superset_group).toBe(1);
+    expect(exercises[1]!.superset_group).toBe(1);
+  });
+
+  it("leaves the group out when the places are not neighbours", () => {
+    const exercises = withPairs([[0, 2]]);
+    expect(exercises.every((e) => e.superset_group === undefined)).toBe(true);
+  });
+
+  it("leaves the group out when only one member was built", () => {
+    const exercises = withPairs([[0, "slot-that-was-skipped"]]);
+    expect(exercises.every((e) => e.superset_group === undefined)).toBe(true);
+  });
+});
