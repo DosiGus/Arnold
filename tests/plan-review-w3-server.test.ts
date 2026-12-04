@@ -1020,58 +1020,85 @@ describe("exceptions set by the server (B-14, B-16; OR-76)", () => {
     code: string,
   ) => v.findings!.find((f) => f.code === code);
 
-  it("an exception without value covers exactly today's deviation, not a later larger one", async () => {
+  it.each([
+    ["without value", {}],
+    ["with value 1e9 (OR-78)", { value: 1e9 }],
+  ])(
+    "an exception %s covers exactly today's deviation, not a later larger one",
+    async (_label, extra) => {
+      const s = setup(split(), MONDAY);
+      let v = (await create(s.h, s)).plan!.version;
+      const r = await edit(s.h, v, [
+        {
+          type: "add_run_session",
+          session_name: "Intervalle X",
+          run_type: "intervals",
+          preferred_weekday: 2,
+        },
+        {
+          type: "add_run_session",
+          session_name: "Tempo X",
+          run_type: "tempo",
+          preferred_weekday: 3,
+        },
+      ]);
+      expect(r.error, JSON.stringify(r.error)).toBeNull();
+      v = r.result!.plan!.version;
+      const open = findingOf(r.result!.validation!, "hard_units_exceeded")!;
+      expect(open.status).toBe("open");
+      const today = open.data.value as number;
+      const set = await edit(s.h, v, [
+        {
+          type: "set_plan_override",
+          code: "hard_units_exceeded",
+          scope: {},
+          user_wording: WORDS,
+          ...extra,
+        },
+      ]);
+      expect(set.error, JSON.stringify(set.error)).toBeNull();
+      v = set.result!.plan!.version;
+      const stored = (await s.h.dataset()).plans
+        .find((p) => p.plan_version_id === v.plan_version_id)!
+        .overrides!.find((o) => o.code === "hard_units_exceeded")!;
+      expect(stored.value).toBe(today);
+      expect(
+        findingOf(set.result!.validation!, "hard_units_exceeded")!.status,
+      ).toBe("overridden_pending");
+      // One more hard unit: the exception no longer covers it.
+      const more = await edit(s.h, v, [
+        {
+          type: "add_run_session",
+          session_name: "Intervalle Y",
+          run_type: "intervals",
+          preferred_weekday: 5,
+        },
+      ]);
+      expect(more.error, JSON.stringify(more.error)).toBeNull();
+      const after = findingOf(more.result!.validation!, "hard_units_exceeded")!;
+      expect(after.data.value as number).toBeGreaterThan(today);
+      expect(after.status).toBe("open");
+    },
+  );
+
+  it("an exception with value 1e9 but no open finding is not stored (as before)", async () => {
     const s = setup(split(), MONDAY);
-    let v = (await create(s.h, s)).plan!.version;
+    const v = (await create(s.h, s)).plan!.version;
     const r = await edit(s.h, v, [
-      {
-        type: "add_run_session",
-        session_name: "Intervalle X",
-        run_type: "intervals",
-        preferred_weekday: 2,
-      },
-      {
-        type: "add_run_session",
-        session_name: "Tempo X",
-        run_type: "tempo",
-        preferred_weekday: 3,
-      },
-    ]);
-    expect(r.error, JSON.stringify(r.error)).toBeNull();
-    v = r.result!.plan!.version;
-    const open = findingOf(r.result!.validation!, "hard_units_exceeded")!;
-    expect(open.status).toBe("open");
-    const today = open.data.value as number;
-    const set = await edit(s.h, v, [
       {
         type: "set_plan_override",
         code: "hard_units_exceeded",
         scope: {},
         user_wording: WORDS,
+        value: 1e9,
       },
     ]);
-    expect(set.error, JSON.stringify(set.error)).toBeNull();
-    v = set.result!.plan!.version;
-    const stored = (await s.h.dataset()).plans
-      .find((p) => p.plan_version_id === v.plan_version_id)!
-      .overrides!.find((o) => o.code === "hard_units_exceeded")!;
-    expect(stored.value).toBe(today);
-    expect(
-      findingOf(set.result!.validation!, "hard_units_exceeded")!.status,
-    ).toBe("overridden_pending");
-    // One more hard unit: the exception no longer covers it.
-    const more = await edit(s.h, v, [
-      {
-        type: "add_run_session",
-        session_name: "Intervalle Y",
-        run_type: "intervals",
-        preferred_weekday: 5,
-      },
-    ]);
-    expect(more.error, JSON.stringify(more.error)).toBeNull();
-    const after = findingOf(more.result!.validation!, "hard_units_exceeded")!;
-    expect(after.data.value as number).toBeGreaterThan(today);
-    expect(after.status).toBe("open");
+    expect(r.error, JSON.stringify(r.error)).toBeNull();
+    expect(r.result!.warnings.join(" ")).toContain("override_unused");
+    const row = (await s.h.dataset()).plans.find(
+      (p) => p.plan_version_id === v.plan_version_id,
+    )!;
+    expect(row.overrides ?? []).toEqual([]);
   });
 
   it("an exception names a hard cardio session in run_session_id", async () => {

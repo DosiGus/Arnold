@@ -184,6 +184,23 @@ function canonicalScope(scope: Finding["scope"]): Finding["scope"] {
   return out as Finding["scope"];
 }
 
+/**
+ * OR-78: the `value` of an exception with a quantity, cut back so it covers
+ * no more than the finding's number today (`actual`). "More" follows the
+ * code's direction: up (and a band exceeded above) caps at `actual`, down
+ * (and a band missed below) floors at it. A value that covers less stays.
+ */
+function atMostToday(finding: Finding, actual: number, value: number): number {
+  const quantity = QUANTITY_CODES[finding.code];
+  if (quantity === undefined) return value;
+  let down = quantity.direction === "down";
+  if (quantity.direction === "band") {
+    const band = quantity.band?.(finding.data) ?? null;
+    down = band !== null && actual < band.low;
+  }
+  return down ? Math.max(value, actual) : Math.min(value, actual);
+}
+
 /** A finding as a validation issue (Handbuch 4.6 "Prüfen"). */
 function issueOf(finding: Finding, blocking: boolean): PlanValidationIssue {
   const plan_item_id = finding.data.plan_item_id;
@@ -1475,8 +1492,9 @@ export class TrainingPlanService {
     // An exception set in this batch is kept only where an open finding
     // takes it (Handbuch 4.14): otherwise it is not stored, with the hint
     // `override_unused`. Code only in the hint, never the user's words.
-    // An exception with a quantity and no `value` first takes the number of
-    // its finding (B-14), so the check below sees what will be stored.
+    // An exception with a quantity first takes the number of its finding as
+    // `value`, or keeps a smaller one (B-14, OR-78), so the check below sees
+    // what will be stored.
     const filled = this.fillOverrideValues(dataset, model, profile);
     const unusedCodes = this.dropUnusedOverrides(dataset, model, profile);
     // finalizeModel puts the version's own row first.
@@ -1535,12 +1553,14 @@ export class TrainingPlanService {
   }
 
   /**
-   * B-14 (W3-09a2, OR-76): an exception this batch set for a code with a
-   * quantity (`QUANTITY_CODES`) and without `value` gets the number of its
-   * finding (same code and scope) as `value`, so it covers exactly today's
-   * deviation and not a larger one later. Without such a finding nothing
-   * changes (the exception stays unused or is refused as before). Returns
-   * whether the model changed. Route v2 only (rulesFor is null otherwise).
+   * B-14 (W3-09a2, OR-76, OR-78): an exception this batch set for a code
+   * with a quantity (`QUANTITY_CODES`) covers today's deviation at most.
+   * Without `value` it takes the number of its finding (same code and
+   * scope); a stated `value` beyond that number (1e9 would cover
+   * everything) is cut back to it, one that covers less stays. Without such
+   * a finding nothing changes (the exception stays unused or is refused as
+   * before). Returns whether the model changed. Route v2 only (rulesFor is
+   * null otherwise).
    */
   private fillOverrideValues(
     dataset: ArnoldDataset,
@@ -1551,10 +1571,7 @@ export class TrainingPlanService {
     const kept = new Set((model.planOriginal?.overrides ?? []).map(keyOf));
     const overrides = model.plan.overrides ?? [];
     const pending = overrides.filter(
-      (o) =>
-        o.value === undefined &&
-        QUANTITY_CODES[o.code] !== undefined &&
-        !kept.has(keyOf(o)),
+      (o) => QUANTITY_CODES[o.code] !== undefined && !kept.has(keyOf(o)),
     );
     if (!pending.length) return false;
     const rules = this.rulesFor(
@@ -1579,8 +1596,11 @@ export class TrainingPlanService {
           f.status !== "overridden" &&
           scopeKey(f.scope) === scopeKey(o.scope),
       );
-      const value = finding === undefined ? null : overrideValueOf(finding);
-      if (value === null) return o;
+      const actual = finding === undefined ? null : overrideValueOf(finding);
+      if (finding === undefined || actual === null) return o;
+      const value =
+        o.value === undefined ? actual : atMostToday(finding, actual, o.value);
+      if (value === o.value) return o;
       changed = true;
       return { ...o, value };
     });
