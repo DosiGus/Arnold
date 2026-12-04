@@ -271,8 +271,9 @@ export const PLAN_ITEM_FIELDS: readonly PlanItemFieldSpec[] = [
     on_adjustment: "copy",
     absent_when_null: true,
     catalog_default: null,
-    compare: null,
-    row_label: null,
+    compare: { group: "target", label: "Haltezeit" },
+    row_label: "Haltezeit",
+    display: (value) => `${value} s`,
   },
   {
     field: "superset_group",
@@ -282,8 +283,9 @@ export const PLAN_ITEM_FIELDS: readonly PlanItemFieldSpec[] = [
     on_adjustment: "copy",
     absent_when_null: true,
     catalog_default: null,
-    compare: null,
-    row_label: null,
+    compare: { group: "target", label: "Supersatz" },
+    row_label: "Supersatz",
+    display: (value) => `Paar ${value}`,
   },
   {
     field: "slot_id",
