@@ -11,7 +11,8 @@ class HomeStop {
         STOP_FREE,
         STOP_ZONE2,
         STOP_MOBILITY,       // a mobility routine of today (id = session id); the open morning routine comes first
-        STOP_MOBILITY_PICK   // the row "Mobility": a short choice of all entries of the plan
+        STOP_MOBILITY_PICK,  // the row "Mobility": a short choice of all entries of the plan
+        STOP_CARDIO          // W5-07: an own cardio session of today, a note card only (START records nothing)
     }
 
     var kind as Number;
@@ -21,6 +22,7 @@ class HomeStop {
     var morning as Boolean; // the open morning routine: on top and preselected (MOB-008)
     var name as String or Null;      // for the card: the name alone ("Zone 2"), without the minutes
     var minutes as Number or Null;   // planned minutes, null when unknown (never 0)
+    var detail as String = "";       // W5-07: the intensity word of a cardio card
 
     function initialize(stopKind as Number, runId as String, rowText as String) {
         kind = stopKind;
@@ -96,6 +98,10 @@ class RunHome {
             mobilityRows.remove(morningRow as HomeStop);
         }
         out.add(new HomeStop(HomeStop.STOP_STRENGTH, "", strengthText(plan, picker)).with(strengthName(plan, picker), strengthMinutes(plan, picker)));
+        var cardioRows = cardioStops(plan);
+        for (var c = 0; c < cardioRows.size(); c++) {
+            out.add(cardioRows[c]);
+        }
         var runs = sync.cache.todayRuns(_clock.nowSeconds(), _clock.utcOffsetMinutes());
         var free = new HomeStop(HomeStop.STOP_FREE, "", HomeScreen.text(Rez.Strings.HomeFreeOpen));
         var zone2 = new HomeStop(HomeStop.STOP_ZONE2, "", HomeScreen.text(Rez.Strings.HomeFreeZone2));
@@ -118,6 +124,34 @@ class RunHome {
             out.add(free);
         }
         out.add(zone2);
+        return out;
+    }
+
+    // W5-07: the own cardio sessions of today (the plan's `cardio`; wd = ISO weekday of the local date), each a
+    // note card "30 min Bike easy". Entries without a weekday belong to no fixed day and are not shown.
+    // The watch records nothing for them: that stays with Garmin activities or the phone log.
+    function cardioStops(plan as PlanSync) as Array<HomeStop> {
+        var out = [] as Array<HomeStop>;
+        var all = plan.cache.cardio();
+        if (all.size() == 0) {
+            return out;
+        }
+        var weekday = ((RunDate.localDay(_clock.nowSeconds(), _clock.utcOffsetMinutes()) + 3) % 7 + 7) % 7 + 1;   // day 0 = Thursday
+        for (var i = 0; i < all.size(); i++) {
+            var entry = all[i];
+            var wd = entry["wd"];
+            if (wd == null || (wd as Number) != weekday) {
+                continue;
+            }
+            var minutes = entry["m"] as Number;
+            var label = CardioText.modality(entry["mod"] as String);
+            var intensity = CardioText.intensity(entry["int"] as String);
+            var words = intensity.equals("") ? label : label + " " + intensity;
+            var row = new HomeStop(HomeStop.STOP_CARDIO, i.toString(), Lang.format(HomeScreen.text(Rez.Strings.HomeCardioRow), [withMinutes(words, minutes)]));
+            row.with(label, minutes);
+            row.detail = intensity;
+            out.add(row);
+        }
         return out;
     }
 

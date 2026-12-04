@@ -852,3 +852,138 @@ function aSwappedHoldIsNoHoldAnymore(logger as Logger) as Boolean {
     Test.assert(!plan.exercises[0].isHold());
     return true;
 }
+
+// ---- W5-07: the cardio note card (the directory's optional `cardio`) ----
+
+// A directory with the own cardio sessions; weekday 6 is the Saturday of the run tests (RunRig.TODAY).
+(:test)
+class CardioRig {
+    static function directory(rig as PlanRig) as Dictionary {
+        var dir = rig.directory(["d1", "d2", "d3"], "d2", 1);
+        dir["cardio"] = [
+            { "wd" => 6, "m" => 30, "int" => "easy", "mod" => "bike" },
+            { "wd" => 7, "m" => 40, "int" => "hard", "mod" => "rowing" },
+            { "m" => 20, "int" => "easy", "mod" => "walking" }
+        ] as Array;
+        return dir;
+    }
+}
+
+(:test)
+function theCardioFieldIsKeptCleanedAndOptional(logger as Logger) as Boolean {
+    var rig = new PlanRig();
+    // an older directory without the field: nothing stored, nothing shown
+    Test.assert(rig.cache.putDirectory(rig.directory(["d1", "d2"], "d2", 1), 1));
+    Expect.equal(rig.cache.cardio().size(), 0);
+    Test.assert(((rig.cache.directory() as Dictionary)["cardio"] as Object or Null) == null);
+    // with the field: kept, in order, days and next untouched
+    Test.assert(rig.cache.putDirectory(CardioRig.directory(rig), 2));
+    var kept = rig.cache.cardio();
+    Expect.equal(kept.size(), 3);
+    Expect.equal(kept[0]["wd"] as Object or Null, 6);
+    Expect.equal(kept[0]["m"] as Object or Null, 30);
+    Expect.equal(kept[0]["mod"] as Object or Null, "bike");
+    Test.assert((kept[2]["wd"] as Object or Null) == null);   // no fixed day stays without a weekday
+    Expect.equal(((rig.cache.directory() as Dictionary)["days"] as Array).size(), 3);
+    Expect.equal((rig.cache.directory() as Dictionary)["next"] as Object or Null, "d2");
+    // broken entries are dropped, a broken field never spoils the directory
+    var broken = rig.directory(["d1", "d2"], "d2", 1);
+    broken["cardio"] = [
+        { "wd" => 9, "m" => 30, "int" => "easy", "mod" => "bike" },
+        { "wd" => 2, "m" => 0, "int" => "easy", "mod" => "bike" },
+        { "wd" => 2, "m" => 30, "int" => 5, "mod" => "bike" },
+        "text",
+        { "wd" => 3, "m" => 25, "int" => "moderate", "mod" => "other" }
+    ] as Array;
+    Test.assert(rig.cache.putDirectory(broken, 3));
+    Expect.equal(rig.cache.cardio().size(), 1);
+    Expect.equal(rig.cache.cardio()[0]["m"] as Object or Null, 25);
+    var notAList = rig.directory(["d1", "d2"], "d2", 1);
+    notAList["cardio"] = "x";
+    Test.assert(rig.cache.putDirectory(notAList, 4));
+    Expect.equal(rig.cache.cardio().size(), 0);
+    return true;
+}
+
+(:test)
+function aCardioSessionOfTodayIsANoteCardInEngAndDeu(logger as Logger) as Boolean {
+    var rig = new RunRig();
+    rig.plan.loadAll();
+    var before = rig.home.stops(rig.plan.sync, new SessionPicker());
+    Test.assert(rig.plan.cache.putDirectory(CardioRig.directory(rig.plan), rig.plan.pairing.clock.now));
+    var picker = new SessionPicker();
+    var rows = rig.home.stops(rig.plan.sync, picker);
+    Expect.equal(rows.size(), before.size() + 1);   // only the session of today (Saturday), not Sunday, not "no fixed day"
+    Expect.equal(rows[0].kind, HomeStop.STOP_STRENGTH);
+    Expect.equal(rows[1].kind, HomeStop.STOP_CARDIO);
+    Expect.equal(rows[0].name, "Day d2");           // the strength day is the next strength day, as before
+    Expect.equal(rig.home.selectedIndex(rows, rig.plan.sync), 0);   // the default selection stays with the training
+    var german = HomeScreen.text(Rez.Strings.CardioBike).equals("Rad");
+    var face = HomeCards.face(rows[1], rig.plan.sync, picker, 0, 0);
+    var text = HomeCards.joined(face);
+    logger.debug(text);
+    Expect.equal(text, german ? "Heute · Cardio|30|Min. · Rad|locker|" : "Today · Cardio|30|min · Bike|easy|");
+    Test.assert(!face.startMark);                    // no START arc: the card records nothing
+    Expect.equal(rows[1].text, german ? "Cardio: Rad locker · 30 Min." : "Cardio: Bike easy · 30 min");
+    // the other modalities and intensities in both languages
+    var words = [["cross_trainer", "moderate"], ["rowing", "hard"], ["walking", "easy"], ["other", "easy"]] as Array;
+    var expected = german
+        ? ["Crosstrainer", "mittel", "Rudern", "hart", "Gehen", "locker", "Cardio", "locker"]
+        : ["Cross trainer", "moderate", "Rowing", "hard", "Walking", "easy", "Cardio", "easy"];
+    for (var i = 0; i < words.size(); i++) {
+        var pair = words[i] as Array;
+        Expect.equal(CardioText.modality(pair[0] as String), expected[i * 2]);
+        Expect.equal(CardioText.intensity(pair[1] as String), expected[i * 2 + 1]);
+    }
+    // a value this app does not know: the plain word, never the raw code; no intensity word
+    Expect.equal(CardioText.modality("swimming"), "Cardio");
+    Expect.equal(CardioText.intensity("brutal"), "");
+    // the card draws on the device display, also with the longest words
+    var dir = CardioRig.directory(rig.plan);
+    var sessions = dir["cardio"] as Array;
+    sessions[0] = { "wd" => 6, "m" => 120, "int" => "moderate", "mod" => "cross_trainer" };
+    Test.assert(rig.plan.cache.putDirectory(dir, rig.plan.pairing.clock.now));
+    var longRows = rig.home.stops(rig.plan.sync, new SessionPicker());
+    var dc = LayoutRig.dc();
+    Instrument.draw(dc, HomeCards.face(longRows[1], rig.plan.sync, new SessionPicker(), 0, 0));
+    return true;
+}
+
+(:test)
+function startOnACardioCardRecordsAndOpensNothing(logger as Logger) as Boolean {
+    var rig = new RunRig();
+    rig.plan.loadAll();
+    Test.assert(rig.plan.cache.putDirectory(CardioRig.directory(rig.plan), rig.plan.pairing.clock.now));
+    var keys = new RunKeys(rig);
+    keys.down();                                     // training -> cardio card
+    keys.start();
+    Expect.equal(keys.opened(), 0);                  // no pre-start screen, no run
+    Test.assert(keys.launcher.activeName() == null);   // no workout begun
+    Expect.equal(rig.plan.sync.state, PlanSync.SYNC_DONE);   // not even a reload
+    return true;
+}
+
+(:test)
+function withoutCardioTodayTheStartScreenIsUnchanged(logger as Logger) as Boolean {
+    var rig = new RunRig();
+    rig.plan.loadAll();
+    var picker = new SessionPicker();
+    var plain = rig.home.stops(rig.plan.sync, picker);
+    var plainTexts = rig.texts(LayoutRig.dc());
+    // only cardio on other days or without a fixed day: the same rows and the same cards
+    var dir = rig.plan.directory(["d1", "d2", "d3"], "d2", 1);
+    dir["cardio"] = [{ "wd" => 7, "m" => 40, "int" => "hard", "mod" => "rowing" }, { "m" => 20, "int" => "easy", "mod" => "walking" }] as Array;
+    Test.assert(rig.plan.cache.putDirectory(dir, rig.plan.pairing.clock.now));
+    var rows = rig.home.stops(rig.plan.sync, picker);
+    Expect.equal(rows.size(), plain.size());
+    for (var i = 0; i < rows.size(); i++) {
+        Expect.equal(rows[i].kind, plain[i].kind);
+        Test.assert(rows[i].kind != HomeStop.STOP_CARDIO);
+    }
+    Expect.equal(rig.texts(LayoutRig.dc()), plainTexts);
+    // a plan without the field at all
+    Test.assert(rig.plan.cache.putDirectory(rig.plan.directory(["d1", "d2", "d3"], "d2", 1), rig.plan.pairing.clock.now));
+    Expect.equal(rig.home.stops(rig.plan.sync, picker).size(), plain.size());
+    Expect.equal(rig.texts(LayoutRig.dc()), plainTexts);
+    return true;
+}
