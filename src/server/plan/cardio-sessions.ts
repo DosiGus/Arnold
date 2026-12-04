@@ -117,7 +117,14 @@ export function diffCardioSessions(
         after: target.session_name,
         label: `Cardio-Einheit umbenannt: "${source.session_name}" → "${target.session_name}"`,
       });
-    const fields: [string, string, string | null, string | null, string, string][] = [
+    const fields: [
+      string,
+      string,
+      string | null,
+      string | null,
+      string,
+      string,
+    ][] = [
       [
         "minutes",
         "Dauer",

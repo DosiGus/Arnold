@@ -1411,10 +1411,7 @@ function addCardioSession(
   const at =
     edit.session_order === undefined
       ? model.cardioOrder.length
-      : Math.min(
-          Math.max(edit.session_order - 1, 0),
-          model.cardioOrder.length,
-        );
+      : Math.min(Math.max(edit.session_order - 1, 0), model.cardioOrder.length);
   const row = cardioRow({
     plan_cardio_session_id: ctx.id(),
     plan_version_id: model.plan.plan_version_id,
