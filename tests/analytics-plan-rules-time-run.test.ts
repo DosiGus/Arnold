@@ -559,6 +559,8 @@ describe("time_budget_long and time_budget_exceeded (R-F63-03/-04, R-F80-09, E5 
     const override: Override = {
       code: "time_budget_exceeded",
       scope: { session_id: "long-x" },
+      // A-7, B-14: the minutes the user accepts.
+      value: 102,
       user_wording: "Mein langer Lauf darf länger dauern.",
       drawback_de: drawbackOf("time_budget_exceeded", { session_id: "long-x" }),
       created_at: "2026-12-01T10:00:00.000Z",

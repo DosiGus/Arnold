@@ -28,14 +28,11 @@
  *    (U-b-31); codes without weight are not shown.
  */
 import { WARMUP_BASE_MIN } from "../planner/constants.js";
-import { legLoadOfDay } from "../planner/leg-load.js";
 import { estimateSessionTime } from "../planner/session-time.js";
 import { fractionalSets } from "../planner/set-count.js";
 import type {
   CheckContext,
-  CountedItem,
   EvaluationResult,
-  ExerciseTraits,
   Finding,
   IsoWeekday,
   LegLoad,
@@ -65,7 +62,7 @@ import { RUN_RULES } from "./rules-run.js";
 import { SPACING_RULES } from "./rules-spacing.js";
 import { STRENGTH_RULES } from "./rules-strength.js";
 import { TIME_RULES } from "./rules-time.js";
-import { VOLUME_RULES, weekValuesOf } from "./rules-volume.js";
+import { VOLUME_RULES, dayLoadCounter } from "./rules-volume.js";
 import {
   WEEK_RULES,
   effectiveCardio,
@@ -107,56 +104,8 @@ export function assertRuleSet(rules: readonly PlanRule[]): void {
 assertRuleSet(PLAN_RULE_SET);
 
 type Planned = Extract<StoredScaffold, { kind: "planned" }>;
-type Item = PlanUnderCheck["sessions"][number]["items"][number];
 type Session = PlanUnderCheck["sessions"][number];
 type RawFinding = ReturnType<PlanRule["check"]>[number];
-
-/** Stand-in traits of an unknown exercise: no jumps, high damage (unknown is not 0). */
-const UNKNOWN_TRAITS: ExerciseTraits = {
-  exercise_id: "",
-  pattern: "isolation_lower",
-  leg_damage: "high",
-  area_load: {},
-  core_type: null,
-  runner_slot_types: [],
-  measure: "reps",
-  hold_s: null,
-  plyo: null,
-  delt_head: null,
-  push_angle: null,
-  isolation_group: null,
-  main_ok: false,
-  compound: false,
-  unilateral: false,
-  long_setup: false,
-  derived: true,
-};
-
-/** Lookups by exercise id; an unknown exercise has no muscles (→ unknown). */
-function lookups(plan: PlanUnderCheck) {
-  const traits = new Map<string, ExerciseTraits>();
-  const muscles = new Map<string, { primary: string[]; secondary: string[] }>();
-  for (const session of plan.sessions)
-    for (const item of session.items) {
-      const known = item.catalog.known && item.traits !== null;
-      if (!traits.has(item.exercise_id) || !known)
-        traits.set(item.exercise_id, item.traits ?? UNKNOWN_TRAITS);
-      if (!muscles.has(item.exercise_id) || !known)
-        muscles.set(
-          item.exercise_id,
-          known
-            ? {
-                primary: [...item.primary_muscles],
-                secondary: [...item.secondary_muscles],
-              }
-            : { primary: [], secondary: [] },
-        );
-    }
-  return {
-    traits: (id: string) => traits.get(id) ?? UNKNOWN_TRAITS,
-    muscles: (id: string) => muscles.get(id) ?? { primary: [], secondary: [] },
-  };
-}
 
 /** The week of the check (OR-55 F8); null in analysis mode. */
 function weekOf(
@@ -254,27 +203,13 @@ export function deriveRuleInput(
   context: CheckContext,
 ): RuleInput {
   const week = weekOf(scaffold, context);
-  const { traits, muscles } = lookups(plan);
   // Positions, runs and cardio as the checked week has them (W3-01c,
   // OR-62 F1): leg load, weekly sets and hard units count the week.
-  const weekValues = weekValuesOf({ plan, scaffold, week });
-  const countedOf = (item: Item): CountedItem => {
-    const values = weekValues.get(item.plan_item_id);
-    return {
-      exercise_id: item.exercise_id,
-      sets: values?.sets ?? item.sets,
-      target_rir: values === undefined ? item.target_rir : values.target_rir,
-      reps_max: item.reps_max,
-      target_seconds: item.target_seconds,
-      warmup_drill: false,
-    };
-  };
-  const loadOf = (sessions: readonly Session[]): LegLoad =>
-    legLoadOfDay(
-      sessions.flatMap((s) => s.items.map(countedOf)),
-      traits,
-      muscles,
-    );
+  const { muscles, countedOf, loadOf } = dayLoadCounter({
+    plan,
+    scaffold,
+    week,
+  });
 
   const byWeekday = new Map<IsoWeekday, Session[]>();
   for (const session of plan.sessions)

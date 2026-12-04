@@ -1252,7 +1252,13 @@ describe("findings through evaluatePlan", () => {
       p,
       WS,
       WS.profile,
-      [overrideOf("run_sessions_mismatch")],
+      [
+        {
+          ...overrideOf("run_sessions_mismatch"),
+          // A-11, B-14: the number of runs the user accepts.
+          value: p.runs.length,
+        },
+      ],
       ctx(),
     );
     expect(

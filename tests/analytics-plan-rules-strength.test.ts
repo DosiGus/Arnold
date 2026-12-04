@@ -7,7 +7,10 @@
  */
 import { describe, expect, test } from "vitest";
 import { specOf } from "../src/analytics/plan-rules/codes";
-import { evaluatePlanWith } from "../src/analytics/plan-rules/evaluate";
+import {
+  deriveRuleInput,
+  evaluatePlanWith,
+} from "../src/analytics/plan-rules/evaluate";
 import { drawbackOf } from "../src/analytics/plan-rules/overrides";
 import {
   STRENGTH_RULES,
@@ -518,7 +521,7 @@ describe("profile choices", () => {
     ).toContain("equipment_impossible");
   });
 
-  test("equipment (OR-65 F2): an unknown place with a gym day elsewhere is only a hint; a known home day is hard", () => {
+  test("equipment (A-8, OR-65 F2 as written): an unknown place with a gym day elsewhere is hard as well; a known home day is hard", () => {
     const weekday = HOME_PLAN.sessions[squatSession]!.weekday!;
     const other = (weekday % 7) + 1;
     expect(other).not.toBe(weekday);
@@ -530,13 +533,23 @@ describe("profile choices", () => {
       days_per_week: 3,
       place_by_weekday: places({ [other]: "gym" }),
     });
-    const hint = check({
+    const unknownPlace = check({
       plan: withSquat("squat"),
       scaffold: HOME_SCAFFOLD,
       profile: mixed,
     });
-    expect(findingOf(hint, "equipment_missing")?.class).toBe("hint");
-    expect(codes(hint)).not.toContain("equipment_impossible");
+    expect(findingOf(unknownPlace, "equipment_impossible")?.class).toBe("hard");
+    expect(codes(unknownPlace)).not.toContain("equipment_missing");
+    // The same session without weekday: still hard (no lever).
+    const loose = check({
+      plan: edit(withSquat("squat"), squatSession, (s) => ({
+        ...s,
+        weekday: null,
+      })),
+      scaffold: HOME_SCAFFOLD,
+      profile: mixed,
+    });
+    expect(findingOf(loose, "equipment_impossible")?.class).toBe("hard");
     const homeDay = check({
       plan: withSquat("squat"),
       scaffold: HOME_SCAFFOLD,
@@ -614,6 +627,8 @@ describe("protected areas (B14, B14b, E3-10, G-17)", () => {
     const override: Override = {
       code: "protect_area_high_load",
       scope,
+      // B-15: the one position it is given for.
+      value: 1,
       user_wording: "Ich will die Kniebeuge behalten.",
       drawback_de: drawbackOf("protect_area_high_load", scope),
       created_at: "2026-12-01T10:00:00.000Z",
@@ -1197,6 +1212,7 @@ describe("dose per position", () => {
         {
           code: "rir_zero_main_lift",
           scope,
+          value: 1,
           user_wording: "Ich gehe bewusst bis zum Versagen.",
           drawback_de: drawbackOf("rir_zero_main_lift", scope),
           created_at: "2026-12-01T10:00:00.000Z",
@@ -1362,7 +1378,7 @@ describe("OR-65 F4/F5: without a profile and boundaries", () => {
       ...items,
     ]);
 
-  test("F4: without a profile top_backoff_beginner and plyometric_beginner fall away", () => {
+  test("F4, A-14 (W3-09b): the scaffold's level comes first; without profile and scaffold the beginner rules fall away", () => {
     const plan = jumps(editItem(PLAN, isMain, { set_scheme: "top_backoff" }));
     // With the profile at beginner both fire (guards the scenario).
     const beginner = { ...PROFILE, strength_level: "beginner" as const };
@@ -1374,12 +1390,36 @@ describe("OR-65 F4/F5: without a profile and boundaries", () => {
     });
     expect(codes(withProfile)).toContain("top_backoff_beginner");
     expect(codes(withProfile)).toContain("plyometric_beginner");
-    // Without profile: with and without scaffold none of them.
-    for (const scaffold of [SCAFFOLD, beginnerScaffold, null]) {
+    // A-14: the beginner scaffold blocks with profile = null as well.
+    const noProfile = check({
+      plan,
+      scaffold: beginnerScaffold,
+      profile: null,
+    });
+    expect(codes(noProfile)).toContain("top_backoff_beginner");
+    expect(codes(noProfile)).toContain("plyometric_beginner");
+    // An advanced scaffold or no scaffold at all (unknown level): none.
+    for (const scaffold of [SCAFFOLD, null]) {
       const result = check({ plan, scaffold, profile: null });
       expect(codes(result)).not.toContain("top_backoff_beginner");
       expect(codes(result)).not.toContain("plyometric_beginner");
     }
+    // A-14, U-b-37: without a scaffold, `last_training = never` is a beginner
+    // (raw findings: the analysis mode shows only weighted hints).
+    const raw = (profile: PlannerProfile) =>
+      STRENGTH_RULES.flatMap((rule) =>
+        rule.check(deriveRuleInput(plan, null, profile, ctx)),
+      ).map((f) => f.code);
+    expect(
+      raw({
+        ...PROFILE,
+        strength_level: "advanced",
+        strength_last_training: "never",
+      }),
+    ).toContain("top_backoff_beginner");
+    expect(raw({ ...PROFILE, strength_level: "advanced" })).not.toContain(
+      "top_backoff_beginner",
+    );
   });
 
   const withLevel = (level: "beginner" | "advanced" | null) => {
@@ -1565,7 +1605,9 @@ describe("OR-65 F4/F5: without a profile and boundaries", () => {
     expect(medium).not.toContain("protect_area_high_load_unreviewed");
     const high = run("high", true);
     expect(high).toContain("protect_area_high_load");
-    expect(high).not.toContain("protect_area_medium_intensity");
+    // A-10 (W3-09b): RIR 0 at 3 repetitions is below the conditions an
+    // override keeps (R-F72-09), so the intensity hint stands beside it.
+    expect(high).toContain("protect_area_medium_intensity");
     expect(high).not.toContain("protect_area_high_load_unreviewed");
     const unreviewed = run("high", false);
     expect(unreviewed).toContain("protect_area_high_load_unreviewed");

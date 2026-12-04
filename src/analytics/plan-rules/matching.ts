@@ -53,6 +53,31 @@ function sessionKeys(
   return keys;
 }
 
+/**
+ * The main positions of the plan (A-4, R-F29-05, R-F36-06, R-F35-02,
+ * R-F93-08): every position `matches` assigns to a slot with role `main`,
+ * and every position with the stored role `main` (the fallback without a
+ * scaffold, and cautious: a stored main lift stays one). A re-added main
+ * lift (role null, no `slot_id`) that takes the free main slot is one.
+ */
+export function mainItemIds(
+  input: Pick<RuleInput, "plan" | "scaffold" | "matches">,
+): Set<string> {
+  const roleOf = new Map<string, SessionSlot["role"]>(
+    (input.scaffold?.template.sessions ?? []).flatMap((s) =>
+      s.slots.map((slot) => [slot.slot_id, slot.role] as const),
+    ),
+  );
+  const out = new Set<string>();
+  for (const match of input.matches)
+    if (match.slot_id !== null && roleOf.get(match.slot_id) === "main")
+      out.add(match.plan_item_id);
+  for (const session of input.plan.sessions)
+    for (const item of session.items)
+      if (item.role === "main") out.add(item.plan_item_id);
+  return out;
+}
+
 /** One match per plan position, in plan order (sessions, then items). */
 export function matchSlots(
   plan: PlanUnderCheck,
