@@ -29,6 +29,7 @@ import {
 import { countsAsHard } from "../planner/run-classes.js";
 import { priorityOf } from "../planner/template.js";
 import { singleRunCap } from "../planner/template-runs.js";
+import { effectiveRuns } from "./rules-week.js";
 import type { PlanRule, PlanUnderCheck } from "../planner/types.js";
 import {
   boundTemplates,
@@ -144,7 +145,9 @@ const singleRunRule: PlanRule = {
       null;
     const cap = singleRunCap(longest);
     if (cap === null) return out;
-    for (const run of input.plan.runs)
+    // W3-09c2 (OR-71, OR-79): a template run the week shortens to the cap
+    // (`downgraded`) counts with the week's minutes (effectiveRuns).
+    for (const run of effectiveRuns(input))
       if (!run.is_race && run.minutes !== null && run.minutes > cap)
         out.push(
           finding(

@@ -622,6 +622,30 @@ describe("B-04, B-08: random picks for every slot at once", () => {
   });
 });
 
+describe("OR-71 (W3-09c2): single_run_growth counts the week's minutes", () => {
+  test("a shorter longest run of the last 30 days: no single_run_growth on the planner's own runs; a stored run the user lengthened still is", () => {
+    const profile = withRun(
+      { days_per_week: 3 },
+      {
+        ...RUN,
+        runs_per_week: 3,
+        longest_run_4w_min: 40,
+        base_minutes_per_week: 120,
+      },
+    );
+    const base = tryCase("run-15", profile, null, "rebuild")!;
+    const state: PlannerState = {
+      ...standardStateFor(base.scaffold.template, MON),
+      longest_30d_min: 15,
+    };
+    const c: PlanCase = { ...base, state };
+    expect(has(evaluate(c, c.plan), "single_run_growth")).toBe(false);
+    const p = structuredClone(c.plan);
+    p.runs[0]!.minutes = (p.runs[0]!.minutes ?? 0) + 30;
+    expect(has(evaluate(c, p), "single_run_growth")).toBe(true);
+  });
+});
+
 describe("OR-71: a run the single-run cap shortens is downgraded", () => {
   test("longest run of the last 30 days 15 min: every capped run says downgraded", () => {
     const profile = withRun(
