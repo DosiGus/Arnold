@@ -487,6 +487,10 @@ export class PlanAdjustmentService {
           dueId,
           {
             goal: base.goal_key ?? null,
+            scaffold:
+              base.week_scaffold?.kind === "planned"
+                ? base.week_scaffold
+                : null,
             catalog: new Map(
               catalogForPlanner(dataset).map((e) => [e.exercise_id, e]),
             ),
