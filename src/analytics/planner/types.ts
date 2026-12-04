@@ -1125,6 +1125,8 @@ export interface PlanUnderCheck {
       set_scheme: "top_backoff" | null;
       superset_group: number | null;
       exercise_order: number;
+      /** OR-65 W2-09e (g), additive: warm-up sets of the position before its working sets; absent or null = the bound slot's `warmup_sets` (R-F93-08). */
+      warmup_sets?: number | null;
     }>;
   }>;
   runs: Array<{
