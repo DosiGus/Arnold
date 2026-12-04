@@ -93,10 +93,13 @@ import {
   PLAN_RULE_SET,
 } from "../../analytics/plan-rules/evaluate.js";
 import {
+  QUANTITY_CODES,
   drawbackOf,
+  overrideValueOf,
   scopeKey,
   validateOverride,
 } from "../../analytics/plan-rules/overrides.js";
+import { SCOPE_FIELDS } from "../../analytics/plan-rules/codes.js";
 import type {
   CheckContext,
   EvaluationResult,
@@ -119,6 +122,7 @@ import type { BuiltPlan } from "./build-from-picks.js";
 import {
   asStored,
   checkTimezone,
+  draftWeekState,
   planUnderCheck,
   type CheckRules,
 } from "./plan-under-check.js";
@@ -137,10 +141,14 @@ import { mobilityValidationIssues } from "./mobility-validation.js";
 import { localDay } from "../run/views.js";
 import {
   applyEdit,
+  assertWeekdays,
   buildNewPlan,
   deriveDraft,
   finalizeModel,
   loadModel,
+  rebindSessions,
+  settleRunAnchors,
+  unitWeekdays,
   type DraftModel,
   type EditContext,
 } from "./versioning.js";
@@ -161,8 +169,36 @@ export interface CreateFromScaffoldInput {
   name?: string;
   /** Builds and checks only; nothing is written (proposal in the setup). */
   dry_run?: boolean;
-  /** The caller's zone for "today" of the check, as `validate` takes it. */
-  timezone?: string;
+  // No caller zone (B-13, W3-09a): "today" of the check is the dataset's,
+  // the same in every path.
+}
+
+/** A scope with its fields in `SCOPE_FIELDS` order, unset fields left out. */
+function canonicalScope(scope: Finding["scope"]): Finding["scope"] {
+  const out: Record<string, unknown> = {};
+  for (const field of SCOPE_FIELDS)
+    if (scope[field] !== undefined) out[field] = scope[field];
+  // Any field outside the list keeps its place after the known ones.
+  for (const [field, value] of Object.entries(scope))
+    if (!(field in out) && value !== undefined) out[field] = value;
+  return out as Finding["scope"];
+}
+
+/**
+ * OR-78: the `value` of an exception with a quantity, cut back so it covers
+ * no more than the finding's number today (`actual`). "More" follows the
+ * code's direction: up (and a band exceeded above) caps at `actual`, down
+ * (and a band missed below) floors at it. A value that covers less stays.
+ */
+function atMostToday(finding: Finding, actual: number, value: number): number {
+  const quantity = QUANTITY_CODES[finding.code];
+  if (quantity === undefined) return value;
+  let down = quantity.direction === "down";
+  if (quantity.direction === "band") {
+    const band = quantity.band?.(finding.data) ?? null;
+    down = band !== null && actual < band.low;
+  }
+  return down ? Math.max(value, actual) : Math.min(value, actual);
 }
 
 /** A finding as a validation issue (Handbuch 4.6 "Prüfen"). */
@@ -202,20 +238,45 @@ function pickWarnings(built: BuiltPlan): string[] {
     );
   if (built.measure_mismatch_slot_ids.length)
     out.push(
-      `Gewählte Übung wird anders gemessen als der Platz (Sekunden oder Wiederholungen), die Übung gilt: ${list(built.measure_mismatch_slot_ids)}.`,
+      `Gewählte Übung wird anders gemessen als der Platz (Sekunden oder Wiederholungen); es gilt die Messart der Übung, ohne eigenen Zielwert der Übung die des Platzes. Für Wiederholungen rep_min und rep_max in der Auswahl nennen: ${list(built.measure_mismatch_slot_ids)}.`,
     );
   if (built.unfilled_slot_ids.length)
     out.push(`Plätze ohne passende Übung: ${list(built.unfilled_slot_ids)}.`);
   return out;
 }
 
-/** A name not yet taken in this plan: "Lauf", "Lauf 2", "Lauf 3" … */
-function freeName(name: string, taken: Set<string>): string {
-  const key = (value: string) => value.trim().toLowerCase();
-  let candidate = name;
-  for (let n = 2; taken.has(key(candidate)); n++) candidate = `${name} ${n}`;
-  taken.add(key(candidate));
-  return candidate;
+/**
+ * B-01 (W3-09a): the server numbers no names in route v2 ("Drücken 2" is
+ * what `session_names_numbered` blocks). Every unit of the scaffold plan
+ * keeps its name; a name that two units share (compared like the edits do:
+ * case, accents and punctuation aside) refuses the whole plan with the
+ * name in `details`, before anything is written.
+ */
+function assertUniqueNames(built: BuiltPlan): void {
+  const names = [
+    ...built.strength.map((s) => s.session_name),
+    ...built.runs.map((r) => r.session_name),
+    ...built.cardio.map((c) => c.session_name),
+  ];
+  const key = (value: string) =>
+    value
+      .normalize("NFKD")
+      .replace(/\p{M}/gu, "")
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}]/gu, "");
+  const seen = new Map<string, string>();
+  const twice = new Set<string>();
+  for (const name of names) {
+    const k = key(name);
+    if (seen.has(k)) twice.add(seen.get(k)!);
+    else seen.set(k, name);
+  }
+  if (twice.size)
+    throw planError(
+      "VALIDATION_ERROR",
+      `Zwei Einheiten des Wochengerüsts heißen gleich (${[...twice].join(", ")}). Jede Einheit braucht einen eigenen Namen ohne Nummer. Es wurde nichts gespeichert.`,
+      [...twice].map((name) => `DUPLICATE_SESSION_NAME: ${name}`),
+    );
 }
 
 export interface PlanServiceOptions {
@@ -441,8 +502,9 @@ export class TrainingPlanService {
     rules: CheckRules,
   ): EvaluationResult {
     const planned = rules.scaffold?.kind === "planned" ? rules.scaffold : null;
+    let result: EvaluationResult;
     try {
-      return evaluatePlanWith(
+      result = evaluatePlanWith(
         this.options.planRules ?? PLAN_RULE_SET,
         planUnderCheck(version, rules, dataset.exercises),
         rules.scaffold,
@@ -455,6 +517,16 @@ export class TrainingPlanService {
       if (error instanceof PlanError) throw error;
       throw plannerFailed();
     }
+    // B-19 (W3-09a): the scope of a finding in the fixed field order
+    // (`SCOPE_FIELDS`), so writing and reading the same plan give the same
+    // JSON whatever order a rule or a stored exception brought.
+    return {
+      ...result,
+      findings: result.findings.map((finding) => ({
+        ...finding,
+        scope: canonicalScope(finding.scope),
+      })),
+    };
   }
 
   /**
@@ -484,15 +556,15 @@ export class TrainingPlanService {
    * The fifth parameter of `checked` for one version (Handbuch 4.6): scaffold
    * and exceptions from the plan row, `slot_id` from the position rows (in
    * the write path the rows of the model that is not stored yet), the week
-   * of the check from `plannerStateFor` in the dataset's time zone. Route v1
-   * gets null.
+   * of the check from `plannerStateFor` in the dataset's time zone (a
+   * draft: the whole week of its start, `draftWeekState`). Route v1 gets
+   * null.
    */
   private rulesFor(
     dataset: ArnoldDataset,
     plan: ArnoldPlanVersion,
     items: readonly ArnoldPlanItem[],
     profile: PlannerProfile | null,
-    timezone?: string,
   ): CheckRules | null {
     if (this.planner !== "v2") return null;
     // Stored key order in both paths: the write path checks the model before
@@ -508,10 +580,12 @@ export class TrainingPlanService {
         slot_ids.set(item.plan_item_id, item.slot_id);
     let week_state: CheckContext["week_state"] = null;
     if (scaffold?.kind === "planned") {
-      const zone = checkTimezone(dataset, timezone);
+      // B-13: one zone from the dataset in every path (write, read,
+      // validate, activate); a zone the caller states does not count.
+      const zone = checkTimezone(dataset);
       const now = new Date(this.now());
       try {
-        week_state = plannerStateFor({
+        const state = plannerStateFor({
           template: scaffold.template,
           profile: scaffold.profile,
           dataset,
@@ -522,6 +596,13 @@ export class TrainingPlanService {
             zone,
           ),
         });
+        // B-12: a draft (also the one being activated) is checked against
+        // the whole week of its start, never the rest of it from today; an
+        // active version keeps the current week.
+        week_state =
+          plan.status === "draft"
+            ? draftWeekState(state, scaffold.profile)
+            : state;
       } catch {
         throw plannerFailed();
       }
@@ -544,11 +625,10 @@ export class TrainingPlanService {
     dataset: ArnoldDataset,
     plan: ArnoldPlanVersion,
     context: unknown,
-    timezone?: string,
   ): Promise<CheckRules | null> {
     if (this.planner !== "v2") return null;
     const profile = await this.checkProfile(context);
-    return this.rulesFor(dataset, plan, dataset.planItems, profile, timezone);
+    return this.rulesFor(dataset, plan, dataset.planItems, profile);
   }
 
   private newId(): string {
@@ -697,8 +777,9 @@ export class TrainingPlanService {
       projectVersion(dataset, plan),
       dataset,
       result,
+      // Route v1 only (run hints); route v2 takes the dataset's zone (B-13).
       input.timezone,
-      await this.storedRules(dataset, plan, actorContext, input.timezone),
+      await this.storedRules(dataset, plan, actorContext),
     );
   }
 
@@ -948,12 +1029,28 @@ export class TrainingPlanService {
           error: null,
         });
       }
-      const { dry_run: _dry, ...stored } = input;
       const outcome = await commitWrite<PlanWriteResult>({
         trackerId: this.options.trackerId,
         store: this.options.store,
         requestId,
-        fingerprint: fingerprint({ operation: "create_from_scaffold", stored }),
+        // B-17 (W3-09a): the request is the profile (inputs_hash and the
+        // planner's versions), the plan its picks make, the exceptions and
+        // the name; not the scaffold object, which carries its build time
+        // and the week it was built in. A scaffold rebuilt from the same
+        // profile for a repeated request_id replays the stored receipt.
+        fingerprint: fingerprint({
+          operation: "create_from_scaffold",
+          inputs_hash: scaffold.inputs_hash,
+          versions: [
+            scaffold.planner_version,
+            scaffold.rules_version,
+            scaffold.session_time_version,
+          ],
+          built: input.built,
+          overrides: input.overrides,
+          origin: input.origin,
+          name: input.name ?? null,
+        }),
         actorSubject: actor.subject,
         clock: this.options.clock ?? (() => new Date()),
         build: (dataset, now) =>
@@ -1003,11 +1100,18 @@ export class TrainingPlanService {
     const { built } = input;
     const warnings: string[] = [];
     const ctx: EditContext = { dataset, now, id: () => this.newId() };
-    const taken = new Set<string>();
+    // B-01: names as built, each once; no numbering.
+    assertUniqueNames(built);
+    // A-1: every unit of the scaffold plan has its weekday (the planner
+    // places every unit; a gap is a broken scaffold, not a choice).
+    const dayless = [...built.strength, ...built.runs, ...built.cardio].filter(
+      (unit) => unit.preferred_weekday === null,
+    );
+    if (dayless.length) throw plannerFailed();
 
     // Strength sessions through the one builder of new plans.
     const strength = built.strength.map((s) => ({
-      session_name: freeName(s.session_name, taken),
+      session_name: s.session_name,
       preferred_weekday: s.preferred_weekday,
       cardio_finisher_min: s.cardio_finisher_min,
       exercises: s.exercises.map(({ slot_id: _slot, ...e }) => e),
@@ -1047,7 +1151,7 @@ export class TrainingPlanService {
         model,
         {
           type: "add_run_session",
-          session_name: freeName(run.session_name, taken),
+          session_name: run.session_name,
           run_type: run.run_type,
           preferred_weekday: run.preferred_weekday,
           template: { level: 0, minutes: run.minutes_range },
@@ -1084,7 +1188,7 @@ export class TrainingPlanService {
         plan_version_id: model.plan.plan_version_id,
         session_id: sessionId,
         session_order: i + 1,
-        session_name: freeName(c.session_name, taken),
+        session_name: c.session_name,
         ...(c.preferred_weekday === null
           ? {}
           : { preferred_weekday: c.preferred_weekday }),
@@ -1128,7 +1232,12 @@ export class TrainingPlanService {
       ...Object.values(runIds),
       ...Object.values(cardioIds),
     ]);
-    const runLike = new Set(Object.values(runIds));
+    // B-16 (OR-76): spacing findings name a hard cardio session in
+    // `run_session_id` too.
+    const runLike = new Set([
+      ...Object.values(runIds),
+      ...Object.values(cardioIds),
+    ]);
     const overrides: Override[] = [];
     for (const raw of input.overrides) {
       const scope = {
@@ -1157,7 +1266,7 @@ export class TrainingPlanService {
       )
         throw planError(
           "OVERRIDE_NOT_ALLOWED",
-          "Diesen Lauf gibt es im Plan nicht. Nenne einen Lauf des Gerüsts.",
+          "Diesen Lauf gibt es im Plan nicht. Nenne einen Lauf oder eine Cardio-Einheit des Gerüsts.",
         );
       overrides.push({
         code: raw.code,
@@ -1176,19 +1285,23 @@ export class TrainingPlanService {
     };
 
     const changes = finalizeModel(model, now);
+    // B-14 (OR-76): an exception with a quantity takes the number of its
+    // finding when the caller names none; finalizeModel puts the version's
+    // own row first.
+    if (this.fillOverrideValues(dataset, model, scaffold.profile))
+      changes[0] = { table: "plans", before: null, after: model.plan };
     const candidate = this.candidateDataset(dataset, model);
     const projected = projectVersion(candidate, model.plan);
     const validation = this.checked(
       projected,
       candidate,
       undefined,
-      input.timezone,
+      undefined,
       this.rulesFor(
         candidate,
         model.plan,
         [...model.items.values()].map((state) => state.current),
         scaffold.profile,
-        input.timezone,
       ),
     );
     this.assertStorable(validation);
@@ -1348,7 +1461,15 @@ export class TrainingPlanService {
       this.assertRevision(plan, parsed.expected_row_revision);
       changeSource = projectVersion(dataset, plan);
       model = loadModel(dataset, plan);
+      const weekdaysBefore = unitWeekdays(model);
       for (const edit of parsed.edits) applyEdit(model, edit, ctx);
+      // Route v2, after the whole batch: a run after strength keeps a
+      // strength session to follow (B-10), with a planned scaffold a new
+      // session takes over the place of a gone one (A-5), and every unit the
+      // batch added or moved has a weekday (A-1).
+      settleRunAnchors(model, ctx);
+      rebindSessions(model, ctx);
+      assertWeekdays(model, ctx, weekdaysBefore);
       basedOn = null;
     }
 
@@ -1371,9 +1492,13 @@ export class TrainingPlanService {
     // An exception set in this batch is kept only where an open finding
     // takes it (Handbuch 4.14): otherwise it is not stored, with the hint
     // `override_unused`. Code only in the hint, never the user's words.
+    // An exception with a quantity first takes the number of its finding as
+    // `value`, or keeps a smaller one (B-14, OR-78), so the check below sees
+    // what will be stored.
+    const filled = this.fillOverrideValues(dataset, model, profile);
     const unusedCodes = this.dropUnusedOverrides(dataset, model, profile);
     // finalizeModel puts the version's own row first.
-    if (unusedCodes.length)
+    if (unusedCodes.length || filled)
       changes[0] = {
         table: "plans",
         before: model.planOriginal,
@@ -1425,6 +1550,66 @@ export class TrainingPlanService {
         ...this.auditFor(operation, input, model, planChanges, actor, now),
       ],
     };
+  }
+
+  /**
+   * B-14 (W3-09a2, OR-76, OR-78): an exception this batch set for a code
+   * with a quantity (`QUANTITY_CODES`) covers today's deviation at most.
+   * Without `value` it takes the number of its finding (same code and
+   * scope); a stated `value` beyond that number (1e9 would cover
+   * everything) is cut back to it, one that covers less stays. Without such
+   * a finding nothing changes (the exception stays unused or is refused as
+   * before). Returns whether the model changed. Route v2 only (rulesFor is
+   * null otherwise).
+   */
+  private fillOverrideValues(
+    dataset: ArnoldDataset,
+    model: DraftModel,
+    profile: PlannerProfile | null,
+  ): boolean {
+    const keyOf = (o: Override) => `${o.code}|${scopeKey(o.scope)}`;
+    const kept = new Set((model.planOriginal?.overrides ?? []).map(keyOf));
+    const overrides = model.plan.overrides ?? [];
+    const pending = overrides.filter(
+      (o) => QUANTITY_CODES[o.code] !== undefined && !kept.has(keyOf(o)),
+    );
+    if (!pending.length) return false;
+    const rules = this.rulesFor(
+      dataset,
+      model.plan,
+      [...model.items.values()].map((state) => state.current),
+      profile,
+    );
+    if (rules === null) return false;
+    const findings = this.evaluate(
+      this.projectModel(dataset, model),
+      dataset,
+      rules,
+    ).findings;
+    let changed = false;
+    const next = overrides.map((o) => {
+      if (!pending.includes(o)) return o;
+      const finding = findings.find(
+        (f) =>
+          f.code === o.code &&
+          f.class === "overridable" &&
+          f.status !== "overridden" &&
+          scopeKey(f.scope) === scopeKey(o.scope),
+      );
+      const actual = finding === undefined ? null : overrideValueOf(finding);
+      if (finding === undefined || actual === null) return o;
+      const value =
+        o.value === undefined ? actual : atMostToday(finding, actual, o.value);
+      if (value === o.value) return o;
+      changed = true;
+      return { ...o, value };
+    });
+    if (changed)
+      model.plan = ArnoldPlanVersionSchema.parse({
+        ...model.plan,
+        overrides: next,
+      });
+    return changed;
   }
 
   /**
