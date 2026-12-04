@@ -19,6 +19,8 @@ import {
   mobilityDayInputsOf,
   type DatasetWithMobility,
 } from "./mobility/day.js";
+import { weekLoadExtrasOf } from "../analytics/planner/week-load.js";
+import type { DatasetWithWeekLoadExtras } from "./workout/recap.js";
 import { trainingView } from "./plan/adjustment-rules.js";
 import { homeRunsOf, type DatasetWithHomeRuns } from "./run/home-days.js";
 import { scoreRunsOf, type ScoreHealthInput } from "../analytics/scores.js";
@@ -218,14 +220,27 @@ export function storeSource(
         parsed.data.mobilityProfiles?.length ||
         parsed.data.planMobilitySessions?.length ||
         parsed.data.mobilityResults?.length;
-      const dataset: DatasetWithRunDays & DatasetWithMobility = mobilityData
-        ? {
-            ...withRuns,
-            mobilityDay: mobilityDayInputsOf(
-              trainingView(parsed.data, new Date()),
-            ),
-          }
-        : withRuns;
+      const withMobility: DatasetWithRunDays & DatasetWithMobility =
+        mobilityData
+          ? {
+              ...withRuns,
+              mobilityDay: mobilityDayInputsOf(
+                trainingView(parsed.data, new Date()),
+              ),
+            }
+          : withRuns;
+      // W6-03b: the week load also counts own cardio, the recorded run effort
+      // and done mobility, which the strength view leaves out. Carried only
+      // where there is something (anything else stays byte-identical).
+      const extras = weekLoadExtrasOf(parsed.data);
+      const dataset: DatasetWithRunDays &
+        DatasetWithMobility &
+        DatasetWithWeekLoadExtras =
+        extras.cardio.length ||
+        extras.mobility_dates.length ||
+        extras.run_rpe.some((r) => r.rpe !== null)
+          ? { ...withMobility, weekLoadExtras: extras }
+          : withMobility;
       return {
         // Dashboard, analytics and workout lists read strength training
         // only; runs and planned workouts are left out (RUN-003).

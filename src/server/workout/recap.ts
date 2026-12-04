@@ -19,6 +19,8 @@ import {
   doneStrengthMinutes,
   plannedRpeOf,
   weekLoad,
+  weekLoadExtrasOf,
+  type WeekLoadExtras,
 } from "../../analytics/planner/week-load.js";
 import type { SessionLoadInput } from "../../analytics/planner/types.js";
 import { isStrengthWorkout } from "../../shared/arnold-schema-v1.js";
@@ -26,6 +28,11 @@ import type { WeekLoadView } from "../../shared/recap-contract.js";
 import type { ArnoldDataSource } from "../arnold-source.js";
 import type { PlannerRoute } from "../planner-config.js";
 import { restHintFor } from "./rest-review.js";
+
+/** A dataset that may carry the week-load extras (W6-03b). */
+export type DatasetWithWeekLoadExtras = Readonly<{
+  weekLoadExtras?: WeekLoadExtras;
+}>;
 
 type RecapDataset = ArnoldDataset & Pick<DatasetWithRunDays, "runRecapInputs">;
 import type { ArnoldRecap } from "../../shared/recap-contract.js";
@@ -142,14 +149,17 @@ function scaffoldOf(dataset: ArnoldDataset) {
 
 /**
  * Load of the calendar week of `referenceDate` against the reference from the
- * plan's scaffold (F82). Only the units the strength view carries count:
- * completed strength trainings and runs (planned RPE by run type, because the
- * run RPE is not carried); own cardio is not yet. Absent without a reference
+ * plan's scaffold (F82). Completed strength trainings, runs (recorded RPE,
+ * else planned by run type), own cardio (session RPE, else planned by
+ * intensity, AB-60) and mobility (0 AU). The extras travel with the dataset
+ * (`weekLoadExtras`) or are read from a raw one. Absent without a reference
  * or without a known load. Pure; the hint stands as long as the week does
  * (4.10 Nr. 7).
  */
 export function weekLoadFor(
-  dataset: ArnoldDataset & Pick<DatasetWithRunDays, "runScoreInputs">,
+  dataset: ArnoldDataset &
+    Pick<DatasetWithRunDays, "runScoreInputs"> &
+    DatasetWithWeekLoadExtras,
   referenceDate: string,
 ): WeekLoadView | undefined {
   const scaffold = scaffoldOf(dataset);
@@ -195,6 +205,8 @@ export function weekLoadFor(
       planned_rpe: plannedRpeOf("strength", {}),
     });
   }
+  const extras = dataset.weekLoadExtras ?? weekLoadExtrasOf(dataset);
+  const runRpe = new Map(extras.run_rpe.map((r) => [r.workout_id, r.rpe]));
   for (const run of dataset.runScoreInputs ?? []) {
     if (!inRange(run.date)) continue;
     sessions.push({
@@ -204,9 +216,39 @@ export function weekLoadFor(
       minutes: run.duration_s === null ? null : run.duration_s / 60,
       minutes_source: run.duration_s === null ? null : "duration",
       session_rpe: null,
-      run_rpe: null,
+      run_rpe: runRpe.get(run.workout_id) ?? null,
       median_rir: null,
       planned_rpe: plannedRpeOf("run", { run_type: run.run_type }),
+    });
+  }
+  for (const c of extras.cardio) {
+    if (!inRange(c.date_local)) continue;
+    sessions.push({
+      date_local: c.date_local,
+      kind: "cardio",
+      status: "done",
+      minutes: c.minutes,
+      minutes_source: c.minutes === null ? null : "duration",
+      session_rpe: c.session_rpe,
+      run_rpe: null,
+      median_rir: null,
+      planned_rpe: plannedRpeOf("cardio", {
+        intensity: c.intensity ?? undefined,
+      }),
+    });
+  }
+  for (const date of extras.mobility_dates) {
+    if (!inRange(date)) continue;
+    sessions.push({
+      date_local: date,
+      kind: "mobility",
+      status: "done",
+      minutes: null,
+      minutes_source: null,
+      session_rpe: null,
+      run_rpe: null,
+      median_rir: null,
+      planned_rpe: null,
     });
   }
   const previous_weeks_au = Array.from({ length: PREVIOUS_WEEKS }, (_, i) =>
@@ -235,7 +277,9 @@ export function weekLoadFor(
  * view unchanged.
  */
 export async function withReview<T extends ArnoldDashboardView>(
-  dataset: ArnoldDataset & Pick<DatasetWithRunDays, "runScoreInputs">,
+  dataset: ArnoldDataset &
+    Pick<DatasetWithRunDays, "runScoreInputs"> &
+    DatasetWithWeekLoadExtras,
   view: T,
   referenceDate: string,
   source: Pick<ArnoldDataSource, "watchRecordings"> | undefined,
