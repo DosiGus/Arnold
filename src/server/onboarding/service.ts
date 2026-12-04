@@ -2182,6 +2182,7 @@ export class OnboardingService {
       overrides: input.overrides ?? [],
       origin: input.origin === "manual" ? "manual" : "ai_proposal",
       name: input.name,
+      ...(input.explanation ? { explanation: input.explanation } : {}),
     } as const;
 
     // Checked before anything is stored (dry run): nothing to undo.
