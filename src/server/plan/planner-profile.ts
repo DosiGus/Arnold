@@ -14,7 +14,6 @@
  */
 import {
   BODY_AREAS,
-  BUILD_WEEKS,
   REENTRY,
 } from "../../analytics/planner/constants.js";
 import type {
@@ -261,8 +260,10 @@ export function plannerProfileFor(
     t.primary_goal ??
     (isGoal(raw.active_plan?.goal_key) ? raw.active_plan.goal_key : null);
   const environment = t.environment ?? environmentOfPlaces(t.places ?? []);
+  // Festlegungen zu 4.3 Nr. 3 (OR-59 Nr. 5): `missing` names only the four
+  // required answers. Without a chosen path there is no profile either; then
+  // `missing` may be empty (the setup has not decided how to plan yet).
   const missing: string[] = [];
-  if (setup.path === null) missing.push("path");
   if (primary === null) missing.push("training.primary_goal");
   if (days === null) missing.push("training.days_per_week");
   if (t.session_minutes === null) missing.push("training.session_minutes");
@@ -358,7 +359,10 @@ const STARTER = new Map(STARTER_EXERCISES.map((e) => [e.exercise_id, e]));
  */
 function needsOf(exercise: ArnoldExercise): string[] {
   const text = exercise.equipment.toLowerCase();
-  if (/körpergewicht|bodyweight|ohne/.test(text)) return [];
+  // OR-59 Nr. 4: only "ohne Geräte"/"ohne Ausrüstung" means no equipment;
+  // a bare "ohne" ("Kurzhantel ohne Bank") does not.
+  if (/körpergewicht|bodyweight|ohne (geräte?|ausrüstung)\b/.test(text))
+    return [];
   const found = EQUIPMENT.filter(
     (key) =>
       text.includes(key.replace(/_/g, " ")) ||
@@ -415,8 +419,6 @@ const mondayNo = (n: number) => n - ((((n + 3) % 7) + 7) % 7);
 /** Calendar days between two local dates (b − a). */
 const daysBetween = (a: string, b: string) => dayNo(b) - dayNo(a);
 
-/** 3:1 counter of the run weeks (AB-26): build weeks plus one easier week. */
-const RUN_CYCLE_WEEKS = BUILD_WEEKS + 1;
 /** The window the state field `longest_30d_min` names. */
 const LONGEST_WINDOW_DAYS = 30;
 
@@ -472,13 +474,8 @@ export function plannerStateFor(input: PlannerStateInput): PlannerState {
 
   const race = profile.run?.race_date ?? null;
   const raceIn = race === null ? null : daysBetween(today, race);
-  const planWeeks = Math.max(
-    0,
-    Math.floor((weekStart - mondayNo(dayNo(plan_start_local))) / 7),
-  );
   const strengthGap =
     lastStrength === null ? null : daysBetween(lastStrength, today);
-  const running = profile.modules.running && input.template.runs.length > 0;
   return {
     week_start_local: dateOf(weekStart),
     today_local: today,
@@ -507,16 +504,20 @@ export function plannerStateFor(input: PlannerStateInput): PlannerState {
     run_gap_days: lastRun === null ? null : daysBetween(lastRun, today),
     // G-8: without a known block start planWeek takes the plan start.
     run_block_start_date: null,
-    run_build_week: running ? (planWeeks % RUN_CYCLE_WEEKS) + 1 : null,
+    // OR-59 Nr. 3: no record of the block start, so the 3:1 counter is
+    // unknown (null); planWeek takes null as unknown, never as week 1.
+    run_build_week: null,
     weeks_since_lighter_week: null,
     days_since_lighter_week: null,
-    // U-a-38: calendar weeks of the version; anew after a strength break
-    // over 28 days.
+    // U-a-38: the block starts anew after a strength break over 28 days
+    // (then this is week 1). Otherwise there is no record of the first leg
+    // day, so the week stays unknown (null, OR-59 Nr. 3).
     leg_block_week:
-      profile.modules.strength && input.template.sessions.length > 0
-        ? strengthGap !== null && strengthGap > REENTRY.restart_over_days
-          ? 1
-          : planWeeks + 1
+      profile.modules.strength &&
+      input.template.sessions.length > 0 &&
+      strengthGap !== null &&
+      strengthGap > REENTRY.restart_over_days
+        ? 1
         : null,
     plyo_block_week: null,
     lighter_week: null,

@@ -123,8 +123,8 @@ describe("plannerProfileFor (pure translation)", () => {
     );
     expect(none.ok).toBe(false);
     if (!none.ok)
+      // OR-59 Nr. 5: only the four required answers, never `path`.
       expect(none.missing).toEqual([
-        "path",
         "training.primary_goal",
         "training.environment",
       ]);
@@ -352,6 +352,32 @@ describe("catalogForPlanner", () => {
     expect(sled.kind).toBeNull();
     expect(sled.muscle_group).toBe("legs");
   });
+
+  it("reads no equipment only from 'ohne Geräte'/'ohne Ausrüstung', not from a bare 'ohne' (OR-59 Nr. 4)", () => {
+    const dataset = planFixtureDataset("empty");
+    const own = (id: string, equipment: string) => ({
+      ...dataset.exercises[0]!,
+      exercise_id: id,
+      equipment,
+      kind: undefined,
+      mechanic: undefined,
+      level: undefined,
+      primary_muscles: ["quads" as const],
+      secondary_muscles: undefined,
+    });
+    const byId = new Map(
+      catalogForPlanner({
+        exercises: [
+          own("own-free", "ohne Geräte"),
+          own("own-free2", "Ohne Ausrüstung"),
+          own("own-bench", "Schlitten ohne Gurt"),
+        ],
+      }).map((e) => [e.exercise_id, e]),
+    );
+    expect(byId.get("own-free")!.needs).toEqual([]);
+    expect(byId.get("own-free2")!.needs).toEqual([]);
+    expect(byId.get("own-bench")!.needs).toEqual(["unknown_equipment"]);
+  });
 });
 
 describe("plannerStateFor", () => {
@@ -482,8 +508,37 @@ describe("plannerStateFor", () => {
       last_week_run_minutes: null,
       days_to_race: null,
       lighter_week: null,
-      run_build_week: 1,
+      // OR-59 Nr. 3: no record of the block start → unknown, not week 1.
+      run_build_week: null,
+      leg_block_week: null,
     });
+  });
+
+  it("starts the leg block anew (week 1) only after a strength break over 28 days", () => {
+    const history = {
+      ...dataset,
+      workouts: [
+        {
+          ...(planFixtureDataset().workouts.find(
+            (w) => w.status === "completed",
+          ) as (typeof dataset.workouts)[number]),
+          workout_id: "w-old",
+          workout_date_local: "2026-10-01",
+          status: "completed" as const,
+        },
+      ],
+    };
+    const state = plannerStateFor({
+      template,
+      profile,
+      dataset: history,
+      timezone: "Europe/Berlin",
+      now: new Date("2026-12-09T10:00:00Z"),
+      plan_start_local: "2026-12-07",
+    });
+    expect(state.strength_gap_days).toBeGreaterThan(28);
+    expect(state.leg_block_week).toBe(1);
+    expect(state.run_build_week).toBeNull();
   });
 });
 
