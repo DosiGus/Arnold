@@ -272,6 +272,14 @@ describe("old data still parses (additions only)", () => {
     ).toBe(true);
   });
 
+  it("keeps the week of planner v2 optional next to the mobility fields (W4-02)", () => {
+    const { week_plan, planner_route, mobility_catalog } =
+      OnboardingBriefSchema.shape;
+    expect(week_plan.safeParse(undefined).success).toBe(true);
+    expect(planner_route.safeParse(undefined).success).toBe(true);
+    expect(mobility_catalog.safeParse(undefined).success).toBe(true);
+  });
+
   it("parses a plan version without mobility_sessions", () => {
     const shape = TrainingPlanVersionSchema.shape.mobility_sessions;
     expect(shape.safeParse(undefined).success).toBe(true);
