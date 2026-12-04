@@ -220,6 +220,7 @@ export const PlannerNoticeCodeSchema = z.enum([
   "strength_days_wish_raised",
   "ramp_below_range",
   "group_frequency_unreachable",
+  "preferred_exercise_not_placed",
 ]);
 export const PlanRuleCodeSchema = z.enum(PLAN_RULE_CODES);
 export const OverrideErrorCodeSchema = z.enum([

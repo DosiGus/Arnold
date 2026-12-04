@@ -18,7 +18,10 @@ import {
   TIME_OVERRIDABLE_ABOVE,
   WEEKLY_SETS_HARD_CAP_NO_WISH,
 } from "../src/analytics/planner/constants";
-import { distinctSessionNames } from "../src/analytics/planner/template-slots";
+import {
+  distinctSessionNames,
+  structuralFrequencyGaps,
+} from "../src/analytics/planner/template-slots";
 import type {
   PlannerProfile,
   PlannerState,
@@ -46,6 +49,7 @@ import {
   withRun,
 } from "./analytics-week-planner-fixtures";
 import {
+  beginnerOf,
   modeOf,
   randomProfileOf,
   tryCase,
@@ -431,6 +435,147 @@ describe("B-08: the candidate lists keep the plan inside its check", () => {
         }),
       );
     }
+  });
+});
+
+describe("W3-09c2 (OR-79): structural frequency only, wishes said, supersets stored", () => {
+  test("a group the 20-set cap would take below two sessions is no notice; one below two before the cap is", () => {
+    const groups = ["back", "chest", "legs_back"] as const;
+    const before = new Map<(typeof groups)[number], number>([
+      ["back", 2],
+      ["chest", 3],
+      ["legs_back", 1],
+    ]);
+    const after = new Map<(typeof groups)[number], number>([
+      ["back", 1],
+      ["chest", 3],
+      ["legs_back", 1],
+    ]);
+    expect(structuralFrequencyGaps(groups, before, after, 2)).toEqual([
+      { group: "legs_back", sessions: 1 },
+    ]);
+  });
+
+  test("beginners with full equipment over 300 profiles: the cap never takes a group below two (no notice where the week had two)", () => {
+    const gym = [
+      "barbell",
+      "dumbbells",
+      "bench",
+      "rack",
+      "cable",
+      "machine",
+      "pull_up_bar",
+    ];
+    for (let i = 0; i < 300; i++) {
+      const base = beginnerOf(randomProfileOf("free", i));
+      const c = tryCase(
+        `b-${i}`,
+        { ...base, environment: "gym", equipment: gym, session_minutes: 90 },
+        null,
+        modeOf(i),
+      );
+      if (c === null) continue;
+      const noted = new Set(
+        c.scaffold.template.notices
+          .filter((n) => n.code === "group_frequency_unreachable")
+          .map((n) => String(n.data.group)),
+      );
+      for (const f of evaluate(c, c.plan).findings)
+        if (f.code === "beginner_group_frequency_low")
+          expect(
+            noted.has(String(f.scope.muscle_group)),
+            `${c.id} ${String(f.scope.muscle_group)}`,
+          ).toBe(true);
+      // Every note names a group the week really trains less than twice.
+      for (const g of noted)
+        expect(
+          evaluate(c, c.plan).findings.some(
+            (f) =>
+              f.code === "beginner_group_frequency_low" &&
+              f.scope.muscle_group === g,
+          ),
+          `${c.id} ${g}`,
+        ).toBe(true);
+    }
+  });
+
+  test("a wish no slot holds is said: placed or preferred_exercise_not_placed (150 profiles × 3 wishes)", () => {
+    let placed = 0;
+    let said = 0;
+    for (const wish of ["pull-up", "dumbbell-row", "hip-thrust"])
+      for (const c of casesOf(150, () => ({
+        preferred_exercise_ids: [wish],
+      }))) {
+        const reps = c.scaffold.template.sessions.flatMap((s) =>
+          s.slots.map((x) => x.representative_id),
+        );
+        const note = c.scaffold.template.notices.find(
+          (n) =>
+            n.code === "preferred_exercise_not_placed" &&
+            n.data.exercise_id === wish,
+        );
+        if (reps.includes(wish)) {
+          placed += 1;
+          expect(note, `${c.id} ${wish}`).toBeUndefined();
+        } else {
+          said += 1;
+          expect(note, `${c.id} ${wish}`).toBeDefined();
+          expect(["weekly_pattern", "no_fitting_slot"]).toContain(
+            note!.data.reason,
+          );
+        }
+      }
+    expect(placed).toBeGreaterThan(0);
+    expect(said).toBeGreaterThan(0);
+  });
+
+  test("after adjacentSupersets: stored positions keep the pairs (neighbouring exercise_order, one superset_group)", () => {
+    const catalog = catalogForPlanner(
+      newTrackerDataset("w309c2-fixture-tracker"),
+    );
+    let pairs = 0;
+    for (let i = 0; i < 300; i++) {
+      let built;
+      try {
+        built = buildStoredScaffold({
+          profile: { ...randomProfileOf("free", i), session_minutes: 25 },
+          mode: modeOf(i),
+          catalog,
+          plan_start_local: "2026-12-07",
+          now: new Date("2026-12-07T09:00:00Z"),
+        });
+      } catch {
+        continue;
+      }
+      if (built.status !== "ok") continue;
+      const plan = buildPlanFromPicks(built.scaffold, [], catalog);
+      for (const session of built.scaffold.template.sessions) {
+        const stored = plan.strength.find(
+          (s) => s.session_key === session.session_key,
+        );
+        if (stored === undefined) continue;
+        // Slot order and stored order agree.
+        const order = stored.exercises.map((e) => e.slot_id);
+        expect(order, `free-${i} ${session.session_key}`).toEqual(
+          session.slots
+            .map((x) => x.slot_id)
+            .filter((id) => order.includes(id)),
+        );
+        for (const [a, b] of session.superset_pairs) {
+          const ea = stored.exercises.find((e) => e.slot_id === a);
+          const eb = stored.exercises.find((e) => e.slot_id === b);
+          if (ea === undefined || eb === undefined) continue;
+          pairs += 1;
+          expect(
+            Math.abs(ea.exercise_order - eb.exercise_order),
+            `free-${i} ${a}/${b}`,
+          ).toBe(1);
+          expect(ea.superset_group, `free-${i} ${a}`).toBeDefined();
+          expect(ea.superset_group).toBe(eb.superset_group);
+        }
+      }
+    }
+    expect(pairs).toBeGreaterThan(20);
   });
 });
 

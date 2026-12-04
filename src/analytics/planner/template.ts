@@ -76,6 +76,7 @@ import {
   adjacentSupersets,
   distinctSessionNames,
   guardedCandidates,
+  structuralFrequencyGaps,
   mobilitySlots,
   pickTemplate,
   sessionSlots,
@@ -2592,6 +2593,26 @@ export function planTemplate(
     }
     if (lowered) final = buildSessions(restoredSets, keep, prefer);
   }
+  // Sessions per group of a pass (full credit, sets > 0, no add-on unit):
+  // R-F70-04 as the check counts it.
+  const frequencyIn = (pass: SessionPass): Map<VolumeGroup, number> => {
+    const out = new Map<VolumeGroup, number>();
+    for (const session of pass.sessions) {
+      if (session.supplementary) continue;
+      const reps = pass.results.get(session.session_key)!.representatives;
+      const trained = new Set<VolumeGroup>();
+      for (const slot of session.slots) {
+        const id = reps[slot.slot_id];
+        if (id === undefined || slot.sets_target <= 0) continue;
+        for (const [g, credit] of Object.entries(creditOf(id)))
+          if ((credit ?? 0) >= 1 - 1e-9) trained.add(g as VolumeGroup);
+      }
+      for (const g of trained) out.set(g, (out.get(g) ?? 0) + 1);
+    }
+    return out;
+  };
+  const beforeCap = final;
+  const frequencyBeforeCap = frequencyIn(final);
   // B-06 (W3-09c, R-F80-11, U-b-8): after every restore no group stays
   // above 20 weekly sets: a group with a week target counted with its
   // fractional credits (its band ends at 20), a group without one (arms,
@@ -2702,6 +2723,21 @@ export function planTemplate(
     restoredSets[out.slot.slot_id] = 0;
     final = buildSessions(restoredSets, keep, prefer);
   }
+  // W3-09c2 (OR-79): the cap never costs a beginner's group its second
+  // session (the removal above already keeps it); should a rebuild still
+  // lose it, the pass before the cap stays (the frequency is the planner's
+  // to keep, never a notice).
+  if ((strengthLevel ?? "beginner") === "beginner" && fullCount >= 3) {
+    const now = frequencyIn(final);
+    if (
+      (Object.keys(volume.weekly_sets) as VolumeGroup[]).some(
+        (g) =>
+          (now.get(g) ?? 0) <
+          Math.min(BEGINNER_GROUP_FREQUENCY, frequencyBeforeCap.get(g) ?? 0),
+      )
+    )
+      final = beforeCap;
+  }
   // OR-53 Nr. 2 (W2-09b), OR-65 W2-09e (b): a weekly pattern counts only
   // where a slot of the final pass really carries it (representative with
   // repetitions and sets; holds do not count, E3 1.1). Otherwise it is
@@ -2723,39 +2759,69 @@ export function planTemplate(
         code: "pattern_week_uncovered",
         data: { patterns: need.join(",") },
       });
-  // W3-09c (R-F70-04, OR-73): where a beginner's main group stays below two
-  // sessions after every restore (no candidate with the equipment, light
-  // days with one leg slot for two leg chains, the block limit of short
-  // sessions), the week says so with the planner's frequency, like
-  // `focus_margin_unreachable` (OR-69): the check takes it as the planner's
-  // level, a plan below it (the user cut) stays a finding.
-  if ((strengthLevel ?? "beginner") === "beginner" && fullCount >= 3) {
-    const frequency = new Map<VolumeGroup, number>();
+  // W3-09c2 (OR-79, R-F31): a wish no slot of the week holds is said. A
+  // wish of the fallback plane never takes the slot of a weekly pattern
+  // (B-04); accessories take a wish first (R-F26-04), so it moves there
+  // where one fits. `weekly_pattern`: a main or secondary slot had it as
+  // its fallback; `no_fitting_slot`: no slot of the week takes it.
+  {
+    const placed = new Set<string>();
     for (const session of final.sessions) {
-      if (session.supplementary) continue;
       const reps = final.results.get(session.session_key)!.representatives;
-      const trained = new Set<VolumeGroup>();
       for (const slot of session.slots) {
         const id = reps[slot.slot_id];
-        if (id === undefined || slot.sets_target <= 0) continue;
-        for (const [g, credit] of Object.entries(creditOf(id)))
-          if ((credit ?? 0) >= 1 - 1e-9) trained.add(g as VolumeGroup);
+        if (id !== undefined && slot.sets_target > 0) placed.add(id);
       }
-      for (const g of trained) frequency.set(g, (frequency.get(g) ?? 0) + 1);
     }
-    for (const group of Object.keys(volume.weekly_sets) as VolumeGroup[]) {
-      const sessionsOf = frequency.get(group) ?? 0;
-      if (sessionsOf < BEGINNER_GROUP_FREQUENCY)
-        notices.push({
-          code: "group_frequency_unreachable",
-          data: {
-            group,
-            sessions: sessionsOf,
-            required: BEGINNER_GROUP_FREQUENCY,
-          },
-        });
+    for (const id of [...new Set(profile.preferred_exercise_ids)].sort()) {
+      const exercise = byId.get(id);
+      if (
+        exercise === undefined ||
+        placed.has(id) ||
+        profile.avoided_exercise_ids.includes(id)
+      )
+        continue;
+      const pattern = traitsOf(exercise).pattern;
+      const fallback = final.sessions.some((session) =>
+        session.slots.some(
+          (slot) =>
+            slot.role !== "accessory" &&
+            slot.filter.patterns.length === 2 &&
+            slot.filter.patterns[1] === pattern,
+        ),
+      );
+      notices.push({
+        code: "preferred_exercise_not_placed",
+        data: {
+          exercise_id: id,
+          reason: fallback ? "weekly_pattern" : "no_fitting_slot",
+        },
+      });
     }
   }
+  // W3-09c (R-F70-04, OR-73, OR-79): where a beginner's main group stays
+  // below two sessions for structural reasons (no candidate with the
+  // equipment, light days with one leg slot for two leg chains, the block
+  // limit of short sessions: already so before the 20-set cap), the week
+  // says so with the planner's frequency, like `focus_margin_unreachable`
+  // (OR-69): the check takes it as the planner's level, a plan below it
+  // (the user cut) stays a finding. A group the planner's own cap took
+  // below two is never noted (it is kept above).
+  if ((strengthLevel ?? "beginner") === "beginner" && fullCount >= 3)
+    for (const gap of structuralFrequencyGaps(
+      Object.keys(volume.weekly_sets) as VolumeGroup[],
+      frequencyBeforeCap,
+      frequencyIn(final),
+      BEGINNER_GROUP_FREQUENCY,
+    ))
+      notices.push({
+        code: "group_frequency_unreachable",
+        data: {
+          group: gap.group,
+          sessions: gap.sessions,
+          required: BEGINNER_GROUP_FREQUENCY,
+        },
+      });
   for (const notice of final.notices) notices.push(notice);
   mobility.splice(0, mobility.length, ...final.mobility);
   restI = final.restI;

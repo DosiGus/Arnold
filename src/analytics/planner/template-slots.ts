@@ -1363,6 +1363,26 @@ export function sessionSlots(input: SessionSlotsInput): SessionSlotsResult {
 }
 
 /**
+ * R-F70-04 (W3-09c2, OR-79): the groups below `required` sessions that the
+ * week notes (`group_frequency_unreachable`): only those already below
+ * before the planner's own 20-set cap (structural). A group the cap took
+ * below is the planner's to keep, never a notice.
+ */
+export function structuralFrequencyGaps<G extends string>(
+  groups: readonly G[],
+  beforeCap: ReadonlyMap<G, number>,
+  after: ReadonlyMap<G, number>,
+  required: number,
+): Array<{ group: G; sessions: number }> {
+  return groups
+    .filter(
+      (g) =>
+        (after.get(g) ?? 0) < required && (beforeCap.get(g) ?? 0) < required,
+    )
+    .map((g) => ({ group: g, sessions: after.get(g) ?? 0 }));
+}
+
+/**
  * B-05 (W3-09c, I-16): the two places of a superset are neighbours. A pair
  * whose places a dropped or kept slot separates ("S1-1" with "S1-4") would
  * be stored without its superset (`buildPlanFromPicks` leaves a broken pair
