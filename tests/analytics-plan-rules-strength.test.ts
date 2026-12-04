@@ -1632,9 +1632,8 @@ describe("planner plans and the strength rules (F81-03)", () => {
     }
   });
 
-  // Known conflict for W3-05: the planner names full-body days "Ganzkörper
-  // A/B/C" (template-slots.ts DE_NAMES), which the name rule blocks.
-  test.fails("planner session names are never numbered", () => {
+  // OR-65 W2-09e (a): the planner names full-body days after their main slot.
+  test("planner session names are never numbered", () => {
     for (const { id, profile } of planned) {
       const names = scaffoldOf(profile).template.sessions.map((s) => s.name_de);
       expect(numberedNames(names), id).toEqual([]);
