@@ -303,6 +303,40 @@ describe("A-3: the race of the checked week enters the distances", () => {
       raceDaysOf({ week: null, profile: c.profile, context: ctx() }),
     ).toEqual([]);
   });
+
+  test("known residual (OR-78): a race on Monday of the next week is not seen from Sunday's heavy legs", () => {
+    // The check knows only the race of the checked week; a race the day
+    // after the week ends is the next week's check.
+    const monday = addDays(MON, 7);
+    const k = caseOf(
+      "a3-next",
+      withRun(
+        { days_per_week: 5, primary_goal: "endurance_running" },
+        {
+          goal: "10k",
+          race_date: monday,
+          race_distance_km: 10,
+          runs_per_week: 3,
+        },
+      ),
+    );
+    const st: PlannerState = { ...state, days_to_race: 7 };
+    expect(
+      weekOf(k.scaffold, st).days.some((d) => d.runs.some((r) => r.is_race)),
+    ).toBe(false);
+    const p = copy(k.plan);
+    const s = p.sessions[1]!;
+    const last = s.items.at(-1)!;
+    swapTo(last, LEG_ROW);
+    last.sets = 8;
+    last.target_rir = 1;
+    last.slot_id = null;
+    last.plan_item_id = "new";
+    s.weekday = 7;
+    const r = evaluate({ ...k, state: st }, p);
+    expect(has(r, "race_after_heavy_legs")).toBe(false);
+    expect(has(r, "strength_day_before_race")).toBe(false);
+  });
 });
 
 /* ------------------------------------------------------------ A-4 */
@@ -519,6 +553,22 @@ describe("B-07: focus_not_emphasised with the planner's focus_bonus_halved", () 
       (f) => f.code === "focus_not_emphasised" && f.status === "open",
     );
   }
+
+  test("with focus_bonus_halved a focus group cut below the planner's sets keeps the finding", () => {
+    const c = caseOf("b07-cut", profile);
+    expect(
+      c.scaffold.template.notices.some((n) => n.code === "focus_bonus_halved"),
+    ).toBe(true);
+    expect(has(evaluate(c, c.plan), "focus_not_emphasised")).toBe(false);
+    const cut = copy(c.plan);
+    for (const s of cut.sessions)
+      for (const i of s.items)
+        if (i.primary_muscles.some((m) => LEG_MUSCLES.includes(m))) i.sets = 1;
+    const f = blocking(evaluate(c, cut)).find(
+      (x) => x.code === "focus_not_emphasised",
+    );
+    expect(f?.status).toBe("open");
+  });
 
   test("Arnold's own plan passes; the notice is what lifts the planner's shortfall", async () => {
     expect(await findingsOf("keep")).toEqual([]);
