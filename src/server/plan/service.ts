@@ -42,6 +42,7 @@ import {
   PLAN_SCHEMA_LIMITS,
   PlanWriteInputs,
   PlanWriteResponseSchema,
+  type EditorSlot,
   type PlanChange,
   type PlanContext,
   type PlanHistory,
@@ -81,10 +82,12 @@ import {
   projectVersion,
   summarizeVersion,
   canTransition,
+  editorSlots,
 } from "./domain.js";
 import { PlanError, planError, plannerFailed, toPlanError } from "./errors.js";
 import { PlanAdjustmentService } from "./adjustments.js";
 import {
+  catalogForPlanner,
   plannerStateFor,
   type PlannerProfileSource,
 } from "./planner-profile.js";
@@ -118,7 +121,7 @@ import type {
   OverrideInput,
   PlanValidationIssue,
 } from "../../shared/plan-contract.js";
-import type { BuiltPlan } from "./build-from-picks.js";
+import { buildPlanFromPicks, type BuiltPlan } from "./build-from-picks.js";
 import {
   asStored,
   checkTimezone,
@@ -126,7 +129,13 @@ import {
   planUnderCheck,
   type CheckRules,
 } from "./plan-under-check.js";
-import { bindSessions, type PlannedScaffold } from "./scaffold.js";
+import {
+  analysisScaffold,
+  bindSessions,
+  buildStoredScaffold,
+  type PlannedScaffold,
+} from "./scaffold.js";
+import type { PlanExplanation } from "../../shared/plan-explanation.js";
 
 /** The user's own exercises created alongside a new plan (B11). */
 interface OwnExercises {
@@ -167,10 +176,110 @@ export interface CreateFromScaffoldInput {
   origin: "manual" | "ai_proposal" | "imported" | "clone";
   /** Name of the new plan; "Trainingsplan" when absent. */
   name?: string;
+  /**
+   * W4-04: continue this routine (rebuild in the editor, plan rules offer)
+   * instead of starting a new family.
+   */
+  plan_family_id?: string;
+  /** W4-04: why the plan looks the way it does (proposal card). */
+  explanation?: PlanExplanation;
   /** Builds and checks only; nothing is written (proposal in the setup). */
   dry_run?: boolean;
   // No caller zone (B-13, W3-09a): "today" of the check is the dataset's,
   // the same in every path.
+}
+
+type CreateTrainingPlanInput = z.infer<
+  typeof PlanWriteInputs.create_training_plan
+>;
+
+/** The fields `profile_changes` may change (`PlannerProfilePatch`, A1 9.1). */
+const PROFILE_CHANGE_FIELDS = new Set([
+  "days_per_week",
+  "training_days",
+  "session_minutes",
+  "run_placement",
+  "priority_override",
+  "split",
+  "place_by_weekday",
+  "supersets_allowed",
+  "run",
+]);
+const PROFILE_RUN_CHANGE_FIELDS = new Set([
+  "runs_per_week",
+  "long_run_weekday",
+  "long_run_minutes_max",
+  "long_run_minutes_firm",
+]);
+
+/**
+ * W4-04: `profile_changes` changes only the fields of `PlannerProfilePatch`.
+ * Any other field (goal, age, health, places …) is refused by name, never
+ * dropped silently; the raw input is read because the schema strips them.
+ */
+function assertProfileChanges(raw: unknown): void {
+  const changes =
+    raw && typeof raw === "object" && "profile_changes" in raw
+      ? raw.profile_changes
+      : undefined;
+  if (!changes || typeof changes !== "object") return;
+  const refused = Object.keys(changes).filter(
+    (key) => !PROFILE_CHANGE_FIELDS.has(key),
+  );
+  const { run, days_per_week: days } = changes as Record<string, unknown>;
+  if (run && typeof run === "object")
+    refused.push(
+      ...Object.keys(run)
+        .filter((key) => !PROFILE_RUN_CHANGE_FIELDS.has(key))
+        .map((key) => `run.${key}`),
+    );
+  if (refused.length)
+    throw planError(
+      "VALIDATION_ERROR",
+      "profile_changes ändert nur Trainingstage, Tage pro Woche, Minuten je Einheit, Laufplatzierung, Vorrang, Split, Ort je Tag, Supersätze und die Laufwerte runs_per_week, long_run_weekday, long_run_minutes_max, long_run_minutes_firm. Alles andere ändert die Einrichtung. Es wurde nichts gespeichert.",
+      refused,
+    );
+  if (
+    days !== undefined &&
+    (typeof days !== "number" ||
+      !Number.isInteger(days) ||
+      days < 1 ||
+      days > 7)
+  )
+    throw planError(
+      "VALIDATION_ERROR",
+      "profile_changes.days_per_week ist eine ganze Zahl von 1 bis 7. Es wurde nichts gespeichert.",
+      ["days_per_week"],
+    );
+}
+
+/**
+ * The planner profile with the changes of a rebuild (`PlannerProfilePatch`,
+ * A1 9.1): set fields replace, absent ones stay. Run values change only a
+ * profile with running; asking for them without is refused.
+ */
+function withProfileChanges(
+  profile: PlannerProfile,
+  changes: CreateTrainingPlanInput["profile_changes"],
+): PlannerProfile {
+  if (!changes) return profile;
+  const { run, ...rest } = changes;
+  const next = { ...profile } as Record<string, unknown>;
+  for (const [key, value] of Object.entries(rest))
+    if (value !== undefined) next[key] = value;
+  if (run) {
+    if (profile.run === null)
+      throw planError(
+        "VALIDATION_ERROR",
+        "Laufwerte in profile_changes gibt es nur mit Laufen in der Einrichtung. Es wurde nichts gespeichert.",
+        ["run"],
+      );
+    const runNext = { ...profile.run } as Record<string, unknown>;
+    for (const [key, value] of Object.entries(run))
+      if (value !== undefined) runNext[key] = value;
+    next.run = runNext;
+  }
+  return next as unknown as PlannerProfile;
 }
 
 /** A scope with its fields in `SCOPE_FIELDS` order, unset fields left out. */
@@ -833,6 +942,13 @@ export class TrainingPlanService {
         "Diese Planversion existiert nicht.",
       );
     const version = selected ? projectVersion(dataset, selected) : null;
+    const planner =
+      this.planner === "v2"
+        ? {
+            slots: await this.editorSlotsFor(dataset, actorContext),
+            planner_route: "v2" as const,
+          }
+        : {};
     return {
       plan_contract: PLAN_CONTRACT,
       tracker_id: dataset.config.tracker_id,
@@ -860,7 +976,38 @@ export class TrainingPlanService {
             (limit) => limit !== "EMPTY_SESSION_NOT_PERSISTABLE",
           ),
       generated_at: this.now(),
+      ...planner,
     };
+  }
+
+  /**
+   * W4-04 (route v2): the places of the week scaffold from the caller's
+   * current planner profile (mode `rebuild`, the scaffold a rebuild would
+   * write), each with at most eight candidates. No usable profile, the
+   * user's own plan or a template that needs input or has a conflict give
+   * no places; a failing supplier fails the call (closed), a throwing
+   * planner is PLANNER_FAILED.
+   */
+  private async editorSlotsFor(
+    dataset: ArnoldDataset,
+    actorContext: unknown,
+  ): Promise<EditorSlot[]> {
+    const profile = await this.checkProfile(actorContext);
+    if (profile === null || profile.path !== "arnold_plan") return [];
+    const catalog = catalogForPlanner(dataset);
+    const now = new Date(this.now());
+    try {
+      const build = buildStoredScaffold({
+        profile,
+        mode: "rebuild",
+        catalog,
+        plan_start_local: localDay(now.toISOString(), checkTimezone(dataset)),
+        now,
+      });
+      return build.status === "ok" ? editorSlots(build.scaffold, catalog) : [];
+    } catch {
+      throw plannerFailed();
+    }
   }
 
   /* ----------------------------------------------------------------- writes */
@@ -886,6 +1033,17 @@ export class TrainingPlanService {
           throw this.inputError(operation, raw, error);
         }
       })();
+      // W4-04 (route v2): picks, exceptions or profile changes make a new
+      // plan from the week scaffold, through the one way of scaffold plans.
+      if (operation === "create_training_plan" && this.planner === "v2") {
+        const create = input as CreateTrainingPlanInput;
+        if (
+          create.picks !== undefined ||
+          create.overrides !== undefined ||
+          create.profile_changes !== undefined
+        )
+          return await this.rebuild(create, raw, context);
+      }
       const startLoads = await this.draftStartLoads(operation, input, context);
       // Route v2: the profile for the check, before the transaction.
       const profile = await this.checkProfile(context);
@@ -974,6 +1132,122 @@ export class TrainingPlanService {
   }
 
   /**
+   * W4-04 (route v2): the rebuild of `create_training_plan` with `picks`,
+   * `overrides` or `profile_changes` (Handbuch 4.6, R-F13-04, R-F85-04).
+   * The scaffold comes from the caller's current planner profile plus the
+   * allowed profile changes, in mode `rebuild`; the plan from
+   * `buildPlanFromPicks`; the write from `createFromScaffold`. There is no
+   * second way to build. The server sets `slot_id` and the cardio sessions
+   * of the new scaffold; the draft is stored with findings (only activation
+   * blocks). Nothing in the input names a scaffold (I-12).
+   */
+  private async rebuild(
+    input: CreateTrainingPlanInput,
+    raw: unknown,
+    context: unknown,
+  ): Promise<PlanWriteResponse> {
+    if (input.sessions.length)
+      throw planError(
+        "VALIDATION_ERROR",
+        "Mit picks baut Arnold die Einheiten selbst aus dem Wochengerüst; sessions leer lassen. Es wurde nichts gespeichert.",
+      );
+    if (input.custom_exercises?.length)
+      throw planError(
+        "VALIDATION_ERROR",
+        "Eigene Übungen (custom_exercises) gibt es nur in einem Plan ohne Wochengerüst. Es wurde nichts gespeichert.",
+      );
+    if (input.origin === "imported")
+      throw planError(
+        "VALIDATION_ERROR",
+        "Ein importierter Plan hat kein Wochengerüst und nimmt keine picks, overrides oder profile_changes. Es wurde nichts gespeichert.",
+      );
+    assertProfileChanges(raw);
+    if (!this.profileSource) throw plannerFailed();
+    let found;
+    try {
+      found = await this.profileSource.profileFor(context);
+    } catch (error) {
+      if (error instanceof PlanError) throw error;
+      throw planError(
+        "PERMISSION_DENIED",
+        "Die Einrichtung zu diesem Plan ist nicht zugänglich.",
+      );
+    }
+    if (found === null)
+      throw planError(
+        "VALIDATION_ERROR",
+        "Ohne abgeschlossene Einrichtung gibt es kein Wochengerüst. Erst die Einrichtung abschließen. Es wurde nichts gespeichert.",
+      );
+    if (!found.ok)
+      throw planError(
+        "VALIDATION_ERROR",
+        "Für das Wochengerüst fehlen Angaben aus der Einrichtung. Es wurde nichts gespeichert.",
+        found.missing,
+      );
+    const profile = withProfileChanges(found.profile, input.profile_changes);
+    if (profile.path !== "arnold_plan")
+      throw planError(
+        "VALIDATION_ERROR",
+        "Ein eigener Plan hat kein Wochengerüst: ohne picks, overrides und profile_changes anlegen. Es wurde nichts gespeichert.",
+      );
+    const dataset = hideTemporary(await this.options.store.read());
+    if (
+      input.plan_family_id !== undefined &&
+      !dataset.plans.some((p) => p.plan_family_id === input.plan_family_id)
+    )
+      throw planError("PLAN_NOT_FOUND", "Diese Planfamilie existiert nicht.");
+    const catalog = catalogForPlanner(dataset);
+    const now = new Date(this.now());
+    let scaffold: PlannedScaffold;
+    let built: BuiltPlan;
+    try {
+      const build = buildStoredScaffold({
+        profile,
+        mode: "rebuild",
+        catalog,
+        // Place ids hang on the template only, never on the date (4.6).
+        plan_start_local: localDay(now.toISOString(), checkTimezone(dataset)),
+        now,
+      });
+      if (build.status === "needs_input")
+        throw planError(
+          "VALIDATION_ERROR",
+          "Für das Wochengerüst fehlen Angaben. Es wurde nichts gespeichert.",
+          build.template.missing,
+        );
+      if (build.status === "conflict")
+        throw planError(
+          "VALIDATION_ERROR",
+          `Mit diesen Angaben lässt sich keine Woche nach den Regeln bauen: ${build.template.conflicts.map((c) => c.detail_de).join(" ")} Den Nutzer fragen, was sich ändern soll, und es als profile_changes mitgeben. Es wurde nichts gespeichert.`,
+          build.template.conflicts.flatMap((c) => [c.code, ...c.options_de]),
+        );
+      if (build.status !== "ok") throw plannerFailed();
+      scaffold = build.scaffold;
+      built = buildPlanFromPicks(scaffold, input.picks ?? [], catalog);
+    } catch (error) {
+      if (error instanceof PlanError) throw error;
+      throw plannerFailed();
+    }
+    return this.createFromScaffold(
+      {
+        request_id: input.request_id,
+        scaffold,
+        built,
+        overrides: input.overrides ?? [],
+        origin: input.origin ?? "manual",
+        name: input.name,
+        ...(input.plan_family_id === undefined
+          ? {}
+          : { plan_family_id: input.plan_family_id }),
+        ...(input.explanation === undefined
+          ? {}
+          : { explanation: input.explanation }),
+      },
+      context,
+    );
+  }
+
+  /**
    * Internal entry (no tool, Handbuch 4.6 "Schreiben"): writes a draft from
    * a planned scaffold and the plan its picks make, in one `commitWrite`
    * transaction with version, scaffold and bindings, positions with
@@ -1050,6 +1324,12 @@ export class TrainingPlanService {
           overrides: input.overrides,
           origin: input.origin,
           name: input.name ?? null,
+          ...(input.plan_family_id === undefined
+            ? {}
+            : { plan_family_id: input.plan_family_id }),
+          ...(input.explanation === undefined
+            ? {}
+            : { explanation: input.explanation }),
         }),
         actorSubject: actor.subject,
         clock: this.options.clock ?? (() => new Date()),
@@ -1125,6 +1405,12 @@ export class TrainingPlanService {
       name: input.name ?? "Trainingsplan",
       days_per_week: scaffold.profile.days_per_week,
       sessions: strength,
+      ...(input.plan_family_id === undefined
+        ? {}
+        : { plan_family_id: input.plan_family_id }),
+      ...(input.explanation === undefined
+        ? {}
+        : { explanation: input.explanation }),
     });
     // Positions keep their place (slot_id): model order = built order.
     const sessionIds: Record<string, string> = {};
@@ -1422,6 +1708,14 @@ export class TrainingPlanService {
     if (operation === "create_training_plan") {
       const parsed = PlanWriteInputs.create_training_plan.parse(input);
       model = buildNewPlan(ctx, parsed);
+      // W4-04 (route v2, Handbuch 4.14): without a scaffold reference only
+      // an imported plan becomes an analysis plan (analysis scaffold, F108);
+      // any other plan without picks is built as before (no scaffold).
+      if (this.planner === "v2" && parsed.origin === "imported")
+        model.plan = {
+          ...model.plan,
+          week_scaffold: analysisScaffold("imported", new Date(now)),
+        };
       if (parsed.origin === "ai_proposal")
         warnings.push(
           "Der Planvorschlag wurde als Entwurf gespeichert. Er wird erst nach ausdrücklicher Bestätigung aktiviert.",
