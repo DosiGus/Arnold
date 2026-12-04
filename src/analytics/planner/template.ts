@@ -133,6 +133,8 @@ const SUNDAY: IsoWeekday = 7;
  * (`race_beyond_half_marathon`, hard). Not a tunable constant.
  */
 const HALF_MARATHON_KM = 21.1;
+/** R-F70-04: sessions a beginner trains every main group in (from 3 strength sessions on). */
+const BEGINNER_GROUP_FREQUENCY = 2;
 const raceDistanceOf = (km: number | null): RaceDistance | null =>
   km === null ? null : km <= 5 ? "5k" : km <= 10 ? "10k" : "half_marathon";
 
@@ -2159,6 +2161,81 @@ export function planTemplate(
       if (carriers.length === 1) keep.add(carriers[0]!.slot_id);
     }
     final = buildSessions(restoredSets, keep, prefer);
+  }
+  // OR-65 W2-09e (c), R-F70-04: a beginner with three or more full strength
+  // sessions trains every main group twice a week. A slot dropped for time
+  // (or fitted to 0 sets) in a session that does not train the group yet
+  // comes back with the floor of sets and is kept, like A-07.
+  if ((strengthLevel ?? "beginner") === "beginner" && fullCount >= 3) {
+    const trainedBy = (session: SessionTemplate): Set<VolumeGroup> => {
+      const reps = final.results.get(session.session_key)!.representatives;
+      const out = new Set<VolumeGroup>();
+      for (const slot of session.slots) {
+        const id = reps[slot.slot_id];
+        if (id === undefined || slot.sets_target <= 0) continue;
+        for (const [g, credit] of Object.entries(creditOf(id)))
+          if ((credit ?? 0) >= 1 - 1e-9) out.add(g as VolumeGroup);
+      }
+      return out;
+    };
+    const full = final.sessions.filter((x) => !x.supplementary);
+    const trained = new Map(full.map((x) => [x.session_key, trainedBy(x)]));
+    let added = false;
+    for (const group of Object.keys(volume.weekly_sets) as VolumeGroup[]) {
+      let count = full.filter((x) =>
+        trained.get(x.session_key)!.has(group),
+      ).length;
+      const bySlack = [...full].sort(
+        (a, b) =>
+          (final.results.get(a.session_key)?.time.budget_ratio ?? 1) -
+          (final.results.get(b.session_key)?.time.budget_ratio ?? 1),
+      );
+      for (const session of bySlack) {
+        if (count >= BEGINNER_GROUP_FREQUENCY) break;
+        const key = session.session_key;
+        if (trained.get(key)!.has(group)) continue;
+        const firstSession = first.sessions.find((x) => x.session_key === key);
+        const options: Array<{ slot: SessionSlot; exercise_id: string }> = [
+          ...final.results.get(key)!.dropped,
+          ...(first.results.get(key)?.dropped ?? []),
+          ...(firstSession?.slots ?? [])
+            .filter((x) => restoredSets[x.slot_id] === 0)
+            .map((x) => ({
+              slot: x,
+              exercise_id:
+                first.results.get(key)!.representatives[x.slot_id] ?? "",
+            })),
+        ];
+        const legNow = legSetsOf(itemsOf(session, final), musclesOf);
+        const hit = options.find(
+          (o) =>
+            !keep.has(o.slot.slot_id) &&
+            (creditOf(o.exercise_id)[group] ?? 0) >= 1 - 1e-9 &&
+            !(
+              isLegExercise(o.exercise_id) &&
+              session.leg_load === "light" &&
+              (legNow === null || legNow + SLOT_SETS_FLOOR > LEG_DAY_CAP_LIGHT)
+            ),
+        );
+        if (!hit) continue;
+        restoredSets[hit.slot.slot_id] = SLOT_SETS_FLOOR;
+        keep.add(hit.slot.slot_id);
+        for (const g of Object.keys(creditOf(hit.exercise_id)))
+          if ((creditOf(hit.exercise_id)[g as VolumeGroup] ?? 0) >= 1 - 1e-9)
+            trained.get(key)!.add(g as VolumeGroup);
+        count += 1;
+        added = true;
+      }
+    }
+    if (added) {
+      for (const need of needs) {
+        const carriers = final.sessions
+          .filter((x) => !x.supplementary)
+          .flatMap((x) => x.slots.filter((y) => need.includes(y.pattern)));
+        if (carriers.length === 1) keep.add(carriers[0]!.slot_id);
+      }
+      final = buildSessions(restoredSets, keep, prefer);
+    }
   }
   // OR-53 Nr. 2 (W2-09b), OR-65 W2-09e (b): a weekly pattern counts only
   // where a slot of the final pass really carries it (representative with
