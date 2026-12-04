@@ -282,8 +282,19 @@ describe("B-06: no group above 20 weekly sets", () => {
 describe("R-F70-04: a beginner's group below two sessions is said", () => {
   const notesOf = (t: WeekTemplate) =>
     t.notices.filter((n) => n.code === "group_frequency_unreachable");
+  const withoutNotes = (c: PlanCase): PlanCase => {
+    const scaffold = structuredClone(c.scaffold);
+    scaffold.template.notices = scaffold.template.notices.filter(
+      (n) => n.code !== "group_frequency_unreachable",
+    );
+    return { ...c, scaffold };
+  };
+  const lowGroups = (c: PlanCase) =>
+    evaluate(c, c.plan)
+      .findings.filter((f) => f.code === "beginner_group_frequency_low")
+      .map((f) => String(f.scope.muscle_group));
 
-  test("every beginner_group_frequency_low on a planner plan has the notice at the plan's level", () => {
+  test("the notice names exactly the groups the check would find, at the plan's level; with it no finding", () => {
     let found = 0;
     for (const c of [
       ...casesOf(1000),
@@ -291,37 +302,23 @@ describe("R-F70-04: a beginner's group below two sessions is said", () => {
         session_minutes: 20,
         supersets_allowed: false,
       })),
-    ])
-      for (const f of evaluate(c, c.plan).findings) {
-        if (f.code !== "beginner_group_frequency_low") continue;
-        found += 1;
-        const note = notesOf(c.scaffold.template).find(
-          (n) => n.data.group === f.scope.muscle_group,
-        );
-        expect(note, `${c.id} ${f.scope.muscle_group}`).toBeDefined();
-        expect(Number(f.data.value)).toBeGreaterThanOrEqual(
-          Number(note!.data.sessions),
-        );
-        expect(note!.data.required).toBe(2);
-      }
+    ]) {
+      const notes = notesOf(c.scaffold.template);
+      const without = lowGroups(withoutNotes(c)).sort();
+      found += without.length;
+      expect(notes.map((n) => String(n.data.group)).sort(), c.id).toEqual(
+        without,
+      );
+      for (const n of notes) expect(n.data.required).toBe(2);
+      expect(lowGroups(c), c.id).toEqual([]);
+    }
     expect(found).toBeGreaterThan(0);
   });
 
-  test("no notice where every group has two sessions, never for non-beginners", () => {
-    for (const c of SWEEP) {
-      const notes = notesOf(c.scaffold.template);
+  test("never for non-beginners", () => {
+    for (const c of SWEEP)
       if (c.scaffold.template.levels.strength !== "beginner")
-        expect(notes, c.id).toEqual([]);
-      for (const n of notes)
-        expect(
-          evaluate(c, c.plan).findings.some(
-            (f) =>
-              f.code === "beginner_group_frequency_low" &&
-              f.scope.muscle_group === n.data.group,
-          ),
-          `${c.id} ${String(n.data.group)}`,
-        ).toBe(true);
-    }
+        expect(notesOf(c.scaffold.template), c.id).toEqual([]);
   });
 });
 
@@ -456,7 +453,7 @@ describe("W3-09c2 (OR-79): structural frequency only, wishes said, supersets sto
     ]);
   });
 
-  test("beginners with full equipment over 300 profiles: the cap never takes a group below two (no notice where the week had two)", () => {
+  test("beginners with full equipment over 300 profiles: a note only where the check would find the group (the cap never takes one below two)", () => {
     const gym = [
       "barbell",
       "dumbbells",
@@ -475,27 +472,19 @@ describe("W3-09c2 (OR-79): structural frequency only, wishes said, supersets sto
         modeOf(i),
       );
       if (c === null) continue;
-      const noted = new Set(
-        c.scaffold.template.notices
-          .filter((n) => n.code === "group_frequency_unreachable")
-          .map((n) => String(n.data.group)),
+      const scaffold = structuredClone(c.scaffold);
+      scaffold.template.notices = scaffold.template.notices.filter(
+        (n) => n.code !== "group_frequency_unreachable",
       );
-      for (const f of evaluate(c, c.plan).findings)
-        if (f.code === "beginner_group_frequency_low")
-          expect(
-            noted.has(String(f.scope.muscle_group)),
-            `${c.id} ${String(f.scope.muscle_group)}`,
-          ).toBe(true);
-      // Every note names a group the week really trains less than twice.
-      for (const g of noted)
-        expect(
-          evaluate(c, c.plan).findings.some(
-            (f) =>
-              f.code === "beginner_group_frequency_low" &&
-              f.scope.muscle_group === g,
-          ),
-          `${c.id} ${g}`,
-        ).toBe(true);
+      const without = evaluate({ ...c, scaffold }, c.plan)
+        .findings.filter((f) => f.code === "beginner_group_frequency_low")
+        .map((f) => String(f.scope.muscle_group))
+        .sort();
+      const noted = c.scaffold.template.notices
+        .filter((n) => n.code === "group_frequency_unreachable")
+        .map((n) => String(n.data.group))
+        .sort();
+      expect(noted, c.id).toEqual(without);
     }
   });
 

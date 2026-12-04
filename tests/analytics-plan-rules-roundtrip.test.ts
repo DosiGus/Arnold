@@ -164,24 +164,21 @@ const WITH_STATE = sweep(true);
 const RESIDUALS: Record<
   string,
   { standard: number; state: number; cause: string }
-> = {
-  beginner_group_frequency_low: {
-    standard: 38,
-    state: 38,
-    cause:
-      "R-F70-04, structural after W2-09f: no back exercise with the equipment (pattern_week_uncovered, slot_dropped_no_candidate), or three light days with one leg slot each for two leg chains; since W3-09c the planner names each case with group_frequency_unreachable at the plan's level, the check's suppression is W3-09b",
-  },
-};
+> = {};
 
 /**
  * Codes W2-09f fixed (OR-67, OR-69, OR-72): no case in either sweep.
  * Before: focus_not_emphasised 119/119, time_budget_exceeded 6/7,
- * weekly_sets_out_of_tolerance 0/1.
+ * weekly_sets_out_of_tolerance 0/1. W3-09c/W3-09b (OR-73, OR-79):
+ * beginner_group_frequency_low 38/38 (structural, R-F70-04) is named by the
+ * planner with `group_frequency_unreachable` at its own frequency, and the
+ * check takes that level: no case.
  */
 const FIXED: readonly PlanRuleCode[] = [
   "focus_not_emphasised",
   "time_budget_exceeded",
   "weekly_sets_out_of_tolerance",
+  "beginner_group_frequency_low",
 ];
 
 describe("P5 round trip: the planner's own plans pass its own check", () => {
@@ -231,7 +228,7 @@ describe("P5 round trip: the planner's own plans pass its own check", () => {
   });
 
   for (const code of FIXED)
-    test(`W2-09f: no block ${code} on the planner's own plans (standard week and random state)`, () => {
+    test(`W2-09f/W3-09c: no block ${code} on the planner's own plans (standard week and random state)`, () => {
       expect(STANDARD.blocks.get(code) ?? []).toEqual([]);
       expect(WITH_STATE.blocks.get(code) ?? []).toEqual([]);
     });
