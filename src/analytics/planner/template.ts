@@ -73,6 +73,10 @@ import {
   type TemplateRuns,
 } from "./template-runs.js";
 import {
+  adjacentSupersets,
+  distinctSessionNames,
+  guardedCandidates,
+  structuralFrequencyGaps,
   mobilitySlots,
   pickTemplate,
   sessionSlots,
@@ -2589,6 +2593,151 @@ export function planTemplate(
     }
     if (lowered) final = buildSessions(restoredSets, keep, prefer);
   }
+  // Sessions per group of a pass (full credit, sets > 0, no add-on unit):
+  // R-F70-04 as the check counts it.
+  const frequencyIn = (pass: SessionPass): Map<VolumeGroup, number> => {
+    const out = new Map<VolumeGroup, number>();
+    for (const session of pass.sessions) {
+      if (session.supplementary) continue;
+      const reps = pass.results.get(session.session_key)!.representatives;
+      const trained = new Set<VolumeGroup>();
+      for (const slot of session.slots) {
+        const id = reps[slot.slot_id];
+        if (id === undefined || slot.sets_target <= 0) continue;
+        for (const [g, credit] of Object.entries(creditOf(id)))
+          if ((credit ?? 0) >= 1 - 1e-9) trained.add(g as VolumeGroup);
+      }
+      for (const g of trained) out.set(g, (out.get(g) ?? 0) + 1);
+    }
+    return out;
+  };
+  const beforeCap = final;
+  const frequencyBeforeCap = frequencyIn(final);
+  // B-06 (W3-09c, R-F80-11, U-b-8): after every restore no group stays
+  // above 20 weekly sets: a group with a week target counted with its
+  // fractional credits (its band ends at 20), a group without one (arms,
+  // core, calves) with its primary credits (OR-64 Nr. 2). Sets come off a
+  // carrier one at a time: slots that train no focus group first, then
+  // accessories before secondaries before the main lift, the most sets
+  // first; never below two sets (R-F74-01, SLOT_SETS_FLOOR).
+  for (let round = 0; round < 60; round += 1) {
+    const totals = new Map<VolumeGroup, number>();
+    const carriers: Array<{
+      slot: SessionSlot;
+      credits: Partial<Record<VolumeGroup, number>>;
+    }> = [];
+    for (const session of final.sessions) {
+      const reps = final.results.get(session.session_key)!.representatives;
+      for (const slot of session.slots) {
+        const id = reps[slot.slot_id];
+        if (id === undefined || slot.sets_target <= 0) continue;
+        const credits = creditOf(id);
+        carriers.push({ slot, credits });
+        for (const [g, v] of Object.entries(credits) as Array<
+          [VolumeGroup, number]
+        >) {
+          const counted = g in volume.weekly_sets ? v : v >= 1 - 1e-9 ? 1 : 0;
+          totals.set(g, (totals.get(g) ?? 0) + counted * slot.sets_target);
+        }
+      }
+    }
+    const group = [...totals.entries()]
+      .filter(([, v]) => v > WEEKLY_SETS_HARD_CAP_NO_WISH + 1e-9)
+      .map(([g]) => g)
+      .sort()[0];
+    if (group === undefined) break;
+    const withTarget = group in volume.weekly_sets;
+    const roleRank = { accessory: 0, secondary: 1, main: 2 } as const;
+    const focusOf = (c: (typeof carriers)[number]) =>
+      volume.focus.groups.some((f) => (c.credits[f] ?? 0) >= 1 - 1e-9) ? 1 : 0;
+    const next = carriers
+      .filter(
+        (c) =>
+          c.slot.sets_target > SLOT_SETS_FLOOR &&
+          (withTarget
+            ? (c.credits[group] ?? 0) > 0
+            : (c.credits[group] ?? 0) >= 1 - 1e-9),
+      )
+      .sort(
+        (a, b) =>
+          focusOf(a) - focusOf(b) ||
+          roleRank[a.slot.role] - roleRank[b.slot.role] ||
+          b.slot.sets_target - a.slot.sets_target ||
+          (a.slot.slot_id < b.slot.slot_id ? -1 : 1),
+      )[0];
+    if (next !== undefined) {
+      restoredSets[next.slot.slot_id] = next.slot.sets_target - 1;
+      final = buildSessions(restoredSets, keep, prefer);
+      continue;
+    }
+    // Every carrier at two sets: a slot whose pattern another slot of the
+    // week carries leaves the week (it never was a kept slot or the main
+    // lift; a beginner's group keeps its second session, R-F70-04).
+    const patternCount = new Map<Pattern, number>();
+    for (const c of carriers)
+      patternCount.set(
+        c.slot.pattern,
+        (patternCount.get(c.slot.pattern) ?? 0) + 1,
+      );
+    const beginnerWeek =
+      (strengthLevel ?? "beginner") === "beginner" && fullCount >= 3;
+    const sessionsOf = (g: VolumeGroup, without: string | null) =>
+      final.sessions.filter(
+        (session) =>
+          !session.supplementary &&
+          session.slots.some((slot) => {
+            const id = final.results.get(session.session_key)!.representatives[
+              slot.slot_id
+            ];
+            return (
+              slot.slot_id !== without &&
+              id !== undefined &&
+              slot.sets_target > 0 &&
+              (creditOf(id)[g] ?? 0) >= 1 - 1e-9
+            );
+          }),
+      ).length;
+    const out = carriers
+      .filter(
+        (c) =>
+          c.slot.role !== "main" &&
+          !keep.has(c.slot.slot_id) &&
+          (patternCount.get(c.slot.pattern) ?? 0) > 1 &&
+          (withTarget
+            ? (c.credits[group] ?? 0) > 0
+            : (c.credits[group] ?? 0) >= 1 - 1e-9) &&
+          (!beginnerWeek ||
+            (Object.keys(volume.weekly_sets) as VolumeGroup[]).every(
+              (g) =>
+                sessionsOf(g, c.slot.slot_id) >=
+                Math.min(BEGINNER_GROUP_FREQUENCY, sessionsOf(g, null)),
+            )),
+      )
+      .sort(
+        (a, b) =>
+          focusOf(a) - focusOf(b) ||
+          roleRank[a.slot.role] - roleRank[b.slot.role] ||
+          (a.slot.slot_id < b.slot.slot_id ? 1 : -1),
+      )[0];
+    if (out === undefined) break;
+    restoredSets[out.slot.slot_id] = 0;
+    final = buildSessions(restoredSets, keep, prefer);
+  }
+  // W3-09c2 (OR-79): the cap never costs a beginner's group its second
+  // session (the removal above already keeps it); should a rebuild still
+  // lose it, the pass before the cap stays (the frequency is the planner's
+  // to keep, never a notice).
+  if ((strengthLevel ?? "beginner") === "beginner" && fullCount >= 3) {
+    const now = frequencyIn(final);
+    if (
+      (Object.keys(volume.weekly_sets) as VolumeGroup[]).some(
+        (g) =>
+          (now.get(g) ?? 0) <
+          Math.min(BEGINNER_GROUP_FREQUENCY, frequencyBeforeCap.get(g) ?? 0),
+      )
+    )
+      final = beforeCap;
+  }
   // OR-53 Nr. 2 (W2-09b), OR-65 W2-09e (b): a weekly pattern counts only
   // where a slot of the final pass really carries it (representative with
   // repetitions and sets; holds do not count, E3 1.1). Otherwise it is
@@ -2610,13 +2759,102 @@ export function planTemplate(
         code: "pattern_week_uncovered",
         data: { patterns: need.join(",") },
       });
+  // W3-09c2 (OR-79, R-F31): a wish no slot of the week holds is said. A
+  // wish of the fallback plane never takes the slot of a weekly pattern
+  // (B-04); accessories take a wish first (R-F26-04), so it moves there
+  // where one fits. `weekly_pattern`: a main or secondary slot had it as
+  // its fallback; `no_fitting_slot`: no slot of the week takes it.
+  {
+    const placed = new Set<string>();
+    for (const session of final.sessions) {
+      const reps = final.results.get(session.session_key)!.representatives;
+      for (const slot of session.slots) {
+        const id = reps[slot.slot_id];
+        if (id !== undefined && slot.sets_target > 0) placed.add(id);
+      }
+    }
+    for (const id of [...new Set(profile.preferred_exercise_ids)].sort()) {
+      const exercise = byId.get(id);
+      if (
+        exercise === undefined ||
+        placed.has(id) ||
+        profile.avoided_exercise_ids.includes(id)
+      )
+        continue;
+      const pattern = traitsOf(exercise).pattern;
+      const fallback = final.sessions.some((session) =>
+        session.slots.some(
+          (slot) =>
+            slot.role !== "accessory" &&
+            slot.filter.patterns.length === 2 &&
+            slot.filter.patterns[1] === pattern,
+        ),
+      );
+      notices.push({
+        code: "preferred_exercise_not_placed",
+        data: {
+          exercise_id: id,
+          reason: fallback ? "weekly_pattern" : "no_fitting_slot",
+        },
+      });
+    }
+  }
+  // W3-09c (R-F70-04, OR-73, OR-79): where a beginner's main group stays
+  // below two sessions for structural reasons (no candidate with the
+  // equipment, light days with one leg slot for two leg chains, the block
+  // limit of short sessions: already so before the 20-set cap), the week
+  // says so with the planner's frequency, like `focus_margin_unreachable`
+  // (OR-69): the check takes it as the planner's level, a plan below it
+  // (the user cut) stays a finding. A group the planner's own cap took
+  // below two is never noted (it is kept above).
+  if ((strengthLevel ?? "beginner") === "beginner" && fullCount >= 3)
+    for (const gap of structuralFrequencyGaps(
+      Object.keys(volume.weekly_sets) as VolumeGroup[],
+      frequencyBeforeCap,
+      frequencyIn(final),
+      BEGINNER_GROUP_FREQUENCY,
+    ))
+      notices.push({
+        code: "group_frequency_unreachable",
+        data: {
+          group: gap.group,
+          sessions: gap.sessions,
+          required: BEGINNER_GROUP_FREQUENCY,
+        },
+      });
   for (const notice of final.notices) notices.push(notice);
   mobility.splice(0, mobility.length, ...final.mobility);
   restI = final.restI;
+  // B-04 (W3-09c): a carrier of a weekly pattern keeps it in its candidate
+  // list (the patterns of every need it carries), so no set of picks leaves
+  // a pattern out (two any-leg slots both picked as squats).
+  const locked = new Map<string, Pattern[]>();
+  for (const need of needs) {
+    const carriers: string[] = [];
+    for (const session of final.sessions) {
+      if (session.supplementary) continue;
+      const reps = final.results.get(session.session_key)!.representatives;
+      for (const slot of session.slots) {
+        const exercise = byId.get(reps[slot.slot_id] ?? "");
+        if (exercise === undefined || slot.sets_target <= 0) continue;
+        const traits = traitsOf(exercise);
+        if (traits.measure === "reps" && need.includes(traits.pattern))
+          carriers.push(slot.slot_id);
+      }
+    }
+    for (const id of carriers) {
+      const before = locked.get(id);
+      locked.set(
+        id,
+        before ? before.filter((p) => need.includes(p)) : [...need],
+      );
+    }
+  }
   // leg_load stays the planned upper bound (OR-40); the downward recount per
   // week is W2-09b (B-12). Only a light day whose leg slot fell away for time
   // is what F27 calls `none` (0 leg sets), so it says so (W2-09a, known 6).
-  const sessions = final.sessions
+  // B-01 (W3-09c): a template name used twice takes its weekday.
+  const sessions = distinctSessionNames(final.sessions)
     .map((session) =>
       session.leg_load === "light" &&
       !session.supplementary &&
@@ -2639,7 +2877,11 @@ export function planTemplate(
           };
         }),
       };
-    });
+    })
+    // B-04, B-08 (W3-09c): the candidate lists keep the plan in its check.
+    .map((session) =>
+      guardedCandidates(adjacentSupersets(session), profile, catalog, locked),
+    );
 
   // Weekly sets: T is the planned value of the final slots (U-b-7, E6 2.13).
   const weekly_sets: WeekTemplate["weekly_sets"] = {};

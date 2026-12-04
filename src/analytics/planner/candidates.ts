@@ -231,12 +231,18 @@ interface Scored {
 }
 
 /**
- * Up to eight candidates, best first. Order: preferred exercises, then
- * (for runner and accessory slots) an unused runner type this week, then
- * no medium load in a protected area, then exercises that train their
- * pattern (`trainsItsPattern`, W2-09a), then the slot's first pattern
- * before its fallback, then compound before isolation on main and
- * secondary slots, external load before bodyweight and bands there, lower `leg_damage` on
+ * Up to eight candidates, best first. The slot's representative (the
+ * exercise the planner counted when it built the template, OR-53 Nr. 1)
+ * comes first wherever it fits, so the default fill (first candidate) is
+ * the plan the planner checked: no exercise twice in a session, the other
+ * push angle, the weekly patterns (B-04, W3-09c). The rest in the order of
+ * `rankedCandidates`: on main and secondary slots the slot's first pattern
+ * before its fallback, then preferred exercises, then (runner and accessory
+ * slots) an unused runner type this week, then no medium load in a
+ * protected area, then exercises that train their pattern
+ * (`trainsItsPattern`, W2-09a), then (accessories) the first pattern before
+ * the fallback, then compound before isolation on main and secondary slots,
+ * external load before bodyweight and bands there, lower `leg_damage` on
  * light slots; ties by `exercise_id` ascending (Festlegungen zu 4.3 Nr. 4).
  */
 export function candidatesFor(
@@ -245,18 +251,20 @@ export function candidatesFor(
   catalog: readonly PlannerExercise[],
   usedRunnerTypesThisWeek: readonly StrengthRunnerSlotType[],
 ): Candidate[] {
-  return rankedCandidates(
+  const ranked = rankedCandidates(
     slot as PlannedSlot,
     profile,
     catalog,
     usedRunnerTypesThisWeek,
-  )
-    .slice(0, CANDIDATES_MAX)
-    .map((s) => ({
-      exercise_id: s.exercise.exercise_id,
-      name_de: s.exercise.name_de,
-      why: s.why,
-    }));
+  );
+  const representative = slot.representative_id ?? null;
+  const at = ranked.findIndex((c) => c.exercise.exercise_id === representative);
+  if (at > 0) ranked.unshift(...ranked.splice(at, 1));
+  return ranked.slice(0, CANDIDATES_MAX).map((s) => ({
+    exercise_id: s.exercise.exercise_id,
+    name_de: s.exercise.name_de,
+    why: s.why,
+  }));
 }
 
 export interface RankedCandidate {
@@ -316,11 +324,13 @@ export function rankedCandidates(
       preferred,
       why,
       key: [
-        preferred ? 0 : 1,
-        // Main and secondary: the slot's own pattern before a fresh runner
-        // type (A-07: the weekly pull planes, R-F26-05); accessories (slots
-        // 4–6) take the runner type first (R-F26-04).
+        // Main and secondary: the slot's own pattern before a preferred
+        // exercise and a fresh runner type (B-04, W3-09c: a wish of the
+        // fallback plane never takes the slot that carries a weekly pattern,
+        // R-F26-05; A-07); accessories (slots 4–6) take the wish and the
+        // runner type first (R-F26-04).
         slot.role === "accessory" ? 0 : patternRank,
+        preferred ? 0 : 1,
         freshRunner ? 0 : 1,
         mediumAreas.length,
         trainsItsPattern(exercise, traits) ? 0 : 1,

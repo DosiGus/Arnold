@@ -43,6 +43,8 @@ import {
   REST_MIN_S,
   REST_SECONDS,
   RUNNER_FOOT_MIN,
+  SHORT_SESSION_MAX_MIN,
+  SHORT_SESSION_MAX_RATIO,
   RUNNER_MOBILITY_MIN_ART7,
   SUPERSET_DEFAULT_BELOW_MIN,
   SUPERSET_INTRA_REST_S,
@@ -411,6 +413,39 @@ const DE_NAMES: Record<SessionTemplateKey, string> = {
   legs_light: "Beine leicht",
   runner_strength: "Läuferkraft",
 };
+
+const DE_WEEKDAYS: Record<IsoWeekday, string> = {
+  1: "Montag",
+  2: "Dienstag",
+  3: "Mittwoch",
+  4: "Donnerstag",
+  5: "Freitag",
+  6: "Samstag",
+  7: "Sonntag",
+};
+
+/**
+ * B-01 (W3-09c, R-F75-14): every session of the week has its own name. A
+ * template name the week uses more than once takes the session's weekday
+ * ("Oberkörper Montag", "Oberkörper Donnerstag"), never a letter or number,
+ * so the server has nothing to number ("Oberkörper 2") and the check finds
+ * no `session_names_numbered`. A name used once stays as it is. Every
+ * strength session of the template has its weekday; one without keeps its
+ * name (the server then decides).
+ */
+export function distinctSessionNames<
+  T extends { name_de: string; weekday: IsoWeekday | null },
+>(sessions: readonly T[]): T[] {
+  const key = (name: string) => name.trim().toLowerCase();
+  const count = new Map<string, number>();
+  for (const s of sessions)
+    count.set(key(s.name_de), (count.get(key(s.name_de)) ?? 0) + 1);
+  return sessions.map((s) =>
+    (count.get(key(s.name_de)) ?? 0) > 1 && s.weekday !== null
+      ? { ...s, name_de: `${s.name_de} ${DE_WEEKDAYS[s.weekday]}` }
+      : s,
+  );
+}
 
 /* ----------------------------------------------------------------- Input/Output */
 
@@ -1266,6 +1301,18 @@ export function sessionSlots(input: SessionSlotsInput): SessionSlotsResult {
           over(TIME_OVERRIDABLE_ABOVE)
         )
           drop(b);
+      // B-05 (W3-09c, OR-56 Nr. 3, R-F81-03): still above the block limit
+      // of the budget (1.40 up to 30 min, else 1.35), the slots kept for a
+      // weekly pattern or R-F70-04 go too, last first; never the main lift.
+      // The time wins (as OR-67 W2-09f c): the week says what is missing
+      // (`pattern_week_uncovered`, `group_frequency_unreachable`).
+      const limit =
+        input.budget_min <= SHORT_SESSION_MAX_MIN
+          ? SHORT_SESSION_MAX_RATIO
+          : TIME_OVERRIDABLE_ABOVE;
+      if (input.budget_min > 0)
+        for (const b of [...built].reverse())
+          if (b.slot.role !== "main" && over(limit)) drop(b);
     }
   }
 
@@ -1313,6 +1360,174 @@ export function sessionSlots(input: SessionSlotsInput): SessionSlotsResult {
     ),
     dropped,
   };
+}
+
+/**
+ * R-F70-04 (W3-09c2, OR-79): the groups below `required` sessions that the
+ * week notes (`group_frequency_unreachable`): only those already below
+ * before the planner's own 20-set cap (structural). A group the cap took
+ * below is the planner's to keep, never a notice.
+ */
+export function structuralFrequencyGaps<G extends string>(
+  groups: readonly G[],
+  beforeCap: ReadonlyMap<G, number>,
+  after: ReadonlyMap<G, number>,
+  required: number,
+): Array<{ group: G; sessions: number }> {
+  return groups
+    .filter(
+      (g) =>
+        (after.get(g) ?? 0) < required && (beforeCap.get(g) ?? 0) < required,
+    )
+    .map((g) => ({ group: g, sessions: after.get(g) ?? 0 }));
+}
+
+/**
+ * B-05 (W3-09c, I-16): the two places of a superset are neighbours. A pair
+ * whose places a dropped or kept slot separates ("S1-1" with "S1-4") would
+ * be stored without its superset (`buildPlanFromPicks` leaves a broken pair
+ * out), and the filled session would take longer than the planned one. The
+ * later partner moves right behind the earlier one; the main lift stays
+ * first, the order of all other slots stays.
+ */
+export function adjacentSupersets(session: SessionTemplate): SessionTemplate {
+  if (session.superset_pairs.length === 0) return session;
+  const slots = [...session.slots];
+  for (const [a, b] of session.superset_pairs) {
+    const ia = slots.findIndex((x) => x.slot_id === a);
+    const ib = slots.findIndex((x) => x.slot_id === b);
+    if (ia < 0 || ib < 0 || Math.abs(ia - ib) === 1) continue;
+    const [first, second] = ia < ib ? [ia, ib] : [ib, ia];
+    const [moved] = slots.splice(second, 1);
+    slots.splice(first + 1, 0, moved!);
+  }
+  return { ...session, slots };
+}
+
+/**
+ * Candidates the final template still offers per slot (B-04, B-08, W3-09c):
+ * every exercise the model may pick from the list keeps the planner's plan
+ * inside its own check. The filter only narrows the candidate list (the
+ * check matches positions by `patterns` and `roles_ok`, so a user's own
+ * exercise is judged as before); the representative always stays.
+ *
+ * - The slot keeps the measure of its representative (a hold slot lists
+ *   holds, a reps slot reps): no position without a target (B-03, planner
+ *   side) and no hold counted as unknown leg load (`leg_load_above_skeleton`).
+ * - A main or secondary slot with two patterns lists only its own pattern
+ *   when its representative has it: the fallback plane stays the fallback,
+ *   so two picks never leave a weekly plane out (`pattern_week_missing`,
+ *   R-F26-05).
+ * - A carrier of a weekly pattern (`locked`, from the week) lists only
+ *   exercises that carry it (R-F26-05, E6 2.13 Zeit Nr. 3).
+ * - On a day below heavy, a slot without leg work lists no leg exercise
+ *   (`leg_load_above_skeleton`, F27).
+ * - The only compound slot of a session lists only compounds
+ *   (`no_compound`, R-F26-09).
+ * - A candidate that on its own (the other slots at their representative)
+ *   puts the session above its block limit (1.40 up to 30 min, else 1.35)
+ *   is left out (`time_budget_exceeded`, R-F81-03).
+ */
+export function guardedCandidates(
+  session: SessionTemplate,
+  profile: PlannerProfile,
+  catalog: readonly PlannerExercise[],
+  locked: ReadonlyMap<string, readonly Pattern[]> = new Map(),
+): SessionTemplate {
+  const ranked = session.slots.map((slot) =>
+    rankedCandidates(slot as PlannedSlot, profile, catalog, []),
+  );
+  const repOf = (i: number) =>
+    ranked[i]!.find(
+      (c) => c.exercise.exercise_id === session.slots[i]!.representative_id,
+    ) ?? null;
+  const reps = session.slots.map((_, i) => repOf(i));
+  if (reps.some((r) => r === null)) return session;
+  const compoundSlots = reps.filter((r) => r!.traits.compound).length;
+  const legOf = (e: PlannerExercise) =>
+    e.primary_muscles.some((m) =>
+      (LEG_MUSCLES as readonly string[]).includes(m),
+    );
+  const limit =
+    session.budget_min <= SHORT_SESSION_MAX_MIN
+      ? SHORT_SESSION_MAX_RATIO
+      : TIME_OVERRIDABLE_ABOVE;
+  const groups = new Map<string, number>();
+  session.superset_pairs.forEach(([a, b], k) => {
+    groups.set(a, k + 1);
+    groups.set(b, k + 1);
+  });
+  const main = session.slots.find((s) => s.role === "main");
+  const ratioWith = (at: number, traits: ExerciseTraits): number | null =>
+    estimateSessionTime({
+      items: session.slots.map((slot, i) => ({
+        plan_item_id: slot.slot_id,
+        traits: i === at ? traits : reps[i]!.traits,
+        role: slot.role,
+        sets: slot.sets_target,
+        reps_min: slot.reps_min,
+        reps_max: slot.reps_max,
+        target_seconds: slot.target_seconds,
+        rest_seconds: slot.rest_s,
+        superset_group: groups.get(slot.slot_id) ?? null,
+        exercise_order: i + 1,
+      })),
+      warmup_sets_main: main
+        ? main.warmup_sets
+        : session.template === "runner_strength"
+          ? 1
+          : 0,
+      general_warmup_min: session.general_warmup_min,
+      cardio_finisher_min: session.cardio_finisher_min,
+      mobility_after_min: session.mobility_after_min,
+      combine_run_min: session.combine_run_min,
+      budget_min: session.budget_min,
+    }).budget_ratio;
+  const slots = session.slots.map((slot, i) => {
+    const rep = reps[i]!;
+    const measure = rep.traits.measure;
+    const own =
+      slot.role !== "accessory" &&
+      slot.runner_slot_type === null &&
+      slot.filter.patterns.length === 2 &&
+      rep.traits.pattern === slot.filter.patterns[0]
+        ? slot.filter.patterns[0]
+        : null;
+    const onlyCompound = compoundSlots === 1 && rep.traits.compound;
+    const excluded = ranked[i]!.filter((c) => {
+      if (c === rep || c.traits.measure !== measure) return false;
+      if (own !== null && c.traits.pattern !== own) return true;
+      // A slot without leg work on a day below heavy never brings leg sets
+      // in (F27: light 1–5, none 0; `leg_load_above_skeleton`).
+      if (
+        session.leg_load !== "heavy" &&
+        !legOf(rep.exercise) &&
+        legOf(c.exercise)
+      )
+        return true;
+      const keepPatterns = locked.get(slot.slot_id);
+      if (keepPatterns && !keepPatterns.includes(c.traits.pattern)) return true;
+      if (onlyCompound && !c.traits.compound) return true;
+      if (session.budget_min <= 0) return false;
+      const r = ratioWith(i, c.traits);
+      return r !== null && r > limit + 1e-9;
+    }).map((c) => c.exercise.exercise_id);
+    return {
+      ...slot,
+      filter: {
+        ...slot.filter,
+        measure: slot.filter.measure ?? measure,
+        ...(excluded.length > 0
+          ? {
+              exclude_ids: [
+                ...new Set([...(slot.filter.exclude_ids ?? []), ...excluded]),
+              ].sort(),
+            }
+          : {}),
+      },
+    };
+  });
+  return { ...session, slots };
 }
 
 /**

@@ -582,10 +582,17 @@ describe("B-07: focus_not_emphasised with the planner's focus_bonus_halved", () 
 
 describe("OR-73: beginner_group_frequency_low with the planner's notice (OR-69 pattern)", () => {
   // A residual of the round trip: the planner cannot train a group twice.
+  // Since W3-09c the planner notes it itself; the case is taken without
+  // that notice, so the test adds it back on its own.
   const residual = (() => {
     for (let i = 0; i < 1000; i++) {
-      const c = tryCase(`free-${i}`, randomProfileOf("free", i));
-      if (c === null) continue;
+      const planned = tryCase(`free-${i}`, randomProfileOf("free", i));
+      if (planned === null) continue;
+      const scaffold = copy(planned.scaffold);
+      scaffold.template.notices = scaffold.template.notices.filter(
+        (n) => !FREQUENCY_NOTICES.includes(n.code),
+      );
+      const c = { ...planned, scaffold };
       // A group the planner trains once (so a user can fall below it).
       const f = blocking(evaluate(c, c.plan)).find(
         (x) => x.code === "beginner_group_frequency_low" && x.data.value === 1,
