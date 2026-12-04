@@ -577,7 +577,7 @@ export class TrainingPlanService {
       validation:
         plan.status === "draft"
           ? this.checked(
-              projectVersion(dataset, plan),
+              version,
               dataset,
               undefined,
               undefined,
