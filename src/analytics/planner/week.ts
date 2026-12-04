@@ -724,10 +724,13 @@ export function planWeek(
         // B-09 (W2-09b, R-F46-01, R-F46-09): never longer than the single-run
         // cap of the last 30 days; the safety cap goes before the minimum.
         // OR-65 W2-09e (e): run-walk sessions of the re-entry too.
+        // OR-71 (W3-09c): a run the cap shortens is `downgraded`, so the
+        // check counts it with the week's minutes (effectiveRuns), not with
+        // the stored template length.
         if (singleCap !== null && !run.is_race && run.minutes > singleCap) {
           if (run.long && singleCap < typeMinimum(run.run_type, runLevel))
             run = easyOf(run);
-          run.minutes = singleCap;
+          run = { ...run, minutes: singleCap, downgraded: true };
         }
         return { ...run, slot };
       });
