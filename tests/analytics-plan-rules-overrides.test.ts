@@ -432,6 +432,69 @@ describe("overrideCovers", () => {
     expect(overrideCovers(override, two)).toBe(false);
   });
 
+  describe("OR-78: direction of every kind of quantity", () => {
+    const cases = [
+      {
+        name: "byCount (protect_area_high_load, data.count, up)",
+        code: "protect_area_high_load" as const,
+        scope: { session_id: "A" },
+        data: (n: number) => ({ count: n }),
+        at: 2,
+        beyond: 3,
+        wrong: 1,
+      },
+      {
+        name: "fewer_days_than_skeleton (data.value, down)",
+        code: "fewer_days_than_skeleton" as const,
+        scope: {},
+        data: (n: number) => ({ value: n, expected: 5 }),
+        at: 3,
+        beyond: 2,
+        wrong: 4,
+      },
+      {
+        name: "leg_load_above_skeleton (rank, up)",
+        code: "leg_load_above_skeleton" as const,
+        scope: { weekday: 2 as const, session_id: "A" },
+        data: (n: number) => ({ value: n, level: "light" }),
+        at: 1,
+        beyond: 2,
+        wrong: 0,
+      },
+      {
+        name: "time_budget_exceeded (minutes, up)",
+        code: "time_budget_exceeded" as const,
+        scope: { session_id: "A" },
+        data: (n: number) => ({ value: n, minutes: n, budget: 60 }),
+        at: 90,
+        beyond: 91,
+        wrong: 85,
+      },
+    ];
+    for (const c of cases)
+      test(`${c.name}: covered up to value, not beyond; a value on the other side does not cover`, () => {
+        const finding = (n: number) => ({
+          code: c.code,
+          scope: c.scope,
+          data: c.data(n),
+        });
+        const atValue = stored(c.code, c.scope, c.at);
+        expect(overrideCovers(atValue, finding(c.at))).toBe(true);
+        expect(overrideCovers(atValue, finding(c.beyond))).toBe(false);
+        // An override given for the milder number does not cover the worse one.
+        expect(
+          overrideCovers(stored(c.code, c.scope, c.wrong), finding(c.at)),
+        ).toBe(false);
+        // The milder finding lies inside the accepted value.
+        expect(overrideCovers(atValue, finding(c.wrong))).toBe(true);
+        // Without value nothing is covered.
+        expect(overrideCovers(stored(c.code, c.scope), finding(c.at))).toBe(
+          false,
+        );
+        expect(overrideValueOf(finding(c.at))).toBe(c.at);
+      });
+  });
+
   test("a code without a quantity keeps the old rule: value bounds data.value, no value covers", () => {
     const spacing = {
       code: "hard_run_after_heavy_legs" as const,

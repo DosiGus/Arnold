@@ -215,10 +215,13 @@ function templatesOf(scaffold: Planned | null): Map<string, SessionTemplate> {
 
 /**
  * Strength beginner (A-14, R-F37-04, R-F90-06): the scaffold's resolved
- * level first (as `rules-week.ts`), also with `profile = null`; without a
- * scaffold the profile like the planner (R-F1-08, U-b-37: unknown or
+ * level first, as `levelsOf` in `rules-week.ts`, also with `profile = null`;
+ * without a scaffold the profile (R-F1-08, U-b-37: unknown or
  * `last_training = never` is a beginner); without both the level is unknown
- * (OR-65 F4).
+ * (OR-65 F4). Deliberately the stricter variant of `levelsOf` (OR-78): a
+ * scaffold level `null` counts as beginner (like the planner, OR-65 F5), and
+ * no module condition applies, since these rules only look at strength
+ * positions that exist.
  */
 function isBeginner(input: RuleInput): boolean {
   const { scaffold, profile } = input;

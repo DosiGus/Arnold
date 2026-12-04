@@ -48,7 +48,13 @@ jobs:
         run: |
           browsers=chromium
           grep -qi webkit playwright.config.ts && browsers="chromium webkit"
-          npx playwright install --with-deps $browsers
+          # GitHub runners sometimes hang while downloading browsers: cap each try, retry up to 3 times.
+          for attempt in 1 2 3; do
+            timeout 300 npx playwright install --with-deps $browsers && exit 0
+            echo "playwright install attempt $attempt failed or timed out"
+            sleep 10
+          done
+          exit 1
 
       - name: Browser tests (Playwright)
         run: npm run test:e2e
