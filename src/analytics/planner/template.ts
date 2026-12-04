@@ -44,6 +44,7 @@ import {
   SLOT_SETS_FLOOR,
   FOCUS_MARGIN_SETS,
   roundHalfUp,
+  WEEKLY_SETS_HARD_CAP_NO_WISH,
 } from "./constants.js";
 import { traitsOf } from "./exercise-traits.js";
 import { fractionalSets, legSetsOf } from "./set-count.js";
@@ -2055,6 +2056,44 @@ export function planTemplate(
     focus_margin: focusMargin,
     range_min: rangeMin,
   });
+  // OR-65 W2-09e (h), R-F80-11: a group without a week target (arms, core,
+  // calves) stays at 20 primary sets at most; compound pulls credit the arms
+  // fully, so the slots that train only such a group give way first.
+  {
+    const tableSets = new Map(
+      first.sessions.flatMap((x) =>
+        x.slots.map((slot) => [slot.slot_id, slot.sets_target] as const),
+      ),
+    );
+    const setsOf = (id: string) => setsBySlot[id] ?? tableSets.get(id) ?? 0;
+    const full = (credit: number | undefined) => (credit ?? 0) >= 1 - 1e-9;
+    const noTarget = new Set<VolumeGroup>();
+    for (const slot of fitSlots)
+      for (const [g, v] of Object.entries(slot.credits))
+        if (full(v) && !(g in volume.weekly_sets)) noTarget.add(g as VolumeGroup);
+    for (const group of noTarget) {
+      const carriers = fitSlots.filter((x) => full(x.credits[group]));
+      let total = carriers.reduce((sum, x) => sum + setsOf(x.slot_id), 0);
+      const only = carriers.filter(
+        (x) =>
+          x.role === "accessory" &&
+          !Object.entries(x.credits).some(
+            ([g, v]) => g !== group && full(v) && g in volume.weekly_sets,
+          ),
+      );
+      while (total > WEEKLY_SETS_HARD_CAP_NO_WISH) {
+        const next = only
+          .filter((x) => setsOf(x.slot_id) > 0)
+          .sort((a, b) => setsOf(b.slot_id) - setsOf(a.slot_id))[0];
+        if (next === undefined) break;
+        // Never below the floor of a slot: then the slot leaves the week.
+        const now = setsOf(next.slot_id);
+        const to = now - 1 < SLOT_SETS_FLOOR ? 0 : now - 1;
+        setsBySlot[next.slot_id] = to;
+        total -= now - to;
+      }
+    }
+  }
   let final = buildSessions(setsBySlot, new Set());
 
   // A-07 (W2-09a, U-a-5, E6 2.13 Zeit Nr. 3): a slot that carried the last
