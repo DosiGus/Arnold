@@ -44,7 +44,9 @@ import {
   SLOT_SETS_FLOOR,
   FOCUS_MARGIN_SETS,
   roundHalfUp,
+  WEEKLY_SETS_HARD_CAP_NO_WISH,
 } from "./constants.js";
+import { traitsOf } from "./exercise-traits.js";
 import { fractionalSets, legSetsOf } from "./set-count.js";
 import { isLegDemandingRun } from "./run-classes.js";
 import {
@@ -132,6 +134,8 @@ const SUNDAY: IsoWeekday = 7;
  * (`race_beyond_half_marathon`, hard). Not a tunable constant.
  */
 const HALF_MARATHON_KM = 21.1;
+/** R-F70-04: sessions a beginner trains every main group in (from 3 strength sessions on). */
+const BEGINNER_GROUP_FREQUENCY = 2;
 const raceDistanceOf = (km: number | null): RaceDistance | null =>
   km === null ? null : km <= 5 ? "5k" : km <= 10 ? "10k" : "half_marathon";
 
@@ -2052,6 +2056,45 @@ export function planTemplate(
     focus_margin: focusMargin,
     range_min: rangeMin,
   });
+  // OR-65 W2-09e (h), R-F80-11: a group without a week target (arms, core,
+  // calves) stays at 20 primary sets at most; compound pulls credit the arms
+  // fully, so the slots that train only such a group give way first.
+  {
+    const tableSets = new Map(
+      first.sessions.flatMap((x) =>
+        x.slots.map((slot) => [slot.slot_id, slot.sets_target] as const),
+      ),
+    );
+    const setsOf = (id: string) => setsBySlot[id] ?? tableSets.get(id) ?? 0;
+    const full = (credit: number | undefined) => (credit ?? 0) >= 1 - 1e-9;
+    const noTarget = new Set<VolumeGroup>();
+    for (const slot of fitSlots)
+      for (const [g, v] of Object.entries(slot.credits))
+        if (full(v) && !(g in volume.weekly_sets))
+          noTarget.add(g as VolumeGroup);
+    for (const group of noTarget) {
+      const carriers = fitSlots.filter((x) => full(x.credits[group]));
+      let total = carriers.reduce((sum, x) => sum + setsOf(x.slot_id), 0);
+      const only = carriers.filter(
+        (x) =>
+          x.role === "accessory" &&
+          !Object.entries(x.credits).some(
+            ([g, v]) => g !== group && full(v) && g in volume.weekly_sets,
+          ),
+      );
+      while (total > WEEKLY_SETS_HARD_CAP_NO_WISH) {
+        const next = only
+          .filter((x) => setsOf(x.slot_id) > 0)
+          .sort((a, b) => setsOf(b.slot_id) - setsOf(a.slot_id))[0];
+        if (next === undefined) break;
+        // Never below the floor of a slot: then the slot leaves the week.
+        const now = setsOf(next.slot_id);
+        const to = now - 1 < SLOT_SETS_FLOOR ? 0 : now - 1;
+        setsBySlot[next.slot_id] = to;
+        total -= now - to;
+      }
+    }
+  }
   let final = buildSessions(setsBySlot, new Set());
 
   // A-07 (W2-09a, U-a-5, E6 2.13 Zeit Nr. 3): a slot that carried the last
@@ -2148,14 +2191,6 @@ export function planTemplate(
       }
     }
   }
-  // OR-53 Nr. 2 (W2-09b): a weekly pattern without any candidate (home
-  // without equipment, no pull) is said, not silently ok.
-  for (const need of needs)
-    if (!need.some((p) => present.has(p)))
-      notices.push({
-        code: "pattern_week_uncovered",
-        data: { patterns: need.join(",") },
-      });
   if (keep.size > 0) {
     // The rebuilt pass must not push out the last carrier of another weekly
     // pattern (R-F26-05): those slots are kept too.
@@ -2167,6 +2202,102 @@ export function planTemplate(
     }
     final = buildSessions(restoredSets, keep, prefer);
   }
+  // OR-65 W2-09e (c), R-F70-04: a beginner with three or more full strength
+  // sessions trains every main group twice a week. A slot dropped for time
+  // (or fitted to 0 sets) in a session that does not train the group yet
+  // comes back with the floor of sets and is kept, like A-07.
+  if ((strengthLevel ?? "beginner") === "beginner" && fullCount >= 3) {
+    const trainedBy = (session: SessionTemplate): Set<VolumeGroup> => {
+      const reps = final.results.get(session.session_key)!.representatives;
+      const out = new Set<VolumeGroup>();
+      for (const slot of session.slots) {
+        const id = reps[slot.slot_id];
+        if (id === undefined || slot.sets_target <= 0) continue;
+        for (const [g, credit] of Object.entries(creditOf(id)))
+          if ((credit ?? 0) >= 1 - 1e-9) out.add(g as VolumeGroup);
+      }
+      return out;
+    };
+    const full = final.sessions.filter((x) => !x.supplementary);
+    const trained = new Map(full.map((x) => [x.session_key, trainedBy(x)]));
+    let added = false;
+    for (const group of Object.keys(volume.weekly_sets) as VolumeGroup[]) {
+      let count = full.filter((x) =>
+        trained.get(x.session_key)!.has(group),
+      ).length;
+      const bySlack = [...full].sort(
+        (a, b) =>
+          (final.results.get(a.session_key)?.time.budget_ratio ?? 1) -
+          (final.results.get(b.session_key)?.time.budget_ratio ?? 1),
+      );
+      for (const session of bySlack) {
+        if (count >= BEGINNER_GROUP_FREQUENCY) break;
+        const key = session.session_key;
+        if (trained.get(key)!.has(group)) continue;
+        const firstSession = first.sessions.find((x) => x.session_key === key);
+        const options: Array<{ slot: SessionSlot; exercise_id: string }> = [
+          ...final.results.get(key)!.dropped,
+          ...(first.results.get(key)?.dropped ?? []),
+          ...(firstSession?.slots ?? [])
+            .filter((x) => restoredSets[x.slot_id] === 0)
+            .map((x) => ({
+              slot: x,
+              exercise_id:
+                first.results.get(key)!.representatives[x.slot_id] ?? "",
+            })),
+        ];
+        const legNow = legSetsOf(itemsOf(session, final), musclesOf);
+        const hit = options.find(
+          (o) =>
+            !keep.has(o.slot.slot_id) &&
+            (creditOf(o.exercise_id)[group] ?? 0) >= 1 - 1e-9 &&
+            !(
+              isLegExercise(o.exercise_id) &&
+              session.leg_load === "light" &&
+              (legNow === null || legNow + SLOT_SETS_FLOOR > LEG_DAY_CAP_LIGHT)
+            ),
+        );
+        if (!hit) continue;
+        restoredSets[hit.slot.slot_id] = SLOT_SETS_FLOOR;
+        keep.add(hit.slot.slot_id);
+        for (const g of Object.keys(creditOf(hit.exercise_id)))
+          if ((creditOf(hit.exercise_id)[g as VolumeGroup] ?? 0) >= 1 - 1e-9)
+            trained.get(key)!.add(g as VolumeGroup);
+        count += 1;
+        added = true;
+      }
+    }
+    if (added) {
+      for (const need of needs) {
+        const carriers = final.sessions
+          .filter((x) => !x.supplementary)
+          .flatMap((x) => x.slots.filter((y) => need.includes(y.pattern)));
+        if (carriers.length === 1) keep.add(carriers[0]!.slot_id);
+      }
+      final = buildSessions(restoredSets, keep, prefer);
+    }
+  }
+  // OR-53 Nr. 2 (W2-09b), OR-65 W2-09e (b): a weekly pattern counts only
+  // where a slot of the final pass really carries it (representative with
+  // repetitions and sets; holds do not count, E3 1.1). Otherwise it is
+  // said (home without equipment, no pull), never silently ok.
+  const carried = new Set<Pattern>();
+  for (const session of final.sessions) {
+    if (session.supplementary) continue;
+    const reps = final.results.get(session.session_key)!.representatives;
+    for (const slot of session.slots) {
+      const exercise = byId.get(reps[slot.slot_id] ?? "");
+      if (exercise === undefined || slot.sets_target <= 0) continue;
+      const traits = traitsOf(exercise);
+      if (traits.measure === "reps") carried.add(traits.pattern);
+    }
+  }
+  for (const need of needs)
+    if (!need.some((p) => carried.has(p)))
+      notices.push({
+        code: "pattern_week_uncovered",
+        data: { patterns: need.join(",") },
+      });
   for (const notice of final.notices) notices.push(notice);
   mobility.splice(0, mobility.length, ...final.mobility);
   restI = final.restI;
@@ -2233,15 +2364,20 @@ export function planTemplate(
   for (const g of volume.focus.groups) {
     const own = weekly_sets[g];
     if (own === undefined) continue;
+    // OR-65 W2-09e: fractional sets, as the check counts them (a rounded
+    // T of 5 can hide 4.5 sets below median + margin).
     const others = (Object.keys(weekly_sets) as VolumeGroup[])
       .filter((x) => !volume.focus.groups.includes(x))
-      .map((x) => weekly_sets[x]!.target);
+      .map((x) => planned[x] ?? 0);
     if (others.length === 0) continue;
     const median = medianOf(others);
     // The notice takes the full margin of R-F20-06 (FOCUS_MARGIN_SETS), also
     // where the bonus could not be granted (U-a-10 lowers only the check).
     const margin = FOCUS_MARGIN_SETS;
-    if (own.target < median + margin)
+    if (
+      own.target < medianOf(others.map(roundHalfUp)) + margin ||
+      (planned[g] ?? 0) < median + margin - 1e-9
+    )
       notices.push({
         code: "focus_margin_unreachable",
         data: { group: g, sets: own.target, median, margin },

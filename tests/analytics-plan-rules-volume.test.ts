@@ -20,6 +20,7 @@ import { TIME_RULES } from "../src/analytics/plan-rules/rules-time";
 import {
   ANALYSIS_VOLUME_MIN_SETS,
   VOLUME_RULES,
+  volumeCounter,
 } from "../src/analytics/plan-rules/rules-volume";
 import { candidatesFor } from "../src/analytics/planner/candidates";
 import {
@@ -372,6 +373,45 @@ describe("weekly_sets_out_of_tolerance (R-F75-27, R-F80-04, R-F80-11, U-b-8)", (
     );
     expect(raws.map((f) => f.scope)).toEqual([{ muscle_group: CHEST }]);
     expect(raws[0]!.data.value).toBeUndefined();
+  });
+
+  test("a re-entry week counts the week's sets of the own plan; raised sets count as stored (W3-01c)", () => {
+    const profile = p0({ strength_last_training: "gt12m", days_per_week: 4 });
+    const sc = scaffoldOf(profile);
+    const first = {
+      ...standardStateFor(sc.template, MON),
+      plan_start_date: MON,
+      today_local: MON,
+      run_block_start_date: null,
+    };
+    const c = ctx({ week_state: first });
+    const week = planWeek(sc.template, first, profile);
+    expect(week.modifiers).toContain("reentry_strength");
+    const T = week.weekly_sets_target[CHEST] as number;
+    expect(T).toBeLessThan(
+      sc.standard_week.weekly_sets_target[CHEST] as number,
+    );
+    // The plan as created (standard week): the week's sets count, no block.
+    const own = planOf(sc);
+    const input = inputOf(own, sc, profile, undefined, c);
+    expect(
+      of(check(VOLUME_RULES, input), "weekly_sets_out_of_tolerance"),
+    ).toEqual([]);
+    expect(input.weekly_sets[CHEST]).toEqual(
+      volumeCounter(input).setsOf(own.sessions.flatMap((s) => s.items))[CHEST],
+    );
+    // The user raised every chest position by one set: stored sets count.
+    const raised = structuredClone(own);
+    for (const item of raised.sessions.flatMap((s) => s.items))
+      if (item.primary_muscles.includes("chest") && item.sets !== null)
+        item.sets += 1;
+    const found = of(
+      check(VOLUME_RULES, inputOf(raised, sc, profile, undefined, c)),
+      "weekly_sets_out_of_tolerance",
+    ).find((f) => f.scope.muscle_group === CHEST);
+    expect(found?.data.value as number).toBeGreaterThan(
+      Math.min(T + toleranceOf(T), 20),
+    );
   });
 
   test("E5 1.6: T = 12, d = 2: 10 and 14 pass, 9 and 15 block; above 20 only by override", () => {
