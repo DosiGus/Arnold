@@ -128,10 +128,95 @@ export function strengthSessionsOf(input: RuleInput): Session[] {
   );
 }
 
-const countedOf = (item: Item): CountedItem => ({
+/** Sets and RIR a position has in the checked week (W3-01c). */
+export interface WeekValues {
+  sets: number;
+  target_rir: number | null;
+}
+
+/**
+ * The positions as the checked week has them (W3-01c, like the runs of
+ * OR-62 F1): a position bound to a template slot (`slot_id` of its own bound
+ * session) that the user left as it was created (sets and RIR of the stored
+ * standard week or of the template slot), in a session on its template
+ * weekday, counts with the week's sets and RIR of that slot (ramp, F71
+ * stages, lighter week, taper, `reentry_strength`, `start_low_volume`, the
+ * heavy → light cap). A slot or session the week does not hold (skipped day
+ * of a partial week, dropped unit) counts 0 sets. Only the first position of
+ * a slot (session order, `exercise_order`) is the slot's own; a duplicate, a
+ * changed or moved position, one without binding, and every position without
+ * a week keep their stored values (cautious: own changes are measured as
+ * stored). Keyed by `plan_item_id`; positions with stored values are absent.
+ */
+export function weekValuesOf(
+  input: Pick<RuleInput, "plan" | "scaffold" | "week">,
+): Map<string, WeekValues> {
+  const out = new Map<string, WeekValues>();
+  const { plan, scaffold, week } = input;
+  if (scaffold === null || week === null) return out;
+  const { template, standard_week, bindings } = scaffold;
+  const keyOf = new Map<string, string>();
+  for (const [key, sessionId] of Object.entries(bindings))
+    if (key.startsWith("s:") && !keyOf.has(sessionId))
+      keyOf.set(sessionId, key.slice(2));
+  const standardSlots = new Map(
+    standard_week.days.flatMap((d) =>
+      (d.strength?.slots ?? []).map((s) => [s.slot_id, s] as const),
+    ),
+  );
+  const claimed = new Set<string>();
+  for (const session of plan.sessions) {
+    const key = keyOf.get(session.session_id);
+    const tpl =
+      key === undefined
+        ? undefined
+        : template.sessions.find((s) => s.session_key === key);
+    if (tpl === undefined) continue;
+    const tplDay = template.days.find((d) => d.session_key === tpl.session_key);
+    const moved = tplDay === undefined || session.weekday !== tplDay.weekday;
+    const weekDay = week.days.find(
+      (d) => !d.skipped && d.strength?.session_key === tpl.session_key,
+    );
+    const items = [...session.items].sort(
+      (a, b) =>
+        a.exercise_order - b.exercise_order ||
+        (a.plan_item_id < b.plan_item_id ? -1 : 1),
+    );
+    for (const item of items) {
+      const slot =
+        item.slot_id === null
+          ? undefined
+          : tpl.slots.find((s) => s.slot_id === item.slot_id);
+      if (slot === undefined || claimed.has(slot.slot_id)) continue;
+      claimed.add(slot.slot_id);
+      const asCreated = (x: {
+        sets_target: number;
+        target_rir: number | null;
+      }) => item.sets === x.sets_target && item.target_rir === x.target_rir;
+      const standard = standardSlots.get(slot.slot_id);
+      if (
+        moved ||
+        !(asCreated(slot) || (standard !== undefined && asCreated(standard)))
+      )
+        continue;
+      const inWeek = weekDay?.strength?.slots.find(
+        (s) => s.slot_id === slot.slot_id,
+      );
+      out.set(
+        item.plan_item_id,
+        inWeek === undefined
+          ? { sets: 0, target_rir: item.target_rir }
+          : { sets: inWeek.sets_target, target_rir: inWeek.target_rir },
+      );
+    }
+  }
+  return out;
+}
+
+const countedOf = (item: Item, week?: WeekValues): CountedItem => ({
   exercise_id: item.exercise_id,
-  sets: item.sets,
-  target_rir: item.target_rir,
+  sets: week?.sets ?? item.sets,
+  target_rir: week === undefined ? item.target_rir : week.target_rir,
   reps_max: item.reps_max,
   target_seconds: item.target_seconds,
   warmup_drill: false,
@@ -171,13 +256,18 @@ function slotCreditsOf(input: RuleInput): Map<string, Credits> {
  * Volume counting of one rule input: credits per set of a position (matched
  * slot credits, else F22 by its muscles) and the sum over positions. A
  * position that is no working set (plyo, RIR above the working limit) counts
- * nothing; unknown sets make the touched groups `null`.
+ * nothing; unknown sets make the touched groups `null`. The weekly sums
+ * (`setsOf`, `primarySetsOf`, `workingSetsOf`) count the positions with the
+ * checked week's sets and RIR (`weekValuesOf`, W3-01c), as
+ * `RuleInput.weekly_sets` does; the plan's structure (`storedSetsOf` for the
+ * focus, `primaryGroupsOf` for frequency and split) stays the stored plan's.
  */
 export function volumeCounter(input: RuleInput) {
   const legSplit = legSplitOf(input);
   const slotCredits = slotCreditsOf(input);
-  const creditsOf = (item: Item): Credits => {
-    const counted = countedOf(item);
+  const week = weekValuesOf(input);
+  const creditsWith = (item: Item, values: WeekValues | undefined): Credits => {
+    const counted = countedOf(item, values);
     if (!isWorkingItem(counted)) return {};
     const fromSlot = slotCredits.get(item.plan_item_id);
     if (fromSlot !== undefined) return fromSlot;
@@ -188,42 +278,69 @@ export function volumeCounter(input: RuleInput) {
     );
     return one as Credits;
   };
-  const setsOf = (items: readonly Item[]) => {
+  /** Credits per set in the checked week. */
+  const creditsOf = (item: Item): Credits =>
+    creditsWith(item, week.get(item.plan_item_id));
+  /** Sets of a position in the checked week; null = unknown. */
+  const weekSetsOf = (item: Item): number | null =>
+    week.get(item.plan_item_id)?.sets ?? item.sets;
+  const sumOf = (items: readonly Item[], stored: boolean) => {
     const out: Partial<Record<VolumeGroup, number | null>> = {};
-    for (const item of items)
-      for (const [group, credit] of Object.entries(creditsOf(item)) as Array<
-        [VolumeGroup, number]
-      >) {
+    for (const item of items) {
+      const values = stored ? undefined : week.get(item.plan_item_id);
+      const sets = values?.sets ?? item.sets;
+      for (const [group, credit] of Object.entries(
+        creditsWith(item, values),
+      ) as Array<[VolumeGroup, number]>) {
         if (credit <= 0) continue;
         const before = out[group];
         out[group] =
-          before === null || item.sets === null
+          before === null || sets === null
             ? null
-            : (before ?? 0) + credit * item.sets;
+            : (before ?? 0) + credit * sets;
       }
+    }
     return out;
   };
+  /** Fractional sets per group in the checked week. */
+  const setsOf = (items: readonly Item[]) => sumOf(items, false);
+  /** Fractional sets per group of the stored plan (its structure: focus). */
+  const storedSetsOf = (items: readonly Item[]) => sumOf(items, true);
+  const primaryOf = (credits: Credits): VolumeGroup[] =>
+    (Object.entries(credits) as Array<[VolumeGroup, number]>)
+      .filter(([, credit]) => credit >= 1 - EPS)
+      .map(([group]) => group);
   /** Sets per group counting only primary credits (a credit of one full set; OR-64 Nr. 2). */
   const primarySetsOf = (items: readonly Item[]) => {
     const out: Partial<Record<VolumeGroup, number | null>> = {};
-    for (const item of items)
-      for (const group of primaryGroupsOf(item)) {
+    for (const item of items) {
+      const sets = weekSetsOf(item);
+      if (sets === 0) continue;
+      for (const group of primaryOf(creditsOf(item))) {
         const before = out[group];
         out[group] =
-          before === null || item.sets === null
-            ? null
-            : (before ?? 0) + item.sets;
+          before === null || sets === null ? null : (before ?? 0) + sets;
       }
+    }
     return out;
   };
-  /** Groups a position trains as primary muscle (credit of one full set, as the planner counts frequency). */
+  /** Known working sets of positions in the checked week. */
+  const workingSetsOf = (items: readonly Item[]): number =>
+    items
+      .filter((i) => isWorkingItem(countedOf(i, week.get(i.plan_item_id))))
+      .reduce((sum, i) => sum + (weekSetsOf(i) ?? 0), 0);
+  /** Groups a position trains as primary muscle (credit of one full set, as the planner counts frequency); the stored plan. */
   const primaryGroupsOf = (item: Item): VolumeGroup[] =>
-    item.sets === 0
-      ? []
-      : (Object.entries(creditsOf(item)) as Array<[VolumeGroup, number]>)
-          .filter(([, credit]) => credit >= 1 - EPS)
-          .map(([group]) => group);
-  return { legSplit, creditsOf, setsOf, primarySetsOf, primaryGroupsOf };
+    item.sets === 0 ? [] : primaryOf(creditsWith(item, undefined));
+  return {
+    legSplit,
+    creditsOf,
+    setsOf,
+    storedSetsOf,
+    primarySetsOf,
+    primaryGroupsOf,
+    workingSetsOf,
+  };
 }
 
 /** Main groups of the check: the week's targets, else the four main groups (analysis). */
@@ -461,7 +578,12 @@ const focusRule: PlanRule = {
     );
     const others = targets.filter((g) => !focus.has(g));
     if (focus.size === 0 || others.length === 0) return out;
-    const weekly = counter.setsOf(input.plan.sessions.flatMap((s) => s.items));
+    // The emphasis is the plan's structure: a week the planner lowers
+    // (ramp, F71, lighter week, taper) scales every group and does not keep
+    // the margin, so the focus counts the stored plan (W3-01c).
+    const weekly = counter.storedSetsOf(
+      input.plan.sessions.flatMap((s) => s.items),
+    );
     const otherSets = others.map((g) => weekly[g] ?? 0);
     if (otherSets.some((v) => v === null)) return out;
     const median = medianOf(otherSets as number[]);
@@ -598,9 +720,7 @@ const sessionCapRule: PlanRule = {
           );
       }
       // Known working sets; unknown sets only count when the known ones already exceed.
-      const working = session.items
-        .filter((i) => isWorkingItem(countedOf(i)))
-        .reduce((sum, i) => sum + (i.sets ?? 0), 0);
+      const working = counter.workingSetsOf(session.items);
       if (working > SESSION_WORKING_SETS_MAX)
         out.push(
           finding(
