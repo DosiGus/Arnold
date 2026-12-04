@@ -6,9 +6,11 @@
  * Shares (R-F45-02/-03, R-F94-03): hard minutes are the work parts of hard
  * and moderate runs (`work_s`, else `RUN_WORK_SHARE`, U-a-30) and of hard
  * cardio units; an unknown run type counts hard as a whole (OR-58 Nr. 3).
- * The race counts as a run for both shares with its work parts, never in
- * `hard_runs` (OR-55 F4, G-13). Unknown minutes leave a share unknown, so no
- * finding (unknown is not 0).
+ * The race counts in neither share, neither in the numerator nor in the
+ * denominator: the 80/20 rule is for the training runs (OR-64 Nr. 1, replaces
+ * OR-55 F4 for these two codes); it never counts in `hard_runs` and stays
+ * hard for spacing (G-13). Unknown minutes of a training run leave a share
+ * unknown, so no finding (unknown is not 0).
  *
  * The register (`codes.ts`) owns class, rule id, texts and status; a rule
  * only returns its raw findings with numbers in `data.value`. Pure.
@@ -78,13 +80,13 @@ const shareRule: PlanRule = {
     const out: Raw[] = [];
     const { plan } = input;
     if (plan.runs.length === 0) return out;
-    if (plan.runs.some((r) => r.minutes === null)) return out;
+    // OR-64 Nr. 1: the race is in neither the numerator nor the denominator.
+    const runs = plan.runs.filter((r) => !r.is_race);
+    if (runs.length === 0 && plan.cardio.length === 0) return out;
+    if (runs.some((r) => r.minutes === null)) return out;
     if (plan.cardio.some((c) => c.minutes === null)) return out;
-    const runMin = plan.runs.reduce((s, r) => s + (r.minutes as number), 0);
-    const runHard = plan.runs.reduce(
-      (s, r) => s + (hardMinutesOf(r) as number),
-      0,
-    );
+    const runMin = runs.reduce((s, r) => s + (r.minutes as number), 0);
+    const runHard = runs.reduce((s, r) => s + (hardMinutesOf(r) as number), 0);
     const finishers = plan.sessions.reduce(
       (s, x) => s + (x.cardio_finisher_min ?? 0),
       0,

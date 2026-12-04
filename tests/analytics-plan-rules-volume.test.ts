@@ -407,6 +407,78 @@ describe("weekly_sets_out_of_tolerance (R-F75-27, R-F80-04, R-F80-11, U-b-8)", (
         "weekly_sets_out_of_tolerance",
       ).filter((f) => f.scope.muscle_group === "arms").length;
     expect([arms(20), arms(21)]).toEqual([0, 1]);
+    // OR-64 Nr. 2: only primary credits count; 44 bench sets give arms 22
+    // as secondary credit (0.5 each): no block, while 21 direct curl sets do.
+    const secondary = of(
+      check(
+        VOLUME_RULES,
+        inputOf(
+          freePlan([{ items: [itemOf("dumbbell-bench-press", 44)] }]),
+          S0,
+          P0,
+          { weekly_sets_target: { [CHEST]: 0 } },
+        ),
+      ),
+      "weekly_sets_out_of_tolerance",
+    ).filter((f) => f.scope.muscle_group === "arms");
+    expect(secondary).toEqual([]);
+  });
+
+  test("race week (OR-55 F3, OR-64 Nr. 5): the standard week's tolerance also holds, for chest and for the leg chains", () => {
+    const widened = (
+      group: VolumeGroup,
+      itemId: string,
+      sets: number,
+      notice: boolean,
+      standard = 12,
+      weekT = 6,
+    ): number => {
+      const scaffold: Planned = {
+        ...S0,
+        template: {
+          ...S0.template,
+          weekly_sets: {
+            ...S0.template.weekly_sets,
+            [group]: {
+              target: standard,
+              allowed_min: standard - 2,
+              allowed_max: standard + 2,
+              range_min: 8,
+              range_max: 16,
+            },
+          },
+        },
+      };
+      const week = {
+        weekly_sets_target: { [group]: weekT },
+        notices: notice
+          ? [{ code: "race_day_units_dropped" as const, data: {} }]
+          : [],
+      };
+      return of(
+        check(
+          VOLUME_RULES,
+          inputOf(
+            freePlan([{ items: [itemOf(itemId, sets)] }]),
+            scaffold,
+            P0,
+            week,
+          ),
+        ),
+        "weekly_sets_out_of_tolerance",
+      ).filter((f) => f.scope.muscle_group === group).length;
+    };
+    // T = 6 (d = 2) allows 4..8; the standard 12 allows up to 14.
+    expect(widened("chest", "pec-deck", 13, false)).toBe(1);
+    expect(widened("chest", "pec-deck", 13, true)).toBe(0);
+    expect(widened("chest", "pec-deck", 15, true)).toBe(1);
+    // The other way round: standard 6 (4..8), the week's T 12 (10..14): 5 passes only in a race week.
+    expect(widened("chest", "pec-deck", 5, false, 6, 12)).toBe(1);
+    expect(widened("chest", "pec-deck", 5, true, 6, 12)).toBe(0);
+    expect(widened("legs_front", "leg-extension", 13, false)).toBe(1);
+    expect(widened("legs_front", "leg-extension", 13, true)).toBe(0);
+    expect(widened("legs_back", "leg-curl", 13, false)).toBe(1);
+    expect(widened("legs_back", "leg-curl", 13, true)).toBe(0);
   });
 
   test("an override with the full scope covers the finding; a smaller value does not", () => {
@@ -613,6 +685,54 @@ describe("focus_not_emphasised (R-F20-06, R-F80-06, U-a-10, E5 B18)", () => {
   test("more than two focus groups halve the bonus: margin 1, so 13 passes and 12 blocks", () => {
     expect(at(13, ["chest", "arms", "core"])).toEqual([]);
     expect(at(12, ["chest", "arms", "core"]).length).toBe(1);
+  });
+
+  test("OR-64 Nr. 3: the margin is the bonus the planner granted; a capped bonus lowers it, the notice keeps the full margin", () => {
+    const profile = p0({ focus_muscle_groups: ["chest"] });
+    const base = scaffoldOf(profile);
+    const withTargets = (chest: number, other: number): Planned => ({
+      ...base,
+      template: {
+        ...base.template,
+        notices: base.template.notices.filter(
+          (n) => n.code !== "focus_margin_unreachable",
+        ),
+        weekly_sets: {
+          ...base.template.weekly_sets,
+          chest: { ...base.template.weekly_sets.chest!, target: chest },
+          back: { ...base.template.weekly_sets.back!, target: other },
+          shoulders: {
+            ...base.template.weekly_sets.shoulders!,
+            target: other,
+          },
+        },
+      },
+    });
+    const run = (scaffold: Planned, chest: number) =>
+      of(
+        check(VOLUME_RULES, inputOf(focusPlan(chest), scaffold, profile, week)),
+        "focus_not_emphasised",
+      ).length;
+    // Bonus 2 granted (14 vs 12): margin 2, so chest 13 at median 12 blocks.
+    expect(run(withTargets(14, 12), 13)).toBe(1);
+    // Bonus capped at 1 (13 vs 12): margin 1, so 13 passes and 12 blocks.
+    expect(run(withTargets(13, 12), 13)).toBe(0);
+    expect(run(withTargets(13, 12), 12)).toBe(1);
+    // With the planner notice the full margin stays (OR-60 b).
+    const capped = withTargets(13, 12);
+    const unreachable: Planned = {
+      ...capped,
+      template: {
+        ...capped.template,
+        notices: [
+          {
+            code: "focus_margin_unreachable",
+            data: { group: "chest", sets: 13, median: 12, margin: 2 },
+          },
+        ],
+      },
+    };
+    expect(run(unreachable, 13)).toBe(1);
   });
 
   test("without a focus nothing; the planner's focus plan through evaluate is overridable at most", () => {

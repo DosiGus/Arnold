@@ -419,6 +419,37 @@ describe("time_budget_long and time_budget_exceeded (R-F63-03/-04, R-F80-09, E5 
     expect(run(tight(false))).toEqual(["time_budget_long"]);
   });
 
+  test("OR-64 Nr. 4: tight is only suppressed while the estimate is not above the planned time", () => {
+    const key = S0.template.sessions[0]!.session_key;
+    const budget = S0.template.sessions[0]!.budget_min;
+    const planned = Math.ceil(budget * 1.3);
+    const scaffold: Planned = {
+      ...S0,
+      template: {
+        ...S0.template,
+        feasibility: {
+          ...S0.template.feasibility,
+          codes: ["session_time_tight"],
+        },
+        sessions: S0.template.sessions.map((s, i) =>
+          i === 0 ? { ...s, planned_min: planned } : s,
+        ),
+      },
+    };
+    const run = (minutes: number) =>
+      codesOf(
+        check(
+          TIME_RULES,
+          inputOf(planOf(scaffold), scaffold, P0, {
+            session_minutes: { [`sess-${key}`]: estimate(minutes, budget) },
+          }),
+        ),
+        TIME,
+      );
+    expect(run(planned)).toEqual([]);
+    expect(run(planned + 1)).toEqual(["time_budget_long"]);
+  });
+
   test("the week's combined run counts (OR-60 c): dropped on X+1 or shortened in the taper", () => {
     const session = S0.template.sessions[0]!;
     const budget = session.budget_min;
@@ -622,14 +653,29 @@ describe("hard_share_high and easy_share_min (R-F45-02/-03, R-F94-03, OR-55 F4)"
       "easy_share_min",
     ]);
   });
-  test("the race counts as a run with its work parts, cardio counts too; unknown minutes stay unknown", () => {
+  test("the race counts in neither numerator nor denominator (OR-64 Nr. 1); cardio counts; unknown minutes stay unknown", () => {
     expect(shares([runOf("b", "base", 70)])).toEqual([]);
+    // Race week: the race (even with unknown minutes) is out, the training runs speak.
     expect(
       shares([
         runOf("b", "base", 70),
         runOf("race", "test", 30, { is_race: true }),
       ]),
-    ).toEqual(SHARES);
+    ).toEqual([]);
+    expect(
+      shares([
+        runOf("b", "base", 70),
+        runOf("race", "test", null, { is_race: true }),
+      ]),
+    ).toEqual([]);
+    expect(
+      shares([
+        runOf("t", "tempo", 30, { work_s: 1800 }),
+        runOf("b", "base", 70),
+        runOf("race", "test", 400, { is_race: true }),
+      ]),
+    ).toEqual(["hard_share_high", "easy_share_min"]);
+    expect(shares([runOf("race", "test", 60, { is_race: true })])).toEqual([]);
     const cardio = (intensity: "easy" | "hard") => [
       {
         session_id: "c",
@@ -721,6 +767,11 @@ describe("strength_priority_run_volume_high (R-F54-02, R-F56-02, U-a-42)", () =>
     expect(
       high([...easy(3), runOf("race", "test", 60, { is_race: true })], gain),
     ).toEqual([]);
+    // OR-58 Nr. 3: an unknown run type is not easy, it counts as hard.
+    expect(
+      high([runOf("m1", "mystery", 30), runOf("m2", "mystery", 30)], gain),
+    ).toEqual(["strength_priority_run_volume_high"]);
+    expect(high([runOf("m1", "mystery", 30), easy(1)[0]!], gain)).toEqual([]);
     // Running priority: no hint.
     const running = withRun({ primary_goal: "endurance_running" });
     expect(priorityOf(running).priority).not.toBe("strength");

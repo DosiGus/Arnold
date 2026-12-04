@@ -203,6 +203,19 @@ export function volumeCounter(input: RuleInput) {
       }
     return out;
   };
+  /** Sets per group counting only primary credits (a credit of one full set; OR-64 Nr. 2). */
+  const primarySetsOf = (items: readonly Item[]) => {
+    const out: Partial<Record<VolumeGroup, number | null>> = {};
+    for (const item of items)
+      for (const group of primaryGroupsOf(item)) {
+        const before = out[group];
+        out[group] =
+          before === null || item.sets === null
+            ? null
+            : (before ?? 0) + item.sets;
+      }
+    return out;
+  };
   /** Groups a position trains as primary muscle (credit of one full set, as the planner counts frequency). */
   const primaryGroupsOf = (item: Item): VolumeGroup[] =>
     item.sets === 0
@@ -210,7 +223,7 @@ export function volumeCounter(input: RuleInput) {
       : (Object.entries(creditsOf(item)) as Array<[VolumeGroup, number]>)
           .filter(([, credit]) => credit >= 1 - EPS)
           .map(([group]) => group);
-  return { legSplit, creditsOf, setsOf, primaryGroupsOf };
+  return { legSplit, creditsOf, setsOf, primarySetsOf, primaryGroupsOf };
 }
 
 /** Main groups of the check: the week's targets, else the four main groups (analysis). */
@@ -367,8 +380,13 @@ const toleranceRule: PlanRule = {
         );
     }
 
-    // Groups without a week target (arms, core, calves): only above 20 (R-F80-11).
-    for (const [group, sets] of Object.entries(weekly) as Array<
+    // Groups without a week target (arms, core, calves): only above 20 (R-F80-11),
+    // counted by primary credits only: secondary credits never make a block
+    // (OR-64 Nr. 2).
+    const primary = counter.primarySetsOf(
+      input.plan.sessions.flatMap((s) => s.items),
+    );
+    for (const [group, sets] of Object.entries(primary) as Array<
       [VolumeGroup, number | null]
     >) {
       if (group in targets || sets === null) continue;
@@ -390,10 +408,43 @@ const toleranceRule: PlanRule = {
 };
 
 /**
+ * Margin of a focus group by the bonus the planner actually granted (OR-64
+ * Nr. 3, U-a-10): `min(margin, template target - start)`, the start being the
+ * target of a main group without focus (not legs), so the cap of range max + 2
+ * or 20 is reflected. Not derivable (no scaffold, focus not in the scaffold's
+ * profile, legs, no group without focus) → `base`. With the notice
+ * `focus_margin_unreachable` the caller keeps `base` (OR-60 b).
+ */
+function appliedMarginOf(
+  input: RuleInput,
+  group: VolumeGroup,
+  base: number,
+  legSplit: boolean,
+): number {
+  const scaffold = input.scaffold;
+  if (scaffold === null || group.startsWith("legs") || group === "core")
+    return base;
+  const planned = new Set(
+    scaffold.profile.focus_muscle_groups.flatMap((n) =>
+      focusGroupsOf(n, legSplit),
+    ),
+  );
+  if (!planned.has(group)) return base;
+  const table = scaffold.template.weekly_sets;
+  const own = table[group]?.target;
+  const start = (Object.keys(table) as VolumeGroup[])
+    .filter((g) => !planned.has(g) && !g.startsWith("legs"))
+    .map((g) => table[g]!.target)[0];
+  if (own === undefined || start === undefined) return base;
+  return Math.min(base, Math.max(0, own - start));
+}
+
+/**
  * Focus (R-F20-06, R-F80-06, U-a-10): a focus group needs at least the median
  * of the other main groups plus the margin; the margin is 2, with more than
- * two focus groups (halved bonus) 1. `focus_margin_unreachable` does not
- * suppress it (OR-60 b).
+ * two focus groups (halved bonus) 1, lowered to the bonus the planner
+ * actually granted (`appliedMarginOf`, OR-64 Nr. 3). `focus_margin_unreachable`
+ * does not suppress it and keeps the full margin (OR-60 b).
  */
 const focusRule: PlanRule = {
   codes: ["focus_not_emphasised"],
@@ -414,13 +465,21 @@ const focusRule: PlanRule = {
     const otherSets = others.map((g) => weekly[g] ?? 0);
     if (otherSets.some((v) => v === null)) return out;
     const median = medianOf(otherSets as number[]);
-    const margin =
+    const baseMargin =
       names.length > FOCUS_GROUPS_AUTO_MAX
         ? FOCUS_MARGIN_HALVED_SETS
         : FOCUS_MARGIN_SETS;
+    const unreachable = new Set(
+      noticesOf(input)
+        .filter((n) => n.code === "focus_margin_unreachable")
+        .map((n) => String(n.data.group)),
+    );
     for (const group of [...focus].sort()) {
       const sets = weekly[group] ?? 0;
       if (sets === null) continue;
+      const margin = unreachable.has(group)
+        ? baseMargin
+        : appliedMarginOf(input, group, baseMargin, counter.legSplit);
       if (sets < median + margin - EPS)
         out.push(
           finding(

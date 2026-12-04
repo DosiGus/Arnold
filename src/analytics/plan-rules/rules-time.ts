@@ -69,7 +69,8 @@ function weekCombineOf(
  * Time budget of strength and combined sessions and of own runs (R-F63-03,
  * R-F63-04, R-F80-09, R-F101-04). A session the planner itself built tight
  * (`session_time_tight` with its planned time above 1.20) does not report
- * `time_budget_long` a second time (OR-55 F3, G-11).
+ * `time_budget_long` a second time, as long as the estimate is not above the
+ * planned time (OR-55 F3, G-11, OR-64 Nr. 4).
  */
 const budgetRule: PlanRule = {
   codes: ["time_budget_exceeded", "time_budget_long"],
@@ -111,12 +112,14 @@ const budgetRule: PlanRule = {
           (week === null || week <= 0 ? 0 : week + COMBINE_TRANSITION_MIN) -
           estimate.parts.combine_run;
       const ratio = settle(total / budget);
+      // OR-64 Nr. 4: only while the estimate is not above the planner's own time.
       const plannedTight =
         tight &&
         template !== undefined &&
         template.planned_min !== null &&
         template.budget_min > 0 &&
-        template.planned_min / template.budget_min > TIME_HINT_ABOVE;
+        template.planned_min / template.budget_min > TIME_HINT_ABOVE &&
+        settle(total) <= template.planned_min;
       push(
         session.session_id,
         ratio,
