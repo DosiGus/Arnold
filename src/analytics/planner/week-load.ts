@@ -8,16 +8,26 @@
  * (`STRENGTH_LOAD_NO_DETAIL_SHARE`); without those either it is unknown
  * (`null`, never 0). `plannedRpeOf` gives the planned session RPE after
  * `SESSION_RPE_PLANNED`. `planWeek` (W2-07) uses both for `planned_load_au`;
- * `weekLoad` follows in W6-03 in this file.
+ * `weekLoad` (W6-03) rates the calendar week against the reference.
  */
 import { RUN_TYPES, type RunType } from "../../shared/run-contract.js";
+import { addDays, compareDate } from "../period.js";
 import {
+  COMPLETED_RPE_FROM_RIR,
   SESSION_RPE_PLANNED,
   STRENGTH_LOAD_NO_DETAIL_SHARE,
   STRENGTH_LOAD_REST_WEIGHT,
+  WEEK_LOAD_HINT_ABOVE,
+  WEEK_LOAD_LOW_BELOW,
 } from "./constants.js";
 import { intensityClassOf } from "./run-classes.js";
-import type { LegLoadLevel, SessionTimeEstimate } from "./types.js";
+import type {
+  LegLoadLevel,
+  SessionLoad,
+  SessionLoadInput,
+  SessionTimeEstimate,
+  WeekLoad,
+} from "./types.js";
 
 /**
  * Load minutes of a strength unit (F82): `work + 0.5 × rest + changeover`
@@ -87,4 +97,229 @@ export function plannedRpeOf(
           : SESSION_RPE_PLANNED.easy_run;
     }
   }
+}
+
+/**
+ * Load minutes of a done strength unit from its set times (F82, E45, R-F110-05):
+ * the work (set start to set end) plus half of the pauses between sets of the
+ * same exercise plus the full changeovers between exercises. Warm-up sets are
+ * the caller's to leave out. Null when a set lacks a time, a time is unreadable
+ * or the order is impossible (unknown is not 0).
+ */
+export function strengthMinutesFromSets(
+  sets: ReadonlyArray<{
+    exercise_order: number;
+    started_at_utc: string | null;
+    ended_at_utc: string | null;
+  }>,
+): number | null {
+  if (sets.length === 0) return null;
+  const timed: Array<{ order: number; start: number; end: number }> = [];
+  for (const set of sets) {
+    const start = set.started_at_utc ? Date.parse(set.started_at_utc) : NaN;
+    const end = set.ended_at_utc ? Date.parse(set.ended_at_utc) : NaN;
+    if (!Number.isFinite(start) || !Number.isFinite(end) || end < start)
+      return null;
+    timed.push({ order: set.exercise_order, start, end });
+  }
+  timed.sort((a, b) => a.start - b.start);
+  let seconds = 0;
+  for (let i = 0; i < timed.length; i += 1) {
+    seconds += (timed[i].end - timed[i].start) / 1000;
+    const next = timed[i + 1];
+    if (!next) break;
+    const gap = (next.start - timed[i].end) / 1000;
+    if (gap < 0) return null;
+    seconds +=
+      next.order === timed[i].order ? STRENGTH_LOAD_REST_WEIGHT * gap : gap;
+  }
+  return seconds / 60;
+}
+
+const round = (value: number, digits: number) => {
+  const f = 10 ** digits;
+  return Math.round(value * f) / f;
+};
+const validRpe = (v: number | null): v is number =>
+  v !== null && Number.isFinite(v) && v >= 0 && v <= 10;
+
+/**
+ * One unit's load (F82): `rpe x minutes`, minutes rounded to whole minutes
+ * first so the shown numbers multiply. Mobility is a known 0 AU (U-b-1, AB-43).
+ * RPE by kind: a done run = run RPE; any done unit = session RPE; a done
+ * strength unit then `clamp(10 - median RIR, 4, 9)`; last the planned RPE
+ * (own cardio by its intensity, AB-60). A planned unit uses the planned RPE.
+ * A missing value makes the load `null`, never 0.
+ */
+function sessionLoadOf(input: SessionLoadInput): SessionLoad {
+  const minutes =
+    input.minutes !== null &&
+    Number.isFinite(input.minutes) &&
+    input.minutes >= 0
+      ? Math.round(input.minutes)
+      : null;
+  const base = {
+    date_local: input.date_local,
+    kind: input.kind,
+    status: input.status,
+    minutes,
+    minutes_source: minutes === null ? null : input.minutes_source,
+  };
+  if (input.kind === "mobility")
+    return { ...base, rpe: null, rpe_source: "none", load_au: 0 };
+  let rpe: number | null = null;
+  let rpe_source: SessionLoad["rpe_source"] = null;
+  const pick = (value: number | null, source: SessionLoad["rpe_source"]) => {
+    if (rpe === null && validRpe(value)) {
+      rpe = value;
+      rpe_source = source;
+    }
+  };
+  if (input.status === "done") {
+    if (input.kind === "run") pick(input.run_rpe, "run_rpe");
+    pick(input.session_rpe, "session_rpe");
+    if (
+      input.kind === "strength" &&
+      input.median_rir !== null &&
+      Number.isFinite(input.median_rir)
+    )
+      pick(
+        Math.min(
+          COMPLETED_RPE_FROM_RIR.max,
+          Math.max(
+            COMPLETED_RPE_FROM_RIR.min,
+            COMPLETED_RPE_FROM_RIR.base - input.median_rir,
+          ),
+        ),
+        "rir",
+      );
+  }
+  pick(input.planned_rpe, "planned");
+  return {
+    ...base,
+    rpe,
+    rpe_source,
+    load_au: rpe === null || minutes === null ? null : round(rpe * minutes, 1),
+  };
+}
+
+/**
+ * Load of one calendar week Mon-Sun by `workout_date_local` (F82, U-b-39).
+ * The week load is the sum of the known unit loads (a lower bound while some
+ * are unknown; `known_share` is their share by count); null when none is
+ * known. `finding` is set only above 1.2 x the reference, only once per week
+ * (the caller says so) and never blocks (I-20). There is no acute-to-chronic
+ * ratio (R-F82-04): `ratio` is the week against its own reference, nothing
+ * else, and no code reads it for decisions. `low_weeks_in_row` counts the
+ * completed weeks before this one (`previous_weeks_au`, most recent first)
+ * below 0.6 x the reference in a row; an unknown week ends the row.
+ */
+export function weekLoad(input: {
+  week_start_local: string;
+  sessions: SessionLoadInput[];
+  reference_load_au: number | null;
+  previous_weeks_au: Array<number | null>;
+  already_hinted_this_week: boolean;
+}): WeekLoad {
+  const first = input.week_start_local;
+  const last = addDays(first, 6);
+  const sessions = input.sessions
+    .filter(
+      (s) =>
+        compareDate(s.date_local, first) >= 0 &&
+        compareDate(s.date_local, last) <= 0,
+    )
+    .map(sessionLoadOf)
+    .sort((a, b) => compareDate(a.date_local, b.date_local));
+  const known = sessions.filter((s) => s.load_au !== null);
+  const week_load_au =
+    known.length === 0
+      ? null
+      : round(
+          known.reduce((sum, s) => sum + (s.load_au ?? 0), 0),
+          1,
+        );
+  const reference =
+    input.reference_load_au !== null &&
+    Number.isFinite(input.reference_load_au) &&
+    input.reference_load_au > 0
+      ? input.reference_load_au
+      : null;
+  const ratio =
+    week_load_au !== null && reference !== null
+      ? round(week_load_au / reference, 3)
+      : null;
+  const above =
+    week_load_au !== null &&
+    reference !== null &&
+    week_load_au - WEEK_LOAD_HINT_ABOVE * reference > 1e-9;
+  let low = 0;
+  for (const au of input.previous_weeks_au) {
+    if (reference === null || au === null) break;
+    if (au - WEEK_LOAD_LOW_BELOW * reference < -1e-9) low += 1;
+    else break;
+  }
+  return {
+    week_start_local: first,
+    sessions,
+    week_load_au,
+    known_share:
+      sessions.length === 0 ? 0 : round(known.length / sessions.length, 3),
+    reference_load_au: reference,
+    ratio,
+    finding:
+      above && !input.already_hinted_this_week
+        ? "week_load_above_reference"
+        : null,
+    low_weeks_in_row: low,
+  };
+}
+
+/**
+ * Load minutes of a done strength unit and where they come from (F82): the
+ * set times when every working set has them (`set_times`), else half the
+ * duration from start to end of the unit (`duration`, via
+ * `strengthLoadMinutes`); else unknown (`null`, never 0).
+ */
+export function doneStrengthMinutes(input: {
+  sets: ReadonlyArray<{
+    exercise_order: number;
+    started_at_utc: string | null;
+    ended_at_utc: string | null;
+  }>;
+  started_at_utc: string | null;
+  ended_at_utc: string | null;
+}): {
+  minutes: number | null;
+  minutes_source: SessionLoadInput["minutes_source"];
+} {
+  const fromSets = strengthMinutesFromSets(input.sets);
+  if (fromSets !== null)
+    return { minutes: fromSets, minutes_source: "set_times" };
+  const start = input.started_at_utc ? Date.parse(input.started_at_utc) : NaN;
+  const end = input.ended_at_utc ? Date.parse(input.ended_at_utc) : NaN;
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start)
+    return { minutes: null, minutes_source: null };
+  const minutes = strengthLoadMinutes(
+    {
+      minutes: null,
+      parts: {
+        warmup: 0,
+        work: null,
+        rest: null,
+        changeover: 0,
+        cardio: 0,
+        mobility_after: 0,
+        combine_run: 0,
+      },
+      unknown_items: [],
+      budget_ratio: null,
+      band: null,
+      model_version: "",
+    },
+    (end - start) / 60_000,
+  );
+  return minutes === null
+    ? { minutes: null, minutes_source: null }
+    : { minutes, minutes_source: "duration" };
 }

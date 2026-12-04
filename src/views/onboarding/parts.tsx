@@ -200,7 +200,7 @@ export function MultiSegmented<T extends string>({
   onChange,
   label,
 }: {
-  options: readonly { value: T; label: string }[];
+  options: readonly { value: T; label: string; hint?: string }[];
   value: readonly T[] | undefined;
   onChange: (v: T[]) => void;
   label: string;
@@ -210,7 +210,7 @@ export function MultiSegmented<T extends string>({
     <div
       role="group"
       aria-label={label}
-      className="flex h-8 w-full gap-0.5 rounded-full p-0.5 text-sm"
+      className="flex min-h-8 w-full gap-0.5 rounded-full p-0.5 text-sm"
       style={{ background: "var(--segmented-control-background)" }}
     >
       {options.map((o) => {
@@ -225,7 +225,7 @@ export function MultiSegmented<T extends string>({
                 on ? sel.filter((x) => x !== o.value) : [...sel, o.value],
               )
             }
-            className={`flex-1 rounded-full font-semibold transition-colors duration-300 focus-visible:outline-2 ${on ? "text-default" : "text-secondary hover:text-default"}`}
+            className={`flex flex-1 flex-col items-center justify-center rounded-full font-semibold transition-colors duration-300 focus-visible:outline-2 ${on ? "text-default" : "text-secondary hover:text-default"}`}
             style={
               on
                 ? { background: "var(--segmented-control-thumb-background)" }
@@ -233,6 +233,11 @@ export function MultiSegmented<T extends string>({
             }
           >
             {o.label}
+            {options.some((x) => x.hint) && (
+              <span className="h-3.5 text-xs font-normal leading-3.5 text-secondary">
+                {o.hint}
+              </span>
+            )}
           </button>
         );
       })}
