@@ -167,8 +167,7 @@ describe("picks", () => {
   it("lets the picked exercise's measure decide seconds or reps and reports a mismatch (OR-59 Nr. 1)", () => {
     const repsId = [...candidates].find(
       (id) =>
-        traitsOf(CATALOG.find((e) => e.exercise_id === id)!).measure ===
-        "reps",
+        traitsOf(CATALOG.find((e) => e.exercise_id === id)!).measure === "reps",
     )!;
     // A reps exercise with seconds in the pick stays a reps exercise.
     const asked = buildPlanFromPicks(

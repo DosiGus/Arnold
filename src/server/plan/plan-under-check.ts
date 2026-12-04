@@ -205,9 +205,7 @@ export function planUnderCheck(
   for (const r of runs)
     if (r.weekday !== null && !runDays.has(r.weekday))
       runDays.set(r.weekday, r.session_id);
-  const mobility: PlanUnderCheck["mobility"] = (
-    version.mobility_sessions ?? []
-  )
+  const mobility: PlanUnderCheck["mobility"] = (version.mobility_sessions ?? [])
     .filter((m) => m.status === "active")
     .map((m) => {
       const weekdays = m.weekdays

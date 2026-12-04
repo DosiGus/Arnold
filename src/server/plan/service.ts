@@ -109,7 +109,11 @@ import type {
   PlanValidationIssue,
 } from "../../shared/plan-contract.js";
 import type { BuiltPlan } from "./build-from-picks.js";
-import { checkTimezone, planUnderCheck, type CheckRules } from "./plan-under-check.js";
+import {
+  checkTimezone,
+  planUnderCheck,
+  type CheckRules,
+} from "./plan-under-check.js";
 import { bindSessions, type PlannedScaffold } from "./scaffold.js";
 
 /** The user's own exercises created alongside a new plan (B11). */
@@ -191,9 +195,7 @@ function pickWarnings(built: BuiltPlan): string[] {
       `Gewählte Übung wird anders gemessen als der Platz (Sekunden oder Wiederholungen), die Übung gilt: ${list(built.measure_mismatch_slot_ids)}.`,
     );
   if (built.unfilled_slot_ids.length)
-    out.push(
-      `Plätze ohne passende Übung: ${list(built.unfilled_slot_ids)}.`,
-    );
+    out.push(`Plätze ohne passende Übung: ${list(built.unfilled_slot_ids)}.`);
   return out;
 }
 
@@ -363,7 +365,8 @@ export class TrainingPlanService {
     timezone = "UTC",
     rules: CheckRules | null = null,
   ): PlanValidationResult {
-    if (this.planner === "v2") return this.checkedV2(version, dataset, base, rules);
+    if (this.planner === "v2")
+      return this.checkedV2(version, dataset, base, rules);
     const extra = [
       ...runValidationIssues(version, dataset, localDay(this.now(), timezone)),
       ...mobilityValidationIssues(version, dataset),
@@ -493,7 +496,10 @@ export class TrainingPlanService {
           dataset,
           timezone: zone,
           now,
-          plan_start_local: localDay(plan.activated_at_utc ?? now.toISOString(), zone),
+          plan_start_local: localDay(
+            plan.activated_at_utc ?? now.toISOString(),
+            zone,
+          ),
         });
       } catch {
         throw plannerFailed();
@@ -1080,13 +1086,11 @@ export class TrainingPlanService {
 
     const changes = [
       ...finalizeModel(model, now),
-      ...cardioRows.map(
-        (row): EntityChange => ({
-          table: "planCardioSessions",
-          before: null,
-          after: row,
-        }),
-      ),
+      ...cardioRows.map((row): EntityChange => ({
+        table: "planCardioSessions",
+        before: null,
+        after: row,
+      })),
     ];
     const candidate = this.candidateDataset(dataset, model, cardioRows);
     const projected = projectVersion(candidate, model.plan);
@@ -1203,7 +1207,14 @@ export class TrainingPlanService {
       operation === "activate_training_plan" ||
       operation === "archive_plan_draft"
     )
-      return this.buildLifecycle(operation, input, dataset, actor, now, profile);
+      return this.buildLifecycle(
+        operation,
+        input,
+        dataset,
+        actor,
+        now,
+        profile,
+      );
 
     let model: DraftModel;
     let basedOn: string | null = null;
@@ -1739,10 +1750,7 @@ export class TrainingPlanService {
     dataset: ArnoldDataset,
     model: DraftModel,
   ): TrainingPlanVersion {
-    return projectVersion(
-      this.candidateDataset(dataset, model),
-      model.plan,
-    );
+    return projectVersion(this.candidateDataset(dataset, model), model.plan);
   }
 
   /**

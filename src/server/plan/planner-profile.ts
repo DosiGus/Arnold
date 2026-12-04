@@ -12,10 +12,7 @@
  * The profile never comes from tool arguments (I-12): the supplier takes the
  * identity from the verified context only.
  */
-import {
-  BODY_AREAS,
-  REENTRY,
-} from "../../analytics/planner/constants.js";
+import { BODY_AREAS, REENTRY } from "../../analytics/planner/constants.js";
 import type {
   BodyArea,
   IsoWeekday,

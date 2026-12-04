@@ -153,9 +153,7 @@ function targetsOf(
     measure === null
       ? (pick?.target_seconds ?? placeSeconds) !== null
       : measure === "seconds";
-  const seconds = hold
-    ? (pick?.target_seconds ?? placeSeconds ?? holdS)
-    : null;
+  const seconds = hold ? (pick?.target_seconds ?? placeSeconds ?? holdS) : null;
   return {
     target_sets: pick?.target_sets ?? week?.sets_target ?? slot.sets_target,
     rep_min: hold ? null : (pick?.rep_min ?? slot.reps_min),
