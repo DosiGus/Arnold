@@ -540,6 +540,14 @@ export function comparePlanVersions(
     [summary.execution_changed, "Ausführung geändert", "Ausführungen geändert"],
   ] as const)
     if (value > 0) headline.push(`${value} ${value === 1 ? singular : plural}`);
+  // Exceptions (W3-07b) have no summary field; the headline names them.
+  for (const [kind, singular, plural] of [
+    ["override_recorded", "Ausnahme aufgenommen", "Ausnahmen aufgenommen"],
+    ["override_removed", "Ausnahme entfernt", "Ausnahmen entfernt"],
+  ] as const) {
+    const value = count(changes, kind);
+    if (value > 0) headline.push(`${value} ${value === 1 ? singular : plural}`);
+  }
   if (!headline.length) headline.push("Keine inhaltlichen Unterschiede.");
   return {
     from: summaries.from,

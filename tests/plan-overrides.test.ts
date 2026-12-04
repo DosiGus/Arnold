@@ -430,6 +430,37 @@ describe("remove_plan_override (route v2)", () => {
   });
 });
 
+describe("compare_plan_versions names exceptions", () => {
+  it("shows a recorded exception in changes and headline, without the words", async () => {
+    const { h, version } = await plannedDraft([FIRST_TOO_LONG]);
+    const derived = await h.ok("create_plan_version", {
+      request_id: "ov-derive",
+      source_plan_version_id: version.plan_version_id,
+    });
+    const copy = derived.plan!.version;
+    await h.ok(
+      "update_plan_draft",
+      editsOn(copy, [
+        {
+          type: "set_plan_override",
+          code: "time_budget_exceeded",
+          scope: { session_id: copy.sessions[0]!.session_id },
+          user_wording: "Ich nehme mir die Zeit dafür.",
+        },
+      ]),
+    );
+    const comparison = await h.plans.compare({
+      from_plan_version_id: version.plan_version_id,
+      to_plan_version_id: copy.plan_version_id,
+    });
+    expect(comparison.changes.map((c) => c.kind)).toEqual([
+      "override_recorded",
+    ]);
+    expect(comparison.headline).toEqual(["1 Ausnahme aufgenommen"]);
+    expect(JSON.stringify(comparison)).not.toContain("Zeit dafür");
+  });
+});
+
 describe.each(PLANNER_MODES)("exception edits, planner %s", (planner) => {
   it(
     planner === "v1"
