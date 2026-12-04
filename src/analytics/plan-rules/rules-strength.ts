@@ -166,6 +166,14 @@ const isCompound = (item: KnownItem): boolean =>
   item.traits.plyo !== null;
 
 /**
+ * Isolation only with a known mechanic (OR-65 F3). An own exercise (derived
+ * traits) carries `compound: false` for `isolation` and for `null` alike;
+ * unknown is neither compound nor isolation, so it counts for no rule.
+ */
+const isIsolation = (item: KnownItem): boolean =>
+  !item.traits.derived && !isCompound(item);
+
+/**
  * Equipment that only carries the body (bars, bench, box); an exercise that
  * needs nothing else is bodyweight (F39, F88, U-a-22). Bands are a load.
  */
@@ -204,6 +212,8 @@ function templatesOf(scaffold: Planned | null): Map<string, SessionTemplate> {
 
 /** Strength beginner: the planner's resolved level, else the profile; null counts as beginner like in the planner. */
 function isBeginner(input: RuleInput): boolean {
+  // Without a profile the level is unknown (OR-58, like the profile rules).
+  if (input.profile === null) return false;
   const level =
     input.scaffold?.template.levels.strength ??
     input.profile?.strength_level ??
@@ -291,9 +301,9 @@ function placeOf(session: Session, profile: PlannerProfile): Place | null {
 /**
  * `avoided_exercise` (R-F32-03, R-F75-07), `equipment_impossible`
  * (R-F32-02, R-F75-08), `equipment_missing` (R-F79), `preferred_not_placed`
- * (R-F31-03). Equipment: the planner's own check (`equipmentOk`). The place
- * is certain unless the environment is `mixed` and the session has no known
- * place; then the gym days are the substitute and it is only a hint.
+ * (R-F31-03). Equipment: the planner's own check (`equipmentOk`). With
+ * `mixed` and no known place the smallest common set applies (home); a lack
+ * is hard, and only a hint when the profile has a gym day to move to.
  */
 const CHOICE_RULE: PlanRule = {
   codes: [
@@ -306,6 +316,9 @@ const CHOICE_RULE: PlanRule = {
     const profile = input.profile;
     if (profile === null) return [];
     const avoided = new Set(profile.avoided_exercise_ids);
+    const hasGymDay = Object.values(profile.place_by_weekday ?? {}).includes(
+      "gym",
+    );
     const out: Raw[] = [];
     for (const session of input.plan.sessions) {
       out.push(
@@ -316,14 +329,19 @@ const CHOICE_RULE: PlanRule = {
         ),
       );
       const place = placeOf(session, profile);
-      const certain = place !== null;
+      // An unknown place plans with the smallest common set (home, F107):
+      // `equipmentOk(null)` is that check. A missing device is then still
+      // hard, unless the profile has a gym day the exercise can move to
+      // (OR-65 F2: a hint only when a place with the device exists).
       const lacking = session.items.filter(
         (item) =>
           item.catalog.known && !equipmentOk(asExercise(item), place, profile),
       );
       out.push(
         ...perSession(
-          certain ? "equipment_impossible" : "equipment_missing",
+          place === null && hasGymDay
+            ? "equipment_missing"
+            : "equipment_impossible",
           session,
           lacking,
         ),
@@ -797,8 +815,13 @@ const SESSION_RULE: PlanRule = {
       // The supplementary runner session has runner slots, no compound duty (G-12).
       if (known.length > 0 && known.length === items.length) {
         const compounds = known.filter(isCompound).length;
-        const isolations = known.length - compounds;
-        if (compounds === 0 && template?.supplementary !== true)
+        const isolations = known.filter(isIsolation).length;
+        const unknownMechanic = known.length - compounds - isolations;
+        if (
+          compounds === 0 &&
+          unknownMechanic === 0 &&
+          template?.supplementary !== true
+        )
           out.push(
             finding(
               "no_compound",

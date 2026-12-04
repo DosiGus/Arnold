@@ -31,6 +31,7 @@ import {
 } from "../src/analytics/planner/version";
 import { planWeek, standardStateFor } from "../src/analytics/planner/week";
 import { traitRowOf } from "../src/analytics/planner/exercise-traits";
+import { REP_RANGES } from "../src/analytics/planner/constants";
 import {
   B_CASES,
   CATALOG,
@@ -256,6 +257,15 @@ function editItem(
 const indexOfTemplate = (scaffold: Planned, key: string) =>
   scaffold.template.sessions.findIndex((s) => s.template === key);
 const isMain = (item: Item) => item.role === "main";
+const HEAVY_EDGE = REP_RANGES.strength.main[1];
+/** Removes every position of a pattern (weekly duty tests). */
+const without = (plan: PlanUnderCheck, pattern: string): PlanUnderCheck => ({
+  ...plan,
+  sessions: plan.sessions.map((s) => ({
+    ...s,
+    items: s.items.filter((i) => i.traits?.pattern !== pattern),
+  })),
+});
 
 describe("register and texts", () => {
   test("the strength rules own exactly the 28 codes of the package", () => {
@@ -455,7 +465,7 @@ describe("profile choices", () => {
     expect(codes(result)).not.toContain("equipment_impossible");
   });
 
-  test("equipment: mixed with a gym day allows the barbell on that day; an unknown place is only a hint", () => {
+  test("equipment: mixed with a gym day allows the barbell on that day", () => {
     const weekday = HOME_PLAN.sessions[squatSession]!.weekday!;
     const mixed = p0({
       environment: "mixed",
@@ -470,13 +480,73 @@ describe("profile choices", () => {
     });
     expect(codes(onGymDay)).not.toContain("equipment_impossible");
     expect(codes(onGymDay)).not.toContain("equipment_missing");
-    const unknownPlace = check({
+  });
+
+  test("equipment (OR-65 F2): mixed with an unknown place plans with the smallest common set; a lack is hard without a gym day", () => {
+    const mixed = p0({
+      environment: "mixed",
+      equipment: [],
+      days_per_week: 3,
+      place_by_weekday: null,
+    });
+    const result = check({
       plan: withSquat("squat"),
       scaffold: HOME_SCAFFOLD,
-      profile: { ...mixed, place_by_weekday: null },
+      profile: mixed,
     });
-    expect(findingOf(unknownPlace, "equipment_missing")?.class).toBe("hint");
-    expect(codes(unknownPlace)).not.toContain("equipment_impossible");
+    expect(findingOf(result, "equipment_impossible")?.class).toBe("hard");
+    expect(codes(result)).not.toContain("equipment_missing");
+    // The smallest common set is the home set: bodyweight is fine there.
+    expect(
+      codes(
+        check({
+          plan: withSquat("bodyweight-squat"),
+          scaffold: HOME_SCAFFOLD,
+          profile: mixed,
+        }),
+      ),
+    ).not.toContain("equipment_impossible");
+    // An empty weekday map is no gym day either.
+    expect(
+      codes(
+        check({
+          plan: withSquat("squat"),
+          scaffold: HOME_SCAFFOLD,
+          profile: { ...mixed, place_by_weekday: {} },
+        }),
+      ),
+    ).toContain("equipment_impossible");
+  });
+
+  test("equipment (OR-65 F2): an unknown place with a gym day elsewhere is only a hint; a known home day is hard", () => {
+    const weekday = HOME_PLAN.sessions[squatSession]!.weekday!;
+    const other = (weekday % 7) + 1;
+    expect(other).not.toBe(weekday);
+    const places = (map: Record<number, string>) =>
+      map as unknown as PlannerProfile["place_by_weekday"];
+    const mixed = p0({
+      environment: "mixed",
+      equipment: [],
+      days_per_week: 3,
+      place_by_weekday: places({ [other]: "gym" }),
+    });
+    const hint = check({
+      plan: withSquat("squat"),
+      scaffold: HOME_SCAFFOLD,
+      profile: mixed,
+    });
+    expect(findingOf(hint, "equipment_missing")?.class).toBe("hint");
+    expect(codes(hint)).not.toContain("equipment_impossible");
+    const homeDay = check({
+      plan: withSquat("squat"),
+      scaffold: HOME_SCAFFOLD,
+      profile: {
+        ...mixed,
+        place_by_weekday: places({ [weekday]: "home", [other]: "gym" }),
+      },
+    });
+    expect(findingOf(homeDay, "equipment_impossible")?.class).toBe("hard");
+    expect(codes(homeDay)).not.toContain("equipment_missing");
   });
 
   test("preferred_not_placed: a favourite missing from the plan is a hint; a placed one is not", () => {
@@ -693,14 +763,6 @@ describe("slots and weekly patterns", () => {
     });
     // Without the avoided list the empty main slot has a candidate: block.
     expect(codes(check({ plan }))).toContain("main_slot_unfilled");
-  });
-
-  const without = (plan: PlanUnderCheck, pattern: string): PlanUnderCheck => ({
-    ...plan,
-    sessions: plan.sessions.map((s) => ({
-      ...s,
-      items: s.items.filter((i) => i.traits?.pattern !== pattern),
-    })),
   });
 
   test("pattern_week_missing: three or more strength days without any pull_vertical block", () => {
@@ -1185,6 +1247,364 @@ describe("dose per position", () => {
     expect(codes(asBeginner(BEGINNER_PLAN))).not.toContain(
       "plyometric_beginner",
     );
+  });
+});
+
+/** An own exercise of the account: derived traits, `compound: false` whether the mechanic is isolation or unknown. */
+function ownItem(id: string, over: Partial<Item> = {}): Item {
+  const base = itemOf("dumbbell-curl");
+  return {
+    ...base,
+    plan_item_id: id,
+    exercise_id: `own-${id}`,
+    traits: { ...base.traits!, exercise_id: `own-${id}`, derived: true },
+    ...over,
+  };
+}
+
+/** A catalog isolation exercise with jump contacts, for the `traits.plyo` checks. */
+function jumpingCurl(): Item {
+  const base = itemOf("dumbbell-curl");
+  return {
+    ...base,
+    plan_item_id: "jc",
+    traits: {
+      ...base.traits!,
+      plyo: { contact_class: "low", contacts_per_rep: 1 },
+    } as Item["traits"],
+  };
+}
+
+describe("OR-65 F3: an unknown mechanic is neither isolation nor compound", () => {
+  const upper = indexOfTemplate(SCAFFOLD, "upper");
+
+  test("a session of own exercises only has no no_compound and no compound_lt_isolation", () => {
+    const plan = setItems(PLAN, upper, () => [
+      ownItem("a", { exercise_order: 1 }),
+      ownItem("b", { exercise_order: 2 }),
+      ownItem("c", { exercise_order: 3 }),
+    ]);
+    const result = check({ plan });
+    expect(codes(result)).not.toContain("no_compound");
+    expect(codes(result)).not.toContain("compound_lt_isolation");
+  });
+
+  test("own exercises do not tip the balance: one compound against two own ones is fine", () => {
+    const plan = setItems(PLAN, upper, () => [
+      itemOf("squat", { role: "main", exercise_order: 1, plan_item_id: "m" }),
+      ownItem("a", { exercise_order: 2 }),
+      ownItem("b", { exercise_order: 3 }),
+    ]);
+    expect(codes(check({ plan }))).not.toContain("compound_lt_isolation");
+  });
+
+  test("an own exercise next to a catalog isolation does not make it a pure isolation session", () => {
+    const plan = setItems(PLAN, upper, () => [
+      itemOf("dumbbell-curl", { plan_item_id: "i", exercise_order: 1 }),
+      ownItem("a", { exercise_order: 2 }),
+    ]);
+    expect(codes(check({ plan }))).not.toContain("no_compound");
+  });
+
+  test("a catalog isolation (mechanic isolation) still counts: pure isolation blocks, more isolation than compounds hints", () => {
+    const pure = setItems(PLAN, upper, () => [
+      itemOf("dumbbell-curl", { plan_item_id: "i", exercise_order: 1 }),
+      itemOf("leg-extension", { plan_item_id: "j", exercise_order: 2 }),
+    ]);
+    expect(findingOf(check({ plan: pure }), "no_compound")?.class).toBe("hard");
+    const more = setItems(PLAN, upper, () => [
+      itemOf("squat", { role: "main", exercise_order: 1, plan_item_id: "m" }),
+      itemOf("dumbbell-curl", { plan_item_id: "i", exercise_order: 2 }),
+      itemOf("leg-extension", { plan_item_id: "j", exercise_order: 3 }),
+    ]);
+    expect(codes(check({ plan: more }))).toContain("compound_lt_isolation");
+  });
+
+  test("equal numbers of compounds and isolations is no finding", () => {
+    for (const extra of [1, 2]) {
+      const plan = setItems(PLAN, upper, () => [
+        ...Array.from({ length: extra }, (_, n) =>
+          itemOf("squat", {
+            role: n === 0 ? "main" : "secondary",
+            exercise_order: n + 1,
+            plan_item_id: `c${n}`,
+          }),
+        ),
+        ...Array.from({ length: extra }, (_, n) =>
+          itemOf("dumbbell-curl", {
+            exercise_order: extra + n + 1,
+            plan_item_id: `i${n}`,
+          }),
+        ),
+      ]);
+      const result = check({ plan });
+      expect(codes(result), String(extra)).not.toContain(
+        "compound_lt_isolation",
+      );
+      expect(codes(result), String(extra)).not.toContain("no_compound");
+    }
+  });
+
+  test("jump contacts make an exercise compound even when the pattern is not plyo", () => {
+    const jumping = jumpingCurl();
+    expect(jumping.traits!.pattern).not.toBe("plyo");
+    const plan = setItems(PLAN, upper, () => [jumping]);
+    expect(codes(check({ plan }))).not.toContain("no_compound");
+  });
+});
+
+describe("OR-65 F4/F5: without a profile and boundaries", () => {
+  const accessory = (i: Item) => i.role === "accessory";
+  const lower = indexOfTemplate(SCAFFOLD, "lower_heavy");
+  const jumps = (plan: PlanUnderCheck) =>
+    setItems(plan, 0, (items) => [
+      itemOf("box-jump", { plan_item_id: "jump", exercise_order: 0 }),
+      ...items,
+    ]);
+
+  test("F4: without a profile top_backoff_beginner and plyometric_beginner fall away", () => {
+    const plan = jumps(editItem(PLAN, isMain, { set_scheme: "top_backoff" }));
+    // With the profile at beginner both fire (guards the scenario).
+    const beginner = { ...PROFILE, strength_level: "beginner" as const };
+    const beginnerScaffold = scaffoldOf(beginner);
+    const withProfile = check({
+      plan,
+      scaffold: beginnerScaffold,
+      profile: beginner,
+    });
+    expect(codes(withProfile)).toContain("top_backoff_beginner");
+    expect(codes(withProfile)).toContain("plyometric_beginner");
+    // Without profile: with and without scaffold none of them.
+    for (const scaffold of [SCAFFOLD, beginnerScaffold, null]) {
+      const result = check({ plan, scaffold, profile: null });
+      expect(codes(result)).not.toContain("top_backoff_beginner");
+      expect(codes(result)).not.toContain("plyometric_beginner");
+    }
+  });
+
+  const withLevel = (level: "beginner" | "advanced" | null) => {
+    const scaffold = structuredClone(SCAFFOLD);
+    scaffold.template.levels.strength = level;
+    return {
+      scaffold,
+      profile: { ...PROFILE, strength_level: level },
+    };
+  };
+
+  test("F5: level null counts as beginner like in the planner; advanced does not", () => {
+    const plan = jumps(editItem(PLAN, isMain, { set_scheme: "top_backoff" }));
+    const nullLevel = check({ plan, ...withLevel(null) });
+    expect(codes(nullLevel)).toContain("top_backoff_beginner");
+    expect(codes(nullLevel)).toContain("plyometric_beginner");
+    const advanced = check({ plan, ...withLevel("advanced") });
+    expect(codes(advanced)).not.toContain("top_backoff_beginner");
+    expect(codes(advanced)).not.toContain("plyometric_beginner");
+  });
+
+  test("F5: jump contacts on a non-plyo exercise are a jump for beginners", () => {
+    const jumping = jumpingCurl();
+    const plan = setItems(PLAN, 0, (items) => [...items, jumping]);
+    expect(jumping.catalog.kind).toBe("strength");
+    expect(jumping.traits!.pattern).not.toBe("plyo");
+    expect(codes(check({ plan, ...withLevel("beginner") }))).toContain(
+      "plyometric_beginner",
+    );
+    expect(codes(check({ plan, ...withLevel("advanced") }))).not.toContain(
+      "plyometric_beginner",
+    );
+  });
+
+  const repsOf = (min: number, max: number, id = "dumbbell-curl") =>
+    setItems(PLAN, 0, (items) => [
+      ...items,
+      itemOf(id, { plan_item_id: "w", reps_min: min, reps_max: max }),
+    ]);
+
+  test("F5: rep_range_extreme at the edges 20/21 and 2/3, weighted only", () => {
+    const has = (min: number, max: number) =>
+      codes(check({ plan: repsOf(min, max) })).includes("rep_range_extreme");
+    expect(has(12, 20)).toBe(false);
+    expect(has(12, 21)).toBe(true);
+    expect(has(3, 8)).toBe(false);
+    expect(has(2, 8)).toBe(true);
+    expect(
+      codes(check({ plan: repsOf(15, 21, "bodyweight-squat") })),
+    ).not.toContain("rep_range_extreme");
+  });
+
+  test("F5: wide_rep_range at the edges, weighted 2 to 5 and bodyweight 4 to 10, width 0 included", () => {
+    const has = (min: number, max: number, id?: string) =>
+      codes(check({ plan: repsOf(min, max, id) })).includes("wide_rep_range");
+    expect(has(8, 8)).toBe(true);
+    expect(has(8, 9)).toBe(true);
+    expect(has(8, 10)).toBe(false);
+    expect(has(8, 13)).toBe(false);
+    expect(has(8, 14)).toBe(true);
+    expect(has(10, 13, "bodyweight-squat")).toBe(true);
+    expect(has(10, 14, "bodyweight-squat")).toBe(false);
+    expect(has(10, 20, "bodyweight-squat")).toBe(false);
+    expect(has(10, 21, "bodyweight-squat")).toBe(true);
+  });
+
+  test("F5: rest_below_60 edge is exact at 59/60", () => {
+    const has = (rest: number) =>
+      codes(
+        check({ plan: editItem(PLAN, accessory, { rest_seconds: rest }) }),
+      ).includes("rest_below_60");
+    expect(has(59)).toBe(true);
+    expect(has(60)).toBe(false);
+  });
+
+  const slotWarmups = (n: number) => {
+    const scaffold = structuredClone(SCAFFOLD);
+    const mainItem = PLAN.sessions[lower]!.items.find(isMain)!;
+    scaffold.template.sessions
+      .flatMap((s) => s.slots)
+      .find((s) => s.slot_id === mainItem.slot_id)!.warmup_sets = n;
+    return scaffold;
+  };
+
+  test("F5: one warm-up set is enough, none is a hint; reps_max at the heavy edge", () => {
+    const mainItem = PLAN.sessions[lower]!.items.find(isMain)!;
+    const has = (plan: PlanUnderCheck, warmups: number) =>
+      codes(check({ plan, scaffold: slotWarmups(warmups) })).includes(
+        "warmup_sets_skipped_heavy_main",
+      );
+    const heavyAt = (max: number) =>
+      editItem(PLAN, (i) => i.plan_item_id === mainItem.plan_item_id, {
+        reps_min: 3,
+        reps_max: max,
+      });
+    expect(has(heavyAt(HEAVY_EDGE), 0)).toBe(true);
+    expect(has(heavyAt(HEAVY_EDGE), 1)).toBe(false);
+    // One above the heavy limit is not a heavy main lift.
+    expect(has(heavyAt(HEAVY_EDGE + 1), 0)).toBe(false);
+  });
+
+  test("F5: week_pattern_soft starts at three strength days, not at two", () => {
+    const two = p0({ days_per_week: 2 });
+    const scaffold = scaffoldOf(two);
+    const plan = without(
+      without(planOf(scaffold), "push_vertical"),
+      "knee_flexion",
+    );
+    expect(plan.sessions).toHaveLength(2);
+    expect(codes(check({ plan, scaffold, profile: two }))).not.toContain(
+      "week_pattern_soft",
+    );
+    // Exactly three strength days: the soft duty applies.
+    const p3 = p0({ days_per_week: 3 });
+    const scaffold3 = scaffoldOf(p3);
+    const exact = without(
+      without(planOf(scaffold3), "push_vertical"),
+      "knee_flexion",
+    );
+    expect(exact.sessions).toHaveLength(3);
+    expect(
+      findingOf(
+        check({ plan: exact, scaffold: scaffold3, profile: p3 }),
+        "week_pattern_soft",
+      ),
+    ).toBeDefined();
+    const three = without(without(PLAN, "push_vertical"), "knee_flexion");
+    expect(three.sessions.length).toBeGreaterThanOrEqual(3);
+    expect(
+      findingOf(check({ plan: three }), "week_pattern_soft")?.data.patterns,
+    ).toContain("push_vertical");
+  });
+
+  test("F5: a hold does not count for the weekly duty", () => {
+    const hold = (item: Item): Item => ({
+      ...item,
+      traits: { ...item.traits!, measure: "seconds", hold_s: 30 },
+      reps_min: null,
+      reps_max: null,
+      target_seconds: 30,
+      target_rir: null,
+    });
+    const plan: PlanUnderCheck = {
+      ...PLAN,
+      sessions: PLAN.sessions.map((s) => ({
+        ...s,
+        items: s.items.map((i) =>
+          i.traits?.pattern === "squat" ? hold(i) : i,
+        ),
+      })),
+    };
+    expect(findingOf(check({ plan }), "pattern_week_missing")).toMatchObject({
+      class: "hard",
+      data: { patterns: "squat" },
+    });
+  });
+
+  test("F5: only a high load triggers the high-load codes, only a medium load the medium code", () => {
+    const KNEE = { ...PROFILE, protect_areas: ["knee" as const] };
+    const scaffold = scaffoldOf(KNEE);
+    const base = planOf(scaffold);
+    const loaded = (level: "medium" | "high", reviewed: boolean) => {
+      const i = itemOf("goblet-squat", {
+        plan_item_id: "l",
+        role: "secondary",
+        target_rir: 0,
+        reps_min: 3,
+        reps_max: 5,
+      });
+      return setItems(base, 0, (items) => [
+        ...items,
+        {
+          ...i,
+          traits: { ...i.traits!, area_load: { knee: { level, reviewed } } },
+        },
+      ]);
+    };
+    const run = (level: "medium" | "high", reviewed: boolean) =>
+      codes(check({ plan: loaded(level, reviewed), scaffold, profile: KNEE }));
+    const medium = run("medium", true);
+    expect(medium).toContain("protect_area_medium_intensity");
+    expect(medium).not.toContain("protect_area_high_load");
+    expect(medium).not.toContain("protect_area_high_load_unreviewed");
+    const high = run("high", true);
+    expect(high).toContain("protect_area_high_load");
+    expect(high).not.toContain("protect_area_medium_intensity");
+    expect(high).not.toContain("protect_area_high_load_unreviewed");
+    const unreviewed = run("high", false);
+    expect(unreviewed).toContain("protect_area_high_load_unreviewed");
+    expect(unreviewed).not.toContain("protect_area_medium_intensity");
+    expect(unreviewed).not.toContain("protect_area_high_load");
+  });
+
+  test("F5: main_slot_unfilled needs a required slot whose role is not accessory", () => {
+    const plan = setItems(PLAN, lower, (items) =>
+      items.filter((i) => !isMain(i)),
+    );
+    const mainSlotId = PLAN.sessions[lower]!.items.find(isMain)!.slot_id;
+    const alter = (
+      change: (slot: { required: boolean; role: string }) => void,
+    ) => {
+      const scaffold = structuredClone(SCAFFOLD);
+      change(
+        scaffold.template.sessions
+          .flatMap((s) => s.slots)
+          .find((s) => s.slot_id === mainSlotId)!,
+      );
+      return codes(check({ plan, scaffold }));
+    };
+    expect(alter(() => {})).toContain("main_slot_unfilled");
+    expect(
+      alter((slot) => {
+        slot.required = false;
+      }),
+    ).not.toContain("main_slot_unfilled");
+    expect(
+      alter((slot) => {
+        slot.role = "accessory";
+      }),
+    ).not.toContain("main_slot_unfilled");
+    expect(
+      alter((slot) => {
+        slot.role = "secondary";
+      }),
+    ).toContain("main_slot_unfilled");
   });
 });
 
