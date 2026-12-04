@@ -35,6 +35,8 @@ import type {
   RunWeekRun,
   ScheduleRunWeekResult,
 } from "../../shared/run-contract.js";
+import { MAX_HARD_RUNS_STRENGTH_FOCUS } from "../../analytics/planner/constants.js";
+import type { PlannerRoute } from "../planner-config.js";
 import { fingerprint, WriteError } from "../workout/infrastructure.js";
 import { runInputs } from "./analysis.js";
 import { plannedTotals, referenceOf } from "./views.js";
@@ -100,6 +102,28 @@ export function defaultFocus(
 ): TrainingFocus {
   if (profile && profile.goal !== "fitness") return "running";
   return strengthDayCount > 0 ? "strength" : "running";
+}
+
+/**
+ * Route v2 (W4-04, E5 W4-5 Fehler 3): the focus of a plan built from the
+ * week scaffold is the scaffold's priority (`priorityOf`, F2), not the run
+ * goal: muscle gain with the run goal "fit bleiben" is `strength` even
+ * before the first strength workout. `balanced` has no focus of its own in
+ * the run week; it takes the side of the scaffold's own limit of hard runs
+ * (one hard run like a strength focus, more like a running focus). A plan
+ * without a planned scaffold (only route v2 writes one) and route v1 give
+ * null: `defaultFocus` stays there (run-validation.ts, run/service.ts until
+ * W8-03).
+ */
+export function scaffoldFocus(
+  plan: Pick<ArnoldPlanVersion, "week_scaffold">,
+  route?: PlannerRoute,
+): TrainingFocus | null {
+  const scaffold = plan.week_scaffold;
+  if (route === "v1" || scaffold?.kind !== "planned") return null;
+  const { priority, max_hard_runs } = scaffold.template;
+  if (priority !== "balanced") return priority;
+  return max_hard_runs > MAX_HARD_RUNS_STRENGTH_FOCUS ? "running" : "strength";
 }
 
 /** Leg working sets of one workout; null counts when an exercise is unknown. */
@@ -233,12 +257,14 @@ export interface WeekSetup {
 /**
  * Everything `scheduleRunWeek` needs, from the stored data. Fails closed with
  * a clear message when the plan or the profile is missing: Arnold never plans
- * a week on guesses.
+ * a week on guesses. `route` "v1" keeps `defaultFocus` for every plan
+ * (W4-04); without it a plan from the week scaffold uses its priority.
  */
 export function buildWeekSetup(
   data: ArnoldDataset,
   today: string,
   focus?: TrainingFocus,
+  route?: PlannerRoute,
 ): WeekSetup {
   const profile = data.runProfiles[0];
   if (!profile)
@@ -293,7 +319,15 @@ export function buildWeekSetup(
     active.sessions.filter((s) => !covered.has(s.session_id)),
   );
   const strength = strengthDays(data);
-  const input = plannerInput(data, profile, today, todo, fixed_runs, focus);
+  // The user's stated focus first; route v2: the scaffold's priority.
+  const input = plannerInput(
+    data,
+    profile,
+    today,
+    todo,
+    fixed_runs,
+    focus ?? scaffoldFocus(active.plan, route) ?? undefined,
+  );
   return {
     today,
     plan: active.plan,

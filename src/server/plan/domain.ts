@@ -25,7 +25,17 @@ import type {
   ArnoldPlanVersion,
 } from "../../shared/arnold-schema-v1.js";
 import {
+  CANDIDATES_MAX,
+  candidatesFor,
+} from "../../analytics/planner/candidates.js";
+import type {
+  PlannerExercise,
+  StrengthRunnerSlotType,
+} from "../../analytics/planner/types.js";
+import type { PlannedScaffold } from "./scaffold.js";
+import {
   PLAN_SCHEMA_LIMITS,
+  type EditorSlot,
   type PlanExerciseOption,
   type PlannedExercise,
   type PlanMobilitySession,
@@ -492,6 +502,58 @@ export function exerciseOptions(dataset: ArnoldDataset): PlanExerciseOption[] {
         byText(a.name_de, b.name_de) ||
         byText(a.exercise_id, b.exercise_id),
     );
+}
+
+/**
+ * The places of a planned scaffold for the editor (route v2, W4-04, Handbuch
+ * 4.8 `BriefWeek` as `slots`): every place of the standard week with its
+ * sets, repetitions or hold, and at most eight candidates from the planner
+ * (`candidatesFor`, best first). Runner types used earlier in the week are
+ * passed on in session order, the way the template and the builder count
+ * them. A place the standard week gives no sets is not part of the week and
+ * is left out (as `buildPlanFromPicks` does). Pure; nothing is recomputed.
+ */
+export function editorSlots(
+  scaffold: PlannedScaffold,
+  catalog: readonly PlannerExercise[],
+): EditorSlot[] {
+  const week = new Map(
+    scaffold.standard_week.days.flatMap((day) =>
+      (day.strength?.slots ?? []).map((slot) => [slot.slot_id, slot] as const),
+    ),
+  );
+  const used: StrengthRunnerSlotType[] = [];
+  const out: EditorSlot[] = [];
+  for (const session of scaffold.template.sessions) {
+    for (const slot of session.slots) {
+      const planned = week.get(slot.slot_id);
+      const sets = planned?.sets_target ?? slot.sets_target;
+      if (sets === 0) continue;
+      const target_seconds = planned?.target_seconds ?? slot.target_seconds;
+      out.push({
+        slot_id: slot.slot_id,
+        session_key: session.session_key,
+        pattern: slot.pattern,
+        role: slot.role,
+        required: slot.required,
+        sets,
+        reps:
+          target_seconds === null &&
+          slot.reps_min !== null &&
+          slot.reps_max !== null
+            ? [slot.reps_min, slot.reps_max]
+            : null,
+        target_seconds,
+        candidates: candidatesFor(slot, scaffold.profile, catalog, used).slice(
+          0,
+          CANDIDATES_MAX,
+        ),
+      });
+    }
+    for (const slot of session.slots)
+      if (slot.runner_slot_type !== null) used.push(slot.runner_slot_type);
+  }
+  return out;
 }
 
 /** The structural limits that apply to a tracker regardless of its content. */
