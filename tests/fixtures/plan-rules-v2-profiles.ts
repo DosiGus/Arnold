@@ -124,20 +124,36 @@ export function beginnerOf(profile: PlannerProfile): PlannerProfile {
   };
 }
 
+/** Mode of case `i`: every third case is an onboarding, the rest rebuilds. */
+export const modeOf = (i: number): "onboarding" | "rebuild" =>
+  i % 3 === 0 ? "onboarding" : "rebuild";
+
+const CORPUS_STREAMS: Stream[] = ["free", "a", "b", "c", "d", "f"];
+
 /**
- * Corpus of the mutation test: the 24 profiles, `random` profiles of the
- * free stream with a state of the planner's generator in every fourth case,
- * and a beginner version of every second random profile.
+ * Corpus of the mutation test: the 24 profiles, then `random` profiles of the
+ * free stream and `random / 3` of each of the five other streams (a to f),
+ * every fourth with a random state of the planner's generator, and a
+ * beginner version of every second random profile of the free stream.
  */
 export function mutationCorpus(random: number): PlanCase[] {
   const out: PlanCase[] = [...v2Cases()];
-  for (let i = 0; i < random; i++) {
-    const profile = randomProfileOf("free", i);
-    const base = tryCase(`free-${i}`, profile);
-    if (base !== null) out.push(base);
-    if (i % 2 === 0) {
-      const beginner = tryCase(`free-${i}-beginner`, beginnerOf(profile));
-      if (beginner !== null) out.push(beginner);
+  for (const stream of CORPUS_STREAMS) {
+    const n = stream === "free" ? random : Math.ceil(random / 3);
+    for (let i = 0; i < n; i++) {
+      const profile = randomProfileOf(stream, i);
+      const base = tryCase(`${stream}-${i}`, profile, null, modeOf(i));
+      if (base !== null)
+        out.push(
+          i % 4 === 3 ? { ...base, state: randomStateOf(base, i) } : base,
+        );
+      if (stream === "free" && i % 2 === 0) {
+        const beginner = tryCase(
+          `${stream}-${i}-beginner`,
+          beginnerOf(profile),
+        );
+        if (beginner !== null) out.push(beginner);
+      }
     }
   }
   return out;

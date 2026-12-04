@@ -908,7 +908,11 @@ export const MUTATORS: Record<CheckedCode, Mutator> = {
         if (trainingDaysOf(p).size > BEGINNER_DAYS_OVERRIDABLE_ABOVE) break;
         if (!trainingDaysOf(p).has(d)) addRun(p, d, "base", 30);
       }
-      return trainingDaysOf(p).size > BEGINNER_DAYS_OVERRIDABLE_ABOVE;
+      // The rule only holds in the beginner phase, which depends on the state.
+      return (
+        trainingDaysOf(p).size > BEGINNER_DAYS_OVERRIDABLE_ABOVE &&
+        has(evaluate(c, p), "beginner_days_exceeded")
+      );
     }),
   beginner_group_frequency_low: (c) =>
     edit(c, (p) => {

@@ -41,15 +41,12 @@ import {
   type PlanCase,
 } from "./analytics-plan-rules-fixtures";
 import {
+  modeOf,
   randomProfileOf,
   randomStateOf,
   seedOf,
   tryCase,
 } from "./fixtures/plan-rules-v2-profiles";
-
-/** The modes of the planner suite: onboarding in every third case, else rebuild (stream f needs the assumption). */
-const modeOf = (i: number): "onboarding" | "rebuild" =>
-  i % 3 === 0 ? "onboarding" : "rebuild";
 
 /* ------------------------------------------------------------ P5 sweep */
 
@@ -63,7 +60,7 @@ const STREAMS: ReadonlyArray<[Stream, number]> = [
 ];
 
 /** Hints a planner plan may carry: the planner names the cause itself or the hint is advice. */
-const ALLOWED_HINTS: ReadonlySet<PlanRuleCode> = new Set([
+const ALLOWED_HINTS_STANDARD: ReadonlySet<PlanRuleCode> = new Set([
   "volume_below_range",
   "week_pattern_soft",
   "runner_foot_missing",
@@ -89,13 +86,35 @@ const ALLOWED_HINTS: ReadonlySet<PlanRuleCode> = new Set([
   "runner_no_leg_or_calf",
   "runner_slot_unfilled",
   "time_budget_long",
-  // State sweep only: planWeek shortens easy runs after heavy legs, the stored plan keeps its length.
+]);
+
+/** State sweep: planWeek shortens easy runs after heavy legs, the stored plan keeps its length. */
+const ALLOWED_HINTS_STATE: ReadonlySet<PlanRuleCode> = new Set([
+  ...ALLOWED_HINTS_STANDARD,
   "easy_run_after_heavy_too_long",
 ]);
+
+/** The property a special stream stands for (E5 2.1), judged on the evaluated case. */
+const PROPERTY: Partial<Record<Stream, (c: PlanCase) => boolean>> = {
+  // a: fixed consecutive days
+  a: (c) => {
+    const days = [...(c.profile.training_days ?? [])].sort((x, y) => x - y);
+    return (
+      days.length >= 3 &&
+      days.every((d, k) => k === 0 || d === days[k - 1]! + 1)
+    );
+  },
+  // b: exactly one strength day
+  b: (c) => c.profile.days_per_week === 1 && c.plan.sessions.length === 1,
+  // c: 90 to 120 minutes
+  c: (c) => c.profile.session_minutes >= 90 && c.profile.session_minutes <= 120,
+};
 
 interface Sweep {
   evaluated: number;
   byStream: Record<string, number>;
+  /** Evaluated plans with the property of their stream (a, b, c). */
+  withProperty: Record<string, number>;
   blocks: Map<PlanRuleCode, string[]>;
   badHints: string[];
 }
@@ -104,6 +123,7 @@ function sweep(withState: boolean): Sweep {
   const out: Sweep = {
     evaluated: 0,
     byStream: {},
+    withProperty: {},
     blocks: new Map(),
     badHints: [],
   };
@@ -118,10 +138,17 @@ function sweep(withState: boolean): Sweep {
       const result = evaluate(c, c.plan);
       out.evaluated += 1;
       out.byStream[stream] = (out.byStream[stream] ?? 0) + 1;
+      if (PROPERTY[stream]?.(c) === true)
+        out.withProperty[stream] = (out.withProperty[stream] ?? 0) + 1;
       for (const code of new Set(blocking(result).map((f) => f.code)))
         out.blocks.set(code, [...(out.blocks.get(code) ?? []), c.id]);
       for (const f of result.findings)
-        if (f.class === "hint" && !ALLOWED_HINTS.has(f.code))
+        if (
+          f.class === "hint" &&
+          !(withState ? ALLOWED_HINTS_STATE : ALLOWED_HINTS_STANDARD).has(
+            f.code,
+          )
+        )
           out.badHints.push(`${c.id}:${f.code}`);
     }
   return out;
@@ -170,25 +197,14 @@ describe("P5 round trip: the planner's own plans pass its own check", () => {
     expect(WITH_STATE.evaluated).toBe(STANDARD.evaluated);
     for (const stream of ["free", "a", "b", "c", "d", "f"])
       expect(STANDARD.byStream[stream], stream).toBeGreaterThanOrEqual(60);
-    // Stream a: fixed consecutive days; b: exactly one strength day; c: 90 to 120 minutes.
-    let consecutive = 0;
-    let oneDay = 0;
-    let long = 0;
-    for (let i = 0; i < 100; i++) {
-      const a = randomProfileOf("a", i);
-      const days = [...(a.training_days ?? [])].sort((x, y) => x - y);
-      if (
-        days.length >= 3 &&
-        days.every((d, k) => k === 0 || d === days[k - 1]! + 1)
-      )
-        consecutive += 1;
-      if (randomProfileOf("b", i).days_per_week === 1) oneDay += 1;
-      const m = randomProfileOf("c", i).session_minutes;
-      if (m >= 90 && m <= 120) long += 1;
-    }
-    expect(consecutive).toBeGreaterThanOrEqual(50);
-    expect(oneDay).toBe(100);
-    expect(long).toBe(100);
+    // Of the evaluated plans (both sweeps): fixed consecutive days (a),
+    // exactly one strength day (b), 90 to 120 minutes (c).
+    for (const sweepOf of [STANDARD, WITH_STATE])
+      for (const stream of ["a", "b", "c"])
+        expect(
+          sweepOf.withProperty[stream] ?? 0,
+          stream,
+        ).toBeGreaterThanOrEqual(50);
   });
 
   test("no block outside the documented residuals (standard week and random state)", () => {
@@ -203,16 +219,16 @@ describe("P5 round trip: the planner's own plans pass its own check", () => {
         ).toBeDefined();
   });
 
-  test("the residuals do not grow", () => {
+  test("the residuals are exactly the documented counts (W2-09f updates them)", () => {
     for (const [code, r] of Object.entries(RESIDUALS)) {
       expect(
         (STANDARD.blocks.get(code as PlanRuleCode) ?? []).length,
         `${code} standard`,
-      ).toBeLessThanOrEqual(r.standard);
+      ).toBe(r.standard);
       expect(
         (WITH_STATE.blocks.get(code as PlanRuleCode) ?? []).length,
         `${code} state`,
-      ).toBeLessThanOrEqual(r.state);
+      ).toBe(r.state);
     }
   });
 
