@@ -75,6 +75,8 @@ import {
   roundHalfUp,
   FOCUS_GROUPS_AUTO_MAX,
   FOCUS_MARGIN_SETS,
+  HARD_SHARE_HINT,
+  RUN_WORK_SHARE,
 } from "./constants.js";
 import { CONTINUOUS_MINUTES } from "../running/catalog.js";
 import { PlannerInputError } from "./template.js";
@@ -680,10 +682,18 @@ export function planWeek(
           downgraded: false,
         };
         if (runWalkReentry && slot.run_type !== "run_walk") {
+          // OR-67 W2-09f: a run combined after strength has the minutes the
+          // session leaves for it as its budget, so the run-walk session
+          // never makes the combined session longer (was 28 min for a 20 min
+          // combined run, the session over its time budget).
+          const budget =
+            slot.placement === "after_strength"
+              ? Math.min(slot.budget_min, slot.minutes_max)
+              : slot.budget_min;
           run = {
             ...run,
             run_type: "run_walk",
-            minutes: runWalkMinutes(slot.budget_min),
+            minutes: runWalkMinutes(budget),
             counts_as_hard: false,
             long: false,
             downgraded: true,
@@ -960,6 +970,51 @@ export function planWeek(
       x.leg_load = "none";
       x.changed = true;
       note("taper_strength_dropped", x.day);
+    }
+  }
+
+  // OR-67 W2-09f (j), R-F45-02, OR-64 Nr. 1: in the race week the 80/20 rule
+  // counts the training runs only (the race in neither part, finishers and
+  // cardio as the check counts them). While a hard training run puts the
+  // hard share above the hint, the one nearest the race becomes easy (same
+  // minutes); the week says so on its day.
+  if (live.some((x) => x.runs.some((r) => r.is_race))) {
+    const hardShare = () => {
+      let total = 0;
+      let hard = 0;
+      for (const x of live) {
+        for (const r of x.runs) {
+          if (r.is_race) continue;
+          total += r.minutes;
+          if (isHardRun(r))
+            hard +=
+              r.minutes *
+              ((RUN_WORK_SHARE as Partial<Record<string, number>>)[
+                r.run_type
+              ] ?? 1);
+        }
+        for (const c of x.cardio) {
+          total += c.minutes;
+          if (c.intensity === "hard") hard += c.minutes;
+        }
+        total += x.session?.cardio_finisher_min ?? 0;
+      }
+      return total > 0 ? hard / total : 0;
+    };
+    const race = live.find((x) => x.runs.some((r) => r.is_race))!.day;
+    while (hardShare() > HARD_SHARE_HINT) {
+      const pick = live
+        .flatMap((x) => x.runs.map((r, k) => ({ x, k, r })))
+        .filter(({ r }) => isHardRun(r))
+        .sort(
+          (a, b) =>
+            Math.abs(race - a.x.day) - Math.abs(race - b.x.day) ||
+            b.x.day - a.x.day,
+        )[0];
+      if (pick === undefined) break;
+      pick.x.runs[pick.k] = { ...easyOf(pick.r), slot: pick.r.slot };
+      pick.x.changed = true;
+      note("downgraded_for_spacing", pick.x.day, { step: "race_week" });
     }
   }
 
@@ -1544,6 +1599,18 @@ export function planWeek(
   const legSetsWeek =
     tplLegs === null ? null : live.reduce((s, x) => s + legSetsOfDraft(x), 0);
   for (const [group, entry] of legEntries) {
+    // OR-67 W2-09f (d): with the credits the leg T is what the week's slots
+    // give, as for the upper groups: the leg slots and the secondary leg
+    // credits of other slots (core, hinge), so a lowered week (ramp,
+    // re-entry, dropped unit) counts the legs as the check does (was the
+    // raw leg-pattern sets: T 4, counted 7).
+    if (counted) {
+      const now = groupSum(live, group, "week");
+      const before = groupSum(drafts, group, "planned");
+      weekly[group] =
+        Math.abs(now - before) < SUM_EPSILON ? entry.target : roundHalfUp(now);
+      continue;
+    }
     // Legs follow the slots (B-12, B-18): the chains keep their share.
     weekly[group] =
       legSetsWeek === null ||

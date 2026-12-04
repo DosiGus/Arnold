@@ -262,6 +262,32 @@ function inputOf(
     : { ...base, week: { ...base.week, ...week } };
 }
 
+/** Fractional sets of a group in the planner's standard week (slot credits × week sets). */
+function plannerSets(
+  scaffold: Planned,
+  profile: PlannerProfile,
+  group: string,
+): number {
+  const week = planWeek(
+    scaffold.template,
+    standardStateFor(scaffold.template, MON),
+    profile,
+  );
+  let sum = 0;
+  for (const d of week.days) {
+    if (d.skipped || d.strength === null) continue;
+    const session = scaffold.template.sessions.find(
+      (s) => s.session_key === d.strength!.session_key,
+    )!;
+    for (const slot of d.strength.slots) {
+      const credits = (session.slots.find((s) => s.slot_id === slot.slot_id)
+        ?.group_credits ?? {}) as Record<string, number>;
+      sum += (credits[group] ?? 0) * slot.sets_target;
+    }
+  }
+  return sum;
+}
+
 const check = (rules: readonly PlanRule[], input: RuleInput): Raw[] =>
   rules.flatMap((r) => r.check(input));
 const of = (raws: readonly Raw[], code: PlanRuleCode) =>
@@ -758,7 +784,8 @@ describe("focus_not_emphasised (R-F20-06, R-F80-06, U-a-10, E5 B18)", () => {
     // Bonus capped at 1 (13 vs 12): margin 1, so 13 passes and 12 blocks.
     expect(run(withTargets(13, 12), 13)).toBe(0);
     expect(run(withTargets(13, 12), 12)).toBe(1);
-    // With the planner notice the full margin stays (OR-60 b).
+    // With the planner notice the full margin stays (OR-60 b) where the plan
+    // lies below the planner week's sets (OR-69, the user cut sets).
     const capped = withTargets(13, 12);
     const unreachable: Planned = {
       ...capped,
@@ -772,7 +799,77 @@ describe("focus_not_emphasised (R-F20-06, R-F80-06, U-a-10, E5 B18)", () => {
         ],
       },
     };
+    const own = plannerSets(unreachable, profile, "chest");
+    expect(own).toBeGreaterThan(13);
     expect(run(unreachable, 13)).toBe(1);
+    expect(
+      of(
+        check(VOLUME_RULES, inputOf(focusPlan(13), unreachable, profile, week)),
+        "focus_not_emphasised",
+      )[0]!.data,
+    ).toMatchObject({ margin: 2 });
+  });
+
+  describe("OR-69, OR-72 Nr. 2: focus_margin_unreachable on the planner's own level", () => {
+    const profile = p0({ focus_muscle_groups: ["chest"] });
+    const base = scaffoldOf(profile);
+    const own = Math.round(plannerSets(base, profile, "chest"));
+    const back = Math.round(plannerSets(base, profile, "back"));
+    const shoulders = Math.round(plannerSets(base, profile, "shoulders"));
+    const week = {
+      weekly_sets_target: { chest: own, back, shoulders },
+    };
+    const plan = (c: number, b: number, s: number) =>
+      freePlan([
+        {
+          items: [
+            itemOf("pec-deck", c),
+            itemOf("straight-arm-pulldown", b),
+            itemOf("lateral-raise", s),
+          ],
+        },
+      ]);
+    const withNotice = (group: string): Planned => ({
+      ...base,
+      template: {
+        ...base.template,
+        notices: [
+          ...base.template.notices.filter(
+            (n) => n.code !== "focus_margin_unreachable",
+          ),
+          {
+            code: "focus_margin_unreachable",
+            data: { group, sets: own, median: back, margin: 2 },
+          },
+        ],
+      },
+    });
+    const found = (scaffold: Planned, c: number, b: number, s: number) =>
+      of(
+        check(VOLUME_RULES, inputOf(plan(c, b, s), scaffold, profile, week)),
+        "focus_not_emphasised",
+      );
+
+    test("the planner's own level misses median + 2, so the case is real", () => {
+      expect(own).toBeLessThan((back + shoulders) / 2 + FOCUS_MARGIN_SETS);
+      expect(own).toBeGreaterThanOrEqual(1);
+    });
+
+    test("focus and the other groups at the planner's level: no blocking finding", () => {
+      expect(found(withNotice("chest"), own, back, shoulders)).toEqual([]);
+    });
+
+    test("the focus cut one set below the planner's level: the finding stays with the full margin", () => {
+      const f = found(withNotice("chest"), own - 1, back, shoulders);
+      expect(f.length).toBe(1);
+      expect(f[0]!.data).toMatchObject({ margin: FOCUS_MARGIN_SETS });
+    });
+
+    test("other groups raised above the planner week's median, focus at the planner's level: the finding stays overridable", () => {
+      const f = found(withNotice("chest"), own, back + 2, shoulders + 2);
+      expect(f.length).toBe(1);
+      expect(specOf("focus_not_emphasised").class).toBe("overridable");
+    });
   });
 
   test("without a focus nothing; the planner's focus plan through evaluate is overridable at most", () => {

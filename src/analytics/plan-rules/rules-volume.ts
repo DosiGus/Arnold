@@ -43,6 +43,7 @@ import type {
   SessionSlot,
   SessionTemplate,
   VolumeGroup,
+  WeekScaffold,
 } from "../planner/types.js";
 
 /* ------------------------------------------------------------ local numbers */
@@ -557,11 +558,43 @@ function appliedMarginOf(
 }
 
 /**
+ * Fractional sets of a group in a planner week (OR-69, OR-72 Nr. 2): the
+ * credits of the template slots times the week's slot sets. Null without a
+ * scaffold or week, or where a slot carries no credits (older templates).
+ */
+function plannerWeekSetsOf(
+  input: RuleInput,
+  week: WeekScaffold | null,
+  group: VolumeGroup,
+): number | null {
+  if (input.scaffold === null || week === null) return null;
+  let sum = 0;
+  for (const day of week.days) {
+    if (day.skipped || day.strength === null) continue;
+    const session = input.scaffold.template.sessions.find(
+      (s) => s.session_key === day.strength!.session_key,
+    );
+    if (session === undefined) return null;
+    for (const slot of day.strength.slots) {
+      const credits = session.slots.find(
+        (s) => s.slot_id === slot.slot_id,
+      )?.group_credits;
+      if (credits === undefined) return null;
+      sum += (credits[group] ?? 0) * slot.sets_target;
+    }
+  }
+  return sum;
+}
+
+/**
  * Focus (R-F20-06, R-F80-06, U-a-10): a focus group needs at least the median
  * of the other main groups plus the margin; the margin is 2, with more than
  * two focus groups (halved bonus) 1, lowered to the bonus the planner
- * actually granted (`appliedMarginOf`, OR-64 Nr. 3). `focus_margin_unreachable`
- * does not suppress it and keeps the full margin (OR-60 b).
+ * actually granted (`appliedMarginOf`, OR-64 Nr. 3). With
+ * `focus_margin_unreachable` the full margin counts (OR-60 b), but a plan
+ * that keeps at least the planner week's sets of that group, with the other
+ * groups not above the planner week's median, gets no blocking finding
+ * (OR-69, OR-72 Nr. 2).
  */
 const focusRule: PlanRule = {
   codes: ["focus_not_emphasised"],
@@ -596,9 +629,41 @@ const focusRule: PlanRule = {
         .filter((n) => n.code === "focus_margin_unreachable")
         .map((n) => String(n.data.group)),
     );
+    // OR-69, OR-72 Nr. 2: the planner's own levels, in the stored standard
+    // week (the week the plan is built from) and in the checked week.
+    const plannerWeeks = [input.scaffold?.standard_week ?? null, input.week]
+      .filter((w): w is WeekScaffold => w !== null)
+      .map((w) => {
+        const rest = others.map((g) => plannerWeekSetsOf(input, w, g));
+        return {
+          week: w,
+          median: rest.some((v) => v === null)
+            ? null
+            : medianOf(rest as number[]),
+        };
+      });
     for (const group of [...focus].sort()) {
       const sets = weekly[group] ?? 0;
       if (sets === null) continue;
+      // OR-69, OR-72 Nr. 2: Arnold's own plan never fails at Arnold's own
+      // limit. With the planner's `focus_margin_unreachable` for this group
+      // in the checked week, the plan at least at the planner week's sets
+      // of it and the other groups not above the planner week's median, the
+      // shortfall is the planner's and its notice says so: at most a hint
+      // (OR-55 F3), so no blocking finding. Otherwise (the user cut the
+      // focus or raised the others) the finding stays.
+      const plannerLevel =
+        unreachable.has(group) &&
+        plannerWeeks.some(({ week, median: plannerMedian }) => {
+          const own = plannerWeekSetsOf(input, week, group);
+          return (
+            own !== null &&
+            plannerMedian !== null &&
+            sets >= own - EPS &&
+            median <= plannerMedian + EPS
+          );
+        });
+      if (plannerLevel) continue;
       const margin = unreachable.has(group)
         ? baseMargin
         : appliedMarginOf(input, group, baseMargin, counter.legSplit);
