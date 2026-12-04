@@ -230,12 +230,14 @@ function sessionMinutes(
         superset_group: item.superset_group,
         exercise_order: item.exercise_order,
       })),
-      // OR-64 Nr. 6: the main position's warm-up sets as the planner passes them.
+      // OR-64 Nr. 6: the main position's warm-up sets as the planner passes
+      // them; OR-65 W2-09e (g): the position's own value comes first.
       warmup_sets_main:
-        template === undefined
+        session.items.find((item) => item.role === "main")?.warmup_sets ??
+        (template === undefined
           ? null
           : (template.slots.find((slot) => slot.role === "main")?.warmup_sets ??
-            (template.template === "runner_strength" ? 1 : 0)),
+            (template.template === "runner_strength" ? 1 : 0))),
       general_warmup_min: template?.general_warmup_min ?? WARMUP_BASE_MIN,
       cardio_finisher_min: session.cardio_finisher_min,
       mobility_after_min:

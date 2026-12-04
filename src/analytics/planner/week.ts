@@ -1474,10 +1474,11 @@ export function planWeek(
     );
     const others = tracked.filter((g) => !focusWeek.has(g));
     // The halved bonus of more than two focus groups is at least 1 (U-a-10).
-    const margin =
-      names.length > FOCUS_GROUPS_AUTO_MAX ? 1 : FOCUS_MARGIN_SETS;
+    const margin = names.length > FOCUS_GROUPS_AUTO_MAX ? 1 : FOCUS_MARGIN_SETS;
     const medianNow = () => {
-      const v = others.map((g) => groupSum(live, g, "week")).sort((a, b) => a - b);
+      const v = others
+        .map((g) => groupSum(live, g, "week"))
+        .sort((a, b) => a - b);
       const m = Math.floor(v.length / 2);
       return v.length % 2 === 1 ? v[m]! : (v[m - 1]! + v[m]!) / 2;
     };

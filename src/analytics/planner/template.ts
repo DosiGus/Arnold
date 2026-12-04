@@ -2070,7 +2070,8 @@ export function planTemplate(
     const noTarget = new Set<VolumeGroup>();
     for (const slot of fitSlots)
       for (const [g, v] of Object.entries(slot.credits))
-        if (full(v) && !(g in volume.weekly_sets)) noTarget.add(g as VolumeGroup);
+        if (full(v) && !(g in volume.weekly_sets))
+          noTarget.add(g as VolumeGroup);
     for (const group of noTarget) {
       const carriers = fitSlots.filter((x) => full(x.credits[group]));
       let total = carriers.reduce((sum, x) => sum + setsOf(x.slot_id), 0);
