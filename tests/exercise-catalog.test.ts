@@ -404,7 +404,7 @@ describe("catalog 4", () => {
   const byId = new Map(STARTER_EXERCISES.map((e) => [e.exercise_id, e]));
 
   it("has 320 active exercises: the 182 of before, in place, and 138 new", () => {
-    expect(CATALOG_VERSION).toBe(4);
+    expect(CATALOG_VERSION).toBe(5);
     expect(STARTER_EXERCISES).toHaveLength(320);
     expect(STARTER_EXERCISES.slice(0, 182).map((e) => e.exercise_id)).toEqual(
       CATALOG_3_IDS,
