@@ -26,6 +26,7 @@ import {
   type MuscleGroup,
 } from "../../shared/exercise-starter-catalog.js";
 import {
+  BODY_AREA_LABEL,
   environmentOfPlaces,
   modulesOf,
   normalizeKnownLoads,
@@ -33,7 +34,9 @@ import {
   type OnboardingProfile,
   type OnboardingProfilePatch,
   type OnboardingState,
+  type BodyArea,
   type PlanInsights,
+  type RequiredFieldsRoute,
   type RequiredProfileField,
   type RunBackground,
   type StrengthBackground,
@@ -41,6 +44,8 @@ import {
   type TrainingPlace,
 } from "../../shared/onboarding-contract.js";
 import { requiredFieldsOf } from "../../shared/onboarding-profile.js";
+import { HEALTH_NOTICE_TEXT_VERSION } from "../../shared/health-notice.js";
+import { WEEKDAYS, type Weekday } from "../../shared/weekdays.js";
 import type { TrainingPlanVersion } from "../../shared/plan-contract.js";
 import {
   CARD_LIFTS,
@@ -68,6 +73,7 @@ import {
   type Plan,
   type PlanDay,
   type PlanExercise,
+  type Place,
   type Profile,
   type RequiredRow,
   type Wearable,
@@ -127,6 +133,33 @@ export type RunPlacement = (typeof RUN_PLACEMENTS)[number]["value"];
 export type CardProfile = Profile & {
   runsPerWeek?: number;
   runPlacement?: RunPlacement;
+  /** Fixed training weekdays; the count follows them (service keeps both). */
+  trainingDays?: Weekday[];
+  /**
+   * The weekdays picked for running. Card-only: the service stores the count
+   * and the placement derived from them (`runDaysChange`), so after a reload
+   * only those are known.
+   */
+  runDays?: Weekday[];
+  /**
+   * Planner v2 (W7-01): the questions of the new route are asked. Set by the
+   * card from `planner_route`; never stored. A v1 card shows a new question
+   * only when the stored answer already carries its field.
+   */
+  v2?: boolean;
+  /** The health notice of the current text version is confirmed. */
+  healthNotice?: boolean;
+  /** Training days change from week to week (no fixed weekdays). */
+  daysChange?: boolean;
+  /** Where on which training day, when places are mixed. */
+  placeByDay?: Partial<Record<Weekday, Place>>;
+  /** Endurance minutes per week so far; 0 is an answer, empty is unknown. */
+  cardioMinutes?: number;
+  /** Longest single run in minutes, and whether it is a hard limit. */
+  longRunMax?: number;
+  longRunFirm?: boolean;
+  /** Body areas to spare. */
+  protectAreas?: BodyArea[];
   /** Equipment named in chat; the card only reads it for the exercise list. */
   equipment?: Equipment[];
   likedExercises?: string[];
@@ -151,9 +184,31 @@ export function cardProfileOf(p: OnboardingProfile): CardProfile {
       ? { weight: p.person.body_weight_kg }
       : {}),
     ...(p.person.sex !== undefined ? { sex: p.person.sex } : {}),
+    ...(p.person.health_notice?.text_version === HEALTH_NOTICE_TEXT_VERSION
+      ? { healthNotice: true }
+      : {}),
+    ...(p.person.protect_areas?.length
+      ? { protectAreas: p.person.protect_areas }
+      : {}),
+    ...(t.days_change_weekly !== undefined
+      ? { daysChange: t.days_change_weekly }
+      : {}),
+    ...(t.place_by_weekday && Object.keys(t.place_by_weekday).length
+      ? { placeByDay: t.place_by_weekday }
+      : {}),
+    ...(t.current_cardio_minutes_week !== undefined
+      ? { cardioMinutes: t.current_cardio_minutes_week }
+      : {}),
+    ...(t.run?.long_run_minutes_max !== undefined
+      ? { longRunMax: t.run.long_run_minutes_max }
+      : {}),
+    ...(t.run?.long_run_minutes_firm !== undefined
+      ? { longRunFirm: t.run.long_run_minutes_firm }
+      : {}),
     ...(goals.length ? { goals } : {}),
     ...(t.strength_background ? { strengthStand: t.strength_background } : {}),
     ...(t.days_per_week !== null ? { days: t.days_per_week } : {}),
+    ...(t.training_days?.length ? { trainingDays: t.training_days } : {}),
     ...(t.session_minutes !== null ? { minutes: t.session_minutes } : {}),
     ...(places.length ? { places } : {}),
     ...(t.equipment?.length ? { equipment: t.equipment } : {}),
@@ -271,9 +326,16 @@ const has = (o: object, key: string) =>
  * a fresh read: the chat may have added to it since the card last looked.
  */
 export const buildsOnStored = (change: Partial<Profile>) =>
-  ["runGoals", "runStand", "runsPerWeek", "runRef", "lifts"].some((key) =>
-    has(change, key),
-  );
+  [
+    "runGoals",
+    "runStand",
+    "runsPerWeek",
+    "longRunMax",
+    "longRunFirm",
+    "runRef",
+    "lifts",
+    "placeByDay",
+  ].some((key) => has(change, key));
 
 /**
  * The patch for a burst of card taps. `current` is the stored profile the
@@ -295,6 +357,16 @@ export function patchOf(
   if (has(change, "height")) person.height_cm = change.height ?? null;
   if (has(change, "weight")) person.body_weight_kg = change.weight ?? null;
   if (has(change, "sex")) person.sex = change.sex ?? null;
+  // Only a confirmation is sent; the server sets the time (and refuses an
+  // old text version). Taking it back is not offered.
+  if (change.healthNotice)
+    person.health_notice = {
+      acknowledge: true,
+      text_version: HEALTH_NOTICE_TEXT_VERSION,
+      adult_confirmed: true,
+    };
+  if (has(change, "protectAreas"))
+    person.protect_areas = change.protectAreas ?? [];
 
   if (has(change, "goals")) {
     const goals = change.goals ?? [];
@@ -305,7 +377,19 @@ export function patchOf(
     training.strength_background =
       (change.strengthStand as StrengthBackground | undefined) ?? null;
   if (change.days !== undefined) training.days_per_week = change.days;
+  // Weekdays decide the count: the service derives days_per_week from them.
+  if (change.trainingDays?.length) training.training_days = change.trainingDays;
   if (change.minutes !== undefined) training.session_minutes = change.minutes;
+  if (change.daysChange !== undefined)
+    training.days_change_weekly = change.daysChange;
+  // The record replaces the stored one: days named in chat stay.
+  if (change.placeByDay)
+    training.place_by_weekday = {
+      ...current.training.place_by_weekday,
+      ...change.placeByDay,
+    };
+  if (change.cardioMinutes !== undefined)
+    training.current_cardio_minutes_week = change.cardioMinutes;
   if (has(change, "places")) training.places = change.places ?? [];
   // Both lists together: they exclude each other, and [] clears one.
   if (has(change, "likedExercises") || has(change, "avoidedExercises")) {
@@ -334,7 +418,9 @@ export function patchOf(
   if (
     has(change, "runGoals") ||
     has(change, "runStand") ||
-    change.runsPerWeek !== undefined
+    change.runsPerWeek !== undefined ||
+    change.longRunMax !== undefined ||
+    change.longRunFirm !== undefined
   ) {
     const run = { ...(current.training.run ?? {}) };
     if (has(change, "runGoals")) run.aims = change.runGoals ?? [];
@@ -342,6 +428,10 @@ export function patchOf(
       run.background = (change.runStand as RunBackground | undefined) ?? {};
     if (change.runsPerWeek !== undefined)
       run.runs_per_week = change.runsPerWeek;
+    if (change.longRunMax !== undefined)
+      run.long_run_minutes_max = change.longRunMax;
+    if (change.longRunFirm !== undefined)
+      run.long_run_minutes_firm = change.longRunFirm;
     if (!run.aims?.length) delete run.aims;
     training.run = run;
   }
@@ -633,6 +723,43 @@ function runRefSummary(ref: Profile["runRef"]): string | null {
   return `${distance} in ${formatRunTime(ref.time_s)}`;
 }
 
+/**
+ * A question the planner v2 brought: asked on the new route, or on the old
+ * one when the stored answer already carries its field (OR-85, Teil 4.10).
+ */
+const asks = (p: CardProfile, stored: boolean) => p.v2 === true || stored;
+
+/** Where the places are mixed and the training days fixed, a place per day. */
+export const placeByDayAsked = (p: CardProfile) =>
+  (p.places?.length ?? 0) > 1 && !!p.trainingDays?.length && !p.daysChange;
+
+function placeByDayText(p: CardProfile): string | null {
+  const days = (p.trainingDays ?? []).filter((d) => p.placeByDay?.[d]);
+  return days.length
+    ? days
+        .map(
+          (d) =>
+            `${WEEKDAY_SHORT[WEEKDAYS.indexOf(d)]} ${PLACE_LABEL[p.placeByDay![d]!]}`,
+        )
+        .join(", ")
+    : null;
+}
+
+/** Body areas to spare: asked once, in the first area the user chose. */
+function protectQuestion(p: CardProfile, area: AreaId): CardQuestion[] {
+  const first = p.strength ? "strength" : "run";
+  if (area !== first || !asks(p, p.protectAreas !== undefined)) return [];
+  return [
+    {
+      id: "protect",
+      title: "Gibt es Bereiche, die du schonen willst?",
+      short: "Schonen",
+      answer: listOf(p.protectAreas, BODY_AREA_LABEL),
+      optional: true,
+    },
+  ];
+}
+
 /** The questions of one area in asking order, with what is answered. */
 export function areaQuestions(area: AreaId, p: CardProfile): CardQuestion[] {
   const number = (n: number | undefined, unit = "") =>
@@ -647,11 +774,31 @@ export function areaQuestions(area: AreaId, p: CardProfile): CardQuestion[] {
           answer: listOf(p.goals, GOAL_LABEL),
         },
         ...standQuestions("strength", p.strengthStand),
+        ...(asks(p, p.daysChange !== undefined)
+          ? [
+              {
+                id: "daysChange",
+                title: "Wechseln deine Trainingstage jede Woche?",
+                short: "Wechselnde Tage",
+                answer:
+                  p.daysChange === undefined
+                    ? null
+                    : p.daysChange
+                      ? "Ja"
+                      : "Nein, meist gleich",
+                optional: true,
+              },
+            ]
+          : []),
         {
           id: "days",
           title: "Trainingstage pro Woche",
           short: "Tage pro Woche",
-          answer: number(p.days),
+          // Changing days have a count only; the weekdays would be a promise.
+          answer:
+            p.trainingDays?.length && !p.daysChange
+              ? weekdaysText(p.trainingDays)
+              : number(p.days),
         },
         {
           id: "minutes",
@@ -665,6 +812,41 @@ export function areaQuestions(area: AreaId, p: CardProfile): CardQuestion[] {
           short: "Ort",
           answer: listOf(p.places, PLACE_LABEL),
         },
+        ...(asks(p, p.placeByDay !== undefined) && placeByDayAsked(p)
+          ? [
+              {
+                id: "placeByDay",
+                title: "Wo trainierst du an welchem Tag?",
+                short: "Ort je Tag",
+                answer: placeByDayText(p),
+                optional: true,
+              },
+            ]
+          : []),
+        ...(asks(p, p.cardioMinutes !== undefined) &&
+        p.goals?.includes("fat_loss")
+          ? [
+              {
+                id: "cardioMinutes",
+                title: "Wie viele Minuten Ausdauer machst du pro Woche?",
+                short: "Ausdauer",
+                answer: number(p.cardioMinutes, " Min./Woche"),
+                optional: true,
+              },
+            ]
+          : []),
+        ...(asks(p, p.job !== undefined) && !p.mobility && !p.morning
+          ? [
+              {
+                id: "job",
+                title: "Wie sieht dein Alltag aus?",
+                short: "Alltag",
+                answer: p.job ? JOB_LABEL[p.job] : null,
+                optional: true,
+              },
+            ]
+          : []),
+        ...protectQuestion(p, "strength"),
         performance(liftsSummary(p)),
         {
           id: "exercises",
@@ -687,20 +869,31 @@ export function areaQuestions(area: AreaId, p: CardProfile): CardQuestion[] {
           answer: listOf(p.runGoals, RUN_GOAL_LABEL),
         },
         ...standQuestions("run", p.runStand),
-        p.strength
-          ? {
-              id: "runPlacement",
-              title:
-                "Wie sollen Kraft und Laufen in deine Trainingstage passen?",
-              short: "Aufteilung",
-              answer: labelOf(RUN_PLACEMENTS, p.runPlacement),
-            }
-          : {
-              id: "runsPerWeek",
-              title: "Wie oft pro Woche möchtest du laufen?",
-              short: "Läufe pro Woche",
-              answer: number(p.runsPerWeek),
-            },
+        {
+          id: "runDays",
+          title: "An welchen Tagen möchtest du laufen?",
+          short: "Lauftage",
+          answer: p.runDays?.length
+            ? weekdaysText(p.runDays)
+            : p.runsPerWeek !== undefined && (!p.strength || p.runPlacement)
+              ? `${p.runsPerWeek}× pro Woche`
+              : null,
+        },
+        ...(asks(p, p.longRunMax !== undefined)
+          ? [
+              {
+                id: "longRun",
+                title: "Wie lang darf dein langer Lauf höchstens sein?",
+                short: "Langer Lauf",
+                answer:
+                  p.longRunMax === undefined
+                    ? null
+                    : `${p.longRunMax} Min.${p.longRunFirm ? ", fest" : ""}`,
+                optional: true,
+              },
+            ]
+          : []),
+        ...protectQuestion(p, "run"),
         performance(runRefSummary(p.runRef)),
       ];
     case "mobility":
@@ -752,19 +945,6 @@ export function nextArea(done: AreaId, p: CardProfile): AreaId | null {
   return order.find((a) => p[a] && !areaComplete(a, p)) ?? null;
 }
 
-/** The folded area's one-line summary of its required answers. */
-export const areaSummary = (area: AreaId, p: CardProfile) =>
-  areaQuestions(area, p)
-    .filter((q) => !q.optional && q.answer !== null)
-    .map((q) =>
-      q.id === "days" || q.id === "runsPerWeek"
-        ? `${q.answer}× pro Woche`
-        : q.id === "pause"
-          ? `Pause: ${q.answer}`
-          : q.answer,
-    )
-    .join(" · ");
-
 /* ------------------------------------------------------- required rows */
 
 /** The card's key and label for a required field. */
@@ -780,6 +960,9 @@ const ROW: Partial<Record<RequiredProfileField, [string, string]>> = {
   "training.days_per_week": ["days", "Tage pro Woche"],
   "training.session_minutes": ["minutes", "Minuten pro Training"],
   "training.environment": ["places", "Ort"],
+  // Route v2 only: the server asks for them, so the card lists them.
+  "training.run_placement": ["runPlacement", "Aufteilung Kraft und Laufen"],
+  "person.health_notice": ["healthNotice", "Gesundheitshinweis"],
 };
 
 /**
@@ -787,11 +970,14 @@ const ROW: Partial<Record<RequiredProfileField, [string, string]>> = {
  * strength and running share the days, or with running alone how often. A
  * field the server already requires is not listed twice.
  */
-function cardRows(state: OnboardingState): RequiredRow[] {
+function cardRows(
+  state: OnboardingState,
+  route: RequiredFieldsRoute,
+): RequiredRow[] {
   const profile = state.session.profile;
   const p = cardProfileOf(profile);
   if (profile.path !== "arnold_plan" || !p.run) return [];
-  const server: readonly string[] = requiredFieldsOf(profile);
+  const server: readonly string[] = requiredFieldsOf(profile, route);
   const [field, key, label, value] = p.strength
     ? [
         "training.run_placement",
@@ -816,9 +1002,12 @@ function cardRows(state: OnboardingState): RequiredRow[] {
       ];
 }
 
-function requiredRows(state: OnboardingState): RequiredRow[] {
+function requiredRows(
+  state: OnboardingState,
+  route: RequiredFieldsRoute,
+): RequiredRow[] {
   const missing = new Set(state.progress.missing_fields);
-  return requiredFieldsOf(state.session.profile)
+  return requiredFieldsOf(state.session.profile, route)
     .filter((field) => field !== "path")
     .map((field) => {
       const [key, label] = ROW[field] ?? [field, field];
@@ -1028,14 +1217,19 @@ export function cardViewOf(
   wearable: Wearable,
   /** The user's local day; without it no goals are suggested. */
   today?: string,
+  /** The route the server runs (`planner_route`); absent means v1. */
+  route: RequiredFieldsRoute = "v1",
 ): OnboardingView {
   const plan = cardPlanOf(state);
-  const own = cardRows(state);
+  const own = cardRows(state, route);
   const answeredOwn = own.filter((r) => r.value !== null).length;
   return {
     phase: phaseOf(state, wearable),
-    profile: cardProfileOf(state.session.profile),
-    required: [...requiredRows(state), ...own],
+    profile: {
+      ...cardProfileOf(state.session.profile),
+      ...(route === "v2" ? { v2: true } : {}),
+    },
+    required: [...requiredRows(state, route), ...own],
     answered: state.progress.answered_required + answeredOwn,
     total: state.progress.total_required + own.length,
     canCreatePlan:
@@ -1324,6 +1518,41 @@ export type WeekUnit = {
   /** 1 = Monday; null = no fixed day. */
   day: number | null;
 };
+
+/** "Mo, Mi, Fr" for a list of weekdays. */
+export const weekdaysText = (days: readonly Weekday[]) =>
+  days.map((d) => WEEKDAY_SHORT[WEEKDAYS.indexOf(d)]).join(", ");
+
+/**
+ * What the picked running days store: how often, and with strength how they
+ * sit next to the strength days. Runs only on strength days are "combine";
+ * any run on another day makes them "extra" days. "split" is no longer asked:
+ * the strength days are all strength days.
+ */
+export function runDaysChange(
+  runDays: readonly Weekday[],
+  strengthDays: readonly Weekday[] | undefined,
+  strength: boolean,
+): Pick<CardProfile, "runsPerWeek" | "runPlacement"> {
+  const runsPerWeek = runDays.length;
+  if (!strength) return { runsPerWeek };
+  const together =
+    runDays.length > 0 &&
+    !!strengthDays?.length &&
+    runDays.every((d) => strengthDays.includes(d));
+  return { runsPerWeek, runPlacement: together ? "combine" : "extra" };
+}
+
+/** Two-letter weekday labels for the day picker, Monday first. */
+export const WEEKDAY_SHORT = [
+  "Mo",
+  "Di",
+  "Mi",
+  "Do",
+  "Fr",
+  "Sa",
+  "So",
+] as const;
 
 export const WEEKDAY_NAMES = [
   "Montag",

@@ -11,7 +11,7 @@ import {
 } from "../shared/write-recovery.js";
 import { registerWorkoutTools } from "./mcp-workout.js";
 import { registerRecapTool } from "./mcp-recap.js";
-import { withRecap } from "./workout/recap.js";
+import { withRecap, withReview } from "./workout/recap.js";
 import {
   isTimeZone,
   referenceDay,
@@ -572,7 +572,17 @@ export function createArnoldMcpServer(
           ),
           now,
         );
-        const base = await withPlanner(snapshot.dataset, adjusted, now);
+        const base = await withPlanner(
+          snapshot.dataset,
+          await withReview(
+            snapshot.dataset,
+            adjusted,
+            day.date,
+            source,
+            planner,
+          ),
+          now,
+        );
         const view = input.card
           ? {
               ...base,
@@ -649,7 +659,17 @@ export function createArnoldMcpServer(
           ),
           now,
         );
-        const view = await withPlanner(snapshot.dataset, adjusted, now);
+        const view = await withPlanner(
+          snapshot.dataset,
+          await withReview(
+            snapshot.dataset,
+            adjusted,
+            day.date,
+            source,
+            planner,
+          ),
+          now,
+        );
         const volume = view.kpis.find((k) => k.key === "nominal_volume");
         return result(
           view,
@@ -789,7 +809,7 @@ export function createArnoldMcpServer(
     },
   );
 
-  registerWorkoutTools(server, source, logging, actorContext, clock);
+  registerWorkoutTools(server, source, logging, actorContext, clock, planner);
   registerRecapTool(server, logging, actorContext);
   registerPlanTools(
     server,

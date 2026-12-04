@@ -974,11 +974,17 @@ for (const theme of ["light", "dark"] as const) {
       );
       // The heading stays; only the line under it changes.
       const heading = app.getByRole("heading", {
-        name: "Arnold baut deinen Plan …",
+        name: "Deine Angaben werden ausgewertet …",
       });
-      const handing = app.getByText("Ich gebe deine Angaben an ChatGPT weiter");
-      const writing = app.getByText("ChatGPT stellt deinen Plan zusammen");
-      const notStarted = app.getByText("ChatGPT hat noch nicht angefangen.");
+      const handing = app.getByText(
+        "Unser Algorithmus berechnet den auf dich zugeschnittenen Trainingsplan",
+      );
+      const writing = app.getByText(
+        "Dein Plan nimmt Form an: Übungen und Startgewichte werden zugeordnet",
+      );
+      const notStarted = app.getByText(
+        "Die Planerstellung hat noch nicht begonnen.",
+      );
       const slow = app.getByText("Das dauert länger als sonst.");
       const again = app.getByRole("button", { name: "Noch einmal anfragen" });
       const sent = page.locator("#host-messages li");
