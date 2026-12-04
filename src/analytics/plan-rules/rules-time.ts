@@ -34,6 +34,15 @@ type Raw = ReturnType<PlanRule["check"]>[number];
 /** Guards against float noise at the band limits (as estimateSessionTime). */
 const settle = (v: number): number => Math.round(v * 1e9) / 1e9;
 
+/**
+ * Minutes back from the estimate's ratio (OR-71): the ratio is settled to
+ * 1e-9, so ratio × budget carries up to budget × 5e-10 of noise (38 min at a
+ * 21-minute budget gives 38.00000001, and `ceil` made 39 of it). Minutes are
+ * settled to 1e-6 before they are rounded up; a real fraction of a minute is
+ * far above that.
+ */
+const settleMinutes = (v: number): number => Math.round(v * 1e6) / 1e6;
+
 /** The block limit of a budget (OR-56 Nr. 3, OR-61 Nr. 4). */
 export const blockRatioOf = (budgetMin: number): number =>
   budgetMin <= SHORT_SESSION_MAX_MIN
@@ -104,7 +113,7 @@ const budgetRule: PlanRule = {
       const budget =
         template?.budget_min ?? input.profile?.session_minutes ?? null;
       if (budget === null || budget <= 0) continue;
-      let total = estimate.budget_ratio * budget;
+      let total = settleMinutes(estimate.budget_ratio * budget);
       // OR-60 c: the week's combined run (taper factor, dropped on X+1).
       const week = weekCombineOf(input, template?.session_key);
       if (week !== undefined && estimate.parts.combine_run > 0)
@@ -119,12 +128,12 @@ const budgetRule: PlanRule = {
         template.planned_min !== null &&
         template.budget_min > 0 &&
         template.planned_min / template.budget_min > TIME_HINT_ABOVE &&
-        settle(total) <= template.planned_min;
+        settleMinutes(total) <= template.planned_min;
       push(
         session.session_id,
         ratio,
         budget,
-        Math.ceil(settle(total)),
+        Math.ceil(settleMinutes(total)),
         plannedTight,
       );
     }
