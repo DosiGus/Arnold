@@ -14,6 +14,18 @@ import {
 import type { ArnoldDashboardView } from "../../shared/arnold-view.js";
 import type { ArnoldDataset } from "../../shared/arnold-schema-v1.js";
 import type { DatasetWithRunDays } from "../../analytics/activity.js";
+import { addDays, compareDate, weekStart } from "../../analytics/period.js";
+import {
+  doneStrengthMinutes,
+  plannedRpeOf,
+  weekLoad,
+} from "../../analytics/planner/week-load.js";
+import type { SessionLoadInput } from "../../analytics/planner/types.js";
+import { isStrengthWorkout } from "../../shared/arnold-schema-v1.js";
+import type { WeekLoadView } from "../../shared/recap-contract.js";
+import type { ArnoldDataSource } from "../arnold-source.js";
+import type { PlannerRoute } from "../planner-config.js";
+import { restHintFor } from "./rest-review.js";
 
 type RecapDataset = ArnoldDataset & Pick<DatasetWithRunDays, "runRecapInputs">;
 import type { ArnoldRecap } from "../../shared/recap-contract.js";
@@ -102,4 +114,152 @@ export async function withRecap(
   } catch {
     return { ...view, recap: null };
   }
+}
+
+/* ------------------------------------------------ ARN-WP, W6-03 (route v2) */
+
+/** Completed weeks before the current one that feed `low_weeks_in_row`. */
+const PREVIOUS_WEEKS = 4;
+
+const medianOf = (values: readonly number[]): number | null => {
+  if (!values.length) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+};
+
+/** The reference load of the plan that applies. */
+function scaffoldOf(dataset: ArnoldDataset) {
+  const scaffold = dataset.plans.find(
+    (p) => p.status === "active",
+  )?.week_scaffold;
+  return scaffold?.kind === "planned"
+    ? {
+        reference_load_au: scaffold.reference_load_au,
+      }
+    : null;
+}
+
+/**
+ * Load of the calendar week of `referenceDate` against the reference from the
+ * plan's scaffold (F82). Only the units the strength view carries count:
+ * completed strength trainings and runs (planned RPE by run type, because the
+ * run RPE is not carried); own cardio is not yet. Absent without a reference
+ * or without a known load. Pure; the hint stands as long as the week does
+ * (4.10 Nr. 7).
+ */
+export function weekLoadFor(
+  dataset: ArnoldDataset & Pick<DatasetWithRunDays, "runScoreInputs">,
+  referenceDate: string,
+): WeekLoadView | undefined {
+  const scaffold = scaffoldOf(dataset);
+  if (!scaffold || scaffold.reference_load_au === null) return undefined;
+  const thisWeek = weekStart(referenceDate);
+  const from = addDays(thisWeek, -7 * PREVIOUS_WEEKS);
+  const inRange = (date: string) =>
+    compareDate(date, from) >= 0 && compareDate(date, referenceDate) <= 0;
+  const sessions: SessionLoadInput[] = [];
+  for (const w of dataset.workouts) {
+    if (
+      w.status !== "completed" ||
+      !isStrengthWorkout(w) ||
+      !inRange(w.workout_date_local)
+    )
+      continue;
+    const sets = dataset.sets.filter(
+      (s) =>
+        s.workout_id === w.workout_id &&
+        s.status === "active" &&
+        s.set_type !== "warmup",
+    );
+    const { minutes, minutes_source } = doneStrengthMinutes({
+      sets: sets.map((s) => ({
+        exercise_order: s.exercise_order,
+        started_at_utc: s.started_at_utc ?? null,
+        ended_at_utc: s.ended_at_utc ?? null,
+      })),
+      started_at_utc: w.started_at_utc,
+      ended_at_utc: w.ended_at_utc,
+    });
+    sessions.push({
+      date_local: w.workout_date_local,
+      kind: "strength",
+      status: "done",
+      minutes,
+      minutes_source,
+      session_rpe: w.session_rpe ?? null,
+      run_rpe: null,
+      median_rir: medianOf(
+        sets.flatMap((s) => (s.rir === null ? [] : [s.rir])),
+      ),
+      planned_rpe: plannedRpeOf("strength", {}),
+    });
+  }
+  for (const run of dataset.runScoreInputs ?? []) {
+    if (!inRange(run.date)) continue;
+    sessions.push({
+      date_local: run.date,
+      kind: "run",
+      status: "done",
+      minutes: run.duration_s === null ? null : run.duration_s / 60,
+      minutes_source: run.duration_s === null ? null : "duration",
+      session_rpe: null,
+      run_rpe: null,
+      median_rir: null,
+      planned_rpe: plannedRpeOf("run", { run_type: run.run_type }),
+    });
+  }
+  const previous_weeks_au = Array.from({ length: PREVIOUS_WEEKS }, (_, i) =>
+    weekLoad({
+      week_start_local: addDays(thisWeek, -7 * (i + 1)),
+      sessions,
+      reference_load_au: scaffold.reference_load_au,
+      previous_weeks_au: [],
+      already_hinted_this_week: false,
+    }),
+  ).map((w) => w.week_load_au);
+  const load = weekLoad({
+    week_start_local: thisWeek,
+    sessions,
+    reference_load_au: scaffold.reference_load_au,
+    previous_weeks_au,
+    already_hinted_this_week: false,
+  });
+  return load.week_load_au === null ? undefined : load;
+}
+
+/**
+ * Route v2 only (W6-03): adds the week load and the rest hint to the overview
+ * and to its recap. Both are recomputed on every read and stored nowhere;
+ * neither can make the overview fail or block anything. Route v1 returns the
+ * view unchanged.
+ */
+export async function withReview<T extends ArnoldDashboardView>(
+  dataset: ArnoldDataset & Pick<DatasetWithRunDays, "runScoreInputs">,
+  view: T,
+  referenceDate: string,
+  source: Pick<ArnoldDataSource, "watchRecordings"> | undefined,
+  route: PlannerRoute,
+): Promise<T> {
+  if (route !== "v2" || view.state !== "ready") return view;
+  let week_load: WeekLoadView | undefined;
+  try {
+    week_load = weekLoadFor(dataset, referenceDate);
+  } catch {
+    week_load = undefined;
+  }
+  const rest_hint = await restHintFor(dataset, source, referenceDate);
+  const recap = view.recap
+    ? {
+        ...view.recap,
+        ...(week_load ? { week_load } : {}),
+        ...(rest_hint && view.recap.kind !== "run" ? { rest_hint } : {}),
+      }
+    : view.recap;
+  return {
+    ...view,
+    ...(week_load ? { week_load } : {}),
+    ...(rest_hint ? { rest_hint } : {}),
+    ...(recap !== undefined ? { recap } : {}),
+  } as T;
 }
