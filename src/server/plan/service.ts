@@ -64,7 +64,11 @@ import {
   type WriteMode,
 } from "../workout/infrastructure.js";
 import { commitWrite, type CommitPlan } from "./commit.js";
-import { comparePlanVersions, diffVersions } from "./comparison.js";
+import {
+  comparePlanVersions,
+  diffOverrides,
+  diffVersions,
+} from "./comparison.js";
 import {
   activePlan,
   draftPlans,
@@ -89,10 +93,12 @@ import {
 } from "../../analytics/plan-rules/evaluate.js";
 import {
   drawbackOf,
+  scopeKey,
   validateOverride,
 } from "../../analytics/plan-rules/overrides.js";
 import type {
   CheckContext,
+  EvaluationResult,
   Finding,
   Override,
   PlannerProfile,
@@ -102,7 +108,7 @@ import type {
 import {
   ArnoldPlanCardioSessionSchema,
   ArnoldPlanRunSessionSchema,
-  type ArnoldPlanCardioSession,
+  ArnoldPlanVersionSchema,
 } from "../../shared/arnold-schema-v1.js";
 import type {
   OverrideInput,
@@ -394,22 +400,7 @@ export class TrainingPlanService {
   ): PlanValidationResult {
     // Fail closed: route v2 never checks without its rule inputs.
     if (rules === null) throw plannerFailed();
-    const planned = rules.scaffold?.kind === "planned" ? rules.scaffold : null;
-    let evaluation;
-    try {
-      evaluation = evaluatePlanWith(
-        this.options.planRules ?? PLAN_RULE_SET,
-        planUnderCheck(version, rules, dataset.exercises),
-        rules.scaffold,
-        planned ? planned.profile : rules.profile,
-        // Analysis mode takes no exceptions (Handbuch 4.6, AB-37).
-        planned ? rules.overrides : [],
-        rules.context,
-      );
-    } catch (error) {
-      if (error instanceof PlanError) throw error;
-      throw plannerFailed();
-    }
+    const evaluation = this.evaluate(version, dataset, rules);
     const extra = mobilityValidationIssues(version, dataset);
     const blocking = (f: Finding) =>
       f.class === "hard" || (f.class === "overridable" && f.status === "open");
@@ -436,6 +427,29 @@ export class TrainingPlanService {
       findings: evaluation.findings,
       rule_mode: evaluation.mode,
     };
+  }
+
+  /** `evaluatePlan` over one version (route v2); a failure is PLANNER_FAILED. */
+  private evaluate(
+    version: TrainingPlanVersion,
+    dataset: ArnoldDataset,
+    rules: CheckRules,
+  ): EvaluationResult {
+    const planned = rules.scaffold?.kind === "planned" ? rules.scaffold : null;
+    try {
+      return evaluatePlanWith(
+        this.options.planRules ?? PLAN_RULE_SET,
+        planUnderCheck(version, rules, dataset.exercises),
+        rules.scaffold,
+        planned ? planned.profile : rules.profile,
+        // Analysis mode takes no exceptions (Handbuch 4.6, AB-37).
+        planned ? rules.overrides : [],
+        rules.context,
+      );
+    } catch (error) {
+      if (error instanceof PlanError) throw error;
+      throw plannerFailed();
+    }
   }
 
   /**
@@ -1006,12 +1020,12 @@ export class TrainingPlanService {
       runIds[run.run_slot_id] = sessionId;
     }
 
-    // Own cardio sessions (AB-60).
+    // Own cardio sessions (AB-60), rows of the model like runs.
     const cardioIds: Record<string, string> = {};
-    const cardioRows: ArnoldPlanCardioSession[] = built.cardio.map((c, i) => {
+    built.cardio.forEach((c, i) => {
       const sessionId = this.newId();
       cardioIds[c.cardio_slot_id] = sessionId;
-      return ArnoldPlanCardioSessionSchema.parse({
+      const row = ArnoldPlanCardioSessionSchema.parse({
         plan_cardio_session_id: this.newId(),
         plan_version_id: model.plan.plan_version_id,
         session_id: sessionId,
@@ -1026,6 +1040,8 @@ export class TrainingPlanService {
         status: "active",
         row_revision: 1,
       });
+      model.cardioSessions.set(sessionId, { original: null, current: row });
+      model.cardioOrder.push(sessionId);
     });
     if (built.mobility.length)
       warnings.push(
@@ -1051,6 +1067,14 @@ export class TrainingPlanService {
       value === undefined
         ? undefined
         : (sessionIds[value] ?? runIds[value] ?? cardioIds[value] ?? value);
+    // OR-63 A4: a place that is not in the new plan is refused, never a
+    // silent `override_unused`.
+    const strengthLike = new Set([
+      ...Object.values(sessionIds),
+      ...Object.values(runIds),
+      ...Object.values(cardioIds),
+    ]);
+    const runLike = new Set(Object.values(runIds));
     const overrides: Override[] = [];
     for (const raw of input.overrides) {
       const scope = {
@@ -1068,6 +1092,19 @@ export class TrainingPlanService {
         scaffold.profile.path,
       );
       if (!check.ok) throw planError(check.error, check.fix_hint_de);
+      if (scope.session_id !== undefined && !strengthLike.has(scope.session_id))
+        throw planError(
+          "OVERRIDE_NOT_ALLOWED",
+          "Diese Einheit gibt es im Plan nicht. Nenne eine Einheit des Gerüsts.",
+        );
+      if (
+        scope.run_session_id !== undefined &&
+        !runLike.has(scope.run_session_id)
+      )
+        throw planError(
+          "OVERRIDE_NOT_ALLOWED",
+          "Diesen Lauf gibt es im Plan nicht. Nenne einen Lauf des Gerüsts.",
+        );
       overrides.push({
         code: raw.code,
         scope,
@@ -1084,15 +1121,8 @@ export class TrainingPlanService {
       ...(overrides.length ? { overrides } : {}),
     };
 
-    const changes = [
-      ...finalizeModel(model, now),
-      ...cardioRows.map((row): EntityChange => ({
-        table: "planCardioSessions",
-        before: null,
-        after: row,
-      })),
-    ];
-    const candidate = this.candidateDataset(dataset, model, cardioRows);
+    const changes = finalizeModel(model, now);
+    const candidate = this.candidateDataset(dataset, model);
     const projected = projectVersion(candidate, model.plan);
     const validation = this.checked(
       projected,
@@ -1200,6 +1230,7 @@ export class TrainingPlanService {
       dataset,
       now,
       id: () => this.newId(),
+      route: this.planner,
       ...(startLoads ? { startLoad: startLoads.estimate } : {}),
     };
 
@@ -1282,6 +1313,22 @@ export class TrainingPlanService {
       );
 
     const changes = finalizeModel(model, now);
+    // An exception set in this batch is kept only where an open finding
+    // takes it (Handbuch 4.14): otherwise it is not stored, with the hint
+    // `override_unused`. Code only in the hint, never the user's words.
+    const unusedCodes = this.dropUnusedOverrides(dataset, model, profile);
+    // finalizeModel puts the version's own row first.
+    if (unusedCodes.length)
+      changes[0] = {
+        table: "plans",
+        before: model.planOriginal,
+        after: model.plan,
+      };
+    for (const code of unusedCodes) {
+      warnings.push(
+        `override_unused: Die Ausnahme für ${code} wurde nicht gespeichert, weil es an dieser Stelle keinen offenen Befund mit diesem Code gibt. Code und Stelle aus findings von validate_training_plan übernehmen.`,
+      );
+    }
     const projected = this.projectModel(dataset, model);
     const validation = this.checked(
       projected,
@@ -1323,6 +1370,45 @@ export class TrainingPlanService {
         ...this.auditFor(operation, input, model, planChanges, actor, now),
       ],
     };
+  }
+
+  /**
+   * Takes the exceptions this batch set but no open finding covers off the
+   * finalized model (route v2, Handbuch 4.14) and returns their codes.
+   * Exceptions the draft already had stay, also without effect: they show as
+   * the hint `override_unused` (Handbuch 4.6). Runs after `finalizeModel`, so
+   * the check sees weekdays and order exactly as they will be stored.
+   */
+  private dropUnusedOverrides(
+    dataset: ArnoldDataset,
+    model: DraftModel,
+    profile: PlannerProfile | null,
+  ): string[] {
+    const keyOf = (o: Override) => `${o.code}|${scopeKey(o.scope)}`;
+    const kept = new Set((model.planOriginal?.overrides ?? []).map(keyOf));
+    const overrides = model.plan.overrides ?? [];
+    if (!overrides.some((o) => !kept.has(keyOf(o)))) return [];
+    const rules = this.rulesFor(
+      dataset,
+      model.plan,
+      [...model.items.values()].map((state) => state.current),
+      profile,
+    );
+    if (rules === null) return [];
+    const unused = new Set(
+      this.evaluate(this.projectModel(dataset, model), dataset, rules)
+        .unused_overrides,
+    );
+    const dropped = overrides.filter(
+      (o, i) => unused.has(i) && !kept.has(keyOf(o)),
+    );
+    if (!dropped.length) return [];
+    const rest = overrides.filter((o) => !dropped.includes(o));
+    const { overrides: _all, ...plan } = model.plan;
+    model.plan = ArnoldPlanVersionSchema.parse(
+      rest.length ? { ...plan, overrides: rest } : plan,
+    );
+    return dropped.map((o) => o.code);
   }
 
   /**
@@ -1753,14 +1839,10 @@ export class TrainingPlanService {
     return projectVersion(this.candidateDataset(dataset, model), model.plan);
   }
 
-  /**
-   * The dataset as it will be once the model is written, with the model's
-   * own cardio sessions where it brings some (createFromScaffold).
-   */
+  /** The dataset as it will be once the model is written. */
   private candidateDataset(
     dataset: ArnoldDataset,
     model: DraftModel,
-    cardio?: readonly ArnoldPlanCardioSession[],
   ): ArnoldDataset {
     const candidate: ArnoldDataset = {
       ...dataset,
@@ -1788,13 +1870,17 @@ export class TrainingPlanService {
         ),
         ...[...model.mobilitySessions.values()].map((state) => state.current),
       ],
-      ...(cardio
+      // Own cardio sessions (AB-60); a dataset without the table stays so
+      // while the model brings none.
+      ...(dataset.planCardioSessions || model.cardioSessions.size
         ? {
             planCardioSessions: [
               ...(dataset.planCardioSessions ?? []).filter(
                 (row) => row.plan_version_id !== model.plan.plan_version_id,
               ),
-              ...cardio,
+              ...[...model.cardioSessions.values()].map(
+                (state) => state.current,
+              ),
             ],
           }
         : {}),
@@ -1855,7 +1941,19 @@ export class TrainingPlanService {
     const mobilityIds = new Set(model.mobilitySessions.keys());
     const isMobility = (change: PlanChange) =>
       change.session_id !== null && mobilityIds.has(change.session_id);
-    changes = changes.filter((change) => !isMobility(change));
+    // Exceptions have their own events too (I-11: code and place, never the
+    // user's words). They come from the model, so a plan created with
+    // exceptions records them as well; a derived version is one logical copy
+    // and stays covered by PLAN_DRAFT_CREATED alone.
+    const isOverride = (change: PlanChange) =>
+      change.kind === "override_recorded" || change.kind === "override_removed";
+    const overrideChanges =
+      operation === "create_plan_version"
+        ? []
+        : diffOverrides(model.planOriginal?.overrides, model.plan.overrides);
+    changes = changes.filter(
+      (change) => !isMobility(change) && !isOverride(change),
+    );
     for (const change of changes)
       if (!CHANGE_EVENT[change.kind]) {
         // Changes without an entity-level event type (retargeting, reordering)
@@ -1969,6 +2067,35 @@ export class TrainingPlanService {
               next,
               fields: changed,
             }),
+      );
+    }
+    for (const change of overrideChanges) {
+      const type =
+        change.kind === "override_recorded"
+          ? "PLAN_OVERRIDE_RECORDED"
+          : "PLAN_OVERRIDE_REMOVED";
+      const key = `${type}:${model.plan.plan_version_id}`;
+      const field = `${change.field}@${change.after ?? change.before}`;
+      const fieldChange = {
+        [field]: { before: change.before, after: change.after },
+      };
+      const existing = events.get(key);
+      events.set(
+        key,
+        existing
+          ? {
+              ...existing,
+              changed_fields: [...existing.changed_fields, field],
+              changes: { ...existing.changes, ...fieldChange },
+            }
+          : this.event(
+              type,
+              model.plan.plan_version_id,
+              operationId,
+              actor,
+              now,
+              { previous, next, fields: fieldChange },
+            ),
       );
     }
     if (operation !== "create_plan_version")
