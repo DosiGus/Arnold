@@ -212,16 +212,25 @@ function evenPick(chosen: readonly IsoWeekday[], count: number): IsoWeekday[] {
   );
 }
 
-/** Longest run of consecutive days, the week read as a circle (as the check reads it, U-a-17). */
-function longestDayChain(days: ReadonlySet<IsoWeekday>): number {
-  if (days.size === 7) return 7;
-  let best = 0;
-  for (const start of WEEK) {
-    let n = 0;
-    while (n < 7 && days.has((((start - 1 + n) % 7) + 1) as IsoWeekday)) n++;
-    best = Math.max(best, n);
-  }
-  return best;
+/** Longest run of consecutive days per weekday bit mask (bit d-1 = day d), the week read as a circle (as the check reads it, U-a-17). */
+const CHAIN_BY_MASK: readonly number[] = Array.from(
+  { length: 128 },
+  (_, mask) => {
+    if (mask === 127) return 7;
+    let best = 0;
+    for (let start = 0; start < 7; start++) {
+      let n = 0;
+      while (n < 7 && (mask >> ((start + n) % 7)) & 1) n++;
+      best = Math.max(best, n);
+    }
+    return best;
+  },
+);
+
+function longestDayChain(days: Iterable<IsoWeekday>): number {
+  let mask = 0;
+  for (const d of days) mask |= 1 << (d - 1);
+  return CHAIN_BY_MASK[mask]!;
 }
 
 /**
@@ -240,7 +249,7 @@ function spreadOver(
   const pick = (from: number, days: IsoWeekday[]) => {
     if (days.length === count) {
       const key = [
-        longestDayChain(new Set(days)),
+        longestDayChain(days),
         -days.filter((d) => even.includes(d)).length,
         ...days,
       ];
@@ -595,7 +604,7 @@ function search(blocks: Block[], ctx: SearchContext): Placement | null {
     // in a row for a beginner on up to four days, five on up to five) goes
     // before every soft cost; the search only meets it where no choice of
     // the allowed days avoids it.
-    const chain = longestDayChain(new Set(days));
+    const chain = n <= MAX_DAYS_IN_ROW_HINT ? longestDayChain(days) : 0;
     const chainHint =
       (ctx.beginner &&
         n <= MAX_DAYS_IN_ROW_HINT_BEGINNER &&
@@ -2382,11 +2391,6 @@ export function planTemplate(
         if (carriers.length <= BEGINNER_GROUP_FREQUENCY)
           for (const id of carriers) if (!keep.has(id)) guard.add(id);
       }
-      const plain = buildSessions(restoredSets, keep, prefer);
-      const guarded =
-        guard.size === 0
-          ? plain
-          : buildSessions(restoredSets, new Set([...keep, ...guard]), prefer);
       const blocked = (pass: SessionPass, key: string) => {
         const s = pass.sessions.find((x) => x.session_key === key);
         const ratio = pass.results.get(key)?.time.budget_ratio ?? null;
@@ -2398,14 +2402,28 @@ export function planTemplate(
             : TIME_OVERRIDABLE_ABOVE)
         );
       };
-      const worse = guarded.sessions.some(
-        (s) =>
-          blocked(guarded, s.session_key) && !blocked(plain, s.session_key),
-      );
-      if (guard.size > 0 && !worse) {
+      const guarded =
+        guard.size === 0
+          ? null
+          : buildSessions(restoredSets, new Set([...keep, ...guard]), prefer);
+      const anyBlocked =
+        guarded !== null &&
+        guarded.sessions.some((s) => blocked(guarded, s.session_key));
+      const plain =
+        guarded === null || anyBlocked
+          ? buildSessions(restoredSets, keep, prefer)
+          : null;
+      const worse =
+        guarded !== null &&
+        anyBlocked &&
+        guarded.sessions.some(
+          (s) =>
+            blocked(guarded, s.session_key) && !blocked(plain!, s.session_key),
+        );
+      if (guarded !== null && !worse) {
         for (const id of guard) keep.add(id);
         final = guarded;
-      } else final = plain;
+      } else final = plain!;
     }
     // OR-67 W2-09f (c, rest): where no slot fell away, a kept slot with a
     // choice of patterns (fb_light's any-leg slot) takes a pattern that

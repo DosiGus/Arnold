@@ -199,7 +199,8 @@ describe("P1 determinism", () => {
         JSON.stringify(c.t),
       );
     }
-  });
+    // Two full plans per corpus case; CI took 13.8 of 15 s before W2-09f.
+  }, 30_000);
 });
 
 describe("P2 to P4 days, rest days, fixed days", () => {
