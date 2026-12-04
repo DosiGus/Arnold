@@ -1,0 +1,820 @@
+{
+  "B01": {
+    "priority": "strength",
+    "template": ["Kh", "R", "Kl", "R", "Kh", "R", "R"],
+    "standard_week": ["Kh", "R", "Kl", "R", "Kh", "R", "R"],
+    "leg_sets": [5, 0, 2, 0, 5, 0, 0],
+    "leg_sets_per_week": 12,
+    "hard_units": 2,
+    "runs": [],
+    "sessions": ["1:fb_a:heavy", "3:fb_light:light", "5:fb_b:heavy"],
+    "feasibility": "ok:",
+    "notices": []
+  },
+  "B02": {
+    "priority": "strength",
+    "template": ["K0", "Kh", "R", "K0", "Kh", "R", "R"],
+    "standard_week": ["K0", "Kh", "R", "K0", "Kh", "R", "R"],
+    "leg_sets": [0, 9, 0, 0, 9, 0, 0],
+    "leg_sets_per_week": 18,
+    "hard_units": 2,
+    "runs": [],
+    "sessions": [
+      "1:upper:none",
+      "2:lower_heavy:heavy",
+      "4:upper:none",
+      "5:lower_heavy:heavy"
+    ],
+    "feasibility": "ok:",
+    "notices": []
+  },
+  "B03": {
+    "priority": "strength",
+    "template": ["Kh", "R", "Kl", "R", "Kh", "R", "Le"],
+    "standard_week": ["Kh", "R", "Kl", "R", "Kh", "R", "Le"],
+    "leg_sets": [7, 0, 3, 0, 7, 0, 0],
+    "leg_sets_per_week": 17,
+    "hard_units": 2,
+    "runs": [
+      {
+        "day": 7,
+        "type": "base",
+        "min": [30, 49]
+      }
+    ],
+    "sessions": ["1:fb_a:heavy", "3:fb_light:light", "5:fb_b:heavy"],
+    "feasibility": "ok:",
+    "notices": []
+  },
+  "B04": {
+    "priority": "strength",
+    "template": ["Kh", "R", "Kl", "R", "Kh", "R", "Le"],
+    "standard_week": ["Kh", "R", "Kl", "R", "Kh", "R", "Le"],
+    "leg_sets": [7, 0, 3, 0, 7, 0, 0],
+    "leg_sets_per_week": 17,
+    "hard_units": 2,
+    "runs": [
+      {
+        "day": 7,
+        "type": "base",
+        "min": [30, 49]
+      }
+    ],
+    "sessions": ["1:fb_a:heavy", "3:fb_light:light", "5:fb_b:heavy"],
+    "feasibility": "ok:",
+    "notices": ["assumed_run_placement_split"]
+  },
+  "B05": {
+    "priority": "balanced",
+    "template": ["K0", "Kh", "K0", "Kh", "Le", "Lh", "R"],
+    "standard_week": ["K0", "Kh", "K0", "Kh", "Le", "Lh", "R"],
+    "leg_sets": [0, 7, 0, 7, 0, 0, 0],
+    "leg_sets_per_week": 14,
+    "hard_units": 3,
+    "runs": [
+      {
+        "day": 5,
+        "type": "base",
+        "min": [30, 45]
+      },
+      {
+        "day": 6,
+        "type": "intervals",
+        "min": [49, 49]
+      }
+    ],
+    "sessions": [
+      "1:upper:none",
+      "2:lower_heavy:heavy",
+      "3:upper:none",
+      "4:lower_heavy:heavy"
+    ],
+    "feasibility": "tight:race_10k_few_runs",
+    "notices": []
+  },
+  "B06": {
+    "priority": "running",
+    "template": ["Lh", "Kh", "Le", "R", "Kl", "Llang", "R"],
+    "standard_week": ["Lh", "Kh", "Le", "R", "Kl", "Llang", "R"],
+    "leg_sets": [0, 6, 0, 0, 2, 0, 0],
+    "leg_sets_per_week": 8,
+    "hard_units": 2,
+    "runs": [
+      {
+        "day": 1,
+        "type": "threshold_intervals",
+        "min": [60, 60]
+      },
+      {
+        "day": 3,
+        "type": "base",
+        "min": [30, 45]
+      },
+      {
+        "day": 6,
+        "type": "long",
+        "min": [60, 66]
+      }
+    ],
+    "sessions": ["2:fb_a:heavy", "5:fb_light:light"],
+    "feasibility": "ok:",
+    "notices": ["runs_over_week_limit"]
+  },
+  "B07-4+2": {
+    "priority": "strength",
+    "template": ["Kh", "Le", "R", "Kl", "Le", "R", "R"],
+    "standard_week": ["Kh", "Le", "R", "Kl", "Le", "R", "R"],
+    "leg_sets": [7, 0, 0, 3, 0, 0, 0],
+    "leg_sets_per_week": 10,
+    "hard_units": 1,
+    "runs": [
+      {
+        "day": 2,
+        "type": "run_walk",
+        "min": [30, 30]
+      },
+      {
+        "day": 5,
+        "type": "run_walk",
+        "min": [30, 30]
+      }
+    ],
+    "sessions": ["1:fb_a:heavy", "4:fb_light:light"],
+    "feasibility": "ok:",
+    "notices": ["beginner_days_capped"]
+  },
+  "B07-combine": {
+    "priority": "strength",
+    "template": ["Kh", "K0", "R", "K0+Le", "Kh", "K0+Le", "R"],
+    "standard_week": ["Kh", "K0", "R", "K0+Le", "Kh", "K0+Le", "R"],
+    "leg_sets": [7, 0, 0, 0, 7, 0, 0],
+    "leg_sets_per_week": 14,
+    "hard_units": 2,
+    "runs": [
+      {
+        "day": 4,
+        "type": "run_walk",
+        "min": [20, 20]
+      },
+      {
+        "day": 6,
+        "type": "run_walk",
+        "min": [20, 20]
+      }
+    ],
+    "sessions": [
+      "1:lower_heavy:heavy",
+      "2:pull:none",
+      "4:upper:none",
+      "5:legs_heavy:heavy",
+      "6:push:none"
+    ],
+    "feasibility": "ok:",
+    "notices": ["superset_for_time"]
+  },
+  "B08": {
+    "priority": "running",
+    "template": ["Lh", "Kh", "R", "Le+Kr", "R", "Llang", "R"],
+    "standard_week": ["Lh", "Kh", "R", "Kl+Le", "R", "Llang", "R"],
+    "leg_sets": [0, 5, 0, 2, 0, 0, 0],
+    "leg_sets_per_week": 7,
+    "hard_units": 2,
+    "runs": [
+      {
+        "day": 1,
+        "type": "intervals",
+        "min": [52, 52]
+      },
+      {
+        "day": 4,
+        "type": "base",
+        "min": [30, 60]
+      },
+      {
+        "day": 6,
+        "type": "long",
+        "min": [54, 74]
+      }
+    ],
+    "sessions": ["2:fb_a:heavy", "4:runner_strength:light"],
+    "feasibility": "ok:",
+    "notices": ["runs_over_week_limit"]
+  },
+  "B09a": {
+    "priority": "strength",
+    "template": ["Kh", "R", "Kl", "R", "Kh", "R", "R"],
+    "standard_week": ["Kh", "R", "Kl", "R", "Kh", "R", "R"],
+    "leg_sets": [5, 0, 2, 0, 5, 0, 0],
+    "leg_sets_per_week": 12,
+    "hard_units": 2,
+    "runs": [],
+    "sessions": ["1:fb_a:heavy", "3:fb_light:light", "5:fb_b:heavy"],
+    "feasibility": "ok:",
+    "notices": ["beginner_days_capped"]
+  },
+  "B09b": {
+    "priority": "strength",
+    "template": ["K0", "Kh", "R", "K0", "Kh", "R", "R"],
+    "standard_week": ["K0", "Kh", "R", "K0", "Kh", "R", "R"],
+    "leg_sets": [0, 6, 0, 0, 6, 0, 0],
+    "leg_sets_per_week": 12,
+    "hard_units": 2,
+    "runs": [],
+    "sessions": [
+      "1:upper:none",
+      "2:lower_heavy:heavy",
+      "4:upper:none",
+      "5:lower_heavy:heavy"
+    ],
+    "feasibility": "ok:",
+    "notices": ["beginner_days_capped"]
+  },
+  "B10": {
+    "priority": "strength",
+    "template": ["Kh", "K0", "Kl", "R", "R", "R", "R"],
+    "standard_week": ["Kh", "K0", "Kl", "R", "R", "R", "R"],
+    "leg_sets": [13, 0, 3, 0, 0, 0, 0],
+    "leg_sets_per_week": 16,
+    "hard_units": 1,
+    "runs": [],
+    "sessions": ["1:lower_heavy:heavy", "2:upper:none", "3:fb_light:light"],
+    "feasibility": "ok:",
+    "notices": []
+  },
+  "B11": {
+    "priority": "strength",
+    "template": ["Kh", "R", "K0+Le", "R", "Kl+Le", "R", "R"],
+    "standard_week": ["Kh", "R", "K0+Le", "R", "Kl+Le", "R", "R"],
+    "leg_sets": [7, 0, 0, 0, 3, 0, 0],
+    "leg_sets_per_week": 10,
+    "hard_units": 1,
+    "runs": [
+      {
+        "day": 3,
+        "type": "base",
+        "min": [20, 20]
+      },
+      {
+        "day": 5,
+        "type": "base",
+        "min": [20, 20]
+      }
+    ],
+    "sessions": ["1:lower_heavy:heavy", "3:upper:none", "5:fb_light:light"],
+    "feasibility": "ok:",
+    "notices": ["superset_for_time", "superset_for_time"]
+  },
+  "B12": {
+    "priority": "strength",
+    "template": ["Kh", "R", "R", "Kl", "R", "R", "R"],
+    "standard_week": ["Kh", "R", "R", "Kl", "R", "R", "R"],
+    "leg_sets": [5, 0, 0, 2, 0, 0, 0],
+    "leg_sets_per_week": 7,
+    "hard_units": 1,
+    "runs": [],
+    "sessions": ["1:fb_a:heavy", "4:fb_light:light"],
+    "feasibility": "ok:",
+    "notices": [
+      "pattern_week_uncovered",
+      "slot_dropped_no_candidate",
+      "slot_dropped_no_candidate",
+      "slot_dropped_no_candidate"
+    ]
+  },
+  "B13": {
+    "priority": "running",
+    "template": ["Le", "R", "R", "Le", "R", "R", "R"],
+    "standard_week": ["Le", "R", "R", "Le", "R", "R", "R"],
+    "leg_sets": [0, 0, 0, 0, 0, 0, 0],
+    "leg_sets_per_week": null,
+    "hard_units": 0,
+    "runs": [
+      {
+        "day": 1,
+        "type": "run_walk",
+        "min": [30, 30]
+      },
+      {
+        "day": 4,
+        "type": "run_walk",
+        "min": [30, 30]
+      }
+    ],
+    "sessions": [],
+    "feasibility": "unrealistic:race_half_few_runs",
+    "notices": []
+  },
+  "B14": {
+    "priority": "strength",
+    "template": ["Kh", "R", "Kl", "R", "Kh", "R", "Le"],
+    "standard_week": ["Kh", "R", "Kl", "R", "Kh", "R", "Le"],
+    "leg_sets": [7, 0, 3, 0, 7, 0, 0],
+    "leg_sets_per_week": 17,
+    "hard_units": 2,
+    "runs": [
+      {
+        "day": 7,
+        "type": "base",
+        "min": [30, 49]
+      }
+    ],
+    "sessions": ["1:fb_a:heavy", "3:fb_light:light", "5:fb_b:heavy"],
+    "feasibility": "ok:",
+    "notices": []
+  },
+  "B14b": {
+    "priority": "strength",
+    "template": ["Kh", "R", "Kl", "R", "Kh", "R", "Le"],
+    "standard_week": ["Kh", "R", "Kl", "R", "Kh", "R", "Le"],
+    "leg_sets": [7, 0, 3, 0, 7, 0, 0],
+    "leg_sets_per_week": 17,
+    "hard_units": 2,
+    "runs": [
+      {
+        "day": 7,
+        "type": "base",
+        "min": [30, 49]
+      }
+    ],
+    "sessions": ["1:fb_a:heavy", "3:fb_light:light", "5:fb_b:heavy"],
+    "feasibility": "ok:",
+    "notices": []
+  },
+  "B15": {
+    "priority": "strength",
+    "template": ["Kh", "R", "Kl", "R", "Kh", "R", "R"],
+    "standard_week": ["Kh", "R", "Kl", "R", "Kh", "R", "R"],
+    "leg_sets": [5, 0, 2, 0, 5, 0, 0],
+    "leg_sets_per_week": 12,
+    "hard_units": 2,
+    "runs": [],
+    "sessions": ["1:fb_a:heavy", "3:fb_light:light", "5:fb_b:heavy"],
+    "feasibility": "ok:",
+    "notices": []
+  },
+  "B17": {
+    "priority": "running",
+    "template": ["Lh", "R", "Le", "R", "R", "Llang", "R"],
+    "standard_week": ["Lh", "R", "Le", "R", "R", "Llang", "R"],
+    "leg_sets": [0, 0, 0, 0, 0, 0, 0],
+    "leg_sets_per_week": null,
+    "hard_units": 1,
+    "runs": [
+      {
+        "day": 1,
+        "type": "fartlek",
+        "min": [36, 36]
+      },
+      {
+        "day": 3,
+        "type": "base",
+        "min": [30, 49]
+      },
+      {
+        "day": 6,
+        "type": "long",
+        "min": [49, 49]
+      }
+    ],
+    "sessions": [],
+    "feasibility": "ok:",
+    "notices": []
+  },
+  "B18": {
+    "priority": "strength",
+    "template": ["K0", "Kh", "R", "K0", "Kh", "R", "R"],
+    "standard_week": ["K0", "Kh", "R", "K0", "Kh", "R", "R"],
+    "leg_sets": [0, 9, 0, 0, 9, 0, 0],
+    "leg_sets_per_week": 18,
+    "hard_units": 2,
+    "runs": [],
+    "sessions": [
+      "1:upper:none",
+      "2:lower_heavy:heavy",
+      "4:upper:none",
+      "5:lower_heavy:heavy"
+    ],
+    "feasibility": "ok:",
+    "notices": []
+  },
+  "B19": {
+    "priority": "strength",
+    "template": ["Kh", "K0+Le", "R", "Kh", "K0+Le", "R", "R"],
+    "standard_week": ["Kh", "K0+Le", "R", "Kh", "K0+Le", "R", "R"],
+    "leg_sets": [7, 0, 0, 7, 0, 0, 0],
+    "leg_sets_per_week": 14,
+    "hard_units": 2,
+    "runs": [
+      {
+        "day": 2,
+        "type": "base",
+        "min": [25, 25]
+      },
+      {
+        "day": 5,
+        "type": "base",
+        "min": [25, 25]
+      }
+    ],
+    "sessions": [
+      "1:lower_heavy:heavy",
+      "2:upper:none",
+      "4:lower_heavy:heavy",
+      "5:upper:none"
+    ],
+    "feasibility": "ok:",
+    "notices": []
+  },
+  "B19b": {
+    "priority": "strength",
+    "template": ["Kh", "K0+Le", "R", "Kh", "K0+Le", "R", "R"],
+    "standard_week": ["Kh", "K0+Le", "R", "Kh", "K0+Le", "R", "R"],
+    "leg_sets": [7, 0, 0, 7, 0, 0, 0],
+    "leg_sets_per_week": 14,
+    "hard_units": 2,
+    "runs": [
+      {
+        "day": 2,
+        "type": "base",
+        "min": [30, 30]
+      },
+      {
+        "day": 5,
+        "type": "base",
+        "min": [30, 30]
+      }
+    ],
+    "sessions": [
+      "1:lower_heavy:heavy",
+      "2:upper:none",
+      "4:lower_heavy:heavy",
+      "5:upper:none"
+    ],
+    "feasibility": "ok:",
+    "notices": []
+  },
+  "B19c": {
+    "priority": "strength",
+    "template": ["K0", "Kh", "R", "K0", "Kh", "R", "R"],
+    "standard_week": ["K0", "Kh", "R", "K0", "Kh", "R", "R"],
+    "leg_sets": [0, 7, 0, 0, 7, 0, 0],
+    "leg_sets_per_week": 14,
+    "hard_units": 2,
+    "runs": [],
+    "sessions": [
+      "1:upper:none",
+      "2:lower_heavy:heavy",
+      "4:upper:none",
+      "5:lower_heavy:heavy"
+    ],
+    "feasibility": "ok:",
+    "notices": []
+  },
+  "B19d": {
+    "priority": "strength",
+    "template": ["K0", "Kh", "R", "K0", "Kh", "R", "R"],
+    "standard_week": ["K0", "Kh", "R", "K0", "Kh", "R", "R"],
+    "leg_sets": [0, 7, 0, 0, 7, 0, 0],
+    "leg_sets_per_week": 14,
+    "hard_units": 2,
+    "runs": [],
+    "sessions": [
+      "1:upper:none",
+      "2:lower_heavy:heavy",
+      "4:upper:none",
+      "5:lower_heavy:heavy"
+    ],
+    "feasibility": "ok:",
+    "notices": []
+  },
+  "B21": {
+    "priority": "running",
+    "template": ["Lh", "Kh", "R", "Le+Kr", "R", "Llang", "R"],
+    "standard_week": ["Lh", "Kh", "R", "Kl+Le", "R", "Llang", "R"],
+    "leg_sets": [0, 6, 0, 2, 0, 0, 0],
+    "leg_sets_per_week": 8,
+    "hard_units": 2,
+    "runs": [
+      {
+        "day": 1,
+        "type": "threshold_intervals",
+        "min": [60, 60]
+      },
+      {
+        "day": 4,
+        "type": "base",
+        "min": [30, 60]
+      },
+      {
+        "day": 6,
+        "type": "long",
+        "min": [60, 66]
+      }
+    ],
+    "sessions": ["2:fb_a:heavy", "4:runner_strength:light"],
+    "feasibility": "ok:",
+    "notices": ["runs_over_week_limit"]
+  },
+  "B21-75": {
+    "priority": "running",
+    "template": ["Lh", "Kh", "R", "Le+Kr", "R", "Llang", "R"],
+    "standard_week": ["Lh", "Kh", "R", "Kl+Le", "R", "Llang", "R"],
+    "leg_sets": [0, 6, 0, 2, 0, 0, 0],
+    "leg_sets_per_week": 8,
+    "hard_units": 2,
+    "runs": [
+      {
+        "day": 1,
+        "type": "threshold_intervals",
+        "min": [60, 60]
+      },
+      {
+        "day": 4,
+        "type": "base",
+        "min": [30, 60]
+      },
+      {
+        "day": 6,
+        "type": "long",
+        "min": [60, 66]
+      }
+    ],
+    "sessions": ["2:fb_a:heavy", "4:runner_strength:light"],
+    "feasibility": "tight:long_run_above_max",
+    "notices": ["runs_over_week_limit"]
+  },
+  "B21-75firm": {
+    "priority": "running",
+    "template": ["Lh", "Kh", "R", "Le+Kr", "R", "Llang", "R"],
+    "standard_week": ["Lh", "Kh", "R", "Kl+Le", "R", "Llang", "R"],
+    "leg_sets": [0, 6, 0, 2, 0, 0, 0],
+    "leg_sets_per_week": 8,
+    "hard_units": 2,
+    "runs": [
+      {
+        "day": 1,
+        "type": "threshold_intervals",
+        "min": [60, 60]
+      },
+      {
+        "day": 4,
+        "type": "base",
+        "min": [30, 60]
+      },
+      {
+        "day": 6,
+        "type": "long",
+        "min": [60, 66]
+      }
+    ],
+    "sessions": ["2:fb_a:heavy", "4:runner_strength:light"],
+    "feasibility": "tight:long_run_above_max",
+    "notices": ["runs_over_week_limit"]
+  },
+  "B22": {
+    "priority": "balanced",
+    "template": ["Kh", "Le", "R", "Kl", "Lh", "R", "R"],
+    "standard_week": ["Kh", "Le", "R", "Kl", "Lh", "R", "R"],
+    "leg_sets": [6, 0, 0, 3, 0, 0, 0],
+    "leg_sets_per_week": 9,
+    "hard_units": 2,
+    "runs": [
+      {
+        "day": 2,
+        "type": "base",
+        "min": [30, 45]
+      },
+      {
+        "day": 5,
+        "type": "fartlek",
+        "min": [36, 36]
+      }
+    ],
+    "sessions": ["1:fb_a:heavy", "4:fb_light:light"],
+    "feasibility": "ok:",
+    "notices": ["superset_for_time", "superset_for_time"]
+  },
+  "B23": {
+    "priority": "strength",
+    "template": ["K0", "Kh", "R", "K0", "Kh", "R", "R"],
+    "standard_week": ["K0", "Kh", "R", "K0", "Kh", "R", "R"],
+    "leg_sets": [0, 7, 0, 0, 7, 0, 0],
+    "leg_sets_per_week": 14,
+    "hard_units": 2,
+    "runs": [],
+    "sessions": [
+      "1:upper:none",
+      "2:lower_heavy:heavy",
+      "4:upper:none",
+      "5:lower_heavy:heavy"
+    ],
+    "feasibility": "ok:",
+    "notices": []
+  },
+  "B25": {
+    "priority": "balanced",
+    "template": ["Kh", "R", "Le", "R", "Kl", "R", "R"],
+    "standard_week": ["Kh", "R", "Le", "R", "Kl", "R", "R"],
+    "leg_sets": [7, 0, 0, 0, 3, 0, 0],
+    "leg_sets_per_week": 10,
+    "hard_units": 1,
+    "runs": [
+      {
+        "day": 3,
+        "type": "base",
+        "min": [30, 45]
+      }
+    ],
+    "sessions": ["1:fb_a:heavy", "5:fb_light:light"],
+    "feasibility": "ok:",
+    "notices": ["superset_for_time"]
+  },
+  "B25-40": {
+    "priority": "balanced",
+    "template": ["Kh", "R", "Le", "R", "Kl", "R", "R"],
+    "standard_week": ["Kh", "R", "Le", "R", "Kl", "R", "R"],
+    "leg_sets": [7, 0, 0, 0, 3, 0, 0],
+    "leg_sets_per_week": 10,
+    "hard_units": 1,
+    "runs": [
+      {
+        "day": 3,
+        "type": "base",
+        "min": [30, 45]
+      }
+    ],
+    "sessions": ["1:fb_a:heavy", "5:fb_light:light"],
+    "feasibility": "ok:",
+    "notices": ["superset_for_time"]
+  },
+  "B26": {
+    "priority": "running",
+    "template": ["Le", "R", "R", "Le", "R", "R", "R"],
+    "standard_week": ["Le", "R", "R", "Le", "R", "R", "R"],
+    "leg_sets": [0, 0, 0, 0, 0, 0, 0],
+    "leg_sets_per_week": null,
+    "hard_units": 0,
+    "runs": [
+      {
+        "day": 1,
+        "type": "run_walk",
+        "min": [30, 30]
+      },
+      {
+        "day": 4,
+        "type": "run_walk",
+        "min": [30, 30]
+      }
+    ],
+    "sessions": [],
+    "feasibility": "ok:",
+    "notices": ["beginner_days_capped"]
+  },
+  "B27a": {
+    "priority": "running",
+    "template": ["Lh", "Kh", "Le", "R", "Kl", "Llang", "R"],
+    "standard_week": ["Lh", "Kh", "Le", "R", "Kl", "Llang", "R"],
+    "leg_sets": [0, 6, 0, 0, 2, 0, 0],
+    "leg_sets_per_week": 8,
+    "hard_units": 2,
+    "runs": [
+      {
+        "day": 1,
+        "type": "intervals",
+        "min": [49, 49]
+      },
+      {
+        "day": 3,
+        "type": "base",
+        "min": [30, 45]
+      },
+      {
+        "day": 6,
+        "type": "long",
+        "min": [49, 49]
+      }
+    ],
+    "sessions": ["2:fb_a:heavy", "5:fb_light:light"],
+    "feasibility": "ok:",
+    "notices": []
+  },
+  "B29": {
+    "priority": "strength",
+    "template": ["Kh", "R", "Kl", "R", "Kh", "R", "R"],
+    "standard_week": ["Kh", "R", "Kl", "R", "Kh", "R", "R"],
+    "leg_sets": [7, 0, 3, 0, 7, 0, 0],
+    "leg_sets_per_week": 17,
+    "hard_units": 2,
+    "runs": [],
+    "sessions": ["1:fb_a:heavy", "3:fb_light:light", "5:fb_b:heavy"],
+    "feasibility": "tight:strength_sets_below_minimum",
+    "notices": [
+      "pattern_week_uncovered",
+      "pattern_week_uncovered",
+      "pattern_week_uncovered",
+      "slot_dropped_no_candidate",
+      "slot_dropped_no_candidate",
+      "slot_dropped_no_candidate",
+      "slot_dropped_no_candidate"
+    ]
+  },
+  "B30": {
+    "priority": "running",
+    "template": ["Lh", "R", "Kh", "R", "R", "Le", "R"],
+    "standard_week": ["Lh", "R", "Kh", "R", "R", "Le", "R"],
+    "leg_sets": [0, 0, 5, 0, 0, 0, 0],
+    "leg_sets_per_week": 5,
+    "hard_units": 2,
+    "runs": [
+      {
+        "day": 1,
+        "type": "intervals",
+        "min": [49, 49]
+      },
+      {
+        "day": 6,
+        "type": "base",
+        "min": [30, 49]
+      }
+    ],
+    "sessions": ["3:fb_a:heavy"],
+    "feasibility": "tight:race_10k_few_runs",
+    "notices": []
+  },
+  "B31": {
+    "priority": "balanced",
+    "template": ["Kh", "Le", "R", "Kl", "Lh", "R", "R"],
+    "standard_week": ["Kh", "Le", "R", "Kl", "Lh", "R", "R"],
+    "leg_sets": [5, 0, 0, 2, 0, 0, 0],
+    "leg_sets_per_week": 7,
+    "hard_units": 2,
+    "runs": [
+      {
+        "day": 2,
+        "type": "base",
+        "min": [30, 30]
+      },
+      {
+        "day": 5,
+        "type": "fartlek",
+        "min": [36, 36]
+      }
+    ],
+    "sessions": ["1:fb_a:heavy", "4:fb_light:light"],
+    "feasibility": "ok:",
+    "notices": []
+  },
+  "B32": {
+    "priority": "strength",
+    "template": ["Kh", "R", "Kl", "R", "Kh", "R", "R"],
+    "standard_week": ["Kh", "R", "Kl", "R", "Kh", "R", "R"],
+    "leg_sets": [7, 0, 3, 0, 7, 0, 0],
+    "leg_sets_per_week": 17,
+    "hard_units": 2,
+    "runs": [],
+    "sessions": ["1:fb_a:heavy", "3:fb_light:light", "5:fb_b:heavy"],
+    "feasibility": "ok:",
+    "notices": ["slot_dropped_no_candidate"]
+  },
+  "B33": {
+    "priority": "balanced",
+    "template": ["Kh", "Le", "R", "Kl", "Le", "R", "R"],
+    "standard_week": ["Kh", "Le", "R", "Kl", "Le", "R", "R"],
+    "leg_sets": [6, 0, 0, 3, 0, 0, 0],
+    "leg_sets_per_week": 9,
+    "hard_units": 1,
+    "runs": [
+      {
+        "day": 2,
+        "type": "run_walk",
+        "min": [30, 30]
+      },
+      {
+        "day": 5,
+        "type": "run_walk",
+        "min": [30, 30]
+      }
+    ],
+    "sessions": ["1:fb_a:heavy", "4:fb_light:light"],
+    "feasibility": "ok:",
+    "notices": []
+  },
+  "B37": {
+    "priority": "strength",
+    "template": ["Kh", "R", "Kl", "R", "Kh", "R", "Le"],
+    "standard_week": ["Kh", "R", "Kl", "R", "Kh", "R", "Le"],
+    "leg_sets": [7, 0, 3, 0, 7, 0, 0],
+    "leg_sets_per_week": 17,
+    "hard_units": 2,
+    "runs": [
+      {
+        "day": 7,
+        "type": "base",
+        "min": [30, 49]
+      }
+    ],
+    "sessions": ["1:fb_a:heavy", "3:fb_light:light", "5:fb_b:heavy"],
+    "feasibility": "ok:",
+    "notices": []
+  }
+}

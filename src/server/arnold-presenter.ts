@@ -927,6 +927,16 @@ function scoresView(scores: Scores): ArnoldScores {
 }
 
 /**
+ * The one-time offer to rebuild an old plan with the planner rules (W3-08,
+ * R-F108-03): the active version has no week scaffold. Pure and read only;
+ * whether the user already said no is the caller's to ask (4.10 Nr. 8).
+ */
+export function planHasNoScaffold(dataset: ArnoldDataset): boolean {
+  const active = dataset.plans.find((p) => p.status === "active");
+  return active !== undefined && active.week_scaffold === undefined;
+}
+
+/**
  * Builds the overview payload.
  *
  * `recentLimit` keeps the aggregate small: full workout detail is a separate

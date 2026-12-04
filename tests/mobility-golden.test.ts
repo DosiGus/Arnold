@@ -176,7 +176,7 @@ function strengthAndRunning(): ArnoldDataset {
 /* ----------------------------------------------------------- mobility */
 
 const template = {
-  catalog_version: "mob-1",
+  catalog_version: "mob-2",
   rules_version: "mob-timing-1",
   exercise_ids: ["mob_neck_rolls", "mob_shoulder_circles"],
   items: [
@@ -237,7 +237,7 @@ function routine(
         { c: "mob_shoulder_circles", st: "skipped", t: 0 },
       ],
       result_source: "watch",
-      catalog_version: "mob-1",
+      catalog_version: "mob-2",
       rules_version: "mob-timing-1",
       ...technical,
     },

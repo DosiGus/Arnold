@@ -76,7 +76,7 @@ export type Requirement = Equipment | GymOnly;
  * Bump whenever `exercise-catalog-data.ts` changes: every account is then
  * brought up to date once (new exercises added, changed ones updated).
  */
-export const CATALOG_VERSION = 4;
+export const CATALOG_VERSION = 5;
 
 /** The muscles the catalog names. Finer than the seven muscle groups. */
 export const MUSCLES = [

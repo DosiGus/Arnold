@@ -95,6 +95,27 @@ const WRITE_DESCRIPTIONS: Record<PlanWriteOperation, string> = {
     "Verwirft einen nicht mehr benötigten Entwurf. Der Datensatz bleibt lesbar erhalten; nichts wird gelöscht. Ein verworfener Entwurf gilt nie als aktiv gewesen und beeinflusst keine Auswertung.",
 };
 
+/**
+ * Route v2 only (W3-07b, Handbuch 4.14 "Ausnahme speichern"): the exception
+ * edits of `update_plan_draft`. Route v1 refuses them and keeps its text.
+ */
+const OVERRIDE_EDITS_V2 =
+  "Ausnahme von einer Planregel (nur bei einem abänderbaren Befund aus findings, Klasse overridable): set_plan_override mit code und scope genau wie im Befund und user_wording in den eigenen Worten des Nutzers (5–200 Zeichen, nie selbst formulieren); vorher den Nachteil nennen und fragen. Arnold setzt den Nachteil-Satz selbst. Höchstens 5 je Version; harte Befunde und eigene Pläne nehmen keine Ausnahme. Gibt es an der Stelle keinen offenen Befund, wird nichts gespeichert (Hinweis override_unused). Die Ausnahme hebt den Befund im Entwurf auf und gilt erst mit der Aktivierung; remove_plan_override mit code und scope nimmt sie zurück.";
+
+/**
+ * Route v2 only (W3-07c, AB-60): the cardio edits of `update_plan_draft`.
+ * Route v1 refuses them and keeps its text.
+ */
+const CARDIO_EDITS_V2 =
+  "Eigene Cardio-Einheiten (add_cardio_session, update_cardio_session, remove_cardio_session): minutes 10–90, intensity easy/moderate/hard, modality bike/cross_trainer/rowing/walking/other, preferred_weekday 1–7 (null = kein fester Tag, nur in eigenen Plänen). Eine Cardio-Einheit liegt auf einem freien Tag; ein Tag mit Kraft-, Lauf- oder anderer Cardio-Einheit wird mit CARDIO_EDIT_INVALID abgelehnt, ebenso ungültige Minuten, Intensität oder Art. Ohne session_name benennt Arnold die Einheit selbst. Entfernen lässt die Zeile als entfernt stehen. Harte Cardio zählt wie ein harter Lauf; die Prüfung meldet das in findings.";
+
+/**
+ * Route v2 only (W3-09a, A-1): weekdays in a plan from the week scaffold.
+ * Route v1 refuses the new fields and keeps its text.
+ */
+const WEEKDAY_EDITS_V2 =
+  "Plan nach dem Wochengerüst (scaffold vorhanden): Jede Kraft-, Lauf- und Cardio-Einheit braucht einen Wochentag 1–7; preferred_weekday null und neue Einheiten ohne Tag werden mit VALIDATION_ERROR abgelehnt. add_session und duplicate_session nehmen dafür preferred_weekday (eine Kopie nie am Tag des Originals). Eine Krafteinheit, der ein Lauf folgt (placement after_strength), lässt sich erst entfernen, wenn der Lauf entfernt ist.";
+
 export function registerPlanTools(
   server: McpServer,
   plans?: TrainingPlanService,
@@ -119,7 +140,7 @@ export function registerPlanTools(
     },
     async (input) => {
       try {
-        const result = await plans.getPlan(input);
+        const result = await plans.getPlan(input, actorContext);
         return ok(
           result,
           `${result.plan.name} (Version ${result.plan.version_no}, Status ${result.plan.status}): ${result.plan.session_count} Trainingseinheiten, ${result.plan.exercise_count} Übungen.`,
@@ -181,19 +202,25 @@ export function registerPlanTools(
     {
       title: "Trainingsplan prüfen",
       description:
-        "Prüft eine Planversion vor der Aktivierung und liefert ein strukturiertes Ergebnis. Unterscheidet blockierende Fehler, fachliche Hinweise und optionale Empfehlungen: eine niedrige oder hohe Anzahl an Trainingstagen ist eine Empfehlung, kein Fehler. Bei Laufeinheiten kommen Hinweise nach den Wochenregeln (zu viele harte Läufe, zu wenig Abstand, harter Lauf nach dem langen Lauf, Probeplanung) und zur Wechselwirkung mit dem Krafttraining (schwerer Beintag) dazu, jeweils mit Begründung und nie blockierend; timezone legt „heute“ fest (Standard UTC). valid=true und activatable=true bedeuten, dass für genau diese Revision eine Bestätigung ausgestellt werden darf.",
+        plans.planner === "v2"
+          ? "Prüft eine Planversion vor der Aktivierung nach den Planregeln und liefert ein strukturiertes Ergebnis. findings nennt jeden Befund mit Klasse (hard, overridable, hint), Satz und Lösungshinweis; rule_mode sagt, ob voll geprüft wurde (planned) oder ein eigener bzw. alter Plan nur Hinweise bekommt (analysis). Harte und offene abänderbare Befunde stehen als PLAN_RULE_VIOLATION in errors und blockieren die Aktivierung, Hinweise stehen als PLAN_RULE_HINT in recommendations und blockieren nie. Ein Entwurf darf mit Befund gespeichert bleiben. „Heute“ kommt aus der Zeitzone der Trainingsdaten. valid=true und activatable=true bedeuten, dass für genau diese Revision eine Bestätigung ausgestellt werden darf."
+          : "Prüft eine Planversion vor der Aktivierung und liefert ein strukturiertes Ergebnis. Unterscheidet blockierende Fehler, fachliche Hinweise und optionale Empfehlungen: eine niedrige oder hohe Anzahl an Trainingstagen ist eine Empfehlung, kein Fehler. Bei Laufeinheiten kommen Hinweise nach den Wochenregeln (zu viele harte Läufe, zu wenig Abstand, harter Lauf nach dem langen Lauf, Probeplanung) und zur Wechselwirkung mit dem Krafttraining (schwerer Beintag) dazu, jeweils mit Begründung und nie blockierend; timezone legt „heute“ fest (Standard UTC). valid=true und activatable=true bedeuten, dass für genau diese Revision eine Bestätigung ausgestellt werden darf.",
       inputSchema: PlanReadInputs.validate_training_plan,
       outputSchema: PlanValidationResultSchema,
       annotations: readOnly,
     },
     async (input) => {
       try {
-        const result = await plans.validate(input);
+        const result = await plans.validate(input, actorContext);
+        const findings = result.findings ?? [];
         return ok(
           result,
-          result.valid
+          (result.valid
             ? `Plan ist gültig${result.warnings.length ? ` mit ${result.warnings.length} Hinweisen` : ""}. Aktivierbar: ${result.activatable ? "ja" : "nein"}.`
-            : `Plan ist nicht aktivierbar: ${result.errors.length} blockierende Fehler. ${result.errors[0]?.message ?? ""}`,
+            : `Plan ist nicht aktivierbar: ${result.errors.length} blockierende Fehler. ${result.errors[0]?.message ?? ""}`) +
+            (result.rule_mode && result.rule_mode !== "v1"
+              ? ` Planregeln (${result.rule_mode}): ${findings.length} Befunde.`
+              : ""),
         );
       } catch (error) {
         return failure(error);
@@ -335,7 +362,7 @@ export function registerPlanTools(
     server.registerTool(
       operation,
       {
-        description: `${WRITE_DESCRIPTIONS[operation]} Bei einem Fehler mit retry_same_request denselben Aufruf mit derselben request_id wiederholen; ein bereits gespeicherter Vorgang wird nicht doppelt ausgeführt. Erfolg wird erst gemeldet, wenn Änderung, Protokoll und Quittung gemeinsam gespeichert sind. Aktiver Modus: ${plans.mode}.`,
+        description: `${WRITE_DESCRIPTIONS[operation]}${operation === "update_plan_draft" && plans.planner === "v2" ? ` ${OVERRIDE_EDITS_V2} ${CARDIO_EDITS_V2} ${WEEKDAY_EDITS_V2}` : ""} Bei einem Fehler mit retry_same_request denselben Aufruf mit derselben request_id wiederholen; ein bereits gespeicherter Vorgang wird nicht doppelt ausgeführt. Erfolg wird erst gemeldet, wenn Änderung, Protokoll und Quittung gemeinsam gespeichert sind. Aktiver Modus: ${plans.mode}.`,
         inputSchema: PlanWriteInputs[operation],
         outputSchema: PlanWriteResponseSchema,
         annotations: {

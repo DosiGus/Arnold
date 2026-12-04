@@ -11,6 +11,7 @@ import {
   weightStep,
 } from "../../analytics/progression.js";
 import { warmupSets } from "../../analytics/warmup.js";
+import { traitsOf } from "../../analytics/planner/exercise-traits.js";
 import type {
   ProposedExercise,
   ProposedSet,
@@ -69,6 +70,53 @@ function lighterVersions(data: Data): Set<string> {
       .filter((a) => a.lighter === true)
       .map((a) => a.plan_version_id),
   );
+}
+
+/**
+ * True for a hold exercise (plank, wall sit): the plan item gives a hold time,
+ * or the exercise is measured in seconds (`traitsOf(...).measure`). Such sets
+ * are saved with `reps = 0` and `duration_s`. Own exercises count as holds
+ * only through their plan item.
+ */
+export function isHoldExercise(
+  exerciseId: string,
+  item?: Pick<ArnoldPlanItem, "target_seconds">,
+): boolean {
+  if (item?.target_seconds !== undefined) return true;
+  return (
+    traitsOf({
+      exercise_id: exerciseId,
+      name_de: "",
+      status: "active",
+      family_key: "",
+      muscle_group: "",
+      primary_muscles: [],
+      secondary_muscles: [],
+      mechanic: null,
+      kind: null,
+      level: null,
+      needs: [],
+      default_execution_mode: null,
+    }).measure === "seconds"
+  );
+}
+
+/**
+ * A set of a hold exercise as it is saved: the seconds in `duration_s`,
+ * `reps` 0. A set that carries only `reps` (an old watch, or a chat that
+ * says "45") means seconds: they move to `duration_s` (3600 at most).
+ */
+export function asHoldSet<T extends { reps: number; duration_s?: number }>(
+  set: T,
+): T {
+  const seconds =
+    set.duration_s ?? (set.reps > 0 ? Math.min(set.reps, 3600) : undefined);
+  const { duration_s: _drop, ...rest } = set;
+  return {
+    ...rest,
+    reps: 0,
+    ...(seconds !== undefined ? { duration_s: seconds } : {}),
+  } as T;
 }
 
 /** Sets after the heavy first one are about this share of its weight. */
@@ -259,6 +307,7 @@ export function proposeExercise(
   const last = all.find((s) => !s.lighter);
   const lighterWeek =
     item !== undefined && lighterVersions(data).has(item.plan_version_id);
+  const hold = isHoldExercise(exercise.exercise_id, item);
   const base = {
     plan_item_id: item?.plan_item_id ?? null,
     exercise_id: exercise.exercise_id,
@@ -266,6 +315,9 @@ export function proposeExercise(
     target_sets: item?.target_sets ?? null,
     rep_min: item?.rep_min ?? null,
     rep_max: item?.rep_max ?? null,
+    ...(item?.target_seconds !== undefined
+      ? { target_seconds: item.target_seconds }
+      : {}),
     ...(item?.target_rir !== undefined ? { target_rir: item.target_rir } : {}),
     ...(item?.set_scheme !== undefined ? { set_scheme: item.set_scheme } : {}),
     ...(lighterWeek ? { lighter: true as const } : {}),
@@ -275,6 +327,7 @@ export function proposeExercise(
   const rampUp =
     item !== undefined &&
     !plyometric &&
+    !hold &&
     (item.exercise_role === "main" ||
       (item.exercise_role === undefined &&
         item.exercise_order ===
@@ -318,11 +371,16 @@ export function proposeExercise(
       implement_count: first.implement_count,
       reps_basis: first.reps_basis,
     };
-    const lastSets: ProposedSet[] = last.sets.map((s) => ({
-      reps: s.reps,
-      load_kg: bodyweight(conventions) ? null : s.load_kg,
-      side: s.side,
-    }));
+    const proposedFrom = (s: ArnoldSet): ProposedSet => {
+      const set: ProposedSet = {
+        reps: s.reps,
+        load_kg: bodyweight(conventions) ? null : s.load_kg,
+        side: s.side,
+        ...(s.duration_s !== undefined ? { duration_s: s.duration_s } : {}),
+      };
+      return hold ? asHoldSet(set) : set;
+    };
+    const lastSets: ProposedSet[] = last.sets.map(proposedFrom);
     // Only sessions measured like the last one: a switch from dumbbells to
     // the barbell, or from both sides to one, starts the history anew.
     const comparable: {
@@ -346,11 +404,7 @@ export function proposeExercise(
         date: session.date,
         lighter: false,
         effort_rir: reportedEffort(session.sets),
-        sets: session.sets.map((s) => ({
-          reps: s.reps,
-          load_kg: bodyweight(conventions) ? null : s.load_kg,
-          side: s.side,
-        })),
+        sets: session.sets.map(proposedFrom),
       });
     }
     const planned = (sets: ProposedSet[]) => finish(sets, conventions);
@@ -373,7 +427,7 @@ export function proposeExercise(
     }
     // The first normal session is the last one, so it holds lastSets' values.
     const next =
-      item && options.progression !== false && !plyometric
+      item && options.progression !== false && !plyometric && !hold
         ? recommendProgression({
             sessions: comparable,
             load_basis: conventions.load_basis,
@@ -403,7 +457,9 @@ export function proposeExercise(
     };
   }
   const conventions = conventionsFor(exercise, item);
-  const reps = item?.rep_max ?? item?.rep_min ?? null;
+  // A hold exercise counts seconds: no repetitions, the plan's hold time.
+  const seconds = hold ? (item?.target_seconds ?? null) : null;
+  const reps = hold ? seconds : (item?.rep_max ?? item?.rep_min ?? null);
   const count = item?.target_sets ?? null;
   const load = bodyweight(conventions) ? null : (item?.target_load_kg ?? null);
   const missing: ProposedExercise["missing"] = [];
@@ -413,7 +469,16 @@ export function proposeExercise(
   const sets: ProposedSet[] = [];
   for (let n = 0; n < (count ?? 0); n++)
     for (const side of sidesFor(conventions.execution_mode))
-      sets.push({ reps: reps ?? 0, load_kg: load, side });
+      sets.push(
+        hold
+          ? {
+              reps: 0,
+              load_kg: load,
+              side,
+              ...(seconds !== null ? { duration_s: seconds } : {}),
+            }
+          : { reps: reps ?? 0, load_kg: load, side },
+      );
   return {
     ...base,
     conventions,

@@ -581,6 +581,12 @@ export const TIME_HINT_ABOVE = 1.2;
 /** share. Source: K-C, E15. */
 export const TIME_OVERRIDABLE_ABOVE = 1.35;
 
+/** min (sessions up to this length may reach SHORT_SESSION_MAX_RATIO). Source: OR-56 Nr. 3 (Kevin). */
+export const SHORT_SESSION_MAX_MIN = 30;
+
+/** share (upper bound of the budget share for sessions up to SHORT_SESSION_MAX_MIN, reported as session_time_tight). Source: OR-56 Nr. 3 (Kevin). */
+export const SHORT_SESSION_MAX_RATIO = 1.4;
+
 /** min/session. Source: F3. */
 export const SECONDARY_GOAL_MAX_COST_MIN = 15;
 
@@ -824,6 +830,27 @@ export const STRIDES = { count: [4, 8], seconds: [15, 20] } as const;
 
 /** s / reps. Source: F96. */
 export const RUN_WALK_START = { run_s: 60, walk_s: 90, reps: 8 } as const;
+
+/** sessions / week. Source: R-F96-02 (OR-37). */
+export const RUN_WALK_SESSIONS_PER_WEEK = 3;
+
+/** sets per exercise in ramp weeks 1–2. Source: R-F24-01, OR-47 (VA-4). */
+export const RAMP_SETS_PER_EXERCISE = 2;
+
+/** min, easy run on the day before a race (K1, OR-51). Source: R-F103-02, OR-47 (VA-4). */
+export const RACE_EVE_RUN_MIN = [15, 20] as const;
+
+/** sets: lowest sets of a non-main slot when the week fit lowers it, and of a restored slot (OR-53 Nr. 6, W2-09b). Source: R-F26-02, R-F23-03. */
+export const SLOT_SETS_FLOOR = 2;
+
+/** steps: upper bound of the focus loop in the week fit (OR-53 Nr. 6, W2-09b); a loop guard, no training value. Source: W2-09a. */
+export const FOCUS_FIT_MAX_STEPS = 200;
+
+/** days of a week inside the taper window that make it a taper week (B-05, W2-09b). Source: E6 2.13 Taper, TAPER. */
+export const TAPER_WEEK_MIN_DAYS = 4;
+
+/** min: below this, combine has no combined run (K3, OR-51). Source: GUTACHTEN-W2 K3, A-04 (W2-09a). */
+export const COMBINE_SESSION_MIN_MIN = 40;
 
 /** s (+). Source: F96. */
 export const RUN_WALK_STEP_RUN_S = 30;
@@ -1771,6 +1798,16 @@ export const CONSTANT_META = {
     source: "K-C, E15",
     evidence: "produkt",
   },
+  SHORT_SESSION_MAX_MIN: {
+    unit: "min",
+    source: "OR-56 Nr. 3",
+    evidence: "produkt",
+  },
+  SHORT_SESSION_MAX_RATIO: {
+    unit: "share",
+    source: "OR-56 Nr. 3",
+    evidence: "produkt",
+  },
   SECONDARY_GOAL_MAX_COST_MIN: {
     unit: "min/session",
     source: "F3",
@@ -2038,6 +2075,41 @@ export const CONSTANT_META = {
   },
   STRIDES: { unit: "count x s", source: "F43, F90", evidence: "faustregel" },
   RUN_WALK_START: { unit: "s / reps", source: "F96", evidence: "faustregel" },
+  RAMP_SETS_PER_EXERCISE: {
+    unit: "sets",
+    source: "R-F24-01, OR-47",
+    evidence: "faustregel",
+  },
+  RACE_EVE_RUN_MIN: {
+    unit: "min",
+    source: "R-F103-02, OR-47, K1",
+    evidence: "faustregel",
+  },
+  SLOT_SETS_FLOOR: {
+    unit: "sets",
+    source: "R-F26-02, R-F23-03",
+    evidence: "faustregel",
+  },
+  FOCUS_FIT_MAX_STEPS: {
+    unit: "steps",
+    source: "W2-09a, OR-53",
+    evidence: "produkt",
+  },
+  TAPER_WEEK_MIN_DAYS: {
+    unit: "days",
+    source: "E6 2.13, GUTACHTEN-W2 B-05",
+    evidence: "produkt",
+  },
+  COMBINE_SESSION_MIN_MIN: {
+    unit: "min",
+    source: "GUTACHTEN-W2 K3, A-04",
+    evidence: "produkt",
+  },
+  RUN_WALK_SESSIONS_PER_WEEK: {
+    unit: "sessions / week",
+    source: "R-F96-02",
+    evidence: "faustregel",
+  },
   RUN_WALK_STEP_RUN_S: { unit: "s (+)", source: "F96", evidence: "faustregel" },
   RUN_WALK_STEP_WALK_S: {
     unit: "s (-)",

@@ -19,6 +19,7 @@ import {
   buildDirectory,
   planMark,
   planRoutes,
+  watchPlanView,
 } from "../src/server/watch/plan.js";
 import {
   compareVersions,
@@ -27,7 +28,12 @@ import {
   watchDelivery,
 } from "../src/server/watch/delivery.js";
 import { mountWatchApi } from "../src/server/watch/router.js";
-import type { DatabaseArnoldRuntime } from "../src/server/db/runtime.js";
+import {
+  DatabaseUserRuntime,
+  type DatabaseArnoldRuntime,
+} from "../src/server/db/runtime.js";
+import type { AuthSurface } from "../src/server/auth/router.js";
+import type { PlannerRoute } from "../src/server/planner-config.js";
 import {
   hashWatchToken,
   newWatchToken,
@@ -51,6 +57,29 @@ function withChangedRest(dataset: ArnoldDataset): ArnoldDataset {
       changed = true;
       return { ...item, rest_seconds: (item.rest_seconds ?? 120) + 15 };
     }),
+  });
+}
+
+/** The demo plan with one own cardio session: the two ways mark it apart. */
+function withOwnCardio(dataset: ArnoldDataset): ArnoldDataset {
+  const plan = dataset.plans.find((p) => p.status === "active")!;
+  return ArnoldDatasetSchema.parse({
+    ...dataset,
+    planCardioSessions: [
+      {
+        plan_cardio_session_id: "cardio-w306",
+        plan_version_id: plan.plan_version_id,
+        session_id: "cardio-session-w306",
+        session_order: 9,
+        session_name: "Rad locker",
+        preferred_weekday: 6,
+        minutes: 40,
+        intensity: "easy",
+        modality: "bike",
+        status: "active",
+        row_revision: 1,
+      },
+    ],
   });
 }
 
@@ -117,6 +146,40 @@ describe("plan mark", () => {
   it("changes when the plan changes and is stable otherwise", () => {
     expect(planMark(demoHistoryDataset(TODAY))).toBe(planMark(demo));
     expect(planMark(withChangedRest(demo))).not.toBe(planMark(demo));
+  });
+
+  it("v1 mark of a plan without cardio is the one from before W5-03 (W5-03)", () => {
+    expect(planMark(demo)).toBe("49b5c07ea18d9972");
+    expect(currentPlanMark(demo)).toBe("49b5c07ea18d9972");
+  });
+
+  it("the delivery mark covers own cardio and the way, like GET /plan (W5-03)", () => {
+    const plan = demo.plans.find((p) => p.status === "active")!;
+    const withCardio = ArnoldDatasetSchema.parse({
+      ...demo,
+      planCardioSessions: [
+        {
+          plan_cardio_session_id: "cardio-a",
+          plan_version_id: plan.plan_version_id,
+          session_id: "cardio-session-a",
+          session_order: 9,
+          session_name: "Rad locker",
+          preferred_weekday: 6,
+          minutes: 40,
+          intensity: "easy",
+          modality: "bike",
+          status: "active",
+          row_revision: 1,
+        },
+      ],
+    });
+    const mark = currentPlanMark(withCardio);
+    expect(mark).not.toBe(currentPlanMark(demo));
+    expect(mark).toBe(buildDirectory(watchPlanView(withCardio), "de").v);
+    expect(currentPlanMark(withCardio, "v2")).toBe(
+      buildDirectory(watchPlanView(withCardio), "de", "v2").v,
+    );
+    expect(currentPlanMark(withCardio, "v2")).not.toBe(mark);
   });
 
   it("is null without an active plan", () => {
@@ -299,6 +362,34 @@ describe("POST /plan/ack and watch_delivery (real Postgres)", () => {
     expect(await watchDelivery(db, bob.userId, alice.state.dataset)).toBe(
       "no_watch",
     );
+  });
+
+  it("the account runtime reports the mark of the server's way (OR-41, OR-55 F9)", async () => {
+    const { account, state, call } = await serve();
+    state.dataset = withOwnCardio(state.dataset);
+    const v1 = currentPlanMark(state.dataset, "v1");
+    const v2 = currentPlanMark(state.dataset, "v2");
+    expect(v2).not.toBe(v1);
+    // The watch confirms what a v2 server delivers.
+    await call("/plan/ack", {
+      method: "POST",
+      body: { v: v2 },
+      version: "0.2.0",
+    });
+    const runtime = (planner: PlannerRoute) =>
+      DatabaseUserRuntime.create(
+        db,
+        account.userId,
+        account.trackerId,
+        { assertActive: async () => {} } as unknown as AuthSurface,
+        false,
+        planner,
+      );
+    const delivery = async (planner: PlannerRoute) =>
+      (await runtime(planner)).source.watchDelivery!(state.dataset);
+    expect(await delivery("v2")).toBe("delivered");
+    // A v1 server compares with its own mark: the same watch is pending.
+    expect(await delivery("v1")).toBe("pending");
   });
 
   it("is no_watch once the only watch is unpaired", async () => {

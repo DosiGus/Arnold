@@ -74,6 +74,8 @@ describe("row level security", () => {
       // Planner v2 (migration 016).
       "plan_cardio_sessions",
       "health_notice_acknowledgements",
+      // Done own cardio sessions (migration 017).
+      "cardio_results",
     ])
       expect(await count(null, table), table).toBe(0);
   });
@@ -128,6 +130,8 @@ describe("row level security", () => {
       "delete from arnold.plan_mobility_sessions",
       "delete from arnold.mobility_results",
       "truncate arnold.mobility_results",
+      "delete from arnold.cardio_results",
+      "truncate arnold.cardio_results",
       "alter table arnold.mobility_results add column x int",
       "drop table arnold.mobility_profiles",
       "alter table arnold.sets add column x int",
@@ -295,6 +299,7 @@ describe("accounts", () => {
         "mobility_results",
         "plan_cardio_sessions",
         "health_notice_acknowledgements",
+        "cardio_results",
       ])
         totals[table] = (
           await c.query<{ n: number }>(

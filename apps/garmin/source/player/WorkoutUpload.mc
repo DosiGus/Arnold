@@ -6,6 +6,7 @@ import Toybox.Lang;
 // out; the server counts them as skipped. The result is frozen by the outbox and
 // never changed afterwards.
 module WorkoutUpload {
+    const MAX_HELD_S as Number = 3600;   // the server's limit for "d"
 
     function build(session as TrainingSession, endedAt as Number) as Dictionary {
         var started = session.sessionStart();
@@ -34,29 +35,37 @@ module WorkoutUpload {
                 if ((event["e"] as Number) != seen[x]) {
                     continue;
                 }
-                sets.add({
+                var entry = {
                     "reps" => event["r"],
                     "load_g" => event["g"],
                     "side" => PlannedSet.sideName(event["d"] as Number),
                     "t0" => event["a"],
                     "t1" => event["b"]
-                });
+                };
+                var held = event["h"];
+                if (held instanceof Number && (held as Number) >= 1) {
+                    // A hold: the seconds held go as "d" (journal key "h"); reps 0 as the server wants it.
+                    entry["reps"] = 0;
+                    var seconds = held as Number;
+                    entry["d"] = seconds > MAX_HELD_S ? MAX_HELD_S : seconds;
+                }
+                sets.add(entry);
                 if ((event["b"] as Number) > last) {
                     last = event["b"] as Number;
                 }
             }
             if (sets.size() > 0) {
                 // A swapped exercise keeps its plan item (the server records the swap); an added one has none.
-                var entry = { "exercise_id" => ex.exerciseId, "sets" => sets };
+                var line = { "exercise_id" => ex.exerciseId, "sets" => sets };
                 if (ex.planItemId != null) {
-                    entry["plan_item_id"] = ex.planItemId;
+                    line["plan_item_id"] = ex.planItemId;
                 }
-                exercises.add(entry);
+                exercises.add(line);
             } else if (ex.planItemId != null) {
                 exercises.add({ "plan_item_id" => ex.planItemId, "skip" => true });
             }
         }
-        return {
+        var body = {
             "request_id" => "gw_" + Uuid.v4(),
             "session_uuid" => session.uuid,
             "plan_version_id" => session.plan.planVersion,
@@ -67,5 +76,10 @@ module WorkoutUpload {
             "ended_at_utc" => Clock.isoUtc(last),
             "exercises" => exercises
         };
+        var effort = WorkoutEvents.effort(session.events);
+        if (effort != null) {
+            body["srpe"] = effort;   // only when it was given; older uploads and a skipped question have none
+        }
+        return body;
     }
 }

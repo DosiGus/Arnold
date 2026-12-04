@@ -3,11 +3,14 @@ import { recoveryFor } from "../../shared/write-recovery.js";
 import { z } from "zod";
 import { analyzeSetLoad } from "../../analytics/load.js";
 import {
+  isCardioWorkout,
   isStrengthWorkout,
+  ArnoldCardioResultSchema,
   ArnoldExerciseSchema,
   ArnoldSetSchema,
   ArnoldWorkoutSchema,
   type ArnoldDataset,
+  type ArnoldPlanCardioSession,
   type ArnoldSet,
   type ArnoldWorkout,
 } from "../../shared/arnold-schema-v1.js";
@@ -16,6 +19,7 @@ import {
   isUnusualSet,
   WriteInputs,
   WriteResponseSchema,
+  type WriteInput,
   type WriteOperation,
   type WriteResponse,
   type WriteResult,
@@ -46,8 +50,8 @@ import {
   type MarkRecapSeenOutput,
 } from "../../shared/recap-contract.js";
 import { buildGoalChange, isGoalOperation } from "./goals.js";
-import { proposeSession } from "./proposal.js";
-import { MISSING_LABEL, applyChanges } from "./log-workout.js";
+import { asHoldSet, isHoldExercise, proposeSession } from "./proposal.js";
+import { applyChanges, missingLabel } from "./log-workout.js";
 
 /**
  * Refuses values that are almost certainly a slip (1000 kg, 300 reps) until
@@ -57,6 +61,7 @@ function assertUsualValues(
   sets: readonly {
     load_kg?: number | null;
     reps?: number;
+    duration_s?: number;
     load_basis?: string | null;
   }[],
   confirmed: true | undefined,
@@ -66,12 +71,75 @@ function assertUsualValues(
   if (unusual.length)
     throw new WriteError(
       "CONFIRMATION_REQUIRED",
-      `Ungewöhnlicher Wert (ein Gewicht, das für diese Übung kaum vorkommt, oder über ${UNUSUAL_SET_LIMITS.reps} Wiederholungen). Es wurde nichts gespeichert. Den Nutzer fragen, ob der Wert stimmt; nur nach ausdrücklichem Ja mit confirm_unusual_values: true erneut senden.`,
+      `Ungewöhnlicher Wert (ein Gewicht, das für diese Übung kaum vorkommt, oder über ${UNUSUAL_SET_LIMITS.reps} Wiederholungen oder eine Haltezeit über ${UNUSUAL_SET_LIMITS.duration_s} Sekunden). Es wurde nichts gespeichert. Den Nutzer fragen, ob der Wert stimmt; nur nach ausdrücklichem Ja mit confirm_unusual_values: true erneut senden.`,
       false,
       unusual.map(
-        (set) => `load_kg=${set.load_kg ?? "–"}, reps=${set.reps ?? "–"}`,
+        (set) =>
+          `load_kg=${set.load_kg ?? "–"}, reps=${set.reps ?? "–"}` +
+          (set.duration_s !== undefined
+            ? `, duration_s=${set.duration_s}`
+            : ""),
       ),
     );
+}
+
+/** Monday of the week of a local calendar day (YYYY-MM-DD). */
+function weekStart(date: string): string {
+  const d = new Date(`${date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
+  return d.toISOString().slice(0, 10);
+}
+
+const HOLD_ONLY =
+  "Sekunden (duration_s) gibt es nur bei Halteübungen; Wiederholungen und Sekunden in einem Satz gehen nicht. Bei einer Halteübung Wiederholungen 0 angeben.";
+
+/**
+ * A set as it is saved. A hold exercise (plan hold time, or measured in
+ * seconds) stores `reps = 0` and `duration_s`; reps alone mean seconds (old
+ * watch). Seconds without repetitions on another exercise are kept as they
+ * are; seconds together with repetitions are refused.
+ */
+function holdSet<
+  T extends {
+    exercise_id: string;
+    plan_item_id?: string | null;
+    reps: number;
+    duration_s?: number;
+  },
+>(data: ArnoldDataset, spec: T): T {
+  const item = spec.plan_item_id
+    ? data.planItems.find((i) => i.plan_item_id === spec.plan_item_id)
+    : undefined;
+  if (isHoldExercise(spec.exercise_id, item)) return asHoldSet(spec);
+  if (spec.duration_s !== undefined && spec.reps > 0)
+    throw new WriteError("VALIDATION_ERROR", HOLD_ONLY);
+  return spec;
+}
+
+/** The changes of `update_set` with the same rule for holds. */
+function holdChanges(
+  data: ArnoldDataset,
+  before: ArnoldSet,
+  changes: Partial<ArnoldSet>,
+): Partial<ArnoldSet> {
+  const item = before.plan_item_id
+    ? data.planItems.find((i) => i.plan_item_id === before.plan_item_id)
+    : undefined;
+  const hold =
+    before.duration_s !== undefined || isHoldExercise(before.exercise_id, item);
+  if (hold) {
+    if (changes.duration_s !== undefined) return { ...changes, reps: 0 };
+    if (changes.reps !== undefined && changes.reps > 0)
+      return {
+        ...changes,
+        reps: 0,
+        duration_s: Math.min(changes.reps, 3600),
+      };
+    return changes;
+  }
+  if (changes.duration_s !== undefined && (changes.reps ?? before.reps) > 0)
+    throw new WriteError("VALIDATION_ERROR", HOLD_ONLY);
+  return changes;
 }
 
 /**
@@ -108,6 +176,7 @@ const events = {
   complete_workout: "WORKOUT_COMPLETED",
   cancel_workout: "WORKOUT_CANCELLED",
   log_workout: "WORKOUT_LOGGED",
+  rate_workout: "WORKOUT_RATED",
   void_workout: "WORKOUT_VOIDED",
   create_exercise: "EXERCISE_CREATED",
   create_training_goal: "GOAL_CREATED",
@@ -132,13 +201,15 @@ function eventType(
 ): AuditEvent["event_type"] {
   const table = (change as { table: string }).table;
   if (operation === "log_workout")
-    return table === "sets"
-      ? change.before
-        ? "SET_VOIDED"
-        : "SET_CREATED"
-      : change.before
-        ? "WORKOUT_VOIDED"
-        : "WORKOUT_LOGGED";
+    return table === "cardioResults"
+      ? "CARDIO_LOGGED"
+      : table === "sets"
+        ? change.before
+          ? "SET_VOIDED"
+          : "SET_CREATED"
+        : change.before
+          ? "WORKOUT_VOIDED"
+          : "WORKOUT_LOGGED";
   if (operation === "void_workout")
     return table === "sets" ? "SET_VOIDED" : "WORKOUT_VOIDED";
   return events[operation];
@@ -163,6 +234,11 @@ const AUDITED_FIELDS = [
   "target_value",
   "measured_on",
   "weight_kg",
+  "session_rpe",
+  "duration_s",
+  "minutes",
+  "intensity",
+  "modality",
 ] as const;
 
 /** One audit event per changed row, with the business-relevant fields only. */
@@ -622,6 +698,155 @@ export class WorkoutLoggingService {
       );
     return { plan, session };
   }
+  /**
+   * The planned cardio session a done cardio workout belongs to: the named
+   * session, else the one of the active plan that fits by name, device and
+   * weekday and is not done yet this week. None for free cardio.
+   */
+  private cardioSession(
+    data: ArnoldDataset,
+    input: {
+      plan_version_id?: string;
+      session_id?: string;
+      session_name?: string;
+      modality?: string;
+      workout_date_local: string;
+    },
+  ): ArnoldPlanCardioSession | undefined {
+    const active = (data.planCardioSessions ?? []).filter(
+      (s) => s.status === "active",
+    );
+    if (input.session_id) {
+      const found = active.find(
+        (s) =>
+          s.session_id === input.session_id &&
+          (!input.plan_version_id ||
+            s.plan_version_id === input.plan_version_id),
+      );
+      if (!found || !trainablePlan(data, found.plan_version_id))
+        throw new WriteError(
+          "VALIDATION_ERROR",
+          "Die Cardio-Einheit gehört nicht zu einer gültigen Planversion.",
+        );
+      return found;
+    }
+    const plan =
+      input.plan_version_id ??
+      planForDay(data, input.workout_date_local)?.plan_version_id;
+    if (!plan || !trainablePlan(data, plan)) return undefined;
+    const date = input.workout_date_local;
+    const done = (s: ArnoldPlanCardioSession) =>
+      data.workouts.some(
+        (w) =>
+          w.status === "completed" &&
+          isCardioWorkout(w) &&
+          w.plan_version_id === s.plan_version_id &&
+          w.session_id === s.session_id &&
+          weekStart(w.workout_date_local) === weekStart(date),
+      );
+    let fits = active.filter(
+      (s) =>
+        s.plan_version_id === plan &&
+        (input.modality === undefined || s.modality === input.modality) &&
+        !done(s),
+    );
+    const named = input.session_name
+      ? fits.filter(
+          (s) => normalize(s.session_name) === normalize(input.session_name!),
+        )
+      : [];
+    if (named.length === 1) return named[0];
+    // A name that matches none is a free session unless the device says more.
+    if (input.session_name && !named.length)
+      fits = fits.filter(() => input.modality !== undefined);
+    else if (named.length) fits = named;
+    if (fits.length > 1) {
+      const day = new Date(`${date}T00:00:00Z`).getUTCDay() || 7;
+      const sameDay = fits.filter((s) => s.preferred_weekday === day);
+      if (sameDay.length === 1) return sameDay[0];
+    }
+    return fits.length === 1 ? fits[0] : undefined;
+  }
+  /**
+   * A done own cardio session: the workout (kind cardio, completed) and its
+   * result row, assigned to the planned session where there is one. Unknown
+   * minutes, intensity and device stay unknown (never 0).
+   */
+  private logCardio(
+    data: ArnoldDataset,
+    input: WriteInput<"log_workout">,
+    source: "chat" | "ui" | "sync",
+    technical: {
+      created_at_utc: string;
+      updated_at_utc: string;
+      row_revision: number;
+    },
+  ) {
+    const match = this.cardioSession(data, input);
+    const name = input.session_name ?? match?.session_name ?? "Cardio";
+    const workout = ArnoldWorkoutSchema.parse({
+      ...technical,
+      workout_id: this.id(),
+      activity_type: "cardio",
+      workout_date_local: input.workout_date_local,
+      timezone: input.timezone,
+      started_at_utc: input.started_at_utc ?? null,
+      ended_at_utc: input.ended_at_utc ?? null,
+      plan_version_id: match?.plan_version_id ?? null,
+      session_id: match?.session_id ?? null,
+      session_name_snapshot: name,
+      status: "completed",
+      source,
+      notes: input.notes ?? null,
+      ...(input.session_rpe !== undefined
+        ? { session_rpe: input.session_rpe }
+        : {}),
+    });
+    const results = new Map(
+      (data.cardioResults ?? []).map((r) => [r.workout_id, r]),
+    );
+    const twins = data.workouts.filter((w) => {
+      const r = results.get(w.workout_id);
+      return (
+        w.status === "completed" &&
+        isCardioWorkout(w) &&
+        w.workout_date_local === input.workout_date_local &&
+        normalize(w.session_name_snapshot ?? "") === normalize(name) &&
+        r?.minutes === input.minutes &&
+        r?.intensity === input.intensity &&
+        r?.modality === input.modality
+      );
+    });
+    if (twins.length && !input.confirm_duplicate)
+      throw new WriteError(
+        "DUPLICATE_WORKOUT",
+        `„${name}“ ist für ${input.workout_date_local} schon gespeichert (workout_id ${twins.map((w) => w.workout_id).join(", ")}). Es wurde nichts gespeichert. Den Nutzer fragen: zusätzlich speichern (confirm_duplicate: true) oder nichts tun.`,
+        false,
+        twins.map((w) => `workout_id=${w.workout_id}`),
+      );
+    const cardio = ArnoldCardioResultSchema.parse({
+      ...technical,
+      workout_id: workout.workout_id,
+      activity_type: "cardio",
+      ...(match
+        ? {
+            plan_version_id: match.plan_version_id,
+            session_id: match.session_id,
+          }
+        : {}),
+      ...(input.minutes !== undefined ? { minutes: input.minutes } : {}),
+      ...(input.intensity !== undefined ? { intensity: input.intensity } : {}),
+      ...(input.modality !== undefined ? { modality: input.modality } : {}),
+      result_source: source === "ui" ? "card" : "chat",
+    });
+    return {
+      workout,
+      changes: [
+        { table: "workouts" as const, before: null, after: workout },
+        { table: "cardioResults" as const, before: null, after: cardio },
+      ],
+    };
+  }
   private async build(
     operation: WriteOperation,
     raw: unknown,
@@ -733,13 +958,16 @@ export class WorkoutLoggingService {
       }
       case "log_workout_sets": {
         const input = WriteInputs.log_workout_sets.parse(raw);
-        assertUsualValues(input.sets, input.confirm_unusual_values);
+        // Seconds of a hold before the check for unusual values, so that
+        // 120 s are not read as 120 repetitions.
+        const specs = input.sets.map((spec) => holdSet(data, spec));
+        assertUsualValues(specs, input.confirm_unusual_values);
         const workout = this.workout(data, input.workout_id);
         await this.editable(workout, {}, context);
         const previous = [
           ...data.sets.filter((s) => s.workout_id === workout.workout_id),
         ];
-        for (const spec of input.sets) {
+        for (const spec of specs) {
           const exercise = data.exercises.find(
             (e) => e.exercise_id === spec.exercise_id && e.status === "active",
           );
@@ -814,7 +1042,11 @@ export class WorkoutLoggingService {
           previous.push(row);
           result.sets.push(row);
           changes.push({ table: "sets", before: null, after: row });
-          if ((row.load_kg !== null && row.load_kg > 500) || row.reps > 100)
+          if (
+            (row.load_kg !== null && row.load_kg > 500) ||
+            row.reps > 100 ||
+            (row.duration_s ?? 0) > UNUSUAL_SET_LIMITS.duration_s
+          )
             result.warnings.push(
               "Ungewöhnlicher Wert wurde unverändert erfasst; Eingabe prüfen.",
             );
@@ -842,16 +1074,19 @@ export class WorkoutLoggingService {
             "INVALID_STATUS_TRANSITION",
             "Ein stornierter Satz kann nicht erneut verändert werden. Für Wiederholungen dieselbe Operations-ID verwenden.",
           );
+        let changed: Partial<ArnoldSet> = { status: "voided" as const };
         if (operation === "update_set") {
           const update = WriteInputs.update_set.parse(raw);
-          assertUsualValues([update.changes], update.confirm_unusual_values);
+          changed = holdChanges(data, before, update.changes);
+          assertUsualValues(
+            [{ ...before, ...changed }],
+            update.confirm_unusual_values,
+          );
         }
         const after = this.validateSet(
           {
             ...before,
-            ...(operation === "update_set"
-              ? WriteInputs.update_set.parse(raw).changes
-              : { status: "voided" as const }),
+            ...changed,
             updated_at_utc: now,
             row_revision: before.row_revision + 1,
           },
@@ -884,12 +1119,12 @@ export class WorkoutLoggingService {
             (s) =>
               s.workout_id === before.workout_id &&
               s.status === "active" &&
-              s.reps > 0,
+              (s.reps > 0 || (s.duration_s ?? 0) > 0),
           )
         )
           throw new WriteError(
             "VALIDATION_ERROR",
-            "Abschluss benötigt mindestens einen aktiven Satz mit Wiederholungen.",
+            "Abschluss benötigt mindestens einen aktiven Satz mit Wiederholungen oder gehaltenen Sekunden.",
           );
         if (
           "ended_at_utc" in input &&
@@ -909,6 +1144,9 @@ export class WorkoutLoggingService {
             "ended_at_utc" in input
               ? (input.ended_at_utc ?? null)
               : before.ended_at_utc,
+          ...("session_rpe" in input && input.session_rpe !== undefined
+            ? { session_rpe: input.session_rpe }
+            : {}),
           updated_at_utc: now,
           row_revision: before.row_revision + 1,
         });
@@ -961,6 +1199,19 @@ export class WorkoutLoggingService {
             "Ein Uhr-Upload braucht Beginn und Ende.",
           );
         const source = internal?.source ?? input.source ?? "chat";
+        if (input.kind === "cardio") {
+          if (internal || input.replaces_workout_id)
+            throw new WriteError(
+              "VALIDATION_ERROR",
+              internal
+                ? "Cardio kommt nicht von der Uhr-Aufzeichnung."
+                : "Eine Cardio-Einheit wird nicht ersetzt: void_workout und neu eintragen.",
+            );
+          const done = this.logCardio(data, input, source, technical);
+          changes.push(...done.changes);
+          result.workout = done.workout;
+          break;
+        }
         // Editing a saved workout replaces it: the old one is voided in the
         // same transaction, so there is never a moment with both or neither.
         let replaced: ArnoldWorkout | undefined;
@@ -1023,7 +1274,7 @@ export class WorkoutLoggingService {
             `Es fehlen Angaben: ${incomplete
               .map(
                 (slot) =>
-                  `${slot.exercise_name} (${slot.missing.map((m) => MISSING_LABEL[m]).join(", ")})`,
+                  `${slot.exercise_name} (${slot.missing.map((m) => missingLabel(slot, m)).join(", ")})`,
               )
               .join(
                 "; ",
@@ -1043,10 +1294,14 @@ export class WorkoutLoggingService {
           ),
           input.confirm_unusual_values,
         );
-        if (!slots.some((slot) => slot.sets.some((set) => set.reps > 0)))
+        if (
+          !slots.some((slot) =>
+            slot.sets.some((set) => set.reps > 0 || (set.duration_s ?? 0) > 0),
+          )
+        )
           throw new WriteError(
             "VALIDATION_ERROR",
-            "Ein Training braucht mindestens einen Satz mit Wiederholungen.",
+            "Ein Training braucht mindestens einen Satz mit Wiederholungen oder gehaltenen Sekunden.",
           );
         // The same session twice on one day is almost always a slip (a second
         // "so gemacht", or the chat logging what was already saved). Arnold
@@ -1084,6 +1339,9 @@ export class WorkoutLoggingService {
           status: "completed",
           source,
           notes: input.notes ?? null,
+          ...(input.session_rpe !== undefined
+            ? { session_rpe: input.session_rpe }
+            : {}),
         });
         if (replaced) this.voidWorkout(data, replaced, now, changes);
         changes.push({ table: "workouts", before: null, after: workout });
@@ -1109,6 +1367,9 @@ export class WorkoutLoggingService {
                 set_number: number,
                 set_type: "working",
                 reps: planned.reps,
+                ...(planned.duration_s !== undefined
+                  ? { duration_s: planned.duration_s }
+                  : {}),
                 reps_basis: slot.conventions.reps_basis,
                 load_kg:
                   slot.conventions.load_basis === "bodyweight_only"
@@ -1151,6 +1412,36 @@ export class WorkoutLoggingService {
             set_timings: internal.watch.set_timings,
             app_version: internal.watch.app_version,
           };
+        break;
+      }
+      case "rate_workout": {
+        const input = WriteInputs.rate_workout.parse(raw);
+        const before = this.workout(data, input.workout_id);
+        if (input.expected_row_revision !== undefined)
+          this.revision(before, input.expected_row_revision);
+        if (before.status !== "completed")
+          throw new WriteError(
+            "INVALID_STATUS_TRANSITION",
+            "Die Anstrengung gibt es nur für ein abgeschlossenes Training.",
+          );
+        if (!isStrengthWorkout(before) && !isCardioWorkout(before))
+          throw new WriteError(
+            "VALIDATION_ERROR",
+            "Die Anstrengung der Einheit gibt es für Kraft- und Cardio-Training; einen Lauf bewertet rate_run.",
+          );
+        // The first value needs no reason; another one is a correction.
+        if (
+          before.session_rpe !== undefined &&
+          before.session_rpe !== input.session_rpe
+        )
+          await this.actor(context, "correct_completed");
+        result.workout = ArnoldWorkoutSchema.parse({
+          ...before,
+          session_rpe: input.session_rpe,
+          updated_at_utc: now,
+          row_revision: before.row_revision + 1,
+        });
+        changes.push({ table: "workouts", before, after: result.workout });
         break;
       }
       case "void_workout": {

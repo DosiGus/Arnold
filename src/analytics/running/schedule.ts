@@ -12,6 +12,12 @@ import {
   TEMPO_MINUTES,
   WARMUP_S,
 } from "./catalog.js";
+import {
+  legsEntry,
+  pairRules,
+  runEntry,
+  type SpacingEntry,
+} from "../planner/spacing.js";
 import { isHardRun, legLoadOn, type StrengthDay } from "./interference.js";
 import { buildRunPrescription, type RunPlan } from "./prescription.js";
 import type { TempoZones } from "./vdot.js";
@@ -28,7 +34,6 @@ import {
   dayLabel,
   EASY_SHARE_MIN,
   floor5,
-  HARD_SPACING_DAYS,
   longShareMax,
   weekContext,
   weekdayOf,
@@ -612,6 +617,28 @@ export function scheduleRunWeek(input: ScheduleRunWeekInput): RunWeekSchedule {
 
 /* ----------------------------------------------------------- placement */
 
+const HARD_RUN = runEntry({ run_type: "tempo" });
+const LONG_RUN = runEntry({ run_type: "long" });
+
+/**
+ * The rows of the one distance table (`planner/spacing.ts`) that this week
+ * planner enforces. Its own rules before W2-02 were these three: two hard runs
+ * at least two calendar days apart (the race counts as hard), no hard run the
+ * day after a long run, none the day after a heavy or unknown leg day. The
+ * other rows (same day, long run next to heavy legs, a hard run before a long
+ * one) belong to the new planner and the new check; here they stay hints or
+ * scores, so the old way (v1) changes only as listed in Handbuch 3.5.
+ */
+const ENFORCED_ROWS: ReadonlySet<string> = new Set([
+  "hard_hard_close",
+  "long_hard_next_day",
+  "heavy_hard_next_day",
+]);
+
+/** Does the table forbid `second` `gap` days after `first`, as far as this planner enforces it? */
+const blocked = (first: SpacingEntry, second: SpacingEntry, gap: number) =>
+  pairRules({ first, second, gap }).some((row) => ENFORCED_ROWS.has(row.id));
+
 /**
  * Puts every item on its own free day so that no hard rule breaks: 48 hours
  * between hard runs (history, fixed runs, race), no hard run the day after a
@@ -668,16 +695,26 @@ function place(
     ...fixedLong,
     ...[...assigned].filter(([i]) => i.type === "long").map(([, d]) => d),
   ];
+  const legsAt = (d: string) => {
+    const load = legLoadOn(strength, d);
+    return legsEntry(
+      !load.strength ? "none" : load.heavy === false ? "light" : "heavy",
+    );
+  };
   const ok = (item: Item, date: string) => {
     if (isHardRun(item.type)) {
       if (
-        hardDates().some(
-          (d) => Math.abs(daysBetween(d, date)) < HARD_SPACING_DAYS,
+        hardDates().some((d) =>
+          blocked(HARD_RUN, HARD_RUN, Math.abs(daysBetween(d, date))),
         )
       )
         return false;
-      if (longDates().includes(addDays(date, -1))) return false;
-      if (legLoadOn(strength, addDays(date, -1)).heavy !== false) return false;
+      if (
+        longDates().includes(addDays(date, -1)) &&
+        blocked(LONG_RUN, HARD_RUN, 1)
+      )
+        return false;
+      if (blocked(legsAt(addDays(date, -1)), HARD_RUN, 1)) return false;
       const start = weekStart(date);
       const inWeek = (d: string) => weekStart(d) === start;
       const count = [
@@ -693,7 +730,8 @@ function place(
         [
           ...fixedHard,
           ...[...assigned].filter(([i]) => isHardRun(i.type)).map(([, d]) => d),
-        ].includes(next)
+        ].includes(next) &&
+        blocked(LONG_RUN, HARD_RUN, 1)
       )
         return false;
     }

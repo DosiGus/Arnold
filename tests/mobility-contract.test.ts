@@ -61,7 +61,7 @@ const AT = "2026-11-23T07:00:00Z";
 
 /** A valid template of two exercises (the seconds are the engine's; here fixed). */
 const template = {
-  catalog_version: "mob-1",
+  catalog_version: "mob-2",
   rules_version: "mob-timing-1",
   exercise_ids: ["mob_neck_rolls", "mob_shoulder_circles"],
   items: [
@@ -94,6 +94,15 @@ describe("preferences", () => {
     expect(MobilityPreferenceSchema.safeParse({ wants: false }).success).toBe(
       true,
     );
+  });
+
+  it("accepts feet, adductors and all ten areas, but not eleven", () => {
+    const parse = (stiff_areas: unknown[]) =>
+      MobilityPreferenceSchema.safeParse({ ...wanted, stiff_areas }).success;
+    expect(parse(["feet", "adductors"])).toBe(true);
+    expect(parse([...MOBILITY_AREAS])).toBe(true);
+    expect(MOBILITY_AREAS).toHaveLength(10);
+    expect(parse([...MOBILITY_AREAS, "hips"])).toBe(false);
   });
 
   it("uses areas that exist in the catalog for the stiff areas", () => {

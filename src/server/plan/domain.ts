@@ -31,6 +31,7 @@ import {
   type PlanMobilitySession,
   type PlanRunSession,
   type TrainingPlan,
+  type TrainingPlanCardioSession,
   type TrainingPlanVersion,
   type TrainingPlanVersionSummary,
   type TrainingSession,
@@ -177,6 +178,15 @@ export function runSessionsOf(
       preferred_weekday: row.preferred_weekday,
       status: row.status,
       row_revision: row.row_revision,
+      // B-10 (W3-09a): placement, anchor and race flag (016) travel with the
+      // projection, so the plan check and the answers see what is stored.
+      // Absent in the row = absent here (Handbuch 4.7); only plans of route
+      // v2 carry them.
+      ...(row.placement !== undefined ? { placement: row.placement } : {}),
+      ...(row.after_session_id !== undefined
+        ? { after_session_id: row.after_session_id }
+        : {}),
+      ...(row.is_race !== undefined ? { is_race: row.is_race } : {}),
     }))
     .sort(
       (a, b) =>
@@ -218,6 +228,41 @@ export function mobilitySessionsOf(
     );
 }
 
+/**
+ * The own cardio sessions of one version in display order (AB-60, W3-07a).
+ * Planned from the week scaffold; projected in both routes, because a copy
+ * or a switch back must not lose them (Handbuch 3.5).
+ */
+export function cardioSessionsOf(
+  dataset: ArnoldDataset,
+  planVersionId: string,
+  options: { includeRemoved?: boolean } = {},
+): TrainingPlanCardioSession[] {
+  return (dataset.planCardioSessions ?? [])
+    .filter(
+      (row) =>
+        row.plan_version_id === planVersionId &&
+        (options.includeRemoved || row.status === "active"),
+    )
+    .map((row) => ({
+      plan_cardio_session_id: row.plan_cardio_session_id,
+      session_id: row.session_id,
+      session_name: row.session_name,
+      session_order: row.session_order,
+      preferred_weekday: row.preferred_weekday ?? null,
+      minutes: row.minutes,
+      intensity: row.intensity,
+      modality: row.modality,
+      status: row.status,
+      row_revision: row.row_revision,
+    }))
+    .sort(
+      (a, b) =>
+        a.session_order - b.session_order ||
+        (a.session_id < b.session_id ? -1 : 1),
+    );
+}
+
 /** Full projection of one version, sessions included. */
 export function projectVersion(
   dataset: ArnoldDataset,
@@ -227,6 +272,11 @@ export function projectVersion(
   const sessions = sessionsOf(dataset, plan.plan_version_id, options);
   const runSessions = runSessionsOf(dataset, plan.plan_version_id, options);
   const mobilitySessions = mobilitySessionsOf(
+    dataset,
+    plan.plan_version_id,
+    options,
+  );
+  const cardioSessions = cardioSessionsOf(
     dataset,
     plan.plan_version_id,
     options,
@@ -250,6 +300,21 @@ export function projectVersion(
     ...(runSessions.length ? { run_sessions: runSessions } : {}),
     // Likewise for mobility: a plan without it has no such field.
     ...(mobilitySessions.length ? { mobility_sessions: mobilitySessions } : {}),
+    // Own cardio sessions (AB-60) only where the version has some.
+    ...(cardioSessions.length ? { cardio_sessions: cardioSessions } : {}),
+    // Recorded exceptions with the user's words and the server's drawback, as
+    // the plan card shows them (D-006, Handbuch 4.14); only where some exist.
+    ...(plan.overrides?.length
+      ? {
+          overrides: plan.overrides.map((o) => ({
+            code: o.code,
+            scope: { ...o.scope },
+            user_wording: o.user_wording,
+            drawback_de: o.drawback_de,
+            created_at: o.created_at,
+          })),
+        }
+      : {}),
     ...(plan.explanation ? { explanation: plan.explanation } : {}),
     session_count: sessions.filter((s) =>
       s.exercises.some((e) => e.status === "active"),

@@ -7,6 +7,7 @@ import Toybox.Lang;
 module SetScreen {
     const WARN as Number = 0xFFAA00;
     const DASH as String = "–";       // an unknown value (never 0)
+    const HOLD_WARN_S as Number = 5;    // the last seconds of a hold turn orange
     const LINE_CHARS as Number = 16;   // what fits one grey line of the top on 218 px
 
     // page 0: the set; page 1: heart rate and last time.
@@ -31,11 +32,17 @@ module SetScreen {
         if (f.top.size() == 1 && extra != null) {
             f.top.add(extra as String);   // room for a second grey line: "pro Hantel"
         }
+        if (session.holdRunning()) {
+            runningHold(f, session);
+            f.bottom = setLine(set, session.setIdx + 1, ex.sets.size());
+            return f;
+        }
         var dash = DASH;
         f.left = set.loadG == null ? dash : TrainingText.kg(set.loadG as Number, TrainingText.separator());
         f.leftUnit = TrainingText.text(Rez.Strings.TrKg);
         f.right = set.reps == null ? dash : (set.reps as Number).toString();
-        f.rightUnit = TrainingText.text(Rez.Strings.TrRepsUnit);
+        f.rightUnit = TrainingText.text(ex.isHold() ? Rez.Strings.TrHoldUnit : Rez.Strings.TrRepsUnit);
+        f.startMark = ex.isHold() && set.reps != null && set.loadG != null;   // START begins the hold
         if (set.reps == null) {
             f.bottom = TrainingText.text(Rez.Strings.UhrRepsOpen);
             f.bottomColor = WARN;
@@ -46,6 +53,32 @@ module SetScreen {
             f.bottom = setLine(set, session.setIdx + 1, ex.sets.size());
         }
         return f;
+    }
+
+    // A hold that is running: the seconds left as the one big value, a ring that runs down and ends at twelve
+    // o'clock (as in a rest); START ends it early. The name stays on top, "Set 2 of 4" at the bottom.
+    function runningHold(f as InstrumentFace, session as TrainingSession) as Void {
+        var left = session.holdRemaining();
+        var target = session.holdTarget();
+        var warn = left <= HOLD_WARN_S;
+        f.goal = null;
+        f.goalPermille = null;
+        f.left = null;
+        f.right = null;
+        f.leftUnit = "";
+        f.rightUnit = "";
+        f.hero = TrainingText.clock(left);
+        f.heroColor = warn ? WARN : Graphics.COLOR_WHITE;
+        f.sub = TrainingText.text(Rez.Strings.TrHold);
+        f.ring = InstrumentFace.RING_TIME;
+        var length = 0;
+        if (target > 0 && left > 0) {
+            length = (left > target ? target : left) * 360 / target;
+        }
+        f.timeLength = length;
+        f.timeFrom = 360 - length;
+        f.ringColor = warn ? WARN : Graphics.COLOR_WHITE;
+        f.startMark = false;
     }
 
     // "Set 2 of 4"; one-sided: "Left · 3 of 5".

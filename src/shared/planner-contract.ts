@@ -148,6 +148,7 @@ export const AssumptionReasonSchema = z.enum([
   "strength_level_unknown",
   "equipment_bodyweight_default",
   "training_days_free",
+  "run_minutes_assumed",
 ] as const satisfies readonly AssumptionReason[]);
 export const DecisionReasonSchema = z.enum([
   "daily_sitting",
@@ -178,6 +179,7 @@ export const FeasibilityCodeSchema = z.enum([
   "race_half_short_prep",
   "race_half_small_base",
   "long_run_above_max",
+  "session_time_tight",
 ] as const satisfies readonly FeasibilityCode[]);
 export const LegLoadReasonSchema = z.enum([
   "no_leg_work",
@@ -189,6 +191,7 @@ export const LegLoadReasonSchema = z.enum([
   "unknown_sets",
   "unknown_rir",
   "unknown_exercise",
+  "leg_rir_below_light",
 ] as const satisfies readonly LegLoadReason[]);
 export const PlannerNoticeCodeSchema = z.enum([
   "assumed_run_placement_split",
@@ -200,6 +203,24 @@ export const PlannerNoticeCodeSchema = z.enum([
   "run_dropped_no_light_day",
   "downgraded_for_spacing",
   "unit_dropped_for_spacing",
+  "focus_bonus_halved",
+  "run_walk_capped",
+  "runs_over_week_limit",
+  "runner_strength_dropped_time",
+  "days_capped_fixed_weekdays",
+  "combine_run_moved_short_session",
+  "race_day_units_dropped",
+  "race_eve_strength_dropped",
+  "post_race_run_dropped",
+  "taper_strength_dropped",
+  "taper_run_dropped",
+  "pattern_week_uncovered",
+  "split_wish_fallback",
+  "focus_margin_unreachable",
+  "strength_days_wish_raised",
+  "ramp_below_range",
+  "group_frequency_unreachable",
+  "preferred_exercise_not_placed",
 ]);
 export const PlanRuleCodeSchema = z.enum(PLAN_RULE_CODES);
 export const OverrideErrorCodeSchema = z.enum([
@@ -243,6 +264,7 @@ export const PlannerProfileSchema = z.object({
     "body_part",
   ]),
   focus_muscle_groups: z.array(z.string()).max(3),
+  strength_days_wish: z.number().nullable().optional(),
   preferred_exercise_ids: z.array(z.string()),
   avoided_exercise_ids: z.array(z.string()),
   protect_areas: z.array(BodyAreaSchema),
@@ -432,8 +454,20 @@ export const SessionSlotSchema = z.object({
     unilateral: z.boolean().nullable(),
     main_ok: z.boolean().nullable(),
     level_max: LevelSchema.nullable(),
+    // OR-38 (VA-3): optional filter fields of the slot templates.
+    isolation_groups: z
+      .array(z.enum(["shoulder", "arms", "chest_back"]))
+      .nullable()
+      .optional(),
+    primary_muscles_any: z.array(z.string()).nullable().optional(),
+    unilateral_or_machine: z.boolean().optional(),
+    squat_unilateral_only: z.boolean().optional(),
+    leg_damage_in: z.array(LegDamageSchema).nullable().optional(),
+    exclude_ids: z.array(z.string()).optional(),
   }),
   superset_with: z.string().nullable(),
+  representative_id: z.string().nullable().optional(),
+  group_credits: z.partialRecord(VolumeGroupSchema, z.number()).optional(),
 });
 
 export const SessionTemplateSchema = z.object({
@@ -598,6 +632,7 @@ export const DayPlanSchema = z.object({
         }),
       ),
       planned_min: z.number().nullable(),
+      combine_run_min: z.number().nullable().optional(),
     })
     .nullable(),
   runs: z.array(
@@ -641,6 +676,7 @@ export const WeekScaffoldSchema = z.object({
       "run_walk",
       "first_28_days",
       "inactive_start",
+      "start_low_volume",
     ]),
   ),
   days: z.array(DayPlanSchema),
@@ -650,6 +686,9 @@ export const WeekScaffoldSchema = z.object({
   weekly_sets_target: z.partialRecord(VolumeGroupSchema, z.number()),
   leg_sets_week: z.number().nullable(),
   planned_load_au: z.number().nullable(),
+  notices: z
+    .array(z.object({ code: PlannerNoticeCodeSchema, data: PlannerDataSchema }))
+    .optional(),
 });
 
 export const StoredScaffoldSchema = z.discriminatedUnion("kind", [

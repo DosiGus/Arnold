@@ -10,6 +10,14 @@ import Toybox.Lang;
 // T-09). The rest timer runs on timestamps, so it is right after any hang.
 // Changes during the workout (GAR-B3-05) are journal events too: the plan copy is
 // never rewritten, the events are replayed on it when the workout is resumed.
+// A hold exercise (plan field "hs", W5-04) is a set that counts down: START begins the hold (that second is
+// t0, kept in the head as "hr"), the end of the countdown or START again confirms it with the seconds held
+// ("h" in the event). A pause or a crash cancels a running hold (it starts over); nothing is guessed.
+// A superset (plan field "sg", W5-05): two exercises that follow each other with the same group are done in
+// turns, A1, B1, A2, B2, ... The state is still (exercise, set); only the step after a set changes (nextSetPosition).
+// After A the rest is the short SUPERSET_INTRA_REST_S (at most the plan's own rest), after B the rest of B. The
+// partner has no preview of its own. Plans without "sg" run exercise by exercise as before. The upload lists the sets
+// per exercise in plan order and the server orders the set times by t0, so the order of the times stays clear.
 // The recording (GAR-B4-01) follows the workout from outside: running while it runs, stopped
 // in a pause and on the summary, saved and discarded with it. Not in this class: the summary
 // and upload (GAR-B3-06).
@@ -21,10 +29,12 @@ class TrainingSession {
         STATE_FINISHED
     }
 
+    const SUPERSET_INTRA_REST_S as Number = 60;   // F36: the rest between the two exercises of a superset
     const REST_STEP_S as Number = 15;
     const REST_MAX_S as Number = 900;
     const WARN_BEFORE_END_S as Number = 10;
     const LATE_SIGNAL_LIMIT_S as Number = 20;   // a rest that ended longer ago ends silently
+    const RPE_SKIPPED as Number = -1;           // journal value of the effort question that was skipped
 
     var uuid as String;
     var plan as TrainingPlan;
@@ -214,19 +224,109 @@ class TrainingSession {
         }
     }
 
-    // What comes after the rest on screen: the set (true) or the next exercise (false).
+    // What comes after the rest on screen: a set of the exercise on screen (true), or another exercise (false).
     function nextIsSameExercise() as Boolean {
-        return state == STATE_REST && setIdx + 1 < plan.exercises[exIdx].sets.size();
+        var next = nextPosition();
+        return next != null && (next as Array<Number>)[0] == exIdx;
     }
 
-    // The exercise after the current one that has sets, or -1.
+    // The set after the one on screen or just finished, as [exercise, set]; null when the exercise
+    // (or the pair) is done and the next block follows. Only meaningful in SET and REST.
+    function nextPosition() as Array<Number> or Null {
+        if ((state != STATE_SET && state != STATE_REST) || exIdx >= plan.exercises.size()) {
+            return null;
+        }
+        return nextSetPosition(exIdx, setIdx);
+    }
+
+    // The exercise after the current one (or after its pair) that has sets, or -1.
     function nextExerciseIndex() as Number {
-        for (var i = exIdx + 1; i < plan.exercises.size(); i++) {
+        for (var i = blockEnd(exIdx) + 1; i < plan.exercises.size(); i++) {
             if (plan.exercises[i].sets.size() > 0) {
                 return i;
             }
         }
         return -1;
+    }
+
+    // ---- supersets ----
+
+    // The other exercise of the superset pair `ex` belongs to, or -1. Pairs are found from the front: two
+    // exercises in a row with the same group and sets (I-16: exactly two, in a row).
+    function partnerOf(ex as Number) as Number {
+        var i = 0;
+        while (i + 1 < plan.exercises.size()) {
+            var a = plan.exercises[i];
+            var b = plan.exercises[i + 1];
+            if (a.supersetGroup != null && b.supersetGroup != null && (a.supersetGroup as Number) == (b.supersetGroup as Number)
+                && a.sets.size() > 0 && b.sets.size() > 0) {
+                if (ex == i) {
+                    return i + 1;
+                }
+                if (ex == i + 1) {
+                    return i;
+                }
+                i += 2;
+            } else {
+                if (ex == i) {
+                    return -1;
+                }
+                i++;
+            }
+        }
+        return -1;
+    }
+
+    // The last exercise of the block `ex` belongs to (itself, or the second of its pair).
+    function blockEnd(ex as Number) as Number {
+        var partner = partnerOf(ex);
+        return partner > ex ? partner : ex;
+    }
+
+    // True when the exercise was skipped (the rest of its sets is not trained).
+    hidden function isSkipped(ex as Number) as Boolean {
+        return WorkoutEvents.skipped(events).indexOf(ex) >= 0;
+    }
+
+    // The set that follows set `set` of exercise `ex`: [exercise, set] or null when the block is done.
+    // A pair alternates A1, B1, A2, B2; when one exercise has more sets, or the partner was skipped, the
+    // remaining sets of the other follow one after the other.
+    hidden function nextSetPosition(ex as Number, set as Number) as Array<Number> or Null {
+        var own = plan.exercises[ex].sets.size();
+        var partner = partnerOf(ex);
+        if (partner >= 0) {
+            var other = isSkipped(partner) ? 0 : plan.exercises[partner].sets.size();
+            if (ex < partner) {
+                if (set < other) {
+                    return [partner, set] as Array<Number>;
+                }
+            } else if (set + 1 < other) {
+                return [partner, set + 1] as Array<Number>;
+            }
+        }
+        return set + 1 < own ? [ex, set + 1] as Array<Number> : null;
+    }
+
+    // The rest after set `set` of exercise `ex`: between the two exercises of a pair the short one.
+    function restAfter(ex as Number, set as Number) as Number {
+        var own = plan.exercises[ex].restSeconds;
+        var partner = partnerOf(ex);
+        if (partner > ex && !isSkipped(partner) && set < plan.exercises[partner].sets.size()) {
+            return own < SUPERSET_INTRA_REST_S ? own : SUPERSET_INTRA_REST_S;
+        }
+        return own;
+    }
+
+    // The number of confirmed sets of exercise `ex`.
+    hidden function doneCount(ex as Number) as Number {
+        var count = 0;
+        var done = doneSets();
+        for (var i = 0; i < done.size(); i++) {
+            if ((done[i]["e"] as Number) == ex) {
+                count++;
+            }
+        }
+        return count;
     }
 
     // START on the exercise preview.
@@ -266,7 +366,7 @@ class TrainingSession {
     // A set that is confirmed already is corrected; an open set gets other planned values
     // (`forLater`: and the sets after it).
     function editSet(target as Number, reps as Number, loadG as Number, forLater as Boolean) as Boolean {
-        if ((state != STATE_SET && state != STATE_REST) || paused || target < 0 || target >= plan.exercises[exIdx].sets.size()) {
+        if ((state != STATE_SET && state != STATE_REST) || paused || holdRunning() || target < 0 || target >= plan.exercises[exIdx].sets.size()) {
             return false;
         }
         var now = _clock.nowSeconds();
@@ -394,7 +494,7 @@ class TrainingSession {
         record(event);
         applyPlanEvent(event);
         if (state == STATE_SET && setIdx > last - 1) {
-            beginExercise(exIdx + 1);   // the set on screen was the one removed
+            advance();   // the set on screen was the one removed
         } else {
             _journal.saveHead(uuid, _head);
         }
@@ -432,14 +532,35 @@ class TrainingSession {
         }
         var now = _clock.nowSeconds();
         record({ "k" => Journal.EVENT_SKIP, "e" => exIdx, "s" => setIdx, "d" => 0, "a" => now, "b" => now });
-        beginExercise(exIdx + 1);
+        afterSkip();
         return true;
+    }
+
+    // The exercise on screen was skipped: its partner in a superset goes on with the sets still open (in turn
+    // no more, there is nothing to alternate with), else the next exercise.
+    hidden function afterSkip() as Void {
+        var partner = partnerOf(exIdx);
+        if (state == STATE_SET && partner >= 0 && !isSkipped(partner)) {
+            var open = doneCount(partner);
+            if (open < plan.exercises[partner].sets.size()) {
+                place(STATE_SET, partner, open, _clock.nowSeconds(), 0);
+                return;
+            }
+        }
+        beginExercise(blockEnd(exIdx) + 1);
     }
 
     // "End workout": what was done so far is the workout; the rest is not trained.
     function finishEarly() as Boolean {
         if (state == STATE_FINISHED || paused) {
             return false;
+        }
+        if (holdRunning() && holdElapsed() >= 1) {
+            var held = holdElapsed();
+            confirmHold(held > holdTarget() ? holdTarget() : held);   // the seconds held so far count
+            if (state == STATE_FINISHED) {
+                return true;
+            }
         }
         place(STATE_FINISHED, plan.exercises.size(), 0, _clock.nowSeconds(), 0);
         return true;
@@ -469,6 +590,120 @@ class TrainingSession {
         }
         afterSet(now);
         return true;
+    }
+
+    // ---- hold exercises ----
+
+    // True when the set on screen is a hold (the exercise has a hold time).
+    function isHoldSet() as Boolean {
+        return state == STATE_SET && exIdx < plan.exercises.size() && plan.exercises[exIdx].isHold();
+    }
+
+    // The hold target of the set on screen in seconds (its reps carry it, so a changed value counts); 0 if none.
+    function holdTarget() as Number {
+        var planned = currentSet();
+        if (!isHoldSet() || planned == null || (planned as PlannedSet).reps == null) {
+            return 0;
+        }
+        return (planned as PlannedSet).reps as Number;
+    }
+
+    // True while the countdown of a hold runs.
+    function holdRunning() as Boolean {
+        return isHoldSet() && !paused && holdStart() > 0;
+    }
+
+    // Seconds held so far (0 when no hold runs).
+    function holdElapsed() as Number {
+        if (!holdRunning()) {
+            return 0;
+        }
+        var seconds = _clock.nowSeconds() - holdStart();
+        return seconds > 0 ? seconds : 0;
+    }
+
+    // Seconds left of the hold; can be negative when the app was not looking.
+    function holdRemaining() as Number {
+        return holdTarget() - holdElapsed();
+    }
+
+    hidden function holdStart() as Number {
+        var at = _head["hr"];
+        return at instanceof Number ? at as Number : 0;
+    }
+
+    // START on a hold: the countdown begins. This second is t0 of the set (not the second the set appeared).
+    function startHold() as Boolean {
+        if (!isHoldSet() || paused || holdStart() > 0 || holdTarget() < 1 || setNeedsInput()) {
+            return false;
+        }
+        _head["hr"] = _clock.nowSeconds();
+        _journal.saveHead(uuid, _head);
+        return true;
+    }
+
+    // START during the hold: it ends now with the seconds held so far (at least one second, else nothing is saved).
+    function stopHold() as Boolean {
+        if (!holdRunning()) {
+            return false;
+        }
+        var held = holdElapsed();
+        if (held > holdTarget()) {
+            held = holdTarget();
+        }
+        if (held < 1) {
+            _head["hr"] = 0;   // pressed in the same second: it did not start
+            _journal.saveHead(uuid, _head);
+            return true;
+        }
+        confirmHold(held);
+        return true;
+    }
+
+    // START on a hold set: begins the hold, or ends a running one early.
+    function toggleHold() as Boolean {
+        return holdStart() > 0 ? stopHold() : startHold();
+    }
+
+    // The hold is over: the set is confirmed with the seconds held. Written to the journal like any set.
+    hidden function confirmHold(held as Number) as Void {
+        var planned = plan.exercises[exIdx].sets[setIdx];
+        var now = _clock.nowSeconds();
+        var event = {
+            "k" => Journal.EVENT_SET, "e" => exIdx, "s" => setIdx, "r" => held,
+            "d" => planned.side, "a" => holdStart(), "b" => now, "h" => held
+        };
+        if (planned.loadG != null) {
+            event["g"] = planned.loadG;
+        }
+        record(event);
+        if (_recorder != null) {
+            (_recorder as Recorder).lap(0, planned.loadG);   // a hold has no repetitions; before afterSet: it may end the workout
+        }
+        afterSet(now);
+    }
+
+    // ---- the effort of the whole workout ----
+
+    // True at the end of a workout with sets, as long as the question was neither answered nor skipped.
+    function needsEffort() as Boolean {
+        return state == STATE_FINISHED && setsDone() > 0 && !WorkoutEvents.effortAsked(events);
+    }
+
+    // The effort the user gave (0..10), or null.
+    function effort() as Number or Null {
+        return WorkoutEvents.effort(events);
+    }
+
+    // The answer (0..10) or a skip (null) is a journal event of its own, so it survives a crash.
+    function answerEffort(value as Number or Null) as Void {
+        if (state != STATE_FINISHED || WorkoutEvents.effortAsked(events)) {
+            return;
+        }
+        var now = _clock.nowSeconds();
+        var given = value == null || (value as Number) < 0 || (value as Number) > 10 ? RPE_SKIPPED : value as Number;
+        record({ "k" => Journal.EVENT_RPE, "e" => 0, "s" => 0, "r" => given, "d" => 0, "a" => now, "b" => now });
+        _journal.saveHead(uuid, _head);
     }
 
     // Length of the rest on screen in seconds (changes with UP and DOWN); 0 outside a rest.
@@ -517,6 +752,9 @@ class TrainingSession {
         if (_recorder != null) {
             (_recorder as Recorder).tick();
         }
+        if (holdRunning()) {
+            return tickHold();
+        }
         if (state != STATE_REST || paused) {
             return false;
         }
@@ -535,6 +773,18 @@ class TrainingSession {
         return false;
     }
 
+    // The countdown of a hold ran out: the set is confirmed with the full target. True when the state changed.
+    hidden function tickHold() as Boolean {
+        if (holdRemaining() > 0) {
+            return false;
+        }
+        if (holdRemaining() > -LATE_SIGNAL_LIMIT_S) {
+            _signals.restOver();
+        }
+        confirmHold(holdTarget());
+        return true;
+    }
+
     // BACK, "pause training?" yes: the workout stays in the journal and a running rest stands still.
     function pause() as Void {
         if (paused || state == STATE_FINISHED) {
@@ -542,6 +792,9 @@ class TrainingSession {
         }
         if (state == STATE_REST) {
             _head["rm"] = restRemaining();
+        }
+        if (holdStart() > 0) {
+            _head["hr"] = 0;   // a hold does not wait: it starts over, so t0 is never stretched by a pause
         }
         paused = true;
         _head["pz"] = 1;
@@ -554,6 +807,7 @@ class TrainingSession {
         var now = _clock.nowSeconds();
         if (state == STATE_SET) {
             _head["t"] = now;      // the running set starts over
+            _head["hr"] = 0;       // so does a running hold (a crash or a forced exit)
         } else if (state == STATE_REST && (_head["pz"] as Number) == 1) {
             _head["t"] = now - ((_head["rl"] as Number) - (_head["rm"] as Number));
         }
@@ -562,7 +816,7 @@ class TrainingSession {
         if ((state == STATE_SET || state == STATE_REST) && setIdx >= plan.exercises[exIdx].sets.size()) {
             // the set on screen was removed and the head did not move on yet
             _head["n"] = events.size();
-            beginExercise(exIdx + 1);
+            advance();
             return;
         }
         // A set that was confirmed just before a crash has an event the head does not
@@ -576,7 +830,7 @@ class TrainingSession {
                 return;
             }
             if ((last["k"] as Number) == Journal.EVENT_SKIP && (state == STATE_PREVIEW || state == STATE_SET) && (last["e"] as Number) == exIdx) {
-                beginExercise(exIdx + 1);   // the skip was written, the head not yet
+                afterSkip();   // the skip was written, the head not yet
                 return;
             }
             if ((last["k"] as Number) == Journal.EVENT_SET && state == STATE_SET && (last["e"] as Number) == exIdx && (last["s"] as Number) == setIdx) {
@@ -623,29 +877,30 @@ class TrainingSession {
     }
 
     hidden function afterSet(endedAt as Number) as Void {
-        var ex = plan.exercises[exIdx];
-        var more = setIdx + 1 < ex.sets.size() || nextExerciseIndex() >= 0;
+        var more = nextSetPosition(exIdx, setIdx) != null || nextExerciseIndex() >= 0;
         if (!more) {
             place(STATE_FINISHED, plan.exercises.size(), 0, endedAt, 0);
             return;
         }
-        if (ex.restSeconds <= 0) {
+        var rest = restAfter(exIdx, setIdx);
+        if (rest <= 0) {
             advance();
             return;
         }
-        place(STATE_REST, exIdx, setIdx, endedAt, ex.restSeconds);
+        place(STATE_REST, exIdx, setIdx, endedAt, rest);
     }
 
     hidden function advanceFromRest() as Void {
         advance();
     }
 
-    // After the set or the rest on screen: the next set, or the next exercise.
+    // After the set or the rest on screen: the next set (of the partner in a superset), or the next exercise.
     hidden function advance() as Void {
-        if (setIdx + 1 < plan.exercises[exIdx].sets.size()) {
-            place(STATE_SET, exIdx, setIdx + 1, _clock.nowSeconds(), 0);
+        var next = nextSetPosition(exIdx, setIdx);
+        if (next != null) {
+            place(STATE_SET, (next as Array<Number>)[0], (next as Array<Number>)[1], _clock.nowSeconds(), 0);
         } else {
-            beginExercise(exIdx + 1);
+            beginExercise(blockEnd(exIdx) + 1);
         }
     }
 
@@ -707,6 +962,7 @@ class TrainingSession {
         _head["rl"] = restLength;
         _head["pz"] = 0;
         _head["rm"] = 0;
+        _head["hr"] = 0;
         paused = false;
         _journal.saveHead(uuid, _head);
         syncRecorder();

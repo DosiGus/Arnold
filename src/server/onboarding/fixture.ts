@@ -36,6 +36,7 @@ import {
   type OnboardingStateRepository,
 } from "./repository.js";
 import { OnboardingService } from "./service.js";
+import { createPlannerProfileSource } from "./planner-source.js";
 
 export type OnboardingFixtureRuntime = PlanFixtureRuntime & {
   onboarding: OnboardingService;
@@ -65,10 +66,20 @@ export function createFixtureOnboarding(
     planner,
   });
   const repository = options.repository ?? new InMemoryOnboardingRepository();
+  const access = options.access ?? new FixtureOnboardingAccessControl();
+  // W3-06: the plan service gets the planner profile from the setup side.
+  planning.plans.usePlannerProfileSource(
+    createPlannerProfileSource({
+      repository,
+      access,
+      read: () => planning.store.read(),
+      clock: options.clock,
+    }),
+  );
   const onboarding = new OnboardingService({
     planner,
     repository,
-    access: options.access ?? new FixtureOnboardingAccessControl(),
+    access,
     plans: planning.plans,
     read: () => planning.store.read(),
     trackerId: dataset.config.tracker_id,

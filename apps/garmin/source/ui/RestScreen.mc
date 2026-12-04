@@ -21,8 +21,12 @@ module RestScreen {
             f.heroColor = warn ? SetScreen.WARN : Graphics.COLOR_WHITE;
             f.sub = lastSet(session);
         }
-        if (session.nextIsSameExercise()) {
+        var following = session.nextPosition();
+        if (following != null && (following as Array<Number>)[0] == session.exIdx) {
             f.bottom = Lang.format(TrainingText.text(Rez.Strings.UhrThenSet), [session.setIdx + 2]);
+        } else if (following != null) {
+            // the other exercise of a superset: its name, as at the change of exercise
+            f.bottom = Lang.format(TrainingText.text(Rez.Strings.UhrThenExercise), [SetScreen.ellipsize(session.plan.exercises[(following as Array<Number>)[0]].name, NEXT_NAME_CHARS)]);
         } else {
             var next = session.nextExerciseIndex();
             if (next >= 0) {
@@ -50,9 +54,13 @@ module RestScreen {
         }
         var reps = (done as Dictionary)["r"] as Number;
         var load = (done as Dictionary)["g"];
+        // A hold: the seconds held, with their unit (the number alone read as repetitions).
+        var held = (done as Dictionary)["h"] instanceof Number;
+        var unit = TrainingText.text(held ? Rez.Strings.TrHoldUnit : Rez.Strings.TrRepsUnit);
         if (load instanceof Number) {
-            return Lang.format(TrainingText.text(Rez.Strings.UhrLast), [TrainingText.kg(load as Number, TrainingText.separator()), reps]);
+            var text = Lang.format(TrainingText.text(Rez.Strings.UhrLast), [TrainingText.kg(load as Number, TrainingText.separator()), reps]);
+            return held ? text + " " + unit : text;
         }
-        return reps.toString() + " " + TrainingText.text(Rez.Strings.TrRepsUnit);
+        return reps.toString() + " " + unit;
     }
 }

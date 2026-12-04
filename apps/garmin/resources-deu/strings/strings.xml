@@ -72,6 +72,8 @@
     <string id="TrRepsOnly">$1$ x</string>
     <string id="TrKgAndReps">kg x $1$</string>
     <string id="TrRepsUnit">Wdh.</string>
+    <string id="TrHoldUnit">Sek.</string>
+    <string id="TrHold">Halten</string>
     <string id="TrHeartRate">$1$ bpm</string>
     <string id="TrRest">Pause</string>
     <string id="TrNextSet">Danach: Satz $1$ von $2$</string>
@@ -321,4 +323,13 @@
     <string id="CardNextHint">RUNTER: nächstes Mal</string>
     <string id="CardDoneHint">START: fertig</string>
     <string id="CardWaiting">Wartet aufs Handy</string>
+    <string id="CardCardio">Cardio</string>
+    <string id="HomeCardioRow">Cardio: $1$</string>
+    <string id="CardioBike">Rad</string>
+    <string id="CardioCross">Crosstrainer</string>
+    <string id="CardioRowing">Rudern</string>
+    <string id="CardioWalking">Gehen</string>
+    <string id="CardioEasy">locker</string>
+    <string id="CardioModerate">mittel</string>
+    <string id="CardioHard">hart</string>
 </strings>

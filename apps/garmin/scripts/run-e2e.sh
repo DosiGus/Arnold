@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # End-to-end check of the run upload (RUN-018) and the mobility upload (MOB-010): the simulator builds the requests of
-# three runs (base, intervals, treadmill) and of two mobility routines (finished, ended early) in unit tests and prints
-# them; the mock server takes them with the schema of the real server (201, then 200 for the repeat).
+# three runs (base, intervals, treadmill), of two mobility routines (finished, ended early) and of two strength workouts
+# (as before the held seconds and the effort; new, with a hold and srpe) in unit tests and prints them; the mock server
+# takes them with the schema of the real server (201 resp. 200, then 200 for the repeat).
 # Usage: run-e2e.sh [device]   (default fr255)
 set -euo pipefail
 source "$(dirname "$0")/env.sh"
@@ -19,7 +20,8 @@ prg="$BIN_DIR/test-$device.prg"
 compile "$device" "$prg" -t
 for attempt in 1 2 3; do
   "$MONKEYDO" "$prg" "$device" -t >"$log" 2>&1 || true
-  grep -q 'RUNPAYLOAD laufband-ohne-hr' "$log" && grep -q 'MOBPAYLOAD einheit-frueh-beendet' "$log" && break
+  grep -q 'RUNPAYLOAD laufband-ohne-hr' "$log" && grep -q 'MOBPAYLOAD einheit-frueh-beendet' "$log" \
+    && grep -q 'WORKPAYLOAD kraft-neu' "$log" && break
   sleep 3
 done
 cd "$repo"

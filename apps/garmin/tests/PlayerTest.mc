@@ -749,3 +749,397 @@ function signalsReadTheSwitchesAndDefaultToOn(logger as Logger) as Boolean {
     new Signals(null).warn();
     return true;
 }
+
+// ---- hold exercises and the effort of the workout (W5-04) ----
+
+// A day with a hold: A Plank (hs 30, two sets, rest 60 s, weight 0) and B Bankdrücken (one set 8 x 60 kg, rest 0).
+// withHs false is the same day as an older server sends it: the seconds are the repetitions, no "hs".
+(:test)
+class HoldRig {
+    var store as MemoryStore;
+    var journal as Journal;
+    var clock as FakeClock;
+    var signals as RecordingSignals;
+    var session as TrainingSession;
+
+    function initialize(withHs as Boolean) {
+        store = new MemoryStore();
+        journal = new Journal(store);
+        clock = new FakeClock();
+        signals = new RecordingSignals();
+        session = TrainingSession.start(HoldRig.day(withHs), journal, clock, signals);
+        session.attachRecorder(new Recorder("u_hold", new FakeBackend()));
+    }
+
+    static function day(withHs as Boolean) as Dictionary {
+        var cat = [
+            { "id" => "ex_plank", "n" => "Unterarmstütz", "g" => 1000, "l" => { "b" => "total" }, "s" => [[2, 30, 0]] },
+            { "id" => "ex_a", "n" => "Bankdrücken", "g" => 2500, "l" => { "b" => "total" }, "s" => [[1, 8, 60000]] }
+        ] as Array;
+        var plank = { "id" => "it_plank", "c" => 0, "r" => 60, "rr" => null };
+        if (withHs) {
+            plank["hs"] = 30;
+        }
+        var items = [plank, { "id" => "it_a", "c" => 1, "r" => 0, "rr" => null }] as Array;
+        return { "api_version" => 1, "min_app_version" => "1.0.0", "p" => "plv_1", "id" => "d1", "n" => "Rumpf", "cat" => cat, "items" => items };
+    }
+
+    function go(seconds as Number) as Void {
+        for (var i = 0; i < seconds; i++) {
+            clock.now++;
+            session.tick();
+        }
+    }
+
+    function restart() as TrainingSession or Null {
+        return TrainingSession.resume(journal, clock, signals);
+    }
+
+    // Both exercises to the end: the hold twice (kept until the countdown ends), then the bench press.
+    function finish() as Void {
+        session.confirmPreview();
+        for (var s = 0; s < 2; s++) {
+            session.startHold();
+            go(30);
+            session.endRest();
+        }
+        session.confirmPreview();
+        session.confirmSet();
+    }
+}
+
+(:test)
+function aHoldCountsDownAndEndsWithTheSecondsHeld(logger as Logger) as Boolean {
+    var rig = new HoldRig(true);
+    var s = rig.session;
+    Test.assert(s.exercise().isHold());
+    Expect.equal(s.exercise().holdSeconds, 30);
+    s.confirmPreview();
+    Test.assert(s.isHoldSet());
+    Expect.equal(s.holdTarget(), 30);
+    Test.assert(!s.holdRunning());
+    rig.go(7);                                   // the set is on screen, the user is not holding yet
+    var startedAt = rig.clock.now;
+    Test.assert(s.startHold());
+    Test.assert(s.holdRunning());
+    Expect.equal(s.holdRemaining(), 30);
+    rig.go(10);
+    Expect.equal(s.holdRemaining(), 20);
+    Test.assert(s.holdRunning());
+    Expect.equal(s.setsDone(), 0);
+    rig.go(20);                                  // the countdown ends by itself and confirms the set
+    Expect.equal(s.setsDone(), 1);
+    Expect.equal(rig.signals.ends, 1);
+    Expect.equal(s.state, TrainingSession.STATE_REST);
+    var set = s.doneSets()[0];
+    Expect.field(set, "h", 30);
+    Expect.field(set, "a", startedAt);           // t0 is START, not the second the set appeared
+    Expect.field(set, "b", startedAt + 30);
+    Expect.field(set, "d", PlannedSet.SIDE_BOTH);   // "d" of an event stays the side: the held seconds are "h"
+    return true;
+}
+
+(:test)
+function theUploadSendsTheHeldSecondsAsDAndNoRepetitions(logger as Logger) as Boolean {
+    var rig = new HoldRig(true);
+    rig.finish();
+    Test.assert(rig.session.isFinished());
+    var body = WorkoutUpload.build(rig.session, rig.clock.now);
+    var exercises = body["exercises"] as Array;
+    var plank = (exercises[0] as Dictionary)["sets"] as Array;
+    Expect.equal(plank.size(), 2);
+    Expect.field(plank[0] as Dictionary, "d", 30);
+    Expect.field(plank[0] as Dictionary, "reps", 0);
+    Test.assert((plank[0] as Dictionary)["t1"] as Number - (plank[0] as Dictionary)["t0"] as Number == 30);
+    var bench = ((exercises[1] as Dictionary)["sets"] as Array)[0] as Dictionary;
+    Test.assert(!bench.hasKey("d"));            // a normal set has no "d"
+    Expect.field(bench, "reps", 8);
+    Test.assert(!body.hasKey("srpe"));
+    return true;
+}
+
+(:test)
+function stoppingAHoldEarlySavesTheSecondsHeld(logger as Logger) as Boolean {
+    var rig = new HoldRig(true);
+    var s = rig.session;
+    s.confirmPreview();
+    s.startHold();
+    rig.go(12);
+    Test.assert(s.stopHold());                   // START during the hold
+    Expect.equal(s.setsDone(), 1);
+    Expect.field(s.doneSets()[0], "h", 12);
+    Expect.equal(rig.signals.ends, 0);           // no end signal: the user ended it
+    // ending the whole workout during the second hold keeps the seconds held so far
+    s.endRest();
+    s.startHold();
+    rig.go(5);
+    Test.assert(s.finishEarly());
+    Test.assert(s.isFinished());
+    Expect.equal(s.setsDone(), 2);
+    Expect.field(s.doneSets()[1], "h", 5);
+    Expect.equal(s.doneSets()[1]["a"] as Number + 5, s.doneSets()[1]["b"] as Number);
+    return true;
+}
+
+(:test)
+function aHoldPressedAndStoppedInTheSameSecondSavesNothing(logger as Logger) as Boolean {
+    var rig = new HoldRig(true);
+    rig.session.confirmPreview();
+    rig.session.startHold();
+    Test.assert(rig.session.stopHold());
+    Expect.equal(rig.session.setsDone(), 0);
+    Test.assert(!rig.session.holdRunning());
+    return true;
+}
+
+(:test)
+function pausingDoesNotStretchT0OfAHold(logger as Logger) as Boolean {
+    var rig = new HoldRig(true);
+    var s = rig.session;
+    s.confirmPreview();
+    s.startHold();
+    rig.go(10);
+    s.pause();
+    Test.assert(!s.holdRunning());               // the hold did not wait: it starts over
+    rig.go(600);                                 // ten minutes away
+    s.continueWorkout();
+    Test.assert(!s.holdRunning());
+    Expect.equal(s.holdElapsed(), 0);
+    var again = rig.clock.now;
+    s.startHold();
+    rig.go(30);
+    Expect.field(s.doneSets()[0], "a", again);   // t0 is the second of the new START
+    Expect.field(s.doneSets()[0], "h", 30);
+    return true;
+}
+
+(:test)
+function aRunningHoldStartsOverAfterACrashAndCountedSetsStay(logger as Logger) as Boolean {
+    var rig = new HoldRig(true);
+    var s = rig.session;
+    s.confirmPreview();
+    s.startHold();
+    rig.go(30);                                  // set 1 is held
+    s.endRest();
+    s.startHold();
+    rig.go(8);                                   // the app dies in the middle of the second hold
+    var back = rig.restart();
+    Test.assert(back != null);
+    var again = back as TrainingSession;
+    Expect.equal(again.state, TrainingSession.STATE_SET);
+    Expect.equal(again.setIdx, 1);
+    Test.assert(!again.holdRunning());
+    Expect.equal(again.setsDone(), 1);
+    Expect.field(again.doneSets()[0], "h", 30);  // the held seconds are in the journal
+    return true;
+}
+
+(:test)
+function anOlderPlanWithoutHsRunsAsBefore(logger as Logger) as Boolean {
+    var rig = new HoldRig(false);
+    var s = rig.session;
+    Test.assert(!s.exercise().isHold());
+    Test.assert(s.exercise().holdSeconds == null);
+    Expect.equal(s.exercise().sets[0].reps, 30);   // the seconds are the repetitions
+    s.confirmPreview();
+    Test.assert(!s.isHoldSet());
+    Test.assert(!s.startHold());                 // nothing counts down
+    Test.assert(s.confirmSet());                 // START confirms as always
+    var set = s.doneSets()[0];
+    Test.assert(!set.hasKey("h"));
+    Expect.field(set, "r", 30);
+    s.endRest();
+    s.confirmSet();
+    s.endRest();
+    s.confirmPreview();
+    s.confirmSet();
+    var body = WorkoutUpload.build(s, rig.clock.now);
+    var sets = ((body["exercises"] as Array)[0] as Dictionary)["sets"] as Array;
+    Test.assert(!(sets[0] as Dictionary).hasKey("d"));
+    Expect.field(sets[0] as Dictionary, "reps", 30);
+    Test.assert(!body.hasKey("srpe"));
+    return true;
+}
+
+(:test)
+function theEffortIsAskedOnceAndIsOptional(logger as Logger) as Boolean {
+    var rig = new HoldRig(true);
+    rig.finish();
+    var s = rig.session;
+    Test.assert(s.needsEffort());
+    Test.assert(s.effort() == null);
+    s.answerEffort(7);
+    Test.assert(!s.needsEffort());
+    Expect.equal(s.effort(), 7);
+    s.answerEffort(2);                           // answered once: a second answer is ignored
+    Expect.equal(s.effort(), 7);
+    var body = WorkoutUpload.build(s, rig.clock.now);
+    Expect.field(body, "srpe", 7);
+    // 0 is an answer too
+    var zero = new HoldRig(true);
+    zero.finish();
+    zero.session.answerEffort(0);
+    Expect.field(WorkoutUpload.build(zero.session, zero.clock.now), "srpe", 0);
+    // skipped: asked, but nothing is sent
+    var skipped = new HoldRig(true);
+    skipped.finish();
+    skipped.session.answerEffort(null);
+    Test.assert(!skipped.session.needsEffort());
+    Test.assert(skipped.session.effort() == null);
+    Test.assert(!WorkoutUpload.build(skipped.session, skipped.clock.now).hasKey("srpe"));
+    // an answer outside 0..10 counts as skipped
+    var wild = new HoldRig(true);
+    wild.finish();
+    wild.session.answerEffort(11);
+    Test.assert(wild.session.effort() == null);
+    return true;
+}
+
+(:test)
+function noEffortIsAskedForAWorkoutWithoutSets(logger as Logger) as Boolean {
+    var rig = new HoldRig(true);
+    rig.session.finishEarly();
+    Test.assert(rig.session.isFinished());
+    Test.assert(!rig.session.needsEffort());
+    return true;
+}
+
+(:test)
+function theEffortAndTheHeldSecondsSurviveACrashAtTheSummary(logger as Logger) as Boolean {
+    var rig = new HoldRig(true);
+    rig.finish();
+    rig.session.answerEffort(8);
+    var back = rig.restart();
+    Test.assert(back != null);
+    var again = back as TrainingSession;
+    Test.assert(again.isFinished());
+    Expect.equal(again.effort(), 8);
+    Test.assert(!again.needsEffort());
+    var body = WorkoutUpload.build(again, rig.clock.now);
+    Expect.field(body, "srpe", 8);
+    var plank = ((body["exercises"] as Array)[0] as Dictionary)["sets"] as Array;
+    Expect.field(plank[1] as Dictionary, "d", 30);
+    return true;
+}
+
+(:test)
+function aCorrectedHoldSendsTheCorrectedSeconds(logger as Logger) as Boolean {
+    var rig = new HoldRig(true);
+    var s = rig.session;
+    s.confirmPreview();
+    s.startHold();
+    rig.go(30);
+    Test.assert(s.editSet(0, 25, 0, false));     // the set list: 25 s instead of 30 (reps and seconds are one number)
+    Expect.field(s.doneSets()[0], "h", 25);
+    s.endRest();
+    s.startHold();
+    rig.go(30);
+    s.confirmPreview();
+    s.confirmSet();
+    var plank = ((WorkoutUpload.build(s, rig.clock.now)["exercises"] as Array)[0] as Dictionary)["sets"] as Array;
+    Expect.field(plank[0] as Dictionary, "d", 25);
+    return true;
+}
+
+// A journal of an unfinished workout as the version before W5-04 wrote it (no "h", no "hr", checksum of nine keys):
+// the new app reads it, continues it and uploads it as before.
+(:test)
+function aJournalOfAnOlderVersionIsReadAndContinued(logger as Logger) as Boolean {
+    var store = new MemoryStore();
+    var journal = new Journal(store);
+    var clock = new FakeClock();
+    var day = PlayerRig.dayBody(false);
+    var uuid = Uuid.v4();
+    var now = clock.now;
+    var head = { "v" => 1, "d" => "d1", "p" => "plv_1", "nm" => "Oberkörper A", "a" => now, "o" => 0, "n" => 2,
+                 "st" => TrainingSession.STATE_REST, "ex" => 0, "s" => 0, "t" => now + 60, "rl" => 120, "pz" => 0, "rm" => 0 };
+    journal.begin(uuid, head, day);
+    var keys = ["k", "e", "s", "r", "g", "d", "a", "b", "n"];
+    var writes = [
+        { "k" => Journal.EVENT_SET, "e" => 0, "s" => 0, "r" => 8, "g" => 60000, "d" => 0, "a" => now, "b" => now + 60 },
+        { "k" => Journal.EVENT_ADJUST, "e" => 0, "s" => 1, "r" => 9, "g" => 60000, "d" => 0, "a" => now + 61, "b" => now + 61 }
+    ];
+    for (var n = 0; n < writes.size(); n++) {
+        var event = writes[n];
+        event["n"] = n;
+        var acc = 7;                             // the checksum of the old version, written out here on purpose
+        for (var i = 0; i < keys.size(); i++) {
+            var value = event[keys[i]];
+            var v = value instanceof Number ? (value as Number) : -1;
+            acc = (acc * 31 + (v % 65521) + 65521 + i) % 65521;
+        }
+        event["c"] = acc;
+        store.setValue(StoreKeys.sessionEvent(uuid, n), event as Application.Storage.ValueType);
+    }
+    var back = TrainingSession.resume(journal, clock, new RecordingSignals());
+    Test.assert(back != null);
+    var s = back as TrainingSession;
+    Expect.equal(s.events.size(), 2);
+    Expect.equal(s.setsDone(), 1);
+    Expect.equal(s.exercise().sets[1].reps, 9);  // the adjust event was replayed
+    Test.assert(!s.holdRunning());
+    s.endRest();                                 // the rest after set 1 of A, which the old journal had confirmed
+    s.confirmSet();                              // set 2 (planned 9 reps by the adjust event)
+    s.endRest();
+    s.confirmSet();                              // set 3
+    s.endRest();
+    s.confirmPreview();                          // B
+    s.confirmSet();
+    s.endRest();
+    s.confirmSet();
+    s.endRest();                                 // C has no sets, D follows
+    s.confirmPreview();
+    s.confirmSet();
+    Test.assert(s.isFinished());
+    var body = WorkoutUpload.build(s, clock.now);
+    var sets = ((body["exercises"] as Array)[0] as Dictionary)["sets"] as Array;
+    Test.assert(!(sets[0] as Dictionary).hasKey("d"));
+    Expect.field(sets[0] as Dictionary, "reps", 8);
+    Test.assert(!body.hasKey("srpe"));
+    return true;
+}
+
+(:test)
+function theChecksumOfAnEventWithHeldSecondsDiffersFromOneWithout(logger as Logger) as Boolean {
+    var journal = new Journal(new MemoryStore());
+    var plain = { "k" => 1, "e" => 0, "s" => 0, "r" => 30, "g" => 0, "d" => 0, "a" => 5, "b" => 35, "n" => 0 };
+    var held = { "k" => 1, "e" => 0, "s" => 0, "r" => 30, "g" => 0, "d" => 0, "a" => 5, "b" => 35, "n" => 0, "h" => 30 };
+    Test.assert(journal.checksum(plain) != journal.checksum(held));
+    return true;
+}
+
+(:test)
+function theSetScreenShowsTheHoldTargetAndThenTheCountdown(logger as Logger) as Boolean {
+    var rig = new HoldRig(true);
+    var s = rig.session;
+    s.confirmPreview();
+    var waiting = SetScreen.face(s, null, 0);
+    Expect.equal(waiting.right, "30");
+    Expect.equal(waiting.rightUnit, WatchUi.loadResource(Rez.Strings.TrHoldUnit) as String);
+    Test.assert(waiting.startMark);
+    Test.assert(waiting.hero == null);
+    s.startHold();
+    rig.go(12);
+    var running = SetScreen.face(s, null, 0);
+    Expect.equal(running.hero, "0:18");
+    Expect.equal(running.sub, WatchUi.loadResource(Rez.Strings.TrHold) as String);
+    Test.assert(running.ring == InstrumentFace.RING_TIME);
+    Test.assert(!running.startMark);
+    rig.go(14);
+    Expect.equal(SetScreen.face(s, null, 0).hero, "0:04");   // the last seconds turn orange
+    Expect.equal(SetScreen.face(s, null, 0).heroColor, SetScreen.WARN);
+    return true;
+}
+
+// The two strength uploads for the end-to-end check against the schema of the real server (scripts/run-e2e.sh prints
+// them, the mock server takes them): as an older watch app built them (no d, no srpe) and the new one (a hold and srpe).
+(:test)
+function theStrengthUploadsAreWrittenOutForTheServerSchema(logger as Logger) as Boolean {
+    var old = PlayerRig.saved();
+    logger.debug("WORKPAYLOAD kraft-alt " + RunJson.write(WorkoutUpload.build(old.session, old.clock.nowSeconds())));
+    var fresh = new HoldRig(true);
+    fresh.finish();
+    fresh.session.answerEffort(6);
+    logger.debug("WORKPAYLOAD kraft-neu " + RunJson.write(WorkoutUpload.build(fresh.session, fresh.clock.now)));
+    return true;
+}

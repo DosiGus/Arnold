@@ -61,6 +61,11 @@ class PlanCache {
         if (body["v"] instanceof String) {
             kept["v"] = body["v"];
         }
+        // ARN-WP W5-07: the own cardio sessions (optional, display only). A broken field never spoils the directory.
+        var cardio = PlanCache.cleanCardio(body["cardio"] as Object or Null);
+        if (cardio.size() > 0) {
+            kept["cardio"] = cardio;
+        }
         var old = directory();
         if (old != null) {
             var oldDays = (old as Dictionary)["days"] as Array;
@@ -84,6 +89,40 @@ class PlanCache {
         }
         var v = (dir as Dictionary)["v"];
         return v instanceof String ? v as String : null;
+    }
+
+    // The own cardio sessions of the stored directory: wd (ISO weekday, may be absent), m, int, mod.
+    // Empty without the field (older plan, older server).
+    function cardio() as Array<Dictionary> {
+        var dir = directory();
+        return dir == null ? [] as Array<Dictionary> : PlanCache.cleanCardio((dir as Dictionary)["cardio"] as Object or Null);
+    }
+
+    // Keeps the well-formed entries of the optional `cardio` field (at most 7), drops the rest.
+    static function cleanCardio(value as Object or Null) as Array<Dictionary> {
+        var out = [] as Array<Dictionary>;
+        if (!(value instanceof Array)) {
+            return out;
+        }
+        var all = value as Array;
+        for (var i = 0; i < all.size() && out.size() < 7; i++) {
+            if (!(all[i] instanceof Dictionary)) {
+                continue;
+            }
+            var entry = all[i] as Dictionary;
+            var wd = entry["wd"];
+            var minutes = entry["m"];
+            if (!(minutes instanceof Number) || (minutes as Number) < 1 || !(entry["int"] instanceof String) || !(entry["mod"] instanceof String)
+                || !(wd == null || (wd instanceof Number && (wd as Number) >= 1 && (wd as Number) <= 7))) {
+                continue;
+            }
+            var kept = { "m" => minutes, "int" => entry["int"], "mod" => entry["mod"] };
+            if (wd != null) {
+                kept["wd"] = wd;
+            }
+            out.add(kept);
+        }
+        return out;
     }
 
     // How current the stored copy of a day (an entry of the directory) is.

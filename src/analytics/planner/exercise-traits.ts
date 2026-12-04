@@ -1,0 +1,152 @@
+/**
+ * Planner traits of an exercise (ARN-WP, W1-06; Handbuch 4.2, 4.10 Nr. 6, 6.1).
+ * Catalog exercises: the table row first (explicit, never derived from family_key).
+ * Own exercises (no row): derived per E3 2.2 (new vocabulary), AB-01/L-01 and AB-09,
+ * `derived: true`. Pure, no I/O.
+ */
+import { LEG_MUSCLES } from "./constants.js";
+import {
+  EXERCISE_TRAIT_ROWS,
+  type ExerciseTraitRow,
+} from "./exercise-traits-data.js";
+import type { ExerciseTraits, Pattern, PlannerExercise } from "./types.js";
+
+const TABLE: ReadonlyMap<string, ExerciseTraitRow> = new Map(
+  EXERCISE_TRAIT_ROWS.map((row) => [row.exercise_id, row]),
+);
+
+/** Number of catalog exercises with a table row (I-23: must equal the catalog). */
+export const TRAIT_TABLE_SIZE = TABLE.size;
+
+/** Table row of a catalog exercise, or undefined for an own exercise. */
+export const traitRowOf = (exerciseId: string): ExerciseTraitRow | undefined =>
+  TABLE.get(exerciseId);
+
+/** Patterns that may never be `main` (AB-09). */
+const NOT_MAIN: ReadonlySet<Pattern> = new Set<Pattern>([
+  "carry",
+  "core",
+  "calves",
+  "plyo",
+  "power",
+  "isolation_upper",
+  "isolation_lower",
+]);
+
+const isLegMuscle = (muscle: string): boolean =>
+  (LEG_MUSCLES as readonly string[]).includes(muscle);
+
+/** Muscles of a group that make an isolation exercise a leg isolation (E3 6.2). */
+const LOWER_ISOLATION_MUSCLES: ReadonlySet<string> = new Set([
+  "adductors",
+  "abductors",
+  "tibialis",
+  "hip_flexors",
+]);
+
+/** Arm muscles for `isolation_group` (Handbuch 4.2). */
+const ARM_MUSCLES: ReadonlySet<string> = new Set([
+  "biceps",
+  "triceps",
+  "forearms",
+]);
+
+/** Group of an upper-body isolation exercise (shoulder, arms, otherwise chest/back). */
+export function isolationGroupOf(
+  exerciseId: string,
+  primaryMuscles: readonly string[],
+): "shoulder" | "arms" | "chest_back" {
+  if (primaryMuscles.includes("shoulders") && exerciseId !== "scapular-push-up")
+    return "shoulder";
+  if (primaryMuscles.some((muscle) => ARM_MUSCLES.has(muscle))) return "arms";
+  return "chest_back";
+}
+
+/** Pattern of an own exercise (E3 2.2, first matching row wins; `other` becomes isolation). */
+function derivePattern(exercise: PlannerExercise): Pattern {
+  const { kind, family_key: family, muscle_group: group } = exercise;
+  const primary = exercise.primary_muscles;
+  const compound = exercise.mechanic === "compound";
+  if (kind === "power") return "power";
+  if (kind === "plyometric") return "plyo";
+  if (family === "carry") return "carry";
+  if (family === "squat" || family === "lunge") return "squat";
+  if (family === "press" && group === "legs") return "squat";
+  if (family === "hinge") {
+    if (
+      compound &&
+      (primary.includes("hamstrings") || primary.includes("lower_back"))
+    )
+      return "hinge";
+    return "hip_extension";
+  }
+  if (family === "press" && (group === "chest" || group === "arms"))
+    return "push_horizontal";
+  if (family === "press" && group === "shoulders") return "push_vertical";
+  if (family === "pull" && group === "back" && compound) return "pull_vertical";
+  if (family === "row" && group === "back") return "pull_horizontal";
+  if (family === "curl" && group === "legs") return "knee_flexion";
+  if (family === "extension" && group === "legs") return "knee_extension";
+  if (primary.includes("calves")) return "calves";
+  if (group === "core" && kind === "strength") return "core";
+  return primary.length > 0 &&
+    primary.every((muscle) => LOWER_ISOLATION_MUSCLES.has(muscle))
+    ? "isolation_lower"
+    : "isolation_upper";
+}
+
+/**
+ * Leg damage of an own exercise (L-01, AB-01): `high` with a leg muscle in
+ * `primary_muscles`, with `kind` other than strength, or without any muscle
+ * information (unknown is not 0); otherwise `none`.
+ */
+function deriveLegDamage(exercise: PlannerExercise): "none" | "high" {
+  if (exercise.primary_muscles.length === 0) return "high";
+  if (exercise.kind !== null && exercise.kind !== "strength") return "high";
+  return exercise.primary_muscles.some(isLegMuscle) ? "high" : "none";
+}
+
+/**
+ * Traits of an exercise. A catalog exercise gets its table row; an own
+ * exercise is derived and marked `derived: true`.
+ */
+export function traitsOf(exercise: PlannerExercise): ExerciseTraits {
+  const row = TABLE.get(exercise.exercise_id);
+  const compound = exercise.mechanic === "compound";
+  const mode = exercise.default_execution_mode;
+  const unilateral = mode === "unilateral" || mode === "alternating";
+  const longSetup = exercise.needs.includes("barbell");
+  if (row) {
+    return {
+      ...row,
+      measure: row.hold_s === null ? "reps" : "seconds",
+      compound,
+      unilateral,
+      long_setup: longSetup,
+      derived: false,
+    };
+  }
+  const pattern = derivePattern(exercise);
+  return {
+    exercise_id: exercise.exercise_id,
+    pattern,
+    leg_damage: deriveLegDamage(exercise),
+    area_load: {},
+    core_type: null,
+    runner_slot_types: [],
+    measure: "reps",
+    hold_s: null,
+    plyo: null,
+    delt_head: null,
+    push_angle: pattern === "push_vertical" ? "vertical" : null,
+    isolation_group:
+      pattern === "isolation_upper"
+        ? isolationGroupOf(exercise.exercise_id, exercise.primary_muscles)
+        : null,
+    main_ok: compound && exercise.kind === "strength" && !NOT_MAIN.has(pattern),
+    compound,
+    unilateral,
+    long_setup: longSetup,
+    derived: true,
+  };
+}

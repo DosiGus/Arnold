@@ -50,7 +50,9 @@ class HomeDelegate extends PairingDelegate {
     // A free run opens the pre-start screen at once; a planned run from its stored
     // prescription (without it the runs are loaded again).
     hidden function startRun(stop as HomeStop) as Void {
-        if (stop.kind == HomeStop.STOP_MOBILITY || stop.kind == HomeStop.STOP_MOBILITY_PICK) {
+        if (stop.kind == HomeStop.STOP_CARDIO) {
+            return;   // W5-07: a note card; nothing is recorded here (Garmin activity or the phone log)
+        } else if (stop.kind == HomeStop.STOP_MOBILITY || stop.kind == HomeStop.STOP_MOBILITY_PICK) {
             startMobility(stop);
         } else if (stop.kind == HomeStop.STOP_RUN_RESUME) {
             _run.opener().resume();

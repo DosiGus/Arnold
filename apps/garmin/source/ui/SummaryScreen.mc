@@ -1,5 +1,6 @@
 import Toybox.Graphics;
 import Toybox.Lang;
+import Toybox.WatchUi;
 
 // The end of a workout (PRD 4.4): the summary with START to save; then the status
 // of the sending; then the server's answer (new records and the suggestion for next time).
@@ -161,5 +162,102 @@ module SummaryScreen {
 
     function phoneMissing(sender as OutboxSender or Null) as Boolean {
         return sender != null && (sender as OutboxSender).isPhoneMissing();
+    }
+}
+
+// The question after the workout (W5-04, optional): how hard was the whole workout, 0 to 10. UP and DOWN change the
+// value, START takes it, BACK skips. TrainingView asks it once the workout is finished, before the summary with
+// START: save. The answer is a journal event (TrainingSession.answerEffort), so it is there after a crash; the
+// upload of the workout carries it as "srpe".
+class EffortFlow {
+    const MIN as Number = 0;
+    const MAX as Number = 10;
+    const START_VALUE as Number = 5;   // the question starts in the middle: nothing is suggested from the plan
+
+    var value as Number;
+
+    function initialize() {
+        value = START_VALUE;
+    }
+
+    function up() as Void {
+        value = value < MAX ? value + 1 : MAX;
+    }
+
+    function down() as Void {
+        value = value > MIN ? value - 1 : MIN;
+    }
+}
+
+module EffortScreen {
+    function lines(dc as Dc, session as TrainingSession, flow as EffortFlow) as Array<PairingLine> {
+        var out = [] as Array<PairingLine>;
+        out.add(new PairingLine(TrainingText.shortName(session.plan.dayName, 20), Graphics.FONT_XTINY, Instrument.LABEL));
+        out.add(new PairingLine(TrainingText.text(Rez.Strings.RunEffortTitle), Graphics.FONT_TINY, Graphics.COLOR_WHITE));
+        out.add(PairingLayout.numberLine(dc, flow.value.toString(), Graphics.COLOR_WHITE));
+        out.add(new PairingLine(RunEffort.word(flow.value), Graphics.FONT_MEDIUM, Graphics.COLOR_WHITE));
+        out.add(new PairingLine(Lang.format(TrainingText.text(Rez.Strings.RunEffortOf), [flow.value]), Graphics.FONT_XTINY, Instrument.LABEL).skippable());
+        out.add(new PairingLine(TrainingText.text(Rez.Strings.RunEffortHint), Graphics.FONT_XTINY, Instrument.TRACK).skippable());
+        return out;
+    }
+}
+
+class EffortView extends WatchUi.View {
+    private var _session as TrainingSession;
+    private var _flow as EffortFlow;
+
+    function initialize(session as TrainingSession, flow as EffortFlow) {
+        View.initialize();
+        _session = session;
+        _flow = flow;
+    }
+
+    function onUpdate(dc as Dc) as Void {
+        PairingLayout.draw(dc, EffortScreen.lines(dc, _session, _flow));
+    }
+}
+
+class EffortDelegate extends WatchUi.BehaviorDelegate {
+    private var _session as TrainingSession;
+    private var _flow as EffortFlow;
+
+    function initialize(session as TrainingSession, flow as EffortFlow) {
+        BehaviorDelegate.initialize();
+        _session = session;
+        _flow = flow;
+    }
+
+    function onPreviousPage() as Boolean {
+        _flow.up();
+        WatchUi.requestUpdate();
+        return true;
+    }
+
+    function onNextPage() as Boolean {
+        _flow.down();
+        WatchUi.requestUpdate();
+        return true;
+    }
+
+    function onSelect() as Boolean {
+        return answer(_flow.value);
+    }
+
+    // BACK skips the question; the summary follows all the same.
+    function onBack() as Boolean {
+        return answer(null);
+    }
+
+    hidden function answer(value as Number or Null) as Boolean {
+        _session.answerEffort(value);
+        WatchUi.popView(WatchUi.SLIDE_RIGHT);
+        return true;
+    }
+}
+
+module EffortLauncher {
+    function open(session as TrainingSession) as Void {
+        var flow = new EffortFlow();
+        WatchUi.pushView(new EffortView(session, flow), new EffortDelegate(session, flow), WatchUi.SLIDE_LEFT);
     }
 }

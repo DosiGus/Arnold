@@ -12,6 +12,7 @@
  * their normalised name. Exercises always match on `exercise_id`, because that
  * is the only stable statement of "the same movement" — never the display name.
  */
+import { scopeKey } from "../../analytics/plan-rules/overrides.js";
 import {
   comparisonFields,
   displayField,
@@ -26,8 +27,12 @@ import type {
   TrainingSession,
 } from "../../shared/plan-contract.js";
 
+import { diffCardioSessions } from "./cardio-sessions.js";
 import { diffMobilitySessions } from "./mobility-sessions.js";
 import { diffRunSessions } from "./run-sessions.js";
+
+/** Kept here too: the comparison is where callers look for it (W3-07a). */
+export { diffCardioSessions };
 
 const normalize = (value: string) =>
   value
@@ -357,6 +362,48 @@ export function diffVersions(
       to: strengthNames(to),
     }),
   );
+  // Own cardio sessions (AB-60, W3-07c: cardio-sessions.ts) with the same kinds.
+  changes.push(...diffCardioSessions(from.cardio_sessions, to.cardio_sessions));
+  // Exceptions (W3-07b): recorded or removed, by code and place.
+  changes.push(...diffOverrides(from.overrides, to.overrides));
+  return changes;
+}
+
+/**
+ * Exceptions recorded or removed between two states, matched by code and
+ * scope. Code and place only: the user's words never enter a change line
+ * (they reach the audit trail through it, I-11).
+ */
+export function diffOverrides(
+  from: TrainingPlanVersion["overrides"],
+  to: TrainingPlanVersion["overrides"],
+): PlanChange[] {
+  type View = NonNullable<TrainingPlanVersion["overrides"]>[number];
+  const keyOf = (o: View) => `${o.code}|${scopeKey(o.scope)}`;
+  const before = new Map((from ?? []).map((o) => [keyOf(o), o]));
+  const after = new Map((to ?? []).map((o) => [keyOf(o), o]));
+  const parts = (o: View) => ({
+    session_id: o.scope.session_id ?? o.scope.run_session_id ?? null,
+    field: o.code,
+  });
+  const place = (o: View) => scopeKey(o.scope) || null;
+  const changes: PlanChange[] = [];
+  for (const [key, o] of after)
+    if (!before.has(key))
+      changes.push(
+        change("override_recorded", `Ausnahme aufgenommen (${o.code})`, {
+          ...parts(o),
+          after: place(o) ?? "plan",
+        }),
+      );
+  for (const [key, o] of before)
+    if (!after.has(key))
+      changes.push(
+        change("override_removed", `Ausnahme entfernt (${o.code})`, {
+          ...parts(o),
+          before: place(o) ?? "plan",
+        }),
+      );
   return changes;
 }
 
@@ -416,6 +463,14 @@ export function comparePlanVersions(
     [summary.execution_changed, "Ausführung geändert", "Ausführungen geändert"],
   ] as const)
     if (value > 0) headline.push(`${value} ${value === 1 ? singular : plural}`);
+  // Exceptions (W3-07b) have no summary field; the headline names them.
+  for (const [kind, singular, plural] of [
+    ["override_recorded", "Ausnahme aufgenommen", "Ausnahmen aufgenommen"],
+    ["override_removed", "Ausnahme entfernt", "Ausnahmen entfernt"],
+  ] as const) {
+    const value = count(changes, kind);
+    if (value > 0) headline.push(`${value} ${value === 1 ? singular : plural}`);
+  }
   if (!headline.length) headline.push("Keine inhaltlichen Unterschiede.");
   return {
     from: summaries.from,

@@ -22,6 +22,7 @@
  * Writes run in the fixture profile and against the database
  * (src/server/db).
  */
+import { z } from "zod";
 import type { PlannerRoute } from "../planner-config.js";
 import {
   MUSCLE_GROUP_LABEL,
@@ -64,7 +65,11 @@ import {
   type WriteMode,
 } from "../workout/infrastructure.js";
 import { commitWrite, type CommitPlan } from "./commit.js";
-import { comparePlanVersions, diffVersions } from "./comparison.js";
+import {
+  comparePlanVersions,
+  diffOverrides,
+  diffVersions,
+} from "./comparison.js";
 import {
   activePlan,
   draftPlans,
@@ -77,8 +82,51 @@ import {
   summarizeVersion,
   canTransition,
 } from "./domain.js";
-import { PlanError, planError, toPlanError } from "./errors.js";
+import { PlanError, planError, plannerFailed, toPlanError } from "./errors.js";
 import { PlanAdjustmentService } from "./adjustments.js";
+import {
+  plannerStateFor,
+  type PlannerProfileSource,
+} from "./planner-profile.js";
+import {
+  evaluatePlanWith,
+  PLAN_RULE_SET,
+} from "../../analytics/plan-rules/evaluate.js";
+import {
+  QUANTITY_CODES,
+  drawbackOf,
+  overrideValueOf,
+  scopeKey,
+  validateOverride,
+} from "../../analytics/plan-rules/overrides.js";
+import { SCOPE_FIELDS } from "../../analytics/plan-rules/codes.js";
+import type {
+  CheckContext,
+  EvaluationResult,
+  Finding,
+  Override,
+  PlannerProfile,
+  PlanRule,
+  StoredScaffold,
+} from "../../analytics/planner/types.js";
+import {
+  ArnoldPlanCardioSessionSchema,
+  ArnoldPlanRunSessionSchema,
+  ArnoldPlanVersionSchema,
+} from "../../shared/arnold-schema-v1.js";
+import type {
+  OverrideInput,
+  PlanValidationIssue,
+} from "../../shared/plan-contract.js";
+import type { BuiltPlan } from "./build-from-picks.js";
+import {
+  asStored,
+  checkTimezone,
+  draftWeekState,
+  planUnderCheck,
+  type CheckRules,
+} from "./plan-under-check.js";
+import { bindSessions, type PlannedScaffold } from "./scaffold.js";
 
 /** The user's own exercises created alongside a new plan (B11). */
 interface OwnExercises {
@@ -93,17 +141,152 @@ import { mobilityValidationIssues } from "./mobility-validation.js";
 import { localDay } from "../run/views.js";
 import {
   applyEdit,
+  assertWeekdays,
   buildNewPlan,
   deriveDraft,
   finalizeModel,
   loadModel,
+  rebindSessions,
+  settleRunAnchors,
+  unitWeekdays,
   type DraftModel,
   type EditContext,
 } from "./versioning.js";
 
+/**
+ * Input of the internal entry `createFromScaffold` (Handbuch 4.6
+ * "Schreiben"): a planned scaffold, the plan its picks make
+ * (`buildPlanFromPicks`) and the exceptions with the user's wording. No tool
+ * takes this; `create_training_plan` stays without a scaffold (I-12).
+ */
+export interface CreateFromScaffoldInput {
+  request_id: string;
+  scaffold: StoredScaffold;
+  built: BuiltPlan;
+  overrides: OverrideInput[];
+  origin: "manual" | "ai_proposal" | "imported" | "clone";
+  /** Name of the new plan; "Trainingsplan" when absent. */
+  name?: string;
+  /** Builds and checks only; nothing is written (proposal in the setup). */
+  dry_run?: boolean;
+  // No caller zone (B-13, W3-09a): "today" of the check is the dataset's,
+  // the same in every path.
+}
+
+/** A scope with its fields in `SCOPE_FIELDS` order, unset fields left out. */
+function canonicalScope(scope: Finding["scope"]): Finding["scope"] {
+  const out: Record<string, unknown> = {};
+  for (const field of SCOPE_FIELDS)
+    if (scope[field] !== undefined) out[field] = scope[field];
+  // Any field outside the list keeps its place after the known ones.
+  for (const [field, value] of Object.entries(scope))
+    if (!(field in out) && value !== undefined) out[field] = value;
+  return out as Finding["scope"];
+}
+
+/**
+ * OR-78: the `value` of an exception with a quantity, cut back so it covers
+ * no more than the finding's number today (`actual`). "More" follows the
+ * code's direction: up (and a band exceeded above) caps at `actual`, down
+ * (and a band missed below) floors at it. A value that covers less stays.
+ */
+function atMostToday(finding: Finding, actual: number, value: number): number {
+  const quantity = QUANTITY_CODES[finding.code];
+  if (quantity === undefined) return value;
+  let down = quantity.direction === "down";
+  if (quantity.direction === "band") {
+    const band = quantity.band?.(finding.data) ?? null;
+    down = band !== null && actual < band.low;
+  }
+  return down ? Math.max(value, actual) : Math.min(value, actual);
+}
+
+/** A finding as a validation issue (Handbuch 4.6 "Prüfen"). */
+function issueOf(finding: Finding, blocking: boolean): PlanValidationIssue {
+  const plan_item_id = finding.data.plan_item_id;
+  const exercise_id = finding.data.exercise_id;
+  return {
+    code: blocking ? "PLAN_RULE_VIOLATION" : "PLAN_RULE_HINT",
+    severity: blocking ? "error" : "recommendation",
+    message: finding.message_de,
+    session_id:
+      finding.scope.session_id ?? finding.scope.run_session_id ?? null,
+    plan_item_id: typeof plan_item_id === "string" ? plan_item_id : null,
+    exercise_id: typeof exercise_id === "string" ? exercise_id : null,
+    field: finding.code,
+  };
+}
+
+/**
+ * What the builder could not take as it was (OR-59 Nr. 1, 2), said in
+ * plain words instead of being dropped silently.
+ */
+function pickWarnings(built: BuiltPlan): string[] {
+  const out: string[] = [];
+  const list = (ids: readonly string[]) => [...new Set(ids)].join(", ");
+  if (built.unknown_pick_slot_ids.length)
+    out.push(
+      `Auswahl für unbekannte Plätze nicht übernommen: ${list(built.unknown_pick_slot_ids)}.`,
+    );
+  if (built.duplicate_pick_slot_ids.length)
+    out.push(
+      `Mehrfach gewählte Plätze, die erste Wahl gilt: ${list(built.duplicate_pick_slot_ids)}.`,
+    );
+  if (built.zero_set_pick_slot_ids.length)
+    out.push(
+      `Auswahl auf Plätzen ohne Sätze in dieser Woche nicht übernommen: ${list(built.zero_set_pick_slot_ids)}.`,
+    );
+  if (built.measure_mismatch_slot_ids.length)
+    out.push(
+      `Gewählte Übung wird anders gemessen als der Platz (Sekunden oder Wiederholungen); es gilt die Messart der Übung, ohne eigenen Zielwert der Übung die des Platzes. Für Wiederholungen rep_min und rep_max in der Auswahl nennen: ${list(built.measure_mismatch_slot_ids)}.`,
+    );
+  if (built.unfilled_slot_ids.length)
+    out.push(`Plätze ohne passende Übung: ${list(built.unfilled_slot_ids)}.`);
+  return out;
+}
+
+/**
+ * B-01 (W3-09a): the server numbers no names in route v2 ("Drücken 2" is
+ * what `session_names_numbered` blocks). Every unit of the scaffold plan
+ * keeps its name; a name that two units share (compared like the edits do:
+ * case, accents and punctuation aside) refuses the whole plan with the
+ * name in `details`, before anything is written.
+ */
+function assertUniqueNames(built: BuiltPlan): void {
+  const names = [
+    ...built.strength.map((s) => s.session_name),
+    ...built.runs.map((r) => r.session_name),
+    ...built.cardio.map((c) => c.session_name),
+  ];
+  const key = (value: string) =>
+    value
+      .normalize("NFKD")
+      .replace(/\p{M}/gu, "")
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}]/gu, "");
+  const seen = new Map<string, string>();
+  const twice = new Set<string>();
+  for (const name of names) {
+    const k = key(name);
+    if (seen.has(k)) twice.add(seen.get(k)!);
+    else seen.set(k, name);
+  }
+  if (twice.size)
+    throw planError(
+      "VALIDATION_ERROR",
+      `Zwei Einheiten des Wochengerüsts heißen gleich (${[...twice].join(", ")}). Jede Einheit braucht einen eigenen Namen ohne Nummer. Es wurde nichts gespeichert.`,
+      [...twice].map((name) => `DUPLICATE_SESSION_NAME: ${name}`),
+    );
+}
+
 export interface PlanServiceOptions {
   /** The way the server plans, read once at start (ARNOLD_PLANNER_V2). */
   planner: PlannerRoute;
+  /**
+   * The rules of the plan check in route v2; tests hand in their own
+   * (`evaluatePlanWith`). Production leaves it out: all six rule files.
+   */
+  planRules?: readonly PlanRule[];
   mode: WriteMode;
   trackerId: string;
   store: ArnoldStore;
@@ -162,6 +345,16 @@ export class TrainingPlanService {
    */
   useDraftStartLoads(provider: DraftStartLoadsProvider) {
     this.startLoads = provider;
+  }
+  /** W3-06: the caller's planner profile, supplied by the setup side. */
+  private profileSource: PlannerProfileSource | null = null;
+  /**
+   * Hands in the supplier of the planner profile (Handbuch 4.6, OR-55 F10).
+   * Set once where the service is built; the plan service never reads the
+   * setup itself. Planner v2 only (W3-07a reads it).
+   */
+  usePlannerProfileSource(source: PlannerProfileSource) {
+    this.profileSource = source;
   }
   /** UX-008: adjustments for a while, on the same store and identity. */
   readonly adjustments: PlanAdjustmentService;
@@ -222,6 +415,16 @@ export class TrainingPlanService {
    * (RUN-008) and mobility sessions (ARN-MOB): warnings and recommendations
    * only, never an error, so `valid`
    * and `activatable` stay what the structural validation says.
+   *
+   * Route v2 (W3-07a, Handbuch 4.6 "Prüfen"): `rules` is required there;
+   * the plan check (`evaluatePlan`) runs on every version, its hard findings
+   * and open overridable ones become `PLAN_RULE_VIOLATION` errors (so
+   * `valid`/`activatable` are false), hints become `PLAN_RULE_HINT`
+   * recommendations, and `findings`/`rule_mode` carry the full result. The
+   * old run-week rules (`runValidationIssues`) are not called there; the
+   * time zone is the dataset's, never the argument. A failure of the planner
+   * is `PLANNER_FAILED`, with no fallback to route v1. `rules = null` is
+   * route v1, unchanged.
    */
   private checked(
     version: TrainingPlanVersion,
@@ -229,9 +432,13 @@ export class TrainingPlanService {
     base: PlanValidationResult = validateProjection(
       version,
       this.catalog(dataset),
+      { route: this.planner },
     ),
     timezone = "UTC",
+    rules: CheckRules | null = null,
   ): PlanValidationResult {
+    if (this.planner === "v2")
+      return this.checkedV2(version, dataset, base, rules);
     const extra = [
       ...runValidationIssues(version, dataset, localDay(this.now(), timezone)),
       ...mobilityValidationIssues(version, dataset),
@@ -248,6 +455,180 @@ export class TrainingPlanService {
         ...extra.filter((i) => i.severity === "recommendation"),
       ],
     };
+  }
+
+  /** Route v2 of `checked` (Handbuch 4.6). */
+  private checkedV2(
+    version: TrainingPlanVersion,
+    dataset: ArnoldDataset,
+    base: PlanValidationResult,
+    rules: CheckRules | null,
+  ): PlanValidationResult {
+    // Fail closed: route v2 never checks without its rule inputs.
+    if (rules === null) throw plannerFailed();
+    const evaluation = this.evaluate(version, dataset, rules);
+    const extra = mobilityValidationIssues(version, dataset);
+    const blocking = (f: Finding) =>
+      f.class === "hard" || (f.class === "overridable" && f.status === "open");
+    const violations = evaluation.findings
+      .filter(blocking)
+      .map((f) => issueOf(f, true));
+    const hints = evaluation.findings
+      .filter((f) => f.class === "hint")
+      .map((f) => issueOf(f, false));
+    return {
+      ...base,
+      valid: base.valid && violations.length === 0,
+      activatable: base.activatable && violations.length === 0,
+      errors: [...base.errors, ...violations],
+      warnings: [
+        ...base.warnings,
+        ...extra.filter((i) => i.severity === "warning"),
+      ],
+      recommendations: [
+        ...base.recommendations,
+        ...extra.filter((i) => i.severity === "recommendation"),
+        ...hints,
+      ],
+      findings: evaluation.findings,
+      rule_mode: evaluation.mode,
+    };
+  }
+
+  /** `evaluatePlan` over one version (route v2); a failure is PLANNER_FAILED. */
+  private evaluate(
+    version: TrainingPlanVersion,
+    dataset: ArnoldDataset,
+    rules: CheckRules,
+  ): EvaluationResult {
+    const planned = rules.scaffold?.kind === "planned" ? rules.scaffold : null;
+    let result: EvaluationResult;
+    try {
+      result = evaluatePlanWith(
+        this.options.planRules ?? PLAN_RULE_SET,
+        planUnderCheck(version, rules, dataset.exercises),
+        rules.scaffold,
+        planned ? planned.profile : rules.profile,
+        // Analysis mode takes no exceptions (Handbuch 4.6, AB-37).
+        planned ? rules.overrides : [],
+        rules.context,
+      );
+    } catch (error) {
+      if (error instanceof PlanError) throw error;
+      throw plannerFailed();
+    }
+    // B-19 (W3-09a): the scope of a finding in the fixed field order
+    // (`SCOPE_FIELDS`), so writing and reading the same plan give the same
+    // JSON whatever order a rule or a stored exception brought.
+    return {
+      ...result,
+      findings: result.findings.map((finding) => ({
+        ...finding,
+        scope: canonicalScope(finding.scope),
+      })),
+    };
+  }
+
+  /**
+   * The planner profile for the check in route v2, resolved before the
+   * synchronous `checked` (OR-55 F16). Route v1 needs none (null). Without
+   * a supplier route v2 fails closed (OR-59 Nr. 6); a profile that lacks
+   * required answers counts as none (the four profile rules fall away).
+   * A failing supplier fails the call, it never turns into "no profile".
+   */
+  private async checkProfile(context: unknown): Promise<PlannerProfile | null> {
+    if (this.planner !== "v2") return null;
+    if (!this.profileSource) throw plannerFailed();
+    let found;
+    try {
+      found = await this.profileSource.profileFor(context);
+    } catch (error) {
+      if (error instanceof PlanError) throw error;
+      throw planError(
+        "PERMISSION_DENIED",
+        "Die Einrichtung zu diesem Plan ist nicht zugänglich.",
+      );
+    }
+    return found !== null && found.ok ? found.profile : null;
+  }
+
+  /**
+   * The fifth parameter of `checked` for one version (Handbuch 4.6): scaffold
+   * and exceptions from the plan row, `slot_id` from the position rows (in
+   * the write path the rows of the model that is not stored yet), the week
+   * of the check from `plannerStateFor` in the dataset's time zone (a
+   * draft: the whole week of its start, `draftWeekState`). Route v1 gets
+   * null.
+   */
+  private rulesFor(
+    dataset: ArnoldDataset,
+    plan: ArnoldPlanVersion,
+    items: readonly ArnoldPlanItem[],
+    profile: PlannerProfile | null,
+  ): CheckRules | null {
+    if (this.planner !== "v2") return null;
+    // Stored key order in both paths: the write path checks the model before
+    // it passes through jsonb, the read path what came back (asStored).
+    const scaffold = asStored(plan.week_scaffold ?? null);
+    const slot_ids = new Map<string, string>();
+    for (const item of items)
+      if (
+        item.plan_version_id === plan.plan_version_id &&
+        item.status === "active" &&
+        item.slot_id !== undefined
+      )
+        slot_ids.set(item.plan_item_id, item.slot_id);
+    let week_state: CheckContext["week_state"] = null;
+    if (scaffold?.kind === "planned") {
+      // B-13: one zone from the dataset in every path (write, read,
+      // validate, activate); a zone the caller states does not count.
+      const zone = checkTimezone(dataset);
+      const now = new Date(this.now());
+      try {
+        const state = plannerStateFor({
+          template: scaffold.template,
+          profile: scaffold.profile,
+          dataset,
+          timezone: zone,
+          now,
+          plan_start_local: localDay(
+            plan.activated_at_utc ?? now.toISOString(),
+            zone,
+          ),
+        });
+        // B-12: a draft (also the one being activated) is checked against
+        // the whole week of its start, never the rest of it from today; an
+        // active version keeps the current week.
+        week_state =
+          plan.status === "draft"
+            ? draftWeekState(state, scaffold.profile)
+            : state;
+      } catch {
+        throw plannerFailed();
+      }
+    }
+    return {
+      scaffold,
+      overrides: asStored([...(plan.overrides ?? [])]),
+      slot_ids,
+      context: {
+        week_state,
+        version_state: plan.status === "draft" ? "draft" : "active",
+        hints_already_reported: [],
+      },
+      profile: asStored(profile),
+    };
+  }
+
+  /** `rulesFor` for a stored version, with the profile resolved first. */
+  private async storedRules(
+    dataset: ArnoldDataset,
+    plan: ArnoldPlanVersion,
+    context: unknown,
+  ): Promise<CheckRules | null> {
+    if (this.planner !== "v2") return null;
+    const profile = await this.checkProfile(context);
+    return this.rulesFor(dataset, plan, dataset.planItems, profile);
   }
 
   private newId(): string {
@@ -273,6 +654,7 @@ export class TrainingPlanService {
   /** One version, projected. Without an id: the active plan, else the newest draft. */
   async getPlan(
     input: { plan_version_id?: string; include_removed?: boolean } = {},
+    actorContext?: unknown,
   ): Promise<{
     plan: TrainingPlanVersion;
     validation: PlanValidationResult | null;
@@ -294,7 +676,15 @@ export class TrainingPlanService {
     return {
       plan: version,
       validation:
-        plan.status === "draft" ? this.checked(version, dataset) : null,
+        plan.status === "draft"
+          ? this.checked(
+              version,
+              dataset,
+              undefined,
+              undefined,
+              await this.storedRules(dataset, plan, actorContext),
+            )
+          : null,
     };
   }
 
@@ -366,12 +756,17 @@ export class TrainingPlanService {
     };
   }
 
-  async validate(input: {
-    plan_version_id: string;
-    timezone?: string;
-  }): Promise<PlanValidationResult> {
+  async validate(
+    input: {
+      plan_version_id: string;
+      timezone?: string;
+    },
+    actorContext?: unknown,
+  ): Promise<PlanValidationResult> {
     const dataset = hideTemporary(await this.options.store.read());
-    const result = validatePlanVersion(dataset, input.plan_version_id);
+    const result = validatePlanVersion(dataset, input.plan_version_id, {
+      route: this.planner,
+    });
     const plan = findPlan(dataset, input.plan_version_id);
     if (!result || !plan)
       throw planError(
@@ -382,7 +777,9 @@ export class TrainingPlanService {
       projectVersion(dataset, plan),
       dataset,
       result,
+      // Route v1 only (run hints); route v2 takes the dataset's zone (B-13).
       input.timezone,
+      await this.storedRules(dataset, plan, actorContext),
     );
   }
 
@@ -446,8 +843,14 @@ export class TrainingPlanService {
       families: projectFamilies(dataset),
       exercises: exerciseOptions(dataset),
       validation:
-        version && version.status === "draft"
-          ? this.checked(version, dataset)
+        version && selected && version.status === "draft"
+          ? this.checked(
+              version,
+              dataset,
+              undefined,
+              undefined,
+              await this.storedRules(dataset, selected, actorContext),
+            )
           : null,
       write_mode: this.mode,
       can_write: canWrite,
@@ -476,8 +879,16 @@ export class TrainingPlanService {
         : "";
     try {
       const actor = await this.actor(context);
-      const input = PlanWriteInputs[operation].parse(raw);
+      const input = (() => {
+        try {
+          return PlanWriteInputs[operation].parse(raw);
+        } catch (error) {
+          throw this.inputError(operation, raw, error);
+        }
+      })();
       const startLoads = await this.draftStartLoads(operation, input, context);
+      // Route v2: the profile for the check, before the transaction.
+      const profile = await this.checkProfile(context);
       const outcome = await commitWrite<PlanWriteResult>({
         trackerId: this.options.trackerId,
         store: this.options.store,
@@ -493,6 +904,7 @@ export class TrainingPlanService {
             actor,
             now,
             startLoads,
+            profile,
           ),
       });
       return PlanWriteResponseSchema.parse({
@@ -520,6 +932,409 @@ export class TrainingPlanService {
         },
       };
     }
+  }
+
+  /**
+   * Route v2 (PB-09, W3-07c): a cardio edit whose minutes, intensity or kind
+   * the contract refuses is `CARDIO_EDIT_INVALID`, so the caller learns which
+   * edit to fix. Everything else, and route v1, keeps the shape error.
+   */
+  private inputError(
+    operation: PlanWriteOperation,
+    raw: unknown,
+    error: unknown,
+  ): unknown {
+    if (
+      this.planner !== "v2" ||
+      operation !== "update_plan_draft" ||
+      !(error instanceof z.ZodError)
+    )
+      return error;
+    const edits =
+      raw && typeof raw === "object" && "edits" in raw ? raw.edits : null;
+    if (!Array.isArray(edits)) return error;
+    const cardio = error.issues.filter((issue) => {
+      const [root, index] = issue.path;
+      if (root !== "edits" || typeof index !== "number") return false;
+      const edit: unknown = edits[index];
+      return (
+        !!edit &&
+        typeof edit === "object" &&
+        "type" in edit &&
+        (edit.type === "add_cardio_session" ||
+          edit.type === "update_cardio_session")
+      );
+    });
+    if (!cardio.length) return error;
+    return planError(
+      "CARDIO_EDIT_INVALID",
+      "Die Cardio-Einheit ist ungültig: Minuten 10 bis 90, Intensität easy, moderate oder hard, Art bike, cross_trainer, rowing, walking oder other.",
+      cardio.map((issue) => `${issue.path.join(".")}: ${issue.message}`),
+    );
+  }
+
+  /**
+   * Internal entry (no tool, Handbuch 4.6 "Schreiben"): writes a draft from
+   * a planned scaffold and the plan its picks make, in one `commitWrite`
+   * transaction with version, scaffold and bindings, positions with
+   * `slot_id`, runs with placement and race flag, own cardio sessions and
+   * exceptions, audit and receipt. With `dry_run` it builds and checks the
+   * same way against the data as read and writes nothing. A repeated
+   * `request_id` returns the stored receipt without checking again. Route
+   * v2 only; route v1 refuses it.
+   *
+   * Like every draft, it is saved with findings; only activation blocks.
+   * Mobility of the scaffold is not written here: its exercises are chosen
+   * with the setup (W4-03), so the built mobility sessions are reported in
+   * `warnings`.
+   */
+  async createFromScaffold(
+    input: CreateFromScaffoldInput,
+    context?: unknown,
+  ): Promise<PlanWriteResponse> {
+    const operation = "create_training_plan" as const;
+    const requestId =
+      typeof input?.request_id === "string" ? input.request_id : "";
+    try {
+      const actor = await this.actor(context);
+      if (this.planner !== "v2")
+        throw planError(
+          "VALIDATION_ERROR",
+          "Pläne aus dem Wochengerüst gibt es nur mit den neuen Planregeln. Es wurde nichts gespeichert.",
+        );
+      if (!this.profileSource) throw plannerFailed();
+      if (!requestId.trim())
+        throw planError("VALIDATION_ERROR", "request_id fehlt.");
+      if (input.scaffold?.kind !== "planned")
+        throw planError(
+          "VALIDATION_ERROR",
+          "Ein Plan aus dem Wochengerüst braucht ein geplantes Gerüst.",
+        );
+      const scaffold = input.scaffold;
+      if (input.dry_run) {
+        const dataset = hideTemporary(await this.options.store.read());
+        const built = this.buildFromScaffold(
+          input,
+          scaffold,
+          dataset,
+          actor,
+          this.now(),
+        );
+        return PlanWriteResponseSchema.parse({
+          ok: true,
+          operation,
+          request_id: requestId,
+          replayed: false,
+          result: built.result,
+          error: null,
+        });
+      }
+      const outcome = await commitWrite<PlanWriteResult>({
+        trackerId: this.options.trackerId,
+        store: this.options.store,
+        requestId,
+        // B-17 (W3-09a): the request is the profile (inputs_hash and the
+        // planner's versions), the plan its picks make, the exceptions and
+        // the name; not the scaffold object, which carries its build time
+        // and the week it was built in. A scaffold rebuilt from the same
+        // profile for a repeated request_id replays the stored receipt.
+        fingerprint: fingerprint({
+          operation: "create_from_scaffold",
+          inputs_hash: scaffold.inputs_hash,
+          versions: [
+            scaffold.planner_version,
+            scaffold.rules_version,
+            scaffold.session_time_version,
+          ],
+          built: input.built,
+          overrides: input.overrides,
+          origin: input.origin,
+          name: input.name ?? null,
+        }),
+        actorSubject: actor.subject,
+        clock: this.options.clock ?? (() => new Date()),
+        build: (dataset, now) =>
+          this.buildFromScaffold(
+            input,
+            scaffold,
+            hideTemporary(dataset),
+            actor,
+            now,
+          ),
+      });
+      return PlanWriteResponseSchema.parse({
+        ok: true,
+        operation,
+        request_id: requestId,
+        replayed: outcome.replayed,
+        result: outcome.result,
+        error: null,
+      });
+    } catch (error) {
+      const failure = toPlanError(error);
+      return {
+        ok: false,
+        operation,
+        request_id: requestId,
+        replayed: false,
+        result: null,
+        error: {
+          code: failure.code,
+          message: failure.message,
+          retryable: failure.retryable,
+          details: failure.details,
+          recovery: recoveryFor(failure.code, failure.retryable),
+        },
+      };
+    }
+  }
+
+  /** Rows, check and audit of `createFromScaffold` (Handbuch 4.6). */
+  private buildFromScaffold(
+    input: CreateFromScaffoldInput,
+    scaffold: PlannedScaffold,
+    dataset: ArnoldDataset,
+    actor: Actor,
+    now: string,
+  ): CommitPlan<PlanWriteResult> {
+    const { built } = input;
+    const warnings: string[] = [];
+    const ctx: EditContext = { dataset, now, id: () => this.newId() };
+    // B-01: names as built, each once; no numbering.
+    assertUniqueNames(built);
+    // A-1: every unit of the scaffold plan has its weekday (the planner
+    // places every unit; a gap is a broken scaffold, not a choice).
+    const dayless = [...built.strength, ...built.runs, ...built.cardio].filter(
+      (unit) => unit.preferred_weekday === null,
+    );
+    if (dayless.length) throw plannerFailed();
+
+    // Strength sessions through the one builder of new plans.
+    const strength = built.strength.map((s) => ({
+      session_name: s.session_name,
+      preferred_weekday: s.preferred_weekday,
+      cardio_finisher_min: s.cardio_finisher_min,
+      exercises: s.exercises.map(({ slot_id: _slot, ...e }) => e),
+    }));
+    if (!strength.length && !built.runs.length && !built.cardio.length)
+      throw planError(
+        "VALIDATION_ERROR",
+        "Das Wochengerüst ergibt keine Einheit. Es wurde nichts gespeichert.",
+      );
+    const model = buildNewPlan(ctx, {
+      name: input.name ?? "Trainingsplan",
+      days_per_week: scaffold.profile.days_per_week,
+      sessions: strength,
+    });
+    // Positions keep their place (slot_id): model order = built order.
+    const sessionIds: Record<string, string> = {};
+    model.sessionOrder.forEach((sessionId, index) => {
+      const source = built.strength[index];
+      if (!source) return;
+      sessionIds[source.session_key] = sessionId;
+      const ordered = [...source.exercises].sort(
+        (a, b) => a.exercise_order - b.exercise_order,
+      );
+      (model.sessionItems.get(sessionId) ?? []).forEach((itemId, i) => {
+        const state = model.items.get(itemId);
+        const slot = ordered[i]?.slot_id;
+        if (state && slot !== undefined)
+          state.current = { ...state.current, slot_id: slot };
+      });
+    });
+
+    // Runs with placement and race flag (016).
+    const runIds: Record<string, string> = {};
+    for (const run of built.runs) {
+      const before = new Set(model.runOrder);
+      applyEdit(
+        model,
+        {
+          type: "add_run_session",
+          session_name: run.session_name,
+          run_type: run.run_type,
+          preferred_weekday: run.preferred_weekday,
+          template: { level: 0, minutes: run.minutes_range },
+        },
+        ctx,
+      );
+      const sessionId = model.runOrder.find((id) => !before.has(id));
+      const state = sessionId ? model.runSessions.get(sessionId) : undefined;
+      if (!sessionId || !state) throw plannerFailed();
+      const host =
+        run.placement === "after_strength" && run.after_session_key !== null
+          ? sessionIds[run.after_session_key]
+          : undefined;
+      if (run.placement === "after_strength" && host === undefined)
+        warnings.push(
+          `${state.current.session_name} steht an einem eigenen Tag, weil die Krafteinheit davor keine Übung hat.`,
+        );
+      state.current = ArnoldPlanRunSessionSchema.parse({
+        ...state.current,
+        placement: host === undefined ? "own_day" : "after_strength",
+        ...(host === undefined ? {} : { after_session_id: host }),
+        is_race: run.is_race,
+      });
+      runIds[run.run_slot_id] = sessionId;
+    }
+
+    // Own cardio sessions (AB-60), rows of the model like runs.
+    const cardioIds: Record<string, string> = {};
+    built.cardio.forEach((c, i) => {
+      const sessionId = this.newId();
+      cardioIds[c.cardio_slot_id] = sessionId;
+      const row = ArnoldPlanCardioSessionSchema.parse({
+        plan_cardio_session_id: this.newId(),
+        plan_version_id: model.plan.plan_version_id,
+        session_id: sessionId,
+        session_order: i + 1,
+        session_name: c.session_name,
+        ...(c.preferred_weekday === null
+          ? {}
+          : { preferred_weekday: c.preferred_weekday }),
+        minutes: c.minutes,
+        intensity: c.intensity,
+        modality: c.modality,
+        status: "active",
+        row_revision: 1,
+      });
+      model.cardioSessions.set(sessionId, { original: null, current: row });
+      model.cardioOrder.push(sessionId);
+    });
+    if (built.mobility.length)
+      warnings.push(
+        "Die Mobility-Einheiten des Wochengerüsts werden mit der Übungsauswahl angelegt, nicht in diesem Schritt.",
+      );
+    warnings.push(...pickWarnings(built));
+
+    // Scaffold with its bindings; a binding that does not fit fails closed.
+    let bound: PlannedScaffold;
+    try {
+      bound = bindSessions(scaffold, {
+        strength: sessionIds,
+        runs: runIds,
+        cardio: cardioIds,
+      });
+    } catch {
+      throw plannerFailed();
+    }
+
+    // Exceptions with the user's wording; a session named by its scaffold
+    // key is bound to the new session (the caller knows no ids yet).
+    const sessionOf = (value: string | undefined) =>
+      value === undefined
+        ? undefined
+        : (sessionIds[value] ?? runIds[value] ?? cardioIds[value] ?? value);
+    // OR-63 A4: a place that is not in the new plan is refused, never a
+    // silent `override_unused`.
+    const strengthLike = new Set([
+      ...Object.values(sessionIds),
+      ...Object.values(runIds),
+      ...Object.values(cardioIds),
+    ]);
+    // B-16 (OR-76): spacing findings name a hard cardio session in
+    // `run_session_id` too.
+    const runLike = new Set([
+      ...Object.values(runIds),
+      ...Object.values(cardioIds),
+    ]);
+    const overrides: Override[] = [];
+    for (const raw of input.overrides) {
+      const scope = {
+        ...raw.scope,
+        ...(raw.scope?.session_id !== undefined
+          ? { session_id: sessionOf(raw.scope.session_id) }
+          : {}),
+        ...(raw.scope?.run_session_id !== undefined
+          ? { run_session_id: sessionOf(raw.scope.run_session_id) }
+          : {}),
+      };
+      const check = validateOverride(
+        { ...raw, scope },
+        overrides,
+        scaffold.profile.path,
+      );
+      if (!check.ok) throw planError(check.error, check.fix_hint_de);
+      if (scope.session_id !== undefined && !strengthLike.has(scope.session_id))
+        throw planError(
+          "OVERRIDE_NOT_ALLOWED",
+          "Diese Einheit gibt es im Plan nicht. Nenne eine Einheit des Gerüsts.",
+        );
+      if (
+        scope.run_session_id !== undefined &&
+        !runLike.has(scope.run_session_id)
+      )
+        throw planError(
+          "OVERRIDE_NOT_ALLOWED",
+          "Diesen Lauf gibt es im Plan nicht. Nenne einen Lauf oder eine Cardio-Einheit des Gerüsts.",
+        );
+      overrides.push({
+        code: raw.code,
+        scope,
+        user_wording: raw.user_wording.trim(),
+        ...(raw.value === undefined ? {} : { value: raw.value }),
+        drawback_de: drawbackOf(raw.code, scope),
+        created_at: now,
+        plan_version: model.plan.plan_version_id,
+      });
+    }
+    model.plan = {
+      ...model.plan,
+      week_scaffold: bound,
+      ...(overrides.length ? { overrides } : {}),
+    };
+
+    const changes = finalizeModel(model, now);
+    // B-14 (OR-76): an exception with a quantity takes the number of its
+    // finding when the caller names none; finalizeModel puts the version's
+    // own row first.
+    if (this.fillOverrideValues(dataset, model, scaffold.profile))
+      changes[0] = { table: "plans", before: null, after: model.plan };
+    const candidate = this.candidateDataset(dataset, model);
+    const projected = projectVersion(candidate, model.plan);
+    const validation = this.checked(
+      projected,
+      candidate,
+      undefined,
+      undefined,
+      this.rulesFor(
+        candidate,
+        model.plan,
+        [...model.items.values()].map((state) => state.current),
+        scaffold.profile,
+      ),
+    );
+    this.assertStorable(validation);
+    if (input.origin === "ai_proposal")
+      warnings.push(
+        "Der Planvorschlag wurde als Entwurf gespeichert. Er wird erst nach ausdrücklicher Bestätigung aktiviert.",
+      );
+    const result: PlanWriteResult = {
+      plan: {
+        version: projected,
+        based_on_plan_version_id: null,
+        schema_limits: this.limitsFor(projected),
+      },
+      activation: null,
+      validation,
+      changes: [],
+      warnings: input.dry_run
+        ? [...warnings, "Trockenlauf: Es wurde nichts gespeichert."]
+        : warnings,
+      schema_limits: this.limitsFor(projected),
+    };
+    return {
+      changes,
+      result,
+      audit: this.auditFor(
+        "create_training_plan",
+        { request_id: input.request_id },
+        model,
+        [],
+        actor,
+        now,
+      ),
+    };
   }
 
   /**
@@ -562,6 +1377,7 @@ export class TrainingPlanService {
     actor: Actor,
     now: string,
     startLoads: DraftStartLoads | null = null,
+    profile: PlannerProfile | null = null,
   ): CommitPlan<PlanWriteResult> {
     const warnings: string[] = [];
     // B11: the user's own exercises are created in the same write as the plan.
@@ -582,6 +1398,7 @@ export class TrainingPlanService {
       dataset,
       now,
       id: () => this.newId(),
+      route: this.planner,
       ...(startLoads ? { startLoad: startLoads.estimate } : {}),
     };
 
@@ -589,7 +1406,14 @@ export class TrainingPlanService {
       operation === "activate_training_plan" ||
       operation === "archive_plan_draft"
     )
-      return this.buildLifecycle(operation, input, dataset, actor, now);
+      return this.buildLifecycle(
+        operation,
+        input,
+        dataset,
+        actor,
+        now,
+        profile,
+      );
 
     let model: DraftModel;
     let basedOn: string | null = null;
@@ -637,7 +1461,15 @@ export class TrainingPlanService {
       this.assertRevision(plan, parsed.expected_row_revision);
       changeSource = projectVersion(dataset, plan);
       model = loadModel(dataset, plan);
+      const weekdaysBefore = unitWeekdays(model);
       for (const edit of parsed.edits) applyEdit(model, edit, ctx);
+      // Route v2, after the whole batch: a run after strength keeps a
+      // strength session to follow (B-10), with a planned scaffold a new
+      // session takes over the place of a gone one (A-5), and every unit the
+      // batch added or moved has a weekday (A-1).
+      settleRunAnchors(model, ctx);
+      rebindSessions(model, ctx);
+      assertWeekdays(model, ctx, weekdaysBefore);
       basedOn = null;
     }
 
@@ -657,30 +1489,43 @@ export class TrainingPlanService {
       );
 
     const changes = finalizeModel(model, now);
-    const projected = this.projectModel(dataset, model);
-    const validation = this.checked(projected, dataset);
-    // A draft may be saved while incomplete — that is the point of a draft —
-    // but a structurally impossible draft is refused outright.
-    const blocking = validation.errors.filter(
-      (issue) =>
-        issue.code === "UNKNOWN_EXERCISE" ||
-        issue.code === "DUPLICATE_PLAN_ITEM_ID" ||
-        issue.code === "DUPLICATE_SESSION_ORDER" ||
-        issue.code === "DUPLICATE_EXERCISE_ORDER" ||
-        issue.code === "INCONSISTENT_SESSION" ||
-        issue.code === "INVALID_REP_RANGE" ||
-        issue.code === "INVALID_SET_COUNT" ||
-        issue.code === "INVALID_TARGET_LOAD" ||
-        issue.code === "INVALID_EXECUTION" ||
-        issue.code === "INVALID_REST" ||
-        issue.code === "LOAD_BASIS_MISMATCH",
-    );
-    if (blocking.length)
-      throw planError(
-        "VALIDATION_ERROR",
-        blocking[0].message,
-        blocking.map((issue) => `${issue.code}: ${issue.message}`),
+    // An exception set in this batch is kept only where an open finding
+    // takes it (Handbuch 4.14): otherwise it is not stored, with the hint
+    // `override_unused`. Code only in the hint, never the user's words.
+    // An exception with a quantity first takes the number of its finding as
+    // `value`, or keeps a smaller one (B-14, OR-78), so the check below sees
+    // what will be stored.
+    const filled = this.fillOverrideValues(dataset, model, profile);
+    const unusedCodes = this.dropUnusedOverrides(dataset, model, profile);
+    // finalizeModel puts the version's own row first.
+    if (unusedCodes.length || filled)
+      changes[0] = {
+        table: "plans",
+        before: model.planOriginal,
+        after: model.plan,
+      };
+    for (const code of unusedCodes) {
+      warnings.push(
+        `override_unused: Die Ausnahme für ${code} wurde nicht gespeichert, weil es an dieser Stelle keinen offenen Befund mit diesem Code gibt. Code und Stelle aus findings von validate_training_plan übernehmen.`,
       );
+    }
+    const projected = this.projectModel(dataset, model);
+    const validation = this.checked(
+      projected,
+      dataset,
+      undefined,
+      undefined,
+      this.rulesFor(
+        dataset,
+        model.plan,
+        [...model.items.values()].map((state) => state.current),
+        profile,
+      ),
+    );
+    // A draft may be saved while incomplete, with findings of the plan check
+    // too (route v2: only activation blocks) — but a structurally impossible
+    // draft is refused outright.
+    this.assertStorable(validation);
 
     const planChanges = changeSource
       ? diffVersions(changeSource, projected)
@@ -705,6 +1550,132 @@ export class TrainingPlanService {
         ...this.auditFor(operation, input, model, planChanges, actor, now),
       ],
     };
+  }
+
+  /**
+   * B-14 (W3-09a2, OR-76, OR-78): an exception this batch set for a code
+   * with a quantity (`QUANTITY_CODES`) covers today's deviation at most.
+   * Without `value` it takes the number of its finding (same code and
+   * scope); a stated `value` beyond that number (1e9 would cover
+   * everything) is cut back to it, one that covers less stays. Without such
+   * a finding nothing changes (the exception stays unused or is refused as
+   * before). Returns whether the model changed. Route v2 only (rulesFor is
+   * null otherwise).
+   */
+  private fillOverrideValues(
+    dataset: ArnoldDataset,
+    model: DraftModel,
+    profile: PlannerProfile | null,
+  ): boolean {
+    const keyOf = (o: Override) => `${o.code}|${scopeKey(o.scope)}`;
+    const kept = new Set((model.planOriginal?.overrides ?? []).map(keyOf));
+    const overrides = model.plan.overrides ?? [];
+    const pending = overrides.filter(
+      (o) => QUANTITY_CODES[o.code] !== undefined && !kept.has(keyOf(o)),
+    );
+    if (!pending.length) return false;
+    const rules = this.rulesFor(
+      dataset,
+      model.plan,
+      [...model.items.values()].map((state) => state.current),
+      profile,
+    );
+    if (rules === null) return false;
+    const findings = this.evaluate(
+      this.projectModel(dataset, model),
+      dataset,
+      rules,
+    ).findings;
+    let changed = false;
+    const next = overrides.map((o) => {
+      if (!pending.includes(o)) return o;
+      const finding = findings.find(
+        (f) =>
+          f.code === o.code &&
+          f.class === "overridable" &&
+          f.status !== "overridden" &&
+          scopeKey(f.scope) === scopeKey(o.scope),
+      );
+      const actual = finding === undefined ? null : overrideValueOf(finding);
+      if (finding === undefined || actual === null) return o;
+      const value =
+        o.value === undefined ? actual : atMostToday(finding, actual, o.value);
+      if (value === o.value) return o;
+      changed = true;
+      return { ...o, value };
+    });
+    if (changed)
+      model.plan = ArnoldPlanVersionSchema.parse({
+        ...model.plan,
+        overrides: next,
+      });
+    return changed;
+  }
+
+  /**
+   * Takes the exceptions this batch set but no open finding covers off the
+   * finalized model (route v2, Handbuch 4.14) and returns their codes.
+   * Exceptions the draft already had stay, also without effect: they show as
+   * the hint `override_unused` (Handbuch 4.6). Runs after `finalizeModel`, so
+   * the check sees weekdays and order exactly as they will be stored.
+   */
+  private dropUnusedOverrides(
+    dataset: ArnoldDataset,
+    model: DraftModel,
+    profile: PlannerProfile | null,
+  ): string[] {
+    const keyOf = (o: Override) => `${o.code}|${scopeKey(o.scope)}`;
+    const kept = new Set((model.planOriginal?.overrides ?? []).map(keyOf));
+    const overrides = model.plan.overrides ?? [];
+    if (!overrides.some((o) => !kept.has(keyOf(o)))) return [];
+    const rules = this.rulesFor(
+      dataset,
+      model.plan,
+      [...model.items.values()].map((state) => state.current),
+      profile,
+    );
+    if (rules === null) return [];
+    const unused = new Set(
+      this.evaluate(this.projectModel(dataset, model), dataset, rules)
+        .unused_overrides,
+    );
+    const dropped = overrides.filter(
+      (o, i) => unused.has(i) && !kept.has(keyOf(o)),
+    );
+    if (!dropped.length) return [];
+    const rest = overrides.filter((o) => !dropped.includes(o));
+    const { overrides: _all, ...plan } = model.plan;
+    model.plan = ArnoldPlanVersionSchema.parse(
+      rest.length ? { ...plan, overrides: rest } : plan,
+    );
+    return dropped.map((o) => o.code);
+  }
+
+  /**
+   * Refuses a structurally impossible draft. The list is fixed (11 codes, A1
+   * K2); findings of the plan check never block saving a draft.
+   */
+  private assertStorable(validation: PlanValidationResult) {
+    const blocking = validation.errors.filter(
+      (issue) =>
+        issue.code === "UNKNOWN_EXERCISE" ||
+        issue.code === "DUPLICATE_PLAN_ITEM_ID" ||
+        issue.code === "DUPLICATE_SESSION_ORDER" ||
+        issue.code === "DUPLICATE_EXERCISE_ORDER" ||
+        issue.code === "INCONSISTENT_SESSION" ||
+        issue.code === "INVALID_REP_RANGE" ||
+        issue.code === "INVALID_SET_COUNT" ||
+        issue.code === "INVALID_TARGET_LOAD" ||
+        issue.code === "INVALID_EXECUTION" ||
+        issue.code === "INVALID_REST" ||
+        issue.code === "LOAD_BASIS_MISMATCH",
+    );
+    if (blocking.length)
+      throw planError(
+        "VALIDATION_ERROR",
+        blocking[0].message,
+        blocking.map((issue) => `${issue.code}: ${issue.message}`),
+      );
   }
 
   /**
@@ -863,6 +1834,7 @@ export class TrainingPlanService {
     dataset: ArnoldDataset,
     actor: Actor,
     now: string,
+    profile: PlannerProfile | null = null,
   ): CommitPlan<PlanWriteResult> {
     const parsed =
       operation === "activate_training_plan"
@@ -889,7 +1861,6 @@ export class TrainingPlanService {
     const changes: EntityChange[] = [];
     const audit: AuditEvent[] = [];
     const projected = projectVersion(dataset, plan);
-    const validation = this.checked(projected, dataset);
 
     if (operation === "archive_plan_draft") {
       // A never-activated draft cannot be stored as `archived` without an
@@ -957,11 +1928,24 @@ export class TrainingPlanService {
           `current_row_revision=${plan.row_revision}`,
         ],
       );
+    // Discarding needs no check; activation blocks on the findings too
+    // (route v2: PLAN_INVALID while a hard or open overridable one is left).
+    const validation = this.checked(
+      projected,
+      dataset,
+      undefined,
+      undefined,
+      this.rulesFor(dataset, plan, dataset.planItems, profile),
+    );
     if (!validation.valid)
       throw planError(
         "PLAN_INVALID",
         "Dieser Entwurf ist nicht aktivierbar.",
-        validation.errors.map((issue) => `${issue.code}: ${issue.message}`),
+        validation.errors.map((issue) =>
+          issue.code === "PLAN_RULE_VIOLATION"
+            ? `${issue.code}: ${issue.field}: ${issue.message}`
+            : `${issue.code}: ${issue.message}`,
+        ),
       );
 
     // The previously active version is archived in the same batch, so there is
@@ -1092,6 +2076,14 @@ export class TrainingPlanService {
     dataset: ArnoldDataset,
     model: DraftModel,
   ): TrainingPlanVersion {
+    return projectVersion(this.candidateDataset(dataset, model), model.plan);
+  }
+
+  /** The dataset as it will be once the model is written. */
+  private candidateDataset(
+    dataset: ArnoldDataset,
+    model: DraftModel,
+  ): ArnoldDataset {
     const candidate: ArnoldDataset = {
       ...dataset,
       plans: [
@@ -1118,8 +2110,22 @@ export class TrainingPlanService {
         ),
         ...[...model.mobilitySessions.values()].map((state) => state.current),
       ],
+      // Own cardio sessions (AB-60); a dataset without the table stays so
+      // while the model brings none.
+      ...(dataset.planCardioSessions || model.cardioSessions.size
+        ? {
+            planCardioSessions: [
+              ...(dataset.planCardioSessions ?? []).filter(
+                (row) => row.plan_version_id !== model.plan.plan_version_id,
+              ),
+              ...[...model.cardioSessions.values()].map(
+                (state) => state.current,
+              ),
+            ],
+          }
+        : {}),
     };
-    return projectVersion(candidate, model.plan);
+    return candidate;
   }
 
   private event(
@@ -1172,10 +2178,26 @@ export class TrainingPlanService {
     const fields: Record<string, { before: unknown; after: unknown }> = {};
     // Mobility sessions have their own events (no free text); the generic
     // session events below would carry names and the full routine.
-    const mobilityIds = new Set(model.mobilitySessions.keys());
+    // Own cardio sessions likewise (W3-07c): values only, never a name.
+    const mobilityIds = new Set([
+      ...model.mobilitySessions.keys(),
+      ...model.cardioSessions.keys(),
+    ]);
     const isMobility = (change: PlanChange) =>
       change.session_id !== null && mobilityIds.has(change.session_id);
-    changes = changes.filter((change) => !isMobility(change));
+    // Exceptions have their own events too (I-11: code and place, never the
+    // user's words). They come from the model, so a plan created with
+    // exceptions records them as well; a derived version is one logical copy
+    // and stays covered by PLAN_DRAFT_CREATED alone.
+    const isOverride = (change: PlanChange) =>
+      change.kind === "override_recorded" || change.kind === "override_removed";
+    const overrideChanges =
+      operation === "create_plan_version"
+        ? []
+        : diffOverrides(model.planOriginal?.overrides, model.plan.overrides);
+    changes = changes.filter(
+      (change) => !isMobility(change) && !isOverride(change),
+    );
     for (const change of changes)
       if (!CHANGE_EVENT[change.kind]) {
         // Changes without an entity-level event type (retargeting, reordering)
@@ -1291,6 +2313,35 @@ export class TrainingPlanService {
             }),
       );
     }
+    for (const change of overrideChanges) {
+      const type =
+        change.kind === "override_recorded"
+          ? "PLAN_OVERRIDE_RECORDED"
+          : "PLAN_OVERRIDE_REMOVED";
+      const key = `${type}:${model.plan.plan_version_id}`;
+      const field = `${change.field}@${change.after ?? change.before}`;
+      const fieldChange = {
+        [field]: { before: change.before, after: change.after },
+      };
+      const existing = events.get(key);
+      events.set(
+        key,
+        existing
+          ? {
+              ...existing,
+              changed_fields: [...existing.changed_fields, field],
+              changes: { ...existing.changes, ...fieldChange },
+            }
+          : this.event(
+              type,
+              model.plan.plan_version_id,
+              operationId,
+              actor,
+              now,
+              { previous, next, fields: fieldChange },
+            ),
+      );
+    }
     if (operation !== "create_plan_version")
       for (const event of this.mobilityEvents(
         model,
@@ -1301,7 +2352,110 @@ export class TrainingPlanService {
         next,
       ))
         events.set(`${event.event_type}:${event.entity_id}`, event);
+    if (operation !== "create_plan_version")
+      for (const event of this.cardioEvents(
+        model,
+        operationId,
+        actor,
+        now,
+        previous,
+        next,
+      ))
+        events.set(`${event.event_type}:${event.entity_id}`, event);
     return [...events.values()];
+  }
+
+  /**
+   * One event per own cardio session this operation created, changed or
+   * removed (W3-07c). Minutes, intensity, kind, weekday and status only:
+   * never the name or any free text.
+   */
+  private cardioEvents(
+    model: DraftModel,
+    operationId: string,
+    actor: Actor,
+    now: string,
+    previous: number | null,
+    next: number,
+  ): AuditEvent[] {
+    const events: AuditEvent[] = [];
+    for (const state of [...model.cardioSessions.values()].sort((a, b) =>
+      a.current.session_id < b.current.session_id ? -1 : 1,
+    )) {
+      const { original, current } = state;
+      if (original === current) continue;
+      const sessionId = current.session_id;
+      const detail = (
+        fields: Record<string, { before: unknown; after: unknown }>,
+      ) => ({ previous, next, fields });
+      if (!original) {
+        if (current.status !== "active") continue;
+        events.push(
+          this.event(
+            "PLAN_CARDIO_SESSION_CREATED",
+            sessionId,
+            operationId,
+            actor,
+            now,
+            detail({
+              minutes: { before: null, after: current.minutes },
+              intensity: { before: null, after: current.intensity },
+              modality: { before: null, after: current.modality },
+              preferred_weekday: {
+                before: null,
+                after: current.preferred_weekday ?? null,
+              },
+              status: { before: null, after: "active" },
+            }),
+          ),
+        );
+        continue;
+      }
+      if (original.status === "active" && current.status === "removed") {
+        events.push(
+          this.event(
+            "PLAN_CARDIO_SESSION_REMOVED",
+            sessionId,
+            operationId,
+            actor,
+            now,
+            detail({ status: { before: "active", after: "removed" } }),
+          ),
+        );
+        continue;
+      }
+      const fields: Record<string, { before: unknown; after: unknown }> = {};
+      for (const key of ["minutes", "intensity", "modality"] as const)
+        if (original[key] !== current[key])
+          fields[key] = { before: original[key], after: current[key] };
+      if (
+        (original.preferred_weekday ?? null) !==
+        (current.preferred_weekday ?? null)
+      )
+        fields.preferred_weekday = {
+          before: original.preferred_weekday ?? null,
+          after: current.preferred_weekday ?? null,
+        };
+      // A name change is recorded as a change without its text.
+      if (original.session_name !== current.session_name)
+        fields.session_name = { before: null, after: null };
+      if (!Object.keys(fields).length)
+        fields.row_revision = {
+          before: original.row_revision,
+          after: current.row_revision,
+        };
+      events.push(
+        this.event(
+          "PLAN_CARDIO_SESSION_UPDATED",
+          sessionId,
+          operationId,
+          actor,
+          now,
+          detail(fields),
+        ),
+      );
+    }
+    return events;
   }
 
   /**

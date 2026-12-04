@@ -22,8 +22,12 @@ class TrainingDelegate extends WatchUi.BehaviorDelegate {
         if (_session.state == TrainingSession.STATE_PREVIEW) {
             _session.confirmPreview();
         } else if (_session.state == TrainingSession.STATE_SET) {
-            if (_session.setNeedsInput()) {
+            if (_session.holdRunning()) {
+                _session.stopHold();           // START during a hold ends it with the seconds held so far
+            } else if (_session.setNeedsInput()) {
                 EditLauncher.open(_session);   // unknown reps or weight are chosen, never saved on their own
+            } else if (_session.isHoldSet()) {
+                _session.startHold();          // START begins the countdown: this second is t0
             } else {
                 _session.confirmSet();
             }
@@ -89,7 +93,9 @@ class TrainingDelegate extends WatchUi.BehaviorDelegate {
             return true;
         }
         if (_session.state == TrainingSession.STATE_SET) {
-            EditLauncher.open(_session);
+            if (!_session.holdRunning()) {
+                EditLauncher.open(_session);   // not while a hold counts down
+            }
             return true;
         }
         return adjustRest(-_session.REST_STEP_S);
@@ -102,7 +108,9 @@ class TrainingDelegate extends WatchUi.BehaviorDelegate {
             return true;
         }
         if (_session.state == TrainingSession.STATE_SET) {
-            SetList.open(_session);
+            if (!_session.holdRunning()) {
+                SetList.open(_session);
+            }
             return true;
         }
         return adjustRest(_session.REST_STEP_S);

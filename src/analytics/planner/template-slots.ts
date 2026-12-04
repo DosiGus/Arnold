@@ -1,0 +1,1823 @@
+/**
+ * Slots of a strength session (ARN-WP, W2-05; Handbuch 4.3, 6.3, E3 3.1).
+ *
+ * `sessionSlots` builds one `SessionTemplate` from one of the twelve
+ * templates (R-F26-01): sets, reps, RIR, rest, hold time and filter per slot
+ * (F26, F34–F38, U-b-42), drops slots without candidates
+ * (`slot_dropped_no_candidate` + hint `pattern_uncovered`, E3-6), and
+ * shortens to the time budget after F28/F64 using only `budget_ratio`/`band`
+ * of `estimateSessionTime` (OR-22, OR-27). Supersets only under time
+ * pressure or below 30 minutes (U-a-25), never with the main lift for the
+ * strength goal (R-F36-06). Warm-up, morning and session mobility slots
+ * read `timing_use` here (OR-20).
+ *
+ * Budget, combined-run, cardio-finisher and mobility minutes are inputs
+ * (W2-06 sets them from W2-04, OR-27). Pure: no clock, no randomness, no I/O.
+ */
+import {
+  candidatesFor,
+  FEW_CANDIDATES_BELOW,
+  NO_JUMP_AREAS,
+  protectedAreasOf,
+  rankedCandidates,
+  type PlannedSlot,
+  type RankedCandidate,
+  type SlotFilterExtra,
+} from "./candidates.js";
+import {
+  CARDIO_FINISHER_SHORT_MIN,
+  HEAVY_RAMP,
+  HOLD_MAX_CARRY_S,
+  HOLD_MAX_CORE_S,
+  HOLD_SECONDS_CARRY,
+  HOLD_SECONDS_CORE,
+  MOBILITY_AREAS_MAX,
+  MODERATE_RAMP,
+  MORNING_HOLD_MAX_S,
+  PLANNER_TARGET_RIR_MAX,
+  PREFERRED_MAIN_PER_SESSION,
+  PROTECT_AREA_MEDIUM_REPS_MIN,
+  REP_RANGE_BEGINNER,
+  REP_RANGES,
+  REST_BONUS_HIGH_DAMAGE_LEG_S,
+  REST_MIN_S,
+  REST_SECONDS,
+  RUNNER_FOOT_MIN,
+  SHORT_SESSION_MAX_MIN,
+  SHORT_SESSION_MAX_RATIO,
+  RUNNER_MOBILITY_MIN_ART7,
+  SUPERSET_DEFAULT_BELOW_MIN,
+  SUPERSET_INTRA_REST_S,
+  TARGET_RIR,
+  LEG_MUSCLES,
+  LIGHT_LEG_RIR_MIN,
+  TIME_OVERRIDABLE_ABOVE,
+  TIME_PLANNER_MAX_FOR_MINIMUM,
+  TIME_PLANNER_TARGET,
+  WARMUP_BASE_MIN,
+  WARMUP_BONUS_ABOVE_SESSION_MIN,
+  WARMUP_BONUS_HIGH_MAIN_MIN,
+  WARMUP_SHORT_MIN,
+  WARMUP_STATIC_HOLD_MAX_S,
+  type NumberPair,
+  type RirValue,
+  REP_WIDTH_BODYWEIGHT,
+} from "./constants.js";
+import { estimateSessionTime } from "./session-time.js";
+import type {
+  CoreType,
+  DeltHead,
+  ExerciseTraits,
+  IsoWeekday,
+  LegDamage,
+  LegLoadLevel,
+  Level,
+  MobilitySlot,
+  Pattern,
+  Place,
+  PlannerExercise,
+  PlannerNoticeCode,
+  PlannerProfile,
+  Priority,
+  SessionSlot,
+  SessionTemplate,
+  SessionTemplateKey,
+  SessionTimeEstimate,
+  SessionTimeInput,
+  SlotRole,
+  StrengthRunnerSlotType,
+} from "./types.js";
+
+/* ----------------------------------------------------------------- Templates */
+
+/** One row of a template table (F26, E3 3.1, E3-8). */
+export interface SlotSpec {
+  patterns: Pattern[];
+  role: SlotRole;
+  sets: readonly [number, number];
+  optional?: boolean;
+  main_ok?: boolean;
+  /** Leg slot of a light day or runner slot: `leg_damage` low/medium. */
+  leg_low_medium?: boolean;
+  core_types?: CoreType[];
+  delt_heads?: DeltHead[];
+  runner_slot_type?: StrengthRunnerSlotType;
+  /** Push slot 3: angle differs from slot 1. */
+  other_angle_than_first?: boolean;
+  extra?: SlotFilterExtra;
+}
+
+/** Leg patterns of the slot tables (VA-4: exported, OR-47). */
+export const LEG_PATTERNS: readonly Pattern[] = [
+  "squat",
+  "hinge",
+  "hip_extension",
+  "knee_flexion",
+  "knee_extension",
+];
+/**
+ * Patterns whose slot carries leg sets (W2-09a, A-10): the leg patterns plus
+ * `isolation_lower` (abductors, adductors). A slot's `pattern` is the pattern
+ * of its representative candidate, which trains its pattern
+ * (`trainsItsPattern`), so these are the slots with a leg muscle in
+ * `primary_muscles` (R-F27-01).
+ */
+export const LEG_SET_PATTERNS: readonly Pattern[] = [
+  ...LEG_PATTERNS,
+  "isolation_lower",
+];
+/** Runner slots take any strength pattern of their runner type (E3 3.1). */
+const RUNNER_PATTERNS: readonly Pattern[] = [
+  ...LEG_PATTERNS,
+  "calves",
+  "core",
+  "carry",
+  "isolation_lower",
+  "isolation_upper",
+  "push_horizontal",
+  "push_vertical",
+  "pull_horizontal",
+  "pull_vertical",
+];
+const SHOULDER: SlotFilterExtra = { isolation_groups: ["shoulder"] };
+const ARMS: SlotFilterExtra = { isolation_groups: ["arms"] };
+const SHOULDER_ARMS: SlotFilterExtra = {
+  isolation_groups: ["shoulder", "arms"],
+};
+
+const LOWER_HEAVY: SlotSpec[] = [
+  { patterns: ["squat"], role: "main", sets: [3, 4], main_ok: true },
+  { patterns: ["hinge"], role: "secondary", sets: [3, 3] },
+  {
+    patterns: ["squat", "hip_extension"],
+    role: "secondary",
+    sets: [2, 3],
+    extra: { squat_unilateral_only: true },
+  },
+  { patterns: ["knee_flexion"], role: "accessory", sets: [2, 3] },
+  { patterns: ["calves"], role: "accessory", sets: [2, 3] },
+  {
+    patterns: ["knee_extension"],
+    role: "accessory",
+    sets: [2, 2],
+    optional: true,
+  },
+];
+const LOWER_LIGHT: SlotSpec[] = [
+  {
+    patterns: ["hip_extension"],
+    role: "secondary",
+    sets: [3, 3],
+    leg_low_medium: true,
+  },
+  {
+    patterns: ["squat"],
+    role: "secondary",
+    sets: [2, 3],
+    extra: { leg_damage_in: ["medium"] },
+  },
+  {
+    patterns: ["knee_flexion"],
+    role: "accessory",
+    sets: [2, 2],
+    leg_low_medium: true,
+    extra: { exclude_ids: ["nordic-curl"] },
+  },
+  { patterns: ["calves"], role: "accessory", sets: [2, 3] },
+  { patterns: ["core"], role: "accessory", sets: [2, 3] },
+];
+
+/** The twelve templates (R-F26-01); slot 1 is the main slot where one exists. */
+export const TEMPLATE_SLOTS: Readonly<
+  Record<SessionTemplateKey, readonly SlotSpec[]>
+> = {
+  fb_a: [
+    { patterns: ["squat"], role: "main", sets: [3, 4], main_ok: true },
+    { patterns: ["push_horizontal"], role: "secondary", sets: [3, 3] },
+    { patterns: ["pull_horizontal"], role: "secondary", sets: [3, 3] },
+    {
+      patterns: ["hip_extension", "knee_flexion"],
+      role: "secondary",
+      sets: [2, 3],
+    },
+    {
+      patterns: ["isolation_upper"],
+      role: "accessory",
+      sets: [2, 2],
+      extra: SHOULDER_ARMS,
+    },
+  ],
+  fb_b: [
+    { patterns: ["hinge"], role: "main", sets: [3, 4], main_ok: true },
+    { patterns: ["push_vertical"], role: "secondary", sets: [3, 3] },
+    { patterns: ["pull_vertical"], role: "secondary", sets: [3, 3] },
+    {
+      patterns: ["squat"],
+      role: "secondary",
+      sets: [2, 3],
+      extra: { unilateral_or_machine: true },
+    },
+    {
+      patterns: ["core", "isolation_upper"],
+      role: "accessory",
+      sets: [2, 2],
+      extra: ARMS,
+    },
+  ],
+  // E3-8: five slots after the pattern of fb_a/fb_b.
+  fb_c: [
+    {
+      patterns: ["push_horizontal"],
+      role: "main",
+      sets: [3, 4],
+      main_ok: true,
+    },
+    { patterns: ["squat"], role: "secondary", sets: [3, 3] },
+    { patterns: ["pull_vertical"], role: "secondary", sets: [3, 3] },
+    {
+      patterns: ["hip_extension", "knee_flexion"],
+      role: "secondary",
+      sets: [2, 3],
+    },
+    {
+      patterns: ["isolation_upper", "core"],
+      role: "accessory",
+      sets: [2, 2],
+      extra: SHOULDER_ARMS,
+    },
+  ],
+  fb_light: [
+    {
+      patterns: ["push_horizontal"],
+      role: "main",
+      sets: [3, 4],
+      main_ok: true,
+    },
+    {
+      patterns: ["pull_vertical", "pull_horizontal"],
+      role: "secondary",
+      sets: [3, 3],
+    },
+    { patterns: ["push_vertical"], role: "secondary", sets: [3, 3] },
+    {
+      patterns: [...LEG_PATTERNS],
+      role: "accessory",
+      sets: [2, 3],
+      leg_low_medium: true,
+    },
+    {
+      patterns: ["isolation_upper", "core"],
+      role: "accessory",
+      sets: [2, 2],
+      extra: SHOULDER_ARMS,
+    },
+  ],
+  upper: [
+    {
+      patterns: ["push_horizontal"],
+      role: "main",
+      sets: [3, 4],
+      main_ok: true,
+    },
+    {
+      patterns: ["pull_horizontal", "pull_vertical"],
+      role: "secondary",
+      sets: [3, 4],
+    },
+    { patterns: ["push_vertical"], role: "secondary", sets: [3, 3] },
+    {
+      patterns: ["pull_vertical", "pull_horizontal"],
+      role: "secondary",
+      sets: [3, 3],
+    },
+    {
+      patterns: ["isolation_upper"],
+      role: "accessory",
+      sets: [2, 3],
+      extra: SHOULDER,
+    },
+    {
+      patterns: ["isolation_upper"],
+      role: "accessory",
+      sets: [2, 3],
+      extra: ARMS,
+    },
+  ],
+  lower_heavy: LOWER_HEAVY,
+  lower_light: LOWER_LIGHT,
+  push: [
+    {
+      patterns: ["push_horizontal"],
+      role: "main",
+      sets: [3, 4],
+      main_ok: true,
+    },
+    { patterns: ["push_vertical"], role: "secondary", sets: [3, 3] },
+    {
+      patterns: ["push_horizontal"],
+      role: "secondary",
+      sets: [3, 3],
+      other_angle_than_first: true,
+    },
+    {
+      patterns: ["isolation_upper"],
+      role: "accessory",
+      sets: [3, 3],
+      delt_heads: ["side"],
+      extra: SHOULDER,
+    },
+    {
+      patterns: ["isolation_upper"],
+      role: "accessory",
+      sets: [2, 3],
+      extra: { ...ARMS, primary_muscles_any: ["triceps"] },
+    },
+  ],
+  pull: [
+    { patterns: ["pull_vertical"], role: "main", sets: [3, 4], main_ok: true },
+    { patterns: ["pull_horizontal"], role: "secondary", sets: [3, 4] },
+    { patterns: ["pull_horizontal", "hinge"], role: "secondary", sets: [3, 3] },
+    {
+      patterns: ["isolation_upper"],
+      role: "accessory",
+      sets: [2, 3],
+      delt_heads: ["rear"],
+      extra: SHOULDER,
+    },
+    {
+      patterns: ["isolation_upper"],
+      role: "accessory",
+      sets: [2, 3],
+      extra: { ...ARMS, primary_muscles_any: ["biceps"] },
+    },
+    { patterns: ["core"], role: "accessory", sets: [2, 2], optional: true },
+  ],
+  legs_heavy: LOWER_HEAVY,
+  legs_light: LOWER_LIGHT,
+  // R-F26-03, E3 3.1: four runner slots of two sets each.
+  runner_strength: [
+    {
+      patterns: [...RUNNER_PATTERNS],
+      role: "accessory",
+      sets: [2, 2],
+      runner_slot_type: 3,
+      leg_low_medium: true,
+    },
+    {
+      patterns: [...RUNNER_PATTERNS],
+      role: "accessory",
+      sets: [2, 2],
+      runner_slot_type: 2,
+    },
+    {
+      patterns: [...RUNNER_PATTERNS],
+      role: "accessory",
+      sets: [2, 2],
+      runner_slot_type: 4,
+      leg_low_medium: true,
+    },
+    {
+      patterns: ["core", "carry"],
+      role: "accessory",
+      sets: [2, 2],
+      runner_slot_type: 6,
+      core_types: ["anti_extension", "anti_rotation"],
+    },
+  ],
+};
+
+const LIGHT_TEMPLATES: ReadonlySet<SessionTemplateKey> = new Set([
+  "fb_light",
+  "lower_light",
+  "legs_light",
+  "runner_strength",
+]);
+const LEG_HEAVY_MAIN: ReadonlySet<Pattern> = new Set(["squat", "hinge"]);
+
+/**
+ * German session names (OR-65 W2-09e a, R-F75-14): no letter or number at
+ * the end; the three heavy full-body days are named after their main slot
+ * (squat, hinge, horizontal push).
+ */
+const DE_NAMES: Record<SessionTemplateKey, string> = {
+  fb_a: "Ganzkörper Kniebeuge",
+  fb_b: "Ganzkörper Hüftbeuge",
+  fb_c: "Ganzkörper Drücken",
+  fb_light: "Ganzkörper leicht",
+  upper: "Oberkörper",
+  lower_heavy: "Unterkörper",
+  lower_light: "Unterkörper leicht",
+  push: "Drücken",
+  pull: "Ziehen",
+  legs_heavy: "Beine",
+  legs_light: "Beine leicht",
+  runner_strength: "Läuferkraft",
+};
+
+const DE_WEEKDAYS: Record<IsoWeekday, string> = {
+  1: "Montag",
+  2: "Dienstag",
+  3: "Mittwoch",
+  4: "Donnerstag",
+  5: "Freitag",
+  6: "Samstag",
+  7: "Sonntag",
+};
+
+/**
+ * B-01 (W3-09c, R-F75-14): every session of the week has its own name. A
+ * template name the week uses more than once takes the session's weekday
+ * ("Oberkörper Montag", "Oberkörper Donnerstag"), never a letter or number,
+ * so the server has nothing to number ("Oberkörper 2") and the check finds
+ * no `session_names_numbered`. A name used once stays as it is. Every
+ * strength session of the template has its weekday; one without keeps its
+ * name (the server then decides).
+ */
+export function distinctSessionNames<
+  T extends { name_de: string; weekday: IsoWeekday | null },
+>(sessions: readonly T[]): T[] {
+  const key = (name: string) => name.trim().toLowerCase();
+  const count = new Map<string, number>();
+  for (const s of sessions)
+    count.set(key(s.name_de), (count.get(key(s.name_de)) ?? 0) + 1);
+  return sessions.map((s) =>
+    (count.get(key(s.name_de)) ?? 0) > 1 && s.weekday !== null
+      ? { ...s, name_de: `${s.name_de} ${DE_WEEKDAYS[s.weekday]}` }
+      : s,
+  );
+}
+
+/* ----------------------------------------------------------------- Input/Output */
+
+export interface SessionSlotsInput {
+  session_key: string;
+  template: SessionTemplateKey;
+  profile: PlannerProfile;
+  catalog: readonly PlannerExercise[];
+  /** Resolved strength level (W2-06); null counts as beginner. */
+  level: Level | null;
+  weekday: IsoWeekday | null;
+  leg_load: LegLoadLevel;
+  place: Place | null;
+  wave_day: "A" | "B" | null;
+  /** Inputs from W2-06/W2-04 (OR-27). */
+  budget_min: number;
+  combine_run_min: number | null;
+  cardio_finisher_min: number | null;
+  mobility_after_min: number | null;
+  /** Second upper day: main and slot 2 swap planes (F26). */
+  swap_pull_planes?: boolean;
+  /** pull slot 3 may take a hinge only without a leg day within 48 h. */
+  leg_day_within_48h?: boolean;
+  /** Priority of the week (W2-06); decides when runner slots drop (R-F111-05). */
+  priority?: Priority;
+  /** Runner types already used this week (candidate order, R-F26-04). */
+  used_runner_types?: readonly StrengthRunnerSlotType[];
+  /**
+   * W2-09a (A-01, A-02): sets per slot fitted to the weekly target and the
+   * leg sets of the day (`fitWeekSets`); 0 leaves the slot out. Missing ids
+   * keep the table value.
+   */
+  sets_by_slot?: Readonly<Record<string, number>>;
+  /** W2-09a (A-07): slots that time shortening never drops (last slot of a weekly pattern). */
+  keep_slots?: readonly string[];
+  /** W2-09a (A-07): slot_id → pattern its representative should have (a weekly pattern no other slot carries). */
+  prefer_patterns?: Readonly<Record<string, Pattern>>;
+}
+
+export type SlotHint =
+  | {
+      code: "pattern_uncovered";
+      data: { slot_id: string; pattern: string; suggest: string | null };
+    }
+  | { code: "few_candidates"; data: { slot_id: string; count: number } };
+
+export interface SessionSlotsResult {
+  session: SessionTemplate;
+  notices: Array<{
+    code: PlannerNoticeCode;
+    data: Record<string, string | number | boolean | null>;
+  }>;
+  hints: SlotHint[];
+  /** Time estimate of the final session (ratio/band only, OR-22). */
+  time: SessionTimeEstimate;
+  /** F64 steps that ran (1–8). */
+  steps: number[];
+  /** Step 1 ran: mobility after strength goes to its own day. */
+  mobility_moved: boolean;
+  /** budget_ratio above TIME_PLANNER_MAX_FOR_MINIMUM after all steps: feasibility tight (U-b-23). */
+  tight: boolean;
+  /** runner_strength that does not fit after dropping the core slot (U-a-16). */
+  unit_dropped: boolean;
+  /** Representative (first) candidate per kept slot: slot_id → exercise_id (W2-09a). */
+  representatives: Record<string, string>;
+  /** Slots dropped for time (F64 step 8, E6 2.13 Zeit Schritt 5), with their representative. */
+  dropped: Array<{ slot: SessionSlot; exercise_id: string }>;
+}
+
+/* ----------------------------------------------------------------- Helpers */
+
+const pickRange = (v: RirValue, beginner: boolean): number | null =>
+  v === null ? null : typeof v === "number" ? v : beginner ? v[1] : v[0];
+const lower = (v: number | NumberPair): number =>
+  typeof v === "number" ? v : v[0];
+const upper = (v: number | NumberPair): number =>
+  typeof v === "number" ? v : v[1];
+const isLegPattern = (p: Pattern): boolean => LEG_PATTERNS.includes(p);
+
+function repsOf(
+  profile: PlannerProfile,
+  role: SlotRole,
+  pattern: Pattern,
+  beginner: boolean,
+): [number, number] {
+  const goal = profile.primary_goal;
+  const row = REP_RANGES[goal] as {
+    main: NumberPair;
+    main_beginner?: NumberPair;
+    main_upper?: NumberPair;
+    secondary: NumberPair;
+    accessory: NumberPair;
+  };
+  if (role === "main") {
+    if (
+      goal === "endurance_running" &&
+      !isLegPattern(pattern) &&
+      row.main_upper
+    )
+      return [...row.main_upper];
+    if (beginner) return [...(row.main_beginner ?? REP_RANGE_BEGINNER)];
+    return [...row.main];
+  }
+  if (beginner && role === "secondary") return [...REP_RANGE_BEGINNER];
+  return [...row[role]];
+}
+
+function rirOf(
+  profile: PlannerProfile,
+  role: SlotRole,
+  pattern: Pattern,
+  beginner: boolean,
+  lightLeg: boolean,
+  mediumProtected: boolean,
+): number {
+  const row = TARGET_RIR[role];
+  let rir = row.standard as number;
+  if (beginner) rir = pickRange(row.beginner, true) ?? rir;
+  else if (profile.primary_goal === "strength")
+    rir = pickRange(row.strength, false) ?? rir;
+  // U-a-23: the light-day column applies to leg exercises only.
+  if (lightLeg && isLegPattern(pattern))
+    rir = Math.max(rir, pickRange(row.light_leg_day, false) ?? rir);
+  if (mediumProtected)
+    rir = Math.max(rir, pickRange(row.protect_area, false) ?? rir);
+  return Math.min(rir, PLANNER_TARGET_RIR_MAX);
+}
+
+function restOf(
+  profile: PlannerProfile,
+  role: SlotRole,
+  pattern: Pattern,
+): number {
+  const row = REST_SECONDS[profile.primary_goal] as {
+    main: number | NumberPair;
+    main_upper?: number;
+    secondary: number | NumberPair;
+    accessory: number | NumberPair;
+  };
+  if (
+    role === "main" &&
+    profile.primary_goal === "endurance_running" &&
+    !isLegPattern(pattern)
+  )
+    return row.main_upper ?? upper(row.main);
+  return upper(row[role]);
+}
+
+function restFloorOf(profile: PlannerProfile, role: SlotRole): number {
+  const row = REST_SECONDS[profile.primary_goal] as Record<
+    string,
+    number | NumberPair
+  >;
+  return Math.max(REST_MIN_S, lower(row[role] as number | NumberPair));
+}
+
+const holdOf = (traits: ExerciseTraits): number => {
+  const [lo, hi] =
+    traits.pattern === "carry" ? HOLD_SECONDS_CARRY : HOLD_SECONDS_CORE;
+  const max = traits.pattern === "carry" ? HOLD_MAX_CARRY_S : HOLD_MAX_CORE_S;
+  return Math.min(max, Math.max(lo, Math.min(hi, traits.hold_s ?? lo)));
+};
+
+/** Strength goal for the main lift (R-F36-06, R-F37-01). */
+const strengthGoal = (p: PlannerProfile): boolean =>
+  p.primary_goal === "strength";
+
+/* ----------------------------------------------------------------- Slot building */
+
+interface Built {
+  slot: PlannedSlot;
+  top: RankedCandidate;
+  spec: SlotSpec;
+}
+
+/** Specs of a template for this session, with plane swap and the 48-h rule. */
+export function specsOf(
+  template: SessionTemplateKey,
+  options: {
+    swap_pull_planes?: boolean;
+    leg_day_within_48h?: boolean;
+    leg_load?: LegLoadLevel;
+    wave_day?: "A" | "B" | null;
+  } = {},
+): SlotSpec[] {
+  // E3 3.1 "/": one of both, alternating between sessions of the same kind
+  // (A/B). Day B leads with the second pattern (B24: the unilateral squat and
+  // the hip extension of lower_heavy slot 3 alternate between the chains).
+  const swapAB = options.wave_day === "B" && template !== "upper";
+  const specs = TEMPLATE_SLOTS[template].map((s) => ({
+    ...s,
+    patterns:
+      swapAB && s.patterns.length === 2 && s.runner_slot_type === undefined
+        ? [s.patterns[1]!, s.patterns[0]!]
+        : [...s.patterns],
+  }));
+  if (template === "upper") {
+    // E3 3.1: slot 4 is the other plane of slot 2; day 2 swaps the planes.
+    const first: Pattern = options.swap_pull_planes
+      ? "pull_vertical"
+      : "pull_horizontal";
+    const second: Pattern =
+      first === "pull_horizontal" ? "pull_vertical" : "pull_horizontal";
+    specs[1] = { ...(specs[1] as SlotSpec), patterns: [first, second] };
+    specs[3] = { ...(specs[3] as SlotSpec), patterns: [second, first] };
+  }
+  // A-06 (W2-09a): a hinge makes a pull day a leg day (F27); on a K-0 day
+  // (the pull family is always K-0) slot 3 stays a row, so no hard run next
+  // to it meets hidden heavy legs (R-F50-01, R-F80-07).
+  if (
+    template === "pull" &&
+    (options.leg_day_within_48h || (options.leg_load ?? "none") === "none")
+  ) {
+    specs[2] = { ...(specs[2] as SlotSpec), patterns: ["pull_horizontal"] };
+  }
+  return specs;
+}
+
+function slotOf(
+  input: SessionSlotsInput,
+  spec: SlotSpec,
+  index: number,
+  firstAngleSlot: string | null,
+): PlannedSlot {
+  const { profile, template } = input;
+  const beginner = (input.level ?? "beginner") === "beginner";
+  const light = LIGHT_TEMPLATES.has(template) || input.leg_load === "light";
+  const protectedAreas = protectedAreasOf(profile);
+  const [smin, smax] = spec.sets;
+  // R-F26-02: beginners one set less per slot, at least 2.
+  const setsMin = beginner ? Math.max(2, smin - 1) : smin;
+  const setsMax = beginner ? Math.max(2, smax - 1) : smax;
+  const pattern = spec.patterns[0] as Pattern;
+  const reps = repsOf(profile, spec.role, pattern, beginner);
+  const holdAllowed = spec.role === "accessory";
+  return {
+    slot_id: `${input.session_key}-${index + 1}`,
+    required: spec.role !== "accessory",
+    optional: spec.role === "accessory",
+    pattern,
+    role: spec.role,
+    sets_min: setsMin,
+    sets_max: setsMax,
+    sets_target: setsMax,
+    reps_min: reps[0],
+    reps_max: reps[1],
+    target_seconds: null,
+    target_rir: rirOf(profile, spec.role, pattern, beginner, light, false),
+    rest_s: restOf(profile, spec.role, pattern),
+    set_scheme: "straight",
+    warmup_sets: 0,
+    leg_damage_max: light ? "medium" : "high",
+    runner_slot_type: spec.runner_slot_type ?? null,
+    filter: {
+      patterns: [...spec.patterns],
+      roles_ok:
+        spec.role === "main"
+          ? ["main"]
+          : spec.role === "secondary"
+            ? ["main", "secondary"]
+            : ["main", "secondary", "accessory"],
+      core_types: spec.core_types ? [...spec.core_types] : null,
+      delt_heads: spec.delt_heads ? [...spec.delt_heads] : null,
+      push_angle_differs_from: spec.other_angle_than_first
+        ? firstAngleSlot
+        : null,
+      measure: holdAllowed ? null : "reps",
+      exclude_high_area: protectedAreas,
+      exclude_jumps_and_fast_lifts: protectedAreas.some((a) =>
+        NO_JUMP_AREAS.includes(a),
+      ),
+      place: input.place,
+      unilateral: null,
+      main_ok: spec.main_ok === true ? true : null,
+      level_max: input.level ?? "beginner",
+      ...(spec.leg_low_medium
+        ? { leg_damage_in: ["low", "medium"] as LegDamage[] }
+        : {}),
+      ...(spec.extra ?? {}),
+    },
+    superset_with: null,
+  };
+}
+
+/** Ranked candidates of a slot, honouring "other angle than slot 1". */
+function rankedFor(
+  slot: PlannedSlot,
+  input: SessionSlotsInput,
+  firstTop: ExerciseTraits | null,
+  usedIds: ReadonlySet<string> = new Set(),
+): Built["top"][] {
+  let ranked = rankedCandidates(
+    slot,
+    input.profile,
+    input.catalog,
+    input.used_runner_types ?? [],
+  );
+  // W2-09a: an exercise represents one slot of the session; a later slot
+  // takes the next candidate (two pull slots are not the same pull-up).
+  const fresh = ranked.filter((c) => !usedIds.has(c.exercise.exercise_id));
+  if (fresh.length > 0) ranked = fresh;
+  // The slot's filter keeps only that pattern, so every later candidate
+  // list (candidatesFor) agrees with the representative.
+  const wanted = input.prefer_patterns?.[slot.slot_id];
+  if (wanted && ranked.some((c) => c.traits.pattern === wanted)) {
+    ranked = ranked.filter((c) => c.traits.pattern === wanted);
+    slot.filter.patterns = [wanted];
+  }
+  if (slot.filter.push_angle_differs_from === null || firstTop === null)
+    return ranked;
+  return ranked.filter((c) => c.traits.push_angle !== firstTop.push_angle);
+}
+
+/** Equipment that only carries the body (as the check counts bodyweight, U-a-22). */
+const BODY_ONLY_NEEDS: ReadonlySet<string> = new Set([
+  "pull_up_bar",
+  "dip_bars",
+  "bench",
+  "box",
+]);
+
+/** Sets values that depend on the representative (first) candidate. */
+function finishSlot(input: SessionSlotsInput, b: Built): void {
+  const { profile } = input;
+  const { slot, top } = b;
+  const beginner = (input.level ?? "beginner") === "beginner";
+  const protectedAreas = protectedAreasOf(profile);
+  const medium = protectedAreas.some(
+    (a) => top.traits.area_load[a]?.level === "medium",
+  );
+  const lightLeg = slot.leg_damage_max !== "high";
+  // A-05 (W2-09a): F27 asks RIR >= 3 of every exercise with a leg muscle in
+  // `primary_muscles` on a light day, whatever its pattern (runner slot 4:
+  // abductors as isolation_lower).
+  const legMuscle = top.exercise.primary_muscles.some((m) =>
+    (LEG_MUSCLES as readonly string[]).includes(m),
+  );
+  if (top.traits.measure === "seconds") {
+    // U-b-42: hold row, no reps, no RIR target.
+    slot.reps_min = null;
+    slot.reps_max = null;
+    slot.target_rir = null;
+    slot.target_seconds = holdOf(top.traits);
+  } else {
+    slot.target_rir = rirOf(
+      profile,
+      slot.role,
+      top.traits.pattern,
+      beginner,
+      lightLeg,
+      medium,
+    );
+    if (lightLeg && legMuscle)
+      slot.target_rir = Math.min(
+        Math.max(slot.target_rir, LIGHT_LEG_RIR_MIN),
+        PLANNER_TARGET_RIR_MAX,
+      );
+    // R-F72-03: medium load in a protected area needs reps >= 8.
+    if (
+      medium &&
+      slot.reps_min !== null &&
+      slot.reps_max !== null &&
+      slot.reps_min < PROTECT_AREA_MEDIUM_REPS_MIN
+    ) {
+      const width = slot.reps_max - slot.reps_min;
+      slot.reps_min = PROTECT_AREA_MEDIUM_REPS_MIN;
+      slot.reps_max = PROTECT_AREA_MEDIUM_REPS_MIN + width;
+    }
+    // OR-65 W2-09e (f), R-F80-10, U-a-22: a bodyweight exercise (nothing
+    // but bar, dip bars, bench or box) progresses by repetitions, so its
+    // range is at least REP_WIDTH_BODYWEIGHT[0] wide (at most [1]). It
+    // widens around its middle (the time model counts the middle), never
+    // below 1 or the protected-area floor (R-F72-03).
+    if (
+      slot.reps_min !== null &&
+      slot.reps_max !== null &&
+      top.exercise.needs.every((need) => BODY_ONLY_NEEDS.has(need))
+    ) {
+      const [lo, hi] = REP_WIDTH_BODYWEIGHT;
+      const width = slot.reps_max - slot.reps_min;
+      if (width < lo) {
+        const floor = medium ? PROTECT_AREA_MEDIUM_REPS_MIN : 1;
+        const min = Math.max(
+          floor,
+          Math.min(slot.reps_min, slot.reps_min - Math.ceil((lo - width) / 2)),
+        );
+        slot.reps_max = Math.max(slot.reps_max, min + lo);
+        slot.reps_min = min;
+      } else if (width > hi) slot.reps_max = slot.reps_min + hi;
+    }
+  }
+  // R-F36-03: leg compound with high leg damage rests 30 s longer.
+  if (
+    top.traits.compound &&
+    top.traits.leg_damage === "high" &&
+    isLegPattern(top.traits.pattern)
+  )
+    slot.rest_s += REST_BONUS_HIGH_DAMAGE_LEG_S;
+  if (slot.role === "main") {
+    const heavy = (slot.reps_max ?? 99) <= 6;
+    slot.warmup_sets = heavy ? HEAVY_RAMP.length : MODERATE_RAMP.length;
+    // R-F37-01..04, U-a-26.
+    const strengthMain =
+      strengthGoal(profile) ||
+      (profile.primary_goal === "muscle_gain" &&
+        profile.secondary_goals.includes("strength"));
+    if (
+      strengthMain &&
+      !beginner &&
+      heavy &&
+      input.wave_day !== "B" &&
+      !lightLeg &&
+      !medium &&
+      top.exercise.needs.length > 0
+    )
+      slot.set_scheme = "top_backoff";
+  }
+  if (input.template === "runner_strength" && slot.slot_id.endsWith("-1"))
+    slot.warmup_sets = 1;
+}
+
+/* ----------------------------------------------------------------- Time */
+
+function timeInput(
+  input: SessionSlotsInput,
+  built: Built[],
+  generalWarmup: number,
+  cardio: number | null,
+  mobility: number | null,
+): SessionTimeInput {
+  const groups = new Map<string, number>();
+  let next = 1;
+  for (const b of built) {
+    const partner = b.slot.superset_with;
+    if (partner === null) continue;
+    const key = [b.slot.slot_id, partner].sort().join("|");
+    if (!groups.has(key)) groups.set(key, next++);
+  }
+  const main = built.find((b) => b.slot.role === "main");
+  return {
+    items: built.map((b, i) => ({
+      plan_item_id: b.slot.slot_id,
+      traits: b.top.traits,
+      role: b.slot.role,
+      sets: b.slot.sets_target,
+      reps_min: b.slot.reps_min,
+      reps_max: b.slot.reps_max,
+      target_seconds: b.slot.target_seconds,
+      rest_seconds: b.slot.rest_s,
+      superset_group:
+        b.slot.superset_with === null
+          ? null
+          : (groups.get(
+              [b.slot.slot_id, b.slot.superset_with].sort().join("|"),
+            ) ?? null),
+      exercise_order: i + 1,
+    })),
+    warmup_sets_main: main
+      ? main.slot.warmup_sets
+      : input.template === "runner_strength"
+        ? 1
+        : 0,
+    general_warmup_min: generalWarmup,
+    cardio_finisher_min: cardio,
+    mobility_after_min: mobility,
+    combine_run_min: input.combine_run_min,
+    budget_min: input.budget_min,
+  };
+}
+
+/**
+ * Isolation filter of an upper focus group (B18, W2-09a): chest first (one
+ * compound slot per upper day), then back, then shoulders.
+ */
+function focusIsolationOf(profile: PlannerProfile): SlotFilterExtra | null {
+  const order = ["chest", "back", "shoulders"];
+  for (const g of order.filter((x) =>
+    profile.focus_muscle_groups.includes(x),
+  )) {
+    if (g === "chest")
+      return {
+        isolation_groups: ["chest_back"],
+        primary_muscles_any: ["chest"],
+      };
+    if (g === "back")
+      return {
+        isolation_groups: ["chest_back"],
+        primary_muscles_any: ["lats", "upper_back", "traps"],
+      };
+    if (g === "shoulders") return { isolation_groups: ["shoulder"] };
+  }
+  return null;
+}
+
+/** A free arms slot (not the triceps/biceps slot of push/pull). */
+const isArmsSlot = (spec: SlotSpec): boolean =>
+  spec.role === "accessory" &&
+  spec.patterns.includes("isolation_upper") &&
+  (spec.extra?.isolation_groups ?? []).includes("arms") &&
+  !spec.extra?.primary_muscles_any;
+
+const isFocus = (profile: PlannerProfile, top: Built["top"]): boolean =>
+  profile.focus_muscle_groups.includes(top.exercise.muscle_group);
+
+/** Antagonist pairs for F64 step 4. */
+function antagonists(a: Pattern, b: Pattern): boolean {
+  const push = (p: Pattern) => p === "push_horizontal" || p === "push_vertical";
+  const pull = (p: Pattern) => p === "pull_horizontal" || p === "pull_vertical";
+  if ((push(a) && pull(b)) || (pull(a) && push(b))) return true;
+  const knee = new Set<Pattern>(["knee_extension", "knee_flexion"]);
+  return knee.has(a) && knee.has(b) && a !== b;
+}
+
+/* ----------------------------------------------------------------- Main entry */
+
+/**
+ * Builds one session from its template. Slots without candidates drop out
+ * (`slot_dropped_no_candidate`, hint `pattern_uncovered`); 1–2 candidates give
+ * the hint `few_candidates` (E3 3.3). Then F64 runs until `budget_ratio`
+ * reaches TIME_PLANNER_TARGET; compounds go (step 8) only while the ratio is
+ * above TIME_PLANNER_MAX_FOR_MINIMUM (U-b-23).
+ */
+export function sessionSlots(input: SessionSlotsInput): SessionSlotsResult {
+  const { profile, template } = input;
+  const notices: SessionSlotsResult["notices"] = [];
+  const hints: SlotHint[] = [];
+  const specs = specsOf(template, input);
+  let built: Built[] = [];
+  let firstTop: ExerciseTraits | null = null;
+  let preferredMains = 0;
+  const focusIso = focusIsolationOf(profile);
+  let focusSlotUsed = false;
+  specs.forEach((plainSpec, index) => {
+    let spec = plainSpec;
+    let slot = slotOf(input, spec, index, built[0]?.slot.slot_id ?? null);
+    const usedIds = new Set(built.map((b) => b.top.exercise.exercise_id));
+    let ranked = rankedFor(slot, input, firstTop, usedIds);
+    // B18 (W2-09a, R-F20-01, R-F80-06): an upper focus group takes the arms
+    // slot of the session as its own isolation slot ("other": fly, pullover),
+    // so the focus gets more than the slot table's one compound slot.
+    if (focusIso && !focusSlotUsed && isArmsSlot(plainSpec)) {
+      const focusSpec: SlotSpec = {
+        ...plainSpec,
+        patterns: ["isolation_upper"],
+        extra: focusIso,
+      };
+      const focusSlot = slotOf(
+        input,
+        focusSpec,
+        index,
+        built[0]?.slot.slot_id ?? null,
+      );
+      const focusRanked = rankedFor(focusSlot, input, firstTop, usedIds);
+      if (focusRanked.length > 0) {
+        spec = focusSpec;
+        slot = focusSlot;
+        ranked = focusRanked;
+        focusSlotUsed = true;
+      }
+    }
+    // R-F31-04: at most one preferred exercise as main per session.
+    if (slot.role === "main" && preferredMains >= PREFERRED_MAIN_PER_SESSION)
+      ranked = [
+        ...ranked.filter((c) => !c.preferred),
+        ...ranked.filter((c) => c.preferred),
+      ];
+    const top = ranked[0];
+    if (!top) {
+      notices.push({
+        code: "slot_dropped_no_candidate",
+        data: { slot_id: slot.slot_id, pattern: slot.pattern },
+      });
+      hints.push({
+        code: "pattern_uncovered",
+        data: {
+          slot_id: slot.slot_id,
+          pattern: slot.pattern,
+          suggest: slot.pattern.startsWith("pull_") ? "band_or_bar" : null,
+        },
+      });
+      return;
+    }
+    if (ranked.length < FEW_CANDIDATES_BELOW)
+      hints.push({
+        code: "few_candidates",
+        data: { slot_id: slot.slot_id, count: ranked.length },
+      });
+    // A slot missing from the fit was dropped in the first pass: it stays out.
+    const fitted = input.sets_by_slot
+      ? (input.sets_by_slot[slot.slot_id] ?? 0)
+      : undefined;
+    if (fitted === 0) return;
+    if (slot.role === "main" && top.preferred) preferredMains += 1;
+    if (index === 0) firstTop = top.traits;
+    const b: Built = { slot, top, spec };
+    finishSlot(input, b);
+    // A-10 (W2-09a): the slot is named after its representative, so a runner
+    // slot is no longer a "squat" and counts where its exercise counts.
+    slot.pattern = top.traits.pattern;
+    if (fitted !== undefined) {
+      slot.sets_target = fitted;
+      slot.sets_min = Math.min(slot.sets_min, fitted);
+      slot.sets_max = Math.max(slot.sets_max, fitted);
+    }
+    built.push(b);
+  });
+
+  const main = built.find((b) => b.slot.role === "main");
+  let generalWarmup =
+    template === "runner_strength"
+      ? 0
+      : WARMUP_BASE_MIN +
+        (main &&
+        main.top.traits.leg_damage === "high" &&
+        LEG_HEAVY_MAIN.has(main.top.traits.pattern) &&
+        input.budget_min > WARMUP_BONUS_ABOVE_SESSION_MIN
+          ? WARMUP_BONUS_HIGH_MAIN_MIN
+          : 0);
+  let cardio = input.cardio_finisher_min;
+  let mobility = input.mobility_after_min;
+  const steps: number[] = [];
+  let unitDropped = false;
+  const estimate = () =>
+    estimateSessionTime(
+      timeInput(input, built, generalWarmup, cardio, mobility),
+    );
+  // A-04 (W2-09a): a budget of 0 or less never fits; it must not switch the
+  // shortening off.
+  const over = (limit: number) => {
+    if (input.budget_min <= 0) return true;
+    const r = estimate().budget_ratio;
+    return r !== null && r > limit;
+  };
+  const keep = new Set(input.keep_slots ?? []);
+  // F27 (W2-09a, known 6): a light day keeps its first leg slot, or it would
+  // be a `none` day with 0 leg sets (B11: K-l + easy run). Only step 5 above
+  // 1.35 may still take it (the day then says `none`).
+  const lightKeep = new Set<string>();
+  if (input.leg_load === "light" && template !== "runner_strength") {
+    const firstLeg = built.find((b) =>
+      b.top.exercise.primary_muscles.some((m) =>
+        (LEG_MUSCLES as readonly string[]).includes(m),
+      ),
+    );
+    if (firstLeg) lightKeep.add(firstLeg.slot.slot_id);
+  }
+  const kept = (b: Built) =>
+    keep.has(b.slot.slot_id) || lightKeep.has(b.slot.slot_id);
+  const dropped: SessionSlotsResult["dropped"] = [];
+  const drop = (b: Built) => {
+    built = built.filter((x) => x !== b);
+    dropped.push({ slot: b.slot, exercise_id: b.top.exercise.exercise_id });
+    if (b.slot.superset_with !== null) {
+      const partner = built.find(
+        (x) => x.slot.slot_id === b.slot.superset_with,
+      );
+      if (partner) partner.slot.superset_with = null;
+    }
+  };
+  const supersetsOk = profile.supersets_allowed;
+  const pairSupersets = (): boolean => {
+    let paired = false;
+    const free = built.filter(
+      (b) =>
+        b.slot.superset_with === null &&
+        !(b.slot.role === "main" && strengthGoal(profile)),
+    );
+    for (let i = 0; i < free.length; i += 1) {
+      const a = free[i] as Built;
+      if (a.slot.superset_with !== null) continue;
+      for (let j = i + 1; j < free.length; j += 1) {
+        const c = free[j] as Built;
+        if (c.slot.superset_with !== null) continue;
+        if (!antagonists(a.slot.pattern, c.slot.pattern)) continue;
+        if (a.top.traits.long_setup && c.top.traits.long_setup) continue;
+        a.slot.superset_with = c.slot.slot_id;
+        c.slot.superset_with = a.slot.slot_id;
+        a.slot.rest_s = SUPERSET_INTRA_REST_S;
+        c.slot.rest_s = SUPERSET_INTRA_REST_S;
+        paired = true;
+        break;
+      }
+    }
+    return paired;
+  };
+
+  if (template === "runner_strength") {
+    // U-a-16: drop the core slot first, then the unit.
+    if (over(TIME_PLANNER_TARGET)) {
+      built = built.filter((b) => b.spec.runner_slot_type !== 6);
+      steps.push(3);
+    }
+    if (over(TIME_PLANNER_MAX_FOR_MINIMUM)) unitDropped = true;
+  } else {
+    if (
+      profile.session_minutes < SUPERSET_DEFAULT_BELOW_MIN &&
+      supersetsOk &&
+      pairSupersets()
+    ) {
+      notices.push({
+        code: "superset_for_time",
+        data: { session_key: input.session_key, reason: "below_30_min" },
+      });
+    }
+    const run = (step: number, action: () => boolean) => {
+      if (!over(TIME_PLANNER_TARGET)) return;
+      if (action()) steps.push(step);
+    };
+    run(1, () => {
+      if (!mobility) return false;
+      mobility = null;
+      return true;
+    });
+    run(2, () => {
+      if (generalWarmup <= WARMUP_SHORT_MIN) return false;
+      generalWarmup = WARMUP_SHORT_MIN;
+      return true;
+    });
+    run(3, () => {
+      // Isolation without focus, last first; preferred at the end; runner
+      // slots last when running has priority (R-F111-05).
+      const runnerLast =
+        (input.priority ?? profile.priority_override) === "running";
+      const droppable = built
+        .map((b, i) => ({ b, i }))
+        .filter(
+          ({ b }) =>
+            b.slot.role === "accessory" && !isFocus(profile, b.top) && !kept(b),
+        );
+      const rank = ({ b, i }: { b: Built; i: number }) =>
+        (b.top.preferred ? 2000 : 0) +
+        (runnerLast && b.top.traits.runner_slot_types.some((t) => t !== 5)
+          ? 1000
+          : 0) -
+        i;
+      droppable.sort((x, y) => rank(x) - rank(y));
+      let any = false;
+      for (const { b } of droppable) {
+        if (!over(TIME_PLANNER_TARGET)) break;
+        built = built.filter((x) => x !== b);
+        any = true;
+      }
+      return any;
+    });
+    run(4, () => {
+      if (!supersetsOk) return false;
+      const paired = pairSupersets();
+      if (paired)
+        notices.push({
+          code: "superset_for_time",
+          data: { session_key: input.session_key, reason: "time" },
+        });
+      return paired;
+    });
+    run(5, () => {
+      let any = false;
+      for (const b of built) {
+        if (b.slot.superset_with !== null) continue;
+        const floor = restFloorOf(profile, b.slot.role);
+        if (b.slot.rest_s > floor) {
+          b.slot.rest_s = floor;
+          any = true;
+        }
+      }
+      return any;
+    });
+    run(6, () => {
+      if (cardio === null || cardio <= CARDIO_FINISHER_SHORT_MIN) return false;
+      cardio = CARDIO_FINISHER_SHORT_MIN;
+      return true;
+    });
+    run(7, () => {
+      let any = false;
+      for (const b of built) {
+        if (
+          b.slot.role === "main" ||
+          !b.top.traits.compound ||
+          isFocus(profile, b.top)
+        )
+          continue;
+        if (b.slot.sets_target > 2) {
+          b.slot.sets_target -= 1;
+          b.slot.sets_min = Math.min(b.slot.sets_min, b.slot.sets_target);
+          any = true;
+        }
+      }
+      return any;
+    });
+    if (over(TIME_PLANNER_MAX_FOR_MINIMUM)) {
+      // Step 8: compounds go only above the leeway; never the main lift.
+      const order = built
+        .filter((b) => b.slot.role === "secondary" && !kept(b))
+        .sort(
+          (x, y) =>
+            Number(isFocus(profile, x.top)) - Number(isFocus(profile, y.top)) ||
+            built.indexOf(y) - built.indexOf(x),
+        );
+      let any = false;
+      for (const b of order) {
+        if (!over(TIME_PLANNER_MAX_FOR_MINIMUM)) break;
+        drop(b);
+        any = true;
+      }
+      if (any) steps.push(8);
+    }
+    if (over(TIME_PLANNER_MAX_FOR_MINIMUM)) {
+      // R-F20-03, E5 P15 (W2-09a): when the time is still short, the focus
+      // bonus sinks last: focus accessories down to two sets, then out.
+      const focusAccessories = [...built]
+        .reverse()
+        .filter(
+          (b) =>
+            b.slot.role === "accessory" && isFocus(profile, b.top) && !kept(b),
+        );
+      for (const b of focusAccessories)
+        while (b.slot.sets_target > 2 && over(TIME_PLANNER_MAX_FOR_MINIMUM)) {
+          b.slot.sets_target -= 1;
+          b.slot.sets_min = Math.min(b.slot.sets_min, b.slot.sets_target);
+        }
+      for (const b of focusAccessories)
+        if (over(TIME_PLANNER_MAX_FOR_MINIMUM)) drop(b);
+    }
+    if (over(TIME_OVERRIDABLE_ABOVE)) {
+      // E6 2.13 Zeit, Schritt 5 (A-04, W2-09a): above 1.35 keep cutting, even
+      // below four weekly sets: the finisher, then accessories (focus too),
+      // then sets down to two (main: its minimum), then secondary slots; never
+      // the main lift and its warm-up sets. The planner never yields
+      // time_budget_exceeded.
+      cardio = null;
+      for (const b of [...built].reverse())
+        if (
+          b.slot.role === "accessory" &&
+          !keep.has(b.slot.slot_id) &&
+          over(TIME_OVERRIDABLE_ABOVE)
+        )
+          drop(b);
+      for (const b of [...built].reverse()) {
+        // R-F74-01: up to 30 min the minimum template has 2 sets per lift,
+        // the main lift too (R-F23-03: 2–4 working sets).
+        const floor =
+          b.slot.role === "main" && profile.session_minutes > 30
+            ? b.slot.sets_min
+            : 2;
+        while (b.slot.sets_target > floor && over(TIME_OVERRIDABLE_ABOVE)) {
+          b.slot.sets_target -= 1;
+          b.slot.sets_min = Math.min(b.slot.sets_min, b.slot.sets_target);
+        }
+      }
+      for (const b of [...built].reverse())
+        if (
+          b.slot.role === "secondary" &&
+          !keep.has(b.slot.slot_id) &&
+          over(TIME_OVERRIDABLE_ABOVE)
+        )
+          drop(b);
+      // B-05 (W3-09c, OR-56 Nr. 3, R-F81-03): still above the block limit
+      // of the budget (1.40 up to 30 min, else 1.35), the slots kept for a
+      // weekly pattern or R-F70-04 go too, last first; never the main lift.
+      // The time wins (as OR-67 W2-09f c): the week says what is missing
+      // (`pattern_week_uncovered`, `group_frequency_unreachable`).
+      const limit =
+        input.budget_min <= SHORT_SESSION_MAX_MIN
+          ? SHORT_SESSION_MAX_RATIO
+          : TIME_OVERRIDABLE_ABOVE;
+      if (input.budget_min > 0)
+        for (const b of [...built].reverse())
+          if (b.slot.role !== "main" && over(limit)) drop(b);
+    }
+  }
+
+  const time = estimate();
+  const slots: SessionSlot[] = built.map((b) => b.slot);
+  // A-13 (W2-09a): no superset notice when shortening removed the partner.
+  if (!slots.some((x) => x.superset_with !== null))
+    for (let i = notices.length - 1; i >= 0; i -= 1)
+      if (notices[i]!.code === "superset_for_time") notices.splice(i, 1);
+  const pairs: Array<[string, string]> = [];
+  for (const s of slots) {
+    if (s.superset_with !== null && s.slot_id < s.superset_with)
+      pairs.push([s.slot_id, s.superset_with]);
+  }
+  const session: SessionTemplate = {
+    session_key: input.session_key,
+    template,
+    name_de: DE_NAMES[template],
+    weekday: input.weekday,
+    leg_load: input.leg_load,
+    supplementary: template === "runner_strength",
+    wave_day: input.wave_day,
+    slots,
+    general_warmup_min: generalWarmup,
+    budget_min: input.budget_min,
+    planned_min: time.minutes,
+    cardio_finisher_min: cardio,
+    mobility_after_min: mobility,
+    combine_run_min: input.combine_run_min,
+    superset_pairs: pairs,
+  };
+  return {
+    session,
+    notices,
+    hints,
+    time,
+    steps,
+    mobility_moved: steps.includes(1),
+    tight:
+      input.budget_min <= 0 ||
+      (time.budget_ratio ?? 0) > TIME_PLANNER_MAX_FOR_MINIMUM,
+    unit_dropped: unitDropped,
+    representatives: Object.fromEntries(
+      built.map((b) => [b.slot.slot_id, b.top.exercise.exercise_id]),
+    ),
+    dropped,
+  };
+}
+
+/**
+ * R-F70-04 (W3-09c2, OR-79): the groups below `required` sessions that the
+ * week notes (`group_frequency_unreachable`): only those already below
+ * before the planner's own 20-set cap (structural). A group the cap took
+ * below is the planner's to keep, never a notice.
+ */
+export function structuralFrequencyGaps<G extends string>(
+  groups: readonly G[],
+  beforeCap: ReadonlyMap<G, number>,
+  after: ReadonlyMap<G, number>,
+  required: number,
+): Array<{ group: G; sessions: number }> {
+  return groups
+    .filter(
+      (g) =>
+        (after.get(g) ?? 0) < required && (beforeCap.get(g) ?? 0) < required,
+    )
+    .map((g) => ({ group: g, sessions: after.get(g) ?? 0 }));
+}
+
+/**
+ * B-05 (W3-09c, I-16): the two places of a superset are neighbours. A pair
+ * whose places a dropped or kept slot separates ("S1-1" with "S1-4") would
+ * be stored without its superset (`buildPlanFromPicks` leaves a broken pair
+ * out), and the filled session would take longer than the planned one. The
+ * later partner moves right behind the earlier one; the main lift stays
+ * first, the order of all other slots stays.
+ */
+export function adjacentSupersets(session: SessionTemplate): SessionTemplate {
+  if (session.superset_pairs.length === 0) return session;
+  const slots = [...session.slots];
+  for (const [a, b] of session.superset_pairs) {
+    const ia = slots.findIndex((x) => x.slot_id === a);
+    const ib = slots.findIndex((x) => x.slot_id === b);
+    if (ia < 0 || ib < 0 || Math.abs(ia - ib) === 1) continue;
+    const [first, second] = ia < ib ? [ia, ib] : [ib, ia];
+    const [moved] = slots.splice(second, 1);
+    slots.splice(first + 1, 0, moved!);
+  }
+  return { ...session, slots };
+}
+
+const LEG_DAMAGE_RANK: Record<string, number> = {
+  none: 0,
+  low: 1,
+  medium: 2,
+  high: 3,
+};
+
+/**
+ * Candidates the final template still offers per slot (B-04, B-08, W3-09c):
+ * every exercise the model may pick from the list keeps the planner's plan
+ * inside its own check. The filter only narrows the candidate list (the
+ * check matches positions by `patterns` and `roles_ok`, so a user's own
+ * exercise is judged as before); the representative always stays.
+ *
+ * - The slot keeps the measure of its representative (a hold slot lists
+ *   holds, a reps slot reps): no position without a target (B-03, planner
+ *   side) and no hold counted as unknown leg load (`leg_load_above_skeleton`).
+ * - A main or secondary slot with two patterns lists only its own pattern
+ *   when its representative has it: the fallback plane stays the fallback,
+ *   so two picks never leave a weekly plane out (`pattern_week_missing`,
+ *   R-F26-05).
+ * - A carrier of a weekly pattern (`locked`, from the week) lists only
+ *   exercises that carry it (R-F26-05, E6 2.13 Zeit Nr. 3).
+ * - On a day below heavy, a slot without leg work lists no leg exercise
+ *   (`leg_load_above_skeleton`, F27).
+ * - The only compound slot of a session lists only compounds
+ *   (`no_compound`, R-F26-09).
+ * - A slot without leg work lists none with leg work (leg muscle or high
+ *   leg damage), on any day: the week may lower a heavy day. On a day below
+ *   heavy a leg slot lists none with higher leg damage than its
+ *   representative (W3-09e, `leg_load_above_skeleton`).
+ * - A candidate that on its own (the other slots at their representative)
+ *   puts the session above its block limit (1.40 up to 30 min, else 1.35)
+ *   is left out (`time_budget_exceeded`, R-F81-03).
+ */
+export function guardedCandidates(
+  session: SessionTemplate,
+  profile: PlannerProfile,
+  catalog: readonly PlannerExercise[],
+  locked: ReadonlyMap<string, readonly Pattern[]> = new Map(),
+): SessionTemplate {
+  const ranked = session.slots.map((slot) =>
+    rankedCandidates(slot as PlannedSlot, profile, catalog, []),
+  );
+  const repOf = (i: number) =>
+    ranked[i]!.find(
+      (c) => c.exercise.exercise_id === session.slots[i]!.representative_id,
+    ) ?? null;
+  const reps = session.slots.map((_, i) => repOf(i));
+  if (reps.some((r) => r === null)) return session;
+  const compoundSlots = reps.filter((r) => r!.traits.compound).length;
+  const legOf = (e: PlannerExercise) =>
+    e.primary_muscles.some((m) =>
+      (LEG_MUSCLES as readonly string[]).includes(m),
+    );
+  // Leg work in the sense of the leg load: a leg muscle or high leg damage.
+  const legWorkOf = (c: {
+    exercise: PlannerExercise;
+    traits: ExerciseTraits;
+  }) => legOf(c.exercise) || c.traits.leg_damage === "high";
+  const limit =
+    session.budget_min <= SHORT_SESSION_MAX_MIN
+      ? SHORT_SESSION_MAX_RATIO
+      : TIME_OVERRIDABLE_ABOVE;
+  const groups = new Map<string, number>();
+  session.superset_pairs.forEach(([a, b], k) => {
+    groups.set(a, k + 1);
+    groups.set(b, k + 1);
+  });
+  const main = session.slots.find((s) => s.role === "main");
+  const ratioWith = (at: number, traits: ExerciseTraits): number | null =>
+    estimateSessionTime({
+      items: session.slots.map((slot, i) => ({
+        plan_item_id: slot.slot_id,
+        traits: i === at ? traits : reps[i]!.traits,
+        role: slot.role,
+        sets: slot.sets_target,
+        reps_min: slot.reps_min,
+        reps_max: slot.reps_max,
+        target_seconds: slot.target_seconds,
+        rest_seconds: slot.rest_s,
+        superset_group: groups.get(slot.slot_id) ?? null,
+        exercise_order: i + 1,
+      })),
+      warmup_sets_main: main
+        ? main.warmup_sets
+        : session.template === "runner_strength"
+          ? 1
+          : 0,
+      general_warmup_min: session.general_warmup_min,
+      cardio_finisher_min: session.cardio_finisher_min,
+      mobility_after_min: session.mobility_after_min,
+      combine_run_min: session.combine_run_min,
+      budget_min: session.budget_min,
+    }).budget_ratio;
+  const slots = session.slots.map((slot, i) => {
+    const rep = reps[i]!;
+    const measure = rep.traits.measure;
+    const own =
+      slot.role !== "accessory" &&
+      slot.runner_slot_type === null &&
+      slot.filter.patterns.length === 2 &&
+      rep.traits.pattern === slot.filter.patterns[0]
+        ? slot.filter.patterns[0]
+        : null;
+    const onlyCompound = compoundSlots === 1 && rep.traits.compound;
+    const excluded = ranked[i]!.filter((c) => {
+      if (c === rep || c.traits.measure !== measure) return false;
+      if (own !== null && c.traits.pattern !== own) return true;
+      // A slot without leg work on a day below heavy never brings leg sets
+      // in (F27: light 1–5, none 0; `leg_load_above_skeleton`).
+      // Leg work counts with a leg muscle or high leg damage (W3-09e).
+      // Also on a heavy day: the week may lower the day (beginner, taper,
+      // runs nearby) and then a leg pick in a non-leg slot is extra leg sets.
+      if (!legWorkOf(rep) && legWorkOf(c)) return true;
+      // On a light day a leg slot never lists a heavier leg exercise: no
+      // higher leg damage than its representative (W3-09e).
+      if (
+        session.leg_load !== "heavy" &&
+        legWorkOf(rep) &&
+        LEG_DAMAGE_RANK[c.traits.leg_damage] >
+          LEG_DAMAGE_RANK[rep.traits.leg_damage]
+      )
+        return true;
+      const keepPatterns = locked.get(slot.slot_id);
+      if (keepPatterns && !keepPatterns.includes(c.traits.pattern)) return true;
+      if (onlyCompound && !c.traits.compound) return true;
+      if (session.budget_min <= 0) return false;
+      const r = ratioWith(i, c.traits);
+      return r !== null && r > limit + 1e-9;
+    }).map((c) => c.exercise.exercise_id);
+    return {
+      ...slot,
+      filter: {
+        ...slot.filter,
+        measure: slot.filter.measure ?? measure,
+        ...(excluded.length > 0
+          ? {
+              exclude_ids: [
+                ...new Set([...(slot.filter.exclude_ids ?? []), ...excluded]),
+              ].sort(),
+            }
+          : {}),
+      },
+    };
+  });
+  return { ...session, slots };
+}
+
+/**
+ * Whether the main slot of a template has a candidate here. W2-06 skips a
+ * template whose main slot is empty (`pull` without a bar) and only builds
+ * it when no other template is left (the slot then drops, never
+ * `main_slot_unfilled`).
+ */
+export function mainSlotCovered(
+  input: Pick<
+    SessionSlotsInput,
+    | "template"
+    | "profile"
+    | "catalog"
+    | "level"
+    | "place"
+    | "leg_load"
+    | "session_key"
+  >,
+): boolean {
+  const spec = TEMPLATE_SLOTS[input.template][0] as SlotSpec;
+  if (spec.role !== "main") return true;
+  const slot = slotOf(
+    {
+      ...input,
+      weekday: null,
+      wave_day: null,
+      budget_min: 60,
+      combine_run_min: null,
+      cardio_finisher_min: null,
+      mobility_after_min: null,
+    },
+    spec,
+    0,
+    null,
+  );
+  return candidatesFor(slot, input.profile, input.catalog, []).length > 0;
+}
+
+/** First template of `order` whose main slot is covered; else the first. */
+export function pickTemplate(
+  order: readonly SessionTemplateKey[],
+  input: Pick<
+    SessionSlotsInput,
+    "profile" | "catalog" | "level" | "place" | "leg_load" | "session_key"
+  >,
+): SessionTemplateKey {
+  for (const template of order)
+    if (mainSlotCovered({ ...input, template })) return template;
+  return order[0] as SessionTemplateKey;
+}
+
+/* ----------------------------------------------------------------- Mobility */
+
+/** Structural view of a mobility catalog row (src/shared/mobility-catalog.ts). */
+export interface MobilityRow {
+  readonly id: string;
+  readonly areas: readonly string[];
+  readonly mode: "hold" | "reps" | "flow";
+  readonly per_side: boolean;
+  readonly min_s: number;
+  readonly timing_use: "pre" | "post" | "both";
+}
+
+const MOBILITY_AREA_ORDER = [
+  "neck",
+  "shoulders",
+  "upper_back",
+  "lower_back",
+  "hips",
+  "hamstrings",
+  "calves_ankles",
+  "wrists",
+  "feet",
+  "adductors",
+] as const;
+
+/** Protected body areas as mobility areas (R-F60-02). */
+const PROTECT_TO_MOBILITY: Partial<Record<string, string>> = {
+  shoulder: "shoulders",
+  neck: "neck",
+  wrist: "wrists",
+  lower_back: "lower_back",
+  hip: "hips",
+  ankle: "calves_ankles",
+};
+
+/** Mobility areas by priority (R-F60-01..05, E3-7). */
+export function mobilityAreasOf(
+  profile: PlannerProfile,
+  minutes: number,
+): string[] {
+  const stiff = (profile.mobility?.stiff_areas ?? []).flatMap((a) =>
+    a === "knees" ? ["hips", "calves_ankles"] : [a],
+  );
+  const runs = profile.run?.runs_per_week ?? 0;
+  const both = profile.modules.strength && profile.modules.running;
+  const protectedMob = new Set(
+    protectedAreasOf(profile)
+      .map((a) => PROTECT_TO_MOBILITY[a])
+      .filter((a): a is string => !!a),
+  );
+  const score = new Map<string, number>();
+  for (const a of MOBILITY_AREA_ORDER) {
+    let s = 0;
+    if (!protectedMob.has(a)) {
+      if (profile.job === "sitting" && (a === "hips" || a === "upper_back"))
+        s += 1;
+      if (
+        runs >= 2 &&
+        ["calves_ankles", "hips", "hamstrings", "feet"].includes(a)
+      )
+        s += 1;
+      if (both && (a === "calves_ankles" || a === "hips")) s += 1;
+      if (profile.modules.strength && (a === "calves_ankles" || a === "hips"))
+        s += 1;
+      if (profile.modules.strength && (a === "shoulders" || a === "upper_back"))
+        s += 1;
+    }
+    if (stiff.includes(a)) s += 3;
+    score.set(a, s);
+  }
+  const max =
+    minutes < 15
+      ? MOBILITY_AREAS_MAX.below_15_min
+      : MOBILITY_AREAS_MAX.from_15_min;
+  const stiffFirst = [...new Set(stiff)].filter((a) =>
+    (MOBILITY_AREA_ORDER as readonly string[]).includes(a),
+  );
+  const rest = MOBILITY_AREA_ORDER.filter(
+    (a) => !stiffFirst.includes(a) && (score.get(a) ?? 0) > 0,
+  ).sort((x, y) => (score.get(y) ?? 0) - (score.get(x) ?? 0));
+  return [...stiffFirst, ...rest].slice(0, max);
+}
+
+export interface MobilitySlotsInput {
+  profile: PlannerProfile;
+  /** Weekdays of strength sessions, leg days and runs (W2-06). */
+  strength_days: IsoWeekday[];
+  leg_days: IsoWeekday[];
+  run_days: IsoWeekday[];
+  hard_run_days: IsoWeekday[];
+}
+
+/** Warm-up, morning and session mobility slots (F58, F59, F92, F93, U-b-20). */
+export function mobilitySlots(input: MobilitySlotsInput): MobilitySlot[] {
+  const { profile } = input;
+  const both = profile.modules.strength && profile.modules.running;
+  const mob = profile.mobility;
+  const hasRoutine =
+    !!mob &&
+    ((profile.modules.morning_routine && mob.morning_minutes !== null) ||
+      (profile.modules.mobility_sessions && (mob.sessions_per_week ?? 0) > 0));
+  const out: MobilitySlot[] = [];
+  const sorted = (d: IsoWeekday[]) => [...new Set(d)].sort((a, b) => a - b);
+  // R-F58-01: every strength and run session has a warm-up block.
+  const warm = (
+    id: string,
+    before: MobilitySlot["before"],
+    days: IsoWeekday[],
+    runLike: boolean,
+  ) => {
+    if (days.length === 0) return;
+    out.push({
+      mobility_slot_id: id,
+      kind: "warmup",
+      before,
+      weekdays: sorted(days),
+      minutes: 3,
+      require_runner_type_7: both && runLike,
+      require_feet:
+        profile.modules.running &&
+        !hasRoutine &&
+        (before === "run" || before === "hard_run"),
+      pre_training: true,
+      areas:
+        before === "strength"
+          ? ["shoulders", "upper_back"]
+          : ["hips", "calves_ankles"],
+    });
+  };
+  const legDays = new Set(input.leg_days);
+  warm(
+    "M-W-STR",
+    "strength",
+    input.strength_days.filter((d) => !legDays.has(d)),
+    false,
+  );
+  warm("M-W-LEG", "leg_day", input.leg_days, true);
+  const hard = new Set(input.hard_run_days);
+  warm(
+    "M-W-RUN",
+    "run",
+    input.run_days.filter((d) => !hard.has(d)),
+    true,
+  );
+  warm("M-W-HARD", "hard_run", input.hard_run_days, true);
+  if (mob && profile.modules.morning_routine && mob.morning_minutes !== null) {
+    // R-F58-02, R-F92-02: only the user's weekdays (null = daily).
+    out.push({
+      mobility_slot_id: "M-MORNING",
+      kind: "morning",
+      before: null,
+      weekdays: sorted(mob.morning_weekdays ?? [1, 2, 3, 4, 5, 6, 7]),
+      minutes: mob.morning_minutes,
+      require_runner_type_7: both,
+      require_feet: profile.modules.running,
+      pre_training: false,
+      areas: mobilityAreasOf(profile, mob.morning_minutes),
+    });
+  }
+  if (
+    mob &&
+    profile.modules.mobility_sessions &&
+    (mob.sessions_per_week ?? 0) > 0
+  ) {
+    const minutes = mob.sessions_minutes ?? 20;
+    for (let i = 0; i < (mob.sessions_per_week ?? 0); i += 1) {
+      out.push({
+        mobility_slot_id: `M-S${i + 1}`,
+        kind: mob.placement === "after_strength" ? "after_strength" : "session",
+        before: null,
+        weekdays: [],
+        minutes,
+        require_runner_type_7: both,
+        require_feet: profile.modules.running,
+        pre_training: false,
+        areas: mobilityAreasOf(profile, minutes),
+      });
+    }
+  }
+  return out;
+}
+
+/**
+ * Mobility exercises that may fill a mobility slot, read from `timing_use`
+ * (OR-20): before training `pre`/`both` and holds only up to 30 s per side
+ * (U-b-13); afterwards and in sessions `post`/`both`; morning: any, holds up
+ * to 45 s. Ordered: slot areas first, then catalog order. Also says whether
+ * the Art-7 and foot duties (R-F111-02, R-F59-06, U-b-20) can be met.
+ */
+export function mobilityCandidatesFor(
+  slot: MobilitySlot,
+  catalog: readonly MobilityRow[],
+): { ids: string[]; art7_calf: boolean; art7_hip: boolean; feet: boolean } {
+  const fits = catalog.filter((m) => {
+    if (slot.pre_training) {
+      if (m.timing_use === "post") return false;
+      if (m.mode === "hold" && m.min_s > WARMUP_STATIC_HOLD_MAX_S) return false;
+      return true;
+    }
+    if (slot.kind === "morning")
+      return m.mode !== "hold" || m.min_s <= MORNING_HOLD_MAX_S;
+    return m.timing_use !== "pre";
+  });
+  const inArea = (m: MobilityRow) =>
+    slot.areas.length === 0 || m.areas.some((a) => slot.areas.includes(a));
+  const ordered = [...fits.filter(inArea), ...fits.filter((m) => !inArea(m))];
+  const has = (area: string) => fits.some((m) => m.areas.includes(area));
+  return {
+    ids: ordered.map((m) => m.id),
+    art7_calf:
+      !slot.require_runner_type_7 ||
+      (RUNNER_MOBILITY_MIN_ART7 > 0 && has("calves_ankles")),
+    art7_hip:
+      !slot.require_runner_type_7 ||
+      (RUNNER_MOBILITY_MIN_ART7 > 0 && has("hips")),
+    feet: !slot.require_feet || (RUNNER_FOOT_MIN > 0 && has("feet")),
+  };
+}

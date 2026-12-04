@@ -17,6 +17,8 @@
  * a diagnosis, an assessment or a training clearance.
  */
 import type { ArnoldExercise } from "./arnold-schema-v1.js";
+import type { IsoWeekday } from "../analytics/planner/types.js";
+import { HEALTH_NOTICE_TEXT_VERSION } from "./health-notice.js";
 import {
   BODY_AREA_LABEL,
   DAILY_ACTIVITY_LABEL,
@@ -57,6 +59,7 @@ import {
   type OpenQuestion,
   type OnboardingValidationIssue,
   type OnboardingValidationResult,
+  type RequiredFieldsRoute,
   type RequiredProfileField,
   type TrainingSessionInputLike,
 } from "./onboarding-contract.js";
@@ -243,23 +246,30 @@ function isAnswered(
     // Route v2 only (OR-10): where runs go next to strength, and the notice.
     case "training.run_placement":
       return training.run_placement !== undefined;
+    // A changed text asks for a new confirmation (R-F109-04, I-24): only
+    // the current text version counts.
     case "person.health_notice":
-      return profile.person.health_notice?.adult_confirmed === true;
+      return (
+        profile.person.health_notice?.adult_confirmed === true &&
+        profile.person.health_notice.text_version === HEALTH_NOTICE_TEXT_VERSION
+      );
   }
 }
 
 /** The required answers for this profile's path and modules. */
 export function requiredFieldsOf(
   profile: OnboardingProfile,
+  route: RequiredFieldsRoute = "v1",
 ): RequiredProfileField[] {
-  return requiredFieldsFor(profile.path, modulesOf(profile.training));
+  return requiredFieldsFor(profile.path, modulesOf(profile.training), route);
 }
 
 /** The required answers that are still missing, in asking order. */
 export function missingRequiredFields(
   profile: OnboardingProfile,
+  route: RequiredFieldsRoute = "v1",
 ): RequiredProfileField[] {
-  return requiredFieldsOf(profile).filter(
+  return requiredFieldsOf(profile, route).filter(
     (field) => !isAnswered(profile, field),
   );
 }
@@ -273,13 +283,17 @@ export function missingRequiredFields(
  */
 export function firstOpenStep(
   profile: OnboardingProfile,
+  route: RequiredFieldsRoute = "v1",
 ): OnboardingStep | undefined {
-  const field = missingRequiredFields(profile)[0];
+  const field = missingRequiredFields(profile, route)[0];
   return field ? FIELD_STEP[field] : undefined;
 }
 
-export const isProfileComplete = (profile: OnboardingProfile) =>
-  profile.path !== null && missingRequiredFields(profile).length === 0;
+export const isProfileComplete = (
+  profile: OnboardingProfile,
+  route: RequiredFieldsRoute = "v1",
+) =>
+  profile.path !== null && missingRequiredFields(profile, route).length === 0;
 
 const RUN_QUESTION =
   "Laufen: fit bleiben, schneller oder länger? Wie oft bist du in den letzten 3 Monaten gelaufen, seit wann läufst du, und gab es eine längere Pause?";
@@ -340,11 +354,12 @@ const REQUIRED_QUESTION: Record<RequiredProfileField, string> = {
 export function openQuestions(
   profile: OnboardingProfile,
   runSetup: { required: boolean; ready: boolean },
+  route: RequiredFieldsRoute = "v1",
 ): OpenQuestion[] {
   // Fields asked with one question become one question (the run details,
   // the morning routine's days and minutes).
   const questions: OpenQuestion[] = [];
-  for (const field of missingRequiredFields(profile)) {
+  for (const field of missingRequiredFields(profile, route)) {
     const ask = REQUIRED_QUESTION[field];
     const same = questions.find((question) => question.ask === ask);
     if (same) same.fields.push(field);
@@ -417,10 +432,11 @@ const issue = (
  */
 export function validateProfile(
   profile: OnboardingProfile,
+  route: RequiredFieldsRoute = "v1",
 ): OnboardingValidationResult {
   const found: OnboardingValidationIssue[] = [];
 
-  for (const field of missingRequiredFields(profile))
+  for (const field of missingRequiredFields(profile, route))
     found.push(
       issue("error", {
         code: MISSING_FIELD_CODE[field],
@@ -562,10 +578,13 @@ function result(
 }
 
 /** Which collection steps already have all of their answers. */
-function completedSteps(profile: OnboardingProfile): OnboardingStep[] {
+function completedSteps(
+  profile: OnboardingProfile,
+  route: RequiredFieldsRoute,
+): OnboardingStep[] {
   if (profile.path === null) return [];
   const done: OnboardingStep[] = ["welcome"];
-  if (isProfileComplete(profile))
+  if (isProfileComplete(profile, route))
     done.push(profile.path === "own_plan" ? "own_plan" : "profile");
   return done;
 }
@@ -582,15 +601,18 @@ export function buildProgress(
     step: OnboardingStep;
     can_request_plan: boolean;
     can_confirm_plan: boolean;
+    /** The planner route; absent means v1. */
+    route?: RequiredFieldsRoute;
   },
 ): OnboardingProgress {
-  const required = requiredFieldsOf(profile);
-  const missing = missingRequiredFields(profile);
+  const route = context.route ?? "v1";
+  const required = requiredFieldsOf(profile, route);
+  const missing = missingRequiredFields(profile, route);
   // The path itself counts as the first answer, so choosing a button moves the
   // bar. The own-plan path has no further questions.
   const total = required.length + (profile.path === null ? 0 : 1);
   const answered = total - missing.length;
-  const complete = isProfileComplete(profile);
+  const complete = isProfileComplete(profile, route);
   // The bar covers the whole setup, not just the questions: answers are the
   // first 70%, the plan and its confirmation the rest.
   const base =
@@ -598,7 +620,7 @@ export function buildProgress(
   const tail = context.can_confirm_plan ? 20 : complete ? 10 : 0;
   return {
     current_step: context.step,
-    completed_steps: completedSteps(profile),
+    completed_steps: completedSteps(profile, route),
     answered_required: answered,
     total_required: total,
     profile_complete: complete,
@@ -1384,4 +1406,43 @@ export function mergeProfile(
     person: person as OnboardingProfile["person"],
     training: training as OnboardingProfile["training"],
   };
+}
+
+/* ------------------------------------------------- planner v2 field mapping */
+
+type SetupWeekday = (typeof WEEKDAYS)[number];
+type SetupPlace = "gym" | "home" | "outdoor";
+
+const ISO_WEEKDAY: Record<SetupWeekday, IsoWeekday> = {
+  mon: 1,
+  tue: 2,
+  wed: 3,
+  thu: 4,
+  fri: 5,
+  sat: 6,
+  sun: 7,
+};
+
+/** The ISO weekday (1 = Monday) of a setup weekday key (OR-17). */
+export const isoWeekdayOf = (weekday: SetupWeekday): IsoWeekday =>
+  ISO_WEEKDAY[weekday];
+
+/**
+ * The place per weekday as the planner takes it: keys are ISO weekdays, not
+ * the setup's "mon"... (OR-17). Null when the user named none (then the
+ * smallest common equipment counts, F107).
+ */
+export function placeByIsoWeekday(
+  training: OnboardingProfile["training"],
+): Partial<Record<IsoWeekday, SetupPlace>> | null {
+  const places = training.place_by_weekday;
+  if (!places) return null;
+  const out: Partial<Record<IsoWeekday, SetupPlace>> = {};
+  for (const [day, place] of Object.entries(places) as [
+    SetupWeekday,
+    SetupPlace | undefined,
+  ][])
+    if (place !== undefined && day in ISO_WEEKDAY)
+      out[ISO_WEEKDAY[day]] = place;
+  return Object.keys(out).length > 0 ? out : null;
 }

@@ -16,6 +16,9 @@ export type SetForm = {
   hasWeight: boolean;
   kg: string;
   reps: string;
+  /** Hold sets (reps 0, held seconds): the form counts seconds, not reps. */
+  hold: boolean;
+  seconds: string;
 };
 
 const kgText = (kg: number | null) =>
@@ -39,6 +42,8 @@ export function setForms(sets: readonly StoredSet[]): SetForm[] {
       hasWeight: s.load_basis !== "bodyweight_only",
       kg: kgText(s.load_kg),
       reps: String(s.reps),
+      hold: s.duration_s !== undefined && s.reps === 0,
+      seconds: s.duration_s === undefined ? "" : String(s.duration_s),
     }));
 }
 
@@ -68,13 +73,20 @@ const number = (text: string) => {
 /** The `update_set` arguments, null without a change, or why not. */
 export function updateSetInput(
   stored: SetForm,
-  typed: { kg: string; reps: string },
+  typed: { kg: string; reps: string; seconds?: string },
   completed: boolean,
 ):
   | { ok: true; input: Record<string, unknown> | null }
   | { ok: false; error: string } {
   const changes: Record<string, number | null> = {};
-  if (typed.reps.trim() !== stored.reps) {
+  if (stored.hold) {
+    if ((typed.seconds ?? "").trim() !== stored.seconds) {
+      const seconds = number(typed.seconds ?? "");
+      if (seconds === null || !Number.isInteger(seconds) || seconds <= 0)
+        return { ok: false, error: "Sekunden sind eine ganze Zahl über 0." };
+      changes.duration_s = seconds;
+    }
+  } else if (typed.reps.trim() !== stored.reps) {
     const reps = number(typed.reps);
     if (reps === null || !Number.isInteger(reps) || reps <= 0)
       return {

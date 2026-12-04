@@ -112,6 +112,8 @@ const SCALARS: Array<[string, number]> = [
   ["TIME_PLANNER_MAX_FOR_MINIMUM", 1.2],
   ["TIME_HINT_ABOVE", 1.2],
   ["TIME_OVERRIDABLE_ABOVE", 1.35],
+  ["SHORT_SESSION_MAX_MIN", 30],
+  ["SHORT_SESSION_MAX_RATIO", 1.4],
   ["SECONDARY_GOAL_MAX_COST_MIN", 15],
   ["SHORTEN_MIN_STRENGTH_MIN", 15],
   ["CARDIO_FINISHER_DEFAULT_MIN", 15],
@@ -169,6 +171,13 @@ const SCALARS: Array<[string, number]> = [
   ["RUN_WALK_BLOCK_MAX_S", 1440],
   ["RUN_WALK_BLOCK_MIN_REPS", 4],
   ["RUN_WALK_BUFFER_S", 300],
+  ["RUN_WALK_SESSIONS_PER_WEEK", 3],
+  // VA-4 (OR-47, OR-50) and K3 (W2-09a).
+  ["RAMP_SETS_PER_EXERCISE", 2],
+  ["COMBINE_SESSION_MIN_MIN", 40],
+  ["TAPER_WEEK_MIN_DAYS", 4],
+  ["SLOT_SETS_FLOOR", 2],
+  ["FOCUS_FIT_MAX_STEPS", 200],
   ["RUN_WALK_ADVANCE_FULFILMENT", 0.9],
   ["RUN_WALK_ADVANCE_RPE_MAX", 5],
   ["FIRST_CONTINUOUS_RUN_STEP_MAX", 3],
@@ -244,6 +253,7 @@ const SCALARS: Array<[string, number]> = [
 
 /** Structured constants of Handbuch 5.4. */
 const STRUCTURES: Array<[string, unknown]> = [
+  ["RACE_EVE_RUN_MIN", [15, 20]],
   ["LEG_MUSCLES", ["quads", "hamstrings", "glutes", "adductors", "abductors"]],
   [
     "WEEKLY_SET_RANGES",

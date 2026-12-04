@@ -20,8 +20,12 @@ import {
  */
 export const RUN_GOAL_WITHOUT_ANSWER = "fitness" as const;
 
-/** The `update_run_profile` fields the setup answered; names are the run contract's. */
-function wanted(run: OnboardingRun) {
+/**
+ * The `update_run_profile` fields the setup answered; names are the run
+ * contract's. The long-run limit goes along only in planner v2 (W4-01); the
+ * old route's run service refuses it.
+ */
+function wanted(run: OnboardingRun, planner: "v1" | "v2") {
   return {
     goal: run.goal ?? RUN_GOAL_WITHOUT_ANSWER,
     // Planning settings only: a cautious start from the running status when
@@ -40,6 +44,12 @@ function wanted(run: OnboardingRun) {
       ? { target_time_s: run.target_time_s }
       : {}),
     ...(run.reference !== undefined ? { reference: run.reference } : {}),
+    ...(planner === "v2" && run.long_run_minutes_max !== undefined
+      ? { long_run_minutes_max: run.long_run_minutes_max }
+      : {}),
+    ...(planner === "v2" && run.long_run_minutes_firm !== undefined
+      ? { long_run_minutes_firm: run.long_run_minutes_firm }
+      : {}),
   };
 }
 
@@ -50,13 +60,15 @@ function wanted(run: OnboardingRun) {
  * and a retry of an interrupted write uses the same request id.
  */
 export async function recordSetupRunProfile(
-  runs: Pick<RunService, "dataset" | "execute">,
+  runs: Pick<RunService, "dataset" | "execute"> & {
+    planner?: "v1" | "v2";
+  },
   run: OnboardingRun,
   sessionId: string,
   context: unknown,
 ): Promise<void> {
   const existing = (await runs.dataset(context)).runProfiles[0] ?? null;
-  const fields = wanted(run);
+  const fields = wanted(run, runs.planner ?? "v1");
   if (existing) {
     const stored: Record<string, unknown> = {
       goal: existing.goal,
@@ -66,6 +78,8 @@ export async function recordSetupRunProfile(
       preferred_environment: existing.preferred_environment,
       race_date: existing.race_date,
       target_time_s: existing.target_time_s,
+      long_run_minutes_max: existing.long_run_minutes_max,
+      long_run_minutes_firm: existing.long_run_minutes_firm,
     };
     const sameReference =
       !fields.reference ||

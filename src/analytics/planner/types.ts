@@ -33,7 +33,8 @@ export type AssumptionReason =
   | "run_level_unknown" // R-F1-05, R-F1-08: unknown run minutes = beginner
   | "strength_level_unknown" // R-F1-08: unclear level, beginner values
   | "equipment_bodyweight_default" // R-F1-05: no equipment named = body weight
-  | "training_days_free"; // R-F1-05: no fixed days, spread freely
+  | "training_days_free" // R-F1-05: no fixed days, spread freely
+  | "run_minutes_assumed"; // R-F21-09: run minutes unknown, runs x 40 (OR-33)
 
 /** Reason of a decision (F99, R-F99-01, R-F99-02, R-F99-04). */
 export type DecisionReason =
@@ -65,7 +66,8 @@ export type FeasibilityCode =
   | "race_half_few_runs" // R-F5-06
   | "race_half_short_prep" // R-F5-06
   | "race_half_small_base" // R-F5-06
-  | "long_run_above_max"; // R-F5-07
+  | "long_run_above_max" // R-F5-07
+  | "session_time_tight"; // E6 2.13 Zeit Schritt 4: a session between 1.20 and 1.35 of its budget, up to 1.40 at 30 min or less (VA-4, OR-52, OR-56 Nr. 3)
 
 /** Reason of a leg load class (F27, R-F27-02 to R-F27-05). */
 export type LegLoadReason =
@@ -77,7 +79,8 @@ export type LegLoadReason =
   | "plyo_high" // R-F27-04: high or drop contacts
   | "unknown_sets" // R-F27-05
   | "unknown_rir" // R-F27-05
-  | "unknown_exercise"; // R-F27-05
+  | "unknown_exercise" // R-F27-05
+  | "leg_rir_below_light"; // R-F27-03: a leg exercise below LIGHT_LEG_RIR_MIN (OR-33)
 
 /** ISO-Wochentag, 1 = Montag … 7 = Sonntag. Heißt bewusst nicht `Weekday`: Diesen Namen trägt im Bestand der Typ "mon"…"sun" (shared/weekdays.ts). */
 export type IsoWeekday = 1 | 2 | 3 | 4 | 5 | 6 | 7;
@@ -216,6 +219,8 @@ export interface PlannerProfile {
   split: "auto" | "full_body" | "upper_lower" | "push_pull_legs" | "body_part";
   /** Schwerpunktgruppen (Namen aus MUSCLE_GROUPS), höchstens 3. */
   focus_muscle_groups: string[];
+  /** E5 B09b: gewünschte Krafttage; null/fehlt = kein Wunsch (VA-4, OR-52). */
+  strength_days_wish?: number | null;
   preferred_exercise_ids: string[];
   /** Im Plan hart verboten (avoided_exercise). */
   avoided_exercise_ids: string[];
@@ -426,7 +431,25 @@ export type PlannerNoticeCode =
   | "slot_dropped_no_candidate"
   | "run_dropped_no_light_day"
   | "downgraded_for_spacing"
-  | "unit_dropped_for_spacing";
+  | "unit_dropped_for_spacing"
+  | "focus_bonus_halved" // R-F20-02: more than two focus groups (OR-33)
+  | "run_walk_capped" // R-F96-02: more than RUN_WALK_SESSIONS_PER_WEEK (OR-37)
+  | "runs_over_week_limit" // F46, U-a-42: minimum durations exceed the week limit (OR-37)
+  | "runner_strength_dropped_time" // R-F9-03: runner_strength falls away for time (VA-4, OR-52)
+  | "days_capped_fixed_weekdays" // fixed weekdays cut the training days (VA-4, OR-52)
+  | "combine_run_moved_short_session" // K3 (OR-51): combine below 40 min, the run moves to a free day (VA-4, OR-52)
+  | "race_day_units_dropped" // B-01 (W2-09b): the race day holds the race only (G-13, R-F103-01)
+  | "race_eve_strength_dropped" // B-03, K1 (W2-09b): no strength or cardio on X−1 (R-F103-02)
+  | "post_race_run_dropped" // B-06 (W2-09b): no run on X+1 (R-F103-03)
+  | "taper_strength_dropped" // B-04 (W2-09b): running priority, 1 strength unit per taper week (R-F40-03)
+  | "taper_run_dropped" // K2 (W2-09b, OR-51): an easy run falls away to reach the taper factor
+  | "pattern_week_uncovered" // OR-53 Nr. 2 (W2-09b): a weekly pattern has no candidate
+  | "split_wish_fallback" // OR-53 Nr. 3 (W2-09b): the wished split falls back to full body
+  | "focus_margin_unreachable" // OR-53 Nr. 8 (W2-09c): the focus misses median + margin for structural reasons (U-a-10)
+  | "strength_days_wish_raised" // OR-61 Nr. 2 (W2-09d): fat loss keeps 2 strength days against a wish of 1 (R-F9-04, R-F73-01)
+  | "ramp_below_range" // OR-61 Nr. 3 (W2-09d): ramp week, 2 sets per exercise put T below range_min (R-F24-01)
+  | "preferred_exercise_not_placed" // W3-09c2 (OR-79, R-F31): a wish no slot of the week holds; data exercise_id, reason weekly_pattern | no_fitting_slot
+  | "group_frequency_unreachable"; // W3-09c (OR-73): a beginner's main group stays below two sessions for structural reasons (R-F70-04); data group, sessions, required
 
 /** Ergebnis von planTemplate: stabil, mit dem Plan gespeichert (D-004, R-F13-01). */
 export interface WeekTemplate {
@@ -592,8 +615,24 @@ export interface SessionSlot {
     main_ok: boolean | null;
     /** Höchste erlaubte Katalog-Stufe (level ≤ Erfahrung). */
     level_max: Level | null;
+    /** OR-38 (VA-3), optional: `isolation_upper` only from these groups (4.2); null = any. */
+    isolation_groups?: Array<"shoulder" | "arms" | "chest_back"> | null;
+    /** OR-38: at least one of these muscles in `primary_muscles` (Trizeps, Bizeps). */
+    primary_muscles_any?: string[] | null;
+    /** OR-38: unilateral execution or a machine (fb_b slot 4). */
+    unilateral_or_machine?: boolean;
+    /** OR-38: squats must be unilateral; other patterns pass (lower_heavy 3). */
+    squat_unilateral_only?: boolean;
+    /** OR-38: allowed `leg_damage` values (lower_light 2: medium only). */
+    leg_damage_in?: LegDamage[] | null;
+    /** OR-38: exercises the template excludes (lower_light 3: no nordic-curl). */
+    exclude_ids?: string[];
   };
   superset_with: string | null;
+  /** W2-09c (OR-53 Nr. 1), optional: representative exercise of the slot when the template was built. */
+  representative_id?: string | null;
+  /** W2-09c (OR-53 Nr. 1), optional: fractional credit per set and group of the representative (F22); the week counts T with it. */
+  group_credits?: Partial<Record<VolumeGroup, number>>;
 }
 
 export interface RunSlot {
@@ -665,6 +704,7 @@ export interface WeekScaffold {
     | "run_walk"
     | "first_28_days"
     | "inactive_start"
+    | "start_low_volume" // W2-09b (B-16): R-F7-02 physical job, R-F6-02 run beginner, first 4 weeks
   >;
   days: DayPlan[];
   /** Woche: 0 in den ersten 28 Tagen, Wiedereinstieg, Lauf-Geh, Inaktive (4 Wochen). */
@@ -678,6 +718,11 @@ export interface WeekScaffold {
   /** Standard: min(max(x, min(6, caps)), caps); modifiziert: max(round_half_up(x·f), 3) bzw. 0 ohne Krafttag. */
   leg_sets_week: number | null;
   planned_load_au: number | null;
+  /** W2-09b: what the week dropped or capped (race, X−1, X+1, taper, run-walk, run limits). */
+  notices?: Array<{
+    code: PlannerNoticeCode;
+    data: Record<string, string | number | boolean | null>;
+  }>;
 }
 
 export interface DayPlan {
@@ -699,6 +744,8 @@ export interface DayPlan {
       >
     >;
     planned_min: number | null;
+    /** W2-09c, optional: the combined run of this week (taper factor, dropped on X+1); absent = the session's combine_run_min. */
+    combine_run_min?: number | null;
   } | null;
   runs: Array<{
     run_slot_id: string;
@@ -754,9 +801,15 @@ export declare function planTemplate(
   mode: PlannerMode,
   catalog: readonly PlannerExercise[],
 ): WeekTemplate;
+/**
+ * OR-47, VA-4 (W2-09a): the profile carries race distance, age, inactive_3m,
+ * job and strength_last_training. B-08 (W2-09b): it is required; without it
+ * planWeek throws (fail closed).
+ */
 export declare function planWeek(
   template: WeekTemplate,
   state: PlannerState,
+  profile: PlannerProfile,
 ): WeekScaffold;
 export declare function traitsOf(exercise: PlannerExercise): ExerciseTraits;
 export declare function legLoadOfDay(
@@ -1074,6 +1127,8 @@ export interface PlanUnderCheck {
       set_scheme: "top_backoff" | null;
       superset_group: number | null;
       exercise_order: number;
+      /** OR-65 W2-09e (g), additive: warm-up sets of the position before its working sets; absent or null = the bound slot's `warmup_sets` (R-F93-08). */
+      warmup_sets?: number | null;
     }>;
   }>;
   runs: Array<{

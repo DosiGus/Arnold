@@ -135,6 +135,16 @@ export interface OnboardingStateRepository {
    * second time.
    */
   readonly auditInTransaction: boolean;
+  /**
+   * The confirmation of one health notice text version this owner gave, if
+   * any (D-170, I-24). Both backends keep it: Postgres in its own table, the
+   * in-memory one next to the sessions, so the preview and browser tests in
+   * planner v2 can meet the notice too (OR-15).
+   */
+  findHealthNotice(
+    owner: string,
+    textVersion: string,
+  ): Promise<HealthNoticeRow | undefined>;
   /** Marks a session expired. Idempotent. */
   expireSession(sessionId: string): Promise<OnboardingRecord | undefined>;
   /**
@@ -142,6 +152,14 @@ export interface OnboardingStateRepository {
    * where the owner is a verified account; see `OnboardingAccessControl.perOwner`.
    */
   findLatestByOwner(owner: string): Promise<OnboardingRecord | undefined>;
+  /**
+   * The owner's most recently updated completed setup (A1 K3: completed
+   * setups stay stored). The planner profile of an account starts from it
+   * once the setup is over (W3-06).
+   */
+  findLatestCompletedByOwner(
+    owner: string,
+  ): Promise<OnboardingRecord | undefined>;
   /**
    * Adds a secret, so a verified owner who opens the setup again (a new chat,
    * a second card) gets one of their own. Earlier secrets keep working, up to
@@ -177,6 +195,17 @@ abstract class BaseOnboardingRepository implements OnboardingStateRepository {
   protected queue = new InProcessWriteCoordinator();
   protected lock = "onboarding";
   readonly auditInTransaction = false;
+  /** Confirmations by owner and text version; the first one is kept. */
+  private notices = new Map<string, HealthNoticeRow>();
+  private noticeKey = (owner: string, textVersion: string) =>
+    `${owner}\u0000${textVersion}`;
+
+  async findHealthNotice(owner: string, textVersion: string) {
+    return this.queue.exclusive(this.lock, async () => {
+      const row = this.notices.get(this.noticeKey(owner, textVersion));
+      return row && { ...row };
+    });
+  }
 
   async createSession(
     record: OnboardingRecord,
@@ -212,8 +241,7 @@ abstract class BaseOnboardingRepository implements OnboardingStateRepository {
     record: OnboardingRecord,
     expectedRevision: number,
     _audit?: readonly AuditEvent[],
-    // Only the Postgres backend keeps the confirmation (own table).
-    _recordHealthNotice?: HealthNoticeRow,
+    recordHealthNotice?: HealthNoticeRow,
   ) {
     return this.queue.exclusive(this.lock, async () => {
       const parsed = OnboardingRecordSchema.parse(record);
@@ -246,6 +274,15 @@ abstract class BaseOnboardingRepository implements OnboardingStateRepository {
         keepStoredSecrets(current, parsed),
       );
       await this.store(records);
+      if (recordHealthNotice) {
+        const key = this.noticeKey(
+          records[index].owner_subject,
+          recordHealthNotice.text_version,
+        );
+        // Like the table: a repeat of the same version keeps the first time.
+        if (!this.notices.has(key))
+          this.notices.set(key, { ...recordHealthNotice });
+      }
       return structuredClone(records[index]);
     });
   }
@@ -277,6 +314,20 @@ abstract class BaseOnboardingRepository implements OnboardingStateRepository {
       (record) => record.owner_subject === owner,
     );
     const latest = mine.sort(
+      (a, b) =>
+        Date.parse(b.session.updated_at_utc) -
+          Date.parse(a.session.updated_at_utc) ||
+        b.session.revision - a.session.revision,
+    )[0];
+    return latest && structuredClone(latest);
+  }
+
+  async findLatestCompletedByOwner(owner: string) {
+    const completed = (await this.load()).filter(
+      (record) =>
+        record.owner_subject === owner && record.session.status === "COMPLETED",
+    );
+    const latest = completed.sort(
       (a, b) =>
         Date.parse(b.session.updated_at_utc) -
           Date.parse(a.session.updated_at_utc) ||
