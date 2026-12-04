@@ -41,6 +41,7 @@ import {
   type TrainingPlace,
 } from "../../shared/onboarding-contract.js";
 import { requiredFieldsOf } from "../../shared/onboarding-profile.js";
+import { WEEKDAYS, type Weekday } from "../../shared/weekdays.js";
 import type { TrainingPlanVersion } from "../../shared/plan-contract.js";
 import {
   CARD_LIFTS,
@@ -127,6 +128,14 @@ export type RunPlacement = (typeof RUN_PLACEMENTS)[number]["value"];
 export type CardProfile = Profile & {
   runsPerWeek?: number;
   runPlacement?: RunPlacement;
+  /** Fixed training weekdays; the count follows them (service keeps both). */
+  trainingDays?: Weekday[];
+  /**
+   * The weekdays picked for running. Card-only: the service stores the count
+   * and the placement derived from them (`runDaysChange`), so after a reload
+   * only those are known.
+   */
+  runDays?: Weekday[];
   /** Equipment named in chat; the card only reads it for the exercise list. */
   equipment?: Equipment[];
   likedExercises?: string[];
@@ -154,6 +163,7 @@ export function cardProfileOf(p: OnboardingProfile): CardProfile {
     ...(goals.length ? { goals } : {}),
     ...(t.strength_background ? { strengthStand: t.strength_background } : {}),
     ...(t.days_per_week !== null ? { days: t.days_per_week } : {}),
+    ...(t.training_days?.length ? { trainingDays: t.training_days } : {}),
     ...(t.session_minutes !== null ? { minutes: t.session_minutes } : {}),
     ...(places.length ? { places } : {}),
     ...(t.equipment?.length ? { equipment: t.equipment } : {}),
@@ -305,6 +315,8 @@ export function patchOf(
     training.strength_background =
       (change.strengthStand as StrengthBackground | undefined) ?? null;
   if (change.days !== undefined) training.days_per_week = change.days;
+  // Weekdays decide the count: the service derives days_per_week from them.
+  if (change.trainingDays?.length) training.training_days = change.trainingDays;
   if (change.minutes !== undefined) training.session_minutes = change.minutes;
   if (has(change, "places")) training.places = change.places ?? [];
   // Both lists together: they exclude each other, and [] clears one.
@@ -651,7 +663,9 @@ export function areaQuestions(area: AreaId, p: CardProfile): CardQuestion[] {
           id: "days",
           title: "Trainingstage pro Woche",
           short: "Tage pro Woche",
-          answer: number(p.days),
+          answer: p.trainingDays?.length
+            ? weekdaysText(p.trainingDays)
+            : number(p.days),
         },
         {
           id: "minutes",
@@ -687,20 +701,16 @@ export function areaQuestions(area: AreaId, p: CardProfile): CardQuestion[] {
           answer: listOf(p.runGoals, RUN_GOAL_LABEL),
         },
         ...standQuestions("run", p.runStand),
-        p.strength
-          ? {
-              id: "runPlacement",
-              title:
-                "Wie sollen Kraft und Laufen in deine Trainingstage passen?",
-              short: "Aufteilung",
-              answer: labelOf(RUN_PLACEMENTS, p.runPlacement),
-            }
-          : {
-              id: "runsPerWeek",
-              title: "Wie oft pro Woche möchtest du laufen?",
-              short: "Läufe pro Woche",
-              answer: number(p.runsPerWeek),
-            },
+        {
+          id: "runDays",
+          title: "An welchen Tagen möchtest du laufen?",
+          short: "Lauftage",
+          answer: p.runDays?.length
+            ? weekdaysText(p.runDays)
+            : p.runsPerWeek !== undefined && (!p.strength || p.runPlacement)
+              ? `${p.runsPerWeek}× pro Woche`
+              : null,
+        },
         performance(runRefSummary(p.runRef)),
       ];
     case "mobility":
@@ -751,19 +761,6 @@ export function nextArea(done: AreaId, p: CardProfile): AreaId | null {
   const order = [...AREA_IDS.slice(at + 1), ...AREA_IDS.slice(0, at)];
   return order.find((a) => p[a] && !areaComplete(a, p)) ?? null;
 }
-
-/** The folded area's one-line summary of its required answers. */
-export const areaSummary = (area: AreaId, p: CardProfile) =>
-  areaQuestions(area, p)
-    .filter((q) => !q.optional && q.answer !== null)
-    .map((q) =>
-      q.id === "days" || q.id === "runsPerWeek"
-        ? `${q.answer}× pro Woche`
-        : q.id === "pause"
-          ? `Pause: ${q.answer}`
-          : q.answer,
-    )
-    .join(" · ");
 
 /* ------------------------------------------------------- required rows */
 
@@ -1324,6 +1321,41 @@ export type WeekUnit = {
   /** 1 = Monday; null = no fixed day. */
   day: number | null;
 };
+
+/** "Mo, Mi, Fr" for a list of weekdays. */
+export const weekdaysText = (days: readonly Weekday[]) =>
+  days.map((d) => WEEKDAY_SHORT[WEEKDAYS.indexOf(d)]).join(", ");
+
+/**
+ * What the picked running days store: how often, and with strength how they
+ * sit next to the strength days. Runs only on strength days are "combine";
+ * any run on another day makes them "extra" days. "split" is no longer asked:
+ * the strength days are all strength days.
+ */
+export function runDaysChange(
+  runDays: readonly Weekday[],
+  strengthDays: readonly Weekday[] | undefined,
+  strength: boolean,
+): Pick<CardProfile, "runsPerWeek" | "runPlacement"> {
+  const runsPerWeek = runDays.length;
+  if (!strength) return { runsPerWeek };
+  const together =
+    runDays.length > 0 &&
+    !!strengthDays?.length &&
+    runDays.every((d) => strengthDays.includes(d));
+  return { runsPerWeek, runPlacement: together ? "combine" : "extra" };
+}
+
+/** Two-letter weekday labels for the day picker, Monday first. */
+export const WEEKDAY_SHORT = [
+  "Mo",
+  "Di",
+  "Mi",
+  "Do",
+  "Fr",
+  "Sa",
+  "So",
+] as const;
 
 export const WEEKDAY_NAMES = [
   "Montag",

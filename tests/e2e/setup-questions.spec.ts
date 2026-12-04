@@ -109,6 +109,7 @@ for (const [theme, account] of [
       app.getByRole("radio", { name, exact: true }).click();
     const button = (name: string) =>
       app.getByRole("button", { name, exact: true });
+    const day = (name: string) => button(name);
     const create = button("Trainingsplan erstellen");
 
     await app.getByRole("button", { name: /Plan mit Arnold/ }).click();
@@ -127,23 +128,26 @@ for (const [theme, account] of [
     await radio("Mehr als 10");
     await arrived("Erfahrung insgesamt");
     await radio("1 bis 3 Jahre");
-    await arrived("Wie oft pro Woche möchtest du laufen?");
-    await expect(app.getByRole("radio")).toHaveCount(
-      // Geschlecht (3) and the six figures.
-      9,
-    );
-    await radio("2");
+    await arrived("An welchen Tagen möchtest du laufen?");
+    // Weekdays, not numbers: Do and So stand preselected; only Geschlecht (3)
+    // keeps radios.
+    await expect(app.getByRole("radio")).toHaveCount(3);
+    await expect(day("Do")).toHaveAttribute("aria-pressed", "true");
+    await expect(day("So")).toHaveAttribute("aria-pressed", "true");
+    await expect(day("Mo")).toHaveAttribute("aria-pressed", "false");
+    await button("Weiter").click();
     await arrived("Aktuelle Leistung");
     await expect(app.getByText("Freiwillig").last()).toBeVisible();
     await button("Überspringen").click();
     await expect(app.getByRole("heading", { level: 4 })).toHaveCount(0);
 
-    // Strength ticked after running: running is incomplete again.
+    // Strength ticked after running: the runs keep their weekdays, the
+    // placement is derived from them, so running stays complete.
     await app
       .getByRole("checkbox", { name: "Krafttraining", exact: true })
       .check();
     await progress("Frage 1 von 8");
-    await expect(app.getByText("unvollständig")).toBeVisible();
+    await expect(app.getByText("unvollständig")).toHaveCount(0);
     await audit(page, app, `kraft-frage-1-${theme}`);
     await button("Muskeln aufbauen").click();
     await button("Weiter").click();
@@ -167,7 +171,10 @@ for (const [theme, account] of [
 
     await radio("Keine");
     await arrived("Trainingstage pro Woche");
-    await radio("3");
+    // Mo, Mi, Fr stand preselected; the picked days are confirmed with "Weiter".
+    for (const d of ["Mo", "Mi", "Fr"])
+      await expect(day(d)).toHaveAttribute("aria-pressed", "true");
+    await button("Weiter").click();
     await arrived("Minuten pro Training");
     await radio("60");
     await arrived("Wo trainierst du?");
@@ -175,7 +182,8 @@ for (const [theme, account] of [
     await button("Weiter").click();
     await arrived("Aktuelle Leistung");
     await audit(page, app, `kraft-leistung-${theme}`);
-    await expect(create).toBeDisabled();
+    // Running was answered already; only the voluntary figure is open.
+    await expect(create).toBeEnabled();
     await button("Überspringen").click();
 
     // The voluntary exercise preferences come last; "Überspringen" leaves them.
@@ -185,14 +193,22 @@ for (const [theme, account] of [
     await audit(page, app, `uebungen-frage-${theme}`);
     await button("Überspringen").click();
 
-    // Strength folds to its summary; running opens with the new question.
-    await arrived("Wie sollen Kraft und Laufen in deine Trainingstage passen?");
+    // Strength folds; running was answered with weekdays before and is
+    // incomplete only because the placement now depends on the strength days.
     await expect(button("Krafttraining aufklappen")).toBeVisible();
+    await expect(button("Laufen aufklappen")).toBeVisible();
+    await button("Laufen aufklappen").click();
+    await app.getByRole("button", { name: /^Lauftage/ }).click();
+    await arrived("An welchen Tagen möchtest du laufen?");
+    // Strength days carry the hint "Kraft"; hard runs never share leg days.
     await expect(
-      app.getByText(/^Muskeln aufbauen · .* · 3× pro Woche · 60 Min\./),
+      app.getByText(
+        "Harte Läufe und Beintraining werden nie am selben Tag geplant.",
+      ),
     ).toBeVisible();
+    await expect(app.getByText("Kraft", { exact: true })).toHaveCount(3);
     await audit(page, app, `laufen-aufteilung-${theme}`);
-    await app.getByRole("radio", { name: /^Aufteilen/ }).click();
+    await button("Weiter").click();
     // The voluntary figure was passed over before and stays passed over.
     await expect(app.getByRole("heading", { level: 4 })).toHaveCount(0);
     await expect(button("Laufen aufklappen")).toBeVisible();
@@ -317,7 +333,7 @@ for (const [theme, account] of [
     await pressed("Meide ich", "Kreuzheben", true);
     await create.click();
     await expect(
-      app.getByRole("heading", { name: "Arnold baut deinen Plan …" }),
+      app.getByRole("heading", { name: "Deine Angaben werden ausgewertet …" }),
     ).toBeVisible();
     expect(errors).toEqual([]);
   });

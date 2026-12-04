@@ -26,6 +26,8 @@ import {
   nextArea,
   patchOf,
   phaseOf,
+  runDaysChange,
+  weekdaysText,
   toggleExercise,
 } from "../src/views/model/onboarding";
 import type { Profile } from "../src/views/demo/model";
@@ -243,6 +245,41 @@ describe("card taps → service → card", () => {
   });
 });
 
+describe("training and run days as weekdays", () => {
+  it("derives count and placement from the picked weekdays", () => {
+    expect(runDaysChange(["thu", "sun"], undefined, false)).toEqual({
+      runsPerWeek: 2,
+    });
+    const strength = ["mon", "wed", "fri"] as const;
+    expect(runDaysChange(["mon", "fri"], strength, true)).toEqual({
+      runsPerWeek: 2,
+      runPlacement: "combine",
+    });
+    expect(runDaysChange(["mon", "sun"], strength, true)).toEqual({
+      runsPerWeek: 2,
+      runPlacement: "extra",
+    });
+    expect(weekdaysText(["mon", "wed", "sun"])).toBe("Mo, Mi, So");
+  });
+
+  it("stores weekdays, count and placement through the service", async () => {
+    const { tap, state } = await setup();
+    await tap({ path: "arnold_plan", strength: true, run: true });
+    await tap({ trainingDays: ["mon", "wed", "fri"] } as Partial<Profile>);
+    const t = state().session.profile.training;
+    expect(t.training_days).toEqual(["mon", "wed", "fri"]);
+    expect(t.days_per_week).toBe(3);
+    await tap({
+      runDays: ["thu", "sun"],
+      ...runDaysChange(["thu", "sun"], ["mon", "wed", "fri"], true),
+    } as Partial<Profile>);
+    const p = cardProfileOf(state().session.profile);
+    expect(p.runsPerWeek).toBe(2);
+    expect(p.runPlacement).toBe("extra");
+    expect(p.trainingDays).toEqual(["mon", "wed", "fri"]);
+  });
+});
+
 describe("awaitsChat", () => {
   const state = (status: string, path: string | null, plan: unknown = null) =>
     ({ session: { status, profile: { path } }, plan }) as never;
@@ -288,13 +325,14 @@ describe("one question at a time", () => {
       "recent",
       "years",
       "pause",
-      "runsPerWeek",
+      "runDays",
       "performance",
     ]);
-    expect(ids("run", { ...base, strength: true })).toContain("runPlacement");
-    expect(ids("run", { ...base, strength: true })).not.toContain(
-      "runsPerWeek",
-    );
+    // Weekdays replace both the count and the placement question.
+    const both = ids("run", { ...base, strength: true });
+    expect(both).toContain("runDays");
+    expect(both).not.toContain("runPlacement");
+    expect(both).not.toContain("runsPerWeek");
   });
 
   it("reopens running once strength asks for the split", () => {

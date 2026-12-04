@@ -17,8 +17,10 @@ import {
   hasArea,
   isBuilding,
   patchOf,
+  runDaysChange,
   signalsBuildStart,
   type BuildWaited,
+  type CardProfile,
 } from "../model/onboarding.js";
 
 /** How often the card reads the state while ChatGPT builds the plan. */
@@ -149,8 +151,34 @@ export function useSetup(
     return queue.current;
   }, [updateTool, readTool, accept]);
 
+  // Card-only: the running weekdays (the service keeps count and placement).
+  const [runDays, setRunDays] = useState<CardProfile["runDays"]>();
+  const runDaysRef = useRef(runDays);
+
   const update = useCallback(
-    (change: Partial<Profile>) => {
+    (all: Partial<CardProfile>) => {
+      const { runDays: days, ...picked } = all;
+      if (days) {
+        setRunDays(days);
+        runDaysRef.current = days;
+      }
+      // The placement follows both day lists: when the strength days or the
+      // areas change after the runs were picked, it is derived again.
+      const known = days ?? runDaysRef.current;
+      const now = {
+        ...cardProfileOf(confirmed.current.session.profile),
+        ...pending.current,
+        ...picked,
+      };
+      const change: Partial<CardProfile> =
+        known?.length &&
+        now.run &&
+        ("trainingDays" in picked || "strength" in picked || "run" in picked)
+          ? {
+              ...picked,
+              ...runDaysChange(known, now.trainingDays, now.strength),
+            }
+          : picked;
       setLocal((l) => ({ ...l, ...change }));
       pending.current = { ...pending.current, ...change };
       if (timer.current) clearTimeout(timer.current);
@@ -220,8 +248,11 @@ export function useSetup(
     const profile = Object.keys(local).length
       ? { ...cardProfileOf(state.session.profile), ...local }
       : v.profile;
-    return askForArea({ ...v, profile });
-  }, [state, wearable, local]);
+    return askForArea({
+      ...v,
+      profile: runDays ? { ...profile, runDays } : profile,
+    });
+  }, [state, wearable, local, runDays]);
 
   return {
     watch,
