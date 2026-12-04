@@ -107,7 +107,14 @@ const OVERRIDE_EDITS_V2 =
  * Route v1 refuses them and keeps its text.
  */
 const CARDIO_EDITS_V2 =
-  "Eigene Cardio-Einheiten (add_cardio_session, update_cardio_session, remove_cardio_session): minutes 10–90, intensity easy/moderate/hard, modality bike/cross_trainer/rowing/walking/other, preferred_weekday 1–7 oder null (kein fester Tag). Eine Cardio-Einheit liegt auf einem freien Tag; ein Tag mit Kraft-, Lauf- oder anderer Cardio-Einheit wird mit CARDIO_EDIT_INVALID abgelehnt, ebenso ungültige Minuten, Intensität oder Art. Ohne session_name benennt Arnold die Einheit selbst. Entfernen lässt die Zeile als entfernt stehen. Harte Cardio zählt wie ein harter Lauf; die Prüfung meldet das in findings.";
+  "Eigene Cardio-Einheiten (add_cardio_session, update_cardio_session, remove_cardio_session): minutes 10–90, intensity easy/moderate/hard, modality bike/cross_trainer/rowing/walking/other, preferred_weekday 1–7 (null = kein fester Tag, nur in eigenen Plänen). Eine Cardio-Einheit liegt auf einem freien Tag; ein Tag mit Kraft-, Lauf- oder anderer Cardio-Einheit wird mit CARDIO_EDIT_INVALID abgelehnt, ebenso ungültige Minuten, Intensität oder Art. Ohne session_name benennt Arnold die Einheit selbst. Entfernen lässt die Zeile als entfernt stehen. Harte Cardio zählt wie ein harter Lauf; die Prüfung meldet das in findings.";
+
+/**
+ * Route v2 only (W3-09a, A-1): weekdays in a plan from the week scaffold.
+ * Route v1 refuses the new fields and keeps its text.
+ */
+const WEEKDAY_EDITS_V2 =
+  "Plan nach dem Wochengerüst (scaffold vorhanden): Jede Kraft-, Lauf- und Cardio-Einheit braucht einen Wochentag 1–7; preferred_weekday null und neue Einheiten ohne Tag werden mit VALIDATION_ERROR abgelehnt. add_session und duplicate_session nehmen dafür preferred_weekday (eine Kopie nie am Tag des Originals). Eine Krafteinheit, der ein Lauf folgt (placement after_strength), lässt sich erst entfernen, wenn der Lauf entfernt ist.";
 
 export function registerPlanTools(
   server: McpServer,
@@ -355,7 +362,7 @@ export function registerPlanTools(
     server.registerTool(
       operation,
       {
-        description: `${WRITE_DESCRIPTIONS[operation]}${operation === "update_plan_draft" && plans.planner === "v2" ? ` ${OVERRIDE_EDITS_V2} ${CARDIO_EDITS_V2}` : ""} Bei einem Fehler mit retry_same_request denselben Aufruf mit derselben request_id wiederholen; ein bereits gespeicherter Vorgang wird nicht doppelt ausgeführt. Erfolg wird erst gemeldet, wenn Änderung, Protokoll und Quittung gemeinsam gespeichert sind. Aktiver Modus: ${plans.mode}.`,
+        description: `${WRITE_DESCRIPTIONS[operation]}${operation === "update_plan_draft" && plans.planner === "v2" ? ` ${OVERRIDE_EDITS_V2} ${CARDIO_EDITS_V2} ${WEEKDAY_EDITS_V2}` : ""} Bei einem Fehler mit retry_same_request denselben Aufruf mit derselben request_id wiederholen; ein bereits gespeicherter Vorgang wird nicht doppelt ausgeführt. Erfolg wird erst gemeldet, wenn Änderung, Protokoll und Quittung gemeinsam gespeichert sind. Aktiver Modus: ${plans.mode}.`,
         inputSchema: PlanWriteInputs[operation],
         outputSchema: PlanWriteResponseSchema,
         annotations: {

@@ -11,14 +11,27 @@
  * other measure) are listed, never dropped silently (OR-59). Pure; no
  * storage access. `createFromScaffold` (W3-07a) writes the result.
  */
-import { candidatesFor } from "../../analytics/planner/candidates.js";
+import {
+  candidatesFor,
+  protectedAreasOf,
+} from "../../analytics/planner/candidates.js";
+import {
+  PLANNER_TARGET_RIR_MAX,
+  REP_RANGE_BEGINNER,
+  REP_RANGES,
+  TARGET_RIR,
+  type RirRow,
+} from "../../analytics/planner/constants.js";
+import { LEG_PATTERNS } from "../../analytics/planner/template-slots.js";
 import { traitsOf } from "../../analytics/planner/exercise-traits.js";
 import { RUN_TYPE_NAMES } from "../../analytics/running/catalog.js";
 import type {
   CardioSlot,
   IsoWeekday,
   MobilitySlot,
+  Pattern,
   PlannerExercise,
+  PlannerProfile,
   SessionSlot,
   SlotPick,
   StrengthRunnerSlotType,
@@ -105,7 +118,8 @@ export interface BuiltPlan {
   /**
    * OR-59 Nr. 1: places where the picked exercise is measured differently
    * from the place (seconds against repetitions) or the pick states the
-   * other measure. The exercise's measure wins; the place is reported.
+   * other measure. The exercise's measure wins, with a target of its own
+   * measure (B-03); the place is reported.
    */
   measure_mismatch_slot_ids: string[];
 }
@@ -129,17 +143,121 @@ const MOBILITY_NAME: Record<MobilitySlot["kind"], string> = {
   warmup: "Mobility zum Aufwärmen",
 };
 
+const WEEKDAY_NAME = [
+  "Montag",
+  "Dienstag",
+  "Mittwoch",
+  "Donnerstag",
+  "Freitag",
+  "Samstag",
+  "Sonntag",
+] as const;
+
+/** Names compared the way the plan edits compare them (C1 8 Nr. 13). */
+const nameKey = (value: string) =>
+  value
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]/gu, "");
+
+/**
+ * B-01 (W3-09a): strength, run and cardio units share one name space, and
+ * the server numbers no names in route v2. A name that more than one unit
+ * would carry gets the unit's weekday ("Drücken (Montag)", "Lockerer Lauf
+ * (Samstag)"), never a number or letter. A unit without a weekday keeps its
+ * name; a pair left equal is refused by `createFromScaffold` (fail closed).
+ * Names the planner already made unique stay as they are.
+ */
+function distinctNames(
+  units: Array<{ session_name: string; preferred_weekday: IsoWeekday | null }>,
+): void {
+  const count = new Map<string, number>();
+  for (const u of units)
+    count.set(
+      nameKey(u.session_name),
+      (count.get(nameKey(u.session_name)) ?? 0) + 1,
+    );
+  for (const u of units)
+    if (
+      (count.get(nameKey(u.session_name)) ?? 0) > 1 &&
+      u.preferred_weekday !== null
+    )
+      u.session_name = `${u.session_name} (${WEEKDAY_NAME[u.preferred_weekday - 1]})`;
+}
+
 type DaySlot = NonNullable<
   PlannedScaffold["standard_week"]["days"][number]["strength"]
 >["slots"][number];
 
 type Measure = "reps" | "seconds";
 
+/** Repetitions of a place's role, as the planner gives them (F34). */
+function roleReps(
+  profile: PlannerProfile,
+  role: SessionSlot["role"],
+  pattern: Pattern,
+  beginner: boolean,
+): [number, number] {
+  const goal = profile.primary_goal;
+  const row = REP_RANGES[goal] as {
+    main: readonly [number, number];
+    main_beginner?: readonly [number, number];
+    main_upper?: readonly [number, number];
+    secondary: readonly [number, number];
+    accessory: readonly [number, number];
+  };
+  if (role === "main") {
+    if (
+      goal === "endurance_running" &&
+      !LEG_PATTERNS.includes(pattern) &&
+      row.main_upper
+    )
+      return [...row.main_upper];
+    if (beginner) return [...(row.main_beginner ?? REP_RANGE_BEGINNER)];
+    return [...row.main];
+  }
+  if (beginner && role === "secondary") return [...REP_RANGE_BEGINNER];
+  return [...row[role]];
+}
+
+/**
+ * Reps in reserve of a place's role (F35, U-a-23), for a repetitions
+ * exercise on a hold place, which has none. Cautious: the higher value of
+ * a light leg day and of a protected area wins where one applies.
+ */
+function roleRir(
+  profile: PlannerProfile,
+  slot: SessionSlot,
+  beginner: boolean,
+): number {
+  const row = TARGET_RIR[slot.role] as RirRow;
+  const pick = (v: RirRow["beginner"], high: boolean) =>
+    v === null ? null : typeof v === "number" ? v : high ? v[1] : v[0];
+  let rir: number = row.standard;
+  if (beginner) rir = pick(row.beginner, true) ?? rir;
+  else if (profile.primary_goal === "strength")
+    rir = pick(row.strength, false) ?? rir;
+  if (slot.leg_damage_max !== "high" && LEG_PATTERNS.includes(slot.pattern))
+    rir = Math.max(rir, pick(row.light_leg_day, false) ?? rir);
+  if (protectedAreasOf(profile).length > 0)
+    rir = Math.max(rir, pick(row.protect_area, false) ?? rir);
+  return Math.min(rir, PLANNER_TARGET_RIR_MAX);
+}
+
 /**
  * The targets of one place: the pick's own numbers, else the standard
  * week's. Seconds or repetitions follow the measure of the picked exercise
  * (OR-59 Nr. 1); only an exercise the catalog does not know follows the
- * place. A hold exercise without seconds anywhere takes its own hold time.
+ * place.
+ *
+ * B-03 (W3-09a, OR-73/OR-75): the measure of the exercise decides, and the
+ * position always has a target of that measure, because the check judges
+ * the exercise by it (`isHold`). A hold exercise without seconds anywhere
+ * takes its own hold time and has no repetitions and no RIR (U-b-42). A
+ * repetitions exercise on a hold place without repetitions gets the range
+ * and the RIR of the place's role, as the planner gives them, and no
+ * seconds. The mismatch stays reported (`measure_mismatch_slot_ids`).
  */
 function targetsOf(
   slot: SessionSlot,
@@ -147,6 +265,7 @@ function targetsOf(
   pick: SlotPick | undefined,
   measure: Measure | null,
   holdS: number | null,
+  context: { profile: PlannerProfile; beginner: boolean },
 ): Omit<BuiltExercise, "exercise_id" | "exercise_order" | "slot_id"> {
   const placeSeconds = week?.target_seconds ?? slot.target_seconds ?? null;
   const hold =
@@ -154,12 +273,28 @@ function targetsOf(
       ? (pick?.target_seconds ?? placeSeconds) !== null
       : measure === "seconds";
   const seconds = hold ? (pick?.target_seconds ?? placeSeconds ?? holdS) : null;
+  let rep_min = hold ? null : (pick?.rep_min ?? slot.reps_min);
+  let rep_max = hold ? null : (pick?.rep_max ?? slot.reps_max);
+  let target_rir = week?.target_rir ?? slot.target_rir;
+  if (measure === "seconds") target_rir = null;
+  if (measure === "reps" && (rep_min === null || rep_max === null)) {
+    const [lo, hi] = roleReps(
+      context.profile,
+      slot.role,
+      slot.pattern,
+      context.beginner,
+    );
+    rep_min ??= rep_max !== null ? Math.min(lo, rep_max) : lo;
+    rep_max ??= Math.max(hi, rep_min);
+  }
+  if (measure === "reps" && target_rir === null)
+    target_rir = roleRir(context.profile, slot, context.beginner);
   return {
     target_sets: pick?.target_sets ?? week?.sets_target ?? slot.sets_target,
-    rep_min: hold ? null : (pick?.rep_min ?? slot.reps_min),
-    rep_max: hold ? null : (pick?.rep_max ?? slot.reps_max),
+    rep_min,
+    rep_max,
     target_seconds: hold ? seconds : null,
-    target_rir: week?.target_rir ?? slot.target_rir,
+    target_rir,
     rest_seconds: week?.rest_s ?? slot.rest_s,
     // Stored is only top_backoff; null is one weight (straight sets).
     set_scheme:
@@ -221,6 +356,8 @@ export function buildPlanFromPicks(
     t.days.find((d) => d.session_key === key)?.weekday ??
     null;
 
+  // The planner's level for role ranges (template-slots: no level = beginner).
+  const beginner = (t.levels.strength ?? "beginner") === "beginner";
   let order = 0;
   const unfilled: string[] = [];
   const zeroSet: string[] = [];
@@ -252,6 +389,7 @@ export function buildPlanFromPicks(
         pick,
         measure,
         traits?.hold_s ?? null,
+        { profile: scaffold.profile, beginner },
       );
       // A place the standard week sets to no sets is not part of the week;
       // a pick there is reported, not dropped silently (OR-59 Nr. 2).
@@ -364,6 +502,8 @@ export function buildPlanFromPicks(
       require_runner_type_7: m.require_runner_type_7,
     };
   });
+
+  distinctNames([...strength, ...runs, ...cardio]);
 
   return {
     strength,

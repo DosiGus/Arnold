@@ -185,14 +185,26 @@ describe.each(PLANNER_MODES)("cardio edits, planner %s", (planner) => {
       ];
       expect(others).not.toContain(fresh.session_id);
 
+      // A planned draft keeps a weekday per unit (A-1, W3-09a): "no day"
+      // is refused and changes nothing.
+      const noDay = await edit(h, source.id, [
+        {
+          type: "update_cardio_session",
+          session_id: fresh.session_id,
+          preferred_weekday: null,
+        },
+      ]);
+      expect(noDay.ok).toBe(false);
+      expect(noDay.error!.code).toBe("VALIDATION_ERROR");
       // Change: minutes, intensity and the day; Arnold's name follows.
+      const [other] = freeDays(await current(h, source.id));
       const changed = await edit(h, source.id, [
         {
           type: "update_cardio_session",
           session_id: fresh.session_id,
           minutes: 45,
           intensity: "hard",
-          preferred_weekday: null,
+          preferred_weekday: other,
         },
       ]);
       expect(changed.ok, JSON.stringify(changed.error)).toBe(true);
@@ -204,7 +216,7 @@ describe.each(PLANNER_MODES)("cardio edits, planner %s", (planner) => {
         intensity: "hard",
         row_revision: 2,
       });
-      expect(after.preferred_weekday).toBeUndefined();
+      expect(after.preferred_weekday).toBe(other);
       // A name the user gave stays when the kind changes.
       await edit(h, source.id, [
         {
@@ -448,14 +460,21 @@ describe("cardio edits in route v2", () => {
   it("checks after every cardio edit with the real rules; writing and reading give the same findings", async () => {
     const source = await v2Source();
     const h = harness("empty", { dataset: source.data, planner: "v2" });
-    // Two hard cardio sessions: at most one per week (AB-60).
+    // Two hard cardio sessions: at most one per week (AB-60), each on a
+    // free day (a planned draft needs a weekday per unit, A-1).
+    const [first, second] = freeDays(await current(h, source.id));
     const response = await edit(h, source.id, [
       add({
         intensity: "hard",
         session_name: "Rudern hart",
         modality: "rowing",
+        preferred_weekday: first,
       }),
-      add({ intensity: "hard", session_name: "Rad hart" }),
+      add({
+        intensity: "hard",
+        session_name: "Rad hart",
+        preferred_weekday: second,
+      }),
     ]);
     expect(response.ok, JSON.stringify(response.error)).toBe(true);
     const written = response.result!.validation!;

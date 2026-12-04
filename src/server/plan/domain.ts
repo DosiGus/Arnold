@@ -178,6 +178,15 @@ export function runSessionsOf(
       preferred_weekday: row.preferred_weekday,
       status: row.status,
       row_revision: row.row_revision,
+      // B-10 (W3-09a): placement, anchor and race flag (016) travel with the
+      // projection, so the plan check and the answers see what is stored.
+      // Absent in the row = absent here (Handbuch 4.7); only plans of route
+      // v2 carry them.
+      ...(row.placement !== undefined ? { placement: row.placement } : {}),
+      ...(row.after_session_id !== undefined
+        ? { after_session_id: row.after_session_id }
+        : {}),
+      ...(row.is_race !== undefined ? { is_race: row.is_race } : {}),
     }))
     .sort(
       (a, b) =>
