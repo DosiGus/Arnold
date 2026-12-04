@@ -17,6 +17,7 @@ import {
   hasArea,
   isBuilding,
   patchOf,
+  runDaysChange,
   signalsBuildStart,
   type BuildWaited,
   type CardProfile,
@@ -152,11 +153,32 @@ export function useSetup(
 
   // Card-only: the running weekdays (the service keeps count and placement).
   const [runDays, setRunDays] = useState<CardProfile["runDays"]>();
+  const runDaysRef = useRef(runDays);
 
   const update = useCallback(
     (all: Partial<CardProfile>) => {
-      const { runDays: days, ...change } = all;
-      if (days) setRunDays(days);
+      const { runDays: days, ...picked } = all;
+      if (days) {
+        setRunDays(days);
+        runDaysRef.current = days;
+      }
+      // The placement follows both day lists: when the strength days or the
+      // areas change after the runs were picked, it is derived again.
+      const known = days ?? runDaysRef.current;
+      const now = {
+        ...cardProfileOf(confirmed.current.session.profile),
+        ...pending.current,
+        ...picked,
+      };
+      const change: Partial<CardProfile> =
+        known?.length &&
+        now.run &&
+        ("trainingDays" in picked || "strength" in picked || "run" in picked)
+          ? {
+              ...picked,
+              ...runDaysChange(known, now.trainingDays, now.strength),
+            }
+          : picked;
       setLocal((l) => ({ ...l, ...change }));
       pending.current = { ...pending.current, ...change };
       if (timer.current) clearTimeout(timer.current);
