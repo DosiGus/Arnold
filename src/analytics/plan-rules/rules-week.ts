@@ -33,6 +33,7 @@ import {
   BEGINNER_PHASE_WEEKS,
   CARDIO_HARD_UNITS_MAX,
   EXTRA_MAX_DAYS,
+  FIRST_WEEK_COUNTS_SHARE,
   HARD_RUNS_ABSOLUTE_MAX,
   MAX_DAYS_IN_ROW_HINT,
   MAX_DAYS_IN_ROW_HINT_BEGINNER,
@@ -210,17 +211,37 @@ const mondayOf = (day: number): number => day - ((day + 3) % 7);
 
 /**
  * Calendar week of the checked week since the plan start (1 = the week of
- * the plan start); null without a week state. The partial first week of
- * G-19 is not looked at: the count is the lower one, so a lock never
- * reaches a week the planner leaves open.
+ * the plan start); null without a week state. With a scaffold the count is
+ * the planner's (G-19, `planner/week.ts`): `weeksSince` plus one when the
+ * first week still holds at least `FIRST_WEEK_COUNTS_SHARE` of the template
+ * units from the plan start on, at least 1. Without a scaffold (analysis)
+ * the share is unknown and the lower count `max(1, weeksSince)` is used, so
+ * a lock never reaches a week the planner leaves open.
  */
 function weekNumberOf(input: RuleInput): number | null {
   const state = input.context.week_state;
   if (state === null) return null;
-  const start = dayNumberOf(state.plan_start_date);
-  const week = dayNumberOf(state.week_start_local);
-  if (start === null || week === null) return null;
-  return Math.floor((mondayOf(week) - mondayOf(start)) / 7) + 1;
+  const startDay = dayNumberOf(state.plan_start_date);
+  const weekDay = dayNumberOf(state.week_start_local);
+  if (startDay === null || weekDay === null) return null;
+  const startMonday = mondayOf(startDay);
+  const weeksSince = Math.round((mondayOf(weekDay) - startMonday) / 7);
+  const { scaffold } = input;
+  if (scaffold === null) return Math.max(1, weeksSince);
+  let planned = 0;
+  let possible = 0;
+  for (let i = 0; i < 7; i++) {
+    const td = scaffold.template.days[i];
+    if (td === undefined) continue;
+    const units =
+      (td.session_key !== null ? 1 : 0) +
+      td.run_slot_ids.length +
+      td.cardio_slot_ids.length;
+    planned += units;
+    if (startMonday + i >= startDay) possible += units;
+  }
+  const firstCounts = possible >= FIRST_WEEK_COUNTS_SHARE * planned;
+  return Math.max(1, weeksSince + (firstCounts ? 1 : 0));
 }
 
 /* ------------------------------------------------------------ inputs */
@@ -283,11 +304,20 @@ const inputRule: PlanRule = {
 
 /* ------------------------------------------------------------ days */
 
+/** Planner notices that explain a standard week above the wish (OR-55 F3, OR-61). */
+const DAY_CAP_NOTICES: readonly string[] = [
+  "days_capped_fixed_weekdays",
+  "beginner_days_capped",
+  "modules_exceed_days",
+  "strength_days_wish_raised",
+];
+
 /**
  * Days the user allows (G-3): `days_per_week`; with `extra` strength days
  * plus runs (`runs_per_week`, else the template's runs), at most
  * `EXTRA_MAX_DAYS`. Planned mode: never below the standard week (the
- * planner's own decisions are not a violation, OR-55 F3). Null = unknown.
+ * planner's own decisions are not a violation, OR-55 F3, only with a
+ * notice, OR-62 F4). Null = unknown.
  */
 function allowedDays(input: RuleInput): number | null {
   const profile = input.profile ?? input.scaffold?.profile ?? null;
@@ -302,7 +332,13 @@ function allowedDays(input: RuleInput): number | null {
     allowed = runs === null ? null : Math.min(allowed + runs, EXTRA_MAX_DAYS);
   }
   if (allowed === null) return null;
-  if (input.scaffold !== null)
+  // Only a planner notice lifts the days to the standard week (OR-62 F4).
+  if (
+    input.scaffold !== null &&
+    input.scaffold.template.notices.some((n) =>
+      DAY_CAP_NOTICES.includes(n.code),
+    )
+  )
     allowed = Math.max(allowed, standardDays(input.scaffold).size);
   return allowed;
 }
@@ -454,6 +490,42 @@ const unitsRule: PlanRule = {
 /* ------------------------------------------------------------ hard runs */
 
 /**
+ * The runs as the checked week has them (OR-62 F1): a run bound to a
+ * template run slot that the user left as the template has it (same type and
+ * minutes) and that `planWeek` downgrades this week counts with the week's
+ * type and minutes. A run the user changed, or one without binding or
+ * without a week, counts with its stored type (cautious: own changes stay
+ * locked).
+ */
+function effectiveRuns(input: RuleInput): Run[] {
+  const { plan, scaffold, week } = input;
+  if (scaffold === null || week === null) return plan.runs;
+  const slotOfRun = new Map<string, string>();
+  for (const [key, sessionId] of Object.entries(scaffold.bindings))
+    if (key.startsWith("r:")) slotOfRun.set(sessionId, key.slice(2));
+  const weekRuns = new Map(
+    week.days.flatMap((d) => d.runs.map((r) => [r.run_slot_id, r] as const)),
+  );
+  const slots = new Map(
+    scaffold.template.runs.map((r) => [r.run_slot_id, r] as const),
+  );
+  return plan.runs.map((run) => {
+    const slotId = slotOfRun.get(run.session_id);
+    const slot = slotId === undefined ? undefined : slots.get(slotId);
+    const inWeek = slotId === undefined ? undefined : weekRuns.get(slotId);
+    if (
+      slot === undefined ||
+      inWeek === undefined ||
+      !inWeek.downgraded ||
+      run.run_type !== slot.run_type ||
+      run.minutes !== slot.minutes_max
+    )
+      return run;
+    return { ...run, run_type: inWeek.run_type, minutes: inWeek.minutes };
+  });
+}
+
+/**
  * Why a hard run (or hard cardio) is not allowed at all this week (U-a-13,
  * G-5, U-b-29, G-8, F44-07, F96, F109-03); null = no lock. Only in planned
  * mode, except the absolute cap.
@@ -514,7 +586,11 @@ const hardRule: PlanRule = {
   check(input) {
     const { plan, week, scaffold, hard_units } = input;
     const out: RawFinding[] = [];
-    const hardRuns = plan.runs.filter(isHardRun);
+    const hardRuns = effectiveRuns(input).filter(isHardRun);
+    // `hard_units` counts the stored run types; the downgrades of the week
+    // come off (OR-62 F1).
+    const hardUnits =
+      hard_units - plan.runs.filter(isHardRun).length + hardRuns.length;
     const hardCardio = plan.cardio.filter((c) => c.intensity === "hard").length;
     const reason = forbiddenReason(input, hardRuns, hardCardio);
     if (reason !== null)
@@ -537,12 +613,12 @@ const hardRule: PlanRule = {
     // F83, R-F94-06: hard units of the plan (no race, G-13), and at most one
     // hard cardio unit per week.
     if (
-      hard_units > week.max_hard_units_week ||
+      hardUnits > week.max_hard_units_week ||
       hardCardio > CARDIO_HARD_UNITS_MAX
     )
       out.push(
         finding("hard_units_exceeded", {
-          value: hard_units,
+          value: hardUnits,
           max: week.max_hard_units_week,
           hard_cardio: hardCardio,
         }),

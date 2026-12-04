@@ -514,6 +514,27 @@ describe("runs in the session of heavy legs (O1, U-a-2, Kevin's decision 38)", (
         scope: { run_session_id: "r1", session_id: "s1" },
       }),
     ]);
+    // OR-62 F6: without `after_session_id` the scope takes the day's session
+    // and never carries an explicit undefined.
+    const loose = find(
+      check(
+        planWith(
+          [session("s1", FR, "light")],
+          [
+            run("r1", FR, "intervals", 25, {
+              placement: "after_strength",
+              after_session_id: null,
+            }),
+          ],
+        ),
+      ),
+      "hard_run_in_combine",
+    );
+    expect(loose).toHaveLength(1);
+    expect(loose[0]?.scope).toStrictEqual({
+      run_session_id: "r1",
+      session_id: "s1",
+    });
     const upper = check(
       planWith(
         [session("s1", FR, "none")],

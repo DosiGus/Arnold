@@ -14,6 +14,7 @@ import {
 import { drawbackOf } from "../src/analytics/plan-rules/overrides";
 import {
   WEEK_RULES,
+  planDays,
   longestChain,
   shortestPossibleChain,
 } from "../src/analytics/plan-rules/rules-week";
@@ -371,6 +372,16 @@ describe("inputs (profile rules, R-F1-02, R-F1-07, F100, F109)", () => {
     expect(codesOf(check(P, P0, half))).not.toContain(
       "race_beyond_half_marathon",
     );
+    // OR-62 F2: the border itself, 21.1 km, is allowed; just above it not.
+    const at = withRun({}, { race_distance_km: 21.1, goal: "half_marathon" });
+    expect(codesOf(check(P, P0, at))).not.toContain(
+      "race_beyond_half_marathon",
+    );
+    const above = withRun(
+      {},
+      { race_distance_km: 21.2, goal: "half_marathon" },
+    );
+    expect(codesOf(check(P, P0, above))).toContain("race_beyond_half_marathon");
   });
 
   test("without profile the profile rules fall away", () => {
@@ -506,6 +517,41 @@ describe("days (G-3, F10, F11, D-020)", () => {
     expect(codes).toContain("beginner_days_capped");
     expect(codes).not.toContain("fewer_days_than_skeleton");
     expect(codes).not.toContain("days_total_exceeded");
+  });
+});
+
+describe("days_total_exceeded lifts to the standard week only with a notice (OR-62 F4)", () => {
+  const sc = scaffoldOf(P0.profile);
+  const p = planOf(sc);
+  const standard = planDays(p).days.size;
+  const fewer: PlannerProfile = { ...sc.profile, days_per_week: standard - 1 };
+  const withNotices = (codes: string[]): Planned => ({
+    ...sc,
+    template: {
+      ...sc.template,
+      notices: codes.map((code) => ({
+        code: code as Planned["template"]["notices"][number]["code"],
+        data: {},
+      })),
+    },
+  });
+
+  test("without a notice the wish is the limit", () => {
+    expect(codesOf(check(p, withNotices([]), fewer))).toContain(
+      "days_total_exceeded",
+    );
+  });
+
+  test("each notice of the planner lifts the days to the standard week", () => {
+    for (const code of [
+      "days_capped_fixed_weekdays",
+      "beginner_days_capped",
+      "modules_exceed_days",
+      "strength_days_wish_raised",
+    ])
+      expect(codesOf(check(p, withNotices([code]), fewer)), code).not.toContain(
+        "days_total_exceeded",
+      );
   });
 });
 
@@ -784,10 +830,14 @@ describe("hard runs and hard units (U-a-13, G-5, G-13, F83, AB-60)", () => {
     );
     const bs = scaffoldOf(beginner);
     const p = planOf(bs);
-    const hardDay = p.runs.find(
+    const hardRun = p.runs.find(
       (r) => r.run_type === "fartlek" || r.run_type === "tempo",
-    )?.weekday;
+    );
+    const hardDay = hardRun?.weekday;
     expect(hardDay).not.toBeNull();
+    // The user's own hard run: a run the template has hard is downgraded by
+    // the week itself (OR-62 F1), so the lock is tested on a changed run.
+    (hardRun as Run).run_type = "intervals";
     const dayIndex = (hardDay as number) - 1;
     const stateAt = (blockDay: number): PlannerState => ({
       ...standardStateFor(bs.template, MON),
@@ -815,8 +865,16 @@ describe("hard runs and hard units (U-a-13, G-5, G-13, F83, AB-60)", () => {
     expect(codesOf(check(base, s, profile, at))).not.toContain(
       "hard_run_forbidden",
     );
+    // The template's own hard run is downgraded by the re-entry week
+    // (OR-62 F1); a run the user changed to a hard one is locked.
+    expect(codesOf(check(base, s, profile, over))).not.toContain(
+      "hard_run_forbidden",
+    );
+    const changed = copy(base);
+    const hard = changed.runs.find((r) => r.run_type === "base") as Run;
+    hard.run_type = "intervals";
     expect(
-      one(check(base, s, profile, over), "hard_run_forbidden")?.data.reason,
+      one(check(changed, s, profile, over), "hard_run_forbidden")?.data.reason,
     ).toBe("reentry");
   });
 
@@ -876,6 +934,108 @@ describe("hard runs and hard units (U-a-13, G-5, G-13, F83, AB-60)", () => {
       one(check(p, sb, beginner, first), "hard_run_forbidden")?.data.reason,
     ).toBe("beginner_hard_cardio");
     expect(codesOf(check(p, sb))).not.toContain("hard_run_forbidden");
+  });
+
+  test("the planner's own plan in week 1 of a beginner or inactive start passes; the user's hard run does not (OR-62 F1)", () => {
+    const profiles = [
+      runOnly(
+        { days_per_week: 4 },
+        {
+          run_level: "beginner",
+          longest_run_4w_min: 40,
+          base_minutes_per_week: 90,
+          run_gap: "none",
+          runs_per_week: 4,
+        },
+      ),
+      withRun(
+        { inactive_3m: true, primary_goal: "fat_loss" },
+        { runs_per_week: 3 },
+      ),
+    ];
+    let tested = 0;
+    for (const profile of profiles) {
+      const sc = scaffoldOf(profile);
+      const first: PlannerState = {
+        ...standardStateFor(sc.template, MON),
+        plan_start_date: MON,
+        today_local: MON,
+        run_block_start_date: null,
+      };
+      const w = weekOf(sc, first);
+      const down = w.days.flatMap((d) => d.runs).find((r) => r.downgraded);
+      if (down === undefined) continue;
+      tested += 1;
+      const own = planOf(sc);
+      const blocks = (p: PlanUnderCheck) =>
+        codesOf(check(p, sc, profile, first));
+      expect(blocks(own)).not.toContain("hard_run_forbidden");
+      expect(blocks(own)).not.toContain("hard_runs_exceeded");
+      expect(blocks(own)).not.toContain("hard_units_exceeded");
+      // The same plan, but the user turned the downgraded run into intervals.
+      const changed = copy(own);
+      const run = changed.runs.find(
+        (r) => r.session_id === `run-${down.run_slot_id}`,
+      ) as Run;
+      run.run_type = "intervals";
+      const reason = one(
+        check(changed, sc, profile, first),
+        "hard_run_forbidden",
+      )?.data.reason;
+      expect(["first_28_days", "inactive_start"]).toContain(reason);
+      // A run without binding is measured with its stored type.
+      const unbound = copy(own);
+      const sc2 = { ...sc, bindings: {} };
+      expect(codesOf(check(unbound, sc2, profile, first))).toContain(
+        "hard_run_forbidden",
+      );
+    }
+    expect(tested).toBeGreaterThan(0);
+  });
+
+  test("hard cardio for beginners: week 4 is locked, week 5 is not (AB-60, OR-62 F2)", () => {
+    const beginner = p0({ strength_level: "beginner", days_per_week: 3 });
+    const sb = scaffoldOf(beginner);
+    const p = copy(planOf(sb));
+    p.cardio.push(cardio("c1", freeDays(p)[0] as IsoWeekday, "hard"));
+    const inWeek = (n: number): PlannerState => ({
+      ...standardStateFor(sb.template, MON),
+      plan_start_date: MON,
+      week_start_local: addDays(MON, 7 * (n - 1)),
+      today_local: addDays(MON, 7 * (n - 1)),
+    });
+    expect(
+      one(check(p, sb, beginner, inWeek(4)), "hard_run_forbidden")?.data.reason,
+    ).toBe("beginner_hard_cardio");
+    expect(codesOf(check(p, sb, beginner, inWeek(5)))).not.toContain(
+      "hard_run_forbidden",
+    );
+  });
+
+  test("the partial first week counts like the planner (G-19, OR-62 F3)", () => {
+    const beginner = p0({ strength_level: "beginner", days_per_week: 3 });
+    const sb = scaffoldOf(beginner);
+    const p = copy(planOf(sb));
+    p.cardio.push(cardio("c1", freeDays(p)[0] as IsoWeekday, "hard"));
+    const reason = (planStart: string, weekIndex: number) => {
+      const week_start = addDays(MON, 7 * weekIndex);
+      const state: PlannerState = {
+        ...standardStateFor(sb.template, MON),
+        plan_start_date: planStart,
+        week_start_local: week_start,
+        today_local: week_start,
+      };
+      return one(check(p, sb, beginner, state), "hard_run_forbidden")?.data
+        .reason;
+    };
+    // Plan start on Sunday: less than half of the units are possible in the
+    // first week, so it does not count and week 4 is the fifth calendar week.
+    expect(reason(addDays(MON, 6), 3)).toBe("beginner_hard_cardio");
+    expect(reason(addDays(MON, 6), 4)).toBe("beginner_hard_cardio");
+    expect(reason(addDays(MON, 6), 5)).toBeUndefined();
+    // Plan start on Monday: the first week counts, week 5 is open.
+    expect(reason(MON, 3)).toBe("beginner_hard_cardio");
+    expect(reason(MON, 4)).toBeUndefined();
   });
 
   test("hard_units_exceeded: W-S with hard cardio above the week's maximum (E5 1.5)", () => {

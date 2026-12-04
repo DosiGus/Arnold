@@ -229,9 +229,12 @@ function findingOf(
   const legs = [a, b].find(isLegs) ?? null;
   const scope: OverrideScope = {};
   if (code === "hard_run_in_combine") {
-    scope.run_session_id = run?.unit_id ?? undefined;
-    scope.session_id =
-      run?.after_session_id ?? sessionOn(input.plan, runDay) ?? undefined;
+    // Keys only when known: never an explicit `undefined` (OR-62 F6).
+    const runId = run?.unit_id ?? null;
+    const sessionId =
+      run?.after_session_id ?? sessionOn(input.plan, runDay) ?? null;
+    if (runId !== null) scope.run_session_id = runId;
+    if (sessionId !== null) scope.session_id = sessionId;
   } else if (run !== null && run.unit_id !== null) {
     scope.run_session_id = run.unit_id;
     scope.weekday = runDay;
