@@ -102,6 +102,13 @@ const WRITE_DESCRIPTIONS: Record<PlanWriteOperation, string> = {
 const OVERRIDE_EDITS_V2 =
   "Ausnahme von einer Planregel (nur bei einem abänderbaren Befund aus findings, Klasse overridable): set_plan_override mit code und scope genau wie im Befund und user_wording in den eigenen Worten des Nutzers (5–200 Zeichen, nie selbst formulieren); vorher den Nachteil nennen und fragen. Arnold setzt den Nachteil-Satz selbst. Höchstens 5 je Version; harte Befunde und eigene Pläne nehmen keine Ausnahme. Gibt es an der Stelle keinen offenen Befund, wird nichts gespeichert (Hinweis override_unused). Die Ausnahme hebt den Befund im Entwurf auf und gilt erst mit der Aktivierung; remove_plan_override mit code und scope nimmt sie zurück.";
 
+/**
+ * Route v2 only (W3-07c, AB-60): the cardio edits of `update_plan_draft`.
+ * Route v1 refuses them and keeps its text.
+ */
+const CARDIO_EDITS_V2 =
+  "Eigene Cardio-Einheiten (add_cardio_session, update_cardio_session, remove_cardio_session): minutes 10–90, intensity easy/moderate/hard, modality bike/cross_trainer/rowing/walking/other, preferred_weekday 1–7 oder null (kein fester Tag). Eine Cardio-Einheit liegt auf einem freien Tag; ein Tag mit Kraft-, Lauf- oder anderer Cardio-Einheit wird mit CARDIO_EDIT_INVALID abgelehnt, ebenso ungültige Minuten, Intensität oder Art. Ohne session_name benennt Arnold die Einheit selbst. Entfernen lässt die Zeile als entfernt stehen. Harte Cardio zählt wie ein harter Lauf; die Prüfung meldet das in findings.";
+
 export function registerPlanTools(
   server: McpServer,
   plans?: TrainingPlanService,
@@ -348,7 +355,7 @@ export function registerPlanTools(
     server.registerTool(
       operation,
       {
-        description: `${WRITE_DESCRIPTIONS[operation]}${operation === "update_plan_draft" && plans.planner === "v2" ? ` ${OVERRIDE_EDITS_V2}` : ""} Bei einem Fehler mit retry_same_request denselben Aufruf mit derselben request_id wiederholen; ein bereits gespeicherter Vorgang wird nicht doppelt ausgeführt. Erfolg wird erst gemeldet, wenn Änderung, Protokoll und Quittung gemeinsam gespeichert sind. Aktiver Modus: ${plans.mode}.`,
+        description: `${WRITE_DESCRIPTIONS[operation]}${operation === "update_plan_draft" && plans.planner === "v2" ? ` ${OVERRIDE_EDITS_V2} ${CARDIO_EDITS_V2}` : ""} Bei einem Fehler mit retry_same_request denselben Aufruf mit derselben request_id wiederholen; ein bereits gespeicherter Vorgang wird nicht doppelt ausgeführt. Erfolg wird erst gemeldet, wenn Änderung, Protokoll und Quittung gemeinsam gespeichert sind. Aktiver Modus: ${plans.mode}.`,
         inputSchema: PlanWriteInputs[operation],
         outputSchema: PlanWriteResponseSchema,
         annotations: {

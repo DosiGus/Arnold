@@ -22,6 +22,7 @@
  * Writes run in the fixture profile and against the database
  * (src/server/db).
  */
+import { z } from "zod";
 import type { PlannerRoute } from "../planner-config.js";
 import {
   MUSCLE_GROUP_LABEL,
@@ -794,7 +795,13 @@ export class TrainingPlanService {
         : "";
     try {
       const actor = await this.actor(context);
-      const input = PlanWriteInputs[operation].parse(raw);
+      const input = (() => {
+        try {
+          return PlanWriteInputs[operation].parse(raw);
+        } catch (error) {
+          throw this.inputError(operation, raw, error);
+        }
+      })();
       const startLoads = await this.draftStartLoads(operation, input, context);
       // Route v2: the profile for the check, before the transaction.
       const profile = await this.checkProfile(context);
@@ -841,6 +848,45 @@ export class TrainingPlanService {
         },
       };
     }
+  }
+
+  /**
+   * Route v2 (PB-09, W3-07c): a cardio edit whose minutes, intensity or kind
+   * the contract refuses is `CARDIO_EDIT_INVALID`, so the caller learns which
+   * edit to fix. Everything else, and route v1, keeps the shape error.
+   */
+  private inputError(
+    operation: PlanWriteOperation,
+    raw: unknown,
+    error: unknown,
+  ): unknown {
+    if (
+      this.planner !== "v2" ||
+      operation !== "update_plan_draft" ||
+      !(error instanceof z.ZodError)
+    )
+      return error;
+    const edits =
+      raw && typeof raw === "object" && "edits" in raw ? raw.edits : null;
+    if (!Array.isArray(edits)) return error;
+    const cardio = error.issues.filter((issue) => {
+      const [root, index] = issue.path;
+      if (root !== "edits" || typeof index !== "number") return false;
+      const edit: unknown = edits[index];
+      return (
+        !!edit &&
+        typeof edit === "object" &&
+        "type" in edit &&
+        (edit.type === "add_cardio_session" ||
+          edit.type === "update_cardio_session")
+      );
+    });
+    if (!cardio.length) return error;
+    return planError(
+      "CARDIO_EDIT_INVALID",
+      "Die Cardio-Einheit ist ungültig: Minuten 10 bis 90, Intensität easy, moderate oder hard, Art bike, cross_trainer, rowing, walking oder other.",
+      cardio.map((issue) => `${issue.path.join(".")}: ${issue.message}`),
+    );
   }
 
   /**
@@ -1944,7 +1990,11 @@ export class TrainingPlanService {
     const fields: Record<string, { before: unknown; after: unknown }> = {};
     // Mobility sessions have their own events (no free text); the generic
     // session events below would carry names and the full routine.
-    const mobilityIds = new Set(model.mobilitySessions.keys());
+    // Own cardio sessions likewise (W3-07c): values only, never a name.
+    const mobilityIds = new Set([
+      ...model.mobilitySessions.keys(),
+      ...model.cardioSessions.keys(),
+    ]);
     const isMobility = (change: PlanChange) =>
       change.session_id !== null && mobilityIds.has(change.session_id);
     // Exceptions have their own events too (I-11: code and place, never the
@@ -2114,7 +2164,110 @@ export class TrainingPlanService {
         next,
       ))
         events.set(`${event.event_type}:${event.entity_id}`, event);
+    if (operation !== "create_plan_version")
+      for (const event of this.cardioEvents(
+        model,
+        operationId,
+        actor,
+        now,
+        previous,
+        next,
+      ))
+        events.set(`${event.event_type}:${event.entity_id}`, event);
     return [...events.values()];
+  }
+
+  /**
+   * One event per own cardio session this operation created, changed or
+   * removed (W3-07c). Minutes, intensity, kind, weekday and status only:
+   * never the name or any free text.
+   */
+  private cardioEvents(
+    model: DraftModel,
+    operationId: string,
+    actor: Actor,
+    now: string,
+    previous: number | null,
+    next: number,
+  ): AuditEvent[] {
+    const events: AuditEvent[] = [];
+    for (const state of [...model.cardioSessions.values()].sort((a, b) =>
+      a.current.session_id < b.current.session_id ? -1 : 1,
+    )) {
+      const { original, current } = state;
+      if (original === current) continue;
+      const sessionId = current.session_id;
+      const detail = (
+        fields: Record<string, { before: unknown; after: unknown }>,
+      ) => ({ previous, next, fields });
+      if (!original) {
+        if (current.status !== "active") continue;
+        events.push(
+          this.event(
+            "PLAN_CARDIO_SESSION_CREATED",
+            sessionId,
+            operationId,
+            actor,
+            now,
+            detail({
+              minutes: { before: null, after: current.minutes },
+              intensity: { before: null, after: current.intensity },
+              modality: { before: null, after: current.modality },
+              preferred_weekday: {
+                before: null,
+                after: current.preferred_weekday ?? null,
+              },
+              status: { before: null, after: "active" },
+            }),
+          ),
+        );
+        continue;
+      }
+      if (original.status === "active" && current.status === "removed") {
+        events.push(
+          this.event(
+            "PLAN_CARDIO_SESSION_REMOVED",
+            sessionId,
+            operationId,
+            actor,
+            now,
+            detail({ status: { before: "active", after: "removed" } }),
+          ),
+        );
+        continue;
+      }
+      const fields: Record<string, { before: unknown; after: unknown }> = {};
+      for (const key of ["minutes", "intensity", "modality"] as const)
+        if (original[key] !== current[key])
+          fields[key] = { before: original[key], after: current[key] };
+      if (
+        (original.preferred_weekday ?? null) !==
+        (current.preferred_weekday ?? null)
+      )
+        fields.preferred_weekday = {
+          before: original.preferred_weekday ?? null,
+          after: current.preferred_weekday ?? null,
+        };
+      // A name change is recorded as a change without its text.
+      if (original.session_name !== current.session_name)
+        fields.session_name = { before: null, after: null };
+      if (!Object.keys(fields).length)
+        fields.row_revision = {
+          before: original.row_revision,
+          after: current.row_revision,
+        };
+      events.push(
+        this.event(
+          "PLAN_CARDIO_SESSION_UPDATED",
+          sessionId,
+          operationId,
+          actor,
+          now,
+          detail(fields),
+        ),
+      );
+    }
+    return events;
   }
 
   /**
