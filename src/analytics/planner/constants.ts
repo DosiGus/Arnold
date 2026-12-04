@@ -581,6 +581,12 @@ export const TIME_HINT_ABOVE = 1.2;
 /** share. Source: K-C, E15. */
 export const TIME_OVERRIDABLE_ABOVE = 1.35;
 
+/** min (sessions up to this length may reach SHORT_SESSION_MAX_RATIO). Source: OR-56 Nr. 3 (Kevin). */
+export const SHORT_SESSION_MAX_MIN = 30;
+
+/** share (upper bound of the budget share for sessions up to SHORT_SESSION_MAX_MIN, reported as session_time_tight). Source: OR-56 Nr. 3 (Kevin). */
+export const SHORT_SESSION_MAX_RATIO = 1.4;
+
 /** min/session. Source: F3. */
 export const SECONDARY_GOAL_MAX_COST_MIN = 15;
 
@@ -1790,6 +1796,16 @@ export const CONSTANT_META = {
   TIME_OVERRIDABLE_ABOVE: {
     unit: "share",
     source: "K-C, E15",
+    evidence: "produkt",
+  },
+  SHORT_SESSION_MAX_MIN: {
+    unit: "min",
+    source: "OR-56 Nr. 3",
+    evidence: "produkt",
+  },
+  SHORT_SESSION_MAX_RATIO: {
+    unit: "share",
+    source: "OR-56 Nr. 3",
     evidence: "produkt",
   },
   SECONDARY_GOAL_MAX_COST_MIN: {

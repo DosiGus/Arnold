@@ -67,7 +67,7 @@ export type FeasibilityCode =
   | "race_half_short_prep" // R-F5-06
   | "race_half_small_base" // R-F5-06
   | "long_run_above_max" // R-F5-07
-  | "session_time_tight"; // E6 2.13 Zeit Schritt 4: a session between 1.20 and 1.35 of its budget (VA-4, OR-52)
+  | "session_time_tight"; // E6 2.13 Zeit Schritt 4: a session between 1.20 and 1.35 of its budget, up to 1.40 at 30 min or less (VA-4, OR-52, OR-56 Nr. 3)
 
 /** Reason of a leg load class (F27, R-F27-02 to R-F27-05). */
 export type LegLoadReason =
@@ -444,7 +444,10 @@ export type PlannerNoticeCode =
   | "taper_strength_dropped" // B-04 (W2-09b): running priority, 1 strength unit per taper week (R-F40-03)
   | "taper_run_dropped" // K2 (W2-09b, OR-51): an easy run falls away to reach the taper factor
   | "pattern_week_uncovered" // OR-53 Nr. 2 (W2-09b): a weekly pattern has no candidate
-  | "split_wish_fallback"; // OR-53 Nr. 3 (W2-09b): the wished split falls back to full body
+  | "split_wish_fallback" // OR-53 Nr. 3 (W2-09b): the wished split falls back to full body
+  | "focus_margin_unreachable" // OR-53 Nr. 8 (W2-09c): the focus misses median + margin for structural reasons (U-a-10)
+  | "strength_days_wish_raised" // OR-61 Nr. 2 (W2-09d): fat loss keeps 2 strength days against a wish of 1 (R-F9-04, R-F73-01)
+  | "ramp_below_range"; // OR-61 Nr. 3 (W2-09d): ramp week, 2 sets per exercise put T below range_min (R-F24-01)
 
 /** Ergebnis von planTemplate: stabil, mit dem Plan gespeichert (D-004, R-F13-01). */
 export interface WeekTemplate {
@@ -624,6 +627,10 @@ export interface SessionSlot {
     exclude_ids?: string[];
   };
   superset_with: string | null;
+  /** W2-09c (OR-53 Nr. 1), optional: representative exercise of the slot when the template was built. */
+  representative_id?: string | null;
+  /** W2-09c (OR-53 Nr. 1), optional: fractional credit per set and group of the representative (F22); the week counts T with it. */
+  group_credits?: Partial<Record<VolumeGroup, number>>;
 }
 
 export interface RunSlot {
@@ -735,6 +742,8 @@ export interface DayPlan {
       >
     >;
     planned_min: number | null;
+    /** W2-09c, optional: the combined run of this week (taper factor, dropped on X+1); absent = the session's combine_run_min. */
+    combine_run_min?: number | null;
   } | null;
   runs: Array<{
     run_slot_id: string;
@@ -792,12 +801,13 @@ export declare function planTemplate(
 ): WeekTemplate;
 /**
  * OR-47, VA-4 (W2-09a): the profile carries race distance, age, inactive_3m,
- * job and strength_last_training; without it these rules stay off.
+ * job and strength_last_training. B-08 (W2-09b): it is required; without it
+ * planWeek throws (fail closed).
  */
 export declare function planWeek(
   template: WeekTemplate,
   state: PlannerState,
-  profile?: PlannerProfile | null,
+  profile: PlannerProfile,
 ): WeekScaffold;
 export declare function traitsOf(exercise: PlannerExercise): ExerciseTraits;
 export declare function legLoadOfDay(

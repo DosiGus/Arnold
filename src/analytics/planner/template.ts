@@ -42,6 +42,7 @@ import {
   RUNNER_STRENGTH_MIN,
   SETS_BELOW_MINIMUM_HINT,
   SLOT_SETS_FLOOR,
+  FOCUS_MARGIN_SETS,
   roundHalfUp,
 } from "./constants.js";
 import { fractionalSets, legSetsOf } from "./set-count.js";
@@ -75,6 +76,7 @@ import {
   distributeLegSets,
   fitWeekSets,
   focusMarginOf,
+  medianOf,
   templateVolume,
   withPlannedTarget,
   type FitSlot,
@@ -980,6 +982,22 @@ export function planTemplate(
   const strengthBeginner = strength && strengthLevel === "beginner";
   const beginnerAny = strengthBeginner || (running && runLevel === "beginner");
   const days = Math.floor(profile.days_per_week);
+  // OR-53 Nr. 7 (W2-09c, E5 B09b): the wished number of strength days caps
+  // the strength days (never raises them); null = no wish. OR-61 Nr. 2
+  // (W2-09d): fat loss keeps two strength sessions (R-F9-04, R-F73-01), so a
+  // wish of 1 gives 2 with the notice strength_days_wish_raised.
+  const wish =
+    typeof profile.strength_days_wish === "number" &&
+    Number.isFinite(profile.strength_days_wish) &&
+    profile.strength_days_wish >= 1
+      ? Math.floor(profile.strength_days_wish)
+      : null;
+  const wishFloor =
+    strength && profile.primary_goal === "fat_loss"
+      ? FAT_LOSS_MIN_STRENGTH_SESSIONS
+      : 1;
+  const wishEff = wish === null ? null : Math.max(wish, wishFloor);
+  const wished = (n: number) => (wishEff === null ? n : Math.min(n, wishEff));
 
   // ---------------------------------------------------- counts (F9, F14, F104, G-3, G-7)
   const counts: Counts = {
@@ -1003,7 +1021,7 @@ export function planTemplate(
     );
 
   if (!both) {
-    let n = days;
+    let n = strength ? wished(days) : days;
     if (strength && strengthBeginner) {
       // R-F14-03: three full-body days, four on the wish (upper/lower).
       const cap =
@@ -1036,7 +1054,7 @@ export function planTemplate(
     counts.days_cap = n;
   } else if (placement === "extra") {
     // R-F104-01: strength days = days_per_week, runs on own days.
-    let k = days;
+    let k = wished(days);
     let l = Math.max(1, Math.min(runsWanted ?? runsDefault(), runsCap));
     if (k + l > EXTRA_MAX_DAYS) {
       const keep = Math.max(1, EXTRA_MAX_DAYS - l);
@@ -1056,13 +1074,22 @@ export function planTemplate(
     }
     // G-3 first: the user's sum above six is a conflict; then the beginner cap (G-7).
     if (beginnerAny) {
+      // OR-61 Nr. 1 (W2-09d, R-F14-01): the sum of 5 is the user's own only
+      // when days + runs give it; a wish that lowers the strength days must
+      // not turn a sum above 5 into the exception.
       const cap =
-        k + l === BEGINNER_DAYS_OVERRIDABLE_ABOVE
+        days + l === BEGINNER_DAYS_OVERRIDABLE_ABOVE
           ? BEGINNER_DAYS_OVERRIDABLE_ABOVE
           : BEGINNER_MAX_DAYS_TOTAL;
       if (k + l > cap) cappedFrom = k + l;
       while (k + l > cap) {
-        if ((priority === "running" ? k : l) > 1) {
+        // OR-56 Nr. 1 (Kevin, W2-09c, E5 B07): a run beginner keeps the
+        // larger module giving way first, so 4 strength + 2 runs become
+        // 2 + 2 (R-F14-01 before E5 B07), with beginner_days_capped.
+        if (running && runLevel === "beginner" && k !== l) {
+          if (k > l) k -= 1;
+          else l -= 1;
+        } else if ((priority === "running" ? k : l) > 1) {
           if (priority === "running") k -= 1;
           else l -= 1;
         } else if (k > 1) k -= 1;
@@ -1097,7 +1124,7 @@ export function planTemplate(
     counts.days_cap = d;
     if (placement === "combine") {
       // R-F104-02: runs = min(runs, strength days), all after strength.
-      counts.k = d;
+      counts.k = wished(d);
       // A-08 (W2-09a, R-F14-03): a strength beginner keeps three strength
       // days, four on the upper/lower wish, also with combine.
       const beginnerCap =
@@ -1158,12 +1185,24 @@ export function planTemplate(
         k = BEGINNER_MAX_STRENGTH_DAYS_DEFAULT;
         l = Math.min(l + surplus, runsCap);
       }
+      // OR-53 Nr. 7: fewer strength days on the wish; the days go to the
+      // runs as far as the running stage and the run wish allow (R-F14-07).
+      if (wishEff !== null && k > wishEff && !counts.combined) {
+        l = Math.min(l + k - wishEff, runsCap, runsWanted ?? runsCap);
+        k = wishEff;
+      }
       counts.k = k;
       counts.l = Math.max(0, l);
       // R-F9-03: runner_strength next to the easy run (4 days, running).
       counts.runner = priority === "running" && d === 4 && k === 1;
     }
   }
+  // OR-61 Nr. 2: the fat-loss minimum won against a wish of 1 strength day.
+  if (wish !== null && counts.k > wish && wishEff !== null && wishEff > wish)
+    notices.push({
+      code: "strength_days_wish_raised",
+      data: { wish, strength_days: counts.k },
+    });
   if (
     cappedFrom !== null &&
     cappedFrom > counts.k + (counts.combined ? 0 : counts.l)
@@ -2075,7 +2114,7 @@ export function planTemplate(
       if (
         isLegExercise(hit.exercise_id) &&
         session.leg_load === "light" &&
-        (legNow === null || legNow + 2 > LEG_DAY_CAP_LIGHT)
+        (legNow === null || legNow + SLOT_SETS_FLOOR > LEG_DAY_CAP_LIGHT)
       )
         continue;
       restoredSets[hit.slot.slot_id] = SLOT_SETS_FLOOR;
@@ -2134,13 +2173,30 @@ export function planTemplate(
   // leg_load stays the planned upper bound (OR-40); the downward recount per
   // week is W2-09b (B-12). Only a light day whose leg slot fell away for time
   // is what F27 calls `none` (0 leg sets), so it says so (W2-09a, known 6).
-  const sessions = final.sessions.map((session) =>
-    session.leg_load === "light" &&
-    !session.supplementary &&
-    legSetsOf(itemsOf(session, final), musclesOf) === 0
-      ? { ...session, leg_load: "none" as const }
-      : session,
-  );
+  const sessions = final.sessions
+    .map((session) =>
+      session.leg_load === "light" &&
+      !session.supplementary &&
+      legSetsOf(itemsOf(session, final), musclesOf) === 0
+        ? { ...session, leg_load: "none" as const }
+        : session,
+    )
+    .map((session) => {
+      // OR-53 Nr. 1 (W2-09c): each slot keeps its representative and its
+      // fractional credit per set, so the week counts T as the template does.
+      const reps = final.results.get(session.session_key)!.representatives;
+      return {
+        ...session,
+        slots: session.slots.map((slot) => {
+          const id = reps[slot.slot_id] ?? null;
+          return {
+            ...slot,
+            representative_id: id,
+            group_credits: id === null ? {} : creditOf(id),
+          };
+        }),
+      };
+    });
 
   // Weekly sets: T is the planned value of the final slots (U-b-7, E6 2.13).
   const weekly_sets: WeekTemplate["weekly_sets"] = {};
@@ -2171,6 +2227,26 @@ export function planTemplate(
     [VolumeGroup, NonNullable<WeekTemplate["weekly_sets"][VolumeGroup]>]
   >)
     weekly_sets[g] = withPlannedTarget(entry, roundHalfUp(planned[g] ?? 0));
+  // OR-53 Nr. 8 (W2-09c, U-a-10, R-F20-03): where the fit could not lift a
+  // focus over the median of the other main groups plus its margin (short
+  // sessions, few days, the other groups at their F19 floor), it is said.
+  for (const g of volume.focus.groups) {
+    const own = weekly_sets[g];
+    if (own === undefined) continue;
+    const others = (Object.keys(weekly_sets) as VolumeGroup[])
+      .filter((x) => !volume.focus.groups.includes(x))
+      .map((x) => weekly_sets[x]!.target);
+    if (others.length === 0) continue;
+    const median = medianOf(others);
+    // The notice takes the full margin of R-F20-06 (FOCUS_MARGIN_SETS), also
+    // where the bonus could not be granted (U-a-10 lowers only the check).
+    const margin = FOCUS_MARGIN_SETS;
+    if (own.target < median + margin)
+      notices.push({
+        code: "focus_margin_unreachable",
+        data: { group: g, sets: own.target, median, margin },
+      });
+  }
   const legSetsPerWeek = volume.leg_sets_per_week === null ? null : legSetsWeek;
   const feasibilityCodes: FeasibilityCode[] = [...runs.feasibility_codes];
   const strengthGoal = STRENGTH_GOALS.has(profile.primary_goal);

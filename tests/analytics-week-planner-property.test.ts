@@ -7,6 +7,8 @@
  */
 import { describe, expect, test } from "vitest";
 import {
+  SHORT_SESSION_MAX_MIN,
+  SHORT_SESSION_MAX_RATIO,
   TIME_OVERRIDABLE_ABOVE,
   TIME_PLANNER_MAX_FOR_MINIMUM,
 } from "../src/analytics/planner/constants";
@@ -496,14 +498,12 @@ describe("P15 to P19 time, runs, placement", () => {
     s: (typeof OK)[number]["t"]["sessions"][number],
   ) => {
     const r = s.planned_min! / c.profile.session_minutes;
-    // Known, open (OR-53 Nr. 4, to Kevin/W3): sessions of at most 30 min can
-    // end up to 5 min above 1.2 × budget (r up to 1.4 at 20 min) because the
-    // time shortening of template-slots stops before E6 2.13 Zeit Nr. 5. Only
-    // these keep the old slack; every longer session holds r ≤ 1.35.
-    if (c.profile.session_minutes <= 30)
-      expect(s.planned_min!, c.where).toBeLessThanOrEqual(
-        c.profile.session_minutes * TIME_PLANNER_MAX_FOR_MINIMUM + 5,
-      );
+    // W2-09c (OR-54 Nr. 4): sessions of at most 30 min hold r ≤ 1.4 (was
+    // 1.2 × budget + 5 min); every longer session holds r ≤ 1.35.
+    // OR-56 Nr. 3 (Kevin): 20 min may reach r = 1.40 (28 min), feasibility
+    // reports it (session_time_tight); OR-61 Nr. 4: constants in constants.ts.
+    if (c.profile.session_minutes <= SHORT_SESSION_MAX_MIN)
+      expect(r, c.where).toBeLessThanOrEqual(SHORT_SESSION_MAX_RATIO);
     else expect(r, c.where).toBeLessThanOrEqual(TIME_OVERRIDABLE_ABOVE);
     if (r > TIME_PLANNER_MAX_FOR_MINIMUM)
       expect(c.t.feasibility.level, c.where).not.toBe("ok");

@@ -659,6 +659,14 @@ const compareKey = (a: readonly number[], b: readonly number[]): number => {
 const fitFloor = (s: FitSlot): number =>
   s.role === "main" ? s.sets_min : Math.min(s.sets_min, SLOT_SETS_FLOOR);
 
+/** Median of whole numbers (the even case averages the two middle values). */
+export function medianOf(values: readonly number[]): number {
+  const v = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(v.length / 2);
+  if (v.length === 0) return 0;
+  return v.length % 2 === 1 ? v[mid]! : (v[mid - 1]! + v[mid]!) / 2;
+}
+
 /**
  * Sets per slot from the week targets (W2-09a, A-01, A-02, B-19; E6 2.13
  * "Satztoleranz", U-b-7, G-2). Legs: the leg slots of a session share the
@@ -667,9 +675,9 @@ const fitFloor = (s: FitSlot): number =>
  * groups: slots that train a non-focus group as primary muscle come down set
  * by set (accessory first, main last) while the group stays at or above T.
  * Focus groups keep their slots; when a focus group still misses the median
- * of the other upper groups plus its margin (U-a-10), the largest other upper
- * groups come down further. The caller then sets T := the fractional sum of
- * the slots, so the planner meets T exactly.
+ * of the other main groups plus its margin (U-a-10; legs count, W2-09c), the
+ * largest other upper groups come down further. The caller then sets T :=
+ * the fractional sum of the slots, so the planner meets T exactly.
  */
 export function fitWeekSets(input: FitInput): Record<string, number> {
   const sets: Record<string, number> = {};
@@ -832,19 +840,18 @@ export function fitWeekSets(input: FitInput): Record<string, number> {
     const target = input.targets[g] ?? 0;
     while (total(g) > target && lowerOnce(g, target));
   }
+  // OR-53 Nr. 8 (W2-09c): the median is over all other main groups as the
+  // check counts it (R-F20-06, legs included); only the upper ones can give
+  // way, and a leg focus makes them give way too (R-F20-03, R-F20-05).
   const others = upper.filter((g) => !input.focus.includes(g));
+  const otherMain = (Object.keys(input.targets) as VolumeGroup[]).filter(
+    (g) => !input.focus.includes(g),
+  );
   for (const f of input.focus) {
-    if (!upper.includes(f) || others.length === 0) continue;
+    if (input.targets[f] === undefined || others.length === 0) continue;
     const margin = input.focus_margin[f] ?? 0;
     for (let guard = 0; guard < FOCUS_FIT_MAX_STEPS; guard += 1) {
-      const values = others
-        .map((g) => roundHalfUp(total(g)))
-        .sort((a, b) => a - b);
-      const mid = Math.floor(values.length / 2);
-      const median =
-        values.length % 2 === 1
-          ? values[mid]!
-          : (values[mid - 1]! + values[mid]!) / 2;
+      const median = medianOf(otherMain.map((g) => roundHalfUp(total(g))));
       if (roundHalfUp(total(f)) >= median + margin) break;
       // R-F20-03: the other groups give way evenly, each down to its F19 floor.
       const largest = [...others].sort((a, b) => total(b) - total(a));

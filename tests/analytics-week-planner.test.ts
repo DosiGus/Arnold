@@ -289,17 +289,16 @@ describe("B01 to B37, one by one (E5 1.3)", () => {
     ).toEqual([]);
   });
 
-  // Open for Kevin (W2-09b, OR-49): R-F14-01 caps a run beginner's week at 4
-  // total days, so the 4 + 2 of the option becomes 4 days with one run. E5 B07
-  // (derived) wants 2 runs on 6 days; R-F14-07 limits the cap to the beginner
-  // module, which would allow it. Rules against each other, not a code bug:
-  // stays test.fails until Kevin decides which line wins.
-  test.fails(
-    "B07 after option 4 + 2: two run-walk runs (E5 B07; known, R-F14-01/-07)",
-    () => {
-      expect(tplOf("B07-4+2").runs).toHaveLength(2);
-    },
-  );
+  // OR-56 Nr. 1 (Kevin, W2-09c; was test.fails, OR-49): R-F14-01 goes
+  // before E5 B07: a run beginner has at most 4 days, so the option 4 + 2
+  // becomes 2 strength units and 2 run-walk runs, with beginner_days_capped.
+  test("B07 after option 4 + 2: 2 strength units and 2 run-walk runs on 4 days (OR-56)", () => {
+    const t = tplOf("B07-4+2");
+    expect(t.runs).toHaveLength(2);
+    expect(t.sessions.filter((s) => !s.supplementary)).toHaveLength(2);
+    expect(trainingDays(t)).toHaveLength(4);
+    expect(t.notices.map((n) => n.code)).toContain("beginner_days_capped");
+  });
 
   test("B08 strength beginner, experienced runner: running priority, weeks 1 to 4 light legs only", () => {
     const t = tplOf("B08");
@@ -361,13 +360,16 @@ describe("B01 to B37, one by one (E5 1.3)", () => {
     for (const s of t.sessions) expect(s.budget_min).toBeLessThanOrEqual(36);
   });
 
-  // Open for Kevin (W2-09b, OR-49): E5 B12 (derived) wants "Mo K-l, Do K-l";
-  // E6 2.13 Beinuntergrenze gives 6 leg sets and G-2 fills the heavy day to 6
-  // first, so Monday is K-h by F27 (6 leg sets). Both K-l would need 3 + 3,
-  // i.e. a change of G-2 for two strength days. Stays test.fails until Kevin
-  // decides (E5 G11 is a known gap).
-  test.fails("B12 both days K-l (E5 B12; known, OR-40)", () => {
-    for (const s of tplOf("B12").sessions) expect(s.leg_load).not.toBe("heavy");
+  // OR-56 Nr. 2 (Kevin, W2-09c; was test.fails, OR-49/OR-40): with two
+  // strength days one heavy and one light leg day stay (G-2; E5 B12 "both
+  // K-l" is aligned). Monday holds 3 + 2 = 5 leg sets, Thursday 2; the label
+  // heavy is the planned upper bound of the template (OR-40).
+  test("B12 one heavy and one light leg day (OR-56, G-2)", () => {
+    const loads = tplOf("B12")
+      .sessions.filter((s) => !s.supplementary)
+      .map((s) => s.leg_load)
+      .sort();
+    expect(loads).toEqual(["heavy", "light"]);
   });
 
   test("B13 half marathon in 6 weeks, 2 days, no running background: unrealistic, still run-walk, never adjacent", () => {

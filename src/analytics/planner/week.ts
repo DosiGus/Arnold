@@ -17,8 +17,9 @@
  *
  * The template does not carry the profile facts the week needs (race
  * distance, age, inactivity, job, last training). They come from the stored
- * profile (`StoredScaffold.profile`) as an optional third argument; without
- * it these rules stay off, and a race in reach throws (fail closed).
+ * profile (`StoredScaffold.profile`) as the required third argument; without
+ * it planWeek throws (B-08, fail closed), as it does for a race in reach
+ * without a race distance.
  *
  * Pure and deterministic: no I/O, no clock, no randomness. Dates are local
  * calendar days (`YYYY-MM-DD`), counted as day numbers; no UTC conversion.
@@ -299,6 +300,10 @@ interface DayDraft {
   slots: DaySlot[];
 }
 
+/** Float guard when comparing fractional set sums (multiples of 0.5); no training value. */
+const SUM_EPSILON = 1e-9;
+/** Half a set: a fractional sum at or above `T − 0.5` rounds half up to T (G-16). */
+const HALF_SET = 0.5;
 const isHardRun = (r: DayRun) => r.counts_as_hard && !r.is_race;
 const isLegSetPattern = (p: Pattern) => LEG_SET_PATTERNS.includes(p);
 
@@ -379,7 +384,9 @@ function shareOut(total: number, weights: readonly number[]): number[] {
 export function planWeek(
   template: WeekTemplate,
   state: PlannerState,
-  profile: PlannerProfile | null = null,
+  // OR-61 Nr. 6: the type is `profile: PlannerProfile` as in types.ts; the
+  // run-time check below stays for callers outside the type system (B-08).
+  profile: PlannerProfile,
 ): WeekScaffold {
   if (template.status !== "ok")
     throw new PlannerInputError(
@@ -387,7 +394,7 @@ export function planWeek(
     );
   // B-08 (W2-09b): without the stored profile the rules on age, inactivity,
   // job and last training would stay off, so the week fails closed.
-  if (profile === null)
+  if ((profile as PlannerProfile | null | undefined) == null)
     throw new PlannerInputError("planWeek needs the stored profile");
   const weekStart = dayNumber(state.week_start_local, "week_start_local");
   if (weekdayOf(weekStart) !== 1)
@@ -767,7 +774,12 @@ export function planWeek(
       }));
     } else if (postRace !== null && d === postRace.day + 1 && runs.length > 0) {
       // B-06 (W2-09b, R-F103-03): the first run comes at X+2 at the earliest.
-      note("post_race_run_dropped", d);
+      // W2-09c (OR-54 Nr. 3): a run combined after strength falls away too,
+      // said as the combined run without its day (K3 code).
+      if (runs.some((r) => r.slot?.placement !== "after_strength"))
+        note("post_race_run_dropped", d);
+      if (runs.some((r) => r.slot?.placement === "after_strength"))
+        note("run_dropped_no_light_day", d, { reason: "post_race_day_after" });
       runs = [];
       changed = true;
     }
@@ -804,8 +816,19 @@ export function planWeek(
   // B-10 (W2-09b, R-F96-02): run-walk re-entry keeps at most 3 sessions, never
   // on two days in a row; the others fall away with a notice.
   if (runWalkReentry) {
+    // W2-09c (OR-54 Nr. 6): planned run days of this week that already lie
+    // behind (from the plan start to yesterday) count as done (cautious).
     let kept = 0;
     let last: number | null = null;
+    for (const x of drafts)
+      if (
+        x.skipped &&
+        x.day >= planStart &&
+        template.days[x.weekday - 1]!.run_slot_ids.length > 0
+      ) {
+        kept += 1;
+        last = x.day;
+      }
     let dropped = 0;
     for (const x of live) {
       if (x.runs.length === 0) continue;
@@ -914,13 +937,14 @@ export function planWeek(
   }
 
   // B-04 (W2-09b, R-F40-03): with running priority one strength unit per
-  // taper week, the earliest one at least 2 days before the race.
+  // taper week, the earliest one before the race; X−1 and the race day are
+  // already free (B-01, B-03), so it lies at least 2 days before. W2-09c
+  // (OR-54 Nr. 6): units after the race are no taper and stay.
   if (taper && template.priority === "running") {
-    const withSession = live.filter((x) => x.session !== null);
-    const keep =
-      withSession.find(
-        (x) => raceDay === null || x.day <= raceDay - 2 || x.day > raceDay,
-      ) ?? null;
+    const withSession = live.filter(
+      (x) => x.session !== null && (raceDay === null || x.day < raceDay),
+    );
+    const keep = withSession[0] ?? null;
     for (const x of withSession) {
       if (x === keep) continue;
       x.session = null;
@@ -943,7 +967,9 @@ export function planWeek(
       state.leg_block_week <= LEG_BLOCK_EARLY_WEEKS);
 
   // Upper groups (B-02, B-11, B-16; R-F24-01, F71 stages 3–5, R-F7-02): the
-  // ramp gives 2 sets per exercise and T at the lower bound; stage 3, stage 4
+  // ramp gives 2 sets per exercise (the slots), and the week's T follows them
+  // and may fall below range_min (OR-61 Nr. 3, notice ramp_below_range; the
+  // rule value in `lowered` keeps the lower bound as its floor); stage 3, stage 4
   // and the physical job lower T to the lower bound (stage 4: the beginner
   // start, stage 5 in the ramp: the beginner minimum) and the slots of a
   // group by the same share. A focus group keeps its distance to the median
@@ -977,13 +1003,58 @@ export function planWeek(
     core: "core",
     calves: "calves",
   };
-  // Ramp (R-F24-01): T follows the 2 sets per exercise of the slots of its
-  // patterns, never below the lower bound and never above the template.
+  // W2-09c (OR-54 Nr. 1, OR-53 Nr. 1): with the credits the template keeps
+  // per slot (group_credits, F22) the week counts a group as the template
+  // does, isolation_upper included; a template without them keeps the
+  // pattern map (older stored versions).
+  const counted = template.sessions.every((s) =>
+    s.slots.every((x) => x.group_credits !== undefined),
+  );
+  const creditOf = (slot: SessionSlot, g: VolumeGroup): number =>
+    counted
+      ? (slot.group_credits![g] ?? 0)
+      : PATTERN_GROUP[slot.pattern] === g
+        ? 1
+        : 0;
+  /**
+   * Fractional sets of a group over days: `planned` the template's session
+   * with its sets (skipped and dropped days too), `kept` the week's session
+   * with the template's sets, `week` the week's session with its slots.
+   */
+  const groupSum = (
+    xs: readonly DayDraft[],
+    g: VolumeGroup,
+    mode: "planned" | "kept" | "week",
+  ) =>
+    xs.reduce((sum, x) => {
+      const session = mode === "planned" ? x.planned : x.session;
+      if (session === null) return sum;
+      return (
+        sum +
+        session.slots.reduce(
+          (a, slot, i) =>
+            a +
+            creditOf(slot, g) *
+              (mode === "week" ? x.slots[i]!.sets_target : slot.sets_target),
+          0,
+        )
+      );
+    }, 0);
+  // Ramp (R-F24-01): the rule value follows the 2 sets per exercise of the
+  // slots of its patterns, floored at the lower bound and never above the
+  // template. The week's T below follows the slots themselves (OR-61 Nr. 3):
+  // with 2 sets per exercise it may lie below range_min.
   const rampShareOf = (g: VolumeGroup): number => {
     let before = 0;
     let after = 0;
     for (const session of template.sessions)
       for (const slot of session.slots) {
+        if (counted) {
+          const c = creditOf(slot, g);
+          before += c * slot.sets_target;
+          after += c * Math.min(slot.sets_target, RAMP_SETS_PER_EXERCISE);
+          continue;
+        }
         if (isLegSetPattern(slot.pattern) || slot.pattern === "plyo") continue;
         const own = PATTERN_GROUP[slot.pattern];
         if (own !== undefined && own !== g && template.weekly_sets[own])
@@ -1033,8 +1104,21 @@ export function planWeek(
     0,
   );
   const overallShare = upperOld > 0 ? upperNew / upperOld : 1;
-  const slotShare = (p: Pattern) => {
-    const g = PATTERN_GROUP[p];
+  // A slot comes down with the upper group it credits most (isolation_upper
+  // with its group, F71/B-16); a slot without one with the overall share.
+  const slotShare = (slot: SessionSlot) => {
+    let g: VolumeGroup | undefined = PATTERN_GROUP[slot.pattern];
+    if (counted) {
+      g = undefined;
+      let best = 0;
+      for (const [group] of upperGroups) {
+        const c = creditOf(slot, group);
+        if (c > best) {
+          best = c;
+          g = group;
+        }
+      }
+    }
     return g !== undefined && template.weekly_sets[g] !== undefined
       ? groupShare(g)
       : overallShare;
@@ -1063,10 +1147,7 @@ export function planWeek(
         if (ramp) sets = Math.min(sets, RAMP_SETS_PER_EXERCISE);
       } else {
         if (ramp) sets = Math.min(sets, RAMP_SETS_PER_EXERCISE);
-        const f = Math.min(
-          strengthFactor,
-          lowWeek ? slotShare(slot.pattern) : 1,
-        );
+        const f = Math.min(strengthFactor, lowWeek ? slotShare(slot) : 1);
         if (f < 1)
           sets = Math.min(sets, Math.max(1, roundHalfUp(slot.sets_target * f)));
       }
@@ -1080,6 +1161,69 @@ export function planWeek(
       };
     });
   for (const x of live) x.slots = setsOf(x);
+
+  // W2-09c (OR-54 Nr. 1): where the rule lowers a group's T (F71, B-16,
+  // lighter week, taper), the slots meet it, scaled to the units the week
+  // keeps. After the even share, set by set: above the value the upper slot
+  // of the group with the most sets gives one (ties: the day with more of the
+  // group), below it the slot with the fewest sets gets one back (never above
+  // the template). Never below 1 set, never a leg slot or a slot of another
+  // focus group; the ramp keeps its 2 sets per exercise (R-F24-01).
+  const ruleTarget = (entry: { target: number }, g: VolumeGroup): number => {
+    let t = lowered[g] ?? entry.target;
+    if (strengthFactor < 1 && t > 0)
+      t = Math.min(t, Math.max(1, roundHalfUp(entry.target * strengthFactor)));
+    return t;
+  };
+  const pickSlot = (g: VolumeGroup, down: boolean) => {
+    let best: { x: DayDraft; i: number; key: number[] } | null = null;
+    for (const x of live) {
+      if (x.session === null) continue;
+      x.session.slots.forEach((slot, i) => {
+        if (isLegSetPattern(slot.pattern) || slot.pattern === "plyo") return;
+        const n = x.slots[i]!.sets_target;
+        if (creditOf(slot, g) < 1) return;
+        if (down ? n <= 1 : n >= slot.sets_target) return;
+        if ([...focus].some((f) => f !== g && creditOf(slot, f) >= 1)) return;
+        const day = groupSum([x], g, "week");
+        const key = down ? [n, day] : [-n, -day];
+        if (
+          best === null ||
+          key[0]! > best.key[0]! ||
+          (key[0] === best.key[0] && key[1]! >= best.key[1]!)
+        )
+          best = { x, i, key };
+      });
+    }
+    return best as { x: DayDraft; i: number; key: number[] } | null;
+  };
+  if (counted && !ramp)
+    for (const [g, e] of upperGroups) {
+      const rule = ruleTarget(e, g);
+      const all = groupSum(drafts, g, "planned");
+      if (rule >= e.target || all <= 0) continue;
+      const goal = (rule * groupSum(live, g, "kept")) / all;
+      const step = (down: boolean): boolean => {
+        const hit = pickSlot(g, down);
+        if (hit === null) return false;
+        const c = creditOf(hit.x.session!.slots[hit.i]!, g);
+        const now = groupSum(live, g, "week");
+        // Down while the group stays at or above the value (rounded half up);
+        // up only while that brings it closer.
+        if (down ? now - c < goal - HALF_SET : now >= goal - HALF_SET)
+          return false;
+        if (!down && Math.abs(now + c - goal) >= Math.abs(now - goal))
+          return false;
+        const n = hit.x.slots[hit.i]!.sets_target;
+        hit.x.slots[hit.i] = {
+          ...hit.x.slots[hit.i]!,
+          sets_target: n + (down ? -1 : 1),
+        };
+        return true;
+      };
+      while (step(true));
+      while (step(false));
+    }
 
   const legIdxOf = (s: SessionTemplate | null) =>
     (s?.slots ?? [])
@@ -1252,6 +1396,33 @@ export function planWeek(
     });
   }
 
+  // W2-09c (OR-54 Nr. 3): the combined run is the day's after-strength run;
+  // where the week shortened (taper, deload) or dropped it (X+1, K2), the
+  // strength unit says so and its planned minutes follow.
+  const strengthOf = (
+    x: DayDraft,
+    session: SessionTemplate,
+  ): NonNullable<DayPlan["strength"]> => {
+    const base = {
+      session_key: session.session_key,
+      slots: x.slots,
+      planned_min: session.planned_min,
+    };
+    if (session.combine_run_min === null) return base;
+    const run = x.runs.find((r) => r.slot?.placement === "after_strength");
+    const now = run?.minutes ?? null;
+    if (now === session.combine_run_min) return base;
+    const before = session.combine_run_min + COMBINE_TRANSITION_MIN;
+    const after = now === null ? 0 : now + COMBINE_TRANSITION_MIN;
+    return {
+      ...base,
+      planned_min:
+        session.planned_min === null
+          ? null
+          : Math.max(0, session.planned_min - before + after),
+      combine_run_min: now,
+    };
+  };
   const dayPlans: DayPlan[] = drafts.map((x, i) => {
     const td = template.days[i]!;
     let kind = td.kind;
@@ -1276,14 +1447,7 @@ export function planWeek(
       weekday: x.weekday,
       kind,
       leg_load: x.skipped ? "none" : x.leg_load,
-      strength:
-        x.session === null
-          ? null
-          : {
-              session_key: x.session.session_key,
-              slots: x.slots,
-              planned_min: x.session.planned_min,
-            },
+      strength: x.session === null ? null : strengthOf(x, x.session),
       runs: x.runs.map(({ slot: _slot, ...r }) => r),
       cardio: x.cardio,
       mobility_slot_ids: x.skipped ? [] : x.mobility,
@@ -1292,12 +1456,28 @@ export function planWeek(
   });
 
   // ---------------------------------------------- weekly T (G-22, U-a-7)
+  // W2-09c (OR-54 Nr. 1): with the credits T is what the week's slots give
+  // (fractional count, as the template sets it, U-b-7), so dropped units
+  // (race day, X−1, B-04 taper, skipped days) and the lowered slots (ramp,
+  // F71, lighter week, taper) carry T with them and the own plan never
+  // leaves its tolerance. Unchanged slots keep the template's T.
   const weekly: WeekScaffold["weekly_sets_target"] = {};
   for (const [group, entry] of upperGroups) {
-    let t = lowered[group] ?? entry.target;
-    if (strengthFactor < 1 && t > 0)
-      t = Math.min(t, Math.max(1, roundHalfUp(entry.target * strengthFactor)));
+    let t = ruleTarget(entry, group);
+    if (counted) {
+      const now = groupSum(live, group, "week");
+      const before = groupSum(drafts, group, "planned");
+      t =
+        Math.abs(now - before) < SUM_EPSILON ? entry.target : roundHalfUp(now);
+    }
     weekly[group] = t;
+    // OR-61 Nr. 3 (R-F24-01): 2 sets per exercise may leave T below the
+    // lower bound; the week says so instead of the check reading a shortfall.
+    if (ramp && t < entry.range_min)
+      notices.push({
+        code: "ramp_below_range",
+        data: { group, sets: t, range_min: entry.range_min },
+      });
   }
   const liveDays = dayPlans.filter((d) => !d.skipped);
   const legSetsWeek =
