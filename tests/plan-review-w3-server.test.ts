@@ -753,7 +753,9 @@ describe("measure of a pick (B-03)", () => {
       }
     }
     expect(checked).toBeGreaterThan(500);
-    expect(mismatched).toBeGreaterThan(0);
+    // W3-09c (B-03 planner side): a place offers only exercises of its own
+    // measure, so no offered pick has another measure any more.
+    expect(mismatched).toBe(0);
   });
 });
 
