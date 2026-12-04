@@ -125,6 +125,9 @@ import { loadEstimates, startLoadFor, withStartLoads } from "./start-loads.js";
 import { HEALTH_NOTICE_TEXT_VERSION } from "../../shared/health-notice.js";
 import { MIN_AGE_YEARS } from "../../analytics/planner/constants.js";
 import type { DraftStartLoads } from "../plan/service.js";
+import type { PlannerProfileResult } from "../plan/planner-profile.js";
+import { BriefInputMissingError, buildBriefV2 } from "./brief-v2.js";
+import { createPlannerProfileSource } from "./planner-source.js";
 import { warmupSets } from "../../analytics/warmup.js";
 import { weightStep } from "../../analytics/progression.js";
 import { similarExercises } from "../../shared/exercise-alternatives.js";
@@ -1403,9 +1406,66 @@ export class OnboardingService {
         validation.errors.map((issue) => `${issue.code}: ${issue.message}`),
       );
     this.assertRunReady(profile);
-    const brief = buildBrief(profile, { exercises: await this.readCatalog() });
+    const brief =
+      this.planner === "v2"
+        ? await this.briefV2(profile, context)
+        : buildBrief(profile, { exercises: await this.readCatalog() });
     await this.markBriefRead(record);
     return brief;
+  }
+
+  /**
+   * The brief of route v2 (W4-02): the week with places and candidates from
+   * the planner. One read of the data serves catalog, time zone and the
+   * planner profile. Fails closed: data that cannot be read, a planner
+   * profile that cannot be built or a planner that throws end the call;
+   * there is no fallback to the brief of route v1.
+   */
+  private async briefV2(profile: OnboardingProfile, context: unknown) {
+    const plannerFailed = () =>
+      fail(
+        "PLANNER_FAILED",
+        "Arnold konnte die Trainingswoche gerade nicht planen. Es wurde nichts gespeichert.",
+      );
+    let dataset: ArnoldDataset;
+    try {
+      dataset = await this.options.read();
+    } catch {
+      throw new OnboardingError(
+        "STORAGE_UNAVAILABLE",
+        "Die Trainingsdaten sind gerade nicht lesbar. Bitte gleich noch einmal versuchen.",
+        true,
+      );
+    }
+    let planner: PlannerProfileResult | null = { ok: false, missing: [] };
+    if (profile.path === "arnold_plan") {
+      try {
+        // The same supplier the plan service uses, on the data read above.
+        planner = await createPlannerProfileSource({
+          repository: this.options.repository,
+          access: this.options.access,
+          read: async () => dataset,
+          clock: this.options.clock,
+        }).profileFor(context);
+      } catch (error) {
+        if (error instanceof OnboardingError) throw error;
+        if (error instanceof OnboardingAccessError)
+          throw fail(error.code, error.message);
+        throw plannerFailed();
+      }
+      if (planner === null) throw plannerFailed();
+    }
+    try {
+      return buildBriefV2({ profile, dataset, planner, now: this.clock() });
+    } catch (error) {
+      if (error instanceof BriefInputMissingError)
+        throw fail(
+          "PROFILE_INCOMPLETE",
+          "Für einen Planvorschlag fehlen noch Pflichtangaben.",
+          error.missing.map((field) => `missing_required_input: ${field}`),
+        );
+      throw plannerFailed();
+    }
   }
 
   /**

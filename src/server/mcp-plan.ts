@@ -116,6 +116,20 @@ const CARDIO_EDITS_V2 =
 const WEEKDAY_EDITS_V2 =
   "Plan nach dem Wochengerüst (scaffold vorhanden): Jede Kraft-, Lauf- und Cardio-Einheit braucht einen Wochentag 1–7; preferred_weekday null und neue Einheiten ohne Tag werden mit VALIDATION_ERROR abgelehnt. add_session und duplicate_session nehmen dafür preferred_weekday (eine Kopie nie am Tag des Originals). Eine Krafteinheit, der ein Lauf folgt (placement after_strength), lässt sich erst entfernen, wenn der Lauf entfernt ist.";
 
+/**
+ * Route v2 only (W4-04, Handbuch 4.10 Nr. 10): `create_training_plan` builds
+ * from the week scaffold. Route v1 keeps its text character for character.
+ */
+const CREATE_TRAINING_PLAN_V2 =
+  "Legt einen neuen Trainingsplan als Entwurf an. Der Plan wird NICHT aktiviert – dafür ist activate_training_plan mit ausdrücklicher Bestätigung zuständig. Arnold baut den Plan aus dem Wochengerüst des aktuellen Profils: erst get_plan_editor_context lesen, dort nennt slots je Platz bis zu 8 Kandidaten (bester zuerst). Dann mit picks aufrufen (je Platz slot_id und exercise_id; target_sets, rep_min/rep_max oder target_seconds nur auf Wunsch des Nutzers) und sessions leer lassen. Ein Platz ohne pick bekommt Arnolds erste Wahl; eine Übung außerhalb der Kandidaten geht, wenn sie das Muster des Platzes hat. Arnold legt Krafteinheiten, Läufe und Cardio-Einheiten aus dem Gerüst selbst an und setzt Wochentage und Plätze; Mobility kommt danach mit update_plan_draft. profile_changes nur auf Wunsch des Nutzers und nur für days_per_week, training_days, session_minutes, run_placement, priority_override, split, place_by_weekday, supersets_allowed und run (runs_per_week, long_run_weekday, long_run_minutes_max, long_run_minutes_firm); alles andere ändert die Einrichtung. overrides (höchstens 5): Ausnahme von einer abänderbaren Planregel mit code, scope (eine Einheit über ihren session_key, run_slot_id oder cardio_slot_id) und user_wording in den Worten des Nutzers; vorher den Nachteil nennen und fragen. Der Entwurf wird auch mit Befunden gespeichert; sie stehen in validation.findings und blockieren erst die Aktivierung. Neubau einer bestehenden Routine, auch nach dem einmaligen Angebot der Übersicht: mit plan_family_id der bisherigen Routine anlegen und danach mit compare_plan_versions zeigen. Ohne picks nur einen Plan, den der Nutzer mitbringt: origin imported, sessions wie gewohnt, Übungen außerhalb des Katalogs in custom_exercises (key custom:…); er wird nur auf Hinweise geprüft. Ein eigener Plan aus der Einrichtung („eigener Plan“) entsteht ebenfalls ohne picks.";
+
+/**
+ * Route v2 only (W4-04): what the editor context adds. Route v1 keeps its
+ * text character for character.
+ */
+const EDITOR_CONTEXT_V2 =
+  "Dazu slots: die Plätze des Wochengerüsts aus dem aktuellen Profil (slot_id, session_key, Muster, Rolle, Sätze, Wiederholungen oder Haltezeit) mit je bis zu 8 Kandidaten, bester zuerst; daraus wählt create_training_plan seine picks. Ohne abgeschlossene Einrichtung oder bei einem eigenen Plan bleibt slots leer. planner_route nennt den Weg.";
+
 export function registerPlanTools(
   server: McpServer,
   plans?: TrainingPlanService,
@@ -252,8 +266,7 @@ export function registerPlanTools(
     "get_plan_editor_context",
     {
       title: "Planbearbeitung vorbereiten",
-      description:
-        "Lädt alles zum Ansehen und Ändern eines Plans: die angezeigte Planversion, den aktiven Plan, offene Entwürfe, die Planhistorie, den Übungskatalog für die Übungsauswahl, im Text zusätzlich den Mobility-Katalog (ohne Anleitungstexte), das Prüfergebnis und die Schreibrechte dieser Verbindung. Bestätigt keinen zuvor unklaren Schreibvorgang; dafür denselben Vorgang mit derselben request_id erneut aufrufen.",
+      description: `Lädt alles zum Ansehen und Ändern eines Plans: die angezeigte Planversion, den aktiven Plan, offene Entwürfe, die Planhistorie, den Übungskatalog für die Übungsauswahl, im Text zusätzlich den Mobility-Katalog (ohne Anleitungstexte), das Prüfergebnis und die Schreibrechte dieser Verbindung. Bestätigt keinen zuvor unklaren Schreibvorgang; dafür denselben Vorgang mit derselben request_id erneut aufrufen.${plans.planner === "v2" ? ` ${EDITOR_CONTEXT_V2}` : ""}`,
       inputSchema: z.strictObject({
         plan_version_id: z.string().min(1).optional(),
       }),
@@ -362,7 +375,7 @@ export function registerPlanTools(
     server.registerTool(
       operation,
       {
-        description: `${WRITE_DESCRIPTIONS[operation]}${operation === "update_plan_draft" && plans.planner === "v2" ? ` ${OVERRIDE_EDITS_V2} ${CARDIO_EDITS_V2} ${WEEKDAY_EDITS_V2}` : ""} Bei einem Fehler mit retry_same_request denselben Aufruf mit derselben request_id wiederholen; ein bereits gespeicherter Vorgang wird nicht doppelt ausgeführt. Erfolg wird erst gemeldet, wenn Änderung, Protokoll und Quittung gemeinsam gespeichert sind. Aktiver Modus: ${plans.mode}.`,
+        description: `${operation === "create_training_plan" && plans.planner === "v2" ? CREATE_TRAINING_PLAN_V2 : WRITE_DESCRIPTIONS[operation]}${operation === "update_plan_draft" && plans.planner === "v2" ? ` ${OVERRIDE_EDITS_V2} ${CARDIO_EDITS_V2} ${WEEKDAY_EDITS_V2}` : ""} Bei einem Fehler mit retry_same_request denselben Aufruf mit derselben request_id wiederholen; ein bereits gespeicherter Vorgang wird nicht doppelt ausgeführt. Erfolg wird erst gemeldet, wenn Änderung, Protokoll und Quittung gemeinsam gespeichert sind. Aktiver Modus: ${plans.mode}.`,
         inputSchema: PlanWriteInputs[operation],
         outputSchema: PlanWriteResponseSchema,
         annotations: {

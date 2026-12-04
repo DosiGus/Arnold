@@ -204,7 +204,7 @@ export class RunWeekService {
   ): Promise<ScheduleRunWeekResponse> {
     const data = await this.runs.options.store.read();
     const today = localDay(this.clock()().toISOString(), input.timezone);
-    const setup = buildWeekSetup(data, today, input.focus);
+    const setup = buildWeekSetup(data, today, input.focus, this.runs.planner);
     const schedule = proposeWeek(setup);
     return ScheduleRunWeekResponseSchema.parse({
       ok: true,
@@ -231,7 +231,12 @@ export class RunWeekService {
       clock: this.clock(),
       build: (dataset, now) => {
         const today = localDay(now, input.timezone);
-        const setup = buildWeekSetup(dataset, today, input.focus);
+        const setup = buildWeekSetup(
+          dataset,
+          today,
+          input.focus,
+          this.runs.planner,
+        );
         const schedule = proposeWeek(setup);
         if (previewHash(setup, schedule) !== input.preview_hash)
           throw new WriteError(
@@ -330,7 +335,9 @@ export class RunWeekService {
     const active = activeRunPlan(data);
     const to = addDays(today, WINDOW_DAYS - 1);
     const profile = data.runProfiles[0];
-    const setup = profile ? buildWeekSetup(data, today, input.focus) : null;
+    const setup = profile
+      ? buildWeekSetup(data, today, input.focus, this.runs.planner)
+      : null;
     const context = setup ? weekContext(setup.input) : null;
     return {
       rules_version: RUN_RULES_VERSION,
@@ -369,7 +376,7 @@ export class RunWeekService {
     const suggestions: RunWeekResponse["suggestions"] = [];
     if (to >= today) {
       try {
-        const setup = buildWeekSetup(data, today);
+        const setup = buildWeekSetup(data, today, undefined, this.runs.planner);
         const schedule = proposeWeek(setup);
         for (const run of schedule.runs)
           suggestions.push({
