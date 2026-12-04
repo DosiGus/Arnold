@@ -12,6 +12,8 @@ import type { WorkoutLoggingService } from "./workout/service.js";
 import { proposeActivePlan } from "./workout/proposal.js";
 import { strengthAdviceFor } from "./workout/advice.js";
 import { trainingView } from "./plan/adjustment-rules.js";
+import type { PlannerRoute } from "./planner-config.js";
+import { restHintFor } from "./workout/rest-review.js";
 
 const descriptions: Record<WriteOperation, string> = {
   start_workout:
@@ -51,6 +53,7 @@ export function registerWorkoutTools(
   logging?: WorkoutLoggingService,
   actorContext?: unknown,
   clock: () => Date = () => new Date(),
+  planner: PlannerRoute = "v1",
 ) {
   server.registerTool(
     "get_workout",
@@ -105,6 +108,16 @@ export function registerWorkoutTools(
               },
             },
           };
+        // Route v2 only (W6-03): the rest hint stands next to `advice`. The
+        // server clock only cuts "recent" coarsely (14 days), like the advice.
+        const rest_hint =
+          planner === "v2"
+            ? await restHintFor(
+                stored,
+                source,
+                clock().toISOString().slice(0, 10),
+              )
+            : undefined;
         const payload = WorkoutContextSchema.parse({
           tracker_id: dataset.config.tracker_id,
           workout,
@@ -113,6 +126,7 @@ export function registerWorkoutTools(
           proposals: proposeActivePlan(dataset),
           // About the normal plan, also while an adjustment applies.
           advice: strengthAdviceFor(stored, clock()),
+          ...(rest_hint ? { rest_hint } : {}),
           exercises: dataset.exercises.filter((e) => e.status === "active"),
           plans: dataset.plans,
           plan_items: dataset.planItems,
