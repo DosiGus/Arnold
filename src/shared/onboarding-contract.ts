@@ -526,8 +526,14 @@ export type FocusRegion = z.infer<typeof FocusRegionSchema>;
 export const FOCUS_AREAS = [
   "chest",
   "back",
+  "back_width",
+  "back_thickness",
   "shoulders",
+  "shoulders_side",
+  "shoulders_rear",
   "arms",
+  "biceps",
+  "triceps",
   "core",
   "legs_front",
   "legs_back",
@@ -539,20 +545,43 @@ export type FocusArea = z.infer<typeof FocusAreaSchema>;
 export const FOCUS_AREAS_MAX = 2;
 export const FOCUS_AREA_LABEL: Record<FocusArea, string> = {
   chest: "Brust",
-  back: "Rücken / Lat",
+  back: "Rücken",
+  back_width: "Rücken Breite",
+  back_thickness: "Rücken Dicke",
   shoulders: "Schultern",
+  shoulders_side: "Schulter seitlich",
+  shoulders_rear: "Schulter hinten",
   arms: "Arme",
+  biceps: "Bizeps",
+  triceps: "Trizeps",
   core: "Bauch",
   legs_front: "Beine vorn",
   legs_back: "Beine hinten",
   glutes: "Po",
   calves: "Waden",
 };
+/** Offered areas: back, shoulders and arms by their parts (Kevin, 05.12.2026). */
+const UPPER_FOCUS_AREAS: readonly FocusArea[] = [
+  "chest",
+  "back_width",
+  "back_thickness",
+  "shoulders_side",
+  "shoulders_rear",
+  "biceps",
+  "triceps",
+  "core",
+];
+const LOWER_FOCUS_AREAS: readonly FocusArea[] = [
+  "legs_front",
+  "legs_back",
+  "glutes",
+  "calves",
+];
 /** The areas a direction offers; balanced offers all. */
 export const FOCUS_AREAS_OF: Record<FocusRegion, readonly FocusArea[]> = {
-  balanced: FOCUS_AREAS,
-  upper: ["chest", "back", "shoulders", "arms", "core"],
-  lower: ["legs_front", "legs_back", "glutes", "calves"],
+  balanced: [...UPPER_FOCUS_AREAS, ...LOWER_FOCUS_AREAS],
+  upper: UPPER_FOCUS_AREAS,
+  lower: LOWER_FOCUS_AREAS,
 };
 
 /**

@@ -171,8 +171,25 @@ export function twoStageLevel(level: Level | null | undefined): Level | null {
  * The planner's focus names (05.12.2026): the setup's areas, a direction
  * without areas as its main groups, and older chat answers; at most three.
  */
+const FOCUS_PARENT: Record<string, string> = {
+  back_width: "back",
+  back_thickness: "back",
+  shoulders_side: "shoulders",
+  shoulders_rear: "shoulders",
+  biceps: "arms",
+  triceps: "arms",
+};
+const FOCUS_PARTS = Object.keys(FOCUS_PARENT);
+
+/** The finer parts of the chosen areas (lateral raise, row, triceps ...). */
+function focusDetailOf(t: OnboardingProfile["training"]): string[] {
+  return (t.focus_areas ?? []).filter((a) => FOCUS_PARTS.includes(a));
+}
+
 function focusOf(t: OnboardingProfile["training"]): string[] {
-  const areas: string[] = [...(t.focus_areas ?? [])];
+  const areas: string[] = (t.focus_areas ?? []).map(
+    (a) => FOCUS_PARENT[a] ?? a,
+  );
   if (areas.length === 0 && t.focus_region === "upper")
     areas.push("chest", "back", "shoulders");
   if (areas.length === 0 && t.focus_region === "lower")
@@ -361,6 +378,7 @@ export function plannerProfileFor(
     equipment: [...new Set(t.equipment ?? [])].sort(),
     split: t.split ?? "auto",
     focus_muscle_groups: focusOf(t),
+    focus_detail: focusDetailOf(t),
     preferred_exercise_ids: [...new Set(t.preferred_exercise_ids ?? [])].sort(),
     avoided_exercise_ids: [...new Set(t.avoided_exercise_ids ?? [])].sort(),
     protect_areas: [...new Set(setup.person.protect_areas ?? [])]

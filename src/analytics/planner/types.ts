@@ -219,6 +219,8 @@ export interface PlannerProfile {
   split: "auto" | "full_body" | "upper_lower" | "push_pull_legs" | "body_part";
   /** Schwerpunktgruppen (Namen aus MUSCLE_GROUPS), höchstens 3. */
   focus_muscle_groups: string[];
+  /** 05.12.2026: finer parts of a focus (back_width, shoulders_rear, biceps ...); fehlt = ganze Gruppe. */
+  focus_detail?: string[];
   /** E5 B09b: gewünschte Krafttage; null/fehlt = kein Wunsch (VA-4, OR-52). */
   strength_days_wish?: number | null;
   preferred_exercise_ids: string[];
