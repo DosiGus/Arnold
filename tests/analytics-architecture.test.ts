@@ -88,6 +88,7 @@ const PLANNED_FILES = [
     "readiness",
     "ladder",
     "plateau",
+    "cadence",
     "steps",
   ].map((name) => `planner/${name}.ts`),
   ...[

@@ -28,6 +28,7 @@ import type { WeekLoadView } from "../../shared/recap-contract.js";
 import type { ArnoldDataSource } from "../arnold-source.js";
 import type { PlannerRoute } from "../planner-config.js";
 import { restHintFor } from "./rest-review.js";
+import { reviewOffersFor } from "./review-offers.js";
 
 /** A dataset that may carry the week-load extras (W6-03b). */
 export type DatasetWithWeekLoadExtras = Readonly<{
@@ -271,7 +272,7 @@ export function weekLoadFor(
 }
 
 /**
- * Route v2 only (W6-03): adds the week load and the rest hint to the overview
+ * Route v2 only (W6-03): adds the week load, the rest hint and the review offers (W6-07) to the overview
  * and to its recap. Both are recomputed on every read and stored nowhere;
  * neither can make the overview fail or block anything. Route v1 returns the
  * view unchanged.
@@ -284,6 +285,8 @@ export async function withReview<T extends ArnoldDashboardView>(
   referenceDate: string,
   source: Pick<ArnoldDataSource, "watchRecordings"> | undefined,
   route: PlannerRoute,
+  /** Reads the receipt of a declined offer; null when nothing can answer (W6-07). */
+  declined?: ((offerId: string) => Promise<boolean>) | null,
 ): Promise<T> {
   if (route !== "v2" || view.state !== "ready") return view;
   let week_load: WeekLoadView | undefined;
@@ -293,10 +296,19 @@ export async function withReview<T extends ArnoldDashboardView>(
     week_load = undefined;
   }
   const rest_hint = await restHintFor(dataset, source, referenceDate);
+  const review_offers = await reviewOffersFor(
+    dataset,
+    referenceDate,
+    source,
+    declined,
+  );
   const recap = view.recap
     ? {
         ...view.recap,
         ...(week_load ? { week_load } : {}),
+        ...(review_offers.length && view.recap.kind !== "run"
+          ? { review_offers }
+          : {}),
         ...(rest_hint && view.recap.kind !== "run" ? { rest_hint } : {}),
       }
     : view.recap;
@@ -304,6 +316,7 @@ export async function withReview<T extends ArnoldDashboardView>(
     ...view,
     ...(week_load ? { week_load } : {}),
     ...(rest_hint ? { rest_hint } : {}),
+    ...(review_offers.length ? { review_offers } : {}),
     ...(recap !== undefined ? { recap } : {}),
   } as T;
 }

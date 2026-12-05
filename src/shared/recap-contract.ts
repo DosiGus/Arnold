@@ -104,6 +104,53 @@ export const ReadinessOfferViewSchema = z.strictObject({
 });
 export type ReadinessOfferView = z.infer<typeof ReadinessOfferViewSchema>;
 
+/**
+ * A review offer (ARN-WP, W6-07): a ladder step, a plateau answer or a
+ * cadence offer. Always an offer, never a plan change; "yes" goes through an
+ * existing plan edit (`replace_plan_exercise` with `swap`), the offer carries
+ * only the data that edit needs. `kind` is a closed list that later packages
+ * extend additively (W6-10: `step_goal`, `lighter_week`, `missed_move`).
+ */
+export const REVIEW_OFFER_KINDS = [
+  "ladder_step",
+  "plateau",
+  "plan_review",
+  "exercise_refresh",
+  "plan_rebuild",
+  "declared_mismatch",
+] as const;
+export const ReviewOfferViewSchema = z.strictObject({
+  kind: z.enum(REVIEW_OFFER_KINDS),
+  /** The key of a "no" (`offer-declined:<offer_id>`). */
+  offer_id: z.string().min(1).max(200),
+  message_de: z.string().min(1),
+  /** The exercise the offer is about. */
+  exercise_id: ArnoldIdSchema.optional(),
+  /** Plateau answer: which stage or kind of answer. */
+  finding: z
+    .enum([
+      "reduce_weight",
+      "add_set",
+      "lighter_week",
+      "swap_variant",
+      "change_rep_range",
+      "technique_hint",
+      "short_rests_note",
+    ])
+    .optional(),
+  /** Cadence offers: weeks since the plan began. */
+  weeks_since: count.optional(),
+  /** Data for `replace_plan_exercise`; absent when the offer is not a swap. */
+  swap: z
+    .strictObject({
+      plan_item_id: ArnoldIdSchema,
+      from_exercise_id: ArnoldIdSchema,
+      to_exercise_id: ArnoldIdSchema,
+    })
+    .optional(),
+});
+export type ReviewOfferView = z.infer<typeof ReviewOfferViewSchema>;
+
 /** One session the adjustment shortened (`create_plan_adjustment`, W6-02). */
 export const ShortenedViewSchema = z.strictObject({
   session_id: ArnoldIdSchema,
@@ -143,6 +190,8 @@ export const ArnoldRecapSchema = z.strictObject({
   rest_hint: RestHintViewSchema.optional(),
   /** ARN-WP (optional): load of the calendar week. Absent without data. */
   week_load: WeekLoadViewSchema.optional(),
+  /** ARN-WP (optional, W6-07): ladder, plateau and cadence offers. Absent without one. */
+  review_offers: z.array(ReviewOfferViewSchema).max(5).optional(),
 });
 export type ArnoldRecap = z.infer<typeof ArnoldRecapSchema>;
 
