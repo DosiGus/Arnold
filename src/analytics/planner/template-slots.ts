@@ -641,8 +641,10 @@ function deltHeadsOf(
   const detail = profile.focus_detail ?? [];
   const side = detail.includes("shoulders_side");
   const rear = detail.includes("shoulders_rear");
-  if (side && !rear) return ["side"];
-  if (rear && !side) return ["rear"];
+  // One head chosen: the shoulder place takes it, the free isolation place
+  // the other head, so a session never holds two lateral raises (Kevin).
+  if (side && !rear) return place === "shoulder" ? ["side"] : ["rear"];
+  if (rear && !side) return place === "shoulder" ? ["rear"] : ["side"];
   return place === "shoulder" ? ["side"] : ["rear"];
 }
 
