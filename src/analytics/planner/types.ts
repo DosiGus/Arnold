@@ -834,7 +834,7 @@ export declare function standardStateFor(
   plan_start_local: string,
 ): PlannerState;
 
-/** Check codes of class hard (18). Handbuch 5.3 / E6 3.1. */
+/** Check codes of class hard (16). Handbuch 5.3 / E6 3.1. */
 export const PLAN_RULE_CODES_HARD = [
   "missing_required_input",
   "age_below_minimum",
@@ -842,8 +842,6 @@ export const PLAN_RULE_CODES_HARD = [
   "fixed_day_violated",
   "no_rest_day",
   "main_slot_unfilled",
-  "pattern_week_missing",
-  "no_compound",
   "main_not_first",
   "main_in_superset",
   "rep_range_missing",
@@ -856,8 +854,10 @@ export const PLAN_RULE_CODES_HARD = [
   "session_names_numbered",
 ] as const;
 
-/** Check codes of class overridable (23; run_inside_heavy_leg_session by decision 38). E6 3.2. */
+/** Check codes of class overridable (25; run_inside_heavy_leg_session by decision 38). E6 3.2. */
 export const PLAN_RULE_CODES_OVERRIDABLE = [
+  "pattern_week_missing",
+  "no_compound",
   "run_inside_heavy_leg_session",
   "strength_sessions_mismatch",
   "run_sessions_mismatch",

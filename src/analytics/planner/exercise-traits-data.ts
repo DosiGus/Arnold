@@ -4,7 +4,7 @@
  * L-02 pattern other, L-03 external rotations, L-04 push_angle) and checked in as data;
  * tests/analytics-planner-traits.test.ts compares it with tests/fixtures/exercise-traits-source.json.
  * Not a catalog field (D-007): the catalog version does not change with this table.
- * reviewed = true exactly for the F32/F72 anchors (E3 2.5, E3-10); all ankle values are unreviewed (G-17).
+ * reviewed = true for the F32/F72 anchors (E3 2.5, E3-10) and four structural twins (W8-01); all ankle values are unreviewed (G-17).
  */
 import type { ExerciseTraits } from "./types.js";
 
@@ -828,7 +828,7 @@ export const EXERCISE_TRAIT_ROWS: readonly ExerciseTraitRow[] = [
     leg_damage: "low",
     area_load: {
       lower_back: { level: "medium", reviewed: false },
-      shoulder: { level: "high", reviewed: false },
+      shoulder: { level: "high", reviewed: true },
       wrist: { level: "medium", reviewed: false },
     },
     core_type: null,
@@ -1398,7 +1398,7 @@ export const EXERCISE_TRAIT_ROWS: readonly ExerciseTraitRow[] = [
     exercise_id: "lying-dumbbell-triceps-extension",
     pattern: "isolation_upper",
     leg_damage: "none",
-    area_load: { elbow: { level: "high", reviewed: false } },
+    area_load: { elbow: { level: "high", reviewed: true } },
     core_type: null,
     runner_slot_types: [],
     hold_s: null,
@@ -3549,7 +3549,7 @@ export const EXERCISE_TRAIT_ROWS: readonly ExerciseTraitRow[] = [
     pattern: "squat",
     leg_damage: "high",
     area_load: {
-      hip: { level: "high", reviewed: false },
+      hip: { level: "high", reviewed: true },
       knee: { level: "high", reviewed: true },
       lower_back: { level: "high", reviewed: true },
       neck: { level: "medium", reviewed: false },
@@ -3582,7 +3582,7 @@ export const EXERCISE_TRAIT_ROWS: readonly ExerciseTraitRow[] = [
     exercise_id: "single-leg-extension",
     pattern: "knee_extension",
     leg_damage: "medium",
-    area_load: { knee: { level: "high", reviewed: false } },
+    area_load: { knee: { level: "high", reviewed: true } },
     core_type: null,
     runner_slot_types: [3],
     hold_s: null,

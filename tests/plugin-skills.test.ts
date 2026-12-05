@@ -432,10 +432,7 @@ describe("running skills (RUN-011)", () => {
       join(SKILLS, "arnold-coach", "references", "trainingswissenschaft.md"),
     );
     expect(science).toContain("## 7. Laufen");
-    expect(RUN_RULES_VERSION).toBe("1.4.0");
-    // W6-09 raised the rules to 1.4.0; the skill line still says 1.3.0 until
-    // W6-06 updates the skills (then this reads `Regelstand ${RUN_RULES_VERSION}` again).
-    expect(science).toContain("Regelstand 1.3.0");
+    expect(science).toContain(`Regelstand ${RUN_RULES_VERSION}`);
     // Numbers the planner decides (E5 W4-6, I-26): the skill's explanation
     // must not contradict `planner/constants.ts`.
     const shares = LONG_SHARE_MAX_BY_RUNS;
@@ -1012,13 +1009,34 @@ describe("skills for the planner (W4-05)", () => {
     return `${a}, ${b} und ${c}`;
   };
 
-  it("keeps both copies of the science identical and names no later tool", () => {
+  it("keeps both copies of the science identical", () => {
     expect(read(sciencePaths[0])).toBe(read(sciencePaths[1]));
-    for (const skill of skillNames)
-      for (const file of markdownOf(skill)) {
-        expect(read(file), file).not.toContain("rate_workout");
-        expect(read(file), file).not.toContain("decline_training_offer");
-      }
+  });
+
+  it("explains offers, session effort and temporary protection (W6-06)", () => {
+    const plan = read(join(SKILLS, "arnold-trainingsplan", "SKILL.md"));
+    const coach = read(join(SKILLS, "arnold-coach", "SKILL.md"));
+    for (const word of [
+      "rate_workout",
+      "decline_training_offer",
+      "readiness_offer",
+      "readiness_hints",
+      "apply.input",
+      "review_offers",
+      "ladder_step",
+      "plateau",
+      "lighter_week",
+      "check_up",
+      "missed_move",
+      "step_goal",
+      "protect_areas_temp",
+      "pain_next_day",
+      "shortened[]",
+      "plan-rules-offer",
+    ])
+      expect(plan, word).toContain(word);
+    expect(coach).toContain("decline_training_offer");
+    expect(coach).toContain("rate_workout");
   });
 
   it("explains the weekly planner flow without contradicting either route", () => {

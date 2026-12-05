@@ -1,6 +1,6 @@
 /**
  * The register of every check code (ARN-WP W3-01, Handbuch 4.4, 4.10 Nr. 2,
- * 5.3; E6 3). It is the only list: 91 entries `PlanRuleSpec` (18 hard, 23
+ * 5.3; E6 3). It is the only list: 91 entries `PlanRuleSpec` (16 hard, 25
  * overridable, 50 hint; `run_inside_heavy_leg_session` overridable by Kevin's
  * decision 38) plus the 3 thrown override error codes in their own table
  * `OVERRIDE_ERRORS`, together the 94 codes of E6 3.
@@ -102,11 +102,11 @@ export const PLAN_RULES: readonly PlanRuleSpec[] = [
   },
   {
     code: "pattern_week_missing",
-    class: "hard",
+    class: "overridable",
     rule_ids: ["R-F26-05", "R-F75-05", "U-a-5"],
     text_de: "Diese Woche fehlt eine wichtige Grundbewegung.",
     fix_hint_de: "Ergänze eine Übung für die fehlende Grundbewegung.",
-    overridable_scope: null,
+    overridable_scope: [],
     source: "plan_check",
     analysis: "hint",
     analysis_weight: null,
@@ -114,11 +114,11 @@ export const PLAN_RULES: readonly PlanRuleSpec[] = [
   },
   {
     code: "no_compound",
-    class: "hard",
+    class: "overridable",
     rule_ids: ["R-F28-04"],
     text_de: "Jede Einheit braucht mindestens eine Grundübung.",
     fix_hint_de: "Nimm eine Grundübung in diese Einheit auf.",
-    overridable_scope: null,
+    overridable_scope: ["session_id"],
     source: "plan_check",
     analysis: "hint",
     analysis_weight: null,
@@ -296,7 +296,7 @@ export const PLAN_RULES: readonly PlanRuleSpec[] = [
     source: "plan_check",
     analysis: "hint",
     analysis_weight: 1,
-    evidence: "belegt",
+    evidence: "fachkonsens",
   },
   {
     code: "run_inside_heavy_leg_session",
@@ -323,7 +323,7 @@ export const PLAN_RULES: readonly PlanRuleSpec[] = [
     source: "plan_check",
     analysis: "hint",
     analysis_weight: 1,
-    evidence: "belegt",
+    evidence: "fachkonsens",
   },
   {
     code: "long_run_next_to_heavy_legs",
@@ -342,7 +342,7 @@ export const PLAN_RULES: readonly PlanRuleSpec[] = [
     source: "plan_check",
     analysis: "hint",
     analysis_weight: 1,
-    evidence: "fachkonsens",
+    evidence: "faustregel",
   },
   {
     code: "hard_runs_too_close",
@@ -1259,6 +1259,10 @@ export const DRAWBACKS: Readonly<Partial<Record<PlanRuleCode, string>>> = {
     "Mit so vielen Tagen bleibt am Anfang wenig Zeit zur Erholung.",
   beginner_group_frequency_low:
     "Einmal pro Woche lernt der Körper die Übungen langsamer.",
+  pattern_week_missing:
+    "Ohne diese Grundbewegung wird ein Teil des Körpers in der Woche weniger gleichmäßig trainiert.",
+  no_compound:
+    "Ohne Grundübung bringt die Einheit weniger Kraftaufbau für die gleiche Zeit.",
   time_budget_exceeded:
     "Die Einheit dauert länger als deine Zeit und passt schlechter in deinen Tag.",
 };

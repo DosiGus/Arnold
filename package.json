@@ -70,7 +70,8 @@
     "lodash": "^4.18.1",
     "katex": "^0.18.2",
     "skybridge": {
-      "minimatch": "^11.0.8"
+      "minimatch": "^11.0.8",
+      "tar": "^8.0.2"
     }
   }
 }

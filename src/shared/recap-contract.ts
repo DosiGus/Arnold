@@ -118,6 +118,9 @@ export const REVIEW_OFFER_KINDS = [
   "exercise_refresh",
   "plan_rebuild",
   "declared_mismatch",
+  "step_goal",
+  "lighter_week",
+  "missed_move",
 ] as const;
 export const ReviewOfferViewSchema = z.strictObject({
   kind: z.enum(REVIEW_OFFER_KINDS),
@@ -140,6 +143,19 @@ export const ReviewOfferViewSchema = z.strictObject({
     .optional(),
   /** Cadence offers: weeks since the plan began. */
   weeks_since: count.optional(),
+  /** `lighter_week`: what is said (offer, note without change, or advice to see a doctor) and the content. */
+  signal: z.enum(["lighter_week", "note", "check_up"]).optional(),
+  variant: z.enum(["strength", "overload"]).optional(),
+  /** `step_goal`: a target in steps per day, never a limit. */
+  step_target: z.number().int().positive().optional(),
+  /** `missed_move`: where a missed unit can go (null = it falls away this week). */
+  move: z
+    .strictObject({
+      unit_id: z.string().min(1).max(200),
+      from_local: z.iso.date(),
+      to_local: z.iso.date().nullable(),
+    })
+    .optional(),
   /** Data for `replace_plan_exercise`; absent when the offer is not a swap. */
   swap: z
     .strictObject({

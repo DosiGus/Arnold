@@ -47,6 +47,7 @@ const EXISTING_FILES = [
   "running/prescription.ts",
   "running/run-walk-step.ts",
   "running/schedule.ts",
+  "running/shorten-run.ts",
   "running/vdot.ts",
   "running/version.ts",
   "running/week-check.ts",
@@ -93,6 +94,8 @@ const PLANNED_FILES = [
     "cadence",
     "steps",
     "protect-temp",
+    "overload",
+    "missed",
   ].map((name) => `planner/${name}.ts`),
   ...[
     "codes",

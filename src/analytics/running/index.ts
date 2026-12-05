@@ -10,3 +10,4 @@ export * from "./adaptation.js";
 export * from "./easy-effort.js";
 export * from "./run-walk-step.js";
 export * from "./schedule.js";
+export * from "./shorten-run.js";
