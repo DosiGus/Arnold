@@ -158,6 +158,9 @@ export const PENALTY_RUN_WEEKDAY_MISSED = 200;
 /** points per pair of runs on consecutive days (05.12.2026). Source: Kevin. */
 export const PENALTY_RUNS_BACK_TO_BACK = 15;
 
+/** points per run (any intensity) on the day before or after heavy legs (05.12.2026): a run between two heavy leg days costs twice. Above "heavy after heavy" (50), so a week with one heavy day less wins. Source: Kevin. */
+export const PENALTY_RUN_NEXT_TO_HEAVY = 60;
+
 /** share. Source: F102, G-19. */
 export const FIRST_WEEK_COUNTS_SHARE = 0.5;
 

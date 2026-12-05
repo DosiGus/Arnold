@@ -40,6 +40,7 @@ import {
   PENALTY_LONG_RUN_WEEKDAY_MISSED,
   PENALTY_RUN_WEEKDAY_MISSED,
   PENALTY_RUNS_BACK_TO_BACK,
+  PENALTY_RUN_NEXT_TO_HEAVY,
   PENALTY_SAME_SESSION_BACK_TO_BACK,
   LEG_DAY_CAP_LIGHT,
   LEG_MUSCLES,
@@ -659,7 +660,23 @@ function search(blocks: Block[], ctx: SearchContext): Placement | null {
     const backToBack = [...runDays].filter((d) =>
       runDays.has(((d % 7) + 1) as IsoWeekday),
     ).length;
-    const total = penalty + chainCost + backToBack * PENALTY_RUNS_BACK_TO_BACK;
+    // Kevin 05.12.2026: no run, not even an easy one, right next to heavy
+    // legs when the week allows it (hard and long runs are forbidden there).
+    const heavyDays = new Set(
+      days.filter((_, i) => blocks[i]!.leg === "heavy"),
+    );
+    const nextToHeavy = [...runDays].reduce(
+      (sum, d) =>
+        sum +
+        (heavyDays.has((((d + 5) % 7) + 1) as IsoWeekday) ? 1 : 0) +
+        (heavyDays.has(((d % 7) + 1) as IsoWeekday) ? 1 : 0),
+      0,
+    );
+    const total =
+      penalty +
+      chainCost +
+      backToBack * PENALTY_RUNS_BACK_TO_BACK +
+      nextToHeavy * PENALTY_RUN_NEXT_TO_HEAVY;
     const key = [
       total,
       patternMiss,

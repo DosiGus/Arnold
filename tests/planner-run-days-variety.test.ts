@@ -29,6 +29,20 @@ describe("running weekdays (Kevin, 05.12.2026)", () => {
     expect(runDays(t)).toEqual([2, 5]);
   });
 
+  test("no run, not even an easy one, next to heavy legs (Tuesday and Friday)", () => {
+    const t = kevin([2, 5]);
+    const heavy = t.days
+      .filter((d) => d.leg_load === "heavy")
+      .map((d) => d.weekday);
+    expect(heavy.length).toBeGreaterThan(0);
+    for (const run of runDays(t))
+      for (const h of heavy)
+        expect(
+          Math.min((run - h + 7) % 7, (h - run + 7) % 7),
+          `run ${run}, heavy ${h}`,
+        ).toBeGreaterThan(1);
+  });
+
   test("without days the runs are not on consecutive days", () => {
     const days = runDays(kevin(null));
     expect(days).toHaveLength(2);
