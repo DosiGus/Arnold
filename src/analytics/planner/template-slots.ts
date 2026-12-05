@@ -25,7 +25,6 @@ import {
   type SlotFilterExtra,
 } from "./candidates.js";
 import {
-  CARDIO_FINISHER_SHORT_MIN,
   HEAVY_RAMP,
   HOLD_MAX_CARRY_S,
   HOLD_MAX_CORE_S,
@@ -1064,8 +1063,8 @@ export function sessionSlots(input: SessionSlotsInput): SessionSlotsResult {
         input.budget_min > WARMUP_BONUS_ABOVE_SESSION_MIN
           ? WARMUP_BONUS_HIGH_MAIN_MIN
           : 0);
-  let cardio = input.cardio_finisher_min;
-  let mobility = input.mobility_after_min;
+  const cardio = input.cardio_finisher_min;
+  const mobility = input.mobility_after_min;
   const steps: number[] = [];
   let unitDropped = false;
   const estimate = () =>
@@ -1154,11 +1153,9 @@ export function sessionSlots(input: SessionSlotsInput): SessionSlotsResult {
       if (!over(TIME_PLANNER_TARGET)) return;
       if (action()) steps.push(step);
     };
-    run(1, () => {
-      if (!mobility) return false;
-      mobility = null;
-      return true;
-    });
+    // OR-108: steps 1 (mobility after strength) and 6 (cardio finisher) are
+    // gone: the extras are voluntary, sit on top of the budget and are never
+    // cut to save time.
     run(2, () => {
       if (generalWarmup <= WARMUP_SHORT_MIN) return false;
       generalWarmup = WARMUP_SHORT_MIN;
@@ -1211,11 +1208,6 @@ export function sessionSlots(input: SessionSlotsInput): SessionSlotsResult {
         }
       }
       return any;
-    });
-    run(6, () => {
-      if (cardio === null || cardio <= CARDIO_FINISHER_SHORT_MIN) return false;
-      cardio = CARDIO_FINISHER_SHORT_MIN;
-      return true;
     });
     run(7, () => {
       let any = false;
@@ -1270,11 +1262,10 @@ export function sessionSlots(input: SessionSlotsInput): SessionSlotsResult {
     }
     if (over(TIME_OVERRIDABLE_ABOVE)) {
       // E6 2.13 Zeit, Schritt 5 (A-04, W2-09a): above 1.35 keep cutting, even
-      // below four weekly sets: the finisher, then accessories (focus too),
+      // below four weekly sets: accessories (focus too),
       // then sets down to two (main: its minimum), then secondary slots; never
       // the main lift and its warm-up sets. The planner never yields
       // time_budget_exceeded.
-      cardio = null;
       for (const b of [...built].reverse())
         if (
           b.slot.role === "accessory" &&

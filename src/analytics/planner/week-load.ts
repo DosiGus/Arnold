@@ -308,6 +308,8 @@ export function doneStrengthMinutes(input: {
   const minutes = strengthLoadMinutes(
     {
       minutes: null,
+      strength_minutes: null,
+      extra_minutes: 0,
       parts: {
         warmup: 0,
         work: null,

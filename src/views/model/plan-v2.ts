@@ -46,6 +46,8 @@ export type DayLoad = {
   name: string;
   leg: LegLevel;
   minutes: number | null;
+  /** OR-108: voluntary extras on top (mobility after strength, cardio finisher, combined run). */
+  optionalMinutes: number;
   kinds: WeekKind[];
 };
 
@@ -206,6 +208,7 @@ export function dayLoadsOf(
     name: DAY_NAMES[d.weekday - 1] ?? String(d.weekday),
     leg: d.leg_load ?? "none",
     minutes: d.minutes ?? null,
+    optionalMinutes: d.optional_minutes ?? 0,
     kinds: [
       ...d.kinds,
       ...cardio

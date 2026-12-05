@@ -265,6 +265,9 @@ function estimate(
 ): SessionTimeEstimate {
   return {
     minutes: Math.ceil(settle(minutes)),
+    // OR-108: `combine` is an optional extra; the budget covers the rest.
+    strength_minutes: Math.ceil(settle(minutes - combine)),
+    extra_minutes: Math.ceil(settle(combine)),
     parts: {
       warmup: 0,
       work: minutes - combine,
@@ -275,7 +278,7 @@ function estimate(
       combine_run: combine,
     },
     unknown_items: [],
-    budget_ratio: settle(minutes / budget),
+    budget_ratio: settle((minutes - combine) / budget),
     band: null,
     model_version: SESSION_TIME_VERSION,
   };
@@ -450,7 +453,7 @@ describe("time_budget_long and time_budget_exceeded (R-F63-03/-04, R-F80-09, E5 
     expect(run(planned + 1)).toEqual(["time_budget_long"]);
   });
 
-  test("the week's combined run counts (OR-60 c): dropped on X+1 or shortened in the taper", () => {
+  test("OR-108: the combined run (also the week's taper value) is optional and never counts against the budget", () => {
     const session = S0.template.sessions[0]!;
     const budget = session.budget_min;
     const p = planOf(S0);
@@ -468,7 +471,7 @@ describe("time_budget_long and time_budget_exceeded (R-F63-03/-04, R-F80-09, E5 
           : d,
       ),
     });
-    const run = (combine: number | null | undefined) =>
+    const run = (combine: number | null | undefined, strength: number) =>
       codesOf(
         check(
           TIME_RULES,
@@ -476,7 +479,7 @@ describe("time_budget_long and time_budget_exceeded (R-F63-03/-04, R-F80-09, E5 
             week: weekWith(combine),
             session_minutes: {
               [`sess-${session.session_key}`]: estimate(
-                budget * 1.4,
+                strength + 30 + COMBINE_TRANSITION_MIN,
                 budget,
                 30 + COMBINE_TRANSITION_MIN,
               ),
@@ -485,9 +488,13 @@ describe("time_budget_long and time_budget_exceeded (R-F63-03/-04, R-F80-09, E5 
         ),
         TIME,
       );
-    expect(run(undefined)).toEqual(["time_budget_exceeded"]);
-    expect(run(null)).toEqual([]);
-    expect(run(20)).toEqual(["time_budget_long"]);
+    // The strength block alone sits within the budget: the 35 extra minutes do not block.
+    expect(run(undefined, budget)).toEqual([]);
+    expect(run(null, budget)).toEqual([]);
+    expect(run(20, budget)).toEqual([]);
+    // A long strength block still reports, whatever the run does.
+    expect(run(undefined, budget * 1.4)).toEqual(["time_budget_exceeded"]);
+    expect(run(null, budget * 1.4)).toEqual(["time_budget_exceeded"]);
   });
 
   test("long run against long_run_budget (U-b-5, R-F101-04/-05): 102 at 75 blocks; firm 75 passes, 76 blocks; the race is exempt", () => {
