@@ -92,8 +92,15 @@ async function intercept(page: Page) {
     }
     if (name !== "get_arnold_dashboard" && name !== "show_arnold_dashboard")
       return route.continue();
-    const response = await route.fetch();
-    const payload = await response.json();
+    // The page may close while the real answer is on its way.
+    let response: Awaited<ReturnType<typeof route.fetch>>;
+    let payload: { result?: { structuredContent?: Record<string, any> } };
+    try {
+      response = await route.fetch();
+      payload = (await response.json()) as typeof payload;
+    } catch {
+      return;
+    }
     const view = payload.result?.structuredContent;
     if (view) {
       view.readiness_offer = READINESS;
@@ -107,11 +114,13 @@ async function intercept(page: Page) {
         ),
       );
     }
-    return route.fulfill({
-      response,
-      contentType: "application/json",
-      body: JSON.stringify(payload),
-    });
+    return route
+      .fulfill({
+        response,
+        contentType: "application/json",
+        body: JSON.stringify(payload),
+      })
+      .catch(() => undefined);
   });
   return { calls, reviewIds };
 }

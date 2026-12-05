@@ -52,7 +52,9 @@ const CASES: Case[] = [
     ready: async (app) => {
       await heading("Einmalig: neuer Planer")(app);
       await expect(
-        app.getByRole("button", { name: "Nein danke" }),
+        app
+          .getByRole("region", { name: "Einmalig: neuer Planer" })
+          .getByRole("button", { name: "Nein danke" }),
       ).toBeVisible();
       await expect(
         app.getByRole("button", { name: "Ja, neu vorschlagen" }),
