@@ -1547,6 +1547,14 @@ export class OnboardingService {
             "VALIDATION_ERROR",
             "Der Gesundheitshinweis gehört zur neuen Planung und wird von diesem Server noch nicht angenommen. Es wurde nichts gespeichert.",
           );
+        if (
+          patch?.person?.protect_areas_temp !== undefined &&
+          this.planner === "v1"
+        )
+          throw fail(
+            "VALIDATION_ERROR",
+            "Das vorübergehende Schonen eines Bereichs gehört zur neuen Planung und wird von diesem Server noch nicht angenommen. Es wurde nichts gespeichert.",
+          );
         if (acknowledging === null)
           throw fail(
             "VALIDATION_ERROR",
