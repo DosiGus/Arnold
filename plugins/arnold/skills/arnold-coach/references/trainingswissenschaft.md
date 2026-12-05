@@ -1,6 +1,6 @@
 # Trainingswissenschaft für Arnold
 
-Stand 1.6 (Dezember 2026). Diese Datei trennt vier Dinge: was die Quellen zeigen, was Arnold daraus ableitet, praktische Faustregeln und Produktentscheidungen. Im Chat nur so stark formulieren, wie die jeweilige Ebene es trägt. Der Abschnitt 7 (Laufen) ist durchgehend Faustregel und Produktentscheidung (Regelstand 1.3.0), keine Studienaussage.
+Stand 1.6 (Dezember 2026). Diese Datei trennt vier Dinge: was die Quellen zeigen, was Arnold daraus ableitet, praktische Faustregeln und Produktentscheidungen. Im Chat nur so stark formulieren, wie die jeweilige Ebene es trägt. Der Abschnitt 7 (Laufen) ist durchgehend Faustregel und Produktentscheidung (Regelstand 1.4.0), keine Studienaussage.
 
 ## 1. Quellen und was sie zeigen
 
@@ -112,6 +112,8 @@ Gängige Praxis im Ausdauertraining und Entscheidungen von Arnolds Laufplanung, 
 **Zonen.** Fünf Pulszonen: 1 Regeneration, 2 Grundlage, 3 zügiger Dauerlauf, 4 Schwelle, 5 Maximale Sauerstoffaufnahme (VO2max). Die Grenzen kommen aus dem Garmin-Profil des Nutzers, sonst aus Garmins Standardprozenten, sonst nennt Arnold nur die Zonennummer. Pulswerte nur mit Einwilligung für Gesundheitsdaten.
 
 **80/20.** Faustregel: Der größte Teil der Laufzeit (etwa vier Fünftel) läuft locker in Zone 1–2, der kleinere Teil ist hart. Zone 2 fühlt sich fast zu leicht an: Man kann dabei in ganzen Sätzen sprechen. Wer locker laufen soll und dauernd in Zone 3 oder höher landet, läuft zu schnell; Arnold sieht das (mehr als 20 % der Zeit über Zone 2 in zwei lockeren Läufen) und empfiehlt dann langsamer zu laufen, bei Anfängern auch Gehpausen.
+
+**Aufstieg bei Lauf-Geh (seit Regelstand 1.4.0).** Einsteiger laufen in Stufen mit Gehpausen. Arnold steigt nur eine Stufe auf, wenn die Anstrengung des Laufs höchstens 5 war (Skala 1–10), keine Teile ausgelassen wurden und am Tag danach kein Schmerz gemeldet wurde; bei Anstrengung 6 oder ausgelassenen Teilen wiederholt er die Stufe. Fehlt die Antwort zum Schmerz am Tag danach, steigt die Stufe nicht. Ein reines Gefühl „langsamer laufen“ ohne Puls blockiert den Aufstieg nicht, ein Pulsbefund schon. Ist unbekannt, ob die Einheit erfüllt wurde oder wie anstrengend sie war, bleibt die Stufe. Faustregel und Produktentscheidung, nicht belegt. Lockere Läufe ohne Puls zählen als zu hart, wenn zwei hintereinander eine Anstrengung von 5 oder mehr hatten; Arnold sagt dann „unter etwa 78 % deines Maximalpulses“ mit geschätzten Zonen und rät, langsamer zu laufen.
 
 **Harte Läufe.** Als hart zählen Tempodauerlauf, Schwellenintervalle, Intervalle, kurze Wiederholungen, Bergläufe, Test/Wettkampf, Fahrtspiel und Steigerungslauf; harte Cardio-Einheiten zählen wie ein harter Lauf. Wie viele harte Läufe eine Woche trägt, entscheidet jetzt der Planer (Regel F44): je nach Ziel, Erfahrung und Zahl der Läufe meist einer, bei Fortgeschrittenen mit vier oder mehr Läufen höchstens zwei, auf ausdrücklichen Wunsch einer mehr, absolut höchstens drei; der alte Laufplaner (Weg v1) plant höchstens zwei. Zwischen zwei harten Läufen mindestens 48 Stunden, und nicht am Tag nach einem langen Lauf. Anfänger laufen zu Beginn überwiegend locker; Arnold beginnt mit kurzen Steigerungen statt harten Einheiten.
 

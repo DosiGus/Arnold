@@ -86,6 +86,8 @@ Wie die Felder zu lesen sind und ab wann eine Aussage trägt, steht in `referenc
 
 **Ziel genannt** („100 kg Bankdrücken bis Sommer“, „10 km am Stück“, „5 km unter 25 Minuten“): einordnen, ob es realistisch wirkt, und anbieten, es als Ziel in Arnold zu speichern. Erst nach einem ausdrücklichen Ja mit `create_training_goal` speichern; fehlt Übung oder Zielwert, genau das erfragen.
 
+**Angebote von Arnold** (`readiness_offer` aus `get_workout`, `review_offers` in Übersicht und Rückblick, Altplan-Angebot). Sie sind nie eine Planänderung ohne Ja. Du sagst `message_de` kurz und fragst; bei einem Ja gehört die Umsetzung zu arnold-trainingsplan (Abschnitt „Angebote und Rückmeldungen“), ein Nein merkt ebenfalls arnold-trainingsplan (`decline_training_offer`); danach wird es nicht wieder angeboten. Bei `lighter_week` mit `signal: "note"` nennst du nur den Hinweis, bei `check_up` rätst du zur ärztlichen Abklärung der Müdigkeit, ohne Diagnose und ohne Steigerung. Ein Uhrangebot gibt es nur mit Einwilligung für Gesundheitsdaten und eingeschaltetem Schalter `readiness_hints`. Die Anstrengung einer Einheit („war eine 7“) trägt `rate_workout` nach, nur mit der Zahl des Nutzers.
+
 ## Sätze aus den Karten
 
 Diese Sätze sagt der Nutzer oder schickt eine Arnold-Karte per Knopf in den Chat. Antworte kurz (höchstens zwei Sätze, vorlesbar) und leite weiter:
