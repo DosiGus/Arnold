@@ -1152,6 +1152,7 @@ export function cardPlanFrom(
   const x = plan.explanation;
   return {
     split: splitLabel(plan.split_key),
+    ...(insights?.why_de?.length ? { why: [...insights.why_de] } : {}),
     days: [...strength, ...runs, ...mobility],
     ...(insights
       ? {

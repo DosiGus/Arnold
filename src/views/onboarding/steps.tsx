@@ -2029,6 +2029,11 @@ export function PlanStep({
       <div className="flex flex-col gap-3">
         <div className="flex flex-col gap-1">
           <h2 className="heading-lg m-0">Dein Planvorschlag</h2>
+          {plan.why?.length ? (
+            <p className="m-0" data-testid="plan-why">
+              {plan.why.join(" ")}
+            </p>
+          ) : null}
           <p className="m-0 text-secondary">
             Prüfe ihn in Ruhe. Gespeichert wird erst, wenn du bestätigst.
           </p>

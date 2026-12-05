@@ -21,6 +21,7 @@
  * only `planner_route` is set. Pure: the caller reads the data and the
  * planner profile and hands them in.
  */
+import { planWhyOf } from "../../analytics/planner/why.js";
 import { candidatesFor } from "../../analytics/planner/candidates.js";
 import type {
   Candidate,
@@ -169,8 +170,10 @@ function briefWeek(
     },
   );
 
+  const why = planned ? planWhyOf(template, profile.session_minutes) : null;
   return {
     priority: template.priority,
+    ...(why ? { why_de: why } : {}),
     days: template.days.map((d) => ({
       weekday: d.weekday,
       kind: d.kind,
@@ -229,6 +232,10 @@ function constraintsOf(
       "Je Platz genau eine exercise_id aus seinen candidates wählen. Eine andere Übung nur auf Wunsch des Nutzers und nur mit demselben Bewegungsmuster (pattern) und derselben Messart (Wiederholungen oder Sekunden) wie der Platz; sonst lehnt Arnold den Vorschlag ab. Keine Übung doppelt in einer Einheit.",
       "Zeitgrenze jeder Krafteinheit ist availability.session_minutes und gilt nur für den Kraftblock (Aufwärmen, Sätze, Pausen, Wechsel); Mobility nach Kraft, Cardio-Ausklang und ein angehängter Lauf kommen freiwillig obendrauf und zählen nie gegen die Zeitgrenze. planned_min je Einheit ist die Gesamtzeit samt dieser Extras, mit dem ersten Kandidaten jedes Platzes gerechnet. Übungen mit langer Satzdauer (Halteübungen, einseitige Übungen) oder mehr Sätze an mehreren Plätzen derselben Einheit überschreiten die Zeitgrenze zusammen leicht; dann den ersten Kandidaten nehmen oder dem Nutzer die längere Einheit nennen.",
       "Hart prüft Arnold nur die Leitplanken: kein schweres Beintraining am Tag vor, nach oder am Tag eines harten oder langen Laufs, ein Ruhetag pro Woche, Tage und Zeit wie angegeben. Alles andere meldet Arnold als Hinweis.",
+    );
+  if (week.why_de?.length)
+    lines.push(
+      "week_plan.why_de erklärt den Plan in zwei Sätzen aus Arnolds Zahlen. Nimm sie als Anfang deiner Antwort und als explanation.summary, ohne eigene Zahlen hinzuzufügen.",
     );
   lines.push(
     "Die Wochentage legt Arnold fest (week_plan.days). Jeder Tag mit Training ist ein eigener Kalendertag; keine zusätzlichen Tage, keine Einheit verschieben. Ändern lässt sich ein Tag erst im Entwurf mit update_plan_draft (set_session_weekday).",

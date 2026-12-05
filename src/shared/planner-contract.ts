@@ -790,6 +790,8 @@ export const EvaluationResultSchema = z.object({
 
 export const BriefWeekSchema = z.object({
   priority: PrioritySchema,
+  /** The plan in two sentences, from Arnold's own figures (05.12.2026). */
+  why_de: z.array(z.string()).max(2).optional(),
   days: z.array(
     z.object({
       weekday: IsoWeekdaySchema,

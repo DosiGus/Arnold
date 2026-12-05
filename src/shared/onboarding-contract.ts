@@ -1584,6 +1584,8 @@ export const PlanInsightsSchema = z.strictObject({
     )
     .length(7),
   morning_weekdays: z.array(IsoWeekdaySchema),
+  /** Planner v2: the plan in two sentences, from Arnold's own figures. */
+  why_de: z.array(z.string().min(1).max(300)).max(2).optional(),
 });
 export type PlanInsights = z.infer<typeof PlanInsightsSchema>;
 

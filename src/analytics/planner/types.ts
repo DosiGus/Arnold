@@ -1437,6 +1437,8 @@ export declare function plannedRpeOf(
 export declare function readinessOffers(input: ReadinessInput): ReadinessResult;
 
 export interface BriefWeek {
+  /** The plan in two sentences, from Arnold's own figures (05.12.2026). */
+  why_de?: string[];
   priority: Priority;
   days: Array<{
     weekday: IsoWeekday;

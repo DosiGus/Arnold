@@ -155,6 +155,7 @@ import {
 } from "../../analytics/plan-insights.js";
 import { deriveRuleInput } from "../../analytics/plan-rules/evaluate.js";
 import { withPlannedTarget } from "../../analytics/planner/template-volume.js";
+import { planWhyOf } from "../../analytics/planner/why.js";
 import type { IsoWeekday, VolumeGroup } from "../../analytics/planner/types.js";
 import {
   buildPlanFromPicks,
@@ -1195,12 +1196,19 @@ export class OnboardingService {
       if (routine.kind === "morning")
         for (const day of routine.weekdays) morning.add(day as IsoWeekday);
 
+    // Kevin 05.12.2026: the plan in two sentences, from Arnold's figures.
+    const why = planWhyOf(
+      scaffold.template,
+      scaffold.profile.session_minutes,
+      Object.fromEntries(weekly_sets.map((r) => [r.muscle_group, r.sets])),
+    );
     return {
       version: PLAN_INSIGHTS_VERSION,
       weekly_sets,
       uncounted_exercise_ids: uncounted,
       week,
       morning_weekdays: [...morning].sort((a, b) => a - b),
+      ...(why ? { why_de: why } : {}),
     };
   }
 
