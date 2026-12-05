@@ -193,6 +193,10 @@ describe("register of the check codes", () => {
         spec.evidence,
       );
     }
+    // W8-01 source check (E4 lists 2 and 3): direction is documented, the numbers are rules of thumb
+    expect(specOf("hard_run_after_heavy_legs").evidence).toBe("fachkonsens");
+    expect(specOf("hard_run_same_day_heavy_legs").evidence).toBe("fachkonsens");
+    expect(specOf("long_run_next_to_heavy_legs").evidence).toBe("faustregel");
     expect(
       PLAN_RULES.filter((s) => s.source === "runtime")
         .map((s) => s.code)

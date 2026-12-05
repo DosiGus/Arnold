@@ -71,13 +71,14 @@ const own = (patch: Partial<PlannerExercise>): PlannerExercise => ({
   ...patch,
 });
 
-/** F32/F72 anchors of E3 2.5 resolved to ids per area (reviewed = true only here). */
+/** F32/F72 anchors of E3 2.5 per area, plus four structural twins confirmed in W8-01 (reviewed = true only here). */
 const EXPECTED_REVIEWED: Record<string, string[]> = {
   elbow: [
     "bench-dips",
     "chest-dips",
     "close-grip-push-up",
     "dips",
+    "lying-dumbbell-triceps-extension",
     "skull-crusher",
   ],
   hip: [
@@ -93,6 +94,7 @@ const EXPECTED_REVIEWED: Record<string, string[]> = {
     "reverse-lunge",
     "squat",
     "sumo-deadlift",
+    "zercher-squat",
   ],
   knee: [
     "barbell-lunge",
@@ -118,6 +120,7 @@ const EXPECTED_REVIEWED: Record<string, string[]> = {
     "pistol-squat",
     "pogo-hops",
     "reverse-lunge",
+    "single-leg-extension",
     "single-leg-hop",
     "single-leg-pogo-hops",
     "split-jump",
@@ -156,6 +159,7 @@ const EXPECTED_REVIEWED: Record<string, string[]> = {
     "incline-bench-press",
     "negative-dip",
     "overhead-press",
+    "push-press",
     "seated-barbell-press",
     "upright-row",
   ],

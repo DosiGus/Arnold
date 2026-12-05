@@ -296,7 +296,7 @@ export const PLAN_RULES: readonly PlanRuleSpec[] = [
     source: "plan_check",
     analysis: "hint",
     analysis_weight: 1,
-    evidence: "belegt",
+    evidence: "fachkonsens",
   },
   {
     code: "run_inside_heavy_leg_session",
@@ -323,7 +323,7 @@ export const PLAN_RULES: readonly PlanRuleSpec[] = [
     source: "plan_check",
     analysis: "hint",
     analysis_weight: 1,
-    evidence: "belegt",
+    evidence: "fachkonsens",
   },
   {
     code: "long_run_next_to_heavy_legs",
@@ -342,7 +342,7 @@ export const PLAN_RULES: readonly PlanRuleSpec[] = [
     source: "plan_check",
     analysis: "hint",
     analysis_weight: 1,
-    evidence: "fachkonsens",
+    evidence: "faustregel",
   },
   {
     code: "hard_runs_too_close",
