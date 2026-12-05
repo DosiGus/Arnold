@@ -1847,7 +1847,7 @@ export type WeekEntry = {
   label: string;
 };
 
-const KIND_WORD = { strength: "Kraft", run: "Lauf", mobility: "Mobil" };
+const KIND_WORD = { strength: "Kraft", run: "Lauf", mobility: "Mobility" };
 
 /**
  * The seven days of the week strip, Monday first. What lies on a day comes
