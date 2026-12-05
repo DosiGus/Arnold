@@ -1167,6 +1167,7 @@ export function cardPlanFrom(
         name: r.session_name,
         focus: RUN_TYPE_NAMES[r.run_type],
         weekday: r.preferred_weekday ?? null,
+        runType: r.run_type,
         ...(rows.summary ? { summary: rows.summary } : {}),
         exercises: rows.items.map((item, i) => ({
           id: `${r.plan_run_session_id}-${i}`,
@@ -1686,6 +1687,75 @@ export function runRowsOf(r: {
     note: RUN_TYPE_HINTS[r.run_type],
   });
   return { summary: summary.replace(/(\d)\.(\d)/g, "$1,$2"), items };
+}
+
+/**
+ * Adds the pace row to every run of the plan, from the user's reference time
+ * (`referenceTempoZones`, the engine's own figures). Without a usable
+ * reference the plan stays as it is: no pace is invented.
+ */
+export function withRunPaces(
+  plan: Plan,
+  ref: { distance_m: number; time_s: number; date: string } | undefined,
+  today: string,
+): Plan {
+  if (!ref || !plan.days.some((d) => d.runType)) return plan;
+  const zones = referenceTempoZones({ ...ref, source: "user" }, today).value;
+  if (!zones) return plan;
+  const band = (b: { fast_s_per_km: number; slow_s_per_km: number }) =>
+    `${formatPace(b.fast_s_per_km)}–${formatPace(b.slow_s_per_km)} /km`;
+  const paceOf = (type: string): { detail: string; note?: string } | null => {
+    switch (type) {
+      case "recovery":
+      case "base":
+      case "long":
+      case "strides":
+      case "run_walk":
+        return { detail: band(zones.e) };
+      case "progression":
+        return {
+          detail: `${band(zones.e)} bis ${formatPace(zones.t.fast_s_per_km)}`,
+          note: "Von locker bis Schwellentempo, jedes Drittel etwas schneller.",
+        };
+      case "fartlek":
+        return {
+          detail: `locker ${band(zones.e)}`,
+          note: `Zügige Phasen um ${formatPace(zones.t.fast_s_per_km)}–${formatPace(zones.i.slow_s_per_km)} /km.`,
+        };
+      case "tempo":
+      case "threshold_intervals":
+        return { detail: band(zones.t) };
+      case "intervals":
+        return { detail: band(zones.i) };
+      case "repetitions":
+        return { detail: band(zones.r) };
+      default:
+        return null;
+    }
+  };
+  return {
+    ...plan,
+    days: plan.days.map((d) => {
+      const pace = d.runType ? paceOf(d.runType) : null;
+      if (!pace) return d;
+      const row: PlanExercise = {
+        id: `${d.id}-pace`,
+        name: "Tempo",
+        sets: null,
+        reps: "",
+        kg: null,
+        estimated: false,
+        detail: pace.detail,
+        ...(pace.note ? { note: pace.note } : {}),
+      };
+      // After duration and distance, before the effort row.
+      const at = Math.max(0, d.exercises.length - 1);
+      return {
+        ...d,
+        exercises: [...d.exercises.slice(0, at), row, ...d.exercises.slice(at)],
+      };
+    }),
+  };
 }
 
 export const weekUnitsOf = (plan: TrainingPlanVersion): WeekUnit[] => [

@@ -75,6 +75,7 @@ import {
   nextArea,
   parseRunTime,
   runPacesText,
+  withRunPaces,
   runRefDate,
   runDaysChange,
   runRefWhenOf,
@@ -1951,7 +1952,7 @@ function WeekTimeline({
 }
 
 export function PlanOverview({
-  plan,
+  plan: storedPlan,
   profile,
   onAsk,
   goals,
@@ -1984,6 +1985,10 @@ export function PlanOverview({
     onChange: (on: boolean) => void;
   };
 }) {
+  const plan = useMemo(
+    () => withRunPaces(storedPlan, profile?.runRef, localToday()),
+    [storedPlan, profile?.runRef],
+  );
   const [openId, setOpenId] = useState<string | null>(null);
   const [panel, setPanel] = useState<OpenPanel>(null);
   const missing = editing ? missingLoadsOf(editing.sessions) : 0;

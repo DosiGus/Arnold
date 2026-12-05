@@ -18,6 +18,7 @@ import {
   proposalLoadOf,
   proposalSessionsOf,
   runRowsOf,
+  withRunPaces,
   warmupLineOf,
 } from "../src/views/model/onboarding";
 
@@ -327,5 +328,52 @@ describe("runRowsOf", () => {
       template: { meters: [8500, 10000] },
     });
     expect(r.summary).toBe("8,5–10 km");
+  });
+});
+
+describe("withRunPaces", () => {
+  const plan = {
+    split: "x",
+    days: [
+      {
+        id: "r1",
+        kind: "run",
+        name: "Lauf",
+        focus: "Grundlage",
+        runType: "base",
+        exercises: [
+          {
+            id: "a",
+            name: "Dauer",
+            detail: "30 Min.",
+            sets: null,
+            reps: "",
+            kg: null,
+            estimated: false,
+          },
+          {
+            id: "b",
+            name: "Anstrengung",
+            detail: "2–4 von 10",
+            sets: null,
+            reps: "",
+            kg: null,
+            estimated: false,
+          },
+        ],
+      },
+    ],
+  } as unknown as Parameters<typeof withRunPaces>[0];
+  const ref = { distance_m: 5000, time_s: 1500, date: "2026-12-01" };
+
+  it("puts the pace row before the effort row, from the reference", () => {
+    const out = withRunPaces(plan, ref, "2026-12-06");
+    const names = out.days[0]!.exercises.map((e) => e.name);
+    expect(names).toEqual(["Dauer", "Tempo", "Anstrengung"]);
+    expect(out.days[0]!.exercises[1]!.detail).toMatch(/^\d:\d\d–\d:\d\d \/km$/);
+  });
+
+  it("changes nothing without a reference", () => {
+    expect(withRunPaces(plan, undefined, "2026-12-06")).toBe(plan);
   });
 });

@@ -214,6 +214,8 @@ export type PlanDay = {
   /** Weekdays of a mobility routine or the morning routine. */
   weekdays?: number[];
   exercises: PlanExercise[];
+  /** The run type of a run session (catalog key); absent otherwise. */
+  runType?: string;
   /** Replaces the exercise count on the card (a run's duration). */
   summary?: string;
 };
