@@ -1148,6 +1148,7 @@ export function cardPlanFrom(
         kind: "strength" as const,
         name: session.session_name,
         focus,
+        weekday: session.preferred_weekday ?? null,
         exercises,
       };
     })
@@ -1159,6 +1160,7 @@ export function cardPlanFrom(
       kind: "run" as const,
       name: r.session_name,
       focus: RUN_TYPE_NAMES[r.run_type],
+      weekday: r.preferred_weekday ?? null,
       exercises: [
         {
           id: r.plan_run_session_id,
@@ -1178,6 +1180,7 @@ export function cardPlanFrom(
       kind: m.kind === "morning" ? ("morning" as const) : ("mobility" as const),
       name: m.session_name,
       focus: `${m.minutes} Min.`,
+      weekdays: [...m.weekdays],
       exercises: m.template.items.map((item, i) => ({
         id: `${m.session_id}-${i}`,
         name: mobilityName.get(item.exercise_id) ?? item.exercise_id,

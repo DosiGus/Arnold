@@ -207,6 +207,10 @@ export type PlanDay = {
   kind: PlanKind;
   name: string;
   focus: string;
+  /** Usual weekday (1 = Monday) the plan stores; none = not fixed. */
+  weekday?: number | null;
+  /** Weekdays of a mobility routine or the morning routine. */
+  weekdays?: number[];
   exercises: PlanExercise[];
 };
 /**

@@ -64,6 +64,7 @@ import {
   PLACEMENTS,
   type OnboardingView,
   type Plan,
+  type PlanDay,
   type Profile,
 } from "../demo/model.js";
 import {
@@ -1828,6 +1829,125 @@ function GoalsProposal({
   );
 }
 
+/* ----------------------------------------------------------- week timeline */
+
+/**
+ * The plan's sessions by weekday, Monday first: the weekday the plan stores,
+ * else Arnold's example week (kinds per day, in order). Null when a session
+ * finds no day: the card then keeps the list by kind.
+ */
+export function weekTimelineOf(plan: Plan): PlanDay[][] | null {
+  const sessions = plan.days.filter((d) => d.kind !== "morning");
+  if (sessions.length === 0) return null;
+  const rows: PlanDay[][] = Array.from({ length: 7 }, () => []);
+  const left: PlanDay[] = [];
+  for (const d of sessions) {
+    const day = d.weekday ?? d.weekdays?.[0] ?? null;
+    if (day !== null && day >= 1 && day <= 7) rows[day - 1]!.push(d);
+    else left.push(d);
+  }
+  if (left.length > 0) {
+    const week = plan.week;
+    if (!week) return null;
+    week.forEach((kinds, i) => {
+      for (const kind of kinds) {
+        const at = left.findIndex((d) => d.kind === kind);
+        if (at >= 0) rows[i]!.push(left.splice(at, 1)[0]!);
+      }
+    });
+    if (left.length > 0) return null;
+  }
+  return rows;
+}
+
+const DOT = {
+  strength: "bg-info-solid",
+  run: "bg-discovery-solid",
+  mobility: "bg-secondary-soft border border-strong",
+  morning: "bg-secondary-soft border border-strong",
+} as const;
+
+const KIND_LEGEND: [keyof typeof DOT, string][] = [
+  ["strength", "Kraft"],
+  ["run", "Laufen"],
+  ["mobility", "Mobility"],
+];
+
+/** Weekdays on the left, the sessions in week order on a rail (Kevin, 06.12.). */
+function WeekTimeline({
+  rows,
+  morningDays,
+  morningFocus,
+  card,
+}: {
+  rows: PlanDay[][];
+  morningDays: number[];
+  morningFocus: string;
+  card: (d: PlanDay, morning: string | null) => React.ReactNode;
+}) {
+  const kinds = new Set(rows.flat().map((d) => d.kind));
+  return (
+    <div className="flex flex-col gap-2">
+      <ol aria-label="Wochenplan" className="m-0 flex list-none flex-col p-0">
+        {rows.map((entries, i) => {
+          const day = i + 1;
+          const morning = morningDays.includes(day)
+            ? `+ Morgenroutine${morningFocus ? `, ${morningFocus}` : ""}`
+            : null;
+          return (
+            <li key={day} className="flex gap-2">
+              <span
+                className={`w-7 shrink-0 pt-4 text-right text-sm ${entries.length ? "font-medium" : "text-secondary"}`}
+              >
+                {WEEKDAY_SHORT[i]}
+              </span>
+              <div className="flex min-w-0 flex-1 flex-col">
+                {entries.length === 0 ? (
+                  <div className="flex gap-3">
+                    <span className="relative w-4 shrink-0">
+                      <span className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-secondary-soft" />
+                      <span className="absolute left-1/2 top-[1.15rem] size-2 -translate-x-1/2 rounded-full border border-strong bg-surface" />
+                    </span>
+                    <span className="py-3 text-sm text-secondary">
+                      Ruhetag{morning ? ` ${morning}` : ""}
+                    </span>
+                  </div>
+                ) : (
+                  entries.map((d, n) => (
+                    <div key={d.id} className="flex gap-3">
+                      <span className="relative w-4 shrink-0">
+                        <span className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-secondary-soft" />
+                        <span
+                          className={`absolute left-1/2 top-4 size-3 -translate-x-1/2 rounded-full ${DOT[d.kind]}`}
+                          aria-hidden="true"
+                        />
+                      </span>
+                      <div className="min-w-0 flex-1 pb-2.5">
+                        {card(d, n === 0 ? morning : null)}
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+      <ul
+        aria-label="Legende"
+        className="m-0 flex list-none gap-4 p-0 pl-9 text-xs text-secondary"
+      >
+        {KIND_LEGEND.filter(([k]) => kinds.has(k)).map(([k, label]) => (
+          <li key={k} className="flex items-center gap-1.5">
+            <span className={`size-2.5 rounded-full ${DOT[k]}`} />
+            {label}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 export function PlanOverview({
   plan,
   profile,
@@ -1860,6 +1980,124 @@ export function PlanOverview({
   const exercises = plan.days.reduce((n, d) => n + d.exercises.length, 0);
   // Split and exercise count describe strength sessions.
   const strength = plan.days.some((d) => d.kind === "strength");
+  const dayCard = (d: PlanDay, n: number | null, morning: string | null) => {
+    const open = openId === d.id;
+    const editable = editing?.sessions.get(d.id);
+    return (
+      <div className="overflow-hidden rounded-2xl border border-subtle bg-surface">
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpenId(open ? null : d.id)}
+          className="flex w-full items-center gap-3 p-4 text-left transition-colors hover:bg-secondary-soft focus-visible:outline-2"
+        >
+          {n !== null && (
+            <span
+              className={`flex size-9 shrink-0 items-center justify-center rounded-full text-sm font-medium transition-colors duration-300 ${open ? "bg-primary-solid text-white" : "bg-secondary-soft"}`}
+            >
+              {n}
+            </span>
+          )}
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span className="heading-xs m-0">{d.name}</span>
+            <span className="truncate text-sm text-secondary">{d.focus}</span>
+          </span>
+          <Badge color="secondary" variant="soft" pill>
+            {d.exercises.length}{" "}
+            {d.exercises.length === 1 ? "Übung" : "Übungen"}
+          </Badge>
+          <ChevronDown
+            className={`size-4 shrink-0 text-secondary transition-transform duration-300 ${open ? "rotate-180" : ""}`}
+          />
+        </button>
+        <AnimateLayout
+          hideOverflow
+          initial={{ opacity: 0 }}
+          enter={{ opacity: 1, duration: 200 }}
+          exit={{ opacity: 0, duration: 100 }}
+        >
+          {open && editable && editing && (
+            <div key="edit" className="border-t border-subtle px-4 pb-1">
+              <ProposalExercises
+                session={editable}
+                editor={editing.editor}
+                panel={panel}
+                setPanel={setPanel}
+              />
+            </div>
+          )}
+          {open && !editable && (
+            <ul
+              key="list"
+              className="m-0 flex list-none flex-col border-t border-subtle px-4 pb-2"
+            >
+              {d.exercises.map((e, n) => (
+                <li
+                  key={e.id}
+                  className="flex items-center gap-3 border-b border-subtle py-3 last:border-b-0"
+                >
+                  <span className="w-4 shrink-0 text-sm text-secondary tabular-nums">
+                    {n + 1}
+                  </span>
+                  <span className="flex min-w-0 flex-1 flex-col gap-1">
+                    <span className="flex items-center gap-1.5">
+                      {goalOf(e.exerciseId) && (
+                        <Flag
+                          className="size-4 shrink-0 text-success"
+                          aria-label="Zielübung"
+                        />
+                      )}
+                      {e.name}
+                    </span>
+                    {goalOf(e.exerciseId) && (
+                      <span className="text-xs text-success">
+                        {goalOf(e.exerciseId)}
+                      </span>
+                    )}
+                    <span className="flex flex-wrap items-center gap-1.5">
+                      {extras?.items.get(e.id)?.superset && (
+                        <Badge color="info" variant="soft" size="sm">
+                          Supersatz {extras.items.get(e.id)!.superset}
+                        </Badge>
+                      )}
+                      <Badge color="secondary" variant="outline" size="sm">
+                        {extras?.items.get(e.id)?.hold ??
+                          e.detail ??
+                          `${e.sets ?? "?"} × ${e.reps}`}
+                      </Badge>
+                    </span>
+                  </span>
+                  <span className="shrink-0 text-right tabular-nums">
+                    {e.detail || extras?.items.get(e.id)?.hold ? null : e.kg ===
+                      null ? (
+                      <span className="text-sm text-secondary">
+                        Gewicht offen
+                      </span>
+                    ) : (
+                      <>
+                        {e.estimated && (
+                          <span className="text-secondary">≈ </span>
+                        )}
+                        <span className="font-medium">
+                          {String(e.kg).replace(".", ",")}
+                        </span>
+                        <span className="text-sm text-secondary"> kg</span>
+                      </>
+                    )}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </AnimateLayout>
+        {morning && (
+          <p className="m-0 px-4 pb-3 text-sm text-secondary">{morning}</p>
+        )}
+      </div>
+    );
+  };
+  const timeline = weekTimelineOf(plan);
+
   return (
     <div className="flex flex-col gap-5">
       <div
@@ -1893,142 +2131,44 @@ export function PlanOverview({
         </>
       )}
 
-      <div className="flex flex-col gap-2.5">
-        {plan.days.map((d, i) => {
-          const open = openId === d.id;
-          const editable = editing?.sessions.get(d.id);
-          const first = i === 0 || plan.days[i - 1].kind !== d.kind;
-          const n =
-            plan.days.slice(0, i).filter((x) => x.kind === d.kind).length + 1;
-          return (
-            <Fragment key={d.id}>
-              {first && (
-                <h3 className="heading-xs m-0 mt-3 first:mt-0">
-                  {KIND_LABEL[d.kind]}
-                </h3>
-              )}
-              <div className="overflow-hidden rounded-2xl border border-subtle bg-surface">
-                <button
-                  type="button"
-                  aria-expanded={open}
-                  onClick={() => setOpenId(open ? null : d.id)}
-                  className="flex w-full items-center gap-3 p-4 text-left transition-colors hover:bg-secondary-soft focus-visible:outline-2"
-                >
-                  <span
-                    className={`flex size-9 shrink-0 items-center justify-center rounded-full text-sm font-medium transition-colors duration-300 ${open ? "bg-primary-solid text-white" : "bg-secondary-soft"}`}
-                  >
-                    {n}
-                  </span>
-                  <span className="flex min-w-0 flex-1 flex-col">
-                    <span className="heading-xs m-0">{d.name}</span>
-                    <span className="truncate text-sm text-secondary">
-                      {d.focus}
-                    </span>
-                  </span>
-                  <Badge color="secondary" variant="soft" pill>
-                    {d.exercises.length}{" "}
-                    {d.exercises.length === 1 ? "Übung" : "Übungen"}
-                  </Badge>
-                  <ChevronDown
-                    className={`size-4 shrink-0 text-secondary transition-transform duration-300 ${open ? "rotate-180" : ""}`}
-                  />
-                </button>
-                <AnimateLayout
-                  hideOverflow
-                  initial={{ opacity: 0 }}
-                  enter={{ opacity: 1, duration: 200 }}
-                  exit={{ opacity: 0, duration: 100 }}
-                >
-                  {open && editable && editing && (
-                    <div
-                      key="edit"
-                      className="border-t border-subtle px-4 pb-1"
-                    >
-                      <ProposalExercises
-                        session={editable}
-                        editor={editing.editor}
-                        panel={panel}
-                        setPanel={setPanel}
-                      />
-                    </div>
-                  )}
-                  {open && !editable && (
-                    <ul
-                      key="list"
-                      className="m-0 flex list-none flex-col border-t border-subtle px-4 pb-2"
-                    >
-                      {d.exercises.map((e, n) => (
-                        <li
-                          key={e.id}
-                          className="flex items-center gap-3 border-b border-subtle py-3 last:border-b-0"
-                        >
-                          <span className="w-4 shrink-0 text-sm text-secondary tabular-nums">
-                            {n + 1}
-                          </span>
-                          <span className="flex min-w-0 flex-1 flex-col gap-1">
-                            <span className="flex items-center gap-1.5">
-                              {goalOf(e.exerciseId) && (
-                                <Flag
-                                  className="size-4 shrink-0 text-success"
-                                  aria-label="Zielübung"
-                                />
-                              )}
-                              {e.name}
-                            </span>
-                            {goalOf(e.exerciseId) && (
-                              <span className="text-xs text-success">
-                                {goalOf(e.exerciseId)}
-                              </span>
-                            )}
-                            <span className="flex flex-wrap items-center gap-1.5">
-                              {extras?.items.get(e.id)?.superset && (
-                                <Badge color="info" variant="soft" size="sm">
-                                  Supersatz {extras.items.get(e.id)!.superset}
-                                </Badge>
-                              )}
-                              <Badge
-                                color="secondary"
-                                variant="outline"
-                                size="sm"
-                              >
-                                {extras?.items.get(e.id)?.hold ??
-                                  e.detail ??
-                                  `${e.sets ?? "?"} × ${e.reps}`}
-                              </Badge>
-                            </span>
-                          </span>
-                          <span className="shrink-0 text-right tabular-nums">
-                            {e.detail ||
-                            extras?.items.get(e.id)?.hold ? null : e.kg ===
-                              null ? (
-                              <span className="text-sm text-secondary">
-                                Gewicht offen
-                              </span>
-                            ) : (
-                              <>
-                                {e.estimated && (
-                                  <span className="text-secondary">≈ </span>
-                                )}
-                                <span className="font-medium">
-                                  {String(e.kg).replace(".", ",")}
-                                </span>
-                                <span className="text-sm text-secondary">
-                                  {" "}
-                                  kg
-                                </span>
-                              </>
-                            )}
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </AnimateLayout>
-              </div>
-            </Fragment>
-          );
-        })}
-      </div>
+      {timeline ? (
+        <WeekTimeline
+          rows={timeline}
+          morningDays={plan.morningDays ?? []}
+          morningFocus={
+            plan.days.find((d) => d.kind === "morning")?.focus ?? ""
+          }
+          card={(d, morning) => dayCard(d, null, morning)}
+        />
+      ) : (
+        <div className="flex flex-col gap-2.5">
+          {plan.days.map((d, i) => {
+            const first = i === 0 || plan.days[i - 1].kind !== d.kind;
+            const n =
+              plan.days.slice(0, i).filter((x) => x.kind === d.kind).length + 1;
+            return (
+              <Fragment key={d.id}>
+                {first && (
+                  <h3 className="heading-xs m-0 mt-3 first:mt-0">
+                    {KIND_LABEL[d.kind]}
+                  </h3>
+                )}
+                {dayCard(d, n, null)}
+              </Fragment>
+            );
+          })}
+        </div>
+      )}
+      {timeline && plan.days.some((d) => d.kind === "morning") && (
+        <div className="flex flex-col gap-2.5">
+          <h3 className="heading-xs m-0">{KIND_LABEL.morning}</h3>
+          {plan.days
+            .filter((d) => d.kind === "morning")
+            .map((d) => (
+              <Fragment key={d.id}>{dayCard(d, 1, null)}</Fragment>
+            ))}
+        </div>
+      )}
       {editing && editing.sessions.size > 0 && <LoadLegend />}
     </div>
   );
