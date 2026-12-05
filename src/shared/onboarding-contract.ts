@@ -1463,6 +1463,8 @@ export const OnboardingBriefSchema = z.strictObject({
         default_s: positiveInt,
         min_s: positiveInt,
         max_s: positiveInt,
+        /** Active end-range work: for mobility sessions, not the morning routine. */
+        intense: z.boolean().optional(),
       }),
     )
     .optional(),

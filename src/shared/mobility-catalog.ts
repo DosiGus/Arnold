@@ -2,7 +2,7 @@
  * Mobility: the fixed exercise catalog (ARN-MOB, D-MOB-04).
  *
  * Only data and pure lookups live here. The catalog is closed: Arnold builds
- * every mobility routine from these 132 entries and the timing engine
+ * every mobility routine from these 137 entries and the timing engine
  * (`src/analytics/mobility/timing.ts`) decides the seconds. The model never
  * invents an exercise or a duration.
  *
@@ -19,7 +19,7 @@
  */
 import { z } from "zod";
 
-export const MOBILITY_CATALOG_VERSION = "mob-2";
+export const MOBILITY_CATALOG_VERSION = "mob-3";
 
 /** Body areas a routine can address. A preference, never a diagnosis. */
 export const MOBILITY_AREAS = [
@@ -116,8 +116,8 @@ const entry = <const I extends string>(
 
 /**
  * The catalog. The first 40 are the original exercises in display order
- * (20 standing or wall, then 20 on the floor or a mat); mob-2 appends 92 more
- * and never reorders. IDs are permanent.
+ * (20 standing or wall, then 20 on the floor or a mat); mob-2 appends 92 more,
+ * mob-3 five active end-range exercises; nothing is ever reordered. IDs are permanent.
  */
 export const MOBILITY_CATALOG = Object.freeze([
   /* ------------------------------------------- standing or wall (morning) */
@@ -2370,6 +2370,92 @@ export const MOBILITY_CATALOG = Object.freeze([
     cue_de: "Füße an der Wand, lang ausatmen",
     cue_en: "Feet on the wall, long exhale",
   }),
+  /* ------------------------- mob-3: active end-range work for sessions */
+  entry({
+    id: "mob_cossack_squat",
+    name_de: "Kosaken-Hocke",
+    name_en: "Cossack squat",
+    areas: ["hips", "adductors", "calves_ankles"],
+    mode: "reps",
+    per_side: true,
+    default_s: 60,
+    min_s: 40,
+    max_s: 120,
+    reps: 6,
+    position: "standing",
+    effect: "mobilize",
+    timing_use: "both",
+    cue_de: "Tief zur Seite, Ferse bleibt unten",
+    cue_en: "Sink to the side, heel stays down",
+  }),
+  entry({
+    id: "mob_shin_box",
+    name_de: "Shin-Box-Aufstehen",
+    name_en: "Shin box get-up",
+    areas: ["hips"],
+    mode: "reps",
+    per_side: false,
+    default_s: 60,
+    min_s: 40,
+    max_s: 120,
+    reps: 6,
+    position: "floor",
+    effect: "activate",
+    timing_use: "both",
+    cue_de: "Aus dem 90-90 ohne Hände hochkommen",
+    cue_en: "Rise from 90/90 without hands",
+  }),
+  entry({
+    id: "mob_hip_flexor_pails",
+    name_de: "Hüftbeuger Anspannen",
+    name_en: "Hip flexor PAILs",
+    areas: ["hips"],
+    mode: "hold",
+    per_side: true,
+    default_s: 75,
+    min_s: 60,
+    max_s: 150,
+    reps: null,
+    position: "floor",
+    effect: "stretch",
+    timing_use: "post",
+    cue_de: "Knie 10 s in den Boden, tiefer gehen",
+    cue_en: "Knee into floor 10 s, sink deeper",
+  }),
+  entry({
+    id: "mob_pigeon_pails",
+    name_de: "Taube mit Anspannen",
+    name_en: "Pigeon PAILs",
+    areas: ["hips"],
+    mode: "hold",
+    per_side: true,
+    default_s: 75,
+    min_s: 60,
+    max_s: 150,
+    reps: null,
+    position: "floor",
+    effect: "stretch",
+    timing_use: "post",
+    cue_de: "Bein 10 s in den Boden, dann lösen",
+    cue_en: "Press leg down 10 s, then release",
+  }),
+  entry({
+    id: "mob_pancake",
+    name_de: "Pancake-Vorbeuge",
+    name_en: "Pancake fold",
+    areas: ["hamstrings", "adductors", "lower_back"],
+    mode: "hold",
+    per_side: false,
+    default_s: 90,
+    min_s: 60,
+    max_s: 180,
+    reps: null,
+    position: "floor",
+    effect: "stretch",
+    timing_use: "post",
+    cue_de: "Grätsche, Brust lang nach vorn",
+    cue_en: "Wide legs, long chest forward",
+  }),
 ] as const);
 
 type CatalogId = (typeof MOBILITY_CATALOG)[number]["id"];
@@ -2389,3 +2475,40 @@ const BY_ID: ReadonlyMap<string, MobilityExercise> = new Map(
 export function mobilityExercise(id: string): MobilityExercise | null {
   return BY_ID.get(id) ?? null;
 }
+
+/**
+ * Exercises that make a mobility session more than a morning routine
+ * (Kevin, 05.12.2026): active end-range work (controlled circles, lifting
+ * out of the stretch, tensing in it), loaded and deep positions and long
+ * holds. The morning routine stays gentle; sessions are built from these.
+ */
+export const MOBILITY_INTENSE_IDS: ReadonlySet<string> = new Set([
+  "mob_worlds_greatest",
+  "mob_pigeon",
+  "mob_couch_stretch",
+  "mob_hip_cars",
+  "mob_90_90_lift",
+  "mob_hip_airplane",
+  "mob_adductor_rockback",
+  "mob_lateral_shift",
+  "mob_straddle",
+  "mob_frog_rock",
+  "mob_lizard",
+  "mob_squat_pry",
+  "mob_jefferson_curl",
+  "mob_single_leg_hinge",
+  "mob_soleus_wall",
+  "mob_calf_step",
+  "mob_ankle_rock_wall",
+  "mob_prone_ytw",
+  "mob_shoulder_cars",
+  "mob_wall_lat_stretch",
+  "mob_chair_extension",
+  "mob_quadruped_rotation",
+  "mob_side_plank_knee",
+  "mob_cossack_squat",
+  "mob_shin_box",
+  "mob_hip_flexor_pails",
+  "mob_pigeon_pails",
+  "mob_pancake",
+]);

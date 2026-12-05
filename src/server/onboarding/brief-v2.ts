@@ -324,6 +324,7 @@ function constraintsOf(
     lines.push(
       "Der Nutzer möchte Mobility (Feld mobility und mobility_catalog im Brief) und hat seine Angaben in der Einrichtung gemacht. Nicht noch einmal abfragen.",
       "Mobility kommt erst nach dem Vorschlag in denselben Entwurf: update_plan_draft mit add_mobility_session. Nur Übungen aus mobility_catalog verwenden.",
+      "Die Morgenroutine bleibt sanft: lockernde und dehnende Übungen ohne intense. Mobility-Einheiten sind gezielte, fordernde Arbeit und keine zweite Morgenroutine: überwiegend Übungen mit intense (aktive Endbereichsarbeit, Anspannen in der Dehnung, tiefe Positionen), je Bereich zwei bis drei Übungen, lieber weniger Übungen länger als viele kurze. Keine Übung der Morgenroutine wiederholen.",
     );
     if (mobility.stiff_areas.length)
       lines.push(

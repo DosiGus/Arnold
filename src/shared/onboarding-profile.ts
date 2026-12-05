@@ -69,7 +69,7 @@ import {
   exercisesFor,
   starterExercise,
 } from "./exercise-starter-catalog.js";
-import { MOBILITY_CATALOG } from "./mobility-catalog.js";
+import { MOBILITY_CATALOG, MOBILITY_INTENSE_IDS } from "./mobility-catalog.js";
 import {
   runsPerWeekOf,
   weekSessionSplit,
@@ -813,6 +813,7 @@ export function buildBrief(
           default_s: exercise.default_s,
           min_s: exercise.min_s,
           max_s: exercise.max_s,
+          ...(MOBILITY_INTENSE_IDS.has(exercise.id) ? { intense: true } : {}),
         })),
       }
     : {};
@@ -1273,7 +1274,11 @@ function mobilityConstraints(
   ];
   if (mobility.morning)
     rules.push(
-      "Die Morgenroutine darf alle Übungen aus mobility_catalog enthalten, auch Bodenübungen. Nicht nach einer Matte fragen.",
+      "Die Morgenroutine bleibt sanft: lockernde und dehnende Übungen ohne intense, auch Bodenübungen. Nicht nach einer Matte fragen.",
+    );
+  if (mobility.sessions)
+    rules.push(
+      "Mobility-Einheiten sind gezielte, fordernde Arbeit und keine zweite Morgenroutine: überwiegend Übungen mit intense (aktive Endbereichsarbeit, Anspannen in der Dehnung, tiefe Positionen), je Bereich zwei bis drei Übungen, lieber weniger Übungen länger als viele kurze. Keine Übung der Morgenroutine wiederholen.",
     );
   if (mobility.sessions)
     rules.push(

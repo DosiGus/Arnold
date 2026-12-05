@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   MOBILITY_AREAS,
+  MOBILITY_INTENSE_IDS,
   MOBILITY_CATALOG,
   MOBILITY_CATALOG_VERSION,
   MOBILITY_EXERCISE_IDS,
@@ -57,11 +58,11 @@ const FLOOR_IDS = [
 ];
 
 describe("mobility catalog (D-MOB-04)", () => {
-  it("has exactly 132 entries with unique IDs and keeps the original 40 first", () => {
-    expect(MOBILITY_CATALOG_VERSION).toBe("mob-2");
-    expect(MOBILITY_CATALOG).toHaveLength(132);
+  it("has exactly 137 entries with unique IDs and keeps the original 40 first", () => {
+    expect(MOBILITY_CATALOG_VERSION).toBe("mob-3");
+    expect(MOBILITY_CATALOG).toHaveLength(137);
     const ids = MOBILITY_CATALOG.map((e) => e.id);
-    expect(new Set(ids).size).toBe(132);
+    expect(new Set(ids).size).toBe(137);
     // No ID is ever removed or reordered: the first 40 are the mob-1 set.
     expect([...ids.slice(0, 40)].sort()).toEqual(
       [...MORNING_IDS, ...FLOOR_IDS].sort(),
@@ -80,7 +81,7 @@ describe("mobility catalog (D-MOB-04)", () => {
       MOBILITY_CATALOG.filter((e) => (e.areas as readonly string[]).includes(a))
         .length;
     expect(count("feet")).toBe(14);
-    expect(count("adductors")).toBe(8);
+    expect(count("adductors")).toBe(10);
   });
 
   it("gives every exercise one effect and an explicit timing_use", () => {
@@ -98,7 +99,7 @@ describe("mobility catalog (D-MOB-04)", () => {
           (out[key === "effect" ? e.effect : e.timing_use] ?? 0) + 1;
       return out;
     };
-    expect(tally("timing_use")).toEqual({ pre: 83, post: 43, both: 6 });
+    expect(tally("timing_use")).toEqual({ pre: 83, post: 46, both: 8 });
     expect(Object.keys(tally("effect")).sort()).toEqual(
       ["activate", "balance", "mobilize", "pulse", "stretch"].sort(),
     );
@@ -209,5 +210,20 @@ describe("mobility catalog (D-MOB-04)", () => {
     expect(mobilityExercise("mob_unknown")).toBeNull();
     expect(Object.isFrozen(MOBILITY_CATALOG)).toBe(true);
     expect(Object.isFrozen(MOBILITY_CATALOG[0])).toBe(true);
+  });
+});
+
+describe("intense exercises for mobility sessions (Kevin, 05.12.2026)", () => {
+  it("names only catalog exercises, the five of mob-3 included", () => {
+    const ids = new Set(MOBILITY_CATALOG.map((e) => e.id as string));
+    for (const id of MOBILITY_INTENSE_IDS) expect(ids.has(id), id).toBe(true);
+    for (const id of [
+      "mob_cossack_squat",
+      "mob_shin_box",
+      "mob_hip_flexor_pails",
+      "mob_pigeon_pails",
+      "mob_pancake",
+    ])
+      expect(MOBILITY_INTENSE_IDS.has(id), id).toBe(true);
   });
 });

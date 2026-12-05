@@ -46,9 +46,11 @@ export const MOBILITY_LENGTHS: Readonly<
     10: { min: 5, max: 8 },
     15: { min: 6, max: 10 },
   }),
+  // Kevin 05.12.2026: a session works fewer exercises longer (deep, active
+  // work), so it may have fewer than a morning routine of the same length.
   session: Object.freeze({
-    15: { min: 6, max: 10 },
-    20: { min: 7, max: 12 },
+    15: { min: 5, max: 10 },
+    20: { min: 6, max: 12 },
     30: { min: 9, max: 15 },
   }),
 });
