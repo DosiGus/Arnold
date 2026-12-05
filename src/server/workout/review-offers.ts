@@ -48,7 +48,7 @@ import type {
   StoredScaffold,
   WeekScaffold,
 } from "../../analytics/planner/types.js";
-import { EASY_CHECK_TYPES } from "../../analytics/running/adaptation.js";
+import { EASY_CHECK_TYPES } from "../../analytics/running/easy-effort.js";
 import { strengthAdviceFor } from "./advice.js";
 import { proposeActivePlan } from "./proposal.js";
 import { asStored, checkTimezone } from "../plan/plan-under-check.js";
