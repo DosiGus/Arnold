@@ -837,6 +837,26 @@ export function fitWeekSets(input: FitInput): Record<string, number> {
     sets[s.slot_id] = 0;
     return true;
   };
+  /**
+   * 05.12.2026 (Kevin): under the cap of a group that is no focus, its own
+   * compound place (shoulder press) goes first, never the isolation work
+   * (side and rear delts): chest and rows already train the front delts.
+   */
+  const dropOwnCompound = (g: VolumeGroup): boolean => {
+    const s = input.slots
+      .filter(
+        (x) =>
+          x.role === "secondary" &&
+          !x.leg &&
+          !hasFocusCredit(x) &&
+          (x.credits[g] ?? 0) >= 1 &&
+          (sets[x.slot_id] ?? 0) > 0,
+      )
+      .sort((a, b) => -order(a, b))[0];
+    if (!s) return false;
+    sets[s.slot_id] = 0;
+    return true;
+  };
   const upper = (Object.keys(input.targets) as VolumeGroup[]).filter(
     (g) => !LEG_GROUPS.includes(g),
   );
@@ -875,6 +895,7 @@ export function fitWeekSets(input: FitInput): Record<string, number> {
         // place before the half credits of the focus slots (rows, presses)
         // are cut: chest plus back would otherwise be cut to the floor by
         // the shoulders' cap.
+        (!focusGroup && dropOwnCompound(g)) ||
         (!focusGroup && dropAccessory(g, true)) ||
         lowerOnce(g, 0, true, SECONDARY_SET_WEIGHT) ||
         // A hinge credits back as a primary muscle (lower_back): it gives way too.
