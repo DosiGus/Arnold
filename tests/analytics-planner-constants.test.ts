@@ -641,9 +641,9 @@ describe("legFactorByRuns (F21)", () => {
 describe("PlanRuleCode register (E6 3, decision 38)", () => {
   const all = constants.PLAN_RULE_CODES as readonly string[];
 
-  test("has exactly 91 codes: 18 hard, 23 overridable, 50 hint", () => {
-    expect(constants.PLAN_RULE_CODES_HARD).toHaveLength(18);
-    expect(constants.PLAN_RULE_CODES_OVERRIDABLE).toHaveLength(23);
+  test("has exactly 91 codes: 16 hard, 25 overridable, 50 hint", () => {
+    expect(constants.PLAN_RULE_CODES_HARD).toHaveLength(16);
+    expect(constants.PLAN_RULE_CODES_OVERRIDABLE).toHaveLength(25);
     expect(constants.PLAN_RULE_CODES_HINT).toHaveLength(50);
     expect(all).toHaveLength(91);
     expect(new Set(all).size).toBe(91);

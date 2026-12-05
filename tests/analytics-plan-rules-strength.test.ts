@@ -784,10 +784,62 @@ describe("slots and weekly patterns", () => {
     expect(PLAN.sessions.length).toBeGreaterThanOrEqual(3);
     const result = check({ plan: without(PLAN, "pull_vertical") });
     expect(findingOf(result, "pattern_week_missing")).toMatchObject({
-      class: "hard",
+      class: "overridable",
       scope: {},
       data: { patterns: "pull_vertical" },
     });
+  });
+
+  test("RK-1 pattern_week_missing: without an override overridable and blocking; with a stored override no block, status overridden_pending", () => {
+    const plan = without(PLAN, "pull_vertical");
+    const open = check({ plan });
+    const f = findingOf(open, "pattern_week_missing");
+    expect(f?.class).toBe("overridable");
+    expect(f?.drawback_de).toBe(drawbackOf("pattern_week_missing", {}));
+    expect(open.passes).toBe(false);
+    const override: Override = {
+      code: "pattern_week_missing",
+      scope: {},
+      user_wording: "Ich will keine Klimmzüge.",
+      drawback_de: drawbackOf("pattern_week_missing", {}),
+      created_at: "2026-12-05T10:00:00.000Z",
+      plan_version: "pv-1",
+    };
+    const lifted = check({ plan, overrides: [override] });
+    expect(findingOf(lifted, "pattern_week_missing")?.status).toBe(
+      "overridden_pending",
+    );
+    expect(lifted.unused_overrides).toEqual([]);
+    // The override lifts only the pattern block; the other hard rules stay.
+    expect(
+      lifted.findings
+        .filter((x) => x.class !== "hint" && x.status === "open")
+        .map((x) => x.code),
+    ).not.toContain("pattern_week_missing");
+  });
+
+  test("RK-1 no_compound: without an override overridable and blocking; with a stored override no block, status overridden_pending", () => {
+    const only = setItems(PLAN, indexOfTemplate(SCAFFOLD, "upper"), () =>
+      ["dumbbell-curl", "leg-extension"].map((id, n) =>
+        itemOf(id, { plan_item_id: `i${n}`, exercise_order: n + 1 }),
+      ),
+    );
+    const f = findingOf(check({ plan: only }), "no_compound");
+    expect(f?.class).toBe("overridable");
+    expect(f?.scope).toEqual({ session_id: expect.any(String) });
+    expect(check({ plan: only }).passes).toBe(false);
+    const scope = f!.scope;
+    const override: Override = {
+      code: "no_compound",
+      scope,
+      user_wording: "Heute nur Isolationsübungen.",
+      drawback_de: drawbackOf("no_compound", scope),
+      created_at: "2026-12-05T10:00:00.000Z",
+      plan_version: "pv-1",
+    };
+    const lifted = check({ plan: only, overrides: [override] });
+    expect(findingOf(lifted, "no_compound")?.status).toBe("overridden_pending");
+    expect(lifted.unused_overrides).toEqual([]);
   });
 
   test("pattern_week_missing: two strength days, day A pull_horizontal, day B pull_vertical is fine", () => {
@@ -891,7 +943,9 @@ describe("session structure", () => {
         itemOf(id, { plan_item_id: `i${n}`, exercise_order: n + 1 }),
       ),
     );
-    expect(findingOf(check({ plan: only }), "no_compound")?.class).toBe("hard");
+    expect(findingOf(check({ plan: only }), "no_compound")?.class).toBe(
+      "overridable",
+    );
     const one = setItems(only, upper, (items) => [
       ...items,
       itemOf("squat", { plan_item_id: "c", exercise_order: 3 }),
@@ -1327,7 +1381,9 @@ describe("OR-65 F3: an unknown mechanic is neither isolation nor compound", () =
       itemOf("dumbbell-curl", { plan_item_id: "i", exercise_order: 1 }),
       itemOf("leg-extension", { plan_item_id: "j", exercise_order: 2 }),
     ]);
-    expect(findingOf(check({ plan: pure }), "no_compound")?.class).toBe("hard");
+    expect(findingOf(check({ plan: pure }), "no_compound")?.class).toBe(
+      "overridable",
+    );
     const more = setItems(PLAN, upper, () => [
       itemOf("squat", { role: "main", exercise_order: 1, plan_item_id: "m" }),
       itemOf("dumbbell-curl", { plan_item_id: "i", exercise_order: 2 }),
@@ -1572,7 +1628,7 @@ describe("OR-65 F4/F5: without a profile and boundaries", () => {
       })),
     };
     expect(findingOf(check({ plan }), "pattern_week_missing")).toMatchObject({
-      class: "hard",
+      class: "overridable",
       data: { patterns: "squat" },
     });
   });
