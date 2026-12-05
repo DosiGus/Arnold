@@ -25,6 +25,24 @@ export function joinDe(items: readonly string[]): string {
   return `${items.slice(0, -1).join(", ")} und ${items.at(-1)}`;
 }
 
+const FOCUS_DE: Record<string, string> = {
+  chest: "Brust",
+  back: "Rücken",
+  shoulders: "Schultern",
+  arms: "Arme",
+  legs: "Beine",
+  glutes: "Gesäß",
+  core: "Rumpf",
+};
+
+/** " Schwerpunkt Rücken und Schultern: mehr Sätze dort." or "". */
+function focusClause(focus: readonly string[]): string {
+  const names = focus.map((g) => FOCUS_DE[g]).filter((n): n is string => !!n);
+  return names.length > 0
+    ? ` Schwerpunkt ${joinDe(names)}: dort bekommst du mehr Sätze.`
+    : "";
+}
+
 const count = (n: number, one: string, many: string) =>
   `${n} ${n === 1 ? one : many}`;
 
@@ -52,6 +70,7 @@ function buildSentence(t: WeekTemplate, minutes: number | null): string {
 function growSentence(
   t: WeekTemplate,
   sets: Partial<Record<VolumeGroup, number>> | null,
+  focus: readonly string[],
 ): string {
   const level: Level | null = t.levels.strength;
   if (t.sessions.length === 0)
@@ -65,8 +84,8 @@ function growSentence(
   const span =
     lo === null ? "" : lo === hi ? `${lo} Sätzen` : `${lo} bis ${hi} Sätzen`;
   if (level === "beginner")
-    return `Als Neuer startest du${span ? ` mit ${span} je Muskelgruppe pro Woche` : " mit wenigen Sätzen"}, Arnold steigert langsam, sobald die Technik sitzt.`;
-  return `Du startest${span ? ` mit ${span} je Muskelgruppe pro Woche` : ""} mitten in der guten Spanne, Arnold steigert das Gewicht, sobald du das obere Ende der Wiederholungen schaffst.`;
+    return `Als Neuer startest du${span ? ` mit ${span} je Muskelgruppe pro Woche` : " mit wenigen Sätzen"}, Arnold steigert langsam, sobald die Technik sitzt.${focusClause(focus)}`;
+  return `Du startest${span ? ` mit ${span} je Muskelgruppe pro Woche` : ""} mitten in der guten Spanne, Arnold steigert das Gewicht, sobald du das obere Ende der Wiederholungen schaffst.${focusClause(focus)}`;
 }
 
 /**
@@ -78,10 +97,11 @@ export function planWhyOf(
   template: WeekTemplate,
   sessionMinutes: number | null,
   sets: Partial<Record<VolumeGroup, number>> | null = null,
+  focus: readonly string[] = [],
 ): [string, string] | null {
   if (template.status !== "ok") return null;
   return [
     buildSentence(template, sessionMinutes),
-    growSentence(template, sets),
+    growSentence(template, sets, focus),
   ];
 }

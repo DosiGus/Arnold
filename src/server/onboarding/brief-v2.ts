@@ -244,7 +244,14 @@ function briefWeek(
       exercises: [...list.entries()].sort(([a], [b]) => (a < b ? -1 : 1)),
     }));
 
-  const why = planned ? planWhyOf(template, profile.session_minutes) : null;
+  const why = planned
+    ? planWhyOf(
+        template,
+        profile.session_minutes,
+        null,
+        profile.focus_muscle_groups,
+      )
+    : null;
   return {
     priority: template.priority,
     ...(why ? { why_de: why } : {}),

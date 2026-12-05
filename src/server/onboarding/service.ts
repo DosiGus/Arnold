@@ -1201,6 +1201,7 @@ export class OnboardingService {
       scaffold.template,
       scaffold.profile.session_minutes,
       Object.fromEntries(weekly_sets.map((r) => [r.muscle_group, r.sets])),
+      scaffold.profile.focus_muscle_groups,
     );
     return {
       version: PLAN_INSIGHTS_VERSION,

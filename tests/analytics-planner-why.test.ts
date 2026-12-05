@@ -43,6 +43,17 @@ describe("the plan in two sentences (Kevin, 05.12.2026)", () => {
     expect(why[1]).toMatch(/^Als Neuer startest du/);
   });
 
+  test("the focus is named in the second sentence", () => {
+    const t = planTemplate(
+      p0({ strength_level: "advanced", days_per_week: 3 }),
+      "onboarding",
+      CATALOG,
+    );
+    const why = planWhyOf(t, 60, null, ["back", "shoulders"])!;
+    expect(why[1]).toContain("Schwerpunkt Rücken und Schultern");
+    expect(planWhyOf(t, 60)![1]).not.toContain("Schwerpunkt");
+  });
+
   test("no sentences without a planned week", () => {
     const t = planTemplate(p0({ strength_level: null }), "onboarding", CATALOG);
     expect(t.status).toBe("needs_input");
