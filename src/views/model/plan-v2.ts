@@ -1,0 +1,277 @@
+/**
+ * What a plan from the new planning way (route v2) shows beyond the old card:
+ * leg load and minutes per day, hold time in seconds, superset brackets
+ * (A1/A2), own cardio units, findings with their rule text and the exceptions
+ * the user asked for (W7-02). Mapping only: days, leg load and minutes come
+ * from the server (scaffold, insights, check); nothing is decided here.
+ * Without these fields (route v1) `planExtrasOf` returns null and the card
+ * looks as it always did.
+ */
+import type { PlanInsights } from "../../shared/onboarding-contract.js";
+import type {
+  TrainingPlanCardioSession,
+  TrainingPlanVersion,
+  PlanValidationResult,
+} from "../../shared/plan-contract.js";
+
+export type LegLevel = "none" | "light" | "heavy";
+export type WeekKind = "strength" | "run" | "mobility" | "cardio";
+
+const DAY_NAMES = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"] as const;
+
+export const LEG_TEXT: Record<LegLevel, string> = {
+  none: "Keine Beinlast",
+  light: "Leichte Beinlast",
+  heavy: "Schwere Beinlast",
+};
+
+export const INTENSITY_TEXT: Record<
+  TrainingPlanCardioSession["intensity"],
+  string
+> = { easy: "locker", moderate: "mittel", hard: "hart" };
+
+export const MODALITY_TEXT: Record<
+  TrainingPlanCardioSession["modality"],
+  string
+> = {
+  bike: "Rad",
+  cross_trainer: "Crosstrainer",
+  rowing: "Rudern",
+  walking: "Gehen",
+  other: "Anderes",
+};
+
+export type DayLoad = {
+  weekday: number;
+  name: string;
+  leg: LegLevel;
+  minutes: number | null;
+  kinds: WeekKind[];
+};
+
+export type CardioUnit = {
+  sessionId: string;
+  name: string;
+  weekday: number | null;
+  minutes: number;
+  intensity: TrainingPlanCardioSession["intensity"];
+  modality: TrainingPlanCardioSession["modality"];
+};
+
+export type ItemExtra = { hold: string | null; superset: string | null };
+
+export type FindingRow = {
+  key: string;
+  /** "Muss geändert werden", "Ausnahme möglich" or "Hinweis". */
+  label: string;
+  tone: "danger" | "warning" | "info";
+  message: string;
+  hint: string | null;
+};
+
+export type WishRow = {
+  key: string;
+  wording: string;
+  drawback: string;
+  /** The rule's text when the check still names it. */
+  rule: string | null;
+};
+
+export type PlanExtras = {
+  /** Seven days, Monday first; null when the server gave no leg load. */
+  days: DayLoad[] | null;
+  cardio: CardioUnit[];
+  /** By plan_item_id; only items with a hold time or a superset. */
+  items: Map<string, ItemExtra>;
+  findings: FindingRow[];
+  wishes: WishRow[];
+};
+
+/** "3 × 45 s": a hold exercise is counted in seconds, never in repetitions. */
+export const holdSchemeOf = (sets: number | null, seconds: number) =>
+  `${sets ?? "?"} × ${seconds} s`;
+
+/**
+ * Superset brackets of one session: groups in the order they first appear
+ * get the letters A, B, …; the members count 1, 2, … in plan order. A group
+ * of one is no superset and gets no label.
+ */
+export function supersetLabelsOf(
+  items: { plan_item_id: string; superset_group?: number | null }[],
+): Map<string, string> {
+  const groups = new Map<number, string[]>();
+  for (const item of items)
+    if (item.superset_group != null)
+      groups.set(item.superset_group, [
+        ...(groups.get(item.superset_group) ?? []),
+        item.plan_item_id,
+      ]);
+  const out = new Map<string, string>();
+  let letter = 0;
+  for (const ids of groups.values()) {
+    if (ids.length < 2) continue;
+    const name = String.fromCharCode(65 + letter++);
+    ids.forEach((id, i) => out.set(id, `${name}${i + 1}`));
+  }
+  return out;
+}
+
+export function cardioUnitsOf(plan: TrainingPlanVersion): CardioUnit[] {
+  return (plan.cardio_sessions ?? [])
+    .filter((c) => c.status === "active")
+    .map((c) => ({
+      sessionId: c.session_id,
+      name: c.session_name,
+      weekday: c.preferred_weekday ?? null,
+      minutes: c.minutes,
+      intensity: c.intensity,
+      modality: c.modality,
+    }));
+}
+
+/** "Rad · locker · 30 Min." */
+export const cardioLine = (c: CardioUnit) =>
+  `${MODALITY_TEXT[c.modality]} · ${INTENSITY_TEXT[c.intensity]} · ${c.minutes} Min.`;
+
+const scopeKey = (scope: object) =>
+  JSON.stringify(
+    Object.entries(scope)
+      .filter(([, v]) => v !== undefined)
+      .sort(([a], [b]) => a.localeCompare(b)),
+  );
+
+type Finding = NonNullable<PlanValidationResult["findings"]>[number];
+
+const FINDING_LABEL = {
+  hard: { label: "Muss geändert werden", tone: "danger" },
+  overridable: { label: "Ausnahme möglich", tone: "warning" },
+  hint: { label: "Hinweis", tone: "info" },
+} as const;
+
+/**
+ * Findings the user still has to look at, and the exceptions on record
+ * (I-11): "Auf deinen Wunsch" appears only for a stored exception; a finding
+ * the check calls overridden without one stays an ordinary finding.
+ */
+export function findingsAndWishes(
+  findings: Finding[],
+  overrides: NonNullable<TrainingPlanVersion["overrides"]>,
+): { findings: FindingRow[]; wishes: WishRow[] } {
+  const stored = new Map(
+    overrides.map((o) => [`${o.code}|${scopeKey(o.scope)}`, o]),
+  );
+  const matched = new Set<string>();
+  const rows: FindingRow[] = [];
+  const ruleOf = new Map<string, string>();
+  findings.forEach((f, i) => {
+    const key = `${f.code}|${scopeKey(f.scope)}`;
+    const wished =
+      (f.status === "overridden" || f.status === "overridden_pending") &&
+      stored.has(key);
+    if (wished) {
+      matched.add(key);
+      ruleOf.set(key, f.message_de);
+      return;
+    }
+    const cls = FINDING_LABEL[f.class];
+    rows.push({
+      key: `${key}#${i}`,
+      label: cls.label,
+      tone: cls.tone,
+      message: f.message_de,
+      hint: f.fix_hint_de,
+    });
+  });
+  const wishes = overrides.map((o, i) => {
+    const key = `${o.code}|${scopeKey(o.scope)}`;
+    return {
+      key: `${key}#${i}`,
+      wording: o.user_wording,
+      drawback: o.drawback_de,
+      rule: ruleOf.get(key) ?? null,
+    };
+  });
+  return { findings: rows, wishes };
+}
+
+/** The seven days with leg load, minutes and kinds (own cardio included). */
+export function dayLoadsOf(
+  insights: PlanInsights | null,
+  cardio: CardioUnit[],
+): DayLoad[] | null {
+  if (!insights || !insights.week.some((d) => d.leg_load !== undefined))
+    return null;
+  return insights.week.map((d) => ({
+    weekday: d.weekday,
+    name: DAY_NAMES[d.weekday - 1] ?? String(d.weekday),
+    leg: d.leg_load ?? "none",
+    minutes: d.minutes ?? null,
+    kinds: [
+      ...d.kinds,
+      ...cardio
+        .filter((c) => c.weekday === d.weekday)
+        .map(() => "cardio" as const),
+    ],
+  }));
+}
+
+/** Null when the plan carries nothing of route v2. */
+export function planExtrasOf(
+  plan: TrainingPlanVersion | null,
+  insights: PlanInsights | null,
+  validation: PlanValidationResult | null = null,
+): PlanExtras | null {
+  if (!plan) return null;
+  const items = new Map<string, ItemExtra>();
+  for (const session of plan.sessions) {
+    const active = session.exercises.filter((e) => e.status === "active");
+    const labels = supersetLabelsOf(active);
+    for (const e of active) {
+      const hold =
+        e.target_seconds != null
+          ? holdSchemeOf(e.target_sets, e.target_seconds)
+          : null;
+      const superset = labels.get(e.plan_item_id) ?? null;
+      if (hold || superset) items.set(e.plan_item_id, { hold, superset });
+    }
+  }
+  const cardio = cardioUnitsOf(plan);
+  const days = dayLoadsOf(insights, cardio);
+  const { findings, wishes } = findingsAndWishes(
+    validation?.findings ?? [],
+    plan.overrides ?? [],
+  );
+  if (
+    !days &&
+    !cardio.length &&
+    !items.size &&
+    !findings.length &&
+    !wishes.length
+  )
+    return null;
+  return { days, cardio, items, findings, wishes };
+}
+
+/** The week strip's kinds per day, own cardio added as a fourth kind. */
+export function stripKindsOf(
+  week: WeekKind[][],
+  cardio: CardioUnit[],
+): WeekKind[][] {
+  return week.map((kinds, i) => [
+    ...kinds,
+    ...cardio.filter((c) => c.weekday === i + 1).map(() => "cardio" as const),
+  ]);
+}
+
+const RULE_TEXT_START = /^PLAN_RULE_VIOLATION: ([a-z_0-9]+): (.*)$/;
+
+/** The rule a refused activation names, from the write error's details. */
+export function ruleFromDetails(
+  details: readonly string[],
+): { code: string; text: string } | null {
+  for (const d of details) {
+    const m = RULE_TEXT_START.exec(d);
+    if (m) return { code: m[1]!, text: m[2]! };
+  }
+  return null;
+}

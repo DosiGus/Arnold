@@ -99,7 +99,14 @@ import {
   HEALTH_NOTICE_ADULT_DE,
   HEALTH_NOTICE_TEXT_DE,
 } from "../../shared/health-notice.js";
-import { morningTextOf, ProposalWeek, WeekGrid } from "./proposal-week.js";
+import {
+  morningTextOf,
+  PlanV2Details,
+  PlanV2Week,
+  ProposalWeek,
+  WeekGrid,
+} from "./proposal-week.js";
+import { planExtrasOf, type PlanExtras } from "../model/plan-v2.js";
 import { Wheel, WheelGroup, WheelUnit } from "./wheel.js";
 import { Choice, MultiChoice, MultiSegmented, Section } from "./parts.js";
 import { ExerciseQuestion } from "./exercise-picker.js";
@@ -1783,6 +1790,7 @@ export function PlanOverview({
   goals,
   editing,
   week,
+  extras,
 }: {
   plan: Plan;
   profile?: Profile;
@@ -1796,6 +1804,8 @@ export function PlanOverview({
   };
   /** Replaces the example week (the proposal lets the days be chosen). */
   week?: React.ReactNode;
+  /** Route v2: leg load, hold time, supersets, cardio, findings (W7-02). */
+  extras?: PlanExtras | null;
 }) {
   const [openId, setOpenId] = useState<string | null>(null);
   const [panel, setPanel] = useState<OpenPanel>(null);
@@ -1821,7 +1831,13 @@ export function PlanOverview({
       </div>
 
       <VolumeChart plan={plan} />
-      {week ?? <SampleWeek plan={plan} />}
+      {week ??
+        (extras?.days ? (
+          <PlanV2Week plan={plan} extras={extras} />
+        ) : (
+          <SampleWeek plan={plan} />
+        ))}
+      {extras && <PlanV2Details extras={extras} editor={editing?.editor} />}
 
       <PlanExplanationRow plan={plan} profile={profile} onAsk={onAsk} />
 
@@ -1919,18 +1935,27 @@ export function PlanOverview({
                                 {goalOf(e.exerciseId)}
                               </span>
                             )}
-                            <span>
+                            <span className="flex flex-wrap items-center gap-1.5">
+                              {extras?.items.get(e.id)?.superset && (
+                                <Badge color="info" variant="soft" size="sm">
+                                  Supersatz {extras.items.get(e.id)!.superset}
+                                </Badge>
+                              )}
                               <Badge
                                 color="secondary"
                                 variant="outline"
                                 size="sm"
                               >
-                                {e.detail ?? `${e.sets ?? "?"} × ${e.reps}`}
+                                {extras?.items.get(e.id)?.hold ??
+                                  e.detail ??
+                                  `${e.sets ?? "?"} × ${e.reps}`}
                               </Badge>
                             </span>
                           </span>
                           <span className="shrink-0 text-right tabular-nums">
-                            {e.detail ? null : e.kg === null ? (
+                            {e.detail ||
+                            extras?.items.get(e.id)?.hold ? null : e.kg ===
+                              null ? (
                               <span className="text-sm text-secondary">
                                 Gewicht offen
                               </span>
@@ -2043,6 +2068,11 @@ export function PlanStep({
           onAsk={onAsk}
           goals={goalLines}
           editing={{ sessions, editor }}
+          extras={planExtrasOf(
+            state.plan,
+            state.plan_insights,
+            state.plan_validation,
+          )}
           week={
             state.plan && weekUnitsOf(state.plan).length ? (
               <ProposalWeek state={state} plan={plan} editor={editor} />
