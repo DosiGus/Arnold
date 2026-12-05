@@ -286,6 +286,8 @@ export const PlannerProfileSchema = z.object({
       race_distance_km: z.number().nullable(),
       runs_per_week: z.number().nullable(),
       long_run_weekday: IsoWeekdaySchema.nullable(),
+      /** The user's running weekdays (05.12.2026); absent or null = free. */
+      run_weekdays: z.array(IsoWeekdaySchema).max(7).nullable().optional(),
       base_minutes_per_week: z.number().nullable(),
       longest_run_4w_min: z.number().nullable(),
       long_run_minutes_max: z.number().nullable(),

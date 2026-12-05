@@ -789,6 +789,8 @@ export const OnboardingRunSchema = z.strictObject({
   background: RunBackgroundSchema.optional(),
   /** What the user wants from running (card, several allowed). */
   aims: z.array(RunAimSchema).max(RUN_AIMS.length).optional(),
+  /** The weekdays the user picked for running (05.12.2026); the planner puts the runs there. */
+  weekdays: z.array(WeekdaySchema).max(7).optional(),
 });
 export type OnboardingRun = z.infer<typeof OnboardingRunSchema>;
 

@@ -188,6 +188,7 @@ function runOf(raw: PlannerProfileRaw): PlannerProfile["run"] {
     race_distance_km:
       race_date !== null && goal !== "fitness" ? RACE_KM[goal] : null,
     runs_per_week: stored?.runs_per_week ?? setup?.runs_per_week ?? null,
+    run_weekdays: setup?.weekdays?.length ? isoDays(setup.weekdays) : null,
     long_run_weekday:
       isoNumbers(
         stored?.long_run_weekday != null ? [stored.long_run_weekday] : [],

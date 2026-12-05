@@ -10,6 +10,7 @@
  * `isolation_group` (4.2). A preferred exercise that fits is always listed
  * (R-F31-01). Pure: no clock, no randomness, no I/O.
  */
+import { FEATURED_EXERCISES } from "../../shared/exercise-starter-catalog.js";
 import { LEG_MUSCLES } from "./constants.js";
 import { traitsOf } from "./exercise-traits.js";
 import type {
@@ -24,6 +25,11 @@ import type {
   SessionSlot,
   StrengthRunnerSlotType,
 } from "./types.js";
+
+/** The proven standard exercises of the catalog (`featured`). */
+const STAPLES: ReadonlySet<string> = new Set(
+  FEATURED_EXERCISES.map((e) => e.exercise_id),
+);
 
 /** Most candidates per slot (4.8 BriefWeek). */
 export const CANDIDATES_MAX = 8;
@@ -338,6 +344,17 @@ export function rankedCandidates(
         slot.role !== "accessory" && !traits.compound ? 1 : 0,
         bodyweightLift ? 1 : 0,
         light ? DAMAGE_RANK[traits.leg_damage] : 0,
+        // Kevin 05.12.2026: before the alphabet decides, where equipment
+        // exists no pure bodyweight lift ahead of loaded ones on main and
+        // secondary places, then the proven standard exercises (`level` is
+        // "from which level on", so it never demotes a staple).
+        slot.role !== "accessory" &&
+        exercise.needs.length === 0 &&
+        profile.environment !== "home" &&
+        profile.environment !== "outdoor"
+          ? 1
+          : 0,
+        STAPLES.has(exercise.exercise_id) ? 0 : 1,
       ],
     });
   }

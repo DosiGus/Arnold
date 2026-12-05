@@ -77,6 +77,35 @@ const TRAINING_KINDS = new Set<WeekTemplate["days"][number]["kind"]>([
 /** Candidates shown for an optional place (sets 0): it is an extra. */
 const OPTIONAL_CANDIDATES = 3;
 
+/** How many of a place's best candidates may lead it (variety). */
+const VARIETY_TOP = 4;
+
+/**
+ * Moves one of the first `VARIETY_TOP` candidates to the front: the one the
+ * seed points at, else the next that leads no other place of the week yet.
+ * The others keep their order. Changes `candidates` and `leads`.
+ */
+export function varied(
+  candidates: Candidate[],
+  seed: number,
+  leads: Set<string>,
+): void {
+  const top = Math.min(VARIETY_TOP, candidates.length);
+  if (top === 0) return;
+  const start = Math.abs(Math.trunc(seed)) % top;
+  let pick = start;
+  for (let k = 0; k < top; k += 1) {
+    const i = (start + k) % top;
+    if (!leads.has(candidates[i]!.exercise_id)) {
+      pick = i;
+      break;
+    }
+  }
+  const [lead] = candidates.splice(pick, 1);
+  candidates.unshift(lead!);
+  leads.add(lead!.exercise_id);
+}
+
 /** Days of the week that carry training: the calendar days of "X Tage". */
 export const trainingDaysOf = (week: Pick<BriefWeek, "days">) =>
   week.days.filter((d) => TRAINING_KINDS.has(d.kind));
@@ -105,6 +134,7 @@ function briefWeek(
   profile: Extract<PlannerProfileResult, { ok: true }>["profile"],
   catalog: readonly PlannerExercise[],
   hash: string,
+  seed: number,
 ): BriefWeek {
   const weekSlots = new Map<
     string,
@@ -123,6 +153,11 @@ function briefWeek(
   // A conflict (G-6) has no week yet: nothing to pick before the answer.
   const planned = standard !== null;
   const used: StrengthRunnerSlotType[] = [];
+  // Kevin 05.12.2026: variety. Each brief leads every place with one of its
+  // best few candidates, turned by the seed, and avoids leading two places
+  // of the week with the same exercise.
+  const leads = new Set<string>();
+  let place = 0;
   const sessions: BriefSession[] = (planned ? template.sessions : []).map(
     (session) => {
       const slots: BriefSession["slots"] = [];
@@ -141,6 +176,8 @@ function briefWeek(
           // An optional place (no sets in the week) shows its first three.
           .slice(0, sets === 0 ? OPTIONAL_CANDIDATES : undefined)
           .map((c) => ({ ...c, why: c.why.filter((w) => w !== own) }));
+        varied(candidates, seed + place * 7919, leads);
+        place += 1;
         slots.push({
           slot_id: slot.slot_id,
           required: slot.required,
@@ -229,7 +266,7 @@ function constraintsOf(
   if (strength)
     lines.push(
       "Einheiten und Wochentage in week_plan.sessions sind fest. Sätze und Wiederholungen je Platz sind Arnolds Vorschlag: Innerhalb von sets_range und nahe an reps darfst du sie im pick anpassen (target_sets, rep_min, rep_max), wenn das zum Ziel und Stand des Nutzers besser passt. Plätze mit sets null sind freiwillige Zusatzübungen: mit target_sets aus sets_range hinzunehmen, wenn die Zeit reicht.",
-      "Je Platz genau eine exercise_id aus seinen candidates wählen. Eine andere Übung nur auf Wunsch des Nutzers und nur mit demselben Bewegungsmuster (pattern) und derselben Messart (Wiederholungen oder Sekunden) wie der Platz; sonst lehnt Arnold den Vorschlag ab. Keine Übung doppelt in einer Einheit.",
+      "Je Platz genau eine exercise_id aus seinen candidates wählen; der erste ist Arnolds Vorschlag für diesen Plan, wechsle bewusst ab, wenn der Nutzer Abwechslung möchte. Eine andere Übung nur auf Wunsch des Nutzers und nur mit demselben Bewegungsmuster (pattern) und derselben Messart (Wiederholungen oder Sekunden) wie der Platz; sonst lehnt Arnold den Vorschlag ab. Keine Übung doppelt in einer Einheit.",
       "Zeitgrenze jeder Krafteinheit ist availability.session_minutes und gilt nur für den Kraftblock (Aufwärmen, Sätze, Pausen, Wechsel); Mobility nach Kraft, Cardio-Ausklang und ein angehängter Lauf kommen freiwillig obendrauf und zählen nie gegen die Zeitgrenze. planned_min je Einheit ist die Gesamtzeit samt dieser Extras, mit dem ersten Kandidaten jedes Platzes gerechnet. Übungen mit langer Satzdauer (Halteübungen, einseitige Übungen) oder mehr Sätze an mehreren Plätzen derselben Einheit überschreiten die Zeitgrenze zusammen leicht; dann den ersten Kandidaten nehmen oder dem Nutzer die längere Einheit nennen.",
       "Hart prüft Arnold nur die Leitplanken: kein schweres Beintraining am Tag vor, nach oder am Tag eines harten oder langen Laufs, ein Ruhetag pro Woche, Tage und Zeit wie angegeben. Alles andere meldet Arnold als Hinweis.",
     );
@@ -335,6 +372,8 @@ export function buildBriefV2(input: BriefV2Input): OnboardingBrief {
     built.status === "ok"
       ? built.scaffold.inputs_hash
       : inputsHash(input.planner.profile),
+    // A new brief, a new turn of the leads (variety per proposal).
+    Math.floor(input.now.getTime() / 1000),
   );
 
   const offered = new Set(

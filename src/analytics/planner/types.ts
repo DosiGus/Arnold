@@ -252,6 +252,8 @@ export interface PlannerProfile {
     race_distance_km: number | null;
     runs_per_week: number | null;
     long_run_weekday: IsoWeekday | null;
+    /** Laufwochentage des Nutzers (05.12.2026); fehlt oder null = frei. */
+    run_weekdays?: IsoWeekday[] | null;
     base_minutes_per_week: number | null;
     longest_run_4w_min: number | null;
     /** D-081, F101: Obergrenze langer Lauf; null = max(session_minutes, 90). */

@@ -137,9 +137,9 @@ export type CardProfile = Profile & {
   /** Fixed training weekdays; the count follows them (service keeps both). */
   trainingDays?: Weekday[];
   /**
-   * The weekdays picked for running. Card-only: the service stores the count
-   * and the placement derived from them (`runDaysChange`), so after a reload
-   * only those are known.
+   * The weekdays picked for running, stored as `training.run.weekdays`
+   * (05.12.2026) with the count and placement derived from them
+   * (`runDaysChange`); the planner puts the runs on these days.
    */
   runDays?: Weekday[];
   /**
@@ -230,6 +230,7 @@ export function cardProfileOf(p: OnboardingProfile): CardProfile {
     ...(t.run?.runs_per_week !== undefined
       ? { runsPerWeek: t.run.runs_per_week }
       : {}),
+    ...(t.run?.weekdays?.length ? { runDays: [...t.run.weekdays] } : {}),
     ...(t.run_placement ? { runPlacement: t.run_placement } : {}),
     ...(t.mobility_focus?.length ? { mobilityFocus: t.mobility_focus } : {}),
     ...(t.mobility_placement ? { placement: t.mobility_placement } : {}),
@@ -331,6 +332,7 @@ export const buildsOnStored = (change: Partial<Profile>) =>
     "runGoals",
     "runStand",
     "runsPerWeek",
+    "runDays",
     "longRunMax",
     "longRunFirm",
     "runRef",
@@ -420,6 +422,7 @@ export function patchOf(
     has(change, "runGoals") ||
     has(change, "runStand") ||
     change.runsPerWeek !== undefined ||
+    change.runDays !== undefined ||
     change.longRunMax !== undefined ||
     change.longRunFirm !== undefined
   ) {
@@ -429,6 +432,7 @@ export function patchOf(
       run.background = (change.runStand as RunBackground | undefined) ?? {};
     if (change.runsPerWeek !== undefined)
       run.runs_per_week = change.runsPerWeek;
+    if (change.runDays?.length) run.weekdays = [...change.runDays];
     if (change.longRunMax !== undefined)
       run.long_run_minutes_max = change.longRunMax;
     if (change.longRunFirm !== undefined)

@@ -38,6 +38,8 @@ import {
   MAX_HARD_UNITS_WEEK,
   MIN_AGE_YEARS,
   PENALTY_LONG_RUN_WEEKDAY_MISSED,
+  PENALTY_RUN_WEEKDAY_MISSED,
+  PENALTY_RUNS_BACK_TO_BACK,
   PENALTY_SAME_SESSION_BACK_TO_BACK,
   LEG_DAY_CAP_LIGHT,
   LEG_MUSCLES,
@@ -495,6 +497,8 @@ interface SearchContext {
   spread: ReadonlySet<IsoWeekday>;
   gymDays: ReadonlySet<IsoWeekday> | null;
   longWeekday: IsoWeekday | null;
+  /** The user's running weekdays (05.12.2026); null = free. */
+  runWeekdays: ReadonlySet<IsoWeekday> | null;
   /** W2-09f (l): a beginner (strength or run), for the chain hint of U-a-17. */
   beginner: boolean;
 }
@@ -601,10 +605,21 @@ function search(blocks: Block[], ctx: SearchContext): Placement | null {
   );
   const own: number[][] = blocks.map((b) =>
     WEEK.map((day) => {
-      if (!b.runs.some((r) => r.long)) return 0;
+      // Kevin 05.12.2026: runs go on the user's running weekdays.
+      const runDay =
+        b.type === "run" &&
+        ctx.runWeekdays !== null &&
+        !ctx.runWeekdays.has(day)
+          ? PENALTY_RUN_WEEKDAY_MISSED
+          : 0;
+      if (!b.runs.some((r) => r.long)) return runDay;
       if (ctx.longWeekday !== null)
-        return day === ctx.longWeekday ? 0 : PENALTY_LONG_RUN_WEEKDAY_MISSED;
-      // R-F11-02: Saturday, then Sunday.
+        return (
+          runDay +
+          (day === ctx.longWeekday ? 0 : PENALTY_LONG_RUN_WEEKDAY_MISSED)
+        );
+      // The user's running days decide; else R-F11-02: Saturday, then Sunday.
+      if (ctx.runWeekdays !== null) return runDay;
       return day === SATURDAY || day === SUNDAY
         ? 0
         : PENALTY_LONG_RUN_WEEKDAY_MISSED;
@@ -639,7 +654,12 @@ function search(blocks: Block[], ctx: SearchContext): Placement | null {
     const order = sortedDays.map((d) => byDay.get(d)!);
     // OR-67 W2-09f (l), OR-72 Nr. 1: the chain of days as a soft cost.
     const chainCost = chainCostOf(days, ctx.beginner);
-    const total = penalty + chainCost;
+    // Kevin 05.12.2026: runs on consecutive days only when nothing else fits.
+    const runDays = new Set(days.filter((_, i) => blocks[i]!.type === "run"));
+    const backToBack = [...runDays].filter((d) =>
+      runDays.has(((d % 7) + 1) as IsoWeekday),
+    ).length;
+    const total = penalty + chainCost + backToBack * PENALTY_RUNS_BACK_TO_BACK;
     const key = [
       total,
       patternMiss,
@@ -1485,6 +1505,10 @@ export function planTemplate(
     spread: spreadDays,
     gymDays,
     longWeekday,
+    runWeekdays:
+      run?.run_weekdays && run.run_weekdays.length > 0
+        ? new Set(run.run_weekdays)
+        : null,
     beginner: beginnerAny,
   };
 

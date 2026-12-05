@@ -152,6 +152,12 @@ export const PENALTY_PLYO_BEFORE_HARD = 10;
 /** points. Source: F11. */
 export const PENALTY_LONG_RUN_WEEKDAY_MISSED = 10;
 
+/** points per run off the user's running weekdays (05.12.2026): above every soft cost, below the guard rails (forbidden pairs). Source: Kevin. */
+export const PENALTY_RUN_WEEKDAY_MISSED = 200;
+
+/** points per pair of runs on consecutive days (05.12.2026). Source: Kevin. */
+export const PENALTY_RUNS_BACK_TO_BACK = 15;
+
 /** share. Source: F102, G-19. */
 export const FIRST_WEEK_COUNTS_SHARE = 0.5;
 
