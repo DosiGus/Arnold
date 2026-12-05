@@ -224,6 +224,7 @@ export function adjustmentView(
             dropped: [...result.dropped],
             steps: result.steps.map((s) => s.step),
             fits: result.fits,
+            ...(result.offer ? { offer: result.offer } : {}),
           })),
         }
       : {}),

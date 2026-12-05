@@ -77,7 +77,7 @@ function frontmatter(text: string): Record<string, string> {
 
 /** Verbs Arnold's tools start with; a backticked name with one looks like a tool. */
 const TOOL_VERBS =
-  /^(get|show|create|update|submit|confirm|revise|validate|compare|activate|archive|log|void|start|complete|cancel|list|clone|request|finish|delete|replace|add|remove|rename|reorder|duplicate|plan|schedule|rate)_[a-z_]+$/;
+  /^(get|show|create|update|submit|confirm|revise|validate|compare|activate|archive|log|void|start|complete|cancel|list|clone|request|finish|delete|replace|add|remove|rename|reorder|duplicate|plan|schedule|rate|decline)_[a-z_]+$/;
 
 const PLAN_EDITS = new Set(
   PlanEditSchema.options.map((option) => option.shape.type.value as string),

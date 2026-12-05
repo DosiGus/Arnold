@@ -37,6 +37,7 @@ import {
   mountWatchApi,
 } from "../src/server/watch/router.js";
 import { healthRoutes } from "../src/server/watch/health.js";
+import { readReadinessData } from "../src/server/workout/readiness-advice.js";
 import { StoredDataSchema } from "../src/shared/account-contract.js";
 import {
   ListGarminWatchesSchema,
@@ -603,5 +604,84 @@ describe("failed watch token checks per address (M037)", () => {
     expect((await watch("GET", "/device", wrong, undefined, url)).status).toBe(
       401,
     );
+  });
+});
+
+describe("switch for training offers (W6-04c)", () => {
+  const range = ["2026-12-01", "2026-12-05"] as const;
+  const insertDay = (userId: string) =>
+    asOwner((c) =>
+      c.query(
+        `insert into arnold.health_daily (user_id, local_date, source, resting_hr_bpm, hrv_status, hrv_last_night_ms, sleep_seconds)
+         values ($1, '2026-12-03', 'garmin_personal', 52, 'low', 31, 14400)`,
+        [userId],
+      ),
+    );
+  const setHints = (a: Athlete, readiness_hints?: boolean) =>
+    a.tool("set_garmin_health_consent", {
+      granted: true,
+      text_version: HEALTH_CONSENT_TEXT_VERSION,
+      ...(readiness_hints === undefined ? {} : { readiness_hints }),
+    });
+
+  it("stores readiness_hints, reports it and reads daily values only with it on", async () => {
+    const alice = await athlete("alice");
+    const read = () => readReadinessData(db, alice.userId, ...range);
+    // No consent: nothing.
+    expect(await read()).toEqual({ enabled: false, days: [] });
+
+    // Consent without the switch: still nothing, and the switch is off.
+    const plain = SetGarminHealthConsentResponseSchema.parse(
+      (await setHints(alice)).structuredContent,
+    );
+    expect(plain.readiness_hints).toBeUndefined();
+    await insertDay(alice.userId);
+    expect(await read()).toEqual({ enabled: false, days: [] });
+
+    // Switch on: the daily values appear, tier A only.
+    const on = SetGarminHealthConsentResponseSchema.parse(
+      (await setHints(alice, true)).structuredContent,
+    );
+    expect(on.readiness_hints).toBe(true);
+    const status = ListGarminWatchesSchema.parse(
+      (await alice.tool("list_garmin_watches")).structuredContent,
+    );
+    expect(status.health_consent.readiness_hints).toBe(true);
+    expect(await read()).toEqual({
+      enabled: true,
+      days: [
+        {
+          local_date: "2026-12-03",
+          hrv_status: "low",
+          hrv_last_night_ms: 31,
+          resting_hr_bpm: 52,
+          sleep_seconds: 14400,
+        },
+      ],
+    });
+
+    // An outdated text version of the consent: nothing.
+    await asOwner((c) =>
+      c.query(
+        "update arnold.health_consents set text_version = 'alt' where user_id = $1",
+        [alice.userId],
+      ),
+    );
+    expect(await read()).toEqual({ enabled: false, days: [] });
+
+    // A revocation switches it off and deletes the values.
+    await setHints(alice, true);
+    expect((await read()).enabled).toBe(true);
+    await consent(alice, false);
+    expect(await read()).toEqual({ enabled: false, days: [] });
+  });
+
+  it("refuses the switch on a revocation", async () => {
+    const alice = await athlete("alice");
+    const result = await alice.tool("set_garmin_health_consent", {
+      granted: false,
+      readiness_hints: true,
+    });
+    expect(result.isError).toBe(true);
   });
 });

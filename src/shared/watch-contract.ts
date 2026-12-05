@@ -400,6 +400,8 @@ export const GarminHealthConsentStatusSchema = z.strictObject({
   text_version: z.string().min(1).max(40).nullable(),
   /** The text a new consent must refer to (set_garmin_health_consent). */
   current_text_version: z.string().min(1).max(40),
+  /** Switch for training offers from the daily values (W6-04b); null/absent: off or unknown. */
+  readiness_hints: z.boolean().nullable().optional(),
 });
 export const ListGarminWatchesSchema = z.strictObject({
   /** "Arnold · xxxx", the same short label the watch shows (07 D-26). */
@@ -426,10 +428,19 @@ export const SetGarminHealthConsentInputSchema = z.strictObject({
     .describe(
       "Version des Einwilligungstexts, den der Nutzer gesehen hat; zum Erteilen Pflicht und muss die aktuelle sein, beim Widerruf ohne Bedeutung.",
     ),
+  readiness_hints: z
+    .boolean()
+    .nullable()
+    .optional()
+    .describe(
+      "Nur beim Erteilen: true schaltet Trainingsangebote aus den Tageswerten ein (Angebot, nie eine Änderung); ohne Angabe oder false bleibt es aus.",
+    ),
 });
 export const SetGarminHealthConsentResponseSchema = z.strictObject({
   granted: z.boolean(),
   text_version: z.string().min(1).max(40),
+  /** The switch as stored: true only with a grant that turned it on. */
+  readiness_hints: z.boolean().nullable().optional(),
   /** Health records deleted by a revocation; 0 when granting. */
   deleted_health_records: z.number().int().nonnegative(),
 });

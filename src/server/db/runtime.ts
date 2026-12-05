@@ -54,6 +54,7 @@ import type { PostgresIdentityRepository } from "./identity.js";
 import { PostgresOnboardingRepository } from "./onboarding.js";
 import { PostgresArnoldStore } from "./store.js";
 import { selectDailyHealth, type DailyHealthSync } from "../health/sync.js";
+import { readReadinessData } from "../workout/readiness-advice.js";
 import { watchDelivery } from "../watch/delivery.js";
 
 export interface DatabaseRuntimeOptions {
@@ -329,6 +330,10 @@ export class DatabaseUserRuntime {
       watchDelivery: (dataset) => watchDelivery(db, userId, dataset, planner),
       scoreHealth: (referenceDate, now) =>
         readScoreHealth(db, userId, referenceDate, now),
+      // W6-04b: values for watch offers; consent, current text and the
+      // switch are checked inside, in one transaction.
+      readinessData: (from: string, to: string) =>
+        readReadinessData(db, userId, from, to),
       // Without a source of daily values the Health Data screen is not
       // offered at all (`get_health_data` answers not_connected).
       ...(dailyValues

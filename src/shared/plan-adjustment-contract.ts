@@ -202,6 +202,8 @@ export const PlanAdjustmentViewSchema = z.strictObject({
         dropped: z.array(id),
         steps: z.array(z.number().int()),
         fits: z.boolean(),
+        /** Where a session that is too short for strength can go (W6-04b, OR-89); absent without one. */
+        offer: z.enum(["mobility", "easy_run", "postpone"]).optional(),
       }),
     )
     .optional(),

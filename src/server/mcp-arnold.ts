@@ -88,15 +88,12 @@ import {
 } from "../shared/health-contract.js";
 import { runningAdjustment, trainingView } from "./plan/adjustment-rules.js";
 
-/**
- * The receipt key behind the one-time plan offer (`offer-declined:<id>`,
- * W6-04b). A source that stores receipts offers `offerDeclined` (W6-04b
- * adds it); until then none has a "no" to report.
- */
-const PLAN_RULES_OFFER_ID = "plan-rules-offer";
-type OfferSource = ArnoldDataSource & {
-  offerDeclined?(offerId: string): Promise<boolean>;
-};
+import {
+  PLAN_RULES_OFFER_ID,
+  declinedChecker,
+  readinessOfferFor,
+} from "./workout/readiness-advice.js";
+import type { ReadinessOfferView } from "../shared/recap-contract.js";
 
 /** The first fixed dashboard URI; the live one comes from `dashboardResourceUri`. */
 export const ARNOLD_RESOURCE_URI = LEGACY_DASHBOARD_URIS[0];
@@ -463,26 +460,45 @@ export function createArnoldMcpServer(
    * with the planner rules. Read only, nothing is stored (Handbuch 4.10 Nr. 8):
    * the offer stands while the active version has no scaffold, no adjustment
    * runs and the source knows no "no" (`offer-declined:plan-rules-offer`, a
-   * receipt of `decline_training_offer`, W6-04b). A source without receipts has no "no";
-   * one that fails to answer makes no offer. Route v1 returns the view unchanged.
+   * receipt of `decline_training_offer`, W6-04b). The receipts come from the
+   * source (`offerDeclined`) or the store behind the logging service; with
+   * neither there is no "no"; one that fails to answer makes no offer.
+   * W6-04b: `readiness_offer` is today's watch offer, recomputed on every read
+   * (nothing stored). Route v1 returns the view unchanged.
    */
   const withPlanner = async <T extends object>(
     dataset: ArnoldDataset,
     view: T,
     now: Date,
-  ): Promise<T & { planner_route?: "v2"; plan_rules_offer?: true }> => {
+  ): Promise<
+    T & {
+      planner_route?: "v2";
+      plan_rules_offer?: true;
+      readiness_offer?: ReadinessOfferView;
+    }
+  > => {
     if (planner !== "v2") return view;
-    const out: T & { planner_route?: "v2"; plan_rules_offer?: true } = {
+    const out: T & {
+      planner_route?: "v2";
+      plan_rules_offer?: true;
+      readiness_offer?: ReadinessOfferView;
+    } = {
       ...view,
       planner_route: "v2",
     };
+    const readiness = await readinessOfferFor({
+      dataset,
+      source,
+      logging,
+      now,
+    });
+    if (readiness) out.readiness_offer = readiness;
     if (!planHasNoScaffold(dataset) || runningAdjustment(dataset, now))
       return out;
     let declined = false;
     try {
-      declined =
-        (await (source as OfferSource).offerDeclined?.(PLAN_RULES_OFFER_ID)) ??
-        false;
+      const isDeclined = declinedChecker(source, logging);
+      declined = isDeclined ? await isDeclined(PLAN_RULES_OFFER_ID) : false;
     } catch {
       declined = true;
     }
