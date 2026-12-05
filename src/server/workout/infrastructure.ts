@@ -341,6 +341,8 @@ export const AuditEventSchema = z.object({
     "BODY_WEIGHT_VOIDED",
     // The recap after a workout was acknowledged (UX-006). No data changes.
     "RECAP_SEEN",
+    // A "no" to a training offer (W6-04b): the offer id only, never text.
+    "TRAINING_OFFER_DECLINED",
     // Running (RUN-007). Values and status only, never free text or heart rate.
     "RUN_PROFILE_UPDATED",
     "RUN_CREATED",

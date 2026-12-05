@@ -26,7 +26,10 @@ import { recordSetupRunProfile } from "../src/server/onboarding/run-profile";
 import { OnboardingService } from "../src/server/onboarding/service";
 import { planFixtureDataset } from "../src/server/plan/fixture";
 import { HEALTH_NOTICE_TEXT_VERSION } from "../src/shared/health-notice";
-import type { OnboardingProfilePatch } from "../src/shared/onboarding-contract";
+import {
+  OnboardingProfilePatchSchema,
+  type OnboardingProfilePatch,
+} from "../src/shared/onboarding-contract";
 import {
   isProfileComplete,
   isoWeekdayOf,
@@ -676,5 +679,85 @@ describe("the notice store on Postgres (OR-15)", () => {
         HEALTH_NOTICE_TEXT_VERSION,
       ),
     ).toBeUndefined();
+  });
+});
+
+describe("W6-08: temporary protected areas in the setup", () => {
+  const person = (
+    protect_areas_temp: unknown,
+  ): OnboardingProfilePatch["person"] =>
+    ({ protect_areas_temp }) as OnboardingProfilePatch["person"];
+
+  it("planner v1 refuses the new field with VALIDATION_ERROR and stores nothing", async () => {
+    const { start, update } = setup("v1");
+    await start();
+    const saved = await update({
+      path: "arnold_plan",
+      person: person([{ area: "knee", set_local: "2026-12-03" }]),
+      training: { ...STRENGTH },
+    });
+    expect(saved.ok).toBe(false);
+    expect(saved.error?.code).toBe("VALIDATION_ERROR");
+  });
+
+  it("planner v2 stores only area and day, one entry per area, newest day", async () => {
+    const { start, update } = setup("v2");
+    await start();
+    const saved = await update({
+      path: "arnold_plan",
+      person: {
+        health_notice: NOTICE,
+        ...person([
+          { area: "knee", set_local: "2026-12-01" },
+          { area: "knee", set_local: "2026-12-03" },
+          { area: "ankle", set_local: "2026-12-02" },
+        ]),
+      },
+      training: { ...STRENGTH },
+    });
+    expect(saved.ok, saved.error?.message).toBe(true);
+    expect(stored(saved.state).person.protect_areas_temp).toEqual([
+      { area: "ankle", set_local: "2026-12-02" },
+      { area: "knee", set_local: "2026-12-03" },
+    ]);
+  });
+
+  it("an empty list lifts every temporary area (the user lifts it)", async () => {
+    const { start, update } = setup("v2");
+    await start();
+    await update({
+      path: "arnold_plan",
+      person: {
+        health_notice: NOTICE,
+        ...person([{ area: "knee", set_local: "2026-12-03" }]),
+      },
+      training: { ...STRENGTH },
+    });
+    const cleared = await update({ person: person([]) });
+    expect(cleared.ok, cleared.error?.message).toBe(true);
+    expect(stored(cleared.state).person.protect_areas_temp).toBeUndefined();
+  });
+
+  it("no free text can be stored with an entry (schema is strict)", () => {
+    const parsed = OnboardingProfilePatchSchema.safeParse({
+      person: {
+        protect_areas_temp: [
+          { area: "knee", set_local: "2026-12-03", note: "stechender Schmerz" },
+        ],
+      },
+    });
+    expect(parsed.success).toBe(false);
+    expect(
+      OnboardingProfilePatchSchema.safeParse({
+        person: { protect_areas_temp: [{ area: "knee", set_local: "heute" }] },
+      }).success,
+    ).toBe(false);
+    expect(
+      OnboardingProfilePatchSchema.safeParse({
+        person: {
+          protect_areas_temp: [{ area: "knee", set_local: "2026-12-03" }],
+        },
+      }).success,
+    ).toBe(true);
   });
 });

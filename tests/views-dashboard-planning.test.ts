@@ -1,0 +1,186 @@
+/**
+ * What the planner adds to the overview and the recap (W7-03, ARN-WP): the
+ * model only maps fields of the answer, shows nothing without them and
+ * computes nothing. Synthetic data only.
+ */
+import { describe, expect, it } from "vitest";
+import { buildDashboardView } from "../src/server/arnold-presenter";
+import { demoHistoryDataset } from "../src/server/plan/demo-history";
+import type { ArnoldDashboardView } from "../src/shared/arnold-view";
+import type { WeekLoadView } from "../src/shared/recap-contract";
+import { dashboardModel, planningNotes } from "../src/views/model/dashboard";
+import { recapModel } from "../src/views/model/recap";
+
+const base = buildDashboardView(
+  demoHistoryDataset("2026-11-03"),
+  { generatedAt: "2026-11-03T18:00:00Z" },
+  { reference_date: "2026-11-03" },
+);
+const view = (extra: Partial<ArnoldDashboardView>): ArnoldDashboardView => ({
+  ...base,
+  recap: null,
+  ...extra,
+});
+
+const load = (over: Partial<WeekLoadView> = {}): WeekLoadView => ({
+  week_start_local: "2026-11-02",
+  sessions: [],
+  week_load_au: 1580,
+  known_share: 1,
+  reference_load_au: 1200,
+  ratio: 1.3,
+  finding: "week_load_above_reference",
+  low_weeks_in_row: 0,
+  ...over,
+});
+
+describe("overview notes", () => {
+  it("shows nothing new without the fields (old server)", () => {
+    expect(planningNotes(view({}))).toBeNull();
+    expect(dashboardModel(view({})).planning).toBeUndefined();
+  });
+
+  it("week load: figures of the server, only with a finding", () => {
+    const n = planningNotes(view({ week_load: load() }));
+    expect(n?.weekLoad?.text).toContain("1.580 AU");
+    expect(n?.weekLoad?.text).toContain("1.200 AU");
+    expect(
+      planningNotes(view({ week_load: load({ finding: null }) })),
+    ).toBeNull();
+  });
+
+  it("unknown load stays unknown, never 0", () => {
+    const n = planningNotes(
+      view({ week_load: load({ week_load_au: null, known_share: 0.5 }) }),
+    );
+    expect(n?.weekLoad?.text).not.toMatch(/AU|\b0\b/);
+    expect(n?.weekLoad?.footnote).toContain("Nicht für alle");
+  });
+
+  it("rest hint: the server's sentence", () => {
+    const n = planningNotes(
+      view({
+        rest_hint: {
+          exercise_id: "e-1",
+          kind: "short_rests",
+          message_de: "Im Schnitt 60 statt 120 Sekunden.",
+        },
+      }),
+    );
+    expect(n?.restHint?.title).toContain("kürzer");
+    expect(n?.restHint?.text).toBe("Im Schnitt 60 statt 120 Sekunden.");
+  });
+
+  it("watch offer: yes sends the prepared adjustment, no the offer id", () => {
+    const offer = {
+      offer_id: "2026-11-03:s-1:lighter",
+      kind: "lighter" as const,
+      groups: ["heart" as const, "sleep" as const],
+      message_de: "Herz und Schlaf sind heute schlechter als sonst.",
+      apply: {
+        tool: "create_plan_adjustment" as const,
+        input: { kind: "today" as const, lighter: true as const },
+      },
+    };
+    const o = planningNotes(view({ readiness_offer: offer }))?.offers[0];
+    expect(o?.offerId).toBe(offer.offer_id);
+    expect(o?.yes?.input).toEqual(offer.apply.input);
+    expect(o?.basis).toBe("Basis: Herzwerte, Schlaf");
+    expect(o?.talk).toBeNull();
+  });
+
+  it("move has no adjustment: it is talked through", () => {
+    const o = planningNotes(
+      view({
+        readiness_offer: {
+          offer_id: "2026-11-03:s-1:move",
+          kind: "move",
+          groups: ["self"],
+          message_de: "Verschieben?",
+          apply: null,
+        },
+      }),
+    )?.offers[0];
+    expect(o?.yes).toBeNull();
+    expect(o?.talk?.sentence).toContain("verschieben");
+  });
+
+  it("one-time old-plan offer uses the offer id plan-rules-offer", () => {
+    const o = planningNotes(view({ plan_rules_offer: true }))?.offers[0];
+    expect(o?.offerId).toBe("plan-rules-offer");
+    expect(planningNotes(view({ plan_rules_offer: false }))).toBeNull();
+  });
+
+  it("today shorter: session and dropped exercises by name", () => {
+    const session = base.active_plan!.sessions[0]!;
+    const ex = base.exercises[0]!;
+    const n = planningNotes(
+      view({
+        shortened: [
+          {
+            session_id: session.session_id,
+            dropped: [ex.exercise_id, "unbekannt"],
+            steps: [1],
+            fits: false,
+          },
+          {
+            session_id: session.session_id,
+            dropped: [],
+            steps: [],
+            fits: true,
+            offer: "easy_run",
+          },
+        ],
+      }),
+    );
+    expect(n?.shortened[1]?.offer?.text).toContain("lockerer Lauf");
+    expect(n?.shortened[1]?.offer?.sentence).toContain("lockeren Lauf");
+    expect(n?.shortened[0]).toEqual({
+      sessionId: session.session_id,
+      name: session.session_name,
+      dropped: [ex.name, "Übung"],
+      fits: false,
+      offer: null,
+    });
+  });
+});
+
+describe("recap notes", () => {
+  const recap = (extra: object) =>
+    recapModel(
+      view({
+        recap: {
+          workout_id: "w-1",
+          date: "2026-11-03",
+          title: "Beine",
+          from_watch: false,
+          exercise_count: 4,
+          working_set_count: 18,
+          records: [],
+          week_goal: null,
+          suggestion: null,
+          next_session_id: null,
+          ...extra,
+        },
+      }),
+    );
+
+  it("one hint only: week load before rest times", () => {
+    const m = recap({
+      week_load: load(),
+      rest_hint: { exercise_id: "e-1", kind: "long_rests", message_de: "x" },
+    });
+    expect(m?.hint?.kind).toBe("week_load");
+    expect(m?.weekLoad).toBe("1.580 AU");
+  });
+
+  it("rest hint when the week is fine; nothing without data", () => {
+    const m = recap({
+      week_load: load({ finding: null }),
+      rest_hint: { exercise_id: "e-1", kind: "long_rests", message_de: "x" },
+    });
+    expect(m?.hint?.kind).toBe("rest");
+    expect(recap({})?.hint).toBeNull();
+    expect(recap({})?.weekLoad).toBeNull();
+  });
+});

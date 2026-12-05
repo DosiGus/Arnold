@@ -13,6 +13,7 @@
  * identity from the verified context only.
  */
 import { BODY_AREAS, REENTRY } from "../../analytics/planner/constants.js";
+import { activeTempAreas } from "../../analytics/planner/protect-temp.js";
 import type {
   BodyArea,
   IsoWeekday,
@@ -70,6 +71,13 @@ export interface PlannerProfileRaw {
   health_notice: { text_version: string; adult_confirmed: true } | null;
   /** The active plan version, for old accounts (A1 6.3); null = none. */
   active_plan: { days_per_week: number | null; goal_key: string | null } | null;
+  /**
+   * Today as a local calendar day in the dataset's time zone (W6-08), handed
+   * in by the supplier, never a UTC cut. Absent or null: no temporary area
+   * can be judged as active, so none is applied (fail open only for this
+   * optional spare area, never for the safety state).
+   */
+  today_local?: string | null;
 }
 
 /** Festlegungen zu 4.3 Nr. 3: a profile, or the required answers it lacks. */
@@ -327,8 +335,15 @@ export function plannerProfileFor(
     protect_areas: [...new Set(setup.person.protect_areas ?? [])]
       .filter((a): a is BodyArea => PLANNER_AREAS.has(a))
       .sort(),
-    // F100: temporary areas and the safety state have no source before W8-04.
-    protect_areas_temp: [],
+    // F100: temporary areas lapse after 14 local days (W6-08); the safety
+    // state has no source before W8-04.
+    protect_areas_temp:
+      raw.today_local != null
+        ? activeTempAreas(
+            setup.person.protect_areas_temp ?? [],
+            raw.today_local,
+          )
+        : [],
     safety_state: "none",
     job: t.job ?? null,
     age_years: setup.person.age_years ?? null,

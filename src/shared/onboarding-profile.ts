@@ -61,6 +61,7 @@ import {
   type OnboardingValidationResult,
   type RequiredFieldsRoute,
   type RequiredProfileField,
+  type TempProtectArea,
   type TrainingSessionInputLike,
 } from "./onboarding-contract.js";
 import {
@@ -1293,6 +1294,27 @@ function mobilityConstraints(
 }
 
 /**
+ * Temporary protected areas: one entry per area (the newest day wins), sorted
+ * by area. Only area and day are kept; nothing else can ride along (W6-08).
+ */
+export function normalizeTempAreas(
+  entries: readonly TempProtectArea[],
+): TempProtectArea[] {
+  const newest = new Map<string, string>();
+  for (const e of entries) {
+    const known = newest.get(e.area);
+    if (known === undefined || e.set_local > known)
+      newest.set(e.area, e.set_local);
+  }
+  return [...newest]
+    .sort(([a], [b]) => (a < b ? -1 : 1))
+    .map(([area, set_local]) => ({
+      area: area as TempProtectArea["area"],
+      set_local,
+    }));
+}
+
+/**
  * Applies a patch to a profile.
  *
  * Absent keys stay, `null` removes an optional answer, an empty list removes
@@ -1309,7 +1331,9 @@ export function mergeProfile(
     if (value === undefined) continue;
     if (value === null || (Array.isArray(value) && value.length === 0))
       delete person[key];
-    else person[key] = Array.isArray(value) ? unique(value) : value;
+    else if (key === "protect_areas_temp")
+      person[key] = normalizeTempAreas(value as readonly TempProtectArea[]);
+    else person[key] = Array.isArray(value) ? unique<unknown>(value) : value;
   }
 
   const training: Record<string, unknown> = { ...before.training };
