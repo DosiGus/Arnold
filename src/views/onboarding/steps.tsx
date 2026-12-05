@@ -1903,7 +1903,7 @@ export function weekTimelineOf(plan: Plan): PlanDay[][] | null {
 const DOT = {
   strength: "bg-info-solid",
   run: "bg-discovery-solid",
-  mobility: "bg-secondary-soft border border-strong",
+  mobility: "bg-success-solid",
   morning: "bg-secondary-soft border border-strong",
 } as const;
 
