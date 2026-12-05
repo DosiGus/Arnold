@@ -344,6 +344,9 @@ export const SETS_BELOW_MINIMUM_HINT = 4;
 /** sets/week. Source: F19, F80. */
 export const WEEKLY_SETS_HARD_CAP_NO_WISH = 20;
 
+/** sets/week of a chosen focus group (fractional, 05.12.2026): the focus is the wish that lifts the cap of 20. Source: Kevin. */
+export const WEEKLY_SETS_CAP_FOCUS = 32;
+
 /** share. Source: F80. */
 export const TOLERANCE_SHARE = 0.15;
 

@@ -512,7 +512,11 @@ const toleranceRule: PlanRule = {
       const d = toleranceOf(target);
       return {
         low: target - d,
-        high: Math.min(target + d, WEEKLY_SETS_HARD_CAP_NO_WISH),
+        // A focus target above 20 (05.12.2026) is the planner's own.
+        high: Math.max(
+          Math.min(target + d, WEEKLY_SETS_HARD_CAP_NO_WISH),
+          target,
+        ),
       };
     };
 

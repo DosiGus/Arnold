@@ -142,3 +142,40 @@ describe("strength focus from the setup (Kevin, 05.12.2026)", () => {
     expect(none.calf_sets_per_week).toBe(4);
   });
 });
+
+describe("shoulder focus (Kevin, 05.12.2026)", () => {
+  const t = planTemplate(
+    withRun(
+      {
+        strength_level: "advanced",
+        days_per_week: 3,
+        session_minutes: 90,
+        run_placement: "extra",
+        focus_muscle_groups: ["back", "shoulders"],
+      },
+      { runs_per_week: 2, run_level: "advanced", run_weekdays: [2, 5] },
+    ),
+    "onboarding",
+    CATALOG,
+  );
+  const slots = t.sessions.flatMap((s) => s.slots);
+
+  test("an upper focus gives three strength days two upper days", () => {
+    expect(t.sessions.filter((s) => s.template === "upper")).toHaveLength(2);
+  });
+
+  test("side delts (lateral raise) and rear delts get their own places", () => {
+    const side = slots.filter((s) => s.filter.delt_heads?.includes("side"));
+    const rear = slots.filter((s) => s.filter.delt_heads?.includes("rear"));
+    expect(side.length).toBe(2);
+    expect(rear.length).toBeGreaterThan(0);
+    expect(side.reduce((n, s) => n + s.sets_target, 0)).toBeGreaterThanOrEqual(
+      6,
+    );
+  });
+
+  test("chest and back keep their presses and rows", () => {
+    expect(t.weekly_sets.chest!.target).toBeGreaterThanOrEqual(12);
+    expect(t.weekly_sets.back!.target).toBeGreaterThanOrEqual(16);
+  });
+});

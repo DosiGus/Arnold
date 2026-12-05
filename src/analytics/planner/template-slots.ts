@@ -651,6 +651,18 @@ export function specsOf(
         ? [s.patterns[1]!, s.patterns[0]!]
         : [...s.patterns],
   }));
+  // 05.12.2026: a shoulder focus gives the shoulder isolation place of an
+  // upper day to the side delts (lateral raise), with up to four sets.
+  if (
+    (options.profile?.focus_muscle_groups ?? []).includes("shoulders") &&
+    template === "upper"
+  )
+    for (const [i, spec] of specs.entries())
+      if (
+        spec.role === "accessory" &&
+        (spec.extra?.isolation_groups ?? []).join() === "shoulder"
+      )
+        specs[i] = { ...spec, delt_heads: ["side"], sets: [3, 4] };
   // 05.12.2026: a focus on the back of the legs or the glutes leads the
   // "squat or hip extension" place of a heavy leg day with the hip extension.
   const backFocus = (options.profile?.focus_muscle_groups ?? []).some(
@@ -943,7 +955,9 @@ function timeInput(
  * compound slot per upper day), then back, then shoulders.
  */
 function focusIsolationOf(profile: PlannerProfile): SlotFilterExtra | null {
-  const order = ["chest", "back", "shoulders"];
+  // 05.12.2026: shoulders first. Chest and back get plenty from their
+  // compound lifts; the shoulders need isolation (see focusDeltOf).
+  const order = ["shoulders", "chest", "back"];
   for (const g of order.filter((x) =>
     profile.focus_muscle_groups.includes(x),
   )) {
@@ -1013,6 +1027,11 @@ export function sessionSlots(input: SessionSlotsInput): SessionSlotsResult {
         ...plainSpec,
         patterns: ["isolation_upper"],
         extra: focusIso,
+        // A shoulder focus takes the rear delts here (reverse fly, face
+        // pull); the shoulder slot takes the side delts (lateral raise).
+        ...(profile.focus_muscle_groups.includes("shoulders")
+          ? { delt_heads: ["rear"] as DeltHead[] }
+          : {}),
       };
       const focusSlot = slotOf(
         input,

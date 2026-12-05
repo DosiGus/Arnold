@@ -61,6 +61,8 @@ const STREAMS: ReadonlyArray<[Stream, number]> = [
 
 /** Hints a planner plan may carry: the planner names the cause itself or the hint is advice. */
 const ALLOWED_HINTS_STANDARD: ReadonlySet<PlanRuleCode> = new Set([
+  // 05.12.2026: a focus adds isolation work on purpose.
+  "compound_lt_isolation",
   "volume_below_range",
   "week_pattern_soft",
   "runner_foot_missing",

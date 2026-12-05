@@ -53,6 +53,7 @@ import {
   FOCUS_MARGIN_SETS,
   roundHalfUp,
   WEEKLY_SETS_HARD_CAP_NO_WISH,
+  WEEKLY_SETS_CAP_FOCUS,
 } from "./constants.js";
 import { traitsOf } from "./exercise-traits.js";
 import { fractionalSets, legSetsOf } from "./set-count.js";
@@ -852,6 +853,34 @@ function familyListsOf(
     });
   }
   const lists = [main];
+  // 05.12.2026: a focus only on upper (or only on lower) muscle groups gives
+  // three strength days two upper (or two lower) days, ranked first.
+  const UPPER_FOCUS = ["chest", "back", "shoulders", "arms", "core"];
+  const focus = profile.focus_muscle_groups;
+  const upperFocus =
+    focus.length > 0 && focus.every((g) => UPPER_FOCUS.includes(g));
+  const lowerFocus =
+    focus.length > 0 && focus.every((g) => !UPPER_FOCUS.includes(g));
+  if (k === 3 && wish === "auto" && level !== "beginner") {
+    if (upperFocus)
+      lists.unshift({
+        families: [
+          { family: "upper", heavy_ok: false },
+          { family: "lower", heavy_ok: true },
+          { family: "upper", heavy_ok: false },
+        ],
+        fixed: true,
+      });
+    else if (lowerFocus && priority !== "running")
+      lists.unshift({
+        families: [
+          { family: "lower", heavy_ok: true },
+          { family: "upper", heavy_ok: false },
+          { family: "lower", heavy_ok: true },
+        ],
+        fixed: true,
+      });
+  }
   // R-F12-02 / B10 / B11: three strength days as lower, upper, full body.
   if (
     k === 3 &&
@@ -2686,12 +2715,20 @@ export function planTemplate(
         }
       }
     }
+    // Kevin 05.12.2026: a chosen focus is the wish that lifts the cap.
+    const capOf = (g: VolumeGroup) =>
+      volume.focus.groups.includes(g)
+        ? WEEKLY_SETS_CAP_FOCUS
+        : WEEKLY_SETS_HARD_CAP_NO_WISH;
     const group = [...totals.entries()]
-      .filter(([, v]) => v > WEEKLY_SETS_HARD_CAP_NO_WISH + 1e-9)
+      .filter(([g, v]) => v > capOf(g) + 1e-9)
       .map(([g]) => g)
       .sort()[0];
     if (group === undefined) break;
     const withTarget = group in volume.weekly_sets;
+    // Above its focus cap a focus group gives way on its own exercises
+    // first (lateral raise before bench press).
+    const ownFirst = volume.focus.groups.includes(group);
     const roleRank = { accessory: 0, secondary: 1, main: 2 } as const;
     const focusOf = (c: (typeof carriers)[number]) =>
       volume.focus.groups.some((f) => (c.credits[f] ?? 0) >= 1 - 1e-9) ? 1 : 0;
@@ -2705,8 +2742,14 @@ export function planTemplate(
       )
       .sort(
         (a, b) =>
+          (ownFirst
+            ? ((b.credits[group] ?? 0) >= 1 - 1e-9 ? 1 : 0) -
+              ((a.credits[group] ?? 0) >= 1 - 1e-9 ? 1 : 0)
+            : 0) ||
           focusOf(a) - focusOf(b) ||
-          roleRank[a.slot.role] - roleRank[b.slot.role] ||
+          // The focus keeps its isolation work (lateral raise) longest.
+          (ownFirst ? -1 : 1) *
+            (roleRank[a.slot.role] - roleRank[b.slot.role]) ||
           b.slot.sets_target - a.slot.sets_target ||
           (a.slot.slot_id < b.slot.slot_id ? -1 : 1),
       )[0];

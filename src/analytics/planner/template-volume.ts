@@ -45,6 +45,7 @@ import {
   TOLERANCE_MIN,
   TOLERANCE_SHARE,
   WEEKLY_SETS_HARD_CAP_NO_WISH,
+  WEEKLY_SETS_CAP_FOCUS,
   WEEKLY_SET_RANGES,
   legFactorByRuns,
   roundHalfUp,
@@ -169,7 +170,12 @@ export function volumeEntryOf(
   return {
     target,
     allowed_min: Math.max(0, target - d),
-    allowed_max: Math.min(target + d, WEEKLY_SETS_HARD_CAP_NO_WISH),
+    // A focus target above 20 (05.12.2026) is the planner's own: never out
+    // of its own tolerance.
+    allowed_max: Math.max(
+      Math.min(target + d, WEEKLY_SETS_HARD_CAP_NO_WISH),
+      target,
+    ),
     range_min: rangeMin,
     range_max: rangeMax,
   };
@@ -786,6 +792,7 @@ export function fitWeekSets(input: FitInput): Record<string, number> {
     focusToo = false,
     minCredit = 1,
     legsToo = false,
+    compoundFirst = false,
   ): boolean => {
     const primary = input.slots
       .filter(
@@ -794,7 +801,14 @@ export function fitWeekSets(input: FitInput): Record<string, number> {
           (s.credits[g] ?? 0) >= minCredit &&
           (focusToo || !hasFocusCredit(s)),
       )
-      .sort((a, b) => -order(a, b));
+      .sort((a, b) =>
+        compoundFirst
+          ? // Main and secondary first; among the rest the last place first,
+            // so the side delt place keeps more than the rear delt place.
+            ROLE_ORDER[a.role] - ROLE_ORDER[b.role] ||
+            input.slots.indexOf(b) - input.slots.indexOf(a)
+          : -order(a, b),
+      );
     for (const s of primary) {
       const n = sets[s.slot_id] ?? 0;
       if (n <= fitFloor(s)) continue;
@@ -839,10 +853,19 @@ export function fitWeekSets(input: FitInput): Record<string, number> {
       }
   }
   for (const g of upper) {
-    // U-b-8: never above 20 weekly sets without a wish, focus included.
+    // U-b-8: never above 20 weekly sets without a wish. Kevin 05.12.2026:
+    // a chosen focus is that wish, so a focus group is not cut back here
+    // (the shoulders' half credits from every press and row would otherwise
+    // take sets from chest and back).
+    const cap = input.focus.includes(g)
+      ? WEEKLY_SETS_CAP_FOCUS
+      : WEEKLY_SETS_HARD_CAP_NO_WISH;
+    // A focus keeps its isolation work longest (lateral raise before the
+    // overhead press gives way).
+    const focusGroup = input.focus.includes(g);
     while (
-      total(g) > WEEKLY_SETS_HARD_CAP_NO_WISH &&
-      (lowerOnce(g, 0, true) ||
+      total(g) > cap &&
+      (lowerOnce(g, 0, true, 1, false, focusGroup) ||
         lowerOnce(g, 0, true, SECONDARY_SET_WEIGHT) ||
         // A hinge credits back as a primary muscle (lower_back): it gives way too.
         lowerOnce(g, 0, true, SECONDARY_SET_WEIGHT, true) ||
