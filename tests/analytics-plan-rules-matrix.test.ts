@@ -242,6 +242,7 @@ const ROWS: Row[] = [
   {
     code: "pattern_week_missing",
     base: "B02",
+    scope: {},
     trigger: mutated("pattern_week_missing"),
     near: (c) =>
       change(c, (p) => {
@@ -254,6 +255,7 @@ const ROWS: Row[] = [
   {
     code: "no_compound",
     base: "B02",
+    scope: { session_id: "sess-S1" },
     trigger: (c) =>
       change(c, (p) => {
         for (const item of sessionOf(p, "sess-S1").items) swapTo(item, FILLER);
@@ -768,11 +770,11 @@ describe("rule matrix: 41 rules, each triggered once and narrowly not", () => {
     expect(ROWS.map((r) => r.code).sort()).toEqual([...CHECKED_CODES].sort());
     expect(new Set(ROWS.map((r) => r.code)).size).toBe(41);
     expect(ROWS.filter((r) => specOf(r.code).class === "hard")).toHaveLength(
-      18,
+      16,
     );
     expect(
       ROWS.filter((r) => specOf(r.code).class === "overridable"),
-    ).toHaveLength(23);
+    ).toHaveLength(25);
   });
 
   test("the 24 filled plans raise no block", () => {
