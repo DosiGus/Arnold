@@ -102,6 +102,12 @@ export const CONFIRMATION_RULES: Readonly<Record<string, ConfirmationEntry>> = {
   rate_workout: log,
   // UX-006: Gesehen-Merker der Übersichtskarte; keine Trainingsdaten.
   mark_recap_seen: log,
+  // W6-04b: the user said no to an offer; stores only that, never a change.
+  decline_training_offer: {
+    rule: "direct",
+    reason:
+      "Merkt das Nein des Nutzers zu einem Angebot; ändert keine Trainingsdaten.",
+  },
   create_exercise: log,
   create_training_goal: {
     rule: "direct",

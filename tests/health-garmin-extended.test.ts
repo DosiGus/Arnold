@@ -22,6 +22,7 @@ import {
   readTrainingStatus,
 } from "../src/server/health/garmin-extended";
 import {
+  BACKFILL_DAYS,
   BACKFILL_PER_FETCH,
   chooseDetailDates,
 } from "../src/server/health/sync";
@@ -527,7 +528,7 @@ describe("choosing the days for single-day requests", () => {
     ]);
     expect(none).toHaveLength(3 + BACKFILL_PER_FETCH);
     expect(none.at(-1)).toBe("2026-11-07");
-    // days that have a raw answer are not asked again, within the 28 days
+    // days that have a raw answer are not asked again, within the 35 days (BACKFILL_DAYS)
     const some = chooseDetailDates(
       "2026-11-16",
       new Set(["2026-11-13", "2026-11-12", "2026-11-16"]),
@@ -537,7 +538,7 @@ describe("choosing the days for single-day requests", () => {
     expect(some).not.toContain("2026-11-12");
     // fully stored: only the recent days remain
     const all = new Set(
-      Array.from({ length: 28 }, (_, i) =>
+      Array.from({ length: BACKFILL_DAYS }, (_, i) =>
         new Date(Date.parse("2026-11-16T00:00:00Z") - i * 86_400_000)
           .toISOString()
           .slice(0, 10),

@@ -409,6 +409,10 @@ async function runTrackerScenario() {
     workout_id: ratedLog?.workout_id,
     session_rpe: 7,
   });
+  await call("decline_training_offer", {
+    request_id: rid(),
+    offer_id: "plan-rules-offer",
+  });
   await call("create_exercise", {
     request_id: rid(),
     name_de: "Testübung",
