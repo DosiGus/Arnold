@@ -150,6 +150,39 @@ const FINDING_LABEL = {
   hint: { label: "Hinweis", tone: "info" },
 } as const;
 
+const GROUP_DE: Record<string, string> = {
+  chest: "Brust",
+  back: "Rücken",
+  shoulders: "Schultern",
+  arms: "Arme",
+  legs: "Beine",
+  legs_front: "Beine vorn",
+  legs_back: "Beine hinten",
+  glutes: "Gesäß",
+  core: "Bauch",
+  calves: "Waden",
+};
+const WEEKDAY_DE = [
+  "Montag",
+  "Dienstag",
+  "Mittwoch",
+  "Donnerstag",
+  "Freitag",
+  "Samstag",
+  "Sonntag",
+];
+
+/** "Rücken: " or "Freitag: ", so a standard sentence says what it is about. */
+function findingSubject(f: Finding): string {
+  const group = f.scope?.muscle_group;
+  const day = f.scope?.weekday;
+  const parts = [
+    typeof group === "string" ? GROUP_DE[group] : undefined,
+    typeof day === "number" ? WEEKDAY_DE[day - 1] : undefined,
+  ].filter((x): x is string => !!x);
+  return parts.length > 0 ? `${parts.join(", ")}: ` : "";
+}
+
 /**
  * Findings the user still has to look at, and the exceptions on record
  * (I-11): "Auf deinen Wunsch" appears only for a stored exception; a finding
@@ -180,7 +213,7 @@ export function findingsAndWishes(
       key: `${key}#${i}`,
       label: cls.label,
       tone: cls.tone,
-      message: f.message_de,
+      message: `${findingSubject(f)}${f.message_de}`,
       hint: f.fix_hint_de,
     });
   });
