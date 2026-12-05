@@ -693,17 +693,6 @@ export function specsOf(
   // thickness (rows) the other way round; both chosen = no difference.
   if (template === "upper") {
     const detail = options.profile?.focus_detail ?? [];
-    const width = detail.includes("back_width");
-    const thick = detail.includes("back_thickness");
-    if (width !== thick)
-      for (const i of [1, 3]) {
-        const spec = specs[i]!;
-        const vertical = spec.patterns[0] === "pull_vertical";
-        specs[i] = {
-          ...spec,
-          sets: vertical === width ? [4, 4] : [3, 3],
-        };
-      }
     // A biceps or triceps focus gives the free arms place of the upper day
     // that arm (both chosen: one on each upper day), with up to four sets.
     const biceps = detail.includes("biceps");
@@ -756,6 +745,39 @@ export function specsOf(
       specs[specs.findIndex((sp) => sp.patterns[0] === "core")] = coreSpec;
     else specs.push(coreSpec);
   }
+  // 05.12.2026: the leg place of the light full-body day follows the chosen
+  // leg focus (front chain, calves, back chain); without it the place
+  // would fall to the hip extension and the front legs would get nothing.
+  if (template === "fb_light") {
+    const legFocus = options.profile?.focus_muscle_groups ?? [];
+    const legPatterns: Pattern[] | null = legFocus.includes("calves")
+      ? ["calves"]
+      : legFocus.includes("legs_front")
+        ? ["squat", "knee_extension"]
+        : legFocus.some((g) => g === "legs_back" || g === "glutes")
+          ? ["hip_extension", "knee_flexion"]
+          : null;
+    if (legPatterns)
+      for (const [i, spec] of specs.entries())
+        if (spec.leg_low_medium && spec.patterns.length > 2)
+          specs[i] = { ...spec, patterns: legPatterns };
+    // Rows or pulls first, as the back focus chose (width = vertical).
+    const detail = options.profile?.focus_detail ?? [];
+    const width = detail.includes("back_width");
+    if (width !== detail.includes("back_thickness"))
+      for (const [i, spec] of specs.entries())
+        if (
+          spec.patterns.length === 2 &&
+          spec.patterns.includes("pull_vertical") &&
+          spec.patterns.includes("pull_horizontal")
+        )
+          specs[i] = {
+            ...spec,
+            patterns: width
+              ? ["pull_vertical", "pull_horizontal"]
+              : ["pull_horizontal", "pull_vertical"],
+          };
+  }
   // 05.12.2026: a focus on the back of the legs or the glutes leads the
   // "squat or hip extension" place of a heavy leg day with the hip extension.
   const backFocus = (options.profile?.focus_muscle_groups ?? []).some(
@@ -778,6 +800,18 @@ export function specsOf(
       first === "pull_horizontal" ? "pull_vertical" : "pull_horizontal";
     specs[1] = { ...(specs[1] as SlotSpec), patterns: [first, second] };
     specs[3] = { ...(specs[3] as SlotSpec), patterns: [second, first] };
+    // 05.12.2026: a back focus by its parts, after the planes are swapped
+    // (the first pattern of a place decides). Width (pull-ups, pulldowns)
+    // gives the vertical pulls four sets and the rows three, thickness the
+    // other way round; both chosen = no difference.
+    const backDetail = options.profile?.focus_detail ?? [];
+    const width = backDetail.includes("back_width");
+    if (width !== backDetail.includes("back_thickness"))
+      for (const i of [1, 3]) {
+        const spec = specs[i]!;
+        const vertical = spec.patterns[0] === "pull_vertical";
+        specs[i] = { ...spec, sets: vertical === width ? [4, 4] : [3, 3] };
+      }
   }
   // A-06 (W2-09a): a hinge makes a pull day a leg day (F27); on a K-0 day
   // (the pull family is always K-0) slot 3 stays a row, so no hard run next
