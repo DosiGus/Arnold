@@ -310,9 +310,12 @@ tailscale`, anmelden, Funnel im Tailnet freigeben, die interne Kennung des
    Secret Manager in die Prozessumgebung, zeigt die Adresse an und hält den
    Mac wach, solange es läuft.
 4. In einem neuen Chat „Arnold Live-Vorschau“ auswählen und die gewünschte Karte
-   öffnen. Änderungen an React-Komponenten und CSS laufen über Vite und den
-   WebSocket zum offenen Widget. Serveränderungen starten den lokalen Prozess
-   neu. Nach Änderungen an Tool-Namen, Schemas oder Metadaten in ChatGPT
+   öffnen. Die Karten kommen wie in Produktion als ein gebündeltes Dokument
+   (ChatGPT gibt einer Karte nur fünf Sekunden; die Einzelmodule von Vite
+   brauchen über den Tunnel oft länger). Das Skript baut sie bei jeder
+   Änderung neu; danach die Karte erneut öffnen. `ARNOLD_PREVIEW_HMR=on`
+   schaltet die Einzelmodule mit Live-Reload wieder ein. Serveränderungen
+   starten den lokalen Prozess neu. Nach Änderungen an Tool-Namen, Schemas oder Metadaten in ChatGPT
    zusätzlich die Vorschau-Verbindung aktualisieren.
 5. Geprüfte Zwischenstände auf dem Arbeitsbranch committen und pushen.
    Zusammengehörige, abgenommene Änderungen bündeln. Erst den grünen Stand

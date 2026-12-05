@@ -117,6 +117,9 @@ const vite = await createViteServer({
     fs: {
       allow: [root, resolve("src/shared"), resolve("node_modules")],
     },
+    // The first card after a restart must not run into ChatGPT's time limit:
+    // both views are transformed at start, not on the first request.
+    warmup: { clientFiles: ["./onboarding/main.tsx", "./dashboard/main.tsx"] },
   },
 });
 // Only Vite's namespace reaches its development middleware. OAuth discovery
@@ -135,6 +138,13 @@ app.use(
     previewUi: {
       origin: origin.origin,
       async render(kind) {
+        // ChatGPT gives a card five seconds to start. Over the tunnel the
+        // ~150 single modules of the Vite dev server often take longer, so
+        // by default the card is the bundled build (one file, as in
+        // production), rebuilt on every change by preview-chatgpt.sh.
+        // ARNOLD_PREVIEW_HMR=on keeps the old live modules.
+        if (process.env.ARNOLD_PREVIEW_HMR !== "on")
+          return readFile(resolve(`dist/views/${kind}/${kind}.html`), "utf8");
         const html = await readFile(resolve(root, `${kind}.html`), "utf8");
         const transformed = await vite.transformIndexHtml(
           `${assetPrefix}${kind}.html`,

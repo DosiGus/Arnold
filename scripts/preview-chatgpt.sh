@@ -68,5 +68,20 @@ ARNOLD_PLANNER_V2="${ARNOLD_PLANNER_V2-$(live_env ARNOLD_PLANNER_V2 || true)}"
 export ARNOLD_PREVIEW_USER_ID ARNOLD_PREVIEW_URL="https://$HOSTNAME_TS" PORT ARNOLD_PLANNER_V2
 
 echo "Vorschau-Adresse für ChatGPT: $ARNOLD_PREVIEW_URL/mcp"
+
+# Die Karten als ein gebündeltes Dokument wie in Produktion (ChatGPT gibt
+# einer Karte nur fünf Sekunden). Jede Änderung baut sie neu; danach die
+# Karte in ChatGPT neu öffnen. ARNOLD_PREVIEW_HMR=on: Einzelmodule wie früher.
+pids=()
+if [[ "${ARNOLD_PREVIEW_HMR:-}" != "on" ]]; then
+  npm run build:ui --silent
+  for view in onboarding dashboard; do
+    VIEW=$view npx vite build --watch -c vite.views.config.ts --logLevel warn &
+    pids+=($!)
+  done
+fi
+cleanup() { kill "${pids[@]}" 2>/dev/null || true; }
+trap cleanup EXIT INT TERM
+
 # Der Mac schläft nicht ein, solange die Vorschau läuft.
-exec caffeinate -i npm run dev:chatgpt
+caffeinate -i npm run dev:chatgpt
