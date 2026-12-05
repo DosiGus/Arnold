@@ -107,6 +107,7 @@ import {
 } from "../../shared/health-notice.js";
 import {
   morningTextOf,
+  cardioFinisherOf,
   DayPicker,
   PlanV2Details,
   PlanV2Week,
@@ -1958,6 +1959,7 @@ export function PlanOverview({
   week,
   extras,
   dayPicker,
+  finisher,
 }: {
   plan: Plan;
   profile?: Profile;
@@ -1975,6 +1977,12 @@ export function PlanOverview({
   extras?: PlanExtras | null;
   /** The proposal: the weekday chooser inside a session's card. */
   dayPicker?: (d: PlanDay) => React.ReactNode;
+  /** The proposal: optional light cardio after each strength session. */
+  finisher?: {
+    checked: boolean;
+    disabled: boolean;
+    onChange: (on: boolean) => void;
+  };
 }) {
   const [openId, setOpenId] = useState<string | null>(null);
   const [panel, setPanel] = useState<OpenPanel>(null);
@@ -2095,6 +2103,16 @@ export function PlanOverview({
           )}
         </AnimateLayout>
         {open && dayPicker?.(d)}
+        {finisher && d.kind === "strength" && (
+          <div className="px-4 pb-3">
+            <Checkbox
+              checked={finisher.checked}
+              disabled={finisher.disabled}
+              onCheckedChange={(on) => finisher.onChange(on === true)}
+              label="Optional: 10 bis 15 Min. lockeres Cardio danach"
+            />
+          </div>
+        )}
         {morning && (
           <p className="m-0 px-4 pb-3 text-sm text-secondary">{morning}</p>
         )}
@@ -2273,6 +2291,7 @@ export function PlanStep({
               <ProposalWeek state={state} plan={plan} editor={editor} />
             ) : undefined
           }
+          finisher={cardioFinisherOf(state, editor)}
           dayPicker={(d) => (
             <DayPicker state={state} sessionId={d.id} editor={editor} />
           )}

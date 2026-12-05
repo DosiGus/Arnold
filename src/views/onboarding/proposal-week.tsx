@@ -6,7 +6,6 @@
 import { Alert } from "@openai/apps-sdk-ui/components/Alert";
 import { Button } from "@openai/apps-sdk-ui/components/Button";
 import { Badge } from "@openai/apps-sdk-ui/components/Badge";
-import { Checkbox } from "@openai/apps-sdk-ui/components/Checkbox";
 import { LoadingDots } from "@openai/apps-sdk-ui/components/Indicator";
 import { SegmentedControl } from "@openai/apps-sdk-ui/components/SegmentedControl";
 import { Select } from "@openai/apps-sdk-ui/components/Select";
@@ -389,9 +388,6 @@ export function ProposalWeek({
     state.plan_validation,
   );
   const morning = morningTextOf(plan);
-  const cardio =
-    state.proposal?.cardio_recommended === true &&
-    units.some((u) => u.kind === "strength");
   const store = (edits: Parameters<typeof edit>[0]) => {
     if (!edits.length) return;
     clearError();
@@ -464,24 +460,28 @@ export function ProposalWeek({
           />
         </div>
       </div>
-      {cardio && (
-        <div className="flex flex-col gap-1 rounded-2xl border border-subtle bg-surface p-3">
-          <Checkbox
-            className="min-h-11"
-            checked={hasCardioFinisher(draft)}
-            disabled={pending}
-            onCheckedChange={(on) => store([cardioEdit(on === true)])}
-            label="10 bis 15 Minuten lockeres Cardio nach jeder Krafteinheit"
-          />
-          <p className="m-0 text-sm text-secondary">
-            Hilft beim Abnehmen: mehr Energieverbrauch, die Kraftsätze erhalten
-            deine Muskeln.
-          </p>
-          <p className="m-0 text-xs text-secondary">
-            Die Uhr zeigt das Cardio noch nicht an.
-          </p>
-        </div>
-      )}
     </section>
   );
+}
+
+/** Cardio after every strength session, offered on each card as optional. */
+export function cardioFinisherOf(
+  state: OnboardingState,
+  editor: ReturnType<typeof usePlanEdit>,
+) {
+  const draft = state.plan;
+  if (
+    !draft ||
+    state.proposal?.cardio_recommended !== true ||
+    !weekUnitsOf(draft).some((u) => u.kind === "strength")
+  )
+    return undefined;
+  return {
+    checked: hasCardioFinisher(draft),
+    disabled: editor.pending,
+    onChange: (on: boolean) => {
+      editor.clearError();
+      void editor.edit([cardioEdit(on)]);
+    },
+  };
 }
