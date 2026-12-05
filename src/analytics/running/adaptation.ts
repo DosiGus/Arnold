@@ -285,7 +285,12 @@ export function adaptRunLevel(input: AdaptationInput): LevelDecision {
 
   const easy = EASY_CHECK_TYPES.includes(type)
     ? easyRunsTooHard(input.history, input.experience, input.zone_source)
-    : { too_hard: false, shares: [], message_de: null };
+    : {
+        too_hard: false,
+        shares: [],
+        basis: "none" as const,
+        message_de: null,
+      };
   const latestDecoupling = type === "long" ? decouplingPercent(runs[0]) : null;
   const extra: Partial<LevelDecision> = {
     easy_too_hard: easy.too_hard,
