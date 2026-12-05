@@ -8,7 +8,7 @@
  * watch days (HRV status) and L4 missed planned units. Nothing here changes a
  * plan: the result is an offer or a note, and the user says yes first. It is
  * no diagnosis. What is unknown stays unknown: no consent or too few runs
- * gives no signal, never a guessed one. `load_ratio` triggers nothing alone
+ * gives no signal, never a guessed one. The load ratio triggers nothing alone
  * (R-F69-06), external load only shows through L3 and the self report (-07).
  */
 import { addDays, daysBetween } from "../period.js";
