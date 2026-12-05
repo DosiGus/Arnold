@@ -276,6 +276,38 @@ describe("run week tools", () => {
     expect(await planned()).toHaveLength(count);
   });
 
+  it("pain_next_day is only an argument of the call: accepted, never stored", async () => {
+    const { call, runtime } = await start();
+    await setup(call);
+    const preview = await week(call, { pain_next_day: false });
+    expect(preview.ok, JSON.stringify(preview.error)).toBe(true);
+    const done = await week(call, {
+      confirm: true,
+      request_id: "rw-pain",
+      preview_hash: preview.result!.preview_hash,
+      pain_next_day: false,
+    });
+    expect(done.ok, JSON.stringify(done.error)).toBe(true);
+    // Nothing of the answer is in the stored data (rows, audit, receipt).
+    const stored = JSON.stringify(await runtime.store.read());
+    expect(stored.toLowerCase()).not.toContain("pain");
+    expect(stored).not.toContain("schmerz");
+    // The same request with another answer is the same write (not hashed).
+    const again = await week(call, {
+      confirm: true,
+      request_id: "rw-pain",
+      preview_hash: preview.result!.preview_hash,
+      pain_next_day: true,
+    });
+    expect(again.replayed).toBe(true);
+    // Only a boolean is accepted.
+    const bad = await call("schedule_run_week", {
+      timezone: tz,
+      pain_next_day: "nein",
+    });
+    expect(bad.isError).toBe(true);
+  });
+
   it("writes the level back and shows the week", async () => {
     const { call, runtime } = await start();
     // A session set far above what the profile allows is brought down to the
