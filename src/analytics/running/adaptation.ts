@@ -3,7 +3,14 @@ import { compareDate } from "../period.js";
 import { decoupling, runFulfilment } from "./metrics/run.js";
 import type { RunInput, RunSegmentInput } from "./metrics/types.js";
 import { RUN_TYPE_RPE, type RunExperience } from "./catalog.js";
+import {
+  EASY_CHECK_TYPES,
+  easyEffort,
+  type EasyEffortRun,
+} from "./easy-effort.js";
 import { runLevelCeiling } from "./prescription.js";
+import { runWalkStep, type RunWalkUnit } from "./run-walk-step.js";
+import type { HrZoneSource } from "./zones.js";
 import type { WeekHistoryRun } from "./week-context.js";
 
 /**
@@ -12,7 +19,9 @@ import type { WeekHistoryRun } from "./week-context.js";
  * or one level back. Easy runs that were regularly too hard and a long run
  * with a heart-rate decoupling over 5 % stop a step up. The levels are those
  * of `prescription.ts` (`runLevelCeiling`). Unknown data never counts as
- * fulfilled: it holds the level. Pure: no I/O.
+ * fulfilled: it holds the level. Run-walk levels step by `runWalkStep` (W6-09:
+ * effort up to 5, repeat at 6, the question after pain the next day); easy runs
+ * without a pulse count by their effort (`easyEffort`, R-F91-02). Pure: no I/O.
  */
 
 /** Both runs at least this fulfilled (and effort as expected): next level. */
@@ -21,20 +30,10 @@ export const ADAPT_NEXT_FULFILMENT = 0.9;
 export const ADAPT_BACK_FULFILMENT = 0.75;
 /** Effort this many points over the expected one (in both runs): one level back. */
 export const ADAPT_BACK_RPE_OVER = 2;
-/** An easy run is too hard with more than this share of its zone time in zones 3–5. */
-export const EASY_TOO_HARD_SHARE = 0.2;
 /** Long run: no extension with a decoupling over this percentage. */
 export const LONG_DECOUPLING_MAX_PERCENT = 5;
 /** Runs the decision looks at. */
 export const ADAPT_RUNS = 2;
-
-/** Easy run types whose heart rate is checked ("lockere Läufe zu hart"). */
-export const EASY_CHECK_TYPES: readonly RunType[] = [
-  "recovery",
-  "base",
-  "long",
-  "run_walk",
-];
 
 /**
  * A run of the history as the adaptation reads it. Segments come from the
@@ -74,6 +73,11 @@ export interface LevelDecision {
   readonly decoupling_percent: number | null;
   /** Beginners whose easy runs were too hard: walking breaks help. */
   readonly suggest_walk_breaks: boolean;
+  /**
+   * Run-walk: both units went well and only the answer to "Schmerz am Tag
+   * danach?" is missing for the step up (Arnold asks; `pain_next_day`).
+   */
+  readonly ask_pain_next_day: boolean;
 }
 
 export interface AdaptationInput {
@@ -83,6 +87,13 @@ export interface AdaptationInput {
   readonly experience: RunExperience;
   readonly environment?: RunEnvironment;
   readonly has_paces?: boolean;
+  /**
+   * Answer to "Schmerz am Tag danach?" for the run-walk step (volatile, never
+   * stored); null or absent = not asked, no step up.
+   */
+  readonly pain_next_day?: boolean | null;
+  /** Source of the heart-rate zones; only changes the wording of a hint. */
+  readonly zone_source?: HrZoneSource;
   /** The run history (any run types; the function picks what it needs). */
   readonly history: readonly AdaptationRun[];
 }
@@ -121,25 +132,48 @@ export function shareAboveZone2(run: AdaptationRun): number | null {
   return (zones[2] + zones[3] + zones[4]) / total;
 }
 
+/** The adaptation's run as `easyEffort` reads it. */
+const easyRunOf = (run: AdaptationRun): EasyEffortRun => ({
+  workout_date_local: run.workout_date_local,
+  run_type: run.run_type,
+  rpe: run.rpe ?? null,
+  hr_status:
+    run.hr_status === "recorded"
+      ? "recorded"
+      : run.hr_status === undefined
+        ? null
+        : "none",
+  share_above_cap: shareAboveZone2(run),
+});
+
 /**
- * Easy runs regularly too hard: each of the last two easy runs with zone
- * times spent more than 20 % of it above zone 2.
+ * Easy runs regularly too hard: with zone times each of the last two easy runs
+ * spent more than 20 % of it above zone 2; without them (R-F91-02) the last
+ * two easy runs one after the other felt hard (effort 5 or more).
  */
-export function easyRunsTooHard(history: readonly AdaptationRun[]): {
+export function easyRunsTooHard(
+  history: readonly AdaptationRun[],
+  experience: RunExperience = "intermediate",
+  zone_source: HrZoneSource = "profile",
+): {
   readonly too_hard: boolean;
   readonly shares: readonly number[];
+  readonly basis: "heart_rate" | "rpe" | "none";
+  readonly message_de: string | null;
 } {
-  const shares = completed(history)
-    .filter((run) => EASY_CHECK_TYPES.includes(run.run_type))
-    .sort(newestFirst)
-    .map(shareAboveZone2)
-    .filter((share): share is number => share !== null)
-    .slice(0, ADAPT_RUNS);
+  const result = easyEffort({
+    history: completed(history)
+      .filter((run) => EASY_CHECK_TYPES.includes(run.run_type))
+      .sort(newestFirst)
+      .map(easyRunOf),
+    experience,
+    zone_source,
+  });
   return {
-    too_hard:
-      shares.length === ADAPT_RUNS &&
-      shares.every((share) => share > EASY_TOO_HARD_SHARE),
-    shares,
+    too_hard: result.slow_down,
+    shares: result.shares,
+    basis: result.basis,
+    message_de: result.slow_down ? result.message_de : null,
   };
 }
 
@@ -159,8 +193,6 @@ export function decouplingPercent(run: AdaptationRun): number | null {
   } as unknown as RunInput).value;
   return value === null ? null : value.percent;
 }
-
-const pct = (value: number) => `${Math.round(value * 100)} %`;
 
 export function adaptRunLevel(input: AdaptationInput): LevelDecision {
   const type = input.run_type;
@@ -194,6 +226,7 @@ export function adaptRunLevel(input: AdaptationInput): LevelDecision {
     easy_too_hard: false,
     decoupling_percent: null,
     suggest_walk_breaks: false,
+    ask_pain_next_day: false,
     ...extra,
   });
 
@@ -213,22 +246,46 @@ export function adaptRunLevel(input: AdaptationInput): LevelDecision {
     fulfilment: fulfilmentOf(run),
     over: run.rpe === null || run.rpe === undefined ? null : run.rpe - expected,
   }));
-  const back = rated.every(
-    (r) =>
-      (r.over !== null && r.over >= ADAPT_BACK_RPE_OVER) ||
-      (r.fulfilment !== null && r.fulfilment < ADAPT_BACK_FULFILMENT),
-  );
-  const next = rated.every(
-    (r) =>
-      r.fulfilment !== null &&
-      r.fulfilment >= ADAPT_NEXT_FULFILMENT &&
-      r.over !== null &&
-      r.over <= 0,
-  );
+  // Run-walk steps by its own rule (W6-09); the others as before.
+  const walk =
+    type === "run_walk"
+      ? runWalkStep({
+          units: runs.map((run, i): RunWalkUnit => ({
+            date_local: run.workout_date_local,
+            level: previous,
+            fulfilment: rated[i].fulfilment,
+            rpe: run.rpe ?? null,
+            parts_skipped:
+              run.segments?.some(
+                (s) => s.kind === "work" && s.status === "skipped",
+              ) ?? false,
+          })),
+          current_level: previous,
+          expected_rpe: expected,
+          pain_next_day: input.pain_next_day ?? null,
+          warning_sign: false, // R-F96-08 comes with W8-04
+        })
+      : null;
+  const back = walk
+    ? walk.decision === "back"
+    : rated.every(
+        (r) =>
+          (r.over !== null && r.over >= ADAPT_BACK_RPE_OVER) ||
+          (r.fulfilment !== null && r.fulfilment < ADAPT_BACK_FULFILMENT),
+      );
+  const next = walk
+    ? walk.decision === "next" || walk.decision === "hold_unknown"
+    : rated.every(
+        (r) =>
+          r.fulfilment !== null &&
+          r.fulfilment >= ADAPT_NEXT_FULFILMENT &&
+          r.over !== null &&
+          r.over <= 0,
+      );
 
   const easy = EASY_CHECK_TYPES.includes(type)
-    ? easyRunsTooHard(input.history)
-    : { too_hard: false, shares: [] };
+    ? easyRunsTooHard(input.history, input.experience, input.zone_source)
+    : { too_hard: false, shares: [], message_de: null };
   const latestDecoupling = type === "long" ? decouplingPercent(runs[0]) : null;
   const extra: Partial<LevelDecision> = {
     easy_too_hard: easy.too_hard,
@@ -238,17 +295,19 @@ export function adaptRunLevel(input: AdaptationInput): LevelDecision {
 
   if (back) {
     reasons.push(
-      "Die letzten zwei Läufe dieser Art waren deutlich zu schwer (Anstrengung zwei Punkte über der Erwartung oder unter 75 % erfüllt): eine Stufe zurück.",
+      walk
+        ? walk.message_de
+        : "Die letzten zwei Läufe dieser Art waren deutlich zu schwer (Anstrengung zwei Punkte über der Erwartung oder unter 75 % erfüllt): eine Stufe zurück.",
     );
     return decide(previous === 0 ? "hold" : "back", extra);
   }
 
   const blockers: string[] = [];
-  if (easy.too_hard)
-    blockers.push(
-      `Lockere Läufe waren zu hart (${easy.shares.map(pct).join(" und ")} der Zeit über Zone 2): langsamer laufen` +
-        (input.experience === "beginner" ? " und Gehpausen einbauen." : "."),
-    );
+  // Run-walk: effort 5 is allowed by its own rule (R-F96-03); a feeling alone
+  // ("langsamer laufen", R-F91-02) is shown, but a pulse still blocks.
+  const feelingOnly = walk !== null && easy.basis === "rpe";
+  if (easy.too_hard && easy.message_de && !feelingOnly)
+    blockers.push(easy.message_de);
   if (
     latestDecoupling !== null &&
     latestDecoupling > LONG_DECOUPLING_MAX_PERCENT
@@ -262,14 +321,24 @@ export function adaptRunLevel(input: AdaptationInput): LevelDecision {
       reasons.push("Zweimal gut erfüllt, aber die höchste Stufe ist erreicht.");
       return decide("hold", extra);
     }
+    if (walk?.decision === "hold_unknown") {
+      reasons.push(walk.message_de);
+      if (feelingOnly && easy.message_de) reasons.push(easy.message_de);
+      return decide("hold", { ...extra, ask_pain_next_day: true });
+    }
     reasons.push(
-      "Zweimal mindestens 90 % erfüllt und die Anstrengung höchstens wie erwartet: nächste Stufe.",
+      walk
+        ? walk.message_de
+        : "Zweimal mindestens 90 % erfüllt und die Anstrengung höchstens wie erwartet: nächste Stufe.",
     );
+    if (feelingOnly && easy.message_de) reasons.push(easy.message_de);
     return decide("next", extra);
   }
 
   reasons.push(...blockers);
-  if (!next) {
+  if (walk && !next) {
+    reasons.push(walk.message_de);
+  } else if (!next) {
     if (rated.some((r) => r.fulfilment === null || r.over === null))
       reasons.push(
         "Erfüllung oder Anstrengung eines Laufs ist unbekannt: Stufe halten.",
