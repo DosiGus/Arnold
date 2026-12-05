@@ -302,7 +302,7 @@ describe("planExtrasOf (route v2)", () => {
     expect(without.wishes).toEqual([]);
     expect(without.findings[0]).toMatchObject({
       label: "Ausnahme möglich",
-      message: "Der Lauf liegt am Beintag.",
+      message: "Samstag: Der Lauf liegt am Beintag.",
       hint: "Verschiebe den Lauf.",
     });
   });
