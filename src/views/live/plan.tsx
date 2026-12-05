@@ -15,6 +15,7 @@ import { useArnoldTool } from "../arnold-client.js";
 import type { OnboardingView } from "../demo/model.js";
 import { cardPlanFrom, cardProfileOf } from "../model/onboarding.js";
 import { planGoalLines } from "../model/plan-goals.js";
+import { planExtrasOf } from "../model/plan-v2.js";
 import { withRunWeek } from "../model/plan-runs.js";
 import { PlanScreen, ScreenHeader } from "../onboarding/screens.js";
 import { PlanOverview } from "../onboarding/steps.js";
@@ -104,6 +105,7 @@ export function LivePlanScreen({
             profile={live.profile}
             onAsk={onAsk}
             goals={goals}
+            extras={planExtrasOf(card.plan, card.plan_insights)}
           />
           <Button
             color="secondary"

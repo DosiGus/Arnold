@@ -2,6 +2,12 @@
  * The editable proposal rows (OBP-006): which pill, which text, the warm-up
  * line, the missing weights and the wheel's steps. Pure mapping.
  */
+import {
+  cardioLine,
+  findingsAndWishes,
+  planExtrasOf,
+  stripKindsOf,
+} from "../src/views/model/plan-v2.js";
 import { describe, expect, it } from "vitest";
 import type { OnboardingState } from "../src/shared/onboarding-contract";
 import {
@@ -175,5 +181,122 @@ describe("moving a row", () => {
     expect(movedIds(["a", "b", "c"], 0, 2)).toEqual(["b", "c", "a"]);
     expect(movedIds(["a", "b", "c"], 2, 0)).toEqual(["c", "a", "b"]);
     expect(movedIds(["a", "b"], 1, 1)).toEqual(["a", "b"]);
+  });
+});
+
+/* ------------------------------------------------ W7-02: planner v2 extras */
+
+describe("planExtrasOf (route v2)", () => {
+  const item = (id: string, over: Record<string, unknown> = {}) => ({
+    plan_item_id: id,
+    status: "active",
+    target_sets: 3,
+    target_seconds: null,
+    superset_group: null,
+    ...over,
+  });
+  const plan = (over: Record<string, unknown> = {}) =>
+    ({
+      sessions: [
+        {
+          exercises: [
+            item("i1", { target_seconds: 45, superset_group: 1 }),
+            item("i2", { superset_group: 1 }),
+            item("i3", { superset_group: 2 }),
+          ],
+        },
+      ],
+      cardio_sessions: [
+        {
+          session_id: "c1",
+          session_name: "Cardio",
+          preferred_weekday: 6,
+          minutes: 30,
+          intensity: "easy",
+          modality: "bike",
+          status: "active",
+        },
+      ],
+      ...over,
+    }) as unknown as Parameters<typeof planExtrasOf>[0];
+  const week = (leg: boolean) =>
+    ({
+      week: [1, 2, 3, 4, 5, 6, 7].map((weekday) => ({
+        weekday,
+        kinds: weekday === 1 ? ["strength"] : [],
+        ...(leg
+          ? {
+              leg_load: weekday === 1 ? "heavy" : "none",
+              minutes: weekday === 1 ? 60 : null,
+            }
+          : {}),
+      })),
+    }) as unknown as Parameters<typeof planExtrasOf>[1];
+
+  it("gives hold time in seconds and superset brackets A1/A2, none for a group of one", () => {
+    const x = planExtrasOf(plan(), week(true))!;
+    expect(x.items.get("i1")).toEqual({ hold: "3 × 45 s", superset: "A1" });
+    expect(x.items.get("i2")).toEqual({ hold: null, superset: "A2" });
+    expect(x.items.has("i3")).toBe(false);
+  });
+
+  it("shows leg load and minutes per day, cardio as a fourth kind", () => {
+    const x = planExtrasOf(plan(), week(true))!;
+    expect(x.days![0]).toMatchObject({ leg: "heavy", minutes: 60 });
+    expect(x.days![5]!.kinds).toEqual(["cardio"]);
+    expect(x.cardio[0]).toMatchObject({ weekday: 6, minutes: 30 });
+    expect(cardioLine(x.cardio[0]!)).toBe("Rad · locker · 30 Min.");
+    expect(
+      stripKindsOf([["strength"], [], [], [], [], [], []], x.cardio)[5],
+    ).toEqual(["cardio"]);
+  });
+
+  it("is null for a plan of route v1 (no leg load, hold, superset, cardio, findings)", () => {
+    const v1 = plan({
+      sessions: [{ exercises: [item("i1")] }],
+      cardio_sessions: undefined,
+    });
+    expect(planExtrasOf(v1, week(false))).toBeNull();
+  });
+
+  it("shows 'Auf deinen Wunsch' only for a stored exception (I-11)", () => {
+    const finding = (status: string) => ({
+      code: "run_inside_heavy_leg_session",
+      class: "overridable",
+      status,
+      scope: { weekday: 6 },
+      message_de: "Der Lauf liegt am Beintag.",
+      fix_hint_de: "Verschiebe den Lauf.",
+      drawback_de: "müde Beine",
+    });
+    const stored = [
+      {
+        code: "run_inside_heavy_leg_session",
+        scope: { weekday: 6 },
+        user_wording: "Das passt mir so.",
+        drawback_de: "müde Beine",
+        created_at: "x",
+      },
+    ];
+    const withWish = findingsAndWishes(
+      [finding("overridden_pending")] as never,
+      stored as never,
+    );
+    expect(withWish.findings).toEqual([]);
+    expect(withWish.wishes).toEqual([
+      expect.objectContaining({
+        wording: "Das passt mir so.",
+        drawback: "müde Beine",
+        rule: "Der Lauf liegt am Beintag.",
+      }),
+    ]);
+    // Overridden by the check but nothing stored: an ordinary finding.
+    const without = findingsAndWishes([finding("overridden")] as never, []);
+    expect(without.wishes).toEqual([]);
+    expect(without.findings[0]).toMatchObject({
+      label: "Ausnahme möglich",
+      message: "Der Lauf liegt am Beintag.",
+      hint: "Verschiebe den Lauf.",
+    });
   });
 });

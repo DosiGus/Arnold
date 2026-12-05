@@ -330,6 +330,19 @@ export function planFixtureDataset(
           retired_at_utc: null,
           created_at_utc: "2026-03-25T06:00:00Z",
           updated_at_utc: "2026-04-01T06:00:00Z",
+          // W7-02: one stored exception, for the plan card ("Auf deinen
+          // Wunsch"); invented wording.
+          overrides: [
+            {
+              code: "run_inside_heavy_leg_session",
+              scope: { weekday: 6 },
+              user_wording: "Ich radle am Samstag bewusst nach dem Beintag.",
+              drawback_de:
+                "Die Beine sind noch müde, das Cardio fällt dir schwerer.",
+              created_at: "2026-03-25T06:30:00Z",
+              plan_version: "pfx-hold",
+            },
+          ],
         },
       ],
       planItems: rows.map((r) => ({
@@ -361,6 +374,7 @@ export function planFixtureDataset(
           session_id: "pfx-s-cardio",
           session_order: 2,
           session_name: "Cardio",
+          preferred_weekday: 6,
           minutes: 30,
           intensity: "easy",
           modality: "bike",

@@ -17,5 +17,11 @@
  * raises do not count, deadlift does, low reps in reserve make a day heavy,
  * an unlogged one unknown); the week planner asks the one distance table
  * (`planner/spacing.ts`).
+ *
+ * 1.4.0 (W6-09, ARN-WP): run-walk levels step up only with effort at most 5 and
+ * no pain the next day (without an answer: no step up), repeat at effort 6 or
+ * a skipped part (`run-walk-step.ts`); easy runs without a pulse count as too
+ * hard after two in a row with effort 5 or more (`easy-effort.ts`); a hint
+ * "unter etwa 78 % deines Maximalpulses" with estimated zones.
  */
-export const RUN_RULES_VERSION = "1.3.0";
+export const RUN_RULES_VERSION = "1.4.0";

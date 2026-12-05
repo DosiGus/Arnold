@@ -205,7 +205,7 @@ export class RunWeekService {
     const data = await this.runs.options.store.read();
     const today = localDay(this.clock()().toISOString(), input.timezone);
     const setup = buildWeekSetup(data, today, input.focus, this.runs.planner);
-    const schedule = proposeWeek(setup);
+    const schedule = proposeWeek(setup, input.pain_next_day);
     return ScheduleRunWeekResponseSchema.parse({
       ok: true,
       mode: "preview",
@@ -222,11 +222,18 @@ export class RunWeekService {
   ): Promise<ScheduleRunWeekResponse> {
     const store = this.runs.options.store;
     const requestId = input.request_id!;
+    // The pain answer decides the proposal but is volatile: not part of the
+    // stored fingerprint (what is hashed is kept with the receipt).
+    const { pain_next_day: _volatile, ...stored } = input;
+    void _volatile;
     const outcome = await commitWrite<WriteResult>({
       trackerId: this.runs.options.trackerId,
       store,
       requestId,
-      fingerprint: fingerprint({ operation: "schedule_run_week", input }),
+      fingerprint: fingerprint({
+        operation: "schedule_run_week",
+        input: stored,
+      }),
       actorSubject: actor.subject,
       clock: this.clock(),
       build: (dataset, now) => {
@@ -237,7 +244,7 @@ export class RunWeekService {
           input.focus,
           this.runs.planner,
         );
-        const schedule = proposeWeek(setup);
+        const schedule = proposeWeek(setup, input.pain_next_day);
         if (previewHash(setup, schedule) !== input.preview_hash)
           throw new WriteError(
             "CONFIRMATION_REQUIRED",
