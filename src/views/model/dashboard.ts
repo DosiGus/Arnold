@@ -6,7 +6,18 @@
  */
 import type { ArnoldDashboardView } from "../../shared/arnold-view.js";
 import type { DashboardData, DashboardToday } from "../demo/dashboard.js";
-import { adjustmentHint, recapModel } from "./recap.js";
+import {
+  adjustmentHint,
+  planRulesOfferNote,
+  readinessOfferNote,
+  recapModel,
+  restHintNote,
+  shortenedNotes,
+  weekLoadNote,
+  type HintNote,
+  type OfferNote,
+  type ShortenedNote,
+} from "./recap.js";
 
 const WEEKDAYS = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
 const WEEKDAY_LONG = [
@@ -420,15 +431,48 @@ function mobilityNote(view: ArnoldDashboardView): string | undefined {
     : undefined;
 }
 
+/** What the planner (ARN-WP) adds to the overview; every part is optional. */
+export type PlanningNotes = {
+  weekLoad: HintNote | null;
+  restHint: HintNote | null;
+  /** Today's offer from the watch values, then the one-time offer. */
+  offers: OfferNote[];
+  shortened: ShortenedNote[];
+};
+
+/** The overview's model plus the planner's notes (absent without any). */
+export type DashboardModel = DashboardData & { planning?: PlanningNotes };
+
+/** Only what the answer carries: an old server shows nothing new. */
+export function planningNotes(view: ArnoldDashboardView): PlanningNotes | null {
+  const notes: PlanningNotes = {
+    weekLoad: weekLoadNote(view.week_load),
+    restHint: restHintNote(view.rest_hint),
+    offers: [
+      readinessOfferNote(view.readiness_offer),
+      planRulesOfferNote(view.plan_rules_offer),
+    ].filter((o) => o !== null),
+    shortened: shortenedNotes(view),
+  };
+  return notes.weekLoad ||
+    notes.restHint ||
+    notes.offers.length ||
+    notes.shortened.length
+    ? notes
+    : null;
+}
+
 /** The overview card's model, from one dashboard answer. */
-export function dashboardModel(view: ArnoldDashboardView): DashboardData {
+export function dashboardModel(view: ArnoldDashboardView): DashboardModel {
   const t = today(view);
   const next = view.home.next_session;
   const note = todayNote(view, t);
   const mobility = mobilityNote(view);
   const recap = recapModel(view);
   const adjusted = adjustmentHint(view);
+  const planning = planningNotes(view);
   return {
+    ...(planning ? { planning } : {}),
     ...(recap ? { recap } : {}),
     ...(adjusted ? { adjustmentHint: adjusted } : {}),
     sample: false,

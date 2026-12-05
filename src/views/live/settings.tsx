@@ -1,6 +1,7 @@
 import { Alert } from "@openai/apps-sdk-ui/components/Alert";
 import { Badge } from "@openai/apps-sdk-ui/components/Badge";
 import { Button } from "@openai/apps-sdk-ui/components/Button";
+import { Checkbox } from "@openai/apps-sdk-ui/components/Checkbox";
 import { useCallback, useEffect, useState } from "react";
 import { DataLLM } from "skybridge/web";
 import { DeleteAccountPublicResponseSchema } from "../../shared/account-contract.js";
@@ -31,7 +32,10 @@ import {
   GARMIN_STORE_URL,
   WATCH_APP_UNAVAILABLE,
 } from "../onboarding/steps.js";
-import { HEALTH_CONSENT_TEXT } from "../../shared/health-consent.js";
+import {
+  HEALTH_CONSENT_TEXT,
+  HEALTH_CONSENT_TEXT_VERSION,
+} from "../../shared/health-consent.js";
 import { WatchPairing } from "./watch-pairing.js";
 
 const errorText = (e: unknown, fallback: string) =>
@@ -190,6 +194,12 @@ function ConsentBox() {
     SetGarminHealthConsentResponseSchema,
   );
   const [status, setStatus] = useState<ConsentStatus | null>(null);
+  // The switch for offers from the daily values and the text version the
+  // stored consent refers to (both from `list_garmin_watches`).
+  const [hints, setHints] = useState<{ on: boolean; version: string | null }>({
+    on: false,
+    version: null,
+  });
   const [unavailable, setUnavailable] = useState(false);
   const [done, setDone] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -199,6 +209,10 @@ function ConsentBox() {
       call()
         .then((l) => {
           setStatus(consentStatus(l));
+          setHints({
+            on: l.health_consent.readiness_hints === true,
+            version: l.health_consent.text_version,
+          });
           setUnavailable(false);
         })
         .catch(() => setUnavailable(true)),
@@ -216,25 +230,70 @@ function ConsentBox() {
     );
   if (!status)
     return <span className="text-sm text-secondary">Wird geladen …</span>;
+  const renew = hints.version !== HEALTH_CONSENT_TEXT_VERSION;
   return (
-    <HealthConsent
-      status={status}
-      pending={set.pending}
-      done={done}
-      error={error}
-      onChange={async (granted) => {
-        setError(null);
-        setDone(null);
-        try {
-          const res = await set.call(consentInput(granted));
-          setDone(consentDoneText(res.granted, res.deleted_health_records));
-          await load();
-        } catch (e) {
-          setError(errorText(e, "Die Einwilligung ließ sich nicht speichern."));
-          await load();
-        }
-      }}
-    />
+    <>
+      <HealthConsent
+        status={status}
+        pending={set.pending}
+        done={done}
+        error={error}
+        onChange={async (granted) => {
+          setError(null);
+          setDone(null);
+          try {
+            const res = await set.call(consentInput(granted));
+            setDone(consentDoneText(res.granted, res.deleted_health_records));
+            await load();
+          } catch (e) {
+            setError(
+              errorText(e, "Die Einwilligung ließ sich nicht speichern."),
+            );
+            await load();
+          }
+        }}
+      />
+      {status.granted && status.textIsCurrent && (
+        <label className="flex items-start gap-3 text-sm">
+          <Checkbox
+            aria-label="Hinweise aus Uhrdaten"
+            checked={hints.on}
+            disabled={set.pending}
+            onCheckedChange={async (on) => {
+              setError(null);
+              setDone(null);
+              try {
+                // A new consent on the current text sets the switch anew.
+                const res = await set.call({
+                  ...consentInput(true),
+                  readiness_hints: on,
+                });
+                setDone(
+                  res.readiness_hints === true
+                    ? "Hinweise aus Uhrdaten sind an. Arnold bietet dir ein Training an, ändert aber nichts ohne dein Ja."
+                    : "Hinweise aus Uhrdaten sind aus.",
+                );
+                await load();
+              } catch (e) {
+                setError(
+                  errorText(e, "Der Schalter ließ sich nicht speichern."),
+                );
+                await load();
+              }
+            }}
+          />
+          <span className="flex flex-col gap-0.5">
+            <span>Hinweise aus Uhrdaten</span>
+            <span className="text-secondary">
+              Arnold bietet dir an harten Tagen eine leichtere Einheit an, wenn
+              deine Tageswerte vom Normalbereich abweichen.
+              {renew &&
+                " Zum Einschalten erneuerst du die Einwilligung auf den Text oben."}
+            </span>
+          </span>
+        </label>
+      )}
+    </>
   );
 }
 

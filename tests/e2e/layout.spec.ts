@@ -12,8 +12,8 @@ test.use({ viewport: { width: 375, height: 812 } });
 type App = FrameLocator;
 type Case = {
   name: string;
-  /** Which server: invented history or a new account. */
-  server?: "new";
+  /** Which server: invented history, a new account or the new planning way. */
+  server?: "new" | "v2";
   query?: string;
   /** The way from the opened card to the screen. */
   go?: (app: App) => Promise<void>;
@@ -45,6 +45,20 @@ const card = (name: string, query: string, title: string | RegExp): Case => ({
 
 const CASES: Case[] = [
   { name: "overview", ready: heading("Dein Überblick") },
+  {
+    // v2 server: the plan has no scaffold yet, so the one-time offer shows.
+    name: "overview with the one-time old-plan offer",
+    server: "v2",
+    ready: async (app) => {
+      await heading("Einmalig: neuer Planer")(app);
+      await expect(
+        app.getByRole("button", { name: "Nein danke" }),
+      ).toBeVisible();
+      await expect(
+        app.getByRole("button", { name: "Ja, neu vorschlagen" }),
+      ).toBeVisible();
+    },
+  },
   screen("records", "Alle Rekorde ansehen", "Rekorde"),
   screen("goals", "Ziel hinzufügen", "Ziele"),
   {
@@ -146,7 +160,16 @@ for (const theme of ["light", "dark"] as const)
       page,
     }, info) => {
       const first = info.project.name === "webkit" ? 8860 : 8850;
-      const base = `http://127.0.0.1:${c.server === "new" ? first + 1 : first}`;
+      // 8850/8860 history, +1 new account; 8920/8930 the new planning way.
+      const port =
+        c.server === "v2"
+          ? info.project.name === "webkit"
+            ? 8930
+            : 8920
+          : c.server === "new"
+            ? first + 1
+            : first;
+      const base = `http://127.0.0.1:${port}`;
       await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
       const query = `${c.query ?? ""}${c.query ? "&" : "?"}theme=${theme}`;
       const { app, errors } = await open(page, base, query);
