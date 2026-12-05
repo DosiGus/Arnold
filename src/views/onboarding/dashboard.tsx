@@ -13,8 +13,17 @@ import {
   AnimateLayout,
 } from "@openai/apps-sdk-ui/components/Transition";
 import { useLayoutEffect, useRef, useState } from "react";
+import { z } from "zod";
+import { PlanAdjustmentWriteResponseSchema } from "../../shared/plan-adjustment-contract.js";
 import type { PlanKind } from "../demo/model.js";
 import type { DashboardData, DashboardToday } from "../demo/dashboard.js";
+import { dataChanged } from "../live/data-changed.js";
+import { deviceZone, useCardWrite, WriteAlert } from "../live/card-kit.js";
+import type { PlanningNotes } from "../model/dashboard.js";
+import type { HintNote, OfferNote, ShortenedNote } from "../model/recap.js";
+
+/** `decline_training_offer` answers with the receipt; only "ok" is read. */
+const DeclineAnswerSchema = z.looseObject({ ok: z.boolean() });
 
 const KIND_LABEL: Record<DashboardToday["kind"], string> = {
   strength: "Krafttraining",
@@ -272,6 +281,13 @@ function Recap({
           ))}
         </ul>
       )}
+      {recap.weekLoad && (
+        <div className="flex items-baseline justify-between gap-3 border-t border-subtle pt-2 text-sm">
+          <span className="text-secondary">Wochenlast</span>
+          <span className="tabular-nums">{recap.weekLoad}</span>
+        </div>
+      )}
+      {recap.hint && <HintAlert hint={recap.hint} />}
       {recap.suggestion && <p className="m-0 text-sm">{recap.suggestion}</p>}
       <div className="flex flex-col gap-2">
         {recap.suggestion && (
@@ -288,6 +304,178 @@ function Recap({
           Verstanden
         </Button>
       </div>
+    </section>
+  );
+}
+
+/** A hint of the server (week load, rest times); the sentence is the server's. */
+function HintAlert({ hint }: { hint: HintNote }) {
+  return (
+    <div role="note" className="flex flex-col gap-1">
+      <Alert
+        color="info"
+        variant="soft"
+        title={hint.title}
+        description={hint.text ?? undefined}
+      />
+      {hint.footnote && (
+        <p className="m-0 text-xs text-secondary">{hint.footnote}</p>
+      )}
+    </div>
+  );
+}
+
+/** A hint on the overview: "Verstanden" hides it until the card is opened again. */
+function HintCard({ hint }: { hint: HintNote }) {
+  const [hidden, setHidden] = useState(false);
+  if (hidden) return null;
+  return (
+    <div className="flex flex-col gap-2">
+      <HintAlert hint={hint} />
+      <Button
+        color="secondary"
+        variant="soft"
+        block
+        onClick={() => setHidden(true)}
+      >
+        Verstanden
+      </Button>
+    </div>
+  );
+}
+
+/**
+ * An offer with "Ja" and "Nein". "Nein" is remembered by the server
+ * (`decline_training_offer`), "Ja" is the adjustment the server prepared
+ * (`create_plan_adjustment`); the offer without a ready adjustment is talked
+ * through in the chat. Nothing happens without the click.
+ */
+function OfferCard({
+  offer,
+  onAsk,
+}: {
+  offer: OfferNote;
+  onAsk: (sentence: string) => void;
+}) {
+  const decline = useCardWrite("decline_training_offer", DeclineAnswerSchema);
+  const adjust = useCardWrite(
+    "create_plan_adjustment",
+    PlanAdjustmentWriteResponseSchema,
+  );
+  const [gone, setGone] = useState(false);
+  if (gone) return null;
+  const busy = decline.pending || adjust.pending;
+  const finish = (answer: unknown) => {
+    if (!answer) return;
+    setGone(true);
+    dataChanged();
+  };
+  const no = async () =>
+    finish(
+      await decline.send(offer.offerId, (request_id) => ({
+        request_id,
+        offer_id: offer.offerId,
+      })),
+    );
+  const yes = async () =>
+    offer.yes &&
+    finish(
+      await adjust.send(offer.offerId, (request_id) => ({
+        ...offer.yes!.input,
+        request_id,
+        timezone: deviceZone(),
+      })),
+    );
+  return (
+    <section
+      aria-label={offer.title}
+      className="flex flex-col gap-3 rounded-2xl border border-subtle bg-surface p-4"
+    >
+      <div className="flex flex-wrap items-center gap-2">
+        <Badge color="secondary" variant="soft" pill>
+          {offer.tag}
+        </Badge>
+        <h3 className="heading-xs m-0">{offer.title}</h3>
+      </div>
+      <p className="m-0 text-sm">{offer.text}</p>
+      {offer.basis && (
+        <p className="m-0 text-xs text-secondary">{offer.basis}</p>
+      )}
+      <WriteAlert error={decline.error ?? adjust.error} />
+      <div className="flex flex-col gap-2">
+        {offer.yes && (
+          <Button
+            color="primary"
+            block
+            loading={adjust.pending}
+            disabled={busy}
+            onClick={yes}
+          >
+            {offer.yes.label}
+          </Button>
+        )}
+        {offer.talk && (
+          <Button
+            color="primary"
+            block
+            disabled={busy}
+            onClick={() => onAsk(offer.talk!.sentence)}
+          >
+            {offer.talk.label}
+          </Button>
+        )}
+        <Button
+          color="secondary"
+          variant="soft"
+          block
+          loading={decline.pending}
+          disabled={busy}
+          onClick={no}
+        >
+          {offer.noLabel}
+        </Button>
+      </div>
+    </section>
+  );
+}
+
+/** "Heute kürzer": what the adjustment shortened, as the server sent it. */
+function ShortenedCard({
+  items,
+  onStart,
+}: {
+  items: ShortenedNote[];
+  onStart: () => void;
+}) {
+  return (
+    <section
+      aria-label="Heute kürzer"
+      className="flex flex-col gap-3 rounded-2xl border border-subtle bg-surface p-4"
+    >
+      <h3 className="heading-xs m-0">Heute kürzer</h3>
+      <ul className="m-0 flex list-none flex-col gap-2 p-0 text-sm">
+        {items.map((s) => (
+          <li
+            key={s.sessionId}
+            className="flex flex-col gap-0.5 border-t border-subtle pt-2 first:border-0 first:pt-0"
+          >
+            <span className="font-medium">{s.name}</span>
+            <span className="text-secondary">
+              {s.dropped.length
+                ? `Entfällt: ${s.dropped.join(", ")}`
+                : "Keine Übung entfällt."}
+            </span>
+            {!s.fits && (
+              <span className="text-secondary">
+                Es dauert trotzdem länger als gewünscht.
+              </span>
+            )}
+          </li>
+        ))}
+      </ul>
+      <Button color="primary" block onClick={onStart}>
+        Training ansehen
+      </Button>
     </section>
   );
 }
@@ -311,7 +499,7 @@ export function Dashboard({
 }: {
   /** The user dismissed the recap or followed it to the next training. */
   onRecapSeen?: (workoutId: string) => void;
-  d: DashboardData;
+  d: DashboardData & { planning?: PlanningNotes };
   /** Sends a sentence to the chat (the model answers with the right tool). */
   onAsk: (sentence: string) => void;
   go: (screen: Screen, kind?: PlanKind) => void;
@@ -353,6 +541,18 @@ export function Dashboard({
               Anpassung ansehen
             </Button>
           </div>
+        )}
+
+        {d.planning?.offers.map((o) => (
+          <OfferCard key={o.offerId} offer={o} onAsk={onAsk} />
+        ))}
+        {d.planning?.weekLoad && <HintCard hint={d.planning.weekLoad} />}
+        {d.planning?.restHint && <HintCard hint={d.planning.restHint} />}
+        {d.planning && d.planning.shortened.length > 0 && (
+          <ShortenedCard
+            items={d.planning.shortened}
+            onStart={() => go("training", "strength")}
+          />
         )}
 
         <div className="grid grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] gap-2">
