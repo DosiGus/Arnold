@@ -31,7 +31,6 @@ import {
   FIRST_WEEK_COUNTS_SHARE,
   INACTIVE_NO_HARD_WEEKS,
   LAST_HEAVY_LEGS_BEFORE_RACE_DAYS,
-  LAST_TRAINING_TO_STAGE,
   LEG_BLOCK_EARLY_WEEKS,
   LEG_DAY_CAP_LIGHT,
   LEG_SETS_MIN_MODIFIED_WEEK,
@@ -40,7 +39,6 @@ import {
   LIGHTER_RIR_ADD,
   LIGHTER_SETS_FACTOR,
   MAX_HARD_RUNS_BASE_PHASE,
-  OLDER_AGE_YEARS,
   PLANNER_TARGET_RIR_MAX,
   PLYO_BLOCK_WEEKS,
   POST_RACE_FIRST_RUN_MAX_MIN,
@@ -239,31 +237,16 @@ function stageOfGap(days: number): number {
 }
 
 /**
- * The F71 stage active in this week (U-b-37, R-F71-02, R-F74-04). From
- * `strength_gap_days` the caller passes it for the weeks of the return; from
- * the setup answer `last_training` it acts at the plan start only (stage 1
- * and 2 in week 1, stages 3 to 5 in weeks 1–2). From 65 years one stage
- * stricter (from stage 1 on; at most 5).
+ * The F71 stage active in this week (U-b-37, R-F71-02). Only a measured gap
+ * the caller passes (`strength_gap_days`, from the logged history) sets a
+ * stage. Kevin 05.12.2026 ("Leitplanken statt Rezept"): the setup answer on
+ * the last training and the age never lower a plan; experienced is
+ * experienced.
  */
-function activeStage(
-  state: PlannerState,
-  profile: PlannerProfile | null,
-  week: number,
-  older: boolean,
-): number {
-  let stage = 0;
-  if (state.strength_gap_days !== null) {
-    stage = stageOfGap(state.strength_gap_days);
-  } else {
-    const last = profile?.strength_last_training ?? null;
-    if (last !== null && last !== "never") {
-      const s = LAST_TRAINING_TO_STAGE[last];
-      const weeks = s >= 3 ? RAMP_WEEKS : 1;
-      if (week <= weeks) stage = s;
-    }
-  }
-  if (older && stage >= 1) stage = Math.min(5, stage + 1);
-  return stage;
+function activeStage(state: PlannerState): number {
+  return state.strength_gap_days !== null
+    ? stageOfGap(state.strength_gap_days)
+    : 0;
 }
 
 /* ------------------------------------------------------------ planWeek */
@@ -413,8 +396,6 @@ export function planWeek(
 
   const strengthLevel = template.levels.strength;
   const runLevel = template.levels.run;
-  const older =
-    profile.age_years !== null && profile.age_years >= OLDER_AGE_YEARS;
   const unitsOn = (weekday: number) => {
     const td = template.days[weekday - 1]!;
     return (
@@ -524,7 +505,7 @@ export function planWeek(
   const noHardReentry = runGap !== null && runGap > REENTRY_NO_HARD_ABOVE_DAYS;
   const runWalkTemplate = template.runs.some((r) => r.run_type === "run_walk");
   const hasSessions = template.sessions.length > 0;
-  const stage = hasSessions ? activeStage(state, profile, week, older) : 0;
+  const stage = hasSessions ? activeStage(state) : 0;
   // B-08 (W2-09b, G-8): without a known block start the plan start is the
   // block start (fail closed: never an open hard run for a run beginner).
   const blockStart =
@@ -545,8 +526,7 @@ export function planWeek(
   // (F71); from `last_training` activeStage keeps it to weeks 1–2.
   const ramp =
     hasSessions &&
-    (((strengthLevel === "beginner" || older) && week <= RAMP_WEEKS) ||
-      stage === 5);
+    ((strengthLevel === "beginner" && week <= RAMP_WEEKS) || stage === 5);
   const physicalEarly = profile.job === "physical" && firstFourWeeks;
   // R-F6-02: a run beginner with strength from intermediate keeps the leg
   // sets at the lower end of the range in the first 4 weeks.

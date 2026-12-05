@@ -963,7 +963,7 @@ export function planTemplate(
     data: Decision["data"];
   }> = [];
 
-  // Levels (F6, R-F1-08, U-b-37): unknown → beginner, "never" trained → beginner.
+  // Levels (F6, U-b-37): "never" trained → beginner; unknown → needs_input.
   let strengthLevel: Level | null = null;
   if (strength) {
     strengthLevel = profile.strength_level;
@@ -972,26 +972,12 @@ export function planTemplate(
       LAST_TRAINING_TO_STAGE.never === "beginner"
     )
       strengthLevel = "beginner";
-    if (strengthLevel === null) {
-      strengthLevel = "beginner";
-      assumptions.push({
-        field: "strength_level",
-        assumed: "beginner",
-        reason_code: "strength_level_unknown",
-      });
-    }
+    // Kevin 05.12.2026: an unknown level is asked, never planned as a
+    // beginner (needs_input below).
   }
   let runLevel: Level | null = null;
   if (running) {
     runLevel = profile.run?.run_level ?? null;
-    if (runLevel === null) {
-      runLevel = "beginner";
-      assumptions.push({
-        field: "run.run_level",
-        assumed: "beginner",
-        reason_code: "run_level_unknown",
-      });
-    }
   }
   const levels = { strength: strengthLevel, run: runLevel };
   const base = emptyTemplate(mode, priority, reason, levels);
@@ -1007,6 +993,9 @@ export function planTemplate(
   if (both && profile.run_placement === null && mode === "onboarding")
     missing.push("training.run_placement");
   if (profile.health_notice === null) missing.push("person.health_notice");
+  if (strength && strengthLevel === null)
+    missing.push("training.strength_background");
+  if (running && runLevel === null) missing.push("training.run.background");
   if (missing.length > 0)
     return { ...base, status: "needs_input", missing, assumptions: [] };
 
@@ -1295,6 +1284,21 @@ export function planTemplate(
         const surplus = l - limit;
         l = limit;
         if (priority !== "running" && !counts.combined) k += surplus;
+      }
+      // Kevin 05.12.2026: the user's number of runs counts. More runs than
+      // the table gives take strength days, as far as the running stage
+      // allows and at least three strength days stay (fewer leave no room
+      // to keep hard and long runs away from heavy legs).
+      if (
+        runsWanted !== null &&
+        runsWanted > l &&
+        priority !== "running" &&
+        !counts.combined
+      ) {
+        const more = Math.max(0, Math.min(runsWanted, runsCap) - l);
+        const move = Math.min(more, Math.max(0, k - 3));
+        k -= move;
+        l += move;
       }
       // R-F14-03/-07: a strength beginner keeps at most three strength days.
       if (strengthBeginner && k > BEGINNER_MAX_STRENGTH_DAYS_DEFAULT) {

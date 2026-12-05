@@ -156,6 +156,17 @@ function inactiveOf(
   return sr === "none" && rr === "none" ? true : null;
 }
 
+/**
+ * Two stages only (Kevin, 05.12.2026, "Leitplanken statt Rezept"): new
+ * (beginner) or experienced. Every experienced level plans as `advanced`,
+ * so 1–3 years and older stored "intermediate" answers get normal plans.
+ * Unknown stays null; the planner then asks instead of guessing.
+ */
+export function twoStageLevel(level: Level | null | undefined): Level | null {
+  if (level === null || level === undefined) return null;
+  return level === "beginner" ? "beginner" : "advanced";
+}
+
 /** Run break of the running status; regular running is no break. */
 function runGapOf(
   b: RunBackground | undefined,
@@ -189,7 +200,7 @@ function runOf(raw: PlannerProfileRaw): PlannerProfile["run"] {
       stored?.long_run_minutes_max ?? setup?.long_run_minutes_max ?? null,
     long_run_minutes_firm:
       stored?.long_run_minutes_firm ?? setup?.long_run_minutes_firm ?? null,
-    run_level: experienceOf(setup?.background) as Level | null,
+    run_level: twoStageLevel(experienceOf(setup?.background) as Level | null),
     run_gap: runGapOf(setup?.background),
   };
 }
@@ -316,10 +327,11 @@ export function plannerProfileFor(
       .filter((g) => g !== primary)
       .slice(0, 3),
     // OR-111: a complete training status decides before a stored level.
-    strength_level:
+    strength_level: twoStageLevel(
       (experienceOf(t.strength_background) as Level | null) ??
-      t.experience ??
-      null,
+        t.experience ??
+        null,
+    ),
     strength_last_training: lastTrainingOf(t.strength_background),
     inactive_3m: inactiveOf(t.strength_background, t.run?.background),
     days_per_week: days,

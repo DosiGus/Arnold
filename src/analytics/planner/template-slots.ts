@@ -271,6 +271,8 @@ export const TEMPLATE_SLOTS: Readonly<
       extra: SHOULDER_ARMS,
     },
   ],
+  // Kevin 05.12.2026: a second chest press at another angle, so two upper
+  // days reach the weekly range (one press alone capped chest at 8).
   upper: [
     {
       patterns: ["push_horizontal"],
@@ -283,11 +285,18 @@ export const TEMPLATE_SLOTS: Readonly<
       role: "secondary",
       sets: [3, 4],
     },
-    { patterns: ["push_vertical"], role: "secondary", sets: [3, 3] },
+    { patterns: ["push_vertical"], role: "secondary", sets: [3, 4] },
     {
       patterns: ["pull_vertical", "pull_horizontal"],
       role: "secondary",
-      sets: [3, 3],
+      sets: [3, 4],
+    },
+    // Fifth place, so slots 2 and 4 keep their plane swap (specsOf).
+    {
+      patterns: ["push_horizontal"],
+      role: "secondary",
+      sets: [3, 4],
+      other_angle_than_first: true,
     },
     {
       patterns: ["isolation_upper"],

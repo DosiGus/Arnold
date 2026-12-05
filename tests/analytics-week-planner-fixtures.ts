@@ -525,7 +525,9 @@ export function randomProfile(
           )
         : [],
     strength_level: strength
-      ? pick(rng, ["beginner", "intermediate", "advanced", null] as const)
+      ? // Since 05.12.2026 an unknown level gives needs_input; the fourth
+        // choice stays so the seeds keep their sequence.
+        pick(rng, ["beginner", "intermediate", "advanced", "advanced"] as const)
       : null,
     strength_last_training: pick(rng, [
       "current",

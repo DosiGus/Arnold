@@ -211,31 +211,33 @@ export const LEG_BLOCK_EARLY_WEEKS = 2;
 /* ----------------------------------------------------------------- 4.3 Strength volume */
 
 /** sets/week. Source: F19. */
+// Kevin 05.12.2026: experienced users start in the middle of the range,
+// not at its lower end (two stages, every experienced level is advanced).
 export const WEEKLY_SET_RANGES = {
   muscle_gain: {
     beginner: { min: 6, max: 10, start: 8 },
     intermediate: { min: 10, max: 16, start: 12 },
-    advanced: { min: 12, max: 20, start: 14 },
+    advanced: { min: 12, max: 20, start: 16 },
   },
   fat_loss: {
     beginner: { min: 6, max: 10, start: 8 },
     intermediate: { min: 10, max: 14, start: 10 },
-    advanced: { min: 12, max: 16, start: 12 },
+    advanced: { min: 12, max: 16, start: 14 },
   },
   strength: {
     beginner: { min: 6, max: 10, start: 6 },
     intermediate: { min: 8, max: 14, start: 10 },
-    advanced: { min: 10, max: 16, start: 12 },
+    advanced: { min: 10, max: 16, start: 13 },
   },
   general_fitness: {
     beginner: { min: 6, max: 8, start: 6 },
     intermediate: { min: 8, max: 12, start: 10 },
-    advanced: { min: 10, max: 14, start: 10 },
+    advanced: { min: 10, max: 14, start: 12 },
   },
   endurance_running: {
     beginner: { min: 4, max: 8, start: 6 },
     intermediate: { min: 6, max: 10, start: 8 },
-    advanced: { min: 8, max: 12, start: 8 },
+    advanced: { min: 8, max: 12, start: 10 },
   },
 } as const satisfies Record<PrimaryGoal, Record<Level, SetRange>>;
 
