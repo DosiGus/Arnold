@@ -62,6 +62,7 @@ if [[ -n "$(git status --porcelain)" ]]; then
   exit 1
 fi
 RELEASE="$(git rev-parse HEAD)"
+SAME_TREE=()
 git fetch --quiet origin
 if [[ -z "$(git branch -r --contains "$RELEASE")" ]]; then
   echo "Commit $RELEASE ist nicht auf GitHub. Erst pushen, dann deployen." >&2
@@ -73,12 +74,39 @@ command -v gh >/dev/null || {
 }
 CI="$(gh run list --commit "$RELEASE" --workflow check.yml \
   --json status,conclusion --jq '[.[] | select(.conclusion == "success")] | length' 2>/dev/null || true)"
+PROOF="$RELEASE"
 if [[ "${CI:-0}" == 0 ]]; then
-  echo "Für $RELEASE gibt es keinen grünen CI-Lauf (check.yml). Erst grün, dann deployen." >&2
+  # No green run on this exact commit. It still counts if another commit with
+  # the identical git tree (typically the merge commit of a PR whose head was
+  # up to date with main) has one: same tree, same files, same check result.
+  TREE="$(git rev-parse "$RELEASE^{tree}")"
+  CANDIDATES="$(git log --format=%H -n 50 origin/main --first-parent 2>/dev/null || true)"
+  CANDIDATES="$CANDIDATES"$'\n'"$(git for-each-ref --format='%(objectname)' refs/remotes/origin | sort -u)"
+  while read -r CAND; do
+    [[ -z "$CAND" || "$CAND" == "$RELEASE" ]] && continue
+    [[ "$(git rev-parse "$CAND^{tree}" 2>/dev/null || true)" == "$TREE" ]] && SAME_TREE+=("$CAND")
+  done < <(printf '%s\n' "$CANDIDATES" | awk '!seen[$0]++')
+  # Parents of the release (e.g. the PR head of a merge commit) are candidates too.
+  for CAND in $(git rev-list --parents -n 1 "$RELEASE" | cut -d' ' -f2-); do
+    [[ "$(git rev-parse "$CAND^{tree}")" == "$TREE" ]] && SAME_TREE+=("$CAND")
+  done
+  for CAND in "${SAME_TREE[@]:-}"; do
+    [[ -z "$CAND" ]] && continue
+    N="$(gh run list --commit "$CAND" --workflow check.yml \
+      --json conclusion --jq '[.[] | select(.conclusion == "success")] | length' 2>/dev/null || true)"
+    if [[ "${N:-0}" != 0 ]]; then
+      PROOF="$CAND"
+      echo "› Beleg: grüner check.yml-Lauf auf Commit $CAND mit identischem Git-Baum ($TREE)"
+      break
+    fi
+  done
+fi
+if [[ "$PROOF" == "$RELEASE" && "${CI:-0}" == 0 ]]; then
+  echo "Für $RELEASE gibt es keinen grünen CI-Lauf (check.yml), auch nicht auf einem Commit mit identischem Git-Baum. Erst grün, dann deployen." >&2
   gh run list --commit "$RELEASE" --workflow check.yml >&2 || true
   exit 1
 fi
-echo "› Release $RELEASE (committet, gepusht, CI grün)"
+echo "› Release $RELEASE (committet, gepusht, CI grün auf $PROOF)"
 
 # Build from a clean copy of the commit, never from the working folder.
 SOURCE="$(mktemp -d)"

@@ -19,7 +19,7 @@ Alle Befehle setzen `gcloud config set project arnold-513219` voraus.
 
 Während der Beta: nur in ruhigen Zeiten und vorher ankündigen. Ein Deploy setzt keine Nutzerdaten zurück; sie liegen in der Datenbank. Braucht ein Stand eine neue Migration, zuerst `npm run db:migrate` (mit `DATABASE_ADMIN_URL`), dann deployen: Der Server startet nur auf genau dem erwarteten Schemastand.
 
-1. Stand auf `main` committen und pushen. Warten, bis die CI für diesen Commit grün ist.
+1. Stand auf `main` committen und pushen. Warten, bis die CI für diesen Commit grün ist (oder für den PR-Head mit gleichem Baum, siehe unten). Die CI läuft in parallelen Jobs; der Sammeljob `check` fasst sie zusammen.
 2. Im Haupt-Checkout auf `main`:
    ```bash
    npm run deploy:cloud-run -- arnold-513219 even-invention-38-staging.authkit.app
@@ -29,7 +29,7 @@ Das Skript bricht ab, wenn
 
 - nicht committete Änderungen da sind,
 - der Commit nicht auf GitHub liegt,
-- für den Commit kein grüner CI-Lauf (`check.yml`) existiert,
+- für den Commit kein grüner CI-Lauf (`check.yml`) existiert. Als Beleg gilt auch ein Commit mit exakt gleichem Git-Baum (`git rev-parse <sha>^{tree}`), für den ein grüner Lauf existiert, typisch der Merge-Commit eines PR, dessen Head vorher auf `main` aktualisiert wurde. Das Skript nennt den Beleg-Commit; bei jedem Unterschied im Baum gilt die Regel wie bisher,
 - `/health` danach nicht genau diesen Commit als `release` meldet,
 - `/mcp` ohne Token nicht mit 401 antwortet.
 
