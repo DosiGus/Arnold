@@ -53,6 +53,9 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      # Some tests read the built views (dist/views).
+      - name: Build views
+        run: npm run build:ui
       # Each runner starts its own embedded Postgres (tests/setup/postgres.ts).
       - name: Unit and integration tests (Vitest)
         run: npx vitest run --shard=${{ matrix.shard }}/2
