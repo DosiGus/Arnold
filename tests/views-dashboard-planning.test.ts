@@ -7,7 +7,10 @@ import { describe, expect, it } from "vitest";
 import { buildDashboardView } from "../src/server/arnold-presenter";
 import { demoHistoryDataset } from "../src/server/plan/demo-history";
 import type { ArnoldDashboardView } from "../src/shared/arnold-view";
-import type { WeekLoadView } from "../src/shared/recap-contract";
+import type {
+  ReviewOfferView,
+  WeekLoadView,
+} from "../src/shared/recap-contract";
 import { dashboardModel, planningNotes } from "../src/views/model/dashboard";
 import { recapModel } from "../src/views/model/recap";
 
@@ -182,5 +185,87 @@ describe("recap notes", () => {
     expect(m?.hint?.kind).toBe("rest");
     expect(recap({})?.hint).toBeNull();
     expect(recap({})?.weekLoad).toBeNull();
+  });
+});
+
+describe("review offers (W7-03c)", () => {
+  const offer = (
+    over: Partial<ReviewOfferView> & Pick<ReviewOfferView, "kind">,
+  ): ReviewOfferView => ({
+    offer_id: `2026-11-03:${over.kind}:move`,
+    message_de: `Satz des Servers (${over.kind}).`,
+    ...over,
+  });
+  const notes = (list: ReviewOfferView[]) =>
+    planningNotes(view({ review_offers: list }))?.offers ?? [];
+
+  it("shows nothing without review_offers (old server, route v1)", () => {
+    expect(planningNotes(view({}))).toBeNull();
+  });
+
+  it("keeps the server's order and text, each with an id for a no", () => {
+    const list = [
+      offer({ kind: "plan_rebuild", weeks_since: 35 }),
+      offer({ kind: "step_goal", step_target: 8000 }),
+      offer({ kind: "missed_move" }),
+    ];
+    const out = notes(list);
+    expect(out.map((o) => o.offerId)).toEqual(list.map((o) => o.offer_id));
+    expect(out.map((o) => o.text)).toEqual(list.map((o) => o.message_de));
+    expect(out.every((o) => o.noLabel === "Nein danke")).toBe(true);
+  });
+
+  it("yes is always the chat (a swap needs a draft), never a direct write", () => {
+    const first = view({}).exercises.slice(0, 2);
+    const out = notes([
+      offer({
+        kind: "ladder_step",
+        swap: {
+          plan_item_id: "pi-1",
+          from_exercise_id: first[0]!.exercise_id,
+          to_exercise_id: first[1]!.exercise_id,
+        },
+      }),
+      offer({ kind: "plateau", finding: "technique_hint" }),
+    ]);
+    for (const o of out) {
+      expect(o.yes).toBeNull();
+      expect(o.talk?.label).toBe("Im Chat besprechen");
+    }
+    expect(out[0]!.talk?.sentence).toContain(first[0]!.name);
+    expect(out[0]!.talk?.sentence).toContain(first[1]!.name);
+  });
+
+  it("a note or the advice to see a doctor is only a hint", () => {
+    const [note, check, lighter] = notes([
+      offer({ kind: "lighter_week", signal: "note" }),
+      offer({ kind: "lighter_week", signal: "check_up" }),
+      offer({ kind: "lighter_week", signal: "lighter_week" }),
+    ]);
+    expect(note).toMatchObject({ notice: true, talk: null, tag: "Hinweis" });
+    expect(check).toMatchObject({ notice: true, title: "Lass es abklären" });
+    expect(lighter!.notice).toBeUndefined();
+    expect(lighter!.talk).not.toBeNull();
+  });
+
+  it("the recap's own list is used when the overview has none", () => {
+    const m = planningNotes(
+      view({
+        recap: {
+          workout_id: "w-1",
+          date: "2026-11-03",
+          title: "Push",
+          from_watch: false,
+          exercise_count: 1,
+          working_set_count: 1,
+          records: [],
+          week_goal: null,
+          suggestion: null,
+          next_session_id: null,
+          review_offers: [offer({ kind: "plan_review" })],
+        },
+      }),
+    );
+    expect(m?.offers).toHaveLength(1);
   });
 });
