@@ -1,6 +1,10 @@
 import AxeBuilder from "@axe-core/playwright";
 import { test, expect, type Page } from "@playwright/test";
 import { spawn, type ChildProcess } from "node:child_process";
+import type { AddressInfo } from "node:net";
+import { createHttpApp } from "../../src/server/http";
+import { createFixtureOnboarding } from "../../src/server/onboarding/fixture";
+import { planFixtureDataset } from "../../src/server/plan/fixture";
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { callTool } from "./helpers";
@@ -226,3 +230,74 @@ for (const [theme, account] of [
     ).toBeVisible();
     expect(errors).toEqual([]);
   });
+
+/**
+ * W7-02: the plan card of the new planning way: hold time in seconds,
+ * superset brackets, own cardio as a fourth kind with minutes, intensity and
+ * mode, and the stored exception ("Auf deinen Wunsch" with its drawback).
+ * A server of its own with the `hold_cardio` plan (invented data).
+ */
+for (const theme of ["light", "dark"] as const) {
+  test(`plan card: hold, superset, cardio, exception at 375 px (${theme})`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
+    const server = createHttpApp({
+      allowedHosts: ["127.0.0.1"],
+      allowedOrigins: [],
+      planner: "v2",
+      workoutRuntime: createFixtureOnboarding({
+        dataset: planFixtureDataset("hold_cardio"),
+        planner: "v2",
+      }),
+    }).listen(0, "127.0.0.1");
+    try {
+      await new Promise((ready) => server.once("listening", ready));
+      const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+      const { app, errors } = await open(page, base, `?theme=${theme}`);
+      await app.getByRole("button", { name: "Trainingsplan" }).click();
+      await expect(
+        app.getByRole("heading", { name: "Dein Plan" }),
+      ).toBeVisible();
+      // Own cardio: card with minutes, intensity and mode.
+      await expect(
+        app.getByRole("heading", { name: "Cardio", exact: true }),
+      ).toBeVisible();
+      await expect(app.getByText("Rad · locker · 30 Min.")).toBeVisible();
+      // The stored exception, in the user's words, with its drawback.
+      await expect(
+        app.getByText(
+          "Auf deinen Wunsch: Ich radle am Samstag bewusst nach dem Beintag.",
+        ),
+      ).toBeVisible();
+      await expect(app.getByText(/^Nachteil: Die Beine/)).toBeVisible();
+      // Open the session: hold time and superset brackets.
+      await app.getByRole("button", { name: /Rumpf/ }).click();
+      await expect(app.getByText("3 × 45 s")).toBeVisible();
+      await expect(app.getByText("Supersatz A1")).toBeVisible();
+      await expect(app.getByText("Supersatz A2")).toBeVisible();
+      await page.waitForTimeout(600);
+      const axe = await new AxeBuilder({ page })
+        .include(["iframe", "section[aria-labelledby=plan-cardio]"])
+        .include(["iframe", "section[aria-labelledby=plan-wishes]"])
+        .analyze();
+      expect(
+        axe.violations.flatMap((v) =>
+          v.nodes.map((n) => `${v.id}: ${n.html} ${n.failureSummary}`),
+        ),
+      ).toEqual([]);
+      expect(
+        await app
+          .locator("html")
+          .evaluate((e) => e.scrollWidth <= e.clientWidth + 1),
+      ).toBe(true);
+      await page.locator("iframe").screenshot({
+        path: `${SHOTS}/W7-02-plan-card-${theme}.png`,
+        animations: "disabled",
+      });
+      expect(errors).toEqual([]);
+    } finally {
+      server.close();
+    }
+  });
+}

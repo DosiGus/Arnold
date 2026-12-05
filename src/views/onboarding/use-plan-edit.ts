@@ -9,6 +9,11 @@ import {
   type PlanWriteResponse,
 } from "../../shared/plan-contract.js";
 import {
+  PLAN_RULE_CODES_HARD,
+  PLAN_RULE_CODES_OVERRIDABLE,
+} from "../../analytics/planner/constants.js";
+import { ruleFromDetails } from "../model/plan-v2.js";
+import {
   ArnoldCallError,
   newRequestId,
   useArnoldTool,
@@ -23,7 +28,31 @@ export type DraftRef = { plan_version_id: string; row_revision: number };
 /** What the user reads when a change could not be stored. */
 export function editErrorText(e: unknown): string {
   const code = e instanceof ArnoldCallError ? e.code : "UNKNOWN";
+  if (e instanceof ArnoldCallError && code === "PLAN_INVALID") {
+    // Planner v2: the refusal names the rule and says if an exception goes.
+    const rule = ruleFromDetails(e.details);
+    if (rule) {
+      const ending = (
+        PLAN_RULE_CODES_OVERRIDABLE as readonly string[]
+      ).includes(rule.code)
+        ? "Wenn du es trotzdem willst, sag im Chat, warum: Dann speichere ich es als Ausnahme."
+        : (PLAN_RULE_CODES_HARD as readonly string[]).includes(rule.code)
+          ? "Dafür gibt es keine Ausnahme."
+          : "";
+      return `Das geht so nicht: ${rule.text} ${ending}`.trim();
+    }
+  }
   switch (code) {
+    case "OVERRIDE_NOT_ALLOWED":
+      return "Für diese Regel gibt es keine Ausnahme.";
+    case "OVERRIDE_REASON_MISSING":
+      return "Für eine Ausnahme brauche ich deinen Grund in eigenen Worten. Sag ihn im Chat.";
+    case "OVERRIDE_LIMIT_EXCEEDED":
+      return "Du hast schon fünf Ausnahmen gespeichert. Nimm zuerst eine zurück.";
+    case "INVALID_HOLD":
+      return "Eine Halteübung zählt in Sekunden, nicht in Wiederholungen. So passt das nicht.";
+    case "INVALID_SUPERSET":
+      return "Diese Übungen lassen sich nicht als Supersatz verbinden.";
     case "REVISION_CONFLICT":
     case "STALE_CONFIRMATION":
       return "Der Plan wurde gerade an anderer Stelle geändert. Du siehst jetzt den aktuellen Stand, bitte versuch es noch einmal.";

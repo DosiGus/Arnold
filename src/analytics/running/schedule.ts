@@ -82,6 +82,11 @@ export interface ScheduleRunWeekInput extends WeekContextInput {
   readonly fixed_runs?: readonly FixedRunInput[];
   readonly paces?: TempoZones | null;
   readonly hr_zones?: HrZones | null;
+  /**
+   * Answer to "Schmerz am Tag danach?" after run-walk units (W6-09). Volatile:
+   * given by the user in the call, never stored; absent = no step up.
+   */
+  readonly pain_next_day?: boolean | null;
 }
 
 export interface ScheduledRun {
@@ -253,10 +258,13 @@ export function scheduleRunWeek(input: ScheduleRunWeekInput): RunWeekSchedule {
       experience: exp,
       environment,
       has_paces: (input.paces ?? null) !== null,
+      pain_next_day: input.pain_next_day ?? null,
+      zone_source: input.hr_zones?.source,
       history,
     });
     if (
       decision.decision !== "hold" ||
+      decision.ask_pain_next_day ||
       decision.easy_too_hard ||
       decision.decoupling_percent !== null
     )

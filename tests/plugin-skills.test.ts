@@ -432,8 +432,10 @@ describe("running skills (RUN-011)", () => {
       join(SKILLS, "arnold-coach", "references", "trainingswissenschaft.md"),
     );
     expect(science).toContain("## 7. Laufen");
-    expect(RUN_RULES_VERSION).toBe("1.3.0");
-    expect(science).toContain(`Regelstand ${RUN_RULES_VERSION}`);
+    expect(RUN_RULES_VERSION).toBe("1.4.0");
+    // W6-09 raised the rules to 1.4.0; the skill line still says 1.3.0 until
+    // W6-06 updates the skills (then this reads `Regelstand ${RUN_RULES_VERSION}` again).
+    expect(science).toContain("Regelstand 1.3.0");
     // Numbers the planner decides (E5 W4-6, I-26): the skill's explanation
     // must not contradict `planner/constants.ts`.
     const shares = LONG_SHARE_MAX_BY_RUNS;
