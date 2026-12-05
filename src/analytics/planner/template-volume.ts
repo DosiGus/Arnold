@@ -823,11 +823,12 @@ export function fitWeekSets(input: FitInput): Record<string, number> {
     return false;
   };
   /** Last resort of the 20-cap: an accessory that trains the group falls out. */
-  const dropAccessory = (g: VolumeGroup): boolean => {
+  const dropAccessory = (g: VolumeGroup, notFocus = false): boolean => {
     const s = input.slots
       .filter(
         (x) =>
           x.role === "accessory" &&
+          !(notFocus && hasFocusCredit(x)) &&
           (x.credits[g] ?? 0) > 0 &&
           (sets[x.slot_id] ?? 0) > 0,
       )
@@ -870,6 +871,11 @@ export function fitWeekSets(input: FitInput): Record<string, number> {
     while (
       total(g) > cap &&
       (lowerOnce(g, 0, true, 1, false, focusGroup) ||
+        // 05.12.2026: a group that is no focus gives up its own isolation
+        // place before the half credits of the focus slots (rows, presses)
+        // are cut: chest plus back would otherwise be cut to the floor by
+        // the shoulders' cap.
+        (!focusGroup && dropAccessory(g, true)) ||
         lowerOnce(g, 0, true, SECONDARY_SET_WEIGHT) ||
         // A hinge credits back as a primary muscle (lower_back): it gives way too.
         lowerOnce(g, 0, true, SECONDARY_SET_WEIGHT, true) ||
