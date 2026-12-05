@@ -7,7 +7,7 @@
  * database without the health consent.
  */
 import { DEFAULT_PLANNER } from "./helpers/planner-modes";
-import { afterAll, afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import express from "express";
 import type { Server } from "node:http";
 import { createHash, randomUUID } from "node:crypto";
@@ -51,11 +51,12 @@ afterAll(() => db.close());
 const sha = (v: string) => createHash("sha256").update(v).digest();
 
 const ZONE = "Europe/Berlin";
+// The calendar day is read when used, never once at import: a run that crosses
+// Berlin midnight must not plan for a day that is already gone.
 const berlinDay = (offsetDays = 0) =>
   new Intl.DateTimeFormat("en-CA", { timeZone: ZONE }).format(
     new Date(Date.now() + offsetDays * 86_400_000),
   );
-const today = berlinDay();
 const berlinOffsetMin = () => {
   const name = new Intl.DateTimeFormat("en-US", {
     timeZone: ZONE,
@@ -176,7 +177,7 @@ async function plan(a: Athlete, extra: Record<string, unknown> = {}) {
   const planned = await a.runs.execute("plan_run", {
     request_id: randomUUID(),
     timezone: ZONE,
-    workout_date_local: today,
+    workout_date_local: berlinDay(),
     run_type: "base",
     minutes: 45,
     ...extra,
@@ -206,7 +207,7 @@ function result(extra: Record<string, unknown> = {}) {
   return {
     request_id: `wr_${randomUUID()}`,
     session_uuid: randomUUID(),
-    workout_date_local: today,
+    workout_date_local: berlinDay(),
     utc_offset_min: berlinOffsetMin(),
     started_at_utc: iso(-3_600_000),
     ended_at_utc: iso(-600_000),
@@ -317,9 +318,9 @@ describe("GET /runs/upcoming and GET /runs/:id", () => {
     const etag = response.headers.get("etag")!;
     expect(etag).toMatch(/^"[0-9a-f]{64}"$/);
     const list = WatchRunsUpcomingSchema.parse(await response.json());
-    expect(list).toMatchObject({ d: today, hc: false, next: null });
+    expect(list).toMatchObject({ d: berlinDay(), hc: false, next: null });
     expect(list.runs).toHaveLength(1);
-    expect(list.runs[0]).toMatchObject({ id, d: today, m: 45, dm: null });
+    expect(list.runs[0]).toMatchObject({ id, d: berlinDay(), m: 45, dm: null });
     const again = await call("GET", "/runs/upcoming", a.token, undefined, {
       "if-none-match": etag,
     });
@@ -398,9 +399,9 @@ describe("GET /runs/upcoming and GET /runs/:id", () => {
     const body = WatchRunsUpcomingSchema.parse({
       api_version: 1,
       min_app_version: "1.0.0",
-      d: today,
+      d: berlinDay(),
       hc: true,
-      runs: Array.from({ length: 7 }, () => entry(today)),
+      runs: Array.from({ length: 7 }, () => entry(berlinDay())),
       next: entry(),
     });
     expect(jsonBytes(body)).toBeLessThanOrEqual(
@@ -410,6 +411,28 @@ describe("GET /runs/upcoming and GET /runs/:id", () => {
 });
 
 describe("POST /runs", () => {
+  it("uses the Berlin calendar day just after Berlin midnight (23:30 UTC)", async () => {
+    vi.useFakeTimers({
+      toFake: ["Date"],
+      now: new Date("2026-12-04T23:30:00Z"),
+    });
+    try {
+      expect(berlinDay()).toBe("2026-12-05");
+      const a = await athlete();
+      const call = await serve([a]);
+      const planned = await plan(a);
+      const saved = await call(
+        "POST",
+        "/runs",
+        a.token,
+        result({ planned_workout_id: planned }),
+      );
+      expect(saved.status).toBe(201);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("completes a planned run in one write and replays 20 times without a duplicate", async () => {
     const a = await athlete();
     const call = await serve([a]);
