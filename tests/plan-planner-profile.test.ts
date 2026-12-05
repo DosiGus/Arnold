@@ -6,6 +6,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { protectedAreasOf } from "../src/analytics/planner/candidates";
 import { planTemplate } from "../src/analytics/planner/template";
 import {
   AuthenticatedOnboardingAccessControl,
@@ -295,6 +296,28 @@ describe("plannerProfileFor (pure translation)", () => {
     // AB-25: no source before W8-04.
     expect(of(undefined).safety_state).toBe("none");
     expect(of(undefined).protect_areas_temp).toEqual([]);
+  });
+
+  it("W6-08: temporary areas come from the setup, in the dataset's local day", () => {
+    const entries = [
+      { area: "knee", set_local: "2026-12-01" },
+      { area: "ankle", set_local: "2026-12-10" },
+    ] as const;
+    const at = (today_local: string | null) =>
+      profileOf(
+        raw({
+          setup: setup({}, { protect_areas_temp: [...entries] }),
+          today_local,
+        }),
+      );
+    // day 14 of the knee: still protected, and the planner's candidates see it
+    expect(at("2026-12-14").protect_areas_temp).toEqual(["ankle", "knee"]);
+    expect(protectedAreasOf(at("2026-12-14"))).toContain("knee");
+    // day 15: the knee lapsed by itself, the ankle holds
+    expect(at("2026-12-15").protect_areas_temp).toEqual(["ankle"]);
+    expect(protectedAreasOf(at("2026-12-15"))).not.toContain("knee");
+    // no known day: none applied, nothing guessed
+    expect(at(null).protect_areas_temp).toEqual([]);
   });
 
   it("applies profile changes of a rebuild (9.1)", () => {
