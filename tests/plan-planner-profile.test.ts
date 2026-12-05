@@ -170,6 +170,51 @@ describe("plannerProfileFor (pure translation)", () => {
     expect(runner.run!.run_level).toBe("intermediate");
   });
 
+  it("OR-111: long experience with a break is advanced with re-entry, and beats a stored beginner", () => {
+    const profile = profileOf(
+      raw({
+        setup: setup({
+          experience: "beginner",
+          strength_background: {
+            recent: "irregular",
+            years: "gt3",
+            pause: "3to12m",
+          },
+          modules: { running: true, mobility: false, morning_routine: false },
+          run: {
+            aims: ["fitness"],
+            background: { recent: "none", years: "gt3", pause: "gt12m" },
+          },
+        }),
+      }),
+    );
+    expect(profile.strength_level).toBe("advanced");
+    // The break, not the level, carries the re-entry (F71).
+    expect(profile.strength_last_training).toBe("3to12m");
+    expect(profile.run!.run_level).toBe("advanced");
+    expect(profile.run!.run_gap).toBe("gt12m");
+    // Under a year stays beginner; incomplete status keeps the stored level.
+    expect(
+      profileOf(
+        raw({
+          setup: setup({
+            strength_background: { recent: "regular", years: "lt1" },
+          }),
+        }),
+      ).strength_level,
+    ).toBe("beginner");
+    expect(
+      profileOf(
+        raw({
+          setup: setup({
+            experience: "beginner",
+            strength_background: { recent: "irregular", years: "gt3" },
+          }),
+        }),
+      ).strength_level,
+    ).toBe("beginner");
+  });
+
   it("gives health_notice = null without a confirmation and the text version with one", () => {
     expect(profileOf(raw()).health_notice).toBeNull();
     expect(

@@ -315,8 +315,11 @@ export function plannerProfileFor(
     secondary_goals: (t.secondary_goals ?? [])
       .filter((g) => g !== primary)
       .slice(0, 3),
+    // OR-111: a complete training status decides before a stored level.
     strength_level:
-      t.experience ?? (experienceOf(t.strength_background) as Level | null),
+      (experienceOf(t.strength_background) as Level | null) ??
+      t.experience ??
+      null,
     strength_last_training: lastTrainingOf(t.strength_background),
     inactive_3m: inactiveOf(t.strength_background, t.run?.background),
     days_per_week: days,

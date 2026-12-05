@@ -508,6 +508,16 @@ describe("B20 / F71: strength after a pause", () => {
   const gap = (days: number, profile = p0()) =>
     planWeek(t, stateOf(t, { strength_gap_days: days }), profile);
 
+  test("OR-111: an advanced person after a 3-12 month break re-enters (the break, not the level)", () => {
+    const profile = p0({
+      strength_level: "advanced",
+      strength_last_training: "3to12m",
+    });
+    const w = planWeek(t, stateOf(t, { strength_gap_days: null }, 1), profile);
+    expect(w.modifiers).toContain("reentry_strength");
+    expect(Math.min(...rirs(w))).toBeGreaterThanOrEqual(3);
+  });
+
   test("40 days: sets at the lower range bound, RIR 3", () => {
     const w = gap(40);
     expect(w.modifiers).toContain("reentry_strength");

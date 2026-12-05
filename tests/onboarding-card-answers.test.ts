@@ -74,7 +74,7 @@ describe("training status → experience", () => {
     );
     expect(experienceOf({ recent: "regular", years: "gt3" })).toBe("advanced");
     expect(experienceOf({ recent: "none", years: "gt3", pause: "gt12m" })).toBe(
-      "beginner",
+      "advanced",
     );
     expect(experienceOf({ recent: "none", years: "gt3", pause: "lt3m" })).toBe(
       "advanced",
@@ -82,6 +82,23 @@ describe("training status → experience", () => {
     expect(experienceOf({ recent: "gt10", years: "1to3" })).toBe(
       "intermediate",
     );
+  });
+
+  it("is beginner only under a year of training, whatever the break (OR-111)", () => {
+    const recents = [
+      { recent: "regular" },
+      { recent: "irregular", pause: "none" },
+      { recent: "irregular", pause: "lt3m" },
+      { recent: "irregular", pause: "3to12m" },
+      { recent: "irregular", pause: "gt12m" },
+      { recent: "none", pause: "3to12m" },
+      { recent: "none", pause: "gt12m" },
+    ] as const;
+    for (const r of recents) {
+      expect(experienceOf({ ...r, years: "lt1" })).toBe("beginner");
+      expect(experienceOf({ ...r, years: "1to3" })).toBe("intermediate");
+      expect(experienceOf({ ...r, years: "gt3" })).toBe("advanced");
+    }
   });
 
   it("sets experience from the card and opens it again when the status changes", () => {

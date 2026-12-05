@@ -622,17 +622,16 @@ export const isBackgroundComplete = (b: TrainingBackground | undefined) =>
 
 /**
  * The strength level a complete training status stands for. Cautious on
- * purpose: under a year, or irregular training after a break of three months
- * or more, counts as beginner; over three years of regular training as
- * advanced. Unknown is no level (null), never a guess.
+ * purpose: only under a year of training counts as beginner (OR-111); one to
+ * three years is intermediate, over three years advanced. A break, even after
+ * irregular training, makes nobody a beginner: it triggers the re-entry
+ * (F71) instead. Unknown is no level (null), never a guess.
  */
 export function experienceOf(
   b: TrainingBackground | undefined,
 ): ExperienceLevel | null {
   if (!b || !isBackgroundComplete(b)) return null;
   if (b.years === "lt1") return "beginner";
-  if (!trainedRegularly(b) && b.pause !== "none" && b.pause !== "lt3m")
-    return "beginner";
   return b.years === "gt3" ? "advanced" : "intermediate";
 }
 
