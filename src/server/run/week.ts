@@ -339,8 +339,19 @@ export function buildWeekSetup(
   };
 }
 
-export const proposeWeek = (setup: WeekSetup): RunWeekSchedule =>
-  scheduleRunWeek(setup.input);
+/**
+ * `pain_next_day` is the user's answer in this very call (W6-09): it only
+ * decides the step up of a run-walk level and is never stored or logged.
+ */
+export const proposeWeek = (
+  setup: WeekSetup,
+  pain_next_day?: boolean,
+): RunWeekSchedule =>
+  scheduleRunWeek(
+    pain_next_day === undefined
+      ? setup.input
+      : { ...setup.input, pain_next_day },
+  );
 
 /** Names exactly what the user is shown, so a confirmation cannot be for another plan. */
 export function previewHash(

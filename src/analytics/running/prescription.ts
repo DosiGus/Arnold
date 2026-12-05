@@ -35,6 +35,7 @@ import {
   type RunExperience,
   type Span,
 } from "./catalog.js";
+import { easyHrCap } from "./easy-effort.js";
 import { describeZoneTarget, hrZones, type HrZones } from "./zones.js";
 import {
   formatPace,
@@ -1190,6 +1191,14 @@ function explain(
       zoneTargets.add(describeZoneTarget(zones, seg[4], seg[5]));
   if (zoneTargets.size > 0)
     lines.push(`Pulsziel: ${[...zoneTargets].join(", dann ")}.`);
+  // Estimated maximum heart rate: say the easy limit in words (R-F49-02); the
+  // watch alarm stays on the upper bound of zone 2.
+  const easyHint = easyHrCap(zones, null).hint_de;
+  if (
+    easyHint &&
+    segments.some((s) => s[0] === KIND.work && s[3] === 1 && s[5] <= 2)
+  )
+    lines.push(`${easyHint[0].toUpperCase()}${easyHint.slice(1)}.`);
   if (ctx.paceLines.length > 0)
     lines.push(
       `Tempoziel aus deiner Referenzleistung (VDOT ${ctx.paces!.vdot.toFixed(1)}): ${ctx.paceLines.join("; ")}.`,
