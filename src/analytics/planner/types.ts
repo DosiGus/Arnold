@@ -1441,6 +1441,11 @@ export declare function readinessOffers(input: ReadinessInput): ReadinessResult;
 export interface BriefWeek {
   /** The plan in two sentences, from Arnold's own figures (05.12.2026). */
   why_de?: string[];
+  /** Weitere passende Übungen je Muster als [exercise_id, name_de] (05.12.2026). */
+  more_exercises?: Array<{
+    pattern: Pattern;
+    exercises: Array<[string, string]>;
+  }>;
   priority: Priority;
   days: Array<{
     weekday: IsoWeekday;

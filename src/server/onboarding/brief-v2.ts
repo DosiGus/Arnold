@@ -23,9 +23,13 @@
  */
 import { FOCUS_AREA_LABEL } from "../../shared/onboarding-contract.js";
 import { planWhyOf } from "../../analytics/planner/why.js";
-import { candidatesFor } from "../../analytics/planner/candidates.js";
+import {
+  candidatesFor,
+  rankedCandidates,
+} from "../../analytics/planner/candidates.js";
 import type {
   Candidate,
+  Pattern,
   PlannerExercise,
   StrengthRunnerSlotType,
   WeekTemplate,
@@ -77,6 +81,12 @@ const TRAINING_KINDS = new Set<WeekTemplate["days"][number]["kind"]>([
 
 /** Candidates shown for an optional place (sets 0): it is an extra. */
 const OPTIONAL_CANDIDATES = 3;
+
+/**
+ * Candidates shown per place; every further fitting exercise is in
+ * `more_exercises` (05.12.2026), so five keep the brief short.
+ */
+const PLACE_CANDIDATES = 5;
 
 /** How many of a place's best candidates may lead it (variety). */
 const VARIETY_TOP = 4;
@@ -174,8 +184,9 @@ function briefWeek(
           catalog,
           used,
         )
-          // An optional place (no sets in the week) shows its first three.
-          .slice(0, sets === 0 ? OPTIONAL_CANDIDATES : undefined)
+          // An optional place (no sets in the week) shows its first three, the
+          // others their first five.
+          .slice(0, sets === 0 ? OPTIONAL_CANDIDATES : PLACE_CANDIDATES)
           .map((c) => ({ ...c, why: c.why.filter((w) => w !== own) }));
         varied(candidates, seed + place * 7919, leads);
         place += 1;
@@ -208,10 +219,36 @@ function briefWeek(
     },
   );
 
+  // Kevin 05.12.2026: every exercise that fits a place of the week, once,
+  // grouped by movement pattern, beyond the candidates already shown. The
+  // model takes from it on the user's wish or for variety (same pattern).
+  const shown = new Set(
+    sessions
+      .flatMap((s) => s.slots.flatMap((x) => x.candidates))
+      .map((c) => c.exercise_id),
+  );
+  const byPattern = new Map<Pattern, Map<string, string>>();
+  for (const session of planned ? template.sessions : [])
+    for (const slot of session.slots)
+      for (const r of rankedCandidates(slot, profile, catalog, [])) {
+        const id = r.exercise.exercise_id;
+        if (shown.has(id)) continue;
+        const list = byPattern.get(r.traits.pattern) ?? new Map();
+        list.set(id, r.exercise.name_de);
+        byPattern.set(r.traits.pattern, list);
+      }
+  const more = [...byPattern.entries()]
+    .sort(([a], [b]) => (a < b ? -1 : 1))
+    .map(([pattern, list]) => ({
+      pattern,
+      exercises: [...list.entries()].sort(([a], [b]) => (a < b ? -1 : 1)),
+    }));
+
   const why = planned ? planWhyOf(template, profile.session_minutes) : null;
   return {
     priority: template.priority,
     ...(why ? { why_de: why } : {}),
+    ...(more.length ? { more_exercises: more } : {}),
     days: template.days.map((d) => ({
       weekday: d.weekday,
       kind: d.kind,
@@ -267,6 +304,7 @@ function constraintsOf(
   if (strength)
     lines.push(
       "Einheiten und Wochentage in week_plan.sessions sind fest. Sätze und Wiederholungen je Platz sind Arnolds Vorschlag: Innerhalb von sets_range und nahe an reps darfst du sie im pick anpassen (target_sets, rep_min, rep_max), wenn das zum Ziel und Stand des Nutzers besser passt. Plätze mit sets null sind freiwillige Zusatzübungen: mit target_sets aus sets_range hinzunehmen, wenn die Zeit reicht.",
+      "week_plan.more_exercises nennt alle weiteren passenden Übungen je Bewegungsmuster (exercise_id, Name). Will der Nutzer eine bestimmte Übung oder Abwechslung, darfst du für einen Platz eine Übung daraus mit demselben pattern nehmen.",
       "Je Platz genau eine exercise_id aus seinen candidates wählen; der erste ist Arnolds Vorschlag für diesen Plan, wechsle bewusst ab, wenn der Nutzer Abwechslung möchte. Eine andere Übung nur auf Wunsch des Nutzers und nur mit demselben Bewegungsmuster (pattern) und derselben Messart (Wiederholungen oder Sekunden) wie der Platz; sonst lehnt Arnold den Vorschlag ab. Keine Übung doppelt in einer Einheit.",
       "Zeitgrenze jeder Krafteinheit ist availability.session_minutes und gilt nur für den Kraftblock (Aufwärmen, Sätze, Pausen, Wechsel); Mobility nach Kraft, Cardio-Ausklang und ein angehängter Lauf kommen freiwillig obendrauf und zählen nie gegen die Zeitgrenze. planned_min je Einheit ist die Gesamtzeit samt dieser Extras, mit dem ersten Kandidaten jedes Platzes gerechnet. Übungen mit langer Satzdauer (Halteübungen, einseitige Übungen) oder mehr Sätze an mehreren Plätzen derselben Einheit überschreiten die Zeitgrenze zusammen leicht; dann den ersten Kandidaten nehmen oder dem Nutzer die längere Einheit nennen.",
       "Hart prüft Arnold nur die Leitplanken: kein schweres Beintraining am Tag vor, nach oder am Tag eines harten oder langen Laufs, ein Ruhetag pro Woche, Tage und Zeit wie angegeben. Alles andere meldet Arnold als Hinweis.",

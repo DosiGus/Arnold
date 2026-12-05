@@ -794,6 +794,15 @@ export const BriefWeekSchema = z.object({
   priority: PrioritySchema,
   /** The plan in two sentences, from Arnold's own figures (05.12.2026). */
   why_de: z.array(z.string()).max(2).optional(),
+  /** Every further fitting exercise per pattern as [exercise_id, name_de] (05.12.2026). */
+  more_exercises: z
+    .array(
+      z.object({
+        pattern: PatternSchema,
+        exercises: z.array(z.tuple([z.string(), z.string()])),
+      }),
+    )
+    .optional(),
   days: z.array(
     z.object({
       weekday: IsoWeekdaySchema,
