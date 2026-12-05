@@ -614,6 +614,7 @@ export function createArnoldMcpServer(
             day.date,
             source,
             planner,
+            declinedChecker(source, logging),
           ),
           now,
         );
@@ -701,6 +702,7 @@ export function createArnoldMcpServer(
             day.date,
             source,
             planner,
+            declinedChecker(source, logging),
           ),
           now,
         );
