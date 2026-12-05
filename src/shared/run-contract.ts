@@ -1065,6 +1065,13 @@ export const ScheduleRunWeekInputSchema = z
     preview_hash: z.string().min(1).max(128).optional(),
     /** Main goal of the user for this week; Arnold derives it when absent. */
     focus: z.enum(["running", "strength"]).optional(),
+    /**
+     * Answer of the user to "Hattest du am Tag nach den Lauf-Geh-Einheiten
+     * Schmerzen?". Only for this call (it decides the step up of a run-walk
+     * level), never stored. Without it there is no step up; ask first, then
+     * repeat the call (also the confirmation) with the same answer.
+     */
+    pain_next_day: z.boolean().optional(),
   })
   .superRefine((value, ctx) => {
     if (value.confirm === true) {

@@ -35,6 +35,7 @@ const EXISTING_FILES = [
   "run-records.ts",
   "running/adaptation.ts",
   "running/catalog.ts",
+  "running/easy-effort.ts",
   "running/index.ts",
   "running/interference.ts",
   "running/metrics/bests.ts",
@@ -44,6 +45,7 @@ const EXISTING_FILES = [
   "running/metrics/types.ts",
   "running/metrics/week.ts",
   "running/prescription.ts",
+  "running/run-walk-step.ts",
   "running/schedule.ts",
   "running/vdot.ts",
   "running/version.ts",
@@ -89,6 +91,7 @@ const PLANNED_FILES = [
     "ladder",
     "plateau",
     "steps",
+    "protect-temp",
   ].map((name) => `planner/${name}.ts`),
   ...[
     "codes",

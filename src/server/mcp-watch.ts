@@ -36,6 +36,7 @@ export const PAIRING_CONFIRMATION_TTL_MS = 5 * 60 * 1000;
  * in 03 M077). A new consent must name it; an earlier consent stays valid.
  */
 export { HEALTH_CONSENT_TEXT_VERSION };
+
 export const PAIRING_FAILURES_PER_HOUR = 5;
 
 class WatchToolError extends Error {
@@ -308,8 +309,11 @@ export function registerWatchTools(
               )
             ).rows,
             consent: (
-              await c.query<{ text_version: string }>(
-                `select text_version from arnold.health_consents
+              await c.query<{
+                text_version: string;
+                readiness_hints: boolean | null;
+              }>(
+                `select text_version, readiness_hints from arnold.health_consents
                   where user_id = $1 and scope = $2 and revoked_at is null`,
                 [caller.userId, HEALTH_SCOPE],
               )
@@ -323,6 +327,9 @@ export function registerWatchTools(
             granted: consent !== undefined,
             text_version: consent?.text_version ?? null,
             current_text_version: HEALTH_CONSENT_TEXT_VERSION,
+            ...(consent?.readiness_hints === true
+              ? { readiness_hints: true }
+              : {}),
           },
           watches: rows.map((r) => ({
             device_id: r.device_id,
@@ -401,7 +408,7 @@ export function registerWatchTools(
       title: "Einwilligung für Messwerte der Garmin-Uhr",
       inputSchema: SetGarminHealthConsentInputSchema,
       outputSchema: SetGarminHealthConsentResponseSchema,
-      description: `Erteilt oder widerruft die Einwilligung, dass Arnold Messwerte der Garmin-Uhr (Puls, Kalorien, Body Battery, Stress und Ähnliches) zu Trainings speichert. Nur auf ausdrücklichen Wunsch des Nutzers. Ein Widerruf löscht alle gespeicherten Messwerte sofort, auch die täglichen Gesundheitswerte aus Garmin Connect; die Trainings selbst bleiben. Ohne Einwilligung speichert Arnold keine Messwerte. Aktuelle Textversion: ${HEALTH_CONSENT_TEXT_VERSION}.`,
+      description: `Erteilt oder widerruft die Einwilligung, dass Arnold Messwerte der Garmin-Uhr (Puls, Kalorien, Body Battery, Stress und Ähnliches) zu Trainings speichert. Nur auf ausdrücklichen Wunsch des Nutzers. readiness_hints (nur beim Erteilen, nur auf ausdrücklichen Wunsch) schaltet zusätzlich Trainingsangebote aus den Tageswerten ein; ohne Angabe bleibt der Schalter aus, und eine erneuerte Einwilligung setzt ihn neu. Ein Widerruf löscht alle gespeicherten Messwerte sofort, auch die täglichen Gesundheitswerte aus Garmin Connect; die Trainings selbst bleiben. Ohne Einwilligung speichert Arnold keine Messwerte. Aktuelle Textversion: ${HEALTH_CONSENT_TEXT_VERSION}.`,
       annotations: {
         readOnlyHint: false,
         destructiveHint: true,
@@ -409,7 +416,7 @@ export function registerWatchTools(
         openWorldHint: false,
       },
     },
-    async ({ granted, text_version }) => {
+    async ({ granted, text_version, readiness_hints }) => {
       try {
         const caller = context();
         await runtime.options.auth.assertActive(caller);
@@ -420,16 +427,29 @@ export function registerWatchTools(
             "VALIDATION_ERROR",
             `Der Einwilligungstext hat die Version ${HEALTH_CONSENT_TEXT_VERSION}. Bitte dem Nutzer den aktuellen Text zeigen und mit dieser Version erneut bestätigen. Es wurde nichts geändert.`,
           );
+        // The switch for training offers (W6-04b) belongs to a grant to the
+        // current text; a revocation switches everything off.
+        if (!granted && readiness_hints === true)
+          throw new WatchToolError(
+            "VALIDATION_ERROR",
+            "Hinweise zum Training gibt es nur mit erteilter Einwilligung. Es wurde nichts geändert.",
+          );
         const deleted = await runtime.options.db.asUser(
           caller.userId,
           async (c) => {
             if (granted) {
               await c.query(
-                `insert into arnold.health_consents (user_id, scope, text_version, granted_at, revoked_at)
-                 values ($1, $2, $3, now(), null)
+                `insert into arnold.health_consents (user_id, scope, text_version, granted_at, revoked_at, readiness_hints)
+                 values ($1, $2, $3, now(), null, $4)
                  on conflict (user_id, scope) do update set
-                   text_version = excluded.text_version, granted_at = now(), revoked_at = null`,
-                [caller.userId, HEALTH_SCOPE, HEALTH_CONSENT_TEXT_VERSION],
+                   text_version = excluded.text_version, granted_at = now(), revoked_at = null,
+                   readiness_hints = excluded.readiness_hints`,
+                [
+                  caller.userId,
+                  HEALTH_SCOPE,
+                  HEALTH_CONSENT_TEXT_VERSION,
+                  readiness_hints === true ? true : null,
+                ],
               );
               return 0;
             }
@@ -446,7 +466,7 @@ export function registerWatchTools(
             // Waits for an upload holding the consent row, then nothing
             // more can be stored; the stored values go in the same step.
             await c.query(
-              `update arnold.health_consents set revoked_at = now()
+              `update arnold.health_consents set revoked_at = now(), readiness_hints = null
                 where user_id = $1 and scope = $2 and revoked_at is null`,
               [caller.userId, HEALTH_SCOPE],
             );
@@ -470,6 +490,9 @@ export function registerWatchTools(
         const data = SetGarminHealthConsentResponseSchema.parse({
           granted,
           text_version: HEALTH_CONSENT_TEXT_VERSION,
+          ...(granted && readiness_hints === true
+            ? { readiness_hints: true }
+            : {}),
           deleted_health_records: deleted,
         });
         return {

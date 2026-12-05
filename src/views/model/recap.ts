@@ -5,7 +5,13 @@
  */
 import { formatShortDay } from "../../shared/arnold-format.js";
 import type { ArnoldDashboardView } from "../../shared/arnold-view.js";
-import type { ArnoldRecap } from "../../shared/recap-contract.js";
+import type {
+  ArnoldRecap,
+  ReadinessOfferView,
+  RestHintView,
+  ShortenedView,
+  WeekLoadView,
+} from "../../shared/recap-contract.js";
 import { clock, kmText, num } from "./dashboard.js";
 
 export type RecapModel = {
@@ -18,7 +24,182 @@ export type RecapModel = {
   lines: string[];
   /** "Nächstes Mal: …"; null without a suggestion from the server. */
   suggestion: string | null;
+  /** "1.240 AU"; null while the server does not know the week's load. */
+  weekLoad?: string | null;
+  /** At most one hint (OR-77): the week's load first, else the rest times. */
+  hint?: HintNote | null;
 };
+
+/** A hint of the server as text; the card shows it and computes nothing. */
+export type HintNote = {
+  kind: "week_load" | "rest";
+  title: string;
+  text: string | null;
+  /** Small print under the text. */
+  footnote: string | null;
+};
+
+/** 1240 → "1.240" (German thousands point; a figure of the server). */
+export const auText = (n: number) =>
+  String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+
+/** The week-load hint; only when the server found the week above its reference. */
+export function weekLoadNote(w: WeekLoadView | undefined): HintNote | null {
+  if (!w || w.finding === null) return null;
+  const known = w.week_load_au === null ? null : `${auText(w.week_load_au)} AU`;
+  const plan =
+    w.reference_load_au === null ? null : `${auText(w.reference_load_au)} AU`;
+  return {
+    kind: "week_load",
+    title: "Diese Woche ist deutlich voller als dein Plan.",
+    text:
+      known && plan
+        ? `Bisher ${known}, dein Plan sah ca. ${plan} vor. Gönn dir einen ruhigen Tag.`
+        : "Gönn dir einen ruhigen Tag.",
+    footnote:
+      w.known_share < 1
+        ? "AU = Anstrengung × Minuten. Nicht für alle Einheiten gibt es Angaben."
+        : "AU = Anstrengung × Minuten",
+  };
+}
+
+/** The rest-time hint: the server's own sentence, nothing else. */
+export function restHintNote(r: RestHintView | undefined): HintNote | null {
+  return r
+    ? {
+        kind: "rest",
+        title:
+          r.kind === "short_rests"
+            ? "Deine Pausen sind meist kürzer als geplant."
+            : "Deine Pausen sind meist länger als geplant.",
+        text: r.message_de,
+        footnote: null,
+      }
+    : null;
+}
+
+/** What a readiness offer shows and what "Ja" and "Nein" send. */
+export type OfferNote = {
+  /** Sent back with "Nein" (`decline_training_offer`). */
+  offerId: string;
+  tag: string;
+  title: string;
+  text: string;
+  basis: string | null;
+  yes: { label: string; input: Record<string, unknown> } | null;
+  /** "Move" has no button of its own: it is talked through in the chat. */
+  talk: { label: string; sentence: string } | null;
+  noLabel: string;
+};
+
+/** Offer id of the one-time offer for old plans (`plan_rules_offer`). */
+export const PLAN_RULES_OFFER_ID = "plan-rules-offer";
+
+const GROUP_LABEL = {
+  heart: "Herzwerte",
+  sleep: "Schlaf",
+  self: "dein Gefühl",
+} as const;
+
+export function readinessOfferNote(
+  o: ReadinessOfferView | undefined,
+): OfferNote | null {
+  if (!o) return null;
+  const title = {
+    swap: "Andere Einheit heute?",
+    lighter: "Heute leichter?",
+    move: "Heute verschieben?",
+  }[o.kind];
+  return {
+    offerId: o.offer_id,
+    tag: "Angebot",
+    title,
+    text: o.message_de,
+    basis: `Basis: ${o.groups.map((g) => GROUP_LABEL[g]).join(", ")}`,
+    yes: o.apply
+      ? {
+          label: o.kind === "swap" ? "Ja, tauschen" : "Ja, leichter machen",
+          input: o.apply.input,
+        }
+      : null,
+    talk:
+      o.kind === "move"
+        ? {
+            label: "Im Chat besprechen",
+            sentence: "Ich möchte die heutige Einheit verschieben.",
+          }
+        : null,
+    noLabel: "Nein, wie geplant",
+  };
+}
+
+/** The one-time offer to adopt the new rules (old plan without scaffold). */
+export function planRulesOfferNote(
+  offer: boolean | undefined,
+): OfferNote | null {
+  return offer
+    ? {
+        offerId: PLAN_RULES_OFFER_ID,
+        tag: "Angebot",
+        title: "Einmalig: neuer Planer",
+        text: "Dein Plan ist älter und kennt die neuen Regeln noch nicht. Arnold kann ihn dafür neu vorschlagen.",
+        basis: null,
+        yes: null,
+        talk: {
+          label: "Ja, neu vorschlagen",
+          sentence:
+            "Ja, bitte schlage meinen Plan mit den neuen Regeln neu vor.",
+        },
+        noLabel: "Nein danke",
+      }
+    : null;
+}
+
+/** One shortened session: names from the overview's own lists. */
+export type ShortenedNote = {
+  sessionId: string;
+  name: string;
+  /** Names of the exercises that dropped out; empty = none dropped. */
+  dropped: string[];
+  /** False: even shortened the session takes longer than asked. */
+  fits: boolean;
+  /** Where a session too short for strength can go (OR-89); null without one. */
+  offer: { text: string; sentence: string } | null;
+};
+
+const SHORTENED_OFFER = {
+  mobility: {
+    text: "Dafür passt eine kurze Mobility-Einheit.",
+    sentence:
+      "Ich möchte heute stattdessen eine kurze Mobility-Einheit machen.",
+  },
+  easy_run: {
+    text: "Dafür passt ein lockerer Lauf.",
+    sentence: "Ich möchte heute stattdessen einen lockeren Lauf machen.",
+  },
+  postpone: {
+    text: "Besser auf einen anderen Tag verschieben.",
+    sentence: "Ich möchte die heutige Einheit verschieben.",
+  },
+} as const;
+
+export function shortenedNotes(view: ArnoldDashboardView): ShortenedNote[] {
+  const list: ShortenedView[] = view.shortened ?? [];
+  const sessions = new Map(
+    (view.active_plan?.sessions ?? []).map((s) => [
+      s.session_id,
+      s.session_name,
+    ]),
+  );
+  const names = new Map(view.exercises.map((e) => [e.exercise_id, e.name]));
+  return list.map((s) => ({
+    sessionId: s.session_id,
+    name: sessions.get(s.session_id) ?? "Einheit",
+    dropped: s.dropped.map((id) => names.get(id) ?? "Übung"),
+    fits: s.fits,
+    offer: s.offer ? SHORTENED_OFFER[s.offer] : null,
+  }));
+}
 
 type Record_ = ArnoldRecap["records"][number];
 
@@ -81,6 +262,11 @@ export function recapModel(view: ArnoldDashboardView): RecapModel | null {
         : []),
     ],
     suggestion: recap.suggestion ? suggestionText(recap.suggestion) : null,
+    weekLoad:
+      recap.week_load?.week_load_au == null
+        ? null
+        : `${auText(recap.week_load.week_load_au)} AU`,
+    hint: weekLoadNote(recap.week_load) ?? restHintNote(recap.rest_hint),
   };
 }
 

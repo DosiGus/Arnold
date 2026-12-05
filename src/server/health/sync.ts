@@ -14,7 +14,7 @@
  *
  * Single-day endpoints (sleep stages, fitness age, training ...) are asked
  * only for the last 3 days, plus a backfill of at most BACKFILL_PER_FETCH
- * further days of the last 28 for which no single-day endpoint has a stored
+ * further days of the last 35 (BACKFILL_DAYS) for which no single-day endpoint has a stored
  * answer yet (first fetch, gaps, days from before the extended values
  * existed). A day for which Garmin had nothing is stored as EMPTY_ANSWER, so
  * it is not asked again on every fetch. That keeps the number of Garmin
@@ -27,6 +27,7 @@
  * Writes need the active health consent (checked here, enforced again by
  * the database trigger). Every write goes through `Database.asUser`.
  */
+import { BACKFILL_DAYS } from "../../analytics/planner/constants.js";
 import type { Database, Queryable } from "../db/database.js";
 import type { DailyHealthConfig } from "./config.js";
 import {
@@ -50,8 +51,8 @@ export type DailyHealthRefresh =
 export const FIRST_FETCH_DAYS = 35;
 /** Days at the end of the range that are always asked again in detail. */
 export const RECENT_DETAIL_DAYS = 3;
-/** The furthest the backfill of single-day values reaches back. */
-export const BACKFILL_DAYS = 28;
+/** The furthest the backfill of single-day values reaches back (35, U-b-9). */
+export { BACKFILL_DAYS };
 /** At most this many older days are filled in per fetch. */
 export const BACKFILL_PER_FETCH = 7;
 const HEALTH_SCOPE = "garmin_health";
