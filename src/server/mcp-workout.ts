@@ -14,6 +14,12 @@ import { strengthAdviceFor } from "./workout/advice.js";
 import { trainingView } from "./plan/adjustment-rules.js";
 import type { PlannerRoute } from "./planner-config.js";
 import { restHintFor } from "./workout/rest-review.js";
+import {
+  DeclineTrainingOfferOutputSchema,
+  declineTrainingOffer,
+  readinessOfferFor,
+} from "./workout/readiness-advice.js";
+import { DeclineTrainingOfferInputSchema } from "../shared/workout-contract.js";
 
 const descriptions: Record<WriteOperation, string> = {
   start_workout:
@@ -59,7 +65,7 @@ export function registerWorkoutTools(
     "get_workout",
     {
       description:
-        "Lädt den aktuellen Workout-Zustand mit stabilen IDs und Revisionen, offene Trainings und Katalog-/Planvorschläge für den Logger. Jede Übung im Vorschlag mit progression trägt Arnolds Empfehlung für das nächste Training (decision, change_kg, Wiederholungsbereich, last_sets vom letzten Mal); diese Werte nie selbst neu berechnen. warmup sind Arnolds Aufwärmsätze vor dem ersten Arbeitssatz der Hauptübung; sie werden nicht gespeichert, nie als Sätze an log_workout senden. Mit set_scheme top_backoff ist der erste Satz der schwere und die folgenden sind etwa 10 % leichter, zwei Gewichte sind dann gewollt. In einer leichteren Woche trägt die Übung lighter: true, dann steigert Arnold nichts. advice ist Arnolds Hinweis zum Kraftplan als Ganzem: lighter_week.suggested true heißt, mindestens die Hälfte der zuletzt trainierten Übungen steckt gleichzeitig fest oder war am Limit, dann eine leichtere Woche anbieten (create_plan_adjustment mit lighter true, erst nach Ja); more_sets nennt Übungen, die feststecken, obwohl noch Reserve war, und deren Muskelgruppe unter etwa 10 Wochensätzen liegt, dann einen Satz mehr als Planänderung anbieten. Beides nur anbieten, nie selbst umsetzen, und höchstens eines davon pro Gespräch. Bestätigt keine zuvor unklare Schreiboperation; dafür dieselbe request_id erneut aufrufen.",
+        "Lädt den aktuellen Workout-Zustand mit stabilen IDs und Revisionen, offene Trainings und Katalog-/Planvorschläge für den Logger. Jede Übung im Vorschlag mit progression trägt Arnolds Empfehlung für das nächste Training (decision, change_kg, Wiederholungsbereich, last_sets vom letzten Mal); diese Werte nie selbst neu berechnen. warmup sind Arnolds Aufwärmsätze vor dem ersten Arbeitssatz der Hauptübung; sie werden nicht gespeichert, nie als Sätze an log_workout senden. Mit set_scheme top_backoff ist der erste Satz der schwere und die folgenden sind etwa 10 % leichter, zwei Gewichte sind dann gewollt. In einer leichteren Woche trägt die Übung lighter: true, dann steigert Arnold nichts. advice ist Arnolds Hinweis zum Kraftplan als Ganzem: lighter_week.suggested true heißt, mindestens die Hälfte der zuletzt trainierten Übungen steckt gleichzeitig fest oder war am Limit, dann eine leichtere Woche anbieten (create_plan_adjustment mit lighter true, erst nach Ja); more_sets nennt Übungen, die feststecken, obwohl noch Reserve war, und deren Muskelgruppe unter etwa 10 Wochensätzen liegt, dann einen Satz mehr als Planänderung anbieten. Beides nur anbieten, nie selbst umsetzen, und höchstens eines davon pro Gespräch. readiness_offer (nur wenn vorhanden) ist ein Angebot aus den Uhrwerten des Nutzers für die heutige harte Einheit: message_de dem Nutzer vorlesen und fragen. Bei Ja create_plan_adjustment mit genau apply.input aufrufen (ist apply null, die Verschiebung im Gespräch anbieten), bei Nein decline_training_offer mit offer_id; nie selbst umsetzen und nie nach einem Nein erneut anbieten. Bestätigt keine zuvor unklare Schreiboperation; dafür dieselbe request_id erneut aufrufen.",
       inputSchema: z.strictObject({ workout_id: z.string().min(1).optional() }),
       outputSchema: WorkoutContextSchema,
       annotations: {
@@ -118,6 +124,17 @@ export function registerWorkoutTools(
                 clock().toISOString().slice(0, 10),
               )
             : undefined;
+        // Route v2 only (W6-04b): the watch offer, recomputed on every read
+        // from the stored values; reading writes nothing.
+        const readiness_offer =
+          planner === "v2"
+            ? await readinessOfferFor({
+                dataset: stored,
+                source,
+                logging,
+                now: clock(),
+              })
+            : undefined;
         const payload = WorkoutContextSchema.parse({
           tracker_id: dataset.config.tracker_id,
           workout,
@@ -127,6 +144,7 @@ export function registerWorkoutTools(
           // About the normal plan, also while an adjustment applies.
           advice: strengthAdviceFor(stored, clock()),
           ...(rest_hint ? { rest_hint } : {}),
+          ...(readiness_offer ? { readiness_offer } : {}),
           exercises: dataset.exercises.filter((e) => e.status === "active"),
           plans: dataset.plans,
           plan_items: dataset.planItems,
@@ -169,6 +187,37 @@ export function registerWorkoutTools(
   );
   // Disabled/default Arnold connections retain a read-only surface.
   if (!logging || logging.mode === "disabled") return;
+  // W6-04b: a "no" to an offer (watch values, old-plan offer), in both ways.
+  server.registerTool(
+    "decline_training_offer",
+    {
+      description:
+        'Merkt ein Nein des Nutzers zu einem Angebot von Arnold: offer_id aus readiness_offer (get_workout, get_arnold_dashboard) oder "plan-rules-offer" (plan_rules_offer der Übersicht). Das Angebot kommt danach nicht wieder. Nur nach dem ausdrücklichen Nein des Nutzers aufrufen; ändert keine Trainingsdaten. Gleiche request_id für Retries verwenden.',
+      inputSchema: DeclineTrainingOfferInputSchema,
+      outputSchema: DeclineTrainingOfferOutputSchema,
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    async (input: unknown) => {
+      const payload = await declineTrainingOffer(logging, input, actorContext);
+      return {
+        isError: !payload.ok,
+        structuredContent: payload,
+        content: [
+          {
+            type: "text" as const,
+            text: payload.ok
+              ? "Gemerkt, Arnold bietet das nicht wieder an."
+              : (payload.error?.message ?? "Nicht gemerkt."),
+          },
+        ],
+      };
+    },
+  );
   for (const operation of Object.keys(WriteInputs) as WriteOperation[]) {
     server.registerTool(
       operation,

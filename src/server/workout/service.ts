@@ -17,8 +17,11 @@ import {
 import {
   UNUSUAL_SET_LIMITS,
   isUnusualSet,
+  DeclineTrainingOfferInputSchema,
   WriteInputs,
+  WriteResultSchema,
   WriteResponseSchema,
+  type DeclineTrainingOfferInput,
   type WriteInput,
   type WriteOperation,
   type WriteResponse,
@@ -324,6 +327,16 @@ function trainablePlan(data: ArnoldDataset, planVersionId: string): boolean {
   );
 }
 
+/** The one-time offer to rebuild an old plan (W3-08); declined the same way. */
+export const PLAN_RULES_OFFER_ID = "plan-rules-offer";
+
+/** Receipt key of a "no" (Handbuch 4.14): one per offer, the same on every device. */
+export const offerDeclinedRequestId = (offerId: string) =>
+  `offer-declined:${offerId}`;
+
+/** An offer id of the watch offers: `${date}:${session key}:${kind}`. */
+const READINESS_OFFER_ID = /^\d{4}-\d{2}-\d{2}:.+:(swap|lighter|move)$/;
+
 export class WorkoutLoggingService {
   readonly mode: WriteMode;
   readonly planner: PlannerRoute;
@@ -374,6 +387,74 @@ export class WorkoutLoggingService {
    */
   async isRecapSeen(workoutId: string): Promise<boolean> {
     return this.options.store.hasOperation(recapSeenRequestId(workoutId));
+  }
+  /**
+   * True when the user said no to this offer (receipt
+   * `offer-declined:<offer_id>`). A failing read throws; the caller then
+   * makes no offer (OR-68).
+   */
+  async isOfferDeclined(offerId: string): Promise<boolean> {
+    return this.options.store.hasOperation(offerDeclinedRequestId(offerId));
+  }
+  /**
+   * Stores the "no" to an offer (W6-04b, Handbuch 4.14) as a receipt without
+   * data changes, with the audit `TRAINING_OFFER_DECLINED`, in one
+   * transaction. The key follows the offer, not the `request_id`, so a repeat
+   * on any device changes nothing. Throws `WriteError`.
+   */
+  async declineOffer(
+    context: unknown,
+    raw: Pick<DeclineTrainingOfferInput, "request_id" | "offer_id">,
+  ): Promise<{ offer_id: string; replayed: boolean }> {
+    const actor = await this.actor(context);
+    const parsed = DeclineTrainingOfferInputSchema.safeParse(raw);
+    if (
+      !parsed.success ||
+      (parsed.data.offer_id !== PLAN_RULES_OFFER_ID &&
+        !READINESS_OFFER_ID.test(parsed.data.offer_id))
+    )
+      throw new WriteError(
+        "VALIDATION_ERROR",
+        "Eingaben sind nicht eindeutig oder ungültig.",
+      );
+    const input = parsed.data;
+    const requestId = offerDeclinedRequestId(input.offer_id);
+    const outcome = await commitWrite<WriteResult>({
+      trackerId: this.options.trackerId,
+      store: this.options.store,
+      requestId,
+      fingerprint: fingerprint({
+        operation: "decline_training_offer",
+        offer_id: input.offer_id,
+      }),
+      actorSubject: actor.subject,
+      clock: this.options.clock ?? (() => new Date()),
+      build: (_dataset, now) => ({
+        changes: [],
+        result: WriteResultSchema.parse({
+          workout: null,
+          sets: [],
+          exercise: null,
+          warnings: [],
+        }),
+        audit: [
+          {
+            operation_id: requestId,
+            event_type: "TRAINING_OFFER_DECLINED",
+            entity_id: input.offer_id,
+            at: now,
+            actor: actor.subject,
+            previous_revision: null,
+            new_revision: 0,
+            result: "verified",
+            changed_fields: [],
+            correction_reason: null,
+            changes: {},
+          },
+        ],
+      }),
+    });
+    return { offer_id: input.offer_id, replayed: outcome.replayed };
   }
   /**
    * Marks the recap of a completed workout as seen (UX-006). The marker is a
