@@ -428,11 +428,17 @@ describe("B01 to B37, one by one (E5 1.3)", () => {
     const t = tplOf("B18");
     expect(weekCodes(t)).toEqual(weekCodes(tplOf("B02")));
     const ws = t.weekly_sets;
-    const others = [ws.shoulders?.target, ws.legs_front?.target].filter(
-      (x): x is number => x !== undefined,
-    );
-    const median =
-      [...others].sort((a, b) => a - b)[Math.floor(others.length / 2)] ?? 0;
+    // R-F20-06: the median of all other main groups, legs included (the
+    // shoulders count half of every press and row, so alone they may stand
+    // above the focus).
+    const others = [
+      ws.shoulders?.target,
+      ws.legs_front?.target,
+      ws.legs_back?.target,
+    ]
+      .filter((x): x is number => x !== undefined)
+      .sort((a, b) => a - b);
+    const median = others[Math.floor(others.length / 2)] ?? 0;
     expect(ws.chest!.target).toBeGreaterThanOrEqual(median + 2);
     expect(ws.back!.target).toBeGreaterThanOrEqual(median + 2);
   });

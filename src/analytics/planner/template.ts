@@ -2726,6 +2726,13 @@ export function planTemplate(
           [VolumeGroup, number]
         >) {
           const counted = g in volume.weekly_sets ? v : v >= 1 - 1e-9 ? 1 : 0;
+          // 05.12.2026 (Kevin): half credits of a focus slot do not count
+          // against the cap of a group that is no focus (as in the fit).
+          const focusSlot = volume.focus.groups.some(
+            (f) => (credits[f] ?? 0) >= 1 - 1e-9,
+          );
+          if (v < 1 - 1e-9 && focusSlot && !volume.focus.groups.includes(g))
+            continue;
           totals.set(g, (totals.get(g) ?? 0) + counted * slot.sets_target);
         }
       }

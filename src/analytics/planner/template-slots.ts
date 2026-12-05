@@ -684,6 +684,21 @@ export function specsOf(
           delt_heads: deltHeadsOf(options.profile ?? {}, "shoulder"),
           sets: [3, 4],
         };
+  // Kevin 06.12.2026: without a shoulder focus the shoulder isolation place
+  // of the two upper days alternates: rear delts on day A (a single upper day keeps them), side delts on day B.
+  if (
+    !(options.profile?.focus_muscle_groups ?? []).includes("shoulders") &&
+    template === "upper"
+  )
+    for (const [i, spec] of specs.entries())
+      if (
+        spec.role === "accessory" &&
+        (spec.extra?.isolation_groups ?? []).join() === "shoulder"
+      )
+        specs[i] = {
+          ...spec,
+          delt_heads: [options.swap_pull_planes ? "side" : "rear"],
+        };
   const focusNames = options.profile?.focus_muscle_groups ?? [];
   const isoFocus = ["chest", "back", "shoulders"].some((g) =>
     focusNames.includes(g),

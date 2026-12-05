@@ -788,6 +788,22 @@ export function fitWeekSets(input: FitInput): Record<string, number> {
     );
   const hasFocusCredit = (s: FitSlot) =>
     input.focus.some((f) => (s.credits[f] ?? 0) >= 1);
+  /**
+   * Count against the cap of a group that is no focus (Kevin, 05.12.2026):
+   * the half credits that slots of a focus (chest press, rows) give it do not
+   * count, so the shoulders keep their side and rear delt work next to a
+   * chest or back focus. The plan's T follows the real sum, so the check
+   * agrees (a target above the cap is the planner's own).
+   */
+  const capTotal = (g: VolumeGroup): number =>
+    input.focus.includes(g)
+      ? total(g)
+      : input.slots.reduce((sum, s) => {
+          const c = s.credits[g] ?? 0;
+          return c < 1 && hasFocusCredit(s)
+            ? sum
+            : sum + c * (sets[s.slot_id] ?? 0);
+        }, 0);
   const lowerOnce = (
     g: VolumeGroup,
     floorTotal: number,
@@ -888,8 +904,14 @@ export function fitWeekSets(input: FitInput): Record<string, number> {
     // A focus keeps its isolation work longest (lateral raise before the
     // overhead press gives way).
     const focusGroup = input.focus.includes(g);
+    // Kevin 06.12.2026: over the cap by the real sum, the overhead press goes first.
+    const fedByFocus = input.slots.some(
+      (s) =>
+        hasFocusCredit(s) && (s.credits[g] ?? 0) > 0 && (s.credits[g] ?? 0) < 1,
+    );
+    if (!focusGroup && fedByFocus) while (total(g) > cap && dropOwnCompound(g));
     while (
-      total(g) > cap &&
+      capTotal(g) > cap &&
       (lowerOnce(g, 0, true, 1, false, focusGroup) ||
         // 05.12.2026: a group that is no focus gives up its own isolation
         // place before the half credits of the focus slots (rows, presses)

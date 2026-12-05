@@ -273,8 +273,13 @@ describe("sets on the slots (B-02, B-11, B-12, B-16, B-18)", () => {
     const w = planWeek(t, stateOf(t, { strength_gap_days: 40 }), p);
     expect(total(w)).toBeLessThan(total(std));
     const T = w.weekly_sets_target;
-    expect(T.chest!).toBeGreaterThan(T.shoulders!);
-    expect(T.back!).toBeGreaterThan(T.shoulders!);
+    // R-F20-06: above the median of the other main groups (legs included).
+    const others = [T.shoulders, T.legs_front, T.legs_back]
+      .filter((x): x is number => x !== undefined)
+      .sort((a, b) => a - b);
+    const median = others[Math.floor(others.length / 2)] ?? 0;
+    expect(T.chest!).toBeGreaterThan(median);
+    expect(T.back!).toBeGreaterThan(median);
     expect(T.shoulders).toBe(
       Math.min(
         t.weekly_sets.shoulders!.target,
