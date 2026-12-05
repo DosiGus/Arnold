@@ -12,6 +12,7 @@ import {
   readinessOfferNote,
   recapModel,
   restHintNote,
+  reviewOfferNotes,
   shortenedNotes,
   weekLoadNote,
   type HintNote,
@@ -451,7 +452,9 @@ export function planningNotes(view: ArnoldDashboardView): PlanningNotes | null {
     offers: [
       readinessOfferNote(view.readiness_offer),
       planRulesOfferNote(view.plan_rules_offer),
-    ].filter((o) => o !== null),
+    ]
+      .filter((o) => o !== null)
+      .concat(reviewOfferNotes(view)),
     shortened: shortenedNotes(view),
   };
   return notes.weekLoad ||

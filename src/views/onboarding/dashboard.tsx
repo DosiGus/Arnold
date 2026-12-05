@@ -403,6 +403,16 @@ function OfferCard({
       )}
       <WriteAlert error={decline.error ?? adjust.error} />
       <div className="flex flex-col gap-2">
+        {offer.notice && (
+          <Button
+            color="secondary"
+            variant="soft"
+            block
+            onClick={() => setGone(true)}
+          >
+            Verstanden
+          </Button>
+        )}
         {offer.yes && (
           <Button
             color="primary"
@@ -424,16 +434,18 @@ function OfferCard({
             {offer.talk.label}
           </Button>
         )}
-        <Button
-          color="secondary"
-          variant="soft"
-          block
-          loading={decline.pending}
-          disabled={busy}
-          onClick={no}
-        >
-          {offer.noLabel}
-        </Button>
+        {!offer.notice && (
+          <Button
+            color="secondary"
+            variant="soft"
+            block
+            loading={decline.pending}
+            disabled={busy}
+            onClick={no}
+          >
+            {offer.noLabel}
+          </Button>
+        )}
       </div>
     </section>
   );

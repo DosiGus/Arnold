@@ -9,6 +9,7 @@ import type {
   ArnoldRecap,
   ReadinessOfferView,
   RestHintView,
+  ReviewOfferView,
   ShortenedView,
   WeekLoadView,
 } from "../../shared/recap-contract.js";
@@ -90,6 +91,8 @@ export type OfferNote = {
   /** "Move" has no button of its own: it is talked through in the chat. */
   talk: { label: string; sentence: string } | null;
   noLabel: string;
+  /** Only a note (no question): shown with "Verstanden", nothing is sent. */
+  notice?: boolean;
 };
 
 /** Offer id of the one-time offer for old plans (`plan_rules_offer`). */
@@ -153,6 +156,65 @@ export function planRulesOfferNote(
         noLabel: "Nein danke",
       }
     : null;
+}
+
+const REVIEW_TITLE: Record<ReviewOfferView["kind"], string> = {
+  ladder_step: "Nächste Stufe?",
+  plateau: "Es stockt bei einer Übung",
+  plan_review: "Plan prüfen?",
+  exercise_refresh: "Übungen auffrischen?",
+  plan_rebuild: "Plan neu aufbauen?",
+  declared_mismatch: "Passt dein Plan noch?",
+  step_goal: "Dein Schrittziel",
+  lighter_week: "Leichtere Woche?",
+  missed_move: "Einheit verschieben?",
+};
+
+/**
+ * A review offer (W6-07, W6-10) as a card. The server's sentence is shown
+ * unchanged; "Ja" is always talked through in the chat (a swap needs a plan
+ * draft, `update_plan_draft`, which the card does not open); a note or the
+ * advice to see a doctor has no question. Nothing is computed here.
+ */
+export function reviewOfferNote(
+  o: ReviewOfferView,
+  names: ReadonlyMap<string, string> = new Map(),
+): OfferNote {
+  const notice = o.kind === "lighter_week" && o.signal !== "lighter_week";
+  const name = (id: string | undefined) => (id && names.get(id)) || null;
+  const swapFrom = name(o.swap?.from_exercise_id ?? o.exercise_id);
+  const swapTo = name(o.swap?.to_exercise_id);
+  const sentence =
+    o.swap && swapFrom && swapTo
+      ? `Ja, ich möchte ${swapFrom} gegen ${swapTo} tauschen.`
+      : o.kind === "missed_move"
+        ? "Ja, ich möchte die verpasste Einheit verschieben."
+        : o.kind === "lighter_week"
+          ? "Ja, ich möchte eine leichtere Woche."
+          : o.kind === "step_goal"
+            ? "Ja, ich möchte das Schrittziel besprechen."
+            : "Ja, ich möchte das Angebot von Arnold besprechen.";
+  return {
+    offerId: o.offer_id,
+    tag: notice ? "Hinweis" : "Angebot",
+    title:
+      o.kind === "lighter_week" && o.signal === "check_up"
+        ? "Lass es abklären"
+        : REVIEW_TITLE[o.kind],
+    text: o.message_de,
+    basis: null,
+    yes: null,
+    talk: notice ? null : { label: "Im Chat besprechen", sentence },
+    noLabel: "Nein danke",
+    ...(notice ? { notice: true } : {}),
+  };
+}
+
+/** The overview's review offers, in the server's order, at most those. */
+export function reviewOfferNotes(view: ArnoldDashboardView): OfferNote[] {
+  const list = view.review_offers ?? view.recap?.review_offers ?? [];
+  const names = new Map(view.exercises.map((e) => [e.exercise_id, e.name]));
+  return list.map((o) => reviewOfferNote(o, names));
 }
 
 /** One shortened session: names from the overview's own lists. */
