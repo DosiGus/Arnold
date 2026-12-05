@@ -514,6 +514,25 @@ const StarterExerciseIdSchema = z.enum(STARTER_EXERCISE_IDS);
 const EquipmentSchema = z.enum(EQUIPMENT);
 const MuscleGroupSchema = z.enum(MUSCLE_GROUPS);
 
+/**
+ * A temporarily protected area (W6-08, F100): only the area and the local day
+ * it was set, never free text. It lapses after 14 calendar days.
+ */
+export const TempProtectAreaSchema = z.strictObject({
+  area: BodyAreaSchema,
+  set_local: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .refine(
+      (v) => {
+        const t = Date.parse(`${v}T00:00:00Z`);
+        return !Number.isNaN(t) && new Date(t).toISOString().startsWith(v);
+      },
+      { message: "Kein Kalendertag." },
+    ),
+});
+export type TempProtectArea = z.infer<typeof TempProtectAreaSchema>;
+
 /** The Person card. Every field is optional. */
 export const PersonSchema = z.strictObject({
   /**
@@ -532,6 +551,11 @@ export const PersonSchema = z.strictObject({
   height_cm: HeightSchema.optional(),
   body_weight_kg: BodyWeightSchema.optional(),
   protect_areas: z.array(BodyAreaSchema).max(BODY_AREAS.length).optional(),
+  /** Planner v2 only (W6-08): areas spared for 14 days, no free text. */
+  protect_areas_temp: z
+    .array(TempProtectAreaSchema)
+    .max(BODY_AREAS.length)
+    .optional(),
 });
 export type Person = z.infer<typeof PersonSchema>;
 
@@ -1029,6 +1053,11 @@ export const PersonPatchSchema = z.strictObject({
   height_cm: HeightSchema.nullable().optional(),
   body_weight_kg: BodyWeightSchema.nullable().optional(),
   protect_areas: z.array(BodyAreaSchema).max(BODY_AREAS.length).optional(),
+  /** Replaces the list like `protect_areas`; `[]` lifts all (W6-08). */
+  protect_areas_temp: z
+    .array(TempProtectAreaSchema)
+    .max(BODY_AREAS.length)
+    .optional(),
 });
 export type PersonPatch = z.infer<typeof PersonPatchSchema>;
 

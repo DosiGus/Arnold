@@ -22,6 +22,8 @@ import {
   type PlannerProfileSource,
 } from "../plan/planner-profile.js";
 import type { OnboardingAccessControl } from "./access.js";
+import { checkTimezone } from "../plan/plan-under-check.js";
+import { localDay } from "../run/views.js";
 import {
   isExpired,
   type OnboardingRecord,
@@ -94,6 +96,8 @@ export function createPlannerProfileSource(
             }
           : null,
       };
+      // "Today" is a local day of the dataset's zone (W6-08), never UTC.
+      raw.today_local = localDay(now().toISOString(), checkTimezone(dataset));
       return plannerProfileFor(raw);
     },
   };
