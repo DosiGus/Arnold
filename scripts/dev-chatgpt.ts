@@ -11,6 +11,7 @@ import { buildAuthSurface } from "../src/server/auth/router.js";
 import { Database } from "../src/server/db/database.js";
 import { PostgresIdentityRepository } from "../src/server/db/identity.js";
 import { DatabaseArnoldRuntime } from "../src/server/db/runtime.js";
+import { loadPlannerConfig } from "../src/server/planner-config.js";
 import { createHttpApp } from "../src/server/http.js";
 
 const host = "127.0.0.1";
@@ -63,8 +64,10 @@ const auth = buildAuthSurface({
   repository: identities,
   autoProvision: false,
 });
+// Same planning way as production (ARNOLD_PLANNER_V2), read once at start.
+const { planner } = loadPlannerConfig(env);
 const database = new DatabaseArnoldRuntime({
-  planner: "v1",
+  planner,
   db,
   auth,
   identities,
@@ -154,7 +157,7 @@ app.use(
 
 server.listen(port, host, () => {
   console.log(
-    `Arnold Vorschau · ${resourceUrl} · Schreibzugriff für das freigegebene Konto`,
+    `Arnold Vorschau · ${resourceUrl} · Planer ${planner} · Schreibzugriff für das freigegebene Konto`,
   );
 });
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
