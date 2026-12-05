@@ -1577,7 +1577,10 @@ export const PlanInsightsSchema = z.strictObject({
         kinds: z.array(z.enum(["strength", "run", "mobility"])),
         /** Planner v2: leg load of the day and planned minutes. */
         leg_load: z.enum(["none", "light", "heavy"]).optional(),
+        /** OR-108: planned minutes that count (strength block, runs, own cardio); the optional extras are in `optional_minutes`. */
         minutes: z.number().int().nullable().optional(),
+        /** OR-108: voluntary extras on top of the strength block (mobility after strength, cardio finisher, combined run); never count against the budget. */
+        optional_minutes: z.number().int().optional(),
       }),
     )
     .length(7),

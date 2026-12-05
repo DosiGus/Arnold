@@ -401,7 +401,7 @@ describe("sessionSlots: dropped slots and template choice (E3-6, U-a-4)", () => 
 });
 
 describe("sessionSlots: time budget (F28, F64, OR-22, OR-27)", () => {
-  test("shortening runs the F64 steps in order and never drops the main lift", () => {
+  test("shortening runs the F64 steps in order, never drops the main lift and leaves the extras alone (OR-108)", () => {
     const r = sessionSlots(
       input(
         {
@@ -413,25 +413,42 @@ describe("sessionSlots: time budget (F28, F64, OR-22, OR-27)", () => {
         { session_minutes: 35 },
       ),
     );
-    expect(r.steps[0]).toBe(1);
-    expect(r.mobility_moved).toBe(true);
-    expect(r.session.mobility_after_min).toBeNull();
+    expect(r.steps).not.toContain(1);
+    expect(r.steps).not.toContain(6);
+    expect(r.mobility_moved).toBe(false);
+    expect(r.session.mobility_after_min).toBe(10);
     expect(r.steps).toEqual([...r.steps].sort((a, b) => a - b));
     expect(r.session.slots[0]!.role).toBe("main");
-    expect(r.session.general_warmup_min).toBe(2);
     expect(r.time.budget_ratio).not.toBeNull();
     expect(r.time.budget_ratio!).toBeLessThanOrEqual(1.2);
-    expect(r.session.cardio_finisher_min).toBe(r.steps.includes(6) ? 10 : 15);
-    expect(r.notices.map((n) => n.code)).toContain("superset_for_time");
-    // Tighter: the finisher goes from 15 to 10 (step 6) before compounds lose sets.
+    expect(r.session.cardio_finisher_min).toBe(15);
+    // Tighter: the extras stay, the strength block shortens.
     const tight = sessionSlots(
       input(
         { template: "upper", budget_min: 28, cardio_finisher_min: 15 },
         { session_minutes: 35, supersets_allowed: false },
       ),
     );
-    expect(tight.steps).toContain(6);
-    expect(tight.session.cardio_finisher_min).toBe(10);
+    expect(tight.session.cardio_finisher_min).toBe(15);
+  });
+
+  test("OR-108: mobility and cardio on top do not make the strength block shorter", () => {
+    const base = { template: "upper" as const, budget_min: 60 };
+    const plain = sessionSlots(input(base, { session_minutes: 60 }));
+    const extras = sessionSlots(
+      input(
+        { ...base, mobility_after_min: 10, cardio_finisher_min: 10 },
+        { session_minutes: 60 },
+      ),
+    );
+    const sets = (r: typeof plain) =>
+      r.session.slots.reduce((n, x) => n + x.sets_target, 0);
+    expect(sets(extras)).toBe(sets(plain));
+    expect(extras.steps).toEqual(plain.steps);
+    expect(extras.time.strength_minutes).toBe(plain.time.strength_minutes);
+    expect(extras.time.extra_minutes).toBe(20);
+    expect(extras.time.minutes).toBe((plain.time.minutes ?? 0) + 20);
+    expect(extras.time.band).toBe(plain.time.band);
   });
 
   test("no shortening when the budget is ample", () => {

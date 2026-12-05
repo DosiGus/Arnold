@@ -168,6 +168,7 @@ import {
   planUnderCheck,
 } from "../plan/plan-under-check.js";
 import { catalogForPlanner, plannerStateFor } from "../plan/planner-profile.js";
+import { COMBINE_TRANSITION_MIN } from "../../analytics/planner/constants.js";
 import { buildStoredScaffold, type PlannedScaffold } from "../plan/scaffold.js";
 import { localDay } from "../run/views.js";
 import type {
@@ -1144,10 +1145,37 @@ export class OnboardingService {
       )
         kinds.push("mobility");
       const planned = input.week?.days.find((d) => d.weekday === day);
+      // OR-108: mobility after strength, the cardio finisher and the combined
+      // run are voluntary extras; they are shown apart and do not add to the
+      // minutes of the day.
+      const session = planned?.strength
+        ? scaffold.template.sessions.find(
+            (s) => s.session_key === planned.strength!.session_key,
+          )
+        : undefined;
+      const combine =
+        planned?.strength?.combine_run_min !== undefined
+          ? planned.strength.combine_run_min
+          : (session?.combine_run_min ?? null);
+      const combined =
+        combine === null || combine <= 0 ? 0 : combine + COMBINE_TRANSITION_MIN;
+      const optional =
+        (session?.cardio_finisher_min ?? 0) +
+        (session?.mobility_after_min ?? 0) +
+        combined;
       const units = planned
         ? [
-            ...(planned.strength ? [planned.strength.planned_min] : []),
-            ...planned.runs.map((r) => r.minutes),
+            ...(planned.strength
+              ? [
+                  planned.strength.planned_min === null
+                    ? null
+                    : Math.max(0, planned.strength.planned_min - optional),
+                ]
+              : []),
+            // The combined run is part of the extras, not of the day's runs.
+            ...planned.runs
+              .filter((r) => !(combined > 0 && r.minutes === combine))
+              .map((r) => r.minutes),
             ...planned.cardio.map((c) => c.minutes),
           ]
         : [];
@@ -1159,6 +1187,7 @@ export class OnboardingService {
           units.length === 0 || units.some((m) => m === null)
             ? null
             : (units as number[]).reduce((a, b) => a + b, 0),
+        ...(optional > 0 ? { optional_minutes: optional } : {}),
       });
     }
     const morning = new Set<IsoWeekday>();

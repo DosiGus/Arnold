@@ -257,10 +257,12 @@ describe("OR-54 Nr. 2: sharp tests of the W2-09b rules", () => {
   });
 
   // W2-09b had only "< 570" (the double count); W2-09c pins the value.
-  test("B-14: the planned load of B11 (combine) is pinned at 400 AU", () => {
+  // OR-108 (TB-1): the combined run no longer takes minutes from the strength
+  // block, so the strength load is higher than the former 400 AU.
+  test("B-14: the planned load of B11 (combine) is pinned at 511 AU", () => {
     const p = byId("B11");
     const t = tplOf(p);
-    expect(planWeek(t, stateOf(t), p).planned_load_au).toBe(400);
+    expect(planWeek(t, stateOf(t), p).planned_load_au).toBe(511);
   });
 });
 

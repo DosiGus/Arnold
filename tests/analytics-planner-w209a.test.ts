@@ -52,6 +52,18 @@ const ok = (p: PlannerProfile) => {
   return t;
 };
 
+/** OR-108: the planned time of the strength block (planned_min minus the optional extras). */
+const strengthMinOf = (s: {
+  planned_min: number | null;
+  cardio_finisher_min: number | null;
+  mobility_after_min: number | null;
+  combine_run_min: number | null;
+}): number =>
+  (s.planned_min ?? 0) -
+  (s.cardio_finisher_min ?? 0) -
+  (s.mobility_after_min ?? 0) -
+  (s.combine_run_min === null ? 0 : s.combine_run_min + 5);
+
 describe("W2-09a regression, review part A", () => {
   test("A-01 P0: the weekly T is the planned value of the slots, inside its window, never above 20", () => {
     const t = tpl("B02");
@@ -129,7 +141,7 @@ describe("W2-09a regression, review part A", () => {
     for (const s of hosts) {
       expect(s.budget_min).toBe(60);
       expect(s.slots.length).toBeGreaterThanOrEqual(3);
-      expect(s.planned_min!).toBeLessThanOrEqual(60 * 1.2);
+      expect(strengthMinOf(s)).toBeLessThanOrEqual(60 * 1.2);
     }
     const b11 = tpl("B11");
     const pats = weekPatterns(b11);
@@ -161,7 +173,7 @@ describe("W2-09a regression, review part A", () => {
     ]) {
       const t = ok(p);
       for (const s of t.sessions)
-        expect(s.planned_min!).toBeLessThanOrEqual(s.budget_min * 1.35);
+        expect(strengthMinOf(s)).toBeLessThanOrEqual(s.budget_min * 1.35);
     }
   });
 
@@ -323,7 +335,9 @@ describe("W2-09a regression, review part A", () => {
     let seen = 0;
     for (const p of profiles) {
       const t = ok(p);
-      const tight = t.sessions.some((s) => s.planned_min! > s.budget_min * 1.2);
+      const tight = t.sessions.some(
+        (s) => strengthMinOf(s) > s.budget_min * 1.2,
+      );
       if (!tight) continue;
       seen += 1;
       expect(t.feasibility.codes).toContain("session_time_tight");

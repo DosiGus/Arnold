@@ -228,6 +228,7 @@ describe("planExtrasOf (route v2)", () => {
           ? {
               leg_load: weekday === 1 ? "heavy" : "none",
               minutes: weekday === 1 ? 60 : null,
+              ...(weekday === 1 ? { optional_minutes: 20 } : {}),
             }
           : {}),
       })),
@@ -242,7 +243,13 @@ describe("planExtrasOf (route v2)", () => {
 
   it("shows leg load and minutes per day, cardio as a fourth kind", () => {
     const x = planExtrasOf(plan(), week(true))!;
-    expect(x.days![0]).toMatchObject({ leg: "heavy", minutes: 60 });
+    // OR-108: 60 minutes count, 20 more are voluntary extras.
+    expect(x.days![0]).toMatchObject({
+      leg: "heavy",
+      minutes: 60,
+      optionalMinutes: 20,
+    });
+    expect(x.days![1]).toMatchObject({ optionalMinutes: 0 });
     expect(x.days![5]!.kinds).toEqual(["cardio"]);
     expect(x.cardio[0]).toMatchObject({ weekday: 6, minutes: 30 });
     expect(cardioLine(x.cardio[0]!)).toBe("Rad · locker · 30 Min.");

@@ -91,6 +91,18 @@ const blockCodes = (c: PlanCase) =>
 
 const SWEEP = casesOf(300);
 
+/** OR-108: the planned time of the strength block (planned_min minus the optional extras). */
+const strengthMinOf = (s: {
+  planned_min: number | null;
+  cardio_finisher_min: number | null;
+  mobility_after_min: number | null;
+  combine_run_min: number | null;
+}): number =>
+  (s.planned_min ?? 0) -
+  (s.cardio_finisher_min ?? 0) -
+  (s.mobility_after_min ?? 0) -
+  (s.combine_run_min === null ? 0 : s.combine_run_min + 5);
+
 describe("B-01: every session of the week has its own name", () => {
   test("a template name used twice takes the weekday, never a number", () => {
     const c = caseOf(0)!;
@@ -205,7 +217,7 @@ describe("B-05: a short session is never planned above its block limit", () => {
     const c = caseOf(8, { session_minutes: 20, supersets_allowed: false })!;
     // planned_min is whole minutes (rounded up); the ratio is not.
     for (const s of c.scaffold.template.sessions)
-      expect(s.planned_min!, s.session_key).toBeLessThanOrEqual(
+      expect(strengthMinOf(s), s.session_key).toBeLessThanOrEqual(
         Math.ceil(limitOf(s.budget_min) * s.budget_min),
       );
     expect(blockCodes(c).has("time_budget_exceeded")).toBe(false);
@@ -221,7 +233,7 @@ describe("B-05: a short session is never planned above its block limit", () => {
         for (const s of c.scaffold.template.sessions)
           if (s.budget_min > 0 && s.planned_min !== null)
             expect(
-              s.planned_min,
+              strengthMinOf(s),
               `${c.id} ${s.session_key}`,
             ).toBeLessThanOrEqual(
               Math.ceil(limitOf(s.budget_min) * s.budget_min),

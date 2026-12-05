@@ -24,9 +24,7 @@ import {
   REST_SECONDS,
   SETS_BELOW_MINIMUM_HINT,
   SHORTEN_MIN_STRENGTH_MIN,
-  SHORT_SESSION_MAX_MIN,
   SLOT_SETS_FLOOR,
-  CARDIO_FINISHER_SHORT_MIN,
   SUPERSET_INTRA_REST_S,
   TIME_PLANNER_TARGET,
   WARMUP_SHORT_MIN,
@@ -50,19 +48,11 @@ type StepNo = ShortenResult["steps"][number]["step"];
 const lowerOf = (v: number | NumberPair): number =>
   typeof v === "number" ? v : Math.min(v[0], v[1]);
 
-/** Time of the whole unit in minutes without rounding; null while unknown. */
+/** Time of the strength block in minutes without rounding; null while unknown (OR-108: extras never count). */
 function totalOf(estimate: SessionTimeEstimate): number | null {
   const p = estimate.parts;
   if (p.work === null || p.rest === null) return null;
-  return (
-    p.warmup +
-    p.work +
-    p.rest +
-    p.changeover +
-    p.cardio +
-    p.mobility_after +
-    p.combine_run
-  );
+  return p.warmup + p.work + p.rest + p.changeover;
 }
 
 /** Antagonist pairs of F64 step 4: push/pull and knee extension/flexion. */
@@ -141,9 +131,8 @@ export function shorten(request: ShortenRequest): ShortenResult {
 
   let items = session.items.map(copyItem);
   let warmup = session.general_warmup_min;
-  let cardio = session.cardio_finisher_min;
-  let mobility = session.mobility_after_min;
-  let mobilityMoved = false;
+  const cardio = session.cardio_finisher_min;
+  const mobility = session.mobility_after_min;
   const dropped: string[] = [];
   const stepIds = new Map<StepNo, string[]>();
   const note = (step: StepNo, ids: string[] = []) => {
@@ -261,11 +250,9 @@ export function shorten(request: ShortenRequest): ShortenResult {
     list.map((i) => (i.plan_item_id === next.plan_item_id ? next : i));
 
   // ---------------------------------------------------------------- Step 1
-  if (over() && mobility !== null && mobility > 0) {
-    mobility = null;
-    mobilityMoved = true;
-    note(1);
-  }
+  // OR-108: the extras (mobility, cardio finisher) are optional and never
+  // count against the time, so shortening to X minutes leaves them as they
+  // are; it cuts the strength block only.
   // ---------------------------------------------------------------- Step 2
   // The warm-up sets of the main lift stay (they are in the time model).
   if (over() && warmup > WARMUP_SHORT_MIN) {
@@ -358,21 +345,6 @@ export function shorten(request: ShortenRequest): ShortenResult {
       note(5, [item.plan_item_id]);
     }
   }
-  // ---------------------------------------------------------------- Step 6
-  if (over() && cardio !== null && cardio > CARDIO_FINISHER_SHORT_MIN) {
-    cardio = CARDIO_FINISHER_SHORT_MIN;
-    note(6);
-  }
-  // The finisher goes whole before a set or a compound does (B28, F65: at 20
-  // min no cardio); with `fat_loss` it is the point of the unit and goes last
-  // (F65: two blocks and cardio).
-  const dropFinisher = () => {
-    if (over() && cardio !== null && cardio > 0) {
-      cardio = null;
-      note(6);
-    }
-  };
-  if (request.goal !== "fat_loss") dropFinisher();
   // ---------------------------------------------------------------- Step 7
   // One set less (4 to 3, 3 to 2, never below the floor) on compounds that
   // are neither the main lift nor focus.
@@ -410,16 +382,6 @@ export function shorten(request: ShortenRequest): ShortenResult {
       note(8, [victim.plan_item_id]);
     }
   }
-  dropFinisher();
-  // At 30 minutes the finisher is at most 10 (U-b-3), even if it would fit.
-  if (
-    available <= SHORT_SESSION_MAX_MIN &&
-    cardio !== null &&
-    cardio > CARDIO_FINISHER_SHORT_MIN
-  ) {
-    cardio = CARDIO_FINISHER_SHORT_MIN;
-    note(6);
-  }
 
   const final = estimate();
   // A step that only touched exercises dropped later left no trace (steps 4,
@@ -443,7 +405,7 @@ export function shorten(request: ShortenRequest): ShortenResult {
     steps,
     general_warmup_min: warmup,
     cardio_finisher_min: cardio,
-    mobility_moved: mobilityMoved,
+    mobility_moved: false,
     estimate: final,
     fits:
       final.budget_ratio !== null && final.budget_ratio <= TIME_PLANNER_TARGET,
