@@ -530,7 +530,8 @@ describe("shorten: properties (I-15, P31)", () => {
       if (r.status === "shortened" && r.fits) fitting += 1;
       for (const s of r.steps) seen.add(s.step);
     }
-    expect([...seen].sort()).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    // OR-108: steps 1 and 6 (mobility, cardio) are gone, extras never count.
+    expect([...seen].sort()).toEqual([2, 3, 4, 5, 7, 8]);
     expect(shortened).toBeGreaterThan(100);
     expect(fitting).toBeGreaterThan(50);
     expect(none).toBeGreaterThan(10);

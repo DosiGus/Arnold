@@ -1,6 +1,5 @@
 import { describe, expect, test } from "vitest";
 import {
-  CARDIO_FINISHER_SHORT_MIN,
   REST_MIN_S,
   SHORTEN_MIN_STRENGTH_MIN,
   WARMUP_SHORT_MIN,
@@ -266,19 +265,20 @@ describe("shorten: F64 steps and F65 table (B28)", () => {
     expect(setsOf(r)).toBeGreaterThanOrEqual(14);
     expect(setsOf(r)).toBeLessThanOrEqual(16);
     expect(r.fits).toBe(true);
-    // Order of F64: mobility, warm-up, isolation (last first) ...
-    expect(r.mobility_moved).toBe(true);
+    // Order of F64: warm-up, isolation (last first) ... (OR-108: the optional
+    // extras mobility and cardio are not part of the time and stay as they are.)
+    expect(r.mobility_moved).toBe(false);
     expect(r.general_warmup_min).toBe(WARMUP_SHORT_MIN);
     expect(r.dropped).toEqual(["p-pushdown", "p-curl", "p-raise"]);
     // AB-46: supersets only after steps 1 to 3 did not suffice.
-    expect(r.steps.map((s) => s.step)).toEqual([1, 2, 3, 4, 6]);
-    // ... cardio and mobility gone, no new exercise, main exercise first.
-    expect(r.cardio_finisher_min).toBeNull();
+    expect(r.steps.map((s) => s.step)).toEqual([2, 3, 4]);
+    // ... extras untouched, no new exercise, main exercise first.
+    expect(r.cardio_finisher_min).toBe(15);
     expect(idsOf(r)[0]).toBe("p-bench");
     expect(idsOf(r).every((id) => UPPER.some((u) => `p-${u.id}` === id))).toBe(
       true,
     );
-    expect(r.estimate.minutes).toBeLessThanOrEqual(30);
+    expect(r.estimate.strength_minutes).toBeLessThanOrEqual(30);
   });
 
   test("lower unit at 30 min fits, keeps the main lift, leg sets only fall", () => {
@@ -297,8 +297,8 @@ describe("shorten: F64 steps and F65 table (B28)", () => {
   test("20 min: warm-up short, supersets of antagonists, 10 to 12 sets", () => {
     const r = shorten(request(UPPER, 20));
     expect(r.fits).toBe(true);
-    expect(r.cardio_finisher_min).toBeNull();
-    expect(r.mobility_moved).toBe(true);
+    expect(r.cardio_finisher_min).toBe(15);
+    expect(r.mobility_moved).toBe(false);
     expect(setsOf(r)).toBeGreaterThanOrEqual(10);
     expect(setsOf(r)).toBeLessThanOrEqual(12);
     const grouped = r.items.filter((i) => i.superset_group !== null);
@@ -352,7 +352,7 @@ describe("shorten: F64 steps and F65 table (B28)", () => {
     ).not.toBeNull();
   });
 
-  test("fat loss at 30 min keeps at most 10 min of cardio (U-b-3)", () => {
+  test("fat loss at 30 min leaves the optional cardio as it is (OR-108)", () => {
     const r = shorten(
       request(UPPER.slice(0, 4), 30, {
         goal: "fat_loss",
@@ -360,9 +360,7 @@ describe("shorten: F64 steps and F65 table (B28)", () => {
         cardio: 15,
       }),
     );
-    expect(r.cardio_finisher_min === null || r.cardio_finisher_min <= 10).toBe(
-      true,
-    );
+    expect(r.cardio_finisher_min).toBe(15);
   });
 
   test("a session that already fits is unchanged", () => {
@@ -376,12 +374,31 @@ describe("shorten: F64 steps and F65 table (B28)", () => {
     expect(setsOf(r)).toBe(8);
   });
 
-  test("cardio of 15 at 30 min is cut to 10 even when it would fit (U-b-3)", () => {
+  test("cardio of 15 at 30 min stays 15: extras never count against the time (OR-108)", () => {
     const r = shorten(
       request(UPPER.slice(0, 2), 30, { mobility: null, cardio: 15 }),
     );
-    expect(r.cardio_finisher_min).toBe(CARDIO_FINISHER_SHORT_MIN);
-    expect(r.status).toBe("shortened");
+    expect(r.cardio_finisher_min).toBe(15);
+    expect(r.steps.every((s) => s.step !== 6)).toBe(true);
+  });
+});
+
+describe("shorten: the time covers the strength block only (OR-108)", () => {
+  test("extras stay while the strength block is cut against X minutes", () => {
+    const r = shorten(request(UPPER, 40));
+    expect(r.estimate.strength_minutes).not.toBeNull();
+    expect(r.estimate.strength_minutes!).toBeLessThanOrEqual(40 * 1.2);
+    expect(r.cardio_finisher_min).toBe(15);
+    expect(r.mobility_moved).toBe(false);
+    expect(r.estimate.extra_minutes).toBe(25);
+    expect(r.steps.every((s) => s.step !== 1 && s.step !== 6)).toBe(true);
+  });
+
+  test("a unit whose strength block fits is unchanged although the extras make it longer than X", () => {
+    const r = shorten(request(UPPER.slice(0, 2), 40));
+    expect(r.status).toBe("unchanged");
+    expect(r.fits).toBe(true);
+    expect(r.estimate.minutes!).toBeGreaterThan(40);
   });
 });
 

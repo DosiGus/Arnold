@@ -1205,6 +1205,10 @@ export interface SessionTimeInput {
 export interface SessionTimeEstimate {
   /** Aufgerundet auf ganze Minuten; null, wenn Sätze unbekannt. */
   minutes: number | null;
+  /** OR-108: Kraftblock (Aufwärmen, Arbeit, Pausen, Wechsel), aufgerundet; zählt gegen das Budget. */
+  strength_minutes: number | null;
+  /** OR-108: freiwillige Extras (Mobility, Cardio-Ausklang, Lauf samt Übergang), aufgerundet; zählen nie gegen das Budget. */
+  extra_minutes: number;
   parts: {
     warmup: number;
     work: number | null;
@@ -1215,6 +1219,7 @@ export interface SessionTimeEstimate {
     combine_run: number;
   };
   unknown_items: string[];
+  /** Kraftblock durch Budget (OR-108), ohne Extras. */
   budget_ratio: number | null;
   /** within ≤ 1,20; long 1,20–1,35 (Hinweis); exceeded > 1,35 (overridable). */
   band: "within" | "long" | "exceeded" | null;

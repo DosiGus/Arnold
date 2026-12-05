@@ -146,12 +146,15 @@ export function estimateSessionTime(
       ? 0
       : input.combine_run_min + COMBINE_TRANSITION_MIN;
 
-  const total = known
-    ? warmup + workMin + restMin + changeoverMin + cardio + mobility + combine
-    : null;
+  // OR-108 (TB-1): the budget covers the strength block only (warm-up, work,
+  // rest, changeover). Mobility after strength, the cardio finisher and the
+  // combined run are optional extras on top; `minutes` stays the whole unit.
+  const strength = known ? warmup + workMin + restMin + changeoverMin : null;
+  const extra = cardio + mobility + combine;
+  const total = strength === null ? null : strength + extra;
   const ratio =
-    total !== null && input.budget_min !== null && input.budget_min > 0
-      ? settle(total / input.budget_min)
+    strength !== null && input.budget_min !== null && input.budget_min > 0
+      ? settle(strength / input.budget_min)
       : null;
   const band: SessionTimeEstimate["band"] =
     ratio === null
@@ -164,6 +167,8 @@ export function estimateSessionTime(
 
   return {
     minutes: total === null ? null : Math.ceil(settle(total)),
+    strength_minutes: strength === null ? null : Math.ceil(settle(strength)),
+    extra_minutes: Math.ceil(settle(extra)),
     parts: {
       warmup,
       work: known ? settle(workMin) : null,

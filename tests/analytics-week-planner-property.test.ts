@@ -498,7 +498,14 @@ describe("P15 to P19 time, runs, placement", () => {
     c: (typeof OK)[number],
     s: (typeof OK)[number]["t"]["sessions"][number],
   ) => {
-    const r = s.planned_min! / c.profile.session_minutes;
+    // OR-108: the budget covers the strength block only; the optional extras
+    // (mobility, cardio finisher, combined run) are not part of the ratio.
+    const strength =
+      s.planned_min! -
+      (s.cardio_finisher_min ?? 0) -
+      (s.mobility_after_min ?? 0) -
+      (s.combine_run_min === null ? 0 : s.combine_run_min + 5);
+    const r = strength / c.profile.session_minutes;
     // W2-09c (OR-54 Nr. 4): sessions of at most 30 min hold r ≤ 1.4 (was
     // 1.2 × budget + 5 min); every longer session holds r ≤ 1.35.
     // OR-56 Nr. 3 (Kevin): 20 min may reach r = 1.40 (28 min), feasibility

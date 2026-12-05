@@ -14,6 +14,8 @@ function estimate(
 ): SessionTimeEstimate {
   return {
     minutes: 44,
+    strength_minutes: 39,
+    extra_minutes: 5,
     parts: {
       warmup: 8,
       work: 12,

@@ -170,7 +170,7 @@
       "6:push:none"
     ],
     "feasibility": "ok:",
-    "notices": ["superset_for_time"]
+    "notices": []
   },
   "B08": {
     "priority": "running",
@@ -262,7 +262,7 @@
     ],
     "sessions": ["1:lower_heavy:heavy", "3:upper:none", "5:fb_light:light"],
     "feasibility": "ok:",
-    "notices": ["superset_for_time", "superset_for_time"]
+    "notices": []
   },
   "B12": {
     "priority": "strength",
@@ -592,7 +592,7 @@
     ],
     "sessions": ["1:fb_a:heavy", "4:fb_light:light"],
     "feasibility": "ok:",
-    "notices": ["superset_for_time", "superset_for_time"]
+    "notices": []
   },
   "B23": {
     "priority": "strength",

@@ -179,6 +179,11 @@ export function DayLoadList({ days }: { days: DayLoad[] }) {
           </span>
           <span className="w-16 text-right tabular-nums">
             {d.minutes === null ? "–" : `${d.minutes} Min.`}
+            {d.optionalMinutes > 0 ? (
+              <span className="block text-xs text-secondary">
+                {`+ ${d.optionalMinutes} optional`}
+              </span>
+            ) : null}
           </span>
         </li>
       ))}

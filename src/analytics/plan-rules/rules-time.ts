@@ -62,16 +62,22 @@ function boundRunSlots(input: RuleInput): Map<string, RunSlot> {
   return out;
 }
 
-/** Week's combined run of a strength session (OR-60 c); undefined = no week value. */
-function weekCombineOf(
-  input: RuleInput,
-  sessionKey: string | undefined,
-): number | null | undefined {
-  if (sessionKey === undefined || input.week === null) return undefined;
-  const day = input.week.days.find(
-    (d) => !d.skipped && d.strength?.session_key === sessionKey,
+/** The planner's own time of the strength block (planned_min minus the optional extras, OR-108). */
+function plannedStrength(t: {
+  planned_min: number | null;
+  cardio_finisher_min: number | null;
+  mobility_after_min: number | null;
+  combine_run_min: number | null;
+}): number {
+  return Math.max(
+    0,
+    (t.planned_min ?? 0) -
+      (t.cardio_finisher_min ?? 0) -
+      (t.mobility_after_min ?? 0) -
+      (t.combine_run_min === null
+        ? 0
+        : t.combine_run_min + COMBINE_TRANSITION_MIN),
   );
-  return day?.strength?.combine_run_min;
 }
 
 /**
@@ -113,13 +119,10 @@ const budgetRule: PlanRule = {
       const budget =
         template?.budget_min ?? input.profile?.session_minutes ?? null;
       if (budget === null || budget <= 0) continue;
-      let total = settleMinutes(estimate.budget_ratio * budget);
-      // OR-60 c: the week's combined run (taper factor, dropped on X+1).
-      const week = weekCombineOf(input, template?.session_key);
-      if (week !== undefined && estimate.parts.combine_run > 0)
-        total +=
-          (week === null || week <= 0 ? 0 : week + COMBINE_TRANSITION_MIN) -
-          estimate.parts.combine_run;
+      // OR-108: only the strength block counts; mobility after strength, the
+      // cardio finisher and the combined run (also the week's taper factor)
+      // are optional extras and never reach the budget.
+      const total = settleMinutes(estimate.budget_ratio * budget);
       const ratio = settle(total / budget);
       // OR-64 Nr. 4: only while the estimate is not above the planner's own time.
       const plannedTight =
@@ -127,8 +130,8 @@ const budgetRule: PlanRule = {
         template !== undefined &&
         template.planned_min !== null &&
         template.budget_min > 0 &&
-        template.planned_min / template.budget_min > TIME_HINT_ABOVE &&
-        settleMinutes(total) <= template.planned_min;
+        plannedStrength(template) / template.budget_min > TIME_HINT_ABOVE &&
+        settleMinutes(total) <= plannedStrength(template);
       push(
         session.session_id,
         ratio,

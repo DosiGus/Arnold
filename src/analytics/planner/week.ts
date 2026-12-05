@@ -271,6 +271,8 @@ function activeStage(
 /** Estimate without detail: load minutes fall back to half the session minutes (F82). */
 const NO_DETAIL: SessionTimeEstimate = {
   minutes: null,
+  strength_minutes: null,
+  extra_minutes: 0,
   parts: {
     warmup: 0,
     work: null,

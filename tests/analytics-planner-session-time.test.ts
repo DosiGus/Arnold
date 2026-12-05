@@ -97,6 +97,13 @@ const sum = (e: ReturnType<typeof estimateSessionTime>) =>
   e.parts.mobility_after +
   e.parts.combine_run;
 
+/** OR-108: the strength block only (what the budget covers). */
+const strengthSum = (e: ReturnType<typeof estimateSessionTime>) =>
+  e.parts.warmup +
+  (e.parts.work ?? 0) +
+  (e.parts.rest ?? 0) +
+  e.parts.changeover;
+
 describe("estimateSessionTime", () => {
   test("I-07 / C3 8.3: calibration case is 43.5 min", () => {
     const e = estimateSessionTime(calibration());
@@ -108,36 +115,63 @@ describe("estimateSessionTime", () => {
     expect(e.model_version).toBe(SESSION_TIME_VERSION);
   });
 
-  test("I-07: counter case with 10 min cardio is 53.5 min (+19 %)", () => {
+  test("I-07 (OR-108): the 10 min cardio finisher is an extra: 53.5 min in total, 43.5 min count", () => {
     const e = estimateSessionTime(calibration({ cardio_finisher_min: 10 }));
     expect(sum(e)).toBeCloseTo(53.5, 9);
-    expect(e.budget_ratio).toBeCloseTo(53.5 / 45, 6);
+    expect(e.minutes).toBe(54);
+    expect(e.strength_minutes).toBe(44);
+    expect(e.extra_minutes).toBe(10);
+    expect(e.budget_ratio).toBeCloseTo(43.5 / 45, 6);
     expect(e.band).toBe("within");
   });
 
-  test("E5 1.6: 54.0 min is no finding, 54.1 min is a hint", () => {
-    // 43.5 + cardio; the cardio finisher is the free variable
-    const at = estimateSessionTime(calibration({ cardio_finisher_min: 10.5 }));
-    const over = estimateSessionTime(
-      calibration({ cardio_finisher_min: 10.6 }),
-    );
-    expect(sum(at)).toBeCloseTo(54.0, 9);
-    expect(at.band).toBe("within");
-    expect(sum(over)).toBeCloseTo(54.1, 9);
-    expect(over.band).toBe("long");
-    expect(TIME_HINT_ABOVE * 45).toBeCloseTo(54, 9);
+  test("OR-108: 60 min budget + 10 min mobility + 10 min cardio: strength block ~60 min, within, 60 + 20 optional", () => {
+    const base = calibration({ budget_min: 60, general_warmup_min: 5 });
+    const plain = estimateSessionTime(base);
+    const withExtras = estimateSessionTime({
+      ...base,
+      mobility_after_min: 10,
+      cardio_finisher_min: 10,
+    });
+    expect(withExtras.strength_minutes).toBe(plain.strength_minutes);
+    expect(withExtras.budget_ratio).toBe(plain.budget_ratio);
+    expect(withExtras.band).toBe("within");
+    expect(withExtras.extra_minutes).toBe(20);
+    expect(withExtras.minutes).toBe((plain.minutes ?? 0) + 20);
+    // A long strength block on its own is reported, extras or not.
+    const tight = estimateSessionTime({
+      ...base,
+      budget_min: 30,
+      mobility_after_min: 10,
+    });
+    expect(tight.band).toBe("exceeded");
   });
 
-  test("E5 1.6: 60.75 min is a hint, 60.8 min is the block", () => {
-    const at = estimateSessionTime(calibration({ cardio_finisher_min: 17.25 }));
-    const over = estimateSessionTime(
-      calibration({ cardio_finisher_min: 17.3 }),
-    );
-    expect(sum(at)).toBeCloseTo(60.75, 9);
+  test("OR-108: a combined run with its transition is an extra, too", () => {
+    const plain = estimateSessionTime(calibration());
+    const run = estimateSessionTime(calibration({ combine_run_min: 30 }));
+    expect(run.extra_minutes).toBe(35);
+    expect(run.budget_ratio).toBe(plain.budget_ratio);
+    expect(run.strength_minutes).toBe(plain.strength_minutes);
+  });
+
+  test("E5 1.6 (OR-108): the strength block of 43.5 min against a smaller budget: 1.20 nothing, above it a hint", () => {
+    // 43.5 min of strength; the budget is the free variable (extras are not).
+    const at = estimateSessionTime(calibration({ budget_min: 36.25 }));
+    const over = estimateSessionTime(calibration({ budget_min: 36.2 }));
+    expect(strengthSum(at)).toBeCloseTo(43.5, 9);
+    expect(at.band).toBe("within");
+    expect(over.band).toBe("long");
+    expect(TIME_HINT_ABOVE * 36.25).toBeCloseTo(43.5, 9);
+  });
+
+  test("E5 1.6 (OR-108): hint up to 1.35, block above", () => {
+    const at = estimateSessionTime(calibration({ budget_min: 32.25 }));
+    const over = estimateSessionTime(calibration({ budget_min: 32.2 }));
     expect(at.band).toBe("long");
-    expect(sum(over)).toBeCloseTo(60.8, 9);
     expect(over.band).toBe("exceeded");
-    expect(TIME_OVERRIDABLE_ABOVE * 45).toBeCloseTo(60.75, 9);
+    expect(TIME_OVERRIDABLE_ABOVE * 32.2).toBeLessThan(43.5);
+    expect(TIME_OVERRIDABLE_ABOVE * 32.25).toBeGreaterThan(43.5);
   });
 
   test("E5 W1-3: one function, same input same result, no mutation", () => {
