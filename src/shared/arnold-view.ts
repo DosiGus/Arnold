@@ -26,6 +26,7 @@ import { DASHBOARD_CARDS } from "./dashboard-cards.js";
 import {
   ArnoldRecapSchema,
   ReadinessOfferViewSchema,
+  ReviewOfferViewSchema,
   RestHintViewSchema,
   ShortenedViewSchema,
   WeekLoadViewSchema,
@@ -723,6 +724,8 @@ export const ArnoldDashboardViewSchema = z.object({
   rest_hint: RestHintViewSchema.optional(),
   readiness_offer: ReadinessOfferViewSchema.optional(),
   shortened: z.array(ShortenedViewSchema).optional(),
+  /** ARN-WP (W6-07): ladder, plateau and cadence offers; never a plan change. */
+  review_offers: z.array(ReviewOfferViewSchema).max(5).optional(),
 });
 export type ArnoldDashboardView = z.infer<typeof ArnoldDashboardViewSchema>;
 

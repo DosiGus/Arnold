@@ -145,11 +145,17 @@ describe("both ways look the same", () => {
     expect(v1.isError).not.toBe(true);
     // W3-08: route v2 names itself and may carry the one-time plan offer;
     // everything else in the card is the same.
-    const { planner_route, plan_rules_offer, ...rest } = v2.card;
+    // W6-07: route v2 may carry review offers (the fixture's plan is old).
+    const { planner_route, plan_rules_offer, review_offers, ...rest } = v2.card;
+    expect(review_offers === undefined || Array.isArray(review_offers)).toBe(
+      true,
+    );
     expect(planner_route).toBe("v2");
     expect(plan_rules_offer === undefined || plan_rules_offer === true).toBe(
       true,
     );
+    const recap = rest.recap as Record<string, unknown> | null | undefined;
+    if (recap) delete recap.review_offers;
     expect({ ...v2, card: rest }).toEqual(v1);
   });
 });

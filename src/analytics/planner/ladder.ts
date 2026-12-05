@@ -1,0 +1,270 @@
+/**
+ * Step ladders for bodyweight and hold exercises (ARN-WP, W6-07; Handbuch
+ * 4.5a, 6.6, F88, R-F88-02 to -04). Pure, no I/O, no clock.
+ *
+ * A ladder is a list of catalog ids from easy to hard. The planner steps up
+ * after every working set reached the top of the range in two sessions in a
+ * row (or a set shows more than 25 clean repetitions, legs 30), and only onto
+ * a step whose equipment, level and protected areas fit (`allowed`). A step
+ * that is not in the catalog is not on a ladder (W-20: nothing is invented).
+ * A hold exercise reads `hold_s` instead of repetitions. A pain report never
+ * steps up. Lighter sessions count neither for nor against the streak. An
+ * unknown value (null) never counts as reached; fewer than two qualifying
+ * sessions at the top stay on the step (`too_few_sessions`).
+ */
+
+export type LadderId =
+  | "squat"
+  | "hinge"
+  | "knee_flexion"
+  | "push_horizontal"
+  | "push_vertical"
+  | "dips"
+  | "pull_vertical"
+  | "pull_horizontal"
+  | "core_anti_extension"
+  | "core_lateral"
+  | "runner_calf"
+  | "runner_soleus"
+  | "runner_adductor"
+  | "runner_jumps";
+
+/** Handbuch 6.6, easy to hard; every id is checked against the catalog by a test. */
+export const LADDERS: Readonly<Record<LadderId, readonly string[]>> = {
+  squat: [
+    "box-sit-to-stand",
+    "bodyweight-squat",
+    "band-squat",
+    "split-squat",
+    "bodyweight-bulgarian-split-squat",
+    "bulgarian-split-squat",
+    "single-leg-box-squat",
+    "pistol-squat",
+  ],
+  hinge: [
+    "glute-bridge",
+    "single-leg-glute-bridge",
+    "elevated-single-leg-bridge",
+    "bodyweight-single-leg-deadlift",
+    "single-leg-hip-thrust",
+  ],
+  knee_flexion: [
+    "slider-leg-curl",
+    "ball-leg-curl",
+    "band-assisted-nordic-curl",
+    "nordic-curl",
+  ],
+  push_horizontal: [
+    "wall-push-up",
+    "knee-push-up",
+    "incline-push-up",
+    "push-up",
+    "decline-push-up",
+    "close-grip-push-up",
+    "archer-push-up",
+  ],
+  push_vertical: [
+    "pike-push-up",
+    "elevated-pike-push-up",
+    "wall-handstand-hold",
+    "handstand-push-up",
+  ],
+  dips: [
+    "dip-support-hold",
+    "negative-dip",
+    "band-assisted-dip",
+    "dips",
+    "chest-dips",
+  ],
+  pull_vertical: [
+    "dead-hang",
+    "scapular-pull-up",
+    "negative-pull-up",
+    "band-assisted-pull-up",
+    "chin-up",
+    "pull-up",
+    "weighted-pull-up",
+  ],
+  pull_horizontal: ["band-row", "australian-pull-up", "inverted-row"],
+  core_anti_extension: [
+    "dead-bug",
+    "plank",
+    "hollow-hold",
+    "mountain-climber",
+    "stir-the-pot",
+    "ab-wheel",
+  ],
+  core_lateral: [
+    "side-plank-knees",
+    "side-plank",
+    "side-plank-hip-abduction",
+    "dumbbell-side-bend",
+  ],
+  runner_calf: [
+    "calf-raise",
+    "single-leg-calf-raise",
+    "eccentric-calf-raise",
+    "single-leg-dumbbell-calf-raise",
+    "barbell-calf-raise",
+    "standing-calf-raise-machine",
+    "single-leg-pogo-hops",
+  ],
+  runner_soleus: [
+    "soleus-wall-hold",
+    "bent-knee-calf-raise",
+    "seated-dumbbell-calf-raise",
+    "seated-calf-raise",
+  ],
+  runner_adductor: [
+    "adductor-squeeze",
+    "side-lying-hip-adduction",
+    "copenhagen-plank-short",
+    "copenhagen-plank-long",
+    "copenhagen-adduction",
+    "cable-hip-adduction",
+    "adductor-machine",
+  ],
+  runner_jumps: [
+    "pogo-hops",
+    "single-leg-pogo-hops",
+    "bounding",
+    "single-leg-hop",
+  ],
+};
+
+/** Sessions in a row at the top of the range (F88-02). */
+export const LADDER_STREAK_SESSIONS = 2;
+/** More clean repetitions than this in one set: step up (F88-04). */
+export const REPS_CLEAN_STEP_UP = { default: 25, legs: 30 } as const;
+
+export interface LadderSession {
+  date_local: string;
+  lighter: boolean;
+  /** Working sets; hold exercise: `hold_s` instead of `reps`. Unknown = null, never 0. */
+  sets: Array<{
+    reps: number | null;
+    hold_s: number | null;
+    reps_clean: number | null;
+  }>;
+  effort_rir: number | null;
+}
+
+export interface LadderStepInput {
+  exercise_id: string;
+  /** Newest first, sessions of this exercise only (same kind of measure). */
+  sessions: readonly LadderSession[];
+  /** Top of the repetition range. */
+  rep_max: number | null;
+  /** Hold exercise: top of the hold time (HOLD_MAX_CORE_S / _CARRY_S). */
+  hold_max_s: number | null;
+  is_leg: boolean;
+  /** The planner's catalog filter: equipment, level, protected areas. */
+  allowed: (exercise_id: string) => boolean;
+  /** Pain reported for this exercise in the history (yes/no only, never text). */
+  pain_reported: boolean;
+  /** Bottom of the range, for the restart; unknown = null. */
+  rep_min?: number | null;
+  /** Hold exercise: start time of the restart; unknown = null. */
+  hold_min_s?: number | null;
+}
+
+export interface LadderStepResult {
+  status: "step_up" | "stay" | "not_on_ladder";
+  reason:
+    | "ceiling_reached_twice"
+    | "reps_clean_over_limit"
+    | "intermediate_variation"
+    | "pain_reported"
+    | "too_few_sessions"
+    | "last_step"
+    | "next_step_not_allowed"
+    | "no_ceiling";
+  from_id: string;
+  /** The next allowed step. */
+  to_id: string | null;
+  /** Back to the bottom of the range. */
+  restart: { reps_min: number | null; hold_s: number | null };
+  /** R-F88-03: an intermediate step without a new exercise; never on lighter days. */
+  intermediate: "eccentric_3s" | "pause_bottom_2s" | null;
+  /** R-F88-04 (F35): such sets only count as working sets with RIR <= 2. */
+  counts_as_working_set_rir_max: 2 | null;
+}
+
+/** The first ladder that holds `id` and has a step after it, else the first that holds it. */
+function ladderOf(id: string): readonly string[] | null {
+  const holding = Object.values(LADDERS).filter((l) => l.includes(id));
+  return (
+    holding.find((l) => l.indexOf(id) < l.length - 1) ?? holding[0] ?? null
+  );
+}
+
+export function ladderStep(input: LadderStepInput): LadderStepResult {
+  const stay = (
+    reason: LadderStepResult["reason"],
+    extra: Partial<LadderStepResult> = {},
+  ): LadderStepResult => ({
+    status: "stay",
+    reason,
+    from_id: input.exercise_id,
+    to_id: null,
+    restart: { reps_min: null, hold_s: null },
+    intermediate: null,
+    counts_as_working_set_rir_max: null,
+    ...extra,
+  });
+  const ladder = ladderOf(input.exercise_id);
+  if (!ladder) return stay("no_ceiling", { status: "not_on_ladder" });
+  if (input.pain_reported) return stay("pain_reported");
+
+  const isHold = input.hold_max_s !== null;
+  const ceiling = isHold ? input.hold_max_s : input.rep_max;
+  if (ceiling === null || ceiling <= 0) return stay("no_ceiling");
+
+  const counted = input.sessions.filter((s) => !s.lighter);
+  const atTop = (s: LadderSession) =>
+    s.sets.length > 0 &&
+    s.sets.every((set) => {
+      const v = isHold ? set.hold_s : set.reps;
+      return v !== null && v >= ceiling;
+    });
+  const cleanLimit = input.is_leg
+    ? REPS_CLEAN_STEP_UP.legs
+    : REPS_CLEAN_STEP_UP.default;
+  const cleanOver =
+    !isHold &&
+    counted.length > 0 &&
+    counted[0].sets.some(
+      (set) => set.reps_clean !== null && set.reps_clean > cleanLimit,
+    );
+  const twice =
+    counted.length >= LADDER_STREAK_SESSIONS &&
+    counted.slice(0, LADDER_STREAK_SESSIONS).every(atTop);
+  if (!cleanOver && !twice) return stay("too_few_sessions");
+
+  const reason = cleanOver ? "reps_clean_over_limit" : "ceiling_reached_twice";
+  const rirCap = cleanOver ? (2 as const) : null;
+  const next = ladder.slice(ladder.indexOf(input.exercise_id) + 1);
+  const intermediate =
+    !isHold && !input.sessions[0]?.lighter ? ("eccentric_3s" as const) : null;
+  const to = next.find((id) => input.allowed(id)) ?? null;
+  if (to === null)
+    return stay(
+      intermediate
+        ? "intermediate_variation"
+        : next.length === 0
+          ? "last_step"
+          : "next_step_not_allowed",
+      { intermediate, counts_as_working_set_rir_max: rirCap },
+    );
+  return {
+    status: "step_up",
+    reason,
+    from_id: input.exercise_id,
+    to_id: to,
+    restart: isHold
+      ? { reps_min: null, hold_s: input.hold_min_s ?? null }
+      : { reps_min: input.rep_min ?? null, hold_s: null },
+    intermediate: null,
+    counts_as_working_set_rir_max: rirCap,
+  };
+}
