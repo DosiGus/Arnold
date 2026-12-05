@@ -316,6 +316,8 @@ describe("planner v2: the new setup questions (W7-01)", () => {
   it("asks them only on the v2 route or when the answer carries the field", () => {
     const v1 = ids("strength", strength);
     for (const id of [
+      "focusRegion",
+      "focusAreas",
       "daysChange",
       "placeByDay",
       "cardioMinutes",
@@ -327,6 +329,8 @@ describe("planner v2: the new setup questions (W7-01)", () => {
       "goals",
       "recent",
       "years",
+      "focusRegion",
+      "focusAreas",
       "daysChange",
       "days",
       "minutes",

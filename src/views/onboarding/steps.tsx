@@ -85,6 +85,7 @@ import {
   type ProposalSession,
   weekStripOf,
   weekUnitsOf,
+  FOCUS_REGION_LABEL,
   WEEKDAY_NAMES,
   WEEKDAY_SHORT,
 } from "../model/onboarding.js";
@@ -92,6 +93,10 @@ import { WEEKDAYS, type Weekday } from "../../shared/weekdays.js";
 import {
   BODY_AREA_LABEL,
   BODY_AREAS,
+  FOCUS_AREA_LABEL,
+  FOCUS_AREAS_MAX,
+  FOCUS_AREAS_OF,
+  FOCUS_REGIONS,
   KNOWN_LOAD_MAX_KG,
   type OnboardingState,
 } from "../../shared/onboarding-contract.js";
@@ -574,6 +579,46 @@ function AnswerInput({
           onChange={(pause) => pickStand({ ...stand, pause })}
           options={STAND_PAUSE}
         />
+      );
+    case "focusRegion":
+      return (
+        <Choice
+          label="Fokus"
+          value={p.focusRegion}
+          onChange={(focusRegion) =>
+            update({
+              focusRegion,
+              // Areas outside the new direction fall away.
+              focusAreas: (p.focusAreas ?? []).filter((a) =>
+                FOCUS_AREAS_OF[focusRegion].includes(a),
+              ),
+            })
+          }
+          options={FOCUS_REGIONS.map((r) => ({
+            value: r,
+            label: FOCUS_REGION_LABEL[r],
+          }))}
+        />
+      );
+    case "focusAreas":
+      return (
+        <>
+          <p className="m-0 text-xs text-secondary">
+            Bis zu zwei. Sie bekommen mehr Sätze im Plan.
+          </p>
+          <MultiChoice
+            label="Schwerpunkte"
+            value={p.focusAreas}
+            onChange={(next) =>
+              // At most two: a third tap replaces the oldest choice.
+              update({ focusAreas: next.slice(-FOCUS_AREAS_MAX) })
+            }
+            options={FOCUS_AREAS_OF[p.focusRegion ?? "balanced"].map((a) => ({
+              value: a,
+              label: FOCUS_AREA_LABEL[a],
+            }))}
+          />
+        </>
       );
     case "daysChange":
       return (

@@ -63,6 +63,7 @@ import {
   type RequiredProfileField,
   type TempProtectArea,
   type TrainingSessionInputLike,
+  FOCUS_AREA_LABEL,
 } from "./onboarding-contract.js";
 import {
   CATALOG_4_NEW_IDS,
@@ -982,6 +983,10 @@ export function buildBrief(
   if (training.focus_muscle_groups?.length)
     constraints.push(
       `Schwerpunkt auf ${training.focus_muscle_groups.map((group) => MUSCLE_GROUP_LABEL[group]).join(", ")}: diese Muskelgruppen etwas häufiger oder mit mehr Sätzen trainieren, ohne die übrigen zu vernachlässigen.`,
+    );
+  if (training.focus_areas?.length)
+    constraints.push(
+      `Der Nutzer will besonders ${training.focus_areas.map((a) => FOCUS_AREA_LABEL[a]).join(" und ")} ausbauen: Arnold gibt diesen Bereichen mehr Sätze; bei der Übungswahl dort bewährte, gut steigerbare Übungen nehmen und die Erklärung darauf eingehen.`,
     );
   if (preferred.length)
     constraints.push(

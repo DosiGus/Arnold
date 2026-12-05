@@ -29,6 +29,7 @@ import {
 import {
   BODY_AREA_LABEL,
   environmentOfPlaces,
+  FOCUS_AREA_LABEL,
   modulesOf,
   normalizeKnownLoads,
   SPLIT_LABEL,
@@ -194,6 +195,8 @@ export function cardProfileOf(p: OnboardingProfile): CardProfile {
     ...(t.days_change_weekly !== undefined
       ? { daysChange: t.days_change_weekly }
       : {}),
+    ...(t.focus_region ? { focusRegion: t.focus_region } : {}),
+    ...(t.focus_areas ? { focusAreas: [...t.focus_areas] } : {}),
     ...(t.place_by_weekday && Object.keys(t.place_by_weekday).length
       ? { placeByDay: t.place_by_weekday }
       : {}),
@@ -385,6 +388,10 @@ export function patchOf(
   if (change.minutes !== undefined) training.session_minutes = change.minutes;
   if (change.daysChange !== undefined)
     training.days_change_weekly = change.daysChange;
+  if (change.focusRegion !== undefined)
+    training.focus_region = change.focusRegion;
+  if (change.focusAreas !== undefined)
+    training.focus_areas = [...change.focusAreas];
   // The record replaces the stored one: days named in chat stay.
   if (change.placeByDay)
     training.place_by_weekday = {
@@ -732,6 +739,12 @@ function runRefSummary(ref: Profile["runRef"]): string | null {
  * A question the planner v2 brought: asked on the new route, or on the old
  * one when the stored answer already carries its field (OR-85, Teil 4.10).
  */
+export const FOCUS_REGION_LABEL = {
+  balanced: "Ausgewogen",
+  upper: "Oberkörper",
+  lower: "Unterkörper",
+} as const;
+
 const asks = (p: CardProfile, stored: boolean) => p.v2 === true || stored;
 
 /** Where the places are mixed and the training days fixed, a place per day. */
@@ -779,6 +792,31 @@ export function areaQuestions(area: AreaId, p: CardProfile): CardQuestion[] {
           answer: listOf(p.goals, GOAL_LABEL),
         },
         ...standQuestions("strength", p.strengthStand),
+        ...(asks(p, p.focusRegion !== undefined)
+          ? [
+              {
+                id: "focusRegion",
+                title: "Worauf liegt dein Fokus?",
+                short: "Fokus",
+                answer: p.focusRegion
+                  ? FOCUS_REGION_LABEL[p.focusRegion]
+                  : null,
+                optional: true,
+              },
+              {
+                id: "focusAreas",
+                title: "Was willst du besonders ausbauen?",
+                short: "Schwerpunkte",
+                answer:
+                  p.focusAreas === undefined
+                    ? null
+                    : p.focusAreas.length
+                      ? p.focusAreas.map((a) => FOCUS_AREA_LABEL[a]).join(", ")
+                      : "Kein besonderer",
+                optional: true,
+              },
+            ]
+          : []),
         ...(asks(p, p.daysChange !== undefined)
           ? [
               {

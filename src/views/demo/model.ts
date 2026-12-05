@@ -84,6 +84,19 @@ export type Sex = (typeof SEXES)[number];
 
 export type Profile = {
   path: "arnold_plan" | "own_plan" | null;
+  /** Strength focus (05.12.2026): a direction, then at most two areas. */
+  focusRegion?: "balanced" | "upper" | "lower";
+  focusAreas?: (
+    | "chest"
+    | "back"
+    | "shoulders"
+    | "arms"
+    | "core"
+    | "legs_front"
+    | "legs_back"
+    | "glutes"
+    | "calves"
+  )[];
   age?: number;
   height?: number;
   weight?: number;

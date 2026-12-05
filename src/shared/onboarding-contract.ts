@@ -515,6 +515,47 @@ const EquipmentSchema = z.enum(EQUIPMENT);
 const MuscleGroupSchema = z.enum(MUSCLE_GROUPS);
 
 /**
+ * The strength focus of the setup (Kevin, 05.12.2026): a direction that only
+ * filters the next question, then at most two muscle areas the plan gives
+ * more sets. Finer than the catalog's muscle groups: front and back of the
+ * legs, glutes and calves are areas of their own.
+ */
+export const FOCUS_REGIONS = ["balanced", "upper", "lower"] as const;
+export const FocusRegionSchema = z.enum(FOCUS_REGIONS);
+export type FocusRegion = z.infer<typeof FocusRegionSchema>;
+export const FOCUS_AREAS = [
+  "chest",
+  "back",
+  "shoulders",
+  "arms",
+  "core",
+  "legs_front",
+  "legs_back",
+  "glutes",
+  "calves",
+] as const;
+export const FocusAreaSchema = z.enum(FOCUS_AREAS);
+export type FocusArea = z.infer<typeof FocusAreaSchema>;
+export const FOCUS_AREAS_MAX = 2;
+export const FOCUS_AREA_LABEL: Record<FocusArea, string> = {
+  chest: "Brust",
+  back: "Rücken / Lat",
+  shoulders: "Schultern",
+  arms: "Arme",
+  core: "Bauch",
+  legs_front: "Beine vorn",
+  legs_back: "Beine hinten",
+  glutes: "Po",
+  calves: "Waden",
+};
+/** The areas a direction offers; balanced offers all. */
+export const FOCUS_AREAS_OF: Record<FocusRegion, readonly FocusArea[]> = {
+  balanced: FOCUS_AREAS,
+  upper: ["chest", "back", "shoulders", "arms", "core"],
+  lower: ["legs_front", "legs_back", "glutes", "calves"],
+};
+
+/**
  * A temporarily protected area (W6-08, F100): only the area and the local day
  * it was set, never free text. It lapses after 14 calendar days.
  */
@@ -665,7 +706,7 @@ export const MOBILITY_FOCUS = [
 ] as const;
 export const MobilityFocusSchema = z.enum(MOBILITY_FOCUS);
 export type MobilityFocus = z.infer<typeof MobilityFocusSchema>;
-const FOCUS_AREAS: Record<MobilityFocus, readonly MobilityArea[]> = {
+const MOBILITY_FOCUS_AREAS: Record<MobilityFocus, readonly MobilityArea[]> = {
   neck: ["neck", "shoulders"],
   lower_back: ["lower_back"],
   hips: ["hips"],
@@ -675,7 +716,9 @@ const FOCUS_AREAS: Record<MobilityFocus, readonly MobilityArea[]> = {
 };
 export const stiffAreasOf = (
   focus: readonly MobilityFocus[],
-): MobilityArea[] => [...new Set(focus.flatMap((f) => FOCUS_AREAS[f]))];
+): MobilityArea[] => [
+  ...new Set(focus.flatMap((f) => MOBILITY_FOCUS_AREAS[f])),
+];
 
 /** "An eigenen Tagen" or "An Trainingstagen mit einplanen" (Kevin, 26.11.2026). */
 export const CARD_MOBILITY_PLACEMENTS = ["own_days", "after_strength"] as const;
@@ -819,6 +862,9 @@ export const TrainingSchema = z.strictObject({
   equipment: z.array(EquipmentSchema).max(EQUIPMENT.length).optional(),
   split: SplitSchema.optional(),
   focus_muscle_groups: z.array(MuscleGroupSchema).max(3).optional(),
+  /** Strength focus (05.12.2026): direction, then at most two areas. */
+  focus_region: FocusRegionSchema.optional(),
+  focus_areas: z.array(FocusAreaSchema).max(FOCUS_AREAS_MAX).optional(),
   preferred_exercise_ids: z.array(StarterExerciseIdSchema).max(40).optional(),
   avoided_exercise_ids: z.array(StarterExerciseIdSchema).max(40).optional(),
   /** Weights the user knows; the start weights of the plan follow them. */
@@ -1076,6 +1122,9 @@ export const TrainingPatchSchema = z
     equipment: z.array(EquipmentSchema).max(EQUIPMENT.length).optional(),
     split: SplitSchema.optional(),
     focus_muscle_groups: z.array(MuscleGroupSchema).max(3).optional(),
+    /** Strength focus (05.12.2026): direction, then at most two areas. */
+    focus_region: FocusRegionSchema.optional(),
+    focus_areas: z.array(FocusAreaSchema).max(FOCUS_AREAS_MAX).optional(),
     preferred_exercise_ids: z.array(StarterExerciseIdSchema).max(40).optional(),
     avoided_exercise_ids: z.array(StarterExerciseIdSchema).max(40).optional(),
     known_loads: KnownLoadsSchema.nullable().optional(),

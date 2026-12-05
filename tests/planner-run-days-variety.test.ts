@@ -105,3 +105,40 @@ describe("exercise choice (Kevin, 05.12.2026)", () => {
     expect(seeds.size).toBe(4);
   });
 });
+
+describe("strength focus from the setup (Kevin, 05.12.2026)", () => {
+  const plan = (focus_muscle_groups: string[]) =>
+    planTemplate(
+      withRun(
+        {
+          strength_level: "advanced",
+          days_per_week: 4,
+          session_minutes: 90,
+          run_placement: "extra",
+          focus_muscle_groups,
+        },
+        { runs_per_week: 2, run_level: "advanced" },
+      ),
+      "onboarding",
+      CATALOG,
+    );
+  const none = plan([]);
+
+  test("chest gets more weekly sets", () => {
+    expect(plan(["chest"]).weekly_sets.chest!.target).toBeGreaterThan(
+      none.weekly_sets.chest!.target,
+    );
+  });
+
+  test("the back of the legs and the glutes lead with the hip extension", () => {
+    const t = plan(["glutes", "legs_back"]);
+    expect(t.weekly_sets.legs_back!.target).toBeGreaterThan(
+      none.weekly_sets.legs_back!.target,
+    );
+  });
+
+  test("calves take the upper end of their range", () => {
+    expect(plan(["calves"]).calf_sets_per_week).toBe(8);
+    expect(none.calf_sets_per_week).toBe(4);
+  });
+});

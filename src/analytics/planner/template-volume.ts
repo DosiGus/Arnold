@@ -374,6 +374,10 @@ export function focusGroupsOf(
       return [name];
     case "legs":
       return legSplit ? ["legs_front", "legs_back"] : ["legs"];
+    // 05.12.2026: the setup asks the front and the back of the legs apart.
+    case "legs_front":
+    case "legs_back":
+      return legSplit ? [name] : ["legs"];
     case "glutes": {
       const group = volumeGroupOf("glutes", legSplit);
       return group === null ? null : [group];
@@ -572,7 +576,12 @@ export function templateVolume(input: TemplateVolumeInput): TemplateVolume {
     weekly_sets,
     leg_sets_per_week: raw.legSets,
     // F55: runners get calves at the lower end; they are never cut (R-F21-05).
-    calf_sets_per_week: input.running ? CALF_SETS_PER_WEEK.min : null,
+    // A calves focus (05.12.2026) takes the upper end of the range.
+    calf_sets_per_week: names.includes("calves")
+      ? CALF_SETS_PER_WEEK.max
+      : input.running
+        ? CALF_SETS_PER_WEEK.min
+        : null,
     core_sets_per_week: raw.core,
     day_leg_caps: dayCaps,
     day_caps_sum: dayCapsSum,

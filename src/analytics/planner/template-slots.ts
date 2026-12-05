@@ -637,6 +637,7 @@ export function specsOf(
     leg_day_within_48h?: boolean;
     leg_load?: LegLoadLevel;
     wave_day?: "A" | "B" | null;
+    profile?: Pick<PlannerProfile, "focus_muscle_groups">;
   } = {},
 ): SlotSpec[] {
   // E3 3.1 "/": one of both, alternating between sessions of the same kind
@@ -650,6 +651,19 @@ export function specsOf(
         ? [s.patterns[1]!, s.patterns[0]!]
         : [...s.patterns],
   }));
+  // 05.12.2026: a focus on the back of the legs or the glutes leads the
+  // "squat or hip extension" place of a heavy leg day with the hip extension.
+  const backFocus = (options.profile?.focus_muscle_groups ?? []).some(
+    (g) => g === "legs_back" || g === "glutes",
+  );
+  if (backFocus && (template === "lower_heavy" || template === "legs_heavy"))
+    for (const [i, spec] of specs.entries())
+      if (
+        spec.patterns.length === 2 &&
+        spec.patterns.includes("hip_extension") &&
+        spec.patterns.includes("squat")
+      )
+        specs[i] = { ...spec, patterns: ["hip_extension", "squat"] };
   if (template === "upper") {
     // E3 3.1: slot 4 is the other plane of slot 2; day 2 swaps the planes.
     const first: Pattern = options.swap_pull_planes

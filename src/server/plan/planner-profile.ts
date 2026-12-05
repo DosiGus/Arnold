@@ -167,6 +167,21 @@ export function twoStageLevel(level: Level | null | undefined): Level | null {
   return level === "beginner" ? "beginner" : "advanced";
 }
 
+/**
+ * The planner's focus names (05.12.2026): the setup's areas, a direction
+ * without areas as its main groups, and older chat answers; at most three.
+ */
+function focusOf(t: OnboardingProfile["training"]): string[] {
+  const areas: string[] = [...(t.focus_areas ?? [])];
+  if (areas.length === 0 && t.focus_region === "upper")
+    areas.push("chest", "back", "shoulders");
+  if (areas.length === 0 && t.focus_region === "lower")
+    areas.push("legs_front", "legs_back", "glutes");
+  return [...new Set([...areas, ...(t.focus_muscle_groups ?? [])])]
+    .slice(0, 3)
+    .sort();
+}
+
 /** Run break of the running status; regular running is no break. */
 function runGapOf(
   b: RunBackground | undefined,
@@ -345,7 +360,7 @@ export function plannerProfileFor(
     place_by_weekday: placeByWeekday,
     equipment: [...new Set(t.equipment ?? [])].sort(),
     split: t.split ?? "auto",
-    focus_muscle_groups: [...new Set(t.focus_muscle_groups ?? [])].sort(),
+    focus_muscle_groups: focusOf(t),
     preferred_exercise_ids: [...new Set(t.preferred_exercise_ids ?? [])].sort(),
     avoided_exercise_ids: [...new Set(t.avoided_exercise_ids ?? [])].sort(),
     protect_areas: [...new Set(setup.person.protect_areas ?? [])]
