@@ -1593,12 +1593,13 @@ function PlanExplanationRow({
     return () => document.removeEventListener("pointerdown", away);
   }, [open]);
   const x = plan.explanation;
-  if (!x) return null;
+  const why = plan.why?.join(" ") ?? "";
+  if (!x && !why) return null;
   const sets = new Map(setsOf(plan));
   const facts = profile ? considered(profile) : [];
   const scale = Math.max(
     20,
-    ...x.volume.map((v) => Math.max(v.max, sets.get(v.muscle) ?? 0)),
+    ...(x?.volume ?? []).map((v) => Math.max(v.max, sets.get(v.muscle) ?? 0)),
   );
   return (
     <section ref={root} className="flex flex-col gap-3">
@@ -1627,9 +1628,16 @@ function PlanExplanationRow({
             key="body"
             className="flex flex-col gap-3 rounded-2xl border border-subtle bg-surface p-4"
           >
-            <ReportSection title="Dein Plan in einem Satz">
-              <p className="m-0 text-sm text-secondary">{x.summary}</p>
-            </ReportSection>
+            {why && (
+              <p className="m-0 text-sm" data-testid="plan-why">
+                {why}
+              </p>
+            )}
+            {x && (
+              <ReportSection title="Dein Plan in einem Satz">
+                <p className="m-0 text-sm text-secondary">{x.summary}</p>
+              </ReportSection>
+            )}
 
             {facts.length > 0 && (
               <ReportSection title="Das habe ich berücksichtigt">
@@ -1649,122 +1657,132 @@ function PlanExplanationRow({
               </ReportSection>
             )}
 
-            <ReportSection title="Warum dieser Aufbau">
-              <p className="m-0 text-sm text-secondary">{x.split}</p>
-            </ReportSection>
+            {x && (
+              <>
+                <ReportSection title="Warum dieser Aufbau">
+                  <p className="m-0 text-sm text-secondary">{x.split}</p>
+                </ReportSection>
 
-            {x.volume.length > 0 && (
-              <ReportSection title="Wie viel du pro Muskel trainierst">
-                <p className="m-0 text-sm text-secondary">
-                  Ein Satz ist ein Block Wiederholungen, zum Beispiel 8 Mal
-                  Bankdrücken. Der grüne Streifen zeigt, wie viele Sätze pro
-                  Woche für dein Ziel passen. Dein Plan zielt genau darauf.
-                  Liegt ein Muskel trotzdem darunter, steht dort der Grund.
-                </p>
-                <ul className="m-0 mt-1 flex list-none flex-col gap-3.5 p-0">
-                  {x.volume.map((v) => {
-                    const n = sets.get(v.muscle) ?? 0;
-                    const st = volumeStatus(n, v.min, v.max, !!v.note);
-                    return (
-                      <li key={v.muscle} className="flex flex-col gap-1.5">
-                        <div className="flex items-center justify-between gap-3">
-                          <span className="text-sm">{v.muscle}</span>
-                          <Badge color={st.color} variant="soft" size="sm" pill>
-                            {st.label}
-                          </Badge>
-                        </div>
-                        <div
-                          className="relative h-2 w-full overflow-hidden rounded-full bg-secondary-soft"
-                          role="img"
-                          aria-label={`${v.muscle}: ${n} Sätze, empfohlen ${v.min} bis ${v.max}: ${st.label}`}
+                {x.volume.length > 0 && (
+                  <ReportSection title="Wie viel du pro Muskel trainierst">
+                    <p className="m-0 text-sm text-secondary">
+                      Ein Satz ist ein Block Wiederholungen, zum Beispiel 8 Mal
+                      Bankdrücken. Der grüne Streifen zeigt, wie viele Sätze pro
+                      Woche für dein Ziel passen. Dein Plan zielt genau darauf.
+                      Liegt ein Muskel trotzdem darunter, steht dort der Grund.
+                    </p>
+                    <ul className="m-0 mt-1 flex list-none flex-col gap-3.5 p-0">
+                      {x.volume.map((v) => {
+                        const n = sets.get(v.muscle) ?? 0;
+                        const st = volumeStatus(n, v.min, v.max, !!v.note);
+                        return (
+                          <li key={v.muscle} className="flex flex-col gap-1.5">
+                            <div className="flex items-center justify-between gap-3">
+                              <span className="text-sm">{v.muscle}</span>
+                              <Badge
+                                color={st.color}
+                                variant="soft"
+                                size="sm"
+                                pill
+                              >
+                                {st.label}
+                              </Badge>
+                            </div>
+                            <div
+                              className="relative h-2 w-full overflow-hidden rounded-full bg-secondary-soft"
+                              role="img"
+                              aria-label={`${v.muscle}: ${n} Sätze, empfohlen ${v.min} bis ${v.max}: ${st.label}`}
+                            >
+                              <span
+                                className="absolute top-0 h-full bg-success-soft"
+                                style={{
+                                  left: `${(v.min / scale) * 100}%`,
+                                  width: `${((v.max - v.min) / scale) * 100}%`,
+                                }}
+                              />
+                              <span
+                                className={`absolute top-0 left-0 h-full rounded-full ${st.bar}`}
+                                style={{
+                                  width: `${Math.min(100, (n / scale) * 100)}%`,
+                                }}
+                              />
+                            </div>
+                            <span className="text-xs text-secondary">
+                              {n} {n === 1 ? "Satz" : "Sätze"} pro Woche,
+                              passend wären {v.min} bis {v.max}.
+                              {v.note ? ` ${v.note}` : ""}
+                            </span>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                    <p className="m-0 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-secondary">
+                      <span className="flex items-center gap-1">
+                        <span className="size-2 rounded-full bg-success-solid" />
+                        im Zielbereich
+                      </span>
+                      <span className="flex items-center gap-1">
+                        <span className="size-2 rounded-full bg-warning-solid" />
+                        darunter
+                      </span>
+                      <span className="flex items-center gap-1">
+                        <span className="size-2 rounded-full bg-success-soft" />
+                        grüner Streifen = passender Bereich
+                      </span>
+                    </p>
+                  </ReportSection>
+                )}
+
+                {x.exercises.length > 0 && (
+                  <ReportSection title="Die wichtigsten Übungen und warum">
+                    <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
+                      {x.exercises.map((e) => (
+                        <li key={e.name} className="flex flex-col text-sm">
+                          <span>{e.name}</span>
+                          <span className="text-secondary">{e.reason}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </ReportSection>
+                )}
+
+                <ReportSection title="So steigerst du dich">
+                  <p className="m-0 text-sm text-secondary">{x.progression}</p>
+                </ReportSection>
+
+                {x.adjust.length > 0 && onAsk && (
+                  <ReportSection title="So passt du den Plan an">
+                    <div className="flex flex-wrap gap-1.5">
+                      {x.adjust.map((a) => (
+                        <Button
+                          key={a}
+                          color="secondary"
+                          variant="outline"
+                          size="sm"
+                          pill
+                          onClick={() => onAsk(a)}
                         >
-                          <span
-                            className="absolute top-0 h-full bg-success-soft"
-                            style={{
-                              left: `${(v.min / scale) * 100}%`,
-                              width: `${((v.max - v.min) / scale) * 100}%`,
-                            }}
-                          />
-                          <span
-                            className={`absolute top-0 left-0 h-full rounded-full ${st.bar}`}
-                            style={{
-                              width: `${Math.min(100, (n / scale) * 100)}%`,
-                            }}
-                          />
-                        </div>
-                        <span className="text-xs text-secondary">
-                          {n} {n === 1 ? "Satz" : "Sätze"} pro Woche, passend
-                          wären {v.min} bis {v.max}.{v.note ? ` ${v.note}` : ""}
-                        </span>
-                      </li>
-                    );
-                  })}
-                </ul>
-                <p className="m-0 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-secondary">
-                  <span className="flex items-center gap-1">
-                    <span className="size-2 rounded-full bg-success-solid" />
-                    im Zielbereich
-                  </span>
-                  <span className="flex items-center gap-1">
-                    <span className="size-2 rounded-full bg-warning-solid" />
-                    darunter
-                  </span>
-                  <span className="flex items-center gap-1">
-                    <span className="size-2 rounded-full bg-success-soft" />
-                    grüner Streifen = passender Bereich
-                  </span>
-                </p>
-              </ReportSection>
-            )}
+                          {a}
+                        </Button>
+                      ))}
+                    </div>
+                    <p className="m-0 text-xs text-secondary">
+                      Tippe einen Vorschlag an oder sag es im Chat in eigenen
+                      Worten.
+                    </p>
+                  </ReportSection>
+                )}
 
-            {x.exercises.length > 0 && (
-              <ReportSection title="Die wichtigsten Übungen und warum">
-                <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
-                  {x.exercises.map((e) => (
-                    <li key={e.name} className="flex flex-col text-sm">
-                      <span>{e.name}</span>
-                      <span className="text-secondary">{e.reason}</span>
-                    </li>
-                  ))}
-                </ul>
-              </ReportSection>
-            )}
-
-            <ReportSection title="So steigerst du dich">
-              <p className="m-0 text-sm text-secondary">{x.progression}</p>
-            </ReportSection>
-
-            {x.adjust.length > 0 && onAsk && (
-              <ReportSection title="So passt du den Plan an">
-                <div className="flex flex-wrap gap-1.5">
-                  {x.adjust.map((a) => (
-                    <Button
-                      key={a}
-                      color="secondary"
-                      variant="outline"
-                      size="sm"
-                      pill
-                      onClick={() => onAsk(a)}
-                    >
-                      {a}
-                    </Button>
-                  ))}
-                </div>
-                <p className="m-0 text-xs text-secondary">
-                  Tippe einen Vorschlag an oder sag es im Chat in eigenen
-                  Worten.
-                </p>
-              </ReportSection>
-            )}
-
-            {x.unknowns.length > 0 && (
-              <ReportSection title="Was ich nicht wusste">
-                <ul className="m-0 flex list-none flex-col gap-1 p-0 text-sm text-secondary">
-                  {x.unknowns.map((u) => (
-                    <li key={u}>{u}</li>
-                  ))}
-                </ul>
-              </ReportSection>
+                {x.unknowns.length > 0 && (
+                  <ReportSection title="Was ich nicht wusste">
+                    <ul className="m-0 flex list-none flex-col gap-1 p-0 text-sm text-secondary">
+                      {x.unknowns.map((u) => (
+                        <li key={u}>{u}</li>
+                      ))}
+                    </ul>
+                  </ReportSection>
+                )}
+              </>
             )}
 
             <Button
@@ -1961,6 +1979,7 @@ export function PlanOverview({
   extras,
   dayPicker,
   finisher,
+  explanationAbove,
 }: {
   plan: Plan;
   profile?: Profile;
@@ -1978,6 +1997,8 @@ export function PlanOverview({
   extras?: PlanExtras | null;
   /** The proposal: the weekday chooser inside a session's card. */
   dayPicker?: (d: PlanDay) => React.ReactNode;
+  /** The explanation sits above the card already (the proposal). */
+  explanationAbove?: boolean;
   /** The proposal: optional light cardio after each strength session. */
   finisher?: {
     checked: boolean;
@@ -2153,7 +2174,9 @@ export function PlanOverview({
         ))}
       {extras && <PlanV2Details extras={extras} editor={editing?.editor} />}
 
-      <PlanExplanationRow plan={plan} profile={profile} onAsk={onAsk} />
+      {!explanationAbove && (
+        <PlanExplanationRow plan={plan} profile={profile} onAsk={onAsk} />
+      )}
 
       {editing && (
         <>
@@ -2245,11 +2268,11 @@ export function PlanStep({
       <div className="flex flex-col gap-3">
         <div className="flex flex-col gap-1">
           <h2 className="heading-lg m-0">Dein Planvorschlag</h2>
-          {plan.why?.length ? (
-            <p className="m-0" data-testid="plan-why">
-              {plan.why.join(" ")}
-            </p>
-          ) : null}
+          <PlanExplanationRow
+            plan={plan}
+            profile={view.profile}
+            onAsk={onAsk}
+          />
           <p className="m-0 text-secondary">
             Prüfe ihn in Ruhe. Gespeichert wird erst, wenn du bestätigst.
           </p>
@@ -2299,6 +2322,7 @@ export function PlanStep({
               <ProposalWeek state={state} plan={plan} editor={editor} />
             ) : undefined
           }
+          explanationAbove
           finisher={cardioFinisherOf(state, editor)}
           dayPicker={(d) => (
             <DayPicker state={state} sessionId={d.id} editor={editor} />
