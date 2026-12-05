@@ -937,7 +937,16 @@ const SESSION_RULE: PlanRule = {
             allSets > 0 &&
             legSets * 2 >= allSets;
       if (legDay && dayLevel !== "light" && dayLevel !== "none") {
-        const extras = known.filter(isLegDayAccessory);
+        // 05.12.2026: core or shoulder work the user chose as a focus on a
+        // leg day is wanted, not a finding.
+        const focus = input.profile?.focus_muscle_groups ?? [];
+        const extras = known.filter(
+          (item) =>
+            isLegDayAccessory(item) &&
+            !focus.includes(
+              item.traits.pattern === "core" ? "core" : "shoulders",
+            ),
+        );
         out.push(
           ...perSession("leg_day_accessory", session, extras, {
             kind: extras[0]?.traits.pattern === "core" ? "core" : "shoulder",

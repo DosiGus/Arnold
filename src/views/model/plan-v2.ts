@@ -183,6 +183,14 @@ function findingSubject(f: Finding): string {
   return parts.length > 0 ? `${parts.join(", ")}: ` : "";
 }
 
+/** Numbers that make a standard sentence concrete. */
+function findingDetail(f: Finding): string {
+  const v = f.data?.value;
+  if (f.code === "hard_share_high" && typeof v === "number")
+    return ` Etwa ${Math.round(v * 100)} Prozent der Laufzeit sind hart, üblich sind höchstens 15 Prozent.`;
+  return "";
+}
+
 /**
  * Findings the user still has to look at, and the exceptions on record
  * (I-11): "Auf deinen Wunsch" appears only for a stored exception; a finding
@@ -213,7 +221,7 @@ export function findingsAndWishes(
       key: `${key}#${i}`,
       label: cls.label,
       tone: cls.tone,
-      message: `${findingSubject(f)}${f.message_de}`,
+      message: `${findingSubject(f)}${f.message_de}${findingDetail(f)}`,
       hint: f.fix_hint_de,
     });
   });
