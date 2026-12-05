@@ -107,12 +107,13 @@ import {
 } from "../../shared/health-notice.js";
 import {
   morningTextOf,
+  DayPicker,
   PlanV2Details,
   PlanV2Week,
   ProposalWeek,
   WeekGrid,
 } from "./proposal-week.js";
-import { planExtrasOf, type PlanExtras } from "../model/plan-v2.js";
+import { LEG_TEXT, planExtrasOf, type PlanExtras } from "../model/plan-v2.js";
 import { Wheel, WheelGroup, WheelUnit } from "./wheel.js";
 import { Choice, MultiChoice, MultiSegmented, Section } from "./parts.js";
 import { ExerciseQuestion } from "./exercise-picker.js";
@@ -1956,6 +1957,7 @@ export function PlanOverview({
   editing,
   week,
   extras,
+  dayPicker,
 }: {
   plan: Plan;
   profile?: Profile;
@@ -1971,6 +1973,8 @@ export function PlanOverview({
   week?: React.ReactNode;
   /** Route v2: leg load, hold time, supersets, cardio, findings (W7-02). */
   extras?: PlanExtras | null;
+  /** The proposal: the weekday chooser inside a session's card. */
+  dayPicker?: (d: PlanDay) => React.ReactNode;
 }) {
   const [openId, setOpenId] = useState<string | null>(null);
   const [panel, setPanel] = useState<OpenPanel>(null);
@@ -1980,6 +1984,11 @@ export function PlanOverview({
   const exercises = plan.days.reduce((n, d) => n + d.exercises.length, 0);
   // Split and exercise count describe strength sessions.
   const strength = plan.days.some((d) => d.kind === "strength");
+  // Heavy and light leg load show on the day's card; no load says nothing.
+  const legTextOf = (d: PlanDay) => {
+    const leg = d.weekday ? extras?.days?.[d.weekday - 1]?.leg : undefined;
+    return leg && leg !== "none" ? LEG_TEXT[leg] : "";
+  };
   const dayCard = (d: PlanDay, n: number | null, morning: string | null) => {
     const open = openId === d.id;
     const editable = editing?.sessions.get(d.id);
@@ -2000,7 +2009,9 @@ export function PlanOverview({
           )}
           <span className="flex min-w-0 flex-1 flex-col">
             <span className="heading-xs m-0">{d.name}</span>
-            <span className="truncate text-sm text-secondary">{d.focus}</span>
+            <span className="truncate text-sm text-secondary">
+              {[d.focus, legTextOf(d)].filter(Boolean).join(" · ")}
+            </span>
           </span>
           <Badge color="secondary" variant="soft" pill>
             {d.exercises.length}{" "}
@@ -2090,6 +2101,7 @@ export function PlanOverview({
             </ul>
           )}
         </AnimateLayout>
+        {dayPicker?.(d)}
         {morning && (
           <p className="m-0 px-4 pb-3 text-sm text-secondary">{morning}</p>
         )}
@@ -2268,6 +2280,9 @@ export function PlanStep({
               <ProposalWeek state={state} plan={plan} editor={editor} />
             ) : undefined
           }
+          dayPicker={(d) => (
+            <DayPicker state={state} sessionId={d.id} editor={editor} />
+          )}
         />
       ) : (
         <Alert

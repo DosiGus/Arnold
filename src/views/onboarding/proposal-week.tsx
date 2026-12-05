@@ -27,11 +27,9 @@ import {
 } from "../model/onboarding.js";
 import {
   cardioLine,
-  LEG_TEXT,
   MODALITY_TEXT,
   planExtrasOf,
   type CardioUnit,
-  type DayLoad,
   type PlanExtras,
   type WeekKind,
 } from "../model/plan-v2.js";
@@ -139,7 +137,6 @@ export function PlanV2Week({
       <WeekGrid
         days={withCardioEntries(weekStripOf(days, [], false), extras.cardio)}
       />
-      <DayLoadList days={extras.days} />
     </section>
   );
 }
@@ -159,38 +156,6 @@ function moveOneEdit(
       preferred_weekday: day,
     },
   ];
-}
-
-/** Leg load and minutes per day, as the server's scaffold and check give them. */
-export function DayLoadList({ days }: { days: DayLoad[] }) {
-  const shown = days.filter((d) => d.kinds.length > 0 || d.minutes !== null);
-  if (!shown.length) return null;
-  return (
-    <ul
-      aria-label="Beinlast und Dauer je Tag"
-      className="m-0 flex list-none flex-col p-0"
-    >
-      {shown.map((d) => (
-        <li
-          key={d.weekday}
-          className="flex items-baseline justify-between gap-3 border-t border-subtle py-2 text-sm first:border-t-0"
-        >
-          <span className="w-8 font-medium">{d.name}</span>
-          <span className="min-w-0 flex-1 text-secondary">
-            {LEG_TEXT[d.leg]}
-          </span>
-          <span className="w-16 text-right tabular-nums">
-            {d.minutes === null ? "–" : `${d.minutes} Min.`}
-            {d.optionalMinutes > 0 ? (
-              <span className="block text-xs text-secondary">
-                {`+ ${d.optionalMinutes} optional`}
-              </span>
-            ) : null}
-          </span>
-        </li>
-      ))}
-    </ul>
-  );
 }
 
 function CardioCard({
@@ -347,6 +312,57 @@ export function PlanV2Details({
   );
 }
 
+/** The weekday of one session, chosen in its timeline card (fixed days only). */
+export function DayPicker({
+  state,
+  sessionId,
+  editor,
+}: {
+  state: OnboardingState;
+  sessionId: string;
+  editor: ReturnType<typeof usePlanEdit>;
+}) {
+  const { edit, pending, clearError } = editor;
+  const draft = state.plan;
+  if (!draft) return null;
+  const units = weekUnitsOf(draft);
+  const u = units.find((x) => x.id === sessionId);
+  const fixed =
+    state.proposal?.fixed_weekdays ?? units.some((x) => x.day !== null);
+  if (!u || !fixed) return null;
+  const v2 =
+    planExtrasOf(draft, state.plan_insights, state.plan_validation)?.days !=
+    null;
+  return (
+    <div
+      role="group"
+      aria-label={`Tag für ${u.name}`}
+      className="flex items-center justify-between gap-3 border-t border-subtle px-4 py-2"
+    >
+      <span className="text-sm text-secondary">Tag</span>
+      <div className="w-36 shrink-0">
+        <Select
+          block
+          size="2xl"
+          disabled={pending}
+          placeholder="Tag wählen"
+          triggerClassName="min-h-11"
+          options={DAY_OPTIONS}
+          value={u.day === null ? "" : String(u.day)}
+          onChange={(o) => {
+            const edits = v2
+              ? moveOneEdit(units, u.id, Number(o.value))
+              : moveUnitEdits(units, u.id, Number(o.value));
+            if (!edits.length) return;
+            clearError();
+            void edit(edits);
+          }}
+        />
+      </div>
+    </div>
+  );
+}
+
 export function ProposalWeek({
   state,
   plan,
@@ -372,7 +388,6 @@ export function ProposalWeek({
     state.plan_insights,
     state.plan_validation,
   );
-  const v2 = extras?.days != null;
   const morning = morningTextOf(plan);
   const cardio =
     state.proposal?.cardio_recommended === true &&
@@ -448,48 +463,6 @@ export function ProposalWeek({
             )}
           />
         </div>
-        {extras?.days && <DayLoadList days={extras.days} />}
-        {fixed && (
-          <ul className="m-0 flex list-none flex-col p-0">
-            {units.map((u) => (
-              <li
-                key={u.id}
-                className="flex items-center justify-between gap-3 border-t border-subtle py-2"
-              >
-                <span className="flex min-w-0 flex-col">
-                  <span className="text-sm">{u.name}</span>
-                  <span className="text-xs text-secondary">
-                    {u.kind === "run" ? "Lauf" : "Kraft"}
-                  </span>
-                </span>
-                {/* The trigger takes no label of its own. */}
-                <div
-                  role="group"
-                  aria-label={`Tag für ${u.name}`}
-                  className="w-36 shrink-0"
-                >
-                  <Select
-                    block
-                    size="2xl"
-                    disabled={pending}
-                    placeholder="Tag wählen"
-                    triggerClassName="min-h-11"
-                    options={DAY_OPTIONS}
-                    value={u.day === null ? "" : String(u.day)}
-                    onChange={(o) =>
-                      store(
-                        v2
-                          ? // The server's scaffold decides; no exchange here.
-                            moveOneEdit(units, u.id, Number(o.value))
-                          : moveUnitEdits(units, u.id, Number(o.value)),
-                      )
-                    }
-                  />
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
       </div>
       {cardio && (
         <div className="flex flex-col gap-1 rounded-2xl border border-subtle bg-surface p-3">
