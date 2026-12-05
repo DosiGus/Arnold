@@ -2132,7 +2132,12 @@ export function planTemplate(
     const e = byId.get(id);
     return {
       primary: e?.primary_muscles ?? [],
-      secondary: e?.secondary_muscles ?? [],
+      // 05.12.2026: a core exercise steadies the shoulders, it does not train
+      // them: that half credit would let the 20-set cap of the shoulders eat
+      // the sets of a back or chest focus.
+      secondary: (e?.secondary_muscles ?? []).filter(
+        (m) => !(m === "shoulders" && e && traitsOf(e).pattern === "core"),
+      ),
     };
   };
   const itemsOf = (session: SessionTemplate, pass: SessionPass) => {

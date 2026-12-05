@@ -663,6 +663,32 @@ export function specsOf(
         (spec.extra?.isolation_groups ?? []).join() === "shoulder"
       )
         specs[i] = { ...spec, delt_heads: ["side"], sets: [3, 4] };
+  // 05.12.2026: a core focus gives every strength day a core place with up to
+  // four sets: it replaces the arm isolation place of an upper or full-body
+  // day, and comes after the last place of a leg day. The second upper day
+  // trains the other core types (flexion, lateral), so the core is varied.
+  if ((options.profile?.focus_muscle_groups ?? []).includes("core")) {
+    const types: CoreType[] = options.swap_pull_planes
+      ? ["flexion", "lateral", "anti_rotation"]
+      : ["anti_extension", "anti_rotation", "flexion"];
+    const coreSpec: SlotSpec = {
+      patterns: ["core"],
+      role: "accessory",
+      sets: [2, 3],
+      core_types: types,
+    };
+    const armIdx = specs.findIndex(
+      (sp) =>
+        sp.role === "accessory" &&
+        sp.patterns.includes("isolation_upper") &&
+        (sp.extra?.isolation_groups ?? []).join() === "arms",
+    );
+    const hasCore = specs.some((sp) => sp.patterns[0] === "core");
+    if (armIdx >= 0) specs[armIdx] = coreSpec;
+    else if (hasCore)
+      specs[specs.findIndex((sp) => sp.patterns[0] === "core")] = coreSpec;
+    else specs.push(coreSpec);
+  }
   // 05.12.2026: a focus on the back of the legs or the glutes leads the
   // "squat or hip extension" place of a heavy leg day with the hip extension.
   const backFocus = (options.profile?.focus_muscle_groups ?? []).some(
