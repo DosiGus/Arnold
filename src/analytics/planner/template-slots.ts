@@ -684,6 +684,10 @@ export function specsOf(
           delt_heads: deltHeadsOf(options.profile ?? {}, "shoulder"),
           sets: [3, 4],
         };
+  const focusNames = options.profile?.focus_muscle_groups ?? [];
+  const isoFocus = ["chest", "back", "shoulders"].some((g) =>
+    focusNames.includes(g),
+  );
   // 05.12.2026: a back focus by its parts. Width (pull-ups, pulldowns) gives
   // the vertical pulls of the upper day four sets and the rows three,
   // thickness (rows) the other way round; both chosen = no difference.
@@ -713,13 +717,18 @@ export function specsOf(
           : biceps
             ? "biceps"
             : "triceps";
-      for (const [i, spec] of specs.entries())
-        if (isArmsSlot(spec))
-          specs[i] = {
-            ...spec,
-            sets: [3, 4],
-            extra: { ...spec.extra, primary_muscles_any: [muscle] },
-          };
+      const armsSpec = (extra: SlotFilterExtra | undefined): SlotSpec => ({
+        patterns: ["isolation_upper"],
+        role: "accessory",
+        sets: [3, 4],
+        extra: { ...extra, primary_muscles_any: [muscle] },
+      });
+      const armIdx = specs.findIndex(isArmsSlot);
+      // The free arms place belongs to the isolation of another focus
+      // (fly, rear delt): then the arm gets a place of its own.
+      if (armIdx >= 0 && !isoFocus)
+        specs[armIdx] = armsSpec(specs[armIdx]!.extra);
+      else specs.push(armsSpec(ARMS));
     }
   }
   // 05.12.2026: a core focus gives every strength day a core place with up to
@@ -736,14 +745,13 @@ export function specsOf(
       sets: [2, 3],
       core_types: types,
     };
-    const armIdx = specs.findIndex(
-      (sp) =>
-        sp.role === "accessory" &&
-        sp.patterns.includes("isolation_upper") &&
-        (sp.extra?.isolation_groups ?? []).join() === "arms",
+    const armIdx = specs.findIndex(isArmsSlot);
+    const armsDetail = (options.profile?.focus_detail ?? []).some(
+      (d) => d === "biceps" || d === "triceps",
     );
     const hasCore = specs.some((sp) => sp.patterns[0] === "core");
-    if (armIdx >= 0) specs[armIdx] = coreSpec;
+    // The arms place goes to the core only when no other focus wants it.
+    if (armIdx >= 0 && !isoFocus && !armsDetail) specs[armIdx] = coreSpec;
     else if (hasCore)
       specs[specs.findIndex((sp) => sp.patterns[0] === "core")] = coreSpec;
     else specs.push(coreSpec);

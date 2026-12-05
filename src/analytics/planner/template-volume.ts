@@ -649,6 +649,8 @@ export interface FitSlot {
   credits: Partial<Record<VolumeGroup, number>>;
   /** The representative has a leg muscle in `primary_muscles` (R-F27-01). */
   leg: boolean;
+  /** 05.12.2026: gives way first (the back plane the user did not choose). */
+  give_way?: boolean;
 }
 
 export interface FitInput {
@@ -801,13 +803,15 @@ export function fitWeekSets(input: FitInput): Record<string, number> {
           (s.credits[g] ?? 0) >= minCredit &&
           (focusToo || !hasFocusCredit(s)),
       )
-      .sort((a, b) =>
-        compoundFirst
-          ? // Main and secondary first; among the rest the last place first,
-            // so the side delt place keeps more than the rear delt place.
-            ROLE_ORDER[a.role] - ROLE_ORDER[b.role] ||
-            input.slots.indexOf(b) - input.slots.indexOf(a)
-          : -order(a, b),
+      .sort(
+        (a, b) =>
+          (b.give_way ? 1 : 0) - (a.give_way ? 1 : 0) ||
+          (compoundFirst
+            ? // Main and secondary first; among the rest the last place first,
+              // so the side delt place keeps more than the rear delt place.
+              ROLE_ORDER[a.role] - ROLE_ORDER[b.role] ||
+              input.slots.indexOf(b) - input.slots.indexOf(a)
+            : -order(a, b)),
       );
     for (const s of primary) {
       const n = sets[s.slot_id] ?? 0;

@@ -2193,7 +2193,17 @@ export function planTemplate(
       for (const [g, v] of Object.entries(credits))
         if ((v ?? 0) >= 1) seen.add(g as VolumeGroup);
       if (leg) capacity[index]! += slot.sets_max;
+      // 05.12.2026: with only one back plane chosen (width = vertical pulls,
+      // thickness = rows), the other plane gives way first when sets are cut.
+      const detail = profile.focus_detail ?? [];
+      const wantWidth = detail.includes("back_width");
+      const wantThick = detail.includes("back_thickness");
+      const plane = byId.has(id) ? traitsOf(byId.get(id)!).pattern : null;
+      const giveWay =
+        wantWidth !== wantThick &&
+        (wantWidth ? plane === "pull_horizontal" : plane === "pull_vertical");
       fitSlots.push({
+        ...(giveWay ? { give_way: true } : {}),
         slot_id: slot.slot_id,
         session: index,
         role: slot.role,
