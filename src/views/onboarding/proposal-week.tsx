@@ -4,12 +4,9 @@
  * once; the card shows what the server holds.
  */
 import { Alert } from "@openai/apps-sdk-ui/components/Alert";
-import { Button } from "@openai/apps-sdk-ui/components/Button";
-import { Badge } from "@openai/apps-sdk-ui/components/Badge";
 import { LoadingDots } from "@openai/apps-sdk-ui/components/Indicator";
 import { SegmentedControl } from "@openai/apps-sdk-ui/components/SegmentedControl";
 import { Select } from "@openai/apps-sdk-ui/components/Select";
-import { ChevronDown } from "@openai/apps-sdk-ui/components/Icon";
 import { useState } from "react";
 import type { OnboardingState } from "../../shared/onboarding-contract.js";
 import type { Plan } from "../demo/model.js";
@@ -225,9 +222,8 @@ export function PlanV2Details({
   extras: PlanExtras;
   editor?: ReturnType<typeof usePlanEdit>;
 }) {
-  const { cardio, findings, wishes } = extras;
-  const [hintsOpen, setHintsOpen] = useState(false);
-  if (!cardio.length && !findings.length && !wishes.length) return null;
+  const { cardio, wishes } = extras;
+  if (!cardio.length && !wishes.length) return null;
   return (
     <div className="flex flex-col gap-3">
       {cardio.length > 0 && (
@@ -243,47 +239,6 @@ export function PlanV2Details({
               <CardioCard key={c.sessionId} unit={c} editor={editor} />
             ))}
           </ul>
-        </section>
-      )}
-      {findings.length > 0 && (
-        <section
-          aria-labelledby="plan-findings"
-          className="flex flex-col gap-2"
-        >
-          <Button
-            id="plan-findings"
-            color="secondary"
-            variant="outline"
-            size="sm"
-            pill
-            className="self-start"
-            aria-expanded={hintsOpen}
-            onClick={() => setHintsOpen((o) => !o)}
-          >
-            Hinweise ({findings.length})
-            <ChevronDown
-              className={`size-4 transition-transform duration-300 ${hintsOpen ? "rotate-180" : ""}`}
-            />
-          </Button>
-          {hintsOpen && (
-            <div className="rounded-2xl border border-subtle bg-surface p-3">
-              <ul className="m-0 flex list-none flex-col gap-2.5 p-0">
-                {findings.map((f) => (
-                  <li key={f.key} className="flex flex-col gap-1">
-                    <span>
-                      <Badge color={f.tone} variant="soft" size="sm" pill>
-                        {f.label}
-                      </Badge>
-                    </span>
-                    <span className="text-sm">{f.message}</span>
-                    {f.hint && (
-                      <span className="text-xs text-secondary">{f.hint}</span>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
         </section>
       )}
       {wishes.length > 0 && (

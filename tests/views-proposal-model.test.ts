@@ -4,6 +4,7 @@
  */
 import {
   cardioLine,
+  compressFindings,
   findingsAndWishes,
   planExtrasOf,
   stripKindsOf,
@@ -375,5 +376,45 @@ describe("withRunPaces", () => {
 
   it("changes nothing without a reference", () => {
     expect(withRunPaces(plan, undefined, "2026-12-06")).toBe(plan);
+  });
+});
+
+describe("compressFindings", () => {
+  const row = (key: string, subject: string, text: string) => ({
+    key,
+    label: "Hinweis",
+    tone: "info" as const,
+    message: `${subject}: ${text}`,
+    hint: null,
+    subject,
+    text,
+  });
+  it("says a double sentence once and merges the same sentence over groups", () => {
+    const out = compressFindings([
+      row(
+        "a",
+        "Schultern",
+        "Sehr viele Sätze für eine Muskelgruppe in einer Einheit.",
+      ),
+      row(
+        "b",
+        "Schultern",
+        "Sehr viele Sätze für eine Muskelgruppe in einer Einheit.",
+      ),
+      row(
+        "c",
+        "Beine hinten",
+        "Diese Muskelgruppe ist nur einmal pro Woche dran.",
+      ),
+      row(
+        "d",
+        "Beine vorn",
+        "Diese Muskelgruppe ist nur einmal pro Woche dran.",
+      ),
+    ]);
+    expect(out.map((r) => r.message)).toEqual([
+      "Schultern: Sehr viele Sätze für eine Muskelgruppe in einer Einheit.",
+      "Beine hinten und Beine vorn: Diese Muskelgruppen sind nur einmal pro Woche dran.",
+    ]);
   });
 });

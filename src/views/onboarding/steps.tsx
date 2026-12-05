@@ -115,7 +115,11 @@ import {
   ProposalWeek,
   WeekGrid,
 } from "./proposal-week.js";
-import { planExtrasOf, type PlanExtras } from "../model/plan-v2.js";
+import {
+  planExtrasOf,
+  type FindingRow,
+  type PlanExtras,
+} from "../model/plan-v2.js";
 import { Wheel, WheelGroup, WheelUnit } from "./wheel.js";
 import { Choice, MultiChoice, MultiSegmented, Section } from "./parts.js";
 import { ExerciseQuestion } from "./exercise-picker.js";
@@ -1576,10 +1580,13 @@ function PlanExplanationRow({
   plan,
   profile,
   onAsk,
+  findings = [],
 }: {
   plan: Plan;
   profile?: Profile;
   onAsk?: (sentence: string) => void;
+  /** The check's remarks, already merged; shown inside the report. */
+  findings?: FindingRow[];
 }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLElement>(null);
@@ -1594,7 +1601,7 @@ function PlanExplanationRow({
   }, [open]);
   const x = plan.explanation;
   const why = plan.why?.join(" ") ?? "";
-  if (!x && !why) return null;
+  if (!x && !why && !findings.length) return null;
   const sets = new Map(setsOf(plan));
   const facts = profile ? considered(profile) : [];
   const scale = Math.max(
@@ -1632,6 +1639,18 @@ function PlanExplanationRow({
               <p className="m-0 text-sm" data-testid="plan-why">
                 {why}
               </p>
+            )}
+            {findings.length > 0 && (
+              <ReportSection title="Worauf du achten kannst">
+                <ul className="m-0 flex list-none flex-col gap-2 p-0">
+                  {findings.map((f) => (
+                    <li key={f.key} className="flex flex-col gap-0.5 text-sm">
+                      <span className="text-secondary">{f.message}</span>
+                      {f.hint && <span className="text-xs">{f.hint}</span>}
+                    </li>
+                  ))}
+                </ul>
+              </ReportSection>
             )}
             {x && (
               <ReportSection title="Dein Plan in einem Satz">
@@ -2175,7 +2194,12 @@ export function PlanOverview({
       {extras && <PlanV2Details extras={extras} editor={editing?.editor} />}
 
       {!explanationAbove && (
-        <PlanExplanationRow plan={plan} profile={profile} onAsk={onAsk} />
+        <PlanExplanationRow
+          plan={plan}
+          profile={profile}
+          onAsk={onAsk}
+          findings={extras?.findings}
+        />
       )}
 
       {editing && (
@@ -2255,6 +2279,11 @@ export function PlanStep({
   const plan = view.plan!;
   const editor = usePlanEdit({ state, reload });
   const sessions = useMemo(() => proposalSessionsOf(state), [state]);
+  const planExtras = planExtrasOf(
+    state.plan,
+    state.plan_insights,
+    state.plan_validation,
+  );
   const strength = view.profile.strength;
   const optOut = view.profile.goalOptOut ?? [];
   const chosen = (key: string) => !optOut.includes(key);
@@ -2272,6 +2301,7 @@ export function PlanStep({
             plan={plan}
             profile={view.profile}
             onAsk={onAsk}
+            findings={planExtras?.findings}
           />
           <p className="m-0 text-secondary">
             Prüfe ihn in Ruhe. Gespeichert wird erst, wenn du bestätigst.

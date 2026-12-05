@@ -69,6 +69,9 @@ export type FindingRow = {
   tone: "danger" | "warning" | "info";
   message: string;
   hint: string | null;
+  /** Parts of the message, for merging equal sentences. */
+  subject?: string;
+  text?: string;
 };
 
 export type WishRow = {
@@ -191,6 +194,37 @@ function findingDetail(f: Finding): string {
   return "";
 }
 
+const PLURAL: [RegExp, string][] = [
+  [/Diese Muskelgruppe /g, "Diese Muskelgruppen "],
+  [/ liegt /g, " liegen "],
+  [/ ist /g, " sind "],
+];
+
+/**
+ * The same sentence twice is said once; the same sentence about several
+ * muscle groups or days becomes one line ("Beine hinten und Beine vorn: …").
+ */
+export function compressFindings(rows: FindingRow[]): FindingRow[] {
+  const groups = new Map<string, FindingRow[]>();
+  for (const r of rows) {
+    const k = `${r.text ?? r.message}|${r.hint ?? ""}`;
+    groups.set(k, [...(groups.get(k) ?? []), r]);
+  }
+  return [...groups.values()].map((g) => {
+    const first = g[0]!;
+    const subjects = [...new Set(g.map((r) => r.subject).filter(Boolean))];
+    if (subjects.length <= 1 && g.length === 1) return first;
+    let text = first.text ?? first.message;
+    if (subjects.length > 1)
+      for (const [re, to] of PLURAL) text = text.replace(re, to);
+    const list =
+      subjects.length > 1
+        ? `${subjects.slice(0, -1).join(", ")} und ${subjects.at(-1)}`
+        : (subjects[0] ?? "");
+    return { ...first, message: list ? `${list}: ${text}` : text };
+  });
+}
+
 /**
  * Findings the user still has to look at, and the exceptions on record
  * (I-11): "Auf deinen Wunsch" appears only for a stored exception; a finding
@@ -223,6 +257,8 @@ export function findingsAndWishes(
       tone: cls.tone,
       message: `${findingSubject(f)}${f.message_de}${findingDetail(f)}`,
       hint: f.fix_hint_de,
+      subject: findingSubject(f).replace(/: $/, ""),
+      text: `${f.message_de}${findingDetail(f)}`,
     });
   });
   const wishes = overrides.map((o, i) => {
@@ -234,7 +270,7 @@ export function findingsAndWishes(
       rule: ruleOf.get(key) ?? null,
     };
   });
-  return { findings: rows, wishes };
+  return { findings: compressFindings(rows), wishes };
 }
 
 /** The seven days with leg load, minutes and kinds (own cardio included). */
