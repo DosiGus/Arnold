@@ -834,30 +834,19 @@ export declare function standardStateFor(
   plan_start_local: string,
 ): PlannerState;
 
-/** Check codes of class hard (16). Handbuch 5.3 / E6 3.1. */
+/** Check codes of class hard (22): only Kevin's guard rails ("Leitplanken statt Rezept", 05.12.2026) and data rules. */
 export const PLAN_RULE_CODES_HARD = [
   "missing_required_input",
   "age_below_minimum",
   "days_total_exceeded",
   "fixed_day_violated",
   "no_rest_day",
-  "main_slot_unfilled",
-  "main_not_first",
-  "main_in_superset",
   "rep_range_missing",
-  "hard_run_forbidden",
   "avoided_exercise",
   "equipment_impossible",
   "unknown_exercise",
   "warning_sign_active",
   "race_beyond_half_marathon",
-  "session_names_numbered",
-] as const;
-
-/** Check codes of class overridable (25; run_inside_heavy_leg_session by decision 38). E6 3.2. */
-export const PLAN_RULE_CODES_OVERRIDABLE = [
-  "pattern_week_missing",
-  "no_compound",
   "run_inside_heavy_leg_session",
   "strength_sessions_mismatch",
   "run_sessions_mismatch",
@@ -865,28 +854,37 @@ export const PLAN_RULE_CODES_OVERRIDABLE = [
   "hard_run_after_heavy_legs",
   "hard_run_same_day_heavy_legs",
   "long_run_next_to_heavy_legs",
+  "leg_load_above_skeleton",
+  "time_budget_exceeded",
+  "hard_run_before_heavy_legs",
+  "long_run_before_heavy_legs",
+] as const;
+
+/** Check codes of class overridable (1): the user's own protected areas. */
+export const PLAN_RULE_CODES_OVERRIDABLE = ["protect_area_high_load"] as const;
+
+/** Check codes of class hint (68). */
+export const PLAN_RULE_CODES_HINT = [
+  "main_slot_unfilled",
+  "main_not_first",
+  "main_in_superset",
+  "hard_run_forbidden",
+  "session_names_numbered",
+  "pattern_week_missing",
+  "no_compound",
   "hard_runs_too_close",
   "hard_run_next_to_long_run",
   "hard_run_in_combine",
   "hard_runs_exceeded",
   "hard_units_exceeded",
-  "leg_load_above_skeleton",
   "weekly_sets_out_of_tolerance",
   "focus_not_emphasised",
-  "protect_area_high_load",
   "rir_zero_main_lift",
   "top_backoff_beginner",
   "plyometric_beginner",
   "beginner_strength_sessions_exceeded",
   "beginner_days_exceeded",
   "beginner_group_frequency_low",
-  "time_budget_exceeded",
-] as const;
-
-/** Check codes of class hint (50). E6 3.3. */
-export const PLAN_RULE_CODES_HINT = [
-  "hard_run_before_heavy_legs",
-  "long_run_before_heavy_legs",
   "easy_run_same_day_heavy_legs",
   "easy_run_after_heavy_too_long",
   "heavy_legs_back_to_back",
@@ -944,7 +942,7 @@ export const PLAN_RULE_CODES = [
   ...PLAN_RULE_CODES_HINT,
 ] as const;
 
-/** Every check code (18 hard, 23 overridable, 50 hint; run_inside_heavy_leg_session overridable by decision 38). Derived from the runtime list. */
+/** Every check code (22 hard, 1 overridable, 68 hint). Derived from the runtime list. */
 export type PlanRuleCode = (typeof PLAN_RULE_CODES)[number];
 
 export type OverrideErrorCode =
@@ -1459,6 +1457,8 @@ export interface BriefWeek {
       pattern: Pattern;
       role: SlotRole;
       sets: number;
+      /** Good range of sets; the model may choose within it (05.12.2026). */
+      sets_range?: [number, number];
       reps: [number, number] | null;
       target_seconds: number | null;
       /** Höchstens 8, bester zuerst; bevorzugte Übungen immer dabei, wenn sie passen. */

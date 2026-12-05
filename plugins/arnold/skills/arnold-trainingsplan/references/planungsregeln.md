@@ -1,12 +1,13 @@
 # Planungsregeln für Arnold-Pläne
 
-Stand 1.5 (Dezember 2026). Die Zahlen sind Produktentscheidungen von Arnold, abgeleitet aus der Evidenz in `trainingswissenschaft.md`: Startwerte für einen guten Plan, keine wissenschaftlich festgelegten Pflichtwerte. Wünsche des Nutzers gehen vor. Startgewichte, Cardio-Minuten, Wochentage und Reihenfolge der Krafteinheiten sowie Aufwärmsätze setzt der Server; plane sie nicht. Bei festen Wochentagen (`training_days`) legt er die Einheiten so, dass zwischen zwei Einheiten derselben Muskelgruppe möglichst ein Tag liegt.
+Stand 1.6 (Dezember 2026). Die Zahlen sind Produktentscheidungen von Arnold, abgeleitet aus der Evidenz in `trainingswissenschaft.md`: Startwerte für einen guten Plan, keine wissenschaftlich festgelegten Pflichtwerte. Wünsche des Nutzers gehen vor. Startgewichte, Cardio-Minuten, Wochentage und Reihenfolge der Krafteinheiten sowie Aufwärmsätze setzt der Server; plane sie nicht. Bei festen Wochentagen (`training_days`) legt er die Einheiten so, dass zwischen zwei Einheiten derselben Muskelgruppe möglichst ein Tag liegt.
 
 ## 0. Zwei Wege: wer entscheidet was
 
 Liefert `get_onboarding_brief` das Feld `week_plan` (und `get_plan_editor_context` Plätze in `slots`), plant der Server die Woche (Weg v2). Dann gilt:
 
-- **Arnold legt fest:** Aufteilung, Wochentage, Zahl der Plätze je Einheit, Sätze, Wiederholungen oder Haltezeiten, Pausen, Zeitbudget, Läufe und Cardio samt harter Läufe und Abständen, Volumenrahmen, Beintage und Startgewichte. Diese Zahlen stehen jetzt im Code (Regeln F3, F8, F19, F44, F52, F63, F64, K-C); du wiederholst sie nicht als Regel, du erklärst sie höchstens („Arnold hat das so gerechnet“) und nennst Zahlen nur aus dem Brief oder aus einem Befund.
+- **Arnold legt fest:** Aufteilung, Wochentage, Plätze je Einheit, Pausen, Zeitbudget, Läufe und Cardio samt harter Läufe und Abständen, Volumenrahmen, Beintage und Startgewichte. Diese Zahlen stehen jetzt im Code (Regeln F3, F8, F19, F44, F52, F63, F64, K-C); du wiederholst sie nicht als Regel, du erklärst sie höchstens („Arnold hat das so gerechnet“) und nennst Zahlen nur aus dem Brief oder aus einem Befund.
+- **Arnold schlägt vor, du darfst anpassen:** Sätze und Wiederholungen je Platz, innerhalb von `sets_range` und guter Spannen (Grundübungen 5–12, Ergänzung 8–20); Plätze mit `sets` 0 sind freiwillige Zusatzübungen, wenn die Zeit reicht.
 - **Du wählst:** je Platz die Übung (`picks`), mit Blick auf Lieblingsübungen, gemiedene Übungen, zu schonende Bereiche, Geräte im Studio, Abwechslung und Ersetzbarkeit (Abschnitte 2, 6, 7, 8). Gewählt wird aus den `candidates` des Platzes, der erste Kandidat ist Arnolds Wahl; eine Übung außerhalb der Kandidaten geht nur, wenn sie das Muster des Platzes hat.
 - **Der Nutzer entscheidet** über Abweichungen: `overrides` nur mit seinen eigenen Worten (SKILL.md, Ablauf A2).
 
@@ -108,7 +109,7 @@ Jede Übung bekommt eine Rolle und ein Anstrengungsziel (`target_rir`: wie viele
 
 ## 5. Zeitbudget (Weg v1; im Weg v2 rechnet der Planer, Regel F63)
 
-Im Weg v2 gilt: Der Planer baut jede Einheit auf das Budget (Aufwärmen, Umbau, Pausen und Cardio eingerechnet). Liegt eine Einheit mehr als 20 % darüber, meldet die Prüfung einen Hinweis; über 35 % ist es ein abänderbarer Befund. Bei Einheiten bis 30 Minuten sind bis 40 % möglich (`session_time_tight`); sag dem Nutzer, dass es dann knapp wird. Kürze nie selbst: Wähle eine andere Übung oder lass Arnold die Einheit neu rechnen.
+Im Weg v2 gilt: Der Planer baut jede Einheit auf das Budget (Aufwärmen, Umbau, Pausen und Cardio eingerechnet). Liegt eine Einheit mehr als 20 % darüber, meldet die Prüfung einen Hinweis; über 35 % lehnt Arnold sie ab (Leitplanke Zeit). Bei Einheiten bis 30 Minuten sind bis 40 % möglich (`session_time_tight`); sag dem Nutzer, dass es dann knapp wird. Kürze nie selbst: Wähle eine andere Übung oder lass Arnold die Einheit neu rechnen.
 
 Weg v1:
 

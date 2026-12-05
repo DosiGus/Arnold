@@ -813,6 +813,8 @@ export const BriefWeekSchema = z.object({
           pattern: PatternSchema,
           role: SlotRoleSchema,
           sets: z.number(),
+          /** Good range of sets for this place; the model may choose within it (05.12.2026). */
+          sets_range: z.tuple([z.number(), z.number()]).optional(),
           reps: z.tuple([z.number(), z.number()]).nullable(),
           target_seconds: z.number().nullable(),
           candidates: z.array(CandidateSchema),

@@ -73,14 +73,17 @@ const TRAINING_KINDS = new Set<WeekTemplate["days"][number]["kind"]>([
   "cardio",
 ]);
 
+/** Candidates shown for an optional place (sets 0): it is an extra. */
+const OPTIONAL_CANDIDATES = 3;
+
 /** Days of the week that carry training: the calendar days of "X Tage". */
 export const trainingDaysOf = (week: Pick<BriefWeek, "days">) =>
   week.days.filter((d) => TRAINING_KINDS.has(d.kind));
 
 /**
  * The week of the brief from the template and its standard week. Places the
- * standard week gives no sets are not part of the week and are left out
- * (a pick there would not be built in).
+ * standard week gives no sets stay in with `sets` 0: an optional extra the
+ * model may add with `target_sets` when the time allows (05.12.2026).
  */
 function briefWeek(
   template: WeekTemplate,
@@ -125,7 +128,6 @@ function briefWeek(
       for (const slot of session.slots) {
         const week = weekSlots.get(slot.slot_id);
         const sets = week?.sets_target ?? slot.sets_target;
-        if (sets === 0) continue;
         // In the planner's order. The place's own pattern is not repeated
         // per candidate (the slot names it); every other reason stays.
         const own = `pattern:${slot.pattern}`;
@@ -134,13 +136,17 @@ function briefWeek(
           profile,
           catalog,
           used,
-        ).map((c) => ({ ...c, why: c.why.filter((w) => w !== own) }));
+        )
+          // An optional place (no sets in the week) shows its first three.
+          .slice(0, sets === 0 ? OPTIONAL_CANDIDATES : undefined)
+          .map((c) => ({ ...c, why: c.why.filter((w) => w !== own) }));
         slots.push({
           slot_id: slot.slot_id,
           required: slot.required,
           pattern: slot.pattern,
           role: slot.role,
           sets,
+          sets_range: [slot.sets_min, Math.max(slot.sets_max, slot.sets_min)],
           reps:
             slot.reps_min !== null && slot.reps_max !== null
               ? [slot.reps_min, slot.reps_max]
@@ -219,9 +225,10 @@ function constraintsOf(
     );
   if (strength)
     lines.push(
-      "Einheiten, Plätze, Sätze, Wiederholungen und Haltezeiten stehen in week_plan.sessions und sind verbindlich. Nur auf ausdrücklichen Wunsch des Nutzers in einem pick abweichen (target_sets, rep_min, rep_max, target_seconds).",
+      "Einheiten und Wochentage in week_plan.sessions sind fest. Sätze und Wiederholungen je Platz sind Arnolds Vorschlag: Innerhalb von sets_range und nahe an reps darfst du sie im pick anpassen (target_sets, rep_min, rep_max), wenn das zum Ziel und Stand des Nutzers besser passt. Plätze mit sets null sind freiwillige Zusatzübungen: mit target_sets aus sets_range hinzunehmen, wenn die Zeit reicht.",
       "Je Platz genau eine exercise_id aus seinen candidates wählen. Eine andere Übung nur auf Wunsch des Nutzers und nur mit demselben Bewegungsmuster (pattern) und derselben Messart (Wiederholungen oder Sekunden) wie der Platz; sonst lehnt Arnold den Vorschlag ab. Keine Übung doppelt in einer Einheit.",
       "Zeitgrenze jeder Krafteinheit ist availability.session_minutes und gilt nur für den Kraftblock (Aufwärmen, Sätze, Pausen, Wechsel); Mobility nach Kraft, Cardio-Ausklang und ein angehängter Lauf kommen freiwillig obendrauf und zählen nie gegen die Zeitgrenze. planned_min je Einheit ist die Gesamtzeit samt dieser Extras, mit dem ersten Kandidaten jedes Platzes gerechnet. Übungen mit langer Satzdauer (Halteübungen, einseitige Übungen) oder mehr Sätze an mehreren Plätzen derselben Einheit überschreiten die Zeitgrenze zusammen leicht; dann den ersten Kandidaten nehmen oder dem Nutzer die längere Einheit nennen.",
+      "Hart prüft Arnold nur die Leitplanken: kein schweres Beintraining am Tag vor, nach oder am Tag eines harten oder langen Laufs, ein Ruhetag pro Woche, Tage und Zeit wie angegeben. Alles andere meldet Arnold als Hinweis.",
     );
   lines.push(
     "Die Wochentage legt Arnold fest (week_plan.days). Jeder Tag mit Training ist ein eigener Kalendertag; keine zusätzlichen Tage, keine Einheit verschieben. Ändern lässt sich ein Tag erst im Entwurf mit update_plan_draft (set_session_weekday).",
