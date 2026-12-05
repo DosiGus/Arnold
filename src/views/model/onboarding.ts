@@ -1851,25 +1851,15 @@ const KIND_WORD = { strength: "Kraft", run: "Lauf", mobility: "Mobil" };
 
 /**
  * The seven days of the week strip, Monday first. What lies on a day comes
- * from Arnold's example week; with fixed days a session lends its name.
+ * from Arnold's example week; each entry names only its kind.
  */
-export function weekStripOf(
-  week: NonNullable<Plan["week"]>,
-  units: WeekUnit[],
-  fixed: boolean,
-): WeekEntry[][] {
-  return week.map((kinds, i) => {
-    const here = fixed ? units.filter((u) => u.day === i + 1) : [];
+export function weekStripOf(week: NonNullable<Plan["week"]>): WeekEntry[][] {
+  return week.map((kinds) => {
     return kinds.map((kind) => {
-      const at = here.findIndex((u) => u.kind === kind);
-      const unit = at < 0 ? undefined : here.splice(at, 1)[0];
       return {
         kind,
-        // A run's name is long; its column says "Lauf".
-        label:
-          unit && kind === "strength"
-            ? shortSessionName(unit.name)
-            : KIND_WORD[kind],
+        // The strip only says Kraft, Lauf or Mobil; the names are in the cards.
+        label: KIND_WORD[kind],
       };
     });
   });

@@ -62,7 +62,7 @@ describe("week of the plan proposal", () => {
     ).toEqual({ a: 1, b: 2 });
   });
 
-  it("names the strength days only with fixed days", () => {
+  it("names only the kind of a day, never the session", () => {
     const week = [
       ["strength"],
       ["run"],
@@ -72,10 +72,16 @@ describe("week of the plan proposal", () => {
       ["mobility"],
       [],
     ] as Parameters<typeof weekStripOf>[0];
-    expect(
-      weekStripOf(week, units, true).map((d) => d.map((e) => e.label)),
-    ).toEqual([["GK A"], ["Lauf"], [], ["GK B"], [], ["Mobil"], []]);
-    expect(weekStripOf(week, units, false)[0]![0]!.label).toBe("Kraft");
+    expect(weekStripOf(week).map((d) => d.map((e) => e.label))).toEqual([
+      ["Kraft"],
+      ["Lauf"],
+      [],
+      ["Kraft"],
+      [],
+      ["Mobil"],
+      [],
+    ]);
+    expect(weekStripOf(week)[0]![0]!.label).toBe("Kraft");
   });
 
   it("shortens session names for a narrow column", () => {

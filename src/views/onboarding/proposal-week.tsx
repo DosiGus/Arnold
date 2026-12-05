@@ -130,9 +130,7 @@ export function PlanV2Week({
         </h3>
         {morning && <span className="text-xs text-secondary">{morning}</span>}
       </div>
-      <WeekGrid
-        days={withCardioEntries(weekStripOf(days, [], false), extras.cardio)}
-      />
+      <WeekGrid days={withCardioEntries(weekStripOf(days), extras.cardio)} />
     </section>
   );
 }
@@ -408,10 +406,7 @@ export function ProposalWeek({
             </div>
           )}
           <WeekGrid
-            days={withCardioEntries(
-              weekStripOf(week, units, fixed),
-              extras?.cardio ?? [],
-            )}
+            days={withCardioEntries(weekStripOf(week), extras?.cardio ?? [])}
           />
         </div>
       </div>

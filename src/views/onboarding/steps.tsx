@@ -1506,7 +1506,7 @@ function SampleWeek({ plan }: { plan: Plan }) {
           <span className="text-xs text-secondary">{morningText}</span>
         )}
       </div>
-      <WeekGrid days={weekStripOf(days, [], false)} />
+      <WeekGrid days={weekStripOf(days)} />
     </section>
   );
 }
