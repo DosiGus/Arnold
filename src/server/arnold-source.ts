@@ -13,6 +13,7 @@ import {
   runTrainingDates,
   type DatasetWithRunDays,
 } from "../analytics/activity.js";
+import type { ReadinessDay } from "../analytics/planner/types.js";
 import { runRecapInputsOf } from "../analytics/recap.js";
 import { completedRunsOf } from "../analytics/run-records.js";
 import {
@@ -66,6 +67,12 @@ export type DatasetSnapshot = {
   readonly ageMs: number;
 };
 
+/** The daily values the offers may read (R-F66-04); the source decides. */
+export interface ReadinessData {
+  enabled: boolean;
+  days: readonly ReadinessDay[];
+}
+
 export interface ArnoldDataSource {
   readonly label: string;
   readonly description: string;
@@ -98,6 +105,12 @@ export interface ArnoldDataSource {
    * together. Only a database source (or the synthetic fixture) has them.
    */
   healthDays?(from: string, to: string): Promise<HealthDaysInput>;
+  /**
+   * Daily values for watch offers (W6-04b): `enabled` only with an active
+   * consent to the current text AND `readiness_hints` on. Only a database
+   * source has them.
+   */
+  readinessData?(from: string, to: string): Promise<ReadinessData>;
   /**
    * UX-007: whether this dataset's plan is on the user's watch, from the
    * marks the watches confirmed. Only a database source has watches; never

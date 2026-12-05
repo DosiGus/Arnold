@@ -37,18 +37,6 @@ export const PAIRING_CONFIRMATION_TTL_MS = 5 * 60 * 1000;
  */
 export { HEALTH_CONSENT_TEXT_VERSION };
 
-// W6-04b: the switch for training offers rides on the consent tool. Kept
-// next to the tool until the contract file takes it over (the response
-// stays as it is: the cards read it with the strict shared schema).
-const ConsentInputSchema = SetGarminHealthConsentInputSchema.extend({
-  readiness_hints: z
-    .boolean()
-    .optional()
-    .describe(
-      "Nur beim Erteilen: true schaltet Trainingsangebote aus den Tageswerten ein (Angebot, nie eine Änderung); ohne Angabe oder false bleibt es aus.",
-    ),
-});
-
 export const PAIRING_FAILURES_PER_HOUR = 5;
 
 class WatchToolError extends Error {
@@ -321,8 +309,11 @@ export function registerWatchTools(
               )
             ).rows,
             consent: (
-              await c.query<{ text_version: string }>(
-                `select text_version from arnold.health_consents
+              await c.query<{
+                text_version: string;
+                readiness_hints: boolean | null;
+              }>(
+                `select text_version, readiness_hints from arnold.health_consents
                   where user_id = $1 and scope = $2 and revoked_at is null`,
                 [caller.userId, HEALTH_SCOPE],
               )
@@ -336,6 +327,9 @@ export function registerWatchTools(
             granted: consent !== undefined,
             text_version: consent?.text_version ?? null,
             current_text_version: HEALTH_CONSENT_TEXT_VERSION,
+            ...(consent?.readiness_hints === true
+              ? { readiness_hints: true }
+              : {}),
           },
           watches: rows.map((r) => ({
             device_id: r.device_id,
@@ -412,7 +406,7 @@ export function registerWatchTools(
     "set_garmin_health_consent",
     {
       title: "Einwilligung für Messwerte der Garmin-Uhr",
-      inputSchema: ConsentInputSchema,
+      inputSchema: SetGarminHealthConsentInputSchema,
       outputSchema: SetGarminHealthConsentResponseSchema,
       description: `Erteilt oder widerruft die Einwilligung, dass Arnold Messwerte der Garmin-Uhr (Puls, Kalorien, Body Battery, Stress und Ähnliches) zu Trainings speichert. Nur auf ausdrücklichen Wunsch des Nutzers. readiness_hints (nur beim Erteilen, nur auf ausdrücklichen Wunsch) schaltet zusätzlich Trainingsangebote aus den Tageswerten ein; ohne Angabe bleibt der Schalter aus, und eine erneuerte Einwilligung setzt ihn neu. Ein Widerruf löscht alle gespeicherten Messwerte sofort, auch die täglichen Gesundheitswerte aus Garmin Connect; die Trainings selbst bleiben. Ohne Einwilligung speichert Arnold keine Messwerte. Aktuelle Textversion: ${HEALTH_CONSENT_TEXT_VERSION}.`,
       annotations: {
@@ -496,6 +490,9 @@ export function registerWatchTools(
         const data = SetGarminHealthConsentResponseSchema.parse({
           granted,
           text_version: HEALTH_CONSENT_TEXT_VERSION,
+          ...(granted && readiness_hints === true
+            ? { readiness_hints: true }
+            : {}),
           deleted_health_records: deleted,
         });
         return {

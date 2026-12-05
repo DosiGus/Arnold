@@ -25,56 +25,37 @@ import { readinessOffers } from "../../analytics/planner/readiness.js";
 import { planWeek } from "../../analytics/planner/week.js";
 import type {
   DayPlan,
-  ReadinessDay,
   ReadinessInput,
   StoredScaffold,
 } from "../../analytics/planner/types.js";
 import type { ArnoldDataset } from "../../shared/arnold-schema-v1.js";
-import {
-  DeclineTrainingOfferInputSchema,
-  WriteResultSchema,
-  type WriteResult,
-} from "../../shared/workout-contract.js";
+import { type DeclineTrainingOfferInput } from "../../shared/workout-contract.js";
 import { HEALTH_CONSENT_TEXT_VERSION } from "../../shared/health-consent.js";
 import type { ReadinessOfferView } from "../../shared/recap-contract.js";
-import type { ArnoldDataSource } from "../arnold-source.js";
+import type { ArnoldDataSource, ReadinessData } from "../arnold-source.js";
 import type { Database } from "../db/database.js";
 import { runningAdjustment } from "../plan/adjustment-rules.js";
-import { commitWrite } from "../plan/commit.js";
 import { asStored, checkTimezone } from "../plan/plan-under-check.js";
 import { plannerStateFor } from "../plan/planner-profile.js";
 import { localDayOf } from "../reference-day.js";
 import { selectDailyHealth } from "../health/sync.js";
 import { z } from "zod";
-import { WriteError, fingerprint, type ArnoldStore } from "./infrastructure.js";
-import type { WorkoutLoggingService } from "./service.js";
+import { WriteError } from "./infrastructure.js";
+import {
+  PLAN_RULES_OFFER_ID,
+  offerDeclinedRequestId,
+  type WorkoutLoggingService,
+} from "./service.js";
 
-/** The one-time offer to rebuild an old plan (W3-08); declined the same way. */
-export const PLAN_RULES_OFFER_ID = "plan-rules-offer";
-
-/** Receipt key of a "no" (Handbuch 4.14): one per offer, the same on every device. */
-export const offerDeclinedRequestId = (offerId: string) =>
-  `offer-declined:${offerId}`;
-
-/** An offer id of the watch offers: `${date}:${session key}:${kind}`. */
-const READINESS_OFFER_ID = /^\d{4}-\d{2}-\d{2}:.+:(swap|lighter|move)$/;
+export { PLAN_RULES_OFFER_ID, offerDeclinedRequestId };
 
 /* ----------------------------------------------------------------- data */
 
-/**
- * The daily values the offers may read. `enabled` is true only with an
- * active consent to the current text version AND `readiness_hints` on
- * (R-F66-04); the source decides, the offers never see anything else.
- */
-export interface ReadinessData {
-  enabled: boolean;
-  days: readonly ReadinessDay[];
-}
+export type { ReadinessData };
 
 /** A source that knows the watch values and receipts (a database source). */
 export type OfferSource = ArnoldDataSource & {
   offerDeclined?(offerId: string): Promise<boolean>;
-  readinessData?(from: string, to: string): Promise<ReadinessData>;
 };
 
 /**
@@ -123,30 +104,6 @@ export async function readReadinessData(
 /* -------------------------------------------------------------- receipts */
 
 /**
- * The store behind the logging service, for receipts only. The service keeps
- * it private and offers no accessor for receipts (service.ts is not part of
- * this package), so it is read here, in one place.
- */
-function storeOf(logging: WorkoutLoggingService | undefined) {
-  const options = (
-    logging as unknown as {
-      options?: {
-        store?: ArnoldStore;
-        trackerId?: string;
-        clock?: () => Date;
-      };
-    }
-  )?.options;
-  return options?.store && options.trackerId
-    ? {
-        store: options.store,
-        trackerId: options.trackerId,
-        clock: options.clock ?? (() => new Date()),
-      }
-    : null;
-}
-
-/**
  * Has the user said no to this offer? Null when nothing can answer (a source
  * without receipts has no "no"); a failing answer throws, and the caller
  * makes no offer then (OR-68).
@@ -157,10 +114,7 @@ export function declinedChecker(
 ): ((offerId: string) => Promise<boolean>) | null {
   const own = (source as OfferSource).offerDeclined;
   if (own) return (id) => own.call(source, id);
-  const held = storeOf(logging);
-  return held
-    ? (id) => held.store.hasOperation(offerDeclinedRequestId(id))
-    : null;
+  return logging ? (id) => logging.isOfferDeclined(id) : null;
 }
 
 export const DeclineTrainingOfferOutputSchema = z.strictObject({
@@ -199,61 +153,15 @@ export async function declineTrainingOffer(
       ? raw.offer_id
       : "";
   try {
-    const actor = await logging.actor(context);
-    const parsed = DeclineTrainingOfferInputSchema.safeParse(raw);
-    if (
-      !parsed.success ||
-      (parsed.data.offer_id !== PLAN_RULES_OFFER_ID &&
-        !READINESS_OFFER_ID.test(parsed.data.offer_id))
-    )
-      throw new WriteError(
-        "VALIDATION_ERROR",
-        "Eingaben sind nicht eindeutig oder ungültig.",
-      );
-    const input = parsed.data;
-    const held = storeOf(logging);
-    if (!held)
-      throw new WriteError("PERMISSION_DENIED", "Kein Speicher für Angebote.");
-    const requestId = offerDeclinedRequestId(input.offer_id);
-    const outcome = await commitWrite<WriteResult>({
-      trackerId: held.trackerId,
-      store: held.store,
-      requestId,
-      fingerprint: fingerprint({
-        operation: "decline_training_offer",
-        offer_id: input.offer_id,
-      }),
-      actorSubject: actor.subject,
-      clock: held.clock,
-      build: (_dataset, now) => ({
-        changes: [],
-        result: WriteResultSchema.parse({
-          workout: null,
-          sets: [],
-          exercise: null,
-          warnings: [],
-        }),
-        audit: [
-          {
-            operation_id: requestId,
-            event_type: "TRAINING_OFFER_DECLINED",
-            entity_id: input.offer_id,
-            at: now,
-            actor: actor.subject,
-            previous_revision: null,
-            new_revision: 0,
-            result: "verified",
-            changed_fields: [],
-            correction_reason: null,
-            changes: {},
-          },
-        ],
-      }),
-    });
+    // The service validates strictly (unknown fields are refused).
+    const done = await logging.declineOffer(
+      context,
+      raw as DeclineTrainingOfferInput,
+    );
     return {
       ok: true,
-      offer_id: input.offer_id,
-      replayed: outcome.replayed,
+      offer_id: done.offer_id,
+      replayed: done.replayed,
       error: null,
     };
   } catch (error) {

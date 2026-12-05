@@ -110,6 +110,8 @@ export const ShortenedViewSchema = z.strictObject({
   dropped: z.array(ArnoldIdSchema),
   steps: z.array(z.number().int()),
   fits: z.boolean(),
+  /** Where a session that is too short for strength can go (OR-89); absent without one. */
+  offer: z.enum(["mobility", "easy_run", "postpone"]).optional(),
 });
 export type ShortenedView = z.infer<typeof ShortenedViewSchema>;
 
