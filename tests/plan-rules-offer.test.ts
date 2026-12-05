@@ -120,7 +120,11 @@ describe("plan_rules_offer in route v2", () => {
     const client = await connect(source, "v2");
     expect((await view(client)).plan_rules_offer).toBe(true);
     expect((await view(client)).plan_rules_offer).toBe(true);
-    expect(source.asked).toEqual(["plan-rules-offer", "plan-rules-offer"]);
+    // Other offers of the overview (W6-07/W6-10) ask for their own receipts.
+    expect(source.asked.filter((id) => id === "plan-rules-offer")).toEqual([
+      "plan-rules-offer",
+      "plan-rules-offer",
+    ]);
   });
 
   it("is gone after the receipt offer-declined:plan-rules-offer", async () => {
