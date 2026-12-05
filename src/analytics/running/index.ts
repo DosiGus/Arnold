@@ -8,3 +8,4 @@ export * from "./week-check.js";
 export * from "./interference.js";
 export * from "./adaptation.js";
 export * from "./schedule.js";
+export * from "./shorten-run.js";

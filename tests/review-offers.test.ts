@@ -129,6 +129,123 @@ describe("reviewOffersFor", () => {
   });
 });
 
+const dayBefore = (n: number) =>
+  new Date(Date.parse(`${TODAY}T00:00:00Z`) - n * 86_400_000)
+    .toISOString()
+    .slice(0, 10);
+
+describe("W6-10: step goal and fatigue note", () => {
+  const steps = (value: number | null) => ({
+    healthDays: async () => ({
+      status: "consented" as const,
+      days: Array.from({ length: 7 }, (_, i) => ({
+        local_date: dayBefore(i + 1),
+        steps: value,
+      })),
+    }),
+  });
+  const watch = (status: "balanced" | "low") => ({
+    readinessData: async () => ({
+      enabled: true,
+      days: Array.from({ length: 14 }, (_, i) => ({
+        local_date: dayBefore(i),
+        hrv_status: status,
+        hrv_last_night_ms: null,
+        resting_hr_bpm: null,
+        sleep_seconds: null,
+      })),
+    }),
+  });
+  const run = (source: object, declined?: (id: string) => Promise<boolean>) =>
+    reviewOffersFor(dataset(), TODAY, source as never, declined);
+
+  test("a step target from the 7-day mean, last in order, never a limit", async () => {
+    const offers = await run(steps(6000) as never);
+    const goal = offers.find((o) => o.kind === "step_goal");
+    expect(goal).toMatchObject({ step_target: 7000 });
+    expect(offers.at(-1)?.kind).toBe("step_goal");
+    for (const o of offers) expect(ReviewOfferViewSchema.parse(o)).toEqual(o);
+  });
+  test("no step offer without all 7 days, without consent, or above the goal", async () => {
+    expect((await run(steps(null))).some((o) => o.kind === "step_goal")).toBe(
+      false,
+    );
+    expect(
+      (await run({ healthDays: async () => ({ status: "no_consent" }) })).some(
+        (o) => o.kind === "step_goal",
+      ),
+    ).toBe(false);
+    expect((await run(steps(11000))).some((o) => o.kind === "step_goal")).toBe(
+      false,
+    );
+  });
+  test("a declined step goal is not offered again", async () => {
+    const offers = await run(steps(6000));
+    const id = offers.find((o) => o.kind === "step_goal")!.offer_id;
+    const again = await run(steps(6000), async (x) => x === id);
+    expect(again.some((o) => o.kind === "step_goal")).toBe(false);
+  });
+  test("L3 alone gives a note without a plan change, first in order", async () => {
+    const offers = await run(watch("low"));
+    expect(offers[0]).toMatchObject({ kind: "lighter_week", signal: "note" });
+    expect(offers[0].swap).toBeUndefined();
+  });
+  test("a good watch week gives no fatigue offer", async () => {
+    const offers = await run(watch("balanced"));
+    expect(offers.some((o) => o.kind === "lighter_week")).toBe(false);
+  });
+  test("the note is shown again after a week (a new week key), a no pauses it", async () => {
+    const first = (await run(watch("low")))[0];
+    expect(
+      (await run(watch("low"), async (id) => id === first.offer_id)).some(
+        (o) => o.kind === "lighter_week",
+      ),
+    ).toBe(false);
+    const nextWeek = await reviewOffersFor(
+      dataset(),
+      "2026-10-21",
+      {
+        readinessData: async () => ({
+          enabled: true,
+          days: Array.from({ length: 14 }, (_, i) => ({
+            local_date: new Date(
+              Date.parse("2026-10-21T00:00:00Z") - i * 86_400_000,
+            )
+              .toISOString()
+              .slice(0, 10),
+            hrv_status: "low" as const,
+            hrv_last_night_ms: null,
+            resting_hr_bpm: null,
+            sleep_seconds: null,
+          })),
+        }),
+      } as never,
+      async (id) => id === first.offer_id,
+    );
+    expect(nextWeek.some((o) => o.kind === "lighter_week")).toBe(true);
+  });
+  test("a failing source gives no extra offer and no error", async () => {
+    const boom = async () => {
+      throw new Error("down");
+    };
+    const offers = await run({ healthDays: boom, readinessData: boom });
+    expect(
+      offers.some((o) => o.kind === "step_goal" || o.kind === "lighter_week"),
+    ).toBe(false);
+  });
+  test("the number of offers stays at the maximum, fatigue before the rest", async () => {
+    const offers = await run({ ...steps(6000), ...watch("low") });
+    expect(offers.length).toBeLessThanOrEqual(5);
+    expect(offers[0].kind).toBe("lighter_week");
+  });
+  test("reading changes nothing", async () => {
+    const data = dataset();
+    const before = JSON.stringify(data);
+    await reviewOffersFor(data, TODAY, steps(6000) as never);
+    expect(JSON.stringify(data)).toBe(before);
+  });
+});
+
 describe("withReview carries review_offers", () => {
   const view = (recap: unknown) =>
     ({ state: "ready", recap }) as unknown as ArnoldDashboardView;
