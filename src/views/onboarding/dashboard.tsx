@@ -443,9 +443,11 @@ function OfferCard({
 function ShortenedCard({
   items,
   onStart,
+  onAsk,
 }: {
   items: ShortenedNote[];
   onStart: () => void;
+  onAsk: (sentence: string) => void;
 }) {
   return (
     <section
@@ -469,6 +471,19 @@ function ShortenedCard({
               <span className="text-secondary">
                 Es dauert trotzdem länger als gewünscht.
               </span>
+            )}
+            {s.offer && (
+              <>
+                <span>{s.offer.text}</span>
+                <Button
+                  color="secondary"
+                  variant="soft"
+                  block
+                  onClick={() => onAsk(s.offer!.sentence)}
+                >
+                  Im Chat besprechen
+                </Button>
+              </>
             )}
           </li>
         ))}
@@ -552,6 +567,7 @@ export function Dashboard({
           <ShortenedCard
             items={d.planning.shortened}
             onStart={() => go("training", "strength")}
+            onAsk={onAsk}
           />
         )}
 

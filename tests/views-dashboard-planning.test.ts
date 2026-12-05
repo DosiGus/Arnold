@@ -123,14 +123,24 @@ describe("overview notes", () => {
             steps: [1],
             fits: false,
           },
+          {
+            session_id: session.session_id,
+            dropped: [],
+            steps: [],
+            fits: true,
+            offer: "easy_run",
+          },
         ],
       }),
     );
+    expect(n?.shortened[1]?.offer?.text).toContain("lockerer Lauf");
+    expect(n?.shortened[1]?.offer?.sentence).toContain("lockeren Lauf");
     expect(n?.shortened[0]).toEqual({
       sessionId: session.session_id,
       name: session.session_name,
       dropped: [ex.name, "Übung"],
       fits: false,
+      offer: null,
     });
   });
 });

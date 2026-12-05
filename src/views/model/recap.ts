@@ -163,7 +163,25 @@ export type ShortenedNote = {
   dropped: string[];
   /** False: even shortened the session takes longer than asked. */
   fits: boolean;
+  /** Where a session too short for strength can go (OR-89); null without one. */
+  offer: { text: string; sentence: string } | null;
 };
+
+const SHORTENED_OFFER = {
+  mobility: {
+    text: "Dafür passt eine kurze Mobility-Einheit.",
+    sentence:
+      "Ich möchte heute stattdessen eine kurze Mobility-Einheit machen.",
+  },
+  easy_run: {
+    text: "Dafür passt ein lockerer Lauf.",
+    sentence: "Ich möchte heute stattdessen einen lockeren Lauf machen.",
+  },
+  postpone: {
+    text: "Besser auf einen anderen Tag verschieben.",
+    sentence: "Ich möchte die heutige Einheit verschieben.",
+  },
+} as const;
 
 export function shortenedNotes(view: ArnoldDashboardView): ShortenedNote[] {
   const list: ShortenedView[] = view.shortened ?? [];
@@ -179,6 +197,7 @@ export function shortenedNotes(view: ArnoldDashboardView): ShortenedNote[] {
     name: sessions.get(s.session_id) ?? "Einheit",
     dropped: s.dropped.map((id) => names.get(id) ?? "Übung"),
     fits: s.fits,
+    offer: s.offer ? SHORTENED_OFFER[s.offer] : null,
   }));
 }
 
