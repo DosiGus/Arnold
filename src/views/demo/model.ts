@@ -185,6 +185,8 @@ export type PlanExercise = {
   estimated: boolean;
   /** Trained with bodyweight: there is no weight to type. */
   bodyweight?: boolean;
+  /** Small explanatory line under the row (a run's "so läuft es"). */
+  note?: string;
   /** The plan's effort target in words, e.g. "2 in Reserve"; absent without one. */
   effort?: string;
   /** Warm-up sets in words, e.g. "40 kg × 5 · 55 kg × 3"; absent without any. */
@@ -212,6 +214,8 @@ export type PlanDay = {
   /** Weekdays of a mobility routine or the morning routine. */
   weekdays?: number[];
   exercises: PlanExercise[];
+  /** Replaces the exercise count on the card (a run's duration). */
+  summary?: string;
 };
 /**
  * Why the plan looks the way it does. Written by the model from the saved

@@ -2015,8 +2015,8 @@ export function PlanOverview({
             <span className="truncate text-sm text-secondary">{d.focus}</span>
           </span>
           <Badge color="secondary" variant="soft" pill>
-            {d.exercises.length}{" "}
-            {d.exercises.length === 1 ? "Übung" : "Übungen"}
+            {d.summary ??
+              `${d.exercises.length} ${d.exercises.length === 1 ? "Übung" : "Übungen"}`}
           </Badge>
           <ChevronDown
             className={`size-4 shrink-0 text-secondary transition-transform duration-300 ${open ? "rotate-180" : ""}`}
@@ -2065,6 +2065,9 @@ export function PlanOverview({
                       <span className="text-xs text-success">
                         {goalOf(e.exerciseId)}
                       </span>
+                    )}
+                    {e.note && (
+                      <span className="text-xs text-secondary">{e.note}</span>
                     )}
                     <span className="flex flex-wrap items-center gap-1.5">
                       {extras?.items.get(e.id)?.superset && (

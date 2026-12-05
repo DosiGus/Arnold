@@ -10,7 +10,11 @@
 import { suggestionsForSetup } from "../../shared/setup-goals.js";
 import { holdSchemeOf, supersetLabelsOf } from "./plan-v2.js";
 import { addDays, daysBetween } from "../../analytics/period.js";
-import { RUN_TYPE_NAMES } from "../../analytics/running/catalog.js";
+import {
+  RUN_TYPE_HINTS,
+  RUN_TYPE_NAMES,
+  RUN_TYPE_RPE,
+} from "../../analytics/running/catalog.js";
 import {
   formatPace,
   REFERENCE_MAX_AGE_DAYS,
@@ -1155,24 +1159,27 @@ export function cardPlanFrom(
     .filter((day) => day.exercises.length > 0);
   const runs: PlanDay[] = (plan.run_sessions ?? [])
     .filter((r) => r.status === "active")
-    .map((r) => ({
-      id: r.session_id,
-      kind: "run" as const,
-      name: r.session_name,
-      focus: RUN_TYPE_NAMES[r.run_type],
-      weekday: r.preferred_weekday ?? null,
-      exercises: [
-        {
-          id: r.plan_run_session_id,
-          name: RUN_TYPE_NAMES[r.run_type],
+    .map((r) => {
+      const rows = runRowsOf(r);
+      return {
+        id: r.session_id,
+        kind: "run" as const,
+        name: r.session_name,
+        focus: RUN_TYPE_NAMES[r.run_type],
+        weekday: r.preferred_weekday ?? null,
+        ...(rows.summary ? { summary: rows.summary } : {}),
+        exercises: rows.items.map((item, i) => ({
+          id: `${r.plan_run_session_id}-${i}`,
+          name: item.name,
           sets: null,
           reps: "",
           kg: null,
           estimated: false,
-          detail: "Dauer und Tempo legt Arnold fest",
-        },
-      ],
-    }));
+          detail: item.detail,
+          ...(item.note ? { note: item.note } : {}),
+        })),
+      };
+    });
   const mobility: PlanDay[] = (plan.mobility_sessions ?? [])
     .filter((m) => m.status === "active")
     .map((m) => ({
@@ -1620,6 +1627,66 @@ export const WEEKDAY_NAMES = [
   "Samstag",
   "Sonntag",
 ] as const;
+
+const RUN_ENVIRONMENT_TEXT = {
+  outdoor: "Draußen",
+  treadmill: "Laufband",
+  track: "Bahn",
+} as const;
+
+const range = (r: readonly [number, number], unit: string) =>
+  r[0] === r[1] ? `${r[0]} ${unit}` : `${r[0]}–${r[1]} ${unit}`;
+
+/**
+ * What a planned run says on its card: duration, distance, repetitions, where,
+ * how hard and how it feels. Only what the stored template holds; Arnold
+ * works out the exact paces and blocks when the run starts.
+ */
+export function runRowsOf(r: {
+  run_type: keyof typeof RUN_TYPE_NAMES;
+  template: {
+    minutes?: readonly [number, number] | null;
+    meters?: readonly [number, number] | null;
+    repetitions?: readonly [number, number] | null;
+    environment?: "outdoor" | "treadmill" | "track" | null;
+  };
+}): {
+  summary: string;
+  items: { name: string; detail: string; note?: string }[];
+} {
+  const t = r.template;
+  const items: { name: string; detail: string; note?: string }[] = [];
+  const summary = t.minutes
+    ? range(t.minutes, "Min.")
+    : t.meters
+      ? t.meters[1] >= 1000
+        ? range([t.meters[0] / 1000, t.meters[1] / 1000], "km")
+        : range(t.meters, "m")
+      : "";
+  if (t.minutes)
+    items.push({ name: "Dauer", detail: range(t.minutes, "Min.") });
+  if (t.meters) {
+    const km = t.meters[1] >= 1000;
+    items.push({
+      name: "Strecke",
+      detail: (km
+        ? range([t.meters[0] / 1000, t.meters[1] / 1000], "km")
+        : range(t.meters, "m")
+      ).replace(/(\d)\.(\d)/g, "$1,$2"),
+    });
+  }
+  if (t.repetitions)
+    items.push({ name: "Wiederholungen", detail: range(t.repetitions, "×") });
+  if (t.environment)
+    items.push({ name: "Ort", detail: RUN_ENVIRONMENT_TEXT[t.environment] });
+  const rpe = RUN_TYPE_RPE[r.run_type].range;
+  items.push({
+    name: "Anstrengung",
+    detail: `${rpe[0]}–${rpe[1]} von 10`,
+    note: RUN_TYPE_HINTS[r.run_type],
+  });
+  return { summary: summary.replace(/(\d)\.(\d)/g, "$1,$2"), items };
+}
 
 export const weekUnitsOf = (plan: TrainingPlanVersion): WeekUnit[] => [
   ...plan.sessions

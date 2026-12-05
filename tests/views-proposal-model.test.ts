@@ -17,6 +17,7 @@ import {
   movedIds,
   proposalLoadOf,
   proposalSessionsOf,
+  runRowsOf,
   warmupLineOf,
 } from "../src/views/model/onboarding";
 
@@ -305,5 +306,26 @@ describe("planExtrasOf (route v2)", () => {
       message: "Samstag: Der Lauf liegt am Beintag.",
       hint: "Verschiebe den Lauf.",
     });
+  });
+});
+
+describe("runRowsOf", () => {
+  it("names duration, where, effort and the hint of a planned run", () => {
+    const r = runRowsOf({
+      run_type: "base",
+      template: { minutes: [30, 40], environment: "outdoor" },
+    });
+    expect(r.summary).toBe("30–40 Min.");
+    expect(r.items.map((i) => i.name)).toEqual(["Dauer", "Ort", "Anstrengung"]);
+    expect(r.items.at(-1)!.detail).toBe("2–4 von 10");
+    expect(r.items.at(-1)!.note).toContain("Zone 2");
+  });
+
+  it("writes a distance in km with a comma", () => {
+    const r = runRowsOf({
+      run_type: "long",
+      template: { meters: [8500, 10000] },
+    });
+    expect(r.summary).toBe("8,5–10 km");
   });
 });
