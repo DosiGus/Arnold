@@ -8,6 +8,7 @@
  * is "Gewicht offen", a missing set count "?").
  */
 import { suggestionsForSetup } from "../../shared/setup-goals.js";
+import { holdSchemeOf, supersetLabelsOf } from "./plan-v2.js";
 import { addDays, daysBetween } from "../../analytics/period.js";
 import { RUN_TYPE_NAMES } from "../../analytics/running/catalog.js";
 import {
@@ -1433,18 +1434,28 @@ export function proposalSessionsOf(
     const meta = new Map(
       (extra?.exercises ?? []).map((e) => [e.plan_item_id, e]),
     );
+    const brackets = supersetLabelsOf(items);
     out.set(session.session_id, {
       sessionId: session.session_id,
       warmup: extra ? warmupLineOf(extra.warmup) : null,
       rows: items.map((item) => {
         const m = meta.get(item.plan_item_id);
-        const scheme = `${item.target_sets ?? "?"} × ${reps(item.rep_min, item.rep_max)}`;
+        // A hold exercise counts seconds (W7-02); a superset gets its bracket.
+        const scheme =
+          item.target_seconds != null
+            ? holdSchemeOf(item.target_sets, item.target_seconds)
+            : `${item.target_sets ?? "?"} × ${reps(item.rep_min, item.rep_max)}`;
+        const bracket = brackets.get(item.plan_item_id);
         return {
           id: item.plan_item_id,
           name: item.exercise_name,
-          detail: m?.equipment_label
-            ? `${m.equipment_label} · ${scheme}`
-            : scheme,
+          detail: [
+            bracket ? `Supersatz ${bracket}` : null,
+            m?.equipment_label,
+            scheme,
+          ]
+            .filter(Boolean)
+            .join(" · "),
           basis: item.target_load_basis ?? null,
           load: proposalLoadOf({
             kg: item.target_load_kg,
