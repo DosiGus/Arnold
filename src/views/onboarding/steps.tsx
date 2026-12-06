@@ -1940,7 +1940,7 @@ export function weekTimelineOf(plan: Plan): PlanDay[][] | null {
 
 const DOT = {
   strength: "border-2 border-info-outline bg-surface",
-  run: "border-2 border-discovery-outline bg-surface",
+  run: "border-2 border-warning-outline bg-surface",
   mobility: "border-2 border-success-outline bg-surface",
   morning: "border border-strong bg-surface",
 } as const;
@@ -1948,7 +1948,7 @@ const DOT = {
 /** The card's outline in the color of its kind, as in the week strip. */
 const CARD_BORDER: Partial<Record<PlanDay["kind"], string>> = {
   strength: "border-info-outline",
-  run: "border-discovery-outline",
+  run: "border-warning-outline",
   mobility: "border-success-outline",
 };
 

@@ -76,9 +76,9 @@ export function WeekGrid({ days }: { days: StripEntry[][] }) {
                   e.kind === "strength"
                     ? "border-info-outline"
                     : e.kind === "run"
-                      ? "border-discovery-outline"
+                      ? "border-warning-outline"
                       : e.kind === "cardio"
-                        ? "border-warning-outline"
+                        ? "border-strong"
                         : "border-success-outline",
                 ].join(" ")}
               >
