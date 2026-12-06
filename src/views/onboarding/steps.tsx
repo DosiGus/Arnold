@@ -2350,17 +2350,10 @@ export function PlanStep({
         <div className="flex flex-col gap-1">
           <h2 className="heading-lg m-0">Dein Planvorschlag</h2>
           <p className="m-0 text-sm text-secondary">
-            Gespeichert wird erst, wenn du bestätigst.
+            Passe Übungen, Trainingstage und Reihenfolge an oder lass den Plan
+            neu erstellen. Gespeichert wird erst, wenn du bestätigst.
           </p>
         </div>
-        <p className="m-0 border-t border-subtle pt-3 text-sm text-secondary">
-          <Mic className="mr-1.5 inline size-4 align-text-bottom" />
-          Etwas ändern? Sag es in ChatGPT, zum Beispiel{" "}
-          {strength
-            ? "„Tausche Kniebeuge gegen Beinpresse“"
-            : "„Leg die Einheit auf Dienstag“"}
-          . Tippen geht auch.
-        </p>
         <div className="border-t border-subtle pt-3 empty:hidden">
           <PlanExplanationRow
             plan={plan}
