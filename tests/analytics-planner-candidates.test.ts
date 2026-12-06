@@ -234,9 +234,19 @@ const TABLE_63: Record<string, Array<Record<string, [number, number]>>> = {
       draußen: [5, 4],
     },
     {
-      Studio: [17, 15],
+      // Fifth place: a second chest press at another angle (depends on slot 1,
+      // not counted here, like push 3).
+      Studio: [0, 0],
       Körpergewicht: [0, 0],
-      "KH + Bank": [6, 5],
+      "KH + Bank": [0, 0],
+      Kettlebell: [0, 0],
+      draußen: [0, 0],
+    },
+    {
+      // One delt head per place since the heads alternate (side/rear).
+      Studio: [7, 5],
+      Körpergewicht: [0, 0],
+      "KH + Bank": [2, 1],
       Kettlebell: [0, 0],
       draußen: [0, 0],
     },
@@ -496,6 +506,7 @@ describe("candidatesFor: counts against Handbuch 6.3 (OR-35)", () => {
   for (const [template, rows] of Object.entries(TABLE_63)) {
     rows.forEach((row, index) => {
       if (template === "push" && index === 2) return; // other angle: depends on slot 1
+      if (template === "upper" && index === 4) return; // other angle: depends on slot 1
       test(`${template} ${index + 1}`, () => {
         for (const [place, [all, beginner]] of Object.entries(row)) {
           const where = PLACES[place] as { place: Place; equipment: string[] };
@@ -629,8 +640,8 @@ describe("candidatesFor: rules", () => {
 
   test("shoulder and arm slots filter on isolation_group (4.2)", () => {
     for (const [t, i, group] of [
-      ["upper", 4, "shoulder"],
-      ["upper", 5, "arms"],
+      ["upper", 5, "shoulder"],
+      ["upper", 6, "arms"],
       ["push", 3, "shoulder"],
       ["pull", 4, "arms"],
     ] as const) {

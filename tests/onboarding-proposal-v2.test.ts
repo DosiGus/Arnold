@@ -70,6 +70,7 @@ const RUN = {
   base_minutes_per_week: 90,
   longest_run_4w_min: 45,
   preferred_environment: "outdoor",
+  background: { recent: "gt10", years: "1to3" },
 } as const;
 const withRunning = (
   training: Record<string, unknown>,
@@ -181,7 +182,11 @@ const dataset = () => ({
   ),
 });
 
-async function setup(planner: PlannerRoute, training: Training) {
+async function setup(
+  planner: PlannerRoute,
+  training: Training,
+  person: Record<string, unknown> = {},
+) {
   const runtime = createFixtureOnboarding({
     planner,
     dataset: dataset(),
@@ -193,7 +198,10 @@ async function setup(planner: PlannerRoute, training: Training) {
     request_id: rid(),
     profile: {
       path: "arnold_plan",
-      person: planner === "v2" ? { health_notice: NOTICE } : {},
+      person: {
+        ...(planner === "v2" ? { health_notice: NOTICE } : {}),
+        ...person,
+      },
       training,
     },
   });
@@ -357,31 +365,27 @@ describe("route v1 stays as it was", () => {
 /* ------------------------------------------------------ refused proposals */
 
 describe("a refused proposal leaves nothing behind", () => {
-  it("a pick off the pattern on a main place: every finding, no draft", async () => {
-    const { runtime, service } = await setup("v2", GYM);
+  it("a heavy squat with a protected knee: every finding, no draft", async () => {
+    // Hint rules no longer block a proposal; a protected area does (the one
+    // overridable rule) until the user words an exception.
+    const { runtime, service } = await setup("v2", GYM, {
+      protect_areas: ["knee"],
+    });
     const brief = await service.getBrief({});
-    const picks = firstPicks(brief);
-    const slots = brief.week_plan!.sessions.flatMap((s) => s.slots);
-    const main = slots.find((s) => s.required && s.role === "main")!;
-    const other = slots.find(
-      (s) =>
-        s.pattern !== main.pattern &&
-        s.candidates.some(
-          (c) => !main.candidates.some((m) => m.exercise_id === c.exercise_id),
-        ),
-    )!;
-    const wrong = picks.map((p) =>
-      p.slot_id === main.slot_id
-        ? { ...p, exercise_id: other.candidates.at(-1)!.exercise_id }
-        : p,
+    const slot = brief
+      .week_plan!.sessions.flatMap((s) => s.slots)
+      .find((s) => s.pattern === "squat" && s.required)!;
+    const wrong = firstPicks(brief).map((p) =>
+      p.slot_id === slot.slot_id ? { ...p, exercise_id: "squat" } : p,
     );
     const before = await rows(runtime);
     const status = (await service.getOnboardingState({})).session.status;
     const refused = await submit(service, wrong);
     expect(refused.ok).toBe(false);
     expect(refused.error?.code).toBe("PLAN_PROPOSAL_INVALID");
-    const details = refused.error!.details.join("\n");
-    expect(details).toMatch(/main_slot_unfilled|pattern_week_missing/);
+    expect(refused.error!.details.join("\n")).toContain(
+      "protect_area_high_load",
+    );
     // Every line carries its fix, not only the first one.
     for (const line of refused.error!.details)
       expect(line).toContain("Lösung:");
@@ -484,57 +488,56 @@ describe("answers changed between brief and proposal (inputs_hash)", () => {
 /* ------------------------------------------- exceptions, confirm and finish */
 
 describe("an exception in the setup", () => {
-  /** The first chest place with more sets than the week allows. */
-  async function tooMuchChest() {
-    const context = await setup("v2", GYM);
+  const WORDING = "Ich will trotz Knie bewusst Kniebeugen machen.";
+
+  /** A heavy squat on a place while the knee is to be spared. */
+  async function squatWithKnee() {
+    const context = await setup("v2", GYM, { protect_areas: ["knee"] });
     const brief = await context.service.getBrief({});
-    const slots = brief.week_plan!.sessions.flatMap((s) => s.slots);
-    const chest = slots.find((s) => s.pattern === "push_horizontal")!;
+    const session = brief.week_plan!.sessions.find((s) =>
+      s.slots.some((slot) => slot.pattern === "squat" && slot.required),
+    )!;
+    const slot = session.slots.find(
+      (s) => s.pattern === "squat" && s.required,
+    )!;
     const picks = firstPicks(brief).map((p) =>
-      p.slot_id === chest.slot_id ? { ...p, target_sets: chest.sets + 4 } : p,
+      p.slot_id === slot.slot_id ? { ...p, exercise_id: "squat" } : p,
     );
-    return { ...context, picks };
+    return { ...context, picks, session };
   }
 
+  const overrideOf = (sessionKey: string) => ({
+    overrides: [
+      {
+        code: "protect_area_high_load",
+        scope: { session_id: sessionKey },
+        user_wording: WORDING,
+      },
+    ],
+  });
+
   it("blocks without the exception, holds with the user's wording, takes effect with finish", async () => {
-    const { runtime, service, picks } = await tooMuchChest();
+    const { runtime, service, picks, session } = await squatWithKnee();
     const before = await rows(runtime);
     const refused = await submit(service, picks);
     expect(refused.error?.code).toBe("PLAN_PROPOSAL_INVALID");
     const line = refused.error!.details.find((d) =>
-      d.startsWith("weekly_sets_out_of_tolerance"),
+      d.startsWith("protect_area_high_load"),
     );
     expect(line, refused.error!.details.join("\n")).toBeDefined();
     expect(line).toContain("Ausnahme ist möglich");
     expect(await rows(runtime)).toEqual(before);
 
-    const done = await submit(service, picks, {
-      overrides: [
-        {
-          code: "weekly_sets_out_of_tolerance",
-          scope: { muscle_group: "chest" },
-          user_wording: "Ich will bewusst mehr Brust trainieren.",
-        },
-      ],
-    });
+    // The session is named by its key in the week of the brief.
+    const done = await submit(service, picks, overrideOf(session.session_key));
     expect(done.ok, JSON.stringify(done.error)).toBe(true);
     const state = done.state!;
     expect(state.plan_validation?.valid).toBe(true);
     const finding = state.plan_validation!.findings!.find(
-      (f) => f.code === "weekly_sets_out_of_tolerance",
+      (f) => f.code === "protect_area_high_load",
     )!;
     expect(finding.status).toBe("overridden_pending");
-    expect(state.plan!.overrides?.[0]?.user_wording).toBe(
-      "Ich will bewusst mehr Brust trainieren.",
-    );
-
-    // The card shows the range the check measured against.
-    const row = state.plan_insights!.weekly_sets.find(
-      (r) => r.muscle_group === "chest",
-    )!;
-    expect(row.min).toBe(finding.data.allowed_min);
-    expect(row.max).toBe(finding.data.allowed_max);
-    expect(row.sets).toBe(Math.round(finding.data.sets as number));
+    expect(state.plan!.overrides?.[0]?.user_wording).toBe(WORDING);
 
     // Confirm holds; the exception takes effect with the activation.
     const confirmed = await service.confirmPlan({
@@ -564,24 +567,37 @@ describe("an exception in the setup", () => {
         await runtime.plans.validate({
           plan_version_id: state.plan!.plan_version_id,
         })
-      ).findings!.find((f) => f.code === "weekly_sets_out_of_tolerance")
-        ?.status,
+      ).findings!.find((f) => f.code === "protect_area_high_load")?.status,
     ).toBe("overridden");
   });
+});
 
+describe("confirm and an exception taken back", () => {
   it("confirm refuses an open finding with every finding and its fix", async () => {
-    const { runtime, service, picks } = await tooMuchChest();
+    const context = await setup("v2", GYM, { protect_areas: ["knee"] });
+    const { runtime, service } = context;
+    const brief = await service.getBrief({});
+    const session = brief.week_plan!.sessions.find((s) =>
+      s.slots.some((slot) => slot.pattern === "squat" && slot.required),
+    )!;
+    const slot = session.slots.find(
+      (s) => s.pattern === "squat" && s.required,
+    )!;
+    const picks = firstPicks(brief).map((p) =>
+      p.slot_id === slot.slot_id ? { ...p, exercise_id: "squat" } : p,
+    );
     const done = await submit(service, picks, {
       overrides: [
         {
-          code: "weekly_sets_out_of_tolerance",
-          scope: { muscle_group: "chest" },
-          user_wording: "Ich will bewusst mehr Brust trainieren.",
+          code: "protect_area_high_load",
+          scope: { session_id: session.session_key },
+          user_wording: "Ich will trotz Knie bewusst Kniebeugen machen.",
         },
       ],
     });
     expect(done.ok, JSON.stringify(done.error)).toBe(true);
     const plan = done.state!.plan!;
+    const stored = plan.overrides![0]!;
     // The user takes the exception back in the editor: the finding is open.
     const edited = await runtime.plans.execute("update_plan_draft", {
       request_id: rid(),
@@ -590,8 +606,8 @@ describe("an exception in the setup", () => {
       edits: [
         {
           type: "remove_plan_override",
-          code: "weekly_sets_out_of_tolerance",
-          scope: { muscle_group: "chest" },
+          code: "protect_area_high_load",
+          scope: stored.scope,
         },
       ],
     });
@@ -607,7 +623,7 @@ describe("an exception in the setup", () => {
     });
     expect(refused.error?.code).toBe("PLAN_PROPOSAL_INVALID");
     expect(refused.error!.details.join("\n")).toContain(
-      "weekly_sets_out_of_tolerance",
+      "protect_area_high_load",
     );
     expect(refused.error!.details[0]).toContain("Lösung:");
   });

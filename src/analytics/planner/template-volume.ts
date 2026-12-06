@@ -45,6 +45,7 @@ import {
   TOLERANCE_MIN,
   TOLERANCE_SHARE,
   WEEKLY_SETS_HARD_CAP_NO_WISH,
+  WEEKLY_SETS_CAP_FOCUS,
   WEEKLY_SET_RANGES,
   legFactorByRuns,
   roundHalfUp,
@@ -169,7 +170,12 @@ export function volumeEntryOf(
   return {
     target,
     allowed_min: Math.max(0, target - d),
-    allowed_max: Math.min(target + d, WEEKLY_SETS_HARD_CAP_NO_WISH),
+    // A focus target above 20 (05.12.2026) is the planner's own: never out
+    // of its own tolerance.
+    allowed_max: Math.max(
+      Math.min(target + d, WEEKLY_SETS_HARD_CAP_NO_WISH),
+      target,
+    ),
     range_min: rangeMin,
     range_max: rangeMax,
   };
@@ -374,6 +380,10 @@ export function focusGroupsOf(
       return [name];
     case "legs":
       return legSplit ? ["legs_front", "legs_back"] : ["legs"];
+    // 05.12.2026: the setup asks the front and the back of the legs apart.
+    case "legs_front":
+    case "legs_back":
+      return legSplit ? [name] : ["legs"];
     case "glutes": {
       const group = volumeGroupOf("glutes", legSplit);
       return group === null ? null : [group];
@@ -572,7 +582,12 @@ export function templateVolume(input: TemplateVolumeInput): TemplateVolume {
     weekly_sets,
     leg_sets_per_week: raw.legSets,
     // F55: runners get calves at the lower end; they are never cut (R-F21-05).
-    calf_sets_per_week: input.running ? CALF_SETS_PER_WEEK.min : null,
+    // A calves focus (05.12.2026) takes the upper end of the range.
+    calf_sets_per_week: names.includes("calves")
+      ? CALF_SETS_PER_WEEK.max
+      : input.running
+        ? CALF_SETS_PER_WEEK.min
+        : null,
     core_sets_per_week: raw.core,
     day_leg_caps: dayCaps,
     day_caps_sum: dayCapsSum,
@@ -634,6 +649,8 @@ export interface FitSlot {
   credits: Partial<Record<VolumeGroup, number>>;
   /** The representative has a leg muscle in `primary_muscles` (R-F27-01). */
   leg: boolean;
+  /** 05.12.2026: gives way first (the back plane the user did not choose). */
+  give_way?: boolean;
 }
 
 export interface FitInput {
@@ -771,12 +788,29 @@ export function fitWeekSets(input: FitInput): Record<string, number> {
     );
   const hasFocusCredit = (s: FitSlot) =>
     input.focus.some((f) => (s.credits[f] ?? 0) >= 1);
+  /**
+   * Count against the cap of a group that is no focus (Kevin, 05.12.2026):
+   * the half credits that slots of a focus (chest press, rows) give it do not
+   * count, so the shoulders keep their side and rear delt work next to a
+   * chest or back focus. The plan's T follows the real sum, so the check
+   * agrees (a target above the cap is the planner's own).
+   */
+  const capTotal = (g: VolumeGroup): number =>
+    input.focus.includes(g)
+      ? total(g)
+      : input.slots.reduce((sum, s) => {
+          const c = s.credits[g] ?? 0;
+          return c < 1 && hasFocusCredit(s)
+            ? sum
+            : sum + c * (sets[s.slot_id] ?? 0);
+        }, 0);
   const lowerOnce = (
     g: VolumeGroup,
     floorTotal: number,
     focusToo = false,
     minCredit = 1,
     legsToo = false,
+    compoundFirst = false,
   ): boolean => {
     const primary = input.slots
       .filter(
@@ -785,7 +819,16 @@ export function fitWeekSets(input: FitInput): Record<string, number> {
           (s.credits[g] ?? 0) >= minCredit &&
           (focusToo || !hasFocusCredit(s)),
       )
-      .sort((a, b) => -order(a, b));
+      .sort(
+        (a, b) =>
+          (b.give_way ? 1 : 0) - (a.give_way ? 1 : 0) ||
+          (compoundFirst
+            ? // Main and secondary first; among the rest the last place first,
+              // so the side delt place keeps more than the rear delt place.
+              ROLE_ORDER[a.role] - ROLE_ORDER[b.role] ||
+              input.slots.indexOf(b) - input.slots.indexOf(a)
+            : -order(a, b)),
+      );
     for (const s of primary) {
       const n = sets[s.slot_id] ?? 0;
       if (n <= fitFloor(s)) continue;
@@ -796,12 +839,33 @@ export function fitWeekSets(input: FitInput): Record<string, number> {
     return false;
   };
   /** Last resort of the 20-cap: an accessory that trains the group falls out. */
-  const dropAccessory = (g: VolumeGroup): boolean => {
+  const dropAccessory = (g: VolumeGroup, notFocus = false): boolean => {
     const s = input.slots
       .filter(
         (x) =>
           x.role === "accessory" &&
+          !(notFocus && hasFocusCredit(x)) &&
           (x.credits[g] ?? 0) > 0 &&
+          (sets[x.slot_id] ?? 0) > 0,
+      )
+      .sort((a, b) => -order(a, b))[0];
+    if (!s) return false;
+    sets[s.slot_id] = 0;
+    return true;
+  };
+  /**
+   * 05.12.2026 (Kevin): under the cap of a group that is no focus, its own
+   * compound place (shoulder press) goes first, never the isolation work
+   * (side and rear delts): chest and rows already train the front delts.
+   */
+  const dropOwnCompound = (g: VolumeGroup): boolean => {
+    const s = input.slots
+      .filter(
+        (x) =>
+          x.role === "secondary" &&
+          !x.leg &&
+          !hasFocusCredit(x) &&
+          (x.credits[g] ?? 0) >= 1 &&
           (sets[x.slot_id] ?? 0) > 0,
       )
       .sort((a, b) => -order(a, b))[0];
@@ -830,10 +894,31 @@ export function fitWeekSets(input: FitInput): Record<string, number> {
       }
   }
   for (const g of upper) {
-    // U-b-8: never above 20 weekly sets without a wish, focus included.
+    // U-b-8: never above 20 weekly sets without a wish. Kevin 05.12.2026:
+    // a chosen focus is that wish, so a focus group is not cut back here
+    // (the shoulders' half credits from every press and row would otherwise
+    // take sets from chest and back).
+    const cap = input.focus.includes(g)
+      ? WEEKLY_SETS_CAP_FOCUS
+      : WEEKLY_SETS_HARD_CAP_NO_WISH;
+    // A focus keeps its isolation work longest (lateral raise before the
+    // overhead press gives way).
+    const focusGroup = input.focus.includes(g);
+    // Kevin 06.12.2026: over the cap by the real sum, the overhead press goes first.
+    const fedByFocus = input.slots.some(
+      (s) =>
+        hasFocusCredit(s) && (s.credits[g] ?? 0) > 0 && (s.credits[g] ?? 0) < 1,
+    );
+    if (!focusGroup && fedByFocus) while (total(g) > cap && dropOwnCompound(g));
     while (
-      total(g) > WEEKLY_SETS_HARD_CAP_NO_WISH &&
-      (lowerOnce(g, 0, true) ||
+      capTotal(g) > cap &&
+      (lowerOnce(g, 0, true, 1, false, focusGroup) ||
+        // 05.12.2026: a group that is no focus gives up its own isolation
+        // place before the half credits of the focus slots (rows, presses)
+        // are cut: chest plus back would otherwise be cut to the floor by
+        // the shoulders' cap.
+        (!focusGroup && dropOwnCompound(g)) ||
+        (!focusGroup && dropAccessory(g, true)) ||
         lowerOnce(g, 0, true, SECONDARY_SET_WEIGHT) ||
         // A hinge credits back as a primary muscle (lower_back): it gives way too.
         lowerOnce(g, 0, true, SECONDARY_SET_WEIGHT, true) ||

@@ -63,13 +63,14 @@ import {
   type RequiredProfileField,
   type TempProtectArea,
   type TrainingSessionInputLike,
+  FOCUS_AREA_LABEL,
 } from "./onboarding-contract.js";
 import {
   CATALOG_4_NEW_IDS,
   exercisesFor,
   starterExercise,
 } from "./exercise-starter-catalog.js";
-import { MOBILITY_CATALOG } from "./mobility-catalog.js";
+import { MOBILITY_CATALOG, MOBILITY_INTENSE_IDS } from "./mobility-catalog.js";
 import {
   runsPerWeekOf,
   weekSessionSplit,
@@ -813,6 +814,7 @@ export function buildBrief(
           default_s: exercise.default_s,
           min_s: exercise.min_s,
           max_s: exercise.max_s,
+          ...(MOBILITY_INTENSE_IDS.has(exercise.id) ? { intense: true } : {}),
         })),
       }
     : {};
@@ -981,6 +983,10 @@ export function buildBrief(
   if (training.focus_muscle_groups?.length)
     constraints.push(
       `Schwerpunkt auf ${training.focus_muscle_groups.map((group) => MUSCLE_GROUP_LABEL[group]).join(", ")}: diese Muskelgruppen etwas häufiger oder mit mehr Sätzen trainieren, ohne die übrigen zu vernachlässigen.`,
+    );
+  if (training.focus_areas?.length)
+    constraints.push(
+      `Der Nutzer will besonders ${training.focus_areas.map((a) => FOCUS_AREA_LABEL[a]).join(" und ")} ausbauen: Arnold gibt diesen Bereichen mehr Sätze; bei der Übungswahl dort bewährte, gut steigerbare Übungen nehmen und die Erklärung darauf eingehen.`,
     );
   if (preferred.length)
     constraints.push(
@@ -1273,7 +1279,11 @@ function mobilityConstraints(
   ];
   if (mobility.morning)
     rules.push(
-      "Die Morgenroutine darf alle Übungen aus mobility_catalog enthalten, auch Bodenübungen. Nicht nach einer Matte fragen.",
+      "Die Morgenroutine bleibt sanft: lockernde und dehnende Übungen ohne intense, auch Bodenübungen. Nicht nach einer Matte fragen.",
+    );
+  if (mobility.sessions)
+    rules.push(
+      "Mobility-Einheiten sind gezielte, fordernde Arbeit und keine zweite Morgenroutine: überwiegend Übungen mit intense (aktive Endbereichsarbeit, Anspannen in der Dehnung, tiefe Positionen), je Bereich zwei bis drei Übungen, lieber weniger Übungen länger als viele kurze. Keine Übung der Morgenroutine wiederholen.",
     );
   if (mobility.sessions)
     rules.push(

@@ -120,7 +120,8 @@ function holds(
     { first: first.entry!, second: second.entry!, gap },
     ctx,
   ).every(
-    (row) => !isForbiddenForPlanner(row) && row.rule_class !== "overridable",
+    (row) =>
+      !isForbiddenForPlanner(row) && (row.rule_class ?? "hint") === "hint",
   );
 }
 

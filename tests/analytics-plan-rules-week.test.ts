@@ -11,7 +11,6 @@ import {
   deriveRuleInput,
   evaluatePlanWith,
 } from "../src/analytics/plan-rules/evaluate";
-import { drawbackOf } from "../src/analytics/plan-rules/overrides";
 import {
   WEEK_RULES,
   effectiveCardio,
@@ -996,14 +995,16 @@ describe("hard runs and hard units (U-a-13, G-5, G-13, F83, AB-60)", () => {
     expect(tested).toBeGreaterThan(0);
   });
 
-  test("a fresh strength profile with reentry_strength passes its own plan; raised leg sets on the lowered day count as stored (W3-01c)", () => {
-    const profile = p0({ strength_last_training: "gt12m", days_per_week: 6 });
+  test("a profile with a measured strength pause (reentry_strength) passes its own plan; raised leg sets on the lowered day count as stored (W3-01c)", () => {
+    // Only a measured pause sets the re-entry stage (05.12.2026): 20 days.
+    const profile = p0({ days_per_week: 6 });
     const sc = scaffoldOf(profile);
     const first: PlannerState = {
       ...standardStateFor(sc.template, MON),
       plan_start_date: MON,
       today_local: MON,
       run_block_start_date: null,
+      strength_gap_days: 20,
     };
     const w = weekOf(sc, first);
     expect(w.modifiers).toContain("reentry_strength");
@@ -1225,50 +1226,43 @@ describe("feasibility (R-F5-08, G-11)", () => {
 
 /* ------------------------------------------------------------ evaluate */
 
-const overrideOf = (
-  code: PlanRuleCode,
-  scope: Override["scope"] = {},
-): Override => ({
-  code,
-  scope,
-  user_wording: "Ich will es genau so haben.",
-  drawback_de: drawbackOf(code, scope),
-  created_at: "2026-12-01T10:00:00.000Z",
-  plan_version: "pv-1",
-});
-
 describe("findings through evaluatePlan", () => {
-  test("an override (scope {}) covers an overridable week finding", () => {
+  test("a hard week finding takes no override: it stays open whatever is stored", () => {
     const p = copy(planOf(WS));
     // An extra easy run on a day that already trains: only the run count changes.
     p.runs.push(easyRun("rx", (p.sessions[0] as Session).weekday));
     const open = evaluatePlanWith(WEEK_RULES, p, WS, WS.profile, [], ctx());
     expect(
+      open.findings.find((f) => f.code === "run_sessions_mismatch")?.class,
+    ).toBe("hard");
+    expect(
       open.findings.find((f) => f.code === "run_sessions_mismatch")?.status,
     ).toBe("open");
     expect(open.passes).toBe(false);
-    const covered = evaluatePlanWith(
+    const stored = evaluatePlanWith(
       WEEK_RULES,
       p,
       WS,
       WS.profile,
       [
         {
-          ...overrideOf("run_sessions_mismatch"),
-          // A-11, B-14: the number of runs the user accepts.
+          code: "run_sessions_mismatch",
+          scope: {},
+          user_wording: "Ich will es genau so haben.",
+          drawback_de: "x",
+          created_at: "2026-12-01T10:00:00.000Z",
+          plan_version: "pv-1",
           value: p.runs.length,
         },
       ],
       ctx(),
     );
     expect(
-      covered.findings.find((f) => f.code === "run_sessions_mismatch")?.status,
-    ).toBe("overridden_pending");
-    expect(
-      covered.findings.filter((f) => f.class !== "hint" && f.status === "open"),
-    ).toEqual([]);
-    expect(covered.passes).toBe(true);
-    expectFindingTextsOk(covered.findings);
+      stored.findings.find((f) => f.code === "run_sessions_mismatch")?.status,
+    ).toBe("open");
+    expect(stored.passes).toBe(false);
+    expect(stored.unused_overrides).toEqual([0]);
+    expectFindingTextsOk(stored.findings);
   });
 
   test("hard findings carry the register texts and a fix hint", () => {

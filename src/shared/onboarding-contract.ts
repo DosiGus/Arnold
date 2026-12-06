@@ -515,6 +515,76 @@ const EquipmentSchema = z.enum(EQUIPMENT);
 const MuscleGroupSchema = z.enum(MUSCLE_GROUPS);
 
 /**
+ * The strength focus of the setup (Kevin, 05.12.2026): a direction that only
+ * filters the next question, then at most two muscle areas the plan gives
+ * more sets. Finer than the catalog's muscle groups: front and back of the
+ * legs, glutes and calves are areas of their own.
+ */
+export const FOCUS_REGIONS = ["balanced", "upper", "lower"] as const;
+export const FocusRegionSchema = z.enum(FOCUS_REGIONS);
+export type FocusRegion = z.infer<typeof FocusRegionSchema>;
+export const FOCUS_AREAS = [
+  "chest",
+  "back",
+  "back_width",
+  "back_thickness",
+  "shoulders",
+  "shoulders_side",
+  "shoulders_rear",
+  "arms",
+  "biceps",
+  "triceps",
+  "core",
+  "legs_front",
+  "legs_back",
+  "glutes",
+  "calves",
+] as const;
+export const FocusAreaSchema = z.enum(FOCUS_AREAS);
+export type FocusArea = z.infer<typeof FocusAreaSchema>;
+export const FOCUS_AREAS_MAX = 2;
+export const FOCUS_AREA_LABEL: Record<FocusArea, string> = {
+  chest: "Brust",
+  back: "Rücken",
+  back_width: "Rücken Breite",
+  back_thickness: "Rücken Dicke",
+  shoulders: "Schultern",
+  shoulders_side: "Schulter seitlich",
+  shoulders_rear: "Schulter hinten",
+  arms: "Arme",
+  biceps: "Bizeps",
+  triceps: "Trizeps",
+  core: "Bauch",
+  legs_front: "Beine vorn",
+  legs_back: "Beine hinten",
+  glutes: "Po",
+  calves: "Waden",
+};
+/** Offered areas: back, shoulders and arms by their parts (Kevin, 05.12.2026). */
+const UPPER_FOCUS_AREAS: readonly FocusArea[] = [
+  "chest",
+  "back_width",
+  "back_thickness",
+  "shoulders_side",
+  "shoulders_rear",
+  "biceps",
+  "triceps",
+  "core",
+];
+const LOWER_FOCUS_AREAS: readonly FocusArea[] = [
+  "legs_front",
+  "legs_back",
+  "glutes",
+  "calves",
+];
+/** The areas a direction offers; balanced offers all. */
+export const FOCUS_AREAS_OF: Record<FocusRegion, readonly FocusArea[]> = {
+  balanced: [...UPPER_FOCUS_AREAS, ...LOWER_FOCUS_AREAS],
+  upper: UPPER_FOCUS_AREAS,
+  lower: LOWER_FOCUS_AREAS,
+};
+
+/**
  * A temporarily protected area (W6-08, F100): only the area and the local day
  * it was set, never free text. It lapses after 14 calendar days.
  */
@@ -665,7 +735,7 @@ export const MOBILITY_FOCUS = [
 ] as const;
 export const MobilityFocusSchema = z.enum(MOBILITY_FOCUS);
 export type MobilityFocus = z.infer<typeof MobilityFocusSchema>;
-const FOCUS_AREAS: Record<MobilityFocus, readonly MobilityArea[]> = {
+const MOBILITY_FOCUS_AREAS: Record<MobilityFocus, readonly MobilityArea[]> = {
   neck: ["neck", "shoulders"],
   lower_back: ["lower_back"],
   hips: ["hips"],
@@ -675,7 +745,9 @@ const FOCUS_AREAS: Record<MobilityFocus, readonly MobilityArea[]> = {
 };
 export const stiffAreasOf = (
   focus: readonly MobilityFocus[],
-): MobilityArea[] => [...new Set(focus.flatMap((f) => FOCUS_AREAS[f]))];
+): MobilityArea[] => [
+  ...new Set(focus.flatMap((f) => MOBILITY_FOCUS_AREAS[f])),
+];
 
 /** "An eigenen Tagen" or "An Trainingstagen mit einplanen" (Kevin, 26.11.2026). */
 export const CARD_MOBILITY_PLACEMENTS = ["own_days", "after_strength"] as const;
@@ -789,6 +861,8 @@ export const OnboardingRunSchema = z.strictObject({
   background: RunBackgroundSchema.optional(),
   /** What the user wants from running (card, several allowed). */
   aims: z.array(RunAimSchema).max(RUN_AIMS.length).optional(),
+  /** The weekdays the user picked for running (05.12.2026); the planner puts the runs there. */
+  weekdays: z.array(WeekdaySchema).max(7).optional(),
 });
 export type OnboardingRun = z.infer<typeof OnboardingRunSchema>;
 
@@ -817,6 +891,9 @@ export const TrainingSchema = z.strictObject({
   equipment: z.array(EquipmentSchema).max(EQUIPMENT.length).optional(),
   split: SplitSchema.optional(),
   focus_muscle_groups: z.array(MuscleGroupSchema).max(3).optional(),
+  /** Strength focus (05.12.2026): direction, then at most two areas. */
+  focus_region: FocusRegionSchema.optional(),
+  focus_areas: z.array(FocusAreaSchema).max(FOCUS_AREAS_MAX).optional(),
   preferred_exercise_ids: z.array(StarterExerciseIdSchema).max(40).optional(),
   avoided_exercise_ids: z.array(StarterExerciseIdSchema).max(40).optional(),
   /** Weights the user knows; the start weights of the plan follow them. */
@@ -1074,6 +1151,9 @@ export const TrainingPatchSchema = z
     equipment: z.array(EquipmentSchema).max(EQUIPMENT.length).optional(),
     split: SplitSchema.optional(),
     focus_muscle_groups: z.array(MuscleGroupSchema).max(3).optional(),
+    /** Strength focus (05.12.2026): direction, then at most two areas. */
+    focus_region: FocusRegionSchema.optional(),
+    focus_areas: z.array(FocusAreaSchema).max(FOCUS_AREAS_MAX).optional(),
     preferred_exercise_ids: z.array(StarterExerciseIdSchema).max(40).optional(),
     avoided_exercise_ids: z.array(StarterExerciseIdSchema).max(40).optional(),
     known_loads: KnownLoadsSchema.nullable().optional(),
@@ -1461,6 +1541,8 @@ export const OnboardingBriefSchema = z.strictObject({
         default_s: positiveInt,
         min_s: positiveInt,
         max_s: positiveInt,
+        /** Active end-range work: for mobility sessions, not the morning routine. */
+        intense: z.boolean().optional(),
       }),
     )
     .optional(),
@@ -1584,6 +1666,8 @@ export const PlanInsightsSchema = z.strictObject({
     )
     .length(7),
   morning_weekdays: z.array(IsoWeekdaySchema),
+  /** Planner v2: the plan in two sentences, from Arnold's own figures. */
+  why_de: z.array(z.string().min(1).max(300)).max(2).optional(),
 });
 export type PlanInsights = z.infer<typeof PlanInsightsSchema>;
 

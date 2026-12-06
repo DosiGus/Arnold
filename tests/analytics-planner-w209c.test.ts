@@ -106,6 +106,11 @@ describe("OR-53 Nr. 1: the slots of a main group add up to T", () => {
   });
 });
 
+/** As the check: a focus target above 20 (05.12.2026) is its own upper bound. */
+const withinTolerance = (sets: number, T: number): boolean =>
+  withinSetTolerance(sets, T) ||
+  (T > 20 && sets <= T && sets >= T - Math.max(2, Math.floor(0.15 * T + 0.5)));
+
 describe("OR-54 Nr. 1: week T follows the units and slots that remain", () => {
   const states: Array<[string, Partial<PlannerState>]> = [
     ["wk1", { plan_start_date: MON, leg_block_week: 1 }],
@@ -131,7 +136,7 @@ describe("OR-54 Nr. 1: week T follows the units and slots that remain", () => {
           if (T === undefined) continue;
           const S = groupSetsOfWeek(t, w, g);
           expect(
-            withinSetTolerance(S, T),
+            withinTolerance(S, T),
             `#${i} ${name} ${g} T=${T} S=${S}`,
           ).toBe(true);
           expect(T, `#${i} ${name} ${g}`).toBe(roundHalfUp(S));
@@ -164,7 +169,12 @@ describe("OR-54 Nr. 1: week T follows the units and slots that remain", () => {
     expect(groupSetsOfWeek(t, w, "shoulders")).toBeLessThan(
       groupSetsOfWeek(t, std, "shoulders"),
     );
-    expect(w.weekly_sets_target.shoulders).toBe(e.range_min);
+    // Whole slot sets: T lands on the lower bound, or one set above it when
+    // the slots cannot be cut to the exact value (13 over a lower bound of 12).
+    expect(w.weekly_sets_target.shoulders!).toBeGreaterThanOrEqual(e.range_min);
+    expect(w.weekly_sets_target.shoulders!).toBeLessThanOrEqual(
+      e.range_min + 1,
+    );
   });
 });
 
@@ -258,11 +268,12 @@ describe("OR-54 Nr. 2: sharp tests of the W2-09b rules", () => {
 
   // W2-09b had only "< 570" (the double count); W2-09c pins the value.
   // OR-108 (TB-1): the combined run no longer takes minutes from the strength
-  // block, so the strength load is higher than the former 400 AU.
-  test("B-14: the planned load of B11 (combine) is pinned at 511 AU", () => {
+  // block, so the strength load is higher than the former 400 AU. 512 since the
+  // upper day has a second chest press (05.12.2026).
+  test("B-14: the planned load of B11 (combine) is pinned at 512 AU", () => {
     const p = byId("B11");
     const t = tplOf(p);
-    expect(planWeek(t, stateOf(t), p).planned_load_au).toBe(511);
+    expect(planWeek(t, stateOf(t), p).planned_load_au).toBe(512);
   });
 });
 

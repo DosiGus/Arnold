@@ -271,6 +271,8 @@ export const TEMPLATE_SLOTS: Readonly<
       extra: SHOULDER_ARMS,
     },
   ],
+  // Kevin 05.12.2026: a second chest press at another angle, so two upper
+  // days reach the weekly range (one press alone capped chest at 8).
   upper: [
     {
       patterns: ["push_horizontal"],
@@ -283,11 +285,18 @@ export const TEMPLATE_SLOTS: Readonly<
       role: "secondary",
       sets: [3, 4],
     },
-    { patterns: ["push_vertical"], role: "secondary", sets: [3, 3] },
+    { patterns: ["push_vertical"], role: "secondary", sets: [3, 4] },
     {
       patterns: ["pull_vertical", "pull_horizontal"],
       role: "secondary",
-      sets: [3, 3],
+      sets: [3, 4],
+    },
+    // Fifth place, so slots 2 and 4 keep their plane swap (specsOf).
+    {
+      patterns: ["push_horizontal"],
+      role: "secondary",
+      sets: [3, 4],
+      other_angle_than_first: true,
     },
     {
       patterns: ["isolation_upper"],
@@ -620,6 +629,25 @@ interface Built {
   spec: SlotSpec;
 }
 
+/**
+ * Delt heads of a shoulder focus (Kevin, 05.12.2026): the parts chosen in the
+ * setup (side, rear), both when only "shoulders" was named. The shoulder
+ * place of an upper day takes the first, the free isolation place the other.
+ */
+function deltHeadsOf(
+  profile: Partial<Pick<PlannerProfile, "focus_detail">>,
+  place: "shoulder" | "extra",
+): DeltHead[] {
+  const detail = profile.focus_detail ?? [];
+  const side = detail.includes("shoulders_side");
+  const rear = detail.includes("shoulders_rear");
+  // One head chosen: the shoulder place takes it, the free isolation place
+  // the other head, so a session never holds two lateral raises (Kevin).
+  if (side && !rear) return place === "shoulder" ? ["side"] : ["rear"];
+  if (rear && !side) return place === "shoulder" ? ["rear"] : ["side"];
+  return place === "shoulder" ? ["side"] : ["rear"];
+}
+
 /** Specs of a template for this session, with plane swap and the 48-h rule. */
 export function specsOf(
   template: SessionTemplateKey,
@@ -628,6 +656,7 @@ export function specsOf(
     leg_day_within_48h?: boolean;
     leg_load?: LegLoadLevel;
     wave_day?: "A" | "B" | null;
+    profile?: Pick<PlannerProfile, "focus_muscle_groups" | "focus_detail">;
   } = {},
 ): SlotSpec[] {
   // E3 3.1 "/": one of both, alternating between sessions of the same kind
@@ -641,6 +670,144 @@ export function specsOf(
         ? [s.patterns[1]!, s.patterns[0]!]
         : [...s.patterns],
   }));
+  // 05.12.2026: a shoulder focus gives the shoulder isolation place of an
+  // upper day to the side delts (lateral raise), with up to four sets.
+  if (
+    (options.profile?.focus_muscle_groups ?? []).includes("shoulders") &&
+    template === "upper"
+  )
+    for (const [i, spec] of specs.entries())
+      if (
+        spec.role === "accessory" &&
+        (spec.extra?.isolation_groups ?? []).join() === "shoulder"
+      )
+        specs[i] = {
+          ...spec,
+          delt_heads: deltHeadsOf(options.profile ?? {}, "shoulder"),
+          sets: [3, 4],
+        };
+  // Kevin 06.12.2026: without a shoulder focus the shoulder isolation place
+  // of the two upper days alternates: rear delts on day A (a single upper day keeps them), side delts on day B.
+  if (
+    !(options.profile?.focus_muscle_groups ?? []).includes("shoulders") &&
+    template === "upper"
+  )
+    for (const [i, spec] of specs.entries())
+      if (
+        spec.role === "accessory" &&
+        (spec.extra?.isolation_groups ?? []).join() === "shoulder"
+      )
+        specs[i] = {
+          ...spec,
+          delt_heads: [options.swap_pull_planes ? "side" : "rear"],
+        };
+  const focusNames = options.profile?.focus_muscle_groups ?? [];
+  const isoFocus = ["chest", "back", "shoulders"].some((g) =>
+    focusNames.includes(g),
+  );
+  // 05.12.2026: a back focus by its parts. Width (pull-ups, pulldowns) gives
+  // the vertical pulls of the upper day four sets and the rows three,
+  // thickness (rows) the other way round; both chosen = no difference.
+  if (template === "upper") {
+    const detail = options.profile?.focus_detail ?? [];
+    // A biceps or triceps focus gives the free arms place of the upper day
+    // that arm (both chosen: one on each upper day), with up to four sets.
+    const biceps = detail.includes("biceps");
+    const triceps = detail.includes("triceps");
+    if (biceps || triceps) {
+      const muscle =
+        biceps && triceps
+          ? options.swap_pull_planes
+            ? "triceps"
+            : "biceps"
+          : biceps
+            ? "biceps"
+            : "triceps";
+      const armsSpec = (extra: SlotFilterExtra | undefined): SlotSpec => ({
+        patterns: ["isolation_upper"],
+        role: "accessory",
+        sets: [3, 4],
+        extra: { ...extra, primary_muscles_any: [muscle] },
+      });
+      const armIdx = specs.findIndex(isArmsSlot);
+      // The free arms place belongs to the isolation of another focus
+      // (fly, rear delt): then the arm gets a place of its own.
+      if (armIdx >= 0 && !isoFocus)
+        specs[armIdx] = armsSpec(specs[armIdx]!.extra);
+      else specs.push(armsSpec(ARMS));
+    }
+  }
+  // 05.12.2026: a core focus gives every strength day a core place with up to
+  // four sets: it replaces the arm isolation place of an upper or full-body
+  // day, and comes after the last place of a leg day. The second upper day
+  // trains the other core types (flexion, lateral), so the core is varied.
+  if ((options.profile?.focus_muscle_groups ?? []).includes("core")) {
+    const types: CoreType[] = options.swap_pull_planes
+      ? ["flexion", "lateral", "anti_rotation"]
+      : ["anti_extension", "anti_rotation", "flexion"];
+    const coreSpec: SlotSpec = {
+      patterns: ["core"],
+      role: "accessory",
+      sets: [2, 3],
+      core_types: types,
+    };
+    const armIdx = specs.findIndex(isArmsSlot);
+    const armsDetail = (options.profile?.focus_detail ?? []).some(
+      (d) => d === "biceps" || d === "triceps",
+    );
+    const hasCore = specs.some((sp) => sp.patterns[0] === "core");
+    // The arms place goes to the core only when no other focus wants it.
+    if (armIdx >= 0 && !isoFocus && !armsDetail) specs[armIdx] = coreSpec;
+    else if (hasCore)
+      specs[specs.findIndex((sp) => sp.patterns[0] === "core")] = coreSpec;
+    else specs.push(coreSpec);
+  }
+  // 05.12.2026: the leg place of the light full-body day follows the chosen
+  // leg focus (front chain, calves, back chain); without it the place
+  // would fall to the hip extension and the front legs would get nothing.
+  if (template === "fb_light") {
+    const legFocus = options.profile?.focus_muscle_groups ?? [];
+    const legPatterns: Pattern[] | null = legFocus.includes("calves")
+      ? ["calves"]
+      : legFocus.includes("legs_front")
+        ? ["squat", "knee_extension"]
+        : legFocus.some((g) => g === "legs_back" || g === "glutes")
+          ? ["hip_extension", "knee_flexion"]
+          : null;
+    if (legPatterns)
+      for (const [i, spec] of specs.entries())
+        if (spec.leg_low_medium && spec.patterns.length > 2)
+          specs[i] = { ...spec, patterns: legPatterns };
+    // Rows or pulls first, as the back focus chose (width = vertical).
+    const detail = options.profile?.focus_detail ?? [];
+    const width = detail.includes("back_width");
+    if (width !== detail.includes("back_thickness"))
+      for (const [i, spec] of specs.entries())
+        if (
+          spec.patterns.length === 2 &&
+          spec.patterns.includes("pull_vertical") &&
+          spec.patterns.includes("pull_horizontal")
+        )
+          specs[i] = {
+            ...spec,
+            patterns: width
+              ? ["pull_vertical", "pull_horizontal"]
+              : ["pull_horizontal", "pull_vertical"],
+          };
+  }
+  // 05.12.2026: a focus on the back of the legs or the glutes leads the
+  // "squat or hip extension" place of a heavy leg day with the hip extension.
+  const backFocus = (options.profile?.focus_muscle_groups ?? []).some(
+    (g) => g === "legs_back" || g === "glutes",
+  );
+  if (backFocus && (template === "lower_heavy" || template === "legs_heavy"))
+    for (const [i, spec] of specs.entries())
+      if (
+        spec.patterns.length === 2 &&
+        spec.patterns.includes("hip_extension") &&
+        spec.patterns.includes("squat")
+      )
+        specs[i] = { ...spec, patterns: ["hip_extension", "squat"] };
   if (template === "upper") {
     // E3 3.1: slot 4 is the other plane of slot 2; day 2 swaps the planes.
     const first: Pattern = options.swap_pull_planes
@@ -650,6 +817,18 @@ export function specsOf(
       first === "pull_horizontal" ? "pull_vertical" : "pull_horizontal";
     specs[1] = { ...(specs[1] as SlotSpec), patterns: [first, second] };
     specs[3] = { ...(specs[3] as SlotSpec), patterns: [second, first] };
+    // 05.12.2026: a back focus by its parts, after the planes are swapped
+    // (the first pattern of a place decides). Width (pull-ups, pulldowns)
+    // gives the vertical pulls four sets and the rows three, thickness the
+    // other way round; both chosen = no difference.
+    const backDetail = options.profile?.focus_detail ?? [];
+    const width = backDetail.includes("back_width");
+    if (width !== backDetail.includes("back_thickness"))
+      for (const i of [1, 3]) {
+        const spec = specs[i]!;
+        const vertical = spec.patterns[0] === "pull_vertical";
+        specs[i] = { ...spec, sets: vertical === width ? [4, 4] : [3, 3] };
+      }
   }
   // A-06 (W2-09a): a hinge makes a pull day a leg day (F27); on a K-0 day
   // (the pull family is always K-0) slot 3 stays a row, so no hard run next
@@ -920,7 +1099,9 @@ function timeInput(
  * compound slot per upper day), then back, then shoulders.
  */
 function focusIsolationOf(profile: PlannerProfile): SlotFilterExtra | null {
-  const order = ["chest", "back", "shoulders"];
+  // 05.12.2026: shoulders first. Chest and back get plenty from their
+  // compound lifts; the shoulders need isolation (see focusDeltOf).
+  const order = ["shoulders", "chest", "back"];
   for (const g of order.filter((x) =>
     profile.focus_muscle_groups.includes(x),
   )) {
@@ -990,6 +1171,11 @@ export function sessionSlots(input: SessionSlotsInput): SessionSlotsResult {
         ...plainSpec,
         patterns: ["isolation_upper"],
         extra: focusIso,
+        // A shoulder focus takes the rear delts here (reverse fly, face
+        // pull); the shoulder slot takes the side delts (lateral raise).
+        ...(profile.focus_muscle_groups.includes("shoulders")
+          ? { delt_heads: deltHeadsOf(profile, "extra") }
+          : {}),
       };
       const focusSlot = slotOf(
         input,

@@ -10,6 +10,7 @@
  */
 import {
   MOBILITY_CATALOG,
+  MOBILITY_INTENSE_IDS,
   MOBILITY_CATALOG_VERSION,
   mobilityExercise,
 } from "../../shared/mobility-catalog.js";
@@ -188,6 +189,7 @@ export function mobilityCatalogRows() {
     default_s: e.default_s,
     min_s: e.min_s,
     max_s: e.max_s,
+    intense: MOBILITY_INTENSE_IDS.has(e.id),
   }));
 }
 
@@ -195,7 +197,7 @@ export function mobilityCatalogRows() {
 export function mobilityCatalogText(): string {
   const lines = mobilityCatalogRows().map(
     (e) =>
-      `${e.id} | ${e.name_de} | ${e.areas.join(",")} | ${e.mode}${e.per_side ? " je Seite" : ""} | ${e.position} | ${e.default_s} s (${e.min_s}-${e.max_s})`,
+      `${e.id} | ${e.name_de} | ${e.areas.join(",")} | ${e.mode}${e.per_side ? " je Seite" : ""} | ${e.position} | ${e.default_s} s (${e.min_s}-${e.max_s})${e.intense ? " | intensiv" : ""}`,
   );
   return `Mobility-Katalog (Version ${MOBILITY_CATALOG_VERSION}; id | Name | Bereiche | Modus | Ort | Sekunden):\n${lines.join("\n")}`;
 }

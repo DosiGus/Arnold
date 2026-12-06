@@ -8,12 +8,10 @@
  * Planned cases take budgets and skeleton values from the planner itself.
  */
 import { describe, expect, test } from "vitest";
-import { specOf } from "../src/analytics/plan-rules/codes";
 import {
   deriveRuleInput,
   evaluatePlanWith,
 } from "../src/analytics/plan-rules/evaluate";
-import { drawbackOf } from "../src/analytics/plan-rules/overrides";
 import { RUN_RULES } from "../src/analytics/plan-rules/rules-run";
 import { TIME_RULES } from "../src/analytics/plan-rules/rules-time";
 import { VOLUME_RULES } from "../src/analytics/plan-rules/rules-volume";
@@ -544,7 +542,7 @@ describe("time_budget_long and time_budget_exceeded (R-F63-03/-04, R-F80-09, E5 
     expect([base(72), base(73)]).toEqual([[], ["time_budget_long"]]);
   });
 
-  test("an override with the full scope (session_id) covers the block in a draft", () => {
+  test("time_budget_exceeded is a hard block: it names the session and takes no override", () => {
     const profile = withRun(
       {},
       { long_run_minutes_max: 75, long_run_minutes_firm: false },
@@ -559,21 +557,18 @@ describe("time_budget_long and time_budget_exceeded (R-F63-03/-04, R-F80-09, E5 
     const open = evaluatePlanWith(rules, p, scaffold, profile, [], ctx());
     const f = open.findings.find((x) => x.code === "time_budget_exceeded");
     expect(f?.scope).toEqual({ session_id: "long-x" });
-    expect(Object.keys(f!.scope)).toEqual(
-      specOf("time_budget_exceeded").overridable_scope,
-    );
+    expect(f?.class).toBe("hard");
     expect(open.passes).toBe(false);
     const override: Override = {
       code: "time_budget_exceeded",
       scope: { session_id: "long-x" },
-      // A-7, B-14: the minutes the user accepts.
       value: 102,
       user_wording: "Mein langer Lauf darf länger dauern.",
-      drawback_de: drawbackOf("time_budget_exceeded", { session_id: "long-x" }),
+      drawback_de: "x",
       created_at: "2026-12-01T10:00:00.000Z",
       plan_version: "pv-1",
     };
-    const covered = evaluatePlanWith(
+    const stored = evaluatePlanWith(
       rules,
       p,
       scaffold,
@@ -582,10 +577,11 @@ describe("time_budget_long and time_budget_exceeded (R-F63-03/-04, R-F80-09, E5 
       ctx(),
     );
     expect(
-      covered.findings.find((x) => x.code === "time_budget_exceeded")?.status,
-    ).toBe("overridden_pending");
-    expect(covered.passes).toBe(true);
-    seen.push(...open.findings, ...covered.findings);
+      stored.findings.find((x) => x.code === "time_budget_exceeded")?.status,
+    ).toBe("open");
+    expect(stored.passes).toBe(false);
+    expect(stored.unused_overrides).toEqual([0]);
+    seen.push(...open.findings, ...stored.findings);
   });
 });
 

@@ -69,6 +69,9 @@ export type FindingRow = {
   tone: "danger" | "warning" | "info";
   message: string;
   hint: string | null;
+  /** Parts of the message, for merging equal sentences. */
+  subject?: string;
+  text?: string;
 };
 
 export type WishRow = {
@@ -150,6 +153,78 @@ const FINDING_LABEL = {
   hint: { label: "Hinweis", tone: "info" },
 } as const;
 
+const GROUP_DE: Record<string, string> = {
+  chest: "Brust",
+  back: "Rücken",
+  shoulders: "Schultern",
+  arms: "Arme",
+  legs: "Beine",
+  legs_front: "Beine vorn",
+  legs_back: "Beine hinten",
+  glutes: "Gesäß",
+  core: "Bauch",
+  calves: "Waden",
+};
+const WEEKDAY_DE = [
+  "Montag",
+  "Dienstag",
+  "Mittwoch",
+  "Donnerstag",
+  "Freitag",
+  "Samstag",
+  "Sonntag",
+];
+
+/** "Rücken: " or "Freitag: ", so a standard sentence says what it is about. */
+function findingSubject(f: Finding): string {
+  const group = f.scope?.muscle_group;
+  const day = f.scope?.weekday;
+  const parts = [
+    typeof group === "string" ? GROUP_DE[group] : undefined,
+    typeof day === "number" ? WEEKDAY_DE[day - 1] : undefined,
+  ].filter((x): x is string => !!x);
+  return parts.length > 0 ? `${parts.join(", ")}: ` : "";
+}
+
+/** Numbers that make a standard sentence concrete. */
+function findingDetail(f: Finding): string {
+  const v = f.data?.value;
+  if (f.code === "hard_share_high" && typeof v === "number")
+    return ` Etwa ${Math.round(v * 100)} Prozent der Laufzeit sind hart, üblich sind höchstens 15 Prozent.`;
+  return "";
+}
+
+const PLURAL: [RegExp, string][] = [
+  [/Diese Muskelgruppe /g, "Diese Muskelgruppen "],
+  [/ liegt /g, " liegen "],
+  [/ ist /g, " sind "],
+];
+
+/**
+ * The same sentence twice is said once; the same sentence about several
+ * muscle groups or days becomes one line ("Beine hinten und Beine vorn: …").
+ */
+export function compressFindings(rows: FindingRow[]): FindingRow[] {
+  const groups = new Map<string, FindingRow[]>();
+  for (const r of rows) {
+    const k = `${r.text ?? r.message}|${r.hint ?? ""}`;
+    groups.set(k, [...(groups.get(k) ?? []), r]);
+  }
+  return [...groups.values()].map((g) => {
+    const first = g[0]!;
+    const subjects = [...new Set(g.map((r) => r.subject).filter(Boolean))];
+    if (subjects.length <= 1 && g.length === 1) return first;
+    let text = first.text ?? first.message;
+    if (subjects.length > 1)
+      for (const [re, to] of PLURAL) text = text.replace(re, to);
+    const list =
+      subjects.length > 1
+        ? `${subjects.slice(0, -1).join(", ")} und ${subjects.at(-1)}`
+        : (subjects[0] ?? "");
+    return { ...first, message: list ? `${list}: ${text}` : text };
+  });
+}
+
 /**
  * Findings the user still has to look at, and the exceptions on record
  * (I-11): "Auf deinen Wunsch" appears only for a stored exception; a finding
@@ -180,8 +255,10 @@ export function findingsAndWishes(
       key: `${key}#${i}`,
       label: cls.label,
       tone: cls.tone,
-      message: f.message_de,
+      message: `${findingSubject(f)}${f.message_de}${findingDetail(f)}`,
       hint: f.fix_hint_de,
+      subject: findingSubject(f).replace(/: $/, ""),
+      text: `${f.message_de}${findingDetail(f)}`,
     });
   });
   const wishes = overrides.map((o, i) => {
@@ -193,7 +270,7 @@ export function findingsAndWishes(
       rule: ruleOf.get(key) ?? null,
     };
   });
-  return { findings: rows, wishes };
+  return { findings: compressFindings(rows), wishes };
 }
 
 /** The seven days with leg load, minutes and kinds (own cardio included). */

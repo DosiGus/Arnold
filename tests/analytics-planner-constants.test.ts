@@ -261,27 +261,27 @@ const STRUCTURES: Array<[string, unknown]> = [
       muscle_gain: {
         beginner: { min: 6, max: 10, start: 8 },
         intermediate: { min: 10, max: 16, start: 12 },
-        advanced: { min: 12, max: 20, start: 14 },
+        advanced: { min: 12, max: 20, start: 16 },
       },
       fat_loss: {
         beginner: { min: 6, max: 10, start: 8 },
         intermediate: { min: 10, max: 14, start: 10 },
-        advanced: { min: 12, max: 16, start: 12 },
+        advanced: { min: 12, max: 16, start: 14 },
       },
       strength: {
         beginner: { min: 6, max: 10, start: 6 },
         intermediate: { min: 8, max: 14, start: 10 },
-        advanced: { min: 10, max: 16, start: 12 },
+        advanced: { min: 10, max: 16, start: 13 },
       },
       general_fitness: {
         beginner: { min: 6, max: 8, start: 6 },
         intermediate: { min: 8, max: 12, start: 10 },
-        advanced: { min: 10, max: 14, start: 10 },
+        advanced: { min: 10, max: 14, start: 12 },
       },
       endurance_running: {
         beginner: { min: 4, max: 8, start: 6 },
         intermediate: { min: 6, max: 10, start: 8 },
-        advanced: { min: 8, max: 12, start: 8 },
+        advanced: { min: 8, max: 12, start: 10 },
       },
     },
   ],
@@ -641,21 +641,21 @@ describe("legFactorByRuns (F21)", () => {
 describe("PlanRuleCode register (E6 3, decision 38)", () => {
   const all = constants.PLAN_RULE_CODES as readonly string[];
 
-  test("has exactly 91 codes: 16 hard, 25 overridable, 50 hint", () => {
-    expect(constants.PLAN_RULE_CODES_HARD).toHaveLength(16);
-    expect(constants.PLAN_RULE_CODES_OVERRIDABLE).toHaveLength(25);
-    expect(constants.PLAN_RULE_CODES_HINT).toHaveLength(50);
+  test("has exactly 91 codes: 22 hard, 1 overridable, 68 hint", () => {
+    expect(constants.PLAN_RULE_CODES_HARD).toHaveLength(22);
+    expect(constants.PLAN_RULE_CODES_OVERRIDABLE).toHaveLength(1);
+    expect(constants.PLAN_RULE_CODES_HINT).toHaveLength(68);
     expect(all).toHaveLength(91);
     expect(new Set(all).size).toBe(91);
   });
 
-  test("run_inside_heavy_leg_session is overridable (OR-01)", () => {
-    expect(constants.PLAN_RULE_CODES_OVERRIDABLE).toContain(
+  test("run_inside_heavy_leg_session is hard, only protected areas are overridable (OR-01)", () => {
+    expect(constants.PLAN_RULE_CODES_HARD).toContain(
       "run_inside_heavy_leg_session",
     );
-    expect(constants.PLAN_RULE_CODES_HARD).not.toContain(
-      "run_inside_heavy_leg_session",
-    );
+    expect(constants.PLAN_RULE_CODES_OVERRIDABLE).toEqual([
+      "protect_area_high_load",
+    ]);
   });
 
   test("no dropped name from E6 3 is used", () => {

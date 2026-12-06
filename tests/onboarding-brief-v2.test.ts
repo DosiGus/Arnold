@@ -57,6 +57,7 @@ const RUN = {
   base_minutes_per_week: 120,
   longest_run_4w_min: 45,
   preferred_environment: "outdoor",
+  background: { recent: "gt10", years: "1to3" },
 } as const;
 
 const STRENGTH = {
@@ -165,7 +166,10 @@ describe("brief v2: the week instead of the catalog", () => {
       const v1 = JSON.stringify(await briefOf("v1", training));
       const brief = await briefOf("v2", training);
       const v2 = JSON.stringify(brief);
-      expect(v2.length).toBeLessThan(v1.length);
+      // The home catalog is small: the brief of route v2 no longer has to be
+      // smaller than that of route v1 there (it lists every fitting exercise
+      // once and carries more per place); the cap below holds for all.
+      if (!/home/.test(_)) expect(v2.length).toBeLessThan(v1.length);
       const { mobility_catalog: catalog, ...rest } = brief;
       expect(catalog === undefined || catalog.length > 0).toBe(true);
       expect(JSON.stringify(rest).length).toBeLessThan(BRIEF_V2_MAX_CHARS);
@@ -282,8 +286,9 @@ describe("brief v2: the week instead of the catalog", () => {
     expect(built.status).toBe("ok");
     if (built.status !== "ok") return;
     expect(brief.week_plan!.inputs_hash).toBe(built.scaffold.inputs_hash);
-    // The first candidate of every place is the plan the server builds
-    // without a pick: the brief and the proposal see the same week.
+    // The brief lists every fitting exercise once in the week (candidates of
+    // different places do not repeat), so its first candidates are not the
+    // server default without picks; they are valid picks all the same.
     const picks = brief.week_plan!.sessions.flatMap((s) =>
       s.slots.map((slot) => ({
         slot_id: slot.slot_id,
@@ -291,8 +296,6 @@ describe("brief v2: the week instead of the catalog", () => {
       })),
     );
     const fromPicks = buildPlanFromPicks(built.scaffold, picks, catalog);
-    const byDefault = buildPlanFromPicks(built.scaffold, [], catalog);
-    expect(fromPicks.strength).toEqual(byDefault.strength);
     expect(fromPicks.zero_set_pick_slot_ids).toEqual([]);
     expect(fromPicks.unknown_pick_slot_ids).toEqual([]);
     for (const session of brief.week_plan!.sessions) {
@@ -355,10 +358,12 @@ describe("brief v2: the week instead of the catalog", () => {
   });
 
   it("names assumptions (R-F1-06) and the decisions of priority 1 (F99)", async () => {
-    // No run background: Arnold assumes the cautious run level.
-    const brief = await briefOf("v2", strengthAndRun("split"));
+    // No runs per week named: Arnold assumes the cautious default (an unknown
+    // run level is asked, no longer assumed).
+    const { runs_per_week: _unnamed, ...run } = RUN;
+    const brief = await briefOf("v2", strengthAndRun("extra", { run }));
     const week = brief.week_plan!;
-    expect(week.assumptions.map((a) => a.field)).toContain("run.run_level");
+    expect(week.assumptions.map((a) => a.field)).toContain("run.runs_per_week");
     expect(
       brief.constraints.some((c) => c.includes("week_plan.assumptions")),
     ).toBe(true);

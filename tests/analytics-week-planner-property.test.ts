@@ -832,7 +832,7 @@ describe("planWeek, 200 cases with random state (P25 to P27, P34)", () => {
     }
   });
 
-  test("P28 from 65 years the first week is a ramp week without jumps", () => {
+  test("P28 from 65 years no jumps; the first week is a ramp week only for a strength beginner (age alone gives none, 05.12.2026)", () => {
     let seen = 0;
     for (const c of OK) {
       if ((c.profile.age_years ?? 0) < 65 || c.t.sessions.length === 0)
@@ -843,7 +843,9 @@ describe("planWeek, 200 cases with random state (P25 to P27, P34)", () => {
         leg_block_week: 1,
       };
       const w = planWeek(c.t, st, c.profile);
-      expect(w.modifiers, c.where).toContain("ramp");
+      expect(w.modifiers.includes("ramp"), c.where).toBe(
+        c.t.levels.strength === "beginner",
+      );
       for (const s of c.t.sessions)
         for (const slot of s.slots)
           expect(slot.pattern, c.where).not.toBe("plyo");

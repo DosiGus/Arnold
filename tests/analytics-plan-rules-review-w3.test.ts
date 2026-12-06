@@ -5,6 +5,7 @@
  * probes: invented profiles, the planner's own plan, one change.
  */
 import { describe, expect, test } from "vitest";
+import { specOf } from "../src/analytics/plan-rules/codes";
 import {
   QUANTITY_CODES,
   overrideValueOf,
@@ -95,17 +96,13 @@ describe("A-1: a unit without weekday counts cautiously as a training day of its
     expect(blocking(evaluate(cc, c.plan))).toEqual([]);
   });
 
-  test("beginner week 1 with three cardio units without weekday: days, rest day and beginner days block", () => {
+  test("beginner week 1 with three cardio units without weekday: days and rest day block", () => {
     const p = copy(c.plan);
     for (let i = 0; i < 3; i++)
       p.cardio.push(looseCardio(`free${i}`, "moderate"));
     const r = evaluate(cc, p);
     expect(codes(r)).toEqual(
-      expect.arrayContaining([
-        "days_total_exceeded",
-        "no_rest_day",
-        "beginner_days_exceeded",
-      ]),
+      expect.arrayContaining(["days_total_exceeded", "no_rest_day"]),
     );
     expect(findingOf(r, "days_total_exceeded")?.data.unplaced).toBe(3);
   });
@@ -267,9 +264,11 @@ describe("A-3: the race of the checked week enters the distances", () => {
     easy.weekday = 6;
     easy.minutes = 40;
     p.runs.find((x) => x.run_type === "intervals")!.run_type = "base";
-    const f = blocking(evaluate(cc, p)).find(
+    // A hint since 05.12.2026 (guard rails only block).
+    const f = evaluate(cc, p).findings.find(
       (x) => x.code === "hard_runs_too_close",
     );
+    expect(f?.class).toBe("hint");
     expect(f?.scope).toEqual({ run_session_id: easy.session_id, weekday: 6 });
   });
 
@@ -355,7 +354,8 @@ describe("A-4: the main lift is the position on the main slot", () => {
     main.slot_id = null;
     main.plan_item_id = "re-added";
     const r = evaluate(c, p);
-    expect(codes(r)).toEqual(
+    // Hints since 05.12.2026, but the re-added position is still recognised.
+    expect(r.findings.map((f) => f.code)).toEqual(
       expect.arrayContaining([
         "main_not_first",
         "main_in_superset",
@@ -419,50 +419,14 @@ describe("A-9: a moved hard run is an own change in a lock week", () => {
 /* ------------------------------------------------------------ A-7, A-11, B-14, B-15 */
 
 describe("A-7, A-11, B-14, B-15: overrides with a quantity hold only up to their value", () => {
-  test("weekly sets: an override for the sets of the finding does not cover more", () => {
-    const c = caseOf("a7", p0({ days_per_week: 4 }));
-    const p = copy(c.plan);
-    for (const s of p.sessions)
-      for (const i of s.items)
-        if (i.primary_muscles.includes("chest")) i.sets = 12;
-    const open = evaluate(c, p);
-    const chest = blocking(open).find(
-      (f) =>
-        f.code === "weekly_sets_out_of_tolerance" &&
-        f.scope.muscle_group === "chest",
-    )!;
-    const overrides = blocking(open)
-      .filter((f) => f.class === "overridable")
-      .map(overrideFor);
-    expect(evaluate(c, p, { overrides }).passes).toBe(true);
-    // Without value the same override covers nothing (fail closed).
-    const bare = overrides.map(({ value: _value, ...o }) => o);
-    expect(
-      findingOf(
-        evaluate(c, p, { overrides: bare }),
-        "weekly_sets_out_of_tolerance",
-      )?.status,
-    ).toBe("open");
-    // More sets than accepted: open again.
-    const more = copy(p);
-    for (const s of more.sessions)
-      for (const i of s.items)
-        if (i.primary_muscles.includes("chest")) i.sets = 14;
-    const again = evaluate(c, more, { overrides });
-    expect(
-      again.findings.find(
-        (f) =>
-          f.code === "weekly_sets_out_of_tolerance" &&
-          f.scope.muscle_group === "chest",
-      )?.status,
-    ).toBe("open");
-    expect(chest.data.sets).toBe(overrideValueOf(chest));
-  });
-
   test("every finding of a code with a quantity carries its number (the server's value)", () => {
     const seen = new Set<PlanRuleCode>();
+    // Only overridable codes take an override; hints have no quantity to bound.
+    const overridable = (Object.keys(QUANTITY_CODES) as PlanRuleCode[]).filter(
+      (code) => specOf(code).class === "overridable",
+    );
     for (const c of v2Cases())
-      for (const code of Object.keys(QUANTITY_CODES) as PlanRuleCode[]) {
+      for (const code of overridable) {
         const mutate = MUTATORS[code as keyof typeof MUTATORS];
         const edit = mutate?.(c);
         if (edit == null) continue;
@@ -479,7 +443,7 @@ describe("A-7, A-11, B-14, B-15: overrides with a quantity hold only up to their
           seen.add(code);
         }
       }
-    expect([...seen].sort()).toEqual(Object.keys(QUANTITY_CODES).sort());
+    expect([...seen].sort()).toEqual([...overridable].sort());
   });
 });
 
@@ -564,17 +528,19 @@ describe("B-07: focus_not_emphasised with the planner's focus_bonus_halved", () 
     for (const s of cut.sessions)
       for (const i of s.items)
         if (i.primary_muscles.some((m) => LEG_MUSCLES.includes(m))) i.sets = 1;
-    const f = blocking(evaluate(c, cut)).find(
+    // A hint since 05.12.2026.
+    const f = evaluate(c, cut).findings.find(
       (x) => x.code === "focus_not_emphasised",
     );
+    expect(f?.class).toBe("hint");
     expect(f?.status).toBe("open");
   });
 
-  test("Arnold's own plan passes; the notice is what lifts the planner's shortfall", async () => {
+  // The second half of the former test (without the notice the legs fall
+  // short) is gone: since the focus sub-areas the planner no longer leaves
+  // that shortfall for this profile.
+  test("Arnold's own plan raises no focus finding through the server path", async () => {
     expect(await findingsOf("keep")).toEqual([]);
-    expect((await findingsOf("drop")).map((f) => f.scope)).toEqual([
-      { muscle_group: "legs" },
-    ]);
   });
 });
 
@@ -594,7 +560,7 @@ describe("OR-73: beginner_group_frequency_low with the planner's notice (OR-69 p
       );
       const c = { ...planned, scaffold };
       // A group the planner trains once (so a user can fall below it).
-      const f = blocking(evaluate(c, c.plan)).find(
+      const f = evaluate(c, c.plan).findings.find(
         (x) => x.code === "beginner_group_frequency_low" && x.data.value === 1,
       );
       if (f !== undefined) return { c, group: f.scope.muscle_group! };

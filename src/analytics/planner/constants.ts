@@ -152,6 +152,15 @@ export const PENALTY_PLYO_BEFORE_HARD = 10;
 /** points. Source: F11. */
 export const PENALTY_LONG_RUN_WEEKDAY_MISSED = 10;
 
+/** points per run off the user's running weekdays (05.12.2026): above every soft cost, below the guard rails (forbidden pairs). Source: Kevin. */
+export const PENALTY_RUN_WEEKDAY_MISSED = 200;
+
+/** points per pair of runs on consecutive days (05.12.2026). Source: Kevin. */
+export const PENALTY_RUNS_BACK_TO_BACK = 15;
+
+/** points per run (any intensity) on the day before or after heavy legs (05.12.2026): a run between two heavy leg days costs twice. Above "heavy after heavy" (50), so a week with one heavy day less wins. Source: Kevin. */
+export const PENALTY_RUN_NEXT_TO_HEAVY = 60;
+
 /** share. Source: F102, G-19. */
 export const FIRST_WEEK_COUNTS_SHARE = 0.5;
 
@@ -211,31 +220,33 @@ export const LEG_BLOCK_EARLY_WEEKS = 2;
 /* ----------------------------------------------------------------- 4.3 Strength volume */
 
 /** sets/week. Source: F19. */
+// Kevin 05.12.2026: experienced users start in the middle of the range,
+// not at its lower end (two stages, every experienced level is advanced).
 export const WEEKLY_SET_RANGES = {
   muscle_gain: {
     beginner: { min: 6, max: 10, start: 8 },
     intermediate: { min: 10, max: 16, start: 12 },
-    advanced: { min: 12, max: 20, start: 14 },
+    advanced: { min: 12, max: 20, start: 16 },
   },
   fat_loss: {
     beginner: { min: 6, max: 10, start: 8 },
     intermediate: { min: 10, max: 14, start: 10 },
-    advanced: { min: 12, max: 16, start: 12 },
+    advanced: { min: 12, max: 16, start: 14 },
   },
   strength: {
     beginner: { min: 6, max: 10, start: 6 },
     intermediate: { min: 8, max: 14, start: 10 },
-    advanced: { min: 10, max: 16, start: 12 },
+    advanced: { min: 10, max: 16, start: 13 },
   },
   general_fitness: {
     beginner: { min: 6, max: 8, start: 6 },
     intermediate: { min: 8, max: 12, start: 10 },
-    advanced: { min: 10, max: 14, start: 10 },
+    advanced: { min: 10, max: 14, start: 12 },
   },
   endurance_running: {
     beginner: { min: 4, max: 8, start: 6 },
     intermediate: { min: 6, max: 10, start: 8 },
-    advanced: { min: 8, max: 12, start: 8 },
+    advanced: { min: 8, max: 12, start: 10 },
   },
 } as const satisfies Record<PrimaryGoal, Record<Level, SetRange>>;
 
@@ -332,6 +343,9 @@ export const SETS_BELOW_MINIMUM_HINT = 4;
 
 /** sets/week. Source: F19, F80. */
 export const WEEKLY_SETS_HARD_CAP_NO_WISH = 20;
+
+/** sets/week of a chosen focus group (fractional, 05.12.2026): the focus is the wish that lifts the cap of 20. Source: Kevin. */
+export const WEEKLY_SETS_CAP_FOCUS = 32;
 
 /** share. Source: F80. */
 export const TOLERANCE_SHARE = 0.15;

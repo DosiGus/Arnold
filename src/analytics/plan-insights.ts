@@ -87,6 +87,8 @@ export interface PlanInsights {
     readonly kinds: WeekKind[];
   }[];
   readonly morning_weekdays: readonly number[];
+  /** Planner v2: the plan in two sentences (`planner/why.ts`). */
+  readonly why_de?: string[];
 }
 
 /** Strength days for n sessions, spread so that rest days fall between. */

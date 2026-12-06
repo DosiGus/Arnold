@@ -88,7 +88,8 @@ describe("F21 leg sets (E5 W1-5, U-a-8)", () => {
         run_minutes_week: 150,
       }),
     );
-    expect(ex2.leg_sets_per_week).toBe(8);
+    // Advanced starts at 16 sets (middle of the range): 16 × 0.6 = 9.6 → 10.
+    expect(ex2.leg_sets_per_week).toBe(10);
 
     const ex3 = templateVolume(
       input({
@@ -123,10 +124,10 @@ describe("F21 leg sets (E5 W1-5, U-a-8)", () => {
         run_minutes_week: null,
       }),
     );
-    // 5 × 40 = 200 > 150 → 0.6 − 0.1 = 0.5 → 14 × 0.5 = 7 → at least 6.
+    // 5 × 40 = 200 > 150 → 0.6 − 0.1 = 0.5 → 16 × 0.5 = 8 → at least 6.
     expect(v.run_minutes_assumed).toBe(true);
     expect(v.leg_factor).toBe(0.5);
-    expect(v.leg_sets_per_week).toBe(7);
+    expect(v.leg_sets_per_week).toBe(8);
   });
 });
 
@@ -354,11 +355,11 @@ describe("focus (F20, U-a-9, U-a-10)", () => {
     expect(focusMarginOf(v.focus.applied_bonus.chest ?? 0)).toBe(2);
   });
 
-  test("advanced focus: 14 + 5 = 19, never above 20", () => {
+  test("advanced focus: 16 + 5 = 21, capped at 20", () => {
     const v = templateVolume(
       input({ level: "advanced", focus_muscle_groups: ["back"] }),
     );
-    expect(v.weekly_sets.back?.target).toBe(19);
+    expect(v.weekly_sets.back?.target).toBe(20);
     expect(v.weekly_sets.back?.allowed_max).toBe(WEEKLY_SETS_HARD_CAP_NO_WISH);
   });
 

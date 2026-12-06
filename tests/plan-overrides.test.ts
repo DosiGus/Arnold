@@ -44,28 +44,17 @@ const ruleAt = (
     })),
 });
 
-/** The run after heavy legs, at the first run of the plan (Abnahme W3-07b). */
-const RUN_AFTER_LEGS = ruleAt("run_inside_heavy_leg_session", (input) =>
-  input.plan.runs.slice(0, 1).map((run) => ({
-    run_session_id: run.session_id,
-    weekday: run.weekday ?? 1,
-  })),
-);
-
-/** Too long, only at the first strength session. */
-const FIRST_TOO_LONG = ruleAt("time_budget_exceeded", (input) =>
+/**
+ * The protected area is the only overridable rule: it names a strength
+ * session. Reported at the first session only.
+ */
+const FIRST_PROTECTED = ruleAt("protect_area_high_load", (input) =>
   input.plan.sessions.slice(0, 1).map((s) => ({ session_id: s.session_id })),
-);
-
-const GROUPS = ["chest", "back", "shoulders", "arms", "core", "legs"] as const;
-/** Six open overridable findings, one per muscle group. */
-const SIX_GROUPS = ruleAt("weekly_sets_out_of_tolerance", () =>
-  GROUPS.map((muscle_group) => ({ muscle_group })),
 );
 
 const ALWAYS_HARD = ruleAt("no_rest_day", () => [{}]);
 
-const WORDS = "Ich laufe bewusst nach dem Beintag, das passt mir so.";
+const WORDS = "Ich trainiere bewusst trotz Schonung, das passt mir so.";
 
 /** A route v2 draft from a planned scaffold (B22: strength and runs). */
 async function plannedDraft(rules: readonly PlanRule[]) {
@@ -107,13 +96,13 @@ const findingOf = (
 ) => validation?.findings?.find((f) => f.code === code);
 
 describe("set_plan_override (route v2)", () => {
-  it("an exception with the user's words lifts the block of run_inside_heavy_leg_session and shows the drawback", async () => {
-    const { h, version } = await plannedDraft([RUN_AFTER_LEGS]);
+  it("an exception with the user's words lifts the block of protect_area_high_load (protected area) and shows the drawback", async () => {
+    const { h, version } = await plannedDraft([FIRST_PROTECTED]);
     const before = await h.plans.validate({
       plan_version_id: version.plan_version_id,
     });
     expect(before.activatable).toBe(false);
-    const open = findingOf(before, "run_inside_heavy_leg_session")!;
+    const open = findingOf(before, "protect_area_high_load")!;
     expect(open).toBeDefined();
 
     const result = await h.ok(
@@ -121,7 +110,7 @@ describe("set_plan_override (route v2)", () => {
       editsOn(version, [
         {
           type: "set_plan_override",
-          code: "run_inside_heavy_leg_session",
+          code: "protect_area_high_load",
           scope: open.scope,
           user_wording: `  ${WORDS}  `,
         },
@@ -131,7 +120,7 @@ describe("set_plan_override (route v2)", () => {
     expect(validation.valid).toBe(true);
     expect(validation.activatable).toBe(true);
     expect(
-      findingOf(validation, "run_inside_heavy_leg_session") as unknown as {
+      findingOf(validation, "protect_area_high_load") as unknown as {
         status: string;
       },
     ).toMatchObject({ status: "overridden_pending" });
@@ -139,10 +128,10 @@ describe("set_plan_override (route v2)", () => {
     const view = result.plan!.version.overrides!;
     expect(view).toHaveLength(1);
     expect(view[0]).toMatchObject({
-      code: "run_inside_heavy_leg_session",
+      code: "protect_area_high_load",
       scope: open.scope,
       user_wording: WORDS,
-      drawback_de: DRAWBACKS.run_inside_heavy_leg_session,
+      drawback_de: DRAWBACKS.protect_area_high_load,
     });
     expect(result.changes.map((c) => c.kind)).toContain("override_recorded");
     // Stored on the version row with time and version of the recording.
@@ -162,7 +151,7 @@ describe("set_plan_override (route v2)", () => {
       plan_version_id: version.plan_version_id,
     });
     expect(
-      findingOf(after, "run_inside_heavy_leg_session") as unknown as {
+      findingOf(after, "protect_area_high_load") as unknown as {
         status: string;
       },
     ).toMatchObject({ status: "overridden" });
@@ -183,17 +172,17 @@ describe("set_plan_override (route v2)", () => {
       lines.push(String(chunk));
       return true;
     });
-    const { h, version } = await plannedDraft([RUN_AFTER_LEGS]);
+    const { h, version } = await plannedDraft([FIRST_PROTECTED]);
     const open = findingOf(
       await h.plans.validate({ plan_version_id: version.plan_version_id }),
-      "run_inside_heavy_leg_session",
+      "protect_area_high_load",
     )!;
     const result = await h.ok(
       "update_plan_draft",
       editsOn(version, [
         {
           type: "set_plan_override",
-          code: "run_inside_heavy_leg_session",
+          code: "protect_area_high_load",
           scope: open.scope,
           user_wording: `Mir egal, ${MARKER}, ich will das so.`,
         },
@@ -205,7 +194,8 @@ describe("set_plan_override (route v2)", () => {
       editsOn(result.plan!.version, [
         {
           type: "set_plan_override",
-          code: "hard_units_exceeded",
+          code: "protect_area_high_load",
+          scope: { session_id: version.sessions[0]!.session_id },
           user_wording: `${MARKER} `.repeat(40),
         },
       ]),
@@ -219,42 +209,10 @@ describe("set_plan_override (route v2)", () => {
     );
     expect(recorded).toHaveLength(1);
     expect(recorded[0]!.entity_id).toBe(version.plan_version_id);
-    expect(recorded[0]!.changed_fields[0]).toContain(
-      "run_inside_heavy_leg_session",
-    );
+    expect(recorded[0]!.changed_fields[0]).toContain("protect_area_high_load");
     expect(JSON.stringify(events)).not.toContain(MARKER);
     expect(JSON.stringify(result.changes)).not.toContain(MARKER);
     expect(lines.join("\n")).not.toContain(MARKER);
-  });
-
-  it("refuses a sixth exception with OVERRIDE_LIMIT_EXCEEDED and stores nothing", async () => {
-    const { h, version } = await plannedDraft([SIX_GROUPS]);
-    const five = GROUPS.slice(0, 5).map((muscle_group) => ({
-      type: "set_plan_override",
-      code: "weekly_sets_out_of_tolerance",
-      scope: { muscle_group },
-      user_wording: "So viele Sätze will ich hier haben.",
-    }));
-    const first = await h.ok("update_plan_draft", editsOn(version, five));
-    expect(first.plan!.version.overrides).toHaveLength(5);
-    const sixth = await h.write(
-      "update_plan_draft",
-      editsOn(first.plan!.version, [
-        {
-          type: "set_plan_override",
-          code: "weekly_sets_out_of_tolerance",
-          scope: { muscle_group: "legs" },
-          user_wording: "Auch hier will ich das so.",
-        },
-      ]),
-    );
-    expect(sixth.ok).toBe(false);
-    expect(sixth.error!.code).toBe("OVERRIDE_LIMIT_EXCEEDED");
-    const stored = (await h.dataset()).plans.find(
-      (p) => p.plan_version_id === version.plan_version_id,
-    )!;
-    expect(stored.overrides).toHaveLength(5);
-    expect(stored.row_revision).toBe(first.plan!.version.row_revision);
   });
 
   it("refuses an exception for a hard rule with OVERRIDE_NOT_ALLOWED and a fix hint", async () => {
@@ -274,14 +232,15 @@ describe("set_plan_override (route v2)", () => {
   });
 
   it("refuses words outside 5–200 characters with OVERRIDE_REASON_MISSING", async () => {
-    const { h, version } = await plannedDraft([RUN_AFTER_LEGS]);
+    const { h, version } = await plannedDraft([FIRST_PROTECTED]);
     for (const user_wording of ["ok", " ".repeat(10), "x".repeat(201)]) {
       const error = await h.fails(
         "update_plan_draft",
         editsOn(version, [
           {
             type: "set_plan_override",
-            code: "hard_units_exceeded",
+            code: "protect_area_high_load",
+            scope: { session_id: version.sessions[0]!.session_id },
             user_wording,
           },
         ]),
@@ -291,13 +250,13 @@ describe("set_plan_override (route v2)", () => {
   });
 
   it("refuses the same code and place twice (OR-58 Nr. 4)", async () => {
-    const { h, version } = await plannedDraft([FIRST_TOO_LONG]);
+    const { h, version } = await plannedDraft([FIRST_PROTECTED]);
     const scope = { session_id: version.sessions[0]!.session_id };
     const edit = {
       type: "set_plan_override",
-      code: "time_budget_exceeded",
+      code: "protect_area_high_load",
       scope,
-      user_wording: "Ich nehme mir die Zeit dafür.",
+      user_wording: "Ich nehme das bewusst in Kauf.",
     };
     const error = await h.fails(
       "update_plan_draft",
@@ -306,36 +265,20 @@ describe("set_plan_override (route v2)", () => {
     expect(error.code).toBe("OVERRIDE_NOT_ALLOWED");
   });
 
-  it("OR-63 A4: refuses a scope with an unknown session or run with OVERRIDE_NOT_ALLOWED, not override_unused", async () => {
-    const { h, version } = await plannedDraft([FIRST_TOO_LONG, RUN_AFTER_LEGS]);
+  it("OR-63 A4: refuses a scope with an unknown session with OVERRIDE_NOT_ALLOWED, not override_unused", async () => {
+    const { h, version } = await plannedDraft([FIRST_PROTECTED]);
     const unknownSession = await h.fails(
       "update_plan_draft",
       editsOn(version, [
         {
           type: "set_plan_override",
-          code: "time_budget_exceeded",
+          code: "protect_area_high_load",
           scope: { session_id: "gibt-es-nicht" },
-          user_wording: "Ich nehme mir die Zeit dafür.",
+          user_wording: "Ich nehme das bewusst in Kauf.",
         },
       ]),
     );
     expect(unknownSession.code).toBe("OVERRIDE_NOT_ALLOWED");
-    const unknownRun = await h.fails(
-      "update_plan_draft",
-      editsOn(version, [
-        {
-          type: "set_plan_override",
-          code: "run_inside_heavy_leg_session",
-          // A strength session is no run.
-          scope: {
-            run_session_id: version.sessions[0]!.session_id,
-            weekday: 1,
-          },
-          user_wording: WORDS,
-        },
-      ]),
-    );
-    expect(unknownRun.code).toBe("OVERRIDE_NOT_ALLOWED");
     const stored = (await h.dataset()).plans.find(
       (p) => p.plan_version_id === version.plan_version_id,
     )!;
@@ -344,22 +287,22 @@ describe("set_plan_override (route v2)", () => {
   });
 
   it("stores nothing where no open finding is, with the hint override_unused", async () => {
-    const { h, version } = await plannedDraft([FIRST_TOO_LONG]);
+    const { h, version } = await plannedDraft([FIRST_PROTECTED]);
     expect(version.sessions.length).toBeGreaterThan(1);
     const result = await h.ok(
       "update_plan_draft",
       editsOn(version, [
         {
           type: "set_plan_override",
-          code: "time_budget_exceeded",
+          code: "protect_area_high_load",
           scope: { session_id: version.sessions[1]!.session_id },
-          user_wording: "Ich nehme mir die Zeit dafür.",
+          user_wording: "Ich nehme das bewusst in Kauf.",
         },
       ]),
     );
     expect(result.plan!.version.overrides).toBeUndefined();
     expect(result.warnings.join(" ")).toContain("override_unused");
-    expect(result.warnings.join(" ")).not.toContain("Zeit dafür");
+    expect(result.warnings.join(" ")).not.toContain("in Kauf");
     expect(result.changes.map((c) => c.kind)).not.toContain(
       "override_recorded",
     );
@@ -382,7 +325,8 @@ describe("set_plan_override (route v2)", () => {
       editsOn(version, [
         {
           type: "set_plan_override",
-          code: "hard_units_exceeded",
+          code: "protect_area_high_load",
+          scope: { session_id: version.sessions[0]!.session_id },
           user_wording: "Ich will das trotzdem so.",
         },
       ]),
@@ -393,16 +337,16 @@ describe("set_plan_override (route v2)", () => {
 
 describe("remove_plan_override (route v2)", () => {
   it("takes the exception off, records PLAN_OVERRIDE_REMOVED and the finding is open again", async () => {
-    const { h, version } = await plannedDraft([FIRST_TOO_LONG]);
+    const { h, version } = await plannedDraft([FIRST_PROTECTED]);
     const scope = { session_id: version.sessions[0]!.session_id };
     const set = await h.ok(
       "update_plan_draft",
       editsOn(version, [
         {
           type: "set_plan_override",
-          code: "time_budget_exceeded",
+          code: "protect_area_high_load",
           scope,
-          user_wording: "Ich nehme mir die Zeit dafür.",
+          user_wording: "Ich nehme das bewusst in Kauf.",
         },
       ]),
     );
@@ -410,7 +354,7 @@ describe("remove_plan_override (route v2)", () => {
     const removed = await h.ok(
       "update_plan_draft",
       editsOn(set.plan!.version, [
-        { type: "remove_plan_override", code: "time_budget_exceeded", scope },
+        { type: "remove_plan_override", code: "protect_area_high_load", scope },
       ]),
     );
     expect(removed.plan!.version.overrides).toBeUndefined();
@@ -418,12 +362,12 @@ describe("remove_plan_override (route v2)", () => {
     expect(removed.changes.map((c) => c.kind)).toContain("override_removed");
     const events = [...h.store.audit.events.values()];
     expect(events.map((e) => e.event_type)).toContain("PLAN_OVERRIDE_REMOVED");
-    expect(JSON.stringify(events)).not.toContain("Zeit dafür");
+    expect(JSON.stringify(events)).not.toContain("in Kauf");
     // One that does not exist is refused, never skipped.
     const error = await h.fails(
       "update_plan_draft",
       editsOn(removed.plan!.version, [
-        { type: "remove_plan_override", code: "time_budget_exceeded", scope },
+        { type: "remove_plan_override", code: "protect_area_high_load", scope },
       ]),
     );
     expect(error.code).toBe("VALIDATION_ERROR");
@@ -432,7 +376,7 @@ describe("remove_plan_override (route v2)", () => {
 
 describe("compare_plan_versions names exceptions", () => {
   it("shows a recorded exception in changes and headline, without the words", async () => {
-    const { h, version } = await plannedDraft([FIRST_TOO_LONG]);
+    const { h, version } = await plannedDraft([FIRST_PROTECTED]);
     const derived = await h.ok("create_plan_version", {
       request_id: "ov-derive",
       source_plan_version_id: version.plan_version_id,
@@ -443,9 +387,9 @@ describe("compare_plan_versions names exceptions", () => {
       editsOn(copy, [
         {
           type: "set_plan_override",
-          code: "time_budget_exceeded",
+          code: "protect_area_high_load",
           scope: { session_id: copy.sessions[0]!.session_id },
-          user_wording: "Ich nehme mir die Zeit dafür.",
+          user_wording: "Ich nehme das bewusst in Kauf.",
         },
       ]),
     );
@@ -457,7 +401,7 @@ describe("compare_plan_versions names exceptions", () => {
       "override_recorded",
     ]);
     expect(comparison.headline).toEqual(["1 Ausnahme aufgenommen"]);
-    expect(JSON.stringify(comparison)).not.toContain("Zeit dafür");
+    expect(JSON.stringify(comparison)).not.toContain("in Kauf");
   });
 });
 
@@ -468,20 +412,20 @@ describe.each(PLANNER_MODES)("exception edits, planner %s", (planner) => {
       : "route v2 takes them",
     async () => {
       // The same stored draft with a planned scaffold, read by either route.
-      const { h: source, version } = await plannedDraft([FIRST_TOO_LONG]);
+      const { h: source, version } = await plannedDraft([FIRST_PROTECTED]);
       const h = harness("empty", {
         dataset: await source.dataset(),
         planner,
-        planRules: [FIRST_TOO_LONG],
+        planRules: [FIRST_PROTECTED],
       });
       const response = await h.write(
         "update_plan_draft",
         editsOn(version, [
           {
             type: "set_plan_override",
-            code: "time_budget_exceeded",
+            code: "protect_area_high_load",
             scope: { session_id: version.sessions[0]!.session_id },
-            user_wording: "Ich nehme mir die Zeit dafür.",
+            user_wording: "Ich nehme das bewusst in Kauf.",
           },
         ]),
       );

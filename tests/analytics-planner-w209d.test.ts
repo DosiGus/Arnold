@@ -339,14 +339,17 @@ describe("OR-61 Nr. 5: sharp tests of surviving mutations (review of PR 58)", ()
       "rebuild",
     );
     const T = (g: keyof typeof t.weekly_sets) => t.weekly_sets[g]!.target;
-    // The median of chest, back and legs is 20 with the legs, 15 without
-    // them: the chest (9) is the group that gives way for the margin.
-    expect(T("chest")).toBe(9);
-    expect([T("back"), T("shoulders"), T("legs")]).toEqual([20, 20, 20]);
-    expect(codes(t)).toContain("focus_margin_unreachable");
+    // Focus with parts (05.12.2026): the shoulders take lateral raises and
+    // rear delts and reach the focus cap of 32; chest and back stay at their
+    // own start, the legs at 20. The focus clears the median of chest, back
+    // and legs, so the margin is no longer unreachable.
+    expect([T("chest"), T("back"), T("shoulders"), T("legs")]).toEqual([
+      15, 14, 32, 20,
+    ]);
+    expect(codes(t)).not.toContain("focus_margin_unreachable");
   });
 
-  test("focus median counts the legs: muscle_gain, 3 days, focus chest keeps back and shoulders at 12 and 13", () => {
+  test("focus median counts the legs: muscle_gain, 3 days, focus chest at 22, back 12, shoulders 18", () => {
     const t = plan(
       p0({
         primary_goal: "muscle_gain",
@@ -355,9 +358,11 @@ describe("OR-61 Nr. 5: sharp tests of surviving mutations (review of PR 58)", ()
       }),
       "rebuild",
     );
-    expect(t.weekly_sets.chest!.target).toBe(13);
+    // Advanced starts in the middle of the range; the focus chest lifts the
+    // cap and clears the median of the other groups with the split legs.
+    expect(t.weekly_sets.chest!.target).toBe(22);
     expect(t.weekly_sets.back!.target).toBe(12);
-    expect(t.weekly_sets.shoulders!.target).toBe(13);
+    expect(t.weekly_sets.shoulders!.target).toBe(18);
   });
 
   test("F71 stage 3 with a shoulders focus: slotShare reads the isolation credit (mutation: counted → false)", () => {
@@ -371,18 +376,18 @@ describe("OR-61 Nr. 5: sharp tests of surviving mutations (review of PR 58)", ()
     const w = planWeek(t, stateOf(t, { strength_gap_days: 40 }), p);
     expect(w.modifiers).toContain("reentry_strength");
     expect(w.weekly_sets_target).toMatchObject({
-      chest: 8,
+      chest: 10,
       back: 11,
-      shoulders: 17,
+      shoulders: 28,
     });
     expect(
       w.days.map((d) => d.strength?.slots.map((s) => s.sets_target) ?? null),
     ).toEqual([
-      [4, 1, 3, 1, 3, 1],
-      [2, 2, 2, 2, 2],
+      [3, 1, 1, 4, 2, 3, 3],
+      [2, 2, 2, 2, 3],
       null,
-      [4, 1, 3, 1, 2, 1],
-      [3, 3, 2, 2],
+      [3, 1, 4, 2, 4, 3],
+      [3, 3, 2, 3],
       null,
       null,
     ]);

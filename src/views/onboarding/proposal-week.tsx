@@ -4,8 +4,6 @@
  * once; the card shows what the server holds.
  */
 import { Alert } from "@openai/apps-sdk-ui/components/Alert";
-import { Badge } from "@openai/apps-sdk-ui/components/Badge";
-import { Checkbox } from "@openai/apps-sdk-ui/components/Checkbox";
 import { LoadingDots } from "@openai/apps-sdk-ui/components/Indicator";
 import { SegmentedControl } from "@openai/apps-sdk-ui/components/SegmentedControl";
 import { Select } from "@openai/apps-sdk-ui/components/Select";
@@ -25,11 +23,9 @@ import {
 } from "../model/onboarding.js";
 import {
   cardioLine,
-  LEG_TEXT,
   MODALITY_TEXT,
   planExtrasOf,
   type CardioUnit,
-  type DayLoad,
   type PlanExtras,
   type WeekKind,
 } from "../model/plan-v2.js";
@@ -76,13 +72,14 @@ export function WeekGrid({ days }: { days: StripEntry[][] }) {
                 key={n}
                 className={[
                   "w-full truncate rounded-md px-0.5 py-1 text-center text-xs leading-none",
+                  "border bg-secondary-soft",
                   e.kind === "strength"
-                    ? "bg-primary-solid text-primary-solid"
+                    ? "border-info-outline"
                     : e.kind === "run"
-                      ? "border border-strong"
+                      ? "border-discovery-outline"
                       : e.kind === "cardio"
-                        ? "bg-info-soft-alpha"
-                        : "bg-secondary-soft",
+                        ? "border-warning-outline"
+                        : "border-success-outline",
                 ].join(" ")}
               >
                 {e.label}
@@ -134,10 +131,7 @@ export function PlanV2Week({
         </h3>
         {morning && <span className="text-xs text-secondary">{morning}</span>}
       </div>
-      <WeekGrid
-        days={withCardioEntries(weekStripOf(days, [], false), extras.cardio)}
-      />
-      <DayLoadList days={extras.days} />
+      <WeekGrid days={withCardioEntries(weekStripOf(days), extras.cardio)} />
     </section>
   );
 }
@@ -157,38 +151,6 @@ function moveOneEdit(
       preferred_weekday: day,
     },
   ];
-}
-
-/** Leg load and minutes per day, as the server's scaffold and check give them. */
-export function DayLoadList({ days }: { days: DayLoad[] }) {
-  const shown = days.filter((d) => d.kinds.length > 0 || d.minutes !== null);
-  if (!shown.length) return null;
-  return (
-    <ul
-      aria-label="Beinlast und Dauer je Tag"
-      className="m-0 flex list-none flex-col p-0"
-    >
-      {shown.map((d) => (
-        <li
-          key={d.weekday}
-          className="flex items-baseline justify-between gap-3 border-t border-subtle py-2 text-sm first:border-t-0"
-        >
-          <span className="w-8 font-medium">{d.name}</span>
-          <span className="min-w-0 flex-1 text-secondary">
-            {LEG_TEXT[d.leg]}
-          </span>
-          <span className="w-16 text-right tabular-nums">
-            {d.minutes === null ? "–" : `${d.minutes} Min.`}
-            {d.optionalMinutes > 0 ? (
-              <span className="block text-xs text-secondary">
-                {`+ ${d.optionalMinutes} optional`}
-              </span>
-            ) : null}
-          </span>
-        </li>
-      ))}
-    </ul>
-  );
 }
 
 function CardioCard({
@@ -259,8 +221,8 @@ export function PlanV2Details({
   extras: PlanExtras;
   editor?: ReturnType<typeof usePlanEdit>;
 }) {
-  const { cardio, findings, wishes } = extras;
-  if (!cardio.length && !findings.length && !wishes.length) return null;
+  const { cardio, wishes } = extras;
+  if (!cardio.length && !wishes.length) return null;
   return (
     <div className="flex flex-col gap-3">
       {cardio.length > 0 && (
@@ -274,31 +236,6 @@ export function PlanV2Details({
           <ul className="m-0 flex list-none flex-col gap-2 p-0">
             {cardio.map((c) => (
               <CardioCard key={c.sessionId} unit={c} editor={editor} />
-            ))}
-          </ul>
-        </section>
-      )}
-      {findings.length > 0 && (
-        <section
-          aria-labelledby="plan-findings"
-          className="flex flex-col gap-2 rounded-2xl border border-subtle bg-surface p-3"
-        >
-          <h3 id="plan-findings" className="heading-xs m-0">
-            Das fällt auf
-          </h3>
-          <ul className="m-0 flex list-none flex-col gap-2.5 p-0">
-            {findings.map((f) => (
-              <li key={f.key} className="flex flex-col gap-1">
-                <span>
-                  <Badge color={f.tone} variant="soft" size="sm" pill>
-                    {f.label}
-                  </Badge>
-                </span>
-                <span className="text-sm">{f.message}</span>
-                {f.hint && (
-                  <span className="text-xs text-secondary">{f.hint}</span>
-                )}
-              </li>
             ))}
           </ul>
         </section>
@@ -328,6 +265,57 @@ export function PlanV2Details({
   );
 }
 
+/** The weekday of one session, chosen in its timeline card (fixed days only). */
+export function DayPicker({
+  state,
+  sessionId,
+  editor,
+}: {
+  state: OnboardingState;
+  sessionId: string;
+  editor: ReturnType<typeof usePlanEdit>;
+}) {
+  const { edit, pending, clearError } = editor;
+  const draft = state.plan;
+  if (!draft) return null;
+  const units = weekUnitsOf(draft);
+  const u = units.find((x) => x.id === sessionId);
+  const fixed =
+    state.proposal?.fixed_weekdays ?? units.some((x) => x.day !== null);
+  if (!u || !fixed) return null;
+  const v2 =
+    planExtrasOf(draft, state.plan_insights, state.plan_validation)?.days !=
+    null;
+  return (
+    <div
+      role="group"
+      aria-label={`Tag für ${u.name}`}
+      className="flex items-center justify-between gap-3 border-t border-subtle px-4 py-2"
+    >
+      <span className="text-sm text-secondary">Tag</span>
+      <div className="w-36 shrink-0">
+        <Select
+          block
+          size="2xl"
+          disabled={pending}
+          placeholder="Tag wählen"
+          triggerClassName="min-h-11"
+          options={DAY_OPTIONS}
+          value={u.day === null ? "" : String(u.day)}
+          onChange={(o) => {
+            const edits = v2
+              ? moveOneEdit(units, u.id, Number(o.value))
+              : moveUnitEdits(units, u.id, Number(o.value));
+            if (!edits.length) return;
+            clearError();
+            void edit(edits);
+          }}
+        />
+      </div>
+    </div>
+  );
+}
+
 export function ProposalWeek({
   state,
   plan,
@@ -353,11 +341,7 @@ export function ProposalWeek({
     state.plan_insights,
     state.plan_validation,
   );
-  const v2 = extras?.days != null;
   const morning = morningTextOf(plan);
-  const cardio =
-    state.proposal?.cardio_recommended === true &&
-    units.some((u) => u.kind === "strength");
   const store = (edits: Parameters<typeof edit>[0]) => {
     if (!edits.length) return;
     clearError();
@@ -423,73 +407,32 @@ export function ProposalWeek({
             </div>
           )}
           <WeekGrid
-            days={withCardioEntries(
-              weekStripOf(week, units, fixed),
-              extras?.cardio ?? [],
-            )}
+            days={withCardioEntries(weekStripOf(week), extras?.cardio ?? [])}
           />
         </div>
-        {extras?.days && <DayLoadList days={extras.days} />}
-        {fixed && (
-          <ul className="m-0 flex list-none flex-col p-0">
-            {units.map((u) => (
-              <li
-                key={u.id}
-                className="flex items-center justify-between gap-3 border-t border-subtle py-2"
-              >
-                <span className="flex min-w-0 flex-col">
-                  <span className="text-sm">{u.name}</span>
-                  <span className="text-xs text-secondary">
-                    {u.kind === "run" ? "Lauf" : "Kraft"}
-                  </span>
-                </span>
-                {/* The trigger takes no label of its own. */}
-                <div
-                  role="group"
-                  aria-label={`Tag für ${u.name}`}
-                  className="w-36 shrink-0"
-                >
-                  <Select
-                    block
-                    size="2xl"
-                    disabled={pending}
-                    placeholder="Tag wählen"
-                    triggerClassName="min-h-11"
-                    options={DAY_OPTIONS}
-                    value={u.day === null ? "" : String(u.day)}
-                    onChange={(o) =>
-                      store(
-                        v2
-                          ? // The server's scaffold decides; no exchange here.
-                            moveOneEdit(units, u.id, Number(o.value))
-                          : moveUnitEdits(units, u.id, Number(o.value)),
-                      )
-                    }
-                  />
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
       </div>
-      {cardio && (
-        <div className="flex flex-col gap-1 rounded-2xl border border-subtle bg-surface p-3">
-          <Checkbox
-            className="min-h-11"
-            checked={hasCardioFinisher(draft)}
-            disabled={pending}
-            onCheckedChange={(on) => store([cardioEdit(on === true)])}
-            label="10 bis 15 Minuten lockeres Cardio nach jeder Krafteinheit"
-          />
-          <p className="m-0 text-sm text-secondary">
-            Hilft beim Abnehmen: mehr Energieverbrauch, die Kraftsätze erhalten
-            deine Muskeln.
-          </p>
-          <p className="m-0 text-xs text-secondary">
-            Die Uhr zeigt das Cardio noch nicht an.
-          </p>
-        </div>
-      )}
     </section>
   );
+}
+
+/** Cardio after every strength session, offered on each card as optional. */
+export function cardioFinisherOf(
+  state: OnboardingState,
+  editor: ReturnType<typeof usePlanEdit>,
+) {
+  const draft = state.plan;
+  if (
+    !draft ||
+    state.proposal?.cardio_recommended !== true ||
+    !weekUnitsOf(draft).some((u) => u.kind === "strength")
+  )
+    return undefined;
+  return {
+    checked: hasCardioFinisher(draft),
+    disabled: editor.pending,
+    onChange: (on: boolean) => {
+      editor.clearError();
+      void editor.edit([cardioEdit(on)]);
+    },
+  };
 }

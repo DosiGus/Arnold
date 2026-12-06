@@ -84,6 +84,25 @@ export type Sex = (typeof SEXES)[number];
 
 export type Profile = {
   path: "arnold_plan" | "own_plan" | null;
+  /** Strength focus (05.12.2026): a direction, then at most two areas. */
+  focusRegion?: "balanced" | "upper" | "lower";
+  focusAreas?: (
+    | "chest"
+    | "back"
+    | "back_width"
+    | "back_thickness"
+    | "shoulders"
+    | "shoulders_side"
+    | "shoulders_rear"
+    | "arms"
+    | "biceps"
+    | "triceps"
+    | "core"
+    | "legs_front"
+    | "legs_back"
+    | "glutes"
+    | "calves"
+  )[];
   age?: number;
   height?: number;
   weight?: number;
@@ -166,6 +185,8 @@ export type PlanExercise = {
   estimated: boolean;
   /** Trained with bodyweight: there is no weight to type. */
   bodyweight?: boolean;
+  /** Small explanatory line under the row (a run's "so läuft es"). */
+  note?: string;
   /** The plan's effort target in words, e.g. "2 in Reserve"; absent without one. */
   effort?: string;
   /** Warm-up sets in words, e.g. "40 kg × 5 · 55 kg × 3"; absent without any. */
@@ -188,7 +209,15 @@ export type PlanDay = {
   kind: PlanKind;
   name: string;
   focus: string;
+  /** Usual weekday (1 = Monday) the plan stores; none = not fixed. */
+  weekday?: number | null;
+  /** Weekdays of a mobility routine or the morning routine. */
+  weekdays?: number[];
   exercises: PlanExercise[];
+  /** The run type of a run session (catalog key); absent otherwise. */
+  runType?: string;
+  /** Replaces the exercise count on the card (a run's duration). */
+  summary?: string;
 };
 /**
  * Why the plan looks the way it does. Written by the model from the saved
@@ -209,6 +238,8 @@ export type PlanExplanation = {
 };
 export type Plan = {
   split: string;
+  /** Arnold's two sentences on the plan (planner v2). */
+  why?: string[];
   days: PlanDay[];
   explanation?: PlanExplanation;
   /** Arnold's weekly direct sets per muscle group (the card never counts). */

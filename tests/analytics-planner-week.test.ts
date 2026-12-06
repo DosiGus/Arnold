@@ -195,6 +195,35 @@ const B08 = withRun(
     base_minutes_per_week: 150,
   },
 );
+// Since the guard rails (05.12.2026) hard and long runs keep away from heavy
+// legs on both sides, so with a hard run the running week has no heavy day at
+// all. B08H is B08 with one easy run, which keeps its heavy day.
+const B08H = withRun(
+  {
+    primary_goal: "endurance_running",
+    strength_level: "beginner",
+    days_per_week: 4,
+  },
+  {
+    goal: "10k",
+    race_distance_km: 10,
+    runs_per_week: 1,
+    longest_run_4w_min: 70,
+    base_minutes_per_week: 150,
+  },
+);
+// B27 with one easy run: with hard and long runs a running week has no heavy
+// leg day any more (guard rails 05.12.2026), but the race lock needs one.
+const B27H = withRun(
+  { primary_goal: "endurance_running", days_per_week: 5 },
+  {
+    goal: "10k",
+    race_distance_km: 10,
+    runs_per_week: 1,
+    longest_run_4w_min: 60,
+    base_minutes_per_week: 150,
+  },
+);
 const B27 = withRun(
   { primary_goal: "endurance_running", days_per_week: 5 },
   {
@@ -436,10 +465,10 @@ describe("P26, B37, G-19: the partial first week", () => {
 
 describe("B08: strength beginner, experienced runner, 10 km", () => {
   test("weeks 1–4 without a heavy day, from week 5 the heavy day", () => {
-    const t = template(B08);
+    const t = template(B08H);
     expect(t.days.some((d) => d.leg_load === "heavy")).toBe(true);
     for (const n of [1, 2, 3, 4]) {
-      const w = planWeek(t, stateOf(t, {}, n), B08);
+      const w = planWeek(t, stateOf(t, {}, n), B08H);
       expect(
         w.days.some((d) => d.leg_load === "heavy"),
         `week ${n}`,
@@ -458,17 +487,18 @@ describe("B08: strength beginner, experienced runner, 10 km", () => {
         t.weekly_sets.legs!.allowed_max,
       );
       expect(w.max_hard_units_week).toBe(2);
-      expect(w.hard_units_planned).toBe(1);
+      // One easy run only: no hard run, and the heavy day is still lowered.
+      expect(w.hard_units_planned).toBe(0);
     }
-    const w5 = planWeek(t, stateOf(t, {}, 5), B08);
+    const w5 = planWeek(t, stateOf(t, {}, 5), B08H);
     expect(w5.days.some((d) => d.leg_load === "heavy")).toBe(true);
-    expect(w5.hard_units_planned).toBe(2);
-    expect(w5.max_hard_runs).toBe(1);
+    expect(w5.hard_units_planned).toBe(1);
+    expect(w5.max_hard_runs).toBe(0);
   });
 
   test("a lowered day keeps at most 5 leg sets with RIR >= 3 on its leg slots", () => {
-    const t = template(B08);
-    const w = planWeek(t, stateOf(t, {}, 1), B08);
+    const t = template(B08H);
+    const w = planWeek(t, stateOf(t, {}, 1), B08H);
     const legPatterns = [
       "squat",
       "hinge",
@@ -508,14 +538,14 @@ describe("B20 / F71: strength after a pause", () => {
   const gap = (days: number, profile = p0()) =>
     planWeek(t, stateOf(t, { strength_gap_days: days }), profile);
 
-  test("OR-111: an advanced person after a 3-12 month break re-enters (the break, not the level)", () => {
+  test("OR-111 (changed 05.12.2026): the setup answer on the last training no longer lowers an experienced person, only a measured gap does", () => {
     const profile = p0({
       strength_level: "advanced",
       strength_last_training: "3to12m",
     });
     const w = planWeek(t, stateOf(t, { strength_gap_days: null }, 1), profile);
-    expect(w.modifiers).toContain("reentry_strength");
-    expect(Math.min(...rirs(w))).toBeGreaterThanOrEqual(3);
+    expect(w.modifiers).not.toContain("reentry_strength");
+    expect(setsOf(w)).toEqual(setsOf(std));
   });
 
   test("40 days: sets at the lower range bound, RIR 3", () => {
@@ -561,56 +591,46 @@ describe("B20 / F71: strength after a pause", () => {
     const five = gap(181);
     expect(five.modifiers).toContain("ramp");
     // W2-09c (OR-54 Nr. 1): T is what the 2 sets per exercise give, never
-    // above the beginner minimum (was T = 6 over 4 planned sets).
+    // above the template (was T = 6 over 4 planned sets).
     expect(five.weekly_sets_target.chest).toBe(
       Math.round(groupSetsOfWeek(t, five, "chest")),
     );
+    // (the upper day has two chest presses now, so 2 sets per exercise may
+    // exceed the beginner minimum, never the template).
     expect(five.weekly_sets_target.chest!).toBeLessThanOrEqual(
-      Math.min(t.weekly_sets.chest!.target, row.min),
+      t.weekly_sets.chest!.target,
     );
     expect(Math.max(...setsOf(five))).toBeLessThanOrEqual(2);
   });
 });
 
 describe("B25 / R-F74-04: from 65", () => {
-  test("ramp in weeks 1–2 like a beginner at 65, not at 64", () => {
+  test("age alone is no ramp any more: 65 and 64 plan the same (05.12.2026)", () => {
     const old = p0({ age_years: 65 });
     const young = p0({ age_years: 64 });
     const t = template(old);
     expect(JSON.stringify(template(young).days)).toBe(JSON.stringify(t.days));
-    const w1 = planWeek(t, stateOf(t, {}, 1), old);
-    expect(w1.modifiers).toContain("ramp");
-    // W2-09a (OR-52 d): the ramp goes to the floor of the range, never above
-    // the planned T (U-b-7); chest T = 8 is what two upper days hold (one
-    // chest slot of at most 4 sets each), so the ramp keeps 8 (was 10).
-    // W2-09c (OR-54 Nr. 1): the slots carry T, so the ramp's 2 sets per
-    // exercise are its T (two chest slots: 4; was 8 over 4 planned sets).
-    const chest = t.weekly_sets.chest!;
-    expect(w1.weekly_sets_target.chest).toBe(
-      Math.round(groupSetsOfWeek(t, w1, "chest")),
-    );
-    expect(w1.weekly_sets_target.chest!).toBeLessThanOrEqual(
-      Math.min(chest.target, chest.range_min),
-    );
-    expect(planWeek(t, stateOf(t, {}, 3), old).modifiers).not.toContain("ramp");
-    expect(planWeek(t, stateOf(t, {}, 1), young).modifiers).not.toContain(
-      "ramp",
-    );
+    for (const n of [1, 3]) {
+      expect(planWeek(t, stateOf(t, {}, n), old).modifiers).not.toContain(
+        "ramp",
+      );
+      expect(planWeek(t, stateOf(t, {}, n), young).modifiers).not.toContain(
+        "ramp",
+      );
+    }
   });
 
-  test("pause stage one stricter: 10 days at 66 cut sets, at 64 only RIR +1", () => {
+  test("a pause of 10 days is the same at 66 and at 64: the age no longer makes the stage stricter", () => {
     const t = template(p0());
-    const std = setsOf(planWeek(t, standardStateFor(t, MON), p0()));
     const at = (age: number) =>
       planWeek(
         t,
         stateOf(t, { strength_gap_days: 10 }),
         p0({ age_years: age }),
       );
+    const std = setsOf(planWeek(t, standardStateFor(t, MON), p0()));
     expect(setsOf(at(64))).toEqual(std);
-    expect(setsOf(at(66)).reduce((a, b) => a + b)).toBeLessThan(
-      std.reduce((a, b) => a + b),
-    );
+    expect(setsOf(at(66))).toEqual(std);
   });
 });
 
@@ -780,21 +800,21 @@ describe("B27 / F40, F47, F103: race and taper (G-13)", () => {
   });
 
   test("B27b: 5 km locks 3 days (heavy again on X+4), 10 km 5, half marathon 7", () => {
-    const t = template(B27);
+    const t = template(B27H);
     const heavyDay = t.days.findIndex((d) => d.leg_load === "heavy");
     // Race so that the heavy day is X+4.
     const since = 4 - heavyDay;
-    const five = week(B27, {
+    const five = week(B27H, {
       days_since_race: since,
       last_race_distance: "5k",
     }).w;
     expect(five.days[heavyDay]!.leg_load).toBe("heavy");
-    const ten = week(B27, {
+    const ten = week(B27H, {
       days_since_race: since,
       last_race_distance: "10k",
     }).w;
     expect(ten.days[heavyDay]!.leg_load).not.toBe("heavy");
-    const half = week(B27, {
+    const half = week(B27H, {
       days_since_race: 1,
       last_race_distance: "half_marathon",
     }).w;

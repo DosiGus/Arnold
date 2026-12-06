@@ -65,20 +65,21 @@ const sentences = (): Array<[string, string]> => [
 ];
 
 describe("register of the check codes", () => {
-  test("91 codes: 18 hard, 23 overridable, 50 hint, plus 3 error codes (94)", () => {
+  test("91 codes: 22 hard, 1 overridable, 68 hint, plus 3 error codes (94)", () => {
     expect(PLAN_RULES).toHaveLength(91);
     expect(new Set(codes).size).toBe(91);
-    expect(byClass("hard")).toEqual([...PLAN_RULE_CODES_HARD]);
+    expect(byClass("hard").sort()).toEqual([...PLAN_RULE_CODES_HARD].sort());
     expect(byClass("overridable").sort()).toEqual(
       [...PLAN_RULE_CODES_OVERRIDABLE].sort(),
     );
-    expect(byClass("hint")).toEqual([...PLAN_RULE_CODES_HINT]);
+    expect(byClass("hint").sort()).toEqual([...PLAN_RULE_CODES_HINT].sort());
     expect(new Set(codes)).toEqual(new Set(PLAN_RULE_CODES));
     expect(Object.keys(OVERRIDE_ERRORS).sort()).toEqual(
       [...OVERRIDE_ERROR_CODES].sort(),
     );
     expect(codes.length + Object.keys(OVERRIDE_ERRORS).length).toBe(94);
-    expect(specOf("run_inside_heavy_leg_session").class).toBe("overridable");
+    expect(specOf("run_inside_heavy_leg_session").class).toBe("hard");
+    expect(byClass("overridable")).toEqual(["protect_area_high_load"]);
   });
 
   test("no dropped name and no code in use today appears in the register", () => {
@@ -173,14 +174,13 @@ describe("register of the check codes", () => {
         expect(spec.fix_hint_de, spec.code).not.toBeNull();
   });
 
-  test("scope only for overridable codes; drawback exactly for them", () => {
+  test("scope and drawback for every overridable code; no scope for the rest", () => {
     for (const spec of PLAN_RULES) {
       if (spec.class === "overridable") {
         expect(Array.isArray(spec.overridable_scope), spec.code).toBe(true);
         expect(DRAWBACKS[spec.code], spec.code).toBeTypeOf("string");
       } else {
         expect(spec.overridable_scope, spec.code).toBeNull();
-        expect(DRAWBACKS[spec.code], spec.code).toBeUndefined();
       }
     }
   });

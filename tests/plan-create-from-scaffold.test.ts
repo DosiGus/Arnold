@@ -43,16 +43,19 @@ const ALWAYS_HARD: PlanRule = {
   ],
 };
 
-/** An overridable finding with an empty scope. */
+/**
+ * An overridable finding on the first session of every plan (the only
+ * overridable rule is the protected area; it names a session).
+ */
 const ALWAYS_OVERRIDABLE: PlanRule = {
-  codes: ["hard_units_exceeded"],
-  check: () => [
+  codes: ["protect_area_high_load"],
+  check: (input) => [
     {
-      code: "hard_units_exceeded",
+      code: "protect_area_high_load",
       message_de: "",
       fix_hint_de: null,
       drawback_de: null,
-      scope: {},
+      scope: { session_id: input.plan.sessions[0]!.session_id },
       data: {},
     },
   ],
@@ -195,16 +198,17 @@ describe.each(["B01", "B22"])("createFromScaffold for %s", (id) => {
       planner: "v2",
       planRules: [ALWAYS_OVERRIDABLE],
     });
-    const response = await h.plans.createFromScaffold(
-      inputOf(scaffold, {
-        overrides: [
-          {
-            code: "hard_units_exceeded",
-            user_wording: "Ich will diese Woche bewusst mehr hart trainieren.",
-          },
-        ],
-      }),
-    );
+    const input = inputOf(scaffold);
+    const response = await h.plans.createFromScaffold({
+      ...input,
+      overrides: [
+        {
+          code: "protect_area_high_load",
+          scope: { session_id: input.built.strength[0]!.session_key },
+          user_wording: "Ich will trotz Schonung bewusst so trainieren.",
+        },
+      ],
+    });
     expect(response.ok, JSON.stringify(response.error)).toBe(true);
     const validation = response.result!.validation!;
     expect(validation.valid).toBe(true);
@@ -222,11 +226,17 @@ describe.each(["B01", "B22"])("createFromScaffold for %s", (id) => {
   it("refuses an exception without the user's wording and writes nothing", async () => {
     const h = harness("empty", { dataset: DATASET, planner: "v2" });
     const before = await rowCounts(h);
-    const response = await h.plans.createFromScaffold(
-      inputOf(scaffold, {
-        overrides: [{ code: "hard_units_exceeded", user_wording: "" }],
-      }),
-    );
+    const input = inputOf(scaffold);
+    const response = await h.plans.createFromScaffold({
+      ...input,
+      overrides: [
+        {
+          code: "protect_area_high_load",
+          scope: { session_id: input.built.strength[0]!.session_key },
+          user_wording: "",
+        },
+      ],
+    });
     expect(response.ok).toBe(false);
     expect(response.error!.code).toBe("OVERRIDE_REASON_MISSING");
     expect(await rowCounts(h)).toEqual(before);

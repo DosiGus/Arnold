@@ -64,6 +64,7 @@ import {
   PLACEMENTS,
   type OnboardingView,
   type Plan,
+  type PlanDay,
   type Profile,
 } from "../demo/model.js";
 import {
@@ -74,6 +75,7 @@ import {
   nextArea,
   parseRunTime,
   runPacesText,
+  withRunPaces,
   runRefDate,
   runDaysChange,
   runRefWhenOf,
@@ -85,6 +87,7 @@ import {
   type ProposalSession,
   weekStripOf,
   weekUnitsOf,
+  FOCUS_REGION_LABEL,
   WEEKDAY_NAMES,
   WEEKDAY_SHORT,
 } from "../model/onboarding.js";
@@ -92,6 +95,10 @@ import { WEEKDAYS, type Weekday } from "../../shared/weekdays.js";
 import {
   BODY_AREA_LABEL,
   BODY_AREAS,
+  FOCUS_AREA_LABEL,
+  FOCUS_AREAS_MAX,
+  FOCUS_AREAS_OF,
+  FOCUS_REGIONS,
   KNOWN_LOAD_MAX_KG,
   type OnboardingState,
 } from "../../shared/onboarding-contract.js";
@@ -101,12 +108,18 @@ import {
 } from "../../shared/health-notice.js";
 import {
   morningTextOf,
+  cardioFinisherOf,
+  DayPicker,
   PlanV2Details,
   PlanV2Week,
   ProposalWeek,
   WeekGrid,
 } from "./proposal-week.js";
-import { planExtrasOf, type PlanExtras } from "../model/plan-v2.js";
+import {
+  planExtrasOf,
+  type FindingRow,
+  type PlanExtras,
+} from "../model/plan-v2.js";
 import { Wheel, WheelGroup, WheelUnit } from "./wheel.js";
 import { Choice, MultiChoice, MultiSegmented, Section } from "./parts.js";
 import { ExerciseQuestion } from "./exercise-picker.js";
@@ -574,6 +587,46 @@ function AnswerInput({
           onChange={(pause) => pickStand({ ...stand, pause })}
           options={STAND_PAUSE}
         />
+      );
+    case "focusRegion":
+      return (
+        <Choice
+          label="Fokus"
+          value={p.focusRegion}
+          onChange={(focusRegion) =>
+            update({
+              focusRegion,
+              // Areas outside the new direction fall away.
+              focusAreas: (p.focusAreas ?? []).filter((a) =>
+                FOCUS_AREAS_OF[focusRegion].includes(a),
+              ),
+            })
+          }
+          options={FOCUS_REGIONS.map((r) => ({
+            value: r,
+            label: FOCUS_REGION_LABEL[r],
+          }))}
+        />
+      );
+    case "focusAreas":
+      return (
+        <>
+          <p className="m-0 text-xs text-secondary">
+            Bis zu zwei. Sie bekommen mehr Sätze im Plan.
+          </p>
+          <MultiChoice
+            label="Schwerpunkte"
+            value={p.focusAreas}
+            onChange={(next) =>
+              // At most two: a third tap replaces the oldest choice.
+              update({ focusAreas: next.slice(-FOCUS_AREAS_MAX) })
+            }
+            options={FOCUS_AREAS_OF[p.focusRegion ?? "balanced"].map((a) => ({
+              value: a,
+              label: FOCUS_AREA_LABEL[a],
+            }))}
+          />
+        </>
       );
     case "daysChange":
       return (
@@ -1358,6 +1411,28 @@ const setsOf = (plan: Plan): [string, number][] =>
 
 function VolumeChart({ plan }: { plan: Plan }) {
   const rows = setsOf(plan);
+  const ranges = new Map(
+    (plan.weeklySets ?? []).map((r) => [r.muscle, [r.min, r.max] as const]),
+  );
+  // In the range: green; below it: red; above it: orange; no range: neutral.
+  const stateOf = (muscle: string, n: number) => {
+    const [min, max] = ranges.get(muscle) ?? [null, null];
+    if (min !== null && n < min) return "low" as const;
+    if (max !== null && n > max) return "high" as const;
+    return min !== null || max !== null ? ("ok" as const) : ("none" as const);
+  };
+  const BAR = {
+    ok: "bg-success-solid",
+    low: "bg-danger-solid",
+    high: "bg-warning-solid",
+    none: "bg-primary-solid",
+  } as const;
+  const STATE_TEXT = {
+    ok: "im Bereich",
+    low: "unter dem Bereich",
+    high: "über dem Bereich",
+    none: "",
+  } as const;
   const [open, setOpen] = useState(false);
   // Without strength sessions there are no sets to count.
   if (!rows.length || !plan.days.some((d) => d.kind === "strength"))
@@ -1377,6 +1452,22 @@ function VolumeChart({ plan }: { plan: Plan }) {
         <span className="text-sm text-secondary">
           Direkte Arbeitssätze pro Muskelgruppe
         </span>
+        {ranges.size > 0 && (
+          <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-secondary">
+            <span className="flex items-center gap-1.5">
+              <span className="size-2 rounded-full bg-success-solid" />
+              im Bereich
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="size-2 rounded-full bg-danger-solid" />
+              darunter
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="size-2 rounded-full bg-warning-solid" />
+              darüber
+            </span>
+          </span>
+        )}
       </div>
       <div
         className="overflow-hidden transition-[max-height] duration-500 ease-out"
@@ -1404,10 +1495,10 @@ function VolumeChart({ plan }: { plan: Plan }) {
               <span
                 className="h-2 overflow-hidden rounded-full bg-secondary-soft"
                 role="img"
-                aria-label={`${muscle}: ${n} Sätze pro Woche`}
+                aria-label={`${muscle}: ${n} Sätze pro Woche${stateOf(muscle, n) !== "none" ? `, ${STATE_TEXT[stateOf(muscle, n)]}` : ""}`}
               >
                 <span
-                  className="block h-full rounded-full bg-primary-solid transition-all duration-700"
+                  className={`block h-full rounded-full transition-all duration-700 ${BAR[stateOf(muscle, n)]}`}
                   style={{ width: `${Math.min(100, (n / scale) * 100)}%` }}
                 />
               </span>
@@ -1453,7 +1544,7 @@ function SampleWeek({ plan }: { plan: Plan }) {
           <span className="text-xs text-secondary">{morningText}</span>
         )}
       </div>
-      <WeekGrid days={weekStripOf(days, [], false)} />
+      <WeekGrid days={weekStripOf(days)} />
     </section>
   );
 }
@@ -1527,10 +1618,13 @@ function PlanExplanationRow({
   plan,
   profile,
   onAsk,
+  findings = [],
 }: {
   plan: Plan;
   profile?: Profile;
   onAsk?: (sentence: string) => void;
+  /** The check's remarks, already merged; shown inside the report. */
+  findings?: FindingRow[];
 }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLElement>(null);
@@ -1544,12 +1638,13 @@ function PlanExplanationRow({
     return () => document.removeEventListener("pointerdown", away);
   }, [open]);
   const x = plan.explanation;
-  if (!x) return null;
+  const why = plan.why?.join(" ") ?? "";
+  if (!x && !why && !findings.length) return null;
   const sets = new Map(setsOf(plan));
   const facts = profile ? considered(profile) : [];
   const scale = Math.max(
     20,
-    ...x.volume.map((v) => Math.max(v.max, sets.get(v.muscle) ?? 0)),
+    ...(x?.volume ?? []).map((v) => Math.max(v.max, sets.get(v.muscle) ?? 0)),
   );
   return (
     <section ref={root} className="flex flex-col gap-3">
@@ -1578,9 +1673,28 @@ function PlanExplanationRow({
             key="body"
             className="flex flex-col gap-3 rounded-2xl border border-subtle bg-surface p-4"
           >
-            <ReportSection title="Dein Plan in einem Satz">
-              <p className="m-0 text-sm text-secondary">{x.summary}</p>
-            </ReportSection>
+            {why && (
+              <p className="m-0 text-sm" data-testid="plan-why">
+                {why}
+              </p>
+            )}
+            {findings.length > 0 && (
+              <ReportSection title="Worauf du achten kannst">
+                <ul className="m-0 flex list-none flex-col gap-2 p-0">
+                  {findings.map((f) => (
+                    <li key={f.key} className="flex flex-col gap-0.5 text-sm">
+                      <span className="text-secondary">{f.message}</span>
+                      {f.hint && <span className="text-xs">{f.hint}</span>}
+                    </li>
+                  ))}
+                </ul>
+              </ReportSection>
+            )}
+            {x && (
+              <ReportSection title="Dein Plan in einem Satz">
+                <p className="m-0 text-sm text-secondary">{x.summary}</p>
+              </ReportSection>
+            )}
 
             {facts.length > 0 && (
               <ReportSection title="Das habe ich berücksichtigt">
@@ -1600,122 +1714,132 @@ function PlanExplanationRow({
               </ReportSection>
             )}
 
-            <ReportSection title="Warum dieser Aufbau">
-              <p className="m-0 text-sm text-secondary">{x.split}</p>
-            </ReportSection>
+            {x && (
+              <>
+                <ReportSection title="Warum dieser Aufbau">
+                  <p className="m-0 text-sm text-secondary">{x.split}</p>
+                </ReportSection>
 
-            {x.volume.length > 0 && (
-              <ReportSection title="Wie viel du pro Muskel trainierst">
-                <p className="m-0 text-sm text-secondary">
-                  Ein Satz ist ein Block Wiederholungen, zum Beispiel 8 Mal
-                  Bankdrücken. Der grüne Streifen zeigt, wie viele Sätze pro
-                  Woche für dein Ziel passen. Dein Plan zielt genau darauf.
-                  Liegt ein Muskel trotzdem darunter, steht dort der Grund.
-                </p>
-                <ul className="m-0 mt-1 flex list-none flex-col gap-3.5 p-0">
-                  {x.volume.map((v) => {
-                    const n = sets.get(v.muscle) ?? 0;
-                    const st = volumeStatus(n, v.min, v.max, !!v.note);
-                    return (
-                      <li key={v.muscle} className="flex flex-col gap-1.5">
-                        <div className="flex items-center justify-between gap-3">
-                          <span className="text-sm">{v.muscle}</span>
-                          <Badge color={st.color} variant="soft" size="sm" pill>
-                            {st.label}
-                          </Badge>
-                        </div>
-                        <div
-                          className="relative h-2 w-full overflow-hidden rounded-full bg-secondary-soft"
-                          role="img"
-                          aria-label={`${v.muscle}: ${n} Sätze, empfohlen ${v.min} bis ${v.max}: ${st.label}`}
+                {x.volume.length > 0 && (
+                  <ReportSection title="Wie viel du pro Muskel trainierst">
+                    <p className="m-0 text-sm text-secondary">
+                      Ein Satz ist ein Block Wiederholungen, zum Beispiel 8 Mal
+                      Bankdrücken. Der grüne Streifen zeigt, wie viele Sätze pro
+                      Woche für dein Ziel passen. Dein Plan zielt genau darauf.
+                      Liegt ein Muskel trotzdem darunter, steht dort der Grund.
+                    </p>
+                    <ul className="m-0 mt-1 flex list-none flex-col gap-3.5 p-0">
+                      {x.volume.map((v) => {
+                        const n = sets.get(v.muscle) ?? 0;
+                        const st = volumeStatus(n, v.min, v.max, !!v.note);
+                        return (
+                          <li key={v.muscle} className="flex flex-col gap-1.5">
+                            <div className="flex items-center justify-between gap-3">
+                              <span className="text-sm">{v.muscle}</span>
+                              <Badge
+                                color={st.color}
+                                variant="soft"
+                                size="sm"
+                                pill
+                              >
+                                {st.label}
+                              </Badge>
+                            </div>
+                            <div
+                              className="relative h-2 w-full overflow-hidden rounded-full bg-secondary-soft"
+                              role="img"
+                              aria-label={`${v.muscle}: ${n} Sätze, empfohlen ${v.min} bis ${v.max}: ${st.label}`}
+                            >
+                              <span
+                                className="absolute top-0 h-full bg-success-soft"
+                                style={{
+                                  left: `${(v.min / scale) * 100}%`,
+                                  width: `${((v.max - v.min) / scale) * 100}%`,
+                                }}
+                              />
+                              <span
+                                className={`absolute top-0 left-0 h-full rounded-full ${st.bar}`}
+                                style={{
+                                  width: `${Math.min(100, (n / scale) * 100)}%`,
+                                }}
+                              />
+                            </div>
+                            <span className="text-xs text-secondary">
+                              {n} {n === 1 ? "Satz" : "Sätze"} pro Woche,
+                              passend wären {v.min} bis {v.max}.
+                              {v.note ? ` ${v.note}` : ""}
+                            </span>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                    <p className="m-0 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-secondary">
+                      <span className="flex items-center gap-1">
+                        <span className="size-2 rounded-full bg-success-solid" />
+                        im Zielbereich
+                      </span>
+                      <span className="flex items-center gap-1">
+                        <span className="size-2 rounded-full bg-warning-solid" />
+                        darunter
+                      </span>
+                      <span className="flex items-center gap-1">
+                        <span className="size-2 rounded-full bg-success-soft" />
+                        grüner Streifen = passender Bereich
+                      </span>
+                    </p>
+                  </ReportSection>
+                )}
+
+                {x.exercises.length > 0 && (
+                  <ReportSection title="Die wichtigsten Übungen und warum">
+                    <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
+                      {x.exercises.map((e) => (
+                        <li key={e.name} className="flex flex-col text-sm">
+                          <span>{e.name}</span>
+                          <span className="text-secondary">{e.reason}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </ReportSection>
+                )}
+
+                <ReportSection title="So steigerst du dich">
+                  <p className="m-0 text-sm text-secondary">{x.progression}</p>
+                </ReportSection>
+
+                {x.adjust.length > 0 && onAsk && (
+                  <ReportSection title="So passt du den Plan an">
+                    <div className="flex flex-wrap gap-1.5">
+                      {x.adjust.map((a) => (
+                        <Button
+                          key={a}
+                          color="secondary"
+                          variant="outline"
+                          size="sm"
+                          pill
+                          onClick={() => onAsk(a)}
                         >
-                          <span
-                            className="absolute top-0 h-full bg-success-soft"
-                            style={{
-                              left: `${(v.min / scale) * 100}%`,
-                              width: `${((v.max - v.min) / scale) * 100}%`,
-                            }}
-                          />
-                          <span
-                            className={`absolute top-0 left-0 h-full rounded-full ${st.bar}`}
-                            style={{
-                              width: `${Math.min(100, (n / scale) * 100)}%`,
-                            }}
-                          />
-                        </div>
-                        <span className="text-xs text-secondary">
-                          {n} {n === 1 ? "Satz" : "Sätze"} pro Woche, passend
-                          wären {v.min} bis {v.max}.{v.note ? ` ${v.note}` : ""}
-                        </span>
-                      </li>
-                    );
-                  })}
-                </ul>
-                <p className="m-0 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-secondary">
-                  <span className="flex items-center gap-1">
-                    <span className="size-2 rounded-full bg-success-solid" />
-                    im Zielbereich
-                  </span>
-                  <span className="flex items-center gap-1">
-                    <span className="size-2 rounded-full bg-warning-solid" />
-                    darunter
-                  </span>
-                  <span className="flex items-center gap-1">
-                    <span className="size-2 rounded-full bg-success-soft" />
-                    grüner Streifen = passender Bereich
-                  </span>
-                </p>
-              </ReportSection>
-            )}
+                          {a}
+                        </Button>
+                      ))}
+                    </div>
+                    <p className="m-0 text-xs text-secondary">
+                      Tippe einen Vorschlag an oder sag es im Chat in eigenen
+                      Worten.
+                    </p>
+                  </ReportSection>
+                )}
 
-            {x.exercises.length > 0 && (
-              <ReportSection title="Die wichtigsten Übungen und warum">
-                <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
-                  {x.exercises.map((e) => (
-                    <li key={e.name} className="flex flex-col text-sm">
-                      <span>{e.name}</span>
-                      <span className="text-secondary">{e.reason}</span>
-                    </li>
-                  ))}
-                </ul>
-              </ReportSection>
-            )}
-
-            <ReportSection title="So steigerst du dich">
-              <p className="m-0 text-sm text-secondary">{x.progression}</p>
-            </ReportSection>
-
-            {x.adjust.length > 0 && onAsk && (
-              <ReportSection title="So passt du den Plan an">
-                <div className="flex flex-wrap gap-1.5">
-                  {x.adjust.map((a) => (
-                    <Button
-                      key={a}
-                      color="secondary"
-                      variant="outline"
-                      size="sm"
-                      pill
-                      onClick={() => onAsk(a)}
-                    >
-                      {a}
-                    </Button>
-                  ))}
-                </div>
-                <p className="m-0 text-xs text-secondary">
-                  Tippe einen Vorschlag an oder sag es im Chat in eigenen
-                  Worten.
-                </p>
-              </ReportSection>
-            )}
-
-            {x.unknowns.length > 0 && (
-              <ReportSection title="Was ich nicht wusste">
-                <ul className="m-0 flex list-none flex-col gap-1 p-0 text-sm text-secondary">
-                  {x.unknowns.map((u) => (
-                    <li key={u}>{u}</li>
-                  ))}
-                </ul>
-              </ReportSection>
+                {x.unknowns.length > 0 && (
+                  <ReportSection title="Was ich nicht wusste">
+                    <ul className="m-0 flex list-none flex-col gap-1 p-0 text-sm text-secondary">
+                      {x.unknowns.map((u) => (
+                        <li key={u}>{u}</li>
+                      ))}
+                    </ul>
+                  </ReportSection>
+                )}
+              </>
             )}
 
             <Button
@@ -1783,14 +1907,143 @@ function GoalsProposal({
   );
 }
 
+/* ----------------------------------------------------------- week timeline */
+
+/**
+ * The plan's sessions by weekday, Monday first: the weekday the plan stores,
+ * else Arnold's example week (kinds per day, in order). Null when a session
+ * finds no day: the card then keeps the list by kind.
+ */
+export function weekTimelineOf(plan: Plan): PlanDay[][] | null {
+  const sessions = plan.days.filter((d) => d.kind !== "morning");
+  if (sessions.length === 0) return null;
+  const rows: PlanDay[][] = Array.from({ length: 7 }, () => []);
+  const left: PlanDay[] = [];
+  for (const d of sessions) {
+    const day = d.weekday ?? d.weekdays?.[0] ?? null;
+    if (day !== null && day >= 1 && day <= 7) rows[day - 1]!.push(d);
+    else left.push(d);
+  }
+  if (left.length > 0) {
+    const week = plan.week;
+    if (!week) return null;
+    week.forEach((kinds, i) => {
+      for (const kind of kinds) {
+        const at = left.findIndex((d) => d.kind === kind);
+        if (at >= 0) rows[i]!.push(left.splice(at, 1)[0]!);
+      }
+    });
+    if (left.length > 0) return null;
+  }
+  return rows;
+}
+
+const DOT = {
+  strength: "bg-info-solid",
+  run: "bg-discovery-solid",
+  mobility: "bg-success-solid",
+  morning: "bg-secondary-soft border border-strong",
+} as const;
+
+/** The card's outline in the color of its kind, as in the week strip. */
+const CARD_BORDER: Partial<Record<PlanDay["kind"], string>> = {
+  strength: "border-info-outline",
+  run: "border-discovery-outline",
+  mobility: "border-success-outline",
+};
+
+const KIND_LEGEND: [keyof typeof DOT, string][] = [
+  ["strength", "Kraft"],
+  ["run", "Laufen"],
+  ["mobility", "Mobility"],
+];
+
+/** Weekdays on the left, the sessions in week order on a rail (Kevin, 06.12.). */
+function WeekTimeline({
+  rows,
+  morningDays,
+  morningFocus,
+  card,
+}: {
+  rows: PlanDay[][];
+  morningDays: number[];
+  morningFocus: string;
+  card: (d: PlanDay, morning: string | null) => React.ReactNode;
+}) {
+  const kinds = new Set(rows.flat().map((d) => d.kind));
+  return (
+    <div className="flex flex-col gap-2">
+      <ol aria-label="Wochenplan" className="m-0 flex list-none flex-col p-0">
+        {rows.map((entries, i) => {
+          const day = i + 1;
+          const morning = morningDays.includes(day)
+            ? `+ Morgenroutine${morningFocus ? `, ${morningFocus}` : ""}`
+            : null;
+          return (
+            <li key={day} className="flex gap-2">
+              <span
+                className={`w-7 shrink-0 pt-4 text-right text-sm ${entries.length ? "font-medium" : "text-secondary"}`}
+              >
+                {WEEKDAY_SHORT[i]}
+              </span>
+              <div className="flex min-w-0 flex-1 flex-col">
+                {entries.length === 0 ? (
+                  <div className="flex gap-3">
+                    <span className="relative w-4 shrink-0">
+                      <span className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-secondary-soft" />
+                      <span className="absolute left-1/2 top-[1.15rem] size-2 -translate-x-1/2 rounded-full border border-strong bg-surface" />
+                    </span>
+                    <span className="py-3 text-sm text-secondary">
+                      Ruhetag{morning ? ` ${morning}` : ""}
+                    </span>
+                  </div>
+                ) : (
+                  entries.map((d, n) => (
+                    <div key={d.id} className="flex gap-3">
+                      <span className="relative w-4 shrink-0">
+                        <span className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-secondary-soft" />
+                        <span
+                          className={`absolute left-1/2 top-4 size-3 -translate-x-1/2 rounded-full ${DOT[d.kind]}`}
+                          aria-hidden="true"
+                        />
+                      </span>
+                      <div className="min-w-0 flex-1 pb-2.5">
+                        {card(d, n === 0 ? morning : null)}
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+      <ul
+        aria-label="Legende"
+        className="m-0 flex list-none gap-4 p-0 pl-9 text-xs text-secondary"
+      >
+        {KIND_LEGEND.filter(([k]) => kinds.has(k)).map(([k, label]) => (
+          <li key={k} className="flex items-center gap-1.5">
+            <span className={`size-2.5 rounded-full ${DOT[k]}`} />
+            {label}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 export function PlanOverview({
-  plan,
+  plan: storedPlan,
   profile,
   onAsk,
   goals,
   editing,
   week,
   extras,
+  dayPicker,
+  finisher,
+  explanationAbove,
 }: {
   plan: Plan;
   profile?: Profile;
@@ -1806,7 +2059,21 @@ export function PlanOverview({
   week?: React.ReactNode;
   /** Route v2: leg load, hold time, supersets, cardio, findings (W7-02). */
   extras?: PlanExtras | null;
+  /** The proposal: the weekday chooser inside a session's card. */
+  dayPicker?: (d: PlanDay) => React.ReactNode;
+  /** The explanation sits above the card already (the proposal). */
+  explanationAbove?: boolean;
+  /** The proposal: optional light cardio after each strength session. */
+  finisher?: {
+    checked: boolean;
+    disabled: boolean;
+    onChange: (on: boolean) => void;
+  };
 }) {
+  const plan = useMemo(
+    () => withRunPaces(storedPlan, profile?.runRef, localToday()),
+    [storedPlan, profile?.runRef],
+  );
   const [openId, setOpenId] = useState<string | null>(null);
   const [panel, setPanel] = useState<OpenPanel>(null);
   const missing = editing ? missingLoadsOf(editing.sessions) : 0;
@@ -1815,6 +2082,140 @@ export function PlanOverview({
   const exercises = plan.days.reduce((n, d) => n + d.exercises.length, 0);
   // Split and exercise count describe strength sessions.
   const strength = plan.days.some((d) => d.kind === "strength");
+  const dayCard = (d: PlanDay, n: number | null, morning: string | null) => {
+    const open = openId === d.id;
+    const editable = editing?.sessions.get(d.id);
+    return (
+      <div
+        className={`overflow-hidden rounded-2xl border bg-surface ${CARD_BORDER[d.kind] ?? "border-subtle"}`}
+      >
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpenId(open ? null : d.id)}
+          className="flex w-full items-center gap-3 p-4 text-left transition-colors hover:bg-secondary-soft focus-visible:outline-2"
+        >
+          {n !== null && (
+            <span
+              className={`flex size-9 shrink-0 items-center justify-center rounded-full text-sm font-medium transition-colors duration-300 ${open ? "bg-primary-solid text-white" : "bg-secondary-soft"}`}
+            >
+              {n}
+            </span>
+          )}
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span className="heading-xs m-0">{d.name}</span>
+            <span className="truncate text-sm text-secondary">{d.focus}</span>
+          </span>
+          <Badge color="secondary" variant="soft" pill>
+            {d.summary ??
+              `${d.exercises.length} ${d.exercises.length === 1 ? "Übung" : "Übungen"}`}
+          </Badge>
+          <ChevronDown
+            className={`size-4 shrink-0 text-secondary transition-transform duration-300 ${open ? "rotate-180" : ""}`}
+          />
+        </button>
+        <AnimateLayout
+          hideOverflow
+          initial={{ opacity: 0 }}
+          enter={{ opacity: 1, duration: 200 }}
+          exit={{ opacity: 0, duration: 100 }}
+        >
+          {open && editable && editing && (
+            <div key="edit" className="border-t border-subtle px-4 pb-1">
+              <ProposalExercises
+                session={editable}
+                editor={editing.editor}
+                panel={panel}
+                setPanel={setPanel}
+              />
+            </div>
+          )}
+          {open && !editable && (
+            <ul
+              key="list"
+              className="m-0 flex list-none flex-col border-t border-subtle px-4 pb-2"
+            >
+              {d.exercises.map((e, n) => (
+                <li
+                  key={e.id}
+                  className="flex items-center gap-3 border-b border-subtle py-3 last:border-b-0"
+                >
+                  <span className="w-4 shrink-0 text-sm text-secondary tabular-nums">
+                    {n + 1}
+                  </span>
+                  <span className="flex min-w-0 flex-1 flex-col gap-1">
+                    <span className="flex items-center gap-1.5">
+                      {goalOf(e.exerciseId) && (
+                        <Flag
+                          className="size-4 shrink-0 text-success"
+                          aria-label="Zielübung"
+                        />
+                      )}
+                      {e.name}
+                    </span>
+                    {goalOf(e.exerciseId) && (
+                      <span className="text-xs text-success">
+                        {goalOf(e.exerciseId)}
+                      </span>
+                    )}
+                    {e.note && (
+                      <span className="text-xs text-secondary">{e.note}</span>
+                    )}
+                    <span className="flex flex-wrap items-center gap-1.5">
+                      {extras?.items.get(e.id)?.superset && (
+                        <Badge color="info" variant="soft" size="sm">
+                          Supersatz {extras.items.get(e.id)!.superset}
+                        </Badge>
+                      )}
+                      <Badge color="secondary" variant="outline" size="sm">
+                        {extras?.items.get(e.id)?.hold ??
+                          e.detail ??
+                          `${e.sets ?? "?"} × ${e.reps}`}
+                      </Badge>
+                    </span>
+                  </span>
+                  <span className="shrink-0 text-right tabular-nums">
+                    {e.detail || extras?.items.get(e.id)?.hold ? null : e.kg ===
+                      null ? (
+                      <span className="text-sm text-secondary">
+                        Gewicht offen
+                      </span>
+                    ) : (
+                      <>
+                        {e.estimated && (
+                          <span className="text-secondary">≈ </span>
+                        )}
+                        <span className="font-medium">
+                          {String(e.kg).replace(".", ",")}
+                        </span>
+                        <span className="text-sm text-secondary"> kg</span>
+                      </>
+                    )}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </AnimateLayout>
+        {open && dayPicker?.(d)}
+        {finisher && d.kind === "strength" && (
+          <div className="px-4 pb-3">
+            <Checkbox
+              checked={finisher.checked}
+              disabled={finisher.disabled}
+              onCheckedChange={(on) => finisher.onChange(on === true)}
+              label="Optional: 10 bis 15 Min. lockeres Cardio danach"
+            />
+          </div>
+        )}
+        {morning && (
+          <p className="m-0 px-4 pb-3 text-sm text-secondary">{morning}</p>
+        )}
+      </div>
+    );
+  };
+  const timeline = weekTimelineOf(plan);
+
   return (
     <div className="flex flex-col gap-5">
       <div
@@ -1839,7 +2240,14 @@ export function PlanOverview({
         ))}
       {extras && <PlanV2Details extras={extras} editor={editing?.editor} />}
 
-      <PlanExplanationRow plan={plan} profile={profile} onAsk={onAsk} />
+      {!explanationAbove && (
+        <PlanExplanationRow
+          plan={plan}
+          profile={profile}
+          onAsk={onAsk}
+          findings={extras?.findings}
+        />
+      )}
 
       {editing && (
         <>
@@ -1848,142 +2256,44 @@ export function PlanOverview({
         </>
       )}
 
-      <div className="flex flex-col gap-2.5">
-        {plan.days.map((d, i) => {
-          const open = openId === d.id;
-          const editable = editing?.sessions.get(d.id);
-          const first = i === 0 || plan.days[i - 1].kind !== d.kind;
-          const n =
-            plan.days.slice(0, i).filter((x) => x.kind === d.kind).length + 1;
-          return (
-            <Fragment key={d.id}>
-              {first && (
-                <h3 className="heading-xs m-0 mt-3 first:mt-0">
-                  {KIND_LABEL[d.kind]}
-                </h3>
-              )}
-              <div className="overflow-hidden rounded-2xl border border-subtle bg-surface">
-                <button
-                  type="button"
-                  aria-expanded={open}
-                  onClick={() => setOpenId(open ? null : d.id)}
-                  className="flex w-full items-center gap-3 p-4 text-left transition-colors hover:bg-secondary-soft focus-visible:outline-2"
-                >
-                  <span
-                    className={`flex size-9 shrink-0 items-center justify-center rounded-full text-sm font-medium transition-colors duration-300 ${open ? "bg-primary-solid text-white" : "bg-secondary-soft"}`}
-                  >
-                    {n}
-                  </span>
-                  <span className="flex min-w-0 flex-1 flex-col">
-                    <span className="heading-xs m-0">{d.name}</span>
-                    <span className="truncate text-sm text-secondary">
-                      {d.focus}
-                    </span>
-                  </span>
-                  <Badge color="secondary" variant="soft" pill>
-                    {d.exercises.length}{" "}
-                    {d.exercises.length === 1 ? "Übung" : "Übungen"}
-                  </Badge>
-                  <ChevronDown
-                    className={`size-4 shrink-0 text-secondary transition-transform duration-300 ${open ? "rotate-180" : ""}`}
-                  />
-                </button>
-                <AnimateLayout
-                  hideOverflow
-                  initial={{ opacity: 0 }}
-                  enter={{ opacity: 1, duration: 200 }}
-                  exit={{ opacity: 0, duration: 100 }}
-                >
-                  {open && editable && editing && (
-                    <div
-                      key="edit"
-                      className="border-t border-subtle px-4 pb-1"
-                    >
-                      <ProposalExercises
-                        session={editable}
-                        editor={editing.editor}
-                        panel={panel}
-                        setPanel={setPanel}
-                      />
-                    </div>
-                  )}
-                  {open && !editable && (
-                    <ul
-                      key="list"
-                      className="m-0 flex list-none flex-col border-t border-subtle px-4 pb-2"
-                    >
-                      {d.exercises.map((e, n) => (
-                        <li
-                          key={e.id}
-                          className="flex items-center gap-3 border-b border-subtle py-3 last:border-b-0"
-                        >
-                          <span className="w-4 shrink-0 text-sm text-secondary tabular-nums">
-                            {n + 1}
-                          </span>
-                          <span className="flex min-w-0 flex-1 flex-col gap-1">
-                            <span className="flex items-center gap-1.5">
-                              {goalOf(e.exerciseId) && (
-                                <Flag
-                                  className="size-4 shrink-0 text-success"
-                                  aria-label="Zielübung"
-                                />
-                              )}
-                              {e.name}
-                            </span>
-                            {goalOf(e.exerciseId) && (
-                              <span className="text-xs text-success">
-                                {goalOf(e.exerciseId)}
-                              </span>
-                            )}
-                            <span className="flex flex-wrap items-center gap-1.5">
-                              {extras?.items.get(e.id)?.superset && (
-                                <Badge color="info" variant="soft" size="sm">
-                                  Supersatz {extras.items.get(e.id)!.superset}
-                                </Badge>
-                              )}
-                              <Badge
-                                color="secondary"
-                                variant="outline"
-                                size="sm"
-                              >
-                                {extras?.items.get(e.id)?.hold ??
-                                  e.detail ??
-                                  `${e.sets ?? "?"} × ${e.reps}`}
-                              </Badge>
-                            </span>
-                          </span>
-                          <span className="shrink-0 text-right tabular-nums">
-                            {e.detail ||
-                            extras?.items.get(e.id)?.hold ? null : e.kg ===
-                              null ? (
-                              <span className="text-sm text-secondary">
-                                Gewicht offen
-                              </span>
-                            ) : (
-                              <>
-                                {e.estimated && (
-                                  <span className="text-secondary">≈ </span>
-                                )}
-                                <span className="font-medium">
-                                  {String(e.kg).replace(".", ",")}
-                                </span>
-                                <span className="text-sm text-secondary">
-                                  {" "}
-                                  kg
-                                </span>
-                              </>
-                            )}
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </AnimateLayout>
-              </div>
-            </Fragment>
-          );
-        })}
-      </div>
+      {timeline ? (
+        <WeekTimeline
+          rows={timeline}
+          morningDays={plan.morningDays ?? []}
+          morningFocus={
+            plan.days.find((d) => d.kind === "morning")?.focus ?? ""
+          }
+          card={(d, morning) => dayCard(d, null, morning)}
+        />
+      ) : (
+        <div className="flex flex-col gap-2.5">
+          {plan.days.map((d, i) => {
+            const first = i === 0 || plan.days[i - 1].kind !== d.kind;
+            const n =
+              plan.days.slice(0, i).filter((x) => x.kind === d.kind).length + 1;
+            return (
+              <Fragment key={d.id}>
+                {first && (
+                  <h3 className="heading-xs m-0 mt-3 first:mt-0">
+                    {KIND_LABEL[d.kind]}
+                  </h3>
+                )}
+                {dayCard(d, n, null)}
+              </Fragment>
+            );
+          })}
+        </div>
+      )}
+      {timeline && plan.days.some((d) => d.kind === "morning") && (
+        <div className="flex flex-col gap-2.5">
+          <h3 className="heading-xs m-0">{KIND_LABEL.morning}</h3>
+          {plan.days
+            .filter((d) => d.kind === "morning")
+            .map((d) => (
+              <Fragment key={d.id}>{dayCard(d, 1, null)}</Fragment>
+            ))}
+        </div>
+      )}
       {editing && editing.sessions.size > 0 && <LoadLegend />}
     </div>
   );
@@ -2016,6 +2326,11 @@ export function PlanStep({
   const plan = view.plan!;
   const editor = usePlanEdit({ state, reload });
   const sessions = useMemo(() => proposalSessionsOf(state), [state]);
+  const planExtras = planExtrasOf(
+    state.plan,
+    state.plan_insights,
+    state.plan_validation,
+  );
   const strength = view.profile.strength;
   const optOut = view.profile.goalOptOut ?? [];
   const chosen = (key: string) => !optOut.includes(key);
@@ -2029,6 +2344,12 @@ export function PlanStep({
       <div className="flex flex-col gap-3">
         <div className="flex flex-col gap-1">
           <h2 className="heading-lg m-0">Dein Planvorschlag</h2>
+          <PlanExplanationRow
+            plan={plan}
+            profile={view.profile}
+            onAsk={onAsk}
+            findings={planExtras?.findings}
+          />
           <p className="m-0 text-secondary">
             Prüfe ihn in Ruhe. Gespeichert wird erst, wenn du bestätigst.
           </p>
@@ -2078,6 +2399,11 @@ export function PlanStep({
               <ProposalWeek state={state} plan={plan} editor={editor} />
             ) : undefined
           }
+          explanationAbove
+          finisher={cardioFinisherOf(state, editor)}
+          dayPicker={(d) => (
+            <DayPicker state={state} sessionId={d.id} editor={editor} />
+          )}
         />
       ) : (
         <Alert

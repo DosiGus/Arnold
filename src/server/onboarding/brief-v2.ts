@@ -21,9 +21,15 @@
  * only `planner_route` is set. Pure: the caller reads the data and the
  * planner profile and hands them in.
  */
-import { candidatesFor } from "../../analytics/planner/candidates.js";
+import { FOCUS_AREA_LABEL } from "../../shared/onboarding-contract.js";
+import { planWhyOf } from "../../analytics/planner/why.js";
+import {
+  candidatesFor,
+  rankedCandidates,
+} from "../../analytics/planner/candidates.js";
 import type {
   Candidate,
+  Pattern,
   PlannerExercise,
   StrengthRunnerSlotType,
   WeekTemplate,
@@ -73,14 +79,52 @@ const TRAINING_KINDS = new Set<WeekTemplate["days"][number]["kind"]>([
   "cardio",
 ]);
 
+/** Candidates shown for an optional place (sets 0): it is an extra. */
+const OPTIONAL_CANDIDATES = 3;
+
+/**
+ * Candidates shown per place; every further fitting exercise is in
+ * `more_exercises` (05.12.2026), so five keep the brief short.
+ */
+const PLACE_CANDIDATES = 5;
+
+/** How many of a place's best candidates may lead it (variety). */
+const VARIETY_TOP = 4;
+
+/**
+ * Moves one of the first `VARIETY_TOP` candidates to the front: the one the
+ * seed points at, else the next that leads no other place of the week yet.
+ * The others keep their order. Changes `candidates` and `leads`.
+ */
+export function varied(
+  candidates: Candidate[],
+  seed: number,
+  leads: Set<string>,
+): void {
+  const top = Math.min(VARIETY_TOP, candidates.length);
+  if (top === 0) return;
+  const start = Math.abs(Math.trunc(seed)) % top;
+  let pick = start;
+  for (let k = 0; k < top; k += 1) {
+    const i = (start + k) % top;
+    if (!leads.has(candidates[i]!.exercise_id)) {
+      pick = i;
+      break;
+    }
+  }
+  const [lead] = candidates.splice(pick, 1);
+  candidates.unshift(lead!);
+  leads.add(lead!.exercise_id);
+}
+
 /** Days of the week that carry training: the calendar days of "X Tage". */
 export const trainingDaysOf = (week: Pick<BriefWeek, "days">) =>
   week.days.filter((d) => TRAINING_KINDS.has(d.kind));
 
 /**
  * The week of the brief from the template and its standard week. Places the
- * standard week gives no sets are not part of the week and are left out
- * (a pick there would not be built in).
+ * standard week gives no sets stay in with `sets` 0: an optional extra the
+ * model may add with `target_sets` when the time allows (05.12.2026).
  */
 function briefWeek(
   template: WeekTemplate,
@@ -101,6 +145,7 @@ function briefWeek(
   profile: Extract<PlannerProfileResult, { ok: true }>["profile"],
   catalog: readonly PlannerExercise[],
   hash: string,
+  seed: number,
 ): BriefWeek {
   const weekSlots = new Map<
     string,
@@ -119,13 +164,17 @@ function briefWeek(
   // A conflict (G-6) has no week yet: nothing to pick before the answer.
   const planned = standard !== null;
   const used: StrengthRunnerSlotType[] = [];
+  // Kevin 05.12.2026: variety. Each brief leads every place with one of its
+  // best few candidates, turned by the seed, and avoids leading two places
+  // of the week with the same exercise.
+  const leads = new Set<string>();
+  let place = 0;
   const sessions: BriefSession[] = (planned ? template.sessions : []).map(
     (session) => {
       const slots: BriefSession["slots"] = [];
       for (const slot of session.slots) {
         const week = weekSlots.get(slot.slot_id);
         const sets = week?.sets_target ?? slot.sets_target;
-        if (sets === 0) continue;
         // In the planner's order. The place's own pattern is not repeated
         // per candidate (the slot names it); every other reason stays.
         const own = `pattern:${slot.pattern}`;
@@ -134,13 +183,20 @@ function briefWeek(
           profile,
           catalog,
           used,
-        ).map((c) => ({ ...c, why: c.why.filter((w) => w !== own) }));
+        )
+          // An optional place (no sets in the week) shows its first three, the
+          // others their first five.
+          .slice(0, sets === 0 ? OPTIONAL_CANDIDATES : PLACE_CANDIDATES)
+          .map((c) => ({ ...c, why: c.why.filter((w) => w !== own) }));
+        varied(candidates, seed + place * 7919, leads);
+        place += 1;
         slots.push({
           slot_id: slot.slot_id,
           required: slot.required,
           pattern: slot.pattern,
           role: slot.role,
           sets,
+          sets_range: [slot.sets_min, Math.max(slot.sets_max, slot.sets_min)],
           reps:
             slot.reps_min !== null && slot.reps_max !== null
               ? [slot.reps_min, slot.reps_max]
@@ -163,8 +219,43 @@ function briefWeek(
     },
   );
 
+  // Kevin 05.12.2026: every exercise that fits a place of the week, once,
+  // grouped by movement pattern, beyond the candidates already shown. The
+  // model takes from it on the user's wish or for variety (same pattern).
+  const shown = new Set(
+    sessions
+      .flatMap((s) => s.slots.flatMap((x) => x.candidates))
+      .map((c) => c.exercise_id),
+  );
+  const byPattern = new Map<Pattern, Map<string, string>>();
+  for (const session of planned ? template.sessions : [])
+    for (const slot of session.slots)
+      for (const r of rankedCandidates(slot, profile, catalog, [])) {
+        const id = r.exercise.exercise_id;
+        if (shown.has(id)) continue;
+        const list = byPattern.get(r.traits.pattern) ?? new Map();
+        list.set(id, r.exercise.name_de);
+        byPattern.set(r.traits.pattern, list);
+      }
+  const more = [...byPattern.entries()]
+    .sort(([a], [b]) => (a < b ? -1 : 1))
+    .map(([pattern, list]) => ({
+      pattern,
+      exercises: [...list.entries()].sort(([a], [b]) => (a < b ? -1 : 1)),
+    }));
+
+  const why = planned
+    ? planWhyOf(
+        template,
+        profile.session_minutes,
+        null,
+        profile.focus_muscle_groups,
+      )
+    : null;
   return {
     priority: template.priority,
+    ...(why ? { why_de: why } : {}),
+    ...(more.length ? { more_exercises: more } : {}),
     days: template.days.map((d) => ({
       weekday: d.weekday,
       kind: d.kind,
@@ -219,9 +310,20 @@ function constraintsOf(
     );
   if (strength)
     lines.push(
-      "Einheiten, Plätze, Sätze, Wiederholungen und Haltezeiten stehen in week_plan.sessions und sind verbindlich. Nur auf ausdrücklichen Wunsch des Nutzers in einem pick abweichen (target_sets, rep_min, rep_max, target_seconds).",
-      "Je Platz genau eine exercise_id aus seinen candidates wählen. Eine andere Übung nur auf Wunsch des Nutzers und nur mit demselben Bewegungsmuster (pattern) und derselben Messart (Wiederholungen oder Sekunden) wie der Platz; sonst lehnt Arnold den Vorschlag ab. Keine Übung doppelt in einer Einheit.",
+      "Einheiten und Wochentage in week_plan.sessions sind fest. Sätze und Wiederholungen je Platz sind Arnolds Vorschlag: Innerhalb von sets_range und nahe an reps darfst du sie im pick anpassen (target_sets, rep_min, rep_max), wenn das zum Ziel und Stand des Nutzers besser passt. Plätze mit sets null sind freiwillige Zusatzübungen: mit target_sets aus sets_range hinzunehmen, wenn die Zeit reicht.",
+      "week_plan.more_exercises nennt alle weiteren passenden Übungen je Bewegungsmuster (exercise_id, Name). Will der Nutzer eine bestimmte Übung oder Abwechslung, darfst du für einen Platz eine Übung daraus mit demselben pattern nehmen.",
+      "Je Platz genau eine exercise_id aus seinen candidates wählen; der erste ist Arnolds Vorschlag für diesen Plan, wechsle bewusst ab, wenn der Nutzer Abwechslung möchte. Eine andere Übung nur auf Wunsch des Nutzers und nur mit demselben Bewegungsmuster (pattern) und derselben Messart (Wiederholungen oder Sekunden) wie der Platz; sonst lehnt Arnold den Vorschlag ab. Keine Übung doppelt in einer Einheit.",
       "Zeitgrenze jeder Krafteinheit ist availability.session_minutes und gilt nur für den Kraftblock (Aufwärmen, Sätze, Pausen, Wechsel); Mobility nach Kraft, Cardio-Ausklang und ein angehängter Lauf kommen freiwillig obendrauf und zählen nie gegen die Zeitgrenze. planned_min je Einheit ist die Gesamtzeit samt dieser Extras, mit dem ersten Kandidaten jedes Platzes gerechnet. Übungen mit langer Satzdauer (Halteübungen, einseitige Übungen) oder mehr Sätze an mehreren Plätzen derselben Einheit überschreiten die Zeitgrenze zusammen leicht; dann den ersten Kandidaten nehmen oder dem Nutzer die längere Einheit nennen.",
+      "Hart prüft Arnold nur die Leitplanken: kein schweres Beintraining am Tag vor, nach oder am Tag eines harten oder langen Laufs, ein Ruhetag pro Woche, Tage und Zeit wie angegeben. Alles andere meldet Arnold als Hinweis.",
+    );
+  const focus = profile.training.focus_areas ?? [];
+  if (strength && focus.length)
+    lines.push(
+      `Der Nutzer will besonders ${focus.map((a) => FOCUS_AREA_LABEL[a]).join(" und ")} ausbauen. Arnold hat diesen Bereichen schon mehr Sätze gegeben; bei der Übungswahl dort bewährte, gut steigerbare Übungen nehmen und in der Erklärung darauf eingehen.`,
+    );
+  if (week.why_de?.length)
+    lines.push(
+      "week_plan.why_de erklärt den Plan in zwei Sätzen aus Arnolds Zahlen. Nimm sie als Anfang deiner Antwort und als explanation.summary, ohne eigene Zahlen hinzuzufügen.",
     );
   lines.push(
     "Die Wochentage legt Arnold fest (week_plan.days). Jeder Tag mit Training ist ein eigener Kalendertag; keine zusätzlichen Tage, keine Einheit verschieben. Ändern lässt sich ein Tag erst im Entwurf mit update_plan_draft (set_session_weekday).",
@@ -273,6 +375,7 @@ function constraintsOf(
     lines.push(
       "Der Nutzer möchte Mobility (Feld mobility und mobility_catalog im Brief) und hat seine Angaben in der Einrichtung gemacht. Nicht noch einmal abfragen.",
       "Mobility kommt erst nach dem Vorschlag in denselben Entwurf: update_plan_draft mit add_mobility_session. Nur Übungen aus mobility_catalog verwenden.",
+      "Die Morgenroutine bleibt sanft: lockernde und dehnende Übungen ohne intense. Mobility-Einheiten sind gezielte, fordernde Arbeit und keine zweite Morgenroutine: überwiegend Übungen mit intense (aktive Endbereichsarbeit, Anspannen in der Dehnung, tiefe Positionen), je Bereich zwei bis drei Übungen, lieber weniger Übungen länger als viele kurze. Keine Übung der Morgenroutine wiederholen.",
     );
     if (mobility.stiff_areas.length)
       lines.push(
@@ -321,6 +424,8 @@ export function buildBriefV2(input: BriefV2Input): OnboardingBrief {
     built.status === "ok"
       ? built.scaffold.inputs_hash
       : inputsHash(input.planner.profile),
+    // A new brief, a new turn of the leads (variety per proposal).
+    Math.floor(input.now.getTime() / 1000),
   );
 
   const offered = new Set(

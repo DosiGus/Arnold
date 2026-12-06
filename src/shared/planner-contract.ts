@@ -264,6 +264,7 @@ export const PlannerProfileSchema = z.object({
     "body_part",
   ]),
   focus_muscle_groups: z.array(z.string()).max(3),
+  focus_detail: z.array(z.string()).max(4).optional(),
   strength_days_wish: z.number().nullable().optional(),
   preferred_exercise_ids: z.array(z.string()),
   avoided_exercise_ids: z.array(z.string()),
@@ -286,6 +287,8 @@ export const PlannerProfileSchema = z.object({
       race_distance_km: z.number().nullable(),
       runs_per_week: z.number().nullable(),
       long_run_weekday: IsoWeekdaySchema.nullable(),
+      /** The user's running weekdays (05.12.2026); absent or null = free. */
+      run_weekdays: z.array(IsoWeekdaySchema).max(7).nullable().optional(),
       base_minutes_per_week: z.number().nullable(),
       longest_run_4w_min: z.number().nullable(),
       long_run_minutes_max: z.number().nullable(),
@@ -790,6 +793,17 @@ export const EvaluationResultSchema = z.object({
 
 export const BriefWeekSchema = z.object({
   priority: PrioritySchema,
+  /** The plan in two sentences, from Arnold's own figures (05.12.2026). */
+  why_de: z.array(z.string()).max(2).optional(),
+  /** Every further fitting exercise per pattern as [exercise_id, name_de] (05.12.2026). */
+  more_exercises: z
+    .array(
+      z.object({
+        pattern: PatternSchema,
+        exercises: z.array(z.tuple([z.string(), z.string()])),
+      }),
+    )
+    .optional(),
   days: z.array(
     z.object({
       weekday: IsoWeekdaySchema,
@@ -813,6 +827,8 @@ export const BriefWeekSchema = z.object({
           pattern: PatternSchema,
           role: SlotRoleSchema,
           sets: z.number(),
+          /** Good range of sets for this place; the model may choose within it (05.12.2026). */
+          sets_range: z.tuple([z.number(), z.number()]).optional(),
           reps: z.tuple([z.number(), z.number()]).nullable(),
           target_seconds: z.number().nullable(),
           candidates: z.array(CandidateSchema),

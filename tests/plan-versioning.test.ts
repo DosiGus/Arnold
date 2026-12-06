@@ -278,16 +278,19 @@ describe("creating a new plan version", () => {
   });
 });
 
-/** An overridable finding on every planned plan (W3-07b tests). */
+/**
+ * An overridable finding on the first session of every plan (the only
+ * overridable rule is the protected area; it names a session).
+ */
 const ALWAYS_OVERRIDABLE: PlanRule = {
-  codes: ["hard_units_exceeded"],
-  check: () => [
+  codes: ["protect_area_high_load"],
+  check: (input) => [
     {
-      code: "hard_units_exceeded",
+      code: "protect_area_high_load",
       message_de: "",
       fix_hint_de: null,
       drawback_de: null,
-      scope: {},
+      scope: { session_id: input.plan.sessions[0]!.session_id },
       data: {},
     },
   ],
@@ -303,16 +306,17 @@ async function v2Source(): Promise<{ data: ArnoldDataset; id: string }> {
     planner: "v2",
     planRules: [ALWAYS_OVERRIDABLE],
   });
-  const created = await h.plans.createFromScaffold(
-    inputOf(scaffoldOf("B22"), {
-      overrides: [
-        {
-          code: "hard_units_exceeded",
-          user_wording: "Diese Woche darf es mehr hart sein.",
-        },
-      ],
-    }),
-  );
+  const input = inputOf(scaffoldOf("B22"));
+  const created = await h.plans.createFromScaffold({
+    ...input,
+    overrides: [
+      {
+        code: "protect_area_high_load",
+        scope: { session_id: input.built.strength[0]!.session_key },
+        user_wording: "Diese Woche darf es trotz Schonung so sein.",
+      },
+    ],
+  });
   expect(created.ok, JSON.stringify(created.error)).toBe(true);
   const data = await h.dataset();
   const id = created.result!.plan!.version.plan_version_id;

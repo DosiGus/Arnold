@@ -167,7 +167,7 @@ describe("plannerProfileFor (pure translation)", () => {
     expect(runner.run!.goal).toBe("fitness");
     expect(runner.run!.race_distance_km).toBeNull();
     expect(runner.run!.run_gap).toBe("none");
-    expect(runner.run!.run_level).toBe("intermediate");
+    expect(runner.run!.run_level).toBe("advanced");
   });
 
   it("OR-111: long experience with a break is advanced with re-entry, and beats a stored beginner", () => {
@@ -511,6 +511,7 @@ describe("plannerStateFor", () => {
           runs_per_week: 2,
           longest_run_4w_min: 40,
           base_minutes_per_week: 80,
+          background: { recent: "gt10", years: "1to3" },
         },
       }),
     }),

@@ -289,7 +289,9 @@ describe("buildMobilityRoutine (D-MOB-05)", () => {
       } else
         expect(MOBILITY_TIMING_ERROR_CODES).toContain(result.code as never);
     }
-    // Valid selections almost always fit; errors stay the exception.
-    expect(fitted).toBeGreaterThanOrEqual(180);
+    // Valid selections mostly fit; errors stay the exception. Since sessions
+    // may hold fewer, longer exercises (05.12.2026) a small random pick of
+    // short ones misses 30 minutes a little more often.
+    expect(fitted).toBeGreaterThanOrEqual(160);
   });
 });

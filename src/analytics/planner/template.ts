@@ -38,6 +38,9 @@ import {
   MAX_HARD_UNITS_WEEK,
   MIN_AGE_YEARS,
   PENALTY_LONG_RUN_WEEKDAY_MISSED,
+  PENALTY_RUN_WEEKDAY_MISSED,
+  PENALTY_RUNS_BACK_TO_BACK,
+  PENALTY_RUN_NEXT_TO_HEAVY,
   PENALTY_SAME_SESSION_BACK_TO_BACK,
   LEG_DAY_CAP_LIGHT,
   LEG_MUSCLES,
@@ -50,6 +53,7 @@ import {
   FOCUS_MARGIN_SETS,
   roundHalfUp,
   WEEKLY_SETS_HARD_CAP_NO_WISH,
+  WEEKLY_SETS_CAP_FOCUS,
 } from "./constants.js";
 import { traitsOf } from "./exercise-traits.js";
 import { fractionalSets, legSetsOf } from "./set-count.js";
@@ -495,6 +499,8 @@ interface SearchContext {
   spread: ReadonlySet<IsoWeekday>;
   gymDays: ReadonlySet<IsoWeekday> | null;
   longWeekday: IsoWeekday | null;
+  /** The user's running weekdays (05.12.2026); null = free. */
+  runWeekdays: ReadonlySet<IsoWeekday> | null;
   /** W2-09f (l): a beginner (strength or run), for the chain hint of U-a-17. */
   beginner: boolean;
 }
@@ -601,10 +607,21 @@ function search(blocks: Block[], ctx: SearchContext): Placement | null {
   );
   const own: number[][] = blocks.map((b) =>
     WEEK.map((day) => {
-      if (!b.runs.some((r) => r.long)) return 0;
+      // Kevin 05.12.2026: runs go on the user's running weekdays.
+      const runDay =
+        b.type === "run" &&
+        ctx.runWeekdays !== null &&
+        !ctx.runWeekdays.has(day)
+          ? PENALTY_RUN_WEEKDAY_MISSED
+          : 0;
+      if (!b.runs.some((r) => r.long)) return runDay;
       if (ctx.longWeekday !== null)
-        return day === ctx.longWeekday ? 0 : PENALTY_LONG_RUN_WEEKDAY_MISSED;
-      // R-F11-02: Saturday, then Sunday.
+        return (
+          runDay +
+          (day === ctx.longWeekday ? 0 : PENALTY_LONG_RUN_WEEKDAY_MISSED)
+        );
+      // The user's running days decide; else R-F11-02: Saturday, then Sunday.
+      if (ctx.runWeekdays !== null) return runDay;
       return day === SATURDAY || day === SUNDAY
         ? 0
         : PENALTY_LONG_RUN_WEEKDAY_MISSED;
@@ -639,7 +656,28 @@ function search(blocks: Block[], ctx: SearchContext): Placement | null {
     const order = sortedDays.map((d) => byDay.get(d)!);
     // OR-67 W2-09f (l), OR-72 Nr. 1: the chain of days as a soft cost.
     const chainCost = chainCostOf(days, ctx.beginner);
-    const total = penalty + chainCost;
+    // Kevin 05.12.2026: runs on consecutive days only when nothing else fits.
+    const runDays = new Set(days.filter((_, i) => blocks[i]!.type === "run"));
+    const backToBack = [...runDays].filter((d) =>
+      runDays.has(((d % 7) + 1) as IsoWeekday),
+    ).length;
+    // Kevin 05.12.2026: no run, not even an easy one, right next to heavy
+    // legs when the week allows it (hard and long runs are forbidden there).
+    const heavyDays = new Set(
+      days.filter((_, i) => blocks[i]!.leg === "heavy"),
+    );
+    const nextToHeavy = [...runDays].reduce(
+      (sum, d) =>
+        sum +
+        (heavyDays.has((((d + 5) % 7) + 1) as IsoWeekday) ? 1 : 0) +
+        (heavyDays.has(((d % 7) + 1) as IsoWeekday) ? 1 : 0),
+      0,
+    );
+    const total =
+      penalty +
+      chainCost +
+      backToBack * PENALTY_RUNS_BACK_TO_BACK +
+      nextToHeavy * PENALTY_RUN_NEXT_TO_HEAVY;
     const key = [
       total,
       patternMiss,
@@ -815,6 +853,34 @@ function familyListsOf(
     });
   }
   const lists = [main];
+  // 05.12.2026: a focus only on upper (or only on lower) muscle groups gives
+  // three strength days two upper (or two lower) days, ranked first.
+  const UPPER_FOCUS = ["chest", "back", "shoulders", "arms", "core"];
+  const focus = profile.focus_muscle_groups;
+  const upperFocus =
+    focus.length > 0 && focus.every((g) => UPPER_FOCUS.includes(g));
+  const lowerFocus =
+    focus.length > 0 && focus.every((g) => !UPPER_FOCUS.includes(g));
+  if (k === 3 && wish === "auto" && level !== "beginner") {
+    if (upperFocus)
+      lists.unshift({
+        families: [
+          { family: "upper", heavy_ok: false },
+          { family: "lower", heavy_ok: true },
+          { family: "upper", heavy_ok: false },
+        ],
+        fixed: true,
+      });
+    else if (lowerFocus && priority !== "running")
+      lists.unshift({
+        families: [
+          { family: "lower", heavy_ok: true },
+          { family: "upper", heavy_ok: false },
+          { family: "lower", heavy_ok: true },
+        ],
+        fixed: true,
+      });
+  }
   // R-F12-02 / B10 / B11: three strength days as lower, upper, full body.
   if (
     k === 3 &&
@@ -963,7 +1029,7 @@ export function planTemplate(
     data: Decision["data"];
   }> = [];
 
-  // Levels (F6, R-F1-08, U-b-37): unknown → beginner, "never" trained → beginner.
+  // Levels (F6, U-b-37): "never" trained → beginner; unknown → needs_input.
   let strengthLevel: Level | null = null;
   if (strength) {
     strengthLevel = profile.strength_level;
@@ -972,26 +1038,12 @@ export function planTemplate(
       LAST_TRAINING_TO_STAGE.never === "beginner"
     )
       strengthLevel = "beginner";
-    if (strengthLevel === null) {
-      strengthLevel = "beginner";
-      assumptions.push({
-        field: "strength_level",
-        assumed: "beginner",
-        reason_code: "strength_level_unknown",
-      });
-    }
+    // Kevin 05.12.2026: an unknown level is asked, never planned as a
+    // beginner (needs_input below).
   }
   let runLevel: Level | null = null;
   if (running) {
     runLevel = profile.run?.run_level ?? null;
-    if (runLevel === null) {
-      runLevel = "beginner";
-      assumptions.push({
-        field: "run.run_level",
-        assumed: "beginner",
-        reason_code: "run_level_unknown",
-      });
-    }
   }
   const levels = { strength: strengthLevel, run: runLevel };
   const base = emptyTemplate(mode, priority, reason, levels);
@@ -1007,6 +1059,9 @@ export function planTemplate(
   if (both && profile.run_placement === null && mode === "onboarding")
     missing.push("training.run_placement");
   if (profile.health_notice === null) missing.push("person.health_notice");
+  if (strength && strengthLevel === null)
+    missing.push("training.strength_background");
+  if (running && runLevel === null) missing.push("training.run.background");
   if (missing.length > 0)
     return { ...base, status: "needs_input", missing, assumptions: [] };
 
@@ -1296,6 +1351,21 @@ export function planTemplate(
         l = limit;
         if (priority !== "running" && !counts.combined) k += surplus;
       }
+      // Kevin 05.12.2026: the user's number of runs counts. More runs than
+      // the table gives take strength days, as far as the running stage
+      // allows and at least three strength days stay (fewer leave no room
+      // to keep hard and long runs away from heavy legs).
+      if (
+        runsWanted !== null &&
+        runsWanted > l &&
+        priority !== "running" &&
+        !counts.combined
+      ) {
+        const more = Math.max(0, Math.min(runsWanted, runsCap) - l);
+        const move = Math.min(more, Math.max(0, k - 3));
+        k -= move;
+        l += move;
+      }
       // R-F14-03/-07: a strength beginner keeps at most three strength days.
       if (strengthBeginner && k > BEGINNER_MAX_STRENGTH_DAYS_DEFAULT) {
         const surplus = k - BEGINNER_MAX_STRENGTH_DAYS_DEFAULT;
@@ -1481,6 +1551,10 @@ export function planTemplate(
     spread: spreadDays,
     gymDays,
     longWeekday,
+    runWeekdays:
+      run?.run_weekdays && run.run_weekdays.length > 0
+        ? new Set(run.run_weekdays)
+        : null,
     beginner: beginnerAny,
   };
 
@@ -2058,7 +2132,12 @@ export function planTemplate(
     const e = byId.get(id);
     return {
       primary: e?.primary_muscles ?? [],
-      secondary: e?.secondary_muscles ?? [],
+      // 05.12.2026: a core exercise steadies the shoulders, it does not train
+      // them: that half credit would let the 20-set cap of the shoulders eat
+      // the sets of a back or chest focus.
+      secondary: (e?.secondary_muscles ?? []).filter(
+        (m) => !(m === "shoulders" && e && traitsOf(e).pattern === "core"),
+      ),
     };
   };
   const itemsOf = (session: SessionTemplate, pass: SessionPass) => {
@@ -2114,7 +2193,17 @@ export function planTemplate(
       for (const [g, v] of Object.entries(credits))
         if ((v ?? 0) >= 1) seen.add(g as VolumeGroup);
       if (leg) capacity[index]! += slot.sets_max;
+      // 05.12.2026: with only one back plane chosen (width = vertical pulls,
+      // thickness = rows), the other plane gives way first when sets are cut.
+      const detail = profile.focus_detail ?? [];
+      const wantWidth = detail.includes("back_width");
+      const wantThick = detail.includes("back_thickness");
+      const plane = byId.has(id) ? traitsOf(byId.get(id)!).pattern : null;
+      const giveWay =
+        wantWidth !== wantThick &&
+        (wantWidth ? plane === "pull_horizontal" : plane === "pull_vertical");
       fitSlots.push({
+        ...(giveWay ? { give_way: true } : {}),
         slot_id: slot.slot_id,
         session: index,
         role: slot.role,
@@ -2637,16 +2726,31 @@ export function planTemplate(
           [VolumeGroup, number]
         >) {
           const counted = g in volume.weekly_sets ? v : v >= 1 - 1e-9 ? 1 : 0;
+          // 05.12.2026 (Kevin): half credits of a focus slot do not count
+          // against the cap of a group that is no focus (as in the fit).
+          const focusSlot = volume.focus.groups.some(
+            (f) => (credits[f] ?? 0) >= 1 - 1e-9,
+          );
+          if (v < 1 - 1e-9 && focusSlot && !volume.focus.groups.includes(g))
+            continue;
           totals.set(g, (totals.get(g) ?? 0) + counted * slot.sets_target);
         }
       }
     }
+    // Kevin 05.12.2026: a chosen focus is the wish that lifts the cap.
+    const capOf = (g: VolumeGroup) =>
+      volume.focus.groups.includes(g)
+        ? WEEKLY_SETS_CAP_FOCUS
+        : WEEKLY_SETS_HARD_CAP_NO_WISH;
     const group = [...totals.entries()]
-      .filter(([, v]) => v > WEEKLY_SETS_HARD_CAP_NO_WISH + 1e-9)
+      .filter(([g, v]) => v > capOf(g) + 1e-9)
       .map(([g]) => g)
       .sort()[0];
     if (group === undefined) break;
     const withTarget = group in volume.weekly_sets;
+    // Above its focus cap a focus group gives way on its own exercises
+    // first (lateral raise before bench press).
+    const ownFirst = volume.focus.groups.includes(group);
     const roleRank = { accessory: 0, secondary: 1, main: 2 } as const;
     const focusOf = (c: (typeof carriers)[number]) =>
       volume.focus.groups.some((f) => (c.credits[f] ?? 0) >= 1 - 1e-9) ? 1 : 0;
@@ -2660,8 +2764,14 @@ export function planTemplate(
       )
       .sort(
         (a, b) =>
+          (ownFirst
+            ? ((b.credits[group] ?? 0) >= 1 - 1e-9 ? 1 : 0) -
+              ((a.credits[group] ?? 0) >= 1 - 1e-9 ? 1 : 0)
+            : 0) ||
           focusOf(a) - focusOf(b) ||
-          roleRank[a.slot.role] - roleRank[b.slot.role] ||
+          // The focus keeps its isolation work (lateral raise) longest.
+          (ownFirst ? -1 : 1) *
+            (roleRank[a.slot.role] - roleRank[b.slot.role]) ||
           b.slot.sets_target - a.slot.sets_target ||
           (a.slot.slot_id < b.slot.slot_id ? -1 : 1),
       )[0];

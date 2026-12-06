@@ -457,13 +457,15 @@ describe("derived values count the checked week (W3-01c)", () => {
   });
 
   test("hard units count the heavy days of the week, not the stored ones", () => {
-    const profile = p0({ strength_last_training: "gt12m", days_per_week: 6 });
+    // Only a measured pause sets the re-entry stage (05.12.2026): 20 days.
+    const profile = p0({ days_per_week: 6 });
     const sc = scaffoldOf(profile);
     const state = {
       ...standardStateFor(sc.template, MON),
       plan_start_date: MON,
       today_local: MON,
       run_block_start_date: null,
+      strength_gap_days: 20,
     };
     const week = planWeek(sc.template, state, profile);
     expect(week.modifiers).toContain("reentry_strength");
@@ -599,10 +601,10 @@ describe("slot matching (AB-61)", () => {
 describe("findings from the register", () => {
   test("class, rule id, source, status, texts and drawback come from the register", () => {
     const rule = ruleOf(
-      ["no_rest_day", "hard_units_exceeded", "cardio_gap"],
+      ["no_rest_day", "protect_area_high_load", "cardio_gap"],
       [
         raw("cardio_gap"),
-        raw("hard_units_exceeded"),
+        raw("protect_area_high_load"),
         { ...raw("no_rest_day"), message_de: "Eigener Satz." },
       ],
     );
@@ -616,7 +618,7 @@ describe("findings from the register", () => {
     );
     expect(findings.map((f) => f.code)).toEqual([
       "no_rest_day",
-      "hard_units_exceeded",
+      "protect_area_high_load",
       "cardio_gap",
     ]);
     const [hard, ovr, hint] = findings as [Finding, Finding, Finding];
@@ -629,8 +631,8 @@ describe("findings from the register", () => {
       fix_hint_de: specOf("no_rest_day").fix_hint_de,
       drawback_de: null,
     });
-    expect(ovr.drawback_de).toBe(drawbackOf("hard_units_exceeded", {}));
-    expect(ovr.message_de).toBe(specOf("hard_units_exceeded").text_de);
+    expect(ovr.drawback_de).toBe(drawbackOf("protect_area_high_load", {}));
+    expect(ovr.message_de).toBe(specOf("protect_area_high_load").text_de);
     expect(hint).toMatchObject({
       class: "hint",
       status: "open",
@@ -645,7 +647,7 @@ describe("findings from the register", () => {
     ).toThrow();
     expect(() => assertRuleSet([ruleOf(["short_rests"], [])])).toThrow();
     expect(() => assertRuleSet([ruleOf(["override_unused"], [])])).toThrow();
-    const liar = ruleOf(["no_rest_day"], [raw("hard_units_exceeded")]);
+    const liar = ruleOf(["no_rest_day"], [raw("protect_area_high_load")]);
     expect(() =>
       evaluatePlanWith([liar], PLAN, SCAFFOLD, PROFILE, [], ctx()),
     ).toThrow();
@@ -684,8 +686,8 @@ describe("findings from the register", () => {
 
   test("hints already reported are left out; hard and overridable never", () => {
     const rule = ruleOf(
-      ["no_rest_day", "hard_units_exceeded", "cardio_gap"],
-      [raw("no_rest_day"), raw("hard_units_exceeded"), raw("cardio_gap")],
+      ["no_rest_day", "protect_area_high_load", "cardio_gap"],
+      [raw("no_rest_day"), raw("protect_area_high_load"), raw("cardio_gap")],
     );
     const result = evaluatePlanWith(
       [rule],
@@ -696,14 +698,14 @@ describe("findings from the register", () => {
       ctx({
         hints_already_reported: [
           "no_rest_day",
-          "hard_units_exceeded",
+          "protect_area_high_load",
           "cardio_gap",
         ],
       }),
     );
     expect(result.findings.map((f) => f.code)).toEqual([
       "no_rest_day",
-      "hard_units_exceeded",
+      "protect_area_high_load",
     ]);
   });
 
@@ -737,17 +739,12 @@ describe("findings from the register", () => {
 
 describe("overrides in the check (U-b-32, P30, I-11)", () => {
   const rule = ruleOf(
-    ["hard_run_after_heavy_legs", "no_rest_day"],
-    [raw("hard_run_after_heavy_legs", { run_session_id: "r1", weekday: 3 })],
+    ["protect_area_high_load", "no_rest_day"],
+    [raw("protect_area_high_load", { session_id: "s1" })],
   );
 
   test("a draft override lifts the finding as pending; an active one as overridden", () => {
-    const ovr = [
-      override("hard_run_after_heavy_legs", {
-        run_session_id: "r1",
-        weekday: 3,
-      }),
-    ];
+    const ovr = [override("protect_area_high_load", { session_id: "s1" })];
     const draft = evaluatePlanWith([rule], PLAN, SCAFFOLD, PROFILE, ovr, ctx());
     expect(draft.findings[0]?.status).toBe("overridden_pending");
     expect(draft.passes).toBe(true);
@@ -772,11 +769,8 @@ describe("overrides in the check (U-b-32, P30, I-11)", () => {
 
   test("an override without effect becomes override_unused (R-F76-03)", () => {
     const ovr = [
-      override("hard_run_after_heavy_legs", {
-        run_session_id: "r1",
-        weekday: 4,
-      }),
-      override("hard_units_exceeded"),
+      override("protect_area_high_load", { session_id: "s2" }),
+      override("protect_area_high_load", { session_id: "s3" }),
     ];
     const result = evaluatePlanWith(
       [rule],
@@ -792,7 +786,7 @@ describe("overrides in the check (U-b-32, P30, I-11)", () => {
     expect(unused.map((f) => f.data.override_index)).toEqual([0, 1]);
     expect(unused[0]).toMatchObject({
       class: "hint",
-      scope: { weekday: 4 },
+      scope: { session_id: "s2" },
       status: "open",
     });
   });
@@ -800,7 +794,10 @@ describe("overrides in the check (U-b-32, P30, I-11)", () => {
   test("a stored override never lifts a hard finding", () => {
     const hard = ruleOf(["no_rest_day"], [raw("no_rest_day")]);
     const corrupt = [
-      { ...override("hard_units_exceeded"), code: "no_rest_day" } as Override,
+      {
+        ...override("protect_area_high_load"),
+        code: "no_rest_day",
+      } as Override,
     ];
     const result = evaluatePlanWith(
       [hard],
@@ -819,10 +816,7 @@ describe("overrides in the check (U-b-32, P30, I-11)", () => {
   });
 
   test("the user's wording never appears in the result (I-11)", () => {
-    const ovr = [
-      override("hard_run_after_heavy_legs"),
-      override("hard_units_exceeded"),
-    ];
+    const ovr = [override("protect_area_high_load", { session_id: "s1" })];
     const result = evaluatePlanWith(
       [rule],
       PLAN,
@@ -850,7 +844,7 @@ describe("analysis mode (U-b-30, U-b-31, P29, I-13 in the reading of AB-53)", ()
   );
 
   test("at most three hints by weight, no overridable class, overrides do nothing", () => {
-    const ovr = [override("hard_run_after_heavy_legs")];
+    const ovr = [override("protect_area_high_load")];
     for (const scaffold of [ANALYSIS, null]) {
       const result = evaluatePlanWith([rule], PLAN, scaffold, null, ovr, ctx());
       expect(result.mode).toBe("analysis");
@@ -925,12 +919,7 @@ describe("analysis mode (U-b-30, U-b-31, P29, I-13 in the reading of AB-53)", ()
 describe("scope of a finding (OR-58 Nr. 2)", () => {
   const run = (findings: Raw[]) =>
     evaluatePlanWith(
-      [
-        ruleOf(
-          ["weekly_sets_out_of_tolerance", "hard_units_exceeded"],
-          findings,
-        ),
-      ],
+      [ruleOf(["protect_area_high_load", "no_rest_day"], findings)],
       PLAN,
       SCAFFOLD,
       PROFILE,
@@ -940,31 +929,23 @@ describe("scope of a finding (OR-58 Nr. 2)", () => {
 
   test("a field outside the code's overridable_scope throws", () => {
     expect(() =>
-      run([
-        raw("weekly_sets_out_of_tolerance", {
-          muscle_group: "legs",
-          weekday: 2,
-        }),
-      ]),
+      run([raw("protect_area_high_load", { session_id: "s1", weekday: 2 })]),
     ).toThrow(/outside: \[weekday\]/);
-    expect(() =>
-      run([raw("hard_units_exceeded", { session_id: "s1" })]),
-    ).toThrow(/outside: \[session_id\]/);
   });
 
   test("a missing field of a code with fields throws", () => {
-    expect(() => run([raw("weekly_sets_out_of_tolerance", {})])).toThrow(
-      /missing: \[muscle_group\]/,
+    expect(() => run([raw("protect_area_high_load", {})])).toThrow(
+      /missing: \[session_id\]/,
     );
     expect(() =>
-      run([raw("weekly_sets_out_of_tolerance", { muscle_group: undefined })]),
+      run([raw("protect_area_high_load", { session_id: undefined })]),
     ).toThrow(/missing/);
   });
 
-  test("exactly the fields of the code pass; codes without fields take {}", () => {
+  test("exactly the fields of the code pass; hard codes name their place freely", () => {
     const result = run([
-      raw("weekly_sets_out_of_tolerance", { muscle_group: "legs" }),
-      raw("hard_units_exceeded", {}),
+      raw("protect_area_high_load", { session_id: "s1" }),
+      raw("no_rest_day", {}),
     ]);
     expect(result.findings).toHaveLength(2);
   });

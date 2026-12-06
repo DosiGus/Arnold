@@ -156,6 +156,49 @@ function inactiveOf(
   return sr === "none" && rr === "none" ? true : null;
 }
 
+/**
+ * Two stages only (Kevin, 05.12.2026, "Leitplanken statt Rezept"): new
+ * (beginner) or experienced. Every experienced level plans as `advanced`,
+ * so 1–3 years and older stored "intermediate" answers get normal plans.
+ * Unknown stays null; the planner then asks instead of guessing.
+ */
+export function twoStageLevel(level: Level | null | undefined): Level | null {
+  if (level === null || level === undefined) return null;
+  return level === "beginner" ? "beginner" : "advanced";
+}
+
+/**
+ * The planner's focus names (05.12.2026): the setup's areas, a direction
+ * without areas as its main groups, and older chat answers; at most three.
+ */
+const FOCUS_PARENT: Record<string, string> = {
+  back_width: "back",
+  back_thickness: "back",
+  shoulders_side: "shoulders",
+  shoulders_rear: "shoulders",
+  biceps: "arms",
+  triceps: "arms",
+};
+const FOCUS_PARTS = Object.keys(FOCUS_PARENT);
+
+/** The finer parts of the chosen areas (lateral raise, row, triceps ...). */
+function focusDetailOf(t: OnboardingProfile["training"]): string[] {
+  return (t.focus_areas ?? []).filter((a) => FOCUS_PARTS.includes(a));
+}
+
+function focusOf(t: OnboardingProfile["training"]): string[] {
+  const areas: string[] = (t.focus_areas ?? []).map(
+    (a) => FOCUS_PARENT[a] ?? a,
+  );
+  if (areas.length === 0 && t.focus_region === "upper")
+    areas.push("chest", "back", "shoulders");
+  if (areas.length === 0 && t.focus_region === "lower")
+    areas.push("legs_front", "legs_back", "glutes");
+  return [...new Set([...areas, ...(t.focus_muscle_groups ?? [])])]
+    .slice(0, 3)
+    .sort();
+}
+
 /** Run break of the running status; regular running is no break. */
 function runGapOf(
   b: RunBackground | undefined,
@@ -177,6 +220,7 @@ function runOf(raw: PlannerProfileRaw): PlannerProfile["run"] {
     race_distance_km:
       race_date !== null && goal !== "fitness" ? RACE_KM[goal] : null,
     runs_per_week: stored?.runs_per_week ?? setup?.runs_per_week ?? null,
+    run_weekdays: setup?.weekdays?.length ? isoDays(setup.weekdays) : null,
     long_run_weekday:
       isoNumbers(
         stored?.long_run_weekday != null ? [stored.long_run_weekday] : [],
@@ -189,7 +233,7 @@ function runOf(raw: PlannerProfileRaw): PlannerProfile["run"] {
       stored?.long_run_minutes_max ?? setup?.long_run_minutes_max ?? null,
     long_run_minutes_firm:
       stored?.long_run_minutes_firm ?? setup?.long_run_minutes_firm ?? null,
-    run_level: experienceOf(setup?.background) as Level | null,
+    run_level: twoStageLevel(experienceOf(setup?.background) as Level | null),
     run_gap: runGapOf(setup?.background),
   };
 }
@@ -316,10 +360,11 @@ export function plannerProfileFor(
       .filter((g) => g !== primary)
       .slice(0, 3),
     // OR-111: a complete training status decides before a stored level.
-    strength_level:
+    strength_level: twoStageLevel(
       (experienceOf(t.strength_background) as Level | null) ??
-      t.experience ??
-      null,
+        t.experience ??
+        null,
+    ),
     strength_last_training: lastTrainingOf(t.strength_background),
     inactive_3m: inactiveOf(t.strength_background, t.run?.background),
     days_per_week: days,
@@ -332,7 +377,8 @@ export function plannerProfileFor(
     place_by_weekday: placeByWeekday,
     equipment: [...new Set(t.equipment ?? [])].sort(),
     split: t.split ?? "auto",
-    focus_muscle_groups: [...new Set(t.focus_muscle_groups ?? [])].sort(),
+    focus_muscle_groups: focusOf(t),
+    focus_detail: focusDetailOf(t),
     preferred_exercise_ids: [...new Set(t.preferred_exercise_ids ?? [])].sort(),
     avoided_exercise_ids: [...new Set(t.avoided_exercise_ids ?? [])].sort(),
     protect_areas: [...new Set(setup.person.protect_areas ?? [])]

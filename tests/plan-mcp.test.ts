@@ -278,7 +278,7 @@ describe.each(PLANNER_MODES)("planner %s", (planner) => {
     it("hands the mobility catalog (without cues) to the model in the text, and describes the operations", async () => {
       const result = await call("get_plan_editor_context");
       const text = textOf(result);
-      expect(text).toMatch(/Mobility-Katalog \(Version mob-2;/);
+      expect(text).toMatch(/Mobility-Katalog \(Version mob-3;/);
       expect(text).toMatch(/mob_neck_rolls \| Nackenkreisen \|/);
       expect(text).not.toMatch(/Matte/);
       expect(text).not.toMatch(/cue/i);

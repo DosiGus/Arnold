@@ -4,6 +4,7 @@
  */
 import {
   cardioLine,
+  compressFindings,
   findingsAndWishes,
   planExtrasOf,
   stripKindsOf,
@@ -17,6 +18,8 @@ import {
   movedIds,
   proposalLoadOf,
   proposalSessionsOf,
+  runRowsOf,
+  withRunPaces,
   warmupLineOf,
 } from "../src/views/model/onboarding";
 
@@ -302,8 +305,116 @@ describe("planExtrasOf (route v2)", () => {
     expect(without.wishes).toEqual([]);
     expect(without.findings[0]).toMatchObject({
       label: "Ausnahme möglich",
-      message: "Der Lauf liegt am Beintag.",
+      message: "Samstag: Der Lauf liegt am Beintag.",
       hint: "Verschiebe den Lauf.",
     });
+  });
+});
+
+describe("runRowsOf", () => {
+  it("names duration, where, effort and the hint of a planned run", () => {
+    const r = runRowsOf({
+      run_type: "base",
+      template: { minutes: [30, 40], environment: "outdoor" },
+    });
+    expect(r.summary).toBe("30–40 Min.");
+    expect(r.items.map((i) => i.name)).toEqual(["Dauer", "Ort", "Anstrengung"]);
+    expect(r.items.at(-1)!.detail).toBe("2–4 von 10");
+    expect(r.items.at(-1)!.note).toContain("Zone 2");
+  });
+
+  it("writes a distance in km with a comma", () => {
+    const r = runRowsOf({
+      run_type: "long",
+      template: { meters: [8500, 10000] },
+    });
+    expect(r.summary).toBe("8,5–10 km");
+  });
+});
+
+describe("withRunPaces", () => {
+  const plan = {
+    split: "x",
+    days: [
+      {
+        id: "r1",
+        kind: "run",
+        name: "Lauf",
+        focus: "Grundlage",
+        runType: "base",
+        exercises: [
+          {
+            id: "a",
+            name: "Dauer",
+            detail: "30 Min.",
+            sets: null,
+            reps: "",
+            kg: null,
+            estimated: false,
+          },
+          {
+            id: "b",
+            name: "Anstrengung",
+            detail: "2–4 von 10",
+            sets: null,
+            reps: "",
+            kg: null,
+            estimated: false,
+          },
+        ],
+      },
+    ],
+  } as unknown as Parameters<typeof withRunPaces>[0];
+  const ref = { distance_m: 5000, time_s: 1500, date: "2026-12-01" };
+
+  it("puts the pace row before the effort row, from the reference", () => {
+    const out = withRunPaces(plan, ref, "2026-12-06");
+    const names = out.days[0]!.exercises.map((e) => e.name);
+    expect(names).toEqual(["Dauer", "Tempo", "Anstrengung"]);
+    expect(out.days[0]!.exercises[1]!.detail).toMatch(/^\d:\d\d–\d:\d\d \/km$/);
+  });
+
+  it("changes nothing without a reference", () => {
+    expect(withRunPaces(plan, undefined, "2026-12-06")).toBe(plan);
+  });
+});
+
+describe("compressFindings", () => {
+  const row = (key: string, subject: string, text: string) => ({
+    key,
+    label: "Hinweis",
+    tone: "info" as const,
+    message: `${subject}: ${text}`,
+    hint: null,
+    subject,
+    text,
+  });
+  it("says a double sentence once and merges the same sentence over groups", () => {
+    const out = compressFindings([
+      row(
+        "a",
+        "Schultern",
+        "Sehr viele Sätze für eine Muskelgruppe in einer Einheit.",
+      ),
+      row(
+        "b",
+        "Schultern",
+        "Sehr viele Sätze für eine Muskelgruppe in einer Einheit.",
+      ),
+      row(
+        "c",
+        "Beine hinten",
+        "Diese Muskelgruppe ist nur einmal pro Woche dran.",
+      ),
+      row(
+        "d",
+        "Beine vorn",
+        "Diese Muskelgruppe ist nur einmal pro Woche dran.",
+      ),
+    ]);
+    expect(out.map((r) => r.message)).toEqual([
+      "Schultern: Sehr viele Sätze für eine Muskelgruppe in einer Einheit.",
+      "Beine hinten und Beine vorn: Diese Muskelgruppen sind nur einmal pro Woche dran.",
+    ]);
   });
 });

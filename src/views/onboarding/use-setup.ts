@@ -153,13 +153,17 @@ export function useSetup(
     return queue.current;
   }, [updateTool, readTool, accept]);
 
-  // Card-only: the running weekdays (the service keeps count and placement).
+  // The running weekdays: kept here for the placement and stored with the
+  // run answer (`training.run.weekdays`, 05.12.2026).
   const [runDays, setRunDays] = useState<CardProfile["runDays"]>();
   const runDaysRef = useRef(runDays);
 
   const update = useCallback(
     (all: Partial<CardProfile>) => {
-      const { runDays: days, ...picked } = all;
+      const { runDays: days, ...rest } = all;
+      const picked: Partial<CardProfile> = days
+        ? { ...rest, runDays: days }
+        : rest;
       if (days) {
         setRunDays(days);
         runDaysRef.current = days;

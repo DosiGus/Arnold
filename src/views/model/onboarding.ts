@@ -10,7 +10,11 @@
 import { suggestionsForSetup } from "../../shared/setup-goals.js";
 import { holdSchemeOf, supersetLabelsOf } from "./plan-v2.js";
 import { addDays, daysBetween } from "../../analytics/period.js";
-import { RUN_TYPE_NAMES } from "../../analytics/running/catalog.js";
+import {
+  RUN_TYPE_HINTS,
+  RUN_TYPE_NAMES,
+  RUN_TYPE_RPE,
+} from "../../analytics/running/catalog.js";
 import {
   formatPace,
   REFERENCE_MAX_AGE_DAYS,
@@ -29,6 +33,7 @@ import {
 import {
   BODY_AREA_LABEL,
   environmentOfPlaces,
+  FOCUS_AREA_LABEL,
   modulesOf,
   normalizeKnownLoads,
   SPLIT_LABEL,
@@ -137,9 +142,9 @@ export type CardProfile = Profile & {
   /** Fixed training weekdays; the count follows them (service keeps both). */
   trainingDays?: Weekday[];
   /**
-   * The weekdays picked for running. Card-only: the service stores the count
-   * and the placement derived from them (`runDaysChange`), so after a reload
-   * only those are known.
+   * The weekdays picked for running, stored as `training.run.weekdays`
+   * (05.12.2026) with the count and placement derived from them
+   * (`runDaysChange`); the planner puts the runs on these days.
    */
   runDays?: Weekday[];
   /**
@@ -194,6 +199,8 @@ export function cardProfileOf(p: OnboardingProfile): CardProfile {
     ...(t.days_change_weekly !== undefined
       ? { daysChange: t.days_change_weekly }
       : {}),
+    ...(t.focus_region ? { focusRegion: t.focus_region } : {}),
+    ...(t.focus_areas ? { focusAreas: [...t.focus_areas] } : {}),
     ...(t.place_by_weekday && Object.keys(t.place_by_weekday).length
       ? { placeByDay: t.place_by_weekday }
       : {}),
@@ -230,6 +237,7 @@ export function cardProfileOf(p: OnboardingProfile): CardProfile {
     ...(t.run?.runs_per_week !== undefined
       ? { runsPerWeek: t.run.runs_per_week }
       : {}),
+    ...(t.run?.weekdays?.length ? { runDays: [...t.run.weekdays] } : {}),
     ...(t.run_placement ? { runPlacement: t.run_placement } : {}),
     ...(t.mobility_focus?.length ? { mobilityFocus: t.mobility_focus } : {}),
     ...(t.mobility_placement ? { placement: t.mobility_placement } : {}),
@@ -331,6 +339,7 @@ export const buildsOnStored = (change: Partial<Profile>) =>
     "runGoals",
     "runStand",
     "runsPerWeek",
+    "runDays",
     "longRunMax",
     "longRunFirm",
     "runRef",
@@ -383,6 +392,10 @@ export function patchOf(
   if (change.minutes !== undefined) training.session_minutes = change.minutes;
   if (change.daysChange !== undefined)
     training.days_change_weekly = change.daysChange;
+  if (change.focusRegion !== undefined)
+    training.focus_region = change.focusRegion;
+  if (change.focusAreas !== undefined)
+    training.focus_areas = [...change.focusAreas];
   // The record replaces the stored one: days named in chat stay.
   if (change.placeByDay)
     training.place_by_weekday = {
@@ -420,6 +433,7 @@ export function patchOf(
     has(change, "runGoals") ||
     has(change, "runStand") ||
     change.runsPerWeek !== undefined ||
+    change.runDays !== undefined ||
     change.longRunMax !== undefined ||
     change.longRunFirm !== undefined
   ) {
@@ -429,6 +443,7 @@ export function patchOf(
       run.background = (change.runStand as RunBackground | undefined) ?? {};
     if (change.runsPerWeek !== undefined)
       run.runs_per_week = change.runsPerWeek;
+    if (change.runDays?.length) run.weekdays = [...change.runDays];
     if (change.longRunMax !== undefined)
       run.long_run_minutes_max = change.longRunMax;
     if (change.longRunFirm !== undefined)
@@ -728,6 +743,12 @@ function runRefSummary(ref: Profile["runRef"]): string | null {
  * A question the planner v2 brought: asked on the new route, or on the old
  * one when the stored answer already carries its field (OR-85, Teil 4.10).
  */
+export const FOCUS_REGION_LABEL = {
+  balanced: "Ausgewogen",
+  upper: "Oberkörper",
+  lower: "Unterkörper",
+} as const;
+
 const asks = (p: CardProfile, stored: boolean) => p.v2 === true || stored;
 
 /** Where the places are mixed and the training days fixed, a place per day. */
@@ -775,6 +796,31 @@ export function areaQuestions(area: AreaId, p: CardProfile): CardQuestion[] {
           answer: listOf(p.goals, GOAL_LABEL),
         },
         ...standQuestions("strength", p.strengthStand),
+        ...(asks(p, p.focusRegion !== undefined)
+          ? [
+              {
+                id: "focusRegion",
+                title: "Worauf liegt dein Fokus?",
+                short: "Fokus",
+                answer: p.focusRegion
+                  ? FOCUS_REGION_LABEL[p.focusRegion]
+                  : null,
+                optional: true,
+              },
+              {
+                id: "focusAreas",
+                title: "Was willst du besonders ausbauen?",
+                short: "Schwerpunkte",
+                answer:
+                  p.focusAreas === undefined
+                    ? null
+                    : p.focusAreas.length
+                      ? p.focusAreas.map((a) => FOCUS_AREA_LABEL[a]).join(", ")
+                      : "Kein besonderer",
+                optional: true,
+              },
+            ]
+          : []),
         ...(asks(p, p.daysChange !== undefined)
           ? [
               {
@@ -1106,29 +1152,39 @@ export function cardPlanFrom(
         kind: "strength" as const,
         name: session.session_name,
         focus,
+        weekday: session.preferred_weekday ?? null,
         exercises,
       };
     })
     .filter((day) => day.exercises.length > 0);
   const runs: PlanDay[] = (plan.run_sessions ?? [])
     .filter((r) => r.status === "active")
-    .map((r) => ({
-      id: r.session_id,
-      kind: "run" as const,
-      name: r.session_name,
-      focus: RUN_TYPE_NAMES[r.run_type],
-      exercises: [
-        {
-          id: r.plan_run_session_id,
-          name: RUN_TYPE_NAMES[r.run_type],
+    .map((r) => {
+      const rows = runRowsOf(r);
+      return {
+        id: r.session_id,
+        kind: "run" as const,
+        // A name the user or ChatGPT chose stays; the generic one is replaced.
+        name:
+          r.session_name === RUN_TYPE_NAMES[r.run_type]
+            ? RUN_CARD_TEXT[r.run_type].title
+            : r.session_name,
+        focus: RUN_CARD_TEXT[r.run_type].purpose,
+        weekday: r.preferred_weekday ?? null,
+        runType: r.run_type,
+        ...(rows.summary ? { summary: rows.summary } : {}),
+        exercises: rows.items.map((item, i) => ({
+          id: `${r.plan_run_session_id}-${i}`,
+          name: item.name,
           sets: null,
           reps: "",
           kg: null,
           estimated: false,
-          detail: "Dauer und Tempo legt Arnold fest",
-        },
-      ],
-    }));
+          detail: item.detail,
+          ...(item.note ? { note: item.note } : {}),
+        })),
+      };
+    });
   const mobility: PlanDay[] = (plan.mobility_sessions ?? [])
     .filter((m) => m.status === "active")
     .map((m) => ({
@@ -1136,6 +1192,7 @@ export function cardPlanFrom(
       kind: m.kind === "morning" ? ("morning" as const) : ("mobility" as const),
       name: m.session_name,
       focus: `${m.minutes} Min.`,
+      weekdays: [...m.weekdays],
       exercises: m.template.items.map((item, i) => ({
         id: `${m.session_id}-${i}`,
         name: mobilityName.get(item.exercise_id) ?? item.exercise_id,
@@ -1152,6 +1209,7 @@ export function cardPlanFrom(
   const x = plan.explanation;
   return {
     split: splitLabel(plan.split_key),
+    ...(insights?.why_de?.length ? { why: [...insights.why_de] } : {}),
     days: [...strength, ...runs, ...mobility],
     ...(insights
       ? {
@@ -1575,6 +1633,174 @@ export const WEEKDAY_NAMES = [
   "Sonntag",
 ] as const;
 
+const RUN_ENVIRONMENT_TEXT = {
+  outdoor: "Draußen",
+  treadmill: "Laufband",
+  track: "Bahn",
+} as const;
+
+const range = (r: readonly [number, number], unit: string) =>
+  r[0] === r[1] ? `${r[0]} ${unit}` : `${r[0]}–${r[1]} ${unit}`;
+
+/**
+ * What a planned run says on its card: duration, distance, repetitions, where,
+ * how hard and how it feels. Only what the stored template holds; Arnold
+ * works out the exact paces and blocks when the run starts.
+ */
+export function runRowsOf(r: {
+  run_type: keyof typeof RUN_TYPE_NAMES;
+  template: {
+    minutes?: readonly [number, number] | null;
+    meters?: readonly [number, number] | null;
+    repetitions?: readonly [number, number] | null;
+    environment?: "outdoor" | "treadmill" | "track" | null;
+  };
+}): {
+  summary: string;
+  items: { name: string; detail: string; note?: string }[];
+} {
+  const t = r.template;
+  const items: { name: string; detail: string; note?: string }[] = [];
+  const summary = t.minutes
+    ? range(t.minutes, "Min.")
+    : t.meters
+      ? t.meters[1] >= 1000
+        ? range([t.meters[0] / 1000, t.meters[1] / 1000], "km")
+        : range(t.meters, "m")
+      : "";
+  if (t.minutes)
+    items.push({ name: "Dauer", detail: range(t.minutes, "Min.") });
+  if (t.meters) {
+    const km = t.meters[1] >= 1000;
+    items.push({
+      name: "Strecke",
+      detail: (km
+        ? range([t.meters[0] / 1000, t.meters[1] / 1000], "km")
+        : range(t.meters, "m")
+      ).replace(/(\d)\.(\d)/g, "$1,$2"),
+    });
+  }
+  if (t.repetitions)
+    items.push({ name: "Wiederholungen", detail: range(t.repetitions, "×") });
+  if (t.environment)
+    items.push({ name: "Ort", detail: RUN_ENVIRONMENT_TEXT[t.environment] });
+  const rpe = RUN_TYPE_RPE[r.run_type].range;
+  items.push({
+    name: "Anstrengung",
+    detail: `${rpe[0]}–${rpe[1]} von 10`,
+    note: RUN_TYPE_HINTS[r.run_type],
+  });
+  return { summary: summary.replace(/(\d)\.(\d)/g, "$1,$2"), items };
+}
+
+/**
+ * Adds the pace row to every run of the plan, from the user's reference time
+ * (`referenceTempoZones`, the engine's own figures). Without a usable
+ * reference the plan stays as it is: no pace is invented.
+ */
+export function withRunPaces(
+  plan: Plan,
+  ref: { distance_m: number; time_s: number; date: string } | undefined,
+  today: string,
+): Plan {
+  if (!ref || !plan.days.some((d) => d.runType)) return plan;
+  const zones = referenceTempoZones({ ...ref, source: "user" }, today).value;
+  if (!zones) return plan;
+  const band = (b: { fast_s_per_km: number; slow_s_per_km: number }) =>
+    `${formatPace(b.fast_s_per_km)}–${formatPace(b.slow_s_per_km)} /km`;
+  const paceOf = (type: string): { detail: string; note?: string } | null => {
+    switch (type) {
+      case "recovery":
+      case "base":
+      case "long":
+      case "strides":
+      case "run_walk":
+        return { detail: band(zones.e) };
+      case "progression":
+        return {
+          detail: `${band(zones.e)} bis ${formatPace(zones.t.fast_s_per_km)}`,
+          note: "Von locker bis Schwellentempo, jedes Drittel etwas schneller.",
+        };
+      case "fartlek":
+        return {
+          detail: `locker ${band(zones.e)}`,
+          note: `Zügige Phasen um ${formatPace(zones.t.fast_s_per_km)}–${formatPace(zones.i.slow_s_per_km)} /km.`,
+        };
+      case "tempo":
+      case "threshold_intervals":
+        return { detail: band(zones.t) };
+      case "intervals":
+        return { detail: band(zones.i) };
+      case "repetitions":
+        return { detail: band(zones.r) };
+      default:
+        return null;
+    }
+  };
+  return {
+    ...plan,
+    days: plan.days.map((d) => {
+      const pace = d.runType ? paceOf(d.runType) : null;
+      if (!pace) return d;
+      const row: PlanExercise = {
+        id: `${d.id}-pace`,
+        name: "Tempo",
+        sets: null,
+        reps: "",
+        kg: null,
+        estimated: false,
+        detail: pace.detail,
+        ...(pace.note ? { note: pace.note } : {}),
+      };
+      // After duration and distance, before the effort row.
+      const at = Math.max(0, d.exercises.length - 1);
+      return {
+        ...d,
+        exercises: [...d.exercises.slice(0, at), row, ...d.exercises.slice(at)],
+      };
+    }),
+  };
+}
+
+/**
+ * How a run type is called on the card, as runners and coaches name it, and
+ * what it is for. The catalog's own names stay for the engine and the watch.
+ */
+export const RUN_CARD_TEXT: Record<
+  keyof typeof RUN_TYPE_NAMES,
+  { title: string; purpose: string }
+> = {
+  recovery: { title: "Regenerationslauf", purpose: "Zone 1, sehr locker" },
+  base: { title: "Lockerer Dauerlauf", purpose: "Grundlagenausdauer, Zone 2" },
+  long: { title: "Langer Dauerlauf", purpose: "Ausdauer, Zone 2" },
+  progression: {
+    title: "Progressiver Dauerlauf",
+    purpose: "Locker starten, zum Ende schneller",
+  },
+  tempo: { title: "Tempodauerlauf", purpose: "Schwelle, Zone 4" },
+  threshold_intervals: {
+    title: "Schwellenintervalle",
+    purpose: "Schwelle in Blöcken, Zone 4",
+  },
+  intervals: { title: "Intervalltraining", purpose: "VO₂max, Zone 5" },
+  repetitions: {
+    title: "Wiederholungsläufe",
+    purpose: "Schnelligkeit, lange Pausen",
+  },
+  strides: {
+    title: "Lauf mit Steigerungen",
+    purpose: "Locker, am Ende kurze Steigerungen",
+  },
+  hills: { title: "Bergläufe", purpose: "Kraftausdauer bergauf" },
+  fartlek: {
+    title: "Tempowechsellauf",
+    purpose: "Zügig und locker im Wechsel, Zone 2 bis 4",
+  },
+  run_walk: { title: "Lauf-Geh-Intervalle", purpose: "Einstieg, Zone 1 bis 2" },
+  test: { title: "Testlauf", purpose: "Maximale Leistung über eine Distanz" },
+  free: { title: "Freier Lauf", purpose: "Ohne Vorgabe" },
+};
+
 export const weekUnitsOf = (plan: TrainingPlanVersion): WeekUnit[] => [
   ...plan.sessions
     .filter((s) => s.exercises.some((e) => e.status === "active"))
@@ -1664,29 +1890,19 @@ export type WeekEntry = {
   label: string;
 };
 
-const KIND_WORD = { strength: "Kraft", run: "Lauf", mobility: "Mobil" };
+const KIND_WORD = { strength: "Kraft", run: "Lauf", mobility: "Mobility" };
 
 /**
  * The seven days of the week strip, Monday first. What lies on a day comes
- * from Arnold's example week; with fixed days a session lends its name.
+ * from Arnold's example week; each entry names only its kind.
  */
-export function weekStripOf(
-  week: NonNullable<Plan["week"]>,
-  units: WeekUnit[],
-  fixed: boolean,
-): WeekEntry[][] {
-  return week.map((kinds, i) => {
-    const here = fixed ? units.filter((u) => u.day === i + 1) : [];
+export function weekStripOf(week: NonNullable<Plan["week"]>): WeekEntry[][] {
+  return week.map((kinds) => {
     return kinds.map((kind) => {
-      const at = here.findIndex((u) => u.kind === kind);
-      const unit = at < 0 ? undefined : here.splice(at, 1)[0];
       return {
         kind,
-        // A run's name is long; its column says "Lauf".
-        label:
-          unit && kind === "strength"
-            ? shortSessionName(unit.name)
-            : KIND_WORD[kind],
+        // The strip only says Kraft, Lauf or Mobil; the names are in the cards.
+        label: KIND_WORD[kind],
       };
     });
   });
