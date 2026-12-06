@@ -1792,7 +1792,10 @@ export const RUN_CARD_TEXT: Record<
     purpose: "Locker, am Ende kurze Steigerungen",
   },
   hills: { title: "Bergläufe", purpose: "Kraftausdauer bergauf" },
-  fartlek: { title: "Fartlek", purpose: "Tempowechsel, Zone 2 bis 4" },
+  fartlek: {
+    title: "Tempowechsellauf",
+    purpose: "Zügig und locker im Wechsel, Zone 2 bis 4",
+  },
   run_walk: { title: "Lauf-Geh-Intervalle", purpose: "Einstieg, Zone 1 bis 2" },
   test: { title: "Testlauf", purpose: "Maximale Leistung über eine Distanz" },
   free: { title: "Freier Lauf", purpose: "Ohne Vorgabe" },
