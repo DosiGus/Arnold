@@ -111,6 +111,7 @@ import {
 import {
   morningTextOf,
   cardioFinisherOf,
+  ConfirmBlockers,
   DayPicker,
   PlanV2Details,
   PlanV2Week,
@@ -118,6 +119,7 @@ import {
   WeekGrid,
 } from "./proposal-week.js";
 import {
+  confirmBlockersOf,
   planExtrasOf,
   type FindingRow,
   type PlanExtras,
@@ -2481,6 +2483,7 @@ export function PlanStep({
     state.plan_validation,
   );
   const strength = view.profile.strength;
+  const blockers = confirmBlockersOf(state.plan_validation);
   const optOut = view.profile.goalOptOut ?? [];
   const chosen = (key: string) => !optOut.includes(key);
   const goalLines = new Map(
@@ -2556,6 +2559,7 @@ export function PlanStep({
       />
 
       <div className="flex flex-col gap-2">
+        <ConfirmBlockers lines={outdated ? [] : blockers} />
         {outdated && (
           <Alert
             color="warning"
@@ -2588,7 +2592,9 @@ export function PlanStep({
             size="lg"
             block
             // An edit in flight changes the revision the confirmation needs.
-            disabled={!plan.days.length || editor.pending}
+            disabled={
+              !plan.days.length || editor.pending || blockers.length > 0
+            }
             loading={busy === "confirm"}
             onClick={onConfirm}
           >

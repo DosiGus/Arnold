@@ -49,10 +49,17 @@ const requestId = () =>
     ? crypto.randomUUID()
     : `card-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
-const message = (e: unknown) =>
-  e instanceof ArnoldCallError
-    ? e.message
-    : "Das hat nicht geklappt. Bitte versuche es noch einmal.";
+/**
+ * What the card says when a call failed. The server words a refused
+ * confirmation for ChatGPT (it names tools), so the card words that one itself.
+ */
+export function setupErrorText(e: unknown): string {
+  if (!(e instanceof ArnoldCallError))
+    return "Das hat nicht geklappt. Bitte versuche es noch einmal.";
+  if (e.code === "PLAN_PROPOSAL_INVALID")
+    return "Der Plan hat noch offene Punkte und lässt sich so nicht bestätigen. Ändere die genannte Einheit oder lass den Plan neu erstellen.";
+  return e.message;
+}
 
 /** Refusals that mean the card shows an older state than the server. */
 const BEHIND = [
@@ -150,7 +157,7 @@ export function useSetup(
         accept(res.state);
         setError(null);
       } catch (e) {
-        setError(`${message(e)} Das wurde nicht gespeichert.`);
+        setError(`${setupErrorText(e)} Das wurde nicht gespeichert.`);
       } finally {
         pending.current = { ...waiting, ...pending.current };
         // Shown taps are what is stored now, plus taps made meanwhile.
@@ -218,7 +225,7 @@ export function useSetup(
         setError(null);
         return true;
       } catch (e) {
-        setError(message(e));
+        setError(setupErrorText(e));
         // A card behind the stored state (changed in the chat) would repeat
         // the same refused call for ever: show what is stored now.
         if (e instanceof ArnoldCallError && BEHIND.includes(e.code))

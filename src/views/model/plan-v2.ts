@@ -273,6 +273,41 @@ export function findingsAndWishes(
   return { findings: compressFindings(rows), wishes };
 }
 
+/**
+ * Why the stored proposal cannot be confirmed yet, in the user's words, each
+ * with what to do about it; empty when nothing blocks. The same findings the
+ * server refuses the confirmation for: open guard rails, then any other
+ * blocking error.
+ */
+export function confirmBlockersOf(
+  validation: PlanValidationResult | null,
+): string[] {
+  if (!validation || validation.valid) return [];
+  const open = (validation.findings ?? []).filter(
+    (f) =>
+      f.class === "hard" || (f.class === "overridable" && f.status === "open"),
+  );
+  const lines = [
+    ...open.map((f) =>
+      [
+        `${findingSubject(f)}${f.message_de}`,
+        f.fix_hint_de,
+        f.class === "overridable"
+          ? "Willst du es trotzdem, sag im Chat, warum."
+          : null,
+      ]
+        .filter(Boolean)
+        .join(" "),
+    ),
+    ...validation.errors
+      .filter((e) => e.code !== "PLAN_RULE_VIOLATION")
+      .map((e) => e.message),
+  ];
+  return lines.length
+    ? [...new Set(lines)]
+    : ["Dem Plan fehlt noch etwas. Lass ihn neu erstellen."];
+}
+
 /** The seven days with leg load, minutes and kinds (own cardio included). */
 export function dayLoadsOf(
   insights: PlanInsights | null,

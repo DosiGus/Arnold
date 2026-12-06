@@ -19,6 +19,7 @@ import {
 } from "../model/onboarding.js";
 import {
   cardioLine,
+  confirmBlockersOf,
   MODALITY_TEXT,
   planExtrasOf,
   type CardioUnit,
@@ -261,6 +262,25 @@ export function PlanV2Details({
   );
 }
 
+/** What stands between the proposal and "Plan bestätigen", beside the button. */
+export function ConfirmBlockers({ lines }: { lines: string[] }) {
+  if (!lines.length) return null;
+  return (
+    <Alert
+      color="warning"
+      variant="soft"
+      title="Noch nicht bestätigbar"
+      description={
+        <ul className="m-0 flex list-disc flex-col gap-1 pl-4">
+          {lines.map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+        </ul>
+      }
+    />
+  );
+}
+
 /** The weekday of one session, chosen in its timeline card (fixed days only). */
 export function DayPicker({
   state,
@@ -282,11 +302,12 @@ export function DayPicker({
   const v2 =
     planExtrasOf(draft, state.plan_insights, state.plan_validation)?.days !=
     null;
+  const blocked = confirmBlockersOf(state.plan_validation).length > 0;
   return (
     <div
       role="group"
       aria-label={`Tag für ${u.name}`}
-      className="flex items-center justify-between gap-3 border-t border-subtle px-4 py-2"
+      className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-subtle px-4 py-2"
     >
       <span className="text-sm text-secondary">Tag</span>
       <div className="w-36 shrink-0">
@@ -308,6 +329,12 @@ export function DayPicker({
           }}
         />
       </div>
+      {blocked && !pending && (
+        <p role="status" className="m-0 basis-full text-sm text-secondary">
+          So lässt sich der Plan noch nicht bestätigen. Der Grund steht unten
+          beim Knopf.
+        </p>
+      )}
     </div>
   );
 }
