@@ -1429,6 +1429,17 @@ function VolumeChart({ plan }: { plan: Plan }) {
     none: "",
   } as const;
   const [open, setOpen] = useState(false);
+  const judged = rows.filter(([m, n]) => stateOf(m, n) !== "none");
+  const outside = judged.filter(([m, n]) => stateOf(m, n) !== "ok");
+  const summary = judged.length
+    ? `${judged.length - outside.length} von ${judged.length} Muskelgruppen im Zielbereich`
+    : "Direkte Arbeitssätze pro Muskelgruppe";
+  const outsideText = outside
+    .map(
+      ([m, n]) =>
+        `${m}: ${stateOf(m, n) === "low" ? "etwas wenig" : "etwas viel"}`,
+    )
+    .join(" · ");
   // Without strength sessions there are no sets to count.
   if (!rows.length || !plan.days.some((d) => d.kind === "strength"))
     return null;
@@ -1444,9 +1455,7 @@ function VolumeChart({ plan }: { plan: Plan }) {
     <section className="flex flex-col gap-3 rounded-2xl border border-subtle bg-surface p-4">
       <div className="flex flex-col">
         <h3 className="heading-xs m-0">Wöchentliches Volumen</h3>
-        <span className="text-sm text-secondary">
-          Direkte Arbeitssätze pro Muskelgruppe
-        </span>
+        <span className="text-sm text-secondary">{summary}</span>
       </div>
       <div
         className="overflow-hidden transition-[max-height] duration-500 ease-out"
@@ -1472,10 +1481,24 @@ function VolumeChart({ plan }: { plan: Plan }) {
             >
               <span className="truncate text-sm">{muscle}</span>
               <span
-                className="h-2 overflow-hidden rounded-full bg-secondary-soft"
+                className="relative h-2 rounded-full bg-secondary-soft"
                 role="img"
                 aria-label={`${muscle}: ${n} Sätze pro Woche${stateOf(muscle, n) !== "none" ? `, ${STATE_TEXT[stateOf(muscle, n)]}` : ""}`}
               >
+                {(() => {
+                  const [min, max] = ranges.get(muscle) ?? [null, null];
+                  if (min === null || max === null) return null;
+                  return (
+                    <span
+                      aria-hidden="true"
+                      className="absolute -top-[3px] h-3.5 rounded border border-[var(--color-text-primary)] opacity-50"
+                      style={{
+                        left: `${Math.min(100, (min / scale) * 100)}%`,
+                        width: `${Math.max(2, ((Math.min(max, scale) - min) / scale) * 100)}%`,
+                      }}
+                    />
+                  );
+                })()}
                 <span
                   className={`block h-full rounded-full transition-all duration-700 ${BAR}`}
                   style={{ width: `${Math.min(100, (n / scale) * 100)}%` }}
@@ -1488,6 +1511,9 @@ function VolumeChart({ plan }: { plan: Plan }) {
           ))}
         </ul>
       </div>
+      {outsideText && (
+        <p className="m-0 text-xs text-secondary">{outsideText}</p>
+      )}
       {collapsible && (
         <Button
           color="secondary"
