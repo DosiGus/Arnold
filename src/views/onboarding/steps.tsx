@@ -2284,6 +2284,45 @@ export function PlanOverview({
     },
   ].filter(Boolean) as { label: string; value: string; wide?: boolean }[];
 
+  // What happens next: first unit, rest days, estimated start weights.
+  const DAY = [
+    "Montag",
+    "Dienstag",
+    "Mittwoch",
+    "Donnerstag",
+    "Freitag",
+    "Samstag",
+    "Sonntag",
+  ];
+  const facts: [string, string][] = [];
+  if (sum?.firstWeekday && sum.firstKind) {
+    const firstName =
+      sum.firstKind === "strength"
+        ? plan.days.find((d) => d.kind === "strength")?.name
+        : "Lauf";
+    facts.push([
+      "Erste Einheit",
+      [
+        DAY[sum.firstWeekday - 1],
+        firstName,
+        sum.firstMinutes ? `ca. ${sum.firstMinutes} Min.` : null,
+      ]
+        .filter(Boolean)
+        .join(" · "),
+    ]);
+  }
+  if (sum && sum.restWeekdays.length > 0 && sum.restWeekdays.length < 7)
+    facts.push([
+      "Ruhetage",
+      sum.restWeekdays.map((d) => DAY[d - 1]).join(", "),
+    ]);
+  if (
+    plan.days.some(
+      (d) => d.kind === "strength" && d.exercises.some((e) => e.estimated),
+    )
+  )
+    facts.push(["Startgewichte", "geschätzt, du passt sie an"]);
+
   return (
     <div className="flex flex-col gap-5">
       {tiles.length > 0 && (
@@ -2300,8 +2339,18 @@ export function PlanOverview({
               <Tile key={t.label} label={t.label} value={t.value} />
             ))}
           </div>
-          {plan.why?.[0] && (
-            <p className="m-0 text-sm text-secondary">{plan.why[0]}</p>
+          {facts.length > 0 && (
+            <dl className="m-0 flex flex-col text-sm">
+              {facts.map(([k, v]) => (
+                <div
+                  key={k}
+                  className="flex justify-between gap-3 border-t border-subtle py-2"
+                >
+                  <dt className="text-secondary">{k}</dt>
+                  <dd className="m-0 text-right font-medium">{v}</dd>
+                </div>
+              ))}
+            </dl>
           )}
         </div>
       )}

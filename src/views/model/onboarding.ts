@@ -1228,6 +1228,10 @@ export function cardPlanFrom(
                   strengthDays: insights.summary.strength_days,
                   runDays: insights.summary.run_days,
                   minutesPerSession: insights.summary.minutes_per_session,
+                  firstWeekday: insights.summary.first_weekday,
+                  firstKind: insights.summary.first_kind,
+                  firstMinutes: insights.summary.first_minutes,
+                  restWeekdays: [...insights.summary.rest_weekdays],
                 },
               }
             : {}),

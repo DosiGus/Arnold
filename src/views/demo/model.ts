@@ -259,6 +259,10 @@ export type Plan = {
     strengthDays: number;
     runDays: number;
     minutesPerSession: number | null;
+    firstWeekday: number | null;
+    firstKind: "strength" | "run" | null;
+    firstMinutes: number | null;
+    restWeekdays: number[];
   };
 };
 

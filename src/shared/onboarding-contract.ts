@@ -1672,6 +1672,10 @@ export const PlanInsightsSchema = z.strictObject({
       strength_days: nonnegativeInt,
       run_days: nonnegativeInt,
       minutes_per_session: z.number().int().positive().nullable(),
+      first_weekday: IsoWeekdaySchema.nullable(),
+      first_kind: z.enum(["strength", "run"]).nullable(),
+      first_minutes: z.number().int().positive().nullable(),
+      rest_weekdays: z.array(IsoWeekdaySchema),
     })
     .optional(),
   /** Planner v2: the plan in two sentences, from Arnold's own figures. */

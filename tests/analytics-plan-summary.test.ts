@@ -24,6 +24,10 @@ describe("planSummaryOf", () => {
       strength_days: 2,
       run_days: 1,
       minutes_per_session: 50,
+      first_weekday: 1,
+      first_kind: "strength",
+      first_minutes: 60,
+      rest_weekdays: [2, 4, 6, 7],
     });
   });
   it("keeps minutes unknown when one training day has none", () => {

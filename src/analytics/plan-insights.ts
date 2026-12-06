@@ -99,6 +99,13 @@ export interface PlanSummary {
   readonly run_days: number;
   /** Mean planned minutes of a strength or run day; null when unknown. */
   readonly minutes_per_session: number | null;
+  /** First strength or run day of the week (1 = Monday); null without one. */
+  readonly first_weekday: number | null;
+  readonly first_kind: "strength" | "run" | null;
+  /** Planned minutes of that day; null when unknown. */
+  readonly first_minutes: number | null;
+  /** Days without strength or run, Monday first. */
+  readonly rest_weekdays: number[];
 }
 
 /** Counts strength and run days of the week; mobility never counts. */
@@ -114,7 +121,26 @@ export function planSummaryOf(
   const known = trained
     .map((d) => d.minutes)
     .filter((m): m is number => typeof m === "number" && m > 0);
+  const firstIdx = week.findIndex(
+    (d) => d.kinds.includes("strength") || d.kinds.includes("run"),
+  );
+  const first = firstIdx >= 0 ? week[firstIdx]! : null;
   return {
+    first_weekday: first ? firstIdx + 1 : null,
+    first_kind: first
+      ? first.kinds.includes("strength")
+        ? "strength"
+        : "run"
+      : null,
+    first_minutes:
+      typeof first?.minutes === "number" && first.minutes > 0
+        ? first.minutes
+        : null,
+    rest_weekdays: week
+      .map((d, i) =>
+        d.kinds.includes("strength") || d.kinds.includes("run") ? 0 : i + 1,
+      )
+      .filter((d) => d > 0),
     strength_days: week.filter((d) => d.kinds.includes("strength")).length,
     run_days: week.filter((d) => d.kinds.includes("run")).length,
     // Unknown minutes on any day: unknown, not a mean of the rest.
