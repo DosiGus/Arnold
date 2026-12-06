@@ -1511,6 +1511,15 @@ function VolumeChart({ plan }: { plan: Plan }) {
           ))}
         </ul>
       </div>
+      {judged.length > 0 && (
+        <p className="m-0 flex items-center gap-2 text-xs text-secondary">
+          <span
+            aria-hidden="true"
+            className="inline-block h-3.5 w-6 rounded border-2 border-[var(--color-text-primary)]"
+          />
+          Rahmen = Zielbereich pro Woche
+        </p>
+      )}
       {outsideText && (
         <p className="m-0 text-xs text-secondary">{outsideText}</p>
       )}
