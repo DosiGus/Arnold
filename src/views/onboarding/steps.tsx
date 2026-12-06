@@ -2353,19 +2353,6 @@ export function PlanStep({
         </div>
       </div>
 
-      {/* Without strength the proposal starts empty; ChatGPT fills it. */}
-      <GoalsProposal
-        goals={view.goals}
-        chosen={chosen}
-        onToggle={(key) =>
-          update({
-            goalOptOut: chosen(key)
-              ? [...optOut, key]
-              : optOut.filter((k) => k !== key),
-          })
-        }
-      />
-
       {plan.days.length ? (
         <PlanOverview
           plan={plan}
@@ -2397,6 +2384,19 @@ export function PlanStep({
           description="Die Einheiten erscheinen hier, sobald ChatGPT sie eingetragen hat."
         />
       )}
+
+      {/* Without strength the proposal starts empty; ChatGPT fills it. */}
+      <GoalsProposal
+        goals={view.goals}
+        chosen={chosen}
+        onToggle={(key) =>
+          update({
+            goalOptOut: chosen(key)
+              ? [...optOut, key]
+              : optOut.filter((k) => k !== key),
+          })
+        }
+      />
 
       <div className="flex flex-col gap-2">
         <Button
