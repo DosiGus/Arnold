@@ -1414,19 +1414,14 @@ function VolumeChart({ plan }: { plan: Plan }) {
   const ranges = new Map(
     (plan.weeklySets ?? []).map((r) => [r.muscle, [r.min, r.max] as const]),
   );
-  // In the range: green; below it: red; above it: orange; no range: neutral.
   const stateOf = (muscle: string, n: number) => {
     const [min, max] = ranges.get(muscle) ?? [null, null];
     if (min !== null && n < min) return "low" as const;
     if (max !== null && n > max) return "high" as const;
     return min !== null || max !== null ? ("ok" as const) : ("none" as const);
   };
-  const BAR = {
-    ok: "bg-success-solid",
-    low: "bg-danger-solid",
-    high: "bg-warning-solid",
-    none: "bg-primary-solid",
-  } as const;
+  // One neutral colour: white in dark mode, black in light mode.
+  const BAR = "bg-[var(--color-text-primary)]";
   const STATE_TEXT = {
     ok: "im Bereich",
     low: "unter dem Bereich",
@@ -1482,7 +1477,7 @@ function VolumeChart({ plan }: { plan: Plan }) {
                 aria-label={`${muscle}: ${n} Sätze pro Woche${stateOf(muscle, n) !== "none" ? `, ${STATE_TEXT[stateOf(muscle, n)]}` : ""}`}
               >
                 <span
-                  className={`block h-full rounded-full transition-all duration-700 ${BAR[stateOf(muscle, n)]}`}
+                  className={`block h-full rounded-full transition-all duration-700 ${BAR}`}
                   style={{ width: `${Math.min(100, (n / scale) * 100)}%` }}
                 />
               </span>
