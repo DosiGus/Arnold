@@ -2336,15 +2336,6 @@ export function PlanStep({
             Gespeichert wird erst, wenn du bestätigst.
           </p>
         </div>
-        <div className="border-t border-subtle pt-3 empty:hidden">
-          <PlanExplanationRow
-            plan={plan}
-            profile={view.profile}
-            onAsk={onAsk}
-            findings={planExtras?.findings}
-            inCard
-          />
-        </div>
         <div className="flex items-start gap-2 border-t border-subtle pt-3">
           <Mic className="mt-0.5 size-4 shrink-0 text-secondary" />
           <p className="m-0 text-sm text-secondary">
@@ -2354,6 +2345,15 @@ export function PlanStep({
               : "„Leg die Einheit auf Dienstag“"}
             . Tippen geht auch.
           </p>
+        </div>
+        <div className="border-t border-subtle pt-3 empty:hidden">
+          <PlanExplanationRow
+            plan={plan}
+            profile={view.profile}
+            onAsk={onAsk}
+            findings={planExtras?.findings}
+            inCard
+          />
         </div>
       </div>
 
