@@ -1907,6 +1907,13 @@ const DOT = {
   morning: "bg-secondary-soft border border-strong",
 } as const;
 
+/** The card's outline in the color of its kind, as in the week strip. */
+const CARD_BORDER: Partial<Record<PlanDay["kind"], string>> = {
+  strength: "border-info-outline",
+  run: "border-discovery-outline",
+  mobility: "border-success-outline",
+};
+
 const KIND_LEGEND: [keyof typeof DOT, string][] = [
   ["strength", "Kraft"],
   ["run", "Laufen"],
@@ -2041,7 +2048,9 @@ export function PlanOverview({
     const open = openId === d.id;
     const editable = editing?.sessions.get(d.id);
     return (
-      <div className="overflow-hidden rounded-2xl border border-subtle bg-surface">
+      <div
+        className={`overflow-hidden rounded-2xl border bg-surface ${CARD_BORDER[d.kind] ?? "border-subtle"}`}
+      >
         <button
           type="button"
           aria-expanded={open}
