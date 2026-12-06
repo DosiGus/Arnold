@@ -2000,7 +2000,7 @@ const DOT = {
   strength: "border-2 border-info-outline bg-surface",
   run: "border-2 border-[var(--pink-300)] bg-surface",
   mobility: "border-2 border-success-outline bg-surface",
-  morning: "border-2 border-success-outline bg-surface",
+  morning: "border-2 border-[var(--color-text-primary)] bg-surface",
 } as const;
 
 /** The card's outline in the color of its kind, as in the week strip. */
