@@ -1939,10 +1939,10 @@ export function weekTimelineOf(plan: Plan): PlanDay[][] | null {
 }
 
 const DOT = {
-  strength: "bg-info-solid",
-  run: "bg-discovery-solid",
-  mobility: "bg-success-solid",
-  morning: "bg-secondary-soft border border-strong",
+  strength: "border-2 border-info-outline bg-surface",
+  run: "border-2 border-discovery-outline bg-surface",
+  mobility: "border-2 border-success-outline bg-surface",
+  morning: "border border-strong bg-surface",
 } as const;
 
 /** The card's outline in the color of its kind, as in the week strip. */
