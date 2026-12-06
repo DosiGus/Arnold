@@ -12,6 +12,7 @@ import {
   doubleStrengthDaysOf,
   firstUnitNameOf,
   headCountsOf,
+  warmupLineOf,
 } from "../src/views/model/onboarding";
 import { confirmBlockersOf } from "../src/views/model/plan-v2";
 import { editErrorText } from "../src/views/onboarding/use-plan-edit";
@@ -251,6 +252,24 @@ describe("11: swapping the exercise a goal hangs on", () => {
     const brief = (await c.service.getBrief({})) as OnboardingBrief;
     expect(brief.constraints.join(" ")).toMatch(
       /seine Ziele: Bankdrücken[^.]*\. Wo sie unter den candidates stehen/,
+    );
+  });
+});
+
+describe("small things: the warm-up line after a reorder", () => {
+  it("says 'vor' when the ramped exercise no longer starts", () => {
+    const warmup = {
+      general_minutes: 5 as const,
+      plan_item_id: "bench",
+      exercise_name: "Bankdrücken",
+      sets: [{ reps: 8, load_kg: 35 }],
+      note: null,
+    };
+    expect(warmupLineOf(warmup, "bench")).toBe(
+      "Aufwärmen: 5 Min. locker, dann Bankdrücken 8 × 35 kg",
+    );
+    expect(warmupLineOf(warmup, "curl")).toBe(
+      "Aufwärmen: 5 Min. locker. Vor Bankdrücken: 8 × 35 kg",
     );
   });
 });

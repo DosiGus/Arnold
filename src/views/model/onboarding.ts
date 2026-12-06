@@ -1583,16 +1583,32 @@ const andList = (parts: string[]) =>
     ? parts.join("")
     : `${parts.slice(0, -1).join(", ")} und ${parts[parts.length - 1]}`;
 
-/** The warm-up line of a strength session, from Arnold's figures. */
+/**
+ * The warm-up line of a strength session, from Arnold's figures. The ramp
+ * belongs to the main exercise: where that no longer starts the session
+ * (`firstItemId`), the line says "vor …" instead of "dann …".
+ */
 export function warmupLineOf(
   w: NonNullable<OnboardingState["proposal"]>["sessions"][number]["warmup"],
+  firstItemId?: string,
 ): string {
   const start = `Aufwärmen: ${w.general_minutes} Min. locker`;
-  if (w.sets.length && w.exercise_name)
-    return `${start}, dann ${w.exercise_name} ${andList(
+  if (w.sets.length && w.exercise_name) {
+    const ramp = andList(
       w.sets.map((s) => `${s.reps} × ${kgNumber(s.load_kg)} kg`),
-    )}`;
-  return w.note ? `${start}. ${w.note}` : start;
+    );
+    return firstItemId !== undefined && w.plan_item_id !== firstItemId
+      ? `${start}. Vor ${w.exercise_name}: ${ramp}`
+      : `${start}, dann ${w.exercise_name} ${ramp}`;
+  }
+  if (!w.note) return start;
+  // The server's hint speaks of "the first exercise".
+  const later =
+    firstItemId !== undefined &&
+    w.plan_item_id !== null &&
+    w.plan_item_id !== firstItemId &&
+    w.exercise_name;
+  return `${start}. ${later ? w.note.replace("Vor der ersten Übung", `Vor ${w.exercise_name}`) : w.note}`;
 }
 
 /** The pill of one position: estimate, set weight, open or bodyweight. */
@@ -1642,7 +1658,7 @@ export function proposalSessionsOf(
     const brackets = supersetLabelsOf(items);
     out.set(session.session_id, {
       sessionId: session.session_id,
-      warmup: extra ? warmupLineOf(extra.warmup) : null,
+      warmup: extra ? warmupLineOf(extra.warmup, items[0]!.plan_item_id) : null,
       rows: items.map((item) => {
         const m = meta.get(item.plan_item_id);
         // A hold exercise counts seconds (W7-02); a superset gets its bracket.
