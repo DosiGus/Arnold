@@ -29,7 +29,6 @@ import {
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import {
   EditError,
-  LoadLegend,
   MissingLoads,
   ProposalExercises,
   type OpenPanel,
@@ -2280,7 +2279,6 @@ export function PlanOverview({
           })}
         </div>
       )}
-      {editing && editing.sessions.size > 0 && <LoadLegend />}
     </div>
   );
 }
