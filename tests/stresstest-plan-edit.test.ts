@@ -11,6 +11,7 @@ import {
   headCountsOf,
 } from "../src/views/model/onboarding";
 import { confirmBlockersOf } from "../src/views/model/plan-v2";
+import { editErrorText } from "../src/views/onboarding/use-plan-edit";
 import { setupErrorText } from "../src/views/onboarding/use-setup";
 import { MIXED, proposedPlan, rid, STRENGTH } from "./helpers/v2-proposal";
 
@@ -105,6 +106,39 @@ describe("4: the card after a session moved", () => {
     expect((await c.state()).plan_insights!.week[0]!.minutes!).toBeLessThan(
       before,
     );
+  });
+});
+
+describe("19: the day of an own cardio session", () => {
+  it("is no rest day, and a refused move onto it says why", async () => {
+    // Fat loss next to strength; the cardio unit is added by an edit.
+    const c = await proposedPlan(STRENGTH);
+    const added = await c.edit([
+      {
+        type: "add_cardio_session",
+        session_name: "Cardio: Rad, locker",
+        preferred_weekday: 6,
+        minutes: 30,
+        intensity: "easy",
+        modality: "bike",
+      },
+    ]);
+    expect(added.ok).toBe(true);
+    const { state, plan } = await cardOf(c);
+    expect(plan.summary!.restWeekdays).not.toContain(6);
+    expect(state.plan_insights!.summary!.rest_weekdays).toEqual([2, 4, 7]);
+
+    const refused = await move(c, state.plan!.sessions[0]!.session_id, 6);
+    expect(refused.ok).toBe(false);
+    expect(
+      editErrorText(
+        new ArnoldCallError(
+          "update_plan_draft",
+          refused.error!.code,
+          refused.error!.message,
+        ),
+      ),
+    ).toBe("An diesem Tag liegt schon dein Cardio. Wähle einen anderen Tag.");
   });
 });
 

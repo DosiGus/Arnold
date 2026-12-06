@@ -1233,8 +1233,8 @@ export class OnboardingService {
       if (routine.kind === "morning")
         for (const day of routine.weekdays) morning.add(day as IsoWeekday);
 
-    const summary = planSummaryOf(week);
-    const cardioDays = new Set<number | null>(
+    const summary = planSummaryOf(
+      week,
       input.plan.cardio.map((c) => c.weekday),
     );
     const strengthOnly = runs.length === 0 && input.plan.cardio.length === 0;
@@ -1248,8 +1248,7 @@ export class OnboardingService {
         strength_sessions: strength.length,
         strength_days: summary.strength_days,
         runs: runs.filter((r) => !r.is_race).length,
-        rest_days: summary.rest_weekdays.filter((d) => !cardioDays.has(d))
-          .length,
+        rest_days: summary.rest_weekdays.length,
         heavy_leg_days: week
           .filter((d) => d.leg_load === "heavy")
           .map((d) => d.weekday),

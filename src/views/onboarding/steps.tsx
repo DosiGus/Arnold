@@ -122,8 +122,10 @@ import {
   WeekGrid,
 } from "./proposal-week.js";
 import {
+  cardioLine,
   confirmBlockersOf,
   planExtrasOf,
+  type CardioUnit,
   type FindingRow,
   type PlanExtras,
 } from "../model/plan-v2.js";
@@ -2043,8 +2045,11 @@ function WeekTimeline({
   rows,
   routines,
   card,
+  cardio = [],
 }: {
   rows: PlanDay[][];
+  /** Own cardio units; their day is no rest day. */
+  cardio?: CardioUnit[];
   /** Routines that belong to the week, not to a day: label ("Täglich") and card. */
   routines: { label: string; day: PlanDay }[];
   card: (d: PlanDay) => React.ReactNode;
@@ -2062,15 +2067,17 @@ function WeekTimeline({
     <ol aria-label="Wochenplan" className="m-0 flex list-none flex-col p-0">
       {rows.map((entries, i) => {
         const day = i + 1;
+        const units = cardio.filter((c) => c.weekday === day);
+        const busy = entries.length + units.length > 0;
         return (
           <li key={day} className="flex gap-2">
             <span
-              className={`w-12 shrink-0 pt-4 text-right text-sm ${entries.length ? "font-medium" : "text-secondary"}`}
+              className={`w-12 shrink-0 pt-4 text-right text-sm ${busy ? "font-medium" : "text-secondary"}`}
             >
               {WEEKDAY_SHORT[i]}
             </span>
             <div className="flex min-w-0 flex-1 flex-col">
-              {entries.length === 0 ? (
+              {!busy && (
                 <div className="flex gap-3">
                   {rail(
                     "border border-strong bg-surface",
@@ -2079,14 +2086,26 @@ function WeekTimeline({
                   )}
                   <span className="py-3 text-sm text-secondary">Ruhetag</span>
                 </div>
-              ) : (
-                entries.map((d) => (
-                  <div key={d.id} className="flex gap-3">
-                    {rail(DOT[d.kind])}
-                    <div className="min-w-0 flex-1 pb-2.5">{card(d)}</div>
-                  </div>
-                ))
               )}
+              {entries.map((d) => (
+                <div key={d.id} className="flex gap-3">
+                  {rail(DOT[d.kind])}
+                  <div className="min-w-0 flex-1 pb-2.5">{card(d)}</div>
+                </div>
+              ))}
+              {units.map((c) => (
+                <div key={c.sessionId} className="flex gap-3">
+                  {rail("border-2 border-strong bg-surface")}
+                  <div className="min-w-0 flex-1 pb-2.5">
+                    <div className="flex flex-col rounded-2xl border border-strong bg-surface p-4">
+                      <span className="heading-xs m-0">{c.name}</span>
+                      <span className="text-sm text-secondary">
+                        {cardioLine(c)}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              ))}
             </div>
           </li>
         );
@@ -2417,6 +2436,7 @@ export function PlanOverview({
       {timeline ? (
         <WeekTimeline
           rows={timeline}
+          cardio={extras?.cardio}
           routines={plan.days
             .filter((d) => d.kind === "morning")
             .map((d) => ({

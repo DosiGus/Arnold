@@ -53,6 +53,10 @@ export function editErrorText(e: unknown): string {
       return "Eine Halteübung zählt in Sekunden, nicht in Wiederholungen. So passt das nicht.";
     case "INVALID_SUPERSET":
       return "Diese Übungen lassen sich nicht als Supersatz verbinden.";
+    case "CARDIO_EDIT_INVALID":
+      return e instanceof Error && e.message.includes("liegt schon die Cardio")
+        ? "An diesem Tag liegt schon dein Cardio. Wähle einen anderen Tag."
+        : "So passt die Cardio-Einheit nicht in den Plan.";
     case "REVISION_CONFLICT":
     case "STALE_CONFIRMATION":
       return "Der Plan wurde gerade an anderer Stelle geändert. Du siehst jetzt den aktuellen Stand, bitte versuch es noch einmal.";

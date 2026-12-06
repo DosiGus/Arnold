@@ -104,16 +104,20 @@ export interface PlanSummary {
   readonly first_kind: "strength" | "run" | null;
   /** Planned minutes of that day; null when unknown. */
   readonly first_minutes: number | null;
-  /** Days without strength or run, Monday first. */
+  /** Days without strength, run or own cardio, Monday first. */
   readonly rest_weekdays: number[];
 }
 
-/** Counts strength and run days of the week; mobility never counts. */
+/**
+ * Counts strength and run days of the week; mobility never counts. A day with
+ * own cardio (`cardioWeekdays`) is no rest day.
+ */
 export function planSummaryOf(
   week: readonly {
     readonly kinds: readonly WeekKind[];
     readonly minutes?: number | null;
   }[],
+  cardioWeekdays: readonly (number | null)[] = [],
 ): PlanSummary {
   const trained = week.filter(
     (d) => d.kinds.includes("strength") || d.kinds.includes("run"),
@@ -138,7 +142,11 @@ export function planSummaryOf(
         : null,
     rest_weekdays: week
       .map((d, i) =>
-        d.kinds.includes("strength") || d.kinds.includes("run") ? 0 : i + 1,
+        d.kinds.includes("strength") ||
+        d.kinds.includes("run") ||
+        cardioWeekdays.includes(i + 1)
+          ? 0
+          : i + 1,
       )
       .filter((d) => d > 0),
     strength_days: week.filter((d) => d.kinds.includes("strength")).length,
