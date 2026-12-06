@@ -135,9 +135,7 @@ for (const [theme, account] of [
   ["light", 1],
   ["dark", 3],
 ] as const)
-  test(`fixed days and the cardio box (${theme})`, async ({
-    page,
-  }) => {
+  test(`fixed days and the cardio box (${theme})`, async ({ page }) => {
     test.setTimeout(120_000);
     await page.emulateMedia({ colorScheme: theme });
     const base = `http://127.0.0.1:${first + account}`;
