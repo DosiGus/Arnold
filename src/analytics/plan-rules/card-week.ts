@@ -15,16 +15,13 @@ export interface CardDay {
   optional: number;
 }
 
-type Input = Pick<
-  RuleInput,
-  "plan" | "scaffold" | "week" | "session_minutes"
->;
+type Input = Pick<RuleInput, "plan" | "scaffold" | "week" | "session_minutes">;
 
 /** A run's minutes: the checked week's while the run is as the scaffold has it. */
 function runMinutes(input: Input, run: RuleInput["plan"]["runs"][number]) {
-  const slotId = Object.entries(input.scaffold?.bindings ?? {}).find(
-    ([key, id]) => key.startsWith("r:") && id === run.session_id,
-  )?.[0].slice(2);
+  const slotId = Object.entries(input.scaffold?.bindings ?? {})
+    .find(([key, id]) => key.startsWith("r:") && id === run.session_id)?.[0]
+    .slice(2);
   const slot = input.scaffold?.template.runs.find(
     (r) => r.run_slot_id === slotId,
   );
@@ -60,8 +57,7 @@ export function cardDaysOf(input: Input): CardDay[] {
         sessions.some((s) => s.session_id === run.after_session_id)
       )
         continue;
-      if (weekdayOfRun(run, plan) === day)
-        units.push(runMinutes(input, run));
+      if (weekdayOfRun(run, plan) === day) units.push(runMinutes(input, run));
     }
     for (const cardio of plan.cardio.filter((c) => c.weekday === day))
       units.push(cardio.minutes);

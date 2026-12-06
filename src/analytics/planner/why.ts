@@ -69,10 +69,7 @@ export interface PlanWeekFacts {
 }
 
 /** The facts of a template's own week, before any edit. */
-function templateFacts(
-  t: WeekTemplate,
-  minutes: number | null,
-): PlanWeekFacts {
+function templateFacts(t: WeekTemplate, minutes: number | null): PlanWeekFacts {
   const strength = t.sessions.filter((s) => !s.supplementary).length;
   return {
     strength_sessions: strength,
@@ -97,9 +94,7 @@ function buildSentence(f: PlanWeekFacts, planned: boolean): string {
       ? count(strength, "Krafttag", "Krafttage")
       : count(strength, "Krafteinheit", "Krafteinheiten");
   const perSession =
-    f.minutes === null
-      ? ""
-      : ` à ${planned ? "" : "ca. "}${f.minutes} Minuten`;
+    f.minutes === null ? "" : ` à ${planned ? "" : "ca. "}${f.minutes} Minuten`;
   if (strength > 0 && runs > 0) {
     const legs =
       heavy.length > 0

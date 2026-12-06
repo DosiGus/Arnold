@@ -35,10 +35,7 @@ import type {
   WeekTemplate,
 } from "../../analytics/planner/types.js";
 import type { ArnoldDataset } from "../../shared/arnold-schema-v1.js";
-import {
-  GOAL_LIFTS,
-  PULL_UP_ID,
-} from "../../analytics/goal-suggestions.js";
+import { GOAL_LIFTS, PULL_UP_ID } from "../../analytics/goal-suggestions.js";
 import {
   BODY_AREA_LABEL,
   normalizeKnownLoads,
