@@ -2135,6 +2135,7 @@ export class OnboardingService {
                 input.sessions,
                 current.session.profile,
                 await catalog(),
+                () => input.origin === "ai_proposal",
               ),
             ),
             ...(input.custom_exercises?.length
@@ -2340,6 +2341,12 @@ export class OnboardingService {
     // Weights the chat was not told are Arnold's estimate, as in route v1;
     // each position keeps its place (`slot_id`).
     const known = await catalog();
+    // Repetitions a pick named are the user's wish and stay.
+    const named = new Set(
+      (input.picks ?? [])
+        .filter((pick) => pick.rep_min != null || pick.rep_max != null)
+        .map((pick) => pick.slot_id),
+    );
     const loaded: BuiltPlan = {
       ...built,
       strength: built.strength.map((session) => ({
@@ -2353,6 +2360,7 @@ export class OnboardingService {
           ],
           profile,
           known,
+          (exercise) => !named.has((exercise as BuiltExercise).slot_id ?? ""),
         )[0]!.exercises as BuiltExercise[],
       })),
     };

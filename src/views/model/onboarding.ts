@@ -517,11 +517,12 @@ export function patchOf(
     );
     for (const [lift, figure] of Object.entries(change.lifts ?? {}))
       if (figure) loads[lift] = figure;
-    // A stored figure from before the entry bounds is not sent back: the
-    // server would refuse the whole patch.
-    for (const [lift, figure] of Object.entries(loads))
-      if (figure.kg > KNOWN_LOAD_INPUT_MAX_KG[lift as KnownLoadLift])
-        delete loads[lift];
+    // A stored figure from before the entry bounds is sent back at the bound:
+    // the server would refuse the whole patch, and it must not vanish.
+    for (const [lift, figure] of Object.entries(loads)) {
+      const max = KNOWN_LOAD_INPUT_MAX_KG[lift as KnownLoadLift];
+      if (figure.kg > max) loads[lift] = { ...figure, kg: max };
+    }
     training.known_loads = Object.keys(loads).length ? loads : null;
   }
   if (has(change, "goalOptOut"))

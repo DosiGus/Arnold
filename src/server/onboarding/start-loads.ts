@@ -104,12 +104,15 @@ export function startLoadFor(
 
 /**
  * The proposal's sessions with every missing, estimable weight filled in, and
- * pull-up repetitions capped at the user's own maximum.
+ * pull-up repetitions capped at the user's own maximum where `cap` says the
+ * repetitions are Arnold's (never for a plan or numbers the user brought).
  */
 export function withStartLoads(
   sessions: readonly TrainingSessionInput[],
   profile: OnboardingProfile,
   catalog: readonly ArnoldExercise[],
+  cap: (exercise: TrainingSessionInput["exercises"][number]) => boolean = () =>
+    true,
 ): TrainingSessionInput[] {
   const byId = new Map(catalog.map((e) => [e.exercise_id, e]));
   return sessions.map((session) => ({
@@ -117,7 +120,9 @@ export function withStartLoads(
     exercises: session.exercises.map((planned) => {
       const exercise = {
         ...planned,
-        ...cappedPullUpReps(planned, profile.training.known_pull_up),
+        ...(cap(planned)
+          ? cappedPullUpReps(planned, profile.training.known_pull_up)
+          : null),
       };
       if (exercise.target_load_kg != null) return exercise;
       const kg = estimateFor(

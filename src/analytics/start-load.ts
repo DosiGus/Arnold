@@ -242,7 +242,8 @@ export function cappedPullUpReps(
   if (top === null) return null;
   const cap = Math.max(1, known.reps - (item.target_rir ?? 1));
   if (top <= cap) return null;
-  const bottom = Math.max(1, cap - REP_WIDTH_BODYWEIGHT[0]);
+  // Never down to singles just to keep the usual width.
+  const bottom = Math.max(Math.min(3, cap), cap - REP_WIDTH_BODYWEIGHT[0]);
   return {
     rep_min: Math.min(item.rep_min ?? bottom, bottom),
     rep_max: cap,
