@@ -182,6 +182,33 @@ describe("7: texts and figures of the card agree", () => {
   });
 });
 
+describe("17: switching between repetitions and a hold", () => {
+  it("counts a hold in seconds and gives repetitions back afterwards", async () => {
+    const c = await proposedPlan(STRENGTH);
+    const item = async () =>
+      (await c.state()).plan!.sessions[0]!.exercises.filter(
+        (e) => e.status === "active",
+      );
+    const before = (await item()).find((e) => e.exercise_role === "accessory")!;
+    const swap = async (plan_item_id: string, new_exercise_id: string) => {
+      const res = await c.edit([
+        { type: "replace_plan_exercise", plan_item_id, new_exercise_id },
+      ]);
+      expect(res.ok).toBe(true);
+      return (await item()).find((e) => e.exercise_id === new_exercise_id)!;
+    };
+
+    const held = await swap(before.plan_item_id, "plank");
+    expect(held).toMatchObject({ rep_min: null, rep_max: null });
+    expect(held.target_seconds).toBeGreaterThan(0);
+
+    const back = await swap(held.plan_item_id, before.exercise_id);
+    expect(back.target_seconds ?? null).toBeNull();
+    expect(back.rep_min).toBeGreaterThan(0);
+    expect(back.rep_max).toBeGreaterThanOrEqual(back.rep_min!);
+  });
+});
+
 describe("19: the day of an own cardio session", () => {
   it("is no rest day, and a refused move onto it says why", async () => {
     // Fat loss next to strength; the cardio unit is added by an edit.

@@ -29,6 +29,8 @@ import {
   validateOverride,
 } from "../../analytics/plan-rules/overrides.js";
 import type { Override } from "../../analytics/planner/types.js";
+import { traitsOf } from "../../analytics/planner/exercise-traits.js";
+import { catalogForPlanner } from "./planner-profile.js";
 import {
   ArnoldPlanCardioSessionSchema,
   ArnoldPlanItemSchema,
@@ -296,6 +298,48 @@ function assertTargets(ctx: EditContext, candidate: ArnoldPlanItem): void {
       errors[0].message,
       errors.map((issue) => `${issue.code}: ${issue.message}`),
     );
+}
+
+/** Repetitions for a place that had none and no neighbour to take them from. */
+const REPS_AFTER_HOLD: readonly [number, number] = [8, 12];
+
+/**
+ * A replacement is measured by the new movement: a hold exercise gets its hold
+ * time in seconds and loses repetitions and RIR; a repetitions exercise on a
+ * held place takes the repetitions of a place with the same role.
+ */
+function followMeasure(
+  model: DraftModel,
+  ctx: EditContext,
+  exerciseId: string,
+  current: ArnoldPlanItem,
+  fields: Record<string, unknown>,
+): void {
+  const [entry] = catalogForPlanner({
+    exercises: [catalogEntry(ctx, exerciseId)],
+  });
+  const traits = traitsOf(entry!);
+  if (traits.measure === "seconds") {
+    fields.target_seconds = current.target_seconds ?? traits.hold_s;
+    fields.rep_min = null;
+    fields.rep_max = null;
+    fields.target_rir = null;
+    return;
+  }
+  if (current.target_seconds == null) return;
+  const peer = [...model.items.values()]
+    .map((s) => s.current)
+    .find(
+      (i) =>
+        i.status === "active" &&
+        i.rep_min !== null &&
+        i.rep_max !== null &&
+        i.exercise_role === current.exercise_role,
+    );
+  fields.target_seconds = null;
+  fields.rep_min = peer?.rep_min ?? REPS_AFTER_HOLD[0];
+  fields.rep_max = peer?.rep_max ?? REPS_AFTER_HOLD[1];
+  fields.target_rir = peer?.target_rir ?? fields.target_rir;
 }
 
 /**
@@ -1629,6 +1673,12 @@ export function applyEdit(
           stated.target_seconds === undefined
         )
           fields.target_seconds = null;
+        else if (
+          stated.target_seconds === undefined &&
+          stated.rep_min === undefined &&
+          stated.rep_max === undefined
+        )
+          followMeasure(model, ctx, new_exercise_id, state.current, fields);
       }
       const replaced = itemFrom(
         ctx,
