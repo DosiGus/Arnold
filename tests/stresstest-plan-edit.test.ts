@@ -3,8 +3,11 @@
  * found. Synthetic profiles only.
  */
 import { describe, expect, it } from "vitest";
+import type { OnboardingBrief } from "../src/shared/onboarding-contract";
 import { ArnoldCallError } from "../src/views/arnold-client";
 import {
+  cardGoalsOf,
+  goalsWithoutExerciseOf,
   cardPlanFrom,
   doubleStrengthDaysOf,
   firstUnitNameOf,
@@ -206,6 +209,49 @@ describe("17: switching between repetitions and a hold", () => {
     expect(back.target_seconds ?? null).toBeNull();
     expect(back.rep_min).toBeGreaterThan(0);
     expect(back.rep_max).toBeGreaterThanOrEqual(back.rep_min!);
+  });
+});
+
+describe("11: swapping the exercise a goal hangs on", () => {
+  it("says which goal is gone, keeps the figure and asks for the lift again", async () => {
+    const c = await proposedPlan({
+      ...STRENGTH,
+      known_loads: { "bench-press": { kg: 70, reps: 8 } },
+    });
+    const view = async () => {
+      const { state, plan } = await cardOf(c);
+      return {
+        goals: cardGoalsOf(state, plan, "2026-12-03").map((g) => g.label),
+        missing: goalsWithoutExerciseOf(state, plan, "2026-12-03"),
+        state,
+      };
+    };
+    const before = await view();
+    expect(before.goals).toContain("Bankdrücken");
+    expect(before.missing).toEqual([]);
+
+    const items = before.state.plan!.sessions.flatMap((s) =>
+      s.exercises.filter(
+        (e) => e.status === "active" && e.exercise_id === "bench-press",
+      ),
+    );
+    const swapped = await c.edit(
+      items.map((e) => ({
+        type: "replace_plan_exercise" as const,
+        plan_item_id: e.plan_item_id,
+        new_exercise_id: "dumbbell-bench-press",
+      })),
+    );
+    expect(swapped.ok).toBe(true);
+    const after = await view();
+    expect(after.goals).not.toContain("Bankdrücken");
+    expect(after.missing).toEqual(["Bankdrücken"]);
+
+    await c.service.requestPlanProposal({ request_id: rid() });
+    const brief = (await c.service.getBrief({})) as OnboardingBrief;
+    expect(brief.constraints.join(" ")).toMatch(
+      /seine Ziele: Bankdrücken[^.]*\. Wo sie unter den candidates stehen/,
+    );
   });
 });
 

@@ -1426,6 +1426,30 @@ const RUN_DISTANCE_LABEL: Record<number, string> = {
 };
 const kgText = (kg: number) => `${String(kg).replace(".", ",")} kg`;
 
+/**
+ * Lifts the user gave a figure for whose exercise is not in the plan, so they
+ * get no goal (swapped away or never chosen). The figure stays stored.
+ */
+export function goalsWithoutExerciseOf(
+  state: OnboardingState,
+  plan: Plan | null,
+  today: string,
+): string[] {
+  if (!plan?.days.some((d) => d.kind === "strength")) return [];
+  const inPlan = new Set(
+    plan.days.flatMap((d) => d.exercises.map((e) => e.exerciseId)),
+  );
+  return Object.entries(GOAL_LABEL_OF)
+    .filter(
+      ([id]) =>
+        !inPlan.has(id) &&
+        suggestionsForSetup(state.session.profile.training, [id], today).some(
+          (g) => g.exercise_id === id,
+        ),
+    )
+    .map(([, label]) => label);
+}
+
 /** The suggested goals for the proposed plan, in words. */
 export function cardGoalsOf(
   state: OnboardingState,

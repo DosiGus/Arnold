@@ -94,6 +94,7 @@ import {
   WEEKDAY_SHORT,
   doubleStrengthDaysOf,
   firstUnitNameOf,
+  goalsWithoutExerciseOf,
   headCountsOf,
 } from "../model/onboarding.js";
 import { WEEKDAYS, type Weekday } from "../../shared/weekdays.js";
@@ -1941,13 +1942,22 @@ function GoalsProposal({
   chosen,
   onToggle,
   onAsk,
+  missing = [],
 }: {
   goals: CardGoal[];
   chosen: (key: string) => boolean;
   onToggle: (key: string) => void;
   onAsk?: (sentence: string) => void;
+  /** Lifts with a stated figure whose exercise is not in the plan. */
+  missing?: string[];
 }) {
-  if (!goals.length) return null;
+  const note = missing.length > 0 && (
+    <p className="m-0 text-sm text-secondary" data-testid="goals-missing">
+      Ohne Ziel, weil die Übung nicht im Plan steht: {missing.join(", ")}. Deine
+      Angabe bleibt gespeichert. Tauschst du die Übung ein, ist das Ziel da.
+    </p>
+  );
+  if (!goals.length) return note || null;
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-col gap-0.5">
@@ -1990,6 +2000,7 @@ function GoalsProposal({
           )
         }
       />
+      {note}
     </div>
   );
 }
@@ -2578,6 +2589,7 @@ export function PlanStep({
       <GoalsProposal
         onAsk={onAsk}
         goals={view.goals}
+        missing={goalsWithoutExerciseOf(state, plan, localToday())}
         chosen={chosen}
         onToggle={(key) =>
           update({

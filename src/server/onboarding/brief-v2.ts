@@ -36,7 +36,12 @@ import type {
 } from "../../analytics/planner/types.js";
 import type { ArnoldDataset } from "../../shared/arnold-schema-v1.js";
 import {
+  GOAL_LIFTS,
+  PULL_UP_ID,
+} from "../../analytics/goal-suggestions.js";
+import {
   BODY_AREA_LABEL,
+  normalizeKnownLoads,
   type OnboardingBrief,
   type OnboardingProfile,
 } from "../../shared/onboarding-contract.js";
@@ -293,6 +298,24 @@ const NO_STRENGTH_TASK =
 const CONFLICT_TASK =
   "Die Angaben widersprechen sich, so lässt sich keine Woche planen (week_plan.conflicts). Den Nutzer fragen, welche der Möglichkeiten (options_de) gelten soll, die Antwort mit update_onboarding_profile speichern und den Brief neu holen. Noch keinen Vorschlag übergeben.";
 
+/** Offered exercises the user gave a current figure for: his goals hang on them. */
+function goalLiftNames(profile: OnboardingProfile, week: BriefWeek): string[] {
+  const named = new Set<string>([
+    ...Object.keys(normalizeKnownLoads(profile.training.known_loads)).filter(
+      (id) => (GOAL_LIFTS as readonly string[]).includes(id),
+    ),
+    ...(profile.training.known_pull_up ? [PULL_UP_ID] : []),
+  ]);
+  const offered = week.sessions.flatMap((s) =>
+    s.slots.flatMap((slot) => slot.candidates),
+  );
+  return [
+    ...new Set(
+      offered.filter((c) => named.has(c.exercise_id)).map((c) => c.name_de),
+    ),
+  ];
+}
+
 /**
  * The prose of the brief in route v2. It names fields, never the planner's
  * numbers (A1 1.1 Nr. 3); what the user said stays data.
@@ -363,6 +386,11 @@ function constraintsOf(
     );
   if (profile.training.avoided_exercise_ids?.length)
     lines.push("Gemiedene Übungen (avoided_exercises) nie wählen.");
+  const goalLifts = strength ? goalLiftNames(profile, week) : [];
+  if (goalLifts.length)
+    lines.push(
+      `Für diese Übungen hat der Nutzer seine aktuelle Leistung genannt, daraus entstehen seine Ziele: ${goalLifts.join(", ")}. Wo sie unter den candidates stehen, wählen, auch bei einem neuen Vorschlag, außer der Nutzer will sie nicht.`,
+    );
   if (strength)
     lines.push(
       "Keine Aufwärmsätze planen: Arnold berechnet sie selbst für die Hauptübung.",
