@@ -1634,7 +1634,10 @@ function PlanExplanationRow({
     ...(x?.volume ?? []).map((v) => Math.max(v.max, sets.get(v.muscle) ?? 0)),
   );
   return (
-    <section ref={root} className="flex flex-col gap-3">
+    <section
+      ref={root}
+      className={`flex flex-col ${inCard ? "gap-0" : "gap-3"}`}
+    >
       {inCard ? (
         <button
           type="button"
@@ -2336,16 +2339,14 @@ export function PlanStep({
             Gespeichert wird erst, wenn du bestätigst.
           </p>
         </div>
-        <div className="flex items-start gap-2 border-t border-subtle pt-3">
-          <Mic className="mt-0.5 size-4 shrink-0 text-secondary" />
-          <p className="m-0 text-sm text-secondary">
-            Etwas ändern? Sag es in ChatGPT, zum Beispiel{" "}
-            {strength
-              ? "„Tausche Kniebeuge gegen Beinpresse“"
-              : "„Leg die Einheit auf Dienstag“"}
-            . Tippen geht auch.
-          </p>
-        </div>
+        <p className="m-0 border-t border-subtle pt-3 text-sm text-secondary">
+          <Mic className="mr-1.5 inline size-4 align-text-bottom" />
+          Etwas ändern? Sag es in ChatGPT, zum Beispiel{" "}
+          {strength
+            ? "„Tausche Kniebeuge gegen Beinpresse“"
+            : "„Leg die Einheit auf Dienstag“"}
+          . Tippen geht auch.
+        </p>
         <div className="border-t border-subtle pt-3 empty:hidden">
           <PlanExplanationRow
             plan={plan}
