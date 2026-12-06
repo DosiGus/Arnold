@@ -1603,12 +1603,15 @@ function PlanExplanationRow({
   profile,
   onAsk,
   findings = [],
+  inCard = false,
 }: {
   plan: Plan;
   profile?: Profile;
   onAsk?: (sentence: string) => void;
   /** The check's remarks, already merged; shown inside the report. */
   findings?: FindingRow[];
+  /** Quiet full-width row inside the header card instead of a pill. */
+  inCard?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLElement>(null);
@@ -1632,20 +1635,34 @@ function PlanExplanationRow({
   );
   return (
     <section ref={root} className="flex flex-col gap-3">
-      <Button
-        color="secondary"
-        variant="outline"
-        size="sm"
-        pill
-        className="self-start"
-        aria-expanded={open}
-        onClick={() => setOpen((o) => !o)}
-      >
-        Erklärung zum Plan
-        <ChevronDown
-          className={`size-4 transition-transform duration-300 ${open ? "rotate-180" : ""}`}
-        />
-      </Button>
+      {inCard ? (
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen((o) => !o)}
+          className="flex w-full cursor-pointer items-center justify-between border-0 bg-transparent p-0 text-left text-md"
+        >
+          Erklärung zum Plan
+          <ChevronDown
+            className={`size-4 text-secondary transition-transform duration-300 ${open ? "rotate-180" : ""}`}
+          />
+        </button>
+      ) : (
+        <Button
+          color="secondary"
+          variant="outline"
+          size="sm"
+          pill
+          className="self-start"
+          aria-expanded={open}
+          onClick={() => setOpen((o) => !o)}
+        >
+          Erklärung zum Plan
+          <ChevronDown
+            className={`size-4 transition-transform duration-300 ${open ? "rotate-180" : ""}`}
+          />
+        </Button>
+      )}
       <AnimateLayout
         hideOverflow
         initial={{ opacity: 0 }}
@@ -1655,7 +1672,11 @@ function PlanExplanationRow({
         {open && (
           <div
             key="body"
-            className="flex flex-col gap-3 rounded-2xl border border-subtle bg-surface p-4"
+            className={
+              inCard
+                ? "flex flex-col gap-3 pt-1"
+                : "flex flex-col gap-3 rounded-2xl border border-subtle bg-surface p-4"
+            }
           >
             {why && (
               <p className="m-0 text-sm" data-testid="plan-why">
@@ -2308,30 +2329,30 @@ export function PlanStep({
   );
   return (
     <div className="flex flex-col gap-5">
-      <div className="flex flex-col gap-3">
+      <div className="flex flex-col gap-3 rounded-2xl border border-subtle bg-surface p-4">
         <div className="flex flex-col gap-1">
           <h2 className="heading-lg m-0">Dein Planvorschlag</h2>
+          <p className="m-0 text-sm text-secondary">
+            Gespeichert wird erst, wenn du bestätigst.
+          </p>
+        </div>
+        <div className="border-t border-subtle pt-3 empty:hidden">
           <PlanExplanationRow
             plan={plan}
             profile={view.profile}
             onAsk={onAsk}
             findings={planExtras?.findings}
+            inCard
           />
-          <p className="m-0 text-secondary">
-            Prüfe ihn in Ruhe. Gespeichert wird erst, wenn du bestätigst.
-          </p>
         </div>
-        <div className="flex items-start gap-3 rounded-xl bg-secondary-soft px-3 py-2.5">
-          <Mic className="mt-0.5 size-4 shrink-0" />
-          <p className="m-0 text-sm">
-            <span className="font-medium">Etwas ändern?</span>{" "}
-            <span className="text-secondary">
-              Sag es einfach per Sprache in ChatGPT, zum Beispiel{" "}
-              {strength
-                ? "„Tausche Kniebeuge gegen Beinpresse“"
-                : "„Leg die Einheit auf Dienstag“"}
-              . Arnold übernimmt es. Tippen geht auch.
-            </span>
+        <div className="flex items-start gap-2 border-t border-subtle pt-3">
+          <Mic className="mt-0.5 size-4 shrink-0 text-secondary" />
+          <p className="m-0 text-sm text-secondary">
+            Etwas ändern? Sag es in ChatGPT, zum Beispiel{" "}
+            {strength
+              ? "„Tausche Kniebeuge gegen Beinpresse“"
+              : "„Leg die Einheit auf Dienstag“"}
+            . Tippen geht auch.
           </p>
         </div>
       </div>
