@@ -1952,84 +1952,71 @@ const CARD_BORDER: Partial<Record<PlanDay["kind"], string>> = {
   mobility: "border-success-outline",
 };
 
-const KIND_LEGEND: [keyof typeof DOT, string][] = [
-  ["strength", "Kraft"],
-  ["run", "Laufen"],
-  ["mobility", "Mobility"],
-];
-
 /** Weekdays on the left, the sessions in week order on a rail (Kevin, 06.12.). */
 function WeekTimeline({
   rows,
-  morningDays,
-  morningFocus,
+  routines,
   card,
 }: {
   rows: PlanDay[][];
-  morningDays: number[];
-  morningFocus: string;
-  card: (d: PlanDay, morning: string | null) => React.ReactNode;
+  /** Routines that belong to the week, not to a day: label ("Täglich") and card. */
+  routines: { label: string; day: PlanDay }[];
+  card: (d: PlanDay) => React.ReactNode;
 }) {
-  const kinds = new Set(rows.flat().map((d) => d.kind));
+  const rail = (dot: string, top = "top-4", size = "size-3") => (
+    <span className="relative w-4 shrink-0">
+      <span className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-secondary-soft" />
+      <span
+        className={`absolute left-1/2 ${top} ${size} -translate-x-1/2 rounded-full ${dot}`}
+        aria-hidden="true"
+      />
+    </span>
+  );
   return (
-    <div className="flex flex-col gap-2">
-      <ol aria-label="Wochenplan" className="m-0 flex list-none flex-col p-0">
-        {rows.map((entries, i) => {
-          const day = i + 1;
-          const morning = morningDays.includes(day)
-            ? `+ Morgenroutine${morningFocus ? `, ${morningFocus}` : ""}`
-            : null;
-          return (
-            <li key={day} className="flex gap-2">
-              <span
-                className={`w-7 shrink-0 pt-4 text-right text-sm ${entries.length ? "font-medium" : "text-secondary"}`}
-              >
-                {WEEKDAY_SHORT[i]}
-              </span>
-              <div className="flex min-w-0 flex-1 flex-col">
-                {entries.length === 0 ? (
-                  <div className="flex gap-3">
-                    <span className="relative w-4 shrink-0">
-                      <span className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-secondary-soft" />
-                      <span className="absolute left-1/2 top-[1.15rem] size-2 -translate-x-1/2 rounded-full border border-strong bg-surface" />
-                    </span>
-                    <span className="py-3 text-sm text-secondary">
-                      Ruhetag{morning ? ` ${morning}` : ""}
-                    </span>
+    <ol aria-label="Wochenplan" className="m-0 flex list-none flex-col p-0">
+      {rows.map((entries, i) => {
+        const day = i + 1;
+        return (
+          <li key={day} className="flex gap-2">
+            <span
+              className={`w-12 shrink-0 pt-4 text-right text-sm ${entries.length ? "font-medium" : "text-secondary"}`}
+            >
+              {WEEKDAY_SHORT[i]}
+            </span>
+            <div className="flex min-w-0 flex-1 flex-col">
+              {entries.length === 0 ? (
+                <div className="flex gap-3">
+                  {rail(
+                    "border border-strong bg-surface",
+                    "top-[1.15rem]",
+                    "size-2",
+                  )}
+                  <span className="py-3 text-sm text-secondary">Ruhetag</span>
+                </div>
+              ) : (
+                entries.map((d) => (
+                  <div key={d.id} className="flex gap-3">
+                    {rail(DOT[d.kind])}
+                    <div className="min-w-0 flex-1 pb-2.5">{card(d)}</div>
                   </div>
-                ) : (
-                  entries.map((d, n) => (
-                    <div key={d.id} className="flex gap-3">
-                      <span className="relative w-4 shrink-0">
-                        <span className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-secondary-soft" />
-                        <span
-                          className={`absolute left-1/2 top-4 size-3 -translate-x-1/2 rounded-full ${DOT[d.kind]}`}
-                          aria-hidden="true"
-                        />
-                      </span>
-                      <div className="min-w-0 flex-1 pb-2.5">
-                        {card(d, n === 0 ? morning : null)}
-                      </div>
-                    </div>
-                  ))
-                )}
-              </div>
-            </li>
-          );
-        })}
-      </ol>
-      <ul
-        aria-label="Legende"
-        className="m-0 flex list-none gap-4 p-0 pl-9 text-xs text-secondary"
-      >
-        {KIND_LEGEND.filter(([k]) => kinds.has(k)).map(([k, label]) => (
-          <li key={k} className="flex items-center gap-1.5">
-            <span className={`size-2.5 rounded-full ${DOT[k]}`} />
-            {label}
+                ))
+              )}
+            </div>
           </li>
-        ))}
-      </ul>
-    </div>
+        );
+      })}
+      {routines.map(({ label, day }) => (
+        <li key={day.id} className="flex gap-2">
+          <span className="w-12 shrink-0 pt-4 text-right text-sm font-medium">
+            {label}
+          </span>
+          <div className="flex min-w-0 flex-1 gap-3">
+            {rail(DOT.morning)}
+            <div className="min-w-0 flex-1 pb-2.5">{card(day)}</div>
+          </div>
+        </li>
+      ))}
+    </ol>
   );
 }
 
@@ -2259,11 +2246,16 @@ export function PlanOverview({
       {timeline ? (
         <WeekTimeline
           rows={timeline}
-          morningDays={plan.morningDays ?? []}
-          morningFocus={
-            plan.days.find((d) => d.kind === "morning")?.focus ?? ""
-          }
-          card={(d, morning) => dayCard(d, null, morning)}
+          routines={plan.days
+            .filter((d) => d.kind === "morning")
+            .map((d) => ({
+              label:
+                !plan.morningDays || plan.morningDays.length === 7
+                  ? "Täglich"
+                  : plan.morningDays.map((n) => WEEKDAY_SHORT[n - 1]).join(" "),
+              day: d,
+            }))}
+          card={(d) => dayCard(d, null, null)}
         />
       ) : (
         <div className="flex flex-col gap-2.5">
@@ -2282,16 +2274,6 @@ export function PlanOverview({
               </Fragment>
             );
           })}
-        </div>
-      )}
-      {timeline && plan.days.some((d) => d.kind === "morning") && (
-        <div className="flex flex-col gap-2.5">
-          <h3 className="heading-xs m-0">{KIND_LABEL.morning}</h3>
-          {plan.days
-            .filter((d) => d.kind === "morning")
-            .map((d) => (
-              <Fragment key={d.id}>{dayCard(d, 1, null)}</Fragment>
-            ))}
         </div>
       )}
       {editing && editing.sessions.size > 0 && <LoadLegend />}
