@@ -3,7 +3,9 @@
  * runs through the onboarding service of route v2 like the card saves it.
  */
 import { describe, expect, test } from "vitest";
+import { planTemplate } from "../src/analytics/planner/template";
 import { STARTER_EXERCISES } from "../src/shared/exercise-starter-catalog";
+import { CATALOG, withRun } from "./analytics-week-planner-fixtures";
 import { CARD_STRENGTH, stressPlan } from "./helpers/stresstest-plan";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -258,5 +260,31 @@ describe("stresstest 22: places and level of the exercises", () => {
       EXERCISE.get(id)?.needs.includes("pull_up_bar"),
     );
     expect(pulls.length).toBeGreaterThan(0);
+  });
+});
+
+describe("stresstest small: the conflict option keeps a rest day", () => {
+  test.each([
+    [3, 7, "1 Krafttag und 5 Läufe an eigenen Tagen."],
+    [3, 5, "1 Krafttag und 5 Läufe an eigenen Tagen."],
+    [4, 4, "2 Krafttage und 4 Läufe an eigenen Tagen."],
+  ])("%i strength days and %i runs", (days, runs, text) => {
+    const t = planTemplate(
+      withRun(
+        {
+          days_per_week: days,
+          strength_level: "advanced",
+          run_placement: "extra",
+        },
+        { runs_per_week: runs, run_level: "advanced" },
+      ),
+      "onboarding",
+      CATALOG,
+    );
+    expect(t.status).toBe("conflict");
+    const c = t.conflicts[0]!;
+    expect(c.options_de).toContain(text);
+    const option = c.options.find((o) => o.days_per_week !== undefined)!;
+    expect(option.days_per_week! + option.run!.runs_per_week!).toBe(6);
   });
 });

@@ -1236,17 +1236,20 @@ export function planTemplate(
     let k = wished(days);
     let l = Math.max(1, Math.min(runsWanted ?? runsDefault(), runsCap));
     if (k + l > EXTRA_MAX_DAYS) {
-      const keep = Math.max(1, EXTRA_MAX_DAYS - l);
+      // Stresstest (small): the option itself keeps a rest day; with seven
+      // runs it offered "1 Krafttage und 7 Läufe" (eight days).
+      const runsKept = Math.min(l, EXTRA_MAX_DAYS - 1);
+      const keep = Math.max(1, EXTRA_MAX_DAYS - runsKept);
       return restConflict(
         k + l,
         [
           { run_placement: "combine" },
-          { days_per_week: keep, run: { runs_per_week: l } },
+          { days_per_week: keep, run: { runs_per_week: runsKept } },
           { run_placement: "split" },
         ],
         [
           "Läufe direkt nach der Kraft in derselben Einheit.",
-          `${keep} Krafttage und ${l} Läufe an eigenen Tagen.`,
+          `${keep} ${keep === 1 ? "Krafttag" : "Krafttage"} und ${runsKept} ${runsKept === 1 ? "Lauf" : "Läufe"} an eigenen Tagen.`,
           "Läufe innerhalb deiner Trainingstage.",
         ],
       );
