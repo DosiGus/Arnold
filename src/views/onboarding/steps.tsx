@@ -2443,6 +2443,15 @@ export function PlanStep({
 }) {
   const plan = view.plan!;
   const editor = usePlanEdit({ state, reload });
+  // Built from other answers than the current ones: only a rebuild counts.
+  const outdated = state.plan_outdated === true;
+  // Changes since the proposal (own edits, chat) are lost by a rebuild.
+  const edited =
+    !outdated &&
+    state.plan !== null &&
+    state.session.plan_draft_reference !== null &&
+    state.plan.row_revision !== state.session.plan_draft_reference.row_revision;
+  const [askRebuild, setAskRebuild] = useState(false);
   const sessions = useMemo(() => proposalSessionsOf(state), [state]);
   const planExtras = planExtrasOf(
     state.plan,
@@ -2525,21 +2534,61 @@ export function PlanStep({
       />
 
       <div className="flex flex-col gap-2">
-        <Button
-          color="primary"
-          size="lg"
-          block
-          // An edit in flight changes the revision the confirmation needs.
-          disabled={!plan.days.length || editor.pending}
-          loading={busy === "confirm"}
-          onClick={onConfirm}
-        >
-          Plan bestätigen
-        </Button>
-        <div className="grid grid-cols-2 gap-2">
-          <Button color="secondary" variant="soft" block onClick={onRebuild}>
-            <ArrowRotateCcw className="size-4" /> Neu erstellen
+        {outdated && (
+          <Alert
+            color="warning"
+            variant="soft"
+            title="Deine Angaben haben sich geändert"
+            description="Dieser Vorschlag passt nicht mehr dazu. Erstelle den Plan neu, dann kannst du ihn bestätigen."
+          />
+        )}
+        {askRebuild && (
+          <Alert
+            color="warning"
+            variant="soft"
+            title="Deine Änderungen gehen verloren"
+            description="Ein neuer Plan ersetzt diesen Vorschlag samt allem, was du daran geändert hast."
+          />
+        )}
+        {outdated ? (
+          <Button
+            color="primary"
+            size="lg"
+            block
+            loading={busy === "plan"}
+            onClick={onRebuild}
+          >
+            <ArrowRotateCcw className="size-4" /> Plan neu erstellen
           </Button>
+        ) : (
+          <Button
+            color="primary"
+            size="lg"
+            block
+            // An edit in flight changes the revision the confirmation needs.
+            disabled={!plan.days.length || editor.pending}
+            loading={busy === "confirm"}
+            onClick={onConfirm}
+          >
+            Plan bestätigen
+          </Button>
+        )}
+        <div className={outdated ? "flex flex-col" : "grid grid-cols-2 gap-2"}>
+          {!outdated && (
+            <Button
+              color="secondary"
+              variant="soft"
+              block
+              loading={busy === "plan"}
+              onClick={() => {
+                if (edited && !askRebuild) setAskRebuild(true);
+                else onRebuild();
+              }}
+            >
+              <ArrowRotateCcw className="size-4" />{" "}
+              {askRebuild ? "Trotzdem neu" : "Neu erstellen"}
+            </Button>
+          )}
           <Button color="secondary" variant="outline" block onClick={onBack}>
             Angaben ändern
           </Button>

@@ -54,6 +54,14 @@ const message = (e: unknown) =>
     ? e.message
     : "Das hat nicht geklappt. Bitte versuche es noch einmal.";
 
+/** Refusals that mean the card shows an older state than the server. */
+const BEHIND = [
+  "STALE_CONFIRMATION",
+  "STALE_REVISION",
+  "PLAN_PROPOSAL_REQUIRED",
+  "INVALID_STATE_TRANSITION",
+];
+
 const AREAS = ["strength", "run", "mobility", "morning"] as const;
 
 const areaTaps = (taps: Partial<Profile>): Partial<Profile> =>
@@ -211,12 +219,19 @@ export function useSetup(
         return true;
       } catch (e) {
         setError(message(e));
+        // A card behind the stored state (changed in the chat) would repeat
+        // the same refused call for ever: show what is stored now.
+        if (e instanceof ArnoldCallError && BEHIND.includes(e.code))
+          await readTool
+            .call()
+            .then(accept)
+            .catch(() => undefined);
         return false;
       } finally {
         setBusy(null);
       }
     },
-    [flush, accept],
+    [flush, accept, readTool],
   );
 
   // While the plan comes from the chat (built by ChatGPT, or the user's own

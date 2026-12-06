@@ -40,7 +40,7 @@ export type PlannedScaffold = Extract<StoredScaffold, { kind: "planned" }>;
 export type AnalysisScaffold = Extract<StoredScaffold, { kind: "analysis" }>;
 
 /** JSON with sorted object keys, so equal content gives equal text. */
-function canonical(value: unknown): string {
+export function canonical(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
   if (value !== null && typeof value === "object")
     return `{${Object.keys(value)

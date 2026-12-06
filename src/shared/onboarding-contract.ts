@@ -1330,6 +1330,11 @@ export const OnboardingPlanProposalSchema = z.strictObject({
   proposed_at_utc: ArnoldUtcTimestampSchema,
   /** Which model or path produced it, for the audit trail. Free text, no identity. */
   proposed_by: z.enum(["chatgpt", "user", "import"]),
+  /**
+   * Hash of the answers a built proposal came from. Server-internal; absent
+   * for a plan the user brought and for drafts stored before it existed.
+   */
+  answers_hash: z.string().max(64).optional(),
 });
 export type OnboardingPlanProposal = z.infer<
   typeof OnboardingPlanProposalSchema
@@ -1426,6 +1431,7 @@ export const OnboardingSessionSchema = OnboardingSessionRecordSchema.omit({
 }).extend({
   plan_draft_reference: OnboardingPlanProposalSchema.omit({
     proposed_at_utc: true,
+    answers_hash: true,
   }).nullable(),
   confirmed_plan_reference: OnboardingPlanConfirmationSchema.omit({
     confirmed_at_utc: true,
@@ -1778,6 +1784,11 @@ export const OnboardingStateSchema = z.strictObject({
    * this request, so the card knows the chat has started (OBP-008).
    */
   plan_build_started: z.literal(true).optional(),
+  /**
+   * Set while the draft was built from other answers than the current ones:
+   * it cannot be confirmed, only rebuilt.
+   */
+  plan_outdated: z.literal(true).optional(),
   /** Which events the state machine would accept right now. Drives the UI. */
   allowed_events: z.array(z.string()),
   /**

@@ -188,6 +188,8 @@ function summarize(state: OnboardingState, route: PlannerRoute = "v1"): string {
   if (handoff.status === "superseded")
     return `${where}. ${handoff.blocked_reason}`;
   const run = runHint(state, route);
+  if (session.status === "REVIEWING_PLAN" && state.plan_outdated)
+    return `${where}. Die Angaben haben sich seit dem Vorschlag geändert: Dieser Entwurf passt nicht mehr und lässt sich nicht bestätigen. Nicht als aktuell vorstellen, sondern get_onboarding_brief neu holen und ${proposalHow(route)}.${run}`;
   const questions = questionsHint(state);
   if (session.status === "REVIEWING_PLAN" && state.plan)
     return `${where}. Entwurf "${state.plan.name}": ${state.plan.session_count} Trainingseinheiten, ${state.plan.exercise_count} Übungen, Revision ${state.plan.row_revision}. ${

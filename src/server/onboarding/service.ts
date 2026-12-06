@@ -31,6 +31,7 @@
  * Onboarding state lives in its own repository, never in the six Arnold tables
  * (`CONFIG.onboarding_storage = BACKEND_ONLY`).
  */
+import { createHash } from "node:crypto";
 import type { PlannerRoute } from "../planner-config.js";
 import type { SuggestedGoal } from "../../analytics/goal-suggestions.js";
 import {
@@ -171,7 +172,11 @@ import {
 } from "../plan/plan-under-check.js";
 import { catalogForPlanner, plannerStateFor } from "../plan/planner-profile.js";
 import { COMBINE_TRANSITION_MIN } from "../../analytics/planner/constants.js";
-import { buildStoredScaffold, type PlannedScaffold } from "../plan/scaffold.js";
+import {
+  buildStoredScaffold,
+  canonical,
+  type PlannedScaffold,
+} from "../plan/scaffold.js";
 import { localDay } from "../run/views.js";
 import type {
   PlanWriteResponse,
@@ -388,9 +393,11 @@ function publicSession(
     last_error: lastError,
     ...rest
   } = session;
-  const { proposed_at_utc: _proposed, ...draftRef } = draft ?? {
-    proposed_at_utc: "",
-  };
+  const {
+    proposed_at_utc: _proposed,
+    answers_hash: _answers,
+    ...draftRef
+  } = draft ?? { proposed_at_utc: "", answers_hash: "" };
   const { confirmed_at_utc: _confirmed, ...confirmedRef } = confirmed ?? {
     confirmed_at_utc: "",
   };
@@ -411,6 +418,40 @@ function publicSession(
       ? { code: lastError.code, message: lastError.message }
       : null,
   };
+}
+
+export const PLAN_OUTDATED =
+  "Deine Angaben haben sich seit diesem Vorschlag geändert. Erstelle den Plan neu, dann kannst du ihn bestätigen.";
+
+/**
+ * The answers a plan is built from, as one hash. Not part of it: the health
+ * notice and the deselected goals, which the plan card itself changes.
+ * An empty list says the same as no answer.
+ */
+function answersHash(profile: OnboardingProfile): string {
+  const { health_notice: _notice, ...person } = profile.person;
+  const { goal_opt_out: _goals, ...training } = profile.training;
+  const answered = (part: object) =>
+    Object.fromEntries(
+      Object.entries(part).filter(
+        ([, value]) => !(Array.isArray(value) && value.length === 0),
+      ),
+    );
+  return createHash("sha256")
+    .update(
+      canonical({ person: answered(person), training: answered(training) }),
+    )
+    .digest("hex");
+}
+
+/** A built draft whose answers have changed since: rebuild, never confirm. */
+function planOutdated(session: OnboardingRecord["session"]): boolean {
+  const hash = session.plan_draft_reference?.answers_hash;
+  return (
+    session.status !== "COMPLETED" &&
+    hash !== undefined &&
+    hash !== answersHash(session.profile)
+  );
 }
 
 export class OnboardingService {
@@ -942,6 +983,7 @@ export class OnboardingService {
         can_confirm_plan:
           !expired &&
           allowedEvents(machine).includes("CONFIRM_PLAN") &&
+          !planOutdated(session) &&
           (validation?.valid ?? false),
         route: this.planner,
       }),
@@ -963,6 +1005,9 @@ export class OnboardingService {
       ...(session.status === "WAITING_FOR_PLAN_PROPOSAL" &&
       record.applied[BRIEF_READ] === session.revision
         ? { plan_build_started: true as const }
+        : {}),
+      ...(plan && planOutdated(session)
+        ? { plan_outdated: true as const }
         : {}),
       exercise_choices: exerciseChoices(session.profile),
       load_estimates: plan
@@ -2111,6 +2156,9 @@ export class OnboardingService {
               exercise_count: version.exercise_count,
               proposed_at_utc: this.now(),
               proposed_by: input.origin === "manual" ? "user" : "chatgpt",
+              ...(input.origin === "ai_proposal"
+                ? { answers_hash: answersHash(next.session.profile) }
+                : {}),
             },
           },
         }),
@@ -2383,6 +2431,8 @@ export class OnboardingService {
             `draft_plan_version_id=${reference.plan_version_id}`,
           ],
         );
+      if (planOutdated(record.session))
+        throw fail("PLAN_PROPOSAL_REQUIRED", PLAN_OUTDATED);
 
       const { plan, validation } = await this.referencedPlan(record);
       if (!plan)
