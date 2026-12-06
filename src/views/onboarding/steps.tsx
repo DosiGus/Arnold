@@ -1895,6 +1895,7 @@ function GoalsProposal({
       </div>
       <Peek
         title=""
+        showAll
         summary=""
         empty="Noch keine Ziele."
         rows={goals.map((g) => (

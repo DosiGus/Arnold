@@ -108,6 +108,7 @@ export function Peek({
   rows,
   empty,
   footer,
+  showAll = false,
 }: {
   /** Empty: no header row (the caller writes its own above the card). */
   title: string;
@@ -117,6 +118,8 @@ export function Peek({
   empty: string;
   /** The way to the full screen: always shown. */
   footer: React.ReactNode;
+  /** Every row always visible: no fade, no fold button. */
+  showAll?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const list = useRef<HTMLUListElement>(null);
@@ -143,7 +146,7 @@ export function Peek({
     ro.observe(ul);
     return () => ro.disconnect();
   }, [rows.length]);
-  const peeking = closedH !== null && !open;
+  const peeking = !showAll && closedH !== null && !open;
   const mask = peeking
     ? `linear-gradient(to bottom, black ${(fadeFrom / (closedH ?? 1)) * 100}%, rgba(0, 0, 0, 0.22) 100%)`
     : undefined;
@@ -158,7 +161,8 @@ export function Peek({
       <div
         className="overflow-hidden transition-[max-height] duration-500 ease-out"
         style={{
-          maxHeight: closedH === null ? undefined : open ? fullH : closedH,
+          maxHeight:
+            showAll || closedH === null ? undefined : open ? fullH : closedH,
           maskImage: mask,
           WebkitMaskImage: mask,
         }}
@@ -175,7 +179,7 @@ export function Peek({
       {rows.length === 0 && (
         <p className="m-0 text-sm text-secondary">{empty}</p>
       )}
-      {closedH !== null && (
+      {!showAll && closedH !== null && (
         <Button
           color="secondary"
           variant="ghost"
