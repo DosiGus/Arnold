@@ -107,7 +107,7 @@ describe("validateOverride", () => {
   });
 
   test("missing or too short or too long words give OVERRIDE_REASON_MISSING", () => {
-    const code = "hard_run_after_heavy_legs";
+    const code = "protect_area_high_load";
     for (const words of [
       "",
       "    ",
@@ -136,32 +136,24 @@ describe("validateOverride", () => {
 
   test("the sixth override gives OVERRIDE_LIMIT_EXCEEDED (U-b-33)", () => {
     const existing: Override[] = [];
-    const codes = [
-      "hard_units_exceeded",
-      "hard_runs_exceeded",
-      "beginner_days_exceeded",
-      "beginner_strength_sessions_exceeded",
-      "hard_run_after_heavy_legs",
-    ] as const;
-    for (const code of codes) {
+    // The only overridable code, five times for five different sessions.
+    const code = "protect_area_high_load";
+    for (const n of [1, 2, 3, 4, 5]) {
+      const scope = { session_id: `s${n}` };
       expect(
         validateOverride(
-          { code, scope: fullScope(code), user_wording: WORDS },
+          { code, scope, user_wording: WORDS },
           existing,
           "arnold_plan",
         ),
       ).toEqual({ ok: true });
-      existing.push(stored(code));
+      existing.push(stored(code, scope));
     }
     expect(existing).toHaveLength(OVERRIDES_MAX_PER_VERSION);
     expect(OVERRIDES_MAX_PER_VERSION).toBe(5);
     expect(
       validateOverride(
-        {
-          code: "rir_zero_main_lift",
-          scope: { session_id: "s2" },
-          user_wording: WORDS,
-        },
+        { code, scope: { session_id: "s6" }, user_wording: WORDS },
         existing,
         "arnold_plan",
       ),
@@ -176,29 +168,21 @@ describe("validateOverride", () => {
     const ok = (code: string, scope: Override["scope"]) =>
       validateOverride({ code, scope, user_wording: WORDS }, [], "arnold_plan")
         .ok;
-    expect(ok("weekly_sets_out_of_tolerance", { muscle_group: "legs" })).toBe(
-      true,
-    );
-    expect(ok("weekly_sets_out_of_tolerance", { weekday: 2 })).toBe(false);
+    expect(ok("protect_area_high_load", { session_id: "s1" })).toBe(true);
+    // Fields the code does not take.
+    expect(ok("protect_area_high_load", { weekday: 2 })).toBe(false);
     expect(
-      ok("weekly_sets_out_of_tolerance", { muscle_group: "glutes" as never }),
+      ok("protect_area_high_load", { session_id: "s1", muscle_group: "legs" }),
     ).toBe(false);
-    expect(
-      ok("hard_run_after_heavy_legs", { run_session_id: "r1", weekday: 3 }),
-    ).toBe(true);
-    expect(
-      ok("hard_run_after_heavy_legs", {
-        run_session_id: "r1",
-        weekday: 8 as never,
-      }),
-    ).toBe(false);
-    expect(
-      ok("hard_run_after_heavy_legs", { run_session_id: "", weekday: 3 }),
-    ).toBe(false);
-    expect(ok("hard_units_exceeded", { session_id: "s1" })).toBe(false);
+    expect(ok("protect_area_high_load", { session_id: "" })).toBe(false);
     expect(
       validateOverride(
-        { code: "hard_units_exceeded", user_wording: WORDS, value: -1 },
+        {
+          code: "protect_area_high_load",
+          scope: { session_id: "s1" },
+          user_wording: WORDS,
+          value: -1,
+        },
         [],
         "arnold_plan",
       ).ok,
@@ -239,66 +223,44 @@ describe("scope fields and duplicates (OR-58 Nr. 1, 4)", () => {
       const result = check(code, scope);
       return result.ok ? "" : result.fix_hint_de;
     };
-    expect(hint("weekly_sets_out_of_tolerance", {})).toContain("Muskelgruppe");
-    expect(hint("hard_run_after_heavy_legs", { weekday: 2 })).toContain("Lauf");
-    expect(hint("hard_run_after_heavy_legs", { weekday: 2 })).not.toContain(
-      "Wochentag",
-    );
-    expect(hint("rir_zero_main_lift", {})).toContain("Einheit");
-  });
-
-  test("a partly set scope is refused, a full one accepted", () => {
-    expect(
-      check("hard_run_after_heavy_legs", { run_session_id: "r1" }).ok,
-    ).toBe(false);
-    expect(
-      check("hard_run_after_heavy_legs", { run_session_id: "r1", weekday: 2 })
-        .ok,
-    ).toBe(true);
+    expect(hint("protect_area_high_load", {})).toContain("Einheit");
   });
 
   test("an override with missing fields covers no finding", () => {
     const finding = {
-      code: "rir_zero_main_lift" as const,
+      code: "protect_area_high_load" as const,
       scope: { session_id: "s1" },
-      data: {},
+      data: { count: 1 },
     };
-    expect(overrideCovers(stored(finding.code, {}), finding)).toBe(false);
+    expect(overrideCovers(stored(finding.code, {}, 1), finding)).toBe(false);
     expect(
-      overrideCovers(stored(finding.code, { session_id: "s1" }), finding),
+      overrideCovers(stored(finding.code, { session_id: "s1" }, 1), finding),
     ).toBe(true);
-    const run = {
-      code: "hard_run_after_heavy_legs" as const,
-      scope: { run_session_id: "r1", weekday: 3 as const },
-      data: {},
-    };
-    expect(
-      overrideCovers(stored(run.code, { run_session_id: "r1" }), run),
-    ).toBe(false);
-    expect(overrideCovers(stored(run.code, { weekday: 3 }), run)).toBe(false);
   });
 
   test("the same code and scope twice is refused; another place is fine", () => {
-    const first = stored("rir_zero_main_lift", { session_id: "s1" });
-    const again = check("rir_zero_main_lift", { session_id: "s1" }, [first]);
+    const first = stored("protect_area_high_load", { session_id: "s1" });
+    const again = check("protect_area_high_load", { session_id: "s1" }, [
+      first,
+    ]);
     expect(again.ok).toBe(false);
     if (!again.ok) {
       expect(again.error).toBe("OVERRIDE_NOT_ALLOWED");
       expectTextOk("duplicate.hint", again.fix_hint_de);
     }
-    expect(check("rir_zero_main_lift", { session_id: "s2" }, [first]).ok).toBe(
-      true,
-    );
-    expect(check("plyometric_beginner", { session_id: "s1" }, [first]).ok).toBe(
-      true,
-    );
-    const noFields = stored("hard_units_exceeded");
-    expect(check("hard_units_exceeded", {}, [noFields]).ok).toBe(false);
+    expect(
+      check("protect_area_high_load", { session_id: "s2" }, [first]).ok,
+    ).toBe(true);
     // With a value too: the place is what counts.
     expect(
       validateOverride(
-        { code: "hard_units_exceeded", user_wording: WORDS, value: 3 },
-        [noFields],
+        {
+          code: "protect_area_high_load",
+          scope: { session_id: "s1" },
+          user_wording: WORDS,
+          value: 3,
+        },
+        [first],
         "arnold_plan",
       ).ok,
     ).toBe(false);
@@ -319,100 +281,48 @@ describe("drawbackOf", () => {
 
 describe("overrideCovers", () => {
   const finding = {
-    code: "weekly_sets_out_of_tolerance" as const,
-    scope: { muscle_group: "legs" as const },
-    data: { sets: 22, allowed_min: 8, allowed_max: 14, value: 22 },
+    code: "protect_area_high_load" as const,
+    scope: { session_id: "A" },
+    data: { count: 2 },
   };
-  const legs = { muscle_group: "legs" } as const;
+  const here = { session_id: "A" };
 
   test("code and every scope field must match", () => {
-    expect(overrideCovers(stored(finding.code, legs, 22), finding)).toBe(true);
+    expect(overrideCovers(stored(finding.code, here, 2), finding)).toBe(true);
     expect(
-      overrideCovers(
-        stored(finding.code, { muscle_group: "chest" }, 22),
-        finding,
-      ),
-    ).toBe(false);
-    expect(overrideCovers(stored("hard_units_exceeded"), finding)).toBe(false);
-  });
-
-  test("value bounds the finding's value; unknown value is not covered", () => {
-    expect(overrideCovers(stored(finding.code, legs, 22), finding)).toBe(true);
-    expect(overrideCovers(stored(finding.code, legs, 21), finding)).toBe(false);
-    expect(
-      overrideCovers(stored(finding.code, legs, 22), { ...finding, data: {} }),
+      overrideCovers(stored(finding.code, { session_id: "B" }, 2), finding),
     ).toBe(false);
   });
 
-  test("A-7, B-14: a finding with a quantity needs `value`; it covers only its direction up to `value`", () => {
-    // Without value the overshoot stays open (R-F80-04, R-F80-11).
-    expect(overrideCovers(stored(finding.code, legs), finding)).toBe(false);
-    // An override for 22 sets does not cover 23, nor a shortfall.
+  test("a hint code is never covered by an override", () => {
+    const hint = {
+      code: "weekly_sets_out_of_tolerance" as const,
+      scope: {},
+      data: { value: 22 },
+    };
+    const forged = { ...stored(finding.code, here, 22), code: hint.code };
+    expect(overrideCovers(forged as Override, hint)).toBe(false);
+  });
+
+  test("A-7, B-14: a finding with a quantity needs `value`; it covers up to `value`", () => {
+    // Without value the finding stays open.
+    expect(overrideCovers(stored(finding.code, here), finding)).toBe(false);
+    expect(overrideCovers(stored(finding.code, here, 2), finding)).toBe(true);
+    // An override for 2 positions does not cover 3.
     expect(
-      overrideCovers(stored(finding.code, legs, 22), {
+      overrideCovers(stored(finding.code, here, 2), {
         ...finding,
-        data: { ...finding.data, sets: 23, value: 23 },
+        data: { count: 3 },
       }),
     ).toBe(false);
-    const below = {
-      ...finding,
-      data: { sets: 5, allowed_min: 8, allowed_max: 14 },
-    };
-    expect(overrideCovers(stored(finding.code, legs, 22), below)).toBe(false);
-    // A shortfall has its own direction: value 5 covers 5 and 6, not 4.
-    expect(overrideCovers(stored(finding.code, legs, 5), below)).toBe(true);
-    expect(
-      overrideCovers(stored(finding.code, legs, 5), {
-        ...below,
-        data: { ...below.data, sets: 4 },
-      }),
-    ).toBe(false);
-    // An override for a shortfall never covers an overshoot.
-    expect(overrideCovers(stored(finding.code, legs, 5), finding)).toBe(false);
     // The server's value for an open finding (B-14).
-    expect(overrideValueOf(finding)).toBe(22);
-    expect(overrideValueOf(below)).toBe(5);
-  });
-
-  test("A-11, B-14: codes with an empty scope are bounded by `value` (hard units, mismatch both ways)", () => {
-    const units = {
-      code: "hard_units_exceeded" as const,
-      scope: {},
-      data: { value: 5, max: 3 },
-    };
-    expect(overrideCovers(stored("hard_units_exceeded", {}), units)).toBe(
-      false,
-    );
-    expect(overrideCovers(stored("hard_units_exceeded", {}, 5), units)).toBe(
-      true,
-    );
+    expect(overrideValueOf(finding)).toBe(2);
+    // Unknown is not 0: a finding without the number takes no value.
     expect(
-      overrideCovers(stored("hard_units_exceeded", {}, 5), {
-        ...units,
-        data: { value: 8, max: 3 },
-      }),
-    ).toBe(false);
-    const more = {
-      code: "run_sessions_mismatch" as const,
-      scope: {},
-      data: { value: 4, expected: 3 },
-    };
-    const fewer = { ...more, data: { value: 2, expected: 3 } };
-    expect(overrideCovers(stored(more.code, {}, 4), more)).toBe(true);
+      overrideCovers(stored(finding.code, here), { ...finding, data: {} }),
+    ).toBe(true);
     expect(
-      overrideCovers(stored(more.code, {}, 4), {
-        ...more,
-        data: { value: 6, expected: 3 },
-      }),
-    ).toBe(false);
-    expect(overrideCovers(stored(more.code, {}, 4), fewer)).toBe(false);
-    expect(overrideCovers(stored(more.code, {}, 2), fewer)).toBe(true);
-    expect(
-      overrideCovers(stored("fewer_days_than_skeleton", {}, 3), {
-        code: "fewer_days_than_skeleton",
-        scope: {},
-        data: { value: 2, expected: 4 },
-      }),
+      overrideCovers(stored(finding.code, here, 2), { ...finding, data: {} }),
     ).toBe(false);
   });
 
@@ -443,33 +353,6 @@ describe("overrideCovers", () => {
         beyond: 3,
         wrong: 1,
       },
-      {
-        name: "fewer_days_than_skeleton (data.value, down)",
-        code: "fewer_days_than_skeleton" as const,
-        scope: {},
-        data: (n: number) => ({ value: n, expected: 5 }),
-        at: 3,
-        beyond: 2,
-        wrong: 4,
-      },
-      {
-        name: "leg_load_above_skeleton (rank, up)",
-        code: "leg_load_above_skeleton" as const,
-        scope: { weekday: 2 as const, session_id: "A" },
-        data: (n: number) => ({ value: n, level: "light" }),
-        at: 1,
-        beyond: 2,
-        wrong: 0,
-      },
-      {
-        name: "time_budget_exceeded (minutes, up)",
-        code: "time_budget_exceeded" as const,
-        scope: { session_id: "A" },
-        data: (n: number) => ({ value: n, minutes: n, budget: 60 }),
-        at: 90,
-        beyond: 91,
-        wrong: 85,
-      },
     ];
     for (const c of cases)
       test(`${c.name}: covered up to value, not beyond; a value on the other side does not cover`, () => {
@@ -495,20 +378,11 @@ describe("overrideCovers", () => {
       });
   });
 
-  test("a code without a quantity keeps the old rule: value bounds data.value, no value covers", () => {
-    const spacing = {
-      code: "hard_run_after_heavy_legs" as const,
-      scope: { run_session_id: "r", weekday: 2 as const },
-      data: { value: 40 },
-    };
-    expect(overrideCovers(stored(spacing.code, spacing.scope), spacing)).toBe(
-      true,
-    );
-    expect(overrideValueOf(spacing)).toBeNull();
-  });
-
   test("a stored override with a hard code never covers anything", () => {
-    const broken = { ...stored("hard_units_exceeded"), code: "no_rest_day" };
+    const broken = {
+      ...stored("protect_area_high_load", { session_id: "A" }),
+      code: "no_rest_day",
+    };
     expect(
       overrideCovers(broken as Override, {
         code: "no_rest_day",

@@ -4,11 +4,9 @@ import {
   EASY_AFTER_HEAVY_MAX_MIN_BEGINNER,
   HARD_SPACING_DAYS,
   HEAVY_AFTER_LONG_BLOCK_MIN,
-  PENALTY_HARD_BEFORE_HEAVY,
   PENALTY_HARD_BEFORE_HEAVY_RUNNING,
   PENALTY_HARD_X2_BEGINNER,
   PENALTY_HEAVY_AFTER_HEAVY,
-  PENALTY_HEAVY_AFTER_LONG,
   PENALTY_PLYO_BEFORE_HARD,
 } from "../src/analytics/planner/constants";
 import {
@@ -85,7 +83,7 @@ describe("the distance table (I-06)", () => {
     );
   });
 
-  it("takes the penalties from the constants (20 / 50 / 30 not here / 15 / 10 / 20)", () => {
+  it("takes the penalties from the constants (50 / 15 / 10; hard before heavy and long before heavy are hard now)", () => {
     const penalties = Object.fromEntries(
       SPACING_TABLE.filter((row) => row.penalty !== null).map((row) => [
         row.id,
@@ -94,20 +92,16 @@ describe("the distance table (I-06)", () => {
     );
     expect(penalties).toEqual({
       heavy_hard_beginner_x2: PENALTY_HARD_X2_BEGINNER,
-      hard_heavy_next_day: PENALTY_HARD_BEFORE_HEAVY,
       hard_heavy_next_day_running: PENALTY_HARD_BEFORE_HEAVY_RUNNING,
-      long_heavy_next_day_short: PENALTY_HEAVY_AFTER_LONG,
       heavy_heavy_next_day: PENALTY_HEAVY_AFTER_HEAVY,
       jumps_hard_next_day: PENALTY_PLYO_BEFORE_HARD,
       jumps_long_next_day: PENALTY_PLYO_BEFORE_HARD,
     });
     expect([
       PENALTY_HARD_X2_BEGINNER,
-      PENALTY_HARD_BEFORE_HEAVY,
-      PENALTY_HEAVY_AFTER_LONG,
       PENALTY_HEAVY_AFTER_HEAVY,
       PENALTY_PLYO_BEFORE_HARD,
-    ]).toEqual([15, 20, 20, 50, 10]);
+    ]).toEqual([15, 50, 10]);
   });
 
   it("builds a forbidden pair never (a filter), and scores only hint pairs", () => {
@@ -157,9 +151,12 @@ describe("heavy legs and a hard run (limits 1.6)", () => {
     expect(code(LIGHT, HARD, 0, undefined, false)).toBeNull();
   });
 
-  it("hints before heavy legs, nothing with running first (R-F50-03, -04)", () => {
+  it("blocks a hard run before heavy legs, nothing with running first (R-F50-03, -04)", () => {
     expect(code(HARD, HEAVY, 1)).toBe("hard_run_before_heavy_legs");
-    expect(pairPenalty({ first: HARD, second: HEAVY, gap: 1 })).toBe(20);
+    expect(pairRule({ first: HARD, second: HEAVY, gap: 1 })?.rule_class).toBe(
+      "hard",
+    );
+    expect(pairPenalty({ first: HARD, second: HEAVY, gap: 1 })).toBe(0);
     const running = {
       ...DEFAULT_SPACING_CONTEXT,
       priority: "running",
@@ -247,15 +244,15 @@ describe("long run and heavy legs (limits 1.6: 89/90)", () => {
     expect(code(LIGHT, LONG(), 1)).toBeNull();
   });
 
-  it("hints for heavy legs after a long run of 89 minutes, blocks from 90", () => {
+  it("blocks heavy legs after a long run of 89 minutes (hard), and from 90 (next to heavy legs)", () => {
     expect(HEAVY_AFTER_LONG_BLOCK_MIN).toBe(90);
     const hint = pairRule({ first: LONG(89), second: HEAVY, gap: 1 });
     expect(hint?.code).toBe("long_run_before_heavy_legs");
-    expect(hint?.rule_class).toBe("hint");
-    expect(penaltyOf(hint!)).toBe(20);
+    expect(hint?.rule_class).toBe("hard");
+    expect(penaltyOf(hint!)).toBe(0);
     const block = pairRule({ first: LONG(90), second: HEAVY, gap: 1 });
     expect(block?.code).toBe("long_run_next_to_heavy_legs");
-    expect(block?.rule_class).toBe("overridable");
+    expect(block?.rule_class).toBe("hard");
     expect(penaltyOf(block!)).toBe(0);
   });
 

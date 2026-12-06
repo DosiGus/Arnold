@@ -20,12 +20,12 @@ afterAll(() => db.close());
 const MARKER = "QUOKKAWORT";
 const WORDS = `Ich will das so, ${MARKER}, auch wenn es länger dauert.`;
 
-/** Too long, at the first strength session of the plan. */
-const FIRST_TOO_LONG: PlanRule = {
-  codes: ["time_budget_exceeded"],
+/** The protected area (the only overridable rule), at the first session. */
+const FIRST_PROTECTED: PlanRule = {
+  codes: ["protect_area_high_load"],
   check: (input) =>
     input.plan.sessions.slice(0, 1).map((s) => ({
-      code: "time_budget_exceeded",
+      code: "protect_area_high_load",
       message_de: "",
       fix_hint_de: null,
       drawback_de: null,
@@ -47,7 +47,7 @@ async function v2Account() {
   };
   const plans = new TrainingPlanService({
     planner: "v2",
-    planRules: [FIRST_TOO_LONG],
+    planRules: [FIRST_PROTECTED],
     mode: "database",
     trackerId: account.trackerId,
     store: account.store,
@@ -87,7 +87,7 @@ describe("exceptions in the database", () => {
       edits: [
         {
           type: "set_plan_override",
-          code: "time_budget_exceeded",
+          code: "protect_area_high_load",
           scope,
           user_wording: WORDS,
         },
@@ -104,7 +104,7 @@ describe("exceptions in the database", () => {
     )!;
     expect(row.overrides).toHaveLength(1);
     expect(row.overrides![0]).toMatchObject({
-      code: "time_budget_exceeded",
+      code: "protect_area_high_load",
       scope,
       user_wording: WORDS,
       plan_version: version.plan_version_id,
@@ -146,7 +146,7 @@ describe("exceptions in the database", () => {
       plan_version_id: current.plan_version_id,
       expected_row_revision: current.row_revision,
       edits: [
-        { type: "remove_plan_override", code: "time_budget_exceeded", scope },
+        { type: "remove_plan_override", code: "protect_area_high_load", scope },
       ],
     });
     expect(removed.ok, JSON.stringify(removed.error)).toBe(true);
@@ -181,7 +181,7 @@ describe("exceptions in the database", () => {
       edits: [
         {
           type: "set_plan_override",
-          code: "time_budget_exceeded",
+          code: "protect_area_high_load",
           scope: { session_id: "keine-einheit" },
           user_wording: WORDS,
         },

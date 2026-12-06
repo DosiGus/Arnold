@@ -16,6 +16,7 @@ import {
   SHORT_SESSION_MAX_MIN,
   SHORT_SESSION_MAX_RATIO,
   TIME_OVERRIDABLE_ABOVE,
+  WEEKLY_SETS_CAP_FOCUS,
   WEEKLY_SETS_HARD_CAP_NO_WISH,
 } from "../src/analytics/planner/constants";
 import {
@@ -244,10 +245,15 @@ describe("B-05: a short session is never planned above its block limit", () => {
 
 describe("B-05: the places of a superset are neighbours", () => {
   test("free-41/303/963 with split upper/lower at 20 minutes: no time_budget_exceeded", () => {
+    // free-41 now has seven days (a conflict, no plan); the others still plan.
+    let checked = 0;
     for (const id of [41, 303, 963]) {
-      const c = caseOf(id, { split: "upper_lower" })!;
+      const c = caseOf(id, { split: "upper_lower" });
+      if (c === null) continue;
+      checked += 1;
       expect(blockCodes(c).has("time_budget_exceeded"), c.id).toBe(false);
     }
+    expect(checked).toBeGreaterThanOrEqual(2);
   });
 
   test("sweep: every superset pair sits on two neighbouring slots", () => {
@@ -267,7 +273,7 @@ describe("B-05: the places of a superset are neighbours", () => {
   });
 });
 
-describe("B-06: no group above 20 weekly sets", () => {
+describe("B-06: no group above 20 weekly sets (32 for a chosen focus)", () => {
   for (const [id, equipment, code] of [
     [792, ["dumbbells"], "back"],
     [523, ["kettlebell", "pull_up_bar"], "arms"],
@@ -277,8 +283,16 @@ describe("B-06: no group above 20 weekly sets", () => {
     test(`free-${id} with ${equipment.join("+")}: ${code} at most 20, no weekly_sets_out_of_tolerance`, () => {
       const c = caseOf(id, { equipment: [...equipment] })!;
       expect(blockCodes(c).has("weekly_sets_out_of_tolerance")).toBe(false);
-      for (const entry of Object.values(c.scaffold.template.weekly_sets))
-        expect(entry!.target).toBeLessThanOrEqual(WEEKLY_SETS_HARD_CAP_NO_WISH);
+      // A chosen focus is the wish that lifts the cap of 20 (to 32).
+      const focus = c.scaffold.profile.focus_muscle_groups as readonly string[];
+      for (const [group, entry] of Object.entries(
+        c.scaffold.template.weekly_sets,
+      ))
+        expect(entry!.target, `${c.id} ${group}`).toBeLessThanOrEqual(
+          focus.includes(group)
+            ? WEEKLY_SETS_CAP_FOCUS
+            : WEEKLY_SETS_HARD_CAP_NO_WISH,
+        );
     });
 
   test("equipment variants over 300 profiles: no weekly_sets_out_of_tolerance", () => {

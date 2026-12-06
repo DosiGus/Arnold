@@ -367,7 +367,7 @@ describe("session names (numberedNames, plan-quality.test.ts:344–364 as v2)", 
     })),
   });
 
-  test("blocks names that differ only by a letter or a number", () => {
+  test("flags names that differ only by a letter or a number", () => {
     for (const names of [
       ["Ganzkörper A", "Ganzkörper B", "Ganzkörper C"],
       ["Tag 1", "Tag 2"],
@@ -380,7 +380,7 @@ describe("session names (numberedNames, plan-quality.test.ts:344–364 as v2)", 
       expect(
         findingOf(result, "session_names_numbered")?.class,
         names.join(),
-      ).toBe("hard");
+      ).toBe("hint");
     }
   });
 
@@ -725,13 +725,13 @@ describe("protected areas (B14, B14b, E3-10, G-17)", () => {
 describe("slots and weekly patterns", () => {
   const lower = indexOfTemplate(SCAFFOLD, "lower_heavy");
 
-  test("main_slot_unfilled: the lower body day without a squat on its main slot blocks", () => {
+  test("main_slot_unfilled: the lower body day without a squat on its main slot gives a hint", () => {
     const plan = setItems(PLAN, lower, (items) =>
       items.filter((i) => !isMain(i)),
     );
     const result = check({ plan });
     expect(findingOf(result, "main_slot_unfilled")).toMatchObject({
-      class: "hard",
+      class: "hint",
       scope: { session_id: PLAN.sessions[lower]!.session_id },
       data: { role: "main" },
     });
@@ -780,66 +780,57 @@ describe("slots and weekly patterns", () => {
     expect(codes(check({ plan }))).toContain("main_slot_unfilled");
   });
 
-  test("pattern_week_missing: three or more strength days without any pull_vertical block", () => {
+  test("pattern_week_missing: three or more strength days without any pull_vertical give a hint", () => {
     expect(PLAN.sessions.length).toBeGreaterThanOrEqual(3);
     const result = check({ plan: without(PLAN, "pull_vertical") });
     expect(findingOf(result, "pattern_week_missing")).toMatchObject({
-      class: "overridable",
+      class: "hint",
       scope: {},
       data: { patterns: "pull_vertical" },
     });
   });
 
-  test("RK-1 pattern_week_missing: without an override overridable and blocking; with a stored override no block, status overridden_pending", () => {
+  test("RK-1 pattern_week_missing: a hint, never blocking, takes no override", () => {
     const plan = without(PLAN, "pull_vertical");
     const open = check({ plan });
     const f = findingOf(open, "pattern_week_missing");
-    expect(f?.class).toBe("overridable");
-    expect(f?.drawback_de).toBe(drawbackOf("pattern_week_missing", {}));
-    expect(open.passes).toBe(false);
-    const override: Override = {
+    expect(f?.class).toBe("hint");
+    expect(f?.drawback_de).toBeNull();
+    expect(open.passes).toBe(true);
+    const forged: Override = {
       code: "pattern_week_missing",
       scope: {},
       user_wording: "Ich will keine Klimmzüge.",
-      drawback_de: drawbackOf("pattern_week_missing", {}),
+      drawback_de: "x",
       created_at: "2026-12-05T10:00:00.000Z",
       plan_version: "pv-1",
     };
-    const lifted = check({ plan, overrides: [override] });
-    expect(findingOf(lifted, "pattern_week_missing")?.status).toBe(
-      "overridden_pending",
-    );
-    expect(lifted.unused_overrides).toEqual([]);
-    // The override lifts only the pattern block; the other hard rules stay.
-    expect(
-      lifted.findings
-        .filter((x) => x.class !== "hint" && x.status === "open")
-        .map((x) => x.code),
-    ).not.toContain("pattern_week_missing");
+    const stored = check({ plan, overrides: [forged] });
+    expect(findingOf(stored, "pattern_week_missing")?.status).toBe("open");
+    expect(stored.unused_overrides).toEqual([0]);
   });
 
-  test("RK-1 no_compound: without an override overridable and blocking; with a stored override no block, status overridden_pending", () => {
+  test("RK-1 no_compound: a hint with the session, never blocking, takes no override", () => {
     const only = setItems(PLAN, indexOfTemplate(SCAFFOLD, "upper"), () =>
       ["dumbbell-curl", "leg-extension"].map((id, n) =>
         itemOf(id, { plan_item_id: `i${n}`, exercise_order: n + 1 }),
       ),
     );
     const f = findingOf(check({ plan: only }), "no_compound");
-    expect(f?.class).toBe("overridable");
+    expect(f?.class).toBe("hint");
     expect(f?.scope).toEqual({ session_id: expect.any(String) });
-    expect(check({ plan: only }).passes).toBe(false);
-    const scope = f!.scope;
-    const override: Override = {
+    expect(check({ plan: only }).passes).toBe(true);
+    const forged: Override = {
       code: "no_compound",
-      scope,
+      scope: f!.scope,
       user_wording: "Heute nur Isolationsübungen.",
-      drawback_de: drawbackOf("no_compound", scope),
+      drawback_de: "x",
       created_at: "2026-12-05T10:00:00.000Z",
       plan_version: "pv-1",
     };
-    const lifted = check({ plan: only, overrides: [override] });
-    expect(findingOf(lifted, "no_compound")?.status).toBe("overridden_pending");
-    expect(lifted.unused_overrides).toEqual([]);
+    const stored = check({ plan: only, overrides: [forged] });
+    expect(findingOf(stored, "no_compound")?.status).toBe("open");
+    expect(stored.unused_overrides).toEqual([0]);
   });
 
   test("pattern_week_missing: two strength days, day A pull_horizontal, day B pull_vertical is fine", () => {
@@ -861,7 +852,7 @@ describe("slots and weekly patterns", () => {
     ).not.toContain("pattern_week_missing");
   });
 
-  test("pattern_week_missing: the squat duty blocks too; the supplementary runner session does not count", () => {
+  test("pattern_week_missing: the squat duty counts too; the supplementary runner session does not count", () => {
     expect(
       findingOf(check({ plan: without(PLAN, "squat") }), "pattern_week_missing")
         ?.data.patterns,
@@ -880,9 +871,13 @@ describe("slots and weekly patterns", () => {
       itemOf("goblet-squat", { plan_item_id: "runner-squat" }),
     ]);
     const result = check({ plan: moved, scaffold, profile: b08 });
-    expect(findingOf(result, "pattern_week_missing")?.data.patterns).toContain(
-      "squat",
-    );
+    // The duty stays open: as a missing pattern, or, where the profile's
+    // places hold no substitute, as pattern_uncovered (both hints).
+    const open =
+      findingOf(result, "pattern_week_missing") ??
+      findingOf(result, "pattern_uncovered");
+    expect(open?.class).toBe("hint");
+    expect(String(open?.data.patterns)).toContain("squat");
   });
 
   test("pattern_uncovered (B29): bodyweight at home without a bar is a hint, not a block", () => {
@@ -935,7 +930,7 @@ describe("session structure", () => {
   const upper = indexOfTemplate(SCAFFOLD, "upper");
   const lower = indexOfTemplate(SCAFFOLD, "lower_heavy");
 
-  test("no_compound: a session of isolation only blocks; one compound is enough", () => {
+  test("no_compound: a session of isolation only gives a hint; one compound is enough", () => {
     const iso = ["dumbbell-curl", "leg-extension"];
     expect(iso.every((id) => itemOf(id).traits?.compound === false)).toBe(true);
     const only = setItems(PLAN, upper, () =>
@@ -943,9 +938,7 @@ describe("session structure", () => {
         itemOf(id, { plan_item_id: `i${n}`, exercise_order: n + 1 }),
       ),
     );
-    expect(findingOf(check({ plan: only }), "no_compound")?.class).toBe(
-      "overridable",
-    );
+    expect(findingOf(check({ plan: only }), "no_compound")?.class).toBe("hint");
     const one = setItems(only, upper, (items) => [
       ...items,
       itemOf("squat", { plan_item_id: "c", exercise_order: 3 }),
@@ -1008,10 +1001,10 @@ describe("session structure", () => {
       ),
     );
 
-  test("main_not_first: the main lift on place three blocks", () => {
+  test("main_not_first: the main lift on place three gives a hint", () => {
     const result = check({ plan: moveMain(PLAN, upper, 3) });
     expect(findingOf(result, "main_not_first")).toMatchObject({
-      class: "hard",
+      class: "hint",
       data: { position: 3 },
     });
   });
@@ -1036,10 +1029,10 @@ describe("session structure", () => {
       ),
     );
 
-  test("main_in_superset: the main lift of the strength goal in a superset blocks", () => {
+  test("main_in_superset: the main lift of the strength goal in a superset gives a hint", () => {
     const strength = { ...PROFILE, primary_goal: "strength" as const };
     const result = check({ plan: superset(PLAN, true), profile: strength });
-    expect(findingOf(result, "main_in_superset")?.class).toBe("hard");
+    expect(findingOf(result, "main_in_superset")?.class).toBe("hint");
     // A group of one is no superset.
     expect(
       codes(check({ plan: superset(PLAN, false), profile: strength })),
@@ -1227,14 +1220,12 @@ describe("dose per position", () => {
     ).not.toContain("rest_below_60");
   });
 
-  test("rir_zero_main_lift: RIR 0 on the main lift blocks; RIR 1 not; RIR 0 on other isolation not", () => {
+  test("rir_zero_main_lift: RIR 0 on the main lift gives a hint; RIR 1 not; RIR 0 on other isolation not", () => {
     const zero = editItem(PLAN, isMain, { target_rir: 0 });
     const result = check({ plan: zero });
     const f = findingOf(result, "rir_zero_main_lift");
-    expect(f).toMatchObject({ class: "overridable", status: "open" });
-    expect(Object.keys(f!.scope)).toEqual(
-      specOf("rir_zero_main_lift").overridable_scope,
-    );
+    expect(f).toMatchObject({ class: "hint", status: "open" });
+    expect(Object.keys(f!.scope)).toEqual(["session_id"]);
     expect(
       codes(check({ plan: editItem(PLAN, isMain, { target_rir: 1 }) })),
     ).not.toContain("rir_zero_main_lift");
@@ -1254,30 +1245,28 @@ describe("dose per position", () => {
     expect(codes(check({ plan }))).toContain("rir_zero_main_lift");
   });
 
-  test("rir_zero_main_lift: an override with the full scope lifts it (draft: pending)", () => {
+  test("rir_zero_main_lift: a hint never blocks, whatever is stored", () => {
     const zero = editItem(PLAN, isMain, { target_rir: 0 });
     const session_id = check({ plan: zero }).findings.find(
       (f) => f.code === "rir_zero_main_lift",
     )!.scope.session_id!;
-    const scope = { session_id };
+    expect(check({ plan: zero }).passes).toBe(true);
     const result = check({
       plan: zero,
       overrides: [
         {
           code: "rir_zero_main_lift",
-          scope,
+          scope: { session_id },
           value: 1,
           user_wording: "Ich gehe bewusst bis zum Versagen.",
-          drawback_de: drawbackOf("rir_zero_main_lift", scope),
+          drawback_de: "x",
           created_at: "2026-12-01T10:00:00.000Z",
           plan_version: "pv-1",
         },
       ],
     });
-    expect(findingOf(result, "rir_zero_main_lift")?.status).toBe(
-      "overridden_pending",
-    );
-    expect(result.passes).toBe(true);
+    expect(findingOf(result, "rir_zero_main_lift")?.status).toBe("open");
+    expect(result.unused_overrides).toEqual([0]);
   });
 
   const BEGINNER = { ...PROFILE, strength_level: "beginner" as const };
@@ -1286,10 +1275,10 @@ describe("dose per position", () => {
   const asBeginner = (plan: PlanUnderCheck) =>
     check({ plan, scaffold: BEGINNER_SCAFFOLD, profile: BEGINNER });
 
-  test("top_backoff_beginner: a beginner with a top set blocks; intermediate not", () => {
+  test("top_backoff_beginner: a beginner with a top set gets a hint; intermediate not", () => {
     const top = editItem(BEGINNER_PLAN, isMain, { set_scheme: "top_backoff" });
     expect(findingOf(asBeginner(top), "top_backoff_beginner")).toMatchObject({
-      class: "overridable",
+      class: "hint",
       scope: { session_id: expect.any(String) },
     });
     expect(codes(asBeginner(BEGINNER_PLAN))).not.toContain(
@@ -1301,7 +1290,7 @@ describe("dose per position", () => {
     );
   });
 
-  test("plyometric_beginner (B01): box jumps for a beginner block; intermediate not", () => {
+  test("plyometric_beginner (B01): box jumps for a beginner give a hint; intermediate not", () => {
     expect(itemOf("box-jump").catalog.kind).toBe("plyometric");
     const jumps = (plan: PlanUnderCheck) =>
       setItems(plan, 0, (items) => [
@@ -1310,7 +1299,7 @@ describe("dose per position", () => {
       ]);
     expect(
       findingOf(asBeginner(jumps(BEGINNER_PLAN)), "plyometric_beginner")?.class,
-    ).toBe("overridable");
+    ).toBe("hint");
     expect(codes(check({ plan: jumps(PLAN) }))).not.toContain(
       "plyometric_beginner",
     );
@@ -1376,14 +1365,12 @@ describe("OR-65 F3: an unknown mechanic is neither isolation nor compound", () =
     expect(codes(check({ plan }))).not.toContain("no_compound");
   });
 
-  test("a catalog isolation (mechanic isolation) still counts: pure isolation blocks, more isolation than compounds hints", () => {
+  test("a catalog isolation (mechanic isolation) still counts: pure isolation and more isolation than compounds hint", () => {
     const pure = setItems(PLAN, upper, () => [
       itemOf("dumbbell-curl", { plan_item_id: "i", exercise_order: 1 }),
       itemOf("leg-extension", { plan_item_id: "j", exercise_order: 2 }),
     ]);
-    expect(findingOf(check({ plan: pure }), "no_compound")?.class).toBe(
-      "overridable",
-    );
+    expect(findingOf(check({ plan: pure }), "no_compound")?.class).toBe("hint");
     const more = setItems(PLAN, upper, () => [
       itemOf("squat", { role: "main", exercise_order: 1, plan_item_id: "m" }),
       itemOf("dumbbell-curl", { plan_item_id: "i", exercise_order: 2 }),
@@ -1628,7 +1615,7 @@ describe("OR-65 F4/F5: without a profile and boundaries", () => {
       })),
     };
     expect(findingOf(check({ plan }), "pattern_week_missing")).toMatchObject({
-      class: "overridable",
+      class: "hint",
       data: { patterns: "squat" },
     });
   });

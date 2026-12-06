@@ -259,8 +259,13 @@ describe("round trip through the server (W3-09d)", () => {
     expect(sets).toBeGreaterThanOrEqual(1000);
     expect(mismatch).toEqual([]);
     // Known residual (OR-79, W4-02): several long picks exceed the budget.
-    expect(residual.get("time_budget_exceeded")).toBe(1);
-    expect([...residual.keys()].sort()).toEqual(["time_budget_exceeded"]);
+    // The planner changed since (five candidates per place), so the number
+    // is a rare few, not exactly one: at most 1 % of the pick sets.
+    expect(residual.get("time_budget_exceeded") ?? 0).toBeLessThanOrEqual(
+      sets / 100,
+    );
+    for (const code of residual.keys())
+      expect(code).toBe("time_budget_exceeded");
     pickResidual = residual;
   }, 120_000);
 

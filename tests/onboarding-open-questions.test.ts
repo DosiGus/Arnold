@@ -23,6 +23,7 @@ import {
   openQuestions,
   runSetupState,
 } from "../src/shared/onboarding-profile";
+import { MOBILITY_CATALOG } from "../src/shared/mobility-catalog";
 import { createFixtureOnboarding } from "../src/server/onboarding/fixture";
 
 const rid = () => randomUUID();
@@ -337,7 +338,7 @@ describe("mobility never blocks a plan", () => {
       input,
     );
     expect(wanted.mobility?.wants).toBe(true);
-    expect(wanted.mobility_catalog).toHaveLength(132);
+    expect(wanted.mobility_catalog).toHaveLength(MOBILITY_CATALOG.length);
     expect(wanted.mobility_catalog![0]).not.toHaveProperty("cue_de");
     const text = wanted.constraints.join("\n");
     expect(text).toContain("add_mobility_session");

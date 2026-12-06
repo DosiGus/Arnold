@@ -247,47 +247,47 @@ const F9_ROWS: Array<{ days: number; priority: Priority; week: string[] }> = [
   {
     days: 4,
     priority: "strength",
-    week: ["Kh", "R", "Kl", "R", "Kh", "R", "Le"],
+    week: ["Kl", "R", "Kl", "R", "Kh", "R", "Le"],
   },
   {
     days: 4,
     priority: "running",
-    week: ["Lh", "Kh", "R", "Le+Kr", "R", "Llang", "R"],
+    week: ["Lh", "Kl", "R", "Le+Kr", "R", "Llang", "R"],
   },
   {
     days: 4,
     priority: "balanced",
-    week: ["Kh", "Le", "R", "Kl", "Lh", "R", "R"],
+    week: ["Kl", "Le", "R", "R", "Lh", "R", "Kh"],
   },
   {
     days: 5,
     priority: "strength",
-    week: ["Kh", "Le", "Kl", "Lh", "R", "Kh", "R"],
+    week: ["Kl", "Le", "Kl", "Lh", "R", "Kh", "R"],
   },
   {
     days: 5,
     priority: "balanced",
-    week: ["Kh", "Le", "Kl", "Lh", "R", "Kh", "R"],
+    week: ["Kl", "Le", "Kl", "Lh", "R", "Kh", "R"],
   },
   {
     days: 5,
     priority: "running",
-    week: ["Lh", "Kh", "Le", "R", "Kl", "Llang", "R"],
+    week: ["Lh", "Kl", "Le", "R", "Kl", "Llang", "R"],
   },
   {
     days: 6,
     priority: "strength",
-    week: ["Kh", "K0", "Lh", "R", "Kh", "K0", "Le"],
+    week: ["Kl", "K0", "Lh", "R", "Kh", "K0", "Le"],
   },
   {
     days: 6,
     priority: "running",
-    week: ["Le", "Lh", "Kh", "R", "Lh", "Kl", "Llang"],
+    week: ["Kl", "Lh", "Le", "R", "Lh", "Kl", "Llang"],
   },
   {
     days: 6,
     priority: "balanced",
-    week: ["Kh", "Le", "Lh", "R", "Kl", "Llang", "Kl"],
+    week: ["Kh", "K0", "Lh", "R", "Le", "Llang", "Kl"],
   },
 ];
 
@@ -325,6 +325,7 @@ describe("F9 table and standard patterns (W2-1, P6)", () => {
         if (got[i] === want) same += 1;
       });
     }
+    // Since "no run next to heavy legs" the first day is often light; the cells below are the chosen pattern.
     // 50 cells in 12 rows; 2 running/balanced, 3 and 5 strength/balanced count twice here.
     expect(cells).toBe(60);
     expect(same).toBe(cells);
@@ -461,7 +462,7 @@ describe("E5 B cases", () => {
   test("B03 four days stay four (Fehler 1, W2-5)", () => {
     const t = plan(B03());
     expect(t.priority).toBe("strength");
-    expect(week(t)).toEqual(["Kh", "R", "Kl", "R", "Kh", "R", "Le"]);
+    expect(week(t)).toEqual(["Kl", "R", "Kl", "R", "Kh", "R", "Le"]);
     expect(trainingDays(t)).toEqual([1, 3, 5, 7]);
     expect(t.max_hard_runs).toBe(0);
     expect(hardUnits(t)).toBeLessThanOrEqual(t.max_hard_units_week);
@@ -746,16 +747,11 @@ describe("E5 B cases", () => {
       status: "needs_input",
       missing: ["training.session_minutes"],
     });
+    // Two stages: an unknown strength level is asked, never assumed.
     const t = plan(p0({ strength_level: null }));
-    expect(t.status).toBe("ok");
-    expect(t.assumptions).toContainEqual({
-      field: "strength_level",
-      assumed: "beginner",
-      reason_code: "strength_level_unknown",
-    });
-    expect(
-      t.decisions.filter((d) => d.priority === 1).map((d) => d.reason_code),
-    ).toContain("assumption_made");
+    expect(t.status).toBe("needs_input");
+    expect(t.missing).toEqual(["training.strength_background"]);
+    expect(t.assumptions).toEqual([]);
   });
 
   test("seven days and a race beyond the half marathon are conflicts", () => {
@@ -986,8 +982,16 @@ describe("property test (P2, P3, P4, P7, P10, P17, I-03)", () => {
         JSON.stringify(t),
       );
       if (t.status === "needs_input") {
-        expect(t.missing, where).toEqual(["training.run_placement"]);
-        expect(mode, where).toBe("onboarding");
+        // Unknown levels are asked (two stages); the placement only at onboarding.
+        const asked = [
+          "training.strength_background",
+          "training.run.background",
+          "training.run_placement",
+        ];
+        expect(t.missing.length, where).toBeGreaterThan(0);
+        for (const m of t.missing) expect(asked, where).toContain(m);
+        if (t.missing.includes("training.run_placement"))
+          expect(mode, where).toBe("onboarding");
         continue;
       }
       if (t.status === "conflict") {

@@ -187,7 +187,7 @@ describe("B01 to B37, one by one (E5 1.3)", () => {
   test("B03 four days stay four, one run as Sunday L-e (Fehler 1)", () => {
     const t = tplOf("B03");
     expect(t.priority).toBe("strength");
-    expect(weekCodes(t)).toEqual(["Kh", "R", "Kl", "R", "Kh", "R", "Le"]);
+    expect(weekCodes(t)).toEqual(["Kl", "R", "Kl", "R", "Kh", "R", "Le"]);
     expect(trainingDays(t)).toEqual([1, 3, 5, 7]);
     expect(t.max_hard_runs).toBe(0);
   });
@@ -226,13 +226,14 @@ describe("B01 to B37, one by one (E5 1.3)", () => {
     expect(forbiddenPairs(t)).toEqual([]);
   });
 
-  test("B06 half marathon, 5 days: running priority, 2 K + 3 L, one heavy day, Mo L-h then Di K-h allowed", () => {
+  test("B06 half marathon, 5 days: running priority, 2 K + 3 L, at most one heavy day (hard and long runs keep heavy legs away)", () => {
     const t = tplOf("B06");
     expect(t.priority).toBe("running");
     expect(trainingDays(t)).toHaveLength(5);
     expect(t.sessions.filter((s) => !s.supplementary)).toHaveLength(2);
     expect(t.runs).toHaveLength(3);
-    expect(heavyDays(t)).toHaveLength(1);
+    // Guard rails 05.12.2026: with a hard and a long run no day is left for heavy legs.
+    expect(heavyDays(t).length).toBeLessThanOrEqual(1);
     expect(t.runs.filter((r) => r.counts_as_hard).length).toBeLessThanOrEqual(
       1,
     );
@@ -545,7 +546,7 @@ describe("B01 to B37, one by one (E5 1.3)", () => {
     expect(t.days.reduce((s, d) => s + d.leg_sets, 0)).toBe(18);
   });
 
-  test("B25 age 68: same week structure as age 40, ramp of two weeks, no jumps", () => {
+  test("B25 age 68: same week structure as age 40, no ramp for the age alone, no jumps", () => {
     const old = tplOf("B25");
     const young = tplOf("B25-40");
     expect(weekCodes(old)).toEqual(weekCodes(young));
@@ -559,7 +560,8 @@ describe("B01 to B37, one by one (E5 1.3)", () => {
       },
       p,
     );
-    expect(w.modifiers).toContain("ramp");
+    // Since 05.12.2026 age alone gives no ramp (two stages).
+    expect(w.modifiers).not.toContain("ramp");
     for (const s of old.sessions)
       for (const slot of s.slots) expect(slot.pattern).not.toBe("plyo");
   });
@@ -601,8 +603,9 @@ describe("B01 to B37, one by one (E5 1.3)", () => {
     for (const d of w.days.filter((x) => x.weekday === 5 || x.weekday === 6))
       expect(d.runs.filter((r) => r.counts_as_hard && !r.is_race)).toEqual([]);
     expect(w.modifiers).toContain("taper");
-    // The race counts as a hard unit: one hard run before it plus the race = 2.
-    expect(w.hard_units_planned).toBe(2);
+    // The race itself is no planned hard unit; the one hard run before it is
+    // (the running week has no heavy leg day any more, it was 2 with it).
+    expect(w.hard_units_planned).toBe(1);
     expect(w.hard_units_planned).toBeLessThanOrEqual(w.max_hard_units_week);
     // 10 km race week: about 0.55 x 150 = 82 minutes without the race (+-10 %, E5 B27a).
     const minutes = w.days

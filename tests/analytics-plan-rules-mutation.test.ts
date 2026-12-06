@@ -1,6 +1,6 @@
 /**
  * Mutation test of the plan check (ARN-WP W3-05; E5 2.3 M1 to M5, W3-6; OR-67).
- * For every one of the 41 hard and overridable rules there is a mutator
+ * For every one of the 23 hard and overridable rules there is a mutator
  * (`MUTATORS`) that turns a valid plan into one the rule must catch. The
  * corpus is the 24 filled profiles plus random profiles with fixed seeds and
  * beginner versions. Per rule:
@@ -114,8 +114,8 @@ const APPLIED = new Map<CheckedCode, Application[]>(
 );
 
 describe("M4 the corpus covers every rule", () => {
-  test(`no rule has fewer than ${MIN_APPLICATIONS} applications; 41 rules`, () => {
-    expect(CHECKED_CODES).toHaveLength(41);
+  test(`no rule has fewer than ${MIN_APPLICATIONS} applications; 23 rules`, () => {
+    expect(CHECKED_CODES).toHaveLength(23);
     const below = CHECKED_CODES.filter(
       (code) => (APPLIED.get(code) ?? []).length < MIN_APPLICATIONS,
     ).map((code) => `${code}: ${(APPLIED.get(code) ?? []).length}`);
@@ -205,29 +205,12 @@ describe.each(CHECKED_CODES)("%s", (code) => {
       expect(same?.status, a.c.id).toBe("overridden_pending");
       expect(lifted.unused_overrides, a.c.id).toEqual([]);
 
-      // Another place: the same code with a changed scope value, or, for a
-      // code without scope fields, an override of another rule.
+      // Another place: the same code with a changed scope value.
       const wrong = overrideFor(found);
-      const fields = Object.keys(found.scope) as Array<
-        keyof typeof found.scope
-      >;
-      if (fields.length > 0) {
-        const field = fields[0] as keyof typeof found.scope;
-        const value = found.scope[field];
-        (wrong.scope as Record<string, unknown>)[field] =
-          typeof value === "number"
-            ? (value % 7) + 1
-            : `${String(value)}-other`;
-      } else {
-        wrong.code =
-          code === "hard_runs_exceeded"
-            ? "hard_units_exceeded"
-            : "hard_runs_exceeded";
-        wrong.drawback_de = overrideFor({
-          ...found,
-          code: wrong.code,
-        }).drawback_de;
-      }
+      const field = Object.keys(found.scope)[0] as keyof typeof found.scope;
+      const value = found.scope[field];
+      (wrong.scope as Record<string, unknown>)[field] =
+        typeof value === "number" ? (value % 7) + 1 : `${String(value)}-other`;
       const stays = evaluate(a.c, a.edit.plan, {
         profile: a.edit.profile ?? a.c.profile,
         scaffold: a.edit.scaffold ?? a.c.scaffold,

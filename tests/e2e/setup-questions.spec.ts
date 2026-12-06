@@ -428,6 +428,10 @@ for (const [theme, account] of [
     await radio("1 bis 3 Jahre");
     await arrived("Letzte längere Pause");
     await radio("Keine");
+    await arrived("Worauf liegt dein Fokus?");
+    await skip();
+    await arrived("Was willst du besonders ausbauen?");
+    await skip();
     await arrived("Wechseln deine Trainingstage jede Woche?");
     await expect(app.getByText("Freiwillig").first()).toBeVisible();
     await audit(page, app, `v2-wechselnde-tage-${theme}`);

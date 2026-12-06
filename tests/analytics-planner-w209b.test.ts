@@ -288,8 +288,19 @@ describe("sets on the slots (B-02, B-11, B-12, B-16, B-18)", () => {
     );
   });
 
-  test("B-02: the ramp (age 70, week 1) gives 2 sets per exercise", () => {
+  test("B-02: age alone gives no ramp any more (two stages, 05.12.2026)", () => {
     const p = p0({ age_years: 70 });
+    const t = tplOf(p);
+    const w = planWeek(
+      t,
+      stateOf(t, { plan_start_date: MON, leg_block_week: 1 }),
+      p,
+    );
+    expect(w.modifiers).not.toContain("ramp");
+  });
+
+  test("B-02: the ramp of a beginner (week 1) gives 2 sets per exercise", () => {
+    const p = p0({ strength_level: "beginner" });
     const t = tplOf(p);
     const w = planWeek(
       t,
@@ -310,11 +321,15 @@ describe("sets on the slots (B-02, B-11, B-12, B-16, B-18)", () => {
       Math.min(t.weekly_sets.chest!.target, row.start),
     );
     // W2-09c (OR-54 Nr. 1): stage 5 is a ramp; its 2 sets per exercise are
-    // T, at most the beginner minimum.
+    // T (the upper day has two chest presses now, so T may exceed the
+    // beginner minimum by the extra slot, but never the template).
     const five = planWeek(t, stateOf(t, { strength_gap_days: 200 }), p);
+    expect(five.modifiers).toContain("ramp");
     expect(five.weekly_sets_target.chest!).toBeLessThanOrEqual(
-      Math.min(t.weekly_sets.chest!.target, row.min),
+      t.weekly_sets.chest!.target,
     );
+    for (const s of five.days.flatMap((d) => d.strength?.slots ?? []))
+      expect(s.sets_target).toBeLessThanOrEqual(RAMP_SETS_PER_EXERCISE);
   });
 
   test("B-12: after the week's changes the leg load follows F27, only downwards", () => {

@@ -585,63 +585,6 @@ export const MUTATORS: Record<CheckedCode, Mutator> = {
     edit(c, (p) => {
       for (const d of freeDays(p)) addRun(p, d, "base", 30);
     }),
-  main_slot_unfilled: (c) =>
-    edit(c, (p) => {
-      const item = itemsOf(p).find((i) => i.role === "main" && i.slot_id);
-      if (item === undefined) return false;
-      swapTo(item, FILLER);
-    }),
-  pattern_week_missing: (c) =>
-    edit(c, (p) => {
-      const sessions = fullSessions(c, p);
-      const duties = [
-        ["push_horizontal"],
-        ["squat"],
-        ["hinge", "hip_extension"],
-        ["pull_vertical", "pull_horizontal"],
-      ];
-      for (const duty of duties) {
-        const hits = sessions.flatMap((s) =>
-          s.items.filter(
-            (i) =>
-              i.traits !== null &&
-              i.traits.measure === "reps" &&
-              duty.includes(i.traits.pattern),
-          ),
-        );
-        if (hits.length === 0) continue;
-        for (const hit of hits) swapTo(hit, FILLER);
-        return;
-      }
-      return false;
-    }),
-  no_compound: (c) =>
-    edit(c, (p) => {
-      const session = fullSessions(c, p).find((s) => s.items.length > 0);
-      if (session === undefined) return false;
-      for (const item of session.items) swapTo(item, FILLER);
-    }),
-  main_not_first: (c) =>
-    edit(c, (p) => {
-      const session = p.sessions.find(
-        (s) => s.items.length >= 3 && s.items.some((i) => i.role === "main"),
-      );
-      const main = session?.items.find((i) => i.role === "main");
-      if (session === undefined || main === undefined) return false;
-      main.exercise_order =
-        Math.max(...session.items.map((i) => i.exercise_order)) + 1;
-    }),
-  main_in_superset: (c) =>
-    withProfile(c, { primary_goal: "strength" }, (p) => {
-      const session = p.sessions.find(
-        (s) => s.items.length >= 2 && s.items.some((i) => i.role === "main"),
-      );
-      const main = session?.items.find((i) => i.role === "main");
-      const other = session?.items.find((i) => i !== main);
-      if (main === undefined || other === undefined) return false;
-      main.superset_group = 1;
-      other.superset_group = 1;
-    }),
   rep_range_missing: (c) =>
     edit(c, (p) => {
       const item = itemsOf(p).find(
@@ -649,11 +592,6 @@ export const MUTATORS: Record<CheckedCode, Mutator> = {
       );
       if (item === undefined) return false;
       item.reps_min = null;
-    }),
-  hard_run_forbidden: (c) =>
-    edit(c, (p) => {
-      for (let i = 0; i <= HARD_RUNS_ABSOLUTE_MAX; i++)
-        addRun(p, wrap(1 + 2 * i), "intervals", 40);
     }),
   avoided_exercise: (c) => {
     const item = itemsOf(c.plan)[0];
@@ -691,14 +629,6 @@ export const MUTATORS: Record<CheckedCode, Mutator> = {
       modules: { ...c.profile.modules, running: true },
       run: { ...(c.profile.run ?? RUN), race_distance_km: 42.195 },
     }),
-  session_names_numbered: (c) =>
-    edit(c, (p) => {
-      if (p.sessions.length < 2) return false;
-      p.sessions.forEach((s, i) => {
-        s.session_name = `Training ${String.fromCharCode(65 + i)}`;
-      });
-    }),
-
   /* ---- overridable */
   strength_sessions_mismatch: (c) =>
     edit(c, (p) => {
@@ -757,55 +687,24 @@ export const MUTATORS: Record<CheckedCode, Mutator> = {
       if (heavy === null) return false;
       addRun(p, heavy.weekday, "long", HEAVY_AFTER_LONG_BLOCK_MIN + 30);
     }),
-  hard_runs_too_close: (c) =>
+  hard_run_before_heavy_legs: (c) =>
     edit(c, (p) => {
-      addRun(p, 2, "intervals", 40);
-      addRun(p, 3, "intervals", 40);
+      // Running first bundles the hard days (R-F50-04): no finding there.
+      if (c.scaffold.template.priority === "running") return false;
+      const heavy = heavyDayOf(c, p);
+      if (heavy === null) return false;
+      addRun(p, wrap(heavy.weekday - 1), "intervals", 40);
     }),
-  hard_run_next_to_long_run: (c) =>
+  long_run_before_heavy_legs: (c) =>
     edit(c, (p) => {
-      addRun(p, 5, "long", 60);
-      addRun(p, 6, "intervals", 40);
-    }),
-  hard_run_in_combine: (c) =>
-    edit(c, (p) => {
-      const r = evaluate(c, p);
-      const session = p.sessions.find(
-        (s) =>
-          s.weekday !== null &&
-          r.leg_load_by_weekday[s.weekday]?.level !== "heavy",
+      const heavy = heavyDayOf(c, p);
+      if (heavy === null) return false;
+      addRun(
+        p,
+        wrap(heavy.weekday - 1),
+        "long",
+        HEAVY_AFTER_LONG_BLOCK_MIN - 30,
       );
-      if (session === undefined) return false;
-      addRun(p, null, "tempo", 20, {
-        placement: "after_strength",
-        after_session_id: session.session_id,
-      });
-    }),
-  hard_runs_exceeded: (c) =>
-    edit(c, (p) => {
-      const week = weekOf(c.scaffold, c.state);
-      if (
-        week.modifiers.some((m) =>
-          ["inactive_start", "run_walk", "first_28_days"].includes(m),
-        ) ||
-        (c.state?.run_gap_days ?? 0) > REENTRY_NO_HARD_ABOVE_DAYS
-      )
-        return false;
-      const existing = effectiveRuns({
-        plan: p,
-        scaffold: c.scaffold,
-        week,
-      }).filter(isHardRun).length;
-      const need = week.max_hard_runs + 1 - existing;
-      if (need <= 0 || week.max_hard_runs + 1 > HARD_RUNS_ABSOLUTE_MAX)
-        return false;
-      for (let i = 0; i < need; i++)
-        addRun(p, wrap(1 + 3 * i), "intervals", 40);
-    }),
-  hard_units_exceeded: (c) =>
-    edit(c, (p) => {
-      for (let i = 0; i <= CARDIO_HARD_UNITS_MAX; i++)
-        p.cardio.push(cardioUnit(`mut-c-${i}`, wrap(2 + 3 * i), "hard"));
     }),
   leg_load_above_skeleton: (c) =>
     edit(c, (p) => {
@@ -830,119 +729,11 @@ export const MUTATORS: Record<CheckedCode, Mutator> = {
       last.sets = 10;
       last.target_rir = 1;
     }),
-  weekly_sets_out_of_tolerance: (c) =>
-    edit(c, (p) => {
-      const item = itemsOf(p).find(
-        (i) => i.sets !== null && i.primary_muscles.length > 0,
-      );
-      if (item === undefined) return false;
-      item.sets = (item.sets as number) + 25;
-    }),
-  focus_not_emphasised: (c) => {
-    const targets = Object.keys(weekOf(c.scaffold, c.state).weekly_sets_target);
-    // A focus group the plan leaves below the median of the other groups:
-    // its own positions at one set; only counts when the plan's own weekly
-    // sets then lie below that median (the group still carries credits of
-    // other positions otherwise).
-    for (const group of ["chest", "back", "shoulders", "legs"]) {
-      if (!targets.includes(group) || targets.length < 2) continue;
-      const e = withProfile(c, { focus_muscle_groups: [group] }, (p) => {
-        const hits = itemsOfGroup(c, p, p.sessions, group);
-        if (hits.length === 0) return false;
-        for (const { item } of hits) if (item.sets !== null) item.sets = 1;
-      });
-      if (e === null) continue;
-      const sets = evaluate(c, e.plan, { profile: e.profile }).weekly_sets;
-      const others = targets
-        .filter((g) => g !== group)
-        .map((g) => sets[g as keyof typeof sets] ?? 0) as number[];
-      const sorted = [...others].sort((x, y) => x - y);
-      const mid = Math.floor(sorted.length / 2);
-      const median =
-        sorted.length % 2 === 1
-          ? (sorted[mid] as number)
-          : ((sorted[mid - 1] as number) + (sorted[mid] as number)) / 2;
-      if ((sets[group as keyof typeof sets] ?? 0) < median) return e;
-    }
-    return null;
-  },
   protect_area_high_load: (c) =>
     withProfile(c, { protect_areas: [PROTECT_PICK.area] }, (p) => {
       const last = itemsOf(p).at(-1);
       if (last === undefined) return false;
       swapTo(last, PROTECT_PICK.row);
-    }),
-  rir_zero_main_lift: (c) =>
-    edit(c, (p) => {
-      const main = itemsOf(p).find((i) => i.role === "main");
-      if (main === undefined) return false;
-      main.target_rir = 0;
-    }),
-  top_backoff_beginner: (c) =>
-    edit(c, (p) => {
-      const item = itemsOf(p)[0];
-      if (!strengthBeginnerOf(c) || item === undefined) return false;
-      item.set_scheme = "top_backoff";
-    }),
-  plyometric_beginner: (c) =>
-    edit(c, (p) => {
-      const last = itemsOf(p).at(-1);
-      if (!strengthBeginnerOf(c) || last === undefined) return false;
-      swapTo(last, JUMP);
-    }),
-  beginner_strength_sessions_exceeded: (c) =>
-    edit(c, (p) => {
-      if (!strengthBeginnerOf(c) || p.sessions.length === 0) return false;
-      const have = new Set(
-        fullSessions(c, p)
-          .map((s) => s.weekday)
-          .filter((d): d is IsoWeekday => d !== null),
-      );
-      let n = have.size;
-      for (const d of ALL_DAYS.filter((x) => !have.has(x))) {
-        if (n > BEGINNER_MAX_STRENGTH_DAYS_WISH) break;
-        p.sessions.push({
-          ...copy(p.sessions[0] as Session),
-          session_id: `mut-s-${d}`,
-          weekday: d,
-        });
-        n += 1;
-      }
-      return n > BEGINNER_MAX_STRENGTH_DAYS_WISH;
-    }),
-  beginner_days_exceeded: (c) =>
-    edit(c, (p) => {
-      if (!strengthBeginnerOf(c) && !runBeginnerOf(c)) return false;
-      for (const d of ALL_DAYS) {
-        if (trainingDaysOf(p).size > BEGINNER_DAYS_OVERRIDABLE_ABOVE) break;
-        if (!trainingDaysOf(p).has(d)) addRun(p, d, "base", 30);
-      }
-      // The rule only holds in the beginner phase, which depends on the state.
-      return (
-        trainingDaysOf(p).size > BEGINNER_DAYS_OVERRIDABLE_ABOVE &&
-        has(evaluate(c, p), "beginner_days_exceeded")
-      );
-    }),
-  beginner_group_frequency_low: (c) =>
-    edit(c, (p) => {
-      const sessions = fullSessions(c, p).filter((s) => s.items.length > 0);
-      if (!strengthBeginnerOf(c) || sessions.length < 3) return false;
-      const targets = Object.keys(
-        weekOf(c.scaffold, c.state).weekly_sets_target,
-      );
-      for (const group of targets) {
-        const hits = itemsOfGroup(c, p, sessions, group);
-        const trained = [...new Set(hits.map((h) => h.session))];
-        if (trained.length < 2) continue;
-        // Removed, not swapped: the credits of a position follow its slot.
-        const drop = new Set(
-          hits.filter((h) => h.session !== trained[0]).map((h) => h.item),
-        );
-        for (const session of p.sessions)
-          session.items = session.items.filter((i) => !drop.has(i));
-        return;
-      }
-      return false;
     }),
   time_budget_exceeded: (c) =>
     edit(c, (p) => {

@@ -634,7 +634,7 @@ describe("(l) fixed weekdays without an avoidable chain", () => {
       {
         primary_goal: "endurance_running",
         secondary_goals: ["strength"],
-        strength_level: null,
+        strength_level: "beginner",
         strength_last_training: "3to12m",
         days_per_week: 6,
         training_days: [2, 3, 4, 5, 6, 7] as IsoWeekday[],

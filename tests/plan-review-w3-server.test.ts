@@ -33,7 +33,6 @@ import { withRun } from "./analytics-week-planner-fixtures";
 const DAY = 24 * 60 * 60 * 1000;
 const MONDAY = "2026-12-07T09:00:00Z";
 const FRIDAY = "2026-12-11T09:00:00Z";
-const WORDS = "Ich will das genau so haben.";
 
 type Harness = ReturnType<typeof harness>;
 
@@ -348,9 +347,9 @@ describe("a draft is checked against the whole week of its start (B-12)", () => 
     expect(r.error, JSON.stringify(r.error)).toBeNull();
     v = r.result!.plan!.version;
     const monday = r.result!.validation!;
-    expect(blocks(monday.findings)).toContain("hard_run_forbidden");
+    expect(blocks(monday.findings)).toContain("run_sessions_mismatch");
     expect(
-      monday.findings!.find((f) => f.code === "hard_run_forbidden")!.class,
+      monday.findings!.find((f) => f.code === "run_sessions_mismatch")!.class,
     ).toBe("hard");
 
     s.h.advance(4 * DAY); // Friday
@@ -358,19 +357,13 @@ describe("a draft is checked against the whole week of its start (B-12)", () => 
       plan_version_id: v.plan_version_id,
     });
     expect(friday.findings).toEqual(monday.findings);
-    // The overridable ones get an exception; the hard lock stays.
-    const overrides = friday
-      .findings!.filter((f) => f.class === "overridable" && f.status === "open")
-      .map((f) => ({
-        type: "set_plan_override",
-        code: f.code,
-        scope: f.scope,
-        user_wording: WORDS,
-      }));
-    const o = await edit(s.h, v, overrides);
-    expect(o.error, JSON.stringify(o.error)).toBeNull();
-    v = o.result!.plan!.version;
-    expect(o.result!.validation!.activatable).toBe(false);
+    // Nothing overridable is open; the hard lock stays and blocks.
+    expect(
+      friday.findings!.some(
+        (f) => f.class === "overridable" && f.status === "open",
+      ),
+    ).toBe(false);
+    expect(friday.activatable).toBe(false);
     const act = await s.h.write("activate_training_plan", {
       request_id: "act-friday",
       plan_version_id: v.plan_version_id,
@@ -383,7 +376,7 @@ describe("a draft is checked against the whole week of its start (B-12)", () => 
     });
     expect(act.ok).toBe(false);
     expect(act.error!.code).toBe("PLAN_INVALID");
-    expect(act.error!.details.join(" ")).toContain("hard_run_forbidden");
+    expect(act.error!.details.join(" ")).toContain("run_sessions_mismatch");
   });
 
   it("passes the week from Monday for a draft and the current week for an active version", async () => {
@@ -1002,161 +995,5 @@ describe("a new session takes over the binding of a gone one (A-5)", () => {
       (f) => f.code === "main_slot_unfilled",
     );
     expect(unfilled.map((f) => f.scope.session_id)).toContain(fresh.session_id);
-  });
-});
-
-/* ------------------------------------------------------------ B-14, B-16 */
-
-describe("exceptions set by the server (B-14, B-16; OR-76)", () => {
-  const split = () =>
-    withRun({ run_placement: "split", days_per_week: 5 }, { runs_per_week: 2 });
-  const findingOf = (
-    v: {
-      findings?: readonly {
-        code: string;
-        scope: object;
-        status: string;
-        data: Record<string, unknown>;
-      }[];
-    },
-    code: string,
-  ) => v.findings!.find((f) => f.code === code);
-
-  it.each([
-    ["without value", {}],
-    ["with value 1e9 (OR-78)", { value: 1e9 }],
-  ])(
-    "an exception %s covers exactly today's deviation, not a later larger one",
-    async (_label, extra) => {
-      const s = setup(split(), MONDAY);
-      let v = (await create(s.h, s)).plan!.version;
-      const r = await edit(s.h, v, [
-        {
-          type: "add_run_session",
-          session_name: "Intervalle X",
-          run_type: "intervals",
-          preferred_weekday: 2,
-        },
-        {
-          type: "add_run_session",
-          session_name: "Tempo X",
-          run_type: "tempo",
-          preferred_weekday: 3,
-        },
-      ]);
-      expect(r.error, JSON.stringify(r.error)).toBeNull();
-      v = r.result!.plan!.version;
-      const open = findingOf(r.result!.validation!, "hard_units_exceeded")!;
-      expect(open.status).toBe("open");
-      const today = open.data.value as number;
-      const set = await edit(s.h, v, [
-        {
-          type: "set_plan_override",
-          code: "hard_units_exceeded",
-          scope: {},
-          user_wording: WORDS,
-          ...extra,
-        },
-      ]);
-      expect(set.error, JSON.stringify(set.error)).toBeNull();
-      v = set.result!.plan!.version;
-      const stored = (await s.h.dataset()).plans
-        .find((p) => p.plan_version_id === v.plan_version_id)!
-        .overrides!.find((o) => o.code === "hard_units_exceeded")!;
-      expect(stored.value).toBe(today);
-      expect(
-        findingOf(set.result!.validation!, "hard_units_exceeded")!.status,
-      ).toBe("overridden_pending");
-      // One more hard unit: the exception no longer covers it.
-      const more = await edit(s.h, v, [
-        {
-          type: "add_run_session",
-          session_name: "Intervalle Y",
-          run_type: "intervals",
-          preferred_weekday: 5,
-        },
-      ]);
-      expect(more.error, JSON.stringify(more.error)).toBeNull();
-      const after = findingOf(more.result!.validation!, "hard_units_exceeded")!;
-      expect(after.data.value as number).toBeGreaterThan(today);
-      expect(after.status).toBe("open");
-    },
-  );
-
-  it("an exception with value 1e9 but no open finding is not stored (as before)", async () => {
-    const s = setup(split(), MONDAY);
-    const v = (await create(s.h, s)).plan!.version;
-    const r = await edit(s.h, v, [
-      {
-        type: "set_plan_override",
-        code: "hard_units_exceeded",
-        scope: {},
-        user_wording: WORDS,
-        value: 1e9,
-      },
-    ]);
-    expect(r.error, JSON.stringify(r.error)).toBeNull();
-    expect(r.result!.warnings.join(" ")).toContain("override_unused");
-    const row = (await s.h.dataset()).plans.find(
-      (p) => p.plan_version_id === v.plan_version_id,
-    )!;
-    expect(row.overrides ?? []).toEqual([]);
-  });
-
-  it("an exception names a hard cardio session in run_session_id", async () => {
-    const s = setup(split(), MONDAY);
-    let v = (await create(s.h, s)).plan!.version;
-    const taken = new Set([
-      ...v.sessions.map((x) => x.preferred_weekday),
-      ...(v.run_sessions ?? []).map((x) => x.preferred_weekday),
-    ]);
-    const cardioIds = new Set<string>();
-    let target: { code: string; scope: Record<string, unknown> } | undefined;
-    for (const day of [1, 2, 3, 4, 5, 6, 7].filter((d) => !taken.has(d))) {
-      const r = await edit(s.h, v, [
-        {
-          type: "add_cardio_session",
-          minutes: 40,
-          intensity: "hard",
-          modality: "rowing",
-          preferred_weekday: day,
-        },
-      ]);
-      if (!r.ok) continue;
-      const next = r.result!.plan!.version;
-      for (const c of next.cardio_sessions ?? []) cardioIds.add(c.session_id);
-      target = r.result!.validation!.findings!.find(
-        (f) =>
-          f.class === "overridable" &&
-          f.status === "open" &&
-          typeof f.scope.run_session_id === "string" &&
-          cardioIds.has(f.scope.run_session_id),
-      );
-      v = next;
-      if (target) break;
-      const removed = await edit(s.h, v, [
-        {
-          type: "remove_cardio_session",
-          session_id: next.cardio_sessions![0]!.session_id,
-        },
-      ]);
-      v = removed.result!.plan!.version;
-    }
-    expect(target, "a finding at a hard cardio session").toBeDefined();
-    const set = await edit(s.h, v, [
-      {
-        type: "set_plan_override",
-        code: target!.code,
-        scope: target!.scope,
-        user_wording: WORDS,
-      },
-    ]);
-    expect(set.error, JSON.stringify(set.error)).toBeNull();
-    const now = set.result!.validation!.findings!.find(
-      (f) =>
-        f.code === target!.code &&
-        f.scope.run_session_id === target!.scope.run_session_id,
-    )!;
-    expect(now.status).toBe("overridden_pending");
   });
 });

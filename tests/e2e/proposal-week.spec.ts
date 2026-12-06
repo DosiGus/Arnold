@@ -166,11 +166,20 @@ for (const [theme, account] of [
     const fixed = week.getByRole("radio", { name: "Feste Tage" });
     const flexible = week.getByRole("radio", { name: "Flexibel" });
     const dayOf = (name: string) =>
-      week.getByRole("group", { name: `Tag für ${name}` }).getByRole("button");
+      app.getByRole("group", { name: `Tag für ${name}` }).getByRole("button");
 
+    // The day picker sits in the timeline card and shows once it is open.
+    const openCard = async (name: string) => {
+      const card = app
+        .getByRole("button", { name: new RegExp(name), expanded: false })
+        .first();
+      // A card that is already open has no closed button: nothing to do.
+      if (await card.isVisible()) await card.click();
+    };
     await expect(fixed).toBeChecked();
+    await openCard("Beinfokus");
     await expect(dayOf("Beinfokus")).toContainText("Montag");
-    await expect(days.getByRole("listitem").nth(0)).toContainText("Bein");
+    await expect(days.getByRole("listitem").nth(0)).toContainText("Kraft");
     for (const target of [fixed, flexible, dayOf("Beinfokus")])
       expect(
         (await target.boundingBox())!.height,
@@ -190,6 +199,7 @@ for (const [theme, account] of [
 
     // Back to fixed: all days come from the example week at once.
     await fixed.click();
+    await openCard("Beinfokus");
     await expect(dayOf("Beinfokus")).toBeVisible();
     await expect.poll(stored).not.toContain(null);
     const before = await stored();
@@ -207,12 +217,14 @@ for (const [theme, account] of [
     await dayOf("Beinfokus").click();
     await app.getByRole("option", { name: names[before[1]! - 1]! }).click();
     await expect.poll(stored).toEqual([before[1], before[0], before[2]]);
+    await openCard("Rückenfokus");
     await expect(dayOf("Rückenfokus")).toContainText(names[before[0]! - 1]!);
 
     // The cardio box, off and on again.
-    const cardio = week.getByRole("checkbox", {
-      name: /lockeres Cardio nach jeder Krafteinheit/,
-    });
+    await openCard("Beinfokus");
+    const cardio = app
+      .getByRole("checkbox", { name: /lockeres Cardio danach/ })
+      .first();
     await expect(cardio).toBeChecked();
     await cardio.scrollIntoViewIfNeeded();
     await audit(page, "cardio", theme);

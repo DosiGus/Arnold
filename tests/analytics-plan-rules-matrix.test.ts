@@ -1,6 +1,6 @@
 /**
  * Rule matrix of the plan check (ARN-WP W3-05; E5 1.5, 1.6, W3-1; A2-abgleich
- * 4; OR-58 Nr. 2 and Nr. 5, OR-67). Every one of the 41 hard and overridable
+ * 4; OR-58 Nr. 2 and Nr. 5, OR-67). Every one of the 23 hard and overridable
  * rules is triggered once and narrowly not triggered once, on the filled
  * plans of the 24 profiles (`v2Cases`). Each row names its base profile, the
  * change that triggers the rule and the neighbouring change that must not.
@@ -217,88 +217,6 @@ const ROWS: Row[] = [
       }),
   },
   {
-    code: "main_slot_unfilled",
-    base: "B02",
-    trigger: (c) =>
-      change(c, (p) => {
-        swapTo(sessionOf(p, "sess-S2").items[0]!, FILLER);
-      }),
-    near: (c) =>
-      change(c, (p) => {
-        const main = sessionOf(p, "sess-S2").items[0]!;
-        const pattern = main.traits!.pattern;
-        swapTo(
-          main,
-          CATALOG.find(
-            (r) =>
-              r.exercise_id !== main.exercise_id &&
-              r.kind === "strength" &&
-              traitsOf(r).pattern === pattern &&
-              traitsOf(r).measure === "reps",
-          )!,
-        );
-      }),
-  },
-  {
-    code: "pattern_week_missing",
-    base: "B02",
-    scope: {},
-    trigger: mutated("pattern_week_missing"),
-    near: (c) =>
-      change(c, (p) => {
-        const pushes = itemsOf(p).filter(
-          (i) => i.traits?.pattern === "push_horizontal",
-        );
-        for (const item of pushes.slice(1)) swapTo(item, FILLER);
-      }),
-  },
-  {
-    code: "no_compound",
-    base: "B02",
-    scope: { session_id: "sess-S1" },
-    trigger: (c) =>
-      change(c, (p) => {
-        for (const item of sessionOf(p, "sess-S1").items) swapTo(item, FILLER);
-      }),
-    near: (c) =>
-      change(c, (p) => {
-        for (const item of sessionOf(p, "sess-S1").items.slice(1))
-          swapTo(item, FILLER);
-      }),
-  },
-  {
-    code: "main_not_first",
-    base: "B02",
-    trigger: (c) =>
-      change(c, (p) => {
-        const s = sessionOf(p, "sess-S1");
-        s.items[0]!.exercise_order = s.items.length + 1;
-      }),
-    near: (c) =>
-      change(c, (p) => {
-        const s = sessionOf(p, "sess-S1");
-        const [a, b] = [s.items[1]!, s.items[2]!];
-        [a.exercise_order, b.exercise_order] = [
-          b.exercise_order,
-          a.exercise_order,
-        ];
-      }),
-  },
-  {
-    code: "main_in_superset",
-    base: "B23",
-    trigger: (c) =>
-      change(c, (p) => {
-        const s = sessionOf(p, "sess-S1");
-        s.items[0]!.superset_group = 1;
-        s.items[1]!.superset_group = 1;
-      }),
-    near: (c) =>
-      change(c, (p) => {
-        sessionOf(p, "sess-S1").items[0]!.superset_group = 1;
-      }),
-  },
-  {
     code: "rep_range_missing",
     base: "B02",
     trigger: (c) =>
@@ -310,16 +228,6 @@ const ROWS: Row[] = [
         const item = sessionOf(p, "sess-S1").items[0]!;
         item.reps_min = item.reps_max;
       }),
-  },
-  {
-    code: "hard_run_forbidden",
-    base: "B05",
-    trigger: (c) =>
-      change(c, (p) => {
-        addRun(p, 3, "tempo", 40);
-        addRun(p, 1, "tempo", 40);
-      }),
-    near: (c) => change(c, (p) => void addRun(p, 3, "tempo", 40)),
   },
   {
     code: "avoided_exercise",
@@ -384,31 +292,7 @@ const ROWS: Row[] = [
       input(c, { run: { ...c.profile.run!, race_distance_km: 21.1 } }),
   },
   {
-    code: "session_names_numbered",
-    base: "B02",
-    trigger: (c) =>
-      change(c, (p) =>
-        p.sessions.forEach((s, i) => {
-          s.session_name = `Training ${i + 1}`;
-        }),
-      ),
-    near: (c) =>
-      change(c, (p) =>
-        p.sessions.forEach((s, i) => {
-          s.session_name = [
-            "Oberkörper",
-            "Unterkörper",
-            "Brust und Rücken",
-            "Beine und Schultern",
-          ][i]!;
-        }),
-      ),
-  },
-
-  /* -------- overridable */
-  {
     code: "strength_sessions_mismatch",
-    scope: {},
     base: "B03",
     trigger: mutated("strength_sessions_mismatch"),
     near: (c) =>
@@ -419,7 +303,6 @@ const ROWS: Row[] = [
   },
   {
     code: "run_sessions_mismatch",
-    scope: {},
     base: "B03",
     trigger: (c) => change(c, (p) => void addRun(p, null, "base", 30)),
     near: (c) =>
@@ -429,7 +312,6 @@ const ROWS: Row[] = [
   },
   {
     code: "fewer_days_than_skeleton",
-    scope: {},
     base: "B03",
     trigger: (c) =>
       change(c, (p) => {
@@ -443,22 +325,19 @@ const ROWS: Row[] = [
   },
   {
     code: "hard_run_after_heavy_legs",
-    scope: { run_session_id: "run-R1", weekday: 5 },
     base: "B05",
     trigger: (c) =>
       change(c, (p) => {
-        runOf(p, "run-R1").weekday = 5;
+        runOf(p, "run-R1").weekday = 3;
       }),
-    // Two days after the legs of day 4: the hard run on day 6, easy run on 7.
+    // Legs are heavy on day 2: a hard run two days later (day 4) passes.
     near: (c) =>
       change(c, (p) => {
-        runOf(p, "run-R1").weekday = 6;
-        runOf(p, "run-R2").weekday = 7;
+        runOf(p, "run-R1").weekday = 4;
       }),
   },
   {
     code: "run_inside_heavy_leg_session",
-    scope: { run_session_id: "mut-run-3", weekday: 2 },
     base: "B05",
     trigger: (c) =>
       change(c, (p) =>
@@ -477,73 +356,31 @@ const ROWS: Row[] = [
   },
   {
     code: "hard_run_same_day_heavy_legs",
-    scope: { run_session_id: "mut-run-3", weekday: 2 },
     base: "B05",
     trigger: (c) => change(c, (p) => void addRun(p, 2, "tempo", 40)),
     near: (c) => change(c, (p) => void addRun(p, 3, "tempo", 40)),
   },
   {
     code: "long_run_next_to_heavy_legs",
-    scope: { run_session_id: "mut-run-3", weekday: 1 },
     base: "B05",
     trigger: (c) => change(c, (p) => void addRun(p, 1, "long", 90)),
     near: (c) => change(c, (p) => void addRun(p, 1, "long", 89)),
   },
   {
-    code: "hard_runs_too_close",
-    scope: { run_session_id: "run-R1", weekday: 6 },
+    code: "hard_run_before_heavy_legs",
     base: "B05",
-    trigger: (c) => change(c, (p) => void addRun(p, 5, "tempo", 40)),
-    near: (c) => change(c, (p) => void addRun(p, 3, "tempo", 40)),
+    // Legs are heavy on day 2: a hard run on day 1 comes right before them.
+    trigger: (c) => change(c, (p) => void addRun(p, 1, "tempo", 40)),
+    near: (c) => change(c, (p) => void addRun(p, 7, "tempo", 40)),
   },
   {
-    code: "hard_run_next_to_long_run",
-    scope: { run_session_id: "mut-run-4", weekday: 5 },
-    base: "B06",
-    trigger: (c) => change(c, (p) => void addRun(p, 5, "tempo", 40)),
-    near: (c) => change(c, (p) => void addRun(p, 4, "tempo", 40)),
-  },
-  {
-    code: "hard_run_in_combine",
-    scope: { run_session_id: "run-R2", session_id: "sess-S3" },
-    base: "B11",
-    trigger: (c) =>
-      change(c, (p) => {
-        runOf(p, "run-R2").run_type = "tempo";
-      }),
-    near: (c) =>
-      change(c, (p) => {
-        runOf(p, "run-R2").minutes = 45;
-      }),
-  },
-  {
-    code: "hard_runs_exceeded",
-    scope: {},
+    code: "long_run_before_heavy_legs",
     base: "B05",
-    trigger: (c) => change(c, (p) => void addRun(p, 3, "tempo", 40)),
-    // The one hard run stays at the maximum, only on another day.
-    near: (c) =>
-      change(c, (p) => {
-        runOf(p, "run-R1").weekday = 7;
-        runOf(p, "run-R2").weekday = 6;
-      }),
-  },
-  {
-    code: "hard_units_exceeded",
-    scope: {},
-    base: "B02",
-    trigger: (c) =>
-      change(c, (p) => {
-        p.cardio.push(cardioUnit("c1", 3, "hard"), cardioUnit("c2", 6, "hard"));
-      }),
-    near: (c) =>
-      change(c, (p) => {
-        p.cardio.push(cardioUnit("c1", 3, "hard"));
-      }),
+    trigger: (c) => change(c, (p) => void addRun(p, 1, "long", 89)),
+    near: (c) => change(c, (p) => void addRun(p, 7, "long", 89)),
   },
   {
     code: "leg_load_above_skeleton",
-    scope: { weekday: 3, session_id: "sess-S2" },
     base: "B03",
     // The light day of the skeleton: the first leg-set count that makes the
     // day heavy blocks, one set less stays light.
@@ -554,44 +391,6 @@ const ROWS: Row[] = [
     near: (c) =>
       change(c, (p) => {
         legSetsOnWednesday(c, p, -1);
-      }),
-  },
-  {
-    code: "weekly_sets_out_of_tolerance",
-    scope: { muscle_group: "chest" },
-    base: "B02",
-    // Chest: target T, d = max(2, round(0.15 T)); above T + d blocks, T + d does not.
-    trigger: (c) =>
-      change(c, (p) => {
-        const T = c.scaffold.standard_week.weekly_sets_target.chest as number;
-        const d = toleranceOf(T);
-        shiftGroup(
-          c,
-          p,
-          "chest",
-          Math.ceil(T + d + 0.5 - weeklyOf(c, p, "chest")),
-        );
-      }),
-    near: (c) =>
-      change(c, (p) => {
-        const T = c.scaffold.standard_week.weekly_sets_target.chest as number;
-        const d = toleranceOf(T);
-        shiftGroup(c, p, "chest", Math.floor(T + d - weeklyOf(c, p, "chest")));
-      }),
-  },
-  {
-    code: "focus_not_emphasised",
-    scope: { muscle_group: "chest" },
-    base: "B18",
-    // Chest has to reach the median of the other groups plus the margin the
-    // rule itself reports (`data.median`, `data.margin`).
-    trigger: (c) =>
-      change(c, (p) => {
-        shiftGroup(c, p, "chest", focusSets(c, p) - 1);
-      }),
-    near: (c) =>
-      change(c, (p) => {
-        shiftGroup(c, p, "chest", focusSets(c, p));
       }),
   },
   {
@@ -612,94 +411,7 @@ const ROWS: Row[] = [
       }),
   },
   {
-    code: "rir_zero_main_lift",
-    scope: { session_id: "sess-S1" },
-    base: "B02",
-    trigger: (c) =>
-      change(c, (p) => {
-        sessionOf(p, "sess-S1").items[0]!.target_rir = 0;
-      }),
-    near: (c) =>
-      change(c, (p) => {
-        sessionOf(p, "sess-S1").items[0]!.target_rir = 1;
-      }),
-  },
-  {
-    code: "top_backoff_beginner",
-    scope: { session_id: "sess-S1" },
-    base: "B01",
-    trigger: (c) =>
-      change(c, (p) => {
-        itemsOf(p)[0]!.set_scheme = "top_backoff";
-      }),
-    near_base: "B02",
-    near: (c) =>
-      change(c, (p) => {
-        itemsOf(p)[0]!.set_scheme = "top_backoff";
-      }),
-  },
-  {
-    code: "plyometric_beginner",
-    scope: { session_id: "sess-S3" },
-    base: "B01",
-    trigger: (c) =>
-      change(c, (p) => {
-        swapTo(itemsOf(p).at(-1)!, JUMP);
-      }),
-    near_base: "B02",
-    near: (c) =>
-      change(c, (p) => {
-        swapTo(itemsOf(p).at(-1)!, JUMP);
-      }),
-  },
-  {
-    code: "beginner_strength_sessions_exceeded",
-    scope: {},
-    base: "B01",
-    trigger: (c) => change(c, (p) => addStrengthDays(p, [2, 4])),
-    near: (c) => change(c, (p) => addStrengthDays(p, [2])),
-  },
-  {
-    code: "beginner_days_exceeded",
-    scope: {},
-    base: "B01",
-    trigger: (c) =>
-      change(c, (p) => {
-        for (const d of [2, 4, 6] as IsoWeekday[]) addRun(p, d, "base", 30);
-      }),
-    near: (c) =>
-      change(c, (p) => {
-        for (const d of [2, 4] as IsoWeekday[]) addRun(p, d, "base", 30);
-      }),
-  },
-  {
-    code: "beginner_group_frequency_low",
-    scope: { muscle_group: "chest" },
-    base: "B01",
-    trigger: mutated("beginner_group_frequency_low"),
-    near: (c) =>
-      change(c, (p) => {
-        // Two sessions still train the group: remove it from the third only.
-        const sessions = fullSessions(c, p).filter((s) => s.items.length > 0);
-        for (const group of Object.keys(
-          c.scaffold.standard_week.weekly_sets_target,
-        )) {
-          const hits = itemsOfGroup(c, p, sessions, group);
-          const trained = [...new Set(hits.map((h) => h.session))];
-          if (trained.length < 3) continue;
-          const drop = new Set(
-            hits.filter((h) => h.session === trained[2]).map((h) => h.item),
-          );
-          for (const s of p.sessions)
-            s.items = s.items.filter((i) => !drop.has(i));
-          return;
-        }
-        throw new Error("no group trained in three sessions");
-      }),
-  },
-  {
     code: "time_budget_exceeded",
-    scope: { session_id: "sess-S1" },
     base: "B02",
     // +35 % exactly stays a hint (`time_budget_long`), one set more blocks.
     trigger: (c) =>
@@ -765,16 +477,16 @@ const run = (c: PlanCase, e: Edit) =>
     scaffold: e.scaffold ?? c.scaffold,
   });
 
-describe("rule matrix: 41 rules, each triggered once and narrowly not", () => {
-  test("the matrix holds exactly the 41 hard and overridable rules", () => {
+describe("rule matrix: 23 rules, each triggered once and narrowly not", () => {
+  test("the matrix holds exactly the 23 hard and overridable rules", () => {
     expect(ROWS.map((r) => r.code).sort()).toEqual([...CHECKED_CODES].sort());
-    expect(new Set(ROWS.map((r) => r.code)).size).toBe(41);
+    expect(new Set(ROWS.map((r) => r.code)).size).toBe(23);
     expect(ROWS.filter((r) => specOf(r.code).class === "hard")).toHaveLength(
-      16,
+      22,
     );
     expect(
       ROWS.filter((r) => specOf(r.code).class === "overridable"),
-    ).toHaveLength(25);
+    ).toHaveLength(1);
   });
 
   test("the 24 filled plans raise no block", () => {
@@ -933,18 +645,17 @@ describe("override cross checks (E5 1.5 Nr. 1 to 7)", () => {
 
   test("Nr. 3: more than five overrides per version fail", () => {
     expect(OVERRIDES_MAX_PER_VERSION).toBe(5);
-    const existing: Override[] = overridable.slice(0, 5).map((row) => {
-      const c = base(row.base);
-      return overrideFor(
-        findingOf(run(c, row.trigger(c)), row.code) as Finding,
-      );
-    });
-    const next = overridable[5]!;
-    const c = base(next.base);
-    const f = findingOf(run(c, next.trigger(c)), next.code) as Finding;
+    const row = overridable[0]!;
+    const c = base(row.base);
+    const f = findingOf(run(c, row.trigger(c)), row.code) as Finding;
+    // Five stored overrides of the only overridable code, each for another place.
+    const existing: Override[] = [1, 2, 3, 4, 5].map((n) => ({
+      ...overrideFor(f),
+      scope: { session_id: `sess-other-${n}` },
+    }));
     const check = validateOverride(
       {
-        code: next.code,
+        code: row.code,
         scope: f.scope,
         user_wording: "Ich will es so haben.",
       },
@@ -1000,16 +711,12 @@ describe("override cross checks (E5 1.5 Nr. 1 to 7)", () => {
   });
 
   test("Nr. 7: an override lapses when the plan no longer has the finding", () => {
-    const row = overridable.find(
-      (r) => r.code === "hard_run_after_heavy_legs",
-    )!;
+    const row = overridable.find((r) => r.code === "protect_area_high_load")!;
     const c = base(row.base);
     const e = row.trigger(c);
     const f = findingOf(run(c, e), row.code) as Finding;
-    // The user moves the run away again (an input it rested on changed).
-    const moved = copy(e.plan);
-    runOf(moved, "run-R1").weekday = 6;
-    const result = evaluate(c, moved, { overrides: [overrideFor(f)] });
+    // The user takes the position away again (an input it rested on changed).
+    const result = evaluate(c, c.plan, { overrides: [overrideFor(f)] });
     expect(has(result, row.code)).toBe(false);
     expect(result.unused_overrides).toEqual([0]);
   });
@@ -1051,7 +758,7 @@ describe("scope fields and texts of every rule (OR-58 Nr. 2, Nr. 5)", () => {
     }
   });
 
-  test("hard rules are not overridable: no drawback text, scope only names the session", () => {
+  test("hard rules are not overridable: no drawback text, scope only names the place", () => {
     for (const { row, found } of FOUND) {
       if (specOf(row.code).class !== "hard") continue;
       expect(scopeFieldsOf(row.code), row.code).toEqual([]);
@@ -1061,7 +768,9 @@ describe("scope fields and texts of every rule (OR-58 Nr. 2, Nr. 5)", () => {
           Object.entries(f.scope)
             .filter(([, v]) => v !== undefined)
             .map(([k]) => k)
-            .filter((k) => k !== "session_id"),
+            .filter(
+              (k) => !["session_id", "run_session_id", "weekday"].includes(k),
+            ),
           row.code,
         ).toEqual([]);
       }

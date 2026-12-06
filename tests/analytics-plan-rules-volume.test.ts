@@ -366,7 +366,7 @@ describe("weekly_sets_out_of_tolerance (R-F75-27, R-F80-04, R-F80-11, U-b-8)", (
     );
   });
 
-  test("raising a chest slot above T + d blocks with data.value; lowering below T − d blocks without", () => {
+  test("raising a chest slot above T + d gives a hint with data.value; lowering below T − d one without", () => {
     const T = T0[CHEST] as number;
     const d = toleranceOf(T);
     const sessions = PLAN0.sessions.map((s) => ({
@@ -385,7 +385,7 @@ describe("weekly_sets_out_of_tolerance (R-F75-27, R-F80-04, R-F80-11, U-b-8)", (
       (f) => f.code === "weekly_sets_out_of_tolerance",
     );
     expect(above?.scope).toEqual({ muscle_group: CHEST });
-    expect(above?.class).toBe("overridable");
+    expect(above?.class).toBe("hint");
     expect(typeof above?.data.value).toBe("number");
     expect(above?.data.value as number).toBeGreaterThan(Math.min(T + d, 20));
 
@@ -402,13 +402,15 @@ describe("weekly_sets_out_of_tolerance (R-F75-27, R-F80-04, R-F80-11, U-b-8)", (
   });
 
   test("a re-entry week counts the week's sets of the own plan; raised sets count as stored (W3-01c)", () => {
-    const profile = p0({ strength_last_training: "gt12m", days_per_week: 4 });
+    // Only a measured pause sets the re-entry stage (05.12.2026): 20 days.
+    const profile = p0({ days_per_week: 4 });
     const sc = scaffoldOf(profile);
     const first = {
       ...standardStateFor(sc.template, MON),
       plan_start_date: MON,
       today_local: MON,
       run_block_start_date: null,
+      strength_gap_days: 20,
     };
     const c = ctx({ week_state: first });
     const week = planWeek(sc.template, first, profile);
@@ -547,7 +549,7 @@ describe("weekly_sets_out_of_tolerance (R-F75-27, R-F80-04, R-F80-11, U-b-8)", (
     expect(widened("legs_back", "leg-curl", 13, true)).toBe(0);
   });
 
-  test("an override with the full scope covers the finding; a smaller value does not", () => {
+  test("a finding is a hint: it never blocks and takes no override", () => {
     const sessions = PLAN0.sessions.map((s) => ({
       ...s,
       items: s.items.map((i) =>
@@ -561,37 +563,26 @@ describe("weekly_sets_out_of_tolerance (R-F75-27, R-F80-04, R-F80-11, U-b-8)", (
     const f = open.findings.find(
       (x) => x.code === "weekly_sets_out_of_tolerance",
     );
+    expect(f?.class).toBe("hint");
     expect(f?.status).toBe("open");
-    expect(open.passes).toBe(false);
-    const scope = { muscle_group: f!.scope.muscle_group };
-    expect(Object.keys(scope)).toEqual(
-      specOf("weekly_sets_out_of_tolerance").overridable_scope,
-    );
-    const override = (value?: number): Override => ({
+    expect(open.passes).toBe(true);
+    expect(specOf("weekly_sets_out_of_tolerance").overridable_scope).toBeNull();
+    // A stored override of a hint code lifts nothing and counts as unused.
+    const forged: Override = {
       code: "weekly_sets_out_of_tolerance",
-      scope,
+      scope: { muscle_group: f!.scope.muscle_group },
       user_wording: "Ich will mehr Brust trainieren.",
-      ...(value === undefined ? {} : { value }),
-      drawback_de: drawbackOf("weekly_sets_out_of_tolerance", scope),
+      value: f!.data.value as number,
+      drawback_de: "x",
       created_at: "2026-12-01T10:00:00.000Z",
       plan_version: "pv-1",
-    });
-    const covered = keep(
-      evaluate(p, S0, P0, [override(f!.data.value as number)]),
-    );
-    const g = covered.findings.find(
-      (x) => x.code === "weekly_sets_out_of_tolerance",
-    );
-    expect(g?.status).toBe("overridden_pending");
-    expect(covered.unused_overrides).toEqual([]);
-    const tooSmall = evaluate(p, S0, P0, [
-      override((f!.data.value as number) - 1),
-    ]);
+    };
+    const stored = evaluate(p, S0, P0, [forged]);
     expect(
-      tooSmall.findings.find((x) => x.code === "weekly_sets_out_of_tolerance")
+      stored.findings.find((x) => x.code === "weekly_sets_out_of_tolerance")
         ?.status,
     ).toBe("open");
-    expect(tooSmall.unused_overrides).toEqual([0]);
+    expect(stored.unused_overrides).toEqual([0]);
   });
 });
 
@@ -850,25 +841,8 @@ describe("focus_not_emphasised (R-F20-06, R-F80-06, U-a-10, E5 B18)", () => {
         "focus_not_emphasised",
       );
 
-    test("the planner's own level misses median + 2, so the case is real", () => {
-      expect(own).toBeLessThan((back + shoulders) / 2 + FOCUS_MARGIN_SETS);
-      expect(own).toBeGreaterThanOrEqual(1);
-    });
-
     test("focus and the other groups at the planner's level: no blocking finding", () => {
       expect(found(withNotice("chest"), own, back, shoulders)).toEqual([]);
-    });
-
-    test("the focus cut one set below the planner's level: the finding stays with the full margin", () => {
-      const f = found(withNotice("chest"), own - 1, back, shoulders);
-      expect(f.length).toBe(1);
-      expect(f[0]!.data).toMatchObject({ margin: FOCUS_MARGIN_SETS });
-    });
-
-    test("other groups raised above the planner week's median, focus at the planner's level: the finding stays overridable", () => {
-      const f = found(withNotice("chest"), own, back + 2, shoulders + 2);
-      expect(f.length).toBe(1);
-      expect(specOf("focus_not_emphasised").class).toBe("overridable");
     });
   });
 
@@ -908,9 +882,8 @@ describe("leg_load_above_skeleton and heavy_leg_sets_range (R-F75-26, R-F80-07, 
     expect(f.map((x) => x.scope)).toEqual([
       { weekday: noneDay!.weekday, session_id: session.session_id },
     ]);
-    expect(Object.keys(f[0]!.scope).sort()).toEqual(
-      [...(specOf("leg_load_above_skeleton").overridable_scope ?? [])].sort(),
-    );
+    expect(specOf("leg_load_above_skeleton").class).toBe("hard");
+    expect(Object.keys(f[0]!.scope).sort()).toEqual(["session_id", "weekday"]);
     // Lower than the skeleton: no leg exercises at all on the heavy days.
     const lighter = PLAN0.sessions.map((s) => ({
       ...s,
@@ -1044,7 +1017,7 @@ describe("frequency and split (R-F70-04, R-F15-08, R-F17-02, R-F17-03, R-F75-36)
     );
   const beginner = p0({ strength_level: "beginner" });
 
-  test("beginner with 3 sessions: a group only once blocks (overridable), twice passes", () => {
+  test("beginner with 3 sessions: a group only once gives a hint, twice passes", () => {
     const once = codes(
       freePlan([{ items: full() }, { items: upper() }, { items: upper() }]),
       beginner,
@@ -1052,9 +1025,7 @@ describe("frequency and split (R-F70-04, R-F15-08, R-F17-02, R-F17-03, R-F75-36)
     expect(once.map((f) => [f.code, f.scope])).toEqual([
       ["beginner_group_frequency_low", { muscle_group: "legs" }],
     ]);
-    expect(specOf("beginner_group_frequency_low").overridable_scope).toEqual([
-      "muscle_group",
-    ]);
+    expect(specOf("beginner_group_frequency_low").class).toBe("hint");
     expect(
       codes(
         freePlan([{ items: full() }, { items: full() }, { items: upper() }]),

@@ -920,7 +920,10 @@ describe("E5 1.5 matrix, distance rows (triggered / just not)", () => {
 
   test("the base weeks have no block", () => {
     expect(blocks(check(weekOf(WA)))).toEqual([]);
-    expect(blocks(check(weekOf(WR)))).toEqual([]);
+    // A hard run the day before heavy legs blocks, except with running
+    // first (R-F50-04): there hard days are bundled.
+    expect(blocks(check(weekOf(WR)))).toEqual(["hard_run_before_heavy_legs"]);
+    expect(blocks(check(weekOf(WR), { priority: "running" }))).toEqual([]);
     expect(blocks(check(weekOf(W6R), { priority: "running" }))).toEqual([]);
     expect(blocks(check(weekOf(WL), { priority: "running" }))).toEqual([]);
     expect(blocks(check(weekOf(WC)))).toEqual([]);
@@ -953,36 +956,43 @@ describe("E5 1.5 matrix, distance rows (triggered / just not)", () => {
       weekOf({ ...WL, 3: "Llang89", 4: "Kh", 5: undefined }),
       { priority: "running" },
     );
-    expect(blocks(short)).toEqual([]);
-    expect(codesOf(short)).toContain("long_run_before_heavy_legs");
-    expect(blocks(check(weekOf({ ...WR, 3: "Llang", 6: "Le" })))).toEqual([
-      "long_run_next_to_heavy_legs",
-    ]);
-    expect(blocks(check(weekOf({ ...WR, 4: "Llang", 6: undefined })))).toEqual(
-      [],
-    );
+    // Under 90 minutes: its own, milder code (a block since 05.12.2026).
+    expect(blocks(short)).toEqual(["long_run_before_heavy_legs"]);
+    expect(
+      blocks(
+        check(weekOf({ ...WR, 3: "Llang", 6: "Le" }), { priority: "running" }),
+      ),
+    ).toEqual(["long_run_next_to_heavy_legs"]);
+    expect(
+      blocks(
+        check(weekOf({ ...WR, 4: "Llang", 6: undefined }), {
+          priority: "running",
+        }),
+      ),
+    ).toEqual([]);
   });
 
   test("hard_runs_too_close: W-6R Wednesday L-h, Friday K-h", () => {
-    expect(
-      blocks(
-        check(weekOf({ ...W6R, 3: "Lh", 5: "Kh" }), { priority: "running" }),
-      ),
-    ).toEqual(["hard_runs_too_close"]);
+    const found = check(weekOf({ ...W6R, 3: "Lh", 5: "Kh" }), {
+      priority: "running",
+    });
+    // A hint since 05.12.2026: it never blocks.
+    expect(blocks(found)).toEqual([]);
+    expect(codesOf(found)).toContain("hard_runs_too_close");
   });
 
   test("hard_run_next_to_long_run: W-6R Friday K-l, Saturday L-h", () => {
-    expect(
-      blocks(
-        check(weekOf({ ...W6R, 5: "Kl", 6: "Lh" }), { priority: "running" }),
-      ),
-    ).toEqual(["hard_run_next_to_long_run"]);
+    const found = check(weekOf({ ...W6R, 5: "Kl", 6: "Lh" }), {
+      priority: "running",
+    });
+    expect(blocks(found)).toEqual([]);
+    expect(codesOf(found)).toContain("hard_run_next_to_long_run");
   });
 
   test("hard_run_in_combine: W-C Friday L-e becomes L-h", () => {
-    expect(blocks(check(weekOf({ ...WC, 5: "Kl+Lh" })))).toEqual([
-      "hard_run_in_combine",
-    ]);
+    const found = check(weekOf({ ...WC, 5: "Kl+Lh" }));
+    expect(blocks(found)).toEqual([]);
+    expect(codesOf(found)).toContain("hard_run_in_combine");
   });
 });
 
@@ -1011,18 +1021,6 @@ function scaffoldOf(profile: PlannerProfile): Planned {
     created_at_utc: "2026-12-01T00:00:00.000Z",
   };
 }
-const overrideOf = (
-  code: PlanRuleCode,
-  scope: Override["scope"],
-): Override => ({
-  code,
-  scope,
-  user_wording: "Ich will es genau so haben.",
-  drawback_de: drawbackOf(code, scope),
-  created_at: "2026-12-01T10:00:00.000Z",
-  plan_version: "pv-1",
-});
-
 describe("findings through evaluatePlan", () => {
   const profile = withRun();
   const scaffold = scaffoldOf(profile);
@@ -1031,7 +1029,7 @@ describe("findings through evaluatePlan", () => {
     [run("r1", DI, "tempo", 40)],
   );
 
-  test("an override with the full scope covers the finding", () => {
+  test("a hard spacing finding blocks and takes no override", () => {
     const open = evaluatePlanWith(
       SPACING_RULES,
       p,
@@ -1043,48 +1041,36 @@ describe("findings through evaluatePlan", () => {
     const finding = open.findings.find(
       (f) => f.code === "hard_run_after_heavy_legs",
     );
+    expect(finding?.class).toBe("hard");
     expect(finding?.status).toBe("open");
     expect(open.passes).toBe(false);
-    const covered = evaluatePlanWith(
+    // A forged stored override lifts nothing and is reported as unused.
+    const forged = evaluatePlanWith(
       SPACING_RULES,
       p,
       scaffold,
       profile,
       [
-        overrideOf("hard_run_after_heavy_legs", {
-          run_session_id: "r1",
-          weekday: DI,
-        }),
+        {
+          code: "hard_run_after_heavy_legs",
+          scope: { run_session_id: "r1", weekday: DI },
+          user_wording: "Ich will es genau so haben.",
+          drawback_de: "x",
+          created_at: "2026-12-01T10:00:00.000Z",
+          plan_version: "pv-1",
+        },
       ],
       ctx(),
     );
     expect(
-      covered.findings.find((f) => f.code === "hard_run_after_heavy_legs")
+      forged.findings.find((f) => f.code === "hard_run_after_heavy_legs")
         ?.status,
-    ).toBe("overridden_pending");
-    expect(covered.passes).toBe(true);
-    expect(covered.unused_overrides).toEqual([]);
+    ).toBe("open");
+    expect(forged.passes).toBe(false);
+    expect(forged.unused_overrides).toEqual([0]);
   });
 
-  test("an override for another day does not cover (scope is exact)", () => {
-    const other = evaluatePlanWith(
-      SPACING_RULES,
-      p,
-      scaffold,
-      profile,
-      [
-        overrideOf("hard_run_after_heavy_legs", {
-          run_session_id: "r1",
-          weekday: MI,
-        }),
-      ],
-      ctx(),
-    );
-    expect(other.passes).toBe(false);
-    expect(other.unused_overrides).toEqual([0]);
-  });
-
-  test("every overridable finding sets exactly its register scope; texts pass", () => {
+  test("every hard finding names only its place (run and weekday); texts pass", () => {
     const busy = planWith(
       [
         session("s1", MO, "heavy"),
@@ -1108,17 +1094,15 @@ describe("findings through evaluatePlan", () => {
       [],
       ctx(),
     );
-    const overridable = result.findings.filter(
-      (f) => f.class === "overridable",
-    );
-    expect(overridable.length).toBeGreaterThan(3);
-    for (const f of overridable)
-      expect(Object.keys(f.scope).sort(), f.code).toEqual(
-        [
-          ...(PLAN_RULES.find((s) => s.code === f.code)?.overridable_scope ??
-            []),
-        ].sort(),
-      );
+    const hard = result.findings.filter((f) => f.class === "hard");
+    expect(hard.length).toBeGreaterThan(3);
+    for (const f of hard) {
+      expect(f.drawback_de, f.code).toBeNull();
+      for (const key of Object.keys(f.scope))
+        expect(["run_session_id", "weekday", "session_id"], f.code).toContain(
+          key,
+        );
+    }
     expectFindingTextsOk(result.findings);
   });
 
