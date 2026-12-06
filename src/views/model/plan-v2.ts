@@ -161,7 +161,7 @@ const GROUP_DE: Record<string, string> = {
   legs: "Beine",
   legs_front: "Beine vorn",
   legs_back: "Beine hinten",
-  glutes: "Gesäß",
+  glutes: "Po",
   core: "Bauch",
   calves: "Waden",
 };

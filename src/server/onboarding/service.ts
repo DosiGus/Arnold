@@ -129,7 +129,10 @@ import {
   withStartLoads,
 } from "./start-loads.js";
 import { HEALTH_NOTICE_TEXT_VERSION } from "../../shared/health-notice.js";
-import { MIN_AGE_YEARS } from "../../analytics/planner/constants.js";
+import {
+  MIN_AGE_YEARS,
+  SETS_BELOW_MINIMUM_HINT,
+} from "../../analytics/planner/constants.js";
 import type { DraftStartLoads } from "../plan/service.js";
 import type { PlannerProfileResult } from "../plan/planner-profile.js";
 import { BriefInputMissingError, buildBriefV2 } from "./brief-v2.js";
@@ -167,7 +170,10 @@ import {
   evaluatePlan,
 } from "../../analytics/plan-rules/evaluate.js";
 import { cardDaysOf } from "../../analytics/plan-rules/card-week.js";
-import { withPlannedTarget } from "../../analytics/planner/template-volume.js";
+import {
+  focusGroupsOf,
+  withPlannedTarget,
+} from "../../analytics/planner/template-volume.js";
 import { planWhyOf } from "../../analytics/planner/why.js";
 import type { IsoWeekday, VolumeGroup } from "../../analytics/planner/types.js";
 import {
@@ -313,8 +319,9 @@ const plannerFailed = () =>
 
 /** Display names of the check's volume groups that the setup card lacks. */
 const VOLUME_GROUP_LABEL: Partial<Record<VolumeGroup, string>> = {
-  legs_front: "Beinvorderseite",
-  legs_back: "Beinrückseite",
+  // The words of the focus question and of the check's findings.
+  legs_front: "Beine vorn",
+  legs_back: "Beine hinten",
   calves: "Waden",
 };
 
@@ -1115,7 +1122,7 @@ export class OnboardingService {
       )
         slot_ids.set(item.plan_item_id, item.slot_id);
     let input: ReturnType<typeof deriveRuleInput>;
-    let legSpacingKept = true;
+    let findings: ReturnType<typeof evaluatePlan>["findings"] = [];
     try {
       const zone = checkTimezone(dataset);
       const now = this.clock();
@@ -1138,19 +1145,23 @@ export class OnboardingService {
         hints_already_reported: [],
       };
       input = deriveRuleInput(checked, scaffold, scaffold.profile, context);
-      legSpacingKept = !evaluatePlan(
+      findings = evaluatePlan(
         checked,
         scaffold,
         scaffold.profile,
         [],
         context,
-      ).findings.some((f) => LEG_SPACING_CODES.has(f.code));
+      ).findings;
     } catch {
       throw plannerFailed();
     }
 
     const targets = input.week?.weekly_sets_target ?? {};
     const weekly_sets: PlanInsights["weekly_sets"] = [];
+    const labelOf = (group: VolumeGroup) =>
+      VOLUME_GROUP_LABEL[group] ??
+      MUSCLE_GROUP_LABEL[group as keyof typeof MUSCLE_GROUP_LABEL] ??
+      group;
     for (const group of Object.keys(targets) as VolumeGroup[]) {
       const sets = input.weekly_sets[group];
       // Unknown stays unknown: no row rather than 0 sets.
@@ -1160,15 +1171,43 @@ export class OnboardingService {
         entry === undefined
           ? null
           : withPlannedTarget(entry, targets[group] as number);
+      // A group the check calls too low is never "in range" on the card.
+      const low = findings.some(
+        (f) =>
+          (f.code === "volume_below_range" ||
+            f.code === "weekly_sets_below_minimum") &&
+          f.scope.muscle_group === group,
+      );
+      const floor = low
+        ? Math.max(SETS_BELOW_MINIMUM_HINT, entry?.range_min ?? 0)
+        : 0;
+      const min = range === null ? null : Math.max(range.allowed_min, floor);
       weekly_sets.push({
         muscle_group: group,
-        label:
-          VOLUME_GROUP_LABEL[group] ??
-          MUSCLE_GROUP_LABEL[group as keyof typeof MUSCLE_GROUP_LABEL] ??
-          group,
-        sets: Math.round(sets),
-        min: range === null ? null : range.allowed_min,
-        max: range === null ? null : range.allowed_max,
+        label: labelOf(group),
+        sets: low ? Math.floor(sets) : Math.round(sets),
+        min,
+        max: range === null ? null : Math.max(range.allowed_max, min!),
+        note: null,
+      });
+    }
+    // A chosen focus without a weekly target (arms, core) still gets its row,
+    // without a range.
+    const legSplit = "legs_front" in targets || "legs_back" in targets;
+    const focused = scaffold.profile.focus_muscle_groups.flatMap((name) =>
+      name === "arms" || name === "calves"
+        ? [name as VolumeGroup]
+        : (focusGroupsOf(name, legSplit) ?? []),
+    );
+    for (const group of new Set(focused)) {
+      const sets = input.weekly_sets[group];
+      if (group in targets || sets === null) continue;
+      weekly_sets.push({
+        muscle_group: group,
+        label: labelOf(group),
+        sets: Math.round(sets ?? 0),
+        min: null,
+        max: null,
         note: null,
       });
     }
@@ -1257,7 +1296,12 @@ export class OnboardingService {
           strengthOnly && strength.length === summary.strength_days
             ? summary.minutes_per_session
             : null,
-        leg_spacing_kept: legSpacingKept,
+        leg_spacing_kept: !findings.some((f) => LEG_SPACING_CODES.has(f.code)),
+        sets_in_range: weekly_sets.every(
+          (r) =>
+            (r.min === null || r.sets >= r.min) &&
+            (r.max === null || r.sets <= r.max),
+        ),
       },
     );
     return {

@@ -1792,8 +1792,8 @@ function PlanExplanationRow({
                     <p className="m-0 text-sm text-secondary">
                       Ein Satz ist ein Block Wiederholungen, zum Beispiel 8 Mal
                       Bankdrücken. Der grüne Streifen zeigt, wie viele Sätze pro
-                      Woche für dein Ziel passen. Dein Plan zielt genau darauf.
-                      Liegt ein Muskel trotzdem darunter, steht dort der Grund.
+                      Woche für dein Ziel passen. Bei jedem Muskel steht, ob dein
+                      Plan darin, darunter oder darüber liegt.
                     </p>
                     <ul className="m-0 mt-1 flex list-none flex-col gap-3.5 p-0">
                       {x.volume.map((v) => {

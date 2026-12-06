@@ -64,6 +64,8 @@ export interface PlanWeekFacts {
   minutes: number | null;
   /** False once the check finds heavy legs next to a hard or long run. */
   leg_spacing_kept: boolean;
+  /** Whether every muscle group the card judges is inside its range. */
+  sets_in_range: boolean;
 }
 
 /** The facts of a template's own week, before any edit. */
@@ -82,6 +84,7 @@ function templateFacts(
       .map((d) => d.weekday),
     minutes,
     leg_spacing_kept: true,
+    sets_in_range: true,
   };
 }
 
@@ -113,6 +116,7 @@ function growSentence(
   t: WeekTemplate,
   sets: Partial<Record<VolumeGroup, number>> | null,
   focus: readonly string[],
+  inRange: boolean,
 ): string {
   const level: Level | null = t.levels.strength;
   if (t.sessions.length === 0)
@@ -127,7 +131,7 @@ function growSentence(
     lo === null ? "" : lo === hi ? `${lo} Sätzen` : `${lo} bis ${hi} Sätzen`;
   if (level === "beginner")
     return `Als Neuer startest du${span ? ` mit ${span} je Muskelgruppe pro Woche` : " mit wenigen Sätzen"}, Arnold steigert langsam, sobald die Technik sitzt.${focusClause(focus)}`;
-  return `Du startest${span ? ` mit ${span} je Muskelgruppe pro Woche` : ""} mitten in der guten Spanne, Arnold steigert das Gewicht, sobald du das obere Ende der Wiederholungen schaffst.${focusClause(focus)}`;
+  return `Du startest${span ? ` mit ${span} je Muskelgruppe pro Woche` : ""}${span && inRange ? " im passenden Rahmen" : ""}, Arnold steigert das Gewicht, sobald du das obere Ende der Wiederholungen schaffst.${focusClause(focus)}`;
 }
 
 /**
@@ -147,6 +151,6 @@ export function planWhyOf(
     facts
       ? buildSentence(facts, false)
       : buildSentence(templateFacts(template, sessionMinutes), true),
-    growSentence(template, sets, focus),
+    growSentence(template, sets, focus, facts?.sets_in_range ?? true),
   ];
 }

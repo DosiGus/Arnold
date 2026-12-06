@@ -109,6 +109,79 @@ describe("4: the card after a session moved", () => {
   });
 });
 
+describe("7: texts and figures of the card agree", () => {
+  const rowsOf = (state: Awaited<ReturnType<Proposal["state"]>>) =>
+    state.plan_insights!.weekly_sets;
+
+  it("shows no group in range that the check calls too low", async () => {
+    // A beginner on two short days: the legs stay below the usual frame.
+    const c = await proposedPlan({
+      ...STRENGTH,
+      experience: "beginner",
+      days_per_week: 2,
+      training_days: ["mon", "thu"],
+    });
+    const state = await c.state();
+    const low = state.plan_validation!.findings!.filter((f) =>
+      ["volume_below_range", "weekly_sets_below_minimum"].includes(f.code),
+    );
+    expect(low.length).toBeGreaterThan(0);
+    for (const f of low) {
+      const row = rowsOf(state).find(
+        (r) => r.muscle_group === f.scope.muscle_group,
+      )!;
+      expect(row.sets).toBeLessThan(row.min!);
+    }
+    expect(rowsOf(state).map((r) => r.label)).toContain("Beine hinten");
+  });
+
+  it("lists a chosen focus and claims a range only when every group is in it", async () => {
+    const c = await proposedPlan({
+      ...STRENGTH,
+      focus_muscle_groups: ["arms", "core"],
+    });
+    const state = await c.state();
+    expect(rowsOf(state).map((r) => r.label)).toEqual(
+      expect.arrayContaining(["Arme", "Bauch"]),
+    );
+    const inRange = rowsOf(state).every(
+      (r) =>
+        (r.min === null || r.sets >= r.min) &&
+        (r.max === null || r.sets <= r.max),
+    );
+    expect(state.plan_insights!.why_de![1]).not.toContain("mitten in");
+    expect(state.plan_insights!.why_de![1].includes("passenden Rahmen")).toBe(
+      inRange,
+    );
+  });
+
+  it("counts a day with mobility only as a rest day in the text too", async () => {
+    const c = await proposedPlan(STRENGTH);
+    const added = await c.edit([
+      {
+        type: "add_mobility_session",
+        session_name: "Mobility am Samstag",
+        kind: "session",
+        minutes: 15,
+        placement: "own_day",
+        weekdays: [6],
+        exercise_ids: [
+          "mob_hip_circles",
+          "mob_leg_swing_front",
+          "mob_leg_swing_side",
+          "mob_standing_cat_cow",
+          "mob_standing_rotation",
+        ],
+      },
+    ]);
+    expect(added.ok).toBe(true);
+    const state = await c.state();
+    expect(state.plan_insights!.week[5]!.kinds).toEqual(["mobility"]);
+    expect(state.plan_insights!.summary!.rest_weekdays).toEqual([2, 4, 6, 7]);
+    expect(state.plan_insights!.why_de![0]).toContain("mit 4 Ruhetagen");
+  });
+});
+
 describe("19: the day of an own cardio session", () => {
   it("is no rest day, and a refused move onto it says why", async () => {
     // Fat loss next to strength; the cardio unit is added by an edit.
