@@ -471,13 +471,20 @@ function answersHash(profile: OnboardingProfile): string {
     .digest("hex");
 }
 
-/** A built draft whose answers have changed since: rebuild, never confirm. */
+/**
+ * A built draft whose answers have changed since: rebuild, never confirm.
+ * A draft stored before the hash existed counts as outdated as soon as the
+ * answers were saved after it.
+ */
 function planOutdated(session: OnboardingRecord["session"]): boolean {
-  const hash = session.plan_draft_reference?.answers_hash;
+  const draft = session.plan_draft_reference;
+  if (session.status === "COMPLETED" || draft?.origin !== "ai_proposal")
+    return false;
+  if (draft.answers_hash !== undefined)
+    return draft.answers_hash !== answersHash(session.profile);
+  const saved = session.profile.updated_at_utc;
   return (
-    session.status !== "COMPLETED" &&
-    hash !== undefined &&
-    hash !== answersHash(session.profile)
+    saved !== null && Date.parse(saved) > Date.parse(draft.proposed_at_utc)
   );
 }
 
