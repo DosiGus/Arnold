@@ -3,7 +3,7 @@ import { Button } from "@openai/apps-sdk-ui/components/Button";
 import { DotsVertical, Sparkles } from "@openai/apps-sdk-ui/components/Icon";
 import { LoadingDots } from "@openai/apps-sdk-ui/components/Indicator";
 import { Menu } from "@openai/apps-sdk-ui/components/Menu";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { ExerciseAlternativesSchema } from "../../shared/exercise-alternatives-contract.js";
 import { useArnoldTool } from "../arnold-client.js";
 import {
@@ -230,7 +230,6 @@ function SwapList({
 
 function Row({
   row,
-  index,
   count,
   saving,
   panel,
@@ -238,10 +237,14 @@ function Row({
   onLoad,
   onReps,
   onSwap,
-  onMove,
+  onReorder,
+  selected,
+  placing,
+  dragging,
+  onPlace,
+  onDragStart,
 }: {
   row: ProposalRow;
-  index: number;
   count: number;
   saving: boolean;
   panel: OpenPanel;
@@ -249,7 +252,16 @@ function Row({
   onLoad: (kg: number | null) => void;
   onReps: (v: { sets: number; repMin: number; repMax: number }) => void;
   onSwap: (exerciseId: string) => void;
-  onMove: (to: number) => void;
+  /** "Position tauschen": this row is picked up. */
+  onReorder: () => void;
+  /** This row is the picked-up one. */
+  selected: boolean;
+  /** Some row of the session is picked up. */
+  placing: boolean;
+  dragging: boolean;
+  /** Tap on another row: the picked-up row goes to this place. */
+  onPlace: () => void;
+  onDragStart: (e: PointerEvent<HTMLLIElement>) => void;
 }) {
   const mode = panel?.id === row.id ? panel.mode : null;
   const load = row.load;
@@ -262,8 +274,18 @@ function Row({
   return (
     <li
       data-row={row.id}
-      className="relative border-b border-subtle last:border-b-0"
+      data-selected={selected || undefined}
+      onPointerDown={selected ? onDragStart : undefined}
+      className={`relative border-b border-subtle last:border-b-0 ${selected ? `cursor-grab touch-none rounded-xl ring-2 ring-[var(--color-text-primary)] ring-inset select-none ${dragging ? "bg-secondary-soft" : ""}` : ""}`}
     >
+      {placing && !selected && (
+        <button
+          type="button"
+          aria-label={`Hierhin verschieben: ${row.name}`}
+          onClick={onPlace}
+          className="absolute inset-0 z-10 cursor-pointer rounded-xl bg-transparent focus-visible:outline-2"
+        />
+      )}
       <div className="flex items-center gap-1 py-1.5">
         <Menu>
           <Menu.Trigger>
@@ -277,17 +299,8 @@ function Row({
           </Menu.Trigger>
           <Menu.Content align="start" minWidth={240}>
             <Menu.Item onSelect={() => open("swap")}>Übung wechseln</Menu.Item>
-            <Menu.Item
-              disabled={index === 0}
-              onSelect={() => onMove(index - 1)}
-            >
-              Nach oben
-            </Menu.Item>
-            <Menu.Item
-              disabled={index === count - 1}
-              onSelect={() => onMove(index + 1)}
-            >
-              Nach unten
+            <Menu.Item disabled={count < 2} onSelect={onReorder}>
+              Position tauschen
             </Menu.Item>
             {pillText !== null && (
               <Menu.Item onSelect={() => open("load")}>
@@ -377,6 +390,10 @@ export function ProposalExercises({
   // Rows being saved, by id; the order while a move is saved.
   const [saving, setSaving] = useState<Set<string>>(new Set());
   const [order, setOrder] = useState<string[] | null>(null);
+  // The row picked up with "Position tauschen", and the drag over the rows.
+  const [picked, setPicked] = useState<string | null>(null);
+  const [drag, setDrag] = useState<{ id: string; gap: number } | null>(null);
+  const list = useRef<HTMLUListElement>(null);
 
   const byId = new Map(session.rows.map((r) => [r.id, r]));
   const rows =
@@ -410,6 +427,60 @@ export function ProposalExercises({
     ]).finally(() => setOrder(null));
   };
 
+  // The gap (0…n) the pointer is over: before the row whose middle is below.
+  const gapAt = (y: number) => {
+    const items = [
+      ...(list.current?.querySelectorAll(":scope > li[data-row]") ?? []),
+    ];
+    const i = items.findIndex((el) => {
+      const r = el.getBoundingClientRect();
+      return y < r.top + r.height / 2;
+    });
+    return i === -1 ? items.length : i;
+  };
+
+  // The picked-up row follows the finger at once: no press and hold, which
+  // would select text in ChatGPT.
+  const startDrag = (id: string) => (e: PointerEvent<HTMLLIElement>) => {
+    if (e.button !== 0) return;
+    if ((e.target as HTMLElement).closest("button")) return;
+    e.preventDefault();
+    const el = e.currentTarget;
+    el.setPointerCapture(e.pointerId);
+    const from = ids.indexOf(id);
+    const startY = e.clientY;
+    let moved = false;
+    const onMoveEvent = (ev: globalThis.PointerEvent) => {
+      if (!moved && Math.abs(ev.clientY - startY) < 6) return;
+      moved = true;
+      setDrag({ id, gap: gapAt(ev.clientY) });
+    };
+    const end = (ev: globalThis.PointerEvent) => {
+      el.removeEventListener("pointermove", onMoveEvent);
+      el.removeEventListener("pointerup", end);
+      el.removeEventListener("pointercancel", end);
+      setDrag(null);
+      if (ev.type !== "pointerup" || !moved) return;
+      const gap = gapAt(ev.clientY);
+      move(id, movedIds(ids, from, gap > from ? gap - 1 : gap));
+    };
+    el.addEventListener("pointermove", onMoveEvent);
+    el.addEventListener("pointerup", end);
+    el.addEventListener("pointercancel", end);
+  };
+
+  const marker = (gap: number) =>
+    drag &&
+    drag.gap === gap &&
+    gap !== ids.indexOf(drag.id) &&
+    gap !== ids.indexOf(drag.id) + 1 ? (
+      <li
+        aria-hidden
+        data-marker
+        className="pointer-events-none -my-px h-0.5 rounded-full bg-primary-solid"
+      />
+    ) : null;
+
   return (
     <div className="flex flex-col">
       {session.warmup && (
@@ -417,17 +488,48 @@ export function ProposalExercises({
           {session.warmup}
         </p>
       )}
-      <ul aria-label="Übungen" className="m-0 flex list-none flex-col p-0">
-        {rows.map((row, i) => (
+      {picked && (
+        <div className="flex items-center justify-between gap-3 border-b border-subtle py-2">
+          <p className="m-0 text-sm text-secondary">
+            Zieh die Übung an eine neue Stelle oder tipp auf die Stelle.
+          </p>
+          <Button
+            color="secondary"
+            variant="soft"
+            size="sm"
+            pill
+            onClick={() => setPicked(null)}
+          >
+            Fertig
+          </Button>
+        </div>
+      )}
+      <ul
+        ref={list}
+        aria-label="Übungen"
+        className="m-0 flex list-none flex-col p-0"
+      >
+        {rows.flatMap((row, i) => [
+          marker(i),
           <Row
             key={row.id}
             row={row}
-            index={i}
             count={rows.length}
             saving={saving.has(row.id)}
             panel={panel}
             setPanel={setPanel}
-            onMove={(to) => move(row.id, movedIds(ids, i, to))}
+            selected={picked === row.id}
+            placing={picked !== null}
+            dragging={drag?.id === row.id}
+            onDragStart={startDrag(row.id)}
+            onReorder={() => {
+              setPanel(null);
+              setPicked(row.id);
+            }}
+            onPlace={() => {
+              const from = ids.indexOf(picked!);
+              move(picked!, movedIds(ids, from, i));
+            }}
             onLoad={(kg) =>
               void save(row.id, [
                 {
@@ -459,8 +561,9 @@ export function ProposalExercises({
                 },
               ])
             }
-          />
-        ))}
+          />,
+        ])}
+        {marker(rows.length)}
       </ul>
     </div>
   );

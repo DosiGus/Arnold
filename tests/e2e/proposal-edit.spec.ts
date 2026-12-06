@@ -272,18 +272,39 @@ for (const [theme, account] of [
     await expect(row(picked)).toContainText(/≈ [\d,]+ kg/);
     expect((await upper(page)).map((e) => e.exercise_name)).toContain(picked);
 
-    // Order by menu: the bench press one down, then up again.
-    await choose("Bankdrücken", "Nach unten");
+    // Order, first way: pick the bench press up, tap the place of the next row.
+    const order = async () => (await upper(page)).map((e) => e.exercise_name);
+    const start = await order();
+    await choose("Bankdrücken", "Position tauschen");
+    await expect(row("Bankdrücken")).toHaveAttribute("data-selected", "true");
+    await app
+      .getByRole("button", { name: `Hierhin verschieben: ${start[1]}` })
+      .click();
+    await expect.poll(async () => (await order())[1]).toBe("Bankdrücken");
+
+    // Second way: drag the picked-up row, no press and hold, to the end.
+    const names = await order();
+    const held = row("Bankdrücken");
+    const from = (await held.boundingBox())!;
+    const last = rows.locator(":scope > li[data-row]").last();
+    const to = (await last.boundingBox())!;
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(from.x + from.width / 2, to.y + to.height - 4, {
+      steps: 8,
+    });
+    await expect(rows.locator("[data-marker]")).toHaveCount(1);
+    await page.mouse.up();
     await expect
-      .poll(async () => (await upper(page)).map((e) => e.exercise_name)[1])
-      .toBe("Bankdrücken");
-    await choose("Bankdrücken", "Nach oben");
-    await expect
-      .poll(async () => (await upper(page)).map((e) => e.exercise_name)[0])
-      .toBe("Bankdrücken");
+      .poll(order)
+      .toEqual([...names.filter((n) => n !== "Bankdrücken"), "Bankdrücken"]);
+    await app.getByRole("button", { name: "Fertig" }).click();
+    await expect(rows.locator("[data-selected]")).toHaveCount(0);
 
     // Sets and repetitions: one set more.
-    const sets = (await upper(page))[0]!.target_sets!;
+    const bench = async () =>
+      (await upper(page)).find((e) => e.exercise_name === "Bankdrücken")!;
+    const sets = (await bench()).target_sets!;
     await choose("Bankdrücken", "Sätze und Wiederholungen");
     const setWheel = app.getByRole("spinbutton", {
       name: "Sätze für Bankdrücken",
@@ -293,9 +314,7 @@ for (const [theme, account] of [
     await setWheel.focus();
     await setWheel.press("ArrowDown");
     await app.getByRole("button", { name: "Übernehmen" }).click();
-    await expect
-      .poll(async () => (await upper(page))[0]!.target_sets)
-      .toBe(sets + 1);
+    await expect.poll(async () => (await bench()).target_sets).toBe(sets + 1);
     await expect(row("Bankdrücken")).toContainText(`${sets + 1} × `);
 
     // Confirm with the revision after all these edits; while one is saved
