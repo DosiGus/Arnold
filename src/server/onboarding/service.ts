@@ -137,6 +137,8 @@ import { createPlannerProfileSource } from "./planner-source.js";
 import { warmupSets } from "../../analytics/warmup.js";
 import { weightStep } from "../../analytics/progression.js";
 import { similarExercises } from "../../shared/exercise-alternatives.js";
+import { highLoadIds } from "../../analytics/planner/exercise-traits.js";
+import { activeTempAreas } from "../../analytics/planner/protect-temp.js";
 import {
   ExerciseAlternativesInputSchema,
   ExerciseAlternativesSchema,
@@ -1573,6 +1575,9 @@ export class OnboardingService {
         .filter((e) => e.status === "active")
         .map((e) => e.exercise_id),
       ...(training.avoided_exercise_ids ?? []),
+      // Too much load for an area the user protects: the plan could not be
+      // confirmed with it.
+      ...highLoadIds(await this.protectedNow(record.session.profile)),
       // Not possible where the user trains: the setup's own filter.
       ...STARTER_EXERCISES.filter((e) => !possible.has(e.exercise_id)).map(
         (e) => e.exercise_id,
@@ -1582,6 +1587,18 @@ export class OnboardingService {
       plan_item_id: item.plan_item_id,
       alternatives: similarExercises(item.exercise_id, { exclude }),
     });
+  }
+
+  /**
+   * The areas the user protects today, fixed and temporary. A temporary one
+   * counts by the local day of the account's zone; unreadable data throws.
+   */
+  private async protectedNow(profile: OnboardingProfile) {
+    const { protect_areas = [], protect_areas_temp = [] } = profile.person;
+    if (!protect_areas_temp.length) return protect_areas;
+    const zone = checkTimezone(await this.options.read());
+    const today = localDay(this.clock().toISOString(), zone);
+    return [...protect_areas, ...activeTempAreas(protect_areas_temp, today)];
   }
 
   async getOnboardingState(

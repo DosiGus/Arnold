@@ -6,6 +6,7 @@
  * Synthetic fixture data only.
  */
 import { randomUUID } from "node:crypto";
+import { highLoadIds } from "../src/analytics/planner/exercise-traits";
 import { describe, expect, it } from "vitest";
 import { warmupSets } from "../src/analytics/warmup";
 import { newTrackerDataset } from "../src/server/account/catalog";
@@ -49,6 +50,7 @@ async function setup(
     { session_name: "Drücken", exercises: PUSH },
     { session_name: "Beine", exercises: LEGS },
   ],
+  person: Partial<OnboardingProfilePatch["person"]> = {},
 ) {
   const runtime = createFixtureOnboarding({
     dataset: newTrackerDataset(planFixtureDataset("empty").config.tracker_id),
@@ -59,7 +61,7 @@ async function setup(
     request_id: rid(),
     profile: {
       path: "arnold_plan",
-      person: { sex: "male", body_weight_kg: 80, age_years: 30 },
+      person: { sex: "male", body_weight_kg: 80, age_years: 30, ...person },
       training: {
         primary_goal: "muscle_gain",
         experience: "intermediate",
@@ -261,6 +263,25 @@ describe("get_exercise_alternatives (3)", () => {
     const ids = found.alternatives.map((a) => a.exercise_id);
     expect(ids).not.toContain("chest-press-machine");
     expect(ids.length).toBeGreaterThan(0);
+  });
+
+  it("offers nothing that loads a protected area highly (stress test 12)", async () => {
+    const alternatives = async (
+      person: Parameters<typeof setup>[2] = {},
+    ): Promise<string[]> => {
+      const { service, state, item } = await setup({}, undefined, person);
+      const found = await service.exerciseAlternatives({
+        plan_item_id: item(state.plan!, "leg-press").plan_item_id,
+      });
+      return found.alternatives.map((a) => a.exercise_id);
+    };
+    const free = await alternatives();
+    const risky = highLoadIds(["knee"]);
+    expect(free.some((id) => risky.includes(id))).toBe(true);
+
+    const fixed = await alternatives({ protect_areas: ["knee"] });
+    expect(fixed.length).toBeGreaterThan(0);
+    expect(fixed.filter((id) => risky.includes(id))).toEqual([]);
   });
 
   it("refuses a position outside the setup's draft", async () => {
