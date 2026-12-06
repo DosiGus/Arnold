@@ -8,7 +8,6 @@ import { STARTER_EXERCISES } from "../src/shared/exercise-starter-catalog";
 import { CATALOG, withRun } from "./analytics-week-planner-fixtures";
 import { CARD_STRENGTH, stressPlan } from "./helpers/stresstest-plan";
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
 const WD = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 
 describe("stresstest 2: runs on their own days next to fixed strength days", () => {

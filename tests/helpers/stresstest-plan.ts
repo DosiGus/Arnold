@@ -31,7 +31,6 @@ const emptyProfile = () => ({
   updated_at_utc: null,
 });
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
 export type StressResult = {
   saved: any;
   brief?: any;
