@@ -46,6 +46,8 @@ import {
   type OnboardingProfile,
 } from "../../shared/onboarding-contract.js";
 import { buildBrief } from "../../shared/onboarding-profile.js";
+import { RUN_CARD_TEXT } from "../../shared/run-card-text.js";
+import type { RunType } from "../../shared/run-contract.js";
 import { checkTimezone } from "../plan/plan-under-check.js";
 import {
   catalogForPlanner,
@@ -354,6 +356,11 @@ function constraintsOf(
   if (week.runs.length)
     lines.push(
       "Läufe (week_plan.runs) legt Arnold aus der Woche an: nicht als Übung und nicht mit add_run_session. Tempi und Pulszonen legt Arnold fest, nie das Modell.",
+      `Gegenüber dem Nutzer die Läufe so nennen wie die Karte: ${[
+        ...new Set(week.runs.map((r) => r.run_type as RunType)),
+      ]
+        .map((t) => `${t} = ${RUN_CARD_TEXT[t].title}`)
+        .join(", ")}.`,
     );
   const finisher =
     template.status === "ok" &&

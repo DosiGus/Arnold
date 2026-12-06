@@ -4,6 +4,7 @@
  */
 import { describe, expect, it } from "vitest";
 import type { OnboardingBrief } from "../src/shared/onboarding-contract";
+import { runCardName } from "../src/shared/run-card-text";
 import { ArnoldCallError } from "../src/views/arnold-client";
 import {
   cardGoalsOf,
@@ -271,6 +272,25 @@ describe("small things: the warm-up line after a reorder", () => {
     expect(warmupLineOf(warmup, "curl")).toBe(
       "Aufwärmen: 5 Min. locker. Vor Bankdrücken: 8 × 35 kg",
     );
+  });
+});
+
+describe("small things: run names in chat and card", () => {
+  it("gives the chat the card's names, also with a weekday", async () => {
+    expect(runCardName("Fahrtspiel", "fartlek")).toBe("Tempowechsellauf");
+    expect(runCardName("Grundlage (Mittwoch)", "base")).toBe(
+      "Lockerer Dauerlauf (Mittwoch)",
+    );
+    expect(runCardName("Grundlage am See", "base")).toBe("Grundlage am See");
+
+    const c = await proposedPlan(MIXED);
+    const card = (await cardOf(c)).plan.days.filter((d) => d.kind === "run");
+    expect(card.map((d) => d.name)).toEqual(
+      expect.arrayContaining([expect.stringMatching(/^Lockerer Dauerlauf/)]),
+    );
+    await c.service.requestPlanProposal({ request_id: rid() });
+    const brief = (await c.service.getBrief({})) as OnboardingBrief;
+    expect(brief.constraints.join(" ")).toContain("base = Lockerer Dauerlauf");
   });
 });
 
