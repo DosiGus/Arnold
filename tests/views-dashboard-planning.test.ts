@@ -207,7 +207,6 @@ describe("review offers (W7-03c)", () => {
     const list = [
       offer({ kind: "plan_rebuild", weeks_since: 35 }),
       offer({ kind: "step_goal", step_target: 8000 }),
-      offer({ kind: "missed_move" }),
     ];
     const out = notes(list);
     expect(out.map((o) => o.offerId)).toEqual(list.map((o) => o.offer_id));

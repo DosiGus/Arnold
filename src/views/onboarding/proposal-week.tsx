@@ -5,16 +5,12 @@
  */
 import { Alert } from "@openai/apps-sdk-ui/components/Alert";
 import { LoadingDots } from "@openai/apps-sdk-ui/components/Indicator";
-import { SegmentedControl } from "@openai/apps-sdk-ui/components/SegmentedControl";
 import { Select } from "@openai/apps-sdk-ui/components/Select";
 import { useState } from "react";
 import type { OnboardingState } from "../../shared/onboarding-contract.js";
 import type { Plan } from "../demo/model.js";
 import {
   cardioEdit,
-  fixedEdits,
-  flexibleEdits,
-  flexibleSentence,
   hasCardioFinisher,
   moveUnitEdits,
   WEEKDAY_NAMES,
@@ -76,9 +72,9 @@ export function WeekGrid({ days }: { days: StripEntry[][] }) {
                   e.kind === "strength"
                     ? "border-info-outline"
                     : e.kind === "run"
-                      ? "border-discovery-outline"
+                      ? "border-[var(--pink-300)]"
                       : e.kind === "cardio"
-                        ? "border-warning-outline"
+                        ? "border-strong"
                         : "border-success-outline",
                 ].join(" ")}
               >
@@ -327,9 +323,7 @@ export function ProposalWeek({
   /** The proposal's one edit queue, shared with the rest of the card. */
   editor: ReturnType<typeof usePlanEdit>;
 }) {
-  const { edit, pending, error, clearError } = editor;
-  // The error is shared: show it here only after a change made here.
-  const [failed, setFailed] = useState(false);
+  const { pending } = editor;
   const draft = state.plan!;
   const units = weekUnitsOf(draft);
   const fixed =
@@ -342,12 +336,6 @@ export function ProposalWeek({
     state.plan_validation,
   );
   const morning = morningTextOf(plan);
-  const store = (edits: Parameters<typeof edit>[0]) => {
-    if (!edits.length) return;
-    clearError();
-    setFailed(false);
-    void edit(edits).then((ok) => setFailed(!ok));
-  };
   return (
     <section aria-labelledby="proposal-week" className="flex flex-col gap-3">
       <div className="flex flex-col gap-3 rounded-2xl border border-subtle bg-surface p-3">
@@ -366,39 +354,10 @@ export function ProposalWeek({
             )}
           </span>
         </div>
-        <SegmentedControl
-          aria-label="Trainingstage"
-          block
-          // The options sit inside the track: 3xl keeps them at 44 px.
-          size="3xl"
-          disabled={pending}
-          value={fixed ? "fixed" : "flexible"}
-          onChange={(next: string) =>
-            store(
-              next === "fixed" ? fixedEdits(units, week) : flexibleEdits(units),
-            )
-          }
-        >
-          <SegmentedControl.Option value="fixed">
-            Feste Tage
-          </SegmentedControl.Option>
-          <SegmentedControl.Option value="flexible">
-            Flexibel
-          </SegmentedControl.Option>
-        </SegmentedControl>
-        {failed && error && (
-          <Alert
-            color="danger"
-            variant="soft"
-            title="Nicht gespeichert"
-            description={error}
-          />
-        )}
-        {!fixed && (
-          <p className="m-0 text-sm text-secondary">
-            {flexibleSentence(units)}
-          </p>
-        )}
+        <p className="m-0 text-sm text-secondary">
+          Die Reihenfolge bleibt fest. Verpasst du eine Krafteinheit, bleibt sie
+          die nächste in der Reihe.
+        </p>
         <div className="flex flex-col gap-1">
           {(!fixed || morning) && (
             <div className="flex items-baseline justify-between gap-2 text-xs text-secondary">

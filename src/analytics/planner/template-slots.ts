@@ -1651,11 +1651,11 @@ export function guardedCandidates(
     groups.set(b, k + 1);
   });
   const main = session.slots.find((s) => s.role === "main");
-  const ratioWith = (at: number, traits: ExerciseTraits): number | null =>
+  const ratioOf = (picks: ReadonlyMap<number, ExerciseTraits>): number | null =>
     estimateSessionTime({
       items: session.slots.map((slot, i) => ({
         plan_item_id: slot.slot_id,
-        traits: i === at ? traits : reps[i]!.traits,
+        traits: picks.get(i) ?? reps[i]!.traits,
         role: slot.role,
         sets: slot.sets_target,
         reps_min: slot.reps_min,
@@ -1676,7 +1676,10 @@ export function guardedCandidates(
       combine_run_min: session.combine_run_min,
       budget_min: session.budget_min,
     }).budget_ratio;
-  const slots = session.slots.map((slot, i) => {
+  const ratioWith = (at: number, traits: ExerciseTraits): number | null =>
+    ratioOf(new Map([[at, traits]]));
+  const measureOf = (i: number) => reps[i]!.traits.measure;
+  const excludedAll = session.slots.map((slot, i) => {
     const rep = reps[i]!;
     const measure = rep.traits.measure;
     const own =
@@ -1712,11 +1715,47 @@ export function guardedCandidates(
       const r = ratioWith(i, c.traits);
       return r !== null && r > limit + 1e-9;
     }).map((c) => c.exercise.exercise_id);
+    return excluded;
+  });
+  // Every pick alone fits, but the slowest picks together may not (OR-79):
+  // while the slowest allowed pick of every slot overshoots the limit,
+  // the slowest one that is not the representative is left out.
+  if (session.budget_min > 0) {
+    const gone = excludedAll.map((ids) => new Set(ids));
+    for (;;) {
+      const slowest = ranked.map((list, i) => {
+        let best: { c: (typeof list)[number]; r: number } | null = null;
+        for (const c of list) {
+          if (gone[i]!.has(c.exercise.exercise_id)) continue;
+          if (c.traits.measure !== measureOf(i) && c !== reps[i]) continue;
+          const r = ratioWith(i, c.traits) ?? 0;
+          if (best === null || r > best.r) best = { c, r };
+        }
+        return best;
+      });
+      const picks = new Map<number, ExerciseTraits>();
+      slowest.forEach((b, i) => {
+        if (b) picks.set(i, b.c.traits);
+      });
+      const all = ratioOf(picks);
+      if (all === null || all <= limit + 1e-9) break;
+      let worst = -1;
+      slowest.forEach((b, i) => {
+        if (!b || b.c === reps[i]) return;
+        if (worst < 0 || b.r > slowest[worst]!.r) worst = i;
+      });
+      if (worst < 0) break;
+      gone[worst]!.add(slowest[worst]!.c.exercise.exercise_id);
+      excludedAll[worst] = [...gone[worst]!];
+    }
+  }
+  const slots = session.slots.map((slot, i) => {
+    const excluded = excludedAll[i]!;
     return {
       ...slot,
       filter: {
         ...slot.filter,
-        measure: slot.filter.measure ?? measure,
+        measure: slot.filter.measure ?? measureOf(i),
         ...(excluded.length > 0
           ? {
               exclude_ids: [

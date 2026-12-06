@@ -252,7 +252,7 @@ const F9_ROWS: Array<{ days: number; priority: Priority; week: string[] }> = [
   {
     days: 4,
     priority: "running",
-    week: ["Lh", "Kl", "R", "Le+Kr", "R", "Llang", "R"],
+    week: ["Lh", "Le+Kr", "R", "Kh", "R", "Llang", "R"],
   },
   {
     days: 4,
@@ -272,7 +272,7 @@ const F9_ROWS: Array<{ days: number; priority: Priority; week: string[] }> = [
   {
     days: 5,
     priority: "running",
-    week: ["Lh", "Kl", "Le", "R", "Kl", "Llang", "R"],
+    week: ["Lh", "Kl", "Kh", "R", "Le", "Llang", "R"],
   },
   {
     days: 6,
@@ -314,6 +314,28 @@ describe("F9 table and standard patterns (W2-1, P6)", () => {
     },
   );
 
+  test("fewer runs than the table keep the wished days with running priority (06.12.2026)", () => {
+    for (const days of [4, 5, 6]) {
+      const t = plan(
+        withRun(
+          { days_per_week: days, primary_goal: "endurance_running" },
+          { goal: "10k", race_distance_km: 10, runs_per_week: 2 },
+        ),
+      );
+      expect(t.status).toBe("ok");
+      expect(t.priority).toBe("running");
+      expect(t.runs, `${days} days`).toHaveLength(2);
+      expect(trainingDays(t), `${days} days`).toHaveLength(days);
+    }
+  });
+
+  test("running priority keeps one heavy leg day away from every run (06.12.2026)", () => {
+    for (const days of [4, 5]) {
+      const t = plan(CELL_PROFILE.running(days));
+      expect(heavyDays(t), `${days} days`).toHaveLength(1);
+    }
+  });
+
   test("the 50 training cells of the table (shared rows checked for both priorities)", () => {
     let same = 0;
     let cells = 0;
@@ -325,7 +347,6 @@ describe("F9 table and standard patterns (W2-1, P6)", () => {
         if (got[i] === want) same += 1;
       });
     }
-    // Since "no run next to heavy legs" the first day is often light; the cells below are the chosen pattern.
     // 50 cells in 12 rows; 2 running/balanced, 3 and 5 strength/balanced count twice here.
     expect(cells).toBe(60);
     expect(same).toBe(cells);

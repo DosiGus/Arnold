@@ -212,11 +212,6 @@ for (const [theme, account] of [
     await expect(
       app.getByText("Bei 1 Übung fehlt noch ein Gewicht."),
     ).toBeVisible();
-    await expect(
-      app.getByText(
-        "≈ von Arnold geschätzt. Tippe auf ein Gewicht, um es zu ändern.",
-      ),
-    ).toBeVisible();
     // No ids anywhere.
     expect(await app.locator("body").innerText()).not.toMatch(
       /[0-9a-f]{8}-[0-9a-f]{4}-/,

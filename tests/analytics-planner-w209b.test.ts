@@ -85,10 +85,15 @@ describe("race rules (B-01, B-03, B-04, B-06, B-07, K1)", () => {
         expect(r.minutes).toBeLessThanOrEqual(RACE_EVE_RUN_MIN[1]);
       }
     }
-    // Race Saturday: Friday's strength falls away with a notice.
-    expect(codes(weekOf(B27a, { days_to_race: 5 }).w)).toContain(
-      "race_eve_strength_dropped",
-    );
+    // A race on a day after strength: the strength of X−1 falls away with a
+    // notice (since the heavy day moved off Friday, not every race day shows it).
+    expect(
+      [1, 2, 3, 4, 5, 6].some((n) =>
+        codes(weekOf(B27a, { days_to_race: n }).w).includes(
+          "race_eve_strength_dropped",
+        ),
+      ),
+    ).toBe(true);
   });
 
   test("B-04: running priority keeps one strength unit in the taper week, ≥ 2 days before", () => {

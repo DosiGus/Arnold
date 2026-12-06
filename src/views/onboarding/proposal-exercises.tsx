@@ -499,12 +499,3 @@ export function EditError({ editor }: { editor: ProposalEditor }) {
     />
   );
 }
-
-/** Below the sessions. */
-export function LoadLegend() {
-  return (
-    <p className="m-0 text-sm text-secondary">
-      ≈ von Arnold geschätzt. Tippe auf ein Gewicht, um es zu ändern.
-    </p>
-  );
-}

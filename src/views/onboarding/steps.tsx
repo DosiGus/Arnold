@@ -3,6 +3,7 @@ import { localToday } from "./local-today.js";
 import { Badge } from "@openai/apps-sdk-ui/components/Badge";
 import { Checkbox } from "@openai/apps-sdk-ui/components/Checkbox";
 import { Button } from "@openai/apps-sdk-ui/components/Button";
+import { Peek } from "./dashboard.js";
 import {
   ArrowRotateCcw,
   CheckCircleFilled,
@@ -29,7 +30,6 @@ import {
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import {
   EditError,
-  LoadLegend,
   MissingLoads,
   ProposalExercises,
   type OpenPanel,
@@ -1414,19 +1414,14 @@ function VolumeChart({ plan }: { plan: Plan }) {
   const ranges = new Map(
     (plan.weeklySets ?? []).map((r) => [r.muscle, [r.min, r.max] as const]),
   );
-  // In the range: green; below it: red; above it: orange; no range: neutral.
   const stateOf = (muscle: string, n: number) => {
     const [min, max] = ranges.get(muscle) ?? [null, null];
     if (min !== null && n < min) return "low" as const;
     if (max !== null && n > max) return "high" as const;
     return min !== null || max !== null ? ("ok" as const) : ("none" as const);
   };
-  const BAR = {
-    ok: "bg-success-solid",
-    low: "bg-danger-solid",
-    high: "bg-warning-solid",
-    none: "bg-primary-solid",
-  } as const;
+  // One neutral colour: white in dark mode, black in light mode.
+  const BAR = "bg-[var(--color-text-primary)]";
   const STATE_TEXT = {
     ok: "im Bereich",
     low: "unter dem Bereich",
@@ -1452,22 +1447,6 @@ function VolumeChart({ plan }: { plan: Plan }) {
         <span className="text-sm text-secondary">
           Direkte Arbeitssätze pro Muskelgruppe
         </span>
-        {ranges.size > 0 && (
-          <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-secondary">
-            <span className="flex items-center gap-1.5">
-              <span className="size-2 rounded-full bg-success-solid" />
-              im Bereich
-            </span>
-            <span className="flex items-center gap-1.5">
-              <span className="size-2 rounded-full bg-danger-solid" />
-              darunter
-            </span>
-            <span className="flex items-center gap-1.5">
-              <span className="size-2 rounded-full bg-warning-solid" />
-              darüber
-            </span>
-          </span>
-        )}
       </div>
       <div
         className="overflow-hidden transition-[max-height] duration-500 ease-out"
@@ -1498,7 +1477,7 @@ function VolumeChart({ plan }: { plan: Plan }) {
                 aria-label={`${muscle}: ${n} Sätze pro Woche${stateOf(muscle, n) !== "none" ? `, ${STATE_TEXT[stateOf(muscle, n)]}` : ""}`}
               >
                 <span
-                  className={`block h-full rounded-full transition-all duration-700 ${BAR[stateOf(muscle, n)]}`}
+                  className={`block h-full rounded-full transition-all duration-700 ${BAR}`}
                   style={{ width: `${Math.min(100, (n / scale) * 100)}%` }}
                 />
               </span>
@@ -1619,12 +1598,15 @@ function PlanExplanationRow({
   profile,
   onAsk,
   findings = [],
+  inCard = false,
 }: {
   plan: Plan;
   profile?: Profile;
   onAsk?: (sentence: string) => void;
   /** The check's remarks, already merged; shown inside the report. */
   findings?: FindingRow[];
+  /** Quiet full-width row inside the header card instead of a pill. */
+  inCard?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLElement>(null);
@@ -1647,21 +1629,38 @@ function PlanExplanationRow({
     ...(x?.volume ?? []).map((v) => Math.max(v.max, sets.get(v.muscle) ?? 0)),
   );
   return (
-    <section ref={root} className="flex flex-col gap-3">
-      <Button
-        color="secondary"
-        variant="outline"
-        size="sm"
-        pill
-        className="self-start"
-        aria-expanded={open}
-        onClick={() => setOpen((o) => !o)}
-      >
-        Erklärung zum Plan
-        <ChevronDown
-          className={`size-4 transition-transform duration-300 ${open ? "rotate-180" : ""}`}
-        />
-      </Button>
+    <section
+      ref={root}
+      className={`flex flex-col ${inCard ? "gap-0" : "gap-3"}`}
+    >
+      {inCard ? (
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen((o) => !o)}
+          className="flex w-full cursor-pointer items-center justify-between border-0 bg-transparent p-0 text-left text-md"
+        >
+          Erklärung zum Plan
+          <ChevronDown
+            className={`size-4 text-secondary transition-transform duration-300 ${open ? "rotate-180" : ""}`}
+          />
+        </button>
+      ) : (
+        <Button
+          color="secondary"
+          variant="outline"
+          size="sm"
+          pill
+          className="self-start"
+          aria-expanded={open}
+          onClick={() => setOpen((o) => !o)}
+        >
+          Erklärung zum Plan
+          <ChevronDown
+            className={`size-4 transition-transform duration-300 ${open ? "rotate-180" : ""}`}
+          />
+        </Button>
+      )}
       <AnimateLayout
         hideOverflow
         initial={{ opacity: 0 }}
@@ -1671,7 +1670,11 @@ function PlanExplanationRow({
         {open && (
           <div
             key="body"
-            className="flex flex-col gap-3 rounded-2xl border border-subtle bg-surface p-4"
+            className={
+              inCard
+                ? "flex flex-col gap-3 pt-1"
+                : "flex flex-col gap-3 rounded-2xl border border-subtle bg-surface p-4"
+            }
           >
             {why && (
               <p className="m-0 text-sm" data-testid="plan-why">
@@ -1865,15 +1868,20 @@ function PlanExplanationRow({
   );
 }
 
-/** The goals Arnold suggests; the kept ones are created on finishing. */
+/**
+ * The goals Arnold suggests, in the dashboard's goals card (same `Peek`); the
+ * kept ones are created on finishing.
+ */
 function GoalsProposal({
   goals,
   chosen,
   onToggle,
+  onAsk,
 }: {
   goals: CardGoal[];
   chosen: (key: string) => boolean;
   onToggle: (key: string) => void;
+  onAsk?: (sentence: string) => void;
 }) {
   if (!goals.length) return null;
   return (
@@ -1885,24 +1893,39 @@ function GoalsProposal({
           wenn du den Plan bestätigst. Abwählen mit einem Tipp.
         </p>
       </div>
-      <div className="flex flex-col rounded-2xl border border-subtle bg-surface px-4">
-        {goals.map((g) => (
+      <Peek
+        title=""
+        showAll
+        summary=""
+        empty="Noch keine Ziele."
+        rows={goals.map((g) => (
           <div
             key={g.key}
-            className="flex items-center justify-between gap-3 border-b border-subtle py-3 last:border-b-0"
+            className="grid grid-cols-[minmax(0,1fr)_4.75rem_1rem_4.75rem] items-center gap-x-1 text-sm tabular-nums"
           >
             <Checkbox
               checked={chosen(g.key)}
               onCheckedChange={() => onToggle(g.key)}
               label={g.label}
             />
-            <span className="shrink-0 text-sm tabular-nums">
-              <span className="text-secondary">{g.from} → </span>
-              <span className="font-medium">{g.to}</span>
-            </span>
+            <span className="text-right text-secondary">{g.from}</span>
+            <span className="text-center text-secondary">→</span>
+            <span className="font-medium">{g.to}</span>
           </div>
         ))}
-      </div>
+        footer={
+          onAsk && (
+            <Button
+              color="secondary"
+              variant="soft"
+              block
+              onClick={() => onAsk("Ich möchte ein weiteres Ziel hinzufügen.")}
+            >
+              Ziel hinzufügen
+            </Button>
+          )
+        }
+      />
     </div>
   );
 }
@@ -1939,97 +1962,85 @@ export function weekTimelineOf(plan: Plan): PlanDay[][] | null {
 }
 
 const DOT = {
-  strength: "bg-info-solid",
-  run: "bg-discovery-solid",
-  mobility: "bg-success-solid",
-  morning: "bg-secondary-soft border border-strong",
+  strength: "border-2 border-info-outline bg-surface",
+  run: "border-2 border-[var(--pink-300)] bg-surface",
+  mobility: "border-2 border-success-outline bg-surface",
+  morning: "border-2 border-[var(--color-text-primary)] bg-surface",
 } as const;
 
 /** The card's outline in the color of its kind, as in the week strip. */
 const CARD_BORDER: Partial<Record<PlanDay["kind"], string>> = {
   strength: "border-info-outline",
-  run: "border-discovery-outline",
+  run: "border-[var(--pink-300)]",
   mobility: "border-success-outline",
+  morning: "border-[var(--color-text-primary)]",
 };
-
-const KIND_LEGEND: [keyof typeof DOT, string][] = [
-  ["strength", "Kraft"],
-  ["run", "Laufen"],
-  ["mobility", "Mobility"],
-];
 
 /** Weekdays on the left, the sessions in week order on a rail (Kevin, 06.12.). */
 function WeekTimeline({
   rows,
-  morningDays,
-  morningFocus,
+  routines,
   card,
 }: {
   rows: PlanDay[][];
-  morningDays: number[];
-  morningFocus: string;
-  card: (d: PlanDay, morning: string | null) => React.ReactNode;
+  /** Routines that belong to the week, not to a day: label ("Täglich") and card. */
+  routines: { label: string; day: PlanDay }[];
+  card: (d: PlanDay) => React.ReactNode;
 }) {
-  const kinds = new Set(rows.flat().map((d) => d.kind));
+  const rail = (dot: string, top = "top-4", size = "size-3") => (
+    <span className="relative w-4 shrink-0">
+      <span className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-secondary-soft" />
+      <span
+        className={`absolute left-1/2 ${top} ${size} -translate-x-1/2 rounded-full ${dot}`}
+        aria-hidden="true"
+      />
+    </span>
+  );
   return (
-    <div className="flex flex-col gap-2">
-      <ol aria-label="Wochenplan" className="m-0 flex list-none flex-col p-0">
-        {rows.map((entries, i) => {
-          const day = i + 1;
-          const morning = morningDays.includes(day)
-            ? `+ Morgenroutine${morningFocus ? `, ${morningFocus}` : ""}`
-            : null;
-          return (
-            <li key={day} className="flex gap-2">
-              <span
-                className={`w-7 shrink-0 pt-4 text-right text-sm ${entries.length ? "font-medium" : "text-secondary"}`}
-              >
-                {WEEKDAY_SHORT[i]}
-              </span>
-              <div className="flex min-w-0 flex-1 flex-col">
-                {entries.length === 0 ? (
-                  <div className="flex gap-3">
-                    <span className="relative w-4 shrink-0">
-                      <span className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-secondary-soft" />
-                      <span className="absolute left-1/2 top-[1.15rem] size-2 -translate-x-1/2 rounded-full border border-strong bg-surface" />
-                    </span>
-                    <span className="py-3 text-sm text-secondary">
-                      Ruhetag{morning ? ` ${morning}` : ""}
-                    </span>
+    <ol aria-label="Wochenplan" className="m-0 flex list-none flex-col p-0">
+      {rows.map((entries, i) => {
+        const day = i + 1;
+        return (
+          <li key={day} className="flex gap-2">
+            <span
+              className={`w-12 shrink-0 pt-4 text-right text-sm ${entries.length ? "font-medium" : "text-secondary"}`}
+            >
+              {WEEKDAY_SHORT[i]}
+            </span>
+            <div className="flex min-w-0 flex-1 flex-col">
+              {entries.length === 0 ? (
+                <div className="flex gap-3">
+                  {rail(
+                    "border border-strong bg-surface",
+                    "top-[1.15rem]",
+                    "size-2",
+                  )}
+                  <span className="py-3 text-sm text-secondary">Ruhetag</span>
+                </div>
+              ) : (
+                entries.map((d) => (
+                  <div key={d.id} className="flex gap-3">
+                    {rail(DOT[d.kind])}
+                    <div className="min-w-0 flex-1 pb-2.5">{card(d)}</div>
                   </div>
-                ) : (
-                  entries.map((d, n) => (
-                    <div key={d.id} className="flex gap-3">
-                      <span className="relative w-4 shrink-0">
-                        <span className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-secondary-soft" />
-                        <span
-                          className={`absolute left-1/2 top-4 size-3 -translate-x-1/2 rounded-full ${DOT[d.kind]}`}
-                          aria-hidden="true"
-                        />
-                      </span>
-                      <div className="min-w-0 flex-1 pb-2.5">
-                        {card(d, n === 0 ? morning : null)}
-                      </div>
-                    </div>
-                  ))
-                )}
-              </div>
-            </li>
-          );
-        })}
-      </ol>
-      <ul
-        aria-label="Legende"
-        className="m-0 flex list-none gap-4 p-0 pl-9 text-xs text-secondary"
-      >
-        {KIND_LEGEND.filter(([k]) => kinds.has(k)).map(([k, label]) => (
-          <li key={k} className="flex items-center gap-1.5">
-            <span className={`size-2.5 rounded-full ${DOT[k]}`} />
-            {label}
+                ))
+              )}
+            </div>
           </li>
-        ))}
-      </ul>
-    </div>
+        );
+      })}
+      {routines.map(({ label, day }) => (
+        <li key={day.id} className="flex gap-2">
+          <span className="w-12 shrink-0 pt-4 text-right text-sm font-medium">
+            {label}
+          </span>
+          <div className="flex min-w-0 flex-1 gap-3">
+            {rail(DOT.morning)}
+            <div className="min-w-0 flex-1 pb-2.5">{card(day)}</div>
+          </div>
+        </li>
+      ))}
+    </ol>
   );
 }
 
@@ -2259,11 +2270,16 @@ export function PlanOverview({
       {timeline ? (
         <WeekTimeline
           rows={timeline}
-          morningDays={plan.morningDays ?? []}
-          morningFocus={
-            plan.days.find((d) => d.kind === "morning")?.focus ?? ""
-          }
-          card={(d, morning) => dayCard(d, null, morning)}
+          routines={plan.days
+            .filter((d) => d.kind === "morning")
+            .map((d) => ({
+              label:
+                !plan.morningDays || plan.morningDays.length === 7
+                  ? "Täglich"
+                  : plan.morningDays.map((n) => WEEKDAY_SHORT[n - 1]).join(" "),
+              day: d,
+            }))}
+          card={(d) => dayCard(d, null, null)}
         />
       ) : (
         <div className="flex flex-col gap-2.5">
@@ -2284,17 +2300,6 @@ export function PlanOverview({
           })}
         </div>
       )}
-      {timeline && plan.days.some((d) => d.kind === "morning") && (
-        <div className="flex flex-col gap-2.5">
-          <h3 className="heading-xs m-0">{KIND_LABEL.morning}</h3>
-          {plan.days
-            .filter((d) => d.kind === "morning")
-            .map((d) => (
-              <Fragment key={d.id}>{dayCard(d, 1, null)}</Fragment>
-            ))}
-        </div>
-      )}
-      {editing && editing.sessions.size > 0 && <LoadLegend />}
     </div>
   );
 }
@@ -2341,46 +2346,24 @@ export function PlanStep({
   );
   return (
     <div className="flex flex-col gap-5">
-      <div className="flex flex-col gap-3">
+      <div className="flex flex-col gap-3 rounded-2xl border border-subtle bg-surface p-4">
         <div className="flex flex-col gap-1">
           <h2 className="heading-lg m-0">Dein Planvorschlag</h2>
+          <p className="m-0 text-sm text-secondary">
+            Passe Übungen, Trainingstage und Reihenfolge an oder lass den Plan
+            neu erstellen. Gespeichert wird erst, wenn du bestätigst.
+          </p>
+        </div>
+        <div className="border-t border-subtle pt-3 empty:hidden">
           <PlanExplanationRow
             plan={plan}
             profile={view.profile}
             onAsk={onAsk}
             findings={planExtras?.findings}
+            inCard
           />
-          <p className="m-0 text-secondary">
-            Prüfe ihn in Ruhe. Gespeichert wird erst, wenn du bestätigst.
-          </p>
-        </div>
-        <div className="flex items-start gap-3 rounded-xl bg-secondary-soft px-3 py-2.5">
-          <Mic className="mt-0.5 size-4 shrink-0" />
-          <p className="m-0 text-sm">
-            <span className="font-medium">Etwas ändern?</span>{" "}
-            <span className="text-secondary">
-              Sag es einfach per Sprache in ChatGPT, zum Beispiel{" "}
-              {strength
-                ? "„Tausche Kniebeuge gegen Beinpresse“"
-                : "„Leg die Einheit auf Dienstag“"}
-              . Arnold übernimmt es. Tippen geht auch.
-            </span>
-          </p>
         </div>
       </div>
-
-      {/* Without strength the proposal starts empty; ChatGPT fills it. */}
-      <GoalsProposal
-        goals={view.goals}
-        chosen={chosen}
-        onToggle={(key) =>
-          update({
-            goalOptOut: chosen(key)
-              ? [...optOut, key]
-              : optOut.filter((k) => k !== key),
-          })
-        }
-      />
 
       {plan.days.length ? (
         <PlanOverview
@@ -2413,6 +2396,20 @@ export function PlanStep({
           description="Die Einheiten erscheinen hier, sobald ChatGPT sie eingetragen hat."
         />
       )}
+
+      {/* Without strength the proposal starts empty; ChatGPT fills it. */}
+      <GoalsProposal
+        onAsk={onAsk}
+        goals={view.goals}
+        chosen={chosen}
+        onToggle={(key) =>
+          update({
+            goalOptOut: chosen(key)
+              ? [...optOut, key]
+              : optOut.filter((k) => k !== key),
+          })
+        }
+      />
 
       <div className="flex flex-col gap-2">
         <Button

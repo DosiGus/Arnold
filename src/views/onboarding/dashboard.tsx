@@ -102,13 +102,15 @@ function Fold({
  * Card whose list shows the first row in full, fades the second out and
  * opens with a chevron. Heights are measured, so rows of any size work.
  */
-function Peek({
+export function Peek({
   title,
   summary,
   rows,
   empty,
   footer,
+  showAll = false,
 }: {
+  /** Empty: no header row (the caller writes its own above the card). */
   title: string;
   summary: string;
   rows: React.ReactNode[];
@@ -116,6 +118,8 @@ function Peek({
   empty: string;
   /** The way to the full screen: always shown. */
   footer: React.ReactNode;
+  /** Every row always visible: no fade, no fold button. */
+  showAll?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const list = useRef<HTMLUListElement>(null);
@@ -142,20 +146,23 @@ function Peek({
     ro.observe(ul);
     return () => ro.disconnect();
   }, [rows.length]);
-  const peeking = closedH !== null && !open;
+  const peeking = !showAll && closedH !== null && !open;
   const mask = peeking
     ? `linear-gradient(to bottom, black ${(fadeFrom / (closedH ?? 1)) * 100}%, rgba(0, 0, 0, 0.22) 100%)`
     : undefined;
   return (
     <section className="flex flex-col gap-3 rounded-2xl border border-subtle bg-surface p-4">
-      <div className="flex items-baseline justify-between gap-3">
-        <h3 className="heading-xs m-0">{title}</h3>
-        <span className="text-sm text-secondary">{summary}</span>
-      </div>
+      {title && (
+        <div className="flex items-baseline justify-between gap-3">
+          <h3 className="heading-xs m-0">{title}</h3>
+          <span className="text-sm text-secondary">{summary}</span>
+        </div>
+      )}
       <div
         className="overflow-hidden transition-[max-height] duration-500 ease-out"
         style={{
-          maxHeight: closedH === null ? undefined : open ? fullH : closedH,
+          maxHeight:
+            showAll || closedH === null ? undefined : open ? fullH : closedH,
           maskImage: mask,
           WebkitMaskImage: mask,
         }}
@@ -172,7 +179,7 @@ function Peek({
       {rows.length === 0 && (
         <p className="m-0 text-sm text-secondary">{empty}</p>
       )}
-      {closedH !== null && (
+      {!showAll && closedH !== null && (
         <Button
           color="secondary"
           variant="ghost"
