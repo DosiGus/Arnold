@@ -1491,7 +1491,7 @@ function VolumeChart({ plan }: { plan: Plan }) {
                   return (
                     <span
                       aria-hidden="true"
-                      className="absolute -top-[3px] h-3.5 rounded border border-[var(--color-text-primary)] opacity-50"
+                      className="absolute -top-[3px] h-3.5 rounded border-2 border-[var(--color-text-primary)]"
                       style={{
                         left: `${Math.min(100, (min / scale) * 100)}%`,
                         width: `${Math.max(2, ((Math.min(max, scale) - min) / scale) * 100)}%`,
