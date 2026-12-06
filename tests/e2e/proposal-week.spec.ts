@@ -261,7 +261,12 @@ for (const theme of ["light", "dark"] as const) {
       await expect(
         app.getByRole("heading", { name: "Cardio", exact: true }),
       ).toBeVisible();
-      await expect(app.getByText("Rad · locker · 30 Min.")).toBeVisible();
+      // In the week list and in the cardio box.
+      await expect(
+        app
+          .getByRole("list", { name: "Wochenplan" })
+          .getByText("Rad · locker · 30 Min."),
+      ).toBeVisible();
       // The stored exception, in the user's words, with its drawback.
       await expect(
         app.getByText(
