@@ -157,6 +157,7 @@ import {
   loadModel,
   rebindSessions,
   settleRunAnchors,
+  followWeekdayNames,
   unitWeekdays,
   type DraftModel,
   type EditContext,
@@ -1772,6 +1773,7 @@ export class TrainingPlanService {
       settleRunAnchors(model, ctx);
       rebindSessions(model, ctx);
       assertWeekdays(model, ctx, weekdaysBefore);
+      followWeekdayNames(model, ctx, weekdaysBefore);
       basedOn = null;
     }
 

@@ -4,9 +4,109 @@
  */
 import { describe, expect, it } from "vitest";
 import { ArnoldCallError } from "../src/views/arnold-client";
+import {
+  cardPlanFrom,
+  doubleStrengthDaysOf,
+  firstUnitNameOf,
+  headCountsOf,
+} from "../src/views/model/onboarding";
 import { confirmBlockersOf } from "../src/views/model/plan-v2";
 import { setupErrorText } from "../src/views/onboarding/use-setup";
-import { MIXED, proposedPlan, rid } from "./helpers/v2-proposal";
+import { MIXED, proposedPlan, rid, STRENGTH } from "./helpers/v2-proposal";
+
+type Proposal = Awaited<ReturnType<typeof proposedPlan>>;
+const cardOf = async (c: Proposal) => {
+  const s = await c.state();
+  return {
+    state: s,
+    plan: cardPlanFrom(s.plan, s.plan_insights, s.load_estimates)!,
+  };
+};
+const move = (c: Proposal, session_id: string, preferred_weekday: number) =>
+  c.edit([{ type: "set_session_weekday", session_id, preferred_weekday }]);
+
+describe("4: the card after a session moved", () => {
+  it("moves the weekday in the name and keeps names unique", async () => {
+    // Two sessions of one template carry their weekday in the name.
+    const c = await proposedPlan({
+      ...STRENGTH,
+      days_per_week: 4,
+      training_days: ["mon", "tue", "thu", "fri"],
+    });
+    const before = (await c.state()).plan!.sessions;
+    const named = before.find((s) => s.session_name.endsWith(" Montag"))!;
+    expect((await move(c, named.session_id, 6)).ok).toBe(true);
+    const after = (await c.state()).plan!.sessions;
+    expect(
+      after.find((s) => s.session_id === named.session_id)!.session_name,
+    ).toBe(named.session_name.replace(/Montag$/, "Samstag"));
+    const names = after.map((s) => s.session_name);
+    expect(new Set(names).size).toBe(names.length);
+  });
+
+  it("counts two sessions on one day twice, warns, and shows both", async () => {
+    const c = await proposedPlan(STRENGTH);
+    const [first, second] = (await c.state()).plan!.sessions;
+    expect(
+      (await move(c, second!.session_id, first!.preferred_weekday!)).ok,
+    ).toBe(true);
+    const { state, plan } = await cardOf(c);
+    expect(headCountsOf(plan)).toEqual({
+      strength: 3,
+      runs: 0,
+      unitsDiffer: true,
+    });
+    expect(state.plan_insights!.week[0]!.kinds).toEqual([
+      "strength",
+      "strength",
+    ]);
+    expect(doubleStrengthDaysOf(plan)).toEqual([1]);
+    expect(plan.why![0]).toMatch(/^3 Krafteinheiten pro Woche/);
+  });
+
+  it("names the earliest unit as the first and follows the plan's days", async () => {
+    const c = await proposedPlan(STRENGTH);
+    const before = await cardOf(c);
+    const [first, second] = before.state.plan!.sessions;
+    // The first row of the list moves to the end of the week.
+    expect((await move(c, first!.session_id, 6)).ok).toBe(true);
+    const { state, plan } = await cardOf(c);
+    expect(plan.summary!.firstWeekday).toBe(second!.preferred_weekday);
+    expect(firstUnitNameOf(plan)).toBe(second!.session_name);
+    // Minutes sit where the sessions are now.
+    expect(plan.summary!.minutesPerSession).not.toBeNull();
+    expect(state.plan_insights!.week[0]!.minutes).toBeNull();
+    expect(state.plan_insights!.week[5]!.minutes).toBe(
+      before.state.plan_insights!.week[0]!.minutes,
+    );
+    expect(plan.why![0]).toContain(
+      `à ca. ${plan.summary!.minutesPerSession} Minuten`,
+    );
+    // The sentence names the heavy leg days the card has, no others.
+    const heavy = state.plan_insights!.week.filter(
+      (d) => d.leg_load === "heavy",
+    );
+    expect(plan.why![0].includes("Montag")).toBe(
+      heavy.some((d) => d.weekday === 1),
+    );
+  });
+
+  it("drops the removed exercises from the minutes", async () => {
+    const c = await proposedPlan(STRENGTH);
+    const before = (await c.state()).plan_insights!.week[0]!.minutes!;
+    const session = (await c.state()).plan!.sessions[0]!;
+    const removed = await c.edit(
+      session.exercises.slice(2).map((e) => ({
+        type: "remove_plan_exercise" as const,
+        plan_item_id: e.plan_item_id,
+      })),
+    );
+    expect(removed.ok).toBe(true);
+    expect((await c.state()).plan_insights!.week[0]!.minutes!).toBeLessThan(
+      before,
+    );
+  });
+});
 
 describe("9: a move that makes the plan unconfirmable", () => {
   it("says why beside the button, without a tool name anywhere", async () => {

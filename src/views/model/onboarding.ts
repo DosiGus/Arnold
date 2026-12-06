@@ -1312,6 +1312,50 @@ export function cardPlanFrom(
   };
 }
 
+/**
+ * The head's counts: units, so two sessions on one day stay two. `unitsDiffer`
+ * says the days no longer tell the same number.
+ */
+export function headCountsOf(plan: Plan): {
+  strength: number;
+  runs: number;
+  unitsDiffer: boolean;
+} | null {
+  if (!plan.summary) return null;
+  const strength = plan.days.filter((d) => d.kind === "strength").length;
+  const runs = plan.days.filter((d) => d.kind === "run").length;
+  return {
+    strength,
+    runs,
+    unitsDiffer:
+      strength !== plan.summary.strengthDays || runs !== plan.summary.runDays,
+  };
+}
+
+/** The name of the week's first unit: the earliest day, not the first row. */
+export function firstUnitNameOf(plan: Plan): string | null {
+  const sum = plan.summary;
+  if (!sum?.firstWeekday || !sum.firstKind) return null;
+  if (sum.firstKind !== "strength") return "Lauf";
+  const strength = plan.days.filter((d) => d.kind === "strength");
+  return (
+    (strength.find((d) => d.weekday === sum.firstWeekday) ?? strength[0])
+      ?.name ?? null
+  );
+}
+
+/** Weekdays (1–7) that carry two or more strength sessions. */
+export function doubleStrengthDaysOf(plan: Plan): number[] {
+  const count = new Map<number, number>();
+  for (const d of plan.days)
+    if (d.kind === "strength" && d.weekday)
+      count.set(d.weekday, (count.get(d.weekday) ?? 0) + 1);
+  return [...count]
+    .filter(([, n]) => n > 1)
+    .map(([day]) => day)
+    .sort((a, b) => a - b);
+}
+
 /* ---------------------------------------------------------------- view */
 
 /** Where the card is, from the server's status. */

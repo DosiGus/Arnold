@@ -109,6 +109,7 @@ const PLANNED_FILES = [
     "rules-volume",
     "rules-time",
     "rules-run",
+    "card-week",
   ].map((name) => `plan-rules/${name}.ts`),
 ];
 

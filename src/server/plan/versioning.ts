@@ -1057,6 +1057,72 @@ export function unitWeekdays(model: DraftModel): Map<string, number | null> {
   return out;
 }
 
+const DAY_NAMES = [
+  "Montag",
+  "Dienstag",
+  "Mittwoch",
+  "Donnerstag",
+  "Freitag",
+  "Samstag",
+  "Sonntag",
+] as const;
+
+/**
+ * The planner tells units of one name apart by their weekday ("Oberkörper
+ * Montag", "Lockerer Lauf (Samstag)"). A unit that moved takes its new day's
+ * name with it, so no name states a day the unit is not on. Where that name
+ * is taken (two of a kind on one day) it reads "…, zweite am <Tag>". A name
+ * without the old day stays as it is. Route v2.
+ */
+export function followWeekdayNames(
+  model: DraftModel,
+  ctx: EditContext,
+  before: Map<string, number | null>,
+): void {
+  if (ctx.route !== "v2") return;
+  const nameOf = (id: string) =>
+    model.sessionOrder.includes(id)
+      ? model.sessionNames.get(id)
+      : (model.runSessions.get(id)?.current.session_name ??
+        model.cardioSessions.get(id)?.current.session_name);
+  for (const [id, now] of unitWeekdays(model)) {
+    const old = before.get(id);
+    const name = nameOf(id);
+    if (!old || old === now || name === undefined) continue;
+    const day = DAY_NAMES[old - 1]!;
+    const match = new RegExp(
+      `^(.+?)(?: \\(${day}\\)|, zweite am ${day}| ${day})$`,
+    ).exec(name);
+    if (!match) continue;
+    const base = match[1]!;
+    const bracketed = name.endsWith(`(${day})`);
+    const next = now
+      ? [
+          bracketed
+            ? `${base} (${DAY_NAMES[now - 1]})`
+            : `${base} ${DAY_NAMES[now - 1]}`,
+          `${base}, zweite am ${DAY_NAMES[now - 1]}`,
+        ]
+      : [base];
+    const free = next.find((candidate) => !nameTaken(model, candidate, id));
+    if (free === undefined) continue;
+    if (model.sessionOrder.includes(id)) {
+      model.sessionNames.set(id, free);
+      continue;
+    }
+    const run = model.runSessions.get(id);
+    if (run) {
+      run.current = ArnoldPlanRunSessionSchema.parse({
+        ...run.current,
+        session_name: free,
+      });
+      continue;
+    }
+    const cardio = model.cardioSessions.get(id)!;
+    cardio.current = { ...cardio.current, session_name: free };
+  }
+}
+
 const NO_WEEKDAY =
   "Im Plan nach dem Wochengerüst braucht jede Kraft-, Lauf- und Cardio-Einheit einen Wochentag (preferred_weekday 1–7). Es wurde nichts geändert.";
 

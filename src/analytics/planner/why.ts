@@ -46,24 +46,66 @@ function focusClause(focus: readonly string[]): string {
 const count = (n: number, one: string, many: string) =>
   `${n} ${n === 1 ? one : many}`;
 
-function buildSentence(t: WeekTemplate, minutes: number | null): string {
+/**
+ * The week of the stored plan as the card shows it. With these the first
+ * sentence follows the plan after an edit; without them it states the
+ * template's week.
+ */
+export interface PlanWeekFacts {
+  /** Strength sessions and the days they take (two on a day: fewer days). */
+  strength_sessions: number;
+  strength_days: number;
+  runs: number;
+  /** Weekdays without strength, run or cardio. */
+  rest_days: number;
+  /** Weekdays (1–7) the card marks with heavy legs. */
+  heavy_leg_days: readonly number[];
+  /** Mean planned minutes of a strength session; null = say none. */
+  minutes: number | null;
+  /** False once the check finds heavy legs next to a hard or long run. */
+  leg_spacing_kept: boolean;
+}
+
+/** The facts of a template's own week, before any edit. */
+function templateFacts(
+  t: WeekTemplate,
+  minutes: number | null,
+): PlanWeekFacts {
   const strength = t.sessions.filter((s) => !s.supplementary).length;
-  const runs = t.runs.filter((r) => !r.is_race).length;
-  const heavy = t.days
-    .filter((d) => d.leg_load === "heavy")
-    .map((d) => WEEKDAY_DE[d.weekday - 1]!);
-  const perSession = minutes === null ? "" : ` à ${minutes} Minuten`;
+  return {
+    strength_sessions: strength,
+    strength_days: strength,
+    runs: t.runs.filter((r) => !r.is_race).length,
+    rest_days: 7 - t.days.filter((d) => d.kind !== "rest").length,
+    heavy_leg_days: t.days
+      .filter((d) => d.leg_load === "heavy")
+      .map((d) => d.weekday),
+    minutes,
+    leg_spacing_kept: true,
+  };
+}
+
+function buildSentence(f: PlanWeekFacts, planned: boolean): string {
+  const strength = f.strength_sessions;
+  const runs = f.runs;
+  const heavy = f.heavy_leg_days.map((d) => WEEKDAY_DE[d - 1]!);
+  const units =
+    f.strength_days === strength
+      ? count(strength, "Krafttag", "Krafttage")
+      : count(strength, "Krafteinheit", "Krafteinheiten");
+  const perSession =
+    f.minutes === null
+      ? ""
+      : ` à ${planned ? "" : "ca. "}${f.minutes} Minuten`;
   if (strength > 0 && runs > 0) {
     const legs =
       heavy.length > 0
-        ? `schwere Beine am ${joinDe(heavy)}, nie am Tag vor, nach oder mit einem harten oder langen Lauf`
+        ? `schwere Beine am ${joinDe(heavy)}${f.leg_spacing_kept ? ", nie am Tag vor, nach oder mit einem harten oder langen Lauf" : ""}`
         : "ohne schweren Beintag, damit die Läufe frisch bleiben";
-    return `${count(strength, "Krafttag", "Krafttage")}${perSession} und ${count(runs, "Lauf", "Läufe")} pro Woche: ${legs}.`;
+    return `${units}${perSession} und ${count(runs, "Lauf", "Läufe")} pro Woche: ${legs}.`;
   }
-  if (strength > 0) {
-    const rest = 7 - t.days.filter((d) => d.kind !== "rest").length;
-    return `${count(strength, "Krafttag", "Krafttage")}${perSession} pro Woche mit ${count(rest, "Ruhetag", "Ruhetagen")}${heavy.length > 0 ? `, schwere Beine am ${joinDe(heavy)}` : ""}.`;
-  }
+  if (strength > 0)
+    return `${units}${perSession} pro Woche mit ${count(f.rest_days, "Ruhetag", "Ruhetagen")}${heavy.length > 0 ? `, schwere Beine am ${joinDe(heavy)}` : ""}.`;
   return `${count(runs, "Lauf", "Läufe")} pro Woche, harte und lockere Läufe mit Abstand zueinander.`;
 }
 
@@ -98,10 +140,13 @@ export function planWhyOf(
   sessionMinutes: number | null,
   sets: Partial<Record<VolumeGroup, number>> | null = null,
   focus: readonly string[] = [],
+  facts: PlanWeekFacts | null = null,
 ): [string, string] | null {
   if (template.status !== "ok") return null;
   return [
-    buildSentence(template, sessionMinutes),
+    facts
+      ? buildSentence(facts, false)
+      : buildSentence(templateFacts(template, sessionMinutes), true),
     growSentence(template, sets, focus),
   ];
 }

@@ -162,7 +162,11 @@ import {
   planSummaryOf,
   buildPlanInsights,
 } from "../../analytics/plan-insights.js";
-import { deriveRuleInput } from "../../analytics/plan-rules/evaluate.js";
+import {
+  deriveRuleInput,
+  evaluatePlan,
+} from "../../analytics/plan-rules/evaluate.js";
+import { cardDaysOf } from "../../analytics/plan-rules/card-week.js";
 import { withPlannedTarget } from "../../analytics/planner/template-volume.js";
 import { planWhyOf } from "../../analytics/planner/why.js";
 import type { IsoWeekday, VolumeGroup } from "../../analytics/planner/types.js";
@@ -178,7 +182,6 @@ import {
   planUnderCheck,
 } from "../plan/plan-under-check.js";
 import { catalogForPlanner, plannerStateFor } from "../plan/planner-profile.js";
-import { COMBINE_TRANSITION_MIN } from "../../analytics/planner/constants.js";
 import {
   buildStoredScaffold,
   canonical,
@@ -314,6 +317,16 @@ const VOLUME_GROUP_LABEL: Partial<Record<VolumeGroup, string>> = {
   legs_back: "Beinrückseite",
   calves: "Waden",
 };
+
+/** Findings that say heavy legs and a hard or long run came too close. */
+const LEG_SPACING_CODES = new Set<string>([
+  "hard_run_after_heavy_legs",
+  "run_inside_heavy_leg_session",
+  "hard_run_same_day_heavy_legs",
+  "long_run_next_to_heavy_legs",
+  "hard_run_before_heavy_legs",
+  "long_run_before_heavy_legs",
+]);
 
 /** Errors of the plan service that keep their code in the setup. */
 const PLAN_ERRORS_KEPT = new Set<OnboardingErrorCode>([
@@ -1102,6 +1115,7 @@ export class OnboardingService {
       )
         slot_ids.set(item.plan_item_id, item.slot_id);
     let input: ReturnType<typeof deriveRuleInput>;
+    let legSpacingKept = true;
     try {
       const zone = checkTimezone(dataset);
       const now = this.clock();
@@ -1117,16 +1131,20 @@ export class OnboardingService {
         ),
       });
       const draft = row.status === "draft";
-      input = deriveRuleInput(
-        planUnderCheck(plan, { slot_ids }, dataset.exercises),
+      const checked = planUnderCheck(plan, { slot_ids }, dataset.exercises);
+      const context = {
+        week_state: draft ? draftWeekState(state, scaffold.profile) : state,
+        version_state: draft ? ("draft" as const) : ("active" as const),
+        hints_already_reported: [],
+      };
+      input = deriveRuleInput(checked, scaffold, scaffold.profile, context);
+      legSpacingKept = !evaluatePlan(
+        checked,
         scaffold,
         scaffold.profile,
-        {
-          week_state: draft ? draftWeekState(state, scaffold.profile) : state,
-          version_state: draft ? "draft" : "active",
-          hints_already_reported: [],
-        },
-      );
+        [],
+        context,
+      ).findings.some((f) => LEG_SPACING_CODES.has(f.code));
     } catch {
       throw plannerFailed();
     }
@@ -1171,22 +1189,22 @@ export class OnboardingService {
       (r) => r.status === "active",
     );
     const week: PlanInsights["week"] = [];
+    // Minutes follow the plan as it is now, not the days of the scaffold.
+    const days = cardDaysOf(input);
+    const strength = plan.sessions.filter((s) =>
+      s.exercises.some((e) => e.status === "active"),
+    );
+    const runs = (plan.run_sessions ?? []).filter((r) => r.status === "active");
     for (let day = 1 as IsoWeekday; day <= 7; day = (day + 1) as IsoWeekday) {
-      const kinds: Array<"strength" | "run" | "mobility"> = [];
-      if (
-        plan.sessions.some(
-          (s) =>
-            s.preferred_weekday === day &&
-            s.exercises.some((e) => e.status === "active"),
-        )
-      )
-        kinds.push("strength");
-      if (
-        (plan.run_sessions ?? []).some(
-          (r) => r.status === "active" && r.preferred_weekday === day,
-        )
-      )
-        kinds.push("run");
+      // One entry per unit, so two on a day stay two.
+      const kinds: Array<"strength" | "run" | "mobility"> = [
+        ...strength
+          .filter((s) => s.preferred_weekday === day)
+          .map(() => "strength" as const),
+        ...runs
+          .filter((r) => r.preferred_weekday === day)
+          .map(() => "run" as const),
+      ];
       if (
         routines.some(
           (r) =>
@@ -1198,49 +1216,15 @@ export class OnboardingService {
         )
       )
         kinds.push("mobility");
-      const planned = input.week?.days.find((d) => d.weekday === day);
       // OR-108: mobility after strength, the cardio finisher and the combined
       // run are voluntary extras; they are shown apart and do not add to the
       // minutes of the day.
-      const session = planned?.strength
-        ? scaffold.template.sessions.find(
-            (s) => s.session_key === planned.strength!.session_key,
-          )
-        : undefined;
-      const combine =
-        planned?.strength?.combine_run_min !== undefined
-          ? planned.strength.combine_run_min
-          : (session?.combine_run_min ?? null);
-      const combined =
-        combine === null || combine <= 0 ? 0 : combine + COMBINE_TRANSITION_MIN;
-      const optional =
-        (session?.cardio_finisher_min ?? 0) +
-        (session?.mobility_after_min ?? 0) +
-        combined;
-      const units = planned
-        ? [
-            ...(planned.strength
-              ? [
-                  planned.strength.planned_min === null
-                    ? null
-                    : Math.max(0, planned.strength.planned_min - optional),
-                ]
-              : []),
-            // The combined run is part of the extras, not of the day's runs.
-            ...planned.runs
-              .filter((r) => !(combined > 0 && r.minutes === combine))
-              .map((r) => r.minutes),
-            ...planned.cardio.map((c) => c.minutes),
-          ]
-        : [];
+      const { minutes, optional } = days[day - 1]!;
       week.push({
         weekday: day,
         kinds,
         leg_load: input.leg_load_by_weekday[day]?.level ?? "none",
-        minutes:
-          units.length === 0 || units.some((m) => m === null)
-            ? null
-            : (units as number[]).reduce((a, b) => a + b, 0),
+        minutes,
         ...(optional > 0 ? { optional_minutes: optional } : {}),
       });
     }
@@ -1249,12 +1233,33 @@ export class OnboardingService {
       if (routine.kind === "morning")
         for (const day of routine.weekdays) morning.add(day as IsoWeekday);
 
+    const summary = planSummaryOf(week);
+    const cardioDays = new Set<number | null>(
+      input.plan.cardio.map((c) => c.weekday),
+    );
+    const strengthOnly = runs.length === 0 && input.plan.cardio.length === 0;
     // Kevin 05.12.2026: the plan in two sentences, from Arnold's figures.
     const why = planWhyOf(
       scaffold.template,
       scaffold.profile.session_minutes,
       Object.fromEntries(weekly_sets.map((r) => [r.muscle_group, r.sets])),
       scaffold.profile.focus_muscle_groups,
+      {
+        strength_sessions: strength.length,
+        strength_days: summary.strength_days,
+        runs: runs.filter((r) => !r.is_race).length,
+        rest_days: summary.rest_weekdays.filter((d) => !cardioDays.has(d))
+          .length,
+        heavy_leg_days: week
+          .filter((d) => d.leg_load === "heavy")
+          .map((d) => d.weekday),
+        // Only where it is the same figure as "Pro Einheit" on the card.
+        minutes:
+          strengthOnly && strength.length === summary.strength_days
+            ? summary.minutes_per_session
+            : null,
+        leg_spacing_kept: legSpacingKept,
+      },
     );
     return {
       version: PLAN_INSIGHTS_VERSION,
@@ -1262,7 +1267,7 @@ export class OnboardingService {
       uncounted_exercise_ids: uncounted,
       week,
       morning_weekdays: [...morning].sort((a, b) => a - b),
-      summary: planSummaryOf(week),
+      summary,
       ...(why ? { why_de: why } : {}),
     };
   }

@@ -92,6 +92,9 @@ import {
   FOCUS_REGION_LABEL,
   WEEKDAY_NAMES,
   WEEKDAY_SHORT,
+  doubleStrengthDaysOf,
+  firstUnitNameOf,
+  headCountsOf,
 } from "../model/onboarding.js";
 import { WEEKDAYS, type Weekday } from "../../shared/weekdays.js";
 import {
@@ -2288,19 +2291,20 @@ export function PlanOverview({
   const goalText = profile?.goals?.length
     ? profile.goals.map((g) => GOAL_LABEL[g]).join(", ")
     : null;
-  const daysText = sum
-    ? sum.runDays > 0 && sum.strengthDays > 0
-      ? `${sum.strengthDays} + ${sum.runDays} pro Woche`
-      : `${sum.strengthDays + sum.runDays} pro Woche`
-    : null;
+  // Units, so two sessions on one day stay two.
+  const counts = headCountsOf(plan);
+  const both = !!counts && counts.runs > 0 && counts.strength > 0;
   const tiles = [
     goalText && { label: "Dein Ziel", value: goalText, wide: true },
-    daysText && {
-      label:
-        sum!.runDays > 0 && sum!.strengthDays > 0
-          ? "Kraft + Läufe"
+    counts && {
+      label: both
+        ? "Kraft + Läufe"
+        : counts.unitsDiffer
+          ? "Einheiten"
           : "Trainingstage",
-      value: daysText,
+      value: both
+        ? `${counts.strength} + ${counts.runs} pro Woche`
+        : `${counts.strength + counts.runs} pro Woche`,
     },
     sum?.minutesPerSession != null && {
       label: "Pro Einheit",
@@ -2320,15 +2324,11 @@ export function PlanOverview({
   ];
   const facts: [string, string][] = [];
   if (sum?.firstWeekday && sum.firstKind) {
-    const firstName =
-      sum.firstKind === "strength"
-        ? plan.days.find((d) => d.kind === "strength")?.name
-        : "Lauf";
     facts.push([
       "Erste Einheit",
       [
         DAY[sum.firstWeekday - 1],
-        firstName,
+        firstUnitNameOf(plan),
         sum.firstMinutes ? `ca. ${sum.firstMinutes} Min.` : null,
       ]
         .filter(Boolean)
@@ -2403,6 +2403,16 @@ export function PlanOverview({
           <MissingLoads count={missing} editor={editing.editor} />
         </>
       )}
+
+      {doubleStrengthDaysOf(plan).map((day) => (
+        <Alert
+          key={day}
+          color="warning"
+          variant="soft"
+          title={`${DAY[day - 1]}: zwei Krafteinheiten`}
+          description="Beide liegen am selben Tag. Besser bekommt jede ihren eigenen Tag."
+        />
+      ))}
 
       {timeline ? (
         <WeekTimeline
