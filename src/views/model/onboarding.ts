@@ -1842,32 +1842,6 @@ export function moveUnitEdits(units: WeekUnit[], id: string, day: number) {
   ];
 }
 
-/** "Flexibel": no session keeps a fixed day. */
-export const flexibleEdits = (units: WeekUnit[]) =>
-  units.map((u) => weekdayEdit(u.id, null));
-
-/**
- * "Feste Tage": every session takes its day from Arnold's example week, in
- * the order of the sessions. A session the week has no place for takes the
- * first day without one of its kind.
- */
-export function fixedEdits(units: WeekUnit[], week: NonNullable<Plan["week"]>) {
-  const open = (kind: WeekUnit["kind"]) =>
-    week.flatMap((kinds, i) =>
-      kinds.filter((k) => k === kind).map(() => i + 1),
-    );
-  const days = { strength: open("strength"), run: open("run") };
-  const used = { strength: new Set<number>(), run: new Set<number>() };
-  return units.map((u) => {
-    const day =
-      days[u.kind].shift() ??
-      [1, 2, 3, 4, 5, 6, 7].find((d) => !used[u.kind].has(d)) ??
-      1;
-    used[u.kind].add(day);
-    return weekdayEdit(u.id, day);
-  });
-}
-
 const SHORT_PREFIX: [RegExp, string][] = [
   [/^Ganzkörper/, "GK"],
   [/^Oberkörper/, "OK"],
@@ -1906,19 +1880,6 @@ export function weekStripOf(week: NonNullable<Plan["week"]>): WeekEntry[][] {
       };
     });
   });
-}
-
-/** What "Flexibel" means for this plan, in one calm line. */
-export function flexibleSentence(units: WeekUnit[]): string {
-  const strength = units.filter((u) => u.kind === "strength").length;
-  const runs = units.length - strength;
-  const parts = [
-    strength
-      ? `${strength} ${strength === 1 ? "Krafteinheit" : "Krafteinheiten"}`
-      : null,
-    runs ? `${runs} ${runs === 1 ? "Lauf" : "Läufe"}` : null,
-  ].filter(Boolean);
-  return `${parts.join(" und ")} pro Woche, an Tagen deiner Wahl. Arnold schlägt dir jeweils die nächste Einheit vor.`;
 }
 
 /** Minutes the cardio box switches on. */
