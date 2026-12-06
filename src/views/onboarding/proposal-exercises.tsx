@@ -2,7 +2,6 @@ import { Alert } from "@openai/apps-sdk-ui/components/Alert";
 import { Button } from "@openai/apps-sdk-ui/components/Button";
 import { DotsVertical, Sparkles } from "@openai/apps-sdk-ui/components/Icon";
 import { LoadingDots } from "@openai/apps-sdk-ui/components/Indicator";
-import { Menu } from "@openai/apps-sdk-ui/components/Menu";
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { ExerciseAlternativesSchema } from "../../shared/exercise-alternatives-contract.js";
 import { useArnoldTool } from "../arnold-client.js";
@@ -28,7 +27,7 @@ export type ProposalEditor = {
 /** The one open panel of the card: weight, sets and reps, or a swap list. */
 export type OpenPanel = {
   id: string;
-  mode: "load" | "reps" | "swap";
+  mode: "menu" | "load" | "reps" | "swap";
 } | null;
 
 const sessionIdOf = (s: ProposalSession) => s.sessionId;
@@ -269,7 +268,7 @@ function Row({
     load.kind === "bodyweight"
       ? null
       : `${load.text}${load.suffix ? ` ${load.suffix}` : ""}`;
-  const open = (m: "load" | "reps" | "swap") =>
+  const open = (m: "menu" | "load" | "reps" | "swap") =>
     setPanel(mode === m ? null : { id: row.id, mode: m });
   return (
     <li
@@ -287,33 +286,15 @@ function Row({
         />
       )}
       <div className="flex items-center gap-1 py-1.5">
-        <Menu>
-          <Menu.Trigger>
-            <button
-              type="button"
-              aria-label={`Aktionen für ${row.name}`}
-              className="-ml-2 flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full text-secondary transition-colors hover:bg-secondary-soft focus-visible:outline-2 motion-reduce:transition-none"
-            >
-              <DotsVertical className="size-4" />
-            </button>
-          </Menu.Trigger>
-          <Menu.Content align="start" minWidth={240}>
-            <Menu.Item onSelect={() => open("swap")}>Übung wechseln</Menu.Item>
-            <Menu.Item disabled={count < 2} onSelect={onReorder}>
-              Position tauschen
-            </Menu.Item>
-            {pillText !== null && (
-              <Menu.Item onSelect={() => open("load")}>
-                Gewicht ändern
-              </Menu.Item>
-            )}
-            {!row.hold && (
-              <Menu.Item onSelect={() => open("reps")}>
-                Sätze und Wiederholungen
-              </Menu.Item>
-            )}
-          </Menu.Content>
-        </Menu>
+        <button
+          type="button"
+          aria-expanded={mode === "menu"}
+          aria-label={`Aktionen für ${row.name}`}
+          onClick={() => open("menu")}
+          className="-ml-2 flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full text-secondary transition-colors hover:bg-secondary-soft focus-visible:outline-2 motion-reduce:transition-none"
+        >
+          <DotsVertical className="size-4" />
+        </button>
         <span className="flex min-w-0 flex-1 flex-col">
           <span lang="de" className="break-words hyphens-auto">
             {row.name}
@@ -334,6 +315,45 @@ function Row({
           )}
         </span>
       </div>
+      {mode === "menu" && (
+        <ul
+          aria-label={`Aktionen für ${row.name}`}
+          className="m-0 mb-2 flex list-none flex-col rounded-xl bg-secondary-soft p-1"
+        >
+          {[
+            { label: "Übung wechseln", run: () => open("swap"), show: true },
+            {
+              label: "Position tauschen",
+              run: onReorder,
+              show: true,
+              off: count < 2,
+            },
+            {
+              label: "Gewicht ändern",
+              run: () => open("load"),
+              show: pillText !== null,
+            },
+            {
+              label: "Sätze und Wiederholungen",
+              run: () => open("reps"),
+              show: !row.hold,
+            },
+          ]
+            .filter((a) => a.show)
+            .map((a) => (
+              <li key={a.label}>
+                <button
+                  type="button"
+                  disabled={a.off}
+                  onClick={a.run}
+                  className="flex min-h-11 w-full cursor-pointer items-center rounded-lg px-3 text-left text-sm transition-colors hover:bg-surface focus-visible:outline-2 disabled:cursor-default disabled:opacity-40 motion-reduce:transition-none"
+                >
+                  {a.label}
+                </button>
+              </li>
+            ))}
+        </ul>
+      )}
       {mode === "load" && (
         <LoadEditor
           row={row}

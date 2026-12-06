@@ -12,7 +12,7 @@ import { open } from "./host";
  * button and by dragging, then "Plan bestätigen". 375 px, light and dark, Axe.
  * Own card servers (8890 Chromium, 8894 WebKit); the new accounts are +1 and +3.
  */
-test.use({ viewport: { width: 375, height: 812 } });
+test.use({ viewport: { width: 375, height: 812 }, hasTouch: true });
 
 const SHOTS = resolve("test-results/proposal-edit");
 mkdirSync(SHOTS, { recursive: true });
@@ -194,9 +194,13 @@ for (const [theme, account] of [
     const row = (name: string) =>
       rows.locator(":scope > li[data-row]").filter({ hasText: name });
     // The weights are plain text; everything else sits in the row's menu.
+    // By touch, as on the phone: the trigger, then the action in the row's list.
     const choose = async (name: string, item: string) => {
-      await rows.getByRole("button", { name: `Aktionen für ${name}` }).click();
-      await app.getByRole("menuitem", { name: item }).click();
+      await rows.getByRole("button", { name: `Aktionen für ${name}` }).tap();
+      await app
+        .getByRole("list", { name: `Aktionen für ${name}` })
+        .getByRole("button", { name: item, exact: true })
+        .tap();
     };
     await expect(row("Bankdrücken")).toContainText(/≈ [\d,]+ kg/);
     await expect(row("Schulterdrücken")).toContainText(/≈ [\d,]+ kg je Hantel/);
@@ -217,6 +221,33 @@ for (const [theme, account] of [
     );
     await rows.scrollIntoViewIfNeeded();
     await audit(page, app, `rest-${theme}`);
+
+    // Every action does what its name says, and nothing else.
+    await choose("Bankdrücken", "Übung wechseln");
+    await expect(app.getByText("Ähnliche Übungen")).toBeVisible();
+    await expect(app.getByRole("spinbutton")).toHaveCount(0);
+    await expect(rows.locator("[data-selected]")).toHaveCount(0);
+    await choose("Bankdrücken", "Gewicht ändern");
+    await expect(
+      app.getByRole("spinbutton", { name: "Gewicht für Bankdrücken" }),
+    ).toBeVisible();
+    await expect(app.getByText("Ähnliche Übungen")).toHaveCount(0);
+    await expect(rows.locator("[data-selected]")).toHaveCount(0);
+    await choose("Bankdrücken", "Sätze und Wiederholungen");
+    await expect(
+      app.getByRole("spinbutton", { name: "Sätze für Bankdrücken" }),
+    ).toBeVisible();
+    await expect(
+      app.getByRole("spinbutton", { name: "Gewicht für Bankdrücken" }),
+    ).toHaveCount(0);
+    await app.getByRole("button", { name: "Abbrechen" }).tap();
+    await choose("Bankdrücken", "Position tauschen");
+    await expect(row("Bankdrücken")).toHaveAttribute("data-selected", "true");
+    await expect(app.getByRole("spinbutton")).toHaveCount(0);
+    await expect(app.getByText("Ähnliche Übungen")).toHaveCount(0);
+    await app.getByRole("button", { name: "Fertig" }).tap();
+    await expect(rows.locator("[data-selected]")).toHaveCount(0);
+    expect((await upper(page))[0]!.exercise_name).toBe("Bankdrücken");
 
     // Weight: the wheel two steps up, then taken over.
     const before = (await upper(page))[0]!.target_load_kg!;
