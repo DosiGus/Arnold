@@ -1452,22 +1452,6 @@ function VolumeChart({ plan }: { plan: Plan }) {
         <span className="text-sm text-secondary">
           Direkte Arbeitssätze pro Muskelgruppe
         </span>
-        {ranges.size > 0 && (
-          <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-secondary">
-            <span className="flex items-center gap-1.5">
-              <span className="size-2 rounded-full bg-success-solid" />
-              im Bereich
-            </span>
-            <span className="flex items-center gap-1.5">
-              <span className="size-2 rounded-full bg-danger-solid" />
-              darunter
-            </span>
-            <span className="flex items-center gap-1.5">
-              <span className="size-2 rounded-full bg-warning-solid" />
-              darüber
-            </span>
-          </span>
-        )}
       </div>
       <div
         className="overflow-hidden transition-[max-height] duration-500 ease-out"
