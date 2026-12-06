@@ -865,6 +865,13 @@ export class OnboardingService {
         status: "completed",
         blocked_reason: null,
       };
+    // An outdated draft can only be rebuilt: never ask to confirm it again.
+    if (planOutdated(record.session))
+      return {
+        ...base,
+        status: confirmation ? "superseded" : "not_ready",
+        blocked_reason: PLAN_OUTDATED,
+      };
     if (!confirmation)
       return {
         ...base,
