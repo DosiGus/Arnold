@@ -254,6 +254,12 @@ export type Plan = {
   week?: ("strength" | "run" | "mobility")[][];
   /** Weekdays (1 = Monday) of the morning routine. */
   morningDays?: number[];
+  /** Strength and run days and minutes per session (planner v2). */
+  summary?: {
+    strengthDays: number;
+    runDays: number;
+    minutesPerSession: number | null;
+  };
 };
 
 /** The watch step: not decided, entering the code, skipped or paired. */

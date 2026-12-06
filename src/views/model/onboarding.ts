@@ -1222,6 +1222,15 @@ export function cardPlanFrom(
           })),
           week: insights.week.map((d) => d.kinds),
           morningDays: insights.morning_weekdays,
+          ...(insights.summary
+            ? {
+                summary: {
+                  strengthDays: insights.summary.strength_days,
+                  runDays: insights.summary.run_days,
+                  minutesPerSession: insights.summary.minutes_per_session,
+                },
+              }
+            : {}),
         }
       : {}),
     ...(x

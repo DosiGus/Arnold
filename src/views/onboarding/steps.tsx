@@ -2125,9 +2125,6 @@ export function PlanOverview({
   const missing = editing ? missingLoadsOf(editing.sessions) : 0;
   const goalOf = (exerciseId?: string) =>
     exerciseId ? goals?.get(exerciseId) : undefined;
-  const exercises = plan.days.reduce((n, d) => n + d.exercises.length, 0);
-  // Split and exercise count describe strength sessions.
-  const strength = plan.days.some((d) => d.kind === "strength");
   const dayCard = (d: PlanDay, n: number | null, morning: string | null) => {
     const open = openId === d.id;
     const editable = editing?.sessions.get(d.id);
@@ -2261,29 +2258,53 @@ export function PlanOverview({
     );
   };
   const timeline = weekTimelineOf(plan);
-  // Without a named split ("Dein Aufbau" is only a placeholder) no tile.
-  const showSplit = strength && plan.split !== "Dein Aufbau";
-  const totalSets = setsOf(plan).reduce((sum, [, n]) => sum + n, 0);
-  const fourth = strength && !showSplit && totalSets > 0;
+  // Head tiles: goal, days of strength and runs, minutes of one session.
+  // Mobility and morning routine never count.
+  const sum = plan.summary;
+  const goalText = profile?.goals?.length
+    ? profile.goals.map((g) => GOAL_LABEL[g]).join(", ")
+    : null;
+  const daysText = sum
+    ? sum.runDays > 0 && sum.strengthDays > 0
+      ? `${sum.strengthDays} + ${sum.runDays} pro Woche`
+      : `${sum.strengthDays + sum.runDays} pro Woche`
+    : null;
+  const tiles = [
+    goalText && { label: "Dein Ziel", value: goalText, wide: true },
+    daysText && {
+      label:
+        sum!.runDays > 0 && sum!.strengthDays > 0
+          ? "Kraft + Läufe"
+          : "Trainingstage",
+      value: daysText,
+    },
+    sum?.minutesPerSession != null && {
+      label: "Pro Einheit",
+      value: `ca. ${sum.minutesPerSession} Min.`,
+    },
+  ].filter(Boolean) as { label: string; value: string; wide?: boolean }[];
 
   return (
     <div className="flex flex-col gap-5">
-      <div
-        className={`grid gap-2 ${showSplit ? "grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1fr)]" : fourth ? "grid-cols-3" : strength ? "grid-cols-2" : "grid-cols-1"}`}
-      >
-        {showSplit && (
-          <Tile
-            label="Aufteilung"
-            value={plan.split.replace(" / ", " /\u200b ")}
-          />
-        )}
-        <Tile
-          label="Einheiten pro Woche"
-          value={String(plan.days.filter((d) => d.kind !== "morning").length)}
-        />
-        {strength && <Tile label="Übungen gesamt" value={String(exercises)} />}
-        {fourth && <Tile label="Sätze pro Woche" value={String(totalSets)} />}
-      </div>
+      {tiles.length > 0 && (
+        <div className="flex flex-col gap-2">
+          <div
+            className="grid gap-2"
+            style={{
+              gridTemplateColumns: tiles
+                .map((t) => (t.wide ? "minmax(0,1.5fr)" : "minmax(0,1fr)"))
+                .join(" "),
+            }}
+          >
+            {tiles.map((t) => (
+              <Tile key={t.label} label={t.label} value={t.value} />
+            ))}
+          </div>
+          {plan.why?.[0] && (
+            <p className="m-0 text-sm text-secondary">{plan.why[0]}</p>
+          )}
+        </div>
+      )}
 
       <VolumeChart plan={plan} />
       {week ??

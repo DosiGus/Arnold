@@ -87,8 +87,42 @@ export interface PlanInsights {
     readonly kinds: WeekKind[];
   }[];
   readonly morning_weekdays: readonly number[];
+  /** Planner v2: days and minutes for the card's head. */
+  readonly summary?: PlanSummary;
   /** Planner v2: the plan in two sentences (`planner/why.ts`). */
   readonly why_de?: string[];
+}
+
+/** The plan's size in days and minutes, without mobility and morning routine. */
+export interface PlanSummary {
+  readonly strength_days: number;
+  readonly run_days: number;
+  /** Mean planned minutes of a strength or run day; null when unknown. */
+  readonly minutes_per_session: number | null;
+}
+
+/** Counts strength and run days of the week; mobility never counts. */
+export function planSummaryOf(
+  week: readonly {
+    readonly kinds: readonly WeekKind[];
+    readonly minutes?: number | null;
+  }[],
+): PlanSummary {
+  const trained = week.filter(
+    (d) => d.kinds.includes("strength") || d.kinds.includes("run"),
+  );
+  const known = trained
+    .map((d) => d.minutes)
+    .filter((m): m is number => typeof m === "number" && m > 0);
+  return {
+    strength_days: week.filter((d) => d.kinds.includes("strength")).length,
+    run_days: week.filter((d) => d.kinds.includes("run")).length,
+    // Unknown minutes on any day: unknown, not a mean of the rest.
+    minutes_per_session:
+      known.length > 0 && known.length === trained.length
+        ? Math.round(known.reduce((a, b) => a + b, 0) / known.length)
+        : null,
+  };
 }
 
 /** Strength days for n sessions, spread so that rest days fall between. */

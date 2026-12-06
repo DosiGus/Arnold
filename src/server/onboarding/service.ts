@@ -151,6 +151,7 @@ import {
 } from "../../analytics/plan-quality.js";
 import {
   PLAN_INSIGHTS_VERSION,
+  planSummaryOf,
   buildPlanInsights,
 } from "../../analytics/plan-insights.js";
 import { deriveRuleInput } from "../../analytics/plan-rules/evaluate.js";
@@ -1209,6 +1210,7 @@ export class OnboardingService {
       uncounted_exercise_ids: uncounted,
       week,
       morning_weekdays: [...morning].sort((a, b) => a - b),
+      summary: planSummaryOf(week),
       ...(why ? { why_de: why } : {}),
     };
   }
