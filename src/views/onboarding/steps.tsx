@@ -1884,38 +1884,46 @@ function GoalsProposal({
   onAsk?: (sentence: string) => void;
 }) {
   if (!goals.length) return null;
-  const kept = goals.filter((g) => chosen(g.key)).length;
   return (
-    <Peek
-      title="Deine Ziele"
-      sub="Aus deiner aktuellen Leistung, ehrgeizig gesetzt. Arnold legt sie an, wenn du den Plan bestätigst. Abwählen mit einem Tipp."
-      summary={`${kept} ${kept === 1 ? "Ziel" : "Ziele"}`}
-      empty="Noch keine Ziele."
-      rows={goals.map((g) => (
-        <div key={g.key} className="flex items-center justify-between gap-3">
-          <Checkbox
-            checked={chosen(g.key)}
-            onCheckedChange={() => onToggle(g.key)}
-            label={g.label}
-          />
-          <span className="shrink-0 text-sm tabular-nums text-secondary">
-            {g.from} → <span className="font-medium text-default">{g.to}</span>
-          </span>
-        </div>
-      ))}
-      footer={
-        onAsk && (
-          <Button
-            color="secondary"
-            variant="soft"
-            block
-            onClick={() => onAsk("Ich möchte ein weiteres Ziel hinzufügen.")}
-          >
-            Ziel hinzufügen
-          </Button>
-        )
-      }
-    />
+    <div className="flex flex-col gap-2">
+      <div className="flex flex-col gap-0.5">
+        <h3 className="heading-xs m-0">Deine Ziele</h3>
+        <p className="m-0 text-sm text-secondary">
+          Aus deiner aktuellen Leistung, ehrgeizig gesetzt. Arnold legt sie an,
+          wenn du den Plan bestätigst. Abwählen mit einem Tipp.
+        </p>
+      </div>
+      <Peek
+        title=""
+        summary=""
+        empty="Noch keine Ziele."
+        rows={goals.map((g) => (
+          <div key={g.key} className="flex items-center justify-between gap-3">
+            <Checkbox
+              checked={chosen(g.key)}
+              onCheckedChange={() => onToggle(g.key)}
+              label={g.label}
+            />
+            <span className="shrink-0 text-sm tabular-nums text-secondary">
+              {g.from} →{" "}
+              <span className="font-medium text-default">{g.to}</span>
+            </span>
+          </div>
+        ))}
+        footer={
+          onAsk && (
+            <Button
+              color="secondary"
+              variant="soft"
+              block
+              onClick={() => onAsk("Ich möchte ein weiteres Ziel hinzufügen.")}
+            >
+              Ziel hinzufügen
+            </Button>
+          )
+        }
+      />
+    </div>
   );
 }
 

@@ -108,12 +108,10 @@ export function Peek({
   rows,
   empty,
   footer,
-  sub,
 }: {
+  /** Empty: no header row (the caller writes its own above the card). */
   title: string;
   summary: string;
-  /** Optional line under the title that says what the list is. */
-  sub?: string;
   rows: React.ReactNode[];
   /** Shown instead of the list while there is nothing in it. */
   empty: string;
@@ -151,13 +149,12 @@ export function Peek({
     : undefined;
   return (
     <section className="flex flex-col gap-3 rounded-2xl border border-subtle bg-surface p-4">
-      <div className="flex flex-col gap-0.5">
+      {title && (
         <div className="flex items-baseline justify-between gap-3">
           <h3 className="heading-xs m-0">{title}</h3>
           <span className="text-sm text-secondary">{summary}</span>
         </div>
-        {sub && <p className="m-0 text-sm text-secondary">{sub}</p>}
-      </div>
+      )}
       <div
         className="overflow-hidden transition-[max-height] duration-500 ease-out"
         style={{
