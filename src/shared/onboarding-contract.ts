@@ -379,7 +379,11 @@ export const KNOWN_LOAD_REPS_MAX = 12;
 /** The repetitions an old bare number stands for ("8–10"). */
 export const LEGACY_KNOWN_LOAD_REPS = 9;
 
-/** Upper bound per anchor, in the lift's own load basis (per dumbbell for dumbbells). */
+/**
+ * Upper bound per anchor that a stored profile may hold, in the lift's own
+ * load basis (per dumbbell for dumbbells). Reading stays wide; what may be
+ * entered is `KNOWN_LOAD_INPUT_MAX_KG`.
+ */
 export const KNOWN_LOAD_MAX_KG: Record<KnownLoadLift, number> = {
   "bench-press": 400,
   "dumbbell-bench-press": 120,
@@ -394,6 +398,25 @@ export const KNOWN_LOAD_MAX_KG: Record<KnownLoadLift, number> = {
   deadlift: 500,
 };
 
+/**
+ * What may be entered from now on: well above strong recreational lifting,
+ * below the figures that are a typing slip or a joke (start weights follow
+ * these answers).
+ */
+export const KNOWN_LOAD_INPUT_MAX_KG: Record<KnownLoadLift, number> = {
+  "bench-press": 250,
+  "dumbbell-bench-press": 100,
+  "chest-press-machine": 300,
+  "lat-pulldown": 200,
+  "seated-cable-row": 200,
+  "one-arm-row": 100,
+  squat: 350,
+  "leg-press": 800,
+  "goblet-squat": 80,
+  "overhead-press": 160,
+  deadlift: 350,
+};
+
 const knownLoad = (maxKg: number) =>
   z.union([
     z.strictObject({
@@ -404,16 +427,17 @@ const knownLoad = (maxKg: number) =>
     z.number().positive().max(maxKg),
   ]);
 
-export const KnownLoadsSchema = z.strictObject(
-  Object.fromEntries(
-    KNOWN_LOAD_LIFTS.map((lift) => [
-      lift,
-      knownLoad(KNOWN_LOAD_MAX_KG[lift]).optional(),
-    ]),
-  ) as {
-    [K in KnownLoadLift]: z.ZodOptional<ReturnType<typeof knownLoad>>;
-  },
-);
+const knownLoadsUpTo = (maxKg: Record<KnownLoadLift, number>) =>
+  z.strictObject(
+    Object.fromEntries(
+      KNOWN_LOAD_LIFTS.map((lift) => [lift, knownLoad(maxKg[lift]).optional()]),
+    ) as {
+      [K in KnownLoadLift]: z.ZodOptional<ReturnType<typeof knownLoad>>;
+    },
+  );
+export const KnownLoadsSchema = knownLoadsUpTo(KNOWN_LOAD_MAX_KG);
+/** The same shape with the bounds of a new entry. */
+export const KnownLoadsInputSchema = knownLoadsUpTo(KNOWN_LOAD_INPUT_MAX_KG);
 export type KnownLoads = z.infer<typeof KnownLoadsSchema>;
 export type KnownLoadEntry = { kg: number; reps: number };
 
@@ -1156,7 +1180,7 @@ export const TrainingPatchSchema = z
     focus_areas: z.array(FocusAreaSchema).max(FOCUS_AREAS_MAX).optional(),
     preferred_exercise_ids: z.array(StarterExerciseIdSchema).max(40).optional(),
     avoided_exercise_ids: z.array(StarterExerciseIdSchema).max(40).optional(),
-    known_loads: KnownLoadsSchema.nullable().optional(),
+    known_loads: KnownLoadsInputSchema.nullable().optional(),
     known_pull_up: KnownPullUpSchema.nullable().optional(),
     /** Replaces the stored list; [] or null selects all suggestions again. */
     goal_opt_out: z.array(GoalKeySchema).max(20).nullable().optional(),

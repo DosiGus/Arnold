@@ -38,6 +38,8 @@ import {
   environmentOfPlaces,
   FOCUS_AREA_LABEL,
   HeightSchema,
+  KNOWN_LOAD_INPUT_MAX_KG,
+  type KnownLoadLift,
   modulesOf,
   normalizeKnownLoads,
   SPLIT_LABEL,
@@ -513,6 +515,11 @@ export function patchOf(
     );
     for (const [lift, figure] of Object.entries(change.lifts ?? {}))
       if (figure) loads[lift] = figure;
+    // A stored figure from before the entry bounds is not sent back: the
+    // server would refuse the whole patch.
+    for (const [lift, figure] of Object.entries(loads))
+      if (figure.kg > KNOWN_LOAD_INPUT_MAX_KG[lift as KnownLoadLift])
+        delete loads[lift];
     training.known_loads = Object.keys(loads).length ? loads : null;
   }
   if (has(change, "goalOptOut"))

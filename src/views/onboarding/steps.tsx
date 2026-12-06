@@ -101,7 +101,7 @@ import {
   FOCUS_AREAS_MAX,
   FOCUS_AREAS_OF,
   FOCUS_REGIONS,
-  KNOWN_LOAD_MAX_KG,
+  KNOWN_LOAD_INPUT_MAX_KG,
   type OnboardingState,
 } from "../../shared/onboarding-contract.js";
 import {
@@ -363,7 +363,7 @@ function StrengthPerformance({
             key={id}
             label={label}
             start={{ kg: LIFT_START_KG[id], reps: START_REPS }}
-            kgMax={KNOWN_LOAD_MAX_KG[id]}
+            kgMax={KNOWN_LOAD_INPUT_MAX_KG[id]}
             repsMax={LIFT_REPS_MAX}
             value={p.lifts?.[id]}
             open={open === id}

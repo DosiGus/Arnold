@@ -9,7 +9,9 @@ import { describe, expect, it } from "vitest";
 import { estimateStartLoad } from "../src/analytics/start-load";
 import { createFixtureOnboarding } from "../src/server/onboarding/fixture";
 import {
+  KnownLoadsSchema,
   KnownPullUpSchema,
+  OnboardingProfilePatchSchema,
   type OnboardingProfile,
 } from "../src/shared/onboarding-contract";
 import { currentStrengthText } from "../src/shared/onboarding-profile";
@@ -194,5 +196,20 @@ describe("what the plan gets from it", () => {
         known: { squat: { kg: 60, reps: 5 } },
       }),
     );
+  });
+});
+
+describe("absurd known weights (stress test)", () => {
+  it("are refused on entry, while a stored one still reads", () => {
+    const patch = (kg: number) =>
+      OnboardingProfilePatchSchema.safeParse({
+        training: { known_loads: { "bench-press": { kg, reps: 5 } } },
+      }).success;
+    expect(patch(200)).toBe(true);
+    expect(patch(300)).toBe(false);
+    expect(
+      KnownLoadsSchema.safeParse({ "bench-press": { kg: 300, reps: 5 } })
+        .success,
+    ).toBe(true);
   });
 });
