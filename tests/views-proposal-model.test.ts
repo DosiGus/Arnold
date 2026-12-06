@@ -179,6 +179,22 @@ describe("a weight below what the equipment allows (stress test 6)", () => {
   });
 });
 
+describe("a band exercise (stress test, small items)", () => {
+  const pill = (equipment: string) =>
+    proposalLoadOf({
+      kg: null,
+      canHaveLoad: false,
+      estimated: false,
+      basis: "bodyweight_only",
+      equipment,
+    }).text;
+
+  it("says Band, not Körpergewicht", () => {
+    expect(pill("Widerstandsband")).toBe("Band");
+    expect(pill("Körpergewicht")).toBe("Körpergewicht");
+  });
+});
+
 describe("the weight wheel", () => {
   it("steps 2,5 kg around a total weight", () => {
     const w = loadWheelOf(60, "total");

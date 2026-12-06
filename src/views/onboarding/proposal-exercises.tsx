@@ -312,7 +312,7 @@ function Row({
           className={`shrink-0 text-sm tabular-nums ${pillText === null || load.kind === "open" ? "text-secondary" : "font-medium"}`}
         >
           {pillText === null ? (
-            "Körpergewicht"
+            load.text
           ) : (
             <span className="rounded-full bg-secondary-soft px-2.5 py-1">
               {pillText}

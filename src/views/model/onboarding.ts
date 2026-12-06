@@ -1533,8 +1533,14 @@ export function proposalLoadOf(args: {
   canHaveLoad: boolean;
   estimated: boolean;
   basis: string | null | undefined;
+  /** Catalog label of the equipment: a band is not "Körpergewicht". */
+  equipment?: string | null;
 }): ProposalLoad {
-  if (!args.canHaveLoad) return { kind: "bodyweight", text: "Körpergewicht" };
+  if (!args.canHaveLoad)
+    return {
+      kind: "bodyweight",
+      text: args.equipment === "Widerstandsband" ? "Band" : "Körpergewicht",
+    };
   const suffix = args.basis === "per_implement" ? "je Hantel" : null;
   if (args.kg === null)
     return { kind: "open", kg: null, text: "Gewicht offen", suffix };
@@ -1599,6 +1605,7 @@ export function proposalSessionsOf(
               m?.can_have_load ?? item.target_load_basis !== "bodyweight_only",
             estimated: estimated.has(item.plan_item_id),
             basis: item.target_load_basis,
+            equipment: m?.equipment_label,
           }),
         };
       }),
