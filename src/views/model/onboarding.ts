@@ -1427,6 +1427,12 @@ export type ProposalRow = {
   detail: string;
   load: ProposalLoad;
   basis: string | null;
+  /** Sets and repetition range as stored; null when not stated. */
+  sets: number | null;
+  repMin: number | null;
+  repMax: number | null;
+  /** A hold exercise counts seconds, so it has no repetition range. */
+  hold: boolean;
 };
 
 export type ProposalSession = {
@@ -1515,6 +1521,10 @@ export function proposalSessionsOf(
             .filter(Boolean)
             .join(" · "),
           basis: item.target_load_basis ?? null,
+          sets: item.target_sets ?? null,
+          repMin: item.rep_min ?? null,
+          repMax: item.rep_max ?? null,
+          hold: item.target_seconds != null,
           load: proposalLoadOf({
             kg: item.target_load_kg,
             canHaveLoad:
