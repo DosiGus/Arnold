@@ -2263,11 +2263,13 @@ export function PlanOverview({
   const timeline = weekTimelineOf(plan);
   // Without a named split ("Dein Aufbau" is only a placeholder) no tile.
   const showSplit = strength && plan.split !== "Dein Aufbau";
+  const totalSets = setsOf(plan).reduce((sum, [, n]) => sum + n, 0);
+  const fourth = strength && !showSplit && totalSets > 0;
 
   return (
     <div className="flex flex-col gap-5">
       <div
-        className={`grid gap-2 ${showSplit ? "grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1fr)]" : strength ? "grid-cols-2" : "grid-cols-1"}`}
+        className={`grid gap-2 ${showSplit ? "grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1fr)]" : fourth ? "grid-cols-3" : strength ? "grid-cols-2" : "grid-cols-1"}`}
       >
         {showSplit && (
           <Tile
@@ -2280,6 +2282,7 @@ export function PlanOverview({
           value={String(plan.days.filter((d) => d.kind !== "morning").length)}
         />
         {strength && <Tile label="Übungen gesamt" value={String(exercises)} />}
+        {fourth && <Tile label="Sätze pro Woche" value={String(totalSets)} />}
       </div>
 
       <VolumeChart plan={plan} />
