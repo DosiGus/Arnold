@@ -264,6 +264,8 @@ export interface PlannerProfile {
     long_run_minutes_firm: boolean | null;
     run_level: Level | null;
     run_gap: "none" | "lt3m" | "3to12m" | "gt12m" | null;
+    /** Laufziele der Karte (fit, schneller, länger); fehlt = keine Angabe. */
+    aims?: Array<"fitness" | "faster" | "longer">;
   } | null;
   /** Mobility-Teil; null ohne Mobility. */
   mobility: {

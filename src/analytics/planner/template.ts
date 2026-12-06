@@ -74,6 +74,7 @@ import {
   needsRunWalk,
   planTemplateCardio,
   planTemplateRuns,
+  runFocusOf,
   type RaceDistance,
   type TemplateRuns,
 } from "./template-runs.js";
@@ -1435,6 +1436,7 @@ export function planTemplate(
     priority,
     run_level: runLevel ?? "beginner",
     run_goal: run?.goal ?? null,
+    run_focus: runFocusOf(run?.goal ?? null, run?.aims),
     race_distance: raceDistance,
     phase: raceDistance === null ? "none" : "build",
     session_minutes: profile.session_minutes,

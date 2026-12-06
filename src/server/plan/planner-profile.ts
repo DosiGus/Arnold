@@ -239,6 +239,8 @@ function runOf(raw: PlannerProfileRaw): PlannerProfile["run"] {
       stored?.long_run_minutes_firm ?? setup?.long_run_minutes_firm ?? null,
     run_level: twoStageLevel(experienceOf(setup?.background) as Level | null),
     run_gap: runGapOf(setup?.background),
+    // Stresstest 14: the card's running goals shape the runs.
+    ...(setup?.aims?.length ? { aims: [...setup.aims] } : {}),
   };
 }
 

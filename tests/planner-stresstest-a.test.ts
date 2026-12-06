@@ -81,3 +81,57 @@ describe("stresstest 3: every area choice leads to a plan or an honest question"
     expect(r.briefError?.details).toEqual(["training.modules: fehlt"]);
   });
 });
+
+const runTypes = (r: any) =>
+  r.done.state.plan.run_sessions.map((x: any) => x.run_type).sort();
+
+describe("stresstest 14: the running goal shapes the runs", () => {
+  const card = (runGoals: string[]) =>
+    stressPlan({
+      card: {
+        ...NO_AREA,
+        ...RUN_CARD,
+        runDays: ["tue", "sat"],
+        runGoals,
+      } as any,
+    });
+
+  test("fit, faster and longer give three different weeks", async () => {
+    const fit = runTypes(await card(["fitness"]));
+    const faster = runTypes(await card(["faster"]));
+    const longer = runTypes(await card(["longer"]));
+    expect(fit).toEqual(["base", "fartlek"]);
+    expect(faster).toContain("tempo");
+    expect(longer).toContain("long");
+  });
+
+  test("5k, 10k and half marathon without a race date differ from fitness", async () => {
+    const chat = (goal: string) =>
+      stressPlan({
+        training: {
+          primary_goal: "endurance_running",
+          days_per_week: 2,
+          session_minutes: 45,
+          environment: "outdoor",
+          modules: {
+            strength: false,
+            running: true,
+            mobility: false,
+            morning_routine: false,
+          },
+          run: {
+            goal,
+            runs_per_week: 2,
+            base_minutes_per_week: 90,
+            longest_run_4w_min: 45,
+            preferred_environment: "outdoor",
+            background: { recent: "gt10", years: "1to3" },
+          },
+        },
+      });
+    expect(runTypes(await chat("fitness"))).toEqual(["base", "fartlek"]);
+    expect(runTypes(await chat("10k"))).toContain("tempo");
+    expect(runTypes(await chat("5k"))).toContain("tempo");
+    expect(runTypes(await chat("half_marathon"))).toContain("long");
+  });
+});

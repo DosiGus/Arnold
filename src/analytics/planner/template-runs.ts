@@ -144,14 +144,42 @@ export function longShareMax(runs: number): number {
   return LONG_SHARE_MAX_BY_RUNS[runs as 3 | 4];
 }
 
-/** A long run only from 3 runs a week; with a half marathon goal from 2 (R-F48-07). */
-export function hasLongRun(runs: number, raceDistance: RaceDistance | null) {
+/**
+ * A long run only from 3 runs a week; with a half marathon goal from 2
+ * (R-F48-07), and so with the wish to run longer (stresstest 14).
+ */
+export function hasLongRun(
+  runs: number,
+  raceDistance: RaceDistance | null,
+  distanceFocus = false,
+) {
   return (
     runs >=
-    (raceDistance === "half_marathon"
+    (raceDistance === "half_marathon" || distanceFocus
       ? LONG_RUN_MIN_RUNS_HALF_MARATHON
       : LONG_RUN_MIN_RUNS)
   );
+}
+
+/**
+ * What the running goal asks for besides a race (stresstest 14): "faster"
+ * or a 5k/10k goal without a date wants tempo work, "longer" or a half
+ * marathon goal without a date wants the long run early.
+ */
+export interface RunFocus {
+  speed: boolean;
+  distance: boolean;
+}
+
+export function runFocusOf(
+  goal: RunGoal | null,
+  aims: readonly string[] | undefined,
+): RunFocus {
+  const wished = aims ?? [];
+  return {
+    speed: goal === "5k" || goal === "10k" || wished.includes("faster"),
+    distance: goal === "half_marathon" || wished.includes("longer"),
+  };
 }
 
 /** Budget of the long run (R-F101-02, U-b-5): the user's limit, else `max(session_minutes, 90)`. */
@@ -264,6 +292,8 @@ export interface TemplateRunsInput {
   /** Resolved run level (unknown → beginner, R-F1-08). */
   readonly run_level: Level;
   readonly run_goal: RunGoal | null;
+  /** Stresstest 14: the goal's focus without a race; absent = none. */
+  readonly run_focus?: RunFocus;
   readonly race_distance: RaceDistance | null;
   readonly phase: RunPhase;
   /** Budget of a normal run (R-F101-01) and source of the combined run (PB-05). */
@@ -325,9 +355,10 @@ function hardTypesFor(
   goal: RunGoal | null,
   distance: RaceDistance | null,
   phase: RunPhase,
+  speed = false,
 ): RunType[] {
   if (distance === null || goal === "fitness" || goal === null)
-    return ["fartlek", "hills"];
+    return speed ? ["tempo", "progression"] : ["fartlek", "hills"];
   if (phase === "build" || phase === "peak" || phase === "taper")
     return distance === "half_marathon"
       ? ["threshold_intervals", "intervals"]
@@ -472,7 +503,11 @@ export function planTemplateRuns(input: TemplateRunsInput): TemplateRuns {
         }),
       );
   } else {
-    const long = hasLongRun(runs, input.race_distance);
+    const long = hasLongRun(
+      runs,
+      input.race_distance,
+      input.run_focus?.distance ?? false,
+    );
     maxHard = maxHardRuns({
       runs_per_week: runs,
       priority: input.priority,
@@ -492,6 +527,7 @@ export function planTemplateRuns(input: TemplateRunsInput): TemplateRuns {
       input.run_goal,
       input.race_distance,
       input.phase,
+      input.run_focus?.speed ?? false,
     );
     let n = 0;
     for (let i = 0; i < hard; i++) {
