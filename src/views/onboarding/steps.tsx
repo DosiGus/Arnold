@@ -2261,14 +2261,19 @@ export function PlanOverview({
     );
   };
   const timeline = weekTimelineOf(plan);
+  // Without a named split ("Dein Aufbau" is only a placeholder) no tile.
+  const showSplit = strength && plan.split !== "Dein Aufbau";
 
   return (
     <div className="flex flex-col gap-5">
       <div
-        className={`grid gap-2 ${strength ? "grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1fr)]" : "grid-cols-1"}`}
+        className={`grid gap-2 ${showSplit ? "grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1fr)]" : strength ? "grid-cols-2" : "grid-cols-1"}`}
       >
-        {strength && (
-          <Tile label="Aufbau" value={plan.split.replace(" / ", " /\u200b ")} />
+        {showSplit && (
+          <Tile
+            label="Aufteilung"
+            value={plan.split.replace(" / ", " /\u200b ")}
+          />
         )}
         <Tile
           label="Einheiten pro Woche"
