@@ -72,13 +72,14 @@ export function WeekGrid({ days }: { days: StripEntry[][] }) {
                 key={n}
                 className={[
                   "w-full truncate rounded-md px-0.5 py-1 text-center text-xs leading-none",
+                  "border bg-secondary-soft",
                   e.kind === "strength"
-                    ? "bg-info-solid text-white"
+                    ? "border-info-outline"
                     : e.kind === "run"
-                      ? "bg-discovery-solid text-white"
+                      ? "border-discovery-outline"
                       : e.kind === "cardio"
-                        ? "bg-warning-solid text-white"
-                        : "bg-success-solid text-white",
+                        ? "border-warning-outline"
+                        : "border-success-outline",
                 ].join(" ")}
               >
                 {e.label}
