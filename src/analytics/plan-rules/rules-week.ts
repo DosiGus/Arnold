@@ -419,9 +419,26 @@ const daysRule: PlanRule = {
         finding("days_total_exceeded", { value: count, allowed, unplaced }),
       );
 
-    const fixed = fixedDays(profile ?? scaffold?.profile ?? null);
+    const fixedProfile = profile ?? scaffold?.profile ?? null;
+    const fixed = fixedDays(fixedProfile);
     if (fixed !== null) {
-      const outside = [...days].filter((d) => !fixed.includes(d));
+      // Stresstest 2: own-day runs may also lie on the picked running days.
+      const runDays = fixedProfile?.modules.running
+        ? (fixedProfile.run?.run_weekdays ?? [])
+        : [];
+      const runOnly = new Set<IsoWeekday>();
+      for (const r of plan.runs) {
+        const day = r.is_race === true ? null : weekdayOfRun(r, plan);
+        if (day !== null && runDays.includes(day)) runOnly.add(day);
+      }
+      const nonRun = new Set<IsoWeekday>();
+      for (const s of plan.sessions)
+        if (s.weekday !== null) nonRun.add(s.weekday);
+      for (const c of plan.cardio)
+        if (c.weekday !== null) nonRun.add(c.weekday);
+      const outside = [...days].filter(
+        (d) => !fixed.includes(d) && (nonRun.has(d) || !runOnly.has(d)),
+      );
       // A-1: units without weekday fill the free fixed days first; the rest
       // lies outside them.
       const freeFixed = fixed.filter((d) => !days.has(d)).length;

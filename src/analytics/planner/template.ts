@@ -499,6 +499,8 @@ interface SearchContext {
   pattern: readonly string[] | null;
   spread: ReadonlySet<IsoWeekday>;
   gymDays: ReadonlySet<IsoWeekday> | null;
+  /** Stresstest 2: only these days carry strength and cardio; null = all allowed. */
+  strengthDays: ReadonlySet<IsoWeekday> | null;
   longWeekday: IsoWeekday | null;
   /** The user's running weekdays (05.12.2026); null = free. */
   runWeekdays: ReadonlySet<IsoWeekday> | null;
@@ -699,6 +701,8 @@ function search(blocks: Block[], ctx: SearchContext): Placement | null {
     for (const day of ctx.allowed) {
       if (used.has(day)) continue;
       if (twin && day <= days[i - 1]!) continue;
+      if (block.type !== "run" && ctx.strengthDays?.has(day) === false)
+        continue;
       let p = penalty + own[i]![day - 1]!;
       let ok = true;
       for (let j = 0; j < i && ok; j++) {
@@ -1502,12 +1506,25 @@ export function planTemplate(
   );
 
   // ---------------------------------------------------- unit sets and search
-  const allowed: IsoWeekday[] =
-    profile.training_days !== null && profile.training_days.length > 0
-      ? (profile.training_days.filter((d) => d >= 1 && d <= 7) as IsoWeekday[])
-      : [...WEEK];
   const longWeekday = run?.long_run_weekday ?? null;
   const ownRuns = runs.runs.filter((r) => r.placement === "own_day");
+  const fixedDays =
+    profile.training_days !== null && profile.training_days.length > 0
+      ? (profile.training_days.filter((d) => d >= 1 && d <= 7) as IsoWeekday[])
+      : null;
+  // Stresstest 2: the fixed weekdays are the strength days; runs on their
+  // own days go on the picked running weekdays next to them (was: runs only
+  // on strength days, so "extra" runs on other days were all dropped).
+  const runOnlyDays =
+    fixedDays !== null && ownRuns.length > 0 && run?.run_weekdays?.length
+      ? run.run_weekdays.filter((d) => !fixedDays.includes(d))
+      : [];
+  const allowed: IsoWeekday[] =
+    fixedDays === null
+      ? [...WEEK]
+      : [...fixedDays, ...runOnlyDays].sort((a, b) => a - b);
+  const strengthOnly =
+    fixedDays !== null && runOnlyDays.length > 0 ? new Set(fixedDays) : null;
   const combinedRuns = runs.runs.filter(
     (r) => r.placement === "after_strength",
   );
@@ -1552,6 +1569,7 @@ export function planTemplate(
     spread: spreadDays,
     gymDays,
     longWeekday,
+    strengthDays: strengthOnly,
     runWeekdays:
       run?.run_weekdays && run.run_weekdays.length > 0
         ? new Set(run.run_weekdays)
