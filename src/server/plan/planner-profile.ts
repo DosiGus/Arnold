@@ -326,7 +326,7 @@ export function plannerProfileFor(
     (runOnly ? "endurance_running" : null);
   const sessionMinutes =
     t.session_minutes ?? (runOnly ? RUN_MINUTES_ASSUMED_PER_RUN : null);
-  const environment =
+  const named =
     t.environment ??
     environmentOfPlaces(t.places ?? []) ??
     (runOnly
@@ -334,6 +334,17 @@ export function plannerProfileFor(
         ? "gym"
         : "outdoor"
       : null);
+  // Stresstest 22: mixed places without a place per day plan what works at
+  // every chosen place. Without home that is the park (bars), not a home
+  // without equipment (gym and outdoor gave a plan without any pull).
+  const places = t.places ?? [];
+  const environment =
+    named === "mixed" &&
+    !Object.keys(t.place_by_weekday ?? {}).length &&
+    places.length > 0 &&
+    !places.includes("home")
+      ? "outdoor"
+      : named;
   // Festlegungen zu 4.3 Nr. 3 (OR-59 Nr. 5): `missing` names only the four
   // required answers. Without a chosen path there is no profile either; then
   // `missing` may be empty (the setup has not decided how to plan yet).

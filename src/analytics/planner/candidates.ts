@@ -31,6 +31,9 @@ const STAPLES: ReadonlySet<string> = new Set(
   FEATURED_EXERCISES.map((e) => e.exercise_id),
 );
 
+/** Stresstest 22: the `why` tag of an exercise for the advanced. */
+export const ABOVE_LEVEL_WHY = "level:advanced";
+
 /** Most candidates per slot (4.8 BriefWeek). */
 export const CANDIDATES_MAX = 8;
 /** Fewer than this many candidates: hint instead of an A/B change (E3 3.3). */
@@ -312,6 +315,8 @@ export function rankedCandidates(
     );
     for (const a of mediumAreas) why.push(`protect_area_medium:${a}`);
     if (light) why.push(`leg_damage:${traits.leg_damage}`);
+    const aboveLevel = levelRank(exercise.level) >= LEVEL_RANK.advanced;
+    if (aboveLevel) why.push(ABOVE_LEVEL_WHY);
     // Main and secondary: external load before bodyweight and bands (F32
     // rank 5 sense; A-11: no band press as the gym's bench press).
     const bodyweightLift =
@@ -340,6 +345,10 @@ export function rankedCandidates(
         freshRunner ? 0 : 1,
         mediumAreas.length,
         trainsItsPattern(exercise, traits) ? 0 : 1,
+        // Stresstest 22: the planner knows two stages, so 1–3 years count as
+        // "advanced"; an exercise for the advanced (handstand push-up,
+        // archer push-up) comes after the others, still on the list.
+        aboveLevel ? 1 : 0,
         slot.role === "accessory" ? patternRank : 0,
         slot.role !== "accessory" && !traits.compound ? 1 : 0,
         bodyweightLift ? 1 : 0,

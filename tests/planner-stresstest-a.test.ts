@@ -230,3 +230,33 @@ describe("stresstest 15: a muscle focus adds work to that muscle", () => {
     expect(arms.triceps ?? 0).toBeGreaterThan(0);
   });
 });
+
+const EXERCISE = new Map(STARTER_EXERCISES.map((e) => [e.exercise_id, e]));
+const planIds = (r: any): string[] =>
+  r.done.state.plan.sessions.flatMap((s: any) =>
+    s.exercises.map((e: any) => e.exercise_id),
+  );
+
+describe("stresstest 22: places and level of the exercises", () => {
+  test("1–3 years at home: no exercise for the advanced", async () => {
+    const r = await stressPlan({
+      card: { ...CARD_STRENGTH, places: ["home"] } as any,
+    });
+    expect(r.done?.ok, JSON.stringify(r.done?.error)).toBe(true);
+    const advanced = planIds(r).filter(
+      (id) => EXERCISE.get(id)?.level === "advanced",
+    );
+    expect(advanced).toEqual([]);
+  });
+
+  test("gym and outdoor without a place per day: pulls on the bar", async () => {
+    const r = await stressPlan({
+      card: { ...CARD_STRENGTH, places: ["gym", "outdoor"] } as any,
+    });
+    expect(r.done?.ok, JSON.stringify(r.done?.error)).toBe(true);
+    const pulls = planIds(r).filter((id) =>
+      EXERCISE.get(id)?.needs.includes("pull_up_bar"),
+    );
+    expect(pulls.length).toBeGreaterThan(0);
+  });
+});

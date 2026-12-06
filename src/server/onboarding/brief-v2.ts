@@ -24,6 +24,7 @@
 import { FOCUS_AREA_LABEL } from "../../shared/onboarding-contract.js";
 import { planWhyOf } from "../../analytics/planner/why.js";
 import {
+  ABOVE_LEVEL_WHY,
   candidatesFor,
   rankedCandidates,
 } from "../../analytics/planner/candidates.js";
@@ -105,12 +106,23 @@ export function varied(
   seed: number,
   leads: Set<string>,
 ): void {
-  const top = Math.min(VARIETY_TOP, candidates.length);
+  // Stresstest 22: variety never leads with an exercise for the advanced
+  // when an easier one is there (a second pike push-up before a handstand
+  // push-up).
+  const easier = candidates
+    .slice(0, VARIETY_TOP)
+    .map((c, i) => (c.why.includes(ABOVE_LEVEL_WHY) ? -1 : i))
+    .filter((i) => i >= 0);
+  const pool =
+    easier.length > 0
+      ? easier
+      : candidates.slice(0, VARIETY_TOP).map((_, i) => i);
+  const top = pool.length;
   if (top === 0) return;
   const start = Math.abs(Math.trunc(seed)) % top;
-  let pick = start;
+  let pick = pool[start]!;
   for (let k = 0; k < top; k += 1) {
-    const i = (start + k) % top;
+    const i = pool[(start + k) % top]!;
     if (!leads.has(candidates[i]!.exercise_id)) {
       pick = i;
       break;
