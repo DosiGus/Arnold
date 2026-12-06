@@ -1899,16 +1899,18 @@ function GoalsProposal({
         summary=""
         empty="Noch keine Ziele."
         rows={goals.map((g) => (
-          <div key={g.key} className="flex items-center justify-between gap-3">
+          <div
+            key={g.key}
+            className="grid grid-cols-[minmax(0,1fr)_4.75rem_1rem_4.75rem] items-center gap-x-1 text-sm tabular-nums"
+          >
             <Checkbox
               checked={chosen(g.key)}
               onCheckedChange={() => onToggle(g.key)}
               label={g.label}
             />
-            <span className="shrink-0 text-sm tabular-nums text-secondary">
-              {g.from} →{" "}
-              <span className="font-medium text-default">{g.to}</span>
-            </span>
+            <span className="text-right text-secondary">{g.from}</span>
+            <span className="text-center text-secondary">→</span>
+            <span className="font-medium">{g.to}</span>
           </div>
         ))}
         footer={
