@@ -37,6 +37,7 @@ import {
   type Group,
   type Row,
 } from "./start-load-table.js";
+import { REP_WIDTH_BODYWEIGHT } from "./planner/constants.js";
 
 export const ANCHORS: Record<AnchorGroup, readonly AnchorLift[]> = {
   push: [
@@ -214,4 +215,36 @@ export function estimateStartLoad(input: StartLoadInput): number | null {
     CAUTION *
     level;
   return round(row, kg);
+}
+
+const BODYWEIGHT_PULL_UPS = new Set(["pull-up", "chin-up"]);
+
+/**
+ * Repetitions of a pull-up position against the user's own maximum: a range
+ * from goal and role may ask for more than the user can do ("10–16" at a
+ * maximum of 11). The top is capped at the named maximum less the planned
+ * reps in reserve, the bottom keeps a few repetitions below it. Null when the
+ * range stands: another exercise, no figure, or one with added weight (the
+ * bodyweight maximum is then unknown).
+ */
+export function cappedPullUpReps(
+  item: {
+    exercise_id: string;
+    rep_min?: number | null;
+    rep_max?: number | null;
+    target_rir?: number | null;
+  },
+  known: { added_kg: number; reps: number } | null | undefined,
+): { rep_min: number; rep_max: number } | null {
+  if (!known || known.added_kg > 0) return null;
+  if (!BODYWEIGHT_PULL_UPS.has(item.exercise_id)) return null;
+  const top = item.rep_max ?? item.rep_min ?? null;
+  if (top === null) return null;
+  const cap = Math.max(1, known.reps - (item.target_rir ?? 1));
+  if (top <= cap) return null;
+  const bottom = Math.max(1, cap - REP_WIDTH_BODYWEIGHT[0]);
+  return {
+    rep_min: Math.min(item.rep_min ?? bottom, bottom),
+    rep_max: cap,
+  };
 }

@@ -10,6 +10,7 @@
  */
 import {
   canEstimateStartLoad,
+  cappedPullUpReps,
   estimateStartLoad,
   startLoadFloor,
   type StartLoadInput,
@@ -101,7 +102,10 @@ export function startLoadFor(
   return estimateFor(profile, exercise, targets, "normal");
 }
 
-/** The proposal's sessions with every missing, estimable weight filled in. */
+/**
+ * The proposal's sessions with every missing, estimable weight filled in, and
+ * pull-up repetitions capped at the user's own maximum.
+ */
 export function withStartLoads(
   sessions: readonly TrainingSessionInput[],
   profile: OnboardingProfile,
@@ -110,7 +114,11 @@ export function withStartLoads(
   const byId = new Map(catalog.map((e) => [e.exercise_id, e]));
   return sessions.map((session) => ({
     ...session,
-    exercises: session.exercises.map((exercise) => {
+    exercises: session.exercises.map((planned) => {
+      const exercise = {
+        ...planned,
+        ...cappedPullUpReps(planned, profile.training.known_pull_up),
+      };
       if (exercise.target_load_kg != null) return exercise;
       const kg = estimateFor(
         profile,
