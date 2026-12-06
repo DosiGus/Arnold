@@ -108,6 +108,52 @@ describe("4: the card after a session moved", () => {
   });
 });
 
+describe("10: a combined run and its strength session after a move", () => {
+  const combined = async () => {
+    const c = await proposedPlan(MIXED);
+    const plan = (await c.state()).plan!;
+    const run = plan.run_sessions!.find(
+      (r) => r.placement === "after_strength",
+    )!;
+    return { c, plan, run };
+  };
+  const runNow = async (c: Proposal, id: string) =>
+    (await c.state()).plan!.run_sessions!.find((r) => r.session_id === id)!;
+
+  it("goes along when the session moves", async () => {
+    const { c, run } = await combined();
+    expect((await move(c, run.after_session_id!, 4)).ok).toBe(true);
+    const now = await runNow(c, run.session_id);
+    expect(now).toMatchObject({
+      placement: "after_strength",
+      after_session_id: run.after_session_id,
+      preferred_weekday: 4,
+    });
+    expect(now.session_name).not.toMatch(/Mittwoch|Freitag/);
+  });
+
+  it("follows the session of its new day, or stands on its own", async () => {
+    const { c, plan, run } = await combined();
+    const other = plan.sessions.find(
+      (s) =>
+        s.session_id !== run.after_session_id &&
+        !plan.run_sessions!.some((r) => r.after_session_id === s.session_id),
+    )!;
+    await move(c, run.session_id, other.preferred_weekday!);
+    expect(await runNow(c, run.session_id)).toMatchObject({
+      placement: "after_strength",
+      after_session_id: other.session_id,
+    });
+    await move(c, run.session_id, 6);
+    const alone = await runNow(c, run.session_id);
+    expect(alone).toMatchObject({
+      placement: "own_day",
+      preferred_weekday: 6,
+    });
+    expect(alone.after_session_id).toBeUndefined();
+  });
+});
+
 describe("9: a move that makes the plan unconfirmable", () => {
   it("says why beside the button, without a tool name anywhere", async () => {
     const c = await proposedPlan(MIXED);

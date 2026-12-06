@@ -995,25 +995,52 @@ function assertNoDanglingMobility(model: DraftModel) {
  * the one live strength session on its own weekday; without exactly one
  * there, the batch is refused with the run's name. Route v1 keeps its
  * behaviour.
+ *
+ * A run and the session it follows also stay on one day (`before` are the
+ * weekdays before the batch): a moved session takes its run along; a run
+ * moved on its own follows the one strength session of its new day, else it
+ * stands on its own.
  */
-export function settleRunAnchors(model: DraftModel, ctx: EditContext): void {
+export function settleRunAnchors(
+  model: DraftModel,
+  ctx: EditContext,
+  before?: Map<string, number | null>,
+): void {
   if (ctx.route !== "v2") return;
   const live = new Set(model.sessionOrder);
+  const dayOf = (sessionId: string) =>
+    model.sessionSettings.get(sessionId)?.preferred_weekday ?? null;
   for (const id of model.runOrder) {
     const state = model.runSessions.get(id)!;
     const row = state.current;
     if (
       row.placement !== "after_strength" ||
-      row.after_session_id === undefined ||
-      live.has(row.after_session_id)
+      row.after_session_id === undefined
     )
       continue;
     const sameDay = model.sessionOrder.filter(
       (sessionId) =>
         row.preferred_weekday !== null &&
-        model.sessionSettings.get(sessionId)?.preferred_weekday ===
-          row.preferred_weekday,
+        dayOf(sessionId) === row.preferred_weekday,
     );
+    if (live.has(row.after_session_id)) {
+      const anchorDay = dayOf(row.after_session_id);
+      if (!before || row.preferred_weekday === anchorDay) continue;
+      const was = before.get(id);
+      if (was !== undefined && was !== row.preferred_weekday) {
+        const { after_session_id: _anchor, ...rest } = row;
+        state.current = ArnoldPlanRunSessionSchema.parse(
+          sameDay.length === 1
+            ? { ...row, after_session_id: sameDay[0] }
+            : { ...rest, placement: "own_day" },
+        );
+      } else if (before.get(row.after_session_id) !== anchorDay)
+        state.current = ArnoldPlanRunSessionSchema.parse({
+          ...row,
+          preferred_weekday: anchorDay,
+        });
+      continue;
+    }
     if (sameDay.length === 1) {
       state.current = ArnoldPlanRunSessionSchema.parse({
         ...row,

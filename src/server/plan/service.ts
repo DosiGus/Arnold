@@ -1770,7 +1770,7 @@ export class TrainingPlanService {
       // strength session to follow (B-10), with a planned scaffold a new
       // session takes over the place of a gone one (A-5), and every unit the
       // batch added or moved has a weekday (A-1).
-      settleRunAnchors(model, ctx);
+      settleRunAnchors(model, ctx, weekdaysBefore);
       rebindSessions(model, ctx);
       assertWeekdays(model, ctx, weekdaysBefore);
       followWeekdayNames(model, ctx, weekdaysBefore);
