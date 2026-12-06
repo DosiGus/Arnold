@@ -1887,7 +1887,8 @@ function GoalsProposal({
   const kept = goals.filter((g) => chosen(g.key)).length;
   return (
     <Peek
-      title="Ziele"
+      title="Deine Ziele"
+      sub="Aus deiner aktuellen Leistung, ehrgeizig gesetzt. Arnold legt sie an, wenn du den Plan bestätigst. Abwählen mit einem Tipp."
       summary={`${kept} ${kept === 1 ? "Ziel" : "Ziele"}`}
       empty="Noch keine Ziele."
       rows={goals.map((g) => (
