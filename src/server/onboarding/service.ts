@@ -2264,11 +2264,14 @@ export class OnboardingService {
     const wrongPicks = [
       ...built.unknown_pick_slot_ids.map((id) => `unknown_slot_id: ${id}`),
       ...built.duplicate_pick_slot_ids.map((id) => `duplicate_slot_id: ${id}`),
+      ...built.repeated_exercise_slot_ids.map(
+        (id) => `repeated_exercise: ${id}`,
+      ),
     ];
     if (wrongPicks.length)
       throw fail(
         "PLAN_PROPOSAL_INVALID",
-        "Einige picks passen nicht zu den Plätzen der Woche: nur slot_id aus week_plan.sessions verwenden, jeden Platz höchstens einmal. Es wurde nichts gespeichert.",
+        "Einige picks passen nicht zu den Plätzen der Woche: nur slot_id aus week_plan.sessions verwenden, jeden Platz höchstens einmal, keine Übung doppelt in einer Einheit. Es wurde nichts gespeichert.",
         wrongPicks,
       );
 

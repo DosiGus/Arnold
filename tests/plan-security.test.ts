@@ -292,7 +292,15 @@ describe.each(PLANNER_MODES)("planner %s", (planner) => {
             {
               type: "add_plan_exercise",
               session_id: ids[round % ids.length],
-              exercise_id: "plan-fx-lateral",
+              // No session takes an exercise twice (stress test 13).
+              exercise_id: [
+                "plan-fx-lateral",
+                "plan-fx-curl",
+                "plan-fx-dip",
+                "plan-fx-row",
+                "plan-fx-squat",
+                "plan-fx-incline",
+              ][round],
             },
             { type: "reorder_sessions", session_ids: [...ids].reverse() },
           ],

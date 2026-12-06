@@ -1228,6 +1228,14 @@ export class TrainingPlanService {
       if (error instanceof PlanError) throw error;
       throw plannerFailed();
     }
+    if (built.repeated_exercise_slot_ids.length)
+      throw planError(
+        "VALIDATION_ERROR",
+        "Eine Übung steht zweimal in derselben Einheit. Für jeden Platz eine andere Übung wählen. Es wurde nichts gespeichert.",
+        built.repeated_exercise_slot_ids.map(
+          (id) => `repeated_exercise: ${id}`,
+        ),
+      );
     return this.createFromScaffold(
       {
         request_id: input.request_id,

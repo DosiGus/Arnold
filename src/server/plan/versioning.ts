@@ -168,6 +168,27 @@ function withStartLoad(
 }
 
 const fail = planError;
+
+/**
+ * Route v2: an exercise stands once in a session, as the planner builds it
+ * and the brief demands it.
+ */
+function assertNewInSession(
+  ctx: EditContext,
+  model: DraftModel,
+  sessionId: string,
+  exerciseId: string,
+) {
+  if (ctx.route !== "v2") return;
+  const present = (model.sessionItems.get(sessionId) ?? []).some(
+    (id) => model.items.get(id)!.current.exercise_id === exerciseId,
+  );
+  if (present)
+    throw fail(
+      "VALIDATION_ERROR",
+      "Diese Übung steht schon in dieser Einheit. Wähle eine andere oder erhöhe dort die Sätze.",
+    );
+}
 /** Same normalisation Task 004 uses, so session names match across both domains. */
 const normalizeName = (value: string) =>
   value
@@ -1440,6 +1461,7 @@ export function applyEdit(
         session_order: model.sessionOrder.indexOf(sessionId) + 1,
       };
       const { type: _type, session_id: _session, ...spec } = edit;
+      assertNewInSession(ctx, model, sessionId, spec.exercise_id);
       const ids = model.sessionItems.get(sessionId) ?? [];
       const row = withStartLoad(
         ctx,
@@ -1492,6 +1514,7 @@ export function applyEdit(
         session_order: state.current.session_order,
       };
       catalogEntry(ctx, new_exercise_id);
+      assertNewInSession(ctx, model, sessionId, new_exercise_id);
       // A different movement variant gets its own position id; the replaced one
       // becomes a tombstone so the historical reference stays resolvable.
       // Sets and repetitions stay; in the setup's draft an unknown weight
