@@ -1411,6 +1411,28 @@ const setsOf = (plan: Plan): [string, number][] =>
 
 function VolumeChart({ plan }: { plan: Plan }) {
   const rows = setsOf(plan);
+  const ranges = new Map(
+    (plan.weeklySets ?? []).map((r) => [r.muscle, [r.min, r.max] as const]),
+  );
+  // In the range: green; below it: red; above it: orange; no range: neutral.
+  const stateOf = (muscle: string, n: number) => {
+    const [min, max] = ranges.get(muscle) ?? [null, null];
+    if (min !== null && n < min) return "low" as const;
+    if (max !== null && n > max) return "high" as const;
+    return min !== null || max !== null ? ("ok" as const) : ("none" as const);
+  };
+  const BAR = {
+    ok: "bg-success-solid",
+    low: "bg-danger-solid",
+    high: "bg-warning-solid",
+    none: "bg-primary-solid",
+  } as const;
+  const STATE_TEXT = {
+    ok: "im Bereich",
+    low: "unter dem Bereich",
+    high: "über dem Bereich",
+    none: "",
+  } as const;
   const [open, setOpen] = useState(false);
   // Without strength sessions there are no sets to count.
   if (!rows.length || !plan.days.some((d) => d.kind === "strength"))
@@ -1430,6 +1452,22 @@ function VolumeChart({ plan }: { plan: Plan }) {
         <span className="text-sm text-secondary">
           Direkte Arbeitssätze pro Muskelgruppe
         </span>
+        {ranges.size > 0 && (
+          <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-secondary">
+            <span className="flex items-center gap-1.5">
+              <span className="size-2 rounded-full bg-success-solid" />
+              im Bereich
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="size-2 rounded-full bg-danger-solid" />
+              darunter
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="size-2 rounded-full bg-warning-solid" />
+              darüber
+            </span>
+          </span>
+        )}
       </div>
       <div
         className="overflow-hidden transition-[max-height] duration-500 ease-out"
@@ -1457,10 +1495,10 @@ function VolumeChart({ plan }: { plan: Plan }) {
               <span
                 className="h-2 overflow-hidden rounded-full bg-secondary-soft"
                 role="img"
-                aria-label={`${muscle}: ${n} Sätze pro Woche`}
+                aria-label={`${muscle}: ${n} Sätze pro Woche${stateOf(muscle, n) !== "none" ? `, ${STATE_TEXT[stateOf(muscle, n)]}` : ""}`}
               >
                 <span
-                  className="block h-full rounded-full bg-primary-solid transition-all duration-700"
+                  className={`block h-full rounded-full transition-all duration-700 ${BAR[stateOf(muscle, n)]}`}
                   style={{ width: `${Math.min(100, (n / scale) * 100)}%` }}
                 />
               </span>
