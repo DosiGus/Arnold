@@ -22,7 +22,10 @@
  *     Epley relation and carried over by the table's proportions.
  *
  * Bodyweight exercises, exercises with optional added weight and exercises
- * outside the catalog get no estimate: an unknown weight stays unknown.
+ * outside the catalog get no estimate: an unknown weight stays unknown. So
+ * does a weight that comes out below the lightest the equipment allows (an
+ * empty 20 kg bar): Arnold never lifts a start weight above what the answers
+ * give; `startLoadFloor` names that limit so the card can say it.
  */
 
 export type StartLoadLevel = "lighter" | "normal" | "heavier";
@@ -112,9 +115,11 @@ const repFactor = (reps: number) => (1 + 10 / 30) / (1 + reps / 30);
 const ageFactor = (age: number | null | undefined) =>
   age == null ? 1 : age >= 70 ? 0.7 : age >= 60 ? 0.8 : age >= 50 ? 0.9 : 1;
 
+/** The nearest step; null below the lightest the equipment allows. */
 const round = (row: Row, kg: number) => {
   const { step, min } = EQUIPMENT[row.equipment];
-  return Math.max(min, Math.round(kg / step) * step);
+  const stepped = Math.round(kg / step) * step;
+  return stepped >= min ? stepped : null;
 };
 
 /** A usable named weight, or null: invalid figures count as not named. */
@@ -156,6 +161,17 @@ function knownAnchor(
 /** True when Arnold can estimate a start weight for this exercise. */
 export function canEstimateStartLoad(exerciseId: string): boolean {
   return Object.hasOwn(TABLE, exerciseId);
+}
+
+/**
+ * The lightest weight of the exercise's equipment, when the estimate from the
+ * answers lies below it; null otherwise (an estimate, or no table).
+ */
+export function startLoadFloor(input: StartLoadInput): number | null {
+  if (!canEstimateStartLoad(input.exercise_id)) return null;
+  return estimateStartLoad(input) === null
+    ? EQUIPMENT[TABLE[input.exercise_id].equipment].min
+    : null;
 }
 
 /** The start weight in the exercise's load basis, or null when unknown. */

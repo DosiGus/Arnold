@@ -1735,6 +1735,11 @@ export const PlanProposalDetailsSchema = z.strictObject({
           equipment_label: z.string().nullable(),
           /** False for bodyweight-only exercises: no weight field. */
           can_have_load: z.boolean(),
+          /**
+           * Set when the weight is open because the answers give less than
+           * the equipment's lightest (an empty bar): that lightest weight.
+           */
+          lightest_kg: z.number().positive().optional(),
         }),
       ),
     }),

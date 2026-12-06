@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import {
   canEstimateStartLoad,
   estimateStartLoad,
+  startLoadFloor,
 } from "../src/analytics/start-load";
 import { createFixtureOnboarding } from "../src/server/onboarding/fixture";
 import { newTrackerDataset } from "../src/server/account/catalog";
@@ -49,7 +50,32 @@ describe("estimateStartLoad", () => {
       reps: 10,
     })!;
     expect(machine % 5).toBe(0);
-    // An empty bar is the lightest barbell weight.
+  });
+
+  it("never lifts a weight up to the empty bar (stress test 6)", () => {
+    // 67 years, 52 kg, bench press 15 kg for 5: far below a 20 kg bar.
+    const frail = {
+      exercise_id: "bench-press",
+      reps: 12,
+      sex: "female" as const,
+      body_weight_kg: 52,
+      age_years: 67,
+      experience: "beginner" as const,
+      known: { "bench-press": { kg: 15, reps: 5 } },
+    };
+    expect(estimateStartLoad(frail)).toBeNull();
+    expect(startLoadFloor(frail)).toBe(20);
+    // A dumbbell press of the same group still gets its light weight.
+    const dumbbell = estimateStartLoad({
+      ...frail,
+      exercise_id: "dumbbell-bench-press",
+    });
+    expect(dumbbell).toBeGreaterThan(0);
+    expect(dumbbell! * 2).toBeLessThanOrEqual(15);
+    expect(
+      startLoadFloor({ ...frail, exercise_id: "dumbbell-bench-press" }),
+    ).toBeNull();
+    // From the answers alone, the same rule.
     expect(
       estimateStartLoad({
         exercise_id: "overhead-press",
@@ -58,7 +84,7 @@ describe("estimateStartLoad", () => {
         body_weight_kg: 55,
         experience: "beginner",
       }),
-    ).toBe(20);
+    ).toBeNull();
   });
 
   it("goes lighter for beginners, women, older people and more reps", () => {

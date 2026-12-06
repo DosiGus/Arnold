@@ -10,6 +10,7 @@ import { describe, expect, it } from "vitest";
 import {
   canEstimateStartLoad,
   estimateStartLoad,
+  startLoadFloor,
   type KnownLoads,
   type StartLoadInput,
 } from "../src/analytics/start-load";
@@ -84,14 +85,26 @@ describe("start weights for the whole catalog", () => {
       const row = TABLE[id];
       const { step, min } = EQUIPMENT[row.equipment];
       const perHand = exercise.load_basis === "per_implement";
-      for (const kg of [at(id, beginner), at(id, advanced)]) {
+      // Without any answers the table may give less than the equipment's
+      // lightest; then there is no weight, and the floor is named.
+      if (at(id, beginner) === null)
+        expect(
+          startLoadFloor({ exercise_id: id, reps: 10, ...beginner }),
+          id,
+        ).toBe(min);
+      // A light landmine exercise stays below the bar even for the strong one.
+      const light = id === "landmine-rotation";
+      for (const kg of [
+        at(id, beginner) ?? min,
+        at(id, advanced) ?? (light ? min : null),
+      ]) {
         expect(kg, id).not.toBeNull();
         expect(kg!, id).toBeGreaterThan(0);
         expect(kg!, id).toBeGreaterThanOrEqual(min);
         expect(Math.round((kg! / step) * 1000) % 1000, id).toBe(0);
       }
-      const novice = at(id, beginner)!;
-      const strong = at(id, advanced)!;
+      const novice = at(id, beginner) ?? 0;
+      const strong = at(id, advanced) ?? 0;
       // A beginner with no answers starts light, a strong lifter heavier.
       expect(novice, id).toBeLessThanOrEqual(perHand ? 16 : 70);
       expect(strong, id).toBeLessThanOrEqual(perHand ? 40 : 200);
@@ -103,7 +116,7 @@ describe("start weights for the whole catalog", () => {
         const asTotal = (kg: number) =>
           perHand ? kg * exercise.implement_count : kg;
         for (const profile of [beginner, advanced])
-          expect(asTotal(at(id, profile)!), id).toBeLessThan(
+          expect(asTotal(at(id, profile) ?? 0), id).toBeLessThan(
             at(top, profile)! * 0.8,
           );
       }
@@ -186,16 +199,18 @@ describe("the 22 exercises estimated before", () => {
     );
     for (const key of keys) {
       const [id, profile, named, reps, level] = key.split("|");
-      expect(
-        estimateStartLoad({
-          exercise_id: id,
-          reps: Number(reps),
-          ...profiles[profile],
-          known: knowns[named],
-          level: level as StartLoadInput["level"],
-        }),
-        key,
-      ).toBe(legacy[key]);
+      const got = estimateStartLoad({
+        exercise_id: id,
+        reps: Number(reps),
+        ...profiles[profile],
+        known: knowns[named],
+        level: level as StartLoadInput["level"],
+      });
+      // The one change since: a weight that was only lifted up to the
+      // equipment's lightest is no weight any more (stress test 6).
+      if (got === null)
+        expect(legacy[key], key).toBe(EQUIPMENT[TABLE[id!]!.equipment].min);
+      else expect(got, key).toBe(legacy[key]);
     }
   });
 });

@@ -122,7 +122,12 @@ import {
   type OnboardingMachineState,
   type TransitionEffect,
 } from "./state-machine.js";
-import { loadEstimates, startLoadFor, withStartLoads } from "./start-loads.js";
+import {
+  loadEstimates,
+  loadFloorFor,
+  startLoadFor,
+  withStartLoads,
+} from "./start-loads.js";
 import { HEALTH_NOTICE_TEXT_VERSION } from "../../shared/health-notice.js";
 import { MIN_AGE_YEARS } from "../../analytics/planner/constants.js";
 import type { DraftStartLoads } from "../plan/service.js";
@@ -3282,6 +3287,17 @@ function sessionWarmup(
   };
 }
 
+/** `lightest_kg` of an open position the equipment cannot go low enough for. */
+function lightestOf(
+  profile: OnboardingProfile,
+  exercise: ArnoldExercise | undefined,
+  item: TrainingPlanVersion["sessions"][number]["exercises"][number],
+) {
+  const kg =
+    item.target_load_kg === null ? loadFloorFor(profile, exercise, item) : null;
+  return kg === null ? {} : { lightest_kg: kg };
+}
+
 /** What the editable proposal card shows besides the plan itself. */
 function proposalDetails(
   plan: TrainingPlanVersion,
@@ -3307,6 +3323,7 @@ function proposalDetails(
       warmup: sessionWarmup(items, byId),
       exercises: items.map((item) => ({
         plan_item_id: item.plan_item_id,
+        ...lightestOf(profile, byId.get(item.exercise_id), item),
         equipment_label:
           starterExercise(item.exercise_id)?.equipment_label ?? null,
         can_have_load:

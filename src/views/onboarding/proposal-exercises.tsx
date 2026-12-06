@@ -302,6 +302,11 @@ function Row({
           <span className="text-xs break-words text-secondary">
             {saving ? "speichert …" : row.detail}
           </span>
+          {row.loadNote && load.kind === "open" && (
+            <span className="text-xs break-words text-secondary">
+              {row.loadNote}
+            </span>
+          )}
         </span>
         <span
           className={`shrink-0 text-sm tabular-nums ${pillText === null || load.kind === "open" ? "text-secondary" : "font-medium"}`}

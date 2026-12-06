@@ -155,6 +155,30 @@ describe("the proposal rows", () => {
   });
 });
 
+describe("a weight below what the equipment allows (stress test 6)", () => {
+  const light = {
+    ...state,
+    proposal: {
+      sessions: [
+        {
+          ...state.proposal!.sessions[0]!,
+          exercises: state.proposal!.sessions[0]!.exercises.map((e) =>
+            e.plan_item_id === "c" ? { ...e, lightest_kg: 5 } : e,
+          ),
+        },
+      ],
+    },
+  } as unknown as OnboardingState;
+
+  it("says why it stays open and offers no estimate for it", () => {
+    const rows = proposalSessionsOf(light).get("s1")!.rows;
+    expect(rows[2]!.load.text).toBe("Gewicht offen");
+    expect(rows[2]!.loadNote).toContain("Schon 5 kg wären mehr");
+    expect(rows[0]!.loadNote).toBeNull();
+    expect(missingLoadsOf(proposalSessionsOf(light))).toBe(0);
+  });
+});
+
 describe("the weight wheel", () => {
   it("steps 2,5 kg around a total weight", () => {
     const w = loadWheelOf(60, "total");

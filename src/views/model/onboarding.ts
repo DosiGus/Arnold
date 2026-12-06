@@ -1484,6 +1484,8 @@ export type ProposalRow = {
   /** "Langhantel · 3 × 8–10" */
   detail: string;
   load: ProposalLoad;
+  /** Why the weight stays open although Arnold usually estimates it. */
+  loadNote: string | null;
   basis: string | null;
   /** Sets and repetition range as stored; null when not stated. */
   sets: number | null;
@@ -1578,6 +1580,7 @@ export function proposalSessionsOf(
           ]
             .filter(Boolean)
             .join(" · "),
+          loadNote: loadNoteOf(m?.lightest_kg, item.target_load_basis),
           basis: item.target_load_basis ?? null,
           sets: item.target_sets ?? null,
           repMin: item.rep_min ?? null,
@@ -1597,10 +1600,23 @@ export function proposalSessionsOf(
   return out;
 }
 
-/** Positions that could carry a weight but have none yet. */
+/** The sentence under a position whose equipment starts too heavy. */
+export const loadNoteOf = (
+  lightestKg: number | undefined,
+  basis: string | null | undefined,
+): string | null =>
+  lightestKg === undefined
+    ? null
+    : `Schon ${kgNumber(lightestKg)} kg${basis === "per_implement" ? " je Hantel" : ""} wären mehr, als deine Angaben hergeben. Nimm etwas Leichteres oder tausche die Übung.`;
+
+/**
+ * Positions that could carry a weight but have none yet. Those with a note are
+ * left out: Arnold has no estimate to offer for them.
+ */
 export const missingLoadsOf = (sessions: Map<string, ProposalSession>) =>
   [...sessions.values()].reduce(
-    (n, s) => n + s.rows.filter((r) => r.load.kind === "open").length,
+    (n, s) =>
+      n + s.rows.filter((r) => r.load.kind === "open" && !r.loadNote).length,
     0,
   );
 
