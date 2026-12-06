@@ -401,6 +401,12 @@ const LIGHT_TEMPLATES: ReadonlySet<SessionTemplateKey> = new Set([
   "runner_strength",
 ]);
 const LEG_HEAVY_MAIN: ReadonlySet<Pattern> = new Set(["squat", "hinge"]);
+const FULL_BODY_TEMPLATES: ReadonlySet<SessionTemplateKey> = new Set([
+  "fb_a",
+  "fb_b",
+  "fb_c",
+  "fb_light",
+]);
 
 /**
  * German session names (OR-65 W2-09e a, R-F75-14): no letter or number at
@@ -708,16 +714,27 @@ export function specsOf(
   // 05.12.2026: a back focus by its parts. Width (pull-ups, pulldowns) gives
   // the vertical pulls of the upper day four sets and the rows three,
   // thickness (rows) the other way round; both chosen = no difference.
-  if (template === "upper") {
+  // Stresstest 15: full-body days carry an arm focus too (was: upper days
+  // only, so a full-body week kept its arms as they were).
+  const fullBody = FULL_BODY_TEMPLATES.has(template);
+  if (template === "upper" || fullBody) {
     const detail = options.profile?.focus_detail ?? [];
+    // Stresstest 15: "Arme" without a part means both arms.
+    const armsOnly =
+      focusNames.includes("arms") &&
+      !detail.includes("biceps") &&
+      !detail.includes("triceps");
     // A biceps or triceps focus gives the free arms place of the upper day
     // that arm (both chosen: one on each upper day), with up to four sets.
-    const biceps = detail.includes("biceps");
-    const triceps = detail.includes("triceps");
+    const biceps = armsOnly || detail.includes("biceps");
+    const triceps = armsOnly || detail.includes("triceps");
     if (biceps || triceps) {
+      const second = fullBody
+        ? template === "fb_b" || template === "fb_c"
+        : options.swap_pull_planes === true;
       const muscle =
         biceps && triceps
-          ? options.swap_pull_planes
+          ? second
             ? "triceps"
             : "biceps"
           : biceps
@@ -794,6 +811,15 @@ export function specsOf(
               ? ["pull_vertical", "pull_horizontal"]
               : ["pull_horizontal", "pull_vertical"],
           };
+  }
+  // Stresstest 15: a calves focus gives the calves place of a leg day up to
+  // four sets, and a full-body day without one gets a calves place (was:
+  // only the light full-body day changed, so most weeks stayed the same).
+  if (focusNames.includes("calves")) {
+    const calfIdx = specs.findIndex((sp) => sp.patterns.join() === "calves");
+    if (calfIdx >= 0) specs[calfIdx] = { ...specs[calfIdx]!, sets: [3, 4] };
+    else if (fullBody)
+      specs.push({ patterns: ["calves"], role: "accessory", sets: [2, 3] });
   }
   // 05.12.2026: a focus on the back of the legs or the glutes leads the
   // "squat or hip extension" place of a heavy leg day with the hip extension.

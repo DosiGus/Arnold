@@ -3,6 +3,7 @@
  * runs through the onboarding service of route v2 like the card saves it.
  */
 import { describe, expect, test } from "vitest";
+import { STARTER_EXERCISES } from "../src/shared/exercise-starter-catalog";
 import { CARD_STRENGTH, stressPlan } from "./helpers/stresstest-plan";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -177,4 +178,55 @@ describe("stresstest 21: runs on the same day go on the wished days", () => {
       expect(days).toEqual([...runDays].sort());
     },
   );
+});
+
+const PRIMARY = new Map(
+  STARTER_EXERCISES.map((e) => [e.exercise_id, e.primary_muscles[0]]),
+);
+/** Planned sets per primary muscle of the plan's exercises. */
+async function setsByMuscle(card: Record<string, unknown>) {
+  const r = await stressPlan({ card: { ...CARD_STRENGTH, ...card } as any });
+  expect(r.done?.ok, JSON.stringify(r.done?.error)).toBe(true);
+  const out: Record<string, number> = {};
+  for (const s of r.done.state.plan.sessions)
+    for (const e of s.exercises) {
+      const m = String(PRIMARY.get(e.exercise_id));
+      out[m] = (out[m] ?? 0) + e.target_sets;
+    }
+  return out;
+}
+
+describe("stresstest 15: a muscle focus adds work to that muscle", () => {
+  const TWO_FULL_BODY = { trainingDays: ["tue", "fri"], minutes: 45 };
+  const FOUR_DAYS = { trainingDays: ["mon", "tue", "thu", "fri"] };
+
+  test("biceps focus on two full-body days", async () => {
+    const none = await setsByMuscle({ ...TWO_FULL_BODY, focusAreas: [] });
+    const biceps = await setsByMuscle({
+      ...TWO_FULL_BODY,
+      focusAreas: ["biceps"],
+    });
+    expect(biceps.biceps ?? 0).toBeGreaterThanOrEqual((none.biceps ?? 0) + 6);
+  });
+
+  test("calves focus in an upper/lower week", async () => {
+    const none = await setsByMuscle({ ...FOUR_DAYS, focusAreas: [] });
+    const calves = await setsByMuscle({ ...FOUR_DAYS, focusAreas: ["calves"] });
+    expect(calves.calves ?? 0).toBeGreaterThan(none.calves ?? 0);
+  });
+
+  test("calves focus on two full-body days", async () => {
+    const none = await setsByMuscle({ ...TWO_FULL_BODY, focusAreas: [] });
+    const calves = await setsByMuscle({
+      ...TWO_FULL_BODY,
+      focusAreas: ["calves"],
+    });
+    expect(calves.calves ?? 0).toBeGreaterThanOrEqual((none.calves ?? 0) + 4);
+  });
+
+  test("arms without a part train biceps and triceps", async () => {
+    const arms = await setsByMuscle({ ...FOUR_DAYS, focusAreas: ["arms"] });
+    expect(arms.biceps ?? 0).toBeGreaterThan(0);
+    expect(arms.triceps ?? 0).toBeGreaterThan(0);
+  });
 });
