@@ -250,6 +250,11 @@ function isAnswered(
       return training.run_placement !== undefined;
     // A changed text asks for a new confirmation (R-F109-04, I-24): only
     // the current text version counts.
+    // Stresstest 3: answered once strength or running is chosen.
+    case "training.modules": {
+      const modules = modulesOf(training);
+      return modules.strength !== false || modules.running;
+    }
     case "person.health_notice":
       return (
         profile.person.health_notice?.adult_confirmed === true &&
@@ -339,6 +344,8 @@ const REQUIRED_QUESTION: Record<RequiredProfileField, string> = {
     "Wie soll das Laufen zum Krafttraining passen – an eigenen Tagen, direkt nach dem Krafttraining oder soll Arnold es entscheiden?",
   "person.health_notice":
     "Bitte bestätige den Gesundheitshinweis und dass du mindestens 18 Jahre alt bist.",
+  "training.modules":
+    "Mobility und Morgenroutine plant Arnold zusammen mit Kraft oder Laufen. Möchtest du Krafttraining oder Laufen dazunehmen?",
 };
 
 /**

@@ -1060,7 +1060,9 @@ export type RequiredProfileField =
   | (typeof MORNING_REQUIRED_FIELDS)[number]
   // Route v2 only (OR-10): never returned for route "v1".
   | "training.run_placement"
-  | "person.health_notice";
+  | "person.health_notice"
+  // Route v2 only (stresstest 3): mobility or a morning routine alone.
+  | "training.modules";
 
 /** The route a caller computes the required answers for. */
 export type RequiredFieldsRoute = "v1" | "v2";
@@ -1110,6 +1112,10 @@ export function requiredFieldsFor(
       : TRAINING_REQUIRED_FIELDS.map((field) => `training.${field}` as const);
   if (modules.running) fields.push(...RUN_REQUIRED_FIELDS);
   if (route === "v2") {
+    // Stresstest 3: Arnold plans mobility and the morning routine next to
+    // strength or running; alone they are no plan yet, so that is asked.
+    if (modules.strength === false && !modules.running)
+      fields.push("training.modules");
     // Planner v2 asks two more answers (OR-10): where runs go next to
     // strength, and the health notice.
     if (modules.running && modules.strength !== false)
@@ -1270,6 +1276,8 @@ export const ONBOARDING_VALIDATION_CODES = [
   "PLAN_RULE_HINT",
   "MISSING_RUN_PLACEMENT",
   "MISSING_HEALTH_NOTICE",
+  // Stresstest 3, appended: neither strength nor running is chosen.
+  "MISSING_MODULES",
 ] as const;
 export const OnboardingValidationCodeSchema = z.enum(
   ONBOARDING_VALIDATION_CODES,
@@ -1639,6 +1647,8 @@ export const OPEN_QUESTION_IDS = [
   // Planner v2 (W1-03), appended.
   "training.run_placement",
   "person.health_notice",
+  // Stresstest 3, appended.
+  "training.modules",
 ] as const;
 export const OpenQuestionIdSchema = z.enum(OPEN_QUESTION_IDS);
 export type OpenQuestionId = z.infer<typeof OpenQuestionIdSchema>;
@@ -2229,6 +2239,7 @@ export const REQUIRED_FIELD_LABEL: Record<RequiredProfileField, string> = {
   "training.mobility.morning.weekdays": "Tage der Morgenroutine",
   "training.run_placement": "Laufen neben Kraft",
   "person.health_notice": "Gesundheitshinweis",
+  "training.modules": "Kraft oder Laufen",
 };
 
 /** The finding code raised when a required field is still missing. */
@@ -2253,6 +2264,7 @@ export const MISSING_FIELD_CODE: Record<
   "training.mobility.morning.weekdays": "MISSING_MORNING_ROUTINE",
   "training.run_placement": "MISSING_RUN_PLACEMENT",
   "person.health_notice": "MISSING_HEALTH_NOTICE",
+  "training.modules": "MISSING_MODULES",
 };
 
 /** Which step collects which required field, for "fix it where it broke". */
@@ -2274,4 +2286,5 @@ export const FIELD_STEP: Record<RequiredProfileField, OnboardingStep> = {
   "training.mobility.morning.weekdays": "profile",
   "training.run_placement": "profile",
   "person.health_notice": "profile",
+  "training.modules": "profile",
 };

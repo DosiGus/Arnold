@@ -12,7 +12,11 @@
  * The profile never comes from tool arguments (I-12): the supplier takes the
  * identity from the verified context only.
  */
-import { BODY_AREAS, REENTRY } from "../../analytics/planner/constants.js";
+import {
+  BODY_AREAS,
+  REENTRY,
+  RUN_MINUTES_ASSUMED_PER_RUN,
+} from "../../analytics/planner/constants.js";
 import { activeTempAreas } from "../../analytics/planner/protect-temp.js";
 import type {
   BodyArea,
@@ -300,29 +304,51 @@ export function plannerProfileFor(
   const { setup } = raw;
   const t = setup.training;
   const modules = modulesOf(t);
+  // Stresstest 3: without strength the card asks no goal, days, minutes or
+  // place. Running then plans from its own answers: the goal is running,
+  // the days are the running days, a run gets the assumed run minutes and
+  // runs are outdoors unless a place was named.
+  const runOnly = modules.strength === false && modules.running;
+  const runDays = runOnly
+    ? (t.run?.weekdays?.length ?? null) || (t.run?.runs_per_week ?? null)
+    : null;
   const days =
     t.days_per_week ??
     (t.training_days?.length ? t.training_days.length : null) ??
     raw.active_plan?.days_per_week ??
+    runDays ??
     null;
   const primary =
     t.primary_goal ??
-    (isGoal(raw.active_plan?.goal_key) ? raw.active_plan.goal_key : null);
-  const environment = t.environment ?? environmentOfPlaces(t.places ?? []);
+    (isGoal(raw.active_plan?.goal_key) ? raw.active_plan.goal_key : null) ??
+    (runOnly ? "endurance_running" : null);
+  const sessionMinutes =
+    t.session_minutes ?? (runOnly ? RUN_MINUTES_ASSUMED_PER_RUN : null);
+  const environment =
+    t.environment ??
+    environmentOfPlaces(t.places ?? []) ??
+    (runOnly
+      ? t.run?.preferred_environment === "treadmill"
+        ? "gym"
+        : "outdoor"
+      : null);
   // Festlegungen zu 4.3 Nr. 3 (OR-59 Nr. 5): `missing` names only the four
   // required answers. Without a chosen path there is no profile either; then
   // `missing` may be empty (the setup has not decided how to plan yet).
   const missing: string[] = [];
+  // Stresstest 3: mobility or a morning routine alone is no plan of its own.
+  if (modules.strength === false && !modules.running)
+    return { ok: false, missing: ["training.modules"] };
   if (primary === null) missing.push("training.primary_goal");
   if (days === null) missing.push("training.days_per_week");
-  if (t.session_minutes === null) missing.push("training.session_minutes");
+  if (sessionMinutes === null) missing.push("training.session_minutes");
   if (environment === null) missing.push("training.environment");
   if (
     missing.length ||
     setup.path === null ||
     primary === null ||
     days === null ||
-    t.session_minutes === null ||
+    sessionMinutes === null ||
     environment === null
   )
     return { ok: false, missing };
@@ -370,7 +396,7 @@ export function plannerProfileFor(
     days_per_week: days,
     training_days: t.training_days?.length ? isoDays(t.training_days) : null,
     days_change_weekly: t.days_change_weekly ?? null,
-    session_minutes: t.session_minutes,
+    session_minutes: sessionMinutes,
     run_placement: t.run_placement ?? null,
     priority_override: t.priority_override ?? null,
     environment,

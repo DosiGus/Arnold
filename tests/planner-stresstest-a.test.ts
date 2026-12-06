@@ -36,3 +36,48 @@ describe("stresstest 2: runs on their own days next to fixed strength days", () 
     },
   );
 });
+
+const NO_AREA = {
+  strength: false,
+  run: false,
+  mobility: false,
+  morning: false,
+};
+const RUN_CARD = {
+  run: true,
+  runGoals: ["fitness"],
+  runStand: { recent: "gt10", years: "1to3" },
+  runDays: ["thu", "sun"],
+  runsPerWeek: 2,
+};
+const MOB_CARD = { mobility: true, mobilityFocus: ["hips"], job: "sitting" };
+const MORNING_CARD = { morning: true, morningMinutes: 10 };
+
+describe("stresstest 3: every area choice leads to a plan or an honest question", () => {
+  test.each([
+    ["running", { ...NO_AREA, ...RUN_CARD }],
+    ["running + mobility", { ...NO_AREA, ...RUN_CARD, ...MOB_CARD }],
+    ["running + morning", { ...NO_AREA, ...RUN_CARD, ...MORNING_CARD }],
+  ])("%s without strength: a plan with the runs", async (_, card) => {
+    const r = await stressPlan({ card: card as any });
+    expect(r.saved.state.progress.missing_fields).toEqual([]);
+    expect(r.briefError).toBeUndefined();
+    expect(r.done?.ok, JSON.stringify(r.done?.error)).toBe(true);
+    const runs = r.done.state.plan.run_sessions.map(
+      (x: any) => WD[x.preferred_weekday - 1],
+    );
+    expect(runs.sort()).toEqual(["sun", "thu"]);
+  });
+
+  test.each([
+    ["mobility", { ...NO_AREA, ...MOB_CARD }],
+    ["morning routine", { ...NO_AREA, ...MORNING_CARD }],
+    ["mobility + morning", { ...NO_AREA, ...MOB_CARD, ...MORNING_CARD }],
+  ])("%s alone: the card asks for strength or running", async (_, card) => {
+    const r = await stressPlan({ card: card as any, submit: false });
+    const state = r.saved.state;
+    expect(state.progress.missing_fields).toEqual(["training.modules"]);
+    expect(state.session.status).not.toBe("PROFILE_READY");
+    expect(r.briefError?.details).toEqual(["training.modules: fehlt"]);
+  });
+});

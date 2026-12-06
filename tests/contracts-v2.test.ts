@@ -328,6 +328,7 @@ describe("W1-03 contracts: lists only grow at the end", () => {
       "PLAN_RULE_HINT",
       "MISSING_RUN_PLACEMENT",
       "MISSING_HEALTH_NOTICE",
+      "MISSING_MODULES",
     ]);
     expect(tail(ONBOARDING_ERROR_CODES, "DUPLICATE_OPERATION")).toEqual([
       "HEALTH_NOTICE_REQUIRED",
@@ -340,6 +341,7 @@ describe("W1-03 contracts: lists only grow at the end", () => {
     expect(tail(OPEN_QUESTION_IDS, "training.morning_minutes")).toEqual([
       "training.run_placement",
       "person.health_notice",
+      "training.modules",
     ]);
     expect(MISSING_FIELD_CODE["training.run_placement"]).toBe(
       "MISSING_RUN_PLACEMENT",

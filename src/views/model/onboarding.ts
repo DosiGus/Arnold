@@ -1064,6 +1064,7 @@ const ROW: Partial<Record<RequiredProfileField, [string, string]>> = {
   // Route v2 only: the server asks for them, so the card lists them.
   "training.run_placement": ["runPlacement", "Aufteilung Kraft und Laufen"],
   "person.health_notice": ["healthNotice", "Gesundheitshinweis"],
+  "training.modules": ["modules", "Kraft oder Laufen dazu"],
 };
 
 /**
