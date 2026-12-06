@@ -135,3 +135,46 @@ describe("stresstest 14: the running goal shapes the runs", () => {
     expect(runTypes(await chat("half_marathon"))).toContain("long");
   });
 });
+
+describe("stresstest 21: runs on the same day go on the wished days", () => {
+  test.each([
+    [
+      ["mon", "wed", "fri"],
+      ["mon", "wed"],
+    ],
+    [["mon", "wed", "fri"], ["mon"]],
+    [
+      ["tue", "thu", "sat"],
+      ["tue", "sat"],
+    ],
+    [
+      ["mon", "tue", "thu", "fri"],
+      ["mon", "thu"],
+    ],
+  ])(
+    "strength %j, runs after strength on %j",
+    async (trainingDays, runDays) => {
+      const r = await stressPlan({
+        card: {
+          ...CARD_STRENGTH,
+          trainingDays,
+          ...RUN_CARD,
+          runDays,
+          runsPerWeek: runDays.length,
+          runPlacement: "combine",
+        } as any,
+      });
+      expect(r.done?.ok, JSON.stringify(r.done?.error)).toBe(true);
+      const plan = r.done.state.plan;
+      const days = plan.run_sessions
+        .map((x: any) => {
+          const host = plan.sessions.find(
+            (s: any) => s.session_id === x.host_session_id,
+          );
+          return WD[(x.preferred_weekday ?? host?.preferred_weekday) - 1];
+        })
+        .sort();
+      expect(days).toEqual([...runDays].sort());
+    },
+  );
+});

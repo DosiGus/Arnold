@@ -611,9 +611,10 @@ function search(blocks: Block[], ctx: SearchContext): Placement | null {
   );
   const own: number[][] = blocks.map((b) =>
     WEEK.map((day) => {
-      // Kevin 05.12.2026: runs go on the user's running weekdays.
+      // Kevin 05.12.2026: runs go on the user's running weekdays; so do the
+      // strength sessions that carry a combined run (stresstest 21).
       const runDay =
-        b.type === "run" &&
+        b.runs.length > 0 &&
         ctx.runWeekdays !== null &&
         !ctx.runWeekdays.has(day)
           ? PENALTY_RUN_WEEKDAY_MISSED
