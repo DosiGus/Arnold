@@ -109,7 +109,7 @@ export type ReadinessOfferView = z.infer<typeof ReadinessOfferViewSchema>;
  * cadence offer. Always an offer, never a plan change; "yes" goes through an
  * existing plan edit (`replace_plan_exercise` with `swap`), the offer carries
  * only the data that edit needs. `kind` is a closed list that later packages
- * extend additively (W6-10: `step_goal`, `lighter_week`, `missed_move`).
+ * extend additively (W6-10: `step_goal`, `lighter_week`).
  */
 export const REVIEW_OFFER_KINDS = [
   "ladder_step",
@@ -120,7 +120,6 @@ export const REVIEW_OFFER_KINDS = [
   "declared_mismatch",
   "step_goal",
   "lighter_week",
-  "missed_move",
 ] as const;
 export const ReviewOfferViewSchema = z.strictObject({
   kind: z.enum(REVIEW_OFFER_KINDS),
@@ -148,14 +147,6 @@ export const ReviewOfferViewSchema = z.strictObject({
   variant: z.enum(["strength", "overload"]).optional(),
   /** `step_goal`: a target in steps per day, never a limit. */
   step_target: z.number().int().positive().optional(),
-  /** `missed_move`: where a missed unit can go (null = it falls away this week). */
-  move: z
-    .strictObject({
-      unit_id: z.string().min(1).max(200),
-      from_local: z.iso.date(),
-      to_local: z.iso.date().nullable(),
-    })
-    .optional(),
   /** Data for `replace_plan_exercise`; absent when the offer is not a swap. */
   swap: z
     .strictObject({

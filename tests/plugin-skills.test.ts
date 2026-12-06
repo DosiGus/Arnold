@@ -1027,7 +1027,6 @@ describe("skills for the planner (W4-05)", () => {
       "plateau",
       "lighter_week",
       "check_up",
-      "missed_move",
       "step_goal",
       "protect_areas_temp",
       "pain_next_day",
