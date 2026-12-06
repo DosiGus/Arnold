@@ -37,6 +37,7 @@ import {
   MAX_DAYS_IN_ROW_HINT_BEGINNER,
   MAX_HARD_UNITS_WEEK,
   MIN_AGE_YEARS,
+  BONUS_HEAVY_DAY_RUNNING_PRIORITY,
   PENALTY_LONG_RUN_WEEKDAY_MISSED,
   PENALTY_RUN_WEEKDAY_MISSED,
   PENALTY_RUNS_BACK_TO_BACK,
@@ -1349,7 +1350,7 @@ export function planTemplate(
       if (limit < l) {
         const surplus = l - limit;
         l = limit;
-        if (priority !== "running" && !counts.combined) k += surplus;
+        if (!counts.combined) k += surplus;
       }
       // Kevin 05.12.2026: the user's number of runs counts. More runs than
       // the table gives take strength days, as far as the running stage
@@ -1678,7 +1679,11 @@ export function planTemplate(
   const candKey = (c: Candidate) => [
     c.hosts ? 0 : 1,
     c.placement === null ? 1 : 0,
-    c.placement?.penalty ?? 0,
+    // Running priority keeps one heavy leg day if it fits next to no run.
+    (c.placement?.penalty ?? 0) -
+      (priority === "running" && c.placement !== null && c.heavy > 0
+        ? BONUS_HEAVY_DAY_RUNNING_PRIORITY
+        : 0),
     // A-15 no fault (OR-52 c): the F9 pattern ranks before "more heavy
     // days", because E5 B10 (Mo K-h, Di K-0, Mi K-l) goes first.
     c.placement?.key[1] ?? 0,

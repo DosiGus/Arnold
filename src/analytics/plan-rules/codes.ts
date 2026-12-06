@@ -1215,56 +1215,8 @@ export const ANALYSIS_HINTS_MAX = 3;
  * numbers or promises (R-F99-03).
  */
 export const DRAWBACKS: Readonly<Partial<Record<PlanRuleCode, string>>> = {
-  run_inside_heavy_leg_session:
-    "Direkt nach schweren Beinen ermüdet der Lauf die Beine stärker und kann die Kraftanpassung etwas bremsen.",
-  strength_sessions_mismatch:
-    "Die Woche weicht vom Gerüst ab; Volumen und Erholung sind dann weniger gut verteilt.",
-  run_sessions_mismatch:
-    "Die Laufwoche weicht vom Gerüst ab; Umfang und Erholung sind dann weniger gut verteilt.",
-  fewer_days_than_skeleton:
-    "Auf weniger Tagen werden die Einheiten länger und die Erholung dazwischen knapper.",
-  hard_run_after_heavy_legs:
-    "Mit noch müden Beinen fällt der harte Lauf schwerer und bringt etwas weniger.",
-  hard_run_same_day_heavy_legs:
-    "Harter Lauf und schwere Beine an einem Tag ermüden stark; beides leidet etwas.",
-  long_run_next_to_heavy_legs:
-    "Langer Lauf und schwere Beine so nah beieinander stören sich bei der Erholung.",
-  hard_runs_too_close:
-    "Zwischen den harten Läufen bleibt wenig Erholung; der zweite fällt schwerer.",
-  hard_run_next_to_long_run:
-    "Direkt neben dem langen Lauf bleibt wenig Erholung für den harten Lauf.",
-  hard_run_in_combine:
-    "Nach dem Krafttraining fällt ein harter Lauf schwerer und belastet stärker.",
-  hard_runs_exceeded:
-    "Mehr harte Läufe erhöhen die Belastung der Woche; die Erholung wird knapper.",
-  hard_units_exceeded:
-    "Mehr harte Einheiten erhöhen die Belastung der Woche; die Erholung wird knapper.",
-  leg_load_above_skeleton:
-    "Der Tag belastet die Beine stärker; Läufe in der Nähe fallen dann schwerer.",
-  weekly_sets_out_of_tolerance:
-    "Außerhalb des Rahmens bringen mehr Sätze wenig zusätzlich, weniger Sätze bremsen den Fortschritt.",
-  focus_not_emphasised:
-    "Dein Schwerpunkt entwickelt sich dann nicht schneller als die anderen Gruppen.",
   protect_area_high_load:
     "Die Übung belastet den geschonten Bereich stärker; achte auf Beschwerden.",
-  rir_zero_main_lift:
-    "Bis zum Versagen steigt die Ermüdung deutlich, der Zusatznutzen ist klein.",
-  top_backoff_beginner:
-    "Für den Einstieg ist der Top-Satz schwer zu dosieren und ermüdet mehr.",
-  plyometric_beginner:
-    "Ohne Grundkraft belasten Sprünge Sehnen und Gelenke stärker.",
-  beginner_strength_sessions_exceeded:
-    "Für den Einstieg bleibt zwischen den Krafttagen wenig Erholung.",
-  beginner_days_exceeded:
-    "Mit so vielen Tagen bleibt am Anfang wenig Zeit zur Erholung.",
-  beginner_group_frequency_low:
-    "Einmal pro Woche lernt der Körper die Übungen langsamer.",
-  pattern_week_missing:
-    "Ohne diese Grundbewegung wird ein Teil des Körpers in der Woche weniger gleichmäßig trainiert.",
-  no_compound:
-    "Ohne Grundübung bringt die Einheit weniger Kraftaufbau für die gleiche Zeit.",
-  time_budget_exceeded:
-    "Die Einheit dauert länger als deine Zeit und passt schlechter in deinen Tag.",
 };
 
 /** Scope fields of an override, in a fixed order (canonical keys). */
