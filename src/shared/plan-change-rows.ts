@@ -1,3 +1,4 @@
+import { PLAN_RULES } from "../analytics/plan-rules/codes.js";
 import type { PlanChange } from "./plan-contract.js";
 import { rowLabels } from "./plan-item-fields.js";
 
@@ -45,6 +46,17 @@ const mobilityNoun = (change: PlanChange) =>
 
 const position = (value: string | null) =>
   value === null ? UNSET : `Position ${value}`;
+
+/**
+ * An exception by the rule it lifts. The comparison carries the rule's code
+ * and the scope with its ids; neither belongs on a card.
+ */
+function exceptionRule(change: PlanChange): string {
+  const rule =
+    PLAN_RULES.find((r) => r.code === change.field)?.text_de ??
+    "Auf deinen Wunsch";
+  return change.session_name ? `${change.session_name}: ${rule}` : rule;
+}
 
 function row(change: PlanChange, index: number): PlanChangeRow {
   const key = `${index}-${change.kind}`;
@@ -132,14 +144,14 @@ function row(change: PlanChange, index: number): PlanChangeRow {
       return {
         key,
         label: "Ausnahme gespeichert",
-        before: change.before ?? NOT_THERE,
-        after: change.after ?? UNSET,
+        before: NOT_THERE,
+        after: exceptionRule(change),
       };
     case "override_removed":
       return {
         key,
         label: "Ausnahme entfernt",
-        before: change.before ?? UNSET,
+        before: exceptionRule(change),
         after: GONE,
       };
     case "superset_changed":

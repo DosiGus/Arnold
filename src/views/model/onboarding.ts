@@ -10,6 +10,7 @@
 import { suggestionsForSetup } from "../../shared/setup-goals.js";
 import { MIN_AGE_YEARS } from "../../analytics/planner/constants.js";
 import { RUN_CARD_TEXT, runCardName } from "../../shared/run-card-text.js";
+import { cardWords } from "../../shared/card-words.js";
 import { holdSchemeOf, supersetLabelsOf } from "./plan-v2.js";
 import { addDays, daysBetween } from "../../analytics/period.js";
 import {
@@ -1268,7 +1269,7 @@ export function cardPlanFrom(
             sets: row.sets,
             min: row.min,
             max: row.max,
-            note: row.note,
+            note: row.note && cardWords(row.note),
           })),
           week: insights.week.map((d) => d.kinds),
           morningDays: insights.morning_weekdays,
@@ -1289,21 +1290,25 @@ export function cardPlanFrom(
       : {}),
     ...(x
       ? {
+          // ChatGPT wrote these; the card says them in everyday words.
           explanation: {
-            summary: x.summary,
-            split: x.split,
+            summary: cardWords(x.summary),
+            split: cardWords(x.split),
             volume: (insights?.weekly_sets ?? [])
               .filter((row) => row.min !== null && row.max !== null)
               .map((row) => ({
                 muscle: row.label,
                 min: row.min!,
                 max: row.max!,
-                ...(row.note ? { note: row.note } : {}),
+                ...(row.note ? { note: cardWords(row.note) } : {}),
               })),
-            exercises: x.exercises,
-            progression: x.progression,
-            adjust: x.adjust,
-            unknowns: x.unknowns,
+            exercises: x.exercises.map((e) => ({
+              name: e.name,
+              reason: cardWords(e.reason),
+            })),
+            progression: cardWords(x.progression),
+            adjust: x.adjust.map(cardWords),
+            unknowns: x.unknowns.map(cardWords),
           },
         }
       : {}),

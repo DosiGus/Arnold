@@ -3,7 +3,9 @@
  * found. Synthetic profiles only.
  */
 import { describe, expect, it } from "vitest";
+import { cardWords } from "../src/shared/card-words";
 import type { OnboardingBrief } from "../src/shared/onboarding-contract";
+import { planChangeRows } from "../src/shared/plan-change-rows";
 import { runCardName } from "../src/shared/run-card-text";
 import { ArnoldCallError } from "../src/views/arnold-client";
 import {
@@ -414,6 +416,79 @@ describe("9: a move that makes the plan unconfirmable", () => {
     );
     expect([shown, ...lines].join(" ")).not.toMatch(
       /[a-z]+_[a-z]+|PLAN_|overrides/,
+    );
+  });
+});
+
+describe("Kleinkram: no jargon on the card", () => {
+  it("puts ChatGPT's explanation into everyday words", () => {
+    expect(cardWords("Alle Sätze mit RIR 2, Grundübungen mit RIR 1-2.")).toBe(
+      "Alle Sätze mit 2 Wiederholungen in Reserve, Grundübungen mit 1 bis 2 Wiederholungen in Reserve.",
+    );
+    expect(cardWords("Ein Tag bleibt frei (no_rest_day).")).toBe(
+      "Ein Tag bleibt frei.",
+    );
+    expect(cardWords("Regel no_rest_day gilt.")).toBe(
+      "Regel „Jede Woche braucht mindestens einen Ruhetag“ gilt.",
+    );
+    expect(cardWords("Angepasst (Revision 2 -> 12).")).toBe("Angepasst.");
+  });
+
+  it("names an exception by its rule, not by code or id", () => {
+    expect(
+      planChangeRows([
+        {
+          kind: "override_recorded",
+          label: "Ausnahme aufgenommen (no_rest_day)",
+          session_id: null,
+          session_name: null,
+          plan_item_id: null,
+          exercise_id: null,
+          exercise_name: null,
+          field: "no_rest_day",
+          before: null,
+          after: "weekday=3",
+        },
+      ])[0],
+    ).toMatchObject({
+      before: "nicht dabei",
+      after: "Jede Woche braucht mindestens einen Ruhetag.",
+    });
+  });
+
+  it("says a changed plan needs a new yes without revision numbers", async () => {
+    const c = await proposedPlan(STRENGTH);
+    const state = await c.state();
+    const confirmed = await c.service.confirmPlan({
+      request_id: rid(),
+      confirmation: {
+        plan_version_id: state.plan!.plan_version_id,
+        row_revision: state.plan!.row_revision,
+        confirmed: true,
+      },
+      finish_later: true,
+    });
+    expect(confirmed.ok, JSON.stringify(confirmed.error)).toBe(true);
+    const renamed = await c.edit([
+      {
+        type: "rename_session",
+        session_id: state.plan!.sessions[0]!.session_id,
+        session_name: "Anders",
+      },
+    ]);
+    expect(renamed.ok, JSON.stringify(renamed.error)).toBe(true);
+    const { handoff } = await c.service.prepareSetupHandoff({});
+    expect(handoff.blocked_reason).toContain("Revision");
+    expect(
+      setupErrorText(
+        new ArnoldCallError(
+          "finish_arnold_setup",
+          "HANDOFF_SUPERSEDED",
+          handoff.blocked_reason!,
+        ),
+      ),
+    ).toBe(
+      "Der Plan wurde nach der Bestätigung geändert. Bitte erneut prüfen und bestätigen.",
     );
   });
 });

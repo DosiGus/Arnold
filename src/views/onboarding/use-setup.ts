@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { localToday } from "./local-today.js";
+import { cardWords } from "../../shared/card-words.js";
 import {
   OnboardingResponseSchema,
   OnboardingStateSchema,
@@ -58,7 +59,8 @@ export function setupErrorText(e: unknown): string {
     return "Das hat nicht geklappt. Bitte versuche es noch einmal.";
   if (e.code === "PLAN_PROPOSAL_INVALID")
     return "Der Plan hat noch offene Punkte und lässt sich so nicht bestätigen. Ändere die genannte Einheit oder lass den Plan neu erstellen.";
-  return e.message;
+  // Revision numbers and the like are for the chat, not for the card.
+  return cardWords(e.message);
 }
 
 /** Refusals that mean the card shows an older state than the server. */

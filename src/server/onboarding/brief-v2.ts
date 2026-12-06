@@ -351,6 +351,9 @@ function constraintsOf(
       "week_plan.why_de erklärt den Plan in zwei Sätzen aus Arnolds Zahlen. Nimm sie als Anfang deiner Antwort und als explanation.summary, ohne eigene Zahlen hinzuzufügen.",
     );
   lines.push(
+    "Die Texte in explanation stehen wörtlich auf der Karte: Alltagssprache, keine Abkürzungen wie RIR (stattdessen „Wiederholungen in Reserve“), keine Regel-Codes, IDs oder Revisionsnummern.",
+  );
+  lines.push(
     "Die Wochentage legt Arnold fest (week_plan.days). Jeder Tag mit Training ist ein eigener Kalendertag; keine zusätzlichen Tage, keine Einheit verschieben. Ändern lässt sich ein Tag erst im Entwurf mit update_plan_draft (set_session_weekday).",
   );
   if (week.runs.length)
