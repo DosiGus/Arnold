@@ -102,7 +102,7 @@ function Fold({
  * Card whose list shows the first row in full, fades the second out and
  * opens with a chevron. Heights are measured, so rows of any size work.
  */
-function Peek({
+export function Peek({
   title,
   summary,
   rows,
