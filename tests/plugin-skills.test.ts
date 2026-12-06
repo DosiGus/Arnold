@@ -864,7 +864,7 @@ describe("mobility skills (MOB-007)", () => {
     expect(setup).toContain("Pflichtangaben bleiben Pflicht");
     expect(setup).toContain("ausdrücklichen Ja");
     expect(setup).toContain("Datenschutzsatz");
-    expect(setup).toContain("ab 16 Jahren");
+    expect(setup).toContain("ab 18 Jahren");
     expect(setup).toMatch(/keine Standardwerte ohne Nennung/);
     expect(setup).not.toContain("Matte ja oder nein");
     expect(plan).toContain("nie „aus deinen Richtwerten berechnet“");

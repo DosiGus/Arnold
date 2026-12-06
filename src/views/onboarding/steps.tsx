@@ -74,6 +74,8 @@ import {
   formatRunTime,
   nextArea,
   parseRunTime,
+  personNumber,
+  type PersonNumberKey,
   runPacesText,
   withRunPaces,
   runRefDate,
@@ -1079,8 +1081,17 @@ export function ProfileStep({
   const missing = view.required
     .filter((r) => r.value === null)
     .map((r) => r.label);
-  const num = (v: string) =>
-    v.trim() === "" ? undefined : Number(v.replace(",", "."));
+  // Typed numbers outside the bounds are not sent; the field says why.
+  const [invalid, setInvalid] = useState<
+    Partial<Record<PersonNumberKey, string>>
+  >({});
+  const typed = (key: PersonNumberKey, text: string) => {
+    const read = personNumber(key, text, p.v2 === true);
+    const error = "error" in read ? read.error : undefined;
+    setInvalid((i) => ({ ...i, [key]: error }));
+    if ("value" in read) update({ [key]: read.value } as Partial<Profile>);
+  };
+  const errors = Object.values(invalid).filter(Boolean);
 
   return (
     <div className="flex flex-col gap-6">
@@ -1152,15 +1163,21 @@ export function ProfileStep({
                       inputMode={mode}
                       defaultValue={p[key] ?? ""}
                       endAdornment={unit}
-                      onBlur={(e) =>
-                        update({
-                          [key]: num(e.target.value),
-                        } as Partial<Profile>)
-                      }
+                      invalid={invalid[key] !== undefined}
+                      onBlur={(e) => typed(key, e.target.value)}
                     />
                   </label>
                 ))}
               </div>
+              {errors.length > 0 && (
+                <div role="alert" className="flex flex-col gap-1">
+                  {errors.map((error) => (
+                    <p key={error} className="m-0 text-sm text-danger">
+                      {error}
+                    </p>
+                  ))}
+                </div>
+              )}
             </Section>
 
             <Section title="Was möchtest du mit Arnold machen?">
@@ -1224,7 +1241,7 @@ export function ProfileStep({
                 color="primary"
                 size="lg"
                 block
-                disabled={!view.canCreatePlan}
+                disabled={!view.canCreatePlan || errors.length > 0}
                 onClick={onCreate}
               >
                 Trainingsplan erstellen
@@ -1232,6 +1249,11 @@ export function ProfileStep({
               {missing.length > 0 && (
                 <p className="m-0 text-center text-sm text-secondary">
                   Es fehlt noch: {missing.join(", ")}
+                </p>
+              )}
+              {errors.length > 0 && (
+                <p className="m-0 text-center text-sm text-secondary">
+                  Bitte prüfe erst deine Angaben unter „Über dich“.
                 </p>
               )}
             </div>

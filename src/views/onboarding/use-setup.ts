@@ -150,7 +150,7 @@ export function useSetup(
         accept(res.state);
         setError(null);
       } catch (e) {
-        setError(`${message(e)} Deine Eingabe ist zurückgesetzt.`);
+        setError(`${message(e)} Das wurde nicht gespeichert.`);
       } finally {
         pending.current = { ...waiting, ...pending.current };
         // Shown taps are what is stored now, plus taps made meanwhile.

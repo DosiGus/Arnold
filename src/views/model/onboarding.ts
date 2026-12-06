@@ -8,6 +8,7 @@
  * is "Gewicht offen", a missing set count "?").
  */
 import { suggestionsForSetup } from "../../shared/setup-goals.js";
+import { MIN_AGE_YEARS } from "../../analytics/planner/constants.js";
 import { holdSchemeOf, supersetLabelsOf } from "./plan-v2.js";
 import { addDays, daysBetween } from "../../analytics/period.js";
 import {
@@ -31,9 +32,12 @@ import {
   type MuscleGroup,
 } from "../../shared/exercise-starter-catalog.js";
 import {
+  AgeInputSchema,
   BODY_AREA_LABEL,
+  BodyWeightSchema,
   environmentOfPlaces,
   FOCUS_AREA_LABEL,
+  HeightSchema,
   modulesOf,
   normalizeKnownLoads,
   SPLIT_LABEL,
@@ -324,6 +328,47 @@ export function parseRunTime(text: string): number | null {
   const s = parts.length === 3 ? a! * 3600 + b! * 60 + c! : a! * 60 + b!;
   const last = parts.length === 3 ? c! : b!;
   return last < 60 && s > 0 ? s : null;
+}
+
+/* ------------------------------------------------------ typed numbers */
+
+export type PersonNumberKey = "age" | "height" | "weight";
+
+/**
+ * A typed age, height or weight, checked before it is sent: the server's
+ * schema would answer with an English validation error. The bounds are the
+ * contract's; planner v2 plans for adults only, so the age starts at 18.
+ * Empty clears the answer.
+ */
+export function personNumber(
+  key: PersonNumberKey,
+  text: string,
+  v2: boolean,
+): { value: number | undefined } | { error: string } {
+  if (text.trim() === "") return { value: undefined };
+  const value = Number(text.trim().replace(",", "."));
+  const schema =
+    key === "age"
+      ? AgeInputSchema
+      : key === "height"
+        ? HeightSchema
+        : BodyWeightSchema;
+  const min = key === "age" && v2 ? MIN_AGE_YEARS : (schema.minValue as number);
+  if (schema.safeParse(value).success && value >= min) return { value };
+  const max = schema.maxValue as number;
+  if (key === "age")
+    return {
+      error:
+        value > 0 && value < min
+          ? `Arnold plant erst ab ${min} Jahren.`
+          : `Alter: bitte ${min} bis ${max} Jahre in ganzen Zahlen.`,
+    };
+  return {
+    error:
+      key === "height"
+        ? `Größe: bitte ${min} bis ${max} cm in ganzen Zahlen.`
+        : `Gewicht: bitte ${min} bis ${max} kg.`,
+  };
 }
 
 const has = (o: object, key: string) =>
