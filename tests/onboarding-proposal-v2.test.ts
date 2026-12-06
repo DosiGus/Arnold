@@ -769,3 +769,21 @@ describe("answers changed after the proposal (stress test 1)", () => {
     expect((await confirm(service, done.state!.plan!)).ok).toBe(true);
   });
 });
+
+describe("lifts the user gave a weight for (stress test round 2)", () => {
+  it("lead their place in every brief", async () => {
+    const { service } = await setup("v2", {
+      ...GYM,
+      known_loads: {
+        "bench-press": { kg: 60, reps: 8 },
+        squat: { kg: 80, reps: 8 },
+      },
+    } as Training);
+    const week = (await service.getBrief({})).week_plan!;
+    const leading = week.sessions.flatMap((s) =>
+      s.slots.map((slot) => slot.candidates[0]?.exercise_id),
+    );
+    expect(leading).toContain("bench-press");
+    expect(leading).toContain("squat");
+  });
+});
