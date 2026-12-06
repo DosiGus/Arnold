@@ -1164,8 +1164,12 @@ export function cardPlanFrom(
       return {
         id: r.session_id,
         kind: "run" as const,
-        name: r.session_name,
-        focus: RUN_TYPE_NAMES[r.run_type],
+        // A name the user or ChatGPT chose stays; the generic one is replaced.
+        name:
+          r.session_name === RUN_TYPE_NAMES[r.run_type]
+            ? RUN_CARD_TEXT[r.run_type].title
+            : r.session_name,
+        focus: RUN_CARD_TEXT[r.run_type].purpose,
         weekday: r.preferred_weekday ?? null,
         runType: r.run_type,
         ...(rows.summary ? { summary: rows.summary } : {}),
@@ -1757,6 +1761,42 @@ export function withRunPaces(
     }),
   };
 }
+
+/**
+ * How a run type is called on the card, as runners and coaches name it, and
+ * what it is for. The catalog's own names stay for the engine and the watch.
+ */
+export const RUN_CARD_TEXT: Record<
+  keyof typeof RUN_TYPE_NAMES,
+  { title: string; purpose: string }
+> = {
+  recovery: { title: "Regenerationslauf", purpose: "Zone 1, sehr locker" },
+  base: { title: "Lockerer Dauerlauf", purpose: "Grundlagenausdauer, Zone 2" },
+  long: { title: "Langer Dauerlauf", purpose: "Ausdauer, Zone 2" },
+  progression: {
+    title: "Progressiver Dauerlauf",
+    purpose: "Locker starten, zum Ende schneller",
+  },
+  tempo: { title: "Tempodauerlauf", purpose: "Schwelle, Zone 4" },
+  threshold_intervals: {
+    title: "Schwellenintervalle",
+    purpose: "Schwelle in Blöcken, Zone 4",
+  },
+  intervals: { title: "Intervalltraining", purpose: "VO₂max, Zone 5" },
+  repetitions: {
+    title: "Wiederholungsläufe",
+    purpose: "Schnelligkeit, lange Pausen",
+  },
+  strides: {
+    title: "Lauf mit Steigerungen",
+    purpose: "Locker, am Ende kurze Steigerungen",
+  },
+  hills: { title: "Bergläufe", purpose: "Kraftausdauer bergauf" },
+  fartlek: { title: "Fartlek", purpose: "Tempowechsel, Zone 2 bis 4" },
+  run_walk: { title: "Lauf-Geh-Intervalle", purpose: "Einstieg, Zone 1 bis 2" },
+  test: { title: "Testlauf", purpose: "Maximale Leistung über eine Distanz" },
+  free: { title: "Freier Lauf", purpose: "Ohne Vorgabe" },
+};
 
 export const weekUnitsOf = (plan: TrainingPlanVersion): WeekUnit[] => [
   ...plan.sessions
