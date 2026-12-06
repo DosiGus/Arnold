@@ -1491,7 +1491,7 @@ function VolumeChart({ plan }: { plan: Plan }) {
                   return (
                     <span
                       aria-hidden="true"
-                      className="absolute -top-[3px] h-3.5 rounded border-2 border-[var(--color-text-primary)]"
+                      className="absolute -top-[3px] h-3.5 rounded border-2 border-success-outline"
                       style={{
                         left: `${Math.min(100, (min / scale) * 100)}%`,
                         width: `${Math.max(2, ((Math.min(max, scale) - min) / scale) * 100)}%`,
@@ -1515,7 +1515,7 @@ function VolumeChart({ plan }: { plan: Plan }) {
         <p className="m-0 flex items-center gap-2 text-xs text-secondary">
           <span
             aria-hidden="true"
-            className="inline-block h-3.5 w-6 rounded border-2 border-[var(--color-text-primary)]"
+            className="inline-block h-3.5 w-6 rounded border-2 border-success-outline"
           />
           Rahmen = Zielbereich pro Woche
         </p>
@@ -2000,7 +2000,7 @@ const DOT = {
   strength: "border-2 border-info-outline bg-surface",
   run: "border-2 border-[var(--pink-300)] bg-surface",
   mobility: "border-2 border-success-outline bg-surface",
-  morning: "border-2 border-[var(--color-text-primary)] bg-surface",
+  morning: "border-2 border-success-outline bg-surface",
 } as const;
 
 /** The card's outline in the color of its kind, as in the week strip. */
