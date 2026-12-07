@@ -31,16 +31,38 @@ const FOCUS_DE: Record<string, string> = {
   shoulders: "Schultern",
   arms: "Arme",
   legs: "Beine",
-  glutes: "Gesäß",
-  core: "Rumpf",
+  legs_front: "Beine vorn",
+  legs_back: "Beine hinten",
+  // The words of the card's volume chart.
+  glutes: "Po",
+  core: "Bauch",
+  calves: "Waden",
 };
 
-/** " Schwerpunkt Rücken und Schultern: mehr Sätze dort." or "". */
-function focusClause(focus: readonly string[]): string {
-  const names = focus.map((g) => FOCUS_DE[g]).filter((n): n is string => !!n);
-  return names.length > 0
-    ? ` Schwerpunkt ${joinDe(names)}: dort bekommst du mehr Sätze.`
-    : "";
+const namesOf = (focus: readonly string[]) =>
+  focus.map((g) => FOCUS_DE[g]).filter((n): n is string => !!n);
+
+/**
+ * The sentence on the focus, "" without one. `gained` names the groups the
+ * plan really gives more sets (`focus-gain.ts`); without it nothing is
+ * promised.
+ */
+function focusClause(
+  focus: readonly string[],
+  gained: readonly string[] | null,
+): string {
+  const names = namesOf(focus);
+  if (names.length === 0) return "";
+  if (gained === null)
+    return ` Schwerpunkt ${joinDe(names)}: mehr Sätze dort, soweit sie in deine Woche passen.`;
+  const more = namesOf(focus.filter((g) => gained.includes(g)));
+  const same = namesOf(focus.filter((g) => !gained.includes(g)));
+  return [
+    more.length ? ` Schwerpunkt ${joinDe(more)}: dort mehr Sätze.` : "",
+    same.length
+      ? ` Für ${joinDe(same)} ist kaum mehr Platz als ohne Schwerpunkt.`
+      : "",
+  ].join("");
 }
 
 const count = (n: number, one: string, many: string) =>
@@ -66,6 +88,8 @@ export interface PlanWeekFacts {
   leg_spacing_kept: boolean;
   /** Whether every muscle group the card judges is inside its range. */
   sets_in_range: boolean;
+  /** Focus groups the plan gives more sets than without; null = unproven. */
+  focus_gained?: readonly string[] | null;
 }
 
 /** The facts of a template's own week, before any edit. */
@@ -112,6 +136,7 @@ function growSentence(
   sets: Partial<Record<VolumeGroup, number>> | null,
   focus: readonly string[],
   inRange: boolean,
+  gained: readonly string[] | null,
 ): string {
   const level: Level | null = t.levels.strength;
   if (t.sessions.length === 0)
@@ -125,8 +150,8 @@ function growSentence(
   const span =
     lo === null ? "" : lo === hi ? `${lo} Sätzen` : `${lo} bis ${hi} Sätzen`;
   if (level === "beginner")
-    return `Als Neuer startest du${span ? ` mit ${span} je Muskelgruppe pro Woche` : " mit wenigen Sätzen"}, Arnold steigert langsam, sobald die Technik sitzt.${focusClause(focus)}`;
-  return `Du startest${span ? ` mit ${span} je Muskelgruppe pro Woche` : ""}${span && inRange ? " im passenden Rahmen" : ""}, Arnold steigert das Gewicht, sobald du das obere Ende der Wiederholungen schaffst.${focusClause(focus)}`;
+    return `Als Neuer startest du${span ? ` mit ${span} je Muskelgruppe pro Woche` : " mit wenigen Sätzen"}, Arnold steigert langsam, sobald die Technik sitzt.${focusClause(focus, gained)}`;
+  return `Du startest${span ? ` mit ${span} je Muskelgruppe pro Woche` : ""}${span && inRange ? " im passenden Rahmen" : ""}, Arnold steigert das Gewicht, sobald du das obere Ende der Wiederholungen schaffst.${focusClause(focus, gained)}`;
 }
 
 /**
@@ -146,6 +171,12 @@ export function planWhyOf(
     facts
       ? buildSentence(facts, false)
       : buildSentence(templateFacts(template, sessionMinutes), true),
-    growSentence(template, sets, focus, facts?.sets_in_range ?? true),
+    growSentence(
+      template,
+      sets,
+      focus,
+      facts?.sets_in_range ?? true,
+      facts?.focus_gained ?? null,
+    ),
   ];
 }

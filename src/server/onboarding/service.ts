@@ -180,6 +180,7 @@ import {
 } from "../../analytics/planner/template-volume.js";
 import { planWhyOf } from "../../analytics/planner/why.js";
 import { planLimitsOf } from "../../analytics/planner/plan-limits.js";
+import { focusGainOf } from "../../analytics/planner/focus-gain.js";
 import type { IsoWeekday, VolumeGroup } from "../../analytics/planner/types.js";
 import {
   buildPlanFromPicks,
@@ -1325,6 +1326,7 @@ export class OnboardingService {
             (r.min === null || r.sets >= r.min) &&
             (r.max === null || r.sets <= r.max),
         ),
+        focus_gained: focusGain(scaffold, dataset, active),
       },
     );
     const items = input.plan.sessions.flatMap((s) => s.items);
@@ -3297,6 +3299,28 @@ function planQuality(
       goal: training.primary_goal,
     },
   });
+}
+
+/** Focus groups with more sets than without; null when that is unknown. */
+function focusGain(
+  scaffold: PlannedScaffold,
+  dataset: ArnoldDataset,
+  active: readonly { exercise_id: string; target_sets?: number | null }[],
+): string[] | null {
+  try {
+    return focusGainOf(
+      scaffold.profile,
+      scaffold.template.mode,
+      catalogForPlanner(dataset),
+      active.map((e) => ({
+        exercise_id: e.exercise_id,
+        sets: e.target_sets ?? null,
+      })),
+    );
+  } catch {
+    // The text then promises nothing; the check has its own failure path.
+    return null;
+  }
 }
 
 /** Arnold's figures for the plan card, from the referenced plan. */

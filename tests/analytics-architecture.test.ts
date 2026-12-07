@@ -98,6 +98,7 @@ const PLANNED_FILES = [
     "missed",
     "why",
     "plan-limits",
+    "focus-gain",
   ].map((name) => `planner/${name}.ts`),
   ...[
     "codes",
