@@ -146,6 +146,13 @@ export type EditContext = {
    */
   startLoad?: (item: ArnoldPlanItem, exercise: ArnoldExercise) => number | null;
   /**
+   * Repetitions the user's own figures allow for a swapped-in exercise (the
+   * pull-up maximum), set with `startLoad`; null = the place's stand.
+   */
+  cappedReps?: (
+    item: ArnoldPlanItem,
+  ) => { rep_min: number; rep_max: number } | null;
+  /**
    * The planning route (Handbuch 3.5). Only route v2 takes the exception
    * edits `set_plan_override`/`remove_plan_override` and the cardio edits
    * `add`/`update`/`remove_cardio_session`; absent or "v1" refuses them as
@@ -1728,7 +1735,16 @@ export function applyEdit(
         },
         state.current.exercise_order,
       );
-      const row = withStartLoad(ctx, replaced, targets.target_load_kg);
+      // Repetitions the caller states stay; kept ones follow the maximum.
+      const capped =
+        targets.rep_min === undefined && targets.rep_max === undefined
+          ? ctx.cappedReps?.(replaced)
+          : null;
+      const row = withStartLoad(
+        ctx,
+        capped ? withTargets(ctx, replaced, capped) : replaced,
+        targets.target_load_kg,
+      );
       const ids = [...(model.sessionItems.get(sessionId) ?? [])];
       const at = ids.indexOf(edit.plan_item_id);
       model.items.set(row.plan_item_id, { original: null, current: row });

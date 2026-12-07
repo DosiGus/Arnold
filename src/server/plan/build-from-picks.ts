@@ -24,6 +24,7 @@ import {
 } from "../../analytics/planner/constants.js";
 import { LEG_PATTERNS } from "../../analytics/planner/template-slots.js";
 import { traitsOf } from "../../analytics/planner/exercise-traits.js";
+import { EASIER_PULL_UPS, pullUpTooHard } from "../../analytics/start-load.js";
 import { RUN_TYPE_NAMES } from "../../analytics/running/catalog.js";
 import type {
   CardioSlot,
@@ -531,5 +532,53 @@ export function buildPlanFromPicks(
     zero_set_pick_slot_ids: zeroSet,
     repeated_exercise_slot_ids: repeated,
     measure_mismatch_slot_ids: mismatch,
+  };
+}
+
+/**
+ * A pull-up the user's own maximum cannot carry gives way to an easier
+ * candidate of its place (stress test round 2, N6): one with help first.
+ * Without any, it stays. `keep` names places the user set the numbers of.
+ */
+export function easePullUps(
+  built: BuiltPlan,
+  scaffold: PlannedScaffold,
+  catalog: readonly PlannerExercise[],
+  known: { added_kg: number; reps: number } | null | undefined,
+  keep: ReadonlySet<string>,
+): BuiltPlan {
+  const slots = new Map(
+    scaffold.template.sessions.flatMap((s) =>
+      s.slots.map((slot) => [slot.slot_id, slot] as const),
+    ),
+  );
+  return {
+    ...built,
+    strength: built.strength.map((session) => {
+      const taken = new Set(session.exercises.map((e) => e.exercise_id));
+      return {
+        ...session,
+        exercises: session.exercises.map((item) => {
+          const slot = slots.get(item.slot_id);
+          if (!slot || keep.has(item.slot_id) || !pullUpTooHard(item, known))
+            return item;
+          const options = candidatesFor(slot, scaffold.profile, catalog, [])
+            .map((c) => c.exercise_id)
+            .filter((id) => {
+              const exercise = catalog.find((e) => e.exercise_id === id)!;
+              return (
+                !taken.has(id) &&
+                traitsOf(exercise).measure === "reps" &&
+                !pullUpTooHard({ ...item, exercise_id: id }, known)
+              );
+            });
+          const next =
+            EASIER_PULL_UPS.find((id) => options.includes(id)) ?? options[0];
+          if (next === undefined) return item;
+          taken.add(next);
+          return { ...item, exercise_id: next };
+        }),
+      };
+    }),
   };
 }

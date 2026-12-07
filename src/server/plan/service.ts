@@ -439,6 +439,8 @@ const CHANGE_EVENT: Partial<
 export type DraftStartLoads = {
   plan_version_id: string;
   estimate: (item: ArnoldPlanItem, exercise: ArnoldExercise) => number | null;
+  /** Repetitions the user's own figures allow for it; null = as they are. */
+  reps?: (item: ArnoldPlanItem) => { rep_min: number; rep_max: number } | null;
 };
 export type DraftStartLoadsProvider = (
   context: unknown,
@@ -1695,6 +1697,7 @@ export class TrainingPlanService {
       id: () => this.newId(),
       route: this.planner,
       ...(startLoads ? { startLoad: startLoads.estimate } : {}),
+      ...(startLoads?.reps ? { cappedReps: startLoads.reps } : {}),
     };
 
     if (

@@ -181,9 +181,11 @@ import {
 import { planWhyOf } from "../../analytics/planner/why.js";
 import { planLimitsOf } from "../../analytics/planner/plan-limits.js";
 import { focusGainOf } from "../../analytics/planner/focus-gain.js";
+import { cappedPullUpReps, pullUpTooHard } from "../../analytics/start-load.js";
 import type { IsoWeekday, VolumeGroup } from "../../analytics/planner/types.js";
 import {
   buildPlanFromPicks,
+  easePullUps,
   type BuiltExercise,
   type BuiltPlan,
 } from "../plan/build-from-picks.js";
@@ -529,6 +531,7 @@ export class OnboardingService {
     return {
       plan_version_id: draft.plan_version_id,
       estimate: (item, exercise) => startLoadFor(profile, exercise, item),
+      reps: (item) => cappedPullUpReps(item, profile.training.known_pull_up),
     };
   }
 
@@ -1665,6 +1668,10 @@ export class OnboardingService {
       // Too much load for an area the user protects: the plan could not be
       // confirmed with it.
       ...highLoadIds(await this.protectedNow(record.session.profile)),
+      // A pull-up the user's own maximum cannot carry (N6).
+      ...["pull-up", "chin-up", "weighted-pull-up"].filter((exercise_id) =>
+        pullUpTooHard({ ...item, exercise_id }, training.known_pull_up),
+      ),
       // Not possible where the user trains: the setup's own filter.
       ...STARTER_EXERCISES.filter((e) => !possible.has(e.exercise_id)).map(
         (e) => e.exercise_id,
@@ -2408,9 +2415,16 @@ export class OnboardingService {
         .filter((pick) => pick.rep_min != null || pick.rep_max != null)
         .map((pick) => pick.slot_id),
     );
+    const eased = easePullUps(
+      built,
+      scaffold,
+      exercises,
+      profile.training.known_pull_up,
+      named,
+    );
     const loaded: BuiltPlan = {
-      ...built,
-      strength: built.strength.map((session) => ({
+      ...eased,
+      strength: eased.strength.map((session) => ({
         ...session,
         exercises: withStartLoads(
           [

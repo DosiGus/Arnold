@@ -249,3 +249,37 @@ export function cappedPullUpReps(
     rep_max: cap,
   };
 }
+
+/** Fewer repetitions than this on a set is no training range for a pull-up. */
+const PULL_UP_MIN_TOP_REPS = 3;
+
+/** Pull-ups with help, easiest first to offer in place of one too hard. */
+export const EASIER_PULL_UPS: readonly string[] = [
+  "assisted-pull-up-machine",
+  "band-assisted-pull-up",
+  "negative-pull-up",
+];
+
+/**
+ * Whether the user's own maximum is too small for this pull-up: with added
+ * weight the place's lowest repetitions and its reserve must stay below the
+ * bodyweight maximum; without, at least a few repetitions must fit under it.
+ * Unknown (no figure, or one with added weight) is not too hard.
+ */
+export function pullUpTooHard(
+  item: {
+    exercise_id: string;
+    rep_min?: number | null;
+    target_rir?: number | null;
+  },
+  known: { added_kg: number; reps: number } | null | undefined,
+): boolean {
+  if (!known || known.added_kg > 0) return false;
+  const reserve = item.target_rir ?? 1;
+  if (item.exercise_id === "weighted-pull-up")
+    return known.reps <= (item.rep_min ?? 1) + reserve;
+  return (
+    BODYWEIGHT_PULL_UPS.has(item.exercise_id) &&
+    known.reps - reserve < PULL_UP_MIN_TOP_REPS
+  );
+}
