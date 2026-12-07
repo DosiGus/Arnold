@@ -8,6 +8,7 @@ import {
   cardViewOf,
   editedSinceProposal,
   notesError,
+  stepBackOf,
 } from "../src/views/model/onboarding";
 import {
   cardioFinisherOf,
@@ -165,5 +166,13 @@ describe("a plan of runs only", () => {
   it("recommends no area nobody chose", () => {
     const rule = PLAN_RULES.find((r) => r.code === "beginner_days_capped")!;
     expect(rule.text_de).not.toContain("Mobility");
+  });
+});
+
+describe("Zurück from the wait for the proposal", () => {
+  it("leads to the answers", () => {
+    expect(stepBackOf(1, true)).toBe(1);
+    expect(stepBackOf(1, false)).toBe(0);
+    expect(stepBackOf(2, false)).toBe(1);
   });
 });

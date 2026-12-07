@@ -15,7 +15,7 @@ import {
 } from "../../shared/onboarding-contract.js";
 import { useOpeningResult } from "../arnold-client.js";
 import { useHostTheme } from "../use-host-theme.js";
-import { editedSinceProposal } from "../model/onboarding.js";
+import { editedSinceProposal, stepBackOf } from "../model/onboarding.js";
 import { AppShell } from "./app.js";
 import type { Screen } from "./dashboard.js";
 import { Stepper } from "./parts.js";
@@ -144,7 +144,7 @@ function Flow({
       ? () => s.chooseWearable("open")
       : phase === "done" || index === 0 || (index === 3 && !reviewable)
         ? undefined
-        : () => goStep(index - 1);
+        : () => goStep(stepBackOf(index, key === "building"));
 
   if (screen !== "setup")
     return (

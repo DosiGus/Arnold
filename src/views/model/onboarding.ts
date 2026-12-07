@@ -1128,6 +1128,13 @@ function requiredRows(
     });
 }
 
+/**
+ * Where "Zurück" leads from a step: from the wait for the proposal to the
+ * answers it was asked with, not to the start page.
+ */
+export const stepBackOf = (index: number, waiting: boolean) =>
+  waiting ? 1 : index - 1;
+
 /** Without a ticked area the only open question is which one. */
 export function askForArea<
   V extends {
