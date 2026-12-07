@@ -91,6 +91,8 @@ export interface PlanInsights {
   readonly summary?: PlanSummary;
   /** Planner v2: the plan in two sentences (`planner/why.ts`). */
   readonly why_de?: string[];
+  /** Planner v2: what of the asked week is missing (`planner/plan-limits.ts`). */
+  readonly limits_de?: string[];
 }
 
 /** The plan's size in days and minutes, without mobility and morning routine. */

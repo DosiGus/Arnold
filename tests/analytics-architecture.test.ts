@@ -97,6 +97,7 @@ const PLANNED_FILES = [
     "overload",
     "missed",
     "why",
+    "plan-limits",
   ].map((name) => `planner/${name}.ts`),
   ...[
     "codes",

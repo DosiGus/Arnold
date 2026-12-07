@@ -1720,6 +1720,11 @@ export const PlanInsightsSchema = z.strictObject({
     .optional(),
   /** Planner v2: the plan in two sentences, from Arnold's own figures. */
   why_de: z.array(z.string().min(1).max(300)).max(2).optional(),
+  /**
+   * Planner v2: what of the asked week the plan does not hold (fewer runs or
+   * sessions, uncovered movements), in everyday words. Absent: nothing.
+   */
+  limits_de: z.array(z.string().min(1).max(300)).max(6).optional(),
 });
 export type PlanInsights = z.infer<typeof PlanInsightsSchema>;
 

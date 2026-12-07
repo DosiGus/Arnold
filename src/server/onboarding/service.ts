@@ -179,6 +179,7 @@ import {
   withPlannedTarget,
 } from "../../analytics/planner/template-volume.js";
 import { planWhyOf } from "../../analytics/planner/why.js";
+import { planLimitsOf } from "../../analytics/planner/plan-limits.js";
 import type { IsoWeekday, VolumeGroup } from "../../analytics/planner/types.js";
 import {
   buildPlanFromPicks,
@@ -1326,6 +1327,23 @@ export class OnboardingService {
         ),
       },
     );
+    const items = input.plan.sessions.flatMap((s) => s.items);
+    const limits = planLimitsOf(
+      scaffold.template,
+      scaffold.profile,
+      {
+        runs: runs.filter((r) => !r.is_race).length,
+        strength_sessions: strength.length,
+        patterns: new Set(
+          items.flatMap((i) =>
+            i.traits?.measure === "reps" ? [i.traits.pattern] : [],
+          ),
+        ),
+        exercise_ids: new Set(items.map((i) => i.exercise_id)),
+      },
+      (id) =>
+        dataset.exercises.find((e) => e.exercise_id === id)?.name_de ?? null,
+    );
     return {
       version: PLAN_INSIGHTS_VERSION,
       weekly_sets,
@@ -1334,6 +1352,7 @@ export class OnboardingService {
       morning_weekdays: [...morning].sort((a, b) => a - b),
       summary,
       ...(why ? { why_de: why } : {}),
+      ...(limits.length ? { limits_de: limits } : {}),
     };
   }
 

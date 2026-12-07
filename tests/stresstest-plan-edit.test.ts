@@ -548,3 +548,38 @@ describe("N2: swaps with mixed places", () => {
     expect(swapped).toBe(1);
   });
 });
+
+describe("N4: what the planner left out is said on the proposal", () => {
+  const limitsOf = async (training: Parameters<typeof proposedPlan>[0]) => {
+    const { plan, state } = await cardOf(await proposedPlan(training));
+    expect(plan.limits).toEqual(state.plan_insights!.limits_de);
+    return plan.limits ?? [];
+  };
+
+  it("says nothing when the plan has everything", async () => {
+    expect(await limitsOf(STRENGTH)).toEqual([]);
+  });
+
+  it("names a missing movement at home without equipment", async () => {
+    const lines = await limitsOf({ ...STRENGTH, environment: "home" });
+    expect(lines.join(" ")).toContain("Rudern");
+    expect(lines.join(" ")).toContain("keine passende Übung");
+  });
+
+  it("names capped days and fewer runs, without codes", async () => {
+    const days = await limitsOf({
+      ...STRENGTH,
+      experience: "beginner",
+      days_per_week: 5,
+      training_days: ["mon", "tue", "wed", "thu", "fri"],
+    });
+    expect(days.join(" ")).toContain("3 statt 5 Trainingstage");
+    const runs = await limitsOf({
+      ...MIXED,
+      session_minutes: 30,
+      run_placement: "combine",
+    });
+    expect(runs.join(" ")).toContain("Du wolltest 2 Läufe pro Woche");
+    expect([...days, ...runs].join(" ")).not.toMatch(/[a-z]_[a-z]/);
+  });
+});

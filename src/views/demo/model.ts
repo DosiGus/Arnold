@@ -240,6 +240,8 @@ export type Plan = {
   split: string;
   /** Arnold's two sentences on the plan (planner v2). */
   why?: string[];
+  /** What of the asked week is missing, shown open on the proposal. */
+  limits?: string[];
   days: PlanDay[];
   explanation?: PlanExplanation;
   /** Arnold's weekly direct sets per muscle group (the card never counts). */

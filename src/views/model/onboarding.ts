@@ -1263,6 +1263,7 @@ export function cardPlanFrom(
   return {
     split: splitLabel(plan.split_key),
     ...(insights?.why_de?.length ? { why: [...insights.why_de] } : {}),
+    ...(insights?.limits_de?.length ? { limits: [...insights.limits_de] } : {}),
     days: [...strength, ...runs, ...mobility],
     ...(insights
       ? {

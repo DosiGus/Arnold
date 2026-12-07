@@ -2553,6 +2553,24 @@ export function PlanStep({
         </div>
       </div>
 
+      {plan.limits && (
+        <Alert
+          color="warning"
+          variant="soft"
+          title="Das ist anders als gewünscht"
+          description={
+            <ul
+              className="m-0 flex list-disc flex-col gap-1 pl-4"
+              data-testid="plan-limits"
+            >
+              {plan.limits.map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+          }
+        />
+      )}
+
       {plan.days.length ? (
         <PlanOverview
           plan={plan}
