@@ -199,6 +199,26 @@ describe("stresstest r2 B: running only ignores deselected strength answers", ()
   });
 });
 
+describe("stresstest r2 D: every place has a choice of its own", () => {
+  test.each([
+    [["outdoor"], ["mon", "tue", "wed", "fri", "sat"]],
+    [["outdoor"], ["mon", "tue", "wed", "thu", "fri", "sat"]],
+    [
+      ["gym", "outdoor"],
+      ["mon", "tue", "wed", "thu", "fri", "sat"],
+    ],
+  ])("%j on %j days: the proposal goes through", async (places, days) => {
+    const r = await stressPlan({
+      card: { ...CARD_STRENGTH, places, trainingDays: days } as any,
+    });
+    expect(r.done?.ok, JSON.stringify(r.done?.error)).toBe(true);
+    for (const s of r.brief.week_plan.sessions) {
+      const leads = s.slots.map((x: any) => x.candidates[0]?.exercise_id);
+      expect(new Set(leads).size, s.session_key).toBe(leads.length);
+    }
+  });
+});
+
 describe("stresstest r2 C: an arm focus keeps the core in the week", () => {
   const coreSets = (r: any) =>
     r.done.state.plan.sessions

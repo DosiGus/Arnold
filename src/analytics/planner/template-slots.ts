@@ -997,8 +997,10 @@ function rankedFor(
   );
   // W2-09a: an exercise represents one slot of the session; a later slot
   // takes the next candidate (two pull slots are not the same pull-up).
-  const fresh = ranked.filter((c) => !usedIds.has(c.exercise.exercise_id));
-  if (fresh.length > 0) ranked = fresh;
+  // Stresstest r2 (D): a place whose every candidate already leads another
+  // place of the session has no choice of its own and falls away (was: the
+  // same exercise twice, a proposal the check then refused).
+  ranked = ranked.filter((c) => !usedIds.has(c.exercise.exercise_id));
   // The slot's filter keeps only that pattern, so every later candidate
   // list (candidatesFor) agrees with the representative.
   const wanted = input.prefer_patterns?.[slot.slot_id];
