@@ -1796,6 +1796,18 @@ export const estimableLoadsOf = (sessions: Map<string, ProposalSession>) =>
 export const missingLoadsText = (n: number) =>
   `Bei ${n} ${n === 1 ? "Übung" : "Übungen"} fehlt noch ein Gewicht.`;
 
+/** One tap, one move: a second tap right after the first is a double tap. */
+export const DOUBLE_TAP_MS = 600;
+export function doubleTapGuard(now: () => number = Date.now) {
+  let last = -Infinity;
+  return () => {
+    const at = now();
+    if (at - last < DOUBLE_TAP_MS) return false;
+    last = at;
+    return true;
+  };
+}
+
 /**
  * The hold times the wheel offers: 5-second steps up to 3 minutes; the
  * current time is always in.

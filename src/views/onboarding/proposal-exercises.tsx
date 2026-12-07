@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { ExerciseAlternativesSchema } from "../../shared/exercise-alternatives-contract.js";
 import { useArnoldTool } from "../arnold-client.js";
 import {
+  doubleTapGuard,
   holdSecondsOf,
   kgNumber,
   loadWheelOf,
@@ -483,6 +484,7 @@ export function ProposalExercises({
   const [picked, setPicked] = useState<string | null>(null);
   const [drag, setDrag] = useState<{ id: string; gap: number } | null>(null);
   const list = useRef<HTMLUListElement>(null);
+  const [oneTap] = useState(() => doubleTapGuard());
 
   const byId = new Map(session.rows.map((r) => [r.id, r]));
   const rows =
@@ -616,6 +618,8 @@ export function ProposalExercises({
               setPicked(row.id);
             }}
             onPlace={() => {
+              // The row under the finger has changed: not while saving.
+              if (order || !oneTap()) return;
               const from = ids.indexOf(picked!);
               move(picked!, movedIds(ids, from, i));
             }}

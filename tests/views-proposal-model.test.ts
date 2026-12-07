@@ -12,6 +12,7 @@ import {
 import { describe, expect, it } from "vitest";
 import type { OnboardingState } from "../src/shared/onboarding-contract";
 import {
+  doubleTapGuard,
   estimableLoadsOf,
   loadWheelOf,
   missingLoadsOf,
@@ -218,6 +219,18 @@ describe("weights Arnold has no estimate for (U10)", () => {
     expect(assisted.get("s1")!.rows[2]!.noEstimate).toBe(true);
     const bench = proposalSessionsOf(withOpen("bench-press"));
     expect(estimableLoadsOf(bench)).toBe(1);
+  });
+});
+
+describe("a double tap on „Hierhin verschieben“", () => {
+  it("counts once", () => {
+    let at = 1000;
+    const tap = doubleTapGuard(() => at);
+    expect(tap()).toBe(true);
+    at += 120;
+    expect(tap()).toBe(false);
+    at += 900;
+    expect(tap()).toBe(true);
   });
 });
 
