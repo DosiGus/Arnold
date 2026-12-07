@@ -1377,6 +1377,19 @@ function doubleDaysOf(plan: Plan, kind: "strength" | "run"): number[] {
     .sort((a, b) => a - b);
 }
 
+/**
+ * Whether the draft was changed since the proposal (own edits, chat): a
+ * rebuild loses that, also when the answers have changed meanwhile.
+ */
+export function editedSinceProposal(state: OnboardingState): boolean {
+  const reference = state.session.plan_draft_reference;
+  return (
+    state.plan !== null &&
+    reference !== null &&
+    state.plan.row_revision !== reference.row_revision
+  );
+}
+
 /* ---------------------------------------------------------------- view */
 
 /** Where the card is, from the server's status. */

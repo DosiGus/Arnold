@@ -95,6 +95,7 @@ import {
   WEEKDAY_SHORT,
   doubleRunDaysOf,
   doubleStrengthDaysOf,
+  editedSinceProposal,
   firstUnitNameOf,
   goalsWithoutExerciseOf,
   headCountsOf,
@@ -1074,11 +1075,28 @@ function HealthNotice({
   );
 }
 
+function EditsLostWarning() {
+  return (
+    <Alert
+      color="warning"
+      variant="soft"
+      title="Deine Änderungen gehen verloren"
+      description="Ein neuer Plan ersetzt diesen Vorschlag samt allem, was du daran geändert hast."
+    />
+  );
+}
+
 export function ProfileStep({
   view,
   update,
   onCreate,
-}: Props & { onCreate: () => void }) {
+  losesEdits = false,
+}: Props & {
+  onCreate: () => void;
+  /** A changed draft is waiting: a new plan would replace it. */
+  losesEdits?: boolean;
+}) {
+  const [asked, setAsked] = useState(false);
   const p: CardProfile = view.profile;
   const [openArea, setOpenArea] = useState<AreaId | null>(null);
   // Whether the open area opened by itself, after the one before was done.
@@ -1260,6 +1278,7 @@ export function ProfileStep({
             </Section>
 
             <div className="flex flex-col gap-2">
+              {asked && <EditsLostWarning />}
               <Button
                 color="primary"
                 size="lg"
@@ -1267,10 +1286,23 @@ export function ProfileStep({
                 disabled={
                   !view.canCreatePlan || errors.length > 0 || tooLong !== null
                 }
-                onClick={onCreate}
+                onClick={() => {
+                  if (losesEdits && !asked) setAsked(true);
+                  else onCreate();
+                }}
               >
-                Trainingsplan erstellen
+                {asked ? "Trotzdem neu erstellen" : "Trainingsplan erstellen"}
               </Button>
+              {asked && (
+                <Button
+                  color="secondary"
+                  variant="outline"
+                  block
+                  onClick={() => setAsked(false)}
+                >
+                  Abbrechen
+                </Button>
+              )}
               {missing.length > 0 && (
                 <p className="m-0 text-center text-sm text-secondary">
                   Es fehlt noch: {missing.join(", ")}
@@ -2513,6 +2545,18 @@ export function PlanOverview({
   );
 }
 
+/** The draft was built from other answers: said above and beside the button. */
+function OutdatedNotice() {
+  return (
+    <Alert
+      color="warning"
+      variant="soft"
+      title="Deine Angaben haben sich geändert"
+      description="Dieser Vorschlag passt nicht mehr dazu. Erstelle den Plan neu, dann kannst du ihn ändern und bestätigen."
+    />
+  );
+}
+
 export function PlanStep({
   view,
   state,
@@ -2542,12 +2586,14 @@ export function PlanStep({
   // Built from other answers than the current ones: only a rebuild counts.
   const outdated = state.plan_outdated === true;
   // Changes since the proposal (own edits, chat) are lost by a rebuild.
-  const edited =
-    !outdated &&
-    state.plan !== null &&
-    state.session.plan_draft_reference !== null &&
-    state.plan.row_revision !== state.session.plan_draft_reference.row_revision;
+  const edited = editedSinceProposal(state);
   const [askRebuild, setAskRebuild] = useState(false);
+  const rebuild = () => {
+    if (edited && !askRebuild) setAskRebuild(true);
+    else onRebuild();
+  };
+  // An outdated draft is only read: edits to it would be thrown away.
+  const finisher = cardioFinisherOf(state, editor);
   const sessions = useMemo(() => proposalSessionsOf(state), [state]);
   const planExtras = planExtrasOf(
     state.plan,
@@ -2584,6 +2630,8 @@ export function PlanStep({
         </div>
       </div>
 
+      {outdated && <OutdatedNotice />}
+
       {plan.limits && (
         <Alert
           color="warning"
@@ -2608,7 +2656,7 @@ export function PlanStep({
           profile={view.profile}
           onAsk={onAsk}
           goals={goalLines}
-          editing={{ sessions, editor }}
+          editing={outdated ? undefined : { sessions, editor }}
           extras={planExtrasOf(
             state.plan,
             state.plan_insights,
@@ -2620,10 +2668,16 @@ export function PlanStep({
             ) : undefined
           }
           explanationAbove
-          finisher={cardioFinisherOf(state, editor)}
-          dayPicker={(d) => (
-            <DayPicker state={state} sessionId={d.id} editor={editor} />
-          )}
+          finisher={
+            finisher && { ...finisher, disabled: outdated || finisher.disabled }
+          }
+          dayPicker={
+            outdated
+              ? undefined
+              : (d) => (
+                  <DayPicker state={state} sessionId={d.id} editor={editor} />
+                )
+          }
         />
       ) : (
         <Alert
@@ -2651,31 +2705,18 @@ export function PlanStep({
 
       <div className="flex flex-col gap-2">
         <ConfirmBlockers lines={outdated ? [] : blockers} />
-        {outdated && (
-          <Alert
-            color="warning"
-            variant="soft"
-            title="Deine Angaben haben sich geändert"
-            description="Dieser Vorschlag passt nicht mehr dazu. Erstelle den Plan neu, dann kannst du ihn bestätigen."
-          />
-        )}
-        {askRebuild && (
-          <Alert
-            color="warning"
-            variant="soft"
-            title="Deine Änderungen gehen verloren"
-            description="Ein neuer Plan ersetzt diesen Vorschlag samt allem, was du daran geändert hast."
-          />
-        )}
+        {outdated && <OutdatedNotice />}
+        {askRebuild && <EditsLostWarning />}
         {outdated ? (
           <Button
             color="primary"
             size="lg"
             block
             loading={busy === "plan"}
-            onClick={onRebuild}
+            onClick={rebuild}
           >
-            <ArrowRotateCcw className="size-4" /> Plan neu erstellen
+            <ArrowRotateCcw className="size-4" />{" "}
+            {askRebuild ? "Trotzdem neu erstellen" : "Plan neu erstellen"}
           </Button>
         ) : (
           <Button
@@ -2692,25 +2733,37 @@ export function PlanStep({
             Plan bestätigen
           </Button>
         )}
-        <div className={outdated ? "flex flex-col" : "grid grid-cols-2 gap-2"}>
+        <div
+          className={
+            outdated && !askRebuild ? "flex flex-col" : "grid grid-cols-2 gap-2"
+          }
+        >
           {!outdated && (
             <Button
               color="secondary"
               variant="soft"
               block
               loading={busy === "plan"}
-              onClick={() => {
-                if (edited && !askRebuild) setAskRebuild(true);
-                else onRebuild();
-              }}
+              onClick={rebuild}
             >
               <ArrowRotateCcw className="size-4" />{" "}
               {askRebuild ? "Trotzdem neu" : "Neu erstellen"}
             </Button>
           )}
-          <Button color="secondary" variant="outline" block onClick={onBack}>
-            Angaben ändern
-          </Button>
+          {askRebuild ? (
+            <Button
+              color="secondary"
+              variant="outline"
+              block
+              onClick={() => setAskRebuild(false)}
+            >
+              Abbrechen
+            </Button>
+          ) : (
+            <Button color="secondary" variant="outline" block onClick={onBack}>
+              Angaben ändern
+            </Button>
+          )}
         </div>
         {/* With editable rows the legend above says it. */}
         {strength && sessions.size === 0 && (

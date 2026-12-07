@@ -4,8 +4,13 @@
 import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { EMPTY, viewOf } from "../src/views/demo/model";
-import { notesError } from "../src/views/model/onboarding";
-import { ProfileStep } from "../src/views/onboarding/steps";
+import {
+  cardViewOf,
+  editedSinceProposal,
+  notesError,
+} from "../src/views/model/onboarding";
+import { PlanStep, ProfileStep } from "../src/views/onboarding/steps";
+import { proposedPlan, STRENGTH } from "./helpers/v2-proposal";
 
 vi.mock("skybridge/web", () => ({
   DataLLM: ({ children }: { children: unknown }) => children,
@@ -46,5 +51,48 @@ describe("U3: wishes over the limit", () => {
     expect(long).toContain("Zeichen, höchstens 600");
     expect(long).toContain("Bitte kürze erst");
     expect(profileScreen("Knie schonen")).not.toContain("Bitte kürze erst");
+  });
+});
+
+const planScreen = (state: Parameters<typeof cardViewOf>[0]) =>
+  renderToStaticMarkup(
+    <PlanStep
+      view={cardViewOf(state, "open", "2026-12-03", "v2")}
+      state={state}
+      reload={async () => {}}
+      busy={null}
+      update={noop}
+      onConfirm={noop}
+      onRebuild={noop}
+      onBack={noop}
+    />,
+  );
+
+describe("U6: a draft built from other answers", () => {
+  it("still counts own changes, which a rebuild loses", async () => {
+    const c = await proposedPlan(STRENGTH);
+    expect(editedSinceProposal(await c.state())).toBe(false);
+    const [first] = (await c.state()).plan!.sessions;
+    await c.edit([
+      {
+        type: "set_session_weekday",
+        session_id: first!.session_id,
+        preferred_weekday: 6,
+      },
+    ]);
+    const state = { ...(await c.state()), plan_outdated: true as const };
+    expect(editedSinceProposal(state)).toBe(true);
+  });
+
+  it("says so above the plan too", async () => {
+    const c = await proposedPlan(STRENGTH);
+    const notices = (html: string) =>
+      html.split("Deine Angaben haben sich geändert").length - 1;
+    expect(notices(planScreen(await c.state()))).toBe(0);
+    const html = planScreen({ ...(await c.state()), plan_outdated: true as const });
+    expect(notices(html)).toBe(2);
+    expect(html.indexOf("Deine Angaben haben")).toBeLessThan(
+      html.indexOf("Dein Ziel"),
+    );
   });
 });

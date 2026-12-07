@@ -15,6 +15,7 @@ import {
 } from "../../shared/onboarding-contract.js";
 import { useOpeningResult } from "../arnold-client.js";
 import { useHostTheme } from "../use-host-theme.js";
+import { editedSinceProposal } from "../model/onboarding.js";
 import { AppShell } from "./app.js";
 import type { Screen } from "./dashboard.js";
 import { Stepper } from "./parts.js";
@@ -202,6 +203,9 @@ function Flow({
                 view={view}
                 busy={s.busy}
                 update={s.update}
+                losesEdits={
+                  view.phase === "plan" && editedSinceProposal(s.state)
+                }
                 onCreate={() => {
                   setEditing(false);
                   void s.createPlan();
