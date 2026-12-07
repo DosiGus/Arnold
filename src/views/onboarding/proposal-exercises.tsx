@@ -302,9 +302,10 @@ function Row({
           <span className="text-xs break-words text-secondary">
             {saving ? "speichert …" : row.detail}
           </span>
-          {row.loadNote && load.kind === "open" && (
+          {load.kind === "open" && (row.loadNote || row.noEstimate) && (
             <span className="text-xs break-words text-secondary">
-              {row.loadNote}
+              {row.loadNote ??
+                "Dafür hat Arnold keine Schätzung. Trag das Gewicht selbst ein."}
             </span>
           )}
         </span>
@@ -602,30 +603,39 @@ export function ProposalExercises({
 /** Above the sessions: missing weights and "Arnold schätzen lassen". */
 export function MissingLoads({
   count,
+  estimable,
   editor,
 }: {
   count: number;
+  /** Of those, how many Arnold has an estimate for. */
+  estimable: number;
   editor: ProposalEditor;
 }) {
   const [busy, setBusy] = useState(false);
   if (!count) return null;
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-secondary-soft px-3 py-2">
-      <p className="m-0 text-sm">{missingLoadsText(count)}</p>
-      <Button
-        color="secondary"
-        variant="outline"
-        size="md"
-        loading={busy}
-        onClick={() => {
-          setBusy(true);
-          void editor
-            .edit([{ type: "estimate_plan_loads" }])
-            .finally(() => setBusy(false));
-        }}
-      >
-        <Sparkles className="size-4" /> Arnold schätzen lassen
-      </Button>
+      <p className="m-0 text-sm">
+        {missingLoadsText(count)}
+        {!estimable &&
+          " Dafür hat Arnold keine Schätzung: Öffne die Einheit und trag das Gewicht selbst ein."}
+      </p>
+      {estimable > 0 && (
+        <Button
+          color="secondary"
+          variant="outline"
+          size="md"
+          loading={busy}
+          onClick={() => {
+            setBusy(true);
+            void editor
+              .edit([{ type: "estimate_plan_loads" }])
+              .finally(() => setBusy(false));
+          }}
+        >
+          <Sparkles className="size-4" /> Arnold schätzen lassen
+        </Button>
+      )}
     </div>
   );
 }

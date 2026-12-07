@@ -9,6 +9,7 @@
  */
 import { suggestionsForSetup } from "../../shared/setup-goals.js";
 import { MIN_AGE_YEARS } from "../../analytics/planner/constants.js";
+import { canEstimateStartLoad } from "../../analytics/start-load.js";
 import { RUN_CARD_TEXT, runCardName } from "../../shared/run-card-text.js";
 import { cardWords } from "../../shared/card-words.js";
 import { holdSchemeOf, supersetLabelsOf } from "./plan-v2.js";
@@ -1595,6 +1596,8 @@ export type ProposalRow = {
   load: ProposalLoad;
   /** Why the weight stays open although Arnold usually estimates it. */
   loadNote: string | null;
+  /** Arnold has no table for it: only the user can name the weight. */
+  noEstimate?: true;
   basis: string | null;
   /** Sets and repetition range as stored; null when not stated. */
   sets: number | null;
@@ -1724,6 +1727,11 @@ export function proposalSessionsOf(
             item.target_load_basis,
             bodyKnown,
           ),
+          ...(canEstimateStartLoad(item.exercise_id) &&
+          item.target_load_basis !== "added" &&
+          item.target_load_basis !== "bodyweight_only"
+            ? {}
+            : { noEstimate: true as const }),
           basis: item.target_load_basis ?? null,
           sets: item.target_sets ?? null,
           repMin: item.rep_min ?? null,
@@ -1765,6 +1773,17 @@ export const missingLoadsOf = (sessions: Map<string, ProposalSession>) =>
   [...sessions.values()].reduce(
     (n, s) =>
       n + s.rows.filter((r) => r.load.kind === "open" && !r.loadNote).length,
+    0,
+  );
+
+/** Of the missing weights, those "Arnold schätzen lassen" can fill. */
+export const estimableLoadsOf = (sessions: Map<string, ProposalSession>) =>
+  [...sessions.values()].reduce(
+    (n, s) =>
+      n +
+      s.rows.filter(
+        (r) => r.load.kind === "open" && !r.loadNote && !r.noEstimate,
+      ).length,
     0,
   );
 

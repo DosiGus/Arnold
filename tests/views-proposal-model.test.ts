@@ -12,6 +12,7 @@ import {
 import { describe, expect, it } from "vitest";
 import type { OnboardingState } from "../src/shared/onboarding-contract";
 import {
+  estimableLoadsOf,
   loadWheelOf,
   missingLoadsOf,
   missingLoadsText,
@@ -192,6 +193,31 @@ describe("a band exercise (stress test, small items)", () => {
   it("says Band, not Körpergewicht", () => {
     expect(pill("Widerstandsband")).toBe("Band");
     expect(pill("Körpergewicht")).toBe("Körpergewicht");
+  });
+});
+
+describe("weights Arnold has no estimate for (U10)", () => {
+  const withOpen = (exercise_id: string) =>
+    ({
+      ...state,
+      plan: {
+        ...state.plan!,
+        sessions: state.plan!.sessions.map((s) => ({
+          ...s,
+          exercises: s.exercises.map((e) =>
+            e.plan_item_id === "c" ? { ...e, exercise_id } : e,
+          ),
+        })),
+      },
+    }) as unknown as OnboardingState;
+
+  it("offers the estimate only where there is one", () => {
+    const assisted = proposalSessionsOf(withOpen("assisted-pull-up-machine"));
+    expect(missingLoadsOf(assisted)).toBe(1);
+    expect(estimableLoadsOf(assisted)).toBe(0);
+    expect(assisted.get("s1")!.rows[2]!.noEstimate).toBe(true);
+    const bench = proposalSessionsOf(withOpen("bench-press"));
+    expect(estimableLoadsOf(bench)).toBe(1);
   });
 });
 

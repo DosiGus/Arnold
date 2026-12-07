@@ -96,6 +96,7 @@ import {
   doubleRunDaysOf,
   doubleStrengthDaysOf,
   editedSinceProposal,
+  estimableLoadsOf,
   firstUnitNameOf,
   goalsWithoutExerciseOf,
   headCountsOf,
@@ -2484,7 +2485,11 @@ export function PlanOverview({
       {editing && (
         <>
           <EditError editor={editing.editor} />
-          <MissingLoads count={missing} editor={editing.editor} />
+          <MissingLoads
+            count={missing}
+            estimable={estimableLoadsOf(editing.sessions)}
+            editor={editing.editor}
+          />
         </>
       )}
 
