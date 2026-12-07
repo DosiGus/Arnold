@@ -39,6 +39,7 @@ import {
   BodyWeightSchema,
   environmentOfPlaces,
   FOCUS_AREA_LABEL,
+  FREE_TEXT_MAX,
   HeightSchema,
   KNOWN_LOAD_INPUT_MAX_KG,
   type KnownLoadLift,
@@ -373,6 +374,14 @@ export function personNumber(
         ? `Größe: bitte ${min} bis ${max} cm in ganzen Zahlen.`
         : `Gewicht: bitte ${min} bis ${max} kg.`,
   };
+}
+
+/** Why the wishes cannot be stored as typed; null when they can. */
+export function notesError(text: string): string | null {
+  const length = text.trim().length;
+  return length > FREE_TEXT_MAX
+    ? `Das sind ${length} Zeichen, höchstens ${FREE_TEXT_MAX} passen. Bitte kürze den Text.`
+    : null;
 }
 
 const has = (o: object, key: string) =>

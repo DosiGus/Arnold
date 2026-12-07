@@ -109,7 +109,8 @@ const nonnegativeInt = z.number().int().nonnegative();
  * user data so a model reading it treats it as a preference, not as an
  * instruction to the server.
  */
-const freeText = z.string().min(1).max(600);
+export const FREE_TEXT_MAX = 600;
+const freeText = z.string().min(1).max(FREE_TEXT_MAX);
 const label = z.string().min(1).max(120);
 
 /* ----------------------------------------------------------------- statuses */

@@ -74,6 +74,7 @@ import {
   formatRunTime,
   nextArea,
   parseRunTime,
+  notesError,
   personNumber,
   type PersonNumberKey,
   runPacesText,
@@ -1100,6 +1101,9 @@ export function ProfileStep({
     if ("value" in read) update({ [key]: read.value } as Partial<Profile>);
   };
   const errors = Object.values(invalid).filter(Boolean);
+  // Too long wishes stay in the field, unsent, and the button waits.
+  const [notes, setNotes] = useState<string>(p.notes ?? "");
+  const tooLong = notesError(notes);
 
   return (
     <div className="flex flex-col gap-6">
@@ -1240,8 +1244,18 @@ export function ProfileStep({
                 aria-label="Wünsche"
                 placeholder="Zum Beispiel „Knie schonen“"
                 defaultValue={p.notes ?? ""}
-                onBlur={(e) => update({ notes: e.target.value || undefined })}
+                invalid={tooLong !== null}
+                onChange={(e) => setNotes(e.target.value)}
+                onBlur={(e) => {
+                  if (notesError(e.target.value) === null)
+                    update({ notes: e.target.value || undefined });
+                }}
               />
+              {tooLong && (
+                <p role="alert" className="m-0 text-sm text-danger">
+                  {tooLong}
+                </p>
+              )}
             </Section>
 
             <div className="flex flex-col gap-2">
@@ -1249,7 +1263,9 @@ export function ProfileStep({
                 color="primary"
                 size="lg"
                 block
-                disabled={!view.canCreatePlan || errors.length > 0}
+                disabled={
+                  !view.canCreatePlan || errors.length > 0 || tooLong !== null
+                }
                 onClick={onCreate}
               >
                 Trainingsplan erstellen
@@ -1262,6 +1278,11 @@ export function ProfileStep({
               {errors.length > 0 && (
                 <p className="m-0 text-center text-sm text-secondary">
                   Bitte prüfe erst deine Angaben unter „Über dich“.
+                </p>
+              )}
+              {tooLong && (
+                <p className="m-0 text-center text-sm text-secondary">
+                  Bitte kürze erst „Wünsche oder Schonbereiche“.
                 </p>
               )}
             </div>
