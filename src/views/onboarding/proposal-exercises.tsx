@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { ExerciseAlternativesSchema } from "../../shared/exercise-alternatives-contract.js";
 import { useArnoldTool } from "../arnold-client.js";
 import {
+  holdSecondsOf,
   kgNumber,
   loadWheelOf,
   missingLoadsText,
@@ -153,6 +154,50 @@ function RepsEditor({
   );
 }
 
+/** Sets and hold time of a hold exercise. */
+function HoldEditor({
+  row,
+  onSave,
+  onCancel,
+}: {
+  row: ProposalRow;
+  onSave: (v: { sets: number; seconds: number }) => void;
+  onCancel: () => void;
+}) {
+  const [sets, setSets] = useState(row.sets ?? 3);
+  const [seconds, setSeconds] = useState(row.seconds ?? 30);
+  return (
+    <div className="flex flex-col gap-3 pt-1 pb-3">
+      <WheelGroup>
+        <Wheel
+          label={`Sätze für ${row.name}`}
+          values={SET_VALUES}
+          value={sets}
+          onChange={setSets}
+          valueText={(v) => `${v} Sätze`}
+        />
+        <WheelUnit>Sätze à</WheelUnit>
+        <Wheel
+          label={`Sekunden für ${row.name}`}
+          values={holdSecondsOf(row.seconds ?? 30)}
+          value={seconds}
+          onChange={setSeconds}
+          valueText={(v) => `${v} Sekunden`}
+        />
+        <WheelUnit>Sekunden</WheelUnit>
+      </WheelGroup>
+      <div className="flex flex-col gap-2">
+        <Button color="primary" block onClick={() => onSave({ sets, seconds })}>
+          Übernehmen
+        </Button>
+        <Button color="secondary" variant="ghost" block onClick={onCancel}>
+          Abbrechen
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 /* ----------------------------------------------------------------- swap */
 
 function SwapList({
@@ -235,6 +280,7 @@ function Row({
   setPanel,
   onLoad,
   onReps,
+  onHold,
   onSwap,
   onReorder,
   selected,
@@ -250,6 +296,7 @@ function Row({
   setPanel: (p: OpenPanel) => void;
   onLoad: (kg: number | null) => void;
   onReps: (v: { sets: number; repMin: number; repMax: number }) => void;
+  onHold: (v: { sets: number; seconds: number }) => void;
   onSwap: (exerciseId: string) => void;
   /** "Position tauschen": this row is picked up. */
   onReorder: () => void;
@@ -340,9 +387,11 @@ function Row({
               show: pillText !== null,
             },
             {
-              label: "Sätze und Wiederholungen",
+              label: row.hold
+                ? "Sätze und Sekunden"
+                : "Sätze und Wiederholungen",
               run: () => open("reps"),
-              show: !row.hold,
+              show: true,
             },
           ]
             .filter((a) => a.show)
@@ -372,7 +421,18 @@ function Row({
           }}
         />
       )}
-      {mode === "reps" && (
+      {mode === "reps" && row.hold && (
+        <HoldEditor
+          key={`${row.sets}-${row.seconds}`}
+          row={row}
+          onCancel={() => setPanel(null)}
+          onSave={(v) => {
+            setPanel(null);
+            onHold(v);
+          }}
+        />
+      )}
+      {mode === "reps" && !row.hold && (
         <RepsEditor
           key={`${row.sets}-${row.repMin}-${row.repMax}`}
           row={row}
@@ -578,6 +638,15 @@ export function ProposalExercises({
                     rep_min: repMin,
                     rep_max: repMax,
                   },
+                },
+              ])
+            }
+            onHold={({ sets, seconds }) =>
+              void save(row.id, [
+                {
+                  type: "update_plan_exercise_targets",
+                  plan_item_id: row.id,
+                  targets: { target_sets: sets, target_seconds: seconds },
                 },
               ])
             }

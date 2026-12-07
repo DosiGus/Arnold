@@ -1605,6 +1605,8 @@ export type ProposalRow = {
   repMax: number | null;
   /** A hold exercise counts seconds, so it has no repetition range. */
   hold: boolean;
+  /** The hold time, for a hold exercise. */
+  seconds?: number;
 };
 
 export type ProposalSession = {
@@ -1737,6 +1739,9 @@ export function proposalSessionsOf(
           repMin: item.rep_min ?? null,
           repMax: item.rep_max ?? null,
           hold: item.target_seconds != null,
+          ...(item.target_seconds != null
+            ? { seconds: item.target_seconds }
+            : {}),
           load: proposalLoadOf({
             kg: item.target_load_kg,
             canHaveLoad:
@@ -1790,6 +1795,15 @@ export const estimableLoadsOf = (sessions: Map<string, ProposalSession>) =>
 /** "Bei 1 Übung fehlt …" / "Bei 3 Übungen fehlt …" */
 export const missingLoadsText = (n: number) =>
   `Bei ${n} ${n === 1 ? "Übung" : "Übungen"} fehlt noch ein Gewicht.`;
+
+/**
+ * The hold times the wheel offers: 5-second steps up to 3 minutes; the
+ * current time is always in.
+ */
+export const holdSecondsOf = (current: number): number[] =>
+  [
+    ...new Set([...Array.from({ length: 36 }, (_, i) => (i + 1) * 5), current]),
+  ].sort((a, b) => a - b);
 
 /**
  * The weights the wheel offers: 2,5-kg steps for a total or machine weight,

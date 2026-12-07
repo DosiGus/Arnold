@@ -1,14 +1,16 @@
 /**
- * Moving units of the plan proposal back and forth: what the second click test
- * found (U5). Synthetic profiles only.
+ * Editing the plan proposal: what the second click test found (U5 moving back
+ * and forth, U11 hold exercises). Synthetic profiles only.
  */
 import { describe, expect, it } from "vitest";
 import { runCardName } from "../src/shared/run-card-text";
 import {
   cardPlanFrom,
   doubleRunDaysOf,
+  holdSecondsOf,
+  proposalSessionsOf,
 } from "../src/views/model/onboarding";
-import { MIXED, proposedPlan } from "./helpers/v2-proposal";
+import { MIXED, proposedPlan, STRENGTH } from "./helpers/v2-proposal";
 
 const FOUR_DAYS = {
   ...MIXED,
@@ -65,8 +67,9 @@ describe("U5: runs and names after moving back and forth", () => {
     expect(await names()).toContain("Oberkörper, zweite am Freitag");
 
     await move(fri!.session_id, 2);
-    expect((await plan()).run_sessions!.map((r) => r.preferred_weekday).sort())
-      .toEqual([2, 5]);
+    expect(
+      (await plan()).run_sessions!.map((r) => r.preferred_weekday).sort(),
+    ).toEqual([2, 5]);
     // Alone on its day again, no name says "zweite" or an old day.
     expect(await names()).toEqual([
       "Unterkörper Montag",
@@ -94,5 +97,37 @@ describe("U5: runs and names after moving back and forth", () => {
     expect(runCardName("Grundlage Freitag", "base")).toBe(
       "Lockerer Dauerlauf (Freitag)",
     );
+  });
+});
+
+describe("U11: sets and seconds of a hold exercise", () => {
+  it("are offered on the row and stored", async () => {
+    const c = await proposedPlan(STRENGTH);
+    const [item] = (await c.state()).plan!.sessions[0]!.exercises;
+    const swapped = await c.edit([
+      {
+        type: "replace_plan_exercise",
+        plan_item_id: item!.plan_item_id,
+        new_exercise_id: "side-plank",
+      },
+    ]);
+    expect(swapped.ok).toBe(true);
+    const row = async () =>
+      [...proposalSessionsOf(await c.state()).values()]
+        .flatMap((s) => s.rows)
+        .find((r) => r.hold)!;
+    const held = await row();
+    expect(held.seconds).toBeGreaterThan(0);
+    expect(holdSecondsOf(47)).toContain(47);
+
+    const stored = await c.edit([
+      {
+        type: "update_plan_exercise_targets",
+        plan_item_id: held.id,
+        targets: { target_sets: 2, target_seconds: 45 },
+      },
+    ]);
+    expect(stored.ok).toBe(true);
+    expect(await row()).toMatchObject({ sets: 2, seconds: 45 });
   });
 });
