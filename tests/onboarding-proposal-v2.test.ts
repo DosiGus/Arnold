@@ -786,4 +786,44 @@ describe("lifts the user gave a weight for (stress test round 2)", () => {
     expect(leading).toContain("bench-press");
     expect(leading).toContain("squat");
   });
+
+  it("are placed even when the model picks something else", async () => {
+    const known_loads = { "bench-press": { kg: 60, reps: 8 } };
+    const run = async (extra: Record<string, unknown>) => {
+      const { runtime, service } = await setup("v2", {
+        ...GYM,
+        known_loads,
+        ...extra,
+      } as Training);
+      const brief = await service.getBrief({});
+      const picks = brief.week_plan!.sessions.flatMap((s) => {
+        const taken = new Set<string>();
+        return s.slots.flatMap((slot) => {
+          const other = slot.candidates.find(
+            (c) => c.exercise_id !== "bench-press" && !taken.has(c.exercise_id),
+          );
+          if (!other) return [];
+          taken.add(other.exercise_id);
+          return [{ slot_id: slot.slot_id, exercise_id: other.exercise_id }];
+        });
+      });
+      const done = await submit(service, picks);
+      expect(done.ok, JSON.stringify(done.error)).toBe(true);
+      const data = await runtime.store.read();
+      return data.planItems.map((i) => i.exercise_id);
+    };
+    expect(await run({})).toContain("bench-press");
+    // A wish for another press keeps the model's picks.
+    expect(
+      await run({
+        preferred_exercise_ids: [
+          "chest-press-machine",
+          "dumbbell-bench-press",
+          "incline-dumbbell-press",
+          "chest-dips",
+        ],
+        avoided_exercise_ids: ["bench-press"],
+      }),
+    ).not.toContain("bench-press");
+  });
 });

@@ -323,7 +323,7 @@ const CONFLICT_TASK =
   "Die Angaben widersprechen sich, so lässt sich keine Woche planen (week_plan.conflicts). Den Nutzer fragen, welche der Möglichkeiten (options_de) gelten soll, die Antwort mit update_onboarding_profile speichern und den Brief neu holen. Noch keinen Vorschlag übergeben.";
 
 /** The goal lifts the user gave a current figure for. */
-const namedLifts = (profile: OnboardingProfile) =>
+export const namedLifts = (profile: OnboardingProfile) =>
   new Set<string>([
     ...Object.keys(normalizeKnownLoads(profile.training.known_loads)).filter(
       (id) => (GOAL_LIFTS as readonly string[]).includes(id),
@@ -362,7 +362,7 @@ function constraintsOf(
   if (strength)
     lines.push(
       "Einheiten und Wochentage in week_plan.sessions sind fest. Sätze und Wiederholungen je Platz sind Arnolds Vorschlag: Innerhalb von sets_range und nahe an reps darfst du sie im pick anpassen (target_sets, rep_min, rep_max), wenn das zum Ziel und Stand des Nutzers besser passt. Plätze mit sets null sind freiwillige Zusatzübungen: mit target_sets aus sets_range hinzunehmen, wenn die Zeit reicht.",
-      "Übungen, für die der Nutzer ein Gewicht oder Wiederholungen genannt hat, stehen vorn in ihrem Platz: Nimm sie, außer er wünscht etwas anderes.",
+      "Übungen, für die der Nutzer ein Gewicht oder Wiederholungen genannt hat, stehen vorn in ihrem Platz: Nimm sie. Fehlt eine, setzt Arnold sie selbst ein. Will der Nutzer dort eine andere Übung, speichere sie vorher als preferred_exercise_ids; will er die genannte nicht, als avoided_exercise_ids.",
       "week_plan.more_exercises nennt alle weiteren passenden Übungen je Bewegungsmuster (exercise_id, Name). Will der Nutzer eine bestimmte Übung oder Abwechslung, darfst du für einen Platz eine Übung daraus mit demselben pattern nehmen.",
       "Je Platz genau eine exercise_id aus seinen candidates wählen; der erste ist Arnolds Vorschlag für diesen Plan, wechsle bewusst ab, wenn der Nutzer Abwechslung möchte. Eine andere Übung nur auf Wunsch des Nutzers und nur mit demselben Bewegungsmuster (pattern) und derselben Messart (Wiederholungen oder Sekunden) wie der Platz; sonst lehnt Arnold den Vorschlag ab. Keine Übung doppelt in einer Einheit.",
       "Zeitgrenze jeder Krafteinheit ist availability.session_minutes und gilt nur für den Kraftblock (Aufwärmen, Sätze, Pausen, Wechsel); Mobility nach Kraft, Cardio-Ausklang und ein angehängter Lauf kommen freiwillig obendrauf und zählen nie gegen die Zeitgrenze. planned_min je Einheit ist die Gesamtzeit samt dieser Extras, mit dem ersten Kandidaten jedes Platzes gerechnet. Übungen mit langer Satzdauer (Halteübungen, einseitige Übungen) oder mehr Sätze an mehreren Plätzen derselben Einheit überschreiten die Zeitgrenze zusammen leicht; dann den ersten Kandidaten nehmen oder dem Nutzer die längere Einheit nennen.",

@@ -135,7 +135,12 @@ import {
 } from "../../analytics/planner/constants.js";
 import type { DraftStartLoads } from "../plan/service.js";
 import type { PlannerProfileResult } from "../plan/planner-profile.js";
-import { BriefInputMissingError, buildBriefV2 } from "./brief-v2.js";
+import {
+  BriefInputMissingError,
+  buildBriefV2,
+  namedLifts,
+} from "./brief-v2.js";
+import { keepNamedLifts } from "./named-lifts.js";
 import { createPlannerProfileSource } from "./planner-source.js";
 import { warmupSets } from "../../analytics/warmup.js";
 import { weightStep } from "../../analytics/progression.js";
@@ -2415,47 +2420,66 @@ export class OnboardingService {
         .filter((pick) => pick.rep_min != null || pick.rep_max != null)
         .map((pick) => pick.slot_id),
     );
-    const eased = easePullUps(
-      built,
-      scaffold,
-      exercises,
-      profile.training.known_pull_up,
-      named,
-    );
-    const loaded: BuiltPlan = {
-      ...eased,
-      strength: eased.strength.map((session) => ({
-        ...session,
-        exercises: withStartLoads(
-          [
-            {
-              session_name: session.session_name,
-              exercises: session.exercises,
-            } as TrainingSessionInput,
-          ],
-          profile,
-          known,
-          (exercise) => !named.has((exercise as BuiltExercise).slot_id ?? ""),
-        )[0]!.exercises as BuiltExercise[],
-      })),
+    const assemble = (from: BuiltPlan) => {
+      const eased = easePullUps(
+        from,
+        scaffold,
+        exercises,
+        profile.training.known_pull_up,
+        named,
+      );
+      const loaded: BuiltPlan = {
+        ...eased,
+        strength: eased.strength.map((session) => ({
+          ...session,
+          exercises: withStartLoads(
+            [
+              {
+                session_name: session.session_name,
+                exercises: session.exercises,
+              } as TrainingSessionInput,
+            ],
+            profile,
+            known,
+            (exercise) => !named.has((exercise as BuiltExercise).slot_id ?? ""),
+          )[0]!.exercises as BuiltExercise[],
+        })),
+      };
+      return {
+        // One plan write per onboarding request id: a retried submission is
+        // replayed by the plan service instead of creating a second draft.
+        request_id: `onb-plan-${input.request_id}`,
+        scaffold,
+        built: loaded,
+        overrides: input.overrides ?? [],
+        origin: input.origin === "manual" ? "manual" : "ai_proposal",
+        name: input.name,
+        ...(input.explanation ? { explanation: input.explanation } : {}),
+      } as const;
     };
-    const request = {
-      // One plan write per onboarding request id: a retried submission is
-      // replayed by the plan service instead of creating a second draft.
-      request_id: `onb-plan-${input.request_id}`,
-      scaffold,
-      built: loaded,
-      overrides: input.overrides ?? [],
-      origin: input.origin === "manual" ? "manual" : "ai_proposal",
-      name: input.name,
-      ...(input.explanation ? { explanation: input.explanation } : {}),
-    } as const;
 
     // Checked before anything is stored (dry run): nothing to undo.
-    const checked = await plans.createFromScaffold(
-      { ...request, dry_run: true },
-      context,
+    const check = (request: ReturnType<typeof assemble>) =>
+      plans.createFromScaffold({ ...request, dry_run: true }, context);
+    // With the user's own lifts in, as long as that plan passes the check.
+    const picks = input.picks ?? [];
+    const kept = keepNamedLifts(
+      scaffold,
+      picks,
+      exercises,
+      namedLifts(profile),
+      new Set(profile.training.preferred_exercise_ids ?? []),
     );
+    let request = assemble(
+      kept === picks
+        ? built
+        : buildPlanFromPicks(scaffold, [...kept], exercises),
+    );
+    let checked = await check(request);
+    if (kept !== picks && (!checked.ok || !checked.result?.plan)) {
+      request = assemble(built);
+      checked = await check(request);
+    }
     this.assertProposalValid(checked);
 
     const current = await this.openProposalPhase(
