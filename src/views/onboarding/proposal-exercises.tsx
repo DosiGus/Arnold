@@ -361,6 +361,8 @@ function Row({
       )}
       {mode === "load" && (
         <LoadEditor
+          // New values from the server while open: start from those.
+          key={JSON.stringify(row.load)}
           row={row}
           onCancel={() => setPanel(null)}
           onSave={(kg) => {
@@ -371,6 +373,7 @@ function Row({
       )}
       {mode === "reps" && (
         <RepsEditor
+          key={`${row.sets}-${row.repMin}-${row.repMax}`}
           row={row}
           onCancel={() => setPanel(null)}
           onSave={(v) => {

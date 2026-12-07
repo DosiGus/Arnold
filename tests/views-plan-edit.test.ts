@@ -154,6 +154,55 @@ describe("the plan edit queue", () => {
     expect(log.errors.at(-1)).toContain("aktuellen Stand");
   });
 
+  // U4: a stale card must not write its old values over newer ones.
+  const plan = (sets: number, otherSets = 3) =>
+    ({
+      sessions: [
+        {
+          session_id: "s1",
+          exercises: [
+            { plan_item_id: "i1", target_sets: sets },
+            { plan_item_id: "i2", target_sets: otherSets },
+          ],
+        },
+      ],
+    }) as unknown as DraftRef["plan"];
+  const reps: PlanEdit[] = [
+    {
+      type: "update_plan_exercise_targets",
+      plan_item_id: "i1",
+      targets: { target_sets: 2, rep_min: 8, rep_max: 10 },
+    },
+  ];
+  const stale = async (fresh: DraftRef["plan"]) => {
+    const server: { draft: DraftRef } = {
+      draft: { plan_version_id: "v1", row_revision: 1, plan: plan(2) },
+    };
+    const seen: number[] = [];
+    const run = setup(async (a) => {
+      seen.push(a.expected_row_revision);
+      if (a.expected_row_revision !== 4)
+        throw new ArnoldCallError("t", "REVISION_CONFLICT", "stale");
+      return ok(5);
+    }, server);
+    server.draft = { plan_version_id: "v1", row_revision: 4, plan: fresh };
+    return { done: await run.editor.edit(reps), seen, log: run.log };
+  };
+
+  it("does not repeat an edit whose position changed elsewhere", async () => {
+    const { done, seen, log } = await stale(plan(4));
+    expect(done).toBe(false);
+    expect(seen).toEqual([1]);
+    expect(log.errors.at(-1)).toContain("aktuellen Stand");
+    expect(log.reloads).toBe(1);
+  });
+
+  it("repeats it when only another position changed", async () => {
+    const { done, seen } = await stale(plan(2, 5));
+    expect(done).toBe(true);
+    expect(seen).toEqual([1, 4]);
+  });
+
   it("names the rule of a refused activation and says if an exception goes (W7-02)", () => {
     const refused = (code: string) =>
       new ArnoldCallError("activate_plan", "PLAN_INVALID", "", false, [
