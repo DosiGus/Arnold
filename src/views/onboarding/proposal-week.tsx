@@ -381,10 +381,12 @@ export function ProposalWeek({
             )}
           </span>
         </div>
-        <p className="m-0 text-sm text-secondary">
-          Die Reihenfolge bleibt fest. Verpasst du eine Krafteinheit, bleibt sie
-          die nächste in der Reihe.
-        </p>
+        {units.some((u) => u.kind === "strength") && (
+          <p className="m-0 text-sm text-secondary">
+            Die Reihenfolge bleibt fest. Verpasst du eine Krafteinheit, bleibt
+            sie die nächste in der Reihe.
+          </p>
+        )}
         <div className="flex flex-col gap-1">
           {(!fixed || morning) && (
             <div className="flex items-baseline justify-between gap-2 text-xs text-secondary">

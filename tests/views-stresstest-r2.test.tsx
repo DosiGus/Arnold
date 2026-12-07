@@ -9,8 +9,12 @@ import {
   editedSinceProposal,
   notesError,
 } from "../src/views/model/onboarding";
-import { cardioFinisherOf } from "../src/views/onboarding/proposal-week";
+import {
+  cardioFinisherOf,
+  ProposalWeek,
+} from "../src/views/onboarding/proposal-week";
 import { PlanStep, ProfileStep } from "../src/views/onboarding/steps";
+import { PLAN_RULES } from "../src/analytics/plan-rules/codes";
 import { proposedPlan, STRENGTH } from "./helpers/v2-proposal";
 
 vi.mock("skybridge/web", () => ({
@@ -121,5 +125,45 @@ describe("the cardio tick while saving", () => {
     expect(finisher.disabled).toBe(false);
     void finisher.onChange(false);
     expect(sent).toHaveLength(1);
+  });
+});
+
+describe("a plan of runs only", () => {
+  const week = (state: object) =>
+    renderToStaticMarkup(
+      <ProposalWeek
+        state={state as never}
+        plan={{ days: [] } as never}
+        editor={{
+          pending: false,
+          error: null,
+          clearError: noop,
+          edit: async () => true,
+        }}
+      />,
+    );
+  const run = {
+    session_id: "r1",
+    status: "active",
+    preferred_weekday: 1,
+  };
+  const strength = {
+    session_id: "s1",
+    preferred_weekday: 2,
+    exercises: [{ status: "active" }],
+  };
+
+  it("says nothing about strength sessions", () => {
+    const only = week({ plan: { sessions: [], run_sessions: [run] } });
+    expect(only).not.toContain("Krafteinheit");
+    const both = week({
+      plan: { sessions: [strength], run_sessions: [run] },
+    });
+    expect(both).toContain("Verpasst du eine Krafteinheit");
+  });
+
+  it("recommends no area nobody chose", () => {
+    const rule = PLAN_RULES.find((r) => r.code === "beginner_days_capped")!;
+    expect(rule.text_de).not.toContain("Mobility");
   });
 });
