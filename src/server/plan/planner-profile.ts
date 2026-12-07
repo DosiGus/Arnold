@@ -299,6 +299,12 @@ function patched(
  * (`days_per_week`, `session_minutes`, `primary_goal`, `environment`, with the
  * field paths of `requiredFieldsFor`). Pure; never throws on content.
  */
+/** Goals only strength serves; a running-only plan never takes them (stresstest r2 B). */
+const STRENGTH_ONLY_GOALS: ReadonlySet<string> = new Set([
+  "muscle_gain",
+  "strength",
+]);
+
 export function plannerProfileFor(
   raw: PlannerProfileRaw,
   changes?: PlannerProfilePatch,
@@ -314,18 +320,26 @@ export function plannerProfileFor(
   const runDays = runOnly
     ? (t.run?.weekdays?.length ?? null) || (t.run?.runs_per_week ?? null)
     : null;
+  // Stresstest r2 (B): strength answers given before strength was
+  // deselected (days, fixed days, minutes, a strength goal) stay stored but
+  // never steer a running-only plan; the running days come first.
   const days =
+    (runOnly ? runDays : null) ??
     t.days_per_week ??
     (t.training_days?.length ? t.training_days.length : null) ??
     raw.active_plan?.days_per_week ??
     runDays ??
     null;
-  const primary =
+  const storedGoal =
     t.primary_goal ??
-    (isGoal(raw.active_plan?.goal_key) ? raw.active_plan.goal_key : null) ??
-    (runOnly ? "endurance_running" : null);
-  const sessionMinutes =
-    t.session_minutes ?? (runOnly ? RUN_MINUTES_ASSUMED_PER_RUN : null);
+    (isGoal(raw.active_plan?.goal_key) ? raw.active_plan.goal_key : null);
+  const primary =
+    runOnly && (storedGoal === null || STRENGTH_ONLY_GOALS.has(storedGoal))
+      ? "endurance_running"
+      : storedGoal;
+  const sessionMinutes = runOnly
+    ? RUN_MINUTES_ASSUMED_PER_RUN
+    : (t.session_minutes ?? null);
   const named =
     t.environment ??
     environmentOfPlaces(t.places ?? []) ??
@@ -407,7 +421,8 @@ export function plannerProfileFor(
     strength_last_training: lastTrainingOf(t.strength_background),
     inactive_3m: inactiveOf(t.strength_background, t.run?.background),
     days_per_week: days,
-    training_days: t.training_days?.length ? isoDays(t.training_days) : null,
+    training_days:
+      !runOnly && t.training_days?.length ? isoDays(t.training_days) : null,
     days_change_weekly: t.days_change_weekly ?? null,
     session_minutes: sessionMinutes,
     run_placement: t.run_placement ?? null,

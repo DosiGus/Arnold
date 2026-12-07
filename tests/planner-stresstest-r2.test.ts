@@ -8,6 +8,7 @@ import {
   withPlacement,
   type CardProfile,
 } from "../src/views/model/onboarding";
+import { plannerProfileFor } from "../src/server/plan/planner-profile";
 import { CARD_STRENGTH, stressPlan } from "./helpers/stresstest-plan";
 
 const WD = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
@@ -151,5 +152,47 @@ describe("stresstest r2 A (d): the placement follows the stored running days", (
     const now = { ...stored, ...picked } as CardProfile;
     // Nothing remembered in the card after the reload.
     expect(withPlacement(picked, now, undefined).runPlacement).toBe("combine");
+  });
+});
+
+describe("stresstest r2 B: running only ignores deselected strength answers", () => {
+  test("old days, fixed days, minutes and a strength goal do not steer the runs", () => {
+    const result = plannerProfileFor({
+      setup: {
+        path: "arnold_plan",
+        person: {},
+        training: {
+          primary_goal: "muscle_gain",
+          experience: "intermediate",
+          days_per_week: 5,
+          training_days: ["mon", "tue", "wed", "thu", "fri"],
+          session_minutes: 30,
+          environment: "gym",
+          modules: {
+            strength: false,
+            running: true,
+            mobility: false,
+            morning_routine: false,
+          },
+          run: {
+            runs_per_week: 2,
+            weekdays: ["tue", "sat"],
+            background: { recent: "gt10", years: "1to3" },
+          },
+        },
+        revision: 2,
+        updated_at_utc: null,
+      },
+      run_profile: null,
+      mobility_profile: null,
+      health_notice: null,
+      active_plan: null,
+    } as any);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.profile.days_per_week).toBe(2);
+    expect(result.profile.training_days).toBeNull();
+    expect(result.profile.session_minutes).not.toBe(30);
+    expect(result.profile.primary_goal).toBe("endurance_running");
   });
 });
