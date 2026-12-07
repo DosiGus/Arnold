@@ -1651,6 +1651,14 @@ export function proposalSessionsOf(
   const out = new Map<string, ProposalSession>();
   if (!state.plan) return out;
   const estimated = new Set(state.load_estimates.map((e) => e.plan_item_id));
+  // Whether the estimate rests on anything about the body or a named weight.
+  const profile = state.session?.profile;
+  const bodyKnown =
+    !profile ||
+    profile.person.sex != null ||
+    profile.person.age_years != null ||
+    profile.person.body_weight_kg != null ||
+    Object.keys(profile.training.known_loads ?? {}).length > 0;
   const details = new Map(
     (state.proposal?.sessions ?? []).map((s) => [s.session_id, s]),
   );
@@ -1683,7 +1691,11 @@ export function proposalSessionsOf(
           ]
             .filter(Boolean)
             .join(" · "),
-          loadNote: loadNoteOf(m?.lightest_kg, item.target_load_basis),
+          loadNote: loadNoteOf(
+            m?.lightest_kg,
+            item.target_load_basis,
+            bodyKnown,
+          ),
           basis: item.target_load_basis ?? null,
           sets: item.target_sets ?? null,
           repMin: item.rep_min ?? null,
@@ -1708,10 +1720,14 @@ export function proposalSessionsOf(
 export const loadNoteOf = (
   lightestKg: number | undefined,
   basis: string | null | undefined,
-): string | null =>
-  lightestKg === undefined
-    ? null
-    : `Schon ${kgNumber(lightestKg)} kg${basis === "per_implement" ? " je Hantel" : ""} wären mehr, als deine Angaben hergeben. Nimm etwas Leichteres oder tausche die Übung.`;
+  bodyKnown = true,
+): string | null => {
+  if (lightestKg === undefined) return null;
+  const least = `${kgNumber(lightestKg)} kg${basis === "per_implement" ? " je Hantel" : ""}`;
+  return bodyKnown
+    ? `Schon ${least} wären mehr, als deine Angaben hergeben. Nimm etwas Leichteres oder tausche die Übung.`
+    : `Ohne Angaben zu deinem Körper schätzt Arnold vorsichtig: Schon ${least} könnten zu viel sein. Probiere es leichter oder tausche die Übung.`;
+};
 
 /**
  * Positions that could carry a weight but have none yet. Those with a note are

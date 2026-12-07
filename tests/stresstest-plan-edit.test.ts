@@ -16,6 +16,8 @@ import {
   doubleStrengthDaysOf,
   firstUnitNameOf,
   headCountsOf,
+  loadNoteOf,
+  proposalSessionsOf,
   warmupLineOf,
 } from "../src/views/model/onboarding";
 import { confirmBlockersOf } from "../src/views/model/plan-v2";
@@ -581,5 +583,35 @@ describe("N4: what the planner left out is said on the proposal", () => {
     });
     expect(runs.join(" ")).toContain("Du wolltest 2 Läufe pro Woche");
     expect([...days, ...runs].join(" ")).not.toMatch(/[a-z]_[a-z]/);
+  });
+});
+
+describe("N7: the note under a position without a start weight", () => {
+  it("names the user's answers only when there are some", () => {
+    expect(loadNoteOf(20, "total", true)).toContain("als deine Angaben");
+    expect(loadNoteOf(20, "total", false)).not.toContain("deine Angaben");
+    expect(loadNoteOf(20, "total", false)).toContain("Ohne Angaben");
+  });
+
+  it("knows from the profile whether anything about the body is stored", async () => {
+    const c = await proposedPlan(STRENGTH);
+    const state = await c.state();
+    const sessions = state.proposal!.sessions.map((s) => ({
+      ...s,
+      exercises: s.exercises.map((e) => ({ ...e, lightest_kg: 20 })),
+    }));
+    const noteOf = (person: typeof state.session.profile.person) =>
+      [
+        ...proposalSessionsOf({
+          ...state,
+          session: {
+            ...state.session,
+            profile: { ...state.session.profile, person },
+          },
+          proposal: { ...state.proposal!, sessions },
+        }).values(),
+      ][0]!.rows[0]!.loadNote;
+    expect(noteOf({})).toContain("Ohne Angaben");
+    expect(noteOf({ body_weight_kg: 60 })).toContain("als deine Angaben");
   });
 });
