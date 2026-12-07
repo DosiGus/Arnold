@@ -104,6 +104,17 @@ export interface SlotSpec {
   /** Push slot 3: angle differs from slot 1. */
   other_angle_than_first?: boolean;
   extra?: SlotFilterExtra;
+  /**
+   * Stresstest r2 (C): a focus place without a fitting exercise. Absent =
+   * dropped with a notice; null = not created; a spec = the place it
+   * replaced comes back.
+   */
+  fallback?: SlotSpec | null;
+  /**
+   * Stresstest r2 (C): the core place an arm focus left in the week; from
+   * this session time on, time never drops it.
+   */
+  keep_for_week_from_min?: number;
 }
 
 /** Leg patterns of the slot tables (VA-4: exported, OR-47). */
@@ -654,6 +665,14 @@ function deltHeadsOf(
   return place === "shoulder" ? ["side"] : ["rear"];
 }
 
+/**
+ * Stresstest r2 (C): from this session time the core place an arm focus
+ * adds to an upper day is kept against time; below it the main work comes first.
+ */
+const CORE_KEEP_FROM_MIN = 60;
+/** The same for the core place a full-body day keeps (it adds no place). */
+const CORE_KEEP_FULL_BODY_FROM_MIN = 45;
+
 /** Specs of a template for this session, with plane swap and the 48-h rule. */
 export function specsOf(
   template: SessionTemplateKey,
@@ -747,11 +766,40 @@ export function specsOf(
         extra: { ...extra, primary_muscles_any: [muscle] },
       });
       const armIdx = specs.findIndex(isArmsSlot);
+      const replaced = armIdx >= 0 ? specs[armIdx]! : null;
       // The free arms place belongs to the isolation of another focus
       // (fly, rear delt): then the arm gets a place of its own.
-      if (armIdx >= 0 && !isoFocus)
-        specs[armIdx] = armsSpec(specs[armIdx]!.extra);
-      else specs.push(armsSpec(ARMS));
+      // Stresstest r2 (C): a place that leads with the core stays the core's
+      // (the arm focus took the week's only core place); the arm gets a
+      // place of its own. Without a fitting arm exercise the arm place is
+      // not created, or the place it replaced comes back.
+      if (replaced !== null && !isoFocus && replaced.patterns[0] !== "core")
+        specs[armIdx] = { ...armsSpec(replaced.extra), fallback: replaced };
+      else {
+        if (replaced !== null && !isoFocus) {
+          const { extra: _extra, ...core } = replaced;
+          specs[armIdx] = {
+            ...core,
+            patterns: ["core"],
+            keep_for_week_from_min: CORE_KEEP_FULL_BODY_FROM_MIN,
+          };
+        }
+        specs.push({ ...armsSpec(ARMS), fallback: null });
+      }
+      // Stresstest r2 (C): the arm focus turns a week into upper/lower days,
+      // whose upper days have no core place: the first upper day gets one.
+      if (
+        template === "upper" &&
+        !options.swap_pull_planes &&
+        !specs.some((sp) => sp.patterns.includes("core"))
+      )
+        specs.push({
+          patterns: ["core"],
+          role: "accessory",
+          sets: [2, 3],
+          fallback: null,
+          keep_for_week_from_min: CORE_KEEP_FROM_MIN,
+        });
     }
   }
   // 05.12.2026: a core focus gives every strength day a core place with up to
@@ -1223,6 +1271,13 @@ export function sessionSlots(input: SessionSlotsInput): SessionSlotsResult {
         ...ranked.filter((c) => !c.preferred),
         ...ranked.filter((c) => c.preferred),
       ];
+    // Stresstest r2 (C): a focus place without a fitting exercise.
+    if (ranked.length === 0 && plainSpec.fallback === null) return;
+    if (ranked.length === 0 && plainSpec.fallback) {
+      spec = plainSpec.fallback;
+      slot = slotOf(input, spec, index, built[0]?.slot.slot_id ?? null);
+      ranked = rankedFor(slot, input, firstTop, usedIds);
+    }
     const top = ranked[0];
     if (!top) {
       notices.push({
@@ -1304,7 +1359,10 @@ export function sessionSlots(input: SessionSlotsInput): SessionSlotsResult {
     if (firstLeg) lightKeep.add(firstLeg.slot.slot_id);
   }
   const kept = (b: Built) =>
-    keep.has(b.slot.slot_id) || lightKeep.has(b.slot.slot_id);
+    keep.has(b.slot.slot_id) ||
+    lightKeep.has(b.slot.slot_id) ||
+    (b.spec.keep_for_week_from_min !== undefined &&
+      input.budget_min >= b.spec.keep_for_week_from_min);
   const dropped: SessionSlotsResult["dropped"] = [];
   const drop = (b: Built) => {
     built = built.filter((x) => x !== b);

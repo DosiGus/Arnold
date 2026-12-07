@@ -8,7 +8,9 @@ import {
   withPlacement,
   type CardProfile,
 } from "../src/views/model/onboarding";
+import { specsOf } from "../src/analytics/planner/template-slots";
 import { plannerProfileFor } from "../src/server/plan/planner-profile";
+import { STARTER_EXERCISES } from "../src/shared/exercise-starter-catalog";
 import { CARD_STRENGTH, stressPlan } from "./helpers/stresstest-plan";
 
 const WD = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
@@ -194,5 +196,48 @@ describe("stresstest r2 B: running only ignores deselected strength answers", ()
     expect(result.profile.training_days).toBeNull();
     expect(result.profile.session_minutes).not.toBe(30);
     expect(result.profile.primary_goal).toBe("endurance_running");
+  });
+});
+
+describe("stresstest r2 C: an arm focus keeps the core in the week", () => {
+  const coreSets = (r: any) =>
+    r.done.state.plan.sessions
+      .flatMap((s: any) => s.exercises)
+      .filter(
+        (e: any) =>
+          STARTER_EXERCISES.find((x) => x.exercise_id === e.exercise_id)
+            ?.muscle_group === "core",
+      )
+      .reduce((n: number, e: any) => n + e.target_sets, 0);
+  const card = (years: string, focusAreas: string[]) =>
+    stressPlan({
+      card: {
+        ...CARD_STRENGTH,
+        strengthStand: { recent: "regular", years },
+        focusRegion: "balanced",
+        focusAreas,
+      } as any,
+    });
+
+  test.each([
+    ["lt1", ["triceps"]],
+    ["lt1", ["biceps"]],
+    ["1to3", ["biceps"]],
+    ["1to3", ["triceps"]],
+  ])("%s years, focus %j: core sets in the week", async (years, focus) => {
+    const r = await card(years, focus);
+    expect(r.done?.ok, JSON.stringify(r.done?.error)).toBe(true);
+    expect(coreSets(r)).toBeGreaterThan(0);
+  });
+
+  test("the core place of a full-body day stays; the arm gets its own place", () => {
+    const specs = specsOf("fb_b", {
+      profile: { focus_muscle_groups: ["arms"], focus_detail: ["biceps"] },
+    } as any);
+    expect(specs.some((s) => s.patterns.join() === "core")).toBe(true);
+    const arm = specs.find((s) => s.extra?.primary_muscles_any?.length);
+    expect(arm?.extra?.primary_muscles_any).toEqual(["biceps"]);
+    // Without a fitting arm exercise this place is not created.
+    expect(arm?.fallback).toBeNull();
   });
 });
