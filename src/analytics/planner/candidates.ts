@@ -14,6 +14,7 @@ import { FEATURED_EXERCISES } from "../../shared/exercise-starter-catalog.js";
 import { LEG_MUSCLES } from "./constants.js";
 import { traitsOf } from "./exercise-traits.js";
 import type {
+  IsoWeekday,
   BodyArea,
   Candidate,
   ExerciseTraits,
@@ -77,11 +78,24 @@ export const NO_JUMP_AREAS: readonly BodyArea[] = [
 const OUTDOOR_BASE = ["pull_up_bar", "dip_bars"] as const;
 
 /**
+ * Place of a weekday as the user stated it: the environment, or with `mixed`
+ * the place of that weekday; null when that is not known.
+ */
+export function placeOfWeekday(
+  profile: PlannerProfile,
+  weekday: IsoWeekday | null,
+): Place | null {
+  if (profile.environment !== "mixed") return profile.environment;
+  if (weekday === null) return null;
+  return profile.place_by_weekday?.[weekday] ?? null;
+}
+
+/**
  * Equipment of a place. Gym: everything. Home: what the user owns. Outdoor:
  * owned plus bars. Null place: smallest common set (home, F107).
  */
 export function equipmentOk(
-  exercise: PlannerExercise,
+  exercise: { needs: readonly string[] },
   place: Place | null,
   profile: PlannerProfile,
 ): boolean {

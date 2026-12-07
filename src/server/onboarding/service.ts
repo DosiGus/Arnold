@@ -141,6 +141,10 @@ import { warmupSets } from "../../analytics/warmup.js";
 import { weightStep } from "../../analytics/progression.js";
 import { similarExercises } from "../../shared/exercise-alternatives.js";
 import { highLoadIds } from "../../analytics/planner/exercise-traits.js";
+import {
+  equipmentOk,
+  placeOfWeekday,
+} from "../../analytics/planner/candidates.js";
 import { activeTempAreas } from "../../analytics/planner/protect-temp.js";
 import {
   ExerciseAlternativesInputSchema,
@@ -1631,11 +1635,7 @@ export class OnboardingService {
       (e) => e.plan_item_id === input.plan_item_id,
     )!;
     const training = record.session.profile.training;
-    const possible = new Set(
-      exercisesFor(training.environment, training.equipment ?? []).map(
-        (e) => e.exercise_id,
-      ),
-    );
+    const possible = await this.possibleFor(record, plan, session);
     const exclude = [
       ...session.exercises
         .filter((e) => e.status === "active")
@@ -1653,6 +1653,42 @@ export class OnboardingService {
       plan_item_id: item.plan_item_id,
       alternatives: similarExercises(item.exercise_id, { exclude }),
     });
+  }
+
+  /**
+   * The exercises that can be done where this session takes place: with a
+   * planned week the place the check measures it by (mixed places: the day's
+   * place, else the smallest common set), else the setup's own filter.
+   */
+  private async possibleFor(
+    record: OnboardingRecord,
+    plan: TrainingPlanVersion,
+    session: TrainingPlanVersion["sessions"][number],
+  ): Promise<ReadonlySet<string>> {
+    const row =
+      this.planner === "v2"
+        ? (await this.options.read()).plans.find(
+            (p) => p.plan_version_id === plan.plan_version_id,
+          )
+        : undefined;
+    const scaffold = asStored(row?.week_scaffold ?? null);
+    const training = record.session.profile.training;
+    if (scaffold?.kind !== "planned")
+      return new Set(
+        exercisesFor(training.environment, training.equipment ?? []).map(
+          (e) => e.exercise_id,
+        ),
+      );
+    const checked = scaffold.profile;
+    const place = placeOfWeekday(
+      checked,
+      (session.preferred_weekday ?? null) as IsoWeekday | null,
+    );
+    return new Set(
+      STARTER_EXERCISES.filter((e) => equipmentOk(e, place, checked)).map(
+        (e) => e.exercise_id,
+      ),
+    );
   }
 
   /**

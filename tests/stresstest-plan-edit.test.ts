@@ -4,6 +4,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { cardWords } from "../src/shared/card-words";
+import { starterExercise } from "../src/shared/exercise-starter-catalog";
 import type { OnboardingBrief } from "../src/shared/onboarding-contract";
 import { planChangeRows } from "../src/shared/plan-change-rows";
 import { runCardName } from "../src/shared/run-card-text";
@@ -506,5 +507,44 @@ describe("Kleinkram: no jargon on the card", () => {
     ).toBe(
       "Der Plan wurde nach der Bestätigung geändert. Bitte erneut prüfen und bestätigen.",
     );
+  });
+});
+
+describe("N2: swaps with mixed places", () => {
+  it("offers only what the check accepts at the day's place", async () => {
+    const c = await proposedPlan({
+      ...STRENGTH,
+      environment: "mixed",
+      places: ["gym", "home"],
+    });
+    const blocked = async () =>
+      (await c.state()).plan_validation!.findings!.filter(
+        (f) => f.code === "equipment_impossible",
+      ).length;
+    expect(await blocked()).toBe(0);
+    const items = (await c.state()).plan!.sessions.flatMap((s) => s.exercises);
+    let swapped = 0;
+    for (const item of items) {
+      const { alternatives } = await c.service.exerciseAlternatives({
+        plan_item_id: item.plan_item_id,
+      });
+      // Without equipment at home: nothing offered may need a device.
+      for (const a of alternatives)
+        expect(starterExercise(a.exercise_id)!.needs, a.exercise_id).toEqual(
+          [],
+        );
+      if (!alternatives.length || swapped) continue;
+      const done = await c.edit([
+        {
+          type: "replace_plan_exercise",
+          plan_item_id: item.plan_item_id,
+          new_exercise_id: alternatives[0]!.exercise_id,
+        },
+      ]);
+      expect(done.ok).toBe(true);
+      expect(await blocked()).toBe(0);
+      swapped += 1;
+    }
+    expect(swapped).toBe(1);
   });
 });
