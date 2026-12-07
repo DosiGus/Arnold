@@ -261,3 +261,54 @@ describe("stresstest r2 C: an arm focus keeps the core in the week", () => {
     expect(arm?.fallback).toBeNull();
   });
 });
+
+describe("stresstest r2 E: the running goals", () => {
+  const runOnly = (
+    runDays: string[],
+    runGoals: string[],
+    runStand: Record<string, string> = { recent: "gt10", years: "1to3" },
+  ) =>
+    stressPlan({
+      card: {
+        strength: false,
+        run: true,
+        mobility: false,
+        morning: false,
+        runGoals,
+        runStand,
+        runDays,
+        runsPerWeek: runDays.length,
+      } as any,
+    });
+  const runs = (r: any) =>
+    r.done.state.plan.run_sessions
+      .map((x: any) => `${dayOf(x)}:${x.run_type}`)
+      .sort() as string[];
+
+  test("longer on Sat/Sun: both runs on the wished days, one easy, one long", async () => {
+    const r = await runOnly(["sat", "sun"], ["longer"]);
+    expect(r.done?.ok, JSON.stringify(r.done?.error)).toBe(true);
+    const got = runs(r);
+    expect(got.map((x) => x.split(":")[0]).sort()).toEqual(["sat", "sun"]);
+    expect(got.map((x) => x.split(":")[1]).sort()).toEqual(["base", "long"]);
+    expect(findingsOf(r)).not.toContain("run_off_wished_day");
+  });
+
+  test("a running beginner who wants to get faster gets no tempo run", async () => {
+    const r = await runOnly(["tue", "thu", "sat"], ["faster"], {
+      recent: "lt10",
+      years: "lt1",
+      pause: "none",
+    });
+    expect(r.done?.ok, JSON.stringify(r.done?.error)).toBe(true);
+    expect(runs(r).some((x) => x.endsWith(":tempo"))).toBe(false);
+  });
+
+  test("longer differs from fit with three runs too", async () => {
+    const fit = await runOnly(["tue", "thu", "sat"], ["fitness"]);
+    const longer = await runOnly(["tue", "thu", "sat"], ["longer"]);
+    const types = (r: any) => runs(r).map((x) => x.split(":")[1]);
+    expect(types(longer)).not.toEqual(types(fit));
+    expect(types(longer)).toContain("long");
+  });
+});

@@ -363,9 +363,16 @@ function hardTypesFor(
   distance: RaceDistance | null,
   phase: RunPhase,
   speed = false,
+  level: Level = "intermediate",
 ): RunType[] {
+  // Stresstest r2 (E): a running beginner who wants to get faster starts
+  // with the playful fartlek, not a tempo run at threshold (zone 4).
   if (distance === null || goal === "fitness" || goal === null)
-    return speed ? ["tempo", "progression"] : ["fartlek", "hills"];
+    return speed
+      ? level === "beginner"
+        ? ["fartlek", "progression"]
+        : ["tempo", "progression"]
+      : ["fartlek", "hills"];
   if (phase === "build" || phase === "peak" || phase === "taper")
     return distance === "half_marathon"
       ? ["threshold_intervals", "intervals"]
@@ -547,12 +554,26 @@ export function planTemplateRuns(input: TemplateRunsInput): TemplateRuns {
     });
     if (input.phase === "taper") maxHard = Math.min(maxHard, 1);
     if (input.inactive_first_weeks === true) maxHard = 0;
-    const hard = Math.max(0, Math.min(maxHard, own - (long ? 1 : 0)));
+    // Stresstest r2 (E): "longer" without "faster" (and no race) builds
+    // the endurance base: always one easy run besides the long one, and one
+    // hard run fewer than the week allows from three runs on.
+    const enduranceFocus =
+      input.race_distance === null &&
+      (input.run_focus?.distance ?? false) &&
+      !(input.run_focus?.speed ?? false);
+    const hard = Math.max(
+      0,
+      Math.min(
+        enduranceFocus && runs >= 3 ? maxHard - 1 : maxHard,
+        own - (long ? 1 : 0) - (enduranceFocus ? 1 : 0),
+      ),
+    );
     const hardTypes = hardTypesFor(
       input.run_goal,
       input.race_distance,
       input.phase,
       input.run_focus?.speed ?? false,
+      level,
     );
     let n = 0;
     for (let i = 0; i < hard; i++) {
@@ -583,6 +604,9 @@ export function planTemplateRuns(input: TemplateRunsInput): TemplateRuns {
       drafts.push(
         easyDraft(`R${++n}`, level, cap, input.session_minutes, {
           placement,
+          // Without a hard run the easy runs may grow to their span, so the
+          // long run keeps its length (long share, F48).
+          ...(enduranceFocus && long ? { roomy: true } : {}),
         }),
       );
     if (tailMinutes !== null)
@@ -660,7 +684,7 @@ function easyDraft(
   level: Level,
   cap: number | null,
   budget: number,
-  opts: { placement: RunSlot["placement"]; fixed?: number },
+  opts: { placement: RunSlot["placement"]; fixed?: number; roomy?: boolean },
 ): Draft {
   const span = CONTINUOUS_MINUTES.base.span[level];
   if (opts.fixed !== undefined)
@@ -675,7 +699,11 @@ function easyDraft(
       budget,
       work: 0,
     };
-  const max = Math.min(span.max, cap ?? span.def, budget);
+  const max = Math.min(
+    span.max,
+    cap ?? (opts.roomy === true ? span.max : span.def),
+    budget,
+  );
   const min = Math.min(span.min, max);
   return {
     id,
