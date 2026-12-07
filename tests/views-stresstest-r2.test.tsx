@@ -15,6 +15,7 @@ import {
   ProposalWeek,
 } from "../src/views/onboarding/proposal-week";
 import { PlanStep, ProfileStep } from "../src/views/onboarding/steps";
+import { WEEKDAYS } from "../src/shared/weekdays";
 import { PLAN_RULES } from "../src/analytics/plan-rules/codes";
 import { proposedPlan, STRENGTH } from "./helpers/v2-proposal";
 
@@ -174,5 +175,33 @@ describe("Zurück from the wait for the proposal", () => {
     expect(stepBackOf(1, true)).toBe(1);
     expect(stepBackOf(1, false)).toBe(0);
     expect(stepBackOf(2, false)).toBe(1);
+  });
+});
+
+describe("seven strength days", () => {
+  const screen = (days: number) =>
+    renderToStaticMarkup(
+      <ProfileStep
+        view={viewOf({
+          profile: {
+            ...EMPTY,
+            strength: true,
+            v2: true,
+            trainingDays: WEEKDAYS.slice(0, days),
+          } as never,
+          plan: null,
+          confirmed: false,
+          wearable: "open",
+          done: false,
+        })}
+        busy={null}
+        update={noop}
+        onCreate={noop}
+      />,
+    );
+
+  it("are refused before sending, with the reason", () => {
+    expect(screen(7)).toContain("Mindestens ein Ruhetag");
+    expect(screen(6)).not.toContain("Mindestens ein Ruhetag");
   });
 });

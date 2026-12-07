@@ -1135,6 +1135,12 @@ function requiredRows(
 export const stepBackOf = (index: number, waiting: boolean) =>
   waiting ? 1 : index - 1;
 
+/** A week keeps a rest day, so seven strength days cannot be planned. */
+export const restDayMissing = (p: CardProfile) =>
+  p.v2 === true &&
+  p.strength &&
+  (p.daysChange ? p.days : (p.trainingDays?.length ?? p.days)) === 7;
+
 /** Without a ticked area the only open question is which one. */
 export function askForArea<
   V extends {

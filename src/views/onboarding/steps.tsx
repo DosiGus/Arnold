@@ -76,6 +76,7 @@ import {
   parseRunTime,
   notesError,
   personNumber,
+  restDayMissing,
   type PersonNumberKey,
   runPacesText,
   withRunPaces,
@@ -1121,6 +1122,7 @@ export function ProfileStep({
     if ("value" in read) update({ [key]: read.value } as Partial<Profile>);
   };
   const errors = Object.values(invalid).filter(Boolean);
+  const noRestDay = restDayMissing(p);
   // Too long wishes stay in the field, unsent, and the button waits.
   const [notes, setNotes] = useState<string>(p.notes ?? "");
   const tooLong = notesError(notes);
@@ -1285,7 +1287,10 @@ export function ProfileStep({
                 size="lg"
                 block
                 disabled={
-                  !view.canCreatePlan || errors.length > 0 || tooLong !== null
+                  !view.canCreatePlan ||
+                  errors.length > 0 ||
+                  tooLong !== null ||
+                  noRestDay
                 }
                 onClick={() => {
                   if (losesEdits && !asked) setAsked(true);
@@ -1317,6 +1322,12 @@ export function ProfileStep({
               {tooLong && (
                 <p className="m-0 text-center text-sm text-secondary">
                   Bitte kürze erst „Wünsche oder Schonbereiche“.
+                </p>
+              )}
+              {noRestDay && (
+                <p role="status" className="m-0 text-center text-sm">
+                  Mindestens ein Ruhetag pro Woche muss bleiben. Wähle unter
+                  Krafttraining höchstens 6 Tage.
                 </p>
               )}
             </div>
