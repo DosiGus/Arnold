@@ -1902,6 +1902,26 @@ export function runDaysChange(
   return { runsPerWeek, runPlacement: together ? "combine" : "extra" };
 }
 
+/**
+ * The taps to store with the placement derived again (05.12.2026): when the
+ * strength days, strength or running change, the placement follows the
+ * running days. Those are the picked ones, else the remembered ones, else
+ * the stored ones (stresstest r2: after a reload nothing was remembered and
+ * a stale "extra" stayed, so runs on strength days fell away).
+ */
+export function withPlacement(
+  picked: Partial<CardProfile>,
+  now: CardProfile,
+  remembered?: readonly Weekday[],
+): Partial<CardProfile> {
+  const known = picked.runDays ?? remembered ?? now.runDays;
+  return known?.length &&
+    now.run &&
+    ("trainingDays" in picked || "strength" in picked || "run" in picked)
+    ? { ...picked, ...runDaysChange(known, now.trainingDays, now.strength) }
+    : picked;
+}
+
 /** Two-letter weekday labels for the day picker, Monday first. */
 export const WEEKDAY_SHORT = [
   "Mo",

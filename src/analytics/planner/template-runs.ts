@@ -308,6 +308,13 @@ export interface TemplateRunsInput {
   readonly run_walk: boolean;
   /** Wish for a longer combined run (up to 45, G-9). */
   readonly combine_run_wish_min?: number | null;
+  /**
+   * Stresstest r2 (A): runs of an `extra` week that go after strength on a
+   * day that is both a strength day and a running day, because the running
+   * days outside the strength days are too few. Easy runs with the minutes
+   * of PB-05; only without `combine` (there every run is after strength).
+   */
+  readonly combined_runs?: number;
   /* Week flags for `planWeek` (W2-07); the standard week leaves them unset. */
   readonly beginner_days_since_start?: number | null;
   readonly pause_days?: number | null;
@@ -470,6 +477,18 @@ export function planTemplateRuns(input: TemplateRunsInput): TemplateRuns {
         cap,
       )
     : null;
+  // Stresstest r2 (A): the last runs of an extra week after strength.
+  const tail = combine
+    ? 0
+    : Math.max(0, Math.min(runs, Math.floor(input.combined_runs ?? 0)));
+  const tailMinutes =
+    tail > 0
+      ? combineMinutes(
+          input.session_minutes,
+          input.combine_run_wish_min ?? null,
+          cap,
+        )
+      : null;
   const placement: RunSlot["placement"] = combine
     ? "after_strength"
     : "own_day";
@@ -481,19 +500,24 @@ export function planTemplateRuns(input: TemplateRunsInput): TemplateRuns {
   if (input.run_walk) {
     const count = Math.min(runs, RUN_WALK_START_PER_WEEK);
     if (count < runs) cappedFrom = runs;
-    const minutes = combined?.run_min ?? runWalkMinutes(input.session_minutes);
-    for (let i = 0; i < count; i++)
+    const own = count - Math.min(tail, count);
+    for (let i = 0; i < count; i++) {
+      const after = i >= own && tailMinutes !== null;
+      const minutes = after
+        ? tailMinutes.run_min
+        : (combined?.run_min ?? runWalkMinutes(input.session_minutes));
       drafts.push({
         id: `R${i + 1}`,
         type: "run_walk",
         long: false,
-        placement,
+        placement: after ? "after_strength" : placement,
         min: minutes,
         max: minutes,
         planned: minutes,
         budget: input.session_minutes,
         work: null,
       });
+    }
   } else if (combined !== null) {
     for (let i = 0; i < runs; i++)
       drafts.push(
@@ -503,11 +527,12 @@ export function planTemplateRuns(input: TemplateRunsInput): TemplateRuns {
         }),
       );
   } else {
-    const long = hasLongRun(
-      runs,
-      input.race_distance,
-      input.run_focus?.distance ?? false,
-    );
+    // Stresstest r2 (A): runs after strength are easy; hard and long runs
+    // stay on the own days.
+    const own = runs - tail;
+    const long =
+      own >= 1 &&
+      hasLongRun(runs, input.race_distance, input.run_focus?.distance ?? false);
     maxHard = maxHardRuns({
       runs_per_week: runs,
       priority: input.priority,
@@ -522,7 +547,7 @@ export function planTemplateRuns(input: TemplateRunsInput): TemplateRuns {
     });
     if (input.phase === "taper") maxHard = Math.min(maxHard, 1);
     if (input.inactive_first_weeks === true) maxHard = 0;
-    const hard = Math.min(maxHard, runs - (long ? 1 : 0));
+    const hard = Math.max(0, Math.min(maxHard, own - (long ? 1 : 0)));
     const hardTypes = hardTypesFor(
       input.run_goal,
       input.race_distance,
@@ -554,12 +579,20 @@ export function planTemplateRuns(input: TemplateRunsInput): TemplateRuns {
         work: std.work,
       });
     }
-    for (let i = hard + (long ? 1 : 0); i < runs; i++)
+    for (let i = hard + (long ? 1 : 0); i < own; i++)
       drafts.push(
         easyDraft(`R${++n}`, level, cap, input.session_minutes, {
           placement,
         }),
       );
+    if (tailMinutes !== null)
+      for (let i = 0; i < tail; i++)
+        drafts.push(
+          easyDraft(`R${++n}`, level, cap, input.session_minutes, {
+            placement: "after_strength",
+            fixed: tailMinutes.run_min,
+          }),
+        );
     if (long) {
       const span = CONTINUOUS_MINUTES.long.span[level];
       const max = Math.min(
@@ -586,8 +619,8 @@ export function planTemplateRuns(input: TemplateRunsInput): TemplateRuns {
     ...empty,
     runs: drafts.map((d) => slotOf(d)),
     max_hard_runs: maxHard,
-    combine_run_min: combined?.run_min ?? null,
-    combine_strength_min: combined?.strength_min ?? null,
+    combine_run_min: (combined ?? tailMinutes)?.run_min ?? null,
+    combine_strength_min: (combined ?? tailMinutes)?.strength_min ?? null,
     run_walk: input.run_walk,
     not_adjacent: input.run_walk ? drafts.map((d) => d.id) : [],
     run_walk_capped_from: cappedFrom,

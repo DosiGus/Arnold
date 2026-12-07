@@ -575,7 +575,13 @@ export const MUTATORS: Record<CheckedCode, Mutator> = {
     return withProfile(c, { days_per_week: count - 1 });
   },
   fixed_day_violated: (c) => {
-    const day = [...trainingDaysOf(c.plan)].sort()[0];
+    // Stresstest r2: extra runs without running days may lie besides the
+    // fixed (strength) days, so a strength day is taken out first.
+    const strengthDays = c.plan.sessions
+      .map((s) => s.weekday)
+      .filter((d): d is IsoWeekday => d !== null);
+    const day =
+      [...strengthDays].sort()[0] ?? [...trainingDaysOf(c.plan)].sort()[0];
     if (day === undefined) return null;
     return withProfile(c, {
       training_days: ALL_DAYS.filter((d) => d !== day),

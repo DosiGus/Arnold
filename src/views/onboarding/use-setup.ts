@@ -18,10 +18,10 @@ import {
   hasArea,
   isBuilding,
   patchOf,
-  runDaysChange,
   signalsBuildStart,
   type BuildWaited,
   type CardProfile,
+  withPlacement,
 } from "../model/onboarding.js";
 
 /** How often the card reads the state while ChatGPT builds the plan. */
@@ -187,21 +187,12 @@ export function useSetup(
       }
       // The placement follows both day lists: when the strength days or the
       // areas change after the runs were picked, it is derived again.
-      const known = days ?? runDaysRef.current;
       const now = {
         ...cardProfileOf(confirmed.current.session.profile),
         ...pending.current,
         ...picked,
       };
-      const change: Partial<CardProfile> =
-        known?.length &&
-        now.run &&
-        ("trainingDays" in picked || "strength" in picked || "run" in picked)
-          ? {
-              ...picked,
-              ...runDaysChange(known, now.trainingDays, now.strength),
-            }
-          : picked;
+      const change = withPlacement(picked, now, runDaysRef.current);
       setLocal((l) => ({ ...l, ...change }));
       pending.current = { ...pending.current, ...change };
       if (timer.current) clearTimeout(timer.current);

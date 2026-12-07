@@ -65,9 +65,9 @@ const sentences = (): Array<[string, string]> => [
 ];
 
 describe("register of the check codes", () => {
-  test("91 codes: 22 hard, 1 overridable, 68 hint, plus 3 error codes (94)", () => {
-    expect(PLAN_RULES).toHaveLength(91);
-    expect(new Set(codes).size).toBe(91);
+  test("93 codes: 22 hard, 1 overridable, 70 hint, plus 3 error codes (96)", () => {
+    expect(PLAN_RULES).toHaveLength(93);
+    expect(new Set(codes).size).toBe(93);
     expect(byClass("hard").sort()).toEqual([...PLAN_RULE_CODES_HARD].sort());
     expect(byClass("overridable").sort()).toEqual(
       [...PLAN_RULE_CODES_OVERRIDABLE].sort(),
@@ -77,7 +77,7 @@ describe("register of the check codes", () => {
     expect(Object.keys(OVERRIDE_ERRORS).sort()).toEqual(
       [...OVERRIDE_ERROR_CODES].sort(),
     );
-    expect(codes.length + Object.keys(OVERRIDE_ERRORS).length).toBe(94);
+    expect(codes.length + Object.keys(OVERRIDE_ERRORS).length).toBe(96);
     expect(specOf("run_inside_heavy_leg_session").class).toBe("hard");
     expect(byClass("overridable")).toEqual(["protect_area_high_load"]);
   });
@@ -241,6 +241,6 @@ describe("register of the check codes", () => {
   test("lookups fail closed", () => {
     expect(() => specOf("too_many_sessions" as never)).toThrow();
     expect(registerIndexOf("missing_required_input")).toBe(0);
-    expect(registerIndexOf("override_unused")).toBe(90);
+    expect(registerIndexOf("override_unused")).toBe(92);
   });
 });

@@ -1043,9 +1043,13 @@ describe("property test (P2, P3, P4, P7, P10, P17, I-03)", () => {
         (profile.modules.strength && t.levels.strength === "beginner") ||
         (profile.modules.running && t.levels.run === "beginner");
       if (beginner) expect(restDays(t), where).toBeGreaterThanOrEqual(2);
-      // P4: fixed days.
+      // P4: fixed days. Stresstest r2: with extra the fixed days are the
+      // strength days; runs on their own days may lie besides them.
       if (profile.training_days)
-        for (const d of days) expect(profile.training_days, where).toContain(d);
+        for (const d of extra
+          ? t.sessions.map((s) => s.weekday).filter((d) => d !== null)
+          : days)
+          expect(profile.training_days, where).toContain(d);
       // P7 and every other pair the planner never builds.
       expect(forbiddenPairs(t), where).toEqual([]);
       // P10: hard units and heavy days with runs.

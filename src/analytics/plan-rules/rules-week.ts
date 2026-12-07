@@ -423,9 +423,16 @@ const daysRule: PlanRule = {
     const fixed = fixedDays(fixedProfile);
     if (fixed !== null) {
       // Stresstest 2: own-day runs may also lie on the picked running days.
-      const runDays = fixedProfile?.modules.running
-        ? (fixedProfile.run?.run_weekdays ?? [])
-        : [];
+      // Stresstest r2 (A): runs on extra days without picked running days
+      // may lie on any day besides the strength days.
+      const picked = fixedProfile?.run?.run_weekdays ?? [];
+      const runDays = !fixedProfile?.modules.running
+        ? []
+        : picked.length === 0 &&
+            fixedProfile.modules.strength &&
+            fixedProfile.run_placement === "extra"
+          ? ([1, 2, 3, 4, 5, 6, 7] as IsoWeekday[])
+          : picked;
       const runOnly = new Set<IsoWeekday>();
       for (const r of plan.runs) {
         const day = r.is_race === true ? null : weekdayOfRun(r, plan);
@@ -781,6 +788,41 @@ const plannerHintRule: PlanRule = {
   },
 };
 
+/**
+ * Stresstest r2 (A, E): the plan has fewer runs than the user asked for, or
+ * a run lies off the picked running days. Planned mode only; the planner's
+ * notices name the cause for the model, this hint tells the user.
+ */
+const runWishRule: PlanRule = {
+  codes: ["runs_below_wish", "run_off_wished_day"],
+  check({ plan, scaffold, profile }) {
+    const p = profile ?? scaffold?.profile ?? null;
+    if (scaffold === null || p === null || !p.modules.running || p.run === null)
+      return [];
+    const out: RawFinding[] = [];
+    const runs = plan.runs.filter((r) => r.is_race !== true);
+    const wished = p.run.runs_per_week;
+    if (typeof wished === "number" && runs.length < wished)
+      out.push(
+        finding("runs_below_wish", { value: runs.length, wished: wished }),
+      );
+    const picked = p.run.run_weekdays ?? [];
+    if (picked.length > 0) {
+      const off = runs
+        .map((r) => weekdayOfRun(r, plan))
+        .filter((d): d is IsoWeekday => d !== null && !picked.includes(d));
+      if (off.length > 0)
+        out.push(
+          finding("run_off_wished_day", {
+            value: off.length,
+            weekday: Math.min(...off),
+          }),
+        );
+    }
+    return out;
+  },
+};
+
 /** The rules of this file, in a fixed order. */
 export const WEEK_RULES: readonly PlanRule[] = [
   inputRule,
@@ -788,4 +830,5 @@ export const WEEK_RULES: readonly PlanRule[] = [
   unitsRule,
   hardRule,
   plannerHintRule,
+  runWishRule,
 ];

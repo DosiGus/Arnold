@@ -1,0 +1,155 @@
+/**
+ * Planner findings of stresstest round 2 (track D). Every setup is invented
+ * and runs through the onboarding service of route v2 like the card saves it.
+ */
+import { describe, expect, test } from "vitest";
+import {
+  cardProfileOf,
+  withPlacement,
+  type CardProfile,
+} from "../src/views/model/onboarding";
+import { CARD_STRENGTH, stressPlan } from "./helpers/stresstest-plan";
+
+const WD = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+const dayOf = (x: any) => WD[x.preferred_weekday - 1];
+const runDaysOf = (r: any) =>
+  (r.done.state.plan.run_sessions ?? []).map(dayOf).sort() as string[];
+const findingsOf = (r: any) =>
+  (r.done.state.plan_validation?.findings ?? []).map((f: any) => f.code);
+
+const RUN = {
+  run: true,
+  runGoals: ["fitness"],
+  runStand: { recent: "gt10", years: "1to3" },
+};
+
+/** Strength Mo/Mi/Fr (or other days), runs on `runDays`, placement "extra". */
+const extra = (
+  runDays: string[],
+  trainingDays = ["mon", "wed", "fri"],
+  more: Record<string, unknown> = {},
+) =>
+  stressPlan({
+    card: {
+      ...CARD_STRENGTH,
+      trainingDays,
+      ...RUN,
+      runDays,
+      runsPerWeek: runDays.length,
+      runPlacement: "extra",
+      ...more,
+    } as any,
+  });
+
+describe("stresstest r2 A: runs never fall away silently", () => {
+  test("strength Mo/Mi/Fr, runs Mo/Do: both runs, Monday's after strength", async () => {
+    const r = await extra(["mon", "thu"]);
+    expect(r.done?.ok, JSON.stringify(r.done?.error)).toBe(true);
+    expect(runDaysOf(r)).toEqual(["mon", "thu"]);
+    const mon = r.done.state.plan.run_sessions.find(
+      (x: any) => dayOf(x) === "mon",
+    );
+    expect(mon.placement).toBe("after_strength");
+    expect(findingsOf(r)).not.toContain("runs_below_wish");
+  });
+
+  test("strength Mo/Mi/Fr, runs Mo/Di/Mi/Do: five days, no rest-day conflict", async () => {
+    const r = await extra(["mon", "tue", "wed", "thu"]);
+    expect(r.briefError).toBeUndefined();
+    expect(r.done?.ok, JSON.stringify(r.done?.error)).toBe(true);
+    expect(runDaysOf(r)).toEqual(["mon", "thu", "tue", "wed"]);
+  });
+
+  test("running days inside the strength days: the runs go after strength", async () => {
+    const r = await extra(["mon", "fri"]);
+    expect(r.done?.ok, JSON.stringify(r.done?.error)).toBe(true);
+    expect(runDaysOf(r)).toEqual(["fri", "mon"]);
+  });
+
+  test("strength Di/Do/Sa with runs Di/Do and a stale extra: both runs", async () => {
+    const r = await extra(["tue", "thu"], ["tue", "thu", "sat"]);
+    expect(r.done?.ok, JSON.stringify(r.done?.error)).toBe(true);
+    expect(runDaysOf(r)).toEqual(["thu", "tue"]);
+  });
+
+  test("extra with fixed strength days and no running days: runs besides them", async () => {
+    const r = await stressPlan({
+      training: {
+        primary_goal: "muscle_gain",
+        experience: "intermediate",
+        days_per_week: 3,
+        session_minutes: 60,
+        environment: "gym",
+        training_days: ["mon", "wed", "fri"],
+        modules: { running: true, mobility: false, morning_routine: false },
+        run_placement: "extra",
+        run: {
+          goal: "10k",
+          runs_per_week: 2,
+          base_minutes_per_week: 90,
+          longest_run_4w_min: 45,
+          preferred_environment: "outdoor",
+          background: { recent: "gt10", years: "1to3" },
+        },
+      },
+    });
+    expect(r.done?.ok, JSON.stringify(r.done?.error)).toBe(true);
+    const runs = runDaysOf(r);
+    expect(runs).toHaveLength(2);
+    for (const d of runs) expect(["mon", "wed", "fri"]).not.toContain(d);
+    expect(findingsOf(r)).not.toContain("fixed_day_violated");
+  });
+
+  test("30 minutes with running days inside the strength days: fewer runs are named", async () => {
+    const r = await extra(["mon", "fri"], ["mon", "wed", "fri"], {
+      minutes: 30,
+    });
+    expect(r.done?.ok, JSON.stringify(r.done?.error)).toBe(true);
+    // Below 40 minutes no run follows strength (K3): said, not silent.
+    expect(runDaysOf(r)).toEqual([]);
+    expect(findingsOf(r)).toContain("runs_below_wish");
+    expect(r.brief.week_plan.notices.map((n: any) => n.code)).toContain(
+      "run_dropped_no_light_day",
+    );
+  });
+
+  test("a running beginner capped below the wish gets a notice and a hint", async () => {
+    const r = await extra(["tue", "thu", "sat", "sun"], ["mon", "wed", "fri"], {
+      runStand: { recent: "none", years: "lt1", pause: "gt12m" },
+    });
+    expect(r.done?.ok, JSON.stringify(r.done?.error)).toBe(true);
+    const notices = r.brief.week_plan.notices.map((n: any) => n.code);
+    expect(r.done.state.plan.run_sessions.length).toBeLessThan(4);
+    expect(notices).toContain("beginner_days_capped");
+    expect(findingsOf(r)).toContain("runs_below_wish");
+  });
+});
+
+describe("stresstest r2 A (d): the placement follows the stored running days", () => {
+  test("after a reload a change of the strength days derives the placement again", () => {
+    const stored = cardProfileOf({
+      path: "arnold_plan",
+      person: {},
+      training: {
+        primary_goal: "muscle_gain",
+        experience: null,
+        days_per_week: 3,
+        session_minutes: 60,
+        environment: "gym",
+        training_days: ["mon", "wed", "fri"],
+        modules: { strength: true, running: true },
+        run: { runs_per_week: 2, weekdays: ["tue", "thu"] },
+        run_placement: "extra",
+      },
+      revision: 3,
+      updated_at_utc: null,
+    } as any);
+    const picked: Partial<CardProfile> = {
+      trainingDays: ["tue", "thu", "sat"],
+      days: 3,
+    };
+    const now = { ...stored, ...picked } as CardProfile;
+    // Nothing remembered in the card after the reload.
+    expect(withPlacement(picked, now, undefined).runPlacement).toBe("combine");
+  });
+});

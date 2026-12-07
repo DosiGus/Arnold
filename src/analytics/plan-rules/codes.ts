@@ -1,9 +1,9 @@
 /**
  * The register of every check code (ARN-WP W3-01, Handbuch 4.4, 4.10 Nr. 2,
- * 5.3; E6 3). It is the only list: 91 entries `PlanRuleSpec` (22 hard, 1
- * overridable, 68 hint; since 05.12.2026 only Kevin's guard rails and the
+ * 5.3; E6 3). It is the only list: 93 entries `PlanRuleSpec` (22 hard, 1
+ * overridable, 70 hint; since 05.12.2026 only Kevin's guard rails and the
  * data rules are hard, the user's protected areas overridable, the rest hints) plus the 3 thrown override error codes in their own table
- * `OVERRIDE_ERRORS`, together the 94 codes of E6 3.
+ * `OVERRIDE_ERRORS`, together the 96 codes of E6 3 (two added by stresstest r2).
  *
  * Per code: user text (`text_de`, one German sentence, at most
  * `DECISION_TEXT_MAX` characters, no numbers except `age_below_minimum`,
@@ -22,7 +22,7 @@ import type {
   PlanRuleSpec,
 } from "../planner/types.js";
 
-/** All 91 check codes (Handbuch 5.3); order: hard, overridable, hint. */
+/** All 93 check codes (Handbuch 5.3); order: hard, overridable, hint. */
 export const PLAN_RULES: readonly PlanRuleSpec[] = [
   {
     code: "missing_required_input",
@@ -663,6 +663,34 @@ export const PLAN_RULES: readonly PlanRuleSpec[] = [
     analysis: "hint",
     analysis_weight: null,
     evidence: "faustregel",
+  },
+  {
+    // Stresstest r2 (A): never fewer runs than wished without a word.
+    code: "runs_below_wish",
+    class: "hint",
+    rule_ids: ["R-F1-05"],
+    text_de:
+      "Der Plan hat weniger Läufe, als du dir wünschst; mehr passen nicht gut in deine Woche.",
+    fix_hint_de: null,
+    overridable_scope: null,
+    source: "plan_check",
+    analysis: "hint",
+    analysis_weight: null,
+    evidence: "produkt",
+  },
+  {
+    // Stresstest r2 (E): the user's running days come first.
+    code: "run_off_wished_day",
+    class: "hint",
+    rule_ids: ["R-F1-05"],
+    text_de:
+      "Ein Lauf liegt nicht an einem deiner Lauftage, weil er dort nicht gut hinpasst.",
+    fix_hint_de: null,
+    overridable_scope: null,
+    source: "plan_check",
+    analysis: "hint",
+    analysis_weight: null,
+    evidence: "produkt",
   },
   {
     code: "time_budget_long",
