@@ -185,11 +185,48 @@ function assertNewInSession(
   const present = (model.sessionItems.get(sessionId) ?? []).some(
     (id) => model.items.get(id)!.current.exercise_id === exerciseId,
   );
-  if (present)
-    throw fail(
-      "VALIDATION_ERROR",
-      "Diese Übung steht schon in dieser Einheit. Wähle eine andere oder erhöhe dort die Sätze.",
-    );
+  if (present) throw fail("VALIDATION_ERROR", REPEATED_EXERCISE);
+}
+
+const REPEATED_EXERCISE =
+  "Diese Übung steht schon in dieser Einheit. Wähle eine andere oder erhöhe dort die Sätze.";
+
+/** How often each exercise appears. */
+function timesOf(exerciseIds: readonly string[]): Map<string, number> {
+  const times = new Map<string, number>();
+  for (const id of exerciseIds) times.set(id, (times.get(id) ?? 0) + 1);
+  return times;
+}
+
+/**
+ * The same rule for a session that arrives as a whole. `stored` names how
+ * often a session of the draft already holds an exercise: an older plan with
+ * a repeat can be rewritten as it is, never with one more.
+ */
+function assertOncePerSession(
+  ctx: EditContext,
+  session: TrainingSessionInput,
+  stored: ReadonlyMap<string, number> = new Map(),
+) {
+  if (ctx.route !== "v2") return;
+  for (const [id, times] of timesOf(
+    session.exercises.map((e) => e.exercise_id),
+  ))
+    if (times > Math.max(1, stored.get(id) ?? 0))
+      throw fail("VALIDATION_ERROR", REPEATED_EXERCISE, [
+        `${session.session_name}: ${id}`,
+      ]);
+}
+
+/** The most often one session of the draft holds each exercise. */
+function storedRepeats(model: DraftModel): Map<string, number> {
+  const most = new Map<string, number>();
+  for (const ids of model.sessionItems.values())
+    for (const [id, times] of timesOf(
+      ids.map((item) => model.items.get(item)!.current.exercise_id),
+    ))
+      most.set(id, Math.max(times, most.get(id) ?? 0));
+  return most;
 }
 /** Same normalisation Task 004 uses, so session names match across both domains. */
 const normalizeName = (value: string) =>
@@ -1446,6 +1483,7 @@ export function applyEdit(
     }
     case "add_session": {
       assertNewSessionDay(model, ctx, edit.type, edit.preferred_weekday);
+      assertOncePerSession(ctx, edit);
       addSession(model, ctx, {
         session_name: edit.session_name,
         session_order: edit.session_order,
@@ -1832,6 +1870,9 @@ export function applyEdit(
       return;
     }
     case "replace_draft_sessions": {
+      const stored = storedRepeats(model);
+      for (const session of edit.sessions)
+        assertOncePerSession(ctx, session, stored);
       // A wholesale redesign. Every existing position is tombstoned and the new
       // structure is built from scratch, so no stale row survives unnoticed.
       for (const sessionId of [...model.sessionOrder])
