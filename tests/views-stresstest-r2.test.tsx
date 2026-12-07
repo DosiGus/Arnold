@@ -9,6 +9,7 @@ import {
   editedSinceProposal,
   notesError,
 } from "../src/views/model/onboarding";
+import { cardioFinisherOf } from "../src/views/onboarding/proposal-week";
 import { PlanStep, ProfileStep } from "../src/views/onboarding/steps";
 import { proposedPlan, STRENGTH } from "./helpers/v2-proposal";
 
@@ -89,10 +90,36 @@ describe("U6: a draft built from other answers", () => {
     const notices = (html: string) =>
       html.split("Deine Angaben haben sich geändert").length - 1;
     expect(notices(planScreen(await c.state()))).toBe(0);
-    const html = planScreen({ ...(await c.state()), plan_outdated: true as const });
+    const html = planScreen({
+      ...(await c.state()),
+      plan_outdated: true as const,
+    });
     expect(notices(html)).toBe(2);
     expect(html.indexOf("Deine Angaben haben")).toBeLessThan(
       html.indexOf("Dein Ziel"),
     );
+  });
+});
+
+describe("the cardio tick while saving", () => {
+  it("takes a second tap instead of dropping it", () => {
+    const sent: unknown[] = [];
+    const finisher = cardioFinisherOf(
+      {
+        plan: {
+          sessions: [{ session_id: "s1", exercises: [{ status: "active" }] }],
+        },
+        proposal: { cardio_recommended: true },
+      } as unknown as Parameters<typeof cardioFinisherOf>[0],
+      {
+        pending: true,
+        error: null,
+        clearError: noop,
+        edit: async (edits) => (sent.push(edits), true),
+      },
+    )!;
+    expect(finisher.disabled).toBe(false);
+    void finisher.onChange(false);
+    expect(sent).toHaveLength(1);
   });
 });

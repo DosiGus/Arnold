@@ -118,7 +118,7 @@ import {
 } from "../../shared/health-notice.js";
 import {
   morningTextOf,
-  cardioFinisherOf,
+  useCardioFinisher,
   ConfirmBlockers,
   DayPicker,
   PlanV2Details,
@@ -2598,7 +2598,7 @@ export function PlanStep({
     else onRebuild();
   };
   // An outdated draft is only read: edits to it would be thrown away.
-  const finisher = cardioFinisherOf(state, editor);
+  const finisher = useCardioFinisher(state, editor);
   const sessions = useMemo(() => proposalSessionsOf(state), [state]);
   const planExtras = planExtrasOf(
     state.plan,

@@ -6,7 +6,7 @@
 import { Alert } from "@openai/apps-sdk-ui/components/Alert";
 import { LoadingDots } from "@openai/apps-sdk-ui/components/Indicator";
 import { Select } from "@openai/apps-sdk-ui/components/Select";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { OnboardingState } from "../../shared/onboarding-contract.js";
 import type { Plan } from "../demo/model.js";
 import {
@@ -415,10 +415,34 @@ export function cardioFinisherOf(
     return undefined;
   return {
     checked: hasCardioFinisher(draft),
-    disabled: editor.pending,
+    // Not locked while saving: the queue takes a second tap in turn.
+    disabled: false,
     onChange: (on: boolean) => {
       editor.clearError();
-      void editor.edit([cardioEdit(on)]);
+      return editor.edit([cardioEdit(on)]);
     },
   };
+}
+
+/** The cardio tick as tapped, until the server has caught up with the taps. */
+export function useCardioFinisher(
+  state: OnboardingState,
+  editor: ReturnType<typeof usePlanEdit>,
+) {
+  const [tapped, setTapped] = useState<boolean | null>(null);
+  const turn = useRef(0);
+  const finisher = cardioFinisherOf(state, editor);
+  return (
+    finisher && {
+      ...finisher,
+      checked: tapped ?? finisher.checked,
+      onChange: (on: boolean) => {
+        setTapped(on);
+        const mine = ++turn.current;
+        void finisher.onChange(on).finally(() => {
+          if (mine === turn.current) setTapped(null);
+        });
+      },
+    }
+  );
 }
