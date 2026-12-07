@@ -1185,23 +1185,27 @@ export class OnboardingService {
         entry === undefined
           ? null
           : withPlannedTarget(entry, targets[group] as number);
-      // A group the check calls too low is never "in range" on the card.
+      // A group the check calls too low is never "in range" on the card: it
+      // is shown against the whole usual frame the check measures it by, not
+      // against the tolerance around the lower target of this week.
       const low = findings.some(
         (f) =>
           (f.code === "volume_below_range" ||
             f.code === "weekly_sets_below_minimum") &&
           f.scope.muscle_group === group,
       );
-      const floor = low
-        ? Math.max(SETS_BELOW_MINIMUM_HINT, entry?.range_min ?? 0)
-        : 0;
-      const min = range === null ? null : Math.max(range.allowed_min, floor);
+      let min = range?.allowed_min ?? null;
+      let max = range?.allowed_max ?? null;
+      if (low && entry !== undefined) {
+        min = Math.max(SETS_BELOW_MINIMUM_HINT, entry.range_min);
+        max = Math.max(entry.range_max, min);
+      }
       weekly_sets.push({
         muscle_group: group,
         label: labelOf(group),
         sets: low ? Math.floor(sets) : Math.round(sets),
         min,
-        max: range === null ? null : Math.max(range.allowed_max, min!),
+        max,
         note: null,
       });
     }

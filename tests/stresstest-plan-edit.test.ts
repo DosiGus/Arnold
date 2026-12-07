@@ -142,6 +142,22 @@ describe("7: texts and figures of the card agree", () => {
     expect(rowsOf(state).map((r) => r.label)).toContain("Beine hinten");
   });
 
+  it("shows a low group against a real frame, never a single figure", async () => {
+    const c = await proposedPlan({ ...STRENGTH, experience: "advanced" });
+    const state = await c.state();
+    const rows = rowsOf(state);
+    const low = state.plan_validation!.findings!.filter(
+      (f) => f.code === "volume_below_range",
+    );
+    expect(low.length).toBeGreaterThan(0);
+    for (const row of rows.filter((r) => r.min !== null))
+      expect(row.max!, row.label).toBeGreaterThan(row.min!);
+    for (const f of low) {
+      const row = rows.find((r) => r.muscle_group === f.scope.muscle_group)!;
+      expect(row.sets).toBeLessThan(row.min!);
+    }
+  });
+
   it("lists a chosen focus and claims a range only when every group is in it", async () => {
     const c = await proposedPlan({
       ...STRENGTH,
