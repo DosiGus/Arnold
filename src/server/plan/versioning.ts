@@ -1087,7 +1087,8 @@ function assertNoDanglingMobility(model: DraftModel) {
  * A run and the session it follows also stay on one day (`before` are the
  * weekdays before the batch): a moved session takes its run along; a run
  * moved on its own follows the one strength session of its new day, else it
- * stands on its own.
+ * stands on its own. A run the week was planned after strength with follows
+ * again as soon as a move leaves exactly one strength session on its day.
  */
 export function settleRunAnchors(
   model: DraftModel,
@@ -1098,14 +1099,37 @@ export function settleRunAnchors(
   const live = new Set(model.sessionOrder);
   const dayOf = (sessionId: string) =>
     model.sessionSettings.get(sessionId)?.preferred_weekday ?? null;
+  const scaffold = model.plan.week_scaffold;
+  const plannedAfter = new Set(
+    scaffold?.kind === "planned"
+      ? scaffold.template.runs
+          .filter((r) => r.placement === "after_strength")
+          .map((r) => scaffold.bindings[`r:${r.run_slot_id}`])
+      : [],
+  );
   for (const id of model.runOrder) {
     const state = model.runSessions.get(id)!;
     const row = state.current;
     if (
       row.placement !== "after_strength" ||
       row.after_session_id === undefined
-    )
+    ) {
+      const day = row.preferred_weekday;
+      if (!before || !plannedAfter.has(id) || day === null) continue;
+      if (row.placement !== "own_day") continue;
+      const here = model.sessionOrder.filter((s) => dayOf(s) === day);
+      if (here.length !== 1) continue;
+      // Only when this batch moved the run or the strength of its day.
+      const was = model.sessionOrder.filter((s) => before.get(s) === day);
+      if (before.get(id) === day && was.length === 1 && was[0] === here[0])
+        continue;
+      state.current = ArnoldPlanRunSessionSchema.parse({
+        ...row,
+        placement: "after_strength",
+        after_session_id: here[0],
+      });
       continue;
+    }
     const sameDay = model.sessionOrder.filter(
       (sessionId) =>
         row.preferred_weekday !== null &&
@@ -1182,12 +1206,22 @@ const DAY_NAMES = [
   "Sonntag",
 ] as const;
 
+const ORDINALS = ["zweite", "dritte", "vierte"] as const;
+
+/** "Oberkörper Montag", "Lauf (Montag)", "Lauf, zweite am Montag". */
+const DAY_SUFFIX = (() => {
+  const day = `(${DAY_NAMES.join("|")})`;
+  const nth = `(?:${ORDINALS.join("|")})`;
+  return new RegExp(`^(.+?)(?: \\(${day}\\)|, ${nth} am ${day}| ${day})$`);
+})();
+
 /**
  * The planner tells units of one name apart by their weekday ("Oberkörper
  * Montag", "Lockerer Lauf (Samstag)"). A unit that moved takes its new day's
  * name with it, so no name states a day the unit is not on. Where that name
- * is taken (two of a kind on one day) it reads "…, zweite am <Tag>". A name
- * without the old day stays as it is. Route v2.
+ * is taken (two of a kind on one day) it reads "…, zweite am <Tag>", and
+ * goes back to the plain form once that is free again. Runs and cardio keep
+ * the brackets. A name without a day stays as it is. Route v2.
  */
 export function followWeekdayNames(
   model: DraftModel,
@@ -1200,41 +1234,54 @@ export function followWeekdayNames(
       ? model.sessionNames.get(id)
       : (model.runSessions.get(id)?.current.session_name ??
         model.cardioSessions.get(id)?.current.session_name);
-  for (const [id, now] of unitWeekdays(model)) {
-    const old = before.get(id);
-    const name = nameOf(id);
-    if (!old || old === now || name === undefined) continue;
-    const day = DAY_NAMES[old - 1]!;
-    const match = new RegExp(
-      `^(.+?)(?: \\(${day}\\)|, zweite am ${day}| ${day})$`,
-    ).exec(name);
-    if (!match) continue;
-    const base = match[1]!;
-    const bracketed = name.endsWith(`(${day})`);
-    const next = now
-      ? [
-          bracketed
-            ? `${base} (${DAY_NAMES[now - 1]})`
-            : `${base} ${DAY_NAMES[now - 1]}`,
-          `${base}, zweite am ${DAY_NAMES[now - 1]}`,
-        ]
-      : [base];
-    const free = next.find((candidate) => !nameTaken(model, candidate, id));
-    if (free === undefined) continue;
+  const rename = (id: string, name: string) => {
     if (model.sessionOrder.includes(id)) {
-      model.sessionNames.set(id, free);
-      continue;
+      model.sessionNames.set(id, name);
+      return;
     }
     const run = model.runSessions.get(id);
     if (run) {
       run.current = ArnoldPlanRunSessionSchema.parse({
         ...run.current,
-        session_name: free,
+        session_name: name,
       });
-      continue;
+      return;
     }
     const cardio = model.cardioSessions.get(id)!;
-    cardio.current = { ...cardio.current, session_name: free };
+    cardio.current = { ...cardio.current, session_name: name };
+  };
+  const units = [...unitWeekdays(model)].flatMap(([id, now]) => {
+    const name = nameOf(id);
+    const match = name === undefined ? null : DAY_SUFFIX.exec(name);
+    if (name === undefined || !match) return [];
+    const old = before.get(id);
+    const moved = !!old && old !== now;
+    if (!moved && match[3] === undefined) return [];
+    const base = match[1]!;
+    // Strength reads "Name Tag" unless one of its name wears brackets.
+    const brackets =
+      !model.sessionOrder.includes(id) ||
+      match[2] !== undefined ||
+      model.sessionOrder.some((s) =>
+        model.sessionNames.get(s)?.startsWith(`${base} (`),
+      );
+    return [{ id, now, moved, name, base, brackets }];
+  });
+  // Movers let go of their names first, so two can trade days.
+  units.forEach((u, i) => {
+    if (u.moved) rename(u.id, `~${i}`);
+  });
+  // Those that stayed take a freed plain name before the movers do.
+  for (const u of [...units].sort((a, b) => +a.moved - +b.moved)) {
+    const day = u.now ? DAY_NAMES[u.now - 1] : null;
+    const next = !day
+      ? [u.base]
+      : [
+          u.brackets ? `${u.base} (${day})` : `${u.base} ${day}`,
+          ...ORDINALS.map((nth) => `${u.base}, ${nth} am ${day}`),
+        ];
+    // Nothing free: the old name is better than the placeholder.
+    rename(u.id, next.find((n) => !nameTaken(model, n, u.id)) ?? u.name);
   }
 }
 

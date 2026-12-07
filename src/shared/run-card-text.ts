@@ -40,9 +40,13 @@ export const RUN_CARD_TEXT: Record<
   free: { title: "Freier Lauf", purpose: "Ohne Vorgabe" },
 };
 
+const BARE_WEEKDAY =
+  /^ (Montag|Dienstag|Mittwoch|Donnerstag|Freitag|Samstag|Sonntag)$/;
+
 /**
  * A run's name on the card. The generic name (also with a weekday, "Grundlage
- * (Mittwoch)") becomes the card's title; a chosen name stays.
+ * (Mittwoch)") becomes the card's title; a chosen name stays. "Grundlage
+ * Freitag", as drafts moved earlier carry it, reads with brackets.
  */
 export function runCardName(
   sessionName: string,
@@ -52,8 +56,11 @@ export function runCardName(
   const rest = sessionName.startsWith(generic)
     ? sessionName.slice(generic.length)
     : null;
-  return rest !== null &&
-    /^( \([A-Z][a-z]+\)|, zweite am [A-Z][a-z]+)?$/.test(rest)
-    ? `${RUN_CARD_TEXT[runType].title}${rest}`
-    : sessionName;
+  if (rest === null) return sessionName;
+  const title = RUN_CARD_TEXT[runType].title;
+  const bare = BARE_WEEKDAY.exec(rest);
+  if (bare) return `${title} (${bare[1]})`;
+  const suffix =
+    /^( \([A-Z][a-z]+\)|, (zweite|dritte|vierte) am [A-Z][a-z]+)?$/;
+  return suffix.test(rest) ? `${title}${rest}` : sessionName;
 }

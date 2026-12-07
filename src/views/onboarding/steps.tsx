@@ -93,6 +93,7 @@ import {
   FOCUS_REGION_LABEL,
   WEEKDAY_NAMES,
   WEEKDAY_SHORT,
+  doubleRunDaysOf,
   doubleStrengthDaysOf,
   firstUnitNameOf,
   goalsWithoutExerciseOf,
@@ -2462,6 +2463,15 @@ export function PlanOverview({
           variant="soft"
           title={`${DAY[day - 1]}: zwei Krafteinheiten`}
           description="Beide liegen am selben Tag. Besser bekommt jede ihren eigenen Tag."
+        />
+      ))}
+      {doubleRunDaysOf(plan).map((day) => (
+        <Alert
+          key={`run-${day}`}
+          color="warning"
+          variant="soft"
+          title={`${DAY[day - 1]}: zwei Läufe`}
+          description="Beide liegen am selben Tag. Wenn das nicht gewollt ist, verschiebe einen davon."
         />
       ))}
 

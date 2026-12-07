@@ -1360,10 +1360,16 @@ export function firstUnitNameOf(plan: Plan): string | null {
 }
 
 /** Weekdays (1–7) that carry two or more strength sessions. */
-export function doubleStrengthDaysOf(plan: Plan): number[] {
+export const doubleStrengthDaysOf = (plan: Plan) =>
+  doubleDaysOf(plan, "strength");
+
+/** Weekdays (1–7) that carry two or more runs. */
+export const doubleRunDaysOf = (plan: Plan) => doubleDaysOf(plan, "run");
+
+function doubleDaysOf(plan: Plan, kind: "strength" | "run"): number[] {
   const count = new Map<number, number>();
   for (const d of plan.days)
-    if (d.kind === "strength" && d.weekday)
+    if (d.kind === kind && d.weekday)
       count.set(d.weekday, (count.get(d.weekday) ?? 0) + 1);
   return [...count]
     .filter(([, n]) => n > 1)
