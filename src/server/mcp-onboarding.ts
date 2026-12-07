@@ -191,6 +191,10 @@ function summarize(state: OnboardingState, route: PlannerRoute = "v1"): string {
   if (handoff.status === "superseded")
     return `${where}. ${handoff.blocked_reason}`;
   const questions = questionsHint(state);
+  const limits = state.plan_insights?.limits_de ?? [];
+  const cut = limits.length
+    ? ` Dem Nutzer offen sagen, was anders ist als gewünscht: ${limits.join(" ")}`
+    : "";
   if (session.status === "REVIEWING_PLAN" && state.plan)
     return `${where}. Entwurf "${state.plan.name}": ${state.plan.session_count} Trainingseinheiten, ${state.plan.exercise_count} Übungen, Revision ${state.plan.row_revision}. ${
       progress.can_confirm_plan
@@ -198,7 +202,7 @@ function summarize(state: OnboardingState, route: PlannerRoute = "v1"): string {
         : route === "v2"
           ? "Der Plan ist noch nicht bestätigungsfähig: Die Prüfung meldet offene Befunde (plan_validation.findings). Jeden mit seiner Lösung im Entwurf beheben (update_plan_draft) oder, nur auf ausdrücklichen Wunsch des Nutzers, eine Ausnahme mit seinem Wortlaut aufnehmen."
           : "Der Plan ist noch nicht bestätigungsfähig; die offenen Punkte mit dem Nutzer klären und im Entwurf ergänzen."
-    }${run}`;
+    }${cut}${run}`;
   if (session.status === "WAITING_FOR_PLAN_PROPOSAL")
     return session.profile.path === "own_plan"
       ? `${where}. Den Nutzer bitten, seinen Plan als Text oder Foto in den Chat zu geben, falls noch nicht geschehen. Dann get_onboarding_brief aufrufen und den Plan mit submit_onboarding_plan_proposal (origin existing_routine) übergeben.`

@@ -371,7 +371,7 @@ function constraintsOf(
   const focus = profile.training.focus_areas ?? [];
   if (strength && focus.length)
     lines.push(
-      `Der Nutzer will besonders ${focus.map((a) => FOCUS_AREA_LABEL[a]).join(" und ")} ausbauen. Arnold hat diesen Bereichen schon mehr Sätze gegeben; bei der Übungswahl dort bewährte, gut steigerbare Übungen nehmen und in der Erklärung darauf eingehen.`,
+      `Der Nutzer will besonders ${focus.map((a) => FOCUS_AREA_LABEL[a]).join(" und ")} ausbauen. Arnold gibt diesen Bereichen mehr Sätze, wo Zeit und Übungen das zulassen; bei der Übungswahl dort bewährte, gut steigerbare Übungen nehmen. In der Erklärung nur zusagen, was der Plan wirklich hat.`,
     );
   if (week.why_de?.length)
     lines.push(
