@@ -13,9 +13,14 @@ import {
   OnboardingPlanCardViewSchema,
   type OnboardingState,
 } from "../../shared/onboarding-contract.js";
+import { NEEDS_REST_DAY_DE } from "../../shared/weekdays.js";
 import { useOpeningResult } from "../arnold-client.js";
 import { useHostTheme } from "../use-host-theme.js";
-import { editedSinceProposal, stepBackOf } from "../model/onboarding.js";
+import {
+  editedSinceProposal,
+  restDayMissing,
+  stepBackOf,
+} from "../model/onboarding.js";
 import { AppShell } from "./app.js";
 import type { Screen } from "./dashboard.js";
 import { Stepper } from "./parts.js";
@@ -155,6 +160,12 @@ function Flow({
     });
   };
   const index = STEP_INDEX[phase];
+  const alert =
+    key === "profile" &&
+    s.error === NEEDS_REST_DAY_DE &&
+    restDayMissing(view.profile)
+      ? null
+      : s.error;
   const onBack =
     phase === "wearable" && view.wearable === "connect"
       ? () => s.chooseWearable("open")
@@ -188,7 +199,7 @@ function Flow({
           onStep={phase === "wearable" && !reviewable ? undefined : goStep}
         />
 
-        {s.error && <Alert color="danger" variant="soft" title={s.error} />}
+        {alert && <Alert color="danger" variant="soft" title={alert} />}
 
         <Animate
           initial={{ opacity: 0, y: 10 }}
