@@ -53,6 +53,7 @@ import {
   OnboardingErrorCodeSchema,
   OnboardingStateSchema,
   OnboardingToolInputs,
+  canBuildOnboardingPlanDirectly,
   splitsForDays,
   stepForStatus,
   WEEKDAYS,
@@ -1612,7 +1613,7 @@ export class OnboardingService {
    * Without a stored setup the figures carry no range (experience unknown).
    */
   async planCard(raw: unknown, context?: unknown): Promise<PlanCard> {
-    PlanCardInputSchema.parse(raw);
+    const input = PlanCardInputSchema.parse(raw);
     const principal = await this.establish(context);
     const record = await this.options.repository.findLatestByOwner(
       principal.subject,
@@ -1632,11 +1633,17 @@ export class OnboardingService {
       load_estimates: [],
       profile,
     };
-    if (!this.options.plans) return PlanCardSchema.parse(empty);
+    if (!this.options.plans && !input.plan_version_id)
+      return PlanCardSchema.parse(empty);
     let plan: TrainingPlanVersion;
     try {
-      plan = (await this.options.plans.getPlan({})).plan;
+      const selected = await this.options.plans?.getPlan(input, context);
+      if (!selected)
+        throw fail("PLAN_NOT_FOUND", "Dieser Plan ist nicht abrufbar.");
+      plan = selected.plan;
     } catch {
+      if (input.plan_version_id)
+        throw fail("PLAN_NOT_FOUND", "Dieser Plan ist nicht abrufbar.");
       // No plan yet is an answer the card shows, not an error.
       return PlanCardSchema.parse(empty);
     }
@@ -2084,6 +2091,65 @@ export class OnboardingService {
     });
   }
 
+  /** Builds the default draft for the current answers without a model brief. */
+  async buildPlanProposal(
+    raw: unknown,
+    context?: unknown,
+  ): Promise<OnboardingResponse> {
+    return this.run(
+      "build_onboarding_plan",
+      raw,
+      context,
+      async (input, catalog) => {
+        const { record, principal } = await this.open(
+          context,
+          input.request_id,
+        );
+        if (this.replay(record, input.request_id))
+          return { state: await this.project(record, catalog), replayed: true };
+        this.assertRevision(record, input.expected_revision, input.request_id);
+        const { profile, plan_draft_reference, status } = record.session;
+        if (!canBuildOnboardingPlanDirectly(profile, this.planner))
+          throw fail(
+            "VALIDATION_ERROR",
+            "Für diese Angaben brauchst du den Planvorschlag im Gespräch.",
+          );
+        if (!this.options.plans)
+          throw fail(
+            "PLAN_WRITE_UNAVAILABLE",
+            "In dieser Umgebung kann kein Planentwurf gespeichert werden.",
+          );
+        if (!isProfileComplete(profile, this.planner))
+          throw fail(
+            "PROFILE_INCOMPLETE",
+            "Für den Planvorschlag fehlen noch Angaben. Ergänze sie in der Karte.",
+          );
+        this.assertRunReady(profile);
+        if (
+          !input.rebuild &&
+          status === "REVIEWING_PLAN" &&
+          plan_draft_reference?.answers_hash === answersHash(profile)
+        ) {
+          const state = await this.project(record, catalog);
+          if (state.plan) return { state, replayed: true };
+        }
+        return this.proposeFromPicks(
+          {
+            request_id: input.request_id,
+            name: "Dein Trainingsplan",
+            origin: "ai_proposal",
+            sessions: [],
+          },
+          record,
+          principal,
+          catalog,
+          context,
+          true,
+        );
+      },
+    );
+  }
+
   /**
    * Takes a structured plan proposal and stores it as an editable draft.
    *
@@ -2364,6 +2430,7 @@ export class OnboardingService {
     principal: OnboardingPrincipal,
     catalog: Catalog,
     context: unknown,
+    automatic = false,
   ): Promise<{ state: OnboardingState }> {
     const plans = this.options.plans!;
     const profile = record.session.profile;
@@ -2403,7 +2470,9 @@ export class OnboardingService {
       if (build.status === "conflict")
         throw fail(
           "PLAN_PROPOSAL_INVALID",
-          `Mit diesen Angaben lässt sich keine Woche nach den Regeln bauen. ${build.template.conflicts.map((c) => c.detail_de).join(" ")} Den Nutzer fragen, was sich ändern soll, mit update_onboarding_profile speichern und den Brief neu holen. Es wurde nichts gespeichert.`,
+          automatic
+            ? build.template.conflicts.map((c) => c.detail_de).join(" ")
+            : `Mit diesen Angaben lässt sich keine Woche nach den Regeln bauen. ${build.template.conflicts.map((c) => c.detail_de).join(" ")} Den Nutzer fragen, was sich ändern soll, mit update_onboarding_profile speichern und den Brief neu holen. Es wurde nichts gespeichert.`,
           build.template.conflicts.flatMap((c) => [c.code, ...c.options_de]),
         );
       if (build.status !== "ok") throw plannerFailed();
@@ -2413,7 +2482,7 @@ export class OnboardingService {
       if (error instanceof OnboardingError) throw error;
       throw plannerFailed();
     }
-    if (!(briefHashKey(scaffold.inputs_hash) in record.applied))
+    if (!automatic && !(briefHashKey(scaffold.inputs_hash) in record.applied))
       throw fail("PLAN_PROPOSAL_INVALID", STALE_BRIEF);
     const wrongPicks = [
       ...built.unknown_pick_slot_ids.map((id) => `unknown_slot_id: ${id}`),

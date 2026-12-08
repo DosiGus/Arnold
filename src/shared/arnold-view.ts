@@ -704,6 +704,7 @@ export const ArnoldDashboardViewSchema = z.object({
       exercise_id: ArnoldIdSchema.nullable(),
       metric: ProgressMetricKeySchema.nullable(),
       workout_id: ArnoldIdSchema.nullable(),
+      plan_version_id: ArnoldIdSchema.optional(),
     })
     .optional(),
   /**

@@ -891,6 +891,10 @@ export const OnboardingRunSchema = z.strictObject({
 });
 export type OnboardingRun = z.infer<typeof OnboardingRunSchema>;
 
+const OnboardingRunPatchSchema = OnboardingRunSchema.extend({
+  reference: OnboardingRunSchema.shape.reference.nullable(),
+});
+
 /**
  * The Training card.
  *
@@ -1203,7 +1207,7 @@ export const TrainingPatchSchema = z
     mobility_placement: CardMobilityPlacementSchema.nullable().optional(),
     morning_minutes: MobilityMorningMinutesSchema.nullable().optional(),
     modules: OnboardingModulesSchema.optional(),
-    run: OnboardingRunSchema.nullable().optional(),
+    run: OnboardingRunPatchSchema.nullable().optional(),
     /** Planner v2 (W1-03): the source of the same-named PlannerProfile fields. */
     priority_override: z.enum(["strength", "running", "balanced"]).optional(),
     place_by_weekday: z
@@ -1802,7 +1806,9 @@ export type PlanProposalDetails = z.infer<typeof PlanProposalDetailsSchema>;
  * or newest draft, Arnold's figures for it, the start-weight estimates and
  * the saved setup answers the card names under "Das habe ich berücksichtigt".
  */
-export const PlanCardInputSchema = z.object({});
+export const PlanCardInputSchema = z.object({
+  plan_version_id: ArnoldIdSchema.optional(),
+});
 export const PlanCardSchema = z.strictObject({
   plan: TrainingPlanVersionSchema.nullable(),
   plan_insights: PlanInsightsSchema.nullable(),
@@ -1934,6 +1940,30 @@ export const OnboardingViewSchema = z.strictObject({
 });
 export type OnboardingView = z.infer<typeof OnboardingViewSchema>;
 
+/** The model gets a short outcome. The same setup view stays in card metadata. */
+export const OnboardingPlanCardResultSchema = z.strictObject({
+  status: z.enum(["draft_ready", "blocked", "retry", "needs_chat"]),
+  message: z.string(),
+});
+
+export const OnboardingPlanCardViewSchema = OnboardingViewSchema.extend({
+  plan_error: z.string().optional(),
+});
+
+/** Mobility exercises and imported plans still need the conversational flow. */
+export function canBuildOnboardingPlanDirectly(
+  profile: OnboardingProfile,
+  route: RequiredFieldsRoute,
+): boolean {
+  const modules = modulesOf(profile.training);
+  return (
+    route === "v2" &&
+    profile.path === "arnold_plan" &&
+    !modules.mobility &&
+    !modules.morning_routine
+  );
+}
+
 /* ------------------------------------------------------------------- errors */
 
 export const ONBOARDING_ERROR_CODES = [
@@ -2024,6 +2054,12 @@ export const OnboardingToolInputs = {
   request_onboarding_plan: z.object({
     ...request,
     ...expected,
+  }),
+  build_onboarding_plan: z.object({
+    ...request,
+    ...expected,
+    /** Only for an explicit request to replace the current draft. */
+    rebuild: z.boolean().optional(),
   }),
   submit_onboarding_plan_proposal: z.object({
     ...request,

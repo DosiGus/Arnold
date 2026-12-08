@@ -1088,6 +1088,7 @@ export function planTemplate(
     ...base,
     status: "conflict",
     conflicts: [{ code, detail_de: detail, options, options_de: optionsDe }],
+    feasibility: { level: "unrealistic", codes: [], options_de: optionsDe },
     assumptions: [],
   });
   if (profile.age_years !== null && profile.age_years < MIN_AGE_YEARS)

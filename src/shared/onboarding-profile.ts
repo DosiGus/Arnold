@@ -1360,7 +1360,14 @@ export function mergeProfile(
     if (value === null && key === "primary_goal") training[key] = null;
     else if (value === null || (Array.isArray(value) && value.length === 0))
       delete training[key];
-    else training[key] = Array.isArray(value) ? unique(value) : value;
+    else if (key === "run" && patch.training?.run) {
+      const { reference, ...answers } = patch.training.run;
+      const run = { ...before.training.run, ...answers };
+      if (reference === null) delete run.reference;
+      else if (reference !== undefined) run.reference = reference;
+      if (run.aims?.length === 0) delete run.aims;
+      training.run = run;
+    } else training[key] = Array.isArray(value) ? unique(value) : value;
   }
 
   // Mobility is stored as sent: the patch schema refuses an answer missing a

@@ -27,25 +27,36 @@ import { PlanOverview } from "../onboarding/steps.js";
  */
 export function LivePlanScreen({
   view,
+  planVersionId,
   onBack,
   onAsk,
 }: {
   view: OnboardingView;
+  planVersionId?: string;
   onBack: () => void;
   onAsk: (sentence: string) => void;
 }) {
   const { call } = useArnoldTool("get_plan_card", PlanCardSchema);
   const [card, setCard] = useState<PlanCard | null>(null);
   const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
-    call()
-      .then(setCard)
-      .catch(() => setFailed(true));
-  }, [call]);
+    let active = true;
+    call(planVersionId ? { plan_version_id: planVersionId } : {})
+      .then((next) => {
+        if (active) setCard(next);
+      })
+      .catch(() => {
+        if (active) setFailed(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [call, planVersionId, attempt]);
   // Days and lengths of the runs; the plan shows without them too.
   const runs = useArnoldTool("get_run_week", RunWeekResponseSchema);
   const [week, setWeek] = useState<RunWeekResponse | null>(null);
-  const hasRuns = !!card?.plan?.run_sessions?.length;
+  const hasRuns = !planVersionId && !!card?.plan?.run_sessions?.length;
   const readWeek = runs.call;
   useEffect(() => {
     if (!hasRuns) return;
@@ -62,20 +73,34 @@ export function LivePlanScreen({
   const [goals, setGoals] = useState<Map<string, string>>();
   const readDashboard = dashboard.call;
   useEffect(() => {
+    if (planVersionId) return;
     readDashboard({
       timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     })
       .then((d) => setGoals(planGoalLines(d.home)))
       .catch(() => setGoals(undefined));
-  }, [readDashboard]);
+  }, [readDashboard, planVersionId]);
 
   if (failed)
     return (
-      <Alert
-        color="danger"
-        variant="soft"
-        title="Dein Plan lässt sich gerade nicht laden."
-      />
+      <div className="flex flex-col gap-4">
+        <ScreenHeader title="Dein Plan" onBack={onBack} />
+        <Alert
+          color="danger"
+          variant="soft"
+          title="Dein Plan lässt sich gerade nicht laden."
+        />
+        <Button
+          color="secondary"
+          variant="soft"
+          onClick={() => {
+            setFailed(false);
+            setAttempt((n) => n + 1);
+          }}
+        >
+          Erneut versuchen
+        </Button>
+      </div>
     );
   if (!card) return <p className="m-0 text-secondary">Plan wird geladen …</p>;
   const stored = cardPlanFrom(
@@ -89,6 +114,7 @@ export function LivePlanScreen({
     plan,
     profile: card.profile ? cardProfileOf(card.profile) : view.profile,
   };
+  const draft = planVersionId && card.plan?.status === "draft";
   return (
     <DataLLM
       content={
@@ -99,7 +125,10 @@ export function LivePlanScreen({
     >
       {live.plan ? (
         <div className="flex flex-col gap-5">
-          <ScreenHeader title="Dein Plan" onBack={onBack} />
+          <ScreenHeader
+            title={draft ? "Dein Planentwurf" : "Dein Plan"}
+            onBack={onBack}
+          />
           <PlanOverview
             plan={live.plan}
             profile={live.profile}
@@ -112,12 +141,20 @@ export function LivePlanScreen({
             variant="soft"
             size="lg"
             block
-            onClick={() => onAsk("Ich möchte meinen Plan anpassen.")}
+            onClick={() =>
+              onAsk(
+                draft
+                  ? "Ich möchte diesen Planentwurf anpassen."
+                  : "Ich möchte meinen Plan anpassen.",
+              )
+            }
           >
-            Plan anpassen
+            {draft ? "Entwurf anpassen" : "Plan anpassen"}
           </Button>
           <p className="m-0 text-center text-sm text-secondary">
-            Oder sag im Chat: „Tausche Kniebeuge gegen Beinpresse.“
+            {draft
+              ? "Wenn der Entwurf passt, kannst du ihn im Chat bestätigen."
+              : "Oder sag im Chat: „Tausche Kniebeuge gegen Beinpresse.“"}
           </p>
         </div>
       ) : (

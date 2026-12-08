@@ -10,7 +10,7 @@ import {
   useSendFollowUpMessage,
 } from "skybridge/web";
 import {
-  OnboardingViewSchema,
+  OnboardingPlanCardViewSchema,
   type OnboardingState,
 } from "../../shared/onboarding-contract.js";
 import { useOpeningResult } from "../arnold-client.js";
@@ -46,34 +46,46 @@ export default function Onboarding() {
   useHostTheme();
   const opening = useOpeningResult(
     "show_arnold_onboarding",
-    OnboardingViewSchema,
+    OnboardingPlanCardViewSchema,
+    "onboarding_view",
   );
   if (opening.status === "pending")
     return <p className="p-4 text-secondary">Arnold wird geladen …</p>;
   if (opening.status === "error")
     return (
       <main className="mx-auto w-full max-w-xl p-4">
-        <Alert color="danger" variant="soft" title={opening.error.message} />
+        <Alert
+          color="danger"
+          variant="soft"
+          title="Die Arnold-Karte konnte nicht geladen werden."
+          description="Versuche, die Karte im Chat erneut zu öffnen."
+        />
       </main>
     );
   return (
-    <Flow initial={opening.data.state} route={opening.data.planner_route} />
+    <Flow
+      initial={opening.data.state}
+      route={opening.data.planner_route}
+      openingError={opening.data.plan_error}
+    />
   );
 }
 
 function Flow({
   initial,
   route,
+  openingError,
 }: {
   initial: OnboardingState;
   route?: "v1" | "v2";
+  openingError?: string;
 }) {
   const sendFollowUp = useSendFollowUpMessage();
-  const s = useSetup(initial, (t) => sendFollowUp(t), route);
+  const s = useSetup(initial, (t) => sendFollowUp(t), route, openingError);
   const [screen, setScreen] = useState<"setup" | Screen>("setup");
   // "Angaben ändern" while a plan is under review: the answers are shown
   // again; the stored status stays until a new plan is asked for.
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState(Boolean(openingError));
   // Back on the start page: only the card goes there, the answers stay.
   const [onStart, setOnStart] = useState(false);
   const [pairedWatch, setPairedWatch] = useState<string | null>(null);
@@ -83,17 +95,21 @@ function Flow({
   const missing = view.required
     .filter((r) => r.value === null)
     .map((r) => r.label);
-  const context = `Arnold-Einrichtung, Schritt "${view.phase}". ${view.answered} von ${view.total} Pflichtangaben. ${missing.length ? `Es fehlt noch: ${missing.join(", ")}.` : "Alle Pflichtangaben da."}${s.building ? " Arnold wartet auf den Planvorschlag von ChatGPT." : ""}`;
+  const context = `Arnold-Einrichtung, Schritt "${view.phase}". ${view.answered} von ${view.total} Pflichtangaben. ${missing.length ? `Es fehlt noch: ${missing.join(", ")}.` : "Alle Pflichtangaben da."}${s.buildingDirect ? " Arnold erstellt den Entwurf in der Karte." : s.building ? " Arnold wartet auf den Planvorschlag." : ""}`;
 
   const phase =
     onStart && (view.phase === "profile" || view.phase === "plan")
       ? "welcome"
-      : editing && view.phase === "plan"
+      : (editing || (s.error && s.state.plan_outdated)) && view.phase === "plan"
         ? "profile"
         : view.phase;
   const own = view.profile.path === "own_plan" && phase === "profile";
   const key =
-    s.building && !editing && !onStart ? "building" : own ? "own" : phase;
+    s.building && (!editing || s.buildingDirect) && !onStart
+      ? "building"
+      : own
+        ? "own"
+        : phase;
   // Without strength, runs and mobility arrive after the proposal.
   const missingKinds =
     view.phase === "plan" &&
@@ -207,8 +223,9 @@ function Flow({
                   view.phase === "plan" && editedSinceProposal(s.state)
                 }
                 onCreate={() => {
-                  setEditing(false);
-                  void s.createPlan();
+                  void s.createPlan().then((ok) => {
+                    if (ok) setEditing(false);
+                  });
                 }}
               />
             )}
@@ -231,7 +248,7 @@ function Flow({
                 busy={s.busy}
                 update={s.update}
                 onConfirm={() => void s.confirmPlan()}
-                onRebuild={() => void s.createPlan()}
+                onRebuild={() => void s.createPlan(true)}
                 onBack={() => setEditing(true)}
                 onAsk={(t) => void sendFollowUp(t)}
               />

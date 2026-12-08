@@ -413,7 +413,7 @@ export const buildsOnStored = (change: Partial<Profile>) =>
 
 /**
  * The patch for a burst of card taps. `current` is the stored profile the
- * taps apply to; lists and the run answer replace the stored ones.
+ * taps apply to; the card can also explicitly clear a run answer.
  */
 export function patchOf(
   current: OnboardingProfile,
@@ -512,7 +512,6 @@ export function patchOf(
       run.long_run_minutes_max = change.longRunMax;
     if (change.longRunFirm !== undefined)
       run.long_run_minutes_firm = change.longRunFirm;
-    if (!run.aims?.length) delete run.aims;
     training.run = run;
   }
   if (has(change, "mobilityFocus"))
@@ -550,9 +549,9 @@ export function patchOf(
       : null;
   if (has(change, "runRef")) {
     const run = { ...(training.run ?? current.training.run ?? {}) };
-    if (change.runRef)
-      run.reference = { ...change.runRef, source: "user" as const };
-    else delete run.reference;
+    run.reference = change.runRef
+      ? { ...change.runRef, source: "user" as const }
+      : null;
     training.run = run;
   }
 

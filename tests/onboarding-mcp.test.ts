@@ -25,9 +25,12 @@ import {
   ONBOARDING_CONTRACT,
   OnboardingBriefSchema,
   OnboardingHandoffSchema,
+  OnboardingPlanCardResultSchema,
+  OnboardingPlanCardViewSchema,
   OnboardingResponseSchema,
   OnboardingStateSchema,
   OnboardingViewSchema,
+  PlanCardSchema,
   type OnboardingResponse,
 } from "../src/shared/onboarding-contract";
 import {
@@ -37,6 +40,8 @@ import {
 import { ArnoldDashboardViewSchema } from "../src/shared/arnold-view";
 import { cardForState } from "../src/shared/onboarding-card";
 import { asCard } from "./fixtures/card-view";
+import { HEALTH_NOTICE_TEXT_VERSION } from "../src/shared/health-notice";
+import { NEEDS_REST_DAY_DE } from "../src/shared/weekdays";
 
 let client: Client;
 let http: Server;
@@ -69,10 +74,12 @@ const COMPLETE = { path: "arnold_plan", training: TRAINING } as const;
 
 async function listen(
   dataset: ReturnType<typeof planFixtureDataset> = planFixtureDataset("empty"),
+  planner: "v1" | "v2" = "v1",
 ) {
-  runtime = createFixtureOnboarding({ dataset });
+  runtime = createFixtureOnboarding({ dataset, planner });
   http = createHttpApp({
     workoutRuntime: runtime,
+    planner,
     allowedHosts: ["127.0.0.1", "localhost"],
   }).listen(0, "127.0.0.1");
   await new Promise<void>((resolve, reject) => {
@@ -331,6 +338,130 @@ describe("tool discovery", () => {
         100,
       );
     }
+  });
+});
+
+describe("direct Arnold plan card", () => {
+  beforeEach(async () => {
+    await client.close();
+    await new Promise<void>((resolve) => http.close(() => resolve()));
+    await listen(newTrackerDataset("trk_plan_card"), "v2");
+    await startSetup();
+    const saved = await write("update_onboarding_profile", {
+      request_id: rid(),
+      profile: {
+        path: "arnold_plan",
+        person: {
+          health_notice: {
+            acknowledge: true,
+            text_version: HEALTH_NOTICE_TEXT_VERSION,
+            adult_confirmed: true,
+          },
+        },
+        training: {
+          modules: {
+            strength: true,
+            running: true,
+            mobility: false,
+            morning_routine: false,
+          },
+          primary_goal: "general_fitness",
+          training_days: ["tue", "fri"],
+          session_minutes: 45,
+          places: ["home"],
+          strength_background: {
+            recent: "irregular",
+            years: "lt1",
+            pause: "none",
+          },
+          run_placement: "combine",
+          run: {
+            aims: ["fitness"],
+            weekdays: ["tue", "fri"],
+            background: { recent: "gt10", years: "lt1" },
+          },
+        },
+      },
+    });
+    expect(saved.ok).toBe(true);
+  });
+
+  const viewOf = (result: CallToolResult) =>
+    OnboardingPlanCardViewSchema.parse(
+      (result._meta?.arnold as { onboarding_view?: unknown } | undefined)
+        ?.onboarding_view,
+    );
+
+  it("builds and reopens the same draft without exposing the plan to the model", async () => {
+    const tools = (await client.listTools()).tools;
+    expect(
+      tools.find(({ name }) => name === "build_onboarding_plan")?._meta?.ui,
+    ).toEqual(
+      tools.find(({ name }) => name === "show_arnold_onboarding")?._meta?.ui,
+    );
+    const request_id = rid();
+    const first = await call("build_onboarding_plan", { request_id });
+    expect(
+      OnboardingPlanCardResultSchema.parse(first.structuredContent).status,
+    ).toBe("draft_ready");
+    const plan = viewOf(first).state.plan!;
+    expect(plan.status).toBe("draft");
+    expect(plan.run_sessions?.map((r) => r.preferred_weekday)).toEqual([2, 5]);
+    for (const repeat of [{ request_id }, { request_id: rid() }]) {
+      const current = viewOf(await call("build_onboarding_plan", repeat));
+      expect(current.state.plan?.plan_version_id).toBe(plan.plan_version_id);
+    }
+    const rebuilt = viewOf(
+      await call("build_onboarding_plan", {
+        request_id: rid(),
+        rebuild: true,
+      }),
+    );
+    expect(rebuilt.state.plan?.plan_version_id).not.toBe(plan.plan_version_id);
+    const focus = await call("show_arnold_dashboard", {
+      card: "plan",
+      plan_version_id: plan.plan_version_id,
+    });
+    expect(
+      ArnoldDashboardViewSchema.parse(focus.structuredContent).focus
+        ?.plan_version_id,
+    ).toBe(plan.plan_version_id);
+    const requested = await call("get_plan_card", {
+      plan_version_id: plan.plan_version_id,
+    });
+    expect(
+      PlanCardSchema.parse(requested.structuredContent).plan?.plan_version_id,
+    ).toBe(plan.plan_version_id);
+  });
+
+  it("keeps running answers and returns a plain-language card for a full week", async () => {
+    const saved = await write("update_onboarding_profile", {
+      request_id: rid(),
+      profile: {
+        training: {
+          training_days: ["mon", "tue", "wed", "thu", "fri", "sat"],
+          run: { weekdays: ["tue", "sun"] },
+        },
+      },
+    });
+    expect(saved.state?.session.profile.training.run).toMatchObject({
+      weekdays: ["tue", "sun"],
+      aims: ["fitness"],
+      background: { recent: "gt10", years: "lt1" },
+    });
+    const blocked = await call("build_onboarding_plan", { request_id: rid() });
+    expect(blocked.structuredContent).toEqual({
+      status: "blocked",
+      message: NEEDS_REST_DAY_DE,
+    });
+    expect(viewOf(blocked)).toMatchObject({
+      plan_error: NEEDS_REST_DAY_DE,
+      state: { plan: null },
+    });
+    const brief = OnboardingBriefSchema.parse(
+      (await call("get_onboarding_brief")).structuredContent,
+    );
+    expect(brief.week_plan?.feasibility.level).toBe("unrealistic");
   });
 });
 

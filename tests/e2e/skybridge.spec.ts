@@ -10,6 +10,7 @@ import { createHttpApp } from "../../src/server/http";
 import { newTrackerDataset } from "../../src/server/account/catalog";
 import { createFixtureOnboarding } from "../../src/server/onboarding/fixture";
 import { planFixtureDataset } from "../../src/server/plan/fixture";
+import { HEALTH_NOTICE_TEXT_VERSION } from "../../src/shared/health-notice";
 
 /**
  * The card views (Skybridge web runtime) in the local test host (official
@@ -930,6 +931,82 @@ test("strength can be deselected; the plan is then runs only", async ({
   expect(errors).toEqual([]);
 });
 
+test("the Arnold card creates and rebuilds the v2 draft without sending a chat message", async ({
+  page,
+}) => {
+  const server = createHttpApp({
+    allowedHosts: ["127.0.0.1"],
+    planner: "v2",
+    workoutRuntime: createFixtureOnboarding({
+      planner: "v2",
+      dataset: newTrackerDataset("trk_card_build"),
+    }),
+  }).listen(0, "127.0.0.1");
+  try {
+    await new Promise((ready) => server.once("listening", ready));
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    await page.goto(`${base}/health`);
+    await callTool(page, "start_arnold_onboarding", {
+      request_id: crypto.randomUUID(),
+    });
+    const saved = await callTool(page, "update_onboarding_profile", {
+      request_id: crypto.randomUUID(),
+      profile: {
+        path: "arnold_plan",
+        person: {
+          health_notice: {
+            acknowledge: true,
+            text_version: HEALTH_NOTICE_TEXT_VERSION,
+            adult_confirmed: true,
+          },
+        },
+        training: {
+          modules: {
+            strength: true,
+            running: false,
+            mobility: false,
+            morning_routine: false,
+          },
+          primary_goal: "muscle_gain",
+          training_days: ["mon"],
+          session_minutes: 30,
+          places: ["gym"],
+          strength_background: {
+            recent: "irregular",
+            years: "lt1",
+            pause: "none",
+          },
+        },
+      },
+    });
+    expect(saved?.ok).toBe(true);
+    const { app, errors } = await open(
+      page,
+      base,
+      "?tool=show_arnold_onboarding",
+    );
+    await app.getByRole("button", { name: "Trainingsplan erstellen" }).click();
+    await expect(
+      app.getByRole("heading", { name: "Dein Planvorschlag" }),
+    ).toBeVisible();
+    const state = () => callTool(page, "get_onboarding_state");
+    const initialId = (await state()).plan.plan_version_id;
+    await app.getByRole("button", { name: "Neu erstellen" }).click();
+    await expect
+      .poll(async () => (await state()).plan?.plan_version_id)
+      .not.toBe(initialId);
+    await expect(
+      app.getByRole("heading", { name: "Dein Planvorschlag" }),
+    ).toBeVisible();
+    await expect(page.locator("#host-messages li")).toHaveCount(0);
+    expect((await state()).plan.status).toBe("draft");
+    expect(errors).toEqual([]);
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
 // OBP-008: the wait for the plan. A server of its own, so the other setup
 // tests keep their accounts; the card's clock is moved forward.
 for (const theme of ["light", "dark"] as const) {
@@ -1021,7 +1098,7 @@ for (const theme of ["light", "dark"] as const) {
 
       await again.click();
       await expect(sent).toHaveText([
-        "Erstelle mir jetzt bitte meinen Trainingsplan aus meinen Angaben.",
+        "Erstelle bitte den Trainingsplan aus meinen Angaben und zeige ihn in der Arnold-Plankarte.",
       ]);
       await expect(again).toHaveCount(0);
 

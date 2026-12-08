@@ -49,6 +49,8 @@ import {
   OnboardingBriefSchema,
   type OnboardingBrief,
   OnboardingHandoffSchema,
+  OnboardingPlanCardResultSchema,
+  OnboardingPlanCardViewSchema,
   OnboardingResponseSchema,
   OnboardingStateSchema,
   OnboardingToolInputs,
@@ -58,6 +60,7 @@ import {
   REQUIRED_FIELD_LABEL,
   STATUS_LABEL,
   STEP_LABEL,
+  canBuildOnboardingPlanDirectly,
   type OnboardingResponse,
   type OnboardingState,
 } from "../shared/onboarding-contract.js";
@@ -69,6 +72,7 @@ import {
   OnboardingError,
   type OnboardingService,
 } from "./onboarding/service.js";
+import { NEEDS_REST_DAY_DE } from "../shared/weekdays.js";
 
 /** The last fixed onboarding URI; the live one comes from `onboardingResourceUri`. */
 export const ONBOARDING_RESOURCE_URI = LEGACY_ONBOARDING_URIS[0];
@@ -186,8 +190,11 @@ function summarize(state: OnboardingState, route: PlannerRoute = "v1"): string {
   if (session.status === "READY_TO_FINISH")
     return `${where}. Der Trainingsplan ist bestätigt, aber noch nicht aktiv. ${state.setup_finish_available ? "finish_arnold_setup aufrufen, um die Einrichtung abzuschließen." : "Der Abschluss ist in dieser Umgebung nicht verfügbar."}`;
   const run = runHint(state, route);
+  const build = canBuildOnboardingPlanDirectly(session.profile, route)
+    ? "build_onboarding_plan aufrufen. Das Werkzeug öffnet die Arnold-Plankarte."
+    : `get_onboarding_brief aufrufen, daraus ${proposalHow(route)} und den Entwurf mit show_arnold_onboarding (card plan) in der Arnold-Plankarte zeigen.${run}`;
   if (session.status === "REVIEWING_PLAN" && state.plan_outdated)
-    return `${where}. Die Angaben haben sich seit dem Vorschlag geändert: Dieser Entwurf passt nicht mehr und lässt sich nicht bestätigen. Nicht als aktuell vorstellen, sondern get_onboarding_brief neu holen und ${proposalHow(route)}.${run}`;
+    return `${where}. Die Angaben haben sich geändert. Für den aktuellen Vorschlag ${build}`;
   if (handoff.status === "superseded")
     return `${where}. ${handoff.blocked_reason}`;
   const questions = questionsHint(state);
@@ -198,7 +205,7 @@ function summarize(state: OnboardingState, route: PlannerRoute = "v1"): string {
   if (session.status === "REVIEWING_PLAN" && state.plan)
     return `${where}. Entwurf "${state.plan.name}": ${state.plan.session_count} Trainingseinheiten, ${state.plan.exercise_count} Übungen, Revision ${state.plan.row_revision}. ${
       progress.can_confirm_plan
-        ? "Den Plan kurz vorstellen und fragen, ob er passt. Änderungswünsche mit update_plan_draft umsetzen. Bestätigt wird nur auf ausdrücklichen Wunsch des Nutzers (Button in der App oder confirm_onboarding_plan)."
+        ? "Den Entwurf mit show_arnold_onboarding (card plan) in der Arnold-Plankarte zeigen. Änderungswünsche mit update_plan_draft umsetzen und die Plankarte erneut zeigen. Bestätigt wird nur auf ausdrücklichen Wunsch des Nutzers."
         : route === "v2"
           ? "Der Plan ist noch nicht bestätigungsfähig: Die Prüfung meldet offene Befunde (plan_validation.findings). Jeden mit seiner Lösung im Entwurf beheben (update_plan_draft) oder, nur auf ausdrücklichen Wunsch des Nutzers, eine Ausnahme mit seinem Wortlaut aufnehmen."
           : "Der Plan ist noch nicht bestätigungsfähig; die offenen Punkte mit dem Nutzer klären und im Entwurf ergänzen."
@@ -206,7 +213,7 @@ function summarize(state: OnboardingState, route: PlannerRoute = "v1"): string {
   if (session.status === "WAITING_FOR_PLAN_PROPOSAL")
     return session.profile.path === "own_plan"
       ? `${where}. Den Nutzer bitten, seinen Plan als Text oder Foto in den Chat zu geben, falls noch nicht geschehen. Dann get_onboarding_brief aufrufen und den Plan mit submit_onboarding_plan_proposal (origin existing_routine) übergeben.`
-      : `${where}. Jetzt den Plan erstellen: get_onboarding_brief aufrufen und daraus ${proposalHow(route)}.${run}`;
+      : `${where}. Jetzt ${build}`;
   if (session.profile.path === null)
     return `${where}. Kurz begrüßen und die Karte zeigen (show_arnold_onboarding). Erzählt der Nutzer schon etwas, alles Erkannte in einem Aufruf mit update_onboarding_profile speichern, nichts raten.${questions}`;
   if (session.profile.path === "own_plan")
@@ -214,7 +221,7 @@ function summarize(state: OnboardingState, route: PlannerRoute = "v1"): string {
   if (progress.profile_complete && !state.run_setup.ready)
     return `${where}. Angaben bis auf die Laufangaben vollständig.${run}${questions}`;
   if (progress.profile_complete)
-    return `${where}. Angaben vollständig: ${training.primary_goal ? GOAL_LABEL[training.primary_goal] : "—"}, ${training.days_per_week} Tage pro Woche, ${training.session_minutes} Minuten je Einheit. Sobald der Nutzer "Plan erstellen" wählt oder darum bittet: get_onboarding_brief aufrufen und ${proposalHow(route)}.${run}${questions}`;
+    return `${where}. Angaben vollständig: ${training.primary_goal ? GOAL_LABEL[training.primary_goal] : "—"}, ${training.days_per_week} Tage pro Woche, ${training.session_minutes} Minuten je Einheit. Sobald der Nutzer einen Plan möchte, ${build}${questions}`;
   return `${where}. Der Nutzer kann die Angaben per Sprachnachricht, im Chat oder mit den Karten in der App machen; alles landet im selben Zustand. Noch offen: ${progress.missing_fields
     .map(
       (field) =>
@@ -290,11 +297,56 @@ const BRIEF_DESCRIPTION_V2 =
 /** The short text beside the brief in route v2: the week, not a catalog. */
 function briefSummaryV2(brief: OnboardingBrief): string {
   const week = brief.week_plan!;
+  if (week.conflicts.length)
+    return "Arnold konnte für diese Angaben keinen Plan erstellen. Zeige die Einrichtungskarte und frage kurz nach der nötigen Änderung.";
   const slots = week.sessions.reduce((n, s) => n + s.slots.length, 0);
   const days = week.days.filter(
     (d) => d.kind !== "rest" && d.kind !== "mobility_only",
   ).length;
   return `${brief.task} ${days} Trainingstage, ${week.sessions.length} Krafteinheiten mit ${slots} Plätzen, ${week.runs.length} Läufe, ${week.cardio.length} Cardio-Einheiten. ${brief.constraints.length} Randbedingungen beachten.`;
+}
+
+function planCardOutcome(
+  result: OnboardingResponse,
+  route: PlannerRoute,
+): ReturnType<typeof OnboardingPlanCardResultSchema.parse> {
+  if (result.ok)
+    return {
+      status: "draft_ready",
+      message:
+        "Arnold hat den Entwurf gespeichert. Die Plankarte enthält die Details.",
+    };
+  if (
+    result.state &&
+    !canBuildOnboardingPlanDirectly(result.state.session.profile, route)
+  )
+    return {
+      status: "needs_chat",
+      message:
+        "Für diese Art von Plan den vorgeschriebenen Ablauf im Gespräch verwenden und den Entwurf in der Arnold-Plankarte zeigen.",
+    };
+  if (result.error?.details.includes("no_rest_day"))
+    return { status: "blocked", message: NEEDS_REST_DAY_DE };
+  if (
+    result.error?.code === "PROFILE_INCOMPLETE" ||
+    result.error?.code === "HEALTH_NOTICE_REQUIRED"
+  )
+    return {
+      status: "blocked",
+      message:
+        "Für deinen Plan fehlen noch Angaben. Ergänze sie in der Einrichtungskarte.",
+    };
+  if (result.error?.code === "PLAN_PROPOSAL_INVALID")
+    return {
+      status: "blocked",
+      message:
+        "Für diese Angaben konnte Arnold keinen passenden Plan erstellen. Prüfe Trainingsort, Dauer und Tage in der Karte.",
+    };
+  return {
+    status: "retry",
+    message:
+      "Arnold konnte den Plan gerade nicht erstellen. Bitte versuche es noch einmal.",
+  };
 }
 
 export function registerOnboardingTools(
@@ -520,6 +572,51 @@ export function registerOnboardingTools(
         await onboarding.requestPlanProposal(input, actorContext),
         onboarding.planner,
       ),
+  );
+
+  registerAppTool(
+    server,
+    "build_onboarding_plan",
+    {
+      title: "Arnold-Trainingsplan erstellen",
+      description:
+        "Mit Planer v2 bei vollständigen Angaben und dem Wunsch nach einem Arnold-Plan für Kraft oder Laufen direkt aufrufen. Arnold berechnet und speichert den Entwurf und liefert seine Plankarte im selben Aufruf. rebuild nur bei einem ausdrücklichen Wunsch nach einem neuen Entwurf. Keine Tabelle, Liste oder eigene Fassung des Plans im Chat ausgeben, auch bei einer fehlenden Karte. Bei blocked die Änderung erfragen, bei retry knapp einen erneuten Versuch anbieten. needs_chat gilt für Planer v1, eigene Pläne, Mobility oder Morgenroutine: get_onboarding_brief, submit_onboarding_plan_proposal, gegebenenfalls weitere Module ergänzen, dann die Arnold-Plankarte mit show_arnold_onboarding (card plan) öffnen. Bestätigt oder aktiviert keinen Plan.",
+      inputSchema: OnboardingToolInputs.build_onboarding_plan,
+      outputSchema: OnboardingPlanCardResultSchema,
+      annotations: writing,
+      _meta: { ui: { resourceUri: currentUri } },
+    },
+    async (input) => {
+      const result = await onboarding.buildPlanProposal(input, actorContext);
+      const outcome = planCardOutcome(result, onboarding.planner);
+      const state = result.state;
+      const view = state
+        ? OnboardingPlanCardViewSchema.parse({
+            onboarding_contract: ONBOARDING_CONTRACT,
+            planner_route: onboarding.planner,
+            card: cardForState(state),
+            state,
+            resumed: true,
+            source: sourceFor(state, true),
+            ...(outcome.status === "blocked" || outcome.status === "retry"
+              ? { plan_error: outcome.message }
+              : {}),
+          })
+        : undefined;
+      return {
+        ...ok(outcome, outcome.message),
+        ...(view
+          ? {
+              _meta: {
+                arnold: {
+                  onboarding_view: view,
+                  ...(result.error ? { code: result.error.code } : {}),
+                },
+              },
+            }
+          : {}),
+      };
+    },
   );
 
   server.registerTool(

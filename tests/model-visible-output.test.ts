@@ -558,6 +558,7 @@ async function runOnboardingScenario() {
   });
   await onboard("get_onboarding_state");
   await onboard("get_plan_card");
+  await onboard("build_onboarding_plan", { request_id: rid() });
   await onboard("request_onboarding_plan", { request_id: rid() });
   const brief = OnboardingBriefSchema.parse(
     card(await onboard("get_onboarding_brief")),

@@ -161,6 +161,7 @@ export function useArnoldTool<S extends z.ZodType>(name: string, schema: S) {
 export function useOpeningResult<S extends z.ZodType>(
   tool: string,
   schema: S,
+  cardMetaKey?: string,
 ):
   | { status: "pending" }
   | { status: "ok"; data: z.infer<S> }
@@ -176,7 +177,9 @@ export function useOpeningResult<S extends z.ZodType>(
       return {
         status: "ok" as const,
         data: readResult(tool, schema, {
-          structuredContent: info.output,
+          structuredContent:
+            (cardMetaKey && arnoldMeta(info.responseMetadata)?.[cardMetaKey]) ||
+            info.output,
           meta: info.responseMetadata,
         }),
       };
@@ -189,7 +192,14 @@ export function useOpeningResult<S extends z.ZodType>(
             : new ArnoldCallError(tool, "TOOL_ERROR", String(e)),
       };
     }
-  }, [info.isPending, info.output, info.responseMetadata, tool, schema]);
+  }, [
+    info.isPending,
+    info.output,
+    info.responseMetadata,
+    tool,
+    schema,
+    cardMetaKey,
+  ]);
 }
 
 /** A fresh request id for one write (retries reuse it). */

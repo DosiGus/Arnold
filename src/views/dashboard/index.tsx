@@ -18,6 +18,7 @@ import {
   PlanChangeCard,
 } from "../live/card-plan-change.js";
 import { RunCards } from "../live/card-run.js";
+import { LivePlanScreen } from "../live/plan.js";
 import { DeleteCard, PairCard, WatchesCard } from "../live/card-watches.js";
 import { dashboardModel } from "../model/dashboard.js";
 import {
@@ -218,7 +219,14 @@ function Overview({ focused }: { focused: boolean }) {
           }
         />
       )}
-      {card ? (
+      {!left && asked?.type === "screen" && asked.planVersionId ? (
+        <LivePlanScreen
+          view={PLACEHOLDER}
+          planVersionId={asked.planVersionId}
+          onBack={() => setLeft(true)}
+          onAsk={ask}
+        />
+      ) : card ? (
         <FocusCard
           target={card}
           source={view}
