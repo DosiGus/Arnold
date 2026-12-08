@@ -600,11 +600,18 @@ test("current performance is set with wheels, without a keyboard", async ({
   await page.setViewportSize({ width: 375, height: 800 });
   // Every strength question answered, so the area opens on the performance.
   await page.goto(`${NEW}/health`);
-  await callTool(page, "update_onboarding_profile", {
+  await callTool(page, "show_arnold_onboarding");
+  const saved = await callTool(page, "update_onboarding_profile", {
     request_id: crypto.randomUUID(),
     profile: {
       path: "arnold_plan",
       training: {
+        modules: {
+          strength: true,
+          running: false,
+          mobility: false,
+          morning_routine: false,
+        },
         primary_goal: "muscle_gain",
         days_per_week: 3,
         session_minutes: 60,
@@ -613,13 +620,13 @@ test("current performance is set with wheels, without a keyboard", async ({
       },
     },
   });
+  expect(saved?.ok, JSON.stringify(saved?.error)).toBe(true);
   const { app, errors } = await open(page, NEW, "?tool=show_arnold_onboarding");
   const area = app.getByRole("checkbox", {
     name: "Krafttraining",
     exact: true,
   });
-  await expect(area).toBeVisible();
-  await area.check();
+  await expect(area).toBeChecked();
   // An area ticked earlier starts folded.
   const title = app.getByRole("heading", { name: "Aktuelle Leistung" });
   const unfold = app.getByRole("button", { name: "Krafttraining aufklappen" });
@@ -630,7 +637,7 @@ test("current performance is set with wheels, without a keyboard", async ({
   await expect(app.getByRole("textbox", { name: /Kniebeuge/ })).toHaveCount(0);
   const kg = app.getByRole("spinbutton", { name: "Kniebeuge: Gewicht" });
   await expect(kg).toHaveAttribute("aria-valuenow", "60");
-  await kg.press("ArrowDown");
+  await kg.press("ArrowUp");
   await expect(kg).toHaveAttribute("aria-valuenow", "62.5");
   // A scroll, as a swipe ends, moves the figure too.
   await kg.evaluate((e) => (e.scrollTop += 36 * 4));
@@ -638,7 +645,7 @@ test("current performance is set with wheels, without a keyboard", async ({
   const reps = app.getByRole("spinbutton", {
     name: "Kniebeuge: Wiederholungen",
   });
-  await reps.press("ArrowUp");
+  await reps.press("ArrowDown");
   await expect(reps).toHaveAttribute("aria-valuenow", "4");
   await shot(page, "setup-wheels");
   const axe = await new AxeBuilder({ page })

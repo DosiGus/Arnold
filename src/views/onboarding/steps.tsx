@@ -67,6 +67,7 @@ import {
   type PlanDay,
   type Profile,
 } from "../demo/model.js";
+import { NEEDS_REST_DAY_DE } from "../../shared/weekdays.js";
 import {
   AREA_IDS,
   areaComplete,
@@ -831,7 +832,11 @@ function AnswerInput({
             apply={() =>
               update({
                 runDays: DEFAULT_RUN_DAYS,
-                ...runDaysChange(DEFAULT_RUN_DAYS, p.trainingDays, p.strength),
+                ...runDaysChange(
+                  DEFAULT_RUN_DAYS,
+                  p.daysChange ? undefined : p.trainingDays,
+                  p.strength,
+                ),
               })
             }
           />
@@ -848,7 +853,11 @@ function AnswerInput({
               if (runDays.length)
                 update({
                   runDays,
-                  ...runDaysChange(runDays, p.trainingDays, p.strength),
+                  ...runDaysChange(
+                    runDays,
+                    p.daysChange ? undefined : p.trainingDays,
+                    p.strength,
+                  ),
                 });
             }}
             options={WEEKDAYS.map((d, i) => ({
@@ -1326,8 +1335,7 @@ export function ProfileStep({
               )}
               {noRestDay && (
                 <p role="status" className="m-0 text-center text-sm">
-                  Mindestens ein Ruhetag pro Woche muss bleiben. Wähle unter
-                  Krafttraining höchstens 6 Tage.
+                  {NEEDS_REST_DAY_DE}
                 </p>
               )}
             </div>
@@ -2251,6 +2259,7 @@ export function PlanOverview({
   const dayCard = (d: PlanDay, n: number | null, morning: string | null) => {
     const open = openId === d.id;
     const editable = editing?.sessions.get(d.id);
+    const duration = extras?.strengthOverBudget?.get(d.id);
     return (
       <div
         className={`overflow-hidden rounded-2xl border bg-surface ${CARD_BORDER[d.kind] ?? "border-subtle"}`}
@@ -2280,6 +2289,11 @@ export function PlanOverview({
             className={`size-4 shrink-0 text-secondary transition-transform duration-300 ${open ? "rotate-180" : ""}`}
           />
         </button>
+        {duration && (
+          <p className="m-0 px-4 pb-3 text-sm text-secondary">
+            Geschätzt {duration.minutes} statt {duration.budget} Min. für Kraft.
+          </p>
+        )}
         <AnimateLayout
           hideOverflow
           initial={{ opacity: 0 }}

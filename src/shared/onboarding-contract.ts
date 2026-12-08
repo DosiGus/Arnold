@@ -1707,6 +1707,16 @@ export const PlanInsightsSchema = z.strictObject({
     )
     .length(7),
   morning_weekdays: z.array(IsoWeekdaySchema),
+  /** Estimated strength time above the requested budget, by session. */
+  strength_over_budget: z
+    .array(
+      z.strictObject({
+        session_id: id,
+        minutes: positiveInt,
+        budget: positiveInt,
+      }),
+    )
+    .optional(),
   /** Planner v2: strength and run days and the minutes of one session. */
   summary: z
     .strictObject({

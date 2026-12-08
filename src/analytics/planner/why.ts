@@ -9,7 +9,7 @@ import type { Level, VolumeGroup, WeekTemplate } from "./types.js";
 
 const LEG_GROUPS: readonly VolumeGroup[] = ["legs", "legs_front", "legs_back"];
 
-const WEEKDAY_DE = [
+export const WEEKDAY_DE = [
   "Montag",
   "Dienstag",
   "Mittwoch",

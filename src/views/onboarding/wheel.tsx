@@ -40,10 +40,10 @@ export function Wheel({
     if (ref.current) ref.current.scrollTop = first.current * ITEM;
   }, []);
   const keys: Record<string, number> = {
-    ArrowUp: index - 1,
-    ArrowDown: index + 1,
-    PageUp: index - 5,
-    PageDown: index + 5,
+    ArrowUp: index + 1,
+    ArrowDown: index - 1,
+    PageUp: index + 5,
+    PageDown: index - 5,
     Home: 0,
     End: values.length - 1,
   };

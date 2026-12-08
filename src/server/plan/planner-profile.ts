@@ -18,6 +18,7 @@ import {
   RUN_MINUTES_ASSUMED_PER_RUN,
 } from "../../analytics/planner/constants.js";
 import { activeTempAreas } from "../../analytics/planner/protect-temp.js";
+import { explicitRunsPerWeekOf } from "../../shared/run-start.js";
 import type {
   BodyArea,
   IsoWeekday,
@@ -217,14 +218,19 @@ function runOf(raw: PlannerProfileRaw): PlannerProfile["run"] {
   const setup = raw.setup.training.run;
   const goal = stored?.goal ?? setup?.goal ?? RUN_GOAL_WITHOUT_ANSWER;
   const race_date = stored?.race_date ?? setup?.race_date ?? null;
+  const weekdays = isoDays(setup?.weekdays ?? []);
+  const runsPerWeek = explicitRunsPerWeekOf(setup);
   return {
     goal,
     race_date,
     // A distance only with a race date: a goal "10k" alone is no race.
     race_distance_km:
       race_date !== null && goal !== "fitness" ? RACE_KM[goal] : null,
-    runs_per_week: stored?.runs_per_week ?? setup?.runs_per_week ?? null,
-    run_weekdays: setup?.weekdays?.length ? isoDays(setup.weekdays) : null,
+    runs_per_week:
+      weekdays.length > 0
+        ? runsPerWeek
+        : (stored?.runs_per_week ?? runsPerWeek),
+    run_weekdays: weekdays.length > 0 ? weekdays : null,
     long_run_weekday:
       isoNumbers(
         stored?.long_run_weekday != null ? [stored.long_run_weekday] : [],
@@ -317,9 +323,7 @@ export function plannerProfileFor(
   // the days are the running days, a run gets the assumed run minutes and
   // runs are outdoors unless a place was named.
   const runOnly = modules.strength === false && modules.running;
-  const runDays = runOnly
-    ? (t.run?.weekdays?.length ?? null) || (t.run?.runs_per_week ?? null)
-    : null;
+  const runDays = runOnly ? explicitRunsPerWeekOf(t.run) : null;
   // Stresstest r2 (B): strength answers given before strength was
   // deselected (days, fixed days, minutes, a strength goal) stay stored but
   // never steer a running-only plan; the running days come first.
@@ -391,6 +395,20 @@ export function plannerProfileFor(
     : null;
   const mobilityWanted =
     raw.mobility_profile?.wants ?? t.mobility?.wants ?? false;
+  const trainingDays =
+    !runOnly && !t.days_change_weekly && t.training_days?.length
+      ? isoDays(t.training_days)
+      : null;
+  const run = modules.running ? runOf(raw) : null;
+  const runDaysFixed = run?.run_weekdays;
+  // Named days are more specific than an earlier "after strength" answer.
+  // An explicit split still treats the chosen training days as a shared pool.
+  const runPlacement =
+    t.run_placement !== "split" && trainingDays?.length && runDaysFixed?.length
+      ? runDaysFixed.every((day) => trainingDays.includes(day))
+        ? "combine"
+        : "extra"
+      : (t.run_placement ?? null);
   const profile: PlannerProfile = {
     path: setup.path,
     modules: {
@@ -421,11 +439,10 @@ export function plannerProfileFor(
     strength_last_training: lastTrainingOf(t.strength_background),
     inactive_3m: inactiveOf(t.strength_background, t.run?.background),
     days_per_week: days,
-    training_days:
-      !runOnly && t.training_days?.length ? isoDays(t.training_days) : null,
+    training_days: trainingDays,
     days_change_weekly: t.days_change_weekly ?? null,
     session_minutes: sessionMinutes,
-    run_placement: t.run_placement ?? null,
+    run_placement: runPlacement,
     priority_override: t.priority_override ?? null,
     environment,
     place_by_weekday: placeByWeekday,
@@ -457,7 +474,7 @@ export function plannerProfileFor(
     short_rests_by_choice: t.short_rests_by_choice ?? null,
     cardio_finisher_wanted: t.cardio_finisher_wanted ?? null,
     current_cardio_minutes_week: t.current_cardio_minutes_week ?? null,
-    run: modules.running ? runOf(raw) : null,
+    run,
     mobility: modules.mobility ? mobilityOf(raw) : null,
   };
   return { ok: true, profile: patched(profile, changes) };

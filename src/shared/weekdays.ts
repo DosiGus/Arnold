@@ -18,3 +18,15 @@ export const WEEKDAYS = [
 ] as const;
 export const WeekdaySchema = z.enum(WEEKDAYS);
 export type Weekday = z.infer<typeof WeekdaySchema>;
+
+/** Leave at least one weekday free of strength training and running. */
+export const MAX_TRAINING_WEEKDAYS = WEEKDAYS.length - 1;
+export const NEEDS_REST_DAY_DE =
+  "Mindestens ein Ruhetag pro Woche muss bleiben. Wähle die Tage so, dass an mindestens einem Tag weder Krafttraining noch Laufen ansteht.";
+
+export function fixedDaysLeaveNoRestDay<T>(
+  strengthDays: readonly T[],
+  runDays: readonly T[],
+): boolean {
+  return new Set([...strengthDays, ...runDays]).size > MAX_TRAINING_WEEKDAYS;
+}

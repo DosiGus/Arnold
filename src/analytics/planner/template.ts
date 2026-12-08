@@ -20,6 +20,10 @@
  * Pure and deterministic: no I/O, no clock, no randomness.
  */
 import {
+  fixedDaysLeaveNoRestDay,
+  NEEDS_REST_DAY_DE,
+} from "../../shared/weekdays.js";
+import {
   BEGINNER_DAYS_OVERRIDABLE_ABOVE,
   BEGINNER_MAX_DAYS_TOTAL,
   BEGINNER_MAX_RUNS,
@@ -1201,6 +1205,30 @@ export function planTemplate(
       options,
       optionsDe,
     );
+  // Check the requested week before beginner caps can silently remove days.
+  const requestedStrengthDays = strength ? (profile.training_days ?? []) : [];
+  const requestedRunDays = run?.run_weekdays ?? [];
+  const tooManyStrengthDays =
+    strength && (requestedStrengthDays.length || days) > EXTRA_MAX_DAYS;
+  if (
+    mode === "onboarding" &&
+    (tooManyStrengthDays ||
+      requestedRunDays.length > EXTRA_MAX_DAYS ||
+      (!strength && running && days > EXTRA_MAX_DAYS) ||
+      (both &&
+        placement !== "split" &&
+        fixedDaysLeaveNoRestDay(requestedStrengthDays, requestedRunDays)))
+  )
+    return hardConflict(
+      "no_rest_day",
+      NEEDS_REST_DAY_DE,
+      tooManyStrengthDays && requestedStrengthDays.length === 0
+        ? [{ days_per_week: EXTRA_MAX_DAYS }]
+        : [],
+      tooManyStrengthDays && requestedStrengthDays.length === 0
+        ? ["Sechs Trainingstage und ein Ruhetag."]
+        : [],
+    );
 
   if (!both) {
     let n = strength ? wished(days) : days;
@@ -1712,7 +1740,7 @@ export function planTemplate(
       heavyDaysMax === null ? heavyOk : Math.min(heavyOk, heavyDaysMax);
     const hMin = !withRuns
       ? hInit
-      : priority === "running"
+      : priority === "running" || (combinedRuns.length > 0 && ctx.runWeekdays)
         ? 0
         : Math.min(1, hInit);
     for (let h = hInit; h >= hMin; h--) {

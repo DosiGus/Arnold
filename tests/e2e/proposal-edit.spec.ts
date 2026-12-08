@@ -259,7 +259,10 @@ for (const [theme, account] of [
     await audit(page, app, `weight-editor-${theme}`);
     await wheel.focus();
     await wheel.press("ArrowDown");
-    await wheel.press("ArrowDown");
+    await expect(wheel).toHaveAttribute("aria-valuenow", String(before - 2.5));
+    await wheel.press("ArrowUp");
+    await wheel.press("ArrowUp");
+    await wheel.press("ArrowUp");
     await app.getByRole("button", { name: "Übernehmen" }).click();
     const set = before + 5;
     await expect(row("Bankdrücken")).toContainText(
@@ -343,7 +346,7 @@ for (const [theme, account] of [
     await expect(setWheel).toBeVisible();
     await audit(page, app, `reps-editor-${theme}`);
     await setWheel.focus();
-    await setWheel.press("ArrowDown");
+    await setWheel.press("ArrowUp");
     await app.getByRole("button", { name: "Übernehmen" }).click();
     await expect.poll(async () => (await bench()).target_sets).toBe(sets + 1);
     await expect(row("Bankdrücken")).toContainText(`${sets + 1} × `);

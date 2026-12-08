@@ -5,12 +5,15 @@
 import { describe, expect, test } from "vitest";
 import {
   cardProfileOf,
+  restDayMissing,
   withPlacement,
   type CardProfile,
 } from "../src/views/model/onboarding";
 import { specsOf } from "../src/analytics/planner/template-slots";
 import { plannerProfileFor } from "../src/server/plan/planner-profile";
 import { STARTER_EXERCISES } from "../src/shared/exercise-starter-catalog";
+import type { TrainingPatch } from "../src/shared/onboarding-contract";
+import type { Weekday } from "../src/shared/weekdays";
 import { CARD_STRENGTH, stressPlan } from "./helpers/stresstest-plan";
 
 const WD = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
@@ -117,7 +120,7 @@ describe("stresstest r2 A: runs never fall away silently", () => {
   });
 
   test("a running beginner capped below the wish gets a notice and a hint", async () => {
-    const r = await extra(["tue", "thu", "sat", "sun"], ["mon", "wed", "fri"], {
+    const r = await extra(["mon", "tue", "sat", "sun"], ["mon", "wed", "fri"], {
       runStand: { recent: "none", years: "lt1", pause: "gt12m" },
     });
     expect(r.done?.ok, JSON.stringify(r.done?.error)).toBe(true);
@@ -155,6 +158,189 @@ describe("stresstest r2 A (d): the placement follows the stored running days", (
     // Nothing remembered in the card after the reload.
     expect(withPlacement(picked, now, undefined).runPlacement).toBe("combine");
   });
+});
+
+describe("fixed hybrid weeks from the browser stress test", () => {
+  const hybrid = async (
+    trainingDays: Weekday[],
+    runDays: Weekday[],
+    options: TrainingPatch = {},
+  ) => {
+    const result = await stressPlan({
+      training: {
+        primary_goal: "general_fitness",
+        session_minutes: 45,
+        places: ["home"],
+        training_days: trainingDays,
+        modules: {
+          strength: true,
+          running: true,
+          mobility: false,
+          morning_routine: false,
+        },
+        strength_background: {
+          recent: "irregular",
+          years: "lt1",
+          pause: "none",
+        },
+        run_placement: "combine",
+        ...options,
+        run: {
+          goal: "fitness",
+          weekdays: runDays,
+          background: { recent: "gt10", years: "lt1" },
+          ...options.run,
+        },
+      },
+    });
+    expect(result.saved.ok, JSON.stringify(result.saved.error)).toBe(true);
+    expect(result.briefError).toBeUndefined();
+    return result;
+  };
+
+  test("Tuesday and Friday can both carry an easy run after strength for a beginner at home", async () => {
+    const r = await hybrid(["tue", "fri"], ["tue", "fri"]);
+    expect(r.done?.ok, JSON.stringify(r.done?.error)).toBe(true);
+    expect(runDaysOf(r)).toEqual(["fri", "tue"]);
+    expect(r.done.state.plan.run_sessions.map((s: any) => s.placement)).toEqual(
+      ["after_strength", "after_strength"],
+    );
+  });
+
+  test.each<{
+    runs: Weekday[];
+    goal: TrainingPatch["primary_goal"];
+    places: TrainingPatch["places"];
+    priority: TrainingPatch["priority_override"];
+  }>([
+    {
+      runs: ["tue", "sun"],
+      goal: "muscle_gain",
+      places: ["gym"],
+      priority: "strength",
+    },
+    {
+      runs: ["tue", "fri", "sun"],
+      goal: "fat_loss",
+      places: ["gym", "home"],
+      priority: "balanced",
+    },
+  ])(
+    "named running days take precedence over a stale combine answer ($goal)",
+    async ({ runs, goal, places, priority }) => {
+      const r = await hybrid(["mon", "tue", "thu", "sat"], runs, {
+        session_minutes: 60,
+        primary_goal: goal,
+        places,
+        priority_override: priority,
+        strength_background: { recent: "regular", years: "gt3" },
+        run: { weekdays: runs, background: { recent: "gt10", years: "gt3" } },
+      });
+      expect(r.done?.ok, JSON.stringify(r.done?.error)).toBe(true);
+      expect(runDaysOf(r)).toEqual([...runs].sort());
+    },
+  );
+
+  test.each<{ strength: Weekday[]; years: "1to3" | "lt1" }>([
+    { strength: ["mon", "tue", "wed", "thu", "fri", "sat"], years: "1to3" },
+    {
+      strength: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
+      years: "lt1",
+    },
+  ])(
+    "a week with seven requested training days asks for a rest day",
+    async ({ strength, years }) => {
+      const r = await hybrid(strength, ["tue", "sun"], {
+        session_minutes: 30,
+        places: ["gym"],
+        priority_override: "running",
+        strength_background: { recent: "regular", years },
+      });
+      expect(
+        restDayMissing({
+          ...cardProfileOf(r.saved.state.session.profile),
+          v2: true,
+        }),
+      ).toBe(true);
+      expect(r.brief?.week_plan.conflicts.map((c: any) => c.code)).toContain(
+        "no_rest_day",
+      );
+      expect(r.done?.ok).toBe(false);
+    },
+  );
+
+  test("the proposal names each requested weekday whose run cannot fit", async () => {
+    const r = await hybrid(["tue", "fri"], ["tue", "fri"], {
+      session_minutes: 30,
+    });
+    expect(r.done?.ok, JSON.stringify(r.done?.error)).toBe(true);
+    expect(runDaysOf(r)).toEqual([]);
+    expect(r.done.state.plan_insights.limits_de).toContain(
+      "Am Dienstag und Freitag fehlt jeweils ein gewünschter Lauf.",
+    );
+  });
+
+  test("switching to flexible strength days clears a conflict with old fixed days", async () => {
+    const r = await hybrid(
+      ["mon", "tue", "wed", "thu", "fri", "sat"],
+      ["tue", "sun"],
+      {
+        days_change_weekly: true,
+        session_minutes: 60,
+        places: ["gym"],
+        strength_background: { recent: "regular", years: "gt3" },
+      },
+    );
+    const card = { ...cardProfileOf(r.saved.state.session.profile), v2: true };
+    expect(restDayMissing(card)).toBe(false);
+    expect(withPlacement({ daysChange: true }, card).runPlacement).toBe(
+      "extra",
+    );
+    expect(r.brief?.week_plan.conflicts.map((c: any) => c.code)).not.toContain(
+      "no_rest_day",
+    );
+    expect(r.done?.ok, JSON.stringify(r.done?.error)).toBe(true);
+  });
+
+  test("the usual three strength days plus two separate runs remain intact", async () => {
+    const r = await hybrid(["mon", "wed", "fri"], ["tue", "sun"], {
+      places: ["gym"],
+      priority_override: "running",
+      strength_background: { recent: "regular", years: "1to3" },
+      run: {
+        weekdays: ["tue", "sun"],
+        background: { recent: "gt10", years: "1to3" },
+      },
+    });
+    expect(r.done?.ok, JSON.stringify(r.done?.error)).toBe(true);
+    expect(runDaysOf(r)).toEqual(["sun", "tue"]);
+    expect(r.done.state.plan.sessions).toHaveLength(3);
+    expect(r.done.state.plan_insights.limits_de ?? []).not.toEqual(
+      expect.arrayContaining([expect.stringContaining("gewünschter Lauf")]),
+    );
+  });
+});
+
+test("the proposal names the strength estimate and budget for the affected session", async () => {
+  const r = await stressPlan({
+    card: {
+      ...CARD_STRENGTH,
+      strengthStand: { recent: "irregular", years: "lt1", pause: "none" },
+      trainingDays: ["mon"],
+      minutes: 30,
+    },
+  });
+  expect(r.done?.ok, JSON.stringify(r.done?.error)).toBe(true);
+  expect(r.done.state.plan_insights.strength_over_budget).toEqual([
+    {
+      session_id: r.done.state.plan.sessions[0].session_id,
+      minutes: expect.any(Number),
+      budget: 30,
+    },
+  ]);
+  expect(
+    r.done.state.plan_insights.strength_over_budget[0].minutes,
+  ).toBeGreaterThan(30);
 });
 
 describe("stresstest r2 B: running only ignores deselected strength answers", () => {

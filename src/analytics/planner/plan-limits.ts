@@ -7,15 +7,18 @@
  */
 import { COMBINE_SESSION_MIN_MIN } from "./constants.js";
 import type {
+  IsoWeekday,
   Pattern,
   PlannerNoticeCode,
   PlannerProfile,
   WeekTemplate,
 } from "./types.js";
+import { joinDe, WEEKDAY_DE } from "./why.js";
 
 export interface PlanLimitFacts {
   /** Runs of the plan, the race not counted. */
   runs: number;
+  run_weekdays: ReadonlySet<IsoWeekday>;
   /** Strength sessions of the plan. */
   strength_sessions: number;
   /** Movement patterns the plan trains with repetitions. */
@@ -39,12 +42,6 @@ const PATTERN_DE: Partial<Record<Pattern, string>> = {
 
 const times = (n: number, one: string, many: string) =>
   `${n} ${n === 1 ? one : many}`;
-
-/** "A", "A und B", "A, B und C". */
-const joined = (items: readonly string[]) =>
-  items.length <= 1
-    ? (items[0] ?? "")
-    : `${items.slice(0, -1).join(", ")} und ${items.at(-1)}`;
 
 /** Why the week holds fewer runs than asked: the first reason that applies. */
 function runReason(
@@ -93,9 +90,29 @@ export function planLimitsOf(
   const wantedRuns = profile.modules.running
     ? (profile.run?.runs_per_week ?? null)
     : null;
+  const wantedDays = profile.modules.running
+    ? (profile.run?.run_weekdays ?? [])
+    : [];
+  const missingDays = wantedDays.filter((day) => !facts.run_weekdays.has(day));
+  if (missingDays.length > 0) {
+    const extraDays = [...facts.run_weekdays]
+      .filter((day) => !wantedDays.includes(day))
+      .sort((a, b) => a - b);
+    const names = (days: readonly IsoWeekday[]) =>
+      joinDe(days.map((day) => WEEKDAY_DE[day - 1]!));
+    out.push(
+      `Am ${names(missingDays)} fehlt ${missingDays.length > 1 ? "jeweils " : ""}ein gewünschter Lauf.`,
+    );
+    if (extraDays.length > 0)
+      out.push(
+        `Außerhalb deiner Wunschtage ${extraDays.length === 1 ? "steht ein Lauf" : "stehen Läufe"} am ${names(extraDays)} im Plan.`,
+      );
+  }
   const templateRuns = template.runs.filter((r) => !r.is_race).length;
   const runsCut =
-    wantedRuns !== null && templateRuns < wantedRuns && facts.runs < wantedRuns;
+    wantedRuns !== null &&
+    facts.runs < wantedRuns &&
+    (missingDays.length > 0 || templateRuns < wantedRuns);
   if (runsCut)
     out.push(
       `Du wolltest ${times(wantedRuns, "Lauf", "Läufe")} pro Woche, im Plan ${
@@ -172,7 +189,7 @@ export function planLimitsOf(
       profile.environment !== "gym" &&
       missing.some((need) => need.some((p) => p.startsWith("pull_")));
     out.push(
-      `Im Plan fehlt: ${joined(names)}. ${
+      `Im Plan fehlt: ${joinDe(names)}. ${
         impossible
           ? "Mit deinem Trainingsort und deinen Angaben gibt es dafür keine passende Übung."
           : "In dieser Woche ist dafür kein Platz."
@@ -191,7 +208,7 @@ export function planLimitsOf(
     .flatMap((id) => nameOf(id) ?? []);
   if (wishes.length > 0)
     out.push(
-      `Ohne passenden Platz in dieser Woche: ${joined(wishes.slice(0, 4))}.`,
+      `Ohne passenden Platz in dieser Woche: ${joinDe(wishes.slice(0, 4))}.`,
     );
 
   return out.slice(0, 6).map((line) => line.slice(0, 300));

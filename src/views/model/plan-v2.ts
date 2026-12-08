@@ -88,6 +88,7 @@ export type PlanExtras = {
   cardio: CardioUnit[];
   /** By plan_item_id; only items with a hold time or a superset. */
   items: Map<string, ItemExtra>;
+  strengthOverBudget?: ReadonlyMap<string, { minutes: number; budget: number }>;
   findings: FindingRow[];
   wishes: WishRow[];
 };
@@ -352,6 +353,11 @@ export function planExtrasOf(
   }
   const cardio = cardioUnitsOf(plan);
   const days = dayLoadsOf(insights, cardio);
+  const strengthOverBudget = new Map(
+    (insights?.strength_over_budget ?? []).map(
+      ({ session_id, minutes, budget }) => [session_id, { minutes, budget }],
+    ),
+  );
   const { findings, wishes } = findingsAndWishes(
     validation?.findings ?? [],
     plan.overrides ?? [],
@@ -360,11 +366,19 @@ export function planExtrasOf(
     !days &&
     !cardio.length &&
     !items.size &&
+    !strengthOverBudget.size &&
     !findings.length &&
     !wishes.length
   )
     return null;
-  return { days, cardio, items, findings, wishes };
+  return {
+    days,
+    cardio,
+    items,
+    findings,
+    wishes,
+    ...(strengthOverBudget.size ? { strengthOverBudget } : {}),
+  };
 }
 
 /** The week strip's kinds per day, own cardio added as a fourth kind. */

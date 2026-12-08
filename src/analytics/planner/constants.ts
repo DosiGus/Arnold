@@ -11,6 +11,7 @@
  * the storage limit TARGET_RIR_MAX = 5 (arnold-schema-v1.ts) and the old
  * constants of plan-quality.ts / plan-insights.ts, which stay until W8-03.
  */
+import { MAX_TRAINING_WEEKDAYS } from "../../shared/weekdays.js";
 import type {
   BodyArea,
   DeltHead,
@@ -120,7 +121,7 @@ export const BEGINNER_END_MIN_WEEK = 5;
 export const BEGINNER_END_MIN_SESSIONS = 8;
 
 /** days. Source: F104-01. */
-export const EXTRA_MAX_DAYS = 6;
+export const EXTRA_MAX_DAYS = MAX_TRAINING_WEEKDAYS;
 
 /** days. Source: U-a-17. */
 export const MAX_DAYS_IN_ROW_HINT = 5;

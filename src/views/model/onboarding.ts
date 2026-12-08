@@ -61,7 +61,13 @@ import {
 } from "../../shared/onboarding-contract.js";
 import { requiredFieldsOf } from "../../shared/onboarding-profile.js";
 import { HEALTH_NOTICE_TEXT_VERSION } from "../../shared/health-notice.js";
-import { WEEKDAYS, type Weekday } from "../../shared/weekdays.js";
+import { explicitRunsPerWeekOf } from "../../shared/run-start.js";
+import {
+  fixedDaysLeaveNoRestDay,
+  MAX_TRAINING_WEEKDAYS,
+  WEEKDAYS,
+  type Weekday,
+} from "../../shared/weekdays.js";
 import type { TrainingPlanVersion } from "../../shared/plan-contract.js";
 import {
   CARD_LIFTS,
@@ -192,6 +198,7 @@ export function cardProfileOf(p: OnboardingProfile): CardProfile {
   const places =
     t.places ?? (t.environment ? PLACES_OF_ENVIRONMENT[t.environment] : []);
   const mobilityWanted = t.mobility?.wants === true ? t.mobility : undefined;
+  const runsPerWeek = explicitRunsPerWeekOf(t.run);
   return {
     path: p.path,
     ...(p.person.age_years !== undefined ? { age: p.person.age_years } : {}),
@@ -244,9 +251,7 @@ export function cardProfileOf(p: OnboardingProfile): CardProfile {
     morning: modules.morning_routine,
     ...(t.run?.aims?.length ? { runGoals: t.run.aims } : {}),
     ...(t.run?.background ? { runStand: t.run.background } : {}),
-    ...(t.run?.runs_per_week !== undefined
-      ? { runsPerWeek: t.run.runs_per_week }
-      : {}),
+    ...(runsPerWeek !== null ? { runsPerWeek } : {}),
     ...(t.run?.weekdays?.length ? { runDays: [...t.run.weekdays] } : {}),
     ...(t.run_placement ? { runPlacement: t.run_placement } : {}),
     ...(t.mobility_focus?.length ? { mobilityFocus: t.mobility_focus } : {}),
@@ -1135,11 +1140,23 @@ function requiredRows(
 export const stepBackOf = (index: number, waiting: boolean) =>
   waiting ? 1 : index - 1;
 
-/** A week keeps a rest day, so seven strength days cannot be planned. */
-export const restDayMissing = (p: CardProfile) =>
-  p.v2 === true &&
-  p.strength &&
-  (p.daysChange ? p.days : (p.trainingDays?.length ?? p.days)) === 7;
+/** Check the requested days before asking the planner for a proposal. */
+export function restDayMissing(p: CardProfile): boolean {
+  if (!p.v2) return false;
+  const strengthDays =
+    p.strength && !p.daysChange ? (p.trainingDays ?? []) : [];
+  const runDays = p.run ? (p.runDays ?? []) : [];
+  return (
+    (p.strength &&
+      (strengthDays.length || p.days || 0) > MAX_TRAINING_WEEKDAYS) ||
+    runDays.length > MAX_TRAINING_WEEKDAYS ||
+    (!p.strength && p.run && (p.runsPerWeek ?? 0) > MAX_TRAINING_WEEKDAYS) ||
+    (p.strength &&
+      p.run &&
+      p.runPlacement !== "split" &&
+      fixedDaysLeaveNoRestDay(strengthDays, runDays))
+  );
+}
 
 /** Without a ticked area the only open question is which one. */
 export function askForArea<
@@ -1904,7 +1921,7 @@ export function runDaysChange(
 
 /**
  * The taps to store with the placement derived again (05.12.2026): when the
- * strength days, strength or running change, the placement follows the
+ * strength days, their flexibility, strength or running change, the placement follows the
  * running days. Those are the picked ones, else the remembered ones, else
  * the stored ones (stresstest r2: after a reload nothing was remembered and
  * a stale "extra" stayed, so runs on strength days fell away).
@@ -1917,8 +1934,18 @@ export function withPlacement(
   const known = picked.runDays ?? remembered ?? now.runDays;
   return known?.length &&
     now.run &&
-    ("trainingDays" in picked || "strength" in picked || "run" in picked)
-    ? { ...picked, ...runDaysChange(known, now.trainingDays, now.strength) }
+    ("trainingDays" in picked ||
+      "daysChange" in picked ||
+      "strength" in picked ||
+      "run" in picked)
+    ? {
+        ...picked,
+        ...runDaysChange(
+          known,
+          now.daysChange ? undefined : now.trainingDays,
+          now.strength,
+        ),
+      }
     : picked;
 }
 

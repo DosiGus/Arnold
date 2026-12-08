@@ -1304,6 +1304,13 @@ export class OnboardingService {
       if (routine.kind === "morning")
         for (const day of routine.weekdays) morning.add(day as IsoWeekday);
 
+    const budget = scaffold.profile.session_minutes;
+    const strengthOverBudget = strength.flatMap(({ session_id }) => {
+      const minutes = input.session_minutes[session_id]?.strength_minutes;
+      return minutes != null && minutes > budget
+        ? [{ session_id, minutes, budget }]
+        : [];
+    });
     const summary = planSummaryOf(
       week,
       input.plan.cardio.map((c) => c.weekday),
@@ -1338,11 +1345,19 @@ export class OnboardingService {
       },
     );
     const items = input.plan.sessions.flatMap((s) => s.items);
+    const weeklyRuns = runs.filter((r) => !r.is_race);
     const limits = planLimitsOf(
       scaffold.template,
       scaffold.profile,
       {
-        runs: runs.filter((r) => !r.is_race).length,
+        runs: weeklyRuns.length,
+        run_weekdays: new Set(
+          weeklyRuns.flatMap((r) =>
+            r.preferred_weekday === null
+              ? []
+              : [r.preferred_weekday as IsoWeekday],
+          ),
+        ),
         strength_sessions: strength.length,
         patterns: new Set(
           items.flatMap((i) =>
@@ -1360,6 +1375,9 @@ export class OnboardingService {
       uncounted_exercise_ids: uncounted,
       week,
       morning_weekdays: [...morning].sort((a, b) => a - b),
+      ...(strengthOverBudget.length
+        ? { strength_over_budget: strengthOverBudget }
+        : {}),
       summary,
       ...(why ? { why_de: why } : {}),
       ...(limits.length ? { limits_de: limits } : {}),
