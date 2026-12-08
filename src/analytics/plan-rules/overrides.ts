@@ -201,53 +201,15 @@ interface Quantity {
   readonly band?: (data: Data) => { low: number; high: number } | null;
 }
 
-const byValue = (direction: "up" | "down"): Quantity => ({
-  actual: (data) => numberOf(data.value),
-  direction,
-});
 const byCount: Quantity = {
   actual: (data) => numberOf(data.count),
   direction: "up",
-};
-const aroundExpected: Quantity = {
-  actual: (data) => numberOf(data.value),
-  direction: "band",
-  band: (data) => {
-    const expected = numberOf(data.expected);
-    return expected === null ? null : { low: expected, high: expected };
-  },
 };
 
 /** The overridable codes with a quantity: an override needs `value` (A-7, B-14). */
 export const QUANTITY_CODES: Readonly<Partial<Record<PlanRuleCode, Quantity>>> =
   {
-    strength_sessions_mismatch: aroundExpected,
-    run_sessions_mismatch: aroundExpected,
-    fewer_days_than_skeleton: byValue("down"),
-    hard_runs_exceeded: byValue("up"),
-    hard_units_exceeded: byValue("up"),
-    leg_load_above_skeleton: byValue("up"),
-    weekly_sets_out_of_tolerance: {
-      actual: (data) => numberOf(data.sets),
-      direction: "band",
-      band: (data) => {
-        const high = numberOf(data.allowed_max);
-        if (high === null) return null;
-        return {
-          low: numberOf(data.allowed_min) ?? Number.NEGATIVE_INFINITY,
-          high,
-        };
-      },
-    },
-    focus_not_emphasised: byValue("down"),
     protect_area_high_load: byCount,
-    rir_zero_main_lift: byCount,
-    top_backoff_beginner: byCount,
-    plyometric_beginner: byCount,
-    beginner_strength_sessions_exceeded: byValue("up"),
-    beginner_days_exceeded: byValue("up"),
-    beginner_group_frequency_low: byValue("down"),
-    time_budget_exceeded: byValue("up"),
   };
 
 /**

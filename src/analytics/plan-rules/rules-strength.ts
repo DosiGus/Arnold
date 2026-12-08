@@ -18,6 +18,7 @@
 import {
   candidatesFor,
   equipmentOk,
+  placeOfWeekday,
   protectedAreasOf,
 } from "../planner/candidates.js";
 import {
@@ -42,7 +43,6 @@ import type {
   Pattern,
   Place,
   PlannerExercise,
-  PlannerProfile,
   PlanRule,
   PlanRuleCode,
   PlanUnderCheck,
@@ -305,17 +305,6 @@ const asExercise = (item: Item): PlannerExercise => ({
 });
 
 /**
- * Place of a session as the user stated it: the environment, or with `mixed`
- * the place of its weekday; null when that is not known (the planner then
- * plans with the smallest common set, F107).
- */
-function placeOf(session: Session, profile: PlannerProfile): Place | null {
-  if (profile.environment !== "mixed") return profile.environment;
-  if (session.weekday === null) return null;
-  return profile.place_by_weekday?.[session.weekday] ?? null;
-}
-
-/**
  * `avoided_exercise` (R-F32-03, R-F75-07), `equipment_impossible`
  * (R-F32-02, R-F75-08), `equipment_missing` (R-F79), `preferred_not_placed`
  * (R-F31-03). Equipment: the planner's own check (`equipmentOk`). With
@@ -345,7 +334,7 @@ const CHOICE_RULE: PlanRule = {
           session.items.filter((item) => avoided.has(item.exercise_id)),
         ),
       );
-      const place = placeOf(session, profile);
+      const place = placeOfWeekday(profile, session.weekday);
       // An unknown place plans with the smallest common set (home, F107):
       // `equipmentOk(null)` is that check, and a missing device is hard
       // (A-8, OR-65 F2).
@@ -616,7 +605,7 @@ const PATTERN_RULE: PlanRule = {
     const places =
       profile === null
         ? [null]
-        : [...new Set(full.map((s) => placeOf(s, profile)))];
+        : [...new Set(full.map((s) => placeOfWeekday(profile, s.weekday)))];
     const missing = (duties: Pattern[][]) =>
       duties.filter((need) => !need.some((p) => present.has(p)));
     const named = uncoveredPatterns(input);

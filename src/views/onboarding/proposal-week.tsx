@@ -5,16 +5,12 @@
  */
 import { Alert } from "@openai/apps-sdk-ui/components/Alert";
 import { LoadingDots } from "@openai/apps-sdk-ui/components/Indicator";
-import { SegmentedControl } from "@openai/apps-sdk-ui/components/SegmentedControl";
 import { Select } from "@openai/apps-sdk-ui/components/Select";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { OnboardingState } from "../../shared/onboarding-contract.js";
 import type { Plan } from "../demo/model.js";
 import {
   cardioEdit,
-  fixedEdits,
-  flexibleEdits,
-  flexibleSentence,
   hasCardioFinisher,
   moveUnitEdits,
   WEEKDAY_NAMES,
@@ -23,6 +19,7 @@ import {
 } from "../model/onboarding.js";
 import {
   cardioLine,
+  confirmBlockersOf,
   MODALITY_TEXT,
   planExtrasOf,
   type CardioUnit,
@@ -76,9 +73,9 @@ export function WeekGrid({ days }: { days: StripEntry[][] }) {
                   e.kind === "strength"
                     ? "border-info-outline"
                     : e.kind === "run"
-                      ? "border-discovery-outline"
+                      ? "border-[var(--pink-300)]"
                       : e.kind === "cardio"
-                        ? "border-warning-outline"
+                        ? "border-strong"
                         : "border-success-outline",
                 ].join(" ")}
               >
@@ -265,6 +262,25 @@ export function PlanV2Details({
   );
 }
 
+/** What stands between the proposal and "Plan bestätigen", beside the button. */
+export function ConfirmBlockers({ lines }: { lines: string[] }) {
+  if (!lines.length) return null;
+  return (
+    <Alert
+      color="warning"
+      variant="soft"
+      title="Noch nicht bestätigbar"
+      description={
+        <ul className="m-0 flex list-disc flex-col gap-1 pl-4">
+          {lines.map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+        </ul>
+      }
+    />
+  );
+}
+
 /** The weekday of one session, chosen in its timeline card (fixed days only). */
 export function DayPicker({
   state,
@@ -286,11 +302,12 @@ export function DayPicker({
   const v2 =
     planExtrasOf(draft, state.plan_insights, state.plan_validation)?.days !=
     null;
+  const blocked = confirmBlockersOf(state.plan_validation).length > 0;
   return (
     <div
       role="group"
       aria-label={`Tag für ${u.name}`}
-      className="flex items-center justify-between gap-3 border-t border-subtle px-4 py-2"
+      className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-subtle px-4 py-2"
     >
       <span className="text-sm text-secondary">Tag</span>
       <div className="w-36 shrink-0">
@@ -312,6 +329,12 @@ export function DayPicker({
           }}
         />
       </div>
+      {blocked && !pending && (
+        <p role="status" className="m-0 basis-full text-sm text-secondary">
+          So lässt sich der Plan noch nicht bestätigen. Der Grund steht unten
+          beim Knopf.
+        </p>
+      )}
     </div>
   );
 }
@@ -327,9 +350,7 @@ export function ProposalWeek({
   /** The proposal's one edit queue, shared with the rest of the card. */
   editor: ReturnType<typeof usePlanEdit>;
 }) {
-  const { edit, pending, error, clearError } = editor;
-  // The error is shared: show it here only after a change made here.
-  const [failed, setFailed] = useState(false);
+  const { pending } = editor;
   const draft = state.plan!;
   const units = weekUnitsOf(draft);
   const fixed =
@@ -342,12 +363,6 @@ export function ProposalWeek({
     state.plan_validation,
   );
   const morning = morningTextOf(plan);
-  const store = (edits: Parameters<typeof edit>[0]) => {
-    if (!edits.length) return;
-    clearError();
-    setFailed(false);
-    void edit(edits).then((ok) => setFailed(!ok));
-  };
   return (
     <section aria-labelledby="proposal-week" className="flex flex-col gap-3">
       <div className="flex flex-col gap-3 rounded-2xl border border-subtle bg-surface p-3">
@@ -366,37 +381,10 @@ export function ProposalWeek({
             )}
           </span>
         </div>
-        <SegmentedControl
-          aria-label="Trainingstage"
-          block
-          // The options sit inside the track: 3xl keeps them at 44 px.
-          size="3xl"
-          disabled={pending}
-          value={fixed ? "fixed" : "flexible"}
-          onChange={(next: string) =>
-            store(
-              next === "fixed" ? fixedEdits(units, week) : flexibleEdits(units),
-            )
-          }
-        >
-          <SegmentedControl.Option value="fixed">
-            Feste Tage
-          </SegmentedControl.Option>
-          <SegmentedControl.Option value="flexible">
-            Flexibel
-          </SegmentedControl.Option>
-        </SegmentedControl>
-        {failed && error && (
-          <Alert
-            color="danger"
-            variant="soft"
-            title="Nicht gespeichert"
-            description={error}
-          />
-        )}
-        {!fixed && (
+        {units.some((u) => u.kind === "strength") && (
           <p className="m-0 text-sm text-secondary">
-            {flexibleSentence(units)}
+            Die Reihenfolge bleibt fest. Verpasst du eine Krafteinheit, bleibt
+            sie die nächste in der Reihe.
           </p>
         )}
         <div className="flex flex-col gap-1">
@@ -429,10 +417,34 @@ export function cardioFinisherOf(
     return undefined;
   return {
     checked: hasCardioFinisher(draft),
-    disabled: editor.pending,
+    // Not locked while saving: the queue takes a second tap in turn.
+    disabled: false,
     onChange: (on: boolean) => {
       editor.clearError();
-      void editor.edit([cardioEdit(on)]);
+      return editor.edit([cardioEdit(on)]);
     },
   };
+}
+
+/** The cardio tick as tapped, until the server has caught up with the taps. */
+export function useCardioFinisher(
+  state: OnboardingState,
+  editor: ReturnType<typeof usePlanEdit>,
+) {
+  const [tapped, setTapped] = useState<boolean | null>(null);
+  const turn = useRef(0);
+  const finisher = cardioFinisherOf(state, editor);
+  return (
+    finisher && {
+      ...finisher,
+      checked: tapped ?? finisher.checked,
+      onChange: (on: boolean) => {
+        setTapped(on);
+        const mine = ++turn.current;
+        void finisher.onChange(on).finally(() => {
+          if (mine === turn.current) setTapped(null);
+        });
+      },
+    }
+  );
 }

@@ -8,6 +8,10 @@
  * is "Gewicht offen", a missing set count "?").
  */
 import { suggestionsForSetup } from "../../shared/setup-goals.js";
+import { MIN_AGE_YEARS } from "../../analytics/planner/constants.js";
+import { canEstimateStartLoad } from "../../analytics/start-load.js";
+import { RUN_CARD_TEXT, runCardName } from "../../shared/run-card-text.js";
+import { cardWords } from "../../shared/card-words.js";
 import { holdSchemeOf, supersetLabelsOf } from "./plan-v2.js";
 import { addDays, daysBetween } from "../../analytics/period.js";
 import {
@@ -31,9 +35,15 @@ import {
   type MuscleGroup,
 } from "../../shared/exercise-starter-catalog.js";
 import {
+  AgeInputSchema,
   BODY_AREA_LABEL,
+  BodyWeightSchema,
   environmentOfPlaces,
   FOCUS_AREA_LABEL,
+  FREE_TEXT_MAX,
+  HeightSchema,
+  KNOWN_LOAD_INPUT_MAX_KG,
+  type KnownLoadLift,
   modulesOf,
   normalizeKnownLoads,
   SPLIT_LABEL,
@@ -51,7 +61,13 @@ import {
 } from "../../shared/onboarding-contract.js";
 import { requiredFieldsOf } from "../../shared/onboarding-profile.js";
 import { HEALTH_NOTICE_TEXT_VERSION } from "../../shared/health-notice.js";
-import { WEEKDAYS, type Weekday } from "../../shared/weekdays.js";
+import { explicitRunsPerWeekOf } from "../../shared/run-start.js";
+import {
+  fixedDaysLeaveNoRestDay,
+  MAX_TRAINING_WEEKDAYS,
+  WEEKDAYS,
+  type Weekday,
+} from "../../shared/weekdays.js";
 import type { TrainingPlanVersion } from "../../shared/plan-contract.js";
 import {
   CARD_LIFTS,
@@ -182,6 +198,7 @@ export function cardProfileOf(p: OnboardingProfile): CardProfile {
   const places =
     t.places ?? (t.environment ? PLACES_OF_ENVIRONMENT[t.environment] : []);
   const mobilityWanted = t.mobility?.wants === true ? t.mobility : undefined;
+  const runsPerWeek = explicitRunsPerWeekOf(t.run);
   return {
     path: p.path,
     ...(p.person.age_years !== undefined ? { age: p.person.age_years } : {}),
@@ -234,9 +251,7 @@ export function cardProfileOf(p: OnboardingProfile): CardProfile {
     morning: modules.morning_routine,
     ...(t.run?.aims?.length ? { runGoals: t.run.aims } : {}),
     ...(t.run?.background ? { runStand: t.run.background } : {}),
-    ...(t.run?.runs_per_week !== undefined
-      ? { runsPerWeek: t.run.runs_per_week }
-      : {}),
+    ...(runsPerWeek !== null ? { runsPerWeek } : {}),
     ...(t.run?.weekdays?.length ? { runDays: [...t.run.weekdays] } : {}),
     ...(t.run_placement ? { runPlacement: t.run_placement } : {}),
     ...(t.mobility_focus?.length ? { mobilityFocus: t.mobility_focus } : {}),
@@ -326,6 +341,55 @@ export function parseRunTime(text: string): number | null {
   return last < 60 && s > 0 ? s : null;
 }
 
+/* ------------------------------------------------------ typed numbers */
+
+export type PersonNumberKey = "age" | "height" | "weight";
+
+/**
+ * A typed age, height or weight, checked before it is sent: the server's
+ * schema would answer with an English validation error. The bounds are the
+ * contract's; planner v2 plans for adults only, so the age starts at 18.
+ * Empty clears the answer.
+ */
+export function personNumber(
+  key: PersonNumberKey,
+  text: string,
+  v2: boolean,
+): { value: number | undefined } | { error: string } {
+  if (text.trim() === "") return { value: undefined };
+  const value = Number(text.trim().replace(",", "."));
+  const schema =
+    key === "age"
+      ? AgeInputSchema
+      : key === "height"
+        ? HeightSchema
+        : BodyWeightSchema;
+  const min = key === "age" && v2 ? MIN_AGE_YEARS : (schema.minValue as number);
+  if (schema.safeParse(value).success && value >= min) return { value };
+  const max = schema.maxValue as number;
+  if (key === "age")
+    return {
+      error:
+        value > 0 && value < min
+          ? `Arnold plant erst ab ${min} Jahren.`
+          : `Alter: bitte ${min} bis ${max} Jahre in ganzen Zahlen.`,
+    };
+  return {
+    error:
+      key === "height"
+        ? `Größe: bitte ${min} bis ${max} cm in ganzen Zahlen.`
+        : `Gewicht: bitte ${min} bis ${max} kg.`,
+  };
+}
+
+/** Why the wishes cannot be stored as typed; null when they can. */
+export function notesError(text: string): string | null {
+  const length = text.trim().length;
+  return length > FREE_TEXT_MAX
+    ? `Das sind ${length} Zeichen, höchstens ${FREE_TEXT_MAX} passen. Bitte kürze den Text.`
+    : null;
+}
+
 const has = (o: object, key: string) =>
   Object.prototype.hasOwnProperty.call(o, key);
 
@@ -349,7 +413,7 @@ export const buildsOnStored = (change: Partial<Profile>) =>
 
 /**
  * The patch for a burst of card taps. `current` is the stored profile the
- * taps apply to; lists and the run answer replace the stored ones.
+ * taps apply to; the card can also explicitly clear a run answer.
  */
 export function patchOf(
   current: OnboardingProfile,
@@ -448,7 +512,6 @@ export function patchOf(
       run.long_run_minutes_max = change.longRunMax;
     if (change.longRunFirm !== undefined)
       run.long_run_minutes_firm = change.longRunFirm;
-    if (!run.aims?.length) delete run.aims;
     training.run = run;
   }
   if (has(change, "mobilityFocus"))
@@ -468,6 +531,12 @@ export function patchOf(
     );
     for (const [lift, figure] of Object.entries(change.lifts ?? {}))
       if (figure) loads[lift] = figure;
+    // A stored figure from before the entry bounds is sent back at the bound:
+    // the server would refuse the whole patch, and it must not vanish.
+    for (const [lift, figure] of Object.entries(loads)) {
+      const max = KNOWN_LOAD_INPUT_MAX_KG[lift as KnownLoadLift];
+      if (figure.kg > max) loads[lift] = { ...figure, kg: max };
+    }
     training.known_loads = Object.keys(loads).length ? loads : null;
   }
   if (has(change, "goalOptOut"))
@@ -480,9 +549,9 @@ export function patchOf(
       : null;
   if (has(change, "runRef")) {
     const run = { ...(training.run ?? current.training.run ?? {}) };
-    if (change.runRef)
-      run.reference = { ...change.runRef, source: "user" as const };
-    else delete run.reference;
+    run.reference = change.runRef
+      ? { ...change.runRef, source: "user" as const }
+      : null;
     training.run = run;
   }
 
@@ -1010,6 +1079,7 @@ const ROW: Partial<Record<RequiredProfileField, [string, string]>> = {
   // Route v2 only: the server asks for them, so the card lists them.
   "training.run_placement": ["runPlacement", "Aufteilung Kraft und Laufen"],
   "person.health_notice": ["healthNotice", "Gesundheitshinweis"],
+  "training.modules": ["modules", "Kraft oder Laufen dazu"],
 };
 
 /**
@@ -1060,6 +1130,31 @@ function requiredRows(
       const [key, label] = ROW[field] ?? [field, field];
       return { key, label, value: missing.has(field) ? null : "ok" };
     });
+}
+
+/**
+ * Where "Zurück" leads from a step: from the wait for the proposal to the
+ * answers it was asked with, not to the start page.
+ */
+export const stepBackOf = (index: number, waiting: boolean) =>
+  waiting ? 1 : index - 1;
+
+/** Check the requested days before asking the planner for a proposal. */
+export function restDayMissing(p: CardProfile): boolean {
+  if (!p.v2) return false;
+  const strengthDays =
+    p.strength && !p.daysChange ? (p.trainingDays ?? []) : [];
+  const runDays = p.run ? (p.runDays ?? []) : [];
+  return (
+    (p.strength &&
+      (strengthDays.length || p.days || 0) > MAX_TRAINING_WEEKDAYS) ||
+    runDays.length > MAX_TRAINING_WEEKDAYS ||
+    (!p.strength && p.run && (p.runsPerWeek ?? 0) > MAX_TRAINING_WEEKDAYS) ||
+    (p.strength &&
+      p.run &&
+      p.runPlacement !== "split" &&
+      fixedDaysLeaveNoRestDay(strengthDays, runDays))
+  );
 }
 
 /** Without a ticked area the only open question is which one. */
@@ -1165,10 +1260,7 @@ export function cardPlanFrom(
         id: r.session_id,
         kind: "run" as const,
         // A name the user or ChatGPT chose stays; the generic one is replaced.
-        name:
-          r.session_name === RUN_TYPE_NAMES[r.run_type]
-            ? RUN_CARD_TEXT[r.run_type].title
-            : r.session_name,
+        name: runCardName(r.session_name, r.run_type),
         focus: RUN_CARD_TEXT[r.run_type].purpose,
         weekday: r.preferred_weekday ?? null,
         runType: r.run_type,
@@ -1210,6 +1302,7 @@ export function cardPlanFrom(
   return {
     split: splitLabel(plan.split_key),
     ...(insights?.why_de?.length ? { why: [...insights.why_de] } : {}),
+    ...(insights?.limits_de?.length ? { limits: [...insights.limits_de] } : {}),
     days: [...strength, ...runs, ...mobility],
     ...(insights
       ? {
@@ -1218,33 +1311,113 @@ export function cardPlanFrom(
             sets: row.sets,
             min: row.min,
             max: row.max,
-            note: row.note,
+            note: row.note && cardWords(row.note),
           })),
           week: insights.week.map((d) => d.kinds),
           morningDays: insights.morning_weekdays,
+          ...(insights.summary
+            ? {
+                summary: {
+                  strengthDays: insights.summary.strength_days,
+                  runDays: insights.summary.run_days,
+                  minutesPerSession: insights.summary.minutes_per_session,
+                  firstWeekday: insights.summary.first_weekday,
+                  firstKind: insights.summary.first_kind,
+                  firstMinutes: insights.summary.first_minutes,
+                  restWeekdays: [...insights.summary.rest_weekdays],
+                },
+              }
+            : {}),
         }
       : {}),
     ...(x
       ? {
+          // ChatGPT wrote these; the card says them in everyday words.
           explanation: {
-            summary: x.summary,
-            split: x.split,
+            summary: cardWords(x.summary),
+            split: cardWords(x.split),
             volume: (insights?.weekly_sets ?? [])
               .filter((row) => row.min !== null && row.max !== null)
               .map((row) => ({
                 muscle: row.label,
                 min: row.min!,
                 max: row.max!,
-                ...(row.note ? { note: row.note } : {}),
+                ...(row.note ? { note: cardWords(row.note) } : {}),
               })),
-            exercises: x.exercises,
-            progression: x.progression,
-            adjust: x.adjust,
-            unknowns: x.unknowns,
+            exercises: x.exercises.map((e) => ({
+              name: e.name,
+              reason: cardWords(e.reason),
+            })),
+            progression: cardWords(x.progression),
+            adjust: x.adjust.map(cardWords),
+            unknowns: x.unknowns.map(cardWords),
           },
         }
       : {}),
   };
+}
+
+/**
+ * The head's counts: units, so two sessions on one day stay two. `unitsDiffer`
+ * says the days no longer tell the same number.
+ */
+export function headCountsOf(plan: Plan): {
+  strength: number;
+  runs: number;
+  unitsDiffer: boolean;
+} | null {
+  if (!plan.summary) return null;
+  const strength = plan.days.filter((d) => d.kind === "strength").length;
+  const runs = plan.days.filter((d) => d.kind === "run").length;
+  return {
+    strength,
+    runs,
+    unitsDiffer:
+      strength !== plan.summary.strengthDays || runs !== plan.summary.runDays,
+  };
+}
+
+/** The name of the week's first unit: the earliest day, not the first row. */
+export function firstUnitNameOf(plan: Plan): string | null {
+  const sum = plan.summary;
+  if (!sum?.firstWeekday || !sum.firstKind) return null;
+  if (sum.firstKind !== "strength") return "Lauf";
+  const strength = plan.days.filter((d) => d.kind === "strength");
+  return (
+    (strength.find((d) => d.weekday === sum.firstWeekday) ?? strength[0])
+      ?.name ?? null
+  );
+}
+
+/** Weekdays (1–7) that carry two or more strength sessions. */
+export const doubleStrengthDaysOf = (plan: Plan) =>
+  doubleDaysOf(plan, "strength");
+
+/** Weekdays (1–7) that carry two or more runs. */
+export const doubleRunDaysOf = (plan: Plan) => doubleDaysOf(plan, "run");
+
+function doubleDaysOf(plan: Plan, kind: "strength" | "run"): number[] {
+  const count = new Map<number, number>();
+  for (const d of plan.days)
+    if (d.kind === kind && d.weekday)
+      count.set(d.weekday, (count.get(d.weekday) ?? 0) + 1);
+  return [...count]
+    .filter(([, n]) => n > 1)
+    .map(([day]) => day)
+    .sort((a, b) => a - b);
+}
+
+/**
+ * Whether the draft was changed since the proposal (own edits, chat): a
+ * rebuild loses that, also when the answers have changed meanwhile.
+ */
+export function editedSinceProposal(state: OnboardingState): boolean {
+  const reference = state.session.plan_draft_reference;
+  return (
+    state.plan !== null &&
+    reference !== null &&
+    state.plan.row_revision !== reference.row_revision
+  );
 }
 
 /* ---------------------------------------------------------------- view */
@@ -1316,6 +1489,30 @@ const RUN_DISTANCE_LABEL: Record<number, string> = {
   21097: "Halbmarathon",
 };
 const kgText = (kg: number) => `${String(kg).replace(".", ",")} kg`;
+
+/**
+ * Lifts the user gave a figure for whose exercise is not in the plan, so they
+ * get no goal (swapped away or never chosen). The figure stays stored.
+ */
+export function goalsWithoutExerciseOf(
+  state: OnboardingState,
+  plan: Plan | null,
+  today: string,
+): string[] {
+  if (!plan?.days.some((d) => d.kind === "strength")) return [];
+  const inPlan = new Set(
+    plan.days.flatMap((d) => d.exercises.map((e) => e.exerciseId)),
+  );
+  return Object.entries(GOAL_LABEL_OF)
+    .filter(
+      ([id]) =>
+        !inPlan.has(id) &&
+        suggestionsForSetup(state.session.profile.training, [id], today).some(
+          (g) => g.exercise_id === id,
+        ),
+    )
+    .map(([, label]) => label);
+}
 
 /** The suggested goals for the proposed plan, in words. */
 export function cardGoalsOf(
@@ -1426,7 +1623,19 @@ export type ProposalRow = {
   /** "Langhantel · 3 × 8–10" */
   detail: string;
   load: ProposalLoad;
+  /** Why the weight stays open although Arnold usually estimates it. */
+  loadNote: string | null;
+  /** Arnold has no table for it: only the user can name the weight. */
+  noEstimate?: true;
   basis: string | null;
+  /** Sets and repetition range as stored; null when not stated. */
+  sets: number | null;
+  repMin: number | null;
+  repMax: number | null;
+  /** A hold exercise counts seconds, so it has no repetition range. */
+  hold: boolean;
+  /** The hold time, for a hold exercise. */
+  seconds?: number;
 };
 
 export type ProposalSession = {
@@ -1442,16 +1651,32 @@ const andList = (parts: string[]) =>
     ? parts.join("")
     : `${parts.slice(0, -1).join(", ")} und ${parts[parts.length - 1]}`;
 
-/** The warm-up line of a strength session, from Arnold's figures. */
+/**
+ * The warm-up line of a strength session, from Arnold's figures. The ramp
+ * belongs to the main exercise: where that no longer starts the session
+ * (`firstItemId`), the line says "vor …" instead of "dann …".
+ */
 export function warmupLineOf(
   w: NonNullable<OnboardingState["proposal"]>["sessions"][number]["warmup"],
+  firstItemId?: string,
 ): string {
   const start = `Aufwärmen: ${w.general_minutes} Min. locker`;
-  if (w.sets.length && w.exercise_name)
-    return `${start}, dann ${w.exercise_name} ${andList(
+  if (w.sets.length && w.exercise_name) {
+    const ramp = andList(
       w.sets.map((s) => `${s.reps} × ${kgNumber(s.load_kg)} kg`),
-    )}`;
-  return w.note ? `${start}. ${w.note}` : start;
+    );
+    return firstItemId !== undefined && w.plan_item_id !== firstItemId
+      ? `${start}. Vor ${w.exercise_name}: ${ramp}`
+      : `${start}, dann ${w.exercise_name} ${ramp}`;
+  }
+  if (!w.note) return start;
+  // The server's hint speaks of "the first exercise".
+  const later =
+    firstItemId !== undefined &&
+    w.plan_item_id !== null &&
+    w.plan_item_id !== firstItemId &&
+    w.exercise_name;
+  return `${start}. ${later ? w.note.replace("Vor der ersten Übung", `Vor ${w.exercise_name}`) : w.note}`;
 }
 
 /** The pill of one position: estimate, set weight, open or bodyweight. */
@@ -1460,8 +1685,14 @@ export function proposalLoadOf(args: {
   canHaveLoad: boolean;
   estimated: boolean;
   basis: string | null | undefined;
+  /** Catalog label of the equipment: a band is not "Körpergewicht". */
+  equipment?: string | null;
 }): ProposalLoad {
-  if (!args.canHaveLoad) return { kind: "bodyweight", text: "Körpergewicht" };
+  if (!args.canHaveLoad)
+    return {
+      kind: "bodyweight",
+      text: args.equipment === "Widerstandsband" ? "Band" : "Körpergewicht",
+    };
   const suffix = args.basis === "per_implement" ? "je Hantel" : null;
   if (args.kg === null)
     return { kind: "open", kg: null, text: "Gewicht offen", suffix };
@@ -1482,6 +1713,14 @@ export function proposalSessionsOf(
   const out = new Map<string, ProposalSession>();
   if (!state.plan) return out;
   const estimated = new Set(state.load_estimates.map((e) => e.plan_item_id));
+  // Whether the estimate rests on anything about the body or a named weight.
+  const profile = state.session?.profile;
+  const bodyKnown =
+    !profile ||
+    profile.person.sex != null ||
+    profile.person.age_years != null ||
+    profile.person.body_weight_kg != null ||
+    Object.keys(profile.training.known_loads ?? {}).length > 0;
   const details = new Map(
     (state.proposal?.sessions ?? []).map((s) => [s.session_id, s]),
   );
@@ -1495,7 +1734,7 @@ export function proposalSessionsOf(
     const brackets = supersetLabelsOf(items);
     out.set(session.session_id, {
       sessionId: session.session_id,
-      warmup: extra ? warmupLineOf(extra.warmup) : null,
+      warmup: extra ? warmupLineOf(extra.warmup, items[0]!.plan_item_id) : null,
       rows: items.map((item) => {
         const m = meta.get(item.plan_item_id);
         // A hold exercise counts seconds (W7-02); a superset gets its bracket.
@@ -1514,13 +1753,31 @@ export function proposalSessionsOf(
           ]
             .filter(Boolean)
             .join(" · "),
+          loadNote: loadNoteOf(
+            m?.lightest_kg,
+            item.target_load_basis,
+            bodyKnown,
+          ),
+          ...(canEstimateStartLoad(item.exercise_id) &&
+          item.target_load_basis !== "added" &&
+          item.target_load_basis !== "bodyweight_only"
+            ? {}
+            : { noEstimate: true as const }),
           basis: item.target_load_basis ?? null,
+          sets: item.target_sets ?? null,
+          repMin: item.rep_min ?? null,
+          repMax: item.rep_max ?? null,
+          hold: item.target_seconds != null,
+          ...(item.target_seconds != null
+            ? { seconds: item.target_seconds }
+            : {}),
           load: proposalLoadOf({
             kg: item.target_load_kg,
             canHaveLoad:
               m?.can_have_load ?? item.target_load_basis !== "bodyweight_only",
             estimated: estimated.has(item.plan_item_id),
             basis: item.target_load_basis,
+            equipment: m?.equipment_label,
           }),
         };
       }),
@@ -1529,16 +1786,65 @@ export function proposalSessionsOf(
   return out;
 }
 
-/** Positions that could carry a weight but have none yet. */
+/** The sentence under a position whose equipment starts too heavy. */
+export const loadNoteOf = (
+  lightestKg: number | undefined,
+  basis: string | null | undefined,
+  bodyKnown = true,
+): string | null => {
+  if (lightestKg === undefined) return null;
+  const least = `${kgNumber(lightestKg)} kg${basis === "per_implement" ? " je Hantel" : ""}`;
+  return bodyKnown
+    ? `Schon ${least} wären mehr, als deine Angaben hergeben. Nimm etwas Leichteres oder tausche die Übung.`
+    : `Ohne Angaben zu deinem Körper schätzt Arnold vorsichtig: Schon ${least} könnten zu viel sein. Probiere es leichter oder tausche die Übung.`;
+};
+
+/**
+ * Positions that could carry a weight but have none yet. Those with a note are
+ * left out: Arnold has no estimate to offer for them.
+ */
 export const missingLoadsOf = (sessions: Map<string, ProposalSession>) =>
   [...sessions.values()].reduce(
-    (n, s) => n + s.rows.filter((r) => r.load.kind === "open").length,
+    (n, s) =>
+      n + s.rows.filter((r) => r.load.kind === "open" && !r.loadNote).length,
+    0,
+  );
+
+/** Of the missing weights, those "Arnold schätzen lassen" can fill. */
+export const estimableLoadsOf = (sessions: Map<string, ProposalSession>) =>
+  [...sessions.values()].reduce(
+    (n, s) =>
+      n +
+      s.rows.filter(
+        (r) => r.load.kind === "open" && !r.loadNote && !r.noEstimate,
+      ).length,
     0,
   );
 
 /** "Bei 1 Übung fehlt …" / "Bei 3 Übungen fehlt …" */
 export const missingLoadsText = (n: number) =>
   `Bei ${n} ${n === 1 ? "Übung" : "Übungen"} fehlt noch ein Gewicht.`;
+
+/** One tap, one move: a second tap right after the first is a double tap. */
+export const DOUBLE_TAP_MS = 600;
+export function doubleTapGuard(now: () => number = Date.now) {
+  let last = -Infinity;
+  return () => {
+    const at = now();
+    if (at - last < DOUBLE_TAP_MS) return false;
+    last = at;
+    return true;
+  };
+}
+
+/**
+ * The hold times the wheel offers: 5-second steps up to 3 minutes; the
+ * current time is always in.
+ */
+export const holdSecondsOf = (current: number): number[] =>
+  [
+    ...new Set([...Array.from({ length: 36 }, (_, i) => (i + 1) * 5), current]),
+  ].sort((a, b) => a - b);
 
 /**
  * The weights the wheel offers: 2,5-kg steps for a total or machine weight,
@@ -1610,6 +1916,36 @@ export function runDaysChange(
     !!strengthDays?.length &&
     runDays.every((d) => strengthDays.includes(d));
   return { runsPerWeek, runPlacement: together ? "combine" : "extra" };
+}
+
+/**
+ * The taps to store with the placement derived again (05.12.2026): when the
+ * strength days, their flexibility, strength or running change, the placement follows the
+ * running days. Those are the picked ones, else the remembered ones, else
+ * the stored ones (stresstest r2: after a reload nothing was remembered and
+ * a stale "extra" stayed, so runs on strength days fell away).
+ */
+export function withPlacement(
+  picked: Partial<CardProfile>,
+  now: CardProfile,
+  remembered?: readonly Weekday[],
+): Partial<CardProfile> {
+  const known = picked.runDays ?? remembered ?? now.runDays;
+  return known?.length &&
+    now.run &&
+    ("trainingDays" in picked ||
+      "daysChange" in picked ||
+      "strength" in picked ||
+      "run" in picked)
+    ? {
+        ...picked,
+        ...runDaysChange(
+          known,
+          now.daysChange ? undefined : now.trainingDays,
+          now.strength,
+        ),
+      }
+    : picked;
 }
 
 /** Two-letter weekday labels for the day picker, Monday first. */
@@ -1762,44 +2098,7 @@ export function withRunPaces(
   };
 }
 
-/**
- * How a run type is called on the card, as runners and coaches name it, and
- * what it is for. The catalog's own names stay for the engine and the watch.
- */
-export const RUN_CARD_TEXT: Record<
-  keyof typeof RUN_TYPE_NAMES,
-  { title: string; purpose: string }
-> = {
-  recovery: { title: "Regenerationslauf", purpose: "Zone 1, sehr locker" },
-  base: { title: "Lockerer Dauerlauf", purpose: "Grundlagenausdauer, Zone 2" },
-  long: { title: "Langer Dauerlauf", purpose: "Ausdauer, Zone 2" },
-  progression: {
-    title: "Progressiver Dauerlauf",
-    purpose: "Locker starten, zum Ende schneller",
-  },
-  tempo: { title: "Tempodauerlauf", purpose: "Schwelle, Zone 4" },
-  threshold_intervals: {
-    title: "Schwellenintervalle",
-    purpose: "Schwelle in Blöcken, Zone 4",
-  },
-  intervals: { title: "Intervalltraining", purpose: "VO₂max, Zone 5" },
-  repetitions: {
-    title: "Wiederholungsläufe",
-    purpose: "Schnelligkeit, lange Pausen",
-  },
-  strides: {
-    title: "Lauf mit Steigerungen",
-    purpose: "Locker, am Ende kurze Steigerungen",
-  },
-  hills: { title: "Bergläufe", purpose: "Kraftausdauer bergauf" },
-  fartlek: {
-    title: "Tempowechsellauf",
-    purpose: "Zügig und locker im Wechsel, Zone 2 bis 4",
-  },
-  run_walk: { title: "Lauf-Geh-Intervalle", purpose: "Einstieg, Zone 1 bis 2" },
-  test: { title: "Testlauf", purpose: "Maximale Leistung über eine Distanz" },
-  free: { title: "Freier Lauf", purpose: "Ohne Vorgabe" },
-};
+export { RUN_CARD_TEXT };
 
 export const weekUnitsOf = (plan: TrainingPlanVersion): WeekUnit[] => [
   ...plan.sessions
@@ -1842,32 +2141,6 @@ export function moveUnitEdits(units: WeekUnit[], id: string, day: number) {
   ];
 }
 
-/** "Flexibel": no session keeps a fixed day. */
-export const flexibleEdits = (units: WeekUnit[]) =>
-  units.map((u) => weekdayEdit(u.id, null));
-
-/**
- * "Feste Tage": every session takes its day from Arnold's example week, in
- * the order of the sessions. A session the week has no place for takes the
- * first day without one of its kind.
- */
-export function fixedEdits(units: WeekUnit[], week: NonNullable<Plan["week"]>) {
-  const open = (kind: WeekUnit["kind"]) =>
-    week.flatMap((kinds, i) =>
-      kinds.filter((k) => k === kind).map(() => i + 1),
-    );
-  const days = { strength: open("strength"), run: open("run") };
-  const used = { strength: new Set<number>(), run: new Set<number>() };
-  return units.map((u) => {
-    const day =
-      days[u.kind].shift() ??
-      [1, 2, 3, 4, 5, 6, 7].find((d) => !used[u.kind].has(d)) ??
-      1;
-    used[u.kind].add(day);
-    return weekdayEdit(u.id, day);
-  });
-}
-
 const SHORT_PREFIX: [RegExp, string][] = [
   [/^Ganzkörper/, "GK"],
   [/^Oberkörper/, "OK"],
@@ -1906,19 +2179,6 @@ export function weekStripOf(week: NonNullable<Plan["week"]>): WeekEntry[][] {
       };
     });
   });
-}
-
-/** What "Flexibel" means for this plan, in one calm line. */
-export function flexibleSentence(units: WeekUnit[]): string {
-  const strength = units.filter((u) => u.kind === "strength").length;
-  const runs = units.length - strength;
-  const parts = [
-    strength
-      ? `${strength} ${strength === 1 ? "Krafteinheit" : "Krafteinheiten"}`
-      : null,
-    runs ? `${runs} ${runs === 1 ? "Lauf" : "Läufe"}` : null,
-  ].filter(Boolean);
-  return `${parts.join(" und ")} pro Woche, an Tagen deiner Wahl. Arnold schlägt dir jeweils die nächste Einheit vor.`;
 }
 
 /** Minutes the cardio box switches on. */

@@ -231,10 +231,10 @@ it("uses the regular setup and writes for one existing preview account", async (
       (tool) => tool.name === "delete_arnold_account",
     );
     expect(deletion?._meta?.ui).toMatchObject({
-      resourceUri: "ui://arnold/dashboard-v2-preview-v1.html",
+      resourceUri: "ui://arnold/dashboard-v2-preview-v2.html",
     });
     const { contents } = await client.readResource({
-      uri: "ui://arnold/onboarding-v2-preview-v1.html",
+      uri: "ui://arnold/onboarding-v2-preview-v2.html",
     });
     expect(contents[0]).toMatchObject({
       text: "<main>onboarding</main>",

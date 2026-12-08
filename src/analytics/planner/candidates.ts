@@ -14,6 +14,7 @@ import { FEATURED_EXERCISES } from "../../shared/exercise-starter-catalog.js";
 import { LEG_MUSCLES } from "./constants.js";
 import { traitsOf } from "./exercise-traits.js";
 import type {
+  IsoWeekday,
   BodyArea,
   Candidate,
   ExerciseTraits,
@@ -30,6 +31,9 @@ import type {
 const STAPLES: ReadonlySet<string> = new Set(
   FEATURED_EXERCISES.map((e) => e.exercise_id),
 );
+
+/** Stresstest 22: the `why` tag of an exercise for the advanced. */
+export const ABOVE_LEVEL_WHY = "level:advanced";
 
 /** Most candidates per slot (4.8 BriefWeek). */
 export const CANDIDATES_MAX = 8;
@@ -74,11 +78,24 @@ export const NO_JUMP_AREAS: readonly BodyArea[] = [
 const OUTDOOR_BASE = ["pull_up_bar", "dip_bars"] as const;
 
 /**
+ * Place of a weekday as the user stated it: the environment, or with `mixed`
+ * the place of that weekday; null when that is not known.
+ */
+export function placeOfWeekday(
+  profile: PlannerProfile,
+  weekday: IsoWeekday | null,
+): Place | null {
+  if (profile.environment !== "mixed") return profile.environment;
+  if (weekday === null) return null;
+  return profile.place_by_weekday?.[weekday] ?? null;
+}
+
+/**
  * Equipment of a place. Gym: everything. Home: what the user owns. Outdoor:
  * owned plus bars. Null place: smallest common set (home, F107).
  */
 export function equipmentOk(
-  exercise: PlannerExercise,
+  exercise: { needs: readonly string[] },
   place: Place | null,
   profile: PlannerProfile,
 ): boolean {
@@ -312,6 +329,8 @@ export function rankedCandidates(
     );
     for (const a of mediumAreas) why.push(`protect_area_medium:${a}`);
     if (light) why.push(`leg_damage:${traits.leg_damage}`);
+    const aboveLevel = levelRank(exercise.level) >= LEVEL_RANK.advanced;
+    if (aboveLevel) why.push(ABOVE_LEVEL_WHY);
     // Main and secondary: external load before bodyweight and bands (F32
     // rank 5 sense; A-11: no band press as the gym's bench press).
     const bodyweightLift =
@@ -340,6 +359,10 @@ export function rankedCandidates(
         freshRunner ? 0 : 1,
         mediumAreas.length,
         trainsItsPattern(exercise, traits) ? 0 : 1,
+        // Stresstest 22: the planner knows two stages, so 1–3 years count as
+        // "advanced"; an exercise for the advanced (handstand push-up,
+        // archer push-up) comes after the others, still on the list.
+        aboveLevel ? 1 : 0,
         slot.role === "accessory" ? patternRank : 0,
         slot.role !== "accessory" && !traits.compound ? 1 : 0,
         bodyweightLift ? 1 : 0,

@@ -3,7 +3,7 @@
  * Handbuch 4.6 "Schreiben").
  *
  * Every place of the template gets the picked exercise, else its first
- * candidate. Every position carries its `slot_id`. Runs keep `placement` and
+ * candidate not yet in the session. Every position carries its `slot_id`. Runs keep `placement` and
  * `is_race`, own cardio sessions and mobility come from the scaffold, and so
  * do the weekdays. A pick outside the candidates is taken as it is: the
  * check (`evaluatePlan`, W3) decides about it, not this builder. Picks it
@@ -24,6 +24,7 @@ import {
 } from "../../analytics/planner/constants.js";
 import { LEG_PATTERNS } from "../../analytics/planner/template-slots.js";
 import { traitsOf } from "../../analytics/planner/exercise-traits.js";
+import { EASIER_PULL_UPS, pullUpTooHard } from "../../analytics/start-load.js";
 import { RUN_TYPE_NAMES } from "../../analytics/running/catalog.js";
 import type {
   CardioSlot,
@@ -115,6 +116,11 @@ export interface BuiltPlan {
    */
   duplicate_pick_slot_ids: string[];
   zero_set_pick_slot_ids: string[];
+  /**
+   * Places whose exercise is already in the same session; the services refuse
+   * such a plan (brief: "Keine Übung doppelt in einer Einheit").
+   */
+  repeated_exercise_slot_ids: string[];
   /**
    * OR-59 Nr. 1: places where the picked exercise is measured differently
    * from the place (seconds against repetitions) or the pick states the
@@ -362,6 +368,7 @@ export function buildPlanFromPicks(
   const unfilled: string[] = [];
   const zeroSet: string[] = [];
   const mismatch: string[] = [];
+  const repeated: string[] = [];
   const used: StrengthRunnerSlotType[] = [];
   const strength: BuiltStrengthSession[] = [];
   for (const session of t.sessions) {
@@ -371,12 +378,18 @@ export function buildPlanFromPicks(
       groups.set(b, i + 1);
     });
     const exercises: BuiltExercise[] = [];
+    // The picks of this session first: the default fill steps around them.
+    const taken = new Set(
+      session.slots.flatMap((x) => byId.get(x.slot_id)?.exercise_id ?? []),
+    );
     for (const slot of session.slots) {
       const pick = byId.get(slot.slot_id);
       const week = weekSlots.get(slot.slot_id);
       const exerciseId =
         pick?.exercise_id ??
-        candidatesFor(slot, scaffold.profile, catalog, used)[0]?.exercise_id;
+        candidatesFor(slot, scaffold.profile, catalog, used).find(
+          (c) => !taken.has(c.exercise_id),
+        )?.exercise_id;
       if (exerciseId === undefined) {
         unfilled.push(slot.slot_id);
         continue;
@@ -414,6 +427,9 @@ export function buildPlanFromPicks(
       )
         mismatch.push(slot.slot_id);
       const group = groups.get(slot.slot_id);
+      taken.add(exerciseId);
+      if (exercises.some((e) => e.exercise_id === exerciseId))
+        repeated.push(slot.slot_id);
       exercises.push({
         exercise_id: exerciseId,
         exercise_order: exercises.length + 1,
@@ -514,6 +530,55 @@ export function buildPlanFromPicks(
     unknown_pick_slot_ids: unknown,
     duplicate_pick_slot_ids: [...duplicate],
     zero_set_pick_slot_ids: zeroSet,
+    repeated_exercise_slot_ids: repeated,
     measure_mismatch_slot_ids: mismatch,
+  };
+}
+
+/**
+ * A pull-up the user's own maximum cannot carry gives way to an easier
+ * candidate of its place (stress test round 2, N6): one with help first.
+ * Without any, it stays. `keep` names places the user set the numbers of.
+ */
+export function easePullUps(
+  built: BuiltPlan,
+  scaffold: PlannedScaffold,
+  catalog: readonly PlannerExercise[],
+  known: { added_kg: number; reps: number } | null | undefined,
+  keep: ReadonlySet<string>,
+): BuiltPlan {
+  const slots = new Map(
+    scaffold.template.sessions.flatMap((s) =>
+      s.slots.map((slot) => [slot.slot_id, slot] as const),
+    ),
+  );
+  return {
+    ...built,
+    strength: built.strength.map((session) => {
+      const taken = new Set(session.exercises.map((e) => e.exercise_id));
+      return {
+        ...session,
+        exercises: session.exercises.map((item) => {
+          const slot = slots.get(item.slot_id);
+          if (!slot || keep.has(item.slot_id) || !pullUpTooHard(item, known))
+            return item;
+          const options = candidatesFor(slot, scaffold.profile, catalog, [])
+            .map((c) => c.exercise_id)
+            .filter((id) => {
+              const exercise = catalog.find((e) => e.exercise_id === id)!;
+              return (
+                !taken.has(id) &&
+                traitsOf(exercise).measure === "reps" &&
+                !pullUpTooHard({ ...item, exercise_id: id }, known)
+              );
+            });
+          const next =
+            EASIER_PULL_UPS.find((id) => options.includes(id)) ?? options[0];
+          if (next === undefined) return item;
+          taken.add(next);
+          return { ...item, exercise_id: next };
+        }),
+      };
+    }),
   };
 }

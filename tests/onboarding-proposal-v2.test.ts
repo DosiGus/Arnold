@@ -708,3 +708,122 @@ describe("proposal description per route (4.10 Nr. 10)", () => {
       expect(text).toContain(word);
   });
 });
+
+describe("answers changed after the proposal (stress test 1)", () => {
+  const confirm = (
+    service: Awaited<ReturnType<typeof setup>>["service"],
+    plan: { plan_version_id: string; row_revision: number },
+  ) =>
+    service.confirmPlan({
+      request_id: rid(),
+      finish_later: true,
+      confirmation: {
+        plan_version_id: plan.plan_version_id,
+        row_revision: plan.row_revision,
+        confirmed: true,
+      },
+    });
+  const change = (
+    service: Awaited<ReturnType<typeof setup>>["service"],
+    days_per_week: number,
+  ) =>
+    service.updateProfile({
+      request_id: rid(),
+      profile: { training: { days_per_week } },
+    });
+
+  it("refuses the old draft until it is rebuilt", async () => {
+    const { service } = await setup("v2", GYM);
+    const brief = await service.getBrief({});
+    const done = await submit(service, firstPicks(brief));
+    const plan = done.state!.plan!;
+    expect(done.state!.plan_outdated).toBeUndefined();
+
+    const changed = await change(service, 3);
+    expect(changed.state!.plan_outdated).toBe(true);
+    expect(changed.state!.progress.can_confirm_plan).toBe(false);
+    const refused = await confirm(service, plan);
+    expect(refused.error?.code).toBe("PLAN_PROPOSAL_REQUIRED");
+
+    // Taking the change back makes the draft current again.
+    const back = await change(service, 4);
+    expect(back.state!.plan_outdated).toBeUndefined();
+
+    await change(service, 3);
+    const next = await service.getBrief({});
+    const rebuilt = await submit(service, firstPicks(next));
+    expect(rebuilt.ok, JSON.stringify(rebuilt.error)).toBe(true);
+    expect(rebuilt.state!.plan_outdated).toBeUndefined();
+    const confirmed = await confirm(service, rebuilt.state!.plan!);
+    expect(confirmed.ok, JSON.stringify(confirmed.error)).toBe(true);
+  });
+
+  it("keeps the draft when only the goal selection changes", async () => {
+    const { service } = await setup("v2", GYM);
+    const done = await submit(service, firstPicks(await service.getBrief({})));
+    const saved = await service.updateProfile({
+      request_id: rid(),
+      profile: { training: { goal_opt_out: [] } },
+    });
+    expect(saved.state!.plan_outdated).toBeUndefined();
+    expect((await confirm(service, done.state!.plan!)).ok).toBe(true);
+  });
+});
+
+describe("lifts the user gave a weight for (stress test round 2)", () => {
+  it("lead their place in every brief", async () => {
+    const { service } = await setup("v2", {
+      ...GYM,
+      known_loads: {
+        "bench-press": { kg: 60, reps: 8 },
+        squat: { kg: 80, reps: 8 },
+      },
+    } as Training);
+    const week = (await service.getBrief({})).week_plan!;
+    const leading = week.sessions.flatMap((s) =>
+      s.slots.map((slot) => slot.candidates[0]?.exercise_id),
+    );
+    expect(leading).toContain("bench-press");
+    expect(leading).toContain("squat");
+  });
+
+  it("are placed even when the model picks something else", async () => {
+    const known_loads = { "bench-press": { kg: 60, reps: 8 } };
+    const run = async (extra: Record<string, unknown>) => {
+      const { runtime, service } = await setup("v2", {
+        ...GYM,
+        known_loads,
+        ...extra,
+      } as Training);
+      const brief = await service.getBrief({});
+      const picks = brief.week_plan!.sessions.flatMap((s) => {
+        const taken = new Set<string>();
+        return s.slots.flatMap((slot) => {
+          const other = slot.candidates.find(
+            (c) => c.exercise_id !== "bench-press" && !taken.has(c.exercise_id),
+          );
+          if (!other) return [];
+          taken.add(other.exercise_id);
+          return [{ slot_id: slot.slot_id, exercise_id: other.exercise_id }];
+        });
+      });
+      const done = await submit(service, picks);
+      expect(done.ok, JSON.stringify(done.error)).toBe(true);
+      const data = await runtime.store.read();
+      return data.planItems.map((i) => i.exercise_id);
+    };
+    expect(await run({})).toContain("bench-press");
+    // A wish for another press keeps the model's picks.
+    expect(
+      await run({
+        preferred_exercise_ids: [
+          "chest-press-machine",
+          "dumbbell-bench-press",
+          "incline-dumbbell-press",
+          "chest-dips",
+        ],
+        avoided_exercise_ids: ["bench-press"],
+      }),
+    ).not.toContain("bench-press");
+  });
+});

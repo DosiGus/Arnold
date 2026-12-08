@@ -1,17 +1,13 @@
 import { Alert } from "@openai/apps-sdk-ui/components/Alert";
 import { Button } from "@openai/apps-sdk-ui/components/Button";
-import {
-  ArrowDownSm,
-  ArrowUpSm,
-  CompareArrows,
-  DotsVertical,
-  Sparkles,
-} from "@openai/apps-sdk-ui/components/Icon";
+import { DotsVertical, Sparkles } from "@openai/apps-sdk-ui/components/Icon";
 import { LoadingDots } from "@openai/apps-sdk-ui/components/Indicator";
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { ExerciseAlternativesSchema } from "../../shared/exercise-alternatives-contract.js";
 import { useArnoldTool } from "../arnold-client.js";
 import {
+  doubleTapGuard,
+  holdSecondsOf,
   kgNumber,
   loadWheelOf,
   missingLoadsText,
@@ -30,8 +26,11 @@ export type ProposalEditor = {
   clearError: () => void;
 };
 
-/** The one open panel of the card: a weight editor or a swap list. */
-export type OpenPanel = { id: string; mode: "load" | "swap" } | null;
+/** The one open panel of the card: weight, sets and reps, or a swap list. */
+export type OpenPanel = {
+  id: string;
+  mode: "menu" | "load" | "reps" | "swap";
+} | null;
 
 const sessionIdOf = (s: ProposalSession) => s.sessionId;
 
@@ -82,6 +81,119 @@ function LoadEditor({
             Abbrechen
           </Button>
         </div>
+      </div>
+    </div>
+  );
+}
+
+/* -------------------------------------------------------- sets and reps */
+
+const SET_VALUES = Array.from({ length: 10 }, (_, i) => i + 1);
+const REP_VALUES = Array.from({ length: 30 }, (_, i) => i + 1);
+
+function RepsEditor({
+  row,
+  onSave,
+  onCancel,
+}: {
+  row: ProposalRow;
+  onSave: (v: { sets: number; repMin: number; repMax: number }) => void;
+  onCancel: () => void;
+}) {
+  const [sets, setSets] = useState(row.sets ?? 3);
+  const [repMin, setRepMin] = useState(row.repMin ?? 8);
+  const [repMax, setRepMax] = useState(row.repMax ?? 12);
+  // The range never turns around: raising the low end lifts the high end.
+  const low = (v: number) => {
+    setRepMin(v);
+    if (v > repMax) setRepMax(v);
+  };
+  const high = (v: number) => {
+    setRepMax(v);
+    if (v < repMin) setRepMin(v);
+  };
+  return (
+    <div className="flex flex-col gap-3 pt-1 pb-3">
+      <WheelGroup>
+        <Wheel
+          label={`Sätze für ${row.name}`}
+          values={SET_VALUES}
+          value={sets}
+          onChange={setSets}
+          valueText={(v) => `${v} Sätze`}
+        />
+        <WheelUnit>Sätze à</WheelUnit>
+        <Wheel
+          label={`Wiederholungen von, ${row.name}`}
+          values={REP_VALUES}
+          value={repMin}
+          onChange={low}
+          valueText={(v) => `ab ${v} Wiederholungen`}
+        />
+        <WheelUnit>bis</WheelUnit>
+        <Wheel
+          label={`Wiederholungen bis, ${row.name}`}
+          values={REP_VALUES}
+          value={repMax}
+          onChange={high}
+          valueText={(v) => `bis ${v} Wiederholungen`}
+        />
+      </WheelGroup>
+      <div className="flex flex-col gap-2">
+        <Button
+          color="primary"
+          block
+          onClick={() => onSave({ sets, repMin, repMax })}
+        >
+          Übernehmen
+        </Button>
+        <Button color="secondary" variant="ghost" block onClick={onCancel}>
+          Abbrechen
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** Sets and hold time of a hold exercise. */
+function HoldEditor({
+  row,
+  onSave,
+  onCancel,
+}: {
+  row: ProposalRow;
+  onSave: (v: { sets: number; seconds: number }) => void;
+  onCancel: () => void;
+}) {
+  const [sets, setSets] = useState(row.sets ?? 3);
+  const [seconds, setSeconds] = useState(row.seconds ?? 30);
+  return (
+    <div className="flex flex-col gap-3 pt-1 pb-3">
+      <WheelGroup>
+        <Wheel
+          label={`Sätze für ${row.name}`}
+          values={SET_VALUES}
+          value={sets}
+          onChange={setSets}
+          valueText={(v) => `${v} Sätze`}
+        />
+        <WheelUnit>Sätze à</WheelUnit>
+        <Wheel
+          label={`Sekunden für ${row.name}`}
+          values={holdSecondsOf(row.seconds ?? 30)}
+          value={seconds}
+          onChange={setSeconds}
+          valueText={(v) => `${v} Sekunden`}
+        />
+        <WheelUnit>Sekunden</WheelUnit>
+      </WheelGroup>
+      <div className="flex flex-col gap-2">
+        <Button color="primary" block onClick={() => onSave({ sets, seconds })}>
+          Übernehmen
+        </Button>
+        <Button color="secondary" variant="ghost" block onClick={onCancel}>
+          Abbrechen
+        </Button>
       </div>
     </div>
   );
@@ -163,28 +275,40 @@ function SwapList({
 
 function Row({
   row,
-  index,
   count,
   saving,
-  dragging,
   panel,
   setPanel,
   onLoad,
+  onReps,
+  onHold,
   onSwap,
-  onMove,
+  onReorder,
+  selected,
+  placing,
+  dragging,
+  onPlace,
   onDragStart,
 }: {
   row: ProposalRow;
-  index: number;
   count: number;
   saving: boolean;
-  dragging: boolean;
   panel: OpenPanel;
   setPanel: (p: OpenPanel) => void;
   onLoad: (kg: number | null) => void;
+  onReps: (v: { sets: number; repMin: number; repMax: number }) => void;
+  onHold: (v: { sets: number; seconds: number }) => void;
   onSwap: (exerciseId: string) => void;
-  onMove: (to: number) => void;
-  onDragStart: (e: PointerEvent<HTMLSpanElement>) => void;
+  /** "Position tauschen": this row is picked up. */
+  onReorder: () => void;
+  /** This row is the picked-up one. */
+  selected: boolean;
+  /** Some row of the session is picked up. */
+  placing: boolean;
+  dragging: boolean;
+  /** Tap on another row: the picked-up row goes to this place. */
+  onPlace: () => void;
+  onDragStart: (e: PointerEvent<HTMLLIElement>) => void;
 }) {
   const mode = panel?.id === row.id ? panel.mode : null;
   const load = row.load;
@@ -192,20 +316,33 @@ function Row({
     load.kind === "bodyweight"
       ? null
       : `${load.text}${load.suffix ? ` ${load.suffix}` : ""}`;
+  const open = (m: "menu" | "load" | "reps" | "swap") =>
+    setPanel(mode === m ? null : { id: row.id, mode: m });
   return (
     <li
       data-row={row.id}
-      className={`relative border-b border-subtle last:border-b-0 ${dragging ? "rounded-lg bg-secondary-soft" : ""}`}
+      data-selected={selected || undefined}
+      onPointerDown={selected ? onDragStart : undefined}
+      className={`relative border-b border-subtle last:border-b-0 ${selected ? `cursor-grab touch-none rounded-xl ring-2 ring-[var(--color-text-primary)] ring-inset select-none ${dragging ? "bg-secondary-soft" : ""}` : ""}`}
     >
+      {placing && !selected && (
+        <button
+          type="button"
+          aria-label={`Hierhin verschieben: ${row.name}`}
+          onClick={onPlace}
+          className="absolute inset-0 z-10 cursor-pointer rounded-xl bg-transparent focus-visible:outline-2"
+        />
+      )}
       <div className="flex items-center gap-1 py-1.5">
-        <span
-          aria-hidden
-          onPointerDown={onDragStart}
-          data-handle
-          className="-ml-2 flex size-11 shrink-0 cursor-grab touch-none items-center justify-center text-secondary active:cursor-grabbing"
+        <button
+          type="button"
+          aria-expanded={mode === "menu"}
+          aria-label={`Aktionen für ${row.name}`}
+          onClick={() => open("menu")}
+          className="-ml-2 flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full text-secondary transition-colors hover:bg-secondary-soft focus-visible:outline-2 motion-reduce:transition-none"
         >
           <DotsVertical className="size-4" />
-        </span>
+        </button>
         <span className="flex min-w-0 flex-1 flex-col">
           <span lang="de" className="break-words hyphens-auto">
             {row.name}
@@ -213,71 +350,97 @@ function Row({
           <span className="text-xs break-words text-secondary">
             {saving ? "speichert …" : row.detail}
           </span>
+          {load.kind === "open" && (row.loadNote || row.noEstimate) && (
+            <span className="text-xs break-words text-secondary">
+              {row.loadNote ??
+                "Dafür hat Arnold keine Schätzung. Trag das Gewicht selbst ein."}
+            </span>
+          )}
         </span>
-        {pillText === null ? (
-          <span className="shrink-0 px-2 text-sm text-secondary">
-            Körpergewicht
-          </span>
-        ) : (
-          <button
-            type="button"
-            aria-expanded={mode === "load"}
-            aria-label={`${pillText}, Gewicht für ${row.name} ändern`}
-            onClick={() =>
-              setPanel(mode === "load" ? null : { id: row.id, mode: "load" })
-            }
-            className="flex min-h-11 shrink-0 items-center focus-visible:outline-2"
-          >
-            <span
-              className={`rounded-full px-2.5 py-1 text-sm tabular-nums transition-colors motion-reduce:transition-none ${mode === "load" ? "bg-primary-soft" : "bg-secondary-soft"} ${load.kind === "open" ? "text-secondary" : "font-medium"}`}
-            >
+        <span
+          className={`shrink-0 text-sm tabular-nums ${pillText === null || load.kind === "open" ? "text-secondary" : "font-medium"}`}
+        >
+          {pillText === null ? (
+            load.text
+          ) : (
+            <span className="rounded-full bg-secondary-soft px-2.5 py-1">
               {pillText}
             </span>
-          </button>
-        )}
-        <button
-          type="button"
-          aria-expanded={mode === "swap"}
-          aria-label={`Übung tauschen: ${row.name}`}
-          onClick={() =>
-            setPanel(mode === "swap" ? null : { id: row.id, mode: "swap" })
-          }
-          className="-mr-2 flex size-11 shrink-0 items-center justify-center rounded-full text-secondary transition-colors hover:bg-secondary-soft focus-visible:outline-2 motion-reduce:transition-none"
-        >
-          <CompareArrows className="size-4" />
-        </button>
+          )}
+        </span>
       </div>
-      {/*
-        Without dragging: shown over the row while focused (keyboard, screen
-        reader), so the row's height never changes.
-      */}
-      <div className="pointer-events-none absolute top-0 left-9 flex h-14 items-center gap-2">
-        <button
-          type="button"
-          disabled={index === 0}
-          aria-label={`Nach oben: ${row.name}`}
-          onClick={() => onMove(index - 1)}
-          className="sr-only rounded-lg px-3 text-sm focus-visible:pointer-events-auto focus-visible:not-sr-only focus-visible:flex focus-visible:min-h-11 focus-visible:items-center focus-visible:gap-1 focus-visible:bg-surface focus-visible:shadow-md"
+      {mode === "menu" && (
+        <ul
+          aria-label={`Aktionen für ${row.name}`}
+          className="m-0 mb-2 flex list-none flex-col rounded-xl bg-secondary-soft p-1"
         >
-          <ArrowUpSm className="size-4" /> Nach oben
-        </button>
-        <button
-          type="button"
-          disabled={index === count - 1}
-          aria-label={`Nach unten: ${row.name}`}
-          onClick={() => onMove(index + 1)}
-          className="sr-only rounded-lg px-3 text-sm focus-visible:pointer-events-auto focus-visible:not-sr-only focus-visible:flex focus-visible:min-h-11 focus-visible:items-center focus-visible:gap-1 focus-visible:bg-surface focus-visible:shadow-md"
-        >
-          <ArrowDownSm className="size-4" /> Nach unten
-        </button>
-      </div>
+          {[
+            { label: "Übung wechseln", run: () => open("swap"), show: true },
+            {
+              label: "Position tauschen",
+              run: onReorder,
+              show: true,
+              off: count < 2,
+            },
+            {
+              label: "Gewicht ändern",
+              run: () => open("load"),
+              show: pillText !== null,
+            },
+            {
+              label: row.hold
+                ? "Sätze und Sekunden"
+                : "Sätze und Wiederholungen",
+              run: () => open("reps"),
+              show: true,
+            },
+          ]
+            .filter((a) => a.show)
+            .map((a) => (
+              <li key={a.label}>
+                <button
+                  type="button"
+                  disabled={a.off}
+                  onClick={a.run}
+                  className="flex min-h-11 w-full cursor-pointer items-center rounded-lg px-3 text-left text-sm transition-colors hover:bg-surface focus-visible:outline-2 disabled:cursor-default disabled:opacity-40 motion-reduce:transition-none"
+                >
+                  {a.label}
+                </button>
+              </li>
+            ))}
+        </ul>
+      )}
       {mode === "load" && (
         <LoadEditor
+          // New values from the server while open: start from those.
+          key={JSON.stringify(row.load)}
           row={row}
           onCancel={() => setPanel(null)}
           onSave={(kg) => {
             setPanel(null);
             onLoad(kg);
+          }}
+        />
+      )}
+      {mode === "reps" && row.hold && (
+        <HoldEditor
+          key={`${row.sets}-${row.seconds}`}
+          row={row}
+          onCancel={() => setPanel(null)}
+          onSave={(v) => {
+            setPanel(null);
+            onHold(v);
+          }}
+        />
+      )}
+      {mode === "reps" && !row.hold && (
+        <RepsEditor
+          key={`${row.sets}-${row.repMin}-${row.repMax}`}
+          row={row}
+          onCancel={() => setPanel(null)}
+          onSave={(v) => {
+            setPanel(null);
+            onReps(v);
           }}
         />
       )}
@@ -298,8 +461,9 @@ function Row({
 
 /**
  * The editable exercise rows of one strength session in the setup's
- * proposal (OBP-006): weight per row (wheel), swap for a similar exercise,
- * order by dragging the handle or with the focus buttons. Every change is one
+ * proposal (OBP-006): one menu per row (swap for a similar exercise, order
+ * up or down, weight, sets and reps). No dragging: a long press selects text
+ * in ChatGPT. Every change is one
  * `update_plan_draft` call; the rows then show the server's state.
  */
 export function ProposalExercises({
@@ -316,8 +480,11 @@ export function ProposalExercises({
   // Rows being saved, by id; the order while a move is saved.
   const [saving, setSaving] = useState<Set<string>>(new Set());
   const [order, setOrder] = useState<string[] | null>(null);
+  // The row picked up with "Position tauschen", and the drag over the rows.
+  const [picked, setPicked] = useState<string | null>(null);
   const [drag, setDrag] = useState<{ id: string; gap: number } | null>(null);
   const list = useRef<HTMLUListElement>(null);
+  const [oneTap] = useState(() => doubleTapGuard());
 
   const byId = new Map(session.rows.map((r) => [r.id, r]));
   const rows =
@@ -363,28 +530,34 @@ export function ProposalExercises({
     return i === -1 ? items.length : i;
   };
 
-  const startDrag = (id: string) => (e: PointerEvent<HTMLSpanElement>) => {
+  // The picked-up row follows the finger at once: no press and hold, which
+  // would select text in ChatGPT.
+  const startDrag = (id: string) => (e: PointerEvent<HTMLLIElement>) => {
     if (e.button !== 0) return;
+    if ((e.target as HTMLElement).closest("button")) return;
     e.preventDefault();
-    const handle = e.currentTarget;
-    handle.setPointerCapture(e.pointerId);
+    const el = e.currentTarget;
+    el.setPointerCapture(e.pointerId);
     const from = ids.indexOf(id);
-    setPanel(null);
-    setDrag({ id, gap: from });
-    const onMoveEvent = (ev: globalThis.PointerEvent) =>
+    const startY = e.clientY;
+    let moved = false;
+    const onMoveEvent = (ev: globalThis.PointerEvent) => {
+      if (!moved && Math.abs(ev.clientY - startY) < 6) return;
+      moved = true;
       setDrag({ id, gap: gapAt(ev.clientY) });
+    };
     const end = (ev: globalThis.PointerEvent) => {
-      handle.removeEventListener("pointermove", onMoveEvent);
-      handle.removeEventListener("pointerup", end);
-      handle.removeEventListener("pointercancel", end);
+      el.removeEventListener("pointermove", onMoveEvent);
+      el.removeEventListener("pointerup", end);
+      el.removeEventListener("pointercancel", end);
       setDrag(null);
-      if (ev.type !== "pointerup") return;
+      if (ev.type !== "pointerup" || !moved) return;
       const gap = gapAt(ev.clientY);
       move(id, movedIds(ids, from, gap > from ? gap - 1 : gap));
     };
-    handle.addEventListener("pointermove", onMoveEvent);
-    handle.addEventListener("pointerup", end);
-    handle.addEventListener("pointercancel", end);
+    el.addEventListener("pointermove", onMoveEvent);
+    el.addEventListener("pointerup", end);
+    el.addEventListener("pointercancel", end);
   };
 
   const marker = (gap: number) =>
@@ -406,6 +579,22 @@ export function ProposalExercises({
           {session.warmup}
         </p>
       )}
+      {picked && (
+        <div className="flex items-center justify-between gap-3 border-b border-subtle py-2">
+          <p className="m-0 text-sm text-secondary">
+            Zieh die Übung an eine neue Stelle oder tipp auf die Stelle.
+          </p>
+          <Button
+            color="secondary"
+            variant="soft"
+            size="sm"
+            pill
+            onClick={() => setPicked(null)}
+          >
+            Fertig
+          </Button>
+        </div>
+      )}
       <ul
         ref={list}
         aria-label="Übungen"
@@ -416,20 +605,52 @@ export function ProposalExercises({
           <Row
             key={row.id}
             row={row}
-            index={i}
             count={rows.length}
             saving={saving.has(row.id)}
-            dragging={drag?.id === row.id}
             panel={panel}
             setPanel={setPanel}
+            selected={picked === row.id}
+            placing={picked !== null}
+            dragging={drag?.id === row.id}
             onDragStart={startDrag(row.id)}
-            onMove={(to) => move(row.id, movedIds(ids, i, to))}
+            onReorder={() => {
+              setPanel(null);
+              setPicked(row.id);
+            }}
+            onPlace={() => {
+              // The row under the finger has changed: not while saving.
+              if (order || !oneTap()) return;
+              const from = ids.indexOf(picked!);
+              move(picked!, movedIds(ids, from, i));
+            }}
             onLoad={(kg) =>
               void save(row.id, [
                 {
                   type: "update_plan_exercise_targets",
                   plan_item_id: row.id,
                   targets: { target_load_kg: kg },
+                },
+              ])
+            }
+            onReps={({ sets, repMin, repMax }) =>
+              void save(row.id, [
+                {
+                  type: "update_plan_exercise_targets",
+                  plan_item_id: row.id,
+                  targets: {
+                    target_sets: sets,
+                    rep_min: repMin,
+                    rep_max: repMax,
+                  },
+                },
+              ])
+            }
+            onHold={({ sets, seconds }) =>
+              void save(row.id, [
+                {
+                  type: "update_plan_exercise_targets",
+                  plan_item_id: row.id,
+                  targets: { target_sets: sets, target_seconds: seconds },
                 },
               ])
             }
@@ -455,30 +676,39 @@ export function ProposalExercises({
 /** Above the sessions: missing weights and "Arnold schätzen lassen". */
 export function MissingLoads({
   count,
+  estimable,
   editor,
 }: {
   count: number;
+  /** Of those, how many Arnold has an estimate for. */
+  estimable: number;
   editor: ProposalEditor;
 }) {
   const [busy, setBusy] = useState(false);
   if (!count) return null;
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-secondary-soft px-3 py-2">
-      <p className="m-0 text-sm">{missingLoadsText(count)}</p>
-      <Button
-        color="secondary"
-        variant="outline"
-        size="md"
-        loading={busy}
-        onClick={() => {
-          setBusy(true);
-          void editor
-            .edit([{ type: "estimate_plan_loads" }])
-            .finally(() => setBusy(false));
-        }}
-      >
-        <Sparkles className="size-4" /> Arnold schätzen lassen
-      </Button>
+      <p className="m-0 text-sm">
+        {missingLoadsText(count)}
+        {!estimable &&
+          " Dafür hat Arnold keine Schätzung: Öffne die Einheit und trag das Gewicht selbst ein."}
+      </p>
+      {estimable > 0 && (
+        <Button
+          color="secondary"
+          variant="outline"
+          size="md"
+          loading={busy}
+          onClick={() => {
+            setBusy(true);
+            void editor
+              .edit([{ type: "estimate_plan_loads" }])
+              .finally(() => setBusy(false));
+          }}
+        >
+          <Sparkles className="size-4" /> Arnold schätzen lassen
+        </Button>
+      )}
     </div>
   );
 }
@@ -497,14 +727,5 @@ export function EditError({ editor }: { editor: ProposalEditor }) {
         </Button>
       }
     />
-  );
-}
-
-/** Below the sessions. */
-export function LoadLegend() {
-  return (
-    <p className="m-0 text-sm text-secondary">
-      ≈ von Arnold geschätzt. Tippe auf ein Gewicht, um es zu ändern.
-    </p>
   );
 }

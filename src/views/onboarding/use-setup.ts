@@ -1,8 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { localToday } from "./local-today.js";
+import { cardWords } from "../../shared/card-words.js";
 import {
   OnboardingResponseSchema,
+  OnboardingPlanCardResultSchema,
+  OnboardingPlanCardViewSchema,
   OnboardingStateSchema,
+  canBuildOnboardingPlanDirectly,
   type OnboardingState,
 } from "../../shared/onboarding-contract.js";
 import { ArnoldCallError, useArnoldTool } from "../arnold-client.js";
@@ -17,10 +21,10 @@ import {
   hasArea,
   isBuilding,
   patchOf,
-  runDaysChange,
   signalsBuildStart,
   type BuildWaited,
   type CardProfile,
+  withPlacement,
 } from "../model/onboarding.js";
 
 /** How often the card reads the state while ChatGPT builds the plan. */
@@ -42,17 +46,34 @@ export function buildClock(onWaited: (waited: BuildWaited) => void) {
 
 /** The sentence the "Plan erstellen" button sends to the chat. */
 export const BUILD_SENTENCE =
-  "Erstelle mir jetzt bitte meinen Trainingsplan aus meinen Angaben.";
+  "Erstelle bitte den Trainingsplan aus meinen Angaben und zeige ihn in der Arnold-Plankarte.";
 
 const requestId = () =>
   typeof crypto !== "undefined" && "randomUUID" in crypto
     ? crypto.randomUUID()
     : `card-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
-const message = (e: unknown) =>
-  e instanceof ArnoldCallError
-    ? e.message
-    : "Das hat nicht geklappt. Bitte versuche es noch einmal.";
+/**
+ * What the card says when a call failed. The server words a refused
+ * confirmation for ChatGPT (it names tools), so the card words that one itself.
+ */
+export function setupErrorText(e: unknown): string {
+  if (!(e instanceof ArnoldCallError))
+    return "Das hat nicht geklappt. Bitte versuche es noch einmal.";
+  if (e.code === "PLAN_PROPOSAL_INVALID")
+    return "Der Plan hat noch offene Punkte und lässt sich so nicht bestätigen. Ändere die genannte Einheit oder lass den Plan neu erstellen.";
+  // Revision numbers and the like are for the chat, not for the card.
+  return cardWords(e.message);
+}
+
+/** Refusals that mean the card shows an older state than the server. */
+const BEHIND = [
+  "STALE_CONFIRMATION",
+  "STALE_REVISION",
+  "PLAN_PROPOSAL_REQUIRED",
+  "INVALID_STATE_TRANSITION",
+  "REVISION_CONFLICT",
+];
 
 const AREAS = ["strength", "run", "mobility", "morning"] as const;
 
@@ -76,6 +97,7 @@ export function useSetup(
   sendFollowUp: (sentence: string) => unknown,
   /** `planner_route` of the opening result; absent (old server) means v1. */
   route: "v1" | "v2" = "v1",
+  openingError?: string,
 ) {
   const [state, setState] = useState(initial);
   const confirmed = useRef(initial);
@@ -84,8 +106,13 @@ export function useSetup(
   const pending = useRef<Partial<Profile>>({});
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const queue = useRef<Promise<unknown>>(Promise.resolve());
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(openingError ?? null);
   const [busy, setBusy] = useState<string | null>(null);
+  const creating = useRef(false);
+  const buildRequest = useRef<{
+    profileRevision: number;
+    args: { request_id: string; expected_revision: number; rebuild: boolean };
+  } | null>(null);
   const [wearable, setWearable] = useState<Wearable>(
     initial.session.status === "COMPLETED" ? "later" : "open",
   );
@@ -101,6 +128,10 @@ export function useSetup(
   const requestTool = useArnoldTool(
     "request_onboarding_plan",
     OnboardingResponseSchema,
+  );
+  const buildTool = useArnoldTool(
+    "build_onboarding_plan",
+    OnboardingPlanCardResultSchema,
   );
   const confirmTool = useArnoldTool(
     "confirm_onboarding_plan",
@@ -134,15 +165,17 @@ export function useSetup(
         // A failed read saves nothing, like a failed save.
         if (buildsOnStored(taps)) accept(await readTool.call());
         const patch = patchOf(confirmed.current.session.profile, taps);
-        if (!patch) return;
+        if (!patch) return true;
         const res = await updateTool.call({
           request_id: requestId(),
           profile: patch,
         });
         accept(res.state);
         setError(null);
+        return true;
       } catch (e) {
-        setError(`${message(e)} Deine Eingabe ist zurückgesetzt.`);
+        setError(`${setupErrorText(e)} Das wurde nicht gespeichert.`);
+        return false;
       } finally {
         pending.current = { ...waiting, ...pending.current };
         // Shown taps are what is stored now, plus taps made meanwhile.
@@ -170,21 +203,12 @@ export function useSetup(
       }
       // The placement follows both day lists: when the strength days or the
       // areas change after the runs were picked, it is derived again.
-      const known = days ?? runDaysRef.current;
       const now = {
         ...cardProfileOf(confirmed.current.session.profile),
         ...pending.current,
         ...picked,
       };
-      const change: Partial<CardProfile> =
-        known?.length &&
-        now.run &&
-        ("trainingDays" in picked || "strength" in picked || "run" in picked)
-          ? {
-              ...picked,
-              ...runDaysChange(known, now.trainingDays, now.strength),
-            }
-          : picked;
+      const change = withPlacement(picked, now, runDaysRef.current);
       setLocal((l) => ({ ...l, ...change }));
       pending.current = { ...pending.current, ...change };
       if (timer.current) clearTimeout(timer.current);
@@ -205,26 +229,36 @@ export function useSetup(
       setBusy(name);
       try {
         if (timer.current) clearTimeout(timer.current);
-        await flush();
+        if (!(await flush())) return false;
         accept(await call());
         setError(null);
         return true;
       } catch (e) {
-        setError(message(e));
+        setError(setupErrorText(e));
+        // A card behind the stored state (changed in the chat) would repeat
+        // the same refused call for ever: show what is stored now.
+        if (e instanceof ArnoldCallError && BEHIND.includes(e.code))
+          await readTool
+            .call()
+            .then(accept)
+            .catch(() => undefined);
         return false;
       } finally {
         setBusy(null);
       }
     },
-    [flush, accept],
+    [flush, accept, readTool],
   );
 
   // While the plan comes from the chat (built by ChatGPT, or the user's own
   // plan being sent there), read the state until it is there.
-  const building = isBuilding(state);
+  const direct = canBuildOnboardingPlanDirectly(state.session.profile, route);
+  const buildingDirect = direct && busy === "plan";
+  const building = buildingDirect || (isBuilding(state) && !(direct && error));
   // Set by the card while it expects the plan to change from the chat.
   const [another, watch] = useState(false);
-  const waiting = awaitsChat(state) || another;
+  const waiting =
+    (awaitsChat(state) && !(direct && (buildingDirect || error))) || another;
   const { call: read } = readTool;
   // Its own effect: the polls must not move the start of the wait.
   useEffect(() => {
@@ -273,15 +307,60 @@ export function useSetup(
     error,
     busy,
     building,
-    buildStarted: state.plan_build_started === true,
-    buildHint: buildHintOf(state.plan_build_started === true, waited),
+    buildingDirect,
+    buildStarted: buildingDirect || state.plan_build_started === true,
+    buildHint: buildingDirect
+      ? null
+      : buildHintOf(state.plan_build_started === true, waited),
     update,
-    createPlan: async () => {
-      const ok = await run("plan", async () => {
-        const res = await requestTool.call({ request_id: requestId() });
-        return res.state;
-      });
-      if (ok) void sendFollowUp(BUILD_SENTENCE);
+    createPlan: async (rebuild = false) => {
+      if (creating.current) return false;
+      creating.current = true;
+      let handOff = false;
+      try {
+        const ok = await run("plan", async () => {
+          const current = confirmed.current.session;
+          if (!canBuildOnboardingPlanDirectly(current.profile, route)) {
+            handOff = true;
+            const res = await requestTool.call({ request_id: requestId() });
+            return res.state;
+          }
+          const cached = buildRequest.current;
+          const args =
+            cached?.profileRevision === current.profile.revision &&
+            cached.args.rebuild === rebuild
+              ? cached.args
+              : {
+                  request_id: requestId(),
+                  expected_revision: current.revision,
+                  rebuild,
+                };
+          buildRequest.current = {
+            profileRevision: current.profile.revision,
+            args,
+          };
+          const { data, arnold } = await buildTool.callWithMeta(args);
+          const view = OnboardingPlanCardViewSchema.safeParse(
+            arnold.onboarding_view,
+          );
+          if (data.status !== "retry" || arnold.code === "REVISION_CONFLICT")
+            buildRequest.current = null;
+          if (data.status !== "draft_ready") {
+            if (view.success) accept(view.data.state);
+            throw new ArnoldCallError(
+              "build_onboarding_plan",
+              "PLAN_BUILD",
+              data.message,
+            );
+          }
+          // If the host stripped the metadata, load the already saved draft.
+          return view.success ? view.data.state : await readTool.call();
+        });
+        if (ok && handOff) void sendFollowUp(BUILD_SENTENCE);
+        return ok;
+      } finally {
+        creating.current = false;
+      }
     },
     /** Nudges the chat again and starts the wait anew. */
     askAgain: () => {

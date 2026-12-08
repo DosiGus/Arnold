@@ -117,7 +117,7 @@ export function openingOf(
  * the app has no screen for.
  */
 export type DashboardTarget =
-  | { type: "screen"; screen: Screen }
+  | { type: "screen"; screen: Screen; planVersionId?: string }
   | {
       type: "card";
       card: "progress" | "history" | "plan_change" | "plan_adjustment";
@@ -140,6 +140,12 @@ export function dashboardTarget(
   focus: ArnoldDashboardView["focus"],
 ): DashboardTarget {
   if (!focus) return { type: "screen", screen: "dashboard" };
+  if (focus.card === "plan" && focus.plan_version_id)
+    return {
+      type: "screen",
+      screen: "plan",
+      planVersionId: focus.plan_version_id,
+    };
   const screen = SCREENS[focus.card];
   if (screen) return { type: "screen", screen };
   return {

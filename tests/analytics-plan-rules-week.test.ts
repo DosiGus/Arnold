@@ -288,6 +288,8 @@ describe("rule file frame", () => {
         "hard_units_exceeded",
         "beginner_days_capped",
         "feasibility",
+        "runs_below_wish",
+        "run_off_wished_day",
       ].sort(),
     );
     expectRuleTextsOk(WEEK_RULES);

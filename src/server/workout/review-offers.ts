@@ -30,17 +30,11 @@ import {
 } from "../../analytics/planner/candidates.js";
 import { traitsOf } from "../../analytics/planner/exercise-traits.js";
 import {
-  rescheduleMissed,
-  type MissedUnit,
-  type PlacedUnit,
-} from "../../analytics/planner/missed.js";
-import {
   overloadSignals,
   runEfficiency,
   type OverloadRun,
 } from "../../analytics/planner/overload.js";
 import { stepTarget, type StepDay } from "../../analytics/planner/steps.js";
-import { legsEntry, runEntry } from "../../analytics/planner/spacing.js";
 import { planWeek } from "../../analytics/planner/week.js";
 import type {
   PlannerProfile,
@@ -189,7 +183,7 @@ async function build(
   const lastLighter = [...lighterWeeks].sort((a, b) =>
     compareDate(b.end_date_local, a.end_date_local),
   )[0];
-  const missed = missedOf(dataset, profileCtx, today);
+  const missedIn14 = missedIn14Of(dataset, profileCtx, today);
   const overload = overloadSignals({
     today_local: today,
     l1: advice?.lighter_week.suggested ?? false,
@@ -197,7 +191,7 @@ async function build(
     self_tired: false,
     runs: easyRunsOf(dataset),
     days: await watchDays(source, today),
-    missed_in_14: missed.in_14,
+    missed_in_14: missedIn14,
     lighter_week: lastLighter
       ? {
           end_local: lastLighter.end_date_local,
@@ -217,32 +211,6 @@ async function build(
         signal: overload.offer,
         ...(overload.variant ? { variant: overload.variant } : {}),
       });
-  }
-  const moves = rescheduleMissed({
-    today_local: today,
-    missed: missed.units,
-    placed: missed.placed,
-    weekdays_allowed: profile?.training_days ?? null,
-    ctx: {
-      priority: profile?.priority_override ?? "balanced",
-      beginner_or_early_block: profile?.strength_level === "beginner",
-    },
-  }).moves;
-  for (const m of moves.slice(0, 2)) {
-    const unit = missed.units.find((u) => u.id === m.unit_id);
-    if (!unit || m.reason === "before_this_week") continue;
-    const id = `${week}:missed-${m.unit_id}:move`;
-    if (!(await stillOpenId(id))) continue;
-    lead.push({
-      kind: "missed_move",
-      offer_id: id,
-      message_de: missedMessage(unit, m.move_to_local),
-      move: {
-        unit_id: m.unit_id,
-        from_local: unit.date_local,
-        to_local: m.move_to_local,
-      },
-    });
   }
   const step = await stepOffer(source, today, profile?.age_years ?? null);
   if (step && (await stillOpenId(`${week}:step-goal:move`)))
@@ -689,27 +657,19 @@ function trainingDaysPerWeek(dataset: ArnoldDataset, today: string): number[] {
   });
 }
 
-interface MissedState {
-  in_14: number | null;
-  units: MissedUnit[];
-  placed: PlacedUnit[];
-}
-
-type RunTypeOf = Parameters<typeof runEntry>[0]["run_type"];
-
 /**
- * Missed units: planned strength and run units of past days that the week's
- * completed training does not cover (counted per kind and week, so a unit done
- * a day late is not missed). Over 14 days for L4 (R-F86-06), and the missed
- * units of this week for the move offer. Unknown/empty without a stored plan.
+ * Planned strength and run units of past days that the week's completed
+ * training does not cover (counted per kind and week, so a unit done a day
+ * late is not missed), over 14 days, for the overload signal L4 (R-F86-06).
+ * Missed units are not moved or made up: the plan just goes on. Unknown
+ * (null) without a stored plan.
  */
-function missedOf(
+function missedIn14Of(
   dataset: ArnoldDataset,
   ctx: PlanContext | null,
   today: string,
-): MissedState {
-  const unknown: MissedState = { in_14: null, units: [], placed: [] };
-  if (!ctx) return unknown;
+): number | null {
+  if (!ctx) return null;
   const done = dataset.workouts.filter(
     (w) =>
       w.status === "completed" && compareDate(w.workout_date_local, today) <= 0,
@@ -733,7 +693,7 @@ function missedOf(
     );
     for (const monday of mondays) {
       const week = monday === weekStart(today) ? ctx.week : ctx.weekOn(monday);
-      if (!week) return unknown;
+      if (!week) return null;
       const from = compareDate(monday, windowFrom) < 0 ? windowFrom : monday;
       const to =
         compareDate(addDays(monday, 6), today) < 0 ? addDays(monday, 6) : today;
@@ -749,94 +709,8 @@ function missedOf(
         Math.max(0, plannedS - doneIn(from, to, isStrengthWorkout)) +
         Math.max(0, plannedR - doneIn(from, to, isRunWorkout));
     }
-
-    const week = ctx.week;
-    if (!week) return { in_14: in14, units: [], placed: [] };
-    const monday = weekStart(today);
-    const past = week.days.filter(
-      (d) => !d.skipped && compareDate(d.date_local, today) < 0,
-    );
-    const bindings = ctx.planned.bindings;
-    const strengthMain = ctx.profile.primary_goal !== "endurance_running";
-    const units: MissedUnit[] = [];
-    const strengthDays = past.filter((d) => d.strength);
-    for (const d of strengthDays.slice(
-      doneIn(monday, today, isStrengthWorkout),
-    ))
-      units.push({
-        id: bindings[`s:${d.strength!.session_key}`] ?? d.strength!.session_key,
-        date_local: d.date_local,
-        kind: "strength",
-        entry: legsEntry(d.leg_load),
-        main_goal: strengthMain,
-      });
-    const runs = past.flatMap((d) =>
-      d.runs.map((r) => ({ day: d.date_local, run: r })),
-    );
-    for (const { day, run } of runs.slice(doneIn(monday, today, isRunWorkout)))
-      units.push({
-        id: bindings[`r:${run.run_slot_id}`] ?? run.run_slot_id,
-        date_local: day,
-        kind: run.long
-          ? "long_run"
-          : run.counts_as_hard
-            ? "hard_run"
-            : "easy_run",
-        entry: runEntry({
-          run_type: run.run_type as RunTypeOf,
-          is_race: run.is_race,
-          minutes: run.minutes,
-        }),
-        main_goal: !strengthMain,
-      });
-    const placed: PlacedUnit[] = [];
-    for (const d of week.days) {
-      if (d.skipped || compareDate(d.date_local, today) < 0) continue;
-      if (d.strength)
-        placed.push({ date_local: d.date_local, entry: legsEntry(d.leg_load) });
-      for (const r of d.runs)
-        placed.push({
-          date_local: d.date_local,
-          entry: runEntry({
-            run_type: r.run_type as RunTypeOf,
-            is_race: r.is_race,
-            minutes: r.minutes,
-          }),
-        });
-      if (d.cardio.length)
-        placed.push({ date_local: d.date_local, entry: null });
-    }
-    for (const w of done)
-      if (compareDate(w.workout_date_local, monday) >= 0)
-        placed.push({ date_local: w.workout_date_local, entry: null });
-    return { in_14: in14, units, placed };
+    return in14;
   } catch {
-    return unknown;
+    return null;
   }
-}
-
-const WEEKDAY_DE = [
-  "Sonntag",
-  "Montag",
-  "Dienstag",
-  "Mittwoch",
-  "Donnerstag",
-  "Freitag",
-  "Samstag",
-] as const;
-const weekdayDe = (date: string) =>
-  WEEKDAY_DE[new Date(`${date}T00:00:00Z`).getUTCDay()];
-const KIND_DE: Readonly<Record<MissedUnit["kind"], string>> = {
-  long_run: "Der lange Lauf",
-  hard_run: "Der harte Lauf",
-  strength: "Das Krafttraining",
-  cardio: "Das Cardio",
-  easy_run: "Der lockere Lauf",
-};
-
-function missedMessage(unit: MissedUnit, to: string | null): string {
-  const what = `${KIND_DE[unit.kind]} vom ${weekdayDe(unit.date_local)}`;
-  return to === null
-    ? `${what} ist ausgefallen, und diese Woche passt kein freier Tag mehr. Ich lasse die Einheit ausfallen und hänge nichts an die nächste Woche an.`
-    : `${what} ist ausgefallen. Du könntest die Einheit am ${weekdayDe(to)} nachholen. Soll ich sie dorthin legen?`;
 }

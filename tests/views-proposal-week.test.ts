@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   cardioEdit,
-  fixedEdits,
-  flexibleEdits,
-  flexibleSentence,
   moveUnitEdits,
   shortSessionName,
   weekStripOf,
@@ -41,27 +38,6 @@ describe("week of the plan proposal", () => {
     expect(days(moveUnitEdits(open, "a", 4))).toEqual({ a: 4, b: null });
   });
 
-  it("removes every day for flexible", () => {
-    expect(days(flexibleEdits(units))).toEqual({ a: null, b: null, r: null });
-  });
-
-  it("takes fixed days from the example week", () => {
-    const open = units.map((u) => ({ ...u, day: null }));
-    const week = [["strength"], [], ["run", "strength"], [], [], [], []];
-    expect(
-      days(fixedEdits(open, week as Parameters<typeof fixedEdits>[1])),
-    ).toEqual({ a: 1, b: 3, r: 3 });
-  });
-
-  it("gives a session the week has no place for a free day", () => {
-    const week = [["strength"], [], [], [], [], [], []];
-    expect(
-      days(
-        fixedEdits(units.slice(0, 2), week as Parameters<typeof fixedEdits>[1]),
-      ),
-    ).toEqual({ a: 1, b: 2 });
-  });
-
   it("names only the kind of a day, never the session", () => {
     const week = [
       ["strength"],
@@ -89,13 +65,6 @@ describe("week of the plan proposal", () => {
     expect(shortSessionName("Push – Brust und Schulter")).toBe("Push");
     expect(shortSessionName("Beine")).toBe("Beine");
     expect(shortSessionName("Rückenfokus")).toBe("Rück.");
-  });
-
-  it("says what flexible means, with and without runs", () => {
-    expect(flexibleSentence(units)).toBe(
-      "2 Krafteinheiten und 1 Lauf pro Woche, an Tagen deiner Wahl. Arnold schlägt dir jeweils die nächste Einheit vor.",
-    );
-    expect(flexibleSentence([units[0]!])).toMatch(/^1 Krafteinheit pro Woche,/);
   });
 
   it("switches the cardio finisher with 15 minutes or off", () => {

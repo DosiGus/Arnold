@@ -26,3 +26,16 @@ body {
   --segmented-control-background: var(--gray-200);
   --segmented-control-thumb-background: var(--gray-400);
 }
+
+/*
+ * Dark mode: the SDK draws a disabled tick (the confirmed health notice) dark
+ * on dark. A mid grey box with a dark mark stays readable and still disabled.
+ */
+[data-theme="dark"] [role="checkbox"][data-disabled][data-state="checked"] {
+  border-color: var(--gray-600);
+  background-color: var(--gray-600);
+}
+[data-theme="dark"] [role="checkbox"][data-disabled] > *::before,
+[data-theme="dark"] [role="checkbox"][data-disabled] > *::after {
+  background: var(--gray-0);
+}

@@ -12,8 +12,13 @@
  * The profile never comes from tool arguments (I-12): the supplier takes the
  * identity from the verified context only.
  */
-import { BODY_AREAS, REENTRY } from "../../analytics/planner/constants.js";
+import {
+  BODY_AREAS,
+  REENTRY,
+  RUN_MINUTES_ASSUMED_PER_RUN,
+} from "../../analytics/planner/constants.js";
 import { activeTempAreas } from "../../analytics/planner/protect-temp.js";
+import { explicitRunsPerWeekOf } from "../../shared/run-start.js";
 import type {
   BodyArea,
   IsoWeekday,
@@ -213,14 +218,19 @@ function runOf(raw: PlannerProfileRaw): PlannerProfile["run"] {
   const setup = raw.setup.training.run;
   const goal = stored?.goal ?? setup?.goal ?? RUN_GOAL_WITHOUT_ANSWER;
   const race_date = stored?.race_date ?? setup?.race_date ?? null;
+  const weekdays = isoDays(setup?.weekdays ?? []);
+  const runsPerWeek = explicitRunsPerWeekOf(setup);
   return {
     goal,
     race_date,
     // A distance only with a race date: a goal "10k" alone is no race.
     race_distance_km:
       race_date !== null && goal !== "fitness" ? RACE_KM[goal] : null,
-    runs_per_week: stored?.runs_per_week ?? setup?.runs_per_week ?? null,
-    run_weekdays: setup?.weekdays?.length ? isoDays(setup.weekdays) : null,
+    runs_per_week:
+      weekdays.length > 0
+        ? runsPerWeek
+        : (stored?.runs_per_week ?? runsPerWeek),
+    run_weekdays: weekdays.length > 0 ? weekdays : null,
     long_run_weekday:
       isoNumbers(
         stored?.long_run_weekday != null ? [stored.long_run_weekday] : [],
@@ -235,6 +245,8 @@ function runOf(raw: PlannerProfileRaw): PlannerProfile["run"] {
       stored?.long_run_minutes_firm ?? setup?.long_run_minutes_firm ?? null,
     run_level: twoStageLevel(experienceOf(setup?.background) as Level | null),
     run_gap: runGapOf(setup?.background),
+    // Stresstest 14: the card's running goals shape the runs.
+    ...(setup?.aims?.length ? { aims: [...setup.aims] } : {}),
   };
 }
 
@@ -293,6 +305,12 @@ function patched(
  * (`days_per_week`, `session_minutes`, `primary_goal`, `environment`, with the
  * field paths of `requiredFieldsFor`). Pure; never throws on content.
  */
+/** Goals only strength serves; a running-only plan never takes them (stresstest r2 B). */
+const STRENGTH_ONLY_GOALS: ReadonlySet<string> = new Set([
+  "muscle_gain",
+  "strength",
+]);
+
 export function plannerProfileFor(
   raw: PlannerProfileRaw,
   changes?: PlannerProfilePatch,
@@ -300,29 +318,68 @@ export function plannerProfileFor(
   const { setup } = raw;
   const t = setup.training;
   const modules = modulesOf(t);
+  // Stresstest 3: without strength the card asks no goal, days, minutes or
+  // place. Running then plans from its own answers: the goal is running,
+  // the days are the running days, a run gets the assumed run minutes and
+  // runs are outdoors unless a place was named.
+  const runOnly = modules.strength === false && modules.running;
+  const runDays = runOnly ? explicitRunsPerWeekOf(t.run) : null;
+  // Stresstest r2 (B): strength answers given before strength was
+  // deselected (days, fixed days, minutes, a strength goal) stay stored but
+  // never steer a running-only plan; the running days come first.
   const days =
+    (runOnly ? runDays : null) ??
     t.days_per_week ??
     (t.training_days?.length ? t.training_days.length : null) ??
     raw.active_plan?.days_per_week ??
+    runDays ??
     null;
-  const primary =
+  const storedGoal =
     t.primary_goal ??
     (isGoal(raw.active_plan?.goal_key) ? raw.active_plan.goal_key : null);
-  const environment = t.environment ?? environmentOfPlaces(t.places ?? []);
+  const primary =
+    runOnly && (storedGoal === null || STRENGTH_ONLY_GOALS.has(storedGoal))
+      ? "endurance_running"
+      : storedGoal;
+  const sessionMinutes = runOnly
+    ? RUN_MINUTES_ASSUMED_PER_RUN
+    : (t.session_minutes ?? null);
+  const named =
+    t.environment ??
+    environmentOfPlaces(t.places ?? []) ??
+    (runOnly
+      ? t.run?.preferred_environment === "treadmill"
+        ? "gym"
+        : "outdoor"
+      : null);
+  // Stresstest 22: mixed places without a place per day plan what works at
+  // every chosen place. Without home that is the park (bars), not a home
+  // without equipment (gym and outdoor gave a plan without any pull).
+  const places = t.places ?? [];
+  const environment =
+    named === "mixed" &&
+    !Object.keys(t.place_by_weekday ?? {}).length &&
+    places.length > 0 &&
+    !places.includes("home")
+      ? "outdoor"
+      : named;
   // Festlegungen zu 4.3 Nr. 3 (OR-59 Nr. 5): `missing` names only the four
   // required answers. Without a chosen path there is no profile either; then
   // `missing` may be empty (the setup has not decided how to plan yet).
   const missing: string[] = [];
+  // Stresstest 3: mobility or a morning routine alone is no plan of its own.
+  if (modules.strength === false && !modules.running)
+    return { ok: false, missing: ["training.modules"] };
   if (primary === null) missing.push("training.primary_goal");
   if (days === null) missing.push("training.days_per_week");
-  if (t.session_minutes === null) missing.push("training.session_minutes");
+  if (sessionMinutes === null) missing.push("training.session_minutes");
   if (environment === null) missing.push("training.environment");
   if (
     missing.length ||
     setup.path === null ||
     primary === null ||
     days === null ||
-    t.session_minutes === null ||
+    sessionMinutes === null ||
     environment === null
   )
     return { ok: false, missing };
@@ -338,6 +395,20 @@ export function plannerProfileFor(
     : null;
   const mobilityWanted =
     raw.mobility_profile?.wants ?? t.mobility?.wants ?? false;
+  const trainingDays =
+    !runOnly && !t.days_change_weekly && t.training_days?.length
+      ? isoDays(t.training_days)
+      : null;
+  const run = modules.running ? runOf(raw) : null;
+  const runDaysFixed = run?.run_weekdays;
+  // Named days are more specific than an earlier "after strength" answer.
+  // An explicit split still treats the chosen training days as a shared pool.
+  const runPlacement =
+    t.run_placement !== "split" && trainingDays?.length && runDaysFixed?.length
+      ? runDaysFixed.every((day) => trainingDays.includes(day))
+        ? "combine"
+        : "extra"
+      : (t.run_placement ?? null);
   const profile: PlannerProfile = {
     path: setup.path,
     modules: {
@@ -368,10 +439,10 @@ export function plannerProfileFor(
     strength_last_training: lastTrainingOf(t.strength_background),
     inactive_3m: inactiveOf(t.strength_background, t.run?.background),
     days_per_week: days,
-    training_days: t.training_days?.length ? isoDays(t.training_days) : null,
+    training_days: trainingDays,
     days_change_weekly: t.days_change_weekly ?? null,
-    session_minutes: t.session_minutes,
-    run_placement: t.run_placement ?? null,
+    session_minutes: sessionMinutes,
+    run_placement: runPlacement,
     priority_override: t.priority_override ?? null,
     environment,
     place_by_weekday: placeByWeekday,
@@ -403,7 +474,7 @@ export function plannerProfileFor(
     short_rests_by_choice: t.short_rests_by_choice ?? null,
     cardio_finisher_wanted: t.cardio_finisher_wanted ?? null,
     current_cardio_minutes_week: t.current_cardio_minutes_week ?? null,
-    run: modules.running ? runOf(raw) : null,
+    run,
     mobility: modules.mobility ? mobilityOf(raw) : null,
   };
   return { ok: true, profile: patched(profile, changes) };

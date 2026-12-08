@@ -50,6 +50,16 @@ function textOf(content: unknown): string {
     .trim();
 }
 
+/**
+ * The SDK answers arguments outside a tool's schema with an English dump of
+ * the schema issues; the card never shows that to the user.
+ */
+const SCHEMA_REFUSAL = /^(MCP error -32602|Input validation error)/;
+const germanText = (text: string) =>
+  SCHEMA_REFUSAL.test(text)
+    ? "Eine Angabe liegt außerhalb des erlaubten Bereichs. Bitte prüfe deine Eingabe."
+    : text;
+
 /** Reads one tool answer: error → throw, else merge internals and parse. */
 export function readResult<S extends z.ZodType>(
   tool: string,
@@ -75,7 +85,7 @@ export function readResult<S extends z.ZodType>(
     const message =
       typeof e?.message === "string" && e.message
         ? e.message
-        : textOf(res.content) || "Das hat nicht geklappt.";
+        : germanText(textOf(res.content)) || "Das hat nicht geklappt.";
     throw new ArnoldCallError(
       tool,
       code,
@@ -151,6 +161,7 @@ export function useArnoldTool<S extends z.ZodType>(name: string, schema: S) {
 export function useOpeningResult<S extends z.ZodType>(
   tool: string,
   schema: S,
+  cardMetaKey?: string,
 ):
   | { status: "pending" }
   | { status: "ok"; data: z.infer<S> }
@@ -166,7 +177,9 @@ export function useOpeningResult<S extends z.ZodType>(
       return {
         status: "ok" as const,
         data: readResult(tool, schema, {
-          structuredContent: info.output,
+          structuredContent:
+            (cardMetaKey && arnoldMeta(info.responseMetadata)?.[cardMetaKey]) ||
+            info.output,
           meta: info.responseMetadata,
         }),
       };
@@ -179,7 +192,14 @@ export function useOpeningResult<S extends z.ZodType>(
             : new ArnoldCallError(tool, "TOOL_ERROR", String(e)),
       };
     }
-  }, [info.isPending, info.output, info.responseMetadata, tool, schema]);
+  }, [
+    info.isPending,
+    info.output,
+    info.responseMetadata,
+    tool,
+    schema,
+    cardMetaKey,
+  ]);
 }
 
 /** A fresh request id for one write (retries reuse it). */

@@ -97,6 +97,8 @@ const PLANNED_FILES = [
     "overload",
     "missed",
     "why",
+    "plan-limits",
+    "focus-gain",
   ].map((name) => `planner/${name}.ts`),
   ...[
     "codes",
@@ -109,6 +111,7 @@ const PLANNED_FILES = [
     "rules-volume",
     "rules-time",
     "rules-run",
+    "card-week",
   ].map((name) => `plan-rules/${name}.ts`),
 ];
 
@@ -140,6 +143,7 @@ const BASE = ["shared/arnold-schema-v1"];
 const PLANNER_READS = [
   ...BASE,
   "shared/run-contract",
+  "shared/weekdays",
   "shared/mobility-catalog",
   "shared/exercise-starter-catalog",
   "analytics/period",

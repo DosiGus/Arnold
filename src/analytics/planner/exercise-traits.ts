@@ -9,7 +9,12 @@ import {
   EXERCISE_TRAIT_ROWS,
   type ExerciseTraitRow,
 } from "./exercise-traits-data.js";
-import type { ExerciseTraits, Pattern, PlannerExercise } from "./types.js";
+import type {
+  BodyArea,
+  ExerciseTraits,
+  Pattern,
+  PlannerExercise,
+} from "./types.js";
 
 const TABLE: ReadonlyMap<string, ExerciseTraitRow> = new Map(
   EXERCISE_TRAIT_ROWS.map((row) => [row.exercise_id, row]),
@@ -21,6 +26,16 @@ export const TRAIT_TABLE_SIZE = TABLE.size;
 /** Table row of a catalog exercise, or undefined for an own exercise. */
 export const traitRowOf = (exerciseId: string): ExerciseTraitRow | undefined =>
   TABLE.get(exerciseId);
+
+/**
+ * Catalog exercises that load one of these areas highly. The planner never
+ * picks them for a user who protects the area (R-F32-04), so a swap does not
+ * offer them either.
+ */
+export const highLoadIds = (areas: readonly BodyArea[]): string[] =>
+  EXERCISE_TRAIT_ROWS.filter((row) =>
+    areas.some((area) => row.area_load[area]?.level === "high"),
+  ).map((row) => row.exercise_id);
 
 /** Patterns that may never be `main` (AB-09). */
 const NOT_MAIN: ReadonlySet<Pattern> = new Set<Pattern>([

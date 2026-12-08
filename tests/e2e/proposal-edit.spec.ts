@@ -12,7 +12,7 @@ import { open } from "./host";
  * button and by dragging, then "Plan bestätigen". 375 px, light and dark, Axe.
  * Own card servers (8890 Chromium, 8894 WebKit); the new accounts are +1 and +3.
  */
-test.use({ viewport: { width: 375, height: 812 } });
+test.use({ viewport: { width: 375, height: 812 }, hasTouch: true });
 
 const SHOTS = resolve("test-results/proposal-edit");
 mkdirSync(SHOTS, { recursive: true });
@@ -85,6 +85,7 @@ type State = {
         exercise_name: string;
         status: string;
         target_load_kg: number | null;
+        target_sets?: number | null;
       }[];
     }[];
   } | null;
@@ -190,32 +191,29 @@ for (const [theme, account] of [
     await expect(
       app.getByText(/^Aufwärmen: 5 Min\. locker, dann Bankdrücken \d+ × /),
     ).toBeVisible();
+    const row = (name: string) =>
+      rows.locator(":scope > li[data-row]").filter({ hasText: name });
+    // The weights are plain text; everything else sits in the row's menu.
+    // By touch, as on the phone: the trigger, then the action in the row's list.
+    const choose = async (name: string, item: string) => {
+      await rows.getByRole("button", { name: `Aktionen für ${name}` }).tap();
+      await app
+        .getByRole("list", { name: `Aktionen für ${name}` })
+        .getByRole("button", { name: item, exact: true })
+        .tap();
+    };
+    await expect(row("Bankdrücken")).toContainText(/≈ [\d,]+ kg/);
+    await expect(row("Schulterdrücken")).toContainText(/≈ [\d,]+ kg je Hantel/);
+    await expect(row("Latzug")).toContainText("Gewicht offen");
     await expect(
-      rows.getByRole("button", {
-        name: /^≈ [\d,]+ kg, Gewicht für Bankdrücken/,
-      }),
-    ).toBeVisible();
-    await expect(
-      rows.getByRole("button", {
-        name: /^≈ [\d,]+ kg je Hantel, Gewicht für Schulterdrücken/,
-      }),
-    ).toBeVisible();
-    await expect(
-      rows.getByRole("button", {
-        name: "Gewicht offen, Gewicht für Latzug ändern",
-      }),
-    ).toBeVisible();
+      rows.getByRole("button", { name: /^Aktionen für / }),
+    ).toHaveCount(await rows.locator(":scope > li[data-row]").count());
     await expect(
       rows.getByText("Körpergewicht", { exact: true }),
     ).toBeVisible();
     await expect(rows.getByText("Langhantel · 3 × 8–12")).toBeVisible();
     await expect(
       app.getByText("Bei 1 Übung fehlt noch ein Gewicht."),
-    ).toBeVisible();
-    await expect(
-      app.getByText(
-        "≈ von Arnold geschätzt. Tippe auf ein Gewicht, um es zu ändern.",
-      ),
     ).toBeVisible();
     // No ids anywhere.
     expect(await app.locator("body").innerText()).not.toMatch(
@@ -224,11 +222,36 @@ for (const [theme, account] of [
     await rows.scrollIntoViewIfNeeded();
     await audit(page, app, `rest-${theme}`);
 
+    // Every action does what its name says, and nothing else.
+    await choose("Bankdrücken", "Übung wechseln");
+    await expect(app.getByText("Ähnliche Übungen")).toBeVisible();
+    await expect(app.getByRole("spinbutton")).toHaveCount(0);
+    await expect(rows.locator("[data-selected]")).toHaveCount(0);
+    await choose("Bankdrücken", "Gewicht ändern");
+    await expect(
+      app.getByRole("spinbutton", { name: "Gewicht für Bankdrücken" }),
+    ).toBeVisible();
+    await expect(app.getByText("Ähnliche Übungen")).toHaveCount(0);
+    await expect(rows.locator("[data-selected]")).toHaveCount(0);
+    await choose("Bankdrücken", "Sätze und Wiederholungen");
+    await expect(
+      app.getByRole("spinbutton", { name: "Sätze für Bankdrücken" }),
+    ).toBeVisible();
+    await expect(
+      app.getByRole("spinbutton", { name: "Gewicht für Bankdrücken" }),
+    ).toHaveCount(0);
+    await app.getByRole("button", { name: "Abbrechen" }).tap();
+    await choose("Bankdrücken", "Position tauschen");
+    await expect(row("Bankdrücken")).toHaveAttribute("data-selected", "true");
+    await expect(app.getByRole("spinbutton")).toHaveCount(0);
+    await expect(app.getByText("Ähnliche Übungen")).toHaveCount(0);
+    await app.getByRole("button", { name: "Fertig" }).tap();
+    await expect(rows.locator("[data-selected]")).toHaveCount(0);
+    expect((await upper(page))[0]!.exercise_name).toBe("Bankdrücken");
+
     // Weight: the wheel two steps up, then taken over.
     const before = (await upper(page))[0]!.target_load_kg!;
-    await rows
-      .getByRole("button", { name: /Gewicht für Bankdrücken ändern/ })
-      .click();
+    await choose("Bankdrücken", "Gewicht ändern");
     const wheel = app.getByRole("spinbutton", {
       name: "Gewicht für Bankdrücken",
     });
@@ -236,26 +259,23 @@ for (const [theme, account] of [
     await audit(page, app, `weight-editor-${theme}`);
     await wheel.focus();
     await wheel.press("ArrowDown");
-    await wheel.press("ArrowDown");
+    await expect(wheel).toHaveAttribute("aria-valuenow", String(before - 2.5));
+    await wheel.press("ArrowUp");
+    await wheel.press("ArrowUp");
+    await wheel.press("ArrowUp");
     await app.getByRole("button", { name: "Übernehmen" }).click();
     const set = before + 5;
-    await expect(
-      rows.getByRole("button", {
-        name: `${String(set).replace(".", ",")} kg, Gewicht für Bankdrücken ändern`,
-      }),
-    ).toBeVisible();
+    await expect(row("Bankdrücken")).toContainText(
+      `${String(set).replace(".", ",")} kg`,
+    );
     expect((await upper(page))[0]!.target_load_kg).toBe(set);
 
     // Left open: null, never 0.
-    await rows
-      .getByRole("button", { name: /Gewicht für Schulterdrücken/ })
-      .click();
+    await choose("Schulterdrücken", "Gewicht ändern");
     await app.getByRole("button", { name: "Offen lassen" }).click();
-    await expect(
-      rows.getByRole("button", {
-        name: /^Gewicht offen je Hantel, Gewicht für Schulterdrücken/,
-      }),
-    ).toBeVisible();
+    await expect(row("Schulterdrücken")).toContainText(
+      "Gewicht offen je Hantel",
+    );
     expect((await upper(page))[1]!.target_load_kg).toBeNull();
     await expect(
       app.getByText("Bei 2 Übungen fehlt noch ein Gewicht."),
@@ -264,13 +284,11 @@ for (const [theme, account] of [
     // Arnold estimates both; the set weight stays.
     await app.getByRole("button", { name: /Arnold schätzen lassen/ }).click();
     await expect(app.getByText(/fehlt noch ein Gewicht/)).toHaveCount(0);
-    await expect(
-      rows.getByRole("button", { name: /^≈ [\d,]+ kg, Gewicht für Latzug/ }),
-    ).toBeVisible();
+    await expect(row("Latzug")).toContainText(/≈ [\d,]+ kg/);
     expect((await upper(page))[0]!.target_load_kg).toBe(set);
 
     // Swap the lat pulldown for the first similar exercise.
-    await rows.getByRole("button", { name: "Übung tauschen: Latzug" }).click();
+    await choose("Latzug", "Übung wechseln");
     await expect(app.getByText("Ähnliche Übungen")).toBeVisible();
     await expect(rows.locator("li li button").first()).toBeVisible();
     // A machine or cable exercise: Arnold estimates its weight.
@@ -283,30 +301,26 @@ for (const [theme, account] of [
     const picked = (await choice.locator("span").first().innerText()).trim();
     await choice.click();
     await expect(
-      rows.getByRole("button", { name: `Übung tauschen: ${picked}` }),
+      rows.getByRole("button", { name: `Aktionen für ${picked}` }),
     ).toBeVisible();
-    await expect(
-      rows.getByRole("button", {
-        name: new RegExp(`^≈ [\\d,]+ kg.*Gewicht für ${picked}`),
-      }),
-    ).toBeVisible();
+    await expect(row(picked)).toContainText(/≈ [\d,]+ kg/);
     expect((await upper(page)).map((e) => e.exercise_name)).toContain(picked);
 
-    // Order by button: the bench press one down.
-    await rows.getByRole("button", { name: "Nach unten: Bankdrücken" }).focus();
-    await page.keyboard.press("Enter");
-    await expect
-      .poll(async () => (await upper(page)).map((e) => e.exercise_name)[1])
-      .toBe("Bankdrücken");
+    // Order, first way: pick the bench press up, tap the place of the next row.
+    const order = async () => (await upper(page)).map((e) => e.exercise_name);
+    const start = await order();
+    await choose("Bankdrücken", "Position tauschen");
+    await expect(row("Bankdrücken")).toHaveAttribute("data-selected", "true");
+    await app
+      .getByRole("button", { name: `Hierhin verschieben: ${start[1]}` })
+      .click();
+    await expect.poll(async () => (await order())[1]).toBe("Bankdrücken");
 
-    // Order by dragging: the first row to the end.
-    const names = (await upper(page)).map((e) => e.exercise_name);
-    const handle = rows
-      .locator(":scope > li[data-row]")
-      .first()
-      .locator("[data-handle]");
+    // Second way: drag the picked-up row, no press and hold, to the end.
+    const names = await order();
+    const held = row("Bankdrücken");
+    const from = (await held.boundingBox())!;
     const last = rows.locator(":scope > li[data-row]").last();
-    const from = (await handle.boundingBox())!;
     const to = (await last.boundingBox())!;
     await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
     await page.mouse.down();
@@ -316,8 +330,26 @@ for (const [theme, account] of [
     await expect(rows.locator("[data-marker]")).toHaveCount(1);
     await page.mouse.up();
     await expect
-      .poll(async () => (await upper(page)).map((e) => e.exercise_name))
-      .toEqual([...names.slice(1), names[0]]);
+      .poll(order)
+      .toEqual([...names.filter((n) => n !== "Bankdrücken"), "Bankdrücken"]);
+    await app.getByRole("button", { name: "Fertig" }).click();
+    await expect(rows.locator("[data-selected]")).toHaveCount(0);
+
+    // Sets and repetitions: one set more.
+    const bench = async () =>
+      (await upper(page)).find((e) => e.exercise_name === "Bankdrücken")!;
+    const sets = (await bench()).target_sets!;
+    await choose("Bankdrücken", "Sätze und Wiederholungen");
+    const setWheel = app.getByRole("spinbutton", {
+      name: "Sätze für Bankdrücken",
+    });
+    await expect(setWheel).toBeVisible();
+    await audit(page, app, `reps-editor-${theme}`);
+    await setWheel.focus();
+    await setWheel.press("ArrowUp");
+    await app.getByRole("button", { name: "Übernehmen" }).click();
+    await expect.poll(async () => (await bench()).target_sets).toBe(sets + 1);
+    await expect(row("Bankdrücken")).toContainText(`${sets + 1} × `);
 
     // Confirm with the revision after all these edits; while one is saved
     // the button waits.

@@ -250,6 +250,11 @@ function isAnswered(
       return training.run_placement !== undefined;
     // A changed text asks for a new confirmation (R-F109-04, I-24): only
     // the current text version counts.
+    // Stresstest 3: answered once strength or running is chosen.
+    case "training.modules": {
+      const modules = modulesOf(training);
+      return modules.strength !== false || modules.running;
+    }
     case "person.health_notice":
       return (
         profile.person.health_notice?.adult_confirmed === true &&
@@ -339,6 +344,8 @@ const REQUIRED_QUESTION: Record<RequiredProfileField, string> = {
     "Wie soll das Laufen zum Krafttraining passen – an eigenen Tagen, direkt nach dem Krafttraining oder soll Arnold es entscheiden?",
   "person.health_notice":
     "Bitte bestätige den Gesundheitshinweis und dass du mindestens 18 Jahre alt bist.",
+  "training.modules":
+    "Mobility und Morgenroutine plant Arnold zusammen mit Kraft oder Laufen. Möchtest du Krafttraining oder Laufen dazunehmen?",
 };
 
 /**
@@ -1353,7 +1360,14 @@ export function mergeProfile(
     if (value === null && key === "primary_goal") training[key] = null;
     else if (value === null || (Array.isArray(value) && value.length === 0))
       delete training[key];
-    else training[key] = Array.isArray(value) ? unique(value) : value;
+    else if (key === "run" && patch.training?.run) {
+      const { reference, ...answers } = patch.training.run;
+      const run = { ...before.training.run, ...answers };
+      if (reference === null) delete run.reference;
+      else if (reference !== undefined) run.reference = reference;
+      if (run.aims?.length === 0) delete run.aims;
+      training.run = run;
+    } else training[key] = Array.isArray(value) ? unique(value) : value;
   }
 
   // Mobility is stored as sent: the patch schema refuses an answer missing a

@@ -240,6 +240,8 @@ export type Plan = {
   split: string;
   /** Arnold's two sentences on the plan (planner v2). */
   why?: string[];
+  /** What of the asked week is missing, shown open on the proposal. */
+  limits?: string[];
   days: PlanDay[];
   explanation?: PlanExplanation;
   /** Arnold's weekly direct sets per muscle group (the card never counts). */
@@ -254,6 +256,16 @@ export type Plan = {
   week?: ("strength" | "run" | "mobility")[][];
   /** Weekdays (1 = Monday) of the morning routine. */
   morningDays?: number[];
+  /** Strength and run days and minutes per session (planner v2). */
+  summary?: {
+    strengthDays: number;
+    runDays: number;
+    minutesPerSession: number | null;
+    firstWeekday: number | null;
+    firstKind: "strength" | "run" | null;
+    firstMinutes: number | null;
+    restWeekdays: number[];
+  };
 };
 
 /** The watch step: not decided, entering the code, skipped or paired. */

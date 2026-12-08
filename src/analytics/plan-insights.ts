@@ -87,8 +87,78 @@ export interface PlanInsights {
     readonly kinds: WeekKind[];
   }[];
   readonly morning_weekdays: readonly number[];
+  /** Planner v2: days and minutes for the card's head. */
+  readonly summary?: PlanSummary;
   /** Planner v2: the plan in two sentences (`planner/why.ts`). */
   readonly why_de?: string[];
+  /** Planner v2: what of the asked week is missing (`planner/plan-limits.ts`). */
+  readonly limits_de?: string[];
+}
+
+/** The plan's size in days and minutes, without mobility and morning routine. */
+export interface PlanSummary {
+  readonly strength_days: number;
+  readonly run_days: number;
+  /** Mean planned minutes of a strength or run day; null when unknown. */
+  readonly minutes_per_session: number | null;
+  /** First strength or run day of the week (1 = Monday); null without one. */
+  readonly first_weekday: number | null;
+  readonly first_kind: "strength" | "run" | null;
+  /** Planned minutes of that day; null when unknown. */
+  readonly first_minutes: number | null;
+  /** Days without strength, run or own cardio, Monday first. */
+  readonly rest_weekdays: number[];
+}
+
+/**
+ * Counts strength and run days of the week; mobility never counts. A day with
+ * own cardio (`cardioWeekdays`) is no rest day.
+ */
+export function planSummaryOf(
+  week: readonly {
+    readonly kinds: readonly WeekKind[];
+    readonly minutes?: number | null;
+  }[],
+  cardioWeekdays: readonly (number | null)[] = [],
+): PlanSummary {
+  const trained = week.filter(
+    (d) => d.kinds.includes("strength") || d.kinds.includes("run"),
+  );
+  const known = trained
+    .map((d) => d.minutes)
+    .filter((m): m is number => typeof m === "number" && m > 0);
+  const firstIdx = week.findIndex(
+    (d) => d.kinds.includes("strength") || d.kinds.includes("run"),
+  );
+  const first = firstIdx >= 0 ? week[firstIdx]! : null;
+  return {
+    first_weekday: first ? firstIdx + 1 : null,
+    first_kind: first
+      ? first.kinds.includes("strength")
+        ? "strength"
+        : "run"
+      : null,
+    first_minutes:
+      typeof first?.minutes === "number" && first.minutes > 0
+        ? first.minutes
+        : null,
+    rest_weekdays: week
+      .map((d, i) =>
+        d.kinds.includes("strength") ||
+        d.kinds.includes("run") ||
+        cardioWeekdays.includes(i + 1)
+          ? 0
+          : i + 1,
+      )
+      .filter((d) => d > 0),
+    strength_days: week.filter((d) => d.kinds.includes("strength")).length,
+    run_days: week.filter((d) => d.kinds.includes("run")).length,
+    // Unknown minutes on any day: unknown, not a mean of the rest.
+    minutes_per_session:
+      known.length > 0 && known.length === trained.length
+        ? Math.round(known.reduce((a, b) => a + b, 0) / known.length)
+        : null,
+  };
 }
 
 /** Strength days for n sessions, spread so that rest days fall between. */

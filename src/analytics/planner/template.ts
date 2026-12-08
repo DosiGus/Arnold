@@ -20,6 +20,10 @@
  * Pure and deterministic: no I/O, no clock, no randomness.
  */
 import {
+  fixedDaysLeaveNoRestDay,
+  NEEDS_REST_DAY_DE,
+} from "../../shared/weekdays.js";
+import {
   BEGINNER_DAYS_OVERRIDABLE_ABOVE,
   BEGINNER_MAX_DAYS_TOTAL,
   BEGINNER_MAX_RUNS,
@@ -37,6 +41,7 @@ import {
   MAX_DAYS_IN_ROW_HINT_BEGINNER,
   MAX_HARD_UNITS_WEEK,
   MIN_AGE_YEARS,
+  BONUS_HEAVY_DAY_RUNNING_PRIORITY,
   PENALTY_LONG_RUN_WEEKDAY_MISSED,
   PENALTY_RUN_WEEKDAY_MISSED,
   PENALTY_RUNS_BACK_TO_BACK,
@@ -73,6 +78,7 @@ import {
   needsRunWalk,
   planTemplateCardio,
   planTemplateRuns,
+  runFocusOf,
   type RaceDistance,
   type TemplateRuns,
 } from "./template-runs.js";
@@ -498,6 +504,8 @@ interface SearchContext {
   pattern: readonly string[] | null;
   spread: ReadonlySet<IsoWeekday>;
   gymDays: ReadonlySet<IsoWeekday> | null;
+  /** Stresstest 2: only these days carry strength and cardio; null = all allowed. */
+  strengthDays: ReadonlySet<IsoWeekday> | null;
   longWeekday: IsoWeekday | null;
   /** The user's running weekdays (05.12.2026); null = free. */
   runWeekdays: ReadonlySet<IsoWeekday> | null;
@@ -607,9 +615,10 @@ function search(blocks: Block[], ctx: SearchContext): Placement | null {
   );
   const own: number[][] = blocks.map((b) =>
     WEEK.map((day) => {
-      // Kevin 05.12.2026: runs go on the user's running weekdays.
+      // Kevin 05.12.2026: runs go on the user's running weekdays; so do the
+      // strength sessions that carry a combined run (stresstest 21).
       const runDay =
-        b.type === "run" &&
+        b.runs.length > 0 &&
         ctx.runWeekdays !== null &&
         !ctx.runWeekdays.has(day)
           ? PENALTY_RUN_WEEKDAY_MISSED
@@ -698,6 +707,8 @@ function search(blocks: Block[], ctx: SearchContext): Placement | null {
     for (const day of ctx.allowed) {
       if (used.has(day)) continue;
       if (twin && day <= days[i - 1]!) continue;
+      if (block.type !== "run" && ctx.strengthDays?.has(day) === false)
+        continue;
       let p = penalty + own[i]![day - 1]!;
       let ok = true;
       for (let j = 0; j < i && ok; j++) {
@@ -965,6 +976,8 @@ interface Counts {
   l: number;
   combined: boolean;
   runner: boolean;
+  /** Stresstest r2 (A): runs of an extra week after strength on shared days. */
+  shared: number;
   /** Calendar days allowed for training (G-3). */
   days_cap: number;
 }
@@ -1075,6 +1088,7 @@ export function planTemplate(
     ...base,
     status: "conflict",
     conflicts: [{ code, detail_de: detail, options, options_de: optionsDe }],
+    feasibility: { level: "unrealistic", codes: [], options_de: optionsDe },
     assumptions: [],
   });
   if (profile.age_years !== null && profile.age_years < MIN_AGE_YEARS)
@@ -1177,6 +1191,7 @@ export function planTemplate(
     l: 0,
     combined: false,
     runner: false,
+    shared: 0,
     days_cap: Math.min(days, EXTRA_MAX_DAYS),
   };
   let cappedFrom: number | null = null;
@@ -1190,6 +1205,30 @@ export function planTemplate(
       `Mit dieser Wahl kämen ${total} Trainingstage zusammen; ein Ruhetag pro Woche ist Pflicht.`,
       options,
       optionsDe,
+    );
+  // Check the requested week before beginner caps can silently remove days.
+  const requestedStrengthDays = strength ? (profile.training_days ?? []) : [];
+  const requestedRunDays = run?.run_weekdays ?? [];
+  const tooManyStrengthDays =
+    strength && (requestedStrengthDays.length || days) > EXTRA_MAX_DAYS;
+  if (
+    mode === "onboarding" &&
+    (tooManyStrengthDays ||
+      requestedRunDays.length > EXTRA_MAX_DAYS ||
+      (!strength && running && days > EXTRA_MAX_DAYS) ||
+      (both &&
+        placement !== "split" &&
+        fixedDaysLeaveNoRestDay(requestedStrengthDays, requestedRunDays)))
+  )
+    return hardConflict(
+      "no_rest_day",
+      NEEDS_REST_DAY_DE,
+      tooManyStrengthDays && requestedStrengthDays.length === 0
+        ? [{ days_per_week: EXTRA_MAX_DAYS }]
+        : [],
+      tooManyStrengthDays && requestedStrengthDays.length === 0
+        ? ["Sechs Trainingstage und ein Ruhetag."]
+        : [],
     );
 
   if (!both) {
@@ -1227,19 +1266,41 @@ export function planTemplate(
   } else if (placement === "extra") {
     // R-F104-01: strength days = days_per_week, runs on own days.
     let k = wished(days);
-    let l = Math.max(1, Math.min(runsWanted ?? runsDefault(), runsCap));
-    if (k + l > EXTRA_MAX_DAYS) {
-      const keep = Math.max(1, EXTRA_MAX_DAYS - l);
+    const runsAsked = runsWanted ?? runsDefault();
+    let l = Math.max(1, Math.min(runsAsked, runsCap));
+    // Stresstest r2 (A): the running stage lowers the runs never silently.
+    if (l < runsAsked) cappedFrom = k + runsAsked;
+    // Stresstest r2 (A): runs on a day that is a strength day and a running
+    // day go after the strength there (from 40 minutes, K3), as far as the
+    // running days outside the strength days are too few; they add no day.
+    const sharedRuns = (kk: number, ll: number) => {
+      const fixed = profile.training_days ?? [];
+      const wd = run?.run_weekdays ?? [];
+      if (
+        fixed.length === 0 ||
+        wd.length === 0 ||
+        profile.session_minutes < COMBINE_SESSION_MIN_MIN
+      )
+        return 0;
+      const runOnly = wd.filter((d) => !fixed.includes(d)).length;
+      const shared = wd.length - runOnly;
+      return Math.max(0, Math.min(ll - runOnly, shared, kk));
+    };
+    if (k + l - sharedRuns(k, l) > EXTRA_MAX_DAYS) {
+      // Stresstest (small): the option itself keeps a rest day; with seven
+      // runs it offered "1 Krafttage und 7 Läufe" (eight days).
+      const runsKept = Math.min(l, EXTRA_MAX_DAYS - 1);
+      const keep = Math.max(1, EXTRA_MAX_DAYS - runsKept);
       return restConflict(
         k + l,
         [
           { run_placement: "combine" },
-          { days_per_week: keep, run: { runs_per_week: l } },
+          { days_per_week: keep, run: { runs_per_week: runsKept } },
           { run_placement: "split" },
         ],
         [
           "Läufe direkt nach der Kraft in derselben Einheit.",
-          `${keep} Krafttage und ${l} Läufe an eigenen Tagen.`,
+          `${keep} ${keep === 1 ? "Krafttag" : "Krafttage"} und ${runsKept} ${runsKept === 1 ? "Lauf" : "Läufe"} an eigenen Tagen.`,
           "Läufe innerhalb deiner Trainingstage.",
         ],
       );
@@ -1250,11 +1311,12 @@ export function planTemplate(
       // when days + runs give it; a wish that lowers the strength days must
       // not turn a sum above 5 into the exception.
       const cap =
-        days + l === BEGINNER_DAYS_OVERRIDABLE_ABOVE
+        days + l - sharedRuns(days, l) === BEGINNER_DAYS_OVERRIDABLE_ABOVE
           ? BEGINNER_DAYS_OVERRIDABLE_ABOVE
           : BEGINNER_MAX_DAYS_TOTAL;
-      if (k + l > cap) cappedFrom = k + l;
-      while (k + l > cap) {
+      if (k + l - sharedRuns(k, l) > cap)
+        cappedFrom = Math.max(cappedFrom ?? 0, k + l);
+      while (k + l - sharedRuns(k, l) > cap) {
         // OR-56 Nr. 1 (Kevin, W2-09c, E5 B07): a run beginner keeps the
         // larger module giving way first, so 4 strength + 2 runs become
         // 2 + 2 (R-F14-01 before E5 B07), with beginner_days_capped.
@@ -1272,9 +1334,26 @@ export function planTemplate(
       cappedFrom ??= k + l;
       k = BEGINNER_MAX_STRENGTH_DAYS_DEFAULT;
     }
+    // K3 (OR-51): below 40 minutes no run follows strength, so runs on
+    // strength days only fall away; named for the model, a hint for the user.
+    const fixedAll = profile.training_days ?? [];
+    const wishedOnStrength = (run?.run_weekdays ?? []).filter((d) =>
+      fixedAll.includes(d),
+    ).length;
+    if (
+      fixedAll.length > 0 &&
+      wishedOnStrength > 0 &&
+      profile.session_minutes < COMBINE_SESSION_MIN_MIN &&
+      l > (run?.run_weekdays?.length ?? 0) - wishedOnStrength
+    )
+      notices.push({
+        code: "run_dropped_no_light_day",
+        data: { reason: "combine_below_40_min", runs: l },
+      });
     counts.k = k;
     counts.l = l;
-    counts.days_cap = k + l;
+    counts.shared = sharedRuns(k, l);
+    counts.days_cap = k + l - counts.shared;
   } else {
     let d = days;
     if (beginnerAny) {
@@ -1349,7 +1428,7 @@ export function planTemplate(
       if (limit < l) {
         const surplus = l - limit;
         l = limit;
-        if (priority !== "running" && !counts.combined) k += surplus;
+        if (!counts.combined) k += surplus;
       }
       // Kevin 05.12.2026: the user's number of runs counts. More runs than
       // the table gives take strength days, as far as the running stage
@@ -1430,6 +1509,7 @@ export function planTemplate(
     priority,
     run_level: runLevel ?? "beginner",
     run_goal: run?.goal ?? null,
+    run_focus: runFocusOf(run?.goal ?? null, run?.aims),
     race_distance: raceDistance,
     phase: raceDistance === null ? "none" : "build",
     session_minutes: profile.session_minutes,
@@ -1438,6 +1518,7 @@ export function planTemplate(
     longest_run_min: run?.longest_run_4w_min ?? null,
     base_minutes_per_week: run?.base_minutes_per_week ?? null,
     run_walk: runWalk,
+    combined_runs: counts.shared,
   });
   if (runs.run_walk_capped_from !== null)
     notices.push({
@@ -1501,12 +1582,36 @@ export function planTemplate(
   );
 
   // ---------------------------------------------------- unit sets and search
-  const allowed: IsoWeekday[] =
-    profile.training_days !== null && profile.training_days.length > 0
-      ? (profile.training_days.filter((d) => d >= 1 && d <= 7) as IsoWeekday[])
-      : [...WEEK];
   const longWeekday = run?.long_run_weekday ?? null;
   const ownRuns = runs.runs.filter((r) => r.placement === "own_day");
+  const fixedDays =
+    profile.training_days !== null && profile.training_days.length > 0
+      ? (profile.training_days.filter((d) => d >= 1 && d <= 7) as IsoWeekday[])
+      : null;
+  // Stresstest 2: the fixed weekdays are the strength days; runs on their
+  // own days go on the picked running weekdays next to them (was: runs only
+  // on strength days, so "extra" runs on other days were all dropped).
+  // Stresstest r2 (A): "extra" without running days puts the runs on any
+  // day besides the strength days (was: none at all).
+  // Only when the fixed days are too few for strength and runs.
+  const runPool: readonly IsoWeekday[] = run?.run_weekdays?.length
+    ? run.run_weekdays
+    : placement === "extra" &&
+        fixedDays !== null &&
+        fixedDays.length <
+          counts.k + ownRuns.length + cardioResult.cardio.length
+      ? WEEK
+      : [];
+  const runOnlyDays =
+    fixedDays !== null && ownRuns.length > 0
+      ? runPool.filter((d) => !fixedDays.includes(d))
+      : [];
+  const allowed: IsoWeekday[] =
+    fixedDays === null
+      ? [...WEEK]
+      : [...fixedDays, ...runOnlyDays].sort((a, b) => a - b);
+  const strengthOnly =
+    fixedDays !== null && runOnlyDays.length > 0 ? new Set(fixedDays) : null;
   const combinedRuns = runs.runs.filter(
     (r) => r.placement === "after_strength",
   );
@@ -1551,6 +1656,7 @@ export function planTemplate(
     spread: spreadDays,
     gymDays,
     longWeekday,
+    strengthDays: strengthOnly,
     runWeekdays:
       run?.run_weekdays && run.run_weekdays.length > 0
         ? new Set(run.run_weekdays)
@@ -1635,7 +1741,7 @@ export function planTemplate(
       heavyDaysMax === null ? heavyOk : Math.min(heavyOk, heavyDaysMax);
     const hMin = !withRuns
       ? hInit
-      : priority === "running"
+      : priority === "running" || (combinedRuns.length > 0 && ctx.runWeekdays)
         ? 0
         : Math.min(1, hInit);
     for (let h = hInit; h >= hMin; h--) {
@@ -1678,7 +1784,11 @@ export function planTemplate(
   const candKey = (c: Candidate) => [
     c.hosts ? 0 : 1,
     c.placement === null ? 1 : 0,
-    c.placement?.penalty ?? 0,
+    // Running priority keeps one heavy leg day if it fits next to no run.
+    (c.placement?.penalty ?? 0) -
+      (priority === "running" && c.placement !== null && c.heavy > 0
+        ? BONUS_HEAVY_DAY_RUNNING_PRIORITY
+        : 0),
     // A-15 no fault (OR-52 c): the F9 pattern ranks before "more heavy
     // days", because E5 B10 (Mo K-h, Di K-0, Mi K-l) goes first.
     c.placement?.key[1] ?? 0,
@@ -1705,6 +1815,36 @@ export function planTemplate(
     units = { ...units, combined: keep };
     ({ blocks } = blocksOf(units));
     placed = search(blocks, ctx);
+  }
+
+  // Stresstest r2 (A, E): the user's running days come first. A run that
+  // only fits on another day while a hard run blocks the wished one: the
+  // hard run becomes easy when that brings the runs onto the wished days.
+  const offWish = (p: Placement | null, bs: Block[]) =>
+    p === null || ctx.runWeekdays === null
+      ? 0
+      : bs.filter(
+          (b, i) => b.runs.length > 0 && !ctx.runWeekdays!.has(p.days[i]!),
+        ).length;
+  while (placed !== null && offWish(placed, blocks) > 0) {
+    const r = units.runs.map((x) => x.counts_as_hard).lastIndexOf(true);
+    if (r < 0) break;
+    const next: UnitSet = { ...units, runs: [...units.runs] };
+    next.runs[r] = easyRunOf(next.runs[r]!);
+    const nextBlocks = blocksOf(next).blocks;
+    const nextPlaced = search(nextBlocks, ctx);
+    if (
+      nextPlaced === null ||
+      offWish(nextPlaced, nextBlocks) >= offWish(placed, blocks)
+    )
+      break;
+    notices.push({
+      code: "downgraded_for_spacing",
+      data: { step: "Lh", reason: "run_weekdays" },
+    });
+    units = next;
+    blocks = nextBlocks;
+    placed = nextPlaced;
   }
 
   // ---------------------------------------------------- downgrade chain (U-a-15, AB-40), then drop

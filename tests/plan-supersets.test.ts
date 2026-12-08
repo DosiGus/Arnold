@@ -613,3 +613,75 @@ describe.each(PLANNER_MODES)(
     });
   },
 );
+
+describe("no exercise twice in a session, planner v2 (stress test 13)", () => {
+  it("refuses adding or swapping in one the session already has", async () => {
+    const h = harness("active_ppl", { planner: "v2" });
+    const v = await plan(h);
+    const [a, b] = active(v);
+    for (const change of [
+      {
+        type: "add_plan_exercise",
+        session_id: a!.session_id,
+        exercise_id: a!.exercise_id,
+        target_sets: 3,
+        rep_min: 8,
+        rep_max: 12,
+      },
+      {
+        type: "replace_plan_exercise",
+        plan_item_id: b!.plan_item_id,
+        new_exercise_id: a!.exercise_id,
+      },
+    ]) {
+      const r = await edit(h, v, [change]);
+      expect(r.error?.message).toContain("steht schon in dieser Einheit");
+    }
+    expect(active(await current(h, v.plan_version_id))).toHaveLength(4);
+  });
+
+  const twice = (session_name: string, ids: string[]) => ({
+    session_name,
+    preferred_weekday: 5,
+    exercises: ids.map((exercise_id) => ({
+      exercise_id,
+      target_sets: 3,
+      rep_min: 8,
+      rep_max: 12,
+    })),
+  });
+
+  it("refuses a whole session that holds one twice", async () => {
+    const h = harness("active_ppl", { planner: "v2" });
+    const v = await plan(h);
+    const dup = [IDS[0]!, IDS[0]!];
+    for (const change of [
+      { type: "add_session", ...twice("Neu", dup) },
+      { type: "replace_draft_sessions", sessions: [twice("Neu", dup)] },
+    ]) {
+      const r = await edit(h, v, [change]);
+      expect(r.error?.message).toContain("steht schon in dieser Einheit");
+    }
+    expect(active(await current(h, v.plan_version_id))).toHaveLength(4);
+  });
+
+  it("keeps an older plan with a repeat editable, without adding one", async () => {
+    const h = harness("active_ppl", { planner: "v2" });
+    const v = await plan(h, [IDS[0]!, IDS[0]!, IDS[1]!]);
+    const kept = await edit(h, v, [
+      {
+        type: "replace_draft_sessions",
+        sessions: [twice("Alt", [IDS[0]!, IDS[0]!, IDS[2]!])],
+      },
+    ]);
+    expect(kept.error, JSON.stringify(kept.error)).toBeNull();
+    const fresh = await current(h, v.plan_version_id);
+    const more = await edit(h, fresh, [
+      {
+        type: "replace_draft_sessions",
+        sessions: [twice("Alt", [IDS[2]!, IDS[2]!])],
+      },
+    ]);
+    expect(more.error?.message).toContain("steht schon in dieser Einheit");
+  });
+});

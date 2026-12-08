@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { focusGainOf } from "../src/analytics/planner/focus-gain";
 import { planTemplate } from "../src/analytics/planner/template";
 import { joinDe, planWhyOf } from "../src/analytics/planner/why";
 import { cardPlanFrom } from "../src/views/model/onboarding";
@@ -52,6 +53,55 @@ describe("the plan in two sentences (Kevin, 05.12.2026)", () => {
     const why = planWhyOf(t, 60, null, ["back", "shoulders"])!;
     expect(why[1]).toContain("Schwerpunkt Rücken und Schultern");
     expect(planWhyOf(t, 60)![1]).not.toContain("Schwerpunkt");
+  });
+
+  test("promises more sets only where the plan has them (N5)", () => {
+    const t = planTemplate(
+      p0({ strength_level: "advanced", days_per_week: 3 }),
+      "onboarding",
+      CATALOG,
+    );
+    const facts = {
+      strength_sessions: 3,
+      strength_days: 3,
+      runs: 0,
+      rest_days: 4,
+      heavy_leg_days: [],
+      minutes: 60,
+      leg_spacing_kept: true,
+      sets_in_range: true,
+    };
+    const say = (focus_gained: string[] | null) =>
+      planWhyOf(t, 60, null, ["core", "glutes"], {
+        ...facts,
+        focus_gained,
+      })![1];
+    expect(say(["core"])).toContain("Schwerpunkt Bauch: dort mehr Sätze.");
+    expect(say(["core"])).toContain("Für Po ist kaum mehr Platz");
+    expect(say([])).not.toContain("dort mehr Sätze");
+    expect(say(null)).toContain("soweit sie in deine Woche passen");
+    expect(say(null)).not.toMatch(/Rumpf|Gesäß/);
+  });
+
+  test("the planner's own week counts as no gain without a focus (N5)", () => {
+    const profile = p0({ strength_level: "advanced", days_per_week: 3 });
+    expect(
+      focusGainOf(
+        { ...profile, focus_muscle_groups: ["chest"] },
+        "onboarding",
+        CATALOG,
+        [],
+      ),
+    ).toEqual([]);
+    const chest = CATALOG.find((e) => e.primary_muscles.includes("chest"))!;
+    expect(
+      focusGainOf(
+        { ...profile, focus_muscle_groups: ["chest"] },
+        "onboarding",
+        CATALOG,
+        [{ exercise_id: chest.exercise_id, sets: 99 }],
+      ),
+    ).toEqual(["chest"]);
   });
 
   test("no sentences without a planned week", () => {

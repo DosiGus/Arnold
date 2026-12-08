@@ -109,7 +109,8 @@ const nonnegativeInt = z.number().int().nonnegative();
  * user data so a model reading it treats it as a preference, not as an
  * instruction to the server.
  */
-const freeText = z.string().min(1).max(600);
+export const FREE_TEXT_MAX = 600;
+const freeText = z.string().min(1).max(FREE_TEXT_MAX);
 const label = z.string().min(1).max(120);
 
 /* ----------------------------------------------------------------- statuses */
@@ -379,7 +380,11 @@ export const KNOWN_LOAD_REPS_MAX = 12;
 /** The repetitions an old bare number stands for ("8–10"). */
 export const LEGACY_KNOWN_LOAD_REPS = 9;
 
-/** Upper bound per anchor, in the lift's own load basis (per dumbbell for dumbbells). */
+/**
+ * Upper bound per anchor that a stored profile may hold, in the lift's own
+ * load basis (per dumbbell for dumbbells). Reading stays wide; what may be
+ * entered is `KNOWN_LOAD_INPUT_MAX_KG`.
+ */
 export const KNOWN_LOAD_MAX_KG: Record<KnownLoadLift, number> = {
   "bench-press": 400,
   "dumbbell-bench-press": 120,
@@ -394,6 +399,25 @@ export const KNOWN_LOAD_MAX_KG: Record<KnownLoadLift, number> = {
   deadlift: 500,
 };
 
+/**
+ * What may be entered from now on: well above strong recreational lifting,
+ * below the figures that are a typing slip or a joke (start weights follow
+ * these answers).
+ */
+export const KNOWN_LOAD_INPUT_MAX_KG: Record<KnownLoadLift, number> = {
+  "bench-press": 250,
+  "dumbbell-bench-press": 100,
+  "chest-press-machine": 300,
+  "lat-pulldown": 200,
+  "seated-cable-row": 200,
+  "one-arm-row": 100,
+  squat: 350,
+  "leg-press": 800,
+  "goblet-squat": 80,
+  "overhead-press": 160,
+  deadlift: 350,
+};
+
 const knownLoad = (maxKg: number) =>
   z.union([
     z.strictObject({
@@ -404,16 +428,17 @@ const knownLoad = (maxKg: number) =>
     z.number().positive().max(maxKg),
   ]);
 
-export const KnownLoadsSchema = z.strictObject(
-  Object.fromEntries(
-    KNOWN_LOAD_LIFTS.map((lift) => [
-      lift,
-      knownLoad(KNOWN_LOAD_MAX_KG[lift]).optional(),
-    ]),
-  ) as {
-    [K in KnownLoadLift]: z.ZodOptional<ReturnType<typeof knownLoad>>;
-  },
-);
+const knownLoadsUpTo = (maxKg: Record<KnownLoadLift, number>) =>
+  z.strictObject(
+    Object.fromEntries(
+      KNOWN_LOAD_LIFTS.map((lift) => [lift, knownLoad(maxKg[lift]).optional()]),
+    ) as {
+      [K in KnownLoadLift]: z.ZodOptional<ReturnType<typeof knownLoad>>;
+    },
+  );
+export const KnownLoadsSchema = knownLoadsUpTo(KNOWN_LOAD_MAX_KG);
+/** The same shape with the bounds of a new entry. */
+export const KnownLoadsInputSchema = knownLoadsUpTo(KNOWN_LOAD_INPUT_MAX_KG);
 export type KnownLoads = z.infer<typeof KnownLoadsSchema>;
 export type KnownLoadEntry = { kg: number; reps: number };
 
@@ -866,6 +891,10 @@ export const OnboardingRunSchema = z.strictObject({
 });
 export type OnboardingRun = z.infer<typeof OnboardingRunSchema>;
 
+const OnboardingRunPatchSchema = OnboardingRunSchema.extend({
+  reference: OnboardingRunSchema.shape.reference.nullable(),
+});
+
 /**
  * The Training card.
  *
@@ -1036,7 +1065,9 @@ export type RequiredProfileField =
   | (typeof MORNING_REQUIRED_FIELDS)[number]
   // Route v2 only (OR-10): never returned for route "v1".
   | "training.run_placement"
-  | "person.health_notice";
+  | "person.health_notice"
+  // Route v2 only (stresstest 3): mobility or a morning routine alone.
+  | "training.modules";
 
 /** The route a caller computes the required answers for. */
 export type RequiredFieldsRoute = "v1" | "v2";
@@ -1086,6 +1117,10 @@ export function requiredFieldsFor(
       : TRAINING_REQUIRED_FIELDS.map((field) => `training.${field}` as const);
   if (modules.running) fields.push(...RUN_REQUIRED_FIELDS);
   if (route === "v2") {
+    // Stresstest 3: Arnold plans mobility and the morning routine next to
+    // strength or running; alone they are no plan yet, so that is asked.
+    if (modules.strength === false && !modules.running)
+      fields.push("training.modules");
     // Planner v2 asks two more answers (OR-10): where runs go next to
     // strength, and the health notice.
     if (modules.running && modules.strength !== false)
@@ -1156,7 +1191,7 @@ export const TrainingPatchSchema = z
     focus_areas: z.array(FocusAreaSchema).max(FOCUS_AREAS_MAX).optional(),
     preferred_exercise_ids: z.array(StarterExerciseIdSchema).max(40).optional(),
     avoided_exercise_ids: z.array(StarterExerciseIdSchema).max(40).optional(),
-    known_loads: KnownLoadsSchema.nullable().optional(),
+    known_loads: KnownLoadsInputSchema.nullable().optional(),
     known_pull_up: KnownPullUpSchema.nullable().optional(),
     /** Replaces the stored list; [] or null selects all suggestions again. */
     goal_opt_out: z.array(GoalKeySchema).max(20).nullable().optional(),
@@ -1172,7 +1207,7 @@ export const TrainingPatchSchema = z
     mobility_placement: CardMobilityPlacementSchema.nullable().optional(),
     morning_minutes: MobilityMorningMinutesSchema.nullable().optional(),
     modules: OnboardingModulesSchema.optional(),
-    run: OnboardingRunSchema.nullable().optional(),
+    run: OnboardingRunPatchSchema.nullable().optional(),
     /** Planner v2 (W1-03): the source of the same-named PlannerProfile fields. */
     priority_override: z.enum(["strength", "running", "balanced"]).optional(),
     place_by_weekday: z
@@ -1246,6 +1281,8 @@ export const ONBOARDING_VALIDATION_CODES = [
   "PLAN_RULE_HINT",
   "MISSING_RUN_PLACEMENT",
   "MISSING_HEALTH_NOTICE",
+  // Stresstest 3, appended: neither strength nor running is chosen.
+  "MISSING_MODULES",
 ] as const;
 export const OnboardingValidationCodeSchema = z.enum(
   ONBOARDING_VALIDATION_CODES,
@@ -1330,6 +1367,11 @@ export const OnboardingPlanProposalSchema = z.strictObject({
   proposed_at_utc: ArnoldUtcTimestampSchema,
   /** Which model or path produced it, for the audit trail. Free text, no identity. */
   proposed_by: z.enum(["chatgpt", "user", "import"]),
+  /**
+   * Hash of the answers a built proposal came from. Server-internal; absent
+   * for a plan the user brought and for drafts stored before it existed.
+   */
+  answers_hash: z.string().max(64).optional(),
 });
 export type OnboardingPlanProposal = z.infer<
   typeof OnboardingPlanProposalSchema
@@ -1426,6 +1468,7 @@ export const OnboardingSessionSchema = OnboardingSessionRecordSchema.omit({
 }).extend({
   plan_draft_reference: OnboardingPlanProposalSchema.omit({
     proposed_at_utc: true,
+    answers_hash: true,
   }).nullable(),
   confirmed_plan_reference: OnboardingPlanConfirmationSchema.omit({
     confirmed_at_utc: true,
@@ -1609,6 +1652,8 @@ export const OPEN_QUESTION_IDS = [
   // Planner v2 (W1-03), appended.
   "training.run_placement",
   "person.health_notice",
+  // Stresstest 3, appended.
+  "training.modules",
 ] as const;
 export const OpenQuestionIdSchema = z.enum(OPEN_QUESTION_IDS);
 export type OpenQuestionId = z.infer<typeof OpenQuestionIdSchema>;
@@ -1666,8 +1711,35 @@ export const PlanInsightsSchema = z.strictObject({
     )
     .length(7),
   morning_weekdays: z.array(IsoWeekdaySchema),
+  /** Estimated strength time above the requested budget, by session. */
+  strength_over_budget: z
+    .array(
+      z.strictObject({
+        session_id: id,
+        minutes: positiveInt,
+        budget: positiveInt,
+      }),
+    )
+    .optional(),
+  /** Planner v2: strength and run days and the minutes of one session. */
+  summary: z
+    .strictObject({
+      strength_days: nonnegativeInt,
+      run_days: nonnegativeInt,
+      minutes_per_session: z.number().int().positive().nullable(),
+      first_weekday: IsoWeekdaySchema.nullable(),
+      first_kind: z.enum(["strength", "run"]).nullable(),
+      first_minutes: z.number().int().positive().nullable(),
+      rest_weekdays: z.array(IsoWeekdaySchema),
+    })
+    .optional(),
   /** Planner v2: the plan in two sentences, from Arnold's own figures. */
   why_de: z.array(z.string().min(1).max(300)).max(2).optional(),
+  /**
+   * Planner v2: what of the asked week the plan does not hold (fewer runs or
+   * sessions, uncovered movements), in everyday words. Absent: nothing.
+   */
+  limits_de: z.array(z.string().min(1).max(300)).max(6).optional(),
 });
 export type PlanInsights = z.infer<typeof PlanInsightsSchema>;
 
@@ -1717,6 +1789,11 @@ export const PlanProposalDetailsSchema = z.strictObject({
           equipment_label: z.string().nullable(),
           /** False for bodyweight-only exercises: no weight field. */
           can_have_load: z.boolean(),
+          /**
+           * Set when the weight is open because the answers give less than
+           * the equipment's lightest (an empty bar): that lightest weight.
+           */
+          lightest_kg: z.number().positive().optional(),
         }),
       ),
     }),
@@ -1729,7 +1806,9 @@ export type PlanProposalDetails = z.infer<typeof PlanProposalDetailsSchema>;
  * or newest draft, Arnold's figures for it, the start-weight estimates and
  * the saved setup answers the card names under "Das habe ich berücksichtigt".
  */
-export const PlanCardInputSchema = z.object({});
+export const PlanCardInputSchema = z.object({
+  plan_version_id: ArnoldIdSchema.optional(),
+});
 export const PlanCardSchema = z.strictObject({
   plan: TrainingPlanVersionSchema.nullable(),
   plan_insights: PlanInsightsSchema.nullable(),
@@ -1766,6 +1845,11 @@ export const OnboardingStateSchema = z.strictObject({
    * this request, so the card knows the chat has started (OBP-008).
    */
   plan_build_started: z.literal(true).optional(),
+  /**
+   * Set while the draft was built from other answers than the current ones:
+   * it cannot be confirmed, only rebuilt.
+   */
+  plan_outdated: z.literal(true).optional(),
   /** Which events the state machine would accept right now. Drives the UI. */
   allowed_events: z.array(z.string()),
   /**
@@ -1855,6 +1939,30 @@ export const OnboardingViewSchema = z.strictObject({
   }),
 });
 export type OnboardingView = z.infer<typeof OnboardingViewSchema>;
+
+/** The model gets a short outcome. The same setup view stays in card metadata. */
+export const OnboardingPlanCardResultSchema = z.strictObject({
+  status: z.enum(["draft_ready", "blocked", "retry", "needs_chat"]),
+  message: z.string(),
+});
+
+export const OnboardingPlanCardViewSchema = OnboardingViewSchema.extend({
+  plan_error: z.string().optional(),
+});
+
+/** Mobility exercises and imported plans still need the conversational flow. */
+export function canBuildOnboardingPlanDirectly(
+  profile: OnboardingProfile,
+  route: RequiredFieldsRoute,
+): boolean {
+  const modules = modulesOf(profile.training);
+  return (
+    route === "v2" &&
+    profile.path === "arnold_plan" &&
+    !modules.mobility &&
+    !modules.morning_routine
+  );
+}
 
 /* ------------------------------------------------------------------- errors */
 
@@ -1946,6 +2054,12 @@ export const OnboardingToolInputs = {
   request_onboarding_plan: z.object({
     ...request,
     ...expected,
+  }),
+  build_onboarding_plan: z.object({
+    ...request,
+    ...expected,
+    /** Only for an explicit request to replace the current draft. */
+    rebuild: z.boolean().optional(),
   }),
   submit_onboarding_plan_proposal: z.object({
     ...request,
@@ -2177,6 +2291,7 @@ export const REQUIRED_FIELD_LABEL: Record<RequiredProfileField, string> = {
   "training.mobility.morning.weekdays": "Tage der Morgenroutine",
   "training.run_placement": "Laufen neben Kraft",
   "person.health_notice": "Gesundheitshinweis",
+  "training.modules": "Kraft oder Laufen",
 };
 
 /** The finding code raised when a required field is still missing. */
@@ -2201,6 +2316,7 @@ export const MISSING_FIELD_CODE: Record<
   "training.mobility.morning.weekdays": "MISSING_MORNING_ROUTINE",
   "training.run_placement": "MISSING_RUN_PLACEMENT",
   "person.health_notice": "MISSING_HEALTH_NOTICE",
+  "training.modules": "MISSING_MODULES",
 };
 
 /** Which step collects which required field, for "fix it where it broke". */
@@ -2222,4 +2338,5 @@ export const FIELD_STEP: Record<RequiredProfileField, OnboardingStep> = {
   "training.mobility.morning.weekdays": "profile",
   "training.run_placement": "profile",
   "person.health_notice": "profile",
+  "training.modules": "profile",
 };

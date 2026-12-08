@@ -7,6 +7,7 @@ import {
   PlanWriteResponseSchema,
   type PlanEdit as ContractPlanEdit,
   type PlanWriteResponse,
+  type TrainingPlanVersion,
 } from "../../shared/plan-contract.js";
 import {
   PLAN_RULE_CODES_HARD,
@@ -22,8 +23,15 @@ import {
 /** One operation of `update_plan_draft`. */
 export type PlanEdit = ContractPlanEdit;
 
-/** The draft a write goes against: version and the revision it expects. */
-export type DraftRef = { plan_version_id: string; row_revision: number };
+/**
+ * The draft a write goes against: version, the revision it expects and the
+ * plan as it stood then (to tell whether a conflict touched the same place).
+ */
+export type DraftRef = {
+  plan_version_id: string;
+  row_revision: number;
+  plan?: TrainingPlanVersion;
+};
 
 /** What the user reads when a change could not be stored. */
 export function editErrorText(e: unknown): string {
@@ -53,6 +61,10 @@ export function editErrorText(e: unknown): string {
       return "Eine Halteübung zählt in Sekunden, nicht in Wiederholungen. So passt das nicht.";
     case "INVALID_SUPERSET":
       return "Diese Übungen lassen sich nicht als Supersatz verbinden.";
+    case "CARDIO_EDIT_INVALID":
+      return e instanceof Error && e.message.includes("liegt schon die Cardio")
+        ? "An diesem Tag liegt schon dein Cardio. Wähle einen anderen Tag."
+        : "So passt die Cardio-Einheit nicht in den Plan.";
     case "REVISION_CONFLICT":
     case "STALE_CONFIRMATION":
       return "Der Plan wurde gerade an anderer Stelle geändert. Du siehst jetzt den aktuellen Stand, bitte versuch es noch einmal.";
@@ -80,10 +92,69 @@ export function editErrorText(e: unknown): string {
 const isConflict = (e: unknown) =>
   e instanceof ArnoldCallError && e.code === "REVISION_CONFLICT";
 
+/** What one edit writes over, as it stands in a plan; null: unknown. */
+function touchedBy(plan: TrainingPlanVersion, edit: PlanEdit): unknown {
+  const items = plan.sessions.flatMap((s) => s.exercises);
+  switch (edit.type) {
+    case "update_plan_exercise_targets":
+    case "update_plan_exercise_execution":
+    case "replace_plan_exercise":
+    case "remove_plan_exercise":
+      return items.find((i) => i.plan_item_id === edit.plan_item_id) ?? null;
+    case "reorder_plan_exercises":
+      return (
+        plan.sessions
+          .find((s) => s.session_id === edit.session_id)
+          ?.exercises.map((i) => i.plan_item_id) ?? null
+      );
+    // A move depends on what lies on every day.
+    case "set_session_weekday":
+      return [
+        ...plan.sessions,
+        ...(plan.run_sessions ?? []),
+        ...(plan.cardio_sessions ?? []),
+      ].map((s) => [s.session_id, s.preferred_weekday ?? null]);
+    case "set_cardio_finisher":
+      return plan.sessions.map((s) => [
+        s.session_id,
+        s.cardio_finisher_min ?? null,
+      ]);
+    case "update_cardio_session":
+      return (
+        plan.cardio_sessions?.find((s) => s.session_id === edit.session_id) ??
+        null
+      );
+    default:
+      return null;
+  }
+}
+
+/**
+ * Whether the edits may be sent again on the newer draft: only when what they
+ * write over is as the user saw it. Estimating fills empty weights only.
+ */
+export function stillApplies(
+  seen: DraftRef,
+  fresh: DraftRef,
+  edits: PlanEdit[],
+): boolean {
+  if (seen.plan_version_id !== fresh.plan_version_id) return false;
+  return edits.every((edit) => {
+    if (edit.type === "estimate_plan_loads") return true;
+    if (!seen.plan || !fresh.plan) return false;
+    const before = touchedBy(seen.plan, edit);
+    return (
+      before !== null &&
+      JSON.stringify(before) === JSON.stringify(touchedBy(fresh.plan, edit))
+    );
+  });
+}
+
 /**
  * The edit queue without React, so it can be tested on its own: calls run
  * one after another; one call is one revision; a revision conflict reads the
- * current draft and retries once; after every call the card reloads.
+ * current draft and retries once, if what the edit writes over is unchanged
+ * (otherwise it says so); after every call the card reloads.
  */
 export function createPlanEditor(io: {
   /** The draft as the card knows it now. */
@@ -137,6 +208,7 @@ export function createPlanEditor(io: {
       written = {
         plan_version_id: plan.version.plan_version_id,
         row_revision: plan.version.row_revision,
+        plan: plan.version,
       };
   };
 
@@ -151,7 +223,7 @@ export function createPlanEditor(io: {
       } catch (e) {
         if (!isConflict(e)) throw e;
         const fresh = await io.readDraft();
-        if (!fresh) throw e;
+        if (!fresh || !stillApplies(draft, fresh, edits)) throw e;
         written = fresh;
         await send(fresh, edits);
       }
@@ -188,6 +260,7 @@ const draftOf = (state: OnboardingState | null): DraftRef | null =>
     ? {
         plan_version_id: state.plan.plan_version_id,
         row_revision: state.plan.row_revision,
+        plan: state.plan,
       }
     : null;
 

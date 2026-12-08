@@ -56,7 +56,7 @@ export function Stepper({
                 className={[
                   "flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-medium transition-colors duration-300",
                   done
-                    ? "bg-success-solid text-white"
+                    ? "border-2 border-success-outline bg-surface text-success"
                     : current
                       ? "border border-strong bg-surface-secondary"
                       : "bg-secondary-soft text-secondary",

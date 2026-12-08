@@ -3,6 +3,7 @@ import { localToday } from "./local-today.js";
 import { Badge } from "@openai/apps-sdk-ui/components/Badge";
 import { Checkbox } from "@openai/apps-sdk-ui/components/Checkbox";
 import { Button } from "@openai/apps-sdk-ui/components/Button";
+import { Peek } from "./dashboard.js";
 import {
   ArrowRotateCcw,
   CheckCircleFilled,
@@ -29,7 +30,6 @@ import {
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import {
   EditError,
-  LoadLegend,
   MissingLoads,
   ProposalExercises,
   type OpenPanel,
@@ -67,6 +67,7 @@ import {
   type PlanDay,
   type Profile,
 } from "../demo/model.js";
+import { NEEDS_REST_DAY_DE } from "../../shared/weekdays.js";
 import {
   AREA_IDS,
   areaComplete,
@@ -74,6 +75,10 @@ import {
   formatRunTime,
   nextArea,
   parseRunTime,
+  notesError,
+  personNumber,
+  restDayMissing,
+  type PersonNumberKey,
   runPacesText,
   withRunPaces,
   runRefDate,
@@ -90,6 +95,13 @@ import {
   FOCUS_REGION_LABEL,
   WEEKDAY_NAMES,
   WEEKDAY_SHORT,
+  doubleRunDaysOf,
+  doubleStrengthDaysOf,
+  editedSinceProposal,
+  estimableLoadsOf,
+  firstUnitNameOf,
+  goalsWithoutExerciseOf,
+  headCountsOf,
 } from "../model/onboarding.js";
 import { WEEKDAYS, type Weekday } from "../../shared/weekdays.js";
 import {
@@ -99,7 +111,7 @@ import {
   FOCUS_AREAS_MAX,
   FOCUS_AREAS_OF,
   FOCUS_REGIONS,
-  KNOWN_LOAD_MAX_KG,
+  KNOWN_LOAD_INPUT_MAX_KG,
   type OnboardingState,
 } from "../../shared/onboarding-contract.js";
 import {
@@ -108,7 +120,8 @@ import {
 } from "../../shared/health-notice.js";
 import {
   morningTextOf,
-  cardioFinisherOf,
+  useCardioFinisher,
+  ConfirmBlockers,
   DayPicker,
   PlanV2Details,
   PlanV2Week,
@@ -116,7 +129,10 @@ import {
   WeekGrid,
 } from "./proposal-week.js";
 import {
+  cardioLine,
+  confirmBlockersOf,
   planExtrasOf,
+  type CardioUnit,
   type FindingRow,
   type PlanExtras,
 } from "../model/plan-v2.js";
@@ -361,7 +377,7 @@ function StrengthPerformance({
             key={id}
             label={label}
             start={{ kg: LIFT_START_KG[id], reps: START_REPS }}
-            kgMax={KNOWN_LOAD_MAX_KG[id]}
+            kgMax={KNOWN_LOAD_INPUT_MAX_KG[id]}
             repsMax={LIFT_REPS_MAX}
             value={p.lifts?.[id]}
             open={open === id}
@@ -816,7 +832,11 @@ function AnswerInput({
             apply={() =>
               update({
                 runDays: DEFAULT_RUN_DAYS,
-                ...runDaysChange(DEFAULT_RUN_DAYS, p.trainingDays, p.strength),
+                ...runDaysChange(
+                  DEFAULT_RUN_DAYS,
+                  p.daysChange ? undefined : p.trainingDays,
+                  p.strength,
+                ),
               })
             }
           />
@@ -833,7 +853,11 @@ function AnswerInput({
               if (runDays.length)
                 update({
                   runDays,
-                  ...runDaysChange(runDays, p.trainingDays, p.strength),
+                  ...runDaysChange(
+                    runDays,
+                    p.daysChange ? undefined : p.trainingDays,
+                    p.strength,
+                  ),
                 });
             }}
             options={WEEKDAYS.map((d, i) => ({
@@ -1062,11 +1086,28 @@ function HealthNotice({
   );
 }
 
+function EditsLostWarning() {
+  return (
+    <Alert
+      color="warning"
+      variant="soft"
+      title="Deine Änderungen gehen verloren"
+      description="Ein neuer Plan ersetzt diesen Vorschlag samt allem, was du daran geändert hast."
+    />
+  );
+}
+
 export function ProfileStep({
   view,
   update,
   onCreate,
-}: Props & { onCreate: () => void }) {
+  losesEdits = false,
+}: Props & {
+  onCreate: () => void;
+  /** A changed draft is waiting: a new plan would replace it. */
+  losesEdits?: boolean;
+}) {
+  const [asked, setAsked] = useState(false);
   const p: CardProfile = view.profile;
   const [openArea, setOpenArea] = useState<AreaId | null>(null);
   // Whether the open area opened by itself, after the one before was done.
@@ -1079,8 +1120,21 @@ export function ProfileStep({
   const missing = view.required
     .filter((r) => r.value === null)
     .map((r) => r.label);
-  const num = (v: string) =>
-    v.trim() === "" ? undefined : Number(v.replace(",", "."));
+  // Typed numbers outside the bounds are not sent; the field says why.
+  const [invalid, setInvalid] = useState<
+    Partial<Record<PersonNumberKey, string>>
+  >({});
+  const typed = (key: PersonNumberKey, text: string) => {
+    const read = personNumber(key, text, p.v2 === true);
+    const error = "error" in read ? read.error : undefined;
+    setInvalid((i) => ({ ...i, [key]: error }));
+    if ("value" in read) update({ [key]: read.value } as Partial<Profile>);
+  };
+  const errors = Object.values(invalid).filter(Boolean);
+  const noRestDay = restDayMissing(p);
+  // Too long wishes stay in the field, unsent, and the button waits.
+  const [notes, setNotes] = useState<string>(p.notes ?? "");
+  const tooLong = notesError(notes);
 
   return (
     <div className="flex flex-col gap-6">
@@ -1152,15 +1206,21 @@ export function ProfileStep({
                       inputMode={mode}
                       defaultValue={p[key] ?? ""}
                       endAdornment={unit}
-                      onBlur={(e) =>
-                        update({
-                          [key]: num(e.target.value),
-                        } as Partial<Profile>)
-                      }
+                      invalid={invalid[key] !== undefined}
+                      onBlur={(e) => typed(key, e.target.value)}
                     />
                   </label>
                 ))}
               </div>
+              {errors.length > 0 && (
+                <div role="alert" className="flex flex-col gap-1">
+                  {errors.map((error) => (
+                    <p key={error} className="m-0 text-sm text-danger">
+                      {error}
+                    </p>
+                  ))}
+                </div>
+              )}
             </Section>
 
             <Section title="Was möchtest du mit Arnold machen?">
@@ -1215,23 +1275,67 @@ export function ProfileStep({
                 aria-label="Wünsche"
                 placeholder="Zum Beispiel „Knie schonen“"
                 defaultValue={p.notes ?? ""}
-                onBlur={(e) => update({ notes: e.target.value || undefined })}
+                invalid={tooLong !== null}
+                onChange={(e) => setNotes(e.target.value)}
+                onBlur={(e) => {
+                  if (notesError(e.target.value) === null)
+                    update({ notes: e.target.value || undefined });
+                }}
               />
+              {tooLong && (
+                <p role="alert" className="m-0 text-sm text-danger">
+                  {tooLong}
+                </p>
+              )}
             </Section>
 
             <div className="flex flex-col gap-2">
+              {asked && <EditsLostWarning />}
               <Button
                 color="primary"
                 size="lg"
                 block
-                disabled={!view.canCreatePlan}
-                onClick={onCreate}
+                disabled={
+                  !view.canCreatePlan ||
+                  errors.length > 0 ||
+                  tooLong !== null ||
+                  noRestDay
+                }
+                onClick={() => {
+                  if (losesEdits && !asked) setAsked(true);
+                  else onCreate();
+                }}
               >
-                Trainingsplan erstellen
+                {asked ? "Trotzdem neu erstellen" : "Trainingsplan erstellen"}
               </Button>
+              {asked && (
+                <Button
+                  color="secondary"
+                  variant="outline"
+                  block
+                  onClick={() => setAsked(false)}
+                >
+                  Abbrechen
+                </Button>
+              )}
               {missing.length > 0 && (
                 <p className="m-0 text-center text-sm text-secondary">
                   Es fehlt noch: {missing.join(", ")}
+                </p>
+              )}
+              {errors.length > 0 && (
+                <p className="m-0 text-center text-sm text-secondary">
+                  Bitte prüfe erst deine Angaben unter „Über dich“.
+                </p>
+              )}
+              {tooLong && (
+                <p className="m-0 text-center text-sm text-secondary">
+                  Bitte kürze erst „Wünsche oder Schonbereiche“.
+                </p>
+              )}
+              {noRestDay && (
+                <p role="status" className="m-0 text-center text-sm">
+                  {NEEDS_REST_DAY_DE}
                 </p>
               )}
             </div>
@@ -1414,19 +1518,14 @@ function VolumeChart({ plan }: { plan: Plan }) {
   const ranges = new Map(
     (plan.weeklySets ?? []).map((r) => [r.muscle, [r.min, r.max] as const]),
   );
-  // In the range: green; below it: red; above it: orange; no range: neutral.
   const stateOf = (muscle: string, n: number) => {
     const [min, max] = ranges.get(muscle) ?? [null, null];
     if (min !== null && n < min) return "low" as const;
     if (max !== null && n > max) return "high" as const;
     return min !== null || max !== null ? ("ok" as const) : ("none" as const);
   };
-  const BAR = {
-    ok: "bg-success-solid",
-    low: "bg-danger-solid",
-    high: "bg-warning-solid",
-    none: "bg-primary-solid",
-  } as const;
+  // One neutral colour: white in dark mode, black in light mode.
+  const BAR = "bg-[var(--color-text-primary)]";
   const STATE_TEXT = {
     ok: "im Bereich",
     low: "unter dem Bereich",
@@ -1434,6 +1533,17 @@ function VolumeChart({ plan }: { plan: Plan }) {
     none: "",
   } as const;
   const [open, setOpen] = useState(false);
+  const judged = rows.filter(([m, n]) => stateOf(m, n) !== "none");
+  const outside = judged.filter(([m, n]) => stateOf(m, n) !== "ok");
+  const summary = judged.length
+    ? `${judged.length - outside.length} von ${judged.length} Muskelgruppen im Zielbereich`
+    : "Direkte Arbeitssätze pro Muskelgruppe";
+  const outsideText = outside
+    .map(
+      ([m, n]) =>
+        `${m}: ${stateOf(m, n) === "low" ? "etwas wenig" : "etwas viel"}`,
+    )
+    .join(" · ");
   // Without strength sessions there are no sets to count.
   if (!rows.length || !plan.days.some((d) => d.kind === "strength"))
     return null;
@@ -1449,25 +1559,7 @@ function VolumeChart({ plan }: { plan: Plan }) {
     <section className="flex flex-col gap-3 rounded-2xl border border-subtle bg-surface p-4">
       <div className="flex flex-col">
         <h3 className="heading-xs m-0">Wöchentliches Volumen</h3>
-        <span className="text-sm text-secondary">
-          Direkte Arbeitssätze pro Muskelgruppe
-        </span>
-        {ranges.size > 0 && (
-          <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-secondary">
-            <span className="flex items-center gap-1.5">
-              <span className="size-2 rounded-full bg-success-solid" />
-              im Bereich
-            </span>
-            <span className="flex items-center gap-1.5">
-              <span className="size-2 rounded-full bg-danger-solid" />
-              darunter
-            </span>
-            <span className="flex items-center gap-1.5">
-              <span className="size-2 rounded-full bg-warning-solid" />
-              darüber
-            </span>
-          </span>
-        )}
+        <span className="text-sm text-secondary">{summary}</span>
       </div>
       <div
         className="overflow-hidden transition-[max-height] duration-500 ease-out"
@@ -1493,12 +1585,26 @@ function VolumeChart({ plan }: { plan: Plan }) {
             >
               <span className="truncate text-sm">{muscle}</span>
               <span
-                className="h-2 overflow-hidden rounded-full bg-secondary-soft"
+                className="relative h-2 rounded-full bg-secondary-soft"
                 role="img"
                 aria-label={`${muscle}: ${n} Sätze pro Woche${stateOf(muscle, n) !== "none" ? `, ${STATE_TEXT[stateOf(muscle, n)]}` : ""}`}
               >
+                {(() => {
+                  const [min, max] = ranges.get(muscle) ?? [null, null];
+                  if (min === null || max === null) return null;
+                  return (
+                    <span
+                      aria-hidden="true"
+                      className="absolute -top-[3px] h-3.5 rounded border-2 border-success-outline"
+                      style={{
+                        left: `${Math.min(100, (min / scale) * 100)}%`,
+                        width: `${Math.max(2, ((Math.min(max, scale) - min) / scale) * 100)}%`,
+                      }}
+                    />
+                  );
+                })()}
                 <span
-                  className={`block h-full rounded-full transition-all duration-700 ${BAR[stateOf(muscle, n)]}`}
+                  className={`block h-full rounded-full transition-all duration-700 ${BAR}`}
                   style={{ width: `${Math.min(100, (n / scale) * 100)}%` }}
                 />
               </span>
@@ -1509,6 +1615,18 @@ function VolumeChart({ plan }: { plan: Plan }) {
           ))}
         </ul>
       </div>
+      {judged.length > 0 && (
+        <p className="m-0 flex items-center gap-2 text-xs text-secondary">
+          <span
+            aria-hidden="true"
+            className="inline-block h-3.5 w-6 rounded border-2 border-success-outline"
+          />
+          Rahmen = Zielbereich pro Woche
+        </p>
+      )}
+      {outsideText && (
+        <p className="m-0 text-xs text-secondary">{outsideText}</p>
+      )}
       {collapsible && (
         <Button
           color="secondary"
@@ -1619,12 +1737,15 @@ function PlanExplanationRow({
   profile,
   onAsk,
   findings = [],
+  inCard = false,
 }: {
   plan: Plan;
   profile?: Profile;
   onAsk?: (sentence: string) => void;
   /** The check's remarks, already merged; shown inside the report. */
   findings?: FindingRow[];
+  /** Quiet full-width row inside the header card instead of a pill. */
+  inCard?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLElement>(null);
@@ -1647,21 +1768,38 @@ function PlanExplanationRow({
     ...(x?.volume ?? []).map((v) => Math.max(v.max, sets.get(v.muscle) ?? 0)),
   );
   return (
-    <section ref={root} className="flex flex-col gap-3">
-      <Button
-        color="secondary"
-        variant="outline"
-        size="sm"
-        pill
-        className="self-start"
-        aria-expanded={open}
-        onClick={() => setOpen((o) => !o)}
-      >
-        Erklärung zum Plan
-        <ChevronDown
-          className={`size-4 transition-transform duration-300 ${open ? "rotate-180" : ""}`}
-        />
-      </Button>
+    <section
+      ref={root}
+      className={`flex flex-col ${inCard ? "gap-0" : "gap-3"}`}
+    >
+      {inCard ? (
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen((o) => !o)}
+          className="flex w-full cursor-pointer items-center justify-between border-0 bg-transparent p-0 text-left text-md"
+        >
+          Erklärung zum Plan
+          <ChevronDown
+            className={`size-4 text-secondary transition-transform duration-300 ${open ? "rotate-180" : ""}`}
+          />
+        </button>
+      ) : (
+        <Button
+          color="secondary"
+          variant="outline"
+          size="sm"
+          pill
+          className="self-start"
+          aria-expanded={open}
+          onClick={() => setOpen((o) => !o)}
+        >
+          Erklärung zum Plan
+          <ChevronDown
+            className={`size-4 transition-transform duration-300 ${open ? "rotate-180" : ""}`}
+          />
+        </Button>
+      )}
       <AnimateLayout
         hideOverflow
         initial={{ opacity: 0 }}
@@ -1671,7 +1809,11 @@ function PlanExplanationRow({
         {open && (
           <div
             key="body"
-            className="flex flex-col gap-3 rounded-2xl border border-subtle bg-surface p-4"
+            className={
+              inCard
+                ? "flex flex-col gap-3 pt-1"
+                : "flex flex-col gap-3 rounded-2xl border border-subtle bg-surface p-4"
+            }
           >
             {why && (
               <p className="m-0 text-sm" data-testid="plan-why">
@@ -1725,8 +1867,8 @@ function PlanExplanationRow({
                     <p className="m-0 text-sm text-secondary">
                       Ein Satz ist ein Block Wiederholungen, zum Beispiel 8 Mal
                       Bankdrücken. Der grüne Streifen zeigt, wie viele Sätze pro
-                      Woche für dein Ziel passen. Dein Plan zielt genau darauf.
-                      Liegt ein Muskel trotzdem darunter, steht dort der Grund.
+                      Woche für dein Ziel passen. Bei jedem Muskel steht, ob
+                      dein Plan darin, darunter oder darüber liegt.
                     </p>
                     <ul className="m-0 mt-1 flex list-none flex-col gap-3.5 p-0">
                       {x.volume.map((v) => {
@@ -1865,17 +2007,31 @@ function PlanExplanationRow({
   );
 }
 
-/** The goals Arnold suggests; the kept ones are created on finishing. */
+/**
+ * The goals Arnold suggests, in the dashboard's goals card (same `Peek`); the
+ * kept ones are created on finishing.
+ */
 function GoalsProposal({
   goals,
   chosen,
   onToggle,
+  onAsk,
+  missing = [],
 }: {
   goals: CardGoal[];
   chosen: (key: string) => boolean;
   onToggle: (key: string) => void;
+  onAsk?: (sentence: string) => void;
+  /** Lifts with a stated figure whose exercise is not in the plan. */
+  missing?: string[];
 }) {
-  if (!goals.length) return null;
+  const note = missing.length > 0 && (
+    <p className="m-0 text-sm text-secondary" data-testid="goals-missing">
+      Ohne Ziel, weil die Übung nicht im Plan steht: {missing.join(", ")}. Deine
+      Angabe bleibt gespeichert. Tauschst du die Übung ein, ist das Ziel da.
+    </p>
+  );
+  if (!goals.length) return note || null;
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-col gap-0.5">
@@ -1885,24 +2041,40 @@ function GoalsProposal({
           wenn du den Plan bestätigst. Abwählen mit einem Tipp.
         </p>
       </div>
-      <div className="flex flex-col rounded-2xl border border-subtle bg-surface px-4">
-        {goals.map((g) => (
+      <Peek
+        title=""
+        showAll
+        summary=""
+        empty="Noch keine Ziele."
+        rows={goals.map((g) => (
           <div
             key={g.key}
-            className="flex items-center justify-between gap-3 border-b border-subtle py-3 last:border-b-0"
+            className="grid grid-cols-[minmax(0,1fr)_4.75rem_1rem_4.75rem] items-center gap-x-1 text-sm tabular-nums"
           >
             <Checkbox
               checked={chosen(g.key)}
               onCheckedChange={() => onToggle(g.key)}
               label={g.label}
             />
-            <span className="shrink-0 text-sm tabular-nums">
-              <span className="text-secondary">{g.from} → </span>
-              <span className="font-medium">{g.to}</span>
-            </span>
+            <span className="text-right text-secondary">{g.from}</span>
+            <span className="text-center text-secondary">→</span>
+            <span className="font-medium">{g.to}</span>
           </div>
         ))}
-      </div>
+        footer={
+          onAsk && (
+            <Button
+              color="secondary"
+              variant="soft"
+              block
+              onClick={() => onAsk("Ich möchte ein weiteres Ziel hinzufügen.")}
+            >
+              Ziel hinzufügen
+            </Button>
+          )
+        }
+      />
+      {note}
     </div>
   );
 }
@@ -1939,97 +2111,102 @@ export function weekTimelineOf(plan: Plan): PlanDay[][] | null {
 }
 
 const DOT = {
-  strength: "bg-info-solid",
-  run: "bg-discovery-solid",
-  mobility: "bg-success-solid",
-  morning: "bg-secondary-soft border border-strong",
+  strength: "border-2 border-info-outline bg-surface",
+  run: "border-2 border-[var(--pink-300)] bg-surface",
+  mobility: "border-2 border-success-outline bg-surface",
+  morning: "border-2 border-[var(--color-text-primary)] bg-surface",
 } as const;
 
 /** The card's outline in the color of its kind, as in the week strip. */
 const CARD_BORDER: Partial<Record<PlanDay["kind"], string>> = {
   strength: "border-info-outline",
-  run: "border-discovery-outline",
+  run: "border-[var(--pink-300)]",
   mobility: "border-success-outline",
+  morning: "border-[var(--color-text-primary)]",
 };
-
-const KIND_LEGEND: [keyof typeof DOT, string][] = [
-  ["strength", "Kraft"],
-  ["run", "Laufen"],
-  ["mobility", "Mobility"],
-];
 
 /** Weekdays on the left, the sessions in week order on a rail (Kevin, 06.12.). */
 function WeekTimeline({
   rows,
-  morningDays,
-  morningFocus,
+  routines,
   card,
+  cardio = [],
 }: {
   rows: PlanDay[][];
-  morningDays: number[];
-  morningFocus: string;
-  card: (d: PlanDay, morning: string | null) => React.ReactNode;
+  /** Own cardio units; their day is no rest day. */
+  cardio?: CardioUnit[];
+  /** Routines that belong to the week, not to a day: label ("Täglich") and card. */
+  routines: { label: string; day: PlanDay }[];
+  card: (d: PlanDay) => React.ReactNode;
 }) {
-  const kinds = new Set(rows.flat().map((d) => d.kind));
+  const rail = (dot: string, top = "top-4", size = "size-3") => (
+    <span className="relative w-4 shrink-0">
+      <span className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-secondary-soft" />
+      <span
+        className={`absolute left-1/2 ${top} ${size} -translate-x-1/2 rounded-full ${dot}`}
+        aria-hidden="true"
+      />
+    </span>
+  );
   return (
-    <div className="flex flex-col gap-2">
-      <ol aria-label="Wochenplan" className="m-0 flex list-none flex-col p-0">
-        {rows.map((entries, i) => {
-          const day = i + 1;
-          const morning = morningDays.includes(day)
-            ? `+ Morgenroutine${morningFocus ? `, ${morningFocus}` : ""}`
-            : null;
-          return (
-            <li key={day} className="flex gap-2">
-              <span
-                className={`w-7 shrink-0 pt-4 text-right text-sm ${entries.length ? "font-medium" : "text-secondary"}`}
-              >
-                {WEEKDAY_SHORT[i]}
-              </span>
-              <div className="flex min-w-0 flex-1 flex-col">
-                {entries.length === 0 ? (
-                  <div className="flex gap-3">
-                    <span className="relative w-4 shrink-0">
-                      <span className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-secondary-soft" />
-                      <span className="absolute left-1/2 top-[1.15rem] size-2 -translate-x-1/2 rounded-full border border-strong bg-surface" />
-                    </span>
-                    <span className="py-3 text-sm text-secondary">
-                      Ruhetag{morning ? ` ${morning}` : ""}
-                    </span>
-                  </div>
-                ) : (
-                  entries.map((d, n) => (
-                    <div key={d.id} className="flex gap-3">
-                      <span className="relative w-4 shrink-0">
-                        <span className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-secondary-soft" />
-                        <span
-                          className={`absolute left-1/2 top-4 size-3 -translate-x-1/2 rounded-full ${DOT[d.kind]}`}
-                          aria-hidden="true"
-                        />
+    <ol aria-label="Wochenplan" className="m-0 flex list-none flex-col p-0">
+      {rows.map((entries, i) => {
+        const day = i + 1;
+        const units = cardio.filter((c) => c.weekday === day);
+        const busy = entries.length + units.length > 0;
+        return (
+          <li key={day} className="flex gap-2">
+            <span
+              className={`w-12 shrink-0 pt-4 text-right text-sm ${busy ? "font-medium" : "text-secondary"}`}
+            >
+              {WEEKDAY_SHORT[i]}
+            </span>
+            <div className="flex min-w-0 flex-1 flex-col">
+              {!busy && (
+                <div className="flex gap-3">
+                  {rail(
+                    "border border-strong bg-surface",
+                    "top-[1.15rem]",
+                    "size-2",
+                  )}
+                  <span className="py-3 text-sm text-secondary">Ruhetag</span>
+                </div>
+              )}
+              {entries.map((d) => (
+                <div key={d.id} className="flex gap-3">
+                  {rail(DOT[d.kind])}
+                  <div className="min-w-0 flex-1 pb-2.5">{card(d)}</div>
+                </div>
+              ))}
+              {units.map((c) => (
+                <div key={c.sessionId} className="flex gap-3">
+                  {rail("border-2 border-strong bg-surface")}
+                  <div className="min-w-0 flex-1 pb-2.5">
+                    <div className="flex flex-col rounded-2xl border border-strong bg-surface p-4">
+                      <span className="heading-xs m-0">{c.name}</span>
+                      <span className="text-sm text-secondary">
+                        {cardioLine(c)}
                       </span>
-                      <div className="min-w-0 flex-1 pb-2.5">
-                        {card(d, n === 0 ? morning : null)}
-                      </div>
                     </div>
-                  ))
-                )}
-              </div>
-            </li>
-          );
-        })}
-      </ol>
-      <ul
-        aria-label="Legende"
-        className="m-0 flex list-none gap-4 p-0 pl-9 text-xs text-secondary"
-      >
-        {KIND_LEGEND.filter(([k]) => kinds.has(k)).map(([k, label]) => (
-          <li key={k} className="flex items-center gap-1.5">
-            <span className={`size-2.5 rounded-full ${DOT[k]}`} />
-            {label}
+                  </div>
+                </div>
+              ))}
+            </div>
           </li>
-        ))}
-      </ul>
-    </div>
+        );
+      })}
+      {routines.map(({ label, day }) => (
+        <li key={day.id} className="flex gap-2">
+          <span className="w-12 shrink-0 pt-4 text-right text-sm font-medium">
+            {label}
+          </span>
+          <div className="flex min-w-0 flex-1 gap-3">
+            {rail(DOT.morning)}
+            <div className="min-w-0 flex-1 pb-2.5">{card(day)}</div>
+          </div>
+        </li>
+      ))}
+    </ol>
   );
 }
 
@@ -2079,12 +2256,10 @@ export function PlanOverview({
   const missing = editing ? missingLoadsOf(editing.sessions) : 0;
   const goalOf = (exerciseId?: string) =>
     exerciseId ? goals?.get(exerciseId) : undefined;
-  const exercises = plan.days.reduce((n, d) => n + d.exercises.length, 0);
-  // Split and exercise count describe strength sessions.
-  const strength = plan.days.some((d) => d.kind === "strength");
   const dayCard = (d: PlanDay, n: number | null, morning: string | null) => {
     const open = openId === d.id;
     const editable = editing?.sessions.get(d.id);
+    const duration = extras?.strengthOverBudget?.get(d.id);
     return (
       <div
         className={`overflow-hidden rounded-2xl border bg-surface ${CARD_BORDER[d.kind] ?? "border-subtle"}`}
@@ -2114,6 +2289,11 @@ export function PlanOverview({
             className={`size-4 shrink-0 text-secondary transition-transform duration-300 ${open ? "rotate-180" : ""}`}
           />
         </button>
+        {duration && (
+          <p className="m-0 px-4 pb-3 text-sm text-secondary">
+            Geschätzt {duration.minutes} statt {duration.budget} Min. für Kraft.
+          </p>
+        )}
         <AnimateLayout
           hideOverflow
           initial={{ opacity: 0 }}
@@ -2215,21 +2395,99 @@ export function PlanOverview({
     );
   };
   const timeline = weekTimelineOf(plan);
+  // Head tiles: goal, days of strength and runs, minutes of one session.
+  // Mobility and morning routine never count.
+  const sum = plan.summary;
+  const goalText = profile?.goals?.length
+    ? profile.goals.map((g) => GOAL_LABEL[g]).join(", ")
+    : null;
+  // Units, so two sessions on one day stay two.
+  const counts = headCountsOf(plan);
+  const both = !!counts && counts.runs > 0 && counts.strength > 0;
+  const tiles = [
+    goalText && { label: "Dein Ziel", value: goalText, wide: true },
+    counts && {
+      label: both
+        ? "Kraft + Läufe"
+        : counts.unitsDiffer
+          ? "Einheiten"
+          : "Trainingstage",
+      value: both
+        ? `${counts.strength} + ${counts.runs} pro Woche`
+        : `${counts.strength + counts.runs} pro Woche`,
+    },
+    sum?.minutesPerSession != null && {
+      label: "Pro Einheit",
+      value: `ca. ${sum.minutesPerSession} Min.`,
+    },
+  ].filter(Boolean) as { label: string; value: string; wide?: boolean }[];
+
+  // What happens next: first unit, rest days, estimated start weights.
+  const DAY = [
+    "Montag",
+    "Dienstag",
+    "Mittwoch",
+    "Donnerstag",
+    "Freitag",
+    "Samstag",
+    "Sonntag",
+  ];
+  const facts: [string, string][] = [];
+  if (sum?.firstWeekday && sum.firstKind) {
+    facts.push([
+      "Erste Einheit",
+      [
+        DAY[sum.firstWeekday - 1],
+        firstUnitNameOf(plan),
+        sum.firstMinutes ? `ca. ${sum.firstMinutes} Min.` : null,
+      ]
+        .filter(Boolean)
+        .join(" · "),
+    ]);
+  }
+  if (sum && sum.restWeekdays.length > 0 && sum.restWeekdays.length < 7)
+    facts.push([
+      "Ruhetage",
+      sum.restWeekdays.map((d) => DAY[d - 1]).join(", "),
+    ]);
+  if (
+    plan.days.some(
+      (d) => d.kind === "strength" && d.exercises.some((e) => e.estimated),
+    )
+  )
+    facts.push(["Startgewichte", "geschätzt, du passt sie an"]);
 
   return (
     <div className="flex flex-col gap-5">
-      <div
-        className={`grid gap-2 ${strength ? "grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1fr)]" : "grid-cols-1"}`}
-      >
-        {strength && (
-          <Tile label="Aufbau" value={plan.split.replace(" / ", " /\u200b ")} />
-        )}
-        <Tile
-          label="Einheiten pro Woche"
-          value={String(plan.days.filter((d) => d.kind !== "morning").length)}
-        />
-        {strength && <Tile label="Übungen gesamt" value={String(exercises)} />}
-      </div>
+      {tiles.length > 0 && (
+        <div className="flex flex-col gap-2">
+          <div
+            className="grid gap-2"
+            style={{
+              gridTemplateColumns: tiles
+                .map((t) => (t.wide ? "minmax(0,1.5fr)" : "minmax(0,1fr)"))
+                .join(" "),
+            }}
+          >
+            {tiles.map((t) => (
+              <Tile key={t.label} label={t.label} value={t.value} />
+            ))}
+          </div>
+          {facts.length > 0 && (
+            <dl className="m-0 flex flex-col text-sm">
+              {facts.map(([k, v]) => (
+                <div
+                  key={k}
+                  className="flex justify-between gap-3 border-t border-subtle py-2"
+                >
+                  <dt className="text-secondary">{k}</dt>
+                  <dd className="m-0 text-right font-medium">{v}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
+        </div>
+      )}
 
       <VolumeChart plan={plan} />
       {week ??
@@ -2252,18 +2510,47 @@ export function PlanOverview({
       {editing && (
         <>
           <EditError editor={editing.editor} />
-          <MissingLoads count={missing} editor={editing.editor} />
+          <MissingLoads
+            count={missing}
+            estimable={estimableLoadsOf(editing.sessions)}
+            editor={editing.editor}
+          />
         </>
       )}
+
+      {doubleStrengthDaysOf(plan).map((day) => (
+        <Alert
+          key={day}
+          color="warning"
+          variant="soft"
+          title={`${DAY[day - 1]}: zwei Krafteinheiten`}
+          description="Beide liegen am selben Tag. Besser bekommt jede ihren eigenen Tag."
+        />
+      ))}
+      {doubleRunDaysOf(plan).map((day) => (
+        <Alert
+          key={`run-${day}`}
+          color="warning"
+          variant="soft"
+          title={`${DAY[day - 1]}: zwei Läufe`}
+          description="Beide liegen am selben Tag. Wenn das nicht gewollt ist, verschiebe einen davon."
+        />
+      ))}
 
       {timeline ? (
         <WeekTimeline
           rows={timeline}
-          morningDays={plan.morningDays ?? []}
-          morningFocus={
-            plan.days.find((d) => d.kind === "morning")?.focus ?? ""
-          }
-          card={(d, morning) => dayCard(d, null, morning)}
+          cardio={extras?.cardio}
+          routines={plan.days
+            .filter((d) => d.kind === "morning")
+            .map((d) => ({
+              label:
+                !plan.morningDays || plan.morningDays.length === 7
+                  ? "Täglich"
+                  : plan.morningDays.map((n) => WEEKDAY_SHORT[n - 1]).join(" "),
+              day: d,
+            }))}
+          card={(d) => dayCard(d, null, null)}
         />
       ) : (
         <div className="flex flex-col gap-2.5">
@@ -2284,18 +2571,19 @@ export function PlanOverview({
           })}
         </div>
       )}
-      {timeline && plan.days.some((d) => d.kind === "morning") && (
-        <div className="flex flex-col gap-2.5">
-          <h3 className="heading-xs m-0">{KIND_LABEL.morning}</h3>
-          {plan.days
-            .filter((d) => d.kind === "morning")
-            .map((d) => (
-              <Fragment key={d.id}>{dayCard(d, 1, null)}</Fragment>
-            ))}
-        </div>
-      )}
-      {editing && editing.sessions.size > 0 && <LoadLegend />}
     </div>
+  );
+}
+
+/** The draft was built from other answers: said above and beside the button. */
+function OutdatedNotice() {
+  return (
+    <Alert
+      color="warning"
+      variant="soft"
+      title="Deine Angaben haben sich geändert"
+      description="Dieser Vorschlag passt nicht mehr dazu. Erstelle den Plan neu, dann kannst du ihn ändern und bestätigen."
+    />
   );
 }
 
@@ -2325,6 +2613,17 @@ export function PlanStep({
 }) {
   const plan = view.plan!;
   const editor = usePlanEdit({ state, reload });
+  // Built from other answers than the current ones: only a rebuild counts.
+  const outdated = state.plan_outdated === true;
+  // Changes since the proposal (own edits, chat) are lost by a rebuild.
+  const edited = editedSinceProposal(state);
+  const [askRebuild, setAskRebuild] = useState(false);
+  const rebuild = () => {
+    if (edited && !askRebuild) setAskRebuild(true);
+    else onRebuild();
+  };
+  // An outdated draft is only read: edits to it would be thrown away.
+  const finisher = useCardioFinisher(state, editor);
   const sessions = useMemo(() => proposalSessionsOf(state), [state]);
   const planExtras = planExtrasOf(
     state.plan,
@@ -2332,6 +2631,7 @@ export function PlanStep({
     state.plan_validation,
   );
   const strength = view.profile.strength;
+  const blockers = confirmBlockersOf(state.plan_validation);
   const optOut = view.profile.goalOptOut ?? [];
   const chosen = (key: string) => !optOut.includes(key);
   const goalLines = new Map(
@@ -2341,46 +2641,44 @@ export function PlanStep({
   );
   return (
     <div className="flex flex-col gap-5">
-      <div className="flex flex-col gap-3">
+      <div className="flex flex-col gap-3 rounded-2xl border border-subtle bg-surface p-4">
         <div className="flex flex-col gap-1">
           <h2 className="heading-lg m-0">Dein Planvorschlag</h2>
+          <p className="m-0 text-sm text-secondary">
+            Passe Übungen, Trainingstage und Reihenfolge an oder lass den Plan
+            neu erstellen. Gespeichert wird erst, wenn du bestätigst.
+          </p>
+        </div>
+        <div className="border-t border-subtle pt-3 empty:hidden">
           <PlanExplanationRow
             plan={plan}
             profile={view.profile}
             onAsk={onAsk}
             findings={planExtras?.findings}
+            inCard
           />
-          <p className="m-0 text-secondary">
-            Prüfe ihn in Ruhe. Gespeichert wird erst, wenn du bestätigst.
-          </p>
-        </div>
-        <div className="flex items-start gap-3 rounded-xl bg-secondary-soft px-3 py-2.5">
-          <Mic className="mt-0.5 size-4 shrink-0" />
-          <p className="m-0 text-sm">
-            <span className="font-medium">Etwas ändern?</span>{" "}
-            <span className="text-secondary">
-              Sag es einfach per Sprache in ChatGPT, zum Beispiel{" "}
-              {strength
-                ? "„Tausche Kniebeuge gegen Beinpresse“"
-                : "„Leg die Einheit auf Dienstag“"}
-              . Arnold übernimmt es. Tippen geht auch.
-            </span>
-          </p>
         </div>
       </div>
 
-      {/* Without strength the proposal starts empty; ChatGPT fills it. */}
-      <GoalsProposal
-        goals={view.goals}
-        chosen={chosen}
-        onToggle={(key) =>
-          update({
-            goalOptOut: chosen(key)
-              ? [...optOut, key]
-              : optOut.filter((k) => k !== key),
-          })
-        }
-      />
+      {outdated && <OutdatedNotice />}
+
+      {plan.limits && (
+        <Alert
+          color="warning"
+          variant="soft"
+          title="Das ist anders als gewünscht"
+          description={
+            <ul
+              className="m-0 flex list-disc flex-col gap-1 pl-4"
+              data-testid="plan-limits"
+            >
+              {plan.limits.map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+          }
+        />
+      )}
 
       {plan.days.length ? (
         <PlanOverview
@@ -2388,7 +2686,7 @@ export function PlanStep({
           profile={view.profile}
           onAsk={onAsk}
           goals={goalLines}
-          editing={{ sessions, editor }}
+          editing={outdated ? undefined : { sessions, editor }}
           extras={planExtrasOf(
             state.plan,
             state.plan_insights,
@@ -2400,10 +2698,16 @@ export function PlanStep({
             ) : undefined
           }
           explanationAbove
-          finisher={cardioFinisherOf(state, editor)}
-          dayPicker={(d) => (
-            <DayPicker state={state} sessionId={d.id} editor={editor} />
-          )}
+          finisher={
+            finisher && { ...finisher, disabled: outdated || finisher.disabled }
+          }
+          dayPicker={
+            outdated
+              ? undefined
+              : (d) => (
+                  <DayPicker state={state} sessionId={d.id} editor={editor} />
+                )
+          }
         />
       ) : (
         <Alert
@@ -2414,25 +2718,82 @@ export function PlanStep({
         />
       )}
 
+      {/* Without strength the proposal starts empty; ChatGPT fills it. */}
+      <GoalsProposal
+        onAsk={onAsk}
+        goals={view.goals}
+        missing={goalsWithoutExerciseOf(state, plan, localToday())}
+        chosen={chosen}
+        onToggle={(key) =>
+          update({
+            goalOptOut: chosen(key)
+              ? [...optOut, key]
+              : optOut.filter((k) => k !== key),
+          })
+        }
+      />
+
       <div className="flex flex-col gap-2">
-        <Button
-          color="primary"
-          size="lg"
-          block
-          // An edit in flight changes the revision the confirmation needs.
-          disabled={!plan.days.length || editor.pending}
-          loading={busy === "confirm"}
-          onClick={onConfirm}
+        <ConfirmBlockers lines={outdated ? [] : blockers} />
+        {outdated && <OutdatedNotice />}
+        {askRebuild && <EditsLostWarning />}
+        {outdated ? (
+          <Button
+            color="primary"
+            size="lg"
+            block
+            loading={busy === "plan"}
+            onClick={rebuild}
+          >
+            <ArrowRotateCcw className="size-4" />{" "}
+            {askRebuild ? "Trotzdem neu erstellen" : "Plan neu erstellen"}
+          </Button>
+        ) : (
+          <Button
+            color="primary"
+            size="lg"
+            block
+            // An edit in flight changes the revision the confirmation needs.
+            disabled={
+              !plan.days.length || editor.pending || blockers.length > 0
+            }
+            loading={busy === "confirm"}
+            onClick={onConfirm}
+          >
+            Plan bestätigen
+          </Button>
+        )}
+        <div
+          className={
+            outdated && !askRebuild ? "flex flex-col" : "grid grid-cols-2 gap-2"
+          }
         >
-          Plan bestätigen
-        </Button>
-        <div className="grid grid-cols-2 gap-2">
-          <Button color="secondary" variant="soft" block onClick={onRebuild}>
-            <ArrowRotateCcw className="size-4" /> Neu erstellen
-          </Button>
-          <Button color="secondary" variant="outline" block onClick={onBack}>
-            Angaben ändern
-          </Button>
+          {!outdated && (
+            <Button
+              color="secondary"
+              variant="soft"
+              block
+              loading={busy === "plan"}
+              onClick={rebuild}
+            >
+              <ArrowRotateCcw className="size-4" />{" "}
+              {askRebuild ? "Trotzdem neu" : "Neu erstellen"}
+            </Button>
+          )}
+          {askRebuild ? (
+            <Button
+              color="secondary"
+              variant="outline"
+              block
+              onClick={() => setAskRebuild(false)}
+            >
+              Abbrechen
+            </Button>
+          ) : (
+            <Button color="secondary" variant="outline" block onClick={onBack}>
+              Angaben ändern
+            </Button>
+          )}
         </div>
         {/* With editable rows the legend above says it. */}
         {strength && sessions.size === 0 && (

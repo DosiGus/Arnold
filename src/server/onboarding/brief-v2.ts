@@ -24,6 +24,7 @@
 import { FOCUS_AREA_LABEL } from "../../shared/onboarding-contract.js";
 import { planWhyOf } from "../../analytics/planner/why.js";
 import {
+  ABOVE_LEVEL_WHY,
   candidatesFor,
   rankedCandidates,
 } from "../../analytics/planner/candidates.js";
@@ -35,12 +36,16 @@ import type {
   WeekTemplate,
 } from "../../analytics/planner/types.js";
 import type { ArnoldDataset } from "../../shared/arnold-schema-v1.js";
+import { GOAL_LIFTS, PULL_UP_ID } from "../../analytics/goal-suggestions.js";
 import {
   BODY_AREA_LABEL,
+  normalizeKnownLoads,
   type OnboardingBrief,
   type OnboardingProfile,
 } from "../../shared/onboarding-contract.js";
 import { buildBrief } from "../../shared/onboarding-profile.js";
+import { RUN_CARD_TEXT } from "../../shared/run-card-text.js";
+import type { RunType } from "../../shared/run-contract.js";
 import { checkTimezone } from "../plan/plan-under-check.js";
 import {
   catalogForPlanner,
@@ -100,13 +105,36 @@ export function varied(
   candidates: Candidate[],
   seed: number,
   leads: Set<string>,
+  anchors: ReadonlySet<string> = new Set(),
 ): void {
-  const top = Math.min(VARIETY_TOP, candidates.length);
+  // An exercise the user stated a weight or a maximum for leads its place:
+  // goals and start weights hang on it, so variety must not turn it away.
+  const anchor = candidates.findIndex(
+    (c) => anchors.has(c.exercise_id) && !leads.has(c.exercise_id),
+  );
+  if (anchor >= 0) {
+    const [first] = candidates.splice(anchor, 1);
+    candidates.unshift(first!);
+    leads.add(first!.exercise_id);
+    return;
+  }
+  // Stresstest 22: variety never leads with an exercise for the advanced
+  // when an easier one is there (a second pike push-up before a handstand
+  // push-up).
+  const easier = candidates
+    .slice(0, VARIETY_TOP)
+    .map((c, i) => (c.why.includes(ABOVE_LEVEL_WHY) ? -1 : i))
+    .filter((i) => i >= 0);
+  const pool =
+    easier.length > 0
+      ? easier
+      : candidates.slice(0, VARIETY_TOP).map((_, i) => i);
+  const top = pool.length;
   if (top === 0) return;
   const start = Math.abs(Math.trunc(seed)) % top;
-  let pick = start;
+  let pick = pool[start]!;
   for (let k = 0; k < top; k += 1) {
-    const i = (start + k) % top;
+    const i = pool[(start + k) % top]!;
     if (!leads.has(candidates[i]!.exercise_id)) {
       pick = i;
       break;
@@ -146,6 +174,7 @@ function briefWeek(
   catalog: readonly PlannerExercise[],
   hash: string,
   seed: number,
+  anchors: ReadonlySet<string>,
 ): BriefWeek {
   const weekSlots = new Map<
     string,
@@ -188,7 +217,7 @@ function briefWeek(
           // others their first five.
           .slice(0, sets === 0 ? OPTIONAL_CANDIDATES : PLACE_CANDIDATES)
           .map((c) => ({ ...c, why: c.why.filter((w) => w !== own) }));
-        varied(candidates, seed + place * 7919, leads);
+        varied(candidates, seed + place * 7919, leads, anchors);
         place += 1;
         slots.push({
           slot_id: slot.slot_id,
@@ -293,6 +322,28 @@ const NO_STRENGTH_TASK =
 const CONFLICT_TASK =
   "Die Angaben widersprechen sich, so lässt sich keine Woche planen (week_plan.conflicts). Den Nutzer fragen, welche der Möglichkeiten (options_de) gelten soll, die Antwort mit update_onboarding_profile speichern und den Brief neu holen. Noch keinen Vorschlag übergeben.";
 
+/** The goal lifts the user gave a current figure for. */
+export const namedLifts = (profile: OnboardingProfile) =>
+  new Set<string>([
+    ...Object.keys(normalizeKnownLoads(profile.training.known_loads)).filter(
+      (id) => (GOAL_LIFTS as readonly string[]).includes(id),
+    ),
+    ...(profile.training.known_pull_up ? [PULL_UP_ID] : []),
+  ]);
+
+/** Offered exercises the user gave a current figure for: his goals hang on them. */
+function goalLiftNames(profile: OnboardingProfile, week: BriefWeek): string[] {
+  const named = namedLifts(profile);
+  const offered = week.sessions.flatMap((s) =>
+    s.slots.flatMap((slot) => slot.candidates),
+  );
+  return [
+    ...new Set(
+      offered.filter((c) => named.has(c.exercise_id)).map((c) => c.name_de),
+    ),
+  ];
+}
+
 /**
  * The prose of the brief in route v2. It names fields, never the planner's
  * numbers (A1 1.1 Nr. 3); what the user said stays data.
@@ -311,6 +362,7 @@ function constraintsOf(
   if (strength)
     lines.push(
       "Einheiten und Wochentage in week_plan.sessions sind fest. Sätze und Wiederholungen je Platz sind Arnolds Vorschlag: Innerhalb von sets_range und nahe an reps darfst du sie im pick anpassen (target_sets, rep_min, rep_max), wenn das zum Ziel und Stand des Nutzers besser passt. Plätze mit sets null sind freiwillige Zusatzübungen: mit target_sets aus sets_range hinzunehmen, wenn die Zeit reicht.",
+      "Übungen, für die der Nutzer ein Gewicht oder Wiederholungen genannt hat, stehen vorn in ihrem Platz: Nimm sie. Fehlt eine, setzt Arnold sie selbst ein. Will der Nutzer dort eine andere Übung, speichere sie vorher als preferred_exercise_ids; will er die genannte nicht, als avoided_exercise_ids.",
       "week_plan.more_exercises nennt alle weiteren passenden Übungen je Bewegungsmuster (exercise_id, Name). Will der Nutzer eine bestimmte Übung oder Abwechslung, darfst du für einen Platz eine Übung daraus mit demselben pattern nehmen.",
       "Je Platz genau eine exercise_id aus seinen candidates wählen; der erste ist Arnolds Vorschlag für diesen Plan, wechsle bewusst ab, wenn der Nutzer Abwechslung möchte. Eine andere Übung nur auf Wunsch des Nutzers und nur mit demselben Bewegungsmuster (pattern) und derselben Messart (Wiederholungen oder Sekunden) wie der Platz; sonst lehnt Arnold den Vorschlag ab. Keine Übung doppelt in einer Einheit.",
       "Zeitgrenze jeder Krafteinheit ist availability.session_minutes und gilt nur für den Kraftblock (Aufwärmen, Sätze, Pausen, Wechsel); Mobility nach Kraft, Cardio-Ausklang und ein angehängter Lauf kommen freiwillig obendrauf und zählen nie gegen die Zeitgrenze. planned_min je Einheit ist die Gesamtzeit samt dieser Extras, mit dem ersten Kandidaten jedes Platzes gerechnet. Übungen mit langer Satzdauer (Halteübungen, einseitige Übungen) oder mehr Sätze an mehreren Plätzen derselben Einheit überschreiten die Zeitgrenze zusammen leicht; dann den ersten Kandidaten nehmen oder dem Nutzer die längere Einheit nennen.",
@@ -319,18 +371,26 @@ function constraintsOf(
   const focus = profile.training.focus_areas ?? [];
   if (strength && focus.length)
     lines.push(
-      `Der Nutzer will besonders ${focus.map((a) => FOCUS_AREA_LABEL[a]).join(" und ")} ausbauen. Arnold hat diesen Bereichen schon mehr Sätze gegeben; bei der Übungswahl dort bewährte, gut steigerbare Übungen nehmen und in der Erklärung darauf eingehen.`,
+      `Der Nutzer will besonders ${focus.map((a) => FOCUS_AREA_LABEL[a]).join(" und ")} ausbauen. Arnold gibt diesen Bereichen mehr Sätze, wo Zeit und Übungen das zulassen; bei der Übungswahl dort bewährte, gut steigerbare Übungen nehmen. In der Erklärung nur zusagen, was der Plan wirklich hat.`,
     );
   if (week.why_de?.length)
     lines.push(
       "week_plan.why_de erklärt den Plan in zwei Sätzen aus Arnolds Zahlen. Nimm sie als Anfang deiner Antwort und als explanation.summary, ohne eigene Zahlen hinzuzufügen.",
     );
   lines.push(
+    "Die Texte in explanation stehen wörtlich auf der Karte: Alltagssprache, keine Abkürzungen wie RIR (stattdessen „Wiederholungen in Reserve“), keine Regel-Codes, IDs oder Revisionsnummern.",
+  );
+  lines.push(
     "Die Wochentage legt Arnold fest (week_plan.days). Jeder Tag mit Training ist ein eigener Kalendertag; keine zusätzlichen Tage, keine Einheit verschieben. Ändern lässt sich ein Tag erst im Entwurf mit update_plan_draft (set_session_weekday).",
   );
   if (week.runs.length)
     lines.push(
       "Läufe (week_plan.runs) legt Arnold aus der Woche an: nicht als Übung und nicht mit add_run_session. Tempi und Pulszonen legt Arnold fest, nie das Modell.",
+      `Gegenüber dem Nutzer die Läufe so nennen wie die Karte: ${[
+        ...new Set(week.runs.map((r) => r.run_type as RunType)),
+      ]
+        .map((t) => `${t} = ${RUN_CARD_TEXT[t].title}`)
+        .join(", ")}.`,
     );
   const finisher =
     template.status === "ok" &&
@@ -363,6 +423,11 @@ function constraintsOf(
     );
   if (profile.training.avoided_exercise_ids?.length)
     lines.push("Gemiedene Übungen (avoided_exercises) nie wählen.");
+  const goalLifts = strength ? goalLiftNames(profile, week) : [];
+  if (goalLifts.length)
+    lines.push(
+      `Für diese Übungen hat der Nutzer seine aktuelle Leistung genannt, daraus entstehen seine Ziele: ${goalLifts.join(", ")}. Wo sie unter den candidates stehen, wählen, auch bei einem neuen Vorschlag, außer der Nutzer will sie nicht.`,
+    );
   if (strength)
     lines.push(
       "Keine Aufwärmsätze planen: Arnold berechnet sie selbst für die Hauptübung.",
@@ -426,6 +491,7 @@ export function buildBriefV2(input: BriefV2Input): OnboardingBrief {
       : inputsHash(input.planner.profile),
     // A new brief, a new turn of the leads (variety per proposal).
     Math.floor(input.now.getTime() / 1000),
+    namedLifts(profile),
   );
 
   const offered = new Set(

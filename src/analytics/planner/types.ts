@@ -264,6 +264,8 @@ export interface PlannerProfile {
     long_run_minutes_firm: boolean | null;
     run_level: Level | null;
     run_gap: "none" | "lt3m" | "3to12m" | "gt12m" | null;
+    /** Laufziele der Karte (fit, schneller, länger); fehlt = keine Angabe. */
+    aims?: Array<"fitness" | "faster" | "longer">;
   } | null;
   /** Mobility-Teil; null ohne Mobility. */
   mobility: {
@@ -867,7 +869,7 @@ export const PLAN_RULE_CODES_HARD = [
 /** Check codes of class overridable (1): the user's own protected areas. */
 export const PLAN_RULE_CODES_OVERRIDABLE = ["protect_area_high_load"] as const;
 
-/** Check codes of class hint (68). */
+/** Check codes of class hint (70). */
 export const PLAN_RULE_CODES_HINT = [
   "main_slot_unfilled",
   "main_not_first",
@@ -897,6 +899,8 @@ export const PLAN_RULE_CODES_HINT = [
   "strength_day_before_race",
   "max_days_in_row_exceeded",
   "beginner_days_capped",
+  "runs_below_wish",
+  "run_off_wished_day",
   "time_budget_long",
   "weekly_sets_below_minimum",
   "volume_below_range",
@@ -939,14 +943,14 @@ export const PLAN_RULE_CODES_HINT = [
   "override_unused",
 ] as const;
 
-/** All 91 check codes in register order: hard, overridable, hint (OR-08). */
+/** All 93 check codes in register order: hard, overridable, hint (OR-08). */
 export const PLAN_RULE_CODES = [
   ...PLAN_RULE_CODES_HARD,
   ...PLAN_RULE_CODES_OVERRIDABLE,
   ...PLAN_RULE_CODES_HINT,
 ] as const;
 
-/** Every check code (22 hard, 1 overridable, 68 hint). Derived from the runtime list. */
+/** Every check code (22 hard, 1 overridable, 70 hint). Derived from the runtime list. */
 export type PlanRuleCode = (typeof PLAN_RULE_CODES)[number];
 
 export type OverrideErrorCode =

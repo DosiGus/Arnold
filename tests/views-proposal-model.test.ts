@@ -12,6 +12,8 @@ import {
 import { describe, expect, it } from "vitest";
 import type { OnboardingState } from "../src/shared/onboarding-contract";
 import {
+  doubleTapGuard,
+  estimableLoadsOf,
   loadWheelOf,
   missingLoadsOf,
   missingLoadsText,
@@ -152,6 +154,83 @@ describe("the proposal rows", () => {
         basis: "total",
       }).text,
     ).toBe("≈ 22,5 kg");
+  });
+});
+
+describe("a weight below what the equipment allows (stress test 6)", () => {
+  const light = {
+    ...state,
+    proposal: {
+      sessions: [
+        {
+          ...state.proposal!.sessions[0]!,
+          exercises: state.proposal!.sessions[0]!.exercises.map((e) =>
+            e.plan_item_id === "c" ? { ...e, lightest_kg: 5 } : e,
+          ),
+        },
+      ],
+    },
+  } as unknown as OnboardingState;
+
+  it("says why it stays open and offers no estimate for it", () => {
+    const rows = proposalSessionsOf(light).get("s1")!.rows;
+    expect(rows[2]!.load.text).toBe("Gewicht offen");
+    expect(rows[2]!.loadNote).toContain("Schon 5 kg wären mehr");
+    expect(rows[0]!.loadNote).toBeNull();
+    expect(missingLoadsOf(proposalSessionsOf(light))).toBe(0);
+  });
+});
+
+describe("a band exercise (stress test, small items)", () => {
+  const pill = (equipment: string) =>
+    proposalLoadOf({
+      kg: null,
+      canHaveLoad: false,
+      estimated: false,
+      basis: "bodyweight_only",
+      equipment,
+    }).text;
+
+  it("says Band, not Körpergewicht", () => {
+    expect(pill("Widerstandsband")).toBe("Band");
+    expect(pill("Körpergewicht")).toBe("Körpergewicht");
+  });
+});
+
+describe("weights Arnold has no estimate for (U10)", () => {
+  const withOpen = (exercise_id: string) =>
+    ({
+      ...state,
+      plan: {
+        ...state.plan!,
+        sessions: state.plan!.sessions.map((s) => ({
+          ...s,
+          exercises: s.exercises.map((e) =>
+            e.plan_item_id === "c" ? { ...e, exercise_id } : e,
+          ),
+        })),
+      },
+    }) as unknown as OnboardingState;
+
+  it("offers the estimate only where there is one", () => {
+    const assisted = proposalSessionsOf(withOpen("assisted-pull-up-machine"));
+    expect(missingLoadsOf(assisted)).toBe(1);
+    expect(estimableLoadsOf(assisted)).toBe(0);
+    expect(assisted.get("s1")!.rows[2]!.noEstimate).toBe(true);
+    const bench = proposalSessionsOf(withOpen("bench-press"));
+    expect(estimableLoadsOf(bench)).toBe(1);
+  });
+});
+
+describe("a double tap on „Hierhin verschieben“", () => {
+  it("counts once", () => {
+    let at = 1000;
+    const tap = doubleTapGuard(() => at);
+    expect(tap()).toBe(true);
+    at += 120;
+    expect(tap()).toBe(false);
+    at += 900;
+    expect(tap()).toBe(true);
   });
 });
 

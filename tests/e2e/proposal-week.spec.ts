@@ -11,7 +11,7 @@ import { callTool } from "./helpers";
 import { open } from "./host";
 
 /**
- * The week of the plan proposal: fixed days or flexible, one session moved,
+ * The week of the plan proposal: fixed days, one session moved,
  * the cardio box, then confirming. 375 px, light and dark. Each run needs an
  * untouched account, so the file starts its own card servers (8880/8884; the
  * new accounts are +1 and +3).
@@ -135,9 +135,7 @@ for (const [theme, account] of [
   ["light", 1],
   ["dark", 3],
 ] as const)
-  test(`fixed or flexible days and the cardio box (${theme})`, async ({
-    page,
-  }) => {
+  test(`fixed days and the cardio box (${theme})`, async ({ page }) => {
     test.setTimeout(120_000);
     await page.emulateMedia({ colorScheme: theme });
     const base = `http://127.0.0.1:${first + account}`;
@@ -163,8 +161,6 @@ for (const [theme, account] of [
 
     const week = app.getByRole("region", { name: "Deine Woche" });
     const days = week.getByRole("list", { name: "Wochentage" });
-    const fixed = week.getByRole("radio", { name: "Feste Tage" });
-    const flexible = week.getByRole("radio", { name: "Flexibel" });
     const dayOf = (name: string) =>
       app.getByRole("group", { name: `Tag für ${name}` }).getByRole("button");
 
@@ -176,11 +172,10 @@ for (const [theme, account] of [
       // A card that is already open has no closed button: nothing to do.
       if (await card.isVisible()) await card.click();
     };
-    await expect(fixed).toBeChecked();
     await openCard("Beinfokus");
     await expect(dayOf("Beinfokus")).toContainText("Montag");
     await expect(days.getByRole("listitem").nth(0)).toContainText("Kraft");
-    for (const target of [fixed, flexible, dayOf("Beinfokus")])
+    for (const target of [dayOf("Beinfokus")])
       expect(
         (await target.boundingBox())!.height,
         String(target),
@@ -188,18 +183,9 @@ for (const [theme, account] of [
     await week.scrollIntoViewIfNeeded();
     await audit(page, "feste-tage", theme);
 
-    // Flexible: no day is kept, the strip is an example.
-    await flexible.click();
-    await expect(flexible).toBeChecked();
-    await expect(week).toContainText("3 Krafteinheiten pro Woche");
-    await expect(week.getByText("Beispiel", { exact: true })).toBeVisible();
-    await expect(dayOf("Beinfokus")).toHaveCount(0);
-    expect(await stored()).toEqual([null, null, null]);
-    await audit(page, "flexibel", theme);
-
-    // Back to fixed: all days come from the example week at once.
-    await fixed.click();
-    await openCard("Beinfokus");
+    await expect(week).toContainText(
+      "Verpasst du eine Krafteinheit, bleibt sie die nächste in der Reihe.",
+    );
     await expect(dayOf("Beinfokus")).toBeVisible();
     await expect.poll(stored).not.toContain(null);
     const before = await stored();
@@ -275,7 +261,12 @@ for (const theme of ["light", "dark"] as const) {
       await expect(
         app.getByRole("heading", { name: "Cardio", exact: true }),
       ).toBeVisible();
-      await expect(app.getByText("Rad · locker · 30 Min.")).toBeVisible();
+      // In the week list and in the cardio box.
+      await expect(
+        app
+          .getByRole("list", { name: "Wochenplan" })
+          .getByText("Rad · locker · 30 Min."),
+      ).toBeVisible();
       // The stored exception, in the user's words, with its drawback.
       await expect(
         app.getByText(

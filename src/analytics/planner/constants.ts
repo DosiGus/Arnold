@@ -11,6 +11,7 @@
  * the storage limit TARGET_RIR_MAX = 5 (arnold-schema-v1.ts) and the old
  * constants of plan-quality.ts / plan-insights.ts, which stay until W8-03.
  */
+import { MAX_TRAINING_WEEKDAYS } from "../../shared/weekdays.js";
 import type {
   BodyArea,
   DeltHead,
@@ -120,7 +121,7 @@ export const BEGINNER_END_MIN_WEEK = 5;
 export const BEGINNER_END_MIN_SESSIONS = 8;
 
 /** days. Source: F104-01. */
-export const EXTRA_MAX_DAYS = 6;
+export const EXTRA_MAX_DAYS = MAX_TRAINING_WEEKDAYS;
 
 /** days. Source: U-a-17. */
 export const MAX_DAYS_IN_ROW_HINT = 5;
@@ -160,6 +161,9 @@ export const PENALTY_RUNS_BACK_TO_BACK = 15;
 
 /** points per run (any intensity) on the day before or after heavy legs (05.12.2026): a run between two heavy leg days costs twice. Above "heavy after heavy" (50), so a week with one heavy day less wins. Source: Kevin. */
 export const PENALTY_RUN_NEXT_TO_HEAVY = 60;
+
+/** points off a week with running priority that keeps a heavy leg day (06.12.2026): between a run on back-to-back days (15) and a run next to heavy legs (60), so the heavy day lands where no run is next to it instead of being dropped. Source: Kevin, Opus review. */
+export const BONUS_HEAVY_DAY_RUNNING_PRIORITY = 30;
 
 /** share. Source: F102, G-19. */
 export const FIRST_WEEK_COUNTS_SHARE = 0.5;

@@ -94,11 +94,11 @@
   },
   "B06": {
     "priority": "running",
-    "template": ["Lh", "Kl", "Le", "R", "Kl", "Llang", "R"],
-    "standard_week": ["Lh", "Kl", "Le", "R", "Kl", "Llang", "R"],
-    "leg_sets": [0, 3, 0, 0, 3, 0, 0],
-    "leg_sets_per_week": 6,
-    "hard_units": 1,
+    "template": ["Lh", "Kl", "Kh", "R", "Le", "Llang", "R"],
+    "standard_week": ["Lh", "Kl", "Kh", "R", "Le", "Llang", "R"],
+    "leg_sets": [0, 2, 6, 0, 0, 0, 0],
+    "leg_sets_per_week": 8,
+    "hard_units": 2,
     "runs": [
       {
         "day": 1,
@@ -106,7 +106,7 @@
         "min": [60, 60]
       },
       {
-        "day": 3,
+        "day": 5,
         "type": "base",
         "min": [30, 60]
       },
@@ -116,7 +116,7 @@
         "min": [60, 66]
       }
     ],
-    "sessions": ["2:fb_light:light", "5:fb_light:light"],
+    "sessions": ["2:fb_light:light", "3:fb_a:heavy"],
     "feasibility": "ok:",
     "notices": ["runs_over_week_limit"]
   },
@@ -174,11 +174,11 @@
   },
   "B08": {
     "priority": "running",
-    "template": ["Lh", "Kl", "R", "Le+Kr", "R", "Llang", "R"],
-    "standard_week": ["Lh", "Kl", "R", "Kl+Le", "R", "Llang", "R"],
-    "leg_sets": [0, 2, 0, 4, 0, 0, 0],
-    "leg_sets_per_week": 6,
-    "hard_units": 1,
+    "template": ["Lh", "Le+Kr", "R", "Kh", "R", "Llang", "R"],
+    "standard_week": ["Lh", "Kl+Le", "R", "Kh", "R", "Llang", "R"],
+    "leg_sets": [0, 2, 0, 5, 0, 0, 0],
+    "leg_sets_per_week": 7,
+    "hard_units": 2,
     "runs": [
       {
         "day": 1,
@@ -186,7 +186,7 @@
         "min": [52, 52]
       },
       {
-        "day": 4,
+        "day": 2,
         "type": "base",
         "min": [30, 60]
       },
@@ -196,9 +196,9 @@
         "min": [54, 74]
       }
     ],
-    "sessions": ["2:fb_light:light", "4:runner_strength:light"],
+    "sessions": ["2:runner_strength:light", "4:fb_a:heavy"],
     "feasibility": "ok:",
-    "notices": ["runs_over_week_limit", "pattern_week_uncovered"]
+    "notices": ["runs_over_week_limit"]
   },
   "B09a": {
     "priority": "strength",
@@ -489,11 +489,11 @@
   },
   "B21": {
     "priority": "running",
-    "template": ["Lh", "Kl", "R", "Le+Kr", "R", "Llang", "R"],
-    "standard_week": ["Lh", "Kl", "R", "Kl+Le", "R", "Llang", "R"],
-    "leg_sets": [0, 3, 0, 4, 0, 0, 0],
-    "leg_sets_per_week": 7,
-    "hard_units": 1,
+    "template": ["Lh", "Le+Kr", "R", "Kh", "R", "Llang", "R"],
+    "standard_week": ["Lh", "Kl+Le", "R", "Kh", "R", "Llang", "R"],
+    "leg_sets": [0, 2, 0, 6, 0, 0, 0],
+    "leg_sets_per_week": 8,
+    "hard_units": 2,
     "runs": [
       {
         "day": 1,
@@ -501,7 +501,7 @@
         "min": [60, 60]
       },
       {
-        "day": 4,
+        "day": 2,
         "type": "base",
         "min": [30, 60]
       },
@@ -511,17 +511,17 @@
         "min": [60, 66]
       }
     ],
-    "sessions": ["2:fb_light:light", "4:runner_strength:light"],
+    "sessions": ["2:runner_strength:light", "4:fb_a:heavy"],
     "feasibility": "ok:",
-    "notices": ["runs_over_week_limit", "pattern_week_uncovered"]
+    "notices": ["runs_over_week_limit"]
   },
   "B21-75": {
     "priority": "running",
-    "template": ["Lh", "Kl", "R", "Le+Kr", "R", "Llang", "R"],
-    "standard_week": ["Lh", "Kl", "R", "Kl+Le", "R", "Llang", "R"],
-    "leg_sets": [0, 3, 0, 4, 0, 0, 0],
-    "leg_sets_per_week": 7,
-    "hard_units": 1,
+    "template": ["Lh", "Le+Kr", "R", "Kh", "R", "Llang", "R"],
+    "standard_week": ["Lh", "Kl+Le", "R", "Kh", "R", "Llang", "R"],
+    "leg_sets": [0, 2, 0, 6, 0, 0, 0],
+    "leg_sets_per_week": 8,
+    "hard_units": 2,
     "runs": [
       {
         "day": 1,
@@ -529,7 +529,7 @@
         "min": [60, 60]
       },
       {
-        "day": 4,
+        "day": 2,
         "type": "base",
         "min": [30, 60]
       },
@@ -539,17 +539,17 @@
         "min": [60, 66]
       }
     ],
-    "sessions": ["2:fb_light:light", "4:runner_strength:light"],
+    "sessions": ["2:runner_strength:light", "4:fb_a:heavy"],
     "feasibility": "tight:long_run_above_max",
-    "notices": ["runs_over_week_limit", "pattern_week_uncovered"]
+    "notices": ["runs_over_week_limit"]
   },
   "B21-75firm": {
     "priority": "running",
-    "template": ["Lh", "Kl", "R", "Le+Kr", "R", "Llang", "R"],
-    "standard_week": ["Lh", "Kl", "R", "Kl+Le", "R", "Llang", "R"],
-    "leg_sets": [0, 3, 0, 4, 0, 0, 0],
-    "leg_sets_per_week": 7,
-    "hard_units": 1,
+    "template": ["Lh", "Le+Kr", "R", "Kh", "R", "Llang", "R"],
+    "standard_week": ["Lh", "Kl+Le", "R", "Kh", "R", "Llang", "R"],
+    "leg_sets": [0, 2, 0, 6, 0, 0, 0],
+    "leg_sets_per_week": 8,
+    "hard_units": 2,
     "runs": [
       {
         "day": 1,
@@ -557,7 +557,7 @@
         "min": [60, 60]
       },
       {
-        "day": 4,
+        "day": 2,
         "type": "base",
         "min": [30, 60]
       },
@@ -567,9 +567,9 @@
         "min": [60, 66]
       }
     ],
-    "sessions": ["2:fb_light:light", "4:runner_strength:light"],
+    "sessions": ["2:runner_strength:light", "4:fb_a:heavy"],
     "feasibility": "tight:long_run_above_max",
-    "notices": ["runs_over_week_limit", "pattern_week_uncovered"]
+    "notices": ["runs_over_week_limit"]
   },
   "B22": {
     "priority": "balanced",
@@ -672,11 +672,11 @@
   },
   "B27a": {
     "priority": "running",
-    "template": ["Lh", "Kl", "Le", "R", "Kl", "Llang", "R"],
-    "standard_week": ["Lh", "Kl", "Le", "R", "Kl", "Llang", "R"],
-    "leg_sets": [0, 3, 0, 0, 3, 0, 0],
-    "leg_sets_per_week": 6,
-    "hard_units": 1,
+    "template": ["Lh", "Kl", "Kh", "R", "Le", "Llang", "R"],
+    "standard_week": ["Lh", "Kl", "Kh", "R", "Le", "Llang", "R"],
+    "leg_sets": [0, 2, 6, 0, 0, 0, 0],
+    "leg_sets_per_week": 8,
+    "hard_units": 2,
     "runs": [
       {
         "day": 1,
@@ -684,7 +684,7 @@
         "min": [49, 49]
       },
       {
-        "day": 3,
+        "day": 5,
         "type": "base",
         "min": [30, 49]
       },
@@ -694,7 +694,7 @@
         "min": [49, 49]
       }
     ],
-    "sessions": ["2:fb_light:light", "5:fb_light:light"],
+    "sessions": ["2:fb_light:light", "3:fb_a:heavy"],
     "feasibility": "ok:",
     "notices": []
   },

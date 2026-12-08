@@ -68,6 +68,9 @@ const ALLOWED_HINTS_STANDARD: ReadonlySet<PlanRuleCode> = new Set([
   "runner_foot_missing",
   "feasibility",
   "beginner_days_capped",
+  // Stresstest r2: the planner names fewer runs or another day itself.
+  "runs_below_wish",
+  "run_off_wished_day",
   "cardio_gap",
   "pattern_uncovered",
   "weekly_sets_below_minimum",

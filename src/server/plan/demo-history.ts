@@ -18,6 +18,8 @@ import {
   type ArnoldWorkout,
 } from "../../shared/arnold-schema-v1.js";
 import { planFixtureDataset } from "./fixture.js";
+import { catalogRow } from "../account/catalog.js";
+import { STARTER_EXERCISES } from "../../shared/exercise-starter-catalog.js";
 
 const WEEKS = 9;
 /** Monday-based offsets: legs on Monday, push on Tuesday, pull on Thursday. */
@@ -315,4 +317,20 @@ function demoRuns(
     });
   }
   return { workouts, runs };
+}
+
+/**
+ * What the local preview serves: the demo history plus the whole starter
+ * catalog, as every account has it. The week planner (route v2) only picks
+ * exercises it knows the traits of, which the demo exercises are not.
+ */
+export function demoPreviewDataset(today: string, now: Date): ArnoldDataset {
+  const history = demoHistoryDataset(today, now, { runs: true });
+  return {
+    ...history,
+    exercises: [
+      ...history.exercises,
+      ...STARTER_EXERCISES.map((e) => catalogRow(e, "2026-01-01T00:00:00Z")),
+    ],
+  };
 }

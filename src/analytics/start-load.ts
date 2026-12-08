@@ -22,7 +22,10 @@
  *     Epley relation and carried over by the table's proportions.
  *
  * Bodyweight exercises, exercises with optional added weight and exercises
- * outside the catalog get no estimate: an unknown weight stays unknown.
+ * outside the catalog get no estimate: an unknown weight stays unknown. So
+ * does a weight that comes out below the lightest the equipment allows (an
+ * empty 20 kg bar): Arnold never lifts a start weight above what the answers
+ * give; `startLoadFloor` names that limit so the card can say it.
  */
 
 export type StartLoadLevel = "lighter" | "normal" | "heavier";
@@ -34,6 +37,7 @@ import {
   type Group,
   type Row,
 } from "./start-load-table.js";
+import { REP_WIDTH_BODYWEIGHT } from "./planner/constants.js";
 
 export const ANCHORS: Record<AnchorGroup, readonly AnchorLift[]> = {
   push: [
@@ -112,9 +116,11 @@ const repFactor = (reps: number) => (1 + 10 / 30) / (1 + reps / 30);
 const ageFactor = (age: number | null | undefined) =>
   age == null ? 1 : age >= 70 ? 0.7 : age >= 60 ? 0.8 : age >= 50 ? 0.9 : 1;
 
+/** The nearest step; null below the lightest the equipment allows. */
 const round = (row: Row, kg: number) => {
   const { step, min } = EQUIPMENT[row.equipment];
-  return Math.max(min, Math.round(kg / step) * step);
+  const stepped = Math.round(kg / step) * step;
+  return stepped >= min ? stepped : null;
 };
 
 /** A usable named weight, or null: invalid figures count as not named. */
@@ -158,6 +164,17 @@ export function canEstimateStartLoad(exerciseId: string): boolean {
   return Object.hasOwn(TABLE, exerciseId);
 }
 
+/**
+ * The lightest weight of the exercise's equipment, when the estimate from the
+ * answers lies below it; null otherwise (an estimate, or no table).
+ */
+export function startLoadFloor(input: StartLoadInput): number | null {
+  if (!canEstimateStartLoad(input.exercise_id)) return null;
+  return estimateStartLoad(input) === null
+    ? EQUIPMENT[TABLE[input.exercise_id].equipment].min
+    : null;
+}
+
 /** The start weight in the exercise's load basis, or null when unknown. */
 export function estimateStartLoad(input: StartLoadInput): number | null {
   if (!canEstimateStartLoad(input.exercise_id)) return null;
@@ -198,4 +215,71 @@ export function estimateStartLoad(input: StartLoadInput): number | null {
     CAUTION *
     level;
   return round(row, kg);
+}
+
+const BODYWEIGHT_PULL_UPS = new Set(["pull-up", "chin-up"]);
+
+/**
+ * Repetitions of a pull-up position against the user's own maximum: a range
+ * from goal and role may ask for more than the user can do ("10–16" at a
+ * maximum of 11). The top is capped at the named maximum less the planned
+ * reps in reserve, the bottom keeps a few repetitions below it. Null when the
+ * range stands: another exercise, no figure, or one with added weight (the
+ * bodyweight maximum is then unknown).
+ */
+export function cappedPullUpReps(
+  item: {
+    exercise_id: string;
+    rep_min?: number | null;
+    rep_max?: number | null;
+    target_rir?: number | null;
+  },
+  known: { added_kg: number; reps: number } | null | undefined,
+): { rep_min: number; rep_max: number } | null {
+  if (!known || known.added_kg > 0) return null;
+  if (!BODYWEIGHT_PULL_UPS.has(item.exercise_id)) return null;
+  const top = item.rep_max ?? item.rep_min ?? null;
+  if (top === null) return null;
+  const cap = Math.max(1, known.reps - (item.target_rir ?? 1));
+  if (top <= cap) return null;
+  // Never down to singles just to keep the usual width.
+  const bottom = Math.max(Math.min(3, cap), cap - REP_WIDTH_BODYWEIGHT[0]);
+  return {
+    rep_min: Math.min(item.rep_min ?? bottom, bottom),
+    rep_max: cap,
+  };
+}
+
+/** Fewer repetitions than this on a set is no training range for a pull-up. */
+const PULL_UP_MIN_TOP_REPS = 3;
+
+/** Pull-ups with help, easiest first to offer in place of one too hard. */
+export const EASIER_PULL_UPS: readonly string[] = [
+  "assisted-pull-up-machine",
+  "band-assisted-pull-up",
+  "negative-pull-up",
+];
+
+/**
+ * Whether the user's own maximum is too small for this pull-up: with added
+ * weight the place's lowest repetitions and its reserve must stay below the
+ * bodyweight maximum; without, at least a few repetitions must fit under it.
+ * Unknown (no figure, or one with added weight) is not too hard.
+ */
+export function pullUpTooHard(
+  item: {
+    exercise_id: string;
+    rep_min?: number | null;
+    target_rir?: number | null;
+  },
+  known: { added_kg: number; reps: number } | null | undefined,
+): boolean {
+  if (!known || known.added_kg > 0) return false;
+  const reserve = item.target_rir ?? 1;
+  if (item.exercise_id === "weighted-pull-up")
+    return known.reps <= (item.rep_min ?? 1) + reserve;
+  return (
+    BODYWEIGHT_PULL_UPS.has(item.exercise_id) &&
+    known.reps - reserve < PULL_UP_MIN_TOP_REPS
+  );
 }

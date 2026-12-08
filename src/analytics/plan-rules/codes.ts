@@ -1,9 +1,9 @@
 /**
  * The register of every check code (ARN-WP W3-01, Handbuch 4.4, 4.10 Nr. 2,
- * 5.3; E6 3). It is the only list: 91 entries `PlanRuleSpec` (22 hard, 1
- * overridable, 68 hint; since 05.12.2026 only Kevin's guard rails and the
+ * 5.3; E6 3). It is the only list: 93 entries `PlanRuleSpec` (22 hard, 1
+ * overridable, 70 hint; since 05.12.2026 only Kevin's guard rails and the
  * data rules are hard, the user's protected areas overridable, the rest hints) plus the 3 thrown override error codes in their own table
- * `OVERRIDE_ERRORS`, together the 94 codes of E6 3.
+ * `OVERRIDE_ERRORS`, together the 96 codes of E6 3 (two added by stresstest r2).
  *
  * Per code: user text (`text_de`, one German sentence, at most
  * `DECISION_TEXT_MAX` characters, no numbers except `age_below_minimum`,
@@ -22,7 +22,7 @@ import type {
   PlanRuleSpec,
 } from "../planner/types.js";
 
-/** All 91 check codes (Handbuch 5.3); order: hard, overridable, hint. */
+/** All 93 check codes (Handbuch 5.3); order: hard, overridable, hint. */
 export const PLAN_RULES: readonly PlanRuleSpec[] = [
   {
     code: "missing_required_input",
@@ -656,13 +656,41 @@ export const PLAN_RULES: readonly PlanRuleSpec[] = [
     class: "hint",
     rule_ids: ["R-F14-01", "G-7"],
     text_de:
-      "Für den Einstieg plant Arnold weniger Tage; die übrigen kannst du für Mobility nutzen.",
+      "Für den Einstieg plant Arnold weniger Tage; die übrigen bleiben zur Erholung frei.",
     fix_hint_de: null,
     overridable_scope: null,
     source: "plan_check",
     analysis: "hint",
     analysis_weight: null,
     evidence: "faustregel",
+  },
+  {
+    // Stresstest r2 (A): never fewer runs than wished without a word.
+    code: "runs_below_wish",
+    class: "hint",
+    rule_ids: ["R-F1-05"],
+    text_de:
+      "Der Plan hat weniger Läufe, als du dir wünschst; mehr passen nicht gut in deine Woche.",
+    fix_hint_de: null,
+    overridable_scope: null,
+    source: "plan_check",
+    analysis: "hint",
+    analysis_weight: null,
+    evidence: "produkt",
+  },
+  {
+    // Stresstest r2 (E): the user's running days come first.
+    code: "run_off_wished_day",
+    class: "hint",
+    rule_ids: ["R-F1-05"],
+    text_de:
+      "Ein Lauf liegt nicht an einem deiner Lauftage, weil er dort nicht gut hinpasst.",
+    fix_hint_de: null,
+    overridable_scope: null,
+    source: "plan_check",
+    analysis: "hint",
+    analysis_weight: null,
+    evidence: "produkt",
   },
   {
     code: "time_budget_long",
@@ -1215,56 +1243,8 @@ export const ANALYSIS_HINTS_MAX = 3;
  * numbers or promises (R-F99-03).
  */
 export const DRAWBACKS: Readonly<Partial<Record<PlanRuleCode, string>>> = {
-  run_inside_heavy_leg_session:
-    "Direkt nach schweren Beinen ermüdet der Lauf die Beine stärker und kann die Kraftanpassung etwas bremsen.",
-  strength_sessions_mismatch:
-    "Die Woche weicht vom Gerüst ab; Volumen und Erholung sind dann weniger gut verteilt.",
-  run_sessions_mismatch:
-    "Die Laufwoche weicht vom Gerüst ab; Umfang und Erholung sind dann weniger gut verteilt.",
-  fewer_days_than_skeleton:
-    "Auf weniger Tagen werden die Einheiten länger und die Erholung dazwischen knapper.",
-  hard_run_after_heavy_legs:
-    "Mit noch müden Beinen fällt der harte Lauf schwerer und bringt etwas weniger.",
-  hard_run_same_day_heavy_legs:
-    "Harter Lauf und schwere Beine an einem Tag ermüden stark; beides leidet etwas.",
-  long_run_next_to_heavy_legs:
-    "Langer Lauf und schwere Beine so nah beieinander stören sich bei der Erholung.",
-  hard_runs_too_close:
-    "Zwischen den harten Läufen bleibt wenig Erholung; der zweite fällt schwerer.",
-  hard_run_next_to_long_run:
-    "Direkt neben dem langen Lauf bleibt wenig Erholung für den harten Lauf.",
-  hard_run_in_combine:
-    "Nach dem Krafttraining fällt ein harter Lauf schwerer und belastet stärker.",
-  hard_runs_exceeded:
-    "Mehr harte Läufe erhöhen die Belastung der Woche; die Erholung wird knapper.",
-  hard_units_exceeded:
-    "Mehr harte Einheiten erhöhen die Belastung der Woche; die Erholung wird knapper.",
-  leg_load_above_skeleton:
-    "Der Tag belastet die Beine stärker; Läufe in der Nähe fallen dann schwerer.",
-  weekly_sets_out_of_tolerance:
-    "Außerhalb des Rahmens bringen mehr Sätze wenig zusätzlich, weniger Sätze bremsen den Fortschritt.",
-  focus_not_emphasised:
-    "Dein Schwerpunkt entwickelt sich dann nicht schneller als die anderen Gruppen.",
   protect_area_high_load:
     "Die Übung belastet den geschonten Bereich stärker; achte auf Beschwerden.",
-  rir_zero_main_lift:
-    "Bis zum Versagen steigt die Ermüdung deutlich, der Zusatznutzen ist klein.",
-  top_backoff_beginner:
-    "Für den Einstieg ist der Top-Satz schwer zu dosieren und ermüdet mehr.",
-  plyometric_beginner:
-    "Ohne Grundkraft belasten Sprünge Sehnen und Gelenke stärker.",
-  beginner_strength_sessions_exceeded:
-    "Für den Einstieg bleibt zwischen den Krafttagen wenig Erholung.",
-  beginner_days_exceeded:
-    "Mit so vielen Tagen bleibt am Anfang wenig Zeit zur Erholung.",
-  beginner_group_frequency_low:
-    "Einmal pro Woche lernt der Körper die Übungen langsamer.",
-  pattern_week_missing:
-    "Ohne diese Grundbewegung wird ein Teil des Körpers in der Woche weniger gleichmäßig trainiert.",
-  no_compound:
-    "Ohne Grundübung bringt die Einheit weniger Kraftaufbau für die gleiche Zeit.",
-  time_budget_exceeded:
-    "Die Einheit dauert länger als deine Zeit und passt schlechter in deinen Tag.",
 };
 
 /** Scope fields of an override, in a fixed order (canonical keys). */

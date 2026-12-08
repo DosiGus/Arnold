@@ -144,14 +144,42 @@ export function longShareMax(runs: number): number {
   return LONG_SHARE_MAX_BY_RUNS[runs as 3 | 4];
 }
 
-/** A long run only from 3 runs a week; with a half marathon goal from 2 (R-F48-07). */
-export function hasLongRun(runs: number, raceDistance: RaceDistance | null) {
+/**
+ * A long run only from 3 runs a week; with a half marathon goal from 2
+ * (R-F48-07), and so with the wish to run longer (stresstest 14).
+ */
+export function hasLongRun(
+  runs: number,
+  raceDistance: RaceDistance | null,
+  distanceFocus = false,
+) {
   return (
     runs >=
-    (raceDistance === "half_marathon"
+    (raceDistance === "half_marathon" || distanceFocus
       ? LONG_RUN_MIN_RUNS_HALF_MARATHON
       : LONG_RUN_MIN_RUNS)
   );
+}
+
+/**
+ * What the running goal asks for besides a race (stresstest 14): "faster"
+ * or a 5k/10k goal without a date wants tempo work, "longer" or a half
+ * marathon goal without a date wants the long run early.
+ */
+export interface RunFocus {
+  speed: boolean;
+  distance: boolean;
+}
+
+export function runFocusOf(
+  goal: RunGoal | null,
+  aims: readonly string[] | undefined,
+): RunFocus {
+  const wished = aims ?? [];
+  return {
+    speed: goal === "5k" || goal === "10k" || wished.includes("faster"),
+    distance: goal === "half_marathon" || wished.includes("longer"),
+  };
 }
 
 /** Budget of the long run (R-F101-02, U-b-5): the user's limit, else `max(session_minutes, 90)`. */
@@ -264,6 +292,8 @@ export interface TemplateRunsInput {
   /** Resolved run level (unknown → beginner, R-F1-08). */
   readonly run_level: Level;
   readonly run_goal: RunGoal | null;
+  /** Stresstest 14: the goal's focus without a race; absent = none. */
+  readonly run_focus?: RunFocus;
   readonly race_distance: RaceDistance | null;
   readonly phase: RunPhase;
   /** Budget of a normal run (R-F101-01) and source of the combined run (PB-05). */
@@ -278,6 +308,13 @@ export interface TemplateRunsInput {
   readonly run_walk: boolean;
   /** Wish for a longer combined run (up to 45, G-9). */
   readonly combine_run_wish_min?: number | null;
+  /**
+   * Stresstest r2 (A): runs of an `extra` week that go after strength on a
+   * day that is both a strength day and a running day, because the running
+   * days outside the strength days are too few. Easy runs with the minutes
+   * of PB-05; only without `combine` (there every run is after strength).
+   */
+  readonly combined_runs?: number;
   /* Week flags for `planWeek` (W2-07); the standard week leaves them unset. */
   readonly beginner_days_since_start?: number | null;
   readonly pause_days?: number | null;
@@ -325,9 +362,17 @@ function hardTypesFor(
   goal: RunGoal | null,
   distance: RaceDistance | null,
   phase: RunPhase,
+  speed = false,
+  level: Level = "intermediate",
 ): RunType[] {
+  // Stresstest r2 (E): a running beginner who wants to get faster starts
+  // with the playful fartlek, not a tempo run at threshold (zone 4).
   if (distance === null || goal === "fitness" || goal === null)
-    return ["fartlek", "hills"];
+    return speed
+      ? level === "beginner"
+        ? ["fartlek", "progression"]
+        : ["tempo", "progression"]
+      : ["fartlek", "hills"];
   if (phase === "build" || phase === "peak" || phase === "taper")
     return distance === "half_marathon"
       ? ["threshold_intervals", "intervals"]
@@ -439,6 +484,18 @@ export function planTemplateRuns(input: TemplateRunsInput): TemplateRuns {
         cap,
       )
     : null;
+  // Stresstest r2 (A): the last runs of an extra week after strength.
+  const tail = combine
+    ? 0
+    : Math.max(0, Math.min(runs, Math.floor(input.combined_runs ?? 0)));
+  const tailMinutes =
+    tail > 0
+      ? combineMinutes(
+          input.session_minutes,
+          input.combine_run_wish_min ?? null,
+          cap,
+        )
+      : null;
   const placement: RunSlot["placement"] = combine
     ? "after_strength"
     : "own_day";
@@ -450,19 +507,24 @@ export function planTemplateRuns(input: TemplateRunsInput): TemplateRuns {
   if (input.run_walk) {
     const count = Math.min(runs, RUN_WALK_START_PER_WEEK);
     if (count < runs) cappedFrom = runs;
-    const minutes = combined?.run_min ?? runWalkMinutes(input.session_minutes);
-    for (let i = 0; i < count; i++)
+    const own = count - Math.min(tail, count);
+    for (let i = 0; i < count; i++) {
+      const after = i >= own && tailMinutes !== null;
+      const minutes = after
+        ? tailMinutes.run_min
+        : (combined?.run_min ?? runWalkMinutes(input.session_minutes));
       drafts.push({
         id: `R${i + 1}`,
         type: "run_walk",
         long: false,
-        placement,
+        placement: after ? "after_strength" : placement,
         min: minutes,
         max: minutes,
         planned: minutes,
         budget: input.session_minutes,
         work: null,
       });
+    }
   } else if (combined !== null) {
     for (let i = 0; i < runs; i++)
       drafts.push(
@@ -472,7 +534,12 @@ export function planTemplateRuns(input: TemplateRunsInput): TemplateRuns {
         }),
       );
   } else {
-    const long = hasLongRun(runs, input.race_distance);
+    // Stresstest r2 (A): runs after strength are easy; hard and long runs
+    // stay on the own days.
+    const own = runs - tail;
+    const long =
+      own >= 1 &&
+      hasLongRun(runs, input.race_distance, input.run_focus?.distance ?? false);
     maxHard = maxHardRuns({
       runs_per_week: runs,
       priority: input.priority,
@@ -487,11 +554,26 @@ export function planTemplateRuns(input: TemplateRunsInput): TemplateRuns {
     });
     if (input.phase === "taper") maxHard = Math.min(maxHard, 1);
     if (input.inactive_first_weeks === true) maxHard = 0;
-    const hard = Math.min(maxHard, runs - (long ? 1 : 0));
+    // Stresstest r2 (E): "longer" without "faster" (and no race) builds
+    // the endurance base: always one easy run besides the long one, and one
+    // hard run fewer than the week allows from three runs on.
+    const enduranceFocus =
+      input.race_distance === null &&
+      (input.run_focus?.distance ?? false) &&
+      !(input.run_focus?.speed ?? false);
+    const hard = Math.max(
+      0,
+      Math.min(
+        enduranceFocus && runs >= 3 ? maxHard - 1 : maxHard,
+        own - (long ? 1 : 0) - (enduranceFocus ? 1 : 0),
+      ),
+    );
     const hardTypes = hardTypesFor(
       input.run_goal,
       input.race_distance,
       input.phase,
+      input.run_focus?.speed ?? false,
+      level,
     );
     let n = 0;
     for (let i = 0; i < hard; i++) {
@@ -518,12 +600,23 @@ export function planTemplateRuns(input: TemplateRunsInput): TemplateRuns {
         work: std.work,
       });
     }
-    for (let i = hard + (long ? 1 : 0); i < runs; i++)
+    for (let i = hard + (long ? 1 : 0); i < own; i++)
       drafts.push(
         easyDraft(`R${++n}`, level, cap, input.session_minutes, {
           placement,
+          // Without a hard run the easy runs may grow to their span, so the
+          // long run keeps its length (long share, F48).
+          ...(enduranceFocus && long ? { roomy: true } : {}),
         }),
       );
+    if (tailMinutes !== null)
+      for (let i = 0; i < tail; i++)
+        drafts.push(
+          easyDraft(`R${++n}`, level, cap, input.session_minutes, {
+            placement: "after_strength",
+            fixed: tailMinutes.run_min,
+          }),
+        );
     if (long) {
       const span = CONTINUOUS_MINUTES.long.span[level];
       const max = Math.min(
@@ -550,8 +643,8 @@ export function planTemplateRuns(input: TemplateRunsInput): TemplateRuns {
     ...empty,
     runs: drafts.map((d) => slotOf(d)),
     max_hard_runs: maxHard,
-    combine_run_min: combined?.run_min ?? null,
-    combine_strength_min: combined?.strength_min ?? null,
+    combine_run_min: (combined ?? tailMinutes)?.run_min ?? null,
+    combine_strength_min: (combined ?? tailMinutes)?.strength_min ?? null,
     run_walk: input.run_walk,
     not_adjacent: input.run_walk ? drafts.map((d) => d.id) : [],
     run_walk_capped_from: cappedFrom,
@@ -591,7 +684,7 @@ function easyDraft(
   level: Level,
   cap: number | null,
   budget: number,
-  opts: { placement: RunSlot["placement"]; fixed?: number },
+  opts: { placement: RunSlot["placement"]; fixed?: number; roomy?: boolean },
 ): Draft {
   const span = CONTINUOUS_MINUTES.base.span[level];
   if (opts.fixed !== undefined)
@@ -606,7 +699,11 @@ function easyDraft(
       budget,
       work: 0,
     };
-  const max = Math.min(span.max, cap ?? span.def, budget);
+  const max = Math.min(
+    span.max,
+    cap ?? (opts.roomy === true ? span.max : span.def),
+    budget,
+  );
   const min = Math.min(span.min, max);
   return {
     id,

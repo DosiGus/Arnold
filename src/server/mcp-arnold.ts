@@ -215,6 +215,13 @@ const ShowDashboardInputSchema = z.object({
     .min(1)
     .optional()
     .describe("Nur mit card history: Trainings-ID aus get_arnold_workouts."),
+  plan_version_id: z
+    .string()
+    .min(1)
+    .optional()
+    .describe(
+      "Nur mit card plan: genaue Version für einen Entwurf oder einen gespeicherten Plan aus get_training_plan oder einem Plan-Werkzeug.",
+    ),
 });
 
 /** A focus argument that does not belong to the chosen card, as German text. */
@@ -226,6 +233,8 @@ function misplacedFocus(input: z.infer<typeof ShowDashboardInputSchema>) {
     return "exercise_id und metric gehören zur Karte progress. card: progress setzen.";
   if (input.workout_id !== undefined && input.card !== "history")
     return "workout_id gehört zur Karte history. card: history setzen.";
+  if (input.plan_version_id !== undefined && input.card !== "plan")
+    return "plan_version_id gehört zur Plankarte. card: plan setzen.";
   return null;
 }
 
@@ -315,6 +324,7 @@ function withReference<T extends object>(view: T, day: ReferenceDay) {
  */
 export const ARNOLD_INSTRUCTIONS = [
   "Arnold ist ein Trainingsbegleiter für Krafttraining und Laufen. Das Gespräch ist das Zentrum, Karten erscheinen nur, wenn sie etwas zeigen oder bestätigen. Arnold bereitet Entscheidungen vor, der Nutzer gibt sie frei; bei Änderungen im Chat nur den Unterschied nennen, nicht den ganzen Plan wiederholen.",
+  "Trainingspläne und Entwürfe erscheinen ausschließlich in Arnolds Karten. Beim Planer v2 mit vollständigen Angaben für Kraft oder Laufen build_onboarding_plan verwenden. Nach anderen Planvorschlägen und Bearbeitungen immer die passende Arnold-Plankarte öffnen, während der Einrichtung mit show_arnold_onboarding (card plan), danach mit show_arnold_dashboard (card plan oder plan_change). Planinhalt nie als Chat-Tabelle, Liste, Datei oder selbst gebaute Oberfläche ausgeben. Scheitert die Berechnung, nur den verständlichen Grund oder den nächsten Schritt nennen. Lädt die Karte nicht, kurz einen neuen Versuch anbieten und keine Anzeige behaupten. Keine Werkzeugnamen, Fehlercodes oder technischen Diagnosen im Nutzertext.",
   "Neue Nutzer werden zuerst eingerichtet: Bei der ersten Nachricht eines Nutzers, der Arnold noch nicht eingerichtet hat, show_arnold_onboarding aufrufen – egal womit er beginnt. Antwortet ein Arnold-Werkzeug mit SETUP_REQUIRED, ebenfalls show_arnold_onboarding aufrufen.",
   "Die Einrichtung läuft nur einmal pro Konto. Danach ist die Startansicht (show_arnold_dashboard ohne card) mit Woche, Heute, Zielen und Rekorden der Einstieg: Ruft der Nutzer Arnold nur auf (z. B. „@Arnold“), begrüßt er, öffnet Arnold neu oder nennt keinen konkreten Wunsch, immer die Startansicht zeigen – nie eine einzelne Karte. Eine bestimmte Karte (Training, Fortschritt, Ziele, Rekorde, Übungsverlauf, Einheiten, Plan) nur, wenn der Nutzer ausdrücklich danach fragt. Planänderungen laufen über die übrigen Werkzeuge.",
   "Begrüßung beim Öffnen der Startansicht: höchstens zwei kurze, freundliche Sätze auf Deutsch, per du, gut vorlesbar (viele Nutzer hören per Sprachausgabe). Den nächsten Schritt nennen (z. B. das heutige Training oder dass heute schon trainiert wurde), keine Zahlen aus der Karte wiederholen, keine Listen, keine Erklärung der Knöpfe oder Kacheln.",
@@ -626,9 +636,17 @@ export function createArnoldMcpServer(
                 exercise_id: input.exercise_id ?? null,
                 metric: input.metric ?? null,
                 workout_id: input.workout_id ?? null,
+                ...(input.plan_version_id
+                  ? { plan_version_id: input.plan_version_id }
+                  : {}),
               },
             }
           : base;
+        if (input.plan_version_id)
+          return result(
+            view,
+            "Die Arnold-Plankarte lädt die gewählte Planversion. Den Inhalt im Chat nicht wiederholen.",
+          );
         const workouts = view.kpis.find((k) => k.key === "workouts")?.value;
         return result(
           view,

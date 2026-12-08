@@ -133,6 +133,7 @@ export const TOOL_ACCESS: Readonly<Record<string, ToolAccessClass>> = {
   update_onboarding_profile: "ONBOARDING_PREVIEW",
   get_onboarding_brief: "ONBOARDING_PREVIEW",
   request_onboarding_plan: "ONBOARDING_PREVIEW",
+  build_onboarding_plan: "ONBOARDING_PREVIEW",
   submit_onboarding_plan_proposal: "ONBOARDING_PREVIEW",
   get_onboarding_plan: "ONBOARDING_PREVIEW",
   confirm_onboarding_plan: "ONBOARDING_PREVIEW",

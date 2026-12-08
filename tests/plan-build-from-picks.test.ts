@@ -315,3 +315,34 @@ describe("superset pairs in the built plan (I-16, OR-68)", () => {
     expect(exercises.every((e) => e.superset_group === undefined)).toBe(true);
   });
 });
+
+describe("no exercise twice in a session (stress test 13)", () => {
+  const scaffold = scaffoldOf("B01");
+  const free = buildPlanFromPicks(scaffold, [], CATALOG);
+  const [first, second] = free.strength[0]!.exercises;
+  const sessionOf = (built: typeof free) => built.strength[0]!.exercises;
+
+  it("reports the second place that names the same exercise", () => {
+    const built = buildPlanFromPicks(
+      scaffold,
+      [
+        { slot_id: first!.slot_id, exercise_id: first!.exercise_id },
+        { slot_id: second!.slot_id, exercise_id: first!.exercise_id },
+      ],
+      CATALOG,
+    );
+    expect(built.repeated_exercise_slot_ids).toEqual([second!.slot_id]);
+    expect(free.repeated_exercise_slot_ids).toEqual([]);
+  });
+
+  it("fills an unpicked place around a pick instead of doubling it", () => {
+    const built = buildPlanFromPicks(
+      scaffold,
+      [{ slot_id: second!.slot_id, exercise_id: first!.exercise_id }],
+      CATALOG,
+    );
+    const ids = sessionOf(built).map((e) => e.exercise_id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(built.repeated_exercise_slot_ids).toEqual([]);
+  });
+});

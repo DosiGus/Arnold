@@ -641,12 +641,12 @@ describe("legFactorByRuns (F21)", () => {
 describe("PlanRuleCode register (E6 3, decision 38)", () => {
   const all = constants.PLAN_RULE_CODES as readonly string[];
 
-  test("has exactly 91 codes: 22 hard, 1 overridable, 68 hint", () => {
+  test("has exactly 93 codes: 22 hard, 1 overridable, 70 hint", () => {
     expect(constants.PLAN_RULE_CODES_HARD).toHaveLength(22);
     expect(constants.PLAN_RULE_CODES_OVERRIDABLE).toHaveLength(1);
-    expect(constants.PLAN_RULE_CODES_HINT).toHaveLength(68);
-    expect(all).toHaveLength(91);
-    expect(new Set(all).size).toBe(91);
+    expect(constants.PLAN_RULE_CODES_HINT).toHaveLength(70);
+    expect(all).toHaveLength(93);
+    expect(new Set(all).size).toBe(93);
   });
 
   test("run_inside_heavy_leg_session is hard, only protected areas are overridable (OR-01)", () => {
@@ -671,6 +671,6 @@ describe("PlanRuleCode register (E6 3, decision 38)", () => {
     ]);
     for (const code of constants.OVERRIDE_ERROR_CODES)
       expect(all).not.toContain(code);
-    expect(all.length + constants.OVERRIDE_ERROR_CODES.length).toBe(94);
+    expect(all.length + constants.OVERRIDE_ERROR_CODES.length).toBe(96);
   });
 });

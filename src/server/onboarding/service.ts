@@ -31,6 +31,7 @@
  * Onboarding state lives in its own repository, never in the six Arnold tables
  * (`CONFIG.onboarding_storage = BACKEND_ONLY`).
  */
+import { createHash } from "node:crypto";
 import type { PlannerRoute } from "../planner-config.js";
 import type { SuggestedGoal } from "../../analytics/goal-suggestions.js";
 import {
@@ -52,6 +53,7 @@ import {
   OnboardingErrorCodeSchema,
   OnboardingStateSchema,
   OnboardingToolInputs,
+  canBuildOnboardingPlanDirectly,
   splitsForDays,
   stepForStatus,
   WEEKDAYS,
@@ -121,16 +123,35 @@ import {
   type OnboardingMachineState,
   type TransitionEffect,
 } from "./state-machine.js";
-import { loadEstimates, startLoadFor, withStartLoads } from "./start-loads.js";
+import {
+  loadEstimates,
+  loadFloorFor,
+  startLoadFor,
+  withStartLoads,
+} from "./start-loads.js";
 import { HEALTH_NOTICE_TEXT_VERSION } from "../../shared/health-notice.js";
-import { MIN_AGE_YEARS } from "../../analytics/planner/constants.js";
+import {
+  MIN_AGE_YEARS,
+  SETS_BELOW_MINIMUM_HINT,
+} from "../../analytics/planner/constants.js";
 import type { DraftStartLoads } from "../plan/service.js";
 import type { PlannerProfileResult } from "../plan/planner-profile.js";
-import { BriefInputMissingError, buildBriefV2 } from "./brief-v2.js";
+import {
+  BriefInputMissingError,
+  buildBriefV2,
+  namedLifts,
+} from "./brief-v2.js";
+import { keepNamedLifts } from "./named-lifts.js";
 import { createPlannerProfileSource } from "./planner-source.js";
 import { warmupSets } from "../../analytics/warmup.js";
 import { weightStep } from "../../analytics/progression.js";
 import { similarExercises } from "../../shared/exercise-alternatives.js";
+import { highLoadIds } from "../../analytics/planner/exercise-traits.js";
+import {
+  equipmentOk,
+  placeOfWeekday,
+} from "../../analytics/planner/candidates.js";
+import { activeTempAreas } from "../../analytics/planner/protect-temp.js";
 import {
   ExerciseAlternativesInputSchema,
   ExerciseAlternativesSchema,
@@ -151,14 +172,26 @@ import {
 } from "../../analytics/plan-quality.js";
 import {
   PLAN_INSIGHTS_VERSION,
+  planSummaryOf,
   buildPlanInsights,
 } from "../../analytics/plan-insights.js";
-import { deriveRuleInput } from "../../analytics/plan-rules/evaluate.js";
-import { withPlannedTarget } from "../../analytics/planner/template-volume.js";
+import {
+  deriveRuleInput,
+  evaluatePlan,
+} from "../../analytics/plan-rules/evaluate.js";
+import { cardDaysOf } from "../../analytics/plan-rules/card-week.js";
+import {
+  focusGroupsOf,
+  withPlannedTarget,
+} from "../../analytics/planner/template-volume.js";
 import { planWhyOf } from "../../analytics/planner/why.js";
+import { planLimitsOf } from "../../analytics/planner/plan-limits.js";
+import { focusGainOf } from "../../analytics/planner/focus-gain.js";
+import { cappedPullUpReps, pullUpTooHard } from "../../analytics/start-load.js";
 import type { IsoWeekday, VolumeGroup } from "../../analytics/planner/types.js";
 import {
   buildPlanFromPicks,
+  easePullUps,
   type BuiltExercise,
   type BuiltPlan,
 } from "../plan/build-from-picks.js";
@@ -169,8 +202,11 @@ import {
   planUnderCheck,
 } from "../plan/plan-under-check.js";
 import { catalogForPlanner, plannerStateFor } from "../plan/planner-profile.js";
-import { COMBINE_TRANSITION_MIN } from "../../analytics/planner/constants.js";
-import { buildStoredScaffold, type PlannedScaffold } from "../plan/scaffold.js";
+import {
+  buildStoredScaffold,
+  canonical,
+  type PlannedScaffold,
+} from "../plan/scaffold.js";
 import { localDay } from "../run/views.js";
 import type {
   PlanWriteResponse,
@@ -297,10 +333,21 @@ const plannerFailed = () =>
 
 /** Display names of the check's volume groups that the setup card lacks. */
 const VOLUME_GROUP_LABEL: Partial<Record<VolumeGroup, string>> = {
-  legs_front: "Beinvorderseite",
-  legs_back: "Beinrückseite",
+  // The words of the focus question and of the check's findings.
+  legs_front: "Beine vorn",
+  legs_back: "Beine hinten",
   calves: "Waden",
 };
+
+/** Findings that say heavy legs and a hard or long run came too close. */
+const LEG_SPACING_CODES = new Set<string>([
+  "hard_run_after_heavy_legs",
+  "run_inside_heavy_leg_session",
+  "hard_run_same_day_heavy_legs",
+  "long_run_next_to_heavy_legs",
+  "hard_run_before_heavy_legs",
+  "long_run_before_heavy_legs",
+]);
 
 /** Errors of the plan service that keep their code in the setup. */
 const PLAN_ERRORS_KEPT = new Set<OnboardingErrorCode>([
@@ -387,9 +434,11 @@ function publicSession(
     last_error: lastError,
     ...rest
   } = session;
-  const { proposed_at_utc: _proposed, ...draftRef } = draft ?? {
-    proposed_at_utc: "",
-  };
+  const {
+    proposed_at_utc: _proposed,
+    answers_hash: _answers,
+    ...draftRef
+  } = draft ?? { proposed_at_utc: "", answers_hash: "" };
   const { confirmed_at_utc: _confirmed, ...confirmedRef } = confirmed ?? {
     confirmed_at_utc: "",
   };
@@ -410,6 +459,47 @@ function publicSession(
       ? { code: lastError.code, message: lastError.message }
       : null,
   };
+}
+
+export const PLAN_OUTDATED =
+  "Deine Angaben haben sich seit diesem Vorschlag geändert. Erstelle den Plan neu, dann kannst du ihn bestätigen.";
+
+/**
+ * The answers a plan is built from, as one hash. Not part of it: the health
+ * notice and the deselected goals, which the plan card itself changes.
+ * An empty list says the same as no answer.
+ */
+function answersHash(profile: OnboardingProfile): string {
+  const { health_notice: _notice, ...person } = profile.person;
+  const { goal_opt_out: _goals, ...training } = profile.training;
+  const answered = (part: object) =>
+    Object.fromEntries(
+      Object.entries(part).filter(
+        ([, value]) => !(Array.isArray(value) && value.length === 0),
+      ),
+    );
+  return createHash("sha256")
+    .update(
+      canonical({ person: answered(person), training: answered(training) }),
+    )
+    .digest("hex");
+}
+
+/**
+ * A built draft whose answers have changed since: rebuild, never confirm.
+ * A draft stored before the hash existed counts as outdated as soon as the
+ * answers were saved after it.
+ */
+function planOutdated(session: OnboardingRecord["session"]): boolean {
+  const draft = session.plan_draft_reference;
+  if (session.status === "COMPLETED" || draft?.origin !== "ai_proposal")
+    return false;
+  if (draft.answers_hash !== undefined)
+    return draft.answers_hash !== answersHash(session.profile);
+  const saved = session.profile.updated_at_utc;
+  return (
+    saved !== null && Date.parse(saved) > Date.parse(draft.proposed_at_utc)
+  );
 }
 
 export class OnboardingService {
@@ -447,6 +537,7 @@ export class OnboardingService {
     return {
       plan_version_id: draft.plan_version_id,
       estimate: (item, exercise) => startLoadFor(profile, exercise, item),
+      reps: (item) => cappedPullUpReps(item, profile.training.known_pull_up),
     };
   }
 
@@ -789,6 +880,13 @@ export class OnboardingService {
         status: "completed",
         blocked_reason: null,
       };
+    // An outdated draft can only be rebuilt: never ask to confirm it again.
+    if (planOutdated(record.session))
+      return {
+        ...base,
+        status: confirmation ? "superseded" : "not_ready",
+        blocked_reason: PLAN_OUTDATED,
+      };
     if (!confirmation)
       return {
         ...base,
@@ -941,6 +1039,7 @@ export class OnboardingService {
         can_confirm_plan:
           !expired &&
           allowedEvents(machine).includes("CONFIRM_PLAN") &&
+          !planOutdated(session) &&
           (validation?.valid ?? false),
         route: this.planner,
       }),
@@ -962,6 +1061,9 @@ export class OnboardingService {
       ...(session.status === "WAITING_FOR_PLAN_PROPOSAL" &&
       record.applied[BRIEF_READ] === session.revision
         ? { plan_build_started: true as const }
+        : {}),
+      ...(plan && planOutdated(session)
+        ? { plan_outdated: true as const }
         : {}),
       exercise_choices: exerciseChoices(session.profile),
       load_estimates: plan
@@ -1049,6 +1151,7 @@ export class OnboardingService {
       )
         slot_ids.set(item.plan_item_id, item.slot_id);
     let input: ReturnType<typeof deriveRuleInput>;
+    let findings: ReturnType<typeof evaluatePlan>["findings"] = [];
     try {
       const zone = checkTimezone(dataset);
       const now = this.clock();
@@ -1064,22 +1167,30 @@ export class OnboardingService {
         ),
       });
       const draft = row.status === "draft";
-      input = deriveRuleInput(
-        planUnderCheck(plan, { slot_ids }, dataset.exercises),
+      const checked = planUnderCheck(plan, { slot_ids }, dataset.exercises);
+      const context = {
+        week_state: draft ? draftWeekState(state, scaffold.profile) : state,
+        version_state: draft ? ("draft" as const) : ("active" as const),
+        hints_already_reported: [],
+      };
+      input = deriveRuleInput(checked, scaffold, scaffold.profile, context);
+      findings = evaluatePlan(
+        checked,
         scaffold,
         scaffold.profile,
-        {
-          week_state: draft ? draftWeekState(state, scaffold.profile) : state,
-          version_state: draft ? "draft" : "active",
-          hints_already_reported: [],
-        },
-      );
+        [],
+        context,
+      ).findings;
     } catch {
       throw plannerFailed();
     }
 
     const targets = input.week?.weekly_sets_target ?? {};
     const weekly_sets: PlanInsights["weekly_sets"] = [];
+    const labelOf = (group: VolumeGroup) =>
+      VOLUME_GROUP_LABEL[group] ??
+      MUSCLE_GROUP_LABEL[group as keyof typeof MUSCLE_GROUP_LABEL] ??
+      group;
     for (const group of Object.keys(targets) as VolumeGroup[]) {
       const sets = input.weekly_sets[group];
       // Unknown stays unknown: no row rather than 0 sets.
@@ -1089,15 +1200,47 @@ export class OnboardingService {
         entry === undefined
           ? null
           : withPlannedTarget(entry, targets[group] as number);
+      // A group the check calls too low is never "in range" on the card: it
+      // is shown against the whole usual frame the check measures it by, not
+      // against the tolerance around the lower target of this week.
+      const low = findings.some(
+        (f) =>
+          (f.code === "volume_below_range" ||
+            f.code === "weekly_sets_below_minimum") &&
+          f.scope.muscle_group === group,
+      );
+      let min = range?.allowed_min ?? null;
+      let max = range?.allowed_max ?? null;
+      if (low && entry !== undefined) {
+        min = Math.max(SETS_BELOW_MINIMUM_HINT, entry.range_min);
+        max = Math.max(entry.range_max, min);
+      }
       weekly_sets.push({
         muscle_group: group,
-        label:
-          VOLUME_GROUP_LABEL[group] ??
-          MUSCLE_GROUP_LABEL[group as keyof typeof MUSCLE_GROUP_LABEL] ??
-          group,
-        sets: Math.round(sets),
-        min: range === null ? null : range.allowed_min,
-        max: range === null ? null : range.allowed_max,
+        label: labelOf(group),
+        sets: low ? Math.floor(sets) : Math.round(sets),
+        min,
+        max,
+        note: null,
+      });
+    }
+    // A chosen focus without a weekly target (arms, core) still gets its row,
+    // without a range.
+    const legSplit = "legs_front" in targets || "legs_back" in targets;
+    const focused = scaffold.profile.focus_muscle_groups.flatMap((name) =>
+      name === "arms" || name === "calves"
+        ? [name as VolumeGroup]
+        : (focusGroupsOf(name, legSplit) ?? []),
+    );
+    for (const group of new Set(focused)) {
+      const sets = input.weekly_sets[group];
+      if (group in targets || sets === null) continue;
+      weekly_sets.push({
+        muscle_group: group,
+        label: labelOf(group),
+        sets: Math.round(sets ?? 0),
+        min: null,
+        max: null,
         note: null,
       });
     }
@@ -1118,22 +1261,22 @@ export class OnboardingService {
       (r) => r.status === "active",
     );
     const week: PlanInsights["week"] = [];
+    // Minutes follow the plan as it is now, not the days of the scaffold.
+    const days = cardDaysOf(input);
+    const strength = plan.sessions.filter((s) =>
+      s.exercises.some((e) => e.status === "active"),
+    );
+    const runs = (plan.run_sessions ?? []).filter((r) => r.status === "active");
     for (let day = 1 as IsoWeekday; day <= 7; day = (day + 1) as IsoWeekday) {
-      const kinds: Array<"strength" | "run" | "mobility"> = [];
-      if (
-        plan.sessions.some(
-          (s) =>
-            s.preferred_weekday === day &&
-            s.exercises.some((e) => e.status === "active"),
-        )
-      )
-        kinds.push("strength");
-      if (
-        (plan.run_sessions ?? []).some(
-          (r) => r.status === "active" && r.preferred_weekday === day,
-        )
-      )
-        kinds.push("run");
+      // One entry per unit, so two on a day stay two.
+      const kinds: Array<"strength" | "run" | "mobility"> = [
+        ...strength
+          .filter((s) => s.preferred_weekday === day)
+          .map(() => "strength" as const),
+        ...runs
+          .filter((r) => r.preferred_weekday === day)
+          .map(() => "run" as const),
+      ];
       if (
         routines.some(
           (r) =>
@@ -1145,49 +1288,15 @@ export class OnboardingService {
         )
       )
         kinds.push("mobility");
-      const planned = input.week?.days.find((d) => d.weekday === day);
       // OR-108: mobility after strength, the cardio finisher and the combined
       // run are voluntary extras; they are shown apart and do not add to the
       // minutes of the day.
-      const session = planned?.strength
-        ? scaffold.template.sessions.find(
-            (s) => s.session_key === planned.strength!.session_key,
-          )
-        : undefined;
-      const combine =
-        planned?.strength?.combine_run_min !== undefined
-          ? planned.strength.combine_run_min
-          : (session?.combine_run_min ?? null);
-      const combined =
-        combine === null || combine <= 0 ? 0 : combine + COMBINE_TRANSITION_MIN;
-      const optional =
-        (session?.cardio_finisher_min ?? 0) +
-        (session?.mobility_after_min ?? 0) +
-        combined;
-      const units = planned
-        ? [
-            ...(planned.strength
-              ? [
-                  planned.strength.planned_min === null
-                    ? null
-                    : Math.max(0, planned.strength.planned_min - optional),
-                ]
-              : []),
-            // The combined run is part of the extras, not of the day's runs.
-            ...planned.runs
-              .filter((r) => !(combined > 0 && r.minutes === combine))
-              .map((r) => r.minutes),
-            ...planned.cardio.map((c) => c.minutes),
-          ]
-        : [];
+      const { minutes, optional } = days[day - 1]!;
       week.push({
         weekday: day,
         kinds,
         leg_load: input.leg_load_by_weekday[day]?.level ?? "none",
-        minutes:
-          units.length === 0 || units.some((m) => m === null)
-            ? null
-            : (units as number[]).reduce((a, b) => a + b, 0),
+        minutes,
         ...(optional > 0 ? { optional_minutes: optional } : {}),
       });
     }
@@ -1196,12 +1305,70 @@ export class OnboardingService {
       if (routine.kind === "morning")
         for (const day of routine.weekdays) morning.add(day as IsoWeekday);
 
+    const budget = scaffold.profile.session_minutes;
+    const strengthOverBudget = strength.flatMap(({ session_id }) => {
+      const minutes = input.session_minutes[session_id]?.strength_minutes;
+      return minutes != null && minutes > budget
+        ? [{ session_id, minutes, budget }]
+        : [];
+    });
+    const summary = planSummaryOf(
+      week,
+      input.plan.cardio.map((c) => c.weekday),
+    );
+    const strengthOnly = runs.length === 0 && input.plan.cardio.length === 0;
     // Kevin 05.12.2026: the plan in two sentences, from Arnold's figures.
     const why = planWhyOf(
       scaffold.template,
       scaffold.profile.session_minutes,
       Object.fromEntries(weekly_sets.map((r) => [r.muscle_group, r.sets])),
       scaffold.profile.focus_muscle_groups,
+      {
+        strength_sessions: strength.length,
+        strength_days: summary.strength_days,
+        runs: runs.filter((r) => !r.is_race).length,
+        rest_days: summary.rest_weekdays.length,
+        heavy_leg_days: week
+          .filter((d) => d.leg_load === "heavy")
+          .map((d) => d.weekday),
+        // Only where it is the same figure as "Pro Einheit" on the card.
+        minutes:
+          strengthOnly && strength.length === summary.strength_days
+            ? summary.minutes_per_session
+            : null,
+        leg_spacing_kept: !findings.some((f) => LEG_SPACING_CODES.has(f.code)),
+        sets_in_range: weekly_sets.every(
+          (r) =>
+            (r.min === null || r.sets >= r.min) &&
+            (r.max === null || r.sets <= r.max),
+        ),
+        focus_gained: focusGain(scaffold, dataset, active),
+      },
+    );
+    const items = input.plan.sessions.flatMap((s) => s.items);
+    const weeklyRuns = runs.filter((r) => !r.is_race);
+    const limits = planLimitsOf(
+      scaffold.template,
+      scaffold.profile,
+      {
+        runs: weeklyRuns.length,
+        run_weekdays: new Set(
+          weeklyRuns.flatMap((r) =>
+            r.preferred_weekday === null
+              ? []
+              : [r.preferred_weekday as IsoWeekday],
+          ),
+        ),
+        strength_sessions: strength.length,
+        patterns: new Set(
+          items.flatMap((i) =>
+            i.traits?.measure === "reps" ? [i.traits.pattern] : [],
+          ),
+        ),
+        exercise_ids: new Set(items.map((i) => i.exercise_id)),
+      },
+      (id) =>
+        dataset.exercises.find((e) => e.exercise_id === id)?.name_de ?? null,
     );
     return {
       version: PLAN_INSIGHTS_VERSION,
@@ -1209,7 +1376,12 @@ export class OnboardingService {
       uncounted_exercise_ids: uncounted,
       week,
       morning_weekdays: [...morning].sort((a, b) => a - b),
+      ...(strengthOverBudget.length
+        ? { strength_over_budget: strengthOverBudget }
+        : {}),
+      summary,
       ...(why ? { why_de: why } : {}),
+      ...(limits.length ? { limits_de: limits } : {}),
     };
   }
 
@@ -1441,7 +1613,7 @@ export class OnboardingService {
    * Without a stored setup the figures carry no range (experience unknown).
    */
   async planCard(raw: unknown, context?: unknown): Promise<PlanCard> {
-    PlanCardInputSchema.parse(raw);
+    const input = PlanCardInputSchema.parse(raw);
     const principal = await this.establish(context);
     const record = await this.options.repository.findLatestByOwner(
       principal.subject,
@@ -1461,11 +1633,17 @@ export class OnboardingService {
       load_estimates: [],
       profile,
     };
-    if (!this.options.plans) return PlanCardSchema.parse(empty);
+    if (!this.options.plans && !input.plan_version_id)
+      return PlanCardSchema.parse(empty);
     let plan: TrainingPlanVersion;
     try {
-      plan = (await this.options.plans.getPlan({})).plan;
+      const selected = await this.options.plans?.getPlan(input, context);
+      if (!selected)
+        throw fail("PLAN_NOT_FOUND", "Dieser Plan ist nicht abrufbar.");
+      plan = selected.plan;
     } catch {
+      if (input.plan_version_id)
+        throw fail("PLAN_NOT_FOUND", "Dieser Plan ist nicht abrufbar.");
       // No plan yet is an answer the card shows, not an error.
       return PlanCardSchema.parse(empty);
     }
@@ -1511,16 +1689,19 @@ export class OnboardingService {
       (e) => e.plan_item_id === input.plan_item_id,
     )!;
     const training = record.session.profile.training;
-    const possible = new Set(
-      exercisesFor(training.environment, training.equipment ?? []).map(
-        (e) => e.exercise_id,
-      ),
-    );
+    const possible = await this.possibleFor(record, plan, session);
     const exclude = [
       ...session.exercises
         .filter((e) => e.status === "active")
         .map((e) => e.exercise_id),
       ...(training.avoided_exercise_ids ?? []),
+      // Too much load for an area the user protects: the plan could not be
+      // confirmed with it.
+      ...highLoadIds(await this.protectedNow(record.session.profile)),
+      // A pull-up the user's own maximum cannot carry (N6).
+      ...["pull-up", "chin-up", "weighted-pull-up"].filter((exercise_id) =>
+        pullUpTooHard({ ...item, exercise_id }, training.known_pull_up),
+      ),
       // Not possible where the user trains: the setup's own filter.
       ...STARTER_EXERCISES.filter((e) => !possible.has(e.exercise_id)).map(
         (e) => e.exercise_id,
@@ -1530,6 +1711,54 @@ export class OnboardingService {
       plan_item_id: item.plan_item_id,
       alternatives: similarExercises(item.exercise_id, { exclude }),
     });
+  }
+
+  /**
+   * The exercises that can be done where this session takes place: with a
+   * planned week the place the check measures it by (mixed places: the day's
+   * place, else the smallest common set), else the setup's own filter.
+   */
+  private async possibleFor(
+    record: OnboardingRecord,
+    plan: TrainingPlanVersion,
+    session: TrainingPlanVersion["sessions"][number],
+  ): Promise<ReadonlySet<string>> {
+    const row =
+      this.planner === "v2"
+        ? (await this.options.read()).plans.find(
+            (p) => p.plan_version_id === plan.plan_version_id,
+          )
+        : undefined;
+    const scaffold = asStored(row?.week_scaffold ?? null);
+    const training = record.session.profile.training;
+    if (scaffold?.kind !== "planned")
+      return new Set(
+        exercisesFor(training.environment, training.equipment ?? []).map(
+          (e) => e.exercise_id,
+        ),
+      );
+    const checked = scaffold.profile;
+    const place = placeOfWeekday(
+      checked,
+      (session.preferred_weekday ?? null) as IsoWeekday | null,
+    );
+    return new Set(
+      STARTER_EXERCISES.filter((e) => equipmentOk(e, place, checked)).map(
+        (e) => e.exercise_id,
+      ),
+    );
+  }
+
+  /**
+   * The areas the user protects today, fixed and temporary. A temporary one
+   * counts by the local day of the account's zone; unreadable data throws.
+   */
+  private async protectedNow(profile: OnboardingProfile) {
+    const { protect_areas = [], protect_areas_temp = [] } = profile.person;
+    if (!protect_areas_temp.length) return protect_areas;
+    const zone = checkTimezone(await this.options.read());
+    const today = localDay(this.clock().toISOString(), zone);
+    return [...protect_areas, ...activeTempAreas(protect_areas_temp, today)];
   }
 
   async getOnboardingState(
@@ -1862,6 +2091,65 @@ export class OnboardingService {
     });
   }
 
+  /** Builds the default draft for the current answers without a model brief. */
+  async buildPlanProposal(
+    raw: unknown,
+    context?: unknown,
+  ): Promise<OnboardingResponse> {
+    return this.run(
+      "build_onboarding_plan",
+      raw,
+      context,
+      async (input, catalog) => {
+        const { record, principal } = await this.open(
+          context,
+          input.request_id,
+        );
+        if (this.replay(record, input.request_id))
+          return { state: await this.project(record, catalog), replayed: true };
+        this.assertRevision(record, input.expected_revision, input.request_id);
+        const { profile, plan_draft_reference, status } = record.session;
+        if (!canBuildOnboardingPlanDirectly(profile, this.planner))
+          throw fail(
+            "VALIDATION_ERROR",
+            "Für diese Angaben brauchst du den Planvorschlag im Gespräch.",
+          );
+        if (!this.options.plans)
+          throw fail(
+            "PLAN_WRITE_UNAVAILABLE",
+            "In dieser Umgebung kann kein Planentwurf gespeichert werden.",
+          );
+        if (!isProfileComplete(profile, this.planner))
+          throw fail(
+            "PROFILE_INCOMPLETE",
+            "Für den Planvorschlag fehlen noch Angaben. Ergänze sie in der Karte.",
+          );
+        this.assertRunReady(profile);
+        if (
+          !input.rebuild &&
+          status === "REVIEWING_PLAN" &&
+          plan_draft_reference?.answers_hash === answersHash(profile)
+        ) {
+          const state = await this.project(record, catalog);
+          if (state.plan) return { state, replayed: true };
+        }
+        return this.proposeFromPicks(
+          {
+            request_id: input.request_id,
+            name: "Dein Trainingsplan",
+            origin: "ai_proposal",
+            sessions: [],
+          },
+          record,
+          principal,
+          catalog,
+          context,
+          true,
+        );
+      },
+    );
+  }
+
   /**
    * Takes a structured plan proposal and stores it as an editable draft.
    *
@@ -2004,6 +2292,7 @@ export class OnboardingService {
                 input.sessions,
                 current.session.profile,
                 await catalog(),
+                () => input.origin === "ai_proposal",
               ),
             ),
             ...(input.custom_exercises?.length
@@ -2109,6 +2398,9 @@ export class OnboardingService {
               exercise_count: version.exercise_count,
               proposed_at_utc: this.now(),
               proposed_by: input.origin === "manual" ? "user" : "chatgpt",
+              ...(input.origin === "ai_proposal"
+                ? { answers_hash: answersHash(next.session.profile) }
+                : {}),
             },
           },
         }),
@@ -2138,6 +2430,7 @@ export class OnboardingService {
     principal: OnboardingPrincipal,
     catalog: Catalog,
     context: unknown,
+    automatic = false,
   ): Promise<{ state: OnboardingState }> {
     const plans = this.options.plans!;
     const profile = record.session.profile;
@@ -2177,7 +2470,9 @@ export class OnboardingService {
       if (build.status === "conflict")
         throw fail(
           "PLAN_PROPOSAL_INVALID",
-          `Mit diesen Angaben lässt sich keine Woche nach den Regeln bauen. ${build.template.conflicts.map((c) => c.detail_de).join(" ")} Den Nutzer fragen, was sich ändern soll, mit update_onboarding_profile speichern und den Brief neu holen. Es wurde nichts gespeichert.`,
+          automatic
+            ? build.template.conflicts.map((c) => c.detail_de).join(" ")
+            : `Mit diesen Angaben lässt sich keine Woche nach den Regeln bauen. ${build.template.conflicts.map((c) => c.detail_de).join(" ")} Den Nutzer fragen, was sich ändern soll, mit update_onboarding_profile speichern und den Brief neu holen. Es wurde nichts gespeichert.`,
           build.template.conflicts.flatMap((c) => [c.code, ...c.options_de]),
         );
       if (build.status !== "ok") throw plannerFailed();
@@ -2187,55 +2482,91 @@ export class OnboardingService {
       if (error instanceof OnboardingError) throw error;
       throw plannerFailed();
     }
-    if (!(briefHashKey(scaffold.inputs_hash) in record.applied))
+    if (!automatic && !(briefHashKey(scaffold.inputs_hash) in record.applied))
       throw fail("PLAN_PROPOSAL_INVALID", STALE_BRIEF);
     const wrongPicks = [
       ...built.unknown_pick_slot_ids.map((id) => `unknown_slot_id: ${id}`),
       ...built.duplicate_pick_slot_ids.map((id) => `duplicate_slot_id: ${id}`),
+      ...built.repeated_exercise_slot_ids.map(
+        (id) => `repeated_exercise: ${id}`,
+      ),
     ];
     if (wrongPicks.length)
       throw fail(
         "PLAN_PROPOSAL_INVALID",
-        "Einige picks passen nicht zu den Plätzen der Woche: nur slot_id aus week_plan.sessions verwenden, jeden Platz höchstens einmal. Es wurde nichts gespeichert.",
+        "Einige picks passen nicht zu den Plätzen der Woche: nur slot_id aus week_plan.sessions verwenden, jeden Platz höchstens einmal, keine Übung doppelt in einer Einheit. Es wurde nichts gespeichert.",
         wrongPicks,
       );
 
     // Weights the chat was not told are Arnold's estimate, as in route v1;
     // each position keeps its place (`slot_id`).
     const known = await catalog();
-    const loaded: BuiltPlan = {
-      ...built,
-      strength: built.strength.map((session) => ({
-        ...session,
-        exercises: withStartLoads(
-          [
-            {
-              session_name: session.session_name,
-              exercises: session.exercises,
-            } as TrainingSessionInput,
-          ],
-          profile,
-          known,
-        )[0]!.exercises as BuiltExercise[],
-      })),
+    // Repetitions a pick named are the user's wish and stay.
+    const named = new Set(
+      (input.picks ?? [])
+        .filter((pick) => pick.rep_min != null || pick.rep_max != null)
+        .map((pick) => pick.slot_id),
+    );
+    const assemble = (from: BuiltPlan) => {
+      const eased = easePullUps(
+        from,
+        scaffold,
+        exercises,
+        profile.training.known_pull_up,
+        named,
+      );
+      const loaded: BuiltPlan = {
+        ...eased,
+        strength: eased.strength.map((session) => ({
+          ...session,
+          exercises: withStartLoads(
+            [
+              {
+                session_name: session.session_name,
+                exercises: session.exercises,
+              } as TrainingSessionInput,
+            ],
+            profile,
+            known,
+            (exercise) => !named.has((exercise as BuiltExercise).slot_id ?? ""),
+          )[0]!.exercises as BuiltExercise[],
+        })),
+      };
+      return {
+        // One plan write per onboarding request id: a retried submission is
+        // replayed by the plan service instead of creating a second draft.
+        request_id: `onb-plan-${input.request_id}`,
+        scaffold,
+        built: loaded,
+        overrides: input.overrides ?? [],
+        origin: input.origin === "manual" ? "manual" : "ai_proposal",
+        name: input.name,
+        ...(input.explanation ? { explanation: input.explanation } : {}),
+      } as const;
     };
-    const request = {
-      // One plan write per onboarding request id: a retried submission is
-      // replayed by the plan service instead of creating a second draft.
-      request_id: `onb-plan-${input.request_id}`,
-      scaffold,
-      built: loaded,
-      overrides: input.overrides ?? [],
-      origin: input.origin === "manual" ? "manual" : "ai_proposal",
-      name: input.name,
-      ...(input.explanation ? { explanation: input.explanation } : {}),
-    } as const;
 
     // Checked before anything is stored (dry run): nothing to undo.
-    const checked = await plans.createFromScaffold(
-      { ...request, dry_run: true },
-      context,
+    const check = (request: ReturnType<typeof assemble>) =>
+      plans.createFromScaffold({ ...request, dry_run: true }, context);
+    // With the user's own lifts in, as long as that plan passes the check.
+    const picks = input.picks ?? [];
+    const kept = keepNamedLifts(
+      scaffold,
+      picks,
+      exercises,
+      namedLifts(profile),
+      new Set(profile.training.preferred_exercise_ids ?? []),
     );
+    let request = assemble(
+      kept === picks
+        ? built
+        : buildPlanFromPicks(scaffold, [...kept], exercises),
+    );
+    let checked = await check(request);
+    if (kept !== picks && (!checked.ok || !checked.result?.plan)) {
+      request = assemble(built);
+      checked = await check(request);
+    }
     this.assertProposalValid(checked);
 
     const current = await this.openProposalPhase(
@@ -2381,6 +2712,8 @@ export class OnboardingService {
             `draft_plan_version_id=${reference.plan_version_id}`,
           ],
         );
+      if (planOutdated(record.session))
+        throw fail("PLAN_PROPOSAL_REQUIRED", PLAN_OUTDATED);
 
       const { plan, validation } = await this.referencedPlan(record);
       if (!plan)
@@ -3093,6 +3426,28 @@ function planQuality(
   });
 }
 
+/** Focus groups with more sets than without; null when that is unknown. */
+function focusGain(
+  scaffold: PlannedScaffold,
+  dataset: ArnoldDataset,
+  active: readonly { exercise_id: string; target_sets?: number | null }[],
+): string[] | null {
+  try {
+    return focusGainOf(
+      scaffold.profile,
+      scaffold.template.mode,
+      catalogForPlanner(dataset),
+      active.map((e) => ({
+        exercise_id: e.exercise_id,
+        sets: e.target_sets ?? null,
+      })),
+    );
+  } catch {
+    // The text then promises nothing; the check has its own failure path.
+    return null;
+  }
+}
+
 /** Arnold's figures for the plan card, from the referenced plan. */
 function planInsights(
   plan: TrainingPlanVersion,
@@ -3230,6 +3585,17 @@ function sessionWarmup(
   };
 }
 
+/** `lightest_kg` of an open position the equipment cannot go low enough for. */
+function lightestOf(
+  profile: OnboardingProfile,
+  exercise: ArnoldExercise | undefined,
+  item: TrainingPlanVersion["sessions"][number]["exercises"][number],
+) {
+  const kg =
+    item.target_load_kg === null ? loadFloorFor(profile, exercise, item) : null;
+  return kg === null ? {} : { lightest_kg: kg };
+}
+
 /** What the editable proposal card shows besides the plan itself. */
 function proposalDetails(
   plan: TrainingPlanVersion,
@@ -3255,6 +3621,7 @@ function proposalDetails(
       warmup: sessionWarmup(items, byId),
       exercises: items.map((item) => ({
         plan_item_id: item.plan_item_id,
+        ...lightestOf(profile, byId.get(item.exercise_id), item),
         equipment_label:
           starterExercise(item.exercise_id)?.equipment_label ?? null,
         can_have_load:

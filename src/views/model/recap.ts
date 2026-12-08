@@ -167,7 +167,6 @@ const REVIEW_TITLE: Record<ReviewOfferView["kind"], string> = {
   declared_mismatch: "Passt dein Plan noch?",
   step_goal: "Dein Schrittziel",
   lighter_week: "Leichtere Woche?",
-  missed_move: "Einheit verschieben?",
 };
 
 /**
@@ -187,13 +186,11 @@ export function reviewOfferNote(
   const sentence =
     o.swap && swapFrom && swapTo
       ? `Ja, ich möchte ${swapFrom} gegen ${swapTo} tauschen.`
-      : o.kind === "missed_move"
-        ? "Ja, ich möchte die verpasste Einheit verschieben."
-        : o.kind === "lighter_week"
-          ? "Ja, ich möchte eine leichtere Woche."
-          : o.kind === "step_goal"
-            ? "Ja, ich möchte das Schrittziel besprechen."
-            : "Ja, ich möchte das Angebot von Arnold besprechen.";
+      : o.kind === "lighter_week"
+        ? "Ja, ich möchte eine leichtere Woche."
+        : o.kind === "step_goal"
+          ? "Ja, ich möchte das Schrittziel besprechen."
+          : "Ja, ich möchte das Angebot von Arnold besprechen.";
   return {
     offerId: o.offer_id,
     tag: notice ? "Hinweis" : "Angebot",

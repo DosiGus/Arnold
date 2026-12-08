@@ -157,6 +157,7 @@ import {
   loadModel,
   rebindSessions,
   settleRunAnchors,
+  followWeekdayNames,
   unitWeekdays,
   type DraftModel,
   type EditContext,
@@ -438,6 +439,8 @@ const CHANGE_EVENT: Partial<
 export type DraftStartLoads = {
   plan_version_id: string;
   estimate: (item: ArnoldPlanItem, exercise: ArnoldExercise) => number | null;
+  /** Repetitions the user's own figures allow for it; null = as they are. */
+  reps?: (item: ArnoldPlanItem) => { rep_min: number; rep_max: number } | null;
 };
 export type DraftStartLoadsProvider = (
   context: unknown,
@@ -1228,6 +1231,14 @@ export class TrainingPlanService {
       if (error instanceof PlanError) throw error;
       throw plannerFailed();
     }
+    if (built.repeated_exercise_slot_ids.length)
+      throw planError(
+        "VALIDATION_ERROR",
+        "Eine Übung steht zweimal in derselben Einheit. Für jeden Platz eine andere Übung wählen. Es wurde nichts gespeichert.",
+        built.repeated_exercise_slot_ids.map(
+          (id) => `repeated_exercise: ${id}`,
+        ),
+      );
     return this.createFromScaffold(
       {
         request_id: input.request_id,
@@ -1686,6 +1697,7 @@ export class TrainingPlanService {
       id: () => this.newId(),
       route: this.planner,
       ...(startLoads ? { startLoad: startLoads.estimate } : {}),
+      ...(startLoads?.reps ? { cappedReps: startLoads.reps } : {}),
     };
 
     if (
@@ -1761,9 +1773,10 @@ export class TrainingPlanService {
       // strength session to follow (B-10), with a planned scaffold a new
       // session takes over the place of a gone one (A-5), and every unit the
       // batch added or moved has a weekday (A-1).
-      settleRunAnchors(model, ctx);
+      settleRunAnchors(model, ctx, weekdaysBefore);
       rebindSessions(model, ctx);
       assertWeekdays(model, ctx, weekdaysBefore);
+      followWeekdayNames(model, ctx, weekdaysBefore);
       basedOn = null;
     }
 

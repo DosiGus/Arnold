@@ -58,7 +58,7 @@ const resourceUri = (
   kind: "dashboard" | "onboarding",
   file: string | undefined,
   preview?: PreviewUi,
-) => `ui://arnold/${kind}-v2-${preview ? "preview-v1" : bundleTag(file)}.html`;
+) => `ui://arnold/${kind}-v2-${preview ? "preview-v2" : bundleTag(file)}.html`;
 
 export const dashboardResourceUri = (
   file: string | undefined,

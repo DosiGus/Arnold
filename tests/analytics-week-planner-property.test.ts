@@ -261,7 +261,16 @@ describe("P2 to P4 days, rest days, fixed days", () => {
       const fixed = c.profile.training_days;
       if (fixed === null) continue;
       const uncapped = !capped(c);
-      for (const d of trainingDays(c.t)) expect(fixed, c.where).toContain(d);
+      // Stresstest r2: with extra the fixed days are the strength days;
+      // runs on their own days may lie besides them.
+      const extra =
+        c.profile.modules.strength &&
+        c.profile.modules.running &&
+        c.profile.run_placement === "extra";
+      for (const d of extra
+        ? c.t.sessions.map((s) => s.weekday)
+        : trainingDays(c.t))
+        expect(fixed, c.where).toContain(d);
       if (
         uncapped &&
         fixed.length === c.profile.days_per_week &&

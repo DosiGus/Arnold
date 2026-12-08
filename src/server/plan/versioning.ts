@@ -29,6 +29,8 @@ import {
   validateOverride,
 } from "../../analytics/plan-rules/overrides.js";
 import type { Override } from "../../analytics/planner/types.js";
+import { traitsOf } from "../../analytics/planner/exercise-traits.js";
+import { catalogForPlanner } from "./planner-profile.js";
 import {
   ArnoldPlanCardioSessionSchema,
   ArnoldPlanItemSchema,
@@ -144,6 +146,13 @@ export type EditContext = {
    */
   startLoad?: (item: ArnoldPlanItem, exercise: ArnoldExercise) => number | null;
   /**
+   * Repetitions the user's own figures allow for a swapped-in exercise (the
+   * pull-up maximum), set with `startLoad`; null = the place's stand.
+   */
+  cappedReps?: (
+    item: ArnoldPlanItem,
+  ) => { rep_min: number; rep_max: number } | null;
+  /**
    * The planning route (Handbuch 3.5). Only route v2 takes the exception
    * edits `set_plan_override`/`remove_plan_override` and the cardio edits
    * `add`/`update`/`remove_cardio_session`; absent or "v1" refuses them as
@@ -168,6 +177,64 @@ function withStartLoad(
 }
 
 const fail = planError;
+
+/**
+ * Route v2: an exercise stands once in a session, as the planner builds it
+ * and the brief demands it.
+ */
+function assertNewInSession(
+  ctx: EditContext,
+  model: DraftModel,
+  sessionId: string,
+  exerciseId: string,
+) {
+  if (ctx.route !== "v2") return;
+  const present = (model.sessionItems.get(sessionId) ?? []).some(
+    (id) => model.items.get(id)!.current.exercise_id === exerciseId,
+  );
+  if (present) throw fail("VALIDATION_ERROR", REPEATED_EXERCISE);
+}
+
+const REPEATED_EXERCISE =
+  "Diese Übung steht schon in dieser Einheit. Wähle eine andere oder erhöhe dort die Sätze.";
+
+/** How often each exercise appears. */
+function timesOf(exerciseIds: readonly string[]): Map<string, number> {
+  const times = new Map<string, number>();
+  for (const id of exerciseIds) times.set(id, (times.get(id) ?? 0) + 1);
+  return times;
+}
+
+/**
+ * The same rule for a session that arrives as a whole. `stored` names how
+ * often a session of the draft already holds an exercise: an older plan with
+ * a repeat can be rewritten as it is, never with one more.
+ */
+function assertOncePerSession(
+  ctx: EditContext,
+  session: TrainingSessionInput,
+  stored: ReadonlyMap<string, number> = new Map(),
+) {
+  if (ctx.route !== "v2") return;
+  for (const [id, times] of timesOf(
+    session.exercises.map((e) => e.exercise_id),
+  ))
+    if (times > Math.max(1, stored.get(id) ?? 0))
+      throw fail("VALIDATION_ERROR", REPEATED_EXERCISE, [
+        `${session.session_name}: ${id}`,
+      ]);
+}
+
+/** The most often one session of the draft holds each exercise. */
+function storedRepeats(model: DraftModel): Map<string, number> {
+  const most = new Map<string, number>();
+  for (const ids of model.sessionItems.values())
+    for (const [id, times] of timesOf(
+      ids.map((item) => model.items.get(item)!.current.exercise_id),
+    ))
+      most.set(id, Math.max(times, most.get(id) ?? 0));
+  return most;
+}
 /** Same normalisation Task 004 uses, so session names match across both domains. */
 const normalizeName = (value: string) =>
   value
@@ -275,6 +342,48 @@ function assertTargets(ctx: EditContext, candidate: ArnoldPlanItem): void {
       errors[0].message,
       errors.map((issue) => `${issue.code}: ${issue.message}`),
     );
+}
+
+/** Repetitions for a place that had none and no neighbour to take them from. */
+const REPS_AFTER_HOLD: readonly [number, number] = [8, 12];
+
+/**
+ * A replacement is measured by the new movement: a hold exercise gets its hold
+ * time in seconds and loses repetitions and RIR; a repetitions exercise on a
+ * held place takes the repetitions of a place with the same role.
+ */
+function followMeasure(
+  model: DraftModel,
+  ctx: EditContext,
+  exerciseId: string,
+  current: ArnoldPlanItem,
+  fields: Record<string, unknown>,
+): void {
+  const [entry] = catalogForPlanner({
+    exercises: [catalogEntry(ctx, exerciseId)],
+  });
+  const traits = traitsOf(entry!);
+  if (traits.measure === "seconds") {
+    fields.target_seconds = current.target_seconds ?? traits.hold_s;
+    fields.rep_min = null;
+    fields.rep_max = null;
+    fields.target_rir = null;
+    return;
+  }
+  if (current.target_seconds == null) return;
+  const peer = [...model.items.values()]
+    .map((s) => s.current)
+    .find(
+      (i) =>
+        i.status === "active" &&
+        i.rep_min !== null &&
+        i.rep_max !== null &&
+        i.exercise_role === current.exercise_role,
+    );
+  fields.target_seconds = null;
+  fields.rep_min = peer?.rep_min ?? REPS_AFTER_HOLD[0];
+  fields.rep_max = peer?.rep_max ?? REPS_AFTER_HOLD[1];
+  fields.target_rir = peer?.target_rir ?? fields.target_rir;
 }
 
 /**
@@ -974,25 +1083,76 @@ function assertNoDanglingMobility(model: DraftModel) {
  * the one live strength session on its own weekday; without exactly one
  * there, the batch is refused with the run's name. Route v1 keeps its
  * behaviour.
+ *
+ * A run and the session it follows also stay on one day (`before` are the
+ * weekdays before the batch): a moved session takes its run along; a run
+ * moved on its own follows the one strength session of its new day, else it
+ * stands on its own. A run the week was planned after strength with follows
+ * again as soon as a move leaves exactly one strength session on its day.
  */
-export function settleRunAnchors(model: DraftModel, ctx: EditContext): void {
+export function settleRunAnchors(
+  model: DraftModel,
+  ctx: EditContext,
+  before?: Map<string, number | null>,
+): void {
   if (ctx.route !== "v2") return;
   const live = new Set(model.sessionOrder);
+  const dayOf = (sessionId: string) =>
+    model.sessionSettings.get(sessionId)?.preferred_weekday ?? null;
+  const scaffold = model.plan.week_scaffold;
+  const plannedAfter = new Set(
+    scaffold?.kind === "planned"
+      ? scaffold.template.runs
+          .filter((r) => r.placement === "after_strength")
+          .map((r) => scaffold.bindings[`r:${r.run_slot_id}`])
+      : [],
+  );
   for (const id of model.runOrder) {
     const state = model.runSessions.get(id)!;
     const row = state.current;
     if (
       row.placement !== "after_strength" ||
-      row.after_session_id === undefined ||
-      live.has(row.after_session_id)
-    )
+      row.after_session_id === undefined
+    ) {
+      const day = row.preferred_weekday;
+      if (!before || !plannedAfter.has(id) || day === null) continue;
+      if (row.placement !== "own_day") continue;
+      const here = model.sessionOrder.filter((s) => dayOf(s) === day);
+      if (here.length !== 1) continue;
+      // Only when this batch moved the run or the strength of its day.
+      const was = model.sessionOrder.filter((s) => before.get(s) === day);
+      if (before.get(id) === day && was.length === 1 && was[0] === here[0])
+        continue;
+      state.current = ArnoldPlanRunSessionSchema.parse({
+        ...row,
+        placement: "after_strength",
+        after_session_id: here[0],
+      });
       continue;
+    }
     const sameDay = model.sessionOrder.filter(
       (sessionId) =>
         row.preferred_weekday !== null &&
-        model.sessionSettings.get(sessionId)?.preferred_weekday ===
-          row.preferred_weekday,
+        dayOf(sessionId) === row.preferred_weekday,
     );
+    if (live.has(row.after_session_id)) {
+      const anchorDay = dayOf(row.after_session_id);
+      if (!before || row.preferred_weekday === anchorDay) continue;
+      const was = before.get(id);
+      if (was !== undefined && was !== row.preferred_weekday) {
+        const { after_session_id: _anchor, ...rest } = row;
+        state.current = ArnoldPlanRunSessionSchema.parse(
+          sameDay.length === 1
+            ? { ...row, after_session_id: sameDay[0] }
+            : { ...rest, placement: "own_day" },
+        );
+      } else if (before.get(row.after_session_id) !== anchorDay)
+        state.current = ArnoldPlanRunSessionSchema.parse({
+          ...row,
+          preferred_weekday: anchorDay,
+        });
+      continue;
+    }
     if (sameDay.length === 1) {
       state.current = ArnoldPlanRunSessionSchema.parse({
         ...row,
@@ -1034,6 +1194,95 @@ export function unitWeekdays(model: DraftModel): Map<string, number | null> {
       model.cardioSessions.get(id)?.current.preferred_weekday ?? null,
     );
   return out;
+}
+
+const DAY_NAMES = [
+  "Montag",
+  "Dienstag",
+  "Mittwoch",
+  "Donnerstag",
+  "Freitag",
+  "Samstag",
+  "Sonntag",
+] as const;
+
+const ORDINALS = ["zweite", "dritte", "vierte"] as const;
+
+/** "Oberkörper Montag", "Lauf (Montag)", "Lauf, zweite am Montag". */
+const DAY_SUFFIX = (() => {
+  const day = `(${DAY_NAMES.join("|")})`;
+  const nth = `(?:${ORDINALS.join("|")})`;
+  return new RegExp(`^(.+?)(?: \\(${day}\\)|, ${nth} am ${day}| ${day})$`);
+})();
+
+/**
+ * The planner tells units of one name apart by their weekday ("Oberkörper
+ * Montag", "Lockerer Lauf (Samstag)"). A unit that moved takes its new day's
+ * name with it, so no name states a day the unit is not on. Where that name
+ * is taken (two of a kind on one day) it reads "…, zweite am <Tag>", and
+ * goes back to the plain form once that is free again. Runs and cardio keep
+ * the brackets. A name without a day stays as it is. Route v2.
+ */
+export function followWeekdayNames(
+  model: DraftModel,
+  ctx: EditContext,
+  before: Map<string, number | null>,
+): void {
+  if (ctx.route !== "v2") return;
+  const nameOf = (id: string) =>
+    model.sessionOrder.includes(id)
+      ? model.sessionNames.get(id)
+      : (model.runSessions.get(id)?.current.session_name ??
+        model.cardioSessions.get(id)?.current.session_name);
+  const rename = (id: string, name: string) => {
+    if (model.sessionOrder.includes(id)) {
+      model.sessionNames.set(id, name);
+      return;
+    }
+    const run = model.runSessions.get(id);
+    if (run) {
+      run.current = ArnoldPlanRunSessionSchema.parse({
+        ...run.current,
+        session_name: name,
+      });
+      return;
+    }
+    const cardio = model.cardioSessions.get(id)!;
+    cardio.current = { ...cardio.current, session_name: name };
+  };
+  const units = [...unitWeekdays(model)].flatMap(([id, now]) => {
+    const name = nameOf(id);
+    const match = name === undefined ? null : DAY_SUFFIX.exec(name);
+    if (name === undefined || !match) return [];
+    const old = before.get(id);
+    const moved = !!old && old !== now;
+    if (!moved && match[3] === undefined) return [];
+    const base = match[1]!;
+    // Strength reads "Name Tag" unless one of its name wears brackets.
+    const brackets =
+      !model.sessionOrder.includes(id) ||
+      match[2] !== undefined ||
+      model.sessionOrder.some((s) =>
+        model.sessionNames.get(s)?.startsWith(`${base} (`),
+      );
+    return [{ id, now, moved, name, base, brackets }];
+  });
+  // Movers let go of their names first, so two can trade days.
+  units.forEach((u, i) => {
+    if (u.moved) rename(u.id, `~${i}`);
+  });
+  // Those that stayed take a freed plain name before the movers do.
+  for (const u of [...units].sort((a, b) => +a.moved - +b.moved)) {
+    const day = u.now ? DAY_NAMES[u.now - 1] : null;
+    const next = !day
+      ? [u.base]
+      : [
+          u.brackets ? `${u.base} (${day})` : `${u.base} ${day}`,
+          ...ORDINALS.map((nth) => `${u.base}, ${nth} am ${day}`),
+        ];
+    // Nothing free: the old name is better than the placeholder.
+    rename(u.id, next.find((n) => !nameTaken(model, n, u.id)) ?? u.name);
+  }
 }
 
 const NO_WEEKDAY =
@@ -1288,6 +1537,7 @@ export function applyEdit(
     }
     case "add_session": {
       assertNewSessionDay(model, ctx, edit.type, edit.preferred_weekday);
+      assertOncePerSession(ctx, edit);
       addSession(model, ctx, {
         session_name: edit.session_name,
         session_order: edit.session_order,
@@ -1440,6 +1690,7 @@ export function applyEdit(
         session_order: model.sessionOrder.indexOf(sessionId) + 1,
       };
       const { type: _type, session_id: _session, ...spec } = edit;
+      assertNewInSession(ctx, model, sessionId, spec.exercise_id);
       const ids = model.sessionItems.get(sessionId) ?? [];
       const row = withStartLoad(
         ctx,
@@ -1492,6 +1743,7 @@ export function applyEdit(
         session_order: state.current.session_order,
       };
       catalogEntry(ctx, new_exercise_id);
+      assertNewInSession(ctx, model, sessionId, new_exercise_id);
       // A different movement variant gets its own position id; the replaced one
       // becomes a tombstone so the historical reference stays resolvable.
       // Sets and repetitions stay; in the setup's draft an unknown weight
@@ -1513,6 +1765,12 @@ export function applyEdit(
           stated.target_seconds === undefined
         )
           fields.target_seconds = null;
+        else if (
+          stated.target_seconds === undefined &&
+          stated.rep_min === undefined &&
+          stated.rep_max === undefined
+        )
+          followMeasure(model, ctx, new_exercise_id, state.current, fields);
       }
       const replaced = itemFrom(
         ctx,
@@ -1524,7 +1782,16 @@ export function applyEdit(
         },
         state.current.exercise_order,
       );
-      const row = withStartLoad(ctx, replaced, targets.target_load_kg);
+      // Repetitions the caller states stay; kept ones follow the maximum.
+      const capped =
+        targets.rep_min === undefined && targets.rep_max === undefined
+          ? ctx.cappedReps?.(replaced)
+          : null;
+      const row = withStartLoad(
+        ctx,
+        capped ? withTargets(ctx, replaced, capped) : replaced,
+        targets.target_load_kg,
+      );
       const ids = [...(model.sessionItems.get(sessionId) ?? [])];
       const at = ids.indexOf(edit.plan_item_id);
       model.items.set(row.plan_item_id, { original: null, current: row });
@@ -1666,6 +1933,9 @@ export function applyEdit(
       return;
     }
     case "replace_draft_sessions": {
+      const stored = storedRepeats(model);
+      for (const session of edit.sessions)
+        assertOncePerSession(ctx, session, stored);
       // A wholesale redesign. Every existing position is tombstoned and the new
       // structure is built from scratch, so no stale row survives unnoticed.
       for (const sessionId of [...model.sessionOrder])

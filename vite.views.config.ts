@@ -12,7 +12,27 @@ import { viteSingleFile } from "vite-plugin-singlefile";
 const view = process.env.VIEW ?? "dashboard";
 export default defineConfig({
   root: "src/views",
-  plugins: [react(), tailwindcss(), viteSingleFile()],
+  plugins: [
+    {
+      name: "skybridge-current-request-handler",
+      enforce: "pre",
+      transform(code, id) {
+        if (!id.endsWith("/skybridge/dist/web/bridges/mcp-app/bridge.js"))
+          return;
+        // Skybridge 2.1.2 still uses the deprecated ext-apps overload.
+        // Use the same params schema and handler with the current signature.
+        const oldCall = ".setRequestHandler(ListToolsRequestSchema,";
+        if (!code.includes(oldCall)) return;
+        return code.replace(
+          oldCall,
+          '.setRequestHandler("tools/list", { params: ListToolsRequestSchema.shape.params },',
+        );
+      },
+    },
+    react(),
+    tailwindcss(),
+    viteSingleFile(),
+  ],
   build: {
     outDir: `../../dist/views/${view}`,
     emptyOutDir: true,

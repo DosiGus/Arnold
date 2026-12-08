@@ -104,6 +104,17 @@ export interface SlotSpec {
   /** Push slot 3: angle differs from slot 1. */
   other_angle_than_first?: boolean;
   extra?: SlotFilterExtra;
+  /**
+   * Stresstest r2 (C): a focus place without a fitting exercise. Absent =
+   * dropped with a notice; null = not created; a spec = the place it
+   * replaced comes back.
+   */
+  fallback?: SlotSpec | null;
+  /**
+   * Stresstest r2 (C): the core place an arm focus left in the week; from
+   * this session time on, time never drops it.
+   */
+  keep_for_week_from_min?: number;
 }
 
 /** Leg patterns of the slot tables (VA-4: exported, OR-47). */
@@ -401,6 +412,12 @@ const LIGHT_TEMPLATES: ReadonlySet<SessionTemplateKey> = new Set([
   "runner_strength",
 ]);
 const LEG_HEAVY_MAIN: ReadonlySet<Pattern> = new Set(["squat", "hinge"]);
+const FULL_BODY_TEMPLATES: ReadonlySet<SessionTemplateKey> = new Set([
+  "fb_a",
+  "fb_b",
+  "fb_c",
+  "fb_light",
+]);
 
 /**
  * German session names (OR-65 W2-09e a, R-F75-14): no letter or number at
@@ -648,6 +665,14 @@ function deltHeadsOf(
   return place === "shoulder" ? ["side"] : ["rear"];
 }
 
+/**
+ * Stresstest r2 (C): from this session time the core place an arm focus
+ * adds to an upper day is kept against time; below it the main work comes first.
+ */
+const CORE_KEEP_FROM_MIN = 60;
+/** The same for the core place a full-body day keeps (it adds no place). */
+const CORE_KEEP_FULL_BODY_FROM_MIN = 45;
+
 /** Specs of a template for this session, with plane swap and the 48-h rule. */
 export function specsOf(
   template: SessionTemplateKey,
@@ -708,16 +733,27 @@ export function specsOf(
   // 05.12.2026: a back focus by its parts. Width (pull-ups, pulldowns) gives
   // the vertical pulls of the upper day four sets and the rows three,
   // thickness (rows) the other way round; both chosen = no difference.
-  if (template === "upper") {
+  // Stresstest 15: full-body days carry an arm focus too (was: upper days
+  // only, so a full-body week kept its arms as they were).
+  const fullBody = FULL_BODY_TEMPLATES.has(template);
+  if (template === "upper" || fullBody) {
     const detail = options.profile?.focus_detail ?? [];
+    // Stresstest 15: "Arme" without a part means both arms.
+    const armsOnly =
+      focusNames.includes("arms") &&
+      !detail.includes("biceps") &&
+      !detail.includes("triceps");
     // A biceps or triceps focus gives the free arms place of the upper day
     // that arm (both chosen: one on each upper day), with up to four sets.
-    const biceps = detail.includes("biceps");
-    const triceps = detail.includes("triceps");
+    const biceps = armsOnly || detail.includes("biceps");
+    const triceps = armsOnly || detail.includes("triceps");
     if (biceps || triceps) {
+      const second = fullBody
+        ? template === "fb_b" || template === "fb_c"
+        : options.swap_pull_planes === true;
       const muscle =
         biceps && triceps
-          ? options.swap_pull_planes
+          ? second
             ? "triceps"
             : "biceps"
           : biceps
@@ -730,11 +766,40 @@ export function specsOf(
         extra: { ...extra, primary_muscles_any: [muscle] },
       });
       const armIdx = specs.findIndex(isArmsSlot);
+      const replaced = armIdx >= 0 ? specs[armIdx]! : null;
       // The free arms place belongs to the isolation of another focus
       // (fly, rear delt): then the arm gets a place of its own.
-      if (armIdx >= 0 && !isoFocus)
-        specs[armIdx] = armsSpec(specs[armIdx]!.extra);
-      else specs.push(armsSpec(ARMS));
+      // Stresstest r2 (C): a place that leads with the core stays the core's
+      // (the arm focus took the week's only core place); the arm gets a
+      // place of its own. Without a fitting arm exercise the arm place is
+      // not created, or the place it replaced comes back.
+      if (replaced !== null && !isoFocus && replaced.patterns[0] !== "core")
+        specs[armIdx] = { ...armsSpec(replaced.extra), fallback: replaced };
+      else {
+        if (replaced !== null && !isoFocus) {
+          const { extra: _extra, ...core } = replaced;
+          specs[armIdx] = {
+            ...core,
+            patterns: ["core"],
+            keep_for_week_from_min: CORE_KEEP_FULL_BODY_FROM_MIN,
+          };
+        }
+        specs.push({ ...armsSpec(ARMS), fallback: null });
+      }
+      // Stresstest r2 (C): the arm focus turns a week into upper/lower days,
+      // whose upper days have no core place: the first upper day gets one.
+      if (
+        template === "upper" &&
+        !options.swap_pull_planes &&
+        !specs.some((sp) => sp.patterns.includes("core"))
+      )
+        specs.push({
+          patterns: ["core"],
+          role: "accessory",
+          sets: [2, 3],
+          fallback: null,
+          keep_for_week_from_min: CORE_KEEP_FROM_MIN,
+        });
     }
   }
   // 05.12.2026: a core focus gives every strength day a core place with up to
@@ -794,6 +859,15 @@ export function specsOf(
               ? ["pull_vertical", "pull_horizontal"]
               : ["pull_horizontal", "pull_vertical"],
           };
+  }
+  // Stresstest 15: a calves focus gives the calves place of a leg day up to
+  // four sets, and a full-body day without one gets a calves place (was:
+  // only the light full-body day changed, so most weeks stayed the same).
+  if (focusNames.includes("calves")) {
+    const calfIdx = specs.findIndex((sp) => sp.patterns.join() === "calves");
+    if (calfIdx >= 0) specs[calfIdx] = { ...specs[calfIdx]!, sets: [3, 4] };
+    else if (fullBody)
+      specs.push({ patterns: ["calves"], role: "accessory", sets: [2, 3] });
   }
   // 05.12.2026: a focus on the back of the legs or the glutes leads the
   // "squat or hip extension" place of a heavy leg day with the hip extension.
@@ -923,8 +997,10 @@ function rankedFor(
   );
   // W2-09a: an exercise represents one slot of the session; a later slot
   // takes the next candidate (two pull slots are not the same pull-up).
-  const fresh = ranked.filter((c) => !usedIds.has(c.exercise.exercise_id));
-  if (fresh.length > 0) ranked = fresh;
+  // Stresstest r2 (D): a place whose every candidate already leads another
+  // place of the session has no choice of its own and falls away (was: the
+  // same exercise twice, a proposal the check then refused).
+  ranked = ranked.filter((c) => !usedIds.has(c.exercise.exercise_id));
   // The slot's filter keeps only that pattern, so every later candidate
   // list (candidatesFor) agrees with the representative.
   const wanted = input.prefer_patterns?.[slot.slot_id];
@@ -1197,6 +1273,13 @@ export function sessionSlots(input: SessionSlotsInput): SessionSlotsResult {
         ...ranked.filter((c) => !c.preferred),
         ...ranked.filter((c) => c.preferred),
       ];
+    // Stresstest r2 (C): a focus place without a fitting exercise.
+    if (ranked.length === 0 && plainSpec.fallback === null) return;
+    if (ranked.length === 0 && plainSpec.fallback) {
+      spec = plainSpec.fallback;
+      slot = slotOf(input, spec, index, built[0]?.slot.slot_id ?? null);
+      ranked = rankedFor(slot, input, firstTop, usedIds);
+    }
     const top = ranked[0];
     if (!top) {
       notices.push({
@@ -1278,7 +1361,10 @@ export function sessionSlots(input: SessionSlotsInput): SessionSlotsResult {
     if (firstLeg) lightKeep.add(firstLeg.slot.slot_id);
   }
   const kept = (b: Built) =>
-    keep.has(b.slot.slot_id) || lightKeep.has(b.slot.slot_id);
+    keep.has(b.slot.slot_id) ||
+    lightKeep.has(b.slot.slot_id) ||
+    (b.spec.keep_for_week_from_min !== undefined &&
+      input.budget_min >= b.spec.keep_for_week_from_min);
   const dropped: SessionSlotsResult["dropped"] = [];
   const drop = (b: Built) => {
     built = built.filter((x) => x !== b);
@@ -1651,11 +1737,11 @@ export function guardedCandidates(
     groups.set(b, k + 1);
   });
   const main = session.slots.find((s) => s.role === "main");
-  const ratioWith = (at: number, traits: ExerciseTraits): number | null =>
+  const ratioOf = (picks: ReadonlyMap<number, ExerciseTraits>): number | null =>
     estimateSessionTime({
       items: session.slots.map((slot, i) => ({
         plan_item_id: slot.slot_id,
-        traits: i === at ? traits : reps[i]!.traits,
+        traits: picks.get(i) ?? reps[i]!.traits,
         role: slot.role,
         sets: slot.sets_target,
         reps_min: slot.reps_min,
@@ -1676,7 +1762,10 @@ export function guardedCandidates(
       combine_run_min: session.combine_run_min,
       budget_min: session.budget_min,
     }).budget_ratio;
-  const slots = session.slots.map((slot, i) => {
+  const ratioWith = (at: number, traits: ExerciseTraits): number | null =>
+    ratioOf(new Map([[at, traits]]));
+  const measureOf = (i: number) => reps[i]!.traits.measure;
+  const excludedAll = session.slots.map((slot, i) => {
     const rep = reps[i]!;
     const measure = rep.traits.measure;
     const own =
@@ -1712,11 +1801,47 @@ export function guardedCandidates(
       const r = ratioWith(i, c.traits);
       return r !== null && r > limit + 1e-9;
     }).map((c) => c.exercise.exercise_id);
+    return excluded;
+  });
+  // Every pick alone fits, but the slowest picks together may not (OR-79):
+  // while the slowest allowed pick of every slot overshoots the limit,
+  // the slowest one that is not the representative is left out.
+  if (session.budget_min > 0) {
+    const gone = excludedAll.map((ids) => new Set(ids));
+    for (;;) {
+      const slowest = ranked.map((list, i) => {
+        let best: { c: (typeof list)[number]; r: number } | null = null;
+        for (const c of list) {
+          if (gone[i]!.has(c.exercise.exercise_id)) continue;
+          if (c.traits.measure !== measureOf(i) && c !== reps[i]) continue;
+          const r = ratioWith(i, c.traits) ?? 0;
+          if (best === null || r > best.r) best = { c, r };
+        }
+        return best;
+      });
+      const picks = new Map<number, ExerciseTraits>();
+      slowest.forEach((b, i) => {
+        if (b) picks.set(i, b.c.traits);
+      });
+      const all = ratioOf(picks);
+      if (all === null || all <= limit + 1e-9) break;
+      let worst = -1;
+      slowest.forEach((b, i) => {
+        if (!b || b.c === reps[i]) return;
+        if (worst < 0 || b.r > slowest[worst]!.r) worst = i;
+      });
+      if (worst < 0) break;
+      gone[worst]!.add(slowest[worst]!.c.exercise.exercise_id);
+      excludedAll[worst] = [...gone[worst]!];
+    }
+  }
+  const slots = session.slots.map((slot, i) => {
+    const excluded = excludedAll[i]!;
     return {
       ...slot,
       filter: {
         ...slot.filter,
-        measure: slot.filter.measure ?? measure,
+        measure: slot.filter.measure ?? measureOf(i),
         ...(excluded.length > 0
           ? {
               exclude_ids: [

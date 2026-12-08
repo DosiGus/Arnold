@@ -1,5 +1,5 @@
 import express from "express";
-import { readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { createServer } from "node:http";
 import { resolve } from "node:path";
 import react from "@vitejs/plugin-react";
@@ -13,6 +13,7 @@ import { PostgresIdentityRepository } from "../src/server/db/identity.js";
 import { DatabaseArnoldRuntime } from "../src/server/db/runtime.js";
 import { loadPlannerConfig } from "../src/server/planner-config.js";
 import { createHttpApp } from "../src/server/http.js";
+import { liveShell } from "./preview-shell.js";
 
 const host = "127.0.0.1";
 const port = Number(process.env.PORT ?? 8788);
@@ -128,6 +129,36 @@ app.use((req, res, next) => {
   if (req.path.startsWith(assetPrefix)) return vite.middlewares(req, res, next);
   next();
 });
+// Live card without a new chat: ChatGPT keeps the card document it first
+// saw, so it gets a tiny unchanging shell. The shell fetches the freshly
+// built bundle on every open and reloads itself when the build changes.
+const bundleFile = (kind: string) => resolve(`dist/views/${kind}/${kind}.html`);
+app.use("/_arnold_live/:kind/:what", async (req, res) => {
+  const { kind, what } = req.params;
+  if (!["onboarding", "dashboard"].includes(kind) || req.method !== "GET")
+    return void res.status(404).end();
+  const o = req.headers.origin;
+  if (
+    typeof o === "string" &&
+    /^https:\/\/[a-z0-9-]+\.web-sandbox\.oaiusercontent\.com$/.test(o)
+  )
+    res.setHeader("access-control-allow-origin", o);
+  res.setHeader("cache-control", "no-store");
+  try {
+    if (what === "version")
+      return void res
+        .type("text/plain")
+        .send(String((await stat(bundleFile(kind))).mtimeMs));
+    if (what === "bundle")
+      return void res
+        .type("text/html")
+        .send(await readFile(bundleFile(kind), "utf8"));
+  } catch {
+    return void res.status(503).end();
+  }
+  res.status(404).end();
+});
+
 app.use(
   createHttpApp({
     env,
@@ -144,7 +175,7 @@ app.use(
         // production), rebuilt on every change by preview-chatgpt.sh.
         // ARNOLD_PREVIEW_HMR=on keeps the old live modules.
         if (process.env.ARNOLD_PREVIEW_HMR !== "on")
-          return readFile(resolve(`dist/views/${kind}/${kind}.html`), "utf8");
+          return liveShell(origin.origin, kind);
         const html = await readFile(resolve(root, `${kind}.html`), "utf8");
         const transformed = await vite.transformIndexHtml(
           `${assetPrefix}${kind}.html`,

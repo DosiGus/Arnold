@@ -10,7 +10,10 @@
  */
 import {
   canEstimateStartLoad,
+  cappedPullUpReps,
   estimateStartLoad,
+  startLoadFloor,
+  type StartLoadInput,
   type StartLoadLevel,
 } from "../../analytics/start-load.js";
 import type { ArnoldExercise } from "../../shared/arnold-schema-v1.js";
@@ -27,13 +30,13 @@ type Targets = {
   target_load_basis?: string | null;
 };
 
-/** The estimate for one planned exercise, or null when Arnold has none. */
-function estimateFor(
+/** What the estimate runs on, or null when Arnold estimates nothing here. */
+function inputFor(
   profile: OnboardingProfile,
   exercise: ArnoldExercise | undefined,
   targets: Targets,
   level: StartLoadLevel,
-): number | null {
+): StartLoadInput | null {
   if (!exercise || !canEstimateStartLoad(exercise.exercise_id)) return null;
   // Bodyweight, or bodyweight with optional added weight: nothing to estimate.
   if (
@@ -48,7 +51,7 @@ function estimateFor(
     targets.target_load_basis !== exercise.default_load_basis
   )
     return null;
-  return estimateStartLoad({
+  return {
     exercise_id: exercise.exercise_id,
     reps: targets.rep_max ?? targets.rep_min ?? null,
     sex: profile.person.sex ?? null,
@@ -57,7 +60,32 @@ function estimateFor(
     experience: profile.training.experience,
     known: profile.training.known_loads ?? {},
     level,
-  });
+  };
+}
+
+/** The estimate for one planned exercise, or null when Arnold has none. */
+function estimateFor(
+  profile: OnboardingProfile,
+  exercise: ArnoldExercise | undefined,
+  targets: Targets,
+  level: StartLoadLevel,
+): number | null {
+  const input = inputFor(profile, exercise, targets, level);
+  return input && estimateStartLoad(input);
+}
+
+/**
+ * The equipment's lightest weight when a position has no weight because the
+ * answers give less than that; null otherwise. The card says so instead of
+ * leaving an unexplained gap.
+ */
+export function loadFloorFor(
+  profile: OnboardingProfile,
+  exercise: ArnoldExercise | undefined,
+  targets: Targets,
+): number | null {
+  const input = inputFor(profile, exercise, targets, "normal");
+  return input && startLoadFloor(input);
 }
 
 /**
@@ -74,16 +102,28 @@ export function startLoadFor(
   return estimateFor(profile, exercise, targets, "normal");
 }
 
-/** The proposal's sessions with every missing, estimable weight filled in. */
+/**
+ * The proposal's sessions with every missing, estimable weight filled in, and
+ * pull-up repetitions capped at the user's own maximum where `cap` says the
+ * repetitions are Arnold's (never for a plan or numbers the user brought).
+ */
 export function withStartLoads(
   sessions: readonly TrainingSessionInput[],
   profile: OnboardingProfile,
   catalog: readonly ArnoldExercise[],
+  cap: (exercise: TrainingSessionInput["exercises"][number]) => boolean = () =>
+    true,
 ): TrainingSessionInput[] {
   const byId = new Map(catalog.map((e) => [e.exercise_id, e]));
   return sessions.map((session) => ({
     ...session,
-    exercises: session.exercises.map((exercise) => {
+    exercises: session.exercises.map((planned) => {
+      const exercise = {
+        ...planned,
+        ...(cap(planned)
+          ? cappedPullUpReps(planned, profile.training.known_pull_up)
+          : null),
+      };
       if (exercise.target_load_kg != null) return exercise;
       const kg = estimateFor(
         profile,
@@ -113,8 +153,9 @@ export function loadEstimates(
       const exercise = byId.get(item.exercise_id);
       const at = (level: StartLoadLevel) =>
         estimateFor(profile, exercise, item, level);
-      const lighter = at("lighter");
       const normal = at("normal");
+      // Below the equipment's lightest there is no lighter level.
+      const lighter = at("lighter") ?? normal;
       const heavier = at("heavier");
       const stored = item.target_load_kg;
       return lighter !== null &&

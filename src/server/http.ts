@@ -2,7 +2,7 @@ import type { PlannerRoute } from "./planner-config.js";
 import { logProtocolStep, logServerError } from "./tool-log.js";
 import { writeModeFromEnv } from "./workout/fixture.js";
 import { createFixtureOnboarding } from "./onboarding/fixture.js";
-import { demoHistoryDataset } from "./plan/demo-history.js";
+import { demoPreviewDataset } from "./plan/demo-history.js";
 import { localDayOf } from "./reference-day.js";
 import type { WorkoutLoggingService } from "./workout/service.js";
 import type { RunService } from "./run/service.js";
@@ -179,10 +179,9 @@ export function createHttpApp(options: ServerOptions = {}) {
         // not the UTC day: for the first hour after midnight they differ.
         withDemoHealth(
           createFixtureOnboarding({
-            dataset: demoHistoryDataset(
+            dataset: demoPreviewDataset(
               localDayOf(new Date(), "Europe/Berlin"),
               new Date(),
-              { runs: true },
             ),
             planner,
           }),
