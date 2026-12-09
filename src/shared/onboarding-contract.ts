@@ -964,6 +964,12 @@ export const TrainingSchema = z.strictObject({
     .partialRecord(WeekdaySchema, z.enum(["gym", "home", "outdoor"]))
     .optional(),
   days_change_weekly: z.boolean().optional(),
+  /**
+   * Strength days per week when the weekdays change (Kevin 09.12.2026):
+   * `days_per_week` is the total of strength and running days, this is the
+   * strength part of it (`dayBudgetOf` in src/shared/day-budget.ts).
+   */
+  strength_days_per_week: DaysPerWeekSchema.optional(),
   current_cardio_minutes_week: z.number().int().min(0).max(1500).optional(),
   supersets_allowed: z.boolean().optional(),
   short_rests_by_choice: z.boolean().optional(),
@@ -1214,6 +1220,8 @@ export const TrainingPatchSchema = z
       .partialRecord(WeekdaySchema, z.enum(["gym", "home", "outdoor"]))
       .optional(),
     days_change_weekly: z.boolean().optional(),
+    /** Strength part of the total with changing weekdays (Kevin 09.12.2026). */
+    strength_days_per_week: DaysPerWeekSchema.optional(),
     current_cardio_minutes_week: z.number().int().min(0).max(1500).optional(),
     supersets_allowed: z.boolean().optional(),
     short_rests_by_choice: z.boolean().optional(),
