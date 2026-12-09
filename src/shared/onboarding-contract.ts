@@ -1744,6 +1744,16 @@ export const PlanInsightsSchema = z.strictObject({
         .positive()
         .nullable()
         .optional(),
+      /**
+       * The minutes per session the user gave, only when the strength block
+       * stays well below them (M6): the card says why it is shorter.
+       */
+      strength_minutes_wanted: z
+        .number()
+        .int()
+        .positive()
+        .nullable()
+        .optional(),
       first_weekday: IsoWeekdaySchema.nullable(),
       first_kind: z.enum(["strength", "run"]).nullable(),
       first_minutes: z.number().int().positive().nullable(),
