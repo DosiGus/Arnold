@@ -114,7 +114,9 @@ export function QuestionFlow({
     .slice(0, index)
     .filter((q) => q.answer !== null || skipped.has(q.id));
   // A multiple choice moves on with "Weiter"; a voluntary one has its own.
-  const multi = open ? open.several === true && !open.optional : false;
+  const multi = open
+    ? (open.several === true && !open.optional) || open.confirm === true
+    : false;
   const number = open
     ? questionNumberOf(progress, open.answer !== null || skipped.has(open.id))
     : 0;

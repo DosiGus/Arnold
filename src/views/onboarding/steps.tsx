@@ -542,15 +542,14 @@ function DayNote({ p }: { p: CardProfile }) {
   const note = dayNoteOf(p);
   if (!note.label) return null;
   return (
-    <div className="flex flex-col gap-1">
-      <p
-        role="status"
-        className={`m-0 text-sm font-medium ${note.blocked ? "text-danger" : "text-secondary"}`}
-      >
+    <div className="flex flex-col gap-2">
+      <p role="status" className="m-0 text-sm font-medium">
         {note.label}
       </p>
       {note.message && (
-        <p className="m-0 text-sm text-danger">{note.message}</p>
+        <p className="m-0 rounded-xl bg-secondary-soft p-3 text-sm">
+          {note.message}
+        </p>
       )}
     </div>
   );
@@ -720,7 +719,7 @@ function AnswerInput({
           <Choice
             label="Krafttage pro Woche"
             value={p.strengthDays ? String(p.strengthDays) : undefined}
-            onChange={(n) => pick({ strengthDays: Number(n) })}
+            onChange={(n) => update({ strengthDays: Number(n) })}
             options={numbers(
               p.days ? DAY_COUNTS.filter((n) => n <= p.days!) : DAY_COUNTS,
             )}
@@ -872,7 +871,7 @@ function AnswerInput({
             <Choice
               label="Läufe pro Woche"
               value={p.runsPerWeek ? String(p.runsPerWeek) : undefined}
-              onChange={(n) => pick({ runsPerWeek: Number(n) })}
+              onChange={(n) => update({ runsPerWeek: Number(n) })}
               options={numbers(DAY_COUNTS)}
             />
           ) : (

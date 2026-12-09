@@ -59,13 +59,12 @@ import {
   type Split,
   type TrainingPlace,
 } from "../../shared/onboarding-contract.js";
-import { requiredFieldsOf } from "../../shared/onboarding-profile.js";
-import { HEALTH_NOTICE_TEXT_VERSION } from "../../shared/health-notice.js";
 import {
-  dayBudgetLabel,
-  dayBudgetOf,
-  type DayBudget,
-} from "../../shared/day-budget.js";
+  requiredFieldsOf,
+  trainingDayBudget,
+} from "../../shared/onboarding-profile.js";
+import { HEALTH_NOTICE_TEXT_VERSION } from "../../shared/health-notice.js";
+import { dayBudgetLabel, type DayBudget } from "../../shared/day-budget.js";
 import { WEEKDAYS, type Weekday } from "../../shared/weekdays.js";
 import type { TrainingPlanVersion } from "../../shared/plan-contract.js";
 import {
@@ -724,6 +723,8 @@ export type CardQuestion = {
   optional?: boolean;
   /** Several answers are possible; the card says so under the title. */
   several?: true;
+  /** One answer, but it moves on only with "Weiter" (the day counts). */
+  confirm?: true;
 };
 
 const labelOf = (
@@ -924,6 +925,7 @@ export function areaQuestions(area: AreaId, p: CardProfile): CardQuestion[] {
                 title: "Wie viele davon Krafttraining?",
                 short: "Krafttage",
                 answer: countText(p.strengthDays, "Tag", "Tage"),
+                confirm: true as const,
               },
             ]
           : []),
@@ -1006,7 +1008,9 @@ export function areaQuestions(area: AreaId, p: CardProfile): CardQuestion[] {
             : "An welchen Tagen möchtest du laufen?",
           short: "Lauftage",
           answer: runsAnswer(p),
-          ...(p.daysChange ? {} : { several: true as const }),
+          ...(p.daysChange
+            ? { confirm: true as const }
+            : { several: true as const }),
         },
         ...(asks(p, p.longRunMax !== undefined)
           ? [
@@ -1195,17 +1199,23 @@ function cardRows(
     }));
 }
 
+/** The server's "the split of strength and running fits" (day questions). */
+const DAY_SPLIT_FIELD = "training.run_placement";
+
 function requiredRows(
   state: OnboardingState,
   route: RequiredFieldsRoute,
 ): RequiredRow[] {
   const missing = new Set(state.progress.missing_fields);
-  return requiredFieldsOf(state.session.profile, route)
-    .filter((field) => field !== "path")
-    .map((field) => {
-      const [key, label] = ROW[field] ?? [field, field];
-      return { key, label, value: missing.has(field) ? null : "ok" };
-    });
+  return (
+    requiredFieldsOf(state.session.profile, route)
+      // The day questions of the areas answer the server's split field.
+      .filter((field) => field !== "path" && field !== DAY_SPLIT_FIELD)
+      .map((field) => {
+        const [key, label] = ROW[field] ?? [field, field];
+        return { key, label, value: missing.has(field) ? null : "ok" };
+      })
+  );
 }
 
 /**
@@ -1215,20 +1225,25 @@ function requiredRows(
 export const stepBackOf = (index: number, waiting: boolean) =>
   waiting ? 1 : index - 1;
 
-/** The days as the setup counts them (`dayBudgetOf`, Kevin 09.12.2026). */
+/**
+ * The days as the setup counts them: the server's own count
+ * (`trainingDayBudget`, `dayBudgetOf`, Kevin 09.12.2026), fed with what the
+ * card shows. Strength alone has the total for its count.
+ */
 export function dayBudgetOfCard(p: CardProfile): DayBudget {
-  // Changing weekdays: the weekdays stored earlier are not the answer now.
-  const fixed = p.daysChange !== true;
-  return dayBudgetOf({
-    total: p.days,
-    strength: p.strength,
-    running: p.run,
-    strengthDays: fixed ? p.trainingDays : [],
-    // Strength alone: all days of the total are strength days.
-    strengthCount: p.run ? p.strengthDays : p.days,
-    runDays: fixed ? p.runDays : [],
-    runCount: p.runsPerWeek,
-  });
+  return trainingDayBudget({
+    modules: {
+      strength: p.strength,
+      running: p.run,
+      mobility: false,
+      morning_routine: false,
+    },
+    days_per_week: p.days ?? null,
+    days_change_weekly: p.daysChange,
+    training_days: p.trainingDays,
+    strength_days_per_week: p.run ? p.strengthDays : p.days,
+    run: { weekdays: p.runDays, runs_per_week: p.runsPerWeek },
+  } as Parameters<typeof trainingDayBudget>[0]);
 }
 
 /**
@@ -1612,6 +1627,18 @@ export function cardViewOf(
   const plan = cardPlanOf(state);
   const own = cardRows(state, route);
   const answeredOwn = own.filter((r) => r.value !== null).length;
+  // The server counts its split field; the card shows no row for it, the
+  // day questions of the areas stand in for it.
+  const split = requiredFieldsOf(state.session.profile, route).includes(
+    DAY_SPLIT_FIELD,
+  )
+    ? {
+        total: 1,
+        answered: state.progress.missing_fields.includes(DAY_SPLIT_FIELD)
+          ? 0
+          : 1,
+      }
+    : { total: 0, answered: 0 };
   return {
     phase: phaseOf(state, wearable),
     profile: {
@@ -1619,8 +1646,8 @@ export function cardViewOf(
       ...(route === "v2" ? { v2: true } : {}),
     },
     required: [...requiredRows(state, route), ...own],
-    answered: state.progress.answered_required + answeredOwn,
-    total: state.progress.total_required + own.length,
+    answered: state.progress.answered_required - split.answered + answeredOwn,
+    total: state.progress.total_required - split.total + own.length,
     canCreatePlan:
       state.progress.can_request_plan && answeredOwn === own.length,
     plan,

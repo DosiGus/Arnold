@@ -102,6 +102,7 @@ async function serve(
             morning_routine: false,
           },
           primary_goal: "muscle_gain",
+          days_per_week: 2,
           training_days: ["mon", "thu"],
           session_minutes: 30,
           places: ["gym"],
@@ -587,7 +588,7 @@ test("H3: a refusal outside a field still stands in the card's error box, once",
   });
 });
 
-/** Strength four flexible days and three runs of their own: the card lets it pass, the planner says no. */
+/** Four days in total, changing: three strength days and three runs (one on a day of its own). The card lets it pass. */
 const FOUR_PLUS_THREE = {
   modules: {
     strength: true,
@@ -598,7 +599,7 @@ const FOUR_PLUS_THREE = {
   primary_goal: "muscle_gain",
   days_per_week: 4,
   days_change_weekly: true,
-  run_placement: "extra",
+  strength_days_per_week: 3,
   session_minutes: 60,
   places: ["gym"],
   strength_background: { recent: "regular", years: "gt3", pause: "none" },
@@ -609,6 +610,8 @@ const FOUR_PLUS_THREE = {
   },
 };
 
+const REFUSAL = "Diese Tage lassen sich so nicht planen.";
+
 test("R2-K 1/2: a refused plan says why at the button and the editor stays as it was left", async ({
   page,
 }) => {
@@ -617,10 +620,23 @@ test("R2-K 1/2: a refused plan says why at the button and the editor stays as it
     async (base) => {
       // A build that takes its time, as on the real server: the wait screen
       // is up for good before the refusal comes (a quick one let the editor's
-      // leaving animation hide the loss).
-      await intercept(page, "build_onboarding_plan", async (_n, route) => {
+      // leaving animation hide the loss). The first one is refused, the next
+      // goes through. The card lets these days pass, so the refusal is the
+      // server's own.
+      await intercept(page, "build_onboarding_plan", async (n, route, id) => {
         await new Promise((r) => setTimeout(r, 1500));
-        await route.continue();
+        if (n > 1) return route.continue();
+        await route.fulfill({
+          contentType: "application/json",
+          body: JSON.stringify({
+            jsonrpc: "2.0",
+            id,
+            result: {
+              content: [{ type: "text", text: "blocked" }],
+              structuredContent: { status: "blocked", message: REFUSAL },
+            },
+          }),
+        });
       });
       const { app, errors } = await open(
         page,
@@ -631,7 +647,7 @@ test("R2-K 1/2: a refused plan says why at the button and the editor stays as it
         name: "Trainingsplan erstellen",
       });
       const row = (name: RegExp) => app.getByRole("button", { name });
-      const reason = app.getByText(NEEDS_REST_DAY);
+      const reason = app.getByText(REFUSAL);
 
       // The strength questions, the voluntary ones passed over.
       await app
@@ -644,10 +660,10 @@ test("R2-K 1/2: a refused plan says why at the button and the editor stays as it
         .getByRole("button", { name: "Krafttraining aufklappen" })
         .click();
       await expect(row(/^Fokus Übersprungen/)).toBeVisible();
-      await expect(row(/^Tage pro Woche 4/)).toBeVisible();
+      await expect(row(/^Krafttage 3 Tage/)).toBeVisible();
       await expect(create).toBeEnabled();
 
-      // The planner refuses: seven days a week.
+      // The server refuses.
       await create.click();
       await expect(reason).toBeVisible();
       await expect(reason).toHaveCount(1);
@@ -658,19 +674,27 @@ test("R2-K 1/2: a refused plan says why at the button and the editor stays as it
       // The editor is as it was: the area is open, the passed-over questions
       // stay passed over, so the lines below them are still there and react.
       await expect(row(/^Fokus Übersprungen/)).toBeVisible();
-      await row(/^Tage pro Woche 4/).click();
+      await row(/^Krafttage 3 Tage/).click();
       await expect(
-        app.getByRole("heading", { level: 4, name: "Trainingstage pro Woche" }),
+        app.getByRole("heading", {
+          level: 4,
+          name: "Wie viele davon Krafttraining?",
+        }),
       ).toBeVisible();
-      await app.getByRole("radio", { name: "3", exact: true }).click();
+      await app
+        .getByRole("radiogroup", { name: "Krafttage pro Woche" })
+        .getByRole("radio", { name: "2", exact: true })
+        .click();
       // The answer is stored and the refusal is gone.
       await expect(reason).toHaveCount(0);
       await expect
         .poll(
           async () =>
-            ((await state(page)).session.profile.training as any).days_per_week,
+            ((await state(page)).session.profile.training as any)
+              .strength_days_per_week,
         )
-        .toBe(3);
+        .toBe(2);
+      await app.getByRole("button", { name: "Weiter", exact: true }).click();
 
       // Taps keep working, and the plan can be asked for again.
       await app
@@ -690,7 +714,7 @@ test("R2-K 1/2: a refused plan says why at the button and the editor stays as it
   );
 });
 
-test("R2-K 2: five strength days and two runs of their own are stopped before the plan is asked for", async ({
+test("R2-K 2: five strength weekdays and two run weekdays leave no rest day and are stopped before the plan is asked for", async ({
   page,
 }) => {
   await serve(
@@ -717,8 +741,15 @@ test("R2-K 2: five strength days and two runs of their own are stopped before th
     {
       training: {
         ...FOUR_PLUS_THREE,
-        days_per_week: 5,
-        run: { ...FOUR_PLUS_THREE.run, runs_per_week: 2 },
+        days_per_week: 6,
+        days_change_weekly: false,
+        strength_days_per_week: undefined,
+        training_days: ["mon", "tue", "wed", "thu", "fri"],
+        run: {
+          ...FOUR_PLUS_THREE.run,
+          runs_per_week: undefined,
+          weekdays: ["sat", "sun"],
+        },
       },
     },
   );

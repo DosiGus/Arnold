@@ -464,8 +464,10 @@ describe("planner v2: the new setup questions (W7-01)", () => {
     expect(labels()).toEqual(expect.arrayContaining(["Krafttage", "Lauftage"]));
     // Each required row stands once, and the counts are the server's.
     expect(new Set(labels()).size).toBe(labels().length);
-    // ... besides the card's own rows for the days of both areas.
-    expect(view().total).toBe(state().progress.total_required + 2);
+    // ... except the server's split field: the card's rows for the days of
+    // both areas stand in for it, and the card shows no row of its own name.
+    expect(labels()).not.toContain("training.run_placement");
+    expect(view().total).toBe(state().progress.total_required - 1 + 2);
     // The old route lists neither.
     const old = cardViewOf(state(), "open").required.map((r) => r.label);
     expect(old).not.toContain("Gesundheitshinweis");

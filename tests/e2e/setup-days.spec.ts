@@ -181,7 +181,7 @@ for (const theme of ["light", "dark"] as const)
       await skipRest();
 
       // Running: the same days; a run on a strength day would take none.
-      await button("Laufen aufklappen").click();
+      // The next area opens by itself once strength is done.
       await skipRest();
       await expect(
         app.getByRole("heading", {
@@ -343,11 +343,13 @@ test("changing weekdays: a count of strength days and of runs, no weekdays", asy
         .getByRole("radio"),
     ).toHaveText(["1", "2", "3", "4"]);
     await radio("Krafttage pro Woche", "3");
+    // The count moves on with "Weiter", so the tally stays in view first.
     await expect(app.getByText("3 von 4 Tagen vergeben")).toBeVisible();
+    await button("Weiter").click();
     await skipRest();
 
     // Running: with changing days a count of runs instead of weekdays.
-    await button("Laufen aufklappen").click();
+    // The next area opens by itself once strength is done.
     await skipRest();
     await expect(
       app.getByRole("heading", { level: 4, name: "Wie viele Läufe?" }),

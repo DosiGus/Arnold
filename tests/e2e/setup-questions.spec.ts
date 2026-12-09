@@ -504,7 +504,8 @@ for (const [theme, account] of [
     await button("Mo").click();
     await expect(changing).toHaveAttribute("aria-pressed", "false");
     await button("Mi").click();
-    await expect(app.getByText("2 von 4 Tagen vergeben")).toBeVisible();
+    // Strength alone: the fixed weekdays are all the days, the total follows.
+    await expect(app.getByText("2 von 2 Tagen vergeben")).toBeVisible();
     await button("Weiter").click();
     await arrived("Minuten pro Training");
     await expect(
@@ -545,7 +546,12 @@ for (const [theme, account] of [
     // Strength alone has everything the server asks for.
     await expect(create).toBeEnabled();
 
-    // Running: the weekdays decide the week; the long run is voluntary.
+    // Running: the weekdays decide the week; the long run is voluntary. Four
+    // days in total again, strength has two of them.
+    await app
+      .getByRole("radiogroup", { name: "Tage pro Woche insgesamt" })
+      .getByRole("radio", { name: "4", exact: true })
+      .click();
     await app.getByRole("checkbox", { name: "Laufen", exact: true }).check();
     await button("Fit bleiben").click();
     await button("Weiter").click();
