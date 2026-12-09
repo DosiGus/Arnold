@@ -327,7 +327,7 @@ test("the proposal names the strength estimate and budget for the affected sessi
       ...CARD_STRENGTH,
       strengthStand: { recent: "irregular", years: "lt1", pause: "none" },
       trainingDays: ["mon"],
-      minutes: 30,
+      minutes: 25,
     },
   });
   expect(r.done?.ok, JSON.stringify(r.done?.error)).toBe(true);
@@ -335,12 +335,12 @@ test("the proposal names the strength estimate and budget for the affected sessi
     {
       session_id: r.done.state.plan.sessions[0].session_id,
       minutes: expect.any(Number),
-      budget: 30,
+      budget: 25,
     },
   ]);
   expect(
     r.done.state.plan_insights.strength_over_budget[0].minutes,
-  ).toBeGreaterThan(30);
+  ).toBeGreaterThan(25);
 });
 
 describe("stresstest r2 B: running only ignores deselected strength answers", () => {

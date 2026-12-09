@@ -226,6 +226,12 @@ export interface PlannerProfile {
   preferred_exercise_ids: string[];
   /** Im Plan hart verboten (avoided_exercise). */
   avoided_exercise_ids: string[];
+  /**
+   * Stable spread of equal candidates: a short digest of the verified user,
+   * never the identity itself. Absent = the old order (by exercise id).
+   * Only decides between exercises the ranking cannot tell apart.
+   */
+  variation_seed?: string;
   protect_areas: BodyArea[];
   /** F100: vorübergehend geschonte Bereiche (wirken wie protect_areas bis Ablauf, 14 Tage). */
   protect_areas_temp: BodyArea[];
