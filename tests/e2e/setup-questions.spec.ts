@@ -504,7 +504,16 @@ for (const [theme, account] of [
     await button("Mo").click();
     await expect(changing).toHaveAttribute("aria-pressed", "false");
     await button("Mi").click();
-    // Strength alone: the fixed weekdays are all the days, the total follows.
+    // The total stays the user's answer (Kevin 09.12.2026): the gap is named.
+    await expect(app.getByText("2 von 4 Tagen vergeben")).toBeVisible();
+    await expect(
+      app.getByText("Du hast 2 von 4 Tagen gewählt", { exact: false }).first(),
+    ).toBeVisible();
+    // … and solved either way: two more weekdays, or two days in total.
+    await app
+      .getByRole("radiogroup", { name: "Tage pro Woche insgesamt" })
+      .getByRole("radio", { name: "2", exact: true })
+      .click();
     await expect(app.getByText("2 von 2 Tagen vergeben")).toBeVisible();
     await button("Weiter").click();
     await arrived("Minuten pro Training");
