@@ -265,6 +265,7 @@ export const PlannerProfileSchema = z.object({
   ]),
   focus_muscle_groups: z.array(z.string()).max(3),
   focus_detail: z.array(z.string()).max(4).optional(),
+  variation_seed: z.string().min(1).max(64).optional(),
   strength_days_wish: z.number().nullable().optional(),
   preferred_exercise_ids: z.array(z.string()),
   avoided_exercise_ids: z.array(z.string()),

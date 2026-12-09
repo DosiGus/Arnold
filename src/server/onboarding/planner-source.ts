@@ -14,6 +14,7 @@
  * owner, session or profile argument. Identity and storage failures throw
  * (fail closed); they never turn into "no profile".
  */
+import { createHash } from "node:crypto";
 import { HEALTH_NOTICE_TEXT_VERSION } from "../../shared/health-notice.js";
 import type { ArnoldDataset } from "../../shared/arnold-schema-v1.js";
 import {
@@ -89,6 +90,11 @@ export function createPlannerProfileSource(
         health_notice: notice
           ? { text_version: notice.text_version, adult_confirmed: true }
           : null,
+        // A digest, never the identity: it only spreads equal candidates.
+        variation_seed: createHash("sha256")
+          .update(`arnold-variation|${principal.subject}`)
+          .digest("hex")
+          .slice(0, 16),
         active_plan: active
           ? {
               days_per_week: active.days_per_week ?? null,
