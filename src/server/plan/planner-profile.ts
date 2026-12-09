@@ -403,8 +403,12 @@ export function plannerProfileFor(
   const runDaysFixed = run?.run_weekdays;
   // Named days are more specific than an earlier "after strength" answer.
   // An explicit split still treats the chosen training days as a shared pool.
-  const runPlacement =
-    t.run_placement !== "split" && trainingDays?.length && runDaysFixed?.length
+  // Answers kept from a deselected running part do not count (K1).
+  const runPlacement = !modules.running
+    ? null
+    : t.run_placement !== "split" &&
+        trainingDays?.length &&
+        runDaysFixed?.length
       ? runDaysFixed.every((day) => trainingDays.includes(day))
         ? "combine"
         : "extra"

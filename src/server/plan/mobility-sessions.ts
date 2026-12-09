@@ -18,6 +18,13 @@ import type {
   PlanChange,
   PlanMobilitySession,
 } from "../../shared/plan-contract.js";
+import {
+  buildMobilityRoutine,
+  MOBILITY_LENGTHS,
+  type MobilityRoutineKind,
+} from "../../analytics/mobility/timing.js";
+import { mobilityCandidatesFor } from "../../analytics/planner/template-slots.js";
+import type { MobilitySlot } from "../../analytics/planner/types.js";
 
 const normalize = (value: string) =>
   value
@@ -200,4 +207,146 @@ export function mobilityCatalogText(): string {
       `${e.id} | ${e.name_de} | ${e.areas.join(",")} | ${e.mode}${e.per_side ? " je Seite" : ""} | ${e.position} | ${e.default_s} s (${e.min_s}-${e.max_s})${e.intense ? " | intensiv" : ""}`,
   );
   return `Mobility-Katalog (Version ${MOBILITY_CATALOG_VERSION}; id | Name | Bereiche | Modus | Ort | Sekunden):\n${lines.join("\n")}`;
+}
+
+/* ------------------------------------------------------------ selection */
+
+/** What the chooser needs of a mobility place of the week scaffold. */
+export type MobilityChoiceSlot = Pick<
+  MobilitySlot,
+  | "kind"
+  | "minutes"
+  | "areas"
+  | "before"
+  | "pre_training"
+  | "require_feet"
+  | "require_runner_type_7"
+>;
+
+/**
+ * How many exercises a routine of this length gets by default: a morning
+ * routine many short ones, a session fewer and longer (Kevin, 05.12.2026).
+ */
+const TARGET_COUNT: Readonly<
+  Record<MobilityRoutineKind, Record<number, number>>
+> = {
+  morning: { 5: 4, 10: 6, 15: 8 },
+  session: { 15: 6, 20: 7, 30: 10 },
+};
+
+/**
+ * The exercises Arnold puts into a mobility place of the setup plan (the
+ * direct build, Kevin 09.12.2026), so no chat has to choose them:
+ *
+ *   - the place's candidates (`mobilityCandidatesFor`: timing use, hold
+ *     limits, the place's areas first);
+ *   - the morning routine stays gentle (no intense exercise, no jump drill);
+ *     a session works mostly intense exercises (active end range);
+ *   - the duties of the place first (feet, calf/ankle and hip for runners),
+ *     then the areas in their order, round robin, then anything that fits;
+ *   - exercises for an area the user protects and did not call stiff last;
+ *   - `avoid` (the morning routine's exercises) only when enough remain;
+ *   - `turn` rotates the choice inside an area, so two sessions differ.
+ *
+ * Deterministic. The count follows the length and is checked against the
+ * timing engine; null when no selection fills the length (the caller then
+ * leaves the place out and says so).
+ */
+export function chooseMobilityExercises(
+  slot: MobilityChoiceSlot,
+  options: {
+    avoid?: ReadonlySet<string>;
+    protectedAreas?: readonly string[];
+    turn?: number;
+  } = {},
+): string[] | null {
+  if (slot.kind === "warmup") return null;
+  const kind: MobilityRoutineKind =
+    slot.kind === "morning" ? "morning" : "session";
+  const bounds = MOBILITY_LENGTHS[kind][slot.minutes];
+  if (!bounds) return null;
+  const { ids } = mobilityCandidatesFor(
+    {
+      mobility_slot_id: "choice",
+      weekdays: [],
+      ...slot,
+    },
+    MOBILITY_CATALOG,
+  );
+  const protectedAreas = new Set(options.protectedAreas ?? []);
+  const stiff = new Set(slot.areas);
+  const touchesProtected = (id: string) =>
+    (mobilityExercise(id)?.areas ?? []).some(
+      (area) => protectedAreas.has(area) && !stiff.has(area),
+    );
+  const fits = ids.filter((id) => {
+    const exercise = mobilityExercise(id);
+    if (!exercise || exercise.contacts_per_min !== undefined) return false;
+    return kind === "session" || !MOBILITY_INTENSE_IDS.has(id);
+  });
+  const avoid = options.avoid ?? new Set<string>();
+  const fresh = fits.filter((id) => !avoid.has(id));
+  const pool = fresh.length >= bounds.max ? fresh : fits;
+  // Stable order: intense first in a session, protected areas last.
+  const rank = (id: string) =>
+    (touchesProtected(id) ? 2 : 0) +
+    (kind === "session" && !MOBILITY_INTENSE_IDS.has(id) ? 1 : 0);
+  const ordered = pool
+    .map((id, index) => ({ id, index }))
+    .sort((a, b) => rank(a.id) - rank(b.id) || a.index - b.index)
+    .map(({ id }) => id);
+  const inArea = (area: string) =>
+    ordered.filter((id) => mobilityExercise(id)!.areas.includes(area as never));
+
+  const pick = (count: number): string[] => {
+    const chosen: string[] = [];
+    const take = (list: readonly string[], turn = 0) => {
+      for (let i = 0; i < list.length; i++) {
+        const id = list[(i + turn) % list.length]!;
+        if (!chosen.includes(id)) {
+          chosen.push(id);
+          return true;
+        }
+      }
+      return false;
+    };
+    if (slot.require_feet) take(inArea("feet"));
+    if (slot.require_runner_type_7) {
+      take(inArea("calves_ankles"));
+      take(inArea("hips"));
+    }
+    const turn = options.turn ?? 0;
+    let progress = true;
+    while (chosen.length < count && progress) {
+      progress = false;
+      for (const area of slot.areas) {
+        if (chosen.length >= count) break;
+        if (take(inArea(area), turn)) progress = true;
+      }
+    }
+    for (const id of ordered) {
+      if (chosen.length >= count) break;
+      if (!chosen.includes(id)) chosen.push(id);
+    }
+    return chosen.slice(0, Math.max(count, 0));
+  };
+
+  const target = TARGET_COUNT[kind][slot.minutes] ?? bounds.min;
+  const counts = [target];
+  for (let step = 1; step <= bounds.max - bounds.min; step++)
+    counts.push(target + step, target - step);
+  for (const count of counts) {
+    if (count < bounds.min || count > bounds.max) continue;
+    const chosen = pick(count);
+    if (chosen.length !== count) continue;
+    if (
+      buildMobilityRoutine({
+        kind,
+        minutes: slot.minutes,
+        exercise_ids: chosen,
+      }).ok
+    )
+      return chosen;
+  }
+  return null;
 }
