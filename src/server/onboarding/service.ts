@@ -188,6 +188,7 @@ import {
   evaluatePlan,
 } from "../../analytics/plan-rules/evaluate.js";
 import { cardDaysOf } from "../../analytics/plan-rules/card-week.js";
+import { volumeCounter } from "../../analytics/plan-rules/rules-volume.js";
 import {
   focusGroupsOf,
   withPlannedTarget,
@@ -1202,6 +1203,12 @@ export class OnboardingService {
       throw plannerFailed();
     }
 
+    // The sets the check judges by (slot credits of the planner, OR-60 c),
+    // not the raw count of `input.weekly_sets`: card and finding then name
+    // the same figure for a group.
+    const counted = volumeCounter(input).setsOf(
+      input.plan.sessions.flatMap((session) => session.items),
+    );
     const targets = input.week?.weekly_sets_target ?? {};
     const weekly_sets: PlanInsights["weekly_sets"] = [];
     const labelOf = (group: VolumeGroup) =>
@@ -1209,7 +1216,7 @@ export class OnboardingService {
       MUSCLE_GROUP_LABEL[group as keyof typeof MUSCLE_GROUP_LABEL] ??
       group;
     for (const group of Object.keys(targets) as VolumeGroup[]) {
-      const sets = input.weekly_sets[group];
+      const sets = counted[group];
       // Unknown stays unknown: no row rather than 0 sets.
       if (sets === null || sets === undefined) continue;
       const entry = scaffold.template.weekly_sets[group];
@@ -1250,7 +1257,7 @@ export class OnboardingService {
         : (focusGroupsOf(name, legSplit) ?? []),
     );
     for (const group of new Set(focused)) {
-      const sets = input.weekly_sets[group];
+      const sets = counted[group];
       if (group in targets || sets === null) continue;
       weekly_sets.push({
         muscle_group: group,

@@ -88,6 +88,8 @@ export interface PlannerProfileRaw {
    * optional spare area, never for the safety state).
    */
   today_local?: string | null;
+  /** Digest of the verified user for the stable spread of equal candidates. */
+  variation_seed?: string;
 }
 
 /** Festlegungen zu 4.3 Nr. 3: a profile, or the required answers it lacks. */
@@ -564,6 +566,9 @@ export function plannerProfileFor(
     focus_detail: focusDetailOf(t),
     preferred_exercise_ids: [...new Set(t.preferred_exercise_ids ?? [])].sort(),
     avoided_exercise_ids: [...new Set(t.avoided_exercise_ids ?? [])].sort(),
+    ...(raw.variation_seed !== undefined
+      ? { variation_seed: raw.variation_seed }
+      : {}),
     protect_areas: [...new Set(setup.person.protect_areas ?? [])]
       .filter((a): a is BodyArea => PLANNER_AREAS.has(a))
       .sort(),

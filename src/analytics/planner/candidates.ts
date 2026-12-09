@@ -263,6 +263,25 @@ export function trainsItsPattern(
   );
 }
 
+/**
+ * Stable spread for the last tie of the ranking (replaces the alphabet as the
+ * deciding rule when the profile carries a `variation_seed`). FNV-1a over
+ * seed, place and exercise: the same user and place always get the same
+ * order, other users and other places get another. Pure and deterministic.
+ */
+export function spreadKey(
+  seed: string,
+  slotId: string,
+  exerciseId: string,
+): number {
+  let h = 0x811c9dc5;
+  for (const ch of `${seed}|${slotId}|${exerciseId}`) {
+    h ^= ch.codePointAt(0)!;
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h;
+}
+
 interface Scored {
   exercise: PlannerExercise;
   traits: ExerciseTraits;
@@ -406,11 +425,16 @@ export function rankedCandidates(
       ],
     });
   }
+  const seed = profile.variation_seed;
+  const spread = (e: PlannerExercise): number =>
+    seed === undefined ? 0 : spreadKey(seed, slot.slot_id, e.exercise_id);
   scored.sort((a, b) => {
     for (let i = 0; i < a.key.length; i += 1) {
       const d = (a.key[i] as number) - (b.key[i] as number);
       if (d !== 0) return d;
     }
+    const s = spread(a.exercise) - spread(b.exercise);
+    if (s !== 0) return s;
     return a.exercise.exercise_id < b.exercise.exercise_id ? -1 : 1;
   });
   return scored.map(({ exercise, traits, preferred, why }) => ({
