@@ -511,10 +511,12 @@ describe("direct Arnold plan card", () => {
       plan_error: NEEDS_REST_DAY_DE,
       state: { plan: null },
     });
-    const brief = OnboardingBriefSchema.parse(
-      (await call("get_onboarding_brief")).structuredContent,
+    // Kevin 09.12.2026: the days do not fit, so the setup asks again with
+    // the same words (dayBudgetOf); the answers stay saved.
+    expect(saved.state?.open_questions.map((q) => q.ask) ?? []).toContain(
+      NEEDS_REST_DAY_DE,
     );
-    expect(brief.week_plan?.feasibility.level).toBe("unrealistic");
+    expect(saved.state?.progress.profile_complete).toBe(false);
   });
 });
 

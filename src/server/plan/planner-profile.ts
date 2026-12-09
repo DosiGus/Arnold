@@ -47,6 +47,10 @@ import {
   type ArnoldRunProfile,
 } from "../../shared/arnold-schema-v1.js";
 import {
+  weekDaySplitOf,
+  type WeekDaySplit,
+} from "../../shared/onboarding-profile.js";
+import {
   TRAINING_GOALS,
   environmentOfPlaces,
   experienceOf,
@@ -292,12 +296,38 @@ function mobilityOf(raw: PlannerProfileRaw): PlannerProfile["mobility"] {
   };
 }
 
+/**
+ * A rebuild that changes the days or the placement (`profile_changes`) of a
+ * profile with the days in total (`days_total`, Kevin 09.12.2026): the
+ * changed `days_per_week` is the total again, so the week is planned as
+ * shared days (`split`), never strength days plus runs on top.
+ */
+export function withDayChanges(
+  profile: PlannerProfile,
+  changes:
+    Pick<PlannerProfilePatch, "days_per_week" | "run_placement"> | undefined,
+): PlannerProfile {
+  if (
+    profile.days_total === undefined ||
+    !changes ||
+    (changes.days_per_week === undefined && changes.run_placement === undefined)
+  )
+    return profile;
+  const {
+    days_total: total,
+    runs_with_strength: _withStrength,
+    ...rest
+  } = profile;
+  return { ...rest, days_per_week: total, run_placement: "split" };
+}
+
 /** Applies `PlannerProfilePatch` (9.1, profile_changes of a rebuild). */
 function patched(
-  profile: PlannerProfile,
+  base: PlannerProfile,
   changes: PlannerProfilePatch | undefined,
 ): PlannerProfile {
-  if (!changes) return profile;
+  if (!changes) return base;
+  const profile = withDayChanges(base, changes);
   const { run, ...rest } = changes;
   const next: PlannerProfile = { ...profile, ...rest };
   if (rest.training_days) next.training_days = isoNumbers(rest.training_days);
@@ -441,20 +471,56 @@ export function plannerProfileFor(
     !runOnly && !t.days_change_weekly && t.training_days?.length
       ? isoDays(t.training_days)
       : null;
-  const run = modules.running ? runOf(raw) : null;
+  const runRead = modules.running ? runOf(raw) : null;
+  // Kevin 09.12.2026: `days_per_week` is the total of strength and running
+  // days (`dayBudgetOf`). The split of the answers decides the planner's
+  // counts: strength days, runs, and runs after strength on its day. A
+  // stored run profile's number of runs counts like the setup's.
+  const split: WeekDaySplit = runOnly
+    ? { mode: "single", total: days }
+    : weekDaySplitOf({
+        ...t,
+        ...(t.run && runRead && runRead.runs_per_week !== null
+          ? { run: { ...t.run, runs_per_week: runRead.runs_per_week } }
+          : {}),
+      });
+  // With changing weekdays only the numbers count, not stored run weekdays.
+  const run =
+    runRead && split.mode === "set"
+      ? {
+          ...runRead,
+          runs_per_week: split.runs,
+          ...(t.days_change_weekly ? { run_weekdays: null } : {}),
+        }
+      : runRead;
   const runDaysFixed = run?.run_weekdays;
-  // Named days are more specific than an earlier "after strength" answer.
-  // An explicit split still treats the chosen training days as a shared pool.
+  // Stored answers with the old meaning of the days (`readsLegacyDays`):
+  // named days are more specific than an earlier "after strength" answer,
+  // an explicit split treats the chosen training days as a shared pool.
   // Answers kept from a deselected running part do not count (K1).
   const runPlacement = !modules.running
     ? null
-    : t.run_placement !== "split" &&
-        trainingDays?.length &&
-        runDaysFixed?.length
-      ? runDaysFixed.every((day) => trainingDays.includes(day))
-        ? "combine"
-        : "extra"
-      : (t.run_placement ?? null);
+    : split.mode === "set"
+      ? "extra"
+      : split.mode === "open"
+        ? "split"
+        : t.run_placement !== "split" &&
+            trainingDays?.length &&
+            runDaysFixed?.length
+          ? runDaysFixed.every((day) => trainingDays.includes(day))
+            ? "combine"
+            : "extra"
+          : (t.run_placement ?? null);
+  // `set`: the planner's `extra` week with the strength days as
+  // `days_per_week`, the total and the runs after strength named.
+  const dayFields =
+    split.mode === "set"
+      ? {
+          days_per_week: split.strength,
+          days_total: split.total,
+          runs_with_strength: split.runsWithStrength,
+        }
+      : { days_per_week: days };
   const profile: PlannerProfile = {
     path: setup.path,
     modules: {
@@ -484,7 +550,7 @@ export function plannerProfileFor(
     ),
     strength_last_training: lastTrainingOf(t.strength_background),
     inactive_3m: inactiveOf(t.strength_background, t.run?.background),
-    days_per_week: days,
+    ...dayFields,
     training_days: trainingDays,
     days_change_weekly: t.days_change_weekly ?? null,
     session_minutes: sessionMinutes,

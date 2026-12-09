@@ -199,7 +199,7 @@ export interface PlannerProfile {
     "current" | "lt3m" | "3to12m" | "gt12m" | "never" | null;
   /** Abgeleitet: keine Läufe und kein Krafttraining in den letzten 3 Monaten (F109-03); null = unbekannt. */
   inactive_3m: boolean | null;
-  /** Trainingstage gesamt (D-020). Bei extra: Krafttage (F104-01). */
+  /** Trainingstage gesamt (D-020). Bei extra: Krafttage (F104-01), Gesamttage dann in `days_total`. */
   days_per_week: number;
   /** Feste Wochentage; null = frei. */
   training_days: IsoWeekday[] | null;
@@ -209,6 +209,14 @@ export interface PlannerProfile {
   session_minutes: number;
   /** Pflicht bei Kraft plus Laufen (D-021); null → onboarding: needs_input, rebuild: Annahme split. */
   run_placement: RunPlacement | null;
+  /**
+   * Trainingstage gesamt der Einrichtung (Kevin 09.12.2026, `dayBudgetOf`), nur bei Kraft plus
+   * Laufen mit genannter Aufteilung: dann ist `days_per_week` die Zahl der Krafttage, `run_placement`
+   * `extra` und `runs_with_strength` die Läufe nach Kraft. Fehlt = alte Lesart (days_per_week wie oben).
+   */
+  days_total?: number;
+  /** Läufe nach dem Krafttraining am selben Tag (kein eigener Tag), nur mit `days_total`. */
+  runs_with_strength?: number;
   /** R-F2-12: Wunsch zum Vorrang (geänderte Eingabe, keine Ausnahme). */
   priority_override: Priority | null;
   environment: "gym" | "home" | "outdoor" | "mixed";

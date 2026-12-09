@@ -29,7 +29,8 @@ import { suggestionsForSetup } from "../src/shared/setup-goals";
 
 const rid = () => randomUUID();
 
-type Modules = "strength" | "run" | "split" | "combine" | "mobility";
+/** `both`: strength and running without a placement (days in total, Kevin 09.12.2026). */
+type Modules = "strength" | "run" | "split" | "combine" | "both" | "mobility";
 type Place = "gym" | "home" | "home_db" | "outdoor" | "mixed";
 
 interface Case {
@@ -82,7 +83,7 @@ const PLACES: Record<Place, Record<string, unknown>> = {
 
 function profileOf(c: Case) {
   const strength = c.modules !== "run";
-  const running = ["run", "split", "combine"].includes(c.modules);
+  const running = ["run", "split", "combine", "both"].includes(c.modules);
   const mobility = c.modules === "mobility";
   return {
     path: "arnold_plan",
@@ -236,7 +237,13 @@ function expectSound(c: Case, out: Outcome) {
     state.plan_insights?.summary?.rest_weekdays.length ?? 0,
     label,
   ).toBeGreaterThan(0);
+  // Kevin 09.12.2026: never more training days than the days per week.
+  expect(trainingDaysOf(state), label).toBeLessThanOrEqual(c.days);
 }
+
+/** Weekdays with strength, a run or own cardio (the card's head line). */
+const trainingDaysOf = (state: OnboardingState) =>
+  7 - (state.plan_insights?.summary?.rest_weekdays.length ?? 7);
 
 const results: { c: Case; out: Outcome }[] = [];
 afterAll(() => {
@@ -257,7 +264,14 @@ async function check(c: Case) {
 
 /* ------------------------------------------------------------- the sample */
 
-const MODULES: Modules[] = ["strength", "run", "split", "combine", "mobility"];
+const MODULES: Modules[] = [
+  "strength",
+  "run",
+  "split",
+  "combine",
+  "both",
+  "mobility",
+];
 const MINUTES = [30, 45, 60, 90];
 const PLACE_LIST: Place[] = ["gym", "home", "home_db", "outdoor", "mixed"];
 
@@ -687,5 +701,146 @@ describe("direct plan build matrix", () => {
     const routines = out.state!.plan!.mobility_sessions ?? [];
     expect(routines.some((r) => r.kind === "morning")).toBe(true);
     expect(routines.filter((r) => r.kind === "session")).toHaveLength(2);
+  });
+});
+
+/* -------------------------------------------- days in total (Kevin 09.12.) */
+
+const runsOf = (state: OnboardingState) =>
+  (state.plan!.run_sessions ?? []).filter((r) => r.status === "active");
+const findingCodes = (state: OnboardingState) =>
+  (state.plan_validation?.findings ?? []).map((f) => f.code);
+/** Heavy legs next to a hard or long run (spacing table, rules-spacing). */
+const LEGS_NEXT_TO_HARD_RUN = [
+  "hard_run_same_day_heavy_legs",
+  "hard_run_after_heavy_legs",
+  "hard_run_before_heavy_legs",
+  "long_run_next_to_heavy_legs",
+  "long_run_before_heavy_legs",
+];
+
+describe("days in total: strength and running share the days (Kevin 09.12.2026)", () => {
+  const both = (
+    name: string,
+    training: Record<string, unknown>,
+    days = 4,
+  ): Case => ({
+    name,
+    modules: "both",
+    days,
+    minutes: 60,
+    place: "gym",
+    training,
+  });
+  const runAnswers = (weekdays?: string[], runs?: number) => ({
+    aims: ["fitness"],
+    background: { recent: "gt10", years: "1to3" },
+    ...(weekdays ? { weekdays } : {}),
+    ...(runs ? { runs_per_week: runs } : {}),
+  });
+
+  it("4 days, strength Mon+Thu, runs Tue+Fri: exactly 4 training days", async () => {
+    const out = await check(
+      both("4 gesamt, Kraft Mo+Do, Laufen Di+Fr", {
+        training_days: ["mon", "thu"],
+        run: runAnswers(["tue", "fri"]),
+      }),
+    );
+    expect(out.status).toBe("draft_ready");
+    const state = out.state!;
+    expect(trainingDaysOf(state)).toBe(4);
+    expect(strengthSessions(state)).toHaveLength(2);
+    expect(
+      strengthSessions(state)
+        .map((s) => s.preferred_weekday)
+        .sort(),
+    ).toEqual([1, 4]);
+    expect(
+      runsOf(state)
+        .map((r) => r.preferred_weekday)
+        .sort(),
+    ).toEqual([2, 5]);
+    const summary = state.plan_insights!.summary!;
+    expect(summary.strength_days).toBe(2);
+    expect(summary.run_days).toBe(2);
+    expect(summary.rest_weekdays).toEqual([3, 6, 7]);
+    // No heavy leg day right before or after a hard or long run.
+    for (const code of LEGS_NEXT_TO_HARD_RUN)
+      expect(findingCodes(state)).not.toContain(code);
+  });
+
+  it("4 days with changing weekdays, 2 strength days and 2 runs: 4 days", async () => {
+    const out = await check(
+      both("4 gesamt, wechselnd, 2 Kraft + 2 Läufe", {
+        days_change_weekly: true,
+        strength_days_per_week: 2,
+        run: runAnswers(undefined, 2),
+      }),
+    );
+    expect(out.status).toBe("draft_ready");
+    const state = out.state!;
+    expect(trainingDaysOf(state)).toBe(4);
+    expect(strengthSessions(state)).toHaveLength(2);
+    expect(runsOf(state)).toHaveLength(2);
+    for (const code of LEGS_NEXT_TO_HARD_RUN)
+      expect(findingCodes(state)).not.toContain(code);
+  });
+
+  it("4 days, strength Mon Tue Thu Fri, runs Tue+Fri: the runs follow strength", async () => {
+    const out = await check(
+      both("4 gesamt, Kraft Mo/Di/Do/Fr, Laufen Di+Fr", {
+        training_days: ["mon", "tue", "thu", "fri"],
+        run: runAnswers(["tue", "fri"]),
+      }),
+    );
+    expect(out.status).toBe("draft_ready");
+    const state = out.state!;
+    expect(trainingDaysOf(state)).toBe(4);
+    expect(strengthSessions(state)).toHaveLength(4);
+    const runs = runsOf(state);
+    expect(runs.map((r) => r.preferred_weekday).sort()).toEqual([2, 5]);
+    for (const r of runs) expect(r.placement).toBe("after_strength");
+  });
+
+  it("4 days, 4 strength days and 2 running days of their own: refused in words", async () => {
+    const out = await check(
+      both("4 gesamt, 4 Krafttage + 2 eigene Lauftage", {
+        training_days: ["mon", "tue", "thu", "fri"],
+        run: runAnswers(["wed", "sat"]),
+      }),
+    );
+    expect(out.status).toBe("blocked");
+    expect(out.message).toContain("6 Trainingstage");
+    expect(out.message).toContain("4 Tage pro Woche");
+  });
+
+  it("only the total named: Arnold shares the days", async () => {
+    const out = await check(
+      both("4 gesamt, nichts weiter", { run: runAnswers() }),
+    );
+    expect(out.status).toBe("draft_ready");
+    expect(trainingDaysOf(out.state!)).toBeLessThanOrEqual(4);
+    expect(runsOf(out.state!).length).toBeGreaterThan(0);
+  });
+
+  it("a stored setup of the old meaning stays as it was (4 strength + runs)", async () => {
+    // Kevin's live answers (anonymised): days counted strength, extra runs.
+    const c: Case = {
+      name: "Altbestand: 4 Krafttage, extra, wechselnd, Laufen Di+Fr",
+      modules: "both",
+      days: 4,
+      minutes: 60,
+      place: "gym",
+      training: {
+        days_change_weekly: true,
+        run_placement: "extra",
+        run: runAnswers(["tue", "fri"]),
+      },
+    };
+    const out = await run(c);
+    results.push({ c, out });
+    expect(out.status).toBe("draft_ready");
+    expect(strengthSessions(out.state!)).toHaveLength(4);
+    expect(runsOf(out.state!)).toHaveLength(2);
   });
 });

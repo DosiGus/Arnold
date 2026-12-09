@@ -902,9 +902,11 @@ const OnboardingRunPatchSchema = OnboardingRunSchema.extend({
  * tap onwards and is filled step by step. Completeness is computed, never a
  * stored flag that could drift from the answers.
  *
- * `training_days` and `days_per_week` describe the same thing two ways: fixed
- * weekdays, or "flexibel, N Tage". When weekdays are given the count follows
- * them; the service keeps the two consistent.
+ * `days_per_week` is the number of training days in total, strength and
+ * running together (Kevin 09.12.2026, `dayBudgetOf` in day-budget.ts).
+ * `training_days` are the strength weekdays within it; with strength alone
+ * they are all the days and the count follows them. Stored setups from before
+ * keep their meaning (`readsLegacyDays` in onboarding-profile.ts).
  */
 export const TrainingSchema = z.strictObject({
   primary_goal: TrainingGoalSchema.nullable(),
@@ -912,7 +914,11 @@ export const TrainingSchema = z.strictObject({
   secondary_goals: z.array(TrainingGoalSchema).max(3).optional(),
   experience: ExperienceLevelSchema.nullable(),
   days_per_week: DaysPerWeekSchema.nullable(),
-  /** How strength and running share the training days (card, both areas). */
+  /**
+   * Old answer: how strength and running shared the days, when
+   * `days_per_week` counted strength days. Read only for stored setups
+   * (`readsLegacyDays`); the card and the chat no longer send it.
+   */
   run_placement: z.enum(["split", "combine", "extra"]).optional(),
   training_days: z.array(WeekdaySchema).max(7).optional(),
   session_minutes: SessionMinutesSchema.nullable(),
@@ -2327,7 +2333,7 @@ export const REQUIRED_FIELD_LABEL: Record<RequiredProfileField, string> = {
   "training.mobility.sessions": "Mobility-Einheiten",
   "training.mobility.morning.minutes": "Minuten der Morgenroutine",
   "training.mobility.morning.weekdays": "Tage der Morgenroutine",
-  "training.run_placement": "Laufen neben Kraft",
+  "training.run_placement": "Aufteilung Kraft und Laufen",
   "person.health_notice": "Gesundheitshinweis",
   "training.modules": "Kraft oder Laufen",
 };
