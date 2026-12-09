@@ -77,6 +77,7 @@ export const weekProfile = (row: ArnoldRunProfile): WeekRunProfile => ({
   preferred_environment: row.preferred_environment,
   base_minutes_per_week: row.base_minutes_per_week,
   longest_run_4w_min: row.longest_run_4w_min,
+  long_run_minutes_max: row.long_run_minutes_max ?? null,
 });
 
 /** The runs of the history as the week rules and the adaptation read them. */
@@ -146,6 +147,44 @@ function legLoadOfWorkout(data: ArnoldDataset, workoutId: string) {
   };
 }
 
+/**
+ * Planner v2 (tester round 2): the run sessions whose stored minutes are still
+ * the start the planner gave their run slot, with the slot's time budget. The
+ * week lengthens them with their level (`grownMinutesMax`). Not for route v1,
+ * a plan without a planned scaffold, a race, a run after strength (its minutes
+ * belong to the combined unit) or a range the user changed: those stay fixed.
+ */
+export function runGrowthOf(
+  plan: Pick<ArnoldPlanVersion, "week_scaffold">,
+  sessions: readonly Pick<
+    ArnoldPlanRunSession,
+    "session_id" | "run_type" | "template"
+  >[],
+  route?: PlannerRoute,
+): Map<string, { budget_min: number }> {
+  const out = new Map<string, { budget_min: number }>();
+  const scaffold = plan.week_scaffold;
+  if (route === "v1" || scaffold?.kind !== "planned") return out;
+  for (const slot of scaffold.template.runs) {
+    const id = scaffold.bindings[`r:${slot.run_slot_id}`];
+    const session = sessions.find((s) => s.session_id === id);
+    const range = session?.template.minutes;
+    if (
+      !session ||
+      !range ||
+      slot.is_race ||
+      slot.placement !== "own_day" ||
+      slot.run_type !== session.run_type ||
+      range[0] !== slot.minutes_min ||
+      range[1] !== slot.minutes_max ||
+      !(slot.budget_min > range[1])
+    )
+      continue;
+    out.set(session.session_id, { budget_min: slot.budget_min });
+  }
+  return out;
+}
+
 /** Run sessions of a plan as the week planner reads them. */
 export const weekSessionInputs = (
   sessions: readonly Pick<
@@ -157,6 +196,7 @@ export const weekSessionInputs = (
     | "template"
     | "preferred_weekday"
   >[],
+  growth: ReadonlyMap<string, { budget_min: number }> = new Map(),
 ): WeekSessionInput[] =>
   sessions.map((s) => ({
     session_id: s.session_id,
@@ -167,6 +207,7 @@ export const weekSessionInputs = (
     preferred_weekday: s.preferred_weekday,
     // The stored level is the current one (written back with every plan).
     level: s.template.level,
+    growth: growth.get(s.session_id) ?? null,
   }));
 
 /** The planner input for a window starting today, from the stored data. */
@@ -317,6 +358,7 @@ export function buildWeekSetup(
   });
   const todo = weekSessionInputs(
     active.sessions.filter((s) => !covered.has(s.session_id)),
+    runGrowthOf(active.plan, active.sessions, route),
   );
   const strength = strengthDays(data);
   // The user's stated focus first; route v2: the scaffold's priority.

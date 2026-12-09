@@ -18,6 +18,7 @@ import {
   RUN_MINUTES_ASSUMED_PER_RUN,
 } from "../../analytics/planner/constants.js";
 import { activeTempAreas } from "../../analytics/planner/protect-temp.js";
+import { startLoadReach, type KnownLoads } from "../../analytics/start-load.js";
 import { explicitRunsPerWeekOf } from "../../shared/run-start.js";
 import type {
   BodyArea,
@@ -45,6 +46,10 @@ import {
   type ArnoldMobilityProfile,
   type ArnoldRunProfile,
 } from "../../shared/arnold-schema-v1.js";
+import {
+  weekDaySplitOf,
+  type WeekDaySplit,
+} from "../../shared/onboarding-profile.js";
 import {
   TRAINING_GOALS,
   environmentOfPlaces,
@@ -247,6 +252,10 @@ function runOf(raw: PlannerProfileRaw): PlannerProfile["run"] {
       stored?.long_run_minutes_firm ?? setup?.long_run_minutes_firm ?? null,
     run_level: twoStageLevel(experienceOf(setup?.background) as Level | null),
     run_gap: runGapOf(setup?.background),
+    // Tester round 2: whether the user runs regularly now (tempo only then).
+    ...(setup?.background?.recent !== undefined
+      ? { runs_regularly: setup.background.recent === "gt10" }
+      : {}),
     // Stresstest 14: the card's running goals shape the runs.
     ...(setup?.aims?.length ? { aims: [...setup.aims] } : {}),
   };
@@ -289,12 +298,38 @@ function mobilityOf(raw: PlannerProfileRaw): PlannerProfile["mobility"] {
   };
 }
 
+/**
+ * A rebuild that changes the days or the placement (`profile_changes`) of a
+ * profile with the days in total (`days_total`, Kevin 09.12.2026): the
+ * changed `days_per_week` is the total again, so the week is planned as
+ * shared days (`split`), never strength days plus runs on top.
+ */
+export function withDayChanges(
+  profile: PlannerProfile,
+  changes:
+    Pick<PlannerProfilePatch, "days_per_week" | "run_placement"> | undefined,
+): PlannerProfile {
+  if (
+    profile.days_total === undefined ||
+    !changes ||
+    (changes.days_per_week === undefined && changes.run_placement === undefined)
+  )
+    return profile;
+  const {
+    days_total: total,
+    runs_with_strength: _withStrength,
+    ...rest
+  } = profile;
+  return { ...rest, days_per_week: total, run_placement: "split" };
+}
+
 /** Applies `PlannerProfilePatch` (9.1, profile_changes of a rebuild). */
 function patched(
-  profile: PlannerProfile,
+  base: PlannerProfile,
   changes: PlannerProfilePatch | undefined,
 ): PlannerProfile {
-  if (!changes) return profile;
+  if (!changes) return base;
+  const profile = withDayChanges(base, changes);
   const { run, ...rest } = changes;
   const next: PlannerProfile = { ...profile, ...rest };
   if (rest.training_days) next.training_days = isoNumbers(rest.training_days);
@@ -312,6 +347,43 @@ const STRENGTH_ONLY_GOALS: ReadonlySet<string> = new Set([
   "muscle_gain",
   "strength",
 ]);
+
+/**
+ * Per exercise with a weight table whose start weight for this user lies
+ * below the equipment's lightest at some repetition count: the most
+ * repetitions that still reach it (M5). The figures are the proposal's own
+ * (`server/onboarding/start-loads.ts`: same inputs, same exclusions). Without
+ * any answer about the body (sex, age, weight, a named lift) nothing is
+ * flagged: Arnold then only estimates for a default person, and the card says
+ * so, so the choice of exercises stays as it was.
+ */
+function startLoadReachOf(
+  setup: PlannerProfileRaw["setup"],
+  experience: Level | null,
+  known: unknown,
+): Record<string, number> {
+  const named = Object.keys((known ?? {}) as object).length > 0;
+  const { sex, body_weight_kg: weight, age_years: age } = setup.person;
+  if (sex == null && weight == null && age == null && !named) return {};
+  const out: Record<string, number> = {};
+  for (const exercise of STARTER_EXERCISES) {
+    if (
+      exercise.load_basis === "bodyweight_only" ||
+      exercise.load_basis === "added"
+    )
+      continue;
+    const reach = startLoadReach({
+      exercise_id: exercise.exercise_id,
+      sex: setup.person.sex ?? null,
+      body_weight_kg: setup.person.body_weight_kg ?? null,
+      age_years: setup.person.age_years ?? null,
+      experience,
+      known: (known ?? {}) as KnownLoads,
+    });
+    if (reach < 30) out[exercise.exercise_id] = reach;
+  }
+  return out;
+}
 
 export function plannerProfileFor(
   raw: PlannerProfileRaw,
@@ -401,16 +473,56 @@ export function plannerProfileFor(
     !runOnly && !t.days_change_weekly && t.training_days?.length
       ? isoDays(t.training_days)
       : null;
-  const run = modules.running ? runOf(raw) : null;
+  const runRead = modules.running ? runOf(raw) : null;
+  // Kevin 09.12.2026: `days_per_week` is the total of strength and running
+  // days (`dayBudgetOf`). The split of the answers decides the planner's
+  // counts: strength days, runs, and runs after strength on its day. A
+  // stored run profile's number of runs counts like the setup's.
+  const split: WeekDaySplit = runOnly
+    ? { mode: "single", total: days }
+    : weekDaySplitOf({
+        ...t,
+        ...(t.run && runRead && runRead.runs_per_week !== null
+          ? { run: { ...t.run, runs_per_week: runRead.runs_per_week } }
+          : {}),
+      });
+  // With changing weekdays only the numbers count, not stored run weekdays.
+  const run =
+    runRead && split.mode === "set"
+      ? {
+          ...runRead,
+          runs_per_week: split.runs,
+          ...(t.days_change_weekly ? { run_weekdays: null } : {}),
+        }
+      : runRead;
   const runDaysFixed = run?.run_weekdays;
-  // Named days are more specific than an earlier "after strength" answer.
-  // An explicit split still treats the chosen training days as a shared pool.
-  const runPlacement =
-    t.run_placement !== "split" && trainingDays?.length && runDaysFixed?.length
-      ? runDaysFixed.every((day) => trainingDays.includes(day))
-        ? "combine"
-        : "extra"
-      : (t.run_placement ?? null);
+  // Stored answers with the old meaning of the days (`readsLegacyDays`):
+  // named days are more specific than an earlier "after strength" answer,
+  // an explicit split treats the chosen training days as a shared pool.
+  // Answers kept from a deselected running part do not count (K1).
+  const runPlacement = !modules.running
+    ? null
+    : split.mode === "set"
+      ? "extra"
+      : split.mode === "open"
+        ? "split"
+        : t.run_placement !== "split" &&
+            trainingDays?.length &&
+            runDaysFixed?.length
+          ? runDaysFixed.every((day) => trainingDays.includes(day))
+            ? "combine"
+            : "extra"
+          : (t.run_placement ?? null);
+  // `set`: the planner's `extra` week with the strength days as
+  // `days_per_week`, the total and the runs after strength named.
+  const dayFields =
+    split.mode === "set"
+      ? {
+          days_per_week: split.strength,
+          days_total: split.total,
+          runs_with_strength: split.runsWithStrength,
+        }
+      : { days_per_week: days };
   const profile: PlannerProfile = {
     path: setup.path,
     modules: {
@@ -440,7 +552,7 @@ export function plannerProfileFor(
     ),
     strength_last_training: lastTrainingOf(t.strength_background),
     inactive_3m: inactiveOf(t.strength_background, t.run?.background),
-    days_per_week: days,
+    ...dayFields,
     training_days: trainingDays,
     days_change_weekly: t.days_change_weekly ?? null,
     session_minutes: sessionMinutes,
@@ -472,6 +584,11 @@ export function plannerProfileFor(
     safety_state: "none",
     job: t.job ?? null,
     age_years: setup.person.age_years ?? null,
+    start_load_reach: startLoadReachOf(
+      setup,
+      t.experience ?? null,
+      t.known_loads,
+    ),
     health_notice: notice
       ? { text_version: notice.text_version, adult_confirmed: true }
       : null,

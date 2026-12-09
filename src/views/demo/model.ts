@@ -261,6 +261,11 @@ export type Plan = {
     strengthDays: number;
     runDays: number;
     minutesPerSession: number | null;
+    /** Mean minutes of one strength session and of one run, apart (M6). */
+    strengthMinutes?: number | null;
+    runMinutes?: number | null;
+    /** The minutes the user gave; only set when strength stays well below. */
+    strengthMinutesWanted?: number | null;
     firstWeekday: number | null;
     firstKind: "strength" | "run" | null;
     firstMinutes: number | null;

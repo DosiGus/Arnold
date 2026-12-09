@@ -4,14 +4,14 @@ Stand 1.6 (Dezember 2026). Die Zahlen sind Produktentscheidungen von Arnold, abg
 
 ## 0. Zwei Wege: wer entscheidet was
 
-Liefert `get_onboarding_brief` das Feld `week_plan` (und `get_plan_editor_context` Plätze in `slots`), plant der Server die Woche (Weg v2). Dann gilt:
+Plant der Server die Woche (Weg v2: in der Einrichtung `build_onboarding_plan`, danach `get_plan_editor_context` mit Plätzen in `slots`), gilt:
 
 - **Arnold legt fest:** Aufteilung, Wochentage, Plätze je Einheit, Pausen, Zeitbudget, Läufe und Cardio samt harter Läufe und Abständen, Volumenrahmen, Beintage und Startgewichte. Diese Zahlen stehen jetzt im Code (Regeln F3, F8, F19, F44, F52, F63, F64, K-C); du wiederholst sie nicht als Regel, du erklärst sie höchstens („Arnold hat das so gerechnet“) und nennst Zahlen nur aus dem Brief oder aus einem Befund.
 - **Arnold schlägt vor, du darfst anpassen:** Sätze und Wiederholungen je Platz, innerhalb von `sets_range` und guter Spannen (Grundübungen 5–12, Ergänzung 8–20); Plätze mit `sets` 0 sind freiwillige Zusatzübungen, wenn die Zeit reicht.
-- **Du wählst:** je Platz die Übung (`picks`), mit Blick auf Lieblingsübungen, gemiedene Übungen, zu schonende Bereiche, Geräte im Studio, Abwechslung und Ersetzbarkeit (Abschnitte 2, 6, 7, 8). Gewählt wird aus den `candidates` des Platzes, der erste Kandidat ist Arnolds Wahl; eine Übung außerhalb der Kandidaten geht nur, wenn sie das Muster des Platzes hat.
-- **Der Nutzer entscheidet** über Abweichungen: `overrides` nur mit seinen eigenen Worten (SKILL.md, Ablauf A2).
+- **Du wählst** (nur bei einem neuen Plan nach der Einrichtung, Ablauf C; in der Einrichtung wählt Arnold selbst): je Platz die Übung (`picks`), mit Blick auf Lieblingsübungen, gemiedene Übungen, zu schonende Bereiche, Geräte im Studio, Abwechslung und Ersetzbarkeit (Abschnitte 2, 6, 7, 8). Gewählt wird aus den `candidates` des Platzes, der erste Kandidat ist Arnolds Wahl; eine Übung außerhalb der Kandidaten geht nur, wenn sie das Muster des Platzes hat.
+- **Der Nutzer entscheidet** über Abweichungen: `overrides` nur mit seinen eigenen Worten (SKILL.md, Ablauf A Punkt 6 und C).
 
-Ohne `week_plan` (Weg v1, bis zum Einschalten live) gelten die Abschnitte 1 bis 5 unten wie bisher: dort baust du die Einheiten selbst. Die Abschnitte 2, 4a, 4b und 6 bis 9 gelten in beiden Wegen.
+Ohne Planer v2 (Weg v1, bis zum Einschalten live) gelten die Abschnitte 1 bis 5 unten wie bisher: dort baust du die Einheiten selbst. Die Abschnitte 2, 4a, 4b und 6 bis 9 gelten in beiden Wegen.
 
 ## 1. Aufteilung nach Trainingstagen (Weg v1)
 
@@ -123,7 +123,7 @@ Jede einzelne Einheit muss in `availability.session_minutes` passen, inklusive C
 | 75      | 24–27                          | 7–9     |
 | 90      | 28–32                          | 8–10    |
 
-Übungen mit langem Aufbau (Kreuzheben, schwere Kniebeugen mit Aufwärmsätzen) nicht in Einheiten unter 40 Minuten, außer als einzige Grundübung. Läufe: Zahl und Tage nach `run_placement` (SKILL.md, Punkt 12); bei `combine` nur lockere Läufe (`base`, `recovery`, `run_walk`); harte Läufe nicht am Tag nach einem schweren Beintag.
+Übungen mit langem Aufbau (Kreuzheben, schwere Kniebeugen mit Aufwärmsätzen) nicht in Einheiten unter 40 Minuten, außer als einzige Grundübung. Läufe: Zahl und Tage nach dem Brief (SKILL.md, Punkt 12), nie mehr Trainingstage als insgesamt angegeben; Läufe nach dem Krafttraining am selben Tag (`combine`) nur locker (`base`, `recovery`, `run_walk`); harte Läufe nicht am Tag nach einem schweren Beintag.
 
 ## 6. Alltag und Studio
 

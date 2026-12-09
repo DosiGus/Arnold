@@ -24,6 +24,8 @@ import {
   FOCUS_FIT_MAX_STEPS,
   FOCUS_MARGIN_SETS,
   HEAVY_LEG_MIN_WORKING_SETS,
+  LONG_SESSION_FROM_MIN,
+  LONG_SESSION_FULL_MIN,
   LEG_CHAIN_SHARE,
   LEG_DAY_CAP_HEAVY,
   LEG_DAY_CAP_HEAVY_BEGINNER,
@@ -49,6 +51,7 @@ import {
   WEEKLY_SET_RANGES,
   legFactorByRuns,
   roundHalfUp,
+  type SetRange,
 } from "./constants.js";
 import { volumeGroupOf } from "./set-count.js";
 import type {
@@ -88,6 +91,12 @@ export interface TemplateVolumeInput {
   runs_per_week: number;
   /** Planned run minutes per week; `null` = unknown → runs × 40 (R-F21-09). */
   run_minutes_week: number | null;
+  /**
+   * Minutes per session the user gave (Kevin 09.12.2026). From
+   * `LONG_SESSION_FROM_MIN` the targets of experienced users rise towards the
+   * upper end of their F19 range (`longSessionStartOf`); absent = no rise.
+   */
+  session_minutes?: number | null;
 }
 
 /** Result: the `WeekTemplate` fields of W2-03 plus what W2-05/W2-06 need. */
@@ -394,6 +403,41 @@ export function focusGroupsOf(
   }
 }
 
+/* ------------------------------------------------------------ long sessions */
+
+/**
+ * Start of a group's weekly target for the session length (Kevin 09.12.2026):
+ * below `LONG_SESSION_FROM_MIN` the F19 start; from there it rises linearly to
+ * the upper end of the range at `LONG_SESSION_FULL_MIN` (75 min: half way).
+ * Why: more weekly sets bring more muscle with diminishing returns (ACSM 2026,
+ * Pelland 2025), so a long session buys sets, but never above the F19 range
+ * or 20. Beginners keep the start (little training is already a new
+ * stimulus); with the goal strength the curve flattens earlier, so half the
+ * rise.
+ */
+export function longSessionStartOf(
+  row: SetRange,
+  minutes: number | null | undefined,
+  level: Level,
+  goal: PrimaryGoal,
+): number {
+  if (minutes == null || minutes < LONG_SESSION_FROM_MIN) return row.start;
+  if (level === "beginner") return row.start;
+  // Half way at LONG_SESSION_FROM_MIN, the whole way at LONG_SESSION_FULL_MIN.
+  const along = Math.min(
+    1,
+    0.5 +
+      (0.5 * (minutes - LONG_SESSION_FROM_MIN)) /
+        (LONG_SESSION_FULL_MIN - LONG_SESSION_FROM_MIN),
+  );
+  const share = along * (goal === "strength" ? 0.5 : 1);
+  return Math.min(
+    row.max,
+    WEEKLY_SETS_HARD_CAP_NO_WISH,
+    row.start + roundHalfUp((row.max - row.start) * share),
+  );
+}
+
 /* ------------------------------------------------------------ main */
 
 interface Raw {
@@ -418,19 +462,37 @@ function rawTargets(
     input.secondary_goals.includes("muscle_gain")
       ? SECONDARY_GOAL_MUSCLE_BONUS
       : 0;
-  const mainRow = WEEKLY_SET_RANGES[input.primary_goal][level];
+  const mainF19 = WEEKLY_SET_RANGES[input.primary_goal][level];
   // R-F21-01: with priority running the legs use the runner row.
-  const legRow =
+  const legF19 =
     input.priority === "running"
       ? WEEKLY_SET_RANGES.endurance_running[level]
-      : mainRow;
+      : mainF19;
+  // Kevin 09.12.2026: a long session starts higher in the range.
+  const longStart = (row: SetRange): SetRange => ({
+    ...row,
+    start: longSessionStartOf(
+      row,
+      input.session_minutes,
+      level,
+      input.primary_goal,
+    ),
+  });
+  const mainRow = longStart(mainF19);
+  const legRow = input.priority === "running" ? longStart(legF19) : mainRow;
   const cap = (n: number) => Math.min(n, WEEKLY_SETS_HARD_CAP_NO_WISH);
+  // The secondary-goal bonus stays on top of the F19 start as before; the
+  // rise of a long session never lifts a target above the range's end.
+  const baseOf = (f19: SetRange, row: SetRange) =>
+    cap(
+      Math.max(f19.start + bonusGoal, Math.min(row.start + bonusGoal, f19.max)),
+    );
   const weekly: Raw["weekly"] = {};
   const ranges: Raw["ranges"] = {};
 
   for (const group of MAIN_GROUPS) {
     if (group === "legs") continue;
-    const start = cap(mainRow.start + bonusGoal);
+    const start = baseOf(mainF19, mainRow);
     weekly[group] = focus.has(group)
       ? focusTargetOf(start, focusBonusOf(start, halved), mainRow.max)
       : start;
@@ -438,7 +500,7 @@ function rawTargets(
   }
 
   // Legs: F21 first, then the focus bonus on the result (R-F20-05).
-  const legBase = cap(legRow.start + bonusGoal);
+  const legBase = baseOf(legF19, legRow);
   let legSets: number;
   if (!legSplit) {
     legSets = focus.has("legs")

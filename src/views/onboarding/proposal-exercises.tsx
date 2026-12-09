@@ -2,7 +2,13 @@ import { Alert } from "@openai/apps-sdk-ui/components/Alert";
 import { Button } from "@openai/apps-sdk-ui/components/Button";
 import { DotsVertical, Sparkles } from "@openai/apps-sdk-ui/components/Icon";
 import { LoadingDots } from "@openai/apps-sdk-ui/components/Indicator";
-import { useEffect, useRef, useState, type PointerEvent } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type PointerEvent,
+} from "react";
 import { ExerciseAlternativesSchema } from "../../shared/exercise-alternatives-contract.js";
 import { useArnoldTool } from "../arnold-client.js";
 import {
@@ -350,6 +356,14 @@ function Row({
           <span className="text-xs break-words text-secondary">
             {saving ? "speichert …" : row.detail}
           </span>
+          {row.sparedNote && (
+            <span
+              data-spared-note
+              className="text-xs break-words text-secondary"
+            >
+              {row.sparedNote}
+            </span>
+          )}
           {load.kind === "open" && (row.loadNote || row.noEstimate) && (
             <span className="text-xs break-words text-secondary">
               {row.loadNote ??
@@ -713,9 +727,98 @@ export function MissingLoads({
   );
 }
 
+/**
+ * A field that shows a refused edit itself (a day, a kind of cardio) claims
+ * it, so the card's general box (`EditError`) does not say it a second time.
+ * `busy` counts field edits in flight: their error is not known yet, and must
+ * not flash in the box first. `texts` are the errors a field stands for.
+ */
+const claims = { busy: 0, texts: new Map<symbol, string>() };
+const claimListeners = new Set<() => void>();
+const claimsChanged = () => claimListeners.forEach((l) => l());
+const subscribeClaims = (l: () => void) => {
+  claimListeners.add(l);
+  return () => void claimListeners.delete(l);
+};
+let claimVersion = 0;
+const claimSnapshot = () => claimVersion;
+const touchClaims = () => {
+  claimVersion += 1;
+  claimsChanged();
+};
+
+/**
+ * For one field: `track` an edit it started; `text` is the refusal to show at
+ * the field (never while the edit is saving, and only as long as the hook's
+ * error is still that one, so a later error of another edit is not lost).
+ */
+export function useFieldError(
+  editor: Pick<ProposalEditor, "error" | "pending"> | undefined,
+) {
+  const [failed, setFailed] = useState(false);
+  const [own, setOwn] = useState<string | null>(null);
+  const token = useRef(Symbol("field-error"));
+  // This field has an edit in flight or a refusal it has not yet read.
+  const holding = useRef(false);
+  const hold = (on: boolean) => {
+    if (holding.current === on) return;
+    holding.current = on;
+    claims.busy += on ? 1 : -1;
+    touchClaims();
+  };
+  const error = editor?.error ?? null;
+  const pending = editor?.pending ?? false;
+
+  useEffect(() => {
+    if (failed && own === null && !pending) {
+      if (error !== null) {
+        // Claimed before the hold ends: the box never sees it in between.
+        claims.texts.set(token.current, error);
+        setOwn(error);
+      } else setFailed(false);
+      hold(false);
+    } else if (own !== null && error !== own) {
+      setFailed(false);
+      setOwn(null);
+    }
+  });
+
+  const text = failed && own !== null && own === error && !pending ? own : null;
+  useEffect(() => {
+    const id = token.current;
+    if (text === null) claims.texts.delete(id);
+    else claims.texts.set(id, text);
+    touchClaims();
+  }, [text]);
+  useEffect(
+    () => () => {
+      claims.texts.delete(token.current);
+      hold(false);
+    },
+    [],
+  );
+
+  return {
+    text,
+    track: (done: Promise<boolean>) => {
+      setFailed(false);
+      setOwn(null);
+      hold(true);
+      void done.then((ok) => {
+        if (ok) hold(false);
+        else setFailed(true);
+      });
+    },
+  };
+}
+
 /** The hook's error, with the server's state already back on the card. */
 export function EditError({ editor }: { editor: ProposalEditor }) {
+  useSyncExternalStore(subscribeClaims, claimSnapshot, claimSnapshot);
   if (!editor.error) return null;
+  // A field shows this error itself (or is just finding out).
+  if (claims.busy > 0 || [...claims.texts.values()].includes(editor.error))
+    return null;
   return (
     <Alert
       color="danger"

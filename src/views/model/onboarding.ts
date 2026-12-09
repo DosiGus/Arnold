@@ -59,15 +59,17 @@ import {
   type Split,
   type TrainingPlace,
 } from "../../shared/onboarding-contract.js";
-import { requiredFieldsOf } from "../../shared/onboarding-profile.js";
-import { HEALTH_NOTICE_TEXT_VERSION } from "../../shared/health-notice.js";
-import { explicitRunsPerWeekOf } from "../../shared/run-start.js";
 import {
-  fixedDaysLeaveNoRestDay,
-  MAX_TRAINING_WEEKDAYS,
-  WEEKDAYS,
-  type Weekday,
-} from "../../shared/weekdays.js";
+  requiredFieldsOf,
+  trainingDayBudget,
+} from "../../shared/onboarding-profile.js";
+import { HEALTH_NOTICE_TEXT_VERSION } from "../../shared/health-notice.js";
+import {
+  dayBudgetBlocks,
+  dayBudgetLabel,
+  type DayBudget,
+} from "../../shared/day-budget.js";
+import { WEEKDAYS, type Weekday } from "../../shared/weekdays.js";
 import type { TrainingPlanVersion } from "../../shared/plan-contract.js";
 import {
   CARD_LIFTS,
@@ -119,49 +121,41 @@ export const hasArea = (
 /**
  * Whether anything was said about the training yet. A new setup reads as
  * "strength only" for stored records, but the card must not tick it for the
- * user: nothing is chosen until they choose it.
+ * user: nothing is chosen until they choose it. The days in total say nothing
+ * about an area: the card asks them first, for strength and running together.
+ * Counted here, strength would tick itself once they are stored, and the
+ * user's own tap on it would untick it.
  */
 const trainingSaid = (t: OnboardingProfile["training"]) =>
   t.modules !== undefined ||
   t.primary_goal !== null ||
   t.experience !== null ||
   t.strength_background !== undefined ||
-  t.days_per_week !== null ||
+  (t.training_days?.length ?? 0) > 0 ||
   t.session_minutes !== null ||
   t.environment !== null ||
   (t.places?.length ?? 0) > 0 ||
   t.run !== undefined ||
   t.mobility?.wants === true;
 
-export const RUN_PLACEMENTS = [
-  {
-    value: "split",
-    label: "Aufteilen",
-    hint: "z. B. 2 Kraft und 2 Läufe bei 4 Tagen",
-  },
-  {
-    value: "combine",
-    label: "Kombinieren",
-    hint: "Lauf nach dem Krafttraining am selben Tag",
-  },
-  { value: "extra", label: "Läufe zusätzlich", hint: "an weiteren Tagen" },
-] as const;
-export type RunPlacement = (typeof RUN_PLACEMENTS)[number]["value"];
-
 /**
- * The card's profile plus the two answers about running days and the liked
- * and avoided exercises.
+ * The card's profile plus the answers about the strength and running days
+ * and the liked and avoided exercises.
+ *
+ * The days (Kevin, 09.12.2026): `days` is the total per week, strength and
+ * running together. Per area either weekdays (`trainingDays`, `runDays`) or,
+ * with `daysChange`, only a count (`strengthDays`, `runsPerWeek`). A run on a
+ * strength weekday comes after the strength session; the server derives how
+ * the two share the week from the days, the card sends no placement.
  */
 export type CardProfile = Profile & {
+  /** Runs per week with changing weekdays (`training.run.runs_per_week`). */
   runsPerWeek?: number;
-  runPlacement?: RunPlacement;
-  /** Fixed training weekdays; the count follows them (service keeps both). */
+  /** Strength days per week with changing weekdays. */
+  strengthDays?: number;
+  /** Fixed strength weekdays (`training.training_days`). */
   trainingDays?: Weekday[];
-  /**
-   * The weekdays picked for running, stored as `training.run.weekdays`
-   * (05.12.2026) with the count and placement derived from them
-   * (`runDaysChange`); the planner puts the runs on these days.
-   */
+  /** Fixed running weekdays (`training.run.weekdays`, 05.12.2026). */
   runDays?: Weekday[];
   /**
    * Planner v2 (W7-01): the questions of the new route are asked. Set by the
@@ -198,7 +192,7 @@ export function cardProfileOf(p: OnboardingProfile): CardProfile {
   const places =
     t.places ?? (t.environment ? PLACES_OF_ENVIRONMENT[t.environment] : []);
   const mobilityWanted = t.mobility?.wants === true ? t.mobility : undefined;
-  const runsPerWeek = explicitRunsPerWeekOf(t.run);
+  const runsPerWeek = t.run?.runs_per_week ?? null;
   return {
     path: p.path,
     ...(p.person.age_years !== undefined ? { age: p.person.age_years } : {}),
@@ -233,6 +227,9 @@ export function cardProfileOf(p: OnboardingProfile): CardProfile {
     ...(goals.length ? { goals } : {}),
     ...(t.strength_background ? { strengthStand: t.strength_background } : {}),
     ...(t.days_per_week !== null ? { days: t.days_per_week } : {}),
+    ...(t.strength_days_per_week !== undefined
+      ? { strengthDays: t.strength_days_per_week }
+      : {}),
     ...(t.training_days?.length ? { trainingDays: t.training_days } : {}),
     ...(t.session_minutes !== null ? { minutes: t.session_minutes } : {}),
     ...(places.length ? { places } : {}),
@@ -253,7 +250,6 @@ export function cardProfileOf(p: OnboardingProfile): CardProfile {
     ...(t.run?.background ? { runStand: t.run.background } : {}),
     ...(runsPerWeek !== null ? { runsPerWeek } : {}),
     ...(t.run?.weekdays?.length ? { runDays: [...t.run.weekdays] } : {}),
-    ...(t.run_placement ? { runPlacement: t.run_placement } : {}),
     ...(t.mobility_focus?.length ? { mobilityFocus: t.mobility_focus } : {}),
     ...(t.mobility_placement ? { placement: t.mobility_placement } : {}),
     ...(t.morning_minutes
@@ -456,6 +452,8 @@ export function patchOf(
   if (change.minutes !== undefined) training.session_minutes = change.minutes;
   if (change.daysChange !== undefined)
     training.days_change_weekly = change.daysChange;
+  if (change.strengthDays !== undefined)
+    training.strength_days_per_week = change.strengthDays;
   if (change.focusRegion !== undefined)
     training.focus_region = change.focusRegion;
   if (change.focusAreas !== undefined)
@@ -491,8 +489,6 @@ export function patchOf(
       morning_routine: next.morning,
       mobility_sessions: next.mobility,
     };
-  if (change.runPlacement !== undefined)
-    training.run_placement = change.runPlacement;
   if (
     has(change, "runGoals") ||
     has(change, "runStand") ||
@@ -732,6 +728,10 @@ export type CardQuestion = {
   /** The answer in words; null while the question is open. */
   answer: string | null;
   optional?: boolean;
+  /** Several answers are possible; the card says so under the title. */
+  several?: true;
+  /** One answer, but it moves on only with "Weiter" (the day counts). */
+  confirm?: true;
 };
 
 const labelOf = (
@@ -847,8 +847,32 @@ function protectQuestion(p: CardProfile, area: AreaId): CardQuestion[] {
       short: "Schonen",
       answer: listOf(p.protectAreas, BODY_AREA_LABEL),
       optional: true,
+      several: true,
     },
   ];
+}
+
+/** Whether the card offers "Meine Tage wechseln" (new route, or stored). */
+export const daysChangeAsked = (p: CardProfile) =>
+  asks(p, p.daysChange !== undefined);
+
+const countText = (n: number | undefined, one: string, many: string) =>
+  n === undefined ? null : `${n} ${n === 1 ? one : many}`;
+
+/** The strength days as the answered line says them; null while open. */
+function strengthDaysAnswer(p: CardProfile): string | null {
+  if (p.daysChange === true)
+    return p.run || p.days === undefined
+      ? "Wechselnd"
+      : `Wechselnd, ${p.days} ${p.days === 1 ? "Tag" : "Tage"}`;
+  return p.trainingDays?.length ? weekdaysText(p.trainingDays) : null;
+}
+
+/** The running days as the answered line says them; null while open. */
+function runsAnswer(p: CardProfile): string | null {
+  if (p.daysChange !== true && p.runDays?.length)
+    return weekdaysText(p.runDays);
+  return p.runsPerWeek === undefined ? null : `${p.runsPerWeek}× pro Woche`;
 }
 
 /** The questions of one area in asking order, with what is answered. */
@@ -863,6 +887,7 @@ export function areaQuestions(area: AreaId, p: CardProfile): CardQuestion[] {
           title: "Hauptziel",
           short: "Hauptziel",
           answer: listOf(p.goals, GOAL_LABEL),
+          several: true,
         },
         ...standQuestions("strength", p.strengthStand),
         ...(asks(p, p.focusRegion !== undefined)
@@ -890,32 +915,27 @@ export function areaQuestions(area: AreaId, p: CardProfile): CardQuestion[] {
               },
             ]
           : []),
-        ...(asks(p, p.daysChange !== undefined)
+        {
+          id: "days",
+          title: "An welchen Tagen?",
+          short: "Tage",
+          answer: strengthDaysAnswer(p),
+          // Without running the total is all there is to say about the days
+          // of changing weeks; weekdays are voluntary then.
+          ...(p.run ? {} : { optional: true as const }),
+          several: true,
+        },
+        ...(p.daysChange === true && p.run
           ? [
               {
-                id: "daysChange",
-                title: "Wechseln deine Trainingstage jede Woche?",
-                short: "Wechselnde Tage",
-                answer:
-                  p.daysChange === undefined
-                    ? null
-                    : p.daysChange
-                      ? "Ja"
-                      : "Nein, meist gleich",
-                optional: true,
+                id: "strengthCount",
+                title: "Wie viele davon Krafttraining?",
+                short: "Krafttage",
+                answer: countText(p.strengthDays, "Tag", "Tage"),
+                confirm: true as const,
               },
             ]
           : []),
-        {
-          id: "days",
-          title: "Trainingstage pro Woche",
-          short: "Tage pro Woche",
-          // Changing days have a count only; the weekdays would be a promise.
-          answer:
-            p.trainingDays?.length && !p.daysChange
-              ? weekdaysText(p.trainingDays)
-              : number(p.days),
-        },
         {
           id: "minutes",
           title: "Minuten pro Training",
@@ -927,6 +947,7 @@ export function areaQuestions(area: AreaId, p: CardProfile): CardQuestion[] {
           title: "Wo trainierst du?",
           short: "Ort",
           answer: listOf(p.places, PLACE_LABEL),
+          several: true,
         },
         ...(asks(p, p.placeByDay !== undefined) && placeByDayAsked(p)
           ? [
@@ -944,8 +965,9 @@ export function areaQuestions(area: AreaId, p: CardProfile): CardQuestion[] {
           ? [
               {
                 id: "cardioMinutes",
-                title: "Wie viele Minuten Ausdauer machst du pro Woche?",
-                short: "Ausdauer",
+                title: "Wie viele Minuten Cardio machst du bisher pro Woche?",
+                // Today's cardio, not the running plan: "bisher" and "Cardio" say so.
+                short: "Cardio bisher",
                 answer: number(p.cardioMinutes, " Min./Woche"),
                 optional: true,
               },
@@ -983,17 +1005,19 @@ export function areaQuestions(area: AreaId, p: CardProfile): CardQuestion[] {
           title: "Hauptziel",
           short: "Hauptziel",
           answer: listOf(p.runGoals, RUN_GOAL_LABEL),
+          several: true,
         },
         ...standQuestions("run", p.runStand),
         {
           id: "runDays",
-          title: "An welchen Tagen möchtest du laufen?",
+          title: p.daysChange
+            ? "Wie viele Läufe?"
+            : "An welchen Tagen möchtest du laufen?",
           short: "Lauftage",
-          answer: p.runDays?.length
-            ? weekdaysText(p.runDays)
-            : p.runsPerWeek !== undefined && (!p.strength || p.runPlacement)
-              ? `${p.runsPerWeek}× pro Woche`
-              : null,
+          answer: runsAnswer(p),
+          ...(p.daysChange
+            ? { confirm: true as const }
+            : { several: true as const }),
         },
         ...(asks(p, p.longRunMax !== undefined)
           ? [
@@ -1019,6 +1043,7 @@ export function areaQuestions(area: AreaId, p: CardProfile): CardQuestion[] {
           title: "Hauptziel",
           short: "Hauptziel",
           answer: listOf(p.mobilityFocus, MOB_FOCUS_LABEL),
+          several: true,
         },
         ...(p.strength
           ? [
@@ -1050,6 +1075,60 @@ export function areaQuestions(area: AreaId, p: CardProfile): CardQuestion[] {
   }
 }
 
+/**
+ * The count the editor shows everywhere: all questions of the chosen areas
+ * plus the days in total, answered or passed over ("area:id" in `skipped`)
+ * counting as done. Areas that
+ * are not chosen add nothing, so a switched-off area leaves no rows behind.
+ */
+export type EditorProgress = { done: number; total: number };
+
+export function areaProgress(
+  area: AreaId,
+  p: CardProfile,
+  skipped: ReadonlySet<string> = new Set(),
+): EditorProgress {
+  let done = 0;
+  let total = 0;
+  for (const q of areaQuestions(area, p)) {
+    total += 1;
+    if (q.answer !== null || skipped.has(`${area}:${q.id}`)) done += 1;
+  }
+  return { done, total };
+}
+
+/** The same count over all chosen areas: the badge above the editor. */
+export function editorProgress(
+  p: CardProfile,
+  skipped: ReadonlySet<string> = new Set(),
+): EditorProgress {
+  let done = 0;
+  let total = 0;
+  // The days in total are asked under "Über dich", for strength and running.
+  if (p.strength || p.run) {
+    total += 1;
+    if (p.days !== undefined) done += 1;
+  }
+  for (const area of AREA_IDS) {
+    if (!p[area]) continue;
+    const a = areaProgress(area, p, skipped);
+    done += a.done;
+    total += a.total;
+  }
+  return { done, total };
+}
+
+/**
+ * "Frage x von n" for the open question of one area (`areaProgress`): the
+ * others done so far in it plus this one. Taps on a multiple choice or a look
+ * back at an answered line do not move it; only a new or a gone question
+ * changes `total`.
+ */
+export const questionNumberOf = (
+  progress: EditorProgress,
+  openIsDone: boolean,
+) => Math.min(progress.total, progress.done - (openIsDone ? 1 : 0) + 1);
+
 /** Every question that is not voluntary has an answer. */
 export const areaComplete = (area: AreaId, p: CardProfile) =>
   areaQuestions(area, p).every((q) => q.optional || q.answer !== null);
@@ -1073,19 +1152,19 @@ const ROW: Partial<Record<RequiredProfileField, [string, string]>> = {
   "training.mobility_focus": ["mobilityFocus", "Hauptziel Mobility"],
   "training.job": ["job", "Alltag"],
   "training.morning_minutes": ["morningMinutes", "Dauer der Morgenroutine"],
-  "training.days_per_week": ["days", "Tage pro Woche"],
+  "training.days_per_week": ["days", "Tage pro Woche insgesamt"],
   "training.session_minutes": ["minutes", "Minuten pro Training"],
   "training.environment": ["places", "Ort"],
-  // Route v2 only: the server asks for them, so the card lists them.
-  "training.run_placement": ["runPlacement", "Aufteilung Kraft und Laufen"],
+  // Route v2 only: the server asks for it, so the card lists it.
   "person.health_notice": ["healthNotice", "Gesundheitshinweis"],
   "training.modules": ["modules", "Kraft oder Laufen dazu"],
 };
 
 /**
- * What only the card insists on, besides the server's required answers: how
- * strength and running share the days, or with running alone how often. A
- * field the server already requires is not listed twice.
+ * What only the card insists on, besides the server's required answers (a
+ * field the server already requires is not listed twice): the total days
+ * for running alone, and with running the days of each area (weekdays, or
+ * with changing days a count). Strength alone needs no more than the total.
  */
 function cardRows(
   state: OnboardingState,
@@ -1095,41 +1174,55 @@ function cardRows(
   const p = cardProfileOf(profile);
   if (profile.path !== "arnold_plan" || !p.run) return [];
   const server: readonly string[] = requiredFieldsOf(profile, route);
-  const [field, key, label, value] = p.strength
-    ? [
-        "training.run_placement",
-        "runPlacement",
-        "Aufteilung Kraft und Laufen",
-        p.runPlacement,
-      ]
-    : [
-        "training.run.runs_per_week",
-        "runsPerWeek",
-        "Läufe pro Woche",
-        p.runsPerWeek,
-      ];
-  return server.includes(field!)
-    ? []
-    : [
-        {
-          key: key as string,
-          label: label as string,
-          value: value === undefined ? null : "ok",
-        },
-      ];
+  const fixed = p.daysChange !== true;
+  type Row = [field: string, key: string, label: string, answered: boolean];
+  const rows: Row[] = [
+    p.strength
+      ? [
+          "card.strength_days",
+          "strengthDays",
+          "Krafttage",
+          (fixed && !!p.trainingDays?.length) || p.strengthDays !== undefined,
+        ]
+      : [
+          "training.days_per_week",
+          "days",
+          "Tage pro Woche insgesamt",
+          p.days !== undefined,
+        ],
+    [
+      "card.run_days",
+      "runDays",
+      "Lauftage",
+      (fixed && !!p.runDays?.length) || p.runsPerWeek !== undefined,
+    ],
+  ];
+  return rows
+    .filter(([field]) => !server.includes(field))
+    .map(([, key, label, answered]) => ({
+      key,
+      label,
+      value: answered ? "ok" : null,
+    }));
 }
+
+/** The server's "the split of strength and running fits" (day questions). */
+const DAY_SPLIT_FIELD = "training.run_placement";
 
 function requiredRows(
   state: OnboardingState,
   route: RequiredFieldsRoute,
 ): RequiredRow[] {
   const missing = new Set(state.progress.missing_fields);
-  return requiredFieldsOf(state.session.profile, route)
-    .filter((field) => field !== "path")
-    .map((field) => {
-      const [key, label] = ROW[field] ?? [field, field];
-      return { key, label, value: missing.has(field) ? null : "ok" };
-    });
+  return (
+    requiredFieldsOf(state.session.profile, route)
+      // The day questions of the areas answer the server's split field.
+      .filter((field) => field !== "path" && field !== DAY_SPLIT_FIELD)
+      .map((field) => {
+        const [key, label] = ROW[field] ?? [field, field];
+        return { key, label, value: missing.has(field) ? null : "ok" };
+      })
+  );
 }
 
 /**
@@ -1139,22 +1232,50 @@ function requiredRows(
 export const stepBackOf = (index: number, waiting: boolean) =>
   waiting ? 1 : index - 1;
 
-/** Check the requested days before asking the planner for a proposal. */
-export function restDayMissing(p: CardProfile): boolean {
-  if (!p.v2) return false;
-  const strengthDays =
-    p.strength && !p.daysChange ? (p.trainingDays ?? []) : [];
-  const runDays = p.run ? (p.runDays ?? []) : [];
-  return (
-    (p.strength &&
-      (strengthDays.length || p.days || 0) > MAX_TRAINING_WEEKDAYS) ||
-    runDays.length > MAX_TRAINING_WEEKDAYS ||
-    (!p.strength && p.run && (p.runsPerWeek ?? 0) > MAX_TRAINING_WEEKDAYS) ||
-    (p.strength &&
-      p.run &&
-      p.runPlacement !== "split" &&
-      fixedDaysLeaveNoRestDay(strengthDays, runDays))
-  );
+/**
+ * The days as the setup counts them: the server's own count
+ * (`trainingDayBudget`, `dayBudgetOf`, Kevin 09.12.2026), fed with what the
+ * card shows. Strength alone has the total for its count.
+ */
+export function dayBudgetOfCard(p: CardProfile): DayBudget {
+  return trainingDayBudget({
+    modules: {
+      strength: p.strength,
+      running: p.run,
+      mobility: false,
+      morning_routine: false,
+    },
+    days_per_week: p.days ?? null,
+    days_change_weekly: p.daysChange,
+    training_days: p.trainingDays,
+    strength_days_per_week: p.run ? p.strengthDays : p.days,
+    run: { weekdays: p.runDays, runs_per_week: p.runsPerWeek },
+  } as Parameters<typeof trainingDayBudget>[0]);
+}
+
+/**
+ * What the card says about the days under the questions and at the button:
+ * "x von y Tagen vergeben", why the answers do not fit, and whether that
+ * blocks the plan. Only on the new route; the words come from `day-budget.ts`.
+ */
+export function dayNoteOf(p: CardProfile): {
+  label: string | null;
+  message: string | null;
+  blocked: boolean;
+} {
+  if (!p.v2 || !(p.strength || p.run))
+    return { label: null, message: null, blocked: false };
+  const budget = dayBudgetOfCard(p);
+  // Both areas, a day of the total still free: the planner decides.
+  const open =
+    !dayBudgetBlocks(budget) && budget.free && p.strength && p.run
+      ? `Noch ${budget.free} ${budget.free === 1 ? "Tag" : "Tage"} frei. Arnold lässt ${budget.free === 1 ? "ihn" : "sie"} als Ruhetag oder nutzt ${budget.free === 1 ? "ihn" : "sie"} für lockeres Cardio.`
+      : null;
+  return {
+    label: dayBudgetLabel(budget),
+    message: budget.message_de ?? open,
+    blocked: dayBudgetBlocks(budget),
+  };
 }
 
 /** Without a ticked area the only open question is which one. */
@@ -1321,6 +1442,11 @@ export function cardPlanFrom(
                   strengthDays: insights.summary.strength_days,
                   runDays: insights.summary.run_days,
                   minutesPerSession: insights.summary.minutes_per_session,
+                  strengthMinutes:
+                    insights.summary.strength_minutes_per_session ?? null,
+                  runMinutes: insights.summary.run_minutes_per_session ?? null,
+                  strengthMinutesWanted:
+                    insights.summary.strength_minutes_wanted ?? null,
                   firstWeekday: insights.summary.first_weekday,
                   firstKind: insights.summary.first_kind,
                   firstMinutes: insights.summary.first_minutes,
@@ -1377,6 +1503,35 @@ export function headCountsOf(plan: Plan): {
   };
 }
 
+/**
+ * The head tile "Pro Einheit" (M6): strength and running time apart, only
+ * what is planned; the mean over both is the fallback for an older answer.
+ * `note` says why strength stays below the minutes the user gave. Figures
+ * come from the server; nothing is computed here.
+ */
+export function sessionMinutesOf(plan: Plan): {
+  value: string;
+  note: string | null;
+} | null {
+  const sum = plan.summary;
+  if (!sum) return null;
+  const parts = [
+    sum.strengthMinutes != null && `Kraft ca. ${sum.strengthMinutes} Min.`,
+    sum.runMinutes != null && `Lauf ca. ${sum.runMinutes} Min.`,
+  ].filter(Boolean) as string[];
+  const value = parts.length
+    ? parts.join(" · ")
+    : sum.minutesPerSession != null
+      ? `ca. ${sum.minutesPerSession} Min.`
+      : null;
+  if (!value) return null;
+  const note =
+    sum.strengthMinutes != null && sum.strengthMinutesWanted != null
+      ? `Du hast ${sum.strengthMinutesWanted} Min. angegeben. Für dein Ziel reichen ca. ${sum.strengthMinutes} Min. Krafttraining, mehr Sätze bringen hier keinen Zusatznutzen.`
+      : null;
+  return { value, note };
+}
+
 /** The name of the week's first unit: the earliest day, not the first row. */
 export function firstUnitNameOf(plan: Plan): string | null {
   const sum = plan.summary;
@@ -1414,11 +1569,40 @@ function doubleDaysOf(plan: Plan, kind: "strength" | "run"): number[] {
 export function editedSinceProposal(state: OnboardingState): boolean {
   const reference = state.session.plan_draft_reference;
   return (
+    // An outdated draft is replaced anyway: its own notice says so, and a
+    // second warning about lost edits would only repeat it.
+    state.plan_outdated !== true &&
     state.plan !== null &&
     reference !== null &&
     state.plan.row_revision !== reference.row_revision
   );
 }
+
+/**
+ * How `next` stands to `shown`: 1 newer, 0 the same point, -1 older. Every
+ * accepted write bumps the session's revision; edits of the draft bump the
+ * draft's own revision, and a rebuilt draft is a newer version. A late answer
+ * (poll, tool result, a toolOutput the host hands over again) must never
+ * replace what is newer.
+ */
+export function freshnessOf(
+  shown: OnboardingState,
+  next: OnboardingState,
+): -1 | 0 | 1 {
+  const sign = (n: number) => (n > 0 ? 1 : n < 0 ? -1 : 0);
+  const bySession = sign(next.session.revision - shown.session.revision);
+  if (bySession !== 0) return bySession;
+  const a = shown.plan;
+  const b = next.plan;
+  if (!a || !b) return a ? -1 : b ? 1 : 0;
+  if (a.plan_version_id === b.plan_version_id)
+    return sign(b.row_revision - a.row_revision);
+  return sign(Date.parse(b.created_at_utc) - Date.parse(a.created_at_utc));
+}
+
+/** True when `next` may replace `shown`: it is not older. */
+export const mayReplace = (shown: OnboardingState, next: OnboardingState) =>
+  freshnessOf(shown, next) >= 0;
 
 /* ---------------------------------------------------------------- view */
 
@@ -1455,6 +1639,18 @@ export function cardViewOf(
   const plan = cardPlanOf(state);
   const own = cardRows(state, route);
   const answeredOwn = own.filter((r) => r.value !== null).length;
+  // The server counts its split field; the card shows no row for it, the
+  // day questions of the areas stand in for it.
+  const split = requiredFieldsOf(state.session.profile, route).includes(
+    DAY_SPLIT_FIELD,
+  )
+    ? {
+        total: 1,
+        answered: state.progress.missing_fields.includes(DAY_SPLIT_FIELD)
+          ? 0
+          : 1,
+      }
+    : { total: 0, answered: 0 };
   return {
     phase: phaseOf(state, wearable),
     profile: {
@@ -1462,8 +1658,8 @@ export function cardViewOf(
       ...(route === "v2" ? { v2: true } : {}),
     },
     required: [...requiredRows(state, route), ...own],
-    answered: state.progress.answered_required + answeredOwn,
-    total: state.progress.total_required + own.length,
+    answered: state.progress.answered_required - split.answered + answeredOwn,
+    total: state.progress.total_required - split.total + own.length,
     canCreatePlan:
       state.progress.can_request_plan && answeredOwn === own.length,
     plan,
@@ -1512,6 +1708,34 @@ export function goalsWithoutExerciseOf(
         ),
     )
     .map(([, label]) => label);
+}
+
+/**
+ * One sentence on why the proposal has no suggested goals (the box "Deine
+ * Ziele" stays and says it): lifts without their exercise in the plan, no
+ * figure of the user's current performance, or no goal that fits. Null when
+ * there are goals, or the plan has neither strength nor runs, where goals do
+ * not apply.
+ */
+export function noGoalsReasonOf(
+  state: OnboardingState,
+  plan: Plan | null,
+  today: string,
+): string | null {
+  if (!plan?.days.some((d) => d.kind === "strength" || d.kind === "run"))
+    return null;
+  if (cardGoalsOf(state, plan, today).length) return null;
+  const missing = goalsWithoutExerciseOf(state, plan, today);
+  if (missing.length)
+    return `Gerade gibt es keine Ziele, weil diese Übungen nicht im Plan stehen: ${missing.join(", ")}. Deine Angabe bleibt gespeichert. Tauschst du eine Übung ein, ist das Ziel da.`;
+  const t = state.session.profile.training;
+  const figures =
+    Object.keys(normalizeKnownLoads(t.known_loads)).length > 0 ||
+    !!t.known_pull_up ||
+    !!t.run?.reference;
+  return figures
+    ? "Gerade gibt es keine Ziele, die zu den Übungen in diesem Plan und deinen Angaben passen."
+    : "Gerade gibt es keine Ziele, weil du keine aktuelle Leistung angegeben hast. Trage sie unter „Angaben ändern“ nach, dann schlägt Arnold Ziele vor.";
 }
 
 /** The suggested goals for the proposed plan, in words. */
@@ -1590,6 +1814,13 @@ export const buildHintOf = (started: boolean, waited: BuildWaited) =>
 export type BuildHint = ReturnType<typeof buildHintOf>;
 
 /**
+ * The hint while the card's own call builds the draft (seconds, not minutes):
+ * once the first mark has passed it says that this takes longer than usual.
+ */
+export const directHintOf = (waited: BuildWaited): BuildHint =>
+  waited > 0 ? "slow" : null;
+
+/**
  * True while the plan comes from the chat: Arnold's plan is being built, or
  * the user's own plan has not been sent yet.
  */
@@ -1625,6 +1856,8 @@ export type ProposalRow = {
   load: ProposalLoad;
   /** Why the weight stays open although Arnold usually estimates it. */
   loadNote: string | null;
+  /** The hint under a position that loads a spared area moderately; null without one. */
+  sparedNote: string | null;
   /** Arnold has no table for it: only the user can name the weight. */
   noEstimate?: true;
   basis: string | null;
@@ -1757,6 +1990,10 @@ export function proposalSessionsOf(
             m?.lightest_kg,
             item.target_load_basis,
             bodyKnown,
+            m?.equipment_label,
+          ),
+          sparedNote: sparedNoteOf(
+            (m as WithSparedAreas | undefined)?.spared_areas,
           ),
           ...(canEstimateStartLoad(item.exercise_id) &&
           item.target_load_basis !== "added" &&
@@ -1786,13 +2023,65 @@ export function proposalSessionsOf(
   return out;
 }
 
-/** The sentence under a position whose equipment starts too heavy. */
+/** A spared area in the accusative, as "Belastet … etwas" needs it. */
+const SPARED_AREA_DE: Record<BodyArea, string> = {
+  shoulder: "deine Schulter",
+  elbow: "deinen Ellbogen",
+  wrist: "dein Handgelenk",
+  neck: "deinen Nacken",
+  lower_back: "deinen unteren Rücken",
+  hip: "deine Hüfte",
+  knee: "dein Knie",
+  ankle: "dein Sprunggelenk",
+};
+
+/**
+ * The hint under an exercise that loads a spared area moderately (owner
+ * decision 09.12.2026: only high load is excluded). The server says which
+ * areas (`spared_areas`); this only words it.
+ */
+export const sparedNoteOf = (
+  areas: readonly BodyArea[] | undefined,
+): string | null => {
+  if (!areas?.length) return null;
+  const names = areas.map((area) => SPARED_AREA_DE[area]);
+  const list =
+    names.length === 1
+      ? names[0]
+      : `${names.slice(0, -1).join(", ")} und ${names[names.length - 1]}`;
+  return `Belastet ${list} etwas. Geh langsam und hör auf, wenn es schmerzt.`;
+};
+
+/** What the server may add per position besides the contract's fields: the spared areas it loads moderately. */
+type WithSparedAreas = { spared_areas?: readonly BodyArea[] };
+
+/** Catalog labels of exercises done on a bar that weighs something empty. */
+const BAR_LABELS: ReadonlySet<string> = new Set([
+  "Langhantel",
+  "SZ-Stange",
+  "Trap Bar",
+  "Landmine",
+]);
+
+/**
+ * The sentence under a position whose equipment starts too heavy. A bar says
+ * what it weighs and what to do instead; other equipment names the lightest
+ * weight.
+ */
 export const loadNoteOf = (
   lightestKg: number | undefined,
   basis: string | null | undefined,
   bodyKnown = true,
+  equipmentLabel?: string | null,
 ): string | null => {
   if (lightestKg === undefined) return null;
+  if (equipmentLabel != null && BAR_LABELS.has(equipmentLabel)) {
+    const swap =
+      "Tausche die Übung gegen eine mit Kurzhanteln oder an der Maschine.";
+    return bodyKnown
+      ? `Die Stange wiegt schon ${kgNumber(lightestKg)} kg, das ist für den Anfang zu schwer. ${swap}`
+      : `Ohne Angaben zu deinem Körper schätzt Arnold vorsichtig: Die Stange wiegt schon ${kgNumber(lightestKg)} kg, das könnte für den Anfang zu schwer sein. ${swap}`;
+  }
   const least = `${kgNumber(lightestKg)} kg${basis === "per_implement" ? " je Hantel" : ""}`;
   return bodyKnown
     ? `Schon ${least} wären mehr, als deine Angaben hergeben. Nimm etwas Leichteres oder tausche die Übung.`
@@ -1897,56 +2186,6 @@ export type WeekUnit = {
 /** "Mo, Mi, Fr" for a list of weekdays. */
 export const weekdaysText = (days: readonly Weekday[]) =>
   days.map((d) => WEEKDAY_SHORT[WEEKDAYS.indexOf(d)]).join(", ");
-
-/**
- * What the picked running days store: how often, and with strength how they
- * sit next to the strength days. Runs only on strength days are "combine";
- * any run on another day makes them "extra" days. "split" is no longer asked:
- * the strength days are all strength days.
- */
-export function runDaysChange(
-  runDays: readonly Weekday[],
-  strengthDays: readonly Weekday[] | undefined,
-  strength: boolean,
-): Pick<CardProfile, "runsPerWeek" | "runPlacement"> {
-  const runsPerWeek = runDays.length;
-  if (!strength) return { runsPerWeek };
-  const together =
-    runDays.length > 0 &&
-    !!strengthDays?.length &&
-    runDays.every((d) => strengthDays.includes(d));
-  return { runsPerWeek, runPlacement: together ? "combine" : "extra" };
-}
-
-/**
- * The taps to store with the placement derived again (05.12.2026): when the
- * strength days, their flexibility, strength or running change, the placement follows the
- * running days. Those are the picked ones, else the remembered ones, else
- * the stored ones (stresstest r2: after a reload nothing was remembered and
- * a stale "extra" stayed, so runs on strength days fell away).
- */
-export function withPlacement(
-  picked: Partial<CardProfile>,
-  now: CardProfile,
-  remembered?: readonly Weekday[],
-): Partial<CardProfile> {
-  const known = picked.runDays ?? remembered ?? now.runDays;
-  return known?.length &&
-    now.run &&
-    ("trainingDays" in picked ||
-      "daysChange" in picked ||
-      "strength" in picked ||
-      "run" in picked)
-    ? {
-        ...picked,
-        ...runDaysChange(
-          known,
-          now.daysChange ? undefined : now.trainingDays,
-          now.strength,
-        ),
-      }
-    : picked;
-}
 
 /** Two-letter weekday labels for the day picker, Monday first. */
 export const WEEKDAY_SHORT = [

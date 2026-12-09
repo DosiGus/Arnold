@@ -483,6 +483,9 @@ export const toOnboardingProfile = (p: QualityProfile): OnboardingProfile =>
       ...(p.training.primary_goal === "endurance_running" ||
       (p.training.secondary_goals ?? []).includes("endurance_running")
         ? {
+            // The days count strength sessions, the runs come on top: the
+            // stored meaning before 09.12.2026 (`readsLegacyDays`).
+            run_placement: "extra",
             run: {
               runs_per_week: 2,
               base_minutes_per_week: 60,

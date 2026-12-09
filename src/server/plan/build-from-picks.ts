@@ -22,6 +22,8 @@ import {
   TARGET_RIR,
   type RirRow,
 } from "../../analytics/planner/constants.js";
+import { chooseMobilityExercises } from "./mobility-sessions.js";
+import { PROTECTED_AREA_TO_MOBILITY } from "./mobility-validation.js";
 import { LEG_PATTERNS } from "../../analytics/planner/template-slots.js";
 import { traitsOf } from "../../analytics/planner/exercise-traits.js";
 import { EASIER_PULL_UPS, pullUpTooHard } from "../../analytics/start-load.js";
@@ -97,6 +99,12 @@ export interface BuiltMobilitySession {
   pre_training: boolean;
   require_feet: boolean;
   require_runner_type_7: boolean;
+  /**
+   * The exercises Arnold chose for the place (`chooseMobilityExercises`,
+   * direct build 09.12.2026). Empty for a warm-up block, which is not a
+   * routine of its own, and for a place no selection can fill.
+   */
+  exercise_ids: string[];
 }
 
 /** Input of `createFromScaffold` (Handbuch 4.6): the plan the picks make. */
@@ -496,7 +504,24 @@ export function buildPlanFromPicks(
     };
   });
 
+  // Mobility exercises chosen by Arnold: the morning routine first, the
+  // sessions then avoid its exercises and differ from each other.
+  const morningIds = new Set<string>();
+  const protectedMobility = protectedAreasOf(scaffold.profile).flatMap(
+    (area) => {
+      const mapped = PROTECTED_AREA_TO_MOBILITY[area];
+      return mapped ? [mapped] : [];
+    },
+  );
+  let sessionTurn = 0;
   const mobility: BuiltMobilitySession[] = t.mobility.map((m) => {
+    const exercise_ids =
+      chooseMobilityExercises(m, {
+        avoid: m.kind === "morning" ? new Set() : morningIds,
+        protectedAreas: protectedMobility,
+        turn: m.kind === "morning" || m.kind === "warmup" ? 0 : sessionTurn++,
+      }) ?? [];
+    if (m.kind === "morning") for (const id of exercise_ids) morningIds.add(id);
     const host =
       m.kind === "after_strength"
         ? (t.days.find(
@@ -516,10 +541,32 @@ export function buildPlanFromPicks(
       pre_training: m.pre_training,
       require_feet: m.require_feet,
       require_runner_type_7: m.require_runner_type_7,
+      exercise_ids,
     };
   });
 
   distinctNames([...strength, ...runs, ...cardio]);
+  // Routines are stored under their names too: two sessions read
+  // "Mobility-Einheit (Mittwoch)"; two on one day keep apart by order.
+  const routines = mobility.filter((m) => m.kind !== "warmup");
+  // A routine after strength lies on its strength session's day, so that
+  // day names it (not the first of its candidate days).
+  const named = routines.map((m) => ({
+    session_name: m.session_name,
+    preferred_weekday: (m.after_session_key
+      ? (strength.find((s) => s.session_key === m.after_session_key)
+          ?.preferred_weekday ?? m.weekdays[0])
+      : (m.weekdays[0] ?? null)) as IsoWeekday | null,
+  }));
+  distinctNames(named);
+  const seen = new Map<string, number>();
+  routines.forEach((m, i) => {
+    const key = nameKey(named[i]!.session_name);
+    const n = (seen.get(key) ?? 0) + 1;
+    seen.set(key, n);
+    m.session_name =
+      n === 1 ? named[i]!.session_name : `${named[i]!.session_name} ${n}`;
+  });
 
   return {
     strength,

@@ -230,6 +230,196 @@ describe("trait table: catalog link (I-23, AB-55)", () => {
   });
 });
 
+/**
+ * Owner decision 09.12.2026 (K2): with a spared area only high load is
+ * excluded, so squat, lunge, split squat, Nordic curl and thruster variants
+ * that the source rated medium count as high for the knee (and the lunge
+ * variants for the hip). Terminal knee extension had no entry; it is a
+ * rehab exercise with little load: medium. All unreviewed.
+ */
+const OWNER_AREA_LOAD_2026_12_09: Record<string, Record<string, string>> = {
+  ...Object.fromEntries(
+    [
+      "goblet-squat",
+      "dumbbell-squat",
+      "bodyweight-squat",
+      "hack-squat",
+      "kettlebell-goblet-squat",
+      "goblet-squat-kettlebell",
+      "dumbbell-sumo-squat",
+      "landmine-squat",
+      "band-squat",
+      "split-squat",
+      "bodyweight-reverse-lunge",
+      "bodyweight-bulgarian-split-squat",
+      "nordic-curl",
+      "band-assisted-nordic-curl",
+      "kettlebell-thruster",
+    ].map((id) => [id, { knee: "high" }]),
+  ),
+  // A rehab exercise with little load: stays allowed, marked as medium.
+  "terminal-knee-extension": { knee: "medium" },
+};
+for (const id of [
+  "split-squat",
+  "bodyweight-reverse-lunge",
+  "bodyweight-bulgarian-split-squat",
+])
+  OWNER_AREA_LOAD_2026_12_09[id] = {
+    ...OWNER_AREA_LOAD_2026_12_09[id],
+    hip: "high",
+  };
+
+/**
+ * Tester finding 5 (round 2, 09.12.2026): Hip Thrust and "Brustdrücken mit
+ * Band" carried no load for the spared lower back / shoulder, so the card
+ * gave no hint. Review of all push, pull, hip and trunk exercises for
+ * shoulder, lower back, elbow, wrist and neck: an exercise the source left
+ * untagged that clearly loads the area is `medium` (stays allowed, marked in
+ * the card; nothing is excluded, `high` is untouched). All unreviewed.
+ *  - shoulder: pressing incl. band and incline/knee push-ups, flys, vertical
+ *    pulls and hangs (arm overhead, hanging weight), lateral and Y raises,
+ *    overhead triceps work, weight-bearing trunk work on straight arms,
+ *    medicine-ball chest pass and slam.
+ *  - lower back: loaded squats and lunges (axial), hip thrusts and loaded
+ *    bridges (lumbar extension at lockout), pull-throughs, leg raises, ab
+ *    wheel, loaded rotation and side bends, carries, standing presses,
+ *    bent-over raises and kickbacks.
+ *  - elbow: biceps curls and triceps pushdowns/kickbacks (tendon load), pull-up.
+ *  - wrist: loaded dumbbell/smith/floor presses (like the barbell presses).
+ *  - neck: crunch family (head and neck flexion), pike push-ups, superman hold.
+ */
+const OWNER_AREA_LOAD_R2: Record<string, string[]> = {
+  shoulder: [
+    "incline-push-up",
+    "band-chest-press",
+    "knee-push-up",
+    "band-shoulder-press",
+    "pec-deck",
+    "cable-crossover",
+    "low-cable-crossover",
+    "cable-fly-mid",
+    "lat-pulldown",
+    "close-grip-lat-pulldown",
+    "underhand-lat-pulldown",
+    "neutral-grip-lat-pulldown",
+    "band-lat-pulldown",
+    "straight-arm-pulldown",
+    "assisted-pull-up-machine",
+    "band-assisted-pull-up",
+    "negative-pull-up",
+    "flexed-arm-hang",
+    "dead-hang",
+    "scapular-pull-up",
+    "hanging-leg-raise",
+    "hanging-knee-raise",
+    "lateral-raise",
+    "cable-lateral-raise",
+    "band-lateral-raise",
+    "lateral-raise-machine",
+    "dumbbell-y-raise",
+    "overhead-cable-extension",
+    "dumbbell-triceps-extension",
+    "band-overhead-triceps-extension",
+    "plank-shoulder-tap",
+    "mountain-climber",
+    "bear-hold",
+    "stir-the-pot",
+    "ab-wheel",
+    "reverse-plank",
+    "l-sit",
+    "medicine-ball-chest-pass",
+    "medicine-ball-slam",
+  ],
+  lower_back: [
+    "goblet-squat",
+    "dumbbell-squat",
+    "kettlebell-goblet-squat",
+    "goblet-squat-kettlebell",
+    "dumbbell-sumo-squat",
+    "reverse-lunge",
+    "bulgarian-split-squat",
+    "dumbbell-split-squat",
+    "dumbbell-walking-lunge",
+    "dumbbell-lateral-lunge",
+    "dumbbell-curtsy-lunge",
+    "kettlebell-front-rack-lunge",
+    "step-up",
+    "hip-thrust",
+    "barbell-glute-bridge",
+    "dumbbell-hip-thrust",
+    "hip-thrust-machine",
+    "single-leg-hip-thrust",
+    "single-leg-dumbbell-hip-thrust",
+    "cable-pull-through",
+    "band-pull-through",
+    "lying-leg-raise",
+    "ab-wheel",
+    "cable-wood-chop",
+    "dumbbell-wood-chop",
+    "landmine-rotation",
+    "dumbbell-side-bend",
+    "suitcase-carry",
+    "kettlebell-suitcase-carry",
+    "kettlebell-rack-carry",
+    "kettlebell-farmer-carry",
+    "dumbbell-farmer-carry",
+    "kettlebell-overhead-carry",
+    "dumbbell-shoulder-press",
+    "arnold-press",
+    "one-arm-dumbbell-press",
+    "kettlebell-press",
+    "kettlebell-one-arm-press",
+    "landmine-press",
+    "dumbbell-z-press",
+    "band-shoulder-press",
+    "rear-delt-raise",
+    "triceps-kickback",
+  ],
+  elbow: [
+    "dumbbell-curl",
+    "hammer-curl",
+    "incline-dumbbell-curl",
+    "concentration-curl",
+    "cable-curl",
+    "cable-hammer-curl",
+    "machine-curl",
+    "band-curl",
+    "triceps-pushdown",
+    "rope-pushdown",
+    "triceps-kickback",
+    "machine-triceps-extension",
+    "band-triceps-pushdown",
+    "pull-up",
+  ],
+  wrist: [
+    "dumbbell-shoulder-press",
+    "seated-dumbbell-press",
+    "arnold-press",
+    "one-arm-dumbbell-press",
+    "dumbbell-bench-press",
+    "incline-dumbbell-press",
+    "floor-press",
+    "dumbbell-floor-press",
+    "kettlebell-floor-press",
+    "smith-bench-press",
+    "smith-incline-bench-press",
+  ],
+  neck: [
+    "crunch",
+    "sit-up",
+    "bicycle-crunch",
+    "cable-crunch",
+    "ab-crunch-machine",
+    "superman-hold",
+    "pike-push-up",
+    "elevated-pike-push-up",
+  ],
+};
+const R2_BY_ID: Record<string, Record<string, string>> = {};
+for (const [area, ids] of Object.entries(OWNER_AREA_LOAD_R2))
+  for (const id of ids) (R2_BY_ID[id] ??= {})[area] = "medium";
+
 describe("trait table equals the source after re-keying (Handbuch 6.2)", () => {
   const upperOther = new Set([
     "dumbbell-fly",
@@ -296,7 +486,11 @@ describe("trait table equals the source after re-keying (Handbuch 6.2)", () => {
           Object.entries(row.area_load).map(([a, v]) => [a, v.level]),
         ),
         s.exercise_id,
-      ).toEqual(s.area_load);
+      ).toEqual({
+        ...s.area_load,
+        ...R2_BY_ID[s.exercise_id],
+        ...OWNER_AREA_LOAD_2026_12_09[s.exercise_id],
+      });
       expect(row.plyo, s.exercise_id).toEqual(
         s.plyo_contact_class
           ? {
@@ -390,7 +584,7 @@ describe("trait table equals the source after re-keying (Handbuch 6.2)", () => {
     });
     expect(
       EXERCISE_TRAIT_ROWS.filter((r) => Object.keys(r.area_load).length > 0),
-    ).toHaveLength(201);
+    ).toHaveLength(258); // 201 in the source, terminal-knee-extension (09.12.2026) and 56 from the review of round 2
     expect(EXERCISE_TRAIT_ROWS.filter((r) => r.hold_s !== null)).toHaveLength(
       25,
     );

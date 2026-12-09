@@ -449,7 +449,7 @@ describe("a refused proposal leaves nothing behind", () => {
       ],
     });
     expect(refused.error?.code).toBe("PLAN_PROPOSAL_INVALID");
-    expect(refused.error?.message).toContain("picks");
+    expect(refused.error?.message).toContain("build_onboarding_plan");
   });
 });
 
@@ -467,7 +467,7 @@ describe("answers changed between brief and proposal (inputs_hash)", () => {
     const before = await rows(runtime);
     const refused = await submit(service, firstPicks(first));
     expect(refused.error?.code).toBe("PLAN_PROPOSAL_INVALID");
-    expect(refused.error?.message).toContain("Brief neu holen");
+    expect(refused.error?.message).toContain("build_onboarding_plan");
     expect(refused.error?.message).toContain("inputs_hash");
     expect(await rows(runtime)).toEqual(before);
 
@@ -481,7 +481,7 @@ describe("answers changed between brief and proposal (inputs_hash)", () => {
     const { service } = await setup("v2", GYM);
     const refused = await submit(service, []);
     expect(refused.error?.code).toBe("PLAN_PROPOSAL_INVALID");
-    expect(refused.error?.message).toContain("Brief neu holen");
+    expect(refused.error?.message).toContain("build_onboarding_plan");
   });
 });
 
@@ -694,18 +694,21 @@ describe("proposal description per route (4.10 Nr. 10)", () => {
       expect(text).not.toContain(word);
   });
 
-  it("v2 names picks, the check, the brief hash and who adds runs", async () => {
+  it("v2 is only for the own plan: an Arnold plan is built by build_onboarding_plan", async () => {
     const text = await describeSubmit("v2");
     for (const word of [
-      "picks",
-      "slot_id",
-      "PLAN_PROPOSAL_INVALID",
-      "inputs_hash",
-      "user_wording",
-      "add_mobility_session",
-      "nicht mit add_run_session",
+      "own_plan",
+      "existing_routine",
+      "build_onboarding_plan",
+      "einzige Weg",
+      "kein add_mobility_session",
+      "kein add_run_session",
+      "NICHT aktiviert",
     ])
       expect(text).toContain(word);
+    // The old chat route is gone from the text: no places, no exceptions.
+    for (const word of ["slot_id", "inputs_hash", "user_wording"])
+      expect(text).not.toContain(word);
   });
 });
 

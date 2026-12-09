@@ -106,7 +106,26 @@ function undo(original: Json, mutated: Json): Json {
     if (value === undefined) delete parent[key];
     else parent[key] = JSON.parse(JSON.stringify(value)) as Json;
   }
-  return out;
+  return inOrderOf(original, out);
+}
+
+/**
+ * `value` with the keys of every object in the order of `reference`: a key
+ * put back after a mutation (an area_load entry of another exercise) goes to
+ * its old place, so the undone copy is the original byte for byte.
+ */
+function inOrderOf(reference: Json, value: Json): Json {
+  if (Array.isArray(value))
+    return value.map((v, i) =>
+      inOrderOf(Array.isArray(reference) ? reference[i] : undefined, v),
+    );
+  if (!isBranch(value)) return value;
+  const ref = isBranch(reference) ? reference : {};
+  const keys = [
+    ...Object.keys(ref).filter((k) => k in value),
+    ...Object.keys(value).filter((k) => !(k in ref)),
+  ];
+  return Object.fromEntries(keys.map((k) => [k, inOrderOf(ref[k], value[k])]));
 }
 
 const APPLIED = new Map<CheckedCode, Application[]>(

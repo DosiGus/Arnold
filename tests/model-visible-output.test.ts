@@ -652,6 +652,13 @@ describe("model-visible tool output (D-20)", () => {
     ).toEqual([]);
   });
 
+  it("gives every result a short text, so the chat never shows an empty answer (N1)", () => {
+    const empty = outcomes
+      .filter(({ result }) => textOf(result).trim().length === 0)
+      .map(({ tool }) => tool);
+    expect(empty).toEqual([]);
+  });
+
   it("carries no hidden key in any structuredContent", () => {
     const leaks = outcomes.flatMap(({ tool, result }) =>
       hiddenPaths(result.structuredContent).map((path) => `${tool} ${path}`),

@@ -89,6 +89,7 @@ import { PlanAdjustmentService } from "./adjustments.js";
 import {
   catalogForPlanner,
   plannerStateFor,
+  withDayChanges,
   type PlannerProfileSource,
 } from "./planner-profile.js";
 import {
@@ -265,7 +266,11 @@ function withProfileChanges(
 ): PlannerProfile {
   if (!changes) return profile;
   const { run, ...rest } = changes;
-  const next = { ...profile } as Record<string, unknown>;
+  // Kevin 09.12.2026: a changed days_per_week is the total of the days.
+  const next = { ...withDayChanges(profile, changes) } as Record<
+    string,
+    unknown
+  >;
   for (const [key, value] of Object.entries(rest))
     if (value !== undefined) next[key] = value;
   if (run) {
@@ -1269,9 +1274,9 @@ export class TrainingPlanService {
    * v2 only; route v1 refuses it.
    *
    * Like every draft, it is saved with findings; only activation blocks.
-   * Mobility of the scaffold is not written here: its exercises are chosen
-   * with the setup (W4-03), so the built mobility sessions are reported in
-   * `warnings`.
+   * Mobility routines of the scaffold are written with the exercises the
+   * build chose (`BuiltMobilitySession.exercise_ids`); warm-up blocks are
+   * not routines of their own and stay out.
    */
   async createFromScaffold(
     input: CreateFromScaffoldInput,
@@ -1412,9 +1417,18 @@ export class TrainingPlanService {
         "VALIDATION_ERROR",
         "Das Wochengerüst ergibt keine Einheit. Es wurde nichts gespeichert.",
       );
+    // The plan's weekly goal is its training days (Kevin 09.12.2026): the
+    // weekdays with strength or a run. The planner's `days_per_week` counts
+    // only strength days in an `extra` week (`days_total`).
+    const trainingDays = new Set(
+      [...built.strength, ...built.runs].map((unit) => unit.preferred_weekday),
+    ).size;
     const model = buildNewPlan(ctx, {
       name: input.name ?? "Trainingsplan",
-      days_per_week: scaffold.profile.days_per_week,
+      days_per_week:
+        scaffold.profile.days_total !== undefined && trainingDays > 0
+          ? trainingDays
+          : scaffold.profile.days_per_week,
       sessions: strength,
       ...(input.plan_family_id === undefined
         ? {}
@@ -1498,10 +1512,49 @@ export class TrainingPlanService {
       model.cardioSessions.set(sessionId, { original: null, current: row });
       model.cardioOrder.push(sessionId);
     });
-    if (built.mobility.length)
-      warnings.push(
-        "Die Mobility-Einheiten des Wochengerüsts werden mit der Übungsauswahl angelegt, nicht in diesem Schritt.",
+    // Mobility routines with Arnold's exercises (direct build, 09.12.2026).
+    // A warm-up block is no routine of its own; a place without exercises,
+    // without a day and without its strength session is left out and named.
+    const mobilityIds: Record<string, string> = {};
+    for (const m of built.mobility) {
+      if (m.kind === "warmup") continue;
+      const host =
+        m.kind === "after_strength" && m.after_session_key !== null
+          ? sessionIds[m.after_session_key]
+          : undefined;
+      const ownDay = host === undefined;
+      if (!m.exercise_ids.length || (ownDay && !m.weekdays.length)) {
+        warnings.push(
+          `${m.session_name} fehlt im Plan, weil Arnold dafür keinen passenden Platz in der Woche gefunden hat.`,
+        );
+        continue;
+      }
+      const before = new Set(model.mobilityOrder);
+      applyEdit(
+        model,
+        {
+          type: "add_mobility_session",
+          kind: m.kind === "morning" ? "morning" : "session",
+          session_name: m.session_name,
+          minutes: m.minutes,
+          exercise_ids: m.exercise_ids as never,
+          ...(ownDay
+            ? {
+                placement: "own_day" as const,
+                weekdays:
+                  m.kind === "morning" ? m.weekdays : m.weekdays.slice(0, 1),
+              }
+            : {
+                placement: "after_strength" as const,
+                after_session_id: host,
+              }),
+        },
+        ctx,
       );
+      const sessionId = model.mobilityOrder.find((id) => !before.has(id));
+      if (!sessionId) throw plannerFailed();
+      mobilityIds[m.mobility_slot_id] = sessionId;
+    }
     warnings.push(...pickWarnings(built));
 
     // Scaffold with its bindings; a binding that does not fit fails closed.
@@ -1511,6 +1564,7 @@ export class TrainingPlanService {
         strength: sessionIds,
         runs: runIds,
         cardio: cardioIds,
+        mobility: mobilityIds,
       });
     } catch {
       throw plannerFailed();

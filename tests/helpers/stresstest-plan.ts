@@ -40,7 +40,13 @@ export type StressResult = {
 
 /** The card's setup (`CardProfile` fields) or a chat patch of `training`. */
 export async function stressPlan(input: {
-  card?: Partial<CardProfile>;
+  /**
+   * `runPlacement` is no card answer any more (the card sends none); these
+   * planner tests still hand it to the service directly.
+   */
+  card?: Partial<CardProfile> & {
+    runPlacement?: "split" | "combine" | "extra";
+  };
   training?: Record<string, unknown>;
   submit?: boolean;
 }): Promise<StressResult> {
@@ -52,13 +58,14 @@ export async function stressPlan(input: {
   });
   const service = runtime.onboarding;
   await service.startOnboarding({ request_id: randomUUID() });
+  const { runPlacement, ...card } = input.card ?? {};
   const patch: any = input.card
     ? patchOf(
         emptyProfile() as any,
         {
           path: "arnold_plan",
           healthNotice: true,
-          ...input.card,
+          ...card,
         } as any,
       )
     : {
@@ -72,6 +79,8 @@ export async function stressPlan(input: {
         },
         training: input.training ?? {},
       };
+  if (runPlacement)
+    patch.training = { ...patch.training, run_placement: runPlacement };
   const saved: any = await service.updateProfile({
     request_id: randomUUID(),
     profile: patch,

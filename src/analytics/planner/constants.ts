@@ -254,6 +254,17 @@ export const WEEKLY_SET_RANGES = {
   },
 } as const satisfies Record<PrimaryGoal, Record<Level, SetRange>>;
 
+/**
+ * min. Source: Kevin 09.12.2026 (tester round): from this session length the
+ * planner fills the time with optional places (`SlotSpec.from_min`) and lifts
+ * the weekly targets of experienced users from the start of their F19 range
+ * towards its upper end (`LONG_SESSION_FULL_MIN`), never above it or 20.
+ */
+export const LONG_SESSION_FROM_MIN = 75;
+
+/** min. Source: as LONG_SESSION_FROM_MIN; from here the upper end of the F19 range. */
+export const LONG_SESSION_FULL_MIN = 90;
+
 /** -. Source: terms, F106. */
 export const MAIN_GROUPS = ["chest", "back", "shoulders", "legs"] as const;
 
@@ -1528,6 +1539,16 @@ export const CONSTANT_META = {
   PLANNER_TARGET_RIR_MAX: {
     unit: "RIR (planner limit; storage limit TARGET_RIR_MAX = 5 stays in arnold-schema-v1)",
     source: "K (chain of lighter weeks)",
+    evidence: "produkt",
+  },
+  LONG_SESSION_FROM_MIN: {
+    unit: "min",
+    source: "Kevin 09.12.2026, F19",
+    evidence: "produkt",
+  },
+  LONG_SESSION_FULL_MIN: {
+    unit: "min",
+    source: "Kevin 09.12.2026, F19",
     evidence: "produkt",
   },
   SESSION_CAP_FRACTIONAL: {

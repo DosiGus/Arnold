@@ -315,6 +315,12 @@ export interface TemplateRunsInput {
    * of PB-05; only without `combine` (there every run is after strength).
    */
   readonly combined_runs?: number;
+  /**
+   * Tester round 2: more than 10 runs in the last three months; false =
+   * fewer, null or absent = unknown. Without regular running the hard run
+   * stays moderate (fartlek, progression), never at threshold or above.
+   */
+  readonly regular_runner?: boolean | null;
   /* Week flags for `planWeek` (W2-07); the standard week leaves them unset. */
   readonly beginner_days_since_start?: number | null;
   readonly pause_days?: number | null;
@@ -364,15 +370,17 @@ function hardTypesFor(
   phase: RunPhase,
   speed = false,
   level: Level = "intermediate",
+  regular: boolean | null = null,
 ): RunType[] {
-  // Stresstest r2 (E): a running beginner who wants to get faster starts
-  // with the playful fartlek, not a tempo run at threshold (zone 4).
+  // Stresstest r2 (E), tester round 2 (09.12.2026): a running beginner, or
+  // somebody who ran 10 times or fewer in the last three months, gets only
+  // the moderate types (fartlek, progression), never a tempo run, threshold
+  // or interval work in zone 4 or 5 ("Anfänger laufen zu Beginn überwiegend
+  // locker", trainingswissenschaft.md 7). Also in a race block.
+  if (level === "beginner" || regular === false)
+    return ["fartlek", "progression"];
   if (distance === null || goal === "fitness" || goal === null)
-    return speed
-      ? level === "beginner"
-        ? ["fartlek", "progression"]
-        : ["tempo", "progression"]
-      : ["fartlek", "hills"];
+    return speed ? ["tempo", "progression"] : ["fartlek", "hills"];
   if (phase === "build" || phase === "peak" || phase === "taper")
     return distance === "half_marathon"
       ? ["threshold_intervals", "intervals"]
@@ -574,6 +582,7 @@ export function planTemplateRuns(input: TemplateRunsInput): TemplateRuns {
       input.phase,
       input.run_focus?.speed ?? false,
       level,
+      input.regular_runner ?? null,
     );
     let n = 0;
     for (let i = 0; i < hard; i++) {

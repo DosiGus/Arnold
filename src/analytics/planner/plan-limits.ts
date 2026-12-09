@@ -5,7 +5,10 @@
  * place. Read from the planner's own notices and the wishes of the profile;
  * a line goes away once the plan itself has what it names. Pure, no I/O.
  */
-import { COMBINE_SESSION_MIN_MIN } from "./constants.js";
+import {
+  BEGINNER_FIRST_WEEKS_DAYS,
+  COMBINE_SESSION_MIN_MIN,
+} from "./constants.js";
 import type {
   IsoWeekday,
   Pattern,
@@ -14,6 +17,11 @@ import type {
   WeekTemplate,
 } from "./types.js";
 import { joinDe, WEEKDAY_DE } from "./why.js";
+import { CONTINUOUS_MINUTES } from "../running/catalog.js";
+import { LONG_GROWTH_MAX_MIN } from "../running/week-context.js";
+
+/** Minutes a long run grows per level (`grownMinutesMax`). */
+const LONG_STEP_MIN = CONTINUOUS_MINUTES.long.step;
 
 export interface PlanLimitFacts {
   /** Runs of the plan, the race not counted. */
@@ -24,6 +32,40 @@ export interface PlanLimitFacts {
   /** Movement patterns the plan trains with repetitions. */
   patterns: ReadonlySet<Pattern>;
   exercise_ids: ReadonlySet<string>;
+  /**
+   * Planned minutes of the long run of the plan (the shorter end of its
+   * range); null without a long run, absent = not known to the caller.
+   */
+  long_run_min?: number | null;
+  /** Runs of the plan that count as hard (fartlek and progression included). */
+  hard_runs?: number;
+}
+
+/**
+ * Tester round 2 (09.12.2026): the user's limit of the long run is an upper
+ * limit ("Wie lang darf dein langer Lauf höchstens sein?"), not the start.
+ * The line says where the long run starts and how it grows (tester round 2:
+ * the run week lengthens it with its level, `grownMinutesMax`); null when the
+ * plan needs no word on it.
+ */
+function longRunLine(
+  template: WeekTemplate,
+  profile: PlannerProfile,
+  facts: PlanLimitFacts,
+): string | null {
+  const max = profile.run?.long_run_minutes_max ?? null;
+  if (max === null || facts.long_run_min === undefined || facts.runs === 0)
+    return null;
+  const start = facts.long_run_min;
+  if (start !== null)
+    return start < max
+      ? `Dein langer Lauf startet mit ${start} statt ${max} Minuten, damit sich Sehnen und Gelenke an die Dauer gewöhnen. Sobald zwei lange Läufe gut geklappt haben, wird er ${LONG_STEP_MIN} Minuten länger, nie mehr als ${LONG_GROWTH_MAX_MIN} Minuten über deinem längsten Lauf der letzten vier Wochen. ${max} Minuten bleiben deine Obergrenze.`
+      : null;
+  if (template.runs.some((r) => r.run_type === "run_walk"))
+    return "Einen langen Lauf gibt es noch nicht: Zum Einstieg läufst du mit Gehpausen.";
+  if (profile.run_placement === "combine")
+    return "Einen langen Lauf gibt es nicht: Deine Läufe nach dem Krafttraining bleiben kurz.";
+  return "Einen langen Lauf plant Arnold erst ab drei Läufen pro Woche an eigenen Tagen.";
 }
 
 const PATTERN_DE: Partial<Record<Pattern, string>> = {
@@ -38,6 +80,14 @@ const PATTERN_DE: Partial<Record<Pattern, string>> = {
   knee_extension: "Beinstrecken",
   calves: "Waden",
   core: "Bauch",
+};
+
+const NUMBER_DE: Readonly<Record<number, string>> = {
+  2: "zwei",
+  3: "drei",
+  4: "vier",
+  5: "fünf",
+  6: "sechs",
 };
 
 const times = (n: number, one: string, many: string) =>
@@ -122,6 +172,16 @@ export function planLimitsOf(
             ? "steht 1"
             : `stehen ${facts.runs}`
       }. ${runReason(template, profile, has)}`,
+    );
+
+  // The long run against the user's upper limit, and the start of a run
+  // beginner: the week plan runs every hard run easy in the first four
+  // weeks (planWeek, BEGINNER_FIRST_WEEKS_DAYS), the card says so.
+  const longLine = longRunLine(template, profile, facts);
+  if (longLine !== null) out.push(longLine);
+  if (template.levels.run === "beginner" && (facts.hard_runs ?? 0) > 0)
+    out.push(
+      `Die ersten ${NUMBER_DE[BEGINNER_FIRST_WEEKS_DAYS / 7] ?? BEGINNER_FIRST_WEEKS_DAYS / 7} Wochen läufst du alle Läufe locker, damit sich Sehnen und Gelenke daran gewöhnen. Erst danach kommen schnellere Abschnitte dazu.`,
     );
 
   // Strength.

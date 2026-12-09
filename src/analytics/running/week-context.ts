@@ -116,6 +116,8 @@ export interface WeekRunProfile {
   readonly preferred_environment: RunEnvironment;
   readonly base_minutes_per_week: number | null;
   readonly longest_run_4w_min: number | null;
+  /** The user's upper limit of the long run in minutes; absent or null = none. */
+  readonly long_run_minutes_max?: number | null;
 }
 
 /**
@@ -220,8 +222,10 @@ export interface WeekContext {
   readonly volume: VolumeCap;
   /** Longest run of the last four weeks; null = unknown. */
   readonly longest_4w_min: number | null;
-  /** Minutes of a long run, at most (growth rule). */
+  /** Minutes of a long run, at most (growth rule and the user's limit). */
   readonly long_cap_min: number;
+  /** True when the user's upper limit sets `long_cap_min`, not the growth rule. */
+  readonly long_cap_by_user: boolean;
   /** Hard runs in the window and in each calendar week, at most. */
   readonly max_hard: number;
   readonly max_hard_reasons: readonly string[];
@@ -559,8 +563,13 @@ export function weekContext(input: WeekContextInput): WeekContext {
     longest =
       profile.longest_run_4w_min > 0 ? profile.longest_run_4w_min : null;
   const longDef = CONTINUOUS_MINUTES.long.span[experience].def;
-  const long_cap_min =
+  const growthCap =
     longest === null ? longDef : Math.floor(longest + LONG_GROWTH_MAX_MIN);
+  // Tester round 2: the user's upper limit of the long run always holds,
+  // firm or not; the level progression never takes the long run above it.
+  const userMax = profile.long_run_minutes_max ?? null;
+  const long_cap_by_user = userMax !== null && userMax < growthCap;
+  const long_cap_min = long_cap_by_user ? userMax : growthCap;
   if (longest === null)
     notes.push({
       code: "unknown_longest_run",
@@ -647,6 +656,7 @@ export function weekContext(input: WeekContextInput): WeekContext {
     },
     longest_4w_min: longest === null ? null : Math.round(longest),
     long_cap_min,
+    long_cap_by_user,
     max_hard,
     max_hard_reasons: hardReasons,
     notes,

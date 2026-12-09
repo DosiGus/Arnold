@@ -434,6 +434,59 @@ describe("direct Arnold plan card", () => {
     ).toBe(plan.plan_version_id);
   });
 
+  it("tells the model what the draft holds, and that nothing else is to be built (M7, H1)", async () => {
+    const text = textOf(
+      await call("build_onboarding_plan", { request_id: rid() }),
+    );
+    expect(text).toMatch(/Im Entwurf: \d+ Krafteinheit/);
+    expect(text).toMatch(/\d+ Läufe?/);
+    expect(text).toContain("noch nicht bestätigt");
+    expect(text).toMatch(/kann bestätigt werden|nicht sagen, dass der Nutzer/i);
+    expect(text).toContain("kein get_onboarding_brief");
+    expect(text).toContain("höchstens drei kurze Sätze");
+    expect(text).toContain("Keine Fachbegriffe");
+    // No areas to spare were given: the text does not talk about sparing.
+    expect(text).not.toContain("Zu schonen");
+    // The plan itself is not in the text.
+    expect(text).not.toMatch(/Kniebeuge|Bankdrücken|Mo\b|Montag/);
+  });
+
+  it("names spared areas truthfully: only high load is left out, medium stays and is marked", async () => {
+    await write("update_onboarding_profile", {
+      request_id: rid(),
+      profile: { person: { protect_areas: ["knee"] } },
+    });
+    const text = textOf(
+      await call("build_onboarding_plan", { request_id: rid() }),
+    );
+    expect(text).toContain("Zu schonen: Knie");
+    expect(text).toContain("stark belasten, hat Arnold weggelassen");
+    expect(text).toContain("mittlerer Belastung dürfen im Plan bleiben");
+    expect(text).toContain(
+      "Nie behaupten, die Stelle werde gar nicht belastet",
+    );
+  });
+
+  it("does not send the model to the chat flow after a refusal", async () => {
+    await write("update_onboarding_profile", {
+      request_id: rid(),
+      profile: {
+        training: {
+          training_days: ["mon", "tue", "wed", "thu", "fri", "sat"],
+          run: { weekdays: ["tue", "sun"] },
+        },
+      },
+    });
+    const blocked = await call("build_onboarding_plan", { request_id: rid() });
+    expect(textOf(blocked)).toContain(NEEDS_REST_DAY_DE);
+    expect(textOf(blocked)).toContain("Keinen Plan auf anderem Weg bauen");
+    // The card shows the plain message only.
+    expect(blocked.structuredContent).toEqual({
+      status: "blocked",
+      message: NEEDS_REST_DAY_DE,
+    });
+  });
+
   it("keeps running answers and returns a plain-language card for a full week", async () => {
     const saved = await write("update_onboarding_profile", {
       request_id: rid(),
@@ -458,10 +511,12 @@ describe("direct Arnold plan card", () => {
       plan_error: NEEDS_REST_DAY_DE,
       state: { plan: null },
     });
-    const brief = OnboardingBriefSchema.parse(
-      (await call("get_onboarding_brief")).structuredContent,
+    // Kevin 09.12.2026: the days do not fit, so the setup asks again with
+    // the same words (dayBudgetOf); the answers stay saved.
+    expect(saved.state?.open_questions.map((q) => q.ask) ?? []).toContain(
+      NEEDS_REST_DAY_DE,
     );
-    expect(brief.week_plan?.feasibility.level).toBe("unrealistic");
+    expect(saved.state?.progress.profile_complete).toBe(false);
   });
 });
 

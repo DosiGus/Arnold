@@ -1283,6 +1283,70 @@ export function followWeekdayNames(
     // Nothing free: the old name is better than the placeholder.
     rename(u.id, next.find((n) => !nameTaken(model, n, u.id)) ?? u.name);
   }
+  followMobilityNames(model);
+}
+
+/** "Mobility (Montag)", "Mobility, zweite am Montag", "Mobility Montag", each with an optional " 2". */
+const MOBILITY_DAY_SUFFIX = (() => {
+  const day = `(${DAY_NAMES.join("|")})`;
+  const nth = `(?:${ORDINALS.join("|")})`;
+  return new RegExp(
+    `^(.+?)(?: \\(${day}\\)|, ${nth} am ${day}| ${day})(?: \\d+)?$`,
+  );
+})();
+
+/**
+ * The weekday names of a mobility session, whatever moved it: its strength
+ * session (after_strength), its own weekdays (own_day, a changed
+ * update_mobility_session) or a swap of two. A name that states a day the
+ * session is not on takes the day it is on (host session's day, else the
+ * first of its weekdays), in the plain "(Tag)" form, "..., zweite am <Tag>"
+ * where that is taken. Names without a day, and names whose day is right,
+ * stay. Found in the ChatGPT checks 09.12. ("..., zweite am Donnerstag" on
+ * a Wednesday).
+ */
+function followMobilityNames(model: DraftModel): void {
+  const wrong: Array<{ id: string; base: string; day: string; old: string }> =
+    [];
+  for (const id of model.mobilityOrder) {
+    const row = model.mobilitySessions.get(id)!.current;
+    const match = MOBILITY_DAY_SUFFIX.exec(row.session_name);
+    if (!match) continue;
+    const stated = DAY_NAMES.indexOf(
+      (match[2] ?? match[3] ?? match[4]) as (typeof DAY_NAMES)[number],
+    );
+    const hostDay = model.sessionSettings.get(
+      row.after_session_id ?? "",
+    )?.preferred_weekday;
+    const actual =
+      row.placement === "after_strength"
+        ? hostDay
+          ? [hostDay]
+          : []
+        : row.weekdays;
+    if (stated < 0 || actual.length === 0 || actual.includes(stated + 1))
+      continue;
+    wrong.push({
+      id,
+      base: match[1]!,
+      day: DAY_NAMES[actual[0]! - 1]!,
+      old: row.session_name,
+    });
+  }
+  const set = (id: string, name: string) => {
+    const state = model.mobilitySessions.get(id)!;
+    state.current = { ...state.current, session_name: name };
+  };
+  // Release the wrong names first, so two sessions can trade days.
+  wrong.forEach((w, i) => set(w.id, `~m${i}`));
+  for (const w of wrong) {
+    const next = [
+      `${w.base} (${w.day})`,
+      ...ORDINALS.map((nth) => `${w.base}, ${nth} am ${w.day}`),
+    ].find((n) => !nameTaken(model, n, w.id));
+    // Nothing free: the old name is better than the placeholder.
+    set(w.id, next ?? w.old);
+  }
 }
 
 const NO_WEEKDAY =

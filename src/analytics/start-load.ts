@@ -175,6 +175,20 @@ export function startLoadFloor(input: StartLoadInput): number | null {
     : null;
 }
 
+/**
+ * The most repetitions at which the estimate still reaches the equipment's
+ * lightest weight (0..30). 30 means: at every repetition count; 0 and a
+ * missing table: never. The planner uses it to prefer an exercise whose start
+ * weight it can name (M5).
+ */
+export function startLoadReach(input: Omit<StartLoadInput, "reps">): number {
+  if (!canEstimateStartLoad(input.exercise_id)) return 30;
+  let reach = 0;
+  for (let reps = 1; reps <= 30; reps += 1)
+    if (estimateStartLoad({ ...input, reps }) !== null) reach = reps;
+  return reach;
+}
+
 /** The start weight in the exercise's load basis, or null when unknown. */
 export function estimateStartLoad(input: StartLoadInput): number | null {
   if (!canEstimateStartLoad(input.exercise_id)) return null;

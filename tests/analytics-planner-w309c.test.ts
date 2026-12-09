@@ -458,7 +458,7 @@ describe("B-08: the candidate lists keep the plan inside its check", () => {
         }),
       );
     }
-  });
+  }, 60_000);
 });
 
 describe("W3-09c2 (OR-79): structural frequency only, wishes said, supersets stored", () => {

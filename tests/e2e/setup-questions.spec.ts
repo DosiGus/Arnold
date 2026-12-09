@@ -99,6 +99,7 @@ for (const [theme, account] of [
 ] as const)
   test(`strength and running, one question at a time (${theme})`, async ({
     page,
+    browserName,
   }) => {
     test.setTimeout(120_000);
     await page.emulateMedia({ colorScheme: theme });
@@ -121,6 +122,22 @@ for (const [theme, account] of [
     const arrived = async (name: string) => {
       await expect(question(name)).toBeFocused();
       await expect(app.getByRole("heading", { level: 4 })).toHaveCount(1);
+      // The page does not jump away: the question stays in the window
+      // (the card's frame grows, the host's page scrolls). WebKit never lets
+      // a sandboxed frame scroll its host, by scrollIntoView or by focus
+      // (checked 09.12.2026 with a bare srcdoc frame), so there the host's
+      // own scrolling decides and the card has nothing to check.
+      if (browserName === "webkit") return;
+      await expect
+        .poll(async () => {
+          const box = await question(name).boundingBox();
+          return (
+            box !== null &&
+            box.y >= 0 &&
+            box.y + box.height <= page.viewportSize()!.height
+          );
+        })
+        .toBe(true);
     };
     const radio = (name: string) =>
       app.getByRole("radio", { name, exact: true }).click();
@@ -132,6 +149,19 @@ for (const [theme, account] of [
     await app.getByRole("button", { name: /Plan mit Arnold/ }).click();
     // The old planning way asks nothing new: no health notice here.
     await expect(app.getByText("Bevor wir anfangen")).toHaveCount(0);
+
+    // The days in total come first, right below "Über dich", for both areas.
+    const total = app.getByRole("radiogroup", {
+      name: "Tage pro Woche insgesamt",
+    });
+    await expect(
+      app.getByRole("heading", {
+        level: 3,
+        name: "An wie vielen Tagen pro Woche willst du insgesamt trainieren?",
+      }),
+    ).toBeVisible();
+    await expect(app.getByText("Kraft und Ausdauer zusammen.")).toBeVisible();
+    await total.getByRole("radio", { name: "5", exact: true }).click();
 
     // Running alone first: it asks how often.
     await app.getByRole("checkbox", { name: "Laufen", exact: true }).check();
@@ -148,23 +178,31 @@ for (const [theme, account] of [
     await arrived("Erfahrung insgesamt");
     await radio("1 bis 3 Jahre");
     await arrived("An welchen Tagen möchtest du laufen?");
-    // Weekdays, not numbers: Do and So stand preselected; only Geschlecht (3)
-    // keeps radios.
-    await expect(app.getByRole("radio")).toHaveCount(3);
-    await expect(day("Do")).toHaveAttribute("aria-pressed", "true");
-    await expect(day("So")).toHaveAttribute("aria-pressed", "true");
-    await expect(day("Mo")).toHaveAttribute("aria-pressed", "false");
+    // Weekdays, not numbers, and none preselected: the user names them.
+    await expect(
+      app.getByRole("radiogroup", { name: "Läufe pro Woche" }),
+    ).toHaveCount(0);
+    for (const d of ["Mo", "Do", "So"])
+      await expect(day(d)).toHaveAttribute("aria-pressed", "false");
+    await button("Weiter").click();
+    await expect(app.getByText("Wähle mindestens eins")).toBeVisible();
+    await day("Do").click();
+    await day("So").click();
     await button("Weiter").click();
     await arrived("Aktuelle Leistung");
     await expect(app.getByText("Freiwillig").last()).toBeVisible();
     await button("Überspringen").click();
     await expect(app.getByRole("heading", { level: 4 })).toHaveCount(0);
 
-    // Strength ticked after running: the runs keep their weekdays, the
-    // placement is derived from them, so running stays complete.
+    // Strength ticked after running: the runs keep their weekdays, so running
+    // stays complete (the card sends no placement any more).
     await app
       .getByRole("checkbox", { name: "Krafttraining", exact: true })
       .check();
+    // The badge counts every area (running's five questions are done) and the
+    // days in total, the question counts its own area: the first of strength's
+    // eight.
+    await progress("6 von 14");
     await progress("Frage 1 von 8");
     await expect(app.getByText("unvollständig")).toHaveCount(0);
     await audit(page, app, `kraft-frage-1-${theme}`);
@@ -173,7 +211,10 @@ for (const [theme, account] of [
     await arrived("Trainiert in den letzten 3 Monaten");
     await radio("Unregelmäßig");
     await arrived("Erfahrung insgesamt");
+    // The pause question appeared: the area has nine, this is the third; the
+    // badge above says 8 of 15.
     await progress("Frage 3 von 9");
+    await progress("8 von 15");
     await radio("1 bis 3 Jahre");
     await arrived("Letzte längere Pause");
     await audit(page, app, `kraft-drei-zeilen-${theme}`);
@@ -189,10 +230,13 @@ for (const [theme, account] of [
     await arrived("Letzte längere Pause");
 
     await radio("Keine");
-    await arrived("Trainingstage pro Woche");
-    // Mo, Mi, Fr stand preselected; the picked days are confirmed with "Weiter".
-    for (const d of ["Mo", "Mi", "Fr"])
-      await expect(day(d)).toHaveAttribute("aria-pressed", "true");
+    await arrived("An welchen Tagen?");
+    // The old route has no "Meine Tage wechseln"; nothing stands preselected.
+    await expect(button("Meine Tage wechseln")).toHaveCount(0);
+    await expect(day("Mo")).toHaveAttribute("aria-pressed", "false");
+    await button("Weiter").click();
+    await expect(app.getByText("Wähle mindestens eins")).toBeVisible();
+    for (const d of ["Mo", "Mi", "Fr"]) await day(d).click();
     await button("Weiter").click();
     await arrived("Minuten pro Training");
     // Unchanged on the old route: 45 and 75 belong to the new one.
@@ -203,6 +247,8 @@ for (const [theme, account] of [
     ).toHaveText(["30", "60", "90", "120"]);
     await radio("60");
     await arrived("Wo trainierst du?");
+    // Several places are possible, and the question says so.
+    await expect(app.getByText("Mehrere möglich")).toBeVisible();
     await button("Studio").click();
     await button("Weiter").click();
     await arrived("Aktuelle Leistung");
@@ -219,7 +265,7 @@ for (const [theme, account] of [
     await button("Überspringen").click();
 
     // Strength folds; running was answered with weekdays before and is
-    // incomplete only because the placement now depends on the strength days.
+    // still complete.
     await expect(button("Krafttraining aufklappen")).toBeVisible();
     await expect(button("Laufen aufklappen")).toBeVisible();
     await button("Laufen aufklappen").click();
@@ -397,7 +443,9 @@ for (const [theme, account] of [
 
     // The health notice comes first and is required.
     await expect(app.getByText("Bevor wir anfangen")).toBeVisible();
-    await expect(app.getByText("Pflicht", { exact: true })).toBeVisible();
+    await expect(
+      app.getByText("Pflicht", { exact: true }).first(),
+    ).toBeVisible();
     const read = app.getByRole("checkbox", { name: "Ich habe das gelesen" });
     const adult = app.getByRole("checkbox", {
       name: "Ich bin mindestens 18 Jahre alt",
@@ -416,6 +464,14 @@ for (const [theme, account] of [
     await expect(create).toBeDisabled();
     await audit(page, app, `v2-hinweis-${theme}`);
 
+    // The days in total are a required question of their own.
+    await expect(app.getByText("Pflicht", { exact: true })).toHaveCount(1);
+    await app
+      .getByRole("radiogroup", { name: "Tage pro Woche insgesamt" })
+      .getByRole("radio", { name: "4", exact: true })
+      .click();
+    await expect(app.getByRole("img", { name: "beantwortet" })).toBeVisible();
+
     // Strength: the new questions in their place.
     await app
       .getByRole("checkbox", { name: "Krafttraining", exact: true })
@@ -432,11 +488,33 @@ for (const [theme, account] of [
     await skip();
     await arrived("Was willst du besonders ausbauen?");
     await skip();
-    await arrived("Wechseln deine Trainingstage jede Woche?");
+    // Strength alone: the weekdays are voluntary, or "Meine Tage wechseln".
+    await arrived("An welchen Tagen?");
     await expect(app.getByText("Freiwillig").first()).toBeVisible();
+    const changing = button("Meine Tage wechseln");
+    await changing.click();
+    await expect(changing).toHaveAttribute("aria-pressed", "true");
+    await expect(
+      app.getByText("Du trainierst an wechselnden Tagen", { exact: false }),
+    ).toBeVisible();
+    // Strength alone: nothing more to ask, the count is the total.
+    await expect(app.getByText("4 von 4 Tagen vergeben")).toBeVisible();
     await audit(page, app, `v2-wechselnde-tage-${theme}`);
-    await radio("Nein, meist gleich");
-    await arrived("Trainingstage pro Woche");
+    // A weekday tap goes back to fixed days.
+    await button("Mo").click();
+    await expect(changing).toHaveAttribute("aria-pressed", "false");
+    await button("Mi").click();
+    // The total stays the user's answer (Kevin 09.12.2026): the gap is named.
+    await expect(app.getByText("2 von 4 Tagen vergeben")).toBeVisible();
+    await expect(
+      app.getByText("Du hast 2 von 4 Tagen gewählt", { exact: false }).first(),
+    ).toBeVisible();
+    // … and solved either way: two more weekdays, or two days in total.
+    await app
+      .getByRole("radiogroup", { name: "Tage pro Woche insgesamt" })
+      .getByRole("radio", { name: "2", exact: true })
+      .click();
+    await expect(app.getByText("2 von 2 Tagen vergeben")).toBeVisible();
     await button("Weiter").click();
     await arrived("Minuten pro Training");
     await expect(
@@ -457,7 +535,7 @@ for (const [theme, account] of [
     await audit(page, app, `v2-ort-je-tag-${theme}`);
     await button("Weiter").click();
 
-    await arrived("Wie viele Minuten Ausdauer machst du pro Woche?");
+    await arrived("Wie viele Minuten Cardio machst du bisher pro Woche?");
     await audit(page, app, `v2-ausdauer-${theme}`);
     await radio("60");
     await arrived("Wie sieht dein Alltag aus?");
@@ -477,7 +555,12 @@ for (const [theme, account] of [
     // Strength alone has everything the server asks for.
     await expect(create).toBeEnabled();
 
-    // Running: the weekdays give the placement; the long run is voluntary.
+    // Running: the weekdays decide the week; the long run is voluntary. Four
+    // days in total again, strength has two of them.
+    await app
+      .getByRole("radiogroup", { name: "Tage pro Woche insgesamt" })
+      .getByRole("radio", { name: "4", exact: true })
+      .click();
     await app.getByRole("checkbox", { name: "Laufen", exact: true }).check();
     await button("Fit bleiben").click();
     await button("Weiter").click();
@@ -486,6 +569,20 @@ for (const [theme, account] of [
     await arrived("Erfahrung insgesamt");
     await radio("1 bis 3 Jahre");
     await arrived("An welchen Tagen möchtest du laufen?");
+    // A run on a strength day is allowed and comes after the strength.
+    await expect(
+      app.getByText(
+        "Ein Lauf an einem Krafttag kommt nach dem Krafttraining.",
+        {
+          exact: false,
+        },
+      ),
+    ).toBeVisible();
+    await button("Weiter").click();
+    await expect(app.getByText("Wähle mindestens eins")).toBeVisible();
+    await button("Di").click();
+    await button("Fr").click();
+    await expect(app.getByText("4 von 4 Tagen vergeben")).toBeVisible();
     await button("Weiter").click();
     await arrived("Wie lang darf dein langer Lauf höchstens sein?");
     const firm = app.getByRole("checkbox", { name: "Diese Grenze ist fest" });
@@ -498,7 +595,7 @@ for (const [theme, account] of [
     await arrived("Aktuelle Leistung");
     await skip();
 
-    // Every required answer is there, the derived placement included.
+    // Every required answer is there.
     await expect(create).toBeEnabled();
     await audit(page, app, `v2-fertig-${theme}`);
     expect(errors).toEqual([]);

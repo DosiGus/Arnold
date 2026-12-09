@@ -53,6 +53,8 @@ import {
   TIME_OVERRIDABLE_ABOVE,
   TIME_PLANNER_MAX_FOR_MINIMUM,
   TIME_PLANNER_TARGET,
+  LONG_SESSION_FROM_MIN,
+  SESSION_WORKING_SETS_MAX,
   WARMUP_BASE_MIN,
   WARMUP_BONUS_ABOVE_SESSION_MIN,
   WARMUP_BONUS_HIGH_MAIN_MIN,
@@ -115,6 +117,13 @@ export interface SlotSpec {
    * this session time on, time never drops it.
    */
   keep_for_week_from_min?: number;
+  /**
+   * Kevin 09.12.2026: an optional place that exists only from this session
+   * length on (`LONG_SESSION_FROM_MIN`); it fills a long session and is the
+   * first to go when the time is short. Without a fitting exercise it is not
+   * created (no notice).
+   */
+  from_min?: number;
 }
 
 /** Leg patterns of the slot tables (VA-4: exported, OR-47). */
@@ -197,6 +206,38 @@ const LOWER_LIGHT: SlotSpec[] = [
   { patterns: ["core"], role: "accessory", sets: [2, 3] },
 ];
 
+/**
+ * Kevin 09.12.2026 (tester round): a place a long session (from
+ * LONG_SESSION_FROM_MIN) adds after the table's own places. Two to three sets,
+ * a group the day trains least or not at all, so a two- or three-day week
+ * gets near its F19 range and the asked time is used. The fit still holds
+ * every group at its weekly target (fitWeekSets), and time drops these first.
+ */
+const long = (spec: SlotSpec): SlotSpec => ({
+  ...spec,
+  from_min: LONG_SESSION_FROM_MIN,
+  fallback: null,
+});
+// R-F79: no core or shoulder isolation on a heavy leg day, and no further
+// leg place: a lighter week (F71) must still bring the day down to a light
+// one (at most 5 leg sets). Both arm muscles instead. Shared by lower_heavy
+// and legs_heavy.
+const LOWER_HEAVY_DAY: SlotSpec[] = [
+  ...LOWER_HEAVY,
+  long({
+    patterns: ["isolation_upper"],
+    role: "accessory",
+    sets: [2, 3],
+    extra: { ...ARMS, primary_muscles_any: ["biceps"] },
+  }),
+  long({
+    patterns: ["isolation_upper"],
+    role: "accessory",
+    sets: [2, 3],
+    extra: { ...ARMS, primary_muscles_any: ["triceps"] },
+  }),
+];
+
 /** The twelve templates (R-F26-01); slot 1 is the main slot where one exists. */
 export const TEMPLATE_SLOTS: Readonly<
   Record<SessionTemplateKey, readonly SlotSpec[]>
@@ -216,6 +257,19 @@ export const TEMPLATE_SLOTS: Readonly<
       sets: [2, 2],
       extra: SHOULDER_ARMS,
     },
+    // Long session (time drops the last first): a second chest press, the
+    // other pull plane, back and front thigh, side delts.
+    long({ patterns: ["push_horizontal"], role: "secondary", sets: [2, 3] }),
+    long({ patterns: ["pull_vertical"], role: "secondary", sets: [2, 3] }),
+    long({ patterns: ["knee_flexion"], role: "accessory", sets: [2, 3] }),
+    long({ patterns: ["knee_extension"], role: "accessory", sets: [2, 3] }),
+    long({
+      patterns: ["isolation_upper"],
+      role: "accessory",
+      sets: [2, 3],
+      delt_heads: ["side"],
+      extra: SHOULDER,
+    }),
   ],
   fb_b: [
     { patterns: ["hinge"], role: "main", sets: [3, 4], main_ok: true },
@@ -233,6 +287,11 @@ export const TEMPLATE_SLOTS: Readonly<
       sets: [2, 2],
       extra: ARMS,
     },
+    // Long session: chest press and row, back thigh, calves.
+    long({ patterns: ["push_horizontal"], role: "secondary", sets: [2, 3] }),
+    long({ patterns: ["pull_horizontal"], role: "secondary", sets: [2, 3] }),
+    long({ patterns: ["knee_flexion"], role: "accessory", sets: [2, 3] }),
+    long({ patterns: ["calves"], role: "accessory", sets: [2, 3] }),
   ],
   // E3-8: five slots after the pattern of fb_a/fb_b.
   fb_c: [
@@ -255,6 +314,16 @@ export const TEMPLATE_SLOTS: Readonly<
       sets: [2, 2],
       extra: SHOULDER_ARMS,
     },
+    // Long session: row, overhead press, calves, arms.
+    long({ patterns: ["pull_horizontal"], role: "secondary", sets: [2, 3] }),
+    long({ patterns: ["push_vertical"], role: "secondary", sets: [2, 3] }),
+    long({ patterns: ["calves"], role: "accessory", sets: [2, 3] }),
+    long({
+      patterns: ["isolation_upper"],
+      role: "accessory",
+      sets: [2, 3],
+      extra: ARMS,
+    }),
   ],
   fb_light: [
     {
@@ -281,6 +350,27 @@ export const TEMPLATE_SLOTS: Readonly<
       sets: [2, 2],
       extra: SHOULDER_ARMS,
     },
+    // Long session: upper body and trunk only (a light day stays light on
+    // the legs): chest press at another angle, the other pull plane (it
+    // swaps with place 2 on day B), arms, trunk.
+    long({
+      patterns: ["push_horizontal"],
+      role: "secondary",
+      sets: [2, 3],
+      other_angle_than_first: true,
+    }),
+    long({
+      patterns: ["pull_horizontal", "pull_vertical"],
+      role: "secondary",
+      sets: [2, 3],
+    }),
+    long({
+      patterns: ["isolation_upper"],
+      role: "accessory",
+      sets: [2, 3],
+      extra: ARMS,
+    }),
+    long({ patterns: ["core"], role: "accessory", sets: [2, 3] }),
   ],
   // Kevin 05.12.2026: a second chest press at another angle, so two upper
   // days reach the weekly range (one press alone capped chest at 8).
@@ -321,8 +411,16 @@ export const TEMPLATE_SLOTS: Readonly<
       sets: [2, 3],
       extra: ARMS,
     },
+    // Long session: the other arm muscle and the trunk.
+    long({
+      patterns: ["isolation_upper"],
+      role: "accessory",
+      sets: [2, 3],
+      extra: ARMS,
+    }),
+    long({ patterns: ["core"], role: "accessory", sets: [2, 3] }),
   ],
-  lower_heavy: LOWER_HEAVY,
+  lower_heavy: LOWER_HEAVY_DAY,
   lower_light: LOWER_LIGHT,
   push: [
     {
@@ -351,6 +449,17 @@ export const TEMPLATE_SLOTS: Readonly<
       sets: [2, 3],
       extra: { ...ARMS, primary_muscles_any: ["triceps"] },
     },
+    // Long session: a chest isolation and the trunk.
+    long({
+      patterns: ["isolation_upper"],
+      role: "accessory",
+      sets: [2, 3],
+      extra: {
+        isolation_groups: ["chest_back"],
+        primary_muscles_any: ["chest"],
+      },
+    }),
+    long({ patterns: ["core"], role: "accessory", sets: [2, 3] }),
   ],
   pull: [
     { patterns: ["pull_vertical"], role: "main", sets: [3, 4], main_ok: true },
@@ -370,8 +479,17 @@ export const TEMPLATE_SLOTS: Readonly<
       extra: { ...ARMS, primary_muscles_any: ["biceps"] },
     },
     { patterns: ["core"], role: "accessory", sets: [2, 2], optional: true },
+    // Long session: a second vertical pull and the side delts.
+    long({ patterns: ["pull_vertical"], role: "secondary", sets: [2, 3] }),
+    long({
+      patterns: ["isolation_upper"],
+      role: "accessory",
+      sets: [2, 3],
+      delt_heads: ["side"],
+      extra: SHOULDER,
+    }),
   ],
-  legs_heavy: LOWER_HEAVY,
+  legs_heavy: LOWER_HEAVY_DAY,
   legs_light: LOWER_LIGHT,
   // R-F26-03, E3 3.1: four runner slots of two sets each.
   runner_strength: [
@@ -421,12 +539,13 @@ const FULL_BODY_TEMPLATES: ReadonlySet<SessionTemplateKey> = new Set([
 
 /**
  * German session names (OR-65 W2-09e a, R-F75-14): no letter or number at
- * the end; the three heavy full-body days are named after their main slot
- * (squat, hinge, horizontal push).
+ * the end; the three heavy full-body days are named after the body part of
+ * their main slot, not after an exercise: a spared knee or back can take the
+ * squat or the hinge out, and the name must not promise it (tester 09.12.).
  */
 const DE_NAMES: Record<SessionTemplateKey, string> = {
-  fb_a: "Ganzkörper Kniebeuge",
-  fb_b: "Ganzkörper Hüftbeuge",
+  fb_a: "Ganzkörper Beine vorn",
+  fb_b: "Ganzkörper Beine hinten",
   fb_c: "Ganzkörper Drücken",
   fb_light: "Ganzkörper leicht",
   upper: "Oberkörper",
@@ -791,7 +910,10 @@ export function specsOf(
       if (
         template === "upper" &&
         !options.swap_pull_planes &&
-        !specs.some((sp) => sp.patterns.includes("core"))
+        // A core place of a long session does not count: time drops it first.
+        !specs.some(
+          (sp) => sp.patterns.includes("core") && sp.from_min === undefined,
+        )
       )
         specs.push({
           patterns: ["core"],
@@ -865,8 +987,11 @@ export function specsOf(
   // only the light full-body day changed, so most weeks stayed the same).
   if (focusNames.includes("calves")) {
     const calfIdx = specs.findIndex((sp) => sp.patterns.join() === "calves");
-    if (calfIdx >= 0) specs[calfIdx] = { ...specs[calfIdx]!, sets: [3, 4] };
-    else if (fullBody)
+    // A calves place of a long session becomes a place of every session.
+    if (calfIdx >= 0) {
+      const { from_min: _long, ...calves } = specs[calfIdx]!;
+      specs[calfIdx] = { ...calves, sets: [3, 4] };
+    } else if (fullBody)
       specs.push({ patterns: ["calves"], role: "accessory", sets: [2, 3] });
   }
   // 05.12.2026: a focus on the back of the legs or the glutes leads the
@@ -1235,6 +1360,12 @@ export function sessionSlots(input: SessionSlotsInput): SessionSlotsResult {
   const focusIso = focusIsolationOf(profile);
   let focusSlotUsed = false;
   specs.forEach((plainSpec, index) => {
+    // Kevin 09.12.2026: a long-session place only in a long session.
+    if (
+      plainSpec.from_min !== undefined &&
+      input.budget_min < plainSpec.from_min
+    )
+      return;
     let spec = plainSpec;
     let slot = slotOf(input, spec, index, built[0]?.slot.slot_id ?? null);
     const usedIds = new Set(built.map((b) => b.top.exercise.exercise_id));
@@ -1428,6 +1559,18 @@ export function sessionSlots(input: SessionSlotsInput): SessionSlotsResult {
     // OR-108: steps 1 (mobility after strength) and 6 (cardio finisher) are
     // gone: the extras are voluntary, sit on top of the budget and are never
     // cut to save time.
+    // Kevin 09.12.2026: a long session stays within the working sets of one
+    // session (F23); then its places go first for time, last first,
+    // before anything of the table itself is cut (no step of its own: the
+    // session is as it would have been without them).
+    const working = () => built.reduce((n, b) => n + b.slot.sets_target, 0);
+    for (const b of [...built].reverse())
+      if (
+        b.spec.from_min !== undefined &&
+        !kept(b) &&
+        (working() > SESSION_WORKING_SETS_MAX || over(TIME_PLANNER_TARGET))
+      )
+        drop(b);
     run(2, () => {
       if (generalWarmup <= WARMUP_SHORT_MIN) return false;
       generalWarmup = WARMUP_SHORT_MIN;

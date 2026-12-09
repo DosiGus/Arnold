@@ -902,9 +902,11 @@ const OnboardingRunPatchSchema = OnboardingRunSchema.extend({
  * tap onwards and is filled step by step. Completeness is computed, never a
  * stored flag that could drift from the answers.
  *
- * `training_days` and `days_per_week` describe the same thing two ways: fixed
- * weekdays, or "flexibel, N Tage". When weekdays are given the count follows
- * them; the service keeps the two consistent.
+ * `days_per_week` is the number of training days in total, strength and
+ * running together (Kevin 09.12.2026, `dayBudgetOf` in day-budget.ts).
+ * `training_days` are the strength weekdays within it; with strength alone
+ * they are all the days and the count follows them. Stored setups from before
+ * keep their meaning (`readsLegacyDays` in onboarding-profile.ts).
  */
 export const TrainingSchema = z.strictObject({
   primary_goal: TrainingGoalSchema.nullable(),
@@ -912,7 +914,11 @@ export const TrainingSchema = z.strictObject({
   secondary_goals: z.array(TrainingGoalSchema).max(3).optional(),
   experience: ExperienceLevelSchema.nullable(),
   days_per_week: DaysPerWeekSchema.nullable(),
-  /** How strength and running share the training days (card, both areas). */
+  /**
+   * Old answer: how strength and running shared the days, when
+   * `days_per_week` counted strength days. Read only for stored setups
+   * (`readsLegacyDays`); the card and the chat no longer send it.
+   */
   run_placement: z.enum(["split", "combine", "extra"]).optional(),
   training_days: z.array(WeekdaySchema).max(7).optional(),
   session_minutes: SessionMinutesSchema.nullable(),
@@ -964,6 +970,12 @@ export const TrainingSchema = z.strictObject({
     .partialRecord(WeekdaySchema, z.enum(["gym", "home", "outdoor"]))
     .optional(),
   days_change_weekly: z.boolean().optional(),
+  /**
+   * Strength days per week when the weekdays change (Kevin 09.12.2026):
+   * `days_per_week` is the total of strength and running days, this is the
+   * strength part of it (`dayBudgetOf` in src/shared/day-budget.ts).
+   */
+  strength_days_per_week: DaysPerWeekSchema.optional(),
   current_cardio_minutes_week: z.number().int().min(0).max(1500).optional(),
   supersets_allowed: z.boolean().optional(),
   short_rests_by_choice: z.boolean().optional(),
@@ -1214,6 +1226,8 @@ export const TrainingPatchSchema = z
       .partialRecord(WeekdaySchema, z.enum(["gym", "home", "outdoor"]))
       .optional(),
     days_change_weekly: z.boolean().optional(),
+    /** Strength part of the total with changing weekdays (Kevin 09.12.2026). */
+    strength_days_per_week: DaysPerWeekSchema.optional(),
     current_cardio_minutes_week: z.number().int().min(0).max(1500).optional(),
     supersets_allowed: z.boolean().optional(),
     short_rests_by_choice: z.boolean().optional(),
@@ -1727,6 +1741,33 @@ export const PlanInsightsSchema = z.strictObject({
       strength_days: nonnegativeInt,
       run_days: nonnegativeInt,
       minutes_per_session: z.number().int().positive().nullable(),
+      /**
+       * Mean minutes of one strength session and of one run, apart (M6,
+       * 09.12.2026): the card shows strength and running time separately.
+       * Null when none is planned or a time is unknown.
+       */
+      strength_minutes_per_session: z
+        .number()
+        .int()
+        .positive()
+        .nullable()
+        .optional(),
+      run_minutes_per_session: z
+        .number()
+        .int()
+        .positive()
+        .nullable()
+        .optional(),
+      /**
+       * The minutes per session the user gave, only when the strength block
+       * stays well below them (M6): the card says why it is shorter.
+       */
+      strength_minutes_wanted: z
+        .number()
+        .int()
+        .positive()
+        .nullable()
+        .optional(),
       first_weekday: IsoWeekdaySchema.nullable(),
       first_kind: z.enum(["strength", "run"]).nullable(),
       first_minutes: z.number().int().positive().nullable(),
@@ -1794,6 +1835,11 @@ export const PlanProposalDetailsSchema = z.strictObject({
            * the equipment's lightest (an empty bar): that lightest weight.
            */
           lightest_kg: z.number().positive().optional(),
+          /** Spared areas this exercise loads a little (K2): the card marks it. */
+          spared_areas: z
+            .array(BodyAreaSchema)
+            .max(BODY_AREAS.length)
+            .optional(),
         }),
       ),
     }),
@@ -1950,18 +1996,16 @@ export const OnboardingPlanCardViewSchema = OnboardingViewSchema.extend({
   plan_error: z.string().optional(),
 });
 
-/** Mobility exercises and imported plans still need the conversational flow. */
+/**
+ * Every Arnold plan of route v2 is built by the server, mobility and the
+ * morning routine included (Kevin, 09.12.2026); only an imported own plan
+ * and route v1 still need the conversational flow.
+ */
 export function canBuildOnboardingPlanDirectly(
   profile: OnboardingProfile,
   route: RequiredFieldsRoute,
 ): boolean {
-  const modules = modulesOf(profile.training);
-  return (
-    route === "v2" &&
-    profile.path === "arnold_plan" &&
-    !modules.mobility &&
-    !modules.morning_routine
-  );
+  return route === "v2" && profile.path === "arnold_plan";
 }
 
 /* ------------------------------------------------------------------- errors */
@@ -2289,7 +2333,7 @@ export const REQUIRED_FIELD_LABEL: Record<RequiredProfileField, string> = {
   "training.mobility.sessions": "Mobility-Einheiten",
   "training.mobility.morning.minutes": "Minuten der Morgenroutine",
   "training.mobility.morning.weekdays": "Tage der Morgenroutine",
-  "training.run_placement": "Laufen neben Kraft",
+  "training.run_placement": "Aufteilung Kraft und Laufen",
   "person.health_notice": "Gesundheitshinweis",
   "training.modules": "Kraft oder Laufen",
 };

@@ -252,6 +252,8 @@ export const PlannerProfileSchema = z.object({
   days_change_weekly: z.boolean().nullable(),
   session_minutes: z.number(),
   run_placement: RunPlacementSchema.nullable(),
+  days_total: z.number().optional(),
+  runs_with_strength: z.number().optional(),
   priority_override: PrioritySchema.nullable(),
   environment: z.enum(["gym", "home", "outdoor", "mixed"]),
   place_by_weekday: z.partialRecord(IsoWeekdaySchema, PlaceSchema).nullable(),
@@ -274,6 +276,7 @@ export const PlannerProfileSchema = z.object({
   safety_state: SafetyStateSchema,
   job: z.enum(["sitting", "moving", "physical", "mixed"]).nullable(),
   age_years: z.number().nullable(),
+  start_load_reach: z.record(z.string(), z.number()).optional(),
   health_notice: z
     .object({ text_version: z.string(), adult_confirmed: z.literal(true) })
     .nullable(),
@@ -301,6 +304,8 @@ export const PlannerProfileSchema = z.object({
         .array(z.enum(["fitness", "faster", "longer"]))
         .max(3)
         .optional(),
+      /** More than 10 runs in the last three months; absent or null = unknown. */
+      runs_regularly: z.boolean().nullable().optional(),
     })
     .nullable(),
   mobility: z

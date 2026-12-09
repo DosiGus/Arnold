@@ -398,16 +398,23 @@ describe("merging a patch", () => {
     expect(merged.training.days_per_week).toBe(3);
   });
 
-  it("drops fixed weekdays when a different count is chosen", () => {
+  it("keeps fixed weekdays when the total changes, and drops them with changing days", () => {
     const withDays = {
       ...complete(),
       ...mergeProfile(complete(), {
         training: { training_days: ["mon", "wed", "fri"] },
       }),
     };
+    // Kevin 09.12.2026: the total is an answer of its own; the card and the
+    // build name the gap (3 von 4 Tagen).
     const merged = mergeProfile(withDays, { training: { days_per_week: 4 } });
     expect(merged.training.days_per_week).toBe(4);
-    expect(merged.training.training_days).toBeUndefined();
+    expect(merged.training.training_days).toEqual(["mon", "wed", "fri"]);
+    const flexible = mergeProfile(withDays, {
+      training: { days_per_week: 4, days_change_weekly: true },
+    });
+    expect(flexible.training.days_per_week).toBe(4);
+    expect(flexible.training.training_days).toBeUndefined();
   });
 
   it("removes an answer on null and a list on []", () => {

@@ -214,16 +214,16 @@ describe("the brief by run_placement", () => {
     expect(brief.constraints.join(" ")).toContain("zusammen 6 Tage");
   });
 
-  it("asks the open question while the placement is missing", async () => {
+  it("without a placement the days are the total (Kevin 09.12.2026)", async () => {
     const { brief } = await setup({ running: true });
     expect(brief.availability).toMatchObject({
-      strength_sessions_per_week: 4,
+      strength_sessions_per_week: 2,
       run_sessions_per_week: 2,
-      run_placement: null,
+      run_placement: "split",
     });
     const text = brief.constraints.join(" ");
-    expect(text).toContain("Offene Frage (run_placement fehlt)");
-    expect(text).toContain("training.run_placement");
+    expect(text).toContain("Die 4 Trainingstage sind die Gesamtzahl");
+    expect(text).not.toContain("Offene Frage (run_placement fehlt)");
   });
 
   it("says nothing about runs for strength alone", async () => {

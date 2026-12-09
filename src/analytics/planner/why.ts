@@ -140,7 +140,7 @@ function growSentence(
 ): string {
   const level: Level | null = t.levels.strength;
   if (t.sessions.length === 0)
-    return "Der Großteil ist locker, Arnold steigert die Laufzeit Woche für Woche in kleinen Schritten.";
+    return "Der Großteil ist locker. Sobald zwei Läufe einer Art gut geklappt haben, verlängert Arnold sie in kleinen Schritten.";
   const values = (Object.keys(t.weekly_sets) as VolumeGroup[])
     .filter((g) => !LEG_GROUPS.includes(g))
     .map((g) => Math.round(sets?.[g] ?? t.weekly_sets[g]!.target))

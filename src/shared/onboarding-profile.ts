@@ -77,6 +77,7 @@ import {
   type WeekSessionSplit,
 } from "./run-start.js";
 import { strengthDaysOf } from "../analytics/plan-insights.js";
+import { dayBudgetBlocks, dayBudgetOf, type DayBudget } from "./day-budget.js";
 import { type MobilityPreference } from "./mobility-contract.js";
 
 /**
@@ -95,18 +96,169 @@ export function wantsRunning(training: OnboardingProfile["training"]): boolean {
 }
 
 /**
+ * Whether stored answers keep the old meaning of the days (no migration).
+ *
+ * Until 09.12.2026 a setup with strength and running stored `run_placement`
+ * (the card set it from the days since 03.12.2026, "extra" when a run was not
+ * on a strength day and always with changing days), and `days_per_week`
+ * then counted the strength days only: "extra" added the runs on days of
+ * their own, "combine" put them after strength, "split" shared the days.
+ * Since 09.12.2026 `days_per_week` is the total of strength and running
+ * days (`dayBudgetOf`), and the card no longer sends `run_placement`.
+ *
+ * A stored `run_placement` without `strength_days_per_week` is therefore read
+ * as before (`weekSessionSplit`, the planner's own placement), so no stored
+ * plan gets worse: Kevin's 4 days with "extra" stay 4 strength days plus the
+ * runs. Once the user answers the days again, `mergeProfile` drops the old
+ * `run_placement` and the new reading applies. Answers without strength or
+ * without running never had another meaning.
+ */
+export function readsLegacyDays(
+  training: OnboardingProfile["training"],
+): boolean {
+  return (
+    wantsStrength(training) &&
+    wantsRunning(training) &&
+    training.run_placement !== undefined &&
+    training.strength_days_per_week === undefined
+  );
+}
+
+/** Runs a week as named for changing weekdays: the number, else the days. */
+function runCountOf(run: OnboardingProfile["training"]["run"]) {
+  return run?.runs_per_week ?? (run?.weekdays?.length || null);
+}
+
+/**
+ * The day budget of the answers (`dayBudgetOf`, Kevin 09.12.2026): the days
+ * in total, the strength weekdays (or with changing days how many), the run
+ * weekdays (or how many). With changing days only the numbers count.
+ */
+export function trainingDayBudget(
+  training: OnboardingProfile["training"],
+): DayBudget {
+  const changing = training.days_change_weekly === true;
+  return dayBudgetOf({
+    total: training.days_per_week,
+    strength: wantsStrength(training),
+    running: wantsRunning(training),
+    strengthDays: changing ? [] : (training.training_days ?? []),
+    strengthCount: training.strength_days_per_week ?? null,
+    runDays: changing ? [] : (training.run?.weekdays ?? []),
+    runCount: changing
+      ? runCountOf(training.run)
+      : (training.run?.runs_per_week ?? null),
+  });
+}
+
+/**
+ * How the week's days split between strength and running (Kevin 09.12.2026).
+ *
+ * - `legacy`: stored answers with the old meaning (`readsLegacyDays`).
+ * - `open`: strength and running, but neither the strength days nor the runs
+ *   are named: Arnold shares the `total` days between both.
+ * - `set`: strength sessions, runs, and how many runs come after a strength
+ *   session on its day (no day of their own). When one side is not named it
+ *   takes the days the other leaves; a side that finds no day left gets one
+ *   session, with the run after strength. Never more days than `total`.
+ * - `single`: strength alone or running alone.
+ */
+export type WeekDaySplit =
+  | { mode: "legacy" | "single" | "open"; total: number | null }
+  | {
+      mode: "set";
+      total: number;
+      strength: number;
+      runs: number;
+      runsWithStrength: number;
+    };
+
+export function weekDaySplitOf(
+  training: OnboardingProfile["training"],
+): WeekDaySplit {
+  const total = training.days_per_week ?? null;
+  if (!wantsStrength(training) || !wantsRunning(training))
+    return { mode: "single", total };
+  if (readsLegacyDays(training)) return { mode: "legacy", total };
+  if (total === null) return { mode: "open", total };
+  const changing = training.days_change_weekly === true;
+  const strengthNamed =
+    (!changing && (training.training_days?.length ?? 0) > 0) ||
+    training.strength_days_per_week !== undefined;
+  const runsNamed =
+    (!changing && (training.run?.weekdays?.length ?? 0) > 0) ||
+    (changing ? runCountOf(training.run) : training.run?.runs_per_week) != null;
+  if (!strengthNamed && !runsNamed) return { mode: "open", total };
+  const budget = trainingDayBudget(training);
+  if (strengthNamed && runsNamed)
+    return {
+      mode: "set",
+      total,
+      strength: budget.strengthSessions,
+      runs: budget.runSessions,
+      runsWithStrength: budget.runsWithStrength,
+    };
+  if (strengthNamed) {
+    // The runs take the days strength leaves; none left: one after strength.
+    const own = Math.max(0, total - budget.strengthSessions);
+    return {
+      mode: "set",
+      total,
+      strength: budget.strengthSessions,
+      runs: Math.max(own, 1),
+      runsWithStrength: own > 0 ? 0 : 1,
+    };
+  }
+  // Runs named, strength takes the rest; at least one strength session.
+  const runs = budget.runSessions;
+  const own = Math.min(budget.runsOwnDay, Math.max(0, total - 1));
+  return {
+    mode: "set",
+    total,
+    strength: Math.max(1, total - own),
+    runs,
+    runsWithStrength: runs - own,
+  };
+}
+
+/**
+ * Why the days do not fit, in plain German (the words of `dayBudgetOf`);
+ * null when they fit or when stored answers keep the old meaning.
+ */
+export function dayBudgetProblem(
+  training: OnboardingProfile["training"],
+): string | null {
+  if (readsLegacyDays(training)) return null;
+  const budget = trainingDayBudget(training);
+  return dayBudgetBlocks(budget) ? budget.message_de : null;
+}
+
+/**
  * How many strength and run sessions the answers ask for a week
- * (`weekSessionSplit`, OBP-001): `run_placement` decides whether the days
- * count runs too.
+ * (`weekSessionSplit`, OBP-001). Since 09.12.2026 the days are the total of
+ * strength and running (`weekDaySplitOf`); stored answers with the old
+ * meaning keep `run_placement` (`readsLegacyDays`).
  */
 export function weekOf(
   training: OnboardingProfile["training"],
 ): WeekSessionSplit {
+  const split = weekDaySplitOf(training);
+  if (split.mode === "set")
+    return {
+      placement:
+        split.runs > 0 && split.runsWithStrength === split.runs
+          ? "combine"
+          : "split",
+      strength_sessions: split.strength,
+      run_sessions: split.runs,
+      training_days: split.strength + split.runs - split.runsWithStrength,
+    };
   return weekSessionSplit({
     strength: wantsStrength(training),
     running: wantsRunning(training),
     days_per_week: training.days_per_week,
-    run_placement: training.run_placement,
+    run_placement:
+      split.mode === "open" ? "split" : (training.run_placement ?? null),
     runs_per_week: runsPerWeekOf(training.run),
   });
 }
@@ -201,6 +353,22 @@ const hasRunNumbers = (run: OnboardingProfile["training"]["run"]) =>
   run.longest_run_4w_min !== undefined &&
   run.preferred_environment !== undefined;
 
+/**
+ * Whether the days of strength and running are settled (route v2, both
+ * areas): they fit the total, and with changing weekdays both numbers are
+ * named. Without a total the days question asks first.
+ */
+function daySplitAnswered(training: OnboardingProfile["training"]): boolean {
+  if (readsLegacyDays(training)) return true;
+  if (dayBudgetProblem(training) !== null) return false;
+  if (training.days_per_week == null) return true;
+  return (
+    training.days_change_weekly !== true ||
+    (training.strength_days_per_week !== undefined &&
+      runCountOf(training.run) !== null)
+  );
+}
+
 /** Whether a required field holds an answer. Unknown is unanswered, never 0. */
 function isAnswered(
   profile: OnboardingProfile,
@@ -245,9 +413,12 @@ function isAnswered(
     case "training.mobility.morning.minutes":
     case "training.mobility.morning.weekdays":
       return mobility?.morning != null;
-    // Route v2 only (OR-10): where runs go next to strength, and the notice.
+    // Route v2 only: how strength and running share the days. Since
+    // 09.12.2026 the days are the total (`dayBudgetOf`): answered when the
+    // split fits it and, with changing weekdays, both numbers are named.
+    // Stored answers with the old meaning count as answered.
     case "training.run_placement":
-      return training.run_placement !== undefined;
+      return daySplitAnswered(training);
     // A changed text asks for a new confirmation (R-F109-04, I-24): only
     // the current text version counts.
     // Stresstest 3: answered once strength or running is chosen.
@@ -322,7 +493,7 @@ const REQUIRED_QUESTION: Record<RequiredProfileField, string> = {
   "training.experience":
     "Wie viel Trainingserfahrung hast du – Anfänger, Fortgeschritten oder Erfahren?",
   "training.days_per_week":
-    "An wie vielen Tagen pro Woche möchtest du trainieren?",
+    "Wie viele Tage pro Woche möchtest du insgesamt trainieren, Kraft und Ausdauer zusammen?",
   "training.session_minutes": "Wie lange darf ein Training dauern?",
   "training.environment":
     "Wo trainierst du – im Studio, zuhause, draußen oder gemischt?",
@@ -341,7 +512,7 @@ const REQUIRED_QUESTION: Record<RequiredProfileField, string> = {
   "training.mobility.morning.minutes": MORNING_QUESTION,
   "training.mobility.morning.weekdays": MORNING_QUESTION,
   "training.run_placement":
-    "Wie soll das Laufen zum Krafttraining passen – an eigenen Tagen, direkt nach dem Krafttraining oder soll Arnold es entscheiden?",
+    "Wie viele deiner Trainingstage sind Krafttage und wie viele Lauftage? Ein Lauf an einem Krafttag kommt nach dem Krafttraining.",
   "person.health_notice":
     "Bitte bestätige den Gesundheitshinweis und dass du mindestens 18 Jahre alt bist.",
   "training.modules":
@@ -369,7 +540,10 @@ export function openQuestions(
   // the morning routine's days and minutes).
   const questions: OpenQuestion[] = [];
   for (const field of missingRequiredFields(profile, route)) {
-    const ask = REQUIRED_QUESTION[field];
+    const ask =
+      (field === "training.run_placement"
+        ? dayBudgetProblem(profile.training)
+        : null) ?? REQUIRED_QUESTION[field];
     const same = questions.find((question) => question.ask === ask);
     if (same) same.fields.push(field);
     else
@@ -452,7 +626,9 @@ export function validateProfile(
         message:
           field === "path"
             ? "Wähle zuerst, ob Arnold deinen Plan erstellt oder du deinen eigenen Plan übernimmst."
-            : `${REQUIRED_FIELD_LABEL[field]} fehlt noch.`,
+            : ((field === "training.run_placement"
+                ? dayBudgetProblem(profile.training)
+                : null) ?? `${REQUIRED_FIELD_LABEL[field]} fehlt noch.`),
         field,
         step: FIELD_STEP[field],
       }),
@@ -1243,21 +1419,30 @@ const ordered = <T extends string>(values: readonly T[], order: readonly T[]) =>
 const unique = <T>(values: readonly T[]) => [...new Set(values)];
 
 /**
- * How runs and strength share the week (`run_placement`, OBP-001), as one
- * rule for the brief. Unanswered: planned like `extra`, and the model asks.
+ * How runs and strength share the week (OBP-001, Kevin 09.12.2026), as one
+ * rule for the brief: the days in total (`weekOf`), or a stored placement of
+ * the old meaning (`readsLegacyDays`).
  */
 function runPlacementRule(training: OnboardingProfile["training"]): string {
   const week = weekOf(training);
   const days = training.days_per_week ?? 0;
   switch (week.placement) {
-    case "split":
-      return `Die ${days} Trainingstage sind die Gesamtzahl: ${week.strength_sessions} Krafttage und ${week.run_sessions} Lauftage, keine zusätzlichen Tage. Jeden Lauf mit preferred_weekday auf einen Tag ohne Krafteinheit legen, möglichst nicht direkt vor einem Beintag.`;
+    case "split": {
+      // Kevin 09.12.2026: a run on a strength day comes after strength.
+      const shared = Math.max(
+        0,
+        week.strength_sessions + week.run_sessions - week.training_days,
+      );
+      return `Die ${days} Trainingstage sind die Gesamtzahl: ${week.strength_sessions} Krafteinheiten und ${week.run_sessions} Läufe, keine zusätzlichen Tage.${shared ? ` ${shared} ${shared === 1 ? "Lauf kommt" : "Läufe kommen"} nach dem Krafttraining am selben Tag (preferred_weekday wie die Krafteinheit), nur locker.` : ""} Die übrigen Läufe mit preferred_weekday auf Tage ohne Krafteinheit legen, möglichst nicht direkt vor einem Beintag.`;
+    }
     case "combine":
       return `Laufen kommt an Krafttagen nach dem Krafttraining: ${week.strength_sessions} Krafttage, die Läufe am selben Tag (preferred_weekday wie die Krafteinheit), keine zusätzlichen Tage. Nur lockere Läufe (run_type base, recovery oder run_walk), keine Intervalle oder Tempoläufe.`;
     case "extra":
       return `Laufen kommt an zusätzlichen Tagen: ${week.strength_sessions} Krafttage plus ${week.run_sessions} Lauftage, zusammen ${week.training_days} Tage. Die Läufe mit preferred_weekday auf Tage ohne Krafteinheit legen.`;
     default:
-      return `Offene Frage (run_placement fehlt): Vor dem Vorschlag kurz fragen, wie Laufen und Kraft zusammengehen: "Sind die ${days} Tage alle Trainingstage zusammen (split), läufst du nach dem Krafttraining am selben Tag (combine), oder kommen die Läufe an zusätzlichen Tagen dazu (extra)?" Die Antwort mit update_onboarding_profile als training.run_placement speichern und den Brief neu holen. Ohne Antwort gilt extra: ${week.strength_sessions} Krafttage plus ${week.run_sessions} Lauftage.`;
+      // Unreachable since 09.12.2026: without a stored placement the days
+      // are the total (`weekOf`).
+      return `Die ${days} Trainingstage sind die Gesamtzahl: ${week.strength_sessions} Krafteinheiten und ${week.run_sessions} Läufe, keine zusätzlichen Tage.`;
   }
 }
 
@@ -1420,14 +1605,46 @@ export function mergeProfile(
     training.environment = environmentOfPlaces(patch.training.places);
   } else if (patch.training?.environment !== undefined) delete training.places;
 
-  const days = patch.training?.training_days;
+  // Days answered again without the old placement: the stored placement of
+  // the old meaning (`readsLegacyDays`) no longer applies.
+  const t = patch.training;
+  if (
+    t &&
+    t.run_placement === undefined &&
+    (t.days_per_week !== undefined ||
+      t.training_days !== undefined ||
+      t.strength_days_per_week !== undefined ||
+      t.days_change_weekly !== undefined ||
+      t.run?.weekdays !== undefined ||
+      t.run?.runs_per_week !== undefined)
+  )
+    delete training.run_placement;
+  // Kevin 09.12.2026: with strength and running the days are the total and
+  // the fixed weekdays are the strength days within it, so neither decides
+  // the other. Strength alone: the total is an answer of its own too; fixed
+  // weekdays only fill it in while it is open (`dayBudgetOf` names a gap).
+  // Answers of the old meaning (a placement sent or kept) keep the rule: the
+  // fixed weekdays are all the days.
+  const merged = training as OnboardingProfile["training"];
+  const daysAreTotal =
+    wantsStrength(merged) && wantsRunning(merged) && !readsLegacyDays(merged);
+  const days = t?.training_days;
   if (days?.length) {
     training.training_days = ordered(days, WEEKDAYS);
-    training.days_per_week = (training.training_days as unknown[]).length;
+    if (
+      !daysAreTotal &&
+      (readsLegacyDays(merged) || training.days_per_week == null)
+    )
+      training.days_per_week = (training.training_days as unknown[]).length;
   } else if (
-    patch.training?.days_per_week !== undefined &&
+    !daysAreTotal &&
+    // The card's total is a question of its own: changing it keeps the
+    // weekdays, and the card names a gap. Only the chat's "flexibel, vier
+    // Tage" (old meaning, or no card answer) replaces them.
+    (readsLegacyDays(merged) || t?.days_change_weekly === true) &&
+    t?.days_per_week !== undefined &&
     Array.isArray(training.training_days) &&
-    training.training_days.length !== patch.training.days_per_week
+    training.training_days.length !== t.days_per_week
   )
     // "Flexibel, vier Tage" replaces three fixed weekdays.
     delete training.training_days;

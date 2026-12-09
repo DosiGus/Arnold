@@ -199,7 +199,7 @@ export interface PlannerProfile {
     "current" | "lt3m" | "3to12m" | "gt12m" | "never" | null;
   /** Abgeleitet: keine Läufe und kein Krafttraining in den letzten 3 Monaten (F109-03); null = unbekannt. */
   inactive_3m: boolean | null;
-  /** Trainingstage gesamt (D-020). Bei extra: Krafttage (F104-01). */
+  /** Trainingstage gesamt (D-020). Bei extra: Krafttage (F104-01), Gesamttage dann in `days_total`. */
   days_per_week: number;
   /** Feste Wochentage; null = frei. */
   training_days: IsoWeekday[] | null;
@@ -209,6 +209,14 @@ export interface PlannerProfile {
   session_minutes: number;
   /** Pflicht bei Kraft plus Laufen (D-021); null → onboarding: needs_input, rebuild: Annahme split. */
   run_placement: RunPlacement | null;
+  /**
+   * Trainingstage gesamt der Einrichtung (Kevin 09.12.2026, `dayBudgetOf`), nur bei Kraft plus
+   * Laufen mit genannter Aufteilung: dann ist `days_per_week` die Zahl der Krafttage, `run_placement`
+   * `extra` und `runs_with_strength` die Läufe nach Kraft. Fehlt = alte Lesart (days_per_week wie oben).
+   */
+  days_total?: number;
+  /** Läufe nach dem Krafttraining am selben Tag (kein eigener Tag), nur mit `days_total`. */
+  runs_with_strength?: number;
   /** R-F2-12: Wunsch zum Vorrang (geänderte Eingabe, keine Ausnahme). */
   priority_override: Priority | null;
   environment: "gym" | "home" | "outdoor" | "mixed";
@@ -241,6 +249,13 @@ export interface PlannerProfile {
   job: "sitting" | "moving" | "physical" | "mixed" | null;
   /** null = keine Altersregel. Unter 18 → age_below_minimum. Ab 65 → Schutzregeln. */
   age_years: number | null;
+  /**
+   * Startlast (M5, 09.12.2026), optional: je Übung mit Gewichtstabelle, deren Startgewicht für diesen Nutzer
+   * unter dem Leergewicht des Geräts liegt (die leere Stange wiegt 20 kg), die höchste Wiederholungszahl
+   * (0–29), bei der das Gerät noch erreicht wird. Der Planer zieht eine Übung nach hinten, deren Platz
+   * mehr Wiederholungen hat. Fehlt das Feld oder die Übung darin, wird nicht geprüft.
+   */
+  start_load_reach?: Record<string, number>;
   /** Gesundheitshinweis bestätigt (nur Textversion, D-170); null → missing_required_input. */
   health_notice: { text_version: string; adult_confirmed: true } | null;
   /** R-F64-07, Standard true. */
@@ -272,6 +287,12 @@ export interface PlannerProfile {
     run_gap: "none" | "lt3m" | "3to12m" | "gt12m" | null;
     /** Laufziele der Karte (fit, schneller, länger); fehlt = keine Angabe. */
     aims?: Array<"fitness" | "faster" | "longer">;
+    /**
+     * Tester round 2 (09.12.2026): more than 10 runs in the last three
+     * months (`background.recent` gt10) = true, fewer or none = false;
+     * absent or null = unknown.
+     */
+    runs_regularly?: boolean | null;
   } | null;
   /** Mobility-Teil; null ohne Mobility. */
   mobility: {

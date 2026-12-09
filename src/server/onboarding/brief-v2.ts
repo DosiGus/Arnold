@@ -316,11 +316,11 @@ function briefWeek(
 }
 
 const PICKS_TASK =
-  "Für jeden Platz in week_plan.sessions eine Übung aus seinen candidates wählen (die erste hat Arnold eingerechnet) und mit submit_onboarding_plan_proposal (origin ai_proposal, sessions leer, picks mit slot_id und exercise_id je Platz) als Entwurf übergeben.";
+  "Diesen Plan nicht selbst bauen und nichts übergeben: Für einen Arnold-Plan ist build_onboarding_plan der einzige Weg. Arnold wählt die Übungen für die Plätze aus week_plan.sessions selbst und legt Läufe, Cardio, Mobility und Morgenroutine an; kein submit_onboarding_plan_proposal, kein add_mobility_session, keine zweite Planerstellung.";
 const NO_STRENGTH_TASK =
-  "Der Nutzer will kein Krafttraining. submit_onboarding_plan_proposal (origin ai_proposal) mit leeren sessions und ohne picks aufrufen; Läufe und Cardio legt Arnold aus der Woche (week_plan) an. Erst dann den Plan zeigen.";
+  "Der Nutzer will kein Krafttraining. Diesen Plan nicht selbst bauen und nichts übergeben: build_onboarding_plan ist der einzige Weg; Läufe, Cardio, Mobility und Morgenroutine legt Arnold aus der Woche (week_plan) selbst an. Kein submit_onboarding_plan_proposal, kein add_mobility_session.";
 const CONFLICT_TASK =
-  "Die Angaben widersprechen sich, so lässt sich keine Woche planen (week_plan.conflicts). Den Nutzer fragen, welche der Möglichkeiten (options_de) gelten soll, die Antwort mit update_onboarding_profile speichern und den Brief neu holen. Noch keinen Vorschlag übergeben.";
+  "Die Angaben widersprechen sich, so lässt sich keine Woche planen (week_plan.conflicts). Den Nutzer fragen, welche der Möglichkeiten (options_de) gelten soll, die Antwort mit update_onboarding_profile speichern und den Brief neu holen. Noch keinen Plan bauen.";
 
 /** The goal lifts the user gave a current figure for. */
 export const namedLifts = (profile: OnboardingProfile) =>
@@ -361,6 +361,7 @@ function constraintsOf(
     );
   if (strength)
     lines.push(
+      "Die folgenden Hinweise zu Plätzen, candidates und picks erklären nur, wie Arnold die Woche plant. Für einen Arnold-Plan wählt und speichert Arnold alles selbst (build_onboarding_plan); davon wird nichts übergeben.",
       "Einheiten und Wochentage in week_plan.sessions sind fest. Sätze und Wiederholungen je Platz sind Arnolds Vorschlag: Innerhalb von sets_range und nahe an reps darfst du sie im pick anpassen (target_sets, rep_min, rep_max), wenn das zum Ziel und Stand des Nutzers besser passt. Plätze mit sets null sind freiwillige Zusatzübungen: mit target_sets aus sets_range hinzunehmen, wenn die Zeit reicht.",
       "Übungen, für die der Nutzer ein Gewicht oder Wiederholungen genannt hat, stehen vorn in ihrem Platz: Nimm sie. Fehlt eine, setzt Arnold sie selbst ein. Will der Nutzer dort eine andere Übung, speichere sie vorher als preferred_exercise_ids; will er die genannte nicht, als avoided_exercise_ids.",
       "week_plan.more_exercises nennt alle weiteren passenden Übungen je Bewegungsmuster (exercise_id, Name). Will der Nutzer eine bestimmte Übung oder Abwechslung, darfst du für einen Platz eine Übung daraus mit demselben pattern nehmen.",
@@ -436,20 +437,11 @@ function constraintsOf(
     "Keine Ernährung, keine medizinischen Hinweise. Laufen und Cardio kommen nie als Übung in einen Platz.",
   );
   const mobility = profile.training.mobility;
-  if (mobility?.wants === true) {
+  if (mobility?.wants === true)
     lines.push(
-      "Der Nutzer möchte Mobility (Feld mobility und mobility_catalog im Brief) und hat seine Angaben in der Einrichtung gemacht. Nicht noch einmal abfragen.",
-      "Mobility kommt erst nach dem Vorschlag in denselben Entwurf: update_plan_draft mit add_mobility_session. Nur Übungen aus mobility_catalog verwenden.",
-      "Die Morgenroutine bleibt sanft: lockernde und dehnende Übungen ohne intense. Mobility-Einheiten sind gezielte, fordernde Arbeit und keine zweite Morgenroutine: überwiegend Übungen mit intense (aktive Endbereichsarbeit, Anspannen in der Dehnung, tiefe Positionen), je Bereich zwei bis drei Übungen, lieber weniger Übungen länger als viele kurze. Keine Übung der Morgenroutine wiederholen.",
+      "Der Nutzer möchte Mobility und hat seine Angaben in der Einrichtung gemacht. Nicht noch einmal abfragen.",
+      "Morgenroutine und Mobility-Einheiten legt Arnold beim Planbau (build_onboarding_plan) selbst an, mit Übungen, Tagen und Sekunden. Nicht mit add_mobility_session nachlegen; Änderungswünsche danach mit update_plan_draft (update_mobility_session).",
     );
-    if (mobility.stiff_areas.length)
-      lines.push(
-        `Mobility-Übungen nach den steifen Bereichen wählen (${mobility.stiff_areas.join(", ")}). Steif ist keine Diagnose; keine medizinischen Aussagen.`,
-      );
-    lines.push(
-      "Sekunden, Haltezeiten und Wiederholungen der Mobility nie selbst festlegen: Das rechnet Arnold. Keine Diagnosen, keine Heilversprechen.",
-    );
-  }
   return lines;
 }
 

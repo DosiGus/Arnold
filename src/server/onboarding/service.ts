@@ -54,6 +54,7 @@ import {
   OnboardingStateSchema,
   OnboardingToolInputs,
   canBuildOnboardingPlanDirectly,
+  modulesOf,
   splitsForDays,
   stepForStatus,
   WEEKDAYS,
@@ -66,6 +67,7 @@ import {
   type ProposalWarmup,
   type OnboardingErrorCode,
   type OnboardingHandoff,
+  type BodyArea,
   type OnboardingProfile,
   type OnboardingRun,
   type OnboardingResponse,
@@ -93,6 +95,8 @@ import {
   type OnboardingPrincipal,
 } from "./access.js";
 import {
+  dayBudgetProblem,
+  weekOf,
   mergeProfile,
   missingRequiredFields,
   buildBrief,
@@ -146,7 +150,10 @@ import { createPlannerProfileSource } from "./planner-source.js";
 import { warmupSets } from "../../analytics/warmup.js";
 import { weightStep } from "../../analytics/progression.js";
 import { similarExercises } from "../../shared/exercise-alternatives.js";
-import { highLoadIds } from "../../analytics/planner/exercise-traits.js";
+import {
+  highLoadIds,
+  mediumLoadAreas,
+} from "../../analytics/planner/exercise-traits.js";
 import {
   equipmentOk,
   placeOfWeekday,
@@ -173,6 +180,7 @@ import {
 import {
   PLAN_INSIGHTS_VERSION,
   planSummaryOf,
+  strengthMinutesWanted,
   buildPlanInsights,
 } from "../../analytics/plan-insights.js";
 import {
@@ -187,6 +195,7 @@ import {
 } from "../../analytics/planner/template-volume.js";
 import { planWhyOf } from "../../analytics/planner/why.js";
 import { planLimitsOf } from "../../analytics/planner/plan-limits.js";
+import { countsAsHard } from "../../analytics/planner/run-classes.js";
 import { focusGainOf } from "../../analytics/planner/focus-gain.js";
 import { cappedPullUpReps, pullUpTooHard } from "../../analytics/start-load.js";
 import type { IsoWeekday, VolumeGroup } from "../../analytics/planner/types.js";
@@ -225,6 +234,9 @@ export class OnboardingError extends Error {
     this.name = "OnboardingError";
   }
 }
+
+/** Detail of a refusal whose message is the day budget's (`dayBudgetOf`). */
+export const DAY_BUDGET_DETAIL = "day_budget";
 
 const fail = (
   code: OnboardingErrorCode,
@@ -323,7 +335,7 @@ const briefHashKey = (hash: string) => `arnold:brief:${hash.slice(0, 32)}`;
 
 /** The answer to a proposal built on answers that changed after the brief. */
 const STALE_BRIEF =
-  "Die Angaben haben sich seit dem Brief geändert (week_plan.inputs_hash passt nicht mehr). Den Brief neu holen (get_onboarding_brief) und die Plätze daraus wählen. Es wurde nichts gespeichert.";
+  "Die Angaben haben sich seit dem Brief geändert (week_plan.inputs_hash passt nicht mehr). Für einen Arnold-Plan build_onboarding_plan verwenden; ein Brief ist dafür nicht nötig. Es wurde nichts gespeichert.";
 
 /** A planner that throws or answers nothing ends the call (Handbuch 4.6). */
 const plannerFailed = () =>
@@ -1079,7 +1091,12 @@ export class OnboardingService {
         ? await this.insightsFor(plan, session.profile, catalog)
         : null,
       proposal: plan
-        ? proposalDetails(plan, session.profile, await catalog())
+        ? proposalDetails(
+            plan,
+            session.profile,
+            await catalog(),
+            await this.protectedNow(session.profile),
+          )
         : null,
       mode: this.mode,
       setup_finish_available: this.options.setupFinishAvailable ?? false,
@@ -1319,10 +1336,20 @@ export class OnboardingService {
         ? [{ session_id, minutes, budget }]
         : [];
     });
-    const summary = planSummaryOf(
-      week,
+    const summed = planSummaryOf(
+      week.map((entry, i) => ({
+        ...entry,
+        strength_minutes: days[i]!.strength_minutes,
+        run_minutes: days[i]!.run_minutes,
+      })),
       input.plan.cardio.map((c) => c.weekday),
     );
+    const wanted = strengthMinutesWanted(
+      summed.strength_minutes_per_session,
+      budget,
+    );
+    const summary =
+      wanted === null ? summed : { ...summed, strength_minutes_wanted: wanted };
     const strengthOnly = runs.length === 0 && input.plan.cardio.length === 0;
     // Kevin 05.12.2026: the plan in two sentences, from Arnold's figures.
     const why = planWhyOf(
@@ -1373,6 +1400,8 @@ export class OnboardingService {
           ),
         ),
         exercise_ids: new Set(items.map((i) => i.exercise_id)),
+        ...longRunFact(weeklyRuns),
+        hard_runs: weeklyRuns.filter((r) => countsAsHard(r)).length,
       },
       (id) =>
         dataset.exercises.find((e) => e.exercise_id === id)?.name_de ?? null,
@@ -2126,6 +2155,11 @@ export class OnboardingService {
             "PLAN_WRITE_UNAVAILABLE",
             "In dieser Umgebung kann kein Planentwurf gespeichert werden.",
           );
+        // Kevin 09.12.2026: never more training days than the days in
+        // total; the same words as the card (dayBudgetOf). Fails closed.
+        const dayProblem = dayBudgetProblem(profile.training);
+        if (dayProblem !== null)
+          throw fail("VALIDATION_ERROR", dayProblem, [DAY_BUDGET_DETAIL]);
         if (!isProfileComplete(profile, this.planner))
           throw fail(
             "PROFILE_INCOMPLETE",
@@ -2427,8 +2461,9 @@ export class OnboardingService {
    * draft and no step of the setup is left behind. Exceptions the user asked
    * for come along with his wording; they lift their finding for the
    * proposal and the confirmation and take effect with the activation in
-   * `finish_arnold_setup`. Mobility is not written here: the model adds it
-   * after the proposal with `add_mobility_session`, as before (OR-84).
+   * `finish_arnold_setup`. Morning routine and mobility sessions of the
+   * scaffold come with the plan, with the exercises Arnold chose (direct
+   * build, Kevin 09.12.2026); the model no longer adds them.
    * The quality check and the proposal hints of route v1 do not run here.
    */
   private async proposeFromPicks(
@@ -2444,7 +2479,7 @@ export class OnboardingService {
     if (input.sessions.length || input.custom_exercises?.length)
       throw fail(
         "PLAN_PROPOSAL_INVALID",
-        "Im Weg arnold_plan legt Arnold die Einheiten selbst an: sessions leer lassen, keine custom_exercises, und je Platz aus week_plan.sessions eine Übung als picks (slot_id, exercise_id) senden. Es wurde nichts gespeichert.",
+        "Ein Arnold-Plan (Weg arnold_plan) wird mit build_onboarding_plan gebaut, einmalig und mit Läufen, Mobility und Morgenroutine; dieses Werkzeug ist nur für den eigenen Plan des Nutzers. Keine sessions und keine custom_exercises senden und nichts nachlegen. Es wurde nichts gespeichert.",
       );
     const { dataset, planner } = await this.plannerInputs(profile, context);
     if (!planner.ok)
@@ -3449,6 +3484,22 @@ function planQuality(
   });
 }
 
+/**
+ * Start minutes of the long run for the card's limits (tester round 2):
+ * null without a long run, absent when its minutes are not stored.
+ */
+function longRunFact(
+  runs: readonly {
+    run_type: string;
+    template: { minutes?: readonly [number, number] | null };
+  }[],
+): { long_run_min?: number | null } {
+  const long = runs.find((r) => r.run_type === "long");
+  if (long === undefined) return { long_run_min: null };
+  const minutes = long.template.minutes;
+  return minutes ? { long_run_min: minutes[0] } : {};
+}
+
 /** Focus groups with more sets than without; null when that is unknown. */
 function focusGain(
   scaffold: PlannedScaffold,
@@ -3521,7 +3572,11 @@ function planInsights(
     trainingDays: (training.training_days ?? []).map(
       (day) => WEEKDAYS.indexOf(day) + 1,
     ),
-    runPlacement: training.run_placement ?? null,
+    // Answers kept from a deselected running part do not count (K1).
+    runPlacement:
+      profile && modulesOf(profile.training).running
+        ? weekOf(profile.training).placement
+        : null,
   });
   const notes = new Map(
     (plan.explanation?.volume_notes ?? []).map((n) => [n.muscle_group, n.note]),
@@ -3619,11 +3674,21 @@ function lightestOf(
   return kg === null ? {} : { lightest_kg: kg };
 }
 
+/**
+ * Spared areas the exercise loads a little (K2, Kevin 09.12.2026): such
+ * exercises stay in the plan, and the card says so next to them.
+ */
+function spareNote(exerciseId: string, spared: readonly BodyArea[]) {
+  const areas = mediumLoadAreas(exerciseId, spared);
+  return areas.length ? { spared_areas: areas } : {};
+}
+
 /** What the editable proposal card shows besides the plan itself. */
 function proposalDetails(
   plan: TrainingPlanVersion,
   profile: OnboardingProfile,
   catalog: readonly ArnoldExercise[],
+  spared: readonly BodyArea[] = [],
 ): PlanProposalDetails {
   const byId = new Map(catalog.map((e) => [e.exercise_id, e]));
   const sessions = plan.sessions
@@ -3635,7 +3700,9 @@ function proposalDetails(
   const runs = (plan.run_sessions ?? []).filter((r) => r.status === "active");
   return {
     cardio_recommended: wantsFatLoss(profile.training),
-    run_placement: profile.training.run_placement ?? null,
+    run_placement: modulesOf(profile.training).running
+      ? weekOf(profile.training).placement
+      : null,
     fixed_weekdays:
       sessions.some(({ session }) => session.preferred_weekday != null) ||
       runs.some((r) => r.preferred_weekday !== null),
@@ -3645,6 +3712,7 @@ function proposalDetails(
       exercises: items.map((item) => ({
         plan_item_id: item.plan_item_id,
         ...lightestOf(profile, byId.get(item.exercise_id), item),
+        ...spareNote(item.exercise_id, spared),
         equipment_label:
           starterExercise(item.exercise_id)?.equipment_label ?? null,
         can_have_load:
