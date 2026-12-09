@@ -26,6 +26,7 @@ import {
   type PlanExtras,
   type WeekKind,
 } from "../model/plan-v2.js";
+import { useFieldError } from "./proposal-exercises.js";
 import type { usePlanEdit } from "./use-plan-edit.js";
 
 const WEEK = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
@@ -157,7 +158,7 @@ function CardioCard({
   unit: CardioUnit;
   editor?: ReturnType<typeof usePlanEdit>;
 }) {
-  const [failed, setFailed] = useState(false);
+  const field = useFieldError(editor);
   return (
     <li className="flex flex-col gap-2 rounded-xl bg-info-soft-alpha p-3">
       <div className="flex items-baseline justify-between gap-2">
@@ -181,26 +182,25 @@ function CardioCard({
             onChange={(o) => {
               if (o.value === unit.modality) return;
               editor.clearError();
-              setFailed(false);
-              void editor
-                .edit([
+              field.track(
+                editor.edit([
                   {
                     type: "update_cardio_session",
                     session_id: unit.sessionId,
                     modality: o.value as CardioUnit["modality"],
                   },
-                ])
-                .then((ok) => setFailed(!ok));
+                ]),
+              );
             }}
           />
         </div>
       ) : null}
-      {failed && editor?.error && (
+      {field.text !== null && (
         <Alert
           color="danger"
           variant="soft"
           title="Nicht gespeichert"
-          description={editor.error}
+          description={field.text}
         />
       )}
     </li>
@@ -292,8 +292,9 @@ export function DayPicker({
   editor: ReturnType<typeof usePlanEdit>;
 }) {
   const { edit, pending, clearError } = editor;
-  // A refused move says why right at the field, never silently jumps back.
-  const [failed, setFailed] = useState(false);
+  // A refused move says why right at the field, never silently jumps back;
+  // the card's general error box then leaves it out.
+  const field = useFieldError(editor);
   // The day as chosen, until the server's answer is back (never a jump back).
   const [picked, setPicked] = useState<string | null>(null);
   const draft = state.plan;
@@ -330,26 +331,24 @@ export function DayPicker({
               : moveUnitEdits(units, u.id, Number(o.value));
             if (!edits.length) return;
             clearError();
-            setFailed(false);
             setPicked(o.value);
-            void edit(edits).then((ok) => {
-              setFailed(!ok);
-              setPicked(null);
-            });
+            const done = edit(edits);
+            field.track(done);
+            void done.then(() => setPicked(null));
           }}
         />
       </div>
-      {failed && !pending && editor.error && (
+      {field.text !== null && (
         <div className="basis-full">
           <Alert
             color="danger"
             variant="soft"
             title="Der Tag wurde nicht geändert"
-            description={editor.error}
+            description={field.text}
           />
         </div>
       )}
-      {blocked && !pending && !failed && (
+      {blocked && !pending && field.text === null && (
         <div className="basis-full">
           <Alert
             color="warning"
