@@ -33,6 +33,7 @@ import {
   OwnPlan,
   PlanStep,
   ProfileStep,
+  useEditorUi,
   WearableStep,
   Welcome,
 } from "./steps.js";
@@ -103,6 +104,9 @@ function Flow({
   // Back on the start page: only the card goes there, the answers stay.
   const [onStart, setOnStart] = useState(false);
   const [pairedWatch, setPairedWatch] = useState<string | null>(null);
+  // The editor's place outlives the wait for the plan: after a refusal the
+  // answers stand as they were left.
+  const editorUi = useEditorUi();
   const openExternal = useOpenExternal();
   const { view } = s;
 
@@ -168,10 +172,11 @@ function Flow({
   // ends by itself, with the plan or with the reason.
   const locked =
     key === "building" && (s.buildingDirect || s.buildHint === null);
+  // The refusal of the plan build stands at the button that asked for it.
   const alert =
     key === "profile" &&
-    s.error === NEEDS_REST_DAY_DE &&
-    restDayMissing(view.profile)
+    (s.buildError !== null ||
+      (s.error === NEEDS_REST_DAY_DE && restDayMissing(view.profile)))
       ? null
       : s.error;
   const onBack =
@@ -243,6 +248,8 @@ function Flow({
                 view={view}
                 busy={s.busy}
                 update={s.update}
+                ui={editorUi}
+                buildError={s.buildError}
                 losesEdits={
                   view.phase === "plan" && editedSinceProposal(s.state)
                 }

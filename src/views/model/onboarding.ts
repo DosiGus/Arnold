@@ -951,9 +951,9 @@ export function areaQuestions(area: AreaId, p: CardProfile): CardQuestion[] {
           ? [
               {
                 id: "cardioMinutes",
-                title: "Wie viele Minuten Ausdauer machst du pro Woche?",
-                // Today's endurance, not the running plan: "bisher" says so.
-                short: "Ausdauer bisher",
+                title: "Wie viele Minuten Cardio machst du bisher pro Woche?",
+                // Today's cardio, not the running plan: "bisher" and "Cardio" say so.
+                short: "Cardio bisher",
                 answer: number(p.cardioMinutes, " Min./Woche"),
                 optional: true,
               },
@@ -1068,6 +1068,21 @@ export function areaQuestions(area: AreaId, p: CardProfile): CardQuestion[] {
  */
 export type EditorProgress = { done: number; total: number };
 
+export function areaProgress(
+  area: AreaId,
+  p: CardProfile,
+  skipped: ReadonlySet<string> = new Set(),
+): EditorProgress {
+  let done = 0;
+  let total = 0;
+  for (const q of areaQuestions(area, p)) {
+    total += 1;
+    if (q.answer !== null || skipped.has(`${area}:${q.id}`)) done += 1;
+  }
+  return { done, total };
+}
+
+/** The same count over all chosen areas: the badge above the editor. */
 export function editorProgress(
   p: CardProfile,
   skipped: ReadonlySet<string> = new Set(),
@@ -1076,18 +1091,18 @@ export function editorProgress(
   let total = 0;
   for (const area of AREA_IDS) {
     if (!p[area]) continue;
-    for (const q of areaQuestions(area, p)) {
-      total += 1;
-      if (q.answer !== null || skipped.has(`${area}:${q.id}`)) done += 1;
-    }
+    const a = areaProgress(area, p, skipped);
+    done += a.done;
+    total += a.total;
   }
   return { done, total };
 }
 
 /**
- * "Frage x von n" for the open question: the others done so far plus this
- * one. Taps on a multiple choice or a look back at an answered line do not
- * move it; only a new or a gone question changes `total`.
+ * "Frage x von n" for the open question of one area (`areaProgress`): the
+ * others done so far in it plus this one. Taps on a multiple choice or a look
+ * back at an answered line do not move it; only a new or a gone question
+ * changes `total`.
  */
 export const questionNumberOf = (
   progress: EditorProgress,
@@ -1183,13 +1198,29 @@ function requiredRows(
 export const stepBackOf = (index: number, waiting: boolean) =>
   waiting ? 1 : index - 1;
 
+/** Runs the planner never cuts below, so a sum with them is sure to fail. */
+const RUNS_ALWAYS_KEPT = 2;
+
 /** Check the requested days before asking the planner for a proposal. */
 export function restDayMissing(p: CardProfile): boolean {
   if (!p.v2) return false;
   const strengthDays =
     p.strength && !p.daysChange ? (p.trainingDays ?? []) : [];
   const runDays = p.run ? (p.runDays ?? []) : [];
+  // Runs on days of their own next to strength, of which at least one side is
+  // only a count: they add up. The planner keeps at least two runs a week
+  // whatever the running level, so only what holds with two is sure.
+  const strengthCount = strengthDays.length || p.days || 0;
+  const runCount = runDays.length || p.runsPerWeek || 0;
+  const ownDaysTooMany =
+    p.strength &&
+    p.run &&
+    p.runPlacement === "extra" &&
+    (!strengthDays.length || !runDays.length) &&
+    strengthCount + Math.min(runCount, RUNS_ALWAYS_KEPT) >
+      MAX_TRAINING_WEEKDAYS;
   return (
+    ownDaysTooMany ||
     (p.strength &&
       (strengthDays.length || p.days || 0) > MAX_TRAINING_WEEKDAYS) ||
     runDays.length > MAX_TRAINING_WEEKDAYS ||
@@ -1619,6 +1650,34 @@ export function goalsWithoutExerciseOf(
         ),
     )
     .map(([, label]) => label);
+}
+
+/**
+ * One sentence on why the proposal has no suggested goals (the box "Deine
+ * Ziele" stays and says it): lifts without their exercise in the plan, no
+ * figure of the user's current performance, or no goal that fits. Null when
+ * there are goals, or the plan has neither strength nor runs, where goals do
+ * not apply.
+ */
+export function noGoalsReasonOf(
+  state: OnboardingState,
+  plan: Plan | null,
+  today: string,
+): string | null {
+  if (!plan?.days.some((d) => d.kind === "strength" || d.kind === "run"))
+    return null;
+  if (cardGoalsOf(state, plan, today).length) return null;
+  const missing = goalsWithoutExerciseOf(state, plan, today);
+  if (missing.length)
+    return `Gerade gibt es keine Ziele, weil diese Übungen nicht im Plan stehen: ${missing.join(", ")}. Deine Angabe bleibt gespeichert. Tauschst du eine Übung ein, ist das Ziel da.`;
+  const t = state.session.profile.training;
+  const figures =
+    Object.keys(normalizeKnownLoads(t.known_loads)).length > 0 ||
+    !!t.known_pull_up ||
+    !!t.run?.reference;
+  return figures
+    ? "Gerade gibt es keine Ziele, die zu den Übungen in diesem Plan und deinen Angaben passen."
+    : "Gerade gibt es keine Ziele, weil du keine aktuelle Leistung angegeben hast. Trage sie unter „Angaben ändern“ nach, dann schlägt Arnold Ziele vor.";
 }
 
 /** The suggested goals for the proposed plan, in words. */

@@ -874,8 +874,8 @@ describe("one count for the setup editor (tester findings M1, N2, N3)", () => {
     });
     for (const gone of ["Lauftage", "Langer Lauf", "Dauer", "Wann"])
       expect(off).not.toContain(gone);
-    // The endurance of the fat-loss question says it is today's, not running.
-    expect(off).toContain("Ausdauer bisher");
+    // The cardio of the fat-loss question says it is today's, not running.
+    expect(off).toContain("Cardio bisher");
     expect(off).not.toContain("Ausdauer");
   });
 });

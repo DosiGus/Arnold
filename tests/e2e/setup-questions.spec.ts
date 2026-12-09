@@ -182,10 +182,10 @@ for (const [theme, account] of [
     await app
       .getByRole("checkbox", { name: "Krafttraining", exact: true })
       .check();
-    // One count for everything: running's five questions are done, the
-    // badge says so, and the first strength question is the sixth of 13.
+    // The badge counts every area (running's five questions are done), the
+    // question counts its own area: the first of strength's eight.
     await progress("5 von 13");
-    await progress("Frage 6 von 13");
+    await progress("Frage 1 von 8");
     await expect(app.getByText("unvollständig")).toHaveCount(0);
     await audit(page, app, `kraft-frage-1-${theme}`);
     await button("Muskeln aufbauen").click();
@@ -193,7 +193,10 @@ for (const [theme, account] of [
     await arrived("Trainiert in den letzten 3 Monaten");
     await radio("Unregelmäßig");
     await arrived("Erfahrung insgesamt");
-    await progress("Frage 8 von 14");
+    // The pause question appeared: the area has nine, this is the third; the
+    // badge above says 7 of 14.
+    await progress("Frage 3 von 9");
+    await progress("7 von 14");
     await radio("1 bis 3 Jahre");
     await arrived("Letzte längere Pause");
     await audit(page, app, `kraft-drei-zeilen-${theme}`);
@@ -479,7 +482,7 @@ for (const [theme, account] of [
     await audit(page, app, `v2-ort-je-tag-${theme}`);
     await button("Weiter").click();
 
-    await arrived("Wie viele Minuten Ausdauer machst du pro Woche?");
+    await arrived("Wie viele Minuten Cardio machst du bisher pro Woche?");
     await audit(page, app, `v2-ausdauer-${theme}`);
     await radio("60");
     await arrived("Wie sieht dein Alltag aus?");

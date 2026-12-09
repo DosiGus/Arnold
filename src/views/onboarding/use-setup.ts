@@ -143,6 +143,9 @@ export function useSetup(
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   const [error, setError] = useState<string | null>(openingError ?? null);
+  // Whether `error` is the refusal of the plan build: it is said at the
+  // button that asked for it, not in the box at the top of the card.
+  const [buildFailed, setBuildFailed] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const creating = useRef(false);
   const buildRequest = useRef<BuildCache>(null);
@@ -223,6 +226,7 @@ export function useSetup(
         return true;
       } catch (e) {
         reportCardFault(e);
+        setBuildFailed(false);
         setError(`${setupErrorText(e)} Das wurde nicht gespeichert.`);
         return false;
       } finally {
@@ -283,13 +287,20 @@ export function useSetup(
         if (!(await flush())) return false;
         accept(await call());
         setError(null);
+        setBuildFailed(false);
         return true;
       } catch (e) {
         reportCardFault(e);
+        setBuildFailed(name === "plan");
         setError(setupErrorText(e, name === "plan" ? "build" : undefined));
         // A card behind the stored state (changed in the chat) would repeat
-        // the same refused call for ever: show what is stored now.
-        if (e instanceof ArnoldCallError && BEHIND.includes(e.code))
+        // the same refused call for ever: show what is stored now. The same
+        // after a refused plan: the host may have kept the stored state back
+        // (no `_meta`), or the call may have stored a draft before it failed.
+        if (
+          name === "plan" ||
+          (e instanceof ArnoldCallError && BEHIND.includes(e.code))
+        )
           await readTool
             .call()
             .then(accept)
@@ -362,6 +373,8 @@ export function useSetup(
     view,
     state,
     error,
+    /** The refusal of the last plan build, while it still stands. */
+    buildError: buildFailed ? error : null,
     busy,
     building,
     buildingDirect,

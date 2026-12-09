@@ -7,6 +7,7 @@ import { createFixtureOnboarding } from "../../src/server/onboarding/fixture";
 import { HEALTH_NOTICE_TEXT_VERSION } from "../../src/shared/health-notice";
 import { mergeModelOutput } from "../../src/shared/model-output-contract";
 import { callTool } from "./helpers";
+import { NEEDS_REST_DAY_DE as NEEDS_REST_DAY } from "../../src/shared/weekdays";
 import { open } from "./host";
 
 /**
@@ -59,7 +60,12 @@ async function rpc(page: Page, name: string, args: Record<string, unknown>) {
 async function serve(
   page: Page,
   run: (base: string) => Promise<void>,
-  opts: { clock?: boolean; theme?: "light" | "dark" } = {},
+  opts: {
+    clock?: boolean;
+    theme?: "light" | "dark";
+    /** Replaces the strength answers the account starts with. */
+    training?: Record<string, unknown>;
+  } = {},
 ) {
   const server = createHttpApp({
     allowedHosts: ["127.0.0.1"],
@@ -88,7 +94,7 @@ async function serve(
             adult_confirmed: true,
           },
         },
-        training: {
+        training: opts.training ?? {
           modules: {
             strength: true,
             running: false,
@@ -577,6 +583,217 @@ test("H3: a refusal outside a field still stands in the card's error box, once",
     await expect(app.getByRole("button", { name: "Schließen" })).toHaveCount(1);
     // No day field claims it: it is not a day's refusal.
     await expect(app.getByText("Der Tag wurde nicht geändert")).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+});
+
+/** Strength four flexible days and three runs of their own: the card lets it pass, the planner says no. */
+const FOUR_PLUS_THREE = {
+  modules: {
+    strength: true,
+    running: true,
+    mobility: false,
+    morning_routine: false,
+  },
+  primary_goal: "muscle_gain",
+  days_per_week: 4,
+  days_change_weekly: true,
+  run_placement: "extra",
+  session_minutes: 60,
+  places: ["gym"],
+  strength_background: { recent: "regular", years: "gt3", pause: "none" },
+  run: {
+    runs_per_week: 3,
+    background: { recent: "gt10", years: "gt3" },
+    aims: ["fitness"],
+  },
+};
+
+test("R2-K 1/2: a refused plan says why at the button and the editor stays as it was left", async ({
+  page,
+}) => {
+  await serve(
+    page,
+    async (base) => {
+      // A build that takes its time, as on the real server: the wait screen
+      // is up for good before the refusal comes (a quick one let the editor's
+      // leaving animation hide the loss).
+      await intercept(page, "build_onboarding_plan", async (_n, route) => {
+        await new Promise((r) => setTimeout(r, 1500));
+        await route.continue();
+      });
+      const { app, errors } = await open(
+        page,
+        base,
+        "?tool=show_arnold_onboarding",
+      );
+      const create = app.getByRole("button", {
+        name: "Trainingsplan erstellen",
+      });
+      const row = (name: RegExp) => app.getByRole("button", { name });
+      const reason = app.getByText(NEEDS_REST_DAY);
+
+      // The strength questions, the voluntary ones passed over.
+      await app
+        .getByRole("button", { name: "Krafttraining aufklappen" })
+        .click();
+      const skip = app.getByRole("button", { name: "Überspringen" });
+      for (let n = 0; n < 12 && (await skip.count()) > 0; n++)
+        await skip.first().click();
+      await app
+        .getByRole("button", { name: "Krafttraining aufklappen" })
+        .click();
+      await expect(row(/^Fokus Übersprungen/)).toBeVisible();
+      await expect(row(/^Tage pro Woche 4/)).toBeVisible();
+      await expect(create).toBeEnabled();
+
+      // The planner refuses: seven days a week.
+      await create.click();
+      await expect(reason).toBeVisible();
+      await expect(reason).toHaveCount(1);
+      // Beside the button, not in a box at the top of the card.
+      const at = async (l: typeof reason) => (await l.boundingBox())!.y;
+      expect(await at(reason)).toBeGreaterThan(await at(create));
+
+      // The editor is as it was: the area is open, the passed-over questions
+      // stay passed over, so the lines below them are still there and react.
+      await expect(row(/^Fokus Übersprungen/)).toBeVisible();
+      await row(/^Tage pro Woche 4/).click();
+      await expect(
+        app.getByRole("heading", { level: 4, name: "Trainingstage pro Woche" }),
+      ).toBeVisible();
+      await app.getByRole("radio", { name: "3", exact: true }).click();
+      // The answer is stored and the refusal is gone.
+      await expect(reason).toHaveCount(0);
+      await expect
+        .poll(
+          async () =>
+            ((await state(page)).session.profile.training as any).days_per_week,
+        )
+        .toBe(3);
+
+      // Taps keep working, and the plan can be asked for again.
+      await app
+        .getByRole("button", { name: "Krafttraining aufklappen" })
+        .click();
+      await row(/^Hauptziel/).click();
+      await expect(
+        app.getByRole("heading", { level: 4, name: "Hauptziel" }),
+      ).toBeVisible();
+      await create.click();
+      await expect(
+        app.getByRole("heading", { name: "Dein Planvorschlag" }),
+      ).toBeVisible();
+      expect(errors).toEqual([]);
+    },
+    { training: FOUR_PLUS_THREE },
+  );
+});
+
+test("R2-K 2: five strength days and two runs of their own are stopped before the plan is asked for", async ({
+  page,
+}) => {
+  await serve(
+    page,
+    async (base) => {
+      let asked = 0;
+      await intercept(page, "build_onboarding_plan", async (_n, route) => {
+        asked += 1;
+        await route.continue();
+      });
+      const { app, errors } = await open(
+        page,
+        base,
+        "?tool=show_arnold_onboarding",
+      );
+      const create = app.getByRole("button", {
+        name: "Trainingsplan erstellen",
+      });
+      await expect(create).toBeDisabled();
+      await expect(app.getByText(NEEDS_REST_DAY)).toHaveCount(1);
+      expect(asked).toBe(0);
+      expect(errors).toEqual([]);
+    },
+    {
+      training: {
+        ...FOUR_PLUS_THREE,
+        days_per_week: 5,
+        run: { ...FOUR_PLUS_THREE.run, runs_per_week: 2 },
+      },
+    },
+  );
+});
+
+test("R2-K 10: without any goal the box 'Deine Ziele' stays and says why", async ({
+  page,
+}) => {
+  await serve(page, async (base) => {
+    const { app, errors } = await open(
+      page,
+      base,
+      "?tool=show_arnold_onboarding",
+    );
+    await app.getByRole("button", { name: "Trainingsplan erstellen" }).click();
+    await expect(
+      app.getByRole("heading", { name: "Dein Planvorschlag" }),
+    ).toBeVisible();
+    await expect(
+      app.getByRole("heading", { name: "Deine Ziele" }),
+    ).toBeVisible();
+    await expect(
+      app.getByText(
+        "Gerade gibt es keine Ziele, weil du keine aktuelle Leistung angegeben hast.",
+      ),
+    ).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+});
+
+test("R2-K 6: after a refusal the card shows what is stored, also when the host kept the state back", async ({
+  page,
+}) => {
+  await serve(page, async (base) => {
+    // The answers change elsewhere (the chat) while the card asks for a plan;
+    // the refusal comes without the card's `_meta`.
+    await intercept(page, "build_onboarding_plan", async (_n, route, id) => {
+      const saved = await rpc(page, "update_onboarding_profile", {
+        request_id: crypto.randomUUID(),
+        profile: { training: { session_minutes: 60 } },
+      });
+      expect(saved.ok).toBe(true);
+      await route.fulfill({
+        contentType: "application/json",
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id,
+          result: {
+            content: [{ type: "text", text: "blocked" }],
+            structuredContent: {
+              status: "blocked",
+              message: "Für deine Angaben fehlt noch etwas.",
+            },
+          },
+        }),
+      });
+    });
+    const { app, errors } = await open(
+      page,
+      base,
+      "?tool=show_arnold_onboarding",
+    );
+    await app.getByRole("button", { name: "Trainingsplan erstellen" }).click();
+    await expect(
+      app.getByText("Für deine Angaben fehlt noch etwas."),
+    ).toBeVisible();
+    await app.getByRole("button", { name: "Krafttraining aufklappen" }).click();
+    const skip = app.getByRole("button", { name: "Überspringen" });
+    for (let n = 0; n < 12 && (await skip.count()) > 0; n++)
+      await skip.first().click();
+    await app.getByRole("button", { name: "Krafttraining aufklappen" }).click();
+    // The stored 60 minutes, not the 30 the card held before.
+    await expect(
+      app.getByRole("button", { name: /^Pro Training 60 Min\./ }),
+    ).toBeVisible();
     expect(errors).toEqual([]);
   });
 });
