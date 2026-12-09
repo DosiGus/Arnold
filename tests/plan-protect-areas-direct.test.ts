@@ -126,6 +126,9 @@ describe.each(AREAS)("protected area %s", (area) => {
         ),
       );
       expect(proposal, "proposal details").toBeTruthy();
+      // No session is named after an exercise the spared area takes out.
+      for (const session of plan.sessions)
+        expect(session.session_name).not.toMatch(/Kniebeuge|Hüftbeuge/);
       for (const item of items.filter((i) => i.status === "active"))
         expect(marked.get(item.plan_item_id) ?? [], item.exercise_id).toEqual(
           mediumLoadAreas(item.exercise_id, [area]),

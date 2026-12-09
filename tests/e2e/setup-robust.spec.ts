@@ -427,10 +427,10 @@ test("H3: an accepted day move stays on the field, a rule it breaks is named the
       app.getByRole("heading", { name: "Dein Planvorschlag" }),
     ).toBeVisible();
     await app
-      .getByRole("button", { name: /Ganzkörper Kniebeuge/, expanded: false })
+      .getByRole("button", { name: /Ganzkörper Beine vorn/, expanded: false })
       .click();
     const group = app.getByRole("group", {
-      name: /^Tag für Ganzkörper Kniebeuge/,
+      name: /^Tag für Ganzkörper Beine vorn/,
     });
     await group.getByRole("button").click();
     await app.getByRole("option", { name: "Mittwoch" }).click();
@@ -494,10 +494,10 @@ test("H3: a refused day move says why at the field and does not jump back silent
       app.getByRole("heading", { name: "Dein Planvorschlag" }),
     ).toBeVisible();
     await app
-      .getByRole("button", { name: /Ganzkörper Kniebeuge/, expanded: false })
+      .getByRole("button", { name: /Ganzkörper Beine vorn/, expanded: false })
       .click();
     const group = app.getByRole("group", {
-      name: /^Tag für Ganzkörper Kniebeuge/,
+      name: /^Tag für Ganzkörper Beine vorn/,
     });
     await expect(group).toBeVisible();
     const before = await group.getByRole("button").innerText();

@@ -421,12 +421,13 @@ const FULL_BODY_TEMPLATES: ReadonlySet<SessionTemplateKey> = new Set([
 
 /**
  * German session names (OR-65 W2-09e a, R-F75-14): no letter or number at
- * the end; the three heavy full-body days are named after their main slot
- * (squat, hinge, horizontal push).
+ * the end; the three heavy full-body days are named after the body part of
+ * their main slot, not after an exercise: a spared knee or back can take the
+ * squat or the hinge out, and the name must not promise it (tester 09.12.).
  */
 const DE_NAMES: Record<SessionTemplateKey, string> = {
-  fb_a: "Ganzkörper Kniebeuge",
-  fb_b: "Ganzkörper Hüftbeuge",
+  fb_a: "Ganzkörper Beine vorn",
+  fb_b: "Ganzkörper Beine hinten",
   fb_c: "Ganzkörper Drücken",
   fb_light: "Ganzkörper leicht",
   upper: "Oberkörper",
