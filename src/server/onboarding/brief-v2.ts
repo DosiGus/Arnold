@@ -436,20 +436,11 @@ function constraintsOf(
     "Keine Ernährung, keine medizinischen Hinweise. Laufen und Cardio kommen nie als Übung in einen Platz.",
   );
   const mobility = profile.training.mobility;
-  if (mobility?.wants === true) {
+  if (mobility?.wants === true)
     lines.push(
-      "Der Nutzer möchte Mobility (Feld mobility und mobility_catalog im Brief) und hat seine Angaben in der Einrichtung gemacht. Nicht noch einmal abfragen.",
-      "Mobility kommt erst nach dem Vorschlag in denselben Entwurf: update_plan_draft mit add_mobility_session. Nur Übungen aus mobility_catalog verwenden.",
-      "Die Morgenroutine bleibt sanft: lockernde und dehnende Übungen ohne intense. Mobility-Einheiten sind gezielte, fordernde Arbeit und keine zweite Morgenroutine: überwiegend Übungen mit intense (aktive Endbereichsarbeit, Anspannen in der Dehnung, tiefe Positionen), je Bereich zwei bis drei Übungen, lieber weniger Übungen länger als viele kurze. Keine Übung der Morgenroutine wiederholen.",
+      "Der Nutzer möchte Mobility und hat seine Angaben in der Einrichtung gemacht. Nicht noch einmal abfragen.",
+      "Morgenroutine und Mobility-Einheiten legt Arnold mit dem Vorschlag selbst an, mit Übungen, Tagen und Sekunden. Nicht mit add_mobility_session nachlegen; Änderungswünsche danach mit update_plan_draft (update_mobility_session).",
     );
-    if (mobility.stiff_areas.length)
-      lines.push(
-        `Mobility-Übungen nach den steifen Bereichen wählen (${mobility.stiff_areas.join(", ")}). Steif ist keine Diagnose; keine medizinischen Aussagen.`,
-      );
-    lines.push(
-      "Sekunden, Haltezeiten und Wiederholungen der Mobility nie selbst festlegen: Das rechnet Arnold. Keine Diagnosen, keine Heilversprechen.",
-    );
-  }
   return lines;
 }
 

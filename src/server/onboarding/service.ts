@@ -54,6 +54,7 @@ import {
   OnboardingStateSchema,
   OnboardingToolInputs,
   canBuildOnboardingPlanDirectly,
+  modulesOf,
   splitsForDays,
   stepForStatus,
   WEEKDAYS,
@@ -1313,7 +1314,11 @@ export class OnboardingService {
         : [];
     });
     const summary = planSummaryOf(
-      week,
+      week.map((entry, i) => ({
+        ...entry,
+        strength_minutes: days[i]!.strength_minutes,
+        run_minutes: days[i]!.run_minutes,
+      })),
       input.plan.cardio.map((c) => c.weekday),
     );
     const strengthOnly = runs.length === 0 && input.plan.cardio.length === 0;
@@ -2420,8 +2425,9 @@ export class OnboardingService {
    * draft and no step of the setup is left behind. Exceptions the user asked
    * for come along with his wording; they lift their finding for the
    * proposal and the confirmation and take effect with the activation in
-   * `finish_arnold_setup`. Mobility is not written here: the model adds it
-   * after the proposal with `add_mobility_session`, as before (OR-84).
+   * `finish_arnold_setup`. Morning routine and mobility sessions of the
+   * scaffold come with the plan, with the exercises Arnold chose (direct
+   * build, Kevin 09.12.2026); the model no longer adds them.
    * The quality check and the proposal hints of route v1 do not run here.
    */
   private async proposeFromPicks(
@@ -3514,7 +3520,11 @@ function planInsights(
     trainingDays: (training.training_days ?? []).map(
       (day) => WEEKDAYS.indexOf(day) + 1,
     ),
-    runPlacement: training.run_placement ?? null,
+    // Answers kept from a deselected running part do not count (K1).
+    runPlacement:
+      profile && modulesOf(profile.training).running
+        ? (training.run_placement ?? null)
+        : null,
   });
   const notes = new Map(
     (plan.explanation?.volume_notes ?? []).map((n) => [n.muscle_group, n.note]),
@@ -3628,7 +3638,9 @@ function proposalDetails(
   const runs = (plan.run_sessions ?? []).filter((r) => r.status === "active");
   return {
     cardio_recommended: wantsFatLoss(profile.training),
-    run_placement: profile.training.run_placement ?? null,
+    run_placement: modulesOf(profile.training).running
+      ? (profile.training.run_placement ?? null)
+      : null,
     fixed_weekdays:
       sessions.some(({ session }) => session.preferred_weekday != null) ||
       runs.some((r) => r.preferred_weekday !== null),

@@ -101,6 +101,14 @@ export interface PlanSummary {
   readonly run_days: number;
   /** Mean planned minutes of a strength or run day; null when unknown. */
   readonly minutes_per_session: number | null;
+  /**
+   * Mean minutes of the strength block on a strength day, and of the runs on
+   * a run day, apart (tester M6: one mean of both said "ca. 65 Min." for
+   * 90-minute strength days and 50-minute runs). Null when none is planned
+   * or any is unknown; absent where the caller passes no split minutes.
+   */
+  readonly strength_minutes_per_session?: number | null;
+  readonly run_minutes_per_session?: number | null;
   /** First strength or run day of the week (1 = Monday); null without one. */
   readonly first_weekday: number | null;
   readonly first_kind: "strength" | "run" | null;
@@ -118,9 +126,28 @@ export function planSummaryOf(
   week: readonly {
     readonly kinds: readonly WeekKind[];
     readonly minutes?: number | null;
+    /** Split minutes of the day (`cardDaysOf`); see `PlanSummary`. */
+    readonly strength_minutes?: number | null;
+    readonly run_minutes?: number | null;
   }[],
   cardioWeekdays: readonly (number | null)[] = [],
 ): PlanSummary {
+  // Mean of one kind over the days that have it; unknown on any: unknown.
+  const meanOf = (
+    kind: WeekKind,
+    of: (d: (typeof week)[number]) => number | null | undefined,
+  ) => {
+    const days = week.filter((d) => d.kinds.includes(kind));
+    const values = days.map(of);
+    if (!days.length || values.some((m) => typeof m !== "number" || m <= 0))
+      return null;
+    return Math.round(
+      (values as number[]).reduce((a, b) => a + b, 0) / values.length,
+    );
+  };
+  const split = week.some(
+    (d) => d.strength_minutes !== undefined || d.run_minutes !== undefined,
+  );
   const trained = week.filter(
     (d) => d.kinds.includes("strength") || d.kinds.includes("run"),
   );
@@ -158,6 +185,15 @@ export function planSummaryOf(
       known.length > 0 && known.length === trained.length
         ? Math.round(known.reduce((a, b) => a + b, 0) / known.length)
         : null,
+    ...(split
+      ? {
+          strength_minutes_per_session: meanOf(
+            "strength",
+            (d) => d.strength_minutes,
+          ),
+          run_minutes_per_session: meanOf("run", (d) => d.run_minutes),
+        }
+      : {}),
   };
 }
 

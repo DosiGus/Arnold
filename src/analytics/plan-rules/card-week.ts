@@ -13,7 +13,16 @@ export interface CardDay {
   minutes: number | null;
   /** OR-108: voluntary extras on top (mobility, cardio finisher, combined run). */
   optional: number;
+  /** Strength blocks of the day alone; null = none planned or unknown. */
+  strength_minutes: number | null;
+  /** Runs of the day alone (not the combined run); null = none or unknown. */
+  run_minutes: number | null;
 }
+
+const total = (units: readonly (number | null)[]) =>
+  units.length === 0 || units.some((m) => m === null)
+    ? null
+    : (units as number[]).reduce((a, b) => a + b, 0);
 
 type Input = Pick<RuleInput, "plan" | "scaffold" | "week" | "session_minutes">;
 
@@ -44,10 +53,13 @@ export function cardDaysOf(input: Input): CardDay[] {
   return Array.from({ length: 7 }, (_, i) => {
     const day = (i + 1) as IsoWeekday;
     const units: (number | null)[] = [];
+    const strengthUnits: (number | null)[] = [];
+    const runUnits: (number | null)[] = [];
     let optional = 0;
     for (const session of sessions.filter((s) => s.weekday === day)) {
       const time = input.session_minutes[session.session_id];
       units.push(time?.strength_minutes ?? null);
+      strengthUnits.push(time?.strength_minutes ?? null);
       optional += time?.extra_minutes ?? 0;
     }
     for (const run of plan.runs) {
@@ -57,16 +69,18 @@ export function cardDaysOf(input: Input): CardDay[] {
         sessions.some((s) => s.session_id === run.after_session_id)
       )
         continue;
-      if (weekdayOfRun(run, plan) === day) units.push(runMinutes(input, run));
+      if (weekdayOfRun(run, plan) === day) {
+        units.push(runMinutes(input, run));
+        runUnits.push(runMinutes(input, run));
+      }
     }
     for (const cardio of plan.cardio.filter((c) => c.weekday === day))
       units.push(cardio.minutes);
     return {
-      minutes:
-        units.length === 0 || units.some((m) => m === null)
-          ? null
-          : (units as number[]).reduce((a, b) => a + b, 0),
+      minutes: total(units),
       optional,
+      strength_minutes: total(strengthUnits),
+      run_minutes: total(runUnits),
     };
   });
 }

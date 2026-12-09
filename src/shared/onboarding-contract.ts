@@ -1727,6 +1727,23 @@ export const PlanInsightsSchema = z.strictObject({
       strength_days: nonnegativeInt,
       run_days: nonnegativeInt,
       minutes_per_session: z.number().int().positive().nullable(),
+      /**
+       * Mean minutes of one strength session and of one run, apart (M6,
+       * 09.12.2026): the card shows strength and running time separately.
+       * Null when none is planned or a time is unknown.
+       */
+      strength_minutes_per_session: z
+        .number()
+        .int()
+        .positive()
+        .nullable()
+        .optional(),
+      run_minutes_per_session: z
+        .number()
+        .int()
+        .positive()
+        .nullable()
+        .optional(),
       first_weekday: IsoWeekdaySchema.nullable(),
       first_kind: z.enum(["strength", "run"]).nullable(),
       first_minutes: z.number().int().positive().nullable(),
@@ -1950,18 +1967,16 @@ export const OnboardingPlanCardViewSchema = OnboardingViewSchema.extend({
   plan_error: z.string().optional(),
 });
 
-/** Mobility exercises and imported plans still need the conversational flow. */
+/**
+ * Every Arnold plan of route v2 is built by the server, mobility and the
+ * morning routine included (Kevin, 09.12.2026); only an imported own plan
+ * and route v1 still need the conversational flow.
+ */
 export function canBuildOnboardingPlanDirectly(
   profile: OnboardingProfile,
   route: RequiredFieldsRoute,
 ): boolean {
-  const modules = modulesOf(profile.training);
-  return (
-    route === "v2" &&
-    profile.path === "arnold_plan" &&
-    !modules.mobility &&
-    !modules.morning_routine
-  );
+  return route === "v2" && profile.path === "arnold_plan";
 }
 
 /* ------------------------------------------------------------------- errors */
