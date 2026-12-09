@@ -34,6 +34,7 @@ import {
   dayLabel,
   EASY_SHARE_MIN,
   floor5,
+  LONG_GROWTH_MAX_MIN,
   longShareMax,
   weekContext,
   weekdayOf,
@@ -64,6 +65,14 @@ export interface WeekSessionInput {
   readonly preferred_weekday: number | null;
   /** Current level when the server knows a newer one than the template. */
   readonly level?: number | null;
+  /**
+   * Planner v2: the stored minutes are the start of a planner slot, and the
+   * week may lengthen the run beyond them with its level, up to the slot's
+   * time budget (`budget_min`: the user's long run limit or `session_minutes`).
+   * Absent or null: the stored minutes are a fixed range (v1, own plans, a
+   * range the user changed).
+   */
+  readonly growth?: { readonly budget_min: number } | null;
 }
 
 /** A run already planned in the window (e.g. "heute Zone 2"); it stays. */
@@ -145,12 +154,63 @@ interface Item {
   environment: RunEnvironment;
   date: string | null;
   plan: Extract<RunPlan, { ok: true }> | null;
+  /** Longest the run may be this week from its stored minutes; absent = no range. */
+  upper?: number;
 }
 
 const spanOf = (type: RunType, exp: WeekContext["experience"]) =>
   CONTINUOUS.includes(type)
     ? CONTINUOUS_MINUTES[type as keyof typeof CONTINUOUS_MINUTES].span[exp]
     : null;
+
+/**
+ * Upper end of a continuous run's stored minutes in this week (tester round 2,
+ * 09.12.2026). Planner v2 stores the start of each run (e.g. a long run of
+ * 45–45); without growth the week would cut every higher level back to it, so
+ * runs only got longer with a rebuild. With `growth` each level the adaptation
+ * granted (two well done runs of the type, a long run with a decoupling of at
+ * most 5 %) adds the type's step (long run 10, easy and progression runs 5
+ * minutes) on top of the start, never beyond:
+ * - the slot's time budget (the user's long run limit or `session_minutes`),
+ * - the largest duration of the run type for the experience,
+ * - the longest run of the last four weeks plus 15 minutes, and for the long
+ *   run `long_cap_min` (that rule and the user's upper limit),
+ * rounded down to 5 minutes. The weekly volume (+10 %) and the long run's
+ * share stay with the week rules below. Unknown longest run, a beginner's
+ * first four weeks and run types without a step keep the start.
+ */
+export function grownMinutesMax(input: {
+  readonly run_type: RunType;
+  readonly range: readonly [number, number];
+  readonly level: number;
+  readonly growth: { readonly budget_min: number } | null | undefined;
+  readonly context: Pick<
+    WeekContext,
+    "experience" | "beginner_first_weeks" | "longest_4w_min" | "long_cap_min"
+  >;
+}): number {
+  const start = input.range[1];
+  const ctx = input.context;
+  if (
+    !input.growth ||
+    !CONTINUOUS.includes(input.run_type) ||
+    ctx.beginner_first_weeks ||
+    ctx.longest_4w_min === null ||
+    !(input.level > 0)
+  )
+    return start;
+  const table =
+    CONTINUOUS_MINUTES[input.run_type as keyof typeof CONTINUOUS_MINUTES];
+  if (table.step <= 0) return start;
+  const ceiling = Math.min(
+    input.growth.budget_min,
+    table.span[ctx.experience].max,
+    ctx.longest_4w_min + LONG_GROWTH_MAX_MIN,
+    input.run_type === "long" ? ctx.long_cap_min : Number.POSITIVE_INFINITY,
+  );
+  const grown = start + Math.floor(input.level) * table.step;
+  return Math.max(start, floor5(Math.min(grown, ceiling)));
+}
 
 /* ---------------------------------------------------------- planner */
 
@@ -356,7 +416,15 @@ export function scheduleRunWeek(input: ScheduleRunWeekInput): RunWeekSchedule {
     ) {
       build(item);
       const total = (item.plan?.summary.total_s ?? 0) / 60;
-      if (total > range[1]) item.minutes = range[1];
+      const upper = grownMinutesMax({
+        run_type: item.type,
+        range,
+        level: item.level,
+        growth: item.session.growth,
+        context,
+      });
+      item.upper = upper;
+      if (total > upper) item.minutes = upper;
       else if (total < range[0]) item.minutes = range[0];
     }
   }
@@ -457,6 +525,35 @@ export function scheduleRunWeek(input: ScheduleRunWeekInput): RunWeekSchedule {
     const tooBig = longs.find(
       (item) => minutesOf(item) > shareMax * total + 1e-6,
     );
+    // Planner v2 (as its template does, F48): first lengthen the easy runs
+    // within their minutes and the week's volume, only then shorten the long
+    // run — else a plan's long run would turn into an easy run most weeks.
+    if (tooBig) {
+      let need = Math.ceil(
+        (minutesOf(tooBig) * (1 - shareMax)) / shareMax - others - 1e-6,
+      );
+      let room = Math.floor(context.volume.minutes - total + 1e-6);
+      let raised = false;
+      for (const item of items) {
+        if (need <= 0 || room <= 0) break;
+        if (
+          item.type !== "base" ||
+          item.session.run_type !== "base" ||
+          !item.session.growth ||
+          item.upper === undefined
+        )
+          continue;
+        const add = Math.floor(
+          Math.min(need, room, item.upper - minutesOf(item)),
+        );
+        if (add <= 0) continue;
+        item.minutes = minutesOf(item) + add;
+        need -= add;
+        room -= add;
+        raised = true;
+      }
+      if (raised) continue;
+    }
     if (tooBig) {
       shortenLong(
         tooBig,
@@ -570,6 +667,25 @@ export function scheduleRunWeek(input: ScheduleRunWeekInput): RunWeekSchedule {
     break;
   }
 
+  // Runs longer than their stored start: say so, with the reason.
+  for (const item of items) {
+    const range = item.session.template.minutes;
+    if (
+      !range ||
+      !item.session.growth ||
+      item.type !== item.session.run_type ||
+      item.plan === null
+    )
+      continue;
+    const minutes = minutesOf(item);
+    if (minutes > range[1] + 1e-6)
+      notes.push({
+        code: "adaptation",
+        session_id: item.session.session_id,
+        text: `${item.session.session_name}: ${Math.round(minutes)} statt ${range[1]} Minuten wie zum Planstart. Arnold verlängert die Läufe schrittweise, sobald sie gut klappen, innerhalb deiner Zeit je Einheit und höchstens 10 % mehr Wochenumfang.`,
+      });
+  }
+
   /* result */
   const runs: ScheduledRun[] = items
     .filter((item) => item.date !== null && item.plan !== null)
@@ -579,7 +695,13 @@ export function scheduleRunWeek(input: ScheduleRunWeekInput): RunWeekSchedule {
       session_name: item.session.session_name,
       run_type: item.type,
       session_run_type: item.session.run_type,
-      level: item.plan!.summary.level,
+      // A continuous run set by minutes keeps its adapted level (the
+      // prescription reports 0 then): else the level written back would fall
+      // to 0 every week and a run could only ever step up once.
+      level:
+        item.type === item.session.run_type && spanOf(item.type, exp) !== null
+          ? item.level
+          : item.plan!.summary.level,
       environment: item.environment,
       minutes: minutesOf(item),
       minutes_reserved: item.plan!.summary.total_s === null,

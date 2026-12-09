@@ -23,5 +23,12 @@
  * a skipped part (`run-walk-step.ts`); easy runs without a pulse count as too
  * hard after two in a row with effort 5 or more (`easy-effort.ts`); a hint
  * "unter etwa 78 % deines Maximalpulses" with estimated zones.
+ *
+ * 1.5.0 (tester round 2, 09.12.2026): runs of a planner v2 plan grow beyond
+ * their stored start with their level (long run +10, easy and progression
+ * runs +5 minutes per level), up to the slot's time budget, the run type's
+ * largest duration and the longest run of four weeks plus 15 minutes (long
+ * run: also the user's limit); not in a beginner's first four weeks, not with
+ * an unknown longest run (`grownMinutesMax`).
  */
-export const RUN_RULES_VERSION = "1.4.0";
+export const RUN_RULES_VERSION = "1.5.0";

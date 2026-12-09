@@ -17,6 +17,11 @@ import type {
   WeekTemplate,
 } from "./types.js";
 import { joinDe, WEEKDAY_DE } from "./why.js";
+import { CONTINUOUS_MINUTES } from "../running/catalog.js";
+import { LONG_GROWTH_MAX_MIN } from "../running/week-context.js";
+
+/** Minutes a long run grows per level (`grownMinutesMax`). */
+const LONG_STEP_MIN = CONTINUOUS_MINUTES.long.step;
 
 export interface PlanLimitFacts {
   /** Runs of the plan, the race not counted. */
@@ -39,7 +44,8 @@ export interface PlanLimitFacts {
 /**
  * Tester round 2 (09.12.2026): the user's limit of the long run is an upper
  * limit ("Wie lang darf dein langer Lauf höchstens sein?"), not the start.
- * The line says where the long run starts and that it grows; null when the
+ * The line says where the long run starts and how it grows (tester round 2:
+ * the run week lengthens it with its level, `grownMinutesMax`); null when the
  * plan needs no word on it.
  */
 function longRunLine(
@@ -53,7 +59,7 @@ function longRunLine(
   const start = facts.long_run_min;
   if (start !== null)
     return start < max
-      ? `Dein langer Lauf startet mit ${start} statt ${max} Minuten, damit sich Sehnen und Gelenke an die Dauer gewöhnen. ${max} Minuten bleiben deine Obergrenze, länger wird er nie.`
+      ? `Dein langer Lauf startet mit ${start} statt ${max} Minuten, damit sich Sehnen und Gelenke an die Dauer gewöhnen. Sobald zwei lange Läufe gut geklappt haben, wird er ${LONG_STEP_MIN} Minuten länger, nie mehr als ${LONG_GROWTH_MAX_MIN} Minuten über deinem längsten Lauf der letzten vier Wochen. ${max} Minuten bleiben deine Obergrenze.`
       : null;
   if (template.runs.some((r) => r.run_type === "run_walk"))
     return "Einen langen Lauf gibt es noch nicht: Zum Einstieg läufst du mit Gehpausen.";

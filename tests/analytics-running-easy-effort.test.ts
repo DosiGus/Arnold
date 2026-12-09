@@ -203,7 +203,8 @@ describe("the adaptation uses the rule", () => {
     if (tempo) expect(tempo.rationale.join("\n")).not.toContain("78 %");
   });
 
-  it("is rules version 1.4.0", () => {
-    expect(RUN_RULES_VERSION).toBe("1.4.0");
+  it("is rules version 1.4.0 or later", () => {
+    const [major, minor] = RUN_RULES_VERSION.split(".").map(Number);
+    expect(major * 100 + minor).toBeGreaterThanOrEqual(104);
   });
 });
