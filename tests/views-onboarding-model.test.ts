@@ -22,6 +22,7 @@ import {
   cardPlanFrom,
   cardProfileOf,
   cardViewOf,
+  editorProgress,
   EXERCISE_CHOICES_MAX,
   exerciseChoiceLine,
   exerciseGroups,
@@ -29,6 +30,7 @@ import {
   patchOf,
   phaseOf,
   placeByDayAsked,
+  questionNumberOf,
   runDaysChange,
   weekdaysText,
   toggleExercise,
@@ -760,5 +762,119 @@ describe("liked and avoided exercises", () => {
     expect(found.every((g) => !g.expandable)).toBe(true);
     expect(ids(found)).toContain("bench-press");
     expect(exerciseGroups({ places: ["gym"] }, { search: "xyz" })).toEqual([]);
+  });
+});
+
+describe("one count for the setup editor (tester findings M1, N2, N3)", () => {
+  const base: CardProfile = {
+    path: "arnold_plan",
+    strength: true,
+    run: false,
+    mobility: false,
+    morning: false,
+    v2: true,
+    goals: ["fat_loss"],
+    trainingDays: ["mon", "wed"],
+    places: ["gym", "home"],
+  };
+
+  it("counts the questions of the chosen areas only, answered or passed over", () => {
+    const total = areaQuestions("strength", base).length;
+    expect(editorProgress(base)).toEqual({
+      done: areaQuestions("strength", base).filter((q) => q.answer !== null)
+        .length,
+      total,
+    });
+    // Running ticked adds its questions, and only while it is ticked.
+    const both = { ...base, run: true };
+    expect(editorProgress(both).total).toBe(
+      total + areaQuestions("run", both).length,
+    );
+    expect(editorProgress({ ...both, run: false }).total).toBe(total);
+    expect(editorProgress({ ...base, strength: false }).total).toBe(0);
+    // A passed-over voluntary question is done.
+    const before = editorProgress(base).done;
+    expect(editorProgress(base, new Set(["strength:protect"])).done).toBe(
+      before + 1,
+    );
+    expect(editorProgress(base, new Set(["run:performance"])).done).toBe(
+      before,
+    );
+  });
+
+  it("never lets the same answer drift: a dependent question moves only the total", () => {
+    // Choosing "fat loss" first asks for the endurance minutes, dropping it
+    // takes that question away again; the done questions keep their number.
+    const withCardio = editorProgress(base);
+    const without = editorProgress({ ...base, goals: ["muscle_gain"] });
+    expect(withCardio.total).toBe(without.total + 1);
+    expect(withCardio.done).toBe(without.done);
+  });
+
+  it("numbers the open question as the done ones plus itself, never beyond the total", () => {
+    const p = { done: 6, total: 15 };
+    // An open question without an answer is number 7 ...
+    expect(questionNumberOf(p, false)).toBe(7);
+    // ... and stays 7 after its first tap (it is done then, the badge says 7).
+    expect(questionNumberOf({ done: 7, total: 15 }, true)).toBe(7);
+    // The last question is "15 von 15", never "16 von 15".
+    expect(questionNumberOf({ done: 14, total: 15 }, false)).toBe(15);
+    expect(questionNumberOf({ done: 15, total: 15 }, false)).toBe(15);
+  });
+
+  it("says which questions allow several answers", () => {
+    const several = (area: "strength" | "run" | "mobility", p: CardProfile) =>
+      areaQuestions(area, p)
+        .filter((q) => q.several)
+        .map((q) => q.id);
+    expect(several("strength", base)).toEqual([
+      "goals",
+      "days",
+      "places",
+      "protect",
+    ]);
+    // Changing days are one count, not several.
+    expect(several("strength", { ...base, daysChange: true })).toEqual([
+      "goals",
+      "places",
+      "protect",
+    ]);
+    expect(several("run", { ...base, run: true })).toEqual([
+      "runGoals",
+      "runDays",
+    ]);
+    expect(several("mobility", { ...base, mobility: true })).toEqual([
+      "mobilityFocus",
+    ]);
+  });
+
+  it("shows no row of an area that is switched off", () => {
+    const rows = (p: CardProfile) =>
+      (["strength", "run", "mobility", "morning"] as const).flatMap((area) =>
+        p[area] ? areaQuestions(area, p).map((q) => q.short) : [],
+      );
+    const all: CardProfile = {
+      ...base,
+      run: true,
+      mobility: true,
+      morning: true,
+      runGoals: ["fitness"] as never,
+      cardioMinutes: 120,
+      mobilityFocus: ["posture"] as never,
+      morningMinutes: 10,
+    };
+    expect(rows(all)).toContain("Lauftage");
+    expect(rows(all)).toContain("Dauer");
+    const off = rows({
+      ...all,
+      run: false,
+      mobility: false,
+      morning: false,
+    });
+    for (const gone of ["Lauftage", "Langer Lauf", "Dauer", "Wann"])
+      expect(off).not.toContain(gone);
+    // The endurance of the fat-loss question says it is today's, not running.
+    expect(off).toContain("Ausdauer bisher");
+    expect(off).not.toContain("Ausdauer");
   });
 });

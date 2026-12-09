@@ -72,6 +72,7 @@ import {
   AREA_IDS,
   areaComplete,
   areaQuestions,
+  editorProgress,
   formatRunTime,
   nextArea,
   parseRunTime,
@@ -1132,6 +1133,8 @@ export function ProfileStep({
   };
   const errors = Object.values(invalid).filter(Boolean);
   const noRestDay = restDayMissing(p);
+  // One count for the badge and for every "Frage x von n" below.
+  const overall = editorProgress(p, skipped);
   // Too long wishes stay in the field, unsent, and the button waits.
   const [notes, setNotes] = useState<string>(p.notes ?? "");
   const tooLong = notesError(notes);
@@ -1146,13 +1149,15 @@ export function ProfileStep({
             pro Woche trainieren.“ Ich trage es hier ein.
           </Tip>
         </div>
-        <Badge
-          color={view.canCreatePlan ? "success" : "secondary"}
-          variant="soft"
-          pill
-        >
-          {view.answered} von {view.total}
-        </Badge>
+        {overall.total > 0 && (
+          <Badge
+            color={view.canCreatePlan ? "success" : "secondary"}
+            variant="soft"
+            pill
+          >
+            {overall.done} von {overall.total}
+          </Badge>
+        )}
       </div>
 
       <AnimateLayout
@@ -1255,6 +1260,7 @@ export function ProfileStep({
                       }
                       onDone={() => show(nextArea(area, p), true)}
                       focusOnOpen={followed}
+                      overall={overall}
                       render={(q, { next }) => (
                         <AnswerInput
                           area={area}
@@ -1306,7 +1312,11 @@ export function ProfileStep({
                   else onCreate();
                 }}
               >
-                {asked ? "Trotzdem neu erstellen" : "Trainingsplan erstellen"}
+                {asked
+                  ? "Trotzdem neu erstellen"
+                  : view.plan
+                    ? "Plan neu erstellen"
+                    : "Trainingsplan erstellen"}
               </Button>
               {asked && (
                 <Button

@@ -1,7 +1,11 @@
 import { Button } from "@openai/apps-sdk-ui/components/Button";
 import { Animate } from "@openai/apps-sdk-ui/components/Transition";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import type { CardQuestion } from "../model/onboarding.js";
+import {
+  questionNumberOf,
+  type CardQuestion,
+  type EditorProgress,
+} from "../model/onboarding.js";
 import { OptionalBadge } from "./parts.js";
 
 export type FlowControls = {
@@ -9,14 +13,29 @@ export type FlowControls = {
   next: () => void;
 };
 
-const reducedMotion = () =>
-  typeof matchMedia === "function" &&
-  matchMedia("(prefers-reduced-motion: reduce)").matches;
+/**
+ * Brings the question into view without a jump: only as far as needed, and
+ * once more after the card has settled (areas fold, the host resizes the
+ * frame around the card).
+ */
+function revealNearest(...els: (HTMLElement | null)[]) {
+  const run = () => {
+    for (const el of els) el?.scrollIntoView({ block: "nearest" });
+  };
+  const frame = requestAnimationFrame(run);
+  const later = setTimeout(run, 350);
+  return () => {
+    cancelAnimationFrame(frame);
+    clearTimeout(later);
+  };
+}
 
 /**
  * One question at a time: answered ones stand above as one line each (tap to
- * change), the open one below with "Frage x von n". `next` goes to the first
- * question that is neither answered nor skipped; with none left, `onDone`.
+ * change), the open one below with "Frage x von n". `overall` counts the
+ * questions of all chosen areas, the same as the badge above the card. `next`
+ * goes to the first question that is neither answered nor skipped; with none
+ * left, `onDone`.
  */
 export function QuestionFlow({
   questions,
@@ -24,6 +43,7 @@ export function QuestionFlow({
   onSkip,
   onDone,
   focusOnOpen,
+  overall,
   render,
 }: {
   questions: CardQuestion[];
@@ -33,6 +53,8 @@ export function QuestionFlow({
   onDone: () => void;
   /** The area opened by itself, so the focus follows. */
   focusOnOpen: boolean;
+  /** All questions of the chosen areas and how many of them are done. */
+  overall: EditorProgress;
   render: (q: CardQuestion, flow: FlowControls) => ReactNode;
 }) {
   const [current, setCurrent] = useState<string | null>(null);
@@ -46,6 +68,9 @@ export function QuestionFlow({
 
   // The new question takes the focus when the user moved there.
   const focus = useRef(focusOnOpen);
+  // State, not a ref object: the heading of a new question can arrive a
+  // render after the question changed (the old one leaves first).
+  const [title, setTitle] = useState<HTMLHeadingElement | null>(null);
   // The card's transition wrappers pass new answers down one render after the
   // tap. So the step happens a tick later, on the answers as they are then.
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -66,11 +91,18 @@ export function QuestionFlow({
     if (!questions.some(pending)) onDone();
   });
 
-  const takeFocus = (title: HTMLHeadingElement | null) => {
-    if (!title || !focus.current) return;
-    focus.current = false;
-    title.focus({ preventScroll: reducedMotion() });
-  };
+  // A new question takes the focus (when the user moved there) without the
+  // browser's own scroll, which can throw the page far down. Instead it is
+  // brought into view only as far as needed.
+  useEffect(() => {
+    if (!title) return;
+    if (focus.current) {
+      focus.current = false;
+      title.focus({ preventScroll: true });
+    }
+    return revealNearest(title.closest<HTMLElement>("[data-question]"), title);
+  }, [title]);
+
   const goTo = (id: string) => {
     focus.current = true;
     setHint(false);
@@ -81,7 +113,11 @@ export function QuestionFlow({
   const rows = questions
     .slice(0, index)
     .filter((q) => q.answer !== null || skipped.has(q.id));
-  const multi = open ? MULTI.has(open.id) : false;
+  // A multiple choice moves on with "Weiter"; a voluntary one has its own.
+  const multi = open ? open.several === true && !open.optional : false;
+  const number = open
+    ? questionNumberOf(overall, open.answer !== null || skipped.has(open.id))
+    : 0;
 
   return (
     <div className="flex flex-col gap-3">
@@ -104,14 +140,14 @@ export function QuestionFlow({
         </ul>
       )}
       <p aria-live="polite" className="m-0 text-xs text-secondary">
-        {open ? `Frage ${index + 1} von ${questions.length}` : ""}
+        {open ? `Frage ${number} von ${overall.total}` : ""}
       </p>
       {open && (
         <>
           <div aria-hidden className="h-1 rounded-full bg-secondary-soft">
             <div
               className="h-1 rounded-full bg-success-solid transition-all duration-300 motion-reduce:transition-none"
-              style={{ width: `${((index + 1) / questions.length) * 100}%` }}
+              style={{ width: `${(number / overall.total) * 100}%` }}
             />
           </div>
           <Animate
@@ -121,10 +157,10 @@ export function QuestionFlow({
             enter={{ opacity: 1, duration: 200 }}
             exit={{ opacity: 0, duration: 0 }}
           >
-            <div key={open.id} className="flex flex-col gap-3">
+            <div key={open.id} data-question className="flex flex-col gap-3">
               <div className="flex flex-wrap items-center gap-2">
                 <h4
-                  ref={takeFocus}
+                  ref={setTitle}
                   tabIndex={-1}
                   className="m-0 text-base font-medium"
                 >
@@ -132,6 +168,9 @@ export function QuestionFlow({
                 </h4>
                 {open.optional && <OptionalBadge />}
               </div>
+              {open.several && (
+                <p className="m-0 text-xs text-secondary">Mehrere möglich</p>
+              )}
               {render(open, { next })}
               {hint && open.answer === null && (
                 <p role="alert" className="m-0 text-sm text-danger">
@@ -169,13 +208,3 @@ export function QuestionFlow({
     </div>
   );
 }
-
-/** Questions with several answers: they move on with "Weiter". */
-const MULTI = new Set([
-  "goals",
-  "days",
-  "runDays",
-  "places",
-  "runGoals",
-  "mobilityFocus",
-]);
