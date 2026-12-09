@@ -495,11 +495,13 @@ test("the setup starts on a new account", async ({ page }) => {
   await shot(page, "setup-no-area");
   await area.check();
   const answered = (text: string) => app.getByText(text, { exact: true });
-  await expect(answered("0 von 8")).toBeVisible();
+  // Above: all questions with the days in total under "Über dich" (9);
+  // in the area: the strength questions (8).
+  await expect(answered("0 von 9")).toBeVisible();
   await expect(answered("Frage 1 von 8")).toBeVisible();
   await app.getByRole("button", { name: "Muskeln aufbauen" }).click();
   await app.getByRole("button", { name: "Weiter", exact: true }).click();
-  await expect(answered("1 von 8")).toBeVisible();
+  await expect(answered("1 von 9")).toBeVisible();
   await expect(answered("Frage 2 von 8")).toBeVisible();
   await shot(page, "setup-profile");
   const back = app.getByRole("button", { name: "Eine Seite zurück" });
@@ -512,7 +514,7 @@ test("the setup starts on a new account", async ({ page }) => {
   await shot(page, "setup-back");
   // Choosing again leads on, with the answers kept.
   await app.getByRole("button", { name: /Plan mit Arnold/ }).click();
-  await expect(answered("1 von 8")).toBeVisible();
+  await expect(answered("1 von 9")).toBeVisible();
   // The area is folded when the page was built anew, else still open.
   const kept = app.getByRole("button", { name: /^Hauptziel Muskeln/ });
   const unfold = app.getByRole("button", { name: "Krafttraining aufklappen" });
@@ -615,6 +617,7 @@ test("current performance is set with wheels, without a keyboard", async ({
         },
         primary_goal: "muscle_gain",
         days_per_week: 3,
+        training_days: ["mon", "wed", "fri"],
         session_minutes: 60,
         places: ["gym"],
         strength_background: { recent: "regular", years: "1to3" },
