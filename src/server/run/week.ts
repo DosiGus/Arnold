@@ -77,6 +77,7 @@ export const weekProfile = (row: ArnoldRunProfile): WeekRunProfile => ({
   preferred_environment: row.preferred_environment,
   base_minutes_per_week: row.base_minutes_per_week,
   longest_run_4w_min: row.longest_run_4w_min,
+  long_run_minutes_max: row.long_run_minutes_max ?? null,
 });
 
 /** The runs of the history as the week rules and the adaptation read them. */

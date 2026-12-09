@@ -53,7 +53,7 @@ function longRunLine(
   const start = facts.long_run_min;
   if (start !== null)
     return start < max
-      ? `Dein langer Lauf startet mit ${start} statt ${max} Minuten. Arnold verlängert ihn in kleinen Schritten, sobald du ihn gut schaffst; ${max} Minuten bleiben deine Obergrenze.`
+      ? `Dein langer Lauf startet mit ${start} statt ${max} Minuten, damit sich Sehnen und Gelenke an die Dauer gewöhnen. ${max} Minuten bleiben deine Obergrenze, länger wird er nie.`
       : null;
   if (template.runs.some((r) => r.run_type === "run_walk"))
     return "Einen langen Lauf gibt es noch nicht: Zum Einstieg läufst du mit Gehpausen.";
