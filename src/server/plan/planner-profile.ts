@@ -246,6 +246,10 @@ function runOf(raw: PlannerProfileRaw): PlannerProfile["run"] {
       stored?.long_run_minutes_firm ?? setup?.long_run_minutes_firm ?? null,
     run_level: twoStageLevel(experienceOf(setup?.background) as Level | null),
     run_gap: runGapOf(setup?.background),
+    // Tester round 2: whether the user runs regularly now (tempo only then).
+    ...(setup?.background?.recent !== undefined
+      ? { runs_regularly: setup.background.recent === "gt10" }
+      : {}),
     // Stresstest 14: the card's running goals shape the runs.
     ...(setup?.aims?.length ? { aims: [...setup.aims] } : {}),
   };

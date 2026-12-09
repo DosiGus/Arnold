@@ -192,6 +192,7 @@ import {
 } from "../../analytics/planner/template-volume.js";
 import { planWhyOf } from "../../analytics/planner/why.js";
 import { planLimitsOf } from "../../analytics/planner/plan-limits.js";
+import { countsAsHard } from "../../analytics/planner/run-classes.js";
 import { focusGainOf } from "../../analytics/planner/focus-gain.js";
 import { cappedPullUpReps, pullUpTooHard } from "../../analytics/start-load.js";
 import type { IsoWeekday, VolumeGroup } from "../../analytics/planner/types.js";
@@ -1387,6 +1388,8 @@ export class OnboardingService {
           ),
         ),
         exercise_ids: new Set(items.map((i) => i.exercise_id)),
+        ...longRunFact(weeklyRuns),
+        hard_runs: weeklyRuns.filter((r) => countsAsHard(r)).length,
       },
       (id) =>
         dataset.exercises.find((e) => e.exercise_id === id)?.name_de ?? null,
@@ -3462,6 +3465,22 @@ function planQuality(
       goal: training.primary_goal,
     },
   });
+}
+
+/**
+ * Start minutes of the long run for the card's limits (tester round 2):
+ * null without a long run, absent when its minutes are not stored.
+ */
+function longRunFact(
+  runs: readonly {
+    run_type: string;
+    template: { minutes?: readonly [number, number] | null };
+  }[],
+): { long_run_min?: number | null } {
+  const long = runs.find((r) => r.run_type === "long");
+  if (long === undefined) return { long_run_min: null };
+  const minutes = long.template.minutes;
+  return minutes ? { long_run_min: minutes[0] } : {};
 }
 
 /** Focus groups with more sets than without; null when that is unknown. */

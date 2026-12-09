@@ -1519,6 +1519,7 @@ export function planTemplate(
     base_minutes_per_week: run?.base_minutes_per_week ?? null,
     run_walk: runWalk,
     combined_runs: counts.shared,
+    regular_runner: run?.runs_regularly ?? null,
   });
   if (runs.run_walk_capped_from !== null)
     notices.push({
