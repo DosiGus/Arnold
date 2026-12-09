@@ -13,6 +13,7 @@ import {
   OnboardingPlanCardViewSchema,
   type OnboardingState,
 } from "../../shared/onboarding-contract.js";
+import type { z } from "zod";
 import { NEEDS_REST_DAY_DE } from "../../shared/weekdays.js";
 import { useOpeningResult } from "../arnold-client.js";
 import { useHostTheme } from "../use-host-theme.js";
@@ -54,9 +55,17 @@ export default function Onboarding() {
     OnboardingPlanCardViewSchema,
     "onboarding_view",
   );
-  if (opening.status === "pending")
+  // The card never goes back to loading or to an error once it is up: a host
+  // that hands the opening result over again must not rebuild it from an
+  // older state. A newer one is taken over by `useSetup`, an older one not.
+  const kept = useRef<z.infer<typeof OnboardingPlanCardViewSchema> | null>(
+    null,
+  );
+  if (opening.status === "ok") kept.current = opening.data;
+  const data = opening.status === "ok" ? opening.data : kept.current;
+  if (!data && opening.status === "pending")
     return <p className="p-4 text-secondary">Arnold wird geladen …</p>;
-  if (opening.status === "error")
+  if (!data)
     return (
       <main className="mx-auto w-full max-w-xl p-4">
         <Alert
@@ -69,9 +78,9 @@ export default function Onboarding() {
     );
   return (
     <Flow
-      initial={opening.data.state}
-      route={opening.data.planner_route}
-      openingError={opening.data.plan_error}
+      initial={data.state}
+      route={data.planner_route}
+      openingError={data.plan_error}
     />
   );
 }
@@ -134,17 +143,10 @@ function Flow({
   const { watch } = s;
   useEffect(() => watch(expecting), [watch, expecting]);
 
-  // A new or changed proposal is shown wherever the user stepped back to.
-  const planKey = s.state.plan
-    ? `${s.state.plan.plan_version_id}:${s.state.plan.row_revision}`
-    : "";
-  const shownPlan = useRef(planKey);
-  useEffect(() => {
-    if (shownPlan.current === planKey) return;
-    shownPlan.current = planKey;
-    setEditing(false);
-    setOnStart(false);
-  }, [planKey]);
+  // Data that arrives (a poll, a reload after an edit, a proposal from the
+  // chat) never closes the answers the user is editing and never moves the
+  // card to another step: only the user's own taps and their own request for
+  // a plan do ("Zurück zum Planvorschlag" is always at hand).
 
   const showStep = (i: number) => {
     setOnStart(i === 0);
@@ -160,6 +162,12 @@ function Flow({
     });
   };
   const index = STEP_INDEX[phase];
+  // While the plan is made nothing can be changed: no way back, no other step.
+  // Only a wait through the chat that has run into its hint can be left (the
+  // user may want to change the answers or ask again); Arnold's own build
+  // ends by itself, with the plan or with the reason.
+  const locked =
+    key === "building" && (s.buildingDirect || s.buildHint === null);
   const alert =
     key === "profile" &&
     s.error === NEEDS_REST_DAY_DE &&
@@ -169,7 +177,10 @@ function Flow({
   const onBack =
     phase === "wearable" && view.wearable === "connect"
       ? () => s.chooseWearable("open")
-      : phase === "done" || index === 0 || (index === 3 && !reviewable)
+      : locked ||
+          phase === "done" ||
+          index === 0 ||
+          (index === 3 && !reviewable)
         ? undefined
         : () => goStep(stepBackOf(index, key === "building"));
 
@@ -196,7 +207,9 @@ function Flow({
           index={STEP_INDEX[phase]}
           complete={phase === "done"}
           onBack={onBack}
-          onStep={phase === "wearable" && !reviewable ? undefined : goStep}
+          onStep={
+            locked || (phase === "wearable" && !reviewable) ? undefined : goStep
+          }
         />
 
         {alert && <Alert color="danger" variant="soft" title={alert} />}

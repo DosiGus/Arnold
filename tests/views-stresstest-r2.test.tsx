@@ -76,7 +76,7 @@ const planScreen = (state: Parameters<typeof cardViewOf>[0]) =>
   );
 
 describe("U6: a draft built from other answers", () => {
-  it("still counts own changes, which a rebuild loses", async () => {
+  it("counts own changes only while the answers are the same (M3)", async () => {
     const c = await proposedPlan(STRENGTH);
     expect(editedSinceProposal(await c.state())).toBe(false);
     const [first] = (await c.state()).plan!.sessions;
@@ -88,7 +88,10 @@ describe("U6: a draft built from other answers", () => {
       },
     ]);
     const state = { ...(await c.state()), plan_outdated: true as const };
-    expect(editedSinceProposal(state)).toBe(true);
+    // The notice "Deine Angaben haben sich geändert" says it; a second box
+    // about lost changes would only repeat it.
+    expect(editedSinceProposal(state)).toBe(false);
+    expect(editedSinceProposal(await c.state())).toBe(true);
   });
 
   it("says so above the plan too", async () => {

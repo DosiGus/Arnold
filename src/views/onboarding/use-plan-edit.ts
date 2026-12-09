@@ -13,9 +13,11 @@ import {
   PLAN_RULE_CODES_HARD,
   PLAN_RULE_CODES_OVERRIDABLE,
 } from "../../analytics/planner/constants.js";
+import { cardWords } from "../../shared/card-words.js";
 import { ruleFromDetails } from "../model/plan-v2.js";
 import {
   ArnoldCallError,
+  HostCallError,
   newRequestId,
   useArnoldTool,
 } from "../arnold-client.js";
@@ -33,8 +35,22 @@ export type DraftRef = {
   plan?: TrainingPlanVersion;
 };
 
+/**
+ * The server's own reason for a refusal, when it reads as a sentence for the
+ * user: German, and without tool names, codes or revision numbers.
+ */
+export function serverReason(e: unknown): string | null {
+  if (!(e instanceof ArnoldCallError)) return null;
+  // Looked at as sent: cleaning would hide the very words that rule it out.
+  if (/[a-z]+_[a-z_]+|\bRevision\b|\bMCP\b/.test(e.message)) return null;
+  const text = cardWords(e.message).trim();
+  if (text.length < 8) return null;
+  return /[.!?]$/.test(text) ? text : `${text}.`;
+}
+
 /** What the user reads when a change could not be stored. */
 export function editErrorText(e: unknown): string {
+  if (e instanceof HostCallError) return e.message;
   const code = e instanceof ArnoldCallError ? e.code : "UNKNOWN";
   if (e instanceof ArnoldCallError && code === "PLAN_INVALID") {
     // Planner v2: the refusal names the rule and says if an exception goes.
@@ -80,12 +96,18 @@ export function editErrorText(e: unknown): string {
     case "PLAN_INVALID":
     case "EXERCISE_NOT_FOUND":
     case "EXERCISE_AMBIGUOUS":
-      return "Diese Änderung passt so nicht in den Plan.";
+      // The server says what does not fit; that is what the user needs.
+      return serverReason(e) ?? "Diese Änderung passt so nicht in den Plan.";
     case "AUTH_REQUIRED":
     case "PERMISSION_DENIED":
       return "Du bist nicht mehr angemeldet. Bitte öffne Arnold neu.";
     default:
-      return "Das hat nicht geklappt. Bitte versuch es noch einmal.";
+      if (!(e instanceof ArnoldCallError))
+        return "In der Karte ist etwas schiefgegangen. Versuch es noch einmal. Hilft das nicht, öffne die Karte im Chat neu.";
+      return (
+        serverReason(e) ??
+        "Das hat nicht geklappt. Bitte versuch es noch einmal."
+      );
   }
 }
 

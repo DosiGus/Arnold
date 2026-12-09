@@ -32,6 +32,73 @@ export class ArnoldCallError extends Error {
   }
 }
 
+/** Why a call never got an answer from Arnold. */
+export type HostFailure = "timeout" | "connection" | "unknown";
+
+const HOST_FAILURE_TEXT: Record<HostFailure, string> = {
+  timeout:
+    "Arnold hat nicht rechtzeitig geantwortet. Prüfe deine Verbindung und versuche es noch einmal.",
+  connection:
+    "Die Verbindung zu Arnold ist abgebrochen. Prüfe deine Verbindung und versuche es noch einmal.",
+  unknown:
+    "Das hat nicht geklappt, und Arnold weiß nicht, woran es lag. Versuche es noch einmal. Hilft das nicht, öffne die Karte im Chat neu.",
+};
+
+/**
+ * A call that failed on the way: the host refused it, ran out of time or lost
+ * the connection. Not an {@link ArnoldCallError}: Arnold never answered, so
+ * there is no code and no text of the server. The message is the German
+ * sentence the user reads, with what to do next.
+ */
+export class HostCallError extends Error {
+  constructor(
+    readonly tool: string,
+    readonly kind: HostFailure,
+    /** The error as the host raised it (for the console, not for the user). */
+    readonly raised: unknown,
+  ) {
+    super(HOST_FAILURE_TEXT[kind]);
+    this.name = "HostCallError";
+  }
+}
+
+const TIMED_OUT = /timed?[ -]?out|deadline|-32001/i;
+const NO_CONNECTION =
+  /failed to fetch|network|load failed|connection|closed|offline|disconnect|econn|socket/i;
+
+/** Sorts what the host threw; its own text never reaches the card. */
+export function hostFailureOf(e: unknown): HostFailure {
+  const text = e instanceof Error ? `${e.name} ${e.message}` : String(e);
+  if (TIMED_OUT.test(text)) return "timeout";
+  if (NO_CONNECTION.test(text)) return "connection";
+  return "unknown";
+}
+
+/**
+ * Turns whatever the host threw into a {@link HostCallError} and logs it, so
+ * it can be read in the browser's console. Only the tool and the error are
+ * logged, never the arguments (no user data).
+ */
+export function hostCallError(tool: string, e: unknown): HostCallError {
+  if (e instanceof HostCallError) return e;
+  const kind = hostFailureOf(e);
+  const what = e instanceof Error ? `${e.name}: ${e.message}` : String(e);
+  console.error(`[arnold] ${tool} failed (${kind}): ${what.slice(0, 200)}`);
+  return new HostCallError(tool, kind, e);
+}
+
+/** Runs the host's call; whatever it throws becomes a {@link HostCallError}. */
+export async function callHost<T>(
+  tool: string,
+  call: () => Promise<T>,
+): Promise<T> {
+  try {
+    return await call();
+  } catch (e) {
+    throw hostCallError(tool, e);
+  }
+}
+
 const arnoldMeta = (meta: ToolMeta) =>
   (meta?.arnold ?? undefined) as Record<string, unknown> | undefined;
 
@@ -118,7 +185,7 @@ export function useArnoldTool<S extends z.ZodType>(name: string, schema: S) {
     async (args: Record<string, unknown> = {}): Promise<z.infer<S>> => {
       setPending((n) => n + 1);
       try {
-        const res = await tool.callToolAsync(args);
+        const res = await callHost(name, () => tool.callToolAsync(args));
         return readResult(name, schema, res);
       } finally {
         setPending((n) => n - 1);
@@ -137,7 +204,7 @@ export function useArnoldTool<S extends z.ZodType>(name: string, schema: S) {
     ): Promise<{ data: z.infer<S>; arnold: Record<string, unknown> }> => {
       setPending((n) => n + 1);
       try {
-        const res = await tool.callToolAsync(args);
+        const res = await callHost(name, () => tool.callToolAsync(args));
         return {
           data: readResult(name, schema, res),
           arnold: arnoldMeta(res.meta) ?? {},

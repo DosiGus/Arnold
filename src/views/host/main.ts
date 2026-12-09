@@ -118,6 +118,17 @@ async function start() {
     window.open(url, "_blank", "noopener,noreferrer");
     return {};
   };
+  // Browser tests: hand a tool result to the card (again), the way a host does
+  // that re-delivers `toolOutput`, newer or older than what the card shows.
+  (window as unknown as Record<string, unknown>).arnoldTestHost = {
+    initial,
+    open: async () =>
+      (await client.callTool({
+        name: tool!.name,
+        arguments: args,
+      })) as CallToolResult,
+    resend: (result: CallToolResult) => bridge.sendToolResult(result),
+  };
   bridge.oninitialized = async () => {
     await bridge.sendToolInput({ arguments: args });
     await bridge.sendToolResult(initial);

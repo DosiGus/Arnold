@@ -1,0 +1,414 @@
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test, type Page, type Route } from "@playwright/test";
+import type { AddressInfo } from "node:net";
+import { createHttpApp } from "../../src/server/http";
+import { newTrackerDataset } from "../../src/server/account/catalog";
+import { createFixtureOnboarding } from "../../src/server/onboarding/fixture";
+import { HEALTH_NOTICE_TEXT_VERSION } from "../../src/shared/health-notice";
+import { mergeModelOutput } from "../../src/shared/model-output-contract";
+import { callTool } from "./helpers";
+import { open } from "./host";
+
+/**
+ * Findings of the product testers about the setup card (H1/H2, M4, K1, H4):
+ * a result handed over again never replaces a newer state and never closes
+ * the answers; "Trainingsplan erstellen" builds a new draft; a failed or slow
+ * build says so in words. 375 px, light and dark. A server of its own per test
+ * (invented data).
+ */
+test.use({ viewport: { width: 375, height: 812 } });
+
+type Host = {
+  initial: unknown;
+  open: () => Promise<unknown>;
+  resend: (result: unknown) => Promise<void>;
+};
+declare global {
+  interface Window {
+    arnoldTestHost: Host;
+  }
+}
+
+/** A tool call whole, with the card's internals merged back in. */
+async function rpc(page: Page, name: string, args: Record<string, unknown>) {
+  const result = await page.evaluate(
+    async ({ name, args }) => {
+      const res = await fetch("/mcp", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json, text/event-stream",
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: Math.floor(Math.random() * 1e9),
+          method: "tools/call",
+          params: { name, arguments: args },
+        }),
+      });
+      return (await res.json()).result;
+    },
+    { name, args },
+  );
+  return mergeModelOutput(
+    result.structuredContent,
+    result._meta?.arnold?.internal,
+  ) as Record<string, any>;
+}
+
+async function serve(
+  page: Page,
+  run: (base: string) => Promise<void>,
+  opts: { clock?: boolean; theme?: "light" | "dark" } = {},
+) {
+  const server = createHttpApp({
+    allowedHosts: ["127.0.0.1"],
+    allowedOrigins: [],
+    planner: "v2",
+    workoutRuntime: createFixtureOnboarding({
+      planner: "v2",
+      dataset: newTrackerDataset("trk_setup_robust"),
+    }),
+  }).listen(0, "127.0.0.1");
+  try {
+    await new Promise((ready) => server.once("listening", ready));
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    await page.goto(`${base}/health`);
+    await callTool(page, "start_arnold_onboarding", {
+      request_id: crypto.randomUUID(),
+    });
+    const saved = await callTool(page, "update_onboarding_profile", {
+      request_id: crypto.randomUUID(),
+      profile: {
+        path: "arnold_plan",
+        person: {
+          health_notice: {
+            acknowledge: true,
+            text_version: HEALTH_NOTICE_TEXT_VERSION,
+            adult_confirmed: true,
+          },
+        },
+        training: {
+          modules: {
+            strength: true,
+            running: false,
+            mobility: false,
+            morning_routine: false,
+          },
+          primary_goal: "muscle_gain",
+          training_days: ["mon", "thu"],
+          session_minutes: 30,
+          places: ["gym"],
+          strength_background: {
+            recent: "irregular",
+            years: "lt1",
+            pause: "none",
+          },
+        },
+      },
+    });
+    expect(saved?.ok).toBe(true);
+    if (opts.clock) await page.clock.install();
+    await run(base);
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+}
+
+const state = (page: Page) => rpc(page, "get_onboarding_state", {});
+
+/** Holds back (or turns round) the card's calls of one tool. */
+async function intercept(
+  page: Page,
+  tool: string,
+  decide: (n: number, route: Route, id: number) => Promise<void> | void,
+) {
+  let n = 0;
+  await page.route("**/mcp", async (route) => {
+    const body = route.request().postDataJSON() as {
+      id?: number;
+      method?: string;
+      params?: { name?: string };
+    } | null;
+    if (body?.method === "tools/call" && body.params?.name === tool)
+      return decide(++n, route, body.id ?? 0);
+    await route.continue();
+  });
+}
+
+for (const theme of ["light", "dark"] as const) {
+  test(`a result handed over again never replaces a newer state or closes the answers (${theme})`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ colorScheme: theme });
+    await serve(page, async (base) => {
+      const { app, errors } = await open(
+        page,
+        base,
+        `?tool=show_arnold_onboarding&theme=${theme}`,
+      );
+      await app
+        .getByRole("button", { name: "Trainingsplan erstellen" })
+        .click();
+      await expect(
+        app.getByRole("heading", { name: "Dein Planvorschlag" }),
+      ).toBeVisible();
+
+      // H1: the opening result, older than the plan on the card, comes again.
+      await page.evaluate(() =>
+        window.arnoldTestHost.resend(window.arnoldTestHost.initial),
+      );
+      await page.waitForTimeout(300);
+      await expect(
+        app.getByRole("heading", { name: "Dein Planvorschlag" }),
+      ).toBeVisible();
+
+      // A newer draft (a day moved elsewhere) is taken over.
+      const move = async (day: number) => {
+        const s = await state(page);
+        const res = await rpc(page, "update_plan_draft", {
+          request_id: crypto.randomUUID(),
+          plan_version_id: s.plan.plan_version_id,
+          expected_row_revision: s.plan.row_revision,
+          edits: [
+            {
+              type: "set_session_weekday",
+              session_id: s.plan.sessions[0].session_id,
+              preferred_weekday: day,
+            },
+          ],
+        });
+        expect(res.ok, JSON.stringify(res.error)).toBe(true);
+      };
+      const deliver = async () => {
+        const fresh = await page.evaluate(() => window.arnoldTestHost.open());
+        await page.evaluate((r) => window.arnoldTestHost.resend(r), fresh);
+      };
+      const first = app.getByRole("button", { name: /Einheit|Tag/ }).first();
+      void first;
+      await move(6);
+      await deliver();
+      const day = app
+        .getByRole("group", { name: /^Tag für/ })
+        .first()
+        .getByRole("button");
+      // The cards of the sessions are closed; the week strip shows the day.
+      await expect(
+        app.getByRole("list", { name: "Wochentage" }).first(),
+      ).toBeVisible();
+      void day;
+
+      // H2: the answers stay open while newer data arrives.
+      await app.getByRole("button", { name: "Angaben ändern" }).click();
+      await expect(
+        app.getByRole("heading", { name: "Erzähl mir von deinem Training" }),
+      ).toBeVisible();
+      await move(3);
+      await deliver();
+      await page.waitForTimeout(500);
+      await expect(
+        app.getByRole("heading", { name: "Erzähl mir von deinem Training" }),
+      ).toBeVisible();
+      // ... and a stale one does not either.
+      await page.evaluate(() =>
+        window.arnoldTestHost.resend(window.arnoldTestHost.initial),
+      );
+      await page.waitForTimeout(300);
+      await expect(
+        app.getByRole("heading", { name: "Erzähl mir von deinem Training" }),
+      ).toBeVisible();
+      await app
+        .getByRole("button", { name: "Zurück zum Planvorschlag" })
+        .click();
+      await expect(
+        app.getByRole("heading", { name: "Dein Planvorschlag" }),
+      ).toBeVisible();
+      expect(errors).toEqual([]);
+    });
+  });
+}
+
+test("M4: 'Trainingsplan erstellen' in the answers builds a new draft at once", async ({
+  page,
+}) => {
+  await serve(page, async (base) => {
+    const { app, errors } = await open(
+      page,
+      base,
+      "?tool=show_arnold_onboarding",
+    );
+    await app.getByRole("button", { name: "Trainingsplan erstellen" }).click();
+    await expect(
+      app.getByRole("heading", { name: "Dein Planvorschlag" }),
+    ).toBeVisible();
+    const first = (await state(page)).plan.plan_version_id;
+
+    await app.getByRole("button", { name: "Angaben ändern" }).click();
+    await expect(
+      app.getByRole("heading", { name: "Erzähl mir von deinem Training" }),
+    ).toBeVisible();
+    await app.getByRole("button", { name: "Trainingsplan erstellen" }).click();
+    await expect(
+      app.getByRole("heading", { name: "Dein Planvorschlag" }),
+    ).toBeVisible();
+    // A draft of its own, not the stored one again.
+    expect((await state(page)).plan.plan_version_id).not.toBe(first);
+    expect(errors).toEqual([]);
+  });
+});
+
+for (const theme of ["light", "dark"] as const) {
+  test(`H4: a slow build says so and can be asked again (${theme})`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ colorScheme: theme });
+    await serve(
+      page,
+      async (base) => {
+        const held: (() => Promise<void>)[] = [];
+        await intercept(page, "build_onboarding_plan", async (n, route) => {
+          // The first attempt hangs; the second goes through.
+          if (n === 1) held.push(() => route.continue());
+          else await route.continue();
+        });
+        const { app, errors } = await open(
+          page,
+          base,
+          `?tool=show_arnold_onboarding&theme=${theme}`,
+        );
+        await app
+          .getByRole("button", { name: "Trainingsplan erstellen" })
+          .click();
+        const heading = app.getByRole("heading", {
+          name: "Deine Angaben werden ausgewertet …",
+        });
+        await expect(heading).toBeVisible();
+        // The card is transparent: paint the chat's background behind it.
+        await app.locator("body").evaluate((body, dark) => {
+          body.style.background = dark ? "#212121" : "#ffffff";
+        }, theme === "dark");
+        const slow = app.getByText("Das dauert länger als sonst.");
+        const again = app.getByRole("button", {
+          name: "Noch einmal anfragen",
+        });
+        await expect(slow).toHaveCount(0);
+        // Nothing can be changed meanwhile: no way back.
+        await expect(
+          app.getByRole("button", { name: "Eine Seite zurück" }),
+        ).toHaveCount(0);
+        await expect(
+          app.getByRole("button", { name: /^Zurück zu/, disabled: false }),
+        ).toHaveCount(0);
+        await page.clock.runFor(15_000);
+        await expect(slow).toBeVisible();
+        const axe = await new AxeBuilder({ page })
+          .include(["iframe", "main"])
+          .analyze();
+        expect(axe.violations).toEqual([]);
+        await again.click();
+        await expect(
+          app.getByRole("heading", { name: "Dein Planvorschlag" }),
+        ).toBeVisible();
+        // The late answer of the first attempt changes nothing.
+        await Promise.all(held.map((go) => go()));
+        await expect(
+          app.getByRole("heading", { name: "Dein Planvorschlag" }),
+        ).toBeVisible();
+        expect(errors).toEqual([]);
+      },
+      { clock: true },
+    );
+  });
+}
+
+test("K1: no answer in time, a lost connection and a blocked build each say what happened", async ({
+  page,
+}) => {
+  await serve(
+    page,
+    async (base) => {
+      const mode: { now: "hang" | "abort" | "blocked" | "pass" } = {
+        now: "hang",
+      };
+      const held: Route[] = [];
+      await intercept(page, "build_onboarding_plan", async (_n, route, id) => {
+        if (mode.now === "hang") held.push(route);
+        else if (mode.now === "abort") await route.abort("connectionreset");
+        else if (mode.now === "blocked")
+          await route.fulfill({
+            contentType: "application/json",
+            body: JSON.stringify({
+              jsonrpc: "2.0",
+              id,
+              result: {
+                content: [{ type: "text", text: "blocked" }],
+                structuredContent: {
+                  status: "blocked",
+                  message:
+                    "Mit diesen Tagen lässt sich kein Plan bauen. Wähle einen Ruhetag.",
+                },
+              },
+            }),
+          });
+        else await route.continue();
+      });
+      const logged: string[] = [];
+      page.on("console", (m) => {
+        if (m.type() === "error") logged.push(m.text());
+      });
+      const { app } = await open(page, base, "?tool=show_arnold_onboarding");
+      const create = app.getByRole("button", {
+        name: "Trainingsplan erstellen",
+      });
+
+      // No answer in time.
+      await create.click();
+      await expect(
+        app.getByRole("heading", {
+          name: "Deine Angaben werden ausgewertet …",
+        }),
+      ).toBeVisible();
+      await page.clock.runFor(90_000);
+      await expect(
+        app.getByText(
+          "Arnold hat nicht rechtzeitig geantwortet. Prüfe deine Verbindung und tippe noch einmal auf „Plan erstellen“.",
+        ),
+      ).toBeVisible();
+      await expect(create).toBeVisible();
+
+      // The connection is gone.
+      mode.now = "abort";
+      await create.click();
+      await expect(
+        app.getByText(/Verbindung zu Arnold ist abgebrochen|woran es lag/),
+      ).toBeVisible();
+      expect(
+        logged.some((l) =>
+          l.startsWith("[arnold] build_onboarding_plan failed"),
+        ),
+      ).toBe(true);
+
+      // Arnold refuses: its own words.
+      mode.now = "blocked";
+      await create.click();
+      await expect(
+        app.getByText(
+          "Mit diesen Tagen lässt sich kein Plan bauen. Wähle einen Ruhetag.",
+        ),
+      ).toBeVisible();
+      await expect(create).toBeVisible();
+      await expect(
+        app.getByText("Das hat nicht geklappt. Bitte versuche es noch einmal."),
+      ).toHaveCount(0);
+
+      // And then it works.
+      mode.now = "pass";
+      await create.click();
+      await expect(
+        app.getByRole("heading", { name: "Dein Planvorschlag" }),
+      ).toBeVisible();
+    },
+    { clock: true },
+  );
+});

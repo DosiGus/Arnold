@@ -292,6 +292,8 @@ export function DayPicker({
   editor: ReturnType<typeof usePlanEdit>;
 }) {
   const { edit, pending, clearError } = editor;
+  // A refused move says why right at the field, never silently jumps back.
+  const [failed, setFailed] = useState(false);
   const draft = state.plan;
   if (!draft) return null;
   const units = weekUnitsOf(draft);
@@ -325,10 +327,21 @@ export function DayPicker({
               : moveUnitEdits(units, u.id, Number(o.value));
             if (!edits.length) return;
             clearError();
-            void edit(edits);
+            setFailed(false);
+            void edit(edits).then((ok) => setFailed(!ok));
           }}
         />
       </div>
+      {failed && !pending && editor.error && (
+        <div className="basis-full" role="alert">
+          <Alert
+            color="danger"
+            variant="soft"
+            title="Der Tag wurde nicht geändert"
+            description={editor.error}
+          />
+        </div>
+      )}
       {blocked && !pending && (
         <p role="status" className="m-0 basis-full text-sm text-secondary">
           So lässt sich der Plan noch nicht bestätigen. Der Grund steht unten
