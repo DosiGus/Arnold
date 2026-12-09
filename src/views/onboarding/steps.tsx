@@ -2473,7 +2473,7 @@ export function PlanOverview({
         : `${counts.strength + counts.runs} pro Woche`,
     },
     minutes && {
-      label: "Pro Einheit",
+      label: "Im Schnitt pro Einheit",
       value: minutes.value,
       wide: minutes.value.includes("·"),
     },
