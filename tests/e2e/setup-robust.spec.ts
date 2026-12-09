@@ -510,6 +510,69 @@ test("H3: a refused day move says why at the field and does not jump back silent
     );
     // The field shows the stored day, the reason stands beside it.
     await expect(group.getByRole("button")).toHaveText(before);
+    // And only there: the card's general error box does not say it again.
+    await expect(
+      app.getByText("Zwischen zwei Beintagen braucht es einen freien Tag."),
+    ).toHaveCount(1);
+    await expect(app.getByRole("button", { name: "Schließen" })).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+});
+
+test("H3: a refusal outside a field still stands in the card's error box, once", async ({
+  page,
+}) => {
+  await serve(page, async (base) => {
+    await intercept(page, "update_plan_draft", async (_n, route, id) => {
+      await route.fulfill({
+        contentType: "application/json",
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id,
+          result: {
+            isError: true,
+            content: [{ type: "text", text: "VALIDATION_ERROR" }],
+            structuredContent: {
+              ok: false,
+              error: {
+                code: "VALIDATION_ERROR",
+                message: "Diese Übung lässt sich hier nicht ändern.",
+                recovery: "ask_user",
+                details: [],
+              },
+            },
+          },
+        }),
+      });
+    });
+    const { app, errors } = await open(
+      page,
+      base,
+      "?tool=show_arnold_onboarding",
+    );
+    await app.getByRole("button", { name: "Trainingsplan erstellen" }).click();
+    await expect(
+      app.getByRole("heading", { name: "Dein Planvorschlag" }),
+    ).toBeVisible();
+    await app
+      .getByRole("button", { name: /Ganzkörper Kniebeuge/, expanded: false })
+      .click();
+    const rows = app.getByRole("list", { name: "Übungen" });
+    await rows
+      .getByRole("button", { name: /^Aktionen für / })
+      .first()
+      .click();
+    await app
+      .getByRole("button", { name: "Sätze und Wiederholungen", exact: true })
+      .first()
+      .click();
+    await app.getByRole("button", { name: "Übernehmen" }).click();
+    await expect(
+      app.getByText("Diese Übung lässt sich hier nicht ändern."),
+    ).toHaveCount(1);
+    await expect(app.getByRole("button", { name: "Schließen" })).toHaveCount(1);
+    // No day field claims it: it is not a day's refusal.
+    await expect(app.getByText("Der Tag wurde nicht geändert")).toHaveCount(0);
     expect(errors).toEqual([]);
   });
 });
