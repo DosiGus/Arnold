@@ -151,8 +151,8 @@ describe("setup taps", () => {
     c.tap({ trainingDays: ["mon", "wed", "fri"] });
     await c.send();
     await c.idle();
-    // Strength alone: the weekdays are all the days (the server's rule).
-    expect(c.shown().days).toBe(3);
+    // Strength alone: the tapped total stays; the card names the gap.
+    expect(c.shown().days).toBe(5);
     c.tap({ run: true });
     await c.send();
     await c.idle();

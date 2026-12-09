@@ -77,7 +77,7 @@ import {
   type WeekSessionSplit,
 } from "./run-start.js";
 import { strengthDaysOf } from "../analytics/plan-insights.js";
-import { dayBudgetOf, type DayBudget } from "./day-budget.js";
+import { dayBudgetBlocks, dayBudgetOf, type DayBudget } from "./day-budget.js";
 import { type MobilityPreference } from "./mobility-contract.js";
 
 /**
@@ -230,7 +230,7 @@ export function dayBudgetProblem(
 ): string | null {
   if (readsLegacyDays(training)) return null;
   const budget = trainingDayBudget(training);
-  return budget.over || budget.restDayMissing ? budget.message_de : null;
+  return dayBudgetBlocks(budget) ? budget.message_de : null;
 }
 
 /**
@@ -1621,18 +1621,27 @@ export function mergeProfile(
     delete training.run_placement;
   // Kevin 09.12.2026: with strength and running the days are the total and
   // the fixed weekdays are the strength days within it, so neither decides
-  // the other. Strength alone, and answers of the old meaning (a placement
-  // sent or kept), keep the rule: the fixed weekdays are all the days.
+  // the other. Strength alone: the total is an answer of its own too; fixed
+  // weekdays only fill it in while it is open (`dayBudgetOf` names a gap).
+  // Answers of the old meaning (a placement sent or kept) keep the rule: the
+  // fixed weekdays are all the days.
   const merged = training as OnboardingProfile["training"];
   const daysAreTotal =
     wantsStrength(merged) && wantsRunning(merged) && !readsLegacyDays(merged);
   const days = t?.training_days;
   if (days?.length) {
     training.training_days = ordered(days, WEEKDAYS);
-    if (!daysAreTotal)
+    if (
+      !daysAreTotal &&
+      (readsLegacyDays(merged) || training.days_per_week == null)
+    )
       training.days_per_week = (training.training_days as unknown[]).length;
   } else if (
     !daysAreTotal &&
+    // The card's total is a question of its own: changing it keeps the
+    // weekdays, and the card names a gap. Only the chat's "flexibel, vier
+    // Tage" (old meaning, or no card answer) replaces them.
+    (readsLegacyDays(merged) || t?.days_change_weekly === true) &&
     t?.days_per_week !== undefined &&
     Array.isArray(training.training_days) &&
     training.training_days.length !== t.days_per_week

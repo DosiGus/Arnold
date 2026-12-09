@@ -227,17 +227,24 @@ describe("merge, completeness and the open question", () => {
     expect(next.training.training_days).toEqual(["mon", "thu"]);
   });
 
-  it("strength alone: the weekdays decide the days, as before", () => {
-    const next = mergeProfile(
+  it("strength alone: the total stays the answer, weekdays only fill an open one", () => {
+    const strengthOnly = (days_per_week: number | null) =>
       profile(
         training({
+          days_per_week,
           modules: { running: false, mobility: false, morning_routine: false },
           run: undefined,
         }),
-      ),
-      { training: { training_days: ["mon", "wed", "fri"] } },
-    );
-    expect(next.training.days_per_week).toBe(3);
+      );
+    const patch = {
+      training: { training_days: ["mon", "wed", "fri"] as const },
+    };
+    const kept = mergeProfile(strengthOnly(5), patch as never);
+    expect(kept.training.days_per_week).toBe(5);
+    expect(dayBudgetProblem(kept.training)).toContain("3 von 5 Tagen");
+    expect(
+      mergeProfile(strengthOnly(null), patch as never).training.days_per_week,
+    ).toBe(3);
   });
 
   it("too many days are saved, but the setup names the mismatch", () => {

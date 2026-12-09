@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { dayBudgetLabel, dayBudgetOf } from "../src/shared/day-budget";
+import {
+  dayBudgetBlocks,
+  dayBudgetLabel,
+  dayBudgetOf,
+} from "../src/shared/day-budget";
 import { NEEDS_REST_DAY_DE } from "../src/shared/weekdays";
 
 describe("dayBudgetOf (Kevin 09.12.2026: days in total, then per area)", () => {
@@ -96,6 +100,24 @@ describe("dayBudgetOf (Kevin 09.12.2026: days in total, then per area)", () => {
     expect(
       dayBudgetOf({ total: 2, strength: false, running: true, runCount: 3 }),
     ).toMatchObject({ over: true });
+  });
+
+  it("one area with fewer weekdays than the total: named, not dropped in silence", () => {
+    const b = dayBudgetOf({
+      total: 5,
+      strength: true,
+      running: false,
+      strengthDays: ["mon", "wed", "fri"],
+    });
+    expect(b.short).toBe(true);
+    expect(dayBudgetBlocks(b)).toBe(true);
+    expect(b.message_de).toBe(
+      "Du hast 3 von 5 Tagen gewählt. Wähle noch 2 dazu oder stelle oben 3 Tage ein.",
+    );
+    // With changing weekdays the counts are the answer: nothing missing.
+    expect(
+      dayBudgetOf({ total: 5, strength: true, running: false }).short,
+    ).toBe(false);
   });
 
   it("keeps a rest day", () => {

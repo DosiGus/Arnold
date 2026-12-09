@@ -64,7 +64,11 @@ import {
   trainingDayBudget,
 } from "../../shared/onboarding-profile.js";
 import { HEALTH_NOTICE_TEXT_VERSION } from "../../shared/health-notice.js";
-import { dayBudgetLabel, type DayBudget } from "../../shared/day-budget.js";
+import {
+  dayBudgetBlocks,
+  dayBudgetLabel,
+  type DayBudget,
+} from "../../shared/day-budget.js";
 import { WEEKDAYS, type Weekday } from "../../shared/weekdays.js";
 import type { TrainingPlanVersion } from "../../shared/plan-contract.js";
 import {
@@ -1262,10 +1266,15 @@ export function dayNoteOf(p: CardProfile): {
   if (!p.v2 || !(p.strength || p.run))
     return { label: null, message: null, blocked: false };
   const budget = dayBudgetOfCard(p);
+  // Both areas, a day of the total still free: the planner decides.
+  const open =
+    !dayBudgetBlocks(budget) && budget.free && p.strength && p.run
+      ? `Noch ${budget.free} ${budget.free === 1 ? "Tag" : "Tage"} frei. Arnold lässt ${budget.free === 1 ? "ihn" : "sie"} als Ruhetag oder nutzt ${budget.free === 1 ? "ihn" : "sie"} für lockeres Cardio.`
+      : null;
   return {
     label: dayBudgetLabel(budget),
-    message: budget.message_de,
-    blocked: budget.over || budget.restDayMissing,
+    message: budget.message_de ?? open,
+    blocked: dayBudgetBlocks(budget),
   };
 }
 

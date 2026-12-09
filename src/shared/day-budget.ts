@@ -50,6 +50,12 @@ export interface DayBudget {
   readonly over: boolean;
   /** No weekday left without strength or running. */
   readonly restDayMissing: boolean;
+  /**
+   * One area only, with fixed weekdays, and fewer of them than the total:
+   * the plan would drop the rest in silence, so the user names them or
+   * lowers the total (Kevin 09.12.2026: the total is a fixed answer).
+   */
+  readonly short: boolean;
   /** Why the answers do not fit, in plain German; null when they do. */
   readonly message_de: string | null;
 }
@@ -97,13 +103,20 @@ export function dayBudgetOf(input: DayBudgetInput): DayBudget {
   const restDayMissing =
     daysUsed > MAX_TRAINING_WEEKDAYS ||
     (total !== null && total > MAX_TRAINING_WEEKDAYS);
+  const short =
+    total !== null &&
+    input.strength !== input.running &&
+    (sDays ?? rDays) !== null &&
+    daysUsed < total;
   const message_de = restDayMissing
     ? NEEDS_REST_DAY_DE
     : over && total !== null && daysUsed > total
-      ? `Du hast ${daysUsed} Trainingstage gewählt, aber ${total} Tage pro Woche angegeben. Nimm einen Tag heraus, lege einen Lauf auf einen Krafttag oder erhöhe die Tage pro Woche.`
+      ? `Du hast ${daysUsed} Trainingstage gewählt, aber ${total} ${total === 1 ? "Tag" : "Tage"} pro Woche angegeben. Nimm einen Tag heraus, ${input.strength && input.running ? "lege einen Lauf auf einen Krafttag " : ""}oder erhöhe die Tage pro Woche.`
       : noHost
         ? `Für ${runSessions} Läufe reichen deine ${total ?? daysUsed} Tage nicht. Wähle weniger Läufe oder mehr Tage pro Woche.`
-        : null;
+        : short
+          ? `Du hast ${daysUsed} von ${total} Tagen gewählt. Wähle noch ${total! - daysUsed} dazu oder stelle oben ${daysUsed} Tage ein.`
+          : null;
   return {
     total,
     strengthSessions,
@@ -114,6 +127,11 @@ export function dayBudgetOf(input: DayBudgetInput): DayBudget {
     free: total === null ? null : Math.max(0, total - daysUsed),
     over,
     restDayMissing,
+    short,
     message_de,
   };
 }
+
+/** True when the answers about the days keep the plan from being built. */
+export const dayBudgetBlocks = (b: DayBudget): boolean =>
+  b.over || b.restDayMissing || b.short;
