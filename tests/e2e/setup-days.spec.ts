@@ -454,3 +454,39 @@ test("changing weekdays: a count of strength days and of runs, no weekdays", asy
     expect(errors).toEqual([]);
   });
 });
+
+test("the whole area row answers a tap, not only the box and the arrow", async ({
+  page,
+}) => {
+  await serve(page, {}, async (base) => {
+    const { app, errors } = await open(
+      page,
+      base,
+      "?tool=show_arnold_onboarding",
+    );
+    const box = app.getByRole("checkbox", {
+      name: "Krafttraining",
+      exact: true,
+    });
+    const row = app.locator('[data-area-row="Krafttraining"]');
+    await expect(box).not.toBeChecked();
+    // The gap right of the label, left of the row's end.
+    const gap = async () => {
+      const b = (await row.boundingBox())!;
+      return { x: b.width * 0.62, y: b.height / 2 };
+    };
+    await row.click({ position: await gap() });
+    await expect(box).toBeChecked();
+    const fold = app.getByRole("button", { name: "Krafttraining zuklappen" });
+    const unfold = app.getByRole("button", {
+      name: "Krafttraining aufklappen",
+    });
+    await expect(fold).toBeVisible();
+    await row.click({ position: await gap() });
+    await expect(unfold).toBeVisible();
+    await row.click({ position: await gap() });
+    await expect(fold).toBeVisible();
+    await expect(box).toBeChecked();
+    expect(errors).toEqual([]);
+  });
+});

@@ -170,7 +170,23 @@ function Area({
 }) {
   return (
     <div className="rounded-2xl border border-subtle bg-surface p-4">
-      <div className="flex items-center justify-between gap-3">
+      {/* The whole row answers a tap, not only the box and the arrow: the gap
+          between them felt like a lost tap on the phone. Keyboard and screen
+          reader keep the box and the arrow. */}
+      <div
+        className="-m-4 flex cursor-pointer items-center justify-between gap-3 p-4"
+        data-area-row={label}
+        onClick={(e) => {
+          if (
+            (e.target as HTMLElement).closest(
+              "button, input, label, [role=checkbox]",
+            )
+          )
+            return;
+          if (checked) onToggle();
+          else onChange(true);
+        }}
+      >
         <Checkbox checked={checked} onCheckedChange={onChange} label={label} />
         {checked && (
           <div className="flex items-center gap-2">
@@ -193,7 +209,7 @@ function Area({
               aria-expanded={open}
               aria-label={open ? `${label} zuklappen` : `${label} aufklappen`}
               onClick={onToggle}
-              className="rounded-full p-1 text-secondary focus-visible:outline-2"
+              className="-m-1.5 rounded-full p-2.5 text-secondary focus-visible:outline-2"
             >
               <ChevronDown
                 className={`size-4 transition-transform duration-300 motion-reduce:transition-none ${open ? "rotate-180" : ""}`}
