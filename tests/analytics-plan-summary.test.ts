@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { planSummaryOf } from "../src/analytics/plan-insights.js";
+import {
+  planSummaryOf,
+  strengthMinutesWanted,
+} from "../src/analytics/plan-insights.js";
 
 const day = (
   kinds: ("strength" | "run" | "mobility")[],
@@ -35,5 +38,19 @@ describe("planSummaryOf", () => {
       planSummaryOf([day(["strength"], 60), day(["run"], null)])
         .minutes_per_session,
     ).toBeNull();
+  });
+});
+
+describe("strengthMinutesWanted (M6, 09.12.2026)", () => {
+  it("names the given minutes only when strength stays well below them", () => {
+    expect(strengthMinutesWanted(52, 90)).toBe(90);
+    expect(strengthMinutesWanted(72, 90)).toBeNull();
+    expect(strengthMinutesWanted(30, 30)).toBeNull();
+    expect(strengthMinutesWanted(36, 30)).toBeNull();
+  });
+  it("treats unknown minutes as unknown, never as short", () => {
+    expect(strengthMinutesWanted(null, 90)).toBeNull();
+    expect(strengthMinutesWanted(undefined, 90)).toBeNull();
+    expect(strengthMinutesWanted(50, null)).toBeNull();
   });
 });

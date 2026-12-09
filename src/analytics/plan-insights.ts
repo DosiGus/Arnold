@@ -109,6 +109,12 @@ export interface PlanSummary {
    */
   readonly strength_minutes_per_session?: number | null;
   readonly run_minutes_per_session?: number | null;
+  /**
+   * The minutes the user gave per session, set only when the strength block
+   * stays well below them (M6, 09.12.2026): Arnold plans the sets the goal
+   * needs, not more, so the card says why the session is shorter.
+   */
+  readonly strength_minutes_wanted?: number | null;
   /** First strength or run day of the week (1 = Monday); null without one. */
   readonly first_weekday: number | null;
   readonly first_kind: "strength" | "run" | null;
@@ -195,6 +201,22 @@ export function planSummaryOf(
         }
       : {}),
   };
+}
+
+/** Below this share of the given minutes the card explains the gap (M6). */
+export const STRENGTH_TIME_SHORT_SHARE = 0.8;
+
+/**
+ * The given minutes when the planned strength block stays below
+ * {@link STRENGTH_TIME_SHORT_SHARE} of them, else null. Unknown planned
+ * minutes are unknown: null, never "short".
+ */
+export function strengthMinutesWanted(
+  planned: number | null | undefined,
+  given: number | null | undefined,
+): number | null {
+  if (typeof planned !== "number" || typeof given !== "number") return null;
+  return planned < given * STRENGTH_TIME_SHORT_SHARE ? given : null;
 }
 
 /** Strength days for n sessions, spread so that rest days fall between. */

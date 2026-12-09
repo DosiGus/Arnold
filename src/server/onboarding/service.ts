@@ -178,6 +178,7 @@ import {
 import {
   PLAN_INSIGHTS_VERSION,
   planSummaryOf,
+  strengthMinutesWanted,
   buildPlanInsights,
 } from "../../analytics/plan-insights.js";
 import {
@@ -1322,7 +1323,7 @@ export class OnboardingService {
         ? [{ session_id, minutes, budget }]
         : [];
     });
-    const summary = planSummaryOf(
+    const summed = planSummaryOf(
       week.map((entry, i) => ({
         ...entry,
         strength_minutes: days[i]!.strength_minutes,
@@ -1330,6 +1331,12 @@ export class OnboardingService {
       })),
       input.plan.cardio.map((c) => c.weekday),
     );
+    const wanted = strengthMinutesWanted(
+      summed.strength_minutes_per_session,
+      budget,
+    );
+    const summary =
+      wanted === null ? summed : { ...summed, strength_minutes_wanted: wanted };
     const strengthOnly = runs.length === 0 && input.plan.cardio.length === 0;
     // Kevin 05.12.2026: the plan in two sentences, from Arnold's figures.
     const why = planWhyOf(
