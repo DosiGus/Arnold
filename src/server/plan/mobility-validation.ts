@@ -81,7 +81,7 @@ export function mobilityValidationIssues(
     return [
       issue(
         "MOBILITY_PROFILE_MISSING",
-        "Für die Mobility-Einheiten fehlt noch die Angabe, ob und wo du Mobility willst (Morgenroutine, Einheiten, steife Bereiche). Mit update_mobility_profile festhalten.",
+        "Für die Mobility-Einheiten fehlt noch die Angabe, ob und wo du Mobility willst (Morgenroutine, Einheiten, steife Bereiche). Sag Arnold kurz, was du dir wünschst.",
       ),
     ];
 

@@ -20,7 +20,7 @@ Gespeichert im Profil (`update_mobility_profile`, `get_mobility_overview` zeigt 
 
 ## Ablauf in der Einrichtung
 
-Der Brief hat dann `mobility` und `mobility_catalog`. Erst den Kraftvorschlag mit `submit_onboarding_plan_proposal` senden. Danach über `get_onboarding_plan` und `update_plan_draft` mit `add_mobility_session` in denselben Entwurf. Nichts noch einmal abfragen, was im Brief steht.
+Bei einem Arnold-Plan legt Arnold Morgenroutine und Mobility-Einheiten beim Planbau selbst an (`build_onboarding_plan`); du legst nichts nach, auch nicht mit `add_mobility_session`, und fragst nichts erneut ab. Änderungswünsche danach mit `update_plan_draft` und `update_mobility_session`. Nur beim eigenen Plan und auf Planer v1 hat der Brief `mobility` und `mobility_catalog`: Erst den Kraftvorschlag mit `submit_onboarding_plan_proposal` senden, danach über `get_onboarding_plan` und `update_plan_draft` mit `add_mobility_session` in denselben Entwurf.
 
 ## Operationen von `update_plan_draft`
 

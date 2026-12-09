@@ -398,7 +398,7 @@ describe("running without strength", () => {
     expect(week.sessions).toEqual([]);
     expect(week.runs.length).toBeGreaterThan(0);
     expect(trainingDaysOf(week)).toHaveLength(3);
-    expect(brief.task).toContain("ohne picks");
+    expect(brief.task).toContain("build_onboarding_plan");
     expect(brief.exercise_catalog).toEqual([]);
   });
 });
@@ -586,17 +586,17 @@ describe("brief description per route (4.10 Nr. 10)", () => {
       expect(text).not.toContain(word);
   });
 
-  it("v2: names the week, the places, the candidates and the picks", async () => {
+  it("v2: sends an Arnold plan to build_onboarding_plan, the brief is for the own plan", async () => {
     await listen("v2");
     const text = await description();
     expect(text).not.toBe(BRIEF_DESCRIPTION_V1);
     for (const word of [
+      "build_onboarding_plan",
+      "einzige Weg",
+      "own_plan",
       "week_plan",
-      "slots",
-      "candidates",
-      "picks",
-      "inputs_hash",
       "conflicts",
+      "nur zur Information",
     ])
       expect(text).toContain(word);
   });

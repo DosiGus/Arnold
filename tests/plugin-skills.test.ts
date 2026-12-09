@@ -1040,22 +1040,37 @@ describe("skills for the planner (W4-05)", () => {
 
   it("explains the weekly planner flow without contradicting either route", () => {
     for (const word of [
-      "week_plan",
-      "picks",
-      "candidates",
-      "conflicts",
-      "user_wording",
-      "PLAN_PROPOSAL_INVALID",
-      "Brief neu holen",
-      "inputs_hash",
+      "build_onboarding_plan",
+      "needs_chat",
+      "blocked",
+      "retry",
+      "rebuild",
       "set_plan_override",
       "planner_route",
+      // After the setup (flow C) the places are still picked in the chat.
+      "picks",
+      "slot_id",
+      "slots",
     ])
       expect(planSkill, word).toContain(word);
-    // Runs and cardio come from the server in route v2; mobility follows.
-    expect(planSkill).toContain("kein `add_run_session`");
-    expect(planSkill).toContain("add_mobility_session");
-    // Route v1 stays described until the switch is on.
+    // H1: in the setup an Arnold plan has one way, and nothing is added after.
+    const start = planSkill.indexOf("**A. Einrichtung: Arnold-Plan**");
+    expect(start).toBeGreaterThanOrEqual(0);
+    const setup = planSkill.slice(
+      start,
+      planSkill.indexOf("**A1. Einrichtung auf Planer v1**"),
+    );
+    expect(setup).toContain("einzige Weg");
+    for (const word of [
+      "kein `get_onboarding_brief`",
+      "kein `submit_onboarding_plan_proposal`",
+      "kein `add_mobility_session` oder `add_run_session`",
+      "keine zweite Planerstellung",
+      "Keine Fachwörter",
+    ])
+      expect(setup, word).toContain(word);
+    expect(planSkill).not.toContain("Brief neu holen");
+    // Route v1 and the own plan stay described.
     expect(planSkill).toContain("submit_onboarding_plan_proposal");
     expect(planSkill).toContain("`sessions`");
   });
