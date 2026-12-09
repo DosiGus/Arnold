@@ -103,6 +103,7 @@ import {
   firstUnitNameOf,
   goalsWithoutExerciseOf,
   headCountsOf,
+  sessionMinutesOf,
 } from "../model/onboarding.js";
 import { WEEKDAYS, type Weekday } from "../../shared/weekdays.js";
 import {
@@ -997,7 +998,7 @@ export function OwnPlan({ update }: Pick<Props, "update">) {
         color="info"
         variant="soft"
         title="Schick mir deinen Plan im Chat"
-        description="Als Text, als Foto oder als Sprachnotiz. Ich übertrage ihn und zeige dir das Ergebnis zur Prüfung."
+        description="Als Text, als Foto oder als Sprachnotiz. Ich übertrage ihn und zeige dir das Ergebnis zum Durchsehen."
       />
       <Button
         color="secondary"
@@ -1365,7 +1366,7 @@ type BuildFact = {
 const FACT_SCIENCE: BuildFact = {
   icon: Flask,
   title: "Wissenschaftlich fundiert",
-  text: "Dein Plan folgt aktuellen Erkenntnissen der Trainingswissenschaft. Volumen, Intensität und Erholung richten sich nach deinem Ziel und deiner Erfahrung.",
+  text: "Dein Plan folgt aktuellen Erkenntnissen der Trainingswissenschaft. Wie viel du trainierst, wie schwer und wie viel Erholung du bekommst, richtet sich nach deinem Ziel und deiner Erfahrung.",
 };
 const FACT_INDIVIDUAL: BuildFact = {
   icon: SettingsSlider,
@@ -1568,7 +1569,7 @@ function VolumeChart({ plan }: { plan: Plan }) {
   return (
     <section className="flex flex-col gap-3 rounded-2xl border border-subtle bg-surface p-4">
       <div className="flex flex-col">
-        <h3 className="heading-xs m-0">Wöchentliches Volumen</h3>
+        <h3 className="heading-xs m-0">Sätze pro Woche</h3>
         <span className="text-sm text-secondary">{summary}</span>
       </div>
       <div
@@ -2414,6 +2415,7 @@ export function PlanOverview({
   // Units, so two sessions on one day stay two.
   const counts = headCountsOf(plan);
   const both = !!counts && counts.runs > 0 && counts.strength > 0;
+  const minutes = sessionMinutesOf(plan);
   const tiles = [
     goalText && { label: "Dein Ziel", value: goalText, wide: true },
     counts && {
@@ -2426,9 +2428,10 @@ export function PlanOverview({
         ? `${counts.strength} + ${counts.runs} pro Woche`
         : `${counts.strength + counts.runs} pro Woche`,
     },
-    sum?.minutesPerSession != null && {
+    minutes && {
       label: "Pro Einheit",
-      value: `ca. ${sum.minutesPerSession} Min.`,
+      value: minutes.value,
+      wide: minutes.value.includes("·"),
     },
   ].filter(Boolean) as { label: string; value: string; wide?: boolean }[];
 
@@ -2483,6 +2486,9 @@ export function PlanOverview({
               <Tile key={t.label} label={t.label} value={t.value} />
             ))}
           </div>
+          {minutes?.note && (
+            <p className="m-0 text-sm text-secondary">{minutes.note}</p>
+          )}
           {facts.length > 0 && (
             <dl className="m-0 flex flex-col text-sm">
               {facts.map(([k, v]) => (
@@ -2724,7 +2730,7 @@ export function PlanStep({
           color="info"
           variant="soft"
           title="Dein Plan wird noch ergänzt"
-          description="Die Einheiten erscheinen hier, sobald ChatGPT sie eingetragen hat."
+          description="Die Einheiten erscheinen hier, sobald dein Plan fertig ist."
         />
       )}
 

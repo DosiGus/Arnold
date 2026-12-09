@@ -328,7 +328,7 @@ const briefHashKey = (hash: string) => `arnold:brief:${hash.slice(0, 32)}`;
 
 /** The answer to a proposal built on answers that changed after the brief. */
 const STALE_BRIEF =
-  "Die Angaben haben sich seit dem Brief geändert (week_plan.inputs_hash passt nicht mehr). Den Brief neu holen (get_onboarding_brief) und die Plätze daraus wählen. Es wurde nichts gespeichert.";
+  "Die Angaben haben sich seit dem Brief geändert (week_plan.inputs_hash passt nicht mehr). Für einen Arnold-Plan build_onboarding_plan verwenden; ein Brief ist dafür nicht nötig. Es wurde nichts gespeichert.";
 
 /** A planner that throws or answers nothing ends the call (Handbuch 4.6). */
 const plannerFailed = () =>
@@ -2459,7 +2459,7 @@ export class OnboardingService {
     if (input.sessions.length || input.custom_exercises?.length)
       throw fail(
         "PLAN_PROPOSAL_INVALID",
-        "Im Weg arnold_plan legt Arnold die Einheiten selbst an: sessions leer lassen, keine custom_exercises, und je Platz aus week_plan.sessions eine Übung als picks (slot_id, exercise_id) senden. Es wurde nichts gespeichert.",
+        "Ein Arnold-Plan (Weg arnold_plan) wird mit build_onboarding_plan gebaut, einmalig und mit Läufen, Mobility und Morgenroutine; dieses Werkzeug ist nur für den eigenen Plan des Nutzers. Keine sessions und keine custom_exercises senden und nichts nachlegen. Es wurde nichts gespeichert.",
       );
     const { dataset, planner } = await this.plannerInputs(profile, context);
     if (!planner.ok)

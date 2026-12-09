@@ -449,7 +449,7 @@ describe("a refused proposal leaves nothing behind", () => {
       ],
     });
     expect(refused.error?.code).toBe("PLAN_PROPOSAL_INVALID");
-    expect(refused.error?.message).toContain("picks");
+    expect(refused.error?.message).toContain("build_onboarding_plan");
   });
 });
 
@@ -467,7 +467,7 @@ describe("answers changed between brief and proposal (inputs_hash)", () => {
     const before = await rows(runtime);
     const refused = await submit(service, firstPicks(first));
     expect(refused.error?.code).toBe("PLAN_PROPOSAL_INVALID");
-    expect(refused.error?.message).toContain("Brief neu holen");
+    expect(refused.error?.message).toContain("build_onboarding_plan");
     expect(refused.error?.message).toContain("inputs_hash");
     expect(await rows(runtime)).toEqual(before);
 
@@ -481,7 +481,7 @@ describe("answers changed between brief and proposal (inputs_hash)", () => {
     const { service } = await setup("v2", GYM);
     const refused = await submit(service, []);
     expect(refused.error?.code).toBe("PLAN_PROPOSAL_INVALID");
-    expect(refused.error?.message).toContain("Brief neu holen");
+    expect(refused.error?.message).toContain("build_onboarding_plan");
   });
 });
 

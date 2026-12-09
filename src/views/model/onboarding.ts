@@ -1365,6 +1365,11 @@ export function cardPlanFrom(
                   strengthDays: insights.summary.strength_days,
                   runDays: insights.summary.run_days,
                   minutesPerSession: insights.summary.minutes_per_session,
+                  strengthMinutes:
+                    insights.summary.strength_minutes_per_session ?? null,
+                  runMinutes: insights.summary.run_minutes_per_session ?? null,
+                  strengthMinutesWanted:
+                    insights.summary.strength_minutes_wanted ?? null,
                   firstWeekday: insights.summary.first_weekday,
                   firstKind: insights.summary.first_kind,
                   firstMinutes: insights.summary.first_minutes,
@@ -1419,6 +1424,35 @@ export function headCountsOf(plan: Plan): {
     unitsDiffer:
       strength !== plan.summary.strengthDays || runs !== plan.summary.runDays,
   };
+}
+
+/**
+ * The head tile "Pro Einheit" (M6): strength and running time apart, only
+ * what is planned; the mean over both is the fallback for an older answer.
+ * `note` says why strength stays below the minutes the user gave. Figures
+ * come from the server; nothing is computed here.
+ */
+export function sessionMinutesOf(plan: Plan): {
+  value: string;
+  note: string | null;
+} | null {
+  const sum = plan.summary;
+  if (!sum) return null;
+  const parts = [
+    sum.strengthMinutes != null && `Kraft ca. ${sum.strengthMinutes} Min.`,
+    sum.runMinutes != null && `Lauf ca. ${sum.runMinutes} Min.`,
+  ].filter(Boolean) as string[];
+  const value = parts.length
+    ? parts.join(" · ")
+    : sum.minutesPerSession != null
+      ? `ca. ${sum.minutesPerSession} Min.`
+      : null;
+  if (!value) return null;
+  const note =
+    sum.strengthMinutes != null && sum.strengthMinutesWanted != null
+      ? `Du hast ${sum.strengthMinutesWanted} Min. angegeben. Für dein Ziel reichen ca. ${sum.strengthMinutes} Min. Krafttraining, mehr Sätze bringen hier keinen Zusatznutzen.`
+      : null;
+  return { value, note };
 }
 
 /** The name of the week's first unit: the earliest day, not the first row. */

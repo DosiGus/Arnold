@@ -28,6 +28,7 @@ import {
   exerciseGroups,
   nextArea,
   patchOf,
+  sessionMinutesOf,
   phaseOf,
   placeByDayAsked,
   questionNumberOf,
@@ -876,5 +877,60 @@ describe("one count for the setup editor (tester findings M1, N2, N3)", () => {
     // The endurance of the fat-loss question says it is today's, not running.
     expect(off).toContain("Ausdauer bisher");
     expect(off).not.toContain("Ausdauer");
+  });
+});
+
+describe("the head tile 'Pro Einheit' (M6)", () => {
+  const planWith = (summary: Record<string, unknown>) =>
+    ({
+      summary: {
+        strengthDays: 3,
+        runDays: 2,
+        minutesPerSession: 58,
+        firstWeekday: null,
+        firstKind: null,
+        firstMinutes: null,
+        restWeekdays: [],
+        ...summary,
+      },
+      days: [],
+    }) as unknown as Parameters<typeof sessionMinutesOf>[0];
+
+  it("shows strength and running time apart", () => {
+    expect(
+      sessionMinutesOf(planWith({ strengthMinutes: 60, runMinutes: 50 })),
+    ).toEqual({ value: "Kraft ca. 60 Min. · Lauf ca. 50 Min.", note: null });
+  });
+
+  it("shows only what is planned", () => {
+    expect(
+      sessionMinutesOf(planWith({ strengthMinutes: 45, runMinutes: null }))
+        ?.value,
+    ).toBe("Kraft ca. 45 Min.");
+    expect(
+      sessionMinutesOf(planWith({ strengthMinutes: null, runMinutes: 40 }))
+        ?.value,
+    ).toBe("Lauf ca. 40 Min.");
+  });
+
+  it("falls back to the mean, and to nothing when no minutes are known", () => {
+    expect(sessionMinutesOf(planWith({}))?.value).toBe("ca. 58 Min.");
+    expect(sessionMinutesOf(planWith({ minutesPerSession: null }))).toBeNull();
+  });
+
+  it("explains a strength block well below the given minutes, with the server's figures", () => {
+    const out = sessionMinutesOf(
+      planWith({
+        strengthMinutes: 52,
+        runMinutes: null,
+        strengthMinutesWanted: 90,
+      }),
+    );
+    expect(out?.note).toBe(
+      "Du hast 90 Min. angegeben. Für dein Ziel reichen ca. 52 Min. Krafttraining, mehr Sätze bringen hier keinen Zusatznutzen.",
+    );
+    expect(
+      sessionMinutesOf(planWith({ strengthMinutes: 52 }))?.note,
+    ).toBeNull();
   });
 });

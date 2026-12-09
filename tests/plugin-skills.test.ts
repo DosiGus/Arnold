@@ -1062,14 +1062,13 @@ describe("skills for the planner (W4-05)", () => {
     );
     expect(setup).toContain("einzige Weg");
     for (const word of [
-      "kein `get_onboarding_brief`",
+      "Kein `get_onboarding_brief`",
       "kein `submit_onboarding_plan_proposal`",
       "kein `add_mobility_session` oder `add_run_session`",
       "keine zweite Planerstellung",
       "Keine Fachwörter",
     ])
       expect(setup, word).toContain(word);
-    expect(planSkill).not.toContain("Brief neu holen");
     // Route v1 and the own plan stay described.
     expect(planSkill).toContain("submit_onboarding_plan_proposal");
     expect(planSkill).toContain("`sessions`");
