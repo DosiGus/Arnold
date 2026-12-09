@@ -1283,6 +1283,25 @@ export function followWeekdayNames(
     // Nothing free: the old name is better than the placeholder.
     rename(u.id, next.find((n) => !nameTaken(model, n, u.id)) ?? u.name);
   }
+  // Mobility after strength is on its strength session's day and carries
+  // that day in brackets ("Mobility nach dem Krafttraining (Montag)"): it
+  // follows when that session moves (found in the ChatGPT check 09.12.).
+  for (const id of model.mobilityOrder) {
+    const state = model.mobilitySessions.get(id)!;
+    const { placement, after_session_id: host, session_name } = state.current;
+    if (placement !== "after_strength" || !host) continue;
+    const old = before.get(host);
+    const now = model.sessionSettings.get(host)?.preferred_weekday ?? null;
+    const match = DAY_SUFFIX.exec(session_name);
+    if (!match || match[2] === undefined || !old || !now || old === now)
+      continue;
+    const day = DAY_NAMES[now - 1]!;
+    const next = [
+      `${match[1]} (${day})`,
+      ...ORDINALS.map((nth) => `${match[1]}, ${nth} am ${day}`),
+    ].find((n) => !nameTaken(model, n, id));
+    if (next) state.current = { ...state.current, session_name: next };
+  }
 }
 
 const NO_WEEKDAY =

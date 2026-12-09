@@ -130,6 +130,49 @@ describe("moving a session to another day", () => {
     expect(await dayOf(strength.session_id)).toBe(6);
   });
 
+  it("mobility after strength takes its session's new day into its name", async () => {
+    const { c, plan, move } = await setup();
+    const strength = (await plan()).sessions[0]!;
+    const day = strength.preferred_weekday!;
+    const names = [
+      "Montag",
+      "Dienstag",
+      "Mittwoch",
+      "Donnerstag",
+      "Freitag",
+      "Samstag",
+      "Sonntag",
+    ];
+    const added = await c.edit([
+      {
+        type: "add_mobility_session",
+        kind: "session",
+        session_name: `Mobility nach dem Krafttraining (${names[day - 1]})`,
+        minutes: 15,
+        exercise_ids: [
+          "mob_cat_cow",
+          "mob_childs_pose",
+          "mob_thread_needle",
+          "mob_open_book",
+          "mob_worlds_greatest",
+          "mob_kneeling_hip_flexor",
+        ],
+        placement: "after_strength",
+        after_session_id: strength.session_id,
+      },
+    ]);
+    expect(added.ok, JSON.stringify(added.error)).toBe(true);
+    const target = day === 7 ? 6 : 7;
+    const done = await move(strength.session_id, target);
+    expect(done.ok, JSON.stringify(done.error)).toBe(true);
+    const routine = ((await plan()).mobility_sessions ?? []).find(
+      (m) => m.after_session_id === strength.session_id,
+    )!;
+    expect(routine.session_name).toBe(
+      `Mobility nach dem Krafttraining (${names[target - 1]})`,
+    );
+  });
+
   it("a title with a weekday goes along with the move", async () => {
     const { plan, move } = await setup();
     const named = (await plan()).sessions.find((s) =>
