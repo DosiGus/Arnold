@@ -1077,6 +1077,8 @@ for (const theme of ["light", "dark"] as const) {
       const sent = page.locator("#host-messages li");
       const audit = async (name: string) => {
         await shot(page, `${name}-${theme}`);
+        // The tips fade in: measure colours without the fade (CI caught one).
+        await page.emulateMedia({ reducedMotion: "reduce" });
         const axe = await new AxeBuilder({ page })
           .include(["iframe", "main"])
           .analyze();
