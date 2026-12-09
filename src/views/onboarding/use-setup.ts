@@ -294,8 +294,13 @@ export function useSetup(
         setBuildFailed(name === "plan");
         setError(setupErrorText(e, name === "plan" ? "build" : undefined));
         // A card behind the stored state (changed in the chat) would repeat
-        // the same refused call for ever: show what is stored now.
-        if (e instanceof ArnoldCallError && BEHIND.includes(e.code))
+        // the same refused call for ever: show what is stored now. The same
+        // after a refused plan: the host may have kept the stored state back
+        // (no `_meta`), or the call may have stored a draft before it failed.
+        if (
+          name === "plan" ||
+          (e instanceof ArnoldCallError && BEHIND.includes(e.code))
+        )
           await readTool
             .call()
             .then(accept)

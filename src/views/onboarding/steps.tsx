@@ -748,7 +748,9 @@ function AnswerInput({
             }))}
           />
           <p className="m-0 text-xs text-secondary">
-            Cardio ist Ausdauer wie Gehen, Radfahren oder Laufen, alles zusammen. Es hat mit den Läufen in deinem Plan nichts zu tun. Ungefähr reicht.
+            Cardio ist Ausdauer wie Gehen, Radfahren oder Laufen, alles
+            zusammen. Es hat mit den Läufen in deinem Plan nichts zu tun.
+            Ungefähr reicht.
           </p>
         </>
       );

@@ -615,6 +615,13 @@ test("R2-K 1/2: a refused plan says why at the button and the editor stays as it
   await serve(
     page,
     async (base) => {
+      // A build that takes its time, as on the real server: the wait screen
+      // is up for good before the refusal comes (a quick one let the editor's
+      // leaving animation hide the loss).
+      await intercept(page, "build_onboarding_plan", async (_n, route) => {
+        await new Promise((r) => setTimeout(r, 1500));
+        await route.continue();
+      });
       const { app, errors } = await open(
         page,
         base,
@@ -737,6 +744,55 @@ test("R2-K 10: without any goal the box 'Deine Ziele' stays and says why", async
       app.getByText(
         "Gerade gibt es keine Ziele, weil du keine aktuelle Leistung angegeben hast.",
       ),
+    ).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+});
+
+test("R2-K 6: after a refusal the card shows what is stored, also when the host kept the state back", async ({
+  page,
+}) => {
+  await serve(page, async (base) => {
+    // The answers change elsewhere (the chat) while the card asks for a plan;
+    // the refusal comes without the card's `_meta`.
+    await intercept(page, "build_onboarding_plan", async (_n, route, id) => {
+      const saved = await rpc(page, "update_onboarding_profile", {
+        request_id: crypto.randomUUID(),
+        profile: { training: { session_minutes: 60 } },
+      });
+      expect(saved.ok).toBe(true);
+      await route.fulfill({
+        contentType: "application/json",
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id,
+          result: {
+            content: [{ type: "text", text: "blocked" }],
+            structuredContent: {
+              status: "blocked",
+              message: "Für deine Angaben fehlt noch etwas.",
+            },
+          },
+        }),
+      });
+    });
+    const { app, errors } = await open(
+      page,
+      base,
+      "?tool=show_arnold_onboarding",
+    );
+    await app.getByRole("button", { name: "Trainingsplan erstellen" }).click();
+    await expect(
+      app.getByText("Für deine Angaben fehlt noch etwas."),
+    ).toBeVisible();
+    await app.getByRole("button", { name: "Krafttraining aufklappen" }).click();
+    const skip = app.getByRole("button", { name: "Überspringen" });
+    for (let n = 0; n < 12 && (await skip.count()) > 0; n++)
+      await skip.first().click();
+    await app.getByRole("button", { name: "Krafttraining aufklappen" }).click();
+    // The stored 60 minutes, not the 30 the card held before.
+    await expect(
+      app.getByRole("button", { name: /^Pro Training 60 Min\./ }),
     ).toBeVisible();
     expect(errors).toEqual([]);
   });
