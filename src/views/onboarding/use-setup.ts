@@ -31,7 +31,6 @@ import {
   signalsBuildStart,
   type BuildWaited,
   type CardProfile,
-  withPlacement,
 } from "../model/onboarding.js";
 
 /** How often the card reads the state while ChatGPT builds the plan. */
@@ -239,33 +238,12 @@ export function useSetup(
     return queue.current;
   }, [updateTool, readTool, accept]);
 
-  // The running weekdays: kept here for the placement and stored with the
-  // run answer (`training.run.weekdays`, 05.12.2026).
-  const [runDays, setRunDays] = useState<CardProfile["runDays"]>();
-  const runDaysRef = useRef(runDays);
-
   const update = useCallback(
     (all: Partial<CardProfile>) => {
       // While the plan is asked for, the answers are not changed under it.
       if (creating.current) return;
-      const { runDays: days, ...rest } = all;
-      const picked: Partial<CardProfile> = days
-        ? { ...rest, runDays: days }
-        : rest;
-      if (days) {
-        setRunDays(days);
-        runDaysRef.current = days;
-      }
-      // The placement follows both day lists: when the strength days or the
-      // areas change after the runs were picked, it is derived again.
-      const now = {
-        ...cardProfileOf(confirmed.current.session.profile),
-        ...pending.current,
-        ...picked,
-      };
-      const change = withPlacement(picked, now, runDaysRef.current);
-      setLocal((l) => ({ ...l, ...change }));
-      pending.current = { ...pending.current, ...change };
+      setLocal((l) => ({ ...l, ...all }));
+      pending.current = { ...pending.current, ...all };
       if (timer.current) clearTimeout(timer.current);
       timer.current = setTimeout(() => void flush(), 350);
     },
@@ -362,9 +340,9 @@ export function useSetup(
       : v.profile;
     return askForArea({
       ...v,
-      profile: runDays ? { ...profile, runDays } : profile,
+      profile,
     });
-  }, [state, wearable, local, runDays, route]);
+  }, [state, wearable, local, route]);
 
   return {
     watch,

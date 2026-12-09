@@ -5,8 +5,7 @@
 import { describe, expect, test } from "vitest";
 import {
   cardProfileOf,
-  restDayMissing,
-  withPlacement,
+  dayNoteOf,
   type CardProfile,
 } from "../src/views/model/onboarding";
 import { specsOf } from "../src/analytics/planner/template-slots";
@@ -131,35 +130,6 @@ describe("stresstest r2 A: runs never fall away silently", () => {
   });
 });
 
-describe("stresstest r2 A (d): the placement follows the stored running days", () => {
-  test("after a reload a change of the strength days derives the placement again", () => {
-    const stored = cardProfileOf({
-      path: "arnold_plan",
-      person: {},
-      training: {
-        primary_goal: "muscle_gain",
-        experience: null,
-        days_per_week: 3,
-        session_minutes: 60,
-        environment: "gym",
-        training_days: ["mon", "wed", "fri"],
-        modules: { strength: true, running: true },
-        run: { runs_per_week: 2, weekdays: ["tue", "thu"] },
-        run_placement: "extra",
-      },
-      revision: 3,
-      updated_at_utc: null,
-    } as any);
-    const picked: Partial<CardProfile> = {
-      trainingDays: ["tue", "thu", "sat"],
-      days: 3,
-    };
-    const now = { ...stored, ...picked } as CardProfile;
-    // Nothing remembered in the card after the reload.
-    expect(withPlacement(picked, now, undefined).runPlacement).toBe("combine");
-  });
-});
-
 describe("fixed hybrid weeks from the browser stress test", () => {
   const hybrid = async (
     trainingDays: Weekday[],
@@ -257,10 +227,10 @@ describe("fixed hybrid weeks from the browser stress test", () => {
         strength_background: { recent: "regular", years },
       });
       expect(
-        restDayMissing({
+        dayNoteOf({
           ...cardProfileOf(r.saved.state.session.profile),
           v2: true,
-        }),
+        }).blocked,
       ).toBe(true);
       expect(r.brief?.week_plan.conflicts.map((c: any) => c.code)).toContain(
         "no_rest_day",
@@ -292,10 +262,7 @@ describe("fixed hybrid weeks from the browser stress test", () => {
       },
     );
     const card = { ...cardProfileOf(r.saved.state.session.profile), v2: true };
-    expect(restDayMissing(card)).toBe(false);
-    expect(withPlacement({ daysChange: true }, card).runPlacement).toBe(
-      "extra",
-    );
+    expect(dayNoteOf(card).blocked).toBe(false);
     expect(r.brief?.week_plan.conflicts.map((c: any) => c.code)).not.toContain(
       "no_rest_day",
     );

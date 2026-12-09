@@ -67,7 +67,6 @@ import {
   type PlanDay,
   type Profile,
 } from "../demo/model.js";
-import { NEEDS_REST_DAY_DE } from "../../shared/weekdays.js";
 import {
   AREA_IDS,
   areaComplete,
@@ -79,12 +78,13 @@ import {
   parseRunTime,
   notesError,
   personNumber,
-  restDayMissing,
+  dayNoteOf,
+  daysChangeAsked,
+  hasArea,
   type PersonNumberKey,
   runPacesText,
   withRunPaces,
   runRefDate,
-  runDaysChange,
   runRefWhenOf,
   type AreaId,
   type CardProfile,
@@ -107,7 +107,7 @@ import {
   headCountsOf,
   sessionMinutesOf,
 } from "../model/onboarding.js";
-import { WEEKDAYS, type Weekday } from "../../shared/weekdays.js";
+import { WEEKDAYS } from "../../shared/weekdays.js";
 import {
   BODY_AREA_LABEL,
   BODY_AREAS,
@@ -531,18 +531,54 @@ function Ask({
   );
 }
 
-/** Preselected weekdays; the user confirms or changes them with "Weiter". */
-const DEFAULT_STRENGTH_DAYS: Weekday[] = ["mon", "wed", "fri"];
-const DEFAULT_RUN_DAYS: Weekday[] = ["thu", "sun"];
+/** Counts the days questions offer: one to six, a rest day always stays. */
+const DAY_COUNTS = [1, 2, 3, 4, 5, 6] as const;
 
-/** Applies a default once, when its question opens and nothing is answered. */
-function DefaultOnOpen({ when, apply }: { when: boolean; apply: () => void }) {
-  useEffect(() => {
-    if (when) apply();
-    // Only when the question opens: later taps must not be overwritten.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  return null;
+/**
+ * "x von y Tagen vergeben" under the day questions, and why the answers do
+ * not fit (words and count from `day-budget.ts`, nothing counted here).
+ */
+function DayNote({ p }: { p: CardProfile }) {
+  const note = dayNoteOf(p);
+  if (!note.label) return null;
+  return (
+    <div className="flex flex-col gap-1">
+      <p
+        role="status"
+        className={`m-0 text-sm font-medium ${note.blocked ? "text-danger" : "text-secondary"}`}
+      >
+        {note.label}
+      </p>
+      {note.message && (
+        <p className="m-0 text-sm text-danger">{note.message}</p>
+      )}
+    </div>
+  );
+}
+
+/** "Meine Tage wechseln": the weeks have no fixed weekdays, only counts. */
+function DaysChangeToggle({
+  p,
+  update,
+}: {
+  p: CardProfile;
+  update: (change: Partial<CardProfile>) => void;
+}) {
+  if (!daysChangeAsked(p)) return null;
+  const on = p.daysChange === true;
+  return (
+    <Button
+      aria-pressed={on}
+      pill
+      size="md"
+      color={on ? "primary" : "secondary"}
+      variant={on ? "solid" : "outline"}
+      className="self-start"
+      onClick={() => update({ daysChange: !on })}
+    >
+      Meine Tage wechseln
+    </Button>
+  );
 }
 
 const numbers = (list: readonly number[], unit = "") =>
@@ -648,50 +684,49 @@ function AnswerInput({
           />
         </>
       );
-    case "daysChange":
-      return (
-        <SegmentedControl
-          aria-label="Wechselnde Trainingstage"
-          pill
-          block
-          value={p.daysChange === undefined ? "" : p.daysChange ? "yes" : "no"}
-          onChange={(v) => pick({ daysChange: v === "yes" })}
-        >
-          <SegmentedControl.Option value="yes">Ja</SegmentedControl.Option>
-          <SegmentedControl.Option value="no">
-            Nein, meist gleich
-          </SegmentedControl.Option>
-        </SegmentedControl>
-      );
     case "days":
-      if (p.daysChange)
-        return (
-          <Choice
-            label="Tage pro Woche"
-            value={p.days ? String(p.days) : undefined}
-            onChange={(d) => pick({ days: Number(d) })}
-            options={numbers([1, 2, 3, 4, 5, 6, 7])}
-          />
-        );
       return (
-        <>
-          <DefaultOnOpen
-            when={p.days === undefined}
-            apply={() => update({ trainingDays: DEFAULT_STRENGTH_DAYS })}
-          />
+        <div className="flex flex-col gap-3">
           <MultiSegmented
-            label="Trainingstage"
-            value={p.trainingDays}
+            label="Krafttage"
+            value={p.daysChange === true ? [] : p.trainingDays}
             onChange={(trainingDays) => {
               // At least one day stays: an empty list would not be stored.
-              if (trainingDays.length) update({ trainingDays });
+              if (trainingDays.length)
+                update({
+                  trainingDays,
+                  ...(p.daysChange ? { daysChange: false } : {}),
+                });
             }}
             options={WEEKDAYS.map((d, i) => ({
               value: d,
               label: WEEKDAY_SHORT[i],
             }))}
           />
-        </>
+          <DaysChangeToggle p={p} update={update} />
+          {p.daysChange === true && (
+            <p className="m-0 text-xs text-secondary">
+              {p.run
+                ? "Im nächsten Schritt sagst du, wie viele der Tage Krafttraining sind."
+                : "Du trainierst an wechselnden Tagen, so oft wie oben angegeben."}
+            </p>
+          )}
+          <DayNote p={p} />
+        </div>
+      );
+    case "strengthCount":
+      return (
+        <div className="flex flex-col gap-3">
+          <Choice
+            label="Krafttage pro Woche"
+            value={p.strengthDays ? String(p.strengthDays) : undefined}
+            onChange={(n) => pick({ strengthDays: Number(n) })}
+            options={numbers(
+              p.days ? DAY_COUNTS.filter((n) => n <= p.days!) : DAY_COUNTS,
+            )}
+          />
+          <DayNote p={p} />
+        </div>
       );
     case "minutes":
       return (
@@ -832,49 +867,43 @@ function AnswerInput({
       );
     case "runDays":
       return (
-        <>
-          <DefaultOnOpen
-            when={p.runsPerWeek === undefined}
-            apply={() =>
-              update({
-                runDays: DEFAULT_RUN_DAYS,
-                ...runDaysChange(
-                  DEFAULT_RUN_DAYS,
-                  p.daysChange ? undefined : p.trainingDays,
-                  p.strength,
-                ),
-              })
-            }
-          />
-          {p.strength && (
-            <p className="m-0 text-xs text-secondary">
-              Harte Läufe und Beintraining werden nie am selben Tag geplant.
-            </p>
+        <div className="flex flex-col gap-3">
+          {p.daysChange === true ? (
+            <Choice
+              label="Läufe pro Woche"
+              value={p.runsPerWeek ? String(p.runsPerWeek) : undefined}
+              onChange={(n) => pick({ runsPerWeek: Number(n) })}
+              options={numbers(DAY_COUNTS)}
+            />
+          ) : (
+            <>
+              {p.strength && (
+                <p className="m-0 text-xs text-secondary">
+                  Ein Lauf an einem Krafttag kommt nach dem Krafttraining. Harte
+                  Läufe und Beintraining werden nie am selben Tag geplant.
+                </p>
+              )}
+              <MultiSegmented
+                label="Lauftage"
+                value={p.runDays}
+                onChange={(runDays) => {
+                  // At least one day stays: a run answer needs one.
+                  if (runDays.length) update({ runDays });
+                }}
+                options={WEEKDAYS.map((d, i) => ({
+                  value: d,
+                  label: WEEKDAY_SHORT[i],
+                  ...(p.strength && p.trainingDays?.includes(d)
+                    ? { hint: "Kraft" }
+                    : {}),
+                }))}
+              />
+            </>
           )}
-          <MultiSegmented
-            label="Lauftage"
-            value={p.runDays}
-            onChange={(runDays) => {
-              // At least one day stays: a run answer needs one.
-              if (runDays.length)
-                update({
-                  runDays,
-                  ...runDaysChange(
-                    runDays,
-                    p.daysChange ? undefined : p.trainingDays,
-                    p.strength,
-                  ),
-                });
-            }}
-            options={WEEKDAYS.map((d, i) => ({
-              value: d,
-              label: WEEKDAY_SHORT[i],
-              ...(p.strength && p.trainingDays?.includes(d)
-                ? { hint: "Kraft" }
-                : {}),
-            }))}
-          />
-        </>
+          {/* With strength the question of changing days is asked there. */}
+          {!p.strength && <DaysChangeToggle p={p} update={update} />}
+          <DayNote p={p} />
+        </div>
       );
 
     case "performance":
@@ -1161,7 +1190,9 @@ export function ProfileStep({
     if ("value" in read) update({ [key]: read.value } as Partial<Profile>);
   };
   const errors = Object.values(invalid).filter(Boolean);
-  const noRestDay = restDayMissing(p);
+  // The days must fit the total (and leave a rest day) before a plan is asked.
+  const dayNote = dayNoteOf(p);
+  const noRestDay = dayNote.blocked;
   // One count for the badge and for every "Frage x von n" below.
   const overall = editorProgress(p, skipped);
   // Too long wishes stay in the field, unsent, and the button waits.
@@ -1256,6 +1287,33 @@ export function ProfileStep({
                 </div>
               )}
             </Section>
+
+            {(p.strength || p.run || !hasArea(p)) && (
+              <Section
+                title="An wie vielen Tagen pro Woche willst du insgesamt trainieren?"
+                hint="Kraft und Ausdauer zusammen."
+                aside={
+                  p.days !== undefined ? (
+                    <CheckCircleFilled
+                      className="size-4 text-success"
+                      role="img"
+                      aria-label="beantwortet"
+                    />
+                  ) : (
+                    <Badge color="secondary" variant="soft" size="sm">
+                      Pflicht
+                    </Badge>
+                  )
+                }
+              >
+                <Choice
+                  label="Tage pro Woche insgesamt"
+                  value={p.days ? String(p.days) : undefined}
+                  onChange={(d) => update({ days: Number(d) })}
+                  options={numbers(DAY_COUNTS)}
+                />
+              </Section>
+            )}
 
             <Section title="Was möchtest du mit Arnold machen?">
               <div className="flex flex-col gap-2.5">
@@ -1370,9 +1428,9 @@ export function ProfileStep({
                   Bitte kürze erst „Wünsche oder Schonbereiche“.
                 </p>
               )}
-              {noRestDay && (
+              {noRestDay && dayNote.message && (
                 <p role="status" className="m-0 text-center text-sm">
-                  {NEEDS_REST_DAY_DE}
+                  {dayNote.message}
                 </p>
               )}
               {/* Arnold's refusal, at the button that asked for the plan. */}

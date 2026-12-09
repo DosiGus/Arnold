@@ -12,9 +12,10 @@ import {
   editorProgress,
   noGoalsReasonOf,
   questionNumberOf,
-  restDayMissing,
+  dayNoteOf,
   type CardProfile,
 } from "../src/views/model/onboarding";
+import { NEEDS_REST_DAY_DE } from "../src/shared/weekdays";
 import { proposedPlan, STRENGTH } from "./helpers/v2-proposal";
 
 const base: CardProfile = {
@@ -31,60 +32,83 @@ describe("2: the days are checked before the plan is asked for", () => {
   const both: CardProfile = {
     ...base,
     run: true,
-    runPlacement: "extra",
-    daysChange: true,
+    days: 4,
+    trainingDays: ["mon", "thu"],
+    runDays: ["tue", "fri"],
   };
+  const note = (p: Partial<CardProfile>) => dayNoteOf({ ...both, ...p });
 
-  it("stops five strength days and two runs on days of their own", () => {
-    expect(restDayMissing({ ...both, days: 5, runsPerWeek: 2 })).toBe(true);
-    // Fixed strength days with a count of runs are the same week.
-    expect(
-      restDayMissing({
-        ...both,
-        daysChange: false,
-        trainingDays: ["mon", "tue", "wed", "thu", "fri"],
-        runsPerWeek: 2,
-      }),
-    ).toBe(true);
-    // Fixed running days with a count of strength days too.
-    expect(restDayMissing({ ...both, days: 5, runDays: ["sat", "sun"] })).toBe(
-      true,
+  it("counts the days given against the total and lets them pass", () => {
+    expect(note({})).toMatchObject({
+      label: "4 von 4 Tagen vergeben",
+      message: null,
+      blocked: false,
+    });
+    // A run on a strength weekday comes after the strength: no day of its own.
+    expect(note({ runDays: ["mon", "fri"] }).label).toBe(
+      "3 von 4 Tagen vergeben",
     );
+    expect(note({ days: 5 }).label).toBe("4 von 5 Tagen vergeben");
   });
 
-  it("lets pass what fits, runs on strength days and what the planner may cut", () => {
-    expect(restDayMissing({ ...both, days: 4, runsPerWeek: 2 })).toBe(false);
-    expect(restDayMissing({ ...both, days: 5, runsPerWeek: 1 })).toBe(false);
-    // Runs placed after the strength add no day.
-    expect(
-      restDayMissing({
-        ...both,
-        runPlacement: "combine",
-        days: 5,
-        runsPerWeek: 2,
-      }),
-    ).toBe(false);
-    // Strength alone, running alone and the old planner are not checked here.
-    expect(
-      restDayMissing({ ...both, run: false, days: 5, runsPerWeek: 2 }),
-    ).toBe(false);
-    expect(
-      restDayMissing({ ...both, v2: false, days: 5, runsPerWeek: 2 }),
-    ).toBe(false);
-    // Four strength days and three runs may be cut to two runs by the
-    // planner for a beginner: the card does not decide that.
-    expect(restDayMissing({ ...both, days: 4, runsPerWeek: 3 })).toBe(false);
+  it("blocks more days than the total, with the shared words", () => {
+    // Four strength days and two other run days make six of four.
+    const over = note({
+      trainingDays: ["mon", "tue", "wed", "thu"],
+      runDays: ["fri", "sat"],
+    });
+    expect(over.blocked).toBe(true);
+    expect(over.label).toBe("6 von 4 Tagen vergeben");
+    expect(over.message).toMatch(/6 Trainingstage gewählt, aber 4 Tage/);
   });
 
-  it("still stops seven fixed days", () => {
+  it("blocks seven days with the rest day message", () => {
+    const seven = note({
+      days: 6,
+      trainingDays: ["mon", "tue", "wed", "thu", "fri"],
+      runDays: ["sat", "sun"],
+    });
+    expect(seven.blocked).toBe(true);
+    expect(seven.message).toBe(NEEDS_REST_DAY_DE);
+    // Seven as the total is no week either.
+    expect(note({ days: 7 }).blocked).toBe(true);
+  });
+
+  it("counts changing days by the numbers, the weekdays stored before do not count", () => {
+    const changing = note({
+      daysChange: true,
+      strengthDays: 3,
+      runsPerWeek: 1,
+    });
+    expect(changing).toMatchObject({
+      label: "4 von 4 Tagen vergeben",
+      blocked: false,
+    });
+    // Three strength days and two runs after 4 days: one run after strength.
     expect(
-      restDayMissing({
-        ...both,
-        daysChange: false,
-        trainingDays: ["mon", "tue", "wed", "thu", "fri"],
-        runDays: ["sat", "sun"],
-      }),
+      note({ daysChange: true, strengthDays: 3, runsPerWeek: 2 }).blocked,
+    ).toBe(false);
+    // Five strength days next to a total of four.
+    expect(
+      note({ daysChange: true, strengthDays: 5, runsPerWeek: 1 }).blocked,
     ).toBe(true);
+    // Strength alone: the count is the total, nothing to add up.
+    expect(dayNoteOf({ ...base, days: 4, daysChange: true })).toMatchObject({
+      label: "4 von 4 Tagen vergeben",
+      blocked: false,
+    });
+  });
+
+  it("says nothing without a total or on the old route", () => {
+    expect(note({ days: undefined }).label).toBeNull();
+    expect(note({ v2: false })).toEqual({
+      label: null,
+      message: null,
+      blocked: false,
+    });
+    expect(dayNoteOf({ ...both, strength: false, run: false })).toMatchObject({
+      blocked: false,
+    });
   });
 });
 
@@ -101,10 +125,20 @@ describe("9: 'Frage x von n' counts the area, the badge all areas", () => {
     const r = areaProgress("run", p);
     expect(a.total).toBe(areaQuestions("strength", p).length);
     expect(r.total).toBe(areaQuestions("run", p).length);
+    // ... and the days in total, asked under "Über dich" for both areas.
     expect(editorProgress(p)).toEqual({
       done: a.done + r.done,
-      total: a.total + r.total,
+      total: a.total + r.total + 1,
     });
+    expect(editorProgress({ ...p, days: 4 })).toEqual({
+      done: a.done + r.done + 1,
+      total: a.total + r.total + 1,
+    });
+    // Mobility alone has no days to count.
+    const mobility = { ...p, strength: false, run: false, mobility: true };
+    expect(editorProgress(mobility).total).toBe(
+      areaQuestions("mobility", mobility).length,
+    );
   });
 
   it("starts every area at question 1 and does not move with the other area", () => {

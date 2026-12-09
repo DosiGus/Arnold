@@ -14,12 +14,11 @@ import {
   type OnboardingState,
 } from "../../shared/onboarding-contract.js";
 import type { z } from "zod";
-import { NEEDS_REST_DAY_DE } from "../../shared/weekdays.js";
 import { useOpeningResult } from "../arnold-client.js";
 import { useHostTheme } from "../use-host-theme.js";
 import {
   editedSinceProposal,
-  restDayMissing,
+  dayNoteOf,
   stepBackOf,
 } from "../model/onboarding.js";
 import { AppShell } from "./app.js";
@@ -176,7 +175,7 @@ function Flow({
   const alert =
     key === "profile" &&
     (s.buildError !== null ||
-      (s.error === NEEDS_REST_DAY_DE && restDayMissing(view.profile)))
+      (s.error !== null && s.error === dayNoteOf(view.profile).message))
       ? null
       : s.error;
   const onBack =
