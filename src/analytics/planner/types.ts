@@ -273,6 +273,12 @@ export interface PlannerProfile {
     run_gap: "none" | "lt3m" | "3to12m" | "gt12m" | null;
     /** Laufziele der Karte (fit, schneller, länger); fehlt = keine Angabe. */
     aims?: Array<"fitness" | "faster" | "longer">;
+    /**
+     * Tester round 2 (09.12.2026): more than 10 runs in the last three
+     * months (`background.recent` gt10) = true, fewer or none = false;
+     * absent or null = unknown.
+     */
+    runs_regularly?: boolean | null;
   } | null;
   /** Mobility-Teil; null ohne Mobility. */
   mobility: {

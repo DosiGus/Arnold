@@ -395,8 +395,9 @@ export function checkRunWeek(
   const growthOver = longs.filter(
     (r) => r.minutes !== null && r.minutes > context.long_cap_min + EPS,
   );
-  const growthBasis =
-    context.longest_4w_min === null
+  const growthBasis = context.long_cap_by_user
+    ? `Deine Obergrenze für den langen Lauf sind ${context.long_cap_min} min.`
+    : context.longest_4w_min === null
       ? "Der längste Lauf der letzten vier Wochen ist unbekannt: Startwert der Erfahrung."
       : `Längster Lauf der letzten vier Wochen ${context.longest_4w_min} min, plus höchstens ${LONG_GROWTH_MAX_MIN} min.`;
   results.push(

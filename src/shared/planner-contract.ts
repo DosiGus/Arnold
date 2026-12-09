@@ -301,6 +301,8 @@ export const PlannerProfileSchema = z.object({
         .array(z.enum(["fitness", "faster", "longer"]))
         .max(3)
         .optional(),
+      /** More than 10 runs in the last three months; absent or null = unknown. */
+      runs_regularly: z.boolean().nullable().optional(),
     })
     .nullable(),
   mobility: z

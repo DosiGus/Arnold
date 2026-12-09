@@ -445,7 +445,9 @@ export function scheduleRunWeek(input: ScheduleRunWeekInput): RunWeekSchedule {
       shortenLong(
         tooLong,
         context.long_cap_min,
-        "Höchstens 15 Minuten länger als der längste Lauf der letzten vier Wochen.",
+        context.long_cap_by_user
+          ? `Deine Obergrenze für den langen Lauf sind ${context.long_cap_min} Minuten.`
+          : "Höchstens 15 Minuten länger als der längste Lauf der letzten vier Wochen.",
       );
       continue;
     }
