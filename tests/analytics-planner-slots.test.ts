@@ -118,7 +118,15 @@ describe("sessionSlots: building (F26, F34–F38)", () => {
     const r = sessionSlots(
       input({ budget_min: 120 }, { session_minutes: 120 }),
     );
-    const s = r.session;
+    // Kevin 09.12.2026: 120 minutes also bring the four places of a long
+    // session (from 75 minutes), after the table's five.
+    expect(r.session.slots.map((x) => x.slot_id)).toEqual(
+      TEMPLATE_SLOTS.fb_a.map((_, i) => `S1-${i + 1}`),
+    );
+    expect(
+      TEMPLATE_SLOTS.fb_a.filter((x) => x.from_min === undefined),
+    ).toHaveLength(5);
+    const s = { ...r.session, slots: r.session.slots.slice(0, 5) };
     expect(s.slots.map((x) => x.slot_id)).toEqual([
       "S1-1",
       "S1-2",
@@ -155,10 +163,20 @@ describe("sessionSlots: building (F26, F34–F38)", () => {
     expect(s.superset_pairs).toEqual([]);
     expect(r.time.band).toBe("within");
     expect(s.planned_min).toBe(r.time.minutes);
+    // Below 75 minutes the table alone.
+    expect(
+      sessionSlots(input({ budget_min: 60 })).session.slots.map(
+        (x) => x.slot_id,
+      ),
+    ).toEqual(["S1-1", "S1-2", "S1-3", "S1-4", "S1-5"]);
   });
 
   test("fb_c has five slots (E3-8)", () => {
-    expect(TEMPLATE_SLOTS.fb_c.map((x) => x.patterns[0])).toEqual([
+    expect(
+      TEMPLATE_SLOTS.fb_c
+        .filter((x) => x.from_min === undefined)
+        .map((x) => x.patterns[0]),
+    ).toEqual([
       "push_horizontal",
       "squat",
       "pull_vertical",
@@ -320,7 +338,13 @@ describe("sessionSlots: dropped slots and template choice (E3-6, U-a-4)", () => 
         .filter(({ spec }) =>
           spec.patterns.every((p) => p.startsWith("pull_")),
         );
-      for (const { id } of pulls) {
+      // Kevin 09.12.2026: a place of a long session without a fitting
+      // exercise is not created at all, so it names nothing.
+      for (const { id } of pulls.filter(({ spec }) => spec.from_min)) {
+        expect(r.session.slots.map((s) => s.slot_id)).not.toContain(id);
+        expect(JSON.stringify([r.notices, r.hints])).not.toContain(`"${id}"`);
+      }
+      for (const { id } of pulls.filter(({ spec }) => !spec.from_min)) {
         expect(r.session.slots.map((s) => s.slot_id)).not.toContain(id);
         expect(r.notices).toContainEqual({
           code: "slot_dropped_no_candidate",

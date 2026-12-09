@@ -169,11 +169,14 @@ describe("OR-54 Nr. 1: week T follows the units and slots that remain", () => {
     expect(groupSetsOfWeek(t, w, "shoulders")).toBeLessThan(
       groupSetsOfWeek(t, std, "shoulders"),
     );
-    // Whole slot sets: T lands on the lower bound, or one set above it when
-    // the slots cannot be cut to the exact value (13 over a lower bound of 12).
+    // Whole slot sets: T lands on the lower bound, or up to two sets above it
+    // when the slots cannot be cut to the exact value. Kevin 09.12.2026: this
+    // profile has 90 minutes, so its week carries the places of a long
+    // session; each keeps its floor of two sets, which leaves 14 over a
+    // lower bound of 12 (was 13 with the shorter table), still inside F19.
     expect(w.weekly_sets_target.shoulders!).toBeGreaterThanOrEqual(e.range_min);
     expect(w.weekly_sets_target.shoulders!).toBeLessThanOrEqual(
-      e.range_min + 1,
+      e.range_min + 2,
     );
   });
 });

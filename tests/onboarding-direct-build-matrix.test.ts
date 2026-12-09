@@ -272,7 +272,7 @@ const GRID: Case[] = [2, 3, 4, 5].flatMap((days, d) =>
   })),
 );
 // Minutes × places for strength with mobility (the build the chat did before).
-const BUDGET: Case[] = MINUTES.flatMap((minutes) =>
+const BUDGET: Case[] = [...MINUTES, 75].flatMap((minutes) =>
   PLACE_LIST.map((place) => ({
     name: `3 Tage, mobility, ${minutes} Min., ${place}`,
     modules: "mobility" as const,
@@ -305,6 +305,48 @@ describe("direct plan build matrix", () => {
     expect(strength).not.toBeNull();
     expect(strength!).toBeLessThanOrEqual(Math.ceil(c.minutes * 1.2));
     expect(strength!).toBeGreaterThanOrEqual(Math.floor(c.minutes * 0.5));
+    // Kevin 09.12.2026: from 75 minutes the planner fills the time with the
+    // places of a long session and stays within it (was 45–53 minutes for
+    // 75 and 90). Without any equipment at home the catalogue holds less.
+    if (c.minutes >= 75) {
+      expect(strength!).toBeLessThanOrEqual(c.minutes);
+      expect(strength!).toBeGreaterThanOrEqual(
+        Math.floor(c.minutes * (c.place === "home" ? 0.7 : 0.8)),
+      );
+    }
+  });
+
+  // Kevin 09.12.2026 (tester round): 75 and 90 minutes used to give 50–58
+  // minutes of strength. Two to four days in the gym now use 80–100 % of it,
+  // no muscle group above 20 weekly sets, and two days reach the range.
+  it.each(
+    [2, 3, 4].flatMap((days) =>
+      [75, 90].map((minutes) => ({
+        name: `${days} Tage, strength, ${minutes} Min., gym (lang)`,
+        modules: "strength" as const,
+        days,
+        minutes,
+        place: "gym" as const,
+      })),
+    ),
+  )("$name", async (c) => {
+    const out = await check(c);
+    expect(out.status).toBe("draft_ready");
+    const insights = out.state!.plan_insights!;
+    const strength = insights.summary!.strength_minutes_per_session!;
+    expect(strength).toBeLessThanOrEqual(c.minutes);
+    expect(strength).toBeGreaterThanOrEqual(Math.floor(c.minutes * 0.8));
+    expect(insights.summary!.strength_minutes_wanted ?? null).toBeNull();
+    for (const row of insights.weekly_sets)
+      expect(row.sets, row.muscle_group).toBeLessThanOrEqual(20);
+    const judged = insights.weekly_sets.filter((r) => r.min !== null);
+    const inRange = judged.filter(
+      (r) => r.sets >= r.min! && (r.max === null || r.sets <= r.max),
+    );
+    // Was 0 of 5 with two days; the front thigh of a two-day week stays short.
+    expect(inRange.length, JSON.stringify(judged)).toBeGreaterThanOrEqual(
+      c.days === 2 && c.minutes === 75 ? 3 : 4,
+    );
   });
 
   it("6 days keep a rest day, 7 days are refused in plain words", async () => {
@@ -557,6 +599,25 @@ describe("direct plan build matrix", () => {
     }
     expectSound(c, out);
     expect(out.status).toBe("draft_ready");
+  });
+
+  it("the same long session twice gives the same plan", async () => {
+    const c: Case = {
+      name: "zweimal gleich, 90 Min.",
+      modules: "strength",
+      days: 2,
+      minutes: 90,
+      place: "gym",
+    };
+    const items = (out: Outcome) =>
+      strengthSessions(out.state!).map((s) =>
+        s.exercises
+          .filter((e) => e.status === "active")
+          .map((e) => [e.exercise_id, e.target_sets, e.rep_min, e.rep_max]),
+      );
+    const first = await check(c);
+    expect(first.status).toBe("draft_ready");
+    expect(items(await check(c))).toEqual(items(first));
   });
 
   it("the same answers twice give the same plan, mobility included", async () => {

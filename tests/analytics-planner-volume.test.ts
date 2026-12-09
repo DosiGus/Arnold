@@ -13,6 +13,7 @@ import {
   legFactorOf,
   legSetsF21,
   legSplitOf,
+  longSessionStartOf,
   rampTargetOf,
   sessionsNeededFor,
   templateVolume,
@@ -566,5 +567,45 @@ describe("properties: deterministic, ≤ 20, min(6, caps) holds", () => {
       const hints = volumeHintsOf(v).map((h) => h.group);
       expect(new Set(hints).size).toBe(hints.length);
     }
+  });
+});
+
+describe("long sessions lift the weekly targets (Kevin 09.12.2026)", () => {
+  const row = WEEKLY_SET_RANGES.muscle_gain.advanced; // 12–20, start 16
+  test("below 75 minutes the F19 start; 75 half way; from 90 the range end", () => {
+    for (const m of [null, undefined, 30, 45, 60, 74])
+      expect(longSessionStartOf(row, m, "advanced", "muscle_gain")).toBe(16);
+    expect(longSessionStartOf(row, 75, "advanced", "muscle_gain")).toBe(18);
+    expect(longSessionStartOf(row, 90, "advanced", "muscle_gain")).toBe(20);
+    expect(longSessionStartOf(row, 150, "advanced", "muscle_gain")).toBe(20);
+  });
+  test("beginners keep the start; strength gets half the rise", () => {
+    const beginner = WEEKLY_SET_RANGES.muscle_gain.beginner;
+    expect(longSessionStartOf(beginner, 90, "beginner", "muscle_gain")).toBe(
+      beginner.start,
+    );
+    const strength = WEEKLY_SET_RANGES.strength.advanced; // 10–16, start 13
+    expect(longSessionStartOf(strength, 90, "advanced", "strength")).toBe(15);
+  });
+  test("never above the F19 range or 20, in every row", () => {
+    for (const goal of Object.keys(WEEKLY_SET_RANGES) as PrimaryGoal[])
+      for (const level of ["beginner", "intermediate", "advanced"] as Level[])
+        for (const m of [75, 90, 120]) {
+          const r = WEEKLY_SET_RANGES[goal][level];
+          const start = longSessionStartOf(r, m, level, goal);
+          expect(start).toBeGreaterThanOrEqual(r.start);
+          expect(start).toBeLessThanOrEqual(
+            Math.min(r.max, WEEKLY_SETS_HARD_CAP_NO_WISH),
+          );
+        }
+  });
+  test("the template targets follow, and 60 minutes stay as they were", () => {
+    const at = (m: number | undefined) =>
+      templateVolume(input({ level: "advanced", session_minutes: m }))
+        .weekly_sets.chest!.target;
+    expect(at(undefined)).toBe(16);
+    expect(at(60)).toBe(16);
+    expect(at(75)).toBe(18);
+    expect(at(90)).toBe(20);
   });
 });
