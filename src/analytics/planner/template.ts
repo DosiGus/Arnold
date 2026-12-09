@@ -1270,10 +1270,34 @@ export function planTemplate(
     let l = Math.max(1, Math.min(runsAsked, runsCap));
     // Stresstest r2 (A): the running stage lowers the runs never silently.
     if (l < runsAsked) cappedFrom = k + runsAsked;
+    // Kevin 09.12.2026: with the days in total (`days_total`) the runs after
+    // strength are named (`runs_with_strength`, dayBudgetOf). Below 40
+    // minutes (K3) no run follows strength: those runs fall away, they never
+    // take a day beyond the total.
+    const withStrength =
+      profile.days_total !== undefined
+        ? Math.max(0, Math.floor(profile.runs_with_strength ?? 0))
+        : null;
+    if (
+      withStrength !== null &&
+      withStrength > 0 &&
+      profile.session_minutes < COMBINE_SESSION_MIN_MIN
+    ) {
+      const dropped = Math.min(withStrength, l);
+      l = Math.max(0, l - dropped);
+      notices.push({
+        code: "run_dropped_no_light_day",
+        data: { reason: "combine_below_40_min", runs: l },
+      });
+    }
     // Stresstest r2 (A): runs on a day that is a strength day and a running
     // day go after the strength there (from 40 minutes, K3), as far as the
     // running days outside the strength days are too few; they add no day.
     const sharedRuns = (kk: number, ll: number) => {
+      if (withStrength !== null)
+        return profile.session_minutes < COMBINE_SESSION_MIN_MIN
+          ? 0
+          : Math.max(0, Math.min(withStrength, ll, kk));
       const fixed = profile.training_days ?? [];
       const wd = run?.run_weekdays ?? [];
       if (
@@ -1354,6 +1378,12 @@ export function planTemplate(
     counts.l = l;
     counts.shared = sharedRuns(k, l);
     counts.days_cap = k + l - counts.shared;
+    // Free days of the total may take cardio (F94), never more than it.
+    if (profile.days_total !== undefined && cappedFrom === null)
+      counts.days_cap = Math.max(
+        counts.days_cap,
+        Math.min(Math.floor(profile.days_total), EXTRA_MAX_DAYS),
+      );
   } else {
     let d = days;
     if (beginnerAny) {

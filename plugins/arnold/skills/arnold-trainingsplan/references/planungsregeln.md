@@ -123,7 +123,7 @@ Jede einzelne Einheit muss in `availability.session_minutes` passen, inklusive C
 | 75      | 24–27                          | 7–9     |
 | 90      | 28–32                          | 8–10    |
 
-Übungen mit langem Aufbau (Kreuzheben, schwere Kniebeugen mit Aufwärmsätzen) nicht in Einheiten unter 40 Minuten, außer als einzige Grundübung. Läufe: Zahl und Tage nach `run_placement` (SKILL.md, Punkt 12); bei `combine` nur lockere Läufe (`base`, `recovery`, `run_walk`); harte Läufe nicht am Tag nach einem schweren Beintag.
+Übungen mit langem Aufbau (Kreuzheben, schwere Kniebeugen mit Aufwärmsätzen) nicht in Einheiten unter 40 Minuten, außer als einzige Grundübung. Läufe: Zahl und Tage nach dem Brief (SKILL.md, Punkt 12), nie mehr Trainingstage als insgesamt angegeben; Läufe nach dem Krafttraining am selben Tag (`combine`) nur locker (`base`, `recovery`, `run_walk`); harte Läufe nicht am Tag nach einem schweren Beintag.
 
 ## 6. Alltag und Studio
 

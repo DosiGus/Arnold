@@ -95,6 +95,8 @@ import {
   type OnboardingPrincipal,
 } from "./access.js";
 import {
+  dayBudgetProblem,
+  weekOf,
   mergeProfile,
   missingRequiredFields,
   buildBrief,
@@ -231,6 +233,9 @@ export class OnboardingError extends Error {
     this.name = "OnboardingError";
   }
 }
+
+/** Detail of a refusal whose message is the day budget's (`dayBudgetOf`). */
+export const DAY_BUDGET_DETAIL = "day_budget";
 
 const fail = (
   code: OnboardingErrorCode,
@@ -2143,6 +2148,11 @@ export class OnboardingService {
             "PLAN_WRITE_UNAVAILABLE",
             "In dieser Umgebung kann kein Planentwurf gespeichert werden.",
           );
+        // Kevin 09.12.2026: never more training days than the days in
+        // total; the same words as the card (dayBudgetOf). Fails closed.
+        const dayProblem = dayBudgetProblem(profile.training);
+        if (dayProblem !== null)
+          throw fail("VALIDATION_ERROR", dayProblem, [DAY_BUDGET_DETAIL]);
         if (!isProfileComplete(profile, this.planner))
           throw fail(
             "PROFILE_INCOMPLETE",
@@ -3558,7 +3568,7 @@ function planInsights(
     // Answers kept from a deselected running part do not count (K1).
     runPlacement:
       profile && modulesOf(profile.training).running
-        ? (training.run_placement ?? null)
+        ? weekOf(profile.training).placement
         : null,
   });
   const notes = new Map(
@@ -3684,7 +3694,7 @@ function proposalDetails(
   return {
     cardio_recommended: wantsFatLoss(profile.training),
     run_placement: modulesOf(profile.training).running
-      ? (profile.training.run_placement ?? null)
+      ? weekOf(profile.training).placement
       : null,
     fixed_weekdays:
       sessions.some(({ session }) => session.preferred_weekday != null) ||

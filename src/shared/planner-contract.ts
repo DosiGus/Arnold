@@ -252,6 +252,8 @@ export const PlannerProfileSchema = z.object({
   days_change_weekly: z.boolean().nullable(),
   session_minutes: z.number(),
   run_placement: RunPlacementSchema.nullable(),
+  days_total: z.number().optional(),
+  runs_with_strength: z.number().optional(),
   priority_override: PrioritySchema.nullable(),
   environment: z.enum(["gym", "home", "outdoor", "mixed"]),
   place_by_weekday: z.partialRecord(IsoWeekdaySchema, PlaceSchema).nullable(),

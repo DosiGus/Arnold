@@ -139,14 +139,11 @@ describe.each(PLANNER_MODES)("required answers, planner %s", (planner) => {
         "person.health_notice",
       );
     } else {
-      expect(missing).toEqual([
-        "training.run_placement",
-        "person.health_notice",
-      ]);
+      // Kevin 09.12.2026: the days are the total; no placement is asked.
+      expect(missing).toEqual(["person.health_notice"]);
       expect(state.progress.profile_complete).toBe(false);
       expect(state.allowed_events).not.toContain("REQUEST_PLAN");
       expect(state.open_questions.map((q) => q.id)).toEqual([
-        "training.run_placement",
         "person.health_notice",
       ]);
     }
@@ -382,10 +379,14 @@ describe("planner v2: the minimum age (D-172, AB-58)", () => {
 });
 
 describe("planner v2: no plan without the new answers (R-F1-03, R-F1-07)", () => {
-  it("names the notice, then the run placement, before the brief", async () => {
+  it("names the notice, then the split of the days, before the brief", async () => {
     const { start, update, onboarding } = setup("v2");
     await start();
-    await update(STRENGTH_AND_RUN);
+    // Changing weekdays without the numbers: the split is still open.
+    await update({
+      ...STRENGTH_AND_RUN,
+      training: { ...STRENGTH_AND_RUN.training, days_change_weekly: true },
+    });
     await expect(onboarding.getBrief({})).rejects.toMatchObject({
       code: "HEALTH_NOTICE_REQUIRED",
     });
@@ -397,7 +398,9 @@ describe("planner v2: no plan without the new answers (R-F1-03, R-F1-07)", () =>
       request_id: rid(),
     });
     expect(requested.ok).toBe(false);
-    const placed = await update({ training: { run_placement: "split" } });
+    const placed = await update({
+      training: { strength_days_per_week: 2, run: { runs_per_week: 2 } },
+    });
     expect(placed.state!.progress.profile_complete).toBe(true);
     const ok = await onboarding.requestPlanProposal({ request_id: rid() });
     expect(ok.ok, ok.error?.message).toBe(true);
@@ -574,7 +577,7 @@ describe("tool surface per route (4.10 Nr. 9 und 10)", () => {
     await listen("v2");
     const text = await description();
     for (const word of [
-      "run_placement",
+      "strength_days_per_week",
       "health_notice",
       "place_by_weekday",
       "long_run_minutes_max",
