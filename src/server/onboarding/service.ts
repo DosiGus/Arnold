@@ -67,6 +67,7 @@ import {
   type ProposalWarmup,
   type OnboardingErrorCode,
   type OnboardingHandoff,
+  type BodyArea,
   type OnboardingProfile,
   type OnboardingRun,
   type OnboardingResponse,
@@ -147,7 +148,10 @@ import { createPlannerProfileSource } from "./planner-source.js";
 import { warmupSets } from "../../analytics/warmup.js";
 import { weightStep } from "../../analytics/progression.js";
 import { similarExercises } from "../../shared/exercise-alternatives.js";
-import { highLoadIds } from "../../analytics/planner/exercise-traits.js";
+import {
+  highLoadIds,
+  mediumLoadAreas,
+} from "../../analytics/planner/exercise-traits.js";
 import {
   equipmentOk,
   placeOfWeekday,
@@ -1079,7 +1083,12 @@ export class OnboardingService {
         ? await this.insightsFor(plan, session.profile, catalog)
         : null,
       proposal: plan
-        ? proposalDetails(plan, session.profile, await catalog())
+        ? proposalDetails(
+            plan,
+            session.profile,
+            await catalog(),
+            await this.protectedNow(session.profile),
+          )
         : null,
       mode: this.mode,
       setup_finish_available: this.options.setupFinishAvailable ?? false,
@@ -3622,11 +3631,21 @@ function lightestOf(
   return kg === null ? {} : { lightest_kg: kg };
 }
 
+/**
+ * Spared areas the exercise loads a little (K2, Kevin 09.12.2026): such
+ * exercises stay in the plan, and the card says so next to them.
+ */
+function spareNote(exerciseId: string, spared: readonly BodyArea[]) {
+  const areas = mediumLoadAreas(exerciseId, spared);
+  return areas.length ? { spared_areas: areas } : {};
+}
+
 /** What the editable proposal card shows besides the plan itself. */
 function proposalDetails(
   plan: TrainingPlanVersion,
   profile: OnboardingProfile,
   catalog: readonly ArnoldExercise[],
+  spared: readonly BodyArea[] = [],
 ): PlanProposalDetails {
   const byId = new Map(catalog.map((e) => [e.exercise_id, e]));
   const sessions = plan.sessions
@@ -3650,6 +3669,7 @@ function proposalDetails(
       exercises: items.map((item) => ({
         plan_item_id: item.plan_item_id,
         ...lightestOf(profile, byId.get(item.exercise_id), item),
+        ...spareNote(item.exercise_id, spared),
         equipment_label:
           starterExercise(item.exercise_id)?.equipment_label ?? null,
         can_have_load:

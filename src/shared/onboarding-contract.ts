@@ -1811,6 +1811,11 @@ export const PlanProposalDetailsSchema = z.strictObject({
            * the equipment's lightest (an empty bar): that lightest weight.
            */
           lightest_kg: z.number().positive().optional(),
+          /** Spared areas this exercise loads a little (K2): the card marks it. */
+          spared_areas: z
+            .array(BodyAreaSchema)
+            .max(BODY_AREAS.length)
+            .optional(),
         }),
       ),
     }),

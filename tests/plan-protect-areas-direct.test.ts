@@ -16,7 +16,10 @@ import {
 import { catalogForPlanner } from "../src/server/plan/planner-profile";
 import { STARTER_EXERCISES } from "../src/shared/exercise-starter-catalog";
 import { HEALTH_NOTICE_TEXT_VERSION } from "../src/shared/health-notice";
-import type { BodyArea } from "../src/shared/onboarding-contract";
+import type {
+  BodyArea,
+  PlanProposalDetails,
+} from "../src/shared/onboarding-contract";
 
 const AREAS: BodyArea[] = [
   "shoulder",
@@ -91,7 +94,15 @@ async function buildWith(area: BodyArea, kind: keyof typeof TRAININGS) {
   const items = data.planItems.filter(
     (i) => i.plan_version_id === built.state!.plan!.plan_version_id,
   );
-  return { brief, items, data, service, plan: built.state!.plan! };
+  return {
+    brief,
+    items,
+    data,
+    service,
+    plan: built.state!.plan!,
+    proposal: (built.state as { proposal?: PlanProposalDetails | null })
+      .proposal,
+  };
 }
 
 const traitsById = new Map(
@@ -104,7 +115,21 @@ describe.each(AREAS)("protected area %s", (area) => {
   it.each(Object.keys(TRAININGS) as Array<keyof typeof TRAININGS>)(
     "automatic build (%s) and offered swaps carry no high load",
     async (kind) => {
-      const { brief, items, service, plan } = await buildWith(area, kind);
+      const { brief, items, service, plan, proposal } = await buildWith(
+        area,
+        kind,
+      );
+      // The card marks exactly the exercises that load the area a little.
+      const marked = new Map(
+        (proposal?.sessions ?? []).flatMap((s) =>
+          s.exercises.map((e) => [e.plan_item_id, e.spared_areas ?? []]),
+        ),
+      );
+      expect(proposal, "proposal details").toBeTruthy();
+      for (const item of items.filter((i) => i.status === "active"))
+        expect(marked.get(item.plan_item_id) ?? [], item.exercise_id).toEqual(
+          mediumLoadAreas(item.exercise_id, [area]),
+        );
       expect(items.length).toBeGreaterThan(0);
       for (const item of items)
         expect(
