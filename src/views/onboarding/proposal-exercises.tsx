@@ -814,7 +814,7 @@ export function useFieldError(
 
 /** The hook's error, with the server's state already back on the card. */
 export function EditError({ editor }: { editor: ProposalEditor }) {
-  useSyncExternalStore(subscribeClaims, claimSnapshot);
+  useSyncExternalStore(subscribeClaims, claimSnapshot, claimSnapshot);
   if (!editor.error) return null;
   // A field shows this error itself (or is just finding out).
   if (claims.busy > 0 || [...claims.texts.values()].includes(editor.error))
