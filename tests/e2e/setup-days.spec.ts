@@ -130,9 +130,17 @@ for (const theme of ["light", "dark"] as const)
       const budget = (text: string) =>
         expect(app.getByText(text, { exact: true })).toBeVisible();
       const skipRest = async () => {
-        const skip = button("Überspringen");
-        for (let n = 0; n < 12 && (await skip.count()) > 0; n++)
-          await skip.first().click();
+        const skip = button("Überspringen").first();
+        // The next question arrives a beat after the last one left, and the
+        // button can go while it is clicked: look twice, click patiently.
+        for (let n = 0; n < 12; n++) {
+          const there = () => skip.isVisible().catch(() => false);
+          if (!(await there())) {
+            await page.waitForTimeout(500);
+            if (!(await there())) break;
+          }
+          await skip.click({ timeout: 3_000 }).catch(() => undefined);
+        }
       };
 
       // The question stands directly below "Über dich", with its help text.
@@ -315,9 +323,17 @@ test("changing weekdays: a count of strength days and of runs, no weekdays", asy
         .getByRole("radio", { name, exact: true })
         .click();
     const skipRest = async () => {
-      const skip = button("Überspringen");
-      for (let n = 0; n < 12 && (await skip.count()) > 0; n++)
-        await skip.first().click();
+      const skip = button("Überspringen").first();
+      // The next question arrives a beat after the last one left, and the
+      // button can go while it is clicked: look twice, click patiently.
+      for (let n = 0; n < 12; n++) {
+        const there = () => skip.isVisible().catch(() => false);
+        if (!(await there())) {
+          await page.waitForTimeout(500);
+          if (!(await there())) break;
+        }
+        await skip.click({ timeout: 3_000 }).catch(() => undefined);
+      }
     };
     await radio(TOTAL, "4");
 
