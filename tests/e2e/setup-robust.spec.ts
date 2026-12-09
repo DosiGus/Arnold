@@ -413,6 +413,51 @@ test("K1: no answer in time, a lost connection and a blocked build each say what
   );
 });
 
+test("H3: an accepted day move stays on the field, a rule it breaks is named there", async ({
+  page,
+}) => {
+  await serve(page, async (base) => {
+    const { app, errors } = await open(
+      page,
+      base,
+      "?tool=show_arnold_onboarding",
+    );
+    await app.getByRole("button", { name: "Trainingsplan erstellen" }).click();
+    await expect(
+      app.getByRole("heading", { name: "Dein Planvorschlag" }),
+    ).toBeVisible();
+    await app
+      .getByRole("button", { name: /Ganzkörper Kniebeuge/, expanded: false })
+      .click();
+    const group = app.getByRole("group", {
+      name: /^Tag für Ganzkörper Kniebeuge/,
+    });
+    await group.getByRole("button").click();
+    await app.getByRole("option", { name: "Mittwoch" }).click();
+    // At once the chosen day, afterwards the stored one: never the old day.
+    await expect(group.getByRole("button")).toHaveText("Mittwoch");
+    await expect
+      .poll(async () => {
+        const s = await state(page);
+        return s.plan.sessions.map(
+          (x: { preferred_weekday: number }) => x.preferred_weekday,
+        );
+      })
+      .toContain(3);
+    await expect(group.getByRole("button")).toHaveText("Mittwoch");
+    await expect(group.getByText("Der Tag wurde nicht geändert")).toHaveCount(
+      0,
+    );
+    // A rule the move breaks stands at the field, and the confirm is locked.
+    const confirm = app.getByRole("button", { name: "Plan bestätigen" });
+    await expect(confirm).toBeDisabled();
+    await expect(
+      group.getByText("So lässt sich der Plan noch nicht bestätigen"),
+    ).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+});
+
 test("H3: a refused day move says why at the field and does not jump back silently", async ({
   page,
 }) => {
