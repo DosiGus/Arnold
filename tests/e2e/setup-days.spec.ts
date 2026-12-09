@@ -278,6 +278,65 @@ for (const theme of ["light", "dark"] as const)
     );
   });
 
+/** The tester's "clicks need a second click": slow answers, ordinary taps. */
+test("a tap holds while Arnold answers late, and nothing ticks itself", async ({
+  page,
+}) => {
+  await serve(page, {}, async (base) => {
+    let answered = 0;
+    await page.route("**/mcp", async (route) => {
+      const body = route.request().postDataJSON() as {
+        params?: { name?: string };
+      } | null;
+      if (body?.params?.name !== "update_onboarding_profile")
+        return route.continue();
+      // Arnold has stored it; the answer takes its time.
+      const response = await route.fetch();
+      await new Promise((resolve) => setTimeout(resolve, 900));
+      await route.fulfill({ response });
+      answered++;
+    });
+    const { app, errors } = await open(
+      page,
+      base,
+      "?tool=show_arnold_onboarding",
+    );
+    const area = (name: string) =>
+      app.getByRole("checkbox", { name, exact: true });
+    const five = app
+      .getByRole("radiogroup", { name: TOTAL })
+      .getByRole("radio", { name: "5", exact: true });
+
+    // The days in total are stored before any area is chosen: none is ticked.
+    await five.click();
+    await expect.poll(() => answered).toBe(1);
+    await page.waitForTimeout(200);
+    await expect(area("Krafttraining")).not.toBeChecked();
+
+    // So the first tap on strength ticks it, and the second area is tapped
+    // while that save is still under way.
+    await area("Krafttraining").click();
+    await expect(area("Krafttraining")).toBeChecked();
+    await page.waitForTimeout(600);
+    await area("Laufen").click();
+    await expect(area("Laufen")).toBeChecked();
+    await expect.poll(() => answered).toBe(2);
+    await expect(area("Laufen")).toBeChecked();
+    await expect.poll(() => answered).toBe(3);
+    await page.waitForTimeout(200);
+    for (const name of ["Krafttraining", "Laufen"])
+      await expect(area(name)).toBeChecked();
+    await expect(five).toHaveAttribute("aria-checked", "true");
+    const stored = (await callTool(page, "get_onboarding_state", {})).session
+      .profile.training;
+    expect(stored).toMatchObject({
+      days_per_week: 5,
+      modules: { strength: true, running: true },
+    });
+    expect(errors).toEqual([]);
+  });
+});
+
 test("seven days in a week leave no rest day: the plan is not asked for", async ({
   page,
 }) => {

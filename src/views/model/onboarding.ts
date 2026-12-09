@@ -117,14 +117,17 @@ export const hasArea = (
 /**
  * Whether anything was said about the training yet. A new setup reads as
  * "strength only" for stored records, but the card must not tick it for the
- * user: nothing is chosen until they choose it.
+ * user: nothing is chosen until they choose it. The days in total say nothing
+ * about an area: the card asks them first, for strength and running together.
+ * Counted here, strength would tick itself once they are stored, and the
+ * user's own tap on it would untick it.
  */
 const trainingSaid = (t: OnboardingProfile["training"]) =>
   t.modules !== undefined ||
   t.primary_goal !== null ||
   t.experience !== null ||
   t.strength_background !== undefined ||
-  t.days_per_week !== null ||
+  (t.training_days?.length ?? 0) > 0 ||
   t.session_minutes !== null ||
   t.environment !== null ||
   (t.places?.length ?? 0) > 0 ||

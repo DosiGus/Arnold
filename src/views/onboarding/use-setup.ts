@@ -13,25 +13,22 @@ import {
   HostCallError,
   useArnoldTool,
 } from "../arnold-client.js";
-import type { Profile, Wearable } from "../demo/model.js";
+import type { Wearable } from "../demo/model.js";
 import { buildPlanDraft, watchedCall, type BuildCache } from "./plan-build.js";
 import {
   askForArea,
   awaitsChat,
   buildHintOf,
-  buildsOnStored,
   cardProfileOf,
   cardViewOf,
   directHintOf,
   freshnessOf,
-  hasArea,
   isBuilding,
   mayReplace,
-  patchOf,
   signalsBuildStart,
   type BuildWaited,
-  type CardProfile,
 } from "../model/onboarding.js";
+import { tapSaves, type Taps } from "../model/setup-taps.js";
 
 /** How often the card reads the state while ChatGPT builds the plan. */
 export const BUILD_POLL_MS = 2500;
@@ -110,20 +107,26 @@ const BEHIND = [
   "REVISION_CONFLICT",
 ];
 
-const AREAS = ["strength", "run", "mobility", "morning"] as const;
-
-const areaTaps = (taps: Partial<Profile>): Partial<Profile> =>
-  Object.fromEntries(
-    AREAS.filter((a) => taps[a] !== undefined).map((a) => [a, taps[a]]),
-  );
+/**
+ * A save the host lost on the way is sent once more: with the same request id
+ * Arnold stores it only once. A refusal of Arnold's is final.
+ */
+export async function onceMore<T>(call: () => Promise<T>): Promise<T> {
+  try {
+    return await call();
+  } catch (e) {
+    if (!(e instanceof HostCallError)) throw e;
+    return call();
+  }
+}
 
 /**
  * The setup card's state against Arnold's onboarding service.
  *
  * Local first: every tap shows at once, the server stays the source of truth
  * and its stored state replaces the local copy. Taps of one burst are sent as
- * one `update_onboarding_profile` patch; saves run one after another, and a
- * failed save rolls back to the last stored state. The plan is built by
+ * one `update_onboarding_profile` patch; saves run one after another (`tapSaves`),
+ * and a failed save rolls back to the last stored state. The plan is built by
  * ChatGPT: the button asks Arnold for a proposal, sends a chat sentence and
  * reads the state until the proposal is there.
  */
@@ -137,10 +140,8 @@ export function useSetup(
   const [state, setState] = useState(initial);
   const confirmed = useRef(initial);
   // Taps not yet stored, shown on top of the stored state.
-  const [local, setLocal] = useState<Partial<Profile>>({});
-  const pending = useRef<Partial<Profile>>({});
+  const [local, setLocal] = useState<Taps>({});
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const queue = useRef<Promise<unknown>>(Promise.resolve());
   const [error, setError] = useState<string | null>(openingError ?? null);
   // Whether `error` is the refusal of the plan build: it is said at the
   // button that asked for it, not in the box at the top of the card.
@@ -202,52 +203,35 @@ export function useSetup(
     if (freshnessOf(confirmed.current, initial) > 0) accept(initial);
   }, [initial, accept]);
 
-  const flush = useCallback(() => {
-    const send = async () => {
-      // Keep queued taps visible until this save is actually sent.
-      const taps = pending.current;
-      pending.current = {};
-      const stored = cardProfileOf(confirmed.current.session.profile);
-      // With every area unticked there is nothing to store yet: keep those
-      // taps, so the next tick starts from what the card shows.
-      const waiting = hasArea({ ...stored, ...taps }) ? {} : areaTaps(taps);
-      try {
-        // A failed read saves nothing, like a failed save.
-        if (buildsOnStored(taps)) accept(await readTool.call());
-        const patch = patchOf(confirmed.current.session.profile, taps);
-        if (!patch) return true;
-        const res = await updateTool.call({
-          request_id: requestId(),
-          profile: patch,
-        });
-        accept(res.state);
-        setError(null);
-        return true;
-      } catch (e) {
+  // Made once: the calls of a tool and `accept` keep their identity.
+  const [taps] = useState(() =>
+    tapSaves({
+      stored: () => confirmed.current.session.profile,
+      read: async () => accept(await onceMore(() => readTool.call())),
+      save: async (profile) => {
+        const args = { request_id: requestId(), profile };
+        accept((await onceMore(() => updateTool.call(args))).state);
+      },
+      show: setLocal,
+      saved: () => setError(null),
+      failed: (e) => {
         reportCardFault(e);
         setBuildFailed(false);
         setError(`${setupErrorText(e)} Das wurde nicht gespeichert.`);
-        return false;
-      } finally {
-        pending.current = { ...waiting, ...pending.current };
-        // Shown taps are what is stored now, plus taps made meanwhile.
-        setLocal({ ...pending.current });
-      }
-    };
-    queue.current = queue.current.then(send, send);
-    return queue.current;
-  }, [updateTool, readTool, accept]);
+      },
+    }),
+  );
+  const { flush } = taps;
 
   const update = useCallback(
-    (all: Partial<CardProfile>) => {
+    (all: Taps) => {
       // While the plan is asked for, the answers are not changed under it.
       if (creating.current) return;
-      setLocal((l) => ({ ...l, ...all }));
-      pending.current = { ...pending.current, ...all };
+      taps.add(all);
       if (timer.current) clearTimeout(timer.current);
       timer.current = setTimeout(() => void flush(), 350);
     },
-    [flush],
+    [taps, flush],
   );
 
   useEffect(
