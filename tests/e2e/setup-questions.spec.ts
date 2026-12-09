@@ -121,6 +121,18 @@ for (const [theme, account] of [
     const arrived = async (name: string) => {
       await expect(question(name)).toBeFocused();
       await expect(app.getByRole("heading", { level: 4 })).toHaveCount(1);
+      // The page does not jump away: the question stays in the window
+      // (the card's frame grows, the host's page scrolls).
+      await expect
+        .poll(async () => {
+          const box = await question(name).boundingBox();
+          return (
+            box !== null &&
+            box.y >= 0 &&
+            box.y + box.height <= page.viewportSize()!.height
+          );
+        })
+        .toBe(true);
     };
     const radio = (name: string) =>
       app.getByRole("radio", { name, exact: true }).click();
@@ -165,7 +177,10 @@ for (const [theme, account] of [
     await app
       .getByRole("checkbox", { name: "Krafttraining", exact: true })
       .check();
-    await progress("Frage 1 von 8");
+    // One count for everything: running's five questions are done, the
+    // badge says so, and the first strength question is the sixth of 13.
+    await progress("5 von 13");
+    await progress("Frage 6 von 13");
     await expect(app.getByText("unvollständig")).toHaveCount(0);
     await audit(page, app, `kraft-frage-1-${theme}`);
     await button("Muskeln aufbauen").click();
@@ -173,7 +188,7 @@ for (const [theme, account] of [
     await arrived("Trainiert in den letzten 3 Monaten");
     await radio("Unregelmäßig");
     await arrived("Erfahrung insgesamt");
-    await progress("Frage 3 von 9");
+    await progress("Frage 8 von 14");
     await radio("1 bis 3 Jahre");
     await arrived("Letzte längere Pause");
     await audit(page, app, `kraft-drei-zeilen-${theme}`);
@@ -203,6 +218,8 @@ for (const [theme, account] of [
     ).toHaveText(["30", "60", "90", "120"]);
     await radio("60");
     await arrived("Wo trainierst du?");
+    // Several places are possible, and the question says so.
+    await expect(app.getByText("Mehrere möglich")).toBeVisible();
     await button("Studio").click();
     await button("Weiter").click();
     await arrived("Aktuelle Leistung");

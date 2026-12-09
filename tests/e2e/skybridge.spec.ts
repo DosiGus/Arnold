@@ -495,11 +495,11 @@ test("the setup starts on a new account", async ({ page }) => {
   await shot(page, "setup-no-area");
   await area.check();
   const answered = (text: string) => app.getByText(text, { exact: true });
-  await expect(answered("1 von 6")).toBeVisible();
+  await expect(answered("0 von 8")).toBeVisible();
   await expect(answered("Frage 1 von 8")).toBeVisible();
   await app.getByRole("button", { name: "Muskeln aufbauen" }).click();
   await app.getByRole("button", { name: "Weiter", exact: true }).click();
-  await expect(answered("2 von 6")).toBeVisible();
+  await expect(answered("1 von 8")).toBeVisible();
   await expect(answered("Frage 2 von 8")).toBeVisible();
   await shot(page, "setup-profile");
   const back = app.getByRole("button", { name: "Eine Seite zurück" });
@@ -512,7 +512,7 @@ test("the setup starts on a new account", async ({ page }) => {
   await shot(page, "setup-back");
   // Choosing again leads on, with the answers kept.
   await app.getByRole("button", { name: /Plan mit Arnold/ }).click();
-  await expect(answered("2 von 6")).toBeVisible();
+  await expect(answered("1 von 8")).toBeVisible();
   // The area is folded when the page was built anew, else still open.
   const kept = app.getByRole("button", { name: /^Hauptziel Muskeln/ });
   const unfold = app.getByRole("button", { name: "Krafttraining aufklappen" });

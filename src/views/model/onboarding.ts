@@ -732,6 +732,8 @@ export type CardQuestion = {
   /** The answer in words; null while the question is open. */
   answer: string | null;
   optional?: boolean;
+  /** Several answers are possible; the card says so under the title. */
+  several?: true;
 };
 
 const labelOf = (
@@ -847,6 +849,7 @@ function protectQuestion(p: CardProfile, area: AreaId): CardQuestion[] {
       short: "Schonen",
       answer: listOf(p.protectAreas, BODY_AREA_LABEL),
       optional: true,
+      several: true,
     },
   ];
 }
@@ -863,6 +866,7 @@ export function areaQuestions(area: AreaId, p: CardProfile): CardQuestion[] {
           title: "Hauptziel",
           short: "Hauptziel",
           answer: listOf(p.goals, GOAL_LABEL),
+          several: true,
         },
         ...standQuestions("strength", p.strengthStand),
         ...(asks(p, p.focusRegion !== undefined)
@@ -915,6 +919,8 @@ export function areaQuestions(area: AreaId, p: CardProfile): CardQuestion[] {
             p.trainingDays?.length && !p.daysChange
               ? weekdaysText(p.trainingDays)
               : number(p.days),
+          // Changing days only give a count: one choice.
+          ...(p.daysChange ? {} : { several: true as const }),
         },
         {
           id: "minutes",
@@ -927,6 +933,7 @@ export function areaQuestions(area: AreaId, p: CardProfile): CardQuestion[] {
           title: "Wo trainierst du?",
           short: "Ort",
           answer: listOf(p.places, PLACE_LABEL),
+          several: true,
         },
         ...(asks(p, p.placeByDay !== undefined) && placeByDayAsked(p)
           ? [
@@ -945,7 +952,8 @@ export function areaQuestions(area: AreaId, p: CardProfile): CardQuestion[] {
               {
                 id: "cardioMinutes",
                 title: "Wie viele Minuten Ausdauer machst du pro Woche?",
-                short: "Ausdauer",
+                // Today's endurance, not the running plan: "bisher" says so.
+                short: "Ausdauer bisher",
                 answer: number(p.cardioMinutes, " Min./Woche"),
                 optional: true,
               },
@@ -983,6 +991,7 @@ export function areaQuestions(area: AreaId, p: CardProfile): CardQuestion[] {
           title: "Hauptziel",
           short: "Hauptziel",
           answer: listOf(p.runGoals, RUN_GOAL_LABEL),
+          several: true,
         },
         ...standQuestions("run", p.runStand),
         {
@@ -994,6 +1003,7 @@ export function areaQuestions(area: AreaId, p: CardProfile): CardQuestion[] {
             : p.runsPerWeek !== undefined && (!p.strength || p.runPlacement)
               ? `${p.runsPerWeek}× pro Woche`
               : null,
+          several: true,
         },
         ...(asks(p, p.longRunMax !== undefined)
           ? [
@@ -1019,6 +1029,7 @@ export function areaQuestions(area: AreaId, p: CardProfile): CardQuestion[] {
           title: "Hauptziel",
           short: "Hauptziel",
           answer: listOf(p.mobilityFocus, MOB_FOCUS_LABEL),
+          several: true,
         },
         ...(p.strength
           ? [
@@ -1049,6 +1060,39 @@ export function areaQuestions(area: AreaId, p: CardProfile): CardQuestion[] {
       ];
   }
 }
+
+/**
+ * The count the editor shows everywhere: all questions of the chosen areas,
+ * answered or passed over ("area:id" in `skipped`) counting as done. Areas that
+ * are not chosen add nothing, so a switched-off area leaves no rows behind.
+ */
+export type EditorProgress = { done: number; total: number };
+
+export function editorProgress(
+  p: CardProfile,
+  skipped: ReadonlySet<string> = new Set(),
+): EditorProgress {
+  let done = 0;
+  let total = 0;
+  for (const area of AREA_IDS) {
+    if (!p[area]) continue;
+    for (const q of areaQuestions(area, p)) {
+      total += 1;
+      if (q.answer !== null || skipped.has(`${area}:${q.id}`)) done += 1;
+    }
+  }
+  return { done, total };
+}
+
+/**
+ * "Frage x von n" for the open question: the others done so far plus this
+ * one. Taps on a multiple choice or a look back at an answered line do not
+ * move it; only a new or a gone question changes `total`.
+ */
+export const questionNumberOf = (
+  progress: EditorProgress,
+  openIsDone: boolean,
+) => Math.min(progress.total, progress.done - (openIsDone ? 1 : 0) + 1);
 
 /** Every question that is not voluntary has an answer. */
 export const areaComplete = (area: AreaId, p: CardProfile) =>
