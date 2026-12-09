@@ -200,3 +200,137 @@ describe("moving a session to another day", () => {
     expect(done.error?.message).toBeTruthy();
   });
 });
+
+/**
+ * Tester finding 3 (round 2): no mobility name states a day the session is
+ * not on, whichever way it moved: its strength session moved twice, its own
+ * weekdays changed, two sessions traded days.
+ */
+describe("mobility names never state a wrong day", () => {
+  const DAYS = [
+    "Montag",
+    "Dienstag",
+    "Mittwoch",
+    "Donnerstag",
+    "Freitag",
+    "Samstag",
+    "Sonntag",
+  ];
+  const IDS = [
+    "mob_cat_cow",
+    "mob_childs_pose",
+    "mob_thread_needle",
+    "mob_open_book",
+    "mob_worlds_greatest",
+    "mob_kneeling_hip_flexor",
+  ] as never[];
+  const statedDay = (name: string) =>
+    DAYS.findIndex((d) => name.includes(d)) + 1 || null;
+
+  it("strength session moved twice (via a name collision): the name follows both moves", async () => {
+    const { c, plan, move } = await setup();
+    const [a, b] = (await plan()).sessions;
+    const dayA = a!.preferred_weekday!;
+    const dayB = b!.preferred_weekday!;
+    const base = "Mobility nach dem Krafttraining";
+    const added = await c.edit(
+      [a!, b!].map((s) => ({
+        type: "add_mobility_session" as const,
+        kind: "session" as const,
+        session_name: `${base} (${DAYS[s.preferred_weekday! - 1]})`,
+        minutes: 15,
+        exercise_ids: IDS,
+        placement: "after_strength" as const,
+        after_session_id: s.session_id,
+      })),
+    );
+    expect(added.ok, JSON.stringify(added.error)).toBe(true);
+    const free = [1, 2, 3, 4, 5, 6, 7].find((d) => d !== dayA && d !== dayB)!;
+    const mobilityOf = async (id: string) =>
+      ((await plan()).mobility_sessions ?? []).find(
+        (m) => m.after_session_id === id,
+      )!;
+    // First move: onto the other's day, where its name is taken.
+    expect((await move(a!.session_id, dayB)).ok).toBe(true);
+    expect(statedDay((await mobilityOf(a!.session_id)).session_name)).toBe(
+      dayB,
+    );
+    // Second move: the old "..., zweite am <Tag>" must not stay behind.
+    expect((await move(a!.session_id, free)).ok).toBe(true);
+    const name = (await mobilityOf(a!.session_id)).session_name;
+    expect(name).toBe(`${base} (${DAYS[free - 1]})`);
+    expect((await mobilityOf(b!.session_id)).session_name).toBe(
+      `${base} (${DAYS[dayB - 1]})`,
+    );
+  });
+
+  it("own days changed or traded: the names follow", async () => {
+    const { c, plan } = await setup();
+    const make = (day: number) => ({
+      type: "add_mobility_session" as const,
+      kind: "session" as const,
+      session_name: `Mobility-Einheit (${DAYS[day - 1]})`,
+      minutes: 15,
+      exercise_ids: IDS,
+      weekdays: [day],
+    });
+    expect((await c.edit([make(2), make(6)])).ok).toBe(true);
+    const own = async () => (await plan()).mobility_sessions ?? [];
+    const first = (await own()).find((m) => m.weekdays.includes(2))!;
+    const second = (await own()).find((m) => m.weekdays.includes(6))!;
+    // Trade the days in one batch.
+    const traded = await c.edit([
+      {
+        type: "update_mobility_session",
+        session_id: first.session_id,
+        weekdays: [6],
+      },
+      {
+        type: "update_mobility_session",
+        session_id: second.session_id,
+        weekdays: [2],
+      },
+    ]);
+    expect(traded.ok, JSON.stringify(traded.error)).toBe(true);
+    for (const m of await own())
+      expect(statedDay(m.session_name), m.session_name).toBe(m.weekdays[0]);
+    // A plain change of one day.
+    const moved = await c.edit([
+      {
+        type: "update_mobility_session",
+        session_id: first.session_id,
+        weekdays: [4],
+      },
+    ]);
+    expect(moved.ok, JSON.stringify(moved.error)).toBe(true);
+    const row = (await own()).find((m) => m.session_id === first.session_id)!;
+    expect(row.session_name).toBe("Mobility-Einheit (Donnerstag)");
+  });
+
+  it("a name without a day stays as it is", async () => {
+    const { c, plan } = await setup();
+    const added = await c.edit([
+      {
+        type: "add_mobility_session",
+        kind: "session",
+        session_name: "Beweglichkeit",
+        minutes: 15,
+        exercise_ids: IDS,
+        weekdays: [6],
+      },
+    ]);
+    expect(added.ok, JSON.stringify(added.error)).toBe(true);
+    const id = ((await plan()).mobility_sessions ?? []).find(
+      (m) => m.session_name === "Beweglichkeit",
+    )!.session_id;
+    const done = await c.edit([
+      { type: "update_mobility_session", session_id: id, weekdays: [3] },
+    ]);
+    expect(done.ok).toBe(true);
+    expect(
+      ((await plan()).mobility_sessions ?? []).some(
+        (m) => m.session_name === "Beweglichkeit",
+      ),
+    ).toBe(true);
+  });
+});

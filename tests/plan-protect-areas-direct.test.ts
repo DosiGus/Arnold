@@ -179,6 +179,84 @@ describe("mediumLoadAreas: what the card marks", () => {
   });
 });
 
+/**
+ * Tester finding 5 (round 2): Hip Thrust and "Brustdrücken mit Band" carried
+ * no hint although they load the spared lower back / shoulder. Every press
+ * and vertical pull loads the shoulder, every hinge, hip thrust and carry the
+ * lower back (the only exceptions are named here).
+ */
+const CATALOG_BY_ID = new Map(STARTER_EXERCISES.map((e) => [e.exercise_id, e]));
+const LOADS: Record<string, (id: string) => boolean> = {
+  shoulder: (id) => {
+    const pattern = traitsById.get(id)!.pattern;
+    return (
+      pattern === "push_horizontal" ||
+      pattern === "push_vertical" ||
+      pattern === "pull_vertical"
+    );
+  },
+  lower_back: (id) => {
+    const pattern = traitsById.get(id)!.pattern;
+    const needs = CATALOG_BY_ID.get(id)!.needs as readonly string[];
+    return (
+      pattern === "hinge" ||
+      pattern === "carry" ||
+      (pattern === "hip_extension" &&
+        (id.includes("hip-thrust") || needs.includes("barbell")))
+    );
+  },
+};
+/** Pressing so light that no area is named. */
+const NO_LOAD_EXCEPTIONS = new Set(["wall-push-up"]);
+
+describe("every press, pull, hinge and thrust names the area it loads", () => {
+  it.each(Object.keys(LOADS))(
+    "%s: no exercise of the group has no tag",
+    (area) => {
+      const untagged = [...traitsById.keys()].filter(
+        (id) =>
+          LOADS[area]!(id) &&
+          !NO_LOAD_EXCEPTIONS.has(id) &&
+          level(id, area as BodyArea) === undefined,
+      );
+      expect(untagged).toEqual([]);
+    },
+  );
+
+  it("the exercises of the finding are medium", () => {
+    expect(level("hip-thrust", "lower_back")).toBe("medium");
+    expect(level("dumbbell-hip-thrust", "lower_back")).toBe("medium");
+    expect(level("band-chest-press", "shoulder")).toBe("medium");
+  });
+
+  describe.each(["shoulder", "lower_back"] as BodyArea[])(
+    "plan with a spared %s",
+    (area) => {
+      it.each(Object.keys(TRAININGS) as Array<keyof typeof TRAININGS>)(
+        "(%s) every exercise with medium load carries the hint",
+        async (kind) => {
+          const { items, proposal } = await buildWith(area, kind);
+          const marked = new Map(
+            (proposal?.sessions ?? []).flatMap((s) =>
+              s.exercises.map((e) => [e.plan_item_id, e.spared_areas ?? []]),
+            ),
+          );
+          const medium = items.filter(
+            (i) =>
+              i.status === "active" && level(i.exercise_id, area) === "medium",
+          );
+          // A bodyweight plan may hold no moderate exercise for the area.
+          if (kind !== "bodyweight") expect(medium.length).toBeGreaterThan(0);
+          for (const item of medium)
+            expect(marked.get(item.plan_item_id), item.exercise_id).toContain(
+              area,
+            );
+        },
+      );
+    },
+  );
+});
+
 describe("load tags of the knee (owner decision 09.12.2026)", () => {
   it("squats, lunges, Nordic curls and jumps are high, leg press and step-ups medium", () => {
     for (const id of [

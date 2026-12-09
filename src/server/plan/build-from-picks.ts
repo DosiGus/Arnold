@@ -549,9 +549,14 @@ export function buildPlanFromPicks(
   // Routines are stored under their names too: two sessions read
   // "Mobility-Einheit (Mittwoch)"; two on one day keep apart by order.
   const routines = mobility.filter((m) => m.kind !== "warmup");
+  // A routine after strength lies on its strength session's day, so that
+  // day names it (not the first of its candidate days).
   const named = routines.map((m) => ({
     session_name: m.session_name,
-    preferred_weekday: (m.weekdays[0] ?? null) as IsoWeekday | null,
+    preferred_weekday: (m.after_session_key
+      ? (strength.find((s) => s.session_key === m.after_session_key)
+          ?.preferred_weekday ?? m.weekdays[0])
+      : (m.weekdays[0] ?? null)) as IsoWeekday | null,
   }));
   distinctNames(named);
   const seen = new Map<string, number>();
