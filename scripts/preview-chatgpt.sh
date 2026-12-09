@@ -83,5 +83,11 @@ fi
 cleanup() { kill "${pids[@]}" 2>/dev/null || true; }
 trap cleanup EXIT INT TERM
 
-# Der Mac schläft nicht ein, solange die Vorschau läuft.
-caffeinate -i npm run dev:chatgpt
+# Der Mac schläft nicht ein, solange die Vorschau läuft. Die Ausgabe geht
+# zusätzlich in eine Logdatei außerhalb des Repos, damit man Fehler und
+# Zeiten der Tool-Aufrufe nachlesen kann.
+LOG_DIR="$HOME/.local/share/arnold-preview"
+mkdir -p "$LOG_DIR"
+chmod 700 "$LOG_DIR"
+echo "Server-Log: $LOG_DIR/server.log"
+caffeinate -i npm run dev:chatgpt 2>&1 | tee -a "$LOG_DIR/server.log"
