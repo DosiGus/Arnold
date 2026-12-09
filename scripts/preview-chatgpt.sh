@@ -90,4 +90,6 @@ LOG_DIR="$HOME/.local/share/arnold-preview"
 mkdir -p "$LOG_DIR"
 chmod 700 "$LOG_DIR"
 echo "Server-Log: $LOG_DIR/server.log"
+# Eine Zeile pro Tool-Aufruf mit Dauer und Ergebnis, ohne Inhalte (tool-log.ts).
+export ARNOLD_TOOL_LOG="${ARNOLD_TOOL_LOG:-json}"
 caffeinate -i npm run dev:chatgpt 2>&1 | tee -a "$LOG_DIR/server.log"
