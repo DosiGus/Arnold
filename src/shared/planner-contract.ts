@@ -273,6 +273,7 @@ export const PlannerProfileSchema = z.object({
   safety_state: SafetyStateSchema,
   job: z.enum(["sitting", "moving", "physical", "mixed"]).nullable(),
   age_years: z.number().nullable(),
+  start_load_reach: z.record(z.string(), z.number()).optional(),
   health_notice: z
     .object({ text_version: z.string(), adult_confirmed: z.literal(true) })
     .nullable(),

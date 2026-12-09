@@ -18,6 +18,7 @@ import {
   RUN_MINUTES_ASSUMED_PER_RUN,
 } from "../../analytics/planner/constants.js";
 import { activeTempAreas } from "../../analytics/planner/protect-temp.js";
+import { startLoadReach, type KnownLoads } from "../../analytics/start-load.js";
 import { explicitRunsPerWeekOf } from "../../shared/run-start.js";
 import type {
   BodyArea,
@@ -311,6 +312,43 @@ const STRENGTH_ONLY_GOALS: ReadonlySet<string> = new Set([
   "strength",
 ]);
 
+/**
+ * Per exercise with a weight table whose start weight for this user lies
+ * below the equipment's lightest at some repetition count: the most
+ * repetitions that still reach it (M5). The figures are the proposal's own
+ * (`server/onboarding/start-loads.ts`: same inputs, same exclusions). Without
+ * any answer about the body (sex, age, weight, a named lift) nothing is
+ * flagged: Arnold then only estimates for a default person, and the card says
+ * so, so the choice of exercises stays as it was.
+ */
+function startLoadReachOf(
+  setup: PlannerProfileRaw["setup"],
+  experience: Level | null,
+  known: unknown,
+): Record<string, number> {
+  const named = Object.keys((known ?? {}) as object).length > 0;
+  const { sex, body_weight_kg: weight, age_years: age } = setup.person;
+  if (sex == null && weight == null && age == null && !named) return {};
+  const out: Record<string, number> = {};
+  for (const exercise of STARTER_EXERCISES) {
+    if (
+      exercise.load_basis === "bodyweight_only" ||
+      exercise.load_basis === "added"
+    )
+      continue;
+    const reach = startLoadReach({
+      exercise_id: exercise.exercise_id,
+      sex: setup.person.sex ?? null,
+      body_weight_kg: setup.person.body_weight_kg ?? null,
+      age_years: setup.person.age_years ?? null,
+      experience,
+      known: (known ?? {}) as KnownLoads,
+    });
+    if (reach < 30) out[exercise.exercise_id] = reach;
+  }
+  return out;
+}
+
 export function plannerProfileFor(
   raw: PlannerProfileRaw,
   changes?: PlannerProfilePatch,
@@ -467,6 +505,11 @@ export function plannerProfileFor(
     safety_state: "none",
     job: t.job ?? null,
     age_years: setup.person.age_years ?? null,
+    start_load_reach: startLoadReachOf(
+      setup,
+      t.experience ?? null,
+      t.known_loads,
+    ),
     health_notice: notice
       ? { text_version: notice.text_version, adult_confirmed: true }
       : null,

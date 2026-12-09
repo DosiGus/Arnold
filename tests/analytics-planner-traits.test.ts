@@ -230,6 +230,46 @@ describe("trait table: catalog link (I-23, AB-55)", () => {
   });
 });
 
+/**
+ * Owner decision 09.12.2026 (K2): with a spared area only high load is
+ * excluded, so squat, lunge, split squat, Nordic curl and thruster variants
+ * that the source rated medium count as high for the knee (and the lunge
+ * variants for the hip). Terminal knee extension had no entry; it is a
+ * rehab exercise with little load: medium. All unreviewed.
+ */
+const OWNER_AREA_LOAD_2026_12_09: Record<string, Record<string, string>> = {
+  ...Object.fromEntries(
+    [
+      "goblet-squat",
+      "dumbbell-squat",
+      "bodyweight-squat",
+      "hack-squat",
+      "kettlebell-goblet-squat",
+      "goblet-squat-kettlebell",
+      "dumbbell-sumo-squat",
+      "landmine-squat",
+      "band-squat",
+      "split-squat",
+      "bodyweight-reverse-lunge",
+      "bodyweight-bulgarian-split-squat",
+      "nordic-curl",
+      "band-assisted-nordic-curl",
+      "kettlebell-thruster",
+    ].map((id) => [id, { knee: "high" }]),
+  ),
+  // A rehab exercise with little load: stays allowed, marked as medium.
+  "terminal-knee-extension": { knee: "medium" },
+};
+for (const id of [
+  "split-squat",
+  "bodyweight-reverse-lunge",
+  "bodyweight-bulgarian-split-squat",
+])
+  OWNER_AREA_LOAD_2026_12_09[id] = {
+    ...OWNER_AREA_LOAD_2026_12_09[id],
+    hip: "high",
+  };
+
 describe("trait table equals the source after re-keying (Handbuch 6.2)", () => {
   const upperOther = new Set([
     "dumbbell-fly",
@@ -296,7 +336,10 @@ describe("trait table equals the source after re-keying (Handbuch 6.2)", () => {
           Object.entries(row.area_load).map(([a, v]) => [a, v.level]),
         ),
         s.exercise_id,
-      ).toEqual(s.area_load);
+      ).toEqual({
+        ...s.area_load,
+        ...OWNER_AREA_LOAD_2026_12_09[s.exercise_id],
+      });
       expect(row.plyo, s.exercise_id).toEqual(
         s.plyo_contact_class
           ? {
@@ -390,7 +433,7 @@ describe("trait table equals the source after re-keying (Handbuch 6.2)", () => {
     });
     expect(
       EXERCISE_TRAIT_ROWS.filter((r) => Object.keys(r.area_load).length > 0),
-    ).toHaveLength(201);
+    ).toHaveLength(202); // 201 in the source plus terminal-knee-extension (09.12.2026)
     expect(EXERCISE_TRAIT_ROWS.filter((r) => r.hold_s !== null)).toHaveLength(
       25,
     );

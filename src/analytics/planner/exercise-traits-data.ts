@@ -3,6 +3,9 @@
  * Generated once from E3-uebungsmerkmale.json (re-keyed to the new vocabulary:
  * L-02 pattern other, L-03 external rotations, L-04 push_angle) and checked in as data;
  * tests/analytics-planner-traits.test.ts compares it with tests/fixtures/exercise-traits-source.json.
+ * Owner decision 09.12.2026 (K2): with a spared area only `high` load is excluded, so squat, lunge, split squat,
+ * Nordic curl and thruster variants count as `high` for the knee (lunge variants for the hip too), and
+ * terminal-knee-extension has a knee entry (medium); tests/analytics-planner-traits.test.ts lists these deviations.
  * Not a catalog field (D-007): the catalog version does not change with this table.
  * reviewed = true for the F32/F72 anchors (E3 2.5, E3-10) and four structural twins (W8-01); all ankle values are unreviewed (G-17).
  */
@@ -1553,7 +1556,7 @@ export const EXERCISE_TRAIT_ROWS: readonly ExerciseTraitRow[] = [
     leg_damage: "medium",
     area_load: {
       hip: { level: "medium", reviewed: false },
-      knee: { level: "medium", reviewed: false },
+      knee: { level: "high", reviewed: false },
     },
     core_type: null,
     runner_slot_types: [],
@@ -1570,7 +1573,7 @@ export const EXERCISE_TRAIT_ROWS: readonly ExerciseTraitRow[] = [
     leg_damage: "medium",
     area_load: {
       hip: { level: "medium", reviewed: false },
-      knee: { level: "medium", reviewed: false },
+      knee: { level: "high", reviewed: false },
     },
     core_type: null,
     runner_slot_types: [],
@@ -1587,7 +1590,7 @@ export const EXERCISE_TRAIT_ROWS: readonly ExerciseTraitRow[] = [
     leg_damage: "medium",
     area_load: {
       hip: { level: "medium", reviewed: false },
-      knee: { level: "medium", reviewed: false },
+      knee: { level: "high", reviewed: false },
     },
     core_type: null,
     runner_slot_types: [],
@@ -1622,7 +1625,7 @@ export const EXERCISE_TRAIT_ROWS: readonly ExerciseTraitRow[] = [
     leg_damage: "medium",
     area_load: {
       hip: { level: "medium", reviewed: false },
-      knee: { level: "medium", reviewed: false },
+      knee: { level: "high", reviewed: false },
     },
     core_type: null,
     runner_slot_types: [],
@@ -1818,7 +1821,7 @@ export const EXERCISE_TRAIT_ROWS: readonly ExerciseTraitRow[] = [
     exercise_id: "nordic-curl",
     pattern: "knee_flexion",
     leg_damage: "high",
-    area_load: { knee: { level: "medium", reviewed: false } },
+    area_load: { knee: { level: "high", reviewed: false } },
     core_type: null,
     runner_slot_types: [],
     hold_s: null,
@@ -2368,7 +2371,7 @@ export const EXERCISE_TRAIT_ROWS: readonly ExerciseTraitRow[] = [
     leg_damage: "medium",
     area_load: {
       hip: { level: "medium", reviewed: false },
-      knee: { level: "medium", reviewed: false },
+      knee: { level: "high", reviewed: false },
     },
     core_type: null,
     runner_slot_types: [],
@@ -2423,7 +2426,7 @@ export const EXERCISE_TRAIT_ROWS: readonly ExerciseTraitRow[] = [
     exercise_id: "kettlebell-thruster",
     pattern: "power",
     leg_damage: "medium",
-    area_load: { knee: { level: "medium", reviewed: false } },
+    area_load: { knee: { level: "high", reviewed: false } },
     core_type: null,
     runner_slot_types: [],
     hold_s: null,
@@ -3003,8 +3006,8 @@ export const EXERCISE_TRAIT_ROWS: readonly ExerciseTraitRow[] = [
     pattern: "squat",
     leg_damage: "medium",
     area_load: {
-      hip: { level: "medium", reviewed: false },
-      knee: { level: "medium", reviewed: false },
+      hip: { level: "high", reviewed: false },
+      knee: { level: "high", reviewed: false },
     },
     core_type: null,
     runner_slot_types: [3],
@@ -3037,8 +3040,8 @@ export const EXERCISE_TRAIT_ROWS: readonly ExerciseTraitRow[] = [
     pattern: "squat",
     leg_damage: "medium",
     area_load: {
-      hip: { level: "medium", reviewed: false },
-      knee: { level: "medium", reviewed: false },
+      hip: { level: "high", reviewed: false },
+      knee: { level: "high", reviewed: false },
     },
     core_type: null,
     runner_slot_types: [3],
@@ -3054,8 +3057,8 @@ export const EXERCISE_TRAIT_ROWS: readonly ExerciseTraitRow[] = [
     pattern: "squat",
     leg_damage: "medium",
     area_load: {
-      hip: { level: "medium", reviewed: false },
-      knee: { level: "medium", reviewed: false },
+      hip: { level: "high", reviewed: false },
+      knee: { level: "high", reviewed: false },
     },
     core_type: null,
     runner_slot_types: [3],
@@ -3251,7 +3254,7 @@ export const EXERCISE_TRAIT_ROWS: readonly ExerciseTraitRow[] = [
     exercise_id: "band-assisted-nordic-curl",
     pattern: "knee_flexion",
     leg_damage: "high",
-    area_load: { knee: { level: "medium", reviewed: false } },
+    area_load: { knee: { level: "high", reviewed: false } },
     core_type: null,
     runner_slot_types: [],
     hold_s: null,
@@ -3321,7 +3324,7 @@ export const EXERCISE_TRAIT_ROWS: readonly ExerciseTraitRow[] = [
     exercise_id: "terminal-knee-extension",
     pattern: "knee_extension",
     leg_damage: "low",
-    area_load: {},
+    area_load: { knee: { level: "medium", reviewed: false } },
     core_type: null,
     runner_slot_types: [],
     hold_s: null,
@@ -3394,7 +3397,7 @@ export const EXERCISE_TRAIT_ROWS: readonly ExerciseTraitRow[] = [
     leg_damage: "medium",
     area_load: {
       hip: { level: "medium", reviewed: false },
-      knee: { level: "medium", reviewed: false },
+      knee: { level: "high", reviewed: false },
     },
     core_type: null,
     runner_slot_types: [],
@@ -3480,7 +3483,7 @@ export const EXERCISE_TRAIT_ROWS: readonly ExerciseTraitRow[] = [
     leg_damage: "medium",
     area_load: {
       hip: { level: "medium", reviewed: false },
-      knee: { level: "medium", reviewed: false },
+      knee: { level: "high", reviewed: false },
     },
     core_type: null,
     runner_slot_types: [],
@@ -3532,7 +3535,7 @@ export const EXERCISE_TRAIT_ROWS: readonly ExerciseTraitRow[] = [
     leg_damage: "medium",
     area_load: {
       hip: { level: "medium", reviewed: false },
-      knee: { level: "medium", reviewed: false },
+      knee: { level: "high", reviewed: false },
       lower_back: { level: "medium", reviewed: false },
     },
     core_type: null,
@@ -3646,7 +3649,7 @@ export const EXERCISE_TRAIT_ROWS: readonly ExerciseTraitRow[] = [
     exercise_id: "band-squat",
     pattern: "squat",
     leg_damage: "medium",
-    area_load: { knee: { level: "medium", reviewed: false } },
+    area_load: { knee: { level: "high", reviewed: false } },
     core_type: null,
     runner_slot_types: [],
     hold_s: null,

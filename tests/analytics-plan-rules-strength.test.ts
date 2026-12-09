@@ -665,7 +665,7 @@ describe("protected areas (B14, B14b, E3-10, G-17)", () => {
   });
 
   test("protect_area_medium_intensity: medium with RIR 2 or below eight reps is a hint; RIR 3 and eight reps not", () => {
-    expect(traitRowOf("goblet-squat")?.area_load.knee?.level).toBe("medium");
+    expect(traitRowOf("leg-press")?.area_load.knee?.level).toBe("medium");
     for (const over of [
       { role: "secondary" as const, target_rir: 2, reps_min: 8, reps_max: 12 },
       { role: "secondary" as const, target_rir: 3, reps_min: 6, reps_max: 10 },
@@ -673,7 +673,7 @@ describe("protected areas (B14, B14b, E3-10, G-17)", () => {
       expect(
         findingOf(
           check({
-            plan: add("goblet-squat", over),
+            plan: add("leg-press", over),
             scaffold: KNEE_SCAFFOLD,
             profile: KNEE,
           }),
@@ -681,7 +681,7 @@ describe("protected areas (B14, B14b, E3-10, G-17)", () => {
         )?.class,
       ).toBe("hint");
     const ok = check({
-      plan: add("goblet-squat", {
+      plan: add("leg-press", {
         role: "secondary",
         target_rir: 3,
         reps_min: 8,
