@@ -826,4 +826,18 @@ describe("lifts the user gave a weight for (stress test round 2)", () => {
       }),
     ).not.toContain("bench-press");
   });
+
+  it.each(["squat", "deadlift", "bench-press", "overhead-press"])(
+    "%s is placed in the automatic build too (no picks)",
+    async (lift) => {
+      const { runtime, service } = await setup("v2", {
+        ...GYM,
+        known_loads: { [lift]: { kg: 60, reps: 8 } },
+      } as Training);
+      const done = await service.buildPlanProposal({ request_id: rid() });
+      expect(done.ok, JSON.stringify(done.error)).toBe(true);
+      const data = await runtime.store.read();
+      expect(data.planItems.map((i) => i.exercise_id)).toContain(lift);
+    },
+  );
 });
