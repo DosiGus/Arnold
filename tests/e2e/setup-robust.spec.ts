@@ -248,7 +248,8 @@ test("M4: 'Trainingsplan erstellen' in the answers builds a new draft at once", 
     await expect(
       app.getByRole("heading", { name: "Erzähl mir von deinem Training" }),
     ).toBeVisible();
-    await app.getByRole("button", { name: "Trainingsplan erstellen" }).click();
+    // With a draft there the button says what it does (B2).
+    await app.getByRole("button", { name: "Plan neu erstellen" }).click();
     await expect(
       app.getByRole("heading", { name: "Dein Planvorschlag" }),
     ).toBeVisible();
@@ -302,6 +303,9 @@ for (const theme of ["light", "dark"] as const) {
         ).toHaveCount(0);
         await page.clock.runFor(15_000);
         await expect(slow).toBeVisible();
+        // The tips fade in; colours are measured without the fade, as in
+        // the other audits (WebKit caught one mid-fade).
+        await page.emulateMedia({ reducedMotion: "reduce" });
         const axe = await new AxeBuilder({ page })
           .include(["iframe", "main"])
           .analyze();
@@ -555,7 +559,7 @@ test("H3: a refusal outside a field still stands in the card's error box, once",
       app.getByRole("heading", { name: "Dein Planvorschlag" }),
     ).toBeVisible();
     await app
-      .getByRole("button", { name: /Ganzkörper Kniebeuge/, expanded: false })
+      .getByRole("button", { name: /Ganzkörper Beine vorn/, expanded: false })
       .click();
     const rows = app.getByRole("list", { name: "Übungen" });
     await rows
