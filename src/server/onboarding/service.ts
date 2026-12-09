@@ -2549,7 +2549,23 @@ export class OnboardingService {
     const check = (request: ReturnType<typeof assemble>) =>
       plans.createFromScaffold({ ...request, dry_run: true }, context);
     // With the user's own lifts in, as long as that plan passes the check.
-    const picks = input.picks ?? [];
+    // The automatic build has no picks: the planner's own fill stands in, so a
+    // named lift can take the place of one of its choices.
+    const picks: readonly { slot_id: string; exercise_id: string }[] =
+      automatic && !(input.picks ?? []).length
+        ? built.strength.flatMap((session) =>
+            session.exercises.flatMap((exercise) =>
+              exercise.slot_id
+                ? [
+                    {
+                      slot_id: exercise.slot_id,
+                      exercise_id: exercise.exercise_id,
+                    },
+                  ]
+                : [],
+            ),
+          )
+        : (input.picks ?? []);
     const kept = keepNamedLifts(
       scaffold,
       picks,
