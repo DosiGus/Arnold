@@ -333,7 +333,7 @@ export function DayPicker({
         />
       </div>
       {failed && !pending && editor.error && (
-        <div className="basis-full" role="alert">
+        <div className="basis-full">
           <Alert
             color="danger"
             variant="soft"

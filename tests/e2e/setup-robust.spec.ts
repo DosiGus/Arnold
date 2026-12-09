@@ -412,3 +412,59 @@ test("K1: no answer in time, a lost connection and a blocked build each say what
     { clock: true },
   );
 });
+
+test("H3: a refused day move says why at the field and does not jump back silently", async ({
+  page,
+}) => {
+  await serve(page, async (base) => {
+    await intercept(page, "update_plan_draft", async (_n, route, id) => {
+      await route.fulfill({
+        contentType: "application/json",
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id,
+          result: {
+            isError: true,
+            content: [{ type: "text", text: "VALIDATION_ERROR" }],
+            structuredContent: {
+              ok: false,
+              error: {
+                code: "VALIDATION_ERROR",
+                message: "Zwischen zwei Beintagen braucht es einen freien Tag.",
+                recovery: "ask_user",
+                details: [],
+              },
+            },
+          },
+        }),
+      });
+    });
+    const { app, errors } = await open(
+      page,
+      base,
+      "?tool=show_arnold_onboarding",
+    );
+    await app.getByRole("button", { name: "Trainingsplan erstellen" }).click();
+    await expect(
+      app.getByRole("heading", { name: "Dein Planvorschlag" }),
+    ).toBeVisible();
+    await app
+      .getByRole("button", { name: /Ganzkörper Kniebeuge/, expanded: false })
+      .click();
+    const group = app.getByRole("group", {
+      name: /^Tag für Ganzkörper Kniebeuge/,
+    });
+    await expect(group).toBeVisible();
+    const before = await group.getByRole("button").innerText();
+    await group.getByRole("button").click();
+    await app.getByRole("option", { name: "Samstag" }).click();
+    const alert = group.getByRole("alert");
+    await expect(alert).toContainText("Der Tag wurde nicht geändert");
+    await expect(alert).toContainText(
+      "Zwischen zwei Beintagen braucht es einen freien Tag.",
+    );
+    // The field shows the stored day, the reason stands beside it.
+    await expect(group.getByRole("button")).toHaveText(before);
+    expect(errors).toEqual([]);
+  });
+});
