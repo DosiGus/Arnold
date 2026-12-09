@@ -167,7 +167,8 @@ export const PLAN_RULES: readonly PlanRuleSpec[] = [
     code: "strength_sessions_mismatch",
     class: "hard",
     rule_ids: ["R-F75-15", "R-F80-01"],
-    text_de: "Die Zahl der Krafteinheiten weicht vom Wochengerüst ab.",
+    text_de:
+      "Die Zahl der Krafteinheiten weicht von deiner geplanten Woche ab.",
     fix_hint_de:
       "Passe die Zahl der Krafteinheiten an oder ändere deine Angabe in der Einrichtung.",
     overridable_scope: null,
@@ -180,7 +181,7 @@ export const PLAN_RULES: readonly PlanRuleSpec[] = [
     code: "run_sessions_mismatch",
     class: "hard",
     rule_ids: ["R-F75-16", "R-F80-01"],
-    text_de: "Die Zahl der Läufe weicht vom Wochengerüst ab.",
+    text_de: "Die Zahl der Läufe weicht von deiner geplanten Woche ab.",
     fix_hint_de:
       "Passe die Zahl der Läufe an oder ändere deine Angabe zu den Läufen.",
     overridable_scope: null,
@@ -193,9 +194,9 @@ export const PLAN_RULES: readonly PlanRuleSpec[] = [
     code: "fewer_days_than_skeleton",
     class: "hard",
     rule_ids: ["R-F75-17"],
-    text_de: "Der Plan hat weniger Trainingstage als das Wochengerüst.",
+    text_de: "Der Plan hat weniger Trainingstage als vorgesehen.",
     fix_hint_de:
-      "Verteile die Einheiten auf mehr Tage oder senke deine Trainingstage.",
+      "Lege jede Einheit auf einen eigenen Tag oder senke deine Trainingstage.",
     overridable_scope: null,
     source: "plan_check",
     analysis: "hint",
@@ -266,7 +267,7 @@ export const PLAN_RULES: readonly PlanRuleSpec[] = [
     rule_ids: ["R-F75-26", "R-F80-07", "G-20"],
     text_de: "Dieser Tag belastet die Beine stärker als geplant.",
     fix_hint_de:
-      "Nimm an diesem Tag Beinsätze heraus oder wähle leichtere Beinübungen.",
+      "Nimm an diesem Tag einige Beinübungen heraus oder wähle leichtere.",
     overridable_scope: null,
     source: "plan_check",
     analysis: "hint",
@@ -447,7 +448,7 @@ export const PLAN_RULES: readonly PlanRuleSpec[] = [
     code: "hard_runs_exceeded",
     class: "hint",
     rule_ids: ["R-F44-11", "R-F75-24"],
-    text_de: "Mehr harte Läufe, als dein Gerüst vorsieht.",
+    text_de: "Mehr harte Läufe, als für deine Woche vorgesehen sind.",
     fix_hint_de: "Mach einen der harten Läufe zu einem lockeren Lauf.",
     overridable_scope: null,
     source: "plan_check",
@@ -756,7 +757,7 @@ export const PLAN_RULES: readonly PlanRuleSpec[] = [
     code: "heavy_leg_sets_range",
     class: "hint",
     rule_ids: ["R-F23-04"],
-    text_de: "Sehr viele Beinsätze an diesem Tag.",
+    text_de: "An diesem Tag stehen sehr viele Sätze für die Beine an.",
     fix_hint_de: null,
     overridable_scope: null,
     source: "plan_check",

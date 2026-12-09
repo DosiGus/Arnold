@@ -235,6 +235,13 @@ export interface PlannerProfile {
   job: "sitting" | "moving" | "physical" | "mixed" | null;
   /** null = keine Altersregel. Unter 18 → age_below_minimum. Ab 65 → Schutzregeln. */
   age_years: number | null;
+  /**
+   * Startlast (M5, 09.12.2026), optional: je Übung mit Gewichtstabelle, deren Startgewicht für diesen Nutzer
+   * unter dem Leergewicht des Geräts liegt (die leere Stange wiegt 20 kg), die höchste Wiederholungszahl
+   * (0–29), bei der das Gerät noch erreicht wird. Der Planer zieht eine Übung nach hinten, deren Platz
+   * mehr Wiederholungen hat. Fehlt das Feld oder die Übung darin, wird nicht geprüft.
+   */
+  start_load_reach?: Record<string, number>;
   /** Gesundheitshinweis bestätigt (nur Textversion, D-170); null → missing_required_input. */
   health_notice: { text_version: string; adult_confirmed: true } | null;
   /** R-F64-07, Standard true. */

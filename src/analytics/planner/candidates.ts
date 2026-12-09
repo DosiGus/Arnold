@@ -206,6 +206,24 @@ function profileOk(
   return true;
 }
 
+/**
+ * True when the start weight of this exercise for this user lies below what
+ * its equipment weighs empty (an Olympic bar is 20 kg) at the slot's
+ * repetitions: the card could only say "weight open". Such an exercise ranks
+ * behind those whose weight Arnold can name (machine, dumbbells, bodyweight).
+ * The profile carries, per exercise, the most repetitions that still reach the
+ * equipment (`start_load_reach`); without it nothing is checked, and an
+ * exercise that is not listed is not too heavy.
+ */
+export function startsBelowEquipment(
+  exerciseId: string,
+  reps: number | null,
+  profile: PlannerProfile,
+): boolean {
+  const reach = profile.start_load_reach?.[exerciseId];
+  return reach !== undefined && (reps ?? 10) > reach;
+}
+
 /** Patterns whose working sets are leg sets (R-F27-01: a leg muscle in `primary_muscles`). */
 const LEG_SET_PATTERN_LIST: readonly string[] = [
   "squat",
@@ -356,6 +374,13 @@ export function rankedCandidates(
         // runner type first (R-F26-04).
         slot.role === "accessory" ? 0 : patternRank,
         preferred ? 0 : 1,
+        startsBelowEquipment(
+          exercise.exercise_id,
+          slot.reps_max ?? slot.reps_min,
+          profile,
+        )
+          ? 1
+          : 0,
         freshRunner ? 0 : 1,
         mediumAreas.length,
         trainsItsPattern(exercise, traits) ? 0 : 1,

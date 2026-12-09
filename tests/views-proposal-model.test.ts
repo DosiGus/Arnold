@@ -14,6 +14,8 @@ import type { OnboardingState } from "../src/shared/onboarding-contract";
 import {
   doubleTapGuard,
   estimableLoadsOf,
+  loadNoteOf,
+  sparedNoteOf,
   loadWheelOf,
   missingLoadsOf,
   missingLoadsText,
@@ -178,6 +180,80 @@ describe("a weight below what the equipment allows (stress test 6)", () => {
     expect(rows[2]!.loadNote).toContain("Schon 5 kg wären mehr");
     expect(rows[0]!.loadNote).toBeNull();
     expect(missingLoadsOf(proposalSessionsOf(light))).toBe(0);
+  });
+});
+
+describe("an empty bar that is too heavy (tester finding M5)", () => {
+  const bar = (label: string) =>
+    ({
+      ...state,
+      proposal: {
+        sessions: [
+          {
+            ...state.proposal!.sessions[0]!,
+            exercises: state.proposal!.sessions[0]!.exercises.map((e) =>
+              e.plan_item_id === "c"
+                ? { ...e, equipment_label: label, lightest_kg: 20 }
+                : e,
+            ),
+          },
+        ],
+      },
+    }) as unknown as OnboardingState;
+
+  it("names the bar's weight and what to take instead", () => {
+    const row = proposalSessionsOf(bar("Langhantel")).get("s1")!.rows[2]!;
+    expect(row.loadNote).toBe(
+      "Die Stange wiegt schon 20 kg, das ist für den Anfang zu schwer. Tausche die Übung gegen eine mit Kurzhanteln oder an der Maschine.",
+    );
+    expect(row.loadNote).not.toContain("Schon 20 kg wären mehr");
+  });
+
+  it("keeps the general sentence for other equipment", () => {
+    expect(
+      proposalSessionsOf(bar("Multipresse")).get("s1")!.rows[2]!.loadNote,
+    ).toContain("Schon 20 kg wären mehr");
+  });
+
+  it("says it carefully when nothing about the body is known", () => {
+    expect(loadNoteOf(20, "total", false, "Langhantel")).toContain(
+      "Ohne Angaben zu deinem Körper",
+    );
+    expect(loadNoteOf(20, "total", false, "Langhantel")).toContain(
+      "Die Stange wiegt schon 20 kg",
+    );
+  });
+});
+
+describe("a hint under an exercise that loads a spared area (K2)", () => {
+  it("words one area and several areas in plain German", () => {
+    expect(sparedNoteOf(["knee"])).toBe(
+      "Belastet dein Knie etwas. Geh langsam und hör auf, wenn es schmerzt.",
+    );
+    expect(sparedNoteOf(["shoulder", "knee", "lower_back"])).toBe(
+      "Belastet deine Schulter, dein Knie und deinen unteren Rücken etwas. Geh langsam und hör auf, wenn es schmerzt.",
+    );
+    expect(sparedNoteOf([])).toBeNull();
+    expect(sparedNoteOf(undefined)).toBeNull();
+  });
+
+  it("takes the areas the server names per position", () => {
+    const flagged = {
+      ...state,
+      proposal: {
+        sessions: [
+          {
+            ...state.proposal!.sessions[0]!,
+            exercises: state.proposal!.sessions[0]!.exercises.map((e) =>
+              e.plan_item_id === "c" ? { ...e, spared_areas: ["knee"] } : e,
+            ),
+          },
+        ],
+      },
+    } as unknown as OnboardingState;
+    const rows = proposalSessionsOf(flagged).get("s1")!.rows;
+    expect(rows[2]!.sparedNote).toContain("Belastet dein Knie etwas");
+    expect(rows[0]!.sparedNote).toBeNull();
   });
 });
 

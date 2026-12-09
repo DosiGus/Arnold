@@ -1625,6 +1625,8 @@ export type ProposalRow = {
   load: ProposalLoad;
   /** Why the weight stays open although Arnold usually estimates it. */
   loadNote: string | null;
+  /** The hint under a position that loads a spared area moderately; null without one. */
+  sparedNote: string | null;
   /** Arnold has no table for it: only the user can name the weight. */
   noEstimate?: true;
   basis: string | null;
@@ -1757,6 +1759,10 @@ export function proposalSessionsOf(
             m?.lightest_kg,
             item.target_load_basis,
             bodyKnown,
+            m?.equipment_label,
+          ),
+          sparedNote: sparedNoteOf(
+            (m as WithSparedAreas | undefined)?.spared_areas,
           ),
           ...(canEstimateStartLoad(item.exercise_id) &&
           item.target_load_basis !== "added" &&
@@ -1786,13 +1792,65 @@ export function proposalSessionsOf(
   return out;
 }
 
-/** The sentence under a position whose equipment starts too heavy. */
+/** A spared area in the accusative, as "Belastet … etwas" needs it. */
+const SPARED_AREA_DE: Record<BodyArea, string> = {
+  shoulder: "deine Schulter",
+  elbow: "deinen Ellbogen",
+  wrist: "dein Handgelenk",
+  neck: "deinen Nacken",
+  lower_back: "deinen unteren Rücken",
+  hip: "deine Hüfte",
+  knee: "dein Knie",
+  ankle: "dein Sprunggelenk",
+};
+
+/**
+ * The hint under an exercise that loads a spared area moderately (owner
+ * decision 09.12.2026: only high load is excluded). The server says which
+ * areas (`spared_areas`); this only words it.
+ */
+export const sparedNoteOf = (
+  areas: readonly BodyArea[] | undefined,
+): string | null => {
+  if (!areas?.length) return null;
+  const names = areas.map((area) => SPARED_AREA_DE[area]);
+  const list =
+    names.length === 1
+      ? names[0]
+      : `${names.slice(0, -1).join(", ")} und ${names[names.length - 1]}`;
+  return `Belastet ${list} etwas. Geh langsam und hör auf, wenn es schmerzt.`;
+};
+
+/** What the server may add per position besides the contract's fields: the spared areas it loads moderately. */
+type WithSparedAreas = { spared_areas?: readonly BodyArea[] };
+
+/** Catalog labels of exercises done on a bar that weighs something empty. */
+const BAR_LABELS: ReadonlySet<string> = new Set([
+  "Langhantel",
+  "SZ-Stange",
+  "Trap Bar",
+  "Landmine",
+]);
+
+/**
+ * The sentence under a position whose equipment starts too heavy. A bar says
+ * what it weighs and what to do instead; other equipment names the lightest
+ * weight.
+ */
 export const loadNoteOf = (
   lightestKg: number | undefined,
   basis: string | null | undefined,
   bodyKnown = true,
+  equipmentLabel?: string | null,
 ): string | null => {
   if (lightestKg === undefined) return null;
+  if (equipmentLabel != null && BAR_LABELS.has(equipmentLabel)) {
+    const swap =
+      "Tausche die Übung gegen eine mit Kurzhanteln oder an der Maschine.";
+    return bodyKnown
+      ? `Die Stange wiegt schon ${kgNumber(lightestKg)} kg, das ist für den Anfang zu schwer. ${swap}`
+      : `Ohne Angaben zu deinem Körper schätzt Arnold vorsichtig: Die Stange wiegt schon ${kgNumber(lightestKg)} kg, das könnte für den Anfang zu schwer sein. ${swap}`;
+  }
   const least = `${kgNumber(lightestKg)} kg${basis === "per_implement" ? " je Hantel" : ""}`;
   return bodyKnown
     ? `Schon ${least} wären mehr, als deine Angaben hergeben. Nimm etwas Leichteres oder tausche die Übung.`

@@ -350,6 +350,14 @@ function Row({
           <span className="text-xs break-words text-secondary">
             {saving ? "speichert …" : row.detail}
           </span>
+          {row.sparedNote && (
+            <span
+              data-spared-note
+              className="text-xs break-words text-secondary"
+            >
+              {row.sparedNote}
+            </span>
+          )}
           {load.kind === "open" && (row.loadNote || row.noEstimate) && (
             <span className="text-xs break-words text-secondary">
               {row.loadNote ??

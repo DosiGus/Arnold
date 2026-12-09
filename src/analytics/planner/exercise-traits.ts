@@ -37,6 +37,20 @@ export const highLoadIds = (areas: readonly BodyArea[]): string[] =>
     areas.some((area) => row.area_load[area]?.level === "high"),
   ).map((row) => row.exercise_id);
 
+/**
+ * The areas among `areas` that a catalog exercise loads moderately (`medium`).
+ * Such an exercise stays allowed for a user who spares the area (owner
+ * decision 09.12.2026); the card marks it. `high` never reaches the plan, so
+ * it is not listed here. An own exercise has no area load: none.
+ */
+export const mediumLoadAreas = (
+  exerciseId: string,
+  areas: readonly BodyArea[],
+): BodyArea[] => {
+  const load = TABLE.get(exerciseId)?.area_load;
+  return load ? areas.filter((area) => load[area]?.level === "medium") : [];
+};
+
 /** Patterns that may never be `main` (AB-09). */
 const NOT_MAIN: ReadonlySet<Pattern> = new Set<Pattern>([
   "carry",
