@@ -292,6 +292,10 @@ export function DayPicker({
   editor: ReturnType<typeof usePlanEdit>;
 }) {
   const { edit, pending, clearError } = editor;
+  // A refused move says why right at the field, never silently jumps back.
+  const [failed, setFailed] = useState(false);
+  // The day as chosen, until the server's answer is back (never a jump back).
+  const [picked, setPicked] = useState<string | null>(null);
   const draft = state.plan;
   if (!draft) return null;
   const units = weekUnitsOf(draft);
@@ -302,7 +306,8 @@ export function DayPicker({
   const v2 =
     planExtrasOf(draft, state.plan_insights, state.plan_validation)?.days !=
     null;
-  const blocked = confirmBlockersOf(state.plan_validation).length > 0;
+  const blockers = confirmBlockersOf(state.plan_validation);
+  const blocked = blockers.length > 0;
   return (
     <div
       role="group"
@@ -318,22 +323,47 @@ export function DayPicker({
           placeholder="Tag wählen"
           triggerClassName="min-h-11"
           options={DAY_OPTIONS}
-          value={u.day === null ? "" : String(u.day)}
+          value={picked ?? (u.day === null ? "" : String(u.day))}
           onChange={(o) => {
             const edits = v2
               ? moveOneEdit(units, u.id, Number(o.value))
               : moveUnitEdits(units, u.id, Number(o.value));
             if (!edits.length) return;
             clearError();
-            void edit(edits);
+            setFailed(false);
+            setPicked(o.value);
+            void edit(edits).then((ok) => {
+              setFailed(!ok);
+              setPicked(null);
+            });
           }}
         />
       </div>
-      {blocked && !pending && (
-        <p role="status" className="m-0 basis-full text-sm text-secondary">
-          So lässt sich der Plan noch nicht bestätigen. Der Grund steht unten
-          beim Knopf.
-        </p>
+      {failed && !pending && editor.error && (
+        <div className="basis-full">
+          <Alert
+            color="danger"
+            variant="soft"
+            title="Der Tag wurde nicht geändert"
+            description={editor.error}
+          />
+        </div>
+      )}
+      {blocked && !pending && !failed && (
+        <div className="basis-full">
+          <Alert
+            color="warning"
+            variant="soft"
+            title="So lässt sich der Plan noch nicht bestätigen"
+            description={
+              <ul className="m-0 flex list-disc flex-col gap-1 pl-4">
+                {blockers.map((line) => (
+                  <li key={line}>{line}</li>
+                ))}
+              </ul>
+            }
+          />
+        </div>
       )}
     </div>
   );

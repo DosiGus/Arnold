@@ -223,8 +223,12 @@ describe("the plan edit queue", () => {
   });
 
   it("knows a German sentence for an unknown failure", () => {
-    expect(editErrorText(new Error("boom"))).toBe(
+    expect(editErrorText(new ArnoldCallError("t", "SOMETHING_NEW", ""))).toBe(
       "Das hat nicht geklappt. Bitte versuch es noch einmal.",
+    );
+    // A fault in the card itself is told apart from a refusal.
+    expect(editErrorText(new Error("boom"))).toMatch(
+      /In der Karte ist etwas schiefgegangen/,
     );
   });
 });

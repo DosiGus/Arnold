@@ -1492,11 +1492,40 @@ function doubleDaysOf(plan: Plan, kind: "strength" | "run"): number[] {
 export function editedSinceProposal(state: OnboardingState): boolean {
   const reference = state.session.plan_draft_reference;
   return (
+    // An outdated draft is replaced anyway: its own notice says so, and a
+    // second warning about lost edits would only repeat it.
+    state.plan_outdated !== true &&
     state.plan !== null &&
     reference !== null &&
     state.plan.row_revision !== reference.row_revision
   );
 }
+
+/**
+ * How `next` stands to `shown`: 1 newer, 0 the same point, -1 older. Every
+ * accepted write bumps the session's revision; edits of the draft bump the
+ * draft's own revision, and a rebuilt draft is a newer version. A late answer
+ * (poll, tool result, a toolOutput the host hands over again) must never
+ * replace what is newer.
+ */
+export function freshnessOf(
+  shown: OnboardingState,
+  next: OnboardingState,
+): -1 | 0 | 1 {
+  const sign = (n: number) => (n > 0 ? 1 : n < 0 ? -1 : 0);
+  const bySession = sign(next.session.revision - shown.session.revision);
+  if (bySession !== 0) return bySession;
+  const a = shown.plan;
+  const b = next.plan;
+  if (!a || !b) return a ? -1 : b ? 1 : 0;
+  if (a.plan_version_id === b.plan_version_id)
+    return sign(b.row_revision - a.row_revision);
+  return sign(Date.parse(b.created_at_utc) - Date.parse(a.created_at_utc));
+}
+
+/** True when `next` may replace `shown`: it is not older. */
+export const mayReplace = (shown: OnboardingState, next: OnboardingState) =>
+  freshnessOf(shown, next) >= 0;
 
 /* ---------------------------------------------------------------- view */
 
@@ -1666,6 +1695,13 @@ export const buildHintOf = (started: boolean, waited: BuildWaited) =>
       : null;
 
 export type BuildHint = ReturnType<typeof buildHintOf>;
+
+/**
+ * The hint while the card's own call builds the draft (seconds, not minutes):
+ * once the first mark has passed it says that this takes longer than usual.
+ */
+export const directHintOf = (waited: BuildWaited): BuildHint =>
+  waited > 0 ? "slow" : null;
 
 /**
  * True while the plan comes from the chat: Arnold's plan is being built, or
