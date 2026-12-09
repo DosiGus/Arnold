@@ -32,8 +32,8 @@ function revealNearest(...els: (HTMLElement | null)[]) {
 
 /**
  * One question at a time: answered ones stand above as one line each (tap to
- * change), the open one below with "Frage x von n". `overall` counts the
- * questions of all chosen areas, the same as the badge above the card. `next`
+ * change), the open one below with "Frage x von n". `progress` counts the
+ * questions of this area (the badge above the card counts all areas). `next`
  * goes to the first question that is neither answered nor skipped; with none
  * left, `onDone`.
  */
@@ -43,7 +43,7 @@ export function QuestionFlow({
   onSkip,
   onDone,
   focusOnOpen,
-  overall,
+  progress,
   render,
 }: {
   questions: CardQuestion[];
@@ -53,8 +53,8 @@ export function QuestionFlow({
   onDone: () => void;
   /** The area opened by itself, so the focus follows. */
   focusOnOpen: boolean;
-  /** All questions of the chosen areas and how many of them are done. */
-  overall: EditorProgress;
+  /** The questions of this area and how many of them are done. */
+  progress: EditorProgress;
   render: (q: CardQuestion, flow: FlowControls) => ReactNode;
 }) {
   const [current, setCurrent] = useState<string | null>(null);
@@ -116,7 +116,7 @@ export function QuestionFlow({
   // A multiple choice moves on with "Weiter"; a voluntary one has its own.
   const multi = open ? open.several === true && !open.optional : false;
   const number = open
-    ? questionNumberOf(overall, open.answer !== null || skipped.has(open.id))
+    ? questionNumberOf(progress, open.answer !== null || skipped.has(open.id))
     : 0;
 
   return (
@@ -140,14 +140,14 @@ export function QuestionFlow({
         </ul>
       )}
       <p aria-live="polite" className="m-0 text-xs text-secondary">
-        {open ? `Frage ${number} von ${overall.total}` : ""}
+        {open ? `Frage ${number} von ${progress.total}` : ""}
       </p>
       {open && (
         <>
           <div aria-hidden className="h-1 rounded-full bg-secondary-soft">
             <div
               className="h-1 rounded-full bg-success-solid transition-all duration-300 motion-reduce:transition-none"
-              style={{ width: `${(number / overall.total) * 100}%` }}
+              style={{ width: `${(number / progress.total) * 100}%` }}
             />
           </div>
           <Animate

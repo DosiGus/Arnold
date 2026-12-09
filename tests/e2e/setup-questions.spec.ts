@@ -479,7 +479,7 @@ for (const [theme, account] of [
     await audit(page, app, `v2-ort-je-tag-${theme}`);
     await button("Weiter").click();
 
-    await arrived("Wie viele Minuten Ausdauer machst du pro Woche?");
+    await arrived("Wie viele Minuten Cardio machst du bisher pro Woche?");
     await audit(page, app, `v2-ausdauer-${theme}`);
     await radio("60");
     await arrived("Wie sieht dein Alltag aus?");

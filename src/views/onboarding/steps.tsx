@@ -73,6 +73,7 @@ import {
   areaComplete,
   areaQuestions,
   editorProgress,
+  areaProgress,
   formatRunTime,
   nextArea,
   parseRunTime,
@@ -102,6 +103,7 @@ import {
   estimableLoadsOf,
   firstUnitNameOf,
   goalsWithoutExerciseOf,
+  noGoalsReasonOf,
   headCountsOf,
   sessionMinutesOf,
 } from "../model/onboarding.js";
@@ -733,7 +735,7 @@ function AnswerInput({
       return (
         <>
           <Choice
-            label="Ausdauer pro Woche"
+            label="Cardio pro Woche in Minuten"
             value={
               p.cardioMinutes === undefined
                 ? undefined
@@ -746,7 +748,7 @@ function AnswerInput({
             }))}
           />
           <p className="m-0 text-xs text-secondary">
-            Gehen, Radfahren, Laufen zusammen. Ungefähr reicht.
+            Cardio ist Ausdauer wie Gehen, Radfahren oder Laufen, alles zusammen. Es hat mit den Läufen in deinem Plan nichts zu tun. Ungefähr reicht.
           </p>
         </>
       );
@@ -1099,26 +1101,50 @@ function EditsLostWarning() {
   );
 }
 
+/**
+ * Where the user is in the editor: the open area, whether it opened by itself
+ * and the voluntary questions passed over. Kept by the card, not by the
+ * editor: while the plan is asked for, the editor is replaced by the wait, and
+ * a refusal brings the user back to the same place with the same answers.
+ */
+export function useEditorUi() {
+  const [openArea, setOpenArea] = useState<AreaId | null>(null);
+  // Whether the open area opened by itself, after the one before was done.
+  const [followed, setFollowed] = useState(false);
+  const [skipped, setSkipped] = useState<ReadonlySet<string>>(new Set());
+  return {
+    openArea,
+    followed,
+    skipped,
+    show: (area: AreaId | null, byItself = false) => {
+      setFollowed(byItself);
+      setOpenArea(area);
+    },
+    skip: (key: string) => setSkipped((s) => new Set(s).add(key)),
+  };
+}
+export type EditorUi = ReturnType<typeof useEditorUi>;
+
 export function ProfileStep({
   view,
   update,
   onCreate,
   losesEdits = false,
+  buildError = null,
+  ui: kept,
 }: Props & {
   onCreate: () => void;
   /** A changed draft is waiting: a new plan would replace it. */
   losesEdits?: boolean;
+  /** Why the server refused the plan, shown at the button. */
+  buildError?: string | null;
+  /** The editor's place, when the card keeps it across the wait. */
+  ui?: EditorUi;
 }) {
   const [asked, setAsked] = useState(false);
   const p: CardProfile = view.profile;
-  const [openArea, setOpenArea] = useState<AreaId | null>(null);
-  // Whether the open area opened by itself, after the one before was done.
-  const [followed, setFollowed] = useState(false);
-  const [skipped, setSkipped] = useState<ReadonlySet<string>>(new Set());
-  const show = (area: AreaId | null, byItself = false) => {
-    setFollowed(byItself);
-    setOpenArea(area);
-  };
+  const own = useEditorUi();
+  const { openArea, followed, skipped, show, skip } = kept ?? own;
   const missing = view.required
     .filter((r) => r.value === null)
     .map((r) => r.label);
@@ -1256,12 +1282,10 @@ export function ProfileStep({
                           ),
                         )
                       }
-                      onSkip={(id) =>
-                        setSkipped((s) => new Set(s).add(`${area}:${id}`))
-                      }
+                      onSkip={(id) => skip(`${area}:${id}`)}
                       onDone={() => show(nextArea(area, p), true)}
                       focusOnOpen={followed}
-                      overall={overall}
+                      progress={areaProgress(area, p, skipped)}
                       render={(q, { next }) => (
                         <AnswerInput
                           area={area}
@@ -1348,6 +1372,10 @@ export function ProfileStep({
                 <p role="status" className="m-0 text-center text-sm">
                   {NEEDS_REST_DAY_DE}
                 </p>
+              )}
+              {/* Arnold's refusal, at the button that asked for the plan. */}
+              {buildError && !noRestDay && (
+                <Alert color="danger" variant="soft" title={buildError} />
               )}
             </div>
           </div>
@@ -2028,6 +2056,7 @@ function GoalsProposal({
   onToggle,
   onAsk,
   missing = [],
+  noneReason = null,
 }: {
   goals: CardGoal[];
   chosen: (key: string) => boolean;
@@ -2035,6 +2064,8 @@ function GoalsProposal({
   onAsk?: (sentence: string) => void;
   /** Lifts with a stated figure whose exercise is not in the plan. */
   missing?: string[];
+  /** Why there is no goal at all (`noGoalsReasonOf`); null: nothing to say. */
+  noneReason?: string | null;
 }) {
   const note = missing.length > 0 && (
     <p className="m-0 text-sm text-secondary" data-testid="goals-missing">
@@ -2042,7 +2073,18 @@ function GoalsProposal({
       Angabe bleibt gespeichert. Tauschst du die Übung ein, ist das Ziel da.
     </p>
   );
-  if (!goals.length) return note || null;
+  if (!goals.length)
+    return noneReason ? (
+      <div
+        className="flex flex-col gap-0.5 rounded-2xl border border-subtle bg-surface p-4"
+        data-testid="goals-missing"
+      >
+        <h3 className="heading-xs m-0">Deine Ziele</h3>
+        <p className="m-0 text-sm text-secondary">{noneReason}</p>
+      </div>
+    ) : (
+      note || null
+    );
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-col gap-0.5">
@@ -2739,6 +2781,7 @@ export function PlanStep({
         onAsk={onAsk}
         goals={view.goals}
         missing={goalsWithoutExerciseOf(state, plan, localToday())}
+        noneReason={noGoalsReasonOf(state, plan, localToday())}
         chosen={chosen}
         onToggle={(key) =>
           update({
