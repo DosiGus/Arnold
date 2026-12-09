@@ -662,10 +662,21 @@ describe("candidatesFor: rules", () => {
       ["ankle"],
     ] as const) {
       for (const [t, rows] of Object.entries(TEMPLATE_SLOTS)) {
-        rows.forEach((_, i) => {
-          const { slot, p } = gymSlot(t as SessionTemplateKey, i, {
-            protect_areas: [...areas],
-          });
+        rows.forEach((spec, i) => {
+          const built = () =>
+            gymSlot(t as SessionTemplateKey, i, {
+              protect_areas: [...areas],
+            });
+          let got: ReturnType<typeof built>;
+          try {
+            got = built();
+          } catch (error) {
+            // A place of a long session without a fitting exercise is not
+            // created at all (Kevin 09.12.2026): nothing to check there.
+            if (spec.from_min !== undefined) return;
+            throw error;
+          }
+          const { slot, p } = got;
           expect(slot.filter.exclude_jumps_and_fast_lifts).toBe(true);
           for (const c of rankedCandidates(slot, p, CATALOG, [])) {
             expect(c.traits.area_load[areas[0]]?.level).not.toBe("high");

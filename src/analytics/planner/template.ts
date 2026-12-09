@@ -2049,6 +2049,7 @@ export function planTemplate(
       strength_day_loads: strength ? drafts.map((s) => s.leg) : [],
       runs_per_week: placedRuns.length,
       run_minutes_week: running ? runs.run_minutes_week : null,
+      session_minutes: profile.session_minutes,
     });
   const volume = volumeOf();
   if (volume.focus.halved)
