@@ -181,7 +181,7 @@ function theCardioAfterStrengthComesUpByItselfUntilItIsDone(logger as Logger) as
     Expect.equal(row.minutes, 15);
     var face = HomeCards.face(row, rig.run.plan.sync, new SessionPicker(), 0, 0);
     var german = HomeScreen.text(Rez.Strings.CardioBike).equals("Rad");
-    Expect.equal(HomeCards.joined(face), german ? "Nach dem Training|15|Min. · Cardio|locker|" : "After training|15|min · Cardio|easy|");
+    Expect.equal(HomeCards.joined(face), german ? "Im Anschluss|15|Min. · Cardio|locker|" : "After training|15|min · Cardio|easy|");
     Test.assert(face.startMark);
     Instrument.draw(LayoutRig.dc(), face);
     var s = rig.session(row.goal as CardioGoal);

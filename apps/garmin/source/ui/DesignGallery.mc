@@ -11,13 +11,16 @@ module DesignFaces {
     const OK as Number = 0x55FF55;
     const WARN as Number = 0xFFAA00;
 
-    const FACES as Number = 29;   // 0..7 made up, 8..12 real set and rest faces, 13..16 real run page 1, 17..24 start and end cards, 25 a step of the ramp, 26..28 cardio (after strength, running, target reached); then the line screens (UHR-05)
+    const FACES as Number = 30;   // 0..7 made up, 8..12 real set and rest faces, 13..16 real run page 1, 17..24 start and end cards, 25 a step of the ramp, 26..28 cardio (after strength, running, target reached), 29 the strength card on a rest day; then the line screens (UHR-05)
 
     function count() as Number {
         return FACES + DesignLines.count();
     }
 
     function at(index as Number) as InstrumentFace {
+        if (index == 29) {
+            return GalleryRig.restDay();
+        }
         if (index >= 26) {
             return GalleryRig.cardio(index - 26);
         }
@@ -283,6 +286,15 @@ module GalleryRig {
         session.confirmPreview();
         session.nextWarmup();
         return WarmupScreen.face(session);
+    }
+
+    // The next training is on Thursday.
+    function restDay() as InstrumentFace {
+        var card = new InstrumentFace();
+        card.startMark = true;
+        HomeCards.training(card, "Push A", 6, 55);
+        card.top = [HomeScreen.text(StrengthDay.name(4))] as Array<String>;
+        return card;
     }
 
     function cardio(index as Number) as InstrumentFace {
