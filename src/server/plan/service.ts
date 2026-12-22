@@ -203,6 +203,7 @@ const PROFILE_CHANGE_FIELDS = new Set([
   "split",
   "place_by_weekday",
   "supersets_allowed",
+  "equipment",
   "run",
 ]);
 const PROFILE_RUN_CHANGE_FIELDS = new Set([
@@ -236,7 +237,7 @@ function assertProfileChanges(raw: unknown): void {
   if (refused.length)
     throw planError(
       "VALIDATION_ERROR",
-      "profile_changes ändert nur Trainingstage, Tage pro Woche, Minuten je Einheit, Laufplatzierung, Vorrang, Split, Ort je Tag, Supersätze und die Laufwerte runs_per_week, long_run_weekday, long_run_minutes_max, long_run_minutes_firm. Alles andere ändert die Einrichtung. Es wurde nichts gespeichert.",
+      "profile_changes ändert nur Trainingstage, Tage pro Woche, Minuten je Einheit, Laufplatzierung, Vorrang, Split, Ort je Tag, Supersätze, Geräte zuhause und die Laufwerte runs_per_week, long_run_weekday, long_run_minutes_max, long_run_minutes_firm. Alles andere ändert die Einrichtung. Es wurde nichts gespeichert.",
       refused,
     );
   if (
@@ -263,7 +264,9 @@ function withProfileChanges(
   changes: CreateTrainingPlanInput["profile_changes"],
 ): PlannerProfile {
   if (!changes) return profile;
-  const { run, ...rest } = changes;
+  // The equipment is already in: the setup's answers decide the place of the
+  // training with it (`profileFor`).
+  const { run, equipment: _equipment, ...rest } = changes;
   // Kevin 09.12.2026: a changed days_per_week is the total of the days.
   const next = { ...withDayChanges(profile, changes) } as Record<
     string,
@@ -1113,7 +1116,11 @@ export class TrainingPlanService {
     if (!this.profileSource) throw plannerFailed();
     let found;
     try {
-      found = await this.profileSource.profileFor(context);
+      found = await this.profileSource.profileFor(context, {
+        ...(input.profile_changes?.equipment === undefined
+          ? {}
+          : { equipment: input.profile_changes.equipment }),
+      });
     } catch (error) {
       if (error instanceof PlanError) throw error;
       throw planError(

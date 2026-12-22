@@ -25,6 +25,7 @@ import {
   EXERCISE_LEVELS,
   EXERCISE_MECHANICS,
   MUSCLES,
+  EQUIPMENT,
 } from "./exercise-starter-catalog.js";
 import { PlanExplanationSchema } from "./plan-explanation.js";
 import { z } from "zod";
@@ -864,7 +865,10 @@ export const PlanWriteInputs = {
     /** Planner v2: up to 5 exceptions. */
     overrides: z.array(OverrideInputSchema).max(5).optional(),
     /** Planner v2: changes to the planner profile. */
-    profile_changes: PlannerProfilePatchSchema.optional(),
+    profile_changes: PlannerProfilePatchSchema.extend({
+      /** The whole list at home; empty is "no equipment". */
+      equipment: z.array(z.enum(EQUIPMENT)).max(EQUIPMENT.length).optional(),
+    }).optional(),
   }),
   create_plan_version: z.strictObject({
     ...request,

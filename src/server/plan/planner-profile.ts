@@ -107,7 +107,15 @@ export type PlannerProfileResult =
  * `null` = the account has no setup to plan from.
  */
 export interface PlannerProfileSource {
-  profileFor(context: unknown): Promise<PlannerProfileResult | null>;
+  /**
+   * `answers` replaces answers of the setup for this one plan (equipment at
+   * home bought later): they decide the place of the training too, so they go
+   * in before the profile is derived.
+   */
+  profileFor(
+    context: unknown,
+    answers?: { equipment?: Equipment[] },
+  ): Promise<PlannerProfileResult | null>;
 }
 
 /* ------------------------------------------------------------ translation */
