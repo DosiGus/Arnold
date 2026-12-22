@@ -4,6 +4,11 @@ import Toybox.Lang;
 //
 //   PREVIEW(ex) -START-> SET(ex,s) -START-> REST(ex,s) -end/START-> SET(ex,s+1)
 //   last set of an exercise: REST, then PREVIEW(ex+1);  last set of the day: FINISHED
+//   an exercise with a ramp: PREVIEW(ex) -START-> WARMUP(ex) -START per step, or skipped-> SET(ex,0)
+//
+// The ramp (plan field "w") is only shown: no journal event, nothing in the upload, so it can never count as a
+// working set. Which step is on screen is in the head ("w"), so a restart comes back to it. The first working
+// set starts when the ramp is done, so the time of the ramp is not counted as time under that set.
 //
 // Every confirmed set is written to the journal (event first, then the head)
 // before the state changes, so a crash or a forced exit loses nothing (PRD S-01,
@@ -26,7 +31,8 @@ class TrainingSession {
         STATE_PREVIEW,
         STATE_SET,
         STATE_REST,
-        STATE_FINISHED
+        STATE_FINISHED,
+        STATE_WARMUP    // last on purpose: the numbers are in the journal of a workout in progress
     }
 
     const SUPERSET_INTRA_REST_S as Number = 60;   // F36: the rest between the two exercises of a superset
@@ -334,7 +340,53 @@ class TrainingSession {
         if (state != STATE_PREVIEW || paused) {
             return;
         }
-        place(STATE_SET, exIdx, 0, _clock.nowSeconds(), 0);
+        var ramp = plan.exercises[exIdx].warmup.size() > 0;
+        place(ramp ? STATE_WARMUP : STATE_SET, exIdx, 0, _clock.nowSeconds(), 0);
+    }
+
+    // ---- the ramp before the first working set ----
+
+    // Which step of the ramp is on screen (from 0).
+    function warmupIndex() as Number {
+        var step = _head["w"];
+        return state == STATE_WARMUP && step instanceof Number ? step as Number : 0;
+    }
+
+    // The step on screen, or null outside the ramp.
+    function warmupSet() as PlannedSet or Null {
+        if (state != STATE_WARMUP || warmupIndex() >= plan.exercises[exIdx].warmup.size()) {
+            return null;
+        }
+        return plan.exercises[exIdx].warmup[warmupIndex()];
+    }
+
+    // START on a step of the ramp: the next one, after the last the first working set.
+    function nextWarmup() as Void {
+        if (state != STATE_WARMUP || paused) {
+            return;
+        }
+        var next = warmupIndex() + 1;
+        if (next >= plan.exercises[exIdx].warmup.size()) {
+            skipWarmup();
+            return;
+        }
+        _head["w"] = next;
+        _journal.saveHead(uuid, _head);
+    }
+
+    // One step back (UP), for a press too many.
+    function previousWarmup() as Void {
+        if (state == STATE_WARMUP && !paused && warmupIndex() > 0) {
+            _head["w"] = warmupIndex() - 1;
+            _journal.saveHead(uuid, _head);
+        }
+    }
+
+    // On to the first working set, whatever is left of the ramp.
+    function skipWarmup() as Void {
+        if (state == STATE_WARMUP && !paused) {
+            place(STATE_SET, exIdx, 0, _clock.nowSeconds(), 0);
+        }
     }
 
     // True when the set on screen cannot be confirmed as it is: unknown repetitions or an
@@ -428,7 +480,7 @@ class TrainingSession {
 
     // Only before the first set of the exercise was confirmed.
     function canSwap() as Boolean {
-        if ((state != STATE_PREVIEW && state != STATE_SET) || paused || (state == STATE_SET && setIdx != 0)) {
+        if ((state != STATE_PREVIEW && state != STATE_SET && state != STATE_WARMUP) || paused || (state == STATE_SET && setIdx != 0)) {
             return false;
         }
         var done = doneSets();
@@ -450,8 +502,8 @@ class TrainingSession {
         var event = { "k" => Journal.EVENT_SWAP, "e" => exIdx, "s" => catIdx, "d" => 0, "a" => now, "b" => now };
         record(event);
         applyPlanEvent(event);
-        if (state == STATE_SET) {
-            place(STATE_SET, exIdx, 0, now, 0);
+        if (state == STATE_SET || state == STATE_WARMUP) {
+            place(STATE_SET, exIdx, 0, now, 0);   // the ramp belongs to the planned exercise, not to the new one
         } else {
             _journal.saveHead(uuid, _head);
         }
@@ -523,7 +575,7 @@ class TrainingSession {
     // Skips the exercise on screen (preview or set): the sets already confirmed stay,
     // the rest is not trained. Moves on to the next exercise or the end.
     function canSkipExercise() as Boolean {
-        return (state == STATE_PREVIEW || state == STATE_SET) && !paused;
+        return (state == STATE_PREVIEW || state == STATE_SET || state == STATE_WARMUP) && !paused;
     }
 
     function skipExercise() as Boolean {
@@ -540,7 +592,7 @@ class TrainingSession {
     // no more, there is nothing to alternate with), else the next exercise.
     hidden function afterSkip() as Void {
         var partner = partnerOf(exIdx);
-        if (state == STATE_SET && partner >= 0 && !isSkipped(partner)) {
+        if ((state == STATE_SET || state == STATE_WARMUP) && partner >= 0 && !isSkipped(partner)) {
             var open = doneCount(partner);
             if (open < plan.exercises[partner].sets.size()) {
                 place(STATE_SET, partner, open, _clock.nowSeconds(), 0);
@@ -813,6 +865,13 @@ class TrainingSession {
         }
         paused = false;
         _head["pz"] = 0;
+        if (state == STATE_WARMUP && warmupSet() == null) {
+            state = STATE_SET;     // the exercise was swapped and the head did not move on yet
+            setIdx = 0;
+            _head["st"] = STATE_SET;
+            _head["s"] = 0;
+            _head["t"] = now;
+        }
         if ((state == STATE_SET || state == STATE_REST) && setIdx >= plan.exercises[exIdx].sets.size()) {
             // the set on screen was removed and the head did not move on yet
             _head["n"] = events.size();
@@ -829,7 +888,7 @@ class TrainingSession {
                 place(STATE_SET, last["e"] as Number, last["s"] as Number, now, 0);   // the undo was written, the head not yet
                 return;
             }
-            if ((last["k"] as Number) == Journal.EVENT_SKIP && (state == STATE_PREVIEW || state == STATE_SET) && (last["e"] as Number) == exIdx) {
+            if ((last["k"] as Number) == Journal.EVENT_SKIP && (state == STATE_PREVIEW || state == STATE_SET || state == STATE_WARMUP) && (last["e"] as Number) == exIdx) {
                 afterSkip();   // the skip was written, the head not yet
                 return;
             }
@@ -848,7 +907,7 @@ class TrainingSession {
     }
 
     function isValidPosition() as Boolean {
-        if (state < STATE_PREVIEW || state > STATE_FINISHED || exIdx < 0) {
+        if (state < STATE_PREVIEW || state > STATE_WARMUP || exIdx < 0) {
             return false;
         }
         if (state == STATE_FINISHED) {
@@ -858,7 +917,7 @@ class TrainingSession {
             return false;
         }
         var count = plan.exercises[exIdx].sets.size();
-        return state == STATE_PREVIEW || (setIdx >= 0 && setIdx <= count);   // == count: the last set was removed, see continueWorkout
+        return state == STATE_PREVIEW || state == STATE_WARMUP || (setIdx >= 0 && setIdx <= count);   // == count: the last set was removed, see continueWorkout
     }
 
     // Moves to the first exercise with sets from `index` on, writing a skip event
@@ -963,6 +1022,9 @@ class TrainingSession {
         _head["pz"] = 0;
         _head["rm"] = 0;
         _head["hr"] = 0;
+        if (_head["w"] != null) {
+            _head.remove("w");
+        }
         paused = false;
         _journal.saveHead(uuid, _head);
         syncRecorder();

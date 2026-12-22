@@ -206,6 +206,14 @@ function sessionBody(
         ? { hs: proposed.target_seconds }
         : {}),
       ...(item.superset_group !== undefined ? { sg: item.superset_group } : {}),
+      ...(proposed.warmup?.length
+        ? {
+            w: proposed.warmup.map((step): [number, number] => [
+              step.reps,
+              grams(step.load_kg),
+            ]),
+          }
+        : {}),
       ...(hint ? { h: hint } : {}),
       ...(lastText ? { l: lastText } : {}),
       ...(item.notes?.trim() ? { n: item.notes.trim() } : {}),

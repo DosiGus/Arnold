@@ -91,7 +91,7 @@ module TrainingText {
     // must be the name, never the question.
     function asking(session as TrainingSession, question as ResourceId) as String {
         var prompt = text(question);
-        if (session.state != TrainingSession.STATE_SET && session.state != TrainingSession.STATE_REST) {
+        if (session.state == TrainingSession.STATE_PREVIEW || session.state == TrainingSession.STATE_FINISHED) {
             return prompt;
         }
         return prompt + "\n" + shortName(session.exercise().name, 20);

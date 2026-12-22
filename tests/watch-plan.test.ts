@@ -516,13 +516,18 @@ const sha16 = (value: unknown) =>
 
 describe("watch plan with hold, superset and cardio (W5-03)", () => {
   it("v1 without any of them: the same answer and mark as before", () => {
-    // Values taken from the code before W5-03 (demo plan, German).
+    // Days: values taken from the code before W5-03 (demo plan, German); the
+    // ramp (w, app 0.4.0) is the only addition, so without it nothing differs.
+    // The directory carries the tags of the days, so its mark moved with them.
     const demo = demoHistoryDataset(TODAY);
     const directory = buildDirectory(demo, "de");
-    expect(directory.v).toBe("49b5c07ea18d9972");
-    expect(sha16(directory)).toBe("8f5d0534e9357014");
+    expect(directory.v).toBe("16cd1edee34517e4");
+    expect(sha16(directory)).toBe("2ad01a6135422adf");
     expect(
-      directory.days.map((d) => sha16(buildSession(demo, d.id, "de"))),
+      directory.days.map((d) => {
+        const day = buildSession(demo, d.id, "de");
+        return sha16({ ...day, items: day.items.map(({ w: _w, ...i }) => i) });
+      }),
     ).toEqual(["da5350cdd3f7dd27", "0dad8b6c962180fe", "6c5f3516aa732cb6"]);
     const text = JSON.stringify([
       directory,
@@ -531,6 +536,29 @@ describe("watch plan with hold, superset and cardio (W5-03)", () => {
     expect(text).not.toMatch(/"cardio"|"hs"|"sg"/);
     // A plan without cardio is read the same through the cardio-aware view.
     expect(watchPlanView(demo)).toBe(demo);
+  });
+
+  it("the exercise the day is built around carries its ramp, as the plugin shows it", () => {
+    const demo = demoHistoryDataset(TODAY);
+    const proposals = proposeActivePlan(demo);
+    let ramps = 0;
+    for (const { id } of buildDirectory(demo, "de").days) {
+      const day = buildSession(demo, id, "de");
+      const shown = proposals.find((p) => p.session_id === id)!.exercises;
+      for (const item of day.items) {
+        const warmup = shown.find((e) => e.plan_item_id === item.id)!.warmup;
+        expect(item.w).toEqual(
+          warmup?.map((s) => [s.reps, Math.round(s.load_kg * 1000)]),
+        );
+        if (!item.w) continue;
+        ramps += 1;
+        // lighter than the first working set, which stays what it was
+        const first = day.cat[item.c]!.s[0]!;
+        expect(item.w.every(([, load]) => load < first[2]!)).toBe(true);
+      }
+      expect(day.items.filter((i) => i.w).length).toBeLessThanOrEqual(1);
+    }
+    expect(ramps).toBeGreaterThan(0);
   });
 
   it("items carry hs and sg; the seconds also stand as repetitions for old watches", () => {

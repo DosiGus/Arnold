@@ -3,14 +3,14 @@
   "min_app_version": "1.0.0",
   "p": "fixture-plan-v1",
   "next": "fixture-push",
-  "v": "7503c0e6793e3001",
+  "v": "1055ce075ca4fa8e",
   "days": [
     {
       "id": "fixture-push",
       "n": "Demo Push",
       "c": 2,
       "m": 14,
-      "tag": "\"0e3d2069774e4aa6810f55d0b239d132f11fd1be704bf52ee5795a302ad1bc0d\""
+      "tag": "\"e31baa01444f1d38e9fe960844d36b54f8b61769330995f59ffac3d3a77e23bc\""
     },
     {
       "id": "fixture-hold",

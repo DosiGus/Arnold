@@ -116,6 +116,14 @@ class PlayerRig {
         session.confirmSet();
     }
 
+    // The day with a ramp before A, as the server sends it from app 0.4.0 on.
+    static function withRamp(ramp as Object) as PlayerRig {
+        var rig = new PlayerRig(false);
+        PlayerRig.change(rig.day, "items", 0, "w", ramp);
+        rig.session = TrainingSession.start(rig.day, rig.journal, rig.clock, rig.signals);
+        return rig;
+    }
+
     // A finished workout, saved and ready to send.
     static function saved() as PlayerRig {
         var rig = new PlayerRig(false);
@@ -1141,5 +1149,104 @@ function theStrengthUploadsAreWrittenOutForTheServerSchema(logger as Logger) as 
     fresh.finish();
     fresh.session.answerEffort(6);
     logger.debug("WORKPAYLOAD kraft-neu " + RunJson.write(WorkoutUpload.build(fresh.session, fresh.clock.now)));
+    return true;
+}
+
+(:test)
+function theRampComesBeforeTheFirstSetAndIsNeverASet(logger as Logger) as Boolean {
+    var rig = PlayerRig.withRamp([[8, 30000], [3, 45000]]);
+    var session = rig.session;
+    session.confirmPreview();
+    Expect.equal(session.state, TrainingSession.STATE_WARMUP);
+    Expect.equal((session.warmupSet() as PlannedSet).loadG, 30000);
+    var face = WarmupScreen.face(session);
+    Expect.equal(face.left, "30");
+    Expect.equal(face.right, "8");
+    Expect.equal(face.segments, 2);
+    Expect.equal(face.done, 0);
+    Test.assert(!session.confirmSet());           // no way to save it as a set
+    rig.clock.now += 60;
+    session.nextWarmup();
+    Expect.equal(session.warmupIndex(), 1);
+    session.previousWarmup();
+    Expect.equal(session.warmupIndex(), 0);
+    session.nextWarmup();
+    rig.clock.now += 60;
+    session.nextWarmup();
+    Expect.equal(session.state, TrainingSession.STATE_SET);
+    Expect.equal(session.setIdx, 0);
+    Expect.equal((session.currentSet() as PlannedSet).loadG, 60000);
+    Expect.equal(session.setsDone(), 0);
+    Expect.equal(session.events.size(), 0);
+    // the first working set starts now, not when the ramp began
+    var start = rig.clock.now;
+    rig.clock.now += 30;
+    session.confirmSet();
+    Expect.field(session.doneSets()[0], "a", start);
+    Expect.equal(session.setsDone(), 1);
+    // the upload is the one of a day without a ramp: three sets of A, nothing of the ramp
+    session.endRest();
+    rig.setAndRest();
+    rig.setAndRest();
+    session.finishEarly();
+    var body = RunJson.write(WorkoutUpload.build(session, rig.clock.now));
+    Test.assertMessage(body.find("30000") == null && body.find("45000") == null, body);
+    return true;
+}
+
+(:test)
+function theRampIsSkippedWithOnePressAndSurvivesARestart(logger as Logger) as Boolean {
+    var rig = PlayerRig.withRamp([[5, 30000], [3, 42500], [1, 50000]]);
+    rig.session.confirmPreview();
+    rig.session.nextWarmup();
+    var again = rig.restart() as TrainingSession;
+    Expect.equal(again.state, TrainingSession.STATE_WARMUP);
+    Expect.equal(again.warmupIndex(), 1);
+    again.pause();
+    again.nextWarmup();                            // nothing moves in a pause
+    again.continueWorkout();
+    Expect.equal(again.warmupIndex(), 1);
+    var delegate = new TrainingDelegate(again, rig.sender);
+    delegate.onSelect();
+    Expect.equal(again.warmupIndex(), 2);
+    delegate.onPreviousPage();
+    Expect.equal(again.warmupIndex(), 1);
+    delegate.onNextPage();
+    Expect.equal(again.state, TrainingSession.STATE_SET);
+    var after = rig.restart() as TrainingSession;
+    Expect.equal(after.state, TrainingSession.STATE_SET);
+    // skipping the exercise from the ramp leaves nothing behind
+    var other = PlayerRig.withRamp([[5, 30000]]);
+    other.session.confirmPreview();
+    Test.assert(other.session.skipExercise());
+    Expect.equal(other.session.exIdx, 1);
+    Expect.equal(other.session.state, TrainingSession.STATE_PREVIEW);
+    return true;
+}
+
+(:test)
+function aRampThatCannotBeReadIsLeftOut(logger as Logger) as Boolean {
+    var broken = [[], "x", [[8]], [[8, null]], [[8, 30000], 5], [[1, 1], [1, 1], [1, 1], [1, 1], [1, 1], [1, 1]]] as Array;
+    for (var i = 0; i < broken.size(); i++) {
+        var rig = PlayerRig.withRamp(broken[i] as Object);
+        rig.session.confirmPreview();
+        Test.assertEqualMessage(rig.session.state, TrainingSession.STATE_SET, "broken ramp " + i);
+    }
+    return true;
+}
+
+(:test)
+function aSwappedExerciseHasNoRampOfTheOldOne(logger as Logger) as Boolean {
+    var rig = new PlayerRig(false);
+    PlayerRig.change(rig.day, "items", 0, "w", [[8, 30000]]);
+    PlayerRig.change(rig.day, "items", 0, "a", [3]);
+    rig.session = TrainingSession.start(rig.day, rig.journal, rig.clock, rig.signals);
+    rig.session.confirmPreview();
+    Expect.equal(rig.session.state, TrainingSession.STATE_WARMUP);
+    Test.assert(rig.session.swapTo(3));
+    Expect.equal(rig.session.state, TrainingSession.STATE_SET);
+    Expect.equal(rig.session.exercise().exerciseId, "ex_d");
+    var again = rig.restart() as TrainingSession;
+    Expect.equal(again.state, TrainingSession.STATE_SET);
     return true;
 }

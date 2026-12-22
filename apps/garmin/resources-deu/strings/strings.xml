@@ -75,6 +75,8 @@
     <string id="TrHoldUnit">Sek.</string>
     <string id="TrHold">Halten</string>
     <string id="TrHeartRate">$1$ bpm</string>
+    <string id="WarmupOf">Aufwärmen $1$ von $2$</string>
+    <string id="WarmupSkip">DOWN: überspringen</string>
     <string id="TrRest">Pause</string>
     <string id="TrNextSet">Danach: Satz $1$ von $2$</string>
     <string id="TrNextExercise">Danach: $1$</string>

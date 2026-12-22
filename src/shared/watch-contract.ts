@@ -194,7 +194,9 @@ export const WatchCatalogEntrySchema = z.strictObject({
  * x=missing fields, h=hint, l=last time, n=note, a=alternative catalog indices,
  * hs=hold time target in seconds, sg=superset group of the session (both
  * optional, ARN-WP; older watch apps ignore them and read the seconds as
- * repetitions instead). */
+ * repetitions instead). w=ramp before the first working set as [reps, load_g]
+ * per step (optional, from app 0.4.0): shown only, never uploaded; older watch
+ * apps ignore it. */
 export const WatchPlanItemSchema = z
   .strictObject({
     id,
@@ -208,6 +210,11 @@ export const WatchPlanItemSchema = z
     a: z.array(integer).max(3).optional(),
     hs: positive.max(600).optional(),
     sg: positive.max(20).optional(),
+    w: z
+      .array(z.tuple([positive, positive]))
+      .min(1)
+      .max(5)
+      .optional(),
   })
   .refine((v) => !v.rr || v.rr[0] <= v.rr[1], "Invalid rep range.");
 /** p=plan version, id=session ID, n=session name; cat is local to this day. */

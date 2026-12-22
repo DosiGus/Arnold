@@ -11,13 +11,16 @@ module DesignFaces {
     const OK as Number = 0x55FF55;
     const WARN as Number = 0xFFAA00;
 
-    const FACES as Number = 25;   // 0..7 made up, 8..12 real set and rest faces, 13..16 real run page 1, 17..24 start and end cards; then the line screens (UHR-05)
+    const FACES as Number = 26;   // 0..7 made up, 8..12 real set and rest faces, 13..16 real run page 1, 17..24 start and end cards, 25 a step of the ramp; then the line screens (UHR-05)
 
     function count() as Number {
         return FACES + DesignLines.count();
     }
 
     function at(index as Number) as InstrumentFace {
+        if (index == 25) {
+            return GalleryRig.ramp();
+        }
         if (index >= 17) {
             return CardGalleryFaces.at(index - 17);    // the real start and end cards (version A, 30.11.2026)
         }
@@ -266,6 +269,17 @@ module GalleryRig {
         var cat = [{ "id" => "ex_a", "n" => "Überzüge am Kabelzug", "g" => 2500, "l" => { "b" => "total" }, "s" => [[4, 8, load]] }] as Array;
         var items = [{ "id" => "it_a", "c" => 0, "r" => 120, "rr" => null, "l" => "Letztes Mal 8 · 8 · 7" }] as Array;
         return { "api_version" => 1, "min_app_version" => "1.0.0", "p" => "plv_1", "id" => "d1", "n" => "Oberkörper A", "cat" => cat, "items" => items };
+    }
+
+    // The second of three steps before the first working set.
+    function ramp() as InstrumentFace {
+        var body = day(62500);
+        var item = (body["items"] as Array)[0] as Dictionary;
+        item["w"] = [[5, 30000], [3, 42500], [1, 52500]];
+        var session = TrainingSession.start(body, new Journal(new GalleryStore()), new GalleryClock(), new GallerySignals());
+        session.confirmPreview();
+        session.nextWarmup();
+        return WarmupScreen.face(session);
     }
 
     function face(index as Number) as InstrumentFace {
