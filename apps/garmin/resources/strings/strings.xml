@@ -280,6 +280,7 @@
     <string id="RunAlKmOnly">km $1$</string>
     <string id="RunAlDrink">Drink</string>
     <string id="RunAlNoHr">No heart rate</string>
+    <string id="RunAlNoZones">No HR zones, no alert</string>
     <string id="RunAlKind0">Warm-up</string>
     <string id="RunAlKind1">Work</string>
     <string id="RunAlKind2">Recovery</string>

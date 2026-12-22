@@ -109,6 +109,7 @@ module StoreKeys {
         return "own:" + uuid;
     }
 
+    const TOLD_NO_ZONES as String = "told:zones";   // the user knows that the watch has no heart rate zones
     const OWNER_ASKED as String = "own:asked";   // when the user was last asked about trainings of another account
 
     // One block of heart rate values.

@@ -232,35 +232,42 @@ function heartRateTooHighIsSilentInTheRunInTimeAndInWarmUp(logger as Logger) as 
 }
 
 (:test)
-function heartRateTooHighRepeatsAfterTheLockAndEndsThreeBeatsUnder(logger as Logger) as Boolean {
-    // staying over the bound: 20, then every 60 s
+function aHeartRateThatStaysHighIsSaidLessAndLessOften(logger as Logger) as Boolean {
+    // 40 minutes over the bound: after 20 s, then 60 s, 2, 4 and 8 min later, then every 10 min
     var rig = new AlertRig({ "k" => 1 } as Dictionary, null).bpm(140, 150).pastRunIn();
     rig.input.heartRate = 160;
-    rig.run(150);
-    Test.assertEqual(rig.count(RunAlertEvent.HR_HIGH), 3);
-    Test.assertEqual(rig.at(RunAlertEvent.HR_HIGH, 0), 20);
-    Test.assertEqual(rig.at(RunAlertEvent.HR_HIGH, 1), 80);
-    Test.assertEqual(rig.at(RunAlertEvent.HR_HIGH, 2), 140);
-    // 2 beats under the bound is not "down again": back over, the alarm is due as soon as the lock is over
-    var shallow = new AlertRig({ "k" => 1 } as Dictionary, null).bpm(140, 150).pastRunIn();
-    shallow.input.heartRate = 160;
-    shallow.run(20);
-    shallow.input.heartRate = 148;
-    shallow.run(50);
-    shallow.input.heartRate = 160;
-    shallow.run(20);
-    Test.assertEqual(shallow.at(RunAlertEvent.HR_HIGH, 1), 80);
-    // 3 beats under is the end: the next alarm needs the whole dwell time again
-    var deep = new AlertRig({ "k" => 1 } as Dictionary, null).bpm(140, 150).pastRunIn();
-    deep.input.heartRate = 160;
-    deep.run(20);
-    deep.input.heartRate = 147;
-    deep.run(50);
-    deep.input.heartRate = 160;
-    deep.run(30);
-    Test.assertEqual(deep.count(RunAlertEvent.HR_HIGH), 2);
-    Test.assertEqual(deep.at(RunAlertEvent.HR_HIGH, 1), 90);   // 71 .. 90 is the dwell time
-    // never inside the lock: an episode that is over again within 60 s waits for the lock
+    rig.run(2400);
+    Test.assert(Same.numbers(rig.times, [20, 80, 200, 440, 920, 1520, 2120] as Array<Number>));
+    // a longer lock of the prescription is never shortened
+    var own = new AlertRig({ "k" => 1, "a" => { "hi" => [20, 0, 0, 900] } as Dictionary } as Dictionary, null).bpm(140, 150).pastRunIn();
+    own.input.heartRate = 160;
+    own.run(2000);
+    Test.assert(Same.numbers(own.times, [20, 920, 1820] as Array<Number>));
+    return true;
+}
+
+(:test)
+function afterTheLockTheWholeDwellTimeCountsAgain(logger as Logger) as Boolean {
+    // the heart rate swings around the bound: one second over it after the lock is no alarm
+    var swing = new AlertRig({ "k" => 1 } as Dictionary, null).bpm(140, 150).pastRunIn();
+    swing.input.heartRate = 151;
+    swing.run(20);
+    for (var i = 0; i < 60; i++) {
+        swing.input.heartRate = 149;
+        swing.run(5);
+        swing.input.heartRate = 151;
+        swing.run(5);
+    }
+    Test.assertEqual(swing.count(RunAlertEvent.HR_HIGH), 1);
+    // back over the bound for good: the dwell time from then on
+    swing.input.heartRate = 149;
+    swing.step();
+    swing.input.heartRate = 151;
+    swing.run(19);
+    Test.assertEqual(swing.count(RunAlertEvent.HR_HIGH), 1);
+    swing.step();
+    Test.assertEqual(swing.count(RunAlertEvent.HR_HIGH), 2);
+    // never inside the lock: over again at once still waits for it
     var quick = new AlertRig({ "k" => 1 } as Dictionary, null).bpm(140, 150).pastRunIn();
     quick.input.heartRate = 160;
     quick.run(20);
@@ -268,8 +275,100 @@ function heartRateTooHighRepeatsAfterTheLockAndEndsThreeBeatsUnder(logger as Log
     quick.run(5);
     quick.input.heartRate = 160;
     quick.run(60);
-    Test.assertEqual(quick.count(RunAlertEvent.HR_HIGH), 2);
     Test.assertEqual(quick.at(RunAlertEvent.HR_HIGH, 1), 80);
+    return true;
+}
+
+(:test)
+function onlyARealRecoveryStartsTheShortDistanceAgain(logger as Logger) as Boolean {
+    var rig = new AlertRig({ "k" => 1 } as Dictionary, null).bpm(140, 150).pastRunIn();
+    rig.input.heartRate = 160;
+    rig.run(200);                                      // 20, 80, 200: the next one would wait 4 min
+    Test.assertEqual(rig.count(RunAlertEvent.HR_HIGH), 3);
+    rig.input.heartRate = 147;                         // 3 beats under, but only for 29 s
+    rig.run(29);
+    rig.input.heartRate = 160;
+    rig.run(200);
+    Test.assertEqual(rig.count(RunAlertEvent.HR_HIGH), 3);
+    var other = new AlertRig({ "k" => 1 } as Dictionary, null).bpm(140, 150).pastRunIn();
+    other.input.heartRate = 160;
+    other.run(200);
+    other.input.heartRate = 147;
+    other.run(60);                                     // recovered
+    other.input.heartRate = 160;
+    other.run(20);
+    Test.assertEqual(other.at(RunAlertEvent.HR_HIGH, 3), 280);   // as at the start of the run: after the dwell time
+    other.run(60);
+    Test.assertEqual(other.at(RunAlertEvent.HR_HIGH, 4), 340);   // and the short distance again
+    // 2 beats under is not recovered, however long
+    var shallow = new AlertRig({ "k" => 1 } as Dictionary, null).bpm(140, 150).pastRunIn();
+    shallow.input.heartRate = 160;
+    shallow.run(200);
+    shallow.input.heartRate = 148;
+    shallow.run(100);
+    shallow.input.heartRate = 160;
+    shallow.run(100);
+    Test.assertEqual(shallow.count(RunAlertEvent.HR_HIGH), 3);
+    // a walk without a target of its own is a recovery too
+    var walk = new AlertRig({ "k" => 6 } as Dictionary, null).bpm(140, 150).pastRunIn();
+    walk.input.heartRate = 160;
+    walk.run(200);
+    walk.input.ordinal = 1;
+    walk.input.kind = 2;
+    walk.input.targetType = 0;
+    walk.input.heartRate = 120;
+    walk.run(60);
+    walk.input.ordinal = 2;
+    walk.input.kind = 1;
+    walk.input.targetType = 3;
+    walk.input.heartRate = 160;
+    walk.run(20);
+    Test.assertEqual(walk.at(RunAlertEvent.HR_HIGH, 3), 280);
+    return true;
+}
+
+(:test)
+function missingZonesAreSaidOnceAndNotInEveryRun(logger as Logger) as Boolean {
+    var rig = new AlertRig({ "k" => 1 } as Dictionary, null);
+    rig.input.targetType = 1;
+    rig.input.targetLow = 2;
+    rig.input.targetHigh = 2;
+    rig.run(9);
+    Test.assertEqual(rig.count(RunAlertEvent.NO_ZONES), 0);
+    rig.run(1000);
+    Test.assertEqual(rig.count(RunAlertEvent.NO_ZONES), 1);
+    // with zones, or with a target in beats, there is nothing to say
+    var zones = [100, 120, 140, 160, 180, 200] as Array<Number>;
+    var with = new AlertRig({ "k" => 1 } as Dictionary, zones);
+    with.input.targetType = 1;
+    with.input.targetLow = 2;
+    with.input.targetHigh = 2;
+    with.run(100);
+    var beats = new AlertRig({ "k" => 1 } as Dictionary, null).bpm(140, 150);
+    beats.run(100);
+    Test.assertEqual(with.count(RunAlertEvent.NO_ZONES) + beats.count(RunAlertEvent.NO_ZONES), 0);
+    // the next run does not say it again; zones that came and went are news
+    var settings = new Settings(TestAccount.store());
+    var body = { "k" => 1 } as Dictionary;
+    Test.assert(new RunAlertLink(body, null, settings).alerts.params.tellNoZones);
+    settings.setTold(StoreKeys.TOLD_NO_ZONES);
+    Test.assert(!new RunAlertLink(body, null, settings).alerts.params.tellNoZones);
+    var ready = new RunAlertLink(body, zones, settings);
+    Test.assert(ready.alerts.params.tellNoZones && new RunAlertLink(body, null, settings).alerts.params.tellNoZones);
+    return true;
+}
+
+(:test)
+function theZonesHintOfASessionIsRemembered(logger as Logger) as Boolean {
+    var body = RunSim.prescription([[1, 1, 1200, 1, 2, 2] as Array] as Array, null);
+    var rig = new AlertSim(body);
+    rig.session.alerts = new RunAlertLink(body, null, rig.parts.settings);
+    rig.session.alerts.signals = rig.signals;
+    rig.source.speed = 200;
+    rig.seconds(12);
+    Test.assertEqual(rig.signals.patterns.size(), 1);
+    Test.assert(rig.parts.settings.wasTold(StoreKeys.TOLD_NO_ZONES));
+    Test.assert(rig.session.alerts.currentHint() != null);
     return true;
 }
 

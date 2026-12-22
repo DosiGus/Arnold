@@ -280,6 +280,7 @@
     <string id="RunAlKmOnly">km $1$</string>
     <string id="RunAlDrink">Trinken</string>
     <string id="RunAlNoHr">Kein Puls</string>
+    <string id="RunAlNoZones">Ohne Pulszonen kein Alarm</string>
     <string id="RunAlKind0">Aufwärmen</string>
     <string id="RunAlKind1">Belastung</string>
     <string id="RunAlKind2">Erholung</string>
