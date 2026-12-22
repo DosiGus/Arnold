@@ -1,11 +1,14 @@
-# Runs the same checks as `npm run check` plus the format check on every push
-# and pull request, split into parallel jobs. The last job, `check`, mirrors
-# all of them: branch protection, the deploy script and `gh pr checks` read
-# that one name. `main` only accepts changes once it is green.
+# Runs the same checks as `npm run check` plus the format check, split into
+# parallel jobs: on every pull request and on main. A branch without a pull
+# request is not checked, or each commit would be checked twice; start it by
+# hand if needed. The last job, `check`, mirrors all of them: branch
+# protection, the deploy script and `gh pr checks` read that one name. `main`
+# only accepts changes once it is green.
 name: check
 
 on:
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
@@ -61,14 +64,14 @@ jobs:
         run: npx vitest run --shard=${{ matrix.shard }}/2
 
   e2e:
-    name: e2e (${{ matrix.browser }} ${{ matrix.shard }}/2)
+    name: e2e (${{ matrix.browser }} ${{ matrix.shard }}/3)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         browser: [chromium, webkit]
-        shard: [1, 2]
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -89,26 +92,43 @@ jobs:
         id: pwcache
         uses: actions/cache@v6
         with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}-${{ matrix.browser }}
+          # WebKit needs 221 MB of system packages; the mirror is sometimes slow.
+          path: |
+            ~/.cache/ms-playwright
+            ~/apt-archives
+          key: playwright-apt-${{ runner.os }}-${{ steps.pw.outputs.version }}-${{ matrix.browser }}
 
       - name: Install Playwright browser
         run: |
-          if [ "${{ steps.pwcache.outputs.cache-hit }}" = "true" ]; then
-            # Browser files are cached; only the system libraries are missing.
-            npx playwright install-deps ${{ matrix.browser }}
-            exit 0
-          fi
-          # GitHub runners sometimes hang while downloading browsers: cap each try, retry up to 3 times.
-          for attempt in 1 2 3; do
-            timeout 300 npx playwright install --with-deps ${{ matrix.browser }} && exit 0
+          # Starts already (cached browser, libraries on the runner): done.
+          starts() {
+            timeout 60 node -e '
+              require("@playwright/test")[process.argv[1]].launch()
+                .then((b) => b.close())
+                .catch(() => process.exit(1));
+            ' "${{ matrix.browser }}"
+          }
+          starts && exit 0
+          mkdir -p ~/apt-archives/partial
+          echo "Dir::Cache::archives \"$HOME/apt-archives\";" | sudo tee /etc/apt/apt.conf.d/99archives
+          echo 'APT::Keep-Downloaded-Packages "true";' | sudo tee -a /etc/apt/apt.conf.d/99archives
+          # The cache step runs as this user and must be able to read them.
+          readable() { sudo chown -R "$(id -u):$(id -g)" ~/apt-archives; }
+          # GitHub runners sometimes hang here: cap each try, then try again.
+          for attempt in 1 2 3 4; do
+            timeout --kill-after=10 120 npx playwright install --with-deps ${{ matrix.browser }} && starts && readable && exit 0
             echo "playwright install attempt $attempt failed or timed out"
-            sleep 10
+            # A stopped try leaves apt running as root; it would block the next.
+            sudo pkill -9 -x 'apt-get|dpkg' || true
+            sleep 2
+            sudo dpkg --configure -a || true
+            # Next try from Ubuntu's own mirror instead of the runner's.
+            sudo sed -i 's|//azure\.archive|//archive|' /etc/apt/apt-mirrors.txt /etc/apt/sources.list.d/* || true
           done
           exit 1
 
       - name: Browser tests (Playwright)
-        run: npx playwright test --project=${{ matrix.browser }} --shard=${{ matrix.shard }}/2
+        run: npx playwright test --project=${{ matrix.browser }} --shard=${{ matrix.shard }}/3
 
       - name: Keep Playwright report on failure
         if: failure()
