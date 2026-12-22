@@ -35,6 +35,7 @@ import { accountKey, pairingRoutes } from "./pairing.js";
 import { planRoutes } from "./plan.js";
 import { mobilityRoutes } from "./mobility.js";
 import { runRoutes } from "./runs.js";
+import { cardioRoutes } from "./cardio.js";
 import { workoutRoutes } from "./workouts.js";
 import { safeCode, toolLogEnabled } from "../tool-log.js";
 import {
@@ -236,6 +237,7 @@ export function watchRoutes(runtime: DatabaseArnoldRuntime): WatchRoute[] {
     ...pairingRoutes(runtime),
     ...planRoutes(runtime),
     ...workoutRoutes(runtime),
+    ...cardioRoutes(runtime),
     ...healthRoutes(runtime),
     ...runRoutes(runtime),
     ...mobilityRoutes(runtime),

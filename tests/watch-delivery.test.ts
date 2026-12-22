@@ -149,8 +149,9 @@ describe("plan mark", () => {
   });
 
   it("v1 mark of a plan without cardio is the one from before W5-03 (W5-03)", () => {
-    expect(planMark(demo)).toBe("49b5c07ea18d9972");
-    expect(currentPlanMark(demo)).toBe("49b5c07ea18d9972");
+    // Moved once with app 0.4.0: the days carry the ramp (w), and their tags are part of the mark.
+    expect(planMark(demo)).toBe("16cd1edee34517e4");
+    expect(currentPlanMark(demo)).toBe("16cd1edee34517e4");
   });
 
   it("the delivery mark covers own cardio and the way, like GET /plan (W5-03)", () => {

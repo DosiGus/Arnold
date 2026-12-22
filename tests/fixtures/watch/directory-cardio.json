@@ -3,7 +3,8 @@
   "min_app_version": "1.0.0",
   "p": "fixture-plan-v1",
   "next": "fixture-push",
-  "v": "1055ce075ca4fa8e",
+  "v": "8b6c7c2e7ebfc7e6",
+  "cr": 1,
   "days": [
     {
       "id": "fixture-push",
@@ -25,12 +26,14 @@
       "wd": 3,
       "m": 30,
       "int": "easy",
-      "mod": "bike"
+      "mod": "bike",
+      "o": 4
     },
     {
       "m": 25,
       "int": "moderate",
-      "mod": "cross_trainer"
+      "mod": "cross_trainer",
+      "o": 5
     }
   ]
 }

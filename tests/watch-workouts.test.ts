@@ -13,6 +13,7 @@ import {
   workoutRoutes,
   zoneForUpload,
 } from "../src/server/watch/workouts.js";
+import { cardioRoutes } from "../src/server/watch/cardio.js";
 import { mountWatchApi, WatchApiError } from "../src/server/watch/router.js";
 import type { DatabaseArnoldRuntime } from "../src/server/db/runtime.js";
 import {
@@ -150,13 +151,16 @@ async function serve(accounts: Account[], setupRequired = () => false) {
   } as unknown as DatabaseArnoldRuntime;
   const app = express();
   app.use(express.json());
-  mountWatchApi(app, { runtime, routes: workoutRoutes(runtime) });
+  mountWatchApi(app, {
+    runtime,
+    routes: [...workoutRoutes(runtime), ...cardioRoutes(runtime)],
+  });
   const server = app.listen(0, "127.0.0.1");
   servers.push(server);
   await new Promise<void>((resolve) => server.once("listening", resolve));
-  const url = `http://127.0.0.1:${(server.address() as { port: number }).port}/api/watch/v1/workouts`;
-  return (token: string, body: unknown, lang = "de") =>
-    fetch(url, {
+  const url = `http://127.0.0.1:${(server.address() as { port: number }).port}/api/watch/v1`;
+  return (token: string, body: unknown, lang = "de", path = "/workouts") =>
+    fetch(url + path, {
       method: "POST",
       headers: {
         authorization: `Bearer ${token}`,
@@ -635,5 +639,151 @@ describe("POST /workouts (GAR-B2-06)", () => {
     expect(own.status).toBe(201);
     expect((await alice.store.read()).workouts).toHaveLength(0);
     expect((await bob.store.read()).workouts).toHaveLength(1);
+  });
+});
+
+describe("cardio from the watch (0.4.0)", () => {
+  /** An athlete whose plan has two own cardio sessions. */
+  async function withCardio() {
+    const a = await athlete();
+    await asOwner(async (c) => {
+      for (const [id, order, modality] of [
+        ["bike", 11, "bike"],
+        ["row", 12, "rowing"],
+      ] as const)
+        await c.query(
+          `insert into arnold.plan_cardio_sessions (user_id, plan_cardio_session_id, plan_version_id,
+             session_id, session_order, session_name, preferred_weekday, minutes, intensity, modality, status, row_revision)
+           values ($1, $2, $3, $4, $5, $6, null, 30, 'easy', $7, 'active', 1)`,
+          [
+            a.userId,
+            `pc-${id}-${a.userId}`,
+            a.plan,
+            `cs-${id}-${a.userId}`,
+            order,
+            `Einheit ${id}`,
+            modality,
+          ],
+        );
+    });
+    const post = await serve([a]);
+    return {
+      a,
+      send: (body: unknown) => post(a.token, body, "de", "/cardio"),
+    };
+  }
+  const cardio = (extra: object = {}) => ({
+    request_id: `gw_${randomUUID()}`,
+    session_uuid: randomUUID(),
+    workout_date_local: day,
+    utc_offset_min: berlinOffset,
+    started_at_utc: startedAt,
+    ended_at_utc: endedAt,
+    timer_s: 1_790,
+    ...extra,
+  });
+
+  it("ticks off the planned session, once, with a recording for the heart rate", async () => {
+    const { a, send } = await withCardio();
+    const body = cardio({ plan_version_id: a.plan, order: 12, mod: "rowing" });
+    const first = await send(body);
+    expect(first.status, JSON.stringify(await first.clone().json())).toBe(201);
+    const saved = WatchWorkoutResponseSchema.parse(await first.json());
+    const again = await send(body);
+    expect(again.status).toBe(200);
+    expect(await again.json()).toMatchObject({
+      workout_id: saved.workout_id,
+      replayed: true,
+    });
+    const data = await a.store.read();
+    expect(data.workouts).toHaveLength(1);
+    expect(data.workouts[0]).toMatchObject({
+      activity_type: "cardio",
+      status: "completed",
+      source: "sync",
+      plan_version_id: a.plan,
+      session_id: `cs-row-${a.userId}`,
+      session_name_snapshot: "Einheit row",
+      client_session_id: body.session_uuid,
+      workout_date_local: day,
+    });
+    expect(data.cardioResults).toHaveLength(1);
+    expect(data.cardioResults![0]).toMatchObject({
+      minutes: 30,
+      modality: "rowing",
+      result_source: "watch",
+    });
+    // How hard it was is unknown, not what the plan wanted.
+    expect(data.cardioResults![0]!.intensity).toBeUndefined();
+    expect(data.workouts[0]!.session_rpe ?? null).toBeNull();
+    const rows = await asOwner((c) =>
+      c.query(
+        "select set_timings from arnold.workout_recordings where user_id = $1 and client_session_id = $2",
+        [a.userId, body.session_uuid],
+      ),
+    );
+    expect(rows.rows).toEqual([{ set_timings: [] }]);
+  });
+
+  it("cardio after strength and free cardio tick off nothing they are not", async () => {
+    const { a, send } = await withCardio();
+    expect((await send(cardio({ after_strength: true }))).status).toBe(201);
+    expect((await send(cardio({ timer_s: 20 }))).status).toBe(201);
+    // A session the plan no longer has is kept as a free one, not refused.
+    expect(
+      (await send(cardio({ plan_version_id: a.plan, order: 99 }))).status,
+    ).toBe(201);
+    const data = await a.store.read();
+    expect(data.workouts.map((w) => w.session_id)).toEqual([null, null, null]);
+    expect(data.workouts.map((w) => w.session_name_snapshot).sort()).toEqual([
+      "Cardio",
+      "Cardio",
+      "Cardio nach dem Krafttraining",
+    ]);
+    // Less than a minute counts as one, and an unknown device stays unknown.
+    expect(data.cardioResults!.map((r) => r.minutes).sort()).toEqual([
+      1, 30, 30,
+    ]);
+    expect(data.cardioResults!.every((r) => r.modality === undefined)).toBe(
+      true,
+    );
+  });
+
+  it("asks before a twin and refuses what does not fit the contract", async () => {
+    const { a, send } = await withCardio();
+    expect((await send(cardio({ after_strength: true }))).status).toBe(201);
+    const twin = cardio({ after_strength: true });
+    const asked = await send(twin);
+    expect(asked.status).toBe(409);
+    expect(await asked.json()).toMatchObject({
+      error: { code: "DUPLICATE_WORKOUT" },
+    });
+    expect((await send({ ...twin, confirm_duplicate: true })).status).toBe(201);
+    for (const bad of [
+      { order: 11 },
+      { after_strength: true, plan_version_id: a.plan, order: 11 },
+      { timer_s: 0 },
+      { mod: "swimming" },
+      { calories_kcal: 200 },
+      { ended_at_utc: `${day}T11:00:00Z` },
+    ])
+      expect((await send(cardio(bad))).status, JSON.stringify(bad)).toBe(422);
+    expect((await a.store.read()).workouts).toHaveLength(2);
+  });
+});
+
+describe("effort (one question at the end)", () => {
+  it("the effort of the whole workout is never written to a set", async () => {
+    const a = await athlete();
+    const post = await serve([a]);
+    const answer = await post(a.token, request(a, { srpe: 9 }));
+    expect(answer.status).toBe(201);
+    const data = await a.store.read();
+    expect(data.workouts[0]!.session_rpe).toBe(9);
+    expect(data.sets.length).toBeGreaterThan(0);
+    for (const s of data.sets) {
+      expect(s.rir ?? null).toBeNull();
+      expect(s.rpe ?? null).toBeNull();
+    }
   });
 });

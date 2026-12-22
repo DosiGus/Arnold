@@ -13,7 +13,10 @@
  * (null, and named in `x`), never 0.
  */
 import { createHash } from "node:crypto";
-import { strengthTrainingView } from "../../shared/arnold-schema-v1.js";
+import {
+  isCardioWorkout,
+  strengthTrainingView,
+} from "../../shared/arnold-schema-v1.js";
 import type {
   ArnoldDataset,
   ArnoldExercise,
@@ -333,8 +336,13 @@ function sessionMinutesV2(
   }).minutes;
 }
 
-/** The own cardio sessions of the active plan, for display (at most seven). */
-function cardioOf(dataset: ArnoldDataset, planVersionId: string) {
+/** What the plan routes read: the data and, per cardio session, when it was last done. */
+export type WatchPlanData = ArnoldDataset & {
+  readonly cardioDone?: ReadonlyMap<string, string>;
+};
+
+/** The own cardio sessions of the active plan (at most seven). */
+function cardioOf(dataset: WatchPlanData, planVersionId: string) {
   return (dataset.planCardioSessions ?? [])
     .filter((c) => c.plan_version_id === planVersionId && c.status === "active")
     .sort((a, b) => a.session_order - b.session_order)
@@ -344,7 +352,24 @@ function cardioOf(dataset: ArnoldDataset, planVersionId: string) {
       m: c.minutes,
       int: c.intensity,
       mod: c.modality,
+      o: c.session_order,
+      ...(dataset.cardioDone?.has(c.session_id)
+        ? { ld: dataset.cardioDone.get(c.session_id)! }
+        : {}),
     }));
+}
+
+/** Minutes of easy cardio after a strength day (the longest one the plan names). */
+function finisherOf(dataset: ArnoldDataset, proposal: SessionProposal) {
+  const minutes = dataset.planItems.flatMap((i) =>
+    i.plan_version_id === proposal.plan_version_id &&
+    i.session_id === proposal.session_id &&
+    i.status === "active" &&
+    i.cardio_finisher_min !== undefined
+      ? [i.cardio_finisher_min]
+      : [],
+  );
+  return minutes.length ? { cf: Math.max(...minutes) } : {};
 }
 
 /**
@@ -353,7 +378,7 @@ function cardioOf(dataset: ArnoldDataset, planVersionId: string) {
  * reads exactly as before.
  */
 function directoryCore(
-  dataset: ArnoldDataset,
+  dataset: WatchPlanData,
   lang: WatchLanguage,
   planner: PlannerRoute,
 ) {
@@ -380,6 +405,7 @@ function directoryCore(
             })),
           ),
     tag: etagOf(sessionBody(dataset, proposal, lang)),
+    ...finisherOf(dataset, proposal),
   }));
   const head = {
     p: plan.plan_version_id,
@@ -398,6 +424,7 @@ function directoryCore(
         ...watchEnvelope(),
         ...head,
         v: "0".repeat(16),
+        cr: 1,
         ...(list.length ? { cardio: list } : {}),
       }),
       "utf8",
@@ -414,7 +441,7 @@ function directoryCore(
  * mark. Throws `NO_ACTIVE_PLAN` like the directory. Pure: no clock, no I/O.
  */
 export function planMark(
-  dataset: ArnoldDataset,
+  dataset: WatchPlanData,
   planner: PlannerRoute = "v1",
 ): string {
   return createHash("sha256")
@@ -425,7 +452,7 @@ export function planMark(
 
 /** The directory: every day with its own ETag, the next day and the mark. */
 export function buildDirectory(
-  dataset: ArnoldDataset,
+  dataset: WatchPlanData,
   lang: WatchLanguage,
   planner: PlannerRoute = "v1",
 ): WatchPlanDirectory {
@@ -435,6 +462,8 @@ export function buildDirectory(
     p: core.p,
     next: core.next,
     v: planMark(dataset, planner),
+    // Not part of the mark: it says what this server can do, not what the plan is.
+    cr: 1,
     days: core.days,
     ...(core.cardio ? { cardio: core.cardio } : {}),
   });
@@ -484,15 +513,27 @@ export function buildRecent(dataset: ArnoldDataset, lang: WatchLanguage) {
 
 /**
  * What the watch plan routes read: the strength view of the data, plus the
- * plan's own cardio sessions (display only). A plan without cardio gives
- * exactly the plain strength view.
+ * plan's own cardio sessions and when each was last done. A plan without
+ * cardio gives exactly the plain strength view.
  */
-export function watchPlanView(dataset: ArnoldDataset): ArnoldDataset {
+export function watchPlanView(dataset: ArnoldDataset): WatchPlanData {
   const strength = strengthTrainingView(dataset);
   const cardio = dataset.planCardioSessions;
-  return cardio?.length
-    ? Object.freeze({ ...strength, planCardioSessions: cardio })
-    : strength;
+  if (!cardio?.length) return strength;
+  const done = new Map<string, string>();
+  for (const w of dataset.workouts)
+    if (
+      isCardioWorkout(w) &&
+      w.status === "completed" &&
+      w.session_id !== null &&
+      w.workout_date_local > (done.get(w.session_id) ?? "")
+    )
+      done.set(w.session_id, w.workout_date_local);
+  return Object.freeze({
+    ...strength,
+    planCardioSessions: cardio,
+    ...(done.size ? { cardioDone: done } : {}),
+  });
 }
 
 /** The user's data, after the same setup gate the tools use. */

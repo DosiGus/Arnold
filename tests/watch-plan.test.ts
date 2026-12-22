@@ -522,7 +522,7 @@ describe("watch plan with hold, superset and cardio (W5-03)", () => {
     const demo = demoHistoryDataset(TODAY);
     const directory = buildDirectory(demo, "de");
     expect(directory.v).toBe("16cd1edee34517e4");
-    expect(sha16(directory)).toBe("2ad01a6135422adf");
+    expect(sha16(directory)).toBe("ddc9e89d9110db8c");
     expect(
       directory.days.map((d) => {
         const day = buildSession(demo, d.id, "de");
@@ -585,8 +585,8 @@ describe("watch plan with hold, superset and cardio (W5-03)", () => {
     const directory = buildDirectory(view, "de");
     expect(WatchPlanDirectorySchema.parse(directory)).toEqual(directory);
     expect(directory.cardio).toEqual([
-      { wd: 3, m: 30, int: "easy", mod: "bike" },
-      { m: 25, int: "moderate", mod: "cross_trainer" },
+      { wd: 3, m: 30, int: "easy", mod: "bike", o: 4 },
+      { m: 25, int: "moderate", mod: "cross_trainer", o: 5 },
     ]);
     expect(directory.days.map((d) => d.id)).toEqual([
       "fixture-push",
@@ -595,6 +595,51 @@ describe("watch plan with hold, superset and cardio (W5-03)", () => {
     expect(["fixture-push", "fixture-hold"]).toContain(directory.next);
     // Removed sessions and other plan versions never show.
     expect(JSON.stringify(directory)).not.toContain("gone");
+  });
+
+  it("says when a cardio session was last done and how much cardio follows a strength day (0.4.0)", () => {
+    const data = holdDataset();
+    const done = (date: string, session: string, status = "completed") => ({
+      workout_id: `w-${date}-${session}-${status}`,
+      activity_type: "cardio" as const,
+      workout_date_local: date,
+      timezone: "Europe/Berlin",
+      started_at_utc: null,
+      ended_at_utc: null,
+      plan_version_id: "fixture-plan-v1",
+      session_id: session,
+      session_name_snapshot: "Rad",
+      status,
+      source: "chat",
+      notes: null,
+      created_at_utc: "2026-07-01T10:00:00Z",
+      updated_at_utc: "2026-07-01T10:00:00Z",
+      row_revision: 1,
+    });
+    const view = watchPlanView({
+      ...data,
+      planItems: data.planItems.map((i) =>
+        i.session_id === "fixture-push" && i.exercise_order === 1
+          ? { ...i, cardio_finisher_min: 15 }
+          : i,
+      ),
+      workouts: [
+        ...data.workouts,
+        done("2026-07-01", "fixture-cardio-session-a"),
+        done("2026-07-08", "fixture-cardio-session-a"),
+        done("2026-07-09", "fixture-cardio-session-a", "voided"),
+      ],
+    } as never);
+    const directory = buildDirectory(view, "de");
+    expect(WatchPlanDirectorySchema.parse(directory)).toEqual(directory);
+    expect(directory.cr).toBe(1);
+    expect(directory.cardio!.map((c) => c.ld)).toEqual([
+      "2026-07-08",
+      undefined,
+    ]);
+    expect(directory.days.map((d) => d.cf)).toEqual([15, undefined]);
+    // The watch loads again after a session told in the chat.
+    expect(directory.v).not.toBe(planMark(watchPlanView(data)));
   });
 
   it("cardio moves the plan mark; without it the mark is the strength one", () => {

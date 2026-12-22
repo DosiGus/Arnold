@@ -123,12 +123,19 @@ export const WatchPlanMarkSchema = z.string().regex(/^[0-9a-f]{16}$/);
  * cardio (ARN-WP, optional, display only): the own cardio sessions of the
  * plan, wd=ISO weekday (absent: no fixed day), m=minutes, int=intensity,
  * mod=modality. `days` and `next` stay strength days. Older watch apps
- * ignore the field. */
+ * ignore the field.
+ * From app 0.4.0 the watch records cardio (POST /cardio), all optional:
+ * cr=1 the server takes it; cardio[].o=position of the session in the plan,
+ * sent back with the result; cardio[].ld=local date it was last done, so the
+ * watch hides it for the rest of that week; days[].cf=minutes of easy cardio
+ * after that strength day. */
 export const WatchCardioSchema = z.strictObject({
   wd: z.number().int().min(1).max(7).optional(),
   m: z.number().int().min(1).max(600),
   int: z.enum(["easy", "moderate", "hard"]),
   mod: CardioModalitySchema,
+  o: positive.optional(),
+  ld: z.iso.date().optional(),
 });
 export const WatchPlanDirectorySchema = z
   .strictObject({
@@ -144,9 +151,11 @@ export const WatchPlanDirectorySchema = z
           c: integer,
           m: integer.nullable(),
           tag: text,
+          cf: positive.max(60).optional(),
         }),
       )
       .min(1),
+    cr: z.literal(1).optional(),
     cardio: z.array(WatchCardioSchema).max(7).optional(),
   })
   .superRefine((v, ctx) => {
@@ -269,6 +278,43 @@ export const WatchWorkoutExerciseSchema = z.union([
     sets: z.array(WatchWorkoutSetSchema).min(1).max(30),
   }),
 ]);
+/**
+ * POST /cardio: a finished cardio session (from app 0.4.0). plan_version_id
+ * and order name the planned session (`cardio[].o` of the directory);
+ * after_strength is the cardio at the end of a strength day; neither is a free
+ * session. mod absent: not known, never guessed. How hard it was is not sent:
+ * the plan's intensity is no measurement. The heart rate follows with
+ * PUT /workouts/:session_uuid/health, only with the health consent.
+ */
+export const WatchCardioRequestSchema = z
+  .strictObject({
+    request_id: z.string().min(1).max(128),
+    session_uuid: z.uuid(),
+    plan_version_id: id.optional(),
+    order: positive.optional(),
+    after_strength: z.literal(true).optional(),
+    workout_date_local: z.iso.date(),
+    utc_offset_min: z.number().int().min(-840).max(840),
+    started_at_utc: ArnoldUtcTimestampSchema,
+    ended_at_utc: ArnoldUtcTimestampSchema,
+    /** Time the session ran, without pauses. */
+    timer_s: positive.max(36_000),
+    mod: CardioModalitySchema.optional(),
+    confirm_duplicate: z.boolean().optional(),
+  })
+  .refine(
+    (v) => (v.plan_version_id === undefined) === (v.order === undefined),
+    "plan_version_id and order come together.",
+  )
+  .refine(
+    (v) => !v.after_strength || v.order === undefined,
+    "Cardio after strength is no planned session.",
+  )
+  .refine(
+    (v) => Date.parse(v.ended_at_utc) >= Date.parse(v.started_at_utc),
+    "Session end precedes start.",
+  );
+export type WatchCardioRequest = z.infer<typeof WatchCardioRequestSchema>;
 export const WatchWorkoutRequestSchema = z
   .strictObject({
     request_id: z.string().min(1).max(128),
