@@ -79,6 +79,7 @@ import {
   notesError,
   personNumber,
   dayNoteOf,
+  minutesNoteOf,
   hasArea,
   type PersonNumberKey,
   runPacesText,
@@ -748,12 +749,17 @@ function AnswerInput({
       );
     case "minutes":
       return (
-        <Choice
-          label="Minuten pro Training"
-          value={p.minutes ? String(p.minutes) : undefined}
-          onChange={(m) => pick({ minutes: Number(m) })}
-          options={numbers([30, 45, 60, 75, 90, 120])}
-        />
+        <>
+          <Choice
+            label="Minuten pro Training"
+            value={p.minutes ? String(p.minutes) : undefined}
+            onChange={(m) => pick({ minutes: Number(m) })}
+            options={numbers([30, 45, 60, 75, 90, 120])}
+          />
+          {minutesNoteOf(p) && (
+            <p className="m-0 text-xs text-secondary">{minutesNoteOf(p)}</p>
+          )}
+        </>
       );
     case "equipment": {
       // "Keine Geräte" is an answer of its own (an empty list) and excludes
@@ -864,6 +870,23 @@ function AnswerInput({
             );
           })}
         </div>
+      );
+    case "longestRun":
+      return (
+        <>
+          <p className="m-0 text-xs text-secondary">
+            Ungefähr reicht. Dein langer Lauf beginnt dann passend zu dem, was
+            du schon läufst.
+          </p>
+          <Choice
+            label="Längster Lauf in Minuten"
+            value={
+              p.longestRun === undefined ? undefined : String(p.longestRun)
+            }
+            onChange={(m) => pick({ longestRun: Number(m) })}
+            options={numbers([20, 30, 45, 60, 75, 90, 120])}
+          />
+        </>
       );
     case "longRun":
       return (

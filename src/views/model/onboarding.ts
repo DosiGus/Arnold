@@ -168,6 +168,8 @@ export type CardProfile = Profile & {
   /** Longest single run in minutes, and whether it is a hard limit. */
   longRunMax?: number;
   longRunFirm?: boolean;
+  /** Longest single run of the last four weeks in minutes. */
+  longestRun?: number;
   /** Body areas to spare. */
   protectAreas?: BodyArea[];
   /**
@@ -220,6 +222,9 @@ export function cardProfileOf(p: OnboardingProfile): CardProfile {
       : {}),
     ...(t.run?.long_run_minutes_firm !== undefined
       ? { longRunFirm: t.run.long_run_minutes_firm }
+      : {}),
+    ...(t.run?.longest_run_4w_min !== undefined
+      ? { longestRun: t.run.longest_run_4w_min }
       : {}),
     ...(goals.length ? { goals } : {}),
     ...(t.strength_background ? { strengthStand: t.strength_background } : {}),
@@ -398,6 +403,7 @@ export const buildsOnStored = (change: Partial<Profile>) =>
     "runDays",
     "longRunMax",
     "longRunFirm",
+    "longestRun",
     "runRef",
     "lifts",
     "placeByDay",
@@ -493,7 +499,8 @@ export function patchOf(
     change.runsPerWeek !== undefined ||
     change.runDays !== undefined ||
     change.longRunMax !== undefined ||
-    change.longRunFirm !== undefined
+    change.longRunFirm !== undefined ||
+    change.longestRun !== undefined
   ) {
     const run = { ...(current.training.run ?? {}) };
     if (has(change, "runGoals")) run.aims = change.runGoals ?? [];
@@ -506,6 +513,8 @@ export function patchOf(
       run.long_run_minutes_max = change.longRunMax;
     if (change.longRunFirm !== undefined)
       run.long_run_minutes_firm = change.longRunFirm;
+    if (change.longestRun !== undefined)
+      run.longest_run_4w_min = change.longestRun;
     training.run = run;
   }
   if (has(change, "mobilityFocus"))
@@ -1024,6 +1033,19 @@ export function areaQuestions(area: AreaId, p: CardProfile): CardQuestion[] {
             ? { confirm: true as const }
             : { several: true as const }),
         },
+        // Who has not run lately has no answer here and starts from the bottom.
+        ...(p.runStand?.recent !== undefined && p.runStand.recent !== "none"
+          ? [
+              {
+                id: "longestRun",
+                title:
+                  "Wie lang war dein längster Lauf in den letzten 4 Wochen?",
+                short: "Längster Lauf",
+                answer: number(p.longestRun, " Min."),
+                optional: true as const,
+              },
+            ]
+          : []),
         {
           id: "longRun",
           title: "Wie lang darf dein langer Lauf höchstens sein?",
@@ -1273,6 +1295,21 @@ export function dayNoteOf(p: CardProfile): {
     message: budget.message_de ?? open,
     blocked: dayBudgetBlocks(budget),
   };
+}
+
+/** From this many strength days on, long sessions are not filled. */
+const MANY_STRENGTH_DAYS = 5;
+
+/**
+ * Said at the question for the minutes: on many strength days Arnold plans
+ * shorter sessions (the week's sets are shared out), so who wants long ones
+ * is better off with fewer days. A hint, nothing is changed.
+ */
+export function minutesNoteOf(p: CardProfile): string | null {
+  const strengthDays = dayBudgetOfCard(p).strengthSessions;
+  return p.strength && strengthDays >= MANY_STRENGTH_DAYS
+    ? `Bei ${strengthDays} Krafttagen plant Arnold eher kürzere Einheiten, damit du dich erholst. Willst du 90 Minuten oder länger trainieren, passen weniger Krafttage besser.`
+    : null;
 }
 
 /** Without a ticked area the only open question is which one. */

@@ -342,7 +342,7 @@ for (const [theme, account] of [
     });
     await expect(line).toBeVisible();
 
-    await button("Krafttraining aufklappen").click();
+    await button("Krafttraining zuklappen").click();
     // Strength alone has everything the server asks for.
     await expect(create).toBeEnabled();
 
@@ -375,6 +375,9 @@ for (const [theme, account] of [
     await button("Fr").click();
     await expect(app.getByText("4 von 4 Tagen vergeben")).toBeVisible();
     await button("Weiter").click();
+    await arrived("Wie lang war dein längster Lauf in den letzten 4 Wochen?");
+    await audit(page, app, `v2-laengster-lauf-${theme}`);
+    await radio("60");
     await arrived("Wie lang darf dein langer Lauf höchstens sein?");
     const firm = app.getByRole("checkbox", { name: "Diese Grenze ist fest" });
     await expect(firm).toBeDisabled();

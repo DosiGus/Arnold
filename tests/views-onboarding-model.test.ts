@@ -27,6 +27,7 @@ import {
   EXERCISE_CHOICES_MAX,
   exerciseChoiceLine,
   exerciseGroups,
+  minutesNoteOf,
   nextArea,
   patchOf,
   sessionMinutesOf,
@@ -36,6 +37,11 @@ import {
   weekdaysText,
   toggleExercise,
 } from "../src/views/model/onboarding";
+import {
+  CARD_STRENGTH,
+  emptyProfile,
+  stressPlan,
+} from "./helpers/stresstest-plan";
 import type { Profile } from "../src/views/demo/model";
 import { HEALTH_NOTICE_TEXT_VERSION } from "../src/shared/health-notice";
 
@@ -352,16 +358,95 @@ describe("planner v2: the new setup questions (W7-01)", () => {
       "performance",
       "exercises",
     ]);
-    const run = { ...strength, strength: false, run: true } as CardProfile;
+    const run = {
+      ...strength,
+      strength: false,
+      run: true,
+      runStand: { recent: "gt10", years: "1to3" },
+    } as CardProfile;
     expect(ids("run", run)).toEqual([
       "runGoals",
       "recent",
       "years",
       "runDays",
+      "longestRun",
       "longRun",
       "protect",
       "performance",
     ]);
+  });
+
+  it("asks the longest run only of someone who has been running, and stores it", () => {
+    const run = { ...strength, strength: false, run: true } as CardProfile;
+    for (const [recent, asked] of [
+      ["gt10", true],
+      ["lt10", true],
+      ["none", false],
+      [undefined, false],
+    ] as const)
+      expect(
+        ids("run", {
+          ...run,
+          runStand: recent && { recent },
+        } as CardProfile).includes("longestRun"),
+        String(recent),
+      ).toBe(asked);
+    const question = areaQuestions("run", {
+      ...run,
+      runStand: { recent: "gt10" },
+    } as CardProfile).find((q) => q.id === "longestRun")!;
+    expect(question).toMatchObject({ optional: true, answer: null });
+    const patch = patchOf(
+      emptyProfile() as never,
+      { longestRun: 75 } as never,
+    ) as { training: { run: object } };
+    expect(patch.training.run).toEqual({ longest_run_4w_min: 75 });
+  });
+
+  it("the longest run decides how long the long run starts", async () => {
+    const longRunOf = async (longestRun?: number) => {
+      const { brief } = await stressPlan({
+        card: {
+          ...CARD_STRENGTH,
+          run: true,
+          strengthStand: { recent: "regular", years: "gt3" },
+          trainingDays: ["mon", "wed"],
+          minutes: 90,
+          runGoals: ["longer", "faster"],
+          runStand: { recent: "gt10", years: "gt3" },
+          runDays: ["tue", "thu", "sun"],
+          days: 5,
+          ...(longestRun === undefined ? {} : { longestRun }),
+        } as never,
+        submit: false,
+      });
+      const runs = brief.week_plan.runs as {
+        run_type: string;
+        minutes: [number, number];
+      }[];
+      return runs.find((r) => r.run_type === "long")!.minutes[1];
+    };
+    const [unknown, short, far] = [
+      await longRunOf(),
+      await longRunOf(30),
+      await longRunOf(90),
+    ];
+    expect(short).toBeLessThan(unknown);
+    expect(far).toBeGreaterThan(unknown);
+  });
+
+  it("says at the minutes that many strength days mean shorter sessions", () => {
+    const days = (n: number): CardProfile => ({
+      ...strength,
+      trainingDays: undefined,
+      days: n,
+    });
+    expect(minutesNoteOf(days(4))).toBeNull();
+    expect(minutesNoteOf(days(5))).toContain("Bei 5 Krafttagen");
+    expect(minutesNoteOf(days(6))).toContain("weniger Krafttage");
+    expect(
+      minutesNoteOf({ ...days(6), run: true, strengthDays: 3, runsPerWeek: 3 }),
+    ).toBeNull();
   });
 
   it("asks the endurance only for fat loss and the place per day only for mixed places and fixed days", () => {
