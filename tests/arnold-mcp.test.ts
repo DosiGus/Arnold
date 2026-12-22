@@ -539,6 +539,26 @@ describe("get_health_data (Health Data card, app only)", () => {
     expect(Date.parse(to!) - Date.parse(from!)).toBe(6 * 86_400_000);
   });
 
+  it("tells the card about stale values and the key's last days", async () => {
+    withHealth(async () => ({
+      status: "consented",
+      days: [],
+      fetch: {
+        last_outcome: "network_error",
+        last_success_date: "2026-01-02",
+        last_value_date: "2026-01-02",
+        key_expires_on: "2099-01-01",
+      },
+    }));
+    expect((await health()).freshness).toMatchObject({
+      fetch: "failing",
+      last_value_date: "2026-01-02",
+      stale: true,
+      key_expires_on: "2099-01-01",
+      key_expiring: false,
+    });
+  });
+
   it("reports a failed read as an error, never as empty values", async () => {
     withHealth(async () => {
       throw new Error("boom");

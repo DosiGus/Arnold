@@ -107,6 +107,13 @@ export class DailyHealthSync {
     return userId === this.options.config.userId;
   }
 
+  /** Expiry date of the key as configured, only for the account it serves. */
+  keyExpiresOn(userId: string): string | null {
+    return this.covers(userId)
+      ? (this.options.config.keyExpiresOn ?? null)
+      : null;
+  }
+
   /** Fire and forget: never awaited by the overview, never throws. */
   onOverviewOpened(userId: string): void {
     this.inBackground(userId);

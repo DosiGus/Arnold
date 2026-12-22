@@ -4,7 +4,10 @@
  * values are labelled, Garmin's wording is translated and seconds become
  * hours and minutes for reading. Unknown stays null and is shown as "–".
  */
-import type { HealthSummaryView } from "../../shared/health-contract.js";
+import type {
+  HealthFreshnessView,
+  HealthSummaryView,
+} from "../../shared/health-contract.js";
 import type { HealthData } from "../demo/dashboard.js";
 import { num, shortDate } from "./dashboard.js";
 
@@ -177,4 +180,57 @@ export function healthEmptyText(
   if (status === "no_consent")
     return "Du hast Arnold noch nicht erlaubt, Messwerte deiner Uhr zu speichern.";
   return "In den letzten sieben Tagen sind noch keine Werte deiner Uhr angekommen.";
+}
+
+export interface HealthNotice {
+  /** Something the user should act on or know; false: a quiet line. */
+  warning: boolean;
+  text: string;
+}
+
+/**
+ * Whether the values are current and how long the Garmin key lasts, worst
+ * first. Facts come from the server; without a fact there is no line.
+ */
+export function healthNotices(
+  f: HealthFreshnessView | undefined,
+): HealthNotice[] {
+  if (!f) return [];
+  const notices: HealthNotice[] = [];
+  const last = f.last_value_date
+    ? ` Die Werte vom ${shortDate(f.last_value_date)} sind die letzten.`
+    : "";
+  if (f.fetch === "key_refused")
+    return [
+      {
+        warning: true,
+        text: `Garmin nimmt den Schlüssel nicht mehr an. Bitte einen neuen in Garmin Connect erstellen.${last}`,
+      },
+    ];
+  if (f.fetch === "failing")
+    notices.push({
+      warning: true,
+      text: `Der letzte Abruf bei Garmin hat nicht geklappt. Arnold versucht es später wieder.${last}`,
+    });
+  else if (f.stale)
+    notices.push({
+      warning: true,
+      text: `Es kommen keine neuen Werte an. Bitte die Uhr mit Garmin Connect synchronisieren.${last}`,
+    });
+  const days = f.key_days_left;
+  if (days !== null && f.key_expires_on) {
+    const on = shortDate(f.key_expires_on);
+    notices.push({
+      warning: f.key_expiring,
+      text:
+        days < 0
+          ? `Dein Garmin-Schlüssel ist am ${on} abgelaufen. Bitte einen neuen erstellen.`
+          : days === 0
+            ? "Dein Garmin-Schlüssel läuft heute ab. Bitte einen neuen erstellen."
+            : f.key_expiring
+              ? `Dein Garmin-Schlüssel gilt nur noch ${days} ${days === 1 ? "Tag" : "Tage"} (bis ${on}). Bitte bald einen neuen erstellen.`
+              : `Dein Garmin-Schlüssel gilt noch ${days} Tage.`,
+    });
+  }
+  return notices;
 }

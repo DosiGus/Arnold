@@ -123,6 +123,25 @@ const structured = async (client: Client, name: string, args = {}) =>
   asCard((await client.callTool({ name, arguments: args })) as CallToolResult);
 
 describe("the offer on the server (route v2)", () => {
+  it("makes no offer from values that stopped arriving", async () => {
+    // A raised pulse (7-day mean) and a short last night. When the heart
+    // values stop two days ago, sleep alone must not lean on the old ones.
+    const raised = (heartUntil: number): ReadinessData => ({
+      enabled: true,
+      days: Array.from({ length: BACKFILL_DAYS + 5 }, (_, i) =>
+        day(i, {
+          hrv_last_night_ms: null,
+          resting_hr_bpm: i < heartUntil ? null : i <= 7 ? 70 : 50 + (i % 3),
+          sleep_seconds: 4 * 3600,
+        }),
+      ),
+    });
+    const current = await setup(raised(1));
+    expect(await readinessOfferFor(await current.parts())).toBeDefined();
+    const stale = await setup(raised(2));
+    expect(await readinessOfferFor(await stale.parts())).toBeUndefined();
+  });
+
   it("is built from the stored values and today's hard unit", async () => {
     const { parts } = await setup();
     const offer = await readinessOfferFor(await parts());

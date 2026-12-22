@@ -5,6 +5,7 @@
  * answers them from a validated `ArnoldDataset`. A read that fails never
  * falls back to other data; it becomes a failure the UI can act on.
  */
+import type { HealthFetchInput } from "../analytics/health-freshness.js";
 import {
   ArnoldDatasetSchema,
   strengthTrainingView,
@@ -122,7 +123,12 @@ export interface ArnoldDataSource {
 /** The daily values for the health screen, or why there are none. */
 export type HealthDaysInput =
   | { status: "no_consent" }
-  | { status: "consented"; days: readonly HealthDayInput[] };
+  | {
+      status: "consented";
+      days: readonly HealthDayInput[];
+      /** The state of the fetches; absent when the source has none. */
+      fetch?: HealthFetchInput;
+    };
 
 /**
  * The watch values for the scores, failing safe: a source without them has

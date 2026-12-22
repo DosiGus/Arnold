@@ -16,6 +16,10 @@
  * week that cannot be computed give no offer, never a guessed one. The route
  * v1 never gets here (the callers check the route).
  */
+import {
+  healthValuesCurrent,
+  newestHeartDay,
+} from "../../analytics/health-freshness.js";
 import { addDays } from "../../analytics/period.js";
 import {
   BACKFILL_DAYS,
@@ -307,6 +311,10 @@ export async function readinessOfferFor(
       today,
     );
     if (!read.enabled) return undefined;
+    // Values that stopped arriving say nothing about today: no offer.
+    const current = (day: string) =>
+      healthValuesCurrent(newestHeartDay(read.days, day), day);
+    if (!current(today)) return undefined;
     const base = {
       days: [...read.days],
       self_report: null,
@@ -320,6 +328,7 @@ export async function readinessOfferFor(
     for (const day of week.days) {
       if (day.date_local >= today) break;
       if (offered >= READINESS_OFFERS_PER_WEEK_MAX) break;
+      if (!current(day.date_local)) continue;
       const past = weekOn(day.date_local);
       const result = readinessOffers({
         ...base,

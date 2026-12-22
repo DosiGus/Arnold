@@ -1,4 +1,5 @@
 import type { PlannerRoute } from "./planner-config.js";
+import { healthFreshness } from "../analytics/health-freshness.js";
 import {
   LEGACY_DASHBOARD_URIS,
   registerUiBundle,
@@ -810,7 +811,13 @@ export function createArnoldMcpServer(
           );
         const summary = healthSummary(read.days, day.date);
         return result(
-          { status: "consented", summary },
+          {
+            status: "consented",
+            summary,
+            ...(read.fetch
+              ? { freshness: healthFreshness(read.fetch, day.date) }
+              : {}),
+          },
           summary.latest_date
             ? `Gesundheitsdaten bis ${summary.latest_date}.`
             : "Noch keine Gesundheitsdaten in den letzten sieben Tagen.",
