@@ -14,6 +14,7 @@
     "build": "npm run typecheck && npm run build:ui && tsc -p tsconfig.server.json",
     "start": "node dist/server/main.js",
     "deploy:cloud-run": "bash scripts/deploy-cloud-run.sh",
+    "plugin:pack": "tsx scripts/pack-plugin.ts",
     "db:migrate": "tsx src/server/db/migrate.ts",
     "db:setup": "bash scripts/setup-database.sh",
     "typecheck": "tsc --noEmit",

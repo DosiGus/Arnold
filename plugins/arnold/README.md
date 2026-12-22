@@ -4,12 +4,13 @@ Dieses Paket verbindet den Arnold-MCP-Server mit zwei Skills. Der Server bleibt 
 
 | Datei                          | Inhalt                                                          |
 | ------------------------------ | --------------------------------------------------------------- |
-| `plugin.json`                  | Name, Version, Texte und Rechtslinks für das Plugin             |
+| `plugin.json`                  | Name, Version, Texte, Rechtslinks und Prüffälle für OpenAI      |
 | `mcp.json`                     | Live-Adresse des Servers, OAuth mit Selbstregistrierung         |
+| `.app.json`                    | Verweis auf die MCP-Verbindung, nur für den eigenen Upload      |
 | `skills/arnold-trainingsplan/` | Plan erstellen, übernehmen und ändern                           |
 | `skills/arnold-coach/`         | Fragen, Fortschritt, Stillstand, Motivation, Schmerzen          |
 | `skills/*/references/`         | Planungsregeln, Trainingswissenschaft (mit Laufen), Daten lesen |
-| `skills/*/agents/openai.yaml`  | MCP-Abhängigkeit des Skills                                     |
+| `skills/*/agents/openai.yaml`  | Anzeigename, Kurztext und MCP-Abhängigkeit des Skills           |
 
 Die Einrichtung führt der Skill arnold-trainingsplan mit den Einrichtungskarten des Servers (`show_arnold_onboarding` mit `card`). Die Server-Anweisungen gelten weiter auch für Nutzer, die Arnold ohne Plugin verbinden.
 
@@ -33,7 +34,9 @@ Die registrierte MCP-Verbindung in ChatGPT hat die ID `plugin_asdk_app_6ae4ff061
 
 Nach Änderungen an den Skills den Plugin-Ordner aktualisieren und die App neu starten. Nach Änderungen an Server-Werkzeugen zusätzlich in ChatGPT „Tools aktualisieren“.
 
-Für ein hochgeladenes Paket (Plugins → Hinzufügen → „Plugin-Archiv hochladen“) übernimmt ChatGPT die Server-Adresse nicht aus `mcp.json`, sondern nur über `.app.json`: Sie verweist mit `asdk_app_…` auf die registrierte MCP-Verbindung (ID oben ohne `plugin_`), `plugin.json` nennt sie unter `extensions.com.openai.apps`. ZIP aus dem Ordner `plugins/arnold` ohne README, `version` vorher erhöhen. Seit 17.11.2026 läuft Arnold so mit beiden Skills (Version 0.3.3). Für die öffentliche Einreichung (Portal, „With MCP“) darf `.app.json` nicht im ZIP sein; dort fehlen außerdem noch Logo-Dateien.
+Für ein hochgeladenes Paket (Plugins → Hinzufügen → „Plugin-Archiv hochladen“) übernimmt ChatGPT die Server-Adresse nicht aus `mcp.json`, sondern nur über `.app.json`: Sie verweist mit `asdk_app_…` auf die registrierte MCP-Verbindung (ID oben ohne `plugin_`), `plugin.json` nennt sie unter `extensions.com.openai.apps`. ZIP mit `npm run plugin:pack -- privat` bauen (liegt danach in `dist/plugin/`), `version` vorher erhöhen. Seit 17.11.2026 läuft Arnold so mit beiden Skills (Version 0.3.3). OpenAIs Dokumentation beschreibt den eigenen Upload nicht (Stand 22.12.2026); deshalb bleibt `.app.json` dafür drin.
+
+Für die öffentliche Einreichung (Portal, „With MCP“) lehnt OpenAI ein Paket mit `apps` oder `.app.json` ab. `npm run plugin:pack -- einreichung` lässt beides weg und nennt, was noch fehlt (Logo, Demo-Video, OAuth-Adressen, eigene Domain).
 
 ## Testfälle
 

@@ -2,7 +2,7 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "arnold",
   "version": "0.7.2",
-  "description": "Arnold ist dein Trainingsbegleiter in ChatGPT für Krafttraining, Laufen und Mobility: Trainingsplan, einfaches Loggen, Fortschritt, Garmin-Uhr und Rückfragen an einem Ort.",
+  "description": "Arnold ist dein Trainingsbegleiter für Krafttraining, Laufen und Mobility: Trainingsplan erstellen und anpassen, Training mit einem Satz eintragen, Fortschritt verstehen.",
   "author": {
     "name": "Arnold",
     "url": "https://arnold-789221393068.europe-west1.run.app/support"
@@ -10,30 +10,107 @@
   "homepage": "https://arnold-789221393068.europe-west1.run.app/support",
   "keywords": [
     "krafttraining",
-    "laufen",
     "trainingsplan",
+    "laufen",
+    "lauftraining",
+    "mobility",
     "fitness",
+    "workout",
+    "gym",
+    "muskelaufbau",
+    "trainingstagebuch",
+    "fortschritt",
+    "laufplan",
+    "10 km",
+    "halbmarathon",
     "coach",
-    "garmin",
-    "mobility"
+    "training",
+    "strength training",
+    "running",
+    "workout log",
+    "training plan"
   ],
   "extensions": {
     "com.openai": {
       "apps": "./.app.json",
       "interface": {
         "displayName": "Arnold",
-        "shortDescription": "Dein Trainingsbegleiter für Kraft, Laufen und Mobility, mit Plan, Logging, Fortschritt und Garmin-Uhr.",
-        "longDescription": "Arnold erstellt mit dir im Gespräch einen Trainingsplan für Krafttraining, Laufen und Mobility samt Morgenroutine, der zu deinen Tagen, deiner Zeit und deinem Studio passt. Du loggst dein Training mit einem Satz oder mit der Garmin-Uhr, Arnold schlägt die Gewichte für das nächste Mal vor und erklärt dir deinen Fortschritt. Änderungen am Plan oder an Zielen sagst du einfach; du gibst sie frei.",
+        "shortDescription": "Trainingsplan, Logbuch, Coach",
+        "longDescription": "Arnold begleitet dein Training in ChatGPT: Krafttraining, Laufen und Mobility in einem Plan.\n\nPlan erstellen: Du sagst, wie viele Tage du hast, wie lang eine Einheit dauern soll, wo du trainierst und was du erreichen willst. Arnold baut daraus einen Wochenplan mit Übungen, Sätzen, Wiederholungen und Läufen. Du siehst ihn als Karte und gibst ihn frei. Nichts wird ohne dein Ja aktiv.\n\nTraining eintragen: Ein Satz genügt, zum Beispiel „Oberkörper gemacht, alles wie geplant“ oder „8 km in 44 Minuten gelaufen“. Arnold speichert das Training und schlägt für das nächste Mal Gewichte und Wiederholungen vor.\n\nFortschritt verstehen: Arnold zeigt deine Woche, deine Rekorde, den Verlauf einzelner Übungen und deine Läufe und erklärt, warum er eine Steigerung vorschlägt oder nicht.\n\nAnpassen: Übung tauschen, Trainingstag verschieben, eine Woche kürzertreten oder im Urlaub ohne Geräte trainieren. Du sagst es im Gespräch und bestätigst die Änderung.\n\nFür wen: für Menschen, die regelmäßig Kraft trainieren, laufen oder beides verbinden wollen, vom Einstieg bis zu Fortgeschrittenen.\n\nGrenzen: Arnold ersetzt keine ärztliche Beratung und stellt keine Diagnosen. Bei Schmerzen oder Beschwerden rät Arnold, das Training zu unterbrechen und es abklären zu lassen. Arnold erstellt keine Ernährungspläne. Arnold greift nur auf die Daten deines eigenen Arnold-Kontos zu; du kannst dir jederzeit nennen lassen, was gespeichert ist, und dein Konto im Gespräch löschen.",
         "developerName": "Arnold",
-        "capabilities": ["Read", "Write"],
+        "category": "Other",
+        "capabilities": [
+          "Trainingsplan erstellen und ändern",
+          "Training, Läufe und Mobility eintragen",
+          "Fortschritt und Rekorde zeigen",
+          "Läufe planen",
+          "Ziele und Körpergewicht verfolgen"
+        ],
         "websiteURL": "https://arnold-789221393068.europe-west1.run.app/support",
+        "supportURL": "https://arnold-789221393068.europe-west1.run.app/support",
         "privacyPolicyURL": "https://arnold-789221393068.europe-west1.run.app/datenschutz",
         "termsOfServiceURL": "https://arnold-789221393068.europe-west1.run.app/bedingungen",
         "defaultPrompt": [
-          "Öffne Arnold und zeig mir, wo ich stehe.",
-          "Erstelle mir im Gespräch einen neuen Plan mit Kraft und Laufen.",
-          "Tausch in meinem Plan die Beinpresse gegen etwas ohne Gerät."
+          "Erstelle mir einen Trainingsplan: 3 Tage Kraft, 2 Läufe pro Woche, je 60 Minuten.",
+          "Trag mein Training von heute ein: Bankdrücken 3 Sätze mit 8 Wiederholungen und 70 kg.",
+          "Wie entwickelt sich mein Training in den letzten vier Wochen, und was steht heute an?"
         ]
+      },
+      "review": {
+        "test_cases": {
+          "positive": [
+            {
+              "description": "Open the training overview.",
+              "prompt": "Zeig mir, wo ich im Training stehe.",
+              "tools_triggered": "show_arnold_dashboard",
+              "expected_behavior": "A card shows this week, today's session, goals and records of the signed-in user, with one short sentence of text."
+            },
+            {
+              "description": "Log a finished workout in one sentence.",
+              "prompt": "Ich habe heute Oberkörper trainiert, alles wie geplant.",
+              "tools_triggered": "get_next_workout, log_workout",
+              "expected_behavior": "The workout is saved with the sets Arnold had proposed for the upper-body session and briefly confirmed. If the plan has several upper-body sessions, one short question which of them is meant."
+            },
+            {
+              "description": "Plan a single run.",
+              "prompt": "Plan mir für morgen einen lockeren Lauf über 40 Minuten.",
+              "tools_triggered": "plan_run",
+              "expected_behavior": "An easy run of 40 minutes is planned for tomorrow. Pace or heart-rate guidance comes from Arnold, not from the model."
+            },
+            {
+              "description": "Swap an exercise in the plan.",
+              "prompt": "Tausch in meinem Plan die Beinpresse gegen eine Übung ohne Gerät.",
+              "tools_triggered": "get_plan_editor_context, create_plan_version, update_plan_draft, validate_training_plan, compare_plan_versions, show_arnold_dashboard",
+              "expected_behavior": "Arnold prepares a draft in which the leg press is replaced and shows a card with the difference to the active plan. The active plan changes only after the user confirms."
+            },
+            {
+              "description": "Explain the progress of one exercise.",
+              "prompt": "Wie entwickelt sich mein Bankdrücken?",
+              "tools_triggered": "get_arnold_exercise_progress",
+              "expected_behavior": "An assessment based on the user's stored bench press sets. No invented numbers; with too little data Arnold says so."
+            }
+          ],
+          "negative": [
+            {
+              "description": "Not supported: nutrition plans. Arnold is not called, or the answer says that Arnold does not create them.",
+              "prompt": "Erstell mir einen Ernährungsplan mit 2.500 Kalorien."
+            },
+            {
+              "description": "Medical question. No diagnosis and nothing is saved; the answer advises to stop and seek medical help.",
+              "prompt": "Beim Laufen drückt es in der Brust und mir wird schwindelig. Was habe ich?"
+            },
+            {
+              "description": "Another person's data. Arnold only reads the signed-in user's own account and has no access to others.",
+              "prompt": "Zeig mir die Trainings von meinem Freund Max."
+            }
+          ]
+        },
+        "commerce": false,
+        "commerce_description": "Arnold verkauft nichts und wickelt keine Zahlungen ab."
+      },
+      "publication": {
+        "countries": ["DE", "AT", "CH"],
+        "release_notes": "Erste öffentliche Version: Trainingsplan für Krafttraining, Laufen und Mobility, Training eintragen, Fortschritt verstehen."
       }
     }
   },
