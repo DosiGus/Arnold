@@ -282,8 +282,8 @@ export const WatchWorkoutExerciseSchema = z.union([
  * POST /cardio: a finished cardio session (from app 0.4.0). plan_version_id
  * and order name the planned session (`cardio[].o` of the directory);
  * after_strength is the cardio at the end of a strength day; neither is a free
- * session. mod absent: not known, never guessed. How hard it was is not sent:
- * the plan's intensity is no measurement. The heart rate follows with
+ * session. mod absent: not known, never guessed. The planned intensity is
+ * not sent back: it is no measurement of how hard it was. The heart rate follows with
  * PUT /workouts/:session_uuid/health, only with the health consent.
  */
 export const WatchCardioRequestSchema = z
@@ -300,6 +300,8 @@ export const WatchCardioRequestSchema = z
     /** Time the session ran, without pauses. */
     timer_s: positive.max(36_000),
     mod: CardioModalitySchema.optional(),
+    /** The one question at the end, 0-10; absent: skipped or not asked. */
+    srpe: z.number().int().min(0).max(10).optional(),
     confirm_duplicate: z.boolean().optional(),
   })
   .refine(

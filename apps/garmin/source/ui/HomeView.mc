@@ -41,6 +41,7 @@ class HomeView extends WatchUi.View {
             var store = new KeyValueStore();
             OwnerPrompts.check(store, _controller.accountLabel, _clock.nowSeconds());
             _held = HeldTrainings.count(store, Owners.OWNER_FOREIGN) + HeldTrainings.count(store, Owners.OWNER_UNKNOWN);
+            CardioHandover.recoverOnOpen();   // a cardio session the app lost goes into the outbox first
             _launcher.sender().sendAll();   // workouts that are still waiting go out when the app opens
             RunHandover.recoverOnOpen();    // runs that are still waiting go out too (RUN-018)
             MobilityHandover.recoverOnOpen();   // a routine the app lost, and the results that are still waiting (MOB-010)
@@ -251,6 +252,8 @@ module HomeCards {
             timed(f, today(Rez.Strings.CardRun), stop);
         } else if (kind == HomeStop.STOP_CARDIO) {
             cardio(f, stop);
+        } else if (kind == HomeStop.STOP_CARDIO_PICK) {
+            word(f, HomeScreen.text(Rez.Strings.CardioFree), HomeScreen.text(Rez.Strings.CardCardio));
         } else if (kind == HomeStop.STOP_MOBILITY) {
             timed(f, HomeScreen.text(stop.morning ? Rez.Strings.CardMorning : Rez.Strings.HomeMobPick), stop);
         } else if (kind == HomeStop.STOP_MOBILITY_PICK) {
@@ -336,11 +339,11 @@ module HomeCards {
         f.ring = InstrumentFace.RING_TIME;   // the dark track alone: nothing has run yet
     }
 
-    // W5-07: a cardio session of today as a note: the minutes as the one big value, "min · Bike" under it and the
-    // intensity at the bottom. No START arc: the card records nothing, that is done with a Garmin activity.
+    // W5-07: a cardio session: the minutes as the one big value, "min · Bike" under it and the intensity at the bottom.
+    // The START arc only when START records it.
     function cardio(f as InstrumentFace, stop as HomeStop) as Void {
-        f.top = [today(Rez.Strings.CardCardio)] as Array<String>;
-        f.startMark = false;
+        f.top = [stop.head] as Array<String>;
+        f.startMark = stop.goal != null;
         f.hero = (stop.minutes as Number).toString();
         f.sub = HomeScreen.text(Rez.Strings.CardMinutes) + " · " + (stop.name as String);
         if (!stop.detail.equals("")) {

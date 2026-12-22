@@ -685,7 +685,12 @@ describe("cardio from the watch (0.4.0)", () => {
 
   it("ticks off the planned session, once, with a recording for the heart rate", async () => {
     const { a, send } = await withCardio();
-    const body = cardio({ plan_version_id: a.plan, order: 12, mod: "rowing" });
+    const body = cardio({
+      plan_version_id: a.plan,
+      order: 12,
+      mod: "rowing",
+      srpe: 0,
+    });
     const first = await send(body);
     expect(first.status, JSON.stringify(await first.clone().json())).toBe(201);
     const saved = WatchWorkoutResponseSchema.parse(await first.json());
@@ -715,7 +720,7 @@ describe("cardio from the watch (0.4.0)", () => {
     });
     // How hard it was is unknown, not what the plan wanted.
     expect(data.cardioResults![0]!.intensity).toBeUndefined();
-    expect(data.workouts[0]!.session_rpe ?? null).toBeNull();
+    expect(data.workouts[0]!.session_rpe).toBe(0);
     const rows = await asOwner((c) =>
       c.query(
         "select set_timings from arnold.workout_recordings where user_id = $1 and client_session_id = $2",
@@ -735,6 +740,9 @@ describe("cardio from the watch (0.4.0)", () => {
     ).toBe(201);
     const data = await a.store.read();
     expect(data.workouts.map((w) => w.session_id)).toEqual([null, null, null]);
+    expect(data.workouts.every((w) => (w.session_rpe ?? null) === null)).toBe(
+      true,
+    );
     expect(data.workouts.map((w) => w.session_name_snapshot).sort()).toEqual([
       "Cardio",
       "Cardio",

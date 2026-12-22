@@ -33,6 +33,10 @@ class OwnedOutbox {
         return false;
     }
 
+    function store() as KeyValueStore {
+        return _store;
+    }
+
     function owners() as Owners {
         return _owners;
     }

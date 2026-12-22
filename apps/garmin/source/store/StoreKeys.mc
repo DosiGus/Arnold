@@ -38,6 +38,14 @@ module StoreKeys {
         return "mob:done:" + date;
     }
 
+    const CARDIO_ACTIVE as String = "cardio:active";   // uuid of the cardio session in progress
+    const CARDIO_NOTES as String = "cardio:notes";     // what was done on this watch (CardioNotes)
+
+    // Head of the cardio session in progress.
+    function cardioHead(uuid as String) as String {
+        return "cardio:" + uuid + ":h";
+    }
+
     const RUN_ACTIVE as String = "run:active";   // uuid of the run in progress (or finished, not yet sent), RUN-015
 
     // State of a run being recorded (RUN-015): small head entry, the prescription it runs on (a copy), and the

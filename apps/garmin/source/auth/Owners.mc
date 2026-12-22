@@ -122,7 +122,7 @@ class Owners {
 
     hidden function hasJournal(uuid as String) as Boolean {
         return _store.getValue(StoreKeys.sessionHead(uuid)) != null || _store.getValue(StoreKeys.runHead(uuid)) != null
-            || _store.getValue(StoreKeys.mobHead(uuid)) != null;
+            || _store.getValue(StoreKeys.mobHead(uuid)) != null || _store.getValue(StoreKeys.cardioHead(uuid)) != null;
     }
 
     hidden function authEntry() as Dictionary or Null {

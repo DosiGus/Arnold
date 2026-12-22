@@ -26,6 +26,10 @@ class PlanCache {
         _store = store;
     }
 
+    function store() as KeyValueStore {
+        return _store;
+    }
+
     // The stored directory, or null when there is none (or it is unreadable).
     function directory() as Dictionary or Null {
         var entry = _store.getValue(StoreKeys.PLAN);
@@ -61,7 +65,10 @@ class PlanCache {
         if (body["v"] instanceof String) {
             kept["v"] = body["v"];
         }
-        // ARN-WP W5-07: the own cardio sessions (optional, display only). A broken field never spoils the directory.
+        if (body["cr"] instanceof Number) {
+            kept["cr"] = body["cr"];   // the server takes cardio sessions from the watch (POST /cardio)
+        }
+        // ARN-WP W5-07: the own cardio sessions (optional). A broken field never spoils the directory.
         var cardio = PlanCache.cleanCardio(body["cardio"] as Object or Null);
         if (cardio.size() > 0) {
             kept["cardio"] = cardio;
@@ -91,7 +98,35 @@ class PlanCache {
         return v instanceof String ? v as String : null;
     }
 
-    // The own cardio sessions of the stored directory: wd (ISO weekday, may be absent), m, int, mod.
+    // Whether the server takes cardio sessions recorded on the watch. Without it (older server) they stay notes.
+    function takesCardio() as Boolean {
+        var dir = directory();
+        if (dir == null) {
+            return false;
+        }
+        var flag = (dir as Dictionary)["cr"] as Object or Null;
+        return flag != null;
+    }
+
+    // Minutes of easy cardio after a strength day, or null.
+    function cardioAfter(dayId as String) as Number or Null {
+        var dir = directory();
+        if (dir == null) {
+            return null;
+        }
+        var days = (dir as Dictionary)["days"] as Array;
+        for (var i = 0; i < days.size(); i++) {
+            var day = days[i] as Dictionary;
+            if ((day["id"] as String).equals(dayId)) {
+                var minutes = day["cf"];
+                return minutes instanceof Number && (minutes as Number) > 0 ? minutes as Number : null;
+            }
+        }
+        return null;
+    }
+
+    // The own cardio sessions of the stored directory: wd (ISO weekday, may be absent), m, int, mod, and from newer
+    // servers o (position in the plan) and ld (local date it was last done).
     // Empty without the field (older plan, older server).
     function cardio() as Array<Dictionary> {
         var dir = directory();
@@ -119,6 +154,12 @@ class PlanCache {
             var kept = { "m" => minutes, "int" => entry["int"], "mod" => entry["mod"] };
             if (wd != null) {
                 kept["wd"] = wd;
+            }
+            if (entry["o"] instanceof Number) {
+                kept["o"] = entry["o"];
+            }
+            if (entry["ld"] instanceof String) {
+                kept["ld"] = entry["ld"];
             }
             out.add(kept);
         }
@@ -204,6 +245,7 @@ class PlanCache {
         }
         _store.deleteValue(StoreKeys.PLAN);
         _store.deleteValue(StoreKeys.PLAN_RECENT);
+        _store.deleteValue(StoreKeys.CARDIO_NOTES);
     }
 
     hidden function readDay(id as String) as Dictionary or Null {

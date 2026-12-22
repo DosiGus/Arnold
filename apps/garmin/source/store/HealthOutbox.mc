@@ -22,10 +22,6 @@ class HealthOutbox extends OwnedOutbox {
         return StoreKeys.healthOutbox(id);
     }
 
-    function store() as KeyValueStore {
-        return _store;
-    }
-
     // Saving twice never builds a second entry (a workout saved again from the summary).
     function add(id as String, request as Dictionary, now as Number) as Boolean {
         if (contains(id)) {

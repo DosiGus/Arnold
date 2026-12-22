@@ -11,13 +11,16 @@ module DesignFaces {
     const OK as Number = 0x55FF55;
     const WARN as Number = 0xFFAA00;
 
-    const FACES as Number = 26;   // 0..7 made up, 8..12 real set and rest faces, 13..16 real run page 1, 17..24 start and end cards, 25 a step of the ramp; then the line screens (UHR-05)
+    const FACES as Number = 29;   // 0..7 made up, 8..12 real set and rest faces, 13..16 real run page 1, 17..24 start and end cards, 25 a step of the ramp, 26..28 cardio (after strength, running, target reached); then the line screens (UHR-05)
 
     function count() as Number {
         return FACES + DesignLines.count();
     }
 
     function at(index as Number) as InstrumentFace {
+        if (index >= 26) {
+            return GalleryRig.cardio(index - 26);
+        }
         if (index == 25) {
             return GalleryRig.ramp();
         }
@@ -280,6 +283,31 @@ module GalleryRig {
         session.confirmPreview();
         session.nextWarmup();
         return WarmupScreen.face(session);
+    }
+
+    function cardio(index as Number) as InstrumentFace {
+        var store = new GalleryStore();
+        if (index == 0) {
+            var row = new HomeStop(HomeStop.STOP_CARDIO, "after", "").with(HomeScreen.text(Rez.Strings.CardCardio), 15);
+            row.head = HomeScreen.text(Rez.Strings.CardioAfter);
+            row.detail = HomeScreen.text(Rez.Strings.CardioEasy);
+            row.goal = CardioGoal.finisher(15);
+            var card = new InstrumentFace();
+            card.startMark = true;
+            HomeCards.cardio(card, row);
+            return card;
+        }
+        var clock = new GalleryClock();
+        var goal = CardioGoal.free("cross_trainer");
+        goal.minutes = 30;
+        var signals = new MobilitySignals(new GallerySignals(), new Settings(store));
+        var session = new CardioSession(goal, clock, signals, new Recorder(Uuid.v4(), new RecorderBackend()), new CardioJournal(store), new Outbox(store), null);
+        session.begin();
+        for (var i = 0; i < (index == 1 ? 4 : 7); i++) {
+            clock.now += 272;
+            session.tick();
+        }
+        return CardioScreen.face(session, 132);
     }
 
     function face(index as Number) as InstrumentFace {

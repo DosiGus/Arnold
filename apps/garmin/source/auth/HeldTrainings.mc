@@ -70,7 +70,7 @@ module HeldTrainings {
                 }
             }
         }
-        var active = [StoreKeys.ACTIVE_SESSION, StoreKeys.RUN_ACTIVE, StoreKeys.MOB_ACTIVE];
+        var active = [StoreKeys.ACTIVE_SESSION, StoreKeys.RUN_ACTIVE, StoreKeys.MOB_ACTIVE, StoreKeys.CARDIO_ACTIVE];
         for (var a = 0; a < active.size(); a++) {
             var id = store.getValue(active[a]);
             if (id instanceof String && from.equals(store.getValue(StoreKeys.owner(id as String)) as Object or Null)) {

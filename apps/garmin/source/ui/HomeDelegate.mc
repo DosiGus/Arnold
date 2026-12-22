@@ -39,6 +39,7 @@ class HomeDelegate extends PairingDelegate {
         var body = day == null ? null : _sync.cache.day((day as Dictionary)["id"] as String);
         // A workout in progress is continued; otherwise the selected day starts, from the stored copy.
         if (_launcher.begin(body)) {
+            _run.forgetSelection();
             return true;
         }
         if (_sync.state == PlanSync.SYNC_FAILED || dir == null || body == null) {
@@ -51,7 +52,13 @@ class HomeDelegate extends PairingDelegate {
     // prescription (without it the runs are loaded again).
     hidden function startRun(stop as HomeStop) as Void {
         if (stop.kind == HomeStop.STOP_CARDIO) {
-            return;   // W5-07: a note card; nothing is recorded here (Garmin activity or the phone log)
+            // Without a goal a note card (W5-07): the server does not take a recording, so none is made.
+            if (stop.goal != null) {
+                _run.forgetSelection();
+                _run.cardioOpener.start(stop.goal as CardioGoal);
+            }
+        } else if (stop.kind == HomeStop.STOP_CARDIO_PICK) {
+            _run.cardioOpener.pick(_run.openCardio(_sync));
         } else if (stop.kind == HomeStop.STOP_MOBILITY || stop.kind == HomeStop.STOP_MOBILITY_PICK) {
             startMobility(stop);
         } else if (stop.kind == HomeStop.STOP_RUN_RESUME) {

@@ -12,7 +12,8 @@ class HomeStop {
         STOP_ZONE2,
         STOP_MOBILITY,       // a mobility routine of today (id = session id); the open morning routine comes first
         STOP_MOBILITY_PICK,  // the row "Mobility": a short choice of all entries of the plan
-        STOP_CARDIO          // W5-07: an own cardio session of today, a note card only (START records nothing)
+        STOP_CARDIO,         // W5-07: a cardio session of the plan; START records it (`goal`), without `goal` it is a note
+        STOP_CARDIO_PICK     // free cardio: the open sessions of the week and the devices
     }
 
     var kind as Number;
@@ -23,6 +24,8 @@ class HomeStop {
     var name as String or Null;      // for the card: the name alone ("Zone 2"), without the minutes
     var minutes as Number or Null;   // planned minutes, null when unknown (never 0)
     var detail as String = "";       // W5-07: the intensity word of a cardio card
+    var head as String = "";         // the grey line of a cardio card: "Today · Cardio", "This week", "After training"
+    var goal as CardioGoal or Null = null;   // what START records; null: nothing (a server that does not take it)
 
     function initialize(stopKind as Number, runId as String, rowText as String) {
         kind = stopKind;
@@ -56,6 +59,7 @@ class RunHome {
     var journal as RunJournal or Null;   // set when the app opens; without it no interrupted run is offered
     var mobility as MobilitySync or Null;   // MOB-008: set when the app opens; without it the screen is as it was before mobility
     var mobilityOpener as MobilityOpener;
+    var cardioOpener as CardioOpener;
     private var _clock as PairingClock;
     private var _opener as PreStartLauncher;
     private var _selected as String or Null;
@@ -65,6 +69,7 @@ class RunHome {
         journal = null;
         mobility = null;
         mobilityOpener = new MobilityOpener();
+        cardioOpener = new CardioOpener();
         _clock = clock;
         _opener = opener;
         _selected = null;
@@ -97,6 +102,10 @@ class RunHome {
             out.add(morningRow as HomeStop);
             mobilityRows.remove(morningRow as HomeStop);
         }
+        var finisher = finisherStop(plan);
+        if (finisher != null) {
+            out.add(finisher as HomeStop);
+        }
         out.add(new HomeStop(HomeStop.STOP_STRENGTH, "", strengthText(plan, picker)).with(strengthName(plan, picker), strengthMinutes(plan, picker)));
         var cardioRows = cardioStops(plan);
         for (var c = 0; c < cardioRows.size(); c++) {
@@ -124,23 +133,70 @@ class RunHome {
             out.add(free);
         }
         out.add(zone2);
+        if (plan.cache.takesCardio()) {
+            out.add(new HomeStop(HomeStop.STOP_CARDIO_PICK, "", HomeScreen.text(Rez.Strings.CardioFree)));
+        }
         return out;
     }
 
-    // W5-07: the own cardio sessions of today (the plan's `cardio`; wd = ISO weekday of the local date), each a
-    // note card "30 min Bike easy". Entries without a weekday belong to no fixed day and are not shown.
-    // The watch records nothing for them: that stays with Garmin activities or the phone log.
+    // What the user chose before no longer counts: a training was started, afterwards the next thing comes first.
+    function forgetSelection() as Void {
+        _selected = null;
+    }
+
+    hidden function localDay() as Number {
+        return RunDate.localDay(_clock.nowSeconds(), _clock.utcOffsetMinutes());
+    }
+
+    // The easy cardio after the strength training that was saved on this watch today, until it is done; else null.
+    function finisherStop(plan as PlanSync) as HomeStop or Null {
+        if (!plan.cache.takesCardio()) {
+            return null;
+        }
+        var dayId = new CardioNotes(plan.cache.store()).openAfter(localDay());
+        var minutes = dayId == null ? null : plan.cache.cardioAfter(dayId as String);
+        if (minutes == null) {
+            return null;
+        }
+        var label = HomeScreen.text(Rez.Strings.CardCardio);
+        var row = new HomeStop(HomeStop.STOP_CARDIO, "after", withMinutes(label, minutes)).with(label, minutes);
+        row.detail = HomeScreen.text(Rez.Strings.CardioEasy);
+        row.head = HomeScreen.text(Rez.Strings.CardioAfter);
+        row.goal = CardioGoal.finisher(minutes as Number);
+        return row;
+    }
+
+    // The sessions of the plan that are still open this week, whatever their day (the choice behind free cardio).
+    function openCardio(plan as PlanSync) as Array<CardioGoal> {
+        var out = [] as Array<CardioGoal>;
+        var dir = plan.cache.directory();
+        var all = plan.cache.cardio();
+        var notes = new CardioNotes(plan.cache.store());
+        for (var i = 0; i < all.size(); i++) {
+            var version = (dir as Dictionary)["p"] as String;
+            if (all[i]["o"] instanceof Number && !notes.doneThisWeek(all[i], version, localDay())) {
+                out.add(CardioGoal.planned(all[i], version));
+            }
+        }
+        return out;
+    }
+
+    // W5-07: the own cardio sessions of the plan: those of today (wd = ISO weekday of the local date) and those without
+    // a fixed day ("This week"), until they are done this week. START records one; with a server that does not take
+    // it (no `cr`) the card stays the note it was.
     function cardioStops(plan as PlanSync) as Array<HomeStop> {
         var out = [] as Array<HomeStop>;
         var all = plan.cache.cardio();
         if (all.size() == 0) {
             return out;
         }
-        var weekday = ((RunDate.localDay(_clock.nowSeconds(), _clock.utcOffsetMinutes()) + 3) % 7 + 7) % 7 + 1;   // day 0 = Thursday
+        var today = localDay();
+        var version = (plan.cache.directory() as Dictionary)["p"] as String;
+        var notes = new CardioNotes(plan.cache.store());
         for (var i = 0; i < all.size(); i++) {
             var entry = all[i];
             var wd = entry["wd"];
-            if (wd == null || (wd as Number) != weekday) {
+            if ((wd != null && (wd as Number) != CardioWeek.weekday(today)) || notes.doneThisWeek(entry, version, today)) {
                 continue;
             }
             var minutes = entry["m"] as Number;
@@ -150,6 +206,10 @@ class RunHome {
             var row = new HomeStop(HomeStop.STOP_CARDIO, i.toString(), Lang.format(HomeScreen.text(Rez.Strings.HomeCardioRow), [withMinutes(words, minutes)]));
             row.with(label, minutes);
             row.detail = intensity;
+            row.head = wd == null ? HomeScreen.text(Rez.Strings.CardioWeekHead) : HomeCards.today(Rez.Strings.CardCardio);
+            if (plan.cache.takesCardio() && entry["o"] instanceof Number) {
+                row.goal = CardioGoal.planned(entry, version);
+            }
             out.add(row);
         }
         return out;
@@ -215,6 +275,11 @@ class RunHome {
         }
         if (rows[0].kind == HomeStop.STOP_RUN_RESUME) {
             return 0;    // a run that was cut off comes first: it is the one thing that must not be lost
+        }
+        for (var f = 0; f < rows.size(); f++) {
+            if (rows[f].goal != null && (rows[f].goal as CardioGoal).afterStrength) {
+                return f;    // the strength training is just over: its cardio is what comes now
+            }
         }
         for (var q = 0; q < rows.size(); q++) {
             if (rows[q].morning) {

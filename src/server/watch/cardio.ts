@@ -60,6 +60,7 @@ export function mapCardio(
     ...(request.mod && !request.after_strength
       ? { modality: request.mod }
       : {}),
+    ...(request.srpe !== undefined ? { session_rpe: request.srpe } : {}),
     ...(request.confirm_duplicate ? { confirm_duplicate: true } : {}),
   };
 }

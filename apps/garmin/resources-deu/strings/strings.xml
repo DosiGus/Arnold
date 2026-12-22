@@ -338,4 +338,12 @@
     <string id="CardioEasy">locker</string>
     <string id="CardioModerate">mittel</string>
     <string id="CardioHard">hart</string>
+    <string id="CardioOf">von $1$ Min.</string>
+    <string id="CardioPromptEnd">Cardio beenden?</string>
+    <string id="CardioPromptDiscard">Cardio verwerfen?</string>
+    <string id="CardioFree">Freies Cardio</string>
+    <string id="CardioAfter">Nach dem Training</string>
+    <string id="CardioWeekHead">Diese Woche</string>
+    <string id="CardioPlan">Plan</string>
+    <string id="CardioOther">Anderes</string>
 </strings>

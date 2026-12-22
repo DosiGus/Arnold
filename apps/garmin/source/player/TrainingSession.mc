@@ -213,7 +213,9 @@ class TrainingSession {
             return false;
         }
         if (!outbox.contains(uuid)) {
-            outbox.add(uuid, WorkoutUpload.build(self, _clock.nowSeconds()), _clock.nowSeconds());
+            var now = _clock.nowSeconds();
+            outbox.add(uuid, WorkoutUpload.build(self, now), now);
+            new CardioNotes(outbox.store()).strengthSaved(plan.dayId, RunDate.localDay(now, _clock.utcOffsetMinutes()));
         }
         _journal.forgetActive();
         if (_recorder != null) {
