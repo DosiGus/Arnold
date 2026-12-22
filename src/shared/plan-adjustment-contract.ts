@@ -82,7 +82,7 @@ export const PlanAdjustmentInputs = {
         .max(20)
         .optional()
         .describe(
-          "Übungen für die Geräte vor Ort tauschen (IDs aus get_arnold_dashboard.exercises). Das geplante Gewicht entfällt dann.",
+          "Übungen für die Geräte vor Ort tauschen (IDs aus find_exercises). Das geplante Gewicht entfällt dann.",
         ),
       remove_exercise_ids: z
         .array(id)
@@ -105,7 +105,7 @@ export const PlanAdjustmentInputs = {
       session_id: id
         .optional()
         .describe(
-          "Nur bei kind today: diese Einheit statt der fälligen kürzen (Planer v2).",
+          "Nur bei kind today: diese Einheit statt der fälligen kürzen.",
         ),
     })
     .superRefine((input, ctx) => {

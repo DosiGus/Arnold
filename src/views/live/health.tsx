@@ -11,6 +11,7 @@ import {
   healthDayLabel,
   healthEmptyText,
   healthModel,
+  healthNotices,
 } from "../model/health.js";
 import { HealthScreen, ScreenHeader } from "../onboarding/screens.js";
 
@@ -55,6 +56,7 @@ export function LiveHealthScreen({
       <DataLLM content="Health-Data-Karte: keine Gesundheitswerte vorhanden.">
         <HealthEmpty
           status={data.status}
+          freshness={data.freshness}
           onBack={onBack}
           onConsent={onConsent}
         />
@@ -66,19 +68,39 @@ export function LiveHealthScreen({
         onBack={onBack}
         data={healthModel(s)}
         dayLabel={healthDayLabel(s)}
+        notice={<HealthNotices freshness={data.freshness} />}
         onConsent={onConsent}
       />
     </DataLLM>
   );
 }
 
+/** Warnings as alerts, everything else as one quiet line. */
+export function HealthNotices({
+  freshness,
+}: {
+  freshness: HealthData["freshness"];
+}) {
+  return healthNotices(freshness).map((n) =>
+    n.warning ? (
+      <Alert key={n.text} color="warning" variant="soft" title={n.text} />
+    ) : (
+      <p key={n.text} className="m-0 text-sm text-secondary">
+        {n.text}
+      </p>
+    ),
+  );
+}
+
 /** Why there is nothing to show, and the one thing the user can do. */
 export function HealthEmpty({
   status,
+  freshness,
   onBack,
   onConsent,
 }: {
   status: HealthData["status"];
+  freshness?: HealthData["freshness"];
   onBack: () => void;
   onConsent: () => void;
 }) {
@@ -86,6 +108,7 @@ export function HealthEmpty({
     <div className="flex flex-col gap-5">
       <ScreenHeader title="Health Data" onBack={onBack} />
       <Alert color="info" variant="soft" title={healthEmptyText(status)} />
+      <HealthNotices freshness={freshness} />
       {status !== "not_connected" && (
         <Button
           color="secondary"

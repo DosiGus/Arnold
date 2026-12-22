@@ -23,17 +23,10 @@ export function registerRunCardTool(
     server,
     "show_arnold_run",
     {
-      title: "Laufkarte zeigen",
       description:
         "Zeigt eine Laufkarte im Chat. card: run_today (heutiger Lauf, mit Verschieben und Kürzer), run_result (Ergebnis eines Laufs; workout_id oder der letzte Lauf), run_week (Trainingswoche mit Läufen, Vorschau der Woche zum Bestätigen), run_stats (Verlauf und Kennzahlen), run_setup (Laufprofil einrichten). Die Karte lädt ihre Zahlen selbst von Arnold; im Chat danach nur kurz einordnen und nichts wiederholen oder nachrechnen.",
       inputSchema: ShowRunCardInputSchema,
       outputSchema: RunCardViewSchema,
-      annotations: {
-        readOnlyHint: true,
-        destructiveHint: false,
-        idempotentHint: true,
-        openWorldHint: false,
-      },
       _meta: { ui: { resourceUri } },
     },
     async (input) => {

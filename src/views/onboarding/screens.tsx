@@ -1409,9 +1409,12 @@ export function HealthScreen({
   onBack,
   data: h,
   dayLabel = "heute",
+  notice,
   onConsent,
 }: {
   onBack: () => void;
+  /** Whether the values are current, and how long the Garmin key lasts. */
+  notice?: React.ReactNode;
   /** Arnold's values. */
   data: HealthData;
   /** Which day "today" is: "heute" or "Stand 25. Nov.". */
@@ -1433,6 +1436,7 @@ export function HealthScreen({
         Das sammelt deine Garmin-Uhr. Arnold liest diese Werte nur mit deiner
         Einwilligung und nutzt sie für die Erholung.
       </p>
+      {notice}
 
       <Box>
         <h3 className="heading-xs m-0">

@@ -81,7 +81,7 @@ describe("rate_workout", () => {
     const tool = tools.find((t) => t.name === "rate_workout")!;
     expect(tool.annotations).toMatchObject({
       readOnlyHint: false,
-      destructiveHint: false,
+      destructiveHint: true,
       idempotentHint: true,
     });
     expect(TOOL_ACCESS.rate_workout).toBe("AUTHENTICATED_WRITE");

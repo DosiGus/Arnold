@@ -159,7 +159,7 @@ describe("adjustment tools over MCP", () => {
 describe.each(PLANNER_MODES)(
   "create_plan_adjustment description, route %s (W6-02)",
   (planner) => {
-    it("names session_id, shortened and TOO_SHORT_FOR_STRENGTH only in v2; v1 text is unchanged", async () => {
+    it("names session_id, shortened and the 15 minute limit only in v2; v1 text is unchanged", async () => {
       await client.close();
       await new Promise<void>((resolve) => http.close(() => resolve()));
       let n = 0;
@@ -187,7 +187,7 @@ describe.each(PLANNER_MODES)(
       const text = tool.description ?? "";
       // The v1 text ends with its own closing sentence in both ways.
       expect(text).toContain("dann nichts anlegen.");
-      for (const word of ["shortened", "session_id", "TOO_SHORT_FOR_STRENGTH"])
+      for (const word of ["shortened", "session_id", "Unter 15 Minuten"])
         expect(text.includes(word)).toBe(planner === "v2");
     });
   },

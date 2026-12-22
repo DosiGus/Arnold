@@ -202,6 +202,7 @@ async function runTrackerScenario() {
     dash.exercises?.[0]?.exercise_id ??
     dash.plan?.sessions?.[0]?.exercises?.[0]?.exercise_id;
   await call("get_arnold_exercise_progress", { exercise_id: exerciseId });
+  await call("find_exercises", { query: "bank" });
   await call("get_health_data", { timezone: TZ });
 
   // plans
@@ -744,7 +745,14 @@ describe("advertised output schemas (D-20)", () => {
     registerWatchTools(server, runtime, "ui://arnold/test.html");
     const registered = (
       server as unknown as {
-        _registeredTools: Record<string, { outputSchema?: z.ZodType }>;
+        _registeredTools: Record<
+          string,
+          {
+            outputSchema?: {
+              "~standard": { jsonSchema: { output: () => unknown } };
+            };
+          }
+        >;
       }
     )._registeredTools;
     const names = Object.keys(registered);
@@ -759,7 +767,7 @@ describe("advertised output schemas (D-20)", () => {
     const leaks = names.flatMap((name) => {
       const schema = registered[name].outputSchema;
       return schema
-        ? hiddenSchemaKeys(z.toJSONSchema(schema, { io: "output" })).map(
+        ? hiddenSchemaKeys(schema["~standard"].jsonSchema.output()).map(
             (path) => `${name} ${path}`,
           )
         : [];

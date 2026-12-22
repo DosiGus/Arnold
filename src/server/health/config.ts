@@ -6,11 +6,16 @@
  *                              from the runtime (Secret Manager)
  *   GARMIN_DAILY_USER_ID       the Arnold user (usr_…) the key belongs to
  *   GARMIN_DAILY_REFRESH_HOURS hours between fetches, 1–24, default 6
+ *   GARMIN_PERSONAL_KEY_EXPIRES optional, YYYY-MM-DD: the expiry chosen when
+ *                              the key was made. Garmin documents no way to
+ *                              read it. No secret; without it nothing is said.
  *
  * Fails closed: anything missing or malformed switches the feature off with
  * a named reason. There is no fallback. The key never appears in a reason,
  * a log line or the status.
  */
+
+import { isCalendarDate } from "../../analytics/period.js";
 
 export type DailyHealthConfig =
   | { state: "off" }
@@ -21,7 +26,8 @@ export type DailyHealthConfig =
         | "missing_key"
         | "missing_user"
         | "invalid_user"
-        | "invalid_refresh_hours";
+        | "invalid_refresh_hours"
+        | "invalid_key_expiry";
     }
   | {
       state: "active";
@@ -29,6 +35,8 @@ export type DailyHealthConfig =
       apiKey: string;
       userId: string;
       refreshHours: number;
+      /** YYYY-MM-DD; absent when nobody named it. */
+      keyExpiresOn?: string;
     };
 
 const USER_ID =
@@ -52,12 +60,16 @@ export function loadDailyHealthConfig(
   const refreshHours = rawHours === "" ? 6 : Number(rawHours);
   if (!Number.isInteger(refreshHours) || refreshHours < 1 || refreshHours > 24)
     return { state: "unavailable", reason: "invalid_refresh_hours" };
+  const expires = (env.GARMIN_PERSONAL_KEY_EXPIRES ?? "").trim();
+  if (expires !== "" && !isCalendarDate(expires))
+    return { state: "unavailable", reason: "invalid_key_expiry" };
   return {
     state: "active",
     source: "garmin_personal",
     apiKey,
     userId,
     refreshHours,
+    ...(expires === "" ? {} : { keyExpiresOn: expires }),
   };
 }
 
@@ -81,6 +93,8 @@ export function dailyHealthStartMessage(config: DailyHealthConfig): string {
     invalid_user: "GARMIN_DAILY_USER_ID ist keine Arnold-Nutzer-ID (usr_…)",
     invalid_refresh_hours:
       "GARMIN_DAILY_REFRESH_HOURS muss eine ganze Zahl von 1 bis 24 sein",
+    invalid_key_expiry:
+      "GARMIN_PERSONAL_KEY_EXPIRES muss ein Datum JJJJ-MM-TT sein",
   }[config.reason];
   return `Garmin-Tageswerte: AUS, Konfiguration unvollständig (${why}).`;
 }

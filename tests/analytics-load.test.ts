@@ -134,6 +134,26 @@ describe("load and repetition conventions", () => {
     expect(result.volume_status).toBe("not_available");
   });
 
+  // The stored schema refuses such a row, so nothing else would notice if the
+  // engine read a missing weight as 0.
+  test.each(["total", "per_implement", "machine_display", "added"] as const)(
+    "an unknown %s load is unknown, never 0",
+    (load_basis) => {
+      const row = {
+        ...ArnoldSetSchema.parse(set({ load_kg: 40, load_basis, reps: 8 })),
+        load_kg: null,
+      };
+      const result = analyzeSetLoad(row, "2026-01-05");
+      expect(result.load_per_rep_kg).toBeNull();
+      expect(result.nominal_volume_kg).toBeNull();
+      expect(result.comparable_load_kg).toBeNull();
+      expect(result.one_rm_kg).toBeNull();
+      expect(result.channel).toBeNull();
+      expect(result.volume_status).toBe("not_available");
+      expect(result.volume_reasons).toEqual(["load_missing"]);
+    },
+  );
+
   test("assistance load is not a volume contribution", () => {
     const result = analyse({ load_kg: 25, load_basis: "assistance", reps: 8 });
     expect(result.nominal_volume_kg).toBeNull();

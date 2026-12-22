@@ -16,6 +16,7 @@ const EXISTING_FILES = [
   "goal-suggestions.ts",
   "goals.ts",
   "health-daily.ts",
+  "health-freshness.ts",
   "health-summary.ts",
   "home.ts",
   "index.ts",

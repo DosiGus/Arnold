@@ -29,12 +29,12 @@ const NEVER =
 
 const descriptions: Record<RunWriteOperation, string> = {
   update_run_profile: `Legt das Laufprofil an oder ändert es (Ziel, Wettkampfdatum, Referenzleistung, Erfahrung, Läufe pro Woche, Umgebung, Alarme). Nur Angaben des Nutzers, nie schätzen. Beim Ändern expected_row_revision aus get_run_profile. ${NEVER}`,
-  plan_run: `Plant einen Lauf, z. B. „heute 45 Minuten Zone 2“ (run_type base, minutes 45). Standardtag ist heute in der Zeitzone des Nutzers (timezone angeben). Arnold berechnet die Vorgabe (Abschnitte, Tempi, Pulsbereiche, Alarme) aus dem Laufprofil; die Uhr-App lädt sie. Nur run_type, environment und Dauer (minutes) oder Distanz (meters) übergeben. Gibt es am Tag schon einen geplanten Lauf dieser Art (DUPLICATE_WORKOUT), den Nutzer fragen. ${NEVER}`,
+  plan_run: `Plant einen Lauf, z. B. „heute 45 Minuten Zone 2“ (run_type base, minutes 45). Standardtag ist heute in der Zeitzone des Nutzers (timezone angeben). Arnold berechnet die Vorgabe (Abschnitte, Tempi, Pulsbereiche, Alarme) aus dem Laufprofil; die Uhr-App lädt sie. Nur run_type, environment und Dauer (minutes) oder Distanz (meters) übergeben. Gibt es am Tag schon einen geplanten Lauf dieser Art, den Nutzer fragen. ${NEVER}`,
   update_planned_run: `Ändert einen geplanten, noch nicht gelaufenen Lauf (Tag, Art, Umgebung, Dauer oder Distanz); Arnold berechnet die Vorgabe neu. Anhand workout_id und expected_row_revision aus get_run_analysis oder plan_run. ${NEVER}`,
   cancel_planned_run:
     "Sagt einen geplanten Lauf ab (Status abgesagt, nichts wird gelöscht). Vorher beim Nutzer nachfragen. workout_id und expected_row_revision erforderlich.",
   log_run:
-    "Trägt einen gelaufenen Lauf nach, den der Nutzer in Text oder per Screenshot nennt: Datum (lokales Kalenderdatum, „gestern“ ist der gestrige Tag, in der Zukunft = DATE_IN_FUTURE), Zeit (timer_s) und Distanz (distance_m) sind Pflicht, environment nur wenn kein geplanter Lauf gemeint ist. Optional Runden, Anstrengung (rpe 1–10), Puls. Puls wird nur mit Einwilligung für Gesundheitsdaten gespeichert, sonst verworfen und gemeldet (hr_discarded). Mit planned_workout_id wird ein geplanter Lauf abgeschlossen; replaces_workout_id (mit expected_row_revision) ersetzt einen gespeicherten. Werte aus dem Screenshot nur übernehmen, die klar lesbar sind; nie ergänzen oder schätzen. Gleicher Lauf schon gespeichert (DUPLICATE_WORKOUT): den Nutzer fragen.",
+    "Trägt einen gelaufenen Lauf nach, den der Nutzer in Text oder per Screenshot nennt: Datum (lokales Kalenderdatum, „gestern“ ist der gestrige Tag, ein Datum in der Zukunft wird abgelehnt), Zeit (timer_s) und Distanz (distance_m) sind Pflicht, environment nur wenn kein geplanter Lauf gemeint ist. Optional Runden, Anstrengung (rpe 1–10), Puls. Puls wird nur mit Einwilligung für Gesundheitsdaten gespeichert, sonst verworfen und gemeldet (hr_discarded). Mit planned_workout_id wird ein geplanter Lauf abgeschlossen; replaces_workout_id (mit expected_row_revision) ersetzt einen gespeicherten. Werte aus dem Screenshot nur übernehmen, die klar lesbar sind; nie ergänzen oder schätzen. Gleicher Lauf schon gespeichert: den Nutzer fragen.",
   rate_run:
     "Speichert die Anstrengung (rpe 1–10, 10 = maximal) eines gelaufenen Laufs, z. B. wenn der Nutzer sie nachreicht. Nur den Wert des Nutzers übernehmen.",
 };
@@ -69,12 +69,6 @@ export function registerRunTools(
         "Lädt das Laufprofil mit Revision und das, was Arnold daraus ableitet (Erfahrung, Referenzleistung gültig?, VDOT, Tempozonen) sowie was noch fehlt. Nichts davon selbst berechnen oder ändern.",
       inputSchema: RunReadInputs.get_run_profile,
       outputSchema: RunProfileResponseSchema,
-      annotations: {
-        readOnlyHint: true,
-        destructiveHint: false,
-        idempotentHint: true,
-        openWorldHint: false,
-      },
     },
     async ({ timezone }) => {
       try {
@@ -113,12 +107,6 @@ export function registerRunTools(
         "Wertet Läufe aus: view run (ein Lauf, workout_id), week (Woche mit date, sonst heute) oder four_weeks (vier Wochen bis date). Alle Kennzahlen (Tempo, Kilometerzeiten, Bestzeiten, Zonen, Belastung, Wochenumfang, Erfüllung, Trend, 7:28-Verhältnis) kommen fertig von Arnold; Krafttraining steht daneben. Unbekannte Werte haben value null und einen Grund (reason), nie 0. Nichts selbst nachrechnen oder schätzen. timezone angeben.",
       inputSchema: RunReadInputs.get_run_analysis,
       outputSchema: RunAnalysisResponseSchema,
-      annotations: {
-        readOnlyHint: true,
-        destructiveHint: false,
-        idempotentHint: true,
-        openWorldHint: false,
-      },
     },
     async (input) => {
       try {
@@ -160,12 +148,6 @@ export function registerRunTools(
         "Zeigt die Trainingswoche (Montag bis Sonntag) mit Laufen und Kraft: geplant, erledigt, verpasst, dazu die Laufeinheiten des aktiven Plans mit aktueller Stufe und Arnolds nächste Vorschläge (nur Vorschau, nichts wird gespeichert). Alle Zahlen kommen fertig von Arnold; unbekannte Werte sind null, nie 0. timezone angeben. Nichts selbst nachrechnen oder planen.",
       inputSchema: GetRunWeekInputSchema,
       outputSchema: RunWeekResponseSchema,
-      annotations: {
-        readOnlyHint: true,
-        destructiveHint: false,
-        idempotentHint: true,
-        openWorldHint: false,
-      },
     },
     async (input) => {
       try {
@@ -194,15 +176,9 @@ export function registerRunTools(
   server.registerTool(
     "schedule_run_week",
     {
-      description: `Verteilt die Laufeinheiten des aktiven Plans auf die nächsten sieben Tage, in zwei Schritten. Schritt 1 (confirm weglassen): Vorschau mit Tagen, Dauer, Stufe, Begründungen und Hinweisen (z. B. harter Lauf am Beintag); es wird nichts gespeichert. Dem Nutzer die Vorschau zeigen und fragen. Schritt 2 erst nach seinem ausdrücklichen Ja: derselbe Aufruf mit confirm true, request_id und preview_hash aus der Vorschau; das speichert genau diese Woche einmal. Haben sich die Daten geändert (CONFIRMATION_REQUIRED), eine neue Vorschau zeigen. Steht in den Hinweisen die Rückfrage nach Schmerzen am Tag nach den Lauf-Geh-Einheiten, den Nutzer fragen und seine Antwort als pain_next_day (true/false) in beiden Schritten mitgeben; sie gilt nur für diesen Aufruf und wird nicht gespeichert. Ohne Antwort steigt die Stufe nicht. ${NEVER} Erfolg wird erst gemeldet, wenn Läufe, Protokoll und Quittung gemeinsam gespeichert sind; bei retry_same_request denselben Aufruf mit derselben request_id wiederholen.`,
+      description: `Verteilt die Laufeinheiten des aktiven Plans auf die nächsten sieben Tage, in zwei Schritten. Schritt 1 (confirm weglassen): Vorschau mit Tagen, Dauer, Stufe, Begründungen und Hinweisen (z. B. harter Lauf am Beintag); es wird nichts gespeichert. Dem Nutzer die Vorschau zeigen und fragen. Schritt 2 erst nach seinem ausdrücklichen Ja: derselbe Aufruf mit confirm true, request_id und preview_hash aus der Vorschau; das speichert genau diese Woche einmal. Haben sich die Daten geändert und der Server lehnt ab, eine neue Vorschau zeigen. Steht in den Hinweisen die Rückfrage nach Schmerzen am Tag nach den Lauf-Geh-Einheiten, den Nutzer fragen und seine Antwort als pain_next_day (true/false) in beiden Schritten mitgeben; sie gilt nur für diesen Aufruf und wird nicht gespeichert. Ohne Antwort steigt die Stufe nicht. ${NEVER} Erfolg wird erst gemeldet, wenn Läufe, Protokoll und Quittung gemeinsam gespeichert sind; bei retry_same_request denselben Aufruf mit derselben request_id wiederholen.`,
       inputSchema: ScheduleRunWeekInputSchema,
       outputSchema: ScheduleRunWeekResponseSchema,
-      annotations: {
-        readOnlyHint: false,
-        destructiveHint: false,
-        idempotentHint: true,
-        openWorldHint: false,
-      },
     },
     async (input: unknown) => {
       const payload = await week.schedule(input, actorContext);
@@ -240,12 +216,6 @@ export function registerRunTools(
         description: `${descriptions[operation]} Erfolg wird erst gemeldet, wenn Änderung, Protokoll und Quittung gemeinsam gespeichert sind. Bei einem Fehler mit retry_same_request denselben Aufruf mit derselben request_id wiederholen.`,
         inputSchema: RunWriteInputs[operation],
         outputSchema: RunWriteResponseSchema,
-        annotations: {
-          readOnlyHint: false,
-          destructiveHint: operation === "cancel_planned_run",
-          idempotentHint: true,
-          openWorldHint: false,
-        },
       },
       async (input: unknown) => {
         const payload = await runs.execute(operation, input, actorContext);

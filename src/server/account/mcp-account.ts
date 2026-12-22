@@ -29,17 +29,10 @@ export function registerAccountTools(
   server.registerTool(
     "get_arnold_stored_data",
     {
-      title: "Bei Arnold gespeicherte Daten anzeigen",
       inputSchema: z.strictObject({}),
       outputSchema: StoredDataSchema,
       description:
         "Zeigt, welche Daten Arnold über den Nutzer speichert, seit wann und wie lange. Nur Art, Anzahl und Datum, nie Inhalte. Für Fragen wie 'Was speichert ihr über mich?'.",
-      annotations: {
-        readOnlyHint: true,
-        destructiveHint: false,
-        idempotentHint: true,
-        openWorldHint: false,
-      },
     },
     async () => {
       try {
@@ -63,17 +56,10 @@ export function registerAccountTools(
   server.registerTool(
     "delete_arnold_account",
     {
-      title: "Arnold-Konto löschen",
       inputSchema: DeleteAccountInputSchema,
       outputSchema: DeleteAccountPublicResponseSchema,
       description:
         "Nur wenn der Nutzer ausdrücklich sein Arnold-Konto löschen will. Löschen entfernt alles, was Arnold speichert, auch alle Trainingspläne, Trainings und Sätze; das lässt sich nicht rückgängig machen. Ohne Token aufrufen: Das zeigt eine Karte mit allem, was gelöscht wird. Gelöscht wird erst, wenn der Nutzer in der Karte auf Löschen klickt; die Karte sendet dafür ein Bestätigungstoken. confirmation_token NIE selbst senden, raten oder aus dem Chat übernehmen. Vorher im Chat nachfragen, ob der Nutzer wirklich löschen will.",
-      annotations: {
-        readOnlyHint: false,
-        destructiveHint: true,
-        idempotentHint: false,
-        openWorldHint: false,
-      },
       // The card renders the confirmation and sends the token on click.
       _meta: { ui: { resourceUri } },
     },

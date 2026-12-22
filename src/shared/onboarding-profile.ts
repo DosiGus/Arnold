@@ -678,8 +678,7 @@ export function validateProfile(
       found.push(
         issue("recommendation", {
           code: "IMPLAUSIBLE_SESSION_MINUTES",
-          message:
-            "Bei 30 Minuten pro Einheit bleiben wenige Übungen pro Training. Der Plan wird entsprechend kompakt.",
+          message: `Bei ${training.session_minutes} Minuten pro Einheit bleiben wenige Übungen pro Training. Der Plan wird entsprechend kompakt.`,
           field: "training.session_minutes",
           step: "profile",
         }),

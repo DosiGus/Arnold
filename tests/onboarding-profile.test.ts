@@ -242,6 +242,18 @@ describe("the Training card", () => {
       ).toBe(true);
   });
 
+  it.each([20, 25, 30])(
+    "names the real time in the hint for %i minutes",
+    (m) => {
+      const hints = validateProfile(
+        complete({ session_minutes: m }),
+      ).recommendations.map((r) => r.message);
+      expect(hints).toContainEqual(
+        expect.stringContaining(`Bei ${m} Minuten pro Einheit`),
+      );
+    },
+  );
+
   it("refuses an exercise that is preferred and avoided at once", () => {
     expect(
       OnboardingProfilePatchSchema.safeParse({

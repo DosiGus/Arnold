@@ -62,6 +62,19 @@ export const HealthSummarySchema = z.object({
 });
 export type HealthSummaryView = z.infer<typeof HealthSummarySchema>;
 
+/** How current the values are; computed by `src/analytics/health-freshness.ts`. */
+export const HealthFreshnessSchema = z.object({
+  /** How the last fetch from Garmin ended; null when nothing is known. */
+  fetch: z.enum(["ok", "failing", "key_refused"]).nullable(),
+  last_value_date: isoDate.nullable(),
+  stale: z.boolean(),
+  /** Days until the personal Garmin key expires; null when not known. */
+  key_days_left: z.number().int().nullable(),
+  key_expires_on: isoDate.nullable(),
+  key_expiring: z.boolean(),
+});
+export type HealthFreshnessView = z.infer<typeof HealthFreshnessSchema>;
+
 export const HealthDataSchema = z.object({
   /**
    * consented: values (possibly none yet); no_consent: the user has not
@@ -69,5 +82,7 @@ export const HealthDataSchema = z.object({
    */
   status: z.enum(["consented", "no_consent", "not_connected"]),
   summary: HealthSummarySchema.nullable(),
+  /** Absent when the source knows nothing about its fetches. */
+  freshness: HealthFreshnessSchema.optional(),
 });
 export type HealthData = z.infer<typeof HealthDataSchema>;

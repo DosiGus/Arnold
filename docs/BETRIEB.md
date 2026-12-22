@@ -66,6 +66,12 @@ gcloud run services update arnold --region europe-west1 --update-env-vars ARNOLD
 
 Danach `/health` prüfen. Einschalten in Produktion nur nach Freigabe (Handbuch Teil 3.5).
 
+## Schnittstelle `/mcp`: Schalter und Grenzen
+
+- `ARNOLD_MCP_MODERN` (leer = an): beantwortet ChatGPT ohne Handshake, eine Anfrage je Aufruf statt vier. Macht ChatGPT damit Probleme, sofort zurück: `gcloud run services update arnold --region europe-west1 --update-env-vars ARNOLD_MCP_MODERN=off`; dauerhaft `ARNOLD_MCP_MODERN=off` vor den Deploy-Befehl setzen.
+- **Ratengrenze:** 600 Anfragen je Konto und Minute und Instanz (`MCP_LIMITS`), danach 429 mit `Retry-After`. Je Konto, nie je IP, weil viele ChatGPT-Nutzer dieselben IPs haben.
+- **Zeitgrenze:** nach 50 Sekunden 504 (`MCP_TIMEOUT_MS`, Logzeile `MCP_TIMEOUT`). Ein begonnener Schreibvorgang kann danach noch fertig werden; derselbe `request_id` liefert dann das gespeicherte Ergebnis.
+
 ## Garmin-Tageswerte (persönlicher Schlüssel)
 
 Arnold holt tägliche Gesundheitswerte (Ruhepuls, Stress, Body Battery, Schlaf, HRV) für **genau ein** Konto aus Garmin Connect, wenn dieser Nutzer die Übersicht öffnet (oder gerade eingewilligt hat) und der letzte Abruf mindestens 6 Stunden her ist. Gespeichert wird nur mit seiner Einwilligung (`set_garmin_health_consent`); ein Widerruf löscht die Tageswerte. Garmins Personal-Zugang ist nur für die eigenen Daten gedacht, nicht für alle Nutzer.
@@ -81,12 +87,13 @@ Seit Migration 008 (Schema 8) sammelt Arnold je Tag alles, was Garmin liefert, d
 
 Konfiguration (setzt das Deploy-Skript, nicht von Hand):
 
-| Name                         | Herkunft                                                           | Bedeutung                             |
-| ---------------------------- | ------------------------------------------------------------------ | ------------------------------------- |
-| `GARMIN_DAILY_SOURCE`        | Deploy-Skript: `personal`, wenn beide Secrets da sind, sonst `off` | an/aus                                |
-| `GARMIN_PERSONAL_API_KEY`    | Secret `arnold-garmin-personal-key`                                | der persönliche Schlüssel             |
-| `GARMIN_DAILY_USER_ID`       | Secret `arnold-garmin-daily-user`                                  | Arnold-Nutzer-ID (`usr_…`) des Kontos |
-| `GARMIN_DAILY_REFRESH_HOURS` | optional, Standard 6                                               | Stunden zwischen zwei Abrufen (1–24)  |
+| Name                          | Herkunft                                                           | Bedeutung                                               |
+| ----------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------- |
+| `GARMIN_DAILY_SOURCE`         | Deploy-Skript: `personal`, wenn beide Secrets da sind, sonst `off` | an/aus                                                  |
+| `GARMIN_PERSONAL_API_KEY`     | Secret `arnold-garmin-personal-key`                                | der persönliche Schlüssel                               |
+| `GARMIN_DAILY_USER_ID`        | Secret `arnold-garmin-daily-user`                                  | Arnold-Nutzer-ID (`usr_…`) des Kontos                   |
+| `GARMIN_DAILY_REFRESH_HOURS`  | optional, Standard 6                                               | Stunden zwischen zwei Abrufen (1–24)                    |
+| `GARMIN_PERSONAL_KEY_EXPIRES` | Label `expires` am Secret `arnold-garmin-personal-key`             | Ablaufdatum des Schlüssels (JJJJ-MM-TT, kein Geheimnis) |
 
 Einrichten (der Owner selbst, der Schlüssel kommt nie in Chat, Repo oder Sheet):
 
@@ -96,9 +103,10 @@ Einrichten (der Owner selbst, der Schlüssel kommt nie in Chat, Repo oder Sheet)
    gcloud secrets create arnold-garmin-personal-key --replication-policy=automatic --data-file=-
    ```
 3. Genauso die eigene Arnold-Nutzer-ID als `arnold-garmin-daily-user` hinterlegen.
-4. Nach Kevins Ja deployen (siehe Deploy). Das Skript gibt dem Dienstkonto Leserecht und meldet „Garmin-Tageswerte: an“.
+4. Ablaufdatum an den Schlüssel schreiben (Garmin nennt es über die Schnittstelle nicht): `gcloud secrets update arnold-garmin-personal-key --update-labels=expires=JJJJ-MM-TT`. Die Health-Data-Karte zeigt damit die verbleibenden Tage und warnt ab 14 Tagen. Ohne Datum sagt Arnold dazu nichts.
+5. Nach Kevins Ja deployen (siehe Deploy). Das Skript gibt dem Dienstkonto Leserecht und meldet „Garmin-Tageswerte: an“.
 
-Neuer Schlüssel nach Ablauf (Garmin mailt etwa eine Woche vorher): `gcloud secrets versions add arnold-garmin-personal-key --data-file=-`, danach neu deployen.
+Neuer Schlüssel nach Ablauf (Garmin mailt etwa eine Woche vorher): `gcloud secrets versions add arnold-garmin-personal-key --data-file=-`, das Label `expires` auf das neue Datum setzen, danach neu deployen. Scheitert der Abruf oder kommen seit zwei Tagen keine Werte an, sagt die Health-Data-Karte das mit dem Datum der letzten Werte; veraltete Werte lösen keine Bereitschafts-Angebote aus.
 
 Prüfen: `/health` meldet `garmin_daily` als `off`, `active:garmin_personal` oder `unavailable:<grund>` (zum Beispiel `missing_key`); der Start schreibt dieselbe Zeile ins Log. `unavailable:unknown_user` heißt: die Konto-ID gehört zu keinem aktiven Konto mehr (etwa nach Konto-Löschung und Neuanlage); neue Version des Secrets `arnold-garmin-daily-user` anlegen und eine neue Revision starten. Jeder Abruf schreibt eine Logzeile `garmin daily fetch` mit `outcome` (`ok`, `empty`, `key_expired`, `key_invalid`, `rate_limited`, `upstream_error`, `network_error`, `no_consent`), nie Schlüssel, Token oder Werte. `key_expired` heißt: neuen Schlüssel erstellen.
 
