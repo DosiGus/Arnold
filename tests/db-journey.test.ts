@@ -3,7 +3,7 @@
  * real token verification and the real Postgres. Two people use Arnold at the
  * same time; neither ever sees the other.
  */
-import { DEFAULT_PLANNER } from "./helpers/planner-modes";
+import { NOTICE } from "./helpers/health-notice";
 import { deleteConfirmation } from "../src/views/model/settings";
 import {
   afterAll,
@@ -141,7 +141,6 @@ beforeEach(async () => {
     }),
   });
   runtime = new DatabaseArnoldRuntime({
-    planner: DEFAULT_PLANNER,
     db,
     auth,
     identities,
@@ -182,7 +181,6 @@ it("uses the regular setup and writes for one existing preview account", async (
     autoProvision: false,
   });
   const previewRuntime = new DatabaseArnoldRuntime({
-    planner: DEFAULT_PLANNER,
     db,
     auth,
     identities,
@@ -318,8 +316,8 @@ async function setup(subject: string, person: Record<string, unknown> = {}) {
         ...claim,
         request_id: randomUUID(),
         profile: {
-          path: "arnold_plan",
-          person,
+          path: "own_plan",
+          person: { health_notice: NOTICE, ...person },
           training: {
             primary_goal: "strength",
             experience: "intermediate",
@@ -492,13 +490,15 @@ describe("signed-in users with the database", () => {
     );
     expect(retried.replayed).toBe(true);
     const own = WorkoutContextSchema.parse(
-      (await call(alice, "get_workout", { workout_id: workoutId }))
+      (await call(alice, "get_next_workout", { workout_id: workoutId }))
         .structuredContent,
     );
     expect(own.sets).toHaveLength(1);
 
     // Bob knows the id and still cannot read or touch it.
-    const foreign = await call(bob, "get_workout", { workout_id: workoutId });
+    const foreign = await call(bob, "get_next_workout", {
+      workout_id: workoutId,
+    });
     expect(foreign.isError).toBe(true);
     const write = WriteResponseSchema.parse(
       (
@@ -544,7 +544,7 @@ describe("signed-in users with the database", () => {
           .structuredContent,
       );
     const context = WorkoutContextSchema.parse(
-      (await call(alice, "get_workout", {})).structuredContent,
+      (await call(alice, "get_next_workout", {})).structuredContent,
     );
     const day = context.proposals[0];
     expect(day.session_name).toBe("Beinfokus");
@@ -568,7 +568,7 @@ describe("signed-in users with the database", () => {
     // "So gemacht" with no changes saves Arnold's recommendation: every set
     // reached the plan's repetitions, so one step more, from the bottom.
     const next = WorkoutContextSchema.parse(
-      (await call(alice, "get_workout", {})).structuredContent,
+      (await call(alice, "get_next_workout", {})).structuredContent,
     ).proposals[0].exercises[0];
     expect(next.source).toBe("progression");
     expect(next.progression?.decision).toBe("increase");
@@ -1006,7 +1006,8 @@ async function profileReady(subject: string) {
     request_id: randomUUID(),
     expected_revision: opened.state.session.revision,
     profile: {
-      path: "arnold_plan",
+      path: "own_plan",
+      person: { health_notice: NOTICE },
       training: {
         primary_goal: "strength",
         experience: "intermediate",

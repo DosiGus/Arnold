@@ -10,6 +10,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { TOOL_ACCESS } from "../src/server/auth/tool-access.js";
+import { pluginPackage, submissionGaps } from "../scripts/pack-plugin.js";
 import { ARNOLD_INSTRUCTIONS } from "../src/server/mcp-arnold.js";
 import {
   HARD_SPACING_DAYS,
@@ -95,6 +96,7 @@ describe("plugin package", () => {
     expect(ui.displayName).toBe("Arnold");
     for (const url of [
       ui.websiteURL,
+      ui.supportURL,
       ui.privacyPolicyURL,
       ui.termsOfServiceURL,
     ])
@@ -121,7 +123,66 @@ describe("plugin package", () => {
       const yaml = read(join(SKILLS, skill, "agents", "openai.yaml"));
       expect(yaml, skill).toContain(`url: "${url}"`);
       expect(yaml, skill).toContain('value: "arnold"');
+      // OpenAI rejects the file without these two.
+      expect(yaml, skill).toMatch(
+        /^interface:\n {2}display_name: ".+"\n {2}short_description: ".+"\n/,
+      );
     }
+  });
+
+  it("keeps the limits of OpenAI's submission", () => {
+    const manifest = json(join(PLUGIN, "plugin.json"));
+    const {
+      interface: ui,
+      review,
+      publication,
+    } = manifest.extensions["com.openai"];
+    expect(ui.displayName.length).toBeLessThanOrEqual(30);
+    expect(ui.shortDescription.length).toBeLessThanOrEqual(30);
+    expect(manifest.description.length).toBeLessThanOrEqual(1024);
+    expect(ui.longDescription.length).toBeLessThanOrEqual(4000);
+    expect(ui.category).toBe("Other");
+    expect(manifest.keywords.length).toBeLessThanOrEqual(25);
+    expect(ui.capabilities.length).toBeLessThanOrEqual(20);
+    for (const text of ui.capabilities)
+      expect(text.length).toBeLessThanOrEqual(120);
+    expect(new Set(ui.defaultPrompt).size).toBe(3);
+    for (const prompt of ui.defaultPrompt) {
+      expect(prompt.length).toBeLessThanOrEqual(128);
+      expect(prompt).not.toContain("@");
+    }
+    expect(publication.release_notes).toBeTruthy();
+    const { positive, negative } = review.test_cases;
+    expect(positive).toHaveLength(5);
+    expect(negative).toHaveLength(3);
+    for (const test of positive) {
+      expect(test.description && test.expected_behavior).toBeTruthy();
+      const tools = test.tools_triggered.split(", ");
+      for (const tool of tools)
+        expect(Object.keys(TOOL_ACCESS), test.prompt).toContain(tool);
+    }
+    for (const test of negative)
+      expect(Object.keys(test).sort()).toEqual(["description", "prompt"]);
+  });
+
+  it("packs a private and a submission variant from the same folder", () => {
+    const read = (files: Map<string, Buffer>) =>
+      JSON.parse(files.get("plugin.json")!.toString()).extensions["com.openai"];
+    const own = pluginPackage(PLUGIN, "privat");
+    expect(own.has(".app.json")).toBe(true);
+    expect(read(own).apps).toBe("./.app.json");
+    expect(read(own)).not.toHaveProperty("review");
+    const portal = pluginPackage(PLUGIN, "einreichung");
+    expect(portal.has(".app.json")).toBe(false);
+    expect(read(portal)).not.toHaveProperty("apps");
+    expect(read(portal).review.test_cases.positive).toHaveLength(5);
+    for (const files of [own, portal]) {
+      expect(files.has("README.md")).toBe(false);
+      for (const skill of skillNames)
+        expect(files.has(`skills/${skill}/SKILL.md`)).toBe(true);
+    }
+    // What is missing is said, never filled with a placeholder.
+    expect(submissionGaps(portal).join()).toMatch(/Logo.*OAuth/);
   });
 
   it("is listed in the repository marketplace", () => {
@@ -639,7 +700,7 @@ describe("start view buttons and chat tone (UX-003)", () => {
       ).toEqual([]);
   });
 
-  it("describes the plugin for strength, running and the watch", () => {
+  it("describes the plugin for strength, running and mobility", () => {
     const manifest = json(join(PLUGIN, "plugin.json"));
     const ui = manifest.extensions["com.openai"].interface;
     const text = JSON.stringify([
@@ -648,7 +709,7 @@ describe("start view buttons and chat tone (UX-003)", () => {
       ui.shortDescription,
       ui.longDescription,
     ]).toLowerCase();
-    for (const word of ["krafttraining", "laufen", "garmin"])
+    for (const word of ["krafttraining", "laufen", "mobility"])
       expect(text, word).toContain(word);
     expect(ui.defaultPrompt).toHaveLength(3);
     expect(text).not.toMatch(/optimal|garantiert/);
@@ -889,7 +950,7 @@ describe("mobility skills (MOB-007)", () => {
 
   it("places mobility after the strength proposal and chooses by stiff areas", () => {
     const mobility = section(plan, "## Mobility und Morgenroutine");
-    expect(mobility).toContain("Kraftvorschlag");
+    expect(mobility).toContain("Erst den Plan senden");
     expect(mobility).toMatch(/Arnold entscheidet/);
     expect(mobility).toMatch(
       /Tag ohne Krafttraining, sonst nach dem Krafttraining/,
@@ -909,7 +970,7 @@ describe("mobility skills (MOB-007)", () => {
     expect(mobility).toMatch(/keine Trainingslast und kein Trainingstag/);
     expect(reference).not.toContain("needs_mat");
     expect(reference).not.toContain("morning_ok");
-    expect(reference).toMatch(/Kraftvorschlag/);
+    expect(reference).toMatch(/Erst den Plan/);
   });
 
   it("sends the same Beweglichkeit section to both skills", () => {
@@ -1041,7 +1102,7 @@ describe("skills for the planner (W4-05)", () => {
     expect(coach).toContain("rate_workout");
   });
 
-  it("explains the weekly planner flow without contradicting either route", () => {
+  it("explains the weekly planner flow without a second way", () => {
     for (const word of [
       "build_onboarding_plan",
       "needs_chat",
@@ -1049,7 +1110,6 @@ describe("skills for the planner (W4-05)", () => {
       "retry",
       "rebuild",
       "set_plan_override",
-      "planner_route",
       // After the setup (flow C) the places are still picked in the chat.
       "picks",
       "slot_id",
@@ -1061,7 +1121,7 @@ describe("skills for the planner (W4-05)", () => {
     expect(start).toBeGreaterThanOrEqual(0);
     const setup = planSkill.slice(
       start,
-      planSkill.indexOf("**A1. Einrichtung auf Planer v1**"),
+      planSkill.indexOf("**B. Einrichtung: Plan des Nutzers"),
     );
     expect(setup).toContain("einzige Weg");
     for (const word of [
@@ -1072,7 +1132,7 @@ describe("skills for the planner (W4-05)", () => {
       "Keine Fachwörter",
     ])
       expect(setup, word).toContain(word);
-    // Route v1 and the own plan stay described.
+    // The own plan stays described.
     expect(planSkill).toContain("submit_onboarding_plan_proposal");
     expect(planSkill).toContain("`sessions`");
   });

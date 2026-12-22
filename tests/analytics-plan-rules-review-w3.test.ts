@@ -502,7 +502,7 @@ describe("B-07: focus_not_emphasised with the planner's focus_bonus_halved", () 
         (n) => n.code === "focus_bonus_halved",
       ),
     ).toBe(true);
-    const h = harness("empty", { dataset, planner: "v2", now: NOW });
+    const h = harness("empty", { dataset, now: NOW });
     const response = await h.plans.createFromScaffold({
       request_id: `rq-b07-${notices}`,
       scaffold,

@@ -480,6 +480,7 @@ function deviceNamesCoverTargetsAndFallBack(logger as Logger) as Boolean {
     Expect.equal(DeviceNames.label("006-B3992-00"), "Forerunner 255");
     Expect.equal(DeviceNames.label("006-B4315-00"), "Forerunner 965");
     Expect.equal(DeviceNames.label("006-B4341-00"), "fenix 7X");
+    Test.assert(DeviceNames.label(Capabilities.partNumber()).find("006-") == null);   // every target device has a name
     Expect.equal(DeviceNames.label("006-B9999-00"), "Garmin 006-B9999-00");
     Expect.equal(DeviceNames.label(""), "Garmin");
     return true;

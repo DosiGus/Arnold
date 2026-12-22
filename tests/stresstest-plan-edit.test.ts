@@ -574,17 +574,18 @@ describe("N4: what the planner left out is said on the proposal", () => {
     expect(lines.join(" ")).toContain("keine passende Übung");
   });
 
-  it("names capped days and fewer runs, without codes", async () => {
+  it("names more days than advised for a start and fewer runs, without codes", async () => {
     const days = await limitsOf({
       ...STRENGTH,
       experience: "beginner",
       days_per_week: 5,
       training_days: ["mon", "tue", "wed", "thu", "fri"],
     });
-    expect(days.join(" ")).toContain("3 statt 5 Trainingstage");
+    expect(days.join(" ")).toContain("Deine 5 bleiben im Plan");
     const runs = await limitsOf({
       ...MIXED,
-      session_minutes: 30,
+      days_per_week: 1,
+      training_days: ["mon"],
       run_placement: "combine",
     });
     expect(runs.join(" ")).toContain("Du wolltest 2 Läufe pro Woche");

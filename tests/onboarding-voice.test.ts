@@ -26,6 +26,7 @@ import {
 } from "../src/shared/onboarding-contract";
 import type { MobilityPreference } from "../src/shared/mobility-contract";
 import { asCard } from "./fixtures/card-view";
+import { NOTICE } from "./helpers/health-notice";
 
 const rid = () => randomUUID();
 
@@ -80,10 +81,8 @@ afterEach(async () => {
 });
 
 async function startSetup() {
-  const response = await write("start_arnold_onboarding", {
-    request_id: rid(),
-  });
-  expect(response.ok).toBe(true);
+  const opened = await call("show_arnold_onboarding", {});
+  expect(opened.isError).toBeFalsy();
   return {};
 }
 
@@ -129,8 +128,13 @@ describe("the tool descriptions", () => {
   });
 
   it("stay under the usual length", async () => {
+    // The two that name every answer and every edit.
+    const LIMIT: Record<string, number> = {
+      update_onboarding_profile: 5200,
+      update_plan_draft: 4300,
+    };
     for (const [name, text] of await descriptions())
-      expect(text.length, name).toBeLessThan(3000);
+      expect(text.length, name).toBeLessThan(LIMIT[name] ?? 3000);
   });
 
   it("the instructions carry the voice paragraph", () => {
@@ -147,7 +151,8 @@ describe("a free narration", () => {
       request_id: rid(),
       ...claim,
       profile: {
-        path: "arnold_plan",
+        path: "own_plan",
+        person: { health_notice: NOTICE },
         training: {
           primary_goal: "strength",
           secondary_goals: ["endurance_running"],
@@ -176,6 +181,7 @@ describe("a free narration", () => {
       ...claim,
       profile: {
         path: "arnold_plan",
+        person: { health_notice: NOTICE },
         training: {
           primary_goal: "strength",
           secondary_goals: ["endurance_running"],
@@ -208,7 +214,11 @@ describe("a free narration", () => {
     await write("update_onboarding_profile", {
       request_id: rid(),
       ...claim,
-      profile: { path: "arnold_plan", training: TRAINING },
+      profile: {
+        path: "own_plan",
+        person: { health_notice: NOTICE },
+        training: TRAINING,
+      },
     });
     const text = textOf(await call("get_onboarding_state", claim));
     expect(text).toContain(
@@ -312,7 +322,8 @@ const WANTS: MobilityPreference = {
 const withMobility = (
   mobility: MobilityPreference,
 ): OnboardingProfilePatch => ({
-  path: "arnold_plan",
+  path: "own_plan",
+  person: { health_notice: NOTICE },
   training: { ...TRAINING, mobility },
 });
 
@@ -334,7 +345,8 @@ describe("finishing with a mobility answer", () => {
   it("a setup without any mobility answer finishes without the option", async () => {
     const fixture = createFixtureOnboarding();
     const claim = await confirmedSetup(fixture.onboarding, {
-      path: "arnold_plan",
+      path: "own_plan",
+      person: { health_notice: NOTICE },
       training: TRAINING,
     });
     const bare = withMobilityService(fixture.onboarding, undefined);

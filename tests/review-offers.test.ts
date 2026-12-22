@@ -258,7 +258,6 @@ describe("withReview carries review_offers", () => {
       view({ kind: "strength", workout_id: "w2" }),
       TODAY,
       undefined,
-      "v2",
     );
     expect(out.review_offers?.map((o) => o.kind)).toEqual(
       expect.arrayContaining(["ladder_step", "plan_review"]),
@@ -270,13 +269,8 @@ describe("withReview carries review_offers", () => {
       view({ kind: "run", workout_id: "r" }),
       TODAY,
       undefined,
-      "v2",
     );
     expect(run.recap?.review_offers).toBeUndefined();
-  });
-  test("route v1 leaves the view as it is", async () => {
-    const v = view(null);
-    expect(await withReview(dataset(), v, TODAY, undefined, "v1")).toBe(v);
   });
   test("the declined checker reaches the offers", async () => {
     const out = await withReview(
@@ -284,7 +278,6 @@ describe("withReview carries review_offers", () => {
       view(null),
       TODAY,
       undefined,
-      "v2",
       async () => true,
     );
     expect(out.review_offers).toBeUndefined();

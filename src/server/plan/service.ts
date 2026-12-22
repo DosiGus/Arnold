@@ -23,7 +23,6 @@
  * (src/server/db).
  */
 import { z } from "zod";
-import type { PlannerRoute } from "../planner-config.js";
 import {
   MUSCLE_GROUP_LABEL,
   MUSCLE_GROUP_OF,
@@ -45,7 +44,6 @@ import {
   type EditorSlot,
   type PlanChange,
   type PlanContext,
-  type PlanHistory,
   type PlanSchemaLimit,
   type PlanValidationResult,
   type PlanVersionComparison,
@@ -77,7 +75,6 @@ import {
   hideTemporary,
   exerciseOptions,
   findPlan,
-  isReusable,
   projectFamilies,
   projectVersion,
   summarizeVersion,
@@ -89,7 +86,7 @@ import { PlanAdjustmentService } from "./adjustments.js";
 import {
   catalogForPlanner,
   plannerStateFor,
-  withDayChanges,
+  withProfilePatch,
   type PlannerProfileSource,
 } from "./planner-profile.js";
 import {
@@ -146,7 +143,6 @@ interface OwnExercises {
   input?: Record<string, unknown>;
 }
 import { validateProjection, validatePlanVersion } from "./validation.js";
-import { runValidationIssues } from "./run-validation.js";
 import { mobilityValidationIssues } from "./mobility-validation.js";
 import { localDay } from "../run/views.js";
 import {
@@ -198,6 +194,7 @@ type CreateTrainingPlanInput = z.infer<
 /** The fields `profile_changes` may change (`PlannerProfilePatch`, A1 9.1). */
 const PROFILE_CHANGE_FIELDS = new Set([
   "days_per_week",
+  "strength_days_per_week",
   "training_days",
   "session_minutes",
   "run_placement",
@@ -205,6 +202,7 @@ const PROFILE_CHANGE_FIELDS = new Set([
   "split",
   "place_by_weekday",
   "supersets_allowed",
+  "equipment",
   "run",
 ]);
 const PROFILE_RUN_CHANGE_FIELDS = new Set([
@@ -238,7 +236,7 @@ function assertProfileChanges(raw: unknown): void {
   if (refused.length)
     throw planError(
       "VALIDATION_ERROR",
-      "profile_changes ändert nur Trainingstage, Tage pro Woche, Minuten je Einheit, Laufplatzierung, Vorrang, Split, Ort je Tag, Supersätze und die Laufwerte runs_per_week, long_run_weekday, long_run_minutes_max, long_run_minutes_firm. Alles andere ändert die Einrichtung. Es wurde nichts gespeichert.",
+      "profile_changes ändert nur Tage pro Woche, Krafttage, Wochentage, Minuten je Einheit, Laufplatzierung, Vorrang, Split, Ort je Tag, Supersätze, Geräte zuhause und die Laufwerte runs_per_week, long_run_weekday, long_run_minutes_max, long_run_minutes_firm. Alles andere ändert die Einrichtung. Es wurde nichts gespeichert.",
       refused,
     );
   if (
@@ -265,27 +263,24 @@ function withProfileChanges(
   changes: CreateTrainingPlanInput["profile_changes"],
 ): PlannerProfile {
   if (!changes) return profile;
-  const { run, ...rest } = changes;
-  // Kevin 09.12.2026: a changed days_per_week is the total of the days.
-  const next = { ...withDayChanges(profile, changes) } as Record<
-    string,
-    unknown
-  >;
-  for (const [key, value] of Object.entries(rest))
-    if (value !== undefined) next[key] = value;
-  if (run) {
-    if (profile.run === null)
-      throw planError(
-        "VALIDATION_ERROR",
-        "Laufwerte in profile_changes gibt es nur mit Laufen in der Einrichtung. Es wurde nichts gespeichert.",
-        ["run"],
-      );
-    const runNext = { ...profile.run } as Record<string, unknown>;
-    for (const [key, value] of Object.entries(run))
-      if (value !== undefined) runNext[key] = value;
-    next.run = runNext;
-  }
-  return next as unknown as PlannerProfile;
+  // The equipment is already in: the setup's answers decide the place of the
+  // training with it (`profileFor`).
+  const { equipment: _equipment, ...patch } = changes;
+  if (patch.run && profile.run === null)
+    throw planError(
+      "VALIDATION_ERROR",
+      "Laufwerte in profile_changes gibt es nur mit Laufen in der Einrichtung. Es wurde nichts gespeichert.",
+      ["run"],
+    );
+  const next = withProfilePatch(profile, patch);
+  // Owner, 22.12.2026: the days are the user's; a gap is asked, not filled.
+  if (next.problem !== null)
+    throw planError(
+      "VALIDATION_ERROR",
+      `${next.problem} Es wurde nichts gespeichert.`,
+      ["days_per_week"],
+    );
+  return next.profile;
 }
 
 /** A scope with its fields in `SCOPE_FIELDS` order, unset fields left out. */
@@ -395,8 +390,6 @@ function assertUniqueNames(built: BuiltPlan): void {
 }
 
 export interface PlanServiceOptions {
-  /** The way the server plans, read once at start (ARNOLD_PLANNER_V2). */
-  planner: PlannerRoute;
   /**
    * The rules of the plan check in route v2; tests hand in their own
    * (`evaluatePlanWith`). Production leaves it out: all six rule files.
@@ -475,13 +468,10 @@ export class TrainingPlanService {
   }
   /** UX-008: adjustments for a while, on the same store and identity. */
   readonly adjustments: PlanAdjustmentService;
-  readonly planner: PlannerRoute;
 
   constructor(private options: PlanServiceOptions) {
     this.mode = options.mode;
-    this.planner = options.planner;
     this.adjustments = new PlanAdjustmentService(this, {
-      planner: options.planner,
       trackerId: options.trackerId,
       store: options.store,
       clock: options.clock,
@@ -528,20 +518,12 @@ export class TrainingPlanService {
   }
 
   /**
-   * The validation of a projected version, plus the hints for its run sessions
-   * (RUN-008) and mobility sessions (ARN-MOB): warnings and recommendations
-   * only, never an error, so `valid`
-   * and `activatable` stay what the structural validation says.
-   *
-   * Route v2 (W3-07a, Handbuch 4.6 "Prüfen"): `rules` is required there;
-   * the plan check (`evaluatePlan`) runs on every version, its hard findings
+   * The validation of a projected version (Handbuch 4.6 "Prüfen"): the
+   * structural findings, the hints for its mobility sessions (ARN-MOB) and
+   * the plan check. `evaluatePlan` runs on every version: its hard findings
    * and open overridable ones become `PLAN_RULE_VIOLATION` errors (so
    * `valid`/`activatable` are false), hints become `PLAN_RULE_HINT`
-   * recommendations, and `findings`/`rule_mode` carry the full result. The
-   * old run-week rules (`runValidationIssues`) are not called there; the
-   * time zone is the dataset's, never the argument. A failure of the planner
-   * is `PLANNER_FAILED`, with no fallback to route v1. `rules = null` is
-   * route v1, unchanged.
+   * recommendations, and `findings`/`rule_mode` carry the full result.
    */
   private checked(
     version: TrainingPlanVersion,
@@ -549,39 +531,11 @@ export class TrainingPlanService {
     base: PlanValidationResult = validateProjection(
       version,
       this.catalog(dataset),
-      { route: this.planner },
+      {},
     ),
-    timezone = "UTC",
     rules: CheckRules | null = null,
   ): PlanValidationResult {
-    if (this.planner === "v2")
-      return this.checkedV2(version, dataset, base, rules);
-    const extra = [
-      ...runValidationIssues(version, dataset, localDay(this.now(), timezone)),
-      ...mobilityValidationIssues(version, dataset),
-    ];
-    if (!extra.length) return base;
-    return {
-      ...base,
-      warnings: [
-        ...base.warnings,
-        ...extra.filter((i) => i.severity === "warning"),
-      ],
-      recommendations: [
-        ...base.recommendations,
-        ...extra.filter((i) => i.severity === "recommendation"),
-      ],
-    };
-  }
-
-  /** Route v2 of `checked` (Handbuch 4.6). */
-  private checkedV2(
-    version: TrainingPlanVersion,
-    dataset: ArnoldDataset,
-    base: PlanValidationResult,
-    rules: CheckRules | null,
-  ): PlanValidationResult {
-    // Fail closed: route v2 never checks without its rule inputs.
+    // Fail closed: never check without the rule inputs.
     if (rules === null) throw plannerFailed();
     const evaluation = this.evaluate(version, dataset, rules);
     const extra = mobilityValidationIssues(version, dataset);
@@ -648,13 +602,12 @@ export class TrainingPlanService {
 
   /**
    * The planner profile for the check in route v2, resolved before the
-   * synchronous `checked` (OR-55 F16). Route v1 needs none (null). Without
+   * synchronous `checked` (OR-55 F16). Without
    * a supplier route v2 fails closed (OR-59 Nr. 6); a profile that lacks
    * required answers counts as none (the four profile rules fall away).
    * A failing supplier fails the call, it never turns into "no profile".
    */
   private async checkProfile(context: unknown): Promise<PlannerProfile | null> {
-    if (this.planner !== "v2") return null;
     if (!this.profileSource) throw plannerFailed();
     let found;
     try {
@@ -674,8 +627,7 @@ export class TrainingPlanService {
    * and exceptions from the plan row, `slot_id` from the position rows (in
    * the write path the rows of the model that is not stored yet), the week
    * of the check from `plannerStateFor` in the dataset's time zone (a
-   * draft: the whole week of its start, `draftWeekState`). Route v1 gets
-   * null.
+   * draft: the whole week of its start, `draftWeekState`).
    */
   private rulesFor(
     dataset: ArnoldDataset,
@@ -683,7 +635,6 @@ export class TrainingPlanService {
     items: readonly ArnoldPlanItem[],
     profile: PlannerProfile | null,
   ): CheckRules | null {
-    if (this.planner !== "v2") return null;
     // Stored key order in both paths: the write path checks the model before
     // it passes through jsonb, the read path what came back (asStored).
     const scaffold = asStored(plan.week_scaffold ?? null);
@@ -743,7 +694,6 @@ export class TrainingPlanService {
     plan: ArnoldPlanVersion,
     context: unknown,
   ): Promise<CheckRules | null> {
-    if (this.planner !== "v2") return null;
     const profile = await this.checkProfile(context);
     return this.rulesFor(dataset, plan, dataset.planItems, profile);
   }
@@ -798,7 +748,6 @@ export class TrainingPlanService {
               version,
               dataset,
               undefined,
-              undefined,
               await this.storedRules(dataset, plan, actorContext),
             )
           : null,
@@ -826,50 +775,34 @@ export class TrainingPlanService {
         ),
       }))
       .filter((family) => family.versions.length > 0);
+    const active = activePlan(dataset);
+    const activeProjection = active ? projectVersion(dataset, active) : null;
+    const listed = new Set(
+      families.flatMap((f) => f.versions.map((v) => v.plan_version_id)),
+    );
     return {
       plan_contract: PLAN_CONTRACT,
-      active_plan_version_id: activePlan(dataset)?.plan_version_id ?? null,
+      active_plan_version_id: active?.plan_version_id ?? null,
       families,
+      changes_vs_active: activeProjection
+        ? Object.fromEntries(
+            dataset.plans
+              .filter(
+                (plan) =>
+                  listed.has(plan.plan_version_id) &&
+                  plan.plan_version_id !== active?.plan_version_id,
+              )
+              .map((plan) => [
+                plan.plan_version_id,
+                diffVersions(projectVersion(dataset, plan), activeProjection)
+                  .length,
+              ]),
+          )
+        : {},
       total_versions: families.reduce(
         (total, family) => total + family.versions.length,
         0,
       ),
-    };
-  }
-
-  /**
-   * The history, newest first, with the distance to the currently active plan.
-   *
-   * The difference count is what makes a history useful: "Version 1 — 4
-   * Unterschiede zum aktuellen Plan" is actionable, a bare list of dates is not.
-   */
-  async history(input: { plan_family_id?: string } = {}): Promise<PlanHistory> {
-    const dataset = hideTemporary(await this.options.store.read());
-    const active = activePlan(dataset);
-    const activeProjection = active ? projectVersion(dataset, active) : null;
-    const plans = dataset.plans
-      .filter(
-        (plan) =>
-          !input.plan_family_id || plan.plan_family_id === input.plan_family_id,
-      )
-      .sort((a, b) => {
-        const left = a.activated_at_utc ?? a.created_at_utc;
-        const right = b.activated_at_utc ?? b.created_at_utc;
-        if (left !== right) return left < right ? 1 : -1;
-        return b.version_no - a.version_no;
-      });
-    return {
-      plan_contract: PLAN_CONTRACT,
-      active_plan_version_id: active?.plan_version_id ?? null,
-      entries: plans.map((plan) => ({
-        version: summarizeVersion(dataset, plan),
-        change_count_vs_active:
-          activeProjection && plan.plan_version_id !== active?.plan_version_id
-            ? diffVersions(projectVersion(dataset, plan), activeProjection)
-                .length
-            : null,
-        reusable: isReusable(plan),
-      })),
     };
   }
 
@@ -881,9 +814,7 @@ export class TrainingPlanService {
     actorContext?: unknown,
   ): Promise<PlanValidationResult> {
     const dataset = hideTemporary(await this.options.store.read());
-    const result = validatePlanVersion(dataset, input.plan_version_id, {
-      route: this.planner,
-    });
+    const result = validatePlanVersion(dataset, input.plan_version_id, {});
     const plan = findPlan(dataset, input.plan_version_id);
     if (!result || !plan)
       throw planError(
@@ -894,8 +825,6 @@ export class TrainingPlanService {
       projectVersion(dataset, plan),
       dataset,
       result,
-      // Route v1 only (run hints); route v2 takes the dataset's zone (B-13).
-      input.timezone,
       await this.storedRules(dataset, plan, actorContext),
     );
   }
@@ -950,13 +879,10 @@ export class TrainingPlanService {
         "Diese Planversion existiert nicht.",
       );
     const version = selected ? projectVersion(dataset, selected) : null;
-    const planner =
-      this.planner === "v2"
-        ? {
-            slots: await this.editorSlotsFor(dataset, actorContext),
-            planner_route: "v2" as const,
-          }
-        : {};
+    const planner = {
+      slots: await this.editorSlotsFor(dataset, actorContext),
+      planner_route: "v2" as const,
+    };
     return {
       plan_contract: PLAN_CONTRACT,
       tracker_id: dataset.config.tracker_id,
@@ -971,7 +897,6 @@ export class TrainingPlanService {
           ? this.checked(
               version,
               dataset,
-              undefined,
               undefined,
               await this.storedRules(dataset, selected, actorContext),
             )
@@ -1043,7 +968,7 @@ export class TrainingPlanService {
       })();
       // W4-04 (route v2): picks, exceptions or profile changes make a new
       // plan from the week scaffold, through the one way of scaffold plans.
-      if (operation === "create_training_plan" && this.planner === "v2") {
+      if (operation === "create_training_plan") {
         const create = input as CreateTrainingPlanInput;
         if (
           create.picks !== undefined ||
@@ -1103,18 +1028,14 @@ export class TrainingPlanService {
   /**
    * Route v2 (PB-09, W3-07c): a cardio edit whose minutes, intensity or kind
    * the contract refuses is `CARDIO_EDIT_INVALID`, so the caller learns which
-   * edit to fix. Everything else, and route v1, keeps the shape error.
+   * edit to fix. Everything else keeps the shape error.
    */
   private inputError(
     operation: PlanWriteOperation,
     raw: unknown,
     error: unknown,
   ): unknown {
-    if (
-      this.planner !== "v2" ||
-      operation !== "update_plan_draft" ||
-      !(error instanceof z.ZodError)
-    )
+    if (operation !== "update_plan_draft" || !(error instanceof z.ZodError))
       return error;
     const edits =
       raw && typeof raw === "object" && "edits" in raw ? raw.edits : null;
@@ -1173,7 +1094,11 @@ export class TrainingPlanService {
     if (!this.profileSource) throw plannerFailed();
     let found;
     try {
-      found = await this.profileSource.profileFor(context);
+      found = await this.profileSource.profileFor(context, {
+        ...(input.profile_changes?.equipment === undefined
+          ? {}
+          : { equipment: input.profile_changes.equipment }),
+      });
     } catch (error) {
       if (error instanceof PlanError) throw error;
       throw planError(
@@ -1270,8 +1195,7 @@ export class TrainingPlanService {
    * `slot_id`, runs with placement and race flag, own cardio sessions and
    * exceptions, audit and receipt. With `dry_run` it builds and checks the
    * same way against the data as read and writes nothing. A repeated
-   * `request_id` returns the stored receipt without checking again. Route
-   * v2 only; route v1 refuses it.
+   * `request_id` returns the stored receipt without checking again.
    *
    * Like every draft, it is saved with findings; only activation blocks.
    * Mobility routines of the scaffold are written with the exercises the
@@ -1287,11 +1211,7 @@ export class TrainingPlanService {
       typeof input?.request_id === "string" ? input.request_id : "";
     try {
       const actor = await this.actor(context);
-      if (this.planner !== "v2")
-        throw planError(
-          "VALIDATION_ERROR",
-          "Pläne aus dem Wochengerüst gibt es nur mit den neuen Planregeln. Es wurde nichts gespeichert.",
-        );
+
       if (!this.profileSource) throw plannerFailed();
       if (!requestId.trim())
         throw planError("VALIDATION_ERROR", "request_id fehlt.");
@@ -1647,7 +1567,6 @@ export class TrainingPlanService {
       projected,
       candidate,
       undefined,
-      undefined,
       this.rulesFor(
         candidate,
         model.plan,
@@ -1749,7 +1668,6 @@ export class TrainingPlanService {
       dataset,
       now,
       id: () => this.newId(),
-      route: this.planner,
       ...(startLoads ? { startLoad: startLoads.estimate } : {}),
       ...(startLoads?.reps ? { cappedReps: startLoads.reps } : {}),
     };
@@ -1777,7 +1695,7 @@ export class TrainingPlanService {
       // W4-04 (route v2, Handbuch 4.14): without a scaffold reference only
       // an imported plan becomes an analysis plan (analysis scaffold, F108);
       // any other plan without picks is built as before (no scaffold).
-      if (this.planner === "v2" && parsed.origin === "imported")
+      if (parsed.origin === "imported")
         model.plan = {
           ...model.plan,
           week_scaffold: analysisScaffold("imported", new Date(now)),
@@ -1827,10 +1745,10 @@ export class TrainingPlanService {
       // strength session to follow (B-10), with a planned scaffold a new
       // session takes over the place of a gone one (A-5), and every unit the
       // batch added or moved has a weekday (A-1).
-      settleRunAnchors(model, ctx, weekdaysBefore);
-      rebindSessions(model, ctx);
-      assertWeekdays(model, ctx, weekdaysBefore);
-      followWeekdayNames(model, ctx, weekdaysBefore);
+      settleRunAnchors(model, weekdaysBefore);
+      rebindSessions(model);
+      assertWeekdays(model, weekdaysBefore);
+      followWeekdayNames(model, weekdaysBefore);
       basedOn = null;
     }
 
@@ -1874,7 +1792,6 @@ export class TrainingPlanService {
     const validation = this.checked(
       projected,
       dataset,
-      undefined,
       undefined,
       this.rulesFor(
         dataset,
@@ -2294,7 +2211,6 @@ export class TrainingPlanService {
     const validation = this.checked(
       projected,
       dataset,
-      undefined,
       undefined,
       this.rulesFor(dataset, plan, dataset.planItems, profile),
     );

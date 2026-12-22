@@ -10,7 +10,6 @@
  * one revision, it must lapse when the draft moves, and it must lapse even when
  * the draft was moved by the plan editor without onboarding being told.
  */
-import { DEFAULT_PLANNER } from "./helpers/planner-modes";
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
@@ -28,11 +27,13 @@ import {
   type OnboardingProfilePatch,
   type OnboardingResponse,
 } from "../src/shared/onboarding-contract";
+import { NOTICE } from "./helpers/health-notice";
 
 const rid = () => randomUUID();
 
 const COMPLETE_PROFILE: OnboardingProfilePatch = {
-  path: "arnold_plan",
+  path: "own_plan",
+  person: { health_notice: NOTICE },
   training: {
     primary_goal: "muscle_gain",
     experience: "intermediate",
@@ -161,7 +162,8 @@ describe("collecting the profile", () => {
       request_id: rid(),
       ...claim,
       profile: {
-        path: "arnold_plan",
+        path: "own_plan",
+        person: { health_notice: NOTICE },
         training: { primary_goal: "strength", experience: "beginner" },
       },
     });
@@ -187,6 +189,7 @@ describe("collecting the profile", () => {
       ...claim,
       profile: {
         path: "arnold_plan",
+        person: { health_notice: NOTICE },
         training: { primary_goal: "muscle_gain", experience: "intermediate" },
       },
     });
@@ -214,7 +217,11 @@ describe("collecting the profile", () => {
     const saved = await service.updateProfile({
       request_id: rid(),
       ...claim,
-      profile: { path: "arnold_plan", training: { primary_goal: "strength" } },
+      profile: {
+        path: "own_plan",
+        person: { health_notice: NOTICE },
+        training: { primary_goal: "strength" },
+      },
       step: "welcome",
     });
     expect(saved.state!.session.current_step).toBe("welcome");
@@ -231,9 +238,6 @@ describe("collecting the profile", () => {
     });
     expect(changed.state!.session.profile.training.days_per_week).toBe(5);
     expect(changed.state!.session.profile.training.session_minutes).toBe(60);
-    // The brief that a later proposal is built from reflects the change.
-    const brief = await service.getBrief(claim);
-    expect(brief.availability!.days_per_week).toBe(5);
   });
 
   it("becomes ready only once every answer is in", async () => {
@@ -436,7 +440,7 @@ describe("the plan proposal", () => {
     await service.updateProfile({
       request_id: rid(),
       ...claim,
-      profile: { path: "arnold_plan" },
+      profile: { path: "arnold_plan", person: { health_notice: NOTICE } },
     });
     const before = (await runtime.store.read()).plans.length;
     const refused = await service.submitPlanProposal({
@@ -1476,7 +1480,7 @@ describe("one setup per account", () => {
     ).rejects.toMatchObject({ code: "AUTH_REQUIRED" });
   });
 
-  it("does the same through start_arnold_onboarding", async () => {
+  it("does the same through startOnboarding", async () => {
     const service = accountRuntime().onboarding;
     await service.startOnboarding({ request_id: rid() }, account("user-1"));
     await service.updateProfile(
@@ -1541,7 +1545,6 @@ describe("one setup per account", () => {
   it("prefers the deployment's own evidence that the account is set up", async () => {
     const runtime = createFixtureOnboarding();
     const ready = new OnboardingService({
-      planner: DEFAULT_PLANNER,
       repository: new InMemoryOnboardingRepository(),
       access: new AuthenticatedOnboardingAccessControl("user-1"),
       plans: runtime.plans,

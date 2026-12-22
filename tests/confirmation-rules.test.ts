@@ -48,7 +48,8 @@ describe("D10 confirmation rules", () => {
   });
 
   it("asks before granting or revoking the health consent (GAR-B2-07)", () => {
-    expect(rule("set_garmin_health_consent")).toBe("ask_in_chat");
+    expect(rule("revoke_garmin_health_consent")).toBe("ask_in_chat");
+    expect(rule("set_garmin_health_consent")).toBe("ask_and_card_click");
   });
 
   it("logs and reads directly", () => {

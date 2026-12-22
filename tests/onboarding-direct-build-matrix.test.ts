@@ -48,11 +48,9 @@ interface Case {
 async function open() {
   const runtime = createFixtureOnboarding({
     dataset: newTrackerDataset(`trk_${rid().slice(0, 8)}`),
-    planner: "v2",
   });
   const http: Server = createHttpApp({
     workoutRuntime: runtime,
-    planner: "v2",
     allowedHosts: ["127.0.0.1", "localhost"],
   }).listen(0, "127.0.0.1");
   await new Promise<void>((resolve) => http.once("listening", resolve));
@@ -152,7 +150,7 @@ interface Outcome {
 async function run(c: Case): Promise<Outcome> {
   const { call, close } = await open();
   try {
-    await call("start_arnold_onboarding", { request_id: rid() });
+    await call("show_arnold_onboarding", {});
     const saved = await call("update_onboarding_profile", {
       request_id: rid(),
       profile: profileOf(c),
@@ -479,7 +477,7 @@ describe("direct plan build matrix", () => {
   it("keeps the tester's answers (K1) working after running is deselected", async () => {
     const { call, close } = await open();
     try {
-      await call("start_arnold_onboarding", { request_id: rid() });
+      await call("show_arnold_onboarding", {});
       const tester = profileOf({
         name: "K1",
         modules: "split",
@@ -814,13 +812,15 @@ describe("days in total: strength and running share the days (Kevin 09.12.2026)"
     expect(out.message).toContain("4 Tage pro Woche");
   });
 
-  it("only the total named: Arnold shares the days", async () => {
+  it("only the total named: Arnold asks, it never shares the days", async () => {
     const out = await check(
       both("4 gesamt, nichts weiter", { run: runAnswers() }),
     );
-    expect(out.status).toBe("draft_ready");
-    expect(trainingDaysOf(out.state!)).toBeLessThanOrEqual(4);
-    expect(runsOf(out.state!).length).toBeGreaterThan(0);
+    expect(out.status).toBe("blocked");
+    expect(out.state!.progress.missing_fields).toEqual([
+      "training.run_placement",
+    ]);
+    expect(out.state!.plan).toBeNull();
   });
 
   it("a stored setup of the old meaning stays as it was (4 strength + runs)", async () => {

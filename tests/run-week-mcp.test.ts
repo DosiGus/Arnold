@@ -424,7 +424,7 @@ describe("plan draft with run sessions", () => {
     expect(dup.ok).toBe(false);
   });
 
-  it("week rule hints: too many hard runs, close together; never blocking", async () => {
+  it("hard runs after heavy legs are hints of the plan check; never blocking", async () => {
     const { call } = await start();
     const { version } = await setup(
       call,
@@ -453,29 +453,10 @@ describe("plan draft with run sessions", () => {
     const check = await validate(call, version.plan_version_id);
     expect(check.valid).toBe(true);
     expect(check.activatable).toBe(true);
-    const rules = check.warnings.filter((w) => w.code === "RUN_WEEK_RULE");
-    expect(rules.length).toBeGreaterThanOrEqual(2);
-    expect(rules.some((w) => w.message.includes("48 Stunden"))).toBe(true);
-  });
-
-  it("a plan with run sessions but no run profile gets a recommendation", async () => {
-    const { call } = await start();
-    const created = await planWrite(call, "create_plan_version", {
-      request_id: "rw-np",
-      source_plan_version_id: "pfx-v2",
-    });
-    const draft = created.result!.plan!.version;
-    const updated = await planWrite(call, "update_plan_draft", {
-      request_id: "rw-np2",
-      plan_version_id: draft.plan_version_id,
-      expected_row_revision: draft.row_revision,
-      edits: SESSIONS,
-    });
-    const codes = updated.result!.validation!.recommendations.map(
-      (r) => r.code,
+    // Three hard runs, each after a day with heavy legs: said, not refused.
+    expect(check.recommendations.map((r) => r.code)).toContain(
+      "PLAN_RULE_HINT",
     );
-    expect(codes).toContain("RUN_PROFILE_MISSING");
-    expect(updated.result!.validation!.valid).toBe(true);
   });
 });
 
@@ -508,18 +489,11 @@ describe("interference with strength", () => {
     );
     const check = await validate(call, version.plan_version_id);
     expect(check.activatable).toBe(true);
-    const texts = check.recommendations
-      .filter((r) => r.code === "RUN_INTERFERENCE")
-      .map((r) => r.message);
-    expect(
-      texts.some((t) => t.includes('"Tempo"') && t.includes("Beintraining")),
-    ).toBe(true);
-    expect(
-      texts.some(
-        (t) => t.includes('"Intervalle"') && t.includes("schweren Beintag"),
-      ),
-    ).toBe(true);
-    expect(texts.some((t) => t.includes('"Locker"'))).toBe(false);
+    const texts = check.recommendations.map((r) => r.message);
+    expect(texts).toContain("Harter Lauf und schwere Beine am selben Tag.");
+    expect(texts).toContain(
+      "Der harte Lauf liegt am Tag nach schweren Beinen.",
+    );
   });
 
   it("plan_run warns about a hard run on a leg day and the day after; an easy run elsewhere does not", async () => {

@@ -5,7 +5,6 @@ import Toybox.Time.Gregorian;
 
 // Time helpers. The server wants UTC timestamps with Z, the local calendar date
 // and the UTC offset in minutes (07 D-10).
-(:background)
 module Clock {
 
     function nowUtcSeconds() as Number {

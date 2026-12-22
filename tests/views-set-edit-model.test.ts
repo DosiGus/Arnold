@@ -41,7 +41,9 @@ describe("set correction", () => {
     const id = view.recent_workouts.find(
       (w) => w.status === "completed",
     )!.workout_id;
-    return server.read("get_workout", WorkoutContextSchema, { workout_id: id });
+    return server.read("get_next_workout", WorkoutContextSchema, {
+      workout_id: id,
+    });
   };
 
   it("sends only what changed and stores it", async () => {
@@ -124,7 +126,7 @@ describe("body weight entry", () => {
 
 describe("recap", () => {
   it("shows a new training once, until it is marked seen", async () => {
-    const context = await server.read("get_workout", WorkoutContextSchema);
+    const context = await server.read("get_next_workout", WorkoutContextSchema);
     const proposal = context.proposals[0]!;
     const saved = await server.read("log_workout", WriteResponseSchema, {
       request_id: "recap-log-1",

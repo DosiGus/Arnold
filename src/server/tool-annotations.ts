@@ -50,7 +50,9 @@ export const TOOL_PRESENTATION: Readonly<Record<string, ToolPresentation>> = {
   find_exercises: read("Übung im Katalog suchen"),
 
   // Training
-  get_workout: read("Nächstes Training laden"),
+  get_next_workout: read("Nächstes Training laden"),
+  // Earlier name, for cards opened before the rename; hidden from the model.
+  get_workout: read("Nächstes Training laden (frühere Karten)"),
   decline_training_offer: add("Trainingsangebot ablehnen"),
   start_workout: add("Training starten"),
   log_workout_sets: add("Sätze eintragen"),
@@ -74,12 +76,10 @@ export const TOOL_PRESENTATION: Readonly<Record<string, ToolPresentation>> = {
   // Plan
   get_training_plan: read("Trainingsplan laden"),
   list_training_plans: read("Trainingspläne auflisten"),
-  get_plan_history: read("Planhistorie laden"),
   validate_training_plan: read("Trainingsplan prüfen"),
   compare_plan_versions: read("Planversionen vergleichen"),
   get_plan_editor_context: read("Planbearbeitung vorbereiten"),
   get_plan_adjustments: read("Anpassungen auf Zeit laden"),
-  clone_plan_version: add("Planversion als Entwurf übernehmen"),
   create_training_plan: add("Trainingsplan als Entwurf anlegen"),
   create_plan_version: add("Neue Planversion als Entwurf anlegen"),
   update_plan_draft: draft("Planentwurf ändern"),
@@ -113,7 +113,6 @@ export const TOOL_PRESENTATION: Readonly<Record<string, ToolPresentation>> = {
 
   // Setup
   show_arnold_onboarding: add("Arnold einrichten"),
-  start_arnold_onboarding: add("Einrichtung starten"),
   get_plan_card: read("Plankarte laden"),
   get_exercise_alternatives: read("Übungsalternativen laden"),
   get_onboarding_state: read("Einrichtungsstand laden"),
@@ -127,7 +126,6 @@ export const TOOL_PRESENTATION: Readonly<Record<string, ToolPresentation>> = {
   finish_arnold_setup: add("Einrichtung abschließen"),
   // Ends the confirmation the user gave.
   revise_onboarding_plan: change("Plan erneut bearbeiten"),
-  get_onboarding_handoff: add("Bereitschaft für den Abschluss prüfen"),
   cancel_onboarding: change("Einrichtung abbrechen"),
 
   // Account and watch
@@ -137,6 +135,9 @@ export const TOOL_PRESENTATION: Readonly<Record<string, ToolPresentation>> = {
   list_garmin_watches: read("Verbundene Garmin-Uhren anzeigen"),
   unpair_garmin_watch: change("Garmin-Uhr trennen"),
   // A revocation deletes the stored values.
+  revoke_garmin_health_consent: change(
+    "Einwilligung für Messwerte der Uhr widerrufen",
+  ),
   set_garmin_health_consent: change("Einwilligung für Messwerte der Uhr"),
 };
 

@@ -60,11 +60,9 @@ interface Case {
 async function open() {
   const runtime = createFixtureOnboarding({
     dataset: newTrackerDataset(`trk_${rid().slice(0, 8)}`),
-    planner: "v2",
   });
   const http: Server = createHttpApp({
     workoutRuntime: runtime,
-    planner: "v2",
     allowedHosts: ["127.0.0.1", "localhost"],
   }).listen(0, "127.0.0.1");
   await new Promise<void>((resolve) => http.once("listening", resolve));
@@ -138,7 +136,7 @@ interface Outcome {
 async function build(c: Case): Promise<Outcome> {
   const { call, close } = await open();
   try {
-    await call("start_arnold_onboarding", { request_id: rid() });
+    await call("show_arnold_onboarding", {});
     const saved = await call("update_onboarding_profile", {
       request_id: rid(),
       profile: profileOf(c),

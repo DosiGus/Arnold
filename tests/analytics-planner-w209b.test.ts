@@ -10,7 +10,6 @@ import {
   POST_RACE_FIRST_RUN_MAX_MIN,
   RACE_EVE_RUN_MIN,
   RAMP_SETS_PER_EXERCISE,
-  RUN_WALK_SESSIONS_PER_WEEK,
   WEEKLY_SET_RANGES,
 } from "../src/analytics/planner/constants";
 import { PlannerInputError } from "../src/analytics/planner/template";
@@ -249,16 +248,16 @@ describe("run limits from the state (B-09, B-10)", () => {
     );
   });
 
-  test("B-10: run-walk re-entry keeps at most 3 sessions, never on consecutive days", () => {
-    const { w } = weekOf(adv, { run_gap_days: 60 });
-    const days = w.days
-      .filter((d) => d.runs.length > 0)
-      .map((d) => d.weekday as number);
-    expect(days.length).toBeLessThanOrEqual(RUN_WALK_SESSIONS_PER_WEEK);
-    for (const d of days) expect(days).not.toContain(d + 1);
-    for (const r of w.days.flatMap((d) => d.runs))
+  test("B-10: run-walk re-entry keeps the chosen runs, short and easy (owner, 22.12.2026)", () => {
+    const { t, w } = weekOf(adv, { run_gap_days: 60 });
+    const runs = w.days.flatMap((d) => d.runs);
+    expect(runs).toHaveLength(t.runs.length);
+    for (const r of runs) {
       expect(r.run_type).toBe("run_walk");
-    expect(codes(w)).toContain("run_walk_capped");
+      expect(r.counts_as_hard).toBe(false);
+      expect(r.minutes).toBeLessThanOrEqual(30);
+    }
+    expect(codes(w)).not.toContain("run_walk_capped");
   });
 });
 

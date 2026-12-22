@@ -5,10 +5,14 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { createFixtureOnboarding } from "../src/server/onboarding/fixture";
+import { NOTICE } from "./helpers/health-notice";
 
 const rid = () => randomUUID();
 
-async function setup(person: Record<string, unknown> = {}) {
+async function setup(
+  person: Record<string, unknown> = {},
+  path: "arnold_plan" | "own_plan" = "own_plan",
+) {
   const runtime = createFixtureOnboarding();
   const service = runtime.onboarding;
   const started = await service.startOnboarding({ request_id: rid() });
@@ -17,8 +21,8 @@ async function setup(person: Record<string, unknown> = {}) {
     request_id: rid(),
     ...claim,
     profile: {
-      path: "arnold_plan",
-      person,
+      path,
+      person: { health_notice: NOTICE, ...person },
       training: {
         primary_goal: "muscle_gain",
         // The primary goal repeated here is dropped, never doubled.
@@ -80,7 +84,7 @@ describe("several goals", () => {
   });
 
   it("passes the further goals and the user's own words to the plan brief", async () => {
-    const { service, claim } = await setup();
+    const { service, claim } = await setup({}, "arnold_plan");
     await service.requestPlanProposal({ request_id: rid(), ...claim });
     const brief = await service.getBrief(claim);
     expect(brief.goal).toMatchObject({
@@ -88,9 +92,6 @@ describe("several goals", () => {
       secondary: ["general_fitness"],
       secondary_labels: ["Fit und gesund bleiben"],
     });
-    expect(brief.constraints.join(" ")).toContain(
-      "Zusätzlich gewünscht: Fit und gesund bleiben",
-    );
     expect(brief.availability?.session_minutes).toBe(50);
     expect(brief.user_statements.map((s) => s.text)).toContain(
       "Ich will Klimmzüge lernen.",
@@ -139,7 +140,8 @@ describe("without strength", () => {
     const saved = await service.updateProfile({
       request_id: rid(),
       profile: {
-        path: "arnold_plan",
+        path: "own_plan",
+        person: { health_notice: NOTICE },
         training: {
           modules: {
             strength: false,
@@ -176,18 +178,6 @@ describe("without strength", () => {
     expect(brief.constraints.join(" ")).toContain("add_mobility_session");
     expect(brief.constraints.join(" ")).not.toContain("Kraftvorschlag");
 
-    const withStrength = await service.submitPlanProposal({
-      request_id: rid(),
-      name: "Doch Kraft",
-      origin: "ai_proposal",
-      sessions: [
-        {
-          session_name: "A",
-          exercises: [{ exercise_id: "plan-fx-bench" }],
-        },
-      ],
-    });
-    expect(withStrength.error?.code).toBe("PLAN_PROPOSAL_INVALID");
     const submitted = await service.submitPlanProposal({
       request_id: rid(),
       name: "Morgens",

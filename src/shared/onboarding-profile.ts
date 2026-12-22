@@ -21,9 +21,7 @@ import type { IsoWeekday } from "../analytics/planner/types.js";
 import { HEALTH_NOTICE_TEXT_VERSION } from "./health-notice.js";
 import {
   BODY_AREA_LABEL,
-  DAILY_ACTIVITY_LABEL,
   ENVIRONMENT_LABEL,
-  EQUIPMENT_LABEL,
   EXPERIENCE_LABEL,
   FIELD_STEP,
   GOAL_LABEL,
@@ -35,11 +33,9 @@ import {
   SESSION_MINUTES_MAX,
   SESSION_MINUTES_MIN,
   SPLIT_LABEL,
-  WEEKDAY_LABEL,
   KNOWN_LOAD_ANCHORS,
   KNOWN_LOAD_GROUPS,
   modulesOf,
-  normalizeKnownLoads,
   cardMobility,
   environmentOfPlaces,
   experienceOf,
@@ -59,11 +55,9 @@ import {
   type OpenQuestion,
   type OnboardingValidationIssue,
   type OnboardingValidationResult,
-  type RequiredFieldsRoute,
   type RequiredProfileField,
   type TempProtectArea,
   type TrainingSessionInputLike,
-  FOCUS_AREA_LABEL,
   trainsAtHome,
 } from "./onboarding-contract.js";
 import {
@@ -77,7 +71,6 @@ import {
   weekSessionSplit,
   type WeekSessionSplit,
 } from "./run-start.js";
-import { strengthDaysOf } from "../analytics/plan-insights.js";
 import { dayBudgetBlocks, dayBudgetOf, type DayBudget } from "./day-budget.js";
 import { type MobilityPreference } from "./mobility-contract.js";
 
@@ -174,6 +167,23 @@ export type WeekDaySplit =
       runsWithStrength: number;
     };
 
+/** Whether the strength days and the runs are named, as weekdays or a count. */
+export function daysNamed(training: OnboardingProfile["training"]): {
+  strength: boolean;
+  runs: boolean;
+} {
+  const changing = training.days_change_weekly === true;
+  return {
+    strength:
+      (!changing && (training.training_days?.length ?? 0) > 0) ||
+      training.strength_days_per_week !== undefined,
+    runs:
+      (!changing && (training.run?.weekdays?.length ?? 0) > 0) ||
+      (changing ? runCountOf(training.run) : training.run?.runs_per_week) !=
+        null,
+  };
+}
+
 export function weekDaySplitOf(
   training: OnboardingProfile["training"],
 ): WeekDaySplit {
@@ -182,13 +192,7 @@ export function weekDaySplitOf(
     return { mode: "single", total };
   if (readsLegacyDays(training)) return { mode: "legacy", total };
   if (total === null) return { mode: "open", total };
-  const changing = training.days_change_weekly === true;
-  const strengthNamed =
-    (!changing && (training.training_days?.length ?? 0) > 0) ||
-    training.strength_days_per_week !== undefined;
-  const runsNamed =
-    (!changing && (training.run?.weekdays?.length ?? 0) > 0) ||
-    (changing ? runCountOf(training.run) : training.run?.runs_per_week) != null;
+  const { strength: strengthNamed, runs: runsNamed } = daysNamed(training);
   if (!strengthNamed && !runsNamed) return { mode: "open", total };
   const budget = trainingDayBudget(training);
   if (strengthNamed && runsNamed)
@@ -288,47 +292,6 @@ export function cardioOf(
 }
 
 /**
- * What the server fills in a proposal of Arnold's before it is stored
- * (OBP-001): the cardio minutes (`cardioOf`) and, when the user chose fixed
- * training days, the weekday of each strength session without one, spread
- * over the days not yet taken (`strengthDaysOf`; with `split` the days
- * between stay for the runs). An own plan stays as the user brought it.
- */
-export function withSessionDefaults<
-  T extends {
-    preferred_weekday?: number | null;
-    cardio_finisher_min?: number | null;
-  },
->(profile: OnboardingProfile, sessions: readonly T[]): T[] {
-  const training = profile.training;
-  if (profile.path !== "arnold_plan" || !wantsStrength(training))
-    return [...sessions];
-  const chosen = (training.training_days ?? []).map(
-    (day) => WEEKDAYS.indexOf(day) + 1,
-  );
-  const taken = new Set(
-    sessions.map((s) => s.preferred_weekday).filter((d) => d != null),
-  );
-  const open = sessions.filter((s) => s.preferred_weekday === undefined);
-  const days =
-    strengthDaysOf(
-      chosen.filter((d) => !taken.has(d)),
-      open.length,
-    ) ?? [];
-  let next = 0;
-  return sessions.map((session) => {
-    const cardio = cardioOf(training, session.cardio_finisher_min);
-    const day =
-      session.preferred_weekday === undefined ? days[next++] : undefined;
-    return {
-      ...session,
-      ...(cardio !== null ? { cardio_finisher_min: cardio } : {}),
-      ...(day !== undefined ? { preferred_weekday: day } : {}),
-    };
-  });
-}
-
-/**
  * The run details the running module needs before a plan can be asked for.
  * They are required answers (`requiredFieldsFor`); unknown is unknown,
  * never 0.
@@ -341,9 +304,10 @@ export function runSetupState(training: OnboardingProfile["training"]): {
   const run = training.run;
   const ready =
     run !== undefined &&
-    (hasRunNumbers(run) ||
-      (((run.aims?.length ?? 0) > 0 || run.goal !== undefined) &&
-        isBackgroundComplete(run.background)));
+    ((run.aims?.length ?? 0) > 0 ||
+      run.goal !== undefined ||
+      hasRunNumbers(run)) &&
+    isBackgroundComplete(run.background);
   return { required, ready: !required || ready };
 }
 
@@ -363,11 +327,10 @@ function daySplitAnswered(training: OnboardingProfile["training"]): boolean {
   if (readsLegacyDays(training)) return true;
   if (dayBudgetProblem(training) !== null) return false;
   if (training.days_per_week == null) return true;
-  return (
-    training.days_change_weekly !== true ||
-    (training.strength_days_per_week !== undefined &&
-      runCountOf(training.run) !== null)
-  );
+  // Owner, 22.12.2026: the user names the strength days and the runs, Arnold
+  // never shares the days between them on its own.
+  const { strength, runs } = daysNamed(training);
+  return strength && runs;
 }
 
 /** Whether a required field holds an answer. Unknown is unanswered, never 0. */
@@ -388,8 +351,8 @@ function isAnswered(
     case "training.environment":
       return training[field.slice("training.".length) as "experience"] != null;
     // Running: the card's goals and status. A run profile named in full
-    // (runs, minutes, longest run, place) answers both, as it did before the
-    // card asked the status.
+    // (runs, minutes, longest run, place) answers the goals. The status is
+    // asked in any case: no plan can be built without it (22.12.2026).
     case "training.run.aims":
       return (
         (training.run?.aims?.length ?? 0) > 0 ||
@@ -397,10 +360,7 @@ function isAnswered(
         hasRunNumbers(training.run)
       );
     case "training.run.background":
-      return (
-        isBackgroundComplete(training.run?.background) ||
-        hasRunNumbers(training.run)
-      );
+      return isBackgroundComplete(training.run?.background);
     case "training.job":
       return training.job !== undefined;
     case "training.mobility_focus":
@@ -441,15 +401,13 @@ function isAnswered(
 /** The required answers for this profile's path and modules. */
 export function requiredFieldsOf(
   profile: OnboardingProfile,
-  route: RequiredFieldsRoute = "v1",
 ): RequiredProfileField[] {
   const modules = modulesOf(profile.training);
-  const fields = requiredFieldsFor(profile.path, modules, route);
+  const fields = requiredFieldsFor(profile.path, modules);
   // 22.12.2026: strength at home without a word on the equipment gave a
   // short bodyweight plan without any pull, in silence. The equipment there
   // is asked before the plan ("keine" is an answer); right after the place.
   if (
-    route === "v2" &&
     profile.path === "arnold_plan" &&
     modules.strength !== false &&
     trainsAtHome(profile.training)
@@ -463,9 +421,8 @@ export function requiredFieldsOf(
 /** The required answers that are still missing, in asking order. */
 export function missingRequiredFields(
   profile: OnboardingProfile,
-  route: RequiredFieldsRoute = "v1",
 ): RequiredProfileField[] {
-  return requiredFieldsOf(profile, route).filter(
+  return requiredFieldsOf(profile).filter(
     (field) => !isAnswered(profile, field),
   );
 }
@@ -479,17 +436,13 @@ export function missingRequiredFields(
  */
 export function firstOpenStep(
   profile: OnboardingProfile,
-  route: RequiredFieldsRoute = "v1",
 ): OnboardingStep | undefined {
-  const field = missingRequiredFields(profile, route)[0];
+  const field = missingRequiredFields(profile)[0];
   return field ? FIELD_STEP[field] : undefined;
 }
 
-export const isProfileComplete = (
-  profile: OnboardingProfile,
-  route: RequiredFieldsRoute = "v1",
-) =>
-  profile.path !== null && missingRequiredFields(profile, route).length === 0;
+export const isProfileComplete = (profile: OnboardingProfile) =>
+  profile.path !== null && missingRequiredFields(profile).length === 0;
 
 const RUN_QUESTION =
   "Laufen: fit bleiben, schneller oder länger? Wie oft bist du in den letzten 3 Monaten gelaufen, seit wann läufst du, und gab es eine längere Pause?";
@@ -530,7 +483,7 @@ const REQUIRED_QUESTION: Record<RequiredProfileField, string> = {
   "training.mobility.morning.minutes": MORNING_QUESTION,
   "training.mobility.morning.weekdays": MORNING_QUESTION,
   "training.run_placement":
-    "Wie viele deiner Trainingstage sind Krafttage und wie viele Lauftage? Ein Lauf an einem Krafttag kommt nach dem Krafttraining.",
+    "Wie viele Krafttage und wie viele Läufe pro Woche? Der Plan hält sich genau daran. Und was ist dir wichtiger: Kraft, Laufen oder beides gleich?",
   "person.health_notice":
     "Bitte bestätige den Gesundheitshinweis und dass du mindestens 18 Jahre alt bist.",
   "training.modules":
@@ -554,12 +507,11 @@ const REQUIRED_QUESTION: Record<RequiredProfileField, string> = {
 export function openQuestions(
   profile: OnboardingProfile,
   runSetup: { required: boolean; ready: boolean },
-  route: RequiredFieldsRoute = "v1",
 ): OpenQuestion[] {
   // Fields asked with one question become one question (the run details,
   // the morning routine's days and minutes).
   const questions: OpenQuestion[] = [];
-  for (const field of missingRequiredFields(profile, route)) {
+  for (const field of missingRequiredFields(profile)) {
     const ask =
       (field === "training.run_placement"
         ? dayBudgetProblem(profile.training)
@@ -635,11 +587,10 @@ const issue = (
  */
 export function validateProfile(
   profile: OnboardingProfile,
-  route: RequiredFieldsRoute = "v1",
 ): OnboardingValidationResult {
   const found: OnboardingValidationIssue[] = [];
 
-  for (const field of missingRequiredFields(profile, route))
+  for (const field of missingRequiredFields(profile))
     found.push(
       issue("error", {
         code: MISSING_FIELD_CODE[field],
@@ -720,7 +671,7 @@ export function validateProfile(
       (training.equipment?.length ?? 0) === 0) ||
     (training.environment === "home" &&
       training.equipment === undefined &&
-      !requiredFieldsOf(profile, route).includes("training.equipment"))
+      !requiredFieldsOf(profile).includes("training.equipment"))
   )
     found.push(
       issue("recommendation", {
@@ -787,13 +738,10 @@ function result(
 }
 
 /** Which collection steps already have all of their answers. */
-function completedSteps(
-  profile: OnboardingProfile,
-  route: RequiredFieldsRoute,
-): OnboardingStep[] {
+function completedSteps(profile: OnboardingProfile): OnboardingStep[] {
   if (profile.path === null) return [];
   const done: OnboardingStep[] = ["welcome"];
-  if (isProfileComplete(profile, route))
+  if (isProfileComplete(profile))
     done.push(profile.path === "own_plan" ? "own_plan" : "profile");
   return done;
 }
@@ -810,18 +758,15 @@ export function buildProgress(
     step: OnboardingStep;
     can_request_plan: boolean;
     can_confirm_plan: boolean;
-    /** The planner route; absent means v1. */
-    route?: RequiredFieldsRoute;
   },
 ): OnboardingProgress {
-  const route = context.route ?? "v1";
-  const required = requiredFieldsOf(profile, route);
-  const missing = missingRequiredFields(profile, route);
+  const required = requiredFieldsOf(profile);
+  const missing = missingRequiredFields(profile);
   // The path itself counts as the first answer, so choosing a button moves the
   // bar. The own-plan path has no further questions.
   const total = required.length + (profile.path === null ? 0 : 1);
   const answered = total - missing.length;
-  const complete = isProfileComplete(profile, route);
+  const complete = isProfileComplete(profile);
   // The bar covers the whole setup, not just the questions: answers are the
   // first 70%, the plan and its confirmation the rest.
   const base =
@@ -829,7 +774,7 @@ export function buildProgress(
   const tail = context.can_confirm_plan ? 20 : complete ? 10 : 0;
   return {
     current_step: context.step,
-    completed_steps: completedSteps(profile, route),
+    completed_steps: completedSteps(profile),
     answered_required: answered,
     total_required: total,
     profile_complete: complete,
@@ -895,69 +840,32 @@ export function exerciseBudget(minutes: number): { min: number; max: number } {
 }
 
 /**
- * The starter exercises the user's place and equipment allow; null while that
- * is unknown (no environment, or home or outdoor without listed equipment).
- */
-function possibleExerciseIds(
-  training: OnboardingProfile["training"],
-): ReadonlySet<string> | null {
-  const owned = training.equipment ?? [];
-  const known =
-    training.environment === "gym" ||
-    training.environment === "mixed" ||
-    ((training.environment === "home" || training.environment === "outdoor") &&
-      owned.length > 0);
-  return known
-    ? new Set(
-        exercisesFor(training.environment, owned).map((e) => e.exercise_id),
-      )
-    : null;
-}
-
-/**
- * The exercises a brief offers. Only what the model may choose from, so it has
- * less to read: nothing without a strength part; the own plan gets everything
- * (it is transcribed as it is); otherwise without avoided exercises and
- * without those the equipment does not allow (a preferred one stays, and the
- * user's own exercises are never judged). A proposal may still use any active
- * exercise: this narrows the brief, not what is accepted.
+ * The exercises the brief of an own plan offers for copying it. Catalog 4
+ * stays out unless the user prefers one of them, to keep the brief small; a
+ * plan may still use any active exercise. An Arnold plan needs none: the
+ * server fills its places itself.
  */
 function briefCatalog(
   profile: OnboardingProfile,
   exercises: readonly ArnoldExercise[],
 ): ArnoldExercise[] {
-  const training = profile.training;
-  const avoided = new Set(training.avoided_exercise_ids ?? []);
-  const preferred = new Set(training.preferred_exercise_ids ?? []);
-  // Catalog 4 stays out of this route's brief unless the user prefers it
-  // (W1-04, removed with W8-03).
-  const active = exercises.filter(
+  if (profile.path !== "own_plan") return [];
+  const preferred = new Set(profile.training.preferred_exercise_ids ?? []);
+  return exercises.filter(
     (exercise) =>
       exercise.status === "active" &&
       (!CATALOG_4_NEW_IDS.has(exercise.exercise_id) ||
         preferred.has(exercise.exercise_id)),
   );
-  if (profile.path === "own_plan") return active;
-  if (!wantsStrength(training)) return [];
-  const possible = possibleExerciseIds(training);
-  return active.filter(
-    ({ exercise_id }) =>
-      !avoided.has(exercise_id) &&
-      (!possible ||
-        possible.has(exercise_id) ||
-        preferred.has(exercise_id) ||
-        !starterExercise(exercise_id)),
-  );
 }
 
 /**
- * The brief.
+ * The facts of the brief, and for an own plan the whole of it. The week, the
+ * task and the constraints of an Arnold plan are added by `buildBriefV2`.
  *
- * Everything a plan proposal needs. The `constraints` and `must_not_invent`
- * lists are written for a model to follow literally, because they are the
- * difference between a plausible plan and a fabricated one: unknown loads stay
- * empty, exercise ids come from the catalog, and the day count matches what
- * the user said.
+ * The `constraints` and `must_not_invent` lists are written for a model to
+ * follow literally: unknown loads stay empty, exercise ids come from the
+ * catalog, and nothing is added to what the user said.
  */
 export function buildBrief(
   profile: OnboardingProfile,
@@ -1091,7 +999,7 @@ export function buildBrief(
         "Jede genannte Übung der passenden exercise_id aus exercise_catalog zuordnen. Gibt es keine passende Übung, sie nicht weglassen: in custom_exercises mit key (custom:1, custom:2 …) und name_de so beschreiben, wie der Nutzer sie nennt, und in der Einheit key als exercise_id verwenden. Arnold legt sie als eigene Übung an. Dazu immer die trainierten Muskeln (primary_muscles, bei Bedarf secondary_muscles) und die Art (kind) angeben, damit Arnold ihre Sätze mitzählt; Gerät und Lastbasis nur, wenn eindeutig.",
         "Nicht genannte Sätze oder Wiederholungen nicht erfinden: offen lassen und in open_questions nennen; der Nutzer ergänzt sie im Chat.",
         ...shared,
-        ...(mobility ? mobilityConstraints(mobility, "own") : []),
+        ...(mobility ? mobilityConstraints(mobility) : []),
       ],
     };
 
@@ -1100,7 +1008,7 @@ export function buildBrief(
       ...base,
       path: "arnold_plan",
       ...(runs && training.run ? { running: training.run } : {}),
-      task: "Der Nutzer will kein Krafttraining. Zuerst submit_onboarding_plan_proposal (origin ai_proposal) mit sessions: [] aufrufen, danach die gewählten Einheiten mit update_plan_draft in denselben Entwurf legen. Erst dann den Plan zeigen.",
+      task: "",
       goal: null,
       experience: null,
       experience_label: null,
@@ -1109,11 +1017,7 @@ export function buildBrief(
       environment_label: null,
       equipment: [],
       split: null,
-      constraints: [
-        "Kein Krafttraining planen: sessions bleibt leer. Keine Ernährung, keine medizinischen Hinweise.",
-        ...(runs ? runConstraints(training, false) : []),
-        ...(mobility ? mobilityConstraints(mobility, "direct") : []),
-      ],
+      constraints: [],
     };
 
   // Guarded by isProfileComplete: the Arnold path has every required answer.
@@ -1127,88 +1031,16 @@ export function buildBrief(
   const cardio = cardioOf(training, undefined);
   // The cardio after the session counts in its minutes (OBP-001).
   const budget = exerciseBudget(Math.max(minutes - (cardio ?? 0), 15));
-  const split = training.split ?? "auto";
-  const fitting = splitsForDays(strengthSessions);
   const weekdays = training.training_days ?? [];
   const secondaryGoals = (training.secondary_goals ?? []).filter(
     (g) => g !== goal,
   );
 
-  const constraints = [
-    week.placement === "split"
-      ? `Genau ${strengthSessions} Trainingseinheiten mit Krafttraining pro Woche planen: Der Nutzer trainiert an ${days} Tagen insgesamt, ${week.run_sessions} davon sind Lauftage${weekdays.length ? ` (gewählte Tage: ${weekdays.map((day) => WEEKDAY_LABEL[day]).join(", ")}; Kraft und Laufen auf diese Tage verteilen, nie zusätzliche Tage)` : ""}.`
-      : `Genau ${strengthSessions} Trainingseinheiten mit Krafttraining pro Woche planen${weekdays.length ? ` (an ${weekdays.map((day) => WEEKDAY_LABEL[day]).join(", ")})` : ""}.`,
-    weekdays.length
-      ? "Arnold legt jede Krafteinheit auf einen der gewählten Tage (preferred_weekday je Einheit). Nur setzen, wenn der Nutzer einen anderen Tag will; später mit update_plan_draft und set_session_weekday änderbar."
-      : "Feste Wochentage sind nicht gewählt. preferred_weekday je Einheit nur setzen, wenn der Nutzer Tage nennt; später mit update_plan_draft und set_session_weekday.",
-    `Jede Einheit soll in etwa ${minutes} Minuten durchführbar sein: ${budget.min} bis ${budget.max} Übungen pro Einheit${cardio ? ` (das Cardio danach ist mitgerechnet)` : ""}.`,
-    split === "auto"
-      ? `Die Aufteilung frei wählen, passend zu ${days} Trainingstagen (sinnvoll: ${fitting
-          .filter((option) => option !== "auto")
-          .map((option) => SPLIT_LABEL[option])
-          .join(
-            ", ",
-          )}). Jede Muskelgruppe soll mindestens einmal pro Woche trainiert werden.`
-      : `Gewünschte Aufteilung: ${SPLIT_LABEL[split]}${fitting.includes(split) ? "" : `. Sie passt nicht ideal zu ${days} Tagen; so umsetzen, dass jede Muskelgruppe trotzdem regelmäßig drankommt`}.`,
-    environment === "gym"
-      ? "Die volle Geräteauswahl eines Fitnessstudios darf genutzt werden."
-      : environment === "mixed"
-        ? "Übungen bevorzugen, die sich sowohl im Studio als auch zuhause umsetzen lassen."
-        : `Nur Übungen planen, die ${environment === "home" ? "zuhause" : "draußen"} mit ${
-            training.equipment?.length
-              ? `diesen Geräten möglich sind: ${training.equipment.map((item) => EQUIPMENT_LABEL[item]).join(", ")}${environment === "outdoor" ? ", Klimmzugstange, Barren" : ""}`
-              : environment === "outdoor"
-                ? "Körpergewicht, Klimmzugstange und Barren möglich sind"
-                : "dem eigenen Körpergewicht möglich sind"
-          }.`,
-    experience === "beginner"
-      ? "Für Anfänger: überwiegend Grundübungen, eher wenige Sätze pro Übung (2–3) und leicht erlernbare Varianten."
-      : experience === "advanced"
-        ? "Für Erfahrene: mehr Trainingsvolumen und gezielte Isolationsübungen sind angemessen."
-        : "Für Fortgeschrittene: Grundübungen plus ergänzende Isolationsübungen.",
-    ...shared,
-  ];
-  if (secondaryGoals.length)
-    constraints.push(
-      `Hauptziel ist ${GOAL_LABEL[goal]}. Zusätzlich gewünscht: ${secondaryGoals.map((g) => GOAL_LABEL[g]).join(", ")}. Diese Ziele mit berücksichtigen, aber dem Hauptziel unterordnen.`,
-    );
-  const performance = currentStrengthText(training);
-  if (performance)
-    constraints.push(
-      `Aktuelle Leistung laut Nutzer: ${performance}. Übungsauswahl, Wiederholungsbereiche und Progression daran ausrichten. Startgewichte setzt Arnold daraus selbst; nicht nachrechnen.`,
-    );
-  if (cardio)
-    constraints.push(
-      `Ziel Abnehmen: nach jeder Krafteinheit 10 bis 15 Minuten lockeres Cardio (Rad, Crosstrainer, zügiges Gehen), im Plan als cardio_finisher_min je Einheit. Ohne Angabe setzt Arnold ${cardio} Minuten. Dem Nutzer kurz erklären: Das Cardio ergänzt den Energieverbrauch, die Kraft erhält die Muskeln. Es zählt in die ${minutes} Minuten. Abwählbar mit update_plan_draft und set_cardio_finisher (null). Keine Ernährungs- oder Kalorienangaben.`,
-    );
-  if (runs) constraints.push(...runConstraints(training, true));
-  if (mobility) constraints.push(...mobilityConstraints(mobility, "after"));
-  if (training.job)
-    constraints.push(
-      `Alltag des Nutzers: ${DAILY_ACTIVITY_LABEL[training.job]}. Bei viel Sitzen Hüfte, oberen Rücken und hintere Kette etwas mehr beachten; das ist eine Trainingsvorliebe, keine Diagnose.`,
-    );
-  if (training.focus_muscle_groups?.length)
-    constraints.push(
-      `Schwerpunkt auf ${training.focus_muscle_groups.map((group) => MUSCLE_GROUP_LABEL[group]).join(", ")}: diese Muskelgruppen etwas häufiger oder mit mehr Sätzen trainieren, ohne die übrigen zu vernachlässigen.`,
-    );
-  if (training.focus_areas?.length)
-    constraints.push(
-      `Der Nutzer will besonders ${training.focus_areas.map((a) => FOCUS_AREA_LABEL[a]).join(" und ")} ausbauen: Arnold gibt diesen Bereichen mehr Sätze; bei der Übungswahl dort bewährte, gut steigerbare Übungen nehmen und die Erklärung darauf eingehen.`,
-    );
-  if (preferred.length)
-    constraints.push(
-      `Diese Übungen bevorzugt einplanen, wenn sie fachlich passen: ${preferred.map((ref) => ref.name_de).join(", ")}.`,
-    );
-  if (avoided.length)
-    constraints.push(
-      `Diese Übungen nicht einplanen: ${avoided.map((ref) => ref.name_de).join(", ")}.`,
-    );
-
   return {
     ...base,
     path: "arnold_plan",
     ...(runs && training.run ? { running: training.run } : {}),
-    task: "Aus diesen Angaben einen Trainingsplan erstellen und mit submit_onboarding_plan_proposal (origin ai_proposal) als Entwurf übergeben.",
+    task: "",
     goal: {
       primary: goal,
       primary_label: GOAL_LABEL[goal],
@@ -1234,39 +1066,22 @@ export function buildBrief(
     environment,
     environment_label: ENVIRONMENT_LABEL[environment],
     equipment: training.equipment ?? [],
-    split: { preference: split, label: SPLIT_LABEL[split], fitting },
-    constraints,
+    split: null,
+    constraints: [],
   };
 }
 
 /**
- * Checks a proposal against the profile it was built for.
- *
- * Structural validity is the plan service's job; this is the onboarding layer's
- * question: does what came back actually answer what the user asked for? A
- * four-day plan for someone who said three days is a mismatch worth naming even
- * though every row of it is storable.
+ * Checks an own plan handed over in the chat: it has a session (when strength
+ * is wanted) and no session is empty. Everything else is the user's choice;
+ * structural validity is the plan service's job.
  */
 export function validateProposalAgainstProfile(
   profile: OnboardingProfile,
   sessions: readonly TrainingSessionInputLike[],
 ): OnboardingValidationResult {
   const found: OnboardingValidationIssue[] = [];
-
-  const strength = wantsStrength(profile.training);
-  // An own plan is whatever the user brings; Arnold's follows the choice.
-  const arnold = profile.path === "arnold_plan";
-  if (arnold && !strength && sessions.length)
-    found.push(
-      issue("error", {
-        code: "PROPOSAL_NO_SESSION",
-        message:
-          "Krafttraining ist nicht gewählt. Den Vorschlag mit sessions: [] übergeben.",
-        field: "sessions",
-        step: "plan_review",
-      }),
-    );
-  if (!sessions.length && strength)
+  if (!sessions.length && wantsStrength(profile.training))
     found.push(
       issue("error", {
         code: "PROPOSAL_NO_SESSION",
@@ -1275,7 +1090,6 @@ export function validateProposalAgainstProfile(
         step: "plan_review",
       }),
     );
-
   for (const session of sessions)
     if (!session.exercises?.length)
       found.push(
@@ -1286,212 +1100,20 @@ export function validateProposalAgainstProfile(
           step: "plan_review",
         }),
       );
-
-  // The day count is a warning, not an error: the user may well accept a plan
-  // that groups their three days differently, and the editor lets them change
-  // it. Blocking it here would refuse a plan the user might want. An own plan
-  // has no stated day count to compare against.
-  const days = profile.training.days_per_week;
-  // With `split` some of the days are run days (`weekOf`).
-  const week = weekOf(profile.training);
-  if (
-    arnold &&
-    strength &&
-    days !== null &&
-    sessions.length &&
-    sessions.length !== week.strength_sessions
-  )
-    found.push(
-      issue("warning", {
-        code: "PROPOSAL_DAYS_MISMATCH",
-        message:
-          week.placement === "split"
-            ? `Der Vorschlag hat ${sessions.length} Krafteinheiten, gewünscht waren ${week.strength_sessions} (${days} Trainingstage insgesamt, davon ${week.run_sessions} zum Laufen). Im Chat lässt sich das anpassen.`
-            : `Der Vorschlag hat ${sessions.length} Trainingseinheiten, gewünscht waren ${days} Trainingstage pro Woche. Im Chat lässt sich das anpassen.`,
-        field: "sessions",
-        step: "plan_review",
-      }),
-    );
-
-  if (profile.path === "arnold_plan" && sessions.length)
-    found.push(...proposalFitIssues(profile, sessions));
-
   return result(found);
-}
-
-/** The exercise ids a session names; rows without a readable id are skipped. */
-function plannedIds(session: TrainingSessionInputLike): string[] {
-  const ids: string[] = [];
-  for (const row of session.exercises ?? []) {
-    const id = (row as { exercise_id?: unknown } | null)?.exercise_id;
-    if (typeof id === "string") ids.push(id);
-  }
-  return ids;
-}
-
-const nameOf = (id: string) => starterExercise(id)?.name_de ?? null;
-
-const kgText = (kg: number) => String(kg).replace(".", ",");
-
-/**
- * The weights and pull-ups the user named, as one line for the brief
- * ("Kniebeuge 100 kg × 5, Klimmzug +10 kg × 6"), or null when none.
- */
-export function currentStrengthText(
-  training: OnboardingProfile["training"],
-): string | null {
-  const parts = Object.entries(normalizeKnownLoads(training.known_loads)).map(
-    ([lift, entry]) =>
-      `${nameOf(lift) ?? lift} ${kgText(entry.kg)} kg × ${entry.reps}`,
-  );
-  const pullUp = training.known_pull_up;
-  if (pullUp)
-    parts.push(
-      `Klimmzug ${pullUp.added_kg > 0 ? `+${kgText(pullUp.added_kg)} kg` : "mit Körpergewicht"} × ${pullUp.reps}`,
-    );
-  return parts.length ? parts.join(", ") : null;
-}
-const listOf = (names: readonly string[]) =>
-  names.length > 1
-    ? `${names.slice(0, -1).join(", ")} und ${names[names.length - 1]}`
-    : names[0];
-
-/**
- * Three checks of a proposal against what the user said about themselves.
- *
- * - An exercise the user wants to avoid is refused (error): it contradicts an
- *   explicit answer.
- * - A starter-catalog exercise that needs equipment the user does not have, and
- *   more exercises than fit into the stated minutes, are only noted (warning):
- *   the user may train elsewhere sometimes or accept a longer session.
- *
- * What the profile does not say is not assumed: no environment (or home and
- * outdoor without any listed equipment) means no equipment finding, and no
- * session length means no time finding. Exercises outside the starter catalog,
- * such as the user's own, are never judged.
- */
-export function proposalFitIssues(
-  profile: OnboardingProfile,
-  sessions: readonly TrainingSessionInputLike[],
-): OnboardingValidationIssue[] {
-  const found: OnboardingValidationIssue[] = [];
-  const training = profile.training;
-
-  const avoided = new Set(training.avoided_exercise_ids ?? []);
-  if (avoided.size) {
-    const hits = unique(
-      sessions.flatMap(plannedIds).filter((id) => avoided.has(id)),
-    );
-    if (hits.length)
-      found.push(
-        issue("error", {
-          code: "PROPOSAL_AVOIDED_EXERCISE",
-          message: `Der Vorschlag enthält ${listOf(hits.map((id) => nameOf(id) ?? "eine Übung, die du vermeiden möchtest"))}, die du ausgeschlossen hast. Bitte einen Vorschlag ohne ${hits.length === 1 ? "diese Übung" : "diese Übungen"} machen.`,
-          field: "sessions",
-          step: "plan_review",
-        }),
-      );
-  }
-
-  const possible = possibleExerciseIds(training);
-  if (possible) {
-    const missing = unique(
-      sessions
-        .flatMap(plannedIds)
-        .filter((id) => starterExercise(id) && !possible.has(id)),
-    );
-    if (missing.length)
-      found.push(
-        issue("warning", {
-          code: "PROPOSAL_EQUIPMENT_MISSING",
-          message: `${listOf(missing.map((id) => nameOf(id)!))} ${missing.length === 1 ? "braucht" : "brauchen"} Geräte, die du nicht angegeben hast. Im Chat lässt sich ${missing.length === 1 ? "die Übung" : "das"} ersetzen.`,
-          field: "sessions",
-          step: "plan_review",
-        }),
-      );
-  }
-
-  const minutes = training.session_minutes;
-  if (minutes !== null && minutes !== undefined) {
-    // The cardio after a session counts in its minutes (OBP-001).
-    const maxOf = (s: TrainingSessionInputLike) =>
-      exerciseBudget(
-        Math.max(
-          minutes - (cardioOf(training, s.cardio_finisher_min) ?? 0),
-          15,
-        ),
-      ).max;
-    const long = sessions.filter((s) => plannedIds(s).length > maxOf(s));
-    const max = long.length ? maxOf(long[0]) : 0;
-    const cardio = long.some((s) => cardioOf(training, s.cardio_finisher_min));
-    if (long.length)
-      found.push(
-        issue("warning", {
-          code: "PROPOSAL_OVER_TIME_BUDGET",
-          message: `${long.length === 1 ? `Die Einheit "${long[0].session_name}" hat` : `Die Einheiten ${listOf(long.map((s) => `"${s.session_name}"`))} haben`} mehr Übungen, als in ${minutes} Minuten sinnvoll Platz haben (höchstens ${max}${cardio ? ", das Cardio danach mitgerechnet" : ""}). Im Chat lässt sich das kürzen.`,
-          field: "sessions",
-          step: "plan_review",
-        }),
-      );
-  }
-
-  return found;
 }
 
 const ordered = <T extends string>(values: readonly T[], order: readonly T[]) =>
   order.filter((value) => values.includes(value));
 const unique = <T>(values: readonly T[]) => [...new Set(values)];
 
-/**
- * How runs and strength share the week (OBP-001, Kevin 09.12.2026), as one
- * rule for the brief: the days in total (`weekOf`), or a stored placement of
- * the old meaning (`readsLegacyDays`).
- */
-function runPlacementRule(training: OnboardingProfile["training"]): string {
-  const week = weekOf(training);
-  const days = training.days_per_week ?? 0;
-  switch (week.placement) {
-    case "split": {
-      // Kevin 09.12.2026: a run on a strength day comes after strength.
-      const shared = Math.max(
-        0,
-        week.strength_sessions + week.run_sessions - week.training_days,
-      );
-      return `Die ${days} Trainingstage sind die Gesamtzahl: ${week.strength_sessions} Krafteinheiten und ${week.run_sessions} Läufe, keine zusätzlichen Tage.${shared ? ` ${shared} ${shared === 1 ? "Lauf kommt" : "Läufe kommen"} nach dem Krafttraining am selben Tag (preferred_weekday wie die Krafteinheit), nur locker.` : ""} Die übrigen Läufe mit preferred_weekday auf Tage ohne Krafteinheit legen, möglichst nicht direkt vor einem Beintag.`;
-    }
-    case "combine":
-      return `Laufen kommt an Krafttagen nach dem Krafttraining: ${week.strength_sessions} Krafttage, die Läufe am selben Tag (preferred_weekday wie die Krafteinheit), keine zusätzlichen Tage. Nur lockere Läufe (run_type base, recovery oder run_walk), keine Intervalle oder Tempoläufe.`;
-    case "extra":
-      return `Laufen kommt an zusätzlichen Tagen: ${week.strength_sessions} Krafttage plus ${week.run_sessions} Lauftage, zusammen ${week.training_days} Tage. Die Läufe mit preferred_weekday auf Tage ohne Krafteinheit legen.`;
-    default:
-      // Unreachable since 09.12.2026: without a stored placement the days
-      // are the total (`weekOf`).
-      return `Die ${days} Trainingstage sind die Gesamtzahl: ${week.strength_sessions} Krafteinheiten und ${week.run_sessions} Läufe, keine zusätzlichen Tage.`;
-  }
-}
-
-/** The rules for mobility in a proposal, written like the run rules. */
-/** How the runs get into the draft, with or without a strength part. */
-function runConstraints(
-  training: OnboardingProfile["training"],
-  strength: boolean,
-): string[] {
-  return [
-    "Der Nutzer möchte laufen und hat seine Laufangaben in der Einrichtung gemacht. Sie stehen im Feld running: aims (fitness = fit bleiben, faster = schneller werden, longer = länger laufen), background (recent: Läufe in den letzten 3 Monaten gt10 = mehr als 10, lt10 = weniger als 10, none = gar nicht; years: Erfahrung lt1, 1to3, gt3; pause: letzte längere Pause), optional Läufe und Minuten pro Woche, längster Lauf, Umfeld, Wettkampf, Zielzeit, Referenz. Sie werden beim Abschluss ins Laufprofil übernommen. Nicht noch einmal abfragen; fehlende Minuten sind unbekannt, nicht schätzen.",
-    `${strength ? "Nach dem Kraftvorschlag " : ""}Laufeinheiten in denselben Entwurf legen: update_plan_draft mit add_run_session (session_name, run_type, optional preferred_weekday). Anzahl der Läufe: ${strength ? weekOf(training).run_sessions : (runsPerWeekOf(training.run) ?? "nach Laufstand")} pro Woche, im Zweifel eher weniger; wer zuletzt kaum oder gar nicht gelaufen ist, beginnt mit lockeren Läufen oder Lauf-Geh. Höchstens zwei harte Läufe pro Woche.`,
-    ...(strength ? [runPlacementRule(training)] : []),
-    "Tempi, Pulszonen, Streckenlängen und Steigerungen nie selbst festlegen oder nennen: Das berechnet Arnold aus dem Laufprofil. Keine Wettkampfzeit versprechen.",
-  ];
-}
-
+/** How the mobility of an own plan gets into the draft. */
 function mobilityConstraints(
   mobility: Extract<MobilityPreference, { wants: true }>,
-  /** When the sessions go into the draft. */
-  when: "own" | "after" | "direct",
 ): string[] {
   const rules = [
     "Der Nutzer möchte Mobility (Feld mobility und mobility_catalog im Brief) und hat seine Angaben in der Einrichtung gemacht. Nicht noch einmal abfragen.",
-    `Mobility kommt ${when === "own" ? "erst nach der Planübernahme " : when === "after" ? "erst nach dem Kraftvorschlag " : ""}in denselben Entwurf: update_plan_draft mit add_mobility_session. Nur Übungen aus mobility_catalog verwenden.`,
+    "Mobility kommt erst nach der Planübernahme in denselben Entwurf: update_plan_draft mit add_mobility_session. Nur Übungen aus mobility_catalog verwenden.",
   ];
   if (mobility.morning)
     rules.push(

@@ -36,8 +36,6 @@ import {
   missingRequiredFields,
   placeByIsoWeekday,
 } from "../src/shared/onboarding-profile";
-import type { PlannerRoute } from "../src/server/planner-config";
-import { PLANNER_MODES } from "./helpers/planner-modes";
 import { appDatabase, newAccount } from "./fixtures/arnold-db.js";
 
 const rid = () => randomUUID();
@@ -78,13 +76,14 @@ const STRENGTH_AND_RUN: OnboardingProfilePatch = {
   path: "arnold_plan",
   training: {
     ...STRENGTH,
+    strength_days_per_week: 1,
     modules: { running: true, mobility: false, morning_routine: false },
     run: { ...RUN },
   },
 };
 
-function setup(planner: PlannerRoute) {
-  const runtime = createFixtureOnboarding({ planner, clock });
+function setup() {
+  const runtime = createFixtureOnboarding({ clock });
   const { onboarding, onboardingRepository } = runtime;
   const update = (profile: OnboardingProfilePatch, expected?: number) =>
     onboarding.updateProfile({
@@ -112,74 +111,32 @@ const stored = (state: { session: { profile: unknown } } | null) =>
     training: Record<string, unknown>;
   };
 
-describe.each(PLANNER_MODES)("required answers, planner %s", (planner) => {
-  it("asks the old answers in both ways", async () => {
-    const { start, update } = setup(planner);
+describe("required answers", () => {
+  it("asks the training answers and the notice", async () => {
+    const { start, update } = setup();
     await start();
     const saved = await update(STRENGTH_ONLY);
     expect(saved.ok, saved.error?.message).toBe(true);
     const fields = saved.state!.progress.missing_fields;
-    // Strength only: no run placement is due, in neither way.
+    // Strength only: no run placement is due.
     expect(fields).not.toContain("training.run_placement");
-    expect(fields.includes("person.health_notice")).toBe(planner === "v2");
+    expect(fields.includes("person.health_notice")).toBe(true);
   });
 
-  it("asks the run placement and the notice only in v2 for strength plus running", async () => {
-    const { start, update } = setup(planner);
+  it("asks the notice, not the run placement, for strength plus running", async () => {
+    const { start, update } = setup();
     await start();
     const saved = await update(STRENGTH_AND_RUN);
     expect(saved.ok, saved.error?.message).toBe(true);
     const state = saved.state!;
     const missing = state.progress.missing_fields;
-    if (planner === "v1") {
-      expect(missing).toEqual([]);
-      expect(state.progress.profile_complete).toBe(true);
-      expect(state.allowed_events).toContain("REQUEST_PLAN");
-      expect(state.open_questions.map((q) => q.id)).not.toContain(
-        "person.health_notice",
-      );
-    } else {
-      // Kevin 09.12.2026: the days are the total; no placement is asked.
-      expect(missing).toEqual(["person.health_notice"]);
-      expect(state.progress.profile_complete).toBe(false);
-      expect(state.allowed_events).not.toContain("REQUEST_PLAN");
-      expect(state.open_questions.map((q) => q.id)).toEqual([
-        "person.health_notice",
-      ]);
-    }
-  });
-});
-
-describe("planner v1 stays as it was", () => {
-  it("refuses a health notice with the validation error and stores nothing", async () => {
-    const { start, update, repository } = setup("v1");
-    await start();
-    const refused = await update({ person: { health_notice: NOTICE } });
-    expect(refused.ok).toBe(false);
-    expect(refused.error?.code).toBe("VALIDATION_ERROR");
-    expect(
-      await repository.findHealthNotice(OWNER, HEALTH_NOTICE_TEXT_VERSION),
-    ).toBeUndefined();
-    const state = (await setupState(refused)).state;
-    expect(stored(state).person.health_notice).toBeUndefined();
-  });
-
-  it("takes a 17-year-old like before (no age rule)", async () => {
-    const { start, update } = setup("v1");
-    await start();
-    const saved = await update({ person: { age_years: 17 } });
-    expect(saved.ok, saved.error?.message).toBe(true);
-  });
-
-  it("refuses the long-run limit of the run profile", async () => {
-    const { runtime } = setup("v1");
-    const response = await runtime.runs.execute("update_run_profile", {
-      request_id: rid(),
-      long_run_minutes_max: 90,
-    });
-    expect(response.ok).toBe(false);
-    expect(response.error?.code).toBe("VALIDATION_ERROR");
-    expect((await runtime.runs.dataset(undefined)).runProfiles).toHaveLength(0);
+    // Kevin 09.12.2026: the days are the total; no placement is asked.
+    expect(missing).toEqual(["person.health_notice"]);
+    expect(state.progress.profile_complete).toBe(false);
+    expect(state.allowed_events).not.toContain("REQUEST_PLAN");
+    expect(state.open_questions.map((q) => q.id)).toEqual([
+      "person.health_notice",
+    ]);
   });
 });
 
@@ -192,7 +149,7 @@ async function setupState<T extends { state: unknown }>(response: T) {
 
 describe("planner v2: the health notice (I-24, R-F109-04)", () => {
   it("stores version and the server's time, in the profile and in the notice store", async () => {
-    const { start, update, repository } = setup("v2");
+    const { start, update, repository } = setup();
     await start();
     const saved = await update({ person: { health_notice: NOTICE } });
     expect(saved.ok, saved.error?.message).toBe(true);
@@ -221,7 +178,7 @@ describe("planner v2: the health notice (I-24, R-F109-04)", () => {
   });
 
   it("writes nothing when the session update is refused (atomic)", async () => {
-    const { start, update, repository } = setup("v2");
+    const { start, update, repository } = setup();
     await start();
     const stale = await update({ person: { health_notice: NOTICE } }, 999);
     expect(stale.ok).toBe(false);
@@ -232,7 +189,7 @@ describe("planner v2: the health notice (I-24, R-F109-04)", () => {
   });
 
   it("refuses an outdated text version, a withdrawal and a missing flag", async () => {
-    const { start, update } = setup("v2");
+    const { start, update } = setup();
     await start();
     const old = await update({
       person: { health_notice: { ...NOTICE, text_version: "hn-0" } },
@@ -249,7 +206,6 @@ describe("planner v2: the health notice (I-24, R-F109-04)", () => {
 
   it("keeps the first confirmation of a version when it is sent again", async () => {
     const later = createFixtureOnboarding({
-      planner: "v2",
       clock: (() => {
         let at = Date.parse(STAMP);
         return () => new Date((at += 60_000));
@@ -280,7 +236,7 @@ describe("planner v2: the health notice (I-24, R-F109-04)", () => {
   });
 
   it("asks again when the text version of the stored confirmation is not the current one", async () => {
-    const { start, update, repository } = setup("v2");
+    const { start, update, repository } = setup();
     await start();
     const saved = await update({
       ...STRENGTH_ONLY,
@@ -315,7 +271,7 @@ describe("planner v2: the health notice (I-24, R-F109-04)", () => {
   });
 
   it("a new setup does not ask again for a text confirmed earlier", async () => {
-    const { onboarding, start, update } = setup("v2");
+    const { onboarding, start, update } = setup();
     await start();
     await update({ person: { health_notice: NOTICE } });
     const cancelled = await onboarding.cancelOnboarding({ request_id: rid() });
@@ -333,14 +289,14 @@ const OWNER = "synthetic-onboarding-fixture";
 async function setupReadState(repository: OnboardingStateRepository) {
   const record = (await repository.findLatestByOwner(OWNER))!;
   return {
-    missing_fields: missingRequiredFields(record.session.profile, "v2"),
-    complete: isProfileComplete(record.session.profile, "v2"),
+    missing_fields: missingRequiredFields(record.session.profile),
+    complete: isProfileComplete(record.session.profile),
   };
 }
 
 describe("planner v2: the minimum age (D-172, AB-58)", () => {
   it("refuses 17 with AGE_BELOW_MINIMUM and stores nothing", async () => {
-    const { start, update, onboarding } = setup("v2");
+    const { start, update, onboarding } = setup();
     await start();
     const refused = await update({ person: { age_years: MIN_AGE_YEARS - 1 } });
     expect(refused.ok).toBe(false);
@@ -351,24 +307,31 @@ describe("planner v2: the minimum age (D-172, AB-58)", () => {
   });
 
   it("takes exactly 18", async () => {
-    const { start, update } = setup("v2");
+    const { start, update } = setup();
     await start();
     const saved = await update({ person: { age_years: MIN_AGE_YEARS } });
     expect(saved.ok, saved.error?.message).toBe(true);
     expect(stored(saved.state).person.age_years).toBe(MIN_AGE_YEARS);
   });
 
-  it("does not let an underage answer from before the switch reach a plan", async () => {
-    // A setup saved in v1 with age 17, opened by a v2 server.
-    const repository = new InMemoryOnboardingRepository();
-    const v1 = createFixtureOnboarding({ planner: "v1", clock, repository });
-    await v1.onboarding.startOnboarding({ request_id: rid() });
-    await v1.onboarding.updateProfile({
+  it("does not let an underage answer from before the rule reach a plan", async () => {
+    // A setup saved with age 17 before the age rule.
+    class OldRepository extends InMemoryOnboardingRepository {
+      async makeUnderage() {
+        const records = await this.load();
+        for (const r of records) r.session.profile.person.age_years = 17;
+        await this.store(records);
+      }
+    }
+    const repository = new OldRepository();
+    const before = createFixtureOnboarding({ clock, repository });
+    await before.onboarding.startOnboarding({ request_id: rid() });
+    await before.onboarding.updateProfile({
       request_id: rid(),
-      profile: { ...STRENGTH_ONLY, person: { age_years: 17 } },
+      profile: { ...STRENGTH_ONLY, person: { age_years: 20 } },
     });
+    await repository.makeUnderage();
     const v2 = createFixtureOnboarding({
-      planner: "v2",
       clock,
       repository,
     });
@@ -380,12 +343,16 @@ describe("planner v2: the minimum age (D-172, AB-58)", () => {
 
 describe("planner v2: no plan without the new answers (R-F1-03, R-F1-07)", () => {
   it("names the notice, then the split of the days, before the brief", async () => {
-    const { start, update, onboarding } = setup("v2");
+    const { start, update, onboarding } = setup();
     await start();
     // Changing weekdays without the numbers: the split is still open.
     await update({
       ...STRENGTH_AND_RUN,
-      training: { ...STRENGTH_AND_RUN.training, days_change_weekly: true },
+      training: {
+        ...STRENGTH_AND_RUN.training,
+        strength_days_per_week: undefined,
+        days_change_weekly: true,
+      },
     });
     await expect(onboarding.getBrief({})).rejects.toMatchObject({
       code: "HEALTH_NOTICE_REQUIRED",
@@ -408,7 +375,7 @@ describe("planner v2: no plan without the new answers (R-F1-03, R-F1-07)", () =>
   });
 
   it("needs no run placement without strength", async () => {
-    const { start, update } = setup("v2");
+    const { start, update } = setup();
     await start();
     const saved = await update({
       path: "arnold_plan",
@@ -430,7 +397,7 @@ describe("planner v2: no plan without the new answers (R-F1-03, R-F1-07)", () =>
 
 describe("planner v2: the voluntary answers are stored (D-161, D-163)", () => {
   it("keeps pause, daily life, long run, place per day, cardio and shift answers", async () => {
-    const { start, update } = setup("v2");
+    const { start, update } = setup();
     await start();
     const saved = await update({
       path: "arnold_plan",
@@ -484,7 +451,7 @@ describe("planner v2: the voluntary answers are stored (D-161, D-163)", () => {
   });
 
   it("stores the long-run limit in the run profile in v2", async () => {
-    const { runtime } = setup("v2");
+    const { runtime } = setup();
     const response = await runtime.runs.execute("update_run_profile", {
       request_id: rid(),
       long_run_minutes_max: 90,
@@ -500,18 +467,11 @@ describe("planner v2: the voluntary answers are stored (D-161, D-163)", () => {
 describe("the setup hands the long-run limit to the run profile", () => {
   const run = { ...RUN, long_run_minutes_max: 75, long_run_minutes_firm: true };
   it("v2 stores it", async () => {
-    const { runtime } = setup("v2");
+    const { runtime } = setup();
     await recordSetupRunProfile(runtime.runs, run, "onb-test", undefined);
     const [profile] = (await runtime.runs.dataset(undefined)).runProfiles;
     expect(profile.long_run_minutes_max).toBe(75);
     expect(profile.long_run_minutes_firm).toBe(true);
-  });
-  it("v1 leaves it out and still saves the rest", async () => {
-    const { runtime } = setup("v1");
-    await recordSetupRunProfile(runtime.runs, run, "onb-test", undefined);
-    const [profile] = (await runtime.runs.dataset(undefined)).runProfiles;
-    expect(profile.long_run_minutes_max).toBeUndefined();
-    expect(profile.runs_per_week).toBe(3);
   });
 });
 
@@ -519,9 +479,8 @@ describe("tool surface per route (4.10 Nr. 9 und 10)", () => {
   let client: Client;
   let http: Server;
 
-  async function listen(planner: PlannerRoute) {
+  async function listen() {
     const runtime = createFixtureOnboarding({
-      planner,
       dataset: planFixtureDataset("empty"),
     });
     http = createHttpApp({
@@ -552,29 +511,8 @@ describe("tool surface per route (4.10 Nr. 9 und 10)", () => {
       (tool) => tool.name === "update_onboarding_profile",
     )!.description!;
 
-  it("v1: reports planner_route v1 and names no new question", async () => {
-    await listen("v1");
-    const text = await description();
-    for (const word of [
-      "run_placement",
-      "health_notice",
-      "Gesundheitshinweis",
-      "place_by_weekday",
-      "long_run_minutes_max",
-      "Unter 18 Jahren",
-    ])
-      expect(text).not.toContain(word);
-    const shown = (await client.callTool({
-      name: "show_arnold_onboarding",
-      arguments: {},
-    })) as CallToolResult;
-    expect(
-      (shown.structuredContent as { planner_route?: string }).planner_route,
-    ).toBe("v1");
-  });
-
   it("v2: reports planner_route v2 and names the new questions", async () => {
-    await listen("v2");
+    await listen();
     const text = await description();
     for (const word of [
       "strength_days_per_week",
@@ -604,7 +542,6 @@ describe("the notice store on Postgres (OR-15)", () => {
   async function open(account: Awaited<ReturnType<typeof newAccount>>) {
     const repository = new PostgresOnboardingRepository(db, account.userId);
     const service = new OnboardingService({
-      planner: "v2",
       trackerId: account.trackerId,
       repository,
       access: new AuthenticatedOnboardingAccessControl(account.userId),
@@ -692,20 +629,8 @@ describe("W6-08: temporary protected areas in the setup", () => {
   ): OnboardingProfilePatch["person"] =>
     ({ protect_areas_temp }) as OnboardingProfilePatch["person"];
 
-  it("planner v1 refuses the new field with VALIDATION_ERROR and stores nothing", async () => {
-    const { start, update } = setup("v1");
-    await start();
-    const saved = await update({
-      path: "arnold_plan",
-      person: person([{ area: "knee", set_local: "2026-12-03" }]),
-      training: { ...STRENGTH },
-    });
-    expect(saved.ok).toBe(false);
-    expect(saved.error?.code).toBe("VALIDATION_ERROR");
-  });
-
   it("planner v2 stores only area and day, one entry per area, newest day", async () => {
-    const { start, update } = setup("v2");
+    const { start, update } = setup();
     await start();
     const saved = await update({
       path: "arnold_plan",
@@ -727,7 +652,7 @@ describe("W6-08: temporary protected areas in the setup", () => {
   });
 
   it("an empty list lifts every temporary area (the user lifts it)", async () => {
-    const { start, update } = setup("v2");
+    const { start, update } = setup();
     await start();
     await update({
       path: "arnold_plan",

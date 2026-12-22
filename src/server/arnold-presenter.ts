@@ -17,7 +17,6 @@ import {
   type ArnoldWorkout,
 } from "../shared/arnold-schema-v1.js";
 import { recordingMetrics } from "../analytics/recording.js";
-import { DEFAULT_REST_SECONDS } from "../analytics/session-duration.js";
 import type { WatchRecordingData, WatchSnapshotData } from "./arnold-source.js";
 import {
   mobilityAdherenceOf,
@@ -385,6 +384,9 @@ function detail(
     watch: null,
   };
 }
+
+/** The rest the watch counts down when the plan names none, in seconds. */
+const DEFAULT_REST_SECONDS = 120;
 
 /** Points of the small heart-rate curve; raw samples, never averaged. */
 export const HEART_RATE_CURVE_POINTS = 120;

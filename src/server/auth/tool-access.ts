@@ -41,6 +41,7 @@ export const TOOL_ACCESS: Readonly<Record<string, ToolAccessClass>> = {
   pair_garmin_watch: "ACCOUNT_MANAGEMENT",
   list_garmin_watches: "ACCOUNT_MANAGEMENT",
   unpair_garmin_watch: "ACCOUNT_MANAGEMENT",
+  revoke_garmin_health_consent: "ACCOUNT_MANAGEMENT",
   set_garmin_health_consent: "ACCOUNT_MANAGEMENT",
 
   // ── mcp-arnold.ts — the v2 analytics surface ──
@@ -78,6 +79,7 @@ export const TOOL_ACCESS: Readonly<Record<string, ToolAccessClass>> = {
   show_arnold_mobility: "AUTHENTICATED_READ",
 
   // ── mcp-workout.ts — Task 004 ──
+  get_next_workout: "AUTHENTICATED_READ",
   get_workout: "AUTHENTICATED_READ",
   // Registered only when a workout runtime is injected and not disabled.
   start_workout: "AUTHENTICATED_WRITE",
@@ -106,13 +108,11 @@ export const TOOL_ACCESS: Readonly<Record<string, ToolAccessClass>> = {
   // ── mcp-plan.ts — Task 005 ──
   get_training_plan: "AUTHENTICATED_READ",
   list_training_plans: "AUTHENTICATED_READ",
-  get_plan_history: "AUTHENTICATED_READ",
   validate_training_plan: "AUTHENTICATED_READ",
   compare_plan_versions: "AUTHENTICATED_READ",
   get_plan_editor_context: "AUTHENTICATED_READ",
   // Plan writes are their own scope: a client allowed to log sets is not
   // therefore allowed to rewrite the plan those sets are measured against.
-  clone_plan_version: "PLAN_WRITE",
   create_training_plan: "PLAN_WRITE",
   create_plan_version: "PLAN_WRITE",
   update_plan_draft: "PLAN_WRITE",
@@ -130,7 +130,6 @@ export const TOOL_ACCESS: Readonly<Record<string, ToolAccessClass>> = {
   // OnboardingAccessControl, which requires the session's own 256-bit secret.
   // Registered only when an OnboardingService is injected.
   show_arnold_onboarding: "ONBOARDING_PREVIEW",
-  start_arnold_onboarding: "ONBOARDING_PREVIEW",
   get_onboarding_state: "ONBOARDING_PREVIEW",
   update_onboarding_profile: "ONBOARDING_PREVIEW",
   get_onboarding_brief: "ONBOARDING_PREVIEW",
@@ -140,7 +139,6 @@ export const TOOL_ACCESS: Readonly<Record<string, ToolAccessClass>> = {
   get_onboarding_plan: "ONBOARDING_PREVIEW",
   confirm_onboarding_plan: "ONBOARDING_PREVIEW",
   revise_onboarding_plan: "ONBOARDING_PREVIEW",
-  get_onboarding_handoff: "ONBOARDING_PREVIEW",
   // Activates the confirmed plan; behind a login it needs arnold.plan.
   finish_arnold_setup: "ONBOARDING_PREVIEW",
   cancel_onboarding: "ONBOARDING_PREVIEW",
@@ -203,6 +201,8 @@ export const WATCH_ROUTE_ACCESS: Readonly<Record<string, WatchRouteAccess>> = {
   "POST /plan/ack": "WATCH_WRITE",
   "POST /workouts": "WATCH_WRITE",
   "PUT /workouts/:session_uuid/health": "WATCH_WRITE",
+  // A cardio session recorded on the watch (app 0.4.0).
+  "POST /cardio": "WATCH_WRITE",
   "GET /runs/upcoming": "WATCH_READ",
   "GET /runs/:id": "WATCH_READ",
   "POST /runs": "WATCH_WRITE",

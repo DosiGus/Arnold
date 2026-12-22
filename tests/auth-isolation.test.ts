@@ -405,13 +405,21 @@ describe("tool guard in enforced mode", () => {
     const request = authFor("subject-alice", [ARNOLD_SCOPES.read]);
     // Gate, runtime and guard of one request share the verified token object.
     const [a, b] = await Promise.all([
-      guard.authorize("get_workout", "AUTHENTICATED_READ", ctxWith(request)),
-      guard.authorize("get_workout", "AUTHENTICATED_READ", ctxWith(request)),
+      guard.authorize(
+        "get_next_workout",
+        "AUTHENTICATED_READ",
+        ctxWith(request),
+      ),
+      guard.authorize(
+        "get_next_workout",
+        "AUTHENTICATED_READ",
+        ctxWith(request),
+      ),
     ]);
     expect(a).toBe(b);
     expect(lookups).toHaveBeenCalledTimes(1);
     await guard.authorize(
-      "get_workout",
+      "get_next_workout",
       "AUTHENTICATED_READ",
       ctxWith(authFor("subject-alice", [ARNOLD_SCOPES.read])),
     );

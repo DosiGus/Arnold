@@ -38,13 +38,10 @@ describe("catalog exercises with their default values", () => {
         status: "active",
         row_revision: 1,
       };
-      for (const route of ["v1", "v2"] as const) {
-        const errors = validatePlannedExercise(planned, row, route).filter(
-          (i) => i.severity === "error",
-        );
-        if (errors.length > 0)
-          bad.push(`${row.exercise_id}/${route}: ${errors[0]!.code}`);
-      }
+      const errors = validatePlannedExercise(planned, row).filter(
+        (i) => i.severity === "error",
+      );
+      if (errors.length > 0) bad.push(`${row.exercise_id}: ${errors[0]!.code}`);
     }
     expect(bad).toEqual([]);
   });

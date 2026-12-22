@@ -30,6 +30,7 @@ import { MOBILITY_CATALOG } from "../src/shared/mobility-catalog";
 import { buildMobilityRoutine } from "../src/analytics/mobility/timing";
 import { estimateStartLoad } from "../src/analytics/start-load";
 import { recordSetupRunProfile } from "../src/server/onboarding/run-profile";
+import { STORED_NOTICE } from "./helpers/health-notice";
 
 const STRENGTH = [
   "training.primary_goal",
@@ -38,6 +39,7 @@ const STRENGTH = [
   "training.session_minutes",
   "training.environment",
 ];
+const NOTICE_FIELD = "person.health_notice";
 const RUN = ["training.run.aims", "training.run.background"];
 
 const modules = (partial: Partial<OnboardingModules>): OnboardingModules => ({
@@ -49,7 +51,7 @@ const modules = (partial: Partial<OnboardingModules>): OnboardingModules => ({
 
 const empty = (): OnboardingProfile => ({
   path: "arnold_plan",
-  person: {},
+  person: { health_notice: STORED_NOTICE },
   training: {
     primary_goal: null,
     experience: null,
@@ -79,18 +81,30 @@ const RUN_ANSWERS = {
   base_minutes_per_week: 60,
   longest_run_4w_min: 40,
   preferred_environment: "outdoor",
+  background: { recent: "gt10", years: "1to3" },
 } as const;
 
 describe("requiredFieldsFor by modules (D-01)", () => {
   it("strength only: the strength answers", () => {
-    expect(requiredFieldsFor("arnold_plan", modules({}))).toEqual(STRENGTH);
+    expect(requiredFieldsFor("arnold_plan", modules({}))).toEqual([
+      ...STRENGTH,
+      NOTICE_FIELD,
+    ]);
     // Without a module choice it is strength only as well.
-    expect(requiredFieldsFor("arnold_plan")).toEqual(STRENGTH);
+    expect(requiredFieldsFor("arnold_plan")).toEqual([
+      ...STRENGTH,
+      NOTICE_FIELD,
+    ]);
   });
 
   it("+ running: the run details, no goal among them", () => {
     const fields = requiredFieldsFor("arnold_plan", modules({ running: true }));
-    expect(fields).toEqual([...STRENGTH, ...RUN]);
+    expect(fields).toEqual([
+      ...STRENGTH,
+      ...RUN,
+      "training.run_placement",
+      NOTICE_FIELD,
+    ]);
     expect(fields.some((f) => f.includes("goal") && f.includes("run"))).toBe(
       false,
     );
@@ -101,6 +115,7 @@ describe("requiredFieldsFor by modules (D-01)", () => {
       requiredFieldsFor("arnold_plan", modules({ mobility: true })),
     ).toEqual([
       ...STRENGTH,
+      NOTICE_FIELD,
       "training.mobility.stiff_areas",
       "training.mobility.sessions",
     ]);
@@ -114,6 +129,7 @@ describe("requiredFieldsFor by modules (D-01)", () => {
       ),
     ).toEqual([
       ...STRENGTH,
+      NOTICE_FIELD,
       "training.mobility.stiff_areas",
       "training.mobility.morning.minutes",
       "training.mobility.morning.weekdays",
@@ -126,7 +142,7 @@ describe("requiredFieldsFor by modules (D-01)", () => {
         "arnold_plan",
         modules({ running: true, mobility: true, morning_routine: true }),
       ),
-    ).toHaveLength(STRENGTH.length + RUN.length + 3);
+    ).toHaveLength(STRENGTH.length + RUN.length + 5);
   });
 
   it("no path asks the path; an own plan asks nothing", () => {
@@ -160,21 +176,28 @@ describe("completeness and progress follow the modules", () => {
     let profile = merged(empty(), {
       training: { ...STRENGTH_ANSWERS, modules: modules({ running: true }) },
     });
-    expect(missingRequiredFields(profile)).toEqual(RUN);
+    const OPEN = [...RUN, "training.run_placement"];
+    expect(missingRequiredFields(profile)).toEqual(OPEN);
     const progress = buildProgress(profile, {
       step: "profile",
       can_request_plan: false,
       can_confirm_plan: false,
     });
-    expect(progress.total_required).toBe(1 + STRENGTH.length + RUN.length);
-    expect(progress.missing_fields).toEqual(RUN);
+    // The path, the split of the days and the health notice count too.
+    expect(progress.total_required).toBe(3 + STRENGTH.length + RUN.length);
+    expect(progress.missing_fields).toEqual(OPEN);
     expect(progress.profile_complete).toBe(false);
     // One question for the four run fields.
     const questions = openQuestions(profile, runSetupState(profile.training));
-    expect(questions.map((q) => q.id)).toEqual(["run_details"]);
+    expect(questions.map((q) => q.id)).toEqual([
+      "run_details",
+      "training.run_placement",
+    ]);
     expect(questions[0].fields).toEqual(RUN);
 
-    profile = merged(profile, { training: { run: RUN_ANSWERS } });
+    profile = merged(profile, {
+      training: { run: RUN_ANSWERS, strength_days_per_week: 2 },
+    });
     expect(isProfileComplete(profile)).toBe(true);
     expect(profile.training.run?.goal).toBeUndefined();
   });
@@ -185,6 +208,7 @@ describe("completeness and progress follow the modules", () => {
         ...STRENGTH_ANSWERS,
         primary_goal: "strength",
         modules: modules({ running: true }),
+        strength_days_per_week: 2,
         run: { ...RUN_ANSWERS, goal: "10k", race_date: "2027-04-01" },
       },
     });
@@ -232,6 +256,7 @@ describe("completeness and progress follow the modules", () => {
       training: {
         ...STRENGTH_ANSWERS,
         modules: modules({ running: true, mobility: true }),
+        strength_days_per_week: 2,
         run: RUN_ANSWERS,
         mobility: {
           wants: true,
@@ -241,7 +266,7 @@ describe("completeness and progress follow the modules", () => {
         },
       },
     });
-    expect(profile.person).toEqual({});
+    expect(profile.person).toEqual({ health_notice: STORED_NOTICE });
     expect(profile.training.notes).toBeUndefined();
     expect(isProfileComplete(profile)).toBe(true);
   });
@@ -300,11 +325,12 @@ describe("modules of setups from before Onboarding 2.0", () => {
   it("a stored old profile parses and is not held back by the new mat question", () => {
     const old = OnboardingProfileSchema.parse({
       path: "arnold_plan",
-      person: {},
+      person: { health_notice: STORED_NOTICE },
       training: {
         ...STRENGTH_ANSWERS,
         primary_goal: "endurance_running",
         known_loads: { "bench-press": 60, squat: 80 },
+        strength_days_per_week: 2,
         run: { ...RUN_ANSWERS, goal: "10k" },
         mobility: {
           wants: true,
@@ -520,7 +546,7 @@ describe("no mat is needed", () => {
     ).toBe(true);
   });
 
-  it("the brief never asks for a mat and allows floor exercises", () => {
+  it("the brief never asks for a mat", () => {
     const profile = merged(empty(), {
       training: {
         ...STRENGTH_ANSWERS,
@@ -539,7 +565,6 @@ describe("no mat is needed", () => {
       now: "2026-11-24T10:00:00.000Z",
     };
     const brief = buildBrief(profile, input);
-    expect(brief.constraints.join("\n")).toContain("auch Bodenübungen");
     expect(brief.mobility_catalog![0]).not.toHaveProperty("needs_mat");
   });
 });

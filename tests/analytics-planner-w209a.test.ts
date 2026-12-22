@@ -177,7 +177,7 @@ describe("W2-09a regression, review part A", () => {
     }
   });
 
-  test("A-04/K3 combine below 40 min: no combined run, notice combine_below_40_min (OR-51, OR-52 b)", () => {
+  test("combine below 40 min: the runs stay, on top of the strength time (owner, 22.12.2026)", () => {
     for (const minutes of [20, 25, 30]) {
       const t = ok(
         withRun(
@@ -189,14 +189,9 @@ describe("W2-09a regression, review part A", () => {
           { runs_per_week: 2 },
         ),
       );
-      expect(t.sessions.every((s) => s.combine_run_min === null)).toBe(true);
-      expect(
-        t.notices.some(
-          (n) =>
-            n.code === "run_dropped_no_light_day" &&
-            n.data.reason === "combine_below_40_min",
-        ),
-      ).toBe(true);
+      const hosts = t.sessions.filter((s) => s.combine_run_min !== null);
+      expect(hosts).toHaveLength(2);
+      for (const s of hosts) expect(s.budget_min).toBe(minutes);
     }
   });
 
@@ -264,7 +259,7 @@ describe("W2-09a regression, review part A", () => {
     }
   });
 
-  test("A-08 strength beginner, 5 days, combine: at most 3 strength sessions with a notice", () => {
+  test("A-08 strength beginner, 5 days, combine: five strength sessions and two runs", () => {
     const t = ok(
       withRun(
         {
@@ -276,8 +271,8 @@ describe("W2-09a regression, review part A", () => {
         { runs_per_week: 2 },
       ),
     );
-    expect(t.sessions.filter((s) => !s.supplementary).length).toBeLessThan(4);
-    expect(t.notices.map((n) => n.code)).toContain("beginner_days_capped");
+    expect(t.sessions.filter((s) => !s.supplementary)).toHaveLength(5);
+    expect(t.runs).toHaveLength(2);
   });
 
   test("A-09 one strength session: the option text names the second day, not more time", () => {

@@ -72,6 +72,8 @@
     <string id="TrHoldUnit">sec</string>
     <string id="TrHold">Hold</string>
     <string id="TrHeartRate">$1$ bpm</string>
+    <string id="WarmupOf">Warm-up $1$ of $2$</string>
+    <string id="WarmupSkip">DOWN: skip</string>
     <string id="TrRest">Rest</string>
     <string id="TrNextSet">Next: set $1$ of $2$</string>
     <string id="TrNextExercise">Next: $1$</string>
@@ -101,6 +103,9 @@
     <string id="PromptDuplicate">Already in your history. Save anyway?</string>
     <string id="PromptUnusual">Unusual values. Are they right?</string>
     <string id="PromptStale">A workout was never sent. Discard it?</string>
+    <string id="PromptOwnerUnknown">Send older workouts to $1$?</string>
+    <string id="PromptOwnerForeign">Workouts of other accounts: $1$. Delete?</string>
+    <string id="HomeHeld">$1$ for another account</string>
     <string id="PromptDiscard">Discard workout?</string>
     <string id="PromptDiscard2">Really? This cannot be undone.</string>
     <string id="MenuSettings">Settings</string>
@@ -277,6 +282,7 @@
     <string id="RunAlKmOnly">km $1$</string>
     <string id="RunAlDrink">Drink</string>
     <string id="RunAlNoHr">No heart rate</string>
+    <string id="RunAlNoZones">No HR zones, no alert</string>
     <string id="RunAlKind0">Warm-up</string>
     <string id="RunAlKind1">Work</string>
     <string id="RunAlKind2">Recovery</string>
@@ -332,4 +338,22 @@
     <string id="CardioEasy">easy</string>
     <string id="CardioModerate">moderate</string>
     <string id="CardioHard">hard</string>
+    <string id="CardioOf">of $1$ min</string>
+    <string id="CardioPromptEnd">End cardio?</string>
+    <string id="CardioPromptDiscard">Discard cardio?</string>
+    <string id="CardioFree">Free cardio</string>
+    <string id="CardioAfter">After training</string>
+    <string id="CardioWeekHead">This week</string>
+    <string id="CardioPlan">Plan</string>
+    <string id="CardioOther">Other</string>
+    <string id="CardioHours">h</string>
+    <string id="DayOpen">Still open</string>
+    <string id="DayTomorrow">Tomorrow</string>
+    <string id="Day1">Monday</string>
+    <string id="Day2">Tuesday</string>
+    <string id="Day3">Wednesday</string>
+    <string id="Day4">Thursday</string>
+    <string id="Day5">Friday</string>
+    <string id="Day6">Saturday</string>
+    <string id="Day7">Sunday</string>
 </strings>

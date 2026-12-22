@@ -70,9 +70,7 @@ async function serve(
   const server = createHttpApp({
     allowedHosts: ["127.0.0.1"],
     allowedOrigins: [],
-    planner: "v2",
     workoutRuntime: createFixtureOnboarding({
-      planner: "v2",
       dataset: newTrackerDataset("trk_setup_robust"),
     }),
   }).listen(0, "127.0.0.1");
@@ -80,9 +78,7 @@ async function serve(
     await new Promise((ready) => server.once("listening", ready));
     const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     await page.goto(`${base}/health`);
-    await callTool(page, "start_arnold_onboarding", {
-      request_id: crypto.randomUUID(),
-    });
+    await callTool(page, "show_arnold_onboarding", {});
     const saved = await callTool(page, "update_onboarding_profile", {
       request_id: crypto.randomUUID(),
       profile: {
@@ -600,6 +596,7 @@ const FOUR_PLUS_THREE = {
   days_per_week: 4,
   days_change_weekly: true,
   strength_days_per_week: 3,
+  priority_override: "strength",
   session_minutes: 60,
   places: ["gym"],
   strength_background: { recent: "regular", years: "gt3", pause: "none" },
@@ -828,3 +825,116 @@ test("R2-K 6: after a refusal the card shows what is stored, also when the host 
     expect(errors).toEqual([]);
   });
 });
+
+/** Four days, three strength days and one run, fixed weekdays. */
+const THREE_PLUS_ONE = {
+  modules: FOUR_PLUS_THREE.modules,
+  primary_goal: "muscle_gain",
+  days_per_week: 4,
+  training_days: ["mon", "wed", "fri"],
+  session_minutes: 60,
+  places: ["gym"],
+  strength_background: FOUR_PLUS_THREE.strength_background,
+  priority_override: "strength",
+  run: {
+    weekdays: ["sat"],
+    background: { recent: "gt10", years: "gt3" },
+    aims: ["fitness"],
+  },
+};
+
+for (const theme of ["light", "dark"] as const)
+  test(`settings: 4 to 6 days, more runs, another focus become a draft, then the plan (${theme})`, async ({
+    page,
+  }) => {
+    test.setTimeout(45_000);
+    await page.emulateMedia({ colorScheme: theme });
+    await serve(
+      page,
+      async (base) => {
+        const request = () => ({ request_id: crypto.randomUUID() });
+        const built = await rpc(page, "build_onboarding_plan", request());
+        expect(built.status, JSON.stringify(built)).toBe("draft_ready");
+        const { plan } = (await state(page)) as any;
+        const { plan_version_id, row_revision } = plan;
+        const done = await rpc(page, "confirm_onboarding_plan", {
+          ...request(),
+          confirmation: { plan_version_id, row_revision, confirmed: true },
+        });
+        expect(done.ok, JSON.stringify(done.error)).toBe(true);
+        const activeId = async () =>
+          (await rpc(page, "get_plan_editor_context", {}))
+            .active_plan_version_id as string;
+        const before = await activeId();
+
+        const { app, errors } = await open(
+          page,
+          base,
+          `?tool=show_arnold_dashboard&theme=${theme}`,
+        );
+        await app.locator("body").evaluate((body, dark) => {
+          body.style.background = dark ? "#212121" : "#ffffff";
+        }, theme === "dark");
+        const button = (name: string) =>
+          app.getByRole("button", { name, exact: true });
+        await button("Einstellungen").click();
+        await button("Angaben ändern").click();
+        await expect(
+          app.getByRole("heading", { name: "Deine Angaben" }),
+        ).toBeVisible();
+        // Every stored answer stands there, and the way on is open.
+        await expect(button("Neuen Entwurf erstellen")).toBeEnabled();
+        const edit = async (row: RegExp) => {
+          await app.getByRole("button", { name: row }).first().click();
+        };
+        const pick = (group: string, name: string) =>
+          app
+            .getByRole("radiogroup", { name: group })
+            .getByRole("radio", { name, exact: true })
+            .click();
+
+        await pick("Tage pro Woche insgesamt", "6");
+        // Two days have no training yet: said, nothing filled in.
+        await button("Laufen aufklappen").click();
+        await edit(/^Lauftage/);
+        const days = app.getByRole("group", { name: "Lauftage" });
+        await days.getByRole("button", { name: /^Di/ }).click();
+        await days.getByRole("button", { name: /^Do/ }).click();
+        await expect(
+          app.getByText("3× Kraft, 3× Laufen, 1 Ruhetag"),
+        ).toBeVisible();
+        if (process.env.SHOT)
+          await page.screenshot({
+            path: `${process.env.SHOT}-angaben-${theme}.png`,
+          });
+        await button("Weiter").click();
+        await edit(/^Schwerpunkt Kraft/);
+        await pick("Schwerpunkt", "Laufen");
+        // Nothing was sent so far.
+        expect(
+          ((await state(page)) as any).session.profile.training.days_per_week,
+        ).toBe(4);
+        await button("Neuen Entwurf erstellen").click();
+        await expect(button("Übernehmen")).toBeVisible({ timeout: 20_000 });
+        const saved = (await state(page)) as any;
+        expect(saved.session.status).toBe("COMPLETED");
+        expect(saved.session.profile.training).toMatchObject({
+          days_per_week: 6,
+          training_days: ["mon", "wed", "fri"],
+          run: { weekdays: ["sat", "tue", "thu"] },
+          priority_override: "running",
+        });
+        // The plan is still the old one, until the yes.
+        expect(await activeId()).toBe(before);
+        await button("Übernehmen").click();
+        await expect.poll(activeId).not.toBe(before);
+        const now = await rpc(page, "get_training_plan", {
+          plan_version_id: await activeId(),
+        });
+        expect(now.plan.sessions).toHaveLength(3);
+        expect(now.plan.run_sessions).toHaveLength(3);
+        expect(errors).toEqual([]);
+      },
+      { training: THREE_PLUS_ONE },
+    );
+  });

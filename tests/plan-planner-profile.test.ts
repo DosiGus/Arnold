@@ -14,6 +14,7 @@ import {
   createSessionToken,
   fingerprintToken,
 } from "../src/server/onboarding/access";
+import { createFixtureOnboarding } from "../src/server/onboarding/fixture";
 import { createPlannerProfileSource } from "../src/server/onboarding/planner-source";
 import {
   InMemoryOnboardingRepository,
@@ -24,6 +25,7 @@ import {
   ISO_WEEKDAY,
   catalogForPlanner,
   plannerProfileFor,
+  withProfilePatch,
   plannerStateFor,
   type PlannerProfileRaw,
 } from "../src/server/plan/planner-profile";
@@ -40,7 +42,6 @@ import {
   type OnboardingProfile,
 } from "../src/shared/onboarding-contract";
 import { CATALOG } from "./analytics-week-planner-fixtures";
-import { onboardingFixture, PLANNER_MODES } from "./helpers/planner-modes";
 
 const STAMP = "2026-12-01T08:00:00.000Z";
 const NOTICE = { text_version: "hn-1", adult_confirmed: true } as const;
@@ -367,12 +368,12 @@ describe("plannerProfileFor (pure translation)", () => {
   });
 
   it("applies profile changes of a rebuild (9.1)", () => {
-    const result = plannerProfileFor(raw(), {
+    const { profile } = withProfilePatch(profileOf(raw()), {
       days_per_week: 4,
       training_days: [4, 1],
       supersets_allowed: false,
     });
-    expect(result.ok && result.profile).toMatchObject({
+    expect(profile).toMatchObject({
       days_per_week: 4,
       training_days: [1, 4],
       supersets_allowed: false,
@@ -762,20 +763,17 @@ describe("planner profile supplier (I-12, K3)", () => {
     expect(during?.ok && during.profile.run?.runs_per_week).toBe(2);
   });
 
-  it.each(PLANNER_MODES)(
-    "is hung into the fixture services, without changing a setup (%s)",
-    async (planner) => {
-      const fixture = onboardingFixture({ planner });
-      // The fixture subject has no setup yet: the supplier answers null.
-      const source = createPlannerProfileSource({
-        repository: fixture.onboardingRepository,
-        access: new FixtureOnboardingAccessControl(),
-        read: () => fixture.store.read(),
-      });
-      expect(await source.profileFor(undefined)).toBeNull();
-      expect(typeof fixture.plans.usePlannerProfileSource).toBe("function");
-    },
-  );
+  it("is hung into the fixture services, without changing a setup", async () => {
+    const fixture = createFixtureOnboarding();
+    // The fixture subject has no setup yet: the supplier answers null.
+    const source = createPlannerProfileSource({
+      repository: fixture.onboardingRepository,
+      access: new FixtureOnboardingAccessControl(),
+      read: () => fixture.store.read(),
+    });
+    expect(await source.profileFor(undefined)).toBeNull();
+    expect(typeof fixture.plans.usePlannerProfileSource).toBe("function");
+  });
 });
 
 describe("module boundaries", () => {

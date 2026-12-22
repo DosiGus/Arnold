@@ -93,7 +93,7 @@ export const PlanAdjustmentInputs = {
         .boolean()
         .optional()
         .describe(
-          "true: leichtere Woche. Jede Übung bleibt, mit etwa halb so vielen Sätzen, gleichem Gewicht, Wiederholungen an der Untergrenze und mehr Reserve; Arnold steigert in dieser Zeit nichts und zählt diese Einheiten danach nicht als Stillstand. Nur auf Wunsch des Nutzers oder nach seinem Ja zu Arnolds Hinweis (get_workout.advice.lighter_week). Üblich: kind range von heute bis heute plus 6 Tage. Nicht mit kind month.",
+          "true: leichtere Woche. Jede Übung bleibt, mit etwa halb so vielen Sätzen, gleichem Gewicht, Wiederholungen an der Untergrenze und mehr Reserve; Arnold steigert in dieser Zeit nichts und zählt diese Einheiten danach nicht als Stillstand. Nur auf Wunsch des Nutzers oder nach seinem Ja zu Arnolds Hinweis (get_next_workout.advice.lighter_week). Üblich: kind range von heute bis heute plus 6 Tage. Nicht mit kind month.",
         ),
       reason: z
         .string()
@@ -174,7 +174,7 @@ export const PlanAdjustmentExerciseSchema = z.strictObject({
 export const PlanAdjustmentSessionSchema = z.strictObject({
   session_id: id,
   session_name: z.string(),
-  /** Estimated minutes (analytics/session-duration); null when unknown. */
+  /** Estimated minutes (the planner's time model); null when unknown. */
   minutes: z.number().int().nonnegative().nullable(),
   exercises: z.array(PlanAdjustmentExerciseSchema),
 });

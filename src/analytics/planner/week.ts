@@ -675,7 +675,14 @@ export function planWeek(
           run = {
             ...run,
             run_type: "run_walk",
-            minutes: runWalkMinutes(budget),
+            // Owner 22.12.2026: the user's number of runs stays (was: at most
+            // three, R-F96-02). More of them share the minutes of three.
+            minutes: runWalkMinutes(
+              template.runs.length > RUN_WALK_SESSIONS_PER_WEEK
+                ? (runWalkMinutes(budget) * RUN_WALK_SESSIONS_PER_WEEK) /
+                    template.runs.length
+                : budget,
+            ),
             counts_as_hard: false,
             long: false,
             downgraded: true,
@@ -815,46 +822,6 @@ export function planWeek(
             }
           : r,
       );
-  }
-
-  // B-10 (W2-09b, R-F96-02): run-walk re-entry keeps at most 3 sessions, never
-  // on two days in a row; the others fall away with a notice.
-  if (runWalkReentry) {
-    // W2-09c (OR-54 Nr. 6): planned run days of this week that already lie
-    // behind (from the plan start to yesterday) count as done (cautious).
-    let kept = 0;
-    let last: number | null = null;
-    for (const x of drafts)
-      if (
-        x.skipped &&
-        x.day >= planStart &&
-        template.days[x.weekday - 1]!.run_slot_ids.length > 0
-      ) {
-        kept += 1;
-        last = x.day;
-      }
-    let dropped = 0;
-    for (const x of live) {
-      if (x.runs.length === 0) continue;
-      if (kept < RUN_WALK_SESSIONS_PER_WEEK && last !== x.day - 1) {
-        kept += 1;
-        last = x.day;
-        if (x.runs.length > 1) {
-          x.runs = x.runs.slice(0, 1);
-          dropped += 1;
-          x.changed = true;
-        }
-      } else {
-        dropped += x.runs.length;
-        x.runs = [];
-        x.changed = true;
-      }
-    }
-    if (dropped > 0)
-      notices.push({
-        code: "run_walk_capped",
-        data: { kept, dropped, max: RUN_WALK_SESSIONS_PER_WEEK },
-      });
   }
 
   // B-09 (W2-09b, R-F46-03): the week's run minutes from last week's. A

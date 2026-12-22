@@ -124,8 +124,7 @@ describe("runGrowthOf", () => {
     expect(inputs[0].level).toBe(2);
   });
 
-  it("grows nothing on route v1 or without a planned scaffold", () => {
-    expect(runGrowthOf(planOf(slots, bindings), sessions, "v1").size).toBe(0);
+  it("grows nothing without a planned scaffold", () => {
     expect(
       runGrowthOf(
         { week_scaffold: undefined } as Pick<

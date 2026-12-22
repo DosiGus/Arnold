@@ -22,6 +22,7 @@ import {
   MobilityOverviewSchema,
 } from "../src/shared/mobility-contract";
 import { harness, NOW, type Harness } from "./fixtures/arnold-plan";
+import { NOTICE } from "./helpers/health-notice";
 
 const M = [
   "mob_neck_rolls",
@@ -1109,7 +1110,8 @@ async function confirmedSetup(
   training: Partial<NonNullable<OnboardingProfilePatch["training"]>> = {},
 ) {
   const profile: OnboardingProfilePatch = {
-    path: "arnold_plan",
+    path: "own_plan",
+    person: { health_notice: NOTICE },
     training: { ...TRAINING, mobility, ...training },
   };
   const started = await service.startOnboarding({ request_id: rid() });

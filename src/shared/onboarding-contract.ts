@@ -743,7 +743,6 @@ export const DAILY_ACTIVITIES = [
   "mixed",
 ] as const;
 export const DailyActivitySchema = z.enum(DAILY_ACTIVITIES);
-export type DailyActivity = z.infer<typeof DailyActivitySchema>;
 
 /**
  * Mobility goals of the card ("Hauptziel Mobility"), several allowed. They
@@ -1088,7 +1087,7 @@ export type RequiredProfileField =
   | (typeof MOBILITY_CARD_REQUIRED_FIELDS)[number]
   | (typeof MORNING_CARD_REQUIRED_FIELDS)[number]
   | (typeof MORNING_REQUIRED_FIELDS)[number]
-  // Route v2 only (OR-10): never returned for route "v1".
+  // OR-10.
   | "training.run_placement"
   | "person.health_notice"
   // Route v2 only (stresstest 3): mobility or a morning routine alone.
@@ -1096,9 +1095,6 @@ export type RequiredProfileField =
   // Route v2 only (22.12.2026): strength at home needs the equipment there,
   // "none" included; asked by `requiredFieldsOf`, which knows the places.
   | "training.equipment";
-
-/** The route a caller computes the required answers for. */
-export type RequiredFieldsRoute = "v1" | "v2";
 
 /** Strength only: what a profile without modules and answers trains. */
 export const STRENGTH_ONLY: OnboardingModules = Object.freeze({
@@ -1154,7 +1150,6 @@ export function runOnlyMinutesOf(training: Training): number | null {
 export function requiredFieldsFor(
   path: OnboardingPath | null,
   modules: OnboardingModules = STRENGTH_ONLY,
-  route: RequiredFieldsRoute = "v1",
 ): RequiredProfileField[] {
   if (path === null) return ["path"];
   if (path === "own_plan") return [];
@@ -1163,17 +1158,15 @@ export function requiredFieldsFor(
       ? []
       : TRAINING_REQUIRED_FIELDS.map((field) => `training.${field}` as const);
   if (modules.running) fields.push(...RUN_REQUIRED_FIELDS);
-  if (route === "v2") {
-    // Stresstest 3: Arnold plans mobility and the morning routine next to
-    // strength or running; alone they are no plan yet, so that is asked.
-    if (modules.strength === false && !modules.running)
-      fields.push("training.modules");
-    // Planner v2 asks two more answers (OR-10): where runs go next to
-    // strength, and the health notice.
-    if (modules.running && modules.strength !== false)
-      fields.push("training.run_placement");
-    fields.push("person.health_notice");
-  }
+  // Stresstest 3: Arnold plans mobility and the morning routine next to
+  // strength or running; alone they are no plan yet, so that is asked.
+  if (modules.strength === false && !modules.running)
+    fields.push("training.modules");
+  // Planner v2 asks two more answers (OR-10): where runs go next to
+  // strength, and the health notice.
+  if (modules.running && modules.strength !== false)
+    fields.push("training.run_placement");
+  fields.push("person.health_notice");
   if (modules.mobility_sessions !== undefined) {
     // The setup card asks sessions and morning routine as two areas: each
     // brings its own answers. A morning routine alone needs no stiff areas
@@ -1299,7 +1292,7 @@ export type OnboardingProfilePatch = z.infer<
 /* --------------------------------------------------------------- validation */
 
 export const ONBOARDING_VALIDATION_CODES = [
-  /** A hint of the plan quality check (src/analytics/plan-quality.ts). */
+  /** No longer issued (the old quality check is gone); codes stay. */
   "PLAN_QUALITY_HINT",
   "MISSING_PATH",
   "MISSING_PRIMARY_GOAL",
@@ -2034,15 +2027,14 @@ export const OnboardingPlanCardViewSchema = OnboardingViewSchema.extend({
 });
 
 /**
- * Every Arnold plan of route v2 is built by the server, mobility and the
+ * Every Arnold plan is built by the server, mobility and the
  * morning routine included (Kevin, 09.12.2026); only an imported own plan
- * and route v1 still need the conversational flow.
+ * needs the conversational flow.
  */
 export function canBuildOnboardingPlanDirectly(
   profile: OnboardingProfile,
-  route: RequiredFieldsRoute,
 ): boolean {
-  return route === "v2" && profile.path === "arnold_plan";
+  return profile.path === "arnold_plan";
 }
 
 /* ------------------------------------------------------------------- errors */
@@ -2111,6 +2103,7 @@ export const OnboardingToolInputs = {
     card: OnboardingCardSchema.optional(),
   }),
   /** Continues the account's open setup, or starts one. */
+  /** Service input only, not a tool (see `startOnboarding`). */
   start_arnold_onboarding: z.object({ ...request }),
   get_onboarding_state: z.object({}),
   /**
@@ -2159,9 +2152,9 @@ export const OnboardingToolInputs = {
      * zum Plan"). No set counts: Arnold counts them from the plan itself.
      */
     explanation: PlanExplanationSchema.optional(),
-    /** Planner v2 (W4-03): picks per place. Refused in route v1. */
+    /** Planner v2 (W4-03): picks per place. */
     picks: z.array(SlotPickSchema).max(80).optional(),
-    /** Planner v2 (W4-03): up to 5 exceptions. Refused in route v1. */
+    /** Planner v2 (W4-03): up to 5 exceptions. */
     overrides: z.array(OverrideInputSchema).max(5).optional(),
   }),
   get_onboarding_plan: z.object({}),
@@ -2185,6 +2178,7 @@ export const OnboardingToolInputs = {
     ...expected,
     reason: freeText.optional(),
   }),
+  /** Service input only, not a tool; `finish_arnold_setup` runs it. */
   get_onboarding_handoff: z.object({}),
   /** Activates the confirmed plan and completes the setup. Safe to repeat. */
   finish_arnold_setup: z.object({ ...request }),
@@ -2271,13 +2265,6 @@ export const ENVIRONMENT_HINT: Record<TrainingEnvironment, string> = {
   home: "Eigenes Equipment, meist Kurzhanteln oder Körpergewicht.",
   outdoor: "Park oder Calisthenics-Anlage: Stangen, Barren, Körpergewicht.",
   mixed: "Mal Studio, mal zuhause.",
-};
-
-export const DAILY_ACTIVITY_LABEL: Record<DailyActivity, string> = {
-  sitting: "Viel sitzen",
-  moving: "Viel stehen oder gehen",
-  physical: "Körperlich anstrengend",
-  mixed: "Gemischt",
 };
 
 export const RUN_AIM_LABEL: Record<RunAim, string> = {

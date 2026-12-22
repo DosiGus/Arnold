@@ -323,10 +323,16 @@ describe("run slots", () => {
     expect(runWalkMinutes(20)).toBe(20);
   });
 
-  test("run-walk: at most 3 a week (R-F96-02)", () => {
-    const r = planTemplateRuns({ ...RUNS, runs: 5, run_walk: true });
-    expect(r.runs).toHaveLength(3);
-    expect(r.run_walk_capped_from).toBe(5);
+  test("run-walk: the user's number holds, the week keeps the minutes of three (R-F96-02)", () => {
+    const week = (runs: number) =>
+      planTemplateRuns({ ...RUNS, runs, run_walk: true });
+    expect(week(4).runs).toHaveLength(4);
+    expect(week(3).runs.map((r) => r.minutes_max)).toEqual([30, 30, 30]);
+    expect(week(4).runs.map((r) => r.minutes_max)).toEqual([23, 23, 23, 23]);
+    // Never under four repetitions (20 min, U-b-19).
+    expect(week(5).runs.map((r) => r.minutes_max)).toEqual([
+      20, 20, 20, 20, 20,
+    ]);
   });
 
   test("P9: hard runs min(2, floor(runs/2)) after the caps; 0 in the first 28 days and at re-entry", () => {
@@ -340,12 +346,16 @@ describe("run slots", () => {
     expect(hard({ runs: 4, phase: "build", priority: "strength" })).toBe(1);
     expect(hard({ runs: 4, run_goal: "fitness", race_distance: null })).toBe(1);
     const beginner = {
-      runs: 4,
+      runs: 3,
       phase: "build" as RunPhase,
       run_level: "beginner" as Level,
     };
     expect(hard({ ...beginner, beginner_days_since_start: 27 })).toBe(0);
     expect(hard({ ...beginner, beginner_days_since_start: 28 })).toBe(1);
+    // More runs than advised for a start: the runs stay, all of them easy.
+    expect(hard({ ...beginner, runs: 4, beginner_days_since_start: 28 })).toBe(
+      0,
+    );
     expect(hard({ runs: 4, phase: "build", pause_days: 15 })).toBe(0);
     expect(hard({ runs: 4, phase: "build", pause_days: 14 })).toBe(2);
   });
@@ -817,7 +827,7 @@ describe("properties (fixed seeds)", () => {
         );
       }
       if (input.run_walk) {
-        expect(r.runs.length, where).toBeLessThanOrEqual(3);
+        expect(r.runs.length, where).toBe(input.runs);
         expect(r.max_hard_runs, where).toBe(0);
         expect(r.not_adjacent.length, where).toBe(r.runs.length);
       }

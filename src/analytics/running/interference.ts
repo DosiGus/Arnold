@@ -95,9 +95,6 @@ export interface StrengthDataInput {
   }[];
 }
 
-const heavy = (sets: number | null) =>
-  sets === null ? null : sets >= HEAVY_LEG_MIN_WORKING_SETS;
-
 /** Legacy leg names that mean one planner muscle (the rest of them: quads). */
 const LEGACY_TO_PLANNER: Readonly<Record<string, string>> = {
   glute: "glutes",
@@ -264,42 +261,6 @@ export function strengthDays(data: StrengthDataInput): StrengthDay[] {
         planned: false,
       };
     });
-}
-
-/**
- * A planned strength day from plan items (target sets and primary muscle of
- * each exercise). A leg item without target sets makes the day unknown unless
- * the known sets already reach the threshold.
- */
-export function plannedStrengthDay(
-  date: string,
-  items: readonly {
-    readonly target_sets: number | null;
-    readonly primary_muscle: string | null;
-    /** All primary muscles; a leg muscle among them counts (OR-26). */
-    readonly primary_muscles?: readonly string[] | null;
-  }[],
-): StrengthDay {
-  let legs = 0;
-  let unknown = false;
-  for (const item of items) {
-    if (
-      !isLegMuscle(item.primary_muscle) &&
-      !(item.primary_muscles ?? []).some((m) =>
-        (PLANNER_LEG_MUSCLES as readonly string[]).includes(plannerMuscle(m)),
-      )
-    )
-      continue;
-    if (item.target_sets === null) unknown = true;
-    else legs += item.target_sets;
-  }
-  const decided = legs >= HEAVY_LEG_MIN_WORKING_SETS || !unknown;
-  return {
-    date: day(date),
-    leg_sets: unknown ? null : legs,
-    heavy_legs: decided ? heavy(legs) : null,
-    planned: true,
-  };
 }
 
 /** Leg load of a day: true heavy, null unknown, false light or no strength. */

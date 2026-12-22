@@ -329,6 +329,8 @@ export const PlannerProfileSchema = z.object({
 
 export const PlannerProfilePatchSchema = z.object({
   days_per_week: z.number().optional(),
+  /** Strength days within `days_per_week`, with strength and running. */
+  strength_days_per_week: z.number().int().min(1).max(7).optional(),
   training_days: z.array(IsoWeekdaySchema).nullable().optional(),
   session_minutes: z.number().optional(),
   run_placement: RunPlacementSchema.optional(),

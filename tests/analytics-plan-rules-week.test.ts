@@ -514,11 +514,10 @@ describe("days (G-3, F10, F11, D-020)", () => {
     expect(codesOf(check(p, WS))).not.toContain("fewer_days_than_skeleton");
   });
 
-  test("planner caps compare against the standard week (OR-55 F3)", () => {
-    // B09a: wish 6, planner plans fewer (beginner_days_capped).
+  test("a beginner's six days pass the check with hints only", () => {
     const s = scaffoldOf(caseOf("B09a"));
     const codes = codesOf(check(planOf(s), s));
-    expect(codes).toContain("beginner_days_capped");
+    expect(codes).toContain("beginner_days_exceeded");
     expect(codes).not.toContain("fewer_days_than_skeleton");
     expect(codes).not.toContain("days_total_exceeded");
   });
@@ -562,7 +561,7 @@ describe("days_total_exceeded lifts to the standard week only with a notice (OR-
 describe("beginners (F14, G-7, U-a-18, B09)", () => {
   const beginner = p0({
     strength_level: "beginner",
-    days_per_week: 6,
+    days_per_week: 4,
     split: "upper_lower",
   });
   const s = scaffoldOf(beginner);
@@ -823,13 +822,13 @@ describe("hard runs and hard units (U-a-13, G-5, G-13, F83, AB-60)", () => {
 
   test("run beginner: a hard run on day 27 of the block is forbidden, on day 28 not (G-8, B26)", () => {
     const beginner = runOnly(
-      { days_per_week: 4 },
+      { days_per_week: 3 },
       {
         run_level: "beginner",
         longest_run_4w_min: 40,
         base_minutes_per_week: 90,
         run_gap: "none",
-        runs_per_week: 4,
+        runs_per_week: 3,
       },
     );
     const bs = scaffoldOf(beginner);

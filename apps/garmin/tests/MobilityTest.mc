@@ -428,7 +428,7 @@ function signingOutWipesTheMobilityRoutines(logger as Logger) as Boolean {
     var rig = new MobilityRig();
     rig.loadAll();
     var store = rig.plan.pairing.store;
-    var wipe = new AccountWipe(rig.plan.cache, new RunCache(store), new HealthConsent(store), new HealthOutbox(store));
+    var wipe = new AccountWipe(rig.plan.cache, new RunCache(store), new HealthConsent(store));
     wipe.setMobility(rig.cache);
     wipe.wipe();
     Test.assert(!rig.cache.hasToday() && !store.values.hasKey(StoreKeys.mobRoutine(rig.id(3))));

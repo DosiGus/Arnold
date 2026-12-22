@@ -1,6 +1,6 @@
 /**
  * W6-04b (ARN-WP, Handbuch 4.14, OR-68, OR-83): the watch offers on the
- * server. `get_workout` and the overview show today's offer (route v2 only);
+ * server. `get_next_workout` and the overview show today's offer (route v2 only);
  * a yes is `create_plan_adjustment` with the real `session_id`, a no is
  * `decline_training_offer` (also for the old-plan offer). Reading writes
  * nothing. All data invented.
@@ -24,13 +24,13 @@ import {
 } from "../src/server/workout/readiness-advice";
 import { WorkoutContextSchema } from "../src/shared/workout-contract";
 import type { ReadinessDay } from "../src/analytics/planner/types";
-import type { PlannerRoute } from "../src/server/planner-config";
 import { TOOL_ACCESS } from "../src/server/auth/tool-access";
 import { CONFIRMATION_RULES } from "../src/server/auth/confirmation-rules";
 import { SETUP_GATED_TOOLS } from "../src/server/onboarding/setup-gate";
 import {
-  HEALTH_CONSENT_TEXT,
-  HEALTH_CONSENT_TEXT_VERSION,
+  HEALTH_CONSENT_DAILY_TEXT,
+  HEALTH_CONSENT_DAILY_TEXT_VERSION,
+  coversDailyValues,
 } from "../src/shared/health-consent";
 import { BACKFILL_DAYS } from "../src/server/health/sync";
 import { asCard } from "./fixtures/card-view";
@@ -63,7 +63,6 @@ async function setup(
 ) {
   const h = harness("empty", {
     dataset: SCAFFOLD_DATASET,
-    planner: "v2",
     planRules: [],
   });
   const created = await h.plans.createFromScaffold(inputOf(scaffoldOf("B17")));
@@ -287,54 +286,36 @@ describe("decline_training_offer", () => {
     expect(await h.store.hasOperation("offer-declined:anything")).toBe(false);
   });
 
-  it("is registered in both ways with access class, confirmation rule and setup gate", async () => {
+  it("is registered with access class, confirmation rule and setup gate", async () => {
     expect(TOOL_ACCESS.decline_training_offer).toBe("AUTHENTICATED_WRITE");
     expect(CONFIRMATION_RULES.decline_training_offer).toMatchObject({
       rule: "direct",
     });
     expect(SETUP_GATED_TOOLS.has("decline_training_offer")).toBe(true);
-    for (const planner of ["v1", "v2"] as PlannerRoute[]) {
-      const client = await connect({
-        workoutRuntime: createFixtureLogging(undefined, { planner }),
-        planner,
-      });
-      const { tools } = await client.listTools();
-      expect(
-        tools.find((t) => t.name === "decline_training_offer"),
-      ).toBeDefined();
-      const out = await structured(client, "decline_training_offer", {
-        request_id: "d-mcp",
-        offer_id: "plan-rules-offer",
-      });
-      expect(out.structuredContent).toMatchObject({ ok: true });
-    }
+    const client = await connect({
+      workoutRuntime: createFixtureLogging(undefined, {}),
+    });
+    const { tools } = await client.listTools();
+    expect(
+      tools.find((t) => t.name === "decline_training_offer"),
+    ).toBeDefined();
+    const out = await structured(client, "decline_training_offer", {
+      request_id: "d-mcp",
+      offer_id: "plan-rules-offer",
+    });
+    expect(out.structuredContent).toMatchObject({ ok: true });
   });
 });
 
-describe("get_workout", () => {
-  it("shows no offer in route v1 and never asks for daily values", async () => {
-    const { h, source, calls } = await setup();
-    const client = await connect({
-      arnoldSource: source,
-      workoutRuntime: undefined,
-      planner: "v1",
-    });
-    void h;
-    const view = WorkoutContextSchema.parse(
-      (await structured(client, "get_workout")).structuredContent,
-    );
-    expect(view.readiness_offer).toBeUndefined();
-    expect(calls.read).toBe(0);
-  });
-
+describe("get_next_workout", () => {
   it("route v2 carries the field only when there is an offer (none for an old plan)", async () => {
     const dataset = planFixtureDataset("active_ppl");
     const source = Object.assign(new StaticArnoldDataSource(dataset), {
       readinessData: async () => ({ enabled: true, days: tiredDays() }),
     });
-    const client = await connect({ arnoldSource: source, planner: "v2" });
+    const client = await connect({ arnoldSource: source });
     const view = WorkoutContextSchema.parse(
-      (await structured(client, "get_workout")).structuredContent,
+      (await structured(client, "get_next_workout")).structuredContent,
     );
     expect(view.readiness_offer).toBeUndefined();
   });
@@ -342,8 +323,8 @@ describe("get_workout", () => {
 
 describe("the consent", () => {
   it("has a new text version that covers the offers, and the backfill reaches 35 days", () => {
-    expect(HEALTH_CONSENT_TEXT_VERSION).not.toBe("2026-11-10");
-    expect(HEALTH_CONSENT_TEXT).toContain("Angebot");
+    expect(coversDailyValues(HEALTH_CONSENT_DAILY_TEXT_VERSION)).toBe(true);
+    expect(HEALTH_CONSENT_DAILY_TEXT).toContain("Angebot");
     expect(BACKFILL_DAYS).toBe(35);
   });
 });

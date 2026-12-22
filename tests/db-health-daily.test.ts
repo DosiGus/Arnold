@@ -18,6 +18,10 @@ import {
   type DailyHealthFetchResult,
   type DailyHealthPullSource,
 } from "../src/server/health/source";
+import {
+  HEALTH_CONSENT_DAILY_TEXT_VERSION,
+  HEALTH_CONSENT_TEXT_VERSION,
+} from "../src/shared/health-consent";
 import { appDatabase, asOwner, newAccount } from "./fixtures/arnold-db.js";
 
 const db = appDatabase();
@@ -305,7 +309,21 @@ describe("DailyHealthSync (fetch and store, invented supplier)", () => {
       ran: false,
       why: "no_consent",
     });
+    // A consent to the text without daily values does not cover fetching them.
     await grantConsent(alice);
+    const setText = (version: string) =>
+      asOwner((c) =>
+        c.query(
+          "update arnold.health_consents set text_version = $2 where user_id = $1",
+          [alice.userId, version],
+        ),
+      );
+    await setText(HEALTH_CONSENT_TEXT_VERSION);
+    expect(await t.sync.refresh(alice.userId)).toEqual({
+      ran: false,
+      why: "no_consent",
+    });
+    await setText(HEALTH_CONSENT_DAILY_TEXT_VERSION);
     expect(await t.sync.refresh(alice.userId)).toEqual({
       ran: true,
       outcome: "ok",

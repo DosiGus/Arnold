@@ -8,8 +8,8 @@
  * "faustregel"). Only created here, not yet wired in (Handbuch W1-01, "Fallen").
  *
  * Not here on purpose: HARD_RUN_TYPES (single source: shared/run-contract.ts),
- * the storage limit TARGET_RIR_MAX = 5 (arnold-schema-v1.ts) and the old
- * constants of plan-quality.ts / plan-insights.ts, which stay until W8-03.
+ * the storage limit TARGET_RIR_MAX = 5 (arnold-schema-v1.ts) and the
+ * constants of plan-insights.ts (plans without a week scaffold).
  */
 import { MAX_TRAINING_WEEKDAYS } from "../../shared/weekdays.js";
 import type {
@@ -113,6 +113,9 @@ export const BEGINNER_MAX_STRENGTH_DAYS_WISH = 4;
 
 /** runs/week. Source: F14. */
 export const BEGINNER_MAX_RUNS = 3;
+
+/** Runs a week a beginner without runs in the last three months starts with (R-F14-05). */
+export const BEGINNER_MAX_RUNS_NO_RECENT = 2;
 
 /** week. Source: F14-06. */
 export const BEGINNER_END_MIN_WEEK = 5;
@@ -271,6 +274,18 @@ export const LONG_SESSION_FULL_MIN = 90;
  * as the weekly and session limits allow (template-fill.ts).
  */
 export const FILL_FROM_RATIO = 0.95;
+
+/**
+ * strength days/week. Source: owner 22.12.2026: up to here the week holds
+ * every basic movement (knee, hip, push, pull), also next to runs.
+ */
+export const FULL_WEEK_MAX_DAYS = 2;
+
+/**
+ * share of the session time. Source: owner 22.12.2026: a strength session
+ * below it is filled another way, or the card says why it is shorter.
+ */
+export const SESSION_SHORT_BELOW_RATIO = 0.85;
 
 /** steps. Loop guard of the fill, no training value. */
 export const FILL_MAX_ROUNDS = 40;
@@ -538,6 +553,9 @@ export const SUPERSET_INTRA_REST_S = 60;
 
 /** s. Source: F36. */
 export const SUPERSET_MIN_PER_EXERCISE_S = 120;
+
+/** s. Step in which a pair gets rest back, no training value. */
+export const SUPERSET_REST_STEP_S = 15;
 
 /** min. Source: E16. */
 export const SUPERSET_DEFAULT_BELOW_MIN = 30;
@@ -1412,6 +1430,11 @@ export const CONSTANT_META = {
     source: "F14",
     evidence: "faustregel",
   },
+  BEGINNER_MAX_RUNS_NO_RECENT: {
+    unit: "runs/week",
+    source: "F14-05",
+    evidence: "faustregel",
+  },
   BEGINNER_END_MIN_WEEK: {
     unit: "week",
     source: "F14-06",
@@ -1468,6 +1491,26 @@ export const CONSTANT_META = {
     unit: "points",
     source: "F11",
     evidence: "faustregel",
+  },
+  PENALTY_RUN_WEEKDAY_MISSED: {
+    unit: "points",
+    source: "Kevin",
+    evidence: "produkt",
+  },
+  PENALTY_RUNS_BACK_TO_BACK: {
+    unit: "points",
+    source: "Kevin",
+    evidence: "produkt",
+  },
+  PENALTY_RUN_NEXT_TO_HEAVY: {
+    unit: "points",
+    source: "Kevin",
+    evidence: "produkt",
+  },
+  BONUS_HEAVY_DAY_RUNNING_PRIORITY: {
+    unit: "points",
+    source: "Kevin",
+    evidence: "produkt",
   },
   FIRST_WEEK_COUNTS_SHARE: {
     unit: "share",
@@ -1574,6 +1617,16 @@ export const CONSTANT_META = {
     source: "Kevin 22.12.2026",
     evidence: "produkt",
   },
+  FULL_WEEK_MAX_DAYS: {
+    unit: "strength days/week",
+    source: "Owner 22.12.2026",
+    evidence: "produkt",
+  },
+  SESSION_SHORT_BELOW_RATIO: {
+    unit: "share of the session time",
+    source: "Owner 22.12.2026",
+    evidence: "produkt",
+  },
   FILL_MAX_ROUNDS: { unit: "steps", source: "loop guard", evidence: "produkt" },
   SESSION_CAP_FRACTIONAL: {
     unit: "sets/group/session",
@@ -1671,6 +1724,11 @@ export const CONSTANT_META = {
     unit: "sets/week",
     source: "F19, F80",
     evidence: "faustregel",
+  },
+  WEEKLY_SETS_CAP_FOCUS: {
+    unit: "sets/week",
+    source: "Kevin",
+    evidence: "produkt",
   },
   TOLERANCE_SHARE: { unit: "share", source: "F80", evidence: "faustregel" },
   TOLERANCE_MIN: { unit: "sets", source: "F80", evidence: "faustregel" },
@@ -1785,6 +1843,7 @@ export const CONSTANT_META = {
     source: "F36",
     evidence: "faustregel",
   },
+  SUPERSET_REST_STEP_S: { unit: "s", source: "rounding", evidence: "produkt" },
   SUPERSET_DEFAULT_BELOW_MIN: {
     unit: "min",
     source: "E16",

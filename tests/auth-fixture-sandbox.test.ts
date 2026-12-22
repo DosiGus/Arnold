@@ -5,7 +5,6 @@
  * Runs a real `createHttpApp` against a tiny issuer on loopback, so discovery,
  * the JWKS fetch, the bearer gate and the per-call guard are all exercised.
  */
-import { DEFAULT_PLANNER } from "./helpers/planner-modes";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createServer, type Server } from "node:http";
 import {
@@ -185,13 +184,13 @@ describe("one synthetic sandbox per signed-in user", () => {
     const id = started.structuredContent!.result!.workout!.workout_id;
 
     const own = await alice.callTool({
-      name: "get_workout",
+      name: "get_next_workout",
       arguments: { workout_id: id },
     });
     expect(own.isError).toBeFalsy();
 
     const foreign = (await bob.callTool({
-      name: "get_workout",
+      name: "get_next_workout",
       arguments: { workout_id: id },
     })) as { isError?: boolean; structuredContent?: Structured };
     expect(
@@ -290,13 +289,11 @@ describe("FixtureSandboxes", () => {
     const open = buildAuthSurface({
       config: loadAuthConfig({ ARNOLD_ENV: "development" }),
     });
-    expect(() => new FixtureSandboxes(open, DEFAULT_PLANNER)).toThrow(
-      /AUTH_MODE=oidc/,
-    );
+    expect(() => new FixtureSandboxes(open)).toThrow(/AUTH_MODE=oidc/);
   });
 
   it("drops the least recently used sandbox beyond the limit", async () => {
-    const sandboxes = new FixtureSandboxes(active, DEFAULT_PLANNER, 2);
+    const sandboxes = new FixtureSandboxes(active, 2);
     const a = await sandboxes.forUser(contextFor("usr_a"));
     const b = await sandboxes.forUser(contextFor("usr_b"));
     expect(await sandboxes.forUser(contextFor("usr_a"))).toBe(a);

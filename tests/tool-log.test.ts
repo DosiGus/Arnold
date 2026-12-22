@@ -15,7 +15,7 @@ describe("logToolCall", () => {
   it("stays silent unless ARNOLD_TOOL_LOG=json", () => {
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
     logToolCall({
-      tool: "get_workout",
+      tool: "get_next_workout",
       access: "AUTHENTICATED_READ",
       outcome: "ok",
       ms: 3,
@@ -65,6 +65,34 @@ describe("describeResult", () => {
     });
     expect(JSON.stringify(described)).not.toContain("Persönlicher");
     expect(JSON.stringify(described)).not.toContain("muscle_gain");
+  });
+
+  it("reads which findings refused a plan, as codes and never about the body", () => {
+    const described = describeResult({
+      isError: true,
+      _meta: {
+        arnold: {
+          code: "PLAN_PROPOSAL_INVALID",
+          details: [
+            "time_budget_exceeded: Persönlicher Text",
+            "main_slot_unfilled",
+            "time_budget_exceeded: noch einmal",
+            "protect_area_high_load: Knie",
+            "warning_sign_active: Brustschmerz",
+            "missing_required_input: person.health_notice",
+            "Nimm einen Tag weniger",
+          ],
+        },
+      },
+    });
+    expect(described.findings).toEqual([
+      "missing_required_input",
+      "time_budget_exceeded",
+      "main_slot_unfilled",
+    ]);
+    expect(JSON.stringify(described)).not.toMatch(
+      /Persönlich|Knie|Brust|protect|warning/,
+    );
   });
 
   it("reads the code of a tool failure from _meta.arnold", () => {

@@ -4,7 +4,6 @@ import Toybox.SensorHistory;
 import Toybox.System;
 
 // What this device can do. Asked at run time, never assumed from the model name.
-(:background)
 module Capabilities {
 
     function canUseNetwork() as Boolean {

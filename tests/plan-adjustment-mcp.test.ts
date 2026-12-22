@@ -21,7 +21,6 @@ import {
 import { TOOL_ACCESS } from "../src/server/auth/tool-access";
 import { CONFIRMATION_RULES } from "../src/server/auth/confirmation-rules";
 import { asCard } from "./fixtures/card-view";
-import { PLANNER_MODES } from "./helpers/planner-modes";
 
 const NOW = "2026-11-17T09:00:00Z";
 let client: Client;
@@ -156,39 +155,34 @@ describe("adjustment tools over MCP", () => {
   });
 });
 
-describe.each(PLANNER_MODES)(
-  "create_plan_adjustment description, route %s (W6-02)",
-  (planner) => {
-    it("names session_id, shortened and the 15 minute limit only in v2; v1 text is unchanged", async () => {
-      await client.close();
-      await new Promise<void>((resolve) => http.close(() => resolve()));
-      let n = 0;
-      const runtime = createFixturePlanning(planFixtureDataset("active_ppl"), {
-        clock: () => new Date(NOW),
-        id: () => `gen-${++n}`,
-        planner,
-      });
-      http = createHttpApp({
-        workoutRuntime: runtime,
-        allowedHosts: ["127.0.0.1", "localhost"],
-      }).listen(0, "127.0.0.1");
-      await new Promise<void>((resolve) => http.once("listening", resolve));
-      client = new Client({ name: "synthetic-adjustment-tests", version: "1" });
-      await client.connect(
-        new StreamableHTTPClientTransport(
-          new URL(
-            `http://127.0.0.1:${(http.address() as { port: number }).port}/mcp`,
-          ),
-        ),
-      );
-      const tool = (await client.listTools()).tools.find(
-        (t) => t.name === "create_plan_adjustment",
-      )!;
-      const text = tool.description ?? "";
-      // The v1 text ends with its own closing sentence in both ways.
-      expect(text).toContain("dann nichts anlegen.");
-      for (const word of ["shortened", "session_id", "Unter 15 Minuten"])
-        expect(text.includes(word)).toBe(planner === "v2");
+describe("create_plan_adjustment description (W6-02)", () => {
+  it("names session_id, shortened and the 15 minute limit", async () => {
+    await client.close();
+    await new Promise<void>((resolve) => http.close(() => resolve()));
+    let n = 0;
+    const runtime = createFixturePlanning(planFixtureDataset("active_ppl"), {
+      clock: () => new Date(NOW),
+      id: () => `gen-${++n}`,
     });
-  },
-);
+    http = createHttpApp({
+      workoutRuntime: runtime,
+      allowedHosts: ["127.0.0.1", "localhost"],
+    }).listen(0, "127.0.0.1");
+    await new Promise<void>((resolve) => http.once("listening", resolve));
+    client = new Client({ name: "synthetic-adjustment-tests", version: "1" });
+    await client.connect(
+      new StreamableHTTPClientTransport(
+        new URL(
+          `http://127.0.0.1:${(http.address() as { port: number }).port}/mcp`,
+        ),
+      ),
+    );
+    const tool = (await client.listTools()).tools.find(
+      (t) => t.name === "create_plan_adjustment",
+    )!;
+    const text = tool.description ?? "";
+    expect(text).toContain("dann nichts anlegen.");
+    for (const word of ["shortened", "session_id", "Unter 15 Minuten"])
+      expect(text.includes(word)).toBe(true);
+  });
+});

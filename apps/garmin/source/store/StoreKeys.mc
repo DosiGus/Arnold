@@ -1,10 +1,9 @@
 import Toybox.Lang;
 
 // Storage keys (UMSETZUNG 7.3; plan split per 07 D-22). Every value stays below 32 KB.
-(:background)
 module StoreKeys {
     const SCHEMA as String = "schema";       // schema version number
-    const AUTH as String = "auth";           // token, device_id, account_label
+    const AUTH as String = "auth";           // token, device_id, account_label, account_key
     const PLAN as String = "plan";           // plan directory with ETag and fetch time
     const PLAN_RECENT as String = "plan:recent";
     const SETTINGS as String = "settings";   // vibration, sound, warning
@@ -36,6 +35,14 @@ module StoreKeys {
     // Session ids of the routines finished on this watch on a local date ("2026-11-23"), MOB-010.
     function mobDone(date as String) as String {
         return "mob:done:" + date;
+    }
+
+    const CARDIO_ACTIVE as String = "cardio:active";   // uuid of the cardio session in progress
+    const CARDIO_NOTES as String = "cardio:notes";     // what was done on this watch (CardioNotes)
+
+    // Head of the cardio session in progress.
+    function cardioHead(uuid as String) as String {
+        return "cardio:" + uuid + ":h";
     }
 
     const RUN_ACTIVE as String = "run:active";   // uuid of the run in progress (or finished, not yet sent), RUN-015
@@ -103,6 +110,14 @@ module StoreKeys {
     function healthOutbox(id as String) as String {
         return "hout:" + id;
     }
+
+    // The account a training in progress belongs to (see Owners).
+    function owner(uuid as String) as String {
+        return "own:" + uuid;
+    }
+
+    const TOLD_NO_ZONES as String = "told:zones";   // the user knows that the watch has no heart rate zones
+    const OWNER_ASKED as String = "own:asked";   // when the user was last asked about trainings of another account
 
     // One block of heart rate values.
     function heartRateBlock(sessionUuid as String, index as Number) as String {

@@ -1,8 +1,6 @@
 /**
  * Regression and mutation tests of W2-09d (ARN-WP, OR-61 Nr. 1–6): the
- * strength-days wish never lifts a beginner above the day maximum (R-F14-01),
- * fat loss keeps two strength sessions against a wish of 1 (R-F9-04,
- * R-F73-01), the ramp may leave T below the lower bound with a notice
+ * strength-days wish holds as given (owner, 22.12.2026), the ramp may leave T below the lower bound with a notice
  * (R-F24-01), the short-session constants, and sharp tests for the run-walk
  * cap with days behind, the focus median with the legs, slotShare with the
  * isolation credit and the combined run in the taper with its factor. Every
@@ -10,11 +8,7 @@
  */
 import { describe, expect, test } from "vitest";
 import {
-  BEGINNER_DAYS_OVERRIDABLE_ABOVE,
-  BEGINNER_MAX_DAYS_TOTAL,
   COMBINE_TRANSITION_MIN,
-  FAT_LOSS_MIN_STRENGTH_SESSIONS,
-  RUN_WALK_SESSIONS_PER_WEEK,
   SHORT_SESSION_MAX_MIN,
   SHORT_SESSION_MAX_RATIO,
   TIME_OVERRIDABLE_ABOVE,
@@ -62,98 +56,35 @@ const beginnerRun = (
     },
   );
 
-describe("OR-61 Nr. 1: the wish never lifts a beginner above the day maximum (R-F14-01)", () => {
+describe("the wish for strength days holds exactly (owner, 22.12.2026; was OR-61 Nr. 1)", () => {
   const LEVELS: Array<[string, Level, Level]> = [
     ["run beginner", "intermediate", "beginner"],
     ["strength beginner", "beginner", "intermediate"],
     ["both beginners", "beginner", "beginner"],
   ];
 
-  test("review case: beginner/beginner, extra, muscle_gain, 4 days, wish 3 stays at 4 training days (mutation: sum exception on k + l)", () => {
-    const t = plan(
-      beginnerRun(
-        "beginner",
-        "beginner",
-        { days_per_week: 4, strength_days_wish: 3 },
-        null,
-      ),
-      "rebuild",
-    );
-    expect(t.status).toBe("ok");
-    expect(trainingDays(t)).toBeLessThanOrEqual(BEGINNER_MAX_DAYS_TOTAL);
-    expect(codes(t)).toContain("beginner_days_capped");
-  });
-
   for (const [name, strengthLevel, runLevel] of LEVELS)
-    for (const wish of [2, 3])
-      test(`${name}, wish ${wish}: 4 or 5 asked days give at most ${BEGINNER_MAX_DAYS_TOTAL} training days`, () => {
-        for (const days of [4, 5])
-          for (const runs of [1, 2, 3, null]) {
-            const t = plan(
-              beginnerRun(
-                strengthLevel,
-                runLevel,
-                { days_per_week: days, strength_days_wish: wish },
-                runs,
-              ),
-              "rebuild",
-            );
-            if (t.status !== "ok") continue;
-            expect(
-              trainingDays(t),
-              `${name} d${days} w${wish} r${runs}`,
-            ).toBeLessThanOrEqual(BEGINNER_MAX_DAYS_TOTAL);
-          }
-      });
-
-  test("property: with a wish a beginner never has more than 4 training days where the same profile without it has at most 4", () => {
-    for (const [name, strengthLevel, runLevel] of LEVELS)
-      for (const goal of ["muscle_gain", "strength", "fat_loss"] as const)
-        for (const days of [2, 3, 4, 5, 6])
-          for (const wish of [1, 2, 3])
-            for (const runs of [null, 1, 2, 3]) {
-              const mk = (w: number | null) =>
-                plan(
-                  beginnerRun(
-                    strengthLevel,
-                    runLevel,
-                    {
-                      primary_goal: goal,
-                      days_per_week: days,
-                      strength_days_wish: w,
-                    },
-                    runs,
-                  ),
-                  "rebuild",
-                );
-              const wished = mk(wish);
-              const free = mk(null);
-              if (wished.status !== "ok" || free.status !== "ok") continue;
-              if (trainingDays(free) <= BEGINNER_MAX_DAYS_TOTAL)
-                expect(
-                  trainingDays(wished),
-                  `${name}/${goal}/d${days}/w${wish}/r${runs}`,
-                ).toBeLessThanOrEqual(BEGINNER_MAX_DAYS_TOTAL);
-            }
-  });
-
-  test("the user's own sum of 5 (3 days + 2 runs) stays the old exception, with or without a wish that changes nothing", () => {
-    for (const wish of [null, 3]) {
-      const t = plan(
-        beginnerRun(
-          "intermediate",
-          "beginner",
-          { days_per_week: 3, strength_days_wish: wish },
-          2,
-        ),
-        "rebuild",
-      );
-      expect(trainingDays(t)).toBe(BEGINNER_DAYS_OVERRIDABLE_ABOVE);
-    }
-  });
+    test(`${name}: strength days as wished, runs as named`, () => {
+      for (const wish of [1, 2, 3])
+        for (const runs of [1, 2, 3]) {
+          const t = plan(
+            beginnerRun(
+              strengthLevel,
+              runLevel,
+              { days_per_week: 4, strength_days_wish: wish },
+              runs,
+            ),
+            "rebuild",
+          );
+          const where = `w${wish} r${runs}`;
+          expect(strengthUnits(t), where).toBe(wish);
+          expect(t.runs.length, where).toBe(runs);
+          expect(trainingDays(t), where).toBe(wish + runs);
+        }
+    });
 });
 
-describe("OR-61 Nr. 2: fat loss keeps two strength sessions against a wish of 1 (R-F9-04, R-F73-01)", () => {
+describe("fat loss: a wish of one strength day stays one (owner, 22.12.2026; was OR-61 Nr. 2)", () => {
   const cases: Array<[string, PlannerProfile]> = [
     [
       "strength only",
@@ -185,34 +116,12 @@ describe("OR-61 Nr. 2: fat loss keeps two strength sessions against a wish of 1 
     ],
   ];
   for (const [name, profile] of cases)
-    test(`${name}: two strength units and the notice strength_days_wish_raised (mutation: wish ignores the fat-loss minimum)`, () => {
+    test(name, () => {
       const t = plan(profile, "rebuild");
       expect(t.status).toBe("ok");
-      expect(strengthUnits(t)).toBe(FAT_LOSS_MIN_STRENGTH_SESSIONS);
-      const notice = (t.notices ?? []).filter(
-        (n) => n.code === "strength_days_wish_raised",
-      );
-      expect(notice).toHaveLength(1);
-      expect(notice[0]!.data).toEqual({
-        wish: 1,
-        strength_days: FAT_LOSS_MIN_STRENGTH_SESSIONS,
-      });
+      expect(strengthUnits(t)).toBe(1);
+      expect(codes(t)).not.toContain("strength_days_wish_raised");
     });
-
-  test("no notice without the conflict: wish 2 for fat loss and wish 1 for muscle gain", () => {
-    const fat = plan(
-      p0({ primary_goal: "fat_loss", days_per_week: 4, strength_days_wish: 2 }),
-      "rebuild",
-    );
-    expect(strengthUnits(fat)).toBe(2);
-    expect(codes(fat)).not.toContain("strength_days_wish_raised");
-    const gain = plan(
-      p0({ days_per_week: 4, strength_days_wish: 1 }),
-      "rebuild",
-    );
-    expect(strengthUnits(gain)).toBe(1);
-    expect(codes(gain)).not.toContain("strength_days_wish_raised");
-  });
 });
 
 describe("OR-61 Nr. 3: the ramp may leave T below the lower bound, with a notice (R-F24-01)", () => {
@@ -275,7 +184,7 @@ describe("OR-61 Nr. 4: short sessions (OR-56 Nr. 3)", () => {
 });
 
 describe("OR-61 Nr. 5: sharp tests of surviving mutations (review of PR 58)", () => {
-  test("run-walk cap counts the run days already behind (mutation: x.day >= planStart → false): Wednesday run behind, Friday kept, Saturday dropped", () => {
+  test("run-walk re-entry in the running week keeps the runs ahead: Wednesday behind, Friday and Saturday stay", () => {
     const p = withRun(
       {
         primary_goal: "general_fitness",
@@ -305,28 +214,7 @@ describe("OR-61 Nr. 5: sharp tests of surviving mutations (review of PR 58)", ()
       p,
     );
     expect(w.modifiers).toContain("run_walk");
-    expect(w.days.map((d) => d.runs.length)).toEqual([0, 0, 0, 0, 1, 0, 0]);
-    // The Wednesday run behind counts as kept: Wednesday + Friday = 2.
-    const cap = (w.notices ?? []).find((n) => n.code === "run_walk_capped");
-    expect(cap?.data).toEqual({
-      kept: 2,
-      dropped: 1,
-      max: RUN_WALK_SESSIONS_PER_WEEK,
-    });
-    // Planned from the plan start: the days before it are not behind runs.
-    const late = planWeek(
-      t,
-      stateOf(t, {
-        run_gap_days: 60,
-        today_local: addDays(MON, 3),
-        plan_start_date: addDays(MON, 3),
-      }),
-      p,
-    );
-    const lateCap = (late.notices ?? []).find(
-      (n) => n.code === "run_walk_capped",
-    );
-    expect(lateCap?.data.kept).toBe(1);
+    expect(w.days.map((d) => d.runs.length)).toEqual([0, 0, 0, 0, 1, 1, 0]);
   });
 
   test("focus median counts the legs (mutation: only the upper groups): general_fitness, 6 days, focus shoulders", () => {

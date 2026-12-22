@@ -315,6 +315,8 @@ export interface PlannerProfile {
 /** Änderungen am Profil (Konfliktoptionen, profile_changes beim Neubau, 9.1). */
 export interface PlannerProfilePatch {
   days_per_week?: number;
+  /** Krafttage innerhalb von days_per_week, nur mit Kraft und Laufen. */
+  strength_days_per_week?: number;
   training_days?: IsoWeekday[] | null;
   session_minutes?: number;
   run_placement?: RunPlacement;

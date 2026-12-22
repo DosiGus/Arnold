@@ -44,9 +44,7 @@ async function serve(
   const server = createHttpApp({
     allowedHosts: ["127.0.0.1"],
     allowedOrigins: [],
-    planner: "v2",
     workoutRuntime: createFixtureOnboarding({
-      planner: "v2",
       dataset: newTrackerDataset("trk_setup_days"),
     }),
   }).listen(0, "127.0.0.1");
@@ -54,9 +52,7 @@ async function serve(
     await new Promise((ready) => server.once("listening", ready));
     const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     await page.goto(`${base}/health`);
-    await callTool(page, "start_arnold_onboarding", {
-      request_id: crypto.randomUUID(),
-    });
+    await callTool(page, "show_arnold_onboarding", {});
     const saved = await callTool(page, "update_onboarding_profile", {
       request_id: crypto.randomUUID(),
       profile: {
@@ -154,7 +150,11 @@ for (const theme of ["light", "dark"] as const)
       expect(after).toBe(
         "An wie vielen Tagen pro Woche willst du insgesamt trainieren?",
       );
-      await expect(app.getByText("Kraft und Ausdauer zusammen.")).toBeVisible();
+      await expect(
+        app.getByText("Du entscheidest, dein Plan hält sich genau daran.", {
+          exact: false,
+        }),
+      ).toBeVisible();
       const total = app.getByRole("radiogroup", { name: TOTAL });
       await expect(total.getByRole("radio")).toHaveText([
         "1",
@@ -205,10 +205,22 @@ for (const theme of ["light", "dark"] as const)
       ).toBeVisible();
       await button("Di").click();
       await button("Fr").click();
-      await budget("4 von 4 Tagen vergeben");
+      await budget("2× Kraft, 2× Laufen, 3 Ruhetage");
+      await budget(
+        "Mobility und Morgenroutine kommen dazu und zählen nicht als Trainingstag.",
+      );
+      if (process.env.SHOT)
+        await page.screenshot({ path: `${process.env.SHOT}-${theme}.png` });
+      await axe(page, app, `tage-vergeben-${theme}`);
+      // What comes first is the last open answer.
+      await expect(create).toBeDisabled();
+      await button("Weiter").click();
+      await app
+        .getByRole("radiogroup", { name: "Schwerpunkt" })
+        .getByRole("radio", { name: "Laufen", exact: true })
+        .click();
       await expect(create).toBeEnabled();
       await expect(app.getByText(NEEDS_REST_DAY_DE)).toHaveCount(0);
-      await axe(page, app, `tage-vergeben-${theme}`);
 
       // The same days reach Arnold as weekdays; the card sends no placement.
       const stored = (await callTool(page, "get_onboarding_state", {})).session
@@ -217,6 +229,7 @@ for (const theme of ["light", "dark"] as const)
         days_per_week: 4,
         training_days: ["mon", "thu"],
         run: { weekdays: ["tue", "fri"] },
+        priority_override: "running",
       });
       expect(stored.run_placement).toBeUndefined();
       expect(errors).toEqual([]);
@@ -233,6 +246,7 @@ for (const theme of ["light", "dark"] as const)
       page,
       {
         ...WITHOUT_DAYS,
+        priority_override: "balanced",
         days_per_week: 4,
         training_days: ["mon", "tue", "wed", "thu"],
         run: { ...WITHOUT_DAYS.run, weekdays: ["fri", "sat"] },
@@ -270,7 +284,9 @@ for (const theme of ["light", "dark"] as const)
           .getByRole("radiogroup", { name: TOTAL })
           .getByRole("radio", { name: "6", exact: true })
           .click();
-        await expect(app.getByText("6 von 6 Tagen vergeben")).toBeVisible();
+        await expect(
+          app.getByText("4× Kraft, 2× Laufen, 1 Ruhetag"),
+        ).toBeVisible();
         await expect(reason).toHaveCount(0);
         await expect(create).toBeEnabled();
         expect(errors).toEqual([]);
@@ -367,7 +383,8 @@ test("changing weekdays: a count of strength days and of runs, no weekdays", asy
   page,
 }) => {
   test.setTimeout(90_000);
-  await serve(page, WITHOUT_DAYS, async (base) => {
+  const training = { ...WITHOUT_DAYS, priority_override: "strength" };
+  await serve(page, training, async (base) => {
     const { app, errors } = await open(
       page,
       base,
@@ -432,7 +449,11 @@ test("changing weekdays: a count of strength days and of runs, no weekdays", asy
     await expect(button("Mo")).toHaveCount(0);
     await radio("Läufe pro Woche", "2");
     // One run takes the free day, the other comes after a strength session.
-    await expect(app.getByText("4 von 4 Tagen vergeben")).toBeVisible();
+    await expect(
+      app.getByText(
+        "3× Kraft, 2× Laufen (davon 1 nach dem Krafttraining), 3 Ruhetage",
+      ),
+    ).toBeVisible();
     await expect(create).toBeEnabled();
 
     const stored = (await callTool(page, "get_onboarding_state", {})).session

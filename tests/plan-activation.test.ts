@@ -1,4 +1,3 @@
-import { PLANNER_MODES } from "./helpers/planner-modes";
 import { describe, expect, it } from "vitest";
 import { draft, harness, session, type Harness } from "./fixtures/arnold-plan";
 import { planVersionAt } from "../src/analytics/plans";
@@ -23,10 +22,10 @@ const confirm = (version: {
   confirmed: true as const,
 });
 
-describe.each(PLANNER_MODES)("planner %s", (planner) => {
+describe("", () => {
   describe("activating a training plan", () => {
     it("activates a confirmed draft and archives the previous version", async () => {
-      const h = harness(undefined, { planner });
+      const h = harness(undefined, {});
       const version = await newVersion(h);
       h.advance();
       const result = await h.ok("activate_training_plan", {
@@ -56,7 +55,7 @@ describe.each(PLANNER_MODES)("planner %s", (planner) => {
     });
 
     it("never leaves two plans active", async () => {
-      const h = harness(undefined, { planner });
+      const h = harness(undefined, {});
       const version = await newVersion(h);
       await h.ok("activate_training_plan", {
         request_id: "act1",
@@ -69,7 +68,7 @@ describe.each(PLANNER_MODES)("planner %s", (planner) => {
     });
 
     it("refuses activation without a confirmation", async () => {
-      const h = harness(undefined, { planner });
+      const h = harness(undefined, {});
       const version = await newVersion(h);
       const response = await h.write("activate_training_plan", {
         request_id: "act1",
@@ -85,7 +84,7 @@ describe.each(PLANNER_MODES)("planner %s", (planner) => {
     });
 
     it("refuses a confirmation for a stale revision", async () => {
-      const h = harness(undefined, { planner });
+      const h = harness(undefined, {});
       const version = await newVersion(h);
       const stale = confirm(version);
       // The user edits once more after confirming the review screen.
@@ -112,7 +111,7 @@ describe.each(PLANNER_MODES)("planner %s", (planner) => {
     });
 
     it("refuses a confirmation that names another plan version", async () => {
-      const h = harness(undefined, { planner });
+      const h = harness(undefined, {});
       const version = await newVersion(h);
       const error = await h.fails("activate_training_plan", {
         request_id: "act1",
@@ -128,7 +127,7 @@ describe.each(PLANNER_MODES)("planner %s", (planner) => {
     });
 
     it("refuses activation when the expected revision is outdated", async () => {
-      const h = harness(undefined, { planner });
+      const h = harness(undefined, {});
       const version = await newVersion(h);
       const error = await h.fails("activate_training_plan", {
         request_id: "act1",
@@ -143,7 +142,7 @@ describe.each(PLANNER_MODES)("planner %s", (planner) => {
     });
 
     it("refuses an invalid draft", async () => {
-      const h = harness("empty", { planner });
+      const h = harness("empty", {});
       // A draft whose only session was removed has no activatable content.
       let version = await draft(h, [
         session("A"),
@@ -176,7 +175,7 @@ describe.each(PLANNER_MODES)("planner %s", (planner) => {
     });
 
     it("treats a repeated activation request as idempotent", async () => {
-      const h = harness(undefined, { planner });
+      const h = harness(undefined, {});
       const version = await newVersion(h);
       const input = {
         request_id: "act-same",
@@ -202,7 +201,7 @@ describe.each(PLANNER_MODES)("planner %s", (planner) => {
     });
 
     it("rejects a second activation attempt under a new request id", async () => {
-      const h = harness(undefined, { planner });
+      const h = harness(undefined, {});
       const version = await newVersion(h);
       await h.ok("activate_training_plan", {
         request_id: "act1",
@@ -223,7 +222,7 @@ describe.each(PLANNER_MODES)("planner %s", (planner) => {
     });
 
     it("refuses a different payload under an already used request id", async () => {
-      const h = harness(undefined, { planner });
+      const h = harness(undefined, {});
       const version = await newVersion(h);
       await h.ok("activate_training_plan", {
         request_id: "shared",
@@ -240,7 +239,7 @@ describe.each(PLANNER_MODES)("planner %s", (planner) => {
     });
 
     it("serialises two concurrent activations of different drafts", async () => {
-      const h = harness(undefined, { planner });
+      const h = harness(undefined, {});
       const first = await newVersion(h);
       h.advance();
       const second = await newVersion(h);
@@ -265,7 +264,7 @@ describe.each(PLANNER_MODES)("planner %s", (planner) => {
     });
 
     it("leaves historical workouts and sets untouched", async () => {
-      const h = harness(undefined, { planner });
+      const h = harness(undefined, {});
       const before = await h.dataset();
       const workouts = canonical(before.workouts);
       const sets = canonical(before.sets);
@@ -282,7 +281,7 @@ describe.each(PLANNER_MODES)("planner %s", (planner) => {
     });
 
     it("does not touch the plan items of the archived version", async () => {
-      const h = harness(undefined, { planner });
+      const h = harness(undefined, {});
       const before = canonical(
         (await h.dataset()).planItems.filter(
           (i) => i.plan_version_id === "pfx-v2",
@@ -305,7 +304,7 @@ describe.each(PLANNER_MODES)("planner %s", (planner) => {
     });
 
     it("makes the new version the one the analytics engine resolves", async () => {
-      const h = harness(undefined, { planner });
+      const h = harness(undefined, {});
       const version = await newVersion(h);
       await h.ok("activate_training_plan", {
         request_id: "act1",
@@ -327,7 +326,7 @@ describe.each(PLANNER_MODES)("planner %s", (planner) => {
     });
 
     it("refuses to activate a plan version that does not exist", async () => {
-      const h = harness(undefined, { planner });
+      const h = harness(undefined, {});
       const error = await h.fails("activate_training_plan", {
         request_id: "act1",
         plan_version_id: "ghost",
@@ -342,7 +341,7 @@ describe.each(PLANNER_MODES)("planner %s", (planner) => {
     });
 
     it("activates the first plan of an empty tracker without archiving anything", async () => {
-      const h = harness("empty", { planner });
+      const h = harness("empty", {});
       const version = await draft(h, [session("Ganzkörper A")]);
       const result = await h.ok("activate_training_plan", {
         request_id: "act1",
@@ -358,7 +357,7 @@ describe.each(PLANNER_MODES)("planner %s", (planner) => {
     });
 
     it("reports the activated plan as no longer editable", async () => {
-      const h = harness(undefined, { planner });
+      const h = harness(undefined, {});
       const version = await newVersion(h);
       const result = await h.ok("activate_training_plan", {
         request_id: "act1",
@@ -373,7 +372,7 @@ describe.each(PLANNER_MODES)("planner %s", (planner) => {
 
   describe("discarding a draft", () => {
     it("archives a draft without it ever counting as active", async () => {
-      const h = harness(undefined, { planner });
+      const h = harness(undefined, {});
       const version = await newVersion(h);
       h.advance();
       const result = await h.ok("archive_plan_draft", {
@@ -407,7 +406,7 @@ describe.each(PLANNER_MODES)("planner %s", (planner) => {
     });
 
     it("never renames the plan family after a discarded draft", async () => {
-      const h = harness(undefined, { planner });
+      const h = harness(undefined, {});
       const before = projectFamilies(await h.dataset())[0].name;
       const created = await h.ok("create_plan_version", {
         request_id: "named-draft",
@@ -428,7 +427,7 @@ describe.each(PLANNER_MODES)("planner %s", (planner) => {
     });
 
     it("keeps the discarded rows readable", async () => {
-      const h = harness(undefined, { planner });
+      const h = harness(undefined, {});
       const version = await newVersion(h);
       const items = (await h.dataset()).planItems.filter(
         (i) => i.plan_version_id === version.plan_version_id,
@@ -451,7 +450,7 @@ describe.each(PLANNER_MODES)("planner %s", (planner) => {
     });
 
     it("refuses to discard an active plan", async () => {
-      const h = harness(undefined, { planner });
+      const h = harness(undefined, {});
       const before = await h.dataset();
       const plan = before.plans.find((p) => p.plan_version_id === "pfx-v2")!;
       const result = await h.write("archive_plan_draft", {
@@ -467,7 +466,7 @@ describe.each(PLANNER_MODES)("planner %s", (planner) => {
     });
 
     it("refuses to discard an already archived version", async () => {
-      const h = harness(undefined, { planner });
+      const h = harness(undefined, {});
       const plan = (await h.dataset()).plans.find(
         (p) => p.plan_version_id === "pfx-v1",
       )!;
@@ -480,7 +479,7 @@ describe.each(PLANNER_MODES)("planner %s", (planner) => {
     });
 
     it("refuses to activate a discarded draft afterwards", async () => {
-      const h = harness(undefined, { planner });
+      const h = harness(undefined, {});
       const version = await newVersion(h);
       await h.ok("archive_plan_draft", {
         request_id: "arch1",

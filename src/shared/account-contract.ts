@@ -63,13 +63,61 @@ export const DELETE_ACCOUNT_ERROR_CODES = [
 export const STORED_DATA_KEYS = [
   "account",
   "setup",
+  "health_notice",
   "training_data",
+  "mobility",
   "write_journal",
   "audit_log",
   "garmin_watches",
   "watch_recordings",
   "watch_health",
+  "heart_rate_zones",
+  "garmin_daily_values",
+  "health_consent",
 ] as const;
+export type StoredDataKey = (typeof STORED_DATA_KEYS)[number];
+
+/**
+ * Which tables each kind of data covers. A test compares this with the
+ * database: a new table with user data has to appear in the answer to "Was
+ * speichert ihr über mich?".
+ */
+export const STORED_DATA_TABLES: Readonly<
+  Record<StoredDataKey, readonly string[]>
+> = {
+  account: ["users", "identity_connections"],
+  setup: ["onboarding_sessions"],
+  health_notice: ["health_notice_acknowledgements"],
+  training_data: [
+    "exercises",
+    "plan_versions",
+    "plan_items",
+    "plan_adjustments",
+    "plan_run_sessions",
+    "plan_cardio_sessions",
+    "workouts",
+    "sets",
+    "run_profiles",
+    "runs",
+    "run_segments",
+    "cardio_results",
+    "goals",
+    "body_weights",
+  ],
+  mobility: ["mobility_profiles", "plan_mobility_sessions", "mobility_results"],
+  write_journal: ["operations"],
+  audit_log: ["audit_events"],
+  garmin_watches: ["watch_devices", "watch_pairings", "watch_plan_receipts"],
+  watch_recordings: ["workout_recordings"],
+  watch_health: ["workout_health"],
+  heart_rate_zones: ["run_hr_zones"],
+  garmin_daily_values: [
+    "health_daily",
+    "health_daily_raw",
+    "health_daily_sync",
+  ],
+  health_consent: ["health_consents"],
+};
 
 /** One kind of data Arnold keeps on its own server about the user. */
 export const StoredDataItemSchema = z.strictObject({

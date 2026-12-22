@@ -25,7 +25,7 @@ export const RUN_GOAL_WITHOUT_ANSWER = "fitness" as const;
  * contract's. The long-run limit goes along only in planner v2 (W4-01); the
  * old route's run service refuses it.
  */
-function wanted(run: OnboardingRun, planner: "v1" | "v2") {
+function wanted(run: OnboardingRun) {
   return {
     goal: run.goal ?? RUN_GOAL_WITHOUT_ANSWER,
     // Planning settings only: a cautious start from the running status when
@@ -44,10 +44,10 @@ function wanted(run: OnboardingRun, planner: "v1" | "v2") {
       ? { target_time_s: run.target_time_s }
       : {}),
     ...(run.reference !== undefined ? { reference: run.reference } : {}),
-    ...(planner === "v2" && run.long_run_minutes_max !== undefined
+    ...(run.long_run_minutes_max !== undefined
       ? { long_run_minutes_max: run.long_run_minutes_max }
       : {}),
-    ...(planner === "v2" && run.long_run_minutes_firm !== undefined
+    ...(run.long_run_minutes_firm !== undefined
       ? { long_run_minutes_firm: run.long_run_minutes_firm }
       : {}),
   };
@@ -60,15 +60,32 @@ function wanted(run: OnboardingRun, planner: "v1" | "v2") {
  * and a retry of an interrupted write uses the same request id.
  */
 export async function recordSetupRunProfile(
-  runs: Pick<RunService, "dataset" | "execute"> & {
-    planner?: "v1" | "v2";
-  },
+  runs: Pick<RunService, "dataset" | "execute"> & {},
   run: OnboardingRun,
   sessionId: string,
   context: unknown,
+  /**
+   * The run answers a finished setup changed: only these are written, so
+   * what the user changed in the run profile since stays.
+   */
+  changed?: readonly string[],
 ): Promise<void> {
   const existing = (await runs.dataset(context)).runProfiles[0] ?? null;
-  const fields = wanted(run, runs.planner ?? "v1");
+  const all = wanted(run);
+  const fields: Partial<typeof all> =
+    changed && existing
+      ? Object.fromEntries(
+          Object.entries(all).filter(
+            ([key]) =>
+              changed.includes(key) ||
+              // Running weekdays or a new status name the number of runs.
+              (key === "runs_per_week" &&
+                (changed.includes("weekdays") ||
+                  changed.includes("background"))),
+          ),
+        )
+      : all;
+  if (!Object.keys(fields).length) return;
   if (existing) {
     const stored: Record<string, unknown> = {
       goal: existing.goal,

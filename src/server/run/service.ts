@@ -7,7 +7,6 @@
  * durations and intensity come from the engine in src/analytics/running, never
  * from the caller. A value that is not known stays null with a reason.
  */
-import type { PlannerRoute } from "../planner-config.js";
 import { z } from "zod";
 import {
   buildRunPrescription,
@@ -29,6 +28,7 @@ import {
   type ArnoldWorkout,
 } from "../../shared/arnold-schema-v1.js";
 import {
+  RUN_LIMITS,
   RUN_WATCH_API_VERSION,
   RunWriteInputs,
   RunWriteResponseSchema,
@@ -213,12 +213,10 @@ function auditEvents(
 
 export class RunService {
   readonly mode: LoggingOptions["mode"];
-  readonly planner: PlannerRoute;
   private readonly logging: WorkoutLoggingService;
 
   constructor(readonly options: RunServiceOptions) {
     this.mode = options.mode;
-    this.planner = options.planner;
     this.logging = new WorkoutLoggingService(options);
   }
 
@@ -427,15 +425,7 @@ export class RunService {
       );
     // The long-run limit belongs to planner v2 (W4-01). Planner v1 refuses it
     // with the validation error instead of dropping it silently (OR-16).
-    if (
-      this.planner === "v1" &&
-      (input.long_run_minutes_max !== undefined ||
-        input.long_run_minutes_firm !== undefined)
-    )
-      throw new WriteError(
-        "VALIDATION_ERROR",
-        "Die Obergrenze für den langen Lauf wird von diesem Server noch nicht gespeichert. Es wurde nichts gespeichert.",
-      );
+
     const base: ArnoldRunProfile = before ?? {
       run_profile_id: this.id(),
       goal: "fitness",
@@ -1057,6 +1047,7 @@ export class RunService {
       min_app_version: WATCH_MIN_APP_VERSION,
       d: today,
       hc: await this.consent(actor),
+      ms: RUN_LIMITS.maxResultSeconds,
       runs,
       next:
         session && plan
@@ -1363,11 +1354,12 @@ export class RunService {
       );
     const prescription =
       planned?.run.prescription ?? fresh?.prescription ?? null;
+    const consent = await this.consent(actor);
     return writeRunResult(
       {
         now,
         id: () => this.id(),
-        consent: await this.consent(actor),
+        consent,
         changes,
         warnings: result.warnings,
       },
@@ -1386,9 +1378,12 @@ export class RunService {
         ascent_m: request.ascent_m ?? null,
         descent_m: request.descent_m ?? null,
         cadence_spm: request.cadence_spm ?? null,
-        calories_kcal: request.calories_kcal ?? null,
-        te_aerobic: request.te_aerobic ?? null,
-        te_anaerobic: request.te_anaerobic ?? null,
+        // Values of the watch about the body, like the heart rate: without
+        // the consent they are dropped and the run is saved without them.
+        // Watch apps up to 0.3.0 send them without asking for the consent.
+        calories_kcal: consent ? (request.calories_kcal ?? null) : null,
+        te_aerobic: consent ? (request.te_aerobic ?? null) : null,
+        te_anaerobic: consent ? (request.te_anaerobic ?? null) : null,
         pause_count: request.pauses,
         splits_100m: request.splits,
         rpe: request.rpe ?? null,

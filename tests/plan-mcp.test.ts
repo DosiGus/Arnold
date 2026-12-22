@@ -1,6 +1,3 @@
-import { PLANNER_MODES } from "./helpers/planner-modes";
-import type { PlannerRoute } from "../src/server/planner-config";
-import { NO_SETUP } from "./fixtures/arnold-plan";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   Client,
@@ -16,7 +13,6 @@ import {
 import {
   PLAN_CONTRACT,
   PlanContextSchema,
-  PlanHistorySchema,
   PlanValidationResultSchema,
   PlanVersionComparisonSchema,
   PlanWriteInputs,
@@ -30,8 +26,6 @@ import { asCard } from "./fixtures/card-view";
 let client: Client;
 let http: Server;
 let runtime: ReturnType<typeof createFixturePlanning>;
-/** The planning route of the running describe.each block. */
-let mode: PlannerRoute = "v1";
 
 const call = async (name: string, args: Record<string, unknown> = {}) =>
   asCard((await client.callTool({ name, arguments: args })) as CallToolResult);
@@ -51,8 +45,7 @@ const write = async (
 async function listen(
   shape: Parameters<typeof planFixtureDataset>[0] = "active_ppl",
 ) {
-  runtime = createFixturePlanning(planFixtureDataset(shape), { planner: mode });
-  if (mode === "v2") runtime.plans.usePlannerProfileSource(NO_SETUP);
+  runtime = createFixturePlanning(planFixtureDataset(shape), {});
   http = createHttpApp({
     workoutRuntime: runtime,
     allowedHosts: ["127.0.0.1", "localhost"],
@@ -86,9 +79,8 @@ async function draftViaMcp() {
   return response.result!.plan!.version;
 }
 
-describe.each(PLANNER_MODES)("planner %s", (planner) => {
+describe("", () => {
   beforeEach(() => {
-    mode = planner;
     return listen();
   });
   describe("plan MCP tools", () => {
@@ -104,8 +96,6 @@ describe.each(PLANNER_MODES)("planner %s", (planner) => {
         "compare_plan_versions",
         "activate_training_plan",
         "archive_plan_draft",
-        "get_plan_history",
-        "clone_plan_version",
         "get_plan_editor_context",
       ])
         expect(names, `missing ${expected}`).toContain(expected);
@@ -118,7 +108,7 @@ describe.each(PLANNER_MODES)("planner %s", (planner) => {
         "get_arnold_dashboard",
         "get_arnold_workouts",
         "get_arnold_exercise_progress",
-        "get_workout",
+        "get_next_workout",
         "start_workout",
         "log_workout_sets",
       ])
@@ -146,24 +136,10 @@ describe.each(PLANNER_MODES)("planner %s", (planner) => {
       const tools = (await client.listTools()).tools;
       const create = tools.find((t) => t.name === "create_training_plan")!;
       const context = tools.find((t) => t.name === "get_plan_editor_context")!;
-      if (planner === "v1") {
-        // Route v1: no word of the slots.
-        expect(context.description).toBe(
-          "Lädt alles zum Ansehen und Ändern eines Plans: die angezeigte Planversion, den aktiven Plan, offene Entwürfe, die Planhistorie, die Übungen des Plans und die schon trainierten (jede andere mit find_exercises suchen), im Text zusätzlich den Mobility-Katalog (ohne Anleitungstexte), das Prüfergebnis und die Schreibrechte dieser Verbindung. Bestätigt keinen zuvor unklaren Schreibvorgang; dafür denselben Vorgang mit derselben request_id erneut aufrufen.",
-        );
-        expect(create.description).toBe(
-          "Legt einen neuen Trainingsplan als Entwurf an. Beliebige Trainingssplits mit beliebig vielen Trainingseinheiten und frei benannten Einheiten; jede Einheit braucht mindestens eine Übung. Der Plan wird NICHT aktiviert – dafür ist activate_training_plan mit ausdrücklicher Bestätigung zuständig. Mit plan_family_id wird eine bestehende Routine fortgeführt, ohne Angabe eine neue Planfamilie begonnen. Übungen außerhalb des Katalogs in custom_exercises beschreiben und in der Einheit über ihren key (custom:…) verwenden; sie werden im selben Vorgang als eigene Übungen angelegt. Bei einem Fehler mit retry_same_request denselben Aufruf mit derselben request_id wiederholen; ein bereits gespeicherter Vorgang wird nicht doppelt ausgeführt. Erfolg wird erst gemeldet, wenn Änderung, Protokoll und Quittung gemeinsam gespeichert sind.",
-        );
-        for (const word of ["picks", "slots", "overrides", "profile_changes"]) {
-          expect(create.description).not.toContain(word);
-          expect(context.description).not.toContain(word);
-        }
-      } else {
-        expect(create.description).toContain("picks");
-        expect(create.description).toContain("profile_changes");
-        expect(create.description).toContain("origin imported");
-        expect(context.description).toContain("slots");
-      }
+      expect(create.description).toContain("picks");
+      expect(create.description).toContain("profile_changes");
+      expect(create.description).toContain("origin imported");
+      expect(context.description).toContain("slots");
     });
 
     it("marks activation and discarding as the operations needing confirmation", async () => {
@@ -185,7 +161,6 @@ describe.each(PLANNER_MODES)("planner %s", (planner) => {
       for (const name of [
         "get_training_plan",
         "list_training_plans",
-        "get_plan_history",
         "validate_training_plan",
         "compare_plan_versions",
         "get_plan_editor_context",
@@ -221,16 +196,17 @@ describe.each(PLANNER_MODES)("planner %s", (planner) => {
       expect(plan.version_no).toBe(1);
     });
 
-    it("lists plans and the history", async () => {
+    it("lists plans with their distance to the active one", async () => {
       const list = TrainingPlanListSchema.parse(
         (await call("list_training_plans")).structuredContent,
       );
       expect(list.plan_contract).toBe(PLAN_CONTRACT);
       expect(list.active_plan_version_id).toBe("pfx-v2");
-      const history = PlanHistorySchema.parse(
-        (await call("get_plan_history")).structuredContent,
-      );
-      expect(history.entries.map((e) => e.version.version_no)).toEqual([2, 1]);
+      expect(list.families[0].versions.map((v) => v.version_no)).toEqual([
+        2, 1,
+      ]);
+      expect(Object.keys(list.changes_vs_active)).toEqual(["pfx-v1"]);
+      expect(list.changes_vs_active["pfx-v1"]).toBeGreaterThan(0);
     });
 
     it("validates a draft through the tool", async () => {
@@ -462,8 +438,8 @@ describe.each(PLANNER_MODES)("planner %s", (planner) => {
       expect(textOf(result)).toMatch(/PLAN_VERSION_NOT_FOUND/);
     });
 
-    it("creates a plan through clone_plan_version as an alias", async () => {
-      const response = await write("clone_plan_version", {
+    it("starts a new draft from an archived version", async () => {
+      const response = await write("create_plan_version", {
         request_id: "mcp-clone",
         source_plan_version_id: "pfx-v1",
       });

@@ -7,7 +7,10 @@
  */
 import {
   BEGINNER_FIRST_WEEKS_DAYS,
-  COMBINE_SESSION_MIN_MIN,
+  BEGINNER_MAX_RUNS,
+  BEGINNER_MAX_RUNS_NO_RECENT,
+  BEGINNER_MAX_STRENGTH_DAYS_DEFAULT,
+  TAPER,
 } from "./constants.js";
 import type {
   IsoWeekday,
@@ -40,18 +43,16 @@ export interface PlanLimitFacts {
   /** Runs of the plan that count as hard (fartlek and progression included). */
   hard_runs?: number;
   /**
-   * Stresstest r3: the plan's calendar, not its units. Weekdays with
-   * strength, a run or cardio, and weekdays with strength; absent while a
-   * unit of the plan has no weekday. Then the heavy leg days of the check.
-   */
-  training_weekdays?: ReadonlySet<IsoWeekday>;
-  strength_weekdays?: ReadonlySet<IsoWeekday>;
-  heavy_leg_days?: number;
-  /**
    * Minutes of an average strength session, set only when they stay clearly
    * below the asked ones (`strengthMinutesWanted`, Kevin 22.12.2026).
    */
   short_strength_min?: number;
+  /** Strength sessions clearly shorter than asked, while the mean is not. */
+  /** Every group reaches its weekly range; false: time or the day stops it. */
+  weekly_sets_reached?: boolean;
+  /** A race still ahead. */
+  race_ahead?: boolean;
+  short_sessions?: ReadonlyArray<{ weekday: IsoWeekday; minutes: number }>;
 }
 
 /**
@@ -64,9 +65,18 @@ function shortStrengthLine(
   profile: PlannerProfile,
   facts: PlanLimitFacts,
 ): string | null {
-  const minutes = facts.short_strength_min;
-  if (minutes === undefined || facts.strength_sessions === 0) return null;
-  const lead = `Deine Krafteinheiten dauern im Schnitt ${minutes} statt ${profile.session_minutes} Minuten.`;
+  const mean = facts.short_strength_min;
+  const single = facts.short_sessions ?? [];
+  if (facts.strength_sessions === 0) return null;
+  if (mean === undefined && single.length === 0) return null;
+  const lead =
+    mean !== undefined
+      ? `Deine Krafteinheiten dauern im Schnitt ${mean} statt ${profile.session_minutes} Minuten.`
+      : `Dein Krafttraining dauert ${joinDe(
+          single.map(
+            (s) => `am ${WEEKDAY_DE[s.weekday - 1]!} etwa ${s.minutes}`,
+          ),
+        )} statt ${profile.session_minutes} Minuten.`;
   const noExercise = template.notices.some(
     (n) => n.code === "slot_dropped_no_candidate",
   );
@@ -74,6 +84,8 @@ function shortStrengthLine(
     return `${lead} Zum Einstieg reichen deinen Muskeln weniger Sätze, mehr würde nur die Erholung kosten.`;
   if (noExercise && profile.environment !== "gym")
     return `${lead} Mit deinen Geräten gibt es dafür nicht genug passende Übungen, im Studio wäre mehr möglich.`;
+  if (facts.weekly_sets_reached === false)
+    return `${lead} Ein weiterer Satz oder eine weitere Übung würde deine Zeit oder die Erholung deiner Muskeln überziehen.`;
   return `${lead} Deine Muskeln bekommen damit schon so viele Sätze pro Woche, wie Arnold sinnvoll findet.${
     facts.strength_sessions >= 4
       ? " Mit weniger Krafttagen werden die einzelnen Einheiten länger."
@@ -133,87 +145,42 @@ const NUMBER_DE: Readonly<Record<number, string>> = {
 const times = (n: number, one: string, many: string) =>
   `${n} ${n === 1 ? one : many}`;
 
-/** Why the week holds fewer runs than asked: the first reason that applies. */
-function runReason(
-  template: WeekTemplate,
-  profile: PlannerProfile,
-  has: (code: PlannerNoticeCode) => boolean,
-  heavyLegDays: number | undefined,
-): string {
-  const short = template.notices.some(
-    (n) =>
-      n.code === "run_dropped_no_light_day" &&
-      n.data.reason === "combine_below_40_min",
-  );
-  if (short)
-    return `Unter ${COMBINE_SESSION_MIN_MIN} Minuten passt kein Lauf an dein Krafttraining.`;
-  // Stresstest r3: a plan whose check finds no heavy leg day must not be
-  // told it has some.
-  if (has("run_dropped_no_light_day"))
-    return heavyLegDays === 0
-      ? "Mehr Läufe passen nicht neben deine Beinübungen, ohne dass die Beine zu wenig Erholung bekommen."
-      : "An schweren Beintagen hängt Arnold keinen Lauf an.";
-  const spacing =
-    has("days_capped_fixed_weekdays") || has("unit_dropped_for_spacing");
-  if (
-    !spacing &&
-    (template.levels.run === "beginner" || has("run_walk_capped"))
-  )
-    return "Zum Einstieg plant Arnold weniger Läufe, damit sich Sehnen und Gelenke daran gewöhnen.";
-  if (profile.run_placement === "combine")
-    return "Nach dem Krafttraining gibt es höchstens so viele Läufe wie Krafttage.";
-  return "Mehr passen nicht in deine Tage, ohne dass die Erholung zu kurz kommt.";
-}
+/** Why the week holds fewer runs than asked: only days that cannot carry them. */
+const runReason = (profile: PlannerProfile): string =>
+  profile.run_placement === "combine"
+    ? "Nach dem Krafttraining gibt es höchstens so viele Läufe wie Krafttage."
+    : "Mehr passen nicht auf deine Tage.";
 
 /**
- * The beginner cap in calendar days (stresstest r3): a strength session and
- * a run on one day are one day. The days asked for are the total of the
- * answers, else the chosen weekdays, else the number of days. Where the plan
- * keeps every day but fewer of them are strength days, that is said. Null
- * when nothing was cut.
+ * More days than advised for a start (owner, 22.12.2026): the user's numbers
+ * stay in the plan, the line only says what Arnold advises and where the plan
+ * is careful instead (F14, R-F14-03, R-F14-05).
  */
-function beginnerDaysLine(
-  profile: PlannerProfile,
-  facts: PlanLimitFacts,
-): string | null {
-  const planDays = facts.training_weekdays?.size;
-  const strengthDays = facts.strength_weekdays?.size;
-  if (planDays === undefined || strengthDays === undefined) return null;
-  const say = (planned: number, asked: number, one: string, many: string) =>
-    `Zum Einstieg plant Arnold ${planned} statt ${times(asked, one, many)} pro Woche, damit du dich gut erholst.`;
-  const { strength, running } = profile.modules;
-  const fixed = strength ? (profile.training_days ?? []) : [];
-  const chosen = new Set<IsoWeekday>([
-    ...fixed,
-    ...(running ? (profile.run?.run_weekdays ?? []) : []),
-  ]);
-  // "extra": days_per_week are the strength days, the runs come on top.
-  const extra = strength && running && profile.run_placement === "extra";
-  const askedDays =
-    profile.days_total ??
-    (chosen.size > 0 ? chosen.size : extra ? null : profile.days_per_week);
-  if (askedDays !== null && planDays < askedDays) {
-    // Fewer strength sessions than chosen strength days: the number is said,
-    // not only the total (22.12.2026).
-    const sessions = facts.strength_sessions;
-    const strengthLess =
-      profile.days_total !== undefined &&
-      strength &&
-      running &&
-      sessions < Math.max(fixed.length, profile.days_per_week);
-    return `${say(planDays, askedDays, "Trainingstag", "Trainingstage")}${strengthLess ? ` Darin: ${times(sessions, "Krafteinheit", "Krafteinheiten")}.` : ""}`;
-  }
-  // Days shared by strength and runs ("split") are no strength days yet.
-  const shared = running && profile.run_placement === "split";
-  const askedStrength =
-    !strength || shared
-      ? null
-      : fixed.length > 0
-        ? fixed.length
-        : profile.days_per_week;
-  return askedStrength !== null && strengthDays < askedStrength
-    ? say(strengthDays, askedStrength, "Krafttag", "Krafttage")
-    : null;
+function beginnerLines(template: WeekTemplate, facts: PlanLimitFacts) {
+  const out: string[] = [];
+  const strength = facts.strength_sessions;
+  if (
+    template.levels.strength === "beginner" &&
+    strength > BEGINNER_MAX_STRENGTH_DAYS_DEFAULT
+  )
+    out.push(
+      `Zum Einstieg reichen meist ${BEGINNER_MAX_STRENGTH_DAYS_DEFAULT} Krafttage. Deine ${strength} bleiben im Plan, die Sätze pro Woche passen zu Einsteigern. Wird es dir zu viel, nimm einen Tag heraus.`,
+    );
+  if (template.levels.run !== "beginner") return out;
+  const runs = template.runs.filter((r) => !r.is_race);
+  const walk = runs.some((r) => r.run_type === "run_walk");
+  const advised = walk ? BEGINNER_MAX_RUNS_NO_RECENT : BEGINNER_MAX_RUNS;
+  const days = new Set(runs.map((r) => r.weekday));
+  const inRow = [...days].some(
+    (d) => d !== null && days.has(((d % 7) + 1) as IsoWeekday),
+  );
+  const pause = "Zwischen den Läufen liegt nicht immer ein Tag Pause.";
+  if (facts.runs > advised)
+    out.push(
+      `Zum Einstieg empfiehlt Arnold höchstens ${advised} Läufe pro Woche. Deine ${facts.runs} bleiben im Plan, dafür kurz und ${walk ? "mit Gehpausen" : "locker"}.${walk && inRow ? ` ${pause}` : ""}`,
+    );
+  else if (walk && inRow) out.push(pause);
+  return out;
 }
 
 /**
@@ -267,7 +234,7 @@ export function planLimitsOf(
           : facts.runs === 1
             ? "steht 1"
             : `stehen ${facts.runs}`
-      }. ${runReason(template, profile, has, facts.heavy_leg_days)}`,
+      }. ${runReason(profile)}`,
     );
 
   // The long run against the user's upper limit, and the start of a run
@@ -301,11 +268,7 @@ export function planLimitsOf(
 
   // Days.
   const units = facts.strength_sessions + facts.runs;
-  // Without strength the line on the runs already says it.
-  if (has("beginner_days_capped") && !(runsCut && !profile.modules.strength)) {
-    const line = beginnerDaysLine(profile, facts);
-    if (line !== null) out.push(line);
-  }
+  out.push(...beginnerLines(template, facts));
   const capped = noticesOf("days_capped_fixed_weekdays")[0];
   if (capped && !runsCut && units < Number(capped.data.asked))
     out.push(
@@ -319,6 +282,18 @@ export function planLimitsOf(
     out.push("Eine Cardio-Einheit passt nicht mehr in deine Woche.");
   if (has("runner_strength_dropped_time"))
     out.push("Die kurze Kraft für Läufer passt nicht in deine Zeit und fehlt.");
+
+  // The race changes the last weeks (F47, F103): said when the plan is made.
+  const goal = profile.run?.goal;
+  if (
+    facts.race_ahead &&
+    facts.runs > 0 &&
+    goal !== undefined &&
+    goal !== "fitness"
+  )
+    out.push(
+      `Für deinen Wettkampf werden die Läufe in den letzten ${TAPER[goal].days} Tagen davor kürzer, ein Lauf oder eine Krafteinheit kann entfallen. So gehst du ausgeruht an den Start. Am Tag davor und am Wettkampftag lass das Krafttraining aus.`,
+    );
 
   // Answers with the old meaning of the days (`readsLegacyDays`) share them
   // between strength and running: said, or three chosen days with two

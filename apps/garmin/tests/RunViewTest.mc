@@ -116,7 +116,7 @@ module ViewRig {
             for (var i = 0; i < drawn.size(); i++) {
                 Test.assertMessage(dc.getTextWidthInPixels(drawn[i].text, drawn[i].font) <= dc.getWidth(), message + " width of '" + drawn[i].text + "'");
             }
-            RunLayout.draw(dc, page.lines, page.zone, 0, 0);
+            RunLayout.draw(dc, page.lines, page.zone);
         }
     }
 
@@ -516,35 +516,6 @@ function anInterruptedRunIsAskedAboutBeforeANewOneStarts(logger as Logger) as Bo
     third.start(model);
     Test.assertEqual(nav2.choices.size(), 0);
     Test.assertEqual(third.opened.size(), 1);
-    return true;
-}
-
-(:test)
-function theEnergySavingPictureIsDarkSmallAndMoves(logger as Logger) as Boolean {
-    var dc = LayoutRig.dc();
-    var rig = new RunSim(null, 0, false);
-    rig.seconds(754);
-    var lines = RunPages.sleepLines(rig.session);
-    var share = LayoutRig.litShare(dc, lines);
-    logger.debug("energy saving picture: at most " + share + " % of the display lit on " + dc.getWidth() + " x " + dc.getHeight());
-    Test.assertMessage(share <= 10, "lit share " + share);    // Garmin: under 10 % of the pixels in the low power mode
-    Test.assert(LayoutRig.fits(dc, lines));
-    // dark: only grey, never white
-    for (var i = 0; i < lines.size(); i++) {
-        Test.assert(lines[i].color != Graphics.COLOR_WHITE);
-    }
-    Test.assert(lines[0].text.equals(Lang.format(HomeScreen.text(Rez.Strings.HomeMinutes), [12])));
-    // the picture moves a little each minute and stays inside the display
-    var seen = {} as Dictionary;
-    for (var minute = 0; minute < 10; minute++) {
-        var dx = RunView.shift(minute, dc.getWidth());
-        var dy = RunView.shift(minute / 5, dc.getHeight());
-        Test.assert(dx.abs() <= dc.getWidth() / 20 && dy.abs() <= dc.getHeight() / 20);
-        seen[dx] = true;
-        RunLayout.draw(dc, lines, -1, dx, dy);
-    }
-    Test.assert(seen.size() >= 4);
-    logger.debug("device needs burn-in protection: " + RunView.needsBurnInProtection());
     return true;
 }
 

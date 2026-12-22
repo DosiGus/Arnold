@@ -75,6 +75,8 @@
     <string id="TrHoldUnit">Sek.</string>
     <string id="TrHold">Halten</string>
     <string id="TrHeartRate">$1$ bpm</string>
+    <string id="WarmupOf">Aufwärmen $1$ von $2$</string>
+    <string id="WarmupSkip">DOWN: überspringen</string>
     <string id="TrRest">Pause</string>
     <string id="TrNextSet">Danach: Satz $1$ von $2$</string>
     <string id="TrNextExercise">Danach: $1$</string>
@@ -101,6 +103,9 @@
     <string id="PromptDuplicate">Schon im Verlauf. Trotzdem speichern?</string>
     <string id="PromptUnusual">Ungewöhnliche Werte. Stimmt das?</string>
     <string id="PromptStale">Ein Training wurde nie gesendet. Verwerfen?</string>
+    <string id="PromptOwnerUnknown">Ältere Trainings an $1$ senden?</string>
+    <string id="PromptOwnerForeign">Trainings anderer Konten: $1$. Löschen?</string>
+    <string id="HomeHeld">$1$ für anderes Konto</string>
     <string id="PromptDiscard">Training verwerfen?</string>
     <string id="PromptDiscard2">Wirklich? Das geht nicht rückgängig.</string>
     <string id="MenuSettings">Einstellungen</string>
@@ -277,6 +282,7 @@
     <string id="RunAlKmOnly">km $1$</string>
     <string id="RunAlDrink">Trinken</string>
     <string id="RunAlNoHr">Kein Puls</string>
+    <string id="RunAlNoZones">Ohne Pulszonen kein Alarm</string>
     <string id="RunAlKind0">Aufwärmen</string>
     <string id="RunAlKind1">Belastung</string>
     <string id="RunAlKind2">Erholung</string>
@@ -332,4 +338,22 @@
     <string id="CardioEasy">locker</string>
     <string id="CardioModerate">mittel</string>
     <string id="CardioHard">hart</string>
+    <string id="CardioOf">von $1$ Min.</string>
+    <string id="CardioPromptEnd">Cardio beenden?</string>
+    <string id="CardioPromptDiscard">Cardio verwerfen?</string>
+    <string id="CardioFree">Freies Cardio</string>
+    <string id="CardioAfter">Im Anschluss</string>
+    <string id="CardioWeekHead">Diese Woche</string>
+    <string id="CardioPlan">Plan</string>
+    <string id="CardioOther">Anderes</string>
+    <string id="CardioHours">Std.</string>
+    <string id="DayOpen">Noch offen</string>
+    <string id="DayTomorrow">Morgen</string>
+    <string id="Day1">Montag</string>
+    <string id="Day2">Dienstag</string>
+    <string id="Day3">Mittwoch</string>
+    <string id="Day4">Donnerstag</string>
+    <string id="Day5">Freitag</string>
+    <string id="Day6">Samstag</string>
+    <string id="Day7">Sonntag</string>
 </strings>

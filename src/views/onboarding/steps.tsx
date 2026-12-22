@@ -78,8 +78,10 @@ import {
   parseRunTime,
   notesError,
   personNumber,
+  DAY_PRIORITIES,
+  DAY_PRIORITY_LABEL,
   dayNoteOf,
-  daysChangeAsked,
+  minutesNoteOf,
   hasArea,
   type PersonNumberKey,
   runPacesText,
@@ -556,21 +558,27 @@ function Ask({
 const DAY_COUNTS = [1, 2, 3, 4, 5, 6] as const;
 
 /**
- * "x von y Tagen vergeben" under the day questions, and why the answers do
- * not fit (words and count from `day-budget.ts`, nothing counted here).
+ * "x von y Tagen vergeben" under the day questions, the whole week once it
+ * is settled, and why the answers do not fit (words and count from `day-budget.ts`, nothing counted here).
  */
 function DayNote({ p }: { p: CardProfile }) {
   const note = dayNoteOf(p);
   if (!note.label) return null;
   return (
     <div className="flex flex-col gap-2">
-      <p role="status" className="m-0 text-sm font-medium">
-        {note.label}
-      </p>
+      <div role="status" className="flex flex-col gap-1">
+        <p className="m-0 text-sm font-medium">{note.label}</p>
+        {note.extra && (
+          <p className="m-0 text-xs text-secondary">{note.extra}</p>
+        )}
+      </div>
       {note.message && (
         <p className="m-0 rounded-xl bg-secondary-soft p-3 text-sm">
           {note.message}
         </p>
+      )}
+      {note.advice && (
+        <p className="m-0 text-xs text-secondary">{note.advice}</p>
       )}
     </div>
   );
@@ -584,7 +592,6 @@ function DaysChangeToggle({
   p: CardProfile;
   update: (change: Partial<CardProfile>) => void;
 }) {
-  if (!daysChangeAsked(p)) return null;
   const on = p.daysChange === true;
   return (
     <Button
@@ -750,15 +757,17 @@ function AnswerInput({
       );
     case "minutes":
       return (
-        <Choice
-          label="Minuten pro Training"
-          value={p.minutes ? String(p.minutes) : undefined}
-          onChange={(m) => pick({ minutes: Number(m) })}
-          // Planner v2: the contract's presets (45 and 75 are new).
-          options={numbers(
-            p.v2 ? [30, 45, 60, 75, 90, 120] : [30, 60, 90, 120],
+        <>
+          <Choice
+            label="Minuten pro Training"
+            value={p.minutes ? String(p.minutes) : undefined}
+            onChange={(m) => pick({ minutes: Number(m) })}
+            options={numbers([30, 45, 60, 75, 90, 120])}
+          />
+          {minutesNoteOf(p) && (
+            <p className="m-0 text-xs text-secondary">{minutesNoteOf(p)}</p>
           )}
-        />
+        </>
       );
     case "equipment": {
       // "Keine Geräte" is an answer of its own (an empty list) and excludes
@@ -870,6 +879,23 @@ function AnswerInput({
           })}
         </div>
       );
+    case "longestRun":
+      return (
+        <>
+          <p className="m-0 text-xs text-secondary">
+            Ungefähr reicht. Dein langer Lauf beginnt dann passend zu dem, was
+            du schon läufst.
+          </p>
+          <Choice
+            label="Längster Lauf in Minuten"
+            value={
+              p.longestRun === undefined ? undefined : String(p.longestRun)
+            }
+            onChange={(m) => pick({ longestRun: Number(m) })}
+            options={numbers([20, 30, 45, 60, 75, 90, 120])}
+          />
+        </>
+      );
     case "longRun":
       return (
         <div className="flex flex-col gap-3">
@@ -956,6 +982,18 @@ function AnswerInput({
         </div>
       );
 
+    case "priority":
+      return (
+        <Choice
+          label="Schwerpunkt"
+          value={p.priority}
+          onChange={(priority) => pick({ priority })}
+          options={DAY_PRIORITIES.map((v) => ({
+            value: v,
+            label: DAY_PRIORITY_LABEL[v],
+          }))}
+        />
+      );
     case "performance":
       return area === "run" ? (
         <RunPerformance p={p} update={update} />
@@ -1108,7 +1146,7 @@ export function Tile({ label, value }: { label: string; value: string }) {
 }
 
 /**
- * Planner v2: the health notice comes first and is required. Two ticks send
+ * The health notice comes first and is required. Two ticks send
  * one confirmation (the server sets the time and keeps the text version); it
  * is not taken back here.
  */
@@ -1208,10 +1246,12 @@ export type EditorUi = ReturnType<typeof useEditorUi>;
 
 export function ProfileStep({
   view,
+  busy,
   update,
   onCreate,
   losesEdits = false,
   buildError = null,
+  finished = false,
   ui: kept,
 }: Props & {
   onCreate: () => void;
@@ -1219,6 +1259,11 @@ export function ProfileStep({
   losesEdits?: boolean;
   /** Why the server refused the plan, shown at the button. */
   buildError?: string | null;
+  /**
+   * Set up already ("Angaben ändern"): the card around has the title, and
+   * the button builds a new draft next to the active plan.
+   */
+  finished?: boolean;
   /** The editor's place, when the card keeps it across the wait. */
   ui?: EditorUi;
 }) {
@@ -1234,7 +1279,7 @@ export function ProfileStep({
     Partial<Record<PersonNumberKey, string>>
   >({});
   const typed = (key: PersonNumberKey, text: string) => {
-    const read = personNumber(key, text, p.v2 === true);
+    const read = personNumber(key, text);
     const error = "error" in read ? read.error : undefined;
     setInvalid((i) => ({ ...i, [key]: error }));
     if ("value" in read) update({ [key]: read.value } as Partial<Profile>);
@@ -1252,14 +1297,16 @@ export function ProfileStep({
   return (
     <div className="flex flex-col gap-6">
       <div className="flex items-start justify-between gap-3">
-        <div className="flex flex-col gap-1">
-          <h2 className="heading-lg m-0">Erzähl mir von deinem Training</h2>
-          <Tip>
-            Lieber sprechen? Sag im Chat: „Ich will Muskeln aufbauen und dreimal
-            pro Woche trainieren.“ Ich trage es hier ein.
-          </Tip>
-        </div>
-        {overall.total > 0 && (
+        {!finished && (
+          <div className="flex flex-col gap-1">
+            <h2 className="heading-lg m-0">Erzähl mir von deinem Training</h2>
+            <Tip>
+              Lieber sprechen? Sag im Chat: „Ich will Muskeln aufbauen und
+              dreimal pro Woche trainieren.“ Ich trage es hier ein.
+            </Tip>
+          </div>
+        )}
+        {!finished && overall.total > 0 && (
           <Badge
             color={view.canCreatePlan ? "success" : "secondary"}
             variant="soft"
@@ -1278,12 +1325,7 @@ export function ProfileStep({
       >
         {
           <div key="form" className="flex flex-col gap-6">
-            {p.v2 && (
-              <HealthNotice
-                confirmed={p.healthNotice === true}
-                update={update}
-              />
-            )}
+            <HealthNotice confirmed={p.healthNotice === true} update={update} />
 
             <Section
               title="Über dich"
@@ -1341,7 +1383,7 @@ export function ProfileStep({
             {(p.strength || p.run || !hasArea(p)) && (
               <Section
                 title="An wie vielen Tagen pro Woche willst du insgesamt trainieren?"
-                hint="Kraft und Ausdauer zusammen."
+                hint="Kraft und Laufen zusammen. Du entscheidest, dein Plan hält sich genau daran."
                 aside={
                   p.days !== undefined ? (
                     <CheckCircleFilled
@@ -1436,6 +1478,7 @@ export function ProfileStep({
                 color="primary"
                 size="lg"
                 block
+                loading={finished && busy !== null}
                 disabled={
                   !view.canCreatePlan ||
                   errors.length > 0 ||
@@ -1449,9 +1492,11 @@ export function ProfileStep({
               >
                 {asked
                   ? "Trotzdem neu erstellen"
-                  : view.plan
-                    ? "Plan neu erstellen"
-                    : "Trainingsplan erstellen"}
+                  : finished
+                    ? "Neuen Entwurf erstellen"
+                    : view.plan
+                      ? "Plan neu erstellen"
+                      : "Trainingsplan erstellen"}
               </Button>
               {asked && (
                 <Button

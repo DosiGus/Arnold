@@ -133,8 +133,6 @@ export async function onceMore<T>(call: () => Promise<T>): Promise<T> {
 export function useSetup(
   initial: OnboardingState,
   sendFollowUp: (sentence: string) => unknown,
-  /** `planner_route` of the opening result; absent (old server) means v1. */
-  route: "v1" | "v2" = "v1",
   openingError?: string,
 ) {
   const [state, setState] = useState(initial);
@@ -277,7 +275,7 @@ export function useSetup(
 
   // While the plan comes from the chat (built by ChatGPT, or the user's own
   // plan being sent there), read the state until it is there.
-  const direct = canBuildOnboardingPlanDirectly(state.session.profile, route);
+  const direct = canBuildOnboardingPlanDirectly(state.session.profile);
   const buildingDirect = direct && busy === "plan";
   const building = buildingDirect || (isBuilding(state) && !(direct && error));
   // Set by the card while it expects the plan to change from the chat.
@@ -313,12 +311,11 @@ export function useSetup(
   }, [waiting, another, read, accept]);
 
   const view = useMemo(() => {
-    const v = cardViewOf(state, wearable, localToday(), route);
+    const v = cardViewOf(state, wearable, localToday());
     // Taps not stored yet are shown at once; the server's answer replaces them.
     const profile = Object.keys(local).length
       ? {
           ...cardProfileOf(state.session.profile),
-          ...(route === "v2" ? { v2: true } : {}),
           ...local,
         }
       : v.profile;
@@ -326,7 +323,7 @@ export function useSetup(
       ...v,
       profile,
     });
-  }, [state, wearable, local, route]);
+  }, [state, wearable, local]);
 
   return {
     watch,
@@ -355,7 +352,6 @@ export function useSetup(
             state: confirmed.current,
             direct: canBuildOnboardingPlanDirectly(
               confirmed.current.session.profile,
-              route,
             ),
             rebuild,
             cache: buildRequest,

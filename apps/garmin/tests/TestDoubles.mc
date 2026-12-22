@@ -25,6 +25,37 @@ class MemoryStore extends KeyValueStore {
     }
 }
 
+// Accounts for tests: a store that is connected the way a paired watch is, so trainings get a stamp and are "mine".
+(:test)
+module TestAccount {
+    const KEY_A as String = "aaaaaaaaaaaaaaaaaaaaaaaa";
+    const KEY_B as String = "bbbbbbbbbbbbbbbbbbbbbbbb";
+    const TOKEN_A as String = "arn_w_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+    const TOKEN_B as String = "arn_w_BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB";
+
+    // Connects the store to an account; `key` null is a pairing made with an older server.
+    function connect(store as KeyValueStore, token as String, device as String, label as String, key as String or Null) as Void {
+        var credentials = new Credentials(token, device, label);
+        credentials.accountKey = key;
+        new AuthStore(store).save(credentials);
+    }
+
+    function connectA(store as KeyValueStore) as Void {
+        connect(store, TOKEN_A, "dev_a", "Arnold · aaaa", KEY_A);
+    }
+
+    function connectB(store as KeyValueStore) as Void {
+        connect(store, TOKEN_B, "dev_b", "Arnold · bbbb", KEY_B);
+    }
+
+    // A fresh store connected to account A.
+    function store() as MemoryStore {
+        var memory = new MemoryStore();
+        connectA(memory);
+        return memory;
+    }
+}
+
 // Fails a migration step on purpose.
 (:test)
 class StepFailed extends Lang.Exception {

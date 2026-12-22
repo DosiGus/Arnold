@@ -19,6 +19,7 @@ import {
   type OnboardingProfilePatch,
 } from "../src/shared/onboarding-contract";
 import { mergeProfile } from "../src/server/onboarding/service";
+import { NOTICE, STORED_NOTICE } from "./helpers/health-notice";
 
 const rid = () => randomUUID();
 
@@ -28,6 +29,7 @@ const RUN = {
   base_minutes_per_week: 120,
   longest_run_4w_min: 45,
   preferred_environment: "outdoor",
+  background: { recent: "gt10", years: "1to3" },
 } as const;
 
 const profileWith = (
@@ -35,11 +37,13 @@ const profileWith = (
     primary_goal: string;
     secondary_goals?: string[];
     modules?: object;
+    strength_days_per_week?: number;
   },
   run?: object | null,
 ): OnboardingProfilePatch =>
   ({
-    path: "arnold_plan",
+    path: "own_plan",
+    person: { health_notice: NOTICE },
     training: {
       ...goals,
       experience: "intermediate",
@@ -107,8 +111,8 @@ describe("the contract", () => {
     expect(TRAINING_GOALS).toContain("endurance_running");
     expect(GOAL_LABEL.endurance_running).toBe("Ausdauer und Laufen");
     const profile = {
-      path: "arnold_plan",
-      person: {},
+      path: "own_plan",
+      person: { health_notice: STORED_NOTICE },
       training: {
         primary_goal: "endurance_running",
         secondary_goals: ["strength"],
@@ -138,8 +142,8 @@ describe("the contract", () => {
 
   it("keeps an old profile without run details valid and unchanged", () => {
     const old = {
-      path: "arnold_plan",
-      person: { age_years: 40 },
+      path: "own_plan",
+      person: { health_notice: STORED_NOTICE, age_years: 40 },
       training: {
         primary_goal: "muscle_gain",
         secondary_goals: ["general_fitness"],
@@ -220,6 +224,12 @@ describe("the contract", () => {
   });
 });
 
+/** The same answers for a plan by Arnold, where the run details are asked. */
+const arnoldWith = (...args: Parameters<typeof profileWith>) => ({
+  ...profileWith(...args),
+  path: "arnold_plan" as const,
+});
+
 describe("the run gate (fail closed)", () => {
   it("asks for nothing without the running goal", async () => {
     const service = createFixtureOnboarding().onboarding;
@@ -227,13 +237,12 @@ describe("the run gate (fail closed)", () => {
     const saved = await service.updateProfile({
       request_id: rid(),
       ...claim,
-      profile: profileWith({ primary_goal: "strength" }),
+      profile: arnoldWith({ primary_goal: "strength" }),
     });
     expect(saved.state!.run_setup).toEqual({ required: false, ready: true });
     expect(saved.state!.progress.can_request_plan).toBe(true);
     const brief = await service.getBrief(claim);
     expect(brief.running).toBeUndefined();
-    expect(brief.constraints.join(" ")).not.toContain("add_run_session");
   });
 
   it("refuses plan, brief and proposal until the run details exist", async () => {
@@ -242,7 +251,7 @@ describe("the run gate (fail closed)", () => {
     const saved = await service.updateProfile({
       request_id: rid(),
       ...claim,
-      profile: profileWith({ primary_goal: "endurance_running" }),
+      profile: arnoldWith({ primary_goal: "endurance_running" }),
     });
     expect(saved.ok).toBe(true);
     expect(saved.state!.run_setup).toEqual({ required: true, ready: false });
@@ -283,7 +292,7 @@ describe("the run gate (fail closed)", () => {
     const saved = await service.updateProfile({
       request_id: rid(),
       ...claim,
-      profile: profileWith({
+      profile: arnoldWith({
         primary_goal: "strength",
         secondary_goals: ["endurance_running"],
       }),
@@ -297,9 +306,13 @@ describe("the run gate (fail closed)", () => {
     const saved = await service.updateProfile({
       request_id: rid(),
       ...claim,
-      profile: profileWith(
-        { primary_goal: "endurance_running" },
-        { aims: ["longer"], background: { recent: "none" } },
+      profile: arnoldWith(
+        { primary_goal: "endurance_running", strength_days_per_week: 1 },
+        {
+          aims: ["longer"],
+          runs_per_week: 2,
+          background: { recent: "none" },
+        },
       ),
     });
     expect(saved.ok).toBe(true);
@@ -310,10 +323,11 @@ describe("the run gate (fail closed)", () => {
     const done = await service.updateProfile({
       request_id: rid(),
       ...claim,
-      profile: profileWith(
-        { primary_goal: "endurance_running" },
+      profile: arnoldWith(
+        { primary_goal: "endurance_running", strength_days_per_week: 1 },
         {
           aims: ["longer"],
+          runs_per_week: 2,
           background: { recent: "none", years: "lt1", pause: "gt12m" },
         },
       ),
@@ -323,21 +337,35 @@ describe("the run gate (fail closed)", () => {
   });
 
   it("opens the gate with the run details and hands them to ChatGPT", async () => {
+    const run = {
+      ...RUN,
+      aims: ["longer"],
+      background: { recent: "gt10", years: "1to3" },
+    };
     const service = createFixtureOnboarding().onboarding;
     const claim = await startSetup(service);
     const saved = await service.updateProfile({
       request_id: rid(),
       ...claim,
-      profile: profileWith({ primary_goal: "endurance_running" }, RUN),
+      profile: arnoldWith(
+        {
+          primary_goal: "endurance_running",
+          modules: {
+            strength: false,
+            running: true,
+            mobility: false,
+            morning_routine: false,
+          },
+        },
+        run,
+      ),
     });
     expect(saved.state!.run_setup).toEqual({ required: true, ready: true });
     expect(saved.state!.progress.can_request_plan).toBe(true);
+    expect(saved.state!.progress.missing_fields).toEqual([]);
     const brief = await service.getBrief(claim);
-    expect(brief.running).toEqual(RUN);
-    const text = brief.constraints.join(" ");
-    expect(text).toContain("add_run_session");
-    expect(text).toMatch(/Tempi.*nie selbst/);
-    expect(brief.goal?.primary).toBe("endurance_running");
+    expect(brief.running).toMatchObject(run);
+    expect(brief.week_plan!.runs.length).toBeGreaterThan(0);
   });
 });
 

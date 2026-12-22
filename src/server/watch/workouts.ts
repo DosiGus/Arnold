@@ -175,7 +175,7 @@ export function mapUpload(
 }
 
 /** Write errors in the watch's vocabulary (§3.1). */
-const ERRORS: Partial<
+export const WRITE_ERRORS: Partial<
   Record<WriteErrorCode, [WatchErrorCode, number, boolean]>
 > = {
   DUPLICATE_WORKOUT: ["DUPLICATE_WORKOUT", 409, false],
@@ -297,7 +297,7 @@ export function summaryFor(
 }
 
 /** App version from `X-Arnold-Watch: <app-version>/<part-number>`. */
-function appVersion(header: string | string[] | undefined): string {
+export function appVersion(header: string | string[] | undefined): string {
   const value = Array.isArray(header) ? header[0] : header;
   const version = value?.split("/")[0]?.trim();
   return version && /^\d+\.\d+\.\d+$/.test(version) ? version : "unknown";
@@ -353,7 +353,7 @@ async function upload(runtime: DatabaseArnoldRuntime, call: WatchCall) {
     context,
   );
   if (!response.ok || !response.result?.workout) {
-    const [code, status, retryable] = ERRORS[
+    const [code, status, retryable] = WRITE_ERRORS[
       response.error?.code ?? "STORAGE_UNAVAILABLE"
     ] ?? ["VALIDATION_ERROR", 422, false];
     throw new WatchApiError(

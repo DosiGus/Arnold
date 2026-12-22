@@ -25,6 +25,7 @@ import {
   EXERCISE_LEVELS,
   EXERCISE_MECHANICS,
   MUSCLES,
+  EQUIPMENT,
 } from "./exercise-starter-catalog.js";
 import { PlanExplanationSchema } from "./plan-explanation.js";
 import { z } from "zod";
@@ -548,9 +549,9 @@ export const PlanValidationResultSchema = z.strictObject({
   recommendations: z.array(PlanValidationIssueSchema),
   /** True when a confirmation for exactly this revision may be issued. */
   activatable: z.boolean(),
-  /** Findings of the rule check (planner v2); absent in route v1. */
+  /** Findings of the rule check. */
   findings: z.array(FindingSchema).optional(),
-  /** Which check ran; absent in route v1. */
+  /** Which check ran; "v1" only stands in old stored answers. */
   rule_mode: z.enum(["v1", "planned", "analysis"]).optional(),
 });
 export type PlanValidationResult = z.infer<typeof PlanValidationResultSchema>;
@@ -617,7 +618,7 @@ export const PlanEditSchema = z.discriminatedUnion("type", [
     exercises: z.array(PlannedExerciseInputSchema).min(1).max(60),
     /**
      * W3-09a (A-1), appended: ISO weekday of the new session, 1 = Monday.
-     * Planner v2 only; route v1 refuses it.
+     *
      */
     preferred_weekday: z.number().int().min(1).max(7).optional(),
   }),
@@ -637,7 +638,7 @@ export const PlanEditSchema = z.discriminatedUnion("type", [
     session_name: name.optional(),
     /**
      * W3-09a (A-1), appended: ISO weekday of the copy, 1 = Monday (the copy
-     * never takes its original's day). Planner v2 only; route v1 refuses it.
+     * never takes its original's day).
      */
     preferred_weekday: z.number().int().min(1).max(7).optional(),
   }),
@@ -859,12 +860,15 @@ export const PlanWriteInputs = {
     custom_exercises: z.array(CustomExerciseInputSchema).max(20).optional(),
     /** Why the plan looks the way it does (proposal card). */
     explanation: PlanExplanationSchema.optional(),
-    /** Planner v2 (W4-04): picks per place. Refused in route v1. */
+    /** Planner v2 (W4-04): picks per place. */
     picks: z.array(SlotPickSchema).max(80).optional(),
-    /** Planner v2: up to 5 exceptions. Refused in route v1. */
+    /** Planner v2: up to 5 exceptions. */
     overrides: z.array(OverrideInputSchema).max(5).optional(),
-    /** Planner v2: changes to the planner profile. Refused in route v1. */
-    profile_changes: PlannerProfilePatchSchema.optional(),
+    /** Planner v2: changes to the planner profile. */
+    profile_changes: PlannerProfilePatchSchema.extend({
+      /** The whole list at home; empty is "no equipment". */
+      equipment: z.array(z.enum(EQUIPMENT)).max(EQUIPMENT.length).optional(),
+    }).optional(),
   }),
   create_plan_version: z.strictObject({
     ...request,
@@ -916,7 +920,6 @@ export const PlanReadInputs = {
     statuses: z.array(planRow.status).min(1).optional(),
     plan_family_id: id.optional(),
   }),
-  get_plan_history: z.strictObject({ plan_family_id: id.optional() }),
   validate_training_plan: z.strictObject({
     plan_version_id: id,
     /** For "heute" in the run week rules; UTC when omitted. */
@@ -1052,25 +1055,15 @@ export const TrainingPlanListSchema = z.strictObject({
   plan_contract: z.literal(PLAN_CONTRACT),
   active_plan_version_id: id.nullable(),
   families: z.array(TrainingPlanSchema),
+  /**
+   * Differences of each listed version to the active one, by version id
+   * (without the active version; empty without an active plan). "4 changes"
+   * is what makes an old version worth choosing, a bare date is not.
+   */
+  changes_vs_active: z.record(id, nonnegativeInt),
   total_versions: nonnegativeInt,
 });
 export type TrainingPlanList = z.infer<typeof TrainingPlanListSchema>;
-
-export const PlanHistorySchema = z.strictObject({
-  plan_contract: z.literal(PLAN_CONTRACT),
-  active_plan_version_id: id.nullable(),
-  /** Newest first, across families unless one was requested. */
-  entries: z.array(
-    z.strictObject({
-      version: TrainingPlanVersionSummarySchema,
-      /** Difference to the currently active version, when there is one. */
-      change_count_vs_active: nonnegativeInt.nullable(),
-      /** True while this version may still be reused as a basis. */
-      reusable: z.boolean(),
-    }),
-  ),
-});
-export type PlanHistory = z.infer<typeof PlanHistorySchema>;
 
 /** The UI states of the plan editor. The server never infers these. */
 export const PLAN_EDITOR_STATES = [

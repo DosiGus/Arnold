@@ -214,11 +214,10 @@ env_vars() {
     ARNOLD_TOOL_LOG=json
     "ARNOLD_RELEASE=$RELEASE"
     "ALLOWED_HOSTS=$1"
-    # Wochenplaner (docs/BETRIEB.md): --set-env-vars ersetzt alle Variablen,
-    # ohne diesen Eintrag fiele der Schalter bei jedem Deploy auf "aus" zurück.
-    "ARNOLD_PLANNER_V2=${ARNOLD_PLANNER_V2:-}"
     # Leer heißt an; off schaltet den Weg ohne Handshake ab (docs/BETRIEB.md).
     "ARNOLD_MCP_MODERN=${ARNOLD_MCP_MODERN:-}"
+    # Domain-Prüfung der OpenAI-Einreichung; leer heißt 404.
+    "OPENAI_APPS_CHALLENGE_TOKEN=${OPENAI_APPS_CHALLENGE_TOKEN:-}"
   )
   if [[ "$PROFILE" == database ]]; then
     # production switches on the strict start checks in src/server/auth/config.ts

@@ -3,11 +3,7 @@
  * and runs through the onboarding service of route v2 like the card saves it.
  */
 import { describe, expect, test } from "vitest";
-import {
-  cardProfileOf,
-  dayNoteOf,
-  type CardProfile,
-} from "../src/views/model/onboarding";
+import { cardProfileOf, dayNoteOf } from "../src/views/model/onboarding";
 import { specsOf } from "../src/analytics/planner/template-slots";
 import { plannerProfileFor } from "../src/server/plan/planner-profile";
 import { STARTER_EXERCISES } from "../src/shared/exercise-starter-catalog";
@@ -105,28 +101,24 @@ describe("stresstest r2 A: runs never fall away silently", () => {
     expect(findingsOf(r)).not.toContain("fixed_day_violated");
   });
 
-  test("30 minutes with running days inside the strength days: fewer runs are named", async () => {
+  test("30 minutes with running days inside the strength days: the runs come on top", async () => {
     const r = await extra(["mon", "fri"], ["mon", "wed", "fri"], {
       minutes: 30,
     });
     expect(r.done?.ok, JSON.stringify(r.done?.error)).toBe(true);
-    // Below 40 minutes no run follows strength (K3): said, not silent.
-    expect(runDaysOf(r)).toEqual([]);
-    expect(findingsOf(r)).toContain("runs_below_wish");
-    expect(r.brief.week_plan.notices.map((n: any) => n.code)).toContain(
-      "run_dropped_no_light_day",
-    );
+    expect(runDaysOf(r)).toEqual(["fri", "mon"]);
+    expect(findingsOf(r)).not.toContain("runs_below_wish");
+    expect(findingsOf(r)).not.toContain("time_budget_exceeded");
   });
 
-  test("a running beginner capped below the wish gets a notice and a hint", async () => {
+  test("a running beginner keeps the days and runs chosen", async () => {
     const r = await extra(["mon", "tue", "sat", "sun"], ["mon", "wed", "fri"], {
       runStand: { recent: "none", years: "lt1", pause: "gt12m" },
     });
     expect(r.done?.ok, JSON.stringify(r.done?.error)).toBe(true);
-    const notices = r.brief.week_plan.notices.map((n: any) => n.code);
-    expect(r.done.state.plan.run_sessions.length).toBeLessThan(4);
-    expect(notices).toContain("beginner_days_capped");
-    expect(findingsOf(r)).toContain("runs_below_wish");
+    expect(r.done.state.plan.sessions).toHaveLength(3);
+    expect(runDaysOf(r)).toEqual(["mon", "sat", "sun", "tue"]);
+    expect(findingsOf(r)).not.toContain("runs_below_wish");
   });
 });
 
@@ -233,7 +225,6 @@ describe("fixed hybrid weeks from the browser stress test", () => {
       expect(
         dayNoteOf({
           ...cardProfileOf(r.saved.state.session.profile),
-          v2: true,
         }).blocked,
       ).toBe(true);
       expect(r.brief?.week_plan.conflicts.map((c: any) => c.code)).toContain(
@@ -243,13 +234,13 @@ describe("fixed hybrid weeks from the browser stress test", () => {
     },
   );
 
-  test("the proposal names each requested weekday whose run cannot fit", async () => {
+  test("30 minutes, both runs on strength days: both stay on their days", async () => {
     const r = await hybrid(["tue", "fri"], ["tue", "fri"], {
       session_minutes: 30,
     });
     expect(r.done?.ok, JSON.stringify(r.done?.error)).toBe(true);
-    expect(runDaysOf(r)).toEqual([]);
-    expect(r.done.state.plan_insights.limits_de).toContain(
+    expect(runDaysOf(r)).toEqual(["fri", "tue"]);
+    expect(r.done.state.plan_insights.limits_de ?? []).not.toContain(
       "Am Dienstag und Freitag fehlt jeweils ein gewünschter Lauf.",
     );
   });
@@ -265,7 +256,7 @@ describe("fixed hybrid weeks from the browser stress test", () => {
         strength_background: { recent: "regular", years: "gt3" },
       },
     );
-    const card = { ...cardProfileOf(r.saved.state.session.profile), v2: true };
+    const card = cardProfileOf(r.saved.state.session.profile);
     expect(dayNoteOf(card).blocked).toBe(false);
     expect(r.brief?.week_plan.conflicts.map((c: any) => c.code)).not.toContain(
       "no_rest_day",

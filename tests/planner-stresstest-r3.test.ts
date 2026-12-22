@@ -59,70 +59,33 @@ const daysOf = (state: any) =>
     ),
   ).size;
 
-describe("stresstest r3 1/2: the box counts calendar days of the plan", () => {
-  test("beginner, strength Mo/Mi/Fr/Sa, runs Di/Sa: real days, not units", async () => {
+describe("a beginner's days hold, the box says what Arnold advises (owner, 22.12.2026)", () => {
+  test("strength Mo/Mi/Fr/Sa, runs Di/Sa: 4 + 2 on five days", async () => {
     const state = await planOf(
       card(["mon", "wed", "fri", "sat"], ["tue", "sat"], {
         strengthStand: BEGINNER,
       }),
     );
-    const line = limitsOf(state).find((l) => l.startsWith("Zum Einstieg"));
-    expect(line).toBe(
-      `Zum Einstieg plant Arnold ${daysOf(state)} statt 5 Trainingstage pro Woche, damit du dich gut erholst. Darin: 3 Krafteinheiten.`,
-    );
-  });
-
-  test("beginner, strength Mo/Di/Do/Sa, run Mo: the dropped strength day is said", async () => {
-    const state = await planOf(
-      card(["mon", "tue", "thu", "sat"], ["mon"], { strengthStand: BEGINNER }),
-    );
-    expect(state.plan.sessions.length).toBe(3);
+    expect(state.plan.sessions).toHaveLength(4);
+    expect(state.plan.run_sessions).toHaveLength(2);
+    expect(daysOf(state)).toBe(5);
     expect(limitsOf(state)).toContain(
-      "Zum Einstieg plant Arnold 3 statt 4 Trainingstage pro Woche, damit du dich gut erholst. Darin: 3 Krafteinheiten.",
+      "Zum Einstieg reichen meist 3 Krafttage. Deine 4 bleiben im Plan, die Sätze pro Woche passen zu Einsteigern. Wird es dir zu viel, nimm einen Tag heraus.",
     );
   });
 
-  test("run beginner, runs on strength days: never more days than a week has", async () => {
+  test("run beginner, five runs, four on strength days: every run on its day", async () => {
     const state = await planOf(
       card(["mon", "tue", "thu", "sat"], ["mon", "tue", "thu", "sat", "sun"], {
         runStand: { recent: "none", years: "lt1", pause: "gt12m" },
       }),
     );
+    expect(
+      state.plan.run_sessions.map((r: any) => r.preferred_weekday).sort(),
+    ).toEqual([1, 2, 4, 6, 7]);
     expect(limitsOf(state)).toContain(
-      `Zum Einstieg plant Arnold ${daysOf(state)} statt 5 Trainingstage pro Woche, damit du dich gut erholst.`,
+      "Zum Einstieg empfiehlt Arnold höchstens 2 Läufe pro Woche. Deine 5 bleiben im Plan, dafür kurz und mit Gehpausen. Zwischen den Läufen liegt nicht immer ein Tag Pause.",
     );
-  });
-});
-
-describe("stresstest r3 3: the box and the explanation agree on heavy legs", () => {
-  const box = (heavy_leg_days: number) =>
-    planLimitsOf(
-      {
-        status: "ok",
-        levels: { strength: "beginner", run: "advanced" },
-        sessions: [{}, {}],
-        runs: [{}, {}],
-        notices: [{ code: "run_dropped_no_light_day", data: {} }],
-      } as any,
-      {
-        modules: { strength: true, running: true },
-        run: { runs_per_week: 4 },
-      } as any,
-      {
-        runs: 2,
-        run_weekdays: new Set([2, 4]),
-        strength_sessions: 2,
-        patterns: new Set(),
-        exercise_ids: new Set(),
-        heavy_leg_days,
-      } as any,
-      () => null,
-    ).join(" ");
-
-  test("a heavy leg day is blamed only where the plan has one", () => {
-    expect(box(0)).toMatch(/^Du wolltest 4 Läufe/);
-    expect(box(0)).not.toContain("schweren Beintagen");
-    expect(box(1)).toContain("schweren Beintagen");
   });
 });
 

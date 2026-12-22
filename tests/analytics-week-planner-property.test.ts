@@ -241,19 +241,9 @@ describe("P2 to P4 days, rest days, fixed days", () => {
     }
   });
 
-  test("P3 a rest day each week (mobility counts as rest); beginners two unless 6 or more days", () => {
-    for (const c of OK) {
+  test("P3 a rest day each week (mobility counts as rest)", () => {
+    for (const c of OK)
       expect(restDays(c.t), c.where).toBeGreaterThanOrEqual(1);
-      const beginner =
-        (c.profile.modules.strength && c.t.levels.strength === "beginner") ||
-        (c.profile.modules.running && c.t.levels.run === "beginner");
-      if (
-        beginner &&
-        c.profile.days_per_week < 6 &&
-        c.profile.training_days === null
-      )
-        expect(restDays(c.t), c.where).toBeGreaterThanOrEqual(2);
-    }
   });
 
   test("P4 every unit lies on a fixed day; as many fixed days as asked are all used", () => {
@@ -321,7 +311,15 @@ describe("P6 priority and counts", () => {
 
 describe("P7 to P10 spacing, long and hard runs, hard units", () => {
   test("P7/P8 no pair the planner must never build (hard run after heavy legs, long run next to heavy legs)", () => {
-    for (const c of OK) expect(forbiddenPairs(c.t), c.where).toEqual([]);
+    // Run-walk on neighbouring days only where the user's number of runs or
+    // fixed days leave no other place (owner, 22.12.2026).
+    for (const c of OK) {
+      const free = c.profile.training_days === null && c.t.runs.length <= 3;
+      expect(
+        forbiddenPairs(c.t).filter((x) => free || !x.startsWith("run_walk@")),
+        c.where,
+      ).toEqual([]);
+    }
   });
 
   test("P8 a long run only from 3 runs, or with a half-marathon goal", () => {

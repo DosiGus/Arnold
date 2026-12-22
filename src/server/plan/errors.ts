@@ -60,8 +60,7 @@ export function toPlanError(error: unknown): PlanError {
 
 /**
  * Route v2 (Handbuch 3.5, 4.6 "Fehler"): the planner or the plan check
- * failed, or its inputs are missing (no profile supplier). There is no
- * fallback to route v1; the message names no internals.
+ * failed, or its inputs are missing (no profile supplier). The message names no internals.
  */
 export const PLANNER_FAILED_MESSAGE =
   "Arnold konnte den Plan gerade nicht nach den Planregeln prüfen. Es wurde nichts geändert.";

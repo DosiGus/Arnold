@@ -29,7 +29,6 @@ import {
 import { exerciseBudget } from "../../shared/onboarding-profile.js";
 import { TRAINING_GOALS } from "../../shared/onboarding-contract.js";
 import { addDays, weekStart } from "../../analytics/period.js";
-import { estimateSessionMinutes } from "../../analytics/session-duration.js";
 import {
   SHORTEN_MIN_STRENGTH_MIN,
   WARMUP_BASE_MIN,
@@ -199,7 +198,7 @@ export interface AdjustedItem {
   rest_seconds: number | null;
   /** True when the exercise was swapped: the planned load no longer applies. */
   replaced: boolean;
-  /** Set by the planner's `shorten` (route v2); absent: the source's value. */
+  /** Set by the planner's `shorten`; absent: the source's value. */
   superset_group?: number | null;
 }
 
@@ -208,11 +207,6 @@ export interface AdjustedSession {
   session_name: string;
   items: AdjustedItem[];
 }
-
-const minutesOf = (items: readonly AdjustedItem[]) =>
-  estimateSessionMinutes(
-    items.map((i) => ({ sets: i.target_sets, rest_seconds: i.rest_seconds })),
-  );
 
 /**
  * Basic exercises first, then the rest, each in plan order. The order of
@@ -227,90 +221,6 @@ function byImportance(
       Number(isBasicExercise(exercises.get(b.exercise_id))) -
         Number(isBasicExercise(exercises.get(a.exercise_id))) ||
       a.source.exercise_order - b.source.exercise_order,
-  );
-}
-
-/**
- * A session cut to `minutes`: at most `exerciseBudget(minutes).max`
- * exercises (the same rule as the plan check of UX-012), basic exercises
- * kept first, fewer sets and shorter rests, then exercises and sets dropped
- * until the estimate (analytics/session-duration) fits.
- *
- * What is left of the time is then given back, most important first: the
- * planned rest of the basic exercises (a heavy lift needs it), then the
- * planned sets, one at a time. So "30 minutes" means about 30 minutes, not
- * 18, and never more than asked. An unknown set count stays unknown. The
- * result keeps plan order.
- */
-export function shortenSession(
-  items: readonly AdjustedItem[],
-  exercises: ReadonlyMap<string, ArnoldExercise>,
-  minutes: number,
-): AdjustedItem[] {
-  const short = minutes < 30;
-  const maxSets = short ? 2 : 3;
-  const maxRest = short ? 60 : 90;
-  const kept = byImportance(items, exercises).slice(
-    0,
-    exerciseBudget(minutes).max,
-  );
-  const ranked = kept.map((item) => ({
-    ...item,
-    target_sets:
-      item.target_sets === null ? null : Math.min(item.target_sets, maxSets),
-    rest_seconds: Math.min(item.rest_seconds ?? maxRest, maxRest),
-  }));
-  const planned = new Map(ranked.map((item, i) => [item, kept[i]!]));
-  const fits = () => {
-    const estimate = minutesOf(ranked);
-    return estimate === null || estimate <= minutes;
-  };
-  while (!fits()) {
-    // Drop the least important exercise while more than two remain, then
-    // take a set from the exercise with the most sets (last one first).
-    if (ranked.length > 2) {
-      ranked.pop();
-      continue;
-    }
-    const most = [...ranked]
-      .reverse()
-      .find(
-        (i) =>
-          i.target_sets !== null &&
-          i.target_sets ===
-            Math.max(...ranked.map((r) => r.target_sets ?? 0)) &&
-          i.target_sets > 1,
-      );
-    if (!most) break;
-    most.target_sets = most.target_sets! - 1;
-  }
-  if (minutesOf(ranked) !== null && fits()) {
-    for (const item of ranked) {
-      const rest = planned.get(item)!.rest_seconds;
-      if (
-        rest === null ||
-        rest <= item.rest_seconds ||
-        !isBasicExercise(exercises.get(item.exercise_id))
-      )
-        continue;
-      const before = item.rest_seconds;
-      item.rest_seconds = rest;
-      if (!fits()) item.rest_seconds = before;
-    }
-    for (let added = true; added;) {
-      added = false;
-      for (const item of ranked) {
-        const sets = planned.get(item)!.target_sets;
-        if (sets === null || item.target_sets === null) continue;
-        if (item.target_sets >= sets) continue;
-        item.target_sets += 1;
-        if (fits()) added = true;
-        else item.target_sets -= 1;
-      }
-    }
-  }
-  return ranked.sort(
-    (a, b) => a.source.exercise_order - b.source.exercise_order,
   );
 }
 
@@ -425,8 +335,7 @@ function maintenanceSessions(
   exercises: ReadonlyMap<string, ArnoldExercise>,
   count: number,
   minutes: number,
-  finish: (items: AdjustedItem[]) => AdjustedItem[] = (items) =>
-    shortenSession(items, exercises, minutes),
+  finish: (items: AdjustedItem[]) => AdjustedItem[],
 ): AdjustedSession[] {
   const seen = new Set<string>();
   const pool = byImportance(
@@ -564,68 +473,9 @@ function templateMaintenance(
 export type AdjustmentContentError =
   "NO_SESSION_TODAY" | "NOTHING_TO_ADJUST" | "NO_SESSION_LEFT";
 
-/**
- * The sessions of an adjustment, from the base plan's sessions.
- *
- * today: the next session due, shortened to the minutes.
- * week:  the next `sessions_per_week` sessions (or all), each shortened.
- * month: `sessions_per_week` (default 2) short full-body sessions of
- *        `minutes_per_session` (default 30) that hold the level.
- * range: the plan with fewer days and/or shorter sessions, as asked.
- * Equipment swaps and removals apply first in every case; a lighter week
- * halves the sets before anything is shortened (never with month, which
- * already holds the level with short sessions).
- */
-export function adjustedSessions(
-  base: AdjustedSession[],
-  exercises: ReadonlyMap<string, ArnoldExercise>,
-  request: AdjustmentRequest,
-  nextSessionId: string | null,
-): AdjustedSession[] | AdjustmentContentError {
-  const sessions = withEquipment(fromNext(base, nextSessionId), request).map(
-    (s) => (request.lighter ? { ...s, items: lightenSession(s.items) } : s),
-  );
-  if (!sessions.length) return "NO_SESSION_LEFT";
-  const shorten = (list: AdjustedSession[]) =>
-    request.minutes_per_session === null
-      ? list
-      : list.map((s) => ({
-          ...s,
-          items: shortenSession(
-            s.items,
-            exercises,
-            request.minutes_per_session!,
-          ),
-        }));
-  if (request.kind === "today") {
-    if (!nextSessionId || sessions[0]!.session_id !== nextSessionId)
-      return "NO_SESSION_TODAY";
-    return shorten([sessions[0]!]);
-  }
-  if (request.kind === "month")
-    return maintenanceSessions(
-      sessions,
-      exercises,
-      Math.min(request.sessions_per_week ?? 2, sessions.length),
-      request.minutes_per_session ?? 30,
-    );
-  const changed =
-    request.minutes_per_session !== null ||
-    request.sessions_per_week !== null ||
-    request.replacements.length > 0 ||
-    request.remove_exercise_ids.length > 0 ||
-    request.lighter === true;
-  if (!changed) return "NOTHING_TO_ADJUST";
-  return shorten(
-    request.sessions_per_week === null
-      ? sessions
-      : sessions.slice(0, request.sessions_per_week),
-  );
-}
+/* ------------------------------------------------------------- shorten */
 
-/* ------------------------------------------------------- route v2: shorten */
-
-/** What route v2 needs besides the sessions: the plan's goal and the catalog. */
+/** What it needs besides the sessions: the plan's goal and the catalog. */
 export interface PlannerShortenContext {
   /** `goal_key` of the base plan; an unknown key counts as general fitness. */
   goal: string | null;
@@ -647,7 +497,7 @@ export interface ShortenedSession {
 }
 
 /**
- * Errors of route v2 on top of the content errors. `TOO_SHORT_FOR_STRENGTH`:
+ * Errors on top of the content errors. `TOO_SHORT_FOR_STRENGTH`:
  * under 15 minutes no strength session (G-18). `NOT_SHORTENABLE`: the session
  * is unchanged and does not fit (unknown sets or traits), which must not pass
  * silently (OR-80).
@@ -716,7 +566,7 @@ export function sessionTimeInput(
 }
 
 /**
- * Minutes of a session from the time model (route v2); null while unknown.
+ * Minutes of a session from the time model; null while unknown.
  * With a budget (the adjustment's minutes), the short warm-up of F64 step 2
  * applies when the full one would not fit: `shorten` shortens it only as a
  * recommendation, it is not stored, so the view reads it the same way.
@@ -779,9 +629,18 @@ function applyShortened(
 }
 
 /**
- * The sessions of an adjustment on route v2: the same selection as
- * `adjustedSessions`, but every session is cut by `shorten` (W6-01), the only
- * shortening calculation. `week_sets_other` comes from the other sessions of
+ * The sessions of an adjustment, from the base plan's sessions.
+ *
+ * today: the next session due, shortened to the minutes.
+ * week:  the next `sessions_per_week` sessions (or all), each shortened.
+ * month: `sessions_per_week` (default 2) short full-body sessions of
+ *        `minutes_per_session` (default 30) that hold the level.
+ * range: the plan with fewer days and/or shorter sessions, as asked.
+ * Equipment swaps and removals apply first in every case; a lighter week
+ * halves the sets before anything is shortened.
+ *
+ * Every session is cut by `shorten` (W6-01), the only shortening
+ * calculation. `week_sets_other` comes from the other sessions of
  * the period (today: the rest of the active plan; unknown sets stay null).
  * `sessionId` (kind today only) names the session to cut instead of the one
  * due. Missed sessions (F86): sessions left out by fewer days are never

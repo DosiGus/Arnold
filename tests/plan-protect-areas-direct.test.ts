@@ -73,7 +73,6 @@ const TRAININGS = {
 
 async function buildWith(area: BodyArea, kind: keyof typeof TRAININGS) {
   const runtime = createFixtureOnboarding({
-    planner: "v2",
     dataset: dataset(),
     clock: () => new Date("2026-12-03T10:00:00Z"),
   });

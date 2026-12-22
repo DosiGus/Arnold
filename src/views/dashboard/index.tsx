@@ -11,6 +11,7 @@ import {
 import { useArnoldTool, useOpeningResult } from "../arnold-client.js";
 import { onDataChanged } from "../live/data-changed.js";
 import { EMPTY, viewOf } from "../demo/model.js";
+import { AnswersCard } from "../live/card-answers.js";
 import { HistoryCard, ProgressCard } from "../live/card-history.js";
 import { MobilityCards } from "../live/card-mobility.js";
 import {
@@ -181,6 +182,7 @@ function Overview({ focused }: { focused: boolean }) {
       ? dashboardTarget(opening.data.focus)
       : null;
   const [left, setLeft] = useState(false);
+  const [editing, setEditing] = useState(false);
 
   const view = fresh ?? (opening.status === "ok" ? opening.data : null);
   const changed = () => {
@@ -219,7 +221,13 @@ function Overview({ focused }: { focused: boolean }) {
           }
         />
       )}
-      {!left && asked?.type === "screen" && asked.planVersionId ? (
+      {editing ? (
+        <AnswersCard
+          onBack={() => setEditing(false)}
+          onAsk={ask}
+          onChanged={changed}
+        />
+      ) : !left && asked?.type === "screen" && asked.planVersionId ? (
         <LivePlanScreen
           view={PLACEHOLDER}
           planVersionId={asked.planVersionId}
@@ -247,7 +255,7 @@ function Overview({ focused }: { focused: boolean }) {
             source={view}
             onRefresh={reload}
             onAsk={ask}
-            onEditProfile={() => ask("Ich möchte meine Angaben ändern.")}
+            onEditProfile={() => setEditing(true)}
           />
         </DataLLM>
       )}

@@ -1,3 +1,4 @@
+import { NOTICE } from "../helpers/health-notice";
 import AxeBuilder from "@axe-core/playwright";
 import { test, expect, type Page } from "@playwright/test";
 import { spawn, type ChildProcess } from "node:child_process";
@@ -85,7 +86,8 @@ async function propose(page: Page, base: string) {
   await callTool(page, "show_arnold_onboarding", {});
   await write("update_onboarding_profile", {
     profile: {
-      path: "arnold_plan",
+      path: "own_plan",
+      person: { health_notice: NOTICE },
       training: {
         modules: { running: false, mobility: false, morning_routine: false },
         primary_goal: "fat_loss",
@@ -243,10 +245,8 @@ for (const theme of ["light", "dark"] as const) {
     const server = createHttpApp({
       allowedHosts: ["127.0.0.1"],
       allowedOrigins: [],
-      planner: "v2",
       workoutRuntime: createFixtureOnboarding({
         dataset: planFixtureDataset("hold_cardio"),
-        planner: "v2",
       }),
     }).listen(0, "127.0.0.1");
     try {

@@ -13,8 +13,8 @@
  * minutes only apply a longer prefix of it: more minutes never give less
  * content (monotone). Cuts only lower sets, drop exercises, or reduce
  * finisher, warm-up and rest; nothing is added, so the leg load can only
- * fall. The scope (`today`, `week`, `month`, `range`) does not change the
- * result of one session (R-F65-02): the caller shortens every session of the
+ * fall. The scope (`week`, `month`, `range`) does not change the result of one
+ * session (R-F65-02); only `today` cuts on until it fits: the caller shortens every session of the
  * period with the same minutes.
  */
 import {
@@ -381,6 +381,41 @@ export function shorten(request: ShortenRequest): ShortenResult {
       dropped.push(victim.plan_item_id);
       note(8, [victim.plan_item_id]);
     }
+  }
+
+  // ------------------------------------------------------------- Last cuts
+  // Owner 22.12.2026: "heute nur 20 Minuten" never gives a longer session.
+  // When the weekly minimum and the focus held cuts back, the time wins: sets
+  // of the others down to the floor, then the exercises, the first main lift
+  // last with two sets. Without a main lift the first compound stays. Only for
+  // today: over a week or longer the weekly minimum of a muscle counts more.
+  if (request.scope === "today" && over()) {
+    const order = [...items].sort(
+      (a, b) => a.exercise_order - b.exercise_order,
+    );
+    const anchor =
+      order.find(isMain) ?? order.find(isCompound) ?? (order[0] as Item);
+    const others = () =>
+      cutOrder(items.filter((i) => i.plan_item_id !== anchor.plan_item_id));
+    const lowerSets = (id: string) => {
+      const item = items.find((i) => i.plan_item_id === id);
+      while (over()) {
+        const now = items.find((i) => i.plan_item_id === item?.plan_item_id);
+        if (!now || now.sets === null || now.sets <= SLOT_SETS_FLOOR) break;
+        items = replaced(items, { ...now, sets: now.sets - 1 });
+        note(7, [id]);
+      }
+    };
+    const rank = (i: Item) => (isMain(i) ? 2 : isCompound(i) ? 1 : 0);
+    const byRank = () => others().sort((a, b) => rank(a) - rank(b));
+    for (const item of byRank()) lowerSets(item.plan_item_id);
+    for (const victim of byRank()) {
+      if (!over()) break;
+      items = without(items, victim);
+      dropped.push(victim.plan_item_id);
+      note(isCompound(victim) ? 8 : 3, [victim.plan_item_id]);
+    }
+    lowerSets(anchor.plan_item_id);
   }
 
   const final = estimate();

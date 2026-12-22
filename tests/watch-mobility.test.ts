@@ -7,7 +7,7 @@
  * access classes, the user's calendar day, and the delivery status that needs
  * the mobility mark for a plan with mobility. All values are invented.
  */
-import { DEFAULT_PLANNER } from "./helpers/planner-modes";
+import { NO_SETUP } from "./helpers/no-setup";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import express from "express";
 import type { Server } from "node:http";
@@ -105,7 +105,6 @@ async function athlete(now = NOW) {
     }),
   } as AuthorizationGuard;
   const options = {
-    planner: DEFAULT_PLANNER,
     mode: "database" as const,
     trackerId: account.trackerId,
     store: account.store,
@@ -129,12 +128,14 @@ async function athlete(now = NOW) {
     hashWatchToken(token),
     deviceId,
   ]);
+  const plans = new TrainingPlanService(options);
+  plans.usePlannerProfileSource(NO_SETUP);
   return {
     ...account,
     token,
     deviceId,
     mobility: new MobilityService(options),
-    plans: new TrainingPlanService(options),
+    plans,
   };
 }
 type Athlete = Awaited<ReturnType<typeof athlete>>;

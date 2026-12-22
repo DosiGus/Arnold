@@ -24,7 +24,6 @@ const base: CardProfile = {
   run: false,
   mobility: false,
   morning: false,
-  v2: true,
   goals: ["muscle_gain"],
 };
 
@@ -39,8 +38,11 @@ describe("2: the days are checked before the plan is asked for", () => {
   const note = (p: Partial<CardProfile>) => dayNoteOf({ ...both, ...p });
 
   it("counts the days given against the total and lets them pass", () => {
+    // Once the week is settled it stands there in one line (22.12.2026).
     expect(note({})).toMatchObject({
-      label: "4 von 4 Tagen vergeben",
+      label: "2× Kraft, 2× Laufen, 3 Ruhetage",
+      extra:
+        "Mobility und Morgenroutine kommen dazu und zählen nicht als Trainingstag.",
       message: null,
       blocked: false,
     });
@@ -48,7 +50,13 @@ describe("2: the days are checked before the plan is asked for", () => {
     expect(note({ runDays: ["mon", "fri"] }).label).toBe(
       "3 von 4 Tagen vergeben",
     );
-    expect(note({ days: 5 }).label).toBe("4 von 5 Tagen vergeben");
+    expect(note({ days: 3, runDays: ["mon", "fri"] }).label).toBe(
+      "2× Kraft, 2× Laufen (davon 1 nach dem Krafttraining), 4 Ruhetage",
+    );
+    expect(note({ days: 5 })).toMatchObject({
+      label: "4 von 5 Tagen vergeben",
+      extra: null,
+    });
   });
 
   it("blocks more days than the total, with the shared words", () => {
@@ -81,7 +89,7 @@ describe("2: the days are checked before the plan is asked for", () => {
       runsPerWeek: 1,
     });
     expect(changing).toMatchObject({
-      label: "4 von 4 Tagen vergeben",
+      label: "3× Kraft, 1× Laufen, 3 Ruhetage",
       blocked: false,
     });
     // Three strength days and two runs after 4 days: one run after strength.
@@ -94,18 +102,28 @@ describe("2: the days are checked before the plan is asked for", () => {
     ).toBe(true);
     // Strength alone: the count is the total, nothing to add up.
     expect(dayNoteOf({ ...base, days: 4, daysChange: true })).toMatchObject({
-      label: "4 von 4 Tagen vergeben",
+      label: "4× Kraft, 3 Ruhetage",
       blocked: false,
     });
   });
 
-  it("says nothing without a total or on the old route", () => {
-    expect(note({ days: undefined }).label).toBeNull();
-    expect(note({ v2: false })).toEqual({
-      label: null,
-      message: null,
-      blocked: false,
+  it("advises a start with many days, and never blocks it", () => {
+    const start = note({
+      strengthStand: { recent: "none", years: "lt1", pause: "gt12m" },
+      runStand: { recent: "none", years: "lt1", pause: "gt12m" },
+      days: 6,
+      trainingDays: ["mon", "tue", "thu", "fri"],
+      runDays: ["mon", "wed", "sat"],
     });
+    expect(start.blocked).toBe(false);
+    expect(start.advice).toBe(
+      "Zum Einstieg reichen meist 3 Krafttage. Bei 4 plant Arnold weniger Sätze pro Tag. Zum Einstieg reichen meist 2 Läufe. Bei 3 plant Arnold sie kurz und locker.",
+    );
+    expect(note({}).advice).toBeNull();
+  });
+
+  it("says nothing without a total or an area", () => {
+    expect(note({ days: undefined }).label).toBeNull();
     expect(dayNoteOf({ ...both, strength: false, run: false })).toMatchObject({
       blocked: false,
     });

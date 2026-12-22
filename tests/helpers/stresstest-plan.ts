@@ -48,11 +48,12 @@ export async function stressPlan(input: {
     runPlacement?: "split" | "combine" | "extra";
   };
   training?: Record<string, unknown>;
+  /** Extra `person` fields of a chat patch, e.g. `protect_areas`. */
+  person?: Record<string, unknown>;
   submit?: boolean;
 }): Promise<StressResult> {
   const dataset = { ...planFixtureDataset("empty"), exercises: ROWS };
   const runtime = createFixtureOnboarding({
-    planner: "v2",
     dataset,
     clock: () => new Date(STAMP),
   });
@@ -76,6 +77,7 @@ export async function stressPlan(input: {
             text_version: HEALTH_NOTICE_TEXT_VERSION,
             adult_confirmed: true,
           },
+          ...input.person,
         },
         training: input.training ?? {},
       };

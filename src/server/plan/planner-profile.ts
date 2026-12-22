@@ -17,6 +17,8 @@ import {
   REENTRY,
   RUN_MINUTES_ASSUMED_PER_RUN,
 } from "../../analytics/planner/constants.js";
+import { dayBudgetBlocks, dayBudgetOf } from "../../shared/day-budget.js";
+import { WEEKDAYS } from "../../shared/weekdays.js";
 import { traitRowOf } from "../../analytics/planner/exercise-traits.js";
 import { activeTempAreas } from "../../analytics/planner/protect-temp.js";
 import { startLoadReach, type KnownLoads } from "../../analytics/start-load.js";
@@ -107,7 +109,15 @@ export type PlannerProfileResult =
  * `null` = the account has no setup to plan from.
  */
 export interface PlannerProfileSource {
-  profileFor(context: unknown): Promise<PlannerProfileResult | null>;
+  /**
+   * `answers` replaces answers of the setup for this one plan (equipment at
+   * home bought later): they decide the place of the training too, so they go
+   * in before the profile is derived.
+   */
+  profileFor(
+    context: unknown,
+    answers?: { equipment?: Equipment[] },
+  ): Promise<PlannerProfileResult | null>;
 }
 
 /* ------------------------------------------------------------ translation */
@@ -303,42 +313,151 @@ function mobilityOf(raw: PlannerProfileRaw): PlannerProfile["mobility"] {
 }
 
 /**
- * A rebuild that changes the days or the placement (`profile_changes`) of a
- * profile with the days in total (`days_total`, Kevin 09.12.2026): the
- * changed `days_per_week` is the total again, so the week is planned as
- * shared days (`split`), never strength days plus runs on top.
+ * The days of a rebuild that changes them (`profile_changes`) for a profile
+ * with strength and running (owner, 22.12.2026): what is not named stays, and
+ * total, strength days and runs must fit each other. Nothing is shared out or
+ * filled up here: a gap comes back as `problem`, to ask the user.
  */
+export type DayChanges =
+  | { profile: PlannerProfile; problem: null }
+  | { profile: null; problem: string };
+
 export function withDayChanges(
   profile: PlannerProfile,
-  changes:
-    Pick<PlannerProfilePatch, "days_per_week" | "run_placement"> | undefined,
-): PlannerProfile {
+  changes: PlannerProfilePatch | undefined,
+): DayChanges {
+  const same: DayChanges = { profile, problem: null };
+  if (!changes) return same;
+  const both = profile.modules.strength && profile.modules.running;
+  const named =
+    changes.days_per_week !== undefined ||
+    changes.strength_days_per_week !== undefined ||
+    changes.training_days !== undefined ||
+    changes.run?.runs_per_week != null;
+  if (!both)
+    return changes.strength_days_per_week === undefined
+      ? same
+      : {
+          profile: null,
+          problem:
+            "strength_days_per_week gibt es nur mit Kraft und Laufen; sonst sind es die Tage pro Woche (days_per_week).",
+        };
+  if (!named) return same;
+  // Stored answers with the old meaning of the days keep it until the
+  // strength days are named.
   if (
-    profile.days_total === undefined ||
-    !changes ||
-    (changes.days_per_week === undefined && changes.run_placement === undefined)
+    profile.days_total === undefined &&
+    changes.strength_days_per_week === undefined
   )
-    return profile;
-  const {
-    days_total: total,
-    runs_with_strength: _withStrength,
-    ...rest
-  } = profile;
-  return { ...rest, days_per_week: total, run_placement: "split" };
+    return same;
+  const days = changes.training_days;
+  const total =
+    changes.days_per_week ?? profile.days_total ?? profile.days_per_week;
+  const strength =
+    changes.strength_days_per_week ??
+    (days?.length ? days.length : null) ??
+    profile.days_per_week;
+  const runs = changes.run?.runs_per_week ?? profile.run?.runs_per_week ?? null;
+  if (runs === null)
+    return {
+      profile: null,
+      problem: "Wie viele Läufe pro Woche sollen es sein (run.runs_per_week)?",
+    };
+  if (days?.length && days.length !== strength)
+    return {
+      profile: null,
+      problem: `${days.length} Wochentage und ${strength} Krafttage passen nicht zusammen.`,
+    };
+  // Weekdays stay where their number stays; else the new days are open.
+  const keep = <T>(list: readonly T[] | null | undefined, n: number) =>
+    list?.length === n ? [...list] : null;
+  const training_days =
+    days === undefined
+      ? keep(profile.training_days, strength)
+      : days === null
+        ? null
+        : isoNumbers(days);
+  const run_weekdays = keep(profile.run?.run_weekdays, runs);
+  const weekdays = (list: readonly IsoWeekday[] | null) =>
+    (list ?? []).map((d) => WEEKDAYS[d - 1]!);
+  const budget = dayBudgetOf({
+    total,
+    strength: true,
+    running: true,
+    strengthDays: weekdays(training_days),
+    strengthCount: strength,
+    runDays: weekdays(run_weekdays),
+    runCount: runs,
+  });
+  if (dayBudgetBlocks(budget))
+    return { profile: null, problem: budget.message_de! };
+  if (budget.free)
+    return {
+      profile: null,
+      problem: `${strength}× Kraft und ${runs}× Laufen ergeben ${budget.daysUsed} Trainingstage, nicht ${total}. Wie viele Krafttage und wie viele Läufe sollen es sein?`,
+    };
+  const { run_placement: _placement, ...rest } = profile;
+  return {
+    profile: {
+      ...rest,
+      run_placement: "extra",
+      days_per_week: strength,
+      days_total: total,
+      runs_with_strength: budget.runsWithStrength,
+      training_days,
+      run: profile.run && { ...profile.run, runs_per_week: runs, run_weekdays },
+    },
+    problem: null,
+  };
 }
 
-/** Applies `PlannerProfilePatch` (9.1, profile_changes of a rebuild). */
-function patched(
+/**
+ * The planner profile with the changes of a rebuild (`PlannerProfilePatch`,
+ * A1 9.1): set fields replace, absent ones stay. The days go through
+ * `withDayChanges`, which may refuse them with a question for the user.
+ */
+export function withProfilePatch(
   base: PlannerProfile,
   changes: PlannerProfilePatch | undefined,
-): PlannerProfile {
-  if (!changes) return base;
-  const profile = withDayChanges(base, changes);
-  const { run, ...rest } = changes;
-  const next: PlannerProfile = { ...profile, ...rest };
-  if (rest.training_days) next.training_days = isoNumbers(rest.training_days);
-  if (run && profile.run) next.run = { ...profile.run, ...run };
-  return next;
+): DayChanges {
+  if (!changes) return { profile: base, problem: null };
+  const days = withDayChanges(base, changes);
+  if (days.problem !== null) return days;
+  const set = <T extends object>(patch: T | undefined) =>
+    Object.fromEntries(
+      Object.entries(patch ?? {}).filter(([, value]) => value !== undefined),
+    ) as Partial<T>;
+  const { run, strength_days_per_week: _strength, ...rest } = set(changes);
+  if (rest.training_days) rest.training_days = isoNumbers(rest.training_days);
+  let profile = days.profile;
+  const settled = profile !== base;
+  if (settled) {
+    // The days are in already, as the planner counts them.
+    delete rest.days_per_week;
+    delete rest.training_days;
+    delete rest.run_placement;
+  } else if (profile.days_total !== undefined && rest.run_placement) {
+    // Runs moved after strength take no day of their own; any other
+    // placement is what the named days already say.
+    if (rest.run_placement === "combine") {
+      const { days_total: _t, runs_with_strength: _w, ...open } = profile;
+      profile = open;
+    } else delete rest.run_placement;
+  }
+  const { runs_per_week, ...runRest } = set(run);
+  return {
+    profile: {
+      ...profile,
+      ...rest,
+      run: profile.run && {
+        ...profile.run,
+        ...runRest,
+        // A changed number of runs is in already with the days.
+        ...(settled || runs_per_week === undefined ? {} : { runs_per_week }),
+      },
+    },
+    problem: null,
+  };
 }
 
 /**
@@ -410,7 +529,6 @@ function homeCoversWeek(equipment: readonly Equipment[]): boolean {
 
 export function plannerProfileFor(
   raw: PlannerProfileRaw,
-  changes?: PlannerProfilePatch,
 ): PlannerProfileResult {
   const { setup } = raw;
   const t = setup.training;
@@ -611,7 +729,11 @@ export function plannerProfileFor(
     days_change_weekly: t.days_change_weekly ?? null,
     session_minutes: sessionMinutes,
     run_placement: runPlacement,
-    priority_override: t.priority_override ?? null,
+    // Which of the two comes first is a question only with both.
+    priority_override:
+      modules.strength !== false && modules.running
+        ? (t.priority_override ?? null)
+        : null,
     environment,
     ...(gymForBareHome ? { strength_at_gym_for_bare_home: true as const } : {}),
     place_by_weekday: placeByWeekday,
@@ -654,7 +776,7 @@ export function plannerProfileFor(
     run,
     mobility: modules.mobility ? mobilityOf(raw) : null,
   };
-  return { ok: true, profile: patched(profile, changes) };
+  return { ok: true, profile };
 }
 
 /* ------------------------------------------------------------ catalog */

@@ -9,7 +9,6 @@
  * becoming reachable. The classification table is only as good as the
  * guarantee that nothing escapes it.
  */
-import { DEFAULT_PLANNER } from "./helpers/planner-modes";
 import { afterEach, describe, expect, it } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -93,8 +92,7 @@ describe("every published tool is classified", () => {
       undefined, // runs
       undefined, // mobility
       undefined, // uiDomain
-      undefined, // previewUi
-      DEFAULT_PLANNER,
+      undefined,
     );
     const tools = await publishedTools(server);
 
@@ -118,8 +116,7 @@ describe("every published tool is classified", () => {
       undefined, // runs
       undefined, // mobility
       undefined, // uiDomain
-      undefined, // previewUi
-      DEFAULT_PLANNER,
+      undefined,
     );
     const tools = await publishedTools(server);
 
@@ -146,14 +143,13 @@ describe("every published tool is classified", () => {
         undefined, // runs
         undefined, // mobility
         undefined, // uiDomain
-        undefined, // previewUi
-        DEFAULT_PLANNER,
+        undefined,
       ),
     );
 
     expect(readOnly).not.toContain("log_workout_sets");
     expect(readOnly).not.toContain("activate_training_plan");
-    expect(readOnly).not.toContain("start_arnold_onboarding");
+    expect(readOnly).not.toContain("show_arnold_onboarding");
   });
 
   it("classifies no tool that is not published by some configuration", async () => {
@@ -174,8 +170,7 @@ describe("every published tool is classified", () => {
           createFixtureLogging().runs,
           runtime.mobility,
           undefined, // uiDomain
-          undefined, // previewUi
-          DEFAULT_PLANNER,
+          undefined,
         ),
       ),
     );
@@ -239,7 +234,7 @@ describe("the classification table", () => {
 
   it("classifies every onboarding tool as preview", () => {
     const preview = toolsWithAccess("ONBOARDING_PREVIEW");
-    expect(preview).toContain("start_arnold_onboarding");
+    expect(preview).toContain("show_arnold_onboarding");
     expect(preview).toContain("confirm_onboarding_plan");
     // The non-onboarding names finish the setup or read its draft (OBP-005);
     // their credential is the same identity.
@@ -417,8 +412,8 @@ describe("guarded registration", () => {
 
   it("lets an onboarding tool through, because its credential is the session secret", async () => {
     const result = (await invoke(
-      serverWithTool("start_arnold_onboarding", enforcedGuard()),
-      "start_arnold_onboarding",
+      serverWithTool("show_arnold_onboarding", enforcedGuard()),
+      "show_arnold_onboarding",
     )) as { isError?: boolean; structuredContent?: { seen: string | null } };
 
     expect(result.isError).toBeFalsy();

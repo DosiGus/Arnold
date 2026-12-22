@@ -1,11 +1,17 @@
+import {
+  PLAN_RULE_CODES,
+  type PlanRuleCode,
+} from "../analytics/planner/types.js";
+
 /**
  * One log line per MCP tool call, for operating a hosted Arnold.
  *
  * Off unless `ARNOLD_TOOL_LOG=json`; Cloud Run sets it. The line is a JSON
  * object on stdout, which Cloud Logging turns into a structured entry with a
  * severity. It carries the tool name, the access class, the outcome, an error
- * code and the duration — never arguments, results, names, e-mail addresses
- * or training content. The only identifier is Arnold's internal user id, so
+ * code, the codes of the planner's findings behind a refused plan and the
+ * duration — never arguments, results, names, e-mail addresses or training
+ * content. The only identifier is Arnold's internal user id, so
  * one user's calls can be followed without knowing who they are.
  */
 export interface ToolLogEvent {
@@ -15,6 +21,8 @@ export interface ToolLogEvent {
   ms: number;
   user?: string;
   code?: string;
+  /** Codes of the findings that refused a plan (`findingCodes`). */
+  findings?: PlanRuleCode[];
   /** Onboarding status and step after the call, when the result has them. */
   onboarding?: { status?: string; step?: string };
 }
@@ -83,18 +91,48 @@ export function logToolCall(event: ToolLogEvent): void {
   );
 }
 
+/**
+ * Findings that say something about the user's body or age. The line carries
+ * the internal user id, so these codes stay out of the log.
+ */
+const PERSONAL_FINDINGS: ReadonlySet<PlanRuleCode> = new Set([
+  "age_below_minimum",
+  "warning_sign_active",
+  "protect_area_high_load",
+  "protect_area_high_load_unreviewed",
+  "protect_area_medium_intensity",
+]);
+
+/**
+ * The codes of the planner's findings in the details of a refusal ("code:
+ * message"), each once. Only codes of the rule register pass, never the
+ * message behind them.
+ */
+export function findingCodes(details: unknown): PlanRuleCode[] {
+  if (!Array.isArray(details)) return [];
+  const found = new Set(
+    details.map((line) =>
+      typeof line === "string" ? line.split(":")[0]!.trim() : "",
+    ),
+  );
+  return PLAN_RULE_CODES.filter(
+    (code) => found.has(code) && !PERSONAL_FINDINGS.has(code),
+  );
+}
+
 /** Reads the error code and onboarding position out of a tool result. */
 export function describeResult(result: unknown): {
   isError: boolean;
   code?: string;
+  findings?: PlanRuleCode[];
   onboarding?: { status?: string; step?: string };
 } {
   const value = result as {
     isError?: boolean;
-    _meta?: { arnold?: { code?: unknown } };
+    _meta?: { arnold?: { code?: unknown; details?: unknown } };
     structuredContent?: {
       ok?: boolean;
-      error?: { code?: unknown };
+      error?: { code?: unknown; details?: unknown };
       code?: unknown;
       state?: { session?: { status?: unknown; current_step?: unknown } };
       session?: { status?: unknown; current_step?: unknown };
@@ -105,6 +143,9 @@ export function describeResult(result: unknown): {
   // structured content; onboarding results carry it in `error.code`.
   const rawCode =
     value?._meta?.arnold?.code ?? content?.error?.code ?? content?.code;
+  const findings = findingCodes(
+    value?._meta?.arnold?.details ?? content?.error?.details,
+  );
   const session = content?.state?.session ?? content?.session;
   const status =
     typeof session?.status === "string" ? session.status : undefined;
@@ -115,6 +156,7 @@ export function describeResult(result: unknown): {
   return {
     isError: value?.isError === true || content?.ok === false,
     ...(typeof rawCode === "string" ? { code: rawCode } : {}),
+    ...(findings.length ? { findings } : {}),
     ...(status || step ? { onboarding: { status, step } } : {}),
   };
 }

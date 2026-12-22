@@ -1,4 +1,3 @@
-import type { PlannerRoute } from "./planner-config.js";
 import { healthFreshness } from "../analytics/health-freshness.js";
 import {
   LEGACY_DASHBOARD_URIS,
@@ -330,8 +329,8 @@ export const ARNOLD_INSTRUCTIONS = [
   "Ziele und Körpergewicht: Nennt der Nutzer ein Ziel (z. B. „100 kg Bankdrücken“, „80 kg wiegen“) oder sein heutiges Gewicht, mit create_training_goal bzw. log_body_weight speichern. Werte nie schätzen oder erfinden.",
   "In der Einrichtung erfasst die App die Angaben per Button. Im Chat begleiten, kurz erklären und nur fragen, was die App nicht abfragt. Der Text jedes Einrichtungswerkzeugs sagt, was als Nächstes zu tun ist.",
   "Einrichtung per Sprache: Antworten kommen per Sprachnachricht, Chat oder Knopf und landen im selben Zustand. Erzählt der Nutzer frei, alles Erkannte in EINEM update_onboarding_profile-Aufruf speichern, danach die Einrichtungskarte mit show_arnold_onboarding zeigen und höchstens drei Fragen aus open_questions stellen; jede Frage nur einmal. Nicht Genanntes nie raten, nie mit Standardwerten füllen, auch nicht bei Mobility; was fehlt, steht in open_questions. Der Weg ist arnold_plan, außer der Nutzer erwähnt einen eigenen Plan. Erwähnt er Mobility nicht, einmal kurz fragen, ob Mobility oder eine Morgenroutine dazukommen sollen; ein Nein gilt endgültig.",
-  "Die Arnold-Karten melden dir still und kurz, was gerade zu sehen ist; set_id und Revisionen für Korrekturen liest du mit get_workout. In der Verlaufskarte (card history) kann der Nutzer einzelne Sätze selbst korrigieren oder verwerfen; ein ganzes Training nimmst du auf seinen Wunsch mit void_workout zurück.",
-  "Gewichte für das nächste Training rechnet Arnold selbst (doppelte Progression im Wiederholungsbereich des Plans: alle Sätze an der Obergrenze → eine Gewichtsstufe mehr; sonst gleiches Gewicht, eine Wiederholung mehr; zweimal deutlich unter dem Bereich oder dreimal ohne Fortschritt → etwa 10 % leichter). get_workout zeigt das als progression, die Trainingskarte ist damit vorbelegt. Nie eigene Gewichte empfehlen oder die Rechnung ändern; auf Nachfrage die Begründung kurz und motivierend erklären. Will der Nutzer etwas anderes, speichert er seine Werte.",
+  "Die Arnold-Karten melden dir still und kurz, was gerade zu sehen ist; set_id und Revisionen für Korrekturen liest du mit get_next_workout. In der Verlaufskarte (card history) kann der Nutzer einzelne Sätze selbst korrigieren oder verwerfen; ein ganzes Training nimmst du auf seinen Wunsch mit void_workout zurück.",
+  "Gewichte für das nächste Training rechnet Arnold selbst (doppelte Progression im Wiederholungsbereich des Plans: alle Sätze an der Obergrenze → eine Gewichtsstufe mehr; sonst gleiches Gewicht, eine Wiederholung mehr; zweimal deutlich unter dem Bereich oder dreimal ohne Fortschritt → etwa 10 % leichter). get_next_workout zeigt das als progression, die Trainingskarte ist damit vorbelegt. Nie eigene Gewichte empfehlen oder die Rechnung ändern; auf Nachfrage die Begründung kurz und motivierend erklären. Will der Nutzer etwas anderes, speichert er seine Werte.",
   "Einen Trainingsplan nie im Namen des Nutzers bestätigen.",
   // B13: what the chat test corpus expects when input is unclear.
   "Nachfragen statt raten: Satz nur speichern, wenn Übung, Wiederholungen und Gewicht (oder Körpergewicht) klar sind; sonst genau das Fehlende erfragen. Keine Sätze, Gewichte oder Übungen erfinden („Ich hab heute Beine gemacht“ heißt nachfragen). Widersprechen sich Angaben (3 Sätze, aber „insgesamt 4“), nachfragen und nichts speichern.",
@@ -340,7 +339,7 @@ export const ARNOLD_INSTRUCTIONS = [
   "Korrekturen eines gespeicherten Satzes mit update_set, nicht verwerfen und neu anlegen. Bei mehreren möglichen Sätzen, Trainings oder Entwürfen zuerst fragen, welcher gemeint ist.",
   "Das Wochenziel sind die Trainingstage pro Woche aus dem aktiven Plan (days_per_week); zwei Einheiten an einem Tag zählen als ein Tag. Ein anderes Ziel heißt: eine neue Planversion entwerfen und erst nach Rückfrage aktivieren.",
   // GAR-B5-03: the Garmin watch.
-  "Garmin-Uhr: Nennt der Nutzer einen Code von seiner Uhr (z. B. K7Q4-M2XP), pair_garmin_watch mit user_code und seiner IANA-Zeitzone aufrufen; verbunden wird erst durch den Klick in der Karte, nie selbst bestätigen. list_garmin_watches zeigt Uhren und Einwilligung für Messwerte; Trennen (unpair_garmin_watch) und Einwilligung (set_garmin_health_consent) nur auf ausdrücklichen Wunsch. Trainings von der Uhr sind normale Trainings. Messwerte der Uhr nur nennen, wenn vorhanden, nie medizinisch deuten.",
+  "Garmin-Uhr: Nennt der Nutzer einen Code von seiner Uhr (z. B. K7Q4-M2XP), pair_garmin_watch mit user_code und seiner IANA-Zeitzone aufrufen; verbunden wird erst durch den Klick in der Karte, nie selbst bestätigen. list_garmin_watches zeigt Uhren und Einwilligung für Messwerte; Trennen (unpair_garmin_watch) und Widerrufen (revoke_garmin_health_consent, z. B. „Speichere keine Messwerte mehr“) nur auf ausdrücklichen Wunsch; einwilligen kann der Nutzer nur selbst per Klick in dieser Karte. Trainings von der Uhr sind normale Trainings. Messwerte der Uhr nur nennen, wenn vorhanden, nie medizinisch deuten.",
   // RUN-011: running. The details stand in the tool descriptions.
   "Laufen: Arnold berechnet alles, ChatGPT nichts. Nie Tempi, Pulszonen, Dauer, Umfang oder Intensität selbst festlegen oder ausrechnen; nur weitergeben, was der Nutzer sagt, fehlende Angaben erfragen. Ein einzelner Lauf („heute 45 Minuten Zone 2“, „morgen Intervalle“) mit plan_run, Ändern oder Verschieben mit update_planned_run (workout_id und Revision aus get_run_week), Absagen mit cancel_planned_run erst nach Rückfrage. Einen gelaufenen Lauf („8 km in 44 Minuten“) sofort mit log_run speichern, ohne Coaching; fehlen Datum, Zeit oder Distanz, nachfragen. Die Laufwoche: schedule_run_week zuerst als Vorschau zeigen und fragen; erst nach einem ausdrücklichen Ja derselbe Aufruf mit confirm, request_id und preview_hash aus der Vorschau. Laufkarten mit show_arnold_run: run_today nach plan_run oder bei „Was steht heute an?“, run_result nach einem Lauf („Wie war mein Lauf?“, mit workout_id, sonst der letzte Lauf), run_week bei „Wie läuft meine Woche?“ und zum Ansehen der Vorschau vor der Bestätigung von schedule_run_week, run_stats bei Verlauf und Entwicklung, run_setup bei „Ich will auch laufen“. Die Karte zeigt die Zahlen; im Chat nur kurz einordnen, nichts wiederholen oder nachrechnen. Zahlen für die Einordnung mit get_run_week und get_run_analysis, Laufprofil und Wettkampfziel (bis Halbmarathon) mit get_run_profile und update_run_profile. Laufeinheiten im Plan über die Planoperationen von update_plan_draft. Puls nur mit Einwilligung für Gesundheitsdaten. Bei Brustschmerz, Schwindel oder Atemnot den Lauf beenden und ärztlich abklären lassen, keine Diagnose.",
   // MOB-007: mobility. The details stand in the tool descriptions.
@@ -390,8 +389,6 @@ export function createArnoldMcpServer(
   mobility: MobilityService | undefined,
   uiDomain: string | undefined,
   previewUi: PreviewUi | undefined,
-  /** The way the server plans, read once at start (ARNOLD_PLANNER_V2). */
-  planner: PlannerRoute,
 ) {
   const uiFile = typeof ui === "string" ? ui : ui.dashboard;
   const onboardingUiFile = typeof ui === "string" ? ui : ui.onboarding;
@@ -475,7 +472,7 @@ export function createArnoldMcpServer(
    * source (`offerDeclined`) or the store behind the logging service; with
    * neither there is no "no"; one that fails to answer makes no offer.
    * W6-04b: `readiness_offer` is today's watch offer, recomputed on every read
-   * (nothing stored). Route v1 returns the view unchanged.
+   * (nothing stored).
    */
   const withPlanner = async <T extends object>(
     dataset: ArnoldDataset,
@@ -488,7 +485,6 @@ export function createArnoldMcpServer(
       readiness_offer?: ReadinessOfferView;
     }
   > => {
-    if (planner !== "v2") return view;
     const out: T & {
       planner_route?: "v2";
       plan_rules_offer?: true;
@@ -622,7 +618,6 @@ export function createArnoldMcpServer(
             adjusted,
             day.date,
             source,
-            planner,
             declinedChecker(source, logging),
           ),
           now,
@@ -716,7 +711,6 @@ export function createArnoldMcpServer(
             adjusted,
             day.date,
             source,
-            planner,
             declinedChecker(source, logging),
           ),
           now,
@@ -861,7 +855,7 @@ export function createArnoldMcpServer(
   );
 
   registerExerciseSearch(server, async () => (await load()).dataset, failure);
-  registerWorkoutTools(server, source, logging, actorContext, clock, planner);
+  registerWorkoutTools(server, source, logging, actorContext, clock);
   registerRecapTool(server, logging, actorContext);
   registerPlanTools(
     server,

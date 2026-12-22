@@ -37,6 +37,7 @@ import {
   Welcome,
 } from "./steps.js";
 import { useSetup } from "./use-setup.js";
+import { AnswersCard } from "../live/card-answers.js";
 import { WatchPairing } from "../live/watch-pairing.js";
 
 const STEP_INDEX = {
@@ -76,32 +77,26 @@ export default function Onboarding() {
         />
       </main>
     );
-  return (
-    <Flow
-      initial={data.state}
-      route={data.planner_route}
-      openingError={data.plan_error}
-    />
-  );
+  return <Flow initial={data.state} openingError={data.plan_error} />;
 }
 
 function Flow({
   initial,
-  route,
   openingError,
 }: {
   initial: OnboardingState;
-  route?: "v1" | "v2";
   openingError?: string;
 }) {
   const sendFollowUp = useSendFollowUpMessage();
-  const s = useSetup(initial, (t) => sendFollowUp(t), route, openingError);
+  const s = useSetup(initial, (t) => sendFollowUp(t), openingError);
   const [screen, setScreen] = useState<"setup" | Screen>("setup");
   // "Angaben ändern" while a plan is under review: the answers are shown
   // again; the stored status stays until a new plan is asked for.
   const [editing, setEditing] = useState(Boolean(openingError));
   // Back on the start page: only the card goes there, the answers stay.
   const [onStart, setOnStart] = useState(false);
+  /** "Angaben ändern" in the settings after the setup. */
+  const [answers, setAnswers] = useState(false);
   const [pairedWatch, setPairedWatch] = useState<string | null>(null);
   // The editor's place outlives the wait for the plan: after a refusal the
   // answers stand as they were left.
@@ -188,6 +183,16 @@ function Flow({
         ? undefined
         : () => goStep(stepBackOf(index, key === "building"));
 
+  if (screen !== "setup" && answers)
+    return (
+      <main className="mx-auto flex w-full max-w-xl min-w-0 flex-col gap-6 overflow-x-hidden p-4">
+        <AnswersCard
+          onBack={() => setAnswers(false)}
+          onAsk={(t) => void sendFollowUp(t)}
+          onChanged={() => void s.reload().catch(() => undefined)}
+        />
+      </main>
+    );
   if (screen !== "setup")
     return (
       <DataLLM content="Arnold-Überblick nach der Einrichtung.">
@@ -196,9 +201,7 @@ function Flow({
             initial={screen}
             view={view}
             onAsk={(t) => void sendFollowUp(t)}
-            onEditProfile={() =>
-              void sendFollowUp("Ich möchte meine Angaben ändern.")
-            }
+            onEditProfile={() => setAnswers(true)}
           />
         </main>
       </DataLLM>

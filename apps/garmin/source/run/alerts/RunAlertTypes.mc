@@ -60,10 +60,11 @@ class RunAlertEvent {
         CHANGE,
         KM,
         DRINK,
-        NO_HEART_RATE
+        NO_HEART_RATE,
+        NO_ZONES         // the target is a zone, the watch has none: no heart rate alarm
     }
 
-    static const TYPES as Number = 9;
+    static const TYPES as Number = 10;
 
     var type as Number;
     var kind as Number;          // COUNTDOWN: the next segment (-1 = end of the plan), CHANGE: the segment that starts
@@ -119,9 +120,11 @@ class RunAlertParams {
     var drinkFromMin as Number;
     var drinkEveryMin as Number;     // 0: no drink reminder
     var zones as Array<Number> or Null;   // six heart rate bounds of the watch, for zone targets
+    var tellNoZones as Boolean;           // false: the user was told already that the watch has no zones
 
     function initialize(prescription as Dictionary or Null, hrZones as Array<Number> or Null) {
         zones = hrZones;
+        tellNoZones = true;
         runType = FREE_RUN;
         var alarms = null as Object or Null;
         var drink = null as Object or Null;

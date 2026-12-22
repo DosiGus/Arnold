@@ -10,10 +10,7 @@ import { Button } from "@openai/apps-sdk-ui/components/Button";
 import { useEffect, useState } from "react";
 import { DataLLM } from "skybridge/web";
 import { DeleteAccountPublicResponseSchema } from "../../shared/account-contract.js";
-import {
-  HEALTH_CONSENT_TEXT,
-  HEALTH_CONSENT_TEXT_VERSION,
-} from "../../shared/health-consent.js";
+import { healthConsentText } from "../../shared/health-consent.js";
 import {
   ListGarminWatchesSchema,
   PairGarminWatchResponseSchema,
@@ -183,9 +180,8 @@ export function HealthConsent({
   const [error, setError] = useState<string | null>(null);
   const granted = list.health_consent.granted;
   // No yes to a text this card does not show; revoking always works.
-  const outdated =
-    !granted &&
-    list.health_consent.current_text_version !== HEALTH_CONSENT_TEXT_VERSION;
+  const text = healthConsentText(list.health_consent.current_text_version);
+  const outdated = !granted && text === null;
   const run = async () => {
     setError(null);
     try {
@@ -202,7 +198,7 @@ export function HealthConsent({
       <h3 className="heading-xs m-0">Messwerte der Uhr</h3>
       <Note>
         {granted
-          ? "Einwilligung erteilt. Arnold speichert Puls, Kalorien, Body Battery und Stress zu deinen Uhr-Trainings. Ein Widerruf löscht sie."
+          ? "Einwilligung erteilt. Arnold speichert die Messwerte zu deinen Uhr-Trainings. Ein Widerruf löscht sie."
           : "Keine Einwilligung. Arnold speichert nur dein Training, keine Messwerte."}
       </Note>
       {done && <Alert color="success" variant="soft" title={done} />}
@@ -214,10 +210,10 @@ export function HealthConsent({
         </Note>
       ) : asking ? (
         <>
-          <p className="m-0 text-sm">
+          <p className="m-0 text-sm whitespace-pre-line">
             {granted
               ? "Arnold löscht sofort alle gespeicherten Messwerte deiner Uhr. Deine Trainings bleiben."
-              : HEALTH_CONSENT_TEXT}
+              : text}
           </p>
           <Actions
             label={granted ? "Einwilligung widerrufen" : "Einwilligen"}

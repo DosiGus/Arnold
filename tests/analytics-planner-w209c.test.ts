@@ -9,7 +9,6 @@ import {
   COMBINE_TRANSITION_MIN,
   LEG_SETS_MIN_MODIFIED_WEEK,
   READINESS_LIGHTER_SETS_FACTOR,
-  RUN_WALK_SESSIONS_PER_WEEK,
   WEEKLY_SET_RANGES,
   roundHalfUp,
 } from "../src/analytics/planner/constants";
@@ -255,11 +254,11 @@ describe("OR-54 Nr. 2: sharp tests of the W2-09b rules", () => {
     );
   });
 
-  test("K2: the taper drops one easy run with taper_run_dropped on its day (sweep #20, race in 4 days)", () => {
+  test("K2: the taper drops one easy run with taper_run_dropped on its day (sweep #20, race in 5 days)", () => {
     const p = randomProfile(mulberry32(SEED + 20 * 7919));
     const c = { p, t: tplOf(p) };
     const std = planWeek(c.t, stateOf(c.t), c.p);
-    const w = planWeek(c.t, stateOf(c.t, { days_to_race: 4 }), c.p);
+    const w = planWeek(c.t, stateOf(c.t, { days_to_race: 5 }), c.p);
     const notes = (w.notices ?? []).filter(
       (x) => x.code === "taper_run_dropped",
     );
@@ -428,7 +427,7 @@ describe("OR-54 Nr. 6: B-04 after the race, run-walk cap with the days behind", 
     expect(codes(w)).not.toContain("taper_strength_dropped");
   });
 
-  test("run-walk re-entry from Thursday: runs already behind count toward the 3 and the no-two-days rule", () => {
+  test("run-walk re-entry from Thursday: every chosen run ahead stays (owner, 22.12.2026)", () => {
     for (const { i, p, t } of RANDOM) {
       if (t.runs.length === 0) continue;
       const w = planWeek(
@@ -441,17 +440,10 @@ describe("OR-54 Nr. 6: B-04 after the race, run-walk cap with the days behind", 
         p,
       );
       if (!w.modifiers.includes("run_walk")) continue;
-      const behind = t.days.slice(0, 3).map((d) => d.run_slot_ids.length > 0);
-      const ahead = w.days.slice(3).map((d) => d.runs.length > 0);
-      const all = [...behind, ...ahead];
-      if (ahead.some(Boolean))
-        expect(all.filter(Boolean).length, `#${i}`).toBeLessThanOrEqual(
-          RUN_WALK_SESSIONS_PER_WEEK,
-        );
       expect(
-        ahead.some((x, k) => x && all[k + 2]),
+        w.days.slice(3).map((d) => d.runs.length),
         `#${i}`,
-      ).toBe(false);
+      ).toEqual(t.days.slice(3).map((d) => d.run_slot_ids.length));
     }
   });
 });

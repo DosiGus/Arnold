@@ -2,7 +2,7 @@ import Toybox.Lang;
 
 // Builds the request of a finished run for POST /runs (RUN-018), as the run contract has it: compact keys, whole
 // seconds, metres and beats per minute, nothing rounded on the wire, an unknown value is left out (never 0), no
-// coordinates. Heart rate values (the summary and those of the segments) only go with the consent of the account.
+// coordinates. Heart rate values (the summary and those of the segments), calories and the training effect only go with the consent of the account.
 // The request is built once and frozen by the run outbox; its request_id is made from the run, so a request that is
 // built again after a crash is the same request for the server.
 module RunUpload {
@@ -38,8 +38,13 @@ module RunUpload {
         return m > 100000 ? 100000 : m;
     }
 
-    function build(session as RunSession, consent as Boolean, zones as Array<Number> or Null, offsetMinutes as Number) as Dictionary {
-        var timer = session.calc.timerS > 36000 ? 36000 : session.calc.timerS;
+    // A run longer than the server takes (RunCache.maxRunSeconds) is sent with that much, so it is not refused.
+    function capped(seconds as Number, limitS as Number) as Number {
+        return seconds > limitS ? limitS : seconds;
+    }
+
+    function build(session as RunSession, consent as Boolean, zones as Array<Number> or Null, offsetMinutes as Number, limitS as Number) as Dictionary {
+        var timer = capped(session.calc.timerS, limitS);
         var elapsed = session.endedAt - session.startedAt;
         if (elapsed < timer) {
             elapsed = timer;
@@ -56,7 +61,7 @@ module RunUpload {
             "environment" => ENVIRONMENTS[session.environment],
             "run_type" => RUN_TYPES[runKind(session)],
             "timer_s" => timer,
-            "elapsed_s" => elapsed > 36000 ? 36000 : elapsed,
+            "elapsed_s" => capped(elapsed, limitS),
             "distance_m" => meters,
             "distance_source" => distanceSource(session),
             "splits" => splits(session, meters, timer),
@@ -75,13 +80,13 @@ module RunUpload {
                 body["cadence_spm"] = cadence;
             }
         }
-        if (session.calories >= 0) {
+        if (consent && session.calories >= 0) {
             body["calories_kcal"] = session.calories > 20000 ? 20000 : session.calories;
         }
-        if (session.effect10 >= 0 && session.effect10 <= 50) {
+        if (consent && session.effect10 >= 0 && session.effect10 <= 50) {
             body["te_aerobic"] = session.effect10.toFloat() / 10.0;
         }
-        var heart = consent ? heartSummary(session, zones) : null;
+        var heart = consent ? heartSummary(session, zones, limitS) : null;
         if (heart != null) {
             body["hr"] = heart;
         }
@@ -119,6 +124,9 @@ module RunUpload {
         var out = [] as Array<Dictionary>;
         for (var i = 0; i < session.results.size(); i++) {
             var r = session.results[i];
+            // the time in a heart rate target is a reading of the heart rate: only with the consent
+            var target = i < session.plan.count() ? session.plan.targetType(i) : 0;
+            var inBand = r[4] >= 0 && (consent || (target != 1 && target != 3)) ? r[4] : null;
             var entry = {
                 "i" => i,
                 "rep" => r[7] > 0 ? r[7] : null,
@@ -126,7 +134,7 @@ module RunUpload {
                 "st" => r[1],
                 "t" => r[2],
                 "dm" => r[3],
-                "tz" => r[4] >= 0 ? r[4] : null
+                "tz" => inBand
             };
             if (consent && r[5] >= MIN_BPM && r[6] >= r[5] && r[6] <= MAX_BPM) {
                 entry["hr"] = [r[5], r[6]] as Array<Number>;
@@ -137,7 +145,7 @@ module RunUpload {
     }
 
     // Average, maximum, seconds per zone and the zone bounds of the watch; null without a heart rate measurement.
-    function heartSummary(session as RunSession, zones as Array<Number> or Null) as Dictionary or Null {
+    function heartSummary(session as RunSession, zones as Array<Number> or Null, limitS as Number) as Dictionary or Null {
         var calc = session.calc;
         if (calc.heartN <= 0) {
             return null;
@@ -149,7 +157,7 @@ module RunUpload {
         var bounds = validBounds(zones);
         var zoneSeconds = [] as Array<Number>;
         for (var z = 0; z < 5; z++) {
-            zoneSeconds.add(calc.zoneSeconds[z] > 36000 ? 36000 : calc.zoneSeconds[z]);
+            zoneSeconds.add(capped(calc.zoneSeconds[z], limitS));
         }
         return {
             "avg" => avg,

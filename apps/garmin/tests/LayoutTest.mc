@@ -469,7 +469,7 @@ function thePreStartScreenFitsOnEveryDisplay(logger as Logger) as Boolean {
 // The settings menu shows all six switches on every display (the menu scrolls: the count is what counts).
 (:test)
 function theSettingsMenuHasAllSixSwitches(logger as Logger) as Boolean {
-    var menu = SettingsMenu.build(new Settings(new MemoryStore()));
+    var menu = SettingsMenu.build(new Settings(TestAccount.store()));
     var count = 0;
     while (menu.getItem(count) != null) {
         count++;

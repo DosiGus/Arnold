@@ -154,7 +154,7 @@ export function HistoryCard({
     "get_arnold_workouts",
     ArnoldWorkoutHistoryViewSchema,
   );
-  const one = useArnoldTool("get_workout", WorkoutContextSchema);
+  const one = useArnoldTool("get_next_workout", WorkoutContextSchema);
   const [open, setOpen] = useState<string | null>(workoutId);
   const [more, setMore] = useState<ViewWorkoutDetail[]>([]);
   const [hasMore, setHasMore] = useState<boolean | null>(null);
@@ -232,7 +232,7 @@ export function HistoryCard({
     <DataLLM
       content={
         selected
-          ? `Verlaufskarte: geöffnet ist „${selected.title}“ vom ${selected.date}, workout_id ${selected.id}. Für Korrekturen die aktuelle Revision mit get_workout lesen.`
+          ? `Verlaufskarte: geöffnet ist „${selected.title}“ vom ${selected.date}, workout_id ${selected.id}. Für Korrekturen die aktuelle Revision mit get_next_workout lesen.`
           : `Verlaufskarte: ${data.total} Einheiten gespeichert.`
       }
     >

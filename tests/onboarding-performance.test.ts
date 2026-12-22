@@ -14,7 +14,6 @@ import {
   OnboardingProfilePatchSchema,
   type OnboardingProfile,
 } from "../src/shared/onboarding-contract";
-import { currentStrengthText } from "../src/shared/onboarding-profile";
 import {
   cardProfileOf,
   formatRunTime,
@@ -153,23 +152,6 @@ describe("run time helpers", () => {
 });
 
 describe("what the plan gets from it", () => {
-  it("names the lifts and pull-ups in one brief line", () => {
-    expect(
-      currentStrengthText({
-        known_loads: { squat: { kg: 100, reps: 5 }, "bench-press": 60 },
-        known_pull_up: { added_kg: 7.5, reps: 6 },
-      } as OnboardingProfile["training"]),
-    ).toBe(
-      "Bankdrücken 60 kg × 9, Kniebeugen 100 kg × 5, Klimmzug +7,5 kg × 6",
-    );
-    expect(
-      currentStrengthText({
-        known_pull_up: { added_kg: 0, reps: 10 },
-      } as OnboardingProfile["training"]),
-    ).toBe("Klimmzug mit Körpergewicht × 10");
-    expect(currentStrengthText({} as OnboardingProfile["training"])).toBeNull();
-  });
-
   it("a named deadlift sets the deadlift and, without a squat, the legs", () => {
     const known = { deadlift: { kg: 140, reps: 3 } };
     const deadlift = estimateStartLoad({

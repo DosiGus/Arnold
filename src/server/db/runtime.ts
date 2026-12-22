@@ -6,7 +6,6 @@
  * lock behind it: row level security only shows rows of the user the
  * transaction runs as (see db/migrations/001_arnold.sql).
  */
-import type { PlannerRoute } from "../planner-config.js";
 import { recordSetupGoals } from "../workout/setup-goals.js";
 import {
   storeSource,
@@ -58,8 +57,6 @@ import { readReadinessData } from "../workout/readiness-advice.js";
 import { watchDelivery } from "../watch/delivery.js";
 
 export interface DatabaseRuntimeOptions {
-  /** The way the server plans, read once at start (ARNOLD_PLANNER_V2). */
-  planner: PlannerRoute;
   db: Database;
   auth: AuthSurface;
   identities: PostgresIdentityRepository;
@@ -115,7 +112,6 @@ export class DatabaseArnoldRuntime {
           this.options.auth,
           this.options.showStoredDailyHealth ||
             (this.options.dailyHealth?.covers(context.userId) ?? false),
-          this.options.planner,
           this.options.dailyHealth?.keyExpiresOn(context.userId) ?? null,
         );
       })();
@@ -166,8 +162,21 @@ export class DatabaseArnoldRuntime {
           "(started_at_utc::timestamptz)",
         ),
         health: await span("workout_health", "received_at"),
+        notice: await span(
+          "health_notice_acknowledgements",
+          "(acknowledged_at_utc::timestamptz)",
+        ),
+        mobility: await span(
+          "mobility_results",
+          "(created_at_utc::timestamptz)",
+        ),
+        zones: await span("run_hr_zones", "(recorded_at_utc::timestamptz)"),
+        daily: await span("health_daily", "received_at"),
+        consents: await span("health_consents", "granted_at"),
       };
     });
+    const untilRevoked =
+      "Bis du die Einwilligung widerrufst oder dein Konto löschst.";
     const items: StoredDataItem[] = [];
     if (account)
       items.push({
@@ -185,7 +194,7 @@ export class DatabaseArnoldRuntime {
         key: "training_data",
         label: "Trainingsdaten",
         contains:
-          "Deine Trainingspläne, Trainings und Sätze mit Gewicht, Wiederholungen und Notizen, dazu deine Läufe mit Laufprofil (auch deine Grenze für den langen Lauf), Abschnitten und Pulswerten (nur mit Einwilligung), die von Arnold geplanten und deine erledigten Cardio-Einheiten (Minuten, Intensität, Gerät), Haltezeiten sowie Beginn und Ende einzelner Sätze, die Sitzungsanstrengung (0 bis 10) deiner Trainings, Ziele und Körpergewichtseinträge. Die Zahl nennt die Trainings, Kraft und Läufe zusammen.",
+          "Deine Trainingspläne mit Anpassungen auf Zeit, deine Übungsliste mit eigenen Übungen, Trainings und Sätze mit Gewicht, Wiederholungen und Notizen, dazu deine Läufe mit Laufprofil (auch deine Grenze für den langen Lauf), Abschnitten und Pulswerten (nur mit Einwilligung), geplante Läufe, die von Arnold geplanten und deine erledigten Cardio-Einheiten (Minuten, Intensität, Gerät), Haltezeiten sowie Beginn und Ende einzelner Sätze, die Sitzungsanstrengung (0 bis 10) deiner Trainings, Ziele und Körpergewichtseinträge. Die Zahl nennt die Trainings, Kraft und Läufe zusammen.",
         count: counts.workouts.count,
         oldest_at: iso(counts.workouts.oldest),
         newest_at: iso(counts.workouts.newest),
@@ -195,11 +204,31 @@ export class DatabaseArnoldRuntime {
         key: "setup",
         label: "Einrichtung",
         contains:
-          "Deine Angaben aus der Einrichtung (Ziel, Erfahrung, Trainingstage, freiwillige Angaben zur Person) und deine Bestätigung des Gesundheitshinweises (Textversion, Zeitpunkt und dass du volljährig bist).",
+          "Deine Angaben aus der Einrichtung: Ziel, Erfahrung, Trainingstage, Ort und Geräte, dazu die freiwilligen Angaben zur Person wie Alter, Größe, Gewicht, Geschlecht und Körperstellen, die du schonen willst.",
         count: counts.setup.count,
         oldest_at: iso(counts.setup.oldest),
         newest_at: iso(counts.setup.newest),
         kept: "Abgeschlossene Einrichtung: bis du dein Konto löschst. Nicht abgeschlossene: bis zu ihrem Ablauf plus Aufbewahrungsfrist.",
+      },
+      {
+        key: "health_notice",
+        label: "Bestätigung des Gesundheitshinweises",
+        contains:
+          "Welche Textversion du wann bestätigt hast und dass du volljährig bist.",
+        count: counts.notice.count,
+        oldest_at: iso(counts.notice.oldest),
+        newest_at: iso(counts.notice.newest),
+        kept: "Bis du dein Konto löschst.",
+      },
+      {
+        key: "mobility",
+        label: "Mobility",
+        contains:
+          "Deine Mobility-Einstellungen (Wochentage, Minuten, steife Bereiche, Matte), geplante und erledigte Mobility-Einheiten mit Übungen und Dauer. Die Zahl nennt die erledigten Einheiten.",
+        count: counts.mobility.count,
+        oldest_at: iso(counts.mobility.oldest),
+        newest_at: iso(counts.mobility.newest),
+        kept: "Bis du dein Konto löschst.",
       },
       {
         key: "write_journal",
@@ -224,7 +253,7 @@ export class DatabaseArnoldRuntime {
         key: "garmin_watches",
         label: "Gekoppelte Uhren",
         contains:
-          "Modell, Kopplungszeitpunkt, letzter Kontakt und der Hash des Uhr-Zugangs; getrennte Uhren bleiben als widerrufen vermerkt.",
+          "Modell, Teilenummer, App-Version, Zeitzone, Kopplungszeitpunkt, letzter Kontakt, ein Prüfwert des Uhr-Zugangs und welcher Planstand auf der Uhr ist; kurzzeitig auch der Kopplungsvorgang. Getrennte Uhren bleiben als widerrufen vermerkt.",
         count: counts.watches.count,
         oldest_at: iso(counts.watches.oldest),
         newest_at: iso(counts.watches.newest),
@@ -244,11 +273,41 @@ export class DatabaseArnoldRuntime {
         key: "watch_health",
         label: "Messwerte von der Uhr",
         contains:
-          "Puls und weitere Messwerte zu Trainings, nur mit deiner Einwilligung.",
+          "Pulsverlauf, Kalorien, Body Battery, Stress und Ruhepuls vor und nach dem Training, Trainingseffekt und Erholungszeit zu Trainings von der Uhr, nur mit deiner Einwilligung.",
         count: counts.health.count,
         oldest_at: iso(counts.health.oldest),
         newest_at: iso(counts.health.newest),
-        kept: "Bis du die Einwilligung widerrufst oder dein Konto löschst.",
+        kept: untilRevoked,
+      },
+      {
+        key: "heart_rate_zones",
+        label: "Pulszonen",
+        contains:
+          "Die Grenzen deiner Pulszonen von der Uhr, nur mit deiner Einwilligung.",
+        count: counts.zones.count,
+        oldest_at: iso(counts.zones.oldest),
+        newest_at: iso(counts.zones.newest),
+        kept: untilRevoked,
+      },
+      {
+        key: "garmin_daily_values",
+        label: "Tageswerte aus Garmin Connect",
+        contains:
+          "Ruhepuls, Stress, Body Battery, Herzfrequenzvariabilität, Schlaf, Atmung, Blutsauerstoff, Hauttemperatur, Schritte und Aktivität, Kalorien und Fitnesswerte je Tag, dazu Garmins bereinigte Antworten und der Stand des letzten Abrufs. Nur für Konten, für die Arnold sie abruft, und nur mit deiner Einwilligung. Die Zahl nennt die Tage.",
+        count: counts.daily.count,
+        oldest_at: iso(counts.daily.oldest),
+        newest_at: iso(counts.daily.newest),
+        kept: untilRevoked,
+      },
+      {
+        key: "health_consent",
+        label: "Einwilligung in Messwerte",
+        contains:
+          "Textversion und Zeitpunkt deiner Einwilligung oder ihres Widerrufs und ob Hinweise aus Uhrdaten eingeschaltet sind.",
+        count: counts.consents.count,
+        oldest_at: iso(counts.consents.oldest),
+        newest_at: iso(counts.consents.newest),
+        kept: "Bis du dein Konto löschst.",
       },
     );
     return { items, retention_days: days };
@@ -316,7 +375,6 @@ export class DatabaseUserRuntime {
     private readonly auth: AuthSurface,
     /** True when daily watch values can arrive for this account. */
     dailyValues: boolean,
-    planner: PlannerRoute,
     /** Expiry of the personal Garmin key (YYYY-MM-DD), when it is known. */
     keyExpiresOn: string | null,
   ) {
@@ -330,7 +388,7 @@ export class DatabaseUserRuntime {
       }),
       watchRecordings: (ids) => watchRecordings(db, userId, ids),
       // OR-41, OR-55 F9: the delivery mark follows the server's way.
-      watchDelivery: (dataset) => watchDelivery(db, userId, dataset, planner),
+      watchDelivery: (dataset) => watchDelivery(db, userId, dataset),
       scoreHealth: (referenceDate, now) =>
         readScoreHealth(db, userId, referenceDate, now),
       // W6-04b: values for watch offers; consent, current text and the
@@ -361,7 +419,6 @@ export class DatabaseUserRuntime {
       },
     };
     this.plans = new TrainingPlanService({
-      planner,
       mode: "database",
       trackerId,
       store: this.store,
@@ -378,7 +435,6 @@ export class DatabaseUserRuntime {
       }),
     );
     this.onboarding = new OnboardingService({
-      planner,
       trackerId,
       repository: onboardingRepository,
       access: onboardingAccess,
@@ -391,8 +447,8 @@ export class DatabaseUserRuntime {
         logStartWeight(this.service, weightKg, requestId, context),
       recordSetupGoals: (goals, sessionId, context) =>
         recordSetupGoals(this.service, goals, sessionId, context),
-      recordRunProfile: (run, sessionId, context) =>
-        recordSetupRunProfile(this.runs, run, sessionId, context),
+      recordRunProfile: (run, sessionId, context, changed) =>
+        recordSetupRunProfile(this.runs, run, sessionId, context, changed),
       recordMobilityProfile: (preference, sessionId, context, hasMat) =>
         recordSetupMobilityProfile(
           this.mobility,
@@ -403,7 +459,6 @@ export class DatabaseUserRuntime {
         ),
     });
     const loggingOptions: LoggingOptions = {
-      planner,
       mode: "database",
       trackerId,
       store: this.store,
@@ -451,7 +506,6 @@ export class DatabaseUserRuntime {
     trackerId: string,
     auth: AuthSurface,
     dailyValues: boolean,
-    planner: PlannerRoute,
     keyExpiresOn: string | null = null,
   ) {
     const runtime = new DatabaseUserRuntime(
@@ -460,7 +514,6 @@ export class DatabaseUserRuntime {
       trackerId,
       auth,
       dailyValues,
-      planner,
       keyExpiresOn,
     );
     await ensureStarterCatalog(runtime.store, trackerId, userId);

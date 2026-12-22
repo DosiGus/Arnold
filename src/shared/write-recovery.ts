@@ -109,7 +109,7 @@ export const RECOVERY_HINT: Record<Recovery, string> = {
 
 /**
  * The next step for the codes of planner v2 (W4-03) whose recovery is
- * "none": what to change before sending again. Route v1 never raises them.
+ * "none": what to change before sending again.
  */
 export const CODE_HINT: Readonly<Record<string, string>> = {
   OVERRIDE_NOT_ALLOWED:

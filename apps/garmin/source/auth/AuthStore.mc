@@ -27,7 +27,12 @@ class AuthStore {
         if (!(deviceId instanceof String)) {
             return null;
         }
-        return new Credentials(token as String, deviceId as String, label instanceof String ? label as String : "");
+        var credentials = new Credentials(token as String, deviceId as String, label instanceof String ? label as String : "");
+        var key = entry["account_key"];
+        if (key instanceof String && Owners.isAccountKey(key as String)) {
+            credentials.accountKey = key as String;
+        }
+        return credentials;
     }
 
     function save(credentials as Credentials) as Void {
@@ -35,8 +40,31 @@ class AuthStore {
             "token" => credentials.token,
             "device_id" => credentials.deviceId,
             "account_label" => credentials.accountLabel
-        };
+        } as Dictionary;
+        if (credentials.accountKey != null) {
+            entry["account_key"] = credentials.accountKey;
+        }
         _store.setValue(StoreKeys.AUTH, entry as Application.Storage.ValueType);
+    }
+
+    // The server named the key of the connected account (GET /device). A pairing made with an older server learns it
+    // here; the trainings stamped with the label of this pairing get the key instead. True when something changed.
+    function learnAccountKey(key as String) as Boolean {
+        var credentials = load();
+        if (credentials == null || !Owners.isAccountKey(key)) {
+            return false;
+        }
+        var known = (credentials as Credentials).accountKey;
+        if (known != null && (known as String).equals(key)) {
+            return false;
+        }
+        var old = new Owners(_store).current();
+        (credentials as Credentials).accountKey = key;
+        save(credentials as Credentials);
+        if (known == null && old != null) {
+            HeldTrainings.restamp(_store, old as String, key);
+        }
+        return true;
     }
 
     function clear() as Void {

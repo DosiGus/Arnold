@@ -61,7 +61,7 @@ class PlayerRig {
     // Day: A 3 sets 8 x 60 kg, rest 120 s; B left and right 10 x 20 kg, rest 60 s (per side);
     // C without sets; D one set 5 x 10 kg, rest 0 s. withUnknown adds E with unknown reps and weight.
     function initialize(withUnknown as Boolean) {
-        store = new MemoryStore();
+        store = TestAccount.store();
         journal = new Journal(store);
         clock = new FakeClock();
         signals = new RecordingSignals();
@@ -114,6 +114,14 @@ class PlayerRig {
         session.endRest();
         session.confirmPreview();
         session.confirmSet();
+    }
+
+    // The day with a ramp before A, as the server sends it from app 0.4.0 on.
+    static function withRamp(ramp as Object) as PlayerRig {
+        var rig = new PlayerRig(false);
+        PlayerRig.change(rig.day, "items", 0, "w", ramp);
+        rig.session = TrainingSession.start(rig.day, rig.journal, rig.clock, rig.signals);
+        return rig;
     }
 
     // A finished workout, saved and ready to send.
@@ -197,7 +205,7 @@ function trainingStartWritesTheJournalFirst(logger as Logger) as Boolean {
     Expect.equal(head["nm"] as String, "Oberkörper A");
     Expect.field(head, "n", 0);
     Test.assert(rig.journal.readPlan(rig.session.uuid) != null);
-    Expect.equal(rig.store.values.size(), 3);   // active, head, plan copy
+    Expect.equal(rig.store.values.size(), 5);   // connection, account stamp, active, head, plan copy
     Expect.equal(rig.session.state, TrainingSession.STATE_PREVIEW);
     Expect.equal(rig.session.exercise().name, "Bankdrücken");
     return true;
@@ -435,7 +443,7 @@ function trainingUnreadableWorkoutIsRemovedAndDoesNotBlock(logger as Logger) as 
     rig.store.setValue(StoreKeys.sessionHead(rig.session.uuid), "broken");
     Test.assert(rig.restart() == null);
     Test.assert(rig.journal.activeId() == null);
-    Expect.equal(rig.store.values.size(), 0);
+    Expect.equal(rig.store.values.size(), 1);   // only the connection is left
     // missing plan copy
     var other = new PlayerRig(false);
     other.store.deleteValue(StoreKeys.sessionPlan(other.session.uuid));
@@ -452,7 +460,7 @@ function trainingUnreadableWorkoutIsRemovedAndDoesNotBlock(logger as Logger) as 
 
 (:test)
 function trainingWithoutAWorkoutHasNothingToResume(logger as Logger) as Boolean {
-    var store = new MemoryStore();
+    var store = TestAccount.store();
     var journal = new Journal(store);
     Test.assert(TrainingSession.resume(journal, new FakeClock(), new RecordingSignals()) == null);
     store.setValue(StoreKeys.ACTIVE_SESSION, "not-a-uuid");
@@ -547,7 +555,7 @@ function trainingFinishedWorkoutStaysInTheJournalUntilItIsSent(logger as Logger)
 
 (:test)
 function journalChecksumCatchesChangedFieldsAndStopsAtTheFirstDamage(logger as Logger) as Boolean {
-    var store = new MemoryStore();
+    var store = TestAccount.store();
     var journal = new Journal(store);
     var id = Uuid.v4();
     for (var i = 0; i < 3; i++) {
@@ -571,7 +579,7 @@ function journalDiscardRemovesEverythingOfAWorkout(logger as Logger) as Boolean 
     rig.setAndRest();
     Test.assert(rig.store.values.size() > 4);
     rig.journal.discard(rig.session.uuid);
-    Expect.equal(rig.store.values.size(), 0);
+    Expect.equal(rig.store.values.size(), 1);   // only the connection is left
     Test.assert(rig.journal.activeId() == null);
     // another workout's marker is not touched
     var other = new PlayerRig(false);
@@ -708,7 +716,7 @@ function trainingDelegateFollowsTheKeys(logger as Logger) as Boolean {
 
 (:test)
 function trainingLauncherStartsContinuesAndNeverDuplicates(logger as Logger) as Boolean {
-    var store = new MemoryStore();
+    var store = TestAccount.store();
     var journal = new Journal(store);
     var launcher = new TestLauncher(journal, new FakeClock(), new RecordingSignals(), PlayerRig.senderFor(store, new FakeClock()));
     Test.assert(launcher.activeName() == null);
@@ -739,7 +747,7 @@ function homeShowsAWorkoutInProgress(logger as Logger) as Boolean {
 
 (:test)
 function signalsReadTheSwitchesAndDefaultToOn(logger as Logger) as Boolean {
-    var store = new MemoryStore();
+    var store = TestAccount.store();
     var signals = new Signals(store);
     signals.warn();                                      // nothing stored: on, does not fail
     signals.restOver();
@@ -763,7 +771,7 @@ class HoldRig {
     var session as TrainingSession;
 
     function initialize(withHs as Boolean) {
-        store = new MemoryStore();
+        store = TestAccount.store();
         journal = new Journal(store);
         clock = new FakeClock();
         signals = new RecordingSignals();
@@ -1045,7 +1053,7 @@ function aCorrectedHoldSendsTheCorrectedSeconds(logger as Logger) as Boolean {
 // the new app reads it, continues it and uploads it as before.
 (:test)
 function aJournalOfAnOlderVersionIsReadAndContinued(logger as Logger) as Boolean {
-    var store = new MemoryStore();
+    var store = TestAccount.store();
     var journal = new Journal(store);
     var clock = new FakeClock();
     var day = PlayerRig.dayBody(false);
@@ -1101,7 +1109,7 @@ function aJournalOfAnOlderVersionIsReadAndContinued(logger as Logger) as Boolean
 
 (:test)
 function theChecksumOfAnEventWithHeldSecondsDiffersFromOneWithout(logger as Logger) as Boolean {
-    var journal = new Journal(new MemoryStore());
+    var journal = new Journal(TestAccount.store());
     var plain = { "k" => 1, "e" => 0, "s" => 0, "r" => 30, "g" => 0, "d" => 0, "a" => 5, "b" => 35, "n" => 0 };
     var held = { "k" => 1, "e" => 0, "s" => 0, "r" => 30, "g" => 0, "d" => 0, "a" => 5, "b" => 35, "n" => 0, "h" => 30 };
     Test.assert(journal.checksum(plain) != journal.checksum(held));
@@ -1141,5 +1149,104 @@ function theStrengthUploadsAreWrittenOutForTheServerSchema(logger as Logger) as 
     fresh.finish();
     fresh.session.answerEffort(6);
     logger.debug("WORKPAYLOAD kraft-neu " + RunJson.write(WorkoutUpload.build(fresh.session, fresh.clock.now)));
+    return true;
+}
+
+(:test)
+function theRampComesBeforeTheFirstSetAndIsNeverASet(logger as Logger) as Boolean {
+    var rig = PlayerRig.withRamp([[8, 30000], [3, 45000]]);
+    var session = rig.session;
+    session.confirmPreview();
+    Expect.equal(session.state, TrainingSession.STATE_WARMUP);
+    Expect.equal((session.warmupSet() as PlannedSet).loadG, 30000);
+    var face = WarmupScreen.face(session);
+    Expect.equal(face.left, "30");
+    Expect.equal(face.right, "8");
+    Expect.equal(face.segments, 2);
+    Expect.equal(face.done, 0);
+    Test.assert(!session.confirmSet());           // no way to save it as a set
+    rig.clock.now += 60;
+    session.nextWarmup();
+    Expect.equal(session.warmupIndex(), 1);
+    session.previousWarmup();
+    Expect.equal(session.warmupIndex(), 0);
+    session.nextWarmup();
+    rig.clock.now += 60;
+    session.nextWarmup();
+    Expect.equal(session.state, TrainingSession.STATE_SET);
+    Expect.equal(session.setIdx, 0);
+    Expect.equal((session.currentSet() as PlannedSet).loadG, 60000);
+    Expect.equal(session.setsDone(), 0);
+    Expect.equal(session.events.size(), 0);
+    // the first working set starts now, not when the ramp began
+    var start = rig.clock.now;
+    rig.clock.now += 30;
+    session.confirmSet();
+    Expect.field(session.doneSets()[0], "a", start);
+    Expect.equal(session.setsDone(), 1);
+    // the upload is the one of a day without a ramp: three sets of A, nothing of the ramp
+    session.endRest();
+    rig.setAndRest();
+    rig.setAndRest();
+    session.finishEarly();
+    var body = RunJson.write(WorkoutUpload.build(session, rig.clock.now));
+    Test.assertMessage(body.find("30000") == null && body.find("45000") == null, body);
+    return true;
+}
+
+(:test)
+function theRampIsSkippedWithOnePressAndSurvivesARestart(logger as Logger) as Boolean {
+    var rig = PlayerRig.withRamp([[5, 30000], [3, 42500], [1, 50000]]);
+    rig.session.confirmPreview();
+    rig.session.nextWarmup();
+    var again = rig.restart() as TrainingSession;
+    Expect.equal(again.state, TrainingSession.STATE_WARMUP);
+    Expect.equal(again.warmupIndex(), 1);
+    again.pause();
+    again.nextWarmup();                            // nothing moves in a pause
+    again.continueWorkout();
+    Expect.equal(again.warmupIndex(), 1);
+    var delegate = new TrainingDelegate(again, rig.sender);
+    delegate.onSelect();
+    Expect.equal(again.warmupIndex(), 2);
+    delegate.onPreviousPage();
+    Expect.equal(again.warmupIndex(), 1);
+    delegate.onNextPage();
+    Expect.equal(again.state, TrainingSession.STATE_SET);
+    var after = rig.restart() as TrainingSession;
+    Expect.equal(after.state, TrainingSession.STATE_SET);
+    // skipping the exercise from the ramp leaves nothing behind
+    var other = PlayerRig.withRamp([[5, 30000]]);
+    other.session.confirmPreview();
+    Test.assert(other.session.skipExercise());
+    Expect.equal(other.session.exIdx, 1);
+    Expect.equal(other.session.state, TrainingSession.STATE_PREVIEW);
+    return true;
+}
+
+(:test)
+function aRampThatCannotBeReadIsLeftOut(logger as Logger) as Boolean {
+    var broken = [[], "x", [[8]], [[8, null]], [[8, 30000], 5], [[1, 1], [1, 1], [1, 1], [1, 1], [1, 1], [1, 1]]] as Array;
+    for (var i = 0; i < broken.size(); i++) {
+        var rig = PlayerRig.withRamp(broken[i] as Object);
+        rig.session.confirmPreview();
+        Test.assertEqualMessage(rig.session.state, TrainingSession.STATE_SET, "broken ramp " + i);
+    }
+    return true;
+}
+
+(:test)
+function aSwappedExerciseHasNoRampOfTheOldOne(logger as Logger) as Boolean {
+    var rig = new PlayerRig(false);
+    PlayerRig.change(rig.day, "items", 0, "w", [[8, 30000]]);
+    PlayerRig.change(rig.day, "items", 0, "a", [3]);
+    rig.session = TrainingSession.start(rig.day, rig.journal, rig.clock, rig.signals);
+    rig.session.confirmPreview();
+    Expect.equal(rig.session.state, TrainingSession.STATE_WARMUP);
+    Test.assert(rig.session.swapTo(3));
+    Expect.equal(rig.session.state, TrainingSession.STATE_SET);
+    Expect.equal(rig.session.exercise().exerciseId, "ex_d");
+    var again = rig.restart() as TrainingSession;
+    Expect.equal(again.state, TrainingSession.STATE_SET);
     return true;
 }

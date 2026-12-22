@@ -191,8 +191,13 @@ class EffortFlow {
 
 module EffortScreen {
     function lines(dc as Dc, session as TrainingSession, flow as EffortFlow) as Array<PairingLine> {
+        return named(dc, session.plan.dayName, flow);
+    }
+
+    // The same question for any training with a name (a cardio session).
+    function named(dc as Dc, name as String, flow as EffortFlow) as Array<PairingLine> {
         var out = [] as Array<PairingLine>;
-        out.add(new PairingLine(TrainingText.shortName(session.plan.dayName, 20), Graphics.FONT_XTINY, Instrument.LABEL));
+        out.add(new PairingLine(TrainingText.shortName(name, 20), Graphics.FONT_XTINY, Instrument.LABEL));
         out.add(new PairingLine(TrainingText.text(Rez.Strings.RunEffortTitle), Graphics.FONT_TINY, Graphics.COLOR_WHITE));
         out.add(PairingLayout.numberLine(dc, flow.value.toString(), Graphics.COLOR_WHITE));
         out.add(new PairingLine(RunEffort.word(flow.value), Graphics.FONT_MEDIUM, Graphics.COLOR_WHITE));

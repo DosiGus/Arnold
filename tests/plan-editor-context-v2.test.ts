@@ -22,7 +22,6 @@ import type {
 import { PlanContextSchema } from "../src/shared/plan-contract";
 import { B_CASES, p0, withRun } from "./analytics-week-planner-fixtures";
 import { harness, NO_SETUP, session } from "./fixtures/arnold-plan";
-import { PLANNER_MODES } from "./helpers/planner-modes";
 import { SCAFFOLD_DATASET } from "./helpers/plan-scaffold";
 
 const sourceOf = (profile: PlannerProfile): PlannerProfileSource => ({
@@ -32,7 +31,6 @@ const sourceOf = (profile: PlannerProfile): PlannerProfileSource => ({
 /** A new tracker in route v2 whose setup gives `profile`. */
 const v2 = (profile: PlannerProfile = p0(), dataset = SCAFFOLD_DATASET) =>
   harness("empty", {
-    planner: "v2",
     dataset: structuredClone(dataset),
     profileSource: sourceOf(profile),
   });
@@ -78,7 +76,6 @@ describe("get_plan_editor_context in route v2", () => {
 
   it("gives no places without a setup or for the user's own plan", async () => {
     const none = harness("empty", {
-      planner: "v2",
       dataset: structuredClone(SCAFFOLD_DATASET),
       profileSource: NO_SETUP,
     });
@@ -89,22 +86,16 @@ describe("get_plan_editor_context in route v2", () => {
   });
 });
 
-describe.each(PLANNER_MODES)("route %s: unchanged parts", (planner) => {
+describe("unchanged parts", () => {
   const h = () =>
     harness("active_ppl", {
-      planner,
-      ...(planner === "v2" ? { profileSource: NO_SETUP } : {}),
+      profileSource: NO_SETUP,
     });
 
   it("names the route and the places only in route v2", async () => {
     const context = await h().plans.context({});
-    if (planner === "v1") {
-      expect("planner_route" in context).toBe(false);
-      expect("slots" in context).toBe(false);
-    } else {
-      expect(context.planner_route).toBe("v2");
-      expect(context.slots).toEqual([]);
-    }
+    expect(context.planner_route).toBe("v2");
+    expect(context.slots).toEqual([]);
     expect(context.exercises.length).toBeGreaterThan(0);
   });
 
@@ -120,20 +111,6 @@ describe.each(PLANNER_MODES)("route %s: unchanged parts", (planner) => {
       result.plan!.version.plan_version_id,
     );
     expect(row.week_scaffold ?? null).toBeNull();
-  });
-
-  it("refuses picks in route v1 and stores nothing", async () => {
-    if (planner !== "v1") return;
-    const harnessed = h();
-    const before = (await harnessed.dataset()).plans.length;
-    const error = await harnessed.fails("create_training_plan", {
-      request_id: rid(),
-      name: "Neu",
-      sessions: [],
-      picks: [],
-    });
-    expect(error.code).toBe("VALIDATION_ERROR");
-    expect((await harnessed.dataset()).plans.length).toBe(before);
   });
 });
 
@@ -347,7 +324,6 @@ describe("create_training_plan in route v2", () => {
     });
     expect(imported.code).toBe("VALIDATION_ERROR");
     const none = harness("empty", {
-      planner: "v2",
       dataset: structuredClone(SCAFFOLD_DATASET),
       profileSource: NO_SETUP,
     });
@@ -430,12 +406,13 @@ describe("focus of the run week (E5 W4-5, Fehler 3)", () => {
     expect(buildWeekSetup(data, "2026-06-03").input.focus).toBe("strength");
   });
 
-  it("keeps defaultFocus in route v1 and for plans without a scaffold", async () => {
-    const { data, plan } = await activeFitRunPlan();
-    expect(scaffoldFocus(plan, "v1")).toBeNull();
-    expect(
-      buildWeekSetup(data, "2026-06-03", undefined, "v1").input.focus,
-    ).toBe("running");
+  it("keeps defaultFocus for plans without a scaffold", async () => {
+    const { data } = await activeFitRunPlan();
+    const old = {
+      ...data,
+      plans: data.plans.map(({ week_scaffold: _, ...p }) => p),
+    } as typeof data;
+    expect(buildWeekSetup(old, "2026-06-03").input.focus).toBe("running");
     expect(scaffoldFocus({ week_scaffold: undefined })).toBeNull();
     // The user's own focus wins.
     expect(buildWeekSetup(data, "2026-06-03", "running").input.focus).toBe(

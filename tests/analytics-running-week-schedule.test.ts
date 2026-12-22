@@ -182,10 +182,11 @@ describe("scheduleRunWeek", () => {
     expect(hardRuns(schedule)).toEqual([]);
     expect(schedule.notes.map((n) => n.code)).toContain("reentry");
     expect(schedule.check.violations).toEqual([]);
-    expect(
-      schedule.runs.reduce((s, r) => s + r.minutes, 0),
-    ).toBeLessThanOrEqual(
-      Math.floor(schedule.context.volume.reference_minutes * 0.65),
+    // Owner 22.12.2026: the number of runs stays; each is at its minimum.
+    expect(schedule.dropped).toEqual([]);
+    expect(schedule.runs).toHaveLength(4);
+    expect(schedule.runs.reduce((s, r) => s + r.minutes, 0)).toBeLessThan(
+      schedule.context.volume.reference_minutes,
     );
   });
 

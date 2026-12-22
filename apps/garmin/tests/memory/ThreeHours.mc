@@ -104,7 +104,7 @@ class RunSim {
     var session as RunSession;
 
     function initialize(body as Dictionary or Null, environment as Number, autoPause as Boolean) {
-        store = new MemoryStore();
+        store = TestAccount.store();
         var settings = new Settings(store);
         settings.set(Settings.AUTO_PAUSE, autoPause);
         backend = new FakeRunBackend();
