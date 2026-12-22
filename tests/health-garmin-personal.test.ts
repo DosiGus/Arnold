@@ -307,6 +307,22 @@ describe("configuration", () => {
         GARMIN_DAILY_REFRESH_HOURS: "0",
       }),
     ).toBe("invalid_refresh_hours");
+    const withExpiry = (GARMIN_PERSONAL_KEY_EXPIRES: string) =>
+      loadDailyHealthConfig({
+        GARMIN_DAILY_SOURCE: "personal",
+        GARMIN_PERSONAL_API_KEY: KEY,
+        GARMIN_DAILY_USER_ID: USER,
+        GARMIN_PERSONAL_KEY_EXPIRES,
+      });
+    expect(withExpiry("2027-02-30")).toEqual({
+      state: "unavailable",
+      reason: "invalid_key_expiry",
+    });
+    expect(withExpiry("2027-02-28")).toMatchObject({
+      state: "active",
+      keyExpiresOn: "2027-02-28",
+    });
+    expect(withExpiry("")).not.toHaveProperty("keyExpiresOn");
     expect(reason({ GARMIN_DAILY_SOURCE: "starter" })).toBe("invalid_source");
     expect(
       loadDailyHealthConfig({

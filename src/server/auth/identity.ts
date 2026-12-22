@@ -79,13 +79,43 @@ function deriveAuthSessionId(auth: AuthInfo): string | undefined {
   return `aus_${digest.slice(0, 24)}`;
 }
 
+/** How long the status read by a request's own lookup stands for it. */
+const STATUS_FRESH_MS = 5_000;
+
 export class ArnoldIdentityResolver {
   private readonly repository: IdentityRepository;
   private readonly autoProvision: boolean;
 
+  /**
+   * One resolution per HTTP request. The key is the request's own verified
+   * `AuthInfo` object, which lives exactly as long as the request: the gate,
+   * the runtime and the tool guard of one call share one lookup, and the next
+   * call (a new object) is checked again. Nothing is kept across requests.
+   */
+  private readonly inRequest = new WeakMap<
+    AuthInfo,
+    Promise<AuthenticatedArnoldContext>
+  >();
+  private readonly resolvedContexts = new WeakMap<
+    AuthenticatedArnoldContext,
+    number
+  >();
+
   constructor(options: IdentityResolverOptions) {
     this.repository = options.repository;
     this.autoProvision = options.autoProvision ?? true;
+  }
+
+  /**
+   * True for a context this resolver produced for the request in flight: its
+   * account was read as ACTIVE by that very lookup, so the request needs no
+   * second status query. Any other context (built elsewhere) is not covered,
+   * nor is one whose request waited long behind others of the same user: a
+   * deactivation in the meantime must still count.
+   */
+  wasResolvedHere(context: AuthenticatedArnoldContext): boolean {
+    const at = this.resolvedContexts.get(context);
+    return at !== undefined && Date.now() - at < STATUS_FRESH_MS;
   }
 
   /**
@@ -95,7 +125,22 @@ export class ArnoldIdentityResolver {
    * check a null is a caller that runs an authenticated operation
    * unauthenticated.
    */
-  async resolve(auth: AuthInfo): Promise<AuthenticatedArnoldContext> {
+  resolve(auth: AuthInfo): Promise<AuthenticatedArnoldContext> {
+    const known = this.inRequest.get(auth);
+    if (known) return known;
+    const pending = this.resolveOnce(auth).then((context) => {
+      this.resolvedContexts.set(context, Date.now());
+      return context;
+    });
+    this.inRequest.set(auth, pending);
+    // A failed lookup is not remembered: the next caller asks again.
+    pending.catch(() => this.inRequest.delete(auth));
+    return pending;
+  }
+
+  private async resolveOnce(
+    auth: AuthInfo,
+  ): Promise<AuthenticatedArnoldContext> {
     const { issuer, subject } = verifiedSubject(auth);
 
     const resolved = this.autoProvision

@@ -44,13 +44,6 @@ import { mobilityCatalogText } from "./plan/mobility-sessions.js";
 import type { TrainingPlanService } from "./plan/service.js";
 import type { WatchDelivery } from "../shared/watch-contract.js";
 
-const readOnly = {
-  readOnlyHint: true,
-  destructiveHint: false,
-  idempotentHint: true,
-  openWorldHint: true,
-};
-
 /** A failure is an MCP error with its code, never an empty-looking success. */
 function failure(error: unknown) {
   const failed = toPlanError(error);
@@ -142,7 +135,6 @@ export function registerPlanTools(
   server.registerTool(
     "get_training_plan",
     {
-      title: "Trainingsplan laden",
       description:
         "Lädt eine Planversion mit ihren Trainingseinheiten, Übungen, Zielwerten und stabilen IDs. Ohne plan_version_id wird der aktive Plan geliefert, andernfalls der neueste Entwurf. include_removed zeigt zusätzlich entfernte Planpositionen. Enthält für Entwürfe das Prüfergebnis, sodass kein zweiter Aufruf nötig ist.",
       inputSchema: PlanReadInputs.get_training_plan,
@@ -150,7 +142,6 @@ export function registerPlanTools(
         plan: TrainingPlanVersionSchema,
         validation: PlanValidationResultSchema.nullable(),
       }),
-      annotations: readOnly,
     },
     async (input) => {
       try {
@@ -168,12 +159,10 @@ export function registerPlanTools(
   server.registerTool(
     "list_training_plans",
     {
-      title: "Trainingspläne auflisten",
       description:
         "Listet alle Planfamilien mit ihren Versionen, Status, Aktivierungs- und Archivierungszeitpunkten sowie der Anzahl zugeordneter Trainings. Optional nach Status oder Planfamilie gefiltert. Zeigt, welche Version aktuell aktiv ist und welche Entwürfe offen sind.",
       inputSchema: PlanReadInputs.list_training_plans,
       outputSchema: TrainingPlanListSchema,
-      annotations: readOnly,
     },
     async (input) => {
       try {
@@ -191,12 +180,10 @@ export function registerPlanTools(
   server.registerTool(
     "get_plan_history",
     {
-      title: "Planhistorie abrufen",
       description:
         "Liefert die Planversionen chronologisch, neueste zuerst, mit Aktivierungs- und Archivierungszeitpunkt und der Anzahl der Unterschiede zur aktuell aktiven Version. Archivierte Versionen bleiben vollständig lesbar und können mit create_plan_version wieder als Grundlage dienen.",
       inputSchema: PlanReadInputs.get_plan_history,
       outputSchema: PlanHistorySchema,
-      annotations: readOnly,
     },
     async (input) => {
       try {
@@ -214,14 +201,12 @@ export function registerPlanTools(
   server.registerTool(
     "validate_training_plan",
     {
-      title: "Trainingsplan prüfen",
       description:
         plans.planner === "v2"
           ? "Prüft eine Planversion vor der Aktivierung nach den Planregeln und liefert ein strukturiertes Ergebnis. findings nennt jeden Befund mit Klasse (hard, overridable, hint), Satz und Lösungshinweis; rule_mode sagt, ob voll geprüft wurde (planned) oder ein eigener bzw. alter Plan nur Hinweise bekommt (analysis). Harte und offene abänderbare Befunde stehen als PLAN_RULE_VIOLATION in errors und blockieren die Aktivierung, Hinweise stehen als PLAN_RULE_HINT in recommendations und blockieren nie. Ein Entwurf darf mit Befund gespeichert bleiben. „Heute“ kommt aus der Zeitzone der Trainingsdaten. valid=true und activatable=true bedeuten, dass für genau diese Revision eine Bestätigung ausgestellt werden darf."
           : "Prüft eine Planversion vor der Aktivierung und liefert ein strukturiertes Ergebnis. Unterscheidet blockierende Fehler, fachliche Hinweise und optionale Empfehlungen: eine niedrige oder hohe Anzahl an Trainingstagen ist eine Empfehlung, kein Fehler. Bei Laufeinheiten kommen Hinweise nach den Wochenregeln (zu viele harte Läufe, zu wenig Abstand, harter Lauf nach dem langen Lauf, Probeplanung) und zur Wechselwirkung mit dem Krafttraining (schwerer Beintag) dazu, jeweils mit Begründung und nie blockierend; timezone legt „heute“ fest (Standard UTC). valid=true und activatable=true bedeuten, dass für genau diese Revision eine Bestätigung ausgestellt werden darf.",
       inputSchema: PlanReadInputs.validate_training_plan,
       outputSchema: PlanValidationResultSchema,
-      annotations: readOnly,
     },
     async (input) => {
       try {
@@ -245,12 +230,10 @@ export function registerPlanTools(
   server.registerTool(
     "compare_plan_versions",
     {
-      title: "Planversionen vergleichen",
       description:
         "Vergleicht zwei Planversionen und benennt hinzugefügte, entfernte, ersetzte und verschobene Übungen, geänderte Zielsätze, Wiederholungsbereiche, Zielgewichte und Ausführungen sowie hinzugefügte, entfernte und umbenannte Trainingseinheiten. Das Ergebnis ist maschinenlesbar und zugleich als Änderungsübersicht anzeigbar.",
       inputSchema: PlanReadInputs.compare_plan_versions,
       outputSchema: PlanVersionComparisonSchema,
-      annotations: readOnly,
     },
     async (input) => {
       try {
@@ -265,13 +248,11 @@ export function registerPlanTools(
   server.registerTool(
     "get_plan_editor_context",
     {
-      title: "Planbearbeitung vorbereiten",
-      description: `Lädt alles zum Ansehen und Ändern eines Plans: die angezeigte Planversion, den aktiven Plan, offene Entwürfe, die Planhistorie, den Übungskatalog für die Übungsauswahl, im Text zusätzlich den Mobility-Katalog (ohne Anleitungstexte), das Prüfergebnis und die Schreibrechte dieser Verbindung. Bestätigt keinen zuvor unklaren Schreibvorgang; dafür denselben Vorgang mit derselben request_id erneut aufrufen.${plans.planner === "v2" ? ` ${EDITOR_CONTEXT_V2}` : ""}`,
+      description: `Lädt alles zum Ansehen und Ändern eines Plans: die angezeigte Planversion, den aktiven Plan, offene Entwürfe, die Planhistorie, die Übungen des Plans und die schon trainierten (jede andere mit find_exercises suchen), im Text zusätzlich den Mobility-Katalog (ohne Anleitungstexte), das Prüfergebnis und die Schreibrechte dieser Verbindung. Bestätigt keinen zuvor unklaren Schreibvorgang; dafür denselben Vorgang mit derselben request_id erneut aufrufen.${plans.planner === "v2" ? ` ${EDITOR_CONTEXT_V2}` : ""}`,
       inputSchema: z.strictObject({
         plan_version_id: z.string().min(1).optional(),
       }),
       outputSchema: PlanContextSchema,
-      annotations: readOnly,
     },
     async (input) => {
       try {
@@ -298,17 +279,10 @@ export function registerPlanTools(
   server.registerTool(
     "clone_plan_version",
     {
-      title: "Planversion als Entwurf übernehmen",
       description:
         "Übernimmt eine archivierte oder aktive Planversion als neuen, bearbeitbaren Entwurf, um wieder nach einem früheren Trainingsplan zu trainieren. Die historische Version bleibt unverändert; der Entwurf erhält eine neue Planversions-ID und neue Planpositions-IDs und muss anschließend ausdrücklich bestätigt und aktiviert werden. Identisch zu create_plan_version.",
       inputSchema: PlanWriteInputs.create_plan_version,
       outputSchema: PlanWriteResponseSchema,
-      annotations: {
-        readOnlyHint: false,
-        destructiveHint: false,
-        idempotentHint: true,
-        openWorldHint: false,
-      },
     },
     async (input: unknown) => {
       const payload = await plans.createPlanVersion(input, actorContext);
@@ -335,12 +309,10 @@ export function registerPlanTools(
   server.registerTool(
     "get_plan_adjustments",
     {
-      title: "Anpassungen auf Zeit laden",
       description:
         "Lädt die laufende Anpassung auf Zeit (running) und alle offenen oder bestätigten, die noch nicht vorbei sind, mit Zeitraum, Einheiten, Unterschied zum normalen Plan und dem Tag, ab dem wieder der normale Plan gilt. Mit plan_adjustment_id genau diese.",
       inputSchema: GetPlanAdjustmentsInputSchema,
       outputSchema: PlanAdjustmentListSchema,
-      annotations: readOnly,
     },
     async (input) => {
       try {
@@ -375,19 +347,9 @@ export function registerPlanTools(
     server.registerTool(
       operation,
       {
-        description: `${operation === "create_training_plan" && plans.planner === "v2" ? CREATE_TRAINING_PLAN_V2 : WRITE_DESCRIPTIONS[operation]}${operation === "update_plan_draft" && plans.planner === "v2" ? ` ${OVERRIDE_EDITS_V2} ${CARDIO_EDITS_V2} ${WEEKDAY_EDITS_V2}` : ""} Bei einem Fehler mit retry_same_request denselben Aufruf mit derselben request_id wiederholen; ein bereits gespeicherter Vorgang wird nicht doppelt ausgeführt. Erfolg wird erst gemeldet, wenn Änderung, Protokoll und Quittung gemeinsam gespeichert sind. Aktiver Modus: ${plans.mode}.`,
+        description: `${operation === "create_training_plan" && plans.planner === "v2" ? CREATE_TRAINING_PLAN_V2 : WRITE_DESCRIPTIONS[operation]}${operation === "update_plan_draft" && plans.planner === "v2" ? ` ${OVERRIDE_EDITS_V2} ${CARDIO_EDITS_V2} ${WEEKDAY_EDITS_V2}` : ""} Bei einem Fehler mit retry_same_request denselben Aufruf mit derselben request_id wiederholen; ein bereits gespeicherter Vorgang wird nicht doppelt ausgeführt. Erfolg wird erst gemeldet, wenn Änderung, Protokoll und Quittung gemeinsam gespeichert sind.`,
         inputSchema: PlanWriteInputs[operation],
         outputSchema: PlanWriteResponseSchema,
-        annotations: {
-          readOnlyHint: false,
-          // Nothing is deleted, but activation and discarding change which plan
-          // the product trains by, so they are flagged for a confirmation step.
-          destructiveHint:
-            operation === "activate_training_plan" ||
-            operation === "archive_plan_draft",
-          idempotentHint: true,
-          openWorldHint: false,
-        },
       },
       async (input: unknown) => {
         const executed = await plans.execute(operation, input, actorContext);
@@ -430,7 +392,7 @@ export function registerPlanTools(
 
 /** Planner v2 (W6-02), appended to the v1 text; the v1 text stays as it was. */
 const CREATE_PLAN_ADJUSTMENT_V2 =
-  "Planer v2: Arnold kürzt jede Einheit nach festen Regeln (Hauptübung und ihre Aufwärmsätze bleiben, Pausen bei Grundübungen nie unter 60 Sekunden, nie eine neue Übung); die Antwort nennt unter shortened je Einheit, was gestrichen wurde und ob die Zeit reicht (fits); bei fits false dem Nutzer sagen, dass es länger dauert. session_id (nur bei kind today): genau diese Einheit statt der fälligen kürzen, z. B. wenn der Nutzer eine andere Einheit tauschen will; die ID steht in get_workout bzw. im Plan. Unter 15 Minuten gibt es keine Krafteinheit (Fehler TOO_SHORT_FOR_STRENGTH): Mobility oder einen lockeren Lauf anbieten oder verschieben. Lässt sich eine Einheit wegen fehlender Angaben nicht sicher kürzen, wird nichts angelegt. Ausgelassene oder verpasste Einheiten werden nie zusammengelegt und nie in die nächste Woche geschoben; die nächste Woche beginnt wieder mit der Vorlage.";
+  "Arnold kürzt jede Einheit nach festen Regeln (Hauptübung und ihre Aufwärmsätze bleiben, Pausen bei Grundübungen nie unter 60 Sekunden, nie eine neue Übung); die Antwort nennt unter shortened je Einheit, was gestrichen wurde und ob die Zeit reicht (fits); bei fits false dem Nutzer sagen, dass es länger dauert. session_id (nur bei kind today): genau diese Einheit statt der fälligen kürzen, z. B. wenn der Nutzer eine andere Einheit tauschen will; die ID steht in get_workout bzw. im Plan. Unter 15 Minuten gibt es keine Krafteinheit: Mobility oder einen lockeren Lauf anbieten oder verschieben. Lässt sich eine Einheit wegen fehlender Angaben nicht sicher kürzen, wird nichts angelegt. Ausgelassene oder verpasste Einheiten werden nie zusammengelegt und nie in die nächste Woche geschoben; die nächste Woche beginnt wieder mit der Vorlage.";
 
 const ADJUSTMENT_DESCRIPTIONS: Record<PlanAdjustmentWriteOperation, string> = {
   create_plan_adjustment:
@@ -476,12 +438,6 @@ export function registerPlanAdjustmentWrites(
         description: `${ADJUSTMENT_DESCRIPTIONS[operation]}${operation === "create_plan_adjustment" && plans.planner === "v2" ? ` ${CREATE_PLAN_ADJUSTMENT_V2}` : ""} Bei retry_same_request denselben Aufruf mit derselben request_id wiederholen; ein gespeicherter Vorgang wird nicht doppelt ausgeführt.`,
         inputSchema: PlanAdjustmentInputs[operation],
         outputSchema: PlanAdjustmentWriteResponseSchema,
-        annotations: {
-          readOnlyHint: false,
-          destructiveHint: operation !== "create_plan_adjustment",
-          idempotentHint: true,
-          openWorldHint: false,
-        },
       },
       async (input: unknown) => {
         const executed = await plans.adjustments.execute(

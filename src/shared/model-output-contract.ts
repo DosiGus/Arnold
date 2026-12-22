@@ -90,6 +90,153 @@ export function mergeModelOutput(visible: unknown, internal: unknown): unknown {
   return merged;
 }
 
+/* ------------------------------------------------------- catalogs for cards */
+
+/**
+ * Lists the model gets only in part: the whole exercise catalog (320 and more
+ * entries, 90 to 160 KB) rode along in every overview, workout and plan
+ * answer, although the model only ever needs the entries the answer itself
+ * talks about. For these tools the model sees the entries that are referenced
+ * elsewhere in the same answer or that the user has trained; any other
+ * exercise it finds with `find_exercises`. The card gets the whole list in
+ * `_meta.arnold.card` and puts it back before it reads the answer.
+ *
+ * The reduced list keeps the contract (same shape, fewer entries), so a card
+ * bundle from before this rule still reads the answer; it then offers only
+ * the user's own exercises where it lists the catalog.
+ */
+export const MODEL_CATALOG_LISTS: Readonly<Record<string, readonly string[]>> =
+  Object.freeze({
+    show_arnold_dashboard: ["exercises"],
+    get_arnold_dashboard: ["exercises"],
+    get_workout: ["exercises"],
+    get_plan_editor_context: ["exercises"],
+  });
+
+/**
+ * The record history of every exercise grows with every record and is shown
+ * by the records card only. The model keeps each exercise's latest record and
+ * the count; the course of one exercise is `get_arnold_exercise_progress`.
+ */
+const RECORD_HISTORY = "home.records_by_exercise";
+const RECORD_HISTORY_TOOLS: ReadonlySet<string> = new Set([
+  "show_arnold_dashboard",
+  "get_arnold_dashboard",
+]);
+
+const latestRecordOnly = (entry: unknown): unknown =>
+  isRecord(entry) && Array.isArray(entry.history) && entry.history.length > 1
+    ? { ...entry, history: entry.history.slice(0, 1) }
+    : entry;
+
+/**
+ * Parts that name their exercises themselves (id and name side by side, as
+ * the candidates of a plan slot do): they need no catalog entry.
+ */
+const SELF_NAMED: Readonly<Record<string, readonly string[]>> = Object.freeze({
+  get_plan_editor_context: ["slots"],
+});
+
+/**
+ * The stored week template of a plan is input of the planner (22 KB, with
+ * every candidate of every slot), not something to read: the next training
+ * stands in `proposals`, the plan in `plan_items`. The key is optional in the
+ * contract; the card gets the rows whole.
+ */
+function withoutScaffold(plans: unknown): unknown[] | undefined {
+  if (!Array.isArray(plans)) return undefined;
+  if (!plans.some((p) => isRecord(p) && p.week_scaffold !== undefined))
+    return undefined;
+  return plans.map((plan) => {
+    if (!isRecord(plan)) return plan;
+    const { week_scaffold: _engineInput, ...rest } = plan;
+    return rest;
+  });
+}
+
+/** Never cut below this: short lists are not worth a second channel. */
+const CATALOG_KEEP_ALL_UP_TO = 40;
+
+function collectStrings(value: unknown, into: Set<string>): void {
+  if (typeof value === "string") into.add(value);
+  else if (Array.isArray(value))
+    for (const item of value) collectStrings(item, into);
+  else if (isRecord(value))
+    for (const item of Object.values(value)) collectStrings(item, into);
+}
+
+/**
+ * Splits a tool answer into the model's part and the lists only the card
+ * gets whole. `card` is undefined when nothing was cut.
+ */
+export function splitCardLists<T>(
+  tool: string,
+  value: T,
+): { visible: T; card: Record<string, unknown[]> | undefined } {
+  const lists = MODEL_CATALOG_LISTS[tool] ?? [];
+  if (!isRecord(value)) return { visible: value, card: undefined };
+  const visible: Record<string, unknown> = { ...value };
+  const card: Record<string, unknown[]> = {};
+  if (tool === "get_workout") {
+    const plans = withoutScaffold(value.plans);
+    if (plans) {
+      visible.plans = plans;
+      card.plans = value.plans as unknown[];
+    }
+  }
+  const selfNamed = SELF_NAMED[tool] ?? [];
+  for (const key of lists) {
+    const list = value[key];
+    if (!Array.isArray(list) || list.length <= CATALOG_KEEP_ALL_UP_TO) continue;
+    // Every id the rest of the answer names keeps its entry, so the model
+    // can resolve each id it sees to a name.
+    const named = new Set<string>();
+    for (const [other, item] of Object.entries(visible))
+      if (other !== key && !selfNamed.includes(other))
+        collectStrings(item, named);
+    const kept = list.filter(
+      (entry) =>
+        isRecord(entry) &&
+        ((typeof entry.exercise_id === "string" &&
+          named.has(entry.exercise_id)) ||
+          (typeof entry.logged_sets === "number" && entry.logged_sets > 0)),
+    );
+    if (kept.length === list.length) continue;
+    visible[key] = kept;
+    card[key] = list;
+  }
+  if (
+    RECORD_HISTORY_TOOLS.has(tool) &&
+    isRecord(value.home) &&
+    Array.isArray(value.home.records_by_exercise)
+  ) {
+    const whole = value.home.records_by_exercise;
+    const cut = whole.map(latestRecordOnly);
+    if (cut.some((entry, i) => entry !== whole[i])) {
+      visible.home = { ...value.home, records_by_exercise: cut };
+      card[RECORD_HISTORY] = whole;
+    }
+  }
+  return Object.keys(card).length
+    ? { visible: visible as T, card }
+    : { visible: value, card: undefined };
+}
+
+/**
+ * A tool answer as the card reads it: hidden ids and timestamps merged back
+ * (`_meta.arnold.internal`), whole lists put back (`_meta.arnold.card`).
+ */
+export function cardOutput(visible: unknown, arnoldMeta: unknown): unknown {
+  const meta = isRecord(arnoldMeta) ? arnoldMeta : {};
+  const merged = mergeModelOutput(visible, meta.internal);
+  if (!isRecord(merged) || !isRecord(meta.card)) return merged;
+  const { [RECORD_HISTORY]: records, ...lists } = meta.card;
+  const whole: Record<string, unknown> = { ...merged, ...lists };
+  if (records !== undefined && isRecord(whole.home))
+    whole.home = { ...whole.home, records_by_exercise: records };
+  return whole;
+}
+
 /* ------------------------------------------------------------ output schema */
 
 type Def = Record<string, unknown> & { type: string };

@@ -232,7 +232,7 @@ describe("tool discovery", () => {
     );
     // New users go here first, and the app offers the two paths.
     expect(byName.get("show_arnold_onboarding")!.description).toMatch(
-      /IMMER zuerst/,
+      /noch nicht eingerichtet/,
     );
     expect(byName.get("show_arnold_onboarding")!.description).toMatch(
       /Karte zum aktuellen Stand/,

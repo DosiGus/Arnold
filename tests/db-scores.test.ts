@@ -155,4 +155,34 @@ describe("readHealthDays (Health Data card)", () => {
       vo2max_running: null,
     });
   });
+
+  it("tells how the last fetch ended and which day has the newest values", async () => {
+    const a = await newAccount(db);
+    await grant(a);
+    await insertDay(a, "2026-11-01", { resting: 49 });
+    await db.asUser(a.userId, (c) =>
+      c.query(
+        `insert into arnold.health_daily_sync (user_id, source, last_attempt_at, last_success_at, last_outcome)
+         values ($1, 'garmin_personal', '2026-11-16T08:00:00Z', '2026-11-02T08:00:00Z', 'key_expired')`,
+        [a.userId],
+      ),
+    );
+    const read = await readHealthDays(
+      db,
+      a.userId,
+      "2026-11-10",
+      "2026-11-16",
+      "2026-12-01",
+    );
+    expect(read).toEqual({
+      status: "consented",
+      days: [],
+      fetch: {
+        last_outcome: "key_expired",
+        last_success_date: "2026-11-02",
+        last_value_date: "2026-11-01",
+        key_expires_on: "2026-12-01",
+      },
+    });
+  });
 });

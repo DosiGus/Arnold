@@ -17,6 +17,7 @@ import {
 import {
   UNUSUAL_SET_LIMITS,
   isUnusualSet,
+  isZeroExternalLoad,
   DeclineTrainingOfferInputSchema,
   WriteInputs,
   WriteResultSchema,
@@ -68,8 +69,18 @@ function assertUsualValues(
     load_basis?: string | null;
   }[],
   confirmed: true | undefined,
+  /** false: a weight of 0 is not what this write says, or cannot be asked. */
+  askZero = true,
 ) {
   if (confirmed) return;
+  const zero = askZero ? sets.filter(isZeroExternalLoad) : [];
+  if (zero.length)
+    throw new WriteError(
+      "CONFIRMATION_REQUIRED",
+      "Gewicht 0 kg bei einer Übung mit Zusatzlast (Hantel, Stange oder Gerät). Es wurde nichts gespeichert. Ein unbekanntes Gewicht nie als 0 senden: Den Nutzer nach dem Gewicht fragen; nur wenn er ausdrücklich sagt, dass es wirklich 0 kg waren, mit confirm_unusual_values: true erneut senden.",
+      false,
+      zero.map((set) => `load_kg=0, reps=${set.reps ?? "–"}`),
+    );
   const unusual = sets.filter(isUnusualSet);
   if (unusual.length)
     throw new WriteError(
@@ -1162,6 +1173,9 @@ export class WorkoutLoggingService {
           assertUsualValues(
             [{ ...before, ...changed }],
             update.confirm_unusual_values,
+            // Correcting only the repetitions does not state a weight.
+            update.changes.load_kg !== undefined ||
+              update.changes.load_basis !== undefined,
           );
         }
         const after = this.validateSet(
@@ -1374,6 +1388,9 @@ export class WorkoutLoggingService {
             })),
           ),
           input.confirm_unusual_values,
+          // Installed watches send the 0 their dial stood on and cannot ask;
+          // the training is kept, and no proposal builds on that 0.
+          !internal,
         );
         if (
           !slots.some((slot) =>

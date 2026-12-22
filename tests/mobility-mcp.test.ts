@@ -71,7 +71,10 @@ describe("mobility tools over real Streamable HTTP", () => {
       expect(tool!.annotations?.readOnlyHint, name).toBe(
         access.endsWith("READ"),
       );
-      expect(tool!.annotations?.destructiveHint, name).toBe(false);
+      // The profile write replaces the wish stored before.
+      expect(tool!.annotations?.destructiveHint, name).toBe(
+        name === "update_mobility_profile",
+      );
       expect(tool!.annotations?.openWorldHint, name).toBe(false);
     }
   });

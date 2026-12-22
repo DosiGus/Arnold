@@ -3,9 +3,10 @@
  * (Skybridge `useCallTool`), no network of its own.
  *
  * Every answer is read the same way:
- * 1. D-20: the server keeps ids and bookkeeping timestamps out of what the
- *    model sees and hands them to the card in `_meta.arnold.internal`. They
- *    are merged back once, before anything reads the result.
+ * 1. D-20: the server keeps ids, bookkeeping timestamps and the whole
+ *    exercise catalog out of what the model sees and hands them to the card
+ *    in `_meta.arnold.internal` and `_meta.arnold.card`. They are merged back
+ *    once, before anything reads the result.
  * 2. The merged result is checked against the tool's own Zod contract. A
  *    result that does not fit is an error, never shown half-read.
  * 3. A tool error carries Arnold's code in `_meta.arnold` (or the text).
@@ -13,7 +14,7 @@
 import { useCallback, useMemo, useState } from "react";
 import { useCallTool, useToolInfo } from "skybridge/web";
 import type { z } from "zod";
-import { mergeModelOutput } from "../shared/model-output-contract.js";
+import { cardOutput } from "../shared/model-output-contract.js";
 
 export type ToolMeta = Record<string, unknown> | undefined;
 
@@ -102,9 +103,12 @@ export async function callHost<T>(
 const arnoldMeta = (meta: ToolMeta) =>
   (meta?.arnold ?? undefined) as Record<string, unknown> | undefined;
 
-/** Visible result plus `_meta.arnold.internal`, as the card needs it. */
+/**
+ * Visible result plus what only the card gets (`_meta.arnold.internal`, the
+ * whole lists in `_meta.arnold.card`), as the card needs it.
+ */
 export function withInternals(structured: unknown, meta: ToolMeta): unknown {
-  return mergeModelOutput(structured, arnoldMeta(meta)?.internal);
+  return cardOutput(structured, arnoldMeta(meta));
 }
 
 function textOf(content: unknown): string {

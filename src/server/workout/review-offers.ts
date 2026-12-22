@@ -15,6 +15,10 @@
  * week of the reference date, cadence offers by their cycle (cadence.ts).
  */
 import {
+  healthValuesCurrent,
+  newestHeartDay,
+} from "../../analytics/health-freshness.js";
+import {
   addDays,
   compareDate,
   daysBetween,
@@ -593,12 +597,15 @@ function easyRunsOf(dataset: ArnoldDataset): OverloadRun[] {
   });
 }
 
-/** Watch days of the last 14 days for L3; null without consent, data or source. */
+/** Watch days of the last 14 days for L3; null without consent, current data or source. */
 async function watchDays(source: OfferSourcePart | undefined, today: string) {
   try {
     if (!source?.readinessData) return null;
     const read = await source.readinessData(addDays(today, -13), today);
-    return read.enabled && read.days.length ? read.days : null;
+    return read.enabled &&
+      healthValuesCurrent(newestHeartDay(read.days, today), today)
+      ? read.days
+      : null;
   } catch {
     return null;
   }

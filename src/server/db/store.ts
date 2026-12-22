@@ -29,6 +29,7 @@ import {
 } from "../workout/infrastructure.js";
 import { rowWithoutNulls } from "../../shared/plan-item-fields.js";
 import type { Database, Queryable } from "./database.js";
+import { forgetRequestReads, readOncePerRequest } from "./request-reads.js";
 
 /** Dataset key → database table and its columns, in schema order. */
 const TABLES = {
@@ -167,13 +168,23 @@ const READ_DATASET = `select ${Object.entries(TABLES)
 
 type DatasetRows = Record<keyof typeof TABLES, unknown[]>;
 
+async function datasetRows(
+  client: Queryable,
+  userId: string,
+): Promise<DatasetRows> {
+  return (await client.query<DatasetRows>(READ_DATASET, [userId])).rows[0]!;
+}
+
 async function readDataset(
   client: Queryable,
   userId: string,
   trackerId: string,
 ): Promise<ArnoldDataset> {
-  const rows = (await client.query<DatasetRows>(READ_DATASET, [userId]))
-    .rows[0];
+  return parseDataset(await datasetRows(client, userId), trackerId);
+}
+
+/** Rows as stored → the checked dataset; builds new objects on every call. */
+function parseDataset(rows: DatasetRows, trackerId: string): ArnoldDataset {
   const config = trackerConfig(trackerId);
   const parsed = ArnoldDatasetSchema.safeParse({
     config,
@@ -413,10 +424,15 @@ export class PostgresArnoldStore implements ArnoldStore {
     };
   }
 
-  read(): Promise<ArnoldDataset> {
-    return this.db.asUser(this.userId, (client) =>
-      readDataset(client, this.userId, this.trackerId),
+  /**
+   * The user's dataset. Within one request the rows are fetched once and
+   * parsed for every reader anew; a write of this store drops them.
+   */
+  async read(): Promise<ArnoldDataset> {
+    const rows = await readOncePerRequest(this, "dataset", () =>
+      this.db.asUser(this.userId, (client) => datasetRows(client, this.userId)),
     );
+    return parseDataset(rows, this.trackerId);
   }
 
   async hasOperation(requestId: string): Promise<boolean> {
@@ -431,6 +447,9 @@ export class PostgresArnoldStore implements ArnoldStore {
 
   async write<T>(work: (tx: ArnoldTransaction) => Promise<T>): Promise<T> {
     const { userId, trackerId } = this;
+    // Nothing read before this write is handed out after it, whether it
+    // commits or fails half-way.
+    forgetRequestReads();
     try {
       return await this.db.asUser(userId, async (client) => {
         // One writer per user at a time, across all server instances.
@@ -518,6 +537,8 @@ export class PostgresArnoldStore implements ArnoldStore {
       });
     } catch (error) {
       throw toWriteError(error);
+    } finally {
+      forgetRequestReads();
     }
   }
 }

@@ -1,6 +1,6 @@
 {
   "name": "arnold",
-  "version": "0.5.0",
+  "version": "0.7.2",
   "private": true,
   "type": "module",
   "engines": {
@@ -21,7 +21,6 @@
     "test:e2e": "playwright test",
     "test:auth": "vitest run tests/auth-",
     "test:security": "vitest run tests/auth-token-verifier tests/auth-isolation tests/auth-config",
-    "test:integration": "vitest run tests/auth-http tests/mcp.test.ts",
     "check": "npm run build && npm test && npm run test:e2e",
     "inspector": "npx @modelcontextprotocol/inspector@latest",
     "format": "prettier --write .",

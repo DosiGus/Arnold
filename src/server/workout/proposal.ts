@@ -12,11 +12,12 @@ import {
 } from "../../analytics/progression.js";
 import { warmupSets } from "../../analytics/warmup.js";
 import { traitsOf } from "../../analytics/planner/exercise-traits.js";
-import type {
-  ProposedExercise,
-  ProposedSet,
-  SessionProposal,
-  SetConventions,
+import {
+  isZeroExternalLoad,
+  type ProposedExercise,
+  type ProposedSet,
+  type SessionProposal,
+  type SetConventions,
 } from "../../shared/workout-contract.js";
 
 /**
@@ -227,7 +228,9 @@ function completedNewestFirst(data: Data, before?: string) {
 
 /**
  * The working sets of the newest completed workouts that have this exercise,
- * newest first, at most `limit` of them.
+ * newest first, at most `limit` of them. A set with 0 kg on a barbell,
+ * dumbbell or machine says nothing about the weight and is left out, so no
+ * proposal ever repeats it.
  */
 export function pastSessions(
   data: Data,
@@ -246,7 +249,8 @@ export function pastSessions(
           s.workout_id === workout.workout_id &&
           s.exercise_id === exerciseId &&
           s.status === "active" &&
-          s.set_type === "working",
+          s.set_type === "working" &&
+          !isZeroExternalLoad(s),
       )
       .sort((a, b) => a.set_number - b.set_number);
     if (sets.length)
@@ -461,7 +465,14 @@ export function proposeExercise(
   const seconds = hold ? (item?.target_seconds ?? null) : null;
   const reps = hold ? seconds : (item?.rep_max ?? item?.rep_min ?? null);
   const count = item?.target_sets ?? null;
-  const load = bodyweight(conventions) ? null : (item?.target_load_kg ?? null);
+  const load =
+    bodyweight(conventions) ||
+    isZeroExternalLoad({
+      load_kg: item?.target_load_kg,
+      load_basis: conventions.load_basis,
+    })
+      ? null
+      : (item?.target_load_kg ?? null);
   const missing: ProposedExercise["missing"] = [];
   if (count === null) missing.push("sets");
   if (reps === null) missing.push("reps");

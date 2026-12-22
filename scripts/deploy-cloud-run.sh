@@ -136,6 +136,7 @@ gcloud services enable run.googleapis.com cloudbuild.googleapis.com \
 RUNTIME_SA="arnold-runtime@$PROJECT.iam.gserviceaccount.com"
 EXTRA=()
 GARMIN_DAILY_SOURCE=off
+GARMIN_PERSONAL_KEY_EXPIRES="${GARMIN_PERSONAL_KEY_EXPIRES:-}"
 if [[ "$PROFILE" == database ]]; then
   gcloud services enable secretmanager.googleapis.com --quiet
   gcloud iam service-accounts describe "$RUNTIME_SA" --project "$PROJECT" >/dev/null 2>&1 &&
@@ -160,6 +161,18 @@ if [[ "$PROFILE" == database ]]; then
     SECRETS+=",GARMIN_PERSONAL_API_KEY=arnold-garmin-personal-key:latest"
     SECRETS+=",GARMIN_DAILY_USER_ID=arnold-garmin-daily-user:latest"
     GARMIN_DAILY_SOURCE=personal
+    # Expiry date of the key (no secret), kept as a label next to it so every
+    # deploy finds it: gcloud secrets update … --update-labels=expires=JJJJ-MM-TT
+    GARMIN_PERSONAL_KEY_EXPIRES="${GARMIN_PERSONAL_KEY_EXPIRES:-$(gcloud secrets describe \
+      arnold-garmin-personal-key --project "$PROJECT" --format='value(labels.expires)')}"
+    if [[ -z "$GARMIN_PERSONAL_KEY_EXPIRES" ]]; then
+      echo "  Garmin-Schlüssel: Ablaufdatum unbekannt (docs/BETRIEB.md)"
+    elif [[ ! "$GARMIN_PERSONAL_KEY_EXPIRES" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
+      echo "Ablaufdatum des Garmin-Schlüssels muss JJJJ-MM-TT sein: $GARMIN_PERSONAL_KEY_EXPIRES" >&2
+      exit 1
+    else
+      echo "  Garmin-Schlüssel: gilt bis $GARMIN_PERSONAL_KEY_EXPIRES"
+    fi
     echo "  Garmin-Tageswerte: an (persönlicher Schlüssel)"
   else
     echo "  Garmin-Tageswerte: aus"
@@ -204,6 +217,8 @@ env_vars() {
     # Wochenplaner (docs/BETRIEB.md): --set-env-vars ersetzt alle Variablen,
     # ohne diesen Eintrag fiele der Schalter bei jedem Deploy auf "aus" zurück.
     "ARNOLD_PLANNER_V2=${ARNOLD_PLANNER_V2:-}"
+    # Leer heißt an; off schaltet den Weg ohne Handshake ab (docs/BETRIEB.md).
+    "ARNOLD_MCP_MODERN=${ARNOLD_MCP_MODERN:-}"
   )
   if [[ "$PROFILE" == database ]]; then
     # production switches on the strict start checks in src/server/auth/config.ts
@@ -214,6 +229,7 @@ env_vars() {
       ARNOLD_WRITE_MODE=disabled
       IDENTITY_STORE=postgres
       "GARMIN_DAILY_SOURCE=$GARMIN_DAILY_SOURCE"
+      "GARMIN_PERSONAL_KEY_EXPIRES=$GARMIN_PERSONAL_KEY_EXPIRES"
     )
   else
     # The synthetic profile keeps identities in memory, which production

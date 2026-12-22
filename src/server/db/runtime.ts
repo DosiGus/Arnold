@@ -116,6 +116,7 @@ export class DatabaseArnoldRuntime {
           this.options.showStoredDailyHealth ||
             (this.options.dailyHealth?.covers(context.userId) ?? false),
           this.options.planner,
+          this.options.dailyHealth?.keyExpiresOn(context.userId) ?? null,
         );
       })();
       runtime.catch(() => this.users.delete(context.userId));
@@ -316,6 +317,8 @@ export class DatabaseUserRuntime {
     /** True when daily watch values can arrive for this account. */
     dailyValues: boolean,
     planner: PlannerRoute,
+    /** Expiry of the personal Garmin key (YYYY-MM-DD), when it is known. */
+    keyExpiresOn: string | null,
   ) {
     this.store = new PostgresArnoldStore(db, userId, trackerId);
     this.source = {
@@ -339,7 +342,7 @@ export class DatabaseUserRuntime {
       ...(dailyValues
         ? {
             healthDays: (from: string, to: string) =>
-              readHealthDays(db, userId, from, to),
+              readHealthDays(db, userId, from, to, keyExpiresOn),
           }
         : {}),
     };
@@ -449,6 +452,7 @@ export class DatabaseUserRuntime {
     auth: AuthSurface,
     dailyValues: boolean,
     planner: PlannerRoute,
+    keyExpiresOn: string | null = null,
   ) {
     const runtime = new DatabaseUserRuntime(
       db,
@@ -457,6 +461,7 @@ export class DatabaseUserRuntime {
       auth,
       dailyValues,
       planner,
+      keyExpiresOn,
     );
     await ensureStarterCatalog(runtime.store, trackerId, userId);
     return runtime;
@@ -585,6 +590,7 @@ export async function readHealthDays(
   userId: string,
   from: string,
   to: string,
+  keyExpiresOn: string | null = null,
 ): Promise<HealthDaysInput> {
   return db.asUser(userId, async (c) => {
     const consent = await c.query(
@@ -593,9 +599,33 @@ export async function readHealthDays(
       [userId],
     );
     if (consent.rowCount !== 1) return { status: "no_consent" };
+    const days = await selectDailyHealth(c, userId, from, to);
+    const fetched = await c.query<{
+      last_outcome: string | null;
+      last_success_at: Date | null;
+      last_value_date: string | null;
+    }>(
+      `select s.last_outcome, s.last_success_at,
+              (select max(d.local_date) from arnold.health_daily d
+                where d.user_id = $1
+                  and coalesce(d.resting_hr_bpm, d.hrv_last_night_ms,
+                               d.sleep_seconds, d.steps) is not null
+              ) as last_value_date
+         from (select 1) one
+         left join arnold.health_daily_sync s on s.user_id = $1`,
+      [userId],
+    );
+    const row = fetched.rows[0];
     return {
       status: "consented",
-      days: await selectDailyHealth(c, userId, from, to),
+      days,
+      fetch: {
+        last_outcome: row?.last_outcome ?? null,
+        last_success_date:
+          row?.last_success_at?.toISOString().slice(0, 10) ?? null,
+        last_value_date: row?.last_value_date ?? null,
+        key_expires_on: keyExpiresOn,
+      },
     };
   });
 }

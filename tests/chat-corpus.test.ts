@@ -25,6 +25,7 @@ import {
 } from "../src/server/plan/fixture";
 import { createHttpApp } from "../src/server/http";
 import { ARNOLD_INSTRUCTIONS } from "../src/server/mcp-arnold";
+import { proposeExercise } from "../src/server/workout/proposal";
 import { UNUSUAL_SET_LIMITS } from "../src/shared/workout-contract";
 
 // 00:30 in Berlin on 1 November, still 31 October in UTC.
@@ -143,6 +144,93 @@ describe("W2: unusual values need an explicit yes", () => {
   });
 });
 
+describe("0 kg on a barbell, dumbbell or machine is a missing weight", () => {
+  it("asks before storing it, for logging, correcting and whole trainings", async () => {
+    const { memory, logging } = service();
+    const workout = (await logging.startWorkout(start("2026-11-01"))).result!
+      .workout!;
+    const input = {
+      request_id: "bench-0",
+      workout_id: workout.workout_id,
+      sets: [set(0, 8)],
+    };
+    const refused = await logging.logWorkoutSets(input);
+    expect(refused.error).toMatchObject({
+      code: "CONFIRMATION_REQUIRED",
+      retryable: false,
+    });
+    expect(refused.error!.message).toContain("nach dem Gewicht fragen");
+    expect((await memory.read()).sets.some((s) => s.load_kg === 0)).toBe(false);
+
+    const stored = (
+      await logging.logWorkoutSets({
+        ...input,
+        request_id: "bench-60",
+        sets: [set(60, 8)],
+      })
+    ).result!.sets[0];
+    const toZero = await logging.updateSet({
+      request_id: "fix-0",
+      set_id: stored.set_id,
+      expected_row_revision: stored.row_revision,
+      changes: { load_kg: 0 },
+    });
+    expect(toZero.error?.code).toBe("CONFIRMATION_REQUIRED");
+
+    const whole = await logging.execute("log_workout", {
+      request_id: "whole-0",
+      workout_date_local: "2026-11-01",
+      timezone: "Europe/Berlin",
+      session_name: "Drücken",
+      exercises: [
+        { exercise_id: stored.exercise_id, set_count: 3, reps: 8, load_kg: 0 },
+      ],
+    });
+    expect(whole.error?.code).toBe("CONFIRMATION_REQUIRED");
+  });
+
+  it("stores it after a yes, and never proposes 0 kg from it", async () => {
+    const { memory, logging } = service();
+    const log = (id: string, date: string, load_kg: number) =>
+      logging.execute("log_workout", {
+        request_id: id,
+        workout_date_local: date,
+        timezone: "Europe/Berlin",
+        session_name: "Drücken",
+        exercises: [
+          { exercise_id: set(1).exercise_id, set_count: 3, reps: 8, load_kg },
+        ],
+        ...(load_kg === 0 ? { confirm_unusual_values: true } : {}),
+      });
+    const zero = await log("z-1", "2026-10-31", 0);
+    expect(zero.ok, zero.error?.message).toBe(true);
+    const propose = async () => {
+      const all = await memory.read();
+      const own = new Set(["2026-10-30", "2026-10-31"]);
+      const data = {
+        ...all,
+        // Only what this test logged, not the fixture's own history.
+        workouts: all.workouts.filter(
+          (w) =>
+            own.has(w.workout_date_local) &&
+            w.session_name_snapshot === "Drücken",
+        ),
+      };
+      return proposeExercise(
+        data,
+        data.exercises.find((e) => e.exercise_id === set(1).exercise_id)!,
+        undefined,
+      );
+    };
+    const unknown = await propose();
+    expect(unknown.missing).toContain("load");
+    expect(unknown.sets.some((s) => s.load_kg === 0)).toBe(false);
+    // An older real weight stands, a later 0 does not replace it.
+    expect((await log("z-2", "2026-10-30", 60)).ok).toBe(true);
+    expect((await propose()).sets.map((s) => s.load_kg)).toEqual([60, 60, 60]);
+  });
+});
+
 describe("descriptions follow the corpus", () => {
   let http: Server;
   let client: Client;
@@ -190,7 +278,9 @@ describe("descriptions follow the corpus", () => {
     expect(await description("update_set")).toContain(
       "nicht verwerfen und neu anlegen",
     );
-    expect(await description("start_workout")).toContain("DATE_IN_FUTURE");
+    expect(await description("start_workout")).toContain(
+      "ein Datum in der Zukunft wird abgelehnt",
+    );
     expect(await description("void_set")).toContain("welcher gemeint ist");
     expect(await description("activate_training_plan")).toContain(
       "welcher aktiviert werden soll",

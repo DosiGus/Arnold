@@ -81,6 +81,27 @@ export const UNUSUAL_LOAD_BY_BASIS: Readonly<Record<string, number>> =
     assistance: 150,
     machine_display: UNUSUAL_SET_LIMITS.load_kg,
   });
+/** Load bases that name an outside weight; body weight and extra weight do not. */
+const EXTERNAL_LOAD_BASES: ReadonlySet<string> = new Set([
+  "total",
+  "per_implement",
+  "machine_display",
+]);
+/**
+ * 0 kg on a barbell, dumbbell or machine: almost always a weight nobody
+ * named. Stored only after the user's yes, and never the base of a proposal
+ * (an unknown load is unknown, not 0).
+ */
+export function isZeroExternalLoad(set: {
+  load_kg?: number | null;
+  load_basis?: string | null;
+}): boolean {
+  return (
+    set.load_kg === 0 &&
+    typeof set.load_basis === "string" &&
+    EXTERNAL_LOAD_BASES.has(set.load_basis)
+  );
+}
 /** True for a weight or repetition count that needs the user's yes. */
 export function isUnusualSet(set: {
   load_kg?: number | null;

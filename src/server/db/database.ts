@@ -144,10 +144,13 @@ export class Database {
     const client = await this.pool.connect();
     let broken: Error | undefined;
     try {
-      await client.query("begin");
-      await client.query("select set_config('arnold.user_id', $1, true)", [
-        userId,
-      ]);
+      // One round trip instead of two: every statement is a network trip to
+      // the database. A statement with several commands takes no parameters,
+      // so the id is written into it; the pattern above admits only
+      // "usr_" plus hex digits and dashes, nothing that could end the literal.
+      await client.query(
+        `begin; select set_config('arnold.user_id', '${userId}', true)`,
+      );
       const result = await work(client);
       await client.query("commit");
       return result;

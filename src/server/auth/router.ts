@@ -110,6 +110,8 @@ export function buildAuthSurface(options: AuthSurfaceOptions): AuthSurface {
     return resolver.resolve(request.auth);
   };
   const assertActive = async (context: AuthenticatedArnoldContext) => {
+    // The lookup that produced this request's context read the status itself.
+    if (resolver.wasResolvedHere(context)) return;
     if ((await repository.byId(context.userId))?.status !== "ACTIVE")
       throw new ArnoldAuthError(
         "ACCOUNT_DISABLED",

@@ -561,7 +561,7 @@ describe("tool surface per route (4.10 Nr. 9 und 10)", () => {
       "Gesundheitshinweis",
       "place_by_weekday",
       "long_run_minutes_max",
-      "AGE_BELOW_MINIMUM",
+      "Unter 18 Jahren",
     ])
       expect(text).not.toContain(word);
     const shown = (await client.callTool({
@@ -581,7 +581,7 @@ describe("tool surface per route (4.10 Nr. 9 und 10)", () => {
       "health_notice",
       "place_by_weekday",
       "long_run_minutes_max",
-      "AGE_BELOW_MINIMUM",
+      "Unter 18 Jahren",
       HEALTH_NOTICE_TEXT_VERSION,
     ])
       expect(text).toContain(word);

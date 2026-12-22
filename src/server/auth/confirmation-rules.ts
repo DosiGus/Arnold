@@ -66,6 +66,7 @@ export const CONFIRMATION_RULES: Readonly<Record<string, ConfirmationEntry>> = {
   get_arnold_dashboard: read,
   get_arnold_workouts: read,
   get_arnold_exercise_progress: read,
+  find_exercises: read,
 
   // Workout
   // Running (RUN-007)
