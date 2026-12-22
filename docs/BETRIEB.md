@@ -43,6 +43,12 @@ curl -s https://arnold-789221393068.europe-west1.run.app/health
 
 `release` ist der Commit.
 
+## Domain-Prüfung und Rechtsseiten für die OpenAI-Einreichung
+
+- **Domain-Prüfung:** Das Portal nennt ein Token. Beim Deploy mitgeben (`OPENAI_APPS_CHALLENGE_TOKEN=<token>` vor den Befehl setzen); der Server liefert es unter `/.well-known/openai-apps-challenge` als reinen Text. Ohne Variable antwortet die Adresse mit 404. Das Token ist öffentlich, kein Geheimnis. Wie bei `ARNOLD_PLANNER_V2` ersetzt jeder Deploy alle Variablen: solange die Prüfung gebraucht wird, jedes Mal mitgeben.
+- **Domain der Karten:** `_meta.ui.domain` ist der Ursprung aus `ARNOLD_PUBLIC_BASE_URL`; mit einer eigenen Domain ändert sie sich mit.
+- **Impressum:** `/impressum` liefert `public/legal/impressum.html`. Die Datei gibt es erst, wenn eine freigegebene Fassung vorliegt; bis dahin 404. Keine Entwürfe dort ablegen, das Repository ist öffentlich.
+
 ## Schalter Wochenplaner (`ARNOLD_PLANNER_V2`)
 
 Der Schalter wählt beim Start, ob der Server die Woche auf dem alten (v1) oder dem neuen Weg (v2) plant. Er gilt für den ganzen Server, nicht je Konto.
