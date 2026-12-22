@@ -352,7 +352,7 @@ function route(
   }
 
   const isWatchRoute =
-    /^\/(device|plan|plan\/recent|plan\/ack|plan\/sessions\/[^/]+|runs|runs\/[^/]+|mobility|mobility\/[^/]+|workouts|workouts\/[^/]+\/health)$/.test(
+    /^\/(device|plan|plan\/recent|plan\/ack|plan\/sessions\/[^/]+|runs|runs\/[^/]+|mobility|mobility\/[^/]+|cardio|workouts|workouts\/[^/]+\/health)$/.test(
       path,
     );
   if (!isWatchRoute) return null;
