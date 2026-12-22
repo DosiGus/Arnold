@@ -10,7 +10,17 @@ import type { MobilityService } from "./mobility/service.js";
 import type { TrainingPlanService } from "./plan/service.js";
 import type { OnboardingService } from "./onboarding/service.js";
 import { createMcpExpressApp } from "@modelcontextprotocol/express";
-import { NodeStreamableHTTPServerTransport } from "@modelcontextprotocol/node";
+import {
+  NodeStreamableHTTPServerTransport,
+  toNodeHandler,
+  toWebRequest,
+} from "@modelcontextprotocol/node";
+import {
+  createMcpHandler,
+  isLegacyRequest,
+  type McpServer,
+} from "@modelcontextprotocol/server";
+import { AsyncLocalStorage } from "node:async_hooks";
 import type { NextFunction, Request, Response } from "express";
 import { resolve } from "node:path";
 import { ARNOLD_UI_CONTRACT } from "../shared/arnold-view.js";
@@ -31,7 +41,9 @@ import {
 import { withArnoldContext } from "./auth/guarded-server.js";
 import { FixtureSandboxes } from "./fixture-sandboxes.js";
 import { demoHealthDays } from "./health/demo.js";
-import { mountWatchApi } from "./watch/router.js";
+import { MemoryRateLimiter, mountWatchApi } from "./watch/router.js";
+import { withRequestReads } from "./db/request-reads.js";
+import { ARNOLD_VERSION } from "./version.js";
 
 export interface ServerOptions {
   env?: NodeJS.ProcessEnv;
@@ -145,9 +157,67 @@ export function opensOverview(body: unknown): boolean {
   });
 }
 
+/** The server of the request in flight, for the 2026-07-28 handler. */
+const modernServer = new AsyncLocalStorage<McpServer>();
+
+/**
+ * Limits on `/mcp`. Per account: one tool call is up to four requests on the
+ * earlier protocol way, and an open card reads its state every few seconds;
+ * 600 a minute is several times what one person with several open cards
+ * produces, and stops a client that loops.
+ */
+export const MCP_LIMITS = {
+  requestsPerAccountMinute: 600,
+  /** Below the host's own limit, above every measured call (planning: 1–2 s). */
+  timeoutMs: 50_000,
+} as const;
+
+/** MCP_TIMEOUT_MS: whole milliseconds from 1 s to 5 min; else the start stops. */
+export function mcpTimeoutFrom(env: NodeJS.ProcessEnv): number {
+  const raw = env.MCP_TIMEOUT_MS;
+  if (raw === undefined || raw === "") return MCP_LIMITS.timeoutMs;
+  if (!/^\d+$/.test(raw) || Number(raw) < 1000 || Number(raw) > 300_000)
+    throw new Error(
+      "MCP_TIMEOUT_MS muss eine ganze Zahl von 1000 bis 300000 sein.",
+    );
+  return Number(raw);
+}
+
+/**
+ * ARNOLD_MCP_MODERN: `off` answers clients of the 2026-07-28 revision as
+ * before (they fall back to the handshake). On unless switched off.
+ */
+export function mcpModernEnabled(env: NodeJS.ProcessEnv): boolean {
+  const raw = env.ARNOLD_MCP_MODERN;
+  if (raw === undefined || raw === "" || raw === "on") return true;
+  if (raw === "off") return false;
+  throw new Error("ARNOLD_MCP_MODERN muss on oder off sein.");
+}
+
+const methodOf = (body: unknown) =>
+  body && typeof body === "object" && !Array.isArray(body)
+    ? (body as { method?: unknown }).method
+    : undefined;
+
+/** The id to echo in an error answer; null for batches and notifications. */
+function requestIdOf(body: unknown): string | number | null {
+  const id =
+    body && typeof body === "object" && !Array.isArray(body)
+      ? (body as { id?: unknown }).id
+      : undefined;
+  return typeof id === "string" || typeof id === "number" ? id : null;
+}
+
+/** Whether the request belongs to the handshake era (see the SDK's predicate). */
+async function isLegacyMcp(req: Request): Promise<boolean> {
+  if (req.method !== "POST") return true;
+  return isLegacyRequest(await toWebRequest(req, req.body), req.body);
+}
+
 export function createHttpApp(options: ServerOptions = {}) {
   const root = options.root ?? process.cwd();
   const env = withDefaultProfile(options);
+  const mcpTimeoutMs = mcpTimeoutFrom(env);
   const release = releaseFrom(env);
   const mode = writeModeFromEnv(env);
   const planner: PlannerRoute =
@@ -335,7 +405,7 @@ export function createHttpApp(options: ServerOptions = {}) {
       synthetic: options.database ? false : arnoldSource!.synthetic,
       source: options.database ? "arnold_database" : "arnold_fixture",
       ui_contract: ARNOLD_UI_CONTRACT,
-      version: "0.5.0",
+      version: ARNOLD_VERSION,
       // The deployed commit, set by the deploy (ARNOLD_RELEASE); null locally.
       release,
     });
@@ -382,20 +452,85 @@ export function createHttpApp(options: ServerOptions = {}) {
   );
   // The card bundles the tools point at (a leftover ARNOLD_UI is checked).
   const uiFiles = cardUiFiles(root, process.env.ARNOLD_UI);
+  // Clients of the 2026-07-28 revision need no handshake: they send the call
+  // itself (or one `server/discover`) with the protocol version in `_meta`.
+  // Answering that saves the refused probe, `initialize` and
+  // `notifications/initialized` in front of every call. Clients of the
+  // earlier revisions keep the stateless handshake below. Both ways build the
+  // same server per request and pass the same bearer gate and tool guard.
+  const modernMcp = mcpModernEnabled(env)
+    ? toNodeHandler(
+        createMcpHandler(
+          () => {
+            const server = modernServer.getStore();
+            if (!server)
+              throw new Error("MCP-Server außerhalb einer Anfrage verlangt.");
+            return server;
+          },
+          {
+            legacy: "reject",
+            // One JSON answer per call, as on the earlier way.
+            responseMode: "json",
+            onerror: (error) => logServerError("mcp modern request", error),
+            logger: { debug() {}, warn() {} },
+          },
+        ),
+        { onerror: (error) => logServerError("mcp modern request", error) },
+      )
+    : undefined;
+  const mcpLimiter = new MemoryRateLimiter();
   app.all("/mcp", auth.bearerGate, async (req, res) => {
     logProtocolStep(req.body);
+    const perUser = options.database ?? sandboxes;
+    // The caller is resolved once per request; the runtime and the tool
+    // guard below get the same answer for the same verified token.
+    const context = perUser ? await auth.resolveRequest(req) : undefined;
+    // Per account, never per address: many ChatGPT users share addresses.
+    if (context) {
+      const hit = mcpLimiter.hit(
+        `mcp:${context.userId}`,
+        MCP_LIMITS.requestsPerAccountMinute,
+        60_000,
+      );
+      if (!hit.allowed) {
+        res.setHeader("Retry-After", String(hit.retryAfterS));
+        res.status(429).json({
+          jsonrpc: "2.0",
+          id: requestIdOf(req.body),
+          error: {
+            code: -32000,
+            message: `Zu viele Anfragen in kurzer Zeit. Bitte in ${hit.retryAfterS} Sekunden erneut versuchen.`,
+          },
+        });
+        return;
+      }
+    }
+    // A call that hangs is answered instead of leaving the client waiting.
+    const deadline = setTimeout(() => {
+      if (res.headersSent) return;
+      logServerError("mcp request timed out", { code: "MCP_TIMEOUT" });
+      res.status(504).json({
+        jsonrpc: "2.0",
+        id: requestIdOf(req.body),
+        error: {
+          code: -32001,
+          message:
+            "Arnold hat nicht rechtzeitig geantwortet. Bitte noch einmal versuchen.",
+        },
+      });
+    }, mcpTimeoutMs);
+    res.on("close", () => clearTimeout(deadline));
     const handle = async () => {
       const userRuntime = options.database
         ? await (async (database) => {
-            const caller = await auth.resolveRequest(req);
             // UX-015: opening the overview may start a background fetch of
             // the daily health values. Never awaited, never fails the call.
             if (database.options.dailyHealth && opensOverview(req.body))
-              database.options.dailyHealth.onOverviewOpened(caller.userId);
-            return database.forUser(caller);
+              database.options.dailyHealth.onOverviewOpened(context!.userId);
+            return database.forUser(context!);
           })(options.database)
         : sandboxes
-          ? await sandboxes.forUser(await auth.resolveRequest(req))
+          ? await sandboxes.forUser(context!)
           : runtime;
       const requestSource = userRuntime?.source ?? arnoldSource;
       const server = createArnoldMcpServer(
@@ -420,15 +555,33 @@ export function createHttpApp(options: ServerOptions = {}) {
         registerAccountTools(server, options.database, uri);
         registerWatchTools(server, options.database, uri);
       }
-      const transport = new NodeStreamableHTTPServerTransport({
-        sessionIdGenerator: undefined,
-        enableJsonResponse: true,
-      });
-      res.on("close", () => {
-        void transport.close().catch(() => {});
-        void server.close().catch(() => {});
-      });
       try {
+        if (modernMcp && !(await isLegacyMcp(req))) {
+          // A stream that stays open would hold this user's request queue.
+          if (methodOf(req.body) === "subscriptions/listen") {
+            void server.close().catch(() => {});
+            res.status(200).json({
+              jsonrpc: "2.0",
+              id: requestIdOf(req.body),
+              error: {
+                code: -32601,
+                message: "subscriptions/listen wird nicht angeboten.",
+              },
+            });
+            return;
+          }
+          res.on("close", () => void server.close().catch(() => {}));
+          await modernServer.run(server, () => modernMcp(req, res, req.body));
+          return;
+        }
+        const transport = new NodeStreamableHTTPServerTransport({
+          sessionIdGenerator: undefined,
+          enableJsonResponse: true,
+        });
+        res.on("close", () => {
+          void transport.close().catch(() => {});
+          void server.close().catch(() => {});
+        });
         await server.connect(transport);
         await transport.handleRequest(req, res, req.body);
       } catch (error) {
@@ -441,12 +594,12 @@ export function createHttpApp(options: ServerOptions = {}) {
           });
       }
     };
-    const perUser = options.database ?? sandboxes;
+    // Reads of this one request are fetched once (see request-reads.ts).
+    const scoped = () => withRequestReads(handle);
     if (perUser) {
-      const context = await auth.resolveRequest(req);
-      if (req.method === "POST") await perUser.exclusive(context, handle);
-      else await withArnoldContext(context, handle);
-    } else await handle();
+      if (req.method === "POST") await perUser.exclusive(context!, scoped);
+      else await withArnoldContext(context!, scoped);
+    } else await scoped();
   });
   // The watch API exists only for signed-in users with a database (07 D-07).
   if (options.database && auth.summary.mode === "oidc" && !options.previewUi)

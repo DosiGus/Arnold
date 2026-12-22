@@ -10,6 +10,7 @@ import {
   type Recovery,
 } from "../shared/write-recovery.js";
 import { registerWorkoutTools } from "./mcp-workout.js";
+import { ARNOLD_VERSION } from "./version.js";
 import { registerRecapTool } from "./mcp-recap.js";
 import {
   withRecap,
@@ -401,7 +402,10 @@ export function createArnoldMcpServer(
   // watch tools added later — advertises and returns no internals.
   const bare = hideModelInternals(
     new McpServer(
-      { name: previewUi ? "arnold-preview" : "arnold", version: "0.5.0" },
+      {
+        name: previewUi ? "arnold-preview" : "arnold",
+        version: ARNOLD_VERSION,
+      },
       onboarding ? { instructions: ARNOLD_INSTRUCTIONS } : undefined,
     ),
   );
