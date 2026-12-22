@@ -1,10 +1,8 @@
 import Toybox.Application;
 import Toybox.Lang;
-import Toybox.System;
 import Toybox.WatchUi;
 
-// Entry point of the Arnold watch app. Also loaded in the background process.
-(:background)
+// Entry point of the Arnold watch app.
 class ArnoldApp extends Application.AppBase {
 
     function initialize() {
@@ -17,28 +15,23 @@ class ArnoldApp extends Application.AppBase {
     function onStop(state as Dictionary?) as Void {
     }
 
-    function getServiceDelegate() as [System.ServiceDelegate] {
-        return [new BackgroundService()];
-    }
-
-    (:garminProduct, :productEntry, :typecheck(disableBackgroundCheck))
+    (:garminProduct, :productEntry)
     function getInitialView() as [WatchUi.Views] or [WatchUi.Views, WatchUi.InputDelegates] {
         return HomeFlow.views();
     }
 
-    (:garminGate, :typecheck(disableBackgroundCheck))
+    (:garminGate)
     function getInitialView() as [WatchUi.Views] or [WatchUi.Views, WatchUi.InputDelegates] {
         return [DebugMenu.build(), new DebugDelegate()];
     }
 
-    (:designGallery, :typecheck(disableBackgroundCheck))
+    (:designGallery)
     function getInitialView() as [WatchUi.Views] or [WatchUi.Views, WatchUi.InputDelegates] {
         var view = new DesignGalleryView();
         return [view, new DesignGalleryDelegate(view)];
     }
 }
 
-(:typecheck(disableBackgroundCheck))
 function getApp() as ArnoldApp {
     return Application.getApp() as ArnoldApp;
 }

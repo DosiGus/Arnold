@@ -38,8 +38,13 @@ module RunUpload {
         return m > 100000 ? 100000 : m;
     }
 
-    function build(session as RunSession, consent as Boolean, zones as Array<Number> or Null, offsetMinutes as Number) as Dictionary {
-        var timer = session.calc.timerS > 36000 ? 36000 : session.calc.timerS;
+    // A run longer than the server takes (RunCache.maxRunSeconds) is sent with that much, so it is not refused.
+    function capped(seconds as Number, limitS as Number) as Number {
+        return seconds > limitS ? limitS : seconds;
+    }
+
+    function build(session as RunSession, consent as Boolean, zones as Array<Number> or Null, offsetMinutes as Number, limitS as Number) as Dictionary {
+        var timer = capped(session.calc.timerS, limitS);
         var elapsed = session.endedAt - session.startedAt;
         if (elapsed < timer) {
             elapsed = timer;
@@ -56,7 +61,7 @@ module RunUpload {
             "environment" => ENVIRONMENTS[session.environment],
             "run_type" => RUN_TYPES[runKind(session)],
             "timer_s" => timer,
-            "elapsed_s" => elapsed > 36000 ? 36000 : elapsed,
+            "elapsed_s" => capped(elapsed, limitS),
             "distance_m" => meters,
             "distance_source" => distanceSource(session),
             "splits" => splits(session, meters, timer),
@@ -81,7 +86,7 @@ module RunUpload {
         if (consent && session.effect10 >= 0 && session.effect10 <= 50) {
             body["te_aerobic"] = session.effect10.toFloat() / 10.0;
         }
-        var heart = consent ? heartSummary(session, zones) : null;
+        var heart = consent ? heartSummary(session, zones, limitS) : null;
         if (heart != null) {
             body["hr"] = heart;
         }
@@ -137,7 +142,7 @@ module RunUpload {
     }
 
     // Average, maximum, seconds per zone and the zone bounds of the watch; null without a heart rate measurement.
-    function heartSummary(session as RunSession, zones as Array<Number> or Null) as Dictionary or Null {
+    function heartSummary(session as RunSession, zones as Array<Number> or Null, limitS as Number) as Dictionary or Null {
         var calc = session.calc;
         if (calc.heartN <= 0) {
             return null;
@@ -149,7 +154,7 @@ module RunUpload {
         var bounds = validBounds(zones);
         var zoneSeconds = [] as Array<Number>;
         for (var z = 0; z < 5; z++) {
-            zoneSeconds.add(calc.zoneSeconds[z] > 36000 ? 36000 : calc.zoneSeconds[z]);
+            zoneSeconds.add(capped(calc.zoneSeconds[z], limitS));
         }
         return {
             "avg" => avg,

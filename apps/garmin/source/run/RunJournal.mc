@@ -18,6 +18,10 @@ class RunJournal {
 
     private var _store as KeyValueStore;
 
+    function store() as KeyValueStore {
+        return _store;
+    }
+
     function initialize(store as KeyValueStore) {
         _store = store;
     }

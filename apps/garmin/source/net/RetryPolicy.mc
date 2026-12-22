@@ -2,7 +2,6 @@ import Toybox.Lang;
 
 // When a failed request is tried again (UMSETZUNG 7.7): after 5 s, 30 s and 2 min,
 // then only at the next occasion. "No phone" (-104) is not counted as a try.
-(:background)
 module RetryPolicy {
 
     enum Outcome {

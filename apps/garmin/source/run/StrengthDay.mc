@@ -25,20 +25,16 @@ module StrengthDay {
         return (wd as Number) > today ? HomeStop.DUE_LATER : HomeStop.DUE_OPEN;
     }
 
-    // The grey line of the card: "Today · Strength", "Tomorrow · Strength"; a long word stands alone ("Thursday",
-    // "Still open"), the card shows by its exercises what it is about.
+    // The grey line of the card: "Today · Strength"; any other day stands alone ("Tomorrow", "Thursday", "Still open"),
+    // both together do not fit the ring. The card shows by its exercises what it is about.
     function head(day as Dictionary, localDay as Number, state as Number) as String {
-        var word = HomeScreen.text(Rez.Strings.HomeToday);
         if (state == HomeStop.DUE_OPEN) {
             return HomeScreen.text(Rez.Strings.DayOpen);
         } else if (state == HomeStop.DUE_LATER) {
             var wd = day["wd"] as Number;
-            if (wd != CardioWeek.weekday(localDay + 1)) {
-                return HomeScreen.text(name(wd));
-            }
-            word = HomeScreen.text(Rez.Strings.DayTomorrow);
+            return HomeScreen.text(wd == CardioWeek.weekday(localDay + 1) ? Rez.Strings.DayTomorrow : name(wd));
         }
-        return word + " · " + HomeScreen.text(Rez.Strings.CardStrength);
+        return HomeScreen.text(Rez.Strings.HomeToday) + " · " + HomeScreen.text(Rez.Strings.CardStrength);
     }
 
     function name(wd as Number) as ResourceId {

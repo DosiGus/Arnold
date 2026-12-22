@@ -318,7 +318,12 @@ describe("GET /runs/upcoming and GET /runs/:id", () => {
     const etag = response.headers.get("etag")!;
     expect(etag).toMatch(/^"[0-9a-f]{64}"$/);
     const list = WatchRunsUpcomingSchema.parse(await response.json());
-    expect(list).toMatchObject({ d: berlinDay(), hc: false, next: null });
+    expect(list).toMatchObject({
+      d: berlinDay(),
+      hc: false,
+      ms: 86_400,
+      next: null,
+    });
     expect(list.runs).toHaveLength(1);
     expect(list.runs[0]).toMatchObject({ id, d: berlinDay(), m: 45, dm: null });
     const again = await call("GET", "/runs/upcoming", a.token, undefined, {

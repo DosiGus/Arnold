@@ -3,7 +3,6 @@ import Toybox.Lang;
 import Toybox.Math;
 
 // Random UUID version 4, lower case, e.g. "3b241101-e2bb-4255-8caf-4136c566a962".
-(:background)
 module Uuid {
 
     function v4() as String {

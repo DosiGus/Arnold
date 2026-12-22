@@ -29,6 +29,7 @@ import {
   type ArnoldWorkout,
 } from "../../shared/arnold-schema-v1.js";
 import {
+  RUN_LIMITS,
   RUN_WATCH_API_VERSION,
   RunWriteInputs,
   RunWriteResponseSchema,
@@ -1057,6 +1058,7 @@ export class RunService {
       min_app_version: WATCH_MIN_APP_VERSION,
       d: today,
       hc: await this.consent(actor),
+      ms: RUN_LIMITS.maxResultSeconds,
       runs,
       next:
         session && plan

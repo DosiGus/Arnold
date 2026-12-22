@@ -6,7 +6,6 @@ import Toybox.Lang;
 typedef ApiCallback as Method(code as Number, data as Dictionary or String or Null, outcome as Number) as Void;
 
 // One call to the Arnold watch API.
-(:background)
 class ApiRequest {
     var method as Communications.HttpRequestMethod;
     var path as String;                  // e.g. "/plan", appended to the base URL

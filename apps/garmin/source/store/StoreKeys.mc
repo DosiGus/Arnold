@@ -1,7 +1,6 @@
 import Toybox.Lang;
 
 // Storage keys (UMSETZUNG 7.3; plan split per 07 D-22). Every value stays below 32 KB.
-(:background)
 module StoreKeys {
     const SCHEMA as String = "schema";       // schema version number
     const AUTH as String = "auth";           // token, device_id, account_label, account_key

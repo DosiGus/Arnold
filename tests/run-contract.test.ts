@@ -303,6 +303,21 @@ describe("POST /runs", () => {
     expect(jsonBytes(body)).toBeLessThan(RUN_WATCH_BUDGET_BYTES.result / 4);
   });
 
+  it("takes a run of up to 24 hours, not more", () => {
+    const long = (timer_s: number) =>
+      WatchRunRequestSchema.safeParse({
+        ...base,
+        timer_s,
+        elapsed_s: timer_s,
+        ended_at_utc: new Date(
+          Date.parse(base.started_at_utc) + timer_s * 1000,
+        ).toISOString(),
+      }).success;
+    expect(long(43_200)).toBe(true);
+    expect(long(86_400)).toBe(true);
+    expect(long(86_401)).toBe(false);
+  });
+
   it("takes an effort later with its own request_id", () => {
     expect(
       WatchRunRpeRequestSchema.safeParse({ request_id: "r-1", rpe: 7 }).success,

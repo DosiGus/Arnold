@@ -23,7 +23,8 @@ module RunHandover {
             sender.sendAll();
             return false;
         }
-        sender.enqueue(session.uuid, RunUpload.build(session, consent, parts.zones, parts.clock.utcOffsetMinutes()));
+        var limitS = new RunCache(parts.journal.store()).maxRunSeconds();
+        sender.enqueue(session.uuid, RunUpload.build(session, consent, parts.zones, parts.clock.utcOffsetMinutes(), limitS));
         return true;
     }
 

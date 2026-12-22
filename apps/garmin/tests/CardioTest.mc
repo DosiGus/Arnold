@@ -388,7 +388,7 @@ function onARestDayTheStartCardNamesTheDayOfTheNextTraining(logger as Logger) as
         var rows = rig.rows();
         Expect.equal(rows[0].kind, HomeStop.STOP_STRENGTH);
         var face = HomeCards.face(rows[0], rig.run.plan.sync, picker, 0, 0);
-        var alone = i >= 4;                       // a long word stands alone
+        var alone = !(c[2] as String).equals(HomeScreen.text(Rez.Strings.HomeToday));   // any other day
         Expect.equal(face.top[0], alone ? c[2] as String : (c[2] as String) + " · " + HomeScreen.text(Rez.Strings.CardStrength));
         Expect.equal(rig.selected().kind, c[3] as Object or Null);
         Instrument.draw(dc, face);
@@ -408,13 +408,12 @@ function theNewCardTextsStayInsideTheRing(logger as Logger) as Boolean {
     // the free width of the round display at the height of the first line of a card (260 px grid: 122 radius, line at
     // 54 with a title and at 68 without; half a line of text above it)
     var half = dc.getFontHeight(Graphics.FONT_TINY) * 130 / dc.getWidth();
-    var strength = HomeScreen.text(Rez.Strings.CardStrength);
     var texts = [] as Array<String>;
     for (var wd = 1; wd <= 7; wd++) {
         texts.add(HomeScreen.text(StrengthDay.name(wd)));
     }
     texts.add(HomeScreen.text(Rez.Strings.DayOpen));
-    texts.add(HomeScreen.text(Rez.Strings.DayTomorrow) + " · " + strength);
+    texts.add(HomeScreen.text(Rez.Strings.DayTomorrow));
     texts.add(HomeScreen.text(Rez.Strings.CardioAfter));
     texts.add(HomeScreen.text(Rez.Strings.CardioWeekHead));
     texts.add(HomeScreen.text(Rez.Strings.CardioFree));

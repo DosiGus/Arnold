@@ -250,35 +250,26 @@ module RunPages {
             }
         }
     }
-
-    // The reduced picture of the energy saving mode (AMOLED): minutes, distance, nothing else, dark grey.
-    function sleepLines(session as RunSession) as Array<PairingLine> {
-        var out = [] as Array<PairingLine>;
-        out.add(new PairingLine(Lang.format(HomeScreen.text(Rez.Strings.HomeMinutes), [session.calc.timerS / 60]), Graphics.FONT_SMALL, Graphics.COLOR_LT_GRAY));
-        out.add(new PairingLine(RunText.distance(session.calc.distanceCm, session.distanceIsEstimated()), Graphics.FONT_TINY, Graphics.COLOR_DK_GRAY));
-        return out;
-    }
 }
 
 // Draws a page: black background, the block of lines centred, the zone bar where its placeholder sits.
 module RunLayout {
     const ZONE_COLORS as Array<Number> = [Graphics.COLOR_BLUE, Graphics.COLOR_GREEN, Graphics.COLOR_YELLOW, Graphics.COLOR_ORANGE, Graphics.COLOR_RED];
 
-    // dx and dy move the whole block (the energy saving picture moves a little every minute against burn-in).
-    function draw(dc as Dc, lines as Array<PairingLine>, zone as Number, dx as Number, dy as Number) as Void {
+    function draw(dc as Dc, lines as Array<PairingLine>, zone as Number) as Void {
         var w = dc.getWidth();
         var h = dc.getHeight();
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_BLACK);
         dc.clear();
         var drawn = PairingLayout.arrange(dc, lines);
-        var y = (h - PairingLayout.blockHeight(dc, drawn)) / 2 + dy;
+        var y = (h - PairingLayout.blockHeight(dc, drawn)) / 2;
         for (var i = 0; i < drawn.size(); i++) {
             var height = dc.getFontHeight(drawn[i].font);
             if (drawn[i].color == Graphics.COLOR_TRANSPARENT) {
-                drawBar(dc, w / 2 + dx, y, height, zone);
+                drawBar(dc, w / 2, y, height, zone);
             } else {
                 dc.setColor(drawn[i].color, Graphics.COLOR_BLACK);
-                dc.drawText(w / 2 + dx, y, drawn[i].font, drawn[i].text, Graphics.TEXT_JUSTIFY_CENTER);
+                dc.drawText(w / 2, y, drawn[i].font, drawn[i].text, Graphics.TEXT_JUSTIFY_CENTER);
             }
             y += height;
         }
