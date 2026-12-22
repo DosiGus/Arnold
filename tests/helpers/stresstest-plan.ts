@@ -17,7 +17,7 @@ const ROWS = STARTER_EXERCISES.map((e) =>
   catalogRow(e, "2026-01-01T00:00:00Z"),
 );
 
-const emptyProfile = () => ({
+export const emptyProfile = () => ({
   path: null,
   person: {},
   training: {

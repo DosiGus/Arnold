@@ -480,8 +480,9 @@ export function plannerProfileFor(
     !placeEntries.length &&
     places.includes("gym") &&
     places.includes("home") &&
-    t.equipment !== undefined &&
-    !homeCoversWeek(t.equipment);
+    // A setup finished before the question existed: unknown equipment is no
+    // reason to plan without any while the studio is there.
+    (t.equipment === undefined || !homeCoversWeek(t.equipment));
   const environment = gymForBareHome
     ? "gym"
     : named === "mixed" &&

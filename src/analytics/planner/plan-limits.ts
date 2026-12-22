@@ -374,7 +374,7 @@ export function planLimitsOf(
     out.push(
       `${
         profile.equipment.length === 0
-          ? "Zuhause hast du keine Geräte"
+          ? "Für zuhause sind keine Geräte angegeben"
           : "Mit deinen Geräten zuhause fehlt ein Teil der Übungen"
       }, deshalb plant Arnold dein Krafttraining fürs Studio. Trainierst du an festen Tagen zuhause, wähle den Ort je Tag.`,
     );
