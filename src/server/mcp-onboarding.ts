@@ -76,6 +76,10 @@ import {
   OnboardingError,
   type OnboardingService,
 } from "./onboarding/service.js";
+import {
+  missingAnswersText,
+  planRefusalText,
+} from "./onboarding/plan-refusal.js";
 import { NEEDS_REST_DAY_DE } from "../shared/weekdays.js";
 
 /** The last fixed onboarding URI; the live one comes from `onboardingResourceUri`. */
@@ -463,10 +467,18 @@ function planCardOutcome(
     return { status: "blocked", message: result.error.message };
   if (result.error?.details.includes("no_rest_day"))
     return { status: "blocked", message: NEEDS_REST_DAY_DE };
-  if (
-    result.error?.code === "PROFILE_INCOMPLETE" ||
-    result.error?.code === "HEALTH_NOTICE_REQUIRED"
-  )
+  if (result.error?.code === "PROFILE_INCOMPLETE")
+    return {
+      status: "blocked",
+      message: missingAnswersText(
+        (result.state?.progress.missing_fields ?? []).flatMap(
+          (field) =>
+            REQUIRED_FIELD_LABEL[field as keyof typeof REQUIRED_FIELD_LABEL] ??
+            [],
+        ),
+      ),
+    };
+  if (result.error?.code === "HEALTH_NOTICE_REQUIRED")
     return {
       status: "blocked",
       message:
@@ -475,8 +487,7 @@ function planCardOutcome(
   if (result.error?.code === "PLAN_PROPOSAL_INVALID")
     return {
       status: "blocked",
-      message:
-        "Für diese Angaben konnte Arnold keinen passenden Plan erstellen. Prüfe Trainingsort, Dauer und Tage in der Karte.",
+      message: planRefusalText(result.error.details),
     };
   return {
     status: "retry",
