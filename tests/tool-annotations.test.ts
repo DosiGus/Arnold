@@ -39,6 +39,7 @@ const DESTRUCTIVE = [
   "rate_run",
   "rate_workout",
   "revise_onboarding_plan",
+  "revoke_garmin_health_consent",
   "schedule_run_week",
   "set_garmin_health_consent",
   "unpair_garmin_watch",
@@ -53,7 +54,6 @@ const DESTRUCTIVE = [
 ];
 const WRITING_ONLY_ADDS_OR_DRAFTS = [
   "build_onboarding_plan",
-  "clone_plan_version",
   "complete_workout",
   "confirm_onboarding_plan",
   "create_exercise",
@@ -63,7 +63,6 @@ const WRITING_ONLY_ADDS_OR_DRAFTS = [
   "create_training_plan",
   "decline_training_offer",
   "finish_arnold_setup",
-  "get_onboarding_handoff",
   "log_mobility",
   "log_run",
   "log_workout",
@@ -73,7 +72,6 @@ const WRITING_ONLY_ADDS_OR_DRAFTS = [
   "plan_run",
   "request_onboarding_plan",
   "show_arnold_onboarding",
-  "start_arnold_onboarding",
   "start_workout",
   "submit_onboarding_plan_proposal",
   "update_onboarding_profile",
@@ -83,6 +81,7 @@ const APP_ONLY = [
   "get_exercise_alternatives",
   "get_health_data",
   "get_plan_card",
+  "get_workout",
   "mark_recap_seen",
 ];
 
@@ -202,6 +201,7 @@ describe("tool safety hints (default profile)", () => {
       "pair_garmin_watch",
       "list_garmin_watches",
       "unpair_garmin_watch",
+      "revoke_garmin_health_consent",
       "set_garmin_health_consent",
     ];
     expect(

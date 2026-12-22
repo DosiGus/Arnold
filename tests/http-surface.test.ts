@@ -54,7 +54,7 @@ describe("default synthetic profile", () => {
       "start_workout",
       "log_workout_sets",
       "create_training_plan",
-      "start_arnold_onboarding",
+      "show_arnold_onboarding",
     ])
       expect(names).toContain(name);
     expect(names).not.toContain("log_demo_set");

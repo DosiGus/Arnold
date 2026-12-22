@@ -94,3 +94,59 @@ class SyncAnswerDelegate extends WatchUi.ConfirmationDelegate {
         }
     }
 }
+
+// The questions about trainings that are not sent because they do not belong to the account connected now
+// (Owners). Trainings saved by an older app version carry no account: the watch asks once whether they go to the
+// connected account. Trainings of another account stay on the watch; the user is told and can delete them.
+module OwnerPrompts {
+    var askedUnknown as Boolean = false;
+
+    // Asks at most one question. True when one was asked.
+    function check(store as KeyValueStore, label as String, now as Number) as Boolean {
+        var unknown = HeldTrainings.count(store, Owners.OWNER_UNKNOWN);
+        if (unknown > 0 && !askedUnknown) {
+            askedUnknown = true;
+            var text = Lang.format(WatchUi.loadResource(Rez.Strings.PromptOwnerUnknown) as String, [label]);
+            WatchUi.pushView(new WatchUi.Confirmation(text), new OwnerAnswerDelegate(store, true), WatchUi.SLIDE_UP);
+            return true;
+        }
+        var foreign = HeldTrainings.count(store, Owners.OWNER_FOREIGN);
+        if (HeldTrainings.shouldAskForeign(store, foreign, now)) {
+            HeldTrainings.markAsked(store, foreign, now);
+            var question = Lang.format(WatchUi.loadResource(Rez.Strings.PromptOwnerForeign) as String, [foreign]);
+            WatchUi.pushView(new WatchUi.Confirmation(question), new OwnerAnswerDelegate(store, false), WatchUi.SLIDE_UP);
+            return true;
+        }
+        return false;
+    }
+}
+
+class OwnerAnswerDelegate extends WatchUi.ConfirmationDelegate {
+    private var _store as KeyValueStore;
+    private var _unknown as Boolean;
+
+    function initialize(store as KeyValueStore, unknown as Boolean) {
+        ConfirmationDelegate.initialize();
+        _store = store;
+        _unknown = unknown;
+    }
+
+    function onResponse(response as WatchUi.Confirm) as Boolean {
+        answer(response == WatchUi.CONFIRM_YES);
+        return true;
+    }
+
+    // Without a stamp: yes sends them to the connected account, no keeps them as another account's.
+    // Another account's: yes deletes them, no keeps them.
+    function answer(yes as Boolean) as Void {
+        if (_unknown) {
+            if (yes) {
+                HeldTrainings.adoptUnknown(_store);
+            } else {
+                HeldTrainings.disownUnknown(_store);
+            }
+        } else if (yes) {
+            HeldTrainings.discardForeign(_store);
+        }
+    }
+}

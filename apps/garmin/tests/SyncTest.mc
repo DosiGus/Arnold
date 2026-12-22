@@ -151,7 +151,7 @@ function sendingTheMainPathConfirmsAndCleansUp(logger as Logger) as Boolean {
     rig.transport.respond(200, SyncAnswers.stored());
     Expect.equal(rig.sender.phaseOf(uuid), OutboxSender.PHASE_SENT);
     Expect.equal(rig.sender.pendingCount(), 0);
-    Expect.equal(rig.store.values.size(), 0);             // journal, plan copy, events and outbox are gone
+    Expect.equal(rig.store.values.size(), 2);   // only the connection and the note for the cardio after it are left: journal, plan copy, events and outbox are gone
     var result = rig.sender.lastResult as Dictionary;
     Expect.equal((result["records"] as Array).size(), 1);
     return true;
@@ -221,7 +221,7 @@ function sendingADuplicateCanBeDiscarded(logger as Logger) as Boolean {
     rig.transport.respond(409, SyncAnswers.error("DUPLICATE_WORKOUT", false, "x"));
     rig.sender.discard(rig.session.uuid);
     Expect.equal(rig.sender.pendingCount(), 0);
-    Expect.equal(rig.store.values.size(), 0);
+    Expect.equal(rig.store.values.size(), 2);   // only the connection and the note for the cardio after it are left
     Expect.equal(rig.sender.phaseOf(rig.session.uuid), OutboxSender.PHASE_NONE);
     return true;
 }
@@ -264,7 +264,7 @@ function sendingSchemaMismatchCountsAsSent(logger as Logger) as Boolean {
     rig.sender.sendAll();
     rig.transport.respond(409, SyncAnswers.error("SCHEMA_MISMATCH", false, "geändert"));
     Expect.equal(rig.sender.pendingCount(), 0);
-    Expect.equal(rig.store.values.size(), 0);
+    Expect.equal(rig.store.values.size(), 2);   // only the connection and the note for the cardio after it are left
     Expect.equal(rig.sender.phaseOf(rig.session.uuid), OutboxSender.PHASE_SENT);
     return true;
 }
@@ -334,7 +334,7 @@ function outboxAsksAgainAfterFourteenDays(logger as Logger) as Boolean {
 
 (:test)
 function outboxKeepsOrderAndIgnoresDamagedEntries(logger as Logger) as Boolean {
-    var store = new MemoryStore();
+    var store = TestAccount.store();
     var outbox = new Outbox(store);
     Test.assert(outbox.add("a", { "request_id" => "gw_a" }, 100));
     Test.assert(outbox.add("b", { "request_id" => "gw_b" }, 200));

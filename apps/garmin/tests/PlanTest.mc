@@ -913,7 +913,9 @@ function aCardioSessionOfTodayIsANoteCardInEngAndDeu(logger as Logger) as Boolea
     Test.assert(rig.plan.cache.putDirectory(CardioRig.directory(rig.plan), rig.plan.pairing.clock.now));
     var picker = new SessionPicker();
     var rows = rig.home.stops(rig.plan.sync, picker);
-    Expect.equal(rows.size(), before.size() + 1);   // only the session of today (Saturday), not Sunday, not "no fixed day"
+    Expect.equal(rows.size(), before.size() + 2);   // the session of today (Saturday) and the one without a fixed day, not Sunday
+    Expect.equal(rows[2].kind, HomeStop.STOP_CARDIO);
+    Expect.equal(rows[2].head, HomeScreen.text(Rez.Strings.CardioWeekHead));
     Expect.equal(rows[0].kind, HomeStop.STOP_STRENGTH);
     Expect.equal(rows[1].kind, HomeStop.STOP_CARDIO);
     Expect.equal(rows[0].name, "Day d2");           // the strength day is the next strength day, as before
@@ -923,7 +925,7 @@ function aCardioSessionOfTodayIsANoteCardInEngAndDeu(logger as Logger) as Boolea
     var text = HomeCards.joined(face);
     logger.debug(text);
     Expect.equal(text, german ? "Heute · Cardio|30|Min. · Rad|locker|" : "Today · Cardio|30|min · Bike|easy|");
-    Test.assert(!face.startMark);                    // no START arc: the card records nothing
+    Test.assert(!face.startMark);                    // no START arc: this server (no `cr`) takes no recording
     Expect.equal(rows[1].text, german ? "Cardio: Rad locker · 30 Min." : "Cardio: Bike easy · 30 min");
     // the other modalities and intensities in both languages
     var words = [["cross_trainer", "moderate"], ["rowing", "hard"], ["walking", "easy"], ["other", "easy"]] as Array;
@@ -970,9 +972,9 @@ function withoutCardioTodayTheStartScreenIsUnchanged(logger as Logger) as Boolea
     var picker = new SessionPicker();
     var plain = rig.home.stops(rig.plan.sync, picker);
     var plainTexts = rig.texts(LayoutRig.dc());
-    // only cardio on other days or without a fixed day: the same rows and the same cards
+    // only cardio on other days: the same rows and the same cards
     var dir = rig.plan.directory(["d1", "d2", "d3"], "d2", 1);
-    dir["cardio"] = [{ "wd" => 7, "m" => 40, "int" => "hard", "mod" => "rowing" }, { "m" => 20, "int" => "easy", "mod" => "walking" }] as Array;
+    dir["cardio"] = [{ "wd" => 7, "m" => 40, "int" => "hard", "mod" => "rowing" }] as Array;
     Test.assert(rig.plan.cache.putDirectory(dir, rig.plan.pairing.clock.now));
     var rows = rig.home.stops(rig.plan.sync, picker);
     Expect.equal(rows.size(), plain.size());

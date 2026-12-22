@@ -44,7 +44,7 @@ export function registerAccountTools(
           content: [
             {
               type: "text" as const,
-              text: `${data.items.length} Arten von Daten bei Arnold gespeichert.`,
+              text: "Arnold speichert diese Arten von Daten. Dem Nutzer alle nennen; Anzahl 0 heißt, dass es dazu nichts gibt. Antworten mit seinen Daten gehen außerdem über ChatGPT an OpenAI.",
             },
           ],
         };

@@ -54,7 +54,7 @@ async function saved(page: Page, cardio = false): Promise<Saved[]> {
   };
   const all = await Promise.all(
     list.workouts.map(async ({ workout_id }) => {
-      const c = (await callTool(page, "get_workout", { workout_id })) as {
+      const c = (await callTool(page, "get_next_workout", { workout_id })) as {
         workout: Omit<Saved, "sets">;
         sets: SavedSet[];
       };

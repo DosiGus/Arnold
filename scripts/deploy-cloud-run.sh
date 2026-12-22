@@ -216,6 +216,8 @@ env_vars() {
     "ALLOWED_HOSTS=$1"
     # Leer heißt an; off schaltet den Weg ohne Handshake ab (docs/BETRIEB.md).
     "ARNOLD_MCP_MODERN=${ARNOLD_MCP_MODERN:-}"
+    # Domain-Prüfung der OpenAI-Einreichung; leer heißt 404.
+    "OPENAI_APPS_CHALLENGE_TOKEN=${OPENAI_APPS_CHALLENGE_TOKEN:-}"
   )
   if [[ "$PROFILE" == database ]]; then
     # production switches on the strict start checks in src/server/auth/config.ts

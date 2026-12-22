@@ -16,6 +16,7 @@ class RunAlertHint {
 // alarms that touches the watch; `RunAlerts` itself stays pure.
 class RunAlertLink {
     const HINT_S as Number = 5;
+    const NEWS_S as Number = 10;   // the zones hint is new to the user: longer
 
     var alerts as RunAlerts;
     var signals as Signals;        // tests replace its output
@@ -26,7 +27,13 @@ class RunAlertLink {
     private var _hint as RunAlertHint or Null;
 
     function initialize(prescription as Dictionary or Null, hrZones as Array<Number> or Null, settings as Settings) {
-        alerts = new RunAlerts(new RunAlertParams(prescription, hrZones));
+        var params = new RunAlertParams(prescription, hrZones);
+        if (hrZones == null) {
+            params.tellNoZones = !settings.wasTold(StoreKeys.TOLD_NO_ZONES);
+        } else {
+            settings.forgetTold(StoreKeys.TOLD_NO_ZONES);   // zones again: missing once more would be news
+        }
+        alerts = new RunAlerts(params);
         signals = new Signals(null);
         signals.useSettings(settings);
         muted = false;
@@ -45,7 +52,10 @@ class RunAlertLink {
             var event = alerts.eventAt(i);
             if (event.shown && !shown) {
                 shown = true;
-                _hint = new RunAlertHint(RunAlertText.of(event), alerts.seconds() + HINT_S);
+                _hint = new RunAlertHint(RunAlertText.of(event), alerts.seconds() + (event.type == RunAlertEvent.NO_ZONES ? NEWS_S : HINT_S));
+                if (event.type == RunAlertEvent.NO_ZONES) {
+                    _settings.setTold(StoreKeys.TOLD_NO_ZONES);   // said once, not in every run
+                }
             }
             if (event.audible && !played) {
                 played = true;
@@ -66,7 +76,8 @@ class RunAlertLink {
     hidden function pattern(type as Number) as Number {
         var table = [
             Signals.RUN_HR_HIGH, Signals.RUN_HR_LOW, Signals.RUN_PACE_FAST, Signals.RUN_PACE_SLOW, Signals.RUN_COUNTDOWN,
-            Signals.RUN_CHANGE, Signals.RUN_KM, Signals.RUN_DRINK, Signals.RUN_NO_HEART_RATE
+            Signals.RUN_CHANGE, Signals.RUN_KM, Signals.RUN_DRINK, Signals.RUN_NO_HEART_RATE,
+            Signals.RUN_NO_HEART_RATE
         ] as Array<Number>;
         return table[type];
     }

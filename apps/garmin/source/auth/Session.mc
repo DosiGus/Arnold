@@ -100,9 +100,8 @@ module Session {
             var consent = new HealthConsent(store);
             var healthOutbox = new HealthOutbox(store);
             sender.setHealth(new HealthSender(client(), healthOutbox, outbox, consent, clock, pairing().method(:onAuthRejected)));
-            var wipe = new AccountWipe(planSync().cache, runSync().cache, consent, healthOutbox);
+            var wipe = new AccountWipe(planSync().cache, runSync().cache, consent);
             wipe.setMobility(mobilitySync().cache);
-            wipe.setMobilityOutbox(mobilitySender().outbox(), new MobilityJournal(store));
             pairing().setWipeHook(wipe.method(:wipe));
             _launcher = new TrainingLauncher(journal, clock, new Signals(store), sender);
         }
@@ -110,25 +109,21 @@ module Session {
     }
 }
 
-// Signing out (or connecting again): the plan, the planned runs, the consent and the health values of
-// the old account do not stay on the watch.
+// Signing out (or connecting again): the plan, the planned runs, the mobility routines and the consent of the old
+// account do not stay on the watch. Trainings that wait to be sent do stay: each carries the stamp of its account
+// (Owners) and is sent only while that account is connected, so connecting the same account again loses nothing
+// and connecting another one sends nothing of the first.
 class AccountWipe {
     private var _plan as PlanCache;
     private var _runs as RunCache;
     private var _consent as HealthConsent;
-    private var _health as HealthOutbox;
     private var _mobility as MobilityCache or Null;
-    private var _mobOutbox as MobilityOutbox or Null;
-    private var _mobJournal as MobilityJournal or Null;
 
-    function initialize(plan as PlanCache, runs as RunCache, consent as HealthConsent, health as HealthOutbox) {
+    function initialize(plan as PlanCache, runs as RunCache, consent as HealthConsent) {
         _plan = plan;
         _runs = runs;
         _consent = consent;
-        _health = health;
         _mobility = null;
-        _mobOutbox = null;
-        _mobJournal = null;
     }
 
     // MOB-008: the mobility routines of the old account go too.
@@ -136,22 +131,12 @@ class AccountWipe {
         _mobility = cache;
     }
 
-    // MOB-010: so do the results that were waiting to be sent and the routine in progress.
-    function setMobilityOutbox(outbox as MobilityOutbox, journal as MobilityJournal) as Void {
-        _mobOutbox = outbox;
-        _mobJournal = journal;
-    }
-
     function wipe() as Void {
         if (_mobility != null) {
             (_mobility as MobilityCache).clear();
         }
-        if (_mobOutbox != null && _mobJournal != null) {
-            MobilityHandover.wipe(_mobOutbox as MobilityOutbox, _mobJournal as MobilityJournal);
-        }
         _plan.clear();
         _runs.clear();
         _consent.clear();
-        _health.clear();
     }
 }

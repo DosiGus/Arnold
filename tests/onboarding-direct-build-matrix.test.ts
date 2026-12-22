@@ -150,7 +150,7 @@ interface Outcome {
 async function run(c: Case): Promise<Outcome> {
   const { call, close } = await open();
   try {
-    await call("start_arnold_onboarding", { request_id: rid() });
+    await call("show_arnold_onboarding", {});
     const saved = await call("update_onboarding_profile", {
       request_id: rid(),
       profile: profileOf(c),
@@ -477,7 +477,7 @@ describe("direct plan build matrix", () => {
   it("keeps the tester's answers (K1) working after running is deselected", async () => {
     const { call, close } = await open();
     try {
-      await call("start_arnold_onboarding", { request_id: rid() });
+      await call("show_arnold_onboarding", {});
       const tester = profileOf({
         name: "K1",
         modules: "split",

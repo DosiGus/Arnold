@@ -29,6 +29,7 @@ import {
   type EntityChange,
   type StoredOperation,
 } from "../workout/infrastructure.js";
+import { receiptRow } from "../workout/body-values.js";
 
 export type CommitPlan<R> = {
   changes: EntityChange[];
@@ -111,7 +112,8 @@ function assertReceiptHolds(dataset: ArnoldDataset, entry: StoredOperation) {
       createdAt(current) !== createdAt(change.after) ||
       current.row_revision < change.after.row_revision ||
       (current.row_revision === change.after.row_revision &&
-        canonical(current) !== canonical(change.after))
+        // The journal holds no body values, so they are no part of the match.
+        canonical(receiptRow(current)) !== canonical(receiptRow(change.after)))
     )
       throw new WriteError(
         "SCHEMA_MISMATCH",

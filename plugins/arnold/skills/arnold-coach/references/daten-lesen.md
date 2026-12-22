@@ -41,7 +41,7 @@ Stand 1.3 (November 2026). Alle Zahlen kommen aus der Arnold-Auswertung auf dem 
 - `watch.health` nur mit Einwilligung des Nutzers, sonst `null`: `heart_rate` (`average_bpm`, `max_bpm`), `calories_kcal`, `before` und `after` (`body_battery`, `stress`, `resting_hr`), `differences` (nachher minus vorher).
 - Body Battery und Stress sind Schätzungen der Uhr, keine Messung von Gesundheit. Für Krafttraining gibt es keine Pulszonen. Für Läufe gelten die Zonen aus `get_run_profile` (Abschnitt „Läufe“).
 
-## `get_workout` → `progression`
+## `get_next_workout` → `progression`
 
 | `decision`    | Bedeutung                                                                                                         | typischer `reason`            |
 | ------------- | ----------------------------------------------------------------------------------------------------------------- | ----------------------------- |
@@ -65,12 +65,12 @@ So erklären: „Letztes Mal hast du alle Sätze mit 10 Wiederholungen geschafft
 
 ## Übungen: was sie sind
 
-Jede Übung (in `exercises` von `get_workout` und `get_plan_editor_context` und in den Treffern von `find_exercises`) kann tragen: `kind` (`strength` Kraft, `power` schnelle Lifts, `plyometric` Sprünge und Würfe), `mechanic` (`compound` oder `isolation`), `level`, `primary_muscles` und `secondary_muscles`. Fehlen die Felder, ist es eine eigene Übung des Nutzers, die nicht eingeordnet wurde; dann zählt Arnold ihre Sätze nicht zum Wochenvolumen.
+Jede Übung (in `exercises` von `get_next_workout` und `get_plan_editor_context` und in den Treffern von `find_exercises`) kann tragen: `kind` (`strength` Kraft, `power` schnelle Lifts, `plyometric` Sprünge und Würfe), `mechanic` (`compound` oder `isolation`), `level`, `primary_muscles` und `secondary_muscles`. Fehlen die Felder, ist es eine eigene Übung des Nutzers, die nicht eingeordnet wurde; dann zählt Arnold ihre Sätze nicht zum Wochenvolumen.
 
 - Sprünge und Würfe (`plyometric`) steigert Arnold nicht: Der Vorschlag bleibt bei den Werten vom letzten Mal, ohne `progression`. Das ist gewollt, dort zählt die Qualität.
 - Mittrainierte Muskeln zählt die Planprüfung mit halben Sätzen. `home.muscle_groups.sets_per_week` zählt weiterhin nur direkte Sätze.
 
-## `get_workout` → `advice`
+## `get_next_workout` → `advice`
 
 Arnolds Hinweis zum Kraftplan als Ganzem. `null` oder fehlend: nichts zu beurteilen (kein aktiver Plan, noch kein Training, oder das letzte Training liegt mehr als zwei Wochen zurück).
 

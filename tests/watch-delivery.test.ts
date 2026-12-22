@@ -147,9 +147,10 @@ describe("plan mark", () => {
     expect(planMark(withChangedRest(demo))).not.toBe(planMark(demo));
   });
 
-  it("mark of a plan without cardio stays the one watches already hold", () => {
-    expect(planMark(demo)).toBe("78dbcd8bf8aabd25");
-    expect(currentPlanMark(demo)).toBe("78dbcd8bf8aabd25");
+  it("mark of a plan without cardio is stable", () => {
+    // Moved once with app 0.4.0: the days carry the ramp (w), and their tags are part of the mark.
+    expect(planMark(demo)).toBe("df8436e4befece0a");
+    expect(currentPlanMark(demo)).toBe("df8436e4befece0a");
   });
 
   it("the delivery mark covers own cardio and the way, like GET /plan (W5-03)", () => {

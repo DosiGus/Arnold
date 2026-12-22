@@ -603,9 +603,7 @@ describe("temporary versions stay out of the plan flows", () => {
       f.versions.map((v) => v.plan_version_id),
     );
     expect(ids).not.toContain(temp);
-    expect(
-      (await h.plans.history()).entries.map((e) => e.version.plan_version_id),
-    ).not.toContain(temp);
+    expect((await h.plans.list()).changes_vs_active).not.toHaveProperty(temp);
     const context = await h.plans.context({});
     expect(context.drafts.map((d) => d.plan_version_id)).not.toContain(temp);
     await expect(h.plans.getPlan({ plan_version_id: temp })).rejects.toThrow();

@@ -152,10 +152,16 @@ describe("watch step", () => {
 });
 
 describe("health values and consent", () => {
-  const consent = (granted: boolean, textIsCurrent = true) =>
+  const consent = (granted: boolean, known = true, outdated = false) =>
     text(
       <HealthConsent
-        status={{ granted, textIsCurrent }}
+        status={{
+          granted,
+          text: known ? HEALTH_CONSENT_TEXT : null,
+          version: "v",
+          outdated,
+          offersPossible: false,
+        }}
         pending={false}
         done={null}
         error={null}
@@ -165,14 +171,17 @@ describe("health values and consent", () => {
 
   it("shows the approved text next to the yes", () => {
     const output = consent(false);
-    expect(output).toContain(HEALTH_CONSENT_TEXT);
+    for (const part of HEALTH_CONSENT_TEXT.split("\n\n"))
+      expect(output).toContain(part);
     expect(output).toContain("Einwilligen");
     expect(consent(true)).toContain("Einwilligung widerrufen");
+    expect(consent(true)).not.toContain("Neuem Text zustimmen");
+    expect(consent(true, true, true)).toContain("Neuem Text zustimmen");
   });
 
   it("takes no yes for a text it cannot show", () => {
     const output = consent(false, false);
-    expect(output).not.toContain(HEALTH_CONSENT_TEXT);
+    expect(output).not.toContain("Gesundheitsdaten");
     expect(output).not.toContain("Einwilligen");
   });
 

@@ -81,10 +81,8 @@ afterEach(async () => {
 });
 
 async function startSetup() {
-  const response = await write("start_arnold_onboarding", {
-    request_id: rid(),
-  });
-  expect(response.ok).toBe(true);
+  const opened = await call("show_arnold_onboarding", {});
+  expect(opened.isError).toBeFalsy();
   return {};
 }
 

@@ -6,7 +6,11 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Server } from "node:http";
-import { createHttpApp, releaseFrom } from "../src/server/http";
+import {
+  createHttpApp,
+  openaiChallengeFrom,
+  releaseFrom,
+} from "../src/server/http";
 
 let http: Server;
 let base: string;
@@ -26,7 +30,10 @@ beforeAll(async () => {
   await writeFile(join(root, "public/legal/geheim.txt"), "nicht ausliefern");
   http = createHttpApp({
     root,
-    env: { ARNOLD_RELEASE: "abc1234" },
+    env: {
+      ARNOLD_RELEASE: "abc1234",
+      OPENAI_APPS_CHALLENGE_TOKEN: "synthetic-token_1",
+    },
   }).listen(0, "127.0.0.1");
   await new Promise<void>((resolve, reject) => {
     http.once("listening", resolve);
@@ -64,6 +71,14 @@ describe("legal pages", () => {
     expect(await response.text()).not.toContain(root);
   });
 
+  it("knows /impressum, but has none before an approved version exists", async () => {
+    expect((await fetch(`${base}/impressum`)).status).toBe(404);
+    const file = join(root, "public/legal/impressum.html");
+    await writeFile(file, "<!doctype html><title>Impressum</title>");
+    expect((await fetch(`${base}/impressum`)).status).toBe(200);
+    await rm(file);
+  });
+
   it("never serves other files from the folder", async () => {
     for (const path of [
       "/legal/geheim.txt",
@@ -72,6 +87,35 @@ describe("legal pages", () => {
       "/support.html",
     ])
       expect((await fetch(`${base}${path}`)).status, path).toBe(404);
+  });
+});
+
+describe("OpenAI domain check", () => {
+  const path = "/.well-known/openai-apps-challenge";
+  it("answers with exactly the token as plain text", async () => {
+    const response = await fetch(`${base}${path}`);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toContain("text/plain");
+    expect(await response.text()).toBe("synthetic-token_1");
+  });
+
+  it("answers 404 without the variable", async () => {
+    const other = createHttpApp({ root, env: {} }).listen(0, "127.0.0.1");
+    await new Promise<void>((resolve) => other.once("listening", resolve));
+    const { port } = other.address() as { port: number };
+    const response = await fetch(`http://127.0.0.1:${port}${path}`);
+    expect(response.status).toBe(404);
+    await response.text();
+    other.closeAllConnections();
+    await new Promise<void>((resolve) => other.close(() => resolve()));
+  });
+
+  it("refuses to start with a malformed token", () => {
+    expect(openaiChallengeFrom({ OPENAI_APPS_CHALLENGE_TOKEN: "" })).toBeNull();
+    for (const value of ["a b", "tok\n", '"tok"', "x".repeat(257)])
+      expect(() =>
+        openaiChallengeFrom({ OPENAI_APPS_CHALLENGE_TOKEN: value }),
+      ).toThrow(/OPENAI_APPS_CHALLENGE_TOKEN/);
   });
 });
 

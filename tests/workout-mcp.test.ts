@@ -84,10 +84,23 @@ describe("workout tools over real Streamable HTTP", () => {
       );
     }
     const context = WorkoutContextSchema.parse(
-      (await call("get_workout")).structuredContent,
+      (await call("get_next_workout")).structuredContent,
     );
     expect(context.can_write).toBe(true);
     expect(context.write_mode).toBe("fixture");
+  });
+  it("still answers cards opened before the rename under get_workout", async () => {
+    await start();
+    const { tools } = await client.listTools();
+    expect(tools.find((t) => t.name === "get_workout")!._meta?.ui).toEqual({
+      visibility: ["app"],
+    });
+    const [now, before] = await Promise.all([
+      call("get_next_workout"),
+      call("get_workout"),
+    ]);
+    expect(before.isError).toBeFalsy();
+    expect(before.structuredContent).toEqual(now.structuredContent);
   });
   it("start -> three sets -> read -> complete -> refreshed analytics, retrying without duplicates", async () => {
     const w = await start();
@@ -103,7 +116,7 @@ describe("workout tools over real Streamable HTTP", () => {
     expect((await write("log_workout_sets", input)).ok).toBe(true);
     expect((await write("log_workout_sets", input)).replayed).toBe(true);
     const context = WorkoutContextSchema.parse(
-      (await call("get_workout", { workout_id: w.workout_id }))
+      (await call("get_next_workout", { workout_id: w.workout_id }))
         .structuredContent,
     );
     expect(context.sets).toHaveLength(3);

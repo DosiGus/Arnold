@@ -23,7 +23,7 @@ export function registerExerciseSearch(
     "find_exercises",
     {
       description:
-        "Sucht eine Übung im Übungskatalog des Nutzers nach Namen (deutsch oder englisch), Hauptmuskel oder Gerät und liefert exercise_id, Namen, Gerät, Muskeln und die Lastangabe der Übung. Verwenden, wenn eine Übung gebraucht wird, die in der vorliegenden Antwort nicht steht: get_workout, get_arnold_dashboard und get_plan_editor_context nennen in exercises nur die Übungen des Plans und die schon trainierten. Für Übungen zum Eintragen (log_workout, log_workout_sets), für Planänderungen, Ziele und den Übungsverlauf die exercise_id von hier nehmen, nie raten. match some_words heißt: kein genauer Treffer, nur ähnliche; dann den Nutzer fragen, welche Übung gemeint ist. Ohne Treffer nachfragen oder create_exercise anbieten. Ändert nichts.",
+        "Sucht eine Übung im Übungskatalog des Nutzers nach Namen (deutsch oder englisch), Hauptmuskel oder Gerät und liefert exercise_id, Namen, Gerät, Muskeln und die Lastangabe der Übung. Verwenden, wenn eine Übung gebraucht wird, die in der vorliegenden Antwort nicht steht: get_next_workout, get_arnold_dashboard und get_plan_editor_context nennen in exercises nur die Übungen des Plans und die schon trainierten. Für Übungen zum Eintragen (log_workout, log_workout_sets), für Planänderungen, Ziele und den Übungsverlauf die exercise_id von hier nehmen, nie raten. match some_words heißt: kein genauer Treffer, nur ähnliche; dann den Nutzer fragen, welche Übung gemeint ist. Ohne Treffer nachfragen oder create_exercise anbieten. Ändert nichts.",
       inputSchema: FindExercisesInputSchema,
       outputSchema: FindExercisesResultSchema,
     },

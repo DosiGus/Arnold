@@ -1,5 +1,5 @@
 /**
- * Pause hint for the overview, the recap and `get_workout` (ARN-WP, W6-03;
+ * Pause hint for the overview, the recap and `get_next_workout` (ARN-WP, W6-03;
  * Handbuch 4.10 Nr. 7 and Nr. 11, F110, U-b-6). Only gathers and maps: the
  * figures come from `restAdherence` (src/analytics/planner).
  *

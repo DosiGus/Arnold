@@ -59,6 +59,11 @@ class TrainingView extends WatchUi.View {
     }
 
     function onUpdate(dc as Dc) as Void {
+        if (_session.state == TrainingSession.STATE_WARMUP) {
+            SummaryScroll.first = 0;
+            Instrument.draw(dc, WarmupScreen.face(_session));
+            return;
+        }
         if (_session.state == TrainingSession.STATE_SET || _session.state == TrainingSession.STATE_REST) {
             SummaryScroll.first = 0;
             Instrument.draw(dc, TrainingScreen.face(_session, LiveHeart.current(), TrainingPages.current(_session)));

@@ -136,7 +136,7 @@ interface Outcome {
 async function build(c: Case): Promise<Outcome> {
   const { call, close } = await open();
   try {
-    await call("start_arnold_onboarding", { request_id: rid() });
+    await call("show_arnold_onboarding", {});
     const saved = await call("update_onboarding_profile", {
       request_id: rid(),
       profile: profileOf(c),

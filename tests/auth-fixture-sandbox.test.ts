@@ -184,13 +184,13 @@ describe("one synthetic sandbox per signed-in user", () => {
     const id = started.structuredContent!.result!.workout!.workout_id;
 
     const own = await alice.callTool({
-      name: "get_workout",
+      name: "get_next_workout",
       arguments: { workout_id: id },
     });
     expect(own.isError).toBeFalsy();
 
     const foreign = (await bob.callTool({
-      name: "get_workout",
+      name: "get_next_workout",
       arguments: { workout_id: id },
     })) as { isError?: boolean; structuredContent?: Structured };
     expect(

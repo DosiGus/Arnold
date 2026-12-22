@@ -18,6 +18,7 @@ import {
   type ArnoldWorkout,
 } from "../../shared/arnold-schema-v1.js";
 import type { RunPrescription, RunType } from "../../shared/run-contract.js";
+import { HEART_RATE_TARGETS } from "../workout/body-values.js";
 import { WriteError, type EntityChange } from "../workout/infrastructure.js";
 
 export interface RunHeartRate {
@@ -296,7 +297,11 @@ export function writeRunResult(
         target_high: p?.target_high ?? null,
         timer_s: segment.timer_s,
         distance_m: segment.distance_m,
-        time_in_target_s: segment.time_in_target_s,
+        // Time in a heart rate target is read from the heart rate.
+        time_in_target_s:
+          !ctx.consent && HEART_RATE_TARGETS.includes(p?.target_type ?? "")
+            ? null
+            : segment.time_in_target_s,
         status: segment.status,
         hr_avg_bpm: withHr ? segment.hr![0] : null,
         hr_max_bpm: withHr ? segment.hr![1] : null,

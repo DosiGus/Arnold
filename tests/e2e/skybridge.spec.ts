@@ -225,7 +225,7 @@ test("the training card asks for the effort after the last set and Arnold uses t
   // whenever Arnold has some for it (none for a bodyweight exercise). Which
   // session is due depends on what was trained before.
   const due = (
-    (await callTool(page, "get_workout", {})) as {
+    (await callTool(page, "get_next_workout", {})) as {
       proposals: {
         session_name: string;
         exercises: { warmup?: unknown[] }[];
@@ -259,7 +259,7 @@ test("the training card asks for the effort after the last set and Arnold uses t
   };
   await expect
     .poll(async () => {
-      const context = (await callTool(page, "get_workout", {})) as Context;
+      const context = (await callTool(page, "get_next_workout", {})) as Context;
       return context.proposals.find((p) => p.session_name === session)
         ?.exercises[0]?.progression?.effort;
     })
@@ -314,7 +314,11 @@ type Proposals = {
   }[];
 };
 const today = (page: Page) =>
-  callTool(page, "get_workout", {}) as Promise<unknown> as Promise<Proposals>;
+  callTool(
+    page,
+    "get_next_workout",
+    {},
+  ) as Promise<unknown> as Promise<Proposals>;
 const savedToday = () => ({
   request_id: crypto.randomUUID(),
   workout_date_local: berlinToday(),
@@ -696,7 +700,7 @@ test("a bodyweight exercise has no weight field and is stored", async ({
   // The session with the pull-ups becomes the one the card proposes. A new
   // plan version keeps the rotation, so reordering does not do it: the
   // sessions before it are stored as done until the pull-ups are due.
-  const { proposals } = (await callTool(page, "get_workout", {})) as {
+  const { proposals } = (await callTool(page, "get_next_workout", {})) as {
     proposals: {
       plan_version_id: string;
       session_id: string;
@@ -924,9 +928,7 @@ test("the Arnold card creates and rebuilds the v2 draft without sending a chat m
     await new Promise((ready) => server.once("listening", ready));
     const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     await page.goto(`${base}/health`);
-    await callTool(page, "start_arnold_onboarding", {
-      request_id: crypto.randomUUID(),
-    });
+    await callTool(page, "show_arnold_onboarding", {});
     const saved = await callTool(page, "update_onboarding_profile", {
       request_id: crypto.randomUUID(),
       profile: {
@@ -999,9 +1001,7 @@ for (const theme of ["light", "dark"] as const) {
       const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
       await page.setViewportSize({ width: 375, height: 800 });
       await page.goto(`${base}/health`);
-      await callTool(page, "start_arnold_onboarding", {
-        request_id: crypto.randomUUID(),
-      });
+      await callTool(page, "show_arnold_onboarding", {});
       await callTool(page, "update_onboarding_profile", {
         request_id: crypto.randomUUID(),
         profile: {

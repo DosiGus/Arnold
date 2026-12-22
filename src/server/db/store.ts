@@ -27,6 +27,7 @@ import {
   type EntityChange,
   type StoredOperation,
 } from "../workout/infrastructure.js";
+import { receiptRow, withoutBodyValues } from "../workout/body-values.js";
 import { rowWithoutNulls } from "../../shared/plan-item-fields.js";
 import type { Database, Queryable } from "./database.js";
 import { forgetRequestReads, readOncePerRequest } from "./request-reads.js";
@@ -385,7 +386,7 @@ export async function appendAudit(
         event.operation_id,
         event.entity_id,
         event.event_type,
-        JSON.stringify(event),
+        JSON.stringify(withoutBodyValues(event)),
       ],
     );
 }
@@ -478,9 +479,9 @@ export class PostgresArnoldStore implements ArnoldStore {
               requestId: row.request_id,
               fingerprint: row.fingerprint,
               actor: row.actor,
-              changes: row.changes,
+              changes: receiptRow(row.changes),
               audit: [],
-              result: row.result,
+              result: receiptRow(row.result),
             });
           },
           commit: async (operation: StoredOperation) => {
@@ -501,8 +502,9 @@ export class PostgresArnoldStore implements ArnoldStore {
                 parsed.requestId,
                 parsed.fingerprint,
                 parsed.actor,
-                JSON.stringify(parsed.changes),
-                JSON.stringify(parsed.result),
+                // Append only: a revoked consent could not reach these.
+                JSON.stringify(withoutBodyValues(parsed.changes)),
+                JSON.stringify(withoutBodyValues(parsed.result)),
               ],
             );
             if (receipt.rowCount !== 1)

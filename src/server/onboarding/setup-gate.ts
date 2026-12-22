@@ -23,6 +23,7 @@ export const SETUP_GATED_TOOLS: ReadonlySet<string> = new Set([
   "get_arnold_workouts",
   "get_arnold_exercise_progress",
   "find_exercises",
+  "get_next_workout",
   "get_workout",
   "start_workout",
   "log_workout_sets",

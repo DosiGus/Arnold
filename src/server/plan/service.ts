@@ -44,7 +44,6 @@ import {
   type EditorSlot,
   type PlanChange,
   type PlanContext,
-  type PlanHistory,
   type PlanSchemaLimit,
   type PlanValidationResult,
   type PlanVersionComparison,
@@ -76,7 +75,6 @@ import {
   hideTemporary,
   exerciseOptions,
   findPlan,
-  isReusable,
   projectFamilies,
   projectVersion,
   summarizeVersion,
@@ -777,50 +775,34 @@ export class TrainingPlanService {
         ),
       }))
       .filter((family) => family.versions.length > 0);
+    const active = activePlan(dataset);
+    const activeProjection = active ? projectVersion(dataset, active) : null;
+    const listed = new Set(
+      families.flatMap((f) => f.versions.map((v) => v.plan_version_id)),
+    );
     return {
       plan_contract: PLAN_CONTRACT,
-      active_plan_version_id: activePlan(dataset)?.plan_version_id ?? null,
+      active_plan_version_id: active?.plan_version_id ?? null,
       families,
+      changes_vs_active: activeProjection
+        ? Object.fromEntries(
+            dataset.plans
+              .filter(
+                (plan) =>
+                  listed.has(plan.plan_version_id) &&
+                  plan.plan_version_id !== active?.plan_version_id,
+              )
+              .map((plan) => [
+                plan.plan_version_id,
+                diffVersions(projectVersion(dataset, plan), activeProjection)
+                  .length,
+              ]),
+          )
+        : {},
       total_versions: families.reduce(
         (total, family) => total + family.versions.length,
         0,
       ),
-    };
-  }
-
-  /**
-   * The history, newest first, with the distance to the currently active plan.
-   *
-   * The difference count is what makes a history useful: "Version 1 — 4
-   * Unterschiede zum aktuellen Plan" is actionable, a bare list of dates is not.
-   */
-  async history(input: { plan_family_id?: string } = {}): Promise<PlanHistory> {
-    const dataset = hideTemporary(await this.options.store.read());
-    const active = activePlan(dataset);
-    const activeProjection = active ? projectVersion(dataset, active) : null;
-    const plans = dataset.plans
-      .filter(
-        (plan) =>
-          !input.plan_family_id || plan.plan_family_id === input.plan_family_id,
-      )
-      .sort((a, b) => {
-        const left = a.activated_at_utc ?? a.created_at_utc;
-        const right = b.activated_at_utc ?? b.created_at_utc;
-        if (left !== right) return left < right ? 1 : -1;
-        return b.version_no - a.version_no;
-      });
-    return {
-      plan_contract: PLAN_CONTRACT,
-      active_plan_version_id: active?.plan_version_id ?? null,
-      entries: plans.map((plan) => ({
-        version: summarizeVersion(dataset, plan),
-        change_count_vs_active:
-          activeProjection && plan.plan_version_id !== active?.plan_version_id
-            ? diffVersions(projectVersion(dataset, plan), activeProjection)
-                .length
-            : null,
-        reusable: isReusable(plan),
-      })),
     };
   }
 

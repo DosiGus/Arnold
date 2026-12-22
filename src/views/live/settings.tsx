@@ -32,10 +32,6 @@ import {
   GARMIN_STORE_URL,
   WATCH_APP_UNAVAILABLE,
 } from "../onboarding/steps.js";
-import {
-  HEALTH_CONSENT_TEXT,
-  HEALTH_CONSENT_TEXT_VERSION,
-} from "../../shared/health-consent.js";
 import { WatchPairing } from "./watch-pairing.js";
 
 const errorText = (e: unknown, fallback: string) =>
@@ -194,12 +190,8 @@ function ConsentBox() {
     SetGarminHealthConsentResponseSchema,
   );
   const [status, setStatus] = useState<ConsentStatus | null>(null);
-  // The switch for offers from the daily values and the text version the
-  // stored consent refers to (both from `list_garmin_watches`).
-  const [hints, setHints] = useState<{ on: boolean; version: string | null }>({
-    on: false,
-    version: null,
-  });
+  // The switch for offers from the daily values.
+  const [hintsOn, setHintsOn] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
   const [done, setDone] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -209,10 +201,7 @@ function ConsentBox() {
       call()
         .then((l) => {
           setStatus(consentStatus(l));
-          setHints({
-            on: l.health_consent.readiness_hints === true,
-            version: l.health_consent.text_version,
-          });
+          setHintsOn(l.health_consent.readiness_hints === true);
           setUnavailable(false);
         })
         .catch(() => setUnavailable(true)),
@@ -230,7 +219,6 @@ function ConsentBox() {
     );
   if (!status)
     return <span className="text-sm text-secondary">Wird geladen …</span>;
-  const renew = hints.version !== HEALTH_CONSENT_TEXT_VERSION;
   return (
     <>
       <HealthConsent
@@ -242,7 +230,7 @@ function ConsentBox() {
           setError(null);
           setDone(null);
           try {
-            const res = await set.call(consentInput(granted));
+            const res = await set.call(consentInput(granted, status));
             setDone(consentDoneText(res.granted, res.deleted_health_records));
             await load();
           } catch (e) {
@@ -253,11 +241,11 @@ function ConsentBox() {
           }
         }}
       />
-      {status.granted && status.textIsCurrent && (
+      {status.granted && status.text && status.offersPossible && (
         <label className="flex items-start gap-3 text-sm">
           <Checkbox
             aria-label="Hinweise aus Uhrdaten"
-            checked={hints.on}
+            checked={hintsOn && !status.outdated}
             disabled={set.pending}
             onCheckedChange={async (on) => {
               setError(null);
@@ -265,7 +253,7 @@ function ConsentBox() {
               try {
                 // A new consent on the current text sets the switch anew.
                 const res = await set.call({
-                  ...consentInput(true),
+                  ...consentInput(true, status),
                   readiness_hints: on,
                 });
                 setDone(
@@ -287,7 +275,7 @@ function ConsentBox() {
             <span className="text-secondary">
               Arnold bietet dir an harten Tagen eine leichtere Einheit an, wenn
               deine Tageswerte vom Normalbereich abweichen.
-              {renew &&
+              {status.outdated &&
                 " Zum Einschalten erneuerst du die Einwilligung auf den Text oben."}
             </span>
           </span>
@@ -324,8 +312,10 @@ export function HealthConsent({
           {status.granted ? "Erteilt" : "Nicht erteilt"}
         </Badge>
       </div>
-      {status.textIsCurrent ? (
-        <p className="m-0 text-sm text-secondary">{HEALTH_CONSENT_TEXT}</p>
+      {status.text ? (
+        <p className="m-0 text-sm whitespace-pre-line text-secondary">
+          {status.text}
+        </p>
       ) : (
         <p className="m-0 text-sm text-secondary">
           Der Einwilligungstext wurde geändert. Öffne Arnold neu, um den
@@ -334,6 +324,22 @@ export function HealthConsent({
       )}
       {done && <Alert color="success" variant="soft" title={done} />}
       {error && <Alert color="danger" variant="soft" title={error} />}
+      {status.outdated && status.text && !confirmRevoke && (
+        <>
+          <span className="text-sm">
+            Deine Einwilligung gilt weiter, bezieht sich aber auf einen früheren
+            Text.
+          </span>
+          <Button
+            color="primary"
+            block
+            loading={pending}
+            onClick={() => void onChange(true)}
+          >
+            Neuem Text zustimmen
+          </Button>
+        </>
+      )}
       {status.granted ? (
         confirmRevoke ? (
           <>
@@ -374,7 +380,7 @@ export function HealthConsent({
           </Button>
         )
       ) : (
-        status.textIsCurrent && (
+        status.text && (
           <Button
             color="primary"
             block

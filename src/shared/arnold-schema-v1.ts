@@ -1044,6 +1044,11 @@ export const ArnoldBodyWeightSchema = z
 /* ------------------------------------------------------- running (1.1.0) */
 
 const runSeconds = z.number().int().nonnegative().max(RUN_LIMITS.maxSeconds);
+const doneRunSeconds = z
+  .number()
+  .int()
+  .nonnegative()
+  .max(RUN_LIMITS.maxResultSeconds);
 const runMeters = z.number().int().nonnegative().max(RUN_LIMITS.maxMeters);
 const bpm = z.number().int().min(30).max(250);
 const weekday = z.number().int().min(1).max(7);
@@ -1476,8 +1481,8 @@ export const ArnoldRunSchema = z
     prescription: RunPrescriptionSchema.nullable(),
     rationale: optionalText,
     rules_version: optionalText,
-    timer_s: runSeconds.nullable(),
-    elapsed_s: runSeconds.nullable(),
+    timer_s: doneRunSeconds.nullable(),
+    elapsed_s: doneRunSeconds.nullable(),
     distance_m: runMeters.nullable(),
     distance_source: RunDistanceSourceSchema.nullable(),
     ascent_m: runMeters.nullable(),
@@ -1549,9 +1554,9 @@ export const ArnoldRunSegmentSchema = z
     target_type: RunTargetTypeSchema.nullable(),
     target_low: z.number().int().nonnegative().nullable(),
     target_high: z.number().int().nonnegative().nullable(),
-    timer_s: runSeconds,
+    timer_s: doneRunSeconds,
     distance_m: runMeters,
-    time_in_target_s: runSeconds.nullable(),
+    time_in_target_s: doneRunSeconds.nullable(),
     status: RunSegmentStatusSchema,
     hr_avg_bpm: bpm.nullable(),
     hr_max_bpm: bpm.nullable(),

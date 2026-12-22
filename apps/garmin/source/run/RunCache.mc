@@ -22,6 +22,7 @@ class RunCache {
     }
 
     const MAX_RUNS as Number = 7;
+    static const DEFAULT_MAX_RUN_S as Number = 36000;
     const MAX_SEGMENTS as Number = 80;
 
     private var _store as KeyValueStore;
@@ -54,6 +55,16 @@ class RunCache {
             return null;
         }
         return (dict as Dictionary)["hc"] as Boolean;
+    }
+
+    // The most seconds of a run the server takes: what it said (`ms`), else 10 hours (older servers refuse more).
+    function maxRunSeconds() as Number {
+        var dict = readUpcoming();
+        if (dict == null) {
+            return DEFAULT_MAX_RUN_S;
+        }
+        var said = (dict as Dictionary)["ms"];
+        return said instanceof Number && (said as Number) > DEFAULT_MAX_RUN_S ? said as Number : DEFAULT_MAX_RUN_S;
     }
 
     // Seconds since epoch when the list was loaded, or null.
@@ -141,6 +152,9 @@ class RunCache {
             "at" => now,
             "runs" => kept
         };
+        if (body["ms"] instanceof Number) {
+            record["ms"] = body["ms"];
+        }
         _store.setValue(StoreKeys.RUN_UPCOMING, record as Application.Storage.ValueType);
         for (var j = 0; j < old.size(); j++) {
             var id = old[j]["id"] as String;
@@ -177,6 +191,9 @@ class RunCache {
                 "at" => (dict as Dictionary)["at"],
                 "runs" => kept
             };
+            if ((dict as Dictionary)["ms"] instanceof Number) {
+                record["ms"] = (dict as Dictionary)["ms"];
+            }
             _store.setValue(StoreKeys.RUN_UPCOMING, record as Application.Storage.ValueType);
         }
     }

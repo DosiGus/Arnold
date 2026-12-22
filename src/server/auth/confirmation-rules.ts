@@ -55,10 +55,14 @@ export const CONFIRMATION_RULES: Readonly<Record<string, ConfirmationEntry>> = {
     rule: "ask_in_chat",
     reason: "Trennt die Uhr; sie muss danach neu gekoppelt werden.",
   },
-  set_garmin_health_consent: {
+  revoke_garmin_health_consent: {
     rule: "ask_in_chat",
+    reason: "Der Widerruf löscht alle gespeicherten Messwerte.",
+  },
+  set_garmin_health_consent: {
+    rule: "ask_and_card_click",
     reason:
-      "Erteilt oder widerruft die Einwilligung für Messwerte; ein Widerruf löscht gespeicherte Messwerte.",
+      "In Gesundheitsdaten willigt nur der Nutzer selbst ein, mit dem Klick unter dem Text.",
   },
 
   // Dashboard and analytics
@@ -94,6 +98,7 @@ export const CONFIRMATION_RULES: Readonly<Record<string, ConfirmationEntry>> = {
   show_arnold_mobility: read,
   update_mobility_profile: log,
   log_mobility: log,
+  get_next_workout: read,
   get_workout: read,
   start_workout: log,
   log_workout_sets: log,
@@ -144,11 +149,9 @@ export const CONFIRMATION_RULES: Readonly<Record<string, ConfirmationEntry>> = {
   // Plan
   get_training_plan: read,
   list_training_plans: read,
-  get_plan_history: read,
   validate_training_plan: read,
   compare_plan_versions: read,
   get_plan_editor_context: read,
-  clone_plan_version: draft,
   create_training_plan: draft,
   create_plan_version: draft,
   update_plan_draft: draft,
@@ -179,7 +182,6 @@ export const CONFIRMATION_RULES: Readonly<Record<string, ConfirmationEntry>> = {
 
   // Onboarding
   show_arnold_onboarding: read,
-  start_arnold_onboarding: setup,
   get_onboarding_state: read,
   get_plan_card: read,
   get_exercise_alternatives: read,
@@ -196,7 +198,6 @@ export const CONFIRMATION_RULES: Readonly<Record<string, ConfirmationEntry>> = {
       "Die Bestätigung ist selbst die Rückfrage: der Nutzer bestätigt den Plan in Karte oder Chat.",
   },
   revise_onboarding_plan: setup,
-  get_onboarding_handoff: read,
   cancel_onboarding: {
     rule: "ask_in_chat",
     reason: "Bricht die Einrichtung ab; eine Planbestätigung verfällt.",

@@ -43,6 +43,12 @@ curl -s https://arnold-789221393068.europe-west1.run.app/health
 
 `release` ist der Commit.
 
+## Domain-Prüfung und Rechtsseiten für die OpenAI-Einreichung
+
+- **Domain-Prüfung:** Das Portal nennt ein Token. Beim Deploy mitgeben (`OPENAI_APPS_CHALLENGE_TOKEN=<token>` vor den Befehl setzen); der Server liefert es unter `/.well-known/openai-apps-challenge` als reinen Text. Ohne Variable antwortet die Adresse mit 404. Das Token ist öffentlich, kein Geheimnis. Jeder Deploy ersetzt alle Variablen: solange die Prüfung gebraucht wird, jedes Mal mitgeben.
+- **Domain der Karten:** `_meta.ui.domain` ist der Ursprung aus `ARNOLD_PUBLIC_BASE_URL`; mit einer eigenen Domain ändert sie sich mit.
+- **Impressum:** `/impressum` liefert `public/legal/impressum.html`. Die Datei gibt es erst, wenn eine freigegebene Fassung vorliegt; bis dahin 404. Keine Entwürfe dort ablegen, das Repository ist öffentlich.
+
 ## Schnittstelle `/mcp`: Schalter und Grenzen
 
 - `ARNOLD_MCP_MODERN` (leer = an): beantwortet ChatGPT ohne Handshake, eine Anfrage je Aufruf statt vier. Macht ChatGPT damit Probleme, sofort zurück: `gcloud run services update arnold --region europe-west1 --update-env-vars ARNOLD_MCP_MODERN=off`; dauerhaft `ARNOLD_MCP_MODERN=off` vor den Deploy-Befehl setzen.
@@ -51,7 +57,7 @@ curl -s https://arnold-789221393068.europe-west1.run.app/health
 
 ## Garmin-Tageswerte (persönlicher Schlüssel)
 
-Arnold holt tägliche Gesundheitswerte (Ruhepuls, Stress, Body Battery, Schlaf, HRV) für **genau ein** Konto aus Garmin Connect, wenn dieser Nutzer die Übersicht öffnet (oder gerade eingewilligt hat) und der letzte Abruf mindestens 6 Stunden her ist. Gespeichert wird nur mit seiner Einwilligung (`set_garmin_health_consent`); ein Widerruf löscht die Tageswerte. Garmins Personal-Zugang ist nur für die eigenen Daten gedacht, nicht für alle Nutzer.
+Arnold holt tägliche Gesundheitswerte (Ruhepuls, Stress, Body Battery, Schlaf, HRV) für **genau ein** Konto aus Garmin Connect, wenn dieser Nutzer die Übersicht öffnet (oder gerade eingewilligt hat) und der letzte Abruf mindestens 6 Stunden her ist. Gespeichert wird nur mit seiner Einwilligung (erteilt nur per Klick in der Karte; der Text für dieses Konto nennt die Tageswerte, der Text für alle anderen nicht); ein Widerruf löscht die Tageswerte. Garmins Personal-Zugang ist nur für die eigenen Daten gedacht, nicht für alle Nutzer.
 
 Seit Migration 008 (Schema 8) sammelt Arnold je Tag alles, was Garmin liefert, damit es später in die Analysen für Kraft, Laufen und Erholung einfließen kann (heute nur Speichern, die Scores ändern sich nicht):
 

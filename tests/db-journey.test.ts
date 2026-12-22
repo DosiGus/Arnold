@@ -490,13 +490,15 @@ describe("signed-in users with the database", () => {
     );
     expect(retried.replayed).toBe(true);
     const own = WorkoutContextSchema.parse(
-      (await call(alice, "get_workout", { workout_id: workoutId }))
+      (await call(alice, "get_next_workout", { workout_id: workoutId }))
         .structuredContent,
     );
     expect(own.sets).toHaveLength(1);
 
     // Bob knows the id and still cannot read or touch it.
-    const foreign = await call(bob, "get_workout", { workout_id: workoutId });
+    const foreign = await call(bob, "get_next_workout", {
+      workout_id: workoutId,
+    });
     expect(foreign.isError).toBe(true);
     const write = WriteResponseSchema.parse(
       (
@@ -542,7 +544,7 @@ describe("signed-in users with the database", () => {
           .structuredContent,
       );
     const context = WorkoutContextSchema.parse(
-      (await call(alice, "get_workout", {})).structuredContent,
+      (await call(alice, "get_next_workout", {})).structuredContent,
     );
     const day = context.proposals[0];
     expect(day.session_name).toBe("Beinfokus");
@@ -566,7 +568,7 @@ describe("signed-in users with the database", () => {
     // "So gemacht" with no changes saves Arnold's recommendation: every set
     // reached the plan's repetitions, so one step more, from the bottom.
     const next = WorkoutContextSchema.parse(
-      (await call(alice, "get_workout", {})).structuredContent,
+      (await call(alice, "get_next_workout", {})).structuredContent,
     ).proposals[0].exercises[0];
     expect(next.source).toBe("progression");
     expect(next.progression?.decision).toBe("increase");

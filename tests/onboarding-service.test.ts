@@ -1480,7 +1480,7 @@ describe("one setup per account", () => {
     ).rejects.toMatchObject({ code: "AUTH_REQUIRED" });
   });
 
-  it("does the same through start_arnold_onboarding", async () => {
+  it("does the same through startOnboarding", async () => {
     const service = accountRuntime().onboarding;
     await service.startOnboarding({ request_id: rid() }, account("user-1"));
     await service.updateProfile(

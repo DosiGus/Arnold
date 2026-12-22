@@ -178,7 +178,7 @@ describe("the time limit on /mcp", () => {
             jsonrpc: "2.0",
             id: 3,
             method: "tools/call",
-            params: { name: "get_workout", arguments: {} },
+            params: { name: "get_next_workout", arguments: {} },
           }),
         },
       );

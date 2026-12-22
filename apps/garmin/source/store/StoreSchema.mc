@@ -3,7 +3,6 @@ import Toybox.Lang;
 
 // Runs one migration step of the storage schema. Version 1 is the first one,
 // so there are no steps yet; a later version adds a case per step.
-(:background)
 class SchemaSteps {
 
     function initialize() {
@@ -16,7 +15,6 @@ class SchemaSteps {
 
 // Version of the stored data and its migration. Fails closed: data from a newer
 // app version or with an unreadable version is left untouched.
-(:background)
 module StoreSchema {
     const VERSION as Number = 1;
 

@@ -1,6 +1,6 @@
 /**
  * W6-04b (ARN-WP, Handbuch 4.14, OR-68, OR-83): the watch offers on the
- * server. `get_workout` and the overview show today's offer (route v2 only);
+ * server. `get_next_workout` and the overview show today's offer (route v2 only);
  * a yes is `create_plan_adjustment` with the real `session_id`, a no is
  * `decline_training_offer` (also for the old-plan offer). Reading writes
  * nothing. All data invented.
@@ -28,8 +28,9 @@ import { TOOL_ACCESS } from "../src/server/auth/tool-access";
 import { CONFIRMATION_RULES } from "../src/server/auth/confirmation-rules";
 import { SETUP_GATED_TOOLS } from "../src/server/onboarding/setup-gate";
 import {
-  HEALTH_CONSENT_TEXT,
-  HEALTH_CONSENT_TEXT_VERSION,
+  HEALTH_CONSENT_DAILY_TEXT,
+  HEALTH_CONSENT_DAILY_TEXT_VERSION,
+  coversDailyValues,
 } from "../src/shared/health-consent";
 import { BACKFILL_DAYS } from "../src/server/health/sync";
 import { asCard } from "./fixtures/card-view";
@@ -306,7 +307,7 @@ describe("decline_training_offer", () => {
   });
 });
 
-describe("get_workout", () => {
+describe("get_next_workout", () => {
   it("route v2 carries the field only when there is an offer (none for an old plan)", async () => {
     const dataset = planFixtureDataset("active_ppl");
     const source = Object.assign(new StaticArnoldDataSource(dataset), {
@@ -314,7 +315,7 @@ describe("get_workout", () => {
     });
     const client = await connect({ arnoldSource: source });
     const view = WorkoutContextSchema.parse(
-      (await structured(client, "get_workout")).structuredContent,
+      (await structured(client, "get_next_workout")).structuredContent,
     );
     expect(view.readiness_offer).toBeUndefined();
   });
@@ -322,8 +323,8 @@ describe("get_workout", () => {
 
 describe("the consent", () => {
   it("has a new text version that covers the offers, and the backfill reaches 35 days", () => {
-    expect(HEALTH_CONSENT_TEXT_VERSION).not.toBe("2026-11-10");
-    expect(HEALTH_CONSENT_TEXT).toContain("Angebot");
+    expect(coversDailyValues(HEALTH_CONSENT_DAILY_TEXT_VERSION)).toBe(true);
+    expect(HEALTH_CONSENT_DAILY_TEXT).toContain("Angebot");
     expect(BACKFILL_DAYS).toBe(35);
   });
 });

@@ -13,7 +13,6 @@ import {
 import {
   PLAN_CONTRACT,
   PlanContextSchema,
-  PlanHistorySchema,
   PlanValidationResultSchema,
   PlanVersionComparisonSchema,
   PlanWriteInputs,
@@ -97,8 +96,6 @@ describe("", () => {
         "compare_plan_versions",
         "activate_training_plan",
         "archive_plan_draft",
-        "get_plan_history",
-        "clone_plan_version",
         "get_plan_editor_context",
       ])
         expect(names, `missing ${expected}`).toContain(expected);
@@ -111,7 +108,7 @@ describe("", () => {
         "get_arnold_dashboard",
         "get_arnold_workouts",
         "get_arnold_exercise_progress",
-        "get_workout",
+        "get_next_workout",
         "start_workout",
         "log_workout_sets",
       ])
@@ -164,7 +161,6 @@ describe("", () => {
       for (const name of [
         "get_training_plan",
         "list_training_plans",
-        "get_plan_history",
         "validate_training_plan",
         "compare_plan_versions",
         "get_plan_editor_context",
@@ -200,16 +196,17 @@ describe("", () => {
       expect(plan.version_no).toBe(1);
     });
 
-    it("lists plans and the history", async () => {
+    it("lists plans with their distance to the active one", async () => {
       const list = TrainingPlanListSchema.parse(
         (await call("list_training_plans")).structuredContent,
       );
       expect(list.plan_contract).toBe(PLAN_CONTRACT);
       expect(list.active_plan_version_id).toBe("pfx-v2");
-      const history = PlanHistorySchema.parse(
-        (await call("get_plan_history")).structuredContent,
-      );
-      expect(history.entries.map((e) => e.version.version_no)).toEqual([2, 1]);
+      expect(list.families[0].versions.map((v) => v.version_no)).toEqual([
+        2, 1,
+      ]);
+      expect(Object.keys(list.changes_vs_active)).toEqual(["pfx-v1"]);
+      expect(list.changes_vs_active["pfx-v1"]).toBeGreaterThan(0);
     });
 
     it("validates a draft through the tool", async () => {
@@ -441,8 +438,8 @@ describe("", () => {
       expect(textOf(result)).toMatch(/PLAN_VERSION_NOT_FOUND/);
     });
 
-    it("creates a plan through clone_plan_version as an alias", async () => {
-      const response = await write("clone_plan_version", {
+    it("starts a new draft from an archived version", async () => {
+      const response = await write("create_plan_version", {
         request_id: "mcp-clone",
         source_plan_version_id: "pfx-v1",
       });

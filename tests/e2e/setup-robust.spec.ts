@@ -78,9 +78,7 @@ async function serve(
     await new Promise((ready) => server.once("listening", ready));
     const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     await page.goto(`${base}/health`);
-    await callTool(page, "start_arnold_onboarding", {
-      request_id: crypto.randomUUID(),
-    });
+    await callTool(page, "show_arnold_onboarding", {});
     const saved = await callTool(page, "update_onboarding_profile", {
       request_id: crypto.randomUUID(),
       profile: {

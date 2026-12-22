@@ -920,7 +920,6 @@ export const PlanReadInputs = {
     statuses: z.array(planRow.status).min(1).optional(),
     plan_family_id: id.optional(),
   }),
-  get_plan_history: z.strictObject({ plan_family_id: id.optional() }),
   validate_training_plan: z.strictObject({
     plan_version_id: id,
     /** For "heute" in the run week rules; UTC when omitted. */
@@ -1056,25 +1055,15 @@ export const TrainingPlanListSchema = z.strictObject({
   plan_contract: z.literal(PLAN_CONTRACT),
   active_plan_version_id: id.nullable(),
   families: z.array(TrainingPlanSchema),
+  /**
+   * Differences of each listed version to the active one, by version id
+   * (without the active version; empty without an active plan). "4 changes"
+   * is what makes an old version worth choosing, a bare date is not.
+   */
+  changes_vs_active: z.record(id, nonnegativeInt),
   total_versions: nonnegativeInt,
 });
 export type TrainingPlanList = z.infer<typeof TrainingPlanListSchema>;
-
-export const PlanHistorySchema = z.strictObject({
-  plan_contract: z.literal(PLAN_CONTRACT),
-  active_plan_version_id: id.nullable(),
-  /** Newest first, across families unless one was requested. */
-  entries: z.array(
-    z.strictObject({
-      version: TrainingPlanVersionSummarySchema,
-      /** Difference to the currently active version, when there is one. */
-      change_count_vs_active: nonnegativeInt.nullable(),
-      /** True while this version may still be reused as a basis. */
-      reusable: z.boolean(),
-    }),
-  ),
-});
-export type PlanHistory = z.infer<typeof PlanHistorySchema>;
 
 /** The UI states of the plan editor. The server never infers these. */
 export const PLAN_EDITOR_STATES = [

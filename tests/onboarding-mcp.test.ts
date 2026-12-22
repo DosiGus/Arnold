@@ -108,10 +108,8 @@ afterEach(async () => {
 
 /** Starts a setup through MCP and returns the claim the chat would hold. */
 async function startSetup() {
-  const response = await write("start_arnold_onboarding", {
-    request_id: rid(),
-  });
-  expect(response.ok).toBe(true);
+  const opened = await call("show_arnold_onboarding", {});
+  expect(opened.isError, textOf(opened)).toBeFalsy();
   return {};
 }
 
@@ -169,7 +167,6 @@ describe("tool discovery", () => {
     const names = (await client.listTools()).tools.map((tool) => tool.name);
     for (const expected of [
       "show_arnold_onboarding",
-      "start_arnold_onboarding",
       "get_onboarding_state",
       "update_onboarding_profile",
       "get_onboarding_brief",
@@ -178,7 +175,6 @@ describe("tool discovery", () => {
       "get_onboarding_plan",
       "confirm_onboarding_plan",
       "revise_onboarding_plan",
-      "get_onboarding_handoff",
       "cancel_onboarding",
     ])
       expect(names).toContain(expected);
@@ -241,9 +237,6 @@ describe("tool discovery", () => {
     expect(byName.get("show_arnold_onboarding")!.description).toMatch(
       /Karte zum aktuellen Stand/,
     );
-    expect(byName.get("start_arnold_onboarding")!.description).toMatch(
-      /fortgesetzt|resume_session/i,
-    );
     expect(byName.get("update_onboarding_profile")!.description).toMatch(
       /zusammengeführt/i,
     );
@@ -255,9 +248,6 @@ describe("tool discovery", () => {
     );
     expect(byName.get("confirm_onboarding_plan")!.description).toMatch(
       /ausdrücklich/i,
-    );
-    expect(byName.get("get_onboarding_handoff")!.description).toMatch(
-      /Aktiviert selbst nichts/i,
     );
     expect(byName.get("finish_arnold_setup")!.description).toMatch(
       /wiederholbar/i,
@@ -575,7 +565,6 @@ describe("onboarding outputs", () => {
       return result;
     };
     await record("show_arnold_onboarding");
-    await record("start_arnold_onboarding", { request_id: rid() });
     await record("update_onboarding_profile", {
       request_id: rid(),
       profile: COMPLETE,
@@ -608,7 +597,6 @@ describe("onboarding outputs", () => {
     );
     const plan = submitted.state!.plan!;
     await record("get_onboarding_plan");
-    await record("get_onboarding_handoff");
     await record("confirm_onboarding_plan", {
       request_id: rid(),
       confirmation: {
@@ -981,7 +969,7 @@ describe("confirmation over MCP", () => {
 
   it("reports the handoff without a secret before the finishing step", async () => {
     const { claim, plan } = await confirmedWithoutFinish();
-    const result = await call("get_onboarding_handoff", claim);
+    const result = await call("get_onboarding_state", claim);
     const handoff = OnboardingHandoffSchema.parse(
       (result.structuredContent as { handoff: unknown }).handoff,
     );
@@ -990,7 +978,6 @@ describe("confirmation over MCP", () => {
     expect(handoff.confirmed_plan_version_id).toBe(plan.plan_version_id);
     expect(handoff).not.toHaveProperty("setup_binding");
     expect(JSON.stringify(handoff)).not.toContain("token");
-    expect(textOf(result)).toContain("finish_arnold_setup");
     // Reading the handoff activates nothing.
     const dataset = await runtime.store.read();
     expect(dataset.plans.filter((p) => p.status === "active")).toHaveLength(0);
@@ -1032,12 +1019,11 @@ describe("confirmation over MCP", () => {
         },
       ],
     });
-    const result = await call("get_onboarding_handoff", claim);
+    const result = await call("get_onboarding_state", claim);
     const handoff = OnboardingHandoffSchema.parse(
       (result.structuredContent as { handoff: unknown }).handoff,
     );
     expect(handoff.status).toBe("superseded");
-    expect(textOf(result)).toContain("Noch nicht übergabebereit");
     const finish = await write("finish_arnold_setup", {
       request_id: rid(),
       ...claim,
@@ -1159,13 +1145,12 @@ describe("cancelling over MCP", () => {
   it("allows a fresh setup afterwards", async () => {
     const claim = await withProfile();
     await write("cancel_onboarding", { request_id: rid(), ...claim });
-    const restarted = await write("start_arnold_onboarding", {
-      request_id: rid(),
-      resume_session: claim,
-    });
-    expect(restarted.ok).toBe(true);
+    const restarted = OnboardingViewSchema.parse(
+      (await call("show_arnold_onboarding", {})).structuredContent,
+    );
+    expect(restarted.resumed).toBe(false);
     // A new setup: the cancelled answers are not carried over.
-    expect(restarted.state!.session.profile.training.days_per_week).toBeNull();
-    expect(restarted.state!.session.status).toBe("COLLECTING_PROFILE");
+    expect(restarted.state.session.profile.training.days_per_week).toBeNull();
+    expect(restarted.state.session.status).toBe("COLLECTING_PROFILE");
   });
 });

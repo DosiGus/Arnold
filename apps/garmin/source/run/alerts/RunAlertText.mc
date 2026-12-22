@@ -60,6 +60,8 @@ module RunAlertText {
             return Lang.format(text(Rez.Strings.RunAlKm), [event.value, pace(event.timeS)]);
         } else if (type == RunAlertEvent.DRINK) {
             return text(Rez.Strings.RunAlDrink);
+        } else if (type == RunAlertEvent.NO_ZONES) {
+            return text(Rez.Strings.RunAlNoZones);
         }
         return text(Rez.Strings.RunAlNoHr);
     }

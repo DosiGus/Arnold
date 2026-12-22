@@ -212,7 +212,6 @@ async function runTrackerScenario() {
   const activeId: string = active.plan_version_id;
   await call("get_training_plan", {});
   await call("list_training_plans", {});
-  await call("get_plan_history", {});
   await call("validate_training_plan", { plan_version_id: activeId });
   const draft = card(
     await call("create_plan_version", {
@@ -239,7 +238,7 @@ async function runTrackerScenario() {
     expected_row_revision: renamed.row_revision,
   });
   const clone = card(
-    await call("clone_plan_version", {
+    await call("create_plan_version", {
       request_id: rid(),
       source_plan_version_id: activeId,
     }),
@@ -310,6 +309,7 @@ async function runTrackerScenario() {
   }
 
   // workouts
+  await call("get_next_workout", {});
   await call("get_workout", {});
   const started = card(
     await call("start_workout", {
@@ -350,7 +350,7 @@ async function runTrackerScenario() {
       ],
     }),
   ).result;
-  await call("get_workout", { workout_id: started.workout_id });
+  await call("get_next_workout", { workout_id: started.workout_id });
   const set = logged?.sets?.[0] ?? { set_id: "missing", row_revision: 1 };
   const updated =
     card(
@@ -367,7 +367,7 @@ async function runTrackerScenario() {
     expected_row_revision: updated.row_revision,
   });
   const current =
-    card(await call("get_workout", { workout_id: started.workout_id }))
+    card(await call("get_next_workout", { workout_id: started.workout_id }))
       .workout ?? {};
   const completed = card(
     await call("complete_workout", {
@@ -542,9 +542,8 @@ async function runTrackerScenario() {
 
 async function runOnboardingScenario() {
   await onboard("show_arnold_onboarding");
-  await onboard("start_arnold_onboarding", { request_id: rid() });
   await onboard("cancel_onboarding", { request_id: rid() });
-  await onboard("start_arnold_onboarding", { request_id: rid() });
+  await onboard("show_arnold_onboarding");
   await onboard("update_onboarding_profile", {
     request_id: rid(),
     profile: {
@@ -585,7 +584,6 @@ async function runOnboardingScenario() {
     plan_item_id: plan.sessions[0].exercises[0].plan_item_id,
   });
   await onboard("get_onboarding_plan");
-  await onboard("get_onboarding_handoff");
   await onboard("revise_onboarding_plan", {
     request_id: rid(),
     reason: "Andere Übungen",
@@ -630,13 +628,11 @@ describe("model-visible tool output (D-20)", () => {
         "get_plan_editor_context",
         "get_training_plan",
         "list_training_plans",
-        "get_plan_history",
         "validate_training_plan",
         "compare_plan_versions",
         "create_plan_version",
-        "clone_plan_version",
         "create_training_plan",
-        "get_workout",
+        "get_next_workout",
         "start_workout",
         "log_workout_sets",
         "complete_workout",
@@ -644,7 +640,6 @@ describe("model-visible tool output (D-20)", () => {
         "create_training_goal",
         "get_plan_adjustments",
         "show_arnold_onboarding",
-        "start_arnold_onboarding",
         "update_onboarding_profile",
         "get_onboarding_state",
         "get_plan_card",
@@ -719,7 +714,7 @@ describe("model-visible tool output (D-20)", () => {
     expect(parse("get_plan_editor_context", PlanContextSchema).tracker_id).toBe(
       trackerId,
     );
-    expect(parse("get_workout", WorkoutContextSchema).tracker_id).toBe(
+    expect(parse("get_next_workout", WorkoutContextSchema).tracker_id).toBe(
       trackerId,
     );
   });

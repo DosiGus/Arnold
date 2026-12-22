@@ -67,11 +67,13 @@ export function deletionSummary(): { stored_items: string[] } {
       "Dein Laufprofil, deine Läufe mit Abschnitten und Zwischenzeiten, Pulszonen und geplante Läufe",
       "Deine von Arnold geplanten und deine erledigten Cardio-Einheiten",
       "Deine Haltezeiten und Satzzeiten sowie die Sitzungsanstrengung deiner Trainings",
+      "Deine Mobility-Einstellungen und Mobility-Einheiten",
       "Deine Ziele und Körpergewichtseinträge",
       "Dein Einrichtungsstand mit Profilangaben",
       "Deine Bestätigungen des Gesundheitshinweises (Textversion und Zeitpunkt)",
       "Das Protokoll deiner Speichervorgänge und das Änderungsprotokoll",
       "Deine gekoppelten Garmin-Uhren, ihre Trainingsaufzeichnungen und Messwerte",
+      "Deine Tageswerte aus Garmin Connect, falls Arnold sie abruft, und deine Einwilligung",
     ],
   };
 }

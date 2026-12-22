@@ -583,7 +583,7 @@ export class OnboardingService {
    * checked against the principal once more. It fails closed with a code:
    * no setup (`SESSION_NOT_FOUND`), a cancelled one (`SESSION_CANCELLED`) or
    * an expired one (`SESSION_EXPIRED`). It never starts a new setup; only
-   * `show_arnold_onboarding` and `start_arnold_onboarding` do that.
+   * `show_arnold_onboarding` does that.
    *
    * A completed setup opens (read-only by the state machine). A write whose
    * `request_id` this setup already applied opens even after it ended, so a
@@ -1417,7 +1417,9 @@ export class OnboardingService {
   /* ------------------------------------------------------------- operations */
 
   /**
-   * Starts a setup, or continues one.
+   * Starts a setup, or continues one. No tool of its own: the chat and the
+   * card start through `openOnboarding` (`show_arnold_onboarding`), which
+   * begins the same way. This variant answers like a write, with a receipt.
    *
    * Resuming is tried first and deliberately falls back to a fresh session when
    * the old one is gone or expired: "Ich möchte Arnold einrichten" must never

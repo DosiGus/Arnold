@@ -53,6 +53,8 @@ class PlannedSet {
 
 // One exercise of the day with everything the screens and the upload need.
 class PlannedExercise {
+    const MAX_WARMUP as Number = 5;
+
     var planItemId as String or Null;    // null for an exercise added during the workout
     var catIdx as Number;                // the catalog entry it shows (changes with a swap)
     var options as Array<Number>;        // catalog entries it can be: the planned one and its alternatives
@@ -78,6 +80,9 @@ class PlannedExercise {
     // Superset group of the plan item ("sg", ARN-WP W5-05); null: none (an older server, or a plain exercise).
     // Two exercises that follow each other with the same group are a pair the player alternates (TrainingSession).
     var supersetGroup as Number or Null;
+    // The ramp before the first working set (plan item "w"), as the plugin shows it: [reps, grams] each.
+    // Empty without one (an older server, a swapped or added exercise). Never a set of the workout.
+    var warmup as Array<PlannedSet>;
 
     function initialize(item as Dictionary, entry as Dictionary, plannedSets as Array<PlannedSet>) {
         planItemId = item["id"] instanceof String ? item["id"] as String : null;
@@ -119,6 +124,7 @@ class PlannedExercise {
         if (group instanceof Number && (group as Number) >= 1 && (group as Number) <= 20) {
             supersetGroup = group as Number;
         }
+        warmup = warmupOf(item["w"] as Object or Null);
         goalTarget = null;
         goalInReps = false;
         goalPermille = null;
@@ -133,6 +139,22 @@ class PlannedExercise {
                 goalPermille = progress instanceof Number ? progress as Number : null;
             }
         }
+    }
+
+    // [[reps, load_g], ...]; a malformed step drops the whole ramp rather than showing half of it.
+    hidden function warmupOf(steps as Object or Null) as Array<PlannedSet> {
+        var list = [] as Array<PlannedSet>;
+        if (!(steps instanceof Array) || (steps as Array).size() > MAX_WARMUP) {
+            return list;
+        }
+        for (var i = 0; i < (steps as Array).size(); i++) {
+            var step = (steps as Array)[i];
+            if (!(step instanceof Array) || (step as Array).size() != 2 || !((step as Array)[0] instanceof Number) || !((step as Array)[1] instanceof Number)) {
+                return [] as Array<PlannedSet>;
+            }
+            list.add(new PlannedSet((step as Array)[0] as Number, (step as Array)[1] as Number, PlannedSet.SIDE_BOTH));
+        }
+        return list;
     }
 
     // A hold exercise counts down instead of counting repetitions.

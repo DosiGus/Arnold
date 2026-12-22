@@ -2103,6 +2103,7 @@ export const OnboardingToolInputs = {
     card: OnboardingCardSchema.optional(),
   }),
   /** Continues the account's open setup, or starts one. */
+  /** Service input only, not a tool (see `startOnboarding`). */
   start_arnold_onboarding: z.object({ ...request }),
   get_onboarding_state: z.object({}),
   /**
@@ -2177,6 +2178,7 @@ export const OnboardingToolInputs = {
     ...expected,
     reason: freeText.optional(),
   }),
+  /** Service input only, not a tool; `finish_arnold_setup` runs it. */
   get_onboarding_handoff: z.object({}),
   /** Activates the confirmed plan and completes the setup. Safe to repeat. */
   finish_arnold_setup: z.object({ ...request }),

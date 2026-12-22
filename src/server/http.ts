@@ -118,7 +118,24 @@ export const LEGAL_PAGES: Readonly<Record<string, string>> = Object.freeze({
   "/datenschutz": "datenschutz.html",
   "/bedingungen": "bedingungen.html",
   "/support": "support.html",
+  // 404 until an approved version lies in public/legal/.
+  "/impressum": "impressum.html",
 });
+
+/**
+ * The token OpenAI asks for to verify the domain of a plugin submission. It
+ * is public by design (served to anyone); null without the variable, and a
+ * malformed value stops the start.
+ */
+export function openaiChallengeFrom(env: NodeJS.ProcessEnv): string | null {
+  const raw = env.OPENAI_APPS_CHALLENGE_TOKEN;
+  if (raw === undefined || raw === "") return null;
+  if (!/^[A-Za-z0-9._~+/=-]{1,256}$/.test(raw))
+    throw new Error(
+      "OPENAI_APPS_CHALLENGE_TOKEN muss genau das Token aus dem OpenAI-Portal sein, ohne Leerzeichen, Anführungszeichen oder Zeilenumbruch.",
+    );
+  return raw;
+}
 
 /** The release id for /health. A malformed value stops the start. */
 export function releaseFrom(env: NodeJS.ProcessEnv): string | null {
@@ -212,6 +229,7 @@ export function createHttpApp(options: ServerOptions = {}) {
   const env = withDefaultProfile(options);
   const mcpTimeoutMs = mcpTimeoutFrom(env);
   const release = releaseFrom(env);
+  const openaiChallenge = openaiChallengeFrom(env);
   const mode = writeModeFromEnv(env);
   if (
     options.database &&
@@ -392,7 +410,15 @@ export function createHttpApp(options: ServerOptions = {}) {
       release,
     });
   });
-  // Privacy notice, terms and support for the beta. Content comes from
+  // Domain check of the plugin submission: only the token, as plain text.
+  app.get("/.well-known/openai-apps-challenge", (_req, res) => {
+    res
+      .type("text/plain; charset=utf-8")
+      .setHeader("Cache-Control", "no-store");
+    if (openaiChallenge === null) res.status(404).send("Nicht eingerichtet.");
+    else res.send(openaiChallenge);
+  });
+  // Privacy notice, terms, support and imprint. Content comes from
   // public/legal/ (owned by operations); a missing file is a 404, never a
   // placeholder. Static HTML only: no scripts, no external resources.
   for (const [path, file] of Object.entries(LEGAL_PAGES))
