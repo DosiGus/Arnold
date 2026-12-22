@@ -132,7 +132,7 @@ describe("chosen strength days are strength sessions", () => {
     }
   });
 
-  test("fewer strength sessions than chosen days are always counted out", async () => {
+  test("a beginner's four strength days and two runs are planned as chosen", async () => {
     const state = await planned({
       minutes: 60,
       strengthStand: BEGINNER,
@@ -143,11 +143,9 @@ describe("chosen strength days are strength sessions", () => {
       days: 6,
       runDays: ["wed", "sat"],
     });
-    const n = state.plan.sessions.length;
-    expect(n).toBeLessThan(4);
-    expect(limitsOf(state)).toContain(
-      `statt 6 Trainingstage pro Woche, damit du dich gut erholst. Darin: ${n} Krafteinheiten.`,
-    );
+    expect(state.plan.sessions).toHaveLength(4);
+    expect(state.plan.run_sessions).toHaveLength(2);
+    expect(limitsOf(state)).toContain("Zum Einstieg reichen meist 3 Krafttage");
   });
 
   test("answers with the old meaning of the days: fewer sessions are explained", async () => {

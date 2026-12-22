@@ -49,6 +49,7 @@ import {
   PEAK_WEEKS,
   RUN_WALK_BLOCK_MIN_REPS,
   RUN_WALK_BUFFER_S,
+  BEGINNER_MAX_RUNS,
   RUN_WALK_SESSIONS_PER_WEEK,
   RUN_WALK_START,
   SINGLE_RUN_GROWTH,
@@ -359,8 +360,6 @@ export interface TemplateRuns {
   run_walk: boolean;
   /** Slot ids that never lie on two consecutive days, cyclic (R-F96-02). */
   not_adjacent: string[];
-  /** R-F96-02: run-walk is at most 3 a week; the runs asked for when capped. */
-  run_walk_capped_from: number | null;
   /** R-F101-03, R-F5-07: the needed long run is above the user's limit. */
   feasibility_codes: FeasibilityCode[];
   /** Weekly limit applied (F46 growth, U-a-42 strength priority); null = none known. */
@@ -486,7 +485,6 @@ export function planTemplateRuns(input: TemplateRunsInput): TemplateRuns {
     combine_strength_min: null,
     run_walk: false,
     not_adjacent: [],
-    run_walk_capped_from: null,
     feasibility_codes: [],
     week_limit_min: null,
     over_week_limit: false,
@@ -514,23 +512,38 @@ export function planTemplateRuns(input: TemplateRunsInput): TemplateRuns {
           cap,
         )
       : null;
+  // More runs than the handbook advises a beginner (F14, R-F96-02): the
+  // number stays, the week gets no hard run and only the minutes of the
+  // advised number (owner, 22.12.2026).
+  const advisedRuns = input.run_walk
+    ? RUN_WALK_SESSIONS_PER_WEEK
+    : level === "beginner"
+      ? BEGINNER_MAX_RUNS
+      : Number.POSITIVE_INFINITY;
+  const aboveAdvised = runs > advisedRuns;
   const placement: RunSlot["placement"] = combine
     ? "after_strength"
     : "own_day";
   const drafts: Draft[] = [];
   let maxHard = 0;
-  let cappedFrom: number | null = null;
   let weekLimit: number | null = null;
 
   if (input.run_walk) {
-    const count = Math.min(runs, RUN_WALK_START_PER_WEEK);
-    if (count < runs) cappedFrom = runs;
+    // R-F96-02 names three sessions a week. The user's number holds; with
+    // more of them the week keeps the minutes of the recommended number.
+    const count = runs;
+    const advised = Math.min(runs, advisedRuns);
     const own = count - Math.min(tail, count);
     for (let i = 0; i < count; i++) {
       const after = i >= own && tailMinutes !== null;
       const minutes = after
         ? tailMinutes.run_min
-        : (combined?.run_min ?? runWalkMinutes(input.session_minutes));
+        : (combined?.run_min ??
+          runWalkMinutes(
+            advised < count
+              ? (runWalkMinutes(input.session_minutes) * advised) / count
+              : input.session_minutes,
+          ));
       drafts.push({
         id: `R${i + 1}`,
         type: "run_walk",
@@ -571,7 +584,7 @@ export function planTemplateRuns(input: TemplateRunsInput): TemplateRuns {
       physical_job_early: input.physical_job_early ?? false,
     });
     if (input.phase === "taper") maxHard = Math.min(maxHard, 1);
-    if (input.inactive_first_weeks === true) maxHard = 0;
+    if (input.inactive_first_weeks === true || aboveAdvised) maxHard = 0;
     // Stresstest r2 (E): "longer" without "faster" (and no race) builds
     // the endurance base: always one easy run besides the long one, and one
     // hard run fewer than the week allows from three runs on.
@@ -662,7 +675,7 @@ export function planTemplateRuns(input: TemplateRunsInput): TemplateRuns {
         work: 0,
       });
     }
-    weekLimit = fitMinutes(drafts, input, runs);
+    weekLimit = fitMinutes(drafts, input, runs, advisedRuns);
   }
 
   const result: TemplateRuns = {
@@ -673,7 +686,6 @@ export function planTemplateRuns(input: TemplateRunsInput): TemplateRuns {
     combine_strength_min: (combined ?? tailMinutes)?.strength_min ?? null,
     run_walk: input.run_walk,
     not_adjacent: input.run_walk ? drafts.map((d) => d.id) : [],
-    run_walk_capped_from: cappedFrom,
     feasibility_codes: feasibility,
   };
   for (const d of drafts) {
@@ -686,9 +698,6 @@ export function planTemplateRuns(input: TemplateRunsInput): TemplateRuns {
     weekLimit !== null && result.run_minutes_week > weekLimit;
   return result;
 }
-
-/** Run-walk sessions a week (R-F96-02), kept as an alias of the constant (OR-37). */
-export const RUN_WALK_START_PER_WEEK = RUN_WALK_SESSIONS_PER_WEEK;
 
 /**
  * Minutes of a run-walk session at the start stage (R-F96-02, U-b-19): 5 min
@@ -749,6 +758,7 @@ function fitMinutes(
   drafts: Draft[],
   input: TemplateRunsInput,
   runs: number,
+  advised: number,
 ): number | null {
   const long = drafts.find((d) => d.long);
   const easy = drafts.filter((d) => !d.long && d.type === "base");
@@ -773,6 +783,13 @@ function fitMinutes(
   // Kevin 22.12.2026: runs of a sensible length come first, so up to there.
   if (input.priority === "strength")
     limits.push(STRENGTH_PRIORITY_RUN_MIN_WEEK_HINT);
+  // Beginner above the advised number of runs: the minutes of that number.
+  if (runs > advised)
+    limits.push(
+      Math.round(
+        (drafts.reduce((sum, d) => sum + d.planned, 0) * advised) / runs,
+      ),
+    );
   const limit = Math.min(
     ...limits.filter((v): v is number => v !== null),
     Number.POSITIVE_INFINITY,

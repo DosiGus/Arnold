@@ -290,15 +290,12 @@ describe("B01 to B37, one by one (E5 1.3)", () => {
     ).toEqual([]);
   });
 
-  // OR-56 Nr. 1 (Kevin, W2-09c; was test.fails, OR-49): R-F14-01 goes
-  // before E5 B07: a run beginner has at most 4 days, so the option 4 + 2
-  // becomes 2 strength units and 2 run-walk runs, with beginner_days_capped.
-  test("B07 after option 4 + 2: 2 strength units and 2 run-walk runs on 4 days (OR-56)", () => {
+  // Owner, 22.12.2026 (replaces OR-56 Nr. 1): the option 4 + 2 is 4 + 2.
+  test("B07 after option 4 + 2: 4 strength units and 2 run-walk runs", () => {
     const t = tplOf("B07-4+2");
-    expect(t.runs).toHaveLength(2);
-    expect(t.sessions.filter((s) => !s.supplementary)).toHaveLength(2);
-    expect(trainingDays(t)).toHaveLength(4);
-    expect(t.notices.map((n) => n.code)).toContain("beginner_days_capped");
+    expect(t.runs.map((r) => r.run_type)).toEqual(["run_walk", "run_walk"]);
+    expect(t.sessions.filter((s) => !s.supplementary)).toHaveLength(4);
+    expect(trainingDays(t)).toHaveLength(6);
   });
 
   test("B08 strength beginner, experienced runner: running priority, weeks 1 to 4 light legs only", () => {
@@ -320,13 +317,9 @@ describe("B01 to B37, one by one (E5 1.3)", () => {
     expect(t.max_hard_runs).toBeLessThanOrEqual(1);
   });
 
-  test("B09a/b beginner wants 6 days: 3 full-body days with notice; with the upper/lower wish 4", () => {
-    const a = tplOf("B09a");
-    expect(trainingDays(a)).toEqual([1, 3, 5]);
-    expect(a.notices.map((n) => n.code)).toContain("beginner_days_capped");
-    expect(a.sessions.every((s) => s.template.startsWith("fb_"))).toBe(true);
-    const b = tplOf("B09b");
-    expect(weekCodes(b)).toEqual(["K0", "Kh", "R", "K0", "Kh", "R", "R"]);
+  test("B09a/b beginner wants 6 days: 6 days, also with the upper/lower wish", () => {
+    for (const id of ["B09a", "B09b"])
+      expect(trainingDays(tplOf(id)), id).toEqual([1, 2, 3, 4, 5, 6]);
   });
 
   test("B10 fixed days Mo Di Mi: lower heavy, upper, full body light; never K-h on consecutive days", () => {

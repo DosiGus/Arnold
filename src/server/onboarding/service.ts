@@ -1351,15 +1351,6 @@ export class OnboardingService {
     );
     const items = input.plan.sessions.flatMap((s) => s.items);
     const weeklyRuns = runs.filter((r) => !r.is_race);
-    // Stresstest r3: the plan's calendar days; a unit without a weekday
-    // leaves them unknown, never too few.
-    const strengthDays = strength.map((s) => s.preferred_weekday ?? null);
-    const unitDays = [
-      ...strengthDays,
-      ...weeklyRuns.map((r) => r.preferred_weekday),
-      ...input.plan.cardio.map((c) => c.weekday),
-    ];
-    const daysKnown = unitDays.every((d) => d !== null);
     const limits = planLimitsOf(
       scaffold.template,
       scaffold.profile,
@@ -1381,13 +1372,6 @@ export class OnboardingService {
         exercise_ids: new Set(items.map((i) => i.exercise_id)),
         ...longRunFact(weeklyRuns),
         hard_runs: weeklyRuns.filter((r) => countsAsHard(r)).length,
-        ...(daysKnown
-          ? {
-              training_weekdays: new Set(unitDays as IsoWeekday[]),
-              strength_weekdays: new Set(strengthDays as IsoWeekday[]),
-            }
-          : {}),
-        heavy_leg_days: week.filter((d) => d.leg_load === "heavy").length,
         ...(wanted !== null
           ? { short_strength_min: summed.strength_minutes_per_session! }
           : {}),

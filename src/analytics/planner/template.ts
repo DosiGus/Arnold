@@ -24,12 +24,9 @@ import {
   NEEDS_REST_DAY_DE,
 } from "../../shared/weekdays.js";
 import {
-  BEGINNER_DAYS_OVERRIDABLE_ABOVE,
-  BEGINNER_MAX_DAYS_TOTAL,
   BEGINNER_MAX_RUNS,
+  BEGINNER_MAX_RUNS_NO_RECENT,
   BEGINNER_MAX_STRENGTH_DAYS_DEFAULT,
-  BEGINNER_MAX_STRENGTH_DAYS_WISH,
-  COMBINE_SESSION_MIN_MIN,
   DECISION_TEXT_MAX,
   DECISIONS_PRIORITY1_MAX,
   EXTRA_MAX_DAYS,
@@ -523,6 +520,13 @@ interface SearchContext {
   runWeekdays: ReadonlySet<IsoWeekday> | null;
   /** W2-09f (l): a beginner (strength or run), for the chain hint of U-a-17. */
   beginner: boolean;
+  /**
+   * Last resort (owner, 22.12.2026): a week the user's numbers leave no
+   * clean place for keeps every unit; a distance the planner otherwise never
+   * builds costs `PENALTY_UNAVOIDABLE`, so as few as possible remain. The
+   * user's named running days weigh more than any distance here.
+   */
+  relaxed?: boolean;
 }
 
 interface Placement {
@@ -538,6 +542,10 @@ interface Placement {
  * keeps the upper hand.
  */
 export const PENALTY_AVOIDABLE_CHAIN = 15;
+
+/** Above every soft cost together: a broken distance is the last choice. */
+const PENALTY_UNAVOIDABLE = 10_000;
+const PENALTY_NAMED_DAY_MISSED = 1_000_000;
 
 /**
  * Cost of a placement's chain of days (OR-67 W2-09f l, OR-72 Nr. 1,
@@ -568,18 +576,25 @@ function pairCost(
   b: Block,
   gap: number,
   ctx: SpacingContext,
+  relaxed: boolean,
 ): number | null {
   let penalty = 0;
   for (const first of entriesOf(a))
     for (const second of entriesOf(b))
       for (const row of pairRules({ first, second, gap }, ctx)) {
-        if (isForbiddenForPlanner(row)) return null;
+        if (isForbiddenForPlanner(row)) {
+          if (!relaxed) return null;
+          penalty += PENALTY_UNAVOIDABLE;
+        }
         penalty += penaltyOf(row);
       }
   if (gap === 1) {
     // R-F96-02: run-walk never on consecutive days.
     const walk = (x: Block) => x.runs.some((r) => r.run_type === "run_walk");
-    if (walk(a) && walk(b)) return null;
+    if (walk(a) && walk(b)) {
+      if (!relaxed) return null;
+      penalty += PENALTY_UNAVOIDABLE;
+    }
     // F11: the same strength session on two consecutive days.
     // Same template: family and leg class (fb_a and fb_light differ).
     if (
@@ -621,7 +636,9 @@ function search(blocks: Block[], ctx: SearchContext): Placement | null {
   const cost: (number | null)[][][] = blocks.map((a) =>
     blocks.map((b) =>
       [0, 1, 2, 3, 4, 5, 6].map((g) =>
-        a === b || g === 0 ? 0 : pairCost(a, b, g, ctx.spacing),
+        a === b || g === 0
+          ? 0
+          : pairCost(a, b, g, ctx.spacing, ctx.relaxed === true),
       ),
     ),
   );
@@ -633,7 +650,9 @@ function search(blocks: Block[], ctx: SearchContext): Placement | null {
         b.runs.length > 0 &&
         ctx.runWeekdays !== null &&
         !ctx.runWeekdays.has(day)
-          ? PENALTY_RUN_WEEKDAY_MISSED
+          ? ctx.relaxed === true
+            ? PENALTY_NAMED_DAY_MISSED
+            : PENALTY_RUN_WEEKDAY_MISSED
           : 0;
       if (!b.runs.some((r) => r.long)) return runDay;
       if (ctx.longWeekday !== null)
@@ -1131,16 +1150,6 @@ export function planTemplate(
     });
     notices.push({ code: "assumed_run_placement_split", data: {} });
   }
-  // K3 (OR-51): combine below COMBINE_SESSION_MIN_MIN has no combined run
-  // (run 20 + change 5 leave no room for the main lift, A-04); the runs go to
-  // free days or fall away with a notice. Every day of a combine week is a
-  // strength day and P2 allows no extra day, so here the runs fall away.
-  // Own notice code: VA-4 mirror pending.
-  const k3 =
-    placement === "combine" &&
-    profile.session_minutes < COMBINE_SESSION_MIN_MIN;
-  let k3Split = false;
-
   // ---------------------------------------------------- runs wanted (R-F1-05, F14, F96)
   const run = running ? profile.run! : null;
   const ranLast3m: boolean | null =
@@ -1161,13 +1170,15 @@ export function planTemplate(
       pause_days: null,
       wish: false,
     });
-  let runsCap = Number.POSITIVE_INFINITY;
-  if (runLevel === "beginner") {
-    runsCap = BEGINNER_MAX_RUNS;
-    // R-F14-05: no runs lately → at most 2.
-    if (ranLast3m !== true) runsCap = 2;
-  }
   const runsWanted: number | null = run?.runs_per_week ?? null;
+  // The user's number of runs holds as given (owner, 22.12.2026). Only where
+  // no number is known does the running stage set it (R-F14-05).
+  const runsCap =
+    runLevel === "beginner"
+      ? ranLast3m === true
+        ? BEGINNER_MAX_RUNS
+        : BEGINNER_MAX_RUNS_NO_RECENT
+      : Number.POSITIVE_INFINITY;
   const runsDefault = (): number => {
     assumptions.push({
       field: "run.runs_per_week",
@@ -1180,22 +1191,15 @@ export function planTemplate(
   const strengthBeginner = strength && strengthLevel === "beginner";
   const beginnerAny = strengthBeginner || (running && runLevel === "beginner");
   const days = Math.floor(profile.days_per_week);
-  // OR-53 Nr. 7 (W2-09c, E5 B09b): the wished number of strength days caps
-  // the strength days (never raises them); null = no wish. OR-61 Nr. 2
-  // (W2-09d): fat loss keeps two strength sessions (R-F9-04, R-F73-01), so a
-  // wish of 1 gives 2 with the notice strength_days_wish_raised.
+  // The wished number of strength days within the total; null = no wish.
+  // It holds as given (owner, 22.12.2026; was at least two with fat loss).
   const wish =
     typeof profile.strength_days_wish === "number" &&
     Number.isFinite(profile.strength_days_wish) &&
     profile.strength_days_wish >= 1
       ? Math.floor(profile.strength_days_wish)
       : null;
-  const wishFloor =
-    strength && profile.primary_goal === "fat_loss"
-      ? FAT_LOSS_MIN_STRENGTH_SESSIONS
-      : 1;
-  const wishEff = wish === null ? null : Math.max(wish, wishFloor);
-  const wished = (n: number) => (wishEff === null ? n : Math.min(n, wishEff));
+  const wished = (n: number) => (wish === null ? n : Math.min(n, wish));
 
   // ---------------------------------------------------- counts (F9, F14, F104, G-3, G-7)
   const counts: Counts = {
@@ -1206,7 +1210,6 @@ export function planTemplate(
     shared: 0,
     days_cap: Math.min(days, EXTRA_MAX_DAYS),
   };
-  let cappedFrom: number | null = null;
   const restConflict = (
     total: number,
     options: PlannerProfilePatch[],
@@ -1218,7 +1221,6 @@ export function planTemplate(
       options,
       optionsDe,
     );
-  // Check the requested week before beginner caps can silently remove days.
   const requestedStrengthDays = strength ? (profile.training_days ?? []) : [];
   const requestedRunDays = run?.run_weekdays ?? [];
   const tooManyStrengthDays =
@@ -1243,29 +1245,16 @@ export function planTemplate(
         : [],
     );
 
+  // Owner's decision (22.12.2026, replaces G-7, OR-56 Nr. 1, OR-61, R-F14-01
+  // and R-F9-04 where they changed days): the user's strength days, runs and
+  // total hold exactly, for beginners too. Care goes into the volume and the
+  // intensity (run minutes, hard runs, leg days), never into the number.
   if (!both) {
-    let n = strength ? wished(days) : days;
-    if (strength && strengthBeginner) {
-      // R-F14-03: three full-body days, four on the wish (upper/lower).
-      const cap =
-        profile.split === "upper_lower"
-          ? BEGINNER_MAX_STRENGTH_DAYS_WISH
-          : BEGINNER_MAX_STRENGTH_DAYS_DEFAULT;
-      if (n > cap) {
-        cappedFrom = n;
-        n = cap;
-      }
-    }
-    if (running) {
-      const wanted = runsWanted !== null && runsWanted < n ? runsWanted : n;
-      let l = Math.min(wanted, runsCap);
-      if (runLevel === "beginner" && l < wanted) cappedFrom = n;
-      if (beginnerAny && l > BEGINNER_MAX_DAYS_TOTAL) {
-        cappedFrom = n;
-        l = BEGINNER_MAX_DAYS_TOTAL;
-      }
-      n = l;
-    }
+    const n = strength
+      ? wished(days)
+      : runsWanted !== null && runsWanted < days
+        ? runsWanted
+        : days;
     if (n > EXTRA_MAX_DAYS)
       return restConflict(
         n,
@@ -1277,140 +1266,54 @@ export function planTemplate(
     counts.days_cap = n;
   } else if (placement === "extra") {
     // R-F104-01: strength days = days_per_week, runs on own days.
-    let k = wished(days);
-    const runsAsked = runsWanted ?? runsDefault();
-    let l = Math.max(1, Math.min(runsAsked, runsCap));
-    // Stresstest r2 (A): the running stage lowers the runs never silently.
-    if (l < runsAsked) cappedFrom = k + runsAsked;
+    const k = wished(days);
+    const l = Math.max(1, runsWanted ?? runsDefault());
     // Kevin 09.12.2026: with the days in total (`days_total`) the runs after
-    // strength are named (`runs_with_strength`, dayBudgetOf). Below 40
-    // minutes (K3) no run follows strength: those runs fall away, they never
-    // take a day beyond the total.
-    const withStrength =
-      profile.days_total !== undefined
-        ? Math.max(0, Math.floor(profile.runs_with_strength ?? 0))
-        : null;
-    if (
-      withStrength !== null &&
-      withStrength > 0 &&
-      profile.session_minutes < COMBINE_SESSION_MIN_MIN
-    ) {
-      const dropped = Math.min(withStrength, l);
-      l = Math.max(0, l - dropped);
-      notices.push({
-        code: "run_dropped_no_light_day",
-        data: { reason: "combine_below_40_min", runs: l },
-      });
-    }
-    // Stresstest r2 (A): runs on a day that is a strength day and a running
-    // day go after the strength there (from 40 minutes, K3), as far as the
-    // running days outside the strength days are too few; they add no day.
-    const sharedRuns = (kk: number, ll: number) => {
-      if (withStrength !== null)
-        return profile.session_minutes < COMBINE_SESSION_MIN_MIN
-          ? 0
-          : Math.max(0, Math.min(withStrength, ll, kk));
+    // strength are named (`runs_with_strength`, dayBudgetOf). Stresstest r2
+    // (A): else the runs on a day that is a strength day and a running day,
+    // as far as the running days outside the strength days are too few.
+    const sharedRuns = () => {
+      if (profile.days_total !== undefined)
+        return Math.max(
+          0,
+          Math.min(Math.floor(profile.runs_with_strength ?? 0), l, k),
+        );
       const fixed = profile.training_days ?? [];
       const wd = run?.run_weekdays ?? [];
-      if (
-        fixed.length === 0 ||
-        wd.length === 0 ||
-        profile.session_minutes < COMBINE_SESSION_MIN_MIN
-      )
-        return 0;
+      if (fixed.length === 0 || wd.length === 0) return 0;
       const runOnly = wd.filter((d) => !fixed.includes(d)).length;
-      const shared = wd.length - runOnly;
-      return Math.max(0, Math.min(ll - runOnly, shared, kk));
+      return Math.max(0, Math.min(l - runOnly, wd.length - runOnly, k));
     };
-    if (k + l - sharedRuns(k, l) > EXTRA_MAX_DAYS) {
+    const shared = sharedRuns();
+    if (k + l - shared > EXTRA_MAX_DAYS) {
       // Stresstest (small): the option itself keeps a rest day; with seven
       // runs it offered "1 Krafttage und 7 Läufe" (eight days).
       const runsKept = Math.min(l, EXTRA_MAX_DAYS - 1);
       const keep = Math.max(1, EXTRA_MAX_DAYS - runsKept);
-      // Stresstest r3: below 40 minutes (K3) no run follows strength, so
-      // that option would leave no run at all.
-      const canCombine = profile.session_minutes >= COMBINE_SESSION_MIN_MIN;
       return restConflict(
-        k + l - sharedRuns(k, l),
+        k + l - shared,
         [
-          ...(canCombine ? [{ run_placement: "combine" as const }] : []),
+          { run_placement: "combine" },
           { days_per_week: keep, run: { runs_per_week: runsKept } },
           { run_placement: "split" },
         ],
         [
-          ...(canCombine
-            ? ["Läufe direkt nach der Kraft in derselben Einheit."]
-            : []),
+          "Läufe direkt nach der Kraft in derselben Einheit.",
           `${keep} ${keep === 1 ? "Krafttag" : "Krafttage"} und ${runsKept} ${runsKept === 1 ? "Lauf" : "Läufe"} an eigenen Tagen.`,
           "Läufe innerhalb deiner Trainingstage.",
         ],
       );
     }
-    // G-3 first: the user's sum above six is a conflict; then the beginner cap (G-7).
-    if (beginnerAny) {
-      // OR-61 Nr. 1 (W2-09d, R-F14-01): the sum of 5 is the user's own only
-      // when days + runs give it; a wish that lowers the strength days must
-      // not turn a sum above 5 into the exception.
-      const cap =
-        days + l - sharedRuns(days, l) === BEGINNER_DAYS_OVERRIDABLE_ABOVE
-          ? BEGINNER_DAYS_OVERRIDABLE_ABOVE
-          : BEGINNER_MAX_DAYS_TOTAL;
-      if (k + l - sharedRuns(k, l) > cap)
-        cappedFrom = Math.max(cappedFrom ?? 0, k + l);
-      while (k + l - sharedRuns(k, l) > cap) {
-        // OR-56 Nr. 1 (Kevin, W2-09c, E5 B07): a run beginner keeps the
-        // larger module giving way first, so 4 strength + 2 runs become
-        // 2 + 2 (R-F14-01 before E5 B07), with beginner_days_capped.
-        if (running && runLevel === "beginner" && k !== l) {
-          if (k > l) k -= 1;
-          else l -= 1;
-        } else if ((priority === "running" ? k : l) > 1) {
-          if (priority === "running") k -= 1;
-          else l -= 1;
-        } else if (k > 1) k -= 1;
-        else l -= 1;
-      }
-    }
-    if (strengthBeginner && k > BEGINNER_MAX_STRENGTH_DAYS_DEFAULT) {
-      cappedFrom ??= k + l;
-      k = BEGINNER_MAX_STRENGTH_DAYS_DEFAULT;
-    }
-    // K3 (OR-51): below 40 minutes no run follows strength, so runs on
-    // strength days only fall away; named for the model, a hint for the user.
-    const fixedAll = profile.training_days ?? [];
-    const wishedOnStrength = (run?.run_weekdays ?? []).filter((d) =>
-      fixedAll.includes(d),
-    ).length;
-    if (
-      fixedAll.length > 0 &&
-      wishedOnStrength > 0 &&
-      profile.session_minutes < COMBINE_SESSION_MIN_MIN &&
-      l > (run?.run_weekdays?.length ?? 0) - wishedOnStrength
-    )
-      notices.push({
-        code: "run_dropped_no_light_day",
-        data: { reason: "combine_below_40_min", runs: l },
-      });
     counts.k = k;
     counts.l = l;
-    counts.shared = sharedRuns(k, l);
-    counts.days_cap = k + l - counts.shared;
+    counts.shared = shared;
+    counts.days_cap = k + l - shared;
     // Days of the total the user gave neither to strength nor to a run stay
     // rest days: the days are strength plus running (Kevin 09.12.2026), so no
     // cardio day is added unasked. Cardio for fat loss stays the finisher
     // after strength.
   } else {
-    let d = days;
-    if (beginnerAny) {
-      const cap =
-        d === BEGINNER_DAYS_OVERRIDABLE_ABOVE
-          ? BEGINNER_DAYS_OVERRIDABLE_ABOVE
-          : BEGINNER_MAX_DAYS_TOTAL;
-      if (d > cap) {
-        cappedFrom = d;
-        d = cap;
-      }
-    }
+    const d = days;
     if (d > EXTRA_MAX_DAYS)
       return restConflict(
         d,
@@ -1419,22 +1322,19 @@ export function planTemplate(
       );
     counts.days_cap = d;
     if (placement === "combine") {
-      // R-F104-02: runs = min(runs, strength days), all after strength.
+      // R-F104-02: every run after a strength session.
       counts.k = wished(d);
-      // A-08 (W2-09a, R-F14-03): a strength beginner keeps three strength
-      // days, four on the upper/lower wish, also with combine.
-      const beginnerCap =
-        profile.split === "upper_lower"
-          ? BEGINNER_MAX_STRENGTH_DAYS_WISH
-          : BEGINNER_MAX_STRENGTH_DAYS_DEFAULT;
-      if (strengthBeginner && counts.k > beginnerCap) {
-        cappedFrom ??= d;
-        counts.k = beginnerCap;
-      }
-      counts.l = k3
-        ? 0
-        : Math.min(runsWanted ?? runsDefault(), counts.k, runsCap);
-      counts.combined = !k3;
+      counts.l = Math.min(runsWanted ?? runsDefault(), counts.k);
+      counts.combined = true;
+    } else if (wish !== null) {
+      // Strength days and total are named: the runs as named, else the rest
+      // (at least one, then on a shared day).
+      counts.k = Math.min(wish, d);
+      counts.l =
+        runsWanted === null
+          ? Math.max(1, d - counts.k)
+          : Math.min(runsWanted, d);
+      counts.shared = Math.max(0, counts.k + counts.l - d);
     } else if (d === 1) {
       counts.k = priority === "running" ? 0 : 1;
       counts.l = priority === "running" ? 1 : 0;
@@ -1445,102 +1345,42 @@ export function planTemplate(
         data: { days: 1 },
       });
     } else {
+      // The number of strength days is not known (answers with the old
+      // meaning of the days): the table of F9 derives it.
       const row =
         profile.primary_goal === "fat_loss" && d === 2 ? "strength" : priority;
       let [k, l] = F9_COUNTS[d]![row];
-      if (row === "strength" && d === 2) {
-        // R-F9-09: two strength days, the run combined on the light day;
-        // K3 (OR-51): below 40 min there is no combined run, it falls away.
-        if (profile.session_minutes < COMBINE_SESSION_MIN_MIN) {
-          l = 0;
-          k3Split = true;
-        } else counts.combined = true;
-      }
+      // R-F9-09: two strength days, the run combined on the light day.
+      counts.combined = row === "strength" && d === 2;
       // R-F9-04, R-F73-01: fat loss keeps at least two strength sessions.
-      if (
-        profile.primary_goal === "fat_loss" &&
-        k < FAT_LOSS_MIN_STRENGTH_SESSIONS &&
-        !counts.combined
-      ) {
-        l -= FAT_LOSS_MIN_STRENGTH_SESSIONS - k;
-        k = FAT_LOSS_MIN_STRENGTH_SESSIONS;
-      }
+      if (profile.primary_goal === "fat_loss" && !counts.combined)
+        k = Math.max(k, FAT_LOSS_MIN_STRENGTH_SESSIONS);
+      if (!counts.combined) l = d - k;
       // R-F9-05/-06: fewer runs by the user's number or the running stage.
-      const limit = Math.min(
-        runsCap,
-        runsWanted !== null && runsWanted < l ? runsWanted : l,
-      );
-      if (limit < l) {
-        const surplus = l - limit;
-        l = limit;
-        if (!counts.combined) k += surplus;
-      }
-      // Kevin 05.12.2026: the user's number of runs counts. More runs than
-      // the table gives take strength days, as far as the running stage
-      // allows and at least three strength days stay (fewer leave no room
-      // to keep hard and long runs away from heavy legs).
-      if (
+      const most = runsWanted ?? runsCap;
+      if (most < l) {
+        if (!counts.combined) k += l - most;
+        l = most;
+      } else if (
+        // Kevin 05.12.2026: more runs than the table gives take strength
+        // days, as long as at least three of those stay (fewer leave no
+        // room to keep hard and long runs away from heavy legs).
         runsWanted !== null &&
-        runsWanted > l &&
         priority !== "running" &&
         !counts.combined
       ) {
-        const more = Math.max(0, Math.min(runsWanted, runsCap) - l);
-        const move = Math.min(more, Math.max(0, k - 3));
+        const move = Math.min(runsWanted - l, Math.max(0, k - 3));
         k -= move;
         l += move;
       }
-      // R-F14-03/-07: a strength beginner keeps at most three strength days.
-      if (strengthBeginner && k > BEGINNER_MAX_STRENGTH_DAYS_DEFAULT) {
-        const surplus = k - BEGINNER_MAX_STRENGTH_DAYS_DEFAULT;
-        k = BEGINNER_MAX_STRENGTH_DAYS_DEFAULT;
-        l = Math.min(l + surplus, runsCap);
-      }
-      // OR-53 Nr. 7: fewer strength days on the wish; the days go to the
-      // runs as far as the running stage and the run wish allow (R-F14-07).
-      if (wishEff !== null && k > wishEff && !counts.combined) {
-        l = Math.min(l + k - wishEff, runsCap, runsWanted ?? runsCap);
-        k = wishEff;
-      }
       counts.k = k;
-      counts.l = Math.max(0, l);
+      counts.l = l;
       // R-F9-03: runner_strength next to the easy run (4 days, running).
-      counts.runner = priority === "running" && d === 4 && k === 1;
+      counts.runner = priority === "running" && d === 4 && counts.k === 1;
     }
   }
-  // OR-61 Nr. 2: the fat-loss minimum won against a wish of 1 strength day.
-  if (wish !== null && counts.k > wish && wishEff !== null && wishEff > wish)
-    notices.push({
-      code: "strength_days_wish_raised",
-      data: { wish, strength_days: counts.k },
-    });
-  if (
-    cappedFrom !== null &&
-    cappedFrom > counts.k + (counts.combined ? 0 : counts.l)
-  ) {
-    const planned = counts.k + (counts.combined ? 0 : counts.l);
-    notices.push({
-      code: "beginner_days_capped",
-      data: { asked: cappedFrom, planned },
-    });
-    decisionReasons.push({
-      reason: "beginner_days_capped",
-      priority: 2,
-      data: { asked: cappedFrom, planned },
-    });
-  }
-  if (both && counts.k > 0 && counts.l === 0 && days > 1) {
+  if (both && counts.k > 0 && counts.l === 0 && days > 1)
     notices.push({ code: "modules_exceed_days", data: { days } });
-  }
-
-  if (k3 || k3Split)
-    notices.push({
-      code: "run_dropped_no_light_day",
-      data: {
-        reason: "combine_below_40_min",
-        runs: counts.l,
-      },
-    });
 
   // ---------------------------------------------------- runs (W2-04)
   const raceDistance = raceDistanceOf(raceKm);
@@ -1566,11 +1406,6 @@ export function planTemplate(
     combined_runs: counts.shared,
     regular_runner: run?.runs_regularly ?? null,
   });
-  if (runs.run_walk_capped_from !== null)
-    notices.push({
-      code: "run_walk_capped",
-      data: { asked: runs.run_walk_capped_from, planned: runs.runs.length },
-    });
   if (runs.over_week_limit)
     notices.push({
       code: "runs_over_week_limit",
@@ -1790,7 +1625,7 @@ export function planTemplate(
       : priority === "running" || (combinedRuns.length > 0 && ctx.runWeekdays)
         ? 0
         : Math.min(1, hInit);
-    for (let h = hInit; h >= hMin; h--) {
+    const build = (h: number) => {
       const units = withinHardUnits({
         strength: strengthUnitsOf(list, h),
         runs: ownRuns,
@@ -1808,7 +1643,13 @@ export function planTemplate(
         heavy: units.strength.filter((s) => s.leg === "heavy").length,
         fixed: list.fixed,
       });
-    }
+      return dropped === 0;
+    };
+    let hosted = false;
+    for (let h = hInit; h >= hMin; h--) hosted = build(h) || hosted;
+    // Every run on a strength day keeps its place: the leg days get lighter
+    // instead (owner, 22.12.2026), never a run dropped.
+    for (let h = hMin - 1; h >= 0 && !hosted; h--) hosted = build(h);
   });
   // R-F104-02: combined runs go on K-0 first, then K-l.
   const noneHosts = (c: Candidate) =>
@@ -1863,88 +1704,69 @@ export function planTemplate(
     placed = search(blocks, ctx);
   }
 
-  // Stresstest r2 (A, E): the user's running days come first. A run that
-  // only fits on another day while a hard run blocks the wished one: the
-  // hard run becomes easy when that brings the runs onto the wished days.
+  // Stresstest r2 (A, E), owner 22.12.2026: the user's numbers and running
+  // days come first. Units that find no place, or a run that only fits on
+  // another day than the named ones, get lighter step by step (U-a-15,
+  // AB-40), never fewer; distances that still remain are the last resort.
   const offWish = (p: Placement | null, bs: Block[]) =>
     p === null || ctx.runWeekdays === null
       ? 0
       : bs.filter(
           (b, i) => b.runs.length > 0 && !ctx.runWeekdays!.has(p.days[i]!),
         ).length;
-  while (placed !== null && offWish(placed, blocks) > 0) {
-    const r = units.runs.map((x) => x.counts_as_hard).lastIndexOf(true);
-    if (r < 0) break;
-    const next: UnitSet = { ...units, runs: [...units.runs] };
-    next.runs[r] = easyRunOf(next.runs[r]!);
-    const nextBlocks = blocksOf(next).blocks;
-    const nextPlaced = search(nextBlocks, ctx);
-    if (
-      nextPlaced === null ||
-      offWish(nextPlaced, nextBlocks) >= offWish(placed, blocks)
-    )
-      break;
-    notices.push({
-      code: "downgraded_for_spacing",
-      data: { step: "Lh", reason: "run_weekdays" },
-    });
-    units = next;
-    blocks = nextBlocks;
-    placed = nextPlaced;
-  }
-
-  // ---------------------------------------------------- downgrade chain (U-a-15, AB-40), then drop
-  const steps: Array<"Lh" | "Kh" | "Llang"> =
+  const settled = () => placed !== null && offWish(placed, blocks) === 0;
+  type Step = "Lh" | "Kh" | "Llang";
+  const lighter = (from: UnitSet, step: Step): UnitSet | null => {
+    const next: UnitSet = {
+      ...from,
+      runs: [...from.runs],
+      strength: from.strength.map((s) => ({ ...s })),
+      cardio: [...from.cardio],
+    };
+    if (step === "Lh") {
+      const c = next.cardio.map((x) => x.counts_as_hard).lastIndexOf(true);
+      const r = next.runs.map((x) => x.counts_as_hard).lastIndexOf(true);
+      if (c >= 0)
+        next.cardio[c] = {
+          ...next.cardio[c]!,
+          intensity: "easy",
+          counts_as_hard: false,
+        };
+      else if (r >= 0) next.runs[r] = easyRunOf(next.runs[r]!);
+      else return null;
+    } else if (step === "Kh") {
+      const s = next.strength.map((x) => x.leg).lastIndexOf("heavy");
+      if (s < 0) return null;
+      next.strength[s]!.leg = "light";
+    } else {
+      const r = next.runs.findIndex((x) => x.long);
+      if (r < 0) return null;
+      // OR-67 W2-09f (i): a long run downgraded to an easy run is no long
+      // run any more, so the session time is its budget (R-F63-04): its
+      // minutes come down to the session (was 66 min at a budget of 30).
+      next.runs[r] = withinSessionBudget(
+        easyRunOf(next.runs[r]!),
+        profile.session_minutes,
+      );
+    }
+    return next;
+  };
+  const steps: Step[] =
     priority === "running" ? ["Kh", "Lh", "Llang"] : ["Lh", "Kh", "Llang"];
-  for (const step of steps) {
-    while (placed === null) {
-      const next: UnitSet = {
-        ...units,
-        runs: [...units.runs],
-        strength: units.strength.map((s) => ({ ...s })),
-        cardio: [...units.cardio],
-      };
-      let changed = false;
-      if (step === "Lh") {
-        const c = next.cardio.map((x) => x.counts_as_hard).lastIndexOf(true);
-        const r = next.runs.map((x) => x.counts_as_hard).lastIndexOf(true);
-        if (c >= 0) {
-          next.cardio[c] = {
-            ...next.cardio[c]!,
-            intensity: "easy",
-            counts_as_hard: false,
-          };
-          changed = true;
-        } else if (r >= 0) {
-          next.runs[r] = easyRunOf(next.runs[r]!);
-          changed = true;
-        }
-      } else if (step === "Kh") {
-        const s = next.strength.map((x) => x.leg).lastIndexOf("heavy");
-        if (s >= 0) {
-          next.strength[s]!.leg = "light";
-          changed = true;
-        }
-      } else {
-        const r = next.runs.findIndex((x) => x.long);
-        if (r >= 0) {
-          // OR-67 W2-09f (i): a long run downgraded to an easy run is no long
-          // run any more, so the session time is its budget (R-F63-04): its
-          // minutes come down to the session (was 66 min at a budget of 30).
-          next.runs[r] = withinSessionBudget(
-            easyRunOf(next.runs[r]!),
-            profile.session_minutes,
-          );
-          changed = true;
-        }
-      }
-      if (!changed) break;
-      notices.push({ code: "downgraded_for_spacing", data: { step } });
+  for (const step of steps)
+    while (!settled()) {
+      const next = lighter(units, step);
+      if (next === null) break;
+      notices.push({
+        code: "downgraded_for_spacing",
+        data: placed === null ? { step } : { step, reason: "run_weekdays" },
+      });
       units = next;
       ({ blocks } = blocksOf(units));
       placed = search(blocks, ctx);
     }
-  }
+  if (!settled() && blocks.length <= allowed.length)
+    placed = search(blocks, { ...ctx, relaxed: true });
   while (placed === null || blocks.length > allowed.length) {
     // Drop a unit of the secondary module first (U-a-15); cardio before both.
     const next: UnitSet = {
@@ -2891,6 +2713,9 @@ export function planTemplate(
     }
     return out;
   };
+  const manyBeginnerDays =
+    strengthLevel === "beginner" &&
+    counts.k > BEGINNER_MAX_STRENGTH_DAYS_DEFAULT;
   const beforeCap = final;
   const frequencyBeforeCap = frequencyIn(final);
   // B-06 (W3-09c, R-F80-11, U-b-8): after every restore no group stays
@@ -2929,10 +2754,14 @@ export function planTemplate(
       }
     }
     // Kevin 05.12.2026: a chosen focus is the wish that lifts the cap.
+    // A beginner with more strength days than advised (owner, 22.12.2026)
+    // keeps the days, not more sets: the upper end of the beginner range.
     const capOf = (g: VolumeGroup) =>
       volume.focus.groups.includes(g)
         ? WEEKLY_SETS_CAP_FOCUS
-        : WEEKLY_SETS_HARD_CAP_NO_WISH;
+        : manyBeginnerDays
+          ? (volume.weekly_sets[g]?.range_max ?? WEEKLY_SETS_HARD_CAP_NO_WISH)
+          : WEEKLY_SETS_HARD_CAP_NO_WISH;
     const group = [...totals.entries()]
       .filter(([g, v]) => v > capOf(g) + 1e-9)
       .map(([g]) => g)
@@ -3003,6 +2832,12 @@ export function planTemplate(
         (c) =>
           c.slot.role !== "main" &&
           !keep.has(c.slot.slot_id) &&
+          // Never the last main or secondary place of its session.
+          final.sessions.every(
+            ({ slots }) =>
+              !slots.includes(c.slot) ||
+              slots.some((x) => x !== c.slot && x.required),
+          ) &&
           (patternCount.get(c.slot.pattern) ?? 0) > 1 &&
           (withTarget
             ? (c.credits[group] ?? 0) > 0

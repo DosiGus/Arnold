@@ -562,44 +562,44 @@ describe("E5 B cases", () => {
     }
   });
 
-  test("B09a beginner wants 6 days: 3 full-body days with notice", () => {
-    const t = plan(p0({ strength_level: "beginner", days_per_week: 6 }));
-    expect(trainingDays(t)).toEqual([1, 3, 5]);
-    expect(t.sessions.every((s) => s.template.startsWith("fb_"))).toBe(true);
-    expect(t.notices).toContainEqual({
-      code: "beginner_days_capped",
-      data: { asked: 6, planned: 3 },
-    });
-    expect(restDays(t)).toBeGreaterThanOrEqual(2);
+  // Owner, 22.12.2026 (replaces G-7): a beginner gets the days asked for; the
+  // sets of the week stay at those of a beginner.
+  test("B09a beginner wants 6 days: 6 days, never above the beginner's sets", () => {
+    const beginner = (over: Partial<PlannerProfile>) =>
+      plan(p0({ strength_level: "beginner", ...over }));
+    for (const days of [4, 5, 6]) {
+      const t = beginner({ days_per_week: days });
+      expect(trainingDays(t)).toHaveLength(days);
+      expect(restDays(t)).toBe(7 - days);
+      for (const [group, e] of Object.entries(t.weekly_sets))
+        expect(e!.target, `${days} ${group}`).toBeLessThanOrEqual(e!.range_max);
+    }
   });
 
-  test("B09b beginner wish for upper/lower: Mo Ober, Di Unter, Do Ober, Fr Unter", () => {
+  test("B09b beginner wish for upper/lower on four days: Mo Ober, Di Unter, Do Ober, Fr Unter", () => {
     const t = plan(
       p0({
         strength_level: "beginner",
-        days_per_week: 6,
+        days_per_week: 4,
         split: "upper_lower",
       }),
     );
     expect(week(t)).toEqual(["K0", "Kh", "R", "K0", "Kh", "R", "R"]);
   });
 
-  test("B09c/d beginner with both modules: 4 days by default, 5 on an explicit 5, never 6 (G-7)", () => {
-    const beginner = (days: number) =>
-      plan(
-        withRun({
-          strength_level: "beginner",
-          days_per_week: days,
-          primary_goal: "general_fitness",
-        }),
-      );
-    expect(trainingDays(beginner(6))).toHaveLength(4);
-    expect(beginner(6).notices.map((n) => n.code)).toContain(
-      "beginner_days_capped",
-    );
-    expect(trainingDays(beginner(5))).toHaveLength(5);
-    expect(trainingDays(beginner(4))).toHaveLength(4);
-    expect(restDays(beginner(5))).toBeGreaterThanOrEqual(2);
+  test("B09c/d beginner with both modules: the days asked for", () => {
+    for (const days of [2, 3, 4, 5, 6])
+      expect(
+        trainingDays(
+          plan(
+            withRun({
+              strength_level: "beginner",
+              days_per_week: days,
+              primary_goal: "general_fitness",
+            }),
+          ),
+        ),
+      ).toHaveLength(days);
   });
 
   test("B10 fixed days Mo Di Mi: lower heavy, upper, full body light (R-F12-02)", () => {
@@ -1040,12 +1040,8 @@ describe("property test (P2, P3, P4, P7, P10, P17, I-03)", () => {
       expect(days.length, where).toBeLessThanOrEqual(
         extra ? 6 : profile.days_per_week,
       );
-      // P3: a rest day; beginners two.
+      // P3: a rest day (the number of days is the user's, 22.12.2026).
       expect(restDays(t), where).toBeGreaterThanOrEqual(1);
-      const beginner =
-        (profile.modules.strength && t.levels.strength === "beginner") ||
-        (profile.modules.running && t.levels.run === "beginner");
-      if (beginner) expect(restDays(t), where).toBeGreaterThanOrEqual(2);
       // P4: fixed days. Stresstest r2: with extra the fixed days are the
       // strength days; runs on their own days may lie besides them.
       if (profile.training_days)
@@ -1054,7 +1050,12 @@ describe("property test (P2, P3, P4, P7, P10, P17, I-03)", () => {
           : days)
           expect(profile.training_days, where).toContain(d);
       // P7 and every other pair the planner never builds.
-      expect(forbiddenPairs(t), where).toEqual([]);
+      // Run-walk on neighbouring days only where nothing else is left.
+      const free = profile.training_days === null && t.runs.length <= 3;
+      expect(
+        forbiddenPairs(t).filter((x) => free || !x.startsWith("run_walk@")),
+        where,
+      ).toEqual([]);
       // P10: hard units and heavy days with runs.
       if (t.runs.length > 0) {
         expect(hardUnits(t), where).toBeLessThanOrEqual(t.max_hard_units_week);

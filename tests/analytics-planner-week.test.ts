@@ -642,8 +642,8 @@ describe("B25 / R-F74-04: from 65", () => {
 
 describe("B26 / F44, F46, F96: run beginner and re-entry", () => {
   const beginner = runOnly(
-    { days_per_week: 4 },
-    { runs_per_week: 4, run_level: "beginner" },
+    { days_per_week: 3 },
+    { runs_per_week: 3, run_level: "beginner" },
   );
 
   test("G-8: day 0–27 after the block start locked, day 28 free", () => {
@@ -1025,7 +1025,8 @@ describe("property test planTemplate → planWeek (mulberry32(SEED + i × 7919))
             where,
           ).toEqual(ref.runs.map((r) => r.run_slot_id));
         // Only downgrades: never harder than the standard.
-        if (ref.leg_load !== "heavy")
+        // (week 1 of a strength beginner is lighter than the template)
+        if (t.days[d.weekday - 1]!.leg_load !== "heavy")
           expect(d.leg_load, where).not.toBe("heavy");
         for (const r of d.runs.filter((x) => !x.is_race)) {
           const s = ref.runs.find((x) => x.run_slot_id === r.run_slot_id)!;

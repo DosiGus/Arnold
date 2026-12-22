@@ -114,6 +114,9 @@ export const BEGINNER_MAX_STRENGTH_DAYS_WISH = 4;
 /** runs/week. Source: F14. */
 export const BEGINNER_MAX_RUNS = 3;
 
+/** Runs a week a beginner without runs in the last three months starts with (R-F14-05). */
+export const BEGINNER_MAX_RUNS_NO_RECENT = 2;
+
 /** week. Source: F14-06. */
 export const BEGINNER_END_MIN_WEEK = 5;
 
@@ -1410,6 +1413,11 @@ export const CONSTANT_META = {
   BEGINNER_MAX_RUNS: {
     unit: "runs/week",
     source: "F14",
+    evidence: "faustregel",
+  },
+  BEGINNER_MAX_RUNS_NO_RECENT: {
+    unit: "runs/week",
+    source: "F14-05",
     evidence: "faustregel",
   },
   BEGINNER_END_MIN_WEEK: {

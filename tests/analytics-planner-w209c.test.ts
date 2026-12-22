@@ -255,11 +255,11 @@ describe("OR-54 Nr. 2: sharp tests of the W2-09b rules", () => {
     );
   });
 
-  test("K2: the taper drops one easy run with taper_run_dropped on its day (sweep #20, race in 4 days)", () => {
+  test("K2: the taper drops one easy run with taper_run_dropped on its day (sweep #20, race in 5 days)", () => {
     const p = randomProfile(mulberry32(SEED + 20 * 7919));
     const c = { p, t: tplOf(p) };
     const std = planWeek(c.t, stateOf(c.t), c.p);
-    const w = planWeek(c.t, stateOf(c.t, { days_to_race: 4 }), c.p);
+    const w = planWeek(c.t, stateOf(c.t, { days_to_race: 5 }), c.p);
     const notes = (w.notices ?? []).filter(
       (x) => x.code === "taper_run_dropped",
     );
