@@ -67,6 +67,30 @@ const fixed = (days: readonly Weekday[] | undefined) =>
 export const dayBudgetLabel = (b: DayBudget): string | null =>
   b.total === null ? null : `${b.daysUsed} von ${b.total} Tagen vergeben`;
 
+/**
+ * The week in one line, as the plan will hold it: "3× Kraft, 1× Laufen, 3
+ * Ruhetage". A run on a strength day is said, or the days do not add up.
+ */
+export function daySummary(b: DayBudget): string {
+  const rest = 7 - b.daysUsed;
+  const shared = b.runsWithStrength;
+  const runs =
+    shared === 0
+      ? ""
+      : shared === b.runSessions
+        ? " (nach dem Krafttraining)"
+        : ` (davon ${shared} nach dem Krafttraining)`;
+  return [
+    ...(b.strengthSessions ? [`${b.strengthSessions}× Kraft`] : []),
+    ...(b.runSessions ? [`${b.runSessions}× Laufen${runs}`] : []),
+    `${rest} ${rest === 1 ? "Ruhetag" : "Ruhetage"}`,
+  ].join(", ");
+}
+
+/** Mobility never counts as a training day (Kevin, 09.12.2026). */
+export const DAYS_BESIDES_DE =
+  "Mobility und Morgenroutine kommen dazu und zählen nicht als Trainingstag.";
+
 export function dayBudgetOf(input: DayBudgetInput): DayBudget {
   const total =
     typeof input.total === "number" && input.total > 0 ? input.total : null;

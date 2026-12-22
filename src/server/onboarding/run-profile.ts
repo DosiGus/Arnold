@@ -64,9 +64,28 @@ export async function recordSetupRunProfile(
   run: OnboardingRun,
   sessionId: string,
   context: unknown,
+  /**
+   * The run answers a finished setup changed: only these are written, so
+   * what the user changed in the run profile since stays.
+   */
+  changed?: readonly string[],
 ): Promise<void> {
   const existing = (await runs.dataset(context)).runProfiles[0] ?? null;
-  const fields = wanted(run);
+  const all = wanted(run);
+  const fields: Partial<typeof all> =
+    changed && existing
+      ? Object.fromEntries(
+          Object.entries(all).filter(
+            ([key]) =>
+              changed.includes(key) ||
+              // Running weekdays or a new status name the number of runs.
+              (key === "runs_per_week" &&
+                (changed.includes("weekdays") ||
+                  changed.includes("background"))),
+          ),
+        )
+      : all;
+  if (!Object.keys(fields).length) return;
   if (existing) {
     const stored: Record<string, unknown> = {
       goal: existing.goal,

@@ -384,8 +384,8 @@ export class DatabaseUserRuntime {
         logStartWeight(this.service, weightKg, requestId, context),
       recordSetupGoals: (goals, sessionId, context) =>
         recordSetupGoals(this.service, goals, sessionId, context),
-      recordRunProfile: (run, sessionId, context) =>
-        recordSetupRunProfile(this.runs, run, sessionId, context),
+      recordRunProfile: (run, sessionId, context, changed) =>
+        recordSetupRunProfile(this.runs, run, sessionId, context, changed),
       recordMobilityProfile: (preference, sessionId, context, hasMat) =>
         recordSetupMobilityProfile(
           this.mobility,

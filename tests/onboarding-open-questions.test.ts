@@ -101,7 +101,11 @@ describe("openQuestions", () => {
         },
       },
     });
-    expect(ids(profile)).toEqual(["run_details", "mobility_details"]);
+    expect(ids(profile)).toEqual([
+      "run_details",
+      "training.run_placement",
+      "mobility_details",
+    ]);
   });
 
   it("every question is a short, readable sentence with its fields", () => {

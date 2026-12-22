@@ -88,7 +88,7 @@ import { PlanAdjustmentService } from "./adjustments.js";
 import {
   catalogForPlanner,
   plannerStateFor,
-  withDayChanges,
+  withProfilePatch,
   type PlannerProfileSource,
 } from "./planner-profile.js";
 import {
@@ -196,6 +196,7 @@ type CreateTrainingPlanInput = z.infer<
 /** The fields `profile_changes` may change (`PlannerProfilePatch`, A1 9.1). */
 const PROFILE_CHANGE_FIELDS = new Set([
   "days_per_week",
+  "strength_days_per_week",
   "training_days",
   "session_minutes",
   "run_placement",
@@ -237,7 +238,7 @@ function assertProfileChanges(raw: unknown): void {
   if (refused.length)
     throw planError(
       "VALIDATION_ERROR",
-      "profile_changes ändert nur Trainingstage, Tage pro Woche, Minuten je Einheit, Laufplatzierung, Vorrang, Split, Ort je Tag, Supersätze, Geräte zuhause und die Laufwerte runs_per_week, long_run_weekday, long_run_minutes_max, long_run_minutes_firm. Alles andere ändert die Einrichtung. Es wurde nichts gespeichert.",
+      "profile_changes ändert nur Tage pro Woche, Krafttage, Wochentage, Minuten je Einheit, Laufplatzierung, Vorrang, Split, Ort je Tag, Supersätze, Geräte zuhause und die Laufwerte runs_per_week, long_run_weekday, long_run_minutes_max, long_run_minutes_firm. Alles andere ändert die Einrichtung. Es wurde nichts gespeichert.",
       refused,
     );
   if (
@@ -266,27 +267,22 @@ function withProfileChanges(
   if (!changes) return profile;
   // The equipment is already in: the setup's answers decide the place of the
   // training with it (`profileFor`).
-  const { run, equipment: _equipment, ...rest } = changes;
-  // Kevin 09.12.2026: a changed days_per_week is the total of the days.
-  const next = { ...withDayChanges(profile, changes) } as Record<
-    string,
-    unknown
-  >;
-  for (const [key, value] of Object.entries(rest))
-    if (value !== undefined) next[key] = value;
-  if (run) {
-    if (profile.run === null)
-      throw planError(
-        "VALIDATION_ERROR",
-        "Laufwerte in profile_changes gibt es nur mit Laufen in der Einrichtung. Es wurde nichts gespeichert.",
-        ["run"],
-      );
-    const runNext = { ...profile.run } as Record<string, unknown>;
-    for (const [key, value] of Object.entries(run))
-      if (value !== undefined) runNext[key] = value;
-    next.run = runNext;
-  }
-  return next as unknown as PlannerProfile;
+  const { equipment: _equipment, ...patch } = changes;
+  if (patch.run && profile.run === null)
+    throw planError(
+      "VALIDATION_ERROR",
+      "Laufwerte in profile_changes gibt es nur mit Laufen in der Einrichtung. Es wurde nichts gespeichert.",
+      ["run"],
+    );
+  const next = withProfilePatch(profile, patch);
+  // Owner, 22.12.2026: the days are the user's; a gap is asked, not filled.
+  if (next.problem !== null)
+    throw planError(
+      "VALIDATION_ERROR",
+      `${next.problem} Es wurde nichts gespeichert.`,
+      ["days_per_week"],
+    );
+  return next.profile;
 }
 
 /** A scope with its fields in `SCOPE_FIELDS` order, unset fields left out. */

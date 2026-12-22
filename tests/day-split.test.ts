@@ -6,7 +6,7 @@
 import { describe, expect, it } from "vitest";
 import {
   plannerProfileFor,
-  withDayChanges,
+  withProfilePatch,
   type PlannerProfileRaw,
 } from "../src/server/plan/planner-profile";
 import {
@@ -204,17 +204,57 @@ describe("planner profile from the day split", () => {
     expect(planner.days_total).toBeUndefined();
   });
 
-  it("a rebuild with new days reads them as the total", () => {
+  // Owner, 22.12.2026: the user names the days, a gap is asked.
+  describe("a rebuild with new days (profile_changes)", () => {
     const planner = plannerOf(
       training({
         training_days: ["mon", "thu"],
         run: { ...RUN, weekdays: ["tue", "fri"] },
       }),
     );
-    const changed = withDayChanges(planner, { days_per_week: 3 });
-    expect(changed.run_placement).toBe("split");
-    expect(changed.days_total).toBeUndefined();
-    expect(withDayChanges(planner, {})).toBe(planner);
+
+    it("total, strength days and runs hold exactly; unchanged weekdays stay", () => {
+      const { profile: next } = withProfilePatch(planner, {
+        days_per_week: 6,
+        strength_days_per_week: 2,
+        run: { runs_per_week: 4 },
+        priority_override: "running",
+      });
+      expect(next).toMatchObject({
+        run_placement: "extra",
+        days_total: 6,
+        days_per_week: 2,
+        runs_with_strength: 0,
+        training_days: [1, 4],
+        priority_override: "running",
+        run: { runs_per_week: 4, run_weekdays: null },
+      });
+    });
+
+    it("more runs than free days go after strength", () => {
+      const { profile: next } = withProfilePatch(planner, {
+        run: { runs_per_week: 3 },
+      });
+      expect(next).toMatchObject({ days_total: 4, runs_with_strength: 1 });
+    });
+
+    it("a total the counts do not fill is asked, never filled", () => {
+      const more = withProfilePatch(planner, { days_per_week: 6 });
+      expect(more.profile).toBeNull();
+      expect(more.problem).toBe(
+        "2× Kraft und 2× Laufen ergeben 4 Trainingstage, nicht 6. Wie viele Krafttage und wie viele Läufe sollen es sein?",
+      );
+      expect(withProfilePatch(planner, { days_per_week: 3 }).problem).toContain(
+        "4 Trainingstage",
+      );
+    });
+
+    it("no change of the days keeps them", () => {
+      expect(withProfilePatch(planner, undefined).profile).toBe(planner);
+      expect(
+        withProfilePatch(planner, { session_minutes: 45 }).profile,
+      ).toEqual({ ...planner, session_minutes: 45 });
+    });
   });
 });
 
@@ -275,7 +315,17 @@ describe("merge, completeness and the open question", () => {
     ).toBe(true);
   });
 
-  it("the total alone is enough without changing weekdays", () => {
-    expect(isProfileComplete(profile(training()))).toBe(true);
+  it("the total alone is not enough: strength days and runs are asked", () => {
+    expect(isProfileComplete(profile(training()))).toBe(false);
+    expect(
+      isProfileComplete(
+        profile(
+          training({
+            strength_days_per_week: 2,
+            run: { ...RUN, runs_per_week: 2 },
+          }),
+        ),
+      ),
+    ).toBe(true);
   });
 });

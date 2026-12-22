@@ -68,6 +68,7 @@ import {
   type OnboardingHandoff,
   type BodyArea,
   type OnboardingProfile,
+  type OnboardingProfilePatch,
   type OnboardingRun,
   type OnboardingResponse,
   type OnboardingState,
@@ -272,6 +273,8 @@ export interface OnboardingServiceOptions {
     run: OnboardingRun,
     sessionId: string,
     context: unknown,
+    /** A finished setup was changed: only these run answers are written. */
+    changed?: readonly string[],
   ) => Promise<void>;
   /**
    * Hands the mobility answer to the mobility service once the setup is
@@ -1542,7 +1545,7 @@ export class OnboardingService {
   private alreadyDone() {
     return fail(
       "ONBOARDING_ALREADY_COMPLETED",
-      "Arnold ist für dieses Konto bereits eingerichtet. Die Einrichtung läuft nur einmal; Trainingsplan und Übungen lassen sich jederzeit im Chat ändern.",
+      "Arnold ist für dieses Konto bereits eingerichtet. Die Einrichtung läuft nur einmal; Angaben, Trainingsplan und Übungen lassen sich jederzeit im Chat ändern.",
     );
   }
 
@@ -1803,15 +1806,25 @@ export class OnboardingService {
         );
         // A lost acknowledgement must replay the original operation even though
         // that operation has already advanced the revision.
-        if (this.replay(record, input.request_id))
+        const patch = input.profile;
+        const finished = record.session.status === "COMPLETED";
+        if (this.replay(record, input.request_id)) {
+          // The answers were stored, the profiles may not have been.
+          if (finished)
+            await this.applyChangedAnswers(
+              record,
+              patch,
+              input.request_id,
+              context,
+            );
           return {
             state: await this.project(record),
             replayed: true,
           };
+        }
         this.assertRevision(record, input.expected_revision);
 
         const before = record.session.profile;
-        const patch = input.profile;
         // The acknowledgement is not a stored answer of the profile: the
         // server sets the time and keeps it in its own table (D-170).
         const acknowledging = patch?.person?.health_notice;
@@ -1899,7 +1912,17 @@ export class OnboardingService {
             after: input.step,
           };
 
-        const complete = isProfileComplete(profile);
+        // A finished setup may keep a gap of older answers, never get one.
+        const gaps = new Set(finished ? missingRequiredFields(before) : []);
+        const complete = missingRequiredFields(profile).every((field) =>
+          gaps.has(field),
+        );
+        if (finished && patch && !complete)
+          throw fail(
+            "PROFILE_INCOMPLETE",
+            `${dayBudgetProblem(profile.training) ?? "Mit dieser Änderung fehlen Pflichtangaben."} Es wurde nichts gespeichert.`,
+            missingRequiredFields(profile),
+          );
         // A step-only call is navigation; the machine decides whether moving back
         // is allowed from here. A patch is a save, which may complete the profile
         // and, by choosing a path, decides the next screen.
@@ -1927,9 +1950,54 @@ export class OnboardingService {
             session: { ...next.session, profile },
           }),
         });
+        if (finished)
+          await this.applyChangedAnswers(
+            stored,
+            patch,
+            input.request_id,
+            context,
+          );
         return { state: await this.project(stored) };
       },
     );
+  }
+
+  /**
+   * Changed answers of a finished setup (owner, 22.12.2026) also reach the
+   * run and mobility profiles the finish once wrote, as far as they were
+   * changed. The active plan stays as it is: a new draft comes from
+   * `create_training_plan` and waits for the user's confirmation.
+   */
+  private async applyChangedAnswers(
+    record: OnboardingRecord,
+    patch: OnboardingProfilePatch | undefined,
+    requestId: string,
+    context: unknown,
+  ) {
+    const training = patch?.training;
+    if (!training) return;
+    // Running switched on writes the whole answer.
+    const run = training.modules
+      ? undefined
+      : Object.keys(training.run ?? {}).filter(
+          (key) => training.run?.[key as "goal"] !== undefined,
+        );
+    if (training.modules?.running || run?.length)
+      await this.applyRunProfile(record.session, context, run);
+    if (
+      training.modules ||
+      training.mobility !== undefined ||
+      training.mobility_focus !== undefined ||
+      training.mobility_placement !== undefined ||
+      training.morning_minutes !== undefined
+    )
+      // The write is named after this change: an answer changed back is a
+      // write of its own, a repeated request is not.
+      await this.applyMobilityProfile(
+        record.session,
+        context,
+        `-r${record.applied[requestId]}`,
+      );
   }
 
   /** The structured brief ChatGPT builds a proposal from. */
@@ -3083,6 +3151,7 @@ export class OnboardingService {
   private async applyRunProfile(
     session: OnboardingRecord["session"],
     context: unknown,
+    changed?: readonly string[],
   ) {
     const run = session.profile.training.run;
     if (!run || !wantsRunning(session.profile.training)) return;
@@ -3093,6 +3162,7 @@ export class OnboardingService {
         run,
         session.onboarding_session_id,
         context,
+        changed,
       );
     } catch (error) {
       logServerError("setup: run profile not stored", error);
@@ -3125,6 +3195,7 @@ export class OnboardingService {
   private async applyMobilityProfile(
     session: OnboardingRecord["session"],
     context: unknown,
+    change = "",
   ) {
     const mobility = session.profile.training.mobility;
     if (mobility === undefined) return;
@@ -3133,7 +3204,7 @@ export class OnboardingService {
     try {
       await this.options.recordMobilityProfile(
         mobility,
-        session.onboarding_session_id,
+        `${session.onboarding_session_id}${change}`,
         context,
         session.profile.training.has_mat ?? undefined,
       );

@@ -138,10 +138,15 @@ describe("running from the card", () => {
         modules: { running: true, mobility: false, morning_routine: false },
       },
     });
+    // The days of strength and running are the user's answer (22.12.2026).
     expect(missingRequiredFields(p)).toEqual([
       "training.run.aims",
       "training.run.background",
+      "training.run_placement",
     ]);
+    p = merged(p, {
+      training: { strength_days_per_week: 2, run: { runs_per_week: 1 } },
+    });
     p = merged(p, {
       training: {
         run: { aims: ["faster", "longer"], background: { recent: "lt10" } },

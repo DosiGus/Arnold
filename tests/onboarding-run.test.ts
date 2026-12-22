@@ -36,6 +36,7 @@ const profileWith = (
     primary_goal: string;
     secondary_goals?: string[];
     modules?: object;
+    strength_days_per_week?: number;
   },
   run?: object | null,
 ): OnboardingProfilePatch =>
@@ -305,8 +306,12 @@ describe("the run gate (fail closed)", () => {
       request_id: rid(),
       ...claim,
       profile: arnoldWith(
-        { primary_goal: "endurance_running" },
-        { aims: ["longer"], background: { recent: "none" } },
+        { primary_goal: "endurance_running", strength_days_per_week: 1 },
+        {
+          aims: ["longer"],
+          runs_per_week: 2,
+          background: { recent: "none" },
+        },
       ),
     });
     expect(saved.ok).toBe(true);
@@ -318,9 +323,10 @@ describe("the run gate (fail closed)", () => {
       request_id: rid(),
       ...claim,
       profile: arnoldWith(
-        { primary_goal: "endurance_running" },
+        { primary_goal: "endurance_running", strength_days_per_week: 1 },
         {
           aims: ["longer"],
+          runs_per_week: 2,
           background: { recent: "none", years: "lt1", pause: "gt12m" },
         },
       ),

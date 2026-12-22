@@ -812,13 +812,15 @@ describe("days in total: strength and running share the days (Kevin 09.12.2026)"
     expect(out.message).toContain("4 Tage pro Woche");
   });
 
-  it("only the total named: Arnold shares the days", async () => {
+  it("only the total named: Arnold asks, it never shares the days", async () => {
     const out = await check(
       both("4 gesamt, nichts weiter", { run: runAnswers() }),
     );
-    expect(out.status).toBe("draft_ready");
-    expect(trainingDaysOf(out.state!)).toBeLessThanOrEqual(4);
-    expect(runsOf(out.state!).length).toBeGreaterThan(0);
+    expect(out.status).toBe("blocked");
+    expect(out.state!.progress.missing_fields).toEqual([
+      "training.run_placement",
+    ]);
+    expect(out.state!.plan).toBeNull();
   });
 
   it("a stored setup of the old meaning stays as it was (4 strength + runs)", async () => {

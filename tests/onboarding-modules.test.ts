@@ -175,7 +175,8 @@ describe("completeness and progress follow the modules", () => {
     let profile = merged(empty(), {
       training: { ...STRENGTH_ANSWERS, modules: modules({ running: true }) },
     });
-    expect(missingRequiredFields(profile)).toEqual(RUN);
+    const OPEN = [...RUN, "training.run_placement"];
+    expect(missingRequiredFields(profile)).toEqual(OPEN);
     const progress = buildProgress(profile, {
       step: "profile",
       can_request_plan: false,
@@ -183,14 +184,19 @@ describe("completeness and progress follow the modules", () => {
     });
     // The path, the split of the days and the health notice count too.
     expect(progress.total_required).toBe(3 + STRENGTH.length + RUN.length);
-    expect(progress.missing_fields).toEqual(RUN);
+    expect(progress.missing_fields).toEqual(OPEN);
     expect(progress.profile_complete).toBe(false);
     // One question for the four run fields.
     const questions = openQuestions(profile, runSetupState(profile.training));
-    expect(questions.map((q) => q.id)).toEqual(["run_details"]);
+    expect(questions.map((q) => q.id)).toEqual([
+      "run_details",
+      "training.run_placement",
+    ]);
     expect(questions[0].fields).toEqual(RUN);
 
-    profile = merged(profile, { training: { run: RUN_ANSWERS } });
+    profile = merged(profile, {
+      training: { run: RUN_ANSWERS, strength_days_per_week: 2 },
+    });
     expect(isProfileComplete(profile)).toBe(true);
     expect(profile.training.run?.goal).toBeUndefined();
   });
@@ -201,6 +207,7 @@ describe("completeness and progress follow the modules", () => {
         ...STRENGTH_ANSWERS,
         primary_goal: "strength",
         modules: modules({ running: true }),
+        strength_days_per_week: 2,
         run: { ...RUN_ANSWERS, goal: "10k", race_date: "2027-04-01" },
       },
     });
@@ -248,6 +255,7 @@ describe("completeness and progress follow the modules", () => {
       training: {
         ...STRENGTH_ANSWERS,
         modules: modules({ running: true, mobility: true }),
+        strength_days_per_week: 2,
         run: RUN_ANSWERS,
         mobility: {
           wants: true,
@@ -321,6 +329,7 @@ describe("modules of setups from before Onboarding 2.0", () => {
         ...STRENGTH_ANSWERS,
         primary_goal: "endurance_running",
         known_loads: { "bench-press": 60, squat: 80 },
+        strength_days_per_week: 2,
         run: { ...RUN_ANSWERS, goal: "10k" },
         mobility: {
           wants: true,

@@ -530,7 +530,7 @@ describe("allowed events drive the UI", () => {
         for (const type of allowedEvents(state)) {
           const event = (
             type === "SAVE_PROFILE"
-              ? { type, profile_complete: complete, path: "arnold_plan" }
+              ? { type, profile_complete: complete, path: state.path }
               : type === "GO_BACK"
                 ? { type, step: "welcome" }
                 : type === "SETUP_FINISHED"

@@ -83,8 +83,8 @@ export function createFixtureOnboarding(
       logStartWeight(planning.service, weightKg, requestId, context),
     recordSetupGoals: (goals, sessionId, context) =>
       recordSetupGoals(planning.service, goals, sessionId, context),
-    recordRunProfile: (run, sessionId, context) =>
-      recordSetupRunProfile(planning.runs, run, sessionId, context),
+    recordRunProfile: (run, sessionId, context, changed) =>
+      recordSetupRunProfile(planning.runs, run, sessionId, context, changed),
     recordMobilityProfile: (preference, sessionId, context, hasMat) =>
       recordSetupMobilityProfile(
         planning.mobility,

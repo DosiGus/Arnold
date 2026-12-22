@@ -76,6 +76,7 @@ const STRENGTH_AND_RUN: OnboardingProfilePatch = {
   path: "arnold_plan",
   training: {
     ...STRENGTH,
+    strength_days_per_week: 1,
     modules: { running: true, mobility: false, morning_routine: false },
     run: { ...RUN },
   },
@@ -347,7 +348,11 @@ describe("planner v2: no plan without the new answers (R-F1-03, R-F1-07)", () =>
     // Changing weekdays without the numbers: the split is still open.
     await update({
       ...STRENGTH_AND_RUN,
-      training: { ...STRENGTH_AND_RUN.training, days_change_weekly: true },
+      training: {
+        ...STRENGTH_AND_RUN.training,
+        strength_days_per_week: undefined,
+        days_change_weekly: true,
+      },
     });
     await expect(onboarding.getBrief({})).rejects.toMatchObject({
       code: "HEALTH_NOTICE_REQUIRED",

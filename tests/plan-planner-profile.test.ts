@@ -25,6 +25,7 @@ import {
   ISO_WEEKDAY,
   catalogForPlanner,
   plannerProfileFor,
+  withProfilePatch,
   plannerStateFor,
   type PlannerProfileRaw,
 } from "../src/server/plan/planner-profile";
@@ -367,12 +368,12 @@ describe("plannerProfileFor (pure translation)", () => {
   });
 
   it("applies profile changes of a rebuild (9.1)", () => {
-    const result = plannerProfileFor(raw(), {
+    const { profile } = withProfilePatch(profileOf(raw()), {
       days_per_week: 4,
       training_days: [4, 1],
       supersets_allowed: false,
     });
-    expect(result.ok && result.profile).toMatchObject({
+    expect(profile).toMatchObject({
       days_per_week: 4,
       training_days: [1, 4],
       supersets_allowed: false,

@@ -167,6 +167,23 @@ export type WeekDaySplit =
       runsWithStrength: number;
     };
 
+/** Whether the strength days and the runs are named, as weekdays or a count. */
+export function daysNamed(training: OnboardingProfile["training"]): {
+  strength: boolean;
+  runs: boolean;
+} {
+  const changing = training.days_change_weekly === true;
+  return {
+    strength:
+      (!changing && (training.training_days?.length ?? 0) > 0) ||
+      training.strength_days_per_week !== undefined,
+    runs:
+      (!changing && (training.run?.weekdays?.length ?? 0) > 0) ||
+      (changing ? runCountOf(training.run) : training.run?.runs_per_week) !=
+        null,
+  };
+}
+
 export function weekDaySplitOf(
   training: OnboardingProfile["training"],
 ): WeekDaySplit {
@@ -175,13 +192,7 @@ export function weekDaySplitOf(
     return { mode: "single", total };
   if (readsLegacyDays(training)) return { mode: "legacy", total };
   if (total === null) return { mode: "open", total };
-  const changing = training.days_change_weekly === true;
-  const strengthNamed =
-    (!changing && (training.training_days?.length ?? 0) > 0) ||
-    training.strength_days_per_week !== undefined;
-  const runsNamed =
-    (!changing && (training.run?.weekdays?.length ?? 0) > 0) ||
-    (changing ? runCountOf(training.run) : training.run?.runs_per_week) != null;
+  const { strength: strengthNamed, runs: runsNamed } = daysNamed(training);
   if (!strengthNamed && !runsNamed) return { mode: "open", total };
   const budget = trainingDayBudget(training);
   if (strengthNamed && runsNamed)
@@ -315,11 +326,10 @@ function daySplitAnswered(training: OnboardingProfile["training"]): boolean {
   if (readsLegacyDays(training)) return true;
   if (dayBudgetProblem(training) !== null) return false;
   if (training.days_per_week == null) return true;
-  return (
-    training.days_change_weekly !== true ||
-    (training.strength_days_per_week !== undefined &&
-      runCountOf(training.run) !== null)
-  );
+  // Owner, 22.12.2026: the user names the strength days and the runs, Arnold
+  // never shares the days between them on its own.
+  const { strength, runs } = daysNamed(training);
+  return strength && runs;
 }
 
 /** Whether a required field holds an answer. Unknown is unanswered, never 0. */
@@ -475,7 +485,7 @@ const REQUIRED_QUESTION: Record<RequiredProfileField, string> = {
   "training.mobility.morning.minutes": MORNING_QUESTION,
   "training.mobility.morning.weekdays": MORNING_QUESTION,
   "training.run_placement":
-    "Wie viele deiner Trainingstage sind Krafttage und wie viele Lauftage? Ein Lauf an einem Krafttag kommt nach dem Krafttraining.",
+    "Wie viele Krafttage und wie viele Läufe pro Woche? Der Plan hält sich genau daran. Und was ist dir wichtiger: Kraft, Laufen oder beides gleich?",
   "person.health_notice":
     "Bitte bestätige den Gesundheitshinweis und dass du mindestens 18 Jahre alt bist.",
   "training.modules":

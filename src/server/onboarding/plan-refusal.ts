@@ -34,7 +34,7 @@ const REFUSAL_DE: readonly (readonly [readonly string[], string])[] = [
       "run_sessions_mismatch",
       "fewer_days_than_skeleton",
     ],
-    "Deine Zahl an Krafttagen und Läufen lässt sich so nicht auf die Woche verteilen. Wähle einen Krafttag oder einen Lauf weniger.",
+    "Deine Zahl an Krafttagen und Läufen lässt sich so nicht auf die Woche verteilen. Ändere die Wochentage oder die Zahl der Krafttage und Läufe.",
   ],
   [
     ["equipment_impossible", "main_slot_unfilled"],

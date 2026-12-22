@@ -210,6 +210,22 @@ export function transitionOnboarding(
           "INVALID_STATE_TRANSITION",
           "Die Einrichtung wurde noch nicht gestartet.",
         );
+      // Owner, 22.12.2026: the answers of a finished setup stay changeable.
+      // They stay complete and the setup stays finished; the active plan
+      // changes only with a new draft the user confirms.
+      if (state.status === "COMPLETED") {
+        if (event.path !== state.path)
+          return refuse(
+            "INVALID_STATE_TRANSITION",
+            "Der Weg der abgeschlossenen Einrichtung (Arnold-Plan oder eigener Plan) lässt sich nicht mehr ändern. Es wurde nichts gespeichert.",
+          );
+        if (!event.profile_complete)
+          return refuse(
+            "PROFILE_INCOMPLETE",
+            "Mit dieser Änderung fehlen Pflichtangaben. Es wurde nichts gespeichert.",
+          );
+        return { ok: true, state, effects: [] };
+      }
       // A profile change while a plan is under review or already confirmed is
       // allowed — "eigentlich lieber nur dreimal pro Woche" is a normal thing
       // to say. What it must not do is leave an approved plan standing.
