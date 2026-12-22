@@ -318,7 +318,7 @@ export function registerWatchTools(
       inputSchema: z.strictObject({}),
       outputSchema: ListGarminWatchesSchema,
       description:
-        "Zeigt die Karte mit den verbundenen Garmin-Uhren (Verbindungsdatum, letzter Kontakt), der Kurzkennung des Kontos und dem Stand der Einwilligung für Messwerte. In der Karte kann der Nutzer eine Uhr trennen und die Einwilligung erteilen, erneuern oder widerrufen; auch der Schalter für Hinweise aus Uhrdaten steht in den Karten. Will der Nutzer einwilligen, diese Karte zeigen: Erteilt wird nur durch seinen Klick, nie aus dem Chat.",
+        "Zeigt die Karte mit den verbundenen Garmin-Uhren (Verbindungsdatum, letzter Kontakt), der Kurzkennung des Kontos und dem Stand der Einwilligung für Messwerte. In der Karte kann der Nutzer eine Uhr trennen und die Einwilligung erteilen oder widerrufen; auf einen neuen Text erneuern und Hinweise aus Uhrdaten schalten kann er in den Einstellungen (show_arnold_dashboard). Will der Nutzer einwilligen, diese Karte zeigen: Erteilt wird nur durch seinen Klick, nie aus dem Chat.",
       _meta: { ui: { resourceUri } },
     },
     async () => {
