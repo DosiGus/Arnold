@@ -42,6 +42,7 @@ import { prepareAnalyticsInput } from "../../analytics/eligibility.js";
 import { nextSession } from "../../analytics/home.js";
 import { trainingView } from "../plan/adjustment-rules.js";
 import { similarExercises } from "../../analytics/alternatives.js";
+import { swapAllowed } from "./swaps.js";
 import { weightStep } from "../../analytics/progression.js";
 import {
   exerciseGoalMarks,
@@ -163,6 +164,7 @@ function sessionBody(
     dataset.planItems.map((i) => [i.plan_item_id, i]),
   );
   const goals = exerciseGoalMarks(dataset);
+  const allowed = swapAllowed(dataset, proposal.plan_version_id);
   const cat: WatchCatalogEntry[] = [];
   const index = new Map<string, number>();
   const add = (exercise: ArnoldExercise, proposed: ProposedExercise) => {
@@ -190,6 +192,7 @@ function sessionBody(
       dataset.exercises,
       exercise.exercise_id,
     )
+      .filter(allowed)
       .slice(0, MAX_ALTERNATIVES)
       .map((alt) => add(alt, proposeExercise(dataset, alt, undefined)));
     const last = pastSessions(dataset, exercise.exercise_id)[0];

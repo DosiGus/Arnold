@@ -7,6 +7,9 @@ import { afterAll, afterEach, describe, expect, it } from "vitest";
 import express from "express";
 import type { Server } from "node:http";
 import { createHash, randomUUID } from "node:crypto";
+import { catalogForPlanner } from "../src/server/plan/planner-profile.js";
+import { swapAllowed } from "../src/server/watch/swaps.js";
+import { STARTER_EXERCISES } from "../src/shared/exercise-starter-catalog.js";
 import { readFileSync } from "node:fs";
 import {
   ArnoldDatasetSchema,
@@ -676,6 +679,75 @@ describe("watch plan with hold, superset and cardio (W5-03)", () => {
       ["fixture-push", 1, undefined],
       ["fixture-hold", 4, "2026-07-02"],
     ]);
+  });
+
+  it("offers as a swap only what the plan's own limits allow", () => {
+    const demo = demoHistoryDataset(TODAY);
+    const active = demo.plans.find((p) => p.status === "active")!;
+    const limited = (over: Record<string, unknown>) =>
+      ({
+        ...demo,
+        plans: demo.plans.map((p) =>
+          p !== active
+            ? p
+            : {
+                ...p,
+                week_scaffold: {
+                  kind: "planned",
+                  profile: {
+                    environment: "gym",
+                    equipment: [],
+                    protect_areas: [],
+                    protect_areas_temp: [],
+                    avoided_exercise_ids: [],
+                    ...over,
+                  },
+                },
+              },
+        ),
+      }) as unknown as typeof demo;
+    const swaps = (data: typeof demo) =>
+      buildDirectory(data, "de").days.flatMap(({ id }) => {
+        const day = buildSession(data, id, "de");
+        return day.items.flatMap((i) => (i.a ?? []).map((c) => day.cat[c]!.id));
+      });
+    // The day itself: no limits leave it as it was, a ruled-out exercise goes.
+    const free = swaps(demo);
+    expect(free.length).toBeGreaterThan(0);
+    expect(swaps(limited({}))).toEqual(free);
+    expect(swaps(limited({ avoided_exercise_ids: [free[0]] }))).not.toContain(
+      free[0],
+    );
+    // The whole catalog against one limit at a time.
+    const all = STARTER_EXERCISES.map(
+      (e) =>
+        ({
+          ...demo.exercises[0]!,
+          exercise_id: e.exercise_id,
+        }) as (typeof demo.exercises)[number],
+    );
+    const allowed = (over: Record<string, unknown>) =>
+      catalogForPlanner({
+        exercises: all.filter(
+          swapAllowed(limited(over), active.plan_version_id),
+        ),
+      });
+    const heavyKnee = (list: ReturnType<typeof allowed>) =>
+      list.filter((e) => traitsOf(e).area_load.knee?.level === "high").length;
+    expect(allowed({})).toHaveLength(all.length);
+    expect(heavyKnee(allowed({}))).toBeGreaterThan(0);
+    for (const field of ["protect_areas", "protect_areas_temp"]) {
+      const left = allowed({ [field]: ["knee"] });
+      expect(heavyKnee(left)).toBe(0);
+      expect(left).toHaveLength(all.length - heavyKnee(allowed({})));
+    }
+    // At home only what the equipment allows; "mixed" does not say where.
+    const home = allowed({ environment: "home", equipment: ["dumbbells"] });
+    expect(home.length).toBeGreaterThan(0);
+    expect(home.every((e) => e.needs.every((n) => n === "dumbbells"))).toBe(
+      true,
+    );
+    expect(allowed({ environment: "mixed" })).toHaveLength(all.length);
   });
 
   it("cardio moves the plan mark; without it the mark is the strength one", () => {
