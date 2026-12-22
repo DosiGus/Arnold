@@ -28,6 +28,7 @@
  * the database trigger). Every write goes through `Database.asUser`.
  */
 import { BACKFILL_DAYS } from "../../analytics/planner/constants.js";
+import { coversDailyValues } from "../../shared/health-consent.js";
 import type { Database, Queryable } from "../db/database.js";
 import type { DailyHealthConfig } from "./config.js";
 import {
@@ -66,6 +67,10 @@ export interface DailyHealthSyncOptions {
   /** One safe line per fetch; never the key, the token or health values. */
   log?: (line: string) => void;
 }
+
+/** The text for accounts without daily values does not cover fetching them. */
+const consentToDaily = (row: { text_version: string } | undefined) =>
+  row !== undefined && coversDailyValues(row.text_version);
 
 const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
@@ -166,8 +171,8 @@ export class DailyHealthSync {
   private async run(userId: string): Promise<DailyHealthRefresh> {
     const { db, source, config } = this.options;
     const state = await db.asUser(userId, async (c) => {
-      const consent = await c.query(
-        `select 1 from arnold.health_consents
+      const consent = await c.query<{ text_version: string }>(
+        `select text_version from arnold.health_consents
           where user_id = $1 and scope = $2 and revoked_at is null`,
         [userId, HEALTH_SCOPE],
       );
@@ -192,7 +197,7 @@ export class DailyHealthSync {
         ],
       );
       return {
-        consent: consent.rowCount === 1,
+        consent: consentToDaily(consent.rows[0]),
         lastAttempt: sync.rows[0]?.last_attempt_at ?? null,
         newest: newest.rows[0]?.d ?? null,
         rawDays: new Set(rawDays.rows.map((r) => r.d)),
@@ -233,12 +238,12 @@ export class DailyHealthSync {
       const raw = result.ok ? (result.raw ?? []) : [];
       if (result.ok && (result.days.length > 0 || raw.length > 0)) {
         // Holding the consent row: a revocation waits until this is done.
-        const consent = await c.query(
-          `select 1 from arnold.health_consents
+        const consent = await c.query<{ text_version: string }>(
+          `select text_version from arnold.health_consents
             where user_id = $1 and scope = $2 and revoked_at is null for share`,
           [userId, HEALTH_SCOPE],
         );
-        if (consent.rowCount !== 1) outcome = "no_consent";
+        if (!consentToDaily(consent.rows[0])) outcome = "no_consent";
         else {
           for (const day of result.days) {
             await storeDay(c, userId, source.kind, day);

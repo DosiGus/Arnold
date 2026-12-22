@@ -5,7 +5,12 @@
  */
 import { describe, expect, it } from "vitest";
 import { DeleteAccountInputSchema } from "../src/shared/account-contract";
-import { HEALTH_CONSENT_TEXT_VERSION } from "../src/shared/health-consent";
+import {
+  HEALTH_CONSENT_DAILY_TEXT,
+  HEALTH_CONSENT_DAILY_TEXT_VERSION,
+  HEALTH_CONSENT_TEXT,
+  HEALTH_CONSENT_TEXT_VERSION,
+} from "../src/shared/health-consent";
 import {
   PairGarminWatchInputSchema,
   SetGarminHealthConsentInputSchema,
@@ -143,18 +148,41 @@ describe("consent for the watch's health values", () => {
   it("offers a yes only for the text the card shows", () => {
     expect(consentStatus(list(false, HEALTH_CONSENT_TEXT_VERSION))).toEqual({
       granted: false,
-      textIsCurrent: true,
+      text: HEALTH_CONSENT_TEXT,
+      version: HEALTH_CONSENT_TEXT_VERSION,
+      outdated: false,
+      offersPossible: false,
     });
-    expect(consentStatus(list(false, "2099-01-01")).textIsCurrent).toBe(false);
+    expect(consentStatus(list(false, "2099-01-01")).text).toBeNull();
+  });
+
+  it("shows the text with daily values, and the offers, only where they exist", () => {
+    expect(
+      consentStatus(list(true, HEALTH_CONSENT_DAILY_TEXT_VERSION)),
+    ).toMatchObject({
+      text: HEALTH_CONSENT_DAILY_TEXT,
+      outdated: false,
+      offersPossible: true,
+    });
+    expect(HEALTH_CONSENT_TEXT).not.toMatch(/Garmin Connect|Schlaf/);
+    expect(HEALTH_CONSENT_DAILY_TEXT).toContain("Garmin Connect");
+    for (const text of [HEALTH_CONSENT_TEXT, HEALTH_CONSENT_DAILY_TEXT])
+      expect(text).toMatch(/gehen Werte.*auch an OpenAI/);
+  });
+
+  it("knows a consent to an earlier text", () => {
+    const old = list(true, HEALTH_CONSENT_TEXT_VERSION);
+    old.health_consent.text_version = "2026-12-05";
+    expect(consentStatus(old)).toMatchObject({ granted: true, outdated: true });
   });
 
   it("names the shown text version on a yes, none on a revocation", () => {
-    const yes = consentInput(true);
+    const yes = consentInput(true, { version: HEALTH_CONSENT_TEXT_VERSION });
     expect(SetGarminHealthConsentInputSchema.parse(yes)).toEqual({
       granted: true,
       text_version: HEALTH_CONSENT_TEXT_VERSION,
     });
-    expect(consentInput(false)).toEqual({ granted: false });
+    expect(consentInput(false, { version: "x" })).toEqual({ granted: false });
   });
 
   it("says what a revocation deleted", () => {

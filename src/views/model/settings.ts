@@ -13,7 +13,10 @@ import {
   type DeleteAccountResponse,
 } from "../../shared/account-contract.js";
 import type { ArnoldDashboardView } from "../../shared/arnold-view.js";
-import { HEALTH_CONSENT_TEXT_VERSION } from "../../shared/health-consent.js";
+import {
+  coversDailyValues,
+  healthConsentText,
+} from "../../shared/health-consent.js";
 import {
   PairGarminWatchConfirmMetaSchema,
   type ListGarminWatches,
@@ -44,25 +47,34 @@ export function watchStatus(list: ListGarminWatches): WatchStatus {
 export type ConsentStatus = {
   granted: boolean;
   /**
-   * False when the server's current text is not the one this card shows: then
-   * no consent is offered (revoking always is).
+   * The text the server asks this account for; null when this card does not
+   * know it: then no consent is offered (revoking always is).
    */
-  textIsCurrent: boolean;
+  text: string | null;
+  /** The version of that text; a yes names it. */
+  version: string;
+  /** The stored consent refers to an earlier text. */
+  outdated: boolean;
+  /** Offers from daily values exist only for accounts that have them. */
+  offersPossible: boolean;
 };
 
 export function consentStatus(list: ListGarminWatches): ConsentStatus {
+  const { granted, text_version, current_text_version } = list.health_consent;
   return {
-    granted: list.health_consent.granted,
-    textIsCurrent:
-      list.health_consent.current_text_version === HEALTH_CONSENT_TEXT_VERSION,
+    granted,
+    text: healthConsentText(current_text_version),
+    version: current_text_version,
+    outdated: granted && text_version !== current_text_version,
+    offersPossible: coversDailyValues(current_text_version),
   };
 }
 
 /** The yes refers to the text on screen; a revocation needs no version. */
-export const consentInput = (granted: boolean) =>
-  granted
-    ? { granted, text_version: HEALTH_CONSENT_TEXT_VERSION }
-    : { granted };
+export const consentInput = (
+  granted: boolean,
+  status: Pick<ConsentStatus, "version">,
+) => (granted ? { granted, text_version: status.version } : { granted });
 
 export const consentDoneText = (granted: boolean, deleted: number) =>
   granted

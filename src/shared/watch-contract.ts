@@ -398,7 +398,7 @@ export const GarminWatchSchema = z.strictObject({
 export const GarminHealthConsentStatusSchema = z.strictObject({
   granted: z.boolean(),
   text_version: z.string().min(1).max(40).nullable(),
-  /** The text a new consent must refer to (set_garmin_health_consent). */
+  /** The text a new consent must refer to (set_garmin_health_consent); differs by account. */
   current_text_version: z.string().min(1).max(40),
   /** Switch for training offers from the daily values (W6-04b); null/absent: off or unknown. */
   readiness_hints: z.boolean().nullable().optional(),

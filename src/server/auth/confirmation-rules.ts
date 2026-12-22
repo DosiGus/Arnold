@@ -55,10 +55,14 @@ export const CONFIRMATION_RULES: Readonly<Record<string, ConfirmationEntry>> = {
     rule: "ask_in_chat",
     reason: "Trennt die Uhr; sie muss danach neu gekoppelt werden.",
   },
-  set_garmin_health_consent: {
+  revoke_garmin_health_consent: {
     rule: "ask_in_chat",
+    reason: "Der Widerruf löscht alle gespeicherten Messwerte.",
+  },
+  set_garmin_health_consent: {
+    rule: "ask_and_card_click",
     reason:
-      "Erteilt oder widerruft die Einwilligung für Messwerte; ein Widerruf löscht gespeicherte Messwerte.",
+      "In Gesundheitsdaten willigt nur der Nutzer selbst ein, mit dem Klick unter dem Text.",
   },
 
   // Dashboard and analytics

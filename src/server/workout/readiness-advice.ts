@@ -34,7 +34,7 @@ import type {
 } from "../../analytics/planner/types.js";
 import type { ArnoldDataset } from "../../shared/arnold-schema-v1.js";
 import { type DeclineTrainingOfferInput } from "../../shared/workout-contract.js";
-import { HEALTH_CONSENT_TEXT_VERSION } from "../../shared/health-consent.js";
+import { HEALTH_CONSENT_DAILY_TEXT_VERSION } from "../../shared/health-consent.js";
 import type { ReadinessOfferView } from "../../shared/recap-contract.js";
 import type { ArnoldDataSource, ReadinessData } from "../arnold-source.js";
 import type { Database } from "../db/database.js";
@@ -84,7 +84,7 @@ export async function readReadinessData(
     const row = consent.rows[0];
     if (
       !row ||
-      row.text_version !== HEALTH_CONSENT_TEXT_VERSION ||
+      row.text_version !== HEALTH_CONSENT_DAILY_TEXT_VERSION ||
       row.readiness_hints !== true
     )
       return { enabled: false, days: [] };

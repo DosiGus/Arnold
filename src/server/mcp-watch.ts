@@ -12,6 +12,7 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { currentArnoldContext } from "./auth/guarded-server.js";
+import type { Queryable } from "./db/database.js";
 import type { DatabaseArnoldRuntime } from "./db/runtime.js";
 import { failureText, recoveryFor } from "../shared/write-recovery.js";
 import {
@@ -26,14 +27,18 @@ import {
   UnpairGarminWatchResponseSchema,
   normalizeWatchUserCode,
 } from "../shared/watch-contract.js";
-import { HEALTH_CONSENT_TEXT_VERSION } from "../shared/health-consent.js";
+import {
+  HEALTH_CONSENT_TEXT_VERSION,
+  coversDailyValues,
+  currentConsentVersion,
+} from "../shared/health-consent.js";
 import { accountLabel, formatUserCode, sha256 } from "./watch/pairing.js";
 import { HEALTH_SCOPE } from "./watch/health.js";
 
 export const PAIRING_CONFIRMATION_TTL_MS = 5 * 60 * 1000;
 /**
- * Version of the health consent text (card hint and /datenschutz, approved
- * in 03 M077). A new consent must name it; an earlier consent stays valid.
+ * Version of the health consent text for accounts without daily values. A new
+ * consent must name the current version; an earlier consent stays valid.
  */
 export { HEALTH_CONSENT_TEXT_VERSION };
 
@@ -131,6 +136,40 @@ const invalidCode = () =>
     "Dieser Code ist ungültig oder abgelaufen. Den Nutzer bitten, den Code auf der Uhr genau abzulesen oder auf der Uhr neu zu starten.",
   );
 
+const revokedText = (deleted: number) =>
+  `Einwilligung widerrufen: ${deleted} gespeicherte Messwert-Datensätze sind gelöscht, neue werden nicht gespeichert.`;
+
+/** Ends the consent and deletes every stored value; returns how many. */
+async function eraseHealth(c: Queryable, userId: string): Promise<number> {
+  // Daily health values from Garmin Connect (UX-015). Deleted
+  // here to count them; the trigger on the revocation below also
+  // removes any that arrive in between.
+  const daily =
+    (
+      await c.query("delete from arnold.health_daily where user_id = $1", [
+        userId,
+      ])
+    ).rowCount ?? 0;
+  // Waits for an upload holding the consent row, then nothing
+  // more can be stored; the stored values go in the same step.
+  await c.query(
+    `update arnold.health_consents set revoked_at = now(), readiness_hints = null
+                where user_id = $1 and scope = $2 and revoked_at is null`,
+    [userId, HEALTH_SCOPE],
+  );
+  const strength =
+    (
+      await c.query("delete from arnold.workout_health where user_id = $1", [
+        userId,
+      ])
+    ).rowCount ?? 0;
+  // Heart rate of runs (zones deleted, values set to null).
+  const runs = await c.query<{ erased: number }>(
+    "select arnold.erase_run_health() as erased",
+  );
+  return strength + daily + (runs.rows[0]?.erased ?? 0);
+}
+
 /** A failed watch tool as an MCP error with code and recovery. */
 function watchToolFailure(error: unknown) {
   const known = error instanceof WatchToolError;
@@ -155,6 +194,13 @@ export function registerWatchTools(
   /** The dashboard's current resource URI, which renders the confirmation. */
   resourceUri: string,
 ) {
+  // Which text applies: only the account with daily values from Garmin
+  // Connect is asked about them.
+  const consentVersionFor = (userId: string) =>
+    currentConsentVersion(
+      runtime.options.showStoredDailyHealth === true ||
+        (runtime.options.dailyHealth?.covers(userId) ?? false),
+    );
   const context = () => {
     const caller = currentArnoldContext();
     if (!caller) throw new Error("Verifizierte Anmeldung erforderlich.");
@@ -272,7 +318,7 @@ export function registerWatchTools(
       inputSchema: z.strictObject({}),
       outputSchema: ListGarminWatchesSchema,
       description:
-        "Zeigt die Karte mit den verbundenen Garmin-Uhren (Verbindungsdatum, letzter Kontakt), der Kurzkennung des Kontos und dem Stand der Einwilligung für Messwerte. In der Karte kann der Nutzer eine Uhr trennen und die Einwilligung erteilen oder widerrufen.",
+        "Zeigt die Karte mit den verbundenen Garmin-Uhren (Verbindungsdatum, letzter Kontakt), der Kurzkennung des Kontos und dem Stand der Einwilligung für Messwerte. In der Karte kann der Nutzer eine Uhr trennen und die Einwilligung erteilen, erneuern oder widerrufen; auch der Schalter für Hinweise aus Uhrdaten steht in den Karten. Will der Nutzer einwilligen, diese Karte zeigen: Erteilt wird nur durch seinen Klick, nie aus dem Chat.",
       _meta: { ui: { resourceUri } },
     },
     async () => {
@@ -312,7 +358,7 @@ export function registerWatchTools(
           health_consent: {
             granted: consent !== undefined,
             text_version: consent?.text_version ?? null,
-            current_text_version: HEALTH_CONSENT_TEXT_VERSION,
+            current_text_version: consentVersionFor(caller.userId),
             ...(consent?.readiness_hints === true
               ? { readiness_hints: true }
               : {}),
@@ -329,7 +375,7 @@ export function registerWatchTools(
           content: [
             {
               type: "text" as const,
-              text: `${data.watches.length} Garmin-Uhr(en) verbunden; Messwerte ${data.health_consent.granted ? "mit" : "ohne"} Einwilligung. Die Karte zeigt die Uhren; Trennen und Einwilligung nur auf ausdrücklichen Wunsch des Nutzers.`,
+              text: `${data.watches.length} Garmin-Uhr(en) verbunden; Messwerte ${data.health_consent.granted ? "mit" : "ohne"} Einwilligung. Die Karte zeigt die Uhren; Trennen und Widerrufen nur auf ausdrücklichen Wunsch des Nutzers, einwilligen kann er nur selbst in der Karte.`,
             },
           ],
         };
@@ -382,11 +428,43 @@ export function registerWatchTools(
     },
   );
   server.registerTool(
+    "revoke_garmin_health_consent",
+    {
+      inputSchema: z.strictObject({}),
+      outputSchema: SetGarminHealthConsentResponseSchema,
+      description:
+        "Widerruft die Einwilligung für Messwerte der Garmin-Uhr, z. B. bei „Speichere keine Messwerte mehr“. Löscht sofort alle gespeicherten Messwerte (Puls, Kalorien, Body Battery, Stress und Ähnliches zu Trainings und Läufen, auch Tageswerte aus Garmin Connect) und speichert keine neuen; die Trainings selbst bleiben. Erneut einwilligen kann der Nutzer nur selbst in der Karte (list_garmin_watches).",
+    },
+    async () => {
+      try {
+        const caller = context();
+        await runtime.options.auth.assertActive(caller);
+        const deleted = await runtime.options.db.asUser(caller.userId, (c) =>
+          eraseHealth(c, caller.userId),
+        );
+        return {
+          structuredContent: SetGarminHealthConsentResponseSchema.parse({
+            granted: false,
+            text_version: consentVersionFor(caller.userId),
+            deleted_health_records: deleted,
+          }),
+          content: [{ type: "text" as const, text: revokedText(deleted) }],
+        };
+      } catch (error) {
+        return watchToolFailure(error);
+      }
+    },
+  );
+  server.registerTool(
     "set_garmin_health_consent",
     {
       inputSchema: SetGarminHealthConsentInputSchema,
       outputSchema: SetGarminHealthConsentResponseSchema,
-      description: `Erteilt oder widerruft die Einwilligung, dass Arnold Messwerte der Garmin-Uhr (Puls, Kalorien, Body Battery, Stress und Ähnliches) zu Trainings speichert. Nur auf ausdrücklichen Wunsch des Nutzers. readiness_hints (nur beim Erteilen, nur auf ausdrücklichen Wunsch) schaltet zusätzlich Trainingsangebote aus den Tageswerten ein; ohne Angabe bleibt der Schalter aus, und eine erneuerte Einwilligung setzt ihn neu. Ein Widerruf löscht alle gespeicherten Messwerte sofort, auch die täglichen Gesundheitswerte aus Garmin Connect; die Trainings selbst bleiben. Ohne Einwilligung speichert Arnold keine Messwerte. Aktuelle Textversion: ${HEALTH_CONSENT_TEXT_VERSION}.`,
+      description:
+        "Nur für die Karten: erteilt, erneuert oder widerruft die Einwilligung für Messwerte der Garmin-Uhr nach dem Klick des Nutzers unter dem angezeigten Text. Im Chat gibt es kein Erteilen; zum Widerrufen dort revoke_garmin_health_consent.",
+      // A consent to health data is the user's own act: the model cannot
+      // call this tool, only the card that shows the text.
+      _meta: { ui: { visibility: ["app"] } },
     },
     async ({ granted, text_version, readiness_hints }) => {
       try {
@@ -394,10 +472,11 @@ export function registerWatchTools(
         await runtime.options.auth.assertActive(caller);
         // Consent only to the text that is current now (fail closed);
         // revoking is always possible.
-        if (granted && text_version !== HEALTH_CONSENT_TEXT_VERSION)
+        const current = consentVersionFor(caller.userId);
+        if (granted && text_version !== current)
           throw new WatchToolError(
             "VALIDATION_ERROR",
-            `Der Einwilligungstext hat die Version ${HEALTH_CONSENT_TEXT_VERSION}. Bitte dem Nutzer den aktuellen Text zeigen und mit dieser Version erneut bestätigen. Es wurde nichts geändert.`,
+            `Der Einwilligungstext wurde geändert (Version ${current}). Bitte Arnold neu öffnen, den aktuellen Text lesen und dort zustimmen. Es wurde nichts geändert.`,
           );
         // The switch for training offers (W6-04b) belongs to a grant to the
         // current text; a revocation switches everything off.
@@ -405,6 +484,11 @@ export function registerWatchTools(
           throw new WatchToolError(
             "VALIDATION_ERROR",
             "Hinweise zum Training gibt es nur mit erteilter Einwilligung. Es wurde nichts geändert.",
+          );
+        if (readiness_hints === true && !coversDailyValues(current))
+          throw new WatchToolError(
+            "VALIDATION_ERROR",
+            "Hinweise aus Uhrdaten gibt es nur für Konten mit Tageswerten aus Garmin Connect. Es wurde nichts geändert.",
           );
         const deleted = await runtime.options.db.asUser(
           caller.userId,
@@ -419,41 +503,13 @@ export function registerWatchTools(
                 [
                   caller.userId,
                   HEALTH_SCOPE,
-                  HEALTH_CONSENT_TEXT_VERSION,
+                  current,
                   readiness_hints === true ? true : null,
                 ],
               );
               return 0;
             }
-            // Daily health values from Garmin Connect (UX-015). Deleted
-            // here to count them; the trigger on the revocation below also
-            // removes any that arrive in between.
-            const daily =
-              (
-                await c.query(
-                  "delete from arnold.health_daily where user_id = $1",
-                  [caller.userId],
-                )
-              ).rowCount ?? 0;
-            // Waits for an upload holding the consent row, then nothing
-            // more can be stored; the stored values go in the same step.
-            await c.query(
-              `update arnold.health_consents set revoked_at = now(), readiness_hints = null
-                where user_id = $1 and scope = $2 and revoked_at is null`,
-              [caller.userId, HEALTH_SCOPE],
-            );
-            const strength =
-              (
-                await c.query(
-                  "delete from arnold.workout_health where user_id = $1",
-                  [caller.userId],
-                )
-              ).rowCount ?? 0;
-            // Heart rate of runs (zones deleted, values set to null).
-            const runs = await c.query<{ erased: number }>(
-              "select arnold.erase_run_health() as erased",
-            );
-            return strength + daily + (runs.rows[0]?.erased ?? 0);
+            return eraseHealth(c, caller.userId);
           },
         );
         // Stored: the first daily values need not wait for the next overview.
@@ -461,7 +517,7 @@ export function registerWatchTools(
           runtime.options.dailyHealth?.onConsentGranted(caller.userId);
         const data = SetGarminHealthConsentResponseSchema.parse({
           granted,
-          text_version: HEALTH_CONSENT_TEXT_VERSION,
+          text_version: current,
           ...(granted && readiness_hints === true
             ? { readiness_hints: true }
             : {}),
@@ -474,7 +530,7 @@ export function registerWatchTools(
               type: "text" as const,
               text: granted
                 ? "Einwilligung erteilt: Arnold speichert ab jetzt Messwerte der Uhr zu den Trainings."
-                : `Einwilligung widerrufen: ${deleted} gespeicherte Messwert-Datensätze sind gelöscht, neue werden nicht gespeichert.`,
+                : revokedText(deleted),
             },
           ],
         };

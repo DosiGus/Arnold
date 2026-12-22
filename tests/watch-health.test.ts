@@ -30,7 +30,9 @@ import { PostgresIdentityRepository } from "../src/server/db/identity.js";
 import { DatabaseArnoldRuntime } from "../src/server/db/runtime.js";
 import type { Database } from "../src/server/db/database.js";
 import { deletionSummary } from "../src/server/account/deletion.js";
+import type { DailyHealthSync } from "../src/server/health/sync.js";
 import { HEALTH_CONSENT_TEXT_VERSION } from "../src/server/mcp-watch.js";
+import { HEALTH_CONSENT_DAILY_TEXT_VERSION } from "../src/shared/health-consent.js";
 import {
   MemoryRateLimiter,
   WATCH_RATE_LIMITS,
@@ -492,6 +494,28 @@ describe("health data from the watch (GAR-B2-07)", () => {
     expect((await deviceStatus(bob)).health_consent).toBe(false);
   });
 
+  it("lets the chat revoke but never grant", async () => {
+    const alice = await athlete("alice");
+    const { tools } = await clients.at(-1)!.listTools();
+    const named = (name: string) => tools.find((t) => t.name === name)!;
+    expect(named("set_garmin_health_consent")._meta?.ui).toEqual({
+      visibility: ["app"],
+    });
+    const revoke = named("revoke_garmin_health_consent");
+    expect(revoke._meta?.ui).toBeUndefined();
+    expect(Object.keys(revoke.inputSchema.properties ?? {})).toEqual([]);
+
+    await consent(alice, true);
+    const session = await recorded(alice);
+    await watch("PUT", `/workouts/${session}/health`, alice.token, health);
+    const result = await alice.tool("revoke_garmin_health_consent");
+    expect(
+      SetGarminHealthConsentResponseSchema.parse(result.structuredContent),
+    ).toMatchObject({ granted: false, deleted_health_records: 1 });
+    expect(await healthRows(alice.userId)).toEqual([]);
+    expect((await deviceStatus(alice)).health_consent).toBe(false);
+  });
+
   it("shows the consent in the watch list for the account card (GAR-B5-01)", async () => {
     const alice = await athlete("alice");
     const listed = async () =>
@@ -617,15 +641,29 @@ describe("switch for training offers (W6-04c)", () => {
         [userId],
       ),
     );
+  // Offers come from daily values, so only their account can switch them on.
+  const daily = new Set<string>();
+  beforeEach(() => {
+    runtime.options.dailyHealth = {
+      covers: (id: string) => daily.has(id),
+      keyExpiresOn: () => null,
+      onConsentGranted: () => {},
+      onOverviewOpened: () => {},
+    } as unknown as DailyHealthSync;
+  });
+  afterEach(() => {
+    delete runtime.options.dailyHealth;
+  });
   const setHints = (a: Athlete, readiness_hints?: boolean) =>
     a.tool("set_garmin_health_consent", {
       granted: true,
-      text_version: HEALTH_CONSENT_TEXT_VERSION,
+      text_version: HEALTH_CONSENT_DAILY_TEXT_VERSION,
       ...(readiness_hints === undefined ? {} : { readiness_hints }),
     });
 
   it("stores readiness_hints, reports it and reads daily values only with it on", async () => {
     const alice = await athlete("alice");
+    daily.add(alice.userId);
     const read = () => readReadinessData(db, alice.userId, ...range);
     // No consent: nothing.
     expect(await read()).toEqual({ enabled: false, days: [] });
@@ -674,6 +712,20 @@ describe("switch for training offers (W6-04c)", () => {
     expect((await read()).enabled).toBe(true);
     await consent(alice, false);
     expect(await read()).toEqual({ enabled: false, days: [] });
+  });
+
+  it("asks an account without daily values only for the watch's own values", async () => {
+    const bob = await athlete("bob");
+    expect((await setHints(bob)).isError).toBe(true);
+    const hints = await bob.tool("set_garmin_health_consent", {
+      granted: true,
+      text_version: HEALTH_CONSENT_TEXT_VERSION,
+      readiness_hints: true,
+    });
+    expect(hints.isError).toBe(true);
+    expect((await deviceStatus(bob)).health_consent).toBe(false);
+    await consent(bob, true);
+    expect((await deviceStatus(bob)).health_consent).toBe(true);
   });
 
   it("refuses the switch on a revocation", async () => {

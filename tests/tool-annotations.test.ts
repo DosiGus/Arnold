@@ -39,6 +39,7 @@ const DESTRUCTIVE = [
   "rate_run",
   "rate_workout",
   "revise_onboarding_plan",
+  "revoke_garmin_health_consent",
   "schedule_run_week",
   "set_garmin_health_consent",
   "unpair_garmin_watch",
@@ -200,6 +201,7 @@ describe("tool safety hints (default profile)", () => {
       "pair_garmin_watch",
       "list_garmin_watches",
       "unpair_garmin_watch",
+      "revoke_garmin_health_consent",
       "set_garmin_health_consent",
     ];
     expect(

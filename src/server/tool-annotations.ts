@@ -135,6 +135,9 @@ export const TOOL_PRESENTATION: Readonly<Record<string, ToolPresentation>> = {
   list_garmin_watches: read("Verbundene Garmin-Uhren anzeigen"),
   unpair_garmin_watch: change("Garmin-Uhr trennen"),
   // A revocation deletes the stored values.
+  revoke_garmin_health_consent: change(
+    "Einwilligung für Messwerte der Uhr widerrufen",
+  ),
   set_garmin_health_consent: change("Einwilligung für Messwerte der Uhr"),
 };
 

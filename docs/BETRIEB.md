@@ -74,7 +74,7 @@ Danach `/health` prüfen. Einschalten in Produktion nur nach Freigabe (Handbuch 
 
 ## Garmin-Tageswerte (persönlicher Schlüssel)
 
-Arnold holt tägliche Gesundheitswerte (Ruhepuls, Stress, Body Battery, Schlaf, HRV) für **genau ein** Konto aus Garmin Connect, wenn dieser Nutzer die Übersicht öffnet (oder gerade eingewilligt hat) und der letzte Abruf mindestens 6 Stunden her ist. Gespeichert wird nur mit seiner Einwilligung (`set_garmin_health_consent`); ein Widerruf löscht die Tageswerte. Garmins Personal-Zugang ist nur für die eigenen Daten gedacht, nicht für alle Nutzer.
+Arnold holt tägliche Gesundheitswerte (Ruhepuls, Stress, Body Battery, Schlaf, HRV) für **genau ein** Konto aus Garmin Connect, wenn dieser Nutzer die Übersicht öffnet (oder gerade eingewilligt hat) und der letzte Abruf mindestens 6 Stunden her ist. Gespeichert wird nur mit seiner Einwilligung (erteilt nur per Klick in der Karte; der Text für dieses Konto nennt die Tageswerte, der Text für alle anderen nicht); ein Widerruf löscht die Tageswerte. Garmins Personal-Zugang ist nur für die eigenen Daten gedacht, nicht für alle Nutzer.
 
 Seit Migration 008 (Schema 8) sammelt Arnold je Tag alles, was Garmin liefert, damit es später in die Analysen für Kraft, Laufen und Erholung einfließen kann (heute nur Speichern, die Scores ändern sich nicht):
 

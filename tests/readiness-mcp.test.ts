@@ -29,8 +29,9 @@ import { TOOL_ACCESS } from "../src/server/auth/tool-access";
 import { CONFIRMATION_RULES } from "../src/server/auth/confirmation-rules";
 import { SETUP_GATED_TOOLS } from "../src/server/onboarding/setup-gate";
 import {
-  HEALTH_CONSENT_TEXT,
-  HEALTH_CONSENT_TEXT_VERSION,
+  HEALTH_CONSENT_DAILY_TEXT,
+  HEALTH_CONSENT_DAILY_TEXT_VERSION,
+  coversDailyValues,
 } from "../src/shared/health-consent";
 import { BACKFILL_DAYS } from "../src/server/health/sync";
 import { asCard } from "./fixtures/card-view";
@@ -342,8 +343,8 @@ describe("get_next_workout", () => {
 
 describe("the consent", () => {
   it("has a new text version that covers the offers, and the backfill reaches 35 days", () => {
-    expect(HEALTH_CONSENT_TEXT_VERSION).not.toBe("2026-11-10");
-    expect(HEALTH_CONSENT_TEXT).toContain("Angebot");
+    expect(coversDailyValues(HEALTH_CONSENT_DAILY_TEXT_VERSION)).toBe(true);
+    expect(HEALTH_CONSENT_DAILY_TEXT).toContain("Angebot");
     expect(BACKFILL_DAYS).toBe(35);
   });
 });
