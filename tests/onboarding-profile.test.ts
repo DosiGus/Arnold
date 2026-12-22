@@ -427,7 +427,8 @@ describe("merging a patch", () => {
       training: { equipment: [] },
     });
     expect(merged.person).toEqual({ age_years: 30 });
-    expect(merged.training.equipment).toBeUndefined();
+    // "No equipment" is an answer of its own (22.12.2026), not a removal.
+    expect(merged.training.equipment).toEqual([]);
   });
 
   it("moves an exercise from avoided to preferred instead of keeping both", () => {

@@ -20,7 +20,7 @@ const SETUPS = [
   ],
   [
     "beginner home",
-    { ...STRENGTH, experience: "beginner", environment: "home" },
+    { ...STRENGTH, experience: "beginner", environment: "home", equipment: [] },
   ],
 ] as const;
 

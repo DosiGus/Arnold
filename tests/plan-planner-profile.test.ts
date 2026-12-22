@@ -247,7 +247,7 @@ describe("plannerProfileFor (pure translation)", () => {
         setup: setup({
           training_days: ["fri", "mon", "wed"],
           environment: "mixed",
-          place_by_weekday: { tue: "home", sun: "outdoor" },
+          place_by_weekday: { mon: "home", fri: "outdoor", tue: "home" },
           modules: { running: false, mobility: true, morning_routine: true },
           mobility: {
             wants: true,
@@ -259,7 +259,8 @@ describe("plannerProfileFor (pure translation)", () => {
       }),
     );
     expect(profile.training_days).toEqual([1, 3, 5]);
-    expect(profile.place_by_weekday).toEqual({ 2: "home", 7: "outdoor" });
+    // Tuesday is no strength day (any more): its place does not count.
+    expect(profile.place_by_weekday).toEqual({ 1: "home", 5: "outdoor" });
     expect(profile.mobility!.morning_weekdays).toEqual([1, 7]);
   });
 

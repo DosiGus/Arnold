@@ -164,10 +164,16 @@ describe("stresstest r3 5: running only and the minutes from the chat", () => {
 });
 
 describe("stresstest r3 6: gym and home without a place per day", () => {
-  test("the box asks for a place per day, not for a band", async () => {
-    const state = await planOf({ ...CARD_STRENGTH, places: ["gym", "home"] });
+  test("a bare home: strength goes to the studio and the box says so", async () => {
+    const state = await planOf({
+      ...CARD_STRENGTH,
+      places: ["gym", "home"],
+      equipment: [],
+    });
     const text = limitsOf(state).join(" ");
-    expect(text).toContain("Wähle für jeden Tag den Ort");
+    expect(text).toContain("plant Arnold dein Krafttraining fürs Studio");
+    expect(text).toContain("wähle den Ort je Tag");
+    expect(text).not.toContain("Im Plan fehlt");
     expect(text).not.toContain("Widerstandsband");
   });
 });

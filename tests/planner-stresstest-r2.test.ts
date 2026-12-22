@@ -141,6 +141,7 @@ describe("fixed hybrid weeks from the browser stress test", () => {
         primary_goal: "general_fitness",
         session_minutes: 45,
         places: ["home"],
+        equipment: [],
         training_days: trainingDays,
         modules: {
           strength: true,
@@ -193,6 +194,7 @@ describe("fixed hybrid weeks from the browser stress test", () => {
       runs: ["tue", "fri", "sun"],
       goal: "fat_loss",
       places: ["gym", "home"],
+      equipment: [],
       priority: "balanced",
     },
   ])(

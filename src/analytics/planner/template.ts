@@ -1383,12 +1383,10 @@ export function planTemplate(
     counts.l = l;
     counts.shared = sharedRuns(k, l);
     counts.days_cap = k + l - counts.shared;
-    // Free days of the total may take cardio (F94), never more than it.
-    if (profile.days_total !== undefined && cappedFrom === null)
-      counts.days_cap = Math.max(
-        counts.days_cap,
-        Math.min(Math.floor(profile.days_total), EXTRA_MAX_DAYS),
-      );
+    // Days of the total the user gave neither to strength nor to a run stay
+    // rest days: the days are strength plus running (Kevin 09.12.2026), so no
+    // cardio day is added unasked. Cardio for fat loss stays the finisher
+    // after strength.
   } else {
     let d = days;
     if (beginnerAny) {

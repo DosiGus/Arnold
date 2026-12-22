@@ -17,6 +17,7 @@ import {
   REENTRY,
   RUN_MINUTES_ASSUMED_PER_RUN,
 } from "../../analytics/planner/constants.js";
+import { traitRowOf } from "../../analytics/planner/exercise-traits.js";
 import { activeTempAreas } from "../../analytics/planner/protect-temp.js";
 import { startLoadReach, type KnownLoads } from "../../analytics/start-load.js";
 import { explicitRunsPerWeekOf } from "../../shared/run-start.js";
@@ -35,7 +36,9 @@ import {
   STARTER_EXERCISES,
   EQUIPMENT,
   EQUIPMENT_LABEL,
+  exercisesFor,
   MUSCLE_GROUP_OF,
+  type Equipment,
 } from "../../shared/exercise-starter-catalog.js";
 import {
   isMobilityWorkout,
@@ -386,6 +389,25 @@ function startLoadReachOf(
   return out;
 }
 
+/** The movements every strength week trains (the planner's weekly patterns). */
+const WEEK_PATTERNS: readonly (readonly string[])[] = [
+  ["squat"],
+  ["hinge", "hip_extension"],
+  ["push_horizontal"],
+  ["pull_vertical"],
+  ["pull_horizontal"],
+];
+
+/** Whether the equipment at home holds an exercise for every movement. */
+function homeCoversWeek(equipment: readonly Equipment[]): boolean {
+  const found = new Set<string>();
+  for (const { exercise_id } of exercisesFor("home", equipment)) {
+    const traits = traitRowOf(exercise_id);
+    if (traits && traits.hold_s === null) found.add(traits.pattern);
+  }
+  return WEEK_PATTERNS.every((need) => need.some((p) => found.has(p)));
+}
+
 export function plannerProfileFor(
   raw: PlannerProfileRaw,
   changes?: PlannerProfilePatch,
@@ -429,15 +451,43 @@ export function plannerProfileFor(
         ? "gym"
         : "outdoor"
       : null);
+  // A place per day belongs to fixed strength weekdays. Answers kept from
+  // earlier weekdays (the card hides the question once the days change from
+  // week to week) must not decide the equipment of other days: 22.12.2026 a
+  // stored "Monday and Wednesday at home" turned two of three sessions of a
+  // studio user into bodyweight sessions.
+  const fixedStrengthDays =
+    !t.days_change_weekly && t.training_days?.length
+      ? new Set<Weekday>(t.training_days)
+      : null;
+  const placeEntries =
+    t.place_by_weekday && fixedStrengthDays
+      ? Object.entries(t.place_by_weekday).filter(([day]) =>
+          fixedStrengthDays.has(day as Weekday),
+        )
+      : [];
   // Stresstest 22: mixed places without a place per day plan what works at
   // every chosen place. Without home that is the park (bars), not a home
   // without equipment (gym and outdoor gave a plan without any pull).
   const places = t.places ?? [];
-  const environment =
+  // 22.12.2026: a studio and a home whose equipment leaves out a movement of
+  // the week (no pull without a bar, bands or weights), and no place per day.
+  // "What works everywhere" would drop the movement and leave the studio
+  // unused, so strength is planned for the studio and the plan card says so
+  // (`strength_at_gym_for_bare_home`).
+  const gymForBareHome =
     named === "mixed" &&
-    !Object.keys(t.place_by_weekday ?? {}).length &&
-    places.length > 0 &&
-    !places.includes("home")
+    !placeEntries.length &&
+    places.includes("gym") &&
+    places.includes("home") &&
+    t.equipment !== undefined &&
+    !homeCoversWeek(t.equipment);
+  const environment = gymForBareHome
+    ? "gym"
+    : named === "mixed" &&
+        !placeEntries.length &&
+        places.length > 0 &&
+        !places.includes("home")
       ? "outdoor"
       : named;
   // Festlegungen zu 4.3 Nr. 3 (OR-59 Nr. 5): `missing` names only the four
@@ -462,9 +512,9 @@ export function plannerProfileFor(
     return { ok: false, missing };
 
   const notice = raw.health_notice ?? setup.person.health_notice ?? null;
-  const placeByWeekday = t.place_by_weekday
+  const placeByWeekday = placeEntries.length
     ? Object.fromEntries(
-        Object.entries(t.place_by_weekday).map(([day, place]) => [
+        placeEntries.map(([day, place]) => [
           ISO_WEEKDAY[day as Weekday],
           place,
         ]),
@@ -562,6 +612,7 @@ export function plannerProfileFor(
     run_placement: runPlacement,
     priority_override: t.priority_override ?? null,
     environment,
+    ...(gymForBareHome ? { strength_at_gym_for_bare_home: true as const } : {}),
     place_by_weekday: placeByWeekday,
     equipment: [...new Set(t.equipment ?? [])].sort(),
     split: t.split ?? "auto",

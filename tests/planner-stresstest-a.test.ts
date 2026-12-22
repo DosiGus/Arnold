@@ -241,7 +241,7 @@ const planIds = (r: any): string[] =>
 describe("stresstest 22: places and level of the exercises", () => {
   test("1–3 years at home: no exercise for the advanced", async () => {
     const r = await stressPlan({
-      card: { ...CARD_STRENGTH, places: ["home"] } as any,
+      card: { ...CARD_STRENGTH, places: ["home"], equipment: [] } as any,
     });
     expect(r.done?.ok, JSON.stringify(r.done?.error)).toBe(true);
     const advanced = planIds(r).filter(

@@ -318,6 +318,17 @@ export function planLimitsOf(
     );
   }
 
+  // A home that leaves out a movement next to a studio (22.12.2026): said,
+  // never assumed in silence.
+  if (profile.strength_at_gym_for_bare_home && facts.strength_sessions > 0)
+    out.push(
+      `${
+        profile.equipment.length === 0
+          ? "Zuhause hast du keine Geräte"
+          : "Mit deinen Geräten zuhause fehlt ein Teil der Übungen"
+      }, deshalb plant Arnold dein Krafttraining fürs Studio. Trainierst du an festen Tagen zuhause, wähle den Ort je Tag.`,
+    );
+
   // Wishes.
   if (has("split_wish_fallback"))
     out.push(

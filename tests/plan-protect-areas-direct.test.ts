@@ -67,6 +67,7 @@ const TRAININGS = {
     days_per_week: 2,
     session_minutes: 30,
     environment: "home",
+    equipment: [],
   },
 } as const;
 

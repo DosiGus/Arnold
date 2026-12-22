@@ -369,6 +369,7 @@ describe("direct Arnold plan card", () => {
           training_days: ["tue", "fri"],
           session_minutes: 45,
           places: ["home"],
+          equipment: [],
           strength_background: {
             recent: "irregular",
             years: "lt1",

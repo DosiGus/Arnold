@@ -372,6 +372,14 @@ function allowedDays(input: RuleInput): number | null {
     allowed = runs === null ? null : Math.min(allowed + runs, EXTRA_MAX_DAYS);
   }
   if (allowed === null) return null;
+  // Kevin 09.12.2026: the days in total are the user's own number. A plan
+  // within it never has "more days than you said", even where strength days
+  // and runs were fewer (22.12.2026: such a week was refused as a whole).
+  if (profile.days_total !== undefined && Number.isFinite(profile.days_total))
+    allowed = Math.max(
+      allowed,
+      Math.min(Math.floor(profile.days_total), EXTRA_MAX_DAYS),
+    );
   // Only a planner notice lifts the days to the standard week (OR-62 F4).
   if (
     input.scaffold !== null &&

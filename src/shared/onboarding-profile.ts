@@ -64,6 +64,7 @@ import {
   type TempProtectArea,
   type TrainingSessionInputLike,
   FOCUS_AREA_LABEL,
+  trainsAtHome,
 } from "./onboarding-contract.js";
 import {
   CATALOG_4_NEW_IDS,
@@ -426,6 +427,9 @@ function isAnswered(
       const modules = modulesOf(training);
       return modules.strength !== false || modules.running;
     }
+    // An empty list is an answer ("keine Geräte"); only absent is open.
+    case "training.equipment":
+      return training.equipment !== undefined;
     case "person.health_notice":
       return (
         profile.person.health_notice?.adult_confirmed === true &&
@@ -439,7 +443,21 @@ export function requiredFieldsOf(
   profile: OnboardingProfile,
   route: RequiredFieldsRoute = "v1",
 ): RequiredProfileField[] {
-  return requiredFieldsFor(profile.path, modulesOf(profile.training), route);
+  const modules = modulesOf(profile.training);
+  const fields = requiredFieldsFor(profile.path, modules, route);
+  // 22.12.2026: strength at home without a word on the equipment gave a
+  // short bodyweight plan without any pull, in silence. The equipment there
+  // is asked before the plan ("keine" is an answer); right after the place.
+  if (
+    route === "v2" &&
+    profile.path === "arnold_plan" &&
+    modules.strength !== false &&
+    trainsAtHome(profile.training)
+  ) {
+    const at = fields.indexOf("training.environment");
+    fields.splice(at < 0 ? fields.length : at + 1, 0, "training.equipment");
+  }
+  return fields;
 }
 
 /** The required answers that are still missing, in asking order. */
@@ -517,6 +535,8 @@ const REQUIRED_QUESTION: Record<RequiredProfileField, string> = {
     "Bitte bestätige den Gesundheitshinweis und dass du mindestens 18 Jahre alt bist.",
   "training.modules":
     "Mobility und Morgenroutine plant Arnold zusammen mit Kraft oder Laufen. Möchtest du Krafttraining oder Laufen dazunehmen?",
+  "training.equipment":
+    "Welche Geräte hast du zuhause: Kurzhanteln, Langhantel, Bank, Kettlebell, Klimmzugstange, Dip-Barren, Bänder, Medizinball – oder keine?",
 };
 
 /**
@@ -694,9 +714,14 @@ export function validateProfile(
       }),
     );
 
+  // At home an empty list is the user's answer ("keine Geräte") and no
+  // hint; where the answer is required and open, the error above says it.
   if (
-    (training.environment === "home" || training.environment === "outdoor") &&
-    (training.equipment?.length ?? 0) === 0
+    (training.environment === "outdoor" &&
+      (training.equipment?.length ?? 0) === 0) ||
+    (training.environment === "home" &&
+      training.equipment === undefined &&
+      !requiredFieldsOf(profile, route).includes("training.equipment"))
   )
     found.push(
       issue("recommendation", {
@@ -1543,6 +1568,8 @@ export function mergeProfile(
     if (value === undefined) continue;
     // A required answer is cleared to null (unanswered), never removed.
     if (value === null && key === "primary_goal") training[key] = null;
+    // "Keine Geräte" is an answer (22.12.2026), not a cleared field.
+    else if (key === "equipment" && Array.isArray(value)) training[key] = value;
     else if (value === null || (Array.isArray(value) && value.length === 0))
       delete training[key];
     else if (key === "run" && patch.training?.run) {
