@@ -1,4 +1,3 @@
-import { PLANNER_MODES } from "./helpers/planner-modes";
 import { describe, expect, it } from "vitest";
 import { draft, harness, names, session } from "./fixtures/arnold-plan";
 import { PLAN_TRANSITIONS, canTransition } from "../src/server/plan/domain";
@@ -10,10 +9,10 @@ import { PLAN_TRANSITIONS, canTransition } from "../src/server/plan/domain";
  * path must accept one recurring session, five custom ones, and names that have
  * nothing to do with Push/Pull/Legs.
  */
-describe.each(PLANNER_MODES)("planner %s", (planner) => {
+describe("", () => {
   describe("creating a training plan", () => {
     it("creates a draft, never an active plan", async () => {
-      const h = harness("empty", { planner });
+      const h = harness("empty", {});
       const result = await h.ok("create_training_plan", {
         request_id: "r1",
         name: "Mein erster Plan",
@@ -44,7 +43,7 @@ describe.each(PLANNER_MODES)("planner %s", (planner) => {
       ["ein wiederkehrender Typ", ["Training A"]],
       ["fünf Einheiten", ["A", "B", "C", "D", "E"]],
     ])("supports an arbitrary split: %s", async (_label, sessionNames) => {
-      const h = harness("empty", { planner });
+      const h = harness("empty", {});
       const version = await draft(
         h,
         sessionNames.map((name) => session(name)),
@@ -59,7 +58,7 @@ describe.each(PLANNER_MODES)("planner %s", (planner) => {
     });
 
     it("stores the exercise order explicitly", async () => {
-      const h = harness("empty", { planner });
+      const h = harness("empty", {});
       const version = await draft(h, [
         session("Push", [
           "plan-fx-bench",
@@ -80,7 +79,7 @@ describe.each(PLANNER_MODES)("planner %s", (planner) => {
     });
 
     it("takes execution and load convention from the catalog", async () => {
-      const h = harness("empty", { planner });
+      const h = harness("empty", {});
       const version = await draft(h, [
         session("Pull", ["plan-fx-row", "plan-fx-pullup", "plan-fx-curl"]),
       ]);
@@ -95,7 +94,7 @@ describe.each(PLANNER_MODES)("planner %s", (planner) => {
     });
 
     it("does not invent a training prescription", async () => {
-      const h = harness("empty", { planner });
+      const h = harness("empty", {});
       const result = await h.ok("create_training_plan", {
         request_id: "r1",
         name: "Ohne Zielwerte",
@@ -115,7 +114,7 @@ describe.each(PLANNER_MODES)("planner %s", (planner) => {
     });
 
     it("rejects an unknown exercise reference", async () => {
-      const h = harness("empty", { planner });
+      const h = harness("empty", {});
       const error = await h.fails("create_training_plan", {
         request_id: "r1",
         name: "Kaputt",
@@ -127,7 +126,7 @@ describe.each(PLANNER_MODES)("planner %s", (planner) => {
 
     it("stores an empty draft, which cannot be activated", async () => {
       // A plan of runs and mobility only starts empty and is filled by edits.
-      const h = harness("empty", { planner });
+      const h = harness("empty", {});
       const created = await h.ok("create_training_plan", {
         request_id: "r1",
         name: "Leer",
@@ -141,7 +140,7 @@ describe.each(PLANNER_MODES)("planner %s", (planner) => {
     });
 
     it("rejects a session without exercises, because it cannot be stored", async () => {
-      const h = harness("empty", { planner });
+      const h = harness("empty", {});
       const error = await h.fails("create_training_plan", {
         request_id: "r1",
         name: "Leere Einheit",
@@ -151,7 +150,7 @@ describe.each(PLANNER_MODES)("planner %s", (planner) => {
     });
 
     it("rejects two sessions with the same name", async () => {
-      const h = harness("empty", { planner });
+      const h = harness("empty", {});
       const error = await h.fails("create_training_plan", {
         request_id: "r1",
         name: "Doppelt",
@@ -161,7 +160,7 @@ describe.each(PLANNER_MODES)("planner %s", (planner) => {
     });
 
     it("continues an existing plan family when asked", async () => {
-      const h = harness(undefined, { planner });
+      const h = harness(undefined, {});
       const result = await h.ok("create_training_plan", {
         request_id: "r1",
         name: "Dritte Fassung",
@@ -173,7 +172,7 @@ describe.each(PLANNER_MODES)("planner %s", (planner) => {
     });
 
     it("starts a new family by default, so a second routine is independent", async () => {
-      const h = harness(undefined, { planner });
+      const h = harness(undefined, {});
       const result = await h.ok("create_training_plan", {
         request_id: "r1",
         name: "Oberkörper/Unterkörper",
@@ -189,7 +188,7 @@ describe.each(PLANNER_MODES)("planner %s", (planner) => {
     });
 
     it("marks an AI proposal as needing confirmation", async () => {
-      const h = harness("empty", { planner });
+      const h = harness("empty", {});
       const result = await h.ok("create_training_plan", {
         request_id: "r1",
         name: "KI-Vorschlag",
@@ -203,7 +202,7 @@ describe.each(PLANNER_MODES)("planner %s", (planner) => {
     });
 
     it("rejects an unknown plan family", async () => {
-      const h = harness("empty", { planner });
+      const h = harness("empty", {});
       const error = await h.fails("create_training_plan", {
         request_id: "r1",
         name: "X",

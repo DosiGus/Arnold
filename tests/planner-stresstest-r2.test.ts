@@ -3,11 +3,7 @@
  * and runs through the onboarding service of route v2 like the card saves it.
  */
 import { describe, expect, test } from "vitest";
-import {
-  cardProfileOf,
-  dayNoteOf,
-  type CardProfile,
-} from "../src/views/model/onboarding";
+import { cardProfileOf, dayNoteOf } from "../src/views/model/onboarding";
 import { specsOf } from "../src/analytics/planner/template-slots";
 import { plannerProfileFor } from "../src/server/plan/planner-profile";
 import { STARTER_EXERCISES } from "../src/shared/exercise-starter-catalog";
@@ -233,7 +229,6 @@ describe("fixed hybrid weeks from the browser stress test", () => {
       expect(
         dayNoteOf({
           ...cardProfileOf(r.saved.state.session.profile),
-          v2: true,
         }).blocked,
       ).toBe(true);
       expect(r.brief?.week_plan.conflicts.map((c: any) => c.code)).toContain(
@@ -265,7 +260,7 @@ describe("fixed hybrid weeks from the browser stress test", () => {
         strength_background: { recent: "regular", years: "gt3" },
       },
     );
-    const card = { ...cardProfileOf(r.saved.state.session.profile), v2: true };
+    const card = cardProfileOf(r.saved.state.session.profile);
     expect(dayNoteOf(card).blocked).toBe(false);
     expect(r.brief?.week_plan.conflicts.map((c: any) => c.code)).not.toContain(
       "no_rest_day",

@@ -9,7 +9,6 @@
  * becoming reachable. The classification table is only as good as the
  * guarantee that nothing escapes it.
  */
-import { DEFAULT_PLANNER } from "./helpers/planner-modes";
 import { afterEach, describe, expect, it } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -93,8 +92,7 @@ describe("every published tool is classified", () => {
       undefined, // runs
       undefined, // mobility
       undefined, // uiDomain
-      undefined, // previewUi
-      DEFAULT_PLANNER,
+      undefined,
     );
     const tools = await publishedTools(server);
 
@@ -118,8 +116,7 @@ describe("every published tool is classified", () => {
       undefined, // runs
       undefined, // mobility
       undefined, // uiDomain
-      undefined, // previewUi
-      DEFAULT_PLANNER,
+      undefined,
     );
     const tools = await publishedTools(server);
 
@@ -146,8 +143,7 @@ describe("every published tool is classified", () => {
         undefined, // runs
         undefined, // mobility
         undefined, // uiDomain
-        undefined, // previewUi
-        DEFAULT_PLANNER,
+        undefined,
       ),
     );
 
@@ -174,8 +170,7 @@ describe("every published tool is classified", () => {
           createFixtureLogging().runs,
           runtime.mobility,
           undefined, // uiDomain
-          undefined, // previewUi
-          DEFAULT_PLANNER,
+          undefined,
         ),
       ),
     );

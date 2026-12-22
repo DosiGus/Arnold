@@ -23,7 +23,6 @@ import {
 import { buildStoredScaffold } from "../src/server/plan/scaffold";
 import { harness } from "./fixtures/arnold-plan";
 import { randomProfileOf } from "./fixtures/plan-rules-v2-profiles";
-import { PLANNER_MODES } from "./helpers/planner-modes";
 import {
   SCAFFOLD_CATALOG as CATALOG,
   SCAFFOLD_DATASET as DATASET,
@@ -52,7 +51,6 @@ function setup(
   if (built.status !== "ok") throw new Error(`scaffold: ${built.status}`);
   const h = harness("empty", {
     dataset: DATASET,
-    planner: "v2",
     now,
     ...options,
   });
@@ -109,7 +107,6 @@ async function fork(from: Harness, version: TrainingPlanVersion) {
         JSON.stringify(await from.dataset()).replaceAll('"gen-', '"src-'),
       ),
     ),
-    planner: "v2",
     now: MONDAY,
   });
   const id = version.plan_version_id.replace(/^gen-/, "src-");
@@ -194,29 +191,26 @@ describe("run fields placement, after_session_id, is_race (B-10, B-11)", () => {
         expect(copyIds.has(run.after_session_id)).toBe(true);
   });
 
-  it.each(PLANNER_MODES)(
-    "are copied in route %s too (data care, Handbuch 3.5)",
-    async (planner) => {
-      const s = setup(combine());
-      const source = (await create(s.h, s)).plan!.version;
-      const data = ArnoldDatasetSchema.parse(
-        JSON.parse(
-          JSON.stringify(await s.h.dataset()).replaceAll('"gen-', '"src-'),
-        ),
-      );
-      const id = source.plan_version_id.replace(/^gen-/, "src-");
-      const h = harness("empty", { dataset: data, planner, now: MONDAY });
-      const copy = await h.ok("create_plan_version", {
-        request_id: "copy-route",
-        source_plan_version_id: id,
-      });
-      const rows = (await h.dataset()).planRunSessions.filter(
-        (r) => r.plan_version_id === copy.plan!.version.plan_version_id,
-      );
-      expect(rows.some((r) => r.placement === "after_strength")).toBe(true);
-      for (const row of rows) expect(row.is_race).toBe(false);
-    },
-  );
+  it("are copied with the plan (data care, Handbuch 3.5)", async () => {
+    const s = setup(combine());
+    const source = (await create(s.h, s)).plan!.version;
+    const data = ArnoldDatasetSchema.parse(
+      JSON.parse(
+        JSON.stringify(await s.h.dataset()).replaceAll('"gen-', '"src-'),
+      ),
+    );
+    const id = source.plan_version_id.replace(/^gen-/, "src-");
+    const h = harness("empty", { dataset: data, now: MONDAY });
+    const copy = await h.ok("create_plan_version", {
+      request_id: "copy-route",
+      source_plan_version_id: id,
+    });
+    const rows = (await h.dataset()).planRunSessions.filter(
+      (r) => r.plan_version_id === copy.plan!.version.plan_version_id,
+    );
+    expect(rows.some((r) => r.placement === "after_strength")).toBe(true);
+    for (const row of rows) expect(row.is_race).toBe(false);
+  });
 
   it("route v2 refuses to remove a strength session a run follows, in any order of the batch", async () => {
     const s = setup(combine());
@@ -506,7 +500,6 @@ describe("a draft is checked against the whole week of its start (B-12)", () => 
     const seen: (PlannerState | null)[] = [];
     const h = harness("empty", {
       dataset: DATASET,
-      planner: "v2",
       now: FRIDAY,
       planRules: [
         ...PLAN_RULE_SET.filter((r) => !r.codes.includes("no_rest_day")),
@@ -921,24 +914,8 @@ describe("every unit of a planned draft has a weekday (A-1, server side)", () =>
     ).toBe(free);
   });
 
-  it("route v1 refuses the new weekday field; an own plan in route v2 keeps units without a day", async () => {
-    const v1 = harness("active_ppl", { planner: "v1" });
-    const p1 = (await v1.plans.getPlan()).plan;
-    const draft1 = (
-      await v1.ok("create_plan_version", {
-        request_id: "c1",
-        source_plan_version_id: p1.plan_version_id,
-      })
-    ).plan!.version;
-    const refused = await edit(v1, draft1, [
-      {
-        type: "duplicate_session",
-        session_id: draft1.sessions[0]!.session_id,
-        preferred_weekday: 3,
-      },
-    ]);
-    expect(refused.error!.code).toBe("VALIDATION_ERROR");
-    const v2 = harness("active_ppl", { planner: "v2" });
+  it("an own plan keeps units without a day", async () => {
+    const v2 = harness("active_ppl", {});
     const p2 = (await v2.plans.getPlan()).plan;
     const draft2 = (
       await v2.ok("create_plan_version", {

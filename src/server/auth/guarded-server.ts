@@ -155,6 +155,7 @@ export function guardToolRegistrations(
             ms: Date.now() - started,
             ...(context ? { user: context.userId } : {}),
             ...(described.code ? { code: described.code } : {}),
+            ...(described.findings ? { findings: described.findings } : {}),
             ...(described.onboarding
               ? { onboarding: described.onboarding }
               : {}),

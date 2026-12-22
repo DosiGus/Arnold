@@ -100,7 +100,7 @@ export function similarExercises(
   return STARTER_EXERCISES.filter(
     (other) =>
       !excluded.has(other.exercise_id) &&
-      // Catalog 4 is not offered as a swap until W8-03, unless the swapped
+      // Catalog 4 is not offered as a swap unless the swapped
       // exercise is itself new (W1-04, OR-07).
       (!CATALOG_4_NEW_IDS.has(other.exercise_id) ||
         CATALOG_4_NEW_IDS.has(exerciseId)) &&

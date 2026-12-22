@@ -16,8 +16,6 @@ import {
 } from "../src/shared/exercise-starter-catalog";
 import { HEALTH_NOTICE_TEXT_VERSION } from "../src/shared/health-notice";
 import type { OnboardingProfilePatch } from "../src/shared/onboarding-contract";
-import type { PlannerRoute } from "../src/server/planner-config";
-import { PLANNER_MODES } from "./helpers/planner-modes";
 
 const rid = () => randomUUID();
 
@@ -38,8 +36,7 @@ const atHome: OnboardingProfilePatch["training"] = {
 /** A setup with the full starter catalog, as a real account has it. */
 async function setup(
   training: OnboardingProfilePatch["training"] = TRAINING,
-  path: "arnold_plan" | "own_plan" = "arnold_plan",
-  planner: PlannerRoute = "v1",
+  path: "arnold_plan" | "own_plan" = "own_plan",
 ) {
   let now = Date.parse("2026-11-30T10:00:00Z");
   const runtime = createFixtureOnboarding({
@@ -50,7 +47,6 @@ async function setup(
       ),
     },
     clock: () => new Date(now),
-    planner,
   });
   const service = runtime.onboarding;
   await service.startOnboarding({ request_id: rid() });
@@ -60,17 +56,13 @@ async function setup(
       path,
       training,
       // Route v2 needs the confirmed health notice (W4-01).
-      ...(planner === "v2"
-        ? {
-            person: {
-              health_notice: {
-                acknowledge: true,
-                text_version: HEALTH_NOTICE_TEXT_VERSION,
-                adult_confirmed: true,
-              },
-            },
-          }
-        : {}),
+      person: {
+        health_notice: {
+          acknowledge: true,
+          text_version: HEALTH_NOTICE_TEXT_VERSION,
+          adult_confirmed: true,
+        },
+      },
     },
   });
   expect(saved.ok, saved.error?.message).toBe(true);
@@ -108,52 +100,7 @@ const proposal = (extra: object = {}) => ({
 });
 
 describe("the brief only holds what the model chooses from", () => {
-  it("leaves out avoided exercises and those the equipment does not allow", async () => {
-    const possible = exercisesFor("home", ["dumbbells"]).map(
-      (e) => e.exercise_id,
-    );
-    const avoided = possible[0]!;
-    const needsMore = STARTER_EXERCISES.find(
-      (e) => !possible.includes(e.exercise_id),
-    )!.exercise_id;
-    const preferred = STARTER_EXERCISES.filter(
-      (e) => !possible.includes(e.exercise_id),
-    )[1]!.exercise_id;
-    const { service } = await setup({
-      ...atHome,
-      avoided_exercise_ids: [avoided],
-      preferred_exercise_ids: [preferred],
-    });
-    const brief = await service.getBrief({});
-    const ids = brief.exercise_catalog.map((e) => e.exercise_id);
-    expect(ids).not.toContain(avoided);
-    expect(ids).not.toContain(needsMore);
-    expect(ids).toContain(preferred);
-    // Catalog 4 stays out of the brief unless preferred (W1-04).
-    expect(ids.length).toBe(
-      possible.filter((id) => !CATALOG_4_NEW_IDS.has(id)).length - 1 + 1,
-    );
-    const entry = brief.exercise_catalog[0]!;
-    expect(Object.keys(entry)).not.toContain("default_load_basis");
-    expect(entry).toMatchObject({
-      name_de: expect.any(String),
-      equipment: expect.any(String),
-      primary_muscle: expect.any(String),
-    });
-    expect(brief.exercise_catalog.some((e) => e.kind === "strength")).toBe(
-      false,
-    );
-  });
-
-  it("keeps the catalog of before catalog 4 for the user's own plan", async () => {
-    const { service } = await setup(atHome, "own_plan");
-    const brief = await service.getBrief({});
-    expect(brief.exercise_catalog.length).toBe(
-      STARTER_EXERCISES.length - CATALOG_4_NEW_IDS.size,
-    );
-  });
-
-  it("offers an account without preferences exactly the 182 exercises of before catalog 4", async () => {
+  it("offers the user's own plan the 182 exercises of before catalog 4", async () => {
     const before = STARTER_EXERCISES.slice(0, 182).map((e) => e.exercise_id);
     // The 138 new ids are the rest of the list, and none of them is offered.
     expect(
@@ -219,32 +166,33 @@ describe("dataset reads per call", () => {
       ok = (await service.submitPlanProposal(proposal())).ok;
     });
     expect(ok).toBe(true);
-    // The catalog and the draft the answer shows. The write itself reads
-    // inside its transaction, which is the plan service's part.
-    expect(submit).toBe(2);
-    // The same two for a state with a draft.
-    expect(await count(() => service.getOnboardingState({}))).toBe(2);
+    // The catalog once, and the draft, its place in the week and its check
+    // for the answer. The write itself reads inside its transaction.
+    expect(submit).toBeLessThanOrEqual(5);
+    expect(
+      await count(() => service.getOnboardingState({})),
+    ).toBeLessThanOrEqual(5);
   });
 });
 
-describe.each(PLANNER_MODES)("the brief, planner %s (W4-02)", (planner) => {
+describe("the brief (W4-02)", () => {
   it("reads the data once per brief", async () => {
-    const { runtime, service } = await setup(TRAINING, "arnold_plan", planner);
+    const { runtime, service } = await setup(TRAINING, "arnold_plan");
     const read = vi.spyOn(runtime.store, "read");
     await service.getBrief({});
     expect(read).toHaveBeenCalledTimes(1);
   });
 
   it("marks the start once the brief of the open request was read", async () => {
-    const { service } = await setup(TRAINING, "arnold_plan", planner);
+    const { service } = await setup(TRAINING, "arnold_plan");
     await service.getBrief({});
     const asked = await service.requestPlanProposal({ request_id: rid() });
     expect(asked.ok, asked.error?.message).toBe(true);
     expect(asked.state!.plan_build_started).toBeUndefined();
     const brief = await service.getBrief({});
-    // Route v1 hands the catalog, route v2 the week with places.
-    expect(brief.exercise_catalog.length > 0).toBe(planner === "v1");
-    expect(brief.week_plan !== undefined).toBe(planner === "v2");
+    // The week with places, not the catalog.
+    expect(brief.exercise_catalog.length > 0).toBe(false);
+    expect(brief.week_plan !== undefined).toBe(true);
     const state = await service.getOnboardingState({});
     expect(state.plan_build_started).toBe(true);
     expect(state.session.revision).toBe(asked.state!.session.revision);

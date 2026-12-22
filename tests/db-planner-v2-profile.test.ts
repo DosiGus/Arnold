@@ -20,7 +20,6 @@ import type {
 } from "../src/server/workout/infrastructure";
 import type { HealthNoticeRow } from "../src/server/onboarding/repository";
 import type { ArnoldRunProfile } from "../src/shared/arnold-schema-v1";
-import { DEFAULT_PLANNER } from "./helpers/planner-modes";
 import { appDatabase, asOwner, newAccount } from "./fixtures/arnold-db.js";
 
 const db = appDatabase();
@@ -188,7 +187,6 @@ describe("health notice confirmation", () => {
     const account = await newAccount(db);
     const repository = new PostgresOnboardingRepository(db, account.userId);
     const service = new OnboardingService({
-      planner: DEFAULT_PLANNER,
       trackerId: account.trackerId,
       repository,
       access: new AuthenticatedOnboardingAccessControl(account.userId),

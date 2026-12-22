@@ -10,29 +10,28 @@ import { personNumber } from "../src/views/model/onboarding";
 
 describe("typed person numbers", () => {
   it("names the field and its bounds in German instead of sending", () => {
-    expect(personNumber("age", "5", true)).toEqual({
+    expect(personNumber("age", "5")).toEqual({
       error: "Arnold plant erst ab 18 Jahren.",
     });
-    expect(personNumber("height", "999", true)).toEqual({
+    expect(personNumber("height", "999")).toEqual({
       error: "Größe: bitte 120 bis 230 cm in ganzen Zahlen.",
     });
-    expect(personNumber("weight", "12", true)).toEqual({
+    expect(personNumber("weight", "12")).toEqual({
       error: "Gewicht: bitte 30 bis 300 kg.",
     });
-    expect(personNumber("age", "abc", true)).toEqual({
+    expect(personNumber("age", "abc")).toEqual({
       error: "Alter: bitte 18 bis 100 Jahre in ganzen Zahlen.",
     });
   });
 
-  it("starts the age where the health notice does (18 in v2, 16 before)", () => {
-    expect(personNumber("age", "17", true)).toHaveProperty("error");
-    expect(personNumber("age", "18", true)).toEqual({ value: 18 });
-    expect(personNumber("age", "16", false)).toEqual({ value: 16 });
+  it("starts the age where the health notice does", () => {
+    expect(personNumber("age", "17")).toHaveProperty("error");
+    expect(personNumber("age", "18")).toEqual({ value: 18 });
   });
 
   it("takes a comma and clears on an empty field", () => {
-    expect(personNumber("weight", "72,5", true)).toEqual({ value: 72.5 });
-    expect(personNumber("height", " ", true)).toEqual({ value: undefined });
+    expect(personNumber("weight", "72,5")).toEqual({ value: 72.5 });
+    expect(personNumber("height", " ")).toEqual({ value: undefined });
   });
 });
 

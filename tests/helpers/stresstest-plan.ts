@@ -52,7 +52,6 @@ export async function stressPlan(input: {
 }): Promise<StressResult> {
   const dataset = { ...planFixtureDataset("empty"), exercises: ROWS };
   const runtime = createFixtureOnboarding({
-    planner: "v2",
     dataset,
     clock: () => new Date(STAMP),
   });

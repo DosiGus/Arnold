@@ -1,13 +1,6 @@
-import { PLANNER_MODES } from "./helpers/planner-modes";
-import { DEFAULT_PLANNER } from "./helpers/planner-modes";
+import { NO_SETUP } from "./helpers/no-setup";
 import { describe, expect, it } from "vitest";
-import {
-  NO_SETUP,
-  draft,
-  harness,
-  itemOf,
-  session,
-} from "./fixtures/arnold-plan";
+import { draft, harness, itemOf, session } from "./fixtures/arnold-plan";
 import {
   PLAN_FIXTURE_TRACKER,
   createFixturePlanning,
@@ -33,8 +26,7 @@ function serviceWith(
   } = {},
 ) {
   const dataset = options.dataset ?? planFixtureDataset();
-  return new TrainingPlanService({
-    planner: DEFAULT_PLANNER,
+  const plans = new TrainingPlanService({
     mode: options.mode ?? "fixture",
     trackerId: options.trackerId ?? dataset.config.tracker_id,
     store: new InMemoryArnoldStore(dataset),
@@ -44,6 +36,8 @@ function serviceWith(
         options.trackerId ?? dataset.config.tracker_id,
       ),
   });
+  plans.usePlannerProfileSource(NO_SETUP);
+  return plans;
 }
 
 const minimalPlan = {
@@ -52,13 +46,9 @@ const minimalPlan = {
   sessions: [session("A")],
 };
 
-describe.each(PLANNER_MODES)("planner %s", (planner) => {
-  /** A plan runtime in this route; route v2 gets the no-setup supplier. */
-  const fixture = (dataset: ReturnType<typeof planFixtureDataset>) => {
-    const runtime = createFixturePlanning(dataset, { planner });
-    if (planner === "v2") runtime.plans.usePlannerProfileSource(NO_SETUP);
-    return runtime;
-  };
+describe("plan service", () => {
+  const fixture = (dataset: ReturnType<typeof planFixtureDataset>) =>
+    createFixturePlanning(dataset, {});
   describe("write protection", () => {
     it("refuses any plan write against the master template", async () => {
       const template = ArnoldDatasetSchema.parse({
@@ -88,7 +78,6 @@ describe.each(PLANNER_MODES)("planner %s", (planner) => {
       expect(
         () =>
           new TrainingPlanService({
-            planner: DEFAULT_PLANNER,
             mode: "database",
             trackerId: dataset.config.tracker_id,
             store: new InMemoryArnoldStore(dataset),
@@ -171,7 +160,7 @@ describe.each(PLANNER_MODES)("planner %s", (planner) => {
     });
 
     it("leaves no partial write behind when an operation is refused", async () => {
-      const h = harness(undefined, { planner });
+      const h = harness(undefined, {});
       const before = canonical(await h.dataset());
       await h.fails("create_training_plan", {
         request_id: "r1",
@@ -184,7 +173,7 @@ describe.each(PLANNER_MODES)("planner %s", (planner) => {
 
   describe("concurrency and idempotency", () => {
     it("detects a stale draft revision", async () => {
-      const h = harness("empty", { planner });
+      const h = harness("empty", {});
       const version = await draft(h, [session("A")]);
       await h.ok("update_plan_draft", {
         request_id: "first",
@@ -209,7 +198,7 @@ describe.each(PLANNER_MODES)("planner %s", (planner) => {
     });
 
     it("replays an identical repeated request instead of applying it twice", async () => {
-      const h = harness("empty", { planner });
+      const h = harness("empty", {});
       const version = await draft(h, [session("Push", ["plan-fx-bench"])]);
       const input = {
         request_id: "same-id",
@@ -241,7 +230,7 @@ describe.each(PLANNER_MODES)("planner %s", (planner) => {
     });
 
     it("refuses a reused request id carrying a different payload", async () => {
-      const h = harness("empty", { planner });
+      const h = harness("empty", {});
       const version = await draft(h, [session("A")]);
       await h.ok("update_plan_draft", {
         request_id: "shared",
@@ -259,7 +248,7 @@ describe.each(PLANNER_MODES)("planner %s", (planner) => {
     });
 
     it("serialises a plan write and a workout write on the same tracker", async () => {
-      const h = harness(undefined, { planner });
+      const h = harness(undefined, {});
       const [plan, workout] = await Promise.all([
         h.write("create_plan_version", {
           request_id: "p1",
@@ -280,7 +269,7 @@ describe.each(PLANNER_MODES)("planner %s", (planner) => {
     });
 
     it("keeps the dataset valid after a long sequence of edits", async () => {
-      const h = harness("empty", { planner });
+      const h = harness("empty", {});
       let version = await draft(h, [session("A"), session("B")]);
       for (let round = 0; round < 6; round++) {
         const ids = version.sessions.map((s) => s.session_id);
@@ -416,7 +405,7 @@ describe.each(PLANNER_MODES)("planner %s", (planner) => {
 
   describe("validation registers", () => {
     it("separates blocking errors from advice", async () => {
-      const h = harness("empty", { planner });
+      const h = harness("empty", {});
       // One training day a week is a legitimate choice, not a defect.
       const result = await h.ok("create_training_plan", {
         request_id: "r1",
@@ -430,7 +419,7 @@ describe.each(PLANNER_MODES)("planner %s", (planner) => {
     });
 
     it("offers a recommendation when days per week and sessions disagree", async () => {
-      const h = harness("empty", { planner });
+      const h = harness("empty", {});
       const result = await h.ok("create_training_plan", {
         request_id: "r1",
         name: "Rotierend",
@@ -446,7 +435,7 @@ describe.each(PLANNER_MODES)("planner %s", (planner) => {
     });
 
     it("warns about a duplicated exercise but still allows activation", async () => {
-      const h = harness("empty", { planner });
+      const h = harness("empty", {});
       const result = await h.ok("create_training_plan", {
         request_id: "r1",
         name: "Zweimal Bank",
@@ -459,7 +448,7 @@ describe.each(PLANNER_MODES)("planner %s", (planner) => {
     });
 
     it("reports an active version as not activatable", async () => {
-      const h = harness(undefined, { planner });
+      const h = harness(undefined, {});
       const validation = await h.plans.validate({ plan_version_id: "pfx-v2" });
       expect(validation.activatable).toBe(false);
       expect(validation.errors.map((e) => e.code)).toContain(
@@ -468,14 +457,14 @@ describe.each(PLANNER_MODES)("planner %s", (planner) => {
     });
 
     it("names the schema it validated against", async () => {
-      const h = harness(undefined, { planner });
+      const h = harness(undefined, {});
       const validation = await h.plans.validate({ plan_version_id: "pfx-v2" });
       expect(validation.schema_id).toBe("arnold.training_raw");
       expect(validation.schema_version).toBe("1.3.0");
     });
 
     it("reports the empty-session schema limit on a draft that has one", async () => {
-      const h = harness("empty", { planner });
+      const h = harness("empty", {});
       const result = await h.ok("create_training_plan", {
         request_id: "r1",
         name: "Test",

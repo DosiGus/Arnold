@@ -1,9 +1,8 @@
 /**
  * W3-07a (ARN-WP, Handbuch 4.6 "Prüfen", I-14, I-25, E5 W3-4): the plan
- * check inside `TrainingPlanService.checked`. Route v2 runs `evaluatePlan`
+ * check inside `TrainingPlanService.checked`. It runs `evaluatePlan`
  * on every version and maps its findings onto PLAN_RULE_VIOLATION /
- * PLAN_RULE_HINT; drafts save with findings, activation blocks. Route v1 is
- * unchanged. The rule files are still empty (W3-02…W3-04), so the tests hand
+ * PLAN_RULE_HINT; drafts save with findings, activation blocks. The rule files are still empty (W3-02…W3-04), so the tests hand
  * in their own rules (`planRules` → `evaluatePlanWith`); with the merged
  * rules nothing here changes.
  */
@@ -13,20 +12,10 @@ import { newTrackerDataset } from "../src/server/account/catalog";
 import { planFixtureDataset } from "../src/server/plan/fixture";
 import { asStored } from "../src/server/plan/plan-under-check";
 import type { PlannerProfileSource } from "../src/server/plan/planner-profile";
-import { runValidationIssues } from "../src/server/plan/run-validation";
 import { ArnoldDatasetSchema } from "../src/shared/arnold-schema-v1";
 import { B_CASES } from "./analytics-week-planner-fixtures";
 import { draft, harness, NO_SETUP, session } from "./fixtures/arnold-plan";
 import { inputOf, scaffoldOf } from "./helpers/plan-scaffold";
-
-vi.mock("../src/server/plan/run-validation", async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import("../src/server/plan/run-validation")>();
-  return {
-    ...actual,
-    runValidationIssues: vi.fn(actual.runValidationIssues),
-  };
-});
 
 /** A rule that reports `code` whenever `when` holds (default: always). */
 const ruleOf = (
@@ -111,40 +100,12 @@ const RUN_EDITS = [
   },
 ];
 
-beforeEach(() => {
-  vi.mocked(runValidationIssues).mockClear();
-});
-
-describe("route v1 (unchanged)", () => {
-  it("keeps the run-week hints, calls the old check and carries no findings", async () => {
-    const h = harness();
-    const version = await draft(h);
-    const edited = await h.ok("update_plan_draft", {
-      request_id: "runs-v1",
-      plan_version_id: version.plan_version_id,
-      expected_row_revision: version.row_revision,
-      edits: RUN_EDITS,
-    });
-    const result = await h.plans.validate({
-      plan_version_id: edited.plan!.version.plan_version_id,
-    });
-    expect(runValidationIssues).toHaveBeenCalled();
-    // Without a run profile the old check answers with its own hint.
-    expect(
-      result.recommendations.some((w) => w.code === "RUN_PROFILE_MISSING"),
-    ).toBe(true);
-    expect(result.findings).toBeUndefined();
-    expect(result.rule_mode).toBeUndefined();
-  });
-});
-
-describe("route v2: planned mode", () => {
+describe("planned mode", () => {
   const scaffold = scaffoldOf("B01");
 
   it("saves a draft with a hard finding; validate shows PLAN_RULE_VIOLATION; activation blocks with PLAN_INVALID", async () => {
     const h = harness("empty", {
       dataset: BERLIN,
-      planner: "v2",
       planRules: [ruleOf("no_rest_day")],
     });
     const response = await h.plans.createFromScaffold(inputOf(scaffold));
@@ -174,7 +135,6 @@ describe("route v2: planned mode", () => {
   it("maps hints to PLAN_RULE_HINT recommendations that never block", async () => {
     const h = harness("empty", {
       dataset: BERLIN,
-      planner: "v2",
       planRules: [ruleOf("pattern_uncovered")],
     });
     const response = await h.plans.createFromScaffold(inputOf(scaffold));
@@ -199,7 +159,6 @@ describe("route v2: planned mode", () => {
       inputOf(scaffold).built.strength[0]!.exercises[0]!.exercise_id;
     const h = harness("empty", {
       dataset: BERLIN,
-      planner: "v2",
       planRules: [
         ruleOf("no_rest_day", (input) =>
           input.plan.sessions.some((s) =>
@@ -236,7 +195,6 @@ describe("route v2: planned mode", () => {
     const dayAt = async (instant: string) => {
       const h = harness("empty", {
         dataset: BERLIN,
-        planner: "v2",
         now: instant,
         planRules: [today],
       });
@@ -248,8 +206,8 @@ describe("route v2: planned mode", () => {
     expect(await dayAt("2026-12-07T00:30:00Z")).toBe("2026-12-07");
   });
 
-  it("never calls the old run-week check and shows no RUN_WEEK_RULE (I-25)", async () => {
-    const h = harness(undefined, { planner: "v2" });
+  it("judges the runs by the plan check, with no RUN_WEEK_RULE (I-25)", async () => {
+    const h = harness(undefined, {});
     const version = await draft(h);
     const edited = await h.ok("update_plan_draft", {
       request_id: "runs-v2",
@@ -263,7 +221,6 @@ describe("route v2: planned mode", () => {
     await h.plans.getPlan({
       plan_version_id: edited.plan!.version.plan_version_id,
     });
-    expect(runValidationIssues).not.toHaveBeenCalled();
     expect(
       [...result.warnings, ...result.recommendations].some(
         (w) => w.code === "RUN_WEEK_RULE" || w.code === "RUN_PROFILE_MISSING",
@@ -273,11 +230,10 @@ describe("route v2: planned mode", () => {
   });
 });
 
-describe("route v2: analysis mode (plans without a scaffold)", () => {
+describe("analysis mode (plans without a scaffold)", () => {
   it("drops the profile rules without a profile and keeps them hard with one", async () => {
     const rules = [ruleOf("warning_sign_active"), ruleOf("no_rest_day")];
     const without = harness(undefined, {
-      planner: "v2",
       profileSource: NO_SETUP,
       planRules: rules,
     });
@@ -291,7 +247,6 @@ describe("route v2: analysis mode (plans without a scaffold)", () => {
     expect(plain.valid).toBe(true);
 
     const withProfile = harness(undefined, {
-      planner: "v2",
       profileSource: PROFILE,
       planRules: rules,
     });
@@ -319,7 +274,6 @@ describe("route v2: analysis mode (plans without a scaffold)", () => {
 
   it("checks the editor context and a draft read the same way", async () => {
     const h = harness(undefined, {
-      planner: "v2",
       planRules: [ruleOf("unknown_exercise")],
     });
     const version = await draft(h, [session("Training A")]);

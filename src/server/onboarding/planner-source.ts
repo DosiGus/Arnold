@@ -57,7 +57,7 @@ export function createPlannerProfileSource(
 ): PlannerProfileSource {
   const now = () => options.clock?.() ?? new Date();
   return {
-    async profileFor(context) {
+    async profileFor(context, answers) {
       const principal = await options.access.establish(context);
       const latest = await options.repository.findLatestByOwner(
         principal.subject,
@@ -74,7 +74,14 @@ export function createPlannerProfileSource(
       if (!record) return null;
       await options.access.authorize(record, context);
       const dataset = await options.read();
-      const setup = record.session.profile;
+      const stored = record.session.profile;
+      const setup =
+        answers?.equipment === undefined
+          ? stored
+          : {
+              ...stored,
+              training: { ...stored.training, equipment: answers.equipment },
+            };
       const notice =
         setup.person.health_notice ??
         (await options.repository.findHealthNotice(

@@ -7,10 +7,10 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { createFixtureOnboarding } from "../src/server/onboarding/fixture";
-import { validateProposalAgainstProfile } from "../src/server/onboarding/profile";
 import { weekSessionSplit, type RunPlacement } from "../src/shared/run-start";
 import type { OnboardingProfilePatch } from "../src/shared/onboarding-contract";
 import type { PlanEdit } from "../src/shared/plan-contract";
+import { NOTICE } from "./helpers/health-notice";
 
 const rid = () => randomUUID();
 
@@ -32,7 +32,8 @@ type Setup = {
 };
 
 const profile = (setup: Setup): OnboardingProfilePatch => ({
-  path: "arnold_plan",
+  path: "own_plan",
+  person: { health_notice: NOTICE },
   training: {
     primary_goal: setup.goal ?? "muscle_gain",
     secondary_goals: [
@@ -180,59 +181,6 @@ describe("weekSessionSplit", () => {
   });
 });
 
-describe("the brief by run_placement", () => {
-  it("split: the days are the total, shared between strength and runs", async () => {
-    const { brief } = await setup({ running: true, placement: "split" });
-    expect(brief.availability).toMatchObject({
-      days_per_week: 4,
-      strength_sessions_per_week: 2,
-      run_sessions_per_week: 2,
-      run_placement: "split",
-    });
-    const text = brief.constraints.join(" ");
-    expect(text).toContain("Genau 2 Trainingseinheiten mit Krafttraining");
-    expect(text).toContain("keine zusätzlichen Tage");
-  });
-
-  it("combine: every day is a strength day, the runs follow on them", async () => {
-    const { brief } = await setup({ running: true, placement: "combine" });
-    expect(brief.availability).toMatchObject({
-      strength_sessions_per_week: 4,
-      run_sessions_per_week: 2,
-      run_placement: "combine",
-    });
-    expect(brief.constraints.join(" ")).toContain("nach dem Krafttraining");
-  });
-
-  it("extra: strength days plus run days, as before", async () => {
-    const { brief } = await setup({ running: true, placement: "extra" });
-    expect(brief.availability).toMatchObject({
-      strength_sessions_per_week: 4,
-      run_sessions_per_week: 2,
-      run_placement: "extra",
-    });
-    expect(brief.constraints.join(" ")).toContain("zusammen 6 Tage");
-  });
-
-  it("without a placement the days are the total (Kevin 09.12.2026)", async () => {
-    const { brief } = await setup({ running: true });
-    expect(brief.availability).toMatchObject({
-      strength_sessions_per_week: 2,
-      run_sessions_per_week: 2,
-      run_placement: "split",
-    });
-    const text = brief.constraints.join(" ");
-    expect(text).toContain("Die 4 Trainingstage sind die Gesamtzahl");
-    expect(text).not.toContain("Offene Frage (run_placement fehlt)");
-  });
-
-  it("says nothing about runs for strength alone", async () => {
-    const { brief } = await setup({});
-    expect(brief.availability).not.toHaveProperty("run_placement");
-    expect(brief.constraints.join(" ")).not.toContain("run_placement");
-  });
-});
-
 describe("the proposal and the example week", () => {
   it("split: two strength sessions and two runs take exactly four days", async () => {
     const context = await setup({ running: true, placement: "split" });
@@ -246,34 +194,6 @@ describe("the proposal and the example week", () => {
       plan_version_id: plan.plan_version_id,
     });
     expect(JSON.stringify(checked)).not.toContain("DAYS_PER_WEEK_MISMATCH");
-  });
-
-  it("split: the strength share is the expected session count", async () => {
-    const context = await setup({ running: true, placement: "split" });
-    const { session } = await context.service.getOnboardingState({});
-    const hints = (count: number) =>
-      validateProposalAgainstProfile(
-        session.profile,
-        Array.from({ length: count }, (_, i) => ({ session_name: NAMES[i]! })),
-      ).warnings.map((w) => w.code);
-    expect(hints(2)).not.toContain("PROPOSAL_DAYS_MISMATCH");
-    expect(hints(4)).toContain("PROPOSAL_DAYS_MISMATCH");
-  });
-
-  it("split with chosen days: strength spread out, runs between, no other day", async () => {
-    const context = await setup({
-      running: true,
-      placement: "split",
-      weekdays: ["mon", "tue", "thu", "fri"],
-    });
-    const state = await propose(context, 2);
-    expect(state.plan!.sessions.map((s) => s.preferred_weekday)).toEqual([
-      1, 4,
-    ]);
-    await edit(context, addRuns(2));
-    const rows = await week(context);
-    expect(daysWith(rows, "strength")).toEqual([1, 4]);
-    expect(daysWith(rows, "run")).toEqual([2, 5]);
   });
 
   it("combine: the runs share a day with strength", async () => {
@@ -303,22 +223,7 @@ describe("the proposal and the example week", () => {
   );
 });
 
-describe("cardio after strength for fat loss", () => {
-  it.each([
-    ["the main goal", { goal: "fat_loss" as const }],
-    ["a further goal", { secondary: ["fat_loss" as const] }],
-  ])("is 15 minutes after every session with fat loss as %s", async (_, a) => {
-    const context = await setup({ ...a, days: 3 });
-    expect(context.brief.availability?.cardio_finisher_min).toBe(15);
-    expect(context.brief.constraints.join(" ")).toContain(
-      "cardio_finisher_min",
-    );
-    const state = await propose(context, 3);
-    expect(state.plan!.sessions.map((s) => s.cardio_finisher_min)).toEqual([
-      15, 15, 15,
-    ]);
-  });
-
+describe("cardio after strength in an own plan", () => {
   it("can be chosen differently and removed for all sessions", async () => {
     const context = await setup({ goal: "fat_loss", days: 2 });
     await propose(context, 2);
@@ -336,17 +241,6 @@ describe("cardio after strength for fat loss", () => {
     const stored = (await context.runtime.store.read()).planItems;
     for (const row of stored)
       expect(row).not.toHaveProperty("cardio_finisher_min");
-  });
-
-  it("stays away when the model declines it or fat loss is no goal", async () => {
-    const declined = await setup({ goal: "fat_loss", days: 1 });
-    const state = await propose(declined, 1, { cardio_finisher_min: null });
-    expect(state.plan!.sessions[0]!.cardio_finisher_min).toBeNull();
-
-    const muscle = await setup({ days: 1 });
-    expect(muscle.brief.availability?.cardio_finisher_min).toBeNull();
-    const plain = await propose(muscle, 1);
-    expect(plain.plan!.sessions[0]!.cardio_finisher_min).toBeNull();
   });
 });
 
@@ -401,10 +295,19 @@ describe("a weekday per session", () => {
     const context = await setup({
       goal: "fat_loss",
       days: 2,
-      weekdays: ["mon", "thu"],
     });
-    const state = await propose(context, 2);
+    const state = await propose(context, 2, { cardio_finisher_min: 15 });
     const copied = await edit(context, [
+      {
+        type: "set_session_weekday",
+        session_id: state.plan!.sessions[0]!.session_id,
+        preferred_weekday: 1,
+      },
+      {
+        type: "set_session_weekday",
+        session_id: state.plan!.sessions[1]!.session_id,
+        preferred_weekday: 4,
+      },
       {
         type: "duplicate_session",
         session_id: state.plan!.sessions[0]!.session_id,

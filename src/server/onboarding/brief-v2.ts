@@ -17,7 +17,7 @@
  * `buildPlanFromPicks` counts them. No number of the planner's constants is
  * written as prose (A1 1.1 Nr. 3): the text names the fields that carry them.
  *
- * Own plan: the brief stays as in route v1 (the catalog to transcribe into),
+ * Own plan: the whole catalog to transcribe into,
  * only `planner_route` is set. Pure: the caller reads the data and the
  * planner profile and hands them in.
  */
@@ -448,11 +448,11 @@ function constraintsOf(
 /**
  * The brief of route v2. Throws `BriefInputMissingError` when the planner
  * lacks required answers and lets `PlannerInputError` through (the caller
- * makes it PLANNER_FAILED; there is no fallback to route v1).
+ * makes it PLANNER_FAILED).
  */
 export function buildBriefV2(input: BriefV2Input): OnboardingBrief {
   const { profile, dataset } = input;
-  // Facts the user stated, worded as in route v1; the catalog and the prose
+  // Facts the user stated; the catalog and the prose
   // rules are replaced below.
   const base = buildBrief(profile, { exercises: dataset.exercises });
   if (profile.path === "own_plan") return { ...base, planner_route: "v2" };

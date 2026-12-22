@@ -393,50 +393,21 @@ describe("W1-03 contracts: requiredFieldsFor and the route", () => {
     morning_routine: false,
   };
 
-  it("returns exactly the old answers without a route", () => {
-    for (const modules of [strengthOnly, strengthRun]) {
-      const old = requiredFieldsFor("arnold_plan", modules);
-      expect(requiredFieldsFor("arnold_plan", modules, "v1")).toEqual(old);
-      expect(old).not.toContain("training.run_placement");
-      expect(old).not.toContain("person.health_notice");
-    }
-    expect(requiredFieldsFor(null, undefined, "v2")).toEqual(["path"]);
-    expect(requiredFieldsFor("own_plan", undefined, "v2")).toEqual([]);
+  it("asks only for the way before it is chosen, nothing for an own plan", () => {
+    expect(requiredFieldsFor(null, undefined)).toEqual(["path"]);
+    expect(requiredFieldsFor("own_plan", undefined)).toEqual([]);
   });
 
-  it("adds the two answers only for route v2", () => {
-    expect(requiredFieldsFor("arnold_plan", strengthRun, "v2")).toEqual(
+  it("adds the health notice, and the days when both areas run", () => {
+    expect(requiredFieldsFor("arnold_plan", strengthRun)).toEqual(
       expect.arrayContaining([
         "training.run_placement",
         "person.health_notice",
       ]),
     );
-    const noRun = requiredFieldsFor("arnold_plan", strengthOnly, "v2");
+    const noRun = requiredFieldsFor("arnold_plan", strengthOnly);
     expect(noRun).toContain("person.health_notice");
     expect(noRun).not.toContain("training.run_placement");
-    const v1 = requiredFieldsFor("arnold_plan", strengthRun);
-    expect(requiredFieldsFor("arnold_plan", strengthRun, "v2")).toEqual(
-      expect.arrayContaining(v1),
-    );
-  });
-
-  it("does not report the new answers as missing in route v1", () => {
-    const profile = {
-      path: "arnold_plan",
-      person: {},
-      training: {
-        primary_goal: "muscle_gain",
-        experience: "intermediate",
-        days_per_week: 3,
-        session_minutes: 60,
-        environment: "gym",
-      },
-      revision: 1,
-      updated_at_utc: null,
-    } as const;
-    expect(
-      missingRequiredFields(profile as unknown as OnboardingProfile),
-    ).toEqual([]);
   });
 });
 
@@ -478,8 +449,8 @@ async function connect(
 const call = async (name: string, args: Record<string, unknown> = {}) =>
   asCard((await client!.callTool({ name, arguments: args })) as CallToolResult);
 
-describe("W1-03 services: unsupported fields are refused", () => {
-  it("refuses picks, overrides and profile_changes in create_training_plan", async () => {
+describe("plans without a week scaffold", () => {
+  it("picks, overrides and profile_changes need the setup", async () => {
     await connect(createFixturePlanning(planFixtureDataset("active_ppl")));
     const extras: Record<string, unknown>[] = [
       { picks: [{ slot_id: "s1", exercise_id: "e1" }] },
@@ -504,64 +475,12 @@ describe("W1-03 services: unsupported fields are refused", () => {
     }
   });
 
-  it("refuses the new edits on a draft and leaves the draft unchanged", async () => {
-    await connect(createFixturePlanning(planFixtureDataset("active_ppl")));
-    const created = PlanWriteResponseSchema.parse(
-      (
-        await call("create_plan_version", {
-          request_id: randomUUID(),
-          source_plan_version_id: "pfx-v2",
-        })
-      ).structuredContent,
-    );
-    const draft = created.result!.plan!.version;
-    const edits: Record<string, unknown>[] = [
-      {
-        type: "set_plan_override",
-        code: PLAN_RULE_CODES[0],
-        user_wording: "Ich will das so",
-      },
-      { type: "remove_plan_override", code: PLAN_RULE_CODES[0] },
-      {
-        type: "add_cardio_session",
-        minutes: 30,
-        intensity: "easy",
-        modality: "bike",
-      },
-      { type: "update_cardio_session", session_id: "x", minutes: 40 },
-      { type: "remove_cardio_session", session_id: "x" },
-    ];
-    for (const edit of edits) {
-      const response = PlanWriteResponseSchema.parse(
-        (
-          await call("update_plan_draft", {
-            request_id: randomUUID(),
-            plan_version_id: draft.plan_version_id,
-            expected_row_revision: draft.row_revision,
-            edits: [edit],
-          })
-        ).structuredContent,
-      );
-      expect(response.ok, String(edit.type)).toBe(false);
-      expect(response.error?.code, String(edit.type)).toBe("VALIDATION_ERROR");
-    }
-    const after = PlanContextSchema.parse(
-      (
-        await call("get_plan_editor_context", {
-          plan_version_id: draft.plan_version_id,
-        })
-      ).structuredContent,
-    );
-    expect(after.plan?.row_revision).toBe(draft.row_revision);
-  });
-
-  it("parses old plan answers without any new field", async () => {
+  it("an old plan opens without places and is checked by hints only", async () => {
     await connect(createFixturePlanning(planFixtureDataset("active_ppl")));
     const context = PlanContextSchema.parse(
       (await call("get_plan_editor_context")).structuredContent,
     );
-    expect(context.slots).toBeUndefined();
-    expect(context.planner_route).toBeUndefined();
+    expect(context.slots).toEqual([]);
     expect(TrainingPlanVersionSchema.safeParse(context.plan).success).toBe(
       true,
     );
@@ -571,36 +490,9 @@ describe("W1-03 services: unsupported fields are refused", () => {
       })
     ).structuredContent;
     const parsed = PlanValidationResultSchema.parse(validation);
-    expect(parsed.findings).toBeUndefined();
-    expect(parsed.rule_mode).toBeUndefined();
-  });
-
-  it("refuses picks and overrides in submit_onboarding_plan_proposal", async () => {
-    await connect(
-      createFixtureOnboarding({ dataset: planFixtureDataset("empty") }),
+    expect(parsed.rule_mode).toBe("analysis");
+    expect(parsed.errors.map((e) => e.code)).not.toContain(
+      "PLAN_RULE_VIOLATION",
     );
-    const base = {
-      name: "Plan",
-      origin: "ai_proposal",
-      sessions: [],
-    };
-    for (const extra of [
-      { picks: [{ slot_id: "s1", exercise_id: "e1" }] },
-      {
-        overrides: [{ code: PLAN_RULE_CODES[0], user_wording: "mein Wunsch" }],
-      },
-    ]) {
-      const response = OnboardingResponseSchema.parse(
-        (
-          await call("submit_onboarding_plan_proposal", {
-            request_id: randomUUID(),
-            ...base,
-            ...extra,
-          })
-        ).structuredContent,
-      );
-      expect(response.ok).toBe(false);
-      expect(response.error?.code).toBe("VALIDATION_ERROR");
-    }
   });
 });

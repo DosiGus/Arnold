@@ -254,18 +254,16 @@ describe("merge, completeness and the open question", () => {
     });
     const p = profile(t);
     expect(dayBudgetProblem(t)).toContain("6 Trainingstage");
-    expect(isProfileComplete(p, "v2")).toBe(false);
-    const question = openQuestions(
-      p,
-      { required: false, ready: true },
-      "v2",
-    ).find((q) => q.id === "training.run_placement");
+    expect(isProfileComplete(p)).toBe(false);
+    const question = openQuestions(p, { required: false, ready: true }).find(
+      (q) => q.id === "training.run_placement",
+    );
     expect(question?.ask).toContain("6 Trainingstage");
   });
 
   it("changing weekdays with both areas need both numbers", () => {
     const t = training({ days_change_weekly: true });
-    expect(isProfileComplete(profile(t), "v2")).toBe(false);
+    expect(isProfileComplete(profile(t))).toBe(false);
     expect(
       isProfileComplete(
         profile({
@@ -273,12 +271,11 @@ describe("merge, completeness and the open question", () => {
           strength_days_per_week: 2,
           run: { ...RUN, runs_per_week: 2 },
         }),
-        "v2",
       ),
     ).toBe(true);
   });
 
   it("the total alone is enough without changing weekdays", () => {
-    expect(isProfileComplete(profile(training()), "v2")).toBe(true);
+    expect(isProfileComplete(profile(training()))).toBe(true);
   });
 });

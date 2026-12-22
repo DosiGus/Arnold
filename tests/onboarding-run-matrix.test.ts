@@ -60,11 +60,9 @@ interface Case {
 async function open() {
   const runtime = createFixtureOnboarding({
     dataset: newTrackerDataset(`trk_${rid().slice(0, 8)}`),
-    planner: "v2",
   });
   const http: Server = createHttpApp({
     workoutRuntime: runtime,
-    planner: "v2",
     allowedHosts: ["127.0.0.1", "localhost"],
   }).listen(0, "127.0.0.1");
   await new Promise<void>((resolve) => http.once("listening", resolve));

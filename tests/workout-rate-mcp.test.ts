@@ -8,7 +8,6 @@ import type { Server } from "node:http";
 import { createHttpApp } from "../src/server/http";
 import { createFixtureLogging } from "../src/server/workout/fixture";
 import { WorkoutLoggingService } from "../src/server/workout/service";
-import { DEFAULT_PLANNER } from "./helpers/planner-modes";
 import type { McpServer } from "@modelcontextprotocol/server";
 import type { OnboardingService } from "../src/server/onboarding/service";
 import {
@@ -200,7 +199,6 @@ describe("rate_workout: a second value is a correction", () => {
     const store = full.store;
     const make = (permissions: readonly ("write" | "correct_completed")[]) =>
       new WorkoutLoggingService({
-        planner: DEFAULT_PLANNER,
         mode: "fixture",
         trackerId: "arnold-fixture-tracker",
         store,

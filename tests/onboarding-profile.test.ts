@@ -26,6 +26,7 @@ import {
   PersonPatchSchema,
 } from "../src/shared/onboarding-contract";
 import { mergeProfile } from "../src/server/onboarding/service";
+import { STORED_NOTICE } from "./helpers/health-notice";
 import { planFixtureDataset } from "../src/server/plan/fixture";
 import { newTrackerDataset } from "../src/server/account/catalog";
 import {
@@ -68,6 +69,7 @@ const complete = (
 ): OnboardingProfile => ({
   ...empty(),
   path: "arnold_plan",
+  person: { health_notice: STORED_NOTICE },
   training: {
     primary_goal: "muscle_gain",
     experience: "intermediate",
@@ -97,10 +99,13 @@ describe("the two paths", () => {
     expect(result.errors[0].step).toBe("welcome");
   });
 
-  it("needs the five training answers for a plan by Arnold", () => {
+  it("needs the five training answers and the health notice for a plan by Arnold", () => {
     const profile = { ...empty(), path: "arnold_plan" as const };
     expect(missingRequiredFields(profile)).toEqual(
-      TRAINING_REQUIRED_FIELDS.map((field) => `training.${field}`),
+      expect.arrayContaining([
+        ...TRAINING_REQUIRED_FIELDS.map((field) => `training.${field}`),
+        "person.health_notice",
+      ]),
     );
     expect(isProfileComplete(complete())).toBe(true);
   });
@@ -213,7 +218,10 @@ describe("the Training card", () => {
         true,
       );
     for (const environment of ["gym", "home", "outdoor", "mixed"] as const)
-      expect(validateProfile(complete({ environment })).valid).toBe(true);
+      expect(
+        validateProfile(complete({ environment, equipment: ["dumbbells"] }))
+          .valid,
+      ).toBe(true);
   });
 
   it("rejects unknown values and implausible numbers at the schema boundary", () => {
@@ -295,12 +303,17 @@ describe("the Training card", () => {
   });
 
   it("asks about equipment for training at home or outdoors", () => {
-    for (const environment of ["home", "outdoor"] as const)
-      expect(
-        validateProfile(complete({ environment })).recommendations.some(
-          (issue) => issue.code === "EQUIPMENT_ENVIRONMENT_MISMATCH",
-        ),
-      ).toBe(true);
+    // At home it is a required answer, in a park only advice.
+    expect(missingRequiredFields(complete({ environment: "home" }))).toEqual([
+      "training.equipment",
+    ]);
+    expect(
+      validateProfile(
+        complete({ environment: "outdoor" }),
+      ).recommendations.some(
+        (issue) => issue.code === "EQUIPMENT_ENVIRONMENT_MISMATCH",
+      ),
+    ).toBe(true);
     expect(
       validateProfile(
         complete({ environment: "home", equipment: ["dumbbells"] }),
@@ -312,7 +325,11 @@ describe("the Training card", () => {
 
   it("warns about a favourite that the place makes impossible", () => {
     const result = validateProfile(
-      complete({ environment: "home", preferred_exercise_ids: ["leg-press"] }),
+      complete({
+        environment: "home",
+        equipment: ["dumbbells"],
+        preferred_exercise_ids: ["leg-press"],
+      }),
     );
     expect(result.valid).toBe(true);
     expect(result.warnings[0].code).toBe("PREFERRED_EXERCISE_UNAVAILABLE");
@@ -466,7 +483,7 @@ describe("progress", () => {
       { ...context, step: "profile" },
     );
     expect(started.answered_required).toBe(1);
-    expect(started.total_required).toBe(6);
+    expect(started.total_required).toBe(7);
     const done = buildProgress(complete(), {
       ...context,
       step: "profile",
@@ -519,7 +536,13 @@ describe("the brief for a plan by Arnold", () => {
           avoided_exercise_ids: ["squat"],
           notes: "Ich trainiere am liebsten morgens.",
         },
-        { person: { age_years: 41, protect_areas: ["knee"] } },
+        {
+          person: {
+            health_notice: STORED_NOTICE,
+            age_years: 41,
+            protect_areas: ["knee"],
+          },
+        },
       ),
       input,
     );
@@ -536,30 +559,12 @@ describe("the brief for a plan by Arnold", () => {
     expect(value.person.age_years).toBe(41);
   });
 
-  it("names the days, the time budget and the split as constraints", () => {
-    const text = brief().constraints.join(" ");
-    expect(text).toContain("Genau 3 Trainingseinheiten");
-    expect(text).toContain("Mo, Mi, Fr");
-    expect(text).toContain("60 Minuten");
-    expect(text).toContain("Ganzkörper");
-  });
-
-  it("passes body areas on as a preference, never as a diagnosis", () => {
-    const text = brief().constraints.join(" ");
-    expect(text).toContain("Knie");
-    expect(text).toContain("keine Diagnose");
-  });
-
-  it("carries focus, favourites and avoided exercises by name", () => {
+  it("carries favourites and avoided exercises by name", () => {
     const value = brief();
-    const text = value.constraints.join(" ");
-    expect(text).toContain("Schwerpunkt auf Beine");
-    expect(text).toContain("Bankdrücken");
-    expect(text).toContain("nicht einplanen: Kniebeugen");
-    expect(value.preferred_exercises[0]).toEqual({
+    expect(value.avoided_exercises[0]).toMatchObject({ name_de: "Kniebeugen" });
+    expect(value.preferred_exercises[0]).toMatchObject({
       exercise_id: "bench-press",
       name_de: "Bankdrücken",
-      in_catalog: true,
     });
   });
 
@@ -574,15 +579,6 @@ describe("the brief for a plan by Arnold", () => {
     expect(brief().user_statements).toEqual([
       { field: "training.notes", text: "Ich trainiere am liebsten morgens." },
     ]);
-  });
-
-  it("restricts home training to what the user owns", () => {
-    const text = buildBrief(
-      complete({ environment: "home", equipment: ["dumbbells"] }),
-      input,
-    ).constraints.join(" ");
-    expect(text).toContain("zuhause");
-    expect(text).toContain("Kurzhanteln");
   });
 
   it("refuses to build a brief from an incomplete profile", () => {
@@ -637,15 +633,6 @@ describe("proposal fit against the profile", () => {
         { session_name: "Leer", exercises: [] },
       ]).errors[0].code,
     ).toBe("PROPOSAL_EMPTY_SESSION");
-  });
-
-  it("warns but does not block when the day count differs", () => {
-    const result = validateProposalAgainstProfile(complete(), [
-      session("Oberkörper"),
-      session("Unterkörper"),
-    ]);
-    expect(result.valid).toBe(true);
-    expect(result.warnings[0].code).toBe("PROPOSAL_DAYS_MISMATCH");
   });
 
   it("takes an own plan with any number of days", () => {

@@ -10,7 +10,6 @@
  * serialise against each other, a repeated `request_id` is recognised across
  * both, and one audit trail describes the whole tracker.
  */
-import type { PlannerRoute } from "../planner-config.js";
 import {
   ArnoldDatasetSchema,
   type ArnoldDataset,
@@ -834,8 +833,6 @@ export function createFixturePlanning(
   options: {
     clock?: () => Date;
     id?: () => string;
-    /** The planning way the services carry; fixtures default to v1. */
-    planner?: PlannerRoute;
   } = {},
 ): PlanFixtureRuntime {
   const store = new InMemoryArnoldStore(dataset);
@@ -846,17 +843,19 @@ export function createFixturePlanning(
       "Ausschließlich synthetische Trainingspläne. Lokaler Testmodus; kein persönliches Nutzerkonto.",
   });
   const shared = {
-    planner: options.planner ?? "v1",
     trackerId: dataset.config.tracker_id,
     store,
     authorization: new FixtureAuthorizationGuard(dataset.config.tracker_id),
     clock: options.clock,
     id: options.id,
   };
+  const plans = new TrainingPlanService({ mode: "fixture", ...shared });
+  // Without a setup there is no planner profile; the setup fixture sets its own.
+  plans.usePlannerProfileSource({ profileFor: async () => null });
   return {
     source,
     store,
-    plans: new TrainingPlanService({ mode: "fixture", ...shared }),
+    plans,
     service: new WorkoutLoggingService({ mode: "fixture", ...shared }),
     runs: new RunService({ mode: "fixture", ...shared }),
     mobility: new MobilityService({ mode: "fixture", ...shared }),

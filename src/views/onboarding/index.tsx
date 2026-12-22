@@ -76,26 +76,18 @@ export default function Onboarding() {
         />
       </main>
     );
-  return (
-    <Flow
-      initial={data.state}
-      route={data.planner_route}
-      openingError={data.plan_error}
-    />
-  );
+  return <Flow initial={data.state} openingError={data.plan_error} />;
 }
 
 function Flow({
   initial,
-  route,
   openingError,
 }: {
   initial: OnboardingState;
-  route?: "v1" | "v2";
   openingError?: string;
 }) {
   const sendFollowUp = useSendFollowUpMessage();
-  const s = useSetup(initial, (t) => sendFollowUp(t), route, openingError);
+  const s = useSetup(initial, (t) => sendFollowUp(t), openingError);
   const [screen, setScreen] = useState<"setup" | Screen>("setup");
   // "Angaben ändern" while a plan is under review: the answers are shown
   // again; the stored status stays until a new plan is asked for.

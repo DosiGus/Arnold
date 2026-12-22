@@ -134,9 +134,9 @@ Alles kommt aus `src/analytics` (`home.ts`, `scores.ts`, `goals.ts`, `run-record
 
 Der Server baut den Plan, nicht das Sprachmodell. Grund: Als das Modell die Woche selbst zusammensetzte, wurden aus vier gewünschten Tagen sechs, und schwere Beintage lagen neben harten Läufen. Das Modell nimmt Wünsche auf, ändert den Entwurf und erklärt ihn.
 
-Der Schalter `ARNOLD_PLANNER_V2` (`src/server/planner-config.ts`) wählt den Weg für den ganzen Server. **Produktion läuft auf v2.** Weg v1 (leer oder `off`) ist der frühere Weg und nur noch Rückfallebene; er ist weiter die Voreinstellung im Code, deshalb Deploy und Vorschau immer mit `on`.
+Pläne ohne Wochengerüst (eigene, importierte und Pläne von vor dem Wochenplaner) bleiben gültig: Anzeige, Training, Uhr und Bearbeitung laufen ohne `week_scaffold`, die Prüfung gibt ihnen nur Hinweise (`rule_mode` „analysis“), und die Übersicht bietet für alte Arnold-Pläne einmal den Neubau an. Einen Schalter zwischen altem und neuem Planer gibt es nicht mehr; ein noch gesetztes `ARNOLD_PLANNER_V2` wird ignoriert. `planner_route` bleibt im Vertrag, weil Karten in alten Chats das Feld lesen und ohne es die alten Fragen zeigen.
 
-Ablauf in v2:
+Ablauf:
 
 1. `planner-profile.ts` übersetzt die Antworten der Einrichtung in ein `PlannerProfile`.
 2. `planTemplate` (`template*.ts`) baut das Wochengerüst: Einheiten, Aufteilung, Wochentage, Beinlast mit Abstand zu Läufen, Sätze je Muskelgruppe, Übungsplätze, Läufe, Cardio. Ergebnis ist `ok`, `needs_input` oder `conflict` mit wählbaren Auswegen.

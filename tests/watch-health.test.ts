@@ -4,7 +4,6 @@
  * endpoints and the test Postgres. Only the recording row of a training is
  * set up directly; uploading it is covered in watch-workouts.
  */
-import { DEFAULT_PLANNER } from "./helpers/planner-modes";
 import {
   afterAll,
   afterEach,
@@ -143,7 +142,6 @@ beforeEach(async () => {
     }),
   });
   runtime = new DatabaseArnoldRuntime({
-    planner: DEFAULT_PLANNER,
     db,
     auth,
     identities,
@@ -739,7 +737,6 @@ describe("a revoked consent leaves no reading anywhere", () => {
       const store = new PostgresArnoldStore(db, alice.userId, trackerId);
       let allowed = true;
       const runs = new RunService({
-        planner: DEFAULT_PLANNER,
         mode: "database",
         trackerId,
         store,

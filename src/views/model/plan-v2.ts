@@ -4,7 +4,7 @@
  * (A1/A2), own cardio units, findings with their rule text and the exceptions
  * the user asked for (W7-02). Mapping only: days, leg load and minutes come
  * from the server (scaffold, insights, check); nothing is decided here.
- * Without these fields (route v1) `planExtrasOf` returns null and the card
+ * Without these fields (own or old plans) `planExtrasOf` returns null and the card
  * looks as it always did.
  */
 import type { PlanInsights } from "../../shared/onboarding-contract.js";

@@ -53,7 +53,6 @@ import {
   type OnboardingState,
   type BodyArea,
   type PlanInsights,
-  type RequiredFieldsRoute,
   type RequiredProfileField,
   type RunBackground,
   type StrengthBackground,
@@ -158,12 +157,6 @@ export type CardProfile = Profile & {
   trainingDays?: Weekday[];
   /** Fixed running weekdays (`training.run.weekdays`, 05.12.2026). */
   runDays?: Weekday[];
-  /**
-   * Planner v2 (W7-01): the questions of the new route are asked. Set by the
-   * card from `planner_route`; never stored. A v1 card shows a new question
-   * only when the stored answer already carries its field.
-   */
-  v2?: boolean;
   /** The health notice of the current text version is confirmed. */
   healthNotice?: boolean;
   /** Training days change from week to week (no fixed weekdays). */
@@ -175,6 +168,8 @@ export type CardProfile = Profile & {
   /** Longest single run in minutes, and whether it is a hard limit. */
   longRunMax?: number;
   longRunFirm?: boolean;
+  /** Longest single run of the last four weeks in minutes. */
+  longestRun?: number;
   /** Body areas to spare. */
   protectAreas?: BodyArea[];
   /**
@@ -227,6 +222,9 @@ export function cardProfileOf(p: OnboardingProfile): CardProfile {
       : {}),
     ...(t.run?.long_run_minutes_firm !== undefined
       ? { longRunFirm: t.run.long_run_minutes_firm }
+      : {}),
+    ...(t.run?.longest_run_4w_min !== undefined
+      ? { longestRun: t.run.longest_run_4w_min }
       : {}),
     ...(goals.length ? { goals } : {}),
     ...(t.strength_background ? { strengthStand: t.strength_background } : {}),
@@ -348,13 +346,12 @@ export type PersonNumberKey = "age" | "height" | "weight";
 /**
  * A typed age, height or weight, checked before it is sent: the server's
  * schema would answer with an English validation error. The bounds are the
- * contract's; planner v2 plans for adults only, so the age starts at 18.
+ * contract's; Arnold plans for adults only, so the age starts at 18.
  * Empty clears the answer.
  */
 export function personNumber(
   key: PersonNumberKey,
   text: string,
-  v2: boolean,
 ): { value: number | undefined } | { error: string } {
   if (text.trim() === "") return { value: undefined };
   const value = Number(text.trim().replace(",", "."));
@@ -364,7 +361,7 @@ export function personNumber(
       : key === "height"
         ? HeightSchema
         : BodyWeightSchema;
-  const min = key === "age" && v2 ? MIN_AGE_YEARS : (schema.minValue as number);
+  const min = key === "age" ? MIN_AGE_YEARS : (schema.minValue as number);
   if (schema.safeParse(value).success && value >= min) return { value };
   const max = schema.maxValue as number;
   if (key === "age")
@@ -406,6 +403,7 @@ export const buildsOnStored = (change: Partial<Profile>) =>
     "runDays",
     "longRunMax",
     "longRunFirm",
+    "longestRun",
     "runRef",
     "lifts",
     "placeByDay",
@@ -501,7 +499,8 @@ export function patchOf(
     change.runsPerWeek !== undefined ||
     change.runDays !== undefined ||
     change.longRunMax !== undefined ||
-    change.longRunFirm !== undefined
+    change.longRunFirm !== undefined ||
+    change.longestRun !== undefined
   ) {
     const run = { ...(current.training.run ?? {}) };
     if (has(change, "runGoals")) run.aims = change.runGoals ?? [];
@@ -514,6 +513,8 @@ export function patchOf(
       run.long_run_minutes_max = change.longRunMax;
     if (change.longRunFirm !== undefined)
       run.long_run_minutes_firm = change.longRunFirm;
+    if (change.longestRun !== undefined)
+      run.longest_run_4w_min = change.longestRun;
     training.run = run;
   }
   if (has(change, "mobilityFocus"))
@@ -814,17 +815,11 @@ function runRefSummary(ref: Profile["runRef"]): string | null {
   return `${distance} in ${formatRunTime(ref.time_s)}`;
 }
 
-/**
- * A question the planner v2 brought: asked on the new route, or on the old
- * one when the stored answer already carries its field (OR-85, Teil 4.10).
- */
 export const FOCUS_REGION_LABEL = {
   balanced: "Ausgewogen",
   upper: "Oberkörper",
   lower: "Unterkörper",
 } as const;
-
-const asks = (p: CardProfile, stored: boolean) => p.v2 === true || stored;
 
 /** The equipment at home is asked once "Zuhause" is among the places. */
 export const equipmentAsked = (p: CardProfile) =>
@@ -857,7 +852,7 @@ function placeByDayText(p: CardProfile): string | null {
 /** Body areas to spare: asked once, in the first area the user chose. */
 function protectQuestion(p: CardProfile, area: AreaId): CardQuestion[] {
   const first = p.strength ? "strength" : "run";
-  if (area !== first || !asks(p, p.protectAreas !== undefined)) return [];
+  if (area !== first) return [];
   return [
     {
       id: "protect",
@@ -869,10 +864,6 @@ function protectQuestion(p: CardProfile, area: AreaId): CardQuestion[] {
     },
   ];
 }
-
-/** Whether the card offers "Meine Tage wechseln" (new route, or stored). */
-export const daysChangeAsked = (p: CardProfile) =>
-  asks(p, p.daysChange !== undefined);
 
 const countText = (n: number | undefined, one: string, many: string) =>
   n === undefined ? null : `${n} ${n === 1 ? one : many}`;
@@ -908,31 +899,25 @@ export function areaQuestions(area: AreaId, p: CardProfile): CardQuestion[] {
           several: true,
         },
         ...standQuestions("strength", p.strengthStand),
-        ...(asks(p, p.focusRegion !== undefined)
-          ? [
-              {
-                id: "focusRegion",
-                title: "Worauf liegt dein Fokus?",
-                short: "Fokus",
-                answer: p.focusRegion
-                  ? FOCUS_REGION_LABEL[p.focusRegion]
-                  : null,
-                optional: true,
-              },
-              {
-                id: "focusAreas",
-                title: "Was willst du besonders ausbauen?",
-                short: "Schwerpunkte",
-                answer:
-                  p.focusAreas === undefined
-                    ? null
-                    : p.focusAreas.length
-                      ? p.focusAreas.map((a) => FOCUS_AREA_LABEL[a]).join(", ")
-                      : "Kein besonderer",
-                optional: true,
-              },
-            ]
-          : []),
+        {
+          id: "focusRegion",
+          title: "Worauf liegt dein Fokus?",
+          short: "Fokus",
+          answer: p.focusRegion ? FOCUS_REGION_LABEL[p.focusRegion] : null,
+          optional: true,
+        },
+        {
+          id: "focusAreas",
+          title: "Was willst du besonders ausbauen?",
+          short: "Schwerpunkte",
+          answer:
+            p.focusAreas === undefined
+              ? null
+              : p.focusAreas.length
+                ? p.focusAreas.map((a) => FOCUS_AREA_LABEL[a]).join(", ")
+                : "Kein besonderer",
+          optional: true,
+        },
         {
           id: "days",
           title: "An welchen Tagen?",
@@ -968,7 +953,7 @@ export function areaQuestions(area: AreaId, p: CardProfile): CardQuestion[] {
           several: true,
         },
         // 22.12.2026: never plan a home without a word on its equipment.
-        ...(asks(p, p.equipment !== undefined) && equipmentAsked(p)
+        ...(equipmentAsked(p)
           ? [
               {
                 id: "equipment",
@@ -979,7 +964,7 @@ export function areaQuestions(area: AreaId, p: CardProfile): CardQuestion[] {
               },
             ]
           : []),
-        ...(asks(p, p.placeByDay !== undefined) && placeByDayAsked(p)
+        ...(placeByDayAsked(p)
           ? [
               {
                 id: "placeByDay",
@@ -990,8 +975,7 @@ export function areaQuestions(area: AreaId, p: CardProfile): CardQuestion[] {
               },
             ]
           : []),
-        ...(asks(p, p.cardioMinutes !== undefined) &&
-        p.goals?.includes("fat_loss")
+        ...(p.goals?.includes("fat_loss")
           ? [
               {
                 id: "cardioMinutes",
@@ -1003,7 +987,7 @@ export function areaQuestions(area: AreaId, p: CardProfile): CardQuestion[] {
               },
             ]
           : []),
-        ...(asks(p, p.job !== undefined) && !p.mobility && !p.morning
+        ...(!p.mobility && !p.morning
           ? [
               {
                 id: "job",
@@ -1049,20 +1033,29 @@ export function areaQuestions(area: AreaId, p: CardProfile): CardQuestion[] {
             ? { confirm: true as const }
             : { several: true as const }),
         },
-        ...(asks(p, p.longRunMax !== undefined)
+        // Who has not run lately has no answer here and starts from the bottom.
+        ...(p.runStand?.recent !== undefined && p.runStand.recent !== "none"
           ? [
               {
-                id: "longRun",
-                title: "Wie lang darf dein langer Lauf höchstens sein?",
-                short: "Langer Lauf",
-                answer:
-                  p.longRunMax === undefined
-                    ? null
-                    : `${p.longRunMax} Min.${p.longRunFirm ? ", fest" : ""}`,
-                optional: true,
+                id: "longestRun",
+                title:
+                  "Wie lang war dein längster Lauf in den letzten 4 Wochen?",
+                short: "Längster Lauf",
+                answer: number(p.longestRun, " Min."),
+                optional: true as const,
               },
             ]
           : []),
+        {
+          id: "longRun",
+          title: "Wie lang darf dein langer Lauf höchstens sein?",
+          short: "Langer Lauf",
+          answer:
+            p.longRunMax === undefined
+              ? null
+              : `${p.longRunMax} Min.${p.longRunFirm ? ", fest" : ""}`,
+          optional: true,
+        },
         ...protectQuestion(p, "run"),
         performance(runRefSummary(p.runRef)),
       ];
@@ -1185,7 +1178,6 @@ const ROW: Partial<Record<RequiredProfileField, [string, string]>> = {
   "training.days_per_week": ["days", "Tage pro Woche insgesamt"],
   "training.session_minutes": ["minutes", "Minuten pro Training"],
   "training.environment": ["places", "Ort"],
-  // Route v2 only: the server asks for it, so the card lists it.
   "person.health_notice": ["healthNotice", "Gesundheitshinweis"],
   "training.modules": ["modules", "Kraft oder Laufen dazu"],
   "training.equipment": ["equipment", "Geräte zuhause"],
@@ -1197,14 +1189,11 @@ const ROW: Partial<Record<RequiredProfileField, [string, string]>> = {
  * for running alone, and with running the days of each area (weekdays, or
  * with changing days a count). Strength alone needs no more than the total.
  */
-function cardRows(
-  state: OnboardingState,
-  route: RequiredFieldsRoute,
-): RequiredRow[] {
+function cardRows(state: OnboardingState): RequiredRow[] {
   const profile = state.session.profile;
   const p = cardProfileOf(profile);
   if (profile.path !== "arnold_plan" || !p.run) return [];
-  const server: readonly string[] = requiredFieldsOf(profile, route);
+  const server: readonly string[] = requiredFieldsOf(profile);
   const fixed = p.daysChange !== true;
   type Row = [field: string, key: string, label: string, answered: boolean];
   const rows: Row[] = [
@@ -1240,13 +1229,10 @@ function cardRows(
 /** The server's "the split of strength and running fits" (day questions). */
 const DAY_SPLIT_FIELD = "training.run_placement";
 
-function requiredRows(
-  state: OnboardingState,
-  route: RequiredFieldsRoute,
-): RequiredRow[] {
+function requiredRows(state: OnboardingState): RequiredRow[] {
   const missing = new Set(state.progress.missing_fields);
   return (
-    requiredFieldsOf(state.session.profile, route)
+    requiredFieldsOf(state.session.profile)
       // The day questions of the areas answer the server's split field.
       .filter((field) => field !== "path" && field !== DAY_SPLIT_FIELD)
       .map((field) => {
@@ -1287,14 +1273,14 @@ export function dayBudgetOfCard(p: CardProfile): DayBudget {
 /**
  * What the card says about the days under the questions and at the button:
  * "x von y Tagen vergeben", why the answers do not fit, and whether that
- * blocks the plan. Only on the new route; the words come from `day-budget.ts`.
+ * blocks the plan. The words come from `day-budget.ts`.
  */
 export function dayNoteOf(p: CardProfile): {
   label: string | null;
   message: string | null;
   blocked: boolean;
 } {
-  if (!p.v2 || !(p.strength || p.run))
+  if (!(p.strength || p.run))
     return { label: null, message: null, blocked: false };
   const budget = dayBudgetOfCard(p);
   // Both areas, a day of the total still free: it stays a rest day.
@@ -1309,6 +1295,21 @@ export function dayNoteOf(p: CardProfile): {
     message: budget.message_de ?? open,
     blocked: dayBudgetBlocks(budget),
   };
+}
+
+/** From this many strength days on, long sessions are not filled. */
+const MANY_STRENGTH_DAYS = 5;
+
+/**
+ * Said at the question for the minutes: on many strength days Arnold plans
+ * shorter sessions (the week's sets are shared out), so who wants long ones
+ * is better off with fewer days. A hint, nothing is changed.
+ */
+export function minutesNoteOf(p: CardProfile): string | null {
+  const strengthDays = dayBudgetOfCard(p).strengthSessions;
+  return p.strength && strengthDays >= MANY_STRENGTH_DAYS
+    ? `Bei ${strengthDays} Krafttagen plant Arnold eher kürzere Einheiten, damit du dich erholst. Willst du 90 Minuten oder länger trainieren, passen weniger Krafttage besser.`
+    : null;
 }
 
 /** Without a ticked area the only open question is which one. */
@@ -1666,15 +1667,13 @@ export function cardViewOf(
   wearable: Wearable,
   /** The user's local day; without it no goals are suggested. */
   today?: string,
-  /** The route the server runs (`planner_route`); absent means v1. */
-  route: RequiredFieldsRoute = "v1",
 ): OnboardingView {
   const plan = cardPlanOf(state);
-  const own = cardRows(state, route);
+  const own = cardRows(state);
   const answeredOwn = own.filter((r) => r.value !== null).length;
   // The server counts its split field; the card shows no row for it, the
   // day questions of the areas stand in for it.
-  const split = requiredFieldsOf(state.session.profile, route).includes(
+  const split = requiredFieldsOf(state.session.profile).includes(
     DAY_SPLIT_FIELD,
   )
     ? {
@@ -1686,11 +1685,8 @@ export function cardViewOf(
     : { total: 0, answered: 0 };
   return {
     phase: phaseOf(state, wearable),
-    profile: {
-      ...cardProfileOf(state.session.profile),
-      ...(route === "v2" ? { v2: true } : {}),
-    },
-    required: [...requiredRows(state, route), ...own],
+    profile: cardProfileOf(state.session.profile),
+    required: [...requiredRows(state), ...own],
     answered: state.progress.answered_required - split.answered + answeredOwn,
     total: state.progress.total_required - split.total + own.length,
     canCreatePlan:

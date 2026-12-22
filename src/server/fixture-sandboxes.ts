@@ -13,7 +13,6 @@
  * sandboxes is capped; the least recently used one is dropped first, which is
  * harmless because the data is invented.
  */
-import type { PlannerRoute } from "./planner-config.js";
 import { withArnoldContext } from "./auth/guarded-server.js";
 import type { AuthenticatedArnoldContext } from "./auth/identity.js";
 import type { AuthSurface } from "./auth/router.js";
@@ -31,11 +30,9 @@ export class FixtureSandboxes {
 
   constructor(
     private readonly auth: AuthSurface,
-    /** The planning way every sandbox's services carry. */
-    planner: PlannerRoute,
     private readonly limit = DEFAULT_SANDBOX_LIMIT,
     private readonly create: () => FixtureSandbox = () =>
-      createFixtureOnboarding({ dataset: planFixtureDataset(), planner }),
+      createFixtureOnboarding({ dataset: planFixtureDataset() }),
   ) {
     if (auth.summary.mode !== "oidc")
       throw new Error(

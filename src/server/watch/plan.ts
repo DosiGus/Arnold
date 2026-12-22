@@ -48,12 +48,10 @@ import {
   exerciseGoalMarks,
   type ExerciseGoalMark,
 } from "../../analytics/goals.js";
-import { estimateSessionMinutes } from "../../analytics/session-duration.js";
 import { WARMUP_BASE_MIN } from "../../analytics/planner/constants.js";
 import { traitsOf } from "../../analytics/planner/exercise-traits.js";
 import { estimateSessionTime } from "../../analytics/planner/session-time.js";
 import type { SessionTimeInput } from "../../analytics/planner/types.js";
-import type { PlannerRoute } from "../planner-config.js";
 import {
   pastSessions,
   proposeActivePlan,
@@ -407,11 +405,7 @@ function weekdayOf(
  * only when the plan has cardio sessions, so a plan without them hashes and
  * reads exactly as before.
  */
-function directoryCore(
-  dataset: WatchPlanData,
-  lang: WatchLanguage,
-  planner: PlannerRoute,
-) {
+function directoryCore(dataset: WatchPlanData, lang: WatchLanguage) {
   const { plan, proposals } = activePlan(dataset);
   const next = nextSession(prepareAnalyticsInput(dataset, ALL));
   const nextId =
@@ -424,20 +418,7 @@ function directoryCore(
     c: proposal.exercises.length,
     // 07 D-27; unknown set counts make it null, never a guess. Way v2 asks the
     // single time model instead (W5-03).
-    m:
-      planner === "v2"
-        ? sessionMinutesV2(dataset, proposal)
-        : estimateSessionMinutes(
-            proposal.exercises.map((exercise) => ({
-              sets: exercise.missing.includes("sets")
-                ? null
-                : exercise.sets.length,
-              rest_seconds:
-                dataset.planItems.find(
-                  (i) => i.plan_item_id === exercise.plan_item_id,
-                )?.rest_seconds ?? null,
-            })),
-          ),
+    m: sessionMinutesV2(dataset, proposal),
     tag: etagOf(sessionBody(dataset, proposal, lang)),
     ...finisherOf(dataset, proposal),
     ...weekdayOf(dataset, proposal, proposal.session_id === nextId),
@@ -472,12 +453,9 @@ function directoryCore(
  * time"). Always computed in German, so a watch in English confirms the same
  * mark. Throws `NO_ACTIVE_PLAN` like the directory. Pure: no clock, no I/O.
  */
-export function planMark(
-  dataset: WatchPlanData,
-  planner: PlannerRoute = "v1",
-): string {
+export function planMark(dataset: WatchPlanData): string {
   return createHash("sha256")
-    .update(JSON.stringify(directoryCore(dataset, "de", planner)))
+    .update(JSON.stringify(directoryCore(dataset, "de")))
     .digest("hex")
     .slice(0, 16);
 }
@@ -486,14 +464,13 @@ export function planMark(
 export function buildDirectory(
   dataset: WatchPlanData,
   lang: WatchLanguage,
-  planner: PlannerRoute = "v1",
 ): WatchPlanDirectory {
-  const core = directoryCore(dataset, lang, planner);
+  const core = directoryCore(dataset, lang);
   return WatchPlanDirectorySchema.parse({
     ...watchEnvelope(),
     p: core.p,
     next: core.next,
-    v: planMark(dataset, planner),
+    v: planMark(dataset),
     // Not part of the mark: it says what this server can do, not what the plan is.
     cr: 1,
     days: core.days,
@@ -632,14 +609,7 @@ export function planRoutes(runtime: DatabaseArnoldRuntime): WatchRoute[] {
       method: "GET",
       path: "/plan",
       handler: async (call) =>
-        withETag(
-          call,
-          buildDirectory(
-            await dataFor(runtime, call),
-            call.lang,
-            runtime.options.planner,
-          ),
-        ),
+        withETag(call, buildDirectory(await dataFor(runtime, call), call.lang)),
     },
     {
       method: "GET",

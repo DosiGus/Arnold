@@ -4,7 +4,7 @@
  * `get_arnold_dashboard` carries `plan_rules_offer: true` while the active
  * version has no scaffold and the source knows no "no"
  * (`offer-declined:plan-rules-offer`); a plan with a scaffold never gets it.
- * Reading writes nothing. Route v1 shows neither field. All data invented.
+ * Reading writes nothing. All data invented.
  */
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -18,7 +18,6 @@ import {
   StaticArnoldDataSource,
   type ArnoldDataSource,
 } from "../src/server/arnold-source";
-import type { PlannerRoute } from "../src/server/planner-config";
 import { planFixtureDataset } from "../src/server/plan/fixture";
 import { ArnoldDashboardViewSchema } from "../src/shared/arnold-view";
 import type { ArnoldDataset } from "../src/shared/arnold-schema-v1";
@@ -49,11 +48,8 @@ afterEach(async () => {
   }
 });
 
-async function connect(source: ArnoldDataSource, planner: PlannerRoute) {
-  const http = createHttpApp({ arnoldSource: source, planner }).listen(
-    0,
-    "127.0.0.1",
-  );
+async function connect(source: ArnoldDataSource) {
+  const http = createHttpApp({ arnoldSource: source }).listen(0, "127.0.0.1");
   await new Promise<void>((resolve) => http.once("listening", resolve));
   const client = new Client({ name: "offer", version: "1" });
   await client.connect(
@@ -81,7 +77,6 @@ const oldPlan = () => planFixtureDataset("active_ppl");
 async function scaffoldedActive(): Promise<ArnoldDataset> {
   const h = harness("empty", {
     dataset: SCAFFOLD_DATASET,
-    planner: "v2",
     planRules: [],
   });
   const created = await h.plans.createFromScaffold(inputOf(scaffoldOf("B22")));
@@ -102,14 +97,14 @@ async function scaffoldedActive(): Promise<ArnoldDataset> {
 
 describe("plan_rules_offer in route v2", () => {
   it("is offered for an old plan, and names the route", async () => {
-    const client = await connect(new SourceWithReceipts(oldPlan()), "v2");
+    const client = await connect(new SourceWithReceipts(oldPlan()));
     const v = await view(client);
     expect(v.plan_rules_offer).toBe(true);
     expect(v.planner_route).toBe("v2");
   });
 
   it("is also on the card view", async () => {
-    const client = await connect(new SourceWithReceipts(oldPlan()), "v2");
+    const client = await connect(new SourceWithReceipts(oldPlan()));
     expect((await view(client, "show_arnold_dashboard")).plan_rules_offer).toBe(
       true,
     );
@@ -117,7 +112,7 @@ describe("plan_rules_offer in route v2", () => {
 
   it("stays while no receipt says no, and asks for the right one", async () => {
     const source = new SourceWithReceipts(oldPlan());
-    const client = await connect(source, "v2");
+    const client = await connect(source);
     expect((await view(client)).plan_rules_offer).toBe(true);
     expect((await view(client)).plan_rules_offer).toBe(true);
     // Other offers of the overview (W6-07/W6-10) ask for their own receipts.
@@ -130,7 +125,7 @@ describe("plan_rules_offer in route v2", () => {
   it("is gone after the receipt offer-declined:plan-rules-offer", async () => {
     const source = new SourceWithReceipts(oldPlan());
     source.declined.add("plan-rules-offer");
-    const v = await view(await connect(source, "v2"));
+    const v = await view(await connect(source));
     expect(v.plan_rules_offer).toBeUndefined();
     expect(v.planner_route).toBe("v2");
   });
@@ -138,12 +133,12 @@ describe("plan_rules_offer in route v2", () => {
   it("makes no offer when the receipts cannot be read", async () => {
     const source = new SourceWithReceipts(oldPlan());
     source.failing = true;
-    const v = await view(await connect(source, "v2"));
+    const v = await view(await connect(source));
     expect(v.plan_rules_offer).toBeUndefined();
   });
 
   it("is offered by a source that has no receipts at all", async () => {
-    const client = await connect(new StaticArnoldDataSource(oldPlan()), "v2");
+    const client = await connect(new StaticArnoldDataSource(oldPlan()));
     expect((await view(client)).plan_rules_offer).toBe(true);
   });
 
@@ -152,7 +147,7 @@ describe("plan_rules_offer in route v2", () => {
     expect(
       data.plans.find((p) => p.status === "active")?.week_scaffold,
     ).toBeDefined();
-    const v = await view(await connect(new SourceWithReceipts(data), "v2"));
+    const v = await view(await connect(new SourceWithReceipts(data)));
     expect(v.plan_rules_offer).toBeUndefined();
   });
 
@@ -162,7 +157,7 @@ describe("plan_rules_offer in route v2", () => {
       ...data,
       planItems: [],
     } as ArnoldDataset);
-    const v = await view(await connect(source, "v2"));
+    const v = await view(await connect(source));
     expect(v.plan_rules_offer).toBeUndefined();
   });
 
@@ -170,21 +165,11 @@ describe("plan_rules_offer in route v2", () => {
     const data = oldPlan();
     const before = JSON.stringify(data);
     const source = new SourceWithReceipts(data);
-    const client = await connect(source, "v2");
+    const client = await connect(source);
     await view(client);
     await view(client, "show_arnold_dashboard");
     expect(JSON.stringify(await source.load().then((s) => s.dataset))).toBe(
       before,
     );
-  });
-});
-
-describe("plan_rules_offer in route v1", () => {
-  it("shows neither the offer nor the route, and never asks for receipts", async () => {
-    const source = new SourceWithReceipts(oldPlan());
-    const v = await view(await connect(source, "v1"));
-    expect(v.plan_rules_offer).toBeUndefined();
-    expect(v.planner_route).toBeUndefined();
-    expect(source.asked).toEqual([]);
   });
 });

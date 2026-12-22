@@ -33,7 +33,6 @@ import {
   type DatabaseArnoldRuntime,
 } from "../src/server/db/runtime.js";
 import type { AuthSurface } from "../src/server/auth/router.js";
-import type { PlannerRoute } from "../src/server/planner-config.js";
 import {
   hashWatchToken,
   newWatchToken,
@@ -148,10 +147,10 @@ describe("plan mark", () => {
     expect(planMark(withChangedRest(demo))).not.toBe(planMark(demo));
   });
 
-  it("v1 mark of a plan without cardio is the one from before W5-03 (W5-03)", () => {
+  it("mark of a plan without cardio is stable", () => {
     // Moved once with app 0.4.0: the days carry the ramp (w), and their tags are part of the mark.
-    expect(planMark(demo)).toBe("16cd1edee34517e4");
-    expect(currentPlanMark(demo)).toBe("16cd1edee34517e4");
+    expect(planMark(demo)).toBe("df8436e4befece0a");
+    expect(currentPlanMark(demo)).toBe("df8436e4befece0a");
   });
 
   it("the delivery mark covers own cardio and the way, like GET /plan (W5-03)", () => {
@@ -177,10 +176,6 @@ describe("plan mark", () => {
     const mark = currentPlanMark(withCardio);
     expect(mark).not.toBe(currentPlanMark(demo));
     expect(mark).toBe(buildDirectory(watchPlanView(withCardio), "de").v);
-    expect(currentPlanMark(withCardio, "v2")).toBe(
-      buildDirectory(watchPlanView(withCardio), "de", "v2").v,
-    );
-    expect(currentPlanMark(withCardio, "v2")).not.toBe(mark);
   });
 
   it("is null without an active plan", () => {
@@ -365,32 +360,27 @@ describe("POST /plan/ack and watch_delivery (real Postgres)", () => {
     );
   });
 
-  it("the account runtime reports the mark of the server's way (OR-41, OR-55 F9)", async () => {
+  it("the account runtime reports the mark GET /plan delivers (OR-41, OR-55 F9)", async () => {
     const { account, state, call } = await serve();
     state.dataset = withOwnCardio(state.dataset);
-    const v1 = currentPlanMark(state.dataset, "v1");
-    const v2 = currentPlanMark(state.dataset, "v2");
-    expect(v2).not.toBe(v1);
-    // The watch confirms what a v2 server delivers.
+    const v2 = currentPlanMark(state.dataset);
+    // The watch confirms what the server delivers.
     await call("/plan/ack", {
       method: "POST",
       body: { v: v2 },
       version: "0.2.0",
     });
-    const runtime = (planner: PlannerRoute) =>
+    const runtime = () =>
       DatabaseUserRuntime.create(
         db,
         account.userId,
         account.trackerId,
         { assertActive: async () => {} } as unknown as AuthSurface,
         false,
-        planner,
       );
-    const delivery = async (planner: PlannerRoute) =>
-      (await runtime(planner)).source.watchDelivery!(state.dataset);
-    expect(await delivery("v2")).toBe("delivered");
-    // A v1 server compares with its own mark: the same watch is pending.
-    expect(await delivery("v1")).toBe("pending");
+    const delivery = async () =>
+      (await runtime()).source.watchDelivery!(state.dataset);
+    expect(await delivery()).toBe("delivered");
   });
 
   it("is no_watch once the only watch is unpaired", async () => {

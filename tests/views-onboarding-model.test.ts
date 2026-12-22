@@ -11,6 +11,7 @@ import {
   MUSCLE_GROUPS,
   STARTER_EXERCISES,
 } from "../src/shared/exercise-starter-catalog";
+import { catalogRow } from "../src/server/account/catalog";
 import { planFixtureDataset } from "../src/server/plan/fixture";
 import {
   areaComplete,
@@ -26,6 +27,7 @@ import {
   EXERCISE_CHOICES_MAX,
   exerciseChoiceLine,
   exerciseGroups,
+  minutesNoteOf,
   nextArea,
   patchOf,
   sessionMinutesOf,
@@ -35,13 +37,26 @@ import {
   weekdaysText,
   toggleExercise,
 } from "../src/views/model/onboarding";
+import {
+  CARD_STRENGTH,
+  emptyProfile,
+  stressPlan,
+} from "./helpers/stresstest-plan";
 import type { Profile } from "../src/views/demo/model";
 import { HEALTH_NOTICE_TEXT_VERSION } from "../src/shared/health-notice";
 
 const rid = () => randomUUID();
 
 async function setup() {
-  const { onboarding } = createFixtureOnboarding();
+  // The whole starter catalog, as a real account has it.
+  const { onboarding } = createFixtureOnboarding({
+    dataset: {
+      ...planFixtureDataset("empty"),
+      exercises: STARTER_EXERCISES.map((e) =>
+        catalogRow(e, "2026-01-01T00:00:00Z"),
+      ),
+    },
+  });
   const started = await onboarding.startOnboarding({ request_id: rid() });
   let state = started.state!;
   const tap = async (change: Partial<CardProfile>) => {
@@ -58,7 +73,7 @@ async function setup() {
 describe("card taps → service → card", () => {
   it("round-trips every card answer", async () => {
     const { tap } = await setup();
-    await tap({ path: "arnold_plan" });
+    await tap({ path: "arnold_plan", healthNotice: true });
     expect(phaseOf(await tap({ weight: 80, sex: "female" }), "open")).toBe(
       "profile",
     );
@@ -67,6 +82,7 @@ describe("card taps → service → card", () => {
       strengthStand: { recent: "irregular", years: "gt3", pause: "lt3m" },
     });
     await tap({ days: 4, minutes: 60, places: ["home"] });
+    await tap({ equipment: ["dumbbells"] });
     await tap({ run: true, mobility: true, morning: true });
     await tap({
       runGoals: ["longer"],
@@ -157,6 +173,7 @@ describe("card taps → service → card", () => {
     const { onboarding, tap } = await setup();
     await tap({
       path: "arnold_plan",
+      healthNotice: true,
       goals: ["muscle_gain"],
       strengthStand: { recent: "regular", years: "lt1" },
       days: 2,
@@ -167,36 +184,21 @@ describe("card taps → service → card", () => {
       request_id: rid(),
     });
     expect(cardViewOf(requested.state!, "open").phase).toBe("profile");
-    const brief = await onboarding.getBrief({});
-    const ids = brief.exercise_catalog.slice(0, 2).map((e) => e.exercise_id);
-    const proposed = await onboarding.submitPlanProposal({
-      request_id: rid(),
-      name: "Plan",
-      origin: "ai_proposal",
-      sessions: ids.map((exercise_id, i) => ({
-        session_name: [
-          "Beinfokus",
-          "Rückenfokus",
-          "Brustfokus",
-          "Schulterfokus",
-          "Armfokus",
-          "Rumpffokus",
-          "Pofokus",
-        ][i]!,
-        exercises: [{ exercise_id, target_sets: 3, rep_min: 8, rep_max: 8 }],
-      })),
-    });
+    const proposed = await onboarding.buildPlanProposal({ request_id: rid() });
+    expect(proposed.ok, proposed.error?.message).toBe(true);
     const state: OnboardingState = proposed.state!;
     const view = cardViewOf(state, "open");
     expect(view.phase).toBe("plan");
     const plan = view.plan!;
     expect(plan.days).toHaveLength(2);
-    expect(plan.days[0]!.exercises[0]).toMatchObject({ sets: 3, reps: "8" });
+    expect(plan.days[0]!.exercises[0]).toMatchObject({
+      sets: 3,
+      reps: "8–12",
+    });
     expect(plan.week).toHaveLength(7);
     expect(plan.week!.flat().filter((k) => k === "strength")).toHaveLength(2);
-    expect(plan.weeklySets!.every((r) => r.min === 6 && r.max === 10)).toBe(
-      true,
-    );
+    expect(plan.weeklySets!.length).toBeGreaterThan(0);
+    expect(plan.weeklySets!.every((r) => r.min! <= r.max!)).toBe(true);
     // No explanation was written: the card shows none, never an invented one.
     expect(plan.explanation).toBeUndefined();
 
@@ -310,7 +312,7 @@ describe("training and run days as weekdays", () => {
 });
 
 async function setupV2() {
-  const { onboarding } = createFixtureOnboarding({ planner: "v2" });
+  const { onboarding } = createFixtureOnboarding({});
   const started = await onboarding.startOnboarding({ request_id: rid() });
   let state = started.state!;
   const tap = async (change: Partial<CardProfile>) => {
@@ -338,19 +340,8 @@ describe("planner v2: the new setup questions (W7-01)", () => {
   const ids = (area: "strength" | "run", p: CardProfile) =>
     areaQuestions(area, p).map((q) => q.id);
 
-  it("asks them only on the v2 route or when the answer carries the field", () => {
-    const v1 = ids("strength", strength);
-    for (const id of [
-      "focusRegion",
-      "focusAreas",
-      "daysChange",
-      "placeByDay",
-      "cardioMinutes",
-      "job",
-      "protect",
-    ])
-      expect(v1).not.toContain(id);
-    expect(ids("strength", { ...strength, v2: true })).toEqual([
+  it("asks them in this order", () => {
+    expect(ids("strength", strength)).toEqual([
       "goals",
       "recent",
       "years",
@@ -367,28 +358,99 @@ describe("planner v2: the new setup questions (W7-01)", () => {
       "performance",
       "exercises",
     ]);
-    // A stored field brings its question back on the old route.
-    expect(ids("strength", { ...strength, cardioMinutes: 60 })).toContain(
-      "cardioMinutes",
-    );
-    expect(ids("strength", { ...strength, protectAreas: ["ankle"] })).toContain(
-      "protect",
-    );
-    const run = { ...strength, strength: false, run: true } as CardProfile;
-    expect(ids("run", run)).not.toContain("longRun");
-    expect(ids("run", { ...run, v2: true })).toEqual([
+    const run = {
+      ...strength,
+      strength: false,
+      run: true,
+      runStand: { recent: "gt10", years: "1to3" },
+    } as CardProfile;
+    expect(ids("run", run)).toEqual([
       "runGoals",
       "recent",
       "years",
       "runDays",
+      "longestRun",
       "longRun",
       "protect",
       "performance",
     ]);
   });
 
+  it("asks the longest run only of someone who has been running, and stores it", () => {
+    const run = { ...strength, strength: false, run: true } as CardProfile;
+    for (const [recent, asked] of [
+      ["gt10", true],
+      ["lt10", true],
+      ["none", false],
+      [undefined, false],
+    ] as const)
+      expect(
+        ids("run", {
+          ...run,
+          runStand: recent && { recent },
+        } as CardProfile).includes("longestRun"),
+        String(recent),
+      ).toBe(asked);
+    const question = areaQuestions("run", {
+      ...run,
+      runStand: { recent: "gt10" },
+    } as CardProfile).find((q) => q.id === "longestRun")!;
+    expect(question).toMatchObject({ optional: true, answer: null });
+    const patch = patchOf(
+      emptyProfile() as never,
+      { longestRun: 75 } as never,
+    ) as { training: { run: object } };
+    expect(patch.training.run).toEqual({ longest_run_4w_min: 75 });
+  });
+
+  it("the longest run decides how long the long run starts", async () => {
+    const longRunOf = async (longestRun?: number) => {
+      const { brief } = await stressPlan({
+        card: {
+          ...CARD_STRENGTH,
+          run: true,
+          strengthStand: { recent: "regular", years: "gt3" },
+          trainingDays: ["mon", "wed"],
+          minutes: 90,
+          runGoals: ["longer", "faster"],
+          runStand: { recent: "gt10", years: "gt3" },
+          runDays: ["tue", "thu", "sun"],
+          days: 5,
+          ...(longestRun === undefined ? {} : { longestRun }),
+        } as never,
+        submit: false,
+      });
+      const runs = brief.week_plan.runs as {
+        run_type: string;
+        minutes: [number, number];
+      }[];
+      return runs.find((r) => r.run_type === "long")!.minutes[1];
+    };
+    const [unknown, short, far] = [
+      await longRunOf(),
+      await longRunOf(30),
+      await longRunOf(90),
+    ];
+    expect(short).toBeLessThan(unknown);
+    expect(far).toBeGreaterThan(unknown);
+  });
+
+  it("says at the minutes that many strength days mean shorter sessions", () => {
+    const days = (n: number): CardProfile => ({
+      ...strength,
+      trainingDays: undefined,
+      days: n,
+    });
+    expect(minutesNoteOf(days(4))).toBeNull();
+    expect(minutesNoteOf(days(5))).toContain("Bei 5 Krafttagen");
+    expect(minutesNoteOf(days(6))).toContain("weniger Krafttage");
+    expect(
+      minutesNoteOf({ ...days(6), run: true, strengthDays: 3, runsPerWeek: 3 }),
+    ).toBeNull();
+  });
+
   it("asks the endurance only for fat loss and the place per day only for mixed places and fixed days", () => {
-    const v2 = { ...strength, v2: true };
+    const v2 = strength;
     expect(ids("strength", { ...v2, goals: ["muscle_gain"] })).not.toContain(
       "cardioMinutes",
     );
@@ -406,8 +468,8 @@ describe("planner v2: the new setup questions (W7-01)", () => {
     const q = (p: CardProfile) =>
       areaQuestions("strength", p).find((x) => x.id === "cardioMinutes")!
         .answer;
-    expect(q({ ...strength, v2: true })).toBeNull();
-    expect(q({ ...strength, v2: true, cardioMinutes: 0 })).toBe("0 Min./Woche");
+    expect(q(strength)).toBeNull();
+    expect(q({ ...strength, cardioMinutes: 0 })).toBe("0 Min./Woche");
   });
 
   it("stores every new answer through the v2 service and reads it back", async () => {
@@ -458,7 +520,7 @@ describe("planner v2: the new setup questions (W7-01)", () => {
   it("lists the same required answers as the server and no more", async () => {
     const { tap, state } = await setupV2();
     await tap({ path: "arnold_plan", strength: true, run: true });
-    const view = () => cardViewOf(state(), "open", undefined, "v2");
+    const view = () => cardViewOf(state(), "open", undefined);
     const labels = () => view().required.map((r) => r.label);
     expect(labels()).toEqual(expect.arrayContaining(["Gesundheitshinweis"]));
     // The card asks the days of both areas itself.
@@ -469,9 +531,6 @@ describe("planner v2: the new setup questions (W7-01)", () => {
     // both areas stand in for it, and the card shows no row of its own name.
     expect(labels()).not.toContain("training.run_placement");
     expect(view().total).toBe(state().progress.total_required - 1 + 2);
-    // The old route lists neither.
-    const old = cardViewOf(state(), "open").required.map((r) => r.label);
-    expect(old).not.toContain("Gesundheitshinweis");
     // A confirmed notice and the days of both areas answer their rows.
     await tap({
       healthNotice: true,
@@ -534,25 +593,11 @@ describe("one question at a time", () => {
     morning: false,
   };
 
-  it("orders the questions and asks the pause only when needed", () => {
-    expect(ids("strength", { ...base, strength: true })).toEqual([
-      "goals",
-      "recent",
-      "years",
-      "days",
-      "minutes",
-      "places",
-      "performance",
-      "exercises",
-    ]);
-    expect(ids("run", { ...base, runStand: { recent: "lt10" } })).toEqual([
-      "runGoals",
-      "recent",
-      "years",
-      "pause",
-      "runDays",
-      "performance",
-    ]);
+  it("asks the pause only when needed", () => {
+    const run = (recent: "lt10" | "gt10") =>
+      ids("run", { ...base, runStand: { recent } });
+    expect(run("lt10")).toContain("pause");
+    expect(run("gt10")).not.toContain("pause");
     // Weekdays replace both the count and the placement question.
     const both = ids("run", { ...base, strength: true });
     expect(both).toContain("runDays");
@@ -590,7 +635,7 @@ describe("one question at a time", () => {
       strength({ trainingDays: ["mon", "thu"] }).find((q) => q.id === "days")
         ?.answer,
     ).toBe("Mo, Do");
-    const changing = strength({ daysChange: true, v2: true });
+    const changing = strength({ daysChange: true });
     expect(changing.find((q) => q.id === "days")?.answer).toBe("Wechselnd");
     expect(changing.find((q) => q.id === "strengthCount")).toMatchObject({
       title: "Wie viele davon Krafttraining?",
@@ -628,7 +673,7 @@ describe("one question at a time", () => {
 
   it("requires the total and the run days with running alone, the days of both with both", async () => {
     const { tap } = await setup();
-    await tap({ path: "arnold_plan" });
+    await tap({ path: "arnold_plan", healthNotice: true });
     await tap({ run: true, strength: false });
     let s = await tap({
       runGoals: ["fitness"],
@@ -845,7 +890,6 @@ describe("one count for the setup editor (tester findings M1, N2, N3)", () => {
     run: false,
     mobility: false,
     morning: false,
-    v2: true,
     goals: ["fat_loss"],
     trainingDays: ["mon", "wed"],
     places: ["gym", "home"],

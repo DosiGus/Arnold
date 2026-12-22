@@ -1,4 +1,3 @@
-import type { PlannerRoute } from "./planner-config.js";
 import { logProtocolStep, logServerError } from "./tool-log.js";
 import { writeModeFromEnv } from "./workout/fixture.js";
 import { createFixtureOnboarding } from "./onboarding/fixture.js";
@@ -50,12 +49,6 @@ export interface ServerOptions {
   /** Signed-in users with their data in Postgres (`arnold_database`). */
   database?: DatabaseArnoldRuntime;
   previewUi?: PreviewUi;
-  /**
-   * The way the server plans (ARNOLD_PLANNER_V2, read once at start). With a
-   * database runtime it must match the runtime's own value; the synthetic
-   * profile builds its fixtures with it and uses v1 when it is omitted.
-   */
-  planner?: PlannerRoute;
   /** A fixed read-only source; for tests. */
   arnoldSource?: ArnoldDataSource;
   workoutRuntime?: {
@@ -238,16 +231,6 @@ export function createHttpApp(options: ServerOptions = {}) {
   const release = releaseFrom(env);
   const openaiChallenge = openaiChallengeFrom(env);
   const mode = writeModeFromEnv(env);
-  const planner: PlannerRoute =
-    options.database?.options.planner ?? options.planner ?? "v1";
-  if (
-    options.database &&
-    options.planner !== undefined &&
-    options.planner !== options.database.options.planner
-  )
-    throw new Error(
-      "Der Planungsweg des HTTP-Endpunkts und der Datenbank-Runtime muss derselbe sein.",
-    );
   if (
     options.database &&
     (options.arnoldSource || options.workoutRuntime || mode !== "disabled")
@@ -271,7 +254,6 @@ export function createHttpApp(options: ServerOptions = {}) {
               localDayOf(new Date(), "Europe/Berlin"),
               new Date(),
             ),
-            planner,
           }),
         )
       : undefined);
@@ -329,7 +311,7 @@ export function createHttpApp(options: ServerOptions = {}) {
     !options.workoutRuntime &&
     !options.database &&
     runtime?.service.mode === "fixture"
-      ? new FixtureSandboxes(auth, planner)
+      ? new FixtureSandboxes(auth)
       : undefined;
   requireSafeArnoldBinding({
     synthetic: arnoldSource?.synthetic ?? false,
@@ -574,7 +556,6 @@ export function createHttpApp(options: ServerOptions = {}) {
         userRuntime?.mobility,
         uiOrigin,
         options.previewUi,
-        planner,
       );
       if (options.database) {
         const uri = dashboardResourceUri(uiFiles.dashboard, options.previewUi);

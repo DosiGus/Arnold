@@ -30,6 +30,7 @@ import {
 } from "../src/server/onboarding/repository";
 import { createFixtureOnboarding } from "../src/server/onboarding/fixture";
 import { ONBOARDING_SCHEMA_VERSION } from "../src/shared/onboarding-contract";
+import { NOTICE } from "./helpers/health-notice";
 
 const rid = () => randomUUID();
 
@@ -40,7 +41,11 @@ const TRAINING = {
   session_minutes: 60,
   environment: "gym",
 } as const;
-const COMPLETE = { path: "arnold_plan", training: TRAINING } as const;
+const COMPLETE = {
+  path: "own_plan",
+  person: { health_notice: NOTICE },
+  training: TRAINING,
+} as const;
 
 /** A synthetic stored record, for the repository tests. */
 function record(

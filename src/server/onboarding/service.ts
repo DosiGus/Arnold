@@ -32,7 +32,6 @@
  * (`CONFIG.onboarding_storage = BACKEND_ONLY`).
  */
 import { createHash } from "node:crypto";
-import type { PlannerRoute } from "../planner-config.js";
 import type { SuggestedGoal } from "../../analytics/goal-suggestions.js";
 import {
   chosenSetupGoals,
@@ -74,7 +73,6 @@ import {
   type OnboardingState,
   type OnboardingStep,
   type OnboardingToolName,
-  type OnboardingValidationResult,
 } from "../../shared/onboarding-contract.js";
 import type {
   PlanValidationResult,
@@ -99,18 +97,15 @@ import {
   weekOf,
   mergeProfile,
   missingRequiredFields,
-  buildBrief,
   buildProgress,
   exerciseChoices,
   isProfileComplete,
   firstOpenStep,
   validateProfile,
-  proposalFitIssues,
   validateProposalAgainstProfile,
   runSetupState,
   wantsRunning,
   wantsStrength,
-  withSessionDefaults,
   openQuestions,
 } from "./profile.js";
 import {
@@ -168,15 +163,10 @@ import { wantsFatLoss } from "../../shared/onboarding-profile.js";
 import {
   MUSCLE_GROUPS,
   MUSCLE_GROUP_LABEL,
-  MUSCLE_GROUP_OF,
   STARTER_EXERCISES,
   exercisesFor,
   starterExercise,
 } from "../../shared/exercise-starter-catalog.js";
-import {
-  checkPlanQuality,
-  type PlanQualityResult,
-} from "../../analytics/plan-quality.js";
 import {
   PLAN_INSIGHTS_VERSION,
   planSummaryOf,
@@ -245,8 +235,6 @@ const fail = (
 ) => new OnboardingError(code, message, false, details);
 
 export interface OnboardingServiceOptions {
-  /** The way the server plans, read once at start (ARNOLD_PLANNER_V2). */
-  planner: PlannerRoute;
   setupFinishAvailable?: boolean;
   repository: OnboardingStateRepository;
   access: OnboardingAccessControl;
@@ -517,11 +505,9 @@ function planOutdated(session: OnboardingRecord["session"]): boolean {
 
 export class OnboardingService {
   readonly mode: "fixture" | "production";
-  readonly planner: PlannerRoute;
 
   constructor(private options: OnboardingServiceOptions) {
     this.mode = options.access.mode;
-    this.planner = options.planner;
     // Edits of the setup's draft fill unknown weights with the estimate
     // (OBP-005); the plan service asks, the profile stays here.
     options.plans?.useDraftStartLoads((context) =>
@@ -644,7 +630,7 @@ export class OnboardingService {
       status: record.session.status,
       step: record.session.current_step,
       path: record.session.profile.path,
-      profile_complete: isProfileComplete(record.session.profile, this.planner),
+      profile_complete: isProfileComplete(record.session.profile),
       has_plan_draft: record.session.plan_draft_reference !== null,
       has_confirmation: record.session.confirmed_plan_reference !== null,
       expired:
@@ -962,7 +948,6 @@ export class OnboardingService {
   private async earlierNotice(
     owner: string,
   ): Promise<HealthNoticeRow | undefined> {
-    if (this.planner !== "v2") return undefined;
     return this.options.repository.findHealthNotice(
       owner,
       HEALTH_NOTICE_TEXT_VERSION,
@@ -975,9 +960,8 @@ export class OnboardingService {
    * by their own codes; a missing run placement is an incomplete profile.
    */
   private assertPlannerReady(profile: OnboardingProfile) {
-    if (this.planner !== "v2") return;
     this.assertAdult(profile);
-    const missing = missingRequiredFields(profile, "v2");
+    const missing = missingRequiredFields(profile);
     if (missing.includes("person.health_notice"))
       throw fail(
         "HEALTH_NOTICE_REQUIRED",
@@ -995,7 +979,7 @@ export class OnboardingService {
   /** Planner v2: no plan below the minimum age (D-172, AB-58). */
   private assertAdult(profile: OnboardingProfile) {
     const age = profile.person.age_years;
-    if (this.planner === "v2" && age !== undefined && age < MIN_AGE_YEARS)
+    if (age !== undefined && age < MIN_AGE_YEARS)
       throw fail(
         "AGE_BELOW_MINIMUM",
         `Arnold erstellt Pläne erst ab ${MIN_AGE_YEARS} Jahren. Es wurde nichts gespeichert und es entsteht kein Plan.`,
@@ -1027,7 +1011,7 @@ export class OnboardingService {
     const session = expired
       ? { ...record.session, status: "EXPIRED" as const }
       : record.session;
-    const complete = isProfileComplete(session.profile, this.planner);
+    const complete = isProfileComplete(session.profile);
     const runSetup = this.runSetup(session.profile);
     // Questions are moot once the setup has ended.
     const ended =
@@ -1054,19 +1038,9 @@ export class OnboardingService {
           allowedEvents(machine).includes("CONFIRM_PLAN") &&
           !planOutdated(session) &&
           (validation?.valid ?? false),
-        route: this.planner,
       }),
-      // Route v2 judges the draft by the plan check (plan_validation), not by
-      // the quality hints of route v1 (W4-03).
-      validation:
-        this.planner === "v1"
-          ? withProposalHints(
-              validateProfile(session.profile, this.planner),
-              session.profile,
-              plan,
-              plan ? await catalog() : [],
-            )
-          : validateProfile(session.profile, this.planner),
+      // The draft is judged by the plan check (plan_validation).
+      validation: validateProfile(session.profile),
       plan,
       plan_validation: validation,
       handoff,
@@ -1084,9 +1058,7 @@ export class OnboardingService {
         : [],
       split_options: splitsForDays(session.profile.training.days_per_week),
       run_setup: runSetup,
-      open_questions: ended
-        ? []
-        : openQuestions(session.profile, runSetup, this.planner),
+      open_questions: ended ? [] : openQuestions(session.profile, runSetup),
       plan_insights: plan
         ? await this.insightsFor(plan, session.profile, catalog)
         : null,
@@ -1114,21 +1086,18 @@ export class OnboardingService {
   }
 
   /**
-   * The figures of the plan card. Route v2 (Handbuch 4.6 "Zahlen der
-   * Plankarte", W4-03) takes them from the scaffold and the plan check for a
-   * plan with a planned scaffold, so card and check show the same ranges;
-   * a plan without one (own plan, analysis) and route v1 keep the figures of
-   * `buildPlanInsights`.
+   * The figures of the plan card (Handbuch 4.6 "Zahlen der Plankarte",
+   * W4-03): from the scaffold and the plan check for a plan with a planned
+   * scaffold, so card and check show the same ranges; a plan without one
+   * (own plan, analysis) keeps the figures of `buildPlanInsights`.
    */
   private async insightsFor(
     plan: TrainingPlanVersion,
     profile: OnboardingProfile | null,
     catalog: Catalog,
   ): Promise<PlanInsights> {
-    if (this.planner === "v2") {
-      const checked = await this.checkedInsights(plan);
-      if (checked) return checked;
-    }
+    const checked = await this.checkedInsights(plan);
+    if (checked) return checked;
     return planInsights(plan, profile, await catalog());
   }
 
@@ -1781,12 +1750,9 @@ export class OnboardingService {
     plan: TrainingPlanVersion,
     session: TrainingPlanVersion["sessions"][number],
   ): Promise<ReadonlySet<string>> {
-    const row =
-      this.planner === "v2"
-        ? (await this.options.read()).plans.find(
-            (p) => p.plan_version_id === plan.plan_version_id,
-          )
-        : undefined;
+    const row = (await this.options.read()).plans.find(
+      (p) => p.plan_version_id === plan.plan_version_id,
+    );
     const scaffold = asStored(row?.week_scaffold ?? null);
     const training = record.session.profile.training;
     if (scaffold?.kind !== "planned")
@@ -1867,19 +1833,7 @@ export class OnboardingService {
         // The acknowledgement is not a stored answer of the profile: the
         // server sets the time and keeps it in its own table (D-170).
         const acknowledging = patch?.person?.health_notice;
-        if (acknowledging !== undefined && this.planner === "v1")
-          throw fail(
-            "VALIDATION_ERROR",
-            "Der Gesundheitshinweis gehört zur neuen Planung und wird von diesem Server noch nicht angenommen. Es wurde nichts gespeichert.",
-          );
-        if (
-          patch?.person?.protect_areas_temp !== undefined &&
-          this.planner === "v1"
-        )
-          throw fail(
-            "VALIDATION_ERROR",
-            "Das vorübergehende Schonen eines Bereichs gehört zur neuen Planung und wird von diesem Server noch nicht angenommen. Es wurde nichts gespeichert.",
-          );
+
         if (acknowledging === null)
           throw fail(
             "VALIDATION_ERROR",
@@ -1918,7 +1872,7 @@ export class OnboardingService {
             : undefined;
         // An earlier confirmation of the current text (another setup) counts.
         const earlier =
-          this.planner === "v2" && !acknowledging && !alreadyConfirmed
+          !acknowledging && !alreadyConfirmed
             ? await this.earlierNotice(principal.subject)
             : undefined;
         const profile: OnboardingProfile = merged
@@ -1963,7 +1917,7 @@ export class OnboardingService {
             after: input.step,
           };
 
-        const complete = isProfileComplete(profile, this.planner);
+        const complete = isProfileComplete(profile);
         // A step-only call is navigation; the machine decides whether moving back
         // is allowed from here. A patch is a save, which may complete the profile
         // and, by choosing a path, decides the next screen.
@@ -1983,9 +1937,7 @@ export class OnboardingService {
           // question still open; an explicit step (the wizard's) wins.
           step:
             input.step ??
-            (patch && !complete
-              ? firstOpenStep(profile, this.planner)
-              : undefined),
+            (patch && !complete ? firstOpenStep(profile) : undefined),
           fields,
           healthNotice: notice,
           mutate: (next) => ({
@@ -2008,18 +1960,18 @@ export class OnboardingService {
         "Diese Einrichtungssitzung ist abgelaufen. Starte die Einrichtung neu.",
       );
     const profile = record.session.profile;
-    const validation = validateProfile(profile);
+    // Names what is missing by its own code; without a path nothing is.
+    this.assertPlannerReady(profile);
     if (!isProfileComplete(profile))
       throw fail(
         "PROFILE_INCOMPLETE",
         "Für einen Planvorschlag fehlen noch Pflichtangaben.",
-        validation.errors.map((issue) => `${issue.code}: ${issue.message}`),
+        validateProfile(profile).errors.map(
+          (issue) => `${issue.code}: ${issue.message}`,
+        ),
       );
     this.assertRunReady(profile);
-    const brief =
-      this.planner === "v2"
-        ? await this.briefV2(profile, context)
-        : buildBrief(profile, { exercises: await this.readCatalog() });
+    const brief = await this.briefV2(profile, context);
     await this.markBriefRead(record, brief.week_plan?.inputs_hash);
     return brief;
   }
@@ -2028,8 +1980,8 @@ export class OnboardingService {
    * The brief of route v2 (W4-02): the week with places and candidates from
    * the planner. One read of the data serves catalog, time zone and the
    * planner profile. Fails closed: data that cannot be read, a planner
-   * profile that cannot be built or a planner that throws end the call;
-   * there is no fallback to the brief of route v1.
+   * profile that cannot be built or a planner that throws end the
+   * call.
    */
   private async briefV2(profile: OnboardingProfile, context: unknown) {
     const { dataset, planner } = await this.plannerInputs(profile, context);
@@ -2167,7 +2119,7 @@ export class OnboardingService {
           return { state: await this.project(record, catalog), replayed: true };
         this.assertRevision(record, input.expected_revision, input.request_id);
         const { profile, plan_draft_reference, status } = record.session;
-        if (!canBuildOnboardingPlanDirectly(profile, this.planner))
+        if (!canBuildOnboardingPlanDirectly(profile))
           throw fail(
             "VALIDATION_ERROR",
             "Für diese Angaben brauchst du den Planvorschlag im Gespräch.",
@@ -2182,7 +2134,7 @@ export class OnboardingService {
         const dayProblem = dayBudgetProblem(profile.training);
         if (dayProblem !== null)
           throw fail("VALIDATION_ERROR", dayProblem, [DAY_BUDGET_DETAIL]);
-        if (!isProfileComplete(profile, this.planner))
+        if (!isProfileComplete(profile))
           throw fail(
             "PROFILE_INCOMPLETE",
             "Für den Planvorschlag fehlen noch Angaben. Ergänze sie in der Karte.",
@@ -2231,15 +2183,8 @@ export class OnboardingService {
       raw,
       context,
       async (input, catalog) => {
-        // Planner v2 fields (W1-03): route v1 cannot take them. Refuse with
-        // the existing validation error, never skip (4.10 Nr. 10).
         const v2Fields =
           input.picks !== undefined || input.overrides !== undefined;
-        if (v2Fields && this.planner === "v1")
-          throw fail(
-            "VALIDATION_ERROR",
-            "Plätze (picks) und Ausnahmen (overrides) werden von diesem Server noch nicht unterstützt. Es wurde nichts gespeichert.",
-          );
         const { record, principal } = await this.open(
           context,
           input.request_id,
@@ -2276,21 +2221,19 @@ export class OnboardingService {
 
         // Planner v2 (W4-03): an Arnold plan is built by the server from the
         // week scaffold and the picks, checked before anything is stored.
-        if (this.planner === "v2") {
-          if (record.session.profile.path === "arnold_plan")
-            return this.proposeFromPicks(
-              input,
-              record,
-              principal,
-              catalog,
-              context,
-            );
-          if (v2Fields)
-            throw fail(
-              "VALIDATION_ERROR",
-              "Ein eigener Plan hat kein Wochengerüst: ohne picks und overrides übergeben. Es wurde nichts gespeichert.",
-            );
-        }
+        if (record.session.profile.path === "arnold_plan")
+          return this.proposeFromPicks(
+            input,
+            record,
+            principal,
+            catalog,
+            context,
+          );
+        if (v2Fields)
+          throw fail(
+            "VALIDATION_ERROR",
+            "Ein eigener Plan hat kein Wochengerüst: ohne picks und overrides übergeben. Es wurde nichts gespeichert.",
+          );
 
         // Does the proposal answer what the user asked for? Structural validity
         // is the plan service's job and is checked right after.
@@ -2304,25 +2247,6 @@ export class OnboardingService {
             fit.errors[0].message,
             fit.errors.map((issue) => `${issue.code}: ${issue.message}`),
           );
-
-        // The quality rules (D-10): a block refuses the proposal with German
-        // sentences the chat can act on; hints never block and come back in
-        // the state's warnings.
-        const quality = planQuality(
-          record.session.profile,
-          input.sessions,
-          await catalog(),
-        );
-        if (quality?.blocked) {
-          const blocks = quality.findings.filter(
-            (finding) => finding.severity === "block",
-          );
-          throw fail(
-            "PLAN_PROPOSAL_INVALID",
-            blocks[0].detail,
-            blocks.map((finding) => `${finding.code}: ${finding.detail}`),
-          );
-        }
 
         const current = await this.openProposalPhase(
           record,
@@ -2348,15 +2272,11 @@ export class OnboardingService {
               : {}),
             // Weights the chat was not told are Arnold's estimate, so the
             // first training starts with numbers instead of gaps.
-            // Cardio with fat loss and the chosen weekdays (OBP-001).
-            sessions: withSessionDefaults(
+            sessions: withStartLoads(
+              input.sessions,
               current.session.profile,
-              withStartLoads(
-                input.sessions,
-                current.session.profile,
-                await catalog(),
-                () => input.origin === "ai_proposal",
-              ),
+              await catalog(),
+              () => input.origin === "ai_proposal",
             ),
             ...(input.custom_exercises?.length
               ? { custom_exercises: input.custom_exercises }
@@ -2486,7 +2406,6 @@ export class OnboardingService {
    * `finish_arnold_setup`. Morning routine and mobility sessions of the
    * scaffold come with the plan, with the exercises Arnold chose (direct
    * build, Kevin 09.12.2026); the model no longer adds them.
-   * The quality check and the proposal hints of route v1 do not run here.
    */
   private async proposeFromPicks(
     input: SubmitProposalInput,
@@ -2562,7 +2481,7 @@ export class OnboardingService {
         wrongPicks,
       );
 
-    // Weights the chat was not told are Arnold's estimate, as in route v1;
+    // Weights the chat was not told are Arnold's estimate;
     // each position keeps its place (`slot_id`).
     const known = await catalog();
     // Repetitions a pick named are the user's wish and stay.
@@ -2816,7 +2735,7 @@ export class OnboardingService {
       // Planner v2 (W4-03): an open finding blocks with every finding and its
       // fix; an exception the user asked for lifts its finding here and
       // takes effect only with the activation in finish_arnold_setup.
-      if (!validation?.valid && this.planner === "v2" && validation)
+      if (!validation?.valid && validation)
         throw fail(
           "PLAN_PROPOSAL_INVALID",
           "Dieser Plan hat offene Befunde und kann nicht bestätigt werden. Jeden Befund im Entwurf beheben (update_plan_draft) oder, nur auf ausdrücklichen Wunsch des Nutzers, eine Ausnahme mit seinem Wortlaut aufnehmen; dann erneut bestätigen.",
@@ -3412,99 +3331,6 @@ export class OnboardingService {
 /** The handoff statuses Task 007 may act on. Everything else must be refused. */
 export const ACTIONABLE_HANDOFF_STATUSES: readonly HandoffStatus[] =
   HANDOFF_STATUSES.filter((status) => status === "ready_to_finish");
-
-/**
- * Adds the two proposal hints (missing equipment, too many exercises for the
- * time) to the profile findings, recomputed from the draft as it is now.
- * Warnings only: they never block, and a draft changed in the editor is
- * judged again on the next read.
- */
-function withProposalHints(
-  validation: OnboardingValidationResult,
-  profile: OnboardingProfile,
-  plan: TrainingPlanVersion | null,
-  catalog: readonly ArnoldExercise[],
-): OnboardingValidationResult {
-  if (!plan || profile.path !== "arnold_plan") return validation;
-  const quality = planQuality(profile, plan.sessions, catalog);
-  const hints = [
-    ...proposalFitIssues(profile, plan.sessions).filter(
-      (issue) => issue.severity === "warning",
-    ),
-    ...(quality?.findings ?? [])
-      .filter((finding) => finding.severity === "hint")
-      .map((finding) => ({
-        code: "PLAN_QUALITY_HINT" as const,
-        severity: "warning" as const,
-        message: finding.detail,
-        field: null,
-        step: null,
-      })),
-  ];
-  return hints.length
-    ? { ...validation, warnings: [...validation.warnings, ...hints] }
-    : validation;
-}
-
-/**
- * The plan quality check (src/analytics/plan-quality.ts) for an Arnold plan,
- * or null where it does not apply: an own plan is the user's, and without
- * days and minutes there is no budget to check against. Exercises the
- * catalog does not know count as unknown, never as a muscle group.
- */
-function planQuality(
-  profile: OnboardingProfile,
-  sessions: readonly {
-    session_name: string;
-    exercises: readonly { exercise_id: string; target_sets?: number | null }[];
-  }[],
-  catalog: readonly ArnoldExercise[],
-): PlanQualityResult | null {
-  const training = profile.training;
-  if (
-    profile.path !== "arnold_plan" ||
-    !wantsStrength(training) ||
-    training.days_per_week === null ||
-    training.session_minutes === null
-  )
-    return null;
-  return checkPlanQuality({
-    sessions: sessions.map((session) => ({
-      session_name: session.session_name,
-      exercises: session.exercises.map((item) => ({
-        exercise_id: item.exercise_id,
-        target_sets: item.target_sets ?? null,
-      })),
-    })),
-    catalog: catalog.map((exercise) => {
-      const primary = muscleGroupOf(exercise.primary_muscle);
-      return {
-        exercise_id: exercise.exercise_id,
-        primary_muscle: primary,
-        // Every other group the exercise clearly trains counts half.
-        secondary_muscles: [
-          ...new Set(
-            [
-              ...(exercise.primary_muscles ?? []),
-              ...(exercise.secondary_muscles ?? []),
-            ].map((muscle) => MUSCLE_GROUP_OF[muscle]),
-          ),
-        ].filter((group) => group !== primary),
-        isolation:
-          exercise.mechanic === undefined
-            ? null
-            : exercise.mechanic === "isolation",
-        volume: exercise.kind !== "plyometric",
-      };
-    }),
-    profile: {
-      days_per_week: training.days_per_week,
-      session_minutes: training.session_minutes,
-      focus_muscle_groups: training.focus_muscle_groups ?? [],
-      goal: training.primary_goal,
-    },
-  });
-}
 
 /**
  * Start minutes of the long run for the card's limits (tester round 2):

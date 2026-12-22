@@ -6,7 +6,6 @@ import {
   easyRunsTooHard,
   fulfilmentOf,
   legLoadOn,
-  plannedStrengthDay,
   runInterference,
   strengthDays,
   type AdaptationRun,
@@ -447,26 +446,6 @@ describe("strength days from existing data (fixtures)", () => {
       ]),
     );
     expect(unknown[0].heavy_legs).toBeNull();
-  });
-
-  it("plans a strength day from plan items (target sets); missing target sets are unknown", () => {
-    const heavy = plannedStrengthDay("2026-03-04", [
-      { target_sets: 4, primary_muscle: "Beine" },
-      { target_sets: 3, primary_muscle: "Gesäß" },
-      { target_sets: 5, primary_muscle: "chest" },
-    ]);
-    expect(heavy).toEqual({
-      date: "2026-03-04",
-      leg_sets: 7,
-      heavy_legs: true,
-      planned: true,
-    });
-    const unknown = plannedStrengthDay("2026-03-04", [
-      { target_sets: 3, primary_muscle: "quads" },
-      { target_sets: null, primary_muscle: "hamstrings" },
-    ]);
-    expect(unknown.heavy_legs).toBeNull();
-    expect(unknown.leg_sets).toBeNull();
   });
 });
 

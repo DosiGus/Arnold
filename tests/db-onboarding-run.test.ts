@@ -4,7 +4,7 @@
  * else's; a running goal without them cannot ask for a plan; and repeating
  * the finish never saves the run profile twice.
  */
-import { DEFAULT_PLANNER } from "./helpers/planner-modes";
+import { NOTICE } from "./helpers/health-notice";
 import {
   afterAll,
   afterEach,
@@ -121,7 +121,6 @@ beforeEach(async () => {
     }),
   });
   runtime = new DatabaseArnoldRuntime({
-    planner: DEFAULT_PLANNER,
     db,
     auth,
     identities,
@@ -197,7 +196,8 @@ async function saveProfile(
       ...claim,
       request_id: randomUUID(),
       profile: {
-        path: "arnold_plan",
+        path: "own_plan",
+        person: { health_notice: NOTICE },
         training: {
           primary_goal: goal,
           experience: "intermediate",

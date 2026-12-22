@@ -10,7 +10,7 @@ import { createHttpApp } from "../../src/server/http";
 import { newTrackerDataset } from "../../src/server/account/catalog";
 import { createFixtureOnboarding } from "../../src/server/onboarding/fixture";
 import { planFixtureDataset } from "../../src/server/plan/fixture";
-import { HEALTH_NOTICE_TEXT_VERSION } from "../../src/shared/health-notice";
+import { NOTICE } from "../helpers/health-notice";
 
 /**
  * The card views (Skybridge web runtime) in the local test host (official
@@ -499,14 +499,14 @@ test("the setup starts on a new account", async ({ page }) => {
   await shot(page, "setup-no-area");
   await area.check();
   const answered = (text: string) => app.getByText(text, { exact: true });
-  // Above: all questions with the days in total under "Über dich" (9);
-  // in the area: the strength questions (8).
-  await expect(answered("0 von 9")).toBeVisible();
-  await expect(answered("Frage 1 von 8")).toBeVisible();
+  // Above: all questions with the days in total under "Über dich" (13);
+  // in the area: the strength questions (12).
+  await expect(answered("0 von 13")).toBeVisible();
+  await expect(answered("Frage 1 von 12")).toBeVisible();
   await app.getByRole("button", { name: "Muskeln aufbauen" }).click();
   await app.getByRole("button", { name: "Weiter", exact: true }).click();
-  await expect(answered("1 von 9")).toBeVisible();
-  await expect(answered("Frage 2 von 8")).toBeVisible();
+  await expect(answered("1 von 13")).toBeVisible();
+  await expect(answered("Frage 2 von 12")).toBeVisible();
   await shot(page, "setup-profile");
   const back = app.getByRole("button", { name: "Eine Seite zurück" });
   await back.click();
@@ -518,7 +518,7 @@ test("the setup starts on a new account", async ({ page }) => {
   await shot(page, "setup-back");
   // Choosing again leads on, with the answers kept.
   await app.getByRole("button", { name: /Plan mit Arnold/ }).click();
-  await expect(answered("1 von 9")).toBeVisible();
+  await expect(answered("1 von 13")).toBeVisible();
   // The area is folded when the page was built anew, else still open.
   const kept = app.getByRole("button", { name: /^Hauptziel Muskeln/ });
   const unfold = app.getByRole("button", { name: "Krafttraining aufklappen" });
@@ -638,8 +638,19 @@ test("current performance is set with wheels, without a keyboard", async ({
   // An area ticked earlier starts folded.
   const title = app.getByRole("heading", { name: "Aktuelle Leistung" });
   const unfold = app.getByRole("button", { name: "Krafttraining aufklappen" });
-  await expect(title.or(unfold)).toBeVisible();
+  const skip = app.getByRole("button", { name: "Überspringen" });
+  await expect(skip.or(unfold)).toBeVisible();
   if (await unfold.isVisible()) await unfold.click();
+  // The voluntary questions before it are passed over.
+  for (const name of [
+    "Worauf liegt dein Fokus?",
+    "Was willst du besonders ausbauen?",
+    "Wie sieht dein Alltag aus?",
+    "Gibt es Bereiche, die du schonen willst?",
+  ]) {
+    await expect(app.getByRole("heading", { name })).toBeVisible();
+    await skip.click();
+  }
   await expect(title).toBeVisible();
   await app.getByRole("button", { name: /^Kniebeuge/ }).click();
   await expect(app.getByRole("textbox", { name: /Kniebeuge/ })).toHaveCount(0);
@@ -754,6 +765,7 @@ test("every setup step leads back until the setup is finished", async ({
   await write("update_onboarding_profile", {
     profile: {
       path: "arnold_plan",
+      person: { health_notice: NOTICE },
       training: {
         modules: {
           running: false,
@@ -768,27 +780,7 @@ test("every setup step leads back until the setup is finished", async ({
       },
     },
   });
-  await write("request_onboarding_plan", {});
-  const brief = (await callTool(page, "get_onboarding_brief", {})) as {
-    exercise_catalog: { exercise_id: string }[];
-  };
-  await write("submit_onboarding_plan_proposal", {
-    name: "Ganzkörper",
-    origin: "ai_proposal",
-    sessions: ["Beinfokus", "Rückenfokus", "Brustfokus"].map(
-      (session_name, i) => ({
-        session_name,
-        exercises: [
-          {
-            exercise_id: brief.exercise_catalog[i]!.exercise_id,
-            target_sets: 3,
-            rep_min: 8,
-            rep_max: 12,
-          },
-        ],
-      }),
-    ),
-  });
+  await write("build_onboarding_plan", {});
 
   const { app, errors } = await open(page, NEW, "?tool=show_arnold_onboarding");
   const back = app.getByRole("button", { name: "Eine Seite zurück" });
@@ -867,7 +859,6 @@ test("strength can be deselected; the plan is then runs only", async ({
       session: {
         profile: { training: { modules?: unknown; run?: unknown } };
       };
-      plan: { plan_version_id: string; row_revision: number } | null;
     }>;
   const write = async (name: string, args: Record<string, unknown>) => {
     const res = (await callTool(page, name, {
@@ -884,7 +875,10 @@ test("strength can be deselected; the plan is then runs only", async ({
   // on running must keep it.
   const background = { recent: "gt10", years: "1to3" };
   await write("update_onboarding_profile", {
-    profile: { training: { run: { background } } },
+    profile: {
+      person: { health_notice: NOTICE },
+      training: { run: { background } },
+    },
   });
   await app
     .getByRole("group", { name: "Hauptziel Laufen" })
@@ -895,33 +889,16 @@ test("strength can be deselected; the plan is then runs only", async ({
     .poll(async () => (await state()).session.profile.training.run)
     .toEqual({ aims: ["fitness"], background });
   await shot(page, "setup-no-strength");
-  await write("request_onboarding_plan", {});
-  const brief = (await callTool(page, "get_onboarding_brief", {})) as {
-    goal: unknown;
-    task: string;
-  };
-  expect(brief.goal).toBeNull();
-  expect(brief.task).toContain("sessions: []");
-  await write("submit_onboarding_plan_proposal", {
-    name: "Laufplan",
-    origin: "ai_proposal",
-    sessions: [],
+  await write("update_onboarding_profile", {
+    profile: {
+      training: { days_per_week: 3, run: { weekdays: ["tue", "thu", "sun"] } },
+    },
   });
+  await write("build_onboarding_plan", {});
 
   await open(page, RUNS, "?tool=show_arnold_onboarding");
   const confirm = app.getByRole("button", { name: "Plan bestätigen" });
-  await expect(app.getByText("Dein Plan wird noch ergänzt")).toBeVisible();
-  await expect(confirm).toBeDisabled();
-  const draft = (await state()).plan!;
-  await write("update_plan_draft", {
-    plan_version_id: draft.plan_version_id,
-    expected_row_revision: draft.row_revision,
-    edits: [
-      { type: "add_run_session", session_name: "Locker", run_type: "base" },
-    ],
-  });
-  // The open card picks the run up by itself.
-  await expect(confirm).toBeEnabled({ timeout: 10_000 });
+  await expect(confirm).toBeEnabled();
   await shot(page, "setup-runs-plan");
   await confirm.click();
   await app
@@ -943,9 +920,7 @@ test("the Arnold card creates and rebuilds the v2 draft without sending a chat m
 }) => {
   const server = createHttpApp({
     allowedHosts: ["127.0.0.1"],
-    planner: "v2",
     workoutRuntime: createFixtureOnboarding({
-      planner: "v2",
       dataset: newTrackerDataset("trk_card_build"),
     }),
   }).listen(0, "127.0.0.1");
@@ -959,11 +934,7 @@ test("the Arnold card creates and rebuilds the v2 draft without sending a chat m
       profile: {
         path: "arnold_plan",
         person: {
-          health_notice: {
-            acknowledge: true,
-            text_version: HEALTH_NOTICE_TEXT_VERSION,
-            adult_confirmed: true,
-          },
+          health_notice: NOTICE,
         },
         training: {
           modules: {
@@ -1035,6 +1006,7 @@ for (const theme of ["light", "dark"] as const) {
         request_id: crypto.randomUUID(),
         profile: {
           path: "arnold_plan",
+          person: { health_notice: NOTICE },
           training: {
             modules: {
               running: false,

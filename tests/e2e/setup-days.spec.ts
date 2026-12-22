@@ -44,9 +44,7 @@ async function serve(
   const server = createHttpApp({
     allowedHosts: ["127.0.0.1"],
     allowedOrigins: [],
-    planner: "v2",
     workoutRuntime: createFixtureOnboarding({
-      planner: "v2",
       dataset: newTrackerDataset("trk_setup_days"),
     }),
   }).listen(0, "127.0.0.1");

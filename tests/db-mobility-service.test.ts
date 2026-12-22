@@ -3,7 +3,8 @@
  * request_id replay, the watch result, row level security) and the setup, whose
  * mobility answer ends up in the profile of exactly the person who gave it.
  */
-import { DEFAULT_PLANNER } from "./helpers/planner-modes";
+import { NOTICE } from "./helpers/health-notice";
+import { NO_SETUP } from "./helpers/no-setup";
 import {
   afterAll,
   afterEach,
@@ -123,7 +124,6 @@ beforeEach(async () => {
     }),
   });
   runtime = new DatabaseArnoldRuntime({
-    planner: DEFAULT_PLANNER,
     db,
     auth,
     identities,
@@ -189,16 +189,17 @@ function servicesFor(account: Account, now = "2026-11-23T08:00:00Z") {
     }),
   };
   const options = {
-    planner: DEFAULT_PLANNER,
     mode: "database" as const,
     trackerId: account.trackerId,
     store: account.store,
     authorization,
     clock: () => new Date(now),
   };
+  const plans = new TrainingPlanService(options);
+  plans.usePlannerProfileSource(NO_SETUP);
   return {
     mobility: new MobilityService(options),
-    plans: new TrainingPlanService(options),
+    plans,
     logging: new WorkoutLoggingService(options),
   };
 }
@@ -506,7 +507,8 @@ async function saveProfile(
       ...claim,
       request_id: randomUUID(),
       profile: {
-        path: "arnold_plan",
+        path: "own_plan",
+        person: { health_notice: NOTICE },
         training: {
           primary_goal: "strength",
           experience: "intermediate",

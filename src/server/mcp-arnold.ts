@@ -1,4 +1,3 @@
-import type { PlannerRoute } from "./planner-config.js";
 import { healthFreshness } from "../analytics/health-freshness.js";
 import {
   LEGACY_DASHBOARD_URIS,
@@ -390,8 +389,6 @@ export function createArnoldMcpServer(
   mobility: MobilityService | undefined,
   uiDomain: string | undefined,
   previewUi: PreviewUi | undefined,
-  /** The way the server plans, read once at start (ARNOLD_PLANNER_V2). */
-  planner: PlannerRoute,
 ) {
   const uiFile = typeof ui === "string" ? ui : ui.dashboard;
   const onboardingUiFile = typeof ui === "string" ? ui : ui.onboarding;
@@ -475,7 +472,7 @@ export function createArnoldMcpServer(
    * source (`offerDeclined`) or the store behind the logging service; with
    * neither there is no "no"; one that fails to answer makes no offer.
    * W6-04b: `readiness_offer` is today's watch offer, recomputed on every read
-   * (nothing stored). Route v1 returns the view unchanged.
+   * (nothing stored).
    */
   const withPlanner = async <T extends object>(
     dataset: ArnoldDataset,
@@ -488,7 +485,6 @@ export function createArnoldMcpServer(
       readiness_offer?: ReadinessOfferView;
     }
   > => {
-    if (planner !== "v2") return view;
     const out: T & {
       planner_route?: "v2";
       plan_rules_offer?: true;
@@ -622,7 +618,6 @@ export function createArnoldMcpServer(
             adjusted,
             day.date,
             source,
-            planner,
             declinedChecker(source, logging),
           ),
           now,
@@ -716,7 +711,6 @@ export function createArnoldMcpServer(
             adjusted,
             day.date,
             source,
-            planner,
             declinedChecker(source, logging),
           ),
           now,
@@ -861,7 +855,7 @@ export function createArnoldMcpServer(
   );
 
   registerExerciseSearch(server, async () => (await load()).dataset, failure);
-  registerWorkoutTools(server, source, logging, actorContext, clock, planner);
+  registerWorkoutTools(server, source, logging, actorContext, clock);
   registerRecapTool(server, logging, actorContext);
   registerPlanTools(
     server,

@@ -11,7 +11,6 @@
  * same row the editor opens, an edit in the editor is immediately visible to
  * the onboarding handoff check, and one audit trail describes the whole setup.
  */
-import type { PlannerRoute } from "../planner-config.js";
 import { recordSetupGoals } from "../workout/setup-goals.js";
 import { logStartWeight } from "../workout/start-weight.js";
 import { recordSetupRunProfile } from "./run-profile.js";
@@ -52,18 +51,14 @@ export function createFixtureOnboarding(
     sessionTtlMs?: number;
     clock?: () => Date;
     id?: () => string;
-    /** The planning way the services carry; fixtures default to v1. */
-    planner?: PlannerRoute;
   } = {},
 ): OnboardingFixtureRuntime {
   // An empty tracker is the honest starting point for a new user: a catalog to
   // pick exercises from and no plan yet.
   const dataset = options.dataset ?? planFixtureDataset("empty");
-  const planner = options.planner ?? "v1";
   const planning = createFixturePlanning(dataset, {
     clock: options.clock,
     id: options.id,
-    planner,
   });
   const repository = options.repository ?? new InMemoryOnboardingRepository();
   const access = options.access ?? new FixtureOnboardingAccessControl();
@@ -77,7 +72,6 @@ export function createFixtureOnboarding(
     }),
   );
   const onboarding = new OnboardingService({
-    planner,
     repository,
     access,
     plans: planning.plans,
@@ -115,7 +109,6 @@ export function createFixtureOnboarding(
  */
 export function createReadOnlyOnboarding(
   dataset: ArnoldDataset = planFixtureDataset("empty"),
-  planner: PlannerRoute = "v1",
 ): {
   onboarding: OnboardingService;
   repository: OnboardingStateRepository;
@@ -124,7 +117,6 @@ export function createReadOnlyOnboarding(
   return {
     repository,
     onboarding: new OnboardingService({
-      planner,
       repository,
       access: new FixtureOnboardingAccessControl(),
       read: async () => dataset,
@@ -141,10 +133,8 @@ export function createReadOnlyOnboarding(
  */
 export function createProductionOnboarding(
   dataset: ArnoldDataset = planFixtureDataset("empty"),
-  planner: PlannerRoute = "v1",
 ): OnboardingService {
   return new OnboardingService({
-    planner,
     repository: new InMemoryOnboardingRepository(),
     access: new DenyOnboardingAccessControl(),
     read: async () => dataset,

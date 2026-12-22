@@ -25,10 +25,7 @@ let http: Server | undefined;
 let client: Client | undefined;
 
 async function start(env: NodeJS.ProcessEnv = {}) {
-  http = createServer(createHttpApp({ planner: "v2", env })).listen(
-    0,
-    "127.0.0.1",
-  );
+  http = createServer(createHttpApp({ env })).listen(0, "127.0.0.1");
   await new Promise<void>((resolve) => http!.once("listening", resolve));
   return `http://127.0.0.1:${(http.address() as { port: number }).port}`;
 }

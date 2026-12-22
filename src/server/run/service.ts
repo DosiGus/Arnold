@@ -7,7 +7,6 @@
  * durations and intensity come from the engine in src/analytics/running, never
  * from the caller. A value that is not known stays null with a reason.
  */
-import type { PlannerRoute } from "../planner-config.js";
 import { z } from "zod";
 import {
   buildRunPrescription,
@@ -214,12 +213,10 @@ function auditEvents(
 
 export class RunService {
   readonly mode: LoggingOptions["mode"];
-  readonly planner: PlannerRoute;
   private readonly logging: WorkoutLoggingService;
 
   constructor(readonly options: RunServiceOptions) {
     this.mode = options.mode;
-    this.planner = options.planner;
     this.logging = new WorkoutLoggingService(options);
   }
 
@@ -428,15 +425,7 @@ export class RunService {
       );
     // The long-run limit belongs to planner v2 (W4-01). Planner v1 refuses it
     // with the validation error instead of dropping it silently (OR-16).
-    if (
-      this.planner === "v1" &&
-      (input.long_run_minutes_max !== undefined ||
-        input.long_run_minutes_firm !== undefined)
-    )
-      throw new WriteError(
-        "VALIDATION_ERROR",
-        "Die Obergrenze für den langen Lauf wird von diesem Server noch nicht gespeichert. Es wurde nichts gespeichert.",
-      );
+
     const base: ArnoldRunProfile = before ?? {
       run_profile_id: this.id(),
       goal: "fitness",

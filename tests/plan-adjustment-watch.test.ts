@@ -83,7 +83,7 @@ describe("shorten from the stored scaffold (W6-02b, route v2)", () => {
     const { dataset, scaffold } = withScaffold();
     const spy = vi.spyOn(shortenModule, "shorten");
     try {
-      const h = harness("active_ppl", { now: NOW, planner: "v2", dataset });
+      const h = harness("active_ppl", { now: NOW, dataset });
       await create(h, { kind: "today", minutes_per_session: 30 });
       expect(spy).toHaveBeenCalled();
       const request = spy.mock.calls[0]![0];
@@ -101,7 +101,7 @@ describe("shorten from the stored scaffold (W6-02b, route v2)", () => {
   it("without a planned scaffold: as before, careful defaults", async () => {
     const spy = vi.spyOn(shortenModule, "shorten");
     try {
-      const h = harness("active_ppl", { now: NOW, planner: "v2" });
+      const h = harness("active_ppl", { now: NOW });
       await create(h, { kind: "today", minutes_per_session: 30 });
       const request = spy.mock.calls[0]![0];
       expect(request.priority).toBe("strength");
@@ -114,7 +114,7 @@ describe("shorten from the stored scaffold (W6-02b, route v2)", () => {
 
   it("the short session reaches the watch as cut: same exercises, within the minutes", async () => {
     const { dataset } = withScaffold();
-    const h = harness("active_ppl", { now: NOW, planner: "v2", dataset });
+    const h = harness("active_ppl", { now: NOW, dataset });
     const view = await create(h, { kind: "today", minutes_per_session: 30 });
     const confirmed = await write(h, "confirm_plan_adjustment", {
       request_id: rid(),
@@ -123,7 +123,7 @@ describe("shorten from the stored scaffold (W6-02b, route v2)", () => {
     });
     expect(confirmed.error).toBeNull();
     const during = trainingView(await h.dataset(), new Date(NOW));
-    const directory = buildDirectory(during, "de", "v2");
+    const directory = buildDirectory(during, "de");
     expect(directory.p).toBe(view.adjustment.plan_version_id);
     const day = directory.days.find(
       (d) => d.id === view.sessions[0]!.session_id,
@@ -212,7 +212,7 @@ describe("shorten from the stored scaffold (W6-02b, route v2)", () => {
 
   it("the month through the service: short full-body sessions within 30 minutes", async () => {
     const { dataset } = withScaffold();
-    const h = harness("active_ppl", { now: NOW, planner: "v2", dataset });
+    const h = harness("active_ppl", { now: NOW, dataset });
     const view = await create(h, { kind: "month" });
     expect(view.sessions.length).toBeGreaterThan(0);
     for (const s of view.sessions) expect(s.minutes!).toBeLessThanOrEqual(30);

@@ -47,7 +47,6 @@ async function build(
   days: number,
 ) {
   const runtime = createFixtureOnboarding({
-    planner: "v2",
     dataset: dataset(),
     clock: () => new Date("2026-12-03T10:00:00Z"),
   });
