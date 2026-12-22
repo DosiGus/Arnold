@@ -705,8 +705,12 @@ function heartRateAndZoneBoundsGoOnlyWithTheConsent(logger as Logger) as Boolean
     Test.assertEqual(Wire.numberAt(Wire.list(hr, "zone_s"), 2), 100);   // 140 bpm is zone 3 here, all 100 s
     Test.assert(Wire.present(((yes["segments"] as Array)[0] as Dictionary), "hr"));
     // the same run without the consent: no value of the heart anywhere
-    var without = new EndRig(new RunSim(plan, 0, false), 300, 100, false);
+    var silent = new RunSim(plan, 0, false);
+    var without = new EndRig(silent, 300, 100, false);
+    silent.session.calories = 612;
+    silent.session.effect10 = 34;
     var no = without.built();
+    Test.assert(Wire.missing(no, "calories_kcal") && Wire.missing(no, "te_aerobic"));
     Expect.equal(PayloadCheck.problem(no, false), null);
     Test.assert(Wire.missing(no, "hr"));
     var text = RunJson.write(no);

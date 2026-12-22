@@ -2,7 +2,7 @@ import Toybox.Lang;
 
 // Builds the request of a finished run for POST /runs (RUN-018), as the run contract has it: compact keys, whole
 // seconds, metres and beats per minute, nothing rounded on the wire, an unknown value is left out (never 0), no
-// coordinates. Heart rate values (the summary and those of the segments) only go with the consent of the account.
+// coordinates. Heart rate values (the summary and those of the segments), calories and the training effect only go with the consent of the account.
 // The request is built once and frozen by the run outbox; its request_id is made from the run, so a request that is
 // built again after a crash is the same request for the server.
 module RunUpload {
@@ -75,10 +75,10 @@ module RunUpload {
                 body["cadence_spm"] = cadence;
             }
         }
-        if (session.calories >= 0) {
+        if (consent && session.calories >= 0) {
             body["calories_kcal"] = session.calories > 20000 ? 20000 : session.calories;
         }
-        if (session.effect10 >= 0 && session.effect10 <= 50) {
+        if (consent && session.effect10 >= 0 && session.effect10 <= 50) {
             body["te_aerobic"] = session.effect10.toFloat() / 10.0;
         }
         var heart = consent ? heartSummary(session, zones) : null;

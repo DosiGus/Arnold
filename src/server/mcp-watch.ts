@@ -477,11 +477,31 @@ export function registerWatchTools(
                   [caller.userId],
                 )
               ).rowCount ?? 0;
+            // Calories and training effect the watch measured in runs; values
+            // the user typed in stay. Counted only where the heart rate below
+            // does not already count the run.
+            const measured = await c.query<{ hr_status: string | null }>(
+              `update arnold.runs
+                  set calories_kcal = null, te_aerobic = null, te_anaerobic = null,
+                      row_revision = row_revision + 1,
+                      updated_at_utc = greatest(updated_at_utc,
+                        to_char(now() at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
+                where user_id = $1 and result_source = 'watch'
+                  and (calories_kcal is not null or te_aerobic is not null
+                       or te_anaerobic is not null)
+                returning hr_status`,
+              [caller.userId],
+            );
+            const runsWithoutHr = measured.rows.filter(
+              (r) => r.hr_status !== "recorded",
+            ).length;
             // Heart rate of runs (zones deleted, values set to null).
             const runs = await c.query<{ erased: number }>(
               "select arnold.erase_run_health() as erased",
             );
-            return strength + daily + (runs.rows[0]?.erased ?? 0);
+            return (
+              strength + daily + runsWithoutHr + (runs.rows[0]?.erased ?? 0)
+            );
           },
         );
         // Stored: the first daily values need not wait for the next overview.

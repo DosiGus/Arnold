@@ -464,6 +464,54 @@ describe("health data from the watch (GAR-B2-07)", () => {
     expect(await healthRows(alice.userId)).toEqual([]);
   });
 
+  it("takes calories and training effect of runs the watch recorded along with a revocation", async () => {
+    const alice = await athlete("alice");
+    const bob = await athlete("bob");
+    await consent(alice, true);
+    const stamp = "2026-11-08T17:00:00.000Z";
+    const run = (userId: string, id: string, source: "watch" | "chat") =>
+      asOwner(async (c) => {
+        await c.query(
+          `insert into arnold.workouts (user_id, workout_id, workout_date_local, timezone, status, source, created_at_utc, updated_at_utc, row_revision, activity_type)
+           values ($1, $2, '2026-11-08', 'Europe/Berlin', 'completed', 'sync', $3, $3, 1, 'run')`,
+          [userId, id, stamp],
+        );
+        await c.query(
+          `insert into arnold.runs (user_id, workout_id, run_type, environment, result_source, timer_s, calories_kcal, te_aerobic, created_at_utc, updated_at_utc, row_revision)
+           values ($1, $2, 'base', 'outdoor', $4, 1800, 400, 3.1, $3, $3, 1)`,
+          [userId, id, stamp, source],
+        );
+      });
+    await run(alice.userId, "run-watch", "watch");
+    await run(alice.userId, "run-chat", "chat");
+    await run(bob.userId, "run-bob", "watch");
+
+    expect((await consent(alice, false)).deleted_health_records).toBe(1);
+    const stored = await asOwner(
+      async (c) =>
+        (
+          await c.query(
+            `select workout_id, timer_s, calories_kcal, te_aerobic, row_revision from arnold.runs
+              where user_id = any($1) order by workout_id`,
+            [[alice.userId, bob.userId]],
+          )
+        ).rows,
+    );
+    const kept = { timer_s: 1800, calories_kcal: 400, te_aerobic: 3.1 };
+    expect(stored).toEqual([
+      { workout_id: "run-bob", ...kept, row_revision: 1 },
+      // told in the chat, not measured by the watch
+      { workout_id: "run-chat", ...kept, row_revision: 1 },
+      {
+        workout_id: "run-watch",
+        timer_s: 1800,
+        calories_kcal: null,
+        te_aerobic: null,
+        row_revision: 2,
+      },
+    ]);
+  });
+
   it("keeps accounts apart: another watch, consent or revocation never touches them", async () => {
     const alice = await athlete("alice");
     const bob = await athlete("bob");
