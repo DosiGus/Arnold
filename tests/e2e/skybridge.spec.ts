@@ -649,6 +649,8 @@ test("current performance is set with wheels, without a keyboard", async ({
     "Gibt es Bereiche, die du schonen willst?",
   ]) {
     await expect(app.getByRole("heading", { name })).toBeVisible();
+    // For a moment the question before it is still in the page.
+    await expect(skip).toHaveCount(1);
     await skip.click();
   }
   await expect(title).toBeVisible();
