@@ -110,7 +110,10 @@ jobs:
           for attempt in 1 2 3 4; do
             timeout --kill-after=10 150 npx playwright install --with-deps ${{ matrix.browser }} && starts && exit 0
             echo "playwright install attempt $attempt failed or timed out"
-            sleep 5
+            # A stopped try leaves apt running as root; it would block the next.
+            sudo pkill -9 -x 'apt-get|dpkg' || true
+            sleep 2
+            sudo dpkg --configure -a || true
           done
           exit 1
 
