@@ -22,27 +22,27 @@ const confirm = (v: { plan_version_id: string; row_revision: number }) => ({
 describe("plan history and comparison", () => {
   it("lists every version newest first with its lifecycle stamps", async () => {
     const h = harness();
-    const history = await h.plans.history();
-    expect(history.entries.map((e) => e.version.version_no)).toEqual([2, 1]);
-    const [current, previous] = history.entries;
-    expect(current.version.status).toBe("active");
-    expect(current.version.activated_at_utc).toBe("2026-04-01T06:00:00Z");
-    expect(current.change_count_vs_active).toBeNull();
-    expect(previous.version.status).toBe("archived");
-    expect(previous.version.retired_at_utc).toBe("2026-04-01T06:00:00Z");
+    const list = await h.plans.list();
+    const versions = list.families[0].versions;
+    expect(versions.map((v) => v.version_no)).toEqual([2, 1]);
+    const [current, previous] = versions;
+    expect(current.status).toBe("active");
+    expect(current.activated_at_utc).toBe("2026-04-01T06:00:00Z");
+    expect(list.changes_vs_active).not.toHaveProperty("pfx-v2");
+    expect(previous.status).toBe("archived");
+    expect(previous.retired_at_utc).toBe("2026-04-01T06:00:00Z");
     // The distance to the current plan is what makes a history actionable.
-    expect(previous.change_count_vs_active).toBeGreaterThan(0);
-    expect(previous.reusable).toBe(true);
+    expect(list.changes_vs_active["pfx-v1"]).toBeGreaterThan(0);
   });
 
   it("reports how many workouts each version carries", async () => {
     const h = harness();
-    const history = await h.plans.history();
+    const list = await h.plans.list();
     expect(
       Object.fromEntries(
-        history.entries.map((e) => [
-          e.version.plan_version_id,
-          e.version.workout_count,
+        list.families[0].versions.map((v) => [
+          v.plan_version_id,
+          v.workout_count,
         ]),
       ),
     ).toEqual({ "pfx-v1": 1, "pfx-v2": 1 });

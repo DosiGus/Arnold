@@ -1,5 +1,5 @@
 /**
- * "Satz korrigieren" on a stored training: the sets from `get_workout`, each
+ * "Satz korrigieren" on a stored training: the sets from `get_next_workout`, each
  * saved with `update_set` or discarded with `void_set` (after a second tap,
  * as the tool's confirmation rule asks). Arnold keeps a discarded set as
  * voided; nothing is deleted.
@@ -37,7 +37,7 @@ export function SetEditor({
   onAsk: () => void;
   onClose: () => void;
 }) {
-  const read = useArnoldTool("get_workout", WorkoutContextSchema);
+  const read = useArnoldTool("get_next_workout", WorkoutContextSchema);
   const load = useLoad(() => read.call({ workout_id: workoutId }), [workoutId]);
   if (load.failed)
     return (

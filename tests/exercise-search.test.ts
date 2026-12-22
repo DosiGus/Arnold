@@ -47,7 +47,7 @@ describe("splitCardLists", () => {
 
   it("keeps named and trained exercises for the model, everything for the card", () => {
     const value = { exercises, plan_items: [{ exercise_id: "ex-9" }] };
-    const { visible, card } = splitCardLists("get_workout", value);
+    const { visible, card } = splitCardLists("get_next_workout", value);
     expect(visible.exercises.map((e) => e.exercise_id)).toEqual([
       "ex-5",
       "ex-9",
@@ -62,7 +62,7 @@ describe("splitCardLists", () => {
         { plan_version_id: "p", week_scaffold: { candidates: ["ex-7"] } },
       ],
     };
-    const { visible, card } = splitCardLists("get_workout", value);
+    const { visible, card } = splitCardLists("get_next_workout", value);
     expect(visible.plans).toEqual([{ plan_version_id: "p" }]);
     expect(visible.exercises.map((e) => e.exercise_id)).toEqual(["ex-5"]);
     expect(cardOutput(visible, { card })).toEqual(value);
@@ -72,6 +72,6 @@ describe("splitCardLists", () => {
     const value = { exercises };
     expect(splitCardLists("get_training_plan", value).card).toBeUndefined();
     const short = { exercises: exercises.slice(0, 10) };
-    expect(splitCardLists("get_workout", short).visible).toBe(short);
+    expect(splitCardLists("get_next_workout", short).visible).toBe(short);
   });
 });

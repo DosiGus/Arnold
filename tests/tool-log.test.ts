@@ -15,7 +15,7 @@ describe("logToolCall", () => {
   it("stays silent unless ARNOLD_TOOL_LOG=json", () => {
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
     logToolCall({
-      tool: "get_workout",
+      tool: "get_next_workout",
       access: "AUTHENTICATED_READ",
       outcome: "ok",
       ms: 3,

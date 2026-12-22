@@ -584,12 +584,3 @@ export const PLAN_TRANSITIONS: Readonly<
 export function canTransition(from: PlanStatus, to: PlanStatus): boolean {
   return PLAN_TRANSITIONS[from].includes(to);
 }
-
-/** True while a version may serve as the basis of a new draft. Not a temporary one. */
-export function isReusable(plan: ArnoldPlanVersion): boolean {
-  return (
-    plan.status === "active" ||
-    plan.status === "archived" ||
-    plan.status === "draft"
-  );
-}

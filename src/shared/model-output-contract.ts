@@ -109,6 +109,7 @@ export const MODEL_CATALOG_LISTS: Readonly<Record<string, readonly string[]>> =
   Object.freeze({
     show_arnold_dashboard: ["exercises"],
     get_arnold_dashboard: ["exercises"],
+    get_next_workout: ["exercises"],
     get_workout: ["exercises"],
     get_plan_editor_context: ["exercises"],
   });
@@ -177,7 +178,7 @@ export function splitCardLists<T>(
   if (!isRecord(value)) return { visible: value, card: undefined };
   const visible: Record<string, unknown> = { ...value };
   const card: Record<string, unknown[]> = {};
-  if (tool === "get_workout") {
+  if (tool === "get_next_workout" || tool === "get_workout") {
     const plans = withoutScaffold(value.plans);
     if (plans) {
       visible.plans = plans;

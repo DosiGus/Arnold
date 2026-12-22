@@ -153,7 +153,7 @@ describe("every published tool is classified", () => {
 
     expect(readOnly).not.toContain("log_workout_sets");
     expect(readOnly).not.toContain("activate_training_plan");
-    expect(readOnly).not.toContain("start_arnold_onboarding");
+    expect(readOnly).not.toContain("show_arnold_onboarding");
   });
 
   it("classifies no tool that is not published by some configuration", async () => {
@@ -239,7 +239,7 @@ describe("the classification table", () => {
 
   it("classifies every onboarding tool as preview", () => {
     const preview = toolsWithAccess("ONBOARDING_PREVIEW");
-    expect(preview).toContain("start_arnold_onboarding");
+    expect(preview).toContain("show_arnold_onboarding");
     expect(preview).toContain("confirm_onboarding_plan");
     // The non-onboarding names finish the setup or read its draft (OBP-005);
     // their credential is the same identity.
@@ -417,8 +417,8 @@ describe("guarded registration", () => {
 
   it("lets an onboarding tool through, because its credential is the session secret", async () => {
     const result = (await invoke(
-      serverWithTool("start_arnold_onboarding", enforcedGuard()),
-      "start_arnold_onboarding",
+      serverWithTool("show_arnold_onboarding", enforcedGuard()),
+      "show_arnold_onboarding",
     )) as { isError?: boolean; structuredContent?: { seen: string | null } };
 
     expect(result.isError).toBeFalsy();

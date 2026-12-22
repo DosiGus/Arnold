@@ -20,7 +20,6 @@ import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/server";
 import {
   PlanContextSchema,
-  PlanHistorySchema,
   PlanReadInputs,
   PlanValidationResultSchema,
   PlanVersionComparisonSchema,
@@ -160,7 +159,7 @@ export function registerPlanTools(
     "list_training_plans",
     {
       description:
-        "Listet alle Planfamilien mit ihren Versionen, Status, Aktivierungs- und Archivierungszeitpunkten sowie der Anzahl zugeordneter Trainings. Optional nach Status oder Planfamilie gefiltert. Zeigt, welche Version aktuell aktiv ist und welche Entwürfe offen sind.",
+        "Listet alle Planfamilien mit ihren Versionen, neueste zuerst: Status, Aktivierungs- und Archivierungszeitpunkte und die Anzahl zugeordneter Trainings. changes_vs_active nennt je Version, in wie vielen Punkten sie sich vom aktiven Plan unterscheidet. Optional nach Status oder Planfamilie gefiltert. Zeigt, welche Version aktuell aktiv ist und welche Entwürfe offen sind; auch der Weg für „welche Pläne hatte ich früher?“. Eine frühere Version dient mit create_plan_version wieder als Grundlage.",
       inputSchema: PlanReadInputs.list_training_plans,
       outputSchema: TrainingPlanListSchema,
     },
@@ -170,27 +169,6 @@ export function registerPlanTools(
         return ok(
           result,
           `${result.families.length} Planfamilien mit insgesamt ${result.total_versions} Versionen.`,
-        );
-      } catch (error) {
-        return failure(error);
-      }
-    },
-  );
-
-  server.registerTool(
-    "get_plan_history",
-    {
-      description:
-        "Liefert die Planversionen chronologisch, neueste zuerst, mit Aktivierungs- und Archivierungszeitpunkt und der Anzahl der Unterschiede zur aktuell aktiven Version. Archivierte Versionen bleiben vollständig lesbar und können mit create_plan_version wieder als Grundlage dienen.",
-      inputSchema: PlanReadInputs.get_plan_history,
-      outputSchema: PlanHistorySchema,
-    },
-    async (input) => {
-      try {
-        const result = await plans.history(input);
-        return ok(
-          result,
-          `${result.entries.length} Planversionen in der Historie.`,
         );
       } catch (error) {
         return failure(error);
@@ -271,37 +249,6 @@ export function registerPlanTools(
       } catch (error) {
         return failure(error);
       }
-    },
-  );
-
-  // Alias for the restore path. Same service method, but a model looking for
-  // "reuse my old plan" should find a tool that says so.
-  server.registerTool(
-    "clone_plan_version",
-    {
-      description:
-        "Übernimmt eine archivierte oder aktive Planversion als neuen, bearbeitbaren Entwurf, um wieder nach einem früheren Trainingsplan zu trainieren. Die historische Version bleibt unverändert; der Entwurf erhält eine neue Planversions-ID und neue Planpositions-IDs und muss anschließend ausdrücklich bestätigt und aktiviert werden. Identisch zu create_plan_version.",
-      inputSchema: PlanWriteInputs.create_plan_version,
-      outputSchema: PlanWriteResponseSchema,
-    },
-    async (input: unknown) => {
-      const payload = await plans.createPlanVersion(input, actorContext);
-      return {
-        isError: !payload.ok,
-        structuredContent: payload,
-        content: [
-          {
-            type: "text" as const,
-            text: payload.ok
-              ? `Neuer Entwurf ${payload.result?.plan?.version.plan_version_id} (Version ${payload.result?.plan?.version.version_no}) erstellt.`
-              : failureText(
-                  payload.error!.code,
-                  payload.error!.message,
-                  payload.error!.recovery,
-                ),
-          },
-        ],
-      };
     },
   );
 
@@ -392,11 +339,11 @@ export function registerPlanTools(
 
 /** Planner v2 (W6-02), appended to the v1 text; the v1 text stays as it was. */
 const CREATE_PLAN_ADJUSTMENT_V2 =
-  "Arnold kürzt jede Einheit nach festen Regeln (Hauptübung und ihre Aufwärmsätze bleiben, Pausen bei Grundübungen nie unter 60 Sekunden, nie eine neue Übung); die Antwort nennt unter shortened je Einheit, was gestrichen wurde und ob die Zeit reicht (fits); bei fits false dem Nutzer sagen, dass es länger dauert. session_id (nur bei kind today): genau diese Einheit statt der fälligen kürzen, z. B. wenn der Nutzer eine andere Einheit tauschen will; die ID steht in get_workout bzw. im Plan. Unter 15 Minuten gibt es keine Krafteinheit: Mobility oder einen lockeren Lauf anbieten oder verschieben. Lässt sich eine Einheit wegen fehlender Angaben nicht sicher kürzen, wird nichts angelegt. Ausgelassene oder verpasste Einheiten werden nie zusammengelegt und nie in die nächste Woche geschoben; die nächste Woche beginnt wieder mit der Vorlage.";
+  "Arnold kürzt jede Einheit nach festen Regeln (Hauptübung und ihre Aufwärmsätze bleiben, Pausen bei Grundübungen nie unter 60 Sekunden, nie eine neue Übung); die Antwort nennt unter shortened je Einheit, was gestrichen wurde und ob die Zeit reicht (fits); bei fits false dem Nutzer sagen, dass es länger dauert. session_id (nur bei kind today): genau diese Einheit statt der fälligen kürzen, z. B. wenn der Nutzer eine andere Einheit tauschen will; die ID steht in get_next_workout bzw. im Plan. Unter 15 Minuten gibt es keine Krafteinheit: Mobility oder einen lockeren Lauf anbieten oder verschieben. Lässt sich eine Einheit wegen fehlender Angaben nicht sicher kürzen, wird nichts angelegt. Ausgelassene oder verpasste Einheiten werden nie zusammengelegt und nie in die nächste Woche geschoben; die nächste Woche beginnt wieder mit der Vorlage.";
 
 const ADJUSTMENT_DESCRIPTIONS: Record<PlanAdjustmentWriteOperation, string> = {
   create_plan_adjustment:
-    "Legt eine Anpassung auf Zeit als ENTWURF an: für einen Zeitraum gilt statt des aktiven Plans eine angepasste Fassung, danach ohne Zutun wieder der normale Plan. Der aktive Plan wird nie verändert. Beispiele: „Ich habe heute nur 20 Minuten“ → kind today, minutes_per_session 20 (Arnold kürzt die heutige Einheit selbst: Grundübungen zuerst, weniger Sätze und Pausen). „Ich habe diese Woche wenig Zeit“ → kind week (bis Sonntag), sessions_per_week und/oder minutes_per_session nur nennen, wenn der Nutzer sie sagt, sonst einmal fragen. „Ich habe diesen Monat keine Zeit“ → kind month (bis Monatsende, höchstens 56 Tage): kurze Ganzkörper-Einheiten zum Stand halten. Urlaub → kind range mit Anfang und Ende, Übungen für die Geräte vor Ort mit replacements bzw. remove_exercise_ids. „Ich brauche eine leichtere Woche“ oder ein Ja zu Arnolds Hinweis (get_workout.advice.lighter_week) → kind range von heute bis heute plus 6 Tage mit lighter true: gleiche Übungen, etwa halb so viele Sätze, nichts wird gesteigert; nie von selbst und nie nach Kalender vorschlagen. Keine Zahlen erfinden. Danach die Karte plan_adjustment mit show_arnold_dashboard zeigen; wirksam wird sie erst mit confirm_plan_adjustment nach Klick oder ausdrücklichem Ja. Überschneidet sich der Zeitraum mit einer bestätigten Anpassung, wird abgelehnt. Wurde heute schon trainiert oder ist heute nichts geplant, sagt das Ergebnis es; dann nichts anlegen.",
+    "Legt eine Anpassung auf Zeit als ENTWURF an: für einen Zeitraum gilt statt des aktiven Plans eine angepasste Fassung, danach ohne Zutun wieder der normale Plan. Der aktive Plan wird nie verändert. Beispiele: „Ich habe heute nur 20 Minuten“ → kind today, minutes_per_session 20 (Arnold kürzt die heutige Einheit selbst: Grundübungen zuerst, weniger Sätze und Pausen). „Ich habe diese Woche wenig Zeit“ → kind week (bis Sonntag), sessions_per_week und/oder minutes_per_session nur nennen, wenn der Nutzer sie sagt, sonst einmal fragen. „Ich habe diesen Monat keine Zeit“ → kind month (bis Monatsende, höchstens 56 Tage): kurze Ganzkörper-Einheiten zum Stand halten. Urlaub → kind range mit Anfang und Ende, Übungen für die Geräte vor Ort mit replacements bzw. remove_exercise_ids. „Ich brauche eine leichtere Woche“ oder ein Ja zu Arnolds Hinweis (get_next_workout.advice.lighter_week) → kind range von heute bis heute plus 6 Tage mit lighter true: gleiche Übungen, etwa halb so viele Sätze, nichts wird gesteigert; nie von selbst und nie nach Kalender vorschlagen. Keine Zahlen erfinden. Danach die Karte plan_adjustment mit show_arnold_dashboard zeigen; wirksam wird sie erst mit confirm_plan_adjustment nach Klick oder ausdrücklichem Ja. Überschneidet sich der Zeitraum mit einer bestätigten Anpassung, wird abgelehnt. Wurde heute schon trainiert oder ist heute nichts geplant, sagt das Ergebnis es; dann nichts anlegen.",
   confirm_plan_adjustment:
     "Macht einen Anpassungs-Entwurf wirksam. Nur nach Klick in der Karte oder einem ausdrücklichen Ja des Nutzers im Chat, nie von selbst. Braucht plan_adjustment_id und expected_row_revision aus create_plan_adjustment bzw. get_plan_adjustments.",
   cancel_plan_adjustment:

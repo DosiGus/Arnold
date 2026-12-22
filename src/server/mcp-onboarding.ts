@@ -564,21 +564,6 @@ export function registerOnboardingTools(
   );
 
   server.registerTool(
-    "start_arnold_onboarding",
-    {
-      description:
-        "Startet die Einrichtung ohne Oberfläche; in der Regel stattdessen show_arnold_onboarding verwenden. Eine offene Einrichtung des Kontos wird fortgesetzt, nie verdoppelt; ist Arnold bereits eingerichtet, wird das gemeldet und nichts begonnen. Keine Sitzungs-ID nötig: Arnold findet die Einrichtung über die Anmeldung.",
-      inputSchema: OnboardingToolInputs.start_arnold_onboarding,
-      outputSchema: OnboardingResponseSchema,
-    },
-    async (input: unknown) =>
-      respond(
-        await onboarding.startOnboarding(input, actorContext),
-        onboarding.planner,
-      ),
-  );
-
-  server.registerTool(
     "get_plan_card",
     {
       description:
@@ -851,35 +836,6 @@ export function registerOnboardingTools(
         await onboarding.revisePlan(input, actorContext),
         onboarding.planner,
       ),
-  );
-
-  server.registerTool(
-    "get_onboarding_handoff",
-    {
-      description:
-        "Prüft, ob die Einrichtung abgeschlossen werden kann, und liefert die Übergabedaten: bestätigte Revision und Profilrevision. Status ready_to_finish bedeutet, dass ein gültig bestätigter Plan vorliegt; superseded bedeutet, dass der Plan nach der Bestätigung geändert wurde und erneut bestätigt werden muss; not_ready bedeutet, dass noch keine Bestätigung vorliegt. Aktiviert selbst nichts; das macht finish_arnold_setup.",
-      inputSchema: OnboardingToolInputs.get_onboarding_handoff,
-      outputSchema: z.strictObject({
-        handoff: OnboardingHandoffSchema,
-        state: OnboardingStateSchema,
-      }),
-    },
-    async (input) => {
-      try {
-        const result = await onboarding.prepareSetupHandoff(
-          input,
-          actorContext,
-        );
-        return ok(
-          result,
-          result.handoff.status === "ready_to_finish"
-            ? `Der Trainingsplan ist bestätigt und für die Einrichtung freigegeben (Revision ${result.handoff.confirmed_plan_revision}). ${result.state.setup_finish_available ? "finish_arnold_setup schließt die Einrichtung ab." : "Der Abschluss ist in dieser Umgebung nicht verfügbar."}`
-            : `Noch nicht übergabebereit: ${result.handoff.blocked_reason}`,
-        );
-      } catch (error) {
-        return failure(error);
-      }
-    },
   );
 
   server.registerTool(

@@ -204,7 +204,7 @@ const BUDGET: Record<string, { bytes: number; queries: number }> = {
   finish_arnold_setup: { bytes: 32_000, queries: 9 },
   show_arnold_dashboard: { bytes: 12_000, queries: 15 },
   get_arnold_dashboard: { bytes: 12_000, queries: 15 },
-  get_workout: { bytes: 36_000, queries: 8 },
+  get_next_workout: { bytes: 36_000, queries: 8 },
   get_training_plan: { bytes: 18_000, queries: 5 },
   get_plan_editor_context: { bytes: 65_000, queries: 12 },
   get_plan_card: { bytes: 22_000, queries: 8 },
@@ -274,7 +274,7 @@ describe("what one call costs", () => {
     await within("finish_arnold_setup", "finish_arnold_setup", id());
     await within("show_arnold_dashboard", "show_arnold_dashboard", tz);
     await within("get_arnold_dashboard", "get_arnold_dashboard", tz);
-    const workout = await within("get_workout", "get_workout");
+    const workout = await within("get_next_workout", "get_next_workout");
     await within("get_training_plan", "get_training_plan");
     await within("get_plan_editor_context", "get_plan_editor_context");
     await within("get_plan_card", "get_plan_card");

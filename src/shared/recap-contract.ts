@@ -46,7 +46,7 @@ export const RecapRunSchema = z.strictObject({
 
 /**
  * Views of the planner's read-only results (ARN-WP, W5-01). Every field of
- * them is optional where it sits (recap, overview, `get_workout`): an old
+ * them is optional where it sits (recap, overview, `get_next_workout`): an old
  * server leaves it out, a new one only sets it when there is something to
  * say. They mirror `WeekLoad`, `RestAdherence` and `ReadinessOffer` of
  * `src/analytics/planner/types.ts`; the interface shows them and computes

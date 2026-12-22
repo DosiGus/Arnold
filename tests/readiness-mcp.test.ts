@@ -1,6 +1,6 @@
 /**
  * W6-04b (ARN-WP, Handbuch 4.14, OR-68, OR-83): the watch offers on the
- * server. `get_workout` and the overview show today's offer (route v2 only);
+ * server. `get_next_workout` and the overview show today's offer (route v2 only);
  * a yes is `create_plan_adjustment` with the real `session_id`, a no is
  * `decline_training_offer` (also for the old-plan offer). Reading writes
  * nothing. All data invented.
@@ -311,7 +311,7 @@ describe("decline_training_offer", () => {
   });
 });
 
-describe("get_workout", () => {
+describe("get_next_workout", () => {
   it("shows no offer in route v1 and never asks for daily values", async () => {
     const { h, source, calls } = await setup();
     const client = await connect({
@@ -321,7 +321,7 @@ describe("get_workout", () => {
     });
     void h;
     const view = WorkoutContextSchema.parse(
-      (await structured(client, "get_workout")).structuredContent,
+      (await structured(client, "get_next_workout")).structuredContent,
     );
     expect(view.readiness_offer).toBeUndefined();
     expect(calls.read).toBe(0);
@@ -334,7 +334,7 @@ describe("get_workout", () => {
     });
     const client = await connect({ arnoldSource: source, planner: "v2" });
     const view = WorkoutContextSchema.parse(
-      (await structured(client, "get_workout")).structuredContent,
+      (await structured(client, "get_next_workout")).structuredContent,
     );
     expect(view.readiness_offer).toBeUndefined();
   });

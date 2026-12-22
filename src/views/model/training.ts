@@ -1,5 +1,5 @@
 /**
- * Arnold's session proposal (`get_workout`) → the training card, and the
+ * Arnold's session proposal (`get_next_workout`) → the training card, and the
  * card's ticked sets → one `log_workout` call.
  *
  * Mapping only: the proposed weights and repetitions are Arnold's (doppelte

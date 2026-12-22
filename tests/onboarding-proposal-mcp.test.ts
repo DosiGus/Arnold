@@ -57,7 +57,7 @@ afterEach(async () => {
 });
 
 async function proposed() {
-  await call("start_arnold_onboarding", { request_id: rid() });
+  await call("show_arnold_onboarding", {});
   await call("update_onboarding_profile", {
     request_id: rid(),
     profile: {

@@ -52,7 +52,7 @@ type Props = {
 };
 
 /**
- * The training screen on Arnold's data: strength from `get_workout`, morning
+ * The training screen on Arnold's data: strength from `get_next_workout`, morning
  * routine and mobility from `get_mobility_overview`. Runs are recorded by the
  * watch or told in the chat.
  */
@@ -105,7 +105,7 @@ const askUnusual = (
  */
 function LiveStrength({ view, kind, sessionId, onBack }: Props) {
   const sendFollowUp = useSendFollowUpMessage();
-  const read = useArnoldTool("get_workout", WorkoutContextSchema);
+  const read = useArnoldTool("get_next_workout", WorkoutContextSchema);
   const log = useArnoldTool("log_workout", WriteResponseSchema);
   const begin = useArnoldTool("start_workout", WriteResponseSchema);
   const addSets = useArnoldTool("log_workout_sets", WriteResponseSchema);
@@ -545,7 +545,7 @@ function ResumedTraining({
   workoutId: string;
   proposal: SessionProposal;
 }) {
-  const read = useArnoldTool("get_workout", WorkoutContextSchema);
+  const read = useArnoldTool("get_next_workout", WorkoutContextSchema);
   const add = useArnoldTool("log_workout_sets", WriteResponseSchema);
   const complete = useArnoldTool("complete_workout", WriteResponseSchema);
   const [context, setContext] = useState<WorkoutContext | null>(null);

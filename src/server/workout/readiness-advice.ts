@@ -267,7 +267,7 @@ export interface ReadinessOfferParts {
 }
 
 /**
- * Today's watch offer for the overview and `get_workout`, or undefined (route
+ * Today's watch offer for the overview and `get_next_workout`, or undefined (route
  * v2 only; the caller checks the route). Reads, never writes.
  */
 export async function readinessOfferFor(

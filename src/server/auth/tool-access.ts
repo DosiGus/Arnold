@@ -78,6 +78,7 @@ export const TOOL_ACCESS: Readonly<Record<string, ToolAccessClass>> = {
   show_arnold_mobility: "AUTHENTICATED_READ",
 
   // ── mcp-workout.ts — Task 004 ──
+  get_next_workout: "AUTHENTICATED_READ",
   get_workout: "AUTHENTICATED_READ",
   // Registered only when a workout runtime is injected and not disabled.
   start_workout: "AUTHENTICATED_WRITE",
@@ -106,13 +107,11 @@ export const TOOL_ACCESS: Readonly<Record<string, ToolAccessClass>> = {
   // ── mcp-plan.ts — Task 005 ──
   get_training_plan: "AUTHENTICATED_READ",
   list_training_plans: "AUTHENTICATED_READ",
-  get_plan_history: "AUTHENTICATED_READ",
   validate_training_plan: "AUTHENTICATED_READ",
   compare_plan_versions: "AUTHENTICATED_READ",
   get_plan_editor_context: "AUTHENTICATED_READ",
   // Plan writes are their own scope: a client allowed to log sets is not
   // therefore allowed to rewrite the plan those sets are measured against.
-  clone_plan_version: "PLAN_WRITE",
   create_training_plan: "PLAN_WRITE",
   create_plan_version: "PLAN_WRITE",
   update_plan_draft: "PLAN_WRITE",
@@ -130,7 +129,6 @@ export const TOOL_ACCESS: Readonly<Record<string, ToolAccessClass>> = {
   // OnboardingAccessControl, which requires the session's own 256-bit secret.
   // Registered only when an OnboardingService is injected.
   show_arnold_onboarding: "ONBOARDING_PREVIEW",
-  start_arnold_onboarding: "ONBOARDING_PREVIEW",
   get_onboarding_state: "ONBOARDING_PREVIEW",
   update_onboarding_profile: "ONBOARDING_PREVIEW",
   get_onboarding_brief: "ONBOARDING_PREVIEW",
@@ -140,7 +138,6 @@ export const TOOL_ACCESS: Readonly<Record<string, ToolAccessClass>> = {
   get_onboarding_plan: "ONBOARDING_PREVIEW",
   confirm_onboarding_plan: "ONBOARDING_PREVIEW",
   revise_onboarding_plan: "ONBOARDING_PREVIEW",
-  get_onboarding_handoff: "ONBOARDING_PREVIEW",
   // Activates the confirmed plan; behind a login it needs arnold.plan.
   finish_arnold_setup: "ONBOARDING_PREVIEW",
   cancel_onboarding: "ONBOARDING_PREVIEW",

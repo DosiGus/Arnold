@@ -1124,7 +1124,7 @@ describe("contracts of the workout, recap and overview (all fields optional)", (
     low_weeks_in_row: 0,
   };
 
-  it("lets get_workout carry readiness_offer and rest_hint next to advice", () => {
+  it("lets get_next_workout carry readiness_offer and rest_hint next to advice", () => {
     const shape = WorkoutContextSchema.shape;
     expect(Object.keys(shape)).toEqual(
       expect.arrayContaining(["advice", "readiness_offer", "rest_hint"]),
