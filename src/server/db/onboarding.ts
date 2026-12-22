@@ -18,6 +18,7 @@ import {
 } from "../onboarding/repository.js";
 import type { AuditEvent } from "../workout/infrastructure.js";
 import type { Database, Queryable } from "./database.js";
+import { forgetRequestReads, readOncePerRequest } from "./request-reads.js";
 import { appendAudit } from "./store.js";
 
 const parse = (raw: unknown) => OnboardingRecordSchema.parse(raw);
@@ -33,6 +34,33 @@ export class PostgresOnboardingRepository implements OnboardingStateRepository {
 
   private run<T>(work: (client: Queryable) => Promise<T>) {
     return this.db.asUser(this.userId, work);
+  }
+
+  /**
+   * A change of a session. What this request read before is dropped first
+   * and again afterwards, so no reader gets a record older than the write.
+   */
+  private async change<T>(work: (client: Queryable) => Promise<T>) {
+    forgetRequestReads(this);
+    try {
+      return await this.run(work);
+    } finally {
+      forgetRequestReads(this);
+    }
+  }
+
+  /** A stored record, fetched once per request and parsed for every reader. */
+  private async once(
+    key: string,
+    fetch: (client: Queryable) => Promise<unknown>,
+  ) {
+    const raw = await readOncePerRequest(this, key, () => this.run(fetch));
+    return raw === undefined ? undefined : parse(raw);
+  }
+
+  private async raw(client: Queryable, text: string, values: unknown[]) {
+    return (await client.query<{ record: unknown }>(text, values)).rows[0]
+      ?.record;
   }
 
   private async load(client: Queryable, sessionId: string, lock = false) {
@@ -76,7 +104,7 @@ export class PostgresOnboardingRepository implements OnboardingStateRepository {
 
   createSession(record: OnboardingRecord, audit: readonly AuditEvent[] = []) {
     const parsed = parse(record);
-    return this.run(async (client) => {
+    return this.change(async (client) => {
       if (await this.load(client, parsed.session.onboarding_session_id))
         throw new RepositoryConflictError(
           "Diese Einrichtungssitzung existiert bereits.",
@@ -88,7 +116,14 @@ export class PostgresOnboardingRepository implements OnboardingStateRepository {
   }
 
   getSession(sessionId: string) {
-    return this.run((client) => this.load(client, sessionId));
+    return this.once(`session:${sessionId}`, (client) =>
+      this.raw(
+        client,
+        `select record from arnold.onboarding_sessions
+          where user_id = $1 and onboarding_session_id = $2`,
+        [this.userId, sessionId],
+      ),
+    );
   }
 
   updateSession(
@@ -98,7 +133,7 @@ export class PostgresOnboardingRepository implements OnboardingStateRepository {
     recordHealthNotice?: HealthNoticeRow,
   ) {
     const parsed = parse(record);
-    return this.run(async (client) => {
+    return this.change(async (client) => {
       const current = await this.load(
         client,
         parsed.session.onboarding_session_id,
@@ -168,7 +203,7 @@ export class PostgresOnboardingRepository implements OnboardingStateRepository {
   }
 
   expireSession(sessionId: string) {
-    return this.run(async (client) => {
+    return this.change(async (client) => {
       const current = await this.load(client, sessionId, true);
       if (!current) return undefined;
       const next = parse({
@@ -186,35 +221,31 @@ export class PostgresOnboardingRepository implements OnboardingStateRepository {
   }
 
   findLatestByOwner(owner: string) {
-    return this.run(async (client) => {
-      const row = (
-        await client.query<{ record: unknown }>(
-          `select record from arnold.onboarding_sessions
-            where user_id = $1 and owner_subject = $2
-            order by updated_at desc, revision desc limit 1`,
-          [this.userId, owner],
-        )
-      ).rows[0];
-      return row ? parse(row.record) : undefined;
-    });
+    return this.once(`latest:${owner}`, (client) =>
+      this.raw(
+        client,
+        `select record from arnold.onboarding_sessions
+          where user_id = $1 and owner_subject = $2
+          order by updated_at desc, revision desc limit 1`,
+        [this.userId, owner],
+      ),
+    );
   }
 
   findLatestCompletedByOwner(owner: string) {
-    return this.run(async (client) => {
-      const row = (
-        await client.query<{ record: unknown }>(
-          `select record from arnold.onboarding_sessions
-            where user_id = $1 and owner_subject = $2 and status = 'COMPLETED'
-            order by updated_at desc, revision desc limit 1`,
-          [this.userId, owner],
-        )
-      ).rows[0];
-      return row ? parse(row.record) : undefined;
-    });
+    return this.once(`completed:${owner}`, (client) =>
+      this.raw(
+        client,
+        `select record from arnold.onboarding_sessions
+          where user_id = $1 and owner_subject = $2 and status = 'COMPLETED'
+          order by updated_at desc, revision desc limit 1`,
+        [this.userId, owner],
+      ),
+    );
   }
 
   addToken(sessionId: string, fingerprint: string) {
-    return this.run(async (client) => {
+    return this.change(async (client) => {
       const current = await this.load(client, sessionId, true);
       if (!current)
         throw new RepositoryConflictError(
@@ -228,7 +259,7 @@ export class PostgresOnboardingRepository implements OnboardingStateRepository {
 
   /** Drops this user's expired, uncompleted sessions past their grace period. */
   purge(now: Date) {
-    return this.run(async (client) => {
+    return this.change(async (client) => {
       const result = await client.query(
         `delete from arnold.onboarding_sessions
           where user_id = $1 and status <> 'COMPLETED'
