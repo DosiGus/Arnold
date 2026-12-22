@@ -141,6 +141,7 @@ describe("fixed hybrid weeks from the browser stress test", () => {
         primary_goal: "general_fitness",
         session_minutes: 45,
         places: ["home"],
+        equipment: [],
         training_days: trainingDays,
         modules: {
           strength: true,
@@ -181,6 +182,7 @@ describe("fixed hybrid weeks from the browser stress test", () => {
     runs: Weekday[];
     goal: TrainingPatch["primary_goal"];
     places: TrainingPatch["places"];
+    equipment?: TrainingPatch["equipment"];
     priority: TrainingPatch["priority_override"];
   }>([
     {
@@ -193,15 +195,17 @@ describe("fixed hybrid weeks from the browser stress test", () => {
       runs: ["tue", "fri", "sun"],
       goal: "fat_loss",
       places: ["gym", "home"],
+      equipment: [],
       priority: "balanced",
     },
   ])(
     "named running days take precedence over a stale combine answer ($goal)",
-    async ({ runs, goal, places, priority }) => {
+    async ({ runs, goal, places, equipment, priority }) => {
       const r = await hybrid(["mon", "tue", "thu", "sat"], runs, {
         session_minutes: 60,
         primary_goal: goal,
         places,
+        equipment,
         priority_override: priority,
         strength_background: { recent: "regular", years: "gt3" },
         run: { weekdays: runs, background: { recent: "gt10", years: "gt3" } },

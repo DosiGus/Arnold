@@ -121,7 +121,10 @@ describe("sessionSlots: building (F26, F34–F38)", () => {
     // Kevin 09.12.2026: 120 minutes also bring the four places of a long
     // session (from 75 minutes), after the table's five.
     expect(r.session.slots.map((x) => x.slot_id)).toEqual(
-      TEMPLATE_SLOTS.fb_a.map((_, i) => `S1-${i + 1}`),
+      // Places only the fill opens (22.12.2026) are not among them.
+      TEMPLATE_SLOTS.fb_a
+        .filter((x) => Number.isFinite(x.from_min ?? 0))
+        .map((_, i) => `S1-${i + 1}`),
     );
     expect(
       TEMPLATE_SLOTS.fb_a.filter((x) => x.from_min === undefined),

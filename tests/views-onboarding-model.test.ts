@@ -359,6 +359,7 @@ describe("planner v2: the new setup questions (W7-01)", () => {
       "days",
       "minutes",
       "places",
+      "equipment",
       "placeByDay",
       "cardioMinutes",
       "job",
@@ -907,6 +908,7 @@ describe("one count for the setup editor (tester findings M1, N2, N3)", () => {
       "goals",
       "days",
       "places",
+      "equipment",
       "protect",
     ]);
     // The weekdays stay several choices; the count of changing runs is one.
@@ -914,6 +916,7 @@ describe("one count for the setup editor (tester findings M1, N2, N3)", () => {
       "goals",
       "days",
       "places",
+      "equipment",
       "protect",
     ]);
     expect(several("run", { ...base, run: true, daysChange: true })).toEqual([

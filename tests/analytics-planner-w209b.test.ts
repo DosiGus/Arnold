@@ -409,8 +409,8 @@ describe("load (B-14)", () => {
     const p = byId("B11").profile;
     const t = tplOf(p);
     const w = planWeek(t, standardStateFor(t, MON), p);
-    // Was 570 AU with the combined run inside the strength minutes.
-    expect(w.planned_load_au!).toBeLessThan(570);
+    // Was 58 AU more with the combined run inside the strength minutes.
+    expect(w.planned_load_au!).toBeLessThan(665);
   });
 });
 

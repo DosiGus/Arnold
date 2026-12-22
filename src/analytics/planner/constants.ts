@@ -265,6 +265,16 @@ export const LONG_SESSION_FROM_MIN = 75;
 /** min. Source: as LONG_SESSION_FROM_MIN; from here the upper end of the F19 range. */
 export const LONG_SESSION_FULL_MIN = 90;
 
+/**
+ * share of the session time. Source: Kevin 22.12.2026 ("90 minutes are 90
+ * minutes of strength"): below it `planTemplate` adds sets and places as far
+ * as the weekly and session limits allow (template-fill.ts).
+ */
+export const FILL_FROM_RATIO = 0.95;
+
+/** steps. Loop guard of the fill, no training value. */
+export const FILL_MAX_ROUNDS = 40;
+
 /** -. Source: terms, F106. */
 export const MAIN_GROUPS = ["chest", "back", "shoulders", "legs"] as const;
 
@@ -660,6 +670,14 @@ export const STRENGTH_PRIORITY_RUN_MIN_WEEK = 120;
 
 /** min/week. Source: F54, Ist. */
 export const STRENGTH_PRIORITY_RUN_MIN_WEEK_HINT = 150;
+
+/**
+ * min. Source: Kevin 22.12.2026 ("kurze Läufe 40 bis 60 Minuten, lange 60 bis
+ * 90"): an easy run and the long run of an experienced runner do not start
+ * shorter where time, growth cap (F46) and the week allow it.
+ */
+export const EASY_RUN_FROM_MIN_EXPERIENCED = 40;
+export const LONG_RUN_FROM_MIN_EXPERIENCED = 60;
 
 /* ----------------------------------------------------------------- 4.6 Running */
 
@@ -1551,6 +1569,12 @@ export const CONSTANT_META = {
     source: "Kevin 09.12.2026, F19",
     evidence: "produkt",
   },
+  FILL_FROM_RATIO: {
+    unit: "share of the session time",
+    source: "Kevin 22.12.2026",
+    evidence: "produkt",
+  },
+  FILL_MAX_ROUNDS: { unit: "steps", source: "loop guard", evidence: "produkt" },
   SESSION_CAP_FRACTIONAL: {
     unit: "sets/group/session",
     source: "F23",
@@ -1908,6 +1932,16 @@ export const CONSTANT_META = {
     unit: "min/week",
     source: "F54, Ist",
     evidence: "faustregel",
+  },
+  EASY_RUN_FROM_MIN_EXPERIENCED: {
+    unit: "min",
+    source: "Kevin 22.12.2026",
+    evidence: "produkt",
+  },
+  LONG_RUN_FROM_MIN_EXPERIENCED: {
+    unit: "min",
+    source: "Kevin 22.12.2026",
+    evidence: "produkt",
   },
   STRENGTH_PRIORITY_RUN_MIN_WEEK_HINT: {
     unit: "min/week",

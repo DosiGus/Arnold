@@ -839,6 +839,19 @@ export const TRAINING_PLACES = ["gym", "home", "outdoor"] as const;
 export const TrainingPlaceSchema = z.enum(TRAINING_PLACES);
 export type TrainingPlace = z.infer<typeof TrainingPlaceSchema>;
 
+/**
+ * Whether strength at home is part of the answers: "Zuhause" among the
+ * places, or an environment named without places (`mixed` then counts as
+ * home and studio, as the planner reads it).
+ */
+export const trainsAtHome = (training: {
+  places?: readonly TrainingPlace[];
+  environment: TrainingEnvironment | null;
+}): boolean =>
+  training.places?.length
+    ? training.places.includes("home")
+    : training.environment === "home" || training.environment === "mixed";
+
 /** One place is that place, several are "gemischt". */
 export const environmentOfPlaces = (
   places: readonly TrainingPlace[],
@@ -1079,7 +1092,10 @@ export type RequiredProfileField =
   | "training.run_placement"
   | "person.health_notice"
   // Route v2 only (stresstest 3): mobility or a morning routine alone.
-  | "training.modules";
+  | "training.modules"
+  // Route v2 only (22.12.2026): strength at home needs the equipment there,
+  // "none" included; asked by `requiredFieldsOf`, which knows the places.
+  | "training.equipment";
 
 /** The route a caller computes the required answers for. */
 export type RequiredFieldsRoute = "v1" | "v2";
@@ -1687,6 +1703,8 @@ export const OPEN_QUESTION_IDS = [
   "person.health_notice",
   // Stresstest 3, appended.
   "training.modules",
+  // 22.12.2026, appended: the equipment at home.
+  "training.equipment",
 ] as const;
 export const OpenQuestionIdSchema = z.enum(OPEN_QUESTION_IDS);
 export type OpenQuestionId = z.infer<typeof OpenQuestionIdSchema>;
@@ -2355,6 +2373,7 @@ export const REQUIRED_FIELD_LABEL: Record<RequiredProfileField, string> = {
   "training.run_placement": "Aufteilung Kraft und Laufen",
   "person.health_notice": "Gesundheitshinweis",
   "training.modules": "Kraft oder Laufen",
+  "training.equipment": "Geräte zuhause",
 };
 
 /** The finding code raised when a required field is still missing. */
@@ -2380,6 +2399,7 @@ export const MISSING_FIELD_CODE: Record<
   "training.run_placement": "MISSING_RUN_PLACEMENT",
   "person.health_notice": "MISSING_HEALTH_NOTICE",
   "training.modules": "MISSING_MODULES",
+  "training.equipment": "EQUIPMENT_ENVIRONMENT_MISMATCH",
 };
 
 /** Which step collects which required field, for "fix it where it broke". */
@@ -2402,4 +2422,5 @@ export const FIELD_STEP: Record<RequiredProfileField, OnboardingStep> = {
   "training.run_placement": "profile",
   "person.health_notice": "profile",
   "training.modules": "profile",
+  "training.equipment": "profile",
 };

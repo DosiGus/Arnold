@@ -514,10 +514,13 @@ describe("Kleinkram: no jargon on the card", () => {
 
 describe("N2: swaps with mixed places", () => {
   it("offers only what the check accepts at the day's place", async () => {
+    // Enough at home for every movement, so both places stay in play.
+    const OWNED = ["dumbbells", "bench", "pull_up_bar"] as const;
     const c = await proposedPlan({
       ...STRENGTH,
       environment: "mixed",
       places: ["gym", "home"],
+      equipment: [...OWNED],
     });
     const blocked = async () =>
       (await c.state()).plan_validation!.findings!.filter(
@@ -530,11 +533,10 @@ describe("N2: swaps with mixed places", () => {
       const { alternatives } = await c.service.exerciseAlternatives({
         plan_item_id: item.plan_item_id,
       });
-      // Without equipment at home: nothing offered may need a device.
+      // Nothing offered may need a device that is missing at home.
       for (const a of alternatives)
-        expect(starterExercise(a.exercise_id)!.needs, a.exercise_id).toEqual(
-          [],
-        );
+        for (const need of starterExercise(a.exercise_id)!.needs)
+          expect(OWNED, a.exercise_id).toContain(need);
       if (!alternatives.length || swapped) continue;
       const done = await c.edit([
         {
@@ -563,7 +565,11 @@ describe("N4: what the planner left out is said on the proposal", () => {
   });
 
   it("names a missing movement at home without equipment", async () => {
-    const lines = await limitsOf({ ...STRENGTH, environment: "home" });
+    const lines = await limitsOf({
+      ...STRENGTH,
+      environment: "home",
+      equipment: [],
+    });
     expect(lines.join(" ")).toContain("Rudern");
     expect(lines.join(" ")).toContain("keine passende Übung");
   });

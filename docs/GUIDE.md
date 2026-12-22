@@ -147,7 +147,9 @@ Ablauf in v2:
 
 Verbindliche Regeln (Owner-Entscheidungen, nicht nebenbei ändern):
 
-- **Tage pro Woche sind die Gesamtzahl** aus Kraft und Laufen (`src/shared/day-budget.ts`). Ein Lauf am Krafttag kommt nach der Kraft und kostet keinen Tag. Mobility zählt nie. Der Plan hat nie mehr Tage als genannt.
+- **Tage pro Woche sind die Gesamtzahl** aus Kraft und Laufen (`src/shared/day-budget.ts`). Ein Lauf am Krafttag kommt nach der Kraft und kostet keinen Tag. Mobility zählt nie. Der Plan hat nie mehr Tage als genannt. Tage ohne Kraft und Lauf bleiben Ruhetage.
+- **Minuten pro Training** gelten dem Krafttraining, Mobility kommt dazu. `template-fill.ts` füllt kurze Einheiten mit Sätzen und Übungen auf, bis die Wochensätze oder die Grenzen je Einheit erreicht sind; bleibt es kürzer, sagt die Plankarte warum.
+- **Geräte zuhause** sind eine Pflichtfrage, sobald Zuhause ein Ort ist; `[]` heißt „keine Geräte“. Fehlt damit eine Bewegung der Woche und gibt es ein Studio, plant Arnold die Kraft dort.
 - Das Zeitbudget gilt für den Kraftblock. Mobility, Cardio-Ausklang und angehängter Lauf kommen obendrauf.
 - Einsteiger ist nur, wer weniger als ein Jahr trainiert hat. Eine Pause heißt Wiedereinstieg.
 - Schonbereiche schließen nur hohe Belastung aus; mittlere bleibt mit Hinweis im Plan.

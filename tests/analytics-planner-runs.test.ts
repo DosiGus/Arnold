@@ -5,7 +5,7 @@ import {
   COMBINE_RUN_WISH_MAX_MIN,
   EASY_AFTER_HEAVY_MAX_MIN,
   EASY_SHARE_MIN,
-  STRENGTH_PRIORITY_RUN_MIN_WEEK,
+  STRENGTH_PRIORITY_RUN_MIN_WEEK_HINT,
 } from "../src/analytics/planner/constants";
 import {
   cardioModalityFor,
@@ -135,9 +135,12 @@ describe("small rules", () => {
     expect(hasLongRun(2, "10k")).toBe(false);
     expect(hasLongRun(2, "half_marathon")).toBe(true);
     expect(hasLongRun(3, null)).toBe(true);
-    expect([2, 3, 4, 5, 6].map(longShareMax)).toEqual([
+    expect([2, 3, 4, 5, 6].map((n) => longShareMax(n))).toEqual([
       0.5, 0.4, 0.35, 0.3, 0.3,
     ]);
+    // Two runs, experienced: the tolerance of F80 on top.
+    expect(longShareMax(2, "advanced")).toBeCloseTo(0.575);
+    expect(longShareMax(2, "beginner")).toBe(0.5);
   });
 
   test("long run budget: limit, else max(session_minutes, 90) (U-b-5, R-F101-02)", () => {
@@ -384,7 +387,31 @@ describe("run slots", () => {
     expect(wish.combine_strength_min).toBe(70);
   });
 
-  test("U-a-42: strength priority plans at most 120 run minutes, evenly, never under the type minimum", () => {
+  test("experienced: easy runs from 40 minutes, long runs from 60 (Kevin 22.12.2026)", () => {
+    for (const priority of ["strength", "balanced", "running"] as const)
+      for (const runs of [2, 3])
+        for (const session_minutes of [60, 75, 90]) {
+          const r = planTemplateRuns({
+            ...FITNESS,
+            runs,
+            priority,
+            run_level: "advanced",
+            longest_run_min: null,
+            base_minutes_per_week: null,
+            run_focus: { speed: true, distance: true },
+            session_minutes,
+          });
+          const planned = r.runs.map((x) => r.planned_min[x.run_slot_id]!);
+          const label = JSON.stringify([priority, runs, session_minutes]);
+          expect(Math.min(...planned), label).toBeGreaterThanOrEqual(40);
+          const long = r.runs.find((x) => x.long)!;
+          expect(r.planned_min[long.run_slot_id], label).toBeGreaterThanOrEqual(
+            runs === 2 ? 60 : 55,
+          );
+        }
+  });
+
+  test("U-a-42: strength priority plans at most 150 run minutes (hint of F54, Kevin 22.12.2026), evenly, never under the type minimum", () => {
     const r = planTemplateRuns({
       ...FITNESS,
       runs: 3,
@@ -393,7 +420,7 @@ describe("run slots", () => {
       session_minutes: 90,
     });
     expect(r.run_minutes_week).toBeLessThanOrEqual(
-      STRENGTH_PRIORITY_RUN_MIN_WEEK,
+      STRENGTH_PRIORITY_RUN_MIN_WEEK_HINT,
     );
     expect(r.over_week_limit).toBe(false);
     for (const s of r.runs)
@@ -406,8 +433,8 @@ describe("run slots", () => {
       priority: "strength",
       longest_run_min: 90,
     });
-    expect(many.week_limit_min).toBe(120);
-    expect(many.over_week_limit).toBe(many.run_minutes_week > 120);
+    expect(many.week_limit_min).toBe(150);
+    expect(many.over_week_limit).toBe(many.run_minutes_week > 150);
   });
 
   test("P16: weekly volume ≤ 1.10 × the week before; above only with every run at its minimum", () => {
@@ -786,7 +813,7 @@ describe("properties (fixed seeds)", () => {
           longRunBudget(input.session_minutes, input.long_run_minutes_max),
         );
         expect(l, where).toBeLessThanOrEqual(
-          longShareMax(input.runs) * r.run_minutes_week + 1e-9,
+          longShareMax(input.runs, input.run_level) * r.run_minutes_week + 1e-9,
         );
       }
       if (input.run_walk) {

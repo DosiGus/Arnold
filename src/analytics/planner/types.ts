@@ -217,6 +217,11 @@ export interface PlannerProfile {
   days_total?: number;
   /** Läufe nach dem Krafttraining am selben Tag (kein eigener Tag), nur mit `days_total`. */
   runs_with_strength?: number;
+  /**
+   * 22.12.2026: Studio und Zuhause gewählt, zuhause fehlen Geräte für ein Wochenmuster, kein Ort je Tag:
+   * Das Krafttraining ist fürs Studio geplant (`environment` ist dann `gym`), die Plankarte sagt es.
+   */
+  strength_at_gym_for_bare_home?: true;
   /** R-F2-12: Wunsch zum Vorrang (geänderte Eingabe, keine Ausnahme). */
   priority_override: Priority | null;
   environment: "gym" | "home" | "outdoor" | "mixed";

@@ -109,6 +109,11 @@ import {
 } from "../model/onboarding.js";
 import { WEEKDAYS } from "../../shared/weekdays.js";
 import {
+  EQUIPMENT,
+  EQUIPMENT_LABEL,
+  type Equipment,
+} from "../../shared/exercise-starter-catalog.js";
+import {
   BODY_AREA_LABEL,
   BODY_AREAS,
   FOCUS_AREA_LABEL,
@@ -755,11 +760,41 @@ function AnswerInput({
           )}
         />
       );
+    case "equipment": {
+      // "Keine Geräte" is an answer of its own (an empty list) and excludes
+      // the others; nothing is chosen before the user taps.
+      const NONE = "none" as const;
+      const chosen: (Equipment | typeof NONE)[] | undefined =
+        p.equipment === undefined
+          ? undefined
+          : p.equipment.length
+            ? p.equipment
+            : [NONE];
+      return (
+        <MultiChoice
+          label="Geräte zuhause"
+          value={chosen}
+          onChange={(next) => {
+            const none = next.includes(NONE) && !chosen?.includes(NONE);
+            update({
+              equipment: none
+                ? []
+                : next.filter((e): e is Equipment => e !== NONE),
+            });
+          }}
+          options={[
+            ...EQUIPMENT.map((e) => ({ value: e, label: EQUIPMENT_LABEL[e] })),
+            { value: NONE, label: "Keine Geräte" },
+          ]}
+        />
+      );
+    }
     case "placeByDay":
       return (
         <div className="flex flex-col gap-3">
           <p className="m-0 text-xs text-secondary">
-            Ohne Angabe bekommst du Übungen, die überall gehen.
+            Ohne Angabe bekommst du Übungen, die überall gehen, oder fürs
+            Studio, wenn zuhause zu viel fehlt.
           </p>
           {(p.trainingDays ?? []).map((d) => (
             <div key={d} className="flex flex-col gap-1.5">

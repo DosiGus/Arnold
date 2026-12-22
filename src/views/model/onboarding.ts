@@ -26,6 +26,7 @@ import {
 } from "../../analytics/running/vdot.js";
 import { MOBILITY_CATALOG } from "../../shared/mobility-catalog.js";
 import {
+  EQUIPMENT_LABEL,
   exercisesFor,
   MUSCLE_GROUP_LABEL,
   MUSCLE_GROUPS,
@@ -176,7 +177,10 @@ export type CardProfile = Profile & {
   longRunFirm?: boolean;
   /** Body areas to spare. */
   protectAreas?: BodyArea[];
-  /** Equipment named in chat; the card only reads it for the exercise list. */
+  /**
+   * Equipment at home (`training.equipment`); an empty list is the answer
+   * "keine Geräte", absent is not answered yet.
+   */
   equipment?: Equipment[];
   likedExercises?: string[];
   avoidedExercises?: string[];
@@ -233,7 +237,7 @@ export function cardProfileOf(p: OnboardingProfile): CardProfile {
     ...(t.training_days?.length ? { trainingDays: t.training_days } : {}),
     ...(t.session_minutes !== null ? { minutes: t.session_minutes } : {}),
     ...(places.length ? { places } : {}),
-    ...(t.equipment?.length ? { equipment: t.equipment } : {}),
+    ...(t.equipment !== undefined ? { equipment: t.equipment } : {}),
     ...(t.preferred_exercise_ids?.length
       ? { likedExercises: t.preferred_exercise_ids }
       : {}),
@@ -467,6 +471,8 @@ export function patchOf(
   if (change.cardioMinutes !== undefined)
     training.current_cardio_minutes_week = change.cardioMinutes;
   if (has(change, "places")) training.places = change.places ?? [];
+  if (change.equipment !== undefined)
+    training.equipment = [...change.equipment];
   // Both lists together: they exclude each other, and [] clears one.
   if (has(change, "likedExercises") || has(change, "avoidedExercises")) {
     training.preferred_exercise_ids = next.likedExercises ?? [];
@@ -820,6 +826,18 @@ export const FOCUS_REGION_LABEL = {
 
 const asks = (p: CardProfile, stored: boolean) => p.v2 === true || stored;
 
+/** The equipment at home is asked once "Zuhause" is among the places. */
+export const equipmentAsked = (p: CardProfile) =>
+  p.places?.includes("home") === true;
+
+/** The answered line of the equipment question; null while open. */
+function equipmentText(p: CardProfile): string | null {
+  if (p.equipment === undefined) return null;
+  return p.equipment.length
+    ? p.equipment.map((e) => EQUIPMENT_LABEL[e]).join(", ")
+    : "Keine Geräte";
+}
+
 /** Where the places are mixed and the training days fixed, a place per day. */
 export const placeByDayAsked = (p: CardProfile) =>
   (p.places?.length ?? 0) > 1 && !!p.trainingDays?.length && !p.daysChange;
@@ -949,6 +967,18 @@ export function areaQuestions(area: AreaId, p: CardProfile): CardQuestion[] {
           answer: listOf(p.places, PLACE_LABEL),
           several: true,
         },
+        // 22.12.2026: never plan a home without a word on its equipment.
+        ...(asks(p, p.equipment !== undefined) && equipmentAsked(p)
+          ? [
+              {
+                id: "equipment",
+                title: "Welche Geräte hast du zuhause?",
+                short: "Geräte zuhause",
+                answer: equipmentText(p),
+                several: true as const,
+              },
+            ]
+          : []),
         ...(asks(p, p.placeByDay !== undefined) && placeByDayAsked(p)
           ? [
               {
@@ -1158,6 +1188,7 @@ const ROW: Partial<Record<RequiredProfileField, [string, string]>> = {
   // Route v2 only: the server asks for it, so the card lists it.
   "person.health_notice": ["healthNotice", "Gesundheitshinweis"],
   "training.modules": ["modules", "Kraft oder Laufen dazu"],
+  "training.equipment": ["equipment", "Geräte zuhause"],
 };
 
 /**
@@ -1266,10 +1297,12 @@ export function dayNoteOf(p: CardProfile): {
   if (!p.v2 || !(p.strength || p.run))
     return { label: null, message: null, blocked: false };
   const budget = dayBudgetOfCard(p);
-  // Both areas, a day of the total still free: the planner decides.
+  // Both areas, a day of the total still free: it stays a rest day.
   const open =
     !dayBudgetBlocks(budget) && budget.free && p.strength && p.run
-      ? `Noch ${budget.free} ${budget.free === 1 ? "Tag" : "Tage"} frei. Arnold lässt ${budget.free === 1 ? "ihn" : "sie"} als Ruhetag oder nutzt ${budget.free === 1 ? "ihn" : "sie"} für lockeres Cardio.`
+      ? budget.free === 1
+        ? "Noch 1 Tag frei. Arnold lässt ihn als Ruhetag."
+        : `Noch ${budget.free} Tage frei. Arnold lässt sie als Ruhetage.`
       : null;
   return {
     label: dayBudgetLabel(budget),

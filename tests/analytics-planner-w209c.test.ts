@@ -273,10 +273,10 @@ describe("OR-54 Nr. 2: sharp tests of the W2-09b rules", () => {
   // OR-108 (TB-1): the combined run no longer takes minutes from the strength
   // block, so the strength load is higher than the former 400 AU. 512 since the
   // upper day has a second chest press (05.12.2026).
-  test("B-14: the planned load of B11 (combine) is pinned at 512 AU", () => {
+  test("B-14: the planned load of B11 (combine) is pinned at 607 AU (the asked time is filled, 22.12.2026)", () => {
     const p = byId("B11");
     const t = tplOf(p);
-    expect(planWeek(t, stateOf(t), p).planned_load_au).toBe(512);
+    expect(planWeek(t, stateOf(t), p).planned_load_au).toBe(607);
   });
 });
 

@@ -342,6 +342,7 @@ describe("W1-03 contracts: lists only grow at the end", () => {
       "training.run_placement",
       "person.health_notice",
       "training.modules",
+      "training.equipment",
     ]);
     expect(MISSING_FIELD_CODE["training.run_placement"]).toBe(
       "MISSING_RUN_PLACEMENT",

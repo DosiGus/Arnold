@@ -20,8 +20,8 @@ import {
   NO_JUMP_AREAS,
   protectedAreasOf,
   rankedCandidates,
-  type PlannedSlot,
   type RankedCandidate,
+  type PlannedSlot,
   type SlotFilterExtra,
 } from "./candidates.js";
 import {
@@ -218,6 +218,33 @@ const long = (spec: SlotSpec): SlotSpec => ({
   from_min: LONG_SESSION_FROM_MIN,
   fallback: null,
 });
+/**
+ * Kevin 22.12.2026: a place that no session starts with. `planTemplate`
+ * opens it (`nextFill`) where a session stays below the asked time although
+ * its own places are full: small groups the day trains little.
+ */
+const filler = (spec: SlotSpec): SlotSpec => ({
+  ...spec,
+  from_min: Number.POSITIVE_INFINITY,
+  fallback: null,
+});
+const fillArm = (muscle: "biceps" | "triceps"): SlotSpec =>
+  filler({
+    patterns: ["isolation_upper"],
+    role: "accessory",
+    sets: [2, 3],
+    extra: { ...ARMS, primary_muscles_any: [muscle] },
+  });
+const fillDelt = (head: DeltHead): SlotSpec =>
+  filler({
+    patterns: ["isolation_upper"],
+    role: "accessory",
+    sets: [2, 3],
+    delt_heads: [head],
+    extra: SHOULDER,
+  });
+const fillOne = (pattern: Pattern): SlotSpec =>
+  filler({ patterns: [pattern], role: "accessory", sets: [2, 3] });
 // R-F79: no core or shoulder isolation on a heavy leg day, and no further
 // leg place: a lighter week (F71) must still bring the day down to a light
 // one (at most 5 leg sets). Both arm muscles instead. Shared by lower_heavy
@@ -236,6 +263,16 @@ const LOWER_HEAVY_DAY: SlotSpec[] = [
     sets: [2, 3],
     extra: { ...ARMS, primary_muscles_any: ["triceps"] },
   }),
+];
+
+// A light leg day holds at most five leg sets, so its time goes to the arms
+// and shoulders.
+const LOWER_LIGHT_DAY: SlotSpec[] = [
+  ...LOWER_LIGHT,
+  fillArm("biceps"),
+  fillArm("triceps"),
+  fillDelt("side"),
+  fillDelt("rear"),
 ];
 
 /** The twelve templates (R-F26-01); slot 1 is the main slot where one exists. */
@@ -270,6 +307,11 @@ export const TEMPLATE_SLOTS: Readonly<
       delt_heads: ["side"],
       extra: SHOULDER,
     }),
+    fillOne("core"),
+    fillOne("calves"),
+    fillArm("biceps"),
+    fillOne("squat"),
+    fillOne("hip_extension"),
   ],
   fb_b: [
     { patterns: ["hinge"], role: "main", sets: [3, 4], main_ok: true },
@@ -292,6 +334,11 @@ export const TEMPLATE_SLOTS: Readonly<
     long({ patterns: ["pull_horizontal"], role: "secondary", sets: [2, 3] }),
     long({ patterns: ["knee_flexion"], role: "accessory", sets: [2, 3] }),
     long({ patterns: ["calves"], role: "accessory", sets: [2, 3] }),
+    fillOne("knee_extension"),
+    fillDelt("side"),
+    fillOne("core"),
+    fillOne("hip_extension"),
+    fillOne("squat"),
   ],
   // E3-8: five slots after the pattern of fb_a/fb_b.
   fb_c: [
@@ -324,6 +371,11 @@ export const TEMPLATE_SLOTS: Readonly<
       sets: [2, 3],
       extra: ARMS,
     }),
+    fillOne("core"),
+    fillDelt("side"),
+    fillOne("knee_extension"),
+    fillOne("hip_extension"),
+    fillOne("squat"),
   ],
   fb_light: [
     {
@@ -371,6 +423,15 @@ export const TEMPLATE_SLOTS: Readonly<
       extra: ARMS,
     }),
     long({ patterns: ["core"], role: "accessory", sets: [2, 3] }),
+    filler({
+      patterns: ["squat"],
+      role: "accessory",
+      sets: [2, 3],
+      leg_low_medium: true,
+    }),
+    fillDelt("side"),
+    fillDelt("rear"),
+    fillArm("triceps"),
   ],
   // Kevin 05.12.2026: a second chest press at another angle, so two upper
   // days reach the weekly range (one press alone capped chest at 8).
@@ -419,9 +480,21 @@ export const TEMPLATE_SLOTS: Readonly<
       extra: ARMS,
     }),
     long({ patterns: ["core"], role: "accessory", sets: [2, 3] }),
+    filler({
+      patterns: ["isolation_upper"],
+      role: "accessory",
+      sets: [2, 3],
+      extra: {
+        isolation_groups: ["chest_back"],
+        primary_muscles_any: ["chest"],
+      },
+    }),
+    fillDelt("side"),
+    fillDelt("rear"),
+    fillOne("calves"),
   ],
   lower_heavy: LOWER_HEAVY_DAY,
-  lower_light: LOWER_LIGHT,
+  lower_light: LOWER_LIGHT_DAY,
   push: [
     {
       patterns: ["push_horizontal"],
@@ -460,6 +533,8 @@ export const TEMPLATE_SLOTS: Readonly<
       },
     }),
     long({ patterns: ["core"], role: "accessory", sets: [2, 3] }),
+    fillOne("calves"),
+    fillDelt("rear"),
   ],
   pull: [
     { patterns: ["pull_vertical"], role: "main", sets: [3, 4], main_ok: true },
@@ -488,9 +563,11 @@ export const TEMPLATE_SLOTS: Readonly<
       delt_heads: ["side"],
       extra: SHOULDER,
     }),
+    fillOne("calves"),
+    fillOne("core"),
   ],
   legs_heavy: LOWER_HEAVY_DAY,
-  legs_light: LOWER_LIGHT,
+  legs_light: LOWER_LIGHT_DAY,
   // R-F26-03, E3 3.1: four runner slots of two sets each.
   runner_strength: [
     {
@@ -627,6 +704,14 @@ export interface SessionSlotsInput {
   keep_slots?: readonly string[];
   /** W2-09a (A-07): slot_id → pattern its representative should have (a weekly pattern no other slot carries). */
   prefer_patterns?: Readonly<Record<string, Pattern>>;
+  /** List the places the session could still open (`offers`). */
+  with_offers?: boolean;
+  /**
+   * Rankings already made for this profile and catalog. `planTemplate` builds
+   * a week many times while it fits the sets; a place asks for the same
+   * ranking each time. One map per planning, never shared between profiles.
+   */
+  rank_cache?: Map<string, readonly RankedCandidate[]>;
 }
 
 export type SlotHint =
@@ -657,6 +742,8 @@ export interface SessionSlotsResult {
   representatives: Record<string, string>;
   /** Slots dropped for time (F64 step 8, E6 2.13 Zeit Schritt 5), with their representative. */
   dropped: Array<{ slot: SessionSlot; exercise_id: string }>;
+  /** Places of the template without sets that have a fitting exercise (`with_offers`). */
+  offers: Array<{ slot: SessionSlot; exercise_id: string }>;
 }
 
 /* ----------------------------------------------------------------- Helpers */
@@ -1062,7 +1149,7 @@ function slotOf(
   const reps = repsOf(profile, spec.role, pattern, beginner);
   const holdAllowed = spec.role === "accessory";
   return {
-    slot_id: `${input.session_key}-${index + 1}`,
+    slot_id: slotIdOf(input, index),
     required: spec.role !== "accessory",
     optional: spec.role === "accessory",
     pattern,
@@ -1117,18 +1204,29 @@ function rankedFor(
   firstTop: ExerciseTraits | null,
   usedIds: ReadonlySet<string> = new Set(),
 ): Built["top"][] {
-  let ranked = rankedCandidates(
-    slot,
-    input.profile,
-    input.catalog,
-    input.used_runner_types ?? [],
-  );
+  const used = input.used_runner_types ?? [];
+  // Everything of the place `rankedCandidates` reads; profile and catalog are
+  // the same for the whole map.
+  const key = JSON.stringify([
+    slot.slot_id,
+    slot.role,
+    slot.filter,
+    slot.leg_damage_max,
+    slot.runner_slot_type,
+    slot.reps_max ?? slot.reps_min,
+    used,
+  ]);
+  let all = input.rank_cache?.get(key);
+  if (all === undefined) {
+    all = rankedCandidates(slot, input.profile, input.catalog, used);
+    input.rank_cache?.set(key, all);
+  }
   // W2-09a: an exercise represents one slot of the session; a later slot
   // takes the next candidate (two pull slots are not the same pull-up).
   // Stresstest r2 (D): a place whose every candidate already leads another
   // place of the session has no choice of its own and falls away (was: the
   // same exercise twice, a proposal the check then refused).
-  ranked = ranked.filter((c) => !usedIds.has(c.exercise.exercise_id));
+  let ranked = all.filter((c) => !usedIds.has(c.exercise.exercise_id));
   // The slot's filter keeps only that pattern, so every later candidate
   // list (candidatesFor) agrees with the representative.
   const wanted = input.prefer_patterns?.[slot.slot_id];
@@ -1345,6 +1443,9 @@ function antagonists(a: Pattern, b: Pattern): boolean {
 
 /* ----------------------------------------------------------------- Main entry */
 
+const slotIdOf = (input: { session_key: string }, index: number): string =>
+  `${input.session_key}-${index + 1}`;
+
 /**
  * Builds one session from its template. Slots without candidates drop out
  * (`slot_dropped_no_candidate`, hint `pattern_uncovered`); 1–2 candidates give
@@ -1366,7 +1467,8 @@ export function sessionSlots(input: SessionSlotsInput): SessionSlotsResult {
     // Kevin 09.12.2026: a long-session place only in a long session.
     if (
       plainSpec.from_min !== undefined &&
-      input.budget_min < plainSpec.from_min
+      input.budget_min < plainSpec.from_min &&
+      !((input.sets_by_slot?.[slotIdOf(input, index)] ?? 0) > 0)
     )
       return;
     let spec = plainSpec;
@@ -1727,6 +1829,19 @@ export function sessionSlots(input: SessionSlotsInput): SessionSlotsResult {
 
   const time = estimate();
   const slots: SessionSlot[] = built.map((b) => b.slot);
+  const offers: SessionSlotsResult["offers"] = [];
+  if (input.with_offers && template !== "runner_strength") {
+    const usedIds = new Set(built.map((b) => b.top.exercise.exercise_id));
+    specs.forEach((spec, index) => {
+      const id = slotIdOf(input, index);
+      if (built.some((b) => b.slot.slot_id === id)) return;
+      const slot = slotOf(input, spec, index, built[0]?.slot.slot_id ?? null);
+      const top = rankedFor(slot, input, firstTop, usedIds)[0];
+      if (!top) return;
+      usedIds.add(top.exercise.exercise_id);
+      offers.push({ slot, exercise_id: top.exercise.exercise_id });
+    });
+  }
   // A-13 (W2-09a): no superset notice when shortening removed the partner.
   if (!slots.some((x) => x.superset_with !== null))
     for (let i = notices.length - 1; i >= 0; i -= 1)
@@ -1768,6 +1883,7 @@ export function sessionSlots(input: SessionSlotsInput): SessionSlotsResult {
       built.map((b) => [b.slot.slot_id, b.top.exercise.exercise_id]),
     ),
     dropped,
+    offers,
   };
 }
 

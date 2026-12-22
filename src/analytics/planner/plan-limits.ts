@@ -47,6 +47,38 @@ export interface PlanLimitFacts {
   training_weekdays?: ReadonlySet<IsoWeekday>;
   strength_weekdays?: ReadonlySet<IsoWeekday>;
   heavy_leg_days?: number;
+  /**
+   * Minutes of an average strength session, set only when they stay clearly
+   * below the asked ones (`strengthMinutesWanted`, Kevin 22.12.2026).
+   */
+  short_strength_min?: number;
+}
+
+/**
+ * Why the strength sessions stay below the asked time (22.12.2026): the
+ * planner fills them as far as the limits allow (template-fill.ts), what is
+ * left is said, never silent.
+ */
+function shortStrengthLine(
+  template: WeekTemplate,
+  profile: PlannerProfile,
+  facts: PlanLimitFacts,
+): string | null {
+  const minutes = facts.short_strength_min;
+  if (minutes === undefined || facts.strength_sessions === 0) return null;
+  const lead = `Deine Krafteinheiten dauern im Schnitt ${minutes} statt ${profile.session_minutes} Minuten.`;
+  const noExercise = template.notices.some(
+    (n) => n.code === "slot_dropped_no_candidate",
+  );
+  if (template.levels.strength === "beginner")
+    return `${lead} Zum Einstieg reichen deinen Muskeln weniger Sätze, mehr würde nur die Erholung kosten.`;
+  if (noExercise && profile.environment !== "gym")
+    return `${lead} Mit deinen Geräten gibt es dafür nicht genug passende Übungen, im Studio wäre mehr möglich.`;
+  return `${lead} Deine Muskeln bekommen damit schon so viele Sätze pro Woche, wie Arnold sinnvoll findet.${
+    facts.strength_sessions >= 4
+      ? " Mit weniger Krafttagen werden die einzelnen Einheiten länger."
+      : ""
+  }`;
 }
 
 /**
@@ -160,8 +192,17 @@ function beginnerDaysLine(
   const askedDays =
     profile.days_total ??
     (chosen.size > 0 ? chosen.size : extra ? null : profile.days_per_week);
-  if (askedDays !== null && planDays < askedDays)
-    return say(planDays, askedDays, "Trainingstag", "Trainingstage");
+  if (askedDays !== null && planDays < askedDays) {
+    // Fewer strength sessions than chosen strength days: the number is said,
+    // not only the total (22.12.2026).
+    const sessions = facts.strength_sessions;
+    const strengthLess =
+      profile.days_total !== undefined &&
+      strength &&
+      running &&
+      sessions < Math.max(fixed.length, profile.days_per_week);
+    return `${say(planDays, askedDays, "Trainingstag", "Trainingstage")}${strengthLess ? ` Darin: ${times(sessions, "Krafteinheit", "Krafteinheiten")}.` : ""}`;
+  }
   // Days shared by strength and runs ("split") are no strength days yet.
   const shared = running && profile.run_placement === "split";
   const askedStrength =
@@ -279,6 +320,24 @@ export function planLimitsOf(
   if (has("runner_strength_dropped_time"))
     out.push("Die kurze Kraft für Läufer passt nicht in deine Zeit und fehlt.");
 
+  // Answers with the old meaning of the days (`readsLegacyDays`) share them
+  // between strength and running: said, or three chosen days with two
+  // strength sessions look like a mistake (22.12.2026).
+  const chosenDays = profile.training_days?.length ?? 0;
+  if (
+    profile.modules.strength &&
+    profile.modules.running &&
+    profile.run_placement === "split" &&
+    profile.days_total === undefined &&
+    facts.strength_sessions > 0 &&
+    facts.strength_sessions < chosenDays
+  )
+    out.push(
+      `Deine ${chosenDays} gewählten Tage teilen sich Kraft und Laufen, darum stehen ${times(facts.strength_sessions, "Krafteinheit", "Krafteinheiten")} im Plan. Für Krafttraining an allen ${chosenDays} Tagen wähle in der Einrichtung Tage, Krafttage und Läufe neu.`,
+    );
+  const shortLine = shortStrengthLine(template, profile, facts);
+  if (shortLine !== null) out.push(shortLine);
+
   // Movements no exercise of the week covers.
   const missing = noticesOf("pattern_week_uncovered")
     .map((n) => String(n.data.patterns).split(",") as Pattern[])
@@ -317,6 +376,17 @@ export function planLimitsOf(
       }${pull ? " Mit einem Widerstandsband oder einer Stange ginge es." : ""}`,
     );
   }
+
+  // A home that leaves out a movement next to a studio (22.12.2026): said,
+  // never assumed in silence.
+  if (profile.strength_at_gym_for_bare_home && facts.strength_sessions > 0)
+    out.push(
+      `${
+        profile.equipment.length === 0
+          ? "Für zuhause sind keine Geräte angegeben"
+          : "Mit deinen Geräten zuhause fehlt ein Teil der Übungen"
+      }, deshalb plant Arnold dein Krafttraining fürs Studio. Trainierst du an festen Tagen zuhause, wähle den Ort je Tag.`,
+    );
 
   // Wishes.
   if (has("split_wish_fallback"))
