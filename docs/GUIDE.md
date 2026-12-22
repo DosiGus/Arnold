@@ -148,6 +148,8 @@ Ablauf:
 Verbindliche Regeln (Owner-Entscheidungen, nicht nebenbei ändern):
 
 - **Tage pro Woche sind die Gesamtzahl** aus Kraft und Laufen (`src/shared/day-budget.ts`). Ein Lauf am Krafttag kommt nach der Kraft und kostet keinen Tag. Mobility zählt nie. Der Plan hat nie mehr Tage als genannt. Tage ohne Kraft und Lauf bleiben Ruhetage.
+- **Die Zahl der Tage bestimmt allein der Nutzer** (22.12.2026): Tage insgesamt, Krafttage, Läufe und Schwerpunkt (`priority_override`) kommen genau so in den Plan, auch bei Einsteigern. Arnold kürzt, ergänzt oder tauscht nie von selbst. Vorsicht steckt in Sätzen, Dauer und Tempo, Unverträgliches wird bestmöglich gelegt und als Hinweis gesagt. Hart bleiben ein Ruhetag pro Woche, Alter, Warnzeichen und rechnerisch Unmögliches. Dauertest: `tests/planner-days-as-chosen.test.ts`.
+- **Angaben ändern nach der Einrichtung:** `update_onboarding_profile` speichert in die abgeschlossene Einrichtung (Status bleibt, nur vollständige Angaben), danach baut `create_training_plan` mit `picks: []` einen Entwurf. Der aktive Plan wechselt erst mit dem Ja des Nutzers. Karte: `src/views/live/card-answers.tsx`.
 - **Minuten pro Training** gelten dem Krafttraining, Mobility kommt dazu. `template-fill.ts` füllt kurze Einheiten mit Sätzen und Übungen auf, bis die Wochensätze oder die Grenzen je Einheit erreicht sind; bleibt es kürzer, sagt die Plankarte warum.
 - **Geräte zuhause** sind eine Pflichtfrage, sobald Zuhause ein Ort ist; `[]` heißt „keine Geräte“. Fehlt damit eine Bewegung der Woche und gibt es ein Studio, plant Arnold die Kraft dort.
 - Das Zeitbudget gilt für den Kraftblock. Mobility, Cardio-Ausklang und angehängter Lauf kommen obendrauf.
