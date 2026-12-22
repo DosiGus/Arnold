@@ -217,7 +217,7 @@ module RunPages {
     // Page 2: time, distance, average pace, heart rate.
     function second(dc as Dc, session as RunSession, out as Array<PairingLine>) as Void {
         out.add(PairingLayout.bigLine(dc, RunText.clock(session.calc.timerS), Graphics.COLOR_WHITE));
-        out.add(new PairingLine(RunText.distance(session.calc.distanceCm, session.distanceIsEstimated()), Graphics.FONT_MEDIUM, Graphics.COLOR_WHITE));
+        out.add(new PairingLine(RunText.distance(session.calc.distanceCm, session.distanceIsEstimated()), Graphics.FONT_MEDIUM, Graphics.COLOR_WHITE).shrinks(Graphics.FONT_TINY));
         out.add(new PairingLine(Lang.format(HomeScreen.text(Rez.Strings.RunSegAvg), [RunText.pace(session.calc.paceAverage())]), Graphics.FONT_SMALL, Graphics.COLOR_WHITE));
         out.add(new PairingLine(RunText.heartLine(session.heartRate()), Graphics.FONT_SMALL, Graphics.COLOR_LT_GRAY));
     }
