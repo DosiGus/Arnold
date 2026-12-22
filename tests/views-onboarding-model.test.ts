@@ -94,6 +94,7 @@ describe("card taps → service → card", () => {
       job: "moving",
     });
     await tap({ strengthDays: 2, runDays: ["tue", "fri"] } as Partial<Profile>);
+    await tap({ priority: "running" });
     const s = await tap({ morningMinutes: 5, notes: "  Knie schonen " });
     const card = cardProfileOf(s.session.profile);
     expect(card).toMatchObject({
@@ -116,6 +117,7 @@ describe("card taps → service → card", () => {
       morningMinutes: 5,
       strengthDays: 2,
       runDays: ["tue", "fri"],
+      priority: "running",
       notes: "Knie schonen",
     });
     expect(s.session.profile.training.experience).toBe("advanced");
@@ -529,13 +531,15 @@ describe("planner v2: the new setup questions (W7-01)", () => {
     expect(new Set(labels()).size).toBe(labels().length);
     // ... except the server's split field: the card's rows for the days of
     // both areas stand in for it, and the card shows no row of its own name.
+    // What comes first is asked by the card only.
     expect(labels()).not.toContain("training.run_placement");
-    expect(view().total).toBe(state().progress.total_required - 1 + 2);
+    expect(view().total).toBe(state().progress.total_required - 1 + 3);
     // A confirmed notice and the days of both areas answer their rows.
     await tap({
       healthNotice: true,
       trainingDays: ["mon", "wed"],
       runDays: ["thu", "sun"],
+      priority: "balanced",
     });
     const rows = view().required;
     expect(rows.find((r) => r.label === "Gesundheitshinweis")?.value).toBe(
@@ -614,7 +618,12 @@ describe("one question at a time", () => {
     };
     expect(areaComplete("run", run)).toBe(true);
     // Changing weekdays: the weekdays picked before are no answer now.
-    const changing = { ...run, strength: true, daysChange: true };
+    const changing = {
+      ...run,
+      strength: true,
+      daysChange: true,
+      priority: "balanced" as const,
+    };
     expect(areaComplete("run", changing)).toBe(false);
     expect(nextArea("strength", { ...changing, run: true })).toBe("run");
     expect(areaComplete("run", { ...changing, runsPerWeek: 2 })).toBe(true);
@@ -704,9 +713,13 @@ describe("one question at a time", () => {
     });
     view = cardViewOf(s, "open");
     expect(view.canCreatePlan).toBe(false);
-    expect(open()).toEqual(["Krafttage"]);
+    expect(open()).toEqual(["Krafttage", "Schwerpunkt"]);
 
-    s = await tap({ daysChange: true, strengthDays: 3 });
+    s = await tap({
+      daysChange: true,
+      strengthDays: 3,
+      priority: "strength",
+    });
     view = cardViewOf(s, "open");
     expect(view.canCreatePlan).toBe(true);
     expect(cardProfileOf(s.session.profile)).toMatchObject({

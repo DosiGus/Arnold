@@ -8,7 +8,12 @@
  * is "Gewicht offen", a missing set count "?").
  */
 import { suggestionsForSetup } from "../../shared/setup-goals.js";
-import { MIN_AGE_YEARS } from "../../analytics/planner/constants.js";
+import {
+  BEGINNER_MAX_RUNS,
+  BEGINNER_MAX_RUNS_NO_RECENT,
+  BEGINNER_MAX_STRENGTH_DAYS_DEFAULT,
+  MIN_AGE_YEARS,
+} from "../../analytics/planner/constants.js";
 import { canEstimateStartLoad } from "../../analytics/start-load.js";
 import { RUN_CARD_TEXT, runCardName } from "../../shared/run-card-text.js";
 import { cardWords } from "../../shared/card-words.js";
@@ -40,6 +45,7 @@ import {
   BODY_AREA_LABEL,
   BodyWeightSchema,
   environmentOfPlaces,
+  experienceOf,
   FOCUS_AREA_LABEL,
   FREE_TEXT_MAX,
   HeightSchema,
@@ -60,13 +66,18 @@ import {
   type TrainingPlace,
 } from "../../shared/onboarding-contract.js";
 import {
+  buildProgress,
+  isProfileComplete,
+  mergeProfile,
   requiredFieldsOf,
   trainingDayBudget,
 } from "../../shared/onboarding-profile.js";
 import { HEALTH_NOTICE_TEXT_VERSION } from "../../shared/health-notice.js";
 import {
   dayBudgetBlocks,
+  DAYS_BESIDES_DE,
   dayBudgetLabel,
+  daySummary,
   type DayBudget,
 } from "../../shared/day-budget.js";
 import { WEEKDAYS, type Weekday } from "../../shared/weekdays.js";
@@ -179,6 +190,16 @@ export type CardProfile = Profile & {
   equipment?: Equipment[];
   likedExercises?: string[];
   avoidedExercises?: string[];
+  /** What comes first with strength and running (`training.priority_override`). */
+  priority?: DayPriority;
+};
+
+export const DAY_PRIORITIES = ["strength", "running", "balanced"] as const;
+export type DayPriority = (typeof DAY_PRIORITIES)[number];
+export const DAY_PRIORITY_LABEL: Record<DayPriority, string> = {
+  strength: "Kraft",
+  running: "Laufen",
+  balanced: "Beides gleich",
 };
 
 /** The card's profile from the stored one. */
@@ -209,6 +230,7 @@ export function cardProfileOf(p: OnboardingProfile): CardProfile {
     ...(t.days_change_weekly !== undefined
       ? { daysChange: t.days_change_weekly }
       : {}),
+    ...(t.priority_override ? { priority: t.priority_override } : {}),
     ...(t.focus_region ? { focusRegion: t.focus_region } : {}),
     ...(t.focus_areas ? { focusAreas: [...t.focus_areas] } : {}),
     ...(t.place_by_weekday && Object.keys(t.place_by_weekday).length
@@ -456,6 +478,8 @@ export function patchOf(
     training.days_change_weekly = change.daysChange;
   if (change.strengthDays !== undefined)
     training.strength_days_per_week = change.strengthDays;
+  if (change.priority !== undefined)
+    training.priority_override = change.priority;
   if (change.focusRegion !== undefined)
     training.focus_region = change.focusRegion;
   if (change.focusAreas !== undefined)
@@ -1033,6 +1057,17 @@ export function areaQuestions(area: AreaId, p: CardProfile): CardQuestion[] {
             ? { confirm: true as const }
             : { several: true as const }),
         },
+        // Owner, 22.12.2026: what comes first is the user's call as well.
+        ...(p.strength
+          ? [
+              {
+                id: "priority",
+                title: "Was ist dir wichtiger?",
+                short: "Schwerpunkt",
+                answer: p.priority ? DAY_PRIORITY_LABEL[p.priority] : null,
+              },
+            ]
+          : []),
         // Who has not run lately has no answer here and starts from the bottom.
         ...(p.runStand?.recent !== undefined && p.runStand.recent !== "none"
           ? [
@@ -1196,6 +1231,9 @@ function cardRows(state: OnboardingState): RequiredRow[] {
   const server: readonly string[] = requiredFieldsOf(profile);
   const fixed = p.daysChange !== true;
   type Row = [field: string, key: string, label: string, answered: boolean];
+  const priority: Row[] = p.strength
+    ? [["card.priority", "priority", "Schwerpunkt", p.priority !== undefined]]
+    : [];
   const rows: Row[] = [
     p.strength
       ? [
@@ -1216,6 +1254,7 @@ function cardRows(state: OnboardingState): RequiredRow[] {
       "Lauftage",
       (fixed && !!p.runDays?.length) || p.runsPerWeek !== undefined,
     ],
+    ...priority,
   ];
   return rows
     .filter(([field]) => !server.includes(field))
@@ -1271,18 +1310,60 @@ export function dayBudgetOfCard(p: CardProfile): DayBudget {
 }
 
 /**
+ * Advice for a start with many days: the days stay as chosen, the plan eases
+ * sets, minutes and pace instead (R-F14-01, R-F14-05, R-F96-02).
+ */
+export function dayAdviceOf(p: CardProfile): string | null {
+  const { strengthSessions: k, runSessions: l } = dayBudgetOfCard(p);
+  const lines: string[] = [];
+  if (
+    p.strength &&
+    experienceOf(p.strengthStand) === "beginner" &&
+    k > BEGINNER_MAX_STRENGTH_DAYS_DEFAULT
+  )
+    lines.push(
+      `Zum Einstieg reichen meist ${BEGINNER_MAX_STRENGTH_DAYS_DEFAULT} Krafttage. Bei ${k} plant Arnold weniger Sätze pro Tag.`,
+    );
+  const most =
+    p.runStand?.recent === "none"
+      ? BEGINNER_MAX_RUNS_NO_RECENT
+      : BEGINNER_MAX_RUNS;
+  if (p.run && experienceOf(p.runStand) === "beginner" && l > most)
+    lines.push(
+      `Zum Einstieg reichen meist ${most} Läufe. Bei ${l} plant Arnold sie kurz und locker.`,
+    );
+  return lines.length ? lines.join(" ") : null;
+}
+
+/**
  * What the card says about the days under the questions and at the button:
- * "x von y Tagen vergeben", why the answers do not fit, and whether that
- * blocks the plan. The words come from `day-budget.ts`.
+ * "x von y Tagen vergeben", once the days fit the week in one line
+ * (`daySummary`), why the answers do not fit, and whether that blocks the
+ * plan. The words come from `day-budget.ts`.
  */
 export function dayNoteOf(p: CardProfile): {
   label: string | null;
+  /** What is no training day, under the week; null while the week is open. */
+  extra: string | null;
   message: string | null;
+  advice: string | null;
   blocked: boolean;
 } {
   if (!(p.strength || p.run))
-    return { label: null, message: null, blocked: false };
+    return {
+      label: null,
+      extra: null,
+      message: null,
+      advice: null,
+      blocked: false,
+    };
   const budget = dayBudgetOfCard(p);
+  const settled =
+    budget.total !== null &&
+    !dayBudgetBlocks(budget) &&
+    !budget.free &&
+    (!p.strength || budget.strengthSessions > 0) &&
+    (!p.run || budget.runSessions > 0);
   // Both areas, a day of the total still free: it stays a rest day.
   const open =
     !dayBudgetBlocks(budget) && budget.free && p.strength && p.run
@@ -1291,8 +1372,10 @@ export function dayNoteOf(p: CardProfile): {
         : `Noch ${budget.free} Tage frei. Arnold lässt sie als Ruhetage.`
       : null;
   return {
-    label: dayBudgetLabel(budget),
+    label: settled ? daySummary(budget) : dayBudgetLabel(budget),
+    extra: settled ? DAYS_BESIDES_DE : null,
     message: budget.message_de ?? open,
+    advice: dayAdviceOf(p),
     blocked: dayBudgetBlocks(budget),
   };
 }
@@ -1659,6 +1742,39 @@ export function phaseOf(state: OnboardingState, wearable: Wearable): Phase {
     default:
       return s.profile.path ? "profile" : "welcome";
   }
+}
+
+/**
+ * The stored state with changes that are not saved yet: what is still missing
+ * is read from the changed answers with the server's own rules.
+ */
+export function editedStateOf(
+  state: OnboardingState,
+  patch: OnboardingProfilePatch | null,
+): OnboardingState {
+  const before = state.session.profile;
+  const profile: OnboardingProfile = patch
+    ? { ...before, ...mergeProfile(before, patch) }
+    : before;
+  // A tap on the health notice is stored with the server's time.
+  if (patch?.person?.health_notice)
+    profile.person = {
+      ...profile.person,
+      health_notice: {
+        text_version: HEALTH_NOTICE_TEXT_VERSION,
+        acknowledged_at_utc: before.updated_at_utc ?? "",
+        adult_confirmed: true,
+      },
+    };
+  return {
+    ...state,
+    session: { ...state.session, profile },
+    progress: buildProgress(profile, {
+      step: state.progress.current_step,
+      can_request_plan: isProfileComplete(profile),
+      can_confirm_plan: false,
+    }),
+  };
 }
 
 /** The whole card model. `wearable` is the card's own step after the plan. */

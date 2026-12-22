@@ -185,7 +185,7 @@ for (const [theme, account] of [
       app.getByText("Du trainierst an wechselnden Tagen", { exact: false }),
     ).toBeVisible();
     // Strength alone: nothing more to ask, the count is the total.
-    await expect(app.getByText("4 von 4 Tagen vergeben")).toBeVisible();
+    await expect(app.getByText("4× Kraft, 3 Ruhetage")).toBeVisible();
     await audit(page, app, `v2-wechselnde-tage-${theme}`);
     // A weekday tap goes back to fixed days.
     await button("Mo").click();
@@ -201,7 +201,7 @@ for (const [theme, account] of [
       .getByRole("radiogroup", { name: "Tage pro Woche insgesamt" })
       .getByRole("radio", { name: "2", exact: true })
       .click();
-    await expect(app.getByText("2 von 2 Tagen vergeben")).toBeVisible();
+    await expect(app.getByText("2× Kraft, 5 Ruhetage")).toBeVisible();
     await button("Weiter").click();
     await arrived("Minuten pro Training");
     await expect(
@@ -373,8 +373,13 @@ for (const [theme, account] of [
     await expect(app.getByText("Wähle mindestens eins")).toBeVisible();
     await button("Di").click();
     await button("Fr").click();
-    await expect(app.getByText("4 von 4 Tagen vergeben")).toBeVisible();
+    await expect(
+      app.getByText("2× Kraft, 2× Laufen, 3 Ruhetage"),
+    ).toBeVisible();
     await button("Weiter").click();
+    await arrived("Was ist dir wichtiger?");
+    await audit(page, app, `v2-schwerpunkt-${theme}`);
+    await radio("Beides gleich");
     await arrived("Wie lang war dein längster Lauf in den letzten 4 Wochen?");
     await audit(page, app, `v2-laengster-lauf-${theme}`);
     await radio("60");
