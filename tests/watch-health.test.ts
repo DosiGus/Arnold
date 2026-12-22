@@ -305,6 +305,8 @@ describe("health data from the watch (GAR-B2-07)", () => {
       paired: true,
       health_consent: false,
     });
+    // A watch paired before the account key existed learns it here.
+    expect(status.account_key).toMatch(/^[0-9a-f]{24}$/);
     expect(
       Math.abs(Date.parse(status.server_time_utc) - Date.now()),
     ).toBeLessThan(5_000);

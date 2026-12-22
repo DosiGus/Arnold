@@ -206,6 +206,8 @@ class OutboxSender {
                 e["s"] = Outbox.STATUS_DUPLICATE;
             } else if (errorCode != null && (errorCode as String).equals("CONFIRMATION_REQUIRED")) {
                 e["s"] = Outbox.STATUS_UNUSUAL;
+            } else if (errorCode != null && (errorCode as String).equals("ACCOUNT_MISMATCH")) {
+                e["o"] = OwnerStamps.NOT_MINE;   // the server says it is not this account's: held, not sent again
             } else {
                 e["s"] = Outbox.STATUS_REJECTED;
                 e["e"] = errorCode == null ? code.toString() : errorCode;
@@ -231,6 +233,7 @@ class OutboxSender {
         }
         var handler = new OutboxSendHandler(self, uuid);
         var request = new ApiRequest(Communications.HTTP_REQUEST_METHOD_POST, "/workouts", entry["b"] as Dictionary, handler.method(:onDone));
+        request.account = Owners.headerOf(entry);
         _current = request;
         _client.enqueue(request);
         changed();

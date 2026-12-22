@@ -94,11 +94,15 @@ class MobilitySender {
                 confirmed(uuid, e);
                 return;
             }
-            e["s"] = MobilityOutbox.STATUS_REJECTED;
-            e["e"] = errorCode == null ? code.toString() : errorCode;
-            var text = field(data, "message");
-            if (text != null) {
-                e["m"] = text;
+            if (errorCode != null && (errorCode as String).equals("ACCOUNT_MISMATCH")) {
+                e["o"] = OwnerStamps.NOT_MINE;   // the server says it is not this account's: held, never dropped
+            } else {
+                e["s"] = MobilityOutbox.STATUS_REJECTED;
+                e["e"] = errorCode == null ? code.toString() : errorCode;
+                var text = field(data, "message");
+                if (text != null) {
+                    e["m"] = text;
+                }
             }
         }
         _outbox.update(uuid, e);
@@ -113,6 +117,7 @@ class MobilitySender {
         _currentId = uuid;
         var handler = new MobilitySendHandler(self, uuid);
         var request = new ApiRequest(Communications.HTTP_REQUEST_METHOD_POST, "/mobility", entry["b"] as Dictionary, handler.method(:onDone));
+        request.account = Owners.headerOf(entry);
         _current = request;
         tries++;
         _client.enqueue(request);

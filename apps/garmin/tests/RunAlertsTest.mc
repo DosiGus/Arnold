@@ -649,7 +649,7 @@ class RunPatternSignals extends Signals {
 
 (:test)
 function everyAlertHasItsOwnPatternAndTheSwitchesApply(logger as Logger) as Boolean {
-    var store = new MemoryStore();
+    var store = TestAccount.store();
     var signals = new RunPatternSignals(store);
     signals.runAlert(Signals.RUN_HR_HIGH);
     signals.runAlert(Signals.RUN_HR_LOW);

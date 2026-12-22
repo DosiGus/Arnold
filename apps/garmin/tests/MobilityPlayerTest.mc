@@ -29,7 +29,7 @@ class MobPlayRig {
         clock = new FakeClock();
         clock.now = 1700000000;   // 2023-11-14 22:13:20 UTC
         backend = new FakeBackend();
-        store = new MemoryStore();
+        store = TestAccount.store();
         signals = new RunPatternSignals(store);
         var all = [] as Array;
         for (var i = 0; i < specs.size(); i++) {

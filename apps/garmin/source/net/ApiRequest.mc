@@ -16,6 +16,8 @@ class ApiRequest {
     var failures as Number = 0;          // counted failures (not -104)
     var waiting as Boolean = false;      // gave up for now, sent at the next occasion
     var dropped as Boolean = false;      // the caller no longer wants it (ApiClient.drop)
+    var account as String or Null = null;   // sent as X-Arnold-Account: the account the body was recorded for
+    var token as String or Null = null;     // the token the request was queued under (set by the client)
 
     function initialize(
         httpMethod as Communications.HttpRequestMethod,

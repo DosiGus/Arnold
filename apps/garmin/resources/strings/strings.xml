@@ -101,6 +101,9 @@
     <string id="PromptDuplicate">Already in your history. Save anyway?</string>
     <string id="PromptUnusual">Unusual values. Are they right?</string>
     <string id="PromptStale">A workout was never sent. Discard it?</string>
+    <string id="PromptOwnerUnknown">Send older workouts to $1$?</string>
+    <string id="PromptOwnerForeign">Workouts of other accounts: $1$. Delete?</string>
+    <string id="HomeHeld">$1$ for another account</string>
     <string id="PromptDiscard">Discard workout?</string>
     <string id="PromptDiscard2">Really? This cannot be undone.</string>
     <string id="MenuSettings">Settings</string>

@@ -61,7 +61,7 @@ class PlayerRig {
     // Day: A 3 sets 8 x 60 kg, rest 120 s; B left and right 10 x 20 kg, rest 60 s (per side);
     // C without sets; D one set 5 x 10 kg, rest 0 s. withUnknown adds E with unknown reps and weight.
     function initialize(withUnknown as Boolean) {
-        store = new MemoryStore();
+        store = TestAccount.store();
         journal = new Journal(store);
         clock = new FakeClock();
         signals = new RecordingSignals();
@@ -197,7 +197,7 @@ function trainingStartWritesTheJournalFirst(logger as Logger) as Boolean {
     Expect.equal(head["nm"] as String, "Oberkörper A");
     Expect.field(head, "n", 0);
     Test.assert(rig.journal.readPlan(rig.session.uuid) != null);
-    Expect.equal(rig.store.values.size(), 3);   // active, head, plan copy
+    Expect.equal(rig.store.values.size(), 5);   // connection, account stamp, active, head, plan copy
     Expect.equal(rig.session.state, TrainingSession.STATE_PREVIEW);
     Expect.equal(rig.session.exercise().name, "Bankdrücken");
     return true;
@@ -435,7 +435,7 @@ function trainingUnreadableWorkoutIsRemovedAndDoesNotBlock(logger as Logger) as 
     rig.store.setValue(StoreKeys.sessionHead(rig.session.uuid), "broken");
     Test.assert(rig.restart() == null);
     Test.assert(rig.journal.activeId() == null);
-    Expect.equal(rig.store.values.size(), 0);
+    Expect.equal(rig.store.values.size(), 1);   // only the connection is left
     // missing plan copy
     var other = new PlayerRig(false);
     other.store.deleteValue(StoreKeys.sessionPlan(other.session.uuid));
@@ -452,7 +452,7 @@ function trainingUnreadableWorkoutIsRemovedAndDoesNotBlock(logger as Logger) as 
 
 (:test)
 function trainingWithoutAWorkoutHasNothingToResume(logger as Logger) as Boolean {
-    var store = new MemoryStore();
+    var store = TestAccount.store();
     var journal = new Journal(store);
     Test.assert(TrainingSession.resume(journal, new FakeClock(), new RecordingSignals()) == null);
     store.setValue(StoreKeys.ACTIVE_SESSION, "not-a-uuid");
@@ -547,7 +547,7 @@ function trainingFinishedWorkoutStaysInTheJournalUntilItIsSent(logger as Logger)
 
 (:test)
 function journalChecksumCatchesChangedFieldsAndStopsAtTheFirstDamage(logger as Logger) as Boolean {
-    var store = new MemoryStore();
+    var store = TestAccount.store();
     var journal = new Journal(store);
     var id = Uuid.v4();
     for (var i = 0; i < 3; i++) {
@@ -571,7 +571,7 @@ function journalDiscardRemovesEverythingOfAWorkout(logger as Logger) as Boolean 
     rig.setAndRest();
     Test.assert(rig.store.values.size() > 4);
     rig.journal.discard(rig.session.uuid);
-    Expect.equal(rig.store.values.size(), 0);
+    Expect.equal(rig.store.values.size(), 1);   // only the connection is left
     Test.assert(rig.journal.activeId() == null);
     // another workout's marker is not touched
     var other = new PlayerRig(false);
@@ -708,7 +708,7 @@ function trainingDelegateFollowsTheKeys(logger as Logger) as Boolean {
 
 (:test)
 function trainingLauncherStartsContinuesAndNeverDuplicates(logger as Logger) as Boolean {
-    var store = new MemoryStore();
+    var store = TestAccount.store();
     var journal = new Journal(store);
     var launcher = new TestLauncher(journal, new FakeClock(), new RecordingSignals(), PlayerRig.senderFor(store, new FakeClock()));
     Test.assert(launcher.activeName() == null);
@@ -739,7 +739,7 @@ function homeShowsAWorkoutInProgress(logger as Logger) as Boolean {
 
 (:test)
 function signalsReadTheSwitchesAndDefaultToOn(logger as Logger) as Boolean {
-    var store = new MemoryStore();
+    var store = TestAccount.store();
     var signals = new Signals(store);
     signals.warn();                                      // nothing stored: on, does not fail
     signals.restOver();
@@ -763,7 +763,7 @@ class HoldRig {
     var session as TrainingSession;
 
     function initialize(withHs as Boolean) {
-        store = new MemoryStore();
+        store = TestAccount.store();
         journal = new Journal(store);
         clock = new FakeClock();
         signals = new RecordingSignals();
@@ -1045,7 +1045,7 @@ function aCorrectedHoldSendsTheCorrectedSeconds(logger as Logger) as Boolean {
 // the new app reads it, continues it and uploads it as before.
 (:test)
 function aJournalOfAnOlderVersionIsReadAndContinued(logger as Logger) as Boolean {
-    var store = new MemoryStore();
+    var store = TestAccount.store();
     var journal = new Journal(store);
     var clock = new FakeClock();
     var day = PlayerRig.dayBody(false);
@@ -1101,7 +1101,7 @@ function aJournalOfAnOlderVersionIsReadAndContinued(logger as Logger) as Boolean
 
 (:test)
 function theChecksumOfAnEventWithHeldSecondsDiffersFromOneWithout(logger as Logger) as Boolean {
-    var journal = new Journal(new MemoryStore());
+    var journal = new Journal(TestAccount.store());
     var plain = { "k" => 1, "e" => 0, "s" => 0, "r" => 30, "g" => 0, "d" => 0, "a" => 5, "b" => 35, "n" => 0 };
     var held = { "k" => 1, "e" => 0, "s" => 0, "r" => 30, "g" => 0, "d" => 0, "a" => 5, "b" => 35, "n" => 0, "h" => 30 };
     Test.assert(journal.checksum(plain) != journal.checksum(held));

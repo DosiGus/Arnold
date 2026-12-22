@@ -86,3 +86,15 @@ class QuietBackend extends RecorderBackend {
         return true;
     }
 }
+
+// A store connected to an account, the way a paired watch is (trainings get a stamp and are "mine").
+(:test)
+module TestAccount {
+    function store() as MemoryStore {
+        var memory = new MemoryStore();
+        var credentials = new Credentials("arn_w_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "dev_a", "Arnold · aaaa");
+        credentials.accountKey = "aaaaaaaaaaaaaaaaaaaaaaaa";
+        new AuthStore(memory).save(credentials);
+        return memory;
+    }
+}

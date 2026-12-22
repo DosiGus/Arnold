@@ -121,6 +121,27 @@ describe("watch v1 wire contract (GAR-B1-01, D-22)", () => {
       health_consent: false,
       server_time_utc: at,
     });
+    // The account key (watch app 0.4.0): added to both answers, optional, so
+    // an answer without it (an older server) is still a valid answer.
+    roundtrip(contract.WatchPairTokenResponseSchema, {
+      ...env,
+      access_token: `arn_w_${"a".repeat(43)}`,
+      device_id: `wdv_${uuid}`,
+      account_label: "Demo",
+      account_key: "0123456789abcdef01234567",
+    });
+    roundtrip(contract.WatchDeviceResponseSchema, {
+      ...env,
+      device_id: `wdv_${uuid}`,
+      paired: true,
+      health_consent: false,
+      server_time_utc: at,
+      account_key: "0123456789abcdef01234567",
+    });
+    expect(
+      contract.WatchAccountKeySchema.safeParse("0123456789ABCDEF01234567")
+        .success,
+    ).toBe(false);
     roundtrip(contract.WatchDeviceDeleteResponseSchema, {
       ...env,
       unpaired: true,

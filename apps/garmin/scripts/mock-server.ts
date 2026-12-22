@@ -343,6 +343,7 @@ function route(
         access_token: state.token,
         device_id: state.deviceId,
         account_label: "Arnold · mock",
+        account_key: "0123456789abcdef01234567",
       },
     };
   }

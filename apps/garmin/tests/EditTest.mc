@@ -250,7 +250,7 @@ function discardingARunningWorkoutLeavesNothingBehind(logger as Logger) as Boole
     rig.setAndRest();
     rig.session.adjustSet(7, 57500, true);
     rig.session.discard();
-    Expect.equal(rig.store.values.size(), 0);
+    Expect.equal(rig.store.values.size(), 1);   // only the connection is left
     Test.assert(rig.journal.activeId() == null);
     Test.assert(rig.restart() == null);
     return true;

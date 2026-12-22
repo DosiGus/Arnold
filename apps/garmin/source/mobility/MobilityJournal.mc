@@ -29,6 +29,7 @@ class MobilityJournal {
 
     // Head first, the active marker last.
     function begin(uuid as String, head as Dictionary) as Void {
+        new Owners(_store).claim(uuid);   // whose routine it is, before anything of it exists
         saveHead(uuid, head);
         _store.setValue(StoreKeys.MOB_ACTIVE, uuid);
     }
@@ -66,6 +67,7 @@ class MobilityJournal {
 
     function discard(uuid as String) as Void {
         _store.deleteValue(StoreKeys.mobHead(uuid));
+        new Owners(_store).release(uuid);
         var active = activeId();
         if (active != null && (active as String).equals(uuid)) {
             _store.deleteValue(StoreKeys.MOB_ACTIVE);
@@ -177,15 +179,6 @@ module MobilityHandover {
             sender.sendAll();
         } catch (e) {
             // the journal stays; the next start of the app tries again
-        }
-    }
-
-    // Signing out: nothing of the old account stays in the outbox or the journal.
-    function wipe(outbox as MobilityOutbox, journal as MobilityJournal) as Void {
-        outbox.clear();
-        var id = journal.activeId();
-        if (id != null) {
-            journal.discard(id as String);
         }
     }
 }

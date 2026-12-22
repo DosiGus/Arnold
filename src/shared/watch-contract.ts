@@ -41,6 +41,8 @@ export const WatchErrorCodeSchema = z.enum([
   "SCHEMA_MISMATCH",
   "STORAGE_UNAVAILABLE",
   "DATE_IN_FUTURE",
+  /** Only sent to a request that named its account (X-Arnold-Account). */
+  "ACCOUNT_MISMATCH",
 ]);
 export const WatchErrorSchema = z.strictObject({
   ...envelope,
@@ -66,6 +68,17 @@ export const WatchPairStartResponseSchema = z.strictObject({
   expires_in: z.literal(600),
   interval: z.literal(5),
 });
+/**
+ * The account key: 24 lowercase hex characters, the same for every pairing of
+ * one account and nothing an account could be found by. The watch stamps each
+ * training with it and sends it back as `X-Arnold-Account` with every upload;
+ * a request that names another account than its token's is refused
+ * (ACCOUNT_MISMATCH), so a training recorded for one account can never be
+ * stored in another. Watch apps before 0.4.0 neither read the key nor send the
+ * header; for them nothing changes.
+ */
+export const WatchAccountKeySchema = z.string().regex(/^[0-9a-f]{24}$/);
+export const WATCH_ACCOUNT_HEADER = "x-arnold-account";
 export const WatchPairTokenRequestSchema = z.strictObject({
   device_code: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
 });
@@ -80,6 +93,8 @@ export const WatchPairTokenResponseSchema = z.union([
     access_token: z.string().regex(/^arn_w_[A-Za-z0-9_-]{43}$/),
     device_id: id,
     account_label: z.string().max(40),
+    /** Optional so answers of an older server still parse on a newer watch. */
+    account_key: WatchAccountKeySchema.optional(),
   }),
 ]);
 export const WatchDeviceResponseSchema = z.strictObject({
@@ -88,6 +103,8 @@ export const WatchDeviceResponseSchema = z.strictObject({
   paired: z.literal(true),
   health_consent: z.boolean(),
   server_time_utc: ArnoldUtcTimestampSchema,
+  /** A watch paired before the key existed learns it here. */
+  account_key: WatchAccountKeySchema.optional(),
 });
 export const WatchDeviceDeleteResponseSchema = z.strictObject({
   ...envelope,

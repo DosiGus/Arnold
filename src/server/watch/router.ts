@@ -31,13 +31,14 @@ import {
 import { withArnoldContext } from "../auth/guarded-server.js";
 import type { DatabaseArnoldRuntime } from "../db/runtime.js";
 import { healthRoutes } from "./health.js";
-import { pairingRoutes } from "./pairing.js";
+import { accountKey, pairingRoutes } from "./pairing.js";
 import { planRoutes } from "./plan.js";
 import { mobilityRoutes } from "./mobility.js";
 import { runRoutes } from "./runs.js";
 import { workoutRoutes } from "./workouts.js";
 import { safeCode, toolLogEnabled } from "../tool-log.js";
 import {
+  WATCH_ACCOUNT_HEADER,
   WATCH_API_VERSION,
   WATCH_BODY_LIMIT_BYTES,
   WATCH_MIN_APP_VERSION,
@@ -127,6 +128,10 @@ const MESSAGES: Record<WatchErrorCode, Record<WatchLanguage, string>> = {
   DATE_IN_FUTURE: {
     de: "Das Datum liegt in der Zukunft.",
     en: "The date is in the future.",
+  },
+  ACCOUNT_MISMATCH: {
+    de: "Dieses Training gehört zu einem anderen Konto.",
+    en: "This workout belongs to another account.",
   },
 };
 
@@ -432,6 +437,21 @@ export function createWatchRouter(options: WatchApiOptions): Router {
           const held = new Set(principal.context.scopes);
           if (!REQUIRED_SCOPES[access].every((scope) => held.has(scope)))
             throw unauthenticated();
+          // A request that names the account its content was recorded for is
+          // served only for that account. Checked before any handler runs,
+          // so nothing of it is read or stored.
+          const named = req.get(WATCH_ACCOUNT_HEADER);
+          if (
+            named !== undefined &&
+            named !== accountKey(principal.context.userId)
+          )
+            throw new WatchApiError(
+              "ACCOUNT_MISMATCH",
+              409,
+              false,
+              {},
+              "account_header",
+            );
           await rememberDevice(runtime, principal, req.get("x-arnold-watch"));
         }
         const call: WatchCall = {

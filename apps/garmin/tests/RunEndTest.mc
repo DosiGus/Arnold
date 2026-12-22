@@ -723,7 +723,7 @@ function heartRateAndZoneBoundsGoOnlyWithTheConsent(logger as Logger) as Boolean
     Test.assert(RunUpload.validBounds(null) == null);
     Test.assert(RunUpload.validBounds([100, 120, 140, 160, 180, 200] as Array<Number>) != null);
     // the consent that counts is what the server said last; nothing known is "no"
-    var store = new MemoryStore();
+    var store = TestAccount.store();
     Test.assert(!RunConsent.isOn(store));
     return true;
 }
@@ -897,7 +897,7 @@ function aRunStillRunningIsNotQueuedByTheRecovery(logger as Logger) as Boolean {
     Test.assertEqual(transport.sentCount(), 0);
     Test.assert(new RunJournal(sim.store).hasInterrupted());   // it can still be continued
     // nothing at all: nothing happens
-    var empty = new MemoryStore();
+    var empty = TestAccount.store();
     var other = new RunSender(client, new RunOutbox(empty), new RunJournal(empty), sim.parts.clock, new CallCounter().method(:onCall));
     Test.assert(!RunHandover.recover(other, new RunParts(new RunJournal(empty), sim.parts.clock, new Settings(empty), sim.source, sim.backend, null, null), false));
     return true;

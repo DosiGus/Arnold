@@ -16,7 +16,7 @@ class StrengthMemRig {
     function initialize() {
         clock = new FakeClock();
         clock.now = 1700000000;
-        store = new MemoryStore();
+        store = TestAccount.store();
         journal = new Journal(store);
         var cat = [] as Array;
         var items = [] as Array;

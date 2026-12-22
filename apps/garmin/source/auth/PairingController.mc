@@ -119,8 +119,9 @@ class PairingController {
         _observer = observer;
     }
 
-    // Called when the watch signs out or connects (again): data of the old
-    // connection, such as the stored plan, must not stay.
+    // Called when the watch signs out or connects (again): what the watch only shows of the old
+    // connection, such as the stored plan, must not stay. Trainings waiting to be sent are not
+    // touched: each carries the account it was recorded for and is sent only to that one (Owners).
     function setWipeHook(hook as (Method() as Void) or Null) as Void {
         _wipeHook = hook;
     }
@@ -345,6 +346,10 @@ class PairingController {
             return;
         }
         var credentials = new Credentials(token, deviceId as String, label instanceof String ? label as String : "");
+        var key = answer["account_key"];
+        if (key instanceof String && Owners.isAccountKey(key as String)) {
+            credentials.accountKey = key as String;
+        }
         wipe();
         _auth.save(credentials);
         _client.setToken(token);

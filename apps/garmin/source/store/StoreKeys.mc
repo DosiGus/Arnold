@@ -4,7 +4,7 @@ import Toybox.Lang;
 (:background)
 module StoreKeys {
     const SCHEMA as String = "schema";       // schema version number
-    const AUTH as String = "auth";           // token, device_id, account_label
+    const AUTH as String = "auth";           // token, device_id, account_label, account_key
     const PLAN as String = "plan";           // plan directory with ETag and fetch time
     const PLAN_RECENT as String = "plan:recent";
     const SETTINGS as String = "settings";   // vibration, sound, warning
@@ -103,6 +103,13 @@ module StoreKeys {
     function healthOutbox(id as String) as String {
         return "hout:" + id;
     }
+
+    // The account a training in progress belongs to (see Owners).
+    function owner(uuid as String) as String {
+        return "own:" + uuid;
+    }
+
+    const OWNER_ASKED as String = "own:asked";   // when the user was last asked about trainings of another account
 
     // One block of heart rate values.
     function heartRateBlock(sessionUuid as String, index as Number) as String {

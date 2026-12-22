@@ -257,8 +257,11 @@ describe("pairing a watch (GAR-B2-03)", () => {
       access_token: string;
       device_id: string;
       account_label: string;
+      account_key: string;
     };
     expect(access.account_label).toMatch(/^Arnold · .{4}$/);
+    // The account key the watch stamps its trainings with (0.4.0 and later).
+    expect(access.account_key).toMatch(/^[0-9a-f]{24}$/);
     // Exactly once.
     await waitPoll(started.device_code);
     expect(await poll(started.device_code)).toMatchObject({

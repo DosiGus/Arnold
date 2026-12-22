@@ -15,7 +15,7 @@ class SupersetRig {
     var session as TrainingSession;
 
     function initialize(withGroup as Boolean, aSets as Number, bSets as Number, holdA as Boolean) {
-        store = new MemoryStore();
+        store = TestAccount.store();
         journal = new Journal(store);
         clock = new FakeClock();
         signals = new RecordingSignals();

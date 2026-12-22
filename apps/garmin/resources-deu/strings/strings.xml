@@ -101,6 +101,9 @@
     <string id="PromptDuplicate">Schon im Verlauf. Trotzdem speichern?</string>
     <string id="PromptUnusual">Ungewöhnliche Werte. Stimmt das?</string>
     <string id="PromptStale">Ein Training wurde nie gesendet. Verwerfen?</string>
+    <string id="PromptOwnerUnknown">Ältere Trainings an $1$ senden?</string>
+    <string id="PromptOwnerForeign">Trainings anderer Konten: $1$. Löschen?</string>
+    <string id="HomeHeld">$1$ für anderes Konto</string>
     <string id="PromptDiscard">Training verwerfen?</string>
     <string id="PromptDiscard2">Wirklich? Das geht nicht rückgängig.</string>
     <string id="MenuSettings">Einstellungen</string>
