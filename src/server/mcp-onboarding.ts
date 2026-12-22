@@ -79,6 +79,7 @@ import {
   missingAnswersText,
   planRefusalText,
 } from "./onboarding/plan-refusal.js";
+import { findingCodes } from "./tool-log.js";
 import { NEEDS_REST_DAY_DE } from "../shared/weekdays.js";
 
 /** The last fixed onboarding URI; the live one comes from `onboardingResourceUri`. */
@@ -711,7 +712,13 @@ export function registerOnboardingTools(
               _meta: {
                 arnold: {
                   onboarding_view: view,
-                  ...(result.error ? { code: result.error.code } : {}),
+                  // The codes behind a refusal, for the server log.
+                  ...(result.error
+                    ? {
+                        code: result.error.code,
+                        details: findingCodes(result.error.details),
+                      }
+                    : {}),
                 },
               },
             }
