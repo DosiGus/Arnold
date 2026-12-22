@@ -68,7 +68,7 @@ describe("stresstest r3 1/2: the box counts calendar days of the plan", () => {
     );
     const line = limitsOf(state).find((l) => l.startsWith("Zum Einstieg"));
     expect(line).toBe(
-      `Zum Einstieg plant Arnold ${daysOf(state)} statt 5 Trainingstage pro Woche, damit du dich gut erholst.`,
+      `Zum Einstieg plant Arnold ${daysOf(state)} statt 5 Trainingstage pro Woche, damit du dich gut erholst. Darin: 3 Krafteinheiten.`,
     );
   });
 
@@ -78,7 +78,7 @@ describe("stresstest r3 1/2: the box counts calendar days of the plan", () => {
     );
     expect(state.plan.sessions.length).toBe(3);
     expect(limitsOf(state)).toContain(
-      "Zum Einstieg plant Arnold 3 statt 4 Trainingstage pro Woche, damit du dich gut erholst.",
+      "Zum Einstieg plant Arnold 3 statt 4 Trainingstage pro Woche, damit du dich gut erholst. Darin: 3 Krafteinheiten.",
     );
   });
 

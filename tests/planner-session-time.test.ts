@@ -132,6 +132,24 @@ describe("chosen strength days are strength sessions", () => {
     }
   });
 
+  test("fewer strength sessions than chosen days are always counted out", async () => {
+    const state = await planned({
+      minutes: 60,
+      strengthStand: BEGINNER,
+      run: true,
+      runGoals: ["fitness"],
+      runStand: { recent: "gt10", years: "1to3" },
+      trainingDays: ["mon", "tue", "thu", "fri"],
+      days: 6,
+      runDays: ["wed", "sat"],
+    });
+    const n = state.plan.sessions.length;
+    expect(n).toBeLessThan(4);
+    expect(limitsOf(state)).toContain(
+      `statt 6 Trainingstage pro Woche, damit du dich gut erholst. Darin: ${n} Krafteinheiten.`,
+    );
+  });
+
   test("answers with the old meaning of the days: fewer sessions are explained", async () => {
     const r = await stressPlan({
       training: {

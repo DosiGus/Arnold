@@ -192,8 +192,17 @@ function beginnerDaysLine(
   const askedDays =
     profile.days_total ??
     (chosen.size > 0 ? chosen.size : extra ? null : profile.days_per_week);
-  if (askedDays !== null && planDays < askedDays)
-    return say(planDays, askedDays, "Trainingstag", "Trainingstage");
+  if (askedDays !== null && planDays < askedDays) {
+    // Fewer strength sessions than chosen strength days: the number is said,
+    // not only the total (22.12.2026).
+    const sessions = facts.strength_sessions;
+    const strengthLess =
+      profile.days_total !== undefined &&
+      strength &&
+      running &&
+      sessions < Math.max(fixed.length, profile.days_per_week);
+    return `${say(planDays, askedDays, "Trainingstag", "Trainingstage")}${strengthLess ? ` Darin: ${times(sessions, "Krafteinheit", "Krafteinheiten")}.` : ""}`;
+  }
   // Days shared by strength and runs ("split") are no strength days yet.
   const shared = running && profile.run_placement === "split";
   const askedStrength =
