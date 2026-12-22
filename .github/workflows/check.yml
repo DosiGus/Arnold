@@ -1,11 +1,14 @@
-# Runs the same checks as `npm run check` plus the format check on every push
-# and pull request, split into parallel jobs. The last job, `check`, mirrors
-# all of them: branch protection, the deploy script and `gh pr checks` read
-# that one name. `main` only accepts changes once it is green.
+# Runs the same checks as `npm run check` plus the format check, split into
+# parallel jobs: on every pull request and on main. A branch without a pull
+# request is not checked, or each commit would be checked twice; start it by
+# hand if needed. The last job, `check`, mirrors all of them: branch
+# protection, the deploy script and `gh pr checks` read that one name. `main`
+# only accepts changes once it is green.
 name: check
 
 on:
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
@@ -61,14 +64,14 @@ jobs:
         run: npx vitest run --shard=${{ matrix.shard }}/2
 
   e2e:
-    name: e2e (${{ matrix.browser }} ${{ matrix.shard }}/2)
+    name: e2e (${{ matrix.browser }} ${{ matrix.shard }}/3)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         browser: [chromium, webkit]
-        shard: [1, 2]
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -94,21 +97,25 @@ jobs:
 
       - name: Install Playwright browser
         run: |
-          if [ "${{ steps.pwcache.outputs.cache-hit }}" = "true" ]; then
-            # Browser files are cached; only the system libraries are missing.
-            npx playwright install-deps ${{ matrix.browser }}
-            exit 0
-          fi
-          # GitHub runners sometimes hang while downloading browsers: cap each try, retry up to 3 times.
-          for attempt in 1 2 3; do
-            timeout 300 npx playwright install --with-deps ${{ matrix.browser }} && exit 0
+          # Starts already (cached browser, libraries on the runner): done.
+          starts() {
+            timeout 60 node -e '
+              require("@playwright/test")[process.argv[1]].launch()
+                .then((b) => b.close())
+                .catch(() => process.exit(1));
+            ' "${{ matrix.browser }}"
+          }
+          starts && exit 0
+          # GitHub runners sometimes hang here: cap each try, then try again.
+          for attempt in 1 2 3 4; do
+            timeout --kill-after=10 150 npx playwright install --with-deps ${{ matrix.browser }} && starts && exit 0
             echo "playwright install attempt $attempt failed or timed out"
-            sleep 10
+            sleep 5
           done
           exit 1
 
       - name: Browser tests (Playwright)
-        run: npx playwright test --project=${{ matrix.browser }} --shard=${{ matrix.shard }}/2
+        run: npx playwright test --project=${{ matrix.browser }} --shard=${{ matrix.shard }}/3
 
       - name: Keep Playwright report on failure
         if: failure()
