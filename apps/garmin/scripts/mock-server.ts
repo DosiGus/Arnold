@@ -1617,13 +1617,14 @@ async function runE2e(port: number, fixturesDir: string, file: string) {
     }
   }
   for (const [name, payload] of strength) {
-    const first = await call("POST", `${BASE}/workouts`, payload, auth);
+    const path = name === "cardio" ? "/cardio" : "/workouts";
+    const first = await call("POST", `${BASE}${path}`, payload, auth);
     if (first.status !== 200) console.log(JSON.stringify(first.body));
     check(
       `${name}: Server-Schema nimmt die Einheit an`,
       first.status === 200 && first.body?.replayed === false,
     );
-    const again = await call("POST", `${BASE}/workouts`, payload, auth);
+    const again = await call("POST", `${BASE}${path}`, payload, auth);
     check(
       `${name}: Wiederholung ist dieselbe Einheit (replayed)`,
       again.status === 200 &&
