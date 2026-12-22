@@ -325,7 +325,11 @@ describe("shorten: properties (I-15, P31)", () => {
         r.items.map((x) => x.plan_item_id),
         label(i),
       ).toContain(main.plan_item_id);
-      expect(setsOf(r, main.plan_item_id), label(i)).toBe(main.sets);
+      if (req.scope === "today")
+        expect(setsOf(r, main.plan_item_id), label(i)).toBeGreaterThanOrEqual(
+          Math.min(2, main.sets as number),
+        );
+      else expect(setsOf(r, main.plan_item_id), label(i)).toBe(main.sets);
       expect(r.items[0]?.plan_item_id, label(i)).toBe(main.plan_item_id);
       for (const item of r.items) {
         expect(ids, label(i)).toContain(item.plan_item_id);
@@ -343,6 +347,8 @@ describe("shorten: properties (I-15, P31)", () => {
   test("focus groups are never cut", () => {
     for (const i of CASE_NUMBERS) {
       const req = build(i);
+      // Today the time wins over these limits (owner, 22.12.2026).
+      if (req.scope === "today") continue;
       const r = shorten(req);
       for (const item of req.session.items) {
         const muscles =
@@ -405,6 +411,8 @@ describe("shorten: properties (I-15, P31)", () => {
   test("no main group falls below 4 weekly sets through shortening (AB-45)", () => {
     for (const i of CASE_NUMBERS) {
       const req = build(i);
+      // Today the time wins over these limits (owner, 22.12.2026).
+      if (req.scope === "today") continue;
       const r = shorten(req);
       const groups = req.leg_split ? MAIN_GROUPS_LEG_SPLIT : MAIN_GROUPS;
       const before = fractionalSets(

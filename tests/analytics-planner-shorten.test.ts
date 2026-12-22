@@ -427,29 +427,36 @@ describe("shorten: limit of 15 minutes (G-18, R-F65-07)", () => {
 });
 
 describe("shorten: protections (R-F64-02, I-15, AB-45)", () => {
+  // For more than one day; "today" cuts on until it fits (below).
+  const overWeek: typeof request = (rows, available, over) => ({
+    ...request(rows, available, over),
+    scope: "week",
+  });
   test("focus groups are never cut", () => {
-    const r = shorten(request(UPPER, 20, { focus_muscle_groups: ["biceps"] }));
+    const r = shorten(overWeek(UPPER, 20, { focus_muscle_groups: ["biceps"] }));
     expect(idsOf(r)).toContain("p-curl");
     expect(r.items.find((i) => i.plan_item_id === "p-curl")?.sets).toBe(3);
   });
 
   test("a focus volume group protects its exercises too", () => {
     const r = shorten(
-      request(UPPER, 20, { focus_muscle_groups: ["shoulders"] }),
+      overWeek(UPPER, 20, { focus_muscle_groups: ["shoulders"] }),
     );
     expect(idsOf(r)).toContain("p-raise");
     expect(idsOf(r)).toContain("p-ohp");
   });
 
   test("preferred exercises go last within a step", () => {
-    const r = shorten(request(UPPER, 30, { preferred_exercise_ids: ["curl"] }));
+    const r = shorten(
+      overWeek(UPPER, 30, { preferred_exercise_ids: ["curl"] }),
+    );
     expect(r.dropped.indexOf("p-curl")).toBeGreaterThan(
       r.dropped.indexOf("p-pushdown"),
     );
   });
 
   test("rest of a compound never falls below the minimum", () => {
-    const r = shorten(request(UPPER, 20, { supersets_allowed: false }));
+    const r = shorten(overWeek(UPPER, 20, { supersets_allowed: false }));
     for (const item of r.items) {
       const row = UPPER.find((u) => `p-${u.id}` === item.plan_item_id);
       if (row?.compound && item.rest_seconds !== null)
@@ -461,7 +468,7 @@ describe("shorten: protections (R-F64-02, I-15, AB-45)", () => {
     // Chest has no sets elsewhere: the bench keeps its sets and the unit
     // stays above the time, nothing makes chest fall below 4.
     const r = shorten(
-      request(UPPER, 15, {
+      overWeek(UPPER, 15, {
         week_sets_other: { chest: 0, back: 0, shoulders: 0 },
       }),
     );
@@ -475,7 +482,7 @@ describe("shorten: protections (R-F64-02, I-15, AB-45)", () => {
 
   test("unknown sets elsewhere (null) block the cut instead of counting as 0", () => {
     const blocked = shorten(
-      request(UPPER, 20, {
+      overWeek(UPPER, 20, {
         week_sets_other: { chest: 12, back: 12, shoulders: null },
       }),
     );
@@ -484,7 +491,7 @@ describe("shorten: protections (R-F64-02, I-15, AB-45)", () => {
   });
 
   test("an exercise without muscle information is not cut", () => {
-    const req = request(UPPER, 20);
+    const req = overWeek(UPPER, 20);
     const r = shorten({
       ...req,
       muscles: { ...req.muscles, curl: { primary: [], secondary: [] } },
@@ -493,7 +500,7 @@ describe("shorten: protections (R-F64-02, I-15, AB-45)", () => {
   });
 
   test("no new exercise, no new id, sets never rise", () => {
-    const req = request(UPPER, 20);
+    const req = overWeek(UPPER, 20);
     const r = shorten(req);
     for (const item of r.items) {
       const before = req.session.items.find(
@@ -503,6 +510,28 @@ describe("shorten: protections (R-F64-02, I-15, AB-45)", () => {
       expect(item.sets as number).toBeLessThanOrEqual(before?.sets as number);
     }
   });
+});
+
+describe("shorten: today never takes longer than the time at hand (owner, 22.12.2026)", () => {
+  test.each([15, 20, 25, 30])(
+    "%i minutes: it fits, a main lift with two sets or more stays",
+    (minutes) => {
+      const r = shorten(
+        request(UPPER, minutes, {
+          supersets_allowed: false,
+          focus_muscle_groups: ["shoulders", "biceps"],
+          week_sets_other: { chest: 0, back: 0, shoulders: null },
+        }),
+      );
+      expect(r.fits).toBe(true);
+      expect(r.estimate.strength_minutes!).toBeLessThanOrEqual(minutes);
+      const bench = r.items.find((i) => i.plan_item_id === "p-bench");
+      expect(bench?.sets).toBeGreaterThanOrEqual(2);
+      // Every exercise is either still there or named as dropped.
+      expect(r.items.length + r.dropped.length).toBe(UPPER.length);
+      expect(r.steps.length).toBeGreaterThan(0);
+    },
+  );
 });
 
 describe("shorten: unknown is not 0, determinism, scope", () => {
