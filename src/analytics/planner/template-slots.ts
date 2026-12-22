@@ -20,8 +20,8 @@ import {
   NO_JUMP_AREAS,
   protectedAreasOf,
   rankedCandidates,
-  type PlannedSlot,
   type RankedCandidate,
+  type PlannedSlot,
   type SlotFilterExtra,
 } from "./candidates.js";
 import {
@@ -706,6 +706,12 @@ export interface SessionSlotsInput {
   prefer_patterns?: Readonly<Record<string, Pattern>>;
   /** List the places the session could still open (`offers`). */
   with_offers?: boolean;
+  /**
+   * Rankings already made for this profile and catalog. `planTemplate` builds
+   * a week many times while it fits the sets; a place asks for the same
+   * ranking each time. One map per planning, never shared between profiles.
+   */
+  rank_cache?: Map<string, readonly RankedCandidate[]>;
 }
 
 export type SlotHint =
@@ -1198,18 +1204,29 @@ function rankedFor(
   firstTop: ExerciseTraits | null,
   usedIds: ReadonlySet<string> = new Set(),
 ): Built["top"][] {
-  let ranked = rankedCandidates(
-    slot,
-    input.profile,
-    input.catalog,
-    input.used_runner_types ?? [],
-  );
+  const used = input.used_runner_types ?? [];
+  // Everything of the place `rankedCandidates` reads; profile and catalog are
+  // the same for the whole map.
+  const key = JSON.stringify([
+    slot.slot_id,
+    slot.role,
+    slot.filter,
+    slot.leg_damage_max,
+    slot.runner_slot_type,
+    slot.reps_max ?? slot.reps_min,
+    used,
+  ]);
+  let all = input.rank_cache?.get(key);
+  if (all === undefined) {
+    all = rankedCandidates(slot, input.profile, input.catalog, used);
+    input.rank_cache?.set(key, all);
+  }
   // W2-09a: an exercise represents one slot of the session; a later slot
   // takes the next candidate (two pull slots are not the same pull-up).
   // Stresstest r2 (D): a place whose every candidate already leads another
   // place of the session has no choice of its own and falls away (was: the
   // same exercise twice, a proposal the check then refused).
-  ranked = ranked.filter((c) => !usedIds.has(c.exercise.exercise_id));
+  let ranked = all.filter((c) => !usedIds.has(c.exercise.exercise_id));
   // The slot's filter keeps only that pattern, so every later candidate
   // list (candidatesFor) agrees with the representative.
   const wanted = input.prefer_patterns?.[slot.slot_id];

@@ -101,6 +101,7 @@ import {
   mobilitySlots,
   pickTemplate,
   sessionSlots,
+  type SessionSlotsInput,
   type SessionSlotsResult,
 } from "./template-slots.js";
 import {
@@ -2189,6 +2190,7 @@ export function planTemplate(
     mobility: MobilitySlot[];
     restI: number;
   }
+  const rankCache: NonNullable<SessionSlotsInput["rank_cache"]> = new Map();
   const buildSessions = (
     setsBySlot: Readonly<Record<string, number>> | undefined,
     keep: ReadonlySet<string>,
@@ -2277,6 +2279,7 @@ export function planTemplate(
         leg_day_within_48h: near(s.day),
         priority,
         used_runner_types: [...usedRunner],
+        rank_cache: rankCache,
         ...(setsBySlot ? { sets_by_slot: setsBySlot } : {}),
         ...(withOffers ? { with_offers: true } : {}),
         ...(keep.size > 0 ? { keep_slots: [...keep] } : {}),

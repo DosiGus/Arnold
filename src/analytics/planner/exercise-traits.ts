@@ -136,10 +136,27 @@ function deriveLegDamage(exercise: PlannerExercise): "none" | "high" {
 }
 
 /**
+ * Traits per exercise object. The planner asks for the same few hundred
+ * objects many thousand times while it fills a week; they never change
+ * within a run, and the entry goes with the object.
+ */
+const TRAITS = new WeakMap<PlannerExercise, ExerciseTraits>();
+
+/**
  * Traits of an exercise. A catalog exercise gets its table row; an own
- * exercise is derived and marked `derived: true`.
+ * exercise is derived and marked `derived: true`. Treat both the exercise
+ * and the result as read-only.
  */
 export function traitsOf(exercise: PlannerExercise): ExerciseTraits {
+  let traits = TRAITS.get(exercise);
+  if (traits === undefined) {
+    traits = Object.freeze(buildTraits(exercise));
+    TRAITS.set(exercise, traits);
+  }
+  return traits;
+}
+
+function buildTraits(exercise: PlannerExercise): ExerciseTraits {
   const row = TABLE.get(exercise.exercise_id);
   const compound = exercise.mechanic === "compound";
   const mode = exercise.default_execution_mode;
