@@ -206,6 +206,8 @@ class OutboxSender {
                 e["s"] = Outbox.STATUS_DUPLICATE;
             } else if (errorCode != null && (errorCode as String).equals("CONFIRMATION_REQUIRED")) {
                 e["s"] = Outbox.STATUS_UNUSUAL;
+            } else if (errorCode != null && (errorCode as String).equals("ACCOUNT_MISMATCH")) {
+                e["o"] = OwnerStamps.NOT_MINE;   // the server says it is not this account's: held, not sent again
             } else {
                 e["s"] = Outbox.STATUS_REJECTED;
                 e["e"] = errorCode == null ? code.toString() : errorCode;
@@ -230,10 +232,16 @@ class OutboxSender {
             (_health as HealthSender).cancel();   // the workout never waits for health values
         }
         var handler = new OutboxSendHandler(self, uuid);
-        var request = new ApiRequest(Communications.HTTP_REQUEST_METHOD_POST, "/workouts", entry["b"] as Dictionary, handler.method(:onDone));
+        var request = new ApiRequest(Communications.HTTP_REQUEST_METHOD_POST, pathOf(entry["b"] as Dictionary), entry["b"] as Dictionary, handler.method(:onDone));
+        request.account = Owners.headerOf(entry);
         _current = request;
         _client.enqueue(request);
         changed();
+    }
+
+    // Only a cardio session carries the time it ran; everything else in this outbox is a strength training.
+    static function pathOf(body as Dictionary) as String {
+        return body.hasKey("timer_s") ? "/cardio" : "/workouts";
     }
 
     // A new request for the same workout with one confirmation flag; it is frozen again.

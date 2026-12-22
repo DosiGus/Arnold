@@ -52,7 +52,9 @@ class ApiClient {
         _language = language;
     }
 
+    // A request belongs to the connection it was queued under: it is never sent with a later token (see pump).
     function enqueue(request as ApiRequest) as Void {
+        request.token = _token;
         _queue.add(request);
         pump();
     }
@@ -117,20 +119,38 @@ class ApiClient {
     }
 
     hidden function pump() as Void {
-        if (_inFlight != null || _pausing) {
+        var request = nextToSend();
+        while (request != null && !sameToken((request as ApiRequest).token, _token)) {
+            // Queued for another connection (the watch was signed out or connected again since): it is not sent.
+            // Its owner hears "not now" and keeps what it wanted to send.
+            _queue.remove(request as ApiRequest);
+            (request as ApiRequest).callback.invoke(0, null, WAITING);
+            request = nextToSend();
+        }
+        if (request == null) {
             return;
         }
-        var next = null;
+        launch(request as ApiRequest);
+    }
+
+    // The first request that may go now; null while one is on its way, during a pause, or when none waits.
+    hidden function nextToSend() as ApiRequest or Null {
+        if (_inFlight != null || _pausing) {
+            return null;
+        }
         for (var i = 0; i < _queue.size(); i++) {
             if (!_queue[i].waiting) {
-                next = _queue[i];
-                break;
+                return _queue[i];
             }
         }
-        if (next == null) {
-            return;
-        }
-        var request = next as ApiRequest;
+        return null;
+    }
+
+    hidden function sameToken(a as String or Null, b as String or Null) as Boolean {
+        return a == null ? b == null : (b != null && (a as String).equals(b as String));
+    }
+
+    hidden function launch(request as ApiRequest) as Void {
         _inFlight = request;
         _ticket++;
         _scheduler.schedule(RetryPolicy.REQUEST_TIMEOUT_MS, method(:onTimeout));
@@ -177,6 +197,9 @@ class ApiClient {
         }
         if (_token != null) {
             headers["Authorization"] = "Bearer " + (_token as String);
+        }
+        if (request.account != null) {
+            headers["X-Arnold-Account"] = request.account as String;
         }
         if (request.etag != null) {
             headers["If-None-Match"] = request.etag as String;

@@ -14,7 +14,7 @@ class MobMemRig {
     function initialize(count as Number, seconds as Number) {
         clock = new FakeClock();
         clock.now = 1700000000;
-        var store = new MemoryStore();
+        var store = TestAccount.store();
         var all = [] as Array;
         for (var i = 0; i < count; i++) {
             all.add({ "c" => "mob_cat_cow", "n" => "Übung " + i, "h" => "Ruhig atmen", "s" => 2, "t" => seconds, "r" => null });

@@ -166,11 +166,15 @@ class RunSender {
                 confirmed(uuid);
                 return;
             }
-            e["s"] = RunOutbox.STATUS_REJECTED;
-            e["e"] = errorCode == null ? code.toString() : errorCode;
-            var text = errorTextOf2(data);
-            if (text != null) {
-                e["m"] = text;
+            if (errorCode != null && (errorCode as String).equals("ACCOUNT_MISMATCH")) {
+                e["o"] = OwnerStamps.NOT_MINE;   // the server says it is not this account's: held, never dropped
+            } else {
+                e["s"] = RunOutbox.STATUS_REJECTED;
+                e["e"] = errorCode == null ? code.toString() : errorCode;
+                var text = errorTextOf2(data);
+                if (text != null) {
+                    e["m"] = text;
+                }
             }
         }
         _outbox.update(uuid, e);
@@ -188,6 +192,7 @@ class RunSender {
         }
         var handler = new RunSendHandler(self, uuid);
         var request = new ApiRequest(Communications.HTTP_REQUEST_METHOD_POST, "/runs", entry["b"] as Dictionary, handler.method(:onDone));
+        request.account = Owners.headerOf(entry);
         _current = request;
         tries++;
         _client.enqueue(request);

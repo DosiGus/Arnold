@@ -45,6 +45,16 @@ export const formatUserCode = (code: string) =>
 /** "Arnold · 3f9a": Arnold keeps no name or e-mail (07 D-26). */
 export const accountLabel = (userId: string) => `Arnold · ${userId.slice(-4)}`;
 
+/**
+ * The account key of the watch contract: stable per account, the same for
+ * every pairing, and not reversible to the user id.
+ */
+export const accountKey = (userId: string) =>
+  createHash("sha256")
+    .update(`arnold:watch-account:v1:${userId}`)
+    .digest("hex")
+    .slice(0, 24);
+
 async function start(runtime: DatabaseArnoldRuntime, call: WatchCall) {
   const parsed = WatchPairStartRequestSchema.safeParse(call.body);
   if (!parsed.success) throw new WatchApiError("VALIDATION_ERROR", 422);
@@ -109,6 +119,7 @@ async function token(runtime: DatabaseArnoldRuntime, call: WatchCall) {
         access_token: accessToken,
         device_id: deviceId,
         account_label: accountLabel(row.user_id),
+        account_key: accountKey(row.user_id),
       }),
     };
   return {

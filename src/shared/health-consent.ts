@@ -24,7 +24,7 @@ export const HEALTH_CONSENT_TEXT_VERSION = "2026-12-22";
 export const HEALTH_CONSENT_DAILY_TEXT_VERSION = "2026-12-22-tageswerte";
 
 const WATCH_VALUES =
-  "Wenn du einwilligst, speichert Arnold zu jedem Training und Lauf, den du mit der Arnold-App auf deiner Garmin-Uhr aufzeichnest, deine Messwerte: Puls (Verlauf, Durchschnitt, Höchstwert und Zeit in deinen Pulszonen), die Grenzen deiner Pulszonen, Kalorien, Body Battery, Stress und Ruhepuls vor und nach dem Training sowie Trainingseffekt und Erholungszeit, soweit deine Uhr sie liefert.";
+  "Wenn du einwilligst, speichert Arnold zu jedem Training und Lauf, den du mit der Arnold-App auf deiner Garmin-Uhr aufzeichnest, deine Messwerte: Puls (Verlauf, Durchschnitt, Höchstwert, Zeit in deinen Pulszonen und Zeit im Pulsziel eines Laufs), die Grenzen deiner Pulszonen, Kalorien, Body Battery, Stress und Ruhepuls vor und nach dem Training sowie Trainingseffekt und Erholungszeit, soweit deine Uhr sie liefert.";
 const DAILY_VALUES =
   "Dazu holt Arnold deine Tageswerte aus Garmin Connect, wenn du die Übersicht öffnest: Ruhepuls, Stress, Body Battery, Herzfrequenzvariabilität, Schlaf, Atmung, Blutsauerstoff, Hauttemperatur, Schritte und Aktivität, Kalorien sowie Fitnesswerte wie VO2max und Trainingsbereitschaft, soweit Garmin sie bereitstellt.";
 const HEALTH_DATA = "Das sind Gesundheitsdaten.";

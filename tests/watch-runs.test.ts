@@ -318,7 +318,12 @@ describe("GET /runs/upcoming and GET /runs/:id", () => {
     const etag = response.headers.get("etag")!;
     expect(etag).toMatch(/^"[0-9a-f]{64}"$/);
     const list = WatchRunsUpcomingSchema.parse(await response.json());
-    expect(list).toMatchObject({ d: berlinDay(), hc: false, next: null });
+    expect(list).toMatchObject({
+      d: berlinDay(),
+      hc: false,
+      ms: 86_400,
+      next: null,
+    });
     expect(list.runs).toHaveLength(1);
     expect(list.runs[0]).toMatchObject({ id, d: berlinDay(), m: 45, dm: null });
     const again = await call("GET", "/runs/upcoming", a.token, undefined, {
@@ -614,12 +619,26 @@ describe("heart rate, zone bounds and no_sensor", () => {
   it("drops heart rate and zone bounds without the consent and says so", async () => {
     const a = await athlete();
     const call = await serve([a]);
-    const body = result({ hr });
+    // Watch apps up to 0.3.0 send calories and training effect unasked.
+    const body = result({
+      hr,
+      calories_kcal: 512,
+      te_aerobic: 3.4,
+      te_anaerobic: 0.5,
+    });
     const saved = await call("POST", "/runs", a.token, body);
     expect(saved.status).toBe(201);
     expect(WatchRunResponseSchema.parse(await saved.json())).toMatchObject({
       hr_discarded: true,
     });
+    // the same upload again is still a replay, not another content
+    expect((await call("POST", "/runs", a.token, body)).status).toBe(200);
+    expect(
+      await rows(
+        "select calories_kcal, te_aerobic, te_anaerobic from arnold.runs where user_id = $1",
+        [a.userId],
+      ),
+    ).toEqual([{ calories_kcal: null, te_aerobic: null, te_anaerobic: null }]);
     const [run] = await rows(
       `select hr_status, hr_avg_bpm, hr_max_bpm, hr_zone_seconds from arnold.runs where user_id = $1`,
       [a.userId],
@@ -647,16 +666,23 @@ describe("heart rate, zone bounds and no_sensor", () => {
     const a = await athlete();
     await grantConsent(a);
     const call = await serve([a]);
-    const body = result({ hr, segments: [{ ...lap(0), hr: [138, 150] }] });
+    const body = result({
+      hr,
+      calories_kcal: 512,
+      te_aerobic: 3.4,
+      segments: [{ ...lap(0), hr: [138, 150] }],
+    });
     const saved = await call("POST", "/runs", a.token, body);
     expect(saved.status).toBe(201);
     const response = WatchRunResponseSchema.parse(await saved.json());
     expect(response.hr_discarded).toBe(false);
     const [run] = await rows(
-      "select hr_status, hr_avg_bpm, hr_max_bpm, hr_zone_seconds from arnold.runs where user_id = $1",
+      "select hr_status, hr_avg_bpm, hr_max_bpm, hr_zone_seconds, calories_kcal, te_aerobic from arnold.runs where user_id = $1",
       [a.userId],
     );
     expect(run).toMatchObject({
+      calories_kcal: 512,
+      te_aerobic: 3.4,
       hr_status: "recorded",
       hr_avg_bpm: 140,
       hr_max_bpm: 162,

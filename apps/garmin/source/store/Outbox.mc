@@ -8,8 +8,8 @@ import Toybox.Lang;
 //
 //   out:index   ids (the workout uuids), oldest first
 //   out:<id>    { "u": uuid, "b": request, "t": saved at, "n": tries, "s": status,
-//                 "e": error code, "m": error text, "q": asked about it at }
-class Outbox {
+//                 "e": error code, "m": error text, "q": asked about it at, "o": account stamp }
+class Outbox extends OwnedOutbox {
     enum Status {
         STATUS_READY,       // to be sent (again)
         STATUS_DUPLICATE,   // the server has the same workout already: ask the user
@@ -19,46 +19,23 @@ class Outbox {
 
     const STALE_AFTER_S as Number = 14 * 24 * 3600;
 
-    private var _store as KeyValueStore;
-
     function initialize(store as KeyValueStore) {
-        _store = store;
+        OwnedOutbox.initialize(store);
     }
 
-    // Ids of the entries that can be read, oldest first.
-    function ids() as Array<String> {
-        var raw = _store.getValue(StoreKeys.OUTBOX_INDEX);
-        var list = [] as Array<String>;
-        if (!(raw instanceof Array)) {
-            return list;
-        }
-        for (var i = 0; i < (raw as Array).size(); i++) {
-            var id = (raw as Array)[i];
-            if (id instanceof String && get(id as String) != null) {
-                list.add(id as String);
-            }
-        }
-        return list;
+    function indexKey() as String {
+        return StoreKeys.OUTBOX_INDEX;
     }
 
-    function count() as Number {
-        return ids().size();
+    function entryKey(id as String) as String {
+        return StoreKeys.outbox(id);
     }
 
-    function contains(id as String) as Boolean {
-        return get(id) != null;
-    }
-
-    function get(id as String) as Dictionary or Null {
-        var raw = _store.getValue(StoreKeys.outbox(id));
-        if (!(raw instanceof Dictionary)) {
-            return null;
+    function readable(entry as Dictionary) as Boolean {
+        if (entry["b"] instanceof Dictionary && entry["t"] instanceof Number && entry["s"] instanceof Number) {
+            return true;
         }
-        var entry = raw as Dictionary;
-        if (!(entry["b"] instanceof Dictionary) || !(entry["t"] instanceof Number) || !(entry["s"] instanceof Number)) {
-            return null;
-        }
-        return entry;
+        return false;
     }
 
     // Saves a new entry with a frozen request: the entry first, then the index.
@@ -67,27 +44,8 @@ class Outbox {
         if (contains(id)) {
             return false;
         }
-        var entry = { "u" => id, "b" => request, "t" => now, "n" => 0, "s" => STATUS_READY, "q" => now };
-        _store.setValue(StoreKeys.outbox(id), entry as Application.Storage.ValueType);
-        var list = rawIds();
-        list.add(id);
-        _store.setValue(StoreKeys.OUTBOX_INDEX, list as Application.Storage.ValueType);
+        put(id, { "u" => id, "b" => request, "t" => now, "n" => 0, "s" => STATUS_READY, "q" => now });
         return true;
-    }
-
-    function update(id as String, entry as Dictionary) as Void {
-        _store.setValue(StoreKeys.outbox(id), entry as Application.Storage.ValueType);
-    }
-
-    function remove(id as String) as Void {
-        var list = rawIds();
-        list.remove(id);
-        if (list.size() == 0) {
-            _store.deleteValue(StoreKeys.OUTBOX_INDEX);
-        } else {
-            _store.setValue(StoreKeys.OUTBOX_INDEX, list as Application.Storage.ValueType);
-        }
-        _store.deleteValue(StoreKeys.outbox(id));
     }
 
     // Entries that waited longer than 14 days since they were saved or last asked about.
@@ -102,18 +60,5 @@ class Outbox {
             }
         }
         return out;
-    }
-
-    hidden function rawIds() as Array<String> {
-        var raw = _store.getValue(StoreKeys.OUTBOX_INDEX);
-        var list = [] as Array<String>;
-        if (raw instanceof Array) {
-            for (var i = 0; i < (raw as Array).size(); i++) {
-                if ((raw as Array)[i] instanceof String) {
-                    list.add((raw as Array)[i] as String);
-                }
-            }
-        }
-        return list;
     }
 }

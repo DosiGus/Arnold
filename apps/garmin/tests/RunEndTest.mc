@@ -351,7 +351,7 @@ class EndRig {
     }
 
     function built() as Dictionary {
-        return RunUpload.build(sim.session, consent, sim.parts.zones, sim.parts.clock.utcOffsetMinutes());
+        return RunUpload.build(sim.session, consent, sim.parts.zones, sim.parts.clock.utcOffsetMinutes(), RunCache.DEFAULT_MAX_RUN_S);
     }
 
     static function accepted(rig as EndRig) as Void {
@@ -705,8 +705,12 @@ function heartRateAndZoneBoundsGoOnlyWithTheConsent(logger as Logger) as Boolean
     Test.assertEqual(Wire.numberAt(Wire.list(hr, "zone_s"), 2), 100);   // 140 bpm is zone 3 here, all 100 s
     Test.assert(Wire.present(((yes["segments"] as Array)[0] as Dictionary), "hr"));
     // the same run without the consent: no value of the heart anywhere
-    var without = new EndRig(new RunSim(plan, 0, false), 300, 100, false);
+    var silent = new RunSim(plan, 0, false);
+    var without = new EndRig(silent, 300, 100, false);
+    silent.session.calories = 612;
+    silent.session.effect10 = 34;
     var no = without.built();
+    Test.assert(Wire.missing(no, "calories_kcal") && Wire.missing(no, "te_aerobic"));
     Expect.equal(PayloadCheck.problem(no, false), null);
     Test.assert(Wire.missing(no, "hr"));
     var text = RunJson.write(no);
@@ -723,7 +727,7 @@ function heartRateAndZoneBoundsGoOnlyWithTheConsent(logger as Logger) as Boolean
     Test.assert(RunUpload.validBounds(null) == null);
     Test.assert(RunUpload.validBounds([100, 120, 140, 160, 180, 200] as Array<Number>) != null);
     // the consent that counts is what the server said last; nothing known is "no"
-    var store = new MemoryStore();
+    var store = TestAccount.store();
     Test.assert(!RunConsent.isOn(store));
     return true;
 }
@@ -849,7 +853,7 @@ function aRunSavedBeforeACrashIsOneRunAtArnold(logger as Logger) as Boolean {
     var clock = sim.parts.clock as FakeClock;
     clock.now += 100;
     Test.assert(sim.session.save());
-    var expected = RunUpload.build(sim.session, true, sim.parts.zones, sim.parts.clock.utcOffsetMinutes());
+    var expected = RunUpload.build(sim.session, true, sim.parts.zones, sim.parts.clock.utcOffsetMinutes(), RunCache.DEFAULT_MAX_RUN_S);
     // the app opens again: new objects over the same storage
     var transport = new FakeTransport();
     var client = new ApiClient("http://mock/api/watch/v1", transport, new FakeScheduler());
@@ -897,7 +901,7 @@ function aRunStillRunningIsNotQueuedByTheRecovery(logger as Logger) as Boolean {
     Test.assertEqual(transport.sentCount(), 0);
     Test.assert(new RunJournal(sim.store).hasInterrupted());   // it can still be continued
     // nothing at all: nothing happens
-    var empty = new MemoryStore();
+    var empty = TestAccount.store();
     var other = new RunSender(client, new RunOutbox(empty), new RunJournal(empty), sim.parts.clock, new CallCounter().method(:onCall));
     Test.assert(!RunHandover.recover(other, new RunParts(new RunJournal(empty), sim.parts.clock, new Settings(empty), sim.source, sim.backend, null, null), false));
     return true;
@@ -930,7 +934,7 @@ function theHintLineOfTheAlarmsFitsEveryDisplayOnEveryRunType(logger as Logger) 
                 Test.assertMessage(dc.getTextWidthInPixels(drawn[l].text, drawn[l].font) <= dc.getWidth(), message + " width of '" + drawn[l].text + "'");
             }
             Test.assertMessage(found, message + " is on the screen: " + ViewRig.heights(dc, page.lines));
-            RunLayout.draw(dc, page.lines, page.zone, 0, 0);
+            RunLayout.draw(dc, page.lines, page.zone);
         }
         Test.assertMessage(seen > 0, "sim " + i + " showed no hint at all");
         shownAnywhere += seen;
@@ -958,5 +962,36 @@ function printTheRequestsForTheEndToEndCheck(logger as Logger) as Boolean {
     Expect.equal(PayloadCheck.problem(base.queuedBody(), true), null);
     Expect.equal(PayloadCheck.problem(intervals.queuedBody(), true), null);
     Expect.equal(PayloadCheck.problem(tread.queuedBody(), false), null);
+    return true;
+}
+
+// A run of more than ten hours: sent in full when the server said it takes it (`ms`), else cut to ten hours, which every
+// server takes. What the server said survives the pruning of the list.
+(:test)
+function aRunOverTenHoursIsCutOnlyForAServerThatRefusesIt(logger as Logger) as Boolean {
+    var cache = new RunCache(new KeyValueStore());
+    var list = { "d" => "2026-12-22", "hc" => false, "runs" => [] as Array };
+    Test.assert(cache.putUpcoming(list as Dictionary, 1766400000, 60));
+    Test.assertEqual(cache.maxRunSeconds(), RunCache.DEFAULT_MAX_RUN_S);
+    list["ms"] = 86400;
+    Test.assert(cache.putUpcoming(list as Dictionary, 1766400000, 60));
+    Test.assertEqual(cache.maxRunSeconds(), 86400);
+    Test.assertEqual(RunUpload.capped(43200, 36000), 36000);
+    Test.assertEqual(RunUpload.capped(43200, 86400), 43200);
+    Test.assertEqual(RunUpload.capped(90000, 86400), 86400);
+    return true;
+}
+
+// The time in a heart rate target tells how high the heart rate was: it goes only with the consent. The time in a pace
+// target says nothing about the body and always goes.
+(:test)
+function theTimeInAHeartRateTargetGoesOnlyWithTheConsent(logger as Logger) as Boolean {
+    var plan = ViewRig.body(1, [ViewRig.seg(1, 1, 30, 1, 2, 3), ViewRig.seg(1, 1, 30, 2, 200, 300)] as Array, null);
+    for (var i = 0; i < 2; i++) {
+        var consent = i == 1;
+        var segments = new EndRig(new RunSim(plan, 0, false), 300, 100, consent).built()["segments"] as Array;
+        Test.assertEqual(Wire.missing(segments[0] as Dictionary, "tz"), !consent);
+        Test.assert(!Wire.missing(segments[1] as Dictionary, "tz"));
+    }
     return true;
 }

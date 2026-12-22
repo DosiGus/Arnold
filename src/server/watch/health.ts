@@ -17,6 +17,7 @@ import {
   WatchHealthResponseSchema,
 } from "../../shared/watch-contract.js";
 import type { DatabaseArnoldRuntime } from "../db/runtime.js";
+import { accountKey } from "./pairing.js";
 import {
   WatchApiError,
   watchEnvelope,
@@ -48,6 +49,7 @@ async function device(runtime: DatabaseArnoldRuntime, call: WatchCall) {
       paired: true,
       health_consent: consent,
       server_time_utc: utc(new Date()),
+      account_key: accountKey(context.userId),
     }),
   };
 }

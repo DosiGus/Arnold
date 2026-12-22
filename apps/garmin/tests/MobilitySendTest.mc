@@ -244,7 +244,7 @@ function thePlanVersionOfTheRoutineTravelsWithTheSessionOrNotAtAll(logger as Log
     Expect.equal(Expect.valueOf(body, "plan_version_id"), null);
     Expect.field(entry, "i", "s_1");
     // the cache keeps p when the answer has it, and loads an older answer without it
-    var cache = new MobilityCache(new MemoryStore());
+    var cache = new MobilityCache(TestAccount.store());
     var rig = new MobilityRig();
     var routine = rig.routine(1, 600);
     routine["p"] = "pv_x";

@@ -41,6 +41,8 @@ export const WatchErrorCodeSchema = z.enum([
   "SCHEMA_MISMATCH",
   "STORAGE_UNAVAILABLE",
   "DATE_IN_FUTURE",
+  /** Only sent to a request that named its account (X-Arnold-Account). */
+  "ACCOUNT_MISMATCH",
 ]);
 export const WatchErrorSchema = z.strictObject({
   ...envelope,
@@ -66,6 +68,17 @@ export const WatchPairStartResponseSchema = z.strictObject({
   expires_in: z.literal(600),
   interval: z.literal(5),
 });
+/**
+ * The account key: 24 lowercase hex characters, the same for every pairing of
+ * one account and nothing an account could be found by. The watch stamps each
+ * training with it and sends it back as `X-Arnold-Account` with every upload;
+ * a request that names another account than its token's is refused
+ * (ACCOUNT_MISMATCH), so a training recorded for one account can never be
+ * stored in another. Watch apps before 0.4.0 neither read the key nor send the
+ * header; for them nothing changes.
+ */
+export const WatchAccountKeySchema = z.string().regex(/^[0-9a-f]{24}$/);
+export const WATCH_ACCOUNT_HEADER = "x-arnold-account";
 export const WatchPairTokenRequestSchema = z.strictObject({
   device_code: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
 });
@@ -80,6 +93,8 @@ export const WatchPairTokenResponseSchema = z.union([
     access_token: z.string().regex(/^arn_w_[A-Za-z0-9_-]{43}$/),
     device_id: id,
     account_label: z.string().max(40),
+    /** Optional so answers of an older server still parse on a newer watch. */
+    account_key: WatchAccountKeySchema.optional(),
   }),
 ]);
 export const WatchDeviceResponseSchema = z.strictObject({
@@ -88,6 +103,8 @@ export const WatchDeviceResponseSchema = z.strictObject({
   paired: z.literal(true),
   health_consent: z.boolean(),
   server_time_utc: ArnoldUtcTimestampSchema,
+  /** A watch paired before the key existed learns it here. */
+  account_key: WatchAccountKeySchema.optional(),
 });
 export const WatchDeviceDeleteResponseSchema = z.strictObject({
   ...envelope,
@@ -106,12 +123,21 @@ export const WatchPlanMarkSchema = z.string().regex(/^[0-9a-f]{16}$/);
  * cardio (ARN-WP, optional, display only): the own cardio sessions of the
  * plan, wd=ISO weekday (absent: no fixed day), m=minutes, int=intensity,
  * mod=modality. `days` and `next` stay strength days. Older watch apps
- * ignore the field. */
+ * ignore the field.
+ * From app 0.4.0 the watch records cardio (POST /cardio), all optional:
+ * cr=1 the server takes it; cardio[].o=position of the session in the plan,
+ * sent back with the result; cardio[].ld=local date it was last done, so the
+ * watch hides it for the rest of that week; days[].cf=minutes of easy cardio
+ * after that strength day. days[].wd=ISO weekday of a strength day, absent
+ * when it has none; days[].ld (next day only)=local date it was last done, so
+ * the watch says "Wednesday" on a rest day instead of "Today". */
 export const WatchCardioSchema = z.strictObject({
   wd: z.number().int().min(1).max(7).optional(),
   m: z.number().int().min(1).max(600),
   int: z.enum(["easy", "moderate", "hard"]),
   mod: CardioModalitySchema,
+  o: positive.optional(),
+  ld: z.iso.date().optional(),
 });
 export const WatchPlanDirectorySchema = z
   .strictObject({
@@ -127,9 +153,13 @@ export const WatchPlanDirectorySchema = z
           c: integer,
           m: integer.nullable(),
           tag: text,
+          cf: positive.max(60).optional(),
+          wd: z.number().int().min(1).max(7).optional(),
+          ld: z.iso.date().optional(),
         }),
       )
       .min(1),
+    cr: z.literal(1).optional(),
     cardio: z.array(WatchCardioSchema).max(7).optional(),
   })
   .superRefine((v, ctx) => {
@@ -177,7 +207,9 @@ export const WatchCatalogEntrySchema = z.strictObject({
  * x=missing fields, h=hint, l=last time, n=note, a=alternative catalog indices,
  * hs=hold time target in seconds, sg=superset group of the session (both
  * optional, ARN-WP; older watch apps ignore them and read the seconds as
- * repetitions instead). */
+ * repetitions instead). w=ramp before the first working set as [reps, load_g]
+ * per step (optional, from app 0.4.0): shown only, never uploaded; older watch
+ * apps ignore it. */
 export const WatchPlanItemSchema = z
   .strictObject({
     id,
@@ -191,6 +223,11 @@ export const WatchPlanItemSchema = z
     a: z.array(integer).max(3).optional(),
     hs: positive.max(600).optional(),
     sg: positive.max(20).optional(),
+    w: z
+      .array(z.tuple([positive, positive]))
+      .min(1)
+      .max(5)
+      .optional(),
   })
   .refine((v) => !v.rr || v.rr[0] <= v.rr[1], "Invalid rep range.");
 /** p=plan version, id=session ID, n=session name; cat is local to this day. */
@@ -245,6 +282,45 @@ export const WatchWorkoutExerciseSchema = z.union([
     sets: z.array(WatchWorkoutSetSchema).min(1).max(30),
   }),
 ]);
+/**
+ * POST /cardio: a finished cardio session (from app 0.4.0). plan_version_id
+ * and order name the planned session (`cardio[].o` of the directory);
+ * after_strength is the cardio at the end of a strength day; neither is a free
+ * session. mod absent: not known, never guessed. The planned intensity is
+ * not sent back: it is no measurement of how hard it was. The heart rate follows with
+ * PUT /workouts/:session_uuid/health, only with the health consent.
+ */
+export const WatchCardioRequestSchema = z
+  .strictObject({
+    request_id: z.string().min(1).max(128),
+    session_uuid: z.uuid(),
+    plan_version_id: id.optional(),
+    order: positive.optional(),
+    after_strength: z.literal(true).optional(),
+    workout_date_local: z.iso.date(),
+    utc_offset_min: z.number().int().min(-840).max(840),
+    started_at_utc: ArnoldUtcTimestampSchema,
+    ended_at_utc: ArnoldUtcTimestampSchema,
+    /** Time the session ran, without pauses. */
+    timer_s: positive.max(36_000),
+    mod: CardioModalitySchema.optional(),
+    /** The one question at the end, 0-10; absent: skipped or not asked. */
+    srpe: z.number().int().min(0).max(10).optional(),
+    confirm_duplicate: z.boolean().optional(),
+  })
+  .refine(
+    (v) => (v.plan_version_id === undefined) === (v.order === undefined),
+    "plan_version_id and order come together.",
+  )
+  .refine(
+    (v) => !v.after_strength || v.order === undefined,
+    "Cardio after strength is no planned session.",
+  )
+  .refine(
+    (v) => Date.parse(v.ended_at_utc) >= Date.parse(v.started_at_utc),
+    "Session end precedes start.",
+  );
+export type WatchCardioRequest = z.infer<typeof WatchCardioRequestSchema>;
 export const WatchWorkoutRequestSchema = z
   .strictObject({
     request_id: z.string().min(1).max(128),

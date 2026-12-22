@@ -7,6 +7,9 @@ import { afterAll, afterEach, describe, expect, it } from "vitest";
 import express from "express";
 import type { Server } from "node:http";
 import { createHash, randomUUID } from "node:crypto";
+import { catalogForPlanner } from "../src/server/plan/planner-profile.js";
+import { swapAllowed } from "../src/server/watch/swaps.js";
+import { STARTER_EXERCISES } from "../src/shared/exercise-starter-catalog.js";
 import { readFileSync } from "node:fs";
 import {
   ArnoldDatasetSchema,
@@ -516,13 +519,18 @@ const sha16 = (value: unknown) =>
 
 describe("watch plan with hold, superset and cardio (W5-03)", () => {
   it("v1 without any of them: the same answer and mark as before", () => {
-    // Values taken from the code before W5-03 (demo plan, German).
+    // Days: values taken from the code before W5-03 (demo plan, German); the
+    // ramp (w, app 0.4.0) is the only addition, so without it nothing differs.
+    // The directory carries the tags of the days, so its mark moved with them.
     const demo = demoHistoryDataset(TODAY);
     const directory = buildDirectory(demo, "de");
-    expect(directory.v).toBe("49b5c07ea18d9972");
-    expect(sha16(directory)).toBe("8f5d0534e9357014");
+    expect(directory.v).toBe("16cd1edee34517e4");
+    expect(sha16(directory)).toBe("ddc9e89d9110db8c");
     expect(
-      directory.days.map((d) => sha16(buildSession(demo, d.id, "de"))),
+      directory.days.map((d) => {
+        const day = buildSession(demo, d.id, "de");
+        return sha16({ ...day, items: day.items.map(({ w: _w, ...i }) => i) });
+      }),
     ).toEqual(["da5350cdd3f7dd27", "0dad8b6c962180fe", "6c5f3516aa732cb6"]);
     const text = JSON.stringify([
       directory,
@@ -531,6 +539,29 @@ describe("watch plan with hold, superset and cardio (W5-03)", () => {
     expect(text).not.toMatch(/"cardio"|"hs"|"sg"/);
     // A plan without cardio is read the same through the cardio-aware view.
     expect(watchPlanView(demo)).toBe(demo);
+  });
+
+  it("the exercise the day is built around carries its ramp, as the plugin shows it", () => {
+    const demo = demoHistoryDataset(TODAY);
+    const proposals = proposeActivePlan(demo);
+    let ramps = 0;
+    for (const { id } of buildDirectory(demo, "de").days) {
+      const day = buildSession(demo, id, "de");
+      const shown = proposals.find((p) => p.session_id === id)!.exercises;
+      for (const item of day.items) {
+        const warmup = shown.find((e) => e.plan_item_id === item.id)!.warmup;
+        expect(item.w).toEqual(
+          warmup?.map((s) => [s.reps, Math.round(s.load_kg * 1000)]),
+        );
+        if (!item.w) continue;
+        ramps += 1;
+        // lighter than the first working set, which stays what it was
+        const first = day.cat[item.c]!.s[0]!;
+        expect(item.w.every(([, load]) => load < first[2]!)).toBe(true);
+      }
+      expect(day.items.filter((i) => i.w).length).toBeLessThanOrEqual(1);
+    }
+    expect(ramps).toBeGreaterThan(0);
   });
 
   it("items carry hs and sg; the seconds also stand as repetitions for old watches", () => {
@@ -557,8 +588,8 @@ describe("watch plan with hold, superset and cardio (W5-03)", () => {
     const directory = buildDirectory(view, "de");
     expect(WatchPlanDirectorySchema.parse(directory)).toEqual(directory);
     expect(directory.cardio).toEqual([
-      { wd: 3, m: 30, int: "easy", mod: "bike" },
-      { m: 25, int: "moderate", mod: "cross_trainer" },
+      { wd: 3, m: 30, int: "easy", mod: "bike", o: 4 },
+      { m: 25, int: "moderate", mod: "cross_trainer", o: 5 },
     ]);
     expect(directory.days.map((d) => d.id)).toEqual([
       "fixture-push",
@@ -567,6 +598,156 @@ describe("watch plan with hold, superset and cardio (W5-03)", () => {
     expect(["fixture-push", "fixture-hold"]).toContain(directory.next);
     // Removed sessions and other plan versions never show.
     expect(JSON.stringify(directory)).not.toContain("gone");
+  });
+
+  it("says when a cardio session was last done and how much cardio follows a strength day (0.4.0)", () => {
+    const data = holdDataset();
+    const done = (date: string, session: string, status = "completed") => ({
+      workout_id: `w-${date}-${session}-${status}`,
+      activity_type: "cardio" as const,
+      workout_date_local: date,
+      timezone: "Europe/Berlin",
+      started_at_utc: null,
+      ended_at_utc: null,
+      plan_version_id: "fixture-plan-v1",
+      session_id: session,
+      session_name_snapshot: "Rad",
+      status,
+      source: "chat",
+      notes: null,
+      created_at_utc: "2026-07-01T10:00:00Z",
+      updated_at_utc: "2026-07-01T10:00:00Z",
+      row_revision: 1,
+    });
+    const view = watchPlanView({
+      ...data,
+      planItems: data.planItems.map((i) =>
+        i.session_id === "fixture-push" && i.exercise_order === 1
+          ? { ...i, cardio_finisher_min: 15 }
+          : i,
+      ),
+      workouts: [
+        ...data.workouts,
+        done("2026-07-01", "fixture-cardio-session-a"),
+        done("2026-07-08", "fixture-cardio-session-a"),
+        done("2026-07-09", "fixture-cardio-session-a", "voided"),
+      ],
+    } as never);
+    const directory = buildDirectory(view, "de");
+    expect(WatchPlanDirectorySchema.parse(directory)).toEqual(directory);
+    expect(directory.cr).toBe(1);
+    expect(directory.cardio!.map((c) => c.ld)).toEqual([
+      "2026-07-08",
+      undefined,
+    ]);
+    expect(directory.days.map((d) => d.cf)).toEqual([15, undefined]);
+    // The watch loads again after a session told in the chat.
+    expect(directory.v).not.toBe(planMark(watchPlanView(data)));
+  });
+
+  it("names the weekday of each strength day, and when the next one was last done (0.4.0)", () => {
+    const data = holdDataset();
+    const plain = buildDirectory(watchPlanView(data), "de");
+    expect(plain.days.every((d) => d.wd === undefined && d.ld === undefined)) // no fixed days
+      .toBe(true);
+    const weekdays = { "fixture-push": 1, "fixture-hold": 4 } as const;
+    const done = (date: string, session: string, status = "completed") => ({
+      ...demoHistoryDataset(TODAY).workouts[0]!,
+      workout_id: `w-${date}-${session}-${status}`,
+      workout_date_local: date,
+      plan_version_id: "fixture-plan-v1",
+      session_id: session,
+      status,
+    });
+    const view = watchPlanView({
+      ...data,
+      planItems: data.planItems.map((i) => ({
+        ...i,
+        preferred_weekday: weekdays[i.session_id as keyof typeof weekdays],
+      })),
+      workouts: [
+        done("2026-07-06", "fixture-push"),
+        done("2026-07-02", "fixture-hold"),
+        done("2026-06-25", "fixture-hold"),
+        done("2026-07-09", "fixture-hold", "voided"),
+      ],
+    } as never);
+    const directory = buildDirectory(view, "de");
+    expect(WatchPlanDirectorySchema.parse(directory)).toEqual(directory);
+    expect(directory.next).toBe("fixture-hold");
+    expect(directory.days.map((d) => [d.id, d.wd, d.ld])).toEqual([
+      ["fixture-push", 1, undefined],
+      ["fixture-hold", 4, "2026-07-02"],
+    ]);
+  });
+
+  it("offers as a swap only what the plan's own limits allow", () => {
+    const demo = demoHistoryDataset(TODAY);
+    const active = demo.plans.find((p) => p.status === "active")!;
+    const limited = (over: Record<string, unknown>) =>
+      ({
+        ...demo,
+        plans: demo.plans.map((p) =>
+          p !== active
+            ? p
+            : {
+                ...p,
+                week_scaffold: {
+                  kind: "planned",
+                  profile: {
+                    environment: "gym",
+                    equipment: [],
+                    protect_areas: [],
+                    protect_areas_temp: [],
+                    avoided_exercise_ids: [],
+                    ...over,
+                  },
+                },
+              },
+        ),
+      }) as unknown as typeof demo;
+    const swaps = (data: typeof demo) =>
+      buildDirectory(data, "de").days.flatMap(({ id }) => {
+        const day = buildSession(data, id, "de");
+        return day.items.flatMap((i) => (i.a ?? []).map((c) => day.cat[c]!.id));
+      });
+    // The day itself: no limits leave it as it was, a ruled-out exercise goes.
+    const free = swaps(demo);
+    expect(free.length).toBeGreaterThan(0);
+    expect(swaps(limited({}))).toEqual(free);
+    expect(swaps(limited({ avoided_exercise_ids: [free[0]] }))).not.toContain(
+      free[0],
+    );
+    // The whole catalog against one limit at a time.
+    const all = STARTER_EXERCISES.map(
+      (e) =>
+        ({
+          ...demo.exercises[0]!,
+          exercise_id: e.exercise_id,
+        }) as (typeof demo.exercises)[number],
+    );
+    const allowed = (over: Record<string, unknown>) =>
+      catalogForPlanner({
+        exercises: all.filter(
+          swapAllowed(limited(over), active.plan_version_id),
+        ),
+      });
+    const heavyKnee = (list: ReturnType<typeof allowed>) =>
+      list.filter((e) => traitsOf(e).area_load.knee?.level === "high").length;
+    expect(allowed({})).toHaveLength(all.length);
+    expect(heavyKnee(allowed({}))).toBeGreaterThan(0);
+    for (const field of ["protect_areas", "protect_areas_temp"]) {
+      const left = allowed({ [field]: ["knee"] });
+      expect(heavyKnee(left)).toBe(0);
+      expect(left).toHaveLength(all.length - heavyKnee(allowed({})));
+    }
+    // At home only what the equipment allows; "mixed" does not say where.
+    const home = allowed({ environment: "home", equipment: ["dumbbells"] });
+    expect(home.length).toBeGreaterThan(0);
+    expect(home.every((e) => e.needs.every((n) => n === "dumbbells"))).toBe(
+      true,
+    );
+    expect(allowed({ environment: "mixed" })).toHaveLength(all.length);
   });
 
   it("cardio moves the plan mark; without it the mark is the strength one", () => {
@@ -677,6 +858,9 @@ describe("watch plan with hold, superset and cardio (W5-03)", () => {
       planItems: week.planItems.map((i) => ({
         ...i,
         superset_group: 1 + (i.exercise_order % 3),
+        // From app 0.4.0 every day carries its weekday and its cardio.
+        preferred_weekday: 1,
+        cardio_finisher_min: 30,
       })),
       planCardioSessions: cardio,
     });

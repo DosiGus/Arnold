@@ -127,8 +127,15 @@ class HealthSender {
         var finished = _current;
         _current = null;
         try {
+            if (finished != null && !answersThisConnection(finished as ApiRequest)) {
+                return;   // asked under another connection: its consent and account are not those of this one
+            }
             if (outcome == ApiClient.DONE_OK && data instanceof Dictionary && (data as Dictionary)["health_consent"] instanceof Boolean) {
                 _consent.set((data as Dictionary)["health_consent"] as Boolean, _clock.nowSeconds());
+                var key = (data as Dictionary)["account_key"];
+                if (key instanceof String) {
+                    new AuthStore(_health.store()).learnAccountKey(key as String);
+                }
             } else {
                 if (outcome == ApiClient.WAITING) {
                     if (finished != null) {
@@ -181,12 +188,26 @@ class HealthSender {
                 _health.clear();
                 return;
             }
+            if (code == 409 && errorCode != null && (errorCode as String).equals("ACCOUNT_MISMATCH")) {
+                _health.setStamp(uuid, OwnerStamps.NOT_MINE);   // not this account's: held with its training
+                next();
+                return;
+            }
             // Refused for good (invalid values and the like): dropped, so it cannot block later ones.
             _health.remove(uuid);
             next();
         } catch (e) {
             _current = null;
         }
+    }
+
+    // False when the request was queued with a token that is no longer the one of the watch.
+    hidden function answersThisConnection(request as ApiRequest) as Boolean {
+        if (request.token == null) {
+            return true;
+        }
+        var now = new AuthStore(_health.store()).load();
+        return now != null && (now as Credentials).token.equals(request.token as String);
     }
 
     // The next entry whose workout the server has.
@@ -206,6 +227,7 @@ class HealthSender {
                 Communications.HTTP_REQUEST_METHOD_PUT, "/workouts/" + id + "/health",
                 (entry as Dictionary)["b"] as Dictionary, new HealthHandler(self, id).method(:onSend)
             );
+            request.account = Owners.headerOf(entry as Dictionary);
             _current = request;
             _client.enqueue(request);
             return;

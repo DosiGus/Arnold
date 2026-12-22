@@ -201,6 +201,8 @@ export const WATCH_ROUTE_ACCESS: Readonly<Record<string, WatchRouteAccess>> = {
   "POST /plan/ack": "WATCH_WRITE",
   "POST /workouts": "WATCH_WRITE",
   "PUT /workouts/:session_uuid/health": "WATCH_WRITE",
+  // A cardio session recorded on the watch (app 0.4.0).
+  "POST /cardio": "WATCH_WRITE",
   "GET /runs/upcoming": "WATCH_READ",
   "GET /runs/:id": "WATCH_READ",
   "POST /runs": "WATCH_WRITE",

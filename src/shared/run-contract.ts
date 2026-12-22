@@ -150,8 +150,13 @@ export const RunReferenceSourceSchema = z.enum(["test", "race", "user"]);
 
 /** Upper bounds shared by schema, database checks and the watch memory plan. */
 export const RUN_LIMITS = {
-  /** Seconds of one run (10 h). */
+  /** Seconds in a prescription, a target or a reference (10 h). */
   maxSeconds: 36_000,
+  /**
+   * Seconds of a run that was done (24 h). Told to the watch as `ms`; apps
+   * before 0.4.0, and any app without `ms`, cut at 10 h.
+   */
+  maxResultSeconds: 86_400,
   /** Metres of one run or segment (100 km). */
   maxMeters: 100_000,
   /** Executed segments of one run, wire segments of one prescription. */
@@ -181,7 +186,7 @@ export const jsonBytes = (value: unknown) =>
 const int = z.number().int();
 const nonneg = int.nonnegative();
 const positive = int.positive();
-const seconds = nonneg.max(RUN_LIMITS.maxSeconds);
+const resultSeconds = nonneg.max(RUN_LIMITS.maxResultSeconds);
 const meters = nonneg.max(RUN_LIMITS.maxMeters);
 const bpm = int.min(30).max(250);
 const rpe = int.min(1).max(10);
@@ -377,11 +382,11 @@ export const RunHrZoneBoundsSchema = z
   );
 
 /** Seconds in heart-rate zones 1–5. */
-export const RunZoneSecondsSchema = z.array(seconds).length(5);
+export const RunZoneSecondsSchema = z.array(resultSeconds).length(5);
 
 /** Cumulative timer seconds at each full 100 m (D-RUN-14), non-decreasing. */
 export const RunSplitsSchema = z
-  .array(seconds)
+  .array(resultSeconds)
   .max(RUN_LIMITS.maxSplits)
   .refine(
     (splits) => splits.every((value, i) => i === 0 || value >= splits[i - 1]),
@@ -422,6 +427,8 @@ export const WatchRunsUpcomingSchema = z
     ...envelope,
     d: z.iso.date(),
     hc: z.boolean(),
+    /** Most seconds of a run the server takes (from app 0.4.0; optional). */
+    ms: int.min(1).optional(),
     runs: z.array(WatchRunEntrySchema).max(RUN_LIMITS.upcomingRuns),
     next: WatchRunEntrySchema.nullable(),
   })
@@ -468,9 +475,9 @@ export const WatchRunSegmentResultSchema = z.strictObject({
   rep: int.min(1).max(50).nullable(),
   kind: code(RUN_SEGMENT_KINDS),
   st: code(RunSegmentStatusSchema.options),
-  t: seconds,
+  t: resultSeconds,
   dm: meters,
-  tz: seconds.nullable(),
+  tz: resultSeconds.nullable(),
   hr: z.tuple([bpm, bpm]).nullable().optional(),
 });
 
@@ -505,8 +512,8 @@ export const WatchRunRequestSchema = z
     ended_at_utc: utc,
     environment: RunEnvironmentSchema,
     run_type: RunTypeSchema,
-    timer_s: seconds,
-    elapsed_s: seconds,
+    timer_s: resultSeconds,
+    elapsed_s: resultSeconds,
     distance_m: meters,
     distance_source: RunDistanceSourceSchema,
     ascent_m: meters.nullable().optional(),

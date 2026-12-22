@@ -21,6 +21,8 @@ class TrainingDelegate extends WatchUi.BehaviorDelegate {
     function onSelect() as Boolean {
         if (_session.state == TrainingSession.STATE_PREVIEW) {
             _session.confirmPreview();
+        } else if (_session.state == TrainingSession.STATE_WARMUP) {
+            _session.nextWarmup();
         } else if (_session.state == TrainingSession.STATE_SET) {
             if (_session.holdRunning()) {
                 _session.stopHold();           // START during a hold ends it with the seconds held so far
@@ -92,6 +94,11 @@ class TrainingDelegate extends WatchUi.BehaviorDelegate {
             WatchUi.requestUpdate();
             return true;
         }
+        if (_session.state == TrainingSession.STATE_WARMUP) {
+            _session.skipWarmup();   // one press: straight to the working sets
+            WatchUi.requestUpdate();
+            return true;
+        }
         if (_session.state == TrainingSession.STATE_SET) {
             if (!_session.holdRunning()) {
                 EditLauncher.open(_session);   // not while a hold counts down
@@ -104,6 +111,11 @@ class TrainingDelegate extends WatchUi.BehaviorDelegate {
     function onPreviousPage() as Boolean {
         if (_session.isFinished()) {
             SummaryScroll.by(-1);
+            WatchUi.requestUpdate();
+            return true;
+        }
+        if (_session.state == TrainingSession.STATE_WARMUP) {
+            _session.previousWarmup();
             WatchUi.requestUpdate();
             return true;
         }

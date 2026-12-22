@@ -120,7 +120,7 @@ class RunSim {
     var session as RunSession;
 
     function initialize(body as Dictionary or Null, environment as Number, autoPause as Boolean) {
-        store = new MemoryStore();
+        store = TestAccount.store();
         var settings = new Settings(store);
         settings.set(Settings.AUTO_PAUSE, autoPause);
         backend = new FakeRunBackend();
@@ -359,7 +359,7 @@ function aDamagedOrRefusedRunLeavesNothingBehind(logger as Logger) as Boolean {
     Test.assert(RunSession.restore(rig.parts) == null);
     Test.assert(rig.parts.journal.activeId() == null);
     // the watch refuses the recording at the start
-    var store = new MemoryStore();
+    var store = TestAccount.store();
     var backend = new FakeRunBackend();
     backend.refuse = true;
     var parts = new RunParts(new RunJournal(store), new FakeClock(), new Settings(store), new ScriptSource(backend), backend, null, null);

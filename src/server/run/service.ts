@@ -29,6 +29,7 @@ import {
   type ArnoldWorkout,
 } from "../../shared/arnold-schema-v1.js";
 import {
+  RUN_LIMITS,
   RUN_WATCH_API_VERSION,
   RunWriteInputs,
   RunWriteResponseSchema,
@@ -1057,6 +1058,7 @@ export class RunService {
       min_app_version: WATCH_MIN_APP_VERSION,
       d: today,
       hc: await this.consent(actor),
+      ms: RUN_LIMITS.maxResultSeconds,
       runs,
       next:
         session && plan
@@ -1363,11 +1365,12 @@ export class RunService {
       );
     const prescription =
       planned?.run.prescription ?? fresh?.prescription ?? null;
+    const consent = await this.consent(actor);
     return writeRunResult(
       {
         now,
         id: () => this.id(),
-        consent: await this.consent(actor),
+        consent,
         changes,
         warnings: result.warnings,
       },
@@ -1386,9 +1389,12 @@ export class RunService {
         ascent_m: request.ascent_m ?? null,
         descent_m: request.descent_m ?? null,
         cadence_spm: request.cadence_spm ?? null,
-        calories_kcal: request.calories_kcal ?? null,
-        te_aerobic: request.te_aerobic ?? null,
-        te_anaerobic: request.te_anaerobic ?? null,
+        // Values of the watch about the body, like the heart rate: without
+        // the consent they are dropped and the run is saved without them.
+        // Watch apps up to 0.3.0 send them without asking for the consent.
+        calories_kcal: consent ? (request.calories_kcal ?? null) : null,
+        te_aerobic: consent ? (request.te_aerobic ?? null) : null,
+        te_anaerobic: consent ? (request.te_anaerobic ?? null) : null,
         pause_count: request.pauses,
         splits_100m: request.splits,
         rpe: request.rpe ?? null,

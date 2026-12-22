@@ -18,6 +18,10 @@ class RunJournal {
 
     private var _store as KeyValueStore;
 
+    function store() as KeyValueStore {
+        return _store;
+    }
+
     function initialize(store as KeyValueStore) {
         _store = store;
     }
@@ -40,6 +44,7 @@ class RunJournal {
 
     // Creates a run: copy and head first, the active marker last.
     function begin(uuid as String, head as Dictionary, prescription as Dictionary or Null) as Void {
+        new Owners(_store).claim(uuid);   // whose run it is, before anything of it exists
         if (prescription != null) {
             _store.setValue(StoreKeys.runCopy(uuid), prescription as Application.Storage.ValueType);
         }
@@ -139,6 +144,7 @@ class RunJournal {
         _store.deleteValue(StoreKeys.runHead(uuid));
         _store.deleteValue(StoreKeys.runCopy(uuid));
         _store.deleteValue(StoreKeys.runExtra(uuid));
+        new Owners(_store).release(uuid);
         var active = activeId();
         if (active != null && (active as String).equals(uuid)) {
             _store.deleteValue(StoreKeys.RUN_ACTIVE);

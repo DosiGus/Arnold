@@ -52,6 +52,23 @@ class Settings {
         (_store as KeyValueStore).setValue(StoreKeys.SETTINGS, updated);
     }
 
+    // Hints that are given once (their keys are in StoreKeys, apart from the switches).
+    function wasTold(key as String) as Boolean {
+        return _store != null && (_store as KeyValueStore).getValue(key) != null;
+    }
+
+    function setTold(key as String) as Void {
+        if (_store != null) {
+            (_store as KeyValueStore).setValue(key, true);
+        }
+    }
+
+    function forgetTold(key as String) as Void {
+        if (wasTold(key)) {
+            (_store as KeyValueStore).deleteValue(key);
+        }
+    }
+
     hidden function stored() as Dictionary or Null {
         if (_store == null) {
             return null;

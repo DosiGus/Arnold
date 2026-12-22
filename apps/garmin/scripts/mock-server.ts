@@ -49,7 +49,10 @@ import {
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { WatchRunRequestSchema } from "../../../src/shared/run-contract.js";
-import { WatchWorkoutRequestSchema } from "../../../src/shared/watch-contract.js";
+import {
+  WatchCardioRequestSchema,
+  WatchWorkoutRequestSchema,
+} from "../../../src/shared/watch-contract.js";
 import { WatchMobilityRequestSchema } from "../../../src/shared/mobility-contract.js";
 
 const BASE = "/api/watch/v1";
@@ -343,12 +346,13 @@ function route(
         access_token: state.token,
         device_id: state.deviceId,
         account_label: "Arnold · mock",
+        account_key: "0123456789abcdef01234567",
       },
     };
   }
 
   const isWatchRoute =
-    /^\/(device|plan|plan\/recent|plan\/ack|plan\/sessions\/[^/]+|runs|runs\/[^/]+|mobility|mobility\/[^/]+|workouts|workouts\/[^/]+\/health)$/.test(
+    /^\/(device|plan|plan\/recent|plan\/ack|plan\/sessions\/[^/]+|runs|runs\/[^/]+|mobility|mobility\/[^/]+|cardio|workouts|workouts\/[^/]+\/health)$/.test(
       path,
     );
   if (!isWatchRoute) return null;
@@ -467,10 +471,12 @@ function route(
       ? { status: 304, headers: { ETag: found.etag } }
       : { status: 200, body: found.detail, headers: { ETag: found.etag } };
   }
-  if (method === "POST" && path === "/workouts") {
+  if (method === "POST" && (path === "/workouts" || path === "/cardio")) {
     // The strength upload is checked against the real server schema (W5-04): d (held seconds) and srpe included;
-    // the upload of an older watch app without them passes as well.
-    const parsed = WatchWorkoutRequestSchema.safeParse(body);
+    // the upload of an older watch app without them passes as well. Cardio (0.4.0) has its own schema and the same answer.
+    const parsed = (
+      path === "/cardio" ? WatchCardioRequestSchema : WatchWorkoutRequestSchema
+    ).safeParse(body);
     if (!parsed.success)
       return fail(
         "VALIDATION_ERROR",
@@ -1547,6 +1553,10 @@ async function runE2e(port: number, fixturesDir: string, file: string) {
     ((payload?.exercises as Json[]) ?? []).flatMap(
       (exercise) => (exercise.sets as Json[] | undefined) ?? [],
     );
+  check(
+    "cardio: vom Simulator ausgegeben, das Schema nimmt die Einheit an",
+    WatchCardioRequestSchema.safeParse(strength.get("cardio")).success,
+  );
   const oldStrength = strength.get("kraft-alt");
   const newStrength = strength.get("kraft-neu");
   if (oldStrength)
@@ -1607,13 +1617,14 @@ async function runE2e(port: number, fixturesDir: string, file: string) {
     }
   }
   for (const [name, payload] of strength) {
-    const first = await call("POST", `${BASE}/workouts`, payload, auth);
+    const path = name === "cardio" ? "/cardio" : "/workouts";
+    const first = await call("POST", `${BASE}${path}`, payload, auth);
     if (first.status !== 200) console.log(JSON.stringify(first.body));
     check(
       `${name}: Server-Schema nimmt die Einheit an`,
       first.status === 200 && first.body?.replayed === false,
     );
-    const again = await call("POST", `${BASE}/workouts`, payload, auth);
+    const again = await call("POST", `${BASE}${path}`, payload, auth);
     check(
       `${name}: Wiederholung ist dieselbe Einheit (replayed)`,
       again.status === 200 &&

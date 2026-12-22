@@ -333,7 +333,7 @@ function signingOutWipesThePlannedRuns(logger as Logger) as Boolean {
     var rig = new RunRig();
     rig.open(rig.threeRuns(1), true);
     rig.answerAll(1);
-    new AccountWipe(rig.plan.cache, rig.cache, new HealthConsent(rig.plan.pairing.store), new HealthOutbox(rig.plan.pairing.store)).wipe();
+    new AccountWipe(rig.plan.cache, rig.cache, new HealthConsent(rig.plan.pairing.store)).wipe();
     Test.assert(!rig.cache.hasUpcoming());
     Test.assert(rig.cache.healthConsent() == null);
     Test.assert(!rig.plan.pairing.store.values.hasKey(StoreKeys.runPrescription("r2")));

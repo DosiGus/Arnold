@@ -13,7 +13,10 @@
  * (null, and named in `x`), never 0.
  */
 import { createHash } from "node:crypto";
-import { strengthTrainingView } from "../../shared/arnold-schema-v1.js";
+import {
+  isCardioWorkout,
+  strengthTrainingView,
+} from "../../shared/arnold-schema-v1.js";
 import type {
   ArnoldDataset,
   ArnoldExercise,
@@ -39,6 +42,7 @@ import { prepareAnalyticsInput } from "../../analytics/eligibility.js";
 import { nextSession } from "../../analytics/home.js";
 import { trainingView } from "../plan/adjustment-rules.js";
 import { similarExercises } from "../../analytics/alternatives.js";
+import { swapAllowed } from "./swaps.js";
 import { weightStep } from "../../analytics/progression.js";
 import {
   exerciseGoalMarks,
@@ -160,6 +164,7 @@ function sessionBody(
     dataset.planItems.map((i) => [i.plan_item_id, i]),
   );
   const goals = exerciseGoalMarks(dataset);
+  const allowed = swapAllowed(dataset, proposal.plan_version_id);
   const cat: WatchCatalogEntry[] = [];
   const index = new Map<string, number>();
   const add = (exercise: ArnoldExercise, proposed: ProposedExercise) => {
@@ -187,6 +192,7 @@ function sessionBody(
       dataset.exercises,
       exercise.exercise_id,
     )
+      .filter(allowed)
       .slice(0, MAX_ALTERNATIVES)
       .map((alt) => add(alt, proposeExercise(dataset, alt, undefined)));
     const last = pastSessions(dataset, exercise.exercise_id)[0];
@@ -206,6 +212,14 @@ function sessionBody(
         ? { hs: proposed.target_seconds }
         : {}),
       ...(item.superset_group !== undefined ? { sg: item.superset_group } : {}),
+      ...(proposed.warmup?.length
+        ? {
+            w: proposed.warmup.map((step): [number, number] => [
+              step.reps,
+              grams(step.load_kg),
+            ]),
+          }
+        : {}),
       ...(hint ? { h: hint } : {}),
       ...(lastText ? { l: lastText } : {}),
       ...(item.notes?.trim() ? { n: item.notes.trim() } : {}),
@@ -325,8 +339,13 @@ function sessionMinutesV2(
   }).minutes;
 }
 
-/** The own cardio sessions of the active plan, for display (at most seven). */
-function cardioOf(dataset: ArnoldDataset, planVersionId: string) {
+/** What the plan routes read: the data and, per cardio session, when it was last done. */
+export type WatchPlanData = ArnoldDataset & {
+  readonly cardioDone?: ReadonlyMap<string, string>;
+};
+
+/** The own cardio sessions of the active plan (at most seven). */
+function cardioOf(dataset: WatchPlanData, planVersionId: string) {
   return (dataset.planCardioSessions ?? [])
     .filter((c) => c.plan_version_id === planVersionId && c.status === "active")
     .sort((a, b) => a.session_order - b.session_order)
@@ -336,7 +355,51 @@ function cardioOf(dataset: ArnoldDataset, planVersionId: string) {
       m: c.minutes,
       int: c.intensity,
       mod: c.modality,
+      o: c.session_order,
+      ...(dataset.cardioDone?.has(c.session_id)
+        ? { ld: dataset.cardioDone.get(c.session_id)! }
+        : {}),
     }));
+}
+
+/** Minutes of easy cardio after a strength day (the longest one the plan names). */
+function finisherOf(dataset: ArnoldDataset, proposal: SessionProposal) {
+  const minutes = dataset.planItems.flatMap((i) =>
+    i.plan_version_id === proposal.plan_version_id &&
+    i.session_id === proposal.session_id &&
+    i.status === "active" &&
+    i.cardio_finisher_min !== undefined
+      ? [i.cardio_finisher_min]
+      : [],
+  );
+  return minutes.length ? { cf: Math.max(...minutes) } : {};
+}
+
+/** The usual weekday of a strength day and, for the next one, when it was last done. */
+function weekdayOf(
+  dataset: ArnoldDataset,
+  proposal: SessionProposal,
+  isNext: boolean,
+) {
+  const wd = dataset.planItems.find(
+    (i) =>
+      i.plan_version_id === proposal.plan_version_id &&
+      i.session_id === proposal.session_id &&
+      i.status === "active" &&
+      i.preferred_weekday !== undefined,
+  )?.preferred_weekday;
+  if (wd === undefined) return {};
+  const done = isNext
+    ? dataset.workouts
+        .filter(
+          (w) =>
+            w.status === "completed" && w.session_id === proposal.session_id,
+        )
+        .map((w) => w.workout_date_local)
+        .sort()
+        .at(-1)
+    : undefined;
+  return { wd, ...(done ? { ld: done } : {}) };
 }
 
 /**
@@ -345,12 +408,16 @@ function cardioOf(dataset: ArnoldDataset, planVersionId: string) {
  * reads exactly as before.
  */
 function directoryCore(
-  dataset: ArnoldDataset,
+  dataset: WatchPlanData,
   lang: WatchLanguage,
   planner: PlannerRoute,
 ) {
   const { plan, proposals } = activePlan(dataset);
   const next = nextSession(prepareAnalyticsInput(dataset, ALL));
+  const nextId =
+    next && proposals.some((p) => p.session_id === next.session_id)
+      ? next.session_id
+      : proposals[0]!.session_id;
   const days = proposals.map((proposal) => ({
     id: proposal.session_id,
     n: proposal.session_name,
@@ -372,13 +439,12 @@ function directoryCore(
             })),
           ),
     tag: etagOf(sessionBody(dataset, proposal, lang)),
+    ...finisherOf(dataset, proposal),
+    ...weekdayOf(dataset, proposal, proposal.session_id === nextId),
   }));
   const head = {
     p: plan.plan_version_id,
-    next:
-      next && days.some((d) => d.id === next.session_id)
-        ? next.session_id
-        : days[0]!.id,
+    next: nextId,
     days,
   };
   // The cardio list is display only: it gives way before the strength days
@@ -390,6 +456,7 @@ function directoryCore(
         ...watchEnvelope(),
         ...head,
         v: "0".repeat(16),
+        cr: 1,
         ...(list.length ? { cardio: list } : {}),
       }),
       "utf8",
@@ -406,7 +473,7 @@ function directoryCore(
  * mark. Throws `NO_ACTIVE_PLAN` like the directory. Pure: no clock, no I/O.
  */
 export function planMark(
-  dataset: ArnoldDataset,
+  dataset: WatchPlanData,
   planner: PlannerRoute = "v1",
 ): string {
   return createHash("sha256")
@@ -417,7 +484,7 @@ export function planMark(
 
 /** The directory: every day with its own ETag, the next day and the mark. */
 export function buildDirectory(
-  dataset: ArnoldDataset,
+  dataset: WatchPlanData,
   lang: WatchLanguage,
   planner: PlannerRoute = "v1",
 ): WatchPlanDirectory {
@@ -427,6 +494,8 @@ export function buildDirectory(
     p: core.p,
     next: core.next,
     v: planMark(dataset, planner),
+    // Not part of the mark: it says what this server can do, not what the plan is.
+    cr: 1,
     days: core.days,
     ...(core.cardio ? { cardio: core.cardio } : {}),
   });
@@ -476,15 +545,27 @@ export function buildRecent(dataset: ArnoldDataset, lang: WatchLanguage) {
 
 /**
  * What the watch plan routes read: the strength view of the data, plus the
- * plan's own cardio sessions (display only). A plan without cardio gives
- * exactly the plain strength view.
+ * plan's own cardio sessions and when each was last done. A plan without
+ * cardio gives exactly the plain strength view.
  */
-export function watchPlanView(dataset: ArnoldDataset): ArnoldDataset {
+export function watchPlanView(dataset: ArnoldDataset): WatchPlanData {
   const strength = strengthTrainingView(dataset);
   const cardio = dataset.planCardioSessions;
-  return cardio?.length
-    ? Object.freeze({ ...strength, planCardioSessions: cardio })
-    : strength;
+  if (!cardio?.length) return strength;
+  const done = new Map<string, string>();
+  for (const w of dataset.workouts)
+    if (
+      isCardioWorkout(w) &&
+      w.status === "completed" &&
+      w.session_id !== null &&
+      w.workout_date_local > (done.get(w.session_id) ?? "")
+    )
+      done.set(w.session_id, w.workout_date_local);
+  return Object.freeze({
+    ...strength,
+    planCardioSessions: cardio,
+    ...(done.size ? { cardioDone: done } : {}),
+  });
 }
 
 /** The user's data, after the same setup gate the tools use. */

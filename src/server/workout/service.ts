@@ -329,6 +329,19 @@ function planForDay(data: ArnoldDataset, date: string) {
   );
 }
 
+/** The recording row of a watch upload (start and end are checked before). */
+const recordingOf = (
+  internal: InternalWrite,
+  input: { started_at_utc?: string | null; ended_at_utc?: string | null },
+): WatchRecordingRow => ({
+  client_session_id: internal.watch.client_session_id,
+  device_id: internal.watch.device_id,
+  started_at_utc: input.started_at_utc!,
+  ended_at_utc: input.ended_at_utc!,
+  set_timings: internal.watch.set_timings,
+  app_version: internal.watch.app_version,
+});
+
 function trainablePlan(data: ArnoldDataset, planVersionId: string): boolean {
   const plan = data.plans.find((p) => p.plan_version_id === planVersionId);
   if (!plan || plan.status === "draft") return false;
@@ -873,6 +886,7 @@ export class WorkoutLoggingService {
       updated_at_utc: string;
       row_revision: number;
     },
+    clientSessionId?: string,
   ) {
     const match = this.cardioSession(data, input);
     const name = input.session_name ?? match?.session_name ?? "Cardio";
@@ -890,6 +904,7 @@ export class WorkoutLoggingService {
       status: "completed",
       source,
       notes: input.notes ?? null,
+      ...(clientSessionId ? { client_session_id: clientSessionId } : {}),
       ...(input.session_rpe !== undefined
         ? { session_rpe: input.session_rpe }
         : {}),
@@ -929,7 +944,8 @@ export class WorkoutLoggingService {
       ...(input.minutes !== undefined ? { minutes: input.minutes } : {}),
       ...(input.intensity !== undefined ? { intensity: input.intensity } : {}),
       ...(input.modality !== undefined ? { modality: input.modality } : {}),
-      result_source: source === "ui" ? "card" : "chat",
+      result_source:
+        source === "ui" ? "card" : source === "sync" ? "watch" : "chat",
     });
     return {
       workout,
@@ -1295,16 +1311,21 @@ export class WorkoutLoggingService {
           );
         const source = internal?.source ?? input.source ?? "chat";
         if (input.kind === "cardio") {
-          if (internal || input.replaces_workout_id)
+          if (input.replaces_workout_id)
             throw new WriteError(
               "VALIDATION_ERROR",
-              internal
-                ? "Cardio kommt nicht von der Uhr-Aufzeichnung."
-                : "Eine Cardio-Einheit wird nicht ersetzt: void_workout und neu eintragen.",
+              "Eine Cardio-Einheit wird nicht ersetzt: void_workout und neu eintragen.",
             );
-          const done = this.logCardio(data, input, source, technical);
+          const done = this.logCardio(
+            data,
+            input,
+            source,
+            technical,
+            internal?.watch.client_session_id,
+          );
           changes.push(...done.changes);
           result.workout = done.workout;
+          if (internal) watchRecording = recordingOf(internal, input);
           break;
         }
         // Editing a saved workout replaces it: the old one is voided in the
@@ -1501,15 +1522,7 @@ export class WorkoutLoggingService {
             `Für diesen Tag sind jetzt ${twins.length + 1} Trainings „${name}“ gespeichert.`,
           );
         result.workout = workout;
-        if (internal)
-          watchRecording = {
-            client_session_id: internal.watch.client_session_id,
-            device_id: internal.watch.device_id,
-            started_at_utc: input.started_at_utc!,
-            ended_at_utc: input.ended_at_utc!,
-            set_timings: internal.watch.set_timings,
-            app_version: internal.watch.app_version,
-          };
+        if (internal) watchRecording = recordingOf(internal, input);
         break;
       }
       case "rate_workout": {

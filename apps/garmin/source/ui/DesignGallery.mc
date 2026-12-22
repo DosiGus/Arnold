@@ -11,13 +11,22 @@ module DesignFaces {
     const OK as Number = 0x55FF55;
     const WARN as Number = 0xFFAA00;
 
-    const FACES as Number = 25;   // 0..7 made up, 8..12 real set and rest faces, 13..16 real run page 1, 17..24 start and end cards; then the line screens (UHR-05)
+    const FACES as Number = 30;   // 0..7 made up, 8..12 real set and rest faces, 13..16 real run page 1, 17..24 start and end cards, 25 a step of the ramp, 26..28 cardio (after strength, running, target reached), 29 the strength card on a rest day; then the line screens (UHR-05)
 
     function count() as Number {
         return FACES + DesignLines.count();
     }
 
     function at(index as Number) as InstrumentFace {
+        if (index == 29) {
+            return GalleryRig.restDay();
+        }
+        if (index >= 26) {
+            return GalleryRig.cardio(index - 26);
+        }
+        if (index == 25) {
+            return GalleryRig.ramp();
+        }
         if (index >= 17) {
             return CardGalleryFaces.at(index - 17);    // the real start and end cards (version A, 30.11.2026)
         }
@@ -266,6 +275,51 @@ module GalleryRig {
         var cat = [{ "id" => "ex_a", "n" => "Überzüge am Kabelzug", "g" => 2500, "l" => { "b" => "total" }, "s" => [[4, 8, load]] }] as Array;
         var items = [{ "id" => "it_a", "c" => 0, "r" => 120, "rr" => null, "l" => "Letztes Mal 8 · 8 · 7" }] as Array;
         return { "api_version" => 1, "min_app_version" => "1.0.0", "p" => "plv_1", "id" => "d1", "n" => "Oberkörper A", "cat" => cat, "items" => items };
+    }
+
+    // The second of three steps before the first working set.
+    function ramp() as InstrumentFace {
+        var body = day(62500);
+        var item = (body["items"] as Array)[0] as Dictionary;
+        item["w"] = [[5, 30000], [3, 42500], [1, 52500]];
+        var session = TrainingSession.start(body, new Journal(new GalleryStore()), new GalleryClock(), new GallerySignals());
+        session.confirmPreview();
+        session.nextWarmup();
+        return WarmupScreen.face(session);
+    }
+
+    // The next training is on Thursday.
+    function restDay() as InstrumentFace {
+        var card = new InstrumentFace();
+        card.startMark = true;
+        HomeCards.training(card, "Push A", 6, 55);
+        card.top = [HomeScreen.text(StrengthDay.name(4))] as Array<String>;
+        return card;
+    }
+
+    function cardio(index as Number) as InstrumentFace {
+        var store = new GalleryStore();
+        if (index == 0) {
+            var row = new HomeStop(HomeStop.STOP_CARDIO, "after", "").with(HomeScreen.text(Rez.Strings.CardCardio), 15);
+            row.head = HomeScreen.text(Rez.Strings.CardioAfter);
+            row.detail = HomeScreen.text(Rez.Strings.CardioEasy);
+            row.goal = CardioGoal.finisher(15);
+            var card = new InstrumentFace();
+            card.startMark = true;
+            HomeCards.cardio(card, row);
+            return card;
+        }
+        var clock = new GalleryClock();
+        var goal = CardioGoal.free("cross_trainer");
+        goal.minutes = 30;
+        var signals = new MobilitySignals(new GallerySignals(), new Settings(store));
+        var session = new CardioSession(goal, clock, signals, new Recorder(Uuid.v4(), new RecorderBackend()), new CardioJournal(store), new Outbox(store), null);
+        session.begin();
+        for (var i = 0; i < (index == 1 ? 4 : 7); i++) {
+            clock.now += 272;
+            session.tick();
+        }
+        return CardioScreen.face(session, 132);
     }
 
     function face(index as Number) as InstrumentFace {

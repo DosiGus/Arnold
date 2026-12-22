@@ -13,6 +13,7 @@ class HomeView extends WatchUi.View {
     private var _clock as PairingClock;
     private var _launcher as TrainingLauncher;
     private var _run as RunHome;
+    private var _held as Number = 0;   // trainings on the watch that belong to another account (not sent)
 
     function initialize(controller as PairingController, sync as PlanSync, picker as SessionPicker, launcher as TrainingLauncher, run as RunHome) {
         View.initialize();
@@ -35,7 +36,12 @@ class HomeView extends WatchUi.View {
         _launcher.sender().setObserver(method(:onSendChanged));
         Session.mobilitySender().setObserver(method(:onChanged));   // a sent routine leaves the top of the start screen
         syncIfNeeded();
+        _held = 0;
         if (_controller.isPaired()) {
+            var store = new KeyValueStore();
+            OwnerPrompts.check(store, _controller.accountLabel, _clock.nowSeconds());
+            _held = HeldTrainings.count(store, Owners.OWNER_FOREIGN) + HeldTrainings.count(store, Owners.OWNER_UNKNOWN);
+            CardioHandover.recoverOnOpen();   // a cardio session the app lost goes into the outbox first
             _launcher.sender().sendAll();   // workouts that are still waiting go out when the app opens
             RunHandover.recoverOnOpen();    // runs that are still waiting go out too (RUN-018)
             MobilityHandover.recoverOnOpen();   // a routine the app lost, and the results that are still waiting (MOB-010)
@@ -70,9 +76,9 @@ class HomeView extends WatchUi.View {
         var running = _launcher.activeName();
         var pending = _launcher.sender().pendingCount();
         if (_controller.isPaired() && running != null) {
-            Instrument.draw(dc, HomeCards.resume(running as String, pending));
+            Instrument.draw(dc, HomeCards.heldLine(HomeCards.resume(running as String, pending), pending, _held));
         } else if (_controller.isPaired()) {
-            Instrument.draw(dc, HomeCards.selected(_sync, _run, _picker, _clock.nowSeconds(), pending));
+            Instrument.draw(dc, HomeCards.heldLine(HomeCards.selected(_sync, _run, _picker, _clock.nowSeconds(), pending), pending, _held));
         } else {
             PairingLayout.draw(dc, PairingScreen.lines(dc, _controller));
         }
@@ -246,6 +252,8 @@ module HomeCards {
             timed(f, today(Rez.Strings.CardRun), stop);
         } else if (kind == HomeStop.STOP_CARDIO) {
             cardio(f, stop);
+        } else if (kind == HomeStop.STOP_CARDIO_PICK) {
+            word(f, HomeScreen.text(Rez.Strings.CardioFree), HomeScreen.text(Rez.Strings.CardCardio));
         } else if (kind == HomeStop.STOP_MOBILITY) {
             timed(f, HomeScreen.text(stop.morning ? Rez.Strings.CardMorning : Rez.Strings.HomeMobPick), stop);
         } else if (kind == HomeStop.STOP_MOBILITY_PICK) {
@@ -272,7 +280,7 @@ module HomeCards {
         return f;
     }
 
-    // "Today · Strength", the day's name, exercises | minutes, a ring of one dark segment per exercise,
+    // "Today · Strength" (on a rest day the day it is planned for), the day's name, exercises | minutes, a ring of one dark segment per exercise,
     // how current the plan is at the bottom. Without a stored plan: why, and what to do.
     function strength(f as InstrumentFace, stop as HomeStop, sync as PlanSync, picker as SessionPicker, now as Number) as Void {
         var dir = sync.cache.directory();
@@ -282,6 +290,9 @@ module HomeCards {
         }
         var day = picker.selectedDay(dir) as Dictionary;
         training(f, stop.name, day["c"] as Number, stop.minutes);
+        if (!stop.head.equals("")) {
+            f.top = [stop.head] as Array<String>;
+        }
         if (sync.cache.dayState(day) == PlanCache.DAY_MISSING) {
             f.bottom = HomeScreen.text(Rez.Strings.HomeDayNotLoaded);
             f.bottomColor = Instrument.WARN;
@@ -331,11 +342,11 @@ module HomeCards {
         f.ring = InstrumentFace.RING_TIME;   // the dark track alone: nothing has run yet
     }
 
-    // W5-07: a cardio session of today as a note: the minutes as the one big value, "min · Bike" under it and the
-    // intensity at the bottom. No START arc: the card records nothing, that is done with a Garmin activity.
+    // W5-07: a cardio session: the minutes as the one big value, "min · Bike" under it and the intensity at the bottom.
+    // The START arc only when START records it.
     function cardio(f as InstrumentFace, stop as HomeStop) as Void {
-        f.top = [today(Rez.Strings.CardCardio)] as Array<String>;
-        f.startMark = false;
+        f.top = [stop.head] as Array<String>;
+        f.startMark = stop.goal != null;
         f.hero = (stop.minutes as Number).toString();
         f.sub = HomeScreen.text(Rez.Strings.CardMinutes) + " · " + (stop.name as String);
         if (!stop.detail.equals("")) {
@@ -361,6 +372,16 @@ module HomeCards {
             f.bottom = Lang.format(HomeScreen.text(pending == 1 ? Rez.Strings.HomePending : Rez.Strings.HomePendingMany), [pending]);
             f.bottomColor = Instrument.WARN;
         }
+    }
+
+    // Trainings of another account wait on the watch and are not sent: said at the bottom when nothing of the
+    // connected account waits.
+    function heldLine(f as InstrumentFace, pending as Number, held as Number) as InstrumentFace {
+        if (pending == 0 && held > 0) {
+            f.bottom = Lang.format(HomeScreen.text(Rez.Strings.HomeHeld), [held]);
+            f.bottomColor = Instrument.WARN;
+        }
+        return f;
     }
 
     // All texts of a card in one string (tests and the debug log).

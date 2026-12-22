@@ -34,6 +34,7 @@ import {
 } from "../shared/health-consent.js";
 import { accountLabel, formatUserCode, sha256 } from "./watch/pairing.js";
 import { HEALTH_SCOPE } from "./watch/health.js";
+import { HEART_RATE_TARGETS } from "./workout/body-values.js";
 
 export const PAIRING_CONFIRMATION_TTL_MS = 5 * 60 * 1000;
 /**
@@ -139,7 +140,10 @@ const invalidCode = () =>
 const revokedText = (deleted: number) =>
   `Einwilligung widerrufen: ${deleted} gespeicherte Messwert-Datensätze sind gelöscht, neue werden nicht gespeichert.`;
 
-/** Ends the consent and deletes every stored value; returns how many. */
+/**
+ * Ends the consent and deletes every stored value; returns how many. The one
+ * way to revoke, for the card and for the chat.
+ */
 async function eraseHealth(c: Queryable, userId: string): Promise<number> {
   // Daily health values from Garmin Connect (UX-015). Deleted
   // here to count them; the trigger on the revocation below also
@@ -163,11 +167,42 @@ async function eraseHealth(c: Queryable, userId: string): Promise<number> {
         userId,
       ])
     ).rowCount ?? 0;
-  // Heart rate of runs (zones deleted, values set to null).
+  // Heart rate of runs (zones deleted, values set to null). First: with
+  // the consent gone the database refuses any update of a row that
+  // still holds a heart rate.
   const runs = await c.query<{ erased: number }>(
     "select arnold.erase_run_health() as erased",
   );
-  return strength + daily + (runs.rows[0]?.erased ?? 0);
+  // Calories and training effect the watch measured in runs; values
+  // the user typed in stay. Counted only where the heart rate above
+  // did not already count the run.
+  const measured = await c.query<{ hr_status: string | null }>(
+    `update arnold.runs
+                  set calories_kcal = null, te_aerobic = null, te_anaerobic = null,
+                      row_revision = row_revision + 1,
+                      updated_at_utc = greatest(updated_at_utc,
+                        to_char(now() at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
+                where user_id = $1 and result_source = 'watch'
+                  and (calories_kcal is not null or te_aerobic is not null
+                       or te_anaerobic is not null)
+                returning hr_status`,
+    [userId],
+  );
+  const runsWithoutHr = measured.rows.filter(
+    (r) => r.hr_status !== "consent_revoked",
+  ).length;
+  // The time in a heart rate target is a reading of it as well.
+  // Its run is counted above, with its heart rate.
+  await c.query(
+    `update arnold.run_segments
+                  set time_in_target_s = null, row_revision = row_revision + 1,
+                      updated_at_utc = greatest(updated_at_utc,
+                        to_char(now() at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
+                where user_id = $1 and time_in_target_s is not null
+                  and target_type = any($2)`,
+    [userId, HEART_RATE_TARGETS],
+  );
+  return strength + daily + runsWithoutHr + (runs.rows[0]?.erased ?? 0);
 }
 
 /** A failed watch tool as an MCP error with code and recovery. */

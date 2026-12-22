@@ -41,6 +41,7 @@ import {
   type WatchRoute,
 } from "../src/server/watch/router.js";
 import { WatchErrorSchema } from "../src/shared/watch-contract.js";
+import { accountKey } from "../src/server/watch/pairing.js";
 import { appDatabase, asOwner, newAccount } from "./fixtures/arnold-db.js";
 import {
   jwksDocument,
@@ -362,6 +363,49 @@ describe("watch API front door (GAR-B2-02)", () => {
         lang: write ? "en" : "de",
       });
     }
+  });
+
+  it("refuses a request that names another account than its token's (X-Arnold-Account)", async () => {
+    const api = await watchServer();
+    const alice = await pairedWatch(),
+      bob = await pairedWatch();
+    const upload = (watch: { token: string }, account?: string) =>
+      fetch(`${api}/workouts`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${watch.token}`,
+          ...(account === undefined ? {} : { "x-arnold-account": account }),
+        },
+        body: "{}",
+      });
+    // A training stamped for Alice, sent with Bob's token: refused before any handler runs.
+    const crossed = await upload(bob, accountKey(alice.userId));
+    expect(crossed.status).toBe(409);
+    const refusal = WatchErrorSchema.parse(await crossed.json());
+    expect(refusal.error).toMatchObject({
+      code: "ACCOUNT_MISMATCH",
+      retryable: false,
+    });
+    // Reads are checked the same way, and a malformed key is no pass.
+    expect(
+      (
+        await get(`${api}/device`, bob.token, {
+          "x-arnold-account": accountKey(alice.userId),
+        })
+      ).status,
+    ).toBe(409);
+    expect((await upload(bob, "")).status).toBe(409);
+    // The own key passes; so does a watch app that sends no header (0.3.0).
+    const own = await upload(bob, accountKey(bob.userId));
+    expect(own.status).toBe(200);
+    expect((await own.json()).user).toBe(bob.userId);
+    expect((await upload(bob)).status).toBe(200);
+    // The key is stable per account and says nothing about it.
+    expect(accountKey(bob.userId)).toMatch(/^[0-9a-f]{24}$/);
+    expect(accountKey(bob.userId)).toBe(accountKey(bob.userId));
+    expect(accountKey(bob.userId)).not.toBe(accountKey(alice.userId));
+    expect(bob.userId).not.toContain(accountKey(bob.userId).slice(0, 8));
   });
 
   it("answers 503 STORAGE_UNAVAILABLE, never a pass, when the token lookup fails", async () => {
