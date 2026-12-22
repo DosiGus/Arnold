@@ -678,7 +678,11 @@ describe("health data from the watch (GAR-B2-07)", () => {
   });
 });
 
-/** Every number in every row this user owns, by table. */
+/** A time of day holds any number up to 59 by chance; it is no reading. */
+const TIMESTAMP =
+  /\d{4}-\d\d-\d\d[T ]\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d(:?\d\d)?)?/g;
+
+/** Every number in every row this user owns, by table, times left out. */
 async function numbersOf(userId: string) {
   return asOwner(async (c) => {
     const tables = (
@@ -697,7 +701,8 @@ async function numbersOf(userId: string) {
         if (typeof v === "number") seen.add(v);
         else if (typeof v === "string") {
           // Also a number inside a text or a JSON string.
-          for (const n of v.match(/(?<![\w.-])\d+(\.\d+)?(?![\w.-])/g) ?? [])
+          const text = v.replace(TIMESTAMP, " ");
+          for (const n of text.match(/(?<![\w.-])\d+(\.\d+)?(?![\w.-])/g) ?? [])
             seen.add(Number(n));
         } else if (v && typeof v === "object") Object.values(v).forEach(walk);
       };
