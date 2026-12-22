@@ -1,10 +1,10 @@
 # Arnold – Aufbau und Betrieb
 
-Teil 1 erklärt, wie Arnold gebaut ist und welche Regeln gelten. Teil 2 beschreibt Profile, Datenbank, ChatGPT-Test und Hosting. Tests: `npm run check` (Vitest gegen eine echte, lokal gestartete Postgres-Datenbank; Playwright auf lokalen Ports ab 8790).
+Nachschlagewerk zu dem, was man dem Code nicht direkt ansieht: Zusammenhänge, Regeln und ihre Gründe. Einzelheiten stehen im Code und in den Tests; bei Widerspruch gilt der Code, und diese Datei wird korrigiert.
 
 # Teil 1 – Aufbau
 
-Arnold ist ein MCP-Server mit einer MCP-App-Oberfläche. Der Server kennt keine Sitzungen (stateless Streamable HTTP): pro Anfrage entstehen ein `McpServer` und ein Transport; der gemeinsame Zustand liegt in der Datenbank.
+Arnold ist ein MCP-Server mit Karten im Chat. Der Server kennt keine Sitzungen (stateless Streamable HTTP): pro Anfrage entstehen ein `McpServer` und ein Transport; der gemeinsame Zustand liegt in der Datenbank.
 
 ## Code-Karte
 
@@ -16,18 +16,23 @@ src/
     plan-contract.ts        Planmodell, Operationen, Validierung
     onboarding-contract.ts  Einrichtungsprofil, Zustandsautomat, Abschluss
     account-contract.ts     Gespeicherte Daten anzeigen, Konto löschen
-  analytics/    Reine Kennzahlen-Engine (keine I/O): Aktivität, Volumen, Rekorde, Fortschritt, Planerfüllung
+    day-budget.ts           Tage pro Woche: was zählt, was passt
+  analytics/    Rein, ohne I/O: Aktivität, Volumen, Rekorde, Fortschritt, Scores
+    planner/      Wochenplaner: Gerüst, konkrete Woche, Angebote
+    plan-rules/   Planprüfung: Regeln, Codes, Ausnahmen
+    running/      Laufarten, Zonen, Umfang
   server/
     main.ts, bootstrap.ts, http.ts   Start, Profilwahl, Express-App, Host-/Origin-Schutz
-    mcp-arnold.ts, mcp-workout.ts, mcp-plan.ts, mcp-onboarding.ts   Tool-Registrierung je Bereich
+    mcp-*.ts              Tool-Registrierung je Bereich
     arnold-presenter.ts   Engine-Ergebnisse → Dashboard-Modell
     arnold-source.ts      Lesepfad des Dashboards
-    workout/ plan/ onboarding/   Fachdienste (service.ts) mit Fixture-Varianten für synthetische Daten
+    workout/ plan/ run/ mobility/ onboarding/   Fachdienste (service.ts), teils mit Fixture-Variante
     workout/infrastructure.ts    Speicher-Schnittstelle (ArnoldStore), Schreibfehler, Audit
     plan/commit.ts        Der eine Schreibablauf für Workouts und Pläne
     db/           Postgres: Verbindung, Speicher, Konten, Einrichtung, Laufzeit pro Nutzer, Migrationen
     account/      Konto-Tools, Löschbestätigung, Startkatalog, Aufbewahrung
     auth/         Bearer-Prüfung (JWKS), Scopes, Zugriffsklassen pro Tool, Discovery-Dokumente
+    watch/ health/   Uhr-Schnittstelle, Garmin-Tageswerte
     identity/     Schnittstelle Login → Arnold-Nutzer (In-Memory-Variante für Tests)
   views/        Kartenoberfläche (Skybridge als Web-Framework), je Ansicht eine HTML-Datei
     onboarding/   Einrichtung, Überblick und seine Seiten
@@ -35,52 +40,45 @@ src/
     live/         Laden und Schreiben je Ansicht über Tool-Aufrufe
     model/        Antwort → Anzeige, rein und getestet (tests/views-*)
     host/         Lokaler Test-Host mit offiziellem `AppBridge` (Entwicklung und Browser-Tests)
+apps/garmin/    Uhr-App (Monkey C)
+plugins/arnold/ ChatGPT-Plugin mit Skills
 db/migrations/  SQL-Migrationen (Tabellen, Zeilenrechte, Funktionen)
 tests/          Vitest (Unit/Integration, tests/db-* gegen echtes Postgres), tests/e2e = Playwright
 ```
 
 Vite baut je Seite (`onboarding`, `dashboard`, `host`, `vite.views.config.ts`) eine Datei mit eingebettetem JS/CSS nach `dist/views`. Skybridge dient nur als Web-Framework; MCP-Host bleibt Arnolds eigener Server. Der Server (`dist/server`, `dist/shared`, `dist/analytics`) läuft ohne TypeScript-Loader.
 
-## MCP-Apps-Lebenszyklus
-
-1. Der Host verbindet sich mit `/mcp` und entdeckt die Tools.
-2. Ein Tool wie `show_arnold_dashboard` verweist über `_meta.ui.resourceUri` auf die UI-Ressource (MIME `text/html;profile=mcp-app`).
-3. Der Host liest die Ressource und startet sie in einem isolierten iframe (CSP `connect-src 'none'`: die UI hat keinen eigenen Netzwerkzugriff).
-4. Die Ansicht zeigt das Ergebnis, mit dem sie geöffnet wurde, und der Überblick liest danach mit `callServerTool` neu nach: ChatGPT kann beim Wiederöffnen einen alten Stand liefern.
-5. Schreibende Aktionen laufen über `callServerTool` (`src/views/arnold-client.ts`, einziger Weg zum Server); danach wird neu gelesen.
-
 ## Karten im Chat
 
-Arnold zeigt im Chat Karten, keine App: kein Logo, kein Menü, kein Hell-Dunkel-Schalter (das liefert der Host). Es gibt zwei Bundles: `show_arnold_onboarding` öffnet die Einrichtung, alle anderen Karten-Werkzeuge das Dashboard-Bundle. Dieses liest aus der Form der ersten Antwort, welche Karte gemeint ist (`src/views/model/opening.ts`: Lauf, Mobility, Uhr koppeln, Uhrenliste, Konto löschen, sonst Überblick). Bei `show_arnold_dashboard` wählt das Modell mit `card` (`src/shared/dashboard-cards.ts`) eine Seite (`home`/`week`, `today`, `plan`, `stats`, `goals`, `records`) oder eine Karte (`progress`, `history`, `plan_change`, `plan_adjustment`).
+Zwei Bundles: `show_arnold_onboarding` öffnet die Einrichtung, alle anderen Karten-Werkzeuge das Dashboard-Bundle. Dieses liest aus der Form der ersten Antwort, welche Karte gemeint ist (`src/views/model/opening.ts`); bei `show_arnold_dashboard` wählt das Modell sie mit `card` (`src/shared/dashboard-cards.ts`).
 
-- **Überblick:** Woche, Scores, Heute, Ziele, Rekorde; der Rückblick nach einem neuen Training (`mark_recap_seen`) und der Hinweis auf eine Anpassung auf Zeit.
-- **Korrigieren:** In `history` ändert die Karte einzelne Sätze (`update_set`) oder verwirft sie (`void_set`), unter „Ziele“ verwirft sie den letzten Gewichtseintrag (`void_body_weight`); Verwerfen braucht den zweiten Tipp.
-- **Training:** Bei ungewöhnlichen Werten und bei einer am selben Tag schon gespeicherten Einheit fragt die Karte nach (so speichern, ersetzen, zusätzlich); ein offenes Training lässt sich mit zweitem Tipp verwerfen (`cancel_workout`).
-- **Modellkontext:** Jede Karte beschreibt dem Modell kurz, was sie zeigt (`DataLLM`). Sichtbare Chat-Nachrichten entstehen nur durch einen Tipp.
-
-Es gibt keine Abhängigkeit von `window.openai`. `/host` (auch unter `/` und `/preview`) öffnet die Karten lokal in einem isolierten iframe über `AppBridge` (`?onboarding=1`, `?card=…`, `?tool=…`, `?theme=dark`). Das ist ein Entwicklungswerkzeug, kein Ersatz für einen echten Host. Gestaltungsregeln: `docs/DESIGN.md`.
-
-Nur im früheren Frontend (Git-Tag `archive/old-frontend`), in den Karten heute über den Chat: ganzes Training bearbeiten oder zurücknehmen, im Training tauschen, hinzufügen oder „wie letztes Mal“ wählen, Plan in der Karte bearbeiten, Uhr-Stand und die Angebote „Laufen“ und „Mobility“ auf dem Überblick.
+- Der Host zeigt die Ansicht in einem isolierten iframe ohne eigenen Netzwerkzugriff (CSP `connect-src 'none'`). Einziger Weg zum Server ist `src/views/arnold-client.ts`; nach dem Schreiben wird neu gelesen.
+- ChatGPT kann beim Wiederöffnen einen alten Stand liefern. Der Überblick liest deshalb nach dem Öffnen neu.
+- ChatGPT merkt sich Tool-Beschreibungen und Schemas. Nach jeder Änderung daran in ChatGPT „Tools aktualisieren“; sonst scheitern Aufrufe mit irreführenden Fehlern (z. B. unbekanntes Tool, 404 auf die Karte).
+- Jede Karte beschreibt dem Modell kurz, was sie zeigt (`DataLLM`). Interne Kennungen gehen nur über `_meta` an die Karte, nie an das Modell (`src/server/mcp-model-output.ts`).
+- Keine Abhängigkeit von `window.openai`. `/host` öffnet die Karten lokal (`?onboarding=1`, `?card=…`, `?tool=…`, `?theme=dark`), ersetzt aber keinen Test in ChatGPT.
+- Skybridge ist nur das Web-Framework der Ansichten; MCP-Server bleibt Arnolds eigener. Gestaltung: `docs/DESIGN.md`.
 
 ## Datenmodell
 
-Die Trainingsdaten folgen dem Schema `arnold.training_raw` 1.0.0 (`src/shared/arnold-schema-v1.ts`) und liegen in Postgres im Schema `arnold` (`db/migrations/001_arnold.sql`, Ziele und Körpergewicht in `002_goals_body_weight.sql`):
+Die Trainingsdaten folgen dem Schema `arnold.training_raw` 1.0.0 (`src/shared/arnold-schema-v1.ts`) und liegen in Postgres im Schema `arnold` (`db/migrations`). Die wichtigsten Tabellen:
 
-| Tabelle                | Inhalt                                                         |
-| ---------------------- | -------------------------------------------------------------- |
-| `users`                | Arnold-Konto: interne Kennung, Status, Tracker-ID              |
-| `identity_connections` | Login (Issuer + Subject) → Konto; nie die E-Mail-Adresse       |
-| `exercises`            | Übungskatalog des Nutzers (Startkatalog plus eigene Übungen)   |
-| `plan_versions`        | Planversionen (`draft` / `active` / `archived` / `temporary`)  |
-| `plan_adjustments`     | Anpassungen auf Zeit (UX-008, Migration 007)                   |
-| `plan_items`           | Einheiten und Positionen einer Planversion                     |
-| `workouts`             | Durchgeführte Einheiten (lokales Datum, Status)                |
-| `sets`                 | Einzelne Sätze mit Last, Wiederholungen, Ausführungsart        |
-| `operations`           | Quittung je Schreibvorgang (`request_id`), für Wiederholungen  |
-| `audit_events`         | Änderungsprotokoll                                             |
-| `onboarding_sessions`  | Einrichtungsstand als JSON-Dokument mit Revision               |
-| `goals`                | Ziele: Körpergewicht, Gewicht oder Wiederholungen einer Übung  |
-| `body_weights`         | Körpergewicht pro Kalendertag (höchstens ein gültiger Eintrag) |
+| Tabelle                                                               | Inhalt                                                         |
+| --------------------------------------------------------------------- | -------------------------------------------------------------- |
+| `users`                                                               | Arnold-Konto: interne Kennung, Status, Tracker-ID              |
+| `identity_connections`                                                | Login (Issuer + Subject) → Konto; nie die E-Mail-Adresse       |
+| `exercises`                                                           | Übungskatalog des Nutzers (Startkatalog plus eigene Übungen)   |
+| `plan_versions`                                                       | Planversionen (`draft` / `active` / `archived` / `temporary`)  |
+| `plan_adjustments`                                                    | Anpassungen auf Zeit                                           |
+| `plan_items`                                                          | Einheiten und Positionen einer Planversion                     |
+| `workouts`                                                            | Durchgeführte Einheiten (lokales Datum, Status)                |
+| `plan_run_sessions`, `plan_mobility_sessions`, `plan_cardio_sessions` | Läufe, Mobility, eigenes Cardio einer Planversion              |
+| `sets`                                                                | Einzelne Sätze mit Last, Wiederholungen, Ausführungsart        |
+| `operations`                                                          | Quittung je Schreibvorgang (`request_id`), für Wiederholungen  |
+| `audit_events`                                                        | Änderungsprotokoll                                             |
+| `onboarding_sessions`                                                 | Einrichtungsstand als JSON-Dokument mit Revision               |
+| `goals`                                                               | Ziele: Körpergewicht, Gewicht oder Wiederholungen einer Übung  |
+| `body_weights`                                                        | Körpergewicht pro Kalendertag (höchstens ein gültiger Eintrag) |
 
 Spaltennamen entsprechen exakt den Feldern des Zod-Schemas. Zeitstempel und Kalenderdaten werden als die geschriebenen Zeichenketten gespeichert, damit ein Kalendertag nie aus UTC umgerechnet wird und ein Datensatz unverändert zurückkommt. Werteregeln (Enums, Bereiche, Querbezüge) prüft das Zod-Schema bei jedem Schreiben; die Datenbank sichert Schlüssel, Bezüge innerhalb eines Nutzers und „höchstens ein aktiver Plan“.
 
@@ -122,93 +120,90 @@ Jeder Satz trägt `load_basis`; die Engine mischt Bedeutungen nie unbeschriftet.
 
 Die Engine ist rein und deterministisch; Ergebnisse tragen die Version der Konventionen (`src/analytics/types.ts`). Der Presenter übernimmt Kennzahlen unverändert; die UI rechnet nichts nach.
 
-### Startansicht, Ziele und Körpergewicht (`src/analytics/home.ts`, `goals.ts`)
+### Startansicht, Scores, Ziele, Rekorde
 
-- Trainings-, Wochen-, Ziel- und Rekorddaten der Startansicht kommen aus der Engine (`buildHomeAnalytics`), ohne Filter über die ganze Historie; der Presenter ergänzt Namen (`home` im Dashboard-Vertrag). Die Übungsvorschau nutzt dieselben `proposals` aus `get_workout` wie die Trainingskarte. Die drei Scores Konstanz, Fortschritt und Erholung (UX-009) berechnet `src/analytics/scores.ts` (`buildScores`); der Vertrag trägt sie im Feld `scores`, der Presenter reicht sie nur durch. Die Erholung nutzt Uhrwerte (`arnold.health_daily`, ersatzweise die Vorher-Werte aus `workout_health`) nur mit aktiver Einwilligung `garmin_health`; Einwilligung und Werte liest `readScoreHealth` in einer Transaktion. Scheitert das Lesen, zählt nur der Trainingsteil. Zu wenig Daten heißt `insufficient_data` mit Grund, nie 0.
-- **Serie:** Wochen am Stück mit erreichtem Wochenziel (Trainingstage aus `days_per_week` des aktiven Plans, egal an welchen Tagen). Die laufende Woche bricht eine Serie nie. Ohne Plan keine Serie.
-- **Rekorde:** mehr Gewicht oder mehr Wiederholungen bei gleichem Gewicht (Engine-Rekorde `max_load`/`max_reps_at_load`, nur Verbesserungen), bei Eigengewicht mehr Wiederholungen. Eine Übung in einem Training ist höchstens ein Rekord (auch bei links und rechts). Nur abgeschlossene Trainings zählen.
-- **Stärker seit:** mittlere Veränderung des geschätzten 1RM je Übung (erste gegen letzte Messung, häufigste Vergleichsklasse). Muskelgruppen nutzen dasselbe für die letzten 8 Wochen, Arbeitssätze pro Woche für die letzten 4 Wochen; die Gruppe ist `primary_muscle` der Übung.
-- **Ziele** speichern nur Art, Übung, Lastdefinition, Ziel- und Startwert. Der Stand wird berechnet: Körpergewicht = letzte Messung, Übungsziel = bester Arbeitssatz eines abgeschlossenen Trainings in der Lastdefinition des Ziels. Prognose aus der Veränderung der letzten 8 Wochen. Pro Art und Übung ein aktives Ziel (Schema und Datenbank).
-- Schreiben über `create_training_goal`, `update_training_goal`, `archive_training_goal`, `log_body_weight`, `void_body_weight` im Workout-Dienst, also über `commitWrite` wie jeder Satz. Ein zweiter Gewichtseintrag am selben Tag verwirft den ersten.
+Alles kommt aus `src/analytics` (`home.ts`, `scores.ts`, `goals.ts`, `run-records.ts`); der Presenter ergänzt nur Namen.
+
+- **Serie:** Wochen am Stück mit erreichtem Wochenziel des aktiven Plans, egal an welchen Tagen. Die laufende Woche bricht sie nie. Ohne Plan keine Serie.
+- **Rekorde:** nur Verbesserungen aus abgeschlossenen Trainings; je Übung und Training höchstens einer. Laufzeiten nur gemessen, Laufband zählt nicht für Strecken.
+- **Ziele** speichern Art, Bezug, Ziel- und Startwert; der Stand wird immer berechnet. Je Art und Bezug ein aktives Ziel.
+- **Scores:** Die Erholung nutzt Uhr- und Garmin-Werte nur mit Einwilligung `garmin_health`. Zu wenig Daten heißt `insufficient_data` mit Grund, nie 0.
+- Ein zweiter Gewichtseintrag am selben Tag verwirft den ersten.
+
+### Wochenplaner (`src/analytics/planner`, `src/analytics/plan-rules`)
+
+Der Server baut den Plan, nicht das Sprachmodell. Grund: Als das Modell die Woche selbst zusammensetzte, wurden aus vier gewünschten Tagen sechs, und schwere Beintage lagen neben harten Läufen. Das Modell nimmt Wünsche auf, ändert den Entwurf und erklärt ihn.
+
+Der Schalter `ARNOLD_PLANNER_V2` (`src/server/planner-config.ts`) wählt den Weg für den ganzen Server. **Produktion läuft auf v2.** Weg v1 (leer oder `off`) ist der frühere Weg und nur noch Rückfallebene; er ist weiter die Voreinstellung im Code, deshalb Deploy und Vorschau immer mit `on`.
+
+Ablauf in v2:
+
+1. `planner-profile.ts` übersetzt die Antworten der Einrichtung in ein `PlannerProfile`.
+2. `planTemplate` (`template*.ts`) baut das Wochengerüst: Einheiten, Aufteilung, Wochentage, Beinlast mit Abstand zu Läufen, Sätze je Muskelgruppe, Übungsplätze, Läufe, Cardio. Ergebnis ist `ok`, `needs_input` oder `conflict` mit wählbaren Auswegen.
+3. `scaffold.ts` speichert das Gerüst an der Planversion (`plan_versions.week_scaffold`) mit einem Hash der Antworten; ändern sich die Antworten, gilt der Vorschlag als veraltet.
+4. `build-from-picks.ts` füllt die Plätze mit Übungen (`candidates.ts`), auch ohne Auswahl des Modells.
+5. `evaluatePlan` (`plan-rules/evaluate.ts`) prüft jeden Plan und jede Änderung. Das Register aller Codes ist `codes.ts`: `hard` sperrt, `overridable` erlaubt eine Ausnahme mit dem Wortlaut des Nutzers, `hint` weist nur hin. Hart sind bewusst nur Leitplanken und Datenregeln.
+6. `planWeek` (`week.ts`) macht aus dem Gerüst die konkrete Kalenderwoche: Einstieg, Entlastung, Wettkampf, Wiedereinstieg.
+
+Verbindliche Regeln (Owner-Entscheidungen, nicht nebenbei ändern):
+
+- **Tage pro Woche sind die Gesamtzahl** aus Kraft und Laufen (`src/shared/day-budget.ts`). Ein Lauf am Krafttag kommt nach der Kraft und kostet keinen Tag. Mobility zählt nie. Der Plan hat nie mehr Tage als genannt.
+- Das Zeitbudget gilt für den Kraftblock. Mobility, Cardio-Ausklang und angehängter Lauf kommen obendrauf.
+- Einsteiger ist nur, wer weniger als ein Jahr trainiert hat. Eine Pause heißt Wiedereinstieg.
+- Schonbereiche schließen nur hohe Belastung aus; mittlere bleibt mit Hinweis im Plan.
+- Arnold lässt nichts still weg: Was vom Wunsch abweicht, steht in Alltagssprache auf der Plankarte (`plan-limits.ts`), die Begründung in zwei Sätzen (`why.ts`).
+- Alle Zahlen stehen mit Einheit, Quelle und Beleggrad in `constants.ts`. Eine Änderung dort ist eine Regeländerung.
+
+Kürzel wie „Handbuch 4.3“, „F64“, „R-F76-01“ oder „OR-55“ in den Kommentaren verweisen auf das interne Planungshandbuch des Owners (nicht im Repository). Zum Arbeiten reichen Kommentar und Test.
+
+Angebote nach der Planung (Uhrwerte, Überlastung, Plateau, Umbau, Kürzen) liegen in `readiness.ts`, `overload.ts`, `plateau.ts`, `cadence.ts`, `shorten.ts`. Sie sind immer Angebote; der Nutzer sagt zuerst Ja.
 
 ### Fortschritt: Gewicht fürs nächste Training (`src/analytics/progression.ts`)
 
-Arnold rechnet die Werte fürs nächste Training selbst, ChatGPT erklärt sie nur. Methode: **doppelte Progression** im Wiederholungsbereich der Planposition (`rep_min`–`rep_max`; eine feste Zahl ist ein Bereich von eins). Grundlage sind die Arbeitssätze der letzten abgeschlossenen Trainings mit der Übung (höchstens sechs), nur solange sie gleich gemessen sind (Lastdefinition, Ausführung, Gerätezahl, Wiederholungsbasis).
+Arnold rechnet, ChatGPT erklärt. Methode ist die **doppelte Progression** im Wiederholungsbereich der Planposition, auf Grundlage der letzten gleich gemessenen Arbeitssätze.
 
-| Lage (letztes Training)                                                   | Empfehlung (`decision`)                                                      |
-| ------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| Alle Sätze an oder über der Obergrenze                                    | `increase`: jeder Satz eine Gewichtsstufe mehr, Wdh. = Untergrenze           |
-| Sonst                                                                     | `more_reps`: gleiches Gewicht, je Satz eine Wdh. mehr (höchstens Obergrenze) |
-| Zweimal in Folge die meisten Sätze unter der Untergrenze (`missed_range`) | `reduce`: etwa 10 % leichter auf Gerätestufen, Wdh. = Untergrenze            |
-| Dreimal in Folge kein Fortschritt beim selben Gewicht (`stalled`)         | `reduce` wie oben                                                            |
-| Körpergewicht oder Unterstützung an der Obergrenze                        | `top_reached`: Wdh. bleiben, Arnold ändert kein Gewicht                      |
+| Lage                                                           | `decision`                                              |
+| -------------------------------------------------------------- | ------------------------------------------------------- |
+| Alle Sätze an oder über der Obergrenze                         | `increase`: eine Gewichtsstufe mehr, Wdh. = Untergrenze |
+| Sonst                                                          | `more_reps`: gleiches Gewicht, je Satz eine Wdh. mehr   |
+| Zweimal in Folge die meisten Sätze unter der Untergrenze       | `reduce`: etwa 10 % leichter                            |
+| Dreimal in Folge kein Fortschritt (`stalled`)                  | `reduce`                                                |
+| Körpergewicht oder Unterstützung oben; nächste Stufe über 10 % | `top_reached`: bleibt                                   |
 
-**Anstrengung (Regelversion 1.1.0, Stufe 1 des Kraftplan-Modells).** Eine Planposition kann eine Rolle (`exercise_role`: `main`, `secondary`, `accessory`) und ein Anstrengungsziel (`target_rir`, 0–5 Wiederholungen in Reserve) tragen (Migration `013_plan_effort.sql`; beide Spalten nullable, eine Zeile ohne Angabe liest sich ohne die Felder). Die gemeldete Anstrengung einer Übung liegt in `sets.rir` ihres letzten Arbeitssatzes: Die Trainingskarte fragt nach dem letzten Satz „Wie viele wären noch gegangen?“ und sendet das untere Ende der Antwort (`EFFORT_ANSWERS`: keine = 0, 1–2 = 1, 3 oder mehr = 3) als `effort_rir` der Übung in `log_workout`; im Chat sendet ChatGPT `effort_rir` nur, wenn der Nutzer es sagt. `effortOf` ordnet sie gegen das Ziel ein (ohne Ziel `DEFAULT_TARGET_RIR` = 2), das Ergebnis steht als `effort` in `progression`:
+- **Anstrengung** (`sets.rir` des maßgeblichen Satzes gegen `target_rir`): leicht bringt zwei Stufen oder zwei Wdh., am Limit bremst. Nicht gemeldet heißt `null` und wird nie angenommen.
+- **Leichtere Woche** ist eine Anpassung auf Zeit (`lighter`): halbe Sätze, gleiche Übungen. Ihre Trainings sind nie Grundlage einer Empfehlung.
+- **Satzaufbau** `top_backoff`: ein schwerer erster Satz, danach etwa 10 % leichter; die Anstrengung gehört dann zum ersten Satz.
+- **Aufwärmsätze** (`warmup.ts`) sind nur Vorschlag und werden nie gespeichert.
+- Sprünge und Würfe haben weder Progression noch Aufwärmsätze.
+- Pausen zwischen Trainings fließen bewusst nicht ein: Karte und Speichern hätten sonst je nach Uhrzeit verschiedene Werte.
+- Ändert sich die Regel, steigt `PROGRESSION_VERSION`. Begründung der Schwellen: `plugins/arnold/skills/arnold-coach/references/trainingswissenschaft.md`.
 
-| `effort`                                      | Wirkung                                                                                                                                                               |
-| --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `easy` (≥ 3 in Reserve und mehr als das Ziel) | Obergrenze erreicht: zwei Gewichtsstufen, wenn das für jeden Satz höchstens 10 % sind, sonst eine. Im Bereich: zwei Wdh. mehr pro Satz. Nie `reduce` wegen `stalled`. |
-| `limit` (0 in Reserve bei einem Ziel ≥ 1)     | Im Bereich: nur der erste Satz mit Luft bekommt eine Wdh. mehr. Zwei solche Einheiten in Folge ohne Fortschritt gelten als `stalled` (sonst drei).                    |
-| `on_target` oder `null` (nicht gemeldet)      | Die Tabelle oben, unverändert. Eine Anstrengung wird nie angenommen.                                                                                                  |
+### Trainingspläne (`src/server/plan`)
 
-Die Uhr-App fragt die Anstrengung noch nicht ab; Trainings von der Uhr rechnen deshalb wie bisher.
+- Lebenszyklus einer Version: `draft → active → archived` oder `draft → archived`, nie zurück. Höchstens eine aktive; aktive und archivierte sind unveränderlich. „Alten Plan wieder nutzen“ heißt neue Version auf seiner Basis.
+- Änderungen sind typisierte Operationen auf einem Entwurf mit Revisionsschutz. Aktivieren verlangt die Bestätigung genau dieser Version und Revision.
+- IDs von Einheiten und Positionen überleben Umbenennungen, damit alte Trainings gültig bleiben.
+- **Anpassung auf Zeit** (`adjustments.ts`): eine eigene Planversion mit Status `temporary` für höchstens 56 Tage, die der Plan-Dienst nie zeigt. Einzige Stelle, die sie über den aktiven Plan legt, ist `trainingView`. Danach gilt ohne Schreibvorgang wieder der normale Plan.
 
-**Leichtere Woche und ein Satz mehr (Regelversion 1.2.0, Stufe 2 des Kraftplan-Modells).** Drei Bausteine, keiner ändert einen Plan ohne Ja des Nutzers:
+### Trainings speichern (`src/server/workout`)
 
-- **Hinweis** (`src/analytics/strength-advice.ts`, rein; `src/server/workout/advice.ts` baut die Eingabe): `get_workout` liefert `advice`. `lighter_week.suggested`, wenn von mindestens drei in den letzten 21 Tagen trainierten Übungen mit Empfehlung mindestens die Hälfte (mindestens zwei) angestrengt ist (`decision: reduce`, oder `effort: limit` mit `stalled_sessions` ≥ 1); gesperrt, solange eine leichtere Woche offen ist oder vor weniger als 28 Tagen endete (`blocked_by`). `more_sets` nennt höchstens zwei Übungen (eine je Muskelgruppe) mit `reduce` wegen `stalled`, nicht am Limit, deren Muskelgruppe im Plan unter 10 direkten Wochensätzen liegt und die weniger als 5 Sätze haben. „Zuletzt“ zählt ab dem letzten Trainingstag (`as_of`), nicht ab der Serveruhr; die Uhr dient nur dazu, nach 14 Tagen ohne Training gar keinen Hinweis mehr zu geben. Der Hinweis betrifft immer den normalen Plan, deshalb bekommt er die gespeicherten Daten und nicht `trainingView`.
-- **Leichtere Woche** als Anpassung auf Zeit: `create_plan_adjustment` mit `lighter: true` (nicht mit `kind: month`). `lightenSession` lässt jede Übung stehen und halbiert die Sätze (aufgerundet), die temporäre Planversion trägt zwei Wiederholungen mehr Reserve (höchstens 5). Gespeichert als `plan_adjustments.lighter` (Migration `013_plan_effort.sql`; nur `true` oder nichts, eine gewöhnliche Anpassung liest sich ohne das Feld).
-- **Vorschlag und Progression:** In einer leichteren Woche schlägt `proposeExercise` das Gewicht des letzten normalen Trainings mit Wiederholungen an der Untergrenze vor (`lighter: true`, ohne `progression`). Trainings einer leichteren Woche (Workout auf einer Planversion mit `lighter`) sind nie Grundlage einer Empfehlung: `sessionsToBuildOn` lässt sie aus, und direkt nach einer leichteren Woche zählt nur das letzte normale Training, sodass Stillstand und verfehlte Bereiche von davor verfallen. Außerdem folgt der Vorschlag jetzt immer der Satzzahl des Plans (`withPlannedSets`): Fehlende Sätze wiederholen den letzten, überzählige entfallen.
-
-**Aufwärmsätze und Satzaufbau (Stufe 3 des Kraftplan-Modells).**
-
-- **Aufwärmsätze** (`src/analytics/warmup.ts`, rein): `proposeExercise` hängt für die Übung, um die die Einheit gebaut ist (`exercise_role: main`, ohne Rolle die erste aktive Position der Einheit), `warmup` an den Vorschlag: bis 6 Wiederholungen 50 % × 5, 70 % × 3, 85 % × 1, sonst 50 % × 8 und 75 % × 3, auf die Gewichtsstufe abgerundet; nur für `total`, `per_implement` und `machine_display` mit bekanntem Gewicht. Die Trainingskarte zeigt sie als Zeile „Aufwärmen: …“. Sie werden nie gespeichert; `set_type: warmup` bleibt dem vorbehalten, was der Nutzer selbst einträgt.
-- **Satzaufbau** (`plan_items.set_scheme`, Migration `013_plan_effort.sql`, einziger Wert `top_backoff`, sonst nicht gesetzt): ein schwerer erster Satz, danach leichtere. `withBackoff` setzt die Sätze nach dem ersten etwa 10 % leichter (`BACKOFF_FACTOR`), aber nur, solange alle Sätze noch dasselbe bekannte Gewicht haben; danach trägt der Verlauf die beiden Gewichte, und die doppelte Progression bewegt beide (sie rechnet ohnehin je Satz). Die Anstrengung gehört dann zum ersten Satz: Die Karte fragt nach dem ersten abgehakten Satz, `log_workout` speichert `effort_rir` auf Satz 1. Wann der Skill den Aufbau setzt: `planungsregeln.md`, Abschnitt 4a.
-- Noch nicht gebaut: Schnellkraft und Sprünge (brauchen einen feineren Übungskatalog), Aufwärmsätze auf der Uhr.
-
-**Nach dem Stresstest in ChatGPT (29.11.2026, Regelversion 1.3.0).** Am Limit und oben im Bereich bleibt das Gewicht, wenn die nächste Stufe mehr als etwa 10 % wäre (`top_reached`). Ungewöhnliche Gewichte fragt der Server je Lastangabe nach (`UNUSUAL_LOAD_BY_BASIS`: pro Hantel über 100 kg, Gesamtgewicht über 350 kg, Maschinenanzeige über 500 kg). Die Planprüfung lehnt Einheiten ab, deren Namen sich nur durch Buchstabe oder Nummer unterscheiden (`session_names_numbered`). Der Abschluss der Einrichtung schreibt die Mobility-Antwort unter einer Kennung, die die Antwort enthält, damit ein zweiter Abschluss mit geänderter Antwort nicht für immer scheitert.
-
-Warum nach Bedarf statt nach Kalender, und warum die Schwelle von 10 Wochensätzen: `plugins/arnold/skills/arnold-coach/references/trainingswissenschaft.md`, Abschnitte 1, 2 und 4. Noch nicht eingerechnet: der Erholungs-Score aus Gesundheitsdaten.
-
-- Gewichtsstufen (`weightStep`): Langhantel und Kabelzug 2,5 kg, Kurzhantel 2 kg je Hantel, Kettlebell 4 kg, Maschine 5 kg; sonst nach Lastdefinition.
-- Ein leichteres Training beendet die Zählung „ohne Fortschritt“; nach einem Deload folgt also nie sofort der nächste. Kann ein Gewicht nicht weiter sinken, baut Arnold Wiederholungen auf.
-- Keine Empfehlung (`source: last_time`, Werte wie beim letzten Mal) ohne Wiederholungsbereich, mit unbekanntem Gewicht, für getauschte oder zusätzliche Übungen. Ohne Verlauf gilt das Planziel bzw. das Startgewicht.
-- Der Vorschlag (`proposals` aus `get_workout`) trägt die Begründung als `progression`; die Trainingsansicht belegt jeden Satz mit diesen Werten vor und speichert, was abgehakt ist. `log_workout` ohne Änderungen speichert genau diesen Vorschlag; die Sätze vom letzten Mal speichert im Chat `same_as_last_time: true`.
-- Bewusst nicht berücksichtigt: Pausen zwischen Trainings (die Karte und das Speichern hätten sonst je nach Uhrzeit verschiedene Werte). Regelversion: `PROGRESSION_VERSION`.
-
-### Trainingspläne (`src/server/plan`, `src/shared/plan-contract.ts`)
-
-- Eine Planfamilie hat mehrere **Versionen**. Lebenszyklus: `draft → active → archived` oder `draft → archived`; nie zurück. „Alten Plan wieder nutzen“ heißt: neue Draft-Version auf Basis der alten.
-- Höchstens eine aktive Version. Aktive und archivierte Versionen sind unveränderlich.
-- Änderungen sind **typisierte Operationen** (`add_session`, `replace_plan_exercise`, `reorder_plan_exercises`, `update_plan_exercise_targets`, …) auf einem Entwurf mit Revisionsschutz; veraltete Revisionen werden abgelehnt.
-- Die Aktivierung erfordert Validierung und eine Bestätigung der exakten Version und Revision und archiviert die bisher aktive Version im selben Schreibvorgang.
-- Session- und Positions-IDs sind stabil und überleben Umbenennungen, damit Workout-Referenzen historisch gültig bleiben.
-
-### Workout-Logging (`src/server/workout`)
-
-Standard nach dem Training: `log_workout` speichert einen Trainingstag in einem Schritt (ohne Änderungen Arnolds Empfehlung aus dem letzten Training, mit `same_as_last_time` die Sätze vom letzten Mal, ohne Verlauf das Planziel; Abweichungen als Tausch, Weglassen, andere Werte oder Zusatzübung). `replaces_workout_id` ersetzt ein gespeichertes Training, `void_workout` nimmt es zurück (Status `voided`, Sätze storniert). Satz für Satz während des Trainings: `start_workout` → `log_workout_sets` / `update_set` / `void_set` → `complete_workout` oder `cancel_workout`. Jeder Schreibaufruf trägt eine `request_id`; Wiederholungen mit derselben ID erzeugen nie eine zweite Zeile. Gelöscht wird nichts: ein verworfener Satz bleibt als Tombstone (`status = voided`) erhalten.
+`log_workout` speichert ein Training in einem Schritt: ohne Änderungen genau Arnolds Vorschlag, mit `same_as_last_time` die letzten Sätze. Satz für Satz geht über `start_workout` bis `complete_workout`. Gelöscht wird nichts: Verworfenes bleibt mit Status `voided`. Ungewöhnliche Gewichte fragt der Server nach (`UNUSUAL_LOAD_BY_BASIS`).
 
 ### Einrichtung (`src/server/onboarding`)
 
-Der Ablauf aus Nutzersicht:
+Karte, Chat und Sprache arbeiten auf demselben Serverzustand; der Text jedes Tools sagt dem Modell den nächsten Schritt.
 
-1. **Begrüßung** mit zwei Buttons: „Plan mit Arnold erstellen“ oder „Eigenen Plan übernehmen“ (`profile.path`).
-2. **Plan mit Arnold:** Person (freiwillig, eine Karte) und vier Fragen (Ziele, Erfahrung, Tage und Minuten, Ort), danach freiwillige Wünsche (feste Tage, Aufteilung, Schwerpunkt, Geräte, Lieblings- und gemiedene Übungen, Freitext `notes`). Mehrere Ziele: das erste ist `primary_goal`, die übrigen `secondary_goals`; das Briefing ordnet sie dem Hauptziel unter. „Plan erstellen“ schickt eine Nachricht in den Chat, damit ChatGPT den Plan aus dem Briefing baut.
-3. **Eigener Plan:** keine Fragen. Der Nutzer schickt seinen Plan als Text oder Foto; ChatGPT überträgt ihn mit `origin: existing_routine`.
-4. Prüfen, per Chat ändern, **ausdrücklich genau eine Planrevision bestätigen**. Wurde ein Körpergewicht angegeben, schreibt der Abschluss es als ersten Körpergewicht-Eintrag (`log_body_weight` mit fester `request_id`, also höchstens einmal); scheitert nur das, bleibt die Einrichtung trotzdem abgeschlossen. Die Bestätigung schließt die Einrichtung direkt ab: `finishSetup` aktiviert genau diese Revision und setzt den Status `COMPLETED`. Scheitert nur der Abschluss, bleibt die Bestätigung gespeichert (`READY_TO_FINISH`) und `finish_arnold_setup` holt ihn nach; wiederholbar ohne doppelte Aktivierung. Die Einrichtungskarte bestätigt mit `finish_later`: Sie schließt erst ab, wenn der Uhr-Schritt verlassen wird. Bis dahin führt der Zurück-Pfeil jeden Schritt zurück (vom Uhr-Schritt über `revise_onboarding_plan`, danach neu bestätigen).
+- **Arnold-Plan:** In v2 ist `build_onboarding_plan` der einzige Weg, auch für Läufe, Mobility und Morgenroutine.
+- **Eigener Plan:** Der Nutzer schickt Text oder Foto, das Modell überträgt ihn mit `submit_onboarding_plan_proposal` (`existing_routine`) und verbessert ihn nicht.
+- **Bestätigen** gilt genau einer Planrevision; `finishSetup` aktiviert sie. Scheitert nur der Abschluss, holt `finish_arnold_setup` ihn nach. Die Karte schließt mit `finish_later` erst nach dem Uhr-Schritt ab, bis dahin geht jeder Schritt zurück.
+- Die Einrichtung gehört dem Konto: höchstens eine offene, in jedem Chat fortsetzbar, nach dem Abschluss nie wieder. Bis dahin antworten Dashboard und Training mit `SETUP_REQUIRED`.
+- Unterbrochene Schritte lassen sich mit derselben `request_id` und der ursprünglichen Revision wiederholen.
+- **Startgewichte** schätzt nur der Server (`src/analytics/start-load.ts`, vorsichtig, mit „≈“), nie das Modell.
+- Schonbereiche sind eine Trainingsvorliebe, keine Diagnose.
 
-Weitere Regeln:
+### Übungskatalog (`src/shared/exercise-starter-catalog.ts`)
 
-- Chat-Turns und Oberfläche arbeiten auf demselben Serverzustand. Der Text jedes Einrichtungs-Tools sagt ChatGPT, was als Nächstes zu tun ist.
-- **Übungskatalog** (`src/shared/exercise-starter-catalog.ts`, Daten in `exercise-catalog-data.ts`): Arnolds eigene Liste, die eine Quelle für alle Konten. Jede Übung trägt Muskelgruppe, Haupt- und Nebenmuskeln (`MUSCLES`), `mechanic`, `level`, `kind` (`strength`, `power`, `plyometric`), nötiges Gerät und wie ihr Gewicht zählt. Rohmaterial für Muskeln und Niveau war die gemeinfreie „free-exercise-db“ (The Unlicense); Auswahl, deutsche Namen, Lastangaben und die Muskeln von Unterkörper, Hüftstreckung, Sprüngen und olympischen Lifts sind von Hand gesetzt. Kennungen sind Speicherschlüssel und werden nie umbenannt.
-- **Abgleich der Konten** (`ensureStarterCatalog` in `src/server/db/runtime.ts`, rein: `catalogChanges` in `src/server/account/catalog.ts`): Jedes Konto trägt den Katalog als eigene Zeilen in `arnold.exercises` (Pläne und Sätze verweisen darauf, Nutzertrennung bleibt einheitlich). Beim Start eines Kontos prüft der Server den Beleg `exercise-catalog-v<CATALOG_VERSION>`; fehlt er, legt ein Schreibvorgang über den Store fehlende Übungen an und korrigiert die Felder, die dem Katalog gehören (Namen, Gerät, Muskelgruppe, Einordnung). Nie angefasst werden eigene Übungen des Nutzers, der Status (`retired` bleibt) und wie eine vorhandene Übung gemessen wird (Lastangabe, Ausführung, Geräteanzahl), weil gespeicherte Sätze so gemessen wurden. **Wer die Katalogdaten ändert, erhöht `CATALOG_VERSION`.** Die Einordnung liegt seit Migration `014_exercise_catalog.sql` in fünf nullable Spalten; eine nicht eingeordnete Übung liest sich ohne die Felder.
-- **Wer was sieht:** Die Übungsauswahl der Einrichtung zeigt nur die 31 Grundübungen (`featured`); der Brief an ChatGPT enthält alle Übungen, die am Trainingsort möglich sind (`exercisesFor`), mit ihrer Einordnung. Die Planprüfung zählt die Muskelgruppe der Übung voll, jede weitere Gruppe ihrer Haupt- und Nebenmuskeln halb, rechnet Isolationsübungen mit kürzerer Satzdauer und zählt Sprünge und Würfe nur für die Zeit, nicht fürs Volumen. Sprünge und Würfe bekommen keine Progression und keine Aufwärmsätze.
-- **Eigene Übungen** (`custom_exercises`) können dieselbe Einordnung tragen (`kind`, `mechanic`, `primary_muscles`, `secondary_muscles`); ohne sie bleibt die Übung unbekannt und zählt nicht mit. Startgewichte schätzt Arnold weiterhin nur für die Grundübungen in `src/analytics/start-load.ts`.
-- Ein neues Konto bekommt den Katalog und sonst nichts: keine erfundenen Trainings oder Pläne.
-- **Startgewichte:** ChatGPT schätzt nie Gewichte. Fehlende `target_load_kg` von Katalogübungen setzt der Server beim Speichern des Vorschlags (`onboarding/start-loads.ts`) aus `src/analytics/start-load.ts`: feste Tabelle pro Übung (Anteil vom Körpergewicht für 10 Wdh.), skaliert nach Gewicht, Geschlecht, Erfahrung, Alter und Wiederholungen, bewusst vorsichtig und auf Gerätestufen gerundet. Fortgeschrittene im Studio werden nach bekannten Gewichten gefragt (`training.known_loads`: Bankdrücken, Kniebeuge, Latzug für 8–10 Wdh.); daraus rechnet Arnold die Übungen derselben Gruppe hoch. Der Planvorschlag zeigt Schätzungen mit „≈“ (`load_estimates` im Einrichtungszustand). Körpergewichtsübungen und eigene Übungen bekommen keine Schätzung. Nach dem ersten Training gelten ohnehin die echten Werte vom letzten Mal.
-- **Hinter einem Login gehört die Einrichtung dem Konto** (`OnboardingAccessControl.perOwner`): höchstens eine offene Einrichtung pro Nutzer, sie wird in jedem neuen Chat fortgesetzt (jede geöffnete Karte bekommt ein eigenes Sitzungsgeheimnis, früher geöffnete Karten bleiben nutzbar, höchstens neun pro Einrichtung), und nach dem Abschluss startet sie nie wieder (`ONBOARDING_ALREADY_COMPLETED`). Solange ein Konto nicht eingerichtet ist, antworten Dashboard- und Workout-Tools mit `SETUP_REQUIRED` (`onboarding/setup-gate.ts`); Plan- und Einrichtungs-Tools bleiben offen.
-- **Unterbrochene Einrichtungsschritte lassen sich wiederholen:** Eine bekannte `request_id` wird vor der Revisionsprüfung erkannt und liefert den gespeicherten Stand. Sitzung und Audit werden in Postgres in einer Transaktion geschrieben. Bricht ein mehrstufiger Schritt (Plan übernehmen, Plan bestätigen) zwischen seinen Teilen ab, führt derselbe Aufruf mit derselben `request_id` und der ursprünglichen Revision ihn zu Ende.
-- Ohne Login (Fixture) bleibt die Einrichtung anonym und wird nur durch das 256-Bit-Sitzungsgeheimnis geschützt.
-- Bereiche schonen ist eine Trainingsvorliebe, keine Diagnose; Gesundheitsdaten werden nicht erfragt.
+Eine Quelle für alle Konten; jedes Konto trägt sie als eigene Zeilen, weil Pläne und Sätze darauf verweisen. Beim ersten Zugriff nach einer neuen `CATALOG_VERSION` ergänzt `ensureStarterCatalog` Fehlendes und korrigiert Namen und Einordnung. Nie angefasst werden eigene Übungen, der Status und die Art, wie eine vorhandene Übung gemessen wird. Haupt- und Nebenmuskeln zählen im Volumen voll bzw. halb.
 
 ## Authentifizierung und Zugriff
 
@@ -235,39 +230,28 @@ Hinter einem Login verlangen die Einrichtungs-Tools zusätzlich `arnold.plan`. S
 
 ## Tools
 
-Rund 50 Tools in sechs Bereichen; die vollständige, verbindliche Liste ist die Zugriffsklassentabelle in `src/server/auth/tool-access.ts`.
-
-| Bereich       | Tools (Auswahl)                                                                                                                                                                                                                                                                                                                                                                               |
-| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Dashboard     | `show_arnold_dashboard`, `get_arnold_dashboard`, `get_arnold_workouts`, `get_arnold_exercise_progress`                                                                                                                                                                                                                                                                                        |
-| Workout       | `get_workout`, `log_workout`, `void_workout`, `start_workout`, `log_workout_sets`, `update_set`, `void_set`, `complete_workout`, `cancel_workout`, `create_exercise`                                                                                                                                                                                                                          |
-| Ziele         | `create_training_goal`, `update_training_goal`, `archive_training_goal`, `log_body_weight`, `void_body_weight`                                                                                                                                                                                                                                                                                |
-| Trainingsplan | `get_training_plan`, `list_training_plans`, `get_plan_history`, `validate_training_plan`, `compare_plan_versions`, `get_plan_editor_context`, `create_training_plan`, `create_plan_version`, `clone_plan_version`, `update_plan_draft`, `activate_training_plan`, `archive_plan_draft`, `get_plan_adjustments`, `create_plan_adjustment`, `confirm_plan_adjustment`, `cancel_plan_adjustment` |
-| Einrichtung   | `show_arnold_onboarding`, `start_arnold_onboarding`, `update_onboarding_profile`, `request_onboarding_plan`, `submit_onboarding_plan_proposal`, `confirm_onboarding_plan`, `finish_arnold_setup`, …                                                                                                                                                                                           |
-| Konto         | `get_arnold_stored_data`, `delete_arnold_account`                                                                                                                                                                                                                                                                                                                                             |
-| Garmin-Uhr    | `pair_garmin_watch`, `list_garmin_watches`, `unpair_garmin_watch`, `set_garmin_health_consent`                                                                                                                                                                                                                                                                                                |
+Die vollständige Liste mit Zugriffsklassen steht in `src/server/auth/tool-access.ts`. Ein neues Tool braucht dort eine Klasse und eine Bestätigungsregel in `src/server/auth/confirmation-rules.ts`.
 
 ## Uhr-Schnittstelle (`src/server/watch`, `/api/watch/v1`)
 
-Die Garmin-Uhr spricht über das Handy direkt mit Arnold, ohne Garmin-Server. Vertrag: `src/shared/watch-contract.ts`; Tabellen und Kopplungsfunktionen: `db/migrations/003_garmin.sql`.
+Die Uhr spricht über das Handy direkt mit Arnold, ohne Garmin-Server. Vertrag: `src/shared/watch-contract.ts`. Bereits installierte Uhr-Apps bleiben im Umlauf: Felder nur ergänzen, nie umdeuten.
 
-- Der Router hängt nur mit Datenbank und `AUTH_MODE=oidc`. Jede Route hat eine Klasse in `WATCH_ROUTE_ACCESS` (`tool-access.ts`), sonst bricht der Start ab. Uhr-Token gelten nie auf `/mcp`, WorkOS-Token nie hier.
-- **Kopplung:** `POST /pair/start` liefert den Code für die Uhr, `pair_garmin_watch` bestätigt ihn in ChatGPT erst nach dem Klick in der Karte, `POST /pair/token` gibt das Token genau einmal aus.
-- **Plan:** `GET /plan` ist nur ein Verzeichnis, jeder Tag kommt einzeln über `/plan/sessions/:id` (kompakt, mit ETag), dazu `/plan/recent`. Vorschläge, Gewichtsstufen und Dauer rechnet der Server. Übungen mit aktivem Ziel tragen im Katalog `gl` (Zielwert, Bestwert, Fortschritt; Unbekanntes fehlt, ältere Uhr-Apps ignorieren das Feld); die Uhr zeigt „Ziel 130 kg“ mit Balken über dem Übungsnamen, und nach einem neuen Bestwert nennt die Zusammenfassung den Rest bis zum Ziel.
-- **Anpassung auf Zeit** (UX-008, `src/server/plan/adjustment-rules.ts` und `adjustments.ts`, Tabelle `arnold.plan_adjustments` aus `007_plan_adjustments.sql`): Für lokale Kalendertage (Anfang und Ende inklusive, in der gespeicherten Zone, höchstens 56) ersetzt eine bestätigte Anpassung den aktiven Plan beim Trainieren. Ihre Einheiten liegen in einer eigenen Planversion mit Status `temporary`, die der Plan-Dienst nie sieht (`hideTemporary`): nicht in Liste, Entwürfen, Vergleich, Aktivierung. Die eine Stelle, an der sie über den aktiven Plan gelegt wird, ist `trainingView` (Dashboard, Trainingskarte, Uhr, Plan-Marke); nach dem letzten Tag gilt ohne Schreibvorgang wieder der normale Plan. Anlegen (Entwurf), Bestätigen und Absagen sind getrennte Tools; überschneidende bestätigte Anpassungen werden abgelehnt. Läufe bleiben unverändert.
-- **Ehrlicher Uhr-Status** (UX-007, `src/server/watch/delivery.ts`, Tabelle `arnold.watch_plan_receipts` aus `006_watch_plan_receipts.sql`): `GET /plan` trägt die Standmarke `v` (16 Hex, Hash über das Verzeichnis, immer auf Deutsch berechnet, deckt über die Tages-ETags den ganzen Inhalt ab). Die Uhr ruft nach einem vollständigen Abgleich `POST /plan/ack {v}`; der Server speichert je Gerät Marke und Zeit. `watch_delivery` (`delivered | pending | no_watch | unknown`) steht im Dashboard-Vertrag und im Ergebnis von `activate_training_plan`: delivered nur, wenn eine aktive Uhr die aktuelle Marke bestätigt hat; pending, wenn eine Uhr ab App-Version 0.2.0 (oder mit früherer Quittung) sie noch nicht hat; ohne aktive Uhr no_watch; sonst unknown (alte Uhr-App, kein Plan, Lesefehler). Die Karten zeigen eine Uhr-Zeile nur bei delivered und pending.
-- **Training:** `POST /workouts` läuft über `log_workout` und `commitWrite` (`source = sync` und `client_session_id` nur intern); die Aufzeichnung wird im selben Schreibvorgang gespeichert.
-- **Messwerte:** `PUT /workouts/:session_uuid/health` nur mit Einwilligung (`set_garmin_health_consent`), sonst 403 und nichts gespeichert; Puls 0 wird als Lücke gespeichert. Ein Widerruf löscht alle Messwerte. Der Einwilligungstext und seine Version stehen in `src/shared/health-consent.ts` (beide zusammen ändern). Die Übersicht zeigt Health Data immer; werden für das Konto keine Tageswerte abgerufen (`GARMIN_DAILY_USER_ID`), antwortet `get_health_data` mit `not_connected` und die Karte sagt das.
-- **Tageswerte aus Garmin Connect** (UX-015, `src/server/health`, Tabelle `arnold.health_daily` aus `005_health_daily.sql`): ein Wert je lokalem Kalendertag, unbekannt bleibt `NULL`. Zulieferer hinter `DailyHealthPullSource`; gebaut ist der persönliche Schlüssel für genau ein konfiguriertes Konto (Abruf im Hintergrund beim Öffnen der Übersicht und direkt nach der Einwilligung), Business Starter (Push) ist nur als Schnittstelle vorbereitet. Schreiben nur mit Einwilligung (Trigger), Widerruf löscht. Garmins Ruhepuls ist ersatzweise das Tagesminimum, wenn die Uhr keinen Ruhewert hat; Arnold übernimmt ihn unverändert. **Erweiterte Tageswerte** (Migration `008_health_daily_extended.sql`, nur speichern und lesen, die Scores bleiben unverändert): zusätzlich Schlafphasen und -zeiten (lokale Uhrzeit als Text, nie aus UTC), Atmung, Blutsauerstoff, Aktivität (Schritte, Intensitätsminuten, Etagen, Kilokalorien, Distanz), Hauttemperatur-Abweichung, VO2max, Fitnessalter, Trainingsbereitschaft, Trainingszustand und Trainingslast, alle `NULL` wenn unbekannt; die Spaltenliste steht einmal in `DAILY_HEALTH_COLUMNS` (`src/server/health/source.ts`). Garmin dokumentiert die Personal-API nur teilweise: Pflichtpfade (Tageszusammenfassung, Schlafzusammenfassung, HRV) scheitern wie bisher mit benanntem Code, alle weiteren Pfade sind **optional** (Fehler, 403/404/204 oder unerwartetes Format scheitern nie den Abruf und überschreiben keinen Wert; je Pfad `ok`/`empty`/`unavailable`/`error` in `health_daily_sync.endpoint_outcomes`). Die bereinigte Rohantwort jedes erfolgreichen Pfads liegt in `arnold.health_daily_raw` (Nutzer, Tag, Pfadname; höchstens 256 KB, ohne Schlüssel, Token und Garmins IDs; ein leerer Einzeltag-Pfad als Leer-Vermerk `EMPTY_ANSWER`). Nach jedem erfolgreichen Abruf liest der Server die Rohdaten der letzten 35 Tage mit derselben Lesart neu ein (`readStored` des Zulieferers), sodass eine Korrektur der Feldnamen ohne SQL von Hand ankommt; der Backfill zählt nur Antworten der Einzeltag-Pfade (`detailEndpoints`); alle Feldnamen und die Pfade für Trainingsbereitschaft und -zustand gelten als „ungeprüft bis zum ersten echten Abruf“ (`src/server/health/garmin-extended.ts`). Lesen für die Analysen: `readDailyHealthRange` bzw. `selectDailyHealth` in `src/server/health/sync.ts`. Auswertung für die Erholung: `dailyHealthRecovery` in `src/analytics/health-daily.ts`. Betrieb: `docs/BETRIEB.md`.
-- **Grenzen** im Speicher (eine Instanz): 10 Kopplungsstarts je Adresse und Stunde, 5 falsche Codes je Konto und Stunde, 120 Aufrufe je Uhr und Minute, 60 fehlgeschlagene Token-Prüfungen je Adresse und Minute. Logs enthalten nie Token, Codes oder Inhalte.
+- Der Router läuft nur mit Datenbank und `AUTH_MODE=oidc`. Jede Route hat eine Klasse in `WATCH_ROUTE_ACCESS`. Uhr-Token gelten nie auf `/mcp`, WorkOS-Token nie hier.
+- **Kopplung:** Die Uhr zeigt einen Code, der Nutzer bestätigt ihn in der Karte, `POST /pair/token` gibt das Token genau einmal aus.
+- **Plan:** `GET /plan` ist ein Verzeichnis, jeder Tag kommt einzeln mit ETag. Vorschläge und Dauer rechnet der Server. Nach dem Abgleich quittiert die Uhr den Stand (`POST /plan/ack`); nur dann zeigt Arnold „auf der Uhr“ (`delivery.ts`).
+- **Training:** `POST /workouts` läuft über `log_workout` und `commitWrite` mit `source = sync` und `client_session_id`.
+- **Messwerte** nur mit Einwilligung, sonst 403 und nichts gespeichert. Puls 0 ist eine Lücke. Widerruf löscht alles. Einwilligungstext und Version gemeinsam ändern (`src/shared/health-consent.ts`).
+- **Tageswerte aus Garmin Connect** (`src/server/health`): persönlicher Schlüssel für genau ein konfiguriertes Konto, Abruf beim Öffnen der Übersicht. Pflichtpfade scheitern mit benanntem Code, alle übrigen sind optional. Rohantworten liegen bereinigt in `health_daily_raw` und werden nach jedem Abruf neu gelesen, damit Korrekturen der Lesart ohne SQL ankommen. Betrieb: `docs/BETRIEB.md`.
+- Aufruf-Grenzen liegen im Arbeitsspeicher (eine Instanz). Logs enthalten nie Token, Codes oder Inhalte.
+- Bau und Tests der Uhr-App laufen nur lokal: `npm run garmin:check` mit `GARMIN_DEVELOPER_KEY`.
 
-## ChatGPT-Plugin und Skills (`plugins/arnold`)
+## ChatGPT-Plugin (`plugins/arnold`)
 
-Das Plugin bündelt den MCP-Server (`mcp.json`, Live-Adresse, OAuth mit Selbstregistrierung) mit zwei Skills: `arnold-trainingsplan` (Plan erstellen, übernehmen, ändern; Planungsregeln, Namen, Stoßzeit-Geräte) und `arnold-coach` (Fragen, Fortschritt, Stillstand, Schmerzen). Skills sind Abläufe und Regeln für ChatGPT; sie ersetzen keine Server-Prüfung, und die Server-Anweisungen gelten weiter für Nutzer ohne Plugin. Wer ein Tool umbenennt, passt die Skills an; `tests/plugin-skills.test.ts` meldet es sonst. Testen und Testfälle: `plugins/arnold/README.md`.
+Bündelt den Server mit den Skills `arnold-trainingsplan` und `arnold-coach`. Skills ersetzen keine Server-Prüfung; die Server-Anweisungen gelten auch ohne Plugin. Die Skills sind Teil des Produkts: verdichten ja, fachliche Aussagen streichen nein. Paket und Testfälle: `plugins/arnold/README.md`.
 
 # Teil 2 – Betrieb
 
-Alle Variablen mit Kommentar stehen in `.env.example`; `.env*`-Dateien sind ignoriert und enthalten nie etwas im Repository.
+Alle Variablen mit Kommentar: `.env.example`. Deploy, Rollback, Alarme, Garmin-Schlüssel: `docs/BETRIEB.md`.
 
 ## Profile
 
@@ -379,7 +363,8 @@ Betrieb, Rollback und Alarme: `docs/BETRIEB.md`.
 
 ## Grenzen
 
-- Höchstens eine Server-Instanz (`--max-instances 1`): Löschbestätigungen und die Fixture-Sandboxes liegen im Arbeitsspeicher. Die Daten selbst sind mehrinstanzfähig (Transaktionen, Advisory Locks).
-- Kein Export der Trainingsdaten für Nutzer (geplant als Export-Knopf).
-- Geplant: Erinnerungen und Berichte über die Uhr (Push-Benachrichtigungen fürs Training, die Morgenroutine und den Wochenrückblick direkt auf die Garmin-Uhr). Die drei Schalter in den Einstellungen sind bis dahin als „bald verfügbar“ gekennzeichnet und speichern nichts.
-- Nicht nachgewiesen: Abnahme mit echter Supabase-Instanz und echtem ChatGPT-Host nach dem Umbau, Lasttests, Wiederherstellung aus einem Supabase-Backup, Safari/Firefox/Mobilgeräte, manuelle Accessibility-Prüfung.
+- Höchstens eine Server-Instanz (`--max-instances 1`): Bestätigungstoken, Aufruf-Grenzen und Fixture-Sandboxes liegen im Arbeitsspeicher. Die Daten selbst sind mehrinstanzfähig.
+- Kein Export der Trainingsdaten für Nutzer.
+- Die Schalter für Erinnerungen in den Einstellungen sind „bald verfügbar“ und speichern nichts.
+- Garmin-Tageswerte gibt es nur für ein Konto. Oberfläche nur auf Deutsch.
+- Nicht nachgewiesen: Lasttest, Wiederherstellung aus einem Supabase-Backup, manuelle Prüfung der Barrierefreiheit.
