@@ -8,6 +8,7 @@ import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { HEALTH_CONSENT_TEXT } from "../src/shared/health-consent";
 import { EMPTY, viewOf } from "../src/views/demo/model";
+import type { HealthFreshnessView } from "../src/shared/health-contract";
 import { HealthEmpty } from "../src/views/live/health";
 import { HealthConsent } from "../src/views/live/settings";
 import { AppShell, Waiting } from "../src/views/onboarding/app";
@@ -181,6 +182,31 @@ describe("health values and consent", () => {
     expect(empty("no_consent")).toContain("Einwilligung ansehen");
     expect(empty("consented")).toContain("noch keine Werte");
     expect(empty("not_connected")).not.toContain("Einwilligung");
+  });
+});
+
+describe("the state of the Garmin values", () => {
+  it("stands on the empty screen too, and is silent without facts", () => {
+    const screen = (freshness?: HealthFreshnessView) =>
+      text(
+        <HealthEmpty
+          status="consented"
+          freshness={freshness}
+          onBack={noop}
+          onConsent={noop}
+        />,
+      );
+    expect(screen()).not.toContain("Schlüssel");
+    const refused = screen({
+      fetch: "key_refused",
+      last_value_date: "2026-12-01",
+      stale: true,
+      key_days_left: null,
+      key_expires_on: null,
+      key_expiring: false,
+    });
+    expect(refused).toContain("nimmt den Schlüssel nicht mehr an");
+    expect(refused).toContain("Die Werte vom 1. Dez. sind die letzten.");
   });
 });
 
