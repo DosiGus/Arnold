@@ -793,7 +793,8 @@ function AnswerInput({
       return (
         <div className="flex flex-col gap-3">
           <p className="m-0 text-xs text-secondary">
-            Ohne Angabe bekommst du Übungen, die überall gehen.
+            Ohne Angabe bekommst du Übungen, die überall gehen, oder fürs
+            Studio, wenn zuhause zu viel fehlt.
           </p>
           {(p.trainingDays ?? []).map((d) => (
             <div key={d} className="flex flex-col gap-1.5">

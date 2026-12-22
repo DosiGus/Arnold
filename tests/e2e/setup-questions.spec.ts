@@ -528,6 +528,22 @@ for (const [theme, account] of [
     await button("Zuhause").click();
     await button("Weiter").click();
 
+    // The equipment at home is required; "Keine Geräte" is an answer.
+    await arrived("Welche Geräte hast du zuhause?");
+    await button("Weiter").click();
+    await expect(app.getByText("Wähle mindestens eins")).toBeVisible();
+    const none = button("Keine Geräte");
+    await expect(none).toHaveAttribute("aria-pressed", "false");
+    await button("Kurzhanteln").click();
+    await none.click();
+    await expect(none).toHaveAttribute("aria-pressed", "true");
+    await expect(button("Kurzhanteln")).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+    await audit(page, app, `v2-geraete-zuhause-${theme}`);
+    await button("Weiter").click();
+
     await arrived("Wo trainierst du an welchem Tag?");
     const day = (name: string) => app.getByRole("radiogroup", { name });
     await day("Montag").getByRole("radio", { name: "Studio" }).click();
