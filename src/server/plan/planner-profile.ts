@@ -55,6 +55,7 @@ import {
   environmentOfPlaces,
   experienceOf,
   modulesOf,
+  runOnlyMinutesOf,
   type OnboardingProfile,
   type RunBackground,
   type StrengthBackground,
@@ -415,8 +416,10 @@ export function plannerProfileFor(
     runOnly && (storedGoal === null || STRENGTH_ONLY_GOALS.has(storedGoal))
       ? "endurance_running"
       : storedGoal;
+  // Stresstest r3: minutes named for the runs count, minutes left from a
+  // deselected strength do not.
   const sessionMinutes = runOnly
-    ? RUN_MINUTES_ASSUMED_PER_RUN
+    ? (runOnlyMinutesOf(t) ?? RUN_MINUTES_ASSUMED_PER_RUN)
     : (t.session_minutes ?? null);
   const named =
     t.environment ??

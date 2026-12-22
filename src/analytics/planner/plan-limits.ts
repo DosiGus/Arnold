@@ -39,6 +39,14 @@ export interface PlanLimitFacts {
   long_run_min?: number | null;
   /** Runs of the plan that count as hard (fartlek and progression included). */
   hard_runs?: number;
+  /**
+   * Stresstest r3: the plan's calendar, not its units. Weekdays with
+   * strength, a run or cardio, and weekdays with strength; absent while a
+   * unit of the plan has no weekday. Then the heavy leg days of the check.
+   */
+  training_weekdays?: ReadonlySet<IsoWeekday>;
+  strength_weekdays?: ReadonlySet<IsoWeekday>;
+  heavy_leg_days?: number;
 }
 
 /**
@@ -98,6 +106,7 @@ function runReason(
   template: WeekTemplate,
   profile: PlannerProfile,
   has: (code: PlannerNoticeCode) => boolean,
+  heavyLegDays: number | undefined,
 ): string {
   const short = template.notices.some(
     (n) =>
@@ -106,8 +115,12 @@ function runReason(
   );
   if (short)
     return `Unter ${COMBINE_SESSION_MIN_MIN} Minuten passt kein Lauf an dein Krafttraining.`;
+  // Stresstest r3: a plan whose check finds no heavy leg day must not be
+  // told it has some.
   if (has("run_dropped_no_light_day"))
-    return "An schweren Beintagen hängt Arnold keinen Lauf an.";
+    return heavyLegDays === 0
+      ? "Mehr Läufe passen nicht neben deine Beinübungen, ohne dass die Beine zu wenig Erholung bekommen."
+      : "An schweren Beintagen hängt Arnold keinen Lauf an.";
   const spacing =
     has("days_capped_fixed_weekdays") || has("unit_dropped_for_spacing");
   if (
@@ -118,6 +131,48 @@ function runReason(
   if (profile.run_placement === "combine")
     return "Nach dem Krafttraining gibt es höchstens so viele Läufe wie Krafttage.";
   return "Mehr passen nicht in deine Tage, ohne dass die Erholung zu kurz kommt.";
+}
+
+/**
+ * The beginner cap in calendar days (stresstest r3): a strength session and
+ * a run on one day are one day. The days asked for are the total of the
+ * answers, else the chosen weekdays, else the number of days. Where the plan
+ * keeps every day but fewer of them are strength days, that is said. Null
+ * when nothing was cut.
+ */
+function beginnerDaysLine(
+  profile: PlannerProfile,
+  facts: PlanLimitFacts,
+): string | null {
+  const planDays = facts.training_weekdays?.size;
+  const strengthDays = facts.strength_weekdays?.size;
+  if (planDays === undefined || strengthDays === undefined) return null;
+  const say = (planned: number, asked: number, one: string, many: string) =>
+    `Zum Einstieg plant Arnold ${planned} statt ${times(asked, one, many)} pro Woche, damit du dich gut erholst.`;
+  const { strength, running } = profile.modules;
+  const fixed = strength ? (profile.training_days ?? []) : [];
+  const chosen = new Set<IsoWeekday>([
+    ...fixed,
+    ...(running ? (profile.run?.run_weekdays ?? []) : []),
+  ]);
+  // "extra": days_per_week are the strength days, the runs come on top.
+  const extra = strength && running && profile.run_placement === "extra";
+  const askedDays =
+    profile.days_total ??
+    (chosen.size > 0 ? chosen.size : extra ? null : profile.days_per_week);
+  if (askedDays !== null && planDays < askedDays)
+    return say(planDays, askedDays, "Trainingstag", "Trainingstage");
+  // Days shared by strength and runs ("split") are no strength days yet.
+  const shared = running && profile.run_placement === "split";
+  const askedStrength =
+    !strength || shared
+      ? null
+      : fixed.length > 0
+        ? fixed.length
+        : profile.days_per_week;
+  return askedStrength !== null && strengthDays < askedStrength
+    ? say(strengthDays, askedStrength, "Krafttag", "Krafttage")
+    : null;
 }
 
 /**
@@ -171,7 +226,7 @@ export function planLimitsOf(
           : facts.runs === 1
             ? "steht 1"
             : `stehen ${facts.runs}`
-      }. ${runReason(template, profile, has)}`,
+      }. ${runReason(template, profile, has, facts.heavy_leg_days)}`,
     );
 
   // The long run against the user's upper limit, and the start of a run
@@ -205,14 +260,11 @@ export function planLimitsOf(
 
   // Days.
   const units = facts.strength_sessions + facts.runs;
-  const beginner = noticesOf("beginner_days_capped")[0];
-  const asked = Number(beginner?.data.asked);
-  const planned = Number(beginner?.data.planned);
   // Without strength the line on the runs already says it.
-  if (beginner && units < asked && !(runsCut && !profile.modules.strength))
-    out.push(
-      `Zum Einstieg plant Arnold ${planned} statt ${times(asked, "Trainingstag", "Trainingstage")} pro Woche, damit du dich gut erholst.`,
-    );
+  if (has("beginner_days_capped") && !(runsCut && !profile.modules.strength)) {
+    const line = beginnerDaysLine(profile, facts);
+    if (line !== null) out.push(line);
+  }
   const capped = noticesOf("days_capped_fixed_weekdays")[0];
   if (capped && !runsCut && units < Number(capped.data.asked))
     out.push(
@@ -244,15 +296,24 @@ export function planLimitsOf(
     const impossible = missing.some((need) =>
       need.some((p) => noExercise.has(p)),
     );
+    // Stresstest r3: several places without a place per day plan only what
+    // works everywhere; the way out is a place per day, not equipment.
+    const noPlacePerDay =
+      impossible &&
+      profile.environment === "mixed" &&
+      Object.keys(profile.place_by_weekday ?? {}).length === 0;
     const pull =
       impossible &&
+      !noPlacePerDay &&
       profile.environment !== "gym" &&
       missing.some((need) => need.some((p) => p.startsWith("pull_")));
     out.push(
       `Im Plan fehlt: ${joinDe(names)}. ${
-        impossible
-          ? "Mit deinem Trainingsort und deinen Angaben gibt es dafür keine passende Übung."
-          : "In dieser Woche ist dafür kein Platz."
+        noPlacePerDay
+          ? `Ohne Ort je Trainingstag plant Arnold nur Übungen, die an all deinen Orten gehen. ${profile.training_days?.length ? "Wähle für jeden Tag den Ort" : "Lege feste Trainingstage fest und wähle für jeden den Ort"}, dann gibt es dort passende Übungen.`
+          : impossible
+            ? "Mit deinem Trainingsort und deinen Angaben gibt es dafür keine passende Übung."
+            : "In dieser Woche ist dafür kein Platz."
       }${pull ? " Mit einem Widerstandsband oder einer Stange ginge es." : ""}`,
     );
   }

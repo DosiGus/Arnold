@@ -2,6 +2,12 @@
   "version": "0.0.1",
   "configurations": [
     {
+      "name": "arnold-preview",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "dev:preview"],
+      "port": 8787
+    },
+    {
       "name": "arnold-fixture",
       "runtimeExecutable": "npm",
       "runtimeArgs": ["run", "dev"],

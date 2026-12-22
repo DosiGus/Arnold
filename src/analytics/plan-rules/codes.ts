@@ -657,7 +657,7 @@ export const PLAN_RULES: readonly PlanRuleSpec[] = [
     class: "hint",
     rule_ids: ["R-F14-01", "G-7"],
     text_de:
-      "Für den Einstieg plant Arnold weniger Tage; die übrigen bleiben zur Erholung frei.",
+      "Für den Einstieg plant Arnold weniger Krafttage oder Läufe, damit du dich gut erholst.",
     fix_hint_de: null,
     overridable_scope: null,
     source: "plan_check",
