@@ -12,6 +12,7 @@ import {
 import { createFixtureOnboarding } from "../src/server/onboarding/fixture";
 import { newTrackerDataset } from "../src/server/account/catalog";
 import { planFixtureDataset } from "../src/server/plan/fixture";
+import { NOTICE } from "./helpers/health-notice";
 
 /** A new tracker: the starter catalog, no plan yet. */
 const starter = () =>
@@ -179,8 +180,13 @@ async function proposed(
     request_id: rid(),
     ...claim,
     profile: {
-      path: "arnold_plan",
-      person: { sex: "male", body_weight_kg: 80, age_years: 30 },
+      path: "own_plan",
+      person: {
+        health_notice: NOTICE,
+        sex: "male",
+        body_weight_kg: 80,
+        age_years: 30,
+      },
       training: {
         primary_goal: "muscle_gain",
         experience: "intermediate",

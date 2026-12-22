@@ -27,7 +27,6 @@ async function v2Account() {
     }),
   };
   const plans = new TrainingPlanService({
-    planner: "v2",
     mode: "database",
     trackerId: account.trackerId,
     store: account.store,

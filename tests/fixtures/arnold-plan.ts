@@ -20,7 +20,6 @@ import {
   type TrainingPlanVersion,
 } from "../../src/shared/plan-contract";
 import type { ArnoldDataset } from "../../src/shared/arnold-schema-v1";
-import type { PlannerRoute } from "../../src/server/planner-config";
 import type { PlannerProfileSource } from "../../src/server/plan/planner-profile";
 import type { PlanRule } from "../../src/analytics/planner/types";
 import { TrainingPlanService } from "../../src/server/plan/service";
@@ -38,8 +37,6 @@ export function harness(
   options: {
     now?: string;
     dataset?: ArnoldDataset;
-    /** Planning route; route v2 gets `profileSource` (default: no setup). */
-    planner?: PlannerRoute;
     profileSource?: PlannerProfileSource | null;
     /** Route v2: the rules of the plan check (tests inject their own). */
     planRules?: readonly PlanRule[];
@@ -47,33 +44,31 @@ export function harness(
 ) {
   let counter = 0;
   let instant = Date.parse(options.now ?? NOW);
-  const planner = options.planner ?? "v1";
   const id = () => `gen-${String(++counter).padStart(3, "0")}`;
   const clock = () => new Date(instant);
   const initial = options.dataset ?? planFixtureDataset(shape);
-  const created = createFixturePlanning(initial, { id, clock, planner });
-  const runtime = options.planRules
-    ? {
-        ...created,
-        plans: new TrainingPlanService({
-          planner,
-          planRules: options.planRules,
-          mode: "fixture",
-          trackerId: initial.config.tracker_id,
-          store: created.store,
-          authorization: new FixtureAuthorizationGuard(
-            initial.config.tracker_id,
-          ),
-          clock,
-          id,
-        }),
-      }
-    : created;
-  if (planner === "v2" && options.profileSource !== null)
+  const created = createFixturePlanning(initial, { id, clock });
+  const runtime =
+    options.planRules || options.profileSource === null
+      ? {
+          ...created,
+          plans: new TrainingPlanService({
+            ...(options.planRules ? { planRules: options.planRules } : {}),
+            mode: "fixture",
+            trackerId: initial.config.tracker_id,
+            store: created.store,
+            authorization: new FixtureAuthorizationGuard(
+              initial.config.tracker_id,
+            ),
+            clock,
+            id,
+          }),
+        }
+      : created;
+  if (options.profileSource !== null)
     runtime.plans.usePlannerProfileSource(options.profileSource ?? NO_SETUP);
   return {
     ...runtime,
-    planner,
     /** Moves the fixed clock forward, so two operations get distinct stamps. */
     advance(ms = 60_000) {
       instant += ms;

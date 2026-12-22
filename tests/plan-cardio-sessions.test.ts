@@ -31,7 +31,6 @@ import type {
 } from "../src/shared/plan-contract";
 import { harness, type Harness } from "./fixtures/arnold-plan";
 import { inputOf, SCAFFOLD_DATASET, scaffoldOf } from "./helpers/plan-scaffold";
-import { PLANNER_MODES } from "./helpers/planner-modes";
 
 /** No rule at all: activation is never blocked by a finding. */
 const NO_RULES: readonly PlanRule[] = [];
@@ -43,7 +42,7 @@ const NO_RULES: readonly PlanRule[] = [];
 async function v2Source(
   extraCardio: ArnoldPlanCardioSession[] = [],
 ): Promise<{ data: ArnoldDataset; id: string }> {
-  const h = harness("empty", { dataset: SCAFFOLD_DATASET, planner: "v2" });
+  const h = harness("empty", { dataset: SCAFFOLD_DATASET });
   const created = await h.plans.createFromScaffold(inputOf(scaffoldOf("B22")));
   expect(created.ok, JSON.stringify(created.error)).toBe(true);
   const data = await h.dataset();
@@ -133,140 +132,121 @@ function apply(h: Harness, changes: EntityChange[]) {
   );
 }
 
-describe.each(PLANNER_MODES)("cardio edits, planner %s", (planner) => {
-  it(
-    planner === "v2"
-      ? "adds, changes and removes a cardio session (tombstone)"
-      : "refuses add, update and remove with VALIDATION_ERROR and changes nothing",
-    async () => {
-      const source = await v2Source([cardioRow()]);
-      const h = harness("empty", { dataset: source.data, planner });
-      const before = canonical(await h.dataset());
-      const sessionId = "src-cardio-session";
-      if (planner === "v1") {
-        for (const e of [
-          add(),
-          { type: "update_cardio_session", session_id: sessionId, minutes: 40 },
-          { type: "remove_cardio_session", session_id: sessionId },
-          // Out of range stays a shape error in route v1.
-          add({ minutes: 5 }),
-        ]) {
-          const response = await edit(h, source.id, [e]);
-          expect(response.ok, String(e.type)).toBe(false);
-          expect(response.error!.code, String(e.type)).toBe("VALIDATION_ERROR");
-        }
-        expect(canonical(await h.dataset())).toBe(before);
-        return;
-      }
-      const version = await current(h, source.id);
-      const [day] = freeDays(version);
-      expect(day).toBeDefined();
-      // Add, on a free day, without a name: Arnold names it.
-      const added = await edit(h, source.id, [
-        add({ preferred_weekday: day, intensity: "moderate" }),
-      ]);
-      expect(added.ok, JSON.stringify(added.error)).toBe(true);
-      let rows = cardioRows(await h.dataset(), source.id);
-      expect(rows).toHaveLength(2);
-      const fresh = rows.find((r) => r.session_id !== sessionId)!;
-      expect(fresh).toMatchObject({
-        session_name: cardioSessionName("bike", "moderate"),
-        preferred_weekday: day,
-        minutes: 30,
-        intensity: "moderate",
-        modality: "bike",
-        status: "active",
-        row_revision: 1,
-      });
-      // The new session id is free in the whole version.
-      const others = [
-        ...version.sessions.map((s) => s.session_id),
-        ...(version.run_sessions ?? []).map((s) => s.session_id),
-      ];
-      expect(others).not.toContain(fresh.session_id);
+describe("cardio edits", () => {
+  it("adds, changes and removes a cardio session (tombstone)", async () => {
+    const source = await v2Source([cardioRow()]);
+    const h = harness("empty", { dataset: source.data });
+    const before = canonical(await h.dataset());
+    const sessionId = "src-cardio-session";
 
-      // A planned draft keeps a weekday per unit (A-1, W3-09a): "no day"
-      // is refused and changes nothing.
-      const noDay = await edit(h, source.id, [
-        {
-          type: "update_cardio_session",
-          session_id: fresh.session_id,
-          preferred_weekday: null,
-        },
-      ]);
-      expect(noDay.ok).toBe(false);
-      expect(noDay.error!.code).toBe("VALIDATION_ERROR");
-      // Change: minutes, intensity and the day; Arnold's name follows.
-      const [other] = freeDays(await current(h, source.id));
-      const changed = await edit(h, source.id, [
-        {
-          type: "update_cardio_session",
-          session_id: fresh.session_id,
-          minutes: 45,
-          intensity: "hard",
-          preferred_weekday: other,
-        },
-      ]);
-      expect(changed.ok, JSON.stringify(changed.error)).toBe(true);
-      rows = cardioRows(await h.dataset(), source.id);
-      const after = rows.find((r) => r.session_id === fresh.session_id)!;
-      expect(after).toMatchObject({
-        session_name: cardioSessionName("bike", "hard"),
+    const version = await current(h, source.id);
+    const [day] = freeDays(version);
+    expect(day).toBeDefined();
+    // Add, on a free day, without a name: Arnold names it.
+    const added = await edit(h, source.id, [
+      add({ preferred_weekday: day, intensity: "moderate" }),
+    ]);
+    expect(added.ok, JSON.stringify(added.error)).toBe(true);
+    let rows = cardioRows(await h.dataset(), source.id);
+    expect(rows).toHaveLength(2);
+    const fresh = rows.find((r) => r.session_id !== sessionId)!;
+    expect(fresh).toMatchObject({
+      session_name: cardioSessionName("bike", "moderate"),
+      preferred_weekday: day,
+      minutes: 30,
+      intensity: "moderate",
+      modality: "bike",
+      status: "active",
+      row_revision: 1,
+    });
+    // The new session id is free in the whole version.
+    const others = [
+      ...version.sessions.map((s) => s.session_id),
+      ...(version.run_sessions ?? []).map((s) => s.session_id),
+    ];
+    expect(others).not.toContain(fresh.session_id);
+
+    // A planned draft keeps a weekday per unit (A-1, W3-09a): "no day"
+    // is refused and changes nothing.
+    const noDay = await edit(h, source.id, [
+      {
+        type: "update_cardio_session",
+        session_id: fresh.session_id,
+        preferred_weekday: null,
+      },
+    ]);
+    expect(noDay.ok).toBe(false);
+    expect(noDay.error!.code).toBe("VALIDATION_ERROR");
+    // Change: minutes, intensity and the day; Arnold's name follows.
+    const [other] = freeDays(await current(h, source.id));
+    const changed = await edit(h, source.id, [
+      {
+        type: "update_cardio_session",
+        session_id: fresh.session_id,
         minutes: 45,
         intensity: "hard",
-        row_revision: 2,
-      });
-      expect(after.preferred_weekday).toBe(other);
-      // A name the user gave stays when the kind changes.
-      await edit(h, source.id, [
-        {
-          type: "update_cardio_session",
-          session_id: sessionId,
-          modality: "rowing",
-        },
-      ]);
-      expect(
-        cardioRows(await h.dataset(), source.id).find(
-          (r) => r.session_id === sessionId,
-        ),
-      ).toMatchObject({ session_name: "Rad locker", modality: "rowing" });
+        preferred_weekday: other,
+      },
+    ]);
+    expect(changed.ok, JSON.stringify(changed.error)).toBe(true);
+    rows = cardioRows(await h.dataset(), source.id);
+    const after = rows.find((r) => r.session_id === fresh.session_id)!;
+    expect(after).toMatchObject({
+      session_name: cardioSessionName("bike", "hard"),
+      minutes: 45,
+      intensity: "hard",
+      row_revision: 2,
+    });
+    expect(after.preferred_weekday).toBe(other);
+    // A name the user gave stays when the kind changes.
+    await edit(h, source.id, [
+      {
+        type: "update_cardio_session",
+        session_id: sessionId,
+        modality: "rowing",
+      },
+    ]);
+    expect(
+      cardioRows(await h.dataset(), source.id).find(
+        (r) => r.session_id === sessionId,
+      ),
+    ).toMatchObject({ session_name: "Rad locker", modality: "rowing" });
 
-      // Remove: the row stays as a tombstone, the projection drops it.
-      const removed = await edit(h, source.id, [
-        { type: "remove_cardio_session", session_id: fresh.session_id },
-      ]);
-      expect(removed.ok, JSON.stringify(removed.error)).toBe(true);
-      const tomb = cardioRows(await h.dataset(), source.id).find(
-        (r) => r.session_id === fresh.session_id,
-      )!;
-      expect(tomb).toMatchObject({ status: "removed", row_revision: 3 });
-      const projected = removed.result!.plan!.version.cardio_sessions ?? [];
-      expect(projected.map((c) => c.session_id)).toEqual([sessionId]);
-      expect(
-        (
-          await h.plans.getPlan({
-            plan_version_id: source.id,
-            include_removed: true,
-          })
-        ).plan.cardio_sessions?.map((c) => c.status),
-      ).toContain("removed");
-      // A removed session is gone for further edits.
-      const again = await edit(h, source.id, [
-        { type: "remove_cardio_session", session_id: fresh.session_id },
-      ]);
-      expect(again.error!.code).toBe("SESSION_NOT_FOUND");
-      // The change lines of the write speak German and name the session.
-      expect(removed.result!.changes.map((c) => c.label)).toContain(
-        `Cardio-Einheit "${cardioSessionName("bike", "hard")}" entfernt`,
-      );
-    },
-  );
+    // Remove: the row stays as a tombstone, the projection drops it.
+    const removed = await edit(h, source.id, [
+      { type: "remove_cardio_session", session_id: fresh.session_id },
+    ]);
+    expect(removed.ok, JSON.stringify(removed.error)).toBe(true);
+    const tomb = cardioRows(await h.dataset(), source.id).find(
+      (r) => r.session_id === fresh.session_id,
+    )!;
+    expect(tomb).toMatchObject({ status: "removed", row_revision: 3 });
+    const projected = removed.result!.plan!.version.cardio_sessions ?? [];
+    expect(projected.map((c) => c.session_id)).toEqual([sessionId]);
+    expect(
+      (
+        await h.plans.getPlan({
+          plan_version_id: source.id,
+          include_removed: true,
+        })
+      ).plan.cardio_sessions?.map((c) => c.status),
+    ).toContain("removed");
+    // A removed session is gone for further edits.
+    const again = await edit(h, source.id, [
+      { type: "remove_cardio_session", session_id: fresh.session_id },
+    ]);
+    expect(again.error!.code).toBe("SESSION_NOT_FOUND");
+    // The change lines of the write speak German and name the session.
+    expect(removed.result!.changes.map((c) => c.label)).toContain(
+      `Cardio-Einheit "${cardioSessionName("bike", "hard")}" entfernt`,
+    );
+  });
 });
 
 describe("cardio edits in route v2", () => {
   it("stores a version with two cardio sessions in one batch", async () => {
     const source = await v2Source();
-    const h = harness("empty", { dataset: source.data, planner: "v2" });
+    const h = harness("empty", { dataset: source.data });
     const [first, second] = freeDays(await current(h, source.id));
     expect(second).toBeDefined();
     const response = await edit(h, source.id, [
@@ -308,7 +288,7 @@ describe("cardio edits in route v2", () => {
 
   it("records change and removal as their own audit events without the name", async () => {
     const source = await v2Source([cardioRow({ session_name: "Mein Rad" })]);
-    const h = harness("empty", { dataset: source.data, planner: "v2" });
+    const h = harness("empty", { dataset: source.data });
     await edit(h, source.id, [
       {
         type: "update_cardio_session",
@@ -369,7 +349,7 @@ describe("cardio edits in route v2", () => {
     "refuses %s with CARDIO_EDIT_INVALID and writes nothing",
     async (_, bad) => {
       const source = await v2Source([cardioRow()]);
-      const h = harness("empty", { dataset: source.data, planner: "v2" });
+      const h = harness("empty", { dataset: source.data });
       const before = canonical(await h.dataset());
       const response = await edit(h, source.id, [bad]);
       expect(response.ok).toBe(false);
@@ -381,7 +361,7 @@ describe("cardio edits in route v2", () => {
 
   it("refuses a day that a strength, run or cardio session already has (CARDIO_EDIT_INVALID)", async () => {
     const source = await v2Source([cardioRow({ preferred_weekday: 7 })]);
-    const h = harness("empty", { dataset: source.data, planner: "v2" });
+    const h = harness("empty", { dataset: source.data });
     const version = await current(h, source.id);
     const strengthDay = version.sessions.find(
       (s) => s.preferred_weekday,
@@ -431,7 +411,7 @@ describe("cardio edits in route v2", () => {
 
   it("shares the name and id space with the other sessions of the version", async () => {
     const source = await v2Source([cardioRow()]);
-    const h = harness("empty", { dataset: source.data, planner: "v2" });
+    const h = harness("empty", { dataset: source.data });
     const version = await current(h, source.id);
     const strength = version.sessions[0]!;
     const clash = await edit(h, source.id, [
@@ -459,7 +439,7 @@ describe("cardio edits in route v2", () => {
 
   it("checks after every cardio edit with the real rules; writing and reading give the same findings", async () => {
     const source = await v2Source();
-    const h = harness("empty", { dataset: source.data, planner: "v2" });
+    const h = harness("empty", { dataset: source.data });
     // Two hard cardio sessions: at most one per week (AB-60), each on a
     // free day (a planned draft needs a weekday per unit, A-1).
     const [first, second] = freeDays(await current(h, source.id));
@@ -504,7 +484,6 @@ describe("cardio rows of an activated version", () => {
     const source = await v2Source([cardioRow()]);
     const h = harness("empty", {
       dataset: source.data,
-      planner: "v2",
       planRules: NO_RULES,
     });
     const version = await current(h, source.id);
@@ -553,7 +532,6 @@ describe("cardio rows of an activated version", () => {
     const h = harness("active_ppl", {
       dataset,
       now: "2026-11-17T09:00:00Z",
-      planner: "v2",
     });
     const response = PlanAdjustmentWriteResponseSchema.parse(
       await h.plans.adjustments.execute("create_plan_adjustment", {
@@ -573,82 +551,79 @@ describe("cardio rows of an activated version", () => {
   });
 });
 
-describe.each(PLANNER_MODES)(
-  "slot_id on the positions, planner %s (AB-61)",
-  (planner) => {
-    it("stays on replacement and reordering", async () => {
-      const source = await v2Source();
-      const h = harness("empty", { dataset: source.data, planner });
-      const version = await current(h, source.id);
-      const data = await h.dataset();
-      const slotOf = (rows: ArnoldDataset, planItemId: string) =>
-        rows.planItems.find((i) => i.plan_item_id === planItemId)?.slot_id;
-      const session = version.sessions.find((s) => s.exercises.length >= 2)!;
-      const [first, second] = session.exercises;
-      const slot = slotOf(data, first!.plan_item_id);
-      expect(slot).toEqual(expect.any(String));
-      // Another movement: a new position id, the same place.
-      const other = data.exercises.find(
-        (e) =>
-          e.exercise_id !== first!.exercise_id &&
-          e.exercise_id !== second!.exercise_id &&
-          e.default_execution_mode === first!.target_execution_mode &&
-          !session.exercises.some((x) => x.exercise_id === e.exercise_id),
-      )!;
-      const replaced = await edit(h, source.id, [
-        {
-          type: "replace_plan_exercise",
-          plan_item_id: first!.plan_item_id,
-          new_exercise_id: other.exercise_id,
-        },
-      ]);
-      expect(replaced.ok, JSON.stringify(replaced.error)).toBe(true);
-      let rows = await h.dataset();
-      const fresh = rows.planItems.find(
-        (i) =>
-          i.plan_version_id === source.id &&
-          i.status === "active" &&
-          i.exercise_id === other.exercise_id,
-      )!;
-      expect(fresh.plan_item_id).not.toBe(first!.plan_item_id);
-      expect(fresh.slot_id).toBe(slot);
-      // The same movement with new targets keeps the position and its place.
-      const secondSlot = slotOf(rows, second!.plan_item_id);
-      await edit(h, source.id, [
-        {
-          type: "replace_plan_exercise",
-          plan_item_id: second!.plan_item_id,
-          new_exercise_id: second!.exercise_id,
-          target_sets: 4,
-        },
-      ]);
-      rows = await h.dataset();
-      expect(slotOf(rows, second!.plan_item_id)).toBe(secondSlot);
-      // Reordering the positions and the sessions moves nothing else.
-      const ids = (await current(h, source.id)).sessions
-        .find((s) => s.session_id === session.session_id)!
-        .exercises.map((e) => e.plan_item_id);
-      const slotsBefore = new Map(ids.map((id) => [id, slotOf(rows, id)]));
-      const order = (await current(h, source.id)).sessions.map(
-        (s) => s.session_id,
-      );
-      const reordered = await edit(h, source.id, [
-        {
-          type: "reorder_plan_exercises",
-          session_id: session.session_id,
-          plan_item_ids: [...ids].reverse(),
-        },
-        ...(order.length > 1
-          ? [{ type: "reorder_sessions", session_ids: [...order].reverse() }]
-          : []),
-      ]);
-      expect(reordered.ok, JSON.stringify(reordered.error)).toBe(true);
-      rows = await h.dataset();
-      for (const [id, value] of slotsBefore)
-        expect(slotOf(rows, id), id).toBe(value);
-    });
-  },
-);
+describe("slot_id on the positions (AB-61)", () => {
+  it("stays on replacement and reordering", async () => {
+    const source = await v2Source();
+    const h = harness("empty", { dataset: source.data });
+    const version = await current(h, source.id);
+    const data = await h.dataset();
+    const slotOf = (rows: ArnoldDataset, planItemId: string) =>
+      rows.planItems.find((i) => i.plan_item_id === planItemId)?.slot_id;
+    const session = version.sessions.find((s) => s.exercises.length >= 2)!;
+    const [first, second] = session.exercises;
+    const slot = slotOf(data, first!.plan_item_id);
+    expect(slot).toEqual(expect.any(String));
+    // Another movement: a new position id, the same place.
+    const other = data.exercises.find(
+      (e) =>
+        e.exercise_id !== first!.exercise_id &&
+        e.exercise_id !== second!.exercise_id &&
+        e.default_execution_mode === first!.target_execution_mode &&
+        !session.exercises.some((x) => x.exercise_id === e.exercise_id),
+    )!;
+    const replaced = await edit(h, source.id, [
+      {
+        type: "replace_plan_exercise",
+        plan_item_id: first!.plan_item_id,
+        new_exercise_id: other.exercise_id,
+      },
+    ]);
+    expect(replaced.ok, JSON.stringify(replaced.error)).toBe(true);
+    let rows = await h.dataset();
+    const fresh = rows.planItems.find(
+      (i) =>
+        i.plan_version_id === source.id &&
+        i.status === "active" &&
+        i.exercise_id === other.exercise_id,
+    )!;
+    expect(fresh.plan_item_id).not.toBe(first!.plan_item_id);
+    expect(fresh.slot_id).toBe(slot);
+    // The same movement with new targets keeps the position and its place.
+    const secondSlot = slotOf(rows, second!.plan_item_id);
+    await edit(h, source.id, [
+      {
+        type: "replace_plan_exercise",
+        plan_item_id: second!.plan_item_id,
+        new_exercise_id: second!.exercise_id,
+        target_sets: 4,
+      },
+    ]);
+    rows = await h.dataset();
+    expect(slotOf(rows, second!.plan_item_id)).toBe(secondSlot);
+    // Reordering the positions and the sessions moves nothing else.
+    const ids = (await current(h, source.id)).sessions
+      .find((s) => s.session_id === session.session_id)!
+      .exercises.map((e) => e.plan_item_id);
+    const slotsBefore = new Map(ids.map((id) => [id, slotOf(rows, id)]));
+    const order = (await current(h, source.id)).sessions.map(
+      (s) => s.session_id,
+    );
+    const reordered = await edit(h, source.id, [
+      {
+        type: "reorder_plan_exercises",
+        session_id: session.session_id,
+        plan_item_ids: [...ids].reverse(),
+      },
+      ...(order.length > 1
+        ? [{ type: "reorder_sessions", session_ids: [...order].reverse() }]
+        : []),
+    ]);
+    expect(reordered.ok, JSON.stringify(reordered.error)).toBe(true);
+    rows = await h.dataset();
+    for (const [id, value] of slotsBefore)
+      expect(slotOf(rows, id), id).toBe(value);
+  });
+});
 
 describe("diffCardioSessions", () => {
   const row = (
@@ -708,31 +683,21 @@ describe("diffCardioSessions", () => {
   });
 });
 
-describe.each(PLANNER_MODES)(
-  "update_plan_draft description, planner %s",
-  (planner) => {
-    it(
-      planner === "v2"
-        ? "names the cardio edits and CARDIO_EDIT_INVALID"
-        : "keeps its text without the cardio edits",
-      () => {
-        const descriptions = new Map<string, string>();
-        const server = {
-          registerTool: (name: string, spec: { description?: string }) =>
-            descriptions.set(name, spec.description ?? ""),
-        } as unknown as McpServer;
-        registerPlanTools(server, harness("empty", { planner }).plans);
-        const text = descriptions.get("update_plan_draft")!;
-        expect(text.length).toBeGreaterThan(80);
-        for (const word of [
-          "add_cardio_session",
-          "update_cardio_session",
-          "remove_cardio_session",
-          "CARDIO_EDIT_INVALID",
-        ])
-          if (planner === "v2") expect(text).toContain(word);
-          else expect(text).not.toContain(word);
-      },
-    );
-  },
-);
+describe("update_plan_draft description", () => {
+  it("names the cardio edits", () => {
+    const descriptions = new Map<string, string>();
+    const server = {
+      registerTool: (name: string, spec: { description?: string }) =>
+        descriptions.set(name, spec.description ?? ""),
+    } as unknown as McpServer;
+    registerPlanTools(server, harness("empty", {}).plans);
+    const text = descriptions.get("update_plan_draft")!;
+    expect(text.length).toBeGreaterThan(80);
+    for (const word of [
+      "add_cardio_session",
+      "update_cardio_session",
+      "remove_cardio_session",
+    ])
+      expect(text).toContain(word);
+  });
+});

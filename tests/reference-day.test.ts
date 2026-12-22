@@ -2,7 +2,6 @@
  * UX-016: "today" of the overview comes from the user's calendar, not from
  * the UTC cut of the server clock. Synthetic data only.
  */
-import { DEFAULT_PLANNER } from "./helpers/planner-modes";
 import { describe, expect, it } from "vitest";
 import { Client } from "@modelcontextprotocol/client";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
@@ -88,8 +87,7 @@ async function open(
     undefined, // runs
     undefined, // mobility
     undefined, // uiDomain
-    undefined, // previewUi
-    DEFAULT_PLANNER,
+    undefined,
   );
   const [a, b] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: "reference-day", version: "1.0.0" });

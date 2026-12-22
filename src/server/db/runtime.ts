@@ -6,7 +6,6 @@
  * lock behind it: row level security only shows rows of the user the
  * transaction runs as (see db/migrations/001_arnold.sql).
  */
-import type { PlannerRoute } from "../planner-config.js";
 import { recordSetupGoals } from "../workout/setup-goals.js";
 import {
   storeSource,
@@ -58,8 +57,6 @@ import { readReadinessData } from "../workout/readiness-advice.js";
 import { watchDelivery } from "../watch/delivery.js";
 
 export interface DatabaseRuntimeOptions {
-  /** The way the server plans, read once at start (ARNOLD_PLANNER_V2). */
-  planner: PlannerRoute;
   db: Database;
   auth: AuthSurface;
   identities: PostgresIdentityRepository;
@@ -115,7 +112,6 @@ export class DatabaseArnoldRuntime {
           this.options.auth,
           this.options.showStoredDailyHealth ||
             (this.options.dailyHealth?.covers(context.userId) ?? false),
-          this.options.planner,
           this.options.dailyHealth?.keyExpiresOn(context.userId) ?? null,
         );
       })();
@@ -316,7 +312,6 @@ export class DatabaseUserRuntime {
     private readonly auth: AuthSurface,
     /** True when daily watch values can arrive for this account. */
     dailyValues: boolean,
-    planner: PlannerRoute,
     /** Expiry of the personal Garmin key (YYYY-MM-DD), when it is known. */
     keyExpiresOn: string | null,
   ) {
@@ -330,7 +325,7 @@ export class DatabaseUserRuntime {
       }),
       watchRecordings: (ids) => watchRecordings(db, userId, ids),
       // OR-41, OR-55 F9: the delivery mark follows the server's way.
-      watchDelivery: (dataset) => watchDelivery(db, userId, dataset, planner),
+      watchDelivery: (dataset) => watchDelivery(db, userId, dataset),
       scoreHealth: (referenceDate, now) =>
         readScoreHealth(db, userId, referenceDate, now),
       // W6-04b: values for watch offers; consent, current text and the
@@ -361,7 +356,6 @@ export class DatabaseUserRuntime {
       },
     };
     this.plans = new TrainingPlanService({
-      planner,
       mode: "database",
       trackerId,
       store: this.store,
@@ -378,7 +372,6 @@ export class DatabaseUserRuntime {
       }),
     );
     this.onboarding = new OnboardingService({
-      planner,
       trackerId,
       repository: onboardingRepository,
       access: onboardingAccess,
@@ -403,7 +396,6 @@ export class DatabaseUserRuntime {
         ),
     });
     const loggingOptions: LoggingOptions = {
-      planner,
       mode: "database",
       trackerId,
       store: this.store,
@@ -451,7 +443,6 @@ export class DatabaseUserRuntime {
     trackerId: string,
     auth: AuthSurface,
     dailyValues: boolean,
-    planner: PlannerRoute,
     keyExpiresOn: string | null = null,
   ) {
     const runtime = new DatabaseUserRuntime(
@@ -460,7 +451,6 @@ export class DatabaseUserRuntime {
       trackerId,
       auth,
       dailyValues,
-      planner,
       keyExpiresOn,
     );
     await ensureStarterCatalog(runtime.store, trackerId, userId);

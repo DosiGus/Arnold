@@ -27,12 +27,13 @@ import {
   mergeProfile,
   missingRequiredFields,
 } from "../src/shared/onboarding-profile";
+import { NOTICE, STORED_NOTICE } from "./helpers/health-notice";
 
 const rid = () => randomUUID();
 
 const empty = (): OnboardingProfile => ({
   path: "arnold_plan",
-  person: {},
+  person: { health_notice: STORED_NOTICE },
   training: {
     primary_goal: null,
     experience: null,
@@ -268,9 +269,9 @@ describe("mobility from the card", () => {
       can_request_plan: false,
       can_confirm_plan: false,
     });
-    // path + 5 strength answers + focus, job + morning minutes.
-    expect(progress.total_required).toBe(9);
-    expect(progress.answered_required).toBe(6);
+    // path + notice + 5 strength answers + focus, job + morning minutes.
+    expect(progress.total_required).toBe(10);
+    expect(progress.answered_required).toBe(7);
   });
 });
 
@@ -282,6 +283,7 @@ describe("the card's questions through the service", () => {
       request_id: rid(),
       profile: {
         path: "arnold_plan",
+        person: { health_notice: NOTICE },
         training: {
           modules: {
             running: true,
@@ -413,7 +415,11 @@ describe("the proposal with its explanation (fixture service)", () => {
     await onboarding.startOnboarding({ request_id: rid() });
     const saved = await onboarding.updateProfile({
       request_id: rid(),
-      profile: { path: "arnold_plan", training: { ...BASICS } },
+      profile: {
+        path: "own_plan",
+        person: { health_notice: NOTICE },
+        training: { ...BASICS },
+      },
     });
     expect(saved.ok, saved.error?.message).toBe(true);
     expect(saved.state!.progress.can_request_plan).toBe(true);
@@ -476,7 +482,11 @@ describe("the proposal with its explanation (fixture service)", () => {
     await onboarding.startOnboarding({ request_id: rid() });
     await onboarding.updateProfile({
       request_id: rid(),
-      profile: { path: "arnold_plan", training: { ...BASICS } },
+      profile: {
+        path: "own_plan",
+        person: { health_notice: NOTICE },
+        training: { ...BASICS },
+      },
     });
     const refused = await onboarding.submitPlanProposal({
       request_id: rid(),

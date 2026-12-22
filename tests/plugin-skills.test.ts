@@ -889,7 +889,7 @@ describe("mobility skills (MOB-007)", () => {
 
   it("places mobility after the strength proposal and chooses by stiff areas", () => {
     const mobility = section(plan, "## Mobility und Morgenroutine");
-    expect(mobility).toContain("Kraftvorschlag");
+    expect(mobility).toContain("Erst den Plan senden");
     expect(mobility).toMatch(/Arnold entscheidet/);
     expect(mobility).toMatch(
       /Tag ohne Krafttraining, sonst nach dem Krafttraining/,
@@ -909,7 +909,7 @@ describe("mobility skills (MOB-007)", () => {
     expect(mobility).toMatch(/keine Trainingslast und kein Trainingstag/);
     expect(reference).not.toContain("needs_mat");
     expect(reference).not.toContain("morning_ok");
-    expect(reference).toMatch(/Kraftvorschlag/);
+    expect(reference).toMatch(/Erst den Plan/);
   });
 
   it("sends the same Beweglichkeit section to both skills", () => {
@@ -1041,7 +1041,7 @@ describe("skills for the planner (W4-05)", () => {
     expect(coach).toContain("rate_workout");
   });
 
-  it("explains the weekly planner flow without contradicting either route", () => {
+  it("explains the weekly planner flow without a second way", () => {
     for (const word of [
       "build_onboarding_plan",
       "needs_chat",
@@ -1049,7 +1049,6 @@ describe("skills for the planner (W4-05)", () => {
       "retry",
       "rebuild",
       "set_plan_override",
-      "planner_route",
       // After the setup (flow C) the places are still picked in the chat.
       "picks",
       "slot_id",
@@ -1061,7 +1060,7 @@ describe("skills for the planner (W4-05)", () => {
     expect(start).toBeGreaterThanOrEqual(0);
     const setup = planSkill.slice(
       start,
-      planSkill.indexOf("**A1. Einrichtung auf Planer v1**"),
+      planSkill.indexOf("**B. Einrichtung: Plan des Nutzers"),
     );
     expect(setup).toContain("einzige Weg");
     for (const word of [
@@ -1072,7 +1071,7 @@ describe("skills for the planner (W4-05)", () => {
       "Keine Fachwörter",
     ])
       expect(setup, word).toContain(word);
-    // Route v1 and the own plan stay described.
+    // The own plan stays described.
     expect(planSkill).toContain("submit_onboarding_plan_proposal");
     expect(planSkill).toContain("`sessions`");
   });

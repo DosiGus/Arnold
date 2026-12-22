@@ -25,6 +25,7 @@ import {
 } from "../src/shared/onboarding-profile";
 import { MOBILITY_CATALOG } from "../src/shared/mobility-catalog";
 import { createFixtureOnboarding } from "../src/server/onboarding/fixture";
+import { NOTICE, STORED_NOTICE } from "./helpers/health-notice";
 
 const rid = () => randomUUID();
 
@@ -68,6 +69,7 @@ describe("openQuestions", () => {
 
     profile = merged(profile, {
       path: "arnold_plan",
+      person: { health_notice: NOTICE },
       training: { primary_goal: "endurance_running" },
     });
     expect(ids(profile)).toEqual([
@@ -105,6 +107,7 @@ describe("openQuestions", () => {
   it("every question is a short, readable sentence with its fields", () => {
     const profile = merged(empty(), {
       path: "arnold_plan",
+      person: { health_notice: NOTICE },
       training: {
         mobility: {
           wants: true,
@@ -147,7 +150,11 @@ describe("openQuestions", () => {
 
   it("never asks again after a no", () => {
     const profile = merged(
-      merged(empty(), { path: "arnold_plan", training: TRAINING }),
+      merged(empty(), {
+        path: "arnold_plan",
+        person: { health_notice: NOTICE },
+        training: TRAINING,
+      }),
       { training: { mobility: { wants: false } } },
     );
     expect(ids(profile)).toEqual([]);
@@ -252,6 +259,7 @@ describe("no mobility defaults (D-09)", () => {
   it("leaves the missing details as open questions", () => {
     const profile = merged(empty(), {
       path: "arnold_plan",
+      person: { health_notice: NOTICE },
       training: {
         modules: { running: false, mobility: true, morning_routine: true },
       },
@@ -284,7 +292,11 @@ describe("mobility never blocks a plan", () => {
     const saved = await runtime.onboarding.updateProfile({
       request_id: rid(),
       ...claim,
-      profile: { path: "arnold_plan", training: TRAINING },
+      profile: {
+        path: "arnold_plan",
+        person: { health_notice: NOTICE },
+        training: TRAINING,
+      },
     });
     expect(saved.ok, saved.error?.message).toBe(true);
     const state = saved.state!;
@@ -304,7 +316,11 @@ describe("mobility never blocks a plan", () => {
   });
 
   it("a wanted mobility goes into the brief, a no does not", () => {
-    const base = merged(empty(), { path: "arnold_plan", training: TRAINING });
+    const base = merged(empty(), {
+      path: "arnold_plan",
+      person: { health_notice: NOTICE },
+      training: TRAINING,
+    });
     const input = {
       onboarding_session_id: "00000000-0000-4000-8000-000000000001",
       exercises: [],
@@ -340,13 +356,6 @@ describe("mobility never blocks a plan", () => {
     expect(wanted.mobility?.wants).toBe(true);
     expect(wanted.mobility_catalog).toHaveLength(MOBILITY_CATALOG.length);
     expect(wanted.mobility_catalog![0]).not.toHaveProperty("cue_de");
-    const text = wanted.constraints.join("\n");
-    expect(text).toContain("add_mobility_session");
-    expect(text).toContain("auch Bodenübungen");
-    expect(text).toContain("ohne Krafttraining");
-    expect(text).toContain("steifen Bereichen");
-    expect(text).toMatch(/Sekunden/);
-    expect(text).toMatch(/Keine Diagnosen/);
   });
 });
 
@@ -354,7 +363,7 @@ describe("states saved before mobility existed", () => {
   it("loads a profile without mobility and asks sensible questions", () => {
     const old = OnboardingProfileSchema.parse({
       path: "arnold_plan",
-      person: {},
+      person: { health_notice: STORED_NOTICE },
       training: {
         primary_goal: "strength",
         experience: "beginner",
@@ -366,7 +375,8 @@ describe("states saved before mobility existed", () => {
       updated_at_utc: null,
     });
     expect(old.training.mobility).toBeUndefined();
-    expect(ids(old)).toEqual(["mobility"]);
+    // Strength at home needs a word on the equipment.
+    expect(ids(old)).toEqual(["training.equipment", "mobility"]);
   });
 
   it("a stored state without open_questions parses, with none", async () => {

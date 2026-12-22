@@ -155,10 +155,10 @@ describe("round trip through the server (W3-09d)", () => {
       const scaffold = scaffoldOf(profileOf(910_000 + i * 13));
       if (!scaffold) continue;
       plans++;
-      const h = harness("empty", { dataset: DATASET, planner: "v2", now: NOW });
+      const h = harness("empty", { dataset: DATASET, now: NOW });
       // own store for the dry run, so the id sequence matches the write
       const dry = await create(
-        harness("empty", { dataset: DATASET, planner: "v2", now: NOW }),
+        harness("empty", { dataset: DATASET, now: NOW }),
         scaffold,
         [],
         `d-${i}`,
@@ -223,12 +223,11 @@ describe("round trip through the server (W3-09d)", () => {
         const picks = randomPicks(scaffold, r);
         const h = harness("empty", {
           dataset: DATASET,
-          planner: "v2",
           now: NOW,
         });
         sets++;
         const dry = await create(
-          harness("empty", { dataset: DATASET, planner: "v2", now: NOW }),
+          harness("empty", { dataset: DATASET, now: NOW }),
           scaffold,
           picks,
           `pd-${i}-${k}`,

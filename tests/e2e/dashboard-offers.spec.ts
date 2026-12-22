@@ -5,8 +5,8 @@ import { resolve } from "node:path";
 import { open } from "./host";
 
 /**
- * The overview's offers and hints (W7-03c, ARN-WP) on the new planning way
- * (8920 Chromium, 8930 WebKit), 375 px, light and dark: no Axe violation, a
+ * The overview's offers and hints (W7-03c, ARN-WP) on the invented
+ * history (8850 Chromium, 8860 WebKit), 375 px, light and dark: no Axe violation, a
  * "Nein" calls `decline_training_offer` with the offer id, a "Ja" the
  * prepared `create_plan_adjustment`.
  *
@@ -134,7 +134,7 @@ const reviewCard = (app: FrameLocator) =>
     .first();
 
 const base = (name: string) =>
-  `http://127.0.0.1:${name === "webkit" ? 8930 : 8920}`;
+  `http://127.0.0.1:${name === "webkit" ? 8860 : 8850}`;
 
 /** The same colour pairs of the library the layout test leaves out. */
 const libraryColour = (html: string) =>

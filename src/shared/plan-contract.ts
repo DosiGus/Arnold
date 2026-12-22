@@ -548,9 +548,9 @@ export const PlanValidationResultSchema = z.strictObject({
   recommendations: z.array(PlanValidationIssueSchema),
   /** True when a confirmation for exactly this revision may be issued. */
   activatable: z.boolean(),
-  /** Findings of the rule check (planner v2); absent in route v1. */
+  /** Findings of the rule check. */
   findings: z.array(FindingSchema).optional(),
-  /** Which check ran; absent in route v1. */
+  /** Which check ran; "v1" only stands in old stored answers. */
   rule_mode: z.enum(["v1", "planned", "analysis"]).optional(),
 });
 export type PlanValidationResult = z.infer<typeof PlanValidationResultSchema>;
@@ -617,7 +617,7 @@ export const PlanEditSchema = z.discriminatedUnion("type", [
     exercises: z.array(PlannedExerciseInputSchema).min(1).max(60),
     /**
      * W3-09a (A-1), appended: ISO weekday of the new session, 1 = Monday.
-     * Planner v2 only; route v1 refuses it.
+     *
      */
     preferred_weekday: z.number().int().min(1).max(7).optional(),
   }),
@@ -637,7 +637,7 @@ export const PlanEditSchema = z.discriminatedUnion("type", [
     session_name: name.optional(),
     /**
      * W3-09a (A-1), appended: ISO weekday of the copy, 1 = Monday (the copy
-     * never takes its original's day). Planner v2 only; route v1 refuses it.
+     * never takes its original's day).
      */
     preferred_weekday: z.number().int().min(1).max(7).optional(),
   }),
@@ -859,11 +859,11 @@ export const PlanWriteInputs = {
     custom_exercises: z.array(CustomExerciseInputSchema).max(20).optional(),
     /** Why the plan looks the way it does (proposal card). */
     explanation: PlanExplanationSchema.optional(),
-    /** Planner v2 (W4-04): picks per place. Refused in route v1. */
+    /** Planner v2 (W4-04): picks per place. */
     picks: z.array(SlotPickSchema).max(80).optional(),
-    /** Planner v2: up to 5 exceptions. Refused in route v1. */
+    /** Planner v2: up to 5 exceptions. */
     overrides: z.array(OverrideInputSchema).max(5).optional(),
-    /** Planner v2: changes to the planner profile. Refused in route v1. */
+    /** Planner v2: changes to the planner profile. */
     profile_changes: PlannerProfilePatchSchema.optional(),
   }),
   create_plan_version: z.strictObject({

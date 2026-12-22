@@ -65,7 +65,7 @@ describe.each(["B01", "B22"])("createFromScaffold for %s", (id) => {
   const scaffold = scaffoldOf(id);
 
   it("writes version, bound scaffold, positions with slot_id, runs with placement and cardio in one write", async () => {
-    const h = harness("empty", { dataset: DATASET, planner: "v2" });
+    const h = harness("empty", { dataset: DATASET });
     const input = inputOf(scaffold);
     const response = await h.plans.createFromScaffold(input);
     expect(response.ok, JSON.stringify(response.error)).toBe(true);
@@ -128,7 +128,6 @@ describe.each(["B01", "B22"])("createFromScaffold for %s", (id) => {
   it("writes nothing in a dry run (row counts before and after are equal) and still checks", async () => {
     const h = harness("empty", {
       dataset: DATASET,
-      planner: "v2",
       planRules: [ALWAYS_HARD],
     });
     const before = await rowCounts(h);
@@ -151,7 +150,7 @@ describe.each(["B01", "B22"])("createFromScaffold for %s", (id) => {
   });
 
   it("returns the stored receipt for the same request_id without checking again", async () => {
-    const h = harness("empty", { dataset: DATASET, planner: "v2" });
+    const h = harness("empty", { dataset: DATASET });
     const first = await h.plans.createFromScaffold(inputOf(scaffold));
     const counts = await rowCounts(h);
     const again = await h.plans.createFromScaffold(inputOf(scaffold));
@@ -170,7 +169,6 @@ describe.each(["B01", "B22"])("createFromScaffold for %s", (id) => {
   it("saves a draft with a finding; only activation blocks with PLAN_INVALID", async () => {
     const h = harness("empty", {
       dataset: DATASET,
-      planner: "v2",
       planRules: [ALWAYS_HARD],
     });
     const response = await h.plans.createFromScaffold(inputOf(scaffold));
@@ -195,7 +193,6 @@ describe.each(["B01", "B22"])("createFromScaffold for %s", (id) => {
   it("stores exceptions with the user's wording and the server's drawback; they lift the finding of the draft", async () => {
     const h = harness("empty", {
       dataset: DATASET,
-      planner: "v2",
       planRules: [ALWAYS_OVERRIDABLE],
     });
     const input = inputOf(scaffold);
@@ -224,7 +221,7 @@ describe.each(["B01", "B22"])("createFromScaffold for %s", (id) => {
   });
 
   it("refuses an exception without the user's wording and writes nothing", async () => {
-    const h = harness("empty", { dataset: DATASET, planner: "v2" });
+    const h = harness("empty", { dataset: DATASET });
     const before = await rowCounts(h);
     const input = inputOf(scaffold);
     const response = await h.plans.createFromScaffold({
@@ -246,17 +243,8 @@ describe.each(["B01", "B22"])("createFromScaffold for %s", (id) => {
 describe("createFromScaffold outside its route", () => {
   const scaffold = scaffoldOf("B01");
 
-  it("is refused in route v1 and writes nothing", async () => {
-    const h = harness("empty", { dataset: DATASET, planner: "v1" });
-    const before = await rowCounts(h);
-    const response = await h.plans.createFromScaffold(inputOf(scaffold));
-    expect(response.ok).toBe(false);
-    expect(response.error!.code).toBe("VALIDATION_ERROR");
-    expect(await rowCounts(h)).toEqual(before);
-  });
-
   it("refuses an analysis scaffold", async () => {
-    const h = harness("empty", { dataset: DATASET, planner: "v2" });
+    const h = harness("empty", { dataset: DATASET });
     const response = await h.plans.createFromScaffold(
       inputOf(scaffold, {
         scaffold: {
@@ -273,7 +261,7 @@ describe("createFromScaffold outside its route", () => {
   });
 
   it("reports picks it could not take as they were instead of dropping them", async () => {
-    const h = harness("empty", { dataset: DATASET, planner: "v2" });
+    const h = harness("empty", { dataset: DATASET });
     const slot = scaffold.template.sessions[0]!.slots[0]!;
     const first = buildPlanFromPicks(scaffold, [], CATALOG).strength[0]!
       .exercises[0]!.exercise_id;

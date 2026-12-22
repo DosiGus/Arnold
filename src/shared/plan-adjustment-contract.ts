@@ -174,7 +174,7 @@ export const PlanAdjustmentExerciseSchema = z.strictObject({
 export const PlanAdjustmentSessionSchema = z.strictObject({
   session_id: id,
   session_name: z.string(),
-  /** Estimated minutes (analytics/session-duration); null when unknown. */
+  /** Estimated minutes (the planner's time model); null when unknown. */
   minutes: z.number().int().nonnegative().nullable(),
   exercises: z.array(PlanAdjustmentExerciseSchema),
 });

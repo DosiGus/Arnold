@@ -26,7 +26,6 @@ import type { SessionLoadInput } from "../../analytics/planner/types.js";
 import { isStrengthWorkout } from "../../shared/arnold-schema-v1.js";
 import type { WeekLoadView } from "../../shared/recap-contract.js";
 import type { ArnoldDataSource } from "../arnold-source.js";
-import type { PlannerRoute } from "../planner-config.js";
 import { restHintFor } from "./rest-review.js";
 import { reviewOffersFor } from "./review-offers.js";
 
@@ -274,8 +273,7 @@ export function weekLoadFor(
 /**
  * Route v2 only (W6-03): adds the week load, the rest hint and the review offers (W6-07) to the overview
  * and to its recap. Both are recomputed on every read and stored nowhere;
- * neither can make the overview fail or block anything. Route v1 returns the
- * view unchanged.
+ * neither can make the overview fail or block anything.
  */
 export async function withReview<T extends ArnoldDashboardView>(
   dataset: ArnoldDataset &
@@ -284,11 +282,10 @@ export async function withReview<T extends ArnoldDashboardView>(
   view: T,
   referenceDate: string,
   source: Pick<ArnoldDataSource, "watchRecordings"> | undefined,
-  route: PlannerRoute,
   /** Reads the receipt of a declined offer; null when nothing can answer (W6-07). */
   declined?: ((offerId: string) => Promise<boolean>) | null,
 ): Promise<T> {
-  if (route !== "v2" || view.state !== "ready") return view;
+  if (view.state !== "ready") return view;
   let week_load: WeekLoadView | undefined;
   try {
     week_load = weekLoadFor(dataset, referenceDate);

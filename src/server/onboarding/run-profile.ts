@@ -25,7 +25,7 @@ export const RUN_GOAL_WITHOUT_ANSWER = "fitness" as const;
  * contract's. The long-run limit goes along only in planner v2 (W4-01); the
  * old route's run service refuses it.
  */
-function wanted(run: OnboardingRun, planner: "v1" | "v2") {
+function wanted(run: OnboardingRun) {
   return {
     goal: run.goal ?? RUN_GOAL_WITHOUT_ANSWER,
     // Planning settings only: a cautious start from the running status when
@@ -44,10 +44,10 @@ function wanted(run: OnboardingRun, planner: "v1" | "v2") {
       ? { target_time_s: run.target_time_s }
       : {}),
     ...(run.reference !== undefined ? { reference: run.reference } : {}),
-    ...(planner === "v2" && run.long_run_minutes_max !== undefined
+    ...(run.long_run_minutes_max !== undefined
       ? { long_run_minutes_max: run.long_run_minutes_max }
       : {}),
-    ...(planner === "v2" && run.long_run_minutes_firm !== undefined
+    ...(run.long_run_minutes_firm !== undefined
       ? { long_run_minutes_firm: run.long_run_minutes_firm }
       : {}),
   };
@@ -60,15 +60,13 @@ function wanted(run: OnboardingRun, planner: "v1" | "v2") {
  * and a retry of an interrupted write uses the same request id.
  */
 export async function recordSetupRunProfile(
-  runs: Pick<RunService, "dataset" | "execute"> & {
-    planner?: "v1" | "v2";
-  },
+  runs: Pick<RunService, "dataset" | "execute"> & {},
   run: OnboardingRun,
   sessionId: string,
   context: unknown,
 ): Promise<void> {
   const existing = (await runs.dataset(context)).runProfiles[0] ?? null;
-  const fields = wanted(run, runs.planner ?? "v1");
+  const fields = wanted(run);
   if (existing) {
     const stored: Record<string, unknown> = {
       goal: existing.goal,

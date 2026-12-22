@@ -3,7 +3,7 @@
  * real token verification and the real Postgres. Two people use Arnold at the
  * same time; neither ever sees the other.
  */
-import { DEFAULT_PLANNER } from "./helpers/planner-modes";
+import { NOTICE } from "./helpers/health-notice";
 import { deleteConfirmation } from "../src/views/model/settings";
 import {
   afterAll,
@@ -141,7 +141,6 @@ beforeEach(async () => {
     }),
   });
   runtime = new DatabaseArnoldRuntime({
-    planner: DEFAULT_PLANNER,
     db,
     auth,
     identities,
@@ -182,7 +181,6 @@ it("uses the regular setup and writes for one existing preview account", async (
     autoProvision: false,
   });
   const previewRuntime = new DatabaseArnoldRuntime({
-    planner: DEFAULT_PLANNER,
     db,
     auth,
     identities,
@@ -318,8 +316,8 @@ async function setup(subject: string, person: Record<string, unknown> = {}) {
         ...claim,
         request_id: randomUUID(),
         profile: {
-          path: "arnold_plan",
-          person,
+          path: "own_plan",
+          person: { health_notice: NOTICE, ...person },
           training: {
             primary_goal: "strength",
             experience: "intermediate",
@@ -1006,7 +1004,8 @@ async function profileReady(subject: string) {
     request_id: randomUUID(),
     expected_revision: opened.state.session.revision,
     profile: {
-      path: "arnold_plan",
+      path: "own_plan",
+      person: { health_notice: NOTICE },
       training: {
         primary_goal: "strength",
         experience: "intermediate",

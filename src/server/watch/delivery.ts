@@ -19,7 +19,6 @@ import {
   hasWatchMobility,
   mobilityMark,
 } from "./mobility.js";
-import type { PlannerRoute } from "../planner-config.js";
 import { planMark, watchPlanView } from "./plan.js";
 
 /** One active watch: its app version and the mark it confirmed last, if any. */
@@ -73,14 +72,11 @@ export function deliveryOf(
 }
 
 /** The mark of what the watch would load now, or null without a plan. */
-export function currentPlanMark(
-  dataset: ArnoldDataset,
-  planner: PlannerRoute = "v1",
-): string | null {
+export function currentPlanMark(dataset: ArnoldDataset): string | null {
   try {
     // The watch routes never see runs or planned workouts (RUN-003); they do
     // see the plan's own cardio sessions (W5-03), so the mark must too.
-    return planMark(watchPlanView(dataset), planner);
+    return planMark(watchPlanView(dataset));
   } catch {
     return null;
   }
@@ -124,11 +120,10 @@ export async function watchDelivery(
   db: Database,
   userId: string,
   dataset: ArnoldDataset,
-  planner: PlannerRoute = "v1",
 ): Promise<WatchDelivery> {
   try {
     return deliveryOf(
-      currentPlanMark(dataset, planner),
+      currentPlanMark(dataset),
       await readWatchReceipts(db, userId),
       currentMobilityMark(dataset),
     );

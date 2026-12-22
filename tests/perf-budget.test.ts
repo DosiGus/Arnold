@@ -120,7 +120,6 @@ beforeAll(async () => {
     }),
   });
   const runtime = new DatabaseArnoldRuntime({
-    planner: "v2",
     db,
     auth,
     identities,

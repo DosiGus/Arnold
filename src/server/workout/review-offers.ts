@@ -508,7 +508,7 @@ function instantOf(day: string, zone: string): Date {
 
 /**
  * Profile, state and weeks of the stored scaffold (as `readinessOfferFor`
- * reads them). Null for a plan without one (route v1, old accounts): then
+ * reads them). Null for a plan without one (own or old plans): then
  * everything that needs the profile stays unknown.
  */
 function planContext(

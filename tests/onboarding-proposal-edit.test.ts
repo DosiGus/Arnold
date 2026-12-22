@@ -17,6 +17,7 @@ import type {
   PlanEdit,
   TrainingPlanVersion,
 } from "../src/shared/plan-contract";
+import { NOTICE } from "./helpers/health-notice";
 
 const rid = () => randomUUID();
 
@@ -60,8 +61,14 @@ async function setup(
   const saved = await service.updateProfile({
     request_id: rid(),
     profile: {
-      path: "arnold_plan",
-      person: { sex: "male", body_weight_kg: 80, age_years: 30, ...person },
+      path: "own_plan",
+      person: {
+        health_notice: NOTICE,
+        sex: "male",
+        body_weight_kg: 80,
+        age_years: 30,
+        ...person,
+      },
       training: {
         primary_goal: "muscle_gain",
         experience: "intermediate",
@@ -155,7 +162,7 @@ describe("editing the proposed plan from the card (1)", () => {
 });
 
 describe("proposal details in the setup state (2)", () => {
-  it("names equipment, weight possible, warm-up, weekday and cardio", async () => {
+  it("names equipment, weight possible and warm-up", async () => {
     const { state, item } = await setup({
       secondary_goals: ["fat_loss"],
       training_days: ["mon", "thu"],
@@ -198,13 +205,6 @@ describe("proposal details in the setup state (2)", () => {
     );
     expect(push.warmup.sets.length).toBeGreaterThan(0);
     expect(push.warmup.note).toBeNull();
-
-    // Weekdays and cardio stay in the plan, where the card reads them.
-    expect(plan.sessions.map((s) => s.preferred_weekday)).toEqual([1, 4]);
-    expect(plan.sessions.every((s) => (s.cardio_finisher_min ?? 0) > 0)).toBe(
-      true,
-    );
-    expect(proposal.fixed_weekdays).toBe(true);
   });
 
   it("has no cardio, no fixed days and a warm-up hint without numbers when nothing is known", async () => {

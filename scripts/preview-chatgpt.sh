@@ -63,9 +63,7 @@ if [[ -z "$ARNOLD_PREVIEW_USER_ID" ]]; then
   exit 1
 fi
 export AUTH_ISSUER AUTH_JWKS_URI AUTH_SCOPE_CLAIM DATABASE_URL DATABASE_CA_CERT
-# Wie in Produktion: neuer Wochenplaner an, solange nichts anderes gesetzt ist.
-ARNOLD_PLANNER_V2="${ARNOLD_PLANNER_V2-$(live_env ARNOLD_PLANNER_V2 || true)}"
-export ARNOLD_PREVIEW_USER_ID ARNOLD_PREVIEW_URL="https://$HOSTNAME_TS" PORT ARNOLD_PLANNER_V2
+export ARNOLD_PREVIEW_USER_ID ARNOLD_PREVIEW_URL="https://$HOSTNAME_TS" PORT
 
 echo "Vorschau-Adresse für ChatGPT: $ARNOLD_PREVIEW_URL/mcp"
 

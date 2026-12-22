@@ -28,7 +28,6 @@ class OldRepository extends InMemoryOnboardingRepository {
 async function oldSetup(places: string[]) {
   const repository = new OldRepository();
   const { onboarding: service } = createFixtureOnboarding({
-    planner: "v2",
     repository,
     dataset: {
       ...planFixtureDataset("empty"),
@@ -72,7 +71,7 @@ test.each([[["home"]], [["gym", "home"]]])(
     expect(state.open_questions.map((q: any) => q.id)).toContain(
       "training.equipment",
     );
-    const view: any = cardViewOf(state, "open", "2026-12-22", "v2");
+    const view: any = cardViewOf(state, "open", "2026-12-22");
     expect(view.profile.equipment).toBeUndefined();
 
     const refused: any = await service.buildPlanProposal({

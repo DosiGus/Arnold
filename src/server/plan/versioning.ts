@@ -152,13 +152,6 @@ export type EditContext = {
   cappedReps?: (
     item: ArnoldPlanItem,
   ) => { rep_min: number; rep_max: number } | null;
-  /**
-   * The planning route (Handbuch 3.5). Only route v2 takes the exception
-   * edits `set_plan_override`/`remove_plan_override` and the cardio edits
-   * `add`/`update`/`remove_cardio_session`; absent or "v1" refuses them as
-   * before (W1-03, fail closed).
-   */
-  route?: "v1" | "v2";
 };
 
 /**
@@ -183,12 +176,10 @@ const fail = planError;
  * and the brief demands it.
  */
 function assertNewInSession(
-  ctx: EditContext,
   model: DraftModel,
   sessionId: string,
   exerciseId: string,
 ) {
-  if (ctx.route !== "v2") return;
   const present = (model.sessionItems.get(sessionId) ?? []).some(
     (id) => model.items.get(id)!.current.exercise_id === exerciseId,
   );
@@ -211,11 +202,9 @@ function timesOf(exerciseIds: readonly string[]): Map<string, number> {
  * a repeat can be rewritten as it is, never with one more.
  */
 function assertOncePerSession(
-  ctx: EditContext,
   session: TrainingSessionInput,
   stored: ReadonlyMap<string, number> = new Map(),
 ) {
-  if (ctx.route !== "v2") return;
   for (const [id, times] of timesOf(
     session.exercises.map((e) => e.exercise_id),
   ))
@@ -334,7 +323,6 @@ function assertTargets(ctx: EditContext, candidate: ArnoldPlanItem): void {
   const errors = validatePlannedExercise(
     plannedExercise(candidate, catalog),
     catalog,
-    ctx.route ?? "v1",
   ).filter((issue) => issue.severity === "error");
   if (errors.length)
     throw planError(
@@ -1081,8 +1069,7 @@ function assertNoDanglingMobility(model: DraftModel) {
  * ("after strength") still has one, now that the check reads the anchor.
  * A run whose session is gone (removed, or every session replaced) follows
  * the one live strength session on its own weekday; without exactly one
- * there, the batch is refused with the run's name. Route v1 keeps its
- * behaviour.
+ * there, the batch is refused with the run's name.
  *
  * A run and the session it follows also stay on one day (`before` are the
  * weekdays before the batch): a moved session takes its run along; a run
@@ -1092,10 +1079,8 @@ function assertNoDanglingMobility(model: DraftModel) {
  */
 export function settleRunAnchors(
   model: DraftModel,
-  ctx: EditContext,
   before?: Map<string, number | null>,
 ): void {
-  if (ctx.route !== "v2") return;
   const live = new Set(model.sessionOrder);
   const dayOf = (sessionId: string) =>
     model.sessionSettings.get(sessionId)?.preferred_weekday ?? null;
@@ -1171,14 +1156,14 @@ export function settleRunAnchors(
 /* ------------------------------------------------------------ weekdays */
 
 /**
- * A-1 (W3-09a, server side): in route v2 a plan checked against its week
+ * A-1 (W3-09a, server side): a plan checked against its week
  * scaffold needs a weekday for every strength, run and cardio unit, since
  * the day, rest-day and spacing rules only see units on a day. True there;
- * route v1 and plans in analysis mode (no planned scaffold: the rules give
+ * plans in analysis mode (no planned scaffold: the rules give
  * hints only) keep units without a day.
  */
-export function weekdayRequired(model: DraftModel, ctx: EditContext): boolean {
-  return ctx.route === "v2" && model.plan.week_scaffold?.kind === "planned";
+export function weekdayRequired(model: DraftModel): boolean {
+  return model.plan.week_scaffold?.kind === "planned";
 }
 
 /** Weekday of every live strength, run and cardio unit (null = none). */
@@ -1225,10 +1210,8 @@ const DAY_SUFFIX = (() => {
  */
 export function followWeekdayNames(
   model: DraftModel,
-  ctx: EditContext,
   before: Map<string, number | null>,
 ): void {
-  if (ctx.route !== "v2") return;
   const nameOf = (id: string) =>
     model.sessionOrder.includes(id)
       ? model.sessionNames.get(id)
@@ -1354,22 +1337,12 @@ const NO_WEEKDAY =
 
 /**
  * The weekday `add_session`/`duplicate_session` may name (W3-09a, A-1):
- * route v2 only (route v1 refuses the field, as it refuses every field of
- * the new planner, W1-03), and not on the day of an own cardio session
+ * not on the day of an own cardio session
  * (AB-60), like `set_session_weekday`.
  */
-function assertNewSessionDay(
-  model: DraftModel,
-  ctx: EditContext,
-  type: string,
-  weekday: number | undefined,
-) {
+function assertNewSessionDay(model: DraftModel, weekday: number | undefined) {
   if (weekday === undefined) return;
-  if (ctx.route !== "v2")
-    throw fail(
-      "VALIDATION_ERROR",
-      `Ein Wochentag bei "${type}" wird von diesem Server noch nicht unterstützt; set_session_weekday nutzen. Es wurde nichts geändert.`,
-    );
+
   const clash = cardioOnDay(model, weekday);
   if (clash)
     throw fail(
@@ -1382,11 +1355,10 @@ function assertNewSessionDay(
 /** Refuses an explicit "no weekday" where one is required (A-1). */
 function assertWeekdayGiven(
   model: DraftModel,
-  ctx: EditContext,
   weekday: number | null | undefined,
   name: string,
 ) {
-  if (weekday === null && weekdayRequired(model, ctx))
+  if (weekday === null && weekdayRequired(model))
     throw fail("VALIDATION_ERROR", NO_WEEKDAY, [
       `preferred_weekday: null (${name})`,
     ]);
@@ -1400,10 +1372,9 @@ function assertWeekdayGiven(
  */
 export function assertWeekdays(
   model: DraftModel,
-  ctx: EditContext,
   before: ReadonlyMap<string, number | null>,
 ) {
-  if (!weekdayRequired(model, ctx)) return;
+  if (!weekdayRequired(model)) return;
   const missing = [...unitWeekdays(model)].filter(
     ([id, day]) => day === null && (!before.has(id) || before.get(id) !== null),
   );
@@ -1431,9 +1402,9 @@ export function assertWeekdays(
  * (the session count reports it), a template session left without a plan
  * session keeps its old binding.
  */
-export function rebindSessions(model: DraftModel, ctx: EditContext): void {
+export function rebindSessions(model: DraftModel): void {
   const scaffold = model.plan.week_scaffold;
-  if (ctx.route !== "v2" || scaffold?.kind !== "planned") return;
+  if (scaffold?.kind !== "planned") return;
   const live = new Set(model.sessionOrder);
   const bound = new Set(
     Object.entries(scaffold.bindings)
@@ -1600,8 +1571,8 @@ export function applyEdit(
       return;
     }
     case "add_session": {
-      assertNewSessionDay(model, ctx, edit.type, edit.preferred_weekday);
-      assertOncePerSession(ctx, edit);
+      assertNewSessionDay(model, edit.preferred_weekday);
+      assertOncePerSession(edit);
       addSession(model, ctx, {
         session_name: edit.session_name,
         session_order: edit.session_order,
@@ -1643,7 +1614,7 @@ export function applyEdit(
     }
     case "duplicate_session": {
       const sessionId = requireSession(model, edit.session_id);
-      assertNewSessionDay(model, ctx, edit.type, edit.preferred_weekday);
+      assertNewSessionDay(model, edit.preferred_weekday);
       const sourceName = model.sessionNames.get(sessionId)!;
       const name = edit.session_name ?? freeCopyName(model, sourceName);
       const sourceIds = [...(model.sessionItems.get(sessionId) ?? [])];
@@ -1675,31 +1646,27 @@ export function applyEdit(
       return;
     }
     case "set_session_weekday": {
-      assertWeekdayGiven(model, ctx, edit.preferred_weekday, edit.session_id);
+      assertWeekdayGiven(model, edit.preferred_weekday, edit.session_id);
       // Route v2: a session does not move onto the day of an own cardio
       // session (AB-60); reported like the cardio edits do, nothing changes.
-      if (ctx.route === "v2") {
-        const known =
-          model.sessionOrder.includes(edit.session_id) ||
-          model.runSessions.get(edit.session_id)?.current.status === "active";
-        const now = model.sessionSettings.get(
-          edit.session_id,
-        )?.preferred_weekday;
-        const run = model.runSessions.get(edit.session_id)?.current
-          .preferred_weekday;
-        const clash =
-          known &&
-          edit.preferred_weekday != null &&
-          edit.preferred_weekday !== (now ?? run ?? null)
-            ? cardioOnDay(model, edit.preferred_weekday)
-            : undefined;
-        if (clash)
-          throw fail(
-            "CARDIO_EDIT_INVALID",
-            `An diesem Wochentag liegt schon die Cardio-Einheit "${clash.session_name}". Eine Einheit braucht einen freien Tag, oder die Cardio-Einheit zuerst verschieben.`,
-            [`preferred_weekday: ${edit.preferred_weekday}`],
-          );
-      }
+      const known =
+        model.sessionOrder.includes(edit.session_id) ||
+        model.runSessions.get(edit.session_id)?.current.status === "active";
+      const now = model.sessionSettings.get(edit.session_id)?.preferred_weekday;
+      const run = model.runSessions.get(edit.session_id)?.current
+        .preferred_weekday;
+      const clash =
+        known &&
+        edit.preferred_weekday != null &&
+        edit.preferred_weekday !== (now ?? run ?? null)
+          ? cardioOnDay(model, edit.preferred_weekday)
+          : undefined;
+      if (clash)
+        throw fail(
+          "CARDIO_EDIT_INVALID",
+          `An diesem Wochentag liegt schon die Cardio-Einheit "${clash.session_name}". Eine Einheit braucht einen freien Tag, oder die Cardio-Einheit zuerst verschieben.`,
+          [`preferred_weekday: ${edit.preferred_weekday}`],
+        );
       if (model.sessionOrder.includes(edit.session_id)) {
         model.sessionSettings.set(
           edit.session_id,
@@ -1754,7 +1721,7 @@ export function applyEdit(
         session_order: model.sessionOrder.indexOf(sessionId) + 1,
       };
       const { type: _type, session_id: _session, ...spec } = edit;
-      assertNewInSession(ctx, model, sessionId, spec.exercise_id);
+      assertNewInSession(model, sessionId, spec.exercise_id);
       const ids = model.sessionItems.get(sessionId) ?? [];
       const row = withStartLoad(
         ctx,
@@ -1776,11 +1743,9 @@ export function applyEdit(
       next.splice(at, 0, row.plan_item_id);
       model.sessionItems.set(sessionId, next);
       reviveSession(model, sessionId);
-      if (ctx.route === "v2") {
-        assertSupersetSize(model, sessionId);
-        // A new position never lands between the two of a pair.
-        joinSupersets(model, sessionId);
-      }
+      assertSupersetSize(model, sessionId);
+      // A new position never lands between the two of a pair.
+      joinSupersets(model, sessionId);
       return;
     }
     case "replace_plan_exercise": {
@@ -1797,8 +1762,7 @@ export function applyEdit(
         // position keeps its identity.
         const before = state.current.superset_group ?? null;
         state.current = withTargets(ctx, state.current, clean(targets));
-        if (ctx.route === "v2")
-          applyGroupChange(model, state.current.plan_item_id, before);
+        applyGroupChange(model, state.current.plan_item_id, before);
         return;
       }
       const session = {
@@ -1807,35 +1771,33 @@ export function applyEdit(
         session_order: state.current.session_order,
       };
       catalogEntry(ctx, new_exercise_id);
-      assertNewInSession(ctx, model, sessionId, new_exercise_id);
+      assertNewInSession(model, sessionId, new_exercise_id);
       // A different movement variant gets its own position id; the replaced one
       // becomes a tombstone so the historical reference stays resolvable.
       // Sets and repetitions stay; in the setup's draft an unknown weight
       // becomes Arnold's estimate for the new exercise (OBP-005).
       const fields = replacementFields(state.current, targets);
-      if (ctx.route === "v2") {
-        // Seconds or repetitions follow the movement the caller states: a
-        // stated hold clears repetitions, stated repetitions clear the hold.
-        const stated = targets as Record<string, unknown>;
-        if (
-          stated.target_seconds != null &&
-          stated.rep_min === undefined &&
-          stated.rep_max === undefined
-        ) {
-          fields.rep_min = null;
-          fields.rep_max = null;
-        } else if (
-          (stated.rep_min != null || stated.rep_max != null) &&
-          stated.target_seconds === undefined
-        )
-          fields.target_seconds = null;
-        else if (
-          stated.target_seconds === undefined &&
-          stated.rep_min === undefined &&
-          stated.rep_max === undefined
-        )
-          followMeasure(model, ctx, new_exercise_id, state.current, fields);
-      }
+      // Seconds or repetitions follow the movement the caller states: a
+      // stated hold clears repetitions, stated repetitions clear the hold.
+      const stated = targets as Record<string, unknown>;
+      if (
+        stated.target_seconds != null &&
+        stated.rep_min === undefined &&
+        stated.rep_max === undefined
+      ) {
+        fields.rep_min = null;
+        fields.rep_max = null;
+      } else if (
+        (stated.rep_min != null || stated.rep_max != null) &&
+        stated.target_seconds === undefined
+      )
+        fields.target_seconds = null;
+      else if (
+        stated.target_seconds === undefined &&
+        stated.rep_min === undefined &&
+        stated.rep_max === undefined
+      )
+        followMeasure(model, ctx, new_exercise_id, state.current, fields);
       const replaced = itemFrom(
         ctx,
         model.plan.plan_version_id,
@@ -1864,12 +1826,11 @@ export function applyEdit(
       after.splice(at < 0 ? after.length : at, 0, row.plan_item_id);
       model.sessionItems.set(sessionId, after);
       reviveSession(model, sessionId);
-      if (ctx.route === "v2")
-        applyGroupChange(
-          model,
-          row.plan_item_id,
-          state.current.superset_group ?? null,
-        );
+      applyGroupChange(
+        model,
+        row.plan_item_id,
+        state.current.superset_group ?? null,
+      );
       return;
     }
     case "estimate_plan_loads": {
@@ -1888,7 +1849,7 @@ export function applyEdit(
     case "remove_plan_exercise": {
       const removed = requireItem(model, edit.plan_item_id);
       // Route v2: removing one member dissolves the pair (I-16).
-      if (ctx.route === "v2" && removed.current.superset_group != null)
+      if (removed.current.superset_group != null)
         dissolveSuperset(
           model,
           removed.current.session_id,
@@ -1915,15 +1876,14 @@ export function applyEdit(
         );
       model.sessionItems.set(sessionId, [...requested]);
       // Route v2: pairs stay together, whatever order was asked for (I-16).
-      if (ctx.route === "v2") joinSupersets(model, sessionId);
+      joinSupersets(model, sessionId);
       return;
     }
     case "update_plan_exercise_targets": {
       const state = requireItem(model, edit.plan_item_id);
       const before = state.current.superset_group ?? null;
       state.current = withTargets(ctx, state.current, clean(edit.targets));
-      if (ctx.route === "v2")
-        applyGroupChange(model, state.current.plan_item_id, before);
+      applyGroupChange(model, state.current.plan_item_id, before);
       return;
     }
     case "update_plan_exercise_execution": {
@@ -1942,7 +1902,7 @@ export function applyEdit(
       return;
     }
     case "add_run_session": {
-      assertWeekdayGiven(model, ctx, edit.preferred_weekday, edit.session_name);
+      assertWeekdayGiven(model, edit.preferred_weekday, edit.session_name);
       addRunSession(model, ctx, edit);
       return;
     }
@@ -1950,7 +1910,6 @@ export function applyEdit(
       const state = requireRunSession(model, edit.session_id);
       assertWeekdayGiven(
         model,
-        ctx,
         edit.preferred_weekday,
         state.current.session_name,
       );
@@ -1999,7 +1958,7 @@ export function applyEdit(
     case "replace_draft_sessions": {
       const stored = storedRepeats(model);
       for (const session of edit.sessions)
-        assertOncePerSession(ctx, session, stored);
+        assertOncePerSession(session, stored);
       // A wholesale redesign. Every existing position is tombstoned and the new
       // structure is built from scratch, so no stale row survives unnoticed.
       for (const sessionId of [...model.sessionOrder])
@@ -2015,30 +1974,17 @@ export function applyEdit(
     }
     case "set_plan_override":
     case "remove_plan_override": {
-      // Route v1 refuses them as before (W1-03, Handbuch 3.5): fail closed.
-      if (ctx.route !== "v2")
-        throw fail(
-          "VALIDATION_ERROR",
-          `Die Änderung "${edit.type}" wird von diesem Server noch nicht unterstützt. Es wurde nichts geändert.`,
-        );
       if (edit.type === "set_plan_override") setOverride(model, edit, ctx);
       else removeOverride(model, edit);
       return;
     }
-    // Own cardio sessions (AB-60, W3-07c). Route v1 refuses them as before
-    // (W1-03, Handbuch 3.5): fail closed, never skipped silently.
+    // Own cardio sessions (AB-60, W3-07c).
     case "add_cardio_session":
     case "update_cardio_session":
     case "remove_cardio_session": {
-      if (ctx.route !== "v2")
-        throw fail(
-          "VALIDATION_ERROR",
-          `Die Änderung "${edit.type}" wird von diesem Server noch nicht unterstützt. Es wurde nichts geändert.`,
-        );
       if (edit.type !== "remove_cardio_session")
         assertWeekdayGiven(
           model,
-          ctx,
           edit.preferred_weekday,
           edit.session_name ?? edit.type,
         );

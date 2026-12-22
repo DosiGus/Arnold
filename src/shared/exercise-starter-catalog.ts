@@ -210,11 +210,10 @@ export const STARTER_EXERCISE_IDS = STARTER_EXERCISES.map(
 export const FEATURED_EXERCISES = STARTER_EXERCISES.filter((e) => e.featured);
 
 /**
- * The 138 exercises catalog 4 added (CATALOG_VERSION 4). The brief of the
- * route without the planner switch (`briefCatalog`) leaves them out unless the
- * user prefers one, so that it keeps its size and offers no hold exercise the
- * old route cannot time. A proposal may still use any active exercise.
- * Removed with W8-03.
+ * The 138 exercises catalog 4 added (CATALOG_VERSION 4). The brief of an
+ * own plan (`briefCatalog`) leaves them out unless the user prefers one, so
+ * that it keeps its size; a proposal may still use any active exercise. The
+ * planner itself uses them all.
  */
 export const CATALOG_4_NEW_IDS: ReadonlySet<string> = new Set([
   "single-leg-calf-raise",

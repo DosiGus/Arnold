@@ -367,7 +367,7 @@ describe("week load and review on the overview (W6-03)", () => {
     expect(weekLoadFor(bare, "2026-10-29")).toBeUndefined();
   });
 
-  it("route v1 leaves the view unchanged, route v2 adds the fields", async () => {
+  it("adds the fields to the view", async () => {
     const { dataset, source } = history(DAYS, 50, "columns", {
       runScoreInputs: [
         {
@@ -384,9 +384,7 @@ describe("week load and review on the overview (W6-03)", () => {
       state: "ready",
       recap: null,
     } as unknown as ArnoldDashboardView;
-    const v1 = await withReview(dataset, view, "2026-10-27", source, "v1");
-    expect(v1).toBe(view);
-    const v2 = await withReview(dataset, view, "2026-10-27", source, "v2");
+    const v2 = await withReview(dataset, view, "2026-10-27", source);
     expect(v2.rest_hint).toMatchObject({ kind: "short_rests" });
     expect(v2.week_load?.week_start_local).toBe("2026-10-26");
     expect(v2.recap).toBeNull();
@@ -398,20 +396,14 @@ describe("week load and review on the overview (W6-03)", () => {
       state: "ready",
       recap: { kind: "strength", workout_id: "wk_2" },
     } as unknown as ArnoldDashboardView;
-    const done = await withReview(
-      dataset,
-      strength,
-      "2026-10-27",
-      source,
-      "v2",
-    );
+    const done = await withReview(dataset, strength, "2026-10-27", source);
     expect(done.recap?.rest_hint).toMatchObject({ kind: "short_rests" });
     expect(done.recap?.week_load).toBeDefined();
     const run = {
       state: "ready",
       recap: { kind: "run", workout_id: "r" },
     } as unknown as ArnoldDashboardView;
-    const ran = await withReview(dataset, run, "2026-10-27", source, "v2");
+    const ran = await withReview(dataset, run, "2026-10-27", source);
     expect(ran.recap?.rest_hint).toBeUndefined();
     expect(ran.recap?.week_load).toBeDefined();
   });
@@ -419,8 +411,6 @@ describe("week load and review on the overview (W6-03)", () => {
   it("stays quiet when the dashboard is not ready", async () => {
     const { dataset, source } = history(DAYS, 50, "columns");
     const view = { state: "empty_history" } as unknown as ArnoldDashboardView;
-    expect(await withReview(dataset, view, "2026-10-27", source, "v2")).toBe(
-      view,
-    );
+    expect(await withReview(dataset, view, "2026-10-27", source)).toBe(view);
   });
 });

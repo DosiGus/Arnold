@@ -90,35 +90,32 @@ const WRITE_DESCRIPTIONS: Record<PlanWriteOperation, string> = {
 
 /**
  * Route v2 only (W3-07b, Handbuch 4.14 "Ausnahme speichern"): the exception
- * edits of `update_plan_draft`. Route v1 refuses them and keeps its text.
+ * edits of `update_plan_draft`.
  */
 const OVERRIDE_EDITS_V2 =
   "Ausnahme von einer Planregel (nur bei einem abänderbaren Befund aus findings, Klasse overridable): set_plan_override mit code und scope genau wie im Befund und user_wording in den eigenen Worten des Nutzers (5–200 Zeichen, nie selbst formulieren); vorher den Nachteil nennen und fragen. Arnold setzt den Nachteil-Satz selbst. Höchstens 5 je Version; harte Befunde und eigene Pläne nehmen keine Ausnahme. Gibt es an der Stelle keinen offenen Befund, wird nichts gespeichert (Hinweis override_unused). Die Ausnahme hebt den Befund im Entwurf auf und gilt erst mit der Aktivierung; remove_plan_override mit code und scope nimmt sie zurück.";
 
 /**
  * Route v2 only (W3-07c, AB-60): the cardio edits of `update_plan_draft`.
- * Route v1 refuses them and keeps its text.
  */
 const CARDIO_EDITS_V2 =
-  "Eigene Cardio-Einheiten (add_cardio_session, update_cardio_session, remove_cardio_session): minutes 10–90, intensity easy/moderate/hard, modality bike/cross_trainer/rowing/walking/other, preferred_weekday 1–7 (null = kein fester Tag, nur in eigenen Plänen). Eine Cardio-Einheit liegt auf einem freien Tag; ein Tag mit Kraft-, Lauf- oder anderer Cardio-Einheit wird mit CARDIO_EDIT_INVALID abgelehnt, ebenso ungültige Minuten, Intensität oder Art. Ohne session_name benennt Arnold die Einheit selbst. Entfernen lässt die Zeile als entfernt stehen. Harte Cardio zählt wie ein harter Lauf; die Prüfung meldet das in findings.";
+  "Eigene Cardio-Einheiten (add_cardio_session, update_cardio_session, remove_cardio_session): minutes 10–90, intensity easy/moderate/hard, modality bike/cross_trainer/rowing/walking/other, preferred_weekday 1–7 (null = kein fester Tag, nur in eigenen Plänen). Eine Cardio-Einheit liegt auf einem freien Tag; ein Tag mit Kraft-, Lauf- oder anderer Cardio-Einheit wird abgelehnt, ebenso ungültige Minuten, Intensität oder Art. Ohne session_name benennt Arnold die Einheit selbst. Entfernen lässt die Zeile als entfernt stehen. Harte Cardio zählt wie ein harter Lauf; die Prüfung meldet das in findings.";
 
 /**
  * Route v2 only (W3-09a, A-1): weekdays in a plan from the week scaffold.
- * Route v1 refuses the new fields and keeps its text.
  */
 const WEEKDAY_EDITS_V2 =
-  "Plan nach dem Wochengerüst (scaffold vorhanden): Jede Kraft-, Lauf- und Cardio-Einheit braucht einen Wochentag 1–7; preferred_weekday null und neue Einheiten ohne Tag werden mit VALIDATION_ERROR abgelehnt. add_session und duplicate_session nehmen dafür preferred_weekday (eine Kopie nie am Tag des Originals). Eine Krafteinheit, der ein Lauf folgt (placement after_strength), lässt sich erst entfernen, wenn der Lauf entfernt ist.";
+  "Plan nach dem Wochengerüst (scaffold vorhanden): Jede Kraft-, Lauf- und Cardio-Einheit braucht einen Wochentag 1–7; preferred_weekday null und neue Einheiten ohne Tag werden abgelehnt. add_session und duplicate_session nehmen dafür preferred_weekday (eine Kopie nie am Tag des Originals). Eine Krafteinheit, der ein Lauf folgt (placement after_strength), lässt sich erst entfernen, wenn der Lauf entfernt ist.";
 
 /**
  * Route v2 only (W4-04, Handbuch 4.10 Nr. 10): `create_training_plan` builds
- * from the week scaffold. Route v1 keeps its text character for character.
+ * from the week scaffold.
  */
 const CREATE_TRAINING_PLAN_V2 =
   "Legt einen neuen Trainingsplan als Entwurf an. Der Plan wird NICHT aktiviert – dafür ist activate_training_plan mit ausdrücklicher Bestätigung zuständig. Arnold baut den Plan aus dem Wochengerüst des aktuellen Profils: erst get_plan_editor_context lesen, dort nennt slots je Platz bis zu 8 Kandidaten (bester zuerst). Dann mit picks aufrufen (je Platz slot_id und exercise_id; target_sets, rep_min/rep_max oder target_seconds nur auf Wunsch des Nutzers) und sessions leer lassen. Ein Platz ohne pick bekommt Arnolds erste Wahl; eine Übung außerhalb der Kandidaten geht, wenn sie das Muster des Platzes hat. Arnold legt Krafteinheiten, Läufe und Cardio-Einheiten aus dem Gerüst selbst an und setzt Wochentage und Plätze; Mobility kommt danach mit update_plan_draft. profile_changes nur auf Wunsch des Nutzers und nur für days_per_week (Trainingstage insgesamt, Kraft und Laufen zusammen), training_days, session_minutes, run_placement, priority_override, split, place_by_weekday, supersets_allowed und run (runs_per_week, long_run_weekday, long_run_minutes_max, long_run_minutes_firm); alles andere ändert die Einrichtung. overrides (höchstens 5): Ausnahme von einer abänderbaren Planregel mit code, scope (eine Einheit über ihren session_key, run_slot_id oder cardio_slot_id) und user_wording in den Worten des Nutzers; vorher den Nachteil nennen und fragen. Der Entwurf wird auch mit Befunden gespeichert; sie stehen in validation.findings und blockieren erst die Aktivierung. Neubau einer bestehenden Routine, auch nach dem einmaligen Angebot der Übersicht: mit plan_family_id der bisherigen Routine anlegen und danach mit compare_plan_versions zeigen. Ohne picks nur einen Plan, den der Nutzer mitbringt: origin imported, sessions wie gewohnt, Übungen außerhalb des Katalogs in custom_exercises (key custom:…); er wird nur auf Hinweise geprüft. Ein eigener Plan aus der Einrichtung („eigener Plan“) entsteht ebenfalls ohne picks.";
 
 /**
- * Route v2 only (W4-04): what the editor context adds. Route v1 keeps its
- * text character for character.
+ * Route v2 only (W4-04): what the editor context adds.
  */
 const EDITOR_CONTEXT_V2 =
   "Dazu slots: die Plätze des Wochengerüsts aus dem aktuellen Profil (slot_id, session_key, Muster, Rolle, Sätze, Wiederholungen oder Haltezeit) mit je bis zu 8 Kandidaten, bester zuerst; daraus wählt create_training_plan seine picks. Ohne abgeschlossene Einrichtung oder bei einem eigenen Plan bleibt slots leer. planner_route nennt den Weg.";
@@ -202,9 +199,7 @@ export function registerPlanTools(
     "validate_training_plan",
     {
       description:
-        plans.planner === "v2"
-          ? "Prüft eine Planversion vor der Aktivierung nach den Planregeln und liefert ein strukturiertes Ergebnis. findings nennt jeden Befund mit Klasse (hard, overridable, hint), Satz und Lösungshinweis; rule_mode sagt, ob voll geprüft wurde (planned) oder ein eigener bzw. alter Plan nur Hinweise bekommt (analysis). Harte und offene abänderbare Befunde stehen als PLAN_RULE_VIOLATION in errors und blockieren die Aktivierung, Hinweise stehen als PLAN_RULE_HINT in recommendations und blockieren nie. Ein Entwurf darf mit Befund gespeichert bleiben. „Heute“ kommt aus der Zeitzone der Trainingsdaten. valid=true und activatable=true bedeuten, dass für genau diese Revision eine Bestätigung ausgestellt werden darf."
-          : "Prüft eine Planversion vor der Aktivierung und liefert ein strukturiertes Ergebnis. Unterscheidet blockierende Fehler, fachliche Hinweise und optionale Empfehlungen: eine niedrige oder hohe Anzahl an Trainingstagen ist eine Empfehlung, kein Fehler. Bei Laufeinheiten kommen Hinweise nach den Wochenregeln (zu viele harte Läufe, zu wenig Abstand, harter Lauf nach dem langen Lauf, Probeplanung) und zur Wechselwirkung mit dem Krafttraining (schwerer Beintag) dazu, jeweils mit Begründung und nie blockierend; timezone legt „heute“ fest (Standard UTC). valid=true und activatable=true bedeuten, dass für genau diese Revision eine Bestätigung ausgestellt werden darf.",
+        "Prüft eine Planversion vor der Aktivierung nach den Planregeln und liefert ein strukturiertes Ergebnis. findings nennt jeden Befund mit Klasse (hard, overridable, hint), Satz und Lösungshinweis; rule_mode sagt, ob voll geprüft wurde (planned) oder ein eigener bzw. alter Plan nur Hinweise bekommt (analysis). Harte und offene abänderbare Befunde stehen als PLAN_RULE_VIOLATION in errors und blockieren die Aktivierung, Hinweise stehen als PLAN_RULE_HINT in recommendations und blockieren nie. Ein Entwurf darf mit Befund gespeichert bleiben. „Heute“ kommt aus der Zeitzone der Trainingsdaten. valid=true und activatable=true bedeuten, dass für genau diese Revision eine Bestätigung ausgestellt werden darf.",
       inputSchema: PlanReadInputs.validate_training_plan,
       outputSchema: PlanValidationResultSchema,
     },
@@ -248,7 +243,7 @@ export function registerPlanTools(
   server.registerTool(
     "get_plan_editor_context",
     {
-      description: `Lädt alles zum Ansehen und Ändern eines Plans: die angezeigte Planversion, den aktiven Plan, offene Entwürfe, die Planhistorie, die Übungen des Plans und die schon trainierten (jede andere mit find_exercises suchen), im Text zusätzlich den Mobility-Katalog (ohne Anleitungstexte), das Prüfergebnis und die Schreibrechte dieser Verbindung. Bestätigt keinen zuvor unklaren Schreibvorgang; dafür denselben Vorgang mit derselben request_id erneut aufrufen.${plans.planner === "v2" ? ` ${EDITOR_CONTEXT_V2}` : ""}`,
+      description: `Lädt alles zum Ansehen und Ändern eines Plans: die angezeigte Planversion, den aktiven Plan, offene Entwürfe, die Planhistorie, die Übungen des Plans und die schon trainierten (jede andere mit find_exercises suchen), im Text zusätzlich den Mobility-Katalog (ohne Anleitungstexte), das Prüfergebnis und die Schreibrechte dieser Verbindung. Bestätigt keinen zuvor unklaren Schreibvorgang; dafür denselben Vorgang mit derselben request_id erneut aufrufen.${` ${EDITOR_CONTEXT_V2}`}`,
       inputSchema: z.strictObject({
         plan_version_id: z.string().min(1).optional(),
       }),
@@ -347,7 +342,7 @@ export function registerPlanTools(
     server.registerTool(
       operation,
       {
-        description: `${operation === "create_training_plan" && plans.planner === "v2" ? CREATE_TRAINING_PLAN_V2 : WRITE_DESCRIPTIONS[operation]}${operation === "update_plan_draft" && plans.planner === "v2" ? ` ${OVERRIDE_EDITS_V2} ${CARDIO_EDITS_V2} ${WEEKDAY_EDITS_V2}` : ""} Bei einem Fehler mit retry_same_request denselben Aufruf mit derselben request_id wiederholen; ein bereits gespeicherter Vorgang wird nicht doppelt ausgeführt. Erfolg wird erst gemeldet, wenn Änderung, Protokoll und Quittung gemeinsam gespeichert sind.`,
+        description: `${operation === "create_training_plan" ? CREATE_TRAINING_PLAN_V2 : WRITE_DESCRIPTIONS[operation]}${operation === "update_plan_draft" ? ` ${OVERRIDE_EDITS_V2} ${CARDIO_EDITS_V2} ${WEEKDAY_EDITS_V2}` : ""} Bei einem Fehler mit retry_same_request denselben Aufruf mit derselben request_id wiederholen; ein bereits gespeicherter Vorgang wird nicht doppelt ausgeführt. Erfolg wird erst gemeldet, wenn Änderung, Protokoll und Quittung gemeinsam gespeichert sind.`,
         inputSchema: PlanWriteInputs[operation],
         outputSchema: PlanWriteResponseSchema,
       },
@@ -435,7 +430,7 @@ export function registerPlanAdjustmentWrites(
     server.registerTool(
       operation,
       {
-        description: `${ADJUSTMENT_DESCRIPTIONS[operation]}${operation === "create_plan_adjustment" && plans.planner === "v2" ? ` ${CREATE_PLAN_ADJUSTMENT_V2}` : ""} Bei retry_same_request denselben Aufruf mit derselben request_id wiederholen; ein gespeicherter Vorgang wird nicht doppelt ausgeführt.`,
+        description: `${ADJUSTMENT_DESCRIPTIONS[operation]}${operation === "create_plan_adjustment" ? ` ${CREATE_PLAN_ADJUSTMENT_V2}` : ""} Bei retry_same_request denselben Aufruf mit derselben request_id wiederholen; ein gespeicherter Vorgang wird nicht doppelt ausgeführt.`,
         inputSchema: PlanAdjustmentInputs[operation],
         outputSchema: PlanAdjustmentWriteResponseSchema,
       },

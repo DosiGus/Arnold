@@ -15,7 +15,6 @@
  * moment it is created; changing an adjustment means cancelling it and
  * creating a new one.
  */
-import type { PlannerRoute } from "../planner-config.js";
 import {
   PLAN_ADJUSTMENT_MAX_DAYS,
   TARGET_RIR_MAX,
@@ -46,7 +45,6 @@ import { formatShortDay } from "../../shared/arnold-format.js";
 import { prepareAnalyticsInput } from "../../analytics/eligibility.js";
 import { nextSession } from "../../analytics/home.js";
 import { addDays, daysBetween } from "../../analytics/period.js";
-import { estimateSessionMinutes } from "../../analytics/session-duration.js";
 import {
   WriteError,
   fingerprint,
@@ -61,7 +59,6 @@ import { diffVersions } from "./comparison.js";
 import { activePlan, projectVersion } from "./domain.js";
 import { PlanError } from "./errors.js";
 import {
-  adjustedSessions,
   adjustedSessionsV2,
   adjustmentPeriod,
   appliesAt,
@@ -70,6 +67,7 @@ import {
   sessionMinutesV2,
   sessionsOfVersion,
   type AdjustedSession,
+  type AdjustmentContentError,
   type ShortenedSession,
   LIGHTER_EXTRA_RIR,
 } from "./adjustment-rules.js";
@@ -139,15 +137,12 @@ export function adjustmentView(
   adjustment: ArnoldPlanAdjustment,
   now: Date,
   capped = false,
-  planner: PlannerRoute = "v1",
   shortened: readonly ShortenedSession[] = [],
 ): PlanAdjustmentView {
   const exercises = new Map(dataset.exercises.map((e) => [e.exercise_id, e]));
-  // Route v2 reads the minutes from the one time model; v1 keeps its own.
-  const catalog =
-    planner === "v2"
-      ? new Map(catalogForPlanner(dataset).map((e) => [e.exercise_id, e]))
-      : null;
+  const catalog = new Map(
+    catalogForPlanner(dataset).map((e) => [e.exercise_id, e]),
+  );
   const temp = dataset.plans.find(
     (p) => p.plan_version_id === adjustment.plan_version_id,
   )!;
@@ -180,19 +175,12 @@ export function adjustmentView(
     sessions: sessions.map((session) => ({
       session_id: session.session_id,
       session_name: session.session_name,
-      minutes: catalog
-        ? sessionMinutesV2(
-            session.items,
-            catalog,
-            adjustment.minutes_per_session ??
-              (adjustment.kind === "month" ? 30 : null),
-          )
-        : estimateSessionMinutes(
-            session.items.map((i) => ({
-              sets: i.target_sets,
-              rest_seconds: i.rest_seconds,
-            })),
-          ),
+      minutes: sessionMinutesV2(
+        session.items,
+        catalog,
+        adjustment.minutes_per_session ??
+          (adjustment.kind === "month" ? 30 : null),
+      ),
       exercises: session.items.map((item) => ({
         exercise_id: item.exercise_id,
         exercise_name:
@@ -235,20 +223,15 @@ export function adjustmentView(
 const REPLACED_NOTE = "Getauscht für diesen Zeitraum";
 
 export class PlanAdjustmentService {
-  readonly planner: PlannerRoute;
-
   constructor(
     private readonly plans: TrainingPlanService,
     private readonly options: {
-      planner: PlannerRoute;
       trackerId: string;
       store: ArnoldStore;
       clock?: () => Date;
       id?: () => string;
     },
-  ) {
-    this.planner = options.planner;
-  }
+  ) {}
 
   private clock() {
     return this.options.clock?.() ?? new Date();
@@ -274,16 +257,14 @@ export class PlanAdjustmentService {
       throw fail("ADJUSTMENT_NOT_FOUND", "Diese Anpassung gibt es nicht.");
     const running = runningAdjustment(dataset, now);
     return PlanAdjustmentListSchema.parse({
-      running: running
-        ? adjustmentView(dataset, running, now, false, this.planner)
-        : null,
+      running: running ? adjustmentView(dataset, running, now, false) : null,
       adjustments: open
         .sort(
           (a, b) =>
             (a.start_date_local < b.start_date_local ? -1 : 1) ||
             (a.created_at_utc < b.created_at_utc ? 1 : -1),
         )
-        .map((a) => adjustmentView(dataset, a, now, false, this.planner)),
+        .map((a) => adjustmentView(dataset, a, now, false)),
       can_write: canWrite,
       max_days: PLAN_ADJUSTMENT_MAX_DAYS,
     });
@@ -447,11 +428,6 @@ export class PlanAdjustmentService {
         );
     }
     if (input.session_id !== undefined) {
-      if (this.planner !== "v2")
-        throw fail(
-          "VALIDATION_ERROR",
-          "Eine bestimmte Einheit zu kürzen (session_id) geht nur mit dem neuen Planer. Ohne session_id wird die fällige Einheit gekürzt.",
-        );
       if (input.kind !== "today")
         throw fail(
           "VALIDATION_ERROR",
@@ -474,51 +450,46 @@ export class PlanAdjustmentService {
       next && next.plan_version_id === base.plan_version_id
         ? next.session_id
         : null;
-    let sessions: ReturnType<typeof adjustedSessions>;
+    let sessions: AdjustedSession[] | AdjustmentContentError;
     let shortened: ShortenedSession[] = [];
-    if (this.planner === "v2") {
-      let outcome: ReturnType<typeof adjustedSessionsV2>;
-      try {
-        // Route v2: `shorten` (W6-01) is the only shortening. A failure is
-        // not answered by route v1 (Handbuch 3.5).
-        outcome = adjustedSessionsV2(
-          baseSessions,
-          exercises,
-          request,
-          dueId,
-          {
-            goal: base.goal_key ?? null,
-            scaffold:
-              base.week_scaffold?.kind === "planned"
-                ? base.week_scaffold
-                : null,
-            catalog: new Map(
-              catalogForPlanner(dataset).map((e) => [e.exercise_id, e]),
-            ),
-          },
-          input.session_id ?? null,
-        );
-      } catch {
-        throw fail("VALIDATION_ERROR", PLANNER_FAILED_MESSAGE);
-      }
-      if (outcome === "TOO_SHORT_FOR_STRENGTH")
-        throw fail(
-          "TOO_SHORT_FOR_STRENGTH",
-          "Unter 15 Minuten gibt es keine Krafteinheit. Arnold kann stattdessen Mobility oder einen lockeren Lauf anbieten oder die Einheit verschieben. Es wurde nichts angelegt.",
-        );
-      if (outcome === "NOT_SHORTENABLE")
-        throw fail(
-          "VALIDATION_ERROR",
-          `Arnold kann diese Einheit nicht sicher auf ${input.minutes_per_session ?? 30} Minuten kürzen, weil Sätze oder Übungsangaben fehlen. Es wurde nichts angelegt. Die Angaben im Plan ergänzen oder eine längere Zeit wählen.`,
-        );
-      if (outcome === "SESSION_NOT_FOUND")
-        throw fail(
-          "VALIDATION_ERROR",
-          "Diese Einheit gibt es im aktiven Plan nicht (session_id).",
-        );
-      if (typeof outcome === "string") sessions = outcome;
-      else ({ sessions, shortened } = outcome);
-    } else sessions = adjustedSessions(baseSessions, exercises, request, dueId);
+    let outcome: ReturnType<typeof adjustedSessionsV2>;
+    try {
+      // `shorten` (W6-01) is the only shortening; a failure is refused.
+      outcome = adjustedSessionsV2(
+        baseSessions,
+        exercises,
+        request,
+        dueId,
+        {
+          goal: base.goal_key ?? null,
+          scaffold:
+            base.week_scaffold?.kind === "planned" ? base.week_scaffold : null,
+          catalog: new Map(
+            catalogForPlanner(dataset).map((e) => [e.exercise_id, e]),
+          ),
+        },
+        input.session_id ?? null,
+      );
+    } catch {
+      throw fail("VALIDATION_ERROR", PLANNER_FAILED_MESSAGE);
+    }
+    if (outcome === "TOO_SHORT_FOR_STRENGTH")
+      throw fail(
+        "TOO_SHORT_FOR_STRENGTH",
+        "Unter 15 Minuten gibt es keine Krafteinheit. Arnold kann stattdessen Mobility oder einen lockeren Lauf anbieten oder die Einheit verschieben. Es wurde nichts angelegt.",
+      );
+    if (outcome === "NOT_SHORTENABLE")
+      throw fail(
+        "VALIDATION_ERROR",
+        `Arnold kann diese Einheit nicht sicher auf ${input.minutes_per_session ?? 30} Minuten kürzen, weil Sätze oder Übungsangaben fehlen. Es wurde nichts angelegt. Die Angaben im Plan ergänzen oder eine längere Zeit wählen.`,
+      );
+    if (outcome === "SESSION_NOT_FOUND")
+      throw fail(
+        "VALIDATION_ERROR",
+        "Diese Einheit gibt es im aktiven Plan nicht (session_id).",
+      );
+    if (typeof outcome === "string") sessions = outcome;
+    else ({ sessions, shortened } = outcome);
     if (sessions === "NO_SESSION_TODAY")
       throw fail(
         "NO_SESSION_TODAY",
@@ -610,7 +581,6 @@ export class PlanAdjustmentService {
           adjustment,
           now,
           capped,
-          this.planner,
           shortened,
         ),
       },
@@ -702,13 +672,7 @@ export class PlanAdjustmentService {
         { table: "planAdjustments", before, after } satisfies EntityChange,
       ],
       result: {
-        plan_adjustment: adjustmentView(
-          next_dataset,
-          after,
-          now,
-          false,
-          this.planner,
-        ),
+        plan_adjustment: adjustmentView(next_dataset, after, now, false),
       },
       audit: [
         this.event(

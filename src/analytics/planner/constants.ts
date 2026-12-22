@@ -8,8 +8,8 @@
  * "faustregel"). Only created here, not yet wired in (Handbuch W1-01, "Fallen").
  *
  * Not here on purpose: HARD_RUN_TYPES (single source: shared/run-contract.ts),
- * the storage limit TARGET_RIR_MAX = 5 (arnold-schema-v1.ts) and the old
- * constants of plan-quality.ts / plan-insights.ts, which stay until W8-03.
+ * the storage limit TARGET_RIR_MAX = 5 (arnold-schema-v1.ts) and the
+ * constants of plan-insights.ts (plans without a week scaffold).
  */
 import { MAX_TRAINING_WEEKDAYS } from "../../shared/weekdays.js";
 import type {
@@ -1469,6 +1469,26 @@ export const CONSTANT_META = {
     source: "F11",
     evidence: "faustregel",
   },
+  PENALTY_RUN_WEEKDAY_MISSED: {
+    unit: "points",
+    source: "Kevin",
+    evidence: "produkt",
+  },
+  PENALTY_RUNS_BACK_TO_BACK: {
+    unit: "points",
+    source: "Kevin",
+    evidence: "produkt",
+  },
+  PENALTY_RUN_NEXT_TO_HEAVY: {
+    unit: "points",
+    source: "Kevin",
+    evidence: "produkt",
+  },
+  BONUS_HEAVY_DAY_RUNNING_PRIORITY: {
+    unit: "points",
+    source: "Kevin",
+    evidence: "produkt",
+  },
   FIRST_WEEK_COUNTS_SHARE: {
     unit: "share",
     source: "F102, G-19",
@@ -1671,6 +1691,11 @@ export const CONSTANT_META = {
     unit: "sets/week",
     source: "F19, F80",
     evidence: "faustregel",
+  },
+  WEEKLY_SETS_CAP_FOCUS: {
+    unit: "sets/week",
+    source: "Kevin",
+    evidence: "produkt",
   },
   TOLERANCE_SHARE: { unit: "share", source: "F80", evidence: "faustregel" },
   TOLERANCE_MIN: { unit: "sets", source: "F80", evidence: "faustregel" },

@@ -22,6 +22,7 @@ import { OnboardingStateSchema } from "../src/shared/onboarding-contract";
 import { PlanWriteResponseSchema } from "../src/shared/plan-contract";
 import { ExerciseAlternativesSchema } from "../src/shared/exercise-alternatives-contract";
 import { asCard } from "./fixtures/card-view";
+import { NOTICE } from "./helpers/health-notice";
 
 let client: Client;
 let http: Server;
@@ -61,8 +62,13 @@ async function proposed() {
   await call("update_onboarding_profile", {
     request_id: rid(),
     profile: {
-      path: "arnold_plan",
-      person: { sex: "female", body_weight_kg: 62, age_years: 34 },
+      path: "own_plan",
+      person: {
+        health_notice: NOTICE,
+        sex: "female",
+        body_weight_kg: 62,
+        age_years: 34,
+      },
       training: {
         primary_goal: "fat_loss",
         experience: "beginner",

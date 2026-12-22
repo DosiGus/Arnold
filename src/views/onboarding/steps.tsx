@@ -79,7 +79,6 @@ import {
   notesError,
   personNumber,
   dayNoteOf,
-  daysChangeAsked,
   hasArea,
   type PersonNumberKey,
   runPacesText,
@@ -584,7 +583,6 @@ function DaysChangeToggle({
   p: CardProfile;
   update: (change: Partial<CardProfile>) => void;
 }) {
-  if (!daysChangeAsked(p)) return null;
   const on = p.daysChange === true;
   return (
     <Button
@@ -754,10 +752,7 @@ function AnswerInput({
           label="Minuten pro Training"
           value={p.minutes ? String(p.minutes) : undefined}
           onChange={(m) => pick({ minutes: Number(m) })}
-          // Planner v2: the contract's presets (45 and 75 are new).
-          options={numbers(
-            p.v2 ? [30, 45, 60, 75, 90, 120] : [30, 60, 90, 120],
-          )}
+          options={numbers([30, 45, 60, 75, 90, 120])}
         />
       );
     case "equipment": {
@@ -1108,7 +1103,7 @@ export function Tile({ label, value }: { label: string; value: string }) {
 }
 
 /**
- * Planner v2: the health notice comes first and is required. Two ticks send
+ * The health notice comes first and is required. Two ticks send
  * one confirmation (the server sets the time and keeps the text version); it
  * is not taken back here.
  */
@@ -1234,7 +1229,7 @@ export function ProfileStep({
     Partial<Record<PersonNumberKey, string>>
   >({});
   const typed = (key: PersonNumberKey, text: string) => {
-    const read = personNumber(key, text, p.v2 === true);
+    const read = personNumber(key, text);
     const error = "error" in read ? read.error : undefined;
     setInvalid((i) => ({ ...i, [key]: error }));
     if ("value" in read) update({ [key]: read.value } as Partial<Profile>);
@@ -1278,12 +1273,7 @@ export function ProfileStep({
       >
         {
           <div key="form" className="flex flex-col gap-6">
-            {p.v2 && (
-              <HealthNotice
-                confirmed={p.healthNotice === true}
-                update={update}
-              />
-            )}
+            <HealthNotice confirmed={p.healthNotice === true} update={update} />
 
             <Section
               title="Über dich"

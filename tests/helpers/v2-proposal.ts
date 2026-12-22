@@ -56,7 +56,6 @@ export async function proposedPlan(training: Training) {
     ),
   };
   const runtime = createFixtureOnboarding({
-    planner: "v2",
     dataset,
     clock: () => new Date("2026-12-03T10:00:00Z"),
   });

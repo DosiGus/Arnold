@@ -19,7 +19,6 @@ import { WATCH_PLAN_BUDGET_BYTES } from "../src/shared/watch-contract.js";
 import { demoHistoryDataset } from "../src/server/plan/demo-history.js";
 import { proposeActivePlan } from "../src/server/workout/proposal.js";
 import { weightStep } from "../src/analytics/progression.js";
-import { estimateSessionMinutes } from "../src/analytics/session-duration.js";
 import { estimateSessionTime } from "../src/analytics/planner/session-time.js";
 import { traitsOf } from "../src/analytics/planner/exercise-traits.js";
 import { WARMUP_BASE_MIN } from "../src/analytics/planner/constants.js";
@@ -324,19 +323,6 @@ describe("watch plan builders (GAR-B2-04)", () => {
     expect(directory.next).toBe(next!.session_id);
     for (const day of directory.days) {
       expect(day.tag).toBe(etagOf(buildSession(data, day.id, "de")));
-      const proposal = proposeActivePlan(data).find(
-        (p) => p.session_id === day.id,
-      )!;
-      expect(day.m).toBe(
-        estimateSessionMinutes(
-          proposal.exercises.map((e) => ({
-            sets: e.missing.includes("sets") ? null : e.sets.length,
-            rest_seconds:
-              data.planItems.find((i) => i.plan_item_id === e.plan_item_id)
-                ?.rest_seconds ?? null,
-          })),
-        ),
-      );
       expect(day.m).toBeGreaterThan(0);
     }
   });
@@ -515,12 +501,12 @@ const sha16 = (value: unknown) =>
   createHash("sha256").update(JSON.stringify(value)).digest("hex").slice(0, 16);
 
 describe("watch plan with hold, superset and cardio (W5-03)", () => {
-  it("v1 without any of them: the same answer and mark as before", () => {
-    // Values taken from the code before W5-03 (demo plan, German).
+  it("without any of them: the same answer and mark as watches already hold", () => {
+    // The answer production gives for the demo plan (German).
     const demo = demoHistoryDataset(TODAY);
     const directory = buildDirectory(demo, "de");
-    expect(directory.v).toBe("49b5c07ea18d9972");
-    expect(sha16(directory)).toBe("8f5d0534e9357014");
+    expect(directory.v).toBe("78dbcd8bf8aabd25");
+    expect(sha16(directory)).toBe("8caa4c99bd4ff201");
     expect(
       directory.days.map((d) => sha16(buildSession(demo, d.id, "de"))),
     ).toEqual(["da5350cdd3f7dd27", "0dad8b6c962180fe", "6c5f3516aa732cb6"]);
@@ -577,10 +563,9 @@ describe("watch plan with hold, superset and cardio (W5-03)", () => {
     expect(buildDirectory(without, "de")).not.toHaveProperty("cardio");
   });
 
-  it("way v2 takes the minutes from the time model, way v1 keeps the old estimate", () => {
+  it("takes the minutes from the time model", () => {
     const view = watchPlanView(holdDataset());
-    const v1 = buildDirectory(view, "de", "v1");
-    const v2 = buildDirectory(view, "de", "v2");
+    const v2 = buildDirectory(view, "de");
     const hold = view.planItems.filter((i) => i.session_id === "fixture-hold");
     // Two holds as one superset block: rounds 3, work (30+10) and (40+10) per
     // round, the longest rest per round, warm-up 5 min, no main lift.
@@ -623,17 +608,7 @@ describe("watch plan with hold, superset and cardio (W5-03)", () => {
     expect(expected).not.toBeNull();
     expect(Number.isInteger(expected)).toBe(true);
     expect(v2.days.find((d) => d.id === "fixture-hold")!.m).toBe(expected);
-    // v1: the old estimate from sets and rest.
-    expect(v1.days.find((d) => d.id === "fixture-hold")!.m).toBe(
-      estimateSessionMinutes([
-        { sets: 3, rest_seconds: 60 },
-        { sets: 2, rest_seconds: 60 },
-      ]),
-    );
-    // The mark follows the way.
-    expect(v1.v).toBe(planMark(view, "v1"));
-    expect(v2.v).toBe(planMark(view, "v2"));
-    expect(v2.v).not.toBe(v1.v);
+    expect(v2.v).toBe(planMark(view));
   });
 
   it("unknown sets stay unknown minutes in way v2 (never 0)", () => {
@@ -645,9 +620,8 @@ describe("watch plan with hold, superset and cardio (W5-03)", () => {
       ),
     });
     expect(
-      buildDirectory(unknown, "de", "v2").days.find(
-        (d) => d.id === "fixture-push",
-      )!.m,
+      buildDirectory(unknown, "de").days.find((d) => d.id === "fixture-push")!
+        .m,
     ).toBeNull();
   });
 
@@ -681,7 +655,7 @@ describe("watch plan with hold, superset and cardio (W5-03)", () => {
       planCardioSessions: cardio,
     });
     const view = watchPlanView(full);
-    const directory = buildDirectory(view, "de", "v2");
+    const directory = buildDirectory(view, "de");
     // Seven strength days leave room for some cardio only: the display list
     // gives way, the days never do.
     expect(directory.days).toHaveLength(7);
@@ -697,7 +671,7 @@ describe("watch plan with hold, superset and cardio (W5-03)", () => {
       ),
       planCardioSessions: cardio.slice(0, 3),
     });
-    const small = buildDirectory(watchPlanView(fewer), "de", "v2");
+    const small = buildDirectory(watchPlanView(fewer), "de");
     expect(small.days).toHaveLength(4);
     expect(small.cardio).toHaveLength(3);
     expect(bytes(small)).toBeLessThanOrEqual(WATCH_PLAN_BUDGET_BYTES.directory);

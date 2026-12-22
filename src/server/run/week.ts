@@ -36,7 +36,6 @@ import type {
   ScheduleRunWeekResult,
 } from "../../shared/run-contract.js";
 import { MAX_HARD_RUNS_STRENGTH_FOCUS } from "../../analytics/planner/constants.js";
-import type { PlannerRoute } from "../planner-config.js";
 import { fingerprint, WriteError } from "../workout/infrastructure.js";
 import { runInputs } from "./analysis.js";
 import { plannedTotals, referenceOf } from "./views.js";
@@ -112,16 +111,14 @@ export function defaultFocus(
  * before the first strength workout. `balanced` has no focus of its own in
  * the run week; it takes the side of the scaffold's own limit of hard runs
  * (one hard run like a strength focus, more like a running focus). A plan
- * without a planned scaffold (only route v2 writes one) and route v1 give
- * null: `defaultFocus` stays there (run-validation.ts, run/service.ts until
- * W8-03).
+ * without a planned scaffold gives null: `defaultFocus`
+ * stays there.
  */
 export function scaffoldFocus(
   plan: Pick<ArnoldPlanVersion, "week_scaffold">,
-  route?: PlannerRoute,
 ): TrainingFocus | null {
   const scaffold = plan.week_scaffold;
-  if (route === "v1" || scaffold?.kind !== "planned") return null;
+  if (scaffold?.kind !== "planned") return null;
   const { priority, max_hard_runs } = scaffold.template;
   if (priority !== "balanced") return priority;
   return max_hard_runs > MAX_HARD_RUNS_STRENGTH_FOCUS ? "running" : "strength";
@@ -150,7 +147,7 @@ function legLoadOfWorkout(data: ArnoldDataset, workoutId: string) {
 /**
  * Planner v2 (tester round 2): the run sessions whose stored minutes are still
  * the start the planner gave their run slot, with the slot's time budget. The
- * week lengthens them with their level (`grownMinutesMax`). Not for route v1,
+ * week lengthens them with their level (`grownMinutesMax`). Not for
  * a plan without a planned scaffold, a race, a run after strength (its minutes
  * belong to the combined unit) or a range the user changed: those stay fixed.
  */
@@ -160,11 +157,10 @@ export function runGrowthOf(
     ArnoldPlanRunSession,
     "session_id" | "run_type" | "template"
   >[],
-  route?: PlannerRoute,
 ): Map<string, { budget_min: number }> {
   const out = new Map<string, { budget_min: number }>();
   const scaffold = plan.week_scaffold;
-  if (route === "v1" || scaffold?.kind !== "planned") return out;
+  if (scaffold?.kind !== "planned") return out;
   for (const slot of scaffold.template.runs) {
     const id = scaffold.bindings[`r:${slot.run_slot_id}`];
     const session = sessions.find((s) => s.session_id === id);
@@ -298,14 +294,12 @@ export interface WeekSetup {
 /**
  * Everything `scheduleRunWeek` needs, from the stored data. Fails closed with
  * a clear message when the plan or the profile is missing: Arnold never plans
- * a week on guesses. `route` "v1" keeps `defaultFocus` for every plan
- * (W4-04); without it a plan from the week scaffold uses its priority.
+ * a week on guesses. A plan from the week scaffold uses its priority.
  */
 export function buildWeekSetup(
   data: ArnoldDataset,
   today: string,
   focus?: TrainingFocus,
-  route?: PlannerRoute,
 ): WeekSetup {
   const profile = data.runProfiles[0];
   if (!profile)
@@ -358,7 +352,7 @@ export function buildWeekSetup(
   });
   const todo = weekSessionInputs(
     active.sessions.filter((s) => !covered.has(s.session_id)),
-    runGrowthOf(active.plan, active.sessions, route),
+    runGrowthOf(active.plan, active.sessions),
   );
   const strength = strengthDays(data);
   // The user's stated focus first; route v2: the scaffold's priority.
@@ -368,7 +362,7 @@ export function buildWeekSetup(
     today,
     todo,
     fixed_runs,
-    focus ?? scaffoldFocus(active.plan, route) ?? undefined,
+    focus ?? scaffoldFocus(active.plan) ?? undefined,
   );
   return {
     today,

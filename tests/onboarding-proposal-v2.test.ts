@@ -5,7 +5,7 @@
  * stored, refuses an open finding with every finding and its fix and leaves
  * no draft behind, takes exceptions with the user's wording, finds a profile
  * changed since the brief (`inputs_hash`), and fills the plan card from the
- * check. Route v1 stays as it was. Synthetic profiles only.
+ * check. Synthetic profiles only.
  */
 import { randomUUID } from "node:crypto";
 import type { Server } from "node:http";
@@ -18,7 +18,6 @@ import { catalogRow } from "../src/server/account/catalog";
 import { createHttpApp } from "../src/server/http";
 import { createFixtureOnboarding } from "../src/server/onboarding/fixture";
 import { planFixtureDataset } from "../src/server/plan/fixture";
-import type { PlannerRoute } from "../src/server/planner-config";
 import { STARTER_EXERCISES } from "../src/shared/exercise-starter-catalog";
 import { HEALTH_NOTICE_TEXT_VERSION } from "../src/shared/health-notice";
 import type {
@@ -30,32 +29,6 @@ import {
   failureText,
   recoveryFor,
 } from "../src/shared/write-recovery";
-
-// Spies on the quality check and the proposal hints of route v1: route v2
-// must not reach them (W4-03). The real functions keep running.
-const spies = vi.hoisted(() => ({ quality: 0, fit: 0 }));
-vi.mock("../src/analytics/plan-quality.js", async (importOriginal) => {
-  const real =
-    await importOriginal<typeof import("../src/analytics/plan-quality")>();
-  return {
-    ...real,
-    checkPlanQuality: (...args: Parameters<typeof real.checkPlanQuality>) => {
-      spies.quality += 1;
-      return real.checkPlanQuality(...args);
-    },
-  };
-});
-vi.mock("../src/server/onboarding/profile.js", async (importOriginal) => {
-  const real =
-    await importOriginal<typeof import("../src/server/onboarding/profile")>();
-  return {
-    ...real,
-    proposalFitIssues: (...args: Parameters<typeof real.proposalFitIssues>) => {
-      spies.fit += 1;
-      return real.proposalFitIssues(...args);
-    },
-  };
-});
 
 const rid = () => randomUUID();
 const STAMP = "2026-12-03T10:00:00Z";
@@ -182,13 +155,8 @@ const dataset = () => ({
   ),
 });
 
-async function setup(
-  planner: PlannerRoute,
-  training: Training,
-  person: Record<string, unknown> = {},
-) {
+async function setup(training: Training, person: Record<string, unknown> = {}) {
   const runtime = createFixtureOnboarding({
-    planner,
     dataset: dataset(),
     clock: () => new Date(STAMP),
   });
@@ -199,7 +167,7 @@ async function setup(
     profile: {
       path: "arnold_plan",
       person: {
-        ...(planner === "v2" ? { health_notice: NOTICE } : {}),
+        health_notice: NOTICE,
         ...person,
       },
       training,
@@ -245,16 +213,13 @@ const rows = async (runtime: Awaited<ReturnType<typeof setup>>["runtime"]) => {
   };
 };
 
-beforeEach(() => {
-  spies.quality = 0;
-  spies.fit = 0;
-});
+beforeEach(() => {});
 
 /* ------------------------------------------------ B cases through the service */
 
 describe.each(B_CASES)("%s: proposal from picks (v2)", (id, training) => {
   it("is checked, stored as a draft, built from the scaffold", async () => {
-    const { runtime, service } = await setup("v2", training);
+    const { runtime, service } = await setup(training);
     const brief = await service.getBrief({});
     const week = brief.week_plan!;
     const picks = firstPicks(brief);
@@ -265,7 +230,7 @@ describe.each(B_CASES)("%s: proposal from picks (v2)", (id, training) => {
     expect(state.plan_validation?.valid).toBe(true);
     const plan = state.plan!;
 
-    // Weekdays come from the scaffold, not from withSessionDefaults.
+    // Weekdays come from the scaffold.
     const scaffoldDays = new Map(
       week.sessions.map((s) => [s.name_de, s.weekday]),
     );
@@ -293,7 +258,7 @@ describe.each(B_CASES)("%s: proposal from picks (v2)", (id, training) => {
     expect((plan.cardio_sessions ?? []).length).toBe(week.cardio.length);
     // B12 and B22 have no free day for an own cardio session (E5, "no free
     // day → gap", analytics-planner-runs); their cardio is the scaffold's
-    // finisher, carried into the sessions, not withSessionDefaults'.
+    // finisher, carried into the sessions.
     if (id === "B12" || id === "B22") {
       const finisher = brief.availability!.cardio_finisher_min;
       expect(finisher).not.toBeNull();
@@ -314,51 +279,7 @@ describe.each(B_CASES)("%s: proposal from picks (v2)", (id, training) => {
       expect(days.size).toBe(4);
     }
 
-    // No quality check, no proposal hints of route v1 (spies).
-    expect(spies.quality).toBe(0);
-    expect(spies.fit).toBe(0);
     expect(await rows(runtime)).toMatchObject({ plans: 1 });
-  });
-});
-
-describe("route v1 stays as it was", () => {
-  it("refuses picks and overrides with the validation error", async () => {
-    const { runtime, service } = await setup("v1", GYM);
-    const before = await rows(runtime);
-    const refused = await submit(service, [
-      { slot_id: "s1", exercise_id: "bench-press" },
-    ]);
-    expect(refused.ok).toBe(false);
-    expect(refused.error?.code).toBe("VALIDATION_ERROR");
-    expect(await rows(runtime)).toEqual(before);
-  });
-
-  it("takes sessions and runs the quality check and the hints", async () => {
-    const { service } = await setup("v1", GYM);
-    const brief = await service.getBrief({});
-    const ids = brief.exercise_catalog
-      .filter((e) => e.kind === undefined)
-      .map((e) => e.exercise_id);
-    const sessions = [0, 1, 2, 3].map((n) => ({
-      session_name: ["Brustfokus", "Rückenfokus", "Beinfokus", "Schulterfokus"][
-        n
-      ]!,
-      exercises: ids.slice(n * 5, n * 5 + 5).map((exercise_id) => ({
-        exercise_id,
-        target_sets: 3,
-        rep_min: 8,
-        rep_max: 12,
-      })),
-    }));
-    const done = await service.submitPlanProposal({
-      request_id: rid(),
-      name: "Plan",
-      origin: "ai_proposal",
-      sessions,
-    });
-    expect(done.ok, JSON.stringify(done.error)).toBe(true);
-    expect(spies.quality).toBeGreaterThan(0);
-    expect(spies.fit).toBeGreaterThan(0);
   });
 });
 
@@ -368,7 +289,7 @@ describe("a refused proposal leaves nothing behind", () => {
   it("a heavy squat with a protected knee: every finding, no draft", async () => {
     // Hint rules no longer block a proposal; a protected area does (the one
     // overridable rule) until the user words an exception.
-    const { runtime, service } = await setup("v2", GYM, {
+    const { runtime, service } = await setup(GYM, {
       protect_areas: ["knee"],
     });
     const brief = await service.getBrief({});
@@ -394,7 +315,7 @@ describe("a refused proposal leaves nothing behind", () => {
   });
 
   it("a pick outside the candidates with the place's pattern is taken", async () => {
-    const { service } = await setup("v2", GYM);
+    const { service } = await setup(GYM);
     const brief = await service.getBrief({});
     const slots = brief.week_plan!.sessions.flatMap((s) => s.slots);
     // Another place with the same pattern offers an exercise this one does not.
@@ -422,7 +343,7 @@ describe("a refused proposal leaves nothing behind", () => {
   });
 
   it("an unknown place is refused before anything is stored", async () => {
-    const { runtime, service } = await setup("v2", GYM);
+    const { runtime, service } = await setup(GYM);
     const brief = await service.getBrief({});
     const before = await rows(runtime);
     const refused = await submit(service, [
@@ -435,7 +356,7 @@ describe("a refused proposal leaves nothing behind", () => {
   });
 
   it("sessions instead of picks are refused in route v2", async () => {
-    const { service } = await setup("v2", GYM);
+    const { service } = await setup(GYM);
     await service.getBrief({});
     const refused = await service.submitPlanProposal({
       request_id: rid(),
@@ -457,7 +378,7 @@ describe("a refused proposal leaves nothing behind", () => {
 
 describe("answers changed between brief and proposal (inputs_hash)", () => {
   it("asks for the brief again, then takes the proposal", async () => {
-    const { runtime, service } = await setup("v2", GYM);
+    const { runtime, service } = await setup(GYM);
     const first = await service.getBrief({});
     const changed = await service.updateProfile({
       request_id: rid(),
@@ -478,7 +399,7 @@ describe("answers changed between brief and proposal (inputs_hash)", () => {
   });
 
   it("a proposal without any brief is refused the same way", async () => {
-    const { service } = await setup("v2", GYM);
+    const { service } = await setup(GYM);
     const refused = await submit(service, []);
     expect(refused.error?.code).toBe("PLAN_PROPOSAL_INVALID");
     expect(refused.error?.message).toContain("build_onboarding_plan");
@@ -492,7 +413,7 @@ describe("an exception in the setup", () => {
 
   /** A heavy squat on a place while the knee is to be spared. */
   async function squatWithKnee() {
-    const context = await setup("v2", GYM, { protect_areas: ["knee"] });
+    const context = await setup(GYM, { protect_areas: ["knee"] });
     const brief = await context.service.getBrief({});
     const session = brief.week_plan!.sessions.find((s) =>
       s.slots.some((slot) => slot.pattern === "squat" && slot.required),
@@ -574,7 +495,7 @@ describe("an exception in the setup", () => {
 
 describe("confirm and an exception taken back", () => {
   it("confirm refuses an open finding with every finding and its fix", async () => {
-    const context = await setup("v2", GYM, { protect_areas: ["knee"] });
+    const context = await setup(GYM, { protect_areas: ["knee"] });
     const { runtime, service } = context;
     const brief = await service.getBrief({});
     const session = brief.week_plan!.sessions.find((s) =>
@@ -653,9 +574,8 @@ describe("proposal description per route (4.10 Nr. 10)", () => {
   let client: Client;
   let http: Server;
 
-  async function describeSubmit(planner: PlannerRoute) {
+  async function describeSubmit() {
     const runtime = createFixtureOnboarding({
-      planner,
       dataset: dataset(),
       clock: () => new Date(STAMP),
     });
@@ -685,17 +605,8 @@ describe("proposal description per route (4.10 Nr. 10)", () => {
     await new Promise<void>((resolve) => http.close(() => resolve()));
   });
 
-  it("v1 names no picks, places or exceptions", async () => {
-    const text = await describeSubmit("v1");
-    expect(text.startsWith("Übergibt einen Trainingsplanvorschlag;")).toBe(
-      true,
-    );
-    for (const word of ["picks", "slot_id", "overrides", "inputs_hash"])
-      expect(text).not.toContain(word);
-  });
-
   it("v2 is only for the own plan: an Arnold plan is built by build_onboarding_plan", async () => {
-    const text = await describeSubmit("v2");
+    const text = await describeSubmit();
     for (const word of [
       "own_plan",
       "existing_routine",
@@ -736,7 +647,7 @@ describe("answers changed after the proposal (stress test 1)", () => {
     });
 
   it("refuses the old draft until it is rebuilt", async () => {
-    const { service } = await setup("v2", GYM);
+    const { service } = await setup(GYM);
     const brief = await service.getBrief({});
     const done = await submit(service, firstPicks(brief));
     const plan = done.state!.plan!;
@@ -762,7 +673,7 @@ describe("answers changed after the proposal (stress test 1)", () => {
   });
 
   it("keeps the draft when only the goal selection changes", async () => {
-    const { service } = await setup("v2", GYM);
+    const { service } = await setup(GYM);
     const done = await submit(service, firstPicks(await service.getBrief({})));
     const saved = await service.updateProfile({
       request_id: rid(),
@@ -775,7 +686,7 @@ describe("answers changed after the proposal (stress test 1)", () => {
 
 describe("lifts the user gave a weight for (stress test round 2)", () => {
   it("lead their place in every brief", async () => {
-    const { service } = await setup("v2", {
+    const { service } = await setup({
       ...GYM,
       known_loads: {
         "bench-press": { kg: 60, reps: 8 },
@@ -793,7 +704,7 @@ describe("lifts the user gave a weight for (stress test round 2)", () => {
   it("are placed even when the model picks something else", async () => {
     const known_loads = { "bench-press": { kg: 60, reps: 8 } };
     const run = async (extra: Record<string, unknown>) => {
-      const { runtime, service } = await setup("v2", {
+      const { runtime, service } = await setup({
         ...GYM,
         known_loads,
         ...extra,
@@ -833,7 +744,7 @@ describe("lifts the user gave a weight for (stress test round 2)", () => {
   it.each(["squat", "deadlift", "bench-press", "overhead-press"])(
     "%s is placed in the automatic build too (no picks)",
     async (lift) => {
-      const { runtime, service } = await setup("v2", {
+      const { runtime, service } = await setup({
         ...GYM,
         known_loads: { [lift]: { kg: 60, reps: 8 } },
       } as Training);

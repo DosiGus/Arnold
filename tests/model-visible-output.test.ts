@@ -41,6 +41,7 @@ import { PlanContextSchema } from "../src/shared/plan-contract";
 import { WorkoutContextSchema } from "../src/shared/workout-contract";
 import { OnboardingBriefSchema } from "../src/shared/onboarding-contract";
 import { asCard } from "./fixtures/card-view";
+import { NOTICE } from "./helpers/health-notice";
 
 /**
  * Keys the model keeps although they look technical: it needs them for a
@@ -547,7 +548,8 @@ async function runOnboardingScenario() {
   await onboard("update_onboarding_profile", {
     request_id: rid(),
     profile: {
-      path: "arnold_plan",
+      path: "own_plan",
+      person: { health_notice: NOTICE },
       training: {
         primary_goal: "muscle_gain",
         experience: "intermediate",

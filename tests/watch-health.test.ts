@@ -4,7 +4,6 @@
  * endpoints and the test Postgres. Only the recording row of a training is
  * set up directly; uploading it is covered in watch-workouts.
  */
-import { DEFAULT_PLANNER } from "./helpers/planner-modes";
 import {
   afterAll,
   afterEach,
@@ -127,7 +126,6 @@ beforeEach(async () => {
     }),
   });
   runtime = new DatabaseArnoldRuntime({
-    planner: DEFAULT_PLANNER,
     db,
     auth,
     identities,

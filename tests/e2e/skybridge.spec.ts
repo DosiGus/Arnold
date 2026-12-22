@@ -939,9 +939,7 @@ test("the Arnold card creates and rebuilds the v2 draft without sending a chat m
 }) => {
   const server = createHttpApp({
     allowedHosts: ["127.0.0.1"],
-    planner: "v2",
     workoutRuntime: createFixtureOnboarding({
-      planner: "v2",
       dataset: newTrackerDataset("trk_card_build"),
     }),
   }).listen(0, "127.0.0.1");

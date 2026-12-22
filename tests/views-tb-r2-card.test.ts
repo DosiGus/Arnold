@@ -24,7 +24,6 @@ const base: CardProfile = {
   run: false,
   mobility: false,
   morning: false,
-  v2: true,
   goals: ["muscle_gain"],
 };
 
@@ -99,13 +98,8 @@ describe("2: the days are checked before the plan is asked for", () => {
     });
   });
 
-  it("says nothing without a total or on the old route", () => {
+  it("says nothing without a total or an area", () => {
     expect(note({ days: undefined }).label).toBeNull();
-    expect(note({ v2: false })).toEqual({
-      label: null,
-      message: null,
-      blocked: false,
-    });
     expect(dayNoteOf({ ...both, strength: false, run: false })).toMatchObject({
       blocked: false,
     });

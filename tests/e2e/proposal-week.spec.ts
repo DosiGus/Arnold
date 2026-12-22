@@ -243,10 +243,8 @@ for (const theme of ["light", "dark"] as const) {
     const server = createHttpApp({
       allowedHosts: ["127.0.0.1"],
       allowedOrigins: [],
-      planner: "v2",
       workoutRuntime: createFixtureOnboarding({
         dataset: planFixtureDataset("hold_cardio"),
-        planner: "v2",
       }),
     }).listen(0, "127.0.0.1");
     try {

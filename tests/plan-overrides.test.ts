@@ -4,7 +4,7 @@
  * `remove_plan_override` in route v2. An exception with the user's words
  * lifts an open overridable finding (`overridden_pending`, after activation
  * `overridden`); the server sets the drawback; the audit trail and the log
- * never carry the words. Route v1 refuses the edits as before. The rule
+ * never carry the words. The rule
  * files are still empty or parallel (W3-02…04), so every test hands in its
  * own rules. OR-63 A1 (week state on read, edit and activation) and A4
  * (unknown session refused) are covered here too. Invented data only.
@@ -20,7 +20,6 @@ import type {
 import type { TrainingPlanVersion } from "../src/shared/plan-contract";
 import { draft, harness, session } from "./fixtures/arnold-plan";
 import { inputOf, SCAFFOLD_DATASET, scaffoldOf } from "./helpers/plan-scaffold";
-import { PLANNER_MODES } from "./helpers/planner-modes";
 
 type RuleInput = Parameters<PlanRule["check"]>[0];
 
@@ -60,7 +59,6 @@ const WORDS = "Ich trainiere bewusst trotz Schonung, das passt mir so.";
 async function plannedDraft(rules: readonly PlanRule[]) {
   const h = harness("empty", {
     dataset: SCAFFOLD_DATASET,
-    planner: "v2",
     planRules: rules,
   });
   const created = await h.plans.createFromScaffold(
@@ -318,7 +316,7 @@ describe("set_plan_override (route v2)", () => {
   });
 
   it("refuses an exception on a draft without a planned scaffold (analysis mode)", async () => {
-    const h = harness("active_ppl", { planner: "v2" });
+    const h = harness("active_ppl", {});
     const version = await draft(h, [session("Training A")]);
     const error = await h.fails(
       "update_plan_draft",
@@ -405,40 +403,28 @@ describe("compare_plan_versions names exceptions", () => {
   });
 });
 
-describe.each(PLANNER_MODES)("exception edits, planner %s", (planner) => {
-  it(
-    planner === "v1"
-      ? "route v1 refuses them with VALIDATION_ERROR as before"
-      : "route v2 takes them",
-    async () => {
-      // The same stored draft with a planned scaffold, read by either route.
-      const { h: source, version } = await plannedDraft([FIRST_PROTECTED]);
-      const h = harness("empty", {
-        dataset: await source.dataset(),
-        planner,
-        planRules: [FIRST_PROTECTED],
-      });
-      const response = await h.write(
-        "update_plan_draft",
-        editsOn(version, [
-          {
-            type: "set_plan_override",
-            code: "protect_area_high_load",
-            scope: { session_id: version.sessions[0]!.session_id },
-            user_wording: "Ich nehme das bewusst in Kauf.",
-          },
-        ]),
-      );
-      if (planner === "v1") {
-        expect(response.ok).toBe(false);
-        expect(response.error!.code).toBe("VALIDATION_ERROR");
-        expect(response.error!.message).toContain("set_plan_override");
-      } else {
-        expect(response.ok, JSON.stringify(response.error)).toBe(true);
-        expect(response.result!.plan!.version.overrides).toHaveLength(1);
-      }
-    },
-  );
+describe("exception edits", () => {
+  it("route v2 takes them", async () => {
+    // The same stored draft with a planned scaffold, read by either route.
+    const { h: source, version } = await plannedDraft([FIRST_PROTECTED]);
+    const h = harness("empty", {
+      dataset: await source.dataset(),
+      planRules: [FIRST_PROTECTED],
+    });
+    const response = await h.write(
+      "update_plan_draft",
+      editsOn(version, [
+        {
+          type: "set_plan_override",
+          code: "protect_area_high_load",
+          scope: { session_id: version.sessions[0]!.session_id },
+          user_wording: "Ich nehme das bewusst in Kauf.",
+        },
+      ]),
+    );
+    expect(response.ok, JSON.stringify(response.error)).toBe(true);
+    expect(response.result!.plan!.version.overrides).toHaveLength(1);
+  });
 });
 
 describe("OR-63 A1: the plan check always gets the week state in route v2", () => {

@@ -2,7 +2,7 @@
  * Helpers for tests against the real test Postgres (tests/setup/postgres.ts).
  * Every helper creates fresh, random users, so tests never share data.
  */
-import { DEFAULT_PLANNER } from "../helpers/planner-modes";
+import { NO_SETUP } from "../helpers/no-setup";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { inject } from "vitest";
@@ -50,6 +50,14 @@ export async function newAccount(db: Database) {
       permissions: ["write", "correct_completed"],
     }),
   };
+  const plans = new TrainingPlanService({
+    mode: "database",
+    trackerId,
+    store,
+    authorization,
+  });
+  // Without a setup there is no planner profile (the runtime sets its own).
+  plans.usePlannerProfileSource(NO_SETUP);
   return {
     userId: user.user_id,
     subject,
@@ -57,19 +65,12 @@ export async function newAccount(db: Database) {
     store,
     identities,
     logging: new WorkoutLoggingService({
-      planner: DEFAULT_PLANNER,
       mode: "database",
       trackerId,
       store,
       authorization,
     }),
-    plans: new TrainingPlanService({
-      planner: DEFAULT_PLANNER,
-      mode: "database",
-      trackerId,
-      store,
-      authorization,
-    }),
+    plans,
   };
 }
 

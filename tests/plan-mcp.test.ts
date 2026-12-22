@@ -1,6 +1,3 @@
-import { PLANNER_MODES } from "./helpers/planner-modes";
-import type { PlannerRoute } from "../src/server/planner-config";
-import { NO_SETUP } from "./fixtures/arnold-plan";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   Client,
@@ -30,8 +27,6 @@ import { asCard } from "./fixtures/card-view";
 let client: Client;
 let http: Server;
 let runtime: ReturnType<typeof createFixturePlanning>;
-/** The planning route of the running describe.each block. */
-let mode: PlannerRoute = "v1";
 
 const call = async (name: string, args: Record<string, unknown> = {}) =>
   asCard((await client.callTool({ name, arguments: args })) as CallToolResult);
@@ -51,8 +46,7 @@ const write = async (
 async function listen(
   shape: Parameters<typeof planFixtureDataset>[0] = "active_ppl",
 ) {
-  runtime = createFixturePlanning(planFixtureDataset(shape), { planner: mode });
-  if (mode === "v2") runtime.plans.usePlannerProfileSource(NO_SETUP);
+  runtime = createFixturePlanning(planFixtureDataset(shape), {});
   http = createHttpApp({
     workoutRuntime: runtime,
     allowedHosts: ["127.0.0.1", "localhost"],
@@ -86,9 +80,8 @@ async function draftViaMcp() {
   return response.result!.plan!.version;
 }
 
-describe.each(PLANNER_MODES)("planner %s", (planner) => {
+describe("", () => {
   beforeEach(() => {
-    mode = planner;
     return listen();
   });
   describe("plan MCP tools", () => {
@@ -146,24 +139,10 @@ describe.each(PLANNER_MODES)("planner %s", (planner) => {
       const tools = (await client.listTools()).tools;
       const create = tools.find((t) => t.name === "create_training_plan")!;
       const context = tools.find((t) => t.name === "get_plan_editor_context")!;
-      if (planner === "v1") {
-        // Route v1: no word of the slots.
-        expect(context.description).toBe(
-          "Lädt alles zum Ansehen und Ändern eines Plans: die angezeigte Planversion, den aktiven Plan, offene Entwürfe, die Planhistorie, die Übungen des Plans und die schon trainierten (jede andere mit find_exercises suchen), im Text zusätzlich den Mobility-Katalog (ohne Anleitungstexte), das Prüfergebnis und die Schreibrechte dieser Verbindung. Bestätigt keinen zuvor unklaren Schreibvorgang; dafür denselben Vorgang mit derselben request_id erneut aufrufen.",
-        );
-        expect(create.description).toBe(
-          "Legt einen neuen Trainingsplan als Entwurf an. Beliebige Trainingssplits mit beliebig vielen Trainingseinheiten und frei benannten Einheiten; jede Einheit braucht mindestens eine Übung. Der Plan wird NICHT aktiviert – dafür ist activate_training_plan mit ausdrücklicher Bestätigung zuständig. Mit plan_family_id wird eine bestehende Routine fortgeführt, ohne Angabe eine neue Planfamilie begonnen. Übungen außerhalb des Katalogs in custom_exercises beschreiben und in der Einheit über ihren key (custom:…) verwenden; sie werden im selben Vorgang als eigene Übungen angelegt. Bei einem Fehler mit retry_same_request denselben Aufruf mit derselben request_id wiederholen; ein bereits gespeicherter Vorgang wird nicht doppelt ausgeführt. Erfolg wird erst gemeldet, wenn Änderung, Protokoll und Quittung gemeinsam gespeichert sind.",
-        );
-        for (const word of ["picks", "slots", "overrides", "profile_changes"]) {
-          expect(create.description).not.toContain(word);
-          expect(context.description).not.toContain(word);
-        }
-      } else {
-        expect(create.description).toContain("picks");
-        expect(create.description).toContain("profile_changes");
-        expect(create.description).toContain("origin imported");
-        expect(context.description).toContain("slots");
-      }
+      expect(create.description).toContain("picks");
+      expect(create.description).toContain("profile_changes");
+      expect(create.description).toContain("origin imported");
+      expect(context.description).toContain("slots");
     });
 
     it("marks activation and discarding as the operations needing confirmation", async () => {

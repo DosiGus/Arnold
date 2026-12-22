@@ -23,7 +23,6 @@ describe("the preview's data on the new planning way", () => {
 
   it("builds a plan proposal from a finished setup", async () => {
     const { onboarding } = createFixtureOnboarding({
-      planner: "v2",
       dataset: demoPreviewDataset("2026-12-04", NOW),
       clock: () => NOW,
     });

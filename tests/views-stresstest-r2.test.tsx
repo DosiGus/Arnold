@@ -64,7 +64,7 @@ describe("U3: wishes over the limit", () => {
 const planScreen = (state: Parameters<typeof cardViewOf>[0]) =>
   renderToStaticMarkup(
     <PlanStep
-      view={cardViewOf(state, "open", "2026-12-03", "v2")}
+      view={cardViewOf(state, "open", "2026-12-03")}
       state={state}
       reload={async () => {}}
       busy={null}
@@ -189,7 +189,6 @@ describe("seven strength days", () => {
           profile: {
             ...EMPTY,
             strength: true,
-            v2: true,
             trainingDays: WEEKDAYS.slice(0, days),
           } as never,
           plan: null,

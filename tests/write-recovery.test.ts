@@ -5,7 +5,7 @@
  * all, and a retry with the same request_id is always safe (a stored write is
  * replayed, a missing one is written).
  */
-import { DEFAULT_PLANNER } from "./helpers/planner-modes";
+import { NO_SETUP } from "./helpers/no-setup";
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
@@ -67,19 +67,20 @@ function setup() {
     },
   };
   const options = {
-    planner: DEFAULT_PLANNER,
     mode: "fixture" as const,
     trackerId: dataset.config.tracker_id,
     store,
     authorization: new FixtureAuthorizationGuard(dataset.config.tracker_id),
     clock: () => new Date("2026-10-27T12:00:00Z"),
   };
+  const plans = new TrainingPlanService(options);
+  plans.usePlannerProfileSource(NO_SETUP);
   return {
     memory,
     failNext: (next: Fault) => {
       fault = next;
     },
-    plans: new TrainingPlanService(options),
+    plans,
     workouts: new WorkoutLoggingService(options),
   };
 }

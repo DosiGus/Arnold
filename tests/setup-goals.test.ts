@@ -12,6 +12,7 @@ import type {
   OnboardingProfile,
   OnboardingProfilePatch,
 } from "../src/shared/onboarding-contract";
+import { NOTICE } from "./helpers/health-notice";
 
 const rid = () => randomUUID();
 const TODAY = "2026-11-29";
@@ -139,7 +140,8 @@ async function confirmedSetup(optOut?: string[]) {
   const service = runtime.onboarding;
   await service.startOnboarding({ request_id: rid() });
   const profile = {
-    path: "arnold_plan",
+    path: "own_plan",
+    person: { health_notice: NOTICE },
     training: {
       primary_goal: "strength",
       experience: "intermediate",

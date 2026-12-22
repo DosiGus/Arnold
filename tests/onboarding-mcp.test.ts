@@ -43,6 +43,8 @@ import { asCard } from "./fixtures/card-view";
 import { HEALTH_NOTICE_TEXT_VERSION } from "../src/shared/health-notice";
 import { NEEDS_REST_DAY_DE } from "../src/shared/weekdays";
 
+import { NOTICE } from "./helpers/health-notice";
+
 let client: Client;
 let http: Server;
 let runtime: ReturnType<typeof createFixtureOnboarding>;
@@ -70,16 +72,18 @@ const TRAINING = {
   session_minutes: 60,
   environment: "gym",
 } as const;
-const COMPLETE = { path: "arnold_plan", training: TRAINING } as const;
+const COMPLETE = {
+  path: "own_plan",
+  person: { health_notice: NOTICE },
+  training: TRAINING,
+} as const;
 
 async function listen(
   dataset: ReturnType<typeof planFixtureDataset> = planFixtureDataset("empty"),
-  planner: "v1" | "v2" = "v1",
 ) {
-  runtime = createFixtureOnboarding({ dataset, planner });
+  runtime = createFixtureOnboarding({ dataset });
   http = createHttpApp({
     workoutRuntime: runtime,
-    planner,
     allowedHosts: ["127.0.0.1", "localhost"],
   }).listen(0, "127.0.0.1");
   await new Promise<void>((resolve, reject) => {
@@ -345,7 +349,7 @@ describe("direct Arnold plan card", () => {
   beforeEach(async () => {
     await client.close();
     await new Promise<void>((resolve) => http.close(() => resolve()));
-    await listen(newTrackerDataset("trk_plan_card"), "v2");
+    await listen(newTrackerDataset("trk_plan_card"));
     await startSetup();
     const saved = await write("update_onboarding_profile", {
       request_id: rid(),
@@ -810,6 +814,7 @@ describe("the flow a chat turn drives", () => {
       ...claim,
       profile: {
         path: "arnold_plan",
+        person: { health_notice: NOTICE },
         training: {
           experience: "intermediate",
           days_per_week: 4,
@@ -852,7 +857,7 @@ describe("the flow a chat turn drives", () => {
     expect(state.session.profile.training.primary_goal).toBe("muscle_gain");
     expect(state.progress.profile_complete).toBe(true);
     // The summary line is readable without exposing ids or secrets.
-    expect(textOf(result)).toContain("Muskeln aufbauen");
+    expect(textOf(result)).toContain("Eigener Plan");
     expect(textOf(result)).not.toContain("session_token");
     expect(textOf(result)).not.toContain("onb-");
   });
@@ -862,7 +867,7 @@ describe("the flow a chat turn drives", () => {
     await write("request_onboarding_plan", { request_id: rid(), ...claim });
     const result = await call("get_onboarding_brief", claim);
     const brief = OnboardingBriefSchema.parse(result.structuredContent);
-    expect(brief.availability!.days_per_week).toBe(3);
+    expect(brief.path).toBe("own_plan");
     expect(brief.exercise_catalog.length).toBeGreaterThan(0);
     expect(brief.must_not_invent.length).toBeGreaterThan(0);
     expect(textOf(result)).toContain("Randbedingungen");
@@ -1162,114 +1167,5 @@ describe("cancelling over MCP", () => {
     // A new setup: the cancelled answers are not carried over.
     expect(restarted.state!.session.profile.training.days_per_week).toBeNull();
     expect(restarted.state!.session.status).toBe("COLLECTING_PROFILE");
-  });
-});
-
-describe("proposal against the profile over MCP (UX-012)", () => {
-  // The starter catalog, so the exercise ids are the ones the rules know.
-  beforeEach(async () => {
-    await client.close();
-    await new Promise<void>((resolve) => http.close(() => resolve()));
-    await listen(newTrackerDataset("trk_ux012"));
-  });
-  async function ready(training: Record<string, unknown>) {
-    const claim = await startSetup();
-    await write("update_onboarding_profile", {
-      request_id: rid(),
-      ...claim,
-      profile: {
-        path: "arnold_plan",
-        training: { ...TRAINING, days_per_week: 1, ...training },
-      },
-    });
-    await write("request_onboarding_plan", { request_id: rid(), ...claim });
-    return claim;
-  }
-  const propose = (claim: Awaited<ReturnType<typeof ready>>, ids: string[]) =>
-    write("submit_onboarding_plan_proposal", {
-      request_id: rid(),
-      ...claim,
-      name: "Test",
-      origin: "ai_proposal",
-      sessions: [
-        {
-          session_name: "Tag",
-          exercises: ids.map((exercise_id) => ({
-            exercise_id,
-            target_sets: 3,
-            rep_min: 8,
-            rep_max: 12,
-          })),
-        },
-      ],
-    });
-
-  it("refuses an avoided exercise and saves no draft", async () => {
-    const claim = await ready({ avoided_exercise_ids: ["deadlift"] });
-    const refused = await propose(claim, ["squat", "deadlift"]);
-    expect(refused.ok).toBe(false);
-    expect(refused.error?.code).toBe("PLAN_PROPOSAL_INVALID");
-    expect(refused.error?.message).toContain("Kreuzheben");
-    expect(refused.error?.details?.join(" ")).toContain(
-      "PROPOSAL_AVOIDED_EXERCISE",
-    );
-    const state = OnboardingStateSchema.parse(
-      (await call("get_onboarding_state", claim)).structuredContent,
-    );
-    expect(state.plan).toBeNull();
-
-    // the same call without it goes through
-    expect((await propose(claim, ["squat", "leg-press"])).ok).toBe(true);
-  });
-
-  it("stores a plan with a missing-equipment hint and shows the hint", async () => {
-    const claim = await ready({
-      environment: "home",
-      equipment: ["dumbbells"],
-    });
-    const response = await propose(claim, ["leg-press"]);
-    expect(response.ok, response.error?.message).toBe(true);
-    const codes = response.state!.validation.warnings.map((w) => w.code);
-    expect(codes).toContain("PROPOSAL_EQUIPMENT_MISSING");
-    expect(response.state!.plan).not.toBeNull();
-  });
-
-  it("refuses a plan over the time budget with a German sentence (D-10)", async () => {
-    const claim = await ready({ session_minutes: 30 });
-    const response = await propose(claim, [
-      "squat",
-      "bench-press",
-      "lat-pulldown",
-      "leg-curl",
-    ]);
-    expect(response.ok).toBe(false);
-    expect(response.error?.code).toBe("PLAN_PROPOSAL_INVALID");
-    expect(response.error?.message).toContain("geplant sind 30");
-    expect(response.state?.plan ?? null).toBeNull();
-  });
-
-  it("refuses a plan that does not emphasise the focus (D-10)", async () => {
-    const claim = await ready({
-      session_minutes: 90,
-      focus_muscle_groups: ["back"],
-    });
-    const response = await propose(claim, ["squat", "bench-press", "leg-curl"]);
-    expect(response.ok).toBe(false);
-    expect(response.error?.code).toBe("PLAN_PROPOSAL_INVALID");
-    expect(response.error?.message).toContain("Schwerpunkt");
-  });
-
-  it("stores a plan within the rules and passes the hints through (D-10)", async () => {
-    const claim = await ready({ session_minutes: 45 });
-    const fine = await propose(claim, ["squat", "bench-press", "lat-pulldown"]);
-    expect(fine.ok, fine.error?.message).toBe(true);
-    const warnings = fine.state!.validation.warnings;
-    expect(warnings.map((w) => w.code)).not.toContain(
-      "PROPOSAL_OVER_TIME_BUDGET",
-    );
-    // One day of three sets each is little for muscle gain: a hint, no block.
-    const hints = warnings.filter((w) => w.code === "PLAN_QUALITY_HINT");
-    expect(hints.length).toBeGreaterThan(0);
-    expect(hints[0].message).toContain("Wochensätze");
   });
 });
