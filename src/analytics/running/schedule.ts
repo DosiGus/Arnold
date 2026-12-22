@@ -449,6 +449,8 @@ export function scheduleRunWeek(input: ScheduleRunWeekInput): RunWeekSchedule {
     drop(item.session, reason);
   };
 
+  // After a break every run is at its minimum and stays (owner, 22.12.2026).
+  let keepsRuns = false;
   for (let guard = 0; guard < 1000; guard++) {
     items.forEach(build);
     for (const item of [...items])
@@ -566,7 +568,7 @@ export function scheduleRunWeek(input: ScheduleRunWeekInput): RunWeekSchedule {
     // of their run type — hard ones first — and keep the frequency; only when
     // every session is at its minimum, a session goes, a hard one first.
     const over = total - context.volume.minutes;
-    if (over > 1e-6) {
+    if (over > 1e-6 && !keepsRuns) {
       const byPriority = [...items].sort(
         (a, b) =>
           Number(isHardRun(b.type)) - Number(isHardRun(a.type)) ||
@@ -613,7 +615,33 @@ export function scheduleRunWeek(input: ScheduleRunWeekInput): RunWeekSchedule {
           [...items]
             .reverse()
             .find((item) => (intenseMinutes(item.plan!.summary) ?? 0) > 0) ??
-          items[items.length - 1];
+          items[items.length - 1]!;
+        // Owner 22.12.2026: after a break the user's number of runs stays,
+        // short and easy; the week then holds their minimum minutes.
+        const { reentry } = context;
+        if (
+          (reentry === "short" ||
+            reentry === "long" ||
+            reentry === "restart") &&
+          context.phase !== "taper" &&
+          fixedPlan.length === 0
+        ) {
+          if (
+            isHardRun(victim.type) ||
+            (intenseMinutes(victim.plan!.summary) ?? 0) > 0
+          ) {
+            convert(victim, "Nach der Pause bleibt der Lauf kurz und locker.");
+            victim.type = "base";
+            victim.minutes = baseSpan.min;
+          } else {
+            keepsRuns = true;
+            notes.push({
+              code: "adaptation",
+              text: `Nach der Pause bleiben deine ${items.length} Läufe im Plan, alle auf Mindestdauer: zusammen ${Math.round(total)} Minuten.`,
+            });
+          }
+          continue;
+        }
         removeItem(
           victim,
           `Der Wochenumfang ist auf ${context.volume.minutes} Minuten begrenzt, alle anderen Einheiten sind schon auf Mindestdauer. ${context.volume.reasons.join(" ")}`,
@@ -657,10 +685,9 @@ export function scheduleRunWeek(input: ScheduleRunWeekInput): RunWeekSchedule {
           `Mindestens ${Math.round(EASY_SHARE_MIN * 100)} % der Laufzeit sollen locker sein.`,
         );
         if (last.type === "base")
-          last.minutes = Math.max(
-            baseSpan.min,
-            Math.min(baseSpan.max, floor5(minutes)),
-          );
+          last.minutes = keepsRuns
+            ? baseSpan.min
+            : Math.max(baseSpan.min, Math.min(baseSpan.max, floor5(minutes)));
         continue;
       }
     }

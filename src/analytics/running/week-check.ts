@@ -1,5 +1,6 @@
 import type { RunType } from "../../shared/run-contract.js";
 import { addDays, compareDate, weekStart } from "../period.js";
+import { CONTINUOUS_MINUTES } from "./catalog.js";
 import { bandOfRunType } from "./metrics/week.js";
 import type { RunPlanSummary } from "./prescription.js";
 import {
@@ -154,7 +155,24 @@ export function checkRunWeek(
 
   /* volume */
   const total = sum(runs.map((r) => r.minutes));
-  const cap = context.volume.minutes;
+  // Owner 22.12.2026: after a break the user's number of runs stays. Easy runs
+  // at their minimum are the smallest such week, also above the lower volume.
+  const smallest =
+    context.reentry !== "none" &&
+    context.reentry !== "new" &&
+    context.phase !== "taper" &&
+    runs.every(
+      (r) =>
+        r.minutes !== null &&
+        !isHardRun(r.run_type) &&
+        // The others have no minutes to cut (free run, strides, run-walk).
+        ((r.run_type !== "base" && r.run_type !== "recovery") ||
+          r.minutes <=
+            CONTINUOUS_MINUTES[r.run_type].span[context.experience].min + EPS),
+    );
+  const cap = smallest
+    ? Math.max(context.volume.minutes, total.total)
+    : context.volume.minutes;
   results.push(
     total.total > cap + EPS
       ? result(

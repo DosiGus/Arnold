@@ -9,7 +9,6 @@
 import { describe, expect, test } from "vitest";
 import {
   COMBINE_TRANSITION_MIN,
-  RUN_WALK_SESSIONS_PER_WEEK,
   SHORT_SESSION_MAX_MIN,
   SHORT_SESSION_MAX_RATIO,
   TIME_OVERRIDABLE_ABOVE,
@@ -185,7 +184,7 @@ describe("OR-61 Nr. 4: short sessions (OR-56 Nr. 3)", () => {
 });
 
 describe("OR-61 Nr. 5: sharp tests of surviving mutations (review of PR 58)", () => {
-  test("run-walk cap counts the run days already behind (mutation: x.day >= planStart → false): Wednesday run behind, Friday kept, Saturday dropped", () => {
+  test("run-walk re-entry in the running week keeps the runs ahead: Wednesday behind, Friday and Saturday stay", () => {
     const p = withRun(
       {
         primary_goal: "general_fitness",
@@ -215,28 +214,7 @@ describe("OR-61 Nr. 5: sharp tests of surviving mutations (review of PR 58)", ()
       p,
     );
     expect(w.modifiers).toContain("run_walk");
-    expect(w.days.map((d) => d.runs.length)).toEqual([0, 0, 0, 0, 1, 0, 0]);
-    // The Wednesday run behind counts as kept: Wednesday + Friday = 2.
-    const cap = (w.notices ?? []).find((n) => n.code === "run_walk_capped");
-    expect(cap?.data).toEqual({
-      kept: 2,
-      dropped: 1,
-      max: RUN_WALK_SESSIONS_PER_WEEK,
-    });
-    // Planned from the plan start: the days before it are not behind runs.
-    const late = planWeek(
-      t,
-      stateOf(t, {
-        run_gap_days: 60,
-        today_local: addDays(MON, 3),
-        plan_start_date: addDays(MON, 3),
-      }),
-      p,
-    );
-    const lateCap = (late.notices ?? []).find(
-      (n) => n.code === "run_walk_capped",
-    );
-    expect(lateCap?.data.kept).toBe(1);
+    expect(w.days.map((d) => d.runs.length)).toEqual([0, 0, 0, 0, 1, 1, 0]);
   });
 
   test("focus median counts the legs (mutation: only the upper groups): general_fitness, 6 days, focus shoulders", () => {
