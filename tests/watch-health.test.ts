@@ -40,7 +40,11 @@ import {
 } from "../src/server/watch/router.js";
 import { healthRoutes } from "../src/server/watch/health.js";
 import { readReadinessData } from "../src/server/workout/readiness-advice.js";
-import { StoredDataSchema } from "../src/shared/account-contract.js";
+import {
+  STORED_DATA_KEYS,
+  STORED_DATA_TABLES,
+  StoredDataSchema,
+} from "../src/shared/account-contract.js";
 import {
   ListGarminWatchesSchema,
   PairGarminWatchConfirmMetaSchema,
@@ -551,6 +555,22 @@ describe("health data from the watch (GAR-B2-07)", () => {
     expect(listed.watches).toEqual([]);
   });
 
+  it("covers every table with user data in the stored data answer", async () => {
+    const tables = await asOwner(async (c) =>
+      (
+        await c.query<{ table_name: string }>(
+          `select t.table_name from information_schema.tables t
+              join information_schema.columns c using (table_schema, table_name)
+              where t.table_schema = 'arnold' and t.table_type = 'BASE TABLE'
+                and c.column_name = 'user_id'`,
+        )
+      ).rows.map((r) => r.table_name),
+    );
+    expect(tables.sort()).toEqual(
+      Object.values(STORED_DATA_TABLES).flat().sort(),
+    );
+  });
+
   it("names watches, recordings and health data in stored data and the deletion summary", async () => {
     const alice = await athlete("alice");
     await consent(alice, true);
@@ -573,6 +593,12 @@ describe("health data from the watch (GAR-B2-07)", () => {
       count: 1,
     });
     expect(byKey.watch_health!.newest_at).not.toBeNull();
+    expect(byKey.health_consent).toMatchObject({ count: 1 });
+    // Every kind is named, also the ones this user has nothing of.
+    expect(data.items.map((i) => i.key).sort()).toEqual(
+      [...STORED_DATA_KEYS].sort(),
+    );
+    expect(byKey.garmin_daily_values).toMatchObject({ count: 0 });
     expect(deletionSummary().stored_items.join(" ")).toMatch(
       /Garmin-Uhren.*Trainingsaufzeichnungen.*Messwerte/,
     );
