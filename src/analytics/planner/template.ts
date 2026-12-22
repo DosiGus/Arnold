@@ -1315,15 +1315,20 @@ export function planTemplate(
       // runs it offered "1 Krafttage und 7 Läufe" (eight days).
       const runsKept = Math.min(l, EXTRA_MAX_DAYS - 1);
       const keep = Math.max(1, EXTRA_MAX_DAYS - runsKept);
+      // Stresstest r3: below 40 minutes (K3) no run follows strength, so
+      // that option would leave no run at all.
+      const canCombine = profile.session_minutes >= COMBINE_SESSION_MIN_MIN;
       return restConflict(
-        k + l,
+        k + l - sharedRuns(k, l),
         [
-          { run_placement: "combine" },
+          ...(canCombine ? [{ run_placement: "combine" as const }] : []),
           { days_per_week: keep, run: { runs_per_week: runsKept } },
           { run_placement: "split" },
         ],
         [
-          "Läufe direkt nach der Kraft in derselben Einheit.",
+          ...(canCombine
+            ? ["Läufe direkt nach der Kraft in derselben Einheit."]
+            : []),
           `${keep} ${keep === 1 ? "Krafttag" : "Krafttage"} und ${runsKept} ${runsKept === 1 ? "Lauf" : "Läufe"} an eigenen Tagen.`,
           "Läufe innerhalb deiner Trainingstage.",
         ],

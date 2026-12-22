@@ -892,10 +892,13 @@ export function specsOf(
       // (the arm focus took the week's only core place); the arm gets a
       // place of its own. Without a fitting arm exercise the arm place is
       // not created, or the place it replaced comes back.
-      if (replaced !== null && !isoFocus && replaced.patterns[0] !== "core")
+      // Stresstest r3: also next to a chest, back or shoulder focus, whose
+      // isolation would take it and leave the week without any core.
+      const coreLed = replaced !== null && replaced.patterns[0] === "core";
+      if (replaced !== null && !isoFocus && !coreLed)
         specs[armIdx] = { ...armsSpec(replaced.extra), fallback: replaced };
       else {
-        if (replaced !== null && !isoFocus) {
+        if (coreLed) {
           const { extra: _extra, ...core } = replaced;
           specs[armIdx] = {
             ...core,

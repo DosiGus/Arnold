@@ -78,6 +78,8 @@ export interface PlanWeekFacts {
   strength_sessions: number;
   strength_days: number;
   runs: number;
+  /** Runs that count as hard; absent = not known to the caller. */
+  hard_runs?: number;
   /** Weekdays without strength, run or cardio. */
   rest_days: number;
   /** Weekdays (1–7) the card marks with heavy legs. */
@@ -128,7 +130,14 @@ function buildSentence(f: PlanWeekFacts, planned: boolean): string {
   }
   if (strength > 0)
     return `${units}${perSession} pro Woche mit ${count(f.rest_days, "Ruhetag", "Ruhetagen")}${heavy.length > 0 ? `, schwere Beine am ${joinDe(heavy)}` : ""}.`;
-  return `${count(runs, "Lauf", "Läufe")} pro Woche, harte und lockere Läufe mit Abstand zueinander.`;
+  // Stresstest r3: hard runs are named only where the plan has some.
+  const base = `${count(runs, "Lauf", "Läufe")} pro Woche`;
+  if (f.hard_runs === 0)
+    return `${base}, ${runs === 1 ? "" : runs === 2 ? "beide " : "alle "}locker.`;
+  if (runs === 1) return `${base}.`;
+  return f.hard_runs !== undefined && f.hard_runs < runs
+    ? `${base}, harte und lockere Läufe mit Abstand zueinander.`
+    : `${base} mit Abstand zueinander.`;
 }
 
 function growSentence(

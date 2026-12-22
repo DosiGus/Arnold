@@ -584,6 +584,13 @@ export function planTemplateRuns(input: TemplateRunsInput): TemplateRuns {
       level,
       input.regular_runner ?? null,
     );
+    // Stresstest r3: the user's limit of the long run holds for every run,
+    // so the long run is never the shortest of the week.
+    const longMax = input.long_run_minutes_max;
+    const otherBudget = Math.min(
+      input.session_minutes,
+      longMax ?? Number.POSITIVE_INFINITY,
+    );
     let n = 0;
     for (let i = 0; i < hard; i++) {
       const type = hardTypes[i % hardTypes.length]!;
@@ -594,7 +601,7 @@ export function planTemplateRuns(input: TemplateRunsInput): TemplateRuns {
       const max = Math.min(
         span?.max ?? std.total,
         cap ?? std.total,
-        input.session_minutes,
+        otherBudget,
       );
       const min = Math.min(span?.min ?? std.total, max);
       drafts.push({
@@ -611,7 +618,7 @@ export function planTemplateRuns(input: TemplateRunsInput): TemplateRuns {
     }
     for (let i = hard + (long ? 1 : 0); i < own; i++)
       drafts.push(
-        easyDraft(`R${++n}`, level, cap, input.session_minutes, {
+        easyDraft(`R${++n}`, level, cap, otherBudget, {
           placement,
           // Without a hard run the easy runs may grow to their span, so the
           // long run keeps its length (long share, F48).

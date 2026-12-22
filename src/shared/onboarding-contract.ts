@@ -1113,6 +1113,25 @@ export function modulesOf(training: Training): OnboardingModules {
 }
 
 /**
+ * Stresstest r3: the minutes a running-only plan takes from the answers.
+ * Minutes named for the runs count. Minutes left from strength that was
+ * chosen and then deselected (any strength answer or goal stored) do not,
+ * then a run gets the assumed run minutes (null here). Null as well when the
+ * plan has strength or no running.
+ */
+export function runOnlyMinutesOf(training: Training): number | null {
+  const modules = modulesOf(training);
+  if (modules.strength !== false || !modules.running) return null;
+  const strengthAnswered =
+    !!training.strength_background ||
+    !!training.training_days?.length ||
+    training.strength_days_per_week != null ||
+    training.primary_goal === "muscle_gain" ||
+    training.primary_goal === "strength";
+  return strengthAnswered ? null : (training.session_minutes ?? null);
+}
+
+/**
  * The required answers for a path and the chosen modules, in asking order.
  * Each chosen area brings its own.
  */

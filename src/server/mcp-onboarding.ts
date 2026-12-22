@@ -61,6 +61,8 @@ import {
   REQUIRED_FIELD_LABEL,
   STATUS_LABEL,
   STEP_LABEL,
+  modulesOf,
+  runOnlyMinutesOf,
   canBuildOnboardingPlanDirectly,
   type OnboardingResponse,
   type OnboardingState,
@@ -185,6 +187,34 @@ export function questionsHint(state: OnboardingState): string {
   return ` Offene Fragen (höchstens drei in einer Nachricht): ${asks.join(" ")}`;
 }
 
+/**
+ * Goal, days and minutes of a complete profile, only figures the plan uses
+ * (stresstest r3): running alone counts runs, and minutes only where they
+ * apply to the runs.
+ */
+export function completeFigures(
+  training: OnboardingState["session"]["profile"]["training"],
+): string {
+  const modules = modulesOf(training);
+  if (modules.strength === false && modules.running) {
+    const runs =
+      training.run?.weekdays?.length || training.run?.runs_per_week || null;
+    const minutes = runOnlyMinutesOf(training);
+    const goal =
+      training.primary_goal &&
+      training.primary_goal !== "muscle_gain" &&
+      training.primary_goal !== "strength"
+        ? training.primary_goal
+        : "endurance_running";
+    return [
+      GOAL_LABEL[goal],
+      ...(runs ? [`${runs} ${runs === 1 ? "Lauf" : "Läufe"} pro Woche`] : []),
+      ...(minutes !== null ? [`${minutes} Minuten je Lauf`] : []),
+    ].join(", ");
+  }
+  return `${training.primary_goal ? GOAL_LABEL[training.primary_goal] : "—"}, ${training.days_per_week} Tage pro Woche, ${training.session_minutes} Minuten je Einheit`;
+}
+
 function summarize(state: OnboardingState, route: PlannerRoute = "v1"): string {
   const { session, progress, handoff } = state;
   const training = session.profile.training;
@@ -230,7 +260,7 @@ function summarize(state: OnboardingState, route: PlannerRoute = "v1"): string {
   if (progress.profile_complete && !state.run_setup.ready)
     return `${where}. Angaben bis auf die Laufangaben vollständig.${run}${questions}`;
   if (progress.profile_complete)
-    return `${where}. Angaben vollständig: ${training.primary_goal ? GOAL_LABEL[training.primary_goal] : "—"}, ${training.days_per_week} Tage pro Woche, ${training.session_minutes} Minuten je Einheit. Sobald der Nutzer einen Plan möchte, ${build}${questions}`;
+    return `${where}. Angaben vollständig: ${completeFigures(training)}. Sobald der Nutzer einen Plan möchte, ${build}${questions}`;
   return `${where}. Der Nutzer kann die Angaben per Sprachnachricht, im Chat oder mit den Karten in der App machen; alles landet im selben Zustand. Noch offen: ${progress.missing_fields
     .map(
       (field) =>
