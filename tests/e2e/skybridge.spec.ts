@@ -9,6 +9,7 @@ import type { AddressInfo } from "node:net";
 import { createHttpApp } from "../../src/server/http";
 import { newTrackerDataset } from "../../src/server/account/catalog";
 import { createFixtureOnboarding } from "../../src/server/onboarding/fixture";
+import { SETUP_REQUIRED_TEXT } from "../../src/server/onboarding/setup-gate";
 import { planFixtureDataset } from "../../src/server/plan/fixture";
 import { NOTICE } from "../helpers/health-notice";
 
@@ -477,6 +478,61 @@ test("the overview names a running adjustment and opens it", async ({
   await expect(app.getByRole("heading", { name: "Urlaub" })).toBeVisible();
   await expect(app.getByRole("button", { name: "Absagen" })).toBeVisible();
   expect(errors).toEqual([]);
+});
+
+test("the overview card of a new account shows the setup", async ({ page }) => {
+  const server = createHttpApp({
+    workoutRuntime: createFixtureOnboarding({
+      dataset: newTrackerDataset("trk_card_new"),
+    }),
+  }).listen(0, "127.0.0.1");
+  try {
+    await new Promise((ready) => server.once("listening", ready));
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    // The fixture has no account and never refuses; a real account not set up
+    // does, and ChatGPT shows the card of the refused tool all the same.
+    await page.route(`${base}/mcp`, async (route) => {
+      const asked = route.request().postDataJSON() as {
+        id?: number;
+        params?: { name?: string };
+      } | null;
+      if (!/^(show|get)_arnold_dashboard$/.test(asked?.params?.name ?? ""))
+        return route.continue();
+      await route.fulfill({
+        json: {
+          jsonrpc: "2.0",
+          id: asked!.id,
+          result: {
+            isError: true,
+            content: [{ type: "text", text: SETUP_REQUIRED_TEXT }],
+            _meta: {
+              arnold: {
+                code: "SETUP_REQUIRED",
+                retryable: false,
+                recovery: "finish_setup",
+              },
+            },
+          },
+        },
+      });
+    });
+    const { app, errors } = await open(
+      page,
+      base,
+      "?tool=show_arnold_dashboard",
+    );
+    const start = app.getByRole("button", { name: /Plan mit Arnold/ });
+    await expect(start).toBeVisible();
+    await expect(app.getByText(/lässt sich gerade nicht laden/)).toHaveCount(0);
+    await shot(page, "setup-from-overview");
+    await start.click();
+    await expect(
+      app.getByRole("heading", { name: "Erzähl mir von deinem Training" }),
+    ).toBeVisible();
+    expect(errors).toEqual([]);
+  } finally {
+    server.close();
+  }
 });
 
 test("the setup starts on a new account", async ({ page }) => {

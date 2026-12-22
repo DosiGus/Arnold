@@ -8,6 +8,10 @@ import {
   ArnoldDashboardViewSchema,
   type ArnoldDashboardView,
 } from "../../shared/arnold-view.js";
+import {
+  OnboardingViewSchema,
+  type OnboardingState,
+} from "../../shared/onboarding-contract.js";
 import { useArnoldTool, useOpeningResult } from "../arnold-client.js";
 import { onDataChanged } from "../live/data-changed.js";
 import { EMPTY, viewOf } from "../demo/model.js";
@@ -30,6 +34,7 @@ import {
 } from "../model/opening.js";
 import { useHostTheme } from "../use-host-theme.js";
 import { AppShell } from "../onboarding/app.js";
+import { Flow } from "../onboarding/flow.js";
 
 /** Screens not wired to Arnold yet still read the POC model; empty profile. */
 const PLACEHOLDER = viewOf({
@@ -145,6 +150,11 @@ function ChatCard({
  * `show_arnold_dashboard` and the overview behind every other card. Shows the
  * opening result, then reads the current state once more: ChatGPT may replay
  * an old result when the chat is reopened, so the card never trusts it alone.
+ *
+ * An account that is not set up yet gets a refusal from the tool, and ChatGPT
+ * shows this card all the same: then the setup itself stands here. Whether it
+ * is due comes from the setup itself, not from the refusal, because a host may
+ * keep the refusal's code back.
  */
 function Overview({ focused }: { focused: boolean }) {
   const sendFollowUp = useSendFollowUpMessage();
@@ -158,6 +168,14 @@ function Overview({ focused }: { focused: boolean }) {
   );
   const [fresh, setFresh] = useState<ArnoldDashboardView | null>(null);
   const [failed, setFailed] = useState(false);
+  // Goes on with the open setup or starts one: a brand-new account has none
+  // to read. A finished setup is only reported, never started again.
+  const { call: openSetup } = useArnoldTool(
+    "show_arnold_onboarding",
+    OnboardingViewSchema,
+  );
+  // Once shown it stays: finishing it leads on from its own last page.
+  const [setup, setSetup] = useState<OnboardingState | null>(null);
   const { call } = refresh;
   // Always with the user's zone, else Arnold cannot know what "today" is.
   const reload = useCallback(
@@ -170,12 +188,22 @@ function Overview({ focused }: { focused: boolean }) {
       }),
     [call],
   );
+  /** Nothing to show: the setup if it is still open, else the error. */
+  const orSetup = useCallback(
+    () =>
+      openSetup()
+        .then(({ state }) => {
+          if (state.session.status === "COMPLETED") setFailed(true);
+          else setSetup((shown) => shown ?? state);
+        })
+        .catch(() => setFailed(true)),
+    [openSetup],
+  );
   useEffect(() => {
-    const load = () => void reload().catch(() => setFailed(true));
-    load();
+    void reload().catch(orSetup);
     // A screen saved something: read the overview again.
-    return onDataChanged(load);
-  }, [reload]);
+    return onDataChanged(() => void reload().catch(() => setFailed(true)));
+  }, [reload, orSetup]);
   // The card the chat asked for; "Dashboard" on it leads to the overview.
   const asked =
     focused && opening.status === "ok"
@@ -187,8 +215,9 @@ function Overview({ focused }: { focused: boolean }) {
   const view = fresh ?? (opening.status === "ok" ? opening.data : null);
   const changed = () => {
     setFailed(false);
-    reload().catch(() => setFailed(true));
+    reload().catch(() => (view ? setFailed(true) : orSetup()));
   };
+  if (setup) return <Flow initial={setup} />;
   if (!view) {
     if (!failed)
       return <p className="p-4 text-secondary">Dashboard wird geladen …</p>;
