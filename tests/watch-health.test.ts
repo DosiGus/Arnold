@@ -816,7 +816,8 @@ describe("a revoked consent leaves no reading anywhere", () => {
     expect(await again()).toMatchObject({
       ok: true,
       value: { replayed: true },
-  
+    });
+
     // Without the consent an older app still sends the readings of the next
     // run: it is saved, they are not.
     allowed = false;
@@ -847,7 +848,6 @@ describe("a revoked consent leaves no reading anywhere", () => {
     for (const [table, seen] of await numbersOf(alice.userId))
       for (const n of [...READINGS, IN_TARGET])
         expect(seen, `${table} holds ${n} without consent`).not.toContain(n);
-  });
   });
 
   it("still recognises a receipt written before the readings were left out", async () => {
