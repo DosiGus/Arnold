@@ -66,6 +66,12 @@ gcloud run services update arnold --region europe-west1 --update-env-vars ARNOLD
 
 Danach `/health` prüfen. Einschalten in Produktion nur nach Freigabe (Handbuch Teil 3.5).
 
+## Schnittstelle `/mcp`: Schalter und Grenzen
+
+- `ARNOLD_MCP_MODERN` (leer = an): beantwortet ChatGPT ohne Handshake, eine Anfrage je Aufruf statt vier. Macht ChatGPT damit Probleme, sofort zurück: `gcloud run services update arnold --region europe-west1 --update-env-vars ARNOLD_MCP_MODERN=off`; dauerhaft `ARNOLD_MCP_MODERN=off` vor den Deploy-Befehl setzen.
+- **Ratengrenze:** 600 Anfragen je Konto und Minute und Instanz (`MCP_LIMITS`), danach 429 mit `Retry-After`. Je Konto, nie je IP, weil viele ChatGPT-Nutzer dieselben IPs haben.
+- **Zeitgrenze:** nach 50 Sekunden 504 (`MCP_TIMEOUT_MS`, Logzeile `MCP_TIMEOUT`). Ein begonnener Schreibvorgang kann danach noch fertig werden; derselbe `request_id` liefert dann das gespeicherte Ergebnis.
+
 ## Garmin-Tageswerte (persönlicher Schlüssel)
 
 Arnold holt tägliche Gesundheitswerte (Ruhepuls, Stress, Body Battery, Schlaf, HRV) für **genau ein** Konto aus Garmin Connect, wenn dieser Nutzer die Übersicht öffnet (oder gerade eingewilligt hat) und der letzte Abruf mindestens 6 Stunden her ist. Gespeichert wird nur mit seiner Einwilligung (`set_garmin_health_consent`); ein Widerruf löscht die Tageswerte. Garmins Personal-Zugang ist nur für die eigenen Daten gedacht, nicht für alle Nutzer.

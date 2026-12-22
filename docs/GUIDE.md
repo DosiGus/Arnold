@@ -187,7 +187,7 @@ Arnold rechnet, ChatGPT erklärt. Methode ist die **doppelte Progression** im Wi
 
 ### Trainings speichern (`src/server/workout`)
 
-`log_workout` speichert ein Training in einem Schritt: ohne Änderungen genau Arnolds Vorschlag, mit `same_as_last_time` die letzten Sätze. Satz für Satz geht über `start_workout` bis `complete_workout`. Gelöscht wird nichts: Verworfenes bleibt mit Status `voided`. Ungewöhnliche Gewichte fragt der Server nach (`UNUSUAL_LOAD_BY_BASIS`).
+`log_workout` speichert ein Training in einem Schritt: ohne Änderungen genau Arnolds Vorschlag, mit `same_as_last_time` die letzten Sätze. Satz für Satz geht über `start_workout` bis `complete_workout`. Gelöscht wird nichts: Verworfenes bleibt mit Status `voided`. Ungewöhnliche Gewichte fragt der Server nach (`UNUSUAL_LOAD_BY_BASIS`), ebenso 0 kg bei Hantel, Stange oder Gerät. Nur die Uhr kann nicht gefragt werden: ihr Training wird behalten. Kein Vorschlag baut auf einem solchen 0-kg-Satz auf.
 
 ### Einrichtung (`src/server/onboarding`)
 
@@ -231,6 +231,16 @@ Hinter einem Login verlangen die Einrichtungs-Tools zusätzlich `arnold.plan`. S
 ## Tools
 
 Die vollständige Liste mit Zugriffsklassen steht in `src/server/auth/tool-access.ts`. Ein neues Tool braucht dort eine Klasse und eine Bestätigungsregel in `src/server/auth/confirmation-rules.ts`.
+
+### Was eine Antwort kostet
+
+ChatGPT liest von jeder Antwort `structuredContent` und `content`, und die Werkzeugliste in jedem Gespräch. Beides ist Wartezeit, ebenso jede Datenbankabfrage (ein Netzweg). `tests/perf-budget.test.ts` hält dafür Obergrenzen; wer eine anhebt, begründet es.
+
+- **Übungskatalog:** Das Modell bekommt nur Übungen, die in der Antwort vorkommen oder schon trainiert wurden, jede andere findet es mit `find_exercises`. Die Karte bekommt die ganzen Listen in `_meta.arnold.card` und setzt sie vor dem Lesen wieder ein (`src/shared/model-output-contract.ts`).
+- **Ausgabeschema:** Angekündigt wird nur ein Umriss; geprüft wird jede Antwort gegen den vollen Vertrag (`src/server/mcp-model-output.ts`).
+- **Titel und Sicherheitshinweise** aller Tools stehen in einer Tabelle (`src/server/tool-annotations.ts`). Ein Tool ohne Eintrag startet nicht.
+- **Lesen je Anfrage einmal:** `src/server/db/request-reads.ts` teilt Lesevorgänge innerhalb einer Anfrage eines Nutzers; jeder Schreibvorgang verwirft sie alle. Nie über Anfragen hinweg.
+- **Ohne Handshake:** `/mcp` beantwortet Clients der Fassung 2026-07-28 direkt, ältere mit `initialize` wie bisher.
 
 ## Uhr-Schnittstelle (`src/server/watch`, `/api/watch/v1`)
 

@@ -129,6 +129,31 @@ const latestRecordOnly = (entry: unknown): unknown =>
     ? { ...entry, history: entry.history.slice(0, 1) }
     : entry;
 
+/**
+ * Parts that name their exercises themselves (id and name side by side, as
+ * the candidates of a plan slot do): they need no catalog entry.
+ */
+const SELF_NAMED: Readonly<Record<string, readonly string[]>> = Object.freeze({
+  get_plan_editor_context: ["slots"],
+});
+
+/**
+ * The stored week template of a plan is input of the planner (22 KB, with
+ * every candidate of every slot), not something to read: the next training
+ * stands in `proposals`, the plan in `plan_items`. The key is optional in the
+ * contract; the card gets the rows whole.
+ */
+function withoutScaffold(plans: unknown): unknown[] | undefined {
+  if (!Array.isArray(plans)) return undefined;
+  if (!plans.some((p) => isRecord(p) && p.week_scaffold !== undefined))
+    return undefined;
+  return plans.map((plan) => {
+    if (!isRecord(plan)) return plan;
+    const { week_scaffold: _engineInput, ...rest } = plan;
+    return rest;
+  });
+}
+
 /** Never cut below this: short lists are not worth a second channel. */
 const CATALOG_KEEP_ALL_UP_TO = 40;
 
@@ -152,14 +177,23 @@ export function splitCardLists<T>(
   if (!isRecord(value)) return { visible: value, card: undefined };
   const visible: Record<string, unknown> = { ...value };
   const card: Record<string, unknown[]> = {};
+  if (tool === "get_workout") {
+    const plans = withoutScaffold(value.plans);
+    if (plans) {
+      visible.plans = plans;
+      card.plans = value.plans as unknown[];
+    }
+  }
+  const selfNamed = SELF_NAMED[tool] ?? [];
   for (const key of lists) {
     const list = value[key];
     if (!Array.isArray(list) || list.length <= CATALOG_KEEP_ALL_UP_TO) continue;
     // Every id the rest of the answer names keeps its entry, so the model
     // can resolve each id it sees to a name.
     const named = new Set<string>();
-    for (const [other, item] of Object.entries(value))
-      if (other !== key) collectStrings(item, named);
+    for (const [other, item] of Object.entries(visible))
+      if (other !== key && !selfNamed.includes(other))
+        collectStrings(item, named);
     const kept = list.filter(
       (entry) =>
         isRecord(entry) &&

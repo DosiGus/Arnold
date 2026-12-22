@@ -217,6 +217,8 @@ env_vars() {
     # Wochenplaner (docs/BETRIEB.md): --set-env-vars ersetzt alle Variablen,
     # ohne diesen Eintrag fiele der Schalter bei jedem Deploy auf "aus" zurück.
     "ARNOLD_PLANNER_V2=${ARNOLD_PLANNER_V2:-}"
+    # Leer heißt an; off schaltet den Weg ohne Handshake ab (docs/BETRIEB.md).
+    "ARNOLD_MCP_MODERN=${ARNOLD_MCP_MODERN:-}"
   )
   if [[ "$PROFILE" == database ]]; then
     # production switches on the strict start checks in src/server/auth/config.ts

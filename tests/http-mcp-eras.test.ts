@@ -17,6 +17,8 @@ import {
   mcpTimeoutFrom,
   MCP_LIMITS,
 } from "../src/server/http.js";
+import type { ArnoldDataSource } from "../src/server/arnold-source.js";
+import { planFixtureDataset } from "../src/server/plan/fixture.js";
 import { ARNOLD_VERSION } from "../src/server/version.js";
 
 let http: Server | undefined;
@@ -141,6 +143,58 @@ describe("protocol eras on /mcp", () => {
     const body = (await response.json()) as { id: number; error: unknown };
     expect(body.id).toBe(7);
     expect(body.error).toMatchObject({ code: -32601 });
+  });
+});
+
+describe("the time limit on /mcp", () => {
+  it("answers in time, survives the late answer and serves the next call", async () => {
+    let slow = true;
+    const source: ArnoldDataSource = {
+      synthetic: true,
+      label: "slow",
+      description: "slow",
+      load: async () => {
+        if (slow) await new Promise((r) => setTimeout(r, 1_400));
+        return { dataset: planFixtureDataset() } as never;
+      },
+    };
+    http = createServer(
+      createHttpApp({
+        arnoldSource: source,
+        env: { MCP_TIMEOUT_MS: "1000" },
+      }),
+    ).listen(0, "127.0.0.1");
+    await new Promise<void>((resolve) => http!.once("listening", resolve));
+    const unhandled: unknown[] = [];
+    const note = (e: unknown) => unhandled.push(e);
+    process.on("unhandledRejection", note);
+    const call = () =>
+      fetch(
+        `http://127.0.0.1:${(http!.address() as { port: number }).port}/mcp`,
+        {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            accept: "application/json, text/event-stream",
+          },
+          body: JSON.stringify({
+            jsonrpc: "2.0",
+            id: 3,
+            method: "tools/call",
+            params: { name: "get_workout", arguments: {} },
+          }),
+        },
+      );
+    const late = await call();
+    expect(late.status).toBe(504);
+    expect(await late.json()).toMatchObject({ id: 3, error: { code: -32001 } });
+    await new Promise((r) => setTimeout(r, 800));
+    slow = false;
+    const next = await call();
+    expect(next.status).toBe(200);
+    expect(await next.text()).toContain("exercises");
+    process.off("unhandledRejection", note);
+    expect(unhandled).toEqual([]);
   });
 });
 
