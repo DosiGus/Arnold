@@ -50,6 +50,12 @@ import {
   LEG_DAY_CAP_LIGHT,
   LEG_MUSCLES,
   RUNNER_STRENGTH_MIN,
+  CALF_SETS_PER_WEEK,
+  CORE_SETS_PER_WEEK,
+  CORE_SETS_PER_WEEK_BEGINNER,
+  FILL_FROM_RATIO,
+  FILL_MAX_ROUNDS,
+  TIME_PLANNER_TARGET,
   SETS_BELOW_MINIMUM_HINT,
   SHORT_SESSION_MAX_MIN,
   SHORT_SESSION_MAX_RATIO,
@@ -73,6 +79,11 @@ import {
   type SpacingContext,
   type SpacingEntry,
 } from "./spacing.js";
+import {
+  nextFill,
+  type FillLimits,
+  type FillSession,
+} from "./template-fill.js";
 import {
   longShareMax,
   needsRunWalk,
@@ -2045,7 +2056,7 @@ export function planTemplate(
     const others = placedRuns
       .filter((_, i) => i !== longIdx)
       .reduce((s, r) => s + r.minutes_max, 0);
-    const share = longShareMax(placedRuns.length);
+    const share = longShareMax(placedRuns.length, runLevel ?? undefined);
     const longMax = placedRuns[longIdx]!.minutes_max;
     // long ≤ share × total  ⇔  long ≤ share × others / (1 − share)
     const limit = Math.floor((share * others) / (1 - share));
@@ -2182,6 +2193,7 @@ export function planTemplate(
     setsBySlot: Readonly<Record<string, number>> | undefined,
     keep: ReadonlySet<string>,
     prefer: Readonly<Record<string, Pattern>> = {},
+    withOffers = false,
   ): SessionPass => {
     const pass: SessionPass = {
       sessions: [],
@@ -2266,6 +2278,7 @@ export function planTemplate(
         priority,
         used_runner_types: [...usedRunner],
         ...(setsBySlot ? { sets_by_slot: setsBySlot } : {}),
+        ...(withOffers ? { with_offers: true } : {}),
         ...(keep.size > 0 ? { keep_slots: [...keep] } : {}),
         ...(Object.keys(prefer).length > 0 ? { prefer_patterns: prefer } : {}),
       });
@@ -3022,6 +3035,152 @@ export function planTemplate(
       )
     )
       final = beforeCap;
+  }
+  // Kevin 22.12.2026: the asked minutes are the time of the strength part.
+  // Sessions below them take further sets and places within the limits of
+  // the week (template-fill.ts); a step that makes the session cut anything
+  // is taken back.
+  {
+    const names = profile.focus_muscle_groups;
+    const legFactor = volume.leg_factor;
+    const weekMax: FillLimits["week_max"] = {
+      arms: WEEKLY_SETS_HARD_CAP_NO_WISH,
+      // F55, F89: small groups stay in their own range; a focus on them has
+      // its places already.
+      calves: CALF_SETS_PER_WEEK.max,
+      core: Math.max(
+        volume.core_sets_per_week ?? 0,
+        (strengthLevel ?? "beginner") === "beginner"
+          ? CORE_SETS_PER_WEEK_BEGINNER.max
+          : CORE_SETS_PER_WEEK.max,
+      ),
+    };
+    for (const [g, entry] of Object.entries(volume.weekly_sets) as Array<
+      [VolumeGroup, NonNullable<WeekTemplate["weekly_sets"][VolumeGroup]>]
+    >) {
+      const factor = g.startsWith("legs") ? legFactor : 1;
+      weekMax[g] = volume.focus.groups.includes(g)
+        ? Math.min(
+            WEEKLY_SETS_CAP_FOCUS,
+            entry.range_max + (volume.focus.applied_bonus[g] ?? 0),
+          )
+        : Math.min(
+            WEEKLY_SETS_HARD_CAP_NO_WISH,
+            Math.max(entry.target, entry.range_max * factor),
+          );
+    }
+    const limits: FillLimits = {
+      week_max: weekMax,
+      with_target: new Set(Object.keys(volume.weekly_sets) as VolumeGroup[]),
+      session_group_cap: volume.session_group_cap,
+      focus: volume.focus.groups,
+      focus_margin: names.length > 0 ? FOCUS_MARGIN_SETS : 0,
+    };
+    const ratioOf = (pass: SessionPass, key: string) =>
+      pass.results.get(key)?.time.budget_ratio ?? null;
+    const setsOf = (pass: SessionPass): Record<string, number> =>
+      Object.fromEntries(
+        pass.sessions.flatMap((s) =>
+          s.slots.map((x) => [x.slot_id, x.sets_target] as const),
+        ),
+      );
+    const banned = new Set<string>();
+    let sets: Record<string, number> = { ...restoredSets, ...setsOf(final) };
+    for (const id of Object.keys(sets))
+      if (!final.sessions.some((s) => s.slots.some((x) => x.slot_id === id)))
+        sets[id] = 0;
+    let current = final;
+    const open = (s: SessionTemplate) =>
+      !s.supplementary &&
+      s.budget_min > 0 &&
+      (ratioOf(current, s.session_key) ?? 1) < FILL_FROM_RATIO;
+    if (current.sessions.some(open)) {
+      current = buildSessions(sets, keep, prefer, true);
+      // The same sets build the same week; anything else keeps the old one.
+      const same =
+        JSON.stringify(setsOf(current)) === JSON.stringify(setsOf(final));
+      for (let round = 0; same && round < FILL_MAX_ROUNDS; round += 1) {
+        const trained = weekPatterns(current);
+        const openNeeds = needs.filter((n) => !n.some((p) => trained.has(p)));
+        const view: FillSession[] = current.sessions.map((s) => {
+          const result = current.results.get(s.session_key)!;
+          const at = drafts.findIndex((d) => d.key === s.session_key);
+          const slotView = (slot: SessionSlot, id: string, n: number) => ({
+            slot_id: slot.slot_id,
+            role: slot.role,
+            sets: n,
+            table_max: slot.sets_max,
+            leg: isLegExercise(id),
+            credits: creditOf(id),
+            needed:
+              n === 0 &&
+              openNeeds.some((need) =>
+                need.includes(traitsOf(byId.get(id)!).pattern),
+              ),
+          });
+          return {
+            leg_cap: volume.day_leg_caps[at] ?? 0,
+            slots: [
+              ...s.slots.map((x) =>
+                slotView(x, result.representatives[x.slot_id]!, x.sets_target),
+              ),
+              ...result.offers.map((o) => slotView(o.slot, o.exercise_id, 0)),
+            ],
+          };
+        });
+        const steps: Array<{ key: string; slot_id: string; before: number }> =
+          [];
+        const next = { ...sets };
+        current.sessions.forEach((s, i) => {
+          if (!open(s)) return;
+          const step = nextFill(view, i, limits, banned);
+          if (step === null) return;
+          steps.push({
+            key: s.session_key,
+            slot_id: step.slot_id,
+            before: sets[step.slot_id] ?? 0,
+          });
+          next[step.slot_id] = step.sets;
+          // The next session of this round sees the new sets.
+          const slot = view[i]!.slots.find((x) => x.slot_id === step.slot_id)!;
+          slot.sets = step.sets;
+        });
+        if (steps.length === 0) break;
+        const trial = buildSessions(next, keep, prefer, true);
+        const failed = steps.filter(({ key }) => {
+          const s = trial.sessions.find((x) => x.session_key === key);
+          const ratio = ratioOf(trial, key);
+          return (
+            s === undefined ||
+            ratio === null ||
+            ratio > TIME_PLANNER_TARGET + 1e-9 ||
+            trial.results.get(key)!.steps.length >
+              current.results.get(key)!.steps.length ||
+            Object.entries(next).some(
+              ([id, n]) =>
+                n > 0 &&
+                id.startsWith(`${key}-`) &&
+                s.slots.find((x) => x.slot_id === id)?.sets_target !== n,
+            )
+          );
+        });
+        if (failed.length === 0) {
+          sets = next;
+          current = trial;
+          continue;
+        }
+        for (const f of failed) {
+          banned.add(f.slot_id);
+          next[f.slot_id] = f.before;
+        }
+        sets = next;
+        current = buildSessions(sets, keep, prefer, true);
+      }
+      if (same) {
+        final = current;
+        Object.assign(restoredSets, sets);
+      }
+    }
   }
   // OR-53 Nr. 2 (W2-09b), OR-65 W2-09e (b): a weekly pattern counts only
   // where a slot of the final pass really carries it (representative with

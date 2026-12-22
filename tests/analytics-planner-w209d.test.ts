@@ -377,17 +377,17 @@ describe("OR-61 Nr. 5: sharp tests of surviving mutations (review of PR 58)", ()
     expect(w.modifiers).toContain("reentry_strength");
     expect(w.weekly_sets_target).toMatchObject({
       chest: 10,
-      back: 11,
+      back: 10,
       shoulders: 28,
     });
     expect(
       w.days.map((d) => d.strength?.slots.map((s) => s.sets_target) ?? null),
     ).toEqual([
       [3, 1, 1, 4, 2, 3, 3],
-      [2, 2, 2, 2, 3],
+      [3, 2, 2, 2, 2],
       null,
       [3, 1, 4, 2, 4, 3],
-      [3, 3, 2, 3],
+      [3, 2, 2, 2, 3],
       null,
       null,
     ]);

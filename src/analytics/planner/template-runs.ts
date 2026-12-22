@@ -54,7 +54,10 @@ import {
   SINGLE_RUN_GROWTH,
   SINGLE_RUN_GROWTH_MAX_ADD,
   SINGLE_RUN_GROWTH_MIN_ADD,
-  STRENGTH_PRIORITY_RUN_MIN_WEEK,
+  STRENGTH_PRIORITY_RUN_MIN_WEEK_HINT,
+  EASY_RUN_FROM_MIN_EXPERIENCED,
+  LONG_RUN_FROM_MIN_EXPERIENCED,
+  TOLERANCE_SHARE,
   TAPER,
   TAPER_MIN_RUN_SHARE,
   VOLUME_GROWTH_LOW_BASE_BELOW_MIN,
@@ -137,8 +140,15 @@ export function weekVolumeCap(previousWeekMin: number | null): number | null {
   return Math.floor(previousWeekMin * (1 + VOLUME_GROWTH_MAX));
 }
 
-/** Largest share of the long run in the week (F48): 2 → 0.5 … ≥ 5 → 0.3. */
-export function longShareMax(runs: number): number {
+/**
+ * Largest share of the long run in the week (F48): 2 → 0.5 … ≥ 5 → 0.3. With
+ * two runs an experienced runner gets the tolerance of F80 on top: at half
+ * of the week the long run could never be longer than the other one (Kevin
+ * 22.12.2026).
+ */
+export function longShareMax(runs: number, level?: Level): number {
+  if (runs === 2 && level !== undefined && level !== "beginner")
+    return LONG_SHARE_MAX_BY_RUNS[2] * (1 + TOLERANCE_SHARE);
   if (runs >= 5) return LONG_SHARE_MAX_FROM_5_RUNS;
   if (runs <= 2) return LONG_SHARE_MAX_BY_RUNS[2];
   return LONG_SHARE_MAX_BY_RUNS[runs as 3 | 4];
@@ -743,7 +753,9 @@ function fitMinutes(
   const long = drafts.find((d) => d.long);
   const easy = drafts.filter((d) => !d.long && d.type === "base");
   const hard = drafts.filter((d) => !d.long && d.type !== "base");
-  const share = longShareMax(runs);
+  const share = longShareMax(runs, input.run_level);
+  const experienced = input.run_level !== "beginner";
+  const wished = new Map(drafts.map((d) => [d, d.planned] as const));
   const others = () =>
     drafts.filter((d) => !d.long).reduce((s, d) => s + d.planned, 0);
   // Long share (R-F48-06): first raise the easy runs within their limits.
@@ -757,19 +769,66 @@ function fitMinutes(
     }
   }
   const limits = [weekVolumeCap(input.base_minutes_per_week)];
+  // F54: about 120 minutes are the standard, from 150 on the check hints.
+  // Kevin 22.12.2026: runs of a sensible length come first, so up to there.
   if (input.priority === "strength")
-    limits.push(STRENGTH_PRIORITY_RUN_MIN_WEEK);
+    limits.push(STRENGTH_PRIORITY_RUN_MIN_WEEK_HINT);
   const limit = Math.min(
     ...limits.filter((v): v is number => v !== null),
     Number.POSITIVE_INFINITY,
   );
-  if (Number.isFinite(limit))
+  if (Number.isFinite(limit)) {
+    // First down to the shortest sensible length, below it only if needed.
+    const floors = new Map(drafts.map((d) => [d, d.min] as const));
+    if (experienced) {
+      for (const d of easy)
+        d.min = Math.max(
+          d.min,
+          Math.min(EASY_RUN_FROM_MIN_EXPERIENCED, d.planned),
+        );
+      if (long !== undefined)
+        long.min = Math.min(
+          long.min,
+          Math.max(
+            LONG_RUN_FROM_MIN_EXPERIENCED,
+            Math.floor((share / (1 - share)) * others()),
+          ),
+        );
+      lowerTo(drafts, limit, [long ? [long] : [], easy, hard]);
+      for (const [d, min] of floors) d.min = Math.min(min, d.planned);
+    }
     lowerTo(drafts, limit, [easy, long ? [long] : [], hard]);
+  }
   if (long !== undefined) {
     const allowed = Math.floor((share / (1 - share)) * others());
     if (long.planned > allowed) long.planned = Math.max(allowed, 0);
     long.min = Math.min(long.min, long.planned);
+    // Minutes the share took from the long run go to the easy runs, and the
+    // long run follows, up to what each was planned with.
+    for (let guard = 0; guard < 600; guard += 1) {
+      if (drafts.reduce((s, d) => s + d.planned, 0) >= limit) break;
+      if (
+        long.planned < wished.get(long)! &&
+        long.planned + 1 <= (share / (1 - share)) * others()
+      ) {
+        long.planned += 1;
+        continue;
+      }
+      const next = easy
+        .filter((d) => d.planned < wished.get(d)!)
+        .sort((a, b) => a.planned - b.planned)[0];
+      if (next === undefined) break;
+      next.planned += 1;
+    }
   }
+  // The range of an experienced runner starts at a sensible length.
+  if (experienced)
+    for (const d of easy)
+      if (d.min < d.max)
+        d.min = Math.max(
+          d.min,
+          Math.min(EASY_RUN_FROM_MIN_EXPERIENCED, d.planned),
+        );
   return Number.isFinite(limit) ? limit : null;
 }
 

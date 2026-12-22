@@ -483,6 +483,14 @@ function rawSlot(
     combine_run_min: null,
     cardio_finisher_min: null,
     mobility_after_min: null,
+    // A place only the fill opens exists once it has sets (22.12.2026).
+    ...(TEMPLATE_SLOTS[template][index]?.from_min === Number.POSITIVE_INFINITY
+      ? {
+          sets_by_slot: Object.fromEntries(
+            TEMPLATE_SLOTS[template].map((_, i) => [`S1-${i + 1}`, 2]),
+          ),
+        }
+      : {}),
   };
   const built = sessionSlots(input).session.slots;
   const slot = built.find((s) => s.slot_id === `S1-${index + 1}`);

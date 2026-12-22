@@ -1419,6 +1419,9 @@ export class OnboardingService {
             }
           : {}),
         heavy_leg_days: week.filter((d) => d.leg_load === "heavy").length,
+        ...(wanted !== null
+          ? { short_strength_min: summed.strength_minutes_per_session! }
+          : {}),
       },
       (id) =>
         dataset.exercises.find((e) => e.exercise_id === id)?.name_de ?? null,

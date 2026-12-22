@@ -176,11 +176,11 @@ describe("B01 to B37, one by one (E5 1.3)", () => {
     expect(first.hard_units_planned).toBeLessThanOrEqual(1);
   });
 
-  test("B02 four days: Mo Di Do Fr, legs 9 + 9", () => {
+  test("B02 four days: Mo Di Do Fr, 23 leg sets in the filled hour", () => {
     const t = tplOf("B02");
     expect(weekCodes(t)).toEqual(["K0", "Kh", "R", "K0", "Kh", "R", "R"]);
     expect(t.leg_split).toBe(true);
-    expect(t.leg_sets_per_week).toBe(18);
+    expect(t.leg_sets_per_week).toBe(23);
     expect(hardUnits(t)).toBe(2);
   });
 
@@ -539,11 +539,11 @@ describe("B01 to B37, one by one (E5 1.3)", () => {
       expect(s.planned_min ?? s.budget_min).toBeLessThanOrEqual(45 * 1.2);
   });
 
-  test("B24 split legs: 9 + 9 on the two chains, the leg sets add up", () => {
+  test("B24 split legs: 11 + 12 on the two chains, the leg sets add up", () => {
     const t = tplOf("B02");
-    expect(t.weekly_sets.legs_front!.target).toBe(9);
-    expect(t.weekly_sets.legs_back!.target).toBe(9);
-    expect(t.days.reduce((s, d) => s + d.leg_sets, 0)).toBe(18);
+    expect(t.weekly_sets.legs_front!.target).toBe(11);
+    expect(t.weekly_sets.legs_back!.target).toBe(12);
+    expect(t.days.reduce((s, d) => s + d.leg_sets, 0)).toBe(23);
   });
 
   test("B25 age 68: same week structure as age 40, no ramp for the age alone, no jumps", () => {

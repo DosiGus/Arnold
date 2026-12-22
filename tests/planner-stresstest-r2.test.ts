@@ -182,6 +182,7 @@ describe("fixed hybrid weeks from the browser stress test", () => {
     runs: Weekday[];
     goal: TrainingPatch["primary_goal"];
     places: TrainingPatch["places"];
+    equipment?: TrainingPatch["equipment"];
     priority: TrainingPatch["priority_override"];
   }>([
     {
@@ -199,11 +200,12 @@ describe("fixed hybrid weeks from the browser stress test", () => {
     },
   ])(
     "named running days take precedence over a stale combine answer ($goal)",
-    async ({ runs, goal, places, priority }) => {
+    async ({ runs, goal, places, equipment, priority }) => {
       const r = await hybrid(["mon", "tue", "thu", "sat"], runs, {
         session_minutes: 60,
         primary_goal: goal,
         places,
+        equipment,
         priority_override: priority,
         strength_background: { recent: "regular", years: "gt3" },
         run: { weekdays: runs, background: { recent: "gt10", years: "gt3" } },

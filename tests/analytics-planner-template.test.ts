@@ -465,7 +465,7 @@ describe("E5 B cases", () => {
       expect(heavy).not.toContain(((d % 7) + 1) as IsoWeekday);
   });
 
-  test("B02 intermediate, 4 days, 60 min: upper/lower Mo Di Do Fr, legs 9 + 9", () => {
+  test("B02 intermediate, 4 days, 60 min: upper/lower Mo Di Do Fr, 23 leg sets in the filled hour", () => {
     const t = plan(p0());
     expect(week(t)).toEqual(["K0", "Kh", "R", "K0", "Kh", "R", "R"]);
     expect(t.sessions.map((s) => s.template)).toEqual([
@@ -475,8 +475,8 @@ describe("E5 B cases", () => {
       "lower_heavy",
     ]);
     expect(t.leg_split).toBe(true);
-    expect(t.leg_sets_per_week).toBe(18);
-    expect(t.days[1]!.leg_sets + t.days[4]!.leg_sets).toBe(18);
+    expect(t.leg_sets_per_week).toBe(23);
+    expect(t.days[1]!.leg_sets + t.days[4]!.leg_sets).toBe(23);
     expect(t.heavy_days_max).toBeNull();
   });
 
@@ -660,8 +660,11 @@ describe("E5 B cases", () => {
     expect(
       hosts.map((s) => s.budget_min - s.combine_run_min! - COMBINE_CHANGE),
     ).toEqual([60, 60]);
+    // The run is on top of the strength minutes (OR-108): 90 plus run and change.
     for (const s of hosts)
-      expect(s.planned_min!).toBeLessThanOrEqual(s.budget_min * 1.2);
+      expect(s.planned_min!).toBeLessThanOrEqual(
+        s.budget_min + s.combine_run_min! + COMBINE_CHANGE,
+      );
   });
 
   test("B19b 120 min combine: run 30, strength 85 (PB-05)", () => {

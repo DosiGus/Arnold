@@ -47,6 +47,38 @@ export interface PlanLimitFacts {
   training_weekdays?: ReadonlySet<IsoWeekday>;
   strength_weekdays?: ReadonlySet<IsoWeekday>;
   heavy_leg_days?: number;
+  /**
+   * Minutes of an average strength session, set only when they stay clearly
+   * below the asked ones (`strengthMinutesWanted`, Kevin 22.12.2026).
+   */
+  short_strength_min?: number;
+}
+
+/**
+ * Why the strength sessions stay below the asked time (22.12.2026): the
+ * planner fills them as far as the limits allow (template-fill.ts), what is
+ * left is said, never silent.
+ */
+function shortStrengthLine(
+  template: WeekTemplate,
+  profile: PlannerProfile,
+  facts: PlanLimitFacts,
+): string | null {
+  const minutes = facts.short_strength_min;
+  if (minutes === undefined || facts.strength_sessions === 0) return null;
+  const lead = `Deine Krafteinheiten dauern im Schnitt ${minutes} statt ${profile.session_minutes} Minuten.`;
+  const noExercise = template.notices.some(
+    (n) => n.code === "slot_dropped_no_candidate",
+  );
+  if (template.levels.strength === "beginner")
+    return `${lead} Zum Einstieg reichen deinen Muskeln weniger Sätze, mehr würde nur die Erholung kosten.`;
+  if (noExercise && profile.environment !== "gym")
+    return `${lead} Mit deinen Geräten gibt es dafür nicht genug passende Übungen, im Studio wäre mehr möglich.`;
+  return `${lead} Deine Muskeln bekommen damit schon so viele Sätze pro Woche, wie Arnold sinnvoll findet.${
+    facts.strength_sessions >= 4
+      ? " Mit weniger Krafttagen werden die einzelnen Einheiten länger."
+      : ""
+  }`;
 }
 
 /**
@@ -278,6 +310,24 @@ export function planLimitsOf(
     out.push("Eine Cardio-Einheit passt nicht mehr in deine Woche.");
   if (has("runner_strength_dropped_time"))
     out.push("Die kurze Kraft für Läufer passt nicht in deine Zeit und fehlt.");
+
+  // Answers with the old meaning of the days (`readsLegacyDays`) share them
+  // between strength and running: said, or three chosen days with two
+  // strength sessions look like a mistake (22.12.2026).
+  const chosenDays = profile.training_days?.length ?? 0;
+  if (
+    profile.modules.strength &&
+    profile.modules.running &&
+    profile.run_placement === "split" &&
+    profile.days_total === undefined &&
+    facts.strength_sessions > 0 &&
+    facts.strength_sessions < chosenDays
+  )
+    out.push(
+      `Deine ${chosenDays} gewählten Tage teilen sich Kraft und Laufen, darum stehen ${times(facts.strength_sessions, "Krafteinheit", "Krafteinheiten")} im Plan. Für Krafttraining an allen ${chosenDays} Tagen wähle in der Einrichtung Tage, Krafttage und Läufe neu.`,
+    );
+  const shortLine = shortStrengthLine(template, profile, facts);
+  if (shortLine !== null) out.push(shortLine);
 
   // Movements no exercise of the week covers.
   const missing = noticesOf("pattern_week_uncovered")
