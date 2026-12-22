@@ -20,6 +20,7 @@ const RUN = {
   base_minutes_per_week: 60,
   longest_run_4w_min: 30,
   preferred_environment: "outdoor",
+  background: { recent: "gt10", years: "1to3" },
 } as const;
 
 type Setup = {

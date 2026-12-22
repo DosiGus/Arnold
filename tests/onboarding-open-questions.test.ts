@@ -63,6 +63,30 @@ const ids = (profile: OnboardingProfile) =>
   openQuestions(profile, runSetupState(profile.training)).map((q) => q.id);
 
 describe("openQuestions", () => {
+  it("asks for the running status of a profile with numbers only (22.12.2026)", () => {
+    const numbers = {
+      goal: "fitness",
+      runs_per_week: 2,
+      base_minutes_per_week: 60,
+      longest_run_4w_min: 30,
+      preferred_environment: "outdoor",
+    } as const;
+    const base = merged(empty(), {
+      path: "arnold_plan",
+      person: { health_notice: NOTICE },
+      training: { ...TRAINING, run: numbers },
+    } as OnboardingProfilePatch);
+    expect(missingRequiredFields(base)).toContain("training.run.background");
+    expect(runSetupState(base.training).ready).toBe(false);
+    const known = merged(base, {
+      training: { run: { background: { recent: "gt10", years: "1to3" } } },
+    } as OnboardingProfilePatch);
+    expect(missingRequiredFields(known)).not.toContain(
+      "training.run.background",
+    );
+    expect(runSetupState(known.training).ready).toBe(true);
+  });
+
   it("asks required answers first, then run details, mobility, mobility details", () => {
     let profile = empty();
     expect(ids(profile)).toEqual(["path", "mobility"]);

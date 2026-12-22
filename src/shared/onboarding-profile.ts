@@ -304,9 +304,10 @@ export function runSetupState(training: OnboardingProfile["training"]): {
   const run = training.run;
   const ready =
     run !== undefined &&
-    (hasRunNumbers(run) ||
-      (((run.aims?.length ?? 0) > 0 || run.goal !== undefined) &&
-        isBackgroundComplete(run.background)));
+    ((run.aims?.length ?? 0) > 0 ||
+      run.goal !== undefined ||
+      hasRunNumbers(run)) &&
+    isBackgroundComplete(run.background);
   return { required, ready: !required || ready };
 }
 
@@ -350,8 +351,8 @@ function isAnswered(
     case "training.environment":
       return training[field.slice("training.".length) as "experience"] != null;
     // Running: the card's goals and status. A run profile named in full
-    // (runs, minutes, longest run, place) answers both, as it did before the
-    // card asked the status.
+    // (runs, minutes, longest run, place) answers the goals. The status is
+    // asked in any case: no plan can be built without it (22.12.2026).
     case "training.run.aims":
       return (
         (training.run?.aims?.length ?? 0) > 0 ||
@@ -359,10 +360,7 @@ function isAnswered(
         hasRunNumbers(training.run)
       );
     case "training.run.background":
-      return (
-        isBackgroundComplete(training.run?.background) ||
-        hasRunNumbers(training.run)
-      );
+      return isBackgroundComplete(training.run?.background);
     case "training.job":
       return training.job !== undefined;
     case "training.mobility_focus":
