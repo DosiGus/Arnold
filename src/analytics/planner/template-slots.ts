@@ -40,6 +40,7 @@ import {
   REP_RANGES,
   REST_BONUS_HIGH_DAMAGE_LEG_S,
   REST_MIN_S,
+  SESSION_SHORT_BELOW_RATIO,
   REST_SECONDS,
   RUNNER_FOOT_MIN,
   SHORT_SESSION_MAX_MIN,
@@ -47,6 +48,8 @@ import {
   RUNNER_MOBILITY_MIN_ART7,
   SUPERSET_DEFAULT_BELOW_MIN,
   SUPERSET_INTRA_REST_S,
+  SUPERSET_MIN_PER_EXERCISE_S,
+  SUPERSET_REST_STEP_S,
   TARGET_RIR,
   LEG_MUSCLES,
   LIGHT_LEG_RIR_MIN,
@@ -124,6 +127,8 @@ export interface SlotSpec {
    * created (no notice).
    */
   from_min?: number;
+  /** Opens only for a weekly movement no other place of the week trains. */
+  only_if_needed?: boolean;
 }
 
 /** Leg patterns of the slot tables (VA-4: exported, OR-47). */
@@ -432,6 +437,16 @@ export const TEMPLATE_SLOTS: Readonly<
     fillDelt("side"),
     fillDelt("rear"),
     fillArm("triceps"),
+    // Only for a week without another place for it (one or two strength days).
+    {
+      ...filler({
+        patterns: ["hinge", "hip_extension"],
+        role: "accessory",
+        sets: [2, 3],
+        leg_low_medium: true,
+      }),
+      only_if_needed: true,
+    },
   ],
   // Kevin 05.12.2026: a second chest press at another angle, so two upper
   // days reach the weekly range (one press alone capped chest at 8).
@@ -743,7 +758,11 @@ export interface SessionSlotsResult {
   /** Slots dropped for time (F64 step 8, E6 2.13 Zeit Schritt 5), with their representative. */
   dropped: Array<{ slot: SessionSlot; exercise_id: string }>;
   /** Places of the template without sets that have a fitting exercise (`with_offers`). */
-  offers: Array<{ slot: SessionSlot; exercise_id: string }>;
+  offers: Array<{
+    slot: SessionSlot;
+    exercise_id: string;
+    only_if_needed?: boolean;
+  }>;
 }
 
 /* ----------------------------------------------------------------- Helpers */
@@ -1613,7 +1632,8 @@ export function sessionSlots(input: SessionSlotsInput): SessionSlotsResult {
     }
   };
   const supersetsOk = profile.supersets_allowed;
-  const pairSupersets = (): boolean => {
+  /** Pairs antagonists while `wanted` says so; every pair by default. */
+  const pairSupersets = (wanted: () => boolean = () => true): boolean => {
     let paired = false;
     const free = built.filter(
       (b) =>
@@ -1623,6 +1643,7 @@ export function sessionSlots(input: SessionSlotsInput): SessionSlotsResult {
     for (let i = 0; i < free.length; i += 1) {
       const a = free[i] as Built;
       if (a.slot.superset_with !== null) continue;
+      if (!wanted()) break;
       for (let j = i + 1; j < free.length; j += 1) {
         const c = free[j] as Built;
         if (c.slot.superset_with !== null) continue;
@@ -1709,7 +1730,23 @@ export function sessionSlots(input: SessionSlotsInput): SessionSlotsResult {
     });
     run(4, () => {
       if (!supersetsOk) return false;
-      const paired = pairSupersets();
+      // 22.12.2026: pair by pair, only until it fits. Every pair at once took
+      // a session of 60 minutes down to 35.
+      const before = built.map((b) => b.slot.rest_s);
+      const paired = pairSupersets(() => over(TIME_PLANNER_TARGET));
+      // Where a pair saves more than the session was over, its members get
+      // longer rests again: a set less is no gain, an own rest is.
+      for (
+        let rest = SUPERSET_INTRA_REST_S + SUPERSET_REST_STEP_S;
+        paired &&
+        rest <= SUPERSET_MIN_PER_EXERCISE_S &&
+        (estimate().budget_ratio ?? 1) < SESSION_SHORT_BELOW_RATIO;
+        rest += SUPERSET_REST_STEP_S
+      )
+        built.forEach((b, i) => {
+          if (b.slot.superset_with !== null)
+            b.slot.rest_s = Math.min(rest, before[i]!);
+        });
       if (paired)
         notices.push({
           code: "superset_for_time",
@@ -1839,7 +1876,11 @@ export function sessionSlots(input: SessionSlotsInput): SessionSlotsResult {
       const top = rankedFor(slot, input, firstTop, usedIds)[0];
       if (!top) return;
       usedIds.add(top.exercise.exercise_id);
-      offers.push({ slot, exercise_id: top.exercise.exercise_id });
+      offers.push({
+        slot,
+        exercise_id: top.exercise.exercise_id,
+        ...(spec.only_if_needed ? { only_if_needed: true } : {}),
+      });
     });
   }
   // A-13 (W2-09a): no superset notice when shortening removed the partner.

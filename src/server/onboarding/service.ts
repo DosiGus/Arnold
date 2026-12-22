@@ -132,6 +132,7 @@ import {
 import { HEALTH_NOTICE_TEXT_VERSION } from "../../shared/health-notice.js";
 import {
   MIN_AGE_YEARS,
+  SESSION_SHORT_BELOW_RATIO,
   SETS_BELOW_MINIMUM_HINT,
 } from "../../analytics/planner/constants.js";
 import type { DraftStartLoads } from "../plan/service.js";
@@ -995,7 +996,7 @@ export class OnboardingService {
     if (this.runSetup(profile).ready) return;
     throw fail(
       "PROFILE_INCOMPLETE",
-      "Fürs Laufen fehlen noch die Laufangaben (Läufe und Minuten pro Woche, längster Lauf, Umfeld; ein Ziel ist freiwillig). Der Nutzer trägt sie in der Einrichtung beim Schritt Laufangaben ein.",
+      "Fürs Laufen fehlen noch die Laufangaben (Ziel und Trainingsstand: Läufe der letzten drei Monate und seit wann). Der Nutzer trägt sie in der Einrichtung beim Schritt Laufangaben ein.",
       ["run_profile: Laufangaben fehlen"],
     );
   }
@@ -1378,6 +1379,22 @@ export class OnboardingService {
         ...(wanted !== null
           ? { short_strength_min: summed.strength_minutes_per_session! }
           : {}),
+        weekly_sets_reached: weekly_sets.every(
+          (r) => r.min === null || r.sets >= r.min,
+        ),
+        ...(weeklyRuns.length > 0 &&
+        (scaffold.profile.run?.race_date ?? "") >=
+          localDay(this.clock().toISOString(), SETUP_TIME_ZONE)
+          ? { race_ahead: true }
+          : {}),
+        short_sessions: strength.flatMap((s) => {
+          const minutes = input.session_minutes[s.session_id]?.strength_minutes;
+          return s.preferred_weekday !== null &&
+            minutes != null &&
+            minutes < budget * SESSION_SHORT_BELOW_RATIO
+            ? [{ weekday: s.preferred_weekday as IsoWeekday, minutes }]
+            : [];
+        }),
       },
       (id) =>
         dataset.exercises.find((e) => e.exercise_id === id)?.name_de ?? null,

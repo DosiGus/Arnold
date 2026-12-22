@@ -10,6 +10,7 @@ import {
   BEGINNER_MAX_RUNS,
   BEGINNER_MAX_RUNS_NO_RECENT,
   BEGINNER_MAX_STRENGTH_DAYS_DEFAULT,
+  TAPER,
 } from "./constants.js";
 import type {
   IsoWeekday,
@@ -46,6 +47,12 @@ export interface PlanLimitFacts {
    * below the asked ones (`strengthMinutesWanted`, Kevin 22.12.2026).
    */
   short_strength_min?: number;
+  /** Strength sessions clearly shorter than asked, while the mean is not. */
+  /** Every group reaches its weekly range; false: time or the day stops it. */
+  weekly_sets_reached?: boolean;
+  /** A race still ahead. */
+  race_ahead?: boolean;
+  short_sessions?: ReadonlyArray<{ weekday: IsoWeekday; minutes: number }>;
 }
 
 /**
@@ -58,9 +65,18 @@ function shortStrengthLine(
   profile: PlannerProfile,
   facts: PlanLimitFacts,
 ): string | null {
-  const minutes = facts.short_strength_min;
-  if (minutes === undefined || facts.strength_sessions === 0) return null;
-  const lead = `Deine Krafteinheiten dauern im Schnitt ${minutes} statt ${profile.session_minutes} Minuten.`;
+  const mean = facts.short_strength_min;
+  const single = facts.short_sessions ?? [];
+  if (facts.strength_sessions === 0) return null;
+  if (mean === undefined && single.length === 0) return null;
+  const lead =
+    mean !== undefined
+      ? `Deine Krafteinheiten dauern im Schnitt ${mean} statt ${profile.session_minutes} Minuten.`
+      : `Dein Krafttraining dauert ${joinDe(
+          single.map(
+            (s) => `am ${WEEKDAY_DE[s.weekday - 1]!} etwa ${s.minutes}`,
+          ),
+        )} statt ${profile.session_minutes} Minuten.`;
   const noExercise = template.notices.some(
     (n) => n.code === "slot_dropped_no_candidate",
   );
@@ -68,6 +84,8 @@ function shortStrengthLine(
     return `${lead} Zum Einstieg reichen deinen Muskeln weniger Sätze, mehr würde nur die Erholung kosten.`;
   if (noExercise && profile.environment !== "gym")
     return `${lead} Mit deinen Geräten gibt es dafür nicht genug passende Übungen, im Studio wäre mehr möglich.`;
+  if (facts.weekly_sets_reached === false)
+    return `${lead} Ein weiterer Satz oder eine weitere Übung würde deine Zeit oder die Erholung deiner Muskeln überziehen.`;
   return `${lead} Deine Muskeln bekommen damit schon so viele Sätze pro Woche, wie Arnold sinnvoll findet.${
     facts.strength_sessions >= 4
       ? " Mit weniger Krafttagen werden die einzelnen Einheiten länger."
@@ -264,6 +282,18 @@ export function planLimitsOf(
     out.push("Eine Cardio-Einheit passt nicht mehr in deine Woche.");
   if (has("runner_strength_dropped_time"))
     out.push("Die kurze Kraft für Läufer passt nicht in deine Zeit und fehlt.");
+
+  // The race changes the last weeks (F47, F103): said when the plan is made.
+  const goal = profile.run?.goal;
+  if (
+    facts.race_ahead &&
+    facts.runs > 0 &&
+    goal !== undefined &&
+    goal !== "fitness"
+  )
+    out.push(
+      `Für deinen Wettkampf werden die Läufe in den letzten ${TAPER[goal].days} Tagen davor kürzer, ein Lauf oder eine Krafteinheit kann entfallen. So gehst du ausgeruht an den Start. Am Tag davor und am Wettkampftag lass das Krafttraining aus.`,
+    );
 
   // Answers with the old meaning of the days (`readsLegacyDays`) share them
   // between strength and running: said, or three chosen days with two

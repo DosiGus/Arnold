@@ -51,6 +51,7 @@ import {
   CORE_SETS_PER_WEEK,
   CORE_SETS_PER_WEEK_BEGINNER,
   FILL_FROM_RATIO,
+  FULL_WEEK_MAX_DAYS,
   FILL_MAX_ROUNDS,
   TIME_PLANNER_TARGET,
   SETS_BELOW_MINIMUM_HINT,
@@ -2344,6 +2345,14 @@ export function planTemplate(
   const prefer: Record<string, Pattern> = {};
   const restoredSets: Record<string, number> = { ...setsBySlot };
   const present = weekPatterns(final);
+  // 22.12.2026: one or two strength days hold every basic movement of the
+  // week, next to a run in small doses. What no place of theirs carries takes
+  // one the session could still open.
+  const fewDays = fullCount > 0 && fullCount <= FULL_WEEK_MAX_DAYS;
+  const offered =
+    fewDays && needs.some((n) => !n.some((p) => present.has(p)))
+      ? buildSessions(setsBySlot, new Set(), {}, true)
+      : null;
   for (const need of needs) {
     if (need.some((p) => present.has(p))) continue;
     let restored: string | null = null;
@@ -2370,9 +2379,35 @@ export function planTemplate(
             exercise_id:
               first.results.get(key)!.representatives[x.slot_id] ?? "",
           })),
+        ...(offered?.results.get(key)?.offers ?? []).map((o) => ({
+          exercise_id: o.exercise_id,
+          slot: {
+            ...o.slot,
+            pattern: traitsOf(byId.get(o.exercise_id)!).pattern,
+          },
+        })),
       ];
       const hit = options.find((d) => need.includes(d.slot.pattern));
       if (!hit) continue;
+      // Room on a light day: its other leg places come down to two sets.
+      if (
+        fewDays &&
+        session.leg_load === "light" &&
+        isLegExercise(hit.exercise_id)
+      ) {
+        const reps = final.results.get(key)!.representatives;
+        const legSlots = session.slots.filter((x) =>
+          isLegExercise(reps[x.slot_id] ?? ""),
+        );
+        if (SLOT_SETS_FLOOR * (legSlots.length + 1) <= LEG_DAY_CAP_LIGHT) {
+          for (const x of legSlots)
+            restoredSets[x.slot_id] = Math.min(x.sets_target, SLOT_SETS_FLOOR);
+          restoredSets[hit.slot.slot_id] = SLOT_SETS_FLOOR;
+          restored = hit.slot.slot_id;
+          present.add(hit.slot.pattern);
+          continue;
+        }
+      }
       // OR-53 Nr. 5 (W2-09b): unknown leg sets are unknown, not 0, so an
       // unknown light day takes no extra leg slot.
       const legNow = legSetsOf(itemsOf(session, final), musclesOf);
@@ -2962,7 +2997,13 @@ export function planTemplate(
               ...s.slots.map((x) =>
                 slotView(x, result.representatives[x.slot_id]!, x.sets_target),
               ),
-              ...result.offers.map((o) => slotView(o.slot, o.exercise_id, 0)),
+              ...result.offers
+                .map((o) => ({
+                  only: o.only_if_needed === true,
+                  view: slotView(o.slot, o.exercise_id, 0),
+                }))
+                .filter(({ only, view }) => !only || view.needed)
+                .map(({ view }) => view),
             ],
           };
         });

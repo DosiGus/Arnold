@@ -275,6 +275,18 @@ export const LONG_SESSION_FULL_MIN = 90;
  */
 export const FILL_FROM_RATIO = 0.95;
 
+/**
+ * strength days/week. Source: owner 22.12.2026: up to here the week holds
+ * every basic movement (knee, hip, push, pull), also next to runs.
+ */
+export const FULL_WEEK_MAX_DAYS = 2;
+
+/**
+ * share of the session time. Source: owner 22.12.2026: a strength session
+ * below it is filled another way, or the card says why it is shorter.
+ */
+export const SESSION_SHORT_BELOW_RATIO = 0.85;
+
 /** steps. Loop guard of the fill, no training value. */
 export const FILL_MAX_ROUNDS = 40;
 
@@ -541,6 +553,9 @@ export const SUPERSET_INTRA_REST_S = 60;
 
 /** s. Source: F36. */
 export const SUPERSET_MIN_PER_EXERCISE_S = 120;
+
+/** s. Step in which a pair gets rest back, no training value. */
+export const SUPERSET_REST_STEP_S = 15;
 
 /** min. Source: E16. */
 export const SUPERSET_DEFAULT_BELOW_MIN = 30;
@@ -1602,6 +1617,16 @@ export const CONSTANT_META = {
     source: "Kevin 22.12.2026",
     evidence: "produkt",
   },
+  FULL_WEEK_MAX_DAYS: {
+    unit: "strength days/week",
+    source: "Owner 22.12.2026",
+    evidence: "produkt",
+  },
+  SESSION_SHORT_BELOW_RATIO: {
+    unit: "share of the session time",
+    source: "Owner 22.12.2026",
+    evidence: "produkt",
+  },
   FILL_MAX_ROUNDS: { unit: "steps", source: "loop guard", evidence: "produkt" },
   SESSION_CAP_FRACTIONAL: {
     unit: "sets/group/session",
@@ -1818,6 +1843,7 @@ export const CONSTANT_META = {
     source: "F36",
     evidence: "faustregel",
   },
+  SUPERSET_REST_STEP_S: { unit: "s", source: "rounding", evidence: "produkt" },
   SUPERSET_DEFAULT_BELOW_MIN: {
     unit: "min",
     source: "E16",
