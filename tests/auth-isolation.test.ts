@@ -384,13 +384,38 @@ describe("tool guard in enforced mode", () => {
 
     await repository.setStatus(first!.userId, "DISABLED");
 
+    // The next call is a new request and brings its own verified token.
     const error = await guard
-      .authorize("get_arnold_dashboard", "AUTHENTICATED_READ", ctxWith(auth))
+      .authorize(
+        "get_arnold_dashboard",
+        "AUTHENTICATED_READ",
+        ctxWith(authFor("subject-alice", [ARNOLD_SCOPES.read])),
+      )
       .then(
         () => null,
         (caught: unknown) => caught,
       );
     expect(isAuthError(error, "ACCOUNT_DISABLED")).toBe(true);
+  });
+
+  it("looks the account up once per request, and again for the next one", async () => {
+    const repository = new InMemoryIdentityRepository();
+    const lookups = vi.spyOn(repository, "register");
+    const guard = guardWith(repository);
+    const request = authFor("subject-alice", [ARNOLD_SCOPES.read]);
+    // Gate, runtime and guard of one request share the verified token object.
+    const [a, b] = await Promise.all([
+      guard.authorize("get_workout", "AUTHENTICATED_READ", ctxWith(request)),
+      guard.authorize("get_workout", "AUTHENTICATED_READ", ctxWith(request)),
+    ]);
+    expect(a).toBe(b);
+    expect(lookups).toHaveBeenCalledTimes(1);
+    await guard.authorize(
+      "get_workout",
+      "AUTHENTICATED_READ",
+      ctxWith(authFor("subject-alice", [ARNOLD_SCOPES.read])),
+    );
+    expect(lookups).toHaveBeenCalledTimes(2);
   });
 
   it("reports a refusal to the audit sink without token material", async () => {
