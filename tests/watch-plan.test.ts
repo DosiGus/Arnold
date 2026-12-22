@@ -642,6 +642,42 @@ describe("watch plan with hold, superset and cardio (W5-03)", () => {
     expect(directory.v).not.toBe(planMark(watchPlanView(data)));
   });
 
+  it("names the weekday of each strength day, and when the next one was last done (0.4.0)", () => {
+    const data = holdDataset();
+    const plain = buildDirectory(watchPlanView(data), "de");
+    expect(plain.days.every((d) => d.wd === undefined && d.ld === undefined)) // no fixed days
+      .toBe(true);
+    const weekdays = { "fixture-push": 1, "fixture-hold": 4 } as const;
+    const done = (date: string, session: string, status = "completed") => ({
+      ...demoHistoryDataset(TODAY).workouts[0]!,
+      workout_id: `w-${date}-${session}-${status}`,
+      workout_date_local: date,
+      plan_version_id: "fixture-plan-v1",
+      session_id: session,
+      status,
+    });
+    const view = watchPlanView({
+      ...data,
+      planItems: data.planItems.map((i) => ({
+        ...i,
+        preferred_weekday: weekdays[i.session_id as keyof typeof weekdays],
+      })),
+      workouts: [
+        done("2026-07-06", "fixture-push"),
+        done("2026-07-02", "fixture-hold"),
+        done("2026-06-25", "fixture-hold"),
+        done("2026-07-09", "fixture-hold", "voided"),
+      ],
+    } as never);
+    const directory = buildDirectory(view, "de");
+    expect(WatchPlanDirectorySchema.parse(directory)).toEqual(directory);
+    expect(directory.next).toBe("fixture-hold");
+    expect(directory.days.map((d) => [d.id, d.wd, d.ld])).toEqual([
+      ["fixture-push", 1, undefined],
+      ["fixture-hold", 4, "2026-07-02"],
+    ]);
+  });
+
   it("cardio moves the plan mark; without it the mark is the strength one", () => {
     const withCardio = watchPlanView(holdDataset(true));
     const without = watchPlanView(holdDataset(false));
@@ -750,6 +786,9 @@ describe("watch plan with hold, superset and cardio (W5-03)", () => {
       planItems: week.planItems.map((i) => ({
         ...i,
         superset_group: 1 + (i.exercise_order % 3),
+        // From app 0.4.0 every day carries its weekday and its cardio.
+        preferred_weekday: 1,
+        cardio_finisher_min: 30,
       })),
       planCardioSessions: cardio,
     });

@@ -1,5 +1,7 @@
 import Toybox.Activity;
+import Toybox.Graphics;
 import Toybox.Lang;
+import Toybox.Math;
 import Toybox.Test;
 
 // Cardio recorded on the watch (0.4.0): the session, its request, the journal, and the cards of the start screen.
@@ -307,6 +309,14 @@ function theCardioScreensFitTheDisplay(logger as Logger) as Boolean {
     }
     f = CardioScreen.face(s, 128);
     Expect.equal(f.timeLength, 195);
+    Expect.equal(f.hero, "65:00");
+    for (var k = 0; k < 7; k++) {                          // 100 minutes: hours, with their unit
+        rig.clock.now += 300;
+        s.tick();
+    }
+    f = CardioScreen.face(s, 128);
+    Expect.equal(f.hero, "1:40");
+    Expect.equal(f.sub, HomeScreen.text(Rez.Strings.CardioHours) + " · " + Lang.format(HomeScreen.text(Rez.Strings.CardioOf), [120]));
     Instrument.draw(dc, f);
     s.pause();
     Instrument.draw(dc, CardioScreen.face(s, 128));
@@ -341,5 +351,83 @@ function theHeartRateOfCardioIsKeptOnlyWithConsent(logger as Logger) as Boolean 
         Expect.equal(source.reads > 0, on == 1);
         Expect.equal(rig.outbox.count(), 1);               // the session itself never waits for the consent
     }
+    return true;
+}
+
+// ---- The weekday of the strength day (point "rest day") ----
+
+(:test)
+function onARestDayTheStartCardNamesTheDayOfTheNextTraining(logger as Logger) as Boolean {
+    var rig = new CardioPlayRig();                         // today is a Saturday
+    var german = HomeScreen.text(Rez.Strings.CardioBike).equals("Rad");
+    var cases = [
+        // weekday, last done, the word, which card comes first
+        [null, null, german ? "Heute" : "Today", HomeStop.STOP_STRENGTH],
+        [6, null, german ? "Heute" : "Today", HomeStop.STOP_STRENGTH],
+        [6, "2026-11-07", german ? "Heute" : "Today", HomeStop.STOP_STRENGTH],
+        [7, null, german ? "Morgen" : "Tomorrow", HomeStop.STOP_CARDIO],
+        [4, null, german ? "Noch offen" : "Still open", HomeStop.STOP_STRENGTH],
+        [4, "2026-11-12", german ? "Donnerstag" : "Thursday", HomeStop.STOP_CARDIO],
+        [1, "2026-11-09", german ? "Montag" : "Monday", HomeStop.STOP_CARDIO],
+        [6, "2026-11-14", german ? "Samstag" : "Saturday", HomeStop.STOP_CARDIO]
+    ] as Array;
+    var dc = LayoutRig.dc();
+    for (var i = 0; i < cases.size(); i++) {
+        var c = cases[i] as Array;
+        rig.put(null);
+        var dir = rig.run.plan.cache.directory() as Dictionary;
+        var day = (dir["days"] as Array)[1] as Dictionary;
+        if (c[0] != null) {
+            day["wd"] = c[0];
+        }
+        if (c[1] != null) {
+            day["ld"] = c[1];
+        }
+        Test.assert(rig.run.plan.cache.putDirectory(dir, rig.clock.now));
+        var picker = new SessionPicker();
+        var rows = rig.rows();
+        Expect.equal(rows[0].kind, HomeStop.STOP_STRENGTH);
+        var face = HomeCards.face(rows[0], rig.run.plan.sync, picker, 0, 0);
+        var alone = i >= 4;                       // a long word stands alone
+        Expect.equal(face.top[0], alone ? c[2] as String : (c[2] as String) + " · " + HomeScreen.text(Rez.Strings.CardStrength));
+        Expect.equal(rig.selected().kind, c[3] as Object or Null);
+        Instrument.draw(dc, face);
+    }
+    // saved on this watch a moment ago: the server's word is not needed
+    rig.put(null);
+    var loaded = rig.run.plan.cache.directory() as Dictionary;
+    var saturday = (loaded["days"] as Array)[1] as Dictionary;
+    saturday["wd"] = 6;
+    Expect.equal(StrengthDay.due(saturday, 20771, 20771), HomeStop.DUE_LATER);
+    return true;
+}
+
+(:test)
+function theNewCardTextsStayInsideTheRing(logger as Logger) as Boolean {
+    var dc = LayoutRig.dc();
+    // the free width of the round display at the height of the first line of a card (260 px grid: 122 radius, line at
+    // 54 with a title and at 68 without; half a line of text above it)
+    var half = dc.getFontHeight(Graphics.FONT_TINY) * 130 / dc.getWidth();
+    var strength = HomeScreen.text(Rez.Strings.CardStrength);
+    var texts = [] as Array<String>;
+    for (var wd = 1; wd <= 7; wd++) {
+        texts.add(HomeScreen.text(StrengthDay.name(wd)));
+    }
+    texts.add(HomeScreen.text(Rez.Strings.DayOpen));
+    texts.add(HomeScreen.text(Rez.Strings.DayTomorrow) + " · " + strength);
+    texts.add(HomeScreen.text(Rez.Strings.CardioAfter));
+    texts.add(HomeScreen.text(Rez.Strings.CardioWeekHead));
+    texts.add(HomeScreen.text(Rez.Strings.CardioFree));
+    for (var i = 0; i < texts.size(); i++) {
+        var y = 130 - ((i < 9 ? 54 : 68) - half);
+        var free = 2 * Math.sqrt(118 * 118 - y * y);
+        var width = dc.getTextWidthInPixels(texts[i], Graphics.FONT_TINY) * 260 / dc.getWidth();
+        logger.debug(texts[i] + ": " + width + " of " + free.toNumber());
+        Test.assert(width <= free);
+    }
+    // the widest the hero of a cardio session gets (minutes up to 99:59, then hours)
+    var hero = dc.getTextWidthInPixels("10:00", Instrument.heroFont()) * 260 / dc.getWidth();
+    logger.debug("hero " + hero);
+    Test.assert(hero <= 228);
     return true;
 }

@@ -346,4 +346,14 @@
     <string id="CardioWeekHead">This week</string>
     <string id="CardioPlan">Plan</string>
     <string id="CardioOther">Other</string>
+    <string id="CardioHours">h</string>
+    <string id="DayOpen">Still open</string>
+    <string id="DayTomorrow">Tomorrow</string>
+    <string id="Day1">Monday</string>
+    <string id="Day2">Tuesday</string>
+    <string id="Day3">Wednesday</string>
+    <string id="Day4">Thursday</string>
+    <string id="Day5">Friday</string>
+    <string id="Day6">Saturday</string>
+    <string id="Day7">Sunday</string>
 </strings>

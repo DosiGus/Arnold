@@ -128,7 +128,9 @@ export const WatchPlanMarkSchema = z.string().regex(/^[0-9a-f]{16}$/);
  * cr=1 the server takes it; cardio[].o=position of the session in the plan,
  * sent back with the result; cardio[].ld=local date it was last done, so the
  * watch hides it for the rest of that week; days[].cf=minutes of easy cardio
- * after that strength day. */
+ * after that strength day. days[].wd=ISO weekday of a strength day, absent
+ * when it has none; days[].ld (next day only)=local date it was last done, so
+ * the watch says "Wednesday" on a rest day instead of "Today". */
 export const WatchCardioSchema = z.strictObject({
   wd: z.number().int().min(1).max(7).optional(),
   m: z.number().int().min(1).max(600),
@@ -152,6 +154,8 @@ export const WatchPlanDirectorySchema = z
           m: integer.nullable(),
           tag: text,
           cf: positive.max(60).optional(),
+          wd: z.number().int().min(1).max(7).optional(),
+          ld: z.iso.date().optional(),
         }),
       )
       .min(1),

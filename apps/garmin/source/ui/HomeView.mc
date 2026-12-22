@@ -280,7 +280,7 @@ module HomeCards {
         return f;
     }
 
-    // "Today · Strength", the day's name, exercises | minutes, a ring of one dark segment per exercise,
+    // "Today · Strength" (on a rest day the day it is planned for), the day's name, exercises | minutes, a ring of one dark segment per exercise,
     // how current the plan is at the bottom. Without a stored plan: why, and what to do.
     function strength(f as InstrumentFace, stop as HomeStop, sync as PlanSync, picker as SessionPicker, now as Number) as Void {
         var dir = sync.cache.directory();
@@ -290,6 +290,9 @@ module HomeCards {
         }
         var day = picker.selectedDay(dir) as Dictionary;
         training(f, stop.name, day["c"] as Number, stop.minutes);
+        if (!stop.head.equals("")) {
+            f.top = [stop.head] as Array<String>;
+        }
         if (sync.cache.dayState(day) == PlanCache.DAY_MISSING) {
             f.bottom = HomeScreen.text(Rez.Strings.HomeDayNotLoaded);
             f.bottomColor = Instrument.WARN;

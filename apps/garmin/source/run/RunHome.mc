@@ -16,6 +16,12 @@ class HomeStop {
         STOP_CARDIO_PICK     // free cardio: the open sessions of the week and the devices
     }
 
+    enum Due {
+        DUE_TODAY,    // its weekday is today, or the plan names no weekday
+        DUE_OPEN,     // its weekday has passed this week and it was not done
+        DUE_LATER     // another day comes first: this is a rest day for strength
+    }
+
     var kind as Number;
     var id as String;      // id of the planned run, else ""
     var text as String;    // the row as shown
@@ -23,6 +29,8 @@ class HomeStop {
     var morning as Boolean; // the open morning routine: on top and preselected (MOB-008)
     var name as String or Null;      // for the card: the name alone ("Zone 2"), without the minutes
     var minutes as Number or Null;   // planned minutes, null when unknown (never 0)
+    var due as Number = DUE_TODAY;   // the strength day: when it is due
+    var today as Boolean = false;    // a cardio session of the plan with today as its day
     var detail as String = "";       // W5-07: the intensity word of a cardio card
     var head as String = "";         // the grey line of a cardio card: "Today · Cardio", "This week", "After training"
     var goal as CardioGoal or Null = null;   // what START records; null: nothing (a server that does not take it)
@@ -106,7 +114,15 @@ class RunHome {
         if (finisher != null) {
             out.add(finisher as HomeStop);
         }
-        out.add(new HomeStop(HomeStop.STOP_STRENGTH, "", strengthText(plan, picker)).with(strengthName(plan, picker), strengthMinutes(plan, picker)));
+        var training = new HomeStop(HomeStop.STOP_STRENGTH, "", strengthText(plan, picker)).with(strengthName(plan, picker), strengthMinutes(plan, picker));
+        var dir = plan.cache.directory();
+        if (dir != null) {
+            var day = picker.selectedDay(dir) as Dictionary;
+            var saved = new CardioNotes(plan.cache.store()).strengthDay(day["id"] as String);
+            training.due = StrengthDay.due(day, localDay(), saved);
+            training.head = StrengthDay.head(day, localDay(), training.due);
+        }
+        out.add(training);
         var cardioRows = cardioStops(plan);
         for (var c = 0; c < cardioRows.size(); c++) {
             out.add(cardioRows[c]);
@@ -206,6 +222,9 @@ class RunHome {
             var row = new HomeStop(HomeStop.STOP_CARDIO, i.toString(), Lang.format(HomeScreen.text(Rez.Strings.HomeCardioRow), [withMinutes(words, minutes)]));
             row.with(label, minutes);
             row.detail = intensity;
+            if (wd != null) {
+                row.today = true;
+            }
             row.head = wd == null ? HomeScreen.text(Rez.Strings.CardioWeekHead) : HomeCards.today(Rez.Strings.CardCardio);
             if (plan.cache.takesCardio() && entry["o"] instanceof Number) {
                 row.goal = CardioGoal.planned(entry, version);
@@ -292,7 +311,17 @@ class RunHome {
             }
         }
         if (plan.cache.directory() != null) {
-            return 0;
+            var strength = 0;
+            var cardio = -1;
+            for (var s = 0; s < rows.size(); s++) {
+                if (rows[s].kind == HomeStop.STOP_STRENGTH) {
+                    strength = s;
+                } else if (rows[s].today && cardio < 0) {
+                    cardio = s;
+                }
+            }
+            // The training, except on a day that has only cardio.
+            return cardio >= 0 && rows[strength].due == HomeStop.DUE_LATER ? cardio : strength;
         }
         for (var k = 0; k < rows.size(); k++) {
             if (rows[k].kind == HomeStop.STOP_FREE) {

@@ -6,6 +6,8 @@ import Toybox.WatchUi;
 // The screens of a cardio session, in the Instrument design: the time as the one big value, the heart rate at the
 // bottom, a ring that fills up to the planned minutes. Plain data, so tests read it.
 module CardioScreen {
+    const HOURS_FROM_S as Number = 6000;
+
     function face(session as CardioSession, heartRate as Number or Null) as InstrumentFace {
         var f = new InstrumentFace();
         var paused = session.isPaused();
@@ -13,10 +15,15 @@ module CardioScreen {
         var target = session.targetSeconds();
         var reached = target != null && seconds >= (target as Number);
         f.top = [session.goal.name()] as Array<String>;
-        f.hero = TrainingText.clock(seconds);
+        f.hero = seconds < HOURS_FROM_S ? TrainingText.clock(seconds) : (seconds / 3600).toString() + ":" + (seconds / 60 % 60).format("%02d");
         f.heroColor = paused ? Instrument.LABEL : Graphics.COLOR_WHITE;
         if (target != null) {
             f.sub = Lang.format(HomeScreen.text(Rez.Strings.CardioOf), [session.goal.minutes as Number]);
+        }
+        if (seconds >= HOURS_FROM_S) {
+            // "100:00" does not fit the display: hours and minutes then, with their unit.
+            var hours = HomeScreen.text(Rez.Strings.CardioHours);
+            f.sub = f.sub == null ? hours : hours + " · " + (f.sub as String);
         }
         if (paused) {
             f.bottom = HomeScreen.text(Rez.Strings.MobPaused);

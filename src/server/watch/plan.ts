@@ -372,6 +372,33 @@ function finisherOf(dataset: ArnoldDataset, proposal: SessionProposal) {
   return minutes.length ? { cf: Math.max(...minutes) } : {};
 }
 
+/** The usual weekday of a strength day and, for the next one, when it was last done. */
+function weekdayOf(
+  dataset: ArnoldDataset,
+  proposal: SessionProposal,
+  isNext: boolean,
+) {
+  const wd = dataset.planItems.find(
+    (i) =>
+      i.plan_version_id === proposal.plan_version_id &&
+      i.session_id === proposal.session_id &&
+      i.status === "active" &&
+      i.preferred_weekday !== undefined,
+  )?.preferred_weekday;
+  if (wd === undefined) return {};
+  const done = isNext
+    ? dataset.workouts
+        .filter(
+          (w) =>
+            w.status === "completed" && w.session_id === proposal.session_id,
+        )
+        .map((w) => w.workout_date_local)
+        .sort()
+        .at(-1)
+    : undefined;
+  return { wd, ...(done ? { ld: done } : {}) };
+}
+
 /**
  * The directory without envelope and mark, in one language. `cardio` appears
  * only when the plan has cardio sessions, so a plan without them hashes and
@@ -384,6 +411,10 @@ function directoryCore(
 ) {
   const { plan, proposals } = activePlan(dataset);
   const next = nextSession(prepareAnalyticsInput(dataset, ALL));
+  const nextId =
+    next && proposals.some((p) => p.session_id === next.session_id)
+      ? next.session_id
+      : proposals[0]!.session_id;
   const days = proposals.map((proposal) => ({
     id: proposal.session_id,
     n: proposal.session_name,
@@ -406,13 +437,11 @@ function directoryCore(
           ),
     tag: etagOf(sessionBody(dataset, proposal, lang)),
     ...finisherOf(dataset, proposal),
+    ...weekdayOf(dataset, proposal, proposal.session_id === nextId),
   }));
   const head = {
     p: plan.plan_version_id,
-    next:
-      next && days.some((d) => d.id === next.session_id)
-        ? next.session_id
-        : days[0]!.id,
+    next: nextId,
     days,
   };
   // The cardio list is display only: it gives way before the strength days

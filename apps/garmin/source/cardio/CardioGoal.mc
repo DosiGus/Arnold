@@ -77,6 +77,15 @@ class CardioNotes {
         write(notes);
     }
 
+    // The local day this strength day was last saved on this watch, or null.
+    function strengthDay(dayId as String) as Number or Null {
+        var notes = read();
+        if (!dayId.equals(notes["s"] as Object or Null) || !(notes["sd"] instanceof Number)) {
+            return null;
+        }
+        return notes["sd"] as Number;
+    }
+
     function done(goal as CardioGoal, localDay as Number) as Void {
         var notes = read();
         if (goal.afterStrength) {
