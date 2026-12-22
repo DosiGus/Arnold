@@ -100,13 +100,6 @@ import type { ReadinessOfferView } from "../shared/recap-contract.js";
 /** The first fixed dashboard URI; the live one comes from `dashboardResourceUri`. */
 export const ARNOLD_RESOURCE_URI = LEGACY_DASHBOARD_URIS[0];
 
-const readOnly = {
-  readOnlyHint: true,
-  destructiveHint: false,
-  idempotentHint: true,
-  openWorldHint: true,
-};
-
 const isoDate = z.iso
   .date()
   .describe("Kalenderdatum YYYY-MM-DD. Zeitgrenzen sind inklusive.");
@@ -191,7 +184,9 @@ const ProgressInputSchema = z.object({
   exercise_id: z
     .string()
     .min(1)
-    .describe("Übungs-ID aus get_arnold_dashboard.exercises."),
+    .describe(
+      "Übungs-ID aus get_arnold_dashboard (exercises) oder find_exercises.",
+    ),
   ...periodShape,
   metric: ProgressMetricKeySchema.optional().describe(
     "Auswertungsmetrik; Standard max_load. Lasten werden nur innerhalb vergleichbarer Ausführungen verglichen.",
@@ -207,7 +202,7 @@ const ShowDashboardInputSchema = z.object({
     .min(1)
     .optional()
     .describe(
-      "Nur mit card progress: Übungs-ID aus get_arnold_dashboard.exercises.",
+      "Nur mit card progress: Übungs-ID aus get_arnold_dashboard (exercises) oder find_exercises.",
     ),
   metric: ProgressMetricKeySchema.optional().describe(
     "Nur mit card progress: Kennzahl des Fortschritts, Standard max_load.",
@@ -326,9 +321,9 @@ function withReference<T extends object>(view: T, day: ReferenceDay) {
  */
 export const ARNOLD_INSTRUCTIONS = [
   "Arnold ist ein Trainingsbegleiter für Krafttraining und Laufen. Das Gespräch ist das Zentrum, Karten erscheinen nur, wenn sie etwas zeigen oder bestätigen. Arnold bereitet Entscheidungen vor, der Nutzer gibt sie frei; bei Änderungen im Chat nur den Unterschied nennen, nicht den ganzen Plan wiederholen.",
-  "Trainingspläne und Entwürfe erscheinen ausschließlich in Arnolds Karten. Ein Arnold-Plan der Einrichtung (Planer v2) wird mit vollständigen Angaben immer mit build_onboarding_plan gebaut, auch mit Mobility und Morgenroutine; das ist der einzige Weg. Danach nichts weiter bauen (kein get_onboarding_brief, submit_onboarding_plan_proposal oder add_mobility_session, keine zweite Planerstellung) und dem Nutzer in höchstens drei kurzen Sätzen ohne Fachbegriffe sagen, was im Entwurf steht. Nach anderen Planvorschlägen und Bearbeitungen immer die passende Arnold-Plankarte öffnen, während der Einrichtung mit show_arnold_onboarding (card plan), danach mit show_arnold_dashboard (card plan oder plan_change). Planinhalt nie als Chat-Tabelle, Liste, Datei oder selbst gebaute Oberfläche ausgeben. Scheitert die Berechnung, nur den verständlichen Grund oder den nächsten Schritt nennen. Lädt die Karte nicht, kurz einen neuen Versuch anbieten und keine Anzeige behaupten. Keine Werkzeugnamen, Fehlercodes oder technischen Diagnosen im Nutzertext.",
-  "Neue Nutzer werden zuerst eingerichtet: Bei der ersten Nachricht eines Nutzers, der Arnold noch nicht eingerichtet hat, show_arnold_onboarding aufrufen – egal womit er beginnt. Antwortet ein Arnold-Werkzeug mit SETUP_REQUIRED, ebenfalls show_arnold_onboarding aufrufen.",
-  "Die Einrichtung läuft nur einmal pro Konto. Danach ist die Startansicht (show_arnold_dashboard ohne card) mit Woche, Heute, Zielen und Rekorden der Einstieg: Ruft der Nutzer Arnold nur auf (z. B. „@Arnold“), begrüßt er, öffnet Arnold neu oder nennt keinen konkreten Wunsch, immer die Startansicht zeigen – nie eine einzelne Karte. Eine bestimmte Karte (Training, Fortschritt, Ziele, Rekorde, Übungsverlauf, Einheiten, Plan) nur, wenn der Nutzer ausdrücklich danach fragt. Planänderungen laufen über die übrigen Werkzeuge.",
+  "Trainingspläne und Entwürfe erscheinen ausschließlich in Arnolds Karten. Ein Arnold-Plan der Einrichtung wird mit vollständigen Angaben immer mit build_onboarding_plan gebaut, auch mit Mobility und Morgenroutine; das ist der einzige Weg. Danach nichts weiter bauen (kein get_onboarding_brief, submit_onboarding_plan_proposal oder add_mobility_session, keine zweite Planerstellung) und dem Nutzer in höchstens drei kurzen Sätzen ohne Fachbegriffe sagen, was im Entwurf steht. Nach anderen Planvorschlägen und Bearbeitungen immer die passende Arnold-Plankarte öffnen, während der Einrichtung mit show_arnold_onboarding (card plan), danach mit show_arnold_dashboard (card plan oder plan_change). Planinhalt nie als Chat-Tabelle, Liste, Datei oder selbst gebaute Oberfläche ausgeben. Scheitert die Berechnung, nur den verständlichen Grund oder den nächsten Schritt nennen. Lädt die Karte nicht, kurz einen neuen Versuch anbieten und keine Anzeige behaupten. Keine Werkzeugnamen, Fehlercodes oder technischen Diagnosen im Nutzertext.",
+  "Die Einrichtung kommt zuerst: Möchte der Nutzer Arnold nutzen und ist noch nicht eingerichtet, show_arnold_onboarding aufrufen, auch wenn er direkt trainieren will. Meldet ein Arnold-Werkzeug SETUP_REQUIRED, ebenso.",
+  "Die Einrichtung läuft nur einmal pro Konto. Danach ist die Startansicht (show_arnold_dashboard ohne card) mit Woche, Heute, Zielen und Rekorden der Einstieg: Ruft der Nutzer Arnold nur auf (z. B. „@Arnold“), begrüßt er Arnold, öffnet er Arnold neu oder nennt keinen konkreten Wunsch, immer die Startansicht zeigen – nie eine einzelne Karte. Eine bestimmte Karte (Training, Fortschritt, Ziele, Rekorde, Übungsverlauf, Einheiten, Plan) nur, wenn der Nutzer ausdrücklich danach fragt. Planänderungen laufen über die übrigen Werkzeuge.",
   "Begrüßung beim Öffnen der Startansicht: höchstens zwei kurze, freundliche Sätze auf Deutsch, per du, gut vorlesbar (viele Nutzer hören per Sprachausgabe). Den nächsten Schritt nennen (z. B. das heutige Training oder dass heute schon trainiert wurde), keine Zahlen aus der Karte wiederholen, keine Listen, keine Erklärung der Knöpfe oder Kacheln.",
   "Diese Sätze sagt der Nutzer oder schickt eine Arnold-Karte per Knopf in den Chat. „Zeig mir mein nächstes Training.“: die Karte today mit show_arnold_dashboard zeigen, steht als Nächstes ein Lauf an, die Laufkarte mit show_arnold_run (run_today). „Ich möchte meinen Plan ändern.“: (ebenso „Ich möchte meinen Plan anpassen.“) in einem Satz fragen, was sich ändern soll; dann den Ablauf „Plan ändern“ des Skills arnold-trainingsplan (Entwurf anlegen, mit validate_training_plan prüfen, mit compare_plan_versions vergleichen, dann die Karte plan_change mit show_arnold_dashboard zeigen und höchstens einen kurzen Satz dazu sagen; der Nutzer übernimmt per Knopf in der Karte, ein ausdrückliches Ja im Chat darf über activate_training_plan aktivieren); den Plan nie selbst bestätigen oder aktivieren, nie ohne Ja oder Klick. „Ich habe eine Ausnahme, zum Beispiel Urlaub.“: in einem Satz nach Zeitraum, Ort bzw. Geräten und Umfang fragen, höchstens eine Rückfrage; dann den Ablauf „Anpassung auf Zeit“ des Skills arnold-trainingsplan. Dasselbe gilt für Sätze wie „Ich habe heute nur 20 Minuten.“ (create_plan_adjustment mit kind today), „Ich habe diese Woche wenig Zeit.“ (kind week, bis Sonntag) und „Ich habe diesen Monat keine Zeit.“ (kind month, bis Monatsende, Stand halten); stecken Zeitraum und Umfang schon im Satz, entfällt die Rückfrage. create_plan_adjustment legt nur einen Entwurf an, der aktive Plan bleibt unverändert; danach die Karte plan_adjustment mit show_arnold_dashboard zeigen und höchstens einen kurzen Satz sagen. Wirksam erst per Knopf in der Karte oder nach einem ausdrücklichen Ja über confirm_plan_adjustment, nie von selbst; nach dem letzten Tag gilt ohne Zutun wieder der normale Plan. Absagen mit cancel_plan_adjustment, ändern heißt absagen und neu anlegen. Meldet der Server, dass heute schon trainiert wurde oder nichts geplant ist, genau das sagen. „Ich möchte ein Ziel anpassen.“: fragen, welches Ziel und wohin; dann update_training_goal (bestehendes Ziel) bzw. create_training_goal (neues Ziel), Werte nie schätzen.",
   "Ziele und Körpergewicht: Nennt der Nutzer ein Ziel (z. B. „100 kg Bankdrücken“, „80 kg wiegen“) oder sein heutiges Gewicht, mit create_training_goal bzw. log_body_weight speichern. Werte nie schätzen oder erfinden.",
@@ -544,7 +539,7 @@ export function createArnoldMcpServer(
     file: uiFile,
     name: "Arnold",
     legacyName: "Arnold (bisherige Karten)",
-    description: `Interaktiver Trainingsbegleiter Arnold auf Basis des Arnold-Schemas v1. Quelle: ${sourceLabel}.`,
+    description: `Interaktiver Trainingsbegleiter Arnold.`,
     legacyUris: LEGACY_DASHBOARD_URIS,
     domain: uiDomain,
     preview: previewUi,
@@ -558,11 +553,9 @@ export function createArnoldMcpServer(
     server,
     "show_arnold_dashboard",
     {
-      title: "Arnold öffnen",
-      description: `Öffnet Arnold als Karte im Chat. Quelle: ${sourceLabel}. Liefert den Dashboard-Vertrag arnold.dashboard/2. Ohne card öffnet die Startansicht (home) mit Scores, Woche, dem heutigen Programm, Zielen, Rekorden, gegebenenfalls dem Rückblick auf das neue Training und dem Hinweis auf eine laufende Anpassung; von dort führen Knöpfe zu Trainingsplan, Trainingsentwicklung und Einstellungen. Sie ist immer die richtige Karte, wenn der Nutzer Arnold nur aufruft („@Arnold“), begrüßt, neu öffnet oder keinen konkreten Wunsch nennt; card nur setzen, wenn er ausdrücklich nach genau dieser Karte fragt. Mit card gezielt öffnen: today, wenn der Nutzer trainieren oder Sätze in der Karte abhaken will oder fragt, was heute ansteht (zeigt Arnolds Vorschlag für die nächste Einheit, ein offenes Training lässt sich fortsetzen); stats für die Trainingsentwicklung (Kraft, Volumen, Trainingstage, Läufe); goals für Ziele und Körpergewicht; records für alle Rekorde; progress für den Verlauf einer Übung (mit exercise_id aus get_arnold_dashboard.exercises öffnet die Karte direkt diese Übung, metric optional); history für alle gespeicherten Einheiten, dort kann der Nutzer einzelne Sätze korrigieren oder verwerfen (mit workout_id direkt ab diesem Training, aufgeklappt); plan zum Ansehen des Trainingsplans (Änderungen laufen im Chat). plan_change zeigt nach einer gewünschten Planänderung, sobald der Entwurf angelegt, geprüft und mit compare_plan_versions verglichen ist, nur die Unterschiede zum aktiven Plan; der Nutzer übernimmt dort selbst mit „Übernehmen“, nie aktivieren und den Plan nicht wiederholen. plan_adjustment zeigt nach create_plan_adjustment die Anpassung auf Zeit mit Zeitraum, Einheiten, Unterschied alt → neu und dem Tag, ab dem wieder der normale Plan gilt; der Nutzer bestätigt dort selbst mit „Bestätigen“. Will der Nutzer heute trainieren, zuerst die Karte today zeigen; start_workout erst, wenn er wirklich startet oder einen Satz nennt. Die Karte zeigt die Zahlen selbst; im Chat danach höchstens zwei kurze, vorlesbare Sätze, nichts wiederholen, den nächsten Schritt nennen.`,
+      description: `Öffnet Arnold als Karte im Chat. Ohne card öffnet die Startansicht (home) mit Scores, Woche, dem heutigen Programm, Zielen, Rekorden, gegebenenfalls dem Rückblick auf das neue Training und dem Hinweis auf eine laufende Anpassung; von dort führen Knöpfe zu Trainingsplan, Trainingsentwicklung und Einstellungen. Sie ist immer die richtige Karte, wenn der Nutzer Arnold nur aufruft („@Arnold“), neu öffnet oder keinen konkreten Wunsch nennt; card nur setzen, wenn er ausdrücklich nach genau dieser Karte fragt. Mit card gezielt öffnen: today, wenn der Nutzer trainieren oder Sätze in der Karte abhaken will oder fragt, was heute ansteht (zeigt Arnolds Vorschlag für die nächste Einheit, ein offenes Training lässt sich fortsetzen); stats für die Trainingsentwicklung (Kraft, Volumen, Trainingstage, Läufe); goals für Ziele und Körpergewicht; records für alle Rekorde; progress für den Verlauf einer Übung (mit exercise_id aus get_arnold_dashboard oder find_exercises öffnet die Karte direkt diese Übung, metric optional); history für alle gespeicherten Einheiten, dort kann der Nutzer einzelne Sätze korrigieren oder verwerfen (mit workout_id direkt ab diesem Training, aufgeklappt); plan zum Ansehen des Trainingsplans (Änderungen laufen im Chat). plan_change zeigt nach einer gewünschten Planänderung, sobald der Entwurf angelegt, geprüft und mit compare_plan_versions verglichen ist, nur die Unterschiede zum aktiven Plan; der Nutzer übernimmt dort selbst mit „Übernehmen“, nie aktivieren und den Plan nicht wiederholen. plan_adjustment zeigt nach create_plan_adjustment die Anpassung auf Zeit mit Zeitraum, Einheiten, Unterschied alt → neu und dem Tag, ab dem wieder der normale Plan gilt; der Nutzer bestätigt dort selbst mit „Bestätigen“. Will der Nutzer heute trainieren, zuerst die Karte today zeigen; start_workout erst, wenn er wirklich startet oder einen Satz nennt. Die Karte zeigt die Zahlen selbst; im Chat danach höchstens zwei kurze, vorlesbare Sätze, nichts wiederholen, den nächsten Schritt nennen.`,
       inputSchema: ShowDashboardInputSchema,
       outputSchema: ArnoldDashboardViewSchema,
-      annotations: readOnly,
       _meta: { ui: { resourceUri } },
     },
     async (input) => {
@@ -580,7 +573,7 @@ export function createArnoldMcpServer(
         )
           return focusFailure(
             "EXERCISE_NOT_FOUND",
-            "Diese Übung gibt es in deinen Daten nicht. Übungs-ID aus get_arnold_dashboard.exercises nehmen oder die Karte progress ohne exercise_id öffnen.",
+            "Diese Übung gibt es in deinen Daten nicht. Übungs-ID mit find_exercises suchen oder die Karte progress ohne exercise_id öffnen.",
             "reload_then_retry",
           );
         if (
@@ -672,11 +665,9 @@ export function createArnoldMcpServer(
   server.registerTool(
     "get_arnold_dashboard",
     {
-      title: "Arnold-Trainingsüberblick laden",
-      description: `Standardisierte Kennzahlen aus der Arnold Analytics Engine: Einheiten, Trainingstage, Trainingshäufigkeit, Arbeitssätze, Trainingsvolumen, Wochenentwicklung, Bestleistungen, aktiver Trainingsplan und Datenqualität. Quelle: ${sourceLabel}. Vertrag arnold.dashboard/2. Nicht berechenbare Kennzahlen werden als null mit Begründung geliefert, niemals als 0.`,
+      description: `Kennzahlen zum Training, von Arnold berechnet: Einheiten, Trainingstage, Trainingshäufigkeit, Arbeitssätze, Trainingsvolumen, Wochenentwicklung, Bestleistungen, aktiver Trainingsplan und Datenqualität. Nicht berechenbare Kennzahlen werden als null mit Begründung geliefert, niemals als 0.`,
       inputSchema: DashboardInputSchema,
       outputSchema: ArnoldDashboardViewSchema,
-      annotations: readOnly,
     },
     async (input) => {
       try {
@@ -747,11 +738,9 @@ export function createArnoldMcpServer(
   server.registerTool(
     "get_arnold_workouts",
     {
-      title: "Arnold-Workout-Historie laden",
-      description: `Trainingshistorie mit Übungsblöcken und einzelnen Sätzen, absteigend nach Datum. Filter nach Zeitraum, Planversion, Trainingseinheit, Übung und Status; Blätterung über limit und offset. Keine Beschränkung auf feste Splits. Sätze werden unverändert geliefert, inklusive Lastdefinition, Seite und Ausführungsart. Quelle: ${sourceLabel}. Vertrag arnold.dashboard/2.`,
+      description: `Trainingshistorie mit Übungsblöcken und einzelnen Sätzen, absteigend nach Datum. Filter nach Zeitraum, Planversion, Trainingseinheit, Übung und Status; Blätterung über limit und offset. Keine Beschränkung auf feste Splits. Sätze werden unverändert geliefert, inklusive Lastdefinition, Seite und Ausführungsart.`,
       inputSchema: WorkoutsInputSchema,
       outputSchema: ArnoldWorkoutHistoryViewSchema,
-      annotations: readOnly,
     },
     async (input) => {
       try {
@@ -796,12 +785,10 @@ export function createArnoldMcpServer(
   server.registerTool(
     "get_health_data",
     {
-      title: "Gesundheitsdaten laden",
       description:
         "Nur für die Health-Data-Karte: Garmin-Tageswerte der letzten sieben Tage (Ruhepuls, HRV, Body Battery, Schlaf, Aktivität, Fitness) mit Arnolds Durchschnitten. Nur mit aktiver Einwilligung garmin_health, sonst status no_consent ohne Werte. Unbekannte Werte sind null, nie 0.",
       inputSchema: HealthDataInputSchema,
       outputSchema: HealthDataSchema,
-      annotations: readOnly,
       _meta: { ui: { visibility: ["app"] } },
     },
     async (input) => {
@@ -837,11 +824,9 @@ export function createArnoldMcpServer(
   server.registerTool(
     "get_arnold_exercise_progress",
     {
-      title: "Arnold-Übungsfortschritt laden",
-      description: `Entwicklung einer Übung über die Zeit: maximale vergleichbare Last, geschätztes 1RM nach Epley, nominales Volumen, Wiederholungen und Trainingshäufigkeit. Lasten und 1RM-Werte werden nur innerhalb derselben Ausführungsart und Lastdefinition verglichen. Enthält ausschließlich echte Messpunkte; fehlende Werte bleiben leer. Keine medizinische Bewertung. Quelle: ${sourceLabel}. Vertrag arnold.dashboard/2.`,
+      description: `Entwicklung einer Übung über die Zeit: maximale vergleichbare Last, geschätztes 1RM nach Epley, nominales Volumen, Wiederholungen und Trainingshäufigkeit. Lasten und 1RM-Werte werden nur innerhalb derselben Ausführungsart und Lastdefinition verglichen. Enthält ausschließlich echte Messpunkte; fehlende Werte bleiben leer. Keine medizinische Bewertung.`,
       inputSchema: ProgressInputSchema,
       outputSchema: ArnoldExerciseProgressViewSchema,
-      annotations: readOnly,
     },
     async (input) => {
       try {

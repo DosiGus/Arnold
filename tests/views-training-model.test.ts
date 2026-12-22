@@ -327,6 +327,15 @@ describe("what the card says when Arnold asks back", () => {
     );
   });
 
+  it("asks about a weight of 0 kg on a barbell", () => {
+    const rows = rowsOf(proposal);
+    const key = Object.keys(rows)[0]!;
+    rows[key]![0] = { kg: "0", reps: "8", done: true };
+    expect(unusualQuestion(proposal, rows)).toBe(
+      "0 kg bei Bankdrücken. Stimmt das?",
+    );
+  });
+
   it("offers to replace only an unambiguous saved training", () => {
     expect(savedTwinId(["workout_id=wo-1"])).toBe("wo-1");
     expect(savedTwinId(["workout_id=wo-1", "workout_id=wo-2"])).toBeNull();

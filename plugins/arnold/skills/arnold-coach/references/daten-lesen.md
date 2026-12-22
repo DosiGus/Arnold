@@ -22,7 +22,7 @@ Stand 1.3 (November 2026). Alle Zahlen kommen aus der Arnold-Auswertung auf dem 
 | `home.goals`              | Ziele mit Fortschritt und, wenn berechenbar, `eta_weeks`; Laufziele in `km`, `min` oder `s` (bei `s` ist kleiner besser)                                                |
 | `home.latest_body_weight` | Letztes eingetragenes Körpergewicht                                                                                                                                     |
 | `kpis`                    | Kennzahlen des Zeitraums mit `value`, `status`, `note`                                                                                                                  |
-| `exercises`               | Übungen mit `exercise_id`, `logged_sets`, `last_trained_on`                                                                                                             |
+| `exercises`               | Übungen des Plans und schon trainierte, mit `exercise_id`, `logged_sets`, `last_trained_on`; jede andere mit `find_exercises`                                           |
 | `data_quality`            | Ob und wie gut die Daten auswertbar sind                                                                                                                                |
 
 `sets_per_week` zählt nur direkte Sätze nach der Katalog-Muskelgruppe. Mittrainierte Muskeln (Trizeps beim Bankdrücken) fehlen darin. Vergleiche mit dem Volumenrahmen aus `trainingswissenschaft.md` deshalb nur grob.
@@ -65,7 +65,7 @@ So erklären: „Letztes Mal hast du alle Sätze mit 10 Wiederholungen geschafft
 
 ## Übungen: was sie sind
 
-Jede Übung (in `get_workout` → `exercises` und im Katalog von `get_plan_editor_context`) kann tragen: `kind` (`strength` Kraft, `power` schnelle Lifts, `plyometric` Sprünge und Würfe), `mechanic` (`compound` oder `isolation`), `level`, `primary_muscles` und `secondary_muscles`. Fehlen die Felder, ist es eine eigene Übung des Nutzers, die nicht eingeordnet wurde; dann zählt Arnold ihre Sätze nicht zum Wochenvolumen.
+Jede Übung (in `exercises` von `get_workout` und `get_plan_editor_context` und in den Treffern von `find_exercises`) kann tragen: `kind` (`strength` Kraft, `power` schnelle Lifts, `plyometric` Sprünge und Würfe), `mechanic` (`compound` oder `isolation`), `level`, `primary_muscles` und `secondary_muscles`. Fehlen die Felder, ist es eine eigene Übung des Nutzers, die nicht eingeordnet wurde; dann zählt Arnold ihre Sätze nicht zum Wochenvolumen.
 
 - Sprünge und Würfe (`plyometric`) steigert Arnold nicht: Der Vorschlag bleibt bei den Werten vom letzten Mal, ohne `progression`. Das ist gewollt, dort zählt die Qualität.
 - Mittrainierte Muskeln zählt die Planprüfung mit halben Sätzen. `home.muscle_groups.sets_per_week` zählt weiterhin nur direkte Sätze.

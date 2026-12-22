@@ -163,17 +163,10 @@ export function registerWatchTools(
   server.registerTool(
     "pair_garmin_watch",
     {
-      title: "Garmin-Uhr mit Arnold verbinden",
       inputSchema: PairGarminWatchInputSchema,
       outputSchema: PairGarminWatchResponseSchema,
       description:
         "Verbindet die Arnold-App auf einer Garmin-Uhr mit dem Konto. Nur wenn der Nutzer einen Code von seiner Uhr nennt. Mit user_code und timezone (IANA, z. B. Europe/Berlin) aufrufen: Das zeigt eine Karte mit Uhrenmodell zur Bestätigung. Verbunden wird erst, wenn der Nutzer in der Karte bestätigt; die Karte sendet dafür ein Bestätigungstoken. confirmation_token NIE selbst senden, raten oder aus dem Chat übernehmen.",
-      annotations: {
-        readOnlyHint: false,
-        destructiveHint: false,
-        idempotentHint: false,
-        openWorldHint: false,
-      },
       _meta: { ui: { resourceUri } },
     },
     async ({ user_code, timezone, confirmation_token }) => {
@@ -276,17 +269,10 @@ export function registerWatchTools(
   server.registerTool(
     "list_garmin_watches",
     {
-      title: "Verbundene Garmin-Uhren anzeigen",
       inputSchema: z.strictObject({}),
       outputSchema: ListGarminWatchesSchema,
       description:
         "Zeigt die Karte mit den verbundenen Garmin-Uhren (Verbindungsdatum, letzter Kontakt), der Kurzkennung des Kontos und dem Stand der Einwilligung für Messwerte. In der Karte kann der Nutzer eine Uhr trennen und die Einwilligung erteilen oder widerrufen.",
-      annotations: {
-        readOnlyHint: true,
-        destructiveHint: false,
-        idempotentHint: true,
-        openWorldHint: false,
-      },
       _meta: { ui: { resourceUri } },
     },
     async () => {
@@ -355,17 +341,10 @@ export function registerWatchTools(
   server.registerTool(
     "unpair_garmin_watch",
     {
-      title: "Garmin-Uhr trennen",
       inputSchema: UnpairGarminWatchInputSchema,
       outputSchema: UnpairGarminWatchResponseSchema,
       description:
         "Trennt eine Garmin-Uhr vom Arnold-Konto; ihr Zugang gilt sofort nicht mehr. Gespeicherte Trainings bleiben. Nur auf ausdrücklichen Wunsch des Nutzers.",
-      annotations: {
-        readOnlyHint: false,
-        destructiveHint: true,
-        idempotentHint: true,
-        openWorldHint: false,
-      },
     },
     async ({ device_id }) => {
       try {
@@ -405,16 +384,9 @@ export function registerWatchTools(
   server.registerTool(
     "set_garmin_health_consent",
     {
-      title: "Einwilligung für Messwerte der Garmin-Uhr",
       inputSchema: SetGarminHealthConsentInputSchema,
       outputSchema: SetGarminHealthConsentResponseSchema,
       description: `Erteilt oder widerruft die Einwilligung, dass Arnold Messwerte der Garmin-Uhr (Puls, Kalorien, Body Battery, Stress und Ähnliches) zu Trainings speichert. Nur auf ausdrücklichen Wunsch des Nutzers. readiness_hints (nur beim Erteilen, nur auf ausdrücklichen Wunsch) schaltet zusätzlich Trainingsangebote aus den Tageswerten ein; ohne Angabe bleibt der Schalter aus, und eine erneuerte Einwilligung setzt ihn neu. Ein Widerruf löscht alle gespeicherten Messwerte sofort, auch die täglichen Gesundheitswerte aus Garmin Connect; die Trainings selbst bleiben. Ohne Einwilligung speichert Arnold keine Messwerte. Aktuelle Textversion: ${HEALTH_CONSENT_TEXT_VERSION}.`,
-      annotations: {
-        readOnlyHint: false,
-        destructiveHint: true,
-        idempotentHint: true,
-        openWorldHint: false,
-      },
     },
     async ({ granted, text_version, readiness_hints }) => {
       try {

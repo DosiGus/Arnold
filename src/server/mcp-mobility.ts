@@ -22,13 +22,6 @@ import { mobilityErrorBody, type MobilityService } from "./mobility/service.js";
 const NEVER =
   "ChatGPT wählt keine Übungen und rechnet nichts: nur weitergeben, was der Nutzer gesagt hat; Arnold speichert und zählt. Mobility ist keine Trainingsbelastung und kein Trainingstag.";
 
-const READ_HINTS = {
-  readOnlyHint: true,
-  destructiveHint: false,
-  idempotentHint: true,
-  openWorldHint: false,
-};
-
 const textFor = (payload: {
   ok: boolean;
   replayed: boolean;
@@ -67,7 +60,6 @@ export function registerMobilityTools(
       description: `Zeigt Mobility: ob der Nutzer sie will (Profil nicht gefragt, nein oder ja mit Morgenroutine, Einheiten, steifen Bereichen), die Routinen von heute aus dem aktiven Plan mit erledigt/offen, „Dranbleiben“ (Anteil und Tage in Folge, nie 0 ohne Plan) und die letzten fünf Routinen. timezone angeben: „heute“ ist der Kalendertag des Nutzers. ${NEVER}`,
       inputSchema: MobilityToolInputs.get_mobility_overview,
       outputSchema: MobilityOverviewSchema,
-      annotations: READ_HINTS,
     },
     async ({ timezone }) => {
       try {
@@ -102,12 +94,6 @@ export function registerMobilityTools(
       description: `Speichert die Antwort des Nutzers zu Mobility: wants false (keine Details) oder wants true mit Morgenroutine (Wochentage mon…sun, 5/10/15 Minuten) und/oder Mobility-Einheiten (own_days, after_strength oder arnold_decides; 1–3 pro Woche; 15/20/30 Minuten) und steifen Bereichen. Nach einer Matte nie fragen: Bodenübungen sind immer möglich. Sagt der Nutzer „Ich will auch Mobility“, zuerst dieses Tool, danach die Planänderung über update_plan_draft (Mobility-Routinen). ${NEVER} Erfolg wird erst gemeldet, wenn Änderung, Protokoll und Quittung gemeinsam gespeichert sind. Bei retry_same_request denselben Aufruf mit derselben request_id wiederholen.`,
       inputSchema: MobilityToolInputs.update_mobility_profile,
       outputSchema: UpdateMobilityProfileResponseSchema,
-      annotations: {
-        readOnlyHint: false,
-        destructiveHint: false,
-        idempotentHint: true,
-        openWorldHint: false,
-      },
     },
     async (input: unknown) => {
       const payload = await mobility.updateProfile(input, actorContext);
@@ -121,15 +107,9 @@ export function registerMobilityTools(
   server.registerTool(
     "log_mobility",
     {
-      description: `Speichert sofort eine Mobility-Routine, die der Nutzer gemacht hat („Morgenroutine gemacht“, „20 Minuten Mobility“), ohne Coaching oder Nachfragen zur Qualität. kind morning oder session; session_id aus get_mobility_overview, wenn eine geplante Routine gemeint ist (ohne session_id und bei morning nimmt Arnold die Morgenroutine des Plans, sonst ist es eine freie Routine). Datum: workout_date_local (lokales Kalenderdatum, „gestern“ ist der gestrige Tag, Zukunft = DATE_IN_FUTURE), sonst heute in der timezone des Nutzers. minutes nur, wenn der Nutzer sie nennt; nie schätzen. Gleiche Routine am selben Tag schon gespeichert (DUPLICATE_MOBILITY): den Nutzer fragen, nur nach seinem Ja mit confirm_duplicate: true erneut senden. Nennt der Nutzer Schmerzen, Routine abbrechen und nichts speichern; keine Diagnose, keine Behandlung, bei anhaltenden Schmerzen zu einer Ärztin oder einem Arzt raten. ${NEVER} Bei retry_same_request denselben Aufruf mit derselben request_id wiederholen.`,
+      description: `Speichert sofort eine Mobility-Routine, die der Nutzer gemacht hat („Morgenroutine gemacht“, „20 Minuten Mobility“), ohne Coaching oder Nachfragen zur Qualität. kind morning oder session; session_id aus get_mobility_overview, wenn eine geplante Routine gemeint ist (ohne session_id und bei morning nimmt Arnold die Morgenroutine des Plans, sonst ist es eine freie Routine). Datum: workout_date_local (lokales Kalenderdatum, „gestern“ ist der gestrige Tag, ein Datum in der Zukunft wird abgelehnt), sonst heute in der timezone des Nutzers. minutes nur, wenn der Nutzer sie nennt; nie schätzen. Gleiche Routine am selben Tag schon gespeichert: den Nutzer fragen, nur nach seinem Ja mit confirm_duplicate: true erneut senden. Nennt der Nutzer Schmerzen, Routine abbrechen und nichts speichern; keine Diagnose, keine Behandlung, bei anhaltenden Schmerzen zu einer Ärztin oder einem Arzt raten. ${NEVER} Bei retry_same_request denselben Aufruf mit derselben request_id wiederholen.`,
       inputSchema: MobilityToolInputs.log_mobility,
       outputSchema: LogMobilityResponseSchema,
-      annotations: {
-        readOnlyHint: false,
-        destructiveHint: false,
-        idempotentHint: true,
-        openWorldHint: false,
-      },
     },
     async (input: unknown) => {
       const payload = await mobility.logMobility(input, actorContext);
@@ -157,12 +137,10 @@ export function registerMobilityCardTool(
     server,
     "show_arnold_mobility",
     {
-      title: "Mobility-Karte zeigen",
       description:
         "Zeigt eine Mobility-Karte im Chat. card: mobility_today (heutige Morgenroutine und Mobility-Einheit), mobility_result (Ergebnis einer Routine; workout_id oder die letzte), mobility_setup (Mobility einrichten: Morgenroutine, Einheiten, steife Bereiche). Die Karte lädt ihre Zahlen selbst von Arnold; im Chat danach nur kurz einordnen und nichts wiederholen oder nachrechnen.",
       inputSchema: ShowMobilityCardInputSchema,
       outputSchema: MobilityCardViewSchema,
-      annotations: READ_HINTS,
       _meta: { ui: { resourceUri } },
     },
     async (input: z.infer<typeof ShowMobilityCardInputSchema>) => {

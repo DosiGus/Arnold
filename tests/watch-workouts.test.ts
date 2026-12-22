@@ -399,6 +399,23 @@ describe("watch upload mapping (GAR-B2-06)", () => {
 });
 
 describe("POST /workouts (GAR-B2-06)", () => {
+  it("keeps a training whose dial stood on 0 kg, and proposes no 0 kg from it", async () => {
+    const a = await athlete();
+    const post = await serve([a]);
+    const body = request(a);
+    body.exercises[0]!.sets = [set(8, 0, 60), set(8, 0, 220), set(8, 0, 380)];
+    const saved = await post(a.token, body);
+    expect(saved.status).toBe(201);
+    const response = WatchWorkoutResponseSchema.parse(await saved.json());
+    expect(response.summary.next.map((n) => n.message).join()).not.toMatch(
+      /Nächstes Mal 0/,
+    );
+    const stored = (await a.store.read()).sets.filter(
+      (s) => s.exercise_id === "bench-press",
+    );
+    expect(stored.map((s) => s.load_kg)).toEqual([0, 0, 0]);
+  });
+
   it("saves a training from the watch with records and next time, and replays it", async () => {
     const a = await athlete();
     const post = await serve([a]);

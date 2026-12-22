@@ -11,6 +11,7 @@ import {
   EFFORT_ANSWERS,
   UNUSUAL_SET_LIMITS,
   isUnusualSet,
+  isZeroExternalLoad,
   type SessionProposal,
   type WorkoutContext,
 } from "../../shared/workout-contract.js";
@@ -438,11 +439,19 @@ export function unusualQuestion(
   rows: Record<string, SetRow[]>,
 ): string {
   const found: string[] = [];
+  const zero: string[] = [];
   for (const [i, e] of proposal.exercises.entries())
     for (const r of rows[keyOf(e, i)] ?? []) {
       if (!r.done || r.stored) continue;
       const kg = number(r.kg);
       const reps = number(r.reps);
+      if (
+        isZeroExternalLoad({
+          load_kg: kg,
+          load_basis: e.conventions.load_basis,
+        })
+      )
+        zero.push(e.exercise_name);
       if (
         kg !== null &&
         isUnusualSet({ load_kg: kg, load_basis: e.conventions.load_basis })
@@ -454,6 +463,9 @@ export function unusualQuestion(
       if (reps !== null && reps > UNUSUAL_SET_LIMITS.reps)
         found.push(`${r.reps.trim()} Wiederholungen bei ${e.exercise_name}`);
     }
+  // The server asks about the missing weight first.
+  if (zero.length)
+    return `0 kg bei ${[...new Set(zero)].join(", ")}. Stimmt das?`;
   return found.length
     ? `Ungewöhnlich hoch: ${[...new Set(found)].join(", ")}. Stimmt das?`
     : "Ein Wert ist ungewöhnlich hoch. Stimmt er?";

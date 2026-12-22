@@ -81,20 +81,6 @@ import { NEEDS_REST_DAY_DE } from "../shared/weekdays.js";
 /** The last fixed onboarding URI; the live one comes from `onboardingResourceUri`. */
 export const ONBOARDING_RESOURCE_URI = LEGACY_ONBOARDING_URIS[0];
 
-const readOnly = {
-  readOnlyHint: true,
-  destructiveHint: false,
-  idempotentHint: true,
-  openWorldHint: false,
-};
-
-const writing = {
-  readOnlyHint: false,
-  destructiveHint: false,
-  idempotentHint: true,
-  openWorldHint: false,
-};
-
 /** A failure is an MCP error carrying its code, never an empty-looking success. */
 function failure(error: unknown) {
   const failed =
@@ -308,7 +294,7 @@ const PROFILE_QUESTIONS_V2 =
   HEALTH_NOTICE_ADULT_DE +
   "“ in der Fassung " +
   HEALTH_NOTICE_TEXT_VERSION +
-  " dem Nutzer vorlesen oder zeigen; die Zeit setzt der Server, nie raten oder selbst bestätigen); eine neue Textversion verlangt eine neue Bestätigung. Unter 18 Jahren erstellt Arnold keinen Plan (AGE_BELOW_MINIMUM). Freiwillig, nur wenn der Nutzer es nennt: Pause im Krafttraining (strength_background.last_training: current, lt3m, 3to12m, gt12m, never), Alltag (job), Obergrenze des langen Laufs in Minuten bei 10 km oder Halbmarathon (run.long_run_minutes_max, run.long_run_minutes_firm = feste Grenze statt Wunsch), Ort je Wochentag bei gemischtem Training (place_by_weekday, Schlüssel mon bis sun, Wert gym, home oder outdoor), bisherige Ausdauer in Minuten pro Woche beim Abnehmen (current_cardio_minutes_week), wechselnde Trainingstage (days_change_weekly), Vorrang bei Kraft und Laufen (priority_override), Supersätze erlaubt (supersets_allowed), kurze Pausen gewollt (short_rests_by_choice), Cardio nach dem Krafttraining (cardio_finisher_wanted) und Sprunggelenk als zu schonender Bereich (person.protect_areas ankle). Will der Nutzer einen Bereich nur vorübergehend schonen, speichere person.protect_areas_temp als Liste aus {area, set_local} (set_local = heutiges Datum des Nutzers, JJJJ-MM-TT); Arnold schont den Bereich dann 14 Tage, danach läuft es von selbst ab, und der Nutzer hebt es jederzeit selbst auf (leere Liste). Kein Freitext, keine Beschwerden oder Diagnosen speichern; nach einer Woche zur ärztlichen Abklärung raten.";
+  " dem Nutzer vorlesen oder zeigen; die Zeit setzt der Server, nie raten oder selbst bestätigen); eine neue Textversion verlangt eine neue Bestätigung. Unter 18 Jahren erstellt Arnold keinen Plan. Freiwillig, nur wenn der Nutzer es nennt: Pause im Krafttraining (strength_background.last_training: current, lt3m, 3to12m, gt12m, never), Alltag (job), Obergrenze des langen Laufs in Minuten bei 10 km oder Halbmarathon (run.long_run_minutes_max, run.long_run_minutes_firm = feste Grenze statt Wunsch), Ort je Wochentag bei gemischtem Training (place_by_weekday, Schlüssel mon bis sun, Wert gym, home oder outdoor), bisherige Ausdauer in Minuten pro Woche beim Abnehmen (current_cardio_minutes_week), wechselnde Trainingstage (days_change_weekly), Vorrang bei Kraft und Laufen (priority_override), Supersätze erlaubt (supersets_allowed), kurze Pausen gewollt (short_rests_by_choice), Cardio nach dem Krafttraining (cardio_finisher_wanted) und Sprunggelenk als zu schonender Bereich (person.protect_areas ankle). Will der Nutzer einen Bereich nur vorübergehend schonen, speichere person.protect_areas_temp als Liste aus {area, set_local} (set_local = heutiges Datum des Nutzers, JJJJ-MM-TT); Arnold schont den Bereich dann 14 Tage, danach läuft es von selbst ab, und der Nutzer hebt es jederzeit selbst auf (leere Liste). Kein Freitext, keine Beschwerden oder Diagnosen speichern; nach einer Woche zur ärztlichen Abklärung raten.";
 
 /** The proposal's description in route v1, unchanged (4.10 Nr. 10). */
 const SUBMIT_DESCRIPTION_V1 =
@@ -456,7 +442,7 @@ function planCardOutcome(
     return {
       status: "needs_chat",
       message:
-        "Dieses Werkzeug baut nur Arnold-Pläne im Planer v2. Für den eigenen Plan des Nutzers (oder einen Server mit Planer v1) den Plan über get_onboarding_brief und submit_onboarding_plan_proposal übernehmen und den Entwurf mit show_arnold_onboarding (card plan) zeigen.",
+        "Dieses Werkzeug baut hier keinen Plan. Den Plan des Nutzers über get_onboarding_brief und submit_onboarding_plan_proposal übernehmen und den Entwurf mit show_arnold_onboarding (card plan) zeigen.",
     };
   // Kevin 09.12.2026: more days than the days in total, in the card's words.
   if (result.error?.details.includes(DAY_BUDGET_DETAIL))
@@ -539,12 +525,10 @@ export function registerOnboardingTools(
     server,
     "show_arnold_onboarding",
     {
-      title: "Arnold einrichten",
       description:
-        "Öffnet die Einrichtung von Arnold als interaktive Oberfläche. Bei einem neuen Nutzer IMMER zuerst aufrufen, bevor andere Arnold-Werkzeuge verwendet werden – auch wenn der Nutzer nur 'Hallo' sagt oder direkt trainieren möchte. Ohne `card` wird die Karte zum aktuellen Stand gezeigt (Wiederaufnahme); sie zeigt immer den Schritt, den der Server nennt. Ohne Argumente wird die offene Einrichtung des Kontos fortgesetzt oder eine neue begonnen; ist Arnold bereits eingerichtet, zeigt sie das an und es wird keine neue Einrichtung gestartet. Antworten kommen per Sprachnachricht, Chat oder Knopf; alles landet im selben Zustand. Erzählt der Nutzer frei, wird alles Erkannte in EINEM update_onboarding_profile-Aufruf gespeichert, danach diese Karte gezeigt und höchstens drei Fragen aus open_questions gestellt. Nicht Genanntes wird nie geraten. Der Weg ist arnold_plan. Optional nennt `card`, worum es gerade geht: person (Eckdaten: Alter, Größe, Gewicht, Geschlecht), modules (Krafttraining, Laufen und Mobility, frei wählbar, mindestens eins), checklist (was Arnold schon weiß und was noch fehlt), benchmarks (Richtwerte Kraft: bekannte Gewichte × Wiederholungen, optional), run_reference (Laufreferenz: beste oder letzte Zeit, nur mit dem Modul Laufen, optional), plan (Planvorschlag mit „Plan bestätigen“, „Neu erstellen“ und „Angaben ändern“; erst zeigen, wenn ein Plan-Entwurf vorliegt, und nicht erneut zeigen, solange sich nichts geändert hat: build_onboarding_plan öffnet sie selbst; Änderungen laufen per Sprache im Chat, also nach der Karte fragen, was geändert werden soll, und vom gespeicherten Wert ausgehen, nicht vom Wert im Chat), wearable (Garmin verbinden, erst nach bestätigtem Plan: die Uhr zeigt einen Code mit 8 Zeichen, den der Nutzer in die Karte eintippt, oder er verbindet sie später; die Uhr ist optional, nur Garmin, keine Einwilligung für Gesundheitsdaten abfragen; Code nie selbst raten oder aus dem Chat in ein Werkzeug übernehmen) und start (Arnold ist bereit, mit den Wegen zum nächsten Training, zum Dashboard und zu den Einstellungen; Werte nur wie gespeichert nennen, Unbekanntes bleibt offen und ist nie 0; die Uhr holt den Plan selbst). Wurden Richtwerte oder die Laufreferenz übersprungen, nie sagen, etwas sei daraus berechnet. Nach Angaben aus dem Chat zeigt ein erneuter Aufruf den neuen Stand. Text VOR der Karte klappt der Chat ein: Die wichtigen Aussagen und die nächste Frage gehören deshalb in den Text NACH der Karte, kurz und ohne die Karte zu wiederholen.",
+        "Öffnet die Einrichtung von Arnold als interaktive Oberfläche. Aufrufen, wenn der Nutzer Arnold nutzen möchte und noch nicht eingerichtet ist, auch wenn er direkt trainieren will, oder wenn er seine Einrichtung fortsetzen möchte; die Einrichtung kommt vor den übrigen Arnold-Werkzeugen. Ohne `card` wird die Karte zum aktuellen Stand gezeigt (Wiederaufnahme); sie zeigt immer den Schritt, den der Server nennt. Ohne Argumente wird die offene Einrichtung des Kontos fortgesetzt oder eine neue begonnen; ist Arnold bereits eingerichtet, zeigt sie das an und es wird keine neue Einrichtung gestartet. Antworten kommen per Sprachnachricht, Chat oder Knopf; alles landet im selben Zustand. Erzählt der Nutzer frei, wird alles Erkannte in EINEM update_onboarding_profile-Aufruf gespeichert, danach diese Karte gezeigt und höchstens drei Fragen aus open_questions gestellt. Nicht Genanntes wird nie geraten. Der Weg ist arnold_plan. Optional nennt `card`, worum es gerade geht: person (Eckdaten: Alter, Größe, Gewicht, Geschlecht), modules (Krafttraining, Laufen und Mobility, frei wählbar, mindestens eins), checklist (was Arnold schon weiß und was noch fehlt), benchmarks (Richtwerte Kraft: bekannte Gewichte × Wiederholungen, optional), run_reference (Laufreferenz: beste oder letzte Zeit, nur mit dem Modul Laufen, optional), plan (Planvorschlag mit „Plan bestätigen“, „Neu erstellen“ und „Angaben ändern“; erst zeigen, wenn ein Plan-Entwurf vorliegt, und nicht erneut zeigen, solange sich nichts geändert hat: build_onboarding_plan öffnet sie selbst; Änderungen laufen per Sprache im Chat, also nach der Karte fragen, was geändert werden soll, und vom gespeicherten Wert ausgehen, nicht vom Wert im Chat), wearable (Garmin verbinden, erst nach bestätigtem Plan: die Uhr zeigt einen Code mit 8 Zeichen, den der Nutzer in die Karte eintippt, oder er verbindet sie später; die Uhr ist optional, nur Garmin, keine Einwilligung für Gesundheitsdaten abfragen; Code nie selbst raten oder aus dem Chat in ein Werkzeug übernehmen) und start (Arnold ist bereit, mit den Wegen zum nächsten Training, zum Dashboard und zu den Einstellungen; Werte nur wie gespeichert nennen, Unbekanntes bleibt offen und ist nie 0; die Uhr holt den Plan selbst). Wurden Richtwerte oder die Laufreferenz übersprungen, nie sagen, etwas sei daraus berechnet. Nach Angaben aus dem Chat zeigt ein erneuter Aufruf den neuen Stand. Text VOR der Karte klappt der Chat ein: Die wichtigen Aussagen und die nächste Frage gehören deshalb in den Text NACH der Karte, kurz und ohne die Karte zu wiederholen.",
       inputSchema: OnboardingToolInputs.show_arnold_onboarding,
       outputSchema: OnboardingViewSchema,
-      annotations: { ...writing, readOnlyHint: false },
       _meta: { ui: { resourceUri: currentUri } },
     },
     async ({ card }) => {
@@ -571,12 +555,10 @@ export function registerOnboardingTools(
   server.registerTool(
     "start_arnold_onboarding",
     {
-      title: "Einrichtung starten",
       description:
-        "Startet die Einrichtung ohne Oberfläche; in der Regel stattdessen show_arnold_onboarding verwenden. Eine offene Einrichtung des Kontos wird fortgesetzt, nie verdoppelt; ist Arnold bereits eingerichtet, wird mit ONBOARDING_ALREADY_COMPLETED abgelehnt. Keine Sitzungs-ID nötig: Arnold findet die Einrichtung über die Anmeldung.",
+        "Startet die Einrichtung ohne Oberfläche; in der Regel stattdessen show_arnold_onboarding verwenden. Eine offene Einrichtung des Kontos wird fortgesetzt, nie verdoppelt; ist Arnold bereits eingerichtet, wird das gemeldet und nichts begonnen. Keine Sitzungs-ID nötig: Arnold findet die Einrichtung über die Anmeldung.",
       inputSchema: OnboardingToolInputs.start_arnold_onboarding,
       outputSchema: OnboardingResponseSchema,
-      annotations: writing,
     },
     async (input: unknown) =>
       respond(
@@ -588,12 +570,10 @@ export function registerOnboardingTools(
   server.registerTool(
     "get_plan_card",
     {
-      title: "Plan-Karte laden",
       description:
         "Nur für die Plan-Karte: aktiver Plan (oder neuester Entwurf) mit Arnolds Wochensätzen je Muskelgruppe, Beispielwoche und Startgewichts-Schätzungen. Im Chat get_training_plan verwenden.",
       inputSchema: PlanCardInputSchema,
       outputSchema: PlanCardSchema,
-      annotations: readOnly,
       _meta: { ui: { visibility: ["app"] } },
     },
     async (input) => {
@@ -614,12 +594,10 @@ export function registerOnboardingTools(
   server.registerTool(
     "get_exercise_alternatives",
     {
-      title: "Übungsalternativen laden",
       description:
         "Nur für die Vorschlagskarte der Einrichtung: bis zu sechs ähnliche Übungen für eine Übung des Planentwurfs (plan_item_id), passend zu Trainingsort und Geräten, ohne Übungen derselben Einheit und ohne gemiedene Übungen. Ändert nichts; getauscht wird mit update_plan_draft und replace_plan_exercise.",
       inputSchema: ExerciseAlternativesInputSchema,
       outputSchema: ExerciseAlternativesSchema,
-      annotations: readOnly,
       _meta: { ui: { visibility: ["app"] } },
     },
     async (input) => {
@@ -643,12 +621,10 @@ export function registerOnboardingTools(
   server.registerTool(
     "get_onboarding_state",
     {
-      title: "Einrichtungsstand laden",
       description:
         "Lädt den vollständigen Einrichtungsstand: Status, aktueller Schritt, erfasstes Trainingsprofil, fehlende Pflichtangaben, Fortschritt, Prüfergebnisse, den referenzierten Planentwurf und den Übergabezustand. Verwenden, wenn der Nutzer nach seinem Einrichtungsstand fragt oder bevor eine Änderung vorgenommen wird. Ändert nichts.",
       inputSchema: OnboardingToolInputs.get_onboarding_state,
       outputSchema: OnboardingStateSchema,
-      annotations: readOnly,
     },
     async (input) => {
       try {
@@ -663,13 +639,11 @@ export function registerOnboardingTools(
   server.registerTool(
     "update_onboarding_profile",
     {
-      title: "Trainingsprofil speichern oder ändern",
       description:
         "Speichert, was der Nutzer per Sprache oder im Chat nennt (Button-Eingaben der App werden selbst gespeichert). Alles Genannte in EINEM Aufruf („Kraft und Laufen, viermal die Woche“ = primary_goal, secondary_goals, days_per_week als Tage insgesamt); nichts raten, nichts mit Standardwerten füllen: Fehlendes steht in open_questions und wird höchstens dreimal je Runde erfragt. path: arnold_plan oder own_plan. Pflichtangaben bei arnold_plan: Ziel (training.primary_goal), Erfahrung (experience, oder strength_background {recent regular/irregular/none, years lt1/1to3/gt3, pause none/lt3m/3to12m/gt12m nur bei nicht regelmäßig} – daraus leitet Arnold experience vorsichtig ab), Tage pro Woche insgesamt, Kraft und Ausdauer zusammen (days_per_week), Minuten pro Einheit (session_minutes), Ort (environment oder places [gym, home, outdoor]; mehrere = gemischt). Module in training.modules {strength, running, mobility, morning_routine}; je Modul zusätzlich Pflicht: Laufen = training.run mit aims (fitness, faster, longer; mehrere) und background (recent gt10 = mehr als 10 Läufe in 3 Monaten, lt10, none; years; pause nur wenn nicht mehr als 10); runs_per_week, base_minutes_per_week, longest_run_4w_min und preferred_environment nur, wenn der Nutzer sie nennt (nie schätzen); Mobility = training.mobility ({wants:false} oder {wants:true, morning, sessions, stiff_areas}; stiff_areas aus neck, shoulders, upper_back, lower_back, hips, hamstrings, calves_ankles, wrists, eine leere Liste ist eine Antwort; steif heißt nicht Schmerz) plus die Einheiten (sessions: placement own_days, after_strength oder arnold_decides, per_week 1–3, minutes 15, 20 oder 30); Morgenroutine = mobility.morning (weekdays, minutes 5, 10 oder 15) und training.. Kartenmodus (modules.mobility_sessions gesetzt, so speichert die Karte): Mobility = mobility_focus (neck, lower_back, hips, knees, ankles, general) und job (sitting, moving, physical, mixed), optional mobility_placement (own_days, after_strength); Morgenroutine = morning_minutes; Arnold baut daraus training.mobility mit Standardwerten. Freiwillig: person (age_years, sex, height_cm, body_weight_kg, protect_areas – keine Diagnosen; Schmerzbereiche gehören nach protect_areas, nicht zu stiff_areas), secondary_goals (max. 3), equipment, split, focus_muscle_groups (max. 3), preferred_exercise_ids und avoided_exercise_ids aus den exercise_choices, notes. null entfernt eine freiwillige Angabe. Übergebene Felder werden zusammengeführt, nicht übergebene bleiben; für „doch nur dreimal pro Woche“ genügt training.days_per_week. Danach freiwillig die Wochentage je Bereich (training_days, run.weekdays), bei wechselnden Tagen nur die Anzahlen (strength_days_per_week, run.runs_per_week); ein Lauf an einem Krafttag kommt nach dem Krafttraining, jeder andere belegt einen der Tage; nie mehr Tage als insgesamt. Mit step allein wird nur zu einem früheren Schritt gewechselt. Eine Änderung nach der Planbestätigung macht die Bestätigung ungültig." +
         (onboarding.planner === "v2" ? PROFILE_QUESTIONS_V2 : ""),
       inputSchema: OnboardingToolInputs.update_onboarding_profile,
       outputSchema: OnboardingResponseSchema,
-      annotations: writing,
     },
     async (input: unknown) =>
       respond(
@@ -681,14 +655,12 @@ export function registerOnboardingTools(
   server.registerTool(
     "get_onboarding_brief",
     {
-      title: "Einrichtungsangaben für den Planvorschlag laden",
       description:
         onboarding.planner === "v2"
           ? BRIEF_DESCRIPTION_V2
           : BRIEF_DESCRIPTION_V1,
       inputSchema: OnboardingToolInputs.get_onboarding_brief,
       outputSchema: OnboardingBriefSchema,
-      annotations: readOnly,
     },
     async (input) => {
       try {
@@ -710,12 +682,10 @@ export function registerOnboardingTools(
   server.registerTool(
     "request_onboarding_plan",
     {
-      title: "Planvorschlagsphase beginnen",
       description:
-        "Markiert, dass der Plan jetzt erstellt wird; die App zeigt dann 'Plan wird erstellt'. Nur für den eigenen Plan des Nutzers und Planer v1; ein Arnold-Plan wird mit build_onboarding_plan gebaut, ohne diesen Schritt. Optional: submit_onboarding_plan_proposal beginnt diese Phase bei vollständigen Angaben auch selbst. Danach get_onboarding_brief aufrufen, daraus einen Trainingsplan erstellen und ihn mit submit_onboarding_plan_proposal übergeben. Erstellt selbst keinen Plan. Fehlen Pflichtangaben oder bei Laufziel (endurance_running) die Laufangaben, wird der Aufruf mit PROFILE_INCOMPLETE abgelehnt.",
+        "Markiert, dass der Plan jetzt erstellt wird; die App zeigt dann 'Plan wird erstellt'. Nur für den eigenen Plan des Nutzers oder wenn build_onboarding_plan needs_chat meldet; ein Arnold-Plan wird mit build_onboarding_plan gebaut, ohne diesen Schritt. Optional: submit_onboarding_plan_proposal beginnt diese Phase bei vollständigen Angaben auch selbst. Danach get_onboarding_brief aufrufen, daraus einen Trainingsplan erstellen und ihn mit submit_onboarding_plan_proposal übergeben. Erstellt selbst keinen Plan. Fehlen Pflichtangaben oder bei Laufziel (endurance_running) die Laufangaben, wird der Aufruf abgelehnt.",
       inputSchema: OnboardingToolInputs.request_onboarding_plan,
       outputSchema: OnboardingResponseSchema,
-      annotations: writing,
     },
     async (input: unknown) =>
       respond(
@@ -728,12 +698,10 @@ export function registerOnboardingTools(
     server,
     "build_onboarding_plan",
     {
-      title: "Arnold-Trainingsplan erstellen",
       description:
-        "Der einzige Weg zu einem Arnold-Plan (Weg arnold_plan, Planer v2): bei vollständigen Angaben und dem Wunsch nach einem Arnold-Plan genau einmal aufrufen, auch mit Mobility und Morgenroutine, Kraft, Laufen oder beidem. Arnold wählt die Übungen, berechnet und speichert den Entwurf samt Läufen, Cardio, Mobility und Morgenroutine und öffnet seine Plankarte im selben Aufruf; ein Klick in der Karte ruft dasselbe Werkzeug auf. Danach nichts weiter bauen: kein get_onboarding_brief, kein submit_onboarding_plan_proposal, kein add_mobility_session oder add_run_session, keine zweite Planerstellung und keine erneute Plankarte mit älterem Stand. Das Ergebnis sagt knapp, was im Entwurf steht und ob er bestätigt werden kann; nur das dem Nutzer in höchstens drei kurzen Sätzen sagen, ohne Fachbegriffe, und den Plan nie als Tabelle, Liste oder eigene Fassung im Chat wiederholen. rebuild nur bei einem ausdrücklichen Wunsch nach einem neuen Entwurf. Bei blocked die Änderung erfragen, bei retry knapp einen erneuten Versuch anbieten; in beiden Fällen keinen Plan auf anderem Weg bauen. needs_chat gilt nur für den eigenen Plan des Nutzers und Planer v1: dann get_onboarding_brief und submit_onboarding_plan_proposal, danach die Plankarte mit show_arnold_onboarding (card plan). Bestätigt oder aktiviert keinen Plan.",
+        "Der einzige Weg zu einem Arnold-Plan (Weg arnold_plan): bei vollständigen Angaben und dem Wunsch nach einem Arnold-Plan genau einmal aufrufen, auch mit Mobility und Morgenroutine, Kraft, Laufen oder beidem. Arnold wählt die Übungen, berechnet und speichert den Entwurf samt Läufen, Cardio, Mobility und Morgenroutine und öffnet seine Plankarte im selben Aufruf; ein Klick in der Karte ruft dasselbe Werkzeug auf. Danach nichts weiter bauen: kein get_onboarding_brief, kein submit_onboarding_plan_proposal, kein add_mobility_session oder add_run_session, keine zweite Planerstellung und keine erneute Plankarte mit älterem Stand. Das Ergebnis sagt knapp, was im Entwurf steht und ob er bestätigt werden kann; nur das dem Nutzer in höchstens drei kurzen Sätzen sagen, ohne Fachbegriffe, und den Plan nie als Tabelle, Liste oder eigene Fassung im Chat wiederholen. rebuild nur bei einem ausdrücklichen Wunsch nach einem neuen Entwurf. Bei blocked die Änderung erfragen, bei retry knapp einen erneuten Versuch anbieten; in beiden Fällen keinen Plan auf anderem Weg bauen. Bei needs_chat (eigener Plan des Nutzers): dann get_onboarding_brief und submit_onboarding_plan_proposal, danach die Plankarte mit show_arnold_onboarding (card plan). Bestätigt oder aktiviert keinen Plan.",
       inputSchema: OnboardingToolInputs.build_onboarding_plan,
       outputSchema: OnboardingPlanCardResultSchema,
-      annotations: writing,
       _meta: { ui: { resourceUri: currentUri } },
     },
     async (input) => {
@@ -772,14 +740,12 @@ export function registerOnboardingTools(
   server.registerTool(
     "submit_onboarding_plan_proposal",
     {
-      title: "Trainingsplanvorschlag übergeben",
       description:
         onboarding.planner === "v2"
           ? SUBMIT_DESCRIPTION_V2
           : SUBMIT_DESCRIPTION_V1,
       inputSchema: OnboardingToolInputs.submit_onboarding_plan_proposal,
       outputSchema: OnboardingResponseSchema,
-      annotations: writing,
     },
     async (input: unknown) =>
       respond(
@@ -791,7 +757,6 @@ export function registerOnboardingTools(
   server.registerTool(
     "get_onboarding_plan",
     {
-      title: "Planentwurf der Einrichtung laden",
       description:
         "Lädt den aktuellen Planentwurf dieser Einrichtung mit Trainingseinheiten, Übungen, Zielsätzen, Wiederholungsbereichen, geplanten Ausführungen, stabilen IDs, Revision und Prüfergebnis sowie den aktuellen Übergabezustand. Verwenden, bevor ein Plan besprochen, geändert oder bestätigt wird – insbesondere um die aktuelle Revision für die Bestätigung zu erfahren. Ändert nichts.",
       inputSchema: OnboardingToolInputs.get_onboarding_plan,
@@ -800,7 +765,6 @@ export function registerOnboardingTools(
         validation: PlanValidationResultSchema.nullable(),
         handoff: OnboardingHandoffSchema,
       }),
-      annotations: readOnly,
     },
     async (input) => {
       try {
@@ -822,12 +786,10 @@ export function registerOnboardingTools(
   server.registerTool(
     "confirm_onboarding_plan",
     {
-      title: "Trainingsplan bestätigen",
       description:
-        "Speichert die ausdrückliche Freigabe des Nutzers für genau eine Planversion und genau eine Revision. Nur aufrufen, wenn der Nutzer den Plan gesehen und seine Bestätigung ausdrücklich erteilt hat – eine erfolgreiche Prüfung ist keine Bestätigung, und ein Planvorschlag darf nie im Namen des Nutzers bestätigt werden. Die confirmation muss plan_version_id und row_revision des aktuellen Entwurfs nennen; eine veraltete Revision wird mit STALE_CONFIRMATION abgelehnt. Nach erfolgreicher Bestätigung aktiviert Arnold genau diese Planversion und schließt die Einrichtung ab. finish_later setzt nur die Einrichtungskarte (sie schließt nach dem Uhr-Schritt selbst ab); im Chat weglassen. Scheitert nur dieser Abschluss, bleibt die Bestätigung gespeichert (READY_TO_FINISH) und finish_arnold_setup schließt später ab.",
+        "Speichert die ausdrückliche Freigabe des Nutzers für genau eine Planversion und genau eine Revision. Nur aufrufen, wenn der Nutzer den Plan gesehen und seine Bestätigung ausdrücklich erteilt hat – eine erfolgreiche Prüfung ist keine Bestätigung, und ein Planvorschlag darf nie im Namen des Nutzers bestätigt werden. Die confirmation muss plan_version_id und row_revision des aktuellen Entwurfs nennen; eine veraltete Revision wird abgelehnt. Nach erfolgreicher Bestätigung aktiviert Arnold genau diese Planversion und schließt die Einrichtung ab. finish_later setzt nur die Einrichtungskarte (sie schließt nach dem Uhr-Schritt selbst ab); im Chat weglassen. Scheitert nur dieser Abschluss, bleibt die Bestätigung gespeichert und finish_arnold_setup schließt später ab.",
       inputSchema: OnboardingToolInputs.confirm_onboarding_plan,
       outputSchema: OnboardingResponseSchema,
-      annotations: writing,
     },
     async (input: unknown) => {
       const confirmed = await onboarding.confirmPlan(input, actorContext);
@@ -853,12 +815,10 @@ export function registerOnboardingTools(
   server.registerTool(
     "finish_arnold_setup",
     {
-      title: "Einrichtung abschließen",
       description:
-        "Schließt eine bestätigte Einrichtung ab: Arnold aktiviert genau die bestätigte Planversion, danach stehen Trainingsüberblick und Training zur Verfügung. Nur nötig, wenn die Einrichtung nach der Bestätigung in READY_TO_FINISH stehen geblieben ist; confirm_onboarding_plan schließt normalerweise selbst ab. Beliebig oft wiederholbar: ein bereits abgeschlossener Abschluss wird nicht doppelt ausgeführt.",
+        "Schließt eine bestätigte Einrichtung ab: Arnold aktiviert genau die bestätigte Planversion, danach stehen Trainingsüberblick und Training zur Verfügung. Nur nötig, wenn die Einrichtung nach der Bestätigung noch offen ist; confirm_onboarding_plan schließt normalerweise selbst ab. Beliebig oft wiederholbar: ein bereits abgeschlossener Abschluss wird nicht doppelt ausgeführt.",
       inputSchema: OnboardingToolInputs.finish_arnold_setup,
       outputSchema: OnboardingResponseSchema,
-      annotations: writing,
     },
     async (input: unknown) =>
       respond(
@@ -870,12 +830,10 @@ export function registerOnboardingTools(
   server.registerTool(
     "revise_onboarding_plan",
     {
-      title: "Plan erneut bearbeiten",
       description:
         "Nimmt einen bereits bestätigten Plan zurück in die Bearbeitung, wenn der Nutzer doch etwas ändern möchte. Die bisherige Bestätigung wird dadurch ungültig und muss nach der Änderung erneut erteilt werden. Die Planänderung selbst läuft über die Plan-Werkzeuge (update_plan_draft), nicht über dieses Werkzeug.",
       inputSchema: OnboardingToolInputs.revise_onboarding_plan,
       outputSchema: OnboardingResponseSchema,
-      annotations: writing,
     },
     async (input: unknown) =>
       respond(
@@ -887,7 +845,6 @@ export function registerOnboardingTools(
   server.registerTool(
     "get_onboarding_handoff",
     {
-      title: "Bereitschaft für den Abschluss prüfen",
       description:
         "Prüft, ob die Einrichtung abgeschlossen werden kann, und liefert die Übergabedaten: bestätigte Revision und Profilrevision. Status ready_to_finish bedeutet, dass ein gültig bestätigter Plan vorliegt; superseded bedeutet, dass der Plan nach der Bestätigung geändert wurde und erneut bestätigt werden muss; not_ready bedeutet, dass noch keine Bestätigung vorliegt. Aktiviert selbst nichts; das macht finish_arnold_setup.",
       inputSchema: OnboardingToolInputs.get_onboarding_handoff,
@@ -895,7 +852,6 @@ export function registerOnboardingTools(
         handoff: OnboardingHandoffSchema,
         state: OnboardingStateSchema,
       }),
-      annotations: { ...writing, readOnlyHint: false },
     },
     async (input) => {
       try {
@@ -918,12 +874,10 @@ export function registerOnboardingTools(
   server.registerTool(
     "cancel_onboarding",
     {
-      title: "Einrichtung abbrechen",
       description:
         "Bricht die Einrichtung kontrolliert ab. Der Einrichtungsstand wird als abgebrochen markiert und eine etwaige Planbestätigung verliert ihre Gültigkeit. Ein bereits gespeicherter Planentwurf bleibt als Entwurf lesbar und wird nicht gelöscht. Danach ist eine neue Einrichtung über show_arnold_onboarding möglich. Nur auf ausdrücklichen Wunsch des Nutzers aufrufen.",
       inputSchema: OnboardingToolInputs.cancel_onboarding,
       outputSchema: OnboardingResponseSchema,
-      annotations: { ...writing, destructiveHint: true },
     },
     async (input: unknown) =>
       respond(

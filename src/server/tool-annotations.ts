@@ -156,9 +156,6 @@ export function hintsFor(entry: ToolPresentation): ToolHints {
   };
 }
 
-/** For a tool module that wants to state its hints where it registers. */
-export const READ_ONLY: ToolHints = hintsFor({ title: "", kind: "read" });
-
 /**
  * The registration config with title and hints from the table. Throws for a
  * tool without an entry, which stops the server at start.

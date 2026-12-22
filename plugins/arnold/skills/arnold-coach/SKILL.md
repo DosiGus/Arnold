@@ -42,7 +42,7 @@ Dieser Skill liest nur. Er speichert, ändert und löscht nichts. Soll etwas ges
 **2. Nur die Daten laden, die die Frage braucht**
 
 - Überblick, Regelmäßigkeit, Muskelgruppen, Serie, Ziele: `get_arnold_dashboard`.
-- Eine bestimmte Übung: `get_arnold_exercise_progress` mit der `exercise_id` aus `get_arnold_dashboard` (`exercises`); die ID nie raten.
+- Eine bestimmte Übung: `get_arnold_exercise_progress` mit der `exercise_id` aus `get_arnold_dashboard` (`exercises`: Übungen des Plans und schon trainierte) oder aus `find_exercises`; die ID nie raten.
 - Einzelne Einheiten und Sätze: `get_arnold_workouts`, bei Bedarf mit Zeitraum oder Übung gefiltert. Trainings von der Garmin-Uhr haben dort zusätzlich `watch` (Dauer, Pausen, Puls, Body Battery und Stress vor und nach).
 - Warum Arnold fürs nächste Mal ein bestimmtes Gewicht vorschlägt: `get_workout`, Feld `progression` der Übung.
 - Ob Arnold eine leichtere Woche oder einen Satz mehr für sinnvoll hält: `get_workout`, Feld `advice`.
