@@ -124,6 +124,9 @@ module RunUpload {
         var out = [] as Array<Dictionary>;
         for (var i = 0; i < session.results.size(); i++) {
             var r = session.results[i];
+            // the time in a heart rate target is a reading of the heart rate: only with the consent
+            var target = i < session.plan.count() ? session.plan.targetType(i) : 0;
+            var inBand = r[4] >= 0 && (consent || (target != 1 && target != 3)) ? r[4] : null;
             var entry = {
                 "i" => i,
                 "rep" => r[7] > 0 ? r[7] : null,
@@ -131,7 +134,7 @@ module RunUpload {
                 "st" => r[1],
                 "t" => r[2],
                 "dm" => r[3],
-                "tz" => r[4] >= 0 ? r[4] : null
+                "tz" => inBand
             };
             if (consent && r[5] >= MIN_BPM && r[6] >= r[5] && r[6] <= MAX_BPM) {
                 entry["hr"] = [r[5], r[6]] as Array<Number>;

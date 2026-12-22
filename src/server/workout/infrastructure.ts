@@ -42,6 +42,7 @@ import {
   WriteResultSchema,
   type WriteErrorCode,
 } from "../../shared/workout-contract.js";
+import { receiptRow, withoutBodyValues } from "./body-values.js";
 import { PlanWriteResultSchema } from "../../shared/plan-contract.js";
 import { PlanAdjustmentResultSchema } from "../../shared/plan-adjustment-contract.js";
 
@@ -420,7 +421,7 @@ export class InMemoryAuditLog implements AuditLogRepository {
     for (const event of events)
       this.events.set(
         canonical([event.operation_id, event.entity_id, event.event_type]),
-        structuredClone(event),
+        withoutBodyValues(event) as AuditEvent,
       );
   }
 }
@@ -520,7 +521,7 @@ export class InMemoryArnoldStore implements ArnoldStore {
               true,
             );
           data = changedDataset(data, parsed.changes);
-          staged.set(parsed.requestId, parsed);
+          staged.set(parsed.requestId, receiptRow(parsed));
         },
       };
       const result = await work(tx);

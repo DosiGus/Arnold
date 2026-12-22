@@ -981,3 +981,17 @@ function aRunOverTenHoursIsCutOnlyForAServerThatRefusesIt(logger as Logger) as B
     Test.assertEqual(RunUpload.capped(90000, 86400), 86400);
     return true;
 }
+
+// The time in a heart rate target tells how high the heart rate was: it goes only with the consent. The time in a pace
+// target says nothing about the body and always goes.
+(:test)
+function theTimeInAHeartRateTargetGoesOnlyWithTheConsent(logger as Logger) as Boolean {
+    var plan = ViewRig.body(1, [ViewRig.seg(1, 1, 30, 1, 2, 3), ViewRig.seg(1, 1, 30, 2, 200, 300)] as Array, null);
+    for (var i = 0; i < 2; i++) {
+        var consent = i == 1;
+        var segments = new EndRig(new RunSim(plan, 0, false), 300, 100, consent).built()["segments"] as Array;
+        Test.assertEqual(Wire.missing(segments[0] as Dictionary, "tz"), !consent);
+        Test.assert(!Wire.missing(segments[1] as Dictionary, "tz"));
+    }
+    return true;
+}

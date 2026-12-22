@@ -57,6 +57,16 @@ import {
   validClaims,
 } from "./fixtures/arnold-auth.js";
 import { appDatabase, asOwner } from "./fixtures/arnold-db.js";
+import { PostgresArnoldStore } from "../src/server/db/store.js";
+import { RunService } from "../src/server/run/service.js";
+import { expandPrescription } from "../src/server/run/views.js";
+import {
+  BODY_VALUE_KEYS,
+  BODY_VALUE_NOTE,
+  receiptRow,
+  withoutBodyValues,
+} from "../src/server/workout/body-values.js";
+import { DAILY_HEALTH_COLUMNS } from "../src/server/health/source.js";
 
 const key = makeRsaKey("health-issuer");
 const scopes = "arnold.read arnold.write arnold.plan arnold.account";
@@ -602,6 +612,300 @@ describe("health data from the watch (GAR-B2-07)", () => {
     expect(deletionSummary().stored_items.join(" ")).toMatch(
       /Garmin-Uhren.*Trainingsaufzeichnungen.*Messwerte/,
     );
+  });
+});
+
+/** Every number in every row this user owns, by table. */
+async function numbersOf(userId: string) {
+  return asOwner(async (c) => {
+    const tables = (
+      await c.query<{ name: string }>(
+        `select c.table_name as name
+           from information_schema.columns c
+           join information_schema.tables t using (table_schema, table_name)
+          where c.table_schema = 'arnold' and c.column_name = 'user_id'
+            and t.table_type = 'BASE TABLE' order by 1`,
+      )
+    ).rows.map((r) => r.name);
+    const found = new Map<string, Set<number>>();
+    for (const table of tables) {
+      const seen = new Set<number>();
+      const walk = (v: unknown): void => {
+        if (typeof v === "number") seen.add(v);
+        else if (typeof v === "string") {
+          // Also a number inside a text or a JSON string.
+          for (const n of v.match(/(?<![\w.-])\d+(\.\d+)?(?![\w.-])/g) ?? [])
+            seen.add(Number(n));
+        } else if (v && typeof v === "object") Object.values(v).forEach(walk);
+      };
+      const rows = await c.query<{ row: unknown }>(
+        // seq is a running number of all rows, no data of the user.
+        `select to_jsonb(t) - 'seq' as row from arnold.${table} t where user_id = $1`,
+        [userId],
+      );
+      rows.rows.forEach((r) => walk(r.row));
+      found.set(table, seen);
+    }
+    return found;
+  });
+}
+
+describe("a revoked consent leaves no reading anywhere", () => {
+  // Numbers that appear nowhere else in the data of this account.
+  const HR = { avg: 139, max: 191, zones: [101, 123, 141, 163, 177, 193] };
+  const ZONE_S = [611, 617, 619, 631, 641];
+  const READINGS = [
+    ...[HR.avg, HR.max, ...HR.zones, ...ZONE_S],
+    ...[733, 3.7, 1.3], // calories, training effect
+    ...[149, 187], // heart rate of the segments
+    ...[151, 734, 67], // strength: heart rate, calories, body battery
+    ...[53, 37], // daily values
+  ];
+  const IN_TARGET = 1427;
+
+  it("searches every table of the user after saving, rating and revoking", async () => {
+    const alice = await athlete("alice");
+    await consent(alice, true);
+    const trackerId = (await new PostgresIdentityRepository(db).trackerId(
+      alice.userId,
+    ))!;
+    const store = new PostgresArnoldStore(db, alice.userId, trackerId);
+    let allowed = true;
+    const runs = new RunService({
+      planner: DEFAULT_PLANNER,
+      mode: "database",
+      trackerId,
+      store,
+      authorization: {
+        authorize: async () => ({
+          subject: alice.userId,
+          trackerId,
+          verified: true,
+          kind: "authenticated",
+          permissions: ["write", "correct_completed"],
+        }),
+      },
+      healthConsent: async () => allowed,
+    });
+    const day = new Date().toISOString().slice(0, 10);
+    const planned = await runs.execute("plan_run", {
+      request_id: randomUUID(),
+      timezone: "UTC",
+      workout_date_local: day,
+      run_type: "base",
+      minutes: 45,
+    });
+    expect(planned.ok, JSON.stringify(planned.error)).toBe(true);
+    const id = planned.result!.run!.workout_id;
+    const slots = expandPrescription(
+      (await store.read()).runs.find((r) => r.workout_id === id)!.prescription!,
+    );
+    expect(slots.some((s) => s.tuple[3] === 1 || s.tuple[3] === 3)).toBe(true);
+    const ended = Date.now() - 60_000;
+    const iso = (ms: number) =>
+      new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
+    const request = {
+      request_id: `gr_${randomUUID()}`,
+      session_uuid: randomUUID(),
+      planned_workout_id: id,
+      workout_date_local: day,
+      utc_offset_min: 0,
+      started_at_utc: iso(ended - 3_600_000),
+      ended_at_utc: iso(ended),
+      environment: "outdoor",
+      run_type: "base",
+      timer_s: 3_600,
+      elapsed_s: 3_600,
+      distance_m: 9_000,
+      distance_source: "gps",
+      splits: [],
+      pauses: 0,
+      calories_kcal: 733,
+      te_aerobic: 3.7,
+      te_anaerobic: 1.3,
+      hr: {
+        avg: HR.avg,
+        max: HR.max,
+        zone_s: ZONE_S,
+        zones: HR.zones,
+        zones_sport: "running",
+      },
+      segments: slots.map((slot, i) => ({
+        i,
+        rep: slot.repetition,
+        kind: slot.tuple[0],
+        st: 0,
+        t: 1_500,
+        dm: 3_000,
+        tz: IN_TARGET,
+        hr: [149, 187],
+      })),
+    };
+    const saved = await runs.saveWatchRun(request, undefined, "UTC");
+    expect(saved, JSON.stringify(saved)).toMatchObject({
+      ok: true,
+      value: { replayed: false, hr_discarded: false },
+    });
+    // A later change journals the row before and after it.
+    const rated = await runs.setWatchRpe(
+      request.session_uuid,
+      { request_id: randomUUID(), rpe: 6 },
+      undefined,
+    );
+    expect(rated.ok).toBe(true);
+    const session = await recorded(alice);
+    const put = await watch("PUT", `/workouts/${session}/health`, alice.token, {
+      ...health,
+      hr: { ...health.hr, values: [151] },
+      calories_kcal: 734,
+      before: { at_utc: "2026-11-08T16:59:00Z", body_battery: 67 },
+    });
+    expect(put.status).toBe(200);
+    await asOwner(async (c) => {
+      await c.query(
+        `insert into arnold.run_hr_zones (user_id, zones_id, sport, bounds, recorded_at_utc, workout_id)
+         values ($1, 'z', 'running', $2, $3, $4)`,
+        [alice.userId, HR.zones, request.started_at_utc, id],
+      );
+      await c.query(
+        `insert into arnold.health_daily (user_id, local_date, source, resting_hr_bpm, hrv_last_night_ms)
+         values ($1, $2, 'garmin_personal', 53, 37)`,
+        [alice.userId, day],
+      );
+      await c.query(
+        `insert into arnold.health_daily_raw (user_id, local_date, endpoint, payload)
+         values ($1, $2, 'daily_sleep', '{"restingHeartRate": 53}')`,
+        [alice.userId, day],
+      );
+    });
+
+    // The search finds what is stored, and the journal never had it.
+    const before = await numbersOf(alice.userId);
+    const all = new Set([...before.values()].flatMap((s) => [...s]));
+    for (const n of [...READINGS, IN_TARGET]) expect(all, `${n}`).toContain(n);
+    for (const table of ["operations", "audit_events"])
+      for (const n of [...READINGS, IN_TARGET])
+        expect(before.get(table), `${table} ${n}`).not.toContain(n);
+    const journal = await asOwner(
+      async (c) =>
+        (
+          await c.query(
+            "select changes::text as t from arnold.operations where user_id = $1 and request_id = $2",
+            [alice.userId, request.request_id],
+          )
+        ).rows[0].t as string,
+    );
+    expect(journal).toContain(BODY_VALUE_NOTE);
+    expect(journal).toContain('"timer_s": 3600');
+
+    // The same upload again is still the same run.
+    const again = () => runs.saveWatchRun(request, undefined, "UTC");
+    expect(await again()).toMatchObject({
+      ok: true,
+      value: { replayed: true },
+    });
+
+    expect(
+      (await consent(alice, false)).deleted_health_records,
+    ).toBeGreaterThan(0);
+    for (const [table, seen] of await numbersOf(alice.userId))
+      for (const n of [...READINGS, IN_TARGET])
+        expect(seen, `${table} still holds ${n}`).not.toContain(n);
+    const kept = (await store.read()).runs.find((r) => r.workout_id === id)!;
+    expect(kept).toMatchObject({ timer_s: 3_600, rpe: 6 });
+    expect(await again()).toMatchObject({
+      ok: true,
+      value: { replayed: true },
+  
+    // Without the consent an older app still sends the readings of the next
+    // run: it is saved, they are not.
+    allowed = false;
+    const next = await runs.execute("plan_run", {
+      request_id: randomUUID(),
+      timezone: "UTC",
+      workout_date_local: day,
+      run_type: "base",
+      minutes: 45,
+      confirm_duplicate: true,
+    });
+    expect(next.ok, JSON.stringify(next.error)).toBe(true);
+    const later = await runs.saveWatchRun(
+      {
+        ...request,
+        request_id: `gr_${randomUUID()}`,
+        session_uuid: randomUUID(),
+        planned_workout_id: next.result!.run!.workout_id,
+        distance_m: 9_100,
+      },
+      undefined,
+      "UTC",
+    );
+    expect(later, JSON.stringify(later)).toMatchObject({
+      ok: true,
+      value: { hr_discarded: true },
+    });
+    for (const [table, seen] of await numbersOf(alice.userId))
+      for (const n of [...READINGS, IN_TARGET])
+        expect(seen, `${table} holds ${n} without consent`).not.toContain(n);
+  });
+  });
+
+  it("still recognises a receipt written before the readings were left out", async () => {
+    const row = {
+      workout_id: "w",
+      row_revision: 1,
+      timer_s: 60,
+      hr_status: "recorded",
+      hr_avg_bpm: 139,
+      hr_max_bpm: 191,
+      hr_zone_seconds: ZONE_S,
+      calories_kcal: null,
+    };
+    expect(receiptRow(withoutBodyValues(row))).toEqual(receiptRow(row));
+    expect(receiptRow(row)).toMatchObject({ timer_s: 60, hr_avg_bpm: null });
+    // Unknown stays unknown, and a pace target is no reading.
+    expect(withoutBodyValues(row)).toMatchObject({ calories_kcal: null });
+    const lap = (target_type: string) =>
+      withoutBodyValues({ target_type, time_in_target_s: 5 });
+    expect(lap("pace")).toMatchObject({ time_in_target_s: 5 });
+    for (const target of ["hr_zone", "hr_bpm"])
+      expect(lap(target)).toMatchObject({ time_in_target_s: BODY_VALUE_NOTE });
+    // An audited field keeps its two sides.
+    expect(
+      withoutBodyValues({
+        changes: { hr_avg_bpm: { before: null, after: 9 } },
+      }),
+    ).toEqual({
+      changes: { hr_avg_bpm: { before: null, after: BODY_VALUE_NOTE } },
+    });
+  });
+
+  it("knows every body value of the stored tables", async () => {
+    const columns = await asOwner(async (c) =>
+      (
+        await c.query<{ name: string }>(
+          `select distinct column_name as name from information_schema.columns
+              where table_schema = 'arnold' and table_name in
+                (select table_name from information_schema.columns
+                  where table_schema = 'arnold' and column_name = 'row_revision')`,
+        )
+      ).rows.map((r) => r.name),
+    );
+    expect(columns).toContain("hr_avg_bpm");
+    // hr_status says whether there was a reading, not which.
+    expect(
+      columns.filter(
+        (name) =>
+          /(^|_)(hr|bpm|kcal|te|hrv|stress|battery|sleep|spo2|vo2max)(_|$)/.test(
+            name,
+          ) &&
+          name !== "hr_status" &&
+          !BODY_VALUE_KEYS.has(name),
+      ),
+    ).toEqual([]);
+    expect(
+      Object.keys(DAILY_HEALTH_COLUMNS).filter((k) => !BODY_VALUE_KEYS.has(k)),
+    ).toEqual(["steps", "distance_m"]);
   });
 });
 
