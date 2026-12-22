@@ -1,41 +1,37 @@
-# Arnold – Hinweise für die Entwicklung
+# Arnold
 
-MCP-App (Node/Express + React) für Training; Login über WorkOS, Daten in Postgres (Supabase). Überblick: `README.md`. Aufbau, Nutzertrennung, Fachregeln, Auth, Datenbank und offene Punkte: `docs/GUIDE.md`. Betrieb: `docs/BETRIEB.md`.
+Trainingsbegleiter als MCP-App in ChatGPT (Node/Express, React) mit Garmin-Uhr-App. Login über WorkOS, Daten in Postgres (Supabase), Hosting auf Cloud Run. Zusammenhänge und Fachregeln: `docs/GUIDE.md` (nur den passenden Abschnitt lesen). Betrieb: `docs/BETRIEB.md`. Gestaltung der Karten: `docs/DESIGN.md`.
 
 ## Befehle
 
 ```bash
-npm run check        # vor jedem Merge: Build, Typecheck, Vitest, Playwright
-npm test             # nur Vitest (startet selbst eine lokale Postgres für tests/db-*)
+npm run check        # vor jedem Merge: Build, Typecheck, Vitest, Playwright (etwa 15 Minuten)
+npx vitest run tests/<datei>   # gezielt beim Entwickeln
+npm run lint         # läuft auch in der CI
+npm run format       # Prettier, die CI prüft es
 npm run build:ui     # nach UI-Änderungen, bevor /host neu geladen wird
-npm run dev:preview  # lokale Vorschau mit erfundenen Daten, baut die Ansichten bei Änderungen neu, Enter = Daten zurücksetzen (Einrichtung: /host?onboarding=1)
-npm run format       # Prettier
-npm run lint         # ESLint (läuft auch in der CI)
-npm run db:migrate   # Migrationen anwenden (DATABASE_ADMIN_URL)
-npm run deploy:cloud-run -- <projekt-id> <authkit-domain>   # Arnold mit Login auf Cloud Run (docs/GUIDE.md)
+ARNOLD_PLANNER_V2=on npm run dev:preview   # lokale Vorschau mit erfundenen Daten
 ```
 
-## Wo wird was geändert
+Tests starten eine eingebettete Postgres und nutzen feste Ports: nie zwei Gesamtläufe gleichzeitig.
 
-- **Neues Tool:** Registrierung in `src/server/mcp-*.ts`, Ein-/Ausgabe als Zod-Schema in `src/shared/*-contract.ts`, **Zugriffsklasse in `src/server/auth/tool-access.ts`** (sonst wirft die Registrierung). Test in `tests/*-mcp.test.ts`.
-- **Kennzahl:** nur in `src/analytics`, rein und ohne I/O. Presenter und UI rechnen nicht nach.
-- **Plan/Workout-Schreiben:** immer über die Dienste in `src/server/plan` bzw. `workout` und `commitWrite` (Revisionen, `request_id`, eine Transaktion mit Audit und Quittung). Nie direkt in die Tabelle.
-- **Datenbank:** Schemaänderung nur als neue Datei in `db/migrations` plus `EXPECTED_SCHEMA_VERSION` in `src/server/db/database.ts`. Jede Nutzertabelle braucht `user_id`, Row Level Security und die Richtlinie `own_rows`; Bezüge enthalten immer `user_id`. Zugriff nur über `Database.asUser`. Test in `tests/db-*.test.ts`.
-- **Übungskatalog:** Daten in `src/shared/exercise-catalog-data.ts`, Typen und Regeln in `exercise-starter-catalog.ts`. Kennungen nie umbenennen oder wiederverwenden; bei jeder Änderung `CATALOG_VERSION` erhöhen, sonst erreicht sie bestehende Konten nicht. Test: `tests/exercise-catalog.test.ts`.
-- **Skills (ChatGPT-Plugin):** `plugins/arnold/skills/<name>/SKILL.md` plus `references/`. Nur veröffentlichte Tools nennen; `trainingswissenschaft.md` in beiden Skills gleich halten. Test: `tests/plugin-skills.test.ts`.
-- **UI:** Ansichten in `src/views`: Laden und Schreiben in `live/`, Abbildung der Antworten in `model/` (rein, Test `tests/views-*`), Aussehen nach `docs/DESIGN.md` (Apps SDK UI). Der einzige Weg zum Server ist `useArnoldTool` (`arnold-client.ts`). Browser-Tests: `tests/e2e` (375 px, hell/dunkel, Axe).
+## Was man dem Code nicht ansieht
 
-## Regeln, die man leicht verletzt
+- **Produktion läuft mit `ARNOLD_PLANNER_V2=on`**, die Voreinstellung im Code ist der alte Weg. Jeder Deploy braucht den Schalter, sonst planen alle Nutzer wieder nach v1.
+- **Tage pro Woche** sind die Gesamtzahl aus Kraft und Laufen; ein Lauf am Krafttag kostet keinen Tag, Mobility zählt nie (`src/shared/day-budget.ts`).
+- **Neues Tool:** Zugriffsklasse in `src/server/auth/tool-access.ts` und Bestätigungsregel in `confirmation-rules.ts`, sonst startet der Server nicht. Wird ein Tool umbenannt, die Skills in `plugins/arnold` anpassen.
+- **Kennzahlen** nur in `src/analytics`, rein und ohne I/O. Presenter und UI rechnen nicht nach.
+- **Schreiben** immer über die Dienste und `commitWrite` (Revision, `request_id`, Audit in einer Transaktion), nie direkt in Tabellen.
+- **Datenbank:** neue Migrationsdatei plus `EXPECTED_SCHEMA_VERSION`; der Server startet nur auf genau diesem Stand. Jede Nutzertabelle braucht `user_id`, Row Level Security und `own_rows`. Zugriff nur über `Database.asUser`.
+- **Übungskatalog:** Kennungen nie umbenennen. Bei jeder Datenänderung `CATALOG_VERSION` erhöhen, sonst erreicht sie bestehende Konten nicht.
+- **Uhr:** Installierte Uhr-Apps bleiben im Umlauf. Felder im Vertrag nur ergänzen, nie umdeuten.
+- **Plugin-Skills** sind Produkt, keine Entwicklerdoku. Fachliche Aussagen nicht streichen; `trainingswissenschaft.md` in beiden Skills gleich halten.
 
-- Auth und Daten **scheitern geschlossen**: Konfigurations- oder Identitätsfehler stoppen den Start oder den Aufruf, sie degradieren nie still.
-- Nutzer- und Tracker-IDs kommen aus dem geprüften Token, **nie** aus Tool-Argumenten. Der Server verbindet sich nur als `arnold_app`, nie mit der Owner-Verbindung.
-- Nutzerkontext nur über `AsyncLocalStorage`, keine Modul-Globals.
-- Unbekannte Last ist unbekannt, nicht 0. Kalenderdaten kommen aus `workout_date_local`, nie aus UTC-Umrechnung.
-- Keine echten Trainingsdaten, Schlüssel oder `.env`-Inhalte in Repository, Tests, Logs oder Tool-Ergebnisse.
-- Keine externen Schriftarten oder Assets in der UI (ein Bundle, ein HTML-Dokument).
+## Grenzen, die immer gelten
 
-## Stolperfallen
-
-- Tests brauchen lokale TCP-Listener und starten eine eingebettete Postgres; in der Sandbox mit freigegebener lokaler Ausführung laufen lassen.
-- Andere Sessions arbeiten parallel in Git-Worktrees. Vor Branch-Arbeit `git worktree list` und den Stand prüfen.
-- Ältere Verträge und Berichte (auch zur früheren Google-Sheets-Speicherung): Git-Historie bzw. `git show archive/docs-before-cleanup:docs/<datei>`.
+- Auth und Daten scheitern geschlossen: Ein Konfigurations- oder Identitätsfehler stoppt, er degradiert nie still.
+- Nutzer-IDs kommen aus dem geprüften Token, nie aus Tool-Argumenten. Der Server verbindet sich nur als `arnold_app`. Nutzerkontext nur über `AsyncLocalStorage`.
+- Unbekannte Last ist unbekannt, nicht 0. Kalendertage kommen aus `workout_date_local`, nie aus UTC.
+- Keine echten Trainingsdaten, Schlüssel oder `.env`-Inhalte in Repository, Tests, Logs oder Tool-Ergebnissen. Das Repository ist öffentlich.
+- UI ohne externe Schriften oder Assets.
+- Pläne und Berichte nicht als Datei ins Repository.
