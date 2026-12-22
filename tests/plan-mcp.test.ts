@@ -176,6 +176,7 @@ describe.each(PLANNER_MODES)("planner %s", (planner) => {
       expect(destructive.activate_training_plan).toBe(true);
       expect(destructive.archive_plan_draft).toBe(true);
       expect(destructive.create_training_plan).toBe(false);
+      expect(destructive.create_plan_version).toBe(false);
       expect(destructive.update_plan_draft).toBe(false);
     });
 

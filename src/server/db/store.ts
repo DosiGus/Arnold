@@ -449,7 +449,7 @@ export class PostgresArnoldStore implements ArnoldStore {
     const { userId, trackerId } = this;
     // Nothing read before this write is handed out after it, whether it
     // commits or fails half-way.
-    forgetRequestReads(this);
+    forgetRequestReads();
     try {
       return await this.db.asUser(userId, async (client) => {
         // One writer per user at a time, across all server instances.
@@ -538,7 +538,7 @@ export class PostgresArnoldStore implements ArnoldStore {
     } catch (error) {
       throw toWriteError(error);
     } finally {
-      forgetRequestReads(this);
+      forgetRequestReads();
     }
   }
 }

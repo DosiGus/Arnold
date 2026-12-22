@@ -77,6 +77,7 @@ describe("Arnold v2 MCP surface", () => {
   it("advertises the versioned tools with input and output schemas", async () => {
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual([
+      "find_exercises",
       "get_arnold_dashboard",
       "get_arnold_exercise_progress",
       "get_arnold_workouts",

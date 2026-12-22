@@ -14,7 +14,7 @@ import {
   MobilityCardViewSchema,
   type MobilityCard,
 } from "../../shared/mobility-contract.js";
-import { mergeModelOutput } from "../../shared/model-output-contract.js";
+import { cardOutput } from "../../shared/model-output-contract.js";
 import {
   RunCardViewSchema,
   type RunCard,
@@ -64,7 +64,7 @@ export function openingOf(
   input: Record<string, unknown> | undefined,
 ): Opening {
   const arnold = arnoldOf(meta);
-  const merged = mergeModelOutput(output, arnold.internal);
+  const merged = cardOutput(output, arnold);
   const run = RunCardViewSchema.safeParse(merged);
   if (run.success)
     return {

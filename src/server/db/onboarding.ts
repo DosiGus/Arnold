@@ -41,11 +41,11 @@ export class PostgresOnboardingRepository implements OnboardingStateRepository {
    * and again afterwards, so no reader gets a record older than the write.
    */
   private async change<T>(work: (client: Queryable) => Promise<T>) {
-    forgetRequestReads(this);
+    forgetRequestReads();
     try {
       return await this.run(work);
     } finally {
-      forgetRequestReads(this);
+      forgetRequestReads();
     }
   }
 

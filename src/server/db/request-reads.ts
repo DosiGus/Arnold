@@ -6,8 +6,8 @@
  * production every read is a network trip to the database. Inside
  * `withRequestReads` the raw rows of a read are kept for the rest of that one
  * request and handed to the next reader, who parses them afresh (no shared
- * objects). Any write of the same owner drops them first, so nothing read
- * after a write is older than the write.
+ * objects). Any write in the request drops all of them, whoever wrote, so
+ * nothing read after a write is older than the write.
  *
  * Nothing outlives the request, and nothing is shared between requests or
  * users: the scope is the async context of one call, the key is the store or
@@ -48,7 +48,11 @@ export function readOncePerRequest<T>(
   return pending;
 }
 
-/** Forgets what this request read for `owner`; called around every write. */
-export function forgetRequestReads(owner: object): void {
-  scope.getStore()?.delete(owner);
+/**
+ * Forgets everything this request read; called around every write. All of it,
+ * not only the writer's own rows: a setup write and the dataset it leads to
+ * live in different stores.
+ */
+export function forgetRequestReads(): void {
+  scope.getStore()?.clear();
 }

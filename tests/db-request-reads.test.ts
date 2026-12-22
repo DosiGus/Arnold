@@ -23,7 +23,7 @@ describe("reads of one request", () => {
       // Another key and another owner are separate.
       expect(await readOncePerRequest(owner, "other", fetch)).toBe(4);
       expect(await readOncePerRequest({}, "k", fetch)).toBe(5);
-      forgetRequestReads(owner);
+      forgetRequestReads();
       expect(await readOncePerRequest(owner, "k", fetch)).toBe(6);
     });
     // The next request starts empty.

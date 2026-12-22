@@ -11,6 +11,7 @@ import {
 } from "../shared/write-recovery.js";
 import { registerWorkoutTools } from "./mcp-workout.js";
 import { ARNOLD_VERSION } from "./version.js";
+import { registerExerciseSearch } from "./mcp-exercises.js";
 import { registerRecapTool } from "./mcp-recap.js";
 import {
   withRecap,
@@ -867,6 +868,7 @@ export function createArnoldMcpServer(
     },
   );
 
+  registerExerciseSearch(server, async () => (await load()).dataset, failure);
   registerWorkoutTools(server, source, logging, actorContext, clock, planner);
   registerRecapTool(server, logging, actorContext);
   registerPlanTools(
