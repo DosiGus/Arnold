@@ -90,6 +90,18 @@ describe("weekly sets at 60 minutes", () => {
     for (const m of minutes) expect(m).toBeLessThanOrEqual(60);
   });
 
+  it("every figure names the exercises behind it (23.12.2026)", async () => {
+    const { rows, exercises } = await setsOf(BASE);
+    for (const r of rows) {
+      expect(r.exercises?.length, r.label).toBeGreaterThan(0);
+      // What the exercises count adds up to the figure of the row.
+      const sum = r.exercises!.reduce((n, x) => n + x.counted, 0);
+      expect(Math.abs(sum - r.sets), r.label).toBeLessThanOrEqual(1);
+      for (const x of r.exercises!) expect(x.sets).toBeGreaterThan(0);
+    }
+    expect(exercises.length).toBeGreaterThan(0);
+  });
+
   it("a focus on the arms keeps their place", async () => {
     const { exercises } = await setsOf({ ...BASE, focus_areas: ["biceps"] });
     expect(exercises.some((id) => id.includes("curl"))).toBe(true);

@@ -163,6 +163,26 @@ describe("10: 'Deine Ziele' says why there is no goal", () => {
     );
   });
 
+  it("the weekly sets name their exercises with day and sets (23.12.2026)", async () => {
+    const c = await proposedPlan(STRENGTH);
+    const state = await c.state();
+    const plan = cardPlanFrom(
+      state.plan,
+      state.plan_insights,
+      state.load_estimates,
+    )!;
+    const chest = plan.weeklySets!.find((r) => r.muscle === "Brust")!;
+    expect(chest.exercises!.length).toBeGreaterThan(0);
+    for (const x of chest.exercises!) {
+      expect(x.name).not.toBe("");
+      expect(["Mo", "Mi", "Fr"]).toContain(x.day);
+      expect(x.sets).toBeGreaterThan(0);
+    }
+    // A press trains the shoulders along: listed there as helping.
+    const shoulders = plan.weeklySets!.find((r) => r.muscle === "Schultern")!;
+    expect(shoulders.exercises!.some((x) => !x.full)).toBe(true);
+  });
+
   it("names the exercises that are not in the plan", async () => {
     const c = await proposedPlan({
       ...STRENGTH,

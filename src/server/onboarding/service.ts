@@ -1182,6 +1182,24 @@ export class OnboardingService {
     const counted = volumeCounter(input).setsOf(
       input.plan.sessions.flatMap((session) => session.items),
     );
+    // What stands behind each figure: the positions and what they count.
+    const counter = volumeCounter(input);
+    const exercisesOf = (group: VolumeGroup) =>
+      input.plan.sessions
+        .flatMap((session) => session.items)
+        .flatMap((item) => {
+          const credit = counter.creditsOf(item)[group] ?? 0;
+          const sets = counter.weekSetsOf(item);
+          return credit > 0 && sets !== null && sets > 0
+            ? [
+                {
+                  plan_item_id: item.plan_item_id,
+                  sets,
+                  counted: Math.round(credit * sets * 10) / 10,
+                },
+              ]
+            : [];
+        });
     const targets = input.week?.weekly_sets_target ?? {};
     const weekly_sets: PlanInsights["weekly_sets"] = [];
     const labelOf = (group: VolumeGroup) =>
@@ -1219,6 +1237,7 @@ export class OnboardingService {
         min,
         max,
         note: null,
+        exercises: exercisesOf(group),
       });
     }
     // A chosen focus without a weekly target (arms, core) still gets its row,
@@ -1239,6 +1258,7 @@ export class OnboardingService {
         min: null,
         max: null,
         note: null,
+        exercises: exercisesOf(group),
       });
     }
 

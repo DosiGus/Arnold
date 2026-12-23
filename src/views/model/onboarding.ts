@@ -1618,6 +1618,26 @@ export function cardPlanFrom(
       })),
     }));
   const x = plan.explanation;
+  // Where each position stands, for the exercises behind the weekly sets.
+  const itemPlaces = new Map(
+    plan.sessions.flatMap((session) =>
+      session.exercises
+        .filter((e) => e.status === "active")
+        .map(
+          (e) =>
+            [
+              e.plan_item_id,
+              {
+                name: e.exercise_name,
+                day:
+                  session.preferred_weekday != null
+                    ? WEEKDAY_SHORT[session.preferred_weekday - 1]!
+                    : session.session_name,
+              },
+            ] as const,
+        ),
+    ),
+  );
   return {
     split: splitLabel(plan.split_key),
     ...(insights?.why_de?.length ? { why: [...insights.why_de] } : {}),
@@ -1631,6 +1651,24 @@ export function cardPlanFrom(
             min: row.min,
             max: row.max,
             note: row.note && cardWords(row.note),
+            ...(row.exercises
+              ? {
+                  exercises: row.exercises.flatMap((x) => {
+                    const at = itemPlaces.get(x.plan_item_id);
+                    return at
+                      ? [
+                          {
+                            id: x.plan_item_id,
+                            name: at.name,
+                            day: at.day,
+                            sets: x.sets,
+                            full: x.counted >= x.sets - 0.01,
+                          },
+                        ]
+                      : [];
+                  }),
+                }
+              : {}),
           })),
           week: insights.week.map((d) => d.kinds),
           morningDays: insights.morning_weekdays,

@@ -1735,6 +1735,11 @@ function VolumeChart({ plan }: { plan: Plan }) {
     none: "",
   } as const;
   const [open, setOpen] = useState(false);
+  // One muscle group at a time shows the exercises behind its figure.
+  const [shown, setShown] = useState<string | null>(null);
+  const exercisesOf = new Map(
+    (plan.weeklySets ?? []).map((r) => [r.muscle, r.exercises ?? []]),
+  );
   const judged = rows.filter(([m, n]) => stateOf(m, n) !== "none");
   const outside = judged.filter(([m, n]) => stateOf(m, n) !== "ok");
   const countOf = (state: "solid" | "low" | "high") =>
@@ -1772,9 +1777,10 @@ function VolumeChart({ plan }: { plan: Plan }) {
       <div
         className="overflow-hidden transition-[max-height] duration-500 ease-out"
         style={{
+          // Open: as high as its rows and the opened group need.
           maxHeight: collapsible
             ? open
-              ? rows.length * ROW
+              ? rows.length * ROW + (shown ? 400 : 0)
               : closedHeight
             : undefined,
           maskImage: fade
@@ -1786,41 +1792,90 @@ function VolumeChart({ plan }: { plan: Plan }) {
         }}
       >
         <ul className="m-0 flex list-none flex-col gap-2.5 p-0">
-          {rows.map(([muscle, n]) => (
-            <li
-              key={muscle}
-              className="grid grid-cols-[minmax(0,8.5rem)_minmax(0,1fr)_1.75rem] items-center gap-3"
-            >
-              <span className="truncate text-sm">{muscle}</span>
-              <span
-                className="relative h-2 rounded-full bg-secondary-soft"
-                role="img"
-                aria-label={`${muscle}: ${n} Sätze pro Woche${stateOf(muscle, n) !== "none" ? `, ${STATE_TEXT[stateOf(muscle, n)]}` : ""}`}
-              >
-                {(() => {
-                  const [min, max] = ranges.get(muscle) ?? [null, null];
-                  if (min === null || max === null) return null;
-                  return (
+          {rows.map(([muscle, n]) => {
+            const list = exercisesOf.get(muscle) ?? [];
+            const isShown = shown === muscle && list.length > 0;
+            return (
+              <li key={muscle} className="flex flex-col">
+                <button
+                  type="button"
+                  disabled={list.length === 0}
+                  aria-expanded={list.length > 0 ? isShown : undefined}
+                  aria-label={`${muscle}: Übungen ${isShown ? "ausblenden" : "zeigen"}`}
+                  onClick={() => {
+                    setShown(isShown ? null : muscle);
+                    if (!isShown) setOpen(true);
+                  }}
+                  className="grid w-full grid-cols-[minmax(0,8.5rem)_minmax(0,1fr)_1.75rem] items-center gap-3 rounded-md text-left focus-visible:outline-2 enabled:cursor-pointer enabled:hover:bg-secondary-soft"
+                >
+                  <span className="flex min-w-0 items-center gap-1 text-sm">
+                    <span className="truncate">{muscle}</span>
+                    {list.length > 0 && (
+                      <ChevronDown
+                        aria-hidden="true"
+                        className={`size-3 shrink-0 text-secondary transition-transform duration-300 ${isShown ? "rotate-180" : ""}`}
+                      />
+                    )}
+                  </span>
+                  <span
+                    className="relative h-2 rounded-full bg-secondary-soft"
+                    role="img"
+                    aria-label={`${muscle}: ${n} Sätze pro Woche${stateOf(muscle, n) !== "none" ? `, ${STATE_TEXT[stateOf(muscle, n)]}` : ""}`}
+                  >
+                    {(() => {
+                      const [min, max] = ranges.get(muscle) ?? [null, null];
+                      if (min === null || max === null) return null;
+                      return (
+                        <span
+                          aria-hidden="true"
+                          className="absolute -top-[3px] h-3.5 rounded border-2 border-success-outline"
+                          style={{
+                            left: `${Math.min(100, (min / scale) * 100)}%`,
+                            width: `${Math.max(2, ((Math.min(max, scale) - min) / scale) * 100)}%`,
+                          }}
+                        />
+                      );
+                    })()}
                     <span
-                      aria-hidden="true"
-                      className="absolute -top-[3px] h-3.5 rounded border-2 border-success-outline"
-                      style={{
-                        left: `${Math.min(100, (min / scale) * 100)}%`,
-                        width: `${Math.max(2, ((Math.min(max, scale) - min) / scale) * 100)}%`,
-                      }}
+                      className={`block h-full rounded-full transition-all duration-700 ${BAR}`}
+                      style={{ width: `${Math.min(100, (n / scale) * 100)}%` }}
                     />
-                  );
-                })()}
-                <span
-                  className={`block h-full rounded-full transition-all duration-700 ${BAR}`}
-                  style={{ width: `${Math.min(100, (n / scale) * 100)}%` }}
-                />
-              </span>
-              <span className="text-right text-sm font-medium tabular-nums">
-                {n}
-              </span>
-            </li>
-          ))}
+                  </span>
+                  <span className="text-right text-sm font-medium tabular-nums">
+                    {n}
+                  </span>
+                </button>
+                {isShown && (
+                  <ul
+                    aria-label={`Übungen für ${muscle}`}
+                    className="m-0 mt-2 flex list-none flex-col gap-1 rounded-lg bg-secondary-soft p-3"
+                  >
+                    {list.map((x) => (
+                      <li
+                        key={x.id}
+                        className="flex items-baseline justify-between gap-3 text-sm"
+                      >
+                        <span className="min-w-0">
+                          {x.name}
+                          <span className="text-secondary"> · {x.day}</span>
+                        </span>
+                        <span className="shrink-0 tabular-nums text-secondary">
+                          {x.sets} {x.sets === 1 ? "Satz" : "Sätze"}
+                          {x.full ? "" : " · hilft mit"}
+                        </span>
+                      </li>
+                    ))}
+                    {list.some((x) => !x.full) && (
+                      <li className="pt-1 text-xs text-secondary">
+                        „Hilft mit“: Der Muskel arbeitet mit, die Sätze zählen
+                        anteilig.
+                      </li>
+                    )}
+                  </ul>
+                )}
+              </li>
+            );
+          })}
         </ul>
       </div>
       {judged.length > 0 && (

@@ -251,6 +251,15 @@ export type Plan = {
     min: number | null;
     max: number | null;
     note: string | null;
+    /** The exercises behind the figure, in plan order. */
+    exercises?: {
+      id: string;
+      name: string;
+      day: string;
+      sets: number;
+      /** False: a helping muscle, its sets count in part. */
+      full: boolean;
+    }[];
   }[];
   /** Arnold's example week: seven days, Monday first. */
   week?: ("strength" | "run" | "mobility")[][];
