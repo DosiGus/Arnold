@@ -2883,9 +2883,7 @@ export function PlanStep({
         <div className="flex flex-col gap-1">
           <h2 className="heading-lg m-0">Dein Planvorschlag</h2>
           <p className="m-0 text-sm text-secondary">
-            {view.confirmed && !edited
-              ? "Dein Plan ist gespeichert."
-              : "Passe ihn an oder bestätige ihn. Gespeichert wird erst dann."}
+            Passe ihn an oder bestätige ihn. Gespeichert wird erst dann.
           </p>
         </div>
         <div className="border-t border-subtle pt-3 empty:hidden">
@@ -2996,7 +2994,7 @@ export function PlanStep({
             loading={busy === "confirm"}
             onClick={onConfirm}
           >
-            {view.confirmed && !edited ? "Weiter" : "Plan bestätigen"}
+            Plan bestätigen
           </Button>
         )}
         <div
