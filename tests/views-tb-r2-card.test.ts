@@ -177,7 +177,7 @@ describe("10: 'Deine Ziele' says why there is no goal", () => {
       items.map((e) => ({
         type: "replace_plan_exercise" as const,
         plan_item_id: e.plan_item_id,
-        new_exercise_id: "dumbbell-bench-press",
+        new_exercise_id: "push-up",
       })),
     );
     expect(swapped.ok).toBe(true);
