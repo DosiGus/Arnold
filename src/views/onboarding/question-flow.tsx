@@ -1,11 +1,7 @@
 import { Button } from "@openai/apps-sdk-ui/components/Button";
 import { Animate } from "@openai/apps-sdk-ui/components/Transition";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import {
-  questionNumberOf,
-  type CardQuestion,
-  type EditorProgress,
-} from "../model/onboarding.js";
+import type { CardQuestion } from "../model/onboarding.js";
 import { OptionalBadge } from "./parts.js";
 
 export type FlowControls = {
@@ -43,7 +39,6 @@ export function QuestionFlow({
   onSkip,
   onDone,
   focusOnOpen,
-  progress,
   render,
 }: {
   questions: CardQuestion[];
@@ -53,8 +48,6 @@ export function QuestionFlow({
   onDone: () => void;
   /** The area opened by itself, so the focus follows. */
   focusOnOpen: boolean;
-  /** The questions of this area and how many of them are done. */
-  progress: EditorProgress;
   render: (q: CardQuestion, flow: FlowControls) => ReactNode;
 }) {
   const [current, setCurrent] = useState<string | null>(null);
@@ -117,9 +110,9 @@ export function QuestionFlow({
   const multi = open
     ? (open.several === true && !open.optional) || open.confirm === true
     : false;
-  const number = open
-    ? questionNumberOf(progress, open.answer !== null || skipped.has(open.id))
-    : 0;
+  // The place in the list, so a look back at an earlier question counts back.
+  const number = index + 1;
+  const total = questions.length;
 
   return (
     <div className="flex flex-col gap-3">
@@ -142,14 +135,14 @@ export function QuestionFlow({
         </ul>
       )}
       <p aria-live="polite" className="m-0 text-xs text-secondary">
-        {open ? `Frage ${number} von ${progress.total}` : ""}
+        {open ? `Frage ${number} von ${total}` : ""}
       </p>
       {open && (
         <>
           <div aria-hidden className="h-1 rounded-full bg-secondary-soft">
             <div
               className="h-1 rounded-full bg-success-solid transition-all duration-300 motion-reduce:transition-none"
-              style={{ width: `${(number / progress.total) * 100}%` }}
+              style={{ width: `${(index / total) * 100}%` }}
             />
           </div>
           <Animate
@@ -192,8 +185,8 @@ export function QuestionFlow({
               )}
               {open.optional && (
                 <Button
-                  color="secondary"
-                  variant={open.answer === null ? "ghost" : "soft"}
+                  color={open.answer === null ? "secondary" : "primary"}
+                  variant={open.answer === null ? "ghost" : "solid"}
                   block
                   onClick={() => {
                     if (open.answer === null) onSkip(open.id);

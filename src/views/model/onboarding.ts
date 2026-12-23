@@ -582,9 +582,34 @@ export function patchOf(
     training.run = run;
   }
 
+  // The days in total follow from the answers wherever they can (23.12.2026:
+  // asked once, never twice). A tap on the total itself always wins.
+  const total = change.days === undefined ? derivedDaysOf(next) : null;
+  if (total !== null && total !== current.training.days_per_week)
+    training.days_per_week = total;
+
   if (Object.keys(person).length) patch.person = person;
   if (Object.keys(training).length) patch.training = training;
   return Object.keys(patch).length ? patch : null;
+}
+
+/**
+ * The training days per week as the answers already say them: with fixed
+ * weekdays the days that carry strength or a run (a run on a strength day
+ * takes no day of its own), with running alone and changing days the runs.
+ * Null where the total is an answer of its own (changing days with strength)
+ * or nothing is said yet.
+ */
+export function derivedDaysOf(p: CardProfile): number | null {
+  if (!p.strength && !p.run) return null;
+  if (p.daysChange === true)
+    return !p.strength && p.runsPerWeek !== undefined ? p.runsPerWeek : null;
+  const days = new Set<Weekday>([
+    ...(p.strength ? (p.trainingDays ?? []) : []),
+    ...(p.run ? (p.runDays ?? []) : []),
+  ]);
+  // Seven days are stored too: the day budget then says a rest day is missing.
+  return days.size > 0 ? days.size : null;
 }
 
 /* ----------------------------------------------- liked / avoided lifts */
@@ -763,7 +788,15 @@ export type CardQuestion = {
   several?: true;
   /** One answer, but it moves on only with "Weiter" (the day counts). */
   confirm?: true;
+  /**
+   * Asked under "Genauer machen" (23.12.2026): the plan is built without it
+   * and gets better with it. Always voluntary.
+   */
+  extra?: true;
 };
+
+/** Which questions of an area: the short main run, or the voluntary rest. */
+export type QuestionPart = "main" | "extra";
 
 const labelOf = (
   list: readonly { value: string; label: string }[],
@@ -815,6 +848,7 @@ const performance = (answer: string | null): CardQuestion => ({
   short: "Leistung",
   answer,
   optional: true,
+  extra: true,
 });
 
 const kgShown = (kg: number) => String(kg).replace(".", ",");
@@ -889,15 +923,20 @@ function protectQuestion(p: CardProfile, area: AreaId): CardQuestion[] {
   ];
 }
 
-const countText = (n: number | undefined, one: string, many: string) =>
-  n === undefined ? null : `${n} ${n === 1 ? one : many}`;
-
-/** The strength days as the answered line says them; null while open. */
+/**
+ * The strength days as the answered line says them; null while open. With
+ * changing days the question holds the counts as well: the days in total and,
+ * with running, how many of them are strength.
+ */
 function strengthDaysAnswer(p: CardProfile): string | null {
-  if (p.daysChange === true)
-    return p.run || p.days === undefined
-      ? "Wechselnd"
-      : `Wechselnd, ${p.days} ${p.days === 1 ? "Tag" : "Tage"}`;
+  if (p.daysChange === true) {
+    if (p.days === undefined) return null;
+    const total = `${p.days} ${p.days === 1 ? "Tag" : "Tage"}`;
+    if (!p.run) return `Wechselnd, ${total}`;
+    return p.strengthDays === undefined
+      ? null
+      : `Wechselnd, ${total}, ${p.strengthDays}× Kraft`;
+  }
   return p.trainingDays?.length ? weekdaysText(p.trainingDays) : null;
 }
 
@@ -908,8 +947,13 @@ function runsAnswer(p: CardProfile): string | null {
   return p.runsPerWeek === undefined ? null : `${p.runsPerWeek}× pro Woche`;
 }
 
-/** The questions of one area in asking order, with what is answered. */
-export function areaQuestions(area: AreaId, p: CardProfile): CardQuestion[] {
+/**
+ * Every question of one area in asking order, with what is answered. The main
+ * run first (23.12.2026: short, what the plan cannot do without, and the
+ * focus muscles, which Kevin wants up front), then the voluntary ones
+ * (`extra`) that only sharpen the plan.
+ */
+function allAreaQuestions(area: AreaId, p: CardProfile): CardQuestion[] {
   const number = (n: number | undefined, unit = "") =>
     n === undefined ? null : `${n}${unit}`;
   switch (area) {
@@ -917,56 +961,35 @@ export function areaQuestions(area: AreaId, p: CardProfile): CardQuestion[] {
       return [
         {
           id: "goals",
-          title: "Hauptziel",
-          short: "Hauptziel",
+          title: "Was ist dein Ziel?",
+          short: "Ziel",
           answer: listOf(p.goals, GOAL_LABEL),
           several: true,
         },
-        ...standQuestions("strength", p.strengthStand),
-        {
-          id: "focusRegion",
-          title: "Worauf liegt dein Fokus?",
-          short: "Fokus",
-          answer: p.focusRegion ? FOCUS_REGION_LABEL[p.focusRegion] : null,
-          optional: true,
-        },
         {
           id: "focusAreas",
-          title: "Was willst du besonders ausbauen?",
-          short: "Schwerpunkte",
+          title: "Welche Muskeln sind dir besonders wichtig?",
+          short: "Fokus",
           answer:
             p.focusAreas === undefined
               ? null
               : p.focusAreas.length
                 ? p.focusAreas.map((a) => FOCUS_AREA_LABEL[a]).join(", ")
-                : "Kein besonderer",
+                : "Ausgewogen",
           optional: true,
         },
+        ...standQuestions("strength", p.strengthStand),
         {
           id: "days",
-          title: "An welchen Tagen?",
+          title: "An welchen Tagen trainierst du?",
           short: "Tage",
           answer: strengthDaysAnswer(p),
-          // Without running the total is all there is to say about the days
-          // of changing weeks; weekdays are voluntary then.
-          ...(p.run ? {} : { optional: true as const }),
           several: true,
         },
-        ...(p.daysChange === true && p.run
-          ? [
-              {
-                id: "strengthCount",
-                title: "Wie viele davon Krafttraining?",
-                short: "Krafttage",
-                answer: countText(p.strengthDays, "Tag", "Tage"),
-                confirm: true as const,
-              },
-            ]
-          : []),
         {
           id: "minutes",
-          title: "Minuten pro Training",
-          short: "Pro Training",
+          title: "Wie lang darf ein Training dauern?",
+          short: "Dauer",
           answer: number(p.minutes, " Min."),
         },
         {
@@ -988,6 +1011,20 @@ export function areaQuestions(area: AreaId, p: CardProfile): CardQuestion[] {
               },
             ]
           : []),
+        ...protectQuestion(p, "strength"),
+        performance(liftsSummary(p)),
+        {
+          id: "exercises",
+          title: "Übungen, die du magst oder meidest",
+          short: "Übungen",
+          answer: countLine(
+            p.likedExercises?.length ?? 0,
+            p.avoidedExercises?.length ?? 0,
+            ", ",
+          ),
+          optional: true,
+          extra: true,
+        },
         ...(placeByDayAsked(p)
           ? [
               {
@@ -996,18 +1033,7 @@ export function areaQuestions(area: AreaId, p: CardProfile): CardQuestion[] {
                 short: "Ort je Tag",
                 answer: placeByDayText(p),
                 optional: true,
-              },
-            ]
-          : []),
-        ...(p.goals?.includes("fat_loss")
-          ? [
-              {
-                id: "cardioMinutes",
-                title: "Wie viele Minuten Cardio machst du bisher pro Woche?",
-                // Today's cardio, not the running plan: "bisher" and "Cardio" say so.
-                short: "Cardio bisher",
-                answer: number(p.cardioMinutes, " Min./Woche"),
-                optional: true,
+                extra: true as const,
               },
             ]
           : []),
@@ -1019,29 +1045,17 @@ export function areaQuestions(area: AreaId, p: CardProfile): CardQuestion[] {
                 short: "Alltag",
                 answer: p.job ? JOB_LABEL[p.job] : null,
                 optional: true,
+                extra: true as const,
               },
             ]
           : []),
-        ...protectQuestion(p, "strength"),
-        performance(liftsSummary(p)),
-        {
-          id: "exercises",
-          title: "Gibt es Übungen, die du magst oder meidest?",
-          short: "Übungen",
-          answer: countLine(
-            p.likedExercises?.length ?? 0,
-            p.avoidedExercises?.length ?? 0,
-            ", ",
-          ),
-          optional: true,
-        },
       ];
     case "run":
       return [
         {
           id: "runGoals",
-          title: "Hauptziel",
-          short: "Hauptziel",
+          title: "Was ist dein Ziel?",
+          short: "Ziel",
           answer: listOf(p.runGoals, RUN_GOAL_LABEL),
           several: true,
         },
@@ -1049,8 +1063,8 @@ export function areaQuestions(area: AreaId, p: CardProfile): CardQuestion[] {
         {
           id: "runDays",
           title: p.daysChange
-            ? "Wie viele Läufe?"
-            : "An welchen Tagen möchtest du laufen?",
+            ? "Wie oft läufst du pro Woche?"
+            : "An welchen Tagen läufst du?",
           short: "Lauftage",
           answer: runsAnswer(p),
           ...(p.daysChange
@@ -1068,38 +1082,39 @@ export function areaQuestions(area: AreaId, p: CardProfile): CardQuestion[] {
               },
             ]
           : []),
+        ...protectQuestion(p, "run"),
         // Who has not run lately has no answer here and starts from the bottom.
         ...(p.runStand?.recent !== undefined && p.runStand.recent !== "none"
           ? [
               {
                 id: "longestRun",
-                title:
-                  "Wie lang war dein längster Lauf in den letzten 4 Wochen?",
+                title: "Dein längster Lauf in den letzten 4 Wochen",
                 short: "Längster Lauf",
                 answer: number(p.longestRun, " Min."),
                 optional: true as const,
+                extra: true as const,
+              },
+              {
+                id: "longRun",
+                title: "Wie lang darf dein langer Lauf höchstens sein?",
+                short: "Langer Lauf",
+                answer:
+                  p.longRunMax === undefined
+                    ? null
+                    : `${p.longRunMax} Min.${p.longRunFirm ? ", fest" : ""}`,
+                optional: true as const,
+                extra: true as const,
               },
             ]
           : []),
-        {
-          id: "longRun",
-          title: "Wie lang darf dein langer Lauf höchstens sein?",
-          short: "Langer Lauf",
-          answer:
-            p.longRunMax === undefined
-              ? null
-              : `${p.longRunMax} Min.${p.longRunFirm ? ", fest" : ""}`,
-          optional: true,
-        },
-        ...protectQuestion(p, "run"),
         performance(runRefSummary(p.runRef)),
       ];
     case "mobility":
       return [
         {
           id: "mobilityFocus",
-          title: "Hauptziel",
-          short: "Hauptziel",
+          title: "Wo willst du beweglicher werden?",
+          short: "Bereiche",
           answer: listOf(p.mobilityFocus, MOB_FOCUS_LABEL),
           several: true,
         },
@@ -1116,7 +1131,7 @@ export function areaQuestions(area: AreaId, p: CardProfile): CardQuestion[] {
           : []),
         {
           id: "job",
-          title: "Dein Alltag",
+          title: "Wie sieht dein Alltag aus?",
           short: "Alltag",
           answer: p.job ? JOB_LABEL[p.job] : null,
         },
@@ -1132,6 +1147,21 @@ export function areaQuestions(area: AreaId, p: CardProfile): CardQuestion[] {
       ];
   }
 }
+
+/** The questions of one area: the main run, or the voluntary rest. */
+export function areaQuestions(
+  area: AreaId,
+  p: CardProfile,
+  part: QuestionPart = "main",
+): CardQuestion[] {
+  return allAreaQuestions(area, p).filter(
+    (q) => (q.extra === true) === (part === "extra"),
+  );
+}
+
+/** Whether "Genauer machen" has anything to ask for the chosen areas. */
+export const extraAreasOf = (p: CardProfile): AreaId[] =>
+  AREA_IDS.filter((a) => p[a] && areaQuestions(a, p, "extra").length > 0);
 
 /**
  * The count the editor shows everywhere: all questions of the chosen areas
@@ -1155,23 +1185,21 @@ export function areaProgress(
   return { done, total };
 }
 
-/** The same count over all chosen areas: the badge above the editor. */
-export function editorProgress(
-  p: CardProfile,
-  skipped: ReadonlySet<string> = new Set(),
-): EditorProgress {
+/**
+ * The badge above the editor: the answers the plan cannot do without, over
+ * all chosen areas. Voluntary questions do not count, so the badge is full
+ * exactly when the plan can be asked for.
+ */
+export function editorProgress(p: CardProfile): EditorProgress {
   let done = 0;
   let total = 0;
-  // The days in total are asked under "Über dich", for strength and running.
-  if (p.strength || p.run) {
-    total += 1;
-    if (p.days !== undefined) done += 1;
-  }
   for (const area of AREA_IDS) {
     if (!p[area]) continue;
-    const a = areaProgress(area, p, skipped);
-    done += a.done;
-    total += a.total;
+    for (const q of areaQuestions(area, p)) {
+      if (q.optional) continue;
+      total += 1;
+      if (q.answer !== null) done += 1;
+    }
   }
   return { done, total };
 }

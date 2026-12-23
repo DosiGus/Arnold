@@ -22,7 +22,6 @@ import {
 import { Input } from "@openai/apps-sdk-ui/components/Input";
 import { SegmentedControl } from "@openai/apps-sdk-ui/components/SegmentedControl";
 import { ShimmerText } from "@openai/apps-sdk-ui/components/ShimmerText";
-import { Textarea } from "@openai/apps-sdk-ui/components/Textarea";
 import {
   Animate,
   AnimateLayout,
@@ -72,16 +71,15 @@ import {
   areaComplete,
   areaQuestions,
   editorProgress,
-  areaProgress,
   formatRunTime,
   nextArea,
   parseRunTime,
-  notesError,
   personNumber,
   DAY_PRIORITIES,
   DAY_PRIORITY_LABEL,
   dayNoteOf,
   minutesNoteOf,
+  extraAreasOf,
   hasArea,
   type PersonNumberKey,
   runPacesText,
@@ -96,7 +94,6 @@ import {
   type ProposalSession,
   weekStripOf,
   weekUnitsOf,
-  FOCUS_REGION_LABEL,
   WEEKDAY_NAMES,
   WEEKDAY_SHORT,
   doubleRunDaysOf,
@@ -121,7 +118,6 @@ import {
   FOCUS_AREA_LABEL,
   FOCUS_AREAS_MAX,
   FOCUS_AREAS_OF,
-  FOCUS_REGIONS,
   KNOWN_LOAD_INPUT_MAX_KG,
   type OnboardingState,
 } from "../../shared/onboarding-contract.js";
@@ -148,7 +144,13 @@ import {
   type PlanExtras,
 } from "../model/plan-v2.js";
 import { Wheel, WheelGroup, WheelUnit } from "./wheel.js";
-import { Choice, MultiChoice, MultiSegmented, Section } from "./parts.js";
+import {
+  Choice,
+  MultiChoice,
+  MultiSegmented,
+  OptionalBadge,
+  Section,
+} from "./parts.js";
 import { ExerciseQuestion } from "./exercise-picker.js";
 import { QuestionFlow } from "./question-flow.js";
 
@@ -395,8 +397,7 @@ function StrengthPerformance({
   return (
     <div className="flex flex-col gap-3">
       <p className="m-0 text-xs text-secondary">
-        Ein schwerer Satz reicht, kein Maximaltest. Eine Wiederholung ist dein
-        Maximum. Leer lassen heißt: ich schätze vorsichtig.
+        Ein schwerer Satz reicht. Ohne Angabe schätze ich vorsichtig.
       </p>
       <div className="flex flex-col">
         {CARD_LIFTS.map(([id, label]) => (
@@ -464,8 +465,7 @@ function RunPerformance({ p, update }: Pick<Props, "update"> & { p: Profile }) {
   return (
     <div className="flex flex-col gap-3">
       <p className="m-0 text-xs text-secondary">
-        Deine letzte gute Zeit, aus einem Rennen oder einem schnellen Lauf.
-        Daraus rechne ich deine Pace-Bereiche.
+        Deine letzte gute Zeit. Daraus rechne ich dein Tempo.
       </p>
       <Choice
         label="Distanz"
@@ -561,9 +561,10 @@ const DAY_COUNTS = [1, 2, 3, 4, 5, 6] as const;
  * "x von y Tagen vergeben" under the day questions, the whole week once it
  * is settled, and why the answers do not fit (words and count from `day-budget.ts`, nothing counted here).
  */
-function DayNote({ p }: { p: CardProfile }) {
+function DayNote({ p, shown = true }: { p: CardProfile; shown?: boolean }) {
   const note = dayNoteOf(p);
-  if (!note.label) return null;
+  // Nothing is counted before the question it stands under has an answer.
+  if (!shown || !note.label) return null;
   return (
     <div className="flex flex-col gap-2">
       <div role="status" className="flex flex-col gap-1">
@@ -610,6 +611,51 @@ function DaysChangeToggle({
 
 const numbers = (list: readonly number[], unit = "") =>
   list.map((n) => ({ value: String(n), label: `${n}${unit}` }));
+
+/**
+ * The focus muscles: up to two, they get more sets. A third tap changes
+ * nothing and says why, instead of dropping an earlier choice in silence.
+ */
+function FocusAreas({
+  p,
+  update,
+}: {
+  p: CardProfile;
+  update: (change: Partial<CardProfile>) => void;
+}) {
+  const [full, setFull] = useState(false);
+  return (
+    <>
+      <p className="m-0 text-xs text-secondary">
+        Bis zu zwei. Sie bekommen mehr Sätze im Plan.
+      </p>
+      <MultiChoice
+        label="Fokus-Muskeln"
+        value={p.focusAreas}
+        onChange={(next) => {
+          if (next.length > FOCUS_AREAS_MAX) return setFull(true);
+          setFull(false);
+          update({
+            focusAreas: next,
+            // The choice is no longer narrowed to a body half.
+            ...(p.focusRegion && p.focusRegion !== "balanced"
+              ? { focusRegion: "balanced" as const }
+              : {}),
+          });
+        }}
+        options={FOCUS_AREAS_OF.balanced.map((a) => ({
+          value: a,
+          label: FOCUS_AREA_LABEL[a],
+        }))}
+      />
+      {full && (
+        <p role="status" className="m-0 text-sm">
+          Höchstens zwei. Tippe eine an, um sie abzuwählen.
+        </p>
+      )}
+    </>
+  );
+}
 
 /** The input of one question. A single choice saves and moves on. */
 function AnswerInput({
@@ -671,58 +717,21 @@ function AnswerInput({
           options={STAND_PAUSE}
         />
       );
-    case "focusRegion":
-      return (
-        <Choice
-          label="Fokus"
-          value={p.focusRegion}
-          onChange={(focusRegion) =>
-            update({
-              focusRegion,
-              // Areas outside the new direction fall away.
-              focusAreas: (p.focusAreas ?? []).filter((a) =>
-                FOCUS_AREAS_OF[focusRegion].includes(a),
-              ),
-            })
-          }
-          options={FOCUS_REGIONS.map((r) => ({
-            value: r,
-            label: FOCUS_REGION_LABEL[r],
-          }))}
-        />
-      );
     case "focusAreas":
-      return (
-        <>
-          <p className="m-0 text-xs text-secondary">
-            Bis zu zwei. Sie bekommen mehr Sätze im Plan.
-          </p>
-          <MultiChoice
-            label="Schwerpunkte"
-            value={p.focusAreas}
-            onChange={(next) =>
-              // At most two: a third tap replaces the oldest choice.
-              update({ focusAreas: next.slice(-FOCUS_AREAS_MAX) })
-            }
-            options={FOCUS_AREAS_OF[p.focusRegion ?? "balanced"].map((a) => ({
-              value: a,
-              label: FOCUS_AREA_LABEL[a],
-            }))}
-          />
-        </>
-      );
-    case "days":
+      return <FocusAreas p={p} update={update} />;
+    case "days": {
+      const changing = p.daysChange === true;
       return (
         <div className="flex flex-col gap-3">
           <MultiSegmented
             label="Krafttage"
-            value={p.daysChange === true ? [] : p.trainingDays}
+            value={changing ? [] : p.trainingDays}
             onChange={(trainingDays) => {
               // At least one day stays: an empty list would not be stored.
               if (trainingDays.length)
                 update({
                   trainingDays,
-                  ...(p.daysChange ? { daysChange: false } : {}),
+                  ...(changing ? { daysChange: false } : {}),
                 });
             }}
             options={WEEKDAYS.map((d, i) => ({
@@ -731,30 +740,47 @@ function AnswerInput({
             }))}
           />
           <DaysChangeToggle p={p} update={update} />
-          {p.daysChange === true && (
-            <p className="m-0 text-xs text-secondary">
-              {p.run
-                ? "Im nächsten Schritt sagst du, wie viele der Tage Krafttraining sind."
-                : "Du trainierst an wechselnden Tagen, so oft wie oben angegeben."}
-            </p>
+          {changing && (
+            <Ask title="Wie viele Tage pro Woche insgesamt?">
+              <Choice
+                label="Tage pro Woche insgesamt"
+                value={p.days ? String(p.days) : undefined}
+                onChange={(d) =>
+                  update({
+                    days: Number(d),
+                    // More strength days than days in total cannot stand.
+                    ...(p.strengthDays !== undefined &&
+                    p.strengthDays > Number(d)
+                      ? { strengthDays: Number(d) }
+                      : {}),
+                  })
+                }
+                options={numbers(DAY_COUNTS)}
+              />
+            </Ask>
           )}
-          <DayNote p={p} />
-        </div>
-      );
-    case "strengthCount":
-      return (
-        <div className="flex flex-col gap-3">
-          <Choice
-            label="Krafttage pro Woche"
-            value={p.strengthDays ? String(p.strengthDays) : undefined}
-            onChange={(n) => update({ strengthDays: Number(n) })}
-            options={numbers(
-              p.days ? DAY_COUNTS.filter((n) => n <= p.days!) : DAY_COUNTS,
-            )}
+          {changing && p.run && p.days !== undefined && (
+            <Ask title="Wie viele davon Krafttraining?">
+              <Choice
+                label="Krafttage pro Woche"
+                value={p.strengthDays ? String(p.strengthDays) : undefined}
+                onChange={(n) => update({ strengthDays: Number(n) })}
+                options={numbers(DAY_COUNTS.filter((n) => n <= p.days!))}
+              />
+            </Ask>
+          )}
+          <DayNote
+            p={p}
+            shown={
+              changing
+                ? p.days !== undefined &&
+                  (!p.run || p.strengthDays !== undefined)
+                : !!p.trainingDays?.length
+            }
           />
-          <DayNote p={p} />
         </div>
       );
+    }
     case "minutes":
       return (
         <>
@@ -762,7 +788,7 @@ function AnswerInput({
             label="Minuten pro Training"
             value={p.minutes ? String(p.minutes) : undefined}
             onChange={(m) => pick({ minutes: Number(m) })}
-            options={numbers([30, 45, 60, 75, 90, 120])}
+            options={numbers([30, 45, 60, 75, 90, 120], " Min.")}
           />
           {minutesNoteOf(p) && (
             <p className="m-0 text-xs text-secondary">{minutesNoteOf(p)}</p>
@@ -801,10 +827,6 @@ function AnswerInput({
     case "placeByDay":
       return (
         <div className="flex flex-col gap-3">
-          <p className="m-0 text-xs text-secondary">
-            Ohne Angabe bekommst du Übungen, die überall gehen, oder fürs
-            Studio, wenn zuhause zu viel fehlt.
-          </p>
           {(p.trainingDays ?? []).map((d) => (
             <div key={d} className="flex flex-col gap-1.5">
               <span className="text-sm">
@@ -824,29 +846,6 @@ function AnswerInput({
             </div>
           ))}
         </div>
-      );
-    case "cardioMinutes":
-      return (
-        <>
-          <Choice
-            label="Cardio pro Woche in Minuten"
-            value={
-              p.cardioMinutes === undefined
-                ? undefined
-                : String(p.cardioMinutes)
-            }
-            onChange={(m) => pick({ cardioMinutes: Number(m) })}
-            options={[0, 30, 60, 90, 120, 150].map((m) => ({
-              value: String(m),
-              label: m === 150 ? "150+" : String(m),
-            }))}
-          />
-          <p className="m-0 text-xs text-secondary">
-            Cardio ist Ausdauer wie Gehen, Radfahren oder Laufen, alles
-            zusammen. Es hat mit den Läufen in deinem Plan nichts zu tun.
-            Ungefähr reicht.
-          </p>
-        </>
       );
     case "protect":
       return (
@@ -882,17 +881,13 @@ function AnswerInput({
     case "longestRun":
       return (
         <>
-          <p className="m-0 text-xs text-secondary">
-            Ungefähr reicht. Dein langer Lauf beginnt dann passend zu dem, was
-            du schon läufst.
-          </p>
           <Choice
             label="Längster Lauf in Minuten"
             value={
               p.longestRun === undefined ? undefined : String(p.longestRun)
             }
             onChange={(m) => pick({ longestRun: Number(m) })}
-            options={numbers([20, 30, 45, 60, 75, 90, 120])}
+            options={numbers([20, 30, 45, 60, 75, 90, 120], " Min.")}
           />
         </>
       );
@@ -907,17 +902,14 @@ function AnswerInput({
             onChange={(m) =>
               update({ longRunMax: Number(m), longRunFirm: p.longRunFirm })
             }
-            options={numbers([45, 60, 90, 120, 150, 180])}
+            options={numbers([45, 60, 90, 120, 150, 180], " Min.")}
           />
           <Checkbox
             checked={p.longRunFirm === true}
             onCheckedChange={(longRunFirm) => update({ longRunFirm })}
-            label="Diese Grenze ist fest"
+            label="Nie länger als das"
             disabled={p.longRunMax === undefined}
           />
-          <p className="m-0 text-xs text-secondary">
-            Fest: Arnold plant nie darüber. Sonst ist es ein Richtwert.
-          </p>
         </div>
       );
     case "places":
@@ -955,8 +947,7 @@ function AnswerInput({
             <>
               {p.strength && (
                 <p className="m-0 text-xs text-secondary">
-                  Ein Lauf an einem Krafttag kommt nach dem Krafttraining. Harte
-                  Läufe und Beintraining werden nie am selben Tag geplant.
+                  An einem Krafttag läufst du nach dem Krafttraining.
                 </p>
               )}
               <MultiSegmented
@@ -978,7 +969,14 @@ function AnswerInput({
           )}
           {/* With strength the question of changing days is asked there. */}
           {!p.strength && <DaysChangeToggle p={p} update={update} />}
-          <DayNote p={p} />
+          <DayNote
+            p={p}
+            shown={
+              p.daysChange === true
+                ? p.runsPerWeek !== undefined
+                : !!p.runDays?.length
+            }
+          />
         </div>
       );
 
@@ -1073,7 +1071,7 @@ export function Welcome({ update }: Pick<Props, "update">) {
           {
             path: "arnold_plan" as const,
             title: "Plan mit Arnold erstellen",
-            text: "Ein paar Fragen, dann bekommst du einen Vorschlag.",
+            text: "Ein paar Fragen, dann steht dein Plan.",
           },
           {
             path: "own_plan" as const,
@@ -1085,7 +1083,7 @@ export function Welcome({ update }: Pick<Props, "update">) {
             key={o.path}
             type="button"
             onClick={() => update({ path: o.path })}
-            className="flex items-center gap-3 rounded-2xl border border-default bg-surface p-4 text-left transition-colors hover:bg-secondary-soft focus-visible:outline-2"
+            className="flex items-center gap-3 rounded-2xl border border-default bg-surface p-4 text-left transition-colors hover:bg-secondary-soft active:bg-secondary-soft focus-visible:outline-2"
           >
             <span className="flex flex-col">
               <span className="font-medium">{o.title}</span>
@@ -1094,10 +1092,7 @@ export function Welcome({ update }: Pick<Props, "update">) {
           </button>
         ))}
       </div>
-      <Tip>
-        Du kannst auch einfach sprechen: Erzähl mir im Chat, wer du bist und was
-        du willst.
-      </Tip>
+      <Tip>Oder erzähl es mir einfach im Chat.</Tip>
     </div>
   );
 }
@@ -1119,7 +1114,7 @@ export function OwnPlan({ update }: Pick<Props, "update">) {
         color="info"
         variant="soft"
         title="Schick mir deinen Plan im Chat"
-        description="Als Text, als Foto oder als Sprachnotiz. Ich übertrage ihn und zeige dir das Ergebnis zum Durchsehen."
+        description="Als Text, Foto oder Sprachnotiz. Ich übertrage ihn und zeige ihn dir."
       />
       <Button
         color="secondary"
@@ -1288,34 +1283,47 @@ export function ProfileStep({
   // The days must fit the total (and leave a rest day) before a plan is asked.
   const dayNote = dayNoteOf(p);
   const noRestDay = dayNote.blocked;
-  // One count for the badge and for every "Frage x von n" below.
-  const overall = editorProgress(p, skipped);
-  // Too long wishes stay in the field, unsent, and the button waits.
-  const [notes, setNotes] = useState<string>(p.notes ?? "");
-  const tooLong = notesError(notes);
+  // The badge: the answers the plan needs, over all chosen areas.
+  const overall = editorProgress(p);
+  const skippedOf = (area: AreaId) =>
+    new Set(
+      [...skipped].flatMap((key) =>
+        key.startsWith(`${area}:`) ? [key.slice(area.length + 1)] : [],
+      ),
+    );
+  const flowOf = (area: AreaId, part: "main" | "extra") => (
+    <QuestionFlow
+      questions={areaQuestions(area, p, part)}
+      skipped={skippedOf(area)}
+      onSkip={(id) => skip(`${area}:${id}`)}
+      onDone={() => {
+        if (part === "main") show(nextArea(area, p), true);
+      }}
+      focusOnOpen={part === "main" && followed}
+      render={(q, { next }) => (
+        <AnswerInput area={area} id={q.id} p={p} update={update} next={next} />
+      )}
+    />
+  );
+  const extraAreas = extraAreasOf(p);
+  const [more, setMore] = useState(false);
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex items-start justify-between gap-3">
-        {!finished && (
-          <div className="flex flex-col gap-1">
-            <h2 className="heading-lg m-0">Erzähl mir von deinem Training</h2>
-            <Tip>
-              Lieber sprechen? Sag im Chat: „Ich will Muskeln aufbauen und
-              dreimal pro Woche trainieren.“ Ich trage es hier ein.
-            </Tip>
-          </div>
-        )}
-        {!finished && overall.total > 0 && (
-          <Badge
-            color={view.canCreatePlan ? "success" : "secondary"}
-            variant="soft"
-            pill
-          >
-            {overall.done} von {overall.total}
-          </Badge>
-        )}
-      </div>
+      {!finished && (
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="heading-lg m-0">Dein Training</h2>
+          {overall.total > 0 && (
+            <Badge
+              color={view.canCreatePlan ? "success" : "secondary"}
+              variant="soft"
+              pill
+            >
+              {overall.done} von {overall.total}
+            </Badge>
+          )}
+        </div>
+      )}
 
       <AnimateLayout
         hideOverflow
@@ -1327,87 +1335,7 @@ export function ProfileStep({
           <div key="form" className="flex flex-col gap-6">
             <HealthNotice confirmed={p.healthNotice === true} update={update} />
 
-            <Section
-              title="Über dich"
-              optional
-              hint="Damit schätze ich deine Startgewichte, mehr nicht."
-            >
-              <SegmentedControl
-                aria-label="Geschlecht (optional)"
-                pill
-                block
-                value={p.sex ?? ""}
-                onChange={(sex) => update({ sex: sex as Profile["sex"] })}
-              >
-                <SegmentedControl.Option value="female">
-                  Weiblich
-                </SegmentedControl.Option>
-                <SegmentedControl.Option value="male">
-                  Männlich
-                </SegmentedControl.Option>
-                <SegmentedControl.Option value="diverse">
-                  Divers
-                </SegmentedControl.Option>
-              </SegmentedControl>
-              <div className="grid grid-cols-3 gap-3">
-                {(
-                  [
-                    ["Alter", "age", "Jahre", "numeric"],
-                    ["Größe", "height", "cm", "numeric"],
-                    ["Gewicht", "weight", "kg", "decimal"],
-                  ] as const
-                ).map(([label, key, unit, mode]) => (
-                  <label key={key} className="flex flex-col gap-1 text-sm">
-                    {label}
-                    <Input
-                      inputMode={mode}
-                      defaultValue={p[key] ?? ""}
-                      endAdornment={unit}
-                      invalid={invalid[key] !== undefined}
-                      onBlur={(e) => typed(key, e.target.value)}
-                    />
-                  </label>
-                ))}
-              </div>
-              {errors.length > 0 && (
-                <div role="alert" className="flex flex-col gap-1">
-                  {errors.map((error) => (
-                    <p key={error} className="m-0 text-sm text-danger">
-                      {error}
-                    </p>
-                  ))}
-                </div>
-              )}
-            </Section>
-
-            {(p.strength || p.run || !hasArea(p)) && (
-              <Section
-                title="An wie vielen Tagen pro Woche willst du insgesamt trainieren?"
-                hint="Kraft und Laufen zusammen. Du entscheidest, dein Plan hält sich genau daran."
-                aside={
-                  p.days !== undefined ? (
-                    <CheckCircleFilled
-                      className="size-4 text-success"
-                      role="img"
-                      aria-label="beantwortet"
-                    />
-                  ) : (
-                    <Badge color="secondary" variant="soft" size="sm">
-                      Pflicht
-                    </Badge>
-                  )
-                }
-              >
-                <Choice
-                  label="Tage pro Woche insgesamt"
-                  value={p.days ? String(p.days) : undefined}
-                  onChange={(d) => update({ days: Number(d) })}
-                  options={numbers(DAY_COUNTS)}
-                />
-              </Section>
-            )}
-
-            <Section title="Was möchtest du mit Arnold machen?">
+            <Section title="Was möchtest du machen?">
               <div className="flex flex-col gap-2.5">
                 {AREA_IDS.map((area) => (
                   <Area
@@ -1423,54 +1351,96 @@ export function ProfileStep({
                     }}
                     onToggle={() => show(openArea === area ? null : area)}
                   >
-                    <QuestionFlow
-                      questions={areaQuestions(area, p)}
-                      skipped={
-                        new Set(
-                          [...skipped].flatMap((key) =>
-                            key.startsWith(`${area}:`)
-                              ? [key.slice(area.length + 1)]
-                              : [],
-                          ),
-                        )
-                      }
-                      onSkip={(id) => skip(`${area}:${id}`)}
-                      onDone={() => show(nextArea(area, p), true)}
-                      focusOnOpen={followed}
-                      progress={areaProgress(area, p, skipped)}
-                      render={(q, { next }) => (
-                        <AnswerInput
-                          area={area}
-                          id={q.id}
-                          p={p}
-                          update={update}
-                          next={next}
-                        />
-                      )}
-                    />
+                    {flowOf(area, "main")}
                   </Area>
                 ))}
               </div>
             </Section>
 
-            <Section title="Wünsche oder Schonbereiche" optional>
-              <Textarea
-                aria-label="Wünsche"
-                placeholder="Zum Beispiel „Knie schonen“"
-                defaultValue={p.notes ?? ""}
-                invalid={tooLong !== null}
-                onChange={(e) => setNotes(e.target.value)}
-                onBlur={(e) => {
-                  if (notesError(e.target.value) === null)
-                    update({ notes: e.target.value || undefined });
-                }}
-              />
-              {tooLong && (
-                <p role="alert" className="m-0 text-sm text-danger">
-                  {tooLong}
-                </p>
-              )}
-            </Section>
+            {hasArea(p) && (
+              <div className="rounded-2xl border border-subtle bg-surface p-4">
+                <button
+                  type="button"
+                  aria-expanded={more}
+                  onClick={() => setMore((m) => !m)}
+                  className="-m-4 flex w-[calc(100%+2rem)] items-center justify-between gap-3 p-4 text-left focus-visible:outline-2"
+                >
+                  <span className="flex flex-col">
+                    <span className="flex flex-wrap items-center gap-2 font-medium">
+                      Genauer machen
+                      <OptionalBadge />
+                    </span>
+                    <span className="text-sm text-secondary">
+                      Für passende Startgewichte und dein Tempo.
+                    </span>
+                  </span>
+                  <ChevronDown
+                    className={`size-4 shrink-0 text-secondary transition-transform duration-300 motion-reduce:transition-none ${more ? "rotate-180" : ""}`}
+                  />
+                </button>
+                {more && (
+                  <div className="mt-4 flex flex-col gap-6 border-t border-subtle pt-4">
+                    <Section title="Über dich">
+                      <SegmentedControl
+                        aria-label="Geschlecht (optional)"
+                        pill
+                        block
+                        value={p.sex ?? ""}
+                        onChange={(sex) =>
+                          update({ sex: sex as Profile["sex"] })
+                        }
+                      >
+                        <SegmentedControl.Option value="female">
+                          Weiblich
+                        </SegmentedControl.Option>
+                        <SegmentedControl.Option value="male">
+                          Männlich
+                        </SegmentedControl.Option>
+                        <SegmentedControl.Option value="diverse">
+                          Divers
+                        </SegmentedControl.Option>
+                      </SegmentedControl>
+                      <div className="grid grid-cols-2 gap-3">
+                        {(
+                          [
+                            ["Alter", "age", "Jahre", "numeric"],
+                            ["Gewicht", "weight", "kg", "decimal"],
+                          ] as const
+                        ).map(([label, key, unit, mode]) => (
+                          <label
+                            key={key}
+                            className="flex flex-col gap-1 text-sm"
+                          >
+                            {label}
+                            <Input
+                              inputMode={mode}
+                              defaultValue={p[key] ?? ""}
+                              endAdornment={unit}
+                              invalid={invalid[key] !== undefined}
+                              onBlur={(e) => typed(key, e.target.value)}
+                            />
+                          </label>
+                        ))}
+                      </div>
+                      {errors.length > 0 && (
+                        <div role="alert" className="flex flex-col gap-1">
+                          {errors.map((error) => (
+                            <p key={error} className="m-0 text-sm text-danger">
+                              {error}
+                            </p>
+                          ))}
+                        </div>
+                      )}
+                    </Section>
+                    {extraAreas.map((area) => (
+                      <Section key={area} title={AREA_LABEL[area]}>
+                        {flowOf(area, "extra")}
+                      </Section>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
 
             <div className="flex flex-col gap-2">
               {asked && <EditsLostWarning />}
@@ -1479,12 +1449,7 @@ export function ProfileStep({
                 size="lg"
                 block
                 loading={finished && busy !== null}
-                disabled={
-                  !view.canCreatePlan ||
-                  errors.length > 0 ||
-                  tooLong !== null ||
-                  noRestDay
-                }
+                disabled={!view.canCreatePlan || errors.length > 0 || noRestDay}
                 onClick={() => {
                   if (losesEdits && !asked) setAsked(true);
                   else onCreate();
@@ -1516,11 +1481,6 @@ export function ProfileStep({
               {errors.length > 0 && (
                 <p className="m-0 text-center text-sm text-secondary">
                   Bitte prüfe erst deine Angaben unter „Über dich“.
-                </p>
-              )}
-              {tooLong && (
-                <p className="m-0 text-center text-sm text-secondary">
-                  Bitte kürze erst „Wünsche oder Schonbereiche“.
                 </p>
               )}
               {noRestDay && dayNote.message && (
@@ -2224,8 +2184,7 @@ function GoalsProposal({
 }) {
   const note = missing.length > 0 && (
     <p className="m-0 text-sm text-secondary" data-testid="goals-missing">
-      Ohne Ziel, weil die Übung nicht im Plan steht: {missing.join(", ")}. Deine
-      Angabe bleibt gespeichert. Tauschst du die Übung ein, ist das Ziel da.
+      Ohne Ziel, weil die Übung nicht im Plan steht: {missing.join(", ")}.
     </p>
   );
   if (!goals.length)
@@ -2245,8 +2204,7 @@ function GoalsProposal({
       <div className="flex flex-col gap-0.5">
         <h3 className="heading-xs m-0">Deine Ziele</h3>
         <p className="m-0 text-sm text-secondary">
-          Aus deiner aktuellen Leistung, ehrgeizig gesetzt. Arnold legt sie an,
-          wenn du den Plan bestätigst. Abwählen mit einem Tipp.
+          Aus deiner aktuellen Leistung. Abwählen mit einem Tipp.
         </p>
       </div>
       <Peek
@@ -2858,8 +2816,7 @@ export function PlanStep({
         <div className="flex flex-col gap-1">
           <h2 className="heading-lg m-0">Dein Planvorschlag</h2>
           <p className="m-0 text-sm text-secondary">
-            Passe Übungen, Trainingstage und Reihenfolge an oder lass den Plan
-            neu erstellen. Gespeichert wird erst, wenn du bestätigst.
+            Passe ihn an oder bestätige ihn. Gespeichert wird erst dann.
           </p>
         </div>
         <div className="border-t border-subtle pt-3 empty:hidden">
@@ -2877,9 +2834,9 @@ export function PlanStep({
 
       {plan.limits && (
         <Alert
-          color="warning"
+          color="info"
           variant="soft"
-          title="Das ist anders als gewünscht"
+          title="Gut zu wissen"
           description={
             <ul
               className="m-0 flex list-disc flex-col gap-1 pl-4"

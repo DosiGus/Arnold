@@ -20,6 +20,7 @@ import {
   awaitsChat,
   buildHintOf,
   cardProfileOf,
+  derivedDaysOf,
   cardViewOf,
   directHintOf,
   freshnessOf,
@@ -319,9 +320,13 @@ export function useSetup(
           ...local,
         }
       : v.profile;
+    // The days in total follow from the taps at once, not only once stored.
+    const days = Object.keys(local).length ? derivedDaysOf(profile) : null;
     return askForArea({
       ...v,
-      profile,
+      // The tap on the start page moves on at once; the save follows it.
+      phase: v.phase === "welcome" && local.path ? "profile" : v.phase,
+      profile: days === null ? profile : { ...profile, days },
     });
   }, [state, wearable, local]);
 
