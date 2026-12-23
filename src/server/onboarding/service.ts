@@ -208,6 +208,7 @@ import {
   draftWeekState,
   planUnderCheck,
 } from "../plan/plan-under-check.js";
+import { blockingReasons, refusalText } from "../plan/validation.js";
 import { catalogForPlanner, plannerStateFor } from "../plan/planner-profile.js";
 import {
   buildStoredScaffold,
@@ -2678,6 +2679,13 @@ export class OnboardingService {
         origin: input.origin === "manual" ? "manual" : "ai_proposal",
         name: input.name,
         ...(input.explanation ? { explanation: input.explanation } : {}),
+        // The days the user moved units to in the proposal it replaces.
+        ...(record.session.plan_draft_reference
+          ? {
+              previous_plan_version_id:
+                record.session.plan_draft_reference.plan_version_id,
+            }
+          : {}),
       } as const;
     };
 
@@ -2892,7 +2900,10 @@ export class OnboardingService {
       if (!validation?.valid && validation)
         throw fail(
           "PLAN_PROPOSAL_INVALID",
-          "Dieser Plan hat offene Befunde und kann nicht bestätigt werden. Jeden Befund im Entwurf beheben (update_plan_draft) oder, nur auf ausdrücklichen Wunsch des Nutzers, eine Ausnahme mit seinem Wortlaut aufnehmen; dann erneut bestätigen.",
+          refusalText(
+            "Der Plan lässt sich so nicht bestätigen.",
+            blockingReasons(plan, validation),
+          ),
           blockingLines(validation),
         );
       if (!validation?.valid)

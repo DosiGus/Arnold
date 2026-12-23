@@ -93,7 +93,8 @@ export const PLAN_RULES: readonly PlanRuleSpec[] = [
     class: "hard",
     rule_ids: ["R-F34-03", "U-a-22"],
     text_de: "Bei einer Übung fehlt der Wiederholungsbereich.",
-    fix_hint_de: "Trage für die Übung einen Wiederholungsbereich ein.",
+    fix_hint_de:
+      "Trage für die Übung einen Wiederholungsbereich oder eine Haltezeit ein.",
     overridable_scope: null,
     source: "plan_check",
     analysis: "hint",
@@ -1256,6 +1257,82 @@ export const ANALYSIS_HINTS_MAX = 3;
 export const DRAWBACKS: Readonly<Partial<Record<PlanRuleCode, string>>> = {
   protect_area_high_load:
     "Die Übung belastet den geschonten Bereich stärker; achte auf Beschwerden.",
+};
+
+/**
+ * Hard codes that are only a hint once the user changed the plan (owner,
+ * 23.12.2026: "Tage bestimmt der Nutzer; hart gesperrt wird nur bei echten
+ * Leitplanken"). A plan Arnold builds keeps every one of them hard.
+ *
+ * - `comparison`: the plan is no longer the week Arnold built or the days of
+ *   the profile. The user did that on purpose; nothing is at risk. Said as it
+ *   is, without asking to undo it or to change the profile.
+ * - `spacing`: legs close to hard or long runs train worse, no danger.
+ * - `choice`: an exercise off the user's own list, without the equipment they
+ *   named, or a longer session; the user knows better than the profile.
+ *
+ * Not listed, so always hard: age, warning signs, missing answers, unknown
+ * exercise, missing repetitions, race beyond half marathon, no rest day.
+ * `protect_area_high_load` stays overridable (health, the user can lift it).
+ */
+export const USER_CHANGE_HINTS: Readonly<
+  Partial<
+    Record<
+      PlanRuleCode,
+      {
+        kind: "comparison" | "spacing" | "choice";
+        /** Sentence and advice after a change; absent = as registered. */
+        text_de?: string;
+        fix_hint_de?: string | null;
+      }
+    >
+  >
+> = {
+  // Comparisons in order of what the user gets to read (only the first one).
+  fixed_day_violated: {
+    kind: "comparison",
+    text_de:
+      "Eine Einheit liegt jetzt auf einem Tag, der nicht zu deinen angegebenen Trainingstagen gehört.",
+    fix_hint_de:
+      "Der Plan gilt so, wie du ihn gelegt hast. Nur ein neu gebauter Plan nimmt wieder die angegebenen Tage.",
+  },
+  days_total_exceeded: {
+    kind: "comparison",
+    text_de: "Der Plan hat jetzt mehr Trainingstage, als du angegeben hast.",
+    fix_hint_de: "Wird es dir zu viel, nimm eine Einheit heraus.",
+  },
+  leg_load_above_skeleton: {
+    kind: "comparison",
+    text_de:
+      "Dieser Tag belastet die Beine jetzt stärker als ursprünglich geplant.",
+    fix_hint_de: "Wird es dir zu viel, nimm dort eine Beinübung heraus.",
+  },
+  fewer_days_than_skeleton: {
+    kind: "comparison",
+    text_de:
+      "Der Plan hat jetzt weniger Trainingstage als ursprünglich geplant.",
+    fix_hint_de: null,
+  },
+  strength_sessions_mismatch: {
+    kind: "comparison",
+    text_de:
+      "Die Zahl der Krafteinheiten ist jetzt anders als ursprünglich geplant.",
+    fix_hint_de: null,
+  },
+  run_sessions_mismatch: {
+    kind: "comparison",
+    text_de: "Die Zahl der Läufe ist jetzt anders als ursprünglich geplant.",
+    fix_hint_de: null,
+  },
+  hard_run_after_heavy_legs: { kind: "spacing" },
+  run_inside_heavy_leg_session: { kind: "spacing" },
+  hard_run_same_day_heavy_legs: { kind: "spacing" },
+  long_run_next_to_heavy_legs: { kind: "spacing" },
+  hard_run_before_heavy_legs: { kind: "spacing" },
+  long_run_before_heavy_legs: { kind: "spacing" },
+  avoided_exercise: { kind: "choice" },
+  equipment_impossible: { kind: "choice" },
+  time_budget_exceeded: { kind: "choice" },
 };
 
 /** Scope fields of an override, in a fixed order (canonical keys). */
