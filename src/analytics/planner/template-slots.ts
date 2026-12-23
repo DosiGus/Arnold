@@ -302,7 +302,13 @@ export const TEMPLATE_SLOTS: Readonly<
     },
     // Long session (time drops the last first): a second chest press, the
     // other pull plane, back and front thigh, side delts.
-    long({ patterns: ["push_horizontal"], role: "secondary", sets: [2, 3] }),
+    // Another angle than the day's first press: not flat bench twice.
+    long({
+      patterns: ["push_horizontal"],
+      role: "secondary",
+      sets: [2, 3],
+      other_angle_than_first: true,
+    }),
     long({ patterns: ["pull_vertical"], role: "secondary", sets: [2, 3] }),
     long({ patterns: ["knee_flexion"], role: "accessory", sets: [2, 3] }),
     long({ patterns: ["knee_extension"], role: "accessory", sets: [2, 3] }),
@@ -336,7 +342,13 @@ export const TEMPLATE_SLOTS: Readonly<
       extra: ARMS,
     },
     // Long session: chest press and row, back thigh, calves.
-    long({ patterns: ["push_horizontal"], role: "secondary", sets: [2, 3] }),
+    // Another angle than the day's first press: not flat bench twice.
+    long({
+      patterns: ["push_horizontal"],
+      role: "secondary",
+      sets: [2, 3],
+      other_angle_than_first: true,
+    }),
     long({ patterns: ["pull_horizontal"], role: "secondary", sets: [2, 3] }),
     long({ patterns: ["knee_flexion"], role: "accessory", sets: [2, 3] }),
     long({ patterns: ["calves"], role: "accessory", sets: [2, 3] }),
@@ -1509,6 +1521,21 @@ export function sessionSlots(input: SessionSlotsInput): SessionSlotsResult {
     let slot = slotOf(input, spec, index, built[0]?.slot.slot_id ?? null);
     const usedIds = new Set(built.map((b) => b.top.exercise.exercise_id));
     let ranked = rankedFor(slot, input, firstTop, usedIds);
+    // A second press of the day takes another angle than the presses the
+    // day already has (flat and incline, not flat bench twice), where the
+    // place has such an exercise.
+    if (
+      plainSpec.from_min === LONG_SESSION_FROM_MIN &&
+      plainSpec.other_angle_than_first
+    ) {
+      const angles = new Set(
+        built
+          .filter((b) => b.top.traits.pattern === "push_horizontal")
+          .map((b) => b.top.traits.push_angle),
+      );
+      const other = ranked.filter((c) => !angles.has(c.traits.push_angle));
+      if (other.length > 0) ranked = other;
+    }
     // B18 (W2-09a, R-F20-01, R-F80-06): an upper focus group takes the arms
     // slot of the session as its own isolation slot ("other": fly, pullover),
     // so the focus gets more than the slot table's one compound slot.

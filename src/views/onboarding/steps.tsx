@@ -1901,7 +1901,11 @@ function VolumeChart({ plan }: { plan: Plan }) {
           aria-label={
             open ? "Weniger Muskelgruppen zeigen" : "Alle Muskelgruppen zeigen"
           }
-          onClick={() => setOpen((o) => !o)}
+          onClick={() => {
+            // Closing the list closes the opened group with it.
+            if (open) setShown(null);
+            setOpen((o) => !o);
+          }}
         >
           <ChevronDown
             className={`size-4 transition-transform duration-300 ${open ? "rotate-180" : ""}`}
