@@ -1101,7 +1101,7 @@ function allAreaQuestions(area: AreaId, p: CardProfile): CardQuestion[] {
               {
                 id: "priority",
                 title: "Was ist dir wichtiger?",
-                short: "Schwerpunkt",
+                short: "Wichtiger",
                 answer: p.priority ? DAY_PRIORITY_LABEL[p.priority] : null,
               },
             ]
@@ -1241,7 +1241,7 @@ const ROW: Partial<Record<RequiredProfileField, [string, string]>> = {
   "training.experience": ["strengthStand", "Trainingsstand Kraft"],
   "training.run.aims": ["runGoal", "Hauptziel Laufen"],
   "training.run.background": ["runStand", "Trainingsstand Laufen"],
-  "training.mobility_focus": ["mobilityFocus", "Hauptziel Mobility"],
+  "training.mobility_focus": ["mobilityFocus", "Mobility-Bereiche"],
   "training.job": ["job", "Alltag"],
   "training.morning_minutes": ["morningMinutes", "Dauer der Morgenroutine"],
   "training.days_per_week": ["days", "Trainingstage"],
@@ -1266,7 +1266,14 @@ function cardRows(state: OnboardingState): RequiredRow[] {
   const fixed = p.daysChange !== true;
   type Row = [field: string, key: string, label: string, answered: boolean];
   const priority: Row[] = p.strength
-    ? [["card.priority", "priority", "Schwerpunkt", p.priority !== undefined]]
+    ? [
+        [
+          "card.priority",
+          "priority",
+          "Kraft oder Laufen wichtiger",
+          p.priority !== undefined,
+        ],
+      ]
     : [];
   const rows: Row[] = [
     p.strength
@@ -2621,7 +2628,8 @@ export type WeekEntry = {
   label: string;
 };
 
-const KIND_WORD = { strength: "Kraft", run: "Lauf", mobility: "Mobility" };
+// Short enough for a seventh of a phone's width.
+const KIND_WORD = { strength: "Kraft", run: "Lauf", mobility: "Mobil" };
 
 /**
  * The seven days of the week strip, Monday first. What lies on a day comes

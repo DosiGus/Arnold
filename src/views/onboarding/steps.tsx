@@ -482,7 +482,13 @@ function RunPerformance({ p, update }: Pick<Props, "update"> & { p: Profile }) {
             Zeit
             <div className="w-28">
               <Input
-                placeholder={dist === "21097" ? "1:55:00" : "52:30"}
+                placeholder={
+                  dist === "21097"
+                    ? "1:55:00"
+                    : dist === "5000"
+                      ? "27:30"
+                      : "52:30"
+                }
                 value={time}
                 onChange={(e) => setTime(e.target.value)}
                 onBlur={() => save()}
@@ -2479,10 +2485,13 @@ export function PlanOverview({
             </span>
           )}
           <span className="flex min-w-0 flex-1 flex-col">
-            <span className="heading-xs m-0 [overflow-wrap:anywhere]">
+            <span lang="de" className="heading-xs m-0 hyphens-auto break-words">
               {d.name}
             </span>
-            <span className="line-clamp-2 text-sm text-secondary">
+            <span
+              lang="de"
+              className="line-clamp-2 hyphens-auto break-words text-sm text-secondary"
+            >
               {d.focus}
             </span>
           </span>
@@ -2874,7 +2883,9 @@ export function PlanStep({
         <div className="flex flex-col gap-1">
           <h2 className="heading-lg m-0">Dein Planvorschlag</h2>
           <p className="m-0 text-sm text-secondary">
-            Passe ihn an oder bestätige ihn. Gespeichert wird erst dann.
+            {view.confirmed && !edited
+              ? "Dein Plan ist gespeichert."
+              : "Passe ihn an oder bestätige ihn. Gespeichert wird erst dann."}
           </p>
         </div>
         <div className="border-t border-subtle pt-3 empty:hidden">
@@ -2985,7 +2996,7 @@ export function PlanStep({
             loading={busy === "confirm"}
             onClick={onConfirm}
           >
-            Plan bestätigen
+            {view.confirmed && !edited ? "Weiter" : "Plan bestätigen"}
           </Button>
         )}
         <div

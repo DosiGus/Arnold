@@ -748,7 +748,7 @@ describe("one question at a time", () => {
     });
     view = cardViewOf(s, "open");
     expect(view.canCreatePlan).toBe(false);
-    expect(open()).toEqual(["Krafttage", "Schwerpunkt"]);
+    expect(open()).toEqual(["Krafttage", "Kraft oder Laufen wichtiger"]);
 
     s = await tap({
       daysChange: true,

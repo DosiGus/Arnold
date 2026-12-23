@@ -159,8 +159,8 @@ function growSentence(
   const span =
     lo === null ? "" : lo === hi ? `${lo} Sätzen` : `${lo} bis ${hi} Sätzen`;
   if (level === "beginner")
-    return `Als Neuer startest du${span ? ` mit ${span} je Muskelgruppe pro Woche` : " mit wenigen Sätzen"}, Arnold steigert langsam, sobald die Technik sitzt.${focusClause(focus, gained)}`;
-  return `Du startest${span ? ` mit ${span} je Muskelgruppe pro Woche` : ""}${span && inRange ? " im passenden Rahmen" : ""}, Arnold steigert das Gewicht, sobald du das obere Ende der Wiederholungen schaffst.${focusClause(focus, gained)}`;
+    return `Als Neuer startest du${span ? ` mit ${span} je Muskelgruppe im Oberkörper pro Woche` : " mit wenigen Sätzen"}, Arnold steigert langsam, sobald die Technik sitzt.${focusClause(focus, gained)}`;
+  return `Du startest${span ? ` mit ${span} je Muskelgruppe im Oberkörper pro Woche` : ""}${span && inRange ? " im passenden Rahmen" : ""}, Arnold steigert das Gewicht, sobald du das obere Ende der Wiederholungen schaffst.${focusClause(focus, gained)}`;
 }
 
 /**

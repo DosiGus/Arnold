@@ -106,9 +106,10 @@ export function QuestionFlow({
   const index = open ? questions.indexOf(open) : questions.length;
   // Every answer given stays in sight, also the ones after the open question
   // (an earlier one reopened must not look as if the later were gone).
-  const rows = questions.filter(
-    (q) => q !== open && (q.answer !== null || skipped.has(q.id)),
-  );
+  const given = (q: CardQuestion) =>
+    q !== open && (q.answer !== null || skipped.has(q.id));
+  const rows = questions.slice(0, index).filter(given);
+  const later = questions.slice(index + 1).filter(given);
   // A multiple choice moves on with "Weiter"; a voluntary one has its own.
   const multi = open
     ? (open.several === true && !open.optional) || open.confirm === true
@@ -117,26 +118,29 @@ export function QuestionFlow({
   const number = index + 1;
   const total = questions.length;
 
+  const answered = (list: CardQuestion[]) =>
+    list.length > 0 && (
+      <ul className="m-0 flex list-none flex-col p-0">
+        {list.map((q) => (
+          <li key={q.id} className="border-b border-subtle">
+            <button
+              type="button"
+              onClick={() => goTo(q.id)}
+              className="flex min-h-11 w-full items-center justify-between gap-3 rounded-lg text-left text-sm focus-visible:outline-2"
+            >
+              <span className="shrink-0 text-secondary">{q.short}</span>
+              <span className="min-w-0 truncate">
+                {q.answer ?? "Übersprungen"}
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    );
+
   return (
     <div className="flex flex-col gap-3">
-      {rows.length > 0 && (
-        <ul className="m-0 flex list-none flex-col p-0">
-          {rows.map((q) => (
-            <li key={q.id} className="border-b border-subtle">
-              <button
-                type="button"
-                onClick={() => goTo(q.id)}
-                className="flex min-h-11 w-full items-center justify-between gap-3 rounded-lg text-left text-sm focus-visible:outline-2"
-              >
-                <span className="shrink-0 text-secondary">{q.short}</span>
-                <span className="min-w-0 truncate">
-                  {q.answer ?? "Übersprungen"}
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
+      {answered(rows)}
       <p aria-live="polite" className="m-0 text-xs text-secondary">
         {open ? `Frage ${number} von ${total}` : ""}
       </p>
@@ -179,8 +183,9 @@ export function QuestionFlow({
                 <Button
                   color="primary"
                   block
+                  // An answer that does not fit says why itself; stay here.
+                  disabled={open.blocked === true}
                   onClick={() => {
-                    // An answer that does not fit says why itself; stay here.
                     if (open.blocked) return;
                     if (open.answer === null) setHint(true);
                     else next();
@@ -206,6 +211,7 @@ export function QuestionFlow({
           </Animate>
         </>
       )}
+      {open && answered(later)}
     </div>
   );
 }

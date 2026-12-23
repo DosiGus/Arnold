@@ -117,7 +117,7 @@ function longRunLine(
     return "Einen langen Lauf gibt es noch nicht: Zum Einstieg läufst du mit Gehpausen.";
   if (profile.run_placement === "combine")
     return "Einen langen Lauf gibt es nicht: Deine Läufe nach dem Krafttraining bleiben kurz.";
-  return "Einen langen Lauf plant Arnold erst ab drei Läufen pro Woche an eigenen Tagen.";
+  return "Einen langen Lauf gibt es erst mit drei Läufen an eigenen Tagen. Läufe nach dem Krafttraining bleiben kurz.";
 }
 
 const PATTERN_DE: Partial<Record<Pattern, string>> = {
