@@ -14,7 +14,7 @@ import { rollbackTo, versionsFrom } from "./fixtures/migrations";
 import { ensureStarterCatalog } from "../src/server/db/runtime";
 import { catalogRequestId } from "../src/server/account/catalog";
 import {
-  CATALOG_4_NEW_IDS,
+  LATER_CATALOG_IDS,
   STARTER_EXERCISES,
 } from "../src/shared/exercise-starter-catalog";
 import { appDatabase, asOwner, newAccount } from "./fixtures/arnold-db.js";
@@ -116,7 +116,7 @@ describe("the catalog in an account", () => {
     expect(own).not.toHaveProperty("primary_muscles");
   });
 
-  it("gives an account of catalog 3 the 138 new exercises at its next start", async () => {
+  it("gives an account of catalog 3 every later exercise at its next start", async () => {
     const account = await newAccount(db);
     // Turn it into an account of catalog 3: the new rows are gone, the five
     // leg raises have their old muscles, the catalog's own record is cleared.
@@ -126,7 +126,7 @@ describe("the catalog in an account", () => {
       ]);
       await c.query(
         "delete from arnold.exercises where user_id = $1 and exercise_id = any($2)",
-        [account.userId, [...CATALOG_4_NEW_IDS]],
+        [account.userId, [...LATER_CATALOG_IDS]],
       );
       await c.query(
         `update arnold.exercises set secondary_muscles = '[]'::jsonb
@@ -135,7 +135,9 @@ describe("the catalog in an account", () => {
       );
     });
     const before = (await account.store.read()).exercises;
-    expect(before).toHaveLength(STARTER_EXERCISES.length - 138);
+    expect(before).toHaveLength(
+      STARTER_EXERCISES.length - LATER_CATALOG_IDS.size,
+    );
 
     await ensureStarterCatalog(
       account.store,
@@ -144,9 +146,9 @@ describe("the catalog in an account", () => {
     );
 
     const after = (await account.store.read()).exercises;
-    expect(after).toHaveLength(320);
+    expect(after).toHaveLength(384);
     const ids = new Set(after.map((r) => r.exercise_id));
-    for (const id of CATALOG_4_NEW_IDS) expect(ids.has(id), id).toBe(true);
+    for (const id of LATER_CATALOG_IDS) expect(ids.has(id), id).toBe(true);
     expect(
       after.find((r) => r.exercise_id === "hanging-leg-raise")
         ?.secondary_muscles,

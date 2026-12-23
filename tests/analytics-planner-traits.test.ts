@@ -172,6 +172,12 @@ const EXPECTED_REVIEWED: Record<string, string[]> = {
   ],
 };
 
+/** The rows of the source; catalog 7 added rows the source never had. */
+const SOURCE_IDS = new Set(SOURCE.map((s) => s.exercise_id));
+const SOURCE_ROWS = EXERCISE_TRAIT_ROWS.filter((r) =>
+  SOURCE_IDS.has(r.exercise_id),
+);
+
 const OLD_WORDS = [
   "other",
   "arms",
@@ -183,10 +189,10 @@ const OLD_WORDS = [
 ];
 
 describe("trait table: catalog link (I-23, AB-55)", () => {
-  test("every one of the 320 catalog exercises has exactly one row, and no other row exists", () => {
-    expect(STARTER_EXERCISES).toHaveLength(320);
-    expect(EXERCISE_TRAIT_ROWS).toHaveLength(320);
-    expect(TRAIT_TABLE_SIZE).toBe(320);
+  test("every one of the 384 catalog exercises has exactly one row, and no other row exists", () => {
+    expect(STARTER_EXERCISES).toHaveLength(384);
+    expect(EXERCISE_TRAIT_ROWS).toHaveLength(384);
+    expect(TRAIT_TABLE_SIZE).toBe(384);
     expect(new Set(EXERCISE_TRAIT_ROWS.map((r) => r.exercise_id))).toEqual(
       new Set(STARTER_EXERCISES.map((e) => e.exercise_id)),
     );
@@ -557,7 +563,7 @@ describe("trait table equals the source after re-keying (Handbuch 6.2)", () => {
       for (const v of values) out[v] = (out[v] ?? 0) + 1;
       return out;
     };
-    expect(count(EXERCISE_TRAIT_ROWS.map((r) => r.pattern))).toEqual({
+    expect(count(SOURCE_ROWS.map((r) => r.pattern))).toEqual({
       isolation_upper: 57,
       squat: 41,
       core: 37,
@@ -576,19 +582,17 @@ describe("trait table equals the source after re-keying (Handbuch 6.2)", () => {
       knee_extension: 4,
     });
     // E3 2.4 and Handbuch 5.4 name none 167, low 61, medium 40, high 52.
-    expect(count(EXERCISE_TRAIT_ROWS.map((r) => r.leg_damage))).toEqual({
+    expect(count(SOURCE_ROWS.map((r) => r.leg_damage))).toEqual({
       none: 167,
       low: 61,
       medium: 40,
       high: 52,
     });
     expect(
-      EXERCISE_TRAIT_ROWS.filter((r) => Object.keys(r.area_load).length > 0),
+      SOURCE_ROWS.filter((r) => Object.keys(r.area_load).length > 0),
     ).toHaveLength(258); // 201 in the source, terminal-knee-extension (09.12.2026) and 56 from the review of round 2
-    expect(EXERCISE_TRAIT_ROWS.filter((r) => r.hold_s !== null)).toHaveLength(
-      25,
-    );
-    expect(EXERCISE_TRAIT_ROWS.filter((r) => r.main_ok)).toHaveLength(133);
+    expect(SOURCE_ROWS.filter((r) => r.hold_s !== null)).toHaveLength(25);
+    expect(SOURCE_ROWS.filter((r) => r.main_ok)).toHaveLength(133);
   });
 
   test("E5 W1-4: pattern is explicit for all 320 and independent of family_key", () => {
@@ -617,7 +621,7 @@ describe("hold, measure, setup, isolation_group", () => {
     for (const t of catalogTraits)
       expect(t.measure === "seconds", t.exercise_id).toBe(t.hold_s !== null);
     expect(catalogTraits.filter((t) => t.measure === "seconds")).toHaveLength(
-      25,
+      26, // RKC plank came with catalog 7
     );
   });
 
@@ -710,7 +714,7 @@ describe("reviewed (E3-10, G-17)", () => {
       for (const load of Object.values(row.area_load))
         if (load.reviewed) expect(load.level).toBe("high");
     const ankle = EXERCISE_TRAIT_ROWS.filter((r) => r.area_load.ankle);
-    expect(ankle).toHaveLength(22);
+    expect(ankle).toHaveLength(26); // 4 of them from catalog 7
     for (const row of ankle) expect(row.area_load.ankle!.reviewed).toBe(false);
   });
 
