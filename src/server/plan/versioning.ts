@@ -21,6 +21,7 @@
  *   - a new plan family re-issues its session ids too;
  *   - nothing is ever physically deleted: removal is `status: "removed"`.
  */
+import { isUnclassified } from "../workout/own-exercise.js";
 import type { PlanExplanation } from "../../shared/plan-explanation.js";
 import { buildMobilityRoutine } from "../../analytics/mobility/timing.js";
 import {
@@ -29,6 +30,7 @@ import {
   validateOverride,
 } from "../../analytics/plan-rules/overrides.js";
 import type { Override } from "../../analytics/planner/types.js";
+import { JUMP_REPS } from "../../analytics/planner/constants.js";
 import { traitsOf } from "../../analytics/planner/exercise-traits.js";
 import { catalogForPlanner } from "./planner-profile.js";
 import {
@@ -245,6 +247,27 @@ function catalogEntry(ctx: EditContext, exerciseId: string): ArnoldExercise {
 }
 
 /**
+ * A plan with a week scaffold counts muscles and leg load. An own exercise
+ * without muscles would count as unknown there, so it is asked for first.
+ * The error says what to ask and how to go on; nothing is saved.
+ */
+export function assertMusclesKnown(
+  exercises: readonly ArnoldExercise[],
+  ids: readonly string[],
+): void {
+  const open = exercises.filter(
+    (e) => ids.includes(e.exercise_id) && isUnclassified(e),
+  );
+  if (!open.length) return;
+  const names = open.map((e) => `„${e.name_de}“`).join(", ");
+  throw fail(
+    "VALIDATION_ERROR",
+    `Bei ${names} fehlt, welche Muskeln die Übung trainiert. Den Nutzer fragen: „Welche Muskeln soll die Übung vor allem trainieren?“ Dann create_exercise mit genau diesem Namen, primary_muscles und movement aufrufen (das ergänzt die vorhandene Übung) und die Änderung wiederholen. Es wurde nichts gespeichert.`,
+    open.map((e) => `missing_muscles: ${e.exercise_id}`),
+  );
+}
+
+/**
  * A position row from an input plus the catalog defaults.
  *
  * Execution and load convention come from the catalog when the caller did not
@@ -372,6 +395,33 @@ function followMeasure(
   fields.rep_min = peer?.rep_min ?? REPS_AFTER_HOLD[0];
   fields.rep_max = peer?.rep_max ?? REPS_AFTER_HOLD[1];
   fields.target_rir = peer?.target_rir ?? fields.target_rir;
+}
+
+/**
+ * A jump for a jump: small hops and jumps for height are different doses, so
+ * the repetitions follow the kind of jump unless the user has set their own
+ * lower ones. Two sets of 10 to 15 hops never become as many box jumps.
+ */
+function followJump(
+  ctx: EditContext,
+  exerciseId: string,
+  current: ArnoldPlanItem,
+  fields: Record<string, unknown>,
+): void {
+  const jumpOf = (id: string) => {
+    const [entry] = catalogForPlanner({ exercises: [catalogEntry(ctx, id)] });
+    const plyo = traitsOf(entry!).plyo;
+    return plyo && (plyo.contact_class === "low" ? "low" : "high");
+  };
+  const from = jumpOf(current.exercise_id);
+  const to = jumpOf(exerciseId);
+  if (from === null || to === null || from === to) return;
+  const { rep_min, rep_max } = current;
+  if (rep_min == null || rep_max == null) return;
+  const planned =
+    rep_min === JUMP_REPS[from][0] && rep_max === JUMP_REPS[from][1];
+  if (!planned && !(to === "high" && rep_max > JUMP_REPS.high[1])) return;
+  [fields.rep_min, fields.rep_max] = JUMP_REPS[to];
 }
 
 /**
@@ -1722,6 +1772,8 @@ export function applyEdit(
       };
       const { type: _type, session_id: _session, ...spec } = edit;
       assertNewInSession(model, sessionId, spec.exercise_id);
+      if (weekdayRequired(model))
+        assertMusclesKnown(ctx.dataset.exercises, [spec.exercise_id]);
       const ids = model.sessionItems.get(sessionId) ?? [];
       const row = withStartLoad(
         ctx,
@@ -1770,7 +1822,8 @@ export function applyEdit(
         session_name: model.sessionNames.get(sessionId)!,
         session_order: state.current.session_order,
       };
-      catalogEntry(ctx, new_exercise_id);
+      const next = catalogEntry(ctx, new_exercise_id);
+      if (weekdayRequired(model)) assertMusclesKnown([next], [new_exercise_id]);
       assertNewInSession(model, sessionId, new_exercise_id);
       // A different movement variant gets its own position id; the replaced one
       // becomes a tombstone so the historical reference stays resolvable.
@@ -1796,8 +1849,10 @@ export function applyEdit(
         stated.target_seconds === undefined &&
         stated.rep_min === undefined &&
         stated.rep_max === undefined
-      )
+      ) {
         followMeasure(model, ctx, new_exercise_id, state.current, fields);
+        followJump(ctx, new_exercise_id, state.current, fields);
+      }
       const replaced = itemFrom(
         ctx,
         model.plan.plan_version_id,

@@ -8,6 +8,7 @@
  * of a routine are not shown as such: a changed routine reads as the new
  * length and the number of exercises.
  */
+import { CORE_MOBILITY_IDS } from "../../shared/exercise-tiers.js";
 import {
   MOBILITY_CATALOG,
   MOBILITY_INTENSE_IDS,
@@ -287,10 +288,12 @@ export function chooseMobilityExercises(
   const avoid = options.avoid ?? new Set<string>();
   const fresh = fits.filter((id) => !avoid.has(id));
   const pool = fresh.length >= bounds.max ? fresh : fits;
-  // Stable order: intense first in a session, protected areas last.
+  // Stable order: protected areas last, intense first in a session, then the
+  // proven exercises (`exercise-tiers.ts`).
   const rank = (id: string) =>
-    (touchesProtected(id) ? 2 : 0) +
-    (kind === "session" && !MOBILITY_INTENSE_IDS.has(id) ? 1 : 0);
+    (touchesProtected(id) ? 4 : 0) +
+    (kind === "session" && !MOBILITY_INTENSE_IDS.has(id) ? 2 : 0) +
+    (CORE_MOBILITY_IDS.has(id) ? 0 : 1);
   const ordered = pool
     .map((id, index) => ({ id, index }))
     .sort((a, b) => rank(a.id) - rank(b.id) || a.index - b.index)

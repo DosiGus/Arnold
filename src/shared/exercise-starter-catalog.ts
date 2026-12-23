@@ -76,7 +76,7 @@ export type Requirement = Equipment | GymOnly;
  * Bump whenever `exercise-catalog-data.ts` changes: every account is then
  * brought up to date once (new exercises added, changed ones updated).
  */
-export const CATALOG_VERSION = 7;
+export const CATALOG_VERSION = 8;
 
 /** The muscles the catalog names. Finer than the seven muscle groups. */
 export const MUSCLES = [
@@ -208,6 +208,14 @@ export const STARTER_EXERCISE_IDS = STARTER_EXERCISES.map(
 
 /** The exercises the onboarding picker offers: the basic lifts. */
 export const FEATURED_EXERCISES = STARTER_EXERCISES.filter((e) => e.featured);
+
+/** Core work with weight that catalog 8 added (Kevin 23.12.2026). */
+export const CATALOG_8_NEW_IDS: ReadonlySet<string> = new Set([
+  "cable-side-bend",
+  "low-to-high-cable-wood-chop",
+  "lying-cable-knee-raise",
+  "weighted-hanging-leg-raise",
+]);
 
 /** The exercises catalog 7 added; left out of `briefCatalog` like those of 4. */
 export const CATALOG_7_NEW_IDS: ReadonlySet<string> = new Set([
@@ -428,6 +436,7 @@ export const CATALOG_4_NEW_IDS: ReadonlySet<string> = new Set([
 export const LATER_CATALOG_IDS: ReadonlySet<string> = new Set([
   ...CATALOG_4_NEW_IDS,
   ...CATALOG_7_NEW_IDS,
+  ...CATALOG_8_NEW_IDS,
 ]);
 
 const BY_ID = new Map(STARTER_EXERCISES.map((e) => [e.exercise_id, e]));

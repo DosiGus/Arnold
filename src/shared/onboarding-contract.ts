@@ -71,6 +71,7 @@ import {
   RunEnvironmentSchema,
   RunGoalSchema,
   RunReferenceSourceSchema,
+  RunRoutineSchema,
 } from "./run-contract.js";
 import {
   MobilityAreaSchema,
@@ -901,11 +902,23 @@ export const OnboardingRunSchema = z.strictObject({
   aims: z.array(RunAimSchema).max(RUN_AIMS.length).optional(),
   /** The weekdays the user picked for running (05.12.2026); the planner puts the runs there. */
   weekdays: z.array(WeekdaySchema).max(7).optional(),
+  /**
+   * Jumps in the strength training (Kevin 23.12.2026): true only after the
+   * user's own yes; absent = never asked. Arnold plans none without it.
+   */
+  jumps: z
+    .boolean()
+    .optional()
+    .describe(
+      "Eine kleine Sprungübung pro Woche im Krafttraining fürs Laufen. Wer läuft, wird einmal gefragt: true nur nach ausdrücklichem Ja, false bei Nein. Ohne Ja plant Arnold keine Sprünge.",
+    ),
 });
 export type OnboardingRun = z.infer<typeof OnboardingRunSchema>;
 
 const OnboardingRunPatchSchema = OnboardingRunSchema.extend({
   reference: OnboardingRunSchema.shape.reference.nullable(),
+  /** `null` removes the answer, as if never asked. */
+  jumps: OnboardingRunSchema.shape.jumps.nullable(),
 });
 
 /**
@@ -1835,6 +1848,18 @@ export const PlanInsightsSchema = z.strictObject({
    * sessions, uncovered movements), in everyday words. Absent: nothing.
    */
   limits_de: z.array(z.string().min(1).max(300)).max(6).optional(),
+  /**
+   * Warm-up, drills and voluntary mobility of the plan's runs; runs with the
+   * same routine share an entry. Absent: the plan has none.
+   */
+  run_routines: z
+    .array(
+      z.strictObject({
+        session_ids: z.array(id).min(1),
+        routine: RunRoutineSchema,
+      }),
+    )
+    .optional(),
 });
 export type PlanInsights = z.infer<typeof PlanInsightsSchema>;
 

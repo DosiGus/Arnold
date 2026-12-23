@@ -146,7 +146,7 @@ describe("the catalog in an account", () => {
     );
 
     const after = (await account.store.read()).exercises;
-    expect(after).toHaveLength(384);
+    expect(after).toHaveLength(388);
     const ids = new Set(after.map((r) => r.exercise_id));
     for (const id of LATER_CATALOG_IDS) expect(ids.has(id), id).toBe(true);
     expect(

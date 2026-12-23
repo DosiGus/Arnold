@@ -64,6 +64,20 @@ import type {
   WeekTemplate,
 } from "./types.js";
 
+/** The muscles of each focus name of the setup. */
+export const FOCUS_MUSCLES: Record<string, readonly string[]> = {
+  chest: ["chest"],
+  back: ["lats", "upper_back", "traps"],
+  shoulders: ["shoulders"],
+  arms: ["biceps", "triceps", "forearms"],
+  legs: ["quads", "hamstrings", "glutes", "adductors", "abductors"],
+  legs_front: ["quads", "adductors"],
+  legs_back: ["hamstrings"],
+  glutes: ["glutes"],
+  core: ["abs"],
+  calves: ["calves"],
+};
+
 /** One entry of `WeekTemplate.weekly_sets`. */
 export type WeeklySetsEntry = NonNullable<
   WeekTemplate["weekly_sets"][VolumeGroup]

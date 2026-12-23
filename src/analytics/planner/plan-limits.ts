@@ -12,6 +12,7 @@ import {
   BEGINNER_MAX_STRENGTH_DAYS_DEFAULT,
   TAPER,
 } from "./constants.js";
+import { jumpBlockOf, type JumpBlock } from "./template-runner.js";
 import type {
   IsoWeekday,
   Pattern,
@@ -182,6 +183,21 @@ function beginnerLines(template: WeekTemplate, facts: PlanLimitFacts) {
   else if (walk && inRow) out.push(pause);
   return out;
 }
+
+/** Why Arnold plans no jumps although the user wants them. */
+const NO_JUMPS_DE: Record<JumpBlock, string> = {
+  no_strength:
+    "Sprünge plant Arnold nur an Krafttagen, deshalb stehen keine im Plan.",
+  beginner:
+    "Sprünge stehen noch nicht im Plan: Dafür brauchst du erst etwas Erfahrung im Krafttraining.",
+  protected:
+    "Sprünge stehen nicht im Plan, weil du ein Gelenk oder den unteren Rücken schonst.",
+  age: "Sprünge stehen nicht im Plan: Ab 65 Jahren plant Arnold keine.",
+  new_runner:
+    "Sprünge stehen noch nicht im Plan: Dafür solltest du erst eine Weile regelmäßig laufen.",
+  break:
+    "Sprünge stehen noch nicht im Plan: Nach deiner Pause gewöhnst du dich erst wieder ans Training.",
+};
 
 /**
  * At most six lines, the biggest cuts first. `nameOf` gives the card name of
@@ -370,6 +386,17 @@ export function planLimitsOf(
           : "Mit deinen Geräten zuhause fehlt ein Teil der Übungen"
       }, deshalb plant Arnold dein Krafttraining fürs Studio. Trainierst du an festen Tagen zuhause, wähle den Ort je Tag.`,
     );
+
+  // The user said yes to jumps and the week has none (Kevin 23.12.2026).
+  if (profile.run?.jumps && facts.runs > 0 && !facts.patterns.has("plyo")) {
+    const block = jumpBlockOf(profile, template.levels.strength);
+    if (block !== null) out.push(NO_JUMPS_DE[block]);
+    // Taken out by the user: nothing to explain.
+    else if (
+      !template.sessions.some((s) => s.slots.some((x) => x.pattern === "plyo"))
+    )
+      out.push("Für Sprünge ist in dieser Woche kein passender Platz frei.");
+  }
 
   // Wishes.
   if (has("split_wish_fallback"))

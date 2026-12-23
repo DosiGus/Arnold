@@ -1,9 +1,11 @@
 import { describe, expect, test } from "vitest";
 import {
+  LEG_DAY_CAP_LIGHT,
   PLANNER_TARGET_RIR_MAX,
   WEEKLY_SET_RANGES,
 } from "../src/analytics/planner/constants";
 import {
+  LEG_SLOT_PATTERNS,
   droppedDays,
   groupSetsOfWeek,
 } from "./analytics-week-planner-fixtures";
@@ -476,12 +478,23 @@ describe("B08: strength beginner, experienced runner, 10 km", () => {
       // W2-09a (OR-52 d): the week's leg sets follow the slots (fb_a 3 + 2,
       // runner_strength 2 = 7, was 6) and stay inside the legs window.
       // W2-09b (B-02, B-12, R-F24-01): weeks 1–2 are ramp weeks with 2 sets
-      // per exercise, so fb_a carries 2 + 2 there (6 in all).
-      expect(w.leg_sets_week).toBe(
-        n <= 2 ? t.leg_sets_per_week! - 1 : t.leg_sets_per_week,
-      );
+      // per exercise. Since 23.12.2026 the strength for running adds leg
+      // places, so the count follows them: two sets per exercise in the ramp,
+      // and at most five leg sets on the heavy day that is light until week 5.
+      const expected = t.sessions.reduce((week, s) => {
+        const day = s.slots
+          .filter((x) => LEG_SLOT_PATTERNS.has(x.pattern))
+          .reduce(
+            (sum, x) =>
+              sum + (n <= 2 ? Math.min(2, x.sets_target) : x.sets_target),
+            0,
+          );
+        return week + Math.min(LEG_DAY_CAP_LIGHT, day);
+      }, 0);
+      expect(w.leg_sets_week).toBe(expected);
+      // They may lie the sets taken off below the window.
       expect(w.leg_sets_week!).toBeGreaterThanOrEqual(
-        t.weekly_sets.legs!.allowed_min,
+        t.weekly_sets.legs!.allowed_min - (t.leg_sets_per_week! - expected),
       );
       expect(w.leg_sets_week!).toBeLessThanOrEqual(
         t.weekly_sets.legs!.allowed_max,

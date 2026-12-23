@@ -300,6 +300,8 @@ export interface PlannerProfile {
      * absent or null = unknown.
      */
     runs_regularly?: boolean | null;
+    /** Kevin 23.12.2026: the user said yes to jumps; absent = not asked or no. */
+    jumps?: boolean;
   } | null;
   /** Mobility-Teil; null ohne Mobility. */
   mobility: {
@@ -371,7 +373,7 @@ export interface ExerciseTraits {
   exercise_id: string;
   /** Explizit aus der Tabelle; Ableitung (E3 2.2) nur für eigene Übungen. */
   pattern: Pattern;
-  /** Tabelle; eigene Übung ohne Eintrag: high bei Beinmuskel in primary oder kind ≠ strength, sonst none. */
+  /** Tabelle; eigene Übung ohne Eintrag: high bei Beinmuskel in primary (Isolation und Halten weniger) oder kind ≠ strength, sonst none. */
   leg_damage: LegDamage;
   /** Bereichsbelastung; fehlt = niedrig. reviewed = fachlich geprüft (E3-10). */
   area_load: Partial<

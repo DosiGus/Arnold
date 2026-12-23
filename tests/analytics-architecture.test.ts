@@ -10,7 +10,6 @@ const REQUIRE_ALL_PLANNED = false;
 /** Files that exist today (relative to src/analytics, with subfolders). */
 const EXISTING_FILES = [
   "activity.ts",
-  "alternatives.ts",
   "dashboard.ts",
   "eligibility.ts",
   "goal-suggestions.ts",
@@ -45,6 +44,7 @@ const EXISTING_FILES = [
   "running/metrics/types.ts",
   "running/metrics/week.ts",
   "running/prescription.ts",
+  "running/run-routine.ts",
   "running/run-walk-step.ts",
   "running/schedule.ts",
   "running/shorten-run.ts",
@@ -81,9 +81,12 @@ const PLANNED_FILES = [
     "template",
     "template-volume",
     "template-fill",
+    "template-runner",
+    "jump-rules",
     "template-runs",
     "template-slots",
     "candidates",
+    "alternatives",
     "week",
     "shorten",
     "week-load",
@@ -146,6 +149,7 @@ const PLANNER_READS = [
   "shared/weekdays",
   "shared/mobility-catalog",
   "shared/exercise-starter-catalog",
+  "shared/exercise-tiers",
   "analytics/period",
 ];
 
@@ -158,6 +162,8 @@ function allowedTargets(file: string): string[] {
     return [
       ...BASE,
       "shared/run-contract",
+      // The warm-up and cool-down exercises of a run (run-routine.ts).
+      "shared/mobility-catalog",
       "analytics/period",
       "analytics/running/",
       "analytics/planner/",

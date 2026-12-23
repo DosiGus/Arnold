@@ -13,6 +13,7 @@ import { WriteError } from "./infrastructure.js";
 import {
   asHoldSet,
   conventionsFor,
+  asCounted,
   isHoldExercise,
   proposeExercise,
   sidesFor,
@@ -37,7 +38,12 @@ export function missingLabel(
 
 /** True when the slot is a hold exercise (seconds instead of repetitions). */
 const holdOf = (slot: ProposedExercise) =>
-  isHoldExercise(slot.exercise_id, { target_seconds: slot.target_seconds });
+  // An own hold outside a plan is known by the seconds of its sets.
+  slot.sets.some((set) => set.duration_s !== undefined) ||
+  isHoldExercise(
+    { exercise_id: slot.exercise_id, family_key: "" },
+    { target_seconds: slot.target_seconds },
+  );
 
 /**
  * Which of sets, reps and load are still unknown for these sets. A repetition
@@ -248,7 +254,7 @@ export function applyChanges(
         slot.target_sets ??
         Math.max(1, Math.round(slot.sets.length / oldSides));
       // A hold takes over the seconds of the old position; else the reps.
-      const holdSwap = isHoldExercise(next.exercise_id);
+      const holdSwap = isHoldExercise(asCounted(data, next));
       const oldSeconds = slot.sets[0]?.duration_s ?? slot.target_seconds;
       const reps = holdSwap
         ? 0

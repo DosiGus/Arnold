@@ -52,6 +52,7 @@ import {
   SUPERSET_REST_STEP_S,
   TARGET_RIR,
   LEG_MUSCLES,
+  JUMP_REPS,
   LIGHT_LEG_RIR_MIN,
   TIME_OVERRIDABLE_ABOVE,
   TIME_PLANNER_MAX_FOR_MINIMUM,
@@ -69,6 +70,7 @@ import {
   REP_WIDTH_BODYWEIGHT,
 } from "./constants.js";
 import { estimateSessionTime } from "./session-time.js";
+import { runnerSpec, type RunnerPlace } from "./template-runner.js";
 import type {
   CoreType,
   DeltHead,
@@ -130,6 +132,8 @@ export interface SlotSpec {
   from_min?: number;
   /** Opens only for a weekly movement no other place of the week trains. */
   only_if_needed?: boolean;
+  /** Own id of a place the table does not have (`runner_places`). */
+  slot_id?: string;
 }
 
 /** Leg patterns of the slot tables (VA-4: exported, OR-47). */
@@ -737,6 +741,11 @@ export interface SessionSlotsInput {
   keep_slots?: readonly string[];
   /** W2-09a (A-07): slot_id → pattern its representative should have (a weekly pattern no other slot carries). */
   prefer_patterns?: Readonly<Record<string, Pattern>>;
+  /**
+   * Places given to strength for running (`template-runner.ts`), by slot id.
+   * An id the table does not have opens a place at the end of the session.
+   */
+  runner_places?: Readonly<Record<string, RunnerPlace>>;
   /** List the places the session could still open (`offers`). */
   with_offers?: boolean;
   /**
@@ -1186,7 +1195,7 @@ function slotOf(
   const reps = repsOf(profile, spec.role, pattern, beginner);
   const holdAllowed = spec.role === "accessory";
   return {
-    slot_id: slotIdOf(input, index),
+    slot_id: spec.slot_id ?? slotIdOf(input, index),
     required: spec.role !== "accessory",
     optional: spec.role === "accessory",
     pattern,
@@ -1354,6 +1363,14 @@ function finishSlot(input: SessionSlotsInput, b: Built): void {
       } else if (width > hi) slot.reps_max = slot.reps_min + hi;
     }
   }
+  // Jumps: few and fresh, never near failure.
+  if (top.traits.plyo !== null) {
+    const [lo, hi] =
+      JUMP_REPS[top.traits.plyo.contact_class === "low" ? "low" : "high"];
+    slot.reps_min = lo;
+    slot.reps_max = hi;
+    slot.target_rir = TARGET_RIR.power_plyo.standard;
+  }
   // R-F36-03: leg compound with high leg damage rests 30 s longer.
   if (
     top.traits.compound &&
@@ -1478,6 +1495,24 @@ function antagonists(a: Pattern, b: Pattern): boolean {
   return knee.has(a) && knee.has(b) && a !== b;
 }
 
+/** The rows of the session with the places given to running. */
+function withRunnerPlaces(
+  specs: SlotSpec[],
+  input: SessionSlotsInput,
+): SlotSpec[] {
+  if (input.runner_places === undefined) return specs;
+  const out = [...specs];
+  for (const [id, place] of Object.entries(input.runner_places)) {
+    if (!id.startsWith(`${input.session_key}-`)) continue;
+    const own = specs.findIndex((_, i) => slotIdOf(input, i) === id);
+    const at = own >= 0 ? own : out.length;
+    if (own >= 0) {
+      out[at] = runnerSpec(place, specs[at]);
+    } else out.push({ ...runnerSpec(place), slot_id: id });
+  }
+  return out;
+}
+
 /* ----------------------------------------------------------------- Main entry */
 
 const slotIdOf = (input: { session_key: string }, index: number): string =>
@@ -1494,7 +1529,7 @@ export function sessionSlots(input: SessionSlotsInput): SessionSlotsResult {
   const { profile, template } = input;
   const notices: SessionSlotsResult["notices"] = [];
   const hints: SlotHint[] = [];
-  const specs = specsOf(template, input);
+  const specs = withRunnerPlaces(specsOf(template, input), input);
   let built: Built[] = [];
   let firstTop: ExerciseTraits | null = null;
   let preferredMains = 0;
@@ -1514,7 +1549,10 @@ export function sessionSlots(input: SessionSlotsInput): SessionSlotsResult {
       plainSpec.from_min !== undefined &&
       input.budget_min < plainSpec.from_min &&
       !compoundEarly(plainSpec) &&
-      !((input.sets_by_slot?.[slotIdOf(input, index)] ?? 0) > 0)
+      !(
+        (input.sets_by_slot?.[plainSpec.slot_id ?? slotIdOf(input, index)] ??
+          0) > 0
+      )
     )
       return;
     let spec = plainSpec;
@@ -1971,13 +2009,19 @@ export function sessionSlots(input: SessionSlotsInput): SessionSlotsResult {
     }
   }
 
+  // Jumps come first, while the legs are fresh; the main lift follows.
+  if (built.some((b) => b.top.traits.plyo !== null))
+    built = [
+      ...built.filter((b) => b.top.traits.plyo !== null),
+      ...built.filter((b) => b.top.traits.plyo === null),
+    ];
   const time = estimate();
   const slots: SessionSlot[] = built.map((b) => b.slot);
   const offers: SessionSlotsResult["offers"] = [];
   if (input.with_offers && template !== "runner_strength") {
     const usedIds = new Set(built.map((b) => b.top.exercise.exercise_id));
     specs.forEach((spec, index) => {
-      const id = slotIdOf(input, index);
+      const id = spec.slot_id ?? slotIdOf(input, index);
       if (built.some((b) => b.slot.slot_id === id)) return;
       const slot = slotOf(input, spec, index, built[0]?.slot.slot_id ?? null);
       const top = rankedFor(slot, input, firstTop, usedIds)[0];

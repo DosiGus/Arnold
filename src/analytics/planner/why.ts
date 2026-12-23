@@ -5,6 +5,7 @@
  * Arnold's own figures from the template (and, when given, the counted sets
  * of the plan), never a claim of the model. Pure, no I/O.
  */
+import type { RunnerNeed } from "./template-runner.js";
 import type { Level, VolumeGroup, WeekTemplate } from "./types.js";
 
 const LEG_GROUPS: readonly VolumeGroup[] = ["legs", "legs_front", "legs_back"];
@@ -131,6 +132,19 @@ export interface PlanWeekFacts {
   focus_gained?: readonly string[] | null;
   /** Finer parts of the focus as chosen (biceps, back_width ...). */
   focus_detail?: readonly string[];
+  /** Strength for running the plan really holds; absent = say nothing. */
+  runner_strength?: ReadonlySet<RunnerNeed>;
+}
+
+/** What is there for running, "" without any (Kevin 23.12.2026). */
+function runnerClause(has: ReadonlySet<RunnerNeed> | undefined): string {
+  const names = [
+    ...(has?.has("calf") ? ["Wadenübungen"] : []),
+    ...(has?.has("hip") ? ["Übungen für die seitliche Hüfte"] : []),
+    ...(has?.has("single") ? ["Beinübungen auf einem Bein"] : []),
+    ...(has?.has("jump") ? ["kleine Sprünge"] : []),
+  ];
+  return names.length > 0 ? ` Fürs Laufen sind ${joinDe(names)} dabei.` : "";
 }
 
 /** The facts of a template's own week, before any edit. */
@@ -172,7 +186,7 @@ function buildSentence(f: PlanWeekFacts, planned: boolean): string {
           ? `${legDays}, immer mit einem Tag Abstand zu harten und langen Läufen. So bist du für beides frisch.`
           : `${legDays}.`
         : "Auf einen schweren Beintag verzichtet Arnold, damit deine Beine für die Läufe frisch bleiben.";
-    return `${units}${perSession} und ${count(runs, "Lauf", "Läufe")} pro Woche. ${legs}`;
+    return `${units}${perSession} und ${count(runs, "Lauf", "Läufe")} pro Woche. ${legs}${runnerClause(f.runner_strength)}`;
   }
   if (strength > 0)
     return `${units} pro Woche${perSession}, dazu ${count(f.rest_days, "Ruhetag", "Ruhetage")} zur Erholung.${heavy.length > 0 ? ` ${legDays}.` : ""}`;

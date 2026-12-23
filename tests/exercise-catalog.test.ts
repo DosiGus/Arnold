@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import {
   CATALOG_4_NEW_IDS,
   CATALOG_7_NEW_IDS,
+  CATALOG_8_NEW_IDS,
   CATALOG_VERSION,
   EQUIPMENT,
   FEATURED_EXERCISES,
@@ -316,6 +317,7 @@ describe("catalog data", () => {
       Medizinball: ["medicine_ball"],
       Klimmzugstange: ["pull_up_bar"],
       "Klimmzugstange und Zusatzgewicht": ["pull_up_bar"],
+      "Klimmzugstange und Kurzhantel": ["pull_up_bar", "dumbbells"],
       "Klimmzugstange und Widerstandsband": ["pull_up_bar", "resistance_bands"],
       "Dip-Barren": ["dip_bars"],
       "Dip-Barren und Widerstandsband": ["dip_bars", "resistance_bands"],
@@ -405,9 +407,9 @@ describe("catalog data", () => {
 describe("catalog 4", () => {
   const byId = new Map(STARTER_EXERCISES.map((e) => [e.exercise_id, e]));
 
-  it("keeps the 182 of before and the 138 new in place, and adds catalog 7 at the end", () => {
-    expect(CATALOG_VERSION).toBe(7);
-    expect(STARTER_EXERCISES).toHaveLength(384);
+  it("keeps the 182 of before and the 138 new in place, and adds catalogs 7 and 8 at the end", () => {
+    expect(CATALOG_VERSION).toBe(8);
+    expect(STARTER_EXERCISES).toHaveLength(388);
     expect(STARTER_EXERCISES.slice(0, 182).map((e) => e.exercise_id)).toEqual(
       CATALOG_3_IDS,
     );
@@ -416,6 +418,7 @@ describe("catalog 4", () => {
     expect(STARTER_EXERCISES.slice(182).map((e) => e.exercise_id)).toEqual([
       ...CATALOG_4_NEW_IDS,
       ...CATALOG_7_NEW_IDS,
+      ...CATALOG_8_NEW_IDS,
     ]);
     expect(CATALOG_4_NEW_IDS.size).toBe(138);
   });
