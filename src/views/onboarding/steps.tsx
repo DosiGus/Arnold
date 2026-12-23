@@ -139,7 +139,6 @@ import {
   cardioLine,
   confirmBlockersOf,
   planExtrasOf,
-  builtInHintKeys,
   type CardioUnit,
   type FindingRow,
   type PlanExtras,
@@ -2955,30 +2954,11 @@ export function PlanStep({
   const untouched =
     view.profile.path === "arnold_plan" && !editedSinceProposal(state);
   // What the proposal already had stays out after an edit as well: the
-  // card then shows only what the change brought. Kept for the tab, so a
-  // reload does not bring them all up.
-  const builtInKey = `arnold.hints.${state.plan?.plan_version_id ?? ""}`;
-  const builtIn = useMemo(() => {
-    if (untouched) {
-      const keys = builtInHintKeys(state.plan_validation);
-      try {
-        sessionStorage.setItem(builtInKey, JSON.stringify(keys));
-      } catch {
-        // No storage in this frame: after a reload every hint is shown.
-      }
-      return new Set(keys);
-    }
-    try {
-      const kept: unknown = JSON.parse(
-        sessionStorage.getItem(builtInKey) ?? "[]",
-      );
-      return new Set(
-        Array.isArray(kept) ? kept.filter((k) => typeof k === "string") : [],
-      );
-    } catch {
-      return new Set<string>();
-    }
-  }, [untouched, builtInKey, state.plan_validation]);
+  // card then shows only what the change brought.
+  const builtIn = useMemo(
+    () => new Set(state.session.plan_draft_reference?.built_in_hints ?? []),
+    [state.session.plan_draft_reference],
+  );
   const planExtras = planExtrasOf(
     state.plan,
     state.plan_insights,

@@ -7,6 +7,7 @@
  * Without these fields (own or old plans) `planExtrasOf` returns null and the card
  * looks as it always did.
  */
+import { OWN_CHOICE_HINTS, scopeKey } from "../../shared/plan-hint-keys.js";
 import type { PlanInsights } from "../../shared/onboarding-contract.js";
 import type {
   TrainingPlanCardioSession,
@@ -138,13 +139,6 @@ export function cardioUnitsOf(plan: TrainingPlanVersion): CardioUnit[] {
 /** "Rad · locker · 30 Min." */
 export const cardioLine = (c: CardioUnit) =>
   `${MODALITY_TEXT[c.modality]} · ${INTENSITY_TEXT[c.intensity]} · ${c.minutes} Min.`;
-
-const scopeKey = (scope: object) =>
-  JSON.stringify(
-    Object.entries(scope)
-      .filter(([, v]) => v !== undefined)
-      .sort(([a], [b]) => a.localeCompare(b)),
-  );
 
 type Finding = NonNullable<PlanValidationResult["findings"]>[number];
 
@@ -347,34 +341,6 @@ export function dayLoadsOf(
   }));
 }
 
-/**
- * Hints that follow from what the user chose. On Arnold's own, unchanged
- * proposal only these are shown: the other hints would have Arnold find
- * fault with a plan it built itself (click test 23.12.2026). After an edit,
- * and on an own plan, every hint is shown.
- */
-const OWN_CHOICE_HINTS: ReadonlySet<string> = new Set([
-  "cardio_gap",
-  "low_time_slow_progress",
-  "feasibility",
-  "protect_area_medium_intensity",
-  "protect_area_high_load_unreviewed",
-  "strength_priority_run_volume_high",
-]);
-
-/**
- * The hints Arnold's own proposal already had before the user changed it
- * (those that do not follow from an answer). They stay out of the card after
- * an edit too: only what the edit brought is the user's to look at.
- */
-export function builtInHintKeys(
-  validation: PlanValidationResult | null,
-): string[] {
-  return (validation?.findings ?? [])
-    .filter((f) => f.class === "hint" && !OWN_CHOICE_HINTS.has(f.code))
-    .map((f) => `${f.code}|${scopeKey(f.scope)}`);
-}
-
 /** Null when the plan carries nothing of route v2. */
 export function planExtrasOf(
   plan: TrainingPlanVersion | null,
@@ -382,7 +348,7 @@ export function planExtrasOf(
   validation: PlanValidationResult | null = null,
   opts: {
     ownChoicesOnly?: boolean;
-    /** Keys of `builtInHintKeys`: hints to leave out. */
+    /** Keys stored with the proposal (`builtInHintKeys`): hints to leave out. */
     hidden?: ReadonlySet<string>;
   } = {},
 ): PlanExtras | null {

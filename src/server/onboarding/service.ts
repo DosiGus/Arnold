@@ -31,6 +31,7 @@
  * Onboarding state lives in its own repository, never in the six Arnold tables
  * (`CONFIG.onboarding_storage = BACKEND_ONLY`).
  */
+import { builtInHintKeys } from "../../shared/plan-hint-keys.js";
 import { createHash } from "node:crypto";
 import type { SuggestedGoal } from "../../analytics/goal-suggestions.js";
 import {
@@ -2499,6 +2500,8 @@ export class OnboardingService {
     principal: OnboardingPrincipal,
     input: SubmitProposalInput,
     version: TrainingPlanVersion,
+    /** Hints of the proposal as built, for the card (`builtInHintKeys`). */
+    builtInHints: string[] | null = null,
   ): Promise<OnboardingRecord> {
     return this.commit(
       current,
@@ -2533,6 +2536,7 @@ export class OnboardingService {
               ...(input.origin === "ai_proposal"
                 ? { answers_hash: answersHash(next.session.profile) }
                 : {}),
+              ...(builtInHints ? { built_in_hints: builtInHints } : {}),
             },
           },
         }),
@@ -2730,6 +2734,7 @@ export class OnboardingService {
       principal,
       input,
       response.result!.plan!.version,
+      builtInHintKeys(response.result!.validation?.findings ?? []),
     );
     return { state: await this.project(stored, catalog) };
   }

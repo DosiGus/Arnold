@@ -2,11 +2,11 @@
  * The editable proposal rows (OBP-006): which pill, which text, the warm-up
  * line, the missing weights and the wheel's steps. Pure mapping.
  */
+import { builtInHintKeys } from "../src/shared/plan-hint-keys.js";
 import {
   cardioLine,
   compressFindings,
   findingsAndWishes,
-  builtInHintKeys,
   planExtrasOf,
   stripKindsOf,
 } from "../src/views/model/plan-v2.js";
@@ -422,7 +422,7 @@ describe("planExtrasOf (route v2)", () => {
     });
 
     it("after an edit the hints the proposal already had stay out, a new one shows", () => {
-      const hidden = new Set(builtInHintKeys(built));
+      const hidden = new Set(builtInHintKeys(built.findings ?? []));
       const edited = check(
         hint("frequency_below_two", { muscle_group: "legs" }),
         hint("sets_per_session_high", { muscle_group: "arms" }),
