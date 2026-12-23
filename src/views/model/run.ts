@@ -388,12 +388,53 @@ function runDetail(run: WeekRun): string {
     .join(" · ");
 }
 
-export function weekDays(days: Week["days"]) {
+type PlanUnit = NonNullable<Day["planned"]>[number];
+
+/** A unit of the plan that is not entered yet; never shown as a stored one. */
+function planItem(unit: PlanUnit) {
+  const { minutes_min: lo, minutes_max: hi } = unit;
+  return {
+    key: `plan-${unit.kind}-${unit.session_id}`,
+    name: unit.name,
+    detail: [
+      "laut Plan",
+      lo === null || hi === null
+        ? null
+        : lo === hi
+          ? minutesText(lo)
+          : `${Math.round(lo)}–${minutesText(hi)}`,
+      unit.adjusted ? "angepasst" : null,
+    ]
+      .filter(Boolean)
+      .join(" · "),
+    status: unit.status === "missed" ? "Nicht eingetragen" : "Geplant",
+    done: false,
+    resultId: null as string | null,
+  };
+}
+
+/** The open units of the plan without a fixed day. */
+export const openItems = (units: Week["open_units"]) =>
+  (units ?? []).map(planItem);
+
+/**
+ * `open` are the units without a day: while there are some, a day from
+ * `today` on with nothing on it is not called free.
+ */
+export function weekDays(
+  days: Week["days"],
+  open: Week["open_units"] = [],
+  today: string | null = null,
+) {
   return days.map((day) => ({
     date: day.date,
     name: WEEKDAY[day.weekday - 1]!,
     day: formatShortDay(day.date),
     today: day.is_today,
+    empty:
+      open.length > 0 && (today === null || day.date >= today)
+        ? "Nichts fest geplant"
+        : "Frei",
     items: [
       ...day.runs.map((run, i) => ({
         key: run.workout_id ?? `${run.session_id}-${i}`,
@@ -411,9 +452,16 @@ export function weekDays(days: Week["days"]) {
         done: s.status === "completed",
         resultId: null,
       })),
+      ...(day.planned ?? []).map(planItem),
     ],
   }));
 }
+
+/** The plan's run of today that nothing is entered for yet. */
+export const planRunToday = (week: Week) =>
+  week.days
+    .find((d) => d.date === week.today)
+    ?.planned?.find((u) => u.kind === "run") ?? null;
 
 /** Server hints name tools for the model; the user does not need them. */
 export const plainText = (text: string) =>
@@ -424,14 +472,17 @@ export function weekHeading(week: Week) {
   return {
     title: `${formatShortDay(week.week_start)} bis ${formatShortDay(week.week_end)}`,
     // "planned" counts what is still open, so it is not a total.
-    subtitle: `Läufe: ${s.runs_completed} gelaufen, ${s.runs_planned} offen · Kraft: ${s.strength_completed} gemacht, ${s.strength_planned} offen`,
+    subtitle: `Läufe: ${s.runs_completed} gelaufen, ${s.runs_open ?? s.runs_planned} offen · Kraft: ${s.strength_completed} gemacht, ${s.strength_open ?? s.strength_planned} offen`,
     missed:
       s.runs_missed > 0
         ? `${s.runs_missed} ${s.runs_missed === 1 ? "Lauf" : "Läufe"} verpasst.`
         : null,
-    notes: week.notes
-      .filter((n) => n.code !== "session_dropped")
-      .map((n) => plainText(n.text)),
+    // A session left out is said too: else the card hides what the chat says.
+    notes: week.notes.map((n) =>
+      n.code === "session_dropped"
+        ? `Nicht eingeplant – ${plainText(n.text)}`
+        : plainText(n.text),
+    ),
   };
 }
 
@@ -440,7 +491,8 @@ export function previewModel(result: ScheduleRunWeekResult) {
   return {
     title: `${formatShortDay(result.from)} bis ${formatShortDay(result.to)}`,
     subtitle: "Noch nichts gespeichert.",
-    days: weekDays(result.days).map((d) => ({
+    open: openItems(result.open_units),
+    days: weekDays(result.days, result.open_units, result.from).map((d) => ({
       ...d,
       // A preview has no stored results to open.
       items: d.items.map((i) => ({ ...i, resultId: null })),

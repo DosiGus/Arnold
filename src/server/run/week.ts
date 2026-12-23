@@ -7,15 +7,22 @@
  * shapes of the tools. A value that is not known stays null, never 0. Calendar
  * days always come from `workout_date_local` and the user's time zone.
  */
-import { addDays, compareDate, daysBetween } from "../../analytics/period.js";
+import {
+  addDays,
+  compareDate,
+  daysBetween,
+  weekStart,
+} from "../../analytics/period.js";
 import {
   BEGINNER_UNDER_MONTHS,
+  openPlanUnits,
   referenceTempoZones,
   scheduleRunWeek,
   strengthDays,
   weekdayOf,
   type AdaptationRun,
   type FixedRunInput,
+  type PlanWeekUnit,
   type RunWeekSchedule,
   type ScheduleRunWeekInput as WeekPlannerInput,
   type ScheduledRun,
@@ -33,13 +40,16 @@ import {
   type ArnoldWorkout,
 } from "../../shared/arnold-schema-v1.js";
 import type {
+  RunWeekPlanUnit,
   RunWeekRun,
   ScheduleRunWeekResult,
 } from "../../shared/run-contract.js";
+import { runCardName } from "../../shared/run-card-text.js";
+import { sessionsOfVersion } from "../plan/adjustment-rules.js";
 import { MAX_HARD_RUNS_STRENGTH_FOCUS } from "../../analytics/planner/constants.js";
 import { fingerprint, WriteError } from "../workout/infrastructure.js";
 import { runInputs } from "./analysis.js";
-import { plannedTotals, referenceOf } from "./views.js";
+import { localDay, plannedTotals, referenceOf } from "./views.js";
 
 /** Days of a planning window: today and the six days after it. */
 export const WINDOW_DAYS = 7;
@@ -556,6 +566,177 @@ export function strengthOfDays(data: ArnoldDataset, from: string, to: string) {
     }));
 }
 
+/** The newest active plan version; null without one. */
+function activePlan(data: ArnoldDataset): ArnoldPlanVersion | null {
+  return (
+    data.plans
+      .filter((p) => p.status === "active" && p.activated_at_utc !== null)
+      .sort((a, b) =>
+        b.activated_at_utc!.localeCompare(a.activated_at_utc!),
+      )[0] ?? null
+  );
+}
+
+/** The strength sessions of a plan version with their usual weekday. */
+function strengthUnits(
+  data: ArnoldDataset,
+  planVersionId: string,
+): PlanWeekUnit[] {
+  return sessionsOfVersion(data.planItems, planVersionId).map((s, i) => {
+    const days = new Set(s.items.map((x) => x.source.preferred_weekday));
+    return {
+      kind: "strength",
+      session_id: s.session_id,
+      name: s.session_name,
+      weekday: days.size === 1 ? ([...days][0] ?? null) : null,
+      order: i + 1,
+    };
+  });
+}
+
+/** The units of the plan still open in the week of `week_start`. */
+function openUnitsOfWeek(
+  data: ArnoldDataset,
+  week_start: string,
+  today: string,
+  timezone: string,
+): (RunWeekPlanUnit & { date: string | null })[] {
+  const plan = activePlan(data);
+  if (!plan) return [];
+  const week_end = addDays(week_start, 6);
+  // A past week only counts when this very version held it from its start;
+  // the running week counts from the day the plan began.
+  const past = compareDate(week_end, today) < 0;
+  const first = data.plans
+    .filter(
+      (p) =>
+        p.plan_family_id === plan.plan_family_id &&
+        p.activated_at_utc !== null &&
+        p.status !== "temporary" &&
+        (!past || p.plan_version_id === plan.plan_version_id),
+    )
+    .map((p) => p.activated_at_utc!)
+    .sort()[0]!;
+  const since = localDay(first, timezone);
+  if (past && compareDate(since, week_start) > 0) return [];
+
+  const runs = activeRunPlan(data)?.sessions ?? [];
+  const adjustments = (data.planAdjustments ?? [])
+    .filter((a) => a.status === "confirmed")
+    .map((a) => ({
+      start: a.start_date_local,
+      end: a.end_date_local,
+      today_only: a.kind === "today",
+      units: strengthUnits(data, a.plan_version_id),
+    }));
+  const inWeek = data.workouts.filter(
+    (w) =>
+      compareDate(w.workout_date_local, week_start) >= 0 &&
+      compareDate(w.workout_date_local, week_end) <= 0,
+  );
+  const cardio = (data.planCardioSessions ?? []).filter(
+    (s) => s.plan_version_id === plan.plan_version_id && s.status === "active",
+  );
+  const cardioSession = new Map(
+    (data.cardioResults ?? []).map((r) => [r.workout_id, r.session_id]),
+  );
+  const open = openPlanUnits({
+    week_start,
+    today,
+    since,
+    units: [
+      ...strengthUnits(data, plan.plan_version_id),
+      ...runs.map((s) => ({
+        kind: "run" as const,
+        session_id: s.session_id,
+        name: runCardName(s.session_name, s.run_type),
+        weekday: s.preferred_weekday,
+        order: s.session_order,
+      })),
+      ...cardio.map((s) => ({
+        kind: "cardio" as const,
+        session_id: s.session_id,
+        name: s.session_name,
+        weekday: s.preferred_weekday ?? null,
+        order: s.session_order,
+      })),
+    ],
+    adjustments,
+    trainings: inWeek.flatMap((w) => {
+      const kind = isStrengthWorkout(w)
+        ? "strength"
+        : w.activity_type === "run" || w.activity_type === "cardio"
+          ? w.activity_type
+          : null;
+      return kind === null ||
+        w.status === "voided" ||
+        w.status === "in_progress"
+        ? []
+        : [
+            {
+              kind,
+              session_id:
+                w.session_id ?? cardioSession.get(w.workout_id) ?? null,
+              name: w.session_name_snapshot ?? null,
+              date: w.workout_date_local,
+            } as const,
+          ];
+    }),
+  });
+  return open.map((u) => {
+    const session =
+      u.kind === "run" ? runs.find((s) => s.session_id === u.session_id) : null;
+    const fixed =
+      u.kind === "cardio"
+        ? cardio.find((s) => s.session_id === u.session_id)?.minutes
+        : undefined;
+    const minutes =
+      session?.template.minutes ??
+      (fixed === undefined ? null : ([fixed, fixed] as const));
+    return {
+      ...u,
+      run_type: session?.run_type ?? null,
+      minutes_min: minutes?.[0] ?? null,
+      minutes_max: minutes?.[1] ?? null,
+    };
+  });
+}
+
+/**
+ * The open units of the plan per day of [from, to], and those without a day.
+ * `kinds` limits them: a run proposal already stands for the plan's runs.
+ */
+export function planUnits(
+  data: ArnoldDataset,
+  from: string,
+  to: string,
+  today: string,
+  timezone: string,
+  kinds: readonly RunWeekPlanUnit["kind"][] = ["strength", "run", "cardio"],
+) {
+  const open: RunWeekPlanUnit[] = [];
+  const byDate = new Map<string, RunWeekPlanUnit[]>();
+  for (
+    let week = weekStart(from);
+    compareDate(week, to) <= 0;
+    week = addDays(week, 7)
+  )
+    for (const { date, ...unit } of openUnitsOfWeek(
+      data,
+      week,
+      today,
+      timezone,
+    )) {
+      if (!kinds.includes(unit.kind)) continue;
+      if (date === null) {
+        // Named once, for the week the range starts in.
+        if (week === weekStart(from)) open.push(unit);
+      } else if (compareDate(date, from) >= 0 && compareDate(date, to) <= 0)
+        byDate.set(date, [...(byDate.get(date) ?? []), unit]);
+    }
+  return { open, byDate };
+}
+
 /** The days [from, to] with stored runs and strength, for both week tools. */
 export function weekDays(
   data: ArnoldDataset,
@@ -564,6 +745,7 @@ export function weekDays(
   today: string,
   sessions: readonly ArnoldPlanRunSession[],
   extraRuns: readonly { date: string; run: RunWeekRun }[] = [],
+  planned: ReadonlyMap<string, RunWeekPlanUnit[]> = new Map(),
 ) {
   const strength = strengthOfDays(data, from, to);
   const days = [];
@@ -583,6 +765,7 @@ export function weekDays(
       is_today: date === today,
       runs,
       strength: strength.filter((s) => s.date === date).map((s) => s.workout),
+      planned: planned.get(date) ?? [],
     });
   }
   return days;
@@ -593,9 +776,14 @@ export function previewResult(
   data: ArnoldDataset,
   setup: WeekSetup,
   schedule: RunWeekSchedule,
+  timezone: string,
 ): ScheduleRunWeekResult {
   const to = addDays(setup.today, WINDOW_DAYS - 1);
   const levels = levelChanges(setup, schedule);
+  const plan = planUnits(data, setup.today, to, setup.today, timezone, [
+    "strength",
+    "cardio",
+  ]);
   return {
     rules_version: schedule.rules_version,
     from: setup.today,
@@ -615,7 +803,9 @@ export function previewResult(
         date: run.date,
         run: proposedRun(run, setup.sessions),
       })),
+      plan.byDate,
     ),
+    open_units: plan.open,
     dropped: schedule.dropped.map((d) => ({
       session_id: d.session_id,
       session_name:

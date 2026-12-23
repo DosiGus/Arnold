@@ -203,6 +203,48 @@ describe("run week tools", () => {
     expect(names).toContain("schedule_run_week");
   });
 
+  it("shows the plan's runs on their days until they are entered", async () => {
+    const { call } = await start();
+    await setup(call);
+    const show = async () =>
+      RunWeekResponseSchema.parse(
+        (await call("get_run_week", { timezone: tz, date: dayOf(7) }))
+          .structuredContent,
+      );
+    const before = await show();
+    expect(
+      before.days.flatMap((d) =>
+        (d.planned ?? [])
+          .filter((u) => u.kind === "run")
+          .map((u) => [d.weekday, u.run_type, u.status]),
+      ),
+    ).toEqual([
+      [2, "base", "planned"],
+      [4, "tempo", "planned"],
+      [6, "long", "planned"],
+    ]);
+    // Said as the plan, not as stored entries.
+    expect(before.days.flatMap((d) => d.runs)).toEqual([]);
+    expect(before.summary).toMatchObject({ runs_planned: 0, runs_open: 3 });
+    // Once a run is stored for a week, the plan does not list it again.
+    const preview = await week(call, {});
+    const done = await week(call, {
+      confirm: true,
+      request_id: "rw-shown",
+      preview_hash: preview.result!.preview_hash,
+    });
+    expect(done.ok, JSON.stringify(done.error)).toBe(true);
+    for (const offset of [0, 7]) {
+      const shown = RunWeekResponseSchema.parse(
+        (await call("get_run_week", { timezone: tz, date: dayOf(offset) }))
+          .structuredContent,
+      );
+      const stored = shown.days.flatMap((d) => d.runs.map((r) => r.session_id));
+      for (const unit of shown.days.flatMap((d) => d.planned ?? []))
+        expect(stored).not.toContain(unit.session_id);
+    }
+  });
+
   it("preview changes nothing; a missing plan or profile fails closed", async () => {
     const { call, runtime } = await start();
     const bare = await week(call, {});

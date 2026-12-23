@@ -30,7 +30,9 @@ import {
   minutesText,
   missingText,
   moveInput,
+  openItems,
   plainText,
+  planRunToday,
   previewModel,
   RUN_GOALS,
   runDraft,
@@ -106,7 +108,9 @@ function Today({ onBack, onOpen }: CardProps) {
     const timezone = deviceZone();
     const w = await week.call({ timezone });
     const run = upcomingRun(w);
-    if (!run?.workout_id) return { model: null, today: w.today };
+    // A run the plan holds today comes before a stored one of a later day.
+    const open = run?.date === w.today ? null : planRunToday(w);
+    if (open || !run?.workout_id) return { model: null, today: w.today, open };
     const a = await analysis.call({
       view: "run",
       workout_id: run.workout_id,
@@ -115,6 +119,7 @@ function Today({ onBack, onOpen }: CardProps) {
     return {
       model: runTodayModel(a, w, run.level, run.changed),
       today: w.today,
+      open: null,
     };
   });
   // Survives the reload after a write, which remounts the run below.
@@ -130,6 +135,20 @@ function Today({ onBack, onOpen }: CardProps) {
     );
   if (!load.data) return <Loading title={title} onBack={onBack} />;
   const m = load.data.model;
+  const open = load.data.open;
+  if (open)
+    return (
+      <DataLLM
+        content={`Laufkarte: Heute steht laut Plan „${open.name}“ an, noch nicht eingetragen und nicht gespeichert.`}
+      >
+        <Card title={open.name} subtitle="Heute laut Plan" onBack={onBack}>
+          <Note>
+            Dieser Lauf steht in deinem Plan und ist noch nicht eingetragen.
+          </Note>
+          <Other label="Woche ansehen" onClick={() => onOpen("run_week")} />
+        </Card>
+      </DataLLM>
+    );
   if (!m)
     return (
       <DataLLM content="Laufkarte: Heute ist kein Lauf geplant.">
@@ -389,11 +408,52 @@ function Result({
   );
 }
 
+type Item = ReturnType<typeof weekDays>[number]["items"][number];
+
+function Unit({
+  item: i,
+  onResult,
+}: {
+  item: Item;
+  onResult: (workoutId: string) => void;
+}) {
+  return (
+    <div className="flex items-start justify-between gap-3">
+      <span className="flex min-w-0 flex-col">
+        <span className="font-medium">{i.name}</span>
+        {i.detail && <span className="text-sm text-secondary">{i.detail}</span>}
+      </span>
+      <span className="flex shrink-0 flex-col items-end gap-1">
+        <Badge
+          color={i.done ? "success" : "secondary"}
+          variant="soft"
+          size="sm"
+          pill
+        >
+          {i.status}
+        </Badge>
+        {i.resultId && (
+          <Button
+            color="secondary"
+            variant="ghost"
+            size="sm"
+            onClick={() => onResult(i.resultId!)}
+          >
+            Ergebnis
+          </Button>
+        )}
+      </span>
+    </div>
+  );
+}
+
 function Days({
   days,
+  open,
   onResult,
 }: {
   days: ReturnType<typeof weekDays>;
+  open: Item[];
   onResult: (workoutId: string) => void;
 }) {
   return (
@@ -408,43 +468,23 @@ function Days({
               {d.name}, {d.day}
               {d.today ? " · heute" : ""}
             </span>
-            {d.items.length === 0 && <span>Frei</span>}
+            {d.items.length === 0 && <span>{d.empty}</span>}
             {d.items.map((i) => (
-              <div
-                key={i.key}
-                className="flex items-start justify-between gap-3"
-              >
-                <span className="flex min-w-0 flex-col">
-                  <span className="font-medium">{i.name}</span>
-                  {i.detail && (
-                    <span className="text-sm text-secondary">{i.detail}</span>
-                  )}
-                </span>
-                <span className="flex shrink-0 flex-col items-end gap-1">
-                  <Badge
-                    color={i.done ? "success" : "secondary"}
-                    variant="soft"
-                    size="sm"
-                    pill
-                  >
-                    {i.status}
-                  </Badge>
-                  {i.resultId && (
-                    <Button
-                      color="secondary"
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => onResult(i.resultId!)}
-                    >
-                      Ergebnis
-                    </Button>
-                  )}
-                </span>
-              </div>
+              <Unit key={i.key} item={i} onResult={onResult} />
             ))}
           </li>
         ))}
       </ul>
+      {open.length > 0 && (
+        <div className="flex flex-col gap-1 border-t border-subtle pt-2">
+          <h3 className="text-sm font-normal text-secondary m-0">
+            Ohne festen Tag
+          </h3>
+          {open.map((i) => (
+            <Unit key={i.key} item={i} onResult={onResult} />
+          ))}
+        </div>
+      )}
     </Box>
   );
 }
@@ -554,7 +594,12 @@ function Week({ onBack, onOpen }: CardProps) {
         {!next && <Note>{head.subtitle}</Note>}
         {!next && head.missed && <Note>{head.missed}</Note>}
         <Days
-          days={next ? next.days : weekDays(load.data.days)}
+          days={
+            next
+              ? next.days
+              : weekDays(load.data.days, load.data.open_units, load.data.today)
+          }
+          open={next ? next.open : openItems(load.data.open_units)}
           onResult={(id) => onOpen("run_result", id)}
         />
         {(next ? next.notes : head.notes).map((n) => (
