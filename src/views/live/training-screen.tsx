@@ -527,7 +527,7 @@ function SetLine({
       data-row={id}
       className={
         invalid
-          ? "flex flex-col gap-2 rounded-xl border border-danger-surface p-2"
+          ? "flex flex-col gap-2 rounded-xl border border-danger-outline p-2"
           : "flex flex-col gap-2"
       }
     >

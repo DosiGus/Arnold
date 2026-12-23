@@ -736,12 +736,12 @@ export function summaryOf(
         line: done
           .map((r) => {
             const kg = r.kg.trim();
-            const amount = isHold(e)
-              ? `${r.seconds?.trim()} s`
-              : `${r.reps.trim()} ×`;
-            return e.conventions.load_basis === "bodyweight_only" || !kg
-              ? amount
-              : `${amount} ${kg} kg`;
+            const bare = e.conventions.load_basis === "bodyweight_only" || !kg;
+            if (isHold(e))
+              return `${r.seconds?.trim()} s${bare ? "" : ` · ${kg} kg`}`;
+            return bare
+              ? `${r.reps.trim()} Wdh.`
+              : `${r.reps.trim()} × ${kg} kg`;
           })
           .join(" · "),
       },

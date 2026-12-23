@@ -18,6 +18,7 @@ import {
   savedTwinId,
   setInput,
   storedRow,
+  summaryOf,
   trainingDayOf,
 } from "../src/views/model/training";
 
@@ -160,6 +161,16 @@ describe("training card model", () => {
       load_kg: null,
     });
     expect(issueOf(proposal.exercises[1]!, dips)).toBeNull();
+  });
+
+  it("sums up what was done, a bodyweight set without a weight", () => {
+    const rows = rowsOf(proposal);
+    rows["pi-bench"]![0]!.done = true;
+    rows["pi-dips"]![0]!.done = true;
+    expect(summaryOf(proposal.exercises, rows)).toMatchObject({
+      text: "2 Übungen · 2 Sätze",
+      items: [{ line: "8 × 62,5 kg" }, { line: "10 Wdh." }],
+    });
   });
 
   it("names a ticked set that cannot be stored; an open one is no problem", () => {
