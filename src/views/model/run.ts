@@ -193,6 +193,7 @@ export function runTodayModel(
       view.hint,
       changed ? "Arnold hat diese Einheit für diese Woche angepasst." : null,
     ].filter((h): h is string => !!h),
+    routine: analysis.run?.routine ?? null,
   };
 }
 export type RunTodayModel = NonNullable<ReturnType<typeof runTodayModel>>;
