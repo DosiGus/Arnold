@@ -223,12 +223,6 @@ function eventType(
           : "WORKOUT_LOGGED";
   if (operation === "void_workout")
     return table === "sets" ? "SET_VOIDED" : "WORKOUT_VOIDED";
-  // Finishing a training may replace one that is already saved.
-  if (operation === "complete_workout") {
-    if (table === "sets") return "SET_VOIDED";
-    if ("status" in change.after && change.after.status === "voided")
-      return "WORKOUT_VOIDED";
-  }
   return events[operation];
 }
 
@@ -1286,34 +1280,13 @@ export class WorkoutLoggingService {
           );
         // The same session is already saved for that day (the watch or the chat
         // was faster): ask, as log_workout does.
-        let replaced: ArnoldWorkout | undefined;
         if (operation === "complete_workout") {
           const finish = WriteInputs.complete_workout.parse(raw);
-          if (finish.replaces_workout_id) {
-            replaced = this.workout(data, finish.replaces_workout_id);
-            if (finish.replaced_row_revision === undefined)
-              throw new WriteError(
-                "VALIDATION_ERROR",
-                "Zum Ersetzen ist replaced_row_revision erforderlich.",
-              );
-            this.revision(replaced, finish.replaced_row_revision);
-            if (
-              replaced.status !== "completed" ||
-              !isStrengthWorkout(replaced) ||
-              replaced.workout_date_local !== before.workout_date_local
-            )
-              throw new WriteError(
-                "INVALID_STATUS_TRANSITION",
-                "Nur ein abgeschlossenes Krafttraining desselben Tages kann ersetzt werden.",
-              );
-            await this.actor(context, "correct_completed");
-          }
           const name = before.session_name_snapshot ?? "";
           const twins = data.workouts.filter(
             (w) =>
               w.status === "completed" &&
               isStrengthWorkout(w) &&
-              w.workout_id !== replaced?.workout_id &&
               w.workout_date_local === before.workout_date_local &&
               normalize(w.session_name_snapshot ?? "") === normalize(name),
           );
@@ -1321,7 +1294,7 @@ export class WorkoutLoggingService {
             if (!finish.confirm_duplicate)
               throw new WriteError(
                 "DUPLICATE_WORKOUT",
-                `„${name}“ ist für ${before.workout_date_local} schon gespeichert (workout_id ${twins.map((w) => w.workout_id).join(", ")}). Das laufende Training ist noch offen, seine Sätze bleiben. Den Nutzer fragen: das gespeicherte ersetzen (replaces_workout_id mit replaced_row_revision), zusätzlich abschließen (confirm_duplicate: true) oder das laufende abbrechen (cancel_workout).`,
+                `„${name}“ ist für ${before.workout_date_local} schon gespeichert (workout_id ${twins.map((w) => w.workout_id).join(", ")}). Das laufende Training ist noch offen, seine Sätze bleiben. Den Nutzer fragen: zusätzlich abschließen (confirm_duplicate: true), danach auf Wunsch das frühere zurücknehmen (void_workout), oder das laufende abbrechen (cancel_workout).`,
                 false,
                 twins.map((w) => `workout_id=${w.workout_id}`),
               );
@@ -1330,13 +1303,8 @@ export class WorkoutLoggingService {
             );
           }
         }
-        // A replacement keeps the recording of the watch (07 D-09).
-        const recording =
-          before.client_session_id ?? replaced?.client_session_id;
-        if (replaced) this.voidWorkout(data, replaced, now, changes);
         result.workout = ArnoldWorkoutSchema.parse({
           ...before,
-          ...(recording ? { client_session_id: recording } : {}),
           status: operation === "complete_workout" ? "completed" : "cancelled",
           ended_at_utc:
             "ended_at_utc" in input

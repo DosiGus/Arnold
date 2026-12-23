@@ -1064,7 +1064,7 @@ describe("a training written set by set from a card", () => {
     ok(await log("d", { set_number: 1 }));
   });
 
-  it("finishing asks when the session is already saved; replacing voids the old one", async () => {
+  it("finishing asks when the session is already saved and never takes the old one back itself", async () => {
     const r = await withSet();
     const finish = (
       request_id: string,
@@ -1091,32 +1091,15 @@ describe("a training written set by set from a card", () => {
     const asked = await finish("done-2", second);
     code(asked, "DUPLICATE_WORKOUT");
     expect(asked.error?.details).toEqual([`workout_id=${first.workout_id}`]);
+    // Its annotation says "only adds": taking back is void_workout's.
     code(
-      await finish("done-3", second, {
-        replaces_workout_id: first.workout_id,
-        replaced_row_revision: first.row_revision + 1,
-      }),
-      "REVISION_CONFLICT",
+      await finish("done-3", second, { replaces_workout_id: first.workout_id }),
+      "VALIDATION_ERROR",
     );
-    ok(
-      await finish("done-4", second, {
-        replaces_workout_id: first.workout_id,
-        replaced_row_revision: first.row_revision,
-      }),
-    );
+    ok(await finish("done-4", second, { confirm_duplicate: true }));
     expect((await today(r)).map((w) => w.status)).toEqual([
-      "voided",
+      "completed",
       "completed",
     ]);
-    const data = await r.store.read();
-    expect(
-      data.sets.filter((s) => s.status === "active").map((s) => s.load_kg),
-    ).toEqual([75]);
-    expect(
-      [...r.store.audit.events.values()]
-        .filter((e) => e.operation_id === "done-4")
-        .map((e) => e.event_type)
-        .sort(),
-    ).toEqual(["SET_VOIDED", "WORKOUT_COMPLETED", "WORKOUT_VOIDED"]);
   });
 });

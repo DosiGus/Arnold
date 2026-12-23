@@ -30,7 +30,7 @@ const descriptions: Record<WriteOperation, string> = {
   void_set:
     "Storniert einen Satz anhand set_id und expected_row_revision; er zählt danach nicht mehr, bleibt aber im Verlauf. Bei mehreren möglichen Sätzen zuerst fragen, welcher gemeint ist. Bei Retry dieselbe request_id verwenden.",
   complete_workout:
-    "Schließt ein laufendes Training mit mindestens einem aktiven Satz ab. expected_row_revision ist erforderlich; Endzeit nur angeben, wenn bekannt. Ist dieselbe Einheit für den Tag schon gespeichert, sagt Arnold das: den Nutzer fragen, ob ersetzen, zusätzlich speichern oder abbrechen.",
+    "Schließt ein laufendes Training mit mindestens einem aktiven Satz ab. expected_row_revision ist erforderlich; Endzeit nur angeben, wenn bekannt. Ist dieselbe Einheit für den Tag schon gespeichert, sagt Arnold das: den Nutzer fragen, ob zusätzlich speichern, das frühere danach zurücknehmen oder abbrechen.",
   cancel_workout:
     "Bricht ein geplantes oder laufendes Training ab. Sätze und historische Referenzen bleiben erhalten.",
   log_workout:
