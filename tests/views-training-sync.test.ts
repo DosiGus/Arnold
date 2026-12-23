@@ -12,6 +12,7 @@ import {
 import { proposeActivePlan } from "../src/server/workout/proposal";
 import {
   finishReplacement,
+  replacementStep,
   ReplacementSchema,
   TrainingSync,
   UnsavedSchema,
@@ -680,11 +681,12 @@ describe("a reload between finishing and taking back", () => {
     for (const w of trainings(c.runtime))
       expect(JSON.stringify(note)).not.toContain(w.workout_id);
     const next = await card(first.runtime);
-    const catchUp = (requestId = "again") =>
+    const catchUp = (requestId = "again", stands = () => true) =>
       finishReplacement(
         note,
         {
           ...next.calls,
+          stands,
           completedOn: async (date) =>
             data(next.runtime)
               .workouts.filter(
@@ -695,7 +697,7 @@ describe("a reload between finishing and taking back", () => {
         },
         requestId,
       );
-    return { next, catchUp, runtime: first.runtime };
+    return { next, note, catchUp, runtime: first.runtime };
   };
   const statuses = (runtime: Runtime) =>
     trainings(runtime).map((w) => [w.status, w.client_session_id ?? null]);
@@ -733,6 +735,81 @@ describe("a reload between finishing and taking back", () => {
     expect(await catchUp()).toEqual({ done: false, failure: null });
     expect(next.sent).toEqual([]);
   });
+
+  it("leaves both when the old one changed since the decision, or something else was decided", async () => {
+    const { next, catchUp, runtime } = await cut("down");
+    expect(await catchUp("other", () => false)).toEqual({
+      done: false,
+      failure: null,
+    });
+    const { row_revision } = trainings(runtime)[0]!;
+    change(runtime, 0, { row_revision: row_revision + 1 });
+    expect(await catchUp()).toEqual({ done: false, failure: null });
+    expect(next.sent).toEqual([]);
+    expect(statuses(runtime).map(([s]) => s)).toEqual([
+      "completed",
+      "completed",
+    ]);
+  });
+
+  it("is only caught up on the day of the decision, and not beside a training in memory", async () => {
+    const { note } = await cut("down");
+    const step = (n: unknown, today = TODAY, running = false) =>
+      replacementStep(n, { today, running }).step;
+    expect(note.decided_on).toBe(TODAY);
+    expect(step(note)).toBe("go");
+    expect(step(note, TODAY, true)).toBe("wait");
+    expect(step(note, "2026-12-21")).toBe("drop");
+    expect(step({ date: TODAY })).toBe("drop");
+    expect(step(null)).toBe("none");
+  });
+
+  it.each(["Zusätzlich speichern", "Gespeichertes ersetzen", "discard"])(
+    "a note from before the reload does not outlive a new decision: %s",
+    async (way) => {
+      const done = async (runtime?: Runtime) => {
+        const c = await card(runtime);
+        fill(c.training);
+        c.training.tick(rows(c.training)[0]!.id!, true);
+        await idle(c.training);
+        return c;
+      };
+      const first = await done();
+      await first.training.finish();
+      // The card state, kept the way the card does it.
+      let note: unknown = null;
+      const keep = (t: TrainingSync) =>
+        t.subscribe(() => {
+          const next = t.replacementNote();
+          if (next !== undefined) note = next;
+        });
+      const c = await done(first.runtime);
+      keep(c.training);
+      const asked = (await c.training.finish()) as SaveQuestion;
+      c.faults.push(...Array<Fault>(9).fill("down"));
+      await asked.choices[0]!.run!();
+      expect(note).not.toBeNull();
+      // Reload: the training is still open and goes on.
+      const again = (await card(first.runtime)).training;
+      keep(again);
+      await again.open(trainings(first.runtime)[1]!.workout_id);
+      expect(note).not.toBeNull();
+      if (way === "discard") await again.discard();
+      else {
+        const question = (await again.finish()) as SaveQuestion;
+        expect(note).toBeNull();
+        await question.choices.find((x) => x.label === way)!.run!();
+      }
+      expect(note).toBeNull();
+      expect(trainings(first.runtime).map((w) => w.status)).toEqual(
+        {
+          "Zusätzlich speichern": ["completed", "completed"],
+          "Gespeichertes ersetzen": ["voided", "completed"],
+          discard: ["completed", "cancelled"],
+        }[way],
+      );
+    },
+  );
 
   it("a refusal says what to do in the chat", async () => {
     const { next, catchUp } = await cut("down");

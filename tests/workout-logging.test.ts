@@ -1103,20 +1103,28 @@ describe("a training written set by set from a card", () => {
       "completed",
       "completed",
     ]);
-    // Another day never stands in for this one.
-    const other = ok(
-      await r.service.startWorkout(
-        startInput({ request_id: "start-3", workout_date_local: "2026-07-10" }),
-      ),
-    ).workout!;
-    ok(
-      await r.service.logWorkoutSets({
-        request_id: "sets-3",
-        workout_id: other.workout_id,
-        sets: [setInput()],
-      }),
-    );
-    ok(await finish("done-5", other));
+    // Another day or another session never stands in for this one.
+    const saved = async (key: string, extra: object) => {
+      const w = ok(
+        await r.service.startWorkout(
+          startInput({ request_id: `start-${key}`, ...extra }),
+        ),
+      ).workout!;
+      ok(
+        await r.service.logWorkoutSets({
+          request_id: `sets-${key}`,
+          workout_id: w.workout_id,
+          sets: [setInput()],
+        }),
+      );
+      return ok(await finish(`done-${key}`, w)).workout!;
+    };
+    const day = await saved("day", { workout_date_local: "2026-07-10" });
+    const session = await saved("session", {
+      plan_version_id: undefined,
+      session_id: undefined,
+      session_name: "Ganz anderes Training",
+    });
     const back = (request_id: string, by?: string) =>
       r.service.execute("void_workout", {
         request_id,
@@ -1125,12 +1133,17 @@ describe("a training written set by set from a card", () => {
         correction_reason: "Ersetzt.",
         ...(by ? { replaced_by_workout_id: by } : {}),
       });
-    code(await back("back-1", other.workout_id), "INVALID_STATUS_TRANSITION");
+    code(await back("back-1", day.workout_id), "INVALID_STATUS_TRANSITION");
+    code(await back("back-3", session.workout_id), "INVALID_STATUS_TRANSITION");
     // Without a watch recording the staying training is not touched.
     const kept = (await today(r)).find(
       (w) => w.workout_id === second.workout_id,
     );
     ok(await back("back-2", second.workout_id));
-    expect(await today(r)).toMatchObject([{ status: "voided" }, kept]);
+    expect(await today(r)).toMatchObject([
+      { status: "voided" },
+      kept,
+      { status: "completed" },
+    ]);
   });
 });

@@ -78,7 +78,13 @@ type Refusal = {
 };
 
 /** A saved training that gives way to this one. */
-type Replaced = { id: string; revision: number; createdAt: string };
+type Replaced = {
+  id: string;
+  revision: number;
+  createdAt: string;
+  /** Calendar day of the user's decision. */
+  decidedOn: string;
+};
 
 type Op = {
   tool: Tool;
@@ -139,12 +145,15 @@ export type Unsaved = z.infer<typeof UnsavedSchema>;
 /**
  * A replacement that is not through: the new training may be finished while
  * the old one still counts. For the host's card state, so readable and
- * without ids: the times both were created tell the two apart.
+ * without ids: the times both were created tell the two apart. The decision
+ * holds for the day it was made and for the old training as it was then.
  */
 export const ReplacementSchema = z.object({
   date: z.iso.date(),
   session: z.string(),
+  decided_on: z.iso.date(),
   old_created_at: z.string().min(1),
+  old_revision: z.number().int().positive(),
   new_created_at: z.string().min(1),
 });
 export type Replacement = z.infer<typeof ReplacementSchema>;
@@ -159,9 +168,24 @@ const takeBack = (old: { id: string; revision: number }, by: string) => ({
 });
 
 /**
+ * What to do about the note in the card state. `wait`: a training in memory
+ * sends its own writes. `drop`: too old or unreadable; both trainings stay.
+ */
+export function replacementStep(
+  note: unknown,
+  { today, running }: { today: string; running: boolean },
+): { step: "none" | "wait" | "drop" } | { step: "go"; open: Replacement } {
+  if (note == null) return { step: "none" };
+  if (running) return { step: "wait" };
+  const open = ReplacementSchema.safeParse(note).data;
+  return open?.decided_on === today ? { step: "go", open } : { step: "drop" };
+}
+
+/**
  * Catches up on a replacement the reload of the card cut off. The user has
  * already decided, so nothing is asked again, and nothing is taken back
- * unless the new training is really finished. Returns what the user should
+ * unless the new training is really finished, the old one is as it was, and
+ * the decision still stands. In doubt both stay. Returns what the user should
  * know; throws without a definite answer, then it is still to be done.
  */
 export async function finishReplacement(
@@ -169,6 +193,8 @@ export async function finishReplacement(
   calls: TrainingCalls & {
     /** Ids of the completed trainings of a day. */
     completedOn: (date: string) => Promise<readonly string[]>;
+    /** Whether nothing else was decided meanwhile. */
+    stands: () => boolean;
   },
   requestId: string,
 ): Promise<{ done: boolean; failure: string | null }> {
@@ -181,16 +207,22 @@ export async function finishReplacement(
     const at = (time: string) =>
       day.find((w) => w?.status === "completed" && w.created_at_utc === time) ??
       null;
-    return { old: at(open.old_created_at), by: at(open.new_created_at) };
+    const old = at(open.old_created_at);
+    return {
+      old,
+      by: at(open.new_created_at),
+      same: old?.row_revision === open.old_revision,
+    };
   };
-  const { old, by } = await find();
-  // Already through, or the new training never got finished.
-  if (!old || !by || old === by) return { done: false, failure: null };
+  const { old, by, same } = await find();
+  // Already through, never finished, or the old one changed since.
+  if (!old || !by || old === by || !same || !calls.stands())
+    return { done: false, failure: null };
   try {
     await calls.write("void_workout", {
       request_id: requestId,
       ...takeBack(
-        { id: old.workout_id, revision: old.row_revision },
+        { id: old.workout_id, revision: open.old_revision },
         by.workout_id,
       ),
     });
@@ -199,7 +231,10 @@ export async function finishReplacement(
     if (isUnclear(refusalOf(e))) throw e;
     // Another card may have been faster.
     const now = await find();
-    return { done: !now.old, failure: now.old && now.by ? VOID_REFUSED : null };
+    return {
+      done: !now.old,
+      failure: now.same && now.by ? VOID_REFUSED : null,
+    };
   }
 }
 
@@ -249,6 +284,8 @@ export class TrainingSync {
   private finishing = false;
   /** The saved training this one takes the place of, once it is finished. */
   private replacing: Replaced | null = null;
+  /** The user was asked about a saved twin: older decisions are void. */
+  private asked = false;
   /** When this training was created, as Arnold stored it. */
   private createdAt: string | null = null;
   private ids = 0;
@@ -707,9 +744,26 @@ export class TrainingSync {
     return {
       date,
       session: this.options.session.session_name,
+      decided_on: this.replacing.decidedOn,
       old_created_at: this.replacing.createdAt,
+      old_revision: this.replacing.revision,
       new_created_at: this.createdAt,
     };
+  }
+
+  /**
+   * What belongs into the card state about replacing: this training's own
+   * replacement while it is on its way; null once something else was decided
+   * (a new question, saved, discarded); undefined leaves the note as it is.
+   */
+  replacementNote(): Replacement | null | undefined {
+    const { phase } = this.state;
+    return (
+      this.replacement() ??
+      (this.asked || phase === "saved" || phase === "discarded"
+        ? null
+        : undefined)
+    );
   }
 
   unsaved(): Unsaved | null {
@@ -1194,6 +1248,9 @@ export class TrainingSync {
 
   /** The same session is already saved for the day, e.g. by the watch. */
   private async askTwin(details: readonly string[]): Promise<SaveOutcome> {
+    this.asked = true;
+    this.replacing = null;
+    this.patch({});
     const id = savedTwinId(details);
     let twin: WorkoutContext["workout"] = null;
     try {
@@ -1217,6 +1274,7 @@ export class TrainingSync {
                       id,
                       revision: twin.row_revision,
                       createdAt: twin.created_at_utc,
+                      decidedOn: this.options.today(),
                     },
                   ),
               },
