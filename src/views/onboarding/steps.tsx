@@ -748,10 +748,15 @@ function AnswerInput({
                 onChange={(d) =>
                   update({
                     days: Number(d),
-                    // More strength days than days in total cannot stand.
+                    // More strength days or runs than days cannot stand.
                     ...(p.strengthDays !== undefined &&
                     p.strengthDays > Number(d)
                       ? { strengthDays: Number(d) }
+                      : {}),
+                    ...(p.run &&
+                    p.runsPerWeek !== undefined &&
+                    p.runsPerWeek > Number(d)
+                      ? { runsPerWeek: Number(d) }
                       : {}),
                   })
                 }
@@ -941,7 +946,13 @@ function AnswerInput({
               label="Läufe pro Woche"
               value={p.runsPerWeek ? String(p.runsPerWeek) : undefined}
               onChange={(n) => update({ runsPerWeek: Number(n) })}
-              options={numbers(DAY_COUNTS)}
+              // With strength a run needs a day of the total or a strength
+              // day to follow: never more runs than days.
+              options={numbers(
+                p.strength && p.days
+                  ? DAY_COUNTS.filter((n) => n <= p.days!)
+                  : DAY_COUNTS,
+              )}
             />
           ) : (
             <>
@@ -1346,7 +1357,15 @@ export function ProfileStep({
                     done={areaComplete(area, p)}
                     onChange={(checked) => {
                       update({ [area]: checked });
-                      if (checked) show(area);
+                      // Running joins changing strength days: how many of
+                      // the days are strength comes first, where it is asked.
+                      const strengthFirst =
+                        area === "run" &&
+                        checked &&
+                        p.strength &&
+                        p.daysChange === true &&
+                        p.strengthDays === undefined;
+                      if (checked) show(strengthFirst ? "strength" : area);
                       else if (openArea === area) show(null);
                     }}
                     onToggle={() => show(openArea === area ? null : area)}

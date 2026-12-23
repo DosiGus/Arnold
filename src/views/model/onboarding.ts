@@ -806,6 +806,11 @@ export type CardQuestion = {
    * and gets better with it. Always voluntary.
    */
   extra?: true;
+  /**
+   * The answer is there but does not fit the week (no rest day left, more
+   * runs than days): the question stays open and "Weiter" does not move on.
+   */
+  blocked?: true;
 };
 
 /** Which questions of an area: the short main run, or the voluntary rest. */
@@ -1164,15 +1169,26 @@ function allAreaQuestions(area: AreaId, p: CardProfile): CardQuestion[] {
   }
 }
 
+/** The day questions: an answer that does not fit the week keeps them open. */
+const DAY_QUESTIONS: Partial<Record<AreaId, string>> = {
+  strength: "days",
+  run: "runDays",
+};
+
 /** The questions of one area: the main run, or the voluntary rest. */
 export function areaQuestions(
   area: AreaId,
   p: CardProfile,
   part: QuestionPart = "main",
 ): CardQuestion[] {
-  return allAreaQuestions(area, p).filter(
-    (q) => (q.extra === true) === (part === "extra"),
-  );
+  const blocked = dayBudgetBlocks(dayBudgetOfCard(p));
+  return allAreaQuestions(area, p)
+    .filter((q) => (q.extra === true) === (part === "extra"))
+    .map((q) =>
+      blocked && q.id === DAY_QUESTIONS[area] && q.answer !== null
+        ? { ...q, blocked: true as const }
+        : q,
+    );
 }
 
 /** Whether "Genauer machen" has anything to ask for the chosen areas. */
@@ -1194,7 +1210,7 @@ export function editorProgress(p: CardProfile): EditorProgress {
     for (const q of areaQuestions(area, p)) {
       if (q.optional) continue;
       total += 1;
-      if (q.answer !== null) done += 1;
+      if (q.answer !== null && !q.blocked) done += 1;
     }
   }
   return { done, total };
@@ -1202,7 +1218,9 @@ export function editorProgress(p: CardProfile): EditorProgress {
 
 /** Every question that is not voluntary has an answer. */
 export const areaComplete = (area: AreaId, p: CardProfile) =>
-  areaQuestions(area, p).every((q) => q.optional || q.answer !== null);
+  areaQuestions(area, p).every(
+    (q) => q.optional || (q.answer !== null && !q.blocked),
+  );
 
 /** The next chosen area after `done` that still lacks an answer. */
 export function nextArea(done: AreaId, p: CardProfile): AreaId | null {

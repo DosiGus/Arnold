@@ -153,7 +153,12 @@ export function Flow({
   useEffect(() => {
     if (shownKey.current === key) return;
     shownKey.current = key;
-    top.current?.scrollIntoView({ block: "start" });
+    const toTop = () => top.current?.scrollIntoView({ block: "start" });
+    toTop();
+    // Once more when the page has settled: an open question brings itself
+    // into view on mount and would pull the page down again.
+    const later = setTimeout(toTop, 450);
+    return () => clearTimeout(later);
   }, [key]);
 
   if (screen !== "setup" && answers)

@@ -52,7 +52,8 @@ export function QuestionFlow({
 }) {
   const [current, setCurrent] = useState<string | null>(null);
   const [hint, setHint] = useState(false);
-  const pending = (q: CardQuestion) => q.answer === null && !skipped.has(q.id);
+  const pending = (q: CardQuestion) =>
+    (q.answer === null && !skipped.has(q.id)) || q.blocked === true;
   // The open question stays until `next`, also once it has an answer, so a
   // multiple choice does not run away at the first tap.
   const open =
@@ -103,9 +104,11 @@ export function QuestionFlow({
   };
 
   const index = open ? questions.indexOf(open) : questions.length;
-  const rows = questions
-    .slice(0, index)
-    .filter((q) => q.answer !== null || skipped.has(q.id));
+  // Every answer given stays in sight, also the ones after the open question
+  // (an earlier one reopened must not look as if the later were gone).
+  const rows = questions.filter(
+    (q) => q !== open && (q.answer !== null || skipped.has(q.id)),
+  );
   // A multiple choice moves on with "Weiter"; a voluntary one has its own.
   const multi = open
     ? (open.several === true && !open.optional) || open.confirm === true
@@ -176,9 +179,12 @@ export function QuestionFlow({
                 <Button
                   color="primary"
                   block
-                  onClick={() =>
-                    open.answer === null ? setHint(true) : next()
-                  }
+                  onClick={() => {
+                    // An answer that does not fit says why itself; stay here.
+                    if (open.blocked) return;
+                    if (open.answer === null) setHint(true);
+                    else next();
+                  }}
                 >
                   Weiter
                 </Button>
