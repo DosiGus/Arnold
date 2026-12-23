@@ -76,7 +76,7 @@ export type Requirement = Equipment | GymOnly;
  * Bump whenever `exercise-catalog-data.ts` changes: every account is then
  * brought up to date once (new exercises added, changed ones updated).
  */
-export const CATALOG_VERSION = 6;
+export const CATALOG_VERSION = 7;
 
 /** The muscles the catalog names. Finer than the seven muscle groups. */
 export const MUSCLES = [
@@ -208,6 +208,74 @@ export const STARTER_EXERCISE_IDS = STARTER_EXERCISES.map(
 
 /** The exercises the onboarding picker offers: the basic lifts. */
 export const FEATURED_EXERCISES = STARTER_EXERCISES.filter((e) => e.featured);
+
+/** The exercises catalog 7 added; left out of `briefCatalog` like those of 4. */
+export const CATALOG_7_NEW_IDS: ReadonlySet<string> = new Set([
+  "pendulum-squat",
+  "pause-squat",
+  "pin-squat",
+  "sissy-squat",
+  "glute-ham-raise",
+  "stiff-leg-deadlift",
+  "long-lever-single-leg-glute-bridge",
+  "smith-lunge",
+  "lunge-to-box",
+  "medicine-ball-lunge-rotation",
+  "smith-calf-raise",
+  "frog-pump",
+  "banded-around-the-world",
+  "chest-supported-t-bar-row",
+  "one-arm-machine-row",
+  "croc-row",
+  "deficit-pendlay-row",
+  "cable-lat-pull-around",
+  "one-arm-cable-lat-pulldown",
+  "neutral-grip-pull-up",
+  "pullover-machine",
+  "cable-shrug",
+  "kelso-shrug",
+  "cable-fly-seated",
+  "cable-fly-lying",
+  "cable-press-around",
+  "cable-chest-press",
+  "cambered-bar-bench-press",
+  "close-grip-incline-bench-press",
+  "decline-dumbbell-press",
+  "larsen-press",
+  "deficit-push-up",
+  "band-push-up",
+  "weighted-push-up",
+  "weighted-dips",
+  "lean-in-lateral-raise",
+  "chest-supported-lateral-raise",
+  "side-lying-lateral-raise",
+  "behind-body-cable-lateral-raise",
+  "cable-y-raise",
+  "lying-dumbbell-curl",
+  "spider-curl",
+  "overhead-cable-curl",
+  "preacher-hammer-curl",
+  "reverse-dumbbell-wrist-curl",
+  "cross-body-cable-triceps-extension",
+  "one-arm-overhead-dumbbell-extension",
+  "jm-press",
+  "katana-cable-extension",
+  "cable-triceps-kickback",
+  "reverse-grip-pushdown",
+  "ab-mat-crunch",
+  "swiss-ball-crunch",
+  "decline-crunch",
+  "lat-pulldown-crunch",
+  "face-away-cable-crunch",
+  "negative-leg-raise",
+  "garhammer-raise",
+  "front-lever-raise",
+  "dragon-flag",
+  "rkc-plank",
+  "jump-rope",
+  "single-leg-bound",
+  "dumbbell-jump-squat",
+]);
 
 /**
  * The 138 exercises catalog 4 added (CATALOG_VERSION 4). The brief of an
@@ -354,6 +422,12 @@ export const CATALOG_4_NEW_IDS: ReadonlySet<string> = new Set([
   "band-curl",
   "band-triceps-pushdown",
   "band-overhead-triceps-extension",
+]);
+
+/** Everything added after catalog 3: kept out of own-plan briefs and swaps. */
+export const LATER_CATALOG_IDS: ReadonlySet<string> = new Set([
+  ...CATALOG_4_NEW_IDS,
+  ...CATALOG_7_NEW_IDS,
 ]);
 
 const BY_ID = new Map(STARTER_EXERCISES.map((e) => [e.exercise_id, e]));

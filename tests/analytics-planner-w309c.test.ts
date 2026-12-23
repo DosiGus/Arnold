@@ -518,8 +518,12 @@ describe("W3-09c2 (OR-79): structural frequency only, wishes said, supersets sto
     let placed = 0;
     let said = 0;
     for (const wish of ["pull-up", "dumbbell-row", "hip-thrust"])
-      for (const c of casesOf(150, () => ({
+      for (const c of casesOf(150, (base) => ({
         preferred_exercise_ids: [wish],
+        // The random profile may avoid the wish; a wish is meant here.
+        avoided_exercise_ids: base.avoided_exercise_ids.filter(
+          (id) => id !== wish,
+        ),
       }))) {
         const reps = c.scaffold.template.sessions.flatMap((s) =>
           s.slots.map((x) => x.representative_id),

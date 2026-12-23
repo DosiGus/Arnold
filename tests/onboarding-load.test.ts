@@ -10,7 +10,7 @@ import { createFixtureOnboarding } from "../src/server/onboarding/fixture";
 import { DUPLICATE_PROPOSAL_MS } from "../src/server/onboarding/service";
 import { planFixtureDataset } from "../src/server/plan/fixture";
 import {
-  CATALOG_4_NEW_IDS,
+  LATER_CATALOG_IDS,
   exercisesFor,
   STARTER_EXERCISES,
 } from "../src/shared/exercise-starter-catalog";
@@ -107,14 +107,14 @@ describe("the brief only holds what the model chooses from", () => {
       STARTER_EXERCISES.slice(182)
         .map((e) => e.exercise_id)
         .sort(),
-    ).toEqual([...CATALOG_4_NEW_IDS].sort());
+    ).toEqual([...LATER_CATALOG_IDS].sort());
     const { service } = await setup(TRAINING);
     const brief = await service.getBrief({});
     expect(brief.exercise_catalog.map((e) => e.exercise_id)).toEqual(before);
   });
 
   it("offers a new exercise the user prefers", async () => {
-    const preferred = [...CATALOG_4_NEW_IDS][0]!;
+    const preferred = [...LATER_CATALOG_IDS][0]!;
     const { service } = await setup({
       ...TRAINING,
       preferred_exercise_ids: [preferred],
