@@ -510,6 +510,10 @@ export const AddedGoalSchema = z
 export type AddedGoal = z.infer<typeof AddedGoalSchema>;
 export const ADDED_GOALS_MAX = 10;
 
+const SkippedQuestionSchema = z
+  .string()
+  .regex(/^[a-zA-Z]{1,30}:[a-zA-Z]{1,40}$/);
+
 /** One stored answer in the current form; an old bare number counts as 9 reps. */
 export function knownLoadEntry(
   value: KnownLoads[KnownLoadLift],
@@ -1005,6 +1009,8 @@ export const TrainingSchema = z.strictObject({
   goal_opt_out: z.array(GoalKeySchema).max(20).optional(),
   /** Goals the user named besides the suggestions; created at the finish. */
   added_goals: z.array(AddedGoalSchema).max(ADDED_GOALS_MAX).optional(),
+  /** Voluntary questions of the card passed over, "strength:protect". */
+  skipped_questions: z.array(SkippedQuestionSchema).max(40).optional(),
   /**
    * Strength status as the card asks it. When complete it decides
    * `experience` (`experienceOf`); a chat answer may set `experience` alone.
@@ -1292,7 +1298,12 @@ export const TrainingPatchSchema = z
       .array(AddedGoalSchema)
       .max(ADDED_GOALS_MAX)
       .nullable()
-      .optional(),
+      .optional()
+      .describe(
+        "Messbare Ziele, die der Nutzer vor dem Abschluss nennt (100 kg Kniebeuge, 5 km in 25 Minuten). Immer die ganze Liste; exercise_id aus find_exercises. Arnold legt sie beim Abschluss an.",
+      ),
+    /** The card's own note; replaces the stored list. */
+    skipped_questions: z.array(SkippedQuestionSchema).max(40).optional(),
     /** Replaces the stored status; experience follows it once complete. */
     strength_background: StrengthBackgroundSchema.nullable().optional(),
     /** Replaces the stored places; environment follows them. */
@@ -2209,7 +2220,12 @@ export const OnboardingToolInputs = {
        * Only after the setup: takes the answers back to those the active plan
        * was built from. Alone, without `profile` or `step`.
        */
-      restore_previous: z.literal(true).optional(),
+      restore_previous: z
+        .literal(true)
+        .optional()
+        .describe(
+          "Nur nach der Einrichtung und allein: nimmt geänderte Angaben zurück auf den Stand des aktiven Plans.",
+        ),
     })
     .refine(
       (input) =>

@@ -202,6 +202,15 @@ export function useSetup(
     if (freshnessOf(confirmed.current, initial) > 0) accept(initial);
   }, [initial, accept]);
 
+  // A chat shows its old cards with the result they once got: read what is
+  // stored now, so a finished setup does not stand there as an open step.
+  const { call: readNow } = readTool;
+  useEffect(() => {
+    readNow()
+      .then(accept)
+      .catch(() => undefined);
+  }, [readNow, accept]);
+
   // Made once: the calls of a tool and `accept` keep their identity.
   const [taps] = useState(() =>
     tapSaves({

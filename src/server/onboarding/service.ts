@@ -478,7 +478,8 @@ export const PLAN_OUTDATED =
 
 /**
  * The answers a plan is built from, as one hash. Not part of it: the health
- * notice and the goals (deselected or added), which do not shape the plan.
+ * notice, the goals (deselected or added) and the questions passed over,
+ * which do not shape the plan.
  * An empty list says the same as no answer.
  */
 function answersHash(profile: OnboardingProfile): string {
@@ -486,6 +487,7 @@ function answersHash(profile: OnboardingProfile): string {
   const {
     goal_opt_out: _goals,
     added_goals: _added,
+    skipped_questions: _skipped,
     ...training
   } = profile.training;
   const answered = (part: object) =>
@@ -2672,7 +2674,8 @@ export class OnboardingService {
           input,
           response.result.plan.version,
         );
-        await this.archiveReplacedProposals(stored, context);
+        if (PROPOSED in record.applied)
+          await this.archiveReplacedProposals(stored, context);
         // Own exercises of this proposal are new in the catalog now.
         return {
           state: await this.project(
@@ -3000,7 +3003,8 @@ export class OnboardingService {
       response.result!.plan!.version,
       builtInHintKeys(response.result!.validation?.findings ?? []),
     );
-    await this.archiveReplacedProposals(stored, context);
+    if (PROPOSED in record.applied)
+      await this.archiveReplacedProposals(stored, context);
     return { state: await this.project(stored, catalog) };
   }
 
