@@ -804,7 +804,7 @@ export const PLAN_RULES: readonly PlanRuleSpec[] = [
     code: "week_pattern_soft",
     class: "hint",
     rule_ids: ["R-F26-06"],
-    text_de: "Schulterdrücken oder Beinbeuger fehlen diese Woche.",
+    text_de: "Eine wichtige Bewegung fehlt diese Woche.",
     fix_hint_de: null,
     overridable_scope: null,
     source: "plan_check",

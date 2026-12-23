@@ -187,9 +187,25 @@ function findingSubject(f: Finding): string {
   return parts.length > 0 ? `${parts.join(", ")}: ` : "";
 }
 
+const SOFT_PATTERN_DE: Record<string, string> = {
+  push_vertical: "Drücken über Kopf",
+  knee_flexion: "Beinbeuger",
+};
+
 /** Numbers that make a standard sentence concrete. */
 function findingDetail(f: Finding): string {
   const v = f.data?.value;
+  if (f.code === "week_pattern_soft") {
+    // The check wants both; only what is missing is named.
+    const names = [
+      ...new Set(
+        String(f.data?.patterns ?? "")
+          .split(/[,|]/)
+          .flatMap((p) => SOFT_PATTERN_DE[p.trim()] ?? []),
+      ),
+    ];
+    return names.length ? ` Es fehlt: ${names.join(" und ")}.` : "";
+  }
   if (f.code === "hard_share_high" && typeof v === "number")
     return ` Etwa ${Math.round(v * 100)} Prozent der Laufzeit sind hart, üblich sind höchstens 15 Prozent.`;
   return "";
@@ -331,11 +347,27 @@ export function dayLoadsOf(
   }));
 }
 
+/**
+ * Hints that follow from what the user chose. On Arnold's own, unchanged
+ * proposal only these are shown: the other hints would have Arnold find
+ * fault with a plan it built itself (click test 23.12.2026). After an edit,
+ * and on an own plan, every hint is shown.
+ */
+const OWN_CHOICE_HINTS: ReadonlySet<string> = new Set([
+  "cardio_gap",
+  "low_time_slow_progress",
+  "feasibility",
+  "protect_area_medium_intensity",
+  "protect_area_high_load_unreviewed",
+  "strength_priority_run_volume_high",
+]);
+
 /** Null when the plan carries nothing of route v2. */
 export function planExtrasOf(
   plan: TrainingPlanVersion | null,
   insights: PlanInsights | null,
   validation: PlanValidationResult | null = null,
+  opts: { ownChoicesOnly?: boolean } = {},
 ): PlanExtras | null {
   if (!plan) return null;
   const items = new Map<string, ItemExtra>();
@@ -359,7 +391,12 @@ export function planExtrasOf(
     ),
   );
   const { findings, wishes } = findingsAndWishes(
-    validation?.findings ?? [],
+    (validation?.findings ?? []).filter(
+      (f) =>
+        !opts.ownChoicesOnly ||
+        f.class !== "hint" ||
+        OWN_CHOICE_HINTS.has(f.code),
+    ),
     plan.overrides ?? [],
   );
   if (

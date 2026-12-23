@@ -501,7 +501,13 @@ const daysRule: PlanRule = {
         : count <= MAX_DAYS_IN_ROW_HINT && chain >= MAX_DAYS_IN_ROW_HINT
           ? MAX_DAYS_IN_ROW_HINT
           : null;
-    if (limit !== null && shortestPossibleChain(count, fixed ?? WEEK) < limit)
+    // Days the user picked for running are as fixed as the strength days:
+    // a chain over days chosen by the user is not avoidable (23.12.2026).
+    const pickedRuns = fixedProfile?.modules.running
+      ? (fixedProfile.run?.run_weekdays ?? [])
+      : [];
+    const pool = fixed ? [...new Set([...fixed, ...pickedRuns])] : WEEK;
+    if (limit !== null && shortestPossibleChain(count, pool) < limit)
       out.push(finding("max_days_in_row_exceeded", { value: chain }));
     return out;
   },

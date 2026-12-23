@@ -1730,7 +1730,7 @@ function VolumeChart({ plan }: { plan: Plan }) {
   const outsideText = outside
     .map(
       ([m, n]) =>
-        `${m}: ${stateOf(m, n) === "low" ? "etwas wenig" : "etwas viel"}`,
+        `${m}: ${stateOf(m, n) === "low" ? "unter dem Rahmen" : "über dem Rahmen"}`,
     )
     .join(" · ");
   // Without strength sessions there are no sets to count.
@@ -2850,10 +2850,14 @@ export function PlanStep({
   // An outdated draft is only read: edits to it would be thrown away.
   const finisher = useCardioFinisher(state, editor);
   const sessions = useMemo(() => proposalSessionsOf(state), [state]);
+  // Arnold's own proposal as built: only hints that follow from the answers.
+  const untouched =
+    view.profile.path === "arnold_plan" && !editedSinceProposal(state);
   const planExtras = planExtrasOf(
     state.plan,
     state.plan_insights,
     state.plan_validation,
+    { ownChoicesOnly: untouched },
   );
   const strength = view.profile.strength;
   const blockers = confirmBlockersOf(state.plan_validation);
@@ -2911,11 +2915,7 @@ export function PlanStep({
           onAsk={onAsk}
           goals={goalLines}
           editing={outdated ? undefined : { sessions, editor }}
-          extras={planExtrasOf(
-            state.plan,
-            state.plan_insights,
-            state.plan_validation,
-          )}
+          extras={planExtras}
           week={
             state.plan && weekUnitsOf(state.plan).length ? (
               <ProposalWeek state={state} plan={plan} editor={editor} />

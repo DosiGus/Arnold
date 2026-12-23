@@ -43,6 +43,11 @@ export interface PlanLimitFacts {
    */
   short_strength_min?: number;
   /** Strength sessions clearly shorter than asked, while the mean is not. */
+  /**
+   * Movement patterns the plan check found without any exercise at the
+   * user's places (`pattern_uncovered`): equipment is the reason, not room.
+   */
+  uncovered_patterns?: ReadonlySet<string>;
   /** Every group reaches its weekly range; false: time or the day stops it. */
   weekly_sets_reached?: boolean;
   /** A race still ahead. */
@@ -307,6 +312,12 @@ export function planLimitsOf(
     );
   const shortLine = shortStrengthLine(template, profile, facts);
   if (shortLine !== null) out.push(shortLine);
+  // Click test 23.12.2026: full sessions that still stay under the usual
+  // weekly sets looked like a mistake; the reason is the time.
+  else if (facts.weekly_sets_reached === false && facts.strength_sessions > 0)
+    out.push(
+      "In deine Trainingszeit passen nicht für jede Muskelgruppe so viele Sätze wie üblich. Mit längeren oder mehr Einheiten werden es mehr.",
+    );
 
   // Movements no exercise of the week covers.
   const missing = noticesOf("pattern_week_uncovered")
@@ -323,7 +334,9 @@ export function planLimitsOf(
       noticesOf("slot_dropped_no_candidate").map((n) => String(n.data.pattern)),
     );
     const impossible = missing.some((need) =>
-      need.some((p) => noExercise.has(p)),
+      need.some(
+        (p) => noExercise.has(p) || facts.uncovered_patterns?.has(p) === true,
+      ),
     );
     // Stresstest r3: several places without a place per day plan only what
     // works everywhere; the way out is a place per day, not equipment.

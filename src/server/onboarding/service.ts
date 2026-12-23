@@ -1374,6 +1374,12 @@ export class OnboardingService {
           ),
         ),
         exercise_ids: new Set(items.map((i) => i.exercise_id)),
+        uncovered_patterns: new Set(
+          findings
+            .filter((f) => f.code === "pattern_uncovered")
+            .flatMap((f) => String(f.data?.patterns ?? "").split(/[,|]/))
+            .filter(Boolean),
+        ),
         ...longRunFact(weeklyRuns),
         hard_runs: weeklyRuns.filter((r) => countsAsHard(r)).length,
         ...(wanted !== null
