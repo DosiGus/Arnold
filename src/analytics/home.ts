@@ -16,6 +16,7 @@ import { goalProgress, type GoalProgress } from "./goals.js";
 import { addDays, compareDate, monthKey, weekStart } from "./period.js";
 import { computeRecords } from "./records.js";
 import { computeRunRecords, type RunRecord } from "./run-records.js";
+import { scheduledSession, type StrengthSchedule } from "./schedule.js";
 import type { RunInput } from "./running/metrics/index.js";
 import { round } from "./validation.js";
 import type { PersonalRecord } from "./types.js";
@@ -91,11 +92,39 @@ export type HomeExerciseBest = Readonly<{
   best_reps: number | null;
 }>;
 
+export type HomeOpenTraining = Readonly<{
+  workout_id: string;
+  session_id: string | null;
+  name: string | null;
+  date: string;
+  sets: number;
+}>;
+
 export type HomeNextSession = Readonly<{
   plan_version_id: string;
   session_id: string;
   session_name: string;
   exercise_count: number;
+  /**
+   * The planned day, today or later; null for a plan without fixed weekdays,
+   * or when the day of "today" was not asked for.
+   */
+  date: string | null;
+  /**
+   * Set when the unit above is a missed one, offered to catch up: the next
+   * planned one.
+   */
+  following?: Readonly<{
+    session_id: string;
+    session_name: string;
+    date: string;
+    after_adjustment?: true;
+  }>;
+  /**
+   * The unit above comes from the plan after a running adjustment: what is in
+   * force today cannot start it.
+   */
+  after_adjustment?: true;
 }>;
 
 /** One planned or completed run, as the start screen reads it. */
@@ -119,6 +148,11 @@ export type HomeRunInputs = Readonly<{
   runs: readonly HomeRunDay[];
   /** ISO weekdays (1 = Monday) the plan names for its runs; absent: none. */
   plan_weekdays?: readonly number[];
+  /** Own cardio: the plan's weekdays and the days it was done; absent: none. */
+  cardio?: Readonly<{
+    weekdays: readonly number[];
+    done_dates: readonly string[];
+  }>;
 }>;
 
 /** One completed training of a day, strength or run. */
@@ -146,6 +180,15 @@ export type HomeToday = Readonly<{
   has_run_plan: boolean;
   /** ISO weekdays the plan names for its runs, ascending; empty: none. */
   plan_run_weekdays: readonly number[];
+  /** Runs saved as planned in the day's week and not done, oldest first. */
+  week_planned_runs: readonly HomeRunDay[];
+  /**
+   * Nothing is planned or done today. Only said for a plan with fixed
+   * weekdays: without them no day is a free one.
+   */
+  free: boolean;
+  /** Own cardio is planned today and not done yet. */
+  cardio_planned: boolean;
 }>;
 
 export type HomeAnalytics = Readonly<{
@@ -154,6 +197,11 @@ export type HomeAnalytics = Readonly<{
   today: HomeToday | null;
   /** Completed trainings of the reference date's week, oldest first. */
   week_sessions: readonly HomeDoneSession[];
+  /**
+   * Strength trainings started and not finished that hold at least one set,
+   * latest first. They count in no other figure.
+   */
+  open_trainings: readonly HomeOpenTraining[];
   /** The plan session after the last one trained; the first one to begin with. */
   next_session: HomeNextSession | null;
   streak: HomeStreak;
@@ -319,7 +367,10 @@ function recordsOf(input: PreparedInput): HomeRecord[] {
   // Bodyweight repetitions have no comparable load, so the engine's records
   // leave them out. Counted here per exercise and execution.
   const best = new Map<string, number>();
-  for (const workout of input.completedWorkouts)
+  for (const workout of input.completedWorkouts) {
+    // What earlier workouts reached: the sets of this one never count against
+    // each other.
+    const before = new Map(best);
     for (const analysis of workout.analyses) {
       const set = analysis.set;
       if (analysis.bucket !== "working" || set.load_basis !== "bodyweight_only")
@@ -327,7 +378,7 @@ function recordsOf(input: PreparedInput): HomeRecord[] {
       const reps = analysis.one_rm_reps ?? analysis.total_reps;
       if (reps === null || reps < 1) continue;
       const key = analysis.comparability.key;
-      const previous = best.get(key);
+      const previous = before.get(key);
       if (previous !== undefined && reps > previous)
         add(
           Object.freeze({
@@ -343,8 +394,9 @@ function recordsOf(input: PreparedInput): HomeRecord[] {
             workout_id: set.workout_id,
           }),
         );
-      if (previous === undefined || reps > previous) best.set(key, reps);
+      if (reps > (best.get(key) ?? 0)) best.set(key, reps);
     }
+  }
   return [...bySet.values()].sort(
     (a, b) =>
       compareDate(b.achieved_on, a.achieved_on) ||
@@ -388,30 +440,118 @@ function exerciseBests(input: PreparedInput): HomeExerciseBest[] {
     .sort((a, b) => (a.exercise_id < b.exercise_id ? -1 : 1));
 }
 
-export function nextSession(input: PreparedInput): HomeNextSession | null {
-  const plan = input.dataset.plans.find((p) => p.status === "active");
-  if (!plan) return null;
-  const sessions = new Map<
-    string,
-    { name: string; order: number; exercises: Set<string> }
-  >();
-  for (const item of input.dataset.planItems) {
-    if (
-      item.plan_version_id !== plan.plan_version_id ||
-      item.status !== "active"
-    )
-      continue;
-    const entry = sessions.get(item.session_id) ?? {
-      name: item.session_name,
-      order: item.session_order,
-      exercises: new Set<string>(),
-    };
-    entry.exercises.add(item.exercise_id);
-    sessions.set(item.session_id, entry);
-  }
-  const ordered = [...sessions.entries()].sort(
-    ([a, x], [b, y]) => x.order - y.order || (a < b ? -1 : 1),
+const isoWeekdayOf = (date: string): number =>
+  new Date(`${date}T00:00:00Z`).getUTCDay() || 7;
+
+type CalendarSession = {
+  name: string;
+  order: number;
+  weekday: number | null;
+  exercises: Set<string>;
+};
+
+/**
+ * The sessions the calendar reading goes by: those of the active plan, in
+ * plan order. An adjustment for a while keeps no weekdays, so they come from
+ * the plan it stands in for, by session id. A "today" adjustment holds the
+ * unit of its day; once that day is trained, the plan itself counts again.
+ */
+function calendarPlan(
+  dataset: Pick<PreparedInput["dataset"], "plans" | "planItems" | "workouts"> &
+    Partial<Pick<PreparedInput["dataset"], "planAdjustments">>,
+) {
+  const active = dataset.plans.find((p) => p.status === "active");
+  if (!active) return null;
+  const sessionsOf = (plan_version_id: string) => {
+    const sessions = new Map<string, CalendarSession>();
+    for (const item of dataset.planItems) {
+      if (item.plan_version_id !== plan_version_id || item.status !== "active")
+        continue;
+      const entry = sessions.get(item.session_id) ?? {
+        name: item.session_name,
+        order: item.session_order,
+        weekday: null,
+        exercises: new Set<string>(),
+      };
+      // The first position that names a day, as the watch reads it.
+      entry.weekday ??= item.preferred_weekday ?? null;
+      entry.exercises.add(item.exercise_id);
+      sessions.set(item.session_id, entry);
+    }
+    return new Map(
+      [...sessions].sort(
+        ([a, x], [b, y]) => x.order - y.order || (a < b ? -1 : 1),
+      ),
+    );
+  };
+
+  const adjustment = (dataset.planAdjustments ?? []).find(
+    (a) => a.plan_version_id === active.plan_version_id,
   );
+  const base =
+    (adjustment &&
+      dataset.plans.find(
+        (p) => p.plan_version_id === adjustment.base_plan_version_id,
+      )) ||
+    active;
+  let plan_version_id = active.plan_version_id;
+  let sessions = sessionsOf(plan_version_id);
+  let then: {
+    from: string;
+    plan_version_id: string;
+    sessions: ReturnType<typeof sessionsOf>;
+  } | null = null;
+  if (adjustment && base !== active) {
+    const planned = sessionsOf(base.plan_version_id);
+    const today = adjustment.kind === "today";
+    const trained =
+      today &&
+      dataset.workouts.some(
+        (w) =>
+          isStrengthWorkout(w) &&
+          w.status === "completed" &&
+          w.workout_date_local === adjustment.start_date_local,
+      );
+    if (trained) {
+      plan_version_id = base.plan_version_id;
+      sessions = planned;
+    } else if ([...planned.values()].every((s) => s.weekday !== null)) {
+      for (const [id, session] of sessions)
+        session.weekday = today
+          ? isoWeekdayOf(adjustment.start_date_local)
+          : (planned.get(id)?.weekday ?? null);
+      // After its last day the plan itself counts again.
+      then = {
+        from: addDays(adjustment.end_date_local, 1),
+        plan_version_id: base.plan_version_id,
+        sessions: planned,
+      };
+    }
+  }
+  // The day the plan family began: a small change starts no new plan.
+  const since = dataset.plans
+    .filter((p) => p.plan_family_id === base.plan_family_id)
+    .flatMap((p) => (p.activated_at_utc ? [p.activated_at_utc] : []))
+    .sort()[0];
+  return {
+    plan_version_id,
+    sessions,
+    since: since?.slice(0, 10) ?? null,
+    then,
+  };
+}
+
+export function nextSession(
+  input: PreparedInput,
+  /**
+   * The user's local day. With it, a plan with fixed weekdays answers by the
+   * calendar; without it the order of the sessions decides.
+   */
+  today: string | null = null,
+): HomeNextSession | null {
+  const plan = calendarPlan(input.dataset);
+  if (!plan) return null;
+  const ordered = [...plan.sessions];
   if (!ordered.length) return null;
   // The last completed session that still exists in this plan. A session
   // keeps its id across versions of a plan, so a small change to the plan
@@ -444,13 +584,108 @@ export function nextSession(input: PreparedInput): HomeNextSession | null {
       );
     if (index >= 0) break;
   }
-  const [session_id, next] = ordered[(index + 1) % ordered.length];
+  const due =
+    today === null
+      ? null
+      : scheduledSession(strengthScheduleOf(input.dataset), today);
+  /** The session of a calendar pick, from the plan that counts on its day. */
+  const entry = (pick: { session_id: string; date: string }) => {
+    const later =
+      plan.then && compareDate(pick.date, plan.then.from) >= 0
+        ? plan.then
+        : null;
+    const found = later
+      ? later.sessions.get(pick.session_id)
+      : plan.sessions.get(pick.session_id);
+    return found ? { id: pick.session_id, session: found, later } : null;
+  };
+  // A missed session stands first on a day without one; the next planned one
+  // follows it.
+  const offered = due?.missed ?? due?.next;
+  const rotation = ordered[(index + 1) % ordered.length];
+  const chosen = (offered && entry(offered)) || {
+    id: rotation[0],
+    session: rotation[1],
+    later: null,
+  };
+  const after = due?.missed ? entry(due.next) : null;
   return Object.freeze({
-    plan_version_id: plan.plan_version_id,
-    session_id,
-    session_name: next.name,
-    exercise_count: next.exercises.size,
+    plan_version_id: chosen.later?.plan_version_id ?? plan.plan_version_id,
+    session_id: chosen.id,
+    session_name: chosen.session.name,
+    exercise_count: chosen.session.exercises.size,
+    date: offered?.date ?? null,
+    ...(chosen.later ? { after_adjustment: true as const } : {}),
+    ...(after
+      ? {
+          following: Object.freeze({
+            session_id: after.id,
+            session_name: after.session.name,
+            date: due!.next.date,
+            ...(after.later ? { after_adjustment: true as const } : {}),
+          }),
+        }
+      : {}),
   });
+}
+
+/**
+ * The sessions of the calendar plan with their weekdays, and the strength
+ * trainings done, as the calendar reading needs them.
+ */
+export function strengthScheduleOf(
+  dataset: Parameters<typeof calendarPlan>[0],
+): StrengthSchedule {
+  const plan = calendarPlan(dataset);
+  const listed = (sessions: ReadonlyMap<string, CalendarSession>) =>
+    [...sessions].map(([session_id, s]) => ({
+      session_id,
+      session_name: s.name,
+      weekday: s.weekday,
+    }));
+  return {
+    sessions: listed(plan?.sessions ?? new Map()),
+    ...(plan?.then
+      ? {
+          then: {
+            from: plan.then.from,
+            sessions: listed(plan.then.sessions),
+          },
+        }
+      : {}),
+    since: plan?.since ?? null,
+    done: dataset.workouts
+      .filter((w) => isStrengthWorkout(w) && w.status === "completed")
+      .map((w) => ({
+        date_local: w.workout_date_local,
+        session_id: w.session_id,
+        session_name: w.session_name_snapshot,
+      })),
+  };
+}
+
+function openTrainingsOf(input: PreparedInput): HomeOpenTraining[] {
+  const sets = new Map<string, number>();
+  for (const set of input.dataset.sets)
+    if (set.status === "active")
+      sets.set(set.workout_id, (sets.get(set.workout_id) ?? 0) + 1);
+  return input.dataset.workouts
+    .filter(
+      (w) =>
+        w.status === "in_progress" &&
+        isStrengthWorkout(w) &&
+        sets.has(w.workout_id),
+    )
+    .sort((a, b) => b.created_at_utc.localeCompare(a.created_at_utc))
+    .map((w) =>
+      Object.freeze({
+        workout_id: w.workout_id,
+        session_id: w.session_id,
+        name: w.session_name_snapshot,
+        date: w.workout_date_local,
+        sets: sets.get(w.workout_id)!,
+      }),
+    );
 }
 
 /** Completed strength workouts and runs between two calendar days. */
@@ -510,6 +745,7 @@ function todayOf(
   input: PreparedInput,
   runs: HomeRunInputs,
   date: string,
+  next: HomeNextSession | null,
 ): HomeToday {
   const planned = runs.runs
     .filter((r) => r.status === "planned")
@@ -517,11 +753,36 @@ function todayOf(
       (a, b) =>
         compareDate(a.date, b.date) || (a.workout_id < b.workout_id ? -1 : 1),
     );
+  const done = doneBetween(input, runs.runs, date, date);
+  const plannedToday = planned.filter((r) => r.date === date);
+  const monday = weekStart(date);
+  const sunday = addDays(monday, 6);
+  const inWeek = (d: string) =>
+    compareDate(d, monday) >= 0 && compareDate(d, sunday) <= 0;
+  const weekday = new Date(`${date}T00:00:00Z`).getUTCDay() || 7;
+  // Saved runs of the week say on which days the running is; without any, the
+  // plan's run days do.
+  const runDue =
+    plannedToday.length > 0 ||
+    (!runs.runs.some((r) => inWeek(r.date)) &&
+      (runs.plan_weekdays ?? []).includes(weekday));
+  const cardioDone = runs.cardio?.done_dates.includes(date) ?? false;
+  const cardioPlanned =
+    !cardioDone && (runs.cardio?.weekdays.includes(weekday) ?? false);
   return Object.freeze({
     date,
-    done: Object.freeze(doneBetween(input, runs.runs, date, date)),
-    planned_runs: Object.freeze(planned.filter((r) => r.date === date)),
+    done: Object.freeze(done),
+    planned_runs: Object.freeze(plannedToday),
     next_run: planned.find((r) => compareDate(r.date, date) > 0) ?? null,
+    week_planned_runs: Object.freeze(planned.filter((r) => inWeek(r.date))),
+    free:
+      !!next?.date &&
+      next.date !== date &&
+      !done.length &&
+      !runDue &&
+      !cardioPlanned &&
+      !cardioDone,
+    cardio_planned: cardioPlanned,
     has_run_plan: runs.has_run_plan,
     plan_run_weekdays: Object.freeze(
       [...new Set(runs.plan_weekdays ?? [])].sort((a, b) => a - b),
@@ -537,6 +798,8 @@ export function computeHome(
   runInputs: readonly RunInput[] = [],
   /** Planned and completed runs, for "today" and the week. */
   dayRuns: HomeRunInputs = { has_run_plan: false, runs: [] },
+  /** The day the caller asks about; null: no day is "today". */
+  askedDay: string | null = null,
 ): HomeAnalytics {
   const reference = input.referenceDate ?? input.dataLastDate;
   const completed = input.completedWorkouts;
@@ -633,12 +896,14 @@ export function computeHome(
     .sort((a, b) => compareDate(a.measured_on, b.measured_on));
   const lastWeight = weights.at(-1);
 
+  // Only a day someone asked for counts as today, never the last data day.
+  const next = nextSession(input, askedDay);
   return Object.freeze({
     reference_date: input.referenceDate,
     today:
       input.referenceDate === null
         ? null
-        : todayOf(input, dayRuns, input.referenceDate),
+        : todayOf(input, dayRuns, input.referenceDate, next),
     week_sessions: Object.freeze(
       reference === null
         ? []
@@ -649,7 +914,8 @@ export function computeHome(
             addDays(weekStart(reference), 6),
           ),
     ),
-    next_session: nextSession(input),
+    next_session: next,
+    open_trainings: Object.freeze(openTrainingsOf(input)),
     streak: streakOf(input, weeklyGoal, runs),
     workouts_this_year:
       year === null

@@ -22,12 +22,15 @@ import { LiveGoalsScreen } from "../live/goals.js";
 import { LiveStatsScreen } from "../live/stats.js";
 import { LiveHealthScreen } from "../live/health.js";
 import { LiveSettingsScreen } from "../live/settings.js";
+import { HistoryCard } from "../live/card-history.js";
+import { useTopOnChange } from "../live/scroll-top.js";
 import type { DashboardData } from "../demo/dashboard.js";
 import { recordsScreenModel, runRecordsScreenModel } from "../model/records.js";
 import { RecordsScreen, ScreenHeader } from "./screens.js";
 
 const SCREEN_TITLE: Partial<Record<Screen, string>> = {
   records: "Rekorde",
+  history: "Deine Einheiten",
   goals: "Ziele",
   stats: "Trainingsentwicklung",
 };
@@ -128,11 +131,25 @@ export function AppShell({
   const [screen, setScreen] = useState<Screen>(initial);
   const replaceFailure = useOpenReplacement(trainingBackup, screen);
   const [kind, setKind] = useState<PlanKind>("strength");
-  const go = (next: Screen, k?: PlanKind) => {
+  /**
+   * What the user picked for the training card: a session (a missed one) or
+   * an open training to go on with.
+   */
+  const [picked, setPicked] = useState<string | null>(null);
+  const [resumed, setResumed] = useState<string | null>(null);
+  const go = (
+    next: Screen,
+    k?: PlanKind,
+    sessionId?: string,
+    workoutId?: string,
+  ) => {
     if (k) setKind(k);
+    setPicked(sessionId ?? null);
+    setResumed(workoutId ?? null);
     setScreen(next);
   };
   const back = () => setScreen("dashboard");
+  useTopOnChange(screen);
   const waiting = (
     <Waiting
       screen={screen}
@@ -170,7 +187,8 @@ export function AppShell({
       {screen === "training" && (
         <LiveTrainingScreen
           kind={kind}
-          sessionId={dashboard?.next?.sessionId ?? null}
+          sessionId={picked ?? dashboard?.next?.sessionId ?? null}
+          workoutId={resumed}
           watch={
             source?.watch_delivery === "delivered" ||
             source?.watch_delivery === "pending"
@@ -185,6 +203,17 @@ export function AppShell({
             onBack={back}
             records={recordsScreenModel(source.home)}
             runRecords={runRecordsScreenModel(source.home)}
+          />
+        ) : (
+          waiting
+        ))}
+      {screen === "history" &&
+        (source ? (
+          <HistoryCard
+            source={source}
+            workoutId={null}
+            onBack={back}
+            onAsk={onAsk}
           />
         ) : (
           waiting

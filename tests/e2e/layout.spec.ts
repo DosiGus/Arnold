@@ -76,7 +76,7 @@ const CASES: Case[] = [
       expect(app.getByRole("button", { name: "Ziel speichern" })).toBeVisible(),
   },
   screen("progress", "Trainingsentwicklung ansehen", /entwicklung/i),
-  screen("health", "Health Data", /Health/),
+  screen("health", "Gesundheit", /Gesundheit/),
   screen("settings", "Einstellungen", "Einstellungen"),
   screen("plan", "Trainingsplan", /plan/i),
   {

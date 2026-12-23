@@ -14,6 +14,7 @@ import {
 } from "../../shared/watch-contract.js";
 import type { Database } from "../db/database.js";
 import { mobilityDayInputsOf } from "../mobility/day.js";
+import { localDayOrNull } from "../reference-day.js";
 import {
   activePlanVersionId,
   hasWatchMobility,
@@ -27,6 +28,13 @@ export interface WatchReceiptState {
   plan_mark: string | null;
   /** MOB-006: the mobility mark the watch confirmed with it; null from an older app. */
   mobility_mark?: string | null;
+  /** The zone the watch was paired with. */
+  timezone?: string | null;
+  /**
+   * The mark this watch would load on its own day (the next session follows
+   * the calendar). Absent: `mark`.
+   */
+  current_mark?: string | null;
 }
 
 /** -1, 0 or 1 for two MAJOR.MINOR.PATCH strings; null when one is not semver. */
@@ -62,7 +70,7 @@ export function deliveryOf(
   if (
     watches.some(
       (w) =>
-        w.plan_mark === mark &&
+        w.plan_mark === (w.current_mark ?? mark) &&
         (mobilityMark === null || w.mobility_mark === mobilityMark),
     )
   )
@@ -71,12 +79,15 @@ export function deliveryOf(
   return "unknown";
 }
 
-/** The mark of what the watch would load now, or null without a plan. */
-export function currentPlanMark(dataset: ArnoldDataset): string | null {
+/** The mark of what the watch would load on `today`, or null without a plan. */
+export function currentPlanMark(
+  dataset: ArnoldDataset,
+  today: string | null = null,
+): string | null {
   try {
     // The watch routes never see runs or planned workouts (RUN-003); they do
     // see the plan's own cardio sessions (W5-03), so the mark must too.
-    return planMark(watchPlanView(dataset));
+    return planMark(watchPlanView(dataset), today);
   } catch {
     return null;
   }
@@ -104,7 +115,7 @@ export async function readWatchReceipts(
     async (c) =>
       (
         await c.query<WatchReceiptState>(
-          `select d.app_version, r.plan_mark, r.mobility_mark
+          `select d.app_version, d.timezone, r.plan_mark, r.mobility_mark
              from arnold.watch_devices d
              left join arnold.watch_plan_receipts r
                on r.user_id = d.user_id and r.device_id = d.device_id
@@ -120,11 +131,16 @@ export async function watchDelivery(
   db: Database,
   userId: string,
   dataset: ArnoldDataset,
+  now: Date = new Date(),
 ): Promise<WatchDelivery> {
   try {
+    const watches = await readWatchReceipts(db, userId);
     return deliveryOf(
       currentPlanMark(dataset),
-      await readWatchReceipts(db, userId),
+      watches.map((w) => ({
+        ...w,
+        current_mark: currentPlanMark(dataset, localDayOrNull(now, w.timezone)),
+      })),
       currentMobilityMark(dataset),
     );
   } catch {

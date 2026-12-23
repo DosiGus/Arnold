@@ -129,8 +129,8 @@ describe("goalRows", () => {
         }),
       ],
     } as unknown as ArnoldDashboardView["home"]);
-    expect(row!.current).toBe("–");
-    expect(row!.target).toBe("12 Wdh.");
+    expect(row!.current).toBe("Start 60 Wdh.");
+    expect(row!.target).toBe("Ziel 12 Wdh.");
     expect(row!.progress).toBeNull();
   });
 });

@@ -187,6 +187,7 @@ export function buildHomeAnalytics(
     runs,
     completedRunsOf(dataset as DatasetWithRunInputs),
     options.day_runs,
+    options.reference_date ?? null,
   );
 }
 

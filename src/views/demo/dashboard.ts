@@ -22,6 +22,28 @@ export type DashboardData = {
   hasPlan: boolean;
   next: { name: string; sub: string; sessionId?: string } | null;
   today: DashboardToday[];
+  /** Started, not finished trainings with sets, latest first. */
+  openTrainings?: {
+    workoutId: string;
+    sessionId: string | null;
+    title: string;
+    sub: string;
+  }[];
+  /**
+   * The next strength session when it is not today's (plans with fixed
+   * weekdays).
+   */
+  upcoming?: {
+    name: string;
+    when: string;
+    sessionId: string;
+    /** What the day is; absent once strength was trained today. */
+    title?: string;
+    /** Absent once strength was trained today: nothing to start then. */
+    startable?: true;
+    /** A session of this week that was missed: offered first. */
+    missed?: { name: string; weekday: string; sessionId: string };
+  };
   /** What else to say about today (nothing planned, next run). */
   todayNote?: { text: string; action?: { label: string; ask: string } };
   /** Mobility "Dranbleiben" in one line. */
@@ -54,6 +76,8 @@ export type DashboardData = {
     name: string;
     current: string;
     target: string;
+    /** Between the two; absent: " / ". */
+    separator?: string;
     progress: number | null;
   }[];
   records: { exercise: string; value: string; when: string }[];

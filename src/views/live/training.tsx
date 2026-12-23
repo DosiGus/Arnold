@@ -60,6 +60,8 @@ type OpenWorkout = WorkoutContext["workouts"][number];
 type Props = {
   kind: PlanKind;
   sessionId: string | null;
+  /** An open training to go on with, tapped on the overview. */
+  workoutId?: string | null;
   /** A watch is paired. */
   watch: boolean;
   backup: Backup;
@@ -226,7 +228,13 @@ const RUNNING = "training";
  * Strength training: opens today's session, or goes on with one that is
  * already open. Every tick is stored right away (model/training-sync.ts).
  */
-function LiveStrength({ sessionId, watch, backup, onBack }: Props) {
+function LiveStrength({
+  sessionId,
+  workoutId = null,
+  watch,
+  backup,
+  onBack,
+}: Props) {
   const sendFollowUp = useSendFollowUpMessage();
   const { call } = useArnoldTool("get_next_workout", WorkoutContextSchema);
   const { call: start_workout } = useArnoldTool(
@@ -408,6 +416,7 @@ function LiveStrength({ sessionId, watch, backup, onBack }: Props) {
       const state = kept?.snapshot();
       if (
         kept &&
+        (workoutId === null || state?.workoutId === workoutId) &&
         ((state?.phase === "closed" && kept.loose() > 0) ||
           (state?.phase === "open" &&
             (state.date ?? today) === today &&
@@ -438,6 +447,7 @@ function LiveStrength({ sessionId, watch, backup, onBack }: Props) {
         proposalFor(c, sessionId)?.session_id ?? null,
         today,
         call,
+        workoutId,
       );
       if (!open) return begin(c, false);
       if (!open.ask) return await resume(c, open.workout);

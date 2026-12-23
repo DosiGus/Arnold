@@ -207,7 +207,9 @@ describe("weekLoad (F82, P32, E5 W5-2)", () => {
       rpe_source: "none",
       rpe: null,
     });
-    expect(w.week_load_au).toBe(0);
+    // Mobility alone says nothing about the week: unknown, never "0".
+    expect(w.week_load_au).toBeNull();
+    expect(w.ratio).toBeNull();
   });
 
   test("unknown stays null, never 0 (I-18)", () => {
