@@ -41,7 +41,7 @@ import {
 } from "../model/training.js";
 import {
   finishReplacement,
-  ReplacementSchema,
+  replacementStep,
   TrainingSync,
   UnsavedSchema,
   type Replacement,
@@ -102,7 +102,7 @@ type Backup = {
   read: () => Unsaved | null;
   write: (unsaved: Unsaved | null) => void;
   /** A finished training whose predecessor is not taken back yet. */
-  readReplacement: () => Replacement | null;
+  readReplacement: () => unknown;
   writeReplacement: (open: Replacement | null) => void;
 };
 
@@ -129,6 +129,8 @@ export function useTrainingBackup(): {
     ) => {
       const { state: now, setState: set } = latest.current;
       if (JSON.stringify(now?.[key] ?? null) === JSON.stringify(value)) return;
+      // At once: the next write may come before the card renders again.
+      latest.current = { state: { ...now, [key]: value }, setState: set };
       set((s) => ({ ...s, [key]: value }));
     };
     return {
@@ -136,9 +138,7 @@ export function useTrainingBackup(): {
         UnsavedSchema.safeParse(latest.current.state?.unsaved_training).data ??
         null,
       write: (unsaved) => write("unsaved_training", unsaved),
-      readReplacement: () =>
-        ReplacementSchema.safeParse(latest.current.state?.open_replacement)
-          .data ?? null,
+      readReplacement: () => latest.current.state?.open_replacement ?? null,
       writeReplacement: (open) => write("open_replacement", open),
     };
   }, []);
@@ -170,15 +170,23 @@ export function useOpenReplacement(
   const requestId = useRef<string | null>(null);
   const busy = useRef(false);
   useEffect(() => {
-    const open = replacementOpen ? backup.readReplacement() : null;
-    // A training still in memory sends its own write again.
-    if (!open || busy.current || draftOf<TrainingSync>(RUNNING).value) return;
+    if (!replacementOpen || busy.current) return;
+    const note = backup.readReplacement();
+    const next = replacementStep(note, {
+      today: localDate(),
+      running: !!draftOf<TrainingSync>(RUNNING).value,
+    });
+    if (next.step === "drop") backup.writeReplacement(null);
+    if (next.step !== "go") return;
+    const stands = () =>
+      JSON.stringify(backup.readReplacement()) === JSON.stringify(note);
     busy.current = true;
     requestId.current ??= newRequestId();
     finishReplacement(
-      open,
+      next.open,
       {
         read,
+        stands,
         write: (_tool, args) => void_workout(args),
         completedOn: async (date) =>
           (
@@ -194,7 +202,8 @@ export function useOpenReplacement(
     )
       .then((result) => {
         requestId.current = null;
-        backup.writeReplacement(null);
+        // A newer decision has its own note.
+        if (stands()) backup.writeReplacement(null);
         setFailure(result.failure);
         if (result.done) dataChanged();
       })
@@ -305,19 +314,20 @@ function LiveStrength({ sessionId, watch, backup, onBack }: Props) {
       ...more,
     });
 
+  const noteReplacement = (t: TrainingSync) => {
+    const note = t.replacementNote();
+    if (note !== undefined) backup.writeReplacement(note);
+  };
+
   /** Shows a training and keeps it, with everything not stored yet. */
   const show = (next: TrainingSync) => {
     const draft = draftOf<TrainingSync>(RUNNING);
     draft.value = next;
     let phase = next.snapshot().phase;
-    let replacing = false;
     next.subscribe(() => {
       if (draftOf<TrainingSync>(RUNNING).value !== next) return;
       backup.write(next.unsaved());
-      // Only its own note: one from before a reload is not this training's.
-      const replacement = next.replacement();
-      if (replacement || replacing) backup.writeReplacement(replacement);
-      replacing = !!replacement;
+      noteReplacement(next);
       const now = next.snapshot().phase;
       if (now === phase) return;
       phase = now;
@@ -545,6 +555,7 @@ function LiveStrength({ sessionId, watch, backup, onBack }: Props) {
                   discarding.current?.snapshot().pending === "discard",
                 );
                 if (error) return setDiscardFailed(error);
+                if (discarding.current) noteReplacement(discarding.current);
                 discarding.current = null;
                 setAsking(null);
                 dataChanged();

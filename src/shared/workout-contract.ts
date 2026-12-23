@@ -461,7 +461,7 @@ export const WriteInputs = {
     replaced_by_workout_id: id
       .optional()
       .describe(
-        "Nur beim Ersetzen: das abgeschlossene Krafttraining desselben Tages, das bleibt. Es übernimmt die Messwerte der Uhr.",
+        "Nur beim Ersetzen: dasselbe Training, das es ersetzt (gleiche Einheit, gleicher Tag, abgeschlossen). Es übernimmt die Messwerte der Uhr.",
       ),
   }),
   create_exercise: z.strictObject({

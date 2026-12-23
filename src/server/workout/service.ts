@@ -230,6 +230,13 @@ function eventType(
   return events[operation];
 }
 
+/** The same strength session, saved for the same day: what Arnold asks about. */
+const isSavedTwin = (w: ArnoldWorkout, date: string, name: string | null) =>
+  w.status === "completed" &&
+  isStrengthWorkout(w) &&
+  w.workout_date_local === date &&
+  normalize(w.session_name_snapshot ?? "") === normalize(name ?? "");
+
 /**
  * The watch recording of a training that takes the place of another one: its
  * own, else the one of the replaced training (07 D-09). Recording and health
@@ -1297,12 +1304,8 @@ export class WorkoutLoggingService {
         if (operation === "complete_workout") {
           const finish = WriteInputs.complete_workout.parse(raw);
           const name = before.session_name_snapshot ?? "";
-          const twins = data.workouts.filter(
-            (w) =>
-              w.status === "completed" &&
-              isStrengthWorkout(w) &&
-              w.workout_date_local === before.workout_date_local &&
-              normalize(w.session_name_snapshot ?? "") === normalize(name),
+          const twins = data.workouts.filter((w) =>
+            isSavedTwin(w, before.workout_date_local, name),
           );
           if (isStrengthWorkout(before) && twins.length) {
             if (!finish.confirm_duplicate)
@@ -1496,11 +1499,8 @@ export class WorkoutLoggingService {
         // asks first, like it does for unusual values.
         const twins = data.workouts.filter(
           (w) =>
-            w.status === "completed" &&
-            isStrengthWorkout(w) &&
             w.workout_id !== replaced?.workout_id &&
-            w.workout_date_local === input.workout_date_local &&
-            normalize(w.session_name_snapshot ?? "") === normalize(name),
+            isSavedTwin(w, input.workout_date_local, name),
         );
         if (twins.length && !input.confirm_duplicate)
           throw new WriteError(
@@ -1641,14 +1641,18 @@ export class WorkoutLoggingService {
         if (
           by &&
           (by.workout_id === before.workout_id ||
-            by.workout_date_local !== before.workout_date_local ||
             [by, before].some(
-              (w) => w.status !== "completed" || !isStrengthWorkout(w),
+              (w) =>
+                !isSavedTwin(
+                  w,
+                  before.workout_date_local,
+                  before.session_name_snapshot,
+                ),
             ))
         )
           throw new WriteError(
             "INVALID_STATUS_TRANSITION",
-            "Ersetzen geht nur zwischen zwei abgeschlossenen Krafttrainings desselben Tages. Es wurde nichts geändert.",
+            "Ersetzen geht nur zwischen zwei abgeschlossenen Krafttrainings derselben Einheit am selben Tag. Es wurde nichts geändert.",
           );
         result.workout = this.voidWorkout(data, before, now, changes);
         // After the voided row: only one completed training may hold it.
