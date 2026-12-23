@@ -66,7 +66,7 @@ import {
   type LoggingOptions,
 } from "../workout/service.js";
 import { watchEntry, watchSegments } from "./watch.js";
-import { defaultFocus, strengthAround } from "./week.js";
+import { defaultFocus, effectiveRunProfile, strengthAround } from "./week.js";
 import {
   experienceOf,
   localDay,
@@ -515,7 +515,7 @@ export class RunService {
     const profile = data.runProfiles[0] ?? null;
     if (!profile)
       warnings.push(
-        "Noch kein Laufprofil: Arnold plant vorsichtig als Einsteiger und ohne Tempovorgaben. Das Laufprofil (Erfahrung, Referenzleistung) mit update_run_profile ergänzen.",
+        "Noch kein Laufprofil: Arnold plant vorsichtig und ohne Tempovorgaben. Das Laufprofil (Erfahrung, Referenzleistung) mit update_run_profile ergänzen.",
       );
     const environment =
       want.environment ?? profile?.preferred_environment ?? "outdoor";
@@ -523,7 +523,7 @@ export class RunService {
     const plan = buildRunPrescription({
       run_type: want.run_type,
       environment,
-      experience: experienceOf(profile),
+      experience: experienceOf(effectiveRunProfile(data)),
       minutes: want.minutes ?? null,
       meters: want.meters ?? null,
       level: want.level ?? 0,

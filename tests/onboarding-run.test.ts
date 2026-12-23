@@ -8,6 +8,7 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { createFixtureOnboarding } from "../src/server/onboarding/fixture";
+import { recordSetupRunProfile } from "../src/server/onboarding/run-profile";
 import { OnboardingService } from "../src/server/onboarding/service";
 import {
   GOAL_LABEL,
@@ -412,6 +413,60 @@ describe("the hand-over to the run profile", () => {
     const after = (await runtime.runs.dataset(undefined)).runProfiles;
     expect(after).toHaveLength(1);
     expect(after[0].row_revision).toBe(1);
+  });
+
+  it("records how long the user runs: a break does not make a beginner", async () => {
+    const runtime = createFixtureOnboarding();
+    const claim = await confirmed(
+      runtime.onboarding,
+      profileWith(
+        { primary_goal: "endurance_running" },
+        {
+          goal: "fitness",
+          background: { recent: "lt10", years: "1to3", pause: "3to12m" },
+        },
+      ),
+    );
+    const finished = await runtime.onboarding.finishSetup({
+      request_id: rid(),
+      ...claim,
+    });
+    expect(finished.ok, finished.error?.message).toBe(true);
+    const [profile] = (await runtime.runs.dataset(undefined)).runProfiles;
+    expect(profile!.running_experience_months).toBe(12);
+  });
+
+  it("keeps a more precise number of months and clears one the answer rules out", async () => {
+    const runtime = createFixtureOnboarding();
+    await runtime.runs.execute(
+      "update_run_profile",
+      {
+        request_id: rid(),
+        goal: "fitness",
+        runs_per_week: 2,
+        preferred_environment: "outdoor",
+        running_experience_months: 30,
+      },
+      undefined,
+    );
+    const stored = async () =>
+      (await runtime.runs.dataset(undefined)).runProfiles[0]!
+        .running_experience_months;
+    const write = (years: "lt1" | "1to3" | "gt3", changed: string) =>
+      recordSetupRunProfile(
+        runtime.runs,
+        { background: { recent: "gt10", years } },
+        changed,
+        undefined,
+        ["background"],
+      );
+    await write("1to3", "a");
+    expect(await stored()).toBe(30);
+    await write("gt3", "b");
+    expect(await stored()).toBe(36);
+    // "Under a year" names no number: 0 would say "just starting".
+    await write("lt1", "c");
+    expect(await stored()).toBeNull();
   });
 
   it("leaves the run profile alone when running is not chosen", async () => {

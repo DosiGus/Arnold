@@ -388,12 +388,53 @@ function runDetail(run: WeekRun): string {
     .join(" · ");
 }
 
-export function weekDays(days: Week["days"]) {
+type PlanUnit = NonNullable<Day["planned"]>[number];
+
+/** A unit of the plan that is not entered yet; never shown as a stored one. */
+function planItem(unit: PlanUnit) {
+  const { minutes_min: lo, minutes_max: hi } = unit;
+  return {
+    key: `plan-${unit.kind}-${unit.session_id}`,
+    name: unit.name,
+    detail: [
+      "laut Plan",
+      lo === null || hi === null
+        ? null
+        : lo === hi
+          ? minutesText(lo)
+          : `${Math.round(lo)}–${minutesText(hi)}`,
+      unit.adjusted ? "angepasst" : null,
+    ]
+      .filter(Boolean)
+      .join(" · "),
+    status: unit.status === "missed" ? "Nicht eingetragen" : "Geplant",
+    done: false,
+    resultId: null as string | null,
+  };
+}
+
+/** The open units of the plan without a fixed day. */
+export const openItems = (units: Week["open_units"]) =>
+  (units ?? []).map(planItem);
+
+/**
+ * `open` are the units without a day: while there are some, a day from
+ * `today` on with nothing on it is not called free.
+ */
+export function weekDays(
+  days: Week["days"],
+  open: Week["open_units"] = [],
+  today: string | null = null,
+) {
   return days.map((day) => ({
     date: day.date,
     name: WEEKDAY[day.weekday - 1]!,
     day: formatShortDay(day.date),
     today: day.is_today,
+    empty:
+      open.length > 0 && (today === null || day.date >= today)
+        ? "Nichts fest geplant"
+        : "Frei",
     items: [
       ...day.runs.map((run, i) => ({
         key: run.workout_id ?? `${run.session_id}-${i}`,
@@ -407,13 +448,25 @@ export function weekDays(days: Week["days"]) {
         key: s.workout_id,
         name: s.name ?? "Krafttraining",
         detail: s.working_sets === null ? "" : `${s.working_sets} Arbeitssätze`,
-        status: s.status === "completed" ? "Gemacht" : "Geplant",
+        status:
+          s.status === "completed"
+            ? "Gemacht"
+            : s.started
+              ? "Begonnen"
+              : "Geplant",
         done: s.status === "completed",
         resultId: null,
       })),
+      ...(day.planned ?? []).map(planItem),
     ],
   }));
 }
+
+/** The plan's run of today that nothing is entered for yet. */
+export const planRunToday = (week: Week) =>
+  week.days
+    .find((d) => d.date === week.today)
+    ?.planned?.find((u) => u.kind === "run") ?? null;
 
 /** Server hints name tools for the model; the user does not need them. */
 export const plainText = (text: string) =>
@@ -424,14 +477,17 @@ export function weekHeading(week: Week) {
   return {
     title: `${formatShortDay(week.week_start)} bis ${formatShortDay(week.week_end)}`,
     // "planned" counts what is still open, so it is not a total.
-    subtitle: `Läufe: ${s.runs_completed} gelaufen, ${s.runs_planned} offen · Kraft: ${s.strength_completed} gemacht, ${s.strength_planned} offen`,
+    subtitle: `Läufe: ${s.runs_completed} gelaufen, ${s.runs_open ?? s.runs_planned} offen · Kraft: ${s.strength_completed} gemacht, ${s.strength_open ?? s.strength_planned} offen`,
     missed:
       s.runs_missed > 0
         ? `${s.runs_missed} ${s.runs_missed === 1 ? "Lauf" : "Läufe"} verpasst.`
         : null,
-    notes: week.notes
-      .filter((n) => n.code !== "session_dropped")
-      .map((n) => plainText(n.text)),
+    // A session left out is said too: else the card hides what the chat says.
+    notes: week.notes.map((n) =>
+      n.code === "session_dropped"
+        ? `Nicht eingeplant – ${plainText(n.text)}`
+        : plainText(n.text),
+    ),
   };
 }
 
@@ -440,7 +496,8 @@ export function previewModel(result: ScheduleRunWeekResult) {
   return {
     title: `${formatShortDay(result.from)} bis ${formatShortDay(result.to)}`,
     subtitle: "Noch nichts gespeichert.",
-    days: weekDays(result.days).map((d) => ({
+    open: openItems(result.open_units),
+    days: weekDays(result.days, result.open_units, result.from).map((d) => ({
       ...d,
       // A preview has no stored results to open.
       items: d.items.map((i) => ({ ...i, resultId: null })),
@@ -588,12 +645,35 @@ export type RunDraft = {
   raceDate: string;
 };
 
+/*
+ * The setup asks "how long" in three steps, not in months: 12 and 36 stand for
+ * "at least one year" and "three years or more". They are shown as that, never
+ * as a number the user entered.
+ */
+const MONTHS_AS_ANSWER: Record<number, string> = {
+  12: "mindestens 1 Jahr",
+  36: "mindestens 3 Jahre",
+};
+const shownMonths = (profile: RunProfileResponse["profile"]) => {
+  const months = profile?.running_experience_months ?? null;
+  return months !== null && months in MONTHS_AS_ANSWER ? null : months;
+};
+
+/** What Arnold knows about "how long" where the months field stays empty. */
+export function experienceAnswer(data: RunProfileResponse): string | null {
+  const months = data.profile?.running_experience_months ?? null;
+  if (months !== null) return MONTHS_AS_ANSWER[months] ?? null;
+  const said = data.derived.experience_said;
+  if (!said) return null;
+  return said === "under_1_year" ? "unter 1 Jahr" : "mindestens 1 Jahr";
+}
+
 export function runDraft(profile: RunProfileResponse["profile"]): RunDraft {
   return {
     goal: profile?.goal ?? null,
     perWeek: profile?.runs_per_week ?? null,
     environment: profile?.preferred_environment ?? null,
-    months: profile?.running_experience_months?.toString() ?? "",
+    months: shownMonths(profile)?.toString() ?? "",
     raceDate: profile?.race_date ?? "",
   };
 }
@@ -622,8 +702,8 @@ export function runProfileInput(
     input.runs_per_week = draft.perWeek;
   if (draft.environment && draft.environment !== profile?.preferred_environment)
     input.preferred_environment = draft.environment;
-  if (months !== (profile?.running_experience_months ?? null))
-    input.running_experience_months = months;
+  // An empty field over an answer of the setup changes nothing.
+  if (months !== shownMonths(profile)) input.running_experience_months = months;
   if (date !== (profile?.race_date ?? null)) input.race_date = date;
   if (!profile) {
     if (!draft.goal || draft.perWeek === null || !draft.environment)

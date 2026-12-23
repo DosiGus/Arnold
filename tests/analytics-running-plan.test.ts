@@ -86,9 +86,10 @@ describe("catalog", () => {
         base_minutes_per_week: minutes,
       });
     expect(e(null, 200)).toBe("beginner");
-    expect(e(12, null)).toBe("beginner");
-    expect(e(2, 300)).toBe("beginner");
-    expect(e(36, 89)).toBe("beginner");
+    // Beginner is under a year of running, whatever the weekly minutes.
+    expect(e(11, 300)).toBe("beginner");
+    expect(e(12, null)).toBe("intermediate");
+    expect(e(36, 89)).toBe("intermediate");
     expect(e(12, 120)).toBe("intermediate");
     expect(e(23, 400)).toBe("intermediate");
     expect(e(24, 239)).toBe("intermediate");

@@ -504,6 +504,21 @@ describe("answers changed after the setup (B7)", () => {
     );
   });
 
+  as("takes the running experience back with its answer", async () => {
+    const s = await done();
+    const months = async () =>
+      (await s.store.read()).runProfiles[0]!.running_experience_months;
+    expect(await months()).toBe(12);
+    s.ok(
+      await s.save({
+        training: { run: { background: { recent: "gt10", years: "gt3" } } },
+      }),
+    );
+    expect(await months()).toBe(36);
+    s.ok(await restore(s));
+    expect(await months()).toBe(12);
+  });
+
   as("takes a newly created run profile back to neutral values", async () => {
     const s = await done(STRENGTH);
     expect((await s.store.read()).runProfiles).toHaveLength(0);
