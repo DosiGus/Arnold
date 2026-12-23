@@ -495,6 +495,12 @@ export const ArnoldHomeSchema = z.object({
       has_run_plan: z.boolean(),
       /** ISO weekdays (1 = Monday) of the plan's runs. Absent: older server. */
       plan_run_weekdays: z.array(z.number().int().min(1).max(7)).optional(),
+      /** Runs saved for this week and not done. Absent: older server. */
+      week_planned_runs: z.array(HomeRunDaySchema).optional(),
+      /** Nothing planned or done today (plans with fixed weekdays only). */
+      free: z.boolean().optional(),
+      /** Own cardio planned today and not done. Absent: older server. */
+      cardio_planned: z.boolean().optional(),
     })
     .nullable()
     .optional(),
@@ -506,6 +512,8 @@ export const ArnoldHomeSchema = z.object({
       session_id: ArnoldIdSchema,
       session_name: z.string().min(1),
       exercise_count: count,
+      /** The planned day; null or absent for a plan without fixed weekdays. */
+      date: isoDate.nullable().optional(),
     })
     .nullable(),
   streak: z.object({

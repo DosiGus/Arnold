@@ -346,6 +346,35 @@ export const ARNOLD_INSTRUCTIONS = [
   "Mobility: Mobility und Morgenroutine zählen weder als Trainingstag noch als Last. Den Wunsch speichert update_mobility_profile, die Übersicht mit Dranbleiben liefert get_mobility_overview, Karten zeigt show_arnold_mobility (mobility_today, mobility_result, mobility_setup). „Ich will auch Mobility“: Wunsch speichern oder die Karte mobility_setup zeigen, dann den Plan mit update_plan_draft ändern (add_mobility_session, update_mobility_session, remove_mobility_session), danach validate_training_plan, compare_plan_versions und die Karte plan_change; aktiviert wird nur nach einem Ja. Eine gemachte Routine („Morgenroutine gemacht“) sofort mit log_mobility speichern, ohne Coaching. Sekunden und Dauern legt Arnold fest, nie selbst. Nennt der Nutzer Schmerz: Routine abbrechen, nichts speichern, keine Diagnose, bei anhaltendem Schmerz zu Ärztin oder Arzt raten.",
 ].join(" ");
 
+const WEEKDAY_LONG = [
+  "Sonntag",
+  "Montag",
+  "Dienstag",
+  "Mittwoch",
+  "Donnerstag",
+  "Freitag",
+  "Samstag",
+];
+
+/**
+ * The same as the card's "Heute ist frei": the next strength unit belongs to
+ * a later day. Null when it is today's, or no day is known.
+ */
+function laterUnitHint(
+  view: ReturnType<typeof buildDashboardView>,
+  day: ReferenceDay,
+): string | null {
+  const next = view.home.next_session;
+  if (day.source !== "timezone" || !next?.date || next.date === day.date)
+    return null;
+  const [, month, date] = next.date.split("-").map(Number);
+  const weekday = WEEKDAY_LONG[new Date(`${next.date}T00:00:00Z`).getUTCDay()];
+  const state = view.home.today?.free
+    ? "Heute ist frei"
+    : "Heute steht kein Krafttraining an";
+  return `${state}: das so sagen, keine Einheit als heutige nennen. Nächste Einheit ist „${next.session_name}“ am ${weekday}, ${date}.${month}.; sie lässt sich trotzdem heute starten.`;
+}
+
 /**
  * What the chat says under the start screen: the next step in one or two
  * short sentences. The card shows every number, so the chat repeats none.
@@ -355,6 +384,7 @@ function welcomeHint(
   day: ReferenceDay,
 ): string {
   const next = view.home.next_session?.session_name;
+  const later = laterUnitHint(view, day);
   // Without a known zone nothing counts as "today".
   const trainedToday =
     day.source === "timezone" &&
@@ -362,9 +392,10 @@ function welcomeHint(
   const lead =
     "Startansicht geöffnet. Begrüße den Nutzer in höchstens zwei kurzen, vorlesbaren Sätzen, per du, ohne Liste, ohne Zahlen aus der Karte und ohne Knöpfe oder Kacheln zu erklären.";
   if (view.state === "empty_history" || view.state === "empty_catalog")
-    return `${lead} Es gibt noch kein gespeichertes Training: zum ersten Training einladen.`;
+    return `${lead} Es gibt noch kein gespeichertes Training: zum ersten Training einladen.${later ? ` ${later}` : ""}`;
   if (trainedToday)
     return `${lead} Heute wurde schon trainiert: kurz anerkennen, kein weiteres Training vorschlagen.`;
+  if (later) return `${lead} ${later}`;
   if (next)
     return `${lead} Als Nächstes steht „${next}“ an: dazu einladen, bei „Heute“ auf „Starten“ zu tippen.`;
   return `${lead} Den nächsten Schritt kurz nennen.`;
@@ -642,14 +673,20 @@ export function createArnoldMcpServer(
             "Die Arnold-Plankarte lädt die gewählte Planversion. Den Inhalt im Chat nicht wiederholen.",
           );
         const workouts = view.kpis.find((k) => k.key === "workouts")?.value;
+        // The training card answers "what is on today?" too.
+        const later = input.card === "today" ? laterUnitHint(view, day) : null;
         return result(
           view,
           view.state === "empty_history"
-            ? `${sourceLabel}: Die Trainingsdatenbasis ist bereit, es sind noch keine Trainings erfasst.`
+            ? `${sourceLabel}: Die Trainingsdatenbasis ist bereit, es sind noch keine Trainings erfasst.${later ? ` ${later}` : ""}`
             : view.state === "master_template"
               ? `${sourceLabel}: Master-Vorlage ohne persönliche Trainingsdaten.`
               : `${sourceLabel}: ${workouts ?? 0} Trainingseinheiten im Zeitraum.${
-                  input.card ? "" : ` ${welcomeHint(view, day)}`
+                  input.card
+                    ? later
+                      ? ` ${later}`
+                      : ""
+                    : ` ${welcomeHint(view, day)}`
                 }`,
         );
       } catch (error) {
@@ -716,13 +753,14 @@ export function createArnoldMcpServer(
           now,
         );
         const volume = view.kpis.find((k) => k.key === "nominal_volume");
+        const later = laterUnitHint(view, day);
         return result(
           view,
           `Trainingsüberblick (${sourceLabel}): ${view.totals.workouts_in_period} Einheiten, ${view.totals.sets_in_period} Sätze${
             volume?.value === null
               ? ", Volumen nicht berechenbar"
               : `, ${formatNumber(volume?.value ?? 0)} kg nominales Volumen`
-          }.`,
+          }.${later ? ` ${later}` : ""}`,
         );
       } catch (error) {
         return failure(error);

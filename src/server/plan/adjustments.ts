@@ -413,7 +413,7 @@ export class PlanAdjustmentService {
         );
 
     // "today": already trained today, or nothing due, is said, not adjusted.
-    const next = nextSession(prepareAnalyticsInput(dataset, ALL));
+    const next = nextSession(prepareAnalyticsInput(dataset, ALL), today);
     if (input.kind === "today") {
       const trained = dataset.workouts.some(
         (w) =>

@@ -16,6 +16,12 @@ import {
   type MobilityDoneEntry,
   type MobilityPlannedEntry,
 } from "../../analytics/mobility/adherence.js";
+import { strengthScheduleOf } from "../../analytics/home.js";
+import {
+  hasFixedDays,
+  scheduledSession,
+  type StrengthSchedule,
+} from "../../analytics/schedule.js";
 import {
   isMobilityWorkout,
   isStrengthWorkout,
@@ -59,6 +65,8 @@ export type MobilityDayInputs = Readonly<{
   sessions: readonly MobilityDaySession[];
   /** The strength session that comes next in the active plan; null if none. */
   next_strength_session_id: string | null;
+  /** Weekdays and completed strength trainings; absent: none known. */
+  strength_schedule?: StrengthSchedule;
   /** Completed strength workouts of the sessions mobility follows. */
   strength_done: readonly Readonly<{
     date_local: string;
@@ -166,6 +174,7 @@ export function mobilityDayInputsOf(dataset: ArnoldDataset): MobilityDayInputs {
     plan_activated_at_utc: plan?.activated_at_utc ?? null,
     sessions,
     next_strength_session_id: next,
+    strength_schedule: strengthScheduleOf(dataset),
     strength_done: strengthDone,
     done: dataset.workouts
       .filter((w) => isMobilityWorkout(w) && w.status === "completed")
@@ -192,9 +201,32 @@ export type MobilityDueToday = Readonly<{
 }>;
 
 /**
+ * The strength sessions a routine can follow on `today`: the ones trained
+ * today; without a training yet, the one planned for today. A plan without
+ * fixed weekdays plans no day, so there it is the next one.
+ */
+function strengthOfDay(inputs: MobilityDayInputs, today: string) {
+  const trained = new Set(
+    inputs.strength_done
+      .filter((d) => d.date_local === today)
+      .map((d) => d.session_id),
+  );
+  const schedule = inputs.strength_schedule;
+  if (trained.size || schedule?.done.some((d) => d.date_local === today))
+    return trained;
+  if (schedule && hasFixedDays(schedule.sessions)) {
+    const due = scheduledSession(schedule, today);
+    return new Set(due?.date === today ? [due.session_id] : []);
+  }
+  return new Set(
+    inputs.next_strength_session_id ? [inputs.next_strength_session_id] : [],
+  );
+}
+
+/**
  * The routines due on `today`: the morning routine and own-day sessions by
- * weekday; a session after strength only when its strength session is the next
- * one (or was done today, so the routine can still follow it), otherwise not.
+ * weekday; a session after strength only with a strength session planned or
+ * done today (`strengthOfDay`), never with the one that comes after.
  */
 export function mobilityDueToday(
   inputs: MobilityDayInputs,
@@ -206,18 +238,12 @@ export function mobilityDueToday(
       .filter((d) => d.date_local === today && d.session_id !== null)
       .map((d) => d.session_id),
   );
-  const trainedToday = new Set(
-    inputs.strength_done
-      .filter((d) => d.date_local === today)
-      .map((d) => d.session_id),
-  );
+  const strength = strengthOfDay(inputs, today);
   return inputs.sessions
     .filter((s) =>
       s.placement === "own_day"
         ? s.weekdays.includes(weekday)
-        : s.after_session_id !== null &&
-          (s.after_session_id === inputs.next_strength_session_id ||
-            trainedToday.has(s.after_session_id)),
+        : s.after_session_id !== null && strength.has(s.after_session_id),
     )
     .map((session) => ({ session, done: doneToday.has(session.session_id) }));
 }

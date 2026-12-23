@@ -125,7 +125,8 @@ Die Engine ist rein und deterministisch; Ergebnisse tragen die Version der Konve
 Alles kommt aus `src/analytics` (`home.ts`, `scores.ts`, `goals.ts`, `run-records.ts`); der Presenter ergänzt nur Namen.
 
 - **Serie:** Wochen am Stück mit erreichtem Wochenziel des aktiven Plans, egal an welchen Tagen. Die laufende Woche bricht sie nie. Ohne Plan keine Serie.
-- **Rekorde:** nur Verbesserungen aus abgeschlossenen Trainings; je Übung und Training höchstens einer. Laufzeiten nur gemessen, Laufband zählt nicht für Strecken.
+- **Rekorde:** nur Verbesserungen aus abgeschlossenen Trainings gegenüber früheren Trainings (das erste Training einer Übung ist der Ausgangswert); je Übung und Training höchstens einer. Laufzeiten nur gemessen, Laufband zählt nicht für Strecken.
+- **Nächste Krafteinheit:** Haben alle Einheiten einen festen Wochentag, zählt der Kalender (`schedule.ts`): Verpasstes wird nicht nachgeholt. Sonst zählt die Reihenfolge. Mobility nach dem Krafttraining gehört nur zur heute geplanten oder gemachten Einheit.
 - **Ziele** speichern Art, Bezug, Ziel- und Startwert; der Stand wird immer berechnet. Je Art und Bezug ein aktives Ziel.
 - **Scores:** Die Erholung nutzt Uhr- und Garmin-Werte nur mit Einwilligung `garmin_health`. Zu wenig Daten heißt `insufficient_data` mit Grund, nie 0.
 - Ein zweiter Gewichtseintrag am selben Tag verwirft den ersten.

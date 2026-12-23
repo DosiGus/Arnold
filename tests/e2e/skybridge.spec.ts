@@ -122,8 +122,8 @@ test("the plan marks the exercise of a goal", async ({ page }) => {
 
 test("health data shows the watch values", async ({ page }) => {
   const { app, errors } = await overview(page);
-  await app.getByRole("button", { name: "Health Data" }).click();
-  await expect(app.getByRole("heading", { name: /Health/ })).toBeVisible();
+  await app.getByRole("button", { name: "Gesundheit" }).click();
+  await expect(app.getByRole("heading", { name: /Gesundheit/ })).toBeVisible();
   await shot(page, "health");
   expect(errors).toEqual([]);
 });

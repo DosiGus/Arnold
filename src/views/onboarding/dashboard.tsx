@@ -243,6 +243,36 @@ function TodayNote({
   );
 }
 
+/**
+ * The next strength session when today is not its day: said as such, and
+ * still startable.
+ */
+function Upcoming({
+  free,
+  unit,
+  onStart,
+}: {
+  free: boolean;
+  unit: NonNullable<DashboardData["upcoming"]>;
+  onStart: () => void;
+}) {
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex flex-col gap-0.5">
+        <p className="m-0 font-medium">
+          {free ? "Heute ist frei" : "Heute steht kein Krafttraining an"}
+        </p>
+        <p className="m-0 text-sm text-secondary">
+          Nächste Einheit: {unit.name} ({unit.when})
+        </p>
+      </div>
+      <Button color="secondary" variant="soft" block onClick={onStart}>
+        Trotzdem starten
+      </Button>
+    </div>
+  );
+}
+
 /** What the server says about the newest training, until it is dismissed. */
 function Recap({
   recap,
@@ -290,7 +320,7 @@ function Recap({
       )}
       {recap.weekLoad && (
         <div className="flex items-baseline justify-between gap-3 border-t border-subtle pt-2 text-sm">
-          <span className="text-secondary">Wochenlast</span>
+          <span className="text-secondary">Belastung bisher</span>
           <span className="tabular-nums">{recap.weekLoad}</span>
         </div>
       )}
@@ -519,6 +549,7 @@ export type Screen =
   | "plan"
   | "training"
   | "records"
+  | "history"
   | "goals"
   | "stats"
   | "settings"
@@ -590,7 +621,8 @@ export function Dashboard({
           />
         )}
 
-        <div className="grid grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] gap-2">
+        {/* Side by side only where both fit; on a phone one under the other. */}
+        <div className="grid grid-cols-1 gap-2 min-[30rem]:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
           <section className="flex min-w-0 flex-col justify-center rounded-2xl border border-subtle bg-surface p-3">
             <div
               aria-label="Scores"
@@ -614,7 +646,7 @@ export function Dashboard({
                           {s.value ?? "–"}
                         </span>
                       </span>
-                      <span className="w-full min-w-0 truncate text-center text-[11px] leading-tight text-secondary">
+                      <span className="w-full min-w-0 text-center text-[11px] leading-tight break-words text-secondary">
                         {s.name}
                       </span>
                       {/* The name starts with the visible text. */}
@@ -644,8 +676,8 @@ export function Dashboard({
 
           <section className="flex min-w-0 flex-col justify-center gap-2 rounded-2xl border border-subtle bg-surface p-3">
             <div className="flex items-baseline justify-between gap-2">
-              <h3 className="m-0 truncate text-xs font-medium">Diese Woche</h3>
-              <span className="text-sm font-semibold tabular-nums">
+              <h3 className="m-0 text-xs font-medium">Diese Woche</h3>
+              <span className="shrink-0 text-sm font-semibold whitespace-nowrap tabular-nums">
                 {d.week.goal === null ? (
                   d.week.done || "–"
                 ) : (
@@ -729,7 +761,7 @@ export function Dashboard({
             block
             onClick={() => go("health")}
           >
-            Health Data
+            Gesundheit
             <ArrowUpRight className="size-4" />
           </Button>
           <Button
@@ -748,10 +780,19 @@ export function Dashboard({
           <Card title="Heute">
             {d.hasPlan ? (
               <>
-                <TodayNote
-                  note={d.todayNote ?? { text: "Heute steht nichts an." }}
-                  onAsk={onAsk}
-                />
+                {d.upcoming && (
+                  <Upcoming
+                    free={d.freeDay === true}
+                    unit={d.upcoming}
+                    onStart={() => go("training", "strength")}
+                  />
+                )}
+                {(d.todayNote || !d.upcoming) && (
+                  <TodayNote
+                    note={d.todayNote ?? { text: "Heute steht nichts an." }}
+                    onAsk={onAsk}
+                  />
+                )}
                 {d.mobilityNote && (
                   <p className="m-0 text-sm text-secondary">{d.mobilityNote}</p>
                 )}
@@ -808,11 +849,11 @@ export function Dashboard({
                     >
                       <span className="flex min-w-0 flex-col">
                         <span
-                          className={`truncate ${done ? "text-secondary line-through" : "font-medium"}`}
+                          className={`break-words ${done ? "text-secondary line-through" : "font-medium"}`}
                         >
                           {t.title}
                         </span>
-                        <span className="truncate text-sm text-secondary">
+                        <span className="text-sm break-words text-secondary">
                           {KIND_LABEL[t.kind]} · {t.sub}
                         </span>
                       </span>
@@ -834,8 +875,15 @@ export function Dashboard({
                 );
               })}
             </ol>
-            {(d.todayNote || d.mobilityNote) && (
+            {(d.upcoming || d.todayNote || d.mobilityNote) && (
               <div className="mt-3 flex flex-col gap-2">
+                {d.upcoming && (
+                  <Upcoming
+                    free={d.freeDay === true}
+                    unit={d.upcoming}
+                    onStart={() => go("training", "strength")}
+                  />
+                )}
                 {d.todayNote && <TodayNote note={d.todayNote} onAsk={onAsk} />}
                 {d.mobilityNote && (
                   <p className="m-0 text-sm text-secondary">{d.mobilityNote}</p>
@@ -851,11 +899,12 @@ export function Dashboard({
           empty="Noch keine Ziele. Leg dein erstes Ziel an."
           rows={d.goals.map((g) => (
             <div key={g.name} className="flex flex-col gap-2">
-              <div className="flex items-baseline justify-between gap-3">
-                <span>{g.name}</span>
+              <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+                <span className="min-w-0 break-words">{g.name}</span>
                 <span className="text-sm tabular-nums text-secondary">
-                  <span className="font-medium text-default">{g.current}</span>{" "}
-                  / {g.target}
+                  <span className="font-medium text-default">{g.current}</span>
+                  {g.separator ?? " / "}
+                  {g.target}
                 </span>
               </div>
               <Bar value={g.progress} label={`${g.name} Fortschritt`} />
@@ -882,13 +931,15 @@ export function Dashboard({
               key={r.exercise}
               className="flex items-center justify-between gap-3"
             >
-              <span className="flex flex-col">
+              <span className="flex min-w-0 flex-col break-words">
                 <span>{r.exercise}</span>
                 {r.when && (
                   <span className="text-sm text-secondary">{r.when}</span>
                 )}
               </span>
-              <span className="font-medium tabular-nums">{r.value}</span>
+              <span className="shrink-0 font-medium tabular-nums">
+                {r.value}
+              </span>
             </div>
           ))}
           footer={
@@ -904,6 +955,15 @@ export function Dashboard({
         />
 
         <div className="flex flex-col gap-2">
+          <Button
+            color="secondary"
+            variant="soft"
+            size="lg"
+            block
+            onClick={() => go("history")}
+          >
+            Deine Einheiten
+          </Button>
           <Button
             color="secondary"
             variant="soft"

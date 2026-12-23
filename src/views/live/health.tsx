@@ -16,7 +16,7 @@ import {
 import { HealthScreen, ScreenHeader } from "../onboarding/screens.js";
 
 /**
- * The Health Data screen on the user's own Garmin values (`get_health_data`,
+ * The health data screen on the user's own Garmin values (`get_health_data`,
  * app only). Without consent no value is read; the screen says so and leads to
  * the consent in the settings. Where no values can come, or none have come
  * yet, it says that in one sentence instead of showing empty tiles.
@@ -40,7 +40,7 @@ export function LiveHealthScreen({
   if (failed)
     return (
       <div className="flex flex-col gap-5">
-        <ScreenHeader title="Health Data" onBack={onBack} />
+        <ScreenHeader title="Gesundheitsdaten" onBack={onBack} />
         <Alert
           color="danger"
           variant="soft"
@@ -49,11 +49,13 @@ export function LiveHealthScreen({
       </div>
     );
   if (!data)
-    return <p className="m-0 text-secondary">Health Data wird geladen …</p>;
+    return (
+      <p className="m-0 text-secondary">Gesundheitsdaten werden geladen …</p>
+    );
   const s = data.summary;
   if (!s || s.latest_date === null)
     return (
-      <DataLLM content="Health-Data-Karte: keine Gesundheitswerte vorhanden.">
+      <DataLLM content="Gesundheitsdaten-Karte: keine Gesundheitswerte vorhanden.">
         <HealthEmpty
           status={data.status}
           freshness={data.freshness}
@@ -63,7 +65,7 @@ export function LiveHealthScreen({
       </DataLLM>
     );
   return (
-    <DataLLM content={`Health-Data-Karte: Werte bis ${s.latest_date}.`}>
+    <DataLLM content={`Gesundheitsdaten-Karte: Werte bis ${s.latest_date}.`}>
       <HealthScreen
         onBack={onBack}
         data={healthModel(s)}
@@ -106,7 +108,7 @@ export function HealthEmpty({
 }) {
   return (
     <div className="flex flex-col gap-5">
-      <ScreenHeader title="Health Data" onBack={onBack} />
+      <ScreenHeader title="Gesundheitsdaten" onBack={onBack} />
       <Alert color="info" variant="soft" title={healthEmptyText(status)} />
       <HealthNotices freshness={freshness} />
       {status !== "not_connected" && (

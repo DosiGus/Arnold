@@ -22,6 +22,13 @@ export type DashboardData = {
   hasPlan: boolean;
   next: { name: string; sub: string; sessionId?: string } | null;
   today: DashboardToday[];
+  /** Nothing is planned today: "Heute ist frei". */
+  freeDay?: boolean;
+  /**
+   * The next strength session when it is not today's (plans with fixed
+   * weekdays). It can still be started.
+   */
+  upcoming?: { name: string; when: string };
   /** What else to say about today (nothing planned, next run). */
   todayNote?: { text: string; action?: { label: string; ask: string } };
   /** Mobility "Dranbleiben" in one line. */
@@ -54,6 +61,8 @@ export type DashboardData = {
     name: string;
     current: string;
     target: string;
+    /** Between the two; absent: " / ". */
+    separator?: string;
     progress: number | null;
   }[];
   records: { exercise: string; value: string; when: string }[];

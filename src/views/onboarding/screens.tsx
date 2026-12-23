@@ -910,7 +910,9 @@ export function GoalsScreen({
                   <div className="flex w-full items-baseline justify-between gap-3">
                     <span>{g.name}</span>
                     <span className="text-sm tabular-nums text-secondary">
-                      {g.current} / {g.target}
+                      {g.current}
+                      {g.separator ?? " / "}
+                      {g.target}
                     </span>
                   </div>
                   <Bar value={g.progress} label={`${g.name} Fortschritt`} />
@@ -1431,7 +1433,7 @@ export function HealthScreen({
   ];
   return (
     <div className="flex flex-col gap-5">
-      <ScreenHeader title="Health Data" onBack={onBack} />
+      <ScreenHeader title="Gesundheitsdaten" onBack={onBack} />
       <p className="m-0 text-sm text-secondary">
         Das sammelt deine Garmin-Uhr. Arnold liest diese Werte nur mit deiner
         Einwilligung und nutzt sie für die Erholung.

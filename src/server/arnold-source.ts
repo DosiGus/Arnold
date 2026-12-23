@@ -228,7 +228,7 @@ export function storeSource(
       // applies now has run sessions.
       const homeRuns = homeRunsOf(trainingView(parsed.data, new Date()));
       const withRuns: DatasetWithRunDays & DatasetWithHomeRuns =
-        homeRuns.has_run_plan || homeRuns.runs.length
+        homeRuns.has_run_plan || homeRuns.runs.length || homeRuns.cardio
           ? { ...withDays, homeRuns }
           : withDays;
       // MOB-005: the mobility facts travel next to the strength view, as the

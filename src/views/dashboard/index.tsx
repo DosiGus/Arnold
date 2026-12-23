@@ -26,6 +26,7 @@ import { RunCards } from "../live/card-run.js";
 import { LivePlanScreen } from "../live/plan.js";
 import { DeleteCard, PairCard, WatchesCard } from "../live/card-watches.js";
 import { dashboardModel } from "../model/dashboard.js";
+import { useTopOnChange } from "../live/scroll-top.js";
 import {
   dashboardTarget,
   openingOf,
@@ -64,6 +65,8 @@ export default function DashboardView() {
     responseMetadata: Record<string, unknown>;
   }>();
   const [overview, setOverview] = useState(false);
+  // "Dashboard" on a chat card is a new page as well.
+  useTopOnChange(overview ? "overview" : "opened");
   if (info.isPending)
     return <p className="p-4 text-secondary">Karte wird geladen …</p>;
   const opening = openingOf(info.output, info.responseMetadata, info.input);
@@ -212,6 +215,9 @@ function Overview({ focused }: { focused: boolean }) {
   const [left, setLeft] = useState(false);
   const [editing, setEditing] = useState(false);
 
+  // Leaving the focused card or the answers is a new page as well.
+  useTopOnChange(editing ? "answers" : left ? "overview" : "opened");
+
   const view = fresh ?? (opening.status === "ok" ? opening.data : null);
   const changed = () => {
     setFailed(false);
@@ -273,7 +279,7 @@ function Overview({ focused }: { focused: boolean }) {
         />
       ) : (
         <DataLLM
-          content={`Arnold-Überblick: Woche ${d.week.done}${d.week.goal === null ? "" : ` von ${d.week.goal}`} Trainingstagen, ${d.goals.length} Ziele, nächstes Training ${d.next?.name ?? "keins geplant"}.`}
+          content={`Arnold-Überblick: Woche ${d.week.done}${d.week.goal === null ? "" : ` von ${d.week.goal}`} Trainingstagen, ${d.goals.length} Ziele, ${d.freeDay ? "heute ist frei, " : ""}nächstes Training ${d.upcoming ? `${d.upcoming.name} (${d.upcoming.when})` : (d.next?.name ?? "keins geplant")}.`}
         >
           <AppShell
             initial={

@@ -774,6 +774,14 @@ function homeMobility(
   };
 }
 
+/** A plan without fixed days carries no `date` at all. */
+function nextSessionView({
+  date,
+  ...next
+}: NonNullable<HomeAnalytics["next_session"]>) {
+  return date ? { ...next, date } : next;
+}
+
 function homeView(
   dataset: ArnoldDataset,
   names: ReadonlyMap<string, string>,
@@ -839,10 +847,17 @@ function homeView(
           ...(home.today.plan_run_weekdays.length
             ? { plan_run_weekdays: [...home.today.plan_run_weekdays] }
             : {}),
+          ...(home.today.week_planned_runs.length
+            ? {
+                week_planned_runs: home.today.week_planned_runs.map(runDay),
+              }
+            : {}),
+          ...(home.today.free ? { free: true } : {}),
+          ...(home.today.cardio_planned ? { cardio_planned: true } : {}),
         }
       : null,
     week_sessions: home.week_sessions.map(doneSession),
-    next_session: home.next_session,
+    next_session: home.next_session && nextSessionView(home.next_session),
     streak: {
       ...home.streak,
       weeks: home.streak.weeks.map((w) => ({ ...w })),

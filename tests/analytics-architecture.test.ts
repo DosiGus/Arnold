@@ -31,6 +31,7 @@ const EXISTING_FILES = [
   "quality.ts",
   "recap.ts",
   "recording.ts",
+  "schedule.ts",
   "records.ts",
   "run-records.ts",
   "running/adaptation.ts",

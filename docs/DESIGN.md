@@ -20,7 +20,7 @@ Neutraler Trainingsbegleiter im ChatGPT-Chat: klare Aktionen, echter Fortschritt
 
 ## Überblick
 
-Von oben nach unten: „Dein Überblick“; einmalig der **Rückblick** auf ein neues Training (Badge, „Geschafft: …“, Rekorde und Wochenziel, höchstens ein „Nächstes Mal: …“, „Nächstes Training ansehen“ und „Verstanden“); während einer Anpassung auf Zeit der Hinweis mit „Anpassung ansehen“; die drei Scores (Ring, Popover mit den Bestandteilen) neben „Diese Woche“ (sieben Punkte, Popover je Trainingstag); „Health Data“ (nur wenn es Werte geben kann) und „Trainingsplan“; „Heute“ als Zeitleiste je Art mit „Starten“; „Ziele“ und „Rekorde“ mit angeschnittener Liste, Aufklapp-Pfeil und festem Knopf; „Trainingsentwicklung ansehen“ und „Einstellungen“.
+Von oben nach unten: „Dein Überblick“; einmalig der **Rückblick** auf ein neues Training (Badge, „Geschafft: …“, Rekorde und Wochenziel, höchstens ein „Nächstes Mal: …“, „Nächstes Training ansehen“ und „Verstanden“); während einer Anpassung auf Zeit der Hinweis mit „Anpassung ansehen“; die drei Scores (Ring, Popover mit den Bestandteilen) neben „Diese Woche“ (sieben Punkte, Popover je Trainingstag); „Gesundheit“ und „Trainingsplan“; „Heute“ als Zeitleiste je Art mit „Starten“ (liegt die nächste Krafteinheit an einem späteren Tag, steht dort „Heute ist frei“ bzw. „Heute steht kein Krafttraining an“ mit „Nächste Einheit: … (Wochentag, Datum)“ und „Trotzdem starten“); „Ziele“ und „Rekorde“ mit angeschnittener Liste, Aufklapp-Pfeil und festem Knopf; „Deine Einheiten“, „Trainingsentwicklung ansehen“ und „Einstellungen“. Auf schmalen Handys stehen Scores und „Diese Woche“ untereinander. Ein Seitenwechsel beginnt oben an der Karte.
 
 ## Weitere Ansichten
 
