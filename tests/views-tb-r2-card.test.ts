@@ -159,7 +159,7 @@ describe("10: 'Deine Ziele' says why there is no goal", () => {
     );
     expect(cardGoalsOf(state, plan, today)).toEqual([]);
     expect(noGoalsReasonOf(state, plan, today)).toMatch(
-      /keine Ziele, weil du keine aktuelle Leistung angegeben hast/,
+      /Für Ziele fehlt deine aktuelle Leistung/,
     );
   });
 
@@ -189,7 +189,7 @@ describe("10: 'Deine Ziele' says why there is no goal", () => {
     );
     expect(cardGoalsOf(state, plan, today)).toEqual([]);
     expect(noGoalsReasonOf(state, plan, today)).toMatch(
-      /keine Ziele, weil diese Übungen nicht im Plan stehen: Bankdrücken\./,
+      /Ohne Ziel, weil die Übung nicht im Plan steht: Bankdrücken\./,
     );
   });
 

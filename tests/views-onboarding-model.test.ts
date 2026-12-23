@@ -70,6 +70,32 @@ async function setup() {
 }
 
 describe("card taps → service → card", () => {
+  it("asks the days once: weekdays say the total, changing days drop them (23.12.2026)", async () => {
+    const { tap } = await setup();
+    await tap({ path: "arnold_plan", healthNotice: true });
+    await tap({ run: true, strength: false });
+    let s = await tap({ runDays: ["sat", "tue"] } as Partial<CardProfile>);
+    expect(s.session.profile.training).toMatchObject({
+      days_per_week: 2,
+      run: { weekdays: ["tue", "sat"] },
+    });
+    // Fixed days, then "Meine Tage wechseln" with three runs: the stored
+    // weekdays must not stay the count (click test, B1).
+    await tap({ daysChange: true });
+    s = await tap({ runsPerWeek: 3 } as Partial<CardProfile>);
+    expect(s.session.profile.training.run?.weekdays ?? []).toEqual([]);
+    expect(s.session.profile.training).toMatchObject({
+      days_per_week: 3,
+      days_change_weekly: true,
+      run: { runs_per_week: 3 },
+    });
+    // Strength joins with its weekdays; a run on one of them takes no day.
+    await tap({ strength: true, daysChange: false });
+    await tap({ trainingDays: ["mon", "wed", "fri"] });
+    s = await tap({ runDays: ["wed", "sat"] } as Partial<CardProfile>);
+    expect(s.session.profile.training.days_per_week).toBe(4);
+  });
+
   it("round-trips every card answer", async () => {
     const { tap } = await setup();
     await tap({ path: "arnold_plan", healthNotice: true });
@@ -303,7 +329,8 @@ describe("training and run days as weekdays", () => {
     await tap({ runDays: ["thu", "sun"] });
     await tap({ daysChange: true, strengthDays: 2, runsPerWeek: 2 });
     const p = cardProfileOf(state().session.profile);
-    expect(p.runDays).toEqual(["thu", "sun"]);
+    // The run weekdays go with the switch: a stored weekday counts as a run.
+    expect(p.runDays).toBeUndefined();
     expect(p.runsPerWeek).toBe(2);
     expect(p.strengthDays).toBe(2);
     expect(p.daysChange).toBe(true);

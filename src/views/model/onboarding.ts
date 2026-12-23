@@ -420,6 +420,7 @@ export const buildsOnStored = (change: Partial<Profile>) =>
     "runRef",
     "lifts",
     "placeByDay",
+    "daysChange",
   ].some((key) => has(change, key));
 
 /**
@@ -509,6 +510,10 @@ export function patchOf(
       mobility_sessions: next.mobility,
     };
   if (
+    // Changing days: stored run weekdays would still count as the runs (a
+    // weekday is one run), so they go with the switch.
+    (change.daysChange === true &&
+      (current.training.run?.weekdays?.length ?? 0) > 0) ||
     has(change, "runGoals") ||
     has(change, "runStand") ||
     change.runsPerWeek !== undefined ||
@@ -523,7 +528,9 @@ export function patchOf(
       run.background = (change.runStand as RunBackground | undefined) ?? {};
     if (change.runsPerWeek !== undefined)
       run.runs_per_week = change.runsPerWeek;
-    if (change.runDays?.length) run.weekdays = [...change.runDays];
+    if (change.daysChange === true) run.weekdays = [];
+    if (change.runDays?.length)
+      run.weekdays = WEEKDAYS.filter((d) => change.runDays!.includes(d));
     if (change.longRunMax !== undefined)
       run.long_run_minutes_max = change.longRunMax;
     if (change.longRunFirm !== undefined)
@@ -1372,7 +1379,13 @@ export function dayNoteOf(p: CardProfile): {
     (!p.run || budget.runSessions > 0);
   // Both areas, a day of the total still free: it stays a rest day.
   const open =
-    !dayBudgetBlocks(budget) && budget.free && p.strength && p.run
+    !dayBudgetBlocks(budget) &&
+    budget.free &&
+    p.strength &&
+    p.run &&
+    // Not while one of the two is still to be answered: its days come yet.
+    budget.strengthSessions > 0 &&
+    budget.runSessions > 0
       ? budget.free === 1
         ? "Noch 1 Tag frei. Arnold lässt ihn als Ruhetag."
         : `Noch ${budget.free} Tage frei. Arnold lässt sie als Ruhetage.`
@@ -1879,7 +1892,7 @@ export function noGoalsReasonOf(
   if (cardGoalsOf(state, plan, today).length) return null;
   const missing = goalsWithoutExerciseOf(state, plan, today);
   if (missing.length)
-    return `Gerade gibt es keine Ziele, weil diese Übungen nicht im Plan stehen: ${missing.join(", ")}. Deine Angabe bleibt gespeichert. Tauschst du eine Übung ein, ist das Ziel da.`;
+    return `Ohne Ziel, weil die Übung nicht im Plan steht: ${missing.join(", ")}.`;
   const t = state.session.profile.training;
   const figures =
     Object.keys(normalizeKnownLoads(t.known_loads)).length > 0 ||
@@ -1887,7 +1900,7 @@ export function noGoalsReasonOf(
     !!t.run?.reference;
   return figures
     ? "Gerade gibt es keine Ziele, die zu den Übungen in diesem Plan und deinen Angaben passen."
-    : "Gerade gibt es keine Ziele, weil du keine aktuelle Leistung angegeben hast. Trage sie unter „Angaben ändern“ nach, dann schlägt Arnold Ziele vor.";
+    : "Für Ziele fehlt deine aktuelle Leistung. Trage sie unter „Angaben ändern“ nach.";
 }
 
 /** The suggested goals for the proposed plan, in words. */
