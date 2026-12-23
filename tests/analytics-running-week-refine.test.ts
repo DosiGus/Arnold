@@ -177,10 +177,11 @@ describe("RUN-013: volume cap shortens before it drops", () => {
     const schedule = capped(steadyHistory(3, 30, 3));
     expect(schedule.context.volume.minutes).toBe(67);
     expect(schedule.dropped).toEqual([]);
+    // A deload week that keeps all runs eases them below the usual 30.
     expect(schedule.runs.map((r) => [r.run_type, r.minutes])).toEqual([
-      ["base", 30],
-      ["base", 30],
-      ["base", 30],
+      ["base", 22],
+      ["base", 22],
+      ["base", 22],
     ]);
     expect(schedule.check.violations).toEqual([]);
   });

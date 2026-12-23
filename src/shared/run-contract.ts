@@ -977,6 +977,12 @@ export type RunProfileView = z.infer<typeof RunProfileViewSchema>;
 /** What Arnold derived from the profile; none of it is ever set by the model. */
 export const RunProfileDerivedSchema = z.strictObject({
   experience: z.enum(["beginner", "intermediate", "advanced"]),
+  /**
+   * What the setup said about how long the user has run; absent = nothing.
+   * The setup asks in steps: `running_experience_months` of 12 or 36 from it
+   * means "at least", not an exact number.
+   */
+  experience_said: z.enum(["under_1_year", "1_year_or_more"]).optional(),
   reference_valid: z.boolean(),
   reference_reason: z.string().nullable(),
   reference_valid_until: toolDate.nullable(),

@@ -353,7 +353,9 @@ export function scheduleRunWeek(input: ScheduleRunWeekInput): RunWeekSchedule {
    * and the volume cap no longer cuts. A deload week shortens step by step
    * below, and the taper keeps its own rules.
    */
-  const easySpan = CONTINUOUS_MINUTES.base.span[exp];
+  // The shortest easy run of this week: shorter while coming back.
+  const shortest =
+    context.short_run_minutes ?? CONTINUOUS_MINUTES.base.span[exp].min;
   const fixedTotal = fixedPlan.reduce(
     (sum, run) => sum + (run.minutes ?? 0),
     0,
@@ -362,7 +364,7 @@ export function scheduleRunWeek(input: ScheduleRunWeekInput): RunWeekSchedule {
     context.phase !== "taper" &&
     !context.deload &&
     items.length > 0 &&
-    fixedTotal + items.length * easySpan.min > context.volume.minutes;
+    fixedTotal + items.length * shortest > context.volume.minutes;
   if (little) {
     for (const item of items) {
       if (isHardRun(item.type) || item.type === "long") {
@@ -377,13 +379,12 @@ export function scheduleRunWeek(input: ScheduleRunWeekInput): RunWeekSchedule {
         item.type = "base";
         item.level = 0;
       }
-      // The usual shortest easy run of the experience (run-walk has its own
-      // steps).
+      // The shortest easy run (run-walk has its own steps).
       if (item.type !== "run_walk")
         item.minutes =
-          CONTINUOUS_MINUTES[
-            item.type === "recovery" ? "recovery" : "base"
-          ].span[exp].min;
+          item.type === "recovery"
+            ? CONTINUOUS_MINUTES.recovery.span[exp].min
+            : shortest;
     }
   }
 
@@ -509,7 +510,10 @@ export function scheduleRunWeek(input: ScheduleRunWeekInput): RunWeekSchedule {
     const others =
       total - longs.reduce((sum, item) => sum + minutesOf(item), 0);
     const longSpan = CONTINUOUS_MINUTES.long.span[exp];
-    const baseSpan = CONTINUOUS_MINUTES.base.span[exp];
+    const baseSpan = {
+      ...CONTINUOUS_MINUTES.base.span[exp],
+      min: shortest,
+    };
     // Shortest duration of a run type when the week is capped: the minimum of
     // its span; for the tempo run warm-up and cool-down plus the shortest
     // tempo part. Free runs (no duration) and structured sessions (their
@@ -518,6 +522,7 @@ export function scheduleRunWeek(input: ScheduleRunWeekInput): RunWeekSchedule {
       if (item.type === "free") return null;
       if (item.type === "tempo")
         return (WARMUP_S[exp] + COOLDOWN_S) / 60 + TEMPO_MINUTES[exp].min;
+      if (item.type === "base") return shortest;
       return spanOf(item.type, exp)?.min ?? null;
     };
     const slackOf = (item: Item) => {
@@ -674,16 +679,16 @@ export function scheduleRunWeek(input: ScheduleRunWeekInput): RunWeekSchedule {
             });
             victim.type = "base";
             victim.level = 0;
-            victim.minutes = easySpan.min;
+            victim.minutes = shortest;
           } else {
             // Strides have no span of their own: down to the shortest easy
             // run before the week counts as smallest.
             const strides = items.find(
               (item) =>
                 item.type === "strides" &&
-                (item.minutes === null || item.minutes > easySpan.min),
+                (item.minutes === null || item.minutes > shortest),
             );
-            if (strides) strides.minutes = easySpan.min;
+            if (strides) strides.minutes = shortest;
             else keepsRuns = true;
           }
           continue;

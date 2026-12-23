@@ -23,7 +23,7 @@ import { localDay, profileResponse } from "./run/views.js";
 import { RunNotFoundError, analyseRuns } from "./run/analysis.js";
 import type { RunService } from "./run/service.js";
 import { RunWeekService } from "./run/week-service.js";
-import { effectiveRunProfile } from "./run/week.js";
+import { effectiveRunProfile, runSetupOf } from "./run/week.js";
 
 const NEVER =
   "ChatGPT legt NIE selbst Tempi, Pulszonen, Umfänge oder Intensität fest und rechnet nichts aus: nur weitergeben, was der Nutzer gesagt hat; Arnold berechnet die Vorgabe. Fehlt eine Angabe, den Nutzer fragen.";
@@ -79,6 +79,7 @@ export function registerRunTools(
             dataset.runProfiles[0] ?? null,
             localDay(new Date().toISOString(), timezone ?? "UTC"),
             effectiveRunProfile(dataset),
+            runSetupOf(dataset)?.run_level ?? null,
           ),
         );
         return {

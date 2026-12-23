@@ -645,12 +645,35 @@ export type RunDraft = {
   raceDate: string;
 };
 
+/*
+ * The setup asks "how long" in three steps, not in months: 12 and 36 stand for
+ * "at least one year" and "three years or more". They are shown as that, never
+ * as a number the user entered.
+ */
+const MONTHS_AS_ANSWER: Record<number, string> = {
+  12: "mindestens 1 Jahr",
+  36: "mindestens 3 Jahre",
+};
+const shownMonths = (profile: RunProfileResponse["profile"]) => {
+  const months = profile?.running_experience_months ?? null;
+  return months !== null && months in MONTHS_AS_ANSWER ? null : months;
+};
+
+/** What Arnold knows about "how long" where the months field stays empty. */
+export function experienceAnswer(data: RunProfileResponse): string | null {
+  const months = data.profile?.running_experience_months ?? null;
+  if (months !== null) return MONTHS_AS_ANSWER[months] ?? null;
+  const said = data.derived.experience_said;
+  if (!said) return null;
+  return said === "under_1_year" ? "unter 1 Jahr" : "mindestens 1 Jahr";
+}
+
 export function runDraft(profile: RunProfileResponse["profile"]): RunDraft {
   return {
     goal: profile?.goal ?? null,
     perWeek: profile?.runs_per_week ?? null,
     environment: profile?.preferred_environment ?? null,
-    months: profile?.running_experience_months?.toString() ?? "",
+    months: shownMonths(profile)?.toString() ?? "",
     raceDate: profile?.race_date ?? "",
   };
 }
@@ -679,8 +702,8 @@ export function runProfileInput(
     input.runs_per_week = draft.perWeek;
   if (draft.environment && draft.environment !== profile?.preferred_environment)
     input.preferred_environment = draft.environment;
-  if (months !== (profile?.running_experience_months ?? null))
-    input.running_experience_months = months;
+  // An empty field over an answer of the setup changes nothing.
+  if (months !== shownMonths(profile)) input.running_experience_months = months;
   if (date !== (profile?.race_date ?? null)) input.race_date = date;
   if (!profile) {
     if (!draft.goal || draft.perWeek === null || !draft.environment)

@@ -29,6 +29,7 @@ import {
   lastCompletedRun,
   minutesText,
   missingText,
+  experienceAnswer,
   moveInput,
   openItems,
   plainText,
@@ -737,6 +738,7 @@ function ProfileForm({
   };
   const built = runProfileInput(data.profile, draft);
   const missing = missingText(data.missing);
+  const answer = experienceAnswer(data);
   return (
     <DataLLM
       content={`Laufkarte: Laufprofil ${data.profile ? "vorhanden" : "noch nicht eingerichtet"}.`}
@@ -781,6 +783,11 @@ function ProfileForm({
             value={draft.months}
             onChange={(e) => set({ months: e.target.value })}
           />
+          {answer && !draft.months && (
+            <span className="text-sm text-secondary">
+              Deine Angabe: du läufst {answer}.
+            </span>
+          )}
           <span className="text-sm text-secondary">
             Wettkampftag (optional)
           </span>

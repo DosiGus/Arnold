@@ -105,20 +105,17 @@ export function runSetupOf(data: ArnoldDataset) {
 /**
  * The run profile the engine reads. A profile without "how long you run"
  * (written by an earlier setup) takes it from the setup's answer: the planner
- * knows two stages, "beginner" (under a year, so 0 months) and "advanced"
- * (at least a year).
+ * knows two stages, and "advanced" means at least a year. "Under a year" has
+ * no number and reads as a beginner anyway.
  */
 export function effectiveRunProfile(
   data: ArnoldDataset,
 ): ArnoldRunProfile | null {
   const row = data.runProfiles[0] ?? null;
   if (!row || row.running_experience_months !== null) return row;
-  const level = runSetupOf(data)?.run_level;
-  if (!level) return row;
-  return {
-    ...row,
-    running_experience_months: level === "advanced" ? BEGINNER_UNDER_MONTHS : 0,
-  };
+  return runSetupOf(data)?.run_level === "advanced"
+    ? { ...row, running_experience_months: BEGINNER_UNDER_MONTHS }
+    : row;
 }
 
 /** The runs of the history as the week rules and the adaptation read them. */

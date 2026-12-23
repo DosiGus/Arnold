@@ -34,13 +34,12 @@ export function runsPerWeekOf(
 
 /**
  * Months of running behind the card's "how long" answer: the least the answer
- * says, so 0 for under a year. No answer is no number.
+ * says. Under a year names no number (0 would say "just starting").
  */
 export function runningMonthsOf(
   run: Pick<OnboardingRun, "background"> | undefined,
 ): number | null {
   const years = run?.background?.years;
-  if (years === "lt1") return 0;
   if (years === "1to3") return 12;
   return years === "gt3" ? 36 : null;
 }

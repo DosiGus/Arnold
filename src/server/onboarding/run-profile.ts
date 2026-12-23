@@ -23,13 +23,19 @@ export const RUN_GOAL_WITHOUT_ANSWER = "fitness" as const;
 
 /**
  * How long the user has been running, from the card's answer. A number the
- * profile holds that says the same stays. No answer writes nothing.
+ * profile holds that says the same stays; "under a year" names none and
+ * clears one that says more. No answer writes nothing.
  */
 function experienceMonths(run: OnboardingRun, stored: number | null) {
+  const years = run.background?.years;
+  if (years === undefined) return {};
   const least = runningMonthsOf(run);
-  if (least === null) return {};
-  const most = { lt1: 11, "1to3": 36, gt3: 1200 }[run.background!.years!];
-  const agrees = stored !== null && stored >= least && stored <= most;
+  if (least === null)
+    return stored !== null && stored >= 12
+      ? { running_experience_months: null }
+      : {};
+  const agrees =
+    stored !== null && stored >= least && (years === "gt3" || stored <= 36);
   return { running_experience_months: agrees ? stored : least };
 }
 
