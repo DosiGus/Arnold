@@ -20,11 +20,6 @@ import type {
   WeekTemplate,
 } from "./types.js";
 import { joinDe, WEEKDAY_DE } from "./why.js";
-import { CONTINUOUS_MINUTES } from "../running/catalog.js";
-import { LONG_GROWTH_MAX_MIN } from "../running/week-context.js";
-
-/** Minutes a long run grows per level (`grownMinutesMax`). */
-const LONG_STEP_MIN = CONTINUOUS_MINUTES.long.step;
 
 export interface PlanLimitFacts {
   /** Runs of the plan, the race not counted. */
@@ -48,6 +43,11 @@ export interface PlanLimitFacts {
    */
   short_strength_min?: number;
   /** Strength sessions clearly shorter than asked, while the mean is not. */
+  /**
+   * Movement patterns the plan check found without any exercise at the
+   * user's places (`pattern_uncovered`): equipment is the reason, not room.
+   */
+  uncovered_patterns?: ReadonlySet<string>;
   /** Every group reaches its weekly range; false: time or the day stops it. */
   weekly_sets_reached?: boolean;
   /** A race still ahead. */
@@ -111,13 +111,13 @@ function longRunLine(
   const start = facts.long_run_min;
   if (start !== null)
     return start < max
-      ? `Dein langer Lauf startet mit ${start} statt ${max} Minuten, damit sich Sehnen und Gelenke an die Dauer gewöhnen. Sobald zwei lange Läufe gut geklappt haben, wird er ${LONG_STEP_MIN} Minuten länger, nie mehr als ${LONG_GROWTH_MAX_MIN} Minuten über deinem längsten Lauf der letzten vier Wochen. ${max} Minuten bleiben deine Obergrenze.`
+      ? `Dein langer Lauf startet mit ${start} Minuten und wächst Schritt für Schritt. ${max} Minuten bleiben deine Obergrenze.`
       : null;
   if (template.runs.some((r) => r.run_type === "run_walk"))
     return "Einen langen Lauf gibt es noch nicht: Zum Einstieg läufst du mit Gehpausen.";
   if (profile.run_placement === "combine")
     return "Einen langen Lauf gibt es nicht: Deine Läufe nach dem Krafttraining bleiben kurz.";
-  return "Einen langen Lauf plant Arnold erst ab drei Läufen pro Woche an eigenen Tagen.";
+  return "Einen langen Lauf gibt es erst mit drei Läufen an eigenen Tagen. Läufe nach dem Krafttraining bleiben kurz.";
 }
 
 const PATTERN_DE: Partial<Record<Pattern, string>> = {
@@ -312,6 +312,12 @@ export function planLimitsOf(
     );
   const shortLine = shortStrengthLine(template, profile, facts);
   if (shortLine !== null) out.push(shortLine);
+  // Click test 23.12.2026: full sessions that still stay under the usual
+  // weekly sets looked like a mistake; the reason is the time.
+  else if (facts.weekly_sets_reached === false && facts.strength_sessions > 0)
+    out.push(
+      "In deine Trainingszeit passen nicht für jede Muskelgruppe so viele Sätze wie üblich. Mit längeren oder mehr Einheiten werden es mehr.",
+    );
 
   // Movements no exercise of the week covers.
   const missing = noticesOf("pattern_week_uncovered")
@@ -328,7 +334,9 @@ export function planLimitsOf(
       noticesOf("slot_dropped_no_candidate").map((n) => String(n.data.pattern)),
     );
     const impossible = missing.some((need) =>
-      need.some((p) => noExercise.has(p)),
+      need.some(
+        (p) => noExercise.has(p) || facts.uncovered_patterns?.has(p) === true,
+      ),
     );
     // Stresstest r3: several places without a place per day plan only what
     // works everywhere; the way out is a place per day, not equipment.

@@ -108,6 +108,8 @@ test("the plan marks the exercise of a goal", async ({ page }) => {
   await app
     .getByRole("button", { expanded: false })
     .filter({ hasText: /Übung/ })
+    // Not a row of the weekly sets, which opens its exercises too.
+    .filter({ hasNotText: /Übungen zeigen/ })
     .first()
     .click();
   await expect(
@@ -527,7 +529,7 @@ test("the overview card of a new account shows the setup", async ({ page }) => {
     await shot(page, "setup-from-overview");
     await start.click();
     await expect(
-      app.getByRole("heading", { name: "Erzähl mir von deinem Training" }),
+      app.getByRole("heading", { name: "Dein Training" }),
     ).toBeVisible();
     expect(errors).toEqual([]);
   } finally {
@@ -540,7 +542,7 @@ test("the setup starts on a new account", async ({ page }) => {
   await shot(page, "setup-welcome");
   await app.getByRole("button", { name: /Plan mit Arnold/ }).click();
   await expect(
-    app.getByRole("heading", { name: "Erzähl mir von deinem Training" }),
+    app.getByRole("heading", { name: "Dein Training" }),
   ).toBeVisible();
   // Nothing is chosen for the user.
   const area = app.getByRole("checkbox", {
@@ -555,14 +557,14 @@ test("the setup starts on a new account", async ({ page }) => {
   await shot(page, "setup-no-area");
   await area.check();
   const answered = (text: string) => app.getByText(text, { exact: true });
-  // Above: all questions with the days in total under "Über dich" (13);
-  // in the area: the strength questions (12).
-  await expect(answered("0 von 13")).toBeVisible();
-  await expect(answered("Frage 1 von 12")).toBeVisible();
+  // Above: the answers the plan cannot do without (6); in the area: the
+  // strength questions of the main run, the voluntary ones included (8).
+  await expect(answered("0 von 6")).toBeVisible();
+  await expect(answered("Frage 1 von 8")).toBeVisible();
   await app.getByRole("button", { name: "Muskeln aufbauen" }).click();
   await app.getByRole("button", { name: "Weiter", exact: true }).click();
-  await expect(answered("1 von 13")).toBeVisible();
-  await expect(answered("Frage 2 von 12")).toBeVisible();
+  await expect(answered("1 von 6")).toBeVisible();
+  await expect(answered("Frage 2 von 8")).toBeVisible();
   await shot(page, "setup-profile");
   const back = app.getByRole("button", { name: "Eine Seite zurück" });
   await back.click();
@@ -574,9 +576,9 @@ test("the setup starts on a new account", async ({ page }) => {
   await shot(page, "setup-back");
   // Choosing again leads on, with the answers kept.
   await app.getByRole("button", { name: /Plan mit Arnold/ }).click();
-  await expect(answered("1 von 13")).toBeVisible();
+  await expect(answered("1 von 6")).toBeVisible();
   // The area is folded when the page was built anew, else still open.
-  const kept = app.getByRole("button", { name: /^Hauptziel Muskeln/ });
+  const kept = app.getByRole("button", { name: /^Ziel Muskeln/ });
   const unfold = app.getByRole("button", { name: "Krafttraining aufklappen" });
   await expect(kept.or(unfold)).toBeVisible();
   if (await unfold.isVisible()) await unfold.click();
@@ -638,9 +640,7 @@ test("running goals stay selected and open while profile saves are queued", asyn
     expect(await fit.getAttribute("aria-pressed")).toBe("true");
 
     // A multiple choice stays open; a tap elsewhere changes nothing.
-    await app
-      .getByRole("heading", { name: "Erzähl mir von deinem Training" })
-      .click();
+    await app.getByRole("heading", { name: "Dein Training" }).click();
     await expect(fit).toBeVisible();
     releaseGoalsSave();
     await expect
@@ -661,7 +661,8 @@ test("current performance is set with wheels, without a keyboard", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 375, height: 800 });
-  // Every strength question answered, so the area opens on the performance.
+  // Every strength question of the main run answered: the performance is
+  // voluntary and stands under "Genauer machen".
   await page.goto(`${NEW}/health`);
   await callTool(page, "show_arnold_onboarding");
   const saved = await callTool(page, "update_onboarding_profile", {
@@ -691,24 +692,13 @@ test("current performance is set with wheels, without a keyboard", async ({
     exact: true,
   });
   await expect(area).toBeChecked();
-  // An area ticked earlier starts folded.
+  // An area ticked earlier starts folded, and so does "Genauer machen".
   const title = app.getByRole("heading", { name: "Aktuelle Leistung" });
-  const unfold = app.getByRole("button", { name: "Krafttraining aufklappen" });
-  const skip = app.getByRole("button", { name: "Überspringen" });
-  await expect(skip.or(unfold)).toBeVisible();
-  if (await unfold.isVisible()) await unfold.click();
-  // The voluntary questions before it are passed over.
-  for (const name of [
-    "Worauf liegt dein Fokus?",
-    "Was willst du besonders ausbauen?",
-    "Wie sieht dein Alltag aus?",
-    "Gibt es Bereiche, die du schonen willst?",
-  ]) {
-    await expect(app.getByRole("heading", { name })).toBeVisible();
-    // For a moment the question before it is still in the page.
-    await expect(skip).toHaveCount(1);
-    await skip.click();
-  }
+  await expect(title).toHaveCount(0);
+  const more = app.getByRole("button", { name: /^Genauer machen/ });
+  await expect(more).toHaveAttribute("aria-expanded", "false");
+  await more.click();
+  // The first voluntary question of strength is the open one.
   await expect(title).toBeVisible();
   await app.getByRole("button", { name: /^Kniebeuge/ }).click();
   await expect(app.getByRole("textbox", { name: /Kniebeuge/ })).toHaveCount(0);

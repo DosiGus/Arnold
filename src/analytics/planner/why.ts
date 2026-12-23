@@ -54,11 +54,13 @@ function focusClause(
   const names = namesOf(focus);
   if (names.length === 0) return "";
   if (gained === null)
-    return ` Schwerpunkt ${joinDe(names)}: mehr Sätze dort, soweit sie in deine Woche passen.`;
+    return ` Dein Schwerpunkt ${joinDe(names)} bekommt mehr Sätze, soweit sie in deine Woche passen.`;
   const more = namesOf(focus.filter((g) => gained.includes(g)));
   const same = namesOf(focus.filter((g) => !gained.includes(g)));
   return [
-    more.length ? ` Schwerpunkt ${joinDe(more)}: dort mehr Sätze.` : "",
+    more.length
+      ? ` Dein Schwerpunkt ${joinDe(more)} bekommt mehr Sätze als ohne Schwerpunkt.`
+      : "",
     same.length
       ? ` Für ${joinDe(same)} ist kaum mehr Platz als ohne Schwerpunkt.`
       : "",
@@ -120,16 +122,23 @@ function buildSentence(f: PlanWeekFacts, planned: boolean): string {
       ? count(strength, "Krafttag", "Krafttage")
       : count(strength, "Krafteinheit", "Krafteinheiten");
   const perSession =
-    f.minutes === null ? "" : ` à ${planned ? "" : "ca. "}${f.minutes} Minuten`;
+    f.minutes === null
+      ? ""
+      : `, je ${planned ? "" : "etwa "}${f.minutes} Minuten`;
+  // Everyday words (Kevin 23.12.2026): which days ask most of the legs,
+  // and why they stand where they stand.
+  const legDays = `Am ${joinDe(heavy)} sind die Beine am stärksten dran`;
   if (strength > 0 && runs > 0) {
     const legs =
       heavy.length > 0
-        ? `schwere Beine am ${joinDe(heavy)}${f.leg_spacing_kept ? ", nie am Tag vor, nach oder mit einem harten oder langen Lauf" : ""}`
-        : "ohne schweren Beintag, damit die Läufe frisch bleiben";
-    return `${units}${perSession} und ${count(runs, "Lauf", "Läufe")} pro Woche: ${legs}.`;
+        ? f.leg_spacing_kept
+          ? `${legDays}, immer mit einem Tag Abstand zu harten und langen Läufen. So bist du für beides frisch.`
+          : `${legDays}.`
+        : "Auf einen schweren Beintag verzichtet Arnold, damit deine Beine für die Läufe frisch bleiben.";
+    return `${units}${perSession} und ${count(runs, "Lauf", "Läufe")} pro Woche. ${legs}`;
   }
   if (strength > 0)
-    return `${units}${perSession} pro Woche mit ${count(f.rest_days, "Ruhetag", "Ruhetagen")}${heavy.length > 0 ? `, schwere Beine am ${joinDe(heavy)}` : ""}.`;
+    return `${units} pro Woche${perSession}, dazu ${count(f.rest_days, "Ruhetag", "Ruhetage")} zur Erholung.${heavy.length > 0 ? ` ${legDays}.` : ""}`;
   // Stresstest r3: hard runs are named only where the plan has some.
   const base = `${count(runs, "Lauf", "Läufe")} pro Woche`;
   if (f.hard_runs === 0)
@@ -140,27 +149,52 @@ function buildSentence(f: PlanWeekFacts, planned: boolean): string {
     : `${base} mit Abstand zueinander.`;
 }
 
+/** The sentence on the weekly sets of the upper body, "" without figures. */
+function setsClause(
+  t: WeekTemplate,
+  sets: Partial<Record<VolumeGroup, number>> | null,
+  inRange: boolean,
+  beginner: boolean,
+): string {
+  const rows = (Object.keys(t.weekly_sets) as VolumeGroup[])
+    .filter((g) => !LEG_GROUPS.includes(g))
+    .map((g) => ({
+      name: FOCUS_DE[g],
+      sets: Math.round(sets?.[g] ?? t.weekly_sets[g]!.target),
+    }))
+    .filter((r) => r.sets > 0);
+  if (rows.length === 0) return "";
+  const lo = Math.min(...rows.map((r) => r.sets));
+  const hi = Math.max(...rows.map((r) => r.sets));
+  const span = lo === hi ? `${lo}` : `${lo} bis ${hi}`;
+  const names = rows.map((r) => r.name);
+  const who =
+    names.every((n) => !!n) && names.length <= 3
+      ? joinDe(names as string[])
+      : "Die Muskeln im Oberkörper";
+  const verb = rows.length === 1 && who !== "Die Muskeln im Oberkörper";
+  const fit =
+    inRange && !beginner ? " Das ist ein guter Bereich für dein Ziel." : "";
+  return `${beginner ? "Zum Einstieg " : ""}${beginner ? (verb ? "bekommt" : "bekommen") : ""}${beginner ? ` ${who}` : who}${beginner ? "" : verb ? " bekommt" : " bekommen"} ${rows.length > 1 ? "je " : ""}${span} Sätze pro Woche.${fit}`;
+}
+
 function growSentence(
   t: WeekTemplate,
   sets: Partial<Record<VolumeGroup, number>> | null,
   focus: readonly string[],
   inRange: boolean,
   gained: readonly string[] | null,
+  allEasy: boolean,
 ): string {
   const level: Level | null = t.levels.strength;
   if (t.sessions.length === 0)
-    return "Der Großteil ist locker. Sobald zwei Läufe einer Art gut geklappt haben, verlängert Arnold sie in kleinen Schritten.";
-  const values = (Object.keys(t.weekly_sets) as VolumeGroup[])
-    .filter((g) => !LEG_GROUPS.includes(g))
-    .map((g) => Math.round(sets?.[g] ?? t.weekly_sets[g]!.target))
-    .filter((v) => v > 0);
-  const lo = values.length ? Math.min(...values) : null;
-  const hi = values.length ? Math.max(...values) : null;
-  const span =
-    lo === null ? "" : lo === hi ? `${lo} Sätzen` : `${lo} bis ${hi} Sätzen`;
-  if (level === "beginner")
-    return `Als Neuer startest du${span ? ` mit ${span} je Muskelgruppe pro Woche` : " mit wenigen Sätzen"}, Arnold steigert langsam, sobald die Technik sitzt.${focusClause(focus, gained)}`;
-  return `Du startest${span ? ` mit ${span} je Muskelgruppe pro Woche` : ""}${span && inRange ? " im passenden Rahmen" : ""}, Arnold steigert das Gewicht, sobald du das obere Ende der Wiederholungen schaffst.${focusClause(focus, gained)}`;
+    return `${allEasy ? "Lockere Läufe bauen deine Ausdauer auf, ohne dich zu überlasten." : "Die meisten Läufe sind locker, so baust du Ausdauer auf, ohne dich zu überlasten."} Haben zwei Läufe derselben Art gut geklappt, verlängert Arnold sie in kleinen Schritten.`;
+  const beginner = level === "beginner";
+  const amount = setsClause(t, sets, inRange, beginner);
+  const grow = beginner
+    ? "Arnold steigert langsam, sobald die Technik sitzt."
+    : "Sobald du bei einer Übung die höchste angegebene Wiederholungszahl schaffst, erhöht Arnold dort das Gewicht.";
+  return `${amount ? `${amount} ` : ""}${grow}${focusClause(focus, gained)}`;
 }
 
 /**
@@ -186,6 +220,7 @@ export function planWhyOf(
       focus,
       facts?.sets_in_range ?? true,
       facts?.focus_gained ?? null,
+      facts?.hard_runs === 0,
     ),
   ];
 }

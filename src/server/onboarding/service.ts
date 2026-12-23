@@ -165,6 +165,10 @@ import { wantsFatLoss } from "../../shared/onboarding-profile.js";
 import {
   MUSCLE_GROUPS,
   MUSCLE_GROUP_LABEL,
+  MUSCLE_GROUP_OF,
+  MUSCLE_LABEL,
+  type Muscle,
+  type MuscleGroup,
   STARTER_EXERCISES,
   exercisesFor,
   starterExercise,
@@ -1182,6 +1186,24 @@ export class OnboardingService {
     const counted = volumeCounter(input).setsOf(
       input.plan.sessions.flatMap((session) => session.items),
     );
+    // What stands behind each figure: the positions and what they count.
+    const counter = volumeCounter(input);
+    const exercisesOf = (group: VolumeGroup) =>
+      input.plan.sessions
+        .flatMap((session) => session.items)
+        .flatMap((item) => {
+          const credit = counter.creditsOf(item)[group] ?? 0;
+          const sets = counter.weekSetsOf(item);
+          return credit > 0 && sets !== null && sets > 0
+            ? [
+                {
+                  plan_item_id: item.plan_item_id,
+                  sets,
+                  counted: Math.round(credit * sets * 10) / 10,
+                },
+              ]
+            : [];
+        });
     const targets = input.week?.weekly_sets_target ?? {};
     const weekly_sets: PlanInsights["weekly_sets"] = [];
     const labelOf = (group: VolumeGroup) =>
@@ -1219,6 +1241,7 @@ export class OnboardingService {
         min,
         max,
         note: null,
+        exercises: exercisesOf(group),
       });
     }
     // A chosen focus without a weekly target (arms, core) still gets its row,
@@ -1239,6 +1262,7 @@ export class OnboardingService {
         min: null,
         max: null,
         note: null,
+        exercises: exercisesOf(group),
       });
     }
 
@@ -1374,6 +1398,12 @@ export class OnboardingService {
           ),
         ),
         exercise_ids: new Set(items.map((i) => i.exercise_id)),
+        uncovered_patterns: new Set(
+          findings
+            .filter((f) => f.code === "pattern_uncovered")
+            .flatMap((f) => String(f.data?.patterns ?? "").split(/[,|]/))
+            .filter(Boolean),
+        ),
         ...longRunFact(weeklyRuns),
         hard_runs: weeklyRuns.filter((r) => countsAsHard(r)).length,
         ...(wanted !== null
@@ -1643,8 +1673,8 @@ export class OnboardingService {
    * draft, with Arnold's figures and the saved answers it was built from.
    * Without a stored setup the figures carry no range (experience unknown).
    */
-  async planCard(raw: unknown, context?: unknown): Promise<PlanCard> {
-    const input = PlanCardInputSchema.parse(raw);
+  /** The signed-in user's own setup record, null without one. */
+  private async ownRecord(context?: unknown) {
     const principal = await this.establish(context);
     const record = await this.options.repository.findLatestByOwner(
       principal.subject,
@@ -1657,6 +1687,12 @@ export class OnboardingService {
           throw fail(error.code, error.message);
         throw fail("PERMISSION_DENIED", "Zugriff verweigert.");
       }
+    return record;
+  }
+
+  async planCard(raw: unknown, context?: unknown): Promise<PlanCard> {
+    const input = PlanCardInputSchema.parse(raw);
+    const record = await this.ownRecord(context);
     const profile = record?.session.profile ?? null;
     const empty = {
       plan: null,
@@ -1698,14 +1734,37 @@ export class OnboardingService {
     context?: unknown,
   ): Promise<ExerciseAlternatives> {
     const input = ExerciseAlternativesInputSchema.parse(raw);
-    const { record } = await this.open(context);
-    const draft = record.session.plan_draft_reference;
-    const { plan } = draft ? await this.referencedPlan(record) : { plan: null };
-    if (!draft || !plan || plan.plan_version_id !== draft.plan_version_id)
-      throw fail(
-        "PLAN_PROPOSAL_REQUIRED",
-        "Für diese Einrichtung liegt kein Planentwurf vor.",
-      );
+    // The dashboard's plan screen also serves an account without a setup
+    // (own, imported or older plan): then there is no record to read.
+    const record = input.plan_version_id
+      ? await this.ownRecord(context)
+      : (await this.open(context)).record;
+    const draft = record?.session.plan_draft_reference;
+    let plan: TrainingPlanVersion | null = null;
+    if (input.plan_version_id) {
+      // The dashboard's plan screen: a version of the user's own plans (the
+      // plan service reads only the signed-in user's data).
+      try {
+        plan =
+          (
+            await this.options.plans?.getPlan(
+              { plan_version_id: input.plan_version_id },
+              context,
+            )
+          )?.plan ?? null;
+      } catch {
+        plan = null;
+      }
+      if (!plan)
+        throw fail("PLAN_NOT_FOUND", "Dieser Plan ist nicht abrufbar.");
+    } else {
+      plan = draft && record ? (await this.referencedPlan(record)).plan : null;
+      if (!draft || !plan || plan.plan_version_id !== draft.plan_version_id)
+        throw fail(
+          "PLAN_PROPOSAL_REQUIRED",
+          "Für diese Einrichtung liegt kein Planentwurf vor.",
+        );
+    }
     const session = plan.sessions.find((s) =>
       s.exercises.some(
         (e) => e.plan_item_id === input.plan_item_id && e.status === "active",
@@ -1719,24 +1778,31 @@ export class OnboardingService {
     const item = session.exercises.find(
       (e) => e.plan_item_id === input.plan_item_id,
     )!;
-    const training = record.session.profile.training;
-    const possible = await this.possibleFor(record, plan, session);
+    const training = record?.session.profile.training;
+    // Without a setup nothing is known about place and equipment: no filter.
+    const possible = record
+      ? await this.possibleFor(record, plan, session)
+      : null;
     const exclude = [
       ...session.exercises
         .filter((e) => e.status === "active")
         .map((e) => e.exercise_id),
-      ...(training.avoided_exercise_ids ?? []),
+      ...(training?.avoided_exercise_ids ?? []),
       // Too much load for an area the user protects: the plan could not be
       // confirmed with it.
-      ...highLoadIds(await this.protectedNow(record.session.profile)),
+      ...(record
+        ? highLoadIds(await this.protectedNow(record.session.profile))
+        : []),
       // A pull-up the user's own maximum cannot carry (N6).
       ...["pull-up", "chin-up", "weighted-pull-up"].filter((exercise_id) =>
-        pullUpTooHard({ ...item, exercise_id }, training.known_pull_up),
+        pullUpTooHard({ ...item, exercise_id }, training?.known_pull_up),
       ),
       // Not possible where the user trains: the setup's own filter.
-      ...STARTER_EXERCISES.filter((e) => !possible.has(e.exercise_id)).map(
-        (e) => e.exercise_id,
-      ),
+      ...(possible
+        ? STARTER_EXERCISES.filter((e) => !possible.has(e.exercise_id)).map(
+            (e) => e.exercise_id,
+          )
+        : []),
     ];
     return ExerciseAlternativesSchema.parse({
       plan_item_id: item.plan_item_id,
@@ -3501,10 +3567,31 @@ function planInsights(
   const notes = new Map(
     (plan.explanation?.volume_notes ?? []).map((n) => [n.muscle_group, n.note]),
   );
+  // The positions behind each figure, also for a plan without a planned
+  // week (own, imported, older): here a set counts for the main muscle only.
+  const groupOfItem = (
+    item: TrainingPlanVersion["sessions"][number]["exercises"][number],
+  ) =>
+    muscles.get(item.exercise_id) ??
+    muscleGroupOf(item.exercise_primary_muscle);
+  const activeItems = plan.sessions.flatMap((session) =>
+    session.exercises.filter((item) => item.status === "active"),
+  );
   return {
     ...insights,
     weekly_sets: insights.weekly_sets.map((row) => ({
       ...row,
+      exercises: activeItems
+        .filter(
+          (item) =>
+            (item.target_sets ?? 0) > 0 &&
+            groupOfItem(item) === row.muscle_group,
+        )
+        .map((item) => ({
+          plan_item_id: item.plan_item_id,
+          sets: item.target_sets as number,
+          counted: item.target_sets as number,
+        })),
       label:
         MUSCLE_GROUP_LABEL[
           row.muscle_group as keyof typeof MUSCLE_GROUP_LABEL
@@ -3524,13 +3611,44 @@ function planInsights(
  * The muscle group key of a catalog entry. The tracker stores the German
  * label (account/catalog); a key is taken as it is. Anything else is unknown.
  */
-function muscleGroupOf(primary: string | null | undefined): string | null {
+/** Everyday names own and imported plans use for a muscle. */
+const MUSCLE_ALIAS: Record<string, MuscleGroup> = {
+  lat: "back",
+  latissimus: "back",
+  trapez: "back",
+  rückenstrecker: "back",
+  quadrizeps: "legs",
+  beinbeuger: "legs",
+  oberschenkel: "legs",
+  gesäß: "glutes",
+  rumpf: "core",
+  bauchmuskeln: "core",
+  schulter: "shoulders",
+  unterarm: "arms",
+  wade: "legs",
+};
+
+/**
+ * The muscle group a stored muscle name counts for: a group ("arms",
+ * "Arme"), a single muscle ("biceps", "Bizeps": own and imported plans name
+ * those) or an everyday name. Null stays unknown, never a guess.
+ */
+export function muscleGroupOf(
+  primary: string | null | undefined,
+): string | null {
   if (!primary) return null;
-  if ((MUSCLE_GROUPS as readonly string[]).includes(primary)) return primary;
-  const entry = Object.entries(MUSCLE_GROUP_LABEL).find(
-    ([, label]) => label === primary,
+  const name = primary.trim();
+  if ((MUSCLE_GROUPS as readonly string[]).includes(name)) return name;
+  const lower = name.toLowerCase();
+  const group = Object.entries(MUSCLE_GROUP_LABEL).find(
+    ([key, label]) => key === lower || label.toLowerCase() === lower,
   );
-  return entry ? entry[0] : null;
+  if (group) return group[0];
+  const muscle = (Object.keys(MUSCLE_LABEL) as Muscle[]).find(
+    (key) => key === lower || MUSCLE_LABEL[key].toLowerCase() === lower,
+  );
+  if (muscle) return MUSCLE_GROUP_OF[muscle];
+  return MUSCLE_ALIAS[lower] ?? null;
 }
 
 /* ------------------------------------------------- editable proposal (OBP-005) */

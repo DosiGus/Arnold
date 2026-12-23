@@ -186,7 +186,7 @@ for (const [theme, account] of [
     await audit(page, "feste-tage", theme);
 
     await expect(week).toContainText(
-      "Verpasst du eine Krafteinheit, bleibt sie die nächste in der Reihe.",
+      "Verpasst du eine Krafteinheit, ist sie beim nächsten Mal dran.",
     );
     await expect(dayOf("Beinfokus")).toBeVisible();
     await expect.poll(stored).not.toContain(null);

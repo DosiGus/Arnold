@@ -302,7 +302,8 @@ describe("B-06: no group above 20 weekly sets (32 for a chosen focus)", () => {
           blockCodes(c).has("weekly_sets_out_of_tolerance"),
           `${c.id} ${equipment}`,
         ).toBe(false);
-  });
+    // 600 plans: about 7 s alone, over the default limit in the full run.
+  }, 60_000);
 });
 
 describe("R-F70-04: a beginner's group below two sessions is said", () => {

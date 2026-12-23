@@ -166,12 +166,25 @@ describe("sessionSlots: building (F26, F34–F38)", () => {
     expect(s.superset_pairs).toEqual([]);
     expect(r.time.band).toBe("within");
     expect(s.planned_min).toBe(r.time.minutes);
-    // Below 75 minutes the table alone.
+    // Below 60 minutes the table alone.
     expect(
-      sessionSlots(input({ budget_min: 60 })).session.slots.map(
-        (x) => x.slot_id,
+      sessionSlots(input({ budget_min: 45 })).session.slots.every(
+        (x) => Number(x.slot_id.split("-")[1]) <= 5,
       ),
-    ).toEqual(["S1-1", "S1-2", "S1-3", "S1-4", "S1-5"]);
+    ).toBe(true);
+    // Kevin 23.12.2026: from 60 minutes an experienced user gets a compound
+    // place of the long session; isolation without focus makes room for it.
+    const sixty = sessionSlots(input({ budget_min: 60 })).session.slots;
+    expect(sixty.some((x) => ["S1-6", "S1-7"].includes(x.slot_id))).toBe(true);
+    expect(
+      sixty.filter((x) => x.role !== "accessory").length,
+    ).toBeGreaterThanOrEqual(5);
+    // A beginner keeps the table.
+    expect(
+      sessionSlots(
+        input({ budget_min: 60, level: "beginner" }),
+      ).session.slots.every((x) => Number(x.slot_id.split("-")[1]) <= 5),
+    ).toBe(true);
   });
 
   test("fb_c has five slots (E3-8)", () => {

@@ -57,6 +57,7 @@ import {
   TIME_PLANNER_MAX_FOR_MINIMUM,
   TIME_PLANNER_TARGET,
   LONG_SESSION_FROM_MIN,
+  LONG_COMPOUND_FROM_MIN,
   SESSION_WORKING_SETS_MAX,
   WARMUP_BASE_MIN,
   WARMUP_BONUS_ABOVE_SESSION_MIN,
@@ -301,7 +302,13 @@ export const TEMPLATE_SLOTS: Readonly<
     },
     // Long session (time drops the last first): a second chest press, the
     // other pull plane, back and front thigh, side delts.
-    long({ patterns: ["push_horizontal"], role: "secondary", sets: [2, 3] }),
+    // Another angle than the day's first press: not flat bench twice.
+    long({
+      patterns: ["push_horizontal"],
+      role: "secondary",
+      sets: [2, 3],
+      other_angle_than_first: true,
+    }),
     long({ patterns: ["pull_vertical"], role: "secondary", sets: [2, 3] }),
     long({ patterns: ["knee_flexion"], role: "accessory", sets: [2, 3] }),
     long({ patterns: ["knee_extension"], role: "accessory", sets: [2, 3] }),
@@ -335,7 +342,13 @@ export const TEMPLATE_SLOTS: Readonly<
       extra: ARMS,
     },
     // Long session: chest press and row, back thigh, calves.
-    long({ patterns: ["push_horizontal"], role: "secondary", sets: [2, 3] }),
+    // Another angle than the day's first press: not flat bench twice.
+    long({
+      patterns: ["push_horizontal"],
+      role: "secondary",
+      sets: [2, 3],
+      other_angle_than_first: true,
+    }),
     long({ patterns: ["pull_horizontal"], role: "secondary", sets: [2, 3] }),
     long({ patterns: ["knee_flexion"], role: "accessory", sets: [2, 3] }),
     long({ patterns: ["calves"], role: "accessory", sets: [2, 3] }),
@@ -692,6 +705,11 @@ export interface SessionSlotsInput {
   catalog: readonly PlannerExercise[];
   /** Resolved strength level (W2-06); null counts as beginner. */
   level: Level | null;
+  /**
+   * Full strength sessions of the week (23.12.2026). With fewer than three
+   * the main groups need every place: no arm place is held for them.
+   */
+  strength_sessions?: number;
   weekday: IsoWeekday | null;
   leg_load: LegLoadLevel;
   place: Place | null;
@@ -1482,11 +1500,20 @@ export function sessionSlots(input: SessionSlotsInput): SessionSlotsResult {
   let preferredMains = 0;
   const focusIso = focusIsolationOf(profile);
   let focusSlotUsed = false;
+  // Kevin 23.12.2026: the compound places of a long session come in from
+  // LONG_COMPOUND_FROM_MIN for experienced users; time then takes isolation
+  // without focus before them (below).
+  const compoundEarly = (spec: SlotSpec) =>
+    spec.from_min === LONG_SESSION_FROM_MIN &&
+    spec.role === "secondary" &&
+    (input.level ?? "beginner") !== "beginner" &&
+    input.budget_min >= LONG_COMPOUND_FROM_MIN;
   specs.forEach((plainSpec, index) => {
     // Kevin 09.12.2026: a long-session place only in a long session.
     if (
       plainSpec.from_min !== undefined &&
       input.budget_min < plainSpec.from_min &&
+      !compoundEarly(plainSpec) &&
       !((input.sets_by_slot?.[slotIdOf(input, index)] ?? 0) > 0)
     )
       return;
@@ -1494,6 +1521,21 @@ export function sessionSlots(input: SessionSlotsInput): SessionSlotsResult {
     let slot = slotOf(input, spec, index, built[0]?.slot.slot_id ?? null);
     const usedIds = new Set(built.map((b) => b.top.exercise.exercise_id));
     let ranked = rankedFor(slot, input, firstTop, usedIds);
+    // A second press of the day takes another angle than the presses the
+    // day already has (flat and incline, not flat bench twice), where the
+    // place has such an exercise.
+    if (
+      plainSpec.from_min === LONG_SESSION_FROM_MIN &&
+      plainSpec.other_angle_than_first
+    ) {
+      const angles = new Set(
+        built
+          .filter((b) => b.top.traits.pattern === "push_horizontal")
+          .map((b) => b.top.traits.push_angle),
+      );
+      const other = ranked.filter((c) => !angles.has(c.traits.push_angle));
+      if (other.length > 0) ranked = other;
+    }
     // B18 (W2-09a, R-F20-01, R-F80-06): an upper focus group takes the arms
     // slot of the session as its own isolation slot ("other": fly, pullover),
     // so the focus gets more than the slot table's one compound slot.
@@ -1690,7 +1732,72 @@ export function sessionSlots(input: SessionSlotsInput): SessionSlotsResult {
     // before anything of the table itself is cut (no step of its own: the
     // session is as it would have been without them).
     const working = () => built.reduce((n, b) => n + b.slot.sets_target, 0);
-    for (const b of [...built].reverse())
+    // Which main group a compound place trains first: of two early compound
+    // places the one stays whose group the session's own places train less
+    // (three days then do not all add the same and leave a group behind).
+    const sideOf = (b: Built) =>
+      b.slot.pattern === "push_horizontal"
+        ? "chest"
+        : b.slot.pattern === "push_vertical"
+          ? "shoulders"
+          : b.slot.pattern.startsWith("pull")
+            ? "back"
+            : null;
+    const ownSideSets = (b: Built) =>
+      sideOf(b) === null
+        ? 0
+        : built
+            .filter((x) => x.spec.from_min === undefined)
+            .filter((x) => sideOf(x) === sideOf(b))
+            .reduce((n, x) => n + x.slot.sets_target, 0);
+    // Below a long session its compound places stay ahead of isolation
+    // without focus: calves, core and further arm places go first, last
+    // first. The first of them (the arms in most tables) stays while an
+    // early compound place at two sets makes room for it: main groups
+    // first, but not a plan without any direct arm work (Kevin 23.12.2026).
+    if (
+      input.budget_min < LONG_SESSION_FROM_MIN &&
+      built.some((b) => compoundEarly(b.spec))
+    ) {
+      const loose = built.filter(
+        (b) =>
+          b.slot.role === "accessory" &&
+          b.spec.from_min === undefined &&
+          !isFocus(profile, b.top) &&
+          !kept(b),
+      );
+      // One early compound place a session: the one whose side the
+      // session's own places train less (the later one on a tie).
+      const early = built.filter((b) => compoundEarly(b.spec) && !kept(b));
+      // On a tie the chest: the tables give it the fewest places a week.
+      const rank = (b: Built) =>
+        ownSideSets(b) * 2 + (sideOf(b) === "chest" ? 0 : 1);
+      const stay = early.reduce<Built | null>(
+        (best, b) => (best === null || rank(b) < rank(best) ? b : best),
+        null,
+      );
+      for (const b of early) if (b !== stay) drop(b);
+      // Two strength days cannot reach the range of the main groups: there
+      // no isolation place is held back.
+      const hold = (input.strength_sessions ?? 3) >= 3 ? 1 : 0;
+      const first = hold ? loose[0] : undefined;
+      const rest = loose.slice(hold);
+      for (const b of rest.reverse()) if (over(TIME_PLANNER_TARGET)) drop(b);
+      for (const b of built)
+        if (
+          compoundEarly(b.spec) &&
+          b.slot.sets_target > 2 &&
+          over(TIME_PLANNER_TARGET)
+        ) {
+          b.slot.sets_target = 2;
+          b.slot.sets_min = Math.min(b.slot.sets_min, 2);
+        }
+      if (first && over(TIME_PLANNER_TARGET)) drop(first);
+    }
+    const longPlaces = [...built].reverse();
+    if (input.budget_min < LONG_SESSION_FROM_MIN)
+      longPlaces.sort((x, y) => ownSideSets(y) - ownSideSets(x));
+    for (const b of longPlaces)
       if (
         b.spec.from_min !== undefined &&
         !kept(b) &&

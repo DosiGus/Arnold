@@ -54,7 +54,7 @@ describe("week of the plan proposal", () => {
       [],
       ["Kraft"],
       [],
-      ["Mobility"],
+      ["Mobil"],
       [],
     ]);
     expect(weekStripOf(week)[0]![0]!.label).toBe("Kraft");

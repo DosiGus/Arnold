@@ -265,6 +265,15 @@ export const WEEKLY_SET_RANGES = {
  */
 export const LONG_SESSION_FROM_MIN = 75;
 
+/**
+ * min. Source: Kevin 23.12.2026 (click test: three days of 60 minutes left
+ * four of five main groups under their F19 range while arm, calf and core
+ * places stayed). From this session length the compound places of a long
+ * session come in for experienced users; when the time is short, isolation
+ * without focus goes before them.
+ */
+export const LONG_COMPOUND_FROM_MIN = 60;
+
 /** min. Source: as LONG_SESSION_FROM_MIN; from here the upper end of the F19 range. */
 export const LONG_SESSION_FULL_MIN = 90;
 
@@ -1605,6 +1614,11 @@ export const CONSTANT_META = {
   LONG_SESSION_FROM_MIN: {
     unit: "min",
     source: "Kevin 09.12.2026, F19",
+    evidence: "produkt",
+  },
+  LONG_COMPOUND_FROM_MIN: {
+    unit: "min",
+    source: "Kevin 23.12.2026, F19",
     evidence: "produkt",
   },
   LONG_SESSION_FULL_MIN: {

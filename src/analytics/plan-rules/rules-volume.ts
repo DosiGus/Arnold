@@ -410,6 +410,7 @@ export function volumeCounter(input: RuleInput) {
   return {
     legSplit,
     creditsOf,
+    weekSetsOf,
     setsOf,
     storedSetsOf,
     primarySetsOf,

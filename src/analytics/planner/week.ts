@@ -837,14 +837,21 @@ export function planWeek(
     const total = plain.reduce((s, r) => s + r.minutes, 0);
     if (total > cap && total > 0) {
       const f = cap / total;
-      for (const r of plain)
-        r.minutes = Math.min(
-          r.minutes,
-          Math.max(
-            typeMinimum(r.run_type, runLevel),
-            Math.floor(r.minutes * f),
-          ),
-        );
+      const easyMin = typeMinimum("base", runLevel);
+      for (const r of plain) {
+        const scaled = Math.floor(r.minutes * f);
+        const min = typeMinimum(r.run_type, runLevel);
+        // Click test 23.12.2026: a run with intervals has no minimum and
+        // was cut to a few minutes, while the long run kept its own and so
+        // all of its length. After a week with little running both are an
+        // easy run of a usual length instead (as in taper and re-entry).
+        if ((min === 0 || r.long) && scaled < Math.max(min, easyMin))
+          Object.assign(
+            r,
+            easyOf(r, Math.min(r.minutes, Math.max(easyMin, scaled))),
+          );
+        else r.minutes = Math.min(r.minutes, Math.max(min, scaled));
+      }
       const after = plain.reduce((s, r) => s + r.minutes, 0);
       if (after > cap)
         notices.push({

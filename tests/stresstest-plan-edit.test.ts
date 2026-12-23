@@ -91,7 +91,7 @@ describe("4: the card after a session moved", () => {
       before.state.plan_insights!.week[0]!.minutes,
     );
     expect(plan.why![0]).toContain(
-      `à ca. ${plan.summary!.minutesPerSession} Minuten`,
+      `je etwa ${plan.summary!.minutesPerSession} Minuten`,
     );
     // The sentence names the heavy leg days the card has, no others.
     const heavy = state.plan_insights!.week.filter(
@@ -176,7 +176,7 @@ describe("7: texts and figures of the card agree", () => {
         (r.max === null || r.sets <= r.max),
     );
     expect(state.plan_insights!.why_de![1]).not.toContain("mitten in");
-    expect(state.plan_insights!.why_de![1].includes("passenden Rahmen")).toBe(
+    expect(state.plan_insights!.why_de![1].includes("guter Bereich")).toBe(
       inRange,
     );
   });
@@ -204,7 +204,7 @@ describe("7: texts and figures of the card agree", () => {
     const state = await c.state();
     expect(state.plan_insights!.week[5]!.kinds).toEqual(["mobility"]);
     expect(state.plan_insights!.summary!.rest_weekdays).toEqual([2, 4, 6, 7]);
-    expect(state.plan_insights!.why_de![0]).toContain("mit 4 Ruhetagen");
+    expect(state.plan_insights!.why_de![0]).toContain("dazu 4 Ruhetage");
   });
 });
 
@@ -561,7 +561,9 @@ describe("N4: what the planner left out is said on the proposal", () => {
   };
 
   it("says nothing when the plan has everything", async () => {
-    expect(await limitsOf(STRENGTH)).toEqual([]);
+    // 90 minutes: every muscle group reaches its range (at 60 the line on
+    // the training time is said, 23.12.2026).
+    expect(await limitsOf({ ...STRENGTH, session_minutes: 90 })).toEqual([]);
   });
 
   it("names a missing movement at home without equipment", async () => {

@@ -1737,6 +1737,20 @@ export const PlanInsightsSchema = z.strictObject({
       max: nonnegativeInt.nullable(),
       /** The plan explanation's reason when the group is below its range. */
       note: z.string().nullable(),
+      /**
+       * The positions behind the figure (Kevin 23.12.2026): sets of the
+       * week and what they count for this group (a helping muscle counts
+       * in part). Absent on older stored insights.
+       */
+      exercises: z
+        .array(
+          z.strictObject({
+            plan_item_id: id,
+            sets: nonnegativeInt,
+            counted: z.number().nonnegative(),
+          }),
+        )
+        .optional(),
     }),
   ),
   uncounted_exercise_ids: z.array(id),
@@ -1805,7 +1819,7 @@ export const PlanInsightsSchema = z.strictObject({
     })
     .optional(),
   /** Planner v2: the plan in two sentences, from Arnold's own figures. */
-  why_de: z.array(z.string().min(1).max(300)).max(2).optional(),
+  why_de: z.array(z.string().min(1).max(500)).max(2).optional(),
   /**
    * Planner v2: what of the asked week the plan does not hold (fewer runs or
    * sessions, uncovered movements), in everyday words. Absent: nothing.

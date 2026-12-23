@@ -113,6 +113,9 @@ export function tapSaves(io: {
     /** A tap: shown at once, sent with the next `flush`. */
     add(change: Taps) {
       if (change.days !== undefined) toldDays = change.days;
+      // Weekdays say the total themselves: an earlier count no longer holds.
+      else if (change.trainingDays?.length || change.runDays?.length)
+        toldDays = undefined;
       waiting = addTaps(waiting, change);
       show();
     },

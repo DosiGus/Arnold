@@ -220,7 +220,7 @@ async function check(c: Case) {
       expect(
         limits.some(
           (l) =>
-            l.includes(`startet mit ${from} statt ${c.long_max} Minuten`) &&
+            l.includes(`startet mit ${from} Minuten`) &&
             l.includes("Obergrenze"),
         ),
         label,

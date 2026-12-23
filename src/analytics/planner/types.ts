@@ -194,6 +194,8 @@ export interface PlannerProfile {
   /** höchstens 3. */
   secondary_goals: PrimaryGoal[];
   strength_level: Level | null;
+  /** Level of the weekly sets alone (Kevin 23.12.2026); absent = `strength_level`. */
+  volume_level?: Level;
   /** D-161; ohne Antwort aus recent/pause abgeleitet, sonst null. Stufe nach LAST_TRAINING_TO_STAGE (U-b-37). */
   strength_last_training:
     "current" | "lt3m" | "3to12m" | "gt12m" | "never" | null;

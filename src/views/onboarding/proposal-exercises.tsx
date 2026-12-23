@@ -1,8 +1,14 @@
 import { Alert } from "@openai/apps-sdk-ui/components/Alert";
 import { Button } from "@openai/apps-sdk-ui/components/Button";
-import { DotsVertical, Sparkles } from "@openai/apps-sdk-ui/components/Icon";
+import {
+  DotsVertical,
+  Flag,
+  Sparkles,
+} from "@openai/apps-sdk-ui/components/Icon";
 import { LoadingDots } from "@openai/apps-sdk-ui/components/Indicator";
 import {
+  createContext,
+  useContext,
   useEffect,
   useRef,
   useState,
@@ -207,6 +213,12 @@ function HoldEditor({
 
 /* ----------------------------------------------------------------- swap */
 
+/**
+ * The plan version the rows belong to, where it is not the setup's draft
+ * (the dashboard's plan screen); undefined in the setup.
+ */
+export const PlanVersionContext = createContext<string | undefined>(undefined);
+
 function SwapList({
   row,
   onPick,
@@ -219,6 +231,7 @@ function SwapList({
     ExerciseAlternativesSchema,
   );
   const { call } = tool;
+  const planVersionId = useContext(PlanVersionContext);
   const [list, setList] =
     useState<
       { exercise_id: string; name_de: string; equipment_label: string | null }[]
@@ -226,13 +239,16 @@ function SwapList({
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     let live = true;
-    call({ plan_item_id: row.id })
+    call({
+      plan_item_id: row.id,
+      ...(planVersionId ? { plan_version_id: planVersionId } : {}),
+    })
       .then((res) => live && setList(res.alternatives))
       .catch(() => live && setFailed(true));
     return () => {
       live = false;
     };
-  }, [call, row.id]);
+  }, [call, row.id, planVersionId]);
   return (
     <div className="flex flex-col gap-1 pt-1 pb-3">
       <p className="m-0 text-sm font-medium">Ähnliche Übungen</p>
@@ -281,6 +297,7 @@ function SwapList({
 
 function Row({
   row,
+  goal,
   count,
   saving,
   panel,
@@ -297,6 +314,8 @@ function Row({
   onDragStart,
 }: {
   row: ProposalRow;
+  /** The goal line of this exercise ("Ziel 110 kg × 5"), if it has one. */
+  goal?: string;
   count: number;
   saving: boolean;
   panel: OpenPanel;
@@ -329,7 +348,7 @@ function Row({
       data-row={row.id}
       data-selected={selected || undefined}
       onPointerDown={selected ? onDragStart : undefined}
-      className={`relative border-b border-subtle last:border-b-0 ${selected ? `cursor-grab touch-none rounded-xl ring-2 ring-[var(--color-text-primary)] ring-inset select-none ${dragging ? "bg-secondary-soft" : ""}` : ""}`}
+      className={`relative border-b border-subtle last:border-b-0 ${selected ? `-mx-2 cursor-grab touch-none rounded-xl px-2 ring-2 ring-[var(--color-text-primary)] ring-inset select-none ${dragging ? "bg-secondary-soft" : ""}` : ""}`}
     >
       {placing && !selected && (
         <button
@@ -339,7 +358,9 @@ function Row({
           className="absolute inset-0 z-10 cursor-pointer rounded-xl bg-transparent focus-visible:outline-2"
         />
       )}
-      <div className="flex items-center gap-1 py-1.5">
+      {/* Narrow cards: the weight moves under the name instead of squeezing
+          it into a column of a few letters (23.12.2026). */}
+      <div className="flex flex-wrap items-center gap-x-1 gap-y-0.5 py-1.5">
         <button
           type="button"
           aria-expanded={mode === "menu"}
@@ -349,10 +370,19 @@ function Row({
         >
           <DotsVertical className="size-4" />
         </button>
-        <span className="flex min-w-0 flex-1 flex-col">
-          <span lang="de" className="break-words hyphens-auto">
-            {row.name}
+        <span className="flex min-w-[min(11rem,60%)] flex-1 flex-col">
+          <span className="flex items-center gap-1.5">
+            {goal && (
+              <Flag
+                className="size-4 shrink-0 text-success"
+                aria-label="Zielübung"
+              />
+            )}
+            <span lang="de" className="min-w-0 break-words hyphens-auto">
+              {row.name}
+            </span>
           </span>
+          {goal && <span className="text-xs text-success">{goal}</span>}
           <span className="text-xs break-words text-secondary">
             {saving ? "speichert …" : row.detail}
           </span>
@@ -372,7 +402,7 @@ function Row({
           )}
         </span>
         <span
-          className={`shrink-0 text-sm tabular-nums ${pillText === null || load.kind === "open" ? "text-secondary" : "font-medium"}`}
+          className={`ml-auto shrink-0 pl-9 text-sm tabular-nums ${pillText === null || load.kind === "open" ? "text-secondary" : "font-medium"}`}
         >
           {pillText === null ? (
             load.text
@@ -485,8 +515,11 @@ export function ProposalExercises({
   editor,
   panel,
   setPanel,
+  goals,
 }: {
   session: ProposalSession;
+  /** Exercise id → goal line; the exercise of a goal is marked. */
+  goals?: Map<string, string>;
   editor: ProposalEditor;
   panel: OpenPanel;
   setPanel: (p: OpenPanel) => void;
@@ -619,6 +652,7 @@ export function ProposalExercises({
           <Row
             key={row.id}
             row={row}
+            goal={row.exerciseId ? goals?.get(row.exerciseId) : undefined}
             count={rows.length}
             saving={saving.has(row.id)}
             panel={panel}

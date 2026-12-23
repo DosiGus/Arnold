@@ -1,6 +1,6 @@
 import { Alert } from "@openai/apps-sdk-ui/components/Alert";
 import { Button } from "@openai/apps-sdk-ui/components/Button";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DataLLM } from "skybridge/web";
 import { ArnoldDashboardViewSchema } from "../../shared/arnold-view.js";
 import {
@@ -11,14 +11,56 @@ import {
   RunWeekResponseSchema,
   type RunWeekResponse,
 } from "../../shared/run-contract.js";
-import { useArnoldTool } from "../arnold-client.js";
+import {
+  PlanContextSchema,
+  PlanWriteResponseSchema,
+  type TrainingPlanVersion,
+} from "../../shared/plan-contract.js";
+import {
+  ArnoldCallError,
+  newRequestId,
+  useArnoldTool,
+} from "../arnold-client.js";
 import type { OnboardingView } from "../demo/model.js";
-import { cardPlanFrom, cardProfileOf } from "../model/onboarding.js";
+import { editsForDraft } from "../model/live-plan-edit.js";
+import {
+  cardPlanFrom,
+  cardProfileOf,
+  proposalSessionsOf,
+} from "../model/onboarding.js";
+import { watchLine } from "../model/plan-change.js";
 import { planGoalLines } from "../model/plan-goals.js";
 import { planExtrasOf } from "../model/plan-v2.js";
 import { withRunWeek } from "../model/plan-runs.js";
 import { PlanScreen, ScreenHeader } from "../onboarding/screens.js";
+import { PlanVersionContext } from "../onboarding/proposal-exercises.js";
 import { PlanOverview } from "../onboarding/steps.js";
+import {
+  createPlanEditor,
+  editErrorText,
+  type DraftRef,
+  type PlanEdit,
+} from "../onboarding/use-plan-edit.js";
+
+const refOf = (plan: TrainingPlanVersion): DraftRef => ({
+  plan_version_id: plan.plan_version_id,
+  row_revision: plan.row_revision,
+  plan,
+});
+
+/** A write answer that says no becomes the error the card words. */
+function written<T extends { ok: boolean; error?: unknown }>(
+  tool: string,
+  res: T,
+): T {
+  if (res.ok) return res;
+  const error = res.error as { code?: string; message?: string } | null;
+  throw new ArnoldCallError(
+    tool,
+    error?.code ?? "TOOL_ERROR",
+    error?.message ?? "",
+  );
+}
 
 /**
  * The plan screen on Arnold's real plan: reads `get_plan_card` (app only)
@@ -40,9 +82,14 @@ export function LivePlanScreen({
   const [card, setCard] = useState<PlanCard | null>(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  // The version on screen: the one asked for, the active plan, or the draft
+  // the user's own changes went into.
+  const [versionId, setVersionId] = useState(planVersionId);
+  const shownId = useRef(versionId);
+  shownId.current = versionId;
   useEffect(() => {
     let active = true;
-    call(planVersionId ? { plan_version_id: planVersionId } : {})
+    call(versionId ? { plan_version_id: versionId } : {})
       .then((next) => {
         if (active) setCard(next);
       })
@@ -52,11 +99,171 @@ export function LivePlanScreen({
     return () => {
       active = false;
     };
-  }, [call, planVersionId, attempt]);
+  }, [call, versionId, attempt]);
+
+  /* ----------------------------------------------------------- editing */
+  // An active plan is never written: the first change makes a draft of it,
+  // the change goes there, and only "Änderungen übernehmen" makes it count.
+  const cardNow = useRef(card);
+  cardNow.current = card;
+  const draftMade = useRef<DraftRef | null>(null);
+  const [pending, setPending] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
+  const [starting, setStarting] = useState(false);
+  const [openDraftId, setOpenDraftId] = useState<string | null>(null);
+  const [outcome, setOutcome] = useState<{
+    kind: "applied" | "discarded";
+    watch: string | null;
+  } | null>(null);
+  const { call: writeDraft } = useArnoldTool(
+    "update_plan_draft",
+    PlanWriteResponseSchema,
+  );
+  const { call: createVersion } = useArnoldTool(
+    "create_plan_version",
+    PlanWriteResponseSchema,
+  );
+  const { call: readContext } = useArnoldTool(
+    "get_plan_editor_context",
+    PlanContextSchema,
+  );
+  const { call: activate } = useArnoldTool(
+    "activate_training_plan",
+    PlanWriteResponseSchema,
+  );
+  const { call: archive } = useArnoldTool(
+    "archive_plan_draft",
+    PlanWriteResponseSchema,
+  );
+  const reload = useCallback(async () => {
+    const id = shownId.current;
+    setCard(await call(id ? { plan_version_id: id } : {}));
+  }, [call]);
+  const draftEditor = useMemo(
+    () =>
+      createPlanEditor({
+        draft: () => {
+          const shown = cardNow.current?.plan;
+          return shown?.status === "draft" ? refOf(shown) : draftMade.current;
+        },
+        readDraft: async () => {
+          const id =
+            draftMade.current?.plan_version_id ??
+            cardNow.current?.plan?.plan_version_id;
+          if (!id) return null;
+          const fresh = (await call({ plan_version_id: id })).plan;
+          return fresh ? refOf(fresh) : null;
+        },
+        write: (a) => writeDraft(a),
+        reload,
+        onPending: setPending,
+        onError: setEditError,
+      }),
+    [call, writeDraft, reload],
+  );
+  const startingNow = useRef(false);
+  const edit = useCallback(
+    async (edits: PlanEdit[]): Promise<boolean> => {
+      const shown = cardNow.current?.plan;
+      if (!shown) return false;
+      setOutcome(null);
+      if (shown.status === "draft") return draftEditor.edit(edits);
+      if (shown.status !== "active" || startingNow.current) return false;
+      startingNow.current = true;
+      setStarting(true);
+      try {
+        // A draft that is already open is finished first: never two.
+        const open = (await readContext()).drafts[0];
+        if (open) {
+          setOpenDraftId(open.plan_version_id);
+          return false;
+        }
+        const made = written(
+          "create_plan_version",
+          await createVersion({
+            request_id: newRequestId(),
+            source_plan_version_id: shown.plan_version_id,
+          }),
+        ).result?.plan?.version;
+        const mapped = made ? editsForDraft(edits, shown, made) : null;
+        if (!made || !mapped)
+          throw new ArnoldCallError("create_plan_version", "UNKNOWN", "");
+        draftMade.current = refOf(made);
+        shownId.current = made.plan_version_id;
+        const ok = await draftEditor.edit(mapped);
+        setVersionId(made.plan_version_id);
+        return ok;
+      } catch (e) {
+        setEditError(editErrorText(e));
+        return false;
+      } finally {
+        startingNow.current = false;
+        setStarting(false);
+      }
+    },
+    [draftEditor, readContext, createVersion],
+  );
+  const editor = useMemo(
+    () => ({
+      edit,
+      pending: pending || starting,
+      error: editError,
+      clearError: () => setEditError(null),
+    }),
+    [edit, pending, starting, editError],
+  );
+  // The answer to "übernehmen" or "verwerfen" stands at the top: go there.
+  const top = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (outcome) top.current?.scrollIntoView({ block: "start" });
+  }, [outcome]);
+  const [deciding, setDeciding] = useState(false);
+  const decide = async (kind: "applied" | "discarded") => {
+    const shown = cardNow.current?.plan;
+    if (!shown || shown.status !== "draft" || deciding) return;
+    setDeciding(true);
+    setEditError(null);
+    try {
+      const base = {
+        request_id: newRequestId(),
+        plan_version_id: shown.plan_version_id,
+        expected_row_revision: shown.row_revision,
+      };
+      const answer =
+        kind === "applied"
+          ? written(
+              "activate_training_plan",
+              await activate({
+                ...base,
+                // The user's own tap on "Änderungen übernehmen".
+                confirmation: {
+                  plan_version_id: shown.plan_version_id,
+                  row_revision: shown.row_revision,
+                  confirmed: true,
+                },
+              }),
+            )
+          : written("archive_plan_draft", await archive(base));
+      draftMade.current = null;
+      setOutcome({
+        kind,
+        watch: kind === "applied" ? watchLine(answer.watch_delivery) : null,
+      });
+      // Back to the plan that counts now.
+      shownId.current = undefined;
+      setVersionId(undefined);
+      setAttempt((n) => n + 1);
+    } catch (e) {
+      setEditError(editErrorText(e));
+      await reload().catch(() => undefined);
+    } finally {
+      setDeciding(false);
+    }
+  };
   // Days and lengths of the runs; the plan shows without them too.
   const runs = useArnoldTool("get_run_week", RunWeekResponseSchema);
   const [week, setWeek] = useState<RunWeekResponse | null>(null);
-  const hasRuns = !planVersionId && !!card?.plan?.run_sessions?.length;
+  const hasRuns = !versionId && !!card?.plan?.run_sessions?.length;
   const readWeek = runs.call;
   useEffect(() => {
     if (!hasRuns) return;
@@ -73,13 +280,13 @@ export function LivePlanScreen({
   const [goals, setGoals] = useState<Map<string, string>>();
   const readDashboard = dashboard.call;
   useEffect(() => {
-    if (planVersionId) return;
+    if (versionId) return;
     readDashboard({
       timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     })
       .then((d) => setGoals(planGoalLines(d.home)))
       .catch(() => setGoals(undefined));
-  }, [readDashboard, planVersionId]);
+  }, [readDashboard, versionId]);
 
   if (failed)
     return (
@@ -114,7 +321,17 @@ export function LivePlanScreen({
     plan,
     profile: card.profile ? cardProfileOf(card.profile) : view.profile,
   };
-  const draft = planVersionId && card.plan?.status === "draft";
+  const draft = card.plan?.status === "draft";
+  // Rows with the three dots: on the active plan and on a draft.
+  const canEdit =
+    card.plan?.status === "active" || card.plan?.status === "draft";
+  const sessions = canEdit
+    ? proposalSessionsOf({
+        plan: card.plan,
+        load_estimates: card.load_estimates,
+        session: card.profile ? { profile: card.profile } : null,
+      })
+    : null;
   return (
     <DataLLM
       content={
@@ -124,37 +341,116 @@ export function LivePlanScreen({
       }
     >
       {live.plan ? (
-        <div className="flex flex-col gap-5">
+        <div ref={top} className="flex flex-col gap-5">
           <ScreenHeader
             title={draft ? "Dein Planentwurf" : "Dein Plan"}
             onBack={onBack}
           />
-          <PlanOverview
-            plan={live.plan}
-            profile={live.profile}
-            onAsk={onAsk}
-            goals={goals}
-            extras={planExtrasOf(card.plan, card.plan_insights)}
-          />
-          <Button
-            color="secondary"
-            variant="soft"
-            size="lg"
-            block
-            onClick={() =>
-              onAsk(
+          {outcome && (
+            <Alert
+              color={outcome.kind === "applied" ? "success" : "info"}
+              variant="soft"
+              title={
+                outcome.kind === "applied"
+                  ? "Dein Plan ist geändert."
+                  : "Die Änderungen sind verworfen. Dein Plan bleibt, wie er war."
+              }
+              description={outcome.watch ?? undefined}
+            />
+          )}
+          {openDraftId && !draft && (
+            <Alert
+              color="info"
+              variant="soft"
+              title="Es gibt schon einen offenen Entwurf."
+              description="Bearbeite ihn weiter oder verwirf ihn, bevor du hier etwas änderst."
+              actions={
+                <Button
+                  color="secondary"
+                  variant="soft"
+                  onClick={() => {
+                    setVersionId(openDraftId);
+                    setOpenDraftId(null);
+                  }}
+                >
+                  Entwurf öffnen
+                </Button>
+              }
+            />
+          )}
+          {draft && (
+            <Alert
+              color="info"
+              variant="soft"
+              title="Das ist ein Entwurf."
+              description="Deine Änderungen gelten erst, wenn du sie übernimmst."
+            />
+          )}
+          <PlanVersionContext.Provider value={card.plan?.plan_version_id}>
+            <PlanOverview
+              plan={live.plan}
+              profile={live.profile}
+              onAsk={onAsk}
+              goals={goals}
+              editing={
+                sessions ? { sessions, editor, markGoals: true } : undefined
+              }
+              // Seen right where the change was made: the card scrolls with
+              // the page, so nothing can stay fixed at its edge.
+              dayPicker={
                 draft
-                  ? "Ich möchte diesen Planentwurf anpassen."
-                  : "Ich möchte meinen Plan anpassen.",
-              )
-            }
-          >
-            {draft ? "Entwurf anpassen" : "Plan anpassen"}
-          </Button>
+                  ? () => (
+                      <p className="m-0 text-sm text-secondary">
+                        Entwurf: Deine Änderungen gelten erst, wenn du sie unten
+                        übernimmst.
+                      </p>
+                    )
+                  : undefined
+              }
+              extras={planExtrasOf(card.plan, card.plan_insights)}
+            />
+          </PlanVersionContext.Provider>
+          {draft && (
+            <div className="flex flex-col gap-2 rounded-2xl border border-subtle bg-surface p-3">
+              <p className="m-0 text-center text-sm text-secondary">
+                Entwurf: gilt erst, wenn du ihn übernimmst.
+              </p>
+              <Button
+                color="primary"
+                size="lg"
+                block
+                loading={deciding}
+                disabled={deciding || editor.pending}
+                onClick={() => void decide("applied")}
+              >
+                Änderungen übernehmen
+              </Button>
+              <Button
+                color="secondary"
+                variant="ghost"
+                block
+                disabled={deciding || editor.pending}
+                onClick={() => void decide("discarded")}
+              >
+                Verwerfen
+              </Button>
+            </div>
+          )}
+          {!draft && (
+            <Button
+              color="secondary"
+              variant="soft"
+              size="lg"
+              block
+              onClick={() => onAsk("Ich möchte meinen Plan anpassen.")}
+            >
+              Plan im Chat anpassen
+            </Button>
+          )}
           <p className="m-0 text-center text-sm text-secondary">
             {draft
-              ? "Wenn der Entwurf passt, kannst du ihn im Chat bestätigen."
-              : "Oder sag im Chat: „Tausche Kniebeuge gegen Beinpresse.“"}
+              ? "Du kannst den Entwurf auch im Chat weiter anpassen."
+              : "Oder ändere eine Übung direkt über die drei Punkte."}
           </p>
         </div>
       ) : (

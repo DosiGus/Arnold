@@ -799,7 +799,7 @@
     "priority": "balanced",
     "template": ["Kl", "Le", "R", "R", "Le", "R", "Kh"],
     "standard_week": ["Kl", "Le", "R", "R", "Le", "R", "Kh"],
-    "leg_sets": [3, 0, 0, 0, 0, 0, 7],
+    "leg_sets": [4, 0, 0, 0, 0, 0, 6],
     "leg_sets_per_week": 10,
     "hard_units": 1,
     "runs": [

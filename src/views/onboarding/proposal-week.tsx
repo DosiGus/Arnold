@@ -412,8 +412,7 @@ export function ProposalWeek({
         </div>
         {units.some((u) => u.kind === "strength") && (
           <p className="m-0 text-sm text-secondary">
-            Die Reihenfolge bleibt fest. Verpasst du eine Krafteinheit, bleibt
-            sie die nächste in der Reihe.
+            Verpasst du eine Krafteinheit, ist sie beim nächsten Mal dran.
           </p>
         )}
         <div className="flex flex-col gap-1">

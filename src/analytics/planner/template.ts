@@ -1910,7 +1910,12 @@ export function planTemplate(
     templateVolume({
       primary_goal: profile.primary_goal,
       secondary_goals: profile.secondary_goals,
-      level: strengthLevel ?? "beginner",
+      // The finer level only where the planner itself plans as experienced
+      // (a re-entry or an unknown level keeps the beginner rows).
+      level:
+        strengthLevel === "advanced" && profile.volume_level === "intermediate"
+          ? "intermediate"
+          : (strengthLevel ?? "beginner"),
       priority,
       running,
       focus_muscle_groups: profile.focus_muscle_groups,
@@ -1943,8 +1948,12 @@ export function planTemplate(
       .filter((r) => r.counts_as_hard)
       .map((r) => r.weekday!),
   });
+  // Strength days without a run first; one with a run after it before a
+  // rest day gets a session of its own (click test 23.12.2026: "an
+  // Trainingstagen" must not open a day of its own while strength days are left).
   const afterDays = drafts
-    .filter((s) => s.family !== "runner" && s.combined === null)
+    .filter((s) => s.family !== "runner")
+    .sort((x, y) => Number(x.combined !== null) - Number(y.combined !== null))
     .map((s) => s.day);
   let restI = 0;
   let afterI = 0;
@@ -2087,6 +2096,7 @@ export function planTemplate(
         profile,
         catalog,
         level: strengthLevel,
+        strength_sessions: drafts.filter((d) => d.family !== "runner").length,
         weekday: s.day,
         leg_load: s.leg,
         place,

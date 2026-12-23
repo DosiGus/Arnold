@@ -722,6 +722,11 @@ export function plannerProfileFor(
         t.experience ??
         null,
     ),
+    // One to three years: the weekly sets of the middle level (23.12.2026).
+    ...(((experienceOf(t.strength_background) as Level | null) ??
+      t.experience) === "intermediate"
+      ? { volume_level: "intermediate" as const }
+      : {}),
     strength_last_training: lastTrainingOf(t.strength_background),
     inactive_3m: inactiveOf(t.strength_background, t.run?.background),
     ...dayFields,

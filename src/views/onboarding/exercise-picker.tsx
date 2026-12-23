@@ -28,7 +28,6 @@ export function ExerciseQuestion({ p, update }: Props) {
   );
   return (
     <div className="flex flex-col gap-3">
-      <p className="m-0 text-sm text-secondary">Arnold plant danach.</p>
       {open ? (
         <ExercisePicker p={p} update={update} />
       ) : (

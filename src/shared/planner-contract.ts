@@ -243,6 +243,12 @@ export const PlannerProfileSchema = z.object({
   primary_goal: PrimaryGoalSchema,
   secondary_goals: z.array(PrimaryGoalSchema).max(3),
   strength_level: LevelSchema.nullable(),
+  /**
+   * Kevin 23.12.2026: the weekly sets alone follow the finer level (one to
+   * three years: 10 to 16 sets, not 12 to 20). Everything else plans with
+   * the two stages of `strength_level`. Absent = `strength_level`.
+   */
+  volume_level: LevelSchema.optional(),
   strength_last_training: z
     .enum(["current", "lt3m", "3to12m", "gt12m", "never"])
     .nullable(),

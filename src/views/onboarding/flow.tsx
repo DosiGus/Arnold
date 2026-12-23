@@ -1,7 +1,7 @@
 import { Alert } from "@openai/apps-sdk-ui/components/Alert";
 import { Button } from "@openai/apps-sdk-ui/components/Button";
 import { Animate } from "@openai/apps-sdk-ui/components/Transition";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   DataLLM,
   useOpenExternal,
@@ -147,6 +147,20 @@ export function Flow({
         ? undefined
         : () => goStep(stepBackOf(index, key === "building"));
 
+  // A new page starts at its top, not where the last one was left.
+  const top = useRef<HTMLElement>(null);
+  const shownKey = useRef(key);
+  useEffect(() => {
+    if (shownKey.current === key) return;
+    shownKey.current = key;
+    const toTop = () => top.current?.scrollIntoView({ block: "start" });
+    toTop();
+    // Once more when the page has settled: an open question brings itself
+    // into view on mount and would pull the page down again.
+    const later = setTimeout(toTop, 450);
+    return () => clearTimeout(later);
+  }, [key]);
+
   if (screen !== "setup" && answers)
     return (
       <main className="mx-auto flex w-full max-w-xl min-w-0 flex-col gap-6 overflow-x-hidden p-4">
@@ -173,7 +187,10 @@ export function Flow({
 
   return (
     <DataLLM content={context}>
-      <main className="mx-auto flex w-full max-w-xl min-w-0 flex-col gap-6 overflow-x-hidden p-4">
+      <main
+        ref={top}
+        className="mx-auto flex w-full max-w-xl min-w-0 flex-col gap-6 overflow-x-hidden p-4"
+      >
         <Stepper
           index={STEP_INDEX[phase]}
           complete={phase === "done"}

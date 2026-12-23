@@ -142,7 +142,7 @@ describe("setup taps", () => {
     }
   });
 
-  it("the tapped days in total count again once running joins strength", async () => {
+  it("weekdays say the days in total, and an earlier count no longer holds", async () => {
     const c = card();
     c.tap({ days: 5 });
     c.tap({ strength: true });
@@ -151,16 +151,21 @@ describe("setup taps", () => {
     c.tap({ trainingDays: ["mon", "wed", "fri"] });
     await c.send();
     await c.idle();
-    // Strength alone: the tapped total stays; the card names the gap.
-    expect(c.shown().days).toBe(5);
+    // 23.12.2026: the total is asked once; with weekdays it follows them.
+    expect(c.shown().days).toBe(3);
     c.tap({ run: true });
     await c.send();
     await c.idle();
     expect(c.server()).toMatchObject({
-      days: 5,
+      days: 3,
       trainingDays: ["mon", "wed", "fri"],
       run: true,
     });
+    // The run days join: a run on a strength day takes no day of its own.
+    c.tap({ runDays: ["wed", "sat"] });
+    await c.send();
+    await c.idle();
+    expect(c.server().days).toBe(4);
   });
 
   it("a failed save gives up its own taps, not the later ones", async () => {

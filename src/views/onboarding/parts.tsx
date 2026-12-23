@@ -8,7 +8,7 @@ import {
 import type { ReactNode } from "react";
 
 /** Four steps; `index` is the current one, earlier ones are done. */
-const STEPS = ["Start", "Person", "Plan", "Device"];
+const STEPS = ["Start", "Fragen", "Plan", "Uhr"];
 
 export function Stepper({
   index,

@@ -1,11 +1,7 @@
 import { Button } from "@openai/apps-sdk-ui/components/Button";
 import { Animate } from "@openai/apps-sdk-ui/components/Transition";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import {
-  questionNumberOf,
-  type CardQuestion,
-  type EditorProgress,
-} from "../model/onboarding.js";
+import type { CardQuestion } from "../model/onboarding.js";
 import { OptionalBadge } from "./parts.js";
 
 export type FlowControls = {
@@ -43,7 +39,6 @@ export function QuestionFlow({
   onSkip,
   onDone,
   focusOnOpen,
-  progress,
   render,
 }: {
   questions: CardQuestion[];
@@ -53,13 +48,12 @@ export function QuestionFlow({
   onDone: () => void;
   /** The area opened by itself, so the focus follows. */
   focusOnOpen: boolean;
-  /** The questions of this area and how many of them are done. */
-  progress: EditorProgress;
   render: (q: CardQuestion, flow: FlowControls) => ReactNode;
 }) {
   const [current, setCurrent] = useState<string | null>(null);
   const [hint, setHint] = useState(false);
-  const pending = (q: CardQuestion) => q.answer === null && !skipped.has(q.id);
+  const pending = (q: CardQuestion) =>
+    (q.answer === null && !skipped.has(q.id)) || q.blocked === true;
   // The open question stays until `next`, also once it has an answer, so a
   // multiple choice does not run away at the first tap.
   const open =
@@ -110,46 +104,52 @@ export function QuestionFlow({
   };
 
   const index = open ? questions.indexOf(open) : questions.length;
-  const rows = questions
-    .slice(0, index)
-    .filter((q) => q.answer !== null || skipped.has(q.id));
+  // Every answer given stays in sight, also the ones after the open question
+  // (an earlier one reopened must not look as if the later were gone).
+  const given = (q: CardQuestion) =>
+    q !== open && (q.answer !== null || skipped.has(q.id));
+  const rows = questions.slice(0, index).filter(given);
+  const later = questions.slice(index + 1).filter(given);
   // A multiple choice moves on with "Weiter"; a voluntary one has its own.
   const multi = open
     ? (open.several === true && !open.optional) || open.confirm === true
     : false;
-  const number = open
-    ? questionNumberOf(progress, open.answer !== null || skipped.has(open.id))
-    : 0;
+  // The place in the list, so a look back at an earlier question counts back.
+  const number = index + 1;
+  const total = questions.length;
+
+  const answered = (list: CardQuestion[]) =>
+    list.length > 0 && (
+      <ul className="m-0 flex list-none flex-col p-0">
+        {list.map((q) => (
+          <li key={q.id} className="border-b border-subtle">
+            <button
+              type="button"
+              onClick={() => goTo(q.id)}
+              className="flex min-h-11 w-full items-center justify-between gap-3 rounded-lg text-left text-sm focus-visible:outline-2"
+            >
+              <span className="shrink-0 text-secondary">{q.short}</span>
+              <span className="min-w-0 truncate">
+                {q.answer ?? "Übersprungen"}
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    );
 
   return (
     <div className="flex flex-col gap-3">
-      {rows.length > 0 && (
-        <ul className="m-0 flex list-none flex-col p-0">
-          {rows.map((q) => (
-            <li key={q.id} className="border-b border-subtle">
-              <button
-                type="button"
-                onClick={() => goTo(q.id)}
-                className="flex min-h-11 w-full items-center justify-between gap-3 rounded-lg text-left text-sm focus-visible:outline-2"
-              >
-                <span className="shrink-0 text-secondary">{q.short}</span>
-                <span className="min-w-0 truncate">
-                  {q.answer ?? "Übersprungen"}
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
+      {answered(rows)}
       <p aria-live="polite" className="m-0 text-xs text-secondary">
-        {open ? `Frage ${number} von ${progress.total}` : ""}
+        {open ? `Frage ${number} von ${total}` : ""}
       </p>
       {open && (
         <>
           <div aria-hidden className="h-1 rounded-full bg-secondary-soft">
             <div
               className="h-1 rounded-full bg-success-solid transition-all duration-300 motion-reduce:transition-none"
-              style={{ width: `${(number / progress.total) * 100}%` }}
+              style={{ width: `${(index / total) * 100}%` }}
             />
           </div>
           <Animate
@@ -183,17 +183,21 @@ export function QuestionFlow({
                 <Button
                   color="primary"
                   block
-                  onClick={() =>
-                    open.answer === null ? setHint(true) : next()
-                  }
+                  // An answer that does not fit says why itself; stay here.
+                  disabled={open.blocked === true}
+                  onClick={() => {
+                    if (open.blocked) return;
+                    if (open.answer === null) setHint(true);
+                    else next();
+                  }}
                 >
                   Weiter
                 </Button>
               )}
               {open.optional && (
                 <Button
-                  color="secondary"
-                  variant={open.answer === null ? "ghost" : "soft"}
+                  color={open.answer === null ? "secondary" : "primary"}
+                  variant={open.answer === null ? "ghost" : "solid"}
                   block
                   onClick={() => {
                     if (open.answer === null) onSkip(open.id);
@@ -207,6 +211,7 @@ export function QuestionFlow({
           </Animate>
         </>
       )}
+      {open && answered(later)}
     </div>
   );
 }
