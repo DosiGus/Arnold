@@ -1243,7 +1243,7 @@ function EditsLostWarning() {
       color="warning"
       variant="soft"
       title="Deine Änderungen gehen verloren"
-      description="Ein neuer Plan ersetzt diesen Vorschlag samt allem, was du daran geändert hast."
+      description="Ein neuer Plan ersetzt diesen Vorschlag samt dem, was du daran geändert hast. Nur verschobene Krafttage bleiben, wenn sie noch passen."
     />
   );
 }

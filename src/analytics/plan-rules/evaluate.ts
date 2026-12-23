@@ -310,6 +310,10 @@ function complete(raw: RawFinding): Finding {
   };
 }
 
+/** One finding by code and place, whatever the revision of the plan. */
+export const findingKey = (f: Pick<Finding, "code" | "scope">): string =>
+  `${f.code}|${scopeKey(f.scope)}`;
+
 const USER_CHANGE_ORDER = Object.keys(USER_CHANGE_HINTS) as PlanRuleCode[];
 
 /**
@@ -317,10 +321,18 @@ const USER_CHANGE_ORDER = Object.keys(USER_CHANGE_HINTS) as PlanRuleCode[];
  * choice becomes a hint. One change often breaks several rules at once (legs
  * moved to another day: other day, fewer days, more leg load, next to the
  * long run), so of the distances and comparisons only one is said, the
- * distance first: it is the one with a reason.
+ * distance first: it is the one with a reason. A finding that was built in
+ * (`builtIn`) is not the user's and stays as registered.
  */
-function asUserChange(ranked: readonly Ranked[]): Ranked[] {
-  const kindOf = ({ finding }: Ranked) => USER_CHANGE_HINTS[finding.code]?.kind;
+function asUserChange(
+  ranked: readonly Ranked[],
+  builtIn: readonly string[],
+): Ranked[] {
+  const changeOf = ({ finding }: Ranked) =>
+    builtIn.includes(findingKey(finding))
+      ? undefined
+      : USER_CHANGE_HINTS[finding.code];
+  const kindOf = (item: Ranked) => changeOf(item)?.kind;
   const place = ({ finding }: Ranked) =>
     USER_CHANGE_ORDER.indexOf(finding.code);
   const said =
@@ -329,7 +341,7 @@ function asUserChange(ranked: readonly Ranked[]): Ranked[] {
       .filter((r) => kindOf(r) === "comparison")
       .sort((a, b) => place(a) - place(b))[0];
   return ranked.flatMap((item) => {
-    const change = USER_CHANGE_HINTS[item.finding.code];
+    const change = changeOf(item);
     if (change === undefined) return [item];
     if (change.kind !== "choice" && item !== said) return [];
     return [
@@ -413,7 +425,11 @@ export function evaluatePlanWith(
 
   let findings: Ranked[];
   if (mode === "planned") {
-    findings = (context.user_changed === true ? asUserChange(ranked) : ranked)
+    findings = (
+      context.user_changed === true
+        ? asUserChange(ranked, context.built_in_findings ?? [])
+        : ranked
+    )
       .filter(
         ({ finding }) =>
           finding.class !== "hint" ||

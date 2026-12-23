@@ -2679,6 +2679,13 @@ export class OnboardingService {
         origin: input.origin === "manual" ? "manual" : "ai_proposal",
         name: input.name,
         ...(input.explanation ? { explanation: input.explanation } : {}),
+        // The days the user moved units to in the proposal it replaces.
+        ...(record.session.plan_draft_reference
+          ? {
+              previous_plan_version_id:
+                record.session.plan_draft_reference.plan_version_id,
+            }
+          : {}),
       } as const;
     };
 

@@ -828,6 +828,8 @@ export type StoredScaffold =
       reference_load_au: number | null;
       /** Schlüssel mit Präfix, damit sich die Räume nicht berühren: "s:<session_key>", "r:<run_slot_id>", "c:<cardio_slot_id>", "m:<mobility_slot_id>" → session_id der Planversion. */
       bindings: Record<string, string>;
+      /** Harte Befunde (`findingKey`), die Arnold oder das Modell gebaut hat, nicht der Nutzer; fehlt = keine. */
+      built_in_findings?: string[];
       created_at_utc: string;
     }
   | {
@@ -1067,6 +1069,8 @@ export interface CheckContext {
   hints_already_reported: PlanRuleCode[];
   /** Der Nutzer hat diesen Plan geändert: `USER_CHANGE_HINTS` sperren nicht, sie weisen hin. */
   user_changed?: boolean;
+  /** `findingKey` der Befunde, die schon im Bau steckten: sie bleiben hart, bis sie behoben sind. */
+  built_in_findings?: readonly string[];
 }
 
 export interface EvaluationResult {

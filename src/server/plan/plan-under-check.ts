@@ -35,7 +35,10 @@ import type {
   ArnoldPlanVersion,
 } from "../../shared/arnold-schema-v1.js";
 import { mobilityExercise } from "../../shared/mobility-catalog.js";
-import type { TrainingPlanVersion } from "../../shared/plan-contract.js";
+import type {
+  PlanEdit,
+  TrainingPlanVersion,
+} from "../../shared/plan-contract.js";
 import { catalogForPlanner } from "./planner-profile.js";
 
 /**
@@ -96,8 +99,9 @@ export function checkTimezone(
 /**
  * Did the user change this plan since Arnold built it? Then the plan check
  * takes the days, distances and exercises as the user's choice
- * (`USER_CHANGE_HINTS`). True for a version written again after it was
- * created (every edit raises `row_revision`), and for a copy of an earlier
+ * (`USER_CHANGE_HINTS`), except what was built in (`builtInFindings`). True
+ * for a new build that took over the user's days, for a version written again
+ * after it was created (every edit raises `row_revision`), and for a copy of an earlier
  * version: it shares the ids of its units, while each build from a scaffold
  * gets new ones.
  */
@@ -105,7 +109,7 @@ export function changedSinceBuilt(
   plan: ArnoldPlanVersion,
   plans: readonly ArnoldPlanVersion[],
 ): boolean {
-  if (plan.row_revision > 1) return true;
+  if (plan.row_revision > 1 || builtInFindings(plan) !== undefined) return true;
   const unitsOf = (p: ArnoldPlanVersion) =>
     p.week_scaffold?.kind === "planned"
       ? Object.values(p.week_scaffold.bindings)
@@ -116,6 +120,77 @@ export function changedSinceBuilt(
       p.plan_family_id === plan.plan_family_id &&
       p.version_no < plan.version_no &&
       unitsOf(p).some((id) => own.has(id)),
+  );
+}
+
+/** The hard findings that came with the build; undefined = none recorded. */
+export const builtInFindings = (
+  plan: ArnoldPlanVersion,
+): readonly string[] | undefined =>
+  plan.week_scaffold?.kind === "planned"
+    ? plan.week_scaffold.built_in_findings
+    : undefined;
+
+/** The version with these built-in findings; `undefined` takes the field off. */
+export function withBuiltInFindings(
+  plan: ArnoldPlanVersion,
+  keys: readonly string[] | undefined,
+): ArnoldPlanVersion {
+  if (plan.week_scaffold?.kind !== "planned") return plan;
+  const { built_in_findings: _before, ...scaffold } = plan.week_scaffold;
+  return {
+    ...plan,
+    week_scaffold: {
+      ...scaffold,
+      ...(keys === undefined ? {} : { built_in_findings: [...keys] }),
+    },
+  };
+}
+
+/** Edits that say nothing about the days, distances and exercises the user wants. */
+const NO_CHOICE: ReadonlySet<PlanEdit["type"]> = new Set<PlanEdit["type"]>([
+  "rename_session",
+  "update_plan_metadata",
+  "estimate_plan_loads",
+  "add_mobility_session",
+  "update_mobility_session",
+  "remove_mobility_session",
+  "set_plan_override",
+  "remove_plan_override",
+]);
+
+/**
+ * What of the hard findings is still built in after a batch of edits: the
+ * ones recorded, as long as they are there, and what a batch brought that is
+ * no choice of the user's (`replace_draft_sessions` is a new build by the
+ * model). `before` and `after` are the hard findings of the plan as Arnold's
+ * own (`findingKey`), `recorded` those built in so far. A deviation the user
+ * made earlier stays theirs when the new build gives it another session id.
+ */
+export function builtInAfter(
+  recorded: readonly string[],
+  before: readonly string[],
+  after: readonly string[],
+  edits: readonly Pick<PlanEdit, "type">[],
+): string[] {
+  const byModel =
+    edits.some((e) => e.type === "replace_draft_sessions") ||
+    edits.every((e) => NO_CHOICE.has(e.type));
+  const codeOf = (key: string) => key.slice(0, key.indexOf("|"));
+  if (!byModel) {
+    // Moved to another place is not fixed.
+    const gone = recorded.filter((key) => !after.includes(key)).map(codeOf);
+    return after.filter(
+      (key) =>
+        recorded.includes(key) ||
+        (!before.includes(key) && gone.includes(codeOf(key))),
+    );
+  }
+  const users = new Set(
+    before.filter((key) => !recorded.includes(key)).map(codeOf),
+  );
+  return after.filter(
+    (key) => recorded.includes(key) || !users.has(codeOf(key)),
   );
 }
 

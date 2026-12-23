@@ -91,6 +91,7 @@ import {
 } from "./planner-profile.js";
 import {
   evaluatePlanWith,
+  findingKey,
   PLAN_RULE_SET,
 } from "../../analytics/plan-rules/evaluate.js";
 import {
@@ -123,12 +124,16 @@ import type {
   PlanValidationIssue,
 } from "../../shared/plan-contract.js";
 import { buildPlanFromPicks, type BuiltPlan } from "./build-from-picks.js";
+import { keptDayMoves, moveUnits, type DayMove } from "./kept-days.js";
 import {
   asStored,
+  builtInAfter,
+  builtInFindings,
   changedSinceBuilt,
   checkTimezone,
   draftWeekState,
   planUnderCheck,
+  withBuiltInFindings,
   type CheckRules,
 } from "./plan-under-check.js";
 import {
@@ -166,6 +171,7 @@ import {
   followWeekdayNames,
   unitWeekdays,
   type DraftModel,
+  DAY_NAMES,
   type EditContext,
 } from "./versioning.js";
 
@@ -190,6 +196,11 @@ export interface CreateFromScaffoldInput {
   plan_family_id?: string;
   /** W4-04: why the plan looks the way it does (proposal card). */
   explanation?: PlanExplanation;
+  /**
+   * The version this build replaces, for the days the user moved units to.
+   * Absent: the newest version of `plan_family_id` that is not archived.
+   */
+  previous_plan_version_id?: string;
   /** Builds and checks only; nothing is written (proposal in the setup). */
   dry_run?: boolean;
   // No caller zone (B-13, W3-09a): "today" of the check is the dataset's,
@@ -609,6 +620,36 @@ export class TrainingPlanService {
     };
   }
 
+  /** The hard findings of a version judged as Arnold's own build. */
+  private hardFindings(
+    dataset: ArnoldDataset,
+    plan: ArnoldPlanVersion,
+    profile: PlannerProfile | null,
+  ): string[] {
+    const rules = this.rulesFor(dataset, plan, dataset.planItems, profile);
+    if (rules?.scaffold?.kind !== "planned") return [];
+    return this.evaluate(projectVersion(dataset, plan), dataset, {
+      ...rules,
+      context: { ...rules.context, user_changed: false },
+    })
+      .findings.filter((f) => f.class === "hard")
+      .map(findingKey);
+  }
+
+  /** What is built in to a stored version: recorded, or all of an untouched build. */
+  private builtInOf(
+    dataset: ArnoldDataset,
+    plan: ArnoldPlanVersion,
+    profile: PlannerProfile | null,
+  ): readonly string[] {
+    return (
+      builtInFindings(plan) ??
+      (changedSinceBuilt(plan, dataset.plans)
+        ? []
+        : this.hardFindings(dataset, plan, profile))
+    );
+  }
+
   /**
    * The planner profile for the check in route v2, resolved before the
    * synchronous `checked` (OR-55 F16). Without
@@ -693,6 +734,7 @@ export class TrainingPlanService {
         version_state: plan.status === "draft" ? "draft" : "active",
         hints_already_reported: [],
         user_changed: changedSinceBuilt(plan, dataset.plans),
+        built_in_findings: [...(builtInFindings(plan) ?? [])],
       },
       profile: asStored(profile),
     };
@@ -1315,6 +1357,26 @@ export class TrainingPlanService {
     }
   }
 
+  /** The moves of `keptDayMoves` for a new build; none without a version before. */
+  private keptDays(
+    input: CreateFromScaffoldInput,
+    dataset: ArnoldDataset,
+    model: DraftModel,
+  ): DayMove[] {
+    const family = dataset.plans.filter(
+      (p) => p.plan_family_id === input.plan_family_id,
+    );
+    const previous =
+      input.previous_plan_version_id !== undefined
+        ? findPlan(dataset, input.previous_plan_version_id)
+        : family
+            .filter((p) => p.status !== "archived")
+            .sort((a, b) => b.version_no - a.version_no)[0];
+    return previous
+      ? keptDayMoves(model, previous, projectVersion(dataset, previous))
+      : [];
+  }
+
   /** Rows, check and audit of `createFromScaffold` (Handbuch 4.6). */
   private buildFromScaffold(
     input: CreateFromScaffoldInput,
@@ -1565,7 +1627,47 @@ export class TrainingPlanService {
       ...(overrides.length ? { overrides } : {}),
     };
 
-    const changes = finalizeModel(model, now);
+    let changes = finalizeModel(model, now);
+    // The days the user gave single units in the version before stay. They
+    // are the user's choice, so only what this build broke on its own locks.
+    const moves = this.keptDays(input, dataset, model);
+    if (moves.length) {
+      const builtIn = this.hardFindings(
+        this.candidateDataset(dataset, model),
+        model.plan,
+        scaffold.profile,
+      );
+      const before = unitWeekdays(model);
+      moveUnits(model, moves, ctx);
+      settleRunAnchors(model, before);
+      followWeekdayNames(model, before);
+      changes = finalizeModel(model, now);
+      const after = this.hardFindings(
+        this.candidateDataset(dataset, model),
+        model.plan,
+        scaffold.profile,
+      );
+      model.plan = withBuiltInFindings(
+        model.plan,
+        builtInAfter(builtIn, builtIn, after, [
+          { type: "set_session_weekday" },
+        ]),
+      );
+      changes[0] = {
+        table: "plans",
+        before: model.planOriginal,
+        after: model.plan,
+      };
+      warnings.push(
+        `Wie in deinem bisherigen Plan gelegt: ${moves
+          .filter((m) => m.wished)
+          .map(
+            (m) =>
+              `${model.sessionNames.get(m.session_id)} am ${DAY_NAMES[m.weekday - 1]}`,
+          )
+          .join(", ")}.`,
+      );
+    }
     // B-14 (OR-76): an exception with a quantity takes the number of its
     // finding when the caller names none; finalizeModel puts the version's
     // own row first.
@@ -1698,6 +1800,9 @@ export class TrainingPlanService {
     let model: DraftModel;
     let basedOn: string | null = null;
     let changeSource: TrainingPlanVersion | null = null;
+    // What the build itself broke stays hard until it is fixed; worked out
+    // once the edited plan is final.
+    let builtIn: (() => readonly string[]) | null = null;
 
     if (operation === "create_training_plan") {
       const parsed = PlanWriteInputs.create_training_plan.parse(input);
@@ -1728,6 +1833,7 @@ export class TrainingPlanService {
       });
       basedOn = source.plan_version_id;
       changeSource = projectVersion(dataset, source);
+      builtIn = () => this.builtInOf(dataset, source, profile);
       if (!model.sessionOrder.length && !model.runOrder.length)
         throw planError(
           "VALIDATION_ERROR",
@@ -1760,6 +1866,17 @@ export class TrainingPlanService {
       assertWeekdays(model, weekdaysBefore);
       followWeekdayNames(model, weekdaysBefore);
       basedOn = null;
+      builtIn = () =>
+        builtInAfter(
+          this.builtInOf(dataset, plan, profile),
+          this.hardFindings(dataset, plan, profile),
+          this.hardFindings(
+            this.candidateDataset(dataset, model),
+            model.plan,
+            profile,
+          ),
+          parsed.edits,
+        );
     }
 
     // Duplicate version numbers inside a family are rejected before any write,
@@ -1778,6 +1895,19 @@ export class TrainingPlanService {
       );
 
     const changes = finalizeModel(model, now);
+    if (builtIn && model.plan.week_scaffold?.kind === "planned") {
+      const keys = builtIn();
+      model.plan = withBuiltInFindings(
+        model.plan,
+        keys.length ? keys : undefined,
+      );
+      // finalizeModel puts the version's own row first.
+      changes[0] = {
+        table: "plans",
+        before: model.planOriginal,
+        after: model.plan,
+      };
+    }
     // An exception set in this batch is kept only where an open finding
     // takes it (Handbuch 4.14): otherwise it is not stored, with the hint
     // `override_unused`. Code only in the hint, never the user's words.

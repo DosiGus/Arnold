@@ -1181,7 +1181,7 @@ export function unitWeekdays(model: DraftModel): Map<string, number | null> {
   return out;
 }
 
-const DAY_NAMES = [
+export const DAY_NAMES = [
   "Montag",
   "Dienstag",
   "Mittwoch",
