@@ -26,7 +26,8 @@ export type ExerciseAlternative = Pick<
   "exercise_id" | "name_de" | "equipment_label"
 >;
 
-const levelOf = (e: StarterExercise) => EXERCISE_LEVELS.indexOf(e.level);
+const levelOf = (e: Pick<StarterExercise, "level">) =>
+  EXERCISE_LEVELS.indexOf(e.level);
 
 /** How many of the source's primary muscles the candidate trains too. */
 const sharedPrimaries = (source: StarterExercise, other: StarterExercise) =>
@@ -66,7 +67,9 @@ const opposed = (a: StarterExercise, b: StarterExercise) => {
  * in order (higher first): the basic lifts (`featured`), then the easier
  * level, then the catalog before its later special variants.
  */
-export const commonness = (e: StarterExercise): number[] => [
+export const commonness = (
+  e: Pick<StarterExercise, "exercise_id" | "featured" | "level">,
+): number[] => [
   Number(e.featured),
   -levelOf(e),
   Number(!LATER_CATALOG_IDS.has(e.exercise_id)),

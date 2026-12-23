@@ -15,8 +15,6 @@ import {
   MIN_AGE_YEARS,
 } from "../../analytics/planner/constants.js";
 import { canEstimateStartLoad } from "../../analytics/start-load.js";
-import { localToday } from "../onboarding/local-today.js";
-import { offeredExercisesOf } from "./exercise-choice.js";
 import { RUN_CARD_TEXT, runCardName } from "../../shared/run-card-text.js";
 import { cardWords } from "../../shared/card-words.js";
 import { holdSchemeOf, supersetLabelsOf } from "./plan-v2.js";
@@ -41,7 +39,6 @@ import {
   STARTER_EXERCISES,
   type Equipment,
   type MuscleGroup,
-  type StarterExercise,
 } from "../../shared/exercise-starter-catalog.js";
 import {
   AgeInputSchema,
@@ -2141,6 +2138,8 @@ export type ProposalRow = {
   id: string;
   /** The exercise, to find its goal line. */
   exerciseId?: string;
+  /** The session's main lift; a new exercise never copies its targets. */
+  main: boolean;
   name: string;
   /** "Langhantel · 3 × 8–10" */
   detail: string;
@@ -2167,8 +2166,6 @@ export type ProposalSession = {
   /** "Aufwärmen: 5 Min. locker, dann …"; null without a warm-up. */
   warmup: string | null;
   rows: ProposalRow[];
-  /** What the lists offer to swap in or add (`offeredExercisesOf`). */
-  offered: readonly StarterExercise[];
 };
 
 /** "8 × 27,5 kg und 3 × 40 kg" */
@@ -2253,7 +2250,6 @@ export function proposalSessionsOf(
   const details = new Map(
     (state.proposal?.sessions ?? []).map((s) => [s.session_id, s]),
   );
-  const offered = offeredExercisesOf(profile, localToday());
   for (const session of state.plan.sessions) {
     const items = session.exercises.filter((e) => e.status === "active");
     if (!items.length) continue;
@@ -2265,8 +2261,7 @@ export function proposalSessionsOf(
     out.set(session.session_id, {
       sessionId: session.session_id,
       warmup: extra ? warmupLineOf(extra.warmup, items[0]!.plan_item_id) : null,
-      offered,
-      rows: items.map((item) => {
+      rows: items.map((item, index) => {
         const m = meta.get(item.plan_item_id);
         // The plan screen has no proposal details: the catalog names the
         // equipment, so a band never reads "Körpergewicht".
@@ -2283,6 +2278,10 @@ export function proposalSessionsOf(
           id: item.plan_item_id,
           exerciseId: item.exercise_id,
           name: item.exercise_name,
+          // Without a stored role the first exercise is the main lift.
+          main: item.exercise_role
+            ? item.exercise_role === "main"
+            : index === 0,
           detail: [bracket ? `Supersatz ${bracket}` : null, equipment, scheme]
             .filter(Boolean)
             .join(" · "),

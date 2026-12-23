@@ -273,18 +273,21 @@ export type DayPickerState = Pick<
 > & { proposal?: OnboardingState["proposal"] };
 
 /**
- * The weekday of one session, chosen in its timeline card (fixed days only),
- * in the setup's proposal and on the plan screen. The days unfold inside the
- * card: a floating menu scrolled the page to itself.
+ * The weekday of one session, chosen in its timeline card: in the setup's
+ * proposal when the days are fixed, on the plan screen always. The days
+ * unfold inside the card: a floating menu scrolled the page to itself.
  */
 export function DayPicker({
   state,
   sessionId,
   editor,
+  always,
 }: {
   state: DayPickerState;
   sessionId: string;
   editor: ProposalEditor;
+  /** The plan screen: a plan without weekdays can get them there. */
+  always?: boolean;
 }) {
   const { edit, pending, clearError } = editor;
   // A refused move says why right at the field, never silently jumps back;
@@ -295,17 +298,22 @@ export function DayPicker({
   const [open, setOpen] = useState(false);
   // A day with a session of the same kind: trade or both, the user says.
   const [asked, setAsked] = useState<number | null>(null);
+  // Choosing takes the focused button away: the field gets it back.
+  const trigger = useRef<HTMLButtonElement>(null);
   const draft = state.plan;
   if (!draft) return null;
   const units = weekUnitsOf(draft);
   const u = units.find((x) => x.id === sessionId);
   const fixed =
-    state.proposal?.fixed_weekdays ?? units.some((x) => x.day !== null);
+    always ||
+    (state.proposal?.fixed_weekdays ?? units.some((x) => x.day !== null));
   if (!u || !fixed) return null;
   const blockers = confirmBlockersOf(state.plan_validation);
   const brought = editor.brought ?? [];
   const shown = picked ?? u.day;
+  const back = () => trigger.current?.focus();
   const move = (day: number, edits: PlanEdit[]) => {
+    back();
     setAsked(null);
     clearError();
     setPicked(day);
@@ -314,6 +322,7 @@ export function DayPicker({
     void done.then(() => setPicked(null));
   };
   const choose = (day: number) => {
+    back();
     setOpen(false);
     const choice = dayChoiceOf(units, u.id, day);
     if (choice.taken) setAsked(day);
@@ -329,15 +338,18 @@ export function DayPicker({
       <div className="flex items-center justify-between gap-3">
         <span className="text-sm text-secondary">Tag</span>
         <button
+          ref={trigger}
           type="button"
           aria-haspopup="listbox"
           aria-expanded={open}
-          disabled={pending}
+          // Not `disabled`: that would throw the focus away while saving.
+          aria-disabled={pending}
           onClick={() => {
+            if (pending) return;
             setAsked(null);
             setOpen(!open);
           }}
-          className="flex min-h-11 w-36 shrink-0 cursor-pointer items-center justify-between gap-2 rounded-full border border-default px-4 text-sm transition-colors hover:bg-secondary-soft focus-visible:outline-2 disabled:cursor-default disabled:opacity-40 motion-reduce:transition-none"
+          className="flex min-h-11 w-36 shrink-0 cursor-pointer items-center justify-between gap-2 rounded-full border border-default px-4 text-sm transition-colors hover:bg-secondary-soft focus-visible:outline-2 aria-disabled:cursor-default aria-disabled:opacity-40 motion-reduce:transition-none"
         >
           {shown === null ? "Tag wählen" : WEEKDAY_NAMES[shown - 1]}
           <ChevronDown
@@ -393,7 +405,10 @@ export function DayPicker({
             color="secondary"
             variant="ghost"
             block
-            onClick={() => setAsked(null)}
+            onClick={() => {
+              back();
+              setAsked(null);
+            }}
           >
             Abbrechen
           </Button>

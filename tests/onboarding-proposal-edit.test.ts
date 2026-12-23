@@ -224,6 +224,75 @@ describe("proposal details in the setup state (2)", () => {
   });
 });
 
+describe("what a card may offer to add (get_exercise_alternatives)", () => {
+  it("lists what is allowed here, holds with their seconds, no jumps", async () => {
+    const { service, plan } = await setup({}, undefined, {
+      protect_areas: ["knee"],
+    });
+    const session = (await plan()).sessions[0]!;
+    const found = await service.exerciseAlternatives({
+      session_id: session.session_id,
+    });
+    const offered = found.offered.map((e) => e.exercise_id);
+    expect(found.alternatives).toEqual([]);
+    expect(offered).toContain("barbell-row");
+    // In the session, avoided, too much for the knee, a jump.
+    for (const out of [
+      "bench-press",
+      "dumbbell-bench-press",
+      ...highLoadIds(["knee"]),
+      "box-jump",
+    ])
+      expect(offered).not.toContain(out);
+    expect(found.offered.find((e) => e.exercise_id === "plank")?.hold_s).toBe(
+      30,
+    );
+  });
+
+  it("offers the same beside the alternatives of a swap", async () => {
+    const { service, plan } = await setup();
+    const bench = (await plan()).sessions[0]!.exercises[0]!;
+    const found = await service.exerciseAlternatives({
+      plan_item_id: bench.plan_item_id,
+    });
+    const offered = new Set(found.offered.map((e) => e.exercise_id));
+    for (const a of found.alternatives)
+      expect(offered).toContain(a.exercise_id);
+  });
+
+  it("offers the user's own exercise with its name", async () => {
+    const { runtime, service, plan } = await setup();
+    const made = await runtime.service.execute("create_exercise", {
+      request_id: rid(),
+      name_de: "Demo Zugschlitten",
+      family_key: "demo_sled",
+      variant_key: "demo_sled",
+      equipment: "Schlitten",
+      primary_muscle: "legs",
+      default_load_basis: "total",
+      default_execution_mode: "bilateral_simultaneous",
+      default_implement_count: 1,
+    });
+    expect(made.ok, made.error?.message).toBe(true);
+    const found = await service.exerciseAlternatives({
+      session_id: (await plan()).sessions[0]!.session_id,
+    });
+    expect(found.offered).toContainEqual(
+      expect.objectContaining({
+        name_de: "Demo Zugschlitten",
+        equipment_label: "Schlitten",
+      }),
+    );
+  });
+
+  it("refuses a session of another plan", async () => {
+    const { service } = await setup();
+    await expect(
+      service.exerciseAlternatives({ session_id: "not-in-this-plan" }),
+    ).rejects.toThrow();
+  });
+});
+
 describe("get_exercise_alternatives (3)", () => {
   it("offers similar exercises without the session's and the avoided ones", async () => {
     const { service, state, item } = await setup();

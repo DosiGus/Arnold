@@ -8,8 +8,8 @@ import { describe, expect, it, vi } from "vitest";
 import { similarExercises } from "../src/shared/exercise-alternatives";
 import { STARTER_EXERCISES } from "../src/shared/exercise-starter-catalog";
 import {
+  candidatesOf,
   newExerciseTargets,
-  offeredExercisesOf,
   searchChoices,
   suggestedChoices,
 } from "../src/views/model/exercise-choice";
@@ -53,81 +53,106 @@ const before = (list: string[], a: string, b: string) => {
   if (list.includes(b)) expect(list.indexOf(a)).toBeLessThan(list.indexOf(b));
 };
 
-describe("swap list: usual exercises first (G2)", () => {
-  it("puts the basic rows before the rare variants", () => {
-    const list = ids(similarExercises("pendlay-row"));
-    expect(list[0]).toBe("barbell-row");
-    for (const rare of ["renegade-row", "meadows-row", "deficit-pendlay-row"])
-      before(list, "one-arm-row", rare);
+describe("swap list: closest muscles, then usual ones (G2)", () => {
+  it("puts the usual lift before the rare one of the same muscles", () => {
     before(ids(similarExercises("deadlift")), "romanian-deadlift", "rack-pull");
+    expect(ids(similarExercises("barbell-row"))[0]).toBe("one-arm-row");
+    expect(ids(similarExercises("pendlay-row"))).toContain("barbell-row");
+  });
+
+  it("keeps the closest muscles before the more usual lift", () => {
+    const list = ids(similarExercises("hip-thrust"));
+    expect(list).toContain("glute-bridge");
+    before(list, "glute-bridge", "romanian-deadlift");
   });
 });
 
-describe("searching the catalog (G2)", () => {
+/** The server's offer of these catalog exercises, as the card reads it. */
+const offerOf = (exerciseIds: readonly string[]) =>
+  candidatesOf(exerciseIds.map((exercise_id) => ({ exercise_id })));
+const EVERYTHING = offerOf(STARTER_EXERCISES.map((e) => e.exercise_id));
+
+describe("searching the offered exercises (G2)", () => {
   it("finds by name and leads with the usual ones", () => {
-    const rows = ids(searchChoices("rudern", STARTER_EXERCISES, new Set()));
+    const rows = ids(searchChoices("rudern", EVERYTHING, new Set()));
     expect(rows[0]).toBe("barbell-row");
     before(rows, "seated-cable-row", "meadows-row");
-    expect(searchChoices("  ", STARTER_EXERCISES, new Set())).toEqual([]);
+    expect(searchChoices("  ", EVERYTHING, new Set())).toEqual([]);
   });
 
-  it("leaves out what the session has and what the user avoids", () => {
-    const offered = offeredExercisesOf(
-      {
-        training: {
-          environment: "gym",
-          avoided_exercise_ids: ["bench-press"],
-        },
-      } as never,
-      "2026-12-03",
-    );
-    const found = ids(
-      searchChoices("bankdrücken", offered, new Set(["dumbbell-bench-press"])),
-    );
-    expect(found).not.toContain("bench-press");
-    expect(found).not.toContain("dumbbell-bench-press");
-    expect(found.length).toBeGreaterThan(0);
+  it("looks only through what the server offers", () => {
+    const offered = offerOf(["dumbbell-bench-press", "incline-dumbbell-press"]);
+    expect(
+      ids(searchChoices("bank", offered, new Set(["dumbbell-bench-press"]))),
+    ).toEqual(["incline-dumbbell-press"]);
   });
 
-  it("offers only what the place has", () => {
-    const home = offeredExercisesOf(
-      { training: { environment: "bodyweight", equipment: [] } } as never,
-      "2026-12-03",
-    );
-    expect(ids(home)).not.toContain("bench-press");
-    expect(ids(home)).toContain("push-up");
+  it("finds the user's own exercise by its name", () => {
+    const offered = candidatesOf([
+      { exercise_id: "own-1", name_de: "Demo Zugschlitten" },
+      { exercise_id: "unknown-to-this-card" },
+    ]);
+    expect(ids(searchChoices("schlitten", offered, new Set()))).toEqual([
+      "own-1",
+    ]);
   });
 
   it("suggests exercises for the session's muscle groups", () => {
     const present = new Set(["bench-press", "barbell-row"]);
-    const list = suggestedChoices(STARTER_EXERCISES, present);
+    const list = suggestedChoices(EVERYTHING, present);
     expect(list.length).toBeGreaterThan(0);
     expect(ids(list).some((id) => present.has(id))).toBe(false);
-    const groups = new Set(
-      list.map(
-        (c) =>
-          STARTER_EXERCISES.find((e) => e.exercise_id === c.exercise_id)!
-            .muscle_group,
-      ),
-    );
-    expect(groups.size).toBe(2);
+    expect(new Set(list.map((c) => c.muscle_group)).size).toBe(2);
   });
+});
 
-  it("gives a new exercise the neighbour's targets, a hold its seconds", () => {
-    const rows = [{ sets: 4, repMin: 6, repMax: 8, hold: false }];
-    expect(newExerciseTargets("dumbbell-row", rows)).toEqual({
-      target_sets: 4,
-      rep_min: 6,
-      rep_max: 8,
+describe("the targets of a new exercise", () => {
+  const row = (
+    exerciseId: string,
+    sets: number,
+    repMin: number,
+    repMax: number,
+    main = false,
+  ) => ({ exerciseId, sets, repMin, repMax, hold: false, main });
+  const main = row("bench-press", 5, 3, 5, true);
+  const isolation = { mechanic: "isolation" as const };
+  const compound = { mechanic: "compound" as const };
+
+  it("never copies the main lift", () => {
+    expect(newExerciseTargets(isolation, [main])).toEqual({
+      target_sets: 3,
+      rep_min: 10,
+      rep_max: 15,
     });
-    expect(newExerciseTargets("plank", rows)).toEqual({
-      target_sets: 4,
-      target_seconds: 30,
-    });
-    expect(newExerciseTargets("dumbbell-row", [])).toEqual({
+    expect(newExerciseTargets(compound, [main])).toEqual({
       target_sets: 3,
       rep_min: 8,
       rep_max: 12,
+    });
+  });
+
+  it("follows the last accessory of the same kind, three sets at most", () => {
+    const rows = [
+      main,
+      row("incline-dumbbell-press", 4, 6, 10),
+      row("pec-deck", 2, 12, 20),
+    ];
+    expect(newExerciseTargets(compound, rows)).toEqual({
+      target_sets: 3,
+      rep_min: 6,
+      rep_max: 10,
+    });
+    expect(newExerciseTargets(isolation, rows)).toEqual({
+      target_sets: 2,
+      rep_min: 12,
+      rep_max: 20,
+    });
+  });
+
+  it("gives a hold its seconds", () => {
+    expect(newExerciseTargets({ hold_s: 30 }, [main])).toEqual({
+      target_sets: 3,
+      target_seconds: 30,
     });
   });
 });
@@ -190,7 +215,7 @@ describe("add, remove and the weight pill (G1, G6)", () => {
       <ExerciseChooser
         title="Ähnliche Übungen"
         suggestions={[]}
-        offered={STARTER_EXERCISES}
+        offered={EVERYTHING}
         present={new Set()}
         onPick={noop}
         onCancel={noop}

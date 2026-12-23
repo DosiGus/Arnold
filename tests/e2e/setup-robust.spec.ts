@@ -441,9 +441,6 @@ test("H3: an accepted day move stays on the field, a rule it breaks is named the
     });
     await group.getByRole("button").click();
     await app.getByRole("option", { name: "Mittwoch" }).click();
-    // A day that is taken asks first.
-    const both = app.getByRole("button", { name: "Beide am Mittwoch" });
-    if (await both.isVisible()) await both.click();
     // At once the chosen day, afterwards the stored one: never the old day.
     await expect(group.getByRole("button")).toHaveText("Mittwoch");
     await expect

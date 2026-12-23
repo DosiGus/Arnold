@@ -48,6 +48,8 @@ import {
 const OPEN_DRAFT =
   "Es gibt schon einen offenen Entwurf. Öffne ihn und ändere dort weiter, oder verwirf ihn dort.";
 
+type DraftCopy = { from: TrainingPlanVersion; to: TrainingPlanVersion };
+
 const refOf = (plan: TrainingPlanVersion): DraftRef => ({
   plan_version_id: plan.plan_version_id,
   row_revision: plan.row_revision,
@@ -171,7 +173,9 @@ export function LivePlanScreen({
       }),
     [call, writeDraft, reload],
   );
-  const startingNow = useRef(false);
+  // The draft being made from the active plan. A tap that arrives meanwhile
+  // waits for it and follows the first change into the draft.
+  const making = useRef<Promise<DraftCopy | null> | null>(null);
   const edit = useCallback(
     async (edits: PlanEdit[]): Promise<boolean> => {
       const shown = cardNow.current?.plan;
@@ -180,8 +184,14 @@ export function LivePlanScreen({
       setOpenDraftId(null);
       setDecideError(null);
       if (shown.status === "draft") return draftEditor.edit(edits);
-      if (shown.status !== "active" || startingNow.current) return false;
-      startingNow.current = true;
+      if (shown.status !== "active") return false;
+      if (making.current) {
+        const copy = await making.current;
+        const later = copy && editsForDraft(edits, copy.from, copy.to);
+        return later ? draftEditor.edit(later) : false;
+      }
+      let done: (copy: DraftCopy | null) => void = () => {};
+      making.current = new Promise((resolve) => (done = resolve));
       setStarting(true);
       try {
         // A draft that is already open is finished first: never two.
@@ -208,14 +218,18 @@ export function LivePlanScreen({
           validation: result?.validation ?? null,
         };
         shownId.current = made.plan_version_id;
-        const ok = await draftEditor.edit(mapped);
+        const first = draftEditor.edit(mapped);
+        // Only now: the waiting taps queue behind the first change.
+        done({ from: shown, to: made });
+        const ok = await first;
         setVersionId(made.plan_version_id);
         return ok;
       } catch (e) {
         setEditError(editErrorText(e));
         return false;
       } finally {
-        startingNow.current = false;
+        done(null);
+        making.current = null;
         setStarting(false);
       }
     },
@@ -420,6 +434,7 @@ export function LivePlanScreen({
                           }}
                           sessionId={d.id}
                           editor={editor}
+                          always
                         />
                         {draft && (
                           <p className="m-0 px-4 pb-3 text-sm text-secondary">

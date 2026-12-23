@@ -19,13 +19,14 @@ import {
   type ReactNode,
 } from "react";
 import { ExerciseAlternativesSchema } from "../../shared/exercise-alternatives-contract.js";
-import type { StarterExercise } from "../../shared/exercise-starter-catalog.js";
 import { useArnoldTool } from "../arnold-client.js";
 import {
+  candidatesOf,
   CHOICES_SHOWN,
   newExerciseTargets,
   searchChoices,
   suggestedChoices,
+  type Candidate,
   type Choice,
 } from "../model/exercise-choice.js";
 import {
@@ -238,32 +239,85 @@ function HoldEditor({
 export const PlanVersionContext = createContext<string | undefined>(undefined);
 
 /**
+ * What the server offers here: asked when a list opens, with the suggestions
+ * for a swap. It alone decides what is allowed.
+ */
+function useOffered(at: { plan_item_id: string } | { session_id: string }) {
+  const tool = useArnoldTool(
+    "get_exercise_alternatives",
+    ExerciseAlternativesSchema,
+  );
+  const { call } = tool;
+  const planVersionId = useContext(PlanVersionContext);
+  const [found, setFound] = useState<{
+    alternatives: Choice[];
+    offered: Candidate[];
+  }>();
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const key = JSON.stringify(at);
+  useEffect(() => {
+    let live = true;
+    setFailed(false);
+    call({
+      ...(JSON.parse(key) as typeof at),
+      ...(planVersionId ? { plan_version_id: planVersionId } : {}),
+    })
+      .then((res) => {
+        if (!live) return;
+        setFound({
+          alternatives: res.alternatives,
+          offered: candidatesOf(res.offered),
+        });
+      })
+      .catch(() => live && setFailed(true));
+    return () => {
+      live = false;
+    };
+  }, [call, key, planVersionId, attempt]);
+  return {
+    ...found,
+    failed: failed && !found,
+    retry: () => setAttempt((n) => n + 1),
+  };
+}
+
+/**
  * The one list for swapping and adding: Arnold's suggestions, a search over
  * the exercises open to the user, and a way back.
  */
 export function ExerciseChooser({
   title,
   suggestions,
-  failed,
   offered,
   present,
+  failed,
+  onRetry,
   onPick,
   onCancel,
 }: {
   title: string;
   /** Undefined while they load. */
   suggestions: readonly Choice[] | undefined;
-  failed?: boolean;
-  offered: readonly StarterExercise[];
+  offered: readonly Candidate[] | undefined;
   /** The session's exercises: none of them is offered. */
   present: ReadonlySet<string>;
+  failed?: boolean;
+  onRetry?: () => void;
   onPick: (exerciseId: string) => void;
   onCancel: () => void;
 }) {
   const [search, setSearch] = useState("");
-  const searching = search.trim() !== "";
+  const searching = search.trim() !== "" && offered !== undefined;
   const hits = searching ? searchChoices(search, offered, present) : [];
   const list = searching ? hits.slice(0, CHOICES_SHOWN) : suggestions;
+  const count = !searching
+    ? ""
+    : hits.length === 0
+      ? "Keine Treffer"
+      : hits.length === 1
+        ? "1 Treffer"
+        : `${hits.length} Treffer`;
   return (
     <div className="flex flex-col gap-2 pt-1 pb-3">
       <p className="m-0 text-sm font-medium">{title}</p>
@@ -274,11 +328,20 @@ export function ExerciseChooser({
         value={search}
         onChange={(e) => setSearch(e.target.value)}
       />
-      {failed && !searching ? (
-        <p className="m-0 text-sm text-secondary">
-          Die Vorschläge lassen sich gerade nicht laden. Such nach dem Namen
-          oder versuch es noch einmal.
-        </p>
+      {/* There from the start, so a screen reader hears it change. */}
+      <p role="status" className="sr-only">
+        {count}
+      </p>
+      {failed ? (
+        <div className="flex flex-col gap-2">
+          <p className="m-0 text-sm text-secondary">
+            Die Übungen lassen sich gerade nicht laden. Versuch es noch einmal
+            oder sag es mir im Chat.
+          </p>
+          <Button color="secondary" variant="soft" block onClick={onRetry}>
+            Erneut versuchen
+          </Button>
+        </div>
       ) : !list ? (
         <span
           role="status"
@@ -287,7 +350,7 @@ export function ExerciseChooser({
           <LoadingDots /> Lädt Vorschläge
         </span>
       ) : list.length === 0 ? (
-        <p role="status" className="m-0 text-sm text-secondary">
+        <p className="m-0 text-sm text-secondary">
           {searching
             ? "Keine passende Übung gefunden. Sag mir im Chat, welche du meinst."
             : "Keine passende Alternative. Such nach dem Namen oder sag es mir im Chat."}
@@ -326,46 +389,64 @@ export function ExerciseChooser({
 
 function SwapList({
   row,
-  offered,
   present,
   onPick,
   onCancel,
 }: {
   row: ProposalRow;
-  offered: readonly StarterExercise[];
   present: ReadonlySet<string>;
   onPick: (exerciseId: string) => void;
   onCancel: () => void;
 }) {
-  const tool = useArnoldTool(
-    "get_exercise_alternatives",
-    ExerciseAlternativesSchema,
-  );
-  const { call } = tool;
-  const planVersionId = useContext(PlanVersionContext);
-  const [list, setList] = useState<Choice[]>();
-  const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    let live = true;
-    call({
-      plan_item_id: row.id,
-      ...(planVersionId ? { plan_version_id: planVersionId } : {}),
-    })
-      .then((res) => live && setList(res.alternatives))
-      .catch(() => live && setFailed(true));
-    return () => {
-      live = false;
-    };
-  }, [call, row.id, planVersionId]);
+  const found = useOffered({ plan_item_id: row.id });
   return (
     <ExerciseChooser
       title="Ähnliche Übungen"
-      suggestions={list}
-      failed={failed}
-      offered={offered}
+      suggestions={found.alternatives}
+      offered={found.offered}
       present={present}
+      failed={found.failed}
+      onRetry={found.retry}
       onPick={onPick}
       onCancel={onCancel}
+    />
+  );
+}
+
+function AddList({
+  sessionId,
+  rows,
+  present,
+  onAdd,
+  onCancel,
+}: {
+  sessionId: string;
+  rows: readonly ProposalRow[];
+  present: ReadonlySet<string>;
+  onAdd: (edit: PlanEdit) => void;
+  onCancel: () => void;
+}) {
+  const found = useOffered({ session_id: sessionId });
+  return (
+    <ExerciseChooser
+      title="Übung hinzufügen"
+      suggestions={found.offered && suggestedChoices(found.offered, present)}
+      offered={found.offered}
+      present={present}
+      failed={found.failed}
+      onRetry={found.retry}
+      onCancel={onCancel}
+      onPick={(exerciseId) => {
+        const picked = found.offered!.find(
+          (c) => c.exercise_id === exerciseId,
+        )!;
+        onAdd({
+          type: "add_plan_exercise",
+          session_id: sessionId,
+          exercise_id: exerciseId,
+          ...newExerciseTargets(picked, rows),
+        });
+      }}
     />
   );
 }
@@ -449,7 +530,6 @@ function Row({
   onSwap,
   onRemove,
   onReorder,
-  offered,
   present,
   error,
   selected,
@@ -470,7 +550,6 @@ function Row({
   onHold: (v: { sets: number; seconds: number }) => void;
   onSwap: (exerciseId: string) => void;
   onRemove: () => void;
-  offered: readonly StarterExercise[];
   present: ReadonlySet<string>;
   /** The refusal of this row's last change, shown under it. */
   error?: ReactNode;
@@ -655,7 +734,6 @@ function Row({
       {mode === "swap" && (
         <SwapList
           row={row}
-          offered={offered}
           present={present}
           onCancel={() => setPanel(null)}
           onPick={(id) => {
@@ -849,7 +927,6 @@ export function ProposalExercises({
             row={row}
             goal={row.exerciseId ? goals?.get(row.exerciseId) : undefined}
             count={rows.length}
-            offered={session.offered}
             present={present}
             error={row.exerciseId ? errorAt(row.exerciseId) : undefined}
             onRemove={() =>
@@ -921,26 +998,14 @@ export function ProposalExercises({
       {!picked && (
         <div className="flex flex-col gap-2 border-t border-subtle py-2">
           {adding ? (
-            <ExerciseChooser
-              title="Übung hinzufügen"
-              suggestions={suggestedChoices(session.offered, present)}
-              offered={session.offered}
+            <AddList
+              sessionId={sessionIdOf(session)}
+              rows={rows}
               present={present}
               onCancel={() => setPanel(null)}
-              onPick={(exerciseId) => {
+              onAdd={(edit) => {
                 setPanel(null);
-                void save(
-                  addPanel,
-                  [
-                    {
-                      type: "add_plan_exercise",
-                      session_id: sessionIdOf(session),
-                      exercise_id: exerciseId,
-                      ...newExerciseTargets(exerciseId, rows),
-                    },
-                  ],
-                  "add",
-                );
+                void save(addPanel, [edit], "add");
               }}
             />
           ) : (

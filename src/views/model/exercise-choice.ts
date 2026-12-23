@@ -1,27 +1,19 @@
 /**
- * The exercises the plan's lists offer when the user swaps or adds one: what
- * can be done where they train, without the ones they avoid or that load a
- * spared area highly, usual ones first. Catalog facts only; whether a plan
- * takes the choice stays with the server.
+ * The lists for swapping and adding exercises: the search over what the
+ * server offers (`get_exercise_alternatives`, which alone decides what is
+ * allowed), usual exercises first, and the targets a new exercise starts with.
  */
-import {
-  highLoadIds,
-  traitRowOf,
-} from "../../analytics/planner/exercise-traits.js";
-import { activeTempAreas } from "../../analytics/planner/protect-temp.js";
-import { pullUpTooHard } from "../../analytics/start-load.js";
 import {
   commonness,
   compareRanks,
 } from "../../shared/exercise-alternatives.js";
+import type { ExerciseAlternatives } from "../../shared/exercise-alternatives-contract.js";
 import { searchKey } from "../../shared/exercise-search.js";
 import {
-  exercisesFor,
   starterExercise,
   type MuscleGroup,
   type StarterExercise,
 } from "../../shared/exercise-starter-catalog.js";
-import type { OnboardingProfile } from "../../shared/onboarding-contract.js";
 
 /** A list is short enough to leave "Abbrechen" within reach. */
 export const CHOICES_SHOWN = 8;
@@ -31,47 +23,45 @@ export type Choice = Pick<
   "exercise_id" | "name_de" | "equipment_label"
 >;
 
+/** One offered exercise with what the catalog knows about it. */
+export type Candidate = Choice &
+  Pick<StarterExercise, "featured" | "level"> & {
+    name_en?: string | null;
+    mechanic?: StarterExercise["mechanic"];
+    muscle_group?: MuscleGroup;
+    /** A hold exercise: its usual seconds. */
+    hold_s?: number;
+  };
+
 /**
- * The catalog exercises open to this user; without a stored setup nothing is
- * known about place or wishes, so all of them.
+ * The server's offer with the catalog's names. The user's own exercises bring
+ * theirs; an id this card's catalog does not know yet is left out.
  */
-export function offeredExercisesOf(
-  profile: OnboardingProfile | null | undefined,
-  today: string,
-): StarterExercise[] {
-  const training = profile?.training;
-  const person = profile?.person;
-  const areas = [
-    ...(person?.protect_areas ?? []),
-    ...activeTempAreas(person?.protect_areas_temp ?? [], today),
-  ];
-  const excluded = new Set([
-    ...(training?.avoided_exercise_ids ?? []),
-    ...highLoadIds(areas),
-  ]);
-  return exercisesFor(
-    training?.environment ?? null,
-    training?.equipment ?? [],
-  ).filter(
-    (e) =>
-      !excluded.has(e.exercise_id) &&
-      // A pull-up the user's own maximum cannot carry.
-      !pullUpTooHard(
-        { exercise_id: e.exercise_id },
-        training?.known_pull_up ?? null,
-      ),
-  );
+export function candidatesOf(
+  offered: ExerciseAlternatives["offered"],
+): Candidate[] {
+  return offered.flatMap(({ exercise_id, hold_s, ...own }): Candidate[] => {
+    const hold = hold_s ? { hold_s } : {};
+    const known = starterExercise(exercise_id);
+    if (known) return [{ ...known, ...hold }];
+    return own.name_de
+      ? [
+          {
+            exercise_id,
+            name_de: own.name_de,
+            equipment_label: own.equipment_label ?? "",
+            featured: false,
+            level: "beginner",
+            ...hold,
+          },
+        ]
+      : [];
+  });
 }
 
 /** Basic lifts first, then easier, then older catalog; ties keep its order. */
-const usualFirst = (list: readonly StarterExercise[]) =>
+const usualFirst = (list: readonly Candidate[]) =>
   [...list].sort((a, b) => compareRanks(commonness(a), commonness(b)));
-
-const choiceOf = ({
-  exercise_id,
-  name_de,
-  equipment_label,
-}: StarterExercise): Choice => ({ exercise_id, name_de, equipment_label });
 
 /**
  * The exercises whose German or English name or equipment holds every word of
@@ -79,9 +69,9 @@ const choiceOf = ({
  */
 export function searchChoices(
   query: string,
-  offered: readonly StarterExercise[],
+  offered: readonly Candidate[],
   present: ReadonlySet<string>,
-): Choice[] {
+): Candidate[] {
   const wanted = searchKey(query);
   if (!wanted) return [];
   const words = wanted.split(" ");
@@ -92,69 +82,82 @@ export function searchChoices(
     );
     return words.every((w) => text.includes(w));
   });
-  const rank = (e: StarterExercise) => [
+  const rank = (e: Candidate) => [
     Number(searchKey(e.name_de) === wanted),
     Number(e.featured),
     Number(searchKey(e.name_de).startsWith(wanted)),
     ...commonness(e),
   ];
-  return hits.sort((a, b) => compareRanks(rank(a), rank(b))).map(choiceOf);
+  return hits.sort((a, b) => compareRanks(rank(a), rank(b)));
 }
 
 /**
- * What "Übung hinzufügen" lists before a search: the usual strength exercises
- * for the session's muscle groups, one group after the other.
+ * What "Übung hinzufügen" lists before a search: the usual exercises for the
+ * session's muscle groups, one group after the other.
  */
 export function suggestedChoices(
-  offered: readonly StarterExercise[],
+  offered: readonly Candidate[],
   present: ReadonlySet<string>,
-): Choice[] {
+): Candidate[] {
   const groups: MuscleGroup[] = [
     ...new Set(
       [...present].flatMap((id) => starterExercise(id)?.muscle_group ?? []),
     ),
   ];
-  const free = usualFirst(
-    offered.filter((e) => e.kind === "strength" && !present.has(e.exercise_id)),
-  );
+  const free = usualFirst(offered.filter((e) => !present.has(e.exercise_id)));
   const perGroup = (groups.length ? groups : [null]).map((group) =>
     free.filter((e) => group === null || e.muscle_group === group),
   );
-  const out: StarterExercise[] = [];
+  const out: Candidate[] = [];
   for (let i = 0; out.length < CHOICES_SHOWN; i++) {
     const next = perGroup.flatMap((list) => list[i] ?? []);
     if (!next.length) break;
     out.push(...next);
   }
-  return out.slice(0, CHOICES_SHOWN).map(choiceOf);
+  return out.slice(0, CHOICES_SHOWN);
 }
 
-/** Sets and repetitions of a new position without a neighbour to copy. */
-const NEW_TARGETS = { sets: 3, repMin: 8, repMax: 12 } as const;
+/** A new exercise starts as an accessory: never more sets than this. */
+const NEW_SETS_MAX = 3;
+const NEW_REPS = { compound: [8, 12], isolation: [10, 15] } as const;
 
 /**
- * The targets a newly added exercise starts with: like the first comparable
- * exercise of the session, a hold exercise with its usual seconds.
+ * The targets a newly added exercise starts with: like the session's last
+ * accessory of the same kind of movement, never like its main lift; without
+ * one the usual range. A hold exercise gets its usual seconds.
  */
 export function newExerciseTargets(
-  exerciseId: string,
+  exercise: Pick<Candidate, "mechanic" | "hold_s">,
   rows: readonly {
+    exerciseId?: string;
     sets: number | null;
     repMin: number | null;
     repMax: number | null;
     hold: boolean;
+    main: boolean;
   }[],
 ):
   | { target_sets: number; target_seconds: number }
   | { target_sets: number; rep_min: number; rep_max: number } {
-  const seconds = traitRowOf(exerciseId)?.hold_s ?? null;
-  const peer = rows.find((r) => !r.hold && r.repMin && r.repMax);
-  const sets = peer?.sets ?? rows.find((r) => r.sets)?.sets ?? NEW_TARGETS.sets;
-  return seconds !== null
-    ? { target_sets: sets, target_seconds: seconds }
+  const mechanic = exercise.mechanic ?? "compound";
+  // Newest last in the session: the last accessory is looked at first.
+  const accessories = rows.filter((r) => !r.main).reverse();
+  const peer = accessories.find(
+    (r) =>
+      !r.hold &&
+      r.repMin &&
+      r.repMax &&
+      starterExercise(r.exerciseId ?? "")?.mechanic === mechanic,
+  );
+  const sets = Math.min(
+    NEW_SETS_MAX,
+    peer?.sets ?? accessories.find((r) => r.sets)?.sets ?? NEW_SETS_MAX,
+  );
+  return exercise.hold_s
+    ? { target_sets: sets, target_seconds: exercise.hold_s }
     : {
         target_sets: sets,
-        rep_min: peer?.repMin ?? NEW_TARGETS.repMin,
-        rep_max: peer?.repMax ?? NEW_TARGETS.repMax,
+        rep_min: peer?.repMin ?? NEW_REPS[mechanic][0],
+        rep_max: peer?.repMax ?? NEW_REPS[mechanic][1],
       };
 }
