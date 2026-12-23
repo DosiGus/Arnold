@@ -100,7 +100,10 @@ import {
   scopeKey,
   validateOverride,
 } from "../../analytics/plan-rules/overrides.js";
-import { SCOPE_FIELDS } from "../../analytics/plan-rules/codes.js";
+import {
+  SCOPE_FIELDS,
+  isPlanRuleCode,
+} from "../../analytics/plan-rules/codes.js";
 import type {
   CheckContext,
   EvaluationResult,
@@ -122,6 +125,7 @@ import type {
 import { buildPlanFromPicks, type BuiltPlan } from "./build-from-picks.js";
 import {
   asStored,
+  changedSinceBuilt,
   checkTimezone,
   draftWeekState,
   planUnderCheck,
@@ -142,7 +146,12 @@ interface OwnExercises {
   dataset?: ArnoldDataset;
   input?: Record<string, unknown>;
 }
-import { validateProjection, validatePlanVersion } from "./validation.js";
+import {
+  blockingReasons,
+  refusalText,
+  validateProjection,
+  validatePlanVersion,
+} from "./validation.js";
 import { mobilityValidationIssues } from "./mobility-validation.js";
 import { localDay } from "../run/views.js";
 import {
@@ -683,6 +692,7 @@ export class TrainingPlanService {
         week_state,
         version_state: plan.status === "draft" ? "draft" : "active",
         hints_already_reported: [],
+        user_changed: changedSinceBuilt(plan, dataset.plans),
       },
       profile: asStored(profile),
     };
@@ -2214,16 +2224,18 @@ export class TrainingPlanService {
       undefined,
       this.rulesFor(dataset, plan, dataset.planItems, profile),
     );
-    if (!validation.valid)
+    if (!validation.valid) {
+      const reasons = blockingReasons(projected, validation);
       throw planError(
         "PLAN_INVALID",
-        "Dieser Entwurf ist nicht aktivierbar.",
-        validation.errors.map((issue) =>
-          issue.code === "PLAN_RULE_VIOLATION"
-            ? `${issue.code}: ${issue.field}: ${issue.message}`
-            : `${issue.code}: ${issue.message}`,
+        refusalText("Der Plan lässt sich so nicht übernehmen.", reasons),
+        reasons.map(({ code, text }) =>
+          isPlanRuleCode(code)
+            ? `PLAN_RULE_VIOLATION: ${code}: ${text}`
+            : `${code}: ${text}`,
         ),
       );
+    }
 
     // The previously active version is archived in the same batch, so there is
     // no instant in which two versions are active, and none in which none is.

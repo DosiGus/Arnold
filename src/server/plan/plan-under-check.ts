@@ -32,6 +32,7 @@ import type {
 import type {
   ArnoldDataset,
   ArnoldExercise,
+  ArnoldPlanVersion,
 } from "../../shared/arnold-schema-v1.js";
 import { mobilityExercise } from "../../shared/mobility-catalog.js";
 import type { TrainingPlanVersion } from "../../shared/plan-contract.js";
@@ -90,6 +91,32 @@ export function checkTimezone(
     .filter((a) => isZone(a.timezone))
     .sort((a, b) => b.created_at_utc.localeCompare(a.created_at_utc))[0];
   return adjustment ? adjustment.timezone : "UTC";
+}
+
+/**
+ * Did the user change this plan since Arnold built it? Then the plan check
+ * takes the days, distances and exercises as the user's choice
+ * (`USER_CHANGE_HINTS`). True for a version written again after it was
+ * created (every edit raises `row_revision`), and for a copy of an earlier
+ * version: it shares the ids of its units, while each build from a scaffold
+ * gets new ones.
+ */
+export function changedSinceBuilt(
+  plan: ArnoldPlanVersion,
+  plans: readonly ArnoldPlanVersion[],
+): boolean {
+  if (plan.row_revision > 1) return true;
+  const unitsOf = (p: ArnoldPlanVersion) =>
+    p.week_scaffold?.kind === "planned"
+      ? Object.values(p.week_scaffold.bindings)
+      : [];
+  const own = new Set(unitsOf(plan));
+  return plans.some(
+    (p) =>
+      p.plan_family_id === plan.plan_family_id &&
+      p.version_no < plan.version_no &&
+      unitsOf(p).some((id) => own.has(id)),
+  );
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;

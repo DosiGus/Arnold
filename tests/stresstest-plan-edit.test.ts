@@ -394,26 +394,27 @@ describe("10: a combined run and its strength session after a move", () => {
   });
 });
 
-describe("9: a move that makes the plan unconfirmable", () => {
+describe("9: a change that makes the plan unconfirmable", () => {
   it("says why beside the button, without a tool name anywhere", async () => {
     const c = await proposedPlan(MIXED);
     const before = await c.state();
     expect(confirmBlockersOf(before.plan_validation)).toEqual([]);
 
-    // Sunday is none of the chosen training days.
-    const moved = await c.edit([
-      {
-        type: "set_session_weekday",
-        session_id: before.plan!.sessions[0]!.session_id,
-        preferred_weekday: 7,
-      },
-    ]);
+    // Runs on every free day leave no rest day.
+    const moved = await c.edit(
+      before.plan_insights!.summary!.rest_weekdays.map((preferred_weekday) => ({
+        type: "add_run_session" as const,
+        session_name: `Lauf ${"abcdefg"[preferred_weekday - 1]}`,
+        run_type: "base" as const,
+        preferred_weekday,
+      })),
+    );
     expect(moved.ok).toBe(true);
 
     const state = await c.state();
     const lines = confirmBlockersOf(state.plan_validation);
     expect(lines.join(" ")).toContain(
-      "Eine Einheit liegt auf einem Tag, an dem du nicht trainieren willst. Lege die Einheit auf einen deiner Trainingstage",
+      "Jede Woche braucht mindestens einen Ruhetag. Nimm eine Einheit heraus",
     );
 
     const refused = await c.service.confirmPlan({
@@ -433,6 +434,7 @@ describe("9: a move that makes the plan unconfirmable", () => {
         refused.error!.message,
       ),
     );
+    expect(shown).toContain("mindestens einen Ruhetag");
     expect([shown, ...lines].join(" ")).not.toMatch(
       /[a-z]+_[a-z]+|PLAN_|overrides/,
     );

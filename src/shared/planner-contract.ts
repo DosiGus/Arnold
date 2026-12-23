@@ -797,6 +797,7 @@ export const CheckContextSchema = z.object({
   week_state: PlannerStateSchema.nullable(),
   version_state: z.enum(["draft", "active"]),
   hints_already_reported: z.array(PlanRuleCodeSchema),
+  user_changed: z.boolean().optional(),
 });
 
 export const EvaluationResultSchema = z.object({

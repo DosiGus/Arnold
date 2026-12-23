@@ -1065,6 +1065,8 @@ export interface CheckContext {
   version_state: "draft" | "active";
   /** Bereits gemeldete Hinweise (R-F79-05). Der Server speichert dazu nichts und übergibt immer []; die Prüfung ist bei jedem Lesen gleich. „Einmal nennen“ ist Sache des Gesprächs (Skill, W4-05). */
   hints_already_reported: PlanRuleCode[];
+  /** Der Nutzer hat diesen Plan geändert: `USER_CHANGE_HINTS` sperren nicht, sie weisen hin. */
+  user_changed?: boolean;
 }
 
 export interface EvaluationResult {

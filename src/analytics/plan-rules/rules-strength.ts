@@ -143,9 +143,7 @@ const isKnown = (item: Item): item is KnownItem =>
 
 /** A hold has no repetitions (U-b-42); unknown: by its stored target time. */
 const isHold = (item: Item): boolean =>
-  item.traits !== null
-    ? item.traits.measure === "seconds"
-    : item.target_seconds !== null;
+  item.target_seconds !== null || item.traits?.measure === "seconds";
 
 /** Jumps (F90): plyo pattern, jump contacts or catalog kind `plyometric`. */
 const isJump = (item: Item): boolean =>
