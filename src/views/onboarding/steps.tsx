@@ -1853,9 +1853,11 @@ function VolumeChart({ plan }: { plan: Plan }) {
                     {list.map((x) => (
                       <li
                         key={x.id}
-                        className="grid grid-cols-[1.75rem_minmax(0,1fr)_auto] items-baseline gap-2 text-sm"
+                        className="grid grid-cols-[minmax(1.75rem,auto)_minmax(0,1fr)_auto] items-baseline gap-2 text-sm"
                       >
-                        <span className="text-xs text-secondary">{x.day}</span>
+                        <span className="max-w-20 truncate text-xs text-secondary">
+                          {x.day}
+                        </span>
                         <span lang="de" className="hyphens-auto break-words">
                           {x.name}
                         </span>
