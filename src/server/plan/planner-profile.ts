@@ -272,6 +272,8 @@ function runOf(raw: PlannerProfileRaw): PlannerProfile["run"] {
       : {}),
     // Stresstest 14: the card's running goals shape the runs.
     ...(setup?.aims?.length ? { aims: [...setup.aims] } : {}),
+    // Only a yes changes the week; the inputs of all others stay as they were.
+    ...(setup?.jumps === true ? { jumps: true } : {}),
   };
 }
 
