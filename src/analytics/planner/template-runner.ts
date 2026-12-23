@@ -202,9 +202,10 @@ export function runnerNeedsOf(
     out.push("hip");
   if (!has("soleus") && slots.filter((s) => s.serves.has("calf")).length > 1)
     out.push("soleus");
+  // The wished jumps take free time before the inner thigh does.
+  if (jumps && !has("jump")) out.push("jump");
   if (priority !== "strength" && view.sessions.length >= 3 && !has("adductor"))
     out.push("adductor");
-  if (jumps && !has("jump")) out.push("jump");
   return out.filter((n) => !failed.has(n));
 }
 
