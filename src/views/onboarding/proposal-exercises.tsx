@@ -1,6 +1,10 @@
 import { Alert } from "@openai/apps-sdk-ui/components/Alert";
 import { Button } from "@openai/apps-sdk-ui/components/Button";
-import { DotsVertical, Sparkles } from "@openai/apps-sdk-ui/components/Icon";
+import {
+  DotsVertical,
+  Flag,
+  Sparkles,
+} from "@openai/apps-sdk-ui/components/Icon";
 import { LoadingDots } from "@openai/apps-sdk-ui/components/Indicator";
 import {
   createContext,
@@ -293,6 +297,7 @@ function SwapList({
 
 function Row({
   row,
+  goal,
   count,
   saving,
   panel,
@@ -309,6 +314,8 @@ function Row({
   onDragStart,
 }: {
   row: ProposalRow;
+  /** The goal line of this exercise ("Ziel 110 kg × 5"), if it has one. */
+  goal?: string;
   count: number;
   saving: boolean;
   panel: OpenPanel;
@@ -364,9 +371,18 @@ function Row({
           <DotsVertical className="size-4" />
         </button>
         <span className="flex min-w-[min(11rem,60%)] flex-1 flex-col">
-          <span lang="de" className="break-words hyphens-auto">
-            {row.name}
+          <span className="flex items-center gap-1.5">
+            {goal && (
+              <Flag
+                className="size-4 shrink-0 text-success"
+                aria-label="Zielübung"
+              />
+            )}
+            <span lang="de" className="min-w-0 break-words hyphens-auto">
+              {row.name}
+            </span>
           </span>
+          {goal && <span className="text-xs text-success">{goal}</span>}
           <span className="text-xs break-words text-secondary">
             {saving ? "speichert …" : row.detail}
           </span>
@@ -499,8 +515,11 @@ export function ProposalExercises({
   editor,
   panel,
   setPanel,
+  goals,
 }: {
   session: ProposalSession;
+  /** Exercise id → goal line; the exercise of a goal is marked. */
+  goals?: Map<string, string>;
   editor: ProposalEditor;
   panel: OpenPanel;
   setPanel: (p: OpenPanel) => void;
@@ -633,6 +652,7 @@ export function ProposalExercises({
           <Row
             key={row.id}
             row={row}
+            goal={row.exerciseId ? goals?.get(row.exerciseId) : undefined}
             count={rows.length}
             saving={saving.has(row.id)}
             panel={panel}

@@ -205,13 +205,13 @@ for (const theme of ["light", "dark"] as const) {
       // H2: the answers stay open while newer data arrives.
       await app.getByRole("button", { name: "Angaben ändern" }).click();
       await expect(
-        app.getByRole("heading", { name: "Erzähl mir von deinem Training" }),
+        app.getByRole("heading", { name: "Dein Training" }),
       ).toBeVisible();
       await move(3);
       await deliver();
       await page.waitForTimeout(500);
       await expect(
-        app.getByRole("heading", { name: "Erzähl mir von deinem Training" }),
+        app.getByRole("heading", { name: "Dein Training" }),
       ).toBeVisible();
       // ... and a stale one does not either.
       await page.evaluate(() =>
@@ -219,7 +219,7 @@ for (const theme of ["light", "dark"] as const) {
       );
       await page.waitForTimeout(300);
       await expect(
-        app.getByRole("heading", { name: "Erzähl mir von deinem Training" }),
+        app.getByRole("heading", { name: "Dein Training" }),
       ).toBeVisible();
       await app
         .getByRole("button", { name: "Zurück zum Planvorschlag" })
@@ -249,7 +249,7 @@ test("M4: 'Trainingsplan erstellen' in the answers builds a new draft at once", 
 
     await app.getByRole("button", { name: "Angaben ändern" }).click();
     await expect(
-      app.getByRole("heading", { name: "Erzähl mir von deinem Training" }),
+      app.getByRole("heading", { name: "Dein Training" }),
     ).toBeVisible();
     // With a draft there the button says what it does (B2).
     await app.getByRole("button", { name: "Plan neu erstellen" }).click();
@@ -646,18 +646,25 @@ test("R2-K 1/2: a refused plan says why at the button and the editor stays as it
       const row = (name: RegExp) => app.getByRole("button", { name });
       const reason = app.getByText(REFUSAL);
 
-      // The strength questions, the voluntary ones passed over.
-      await app
-        .getByRole("button", { name: "Krafttraining aufklappen" })
-        .click();
+      // The strength questions, the voluntary ones passed over. With every
+      // answer there the area folds again.
+      const unfold = app.getByRole("button", {
+        name: "Krafttraining aufklappen",
+      });
+      await unfold.click();
       const skip = app.getByRole("button", { name: "Überspringen" });
-      for (let n = 0; n < 12 && (await skip.count()) > 0; n++)
-        await skip.first().click();
-      await app
-        .getByRole("button", { name: "Krafttraining aufklappen" })
-        .click();
+      for (const name of [
+        "Welche Muskeln sind dir besonders wichtig?",
+        "Gibt es Bereiche, die du schonen willst?",
+      ]) {
+        await expect(
+          app.getByRole("heading", { level: 4, name }),
+        ).toBeVisible();
+        await skip.click();
+      }
+      await unfold.click();
       await expect(row(/^Fokus Übersprungen/)).toBeVisible();
-      await expect(row(/^Krafttage 3 Tage/)).toBeVisible();
+      await expect(row(/^Tage Wechselnd, 4 Tage, 3× Kraft/)).toBeVisible();
       await expect(create).toBeEnabled();
 
       // The server refuses.
@@ -669,14 +676,17 @@ test("R2-K 1/2: a refused plan says why at the button and the editor stays as it
       expect(await at(reason)).toBeGreaterThan(await at(create));
 
       // The editor is as it was: the area is open, the passed-over questions
-      // stay passed over, so the lines below them are still there and react.
+      // stay passed over, so the lines around them are still there and react.
       await expect(row(/^Fokus Übersprungen/)).toBeVisible();
-      await row(/^Krafttage 3 Tage/).click();
+      await row(/^Tage Wechselnd, 4 Tage, 3× Kraft/).click();
       await expect(
         app.getByRole("heading", {
           level: 4,
-          name: "Wie viele davon Krafttraining?",
+          name: "An welchen Tagen trainierst du?",
         }),
+      ).toBeVisible();
+      await expect(
+        app.getByText("Wie viele davon Krafttraining?"),
       ).toBeVisible();
       await app
         .getByRole("radiogroup", { name: "Krafttage pro Woche" })
@@ -694,12 +704,10 @@ test("R2-K 1/2: a refused plan says why at the button and the editor stays as it
       await app.getByRole("button", { name: "Weiter", exact: true }).click();
 
       // Taps keep working, and the plan can be asked for again.
-      await app
-        .getByRole("button", { name: "Krafttraining aufklappen" })
-        .click();
-      await row(/^Hauptziel/).click();
+      await unfold.click();
+      await row(/^Ziel Muskeln aufbauen/).click();
       await expect(
-        app.getByRole("heading", { level: 4, name: "Hauptziel" }),
+        app.getByRole("heading", { level: 4, name: "Was ist dein Ziel?" }),
       ).toBeVisible();
       await create.click();
       await expect(
@@ -770,7 +778,7 @@ test("R2-K 10: without any goal the box 'Deine Ziele' stays and says why", async
     ).toBeVisible();
     await expect(
       app.getByText(
-        "Gerade gibt es keine Ziele, weil du keine aktuelle Leistung angegeben hast.",
+        "Für Ziele fehlt deine aktuelle Leistung. Trage sie unter „Angaben ändern“ nach.",
       ),
     ).toBeVisible();
     expect(errors).toEqual([]);
@@ -820,7 +828,7 @@ test("R2-K 6: after a refusal the card shows what is stored, also when the host 
     await app.getByRole("button", { name: "Krafttraining aufklappen" }).click();
     // The stored 60 minutes, not the 30 the card held before.
     await expect(
-      app.getByRole("button", { name: /^Pro Training 60 Min\./ }),
+      app.getByRole("button", { name: /^Dauer 60 Min\./ }),
     ).toBeVisible();
     expect(errors).toEqual([]);
   });
@@ -893,8 +901,11 @@ for (const theme of ["light", "dark"] as const)
             .getByRole("radio", { name, exact: true })
             .click();
 
-        await pick("Tage pro Woche insgesamt", "6");
-        // Two days have no training yet: said, nothing filled in.
+        // The days in total are no question of their own: two more run days
+        // make six of the four.
+        await expect(
+          app.getByRole("radiogroup", { name: "Tage pro Woche insgesamt" }),
+        ).toHaveCount(0);
         await button("Laufen aufklappen").click();
         await edit(/^Lauftage/);
         const days = app.getByRole("group", { name: "Lauftage" });
@@ -908,7 +919,9 @@ for (const theme of ["light", "dark"] as const)
             path: `${process.env.SHOT}-angaben-${theme}.png`,
           });
         await button("Weiter").click();
-        await edit(/^Schwerpunkt Kraft/);
+        // Nothing is open any more, so the area folds; its lines stay.
+        await button("Laufen aufklappen").click();
+        await edit(/^Wichtiger Kraft/);
         await pick("Schwerpunkt", "Laufen");
         // Nothing was sent so far.
         expect(
@@ -921,7 +934,7 @@ for (const theme of ["light", "dark"] as const)
         expect(saved.session.profile.training).toMatchObject({
           days_per_week: 6,
           training_days: ["mon", "wed", "fri"],
-          run: { weekdays: ["sat", "tue", "thu"] },
+          run: { weekdays: ["tue", "thu", "sat"] },
           priority_override: "running",
         });
         // The plan is still the old one, until the yes.

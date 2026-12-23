@@ -1801,7 +1801,6 @@ function VolumeChart({ plan }: { plan: Plan }) {
                   type="button"
                   disabled={list.length === 0}
                   aria-expanded={list.length > 0 ? isShown : undefined}
-                  aria-label={`${muscle}: Übungen ${isShown ? "ausblenden" : "zeigen"}`}
                   onClick={() => {
                     setShown(isShown ? null : muscle);
                     if (!isShown) setOpen(true);
@@ -1844,6 +1843,13 @@ function VolumeChart({ plan }: { plan: Plan }) {
                   <span className="text-right text-sm font-medium tabular-nums">
                     {n}
                   </span>
+                  {/* The row names itself by what it shows; this adds what
+                      the tap does. */}
+                  {list.length > 0 && (
+                    <span className="sr-only">
+                      Übungen {isShown ? "ausblenden" : "zeigen"}
+                    </span>
+                  )}
                 </button>
                 {isShown && (
                   <ul
@@ -2518,6 +2524,8 @@ export function PlanOverview({
   editing?: {
     sessions: Map<string, ProposalSession>;
     editor: ProposalEditor;
+    /** The plan screen: the exercise of a goal keeps its mark and line. */
+    markGoals?: boolean;
   };
   /** Replaces the example week (the proposal lets the days be chosen). */
   week?: React.ReactNode;
@@ -2600,6 +2608,7 @@ export function PlanOverview({
             <div key="edit" className="border-t border-subtle px-4 pb-1">
               <ProposalExercises
                 session={editable}
+                goals={editing.markGoals ? goals : undefined}
                 editor={editing.editor}
                 panel={panel}
                 setPanel={setPanel}

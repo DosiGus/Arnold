@@ -2114,6 +2114,8 @@ export type ProposalLoad =
 export type ProposalRow = {
   /** plan_item_id: for the server, never shown. */
   id: string;
+  /** The exercise, to find its goal line. */
+  exerciseId?: string;
   name: string;
   /** "Langhantel · 3 × 8–10" */
   detail: string;
@@ -2245,6 +2247,7 @@ export function proposalSessionsOf(
         const bracket = brackets.get(item.plan_item_id);
         return {
           id: item.plan_item_id,
+          exerciseId: item.exercise_id,
           name: item.exercise_name,
           detail: [
             bracket ? `Supersatz ${bracket}` : null,

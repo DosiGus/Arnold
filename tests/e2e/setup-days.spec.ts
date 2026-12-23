@@ -10,11 +10,13 @@ import { callTool } from "./helpers";
 import { open } from "./host";
 
 /**
- * The days of the week in the setup card (Kevin, 09.12.2026): the days in
- * total under "Über dich", then per area the weekdays (or "Meine Tage
- * wechseln" with a count), "x von y Tagen vergeben" under the questions and
- * the lock of the plan button when the days do not fit. 375 px, light and
- * dark; a server of its own per test (invented data, planner v2).
+ * The days of the week in the setup card (shortened 23.12.2026): no question
+ * for the days in total any more. Per area the weekdays, and the total
+ * follows from them; with "Meine Tage wechseln" the total and the counts are
+ * asked in the day question. "x von y Tagen vergeben" or the week in one
+ * line under the questions, and the lock of the plan button when the days do
+ * not fit. 375 px, light and dark; a server of its own per test (invented
+ * data, planner v2).
  */
 test.use({ viewport: { width: 375, height: 812 } });
 
@@ -106,7 +108,7 @@ async function axe(page: Page, app: FrameLocator, name: string) {
 const TOTAL = "Tage pro Woche insgesamt";
 
 for (const theme of ["light", "dark"] as const)
-  test(`days in total, then strength Mo+Do and running Di+Fr (${theme})`, async ({
+  test(`the days in total follow from strength Mo+Do and running Di+Fr (${theme})`, async ({
     page,
   }) => {
     test.setTimeout(90_000);
@@ -125,96 +127,53 @@ for (const theme of ["light", "dark"] as const)
       const create = button("Trainingsplan erstellen");
       const budget = (text: string) =>
         expect(app.getByText(text, { exact: true })).toBeVisible();
-      const skipRest = async () => {
-        const skip = button("Überspringen").first();
-        // The next question arrives a beat after the last one left, and the
-        // button can go while it is clicked: look twice, click patiently.
-        for (let n = 0; n < 12; n++) {
-          const there = () => skip.isVisible().catch(() => false);
-          if (!(await there())) {
-            await page.waitForTimeout(500);
-            if (!(await there())) break;
-          }
-          await skip.click({ timeout: 3_000 }).catch(() => undefined);
-        }
+      const question = (name: string) =>
+        app.getByRole("heading", { level: 4, name, exact: true });
+      const skip = async (name: string) => {
+        await expect(question(name)).toBeVisible();
+        await button("Überspringen").click();
+        await expect(question(name)).toHaveCount(0);
       };
 
-      // The question stands directly below "Über dich", with its help text.
-      const after = await app
-        .getByRole("heading", { level: 3, name: "Über dich" })
-        .evaluate(
-          (h) =>
-            h.closest("section")?.nextElementSibling?.querySelector("h3")
-              ?.textContent,
-        );
-      expect(after).toBe(
-        "An wie vielen Tagen pro Woche willst du insgesamt trainieren?",
-      );
-      await expect(
-        app.getByText("Du entscheidest, dein Plan hält sich genau daran.", {
-          exact: false,
-        }),
-      ).toBeVisible();
-      const total = app.getByRole("radiogroup", { name: TOTAL });
-      await expect(total.getByRole("radio")).toHaveText([
-        "1",
-        "2",
-        "3",
-        "4",
-        "5",
-        "6",
-      ]);
-      // Without an answer nothing can be built, and the card says what is open.
+      // The days in total are no question of their own any more.
+      await expect(app.getByRole("radiogroup", { name: TOTAL })).toHaveCount(0);
+      // Without the days nothing can be built, and the card says what is open.
       await expect(create).toBeDisabled();
       await expect(
-        app.getByText(/Es fehlt noch: .*Tage pro Woche insgesamt/),
+        app.getByText(/Es fehlt noch: .*Krafttage, Lauftage/),
       ).toBeVisible();
-      await total.getByRole("radio", { name: "4", exact: true }).click();
-      await expect(app.getByRole("img", { name: "beantwortet" })).toBeVisible();
 
-      // Strength: weekdays, or "Meine Tage wechseln"; the count follows.
+      // Strength: weekdays, or "Meine Tage wechseln".
       await button("Krafttraining aufklappen").click();
-      await skipRest();
-      await expect(
-        app.getByRole("heading", { level: 4, name: "An welchen Tagen?" }),
-      ).toBeVisible();
+      await skip("Welche Muskeln sind dir besonders wichtig?");
+      await expect(question("An welchen Tagen trainierst du?")).toBeVisible();
       await expect(button("Meine Tage wechseln")).toHaveAttribute(
         "aria-pressed",
         "false",
       );
       await button("Mo").click();
       await button("Do").click();
-      await budget("2 von 4 Tagen vergeben");
+      // Nothing is counted while the running days are still open.
+      await expect(app.getByText(/Tagen vergeben/)).toHaveCount(0);
       await button("Weiter").click();
-      await skipRest();
+      await skip("Gibt es Bereiche, die du schonen willst?");
 
-      // Running: the same days; a run on a strength day would take none.
-      // The next area opens by itself once strength is done.
-      await skipRest();
+      // Running: the next area opens by itself once strength is done. A run
+      // on a strength day would take no day of its own.
+      await expect(question("An welchen Tagen läufst du?")).toBeVisible();
       await expect(
-        app.getByRole("heading", {
-          level: 4,
-          name: "An welchen Tagen möchtest du laufen?",
-        }),
-      ).toBeVisible();
-      await expect(
-        app.getByText(
-          "Ein Lauf an einem Krafttag kommt nach dem Krafttraining.",
-          { exact: false },
-        ),
+        app.getByText("An einem Krafttag läufst du nach dem Krafttraining."),
       ).toBeVisible();
       await button("Di").click();
       await button("Fr").click();
       await budget("2× Kraft, 2× Laufen, 3 Ruhetage");
-      await budget(
-        "Mobility und Morgenroutine kommen dazu und zählen nicht als Trainingstag.",
-      );
       if (process.env.SHOT)
         await page.screenshot({ path: `${process.env.SHOT}-${theme}.png` });
       await axe(page, app, `tage-vergeben-${theme}`);
       // What comes first is the last open answer.
       await expect(create).toBeDisabled();
       await button("Weiter").click();
+      await expect(question("Was ist dir wichtiger?")).toBeVisible();
       await app
         .getByRole("radiogroup", { name: "Schwerpunkt" })
         .getByRole("radio", { name: "Laufen", exact: true })
@@ -222,7 +181,15 @@ for (const theme of ["light", "dark"] as const)
       await expect(create).toBeEnabled();
       await expect(app.getByText(NEEDS_REST_DAY_DE)).toHaveCount(0);
 
-      // The same days reach Arnold as weekdays; the card sends no placement.
+      // The weekdays reach Arnold, and the days in total follow from them;
+      // the card sends no placement.
+      await expect
+        .poll(
+          async () =>
+            (await callTool(page, "get_onboarding_state", {})).session.profile
+              .training.priority_override,
+        )
+        .toBe("running");
       const stored = (await callTool(page, "get_onboarding_state", {})).session
         .profile.training;
       expect(stored).toMatchObject({
@@ -272,23 +239,36 @@ for (const theme of ["light", "dark"] as const)
           (await l.boundingBox())!.y;
         expect(await at(reason)).toBeGreaterThan(await at(create));
 
-        // The count says so under the question, with the same words.
+        // The count says so under the question, with the same words. The
+        // question that does not fit is the open one, and "Weiter" is off.
         await button("Laufen aufklappen").click();
-        await app.getByRole("button", { name: /^Lauftage/ }).click();
+        await expect(
+          app.getByRole("heading", {
+            level: 4,
+            name: "An welchen Tagen läufst du?",
+          }),
+        ).toBeVisible();
         await expect(app.getByText("6 von 4 Tagen vergeben")).toBeVisible();
         await expect(reason).toHaveCount(2);
+        await expect(button("Weiter")).toBeDisabled();
         await axe(page, app, `tage-zu-viele-${theme}`);
 
-        // More days in total make it fit; the lock and the reason go.
-        await app
-          .getByRole("radiogroup", { name: TOTAL })
-          .getByRole("radio", { name: "6", exact: true })
-          .click();
+        // The days in total follow the weekdays at the next tap: one run day
+        // less, and the week fits; the lock and the reason go.
+        await button("Sa").click();
         await expect(
-          app.getByText("4× Kraft, 2× Laufen, 1 Ruhetag"),
+          app.getByText("4× Kraft, 1× Laufen, 2 Ruhetage"),
         ).toBeVisible();
         await expect(reason).toHaveCount(0);
+        await expect(button("Weiter")).toBeEnabled();
         await expect(create).toBeEnabled();
+        await expect
+          .poll(
+            async () =>
+              (await callTool(page, "get_onboarding_state", {})).session.profile
+                .training.days_per_week,
+          )
+          .toBe(5);
         expect(errors).toEqual([]);
       },
     );
@@ -319,34 +299,31 @@ test("a tap holds while Arnold answers late, and nothing ticks itself", async ({
     );
     const area = (name: string) =>
       app.getByRole("checkbox", { name, exact: true });
-    const five = app
-      .getByRole("radiogroup", { name: TOTAL })
-      .getByRole("radio", { name: "5", exact: true });
 
-    // The days in total are stored before any area is chosen: none is ticked.
-    await five.click();
-    await expect.poll(() => answered).toBe(1);
-    await page.waitForTimeout(200);
-    await expect(area("Krafttraining")).not.toBeChecked();
+    // Nothing is ticked before the user taps (the days in total, once the
+    // first stored tap here, are no question of their own any more).
+    for (const name of ["Krafttraining", "Laufen", "Mobility", "Morgenroutine"])
+      await expect(area(name)).not.toBeChecked();
 
-    // So the first tap on strength ticks it, and the second area is tapped
+    // The first tap on strength ticks it, and the second area is tapped
     // while that save is still under way.
     await area("Krafttraining").click();
     await expect(area("Krafttraining")).toBeChecked();
     await page.waitForTimeout(600);
+    expect(answered).toBe(0);
     await area("Laufen").click();
     await expect(area("Laufen")).toBeChecked();
-    await expect.poll(() => answered).toBe(2);
+    await expect.poll(() => answered).toBe(1);
     await expect(area("Laufen")).toBeChecked();
-    await expect.poll(() => answered).toBe(3);
+    await expect.poll(() => answered).toBe(2);
     await page.waitForTimeout(200);
     for (const name of ["Krafttraining", "Laufen"])
       await expect(area(name)).toBeChecked();
-    await expect(five).toHaveAttribute("aria-checked", "true");
+    for (const name of ["Mobility", "Morgenroutine"])
+      await expect(area(name)).not.toBeChecked();
     const stored = (await callTool(page, "get_onboarding_state", {})).session
       .profile.training;
     expect(stored).toMatchObject({
-      days_per_week: 5,
       modules: { strength: true, running: true },
     });
     expect(errors).toEqual([]);
@@ -398,36 +375,33 @@ test("changing weekdays: a count of strength days and of runs, no weekdays", asy
         .getByRole("radiogroup", { name: group })
         .getByRole("radio", { name, exact: true })
         .click();
-    const skipRest = async () => {
-      const skip = button("Überspringen").first();
-      // The next question arrives a beat after the last one left, and the
-      // button can go while it is clicked: look twice, click patiently.
-      for (let n = 0; n < 12; n++) {
-        const there = () => skip.isVisible().catch(() => false);
-        if (!(await there())) {
-          await page.waitForTimeout(500);
-          if (!(await there())) break;
-        }
-        await skip.click({ timeout: 3_000 }).catch(() => undefined);
-      }
+    const question = (name: string) =>
+      app.getByRole("heading", { level: 4, name, exact: true });
+    const skip = async (name: string) => {
+      await expect(question(name)).toBeVisible();
+      await button("Überspringen").click();
+      await expect(question(name)).toHaveCount(0);
     };
-    await radio(TOTAL, "4");
 
-    // Strength: "Meine Tage wechseln", then how many of the days are strength.
+    // Strength: "Meine Tage wechseln", then the days in total and how many
+    // of them are strength, all in the day question.
     await button("Krafttraining aufklappen").click();
-    await skipRest();
+    await skip("Welche Muskeln sind dir besonders wichtig?");
+    await expect(question("An welchen Tagen trainierst du?")).toBeVisible();
+    await expect(app.getByRole("radiogroup", { name: TOTAL })).toHaveCount(0);
     await button("Meine Tage wechseln").click();
     await expect(button("Meine Tage wechseln")).toHaveAttribute(
       "aria-pressed",
       "true",
     );
-    await button("Weiter").click();
     await expect(
-      app.getByRole("heading", {
-        level: 4,
-        name: "Wie viele davon Krafttraining?",
-      }),
+      app.getByText("Wie viele Tage pro Woche insgesamt?"),
     ).toBeVisible();
+    await expect(
+      app.getByRole("radiogroup", { name: TOTAL }).getByRole("radio"),
+    ).toHaveText(["1", "2", "3", "4", "5", "6"]);
+    await radio(TOTAL, "4");
+    await expect(app.getByText("Wie viele davon Krafttraining?")).toBeVisible();
     // No more than the days in total.
     await expect(
       app
@@ -438,15 +412,19 @@ test("changing weekdays: a count of strength days and of runs, no weekdays", asy
     // The count moves on with "Weiter", so the tally stays in view first.
     await expect(app.getByText("3 von 4 Tagen vergeben")).toBeVisible();
     await button("Weiter").click();
-    await skipRest();
+    await skip("Gibt es Bereiche, die du schonen willst?");
 
     // Running: with changing days a count of runs instead of weekdays.
     // The next area opens by itself once strength is done.
-    await skipRest();
-    await expect(
-      app.getByRole("heading", { level: 4, name: "Wie viele Läufe?" }),
-    ).toBeVisible();
+    await expect(question("Wie oft läufst du pro Woche?")).toBeVisible();
     await expect(button("Mo")).toHaveCount(0);
+    // A run needs a day of the total or a strength day to follow: never more
+    // runs than days are offered.
+    await expect(
+      app
+        .getByRole("radiogroup", { name: "Läufe pro Woche" })
+        .getByRole("radio"),
+    ).toHaveText(["1", "2", "3", "4"]);
     await radio("Läufe pro Woche", "2");
     // One run takes the free day, the other comes after a strength session.
     await expect(
@@ -456,6 +434,13 @@ test("changing weekdays: a count of strength days and of runs, no weekdays", asy
     ).toBeVisible();
     await expect(create).toBeEnabled();
 
+    await expect
+      .poll(
+        async () =>
+          (await callTool(page, "get_onboarding_state", {})).session.profile
+            .training.run?.runs_per_week,
+      )
+      .toBe(2);
     const stored = (await callTool(page, "get_onboarding_state", {})).session
       .profile.training;
     expect(stored).toMatchObject({
@@ -465,13 +450,6 @@ test("changing weekdays: a count of strength days and of runs, no weekdays", asy
       run: { runs_per_week: 2 },
     });
     expect(stored.run_placement).toBeUndefined();
-
-    // More runs than strength sessions and free days can hold are refused.
-    await radio("Läufe pro Woche", "6");
-    await expect(
-      app.getByText(/Für 6 Läufe reichen deine 4 Tage nicht/),
-    ).toHaveCount(2);
-    await expect(create).toBeDisabled();
     expect(errors).toEqual([]);
   });
 });

@@ -392,7 +392,9 @@ export function LivePlanScreen({
               profile={live.profile}
               onAsk={onAsk}
               goals={goals}
-              editing={sessions ? { sessions, editor } : undefined}
+              editing={
+                sessions ? { sessions, editor, markGoals: true } : undefined
+              }
               // Seen right where the change was made: the card scrolls with
               // the page, so nothing can stay fixed at its edge.
               dayPicker={
