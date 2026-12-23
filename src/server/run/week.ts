@@ -9,6 +9,7 @@
  */
 import { addDays, compareDate, daysBetween } from "../../analytics/period.js";
 import {
+  BEGINNER_UNDER_MONTHS,
   referenceTempoZones,
   scheduleRunWeek,
   strengthDays,
@@ -78,6 +79,33 @@ export const weekProfile = (row: ArnoldRunProfile): WeekRunProfile => ({
   longest_run_4w_min: row.longest_run_4w_min,
   long_run_minutes_max: row.long_run_minutes_max ?? null,
 });
+
+/**
+ * What the setup said about running, kept with the active plan's week
+ * scaffold. Null for a plan without one (own, imported, older plans).
+ */
+export function runSetupOf(data: ArnoldDataset) {
+  const plan = data.plans
+    .filter((p) => p.status === "active" && p.activated_at_utc !== null)
+    .sort((a, b) => b.activated_at_utc!.localeCompare(a.activated_at_utc!))[0];
+  const scaffold = plan?.week_scaffold;
+  return scaffold?.kind === "planned" ? scaffold.profile.run : null;
+}
+
+/**
+ * The run profile the engine reads. A profile without "how long you run"
+ * (written by an earlier setup) takes it from the setup's answer: the planner
+ * knows two stages, and "experienced" means at least a year.
+ */
+export function effectiveRunProfile(
+  data: ArnoldDataset,
+): ArnoldRunProfile | null {
+  const row = data.runProfiles[0] ?? null;
+  if (!row || row.running_experience_months !== null) return row;
+  return runSetupOf(data)?.run_level === "advanced"
+    ? { ...row, running_experience_months: BEGINNER_UNDER_MONTHS }
+    : row;
+}
 
 /** The runs of the history as the week rules and the adaptation read them. */
 export function historyOf(data: ArnoldDataset): AdaptationRun[] {
@@ -228,6 +256,7 @@ export function plannerInput(
     fixed_runs,
     paces: zones.value,
     hr_zones: null,
+    returning: ["3to12m", "gt12m"].includes(runSetupOf(data)?.run_gap ?? ""),
   };
 }
 
@@ -301,7 +330,7 @@ export function buildWeekSetup(
   today: string,
   focus?: TrainingFocus,
 ): WeekSetup {
-  const profile = data.runProfiles[0];
+  const profile = effectiveRunProfile(data);
   if (!profile)
     throw new WriteError(
       "VALIDATION_ERROR",

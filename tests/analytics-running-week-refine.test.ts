@@ -172,12 +172,13 @@ describe("RUN-013: volume cap shortens before it drops", () => {
     expect(schedule.check.violations).toEqual([]);
   });
 
-  it("drops the hard session, not an easy run, when even the minimum lengths do not fit", () => {
+  it("turns the hard session easy, never drops it, when even the minimum lengths do not fit", () => {
     // cap 67 against 30 + 37 + 30 minutes at minimum
     const schedule = capped(steadyHistory(3, 30, 3));
     expect(schedule.context.volume.minutes).toBe(67);
-    expect(schedule.dropped.map((x) => x.session_id)).toEqual(["s-2"]);
+    expect(schedule.dropped).toEqual([]);
     expect(schedule.runs.map((r) => [r.run_type, r.minutes])).toEqual([
+      ["base", 30],
       ["base", 30],
       ["base", 30],
     ]);
@@ -196,7 +197,7 @@ describe("RUN-013: volume cap shortens before it drops", () => {
     expect(sum(schedule)).toBeLessThanOrEqual(schedule.context.volume.minutes);
   });
 
-  it("lowers the level of a structured hard session before it drops it", () => {
+  it("lowers the level of a structured hard session before it turns it easy", () => {
     const schedule = scheduleRunWeek(
       hybrid({
         history: steadyHistory(3, 40, 3),
@@ -209,11 +210,10 @@ describe("RUN-013: volume cap shortens before it drops", () => {
     );
     const hard = schedule.runs.find((r) => r.run_type === "intervals");
     expect(schedule.check.violations).toEqual([]);
-    if (hard === undefined)
-      // dropped only when level 0 does not fit either
-      expect(schedule.dropped.map((x) => x.session_id)).toEqual(["s-2"]);
-    else expect(hard.level).toBeLessThan(3);
-    expect(schedule.runs.filter((r) => r.run_type === "base")).toHaveLength(2);
+    // easy only when level 0 does not fit either; no run falls away
+    expect(schedule.dropped).toEqual([]);
+    expect(schedule.runs).toHaveLength(3);
+    if (hard !== undefined) expect(hard.level).toBeLessThan(3);
   });
 
   it("is consistent with the checker", () => {

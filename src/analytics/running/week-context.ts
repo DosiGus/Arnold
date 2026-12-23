@@ -143,6 +143,12 @@ export interface WeekContextInput {
   readonly has_strength?: boolean;
   /** First day of the race block (e.g. when the goal was set); null = today. */
   readonly block_start?: string | null;
+  /**
+   * The user said the last months held no running (setup: a break of three
+   * months or more). Without any run yet that is a re-entry, not a fresh
+   * start; once runs exist the history says it.
+   */
+  readonly returning?: boolean;
 }
 
 /* ---------------------------------------------------------------- output */
@@ -390,7 +396,9 @@ export function weekContext(input: WeekContextInput): WeekContext {
   const pause = last === null ? null : daysBetween(last, today) - 1;
   const reentry: Reentry =
     pause === null
-      ? "new"
+      ? input.returning
+        ? "restart"
+        : "new"
       : pause > REENTRY.restart.over_days
         ? "restart"
         : pause > REENTRY.long.over_days
@@ -429,7 +437,9 @@ export function weekContext(input: WeekContextInput): WeekContext {
     phase === "none" || phase === "race_over" ? null : profile.race_date;
 
   /* reference volume and cap */
-  const fallback = profileVolume(profile, experience);
+  // Back after a break without a run yet: start like a beginner does.
+  const returning = last === null && reentry === "restart";
+  const fallback = profileVolume(profile, returning ? "beginner" : experience);
   let partly_unknown = false;
   let reference: { minutes: number; basis: VolumeBasis };
   let cap: number;
@@ -444,7 +454,9 @@ export function weekContext(input: WeekContextInput): WeekContext {
     reasons.push(
       reentry === "new"
         ? "Neue Ausgangslage aus dem Laufprofil (noch keine Läufe bei Arnold)."
-        : `Über ${REENTRY.restart.over_days} Tage ohne Lauf: neue Ausgangslage aus dem Laufprofil, eine Woche ohne harte Einheit.`,
+        : returning
+          ? "Du steigst nach einer Pause wieder ein: vorsichtiger Start, eine Woche ohne harte Einheit."
+          : `Über ${REENTRY.restart.over_days} Tage ohne Lauf: neue Ausgangslage aus dem Laufprofil, eine Woche ohne harte Einheit.`,
     );
   } else if (reentry === "long" || reentry === "short") {
     const before = minutesBetween(runs, addDays(last!, -6), last!);
@@ -586,10 +598,15 @@ export function weekContext(input: WeekContextInput): WeekContext {
     } else if (value === max_hard && value < MAX_HARD_RUNS)
       hardReasons.push(why);
   };
+  // Unknown experience is planned cautiously, without calling anyone a
+  // beginner.
+  const unknown = months === null;
   if (experience === "beginner")
     limit(
       MAX_HARD_RUNS_BEGINNER,
-      "Einsteiger: höchstens eine harte Einheit pro Woche.",
+      unknown
+        ? "Arnold weiß noch nicht, wie lange du läufst: höchstens eine harte Einheit pro Woche."
+        : "Einsteiger: höchstens eine harte Einheit pro Woche.",
     );
   if (focus === "strength")
     limit(
@@ -604,7 +621,9 @@ export function weekContext(input: WeekContextInput): WeekContext {
   if (beginner_first_weeks)
     limit(
       0,
-      "Die ersten vier Wochen als Einsteiger: nur Steigerungen, keine harte Einheit.",
+      unknown
+        ? "Die ersten vier Wochen: nur Steigerungen, keine harte Einheit."
+        : "Die ersten vier Wochen als Einsteiger: nur Steigerungen, keine harte Einheit.",
     );
   if (reentry === "long" || reentry === "restart")
     limit(
@@ -614,7 +633,7 @@ export function weekContext(input: WeekContextInput): WeekContext {
   if (beginner_first_weeks)
     notes.push({
       code: "beginner_first_weeks",
-      text: "In den ersten vier Wochen als Einsteiger gibt es statt harter Einheiten nur Steigerungen am Ende lockerer Läufe.",
+      text: `In den ersten vier Wochen${unknown ? "" : " als Einsteiger"} gibt es statt harter Einheiten nur Steigerungen am Ende lockerer Läufe.`,
     });
   if (focus === "strength" && max_hard >= 1)
     notes.push({

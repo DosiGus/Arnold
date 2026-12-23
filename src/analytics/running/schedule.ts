@@ -254,6 +254,7 @@ export function scheduleRunWeek(input: ScheduleRunWeekInput): RunWeekSchedule {
           })
         : null,
       session_id: null,
+      fixed: true,
     };
   });
   const history = input.history.filter((run) => run.status === "completed");
@@ -344,6 +345,54 @@ export function scheduleRunWeek(input: ScheduleRunWeekInput): RunWeekSchedule {
     };
   });
 
+  /*
+   * Kevin 22./23.12.2026: how many runs there are is the user's decision, and
+   * after little running a week holds usual easy runs, not runs of a few
+   * minutes and none fewer. When even that many shortest easy runs are above
+   * the week's volume, interval and long runs are easy runs of usual length
+   * and the volume cap no longer cuts. The taper keeps its own rules.
+   */
+  const easySpan = CONTINUOUS_MINUTES.base.span[exp];
+  const fixedTotal = fixedPlan.reduce(
+    (sum, run) => sum + (run.minutes ?? 0),
+    0,
+  );
+  const little =
+    context.phase !== "taper" &&
+    items.length > 0 &&
+    fixedTotal + items.length * easySpan.min > context.volume.minutes;
+  if (little) {
+    let converted = false;
+    for (const item of items) {
+      if (isHardRun(item.type) || item.type === "long") {
+        converted = true;
+        for (let i = notes.length - 1; i >= 0; i--)
+          if (notes[i].session_id === item.session.session_id)
+            notes.splice(i, 1);
+        notes.push({
+          code: "session_converted",
+          session_id: item.session.session_id,
+          text: `${item.session.session_name}: diese Woche ein lockerer Lauf.`,
+        });
+        item.type = "base";
+        item.level = 0;
+      }
+      // The usual shortest easy run of the experience.
+      if (item.type === "base" || item.type === "recovery")
+        item.minutes = CONTINUOUS_MINUTES[item.type].span[exp].min;
+    }
+    const why =
+      context.reentry === "new"
+        ? "Zum Start"
+        : context.reentry === "none"
+          ? "Du bist zuletzt wenig gelaufen"
+          : "Nach der Pause";
+    notes.push({
+      code: "adaptation",
+      text: `${why}: ${items.length === 1 ? "Dein Lauf bleibt im Plan, kurz und locker" : `Deine ${items.length} Läufe bleiben im Plan, alle kurz und locker`}.${converted ? " Intervalle und lange Läufe kommen wieder, wenn du mehr läufst." : ""}`,
+    });
+  }
+
   /* too many hard sessions for this week: easy instead */
   const fixedHard = fixedPlan.filter((run) => isHardRun(run.run_type)).length;
   const convert = (item: Item, why: string) => {
@@ -410,6 +459,7 @@ export function scheduleRunWeek(input: ScheduleRunWeekInput): RunWeekSchedule {
   for (const item of items) {
     const range = item.session.template.minutes;
     if (
+      !little &&
       range &&
       CONTINUOUS.includes(item.type) &&
       item.type === item.session.run_type
@@ -449,8 +499,8 @@ export function scheduleRunWeek(input: ScheduleRunWeekInput): RunWeekSchedule {
     drop(item.session, reason);
   };
 
-  // After a break every run is at its minimum and stays (owner, 22.12.2026).
-  let keepsRuns = false;
+  // Little running: the runs are already at their usual shortest length.
+  let keepsRuns = little;
   for (let guard = 0; guard < 1000; guard++) {
     items.forEach(build);
     for (const item of [...items])
@@ -607,8 +657,10 @@ export function scheduleRunWeek(input: ScheduleRunWeekInput): RunWeekSchedule {
         longRun.minutes = baseSpan.min;
         continue;
       }
-      // (c4) everything is at its minimum: drop a hard session, then a
-      // quality session, only then an easy run (the last of the week)
+      // (c4) everything is at its minimum. The user's number of runs stays
+      // (owner, 22.12.2026): hard runs turn easy, nothing falls away. Only
+      // the taper still drops one: a hard session, then a quality session,
+      // only then an easy run (the last of the week).
       if (items.length > 0) {
         const victim =
           [...items].reverse().find((item) => isHardRun(item.type)) ??
@@ -616,28 +668,24 @@ export function scheduleRunWeek(input: ScheduleRunWeekInput): RunWeekSchedule {
             .reverse()
             .find((item) => (intenseMinutes(item.plan!.summary) ?? 0) > 0) ??
           items[items.length - 1]!;
-        // Owner 22.12.2026: after a break the user's number of runs stays,
-        // short and easy; the week then holds their minimum minutes.
-        const { reentry } = context;
-        if (
-          (reentry === "short" ||
-            reentry === "long" ||
-            reentry === "restart") &&
-          context.phase !== "taper" &&
-          fixedPlan.length === 0
-        ) {
+        if (context.phase !== "taper") {
           if (
             isHardRun(victim.type) ||
             (intenseMinutes(victim.plan!.summary) ?? 0) > 0
           ) {
-            convert(victim, "Nach der Pause bleibt der Lauf kurz und locker.");
+            notes.push({
+              code: "session_converted",
+              session_id: victim.session.session_id,
+              text: `${victim.session.session_name}: diese Woche ein lockerer Lauf.`,
+            });
             victim.type = "base";
-            victim.minutes = baseSpan.min;
+            victim.level = 0;
+            victim.minutes = easySpan.min;
           } else {
             keepsRuns = true;
             notes.push({
               code: "adaptation",
-              text: `Nach der Pause bleiben deine ${items.length} Läufe im Plan, alle auf Mindestdauer: zusammen ${Math.round(total)} Minuten.`,
+              text: `Deine ${items.length} Läufe bleiben im Plan, alle kurz und locker: zusammen ${Math.round(total)} Minuten.`,
             });
           }
           continue;
@@ -698,6 +746,7 @@ export function scheduleRunWeek(input: ScheduleRunWeekInput): RunWeekSchedule {
   for (const item of items) {
     const range = item.session.template.minutes;
     if (
+      little ||
       !range ||
       !item.session.growth ||
       item.type !== item.session.run_type ||
@@ -763,13 +812,19 @@ export function scheduleRunWeek(input: ScheduleRunWeekInput): RunWeekSchedule {
       strength: load.strength ? { heavy_legs: load.heavy } : null,
     };
   });
+  // A session that is left out has no replacement: only why it is left out.
+  const out = new Set(dropped.map((d) => d.session_id));
+  const said = notes.filter(
+    (n) =>
+      n.code === "session_dropped" || !n.session_id || !out.has(n.session_id),
+  );
   return {
     rules_version: RUN_RULES_VERSION,
     context,
     days,
     runs,
     dropped,
-    notes: [...notes, ...check.notes],
+    notes: [...said, ...check.notes],
     check,
   };
 }

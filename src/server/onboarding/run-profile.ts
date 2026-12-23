@@ -9,6 +9,7 @@ import type { OnboardingRun } from "../../shared/onboarding-contract.js";
 import type { RunService } from "../run/service.js";
 import {
   RUN_ENVIRONMENT_WITHOUT_ANSWER,
+  runningMonthsOf,
   runsPerWeekOf,
 } from "../../shared/run-start.js";
 
@@ -19,6 +20,24 @@ import {
  * invented: no distance, no date, no target time.
  */
 export const RUN_GOAL_WITHOUT_ANSWER = "fitness" as const;
+
+/**
+ * How long the user has been running, from the card's answer. A number the
+ * profile holds that says the same stays; "under a year" clears one that says
+ * more. No answer writes nothing.
+ */
+function experienceMonths(run: OnboardingRun, stored: number | null) {
+  const years = run.background?.years;
+  if (years === undefined) return {};
+  const least = runningMonthsOf(run);
+  if (least === null)
+    return stored !== null && stored >= 12
+      ? { running_experience_months: null }
+      : {};
+  const agrees =
+    stored !== null && stored >= least && (years === "gt3" || stored <= 36);
+  return { running_experience_months: agrees ? stored : least };
+}
 
 /**
  * The `update_run_profile` fields the setup answered; names are the run
@@ -71,13 +90,19 @@ export async function recordSetupRunProfile(
   changed?: readonly string[],
 ): Promise<void> {
   const existing = (await runs.dataset(context)).runProfiles[0] ?? null;
-  const all = wanted(run);
+  const all = {
+    ...wanted(run),
+    ...experienceMonths(run, existing?.running_experience_months ?? null),
+  };
   const fields: Partial<typeof all> =
     changed && existing
       ? Object.fromEntries(
           Object.entries(all).filter(
             ([key]) =>
               changed.includes(key) ||
+              // A changed status also says how long the user has run.
+              (key === "running_experience_months" &&
+                changed.includes("background")) ||
               // Running weekdays or a new status name the number of runs.
               (key === "runs_per_week" &&
                 (changed.includes("weekdays") ||
@@ -90,6 +115,7 @@ export async function recordSetupRunProfile(
     const stored: Record<string, unknown> = {
       goal: existing.goal,
       runs_per_week: existing.runs_per_week,
+      running_experience_months: existing.running_experience_months,
       base_minutes_per_week: existing.base_minutes_per_week,
       longest_run_4w_min: existing.longest_run_4w_min,
       preferred_environment: existing.preferred_environment,

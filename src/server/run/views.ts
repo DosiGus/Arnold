@@ -202,12 +202,14 @@ export const experienceOf = (
 export function profileResponse(
   profile: ArnoldRunProfile | null,
   today: string,
+  /** The profile as the engine reads it (`effectiveRunProfile`). */
+  read: ArnoldRunProfile | null = profile,
 ): RunProfileResponse {
   const zones = referenceTempoZones(referenceOf(profile), today);
   const missing: string[] = [];
   if (!profile) missing.push("run_profile");
   else {
-    if (profile.running_experience_months === null)
+    if (read?.running_experience_months == null)
       missing.push("running_experience_months");
     if (profile.base_minutes_per_week === null)
       missing.push("base_minutes_per_week");
@@ -217,7 +219,7 @@ export function profileResponse(
   return {
     profile: profile ? profileView(profile) : null,
     derived: {
-      experience: experienceOf(profile),
+      experience: experienceOf(read),
       reference_valid: zones.value !== null,
       reference_reason: zones.reason,
       reference_valid_until:

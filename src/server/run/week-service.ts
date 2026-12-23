@@ -336,8 +336,9 @@ export class RunWeekService {
   ): ScheduleRunWeekResult {
     const active = activeRunPlan(data);
     const to = addDays(today, WINDOW_DAYS - 1);
-    const profile = data.runProfiles[0];
-    const setup = profile ? buildWeekSetup(data, today, input.focus) : null;
+    const setup = data.runProfiles[0]
+      ? buildWeekSetup(data, today, input.focus)
+      : null;
     const context = setup ? weekContext(setup.input) : null;
     return {
       rules_version: RUN_RULES_VERSION,
