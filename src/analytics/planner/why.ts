@@ -64,6 +64,12 @@ const namesOf = (focus: readonly string[], detail: readonly string[] = []) =>
     })
     .filter((n): n is string => !!n);
 
+/** "Dein Schwerpunkt Brust bekommt" / "Deine Schwerpunkte Bizeps und Brust bekommen". */
+const focusSubject = (names: readonly string[]) =>
+  names.length === 1
+    ? `Dein Schwerpunkt ${names[0]} bekommt`
+    : `Deine Schwerpunkte ${joinDe([...names])} bekommen`;
+
 /**
  * The sentence on the focus, "" without one. `gained` names the groups the
  * plan really gives more sets (`focus-gain.ts`); without it nothing is
@@ -77,7 +83,7 @@ function focusClause(
   const names = namesOf(focus, detail);
   if (names.length === 0) return "";
   if (gained === null)
-    return ` Dein Schwerpunkt ${joinDe(names)} bekommt mehr Sätze, soweit sie in deine Woche passen.`;
+    return ` ${focusSubject(names)} mehr Sätze, soweit sie in deine Woche passen.`;
   const more = namesOf(
     focus.filter((g) => gained.includes(g)),
     detail,
@@ -88,7 +94,7 @@ function focusClause(
   );
   return [
     more.length
-      ? ` Dein Schwerpunkt ${joinDe(more)} bekommt mehr Sätze als ohne Schwerpunkt.`
+      ? ` ${focusSubject(more)} mehr Sätze als ohne Schwerpunkt.`
       : "",
     same.length
       ? ` Für ${joinDe(same)} ist kaum mehr Platz als ohne Schwerpunkt.`

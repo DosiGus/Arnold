@@ -56,7 +56,9 @@ describe("the plan in two sentences (Kevin, 05.12.2026)", () => {
       CATALOG,
     );
     const why = planWhyOf(t, 60, null, ["back", "shoulders"])!;
-    expect(why[1]).toContain("Dein Schwerpunkt Rücken und Schultern");
+    expect(why[1]).toContain(
+      "Deine Schwerpunkte Rücken und Schultern bekommen",
+    );
     expect(planWhyOf(t, 60)![1]).not.toContain("Schwerpunkt");
   });
 
@@ -108,7 +110,7 @@ describe("the plan in two sentences (Kevin, 05.12.2026)", () => {
       focus_gained: ["arms", "chest"],
       focus_detail: ["biceps"],
     })![1];
-    expect(second).toContain("Dein Schwerpunkt Bizeps und Brust bekommt");
+    expect(second).toContain("Deine Schwerpunkte Bizeps und Brust bekommen");
     expect(second).not.toContain("Arme");
   });
 
