@@ -79,7 +79,7 @@ describe("plan change card", () => {
   it("shows the difference and activates it with one input", async () => {
     await draft("Neuer Plan");
     const m = await model();
-    expect(m.rows).toContainEqual(
+    expect(m.groups.flatMap((g) => g.rows)).toContainEqual(
       expect.objectContaining({ label: "Planname", after: "Neuer Plan" }),
     );
     const done = await server.read(
@@ -177,7 +177,7 @@ describe("adjustment card", () => {
     expect(m.title).toBe("Leichtere Woche");
     expect(m.hints[0]).toContain("halb so viele Sätze");
     // Fewer sets show up as old → new rows.
-    expect(m.rows.length).toBeGreaterThan(0);
+    expect(m.groups.length).toBeGreaterThan(0);
     await server.read(
       "cancel_plan_adjustment",
       PlanAdjustmentWriteResponseSchema,

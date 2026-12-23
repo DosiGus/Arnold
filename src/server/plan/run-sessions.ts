@@ -6,6 +6,7 @@
  * Everything else about a run (type, weekday, level bounds, current level)
  * becomes `targets_changed` with a label that says "Laufeinheit".
  */
+import { RUN_TYPE_NAMES } from "../../analytics/running/catalog.js";
 import type { PlanChange, PlanRunSession } from "../../shared/plan-contract.js";
 
 const normalize = (value: string) =>
@@ -24,6 +25,15 @@ const WEEKDAY = [
   "Samstag",
   "Sonntag",
 ];
+
+/** "47" for [47, 47], "30–40" for a range. */
+const span = (range: readonly number[]) => [...new Set(range)].join("–");
+
+const PLACE: Record<string, string> = {
+  outdoor: "draußen",
+  treadmill: "Laufband",
+  track: "Bahn",
+};
 
 const weekdayText = (value: number | null) =>
   value === null ? "kein Wunschtag" : (WEEKDAY[value - 1] ?? String(value));
@@ -76,7 +86,13 @@ export function diffRunSessions(
     changes.push({
       ...base(session),
       kind: "session_added",
-      label: `Laufeinheit "${session.session_name}" hinzugefügt (${session.run_type})`,
+      label: `Laufeinheit "${session.session_name}" hinzugefügt (${RUN_TYPE_NAMES[session.run_type]})`,
+      detail: [
+        RUN_TYPE_NAMES[session.run_type],
+        ...(session.template.minutes
+          ? [`${span(session.template.minutes)} Minuten`]
+          : []),
+      ].join(" · "),
     });
   for (const session of unmatched)
     changes.push({
@@ -111,33 +127,66 @@ export function diffRunSessions(
         after: String(afterRank),
         label: `Laufeinheit "${target.session_name}" verschoben: Position ${beforeRank} → ${afterRank}`,
       });
+    // Stored values; the card puts them in words (plan-change-rows.ts).
+    const template = (
+      s: PlanRunSession,
+      key: keyof PlanRunSession["template"],
+    ) => s.template[key] ?? null;
+    const scalar = (value: unknown) =>
+      value === null
+        ? null
+        : Array.isArray(value)
+          ? span(value)
+          : String(value);
     const fields: [string, string, string | null, string | null][] = [
-      ["run_type", "Laufart", source.run_type, target.run_type],
+      ["run_type", "Art", source.run_type, target.run_type],
       [
         "preferred_weekday",
         "Wunschtag",
         weekdayText(source.preferred_weekday),
         weekdayText(target.preferred_weekday),
       ],
-      [
-        "template",
-        "Vorgaben",
-        JSON.stringify(source.template),
-        JSON.stringify(target.template),
-      ],
+      ...(
+        [
+          ["minutes", "Dauer"],
+          ["meters", "Strecke"],
+          ["repetitions", "Wiederholungen"],
+          ["environment", "Ort"],
+        ] as const
+      ).map(([key, text]): [string, string, string | null, string | null] => [
+        key,
+        text,
+        scalar(template(source, key)),
+        scalar(template(target, key)),
+      ]),
     ];
-    for (const [field, text, was, now] of fields)
-      if (was !== now)
-        changes.push({
-          ...base(target),
-          field,
-          before: was,
-          after: now,
-          label:
-            field === "template"
-              ? `Laufeinheit "${target.session_name}": Vorgaben geändert (Stufe ${source.template.level} → ${target.template.level})`
-              : `Laufeinheit "${target.session_name}": ${text} ${was} → ${now}`,
-        });
+    const differing = fields.filter(([, , was, now]) => was !== now);
+    // The level only says something when nothing it stands for is named.
+    if (source.template.level !== target.template.level && !differing.length)
+      differing.push([
+        "level",
+        "Stufe",
+        String(source.template.level),
+        String(target.template.level),
+      ]);
+    const word = (field: string, value: string | null) =>
+      value === null
+        ? "nicht festgelegt"
+        : field === "run_type"
+          ? RUN_TYPE_NAMES[value as PlanRunSession["run_type"]]
+          : field === "minutes"
+            ? `${value} Minuten`
+            : field === "meters"
+              ? `${value} m`
+              : (PLACE[value] ?? value);
+    for (const [field, text, was, now] of differing)
+      changes.push({
+        ...base(target),
+        field,
+        before: was,
+        after: now,
+        label: `Laufeinheit "${target.session_name}": ${text} ${word(field, was)} → ${word(field, now)}`,
+      });
   }
   return changes;
 }

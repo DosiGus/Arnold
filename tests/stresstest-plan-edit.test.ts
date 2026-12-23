@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { cardWords } from "../src/shared/card-words";
 import { starterExercise } from "../src/shared/exercise-starter-catalog";
 import type { OnboardingBrief } from "../src/shared/onboarding-contract";
-import { planChangeRows } from "../src/shared/plan-change-rows";
+import { planChangeGroups } from "../src/shared/plan-change-rows";
 import { runCardName } from "../src/shared/run-card-text";
 import { ArnoldCallError } from "../src/views/arnold-client";
 import {
@@ -455,7 +455,7 @@ describe("Kleinkram: no jargon on the card", () => {
 
   it("names an exception by its rule, not by code or id", () => {
     expect(
-      planChangeRows([
+      planChangeGroups([
         {
           kind: "override_recorded",
           label: "Ausnahme aufgenommen (no_rest_day)",
@@ -468,11 +468,10 @@ describe("Kleinkram: no jargon on the card", () => {
           before: null,
           after: "weekday=3",
         },
-      ])[0],
-    ).toMatchObject({
-      before: "nicht dabei",
-      after: "Jede Woche braucht mindestens einen Ruhetag.",
-    });
+      ])[0]!.notes,
+    ).toEqual([
+      "Ausnahme gespeichert: Jede Woche braucht mindestens einen Ruhetag.",
+    ]);
   });
 
   it("says a changed plan needs a new yes without revision numbers", async () => {

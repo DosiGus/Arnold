@@ -113,6 +113,7 @@ export function diffMobilitySessions(
       kind: "session_added",
       after: session.session_name,
       label: `${noun(session)} "${session.session_name}" hinzugefügt (${summary(session)})`,
+      detail: `${session.minutes} Minuten · ${session.template.exercise_ids.length} Übungen`,
     });
   for (const session of unmatched)
     changes.push({

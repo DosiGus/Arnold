@@ -104,6 +104,11 @@ export function diffCardioSessions(
         kind: "session_added",
         after: target.session_name,
         label: `Cardio-Einheit "${target.session_name}" hinzugefügt (${summary(target)})`,
+        detail: [
+          `${target.minutes} Minuten`,
+          CARDIO_MODALITY_NAME[target.modality],
+          CARDIO_INTENSITY_NAME[target.intensity],
+        ].join(" · "),
       });
       continue;
     }
