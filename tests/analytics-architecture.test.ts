@@ -45,6 +45,7 @@ const EXISTING_FILES = [
   "running/metrics/types.ts",
   "running/metrics/week.ts",
   "running/prescription.ts",
+  "running/run-routine.ts",
   "running/run-walk-step.ts",
   "running/schedule.ts",
   "running/shorten-run.ts",
@@ -159,6 +160,8 @@ function allowedTargets(file: string): string[] {
     return [
       ...BASE,
       "shared/run-contract",
+      // The warm-up and cool-down exercises of a run (run-routine.ts).
+      "shared/mobility-catalog",
       "analytics/period",
       "analytics/running/",
       "analytics/planner/",
