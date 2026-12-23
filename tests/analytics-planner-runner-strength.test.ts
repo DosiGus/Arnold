@@ -8,6 +8,7 @@ import { traitsOf } from "../src/analytics/planner/exercise-traits";
 import { planLimitsOf } from "../src/analytics/planner/plan-limits";
 import {
   hasRunnerPlaces,
+  storedPlacesOf,
   planTemplate,
 } from "../src/analytics/planner/template";
 import {
@@ -22,6 +23,7 @@ import type {
   PlannerProfile,
   WeekTemplate,
 } from "../src/analytics/planner/types";
+import { planWeek, standardStateFor } from "../src/analytics/planner/week";
 import { planWhyOf } from "../src/analytics/planner/why";
 import { runRoutineContext } from "../src/analytics/running/run-routine";
 import { mergeProfile } from "../src/shared/onboarding-profile";
@@ -29,7 +31,13 @@ import {
   OnboardingProfilePatchSchema,
   OnboardingRunSchema,
 } from "../src/shared/onboarding-contract";
-import { CATALOG, p0, plan, withRun } from "./analytics-week-planner-fixtures";
+import {
+  CATALOG,
+  MON,
+  p0,
+  plan,
+  withRun,
+} from "./analytics-week-planner-fixtures";
 import { emptyProfile, stressPlan } from "./helpers/stresstest-plan";
 
 const byId = new Map(CATALOG.map((e) => [e.exercise_id, e]));
@@ -397,6 +405,7 @@ describe("what gives way, and where", () => {
       sets: 3,
       leg: credits.legs !== undefined,
       serves: new Set(),
+      muscles: [pattern],
       arms: [],
       leg_choice: false,
       wish: false,
@@ -445,8 +454,11 @@ describe("what gives way, and where", () => {
       },
       { jumps: true },
     );
-    const t = plan(p);
-    const without = plan({ ...p, run: { ...p.run!, jumps: false } });
+    // Compared without the shin, which fills what time the jumps leave.
+    const built = (x: PlannerProfile) =>
+      planTemplate(x, "rebuild", CATALOG, { shin_place: false });
+    const t = built(p);
+    const without = built({ ...p, run: { ...p.run!, jumps: false } });
     expect(patternsOf(t, "plyo")).toHaveLength(1);
     // Every other place of the week is still there, none shorter.
     const setsOf = (x: WeekTemplate) =>
@@ -487,6 +499,141 @@ describe("what gives way, and where", () => {
     yes.forEach(({ t, name }, i) => {
       if (good(no[i]!.t)) expect(good(t), name).toBe(true);
     });
+  });
+});
+
+describe("the shin (Kevin 23.12.2026)", () => {
+  const SHIN = ["tibialis-raise", "banded-dorsiflexion"];
+  const shinIn = (t: WeekTemplate) =>
+    main(t).flatMap((s) =>
+      s.slots
+        .filter((x) => SHIN.includes(x.representative_id!))
+        .map((slot) => ({ s, slot })),
+    );
+  const without = (p: PlannerProfile) =>
+    planTemplate(p, "rebuild", CATALOG, { shin_place: false });
+
+  test("one small place in most weeks, never before a fast run while another day is free", () => {
+    let normal = 0;
+    let there = 0;
+    for (const jumps of [false, true])
+      for (const { t, name } of weeks(jumps)) {
+        const all = shinIn(t);
+        expect(all.length, name).toBeLessThanOrEqual(1);
+        if (t.status === "ok" && main(t)[0]!.budget_min >= 45) {
+          normal += 1;
+          there += all.length;
+        }
+        for (const { s, slot } of all) {
+          expect(slot.sets_target, name).toBe(2);
+          expect(slot.role, name).toBe("accessory");
+          expect(slot.runner_slot_type, name).toBeNull();
+          if (!main(t).every((x) => beforeHard(t, x)))
+            expect(beforeHard(t, s), name).toBe(false);
+        }
+      }
+    expect(there / normal).toBeGreaterThan(0.6);
+  });
+
+  test("it costs no other work for running, no trunk, arm, hinge or minimum", () => {
+    let seen = 0;
+    for (const place of PLACES)
+      for (const strength of [2, 3, 4])
+        for (const session_minutes of [45, 60, 75])
+          for (const primary_goal of [
+            "muscle_gain",
+            "general_fitness",
+          ] as const) {
+            const p = both(strength, 2, {
+              ...place,
+              session_minutes,
+              primary_goal,
+              preferred_exercise_ids: ["leg-extension"],
+            });
+            const old = without(p);
+            const t = plan(p);
+            const name = JSON.stringify([place, strength, session_minutes]);
+            expect(shinIn(old), name).toHaveLength(0);
+            if (shinIn(t).length === 0) continue;
+            seen += 1;
+            for (const need of ["single", "calf", "hip", "soleus"] as const)
+              expect(has(t, need), `${name} ${need}`).toBe(has(old, need));
+            for (const pattern of ["core", "carry", "hinge", "hip_extension"])
+              expect(patternsOf(t, pattern).length, name).toBe(
+                patternsOf(old, pattern).length,
+              );
+            const muscles = (x: WeekTemplate) =>
+              new Set(idsOf(x).flatMap((id) => byId.get(id)!.primary_muscles));
+            for (const m of muscles(old))
+              if (m !== "adductors")
+                expect([...muscles(t)], `${name} ${m}`).toContain(m);
+            if (idsOf(old).includes("leg-extension"))
+              expect(idsOf(t), name).toContain("leg-extension");
+            for (const [g, e] of Object.entries(t.weekly_sets)) {
+              const was =
+                old.weekly_sets[g as keyof typeof old.weekly_sets]!.target;
+              expect(e.target, `${name} ${g}`).toBeGreaterThanOrEqual(
+                Math.min(was, e.range_min),
+              );
+            }
+          }
+    expect(seen).toBeGreaterThan(10);
+  });
+
+  test("it takes no leg set from the week and keeps both of its sets", () => {
+    for (const place of PLACES)
+      for (const strength of [2, 3, 4]) {
+        const p = both(strength, 2, {
+          ...place,
+          session_minutes: 90,
+          primary_goal: "general_fitness",
+        });
+        const t = plan(p);
+        const found = shinIn(t);
+        if (found.length === 0) continue;
+        const week = planWeek(t, standardStateFor(t, MON), p);
+        const day = week.days.find((d) =>
+          d.strength?.slots.some((x) => x.slot_id === found[0]!.slot.slot_id),
+        );
+        const slot = day!.strength!.slots.find(
+          (x) => x.slot_id === found[0]!.slot.slot_id,
+        );
+        expect(slot!.sets_target, `${strength}`).toBe(2);
+      }
+  });
+
+  test("a stored week is compared with one built like it", () => {
+    const p = both(3, 3, { primary_goal: "general_fitness" });
+    expect(storedPlacesOf(before(p))).toEqual({
+      runner_places: false,
+      shin_place: false,
+    });
+    // Stored before the shin place existed: the same week comes out again.
+    const old = without(p);
+    expect(storedPlacesOf(old)).toEqual({
+      runner_places: true,
+      shin_place: false,
+    });
+    expect(planTemplate(p, "rebuild", CATALOG, storedPlacesOf(old))).toEqual(
+      old,
+    );
+    expect(shinIn(plan(p))).toHaveLength(1);
+    expect(storedPlacesOf(plan(p)).shin_place).toBe(true);
+  });
+
+  test("a swap stays with the shin", () => {
+    const p = both(3, 3, {
+      primary_goal: "general_fitness",
+      environment: "home",
+      equipment: ["resistance_bands"],
+    });
+    const slot = shinIn(plan(p))[0]!.slot;
+    const offered = (exerciseId: string) =>
+      alternativesFor({ catalog: CATALOG, exerciseId, slot, profile: p }).map(
+        (e) => e.exercise_id,
+      );
+    expect(offered("tibialis-raise")).toEqual(["banded-dorsiflexion"]);
+    expect(offered("banded-dorsiflexion")).toEqual(["tibialis-raise"]);
   });
 });
 
@@ -558,6 +705,9 @@ describe("the answer and the text", () => {
       })![0];
     expect(say(["calf", "hip", "single"])).toContain(
       "Fürs Laufen sind Wadenübungen, Übungen für die seitliche Hüfte und Beinübungen auf einem Bein dabei.",
+    );
+    expect(say(["calf", "shin"])).toContain(
+      "Fürs Laufen sind Wadenübungen und Schienbeinübungen dabei.",
     );
     expect(say(["calf"])).toContain("Fürs Laufen sind Wadenübungen dabei.");
     expect(say()).not.toContain("Fürs Laufen");

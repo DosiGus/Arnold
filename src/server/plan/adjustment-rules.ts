@@ -39,7 +39,7 @@ import { fractionalSets } from "../../analytics/planner/set-count.js";
 import { estimateSessionTime } from "../../analytics/planner/session-time.js";
 import { shorten } from "../../analytics/planner/shorten.js";
 import {
-  hasRunnerPlaces,
+  storedPlacesOf,
   planTemplate,
 } from "../../analytics/planner/template.js";
 import type { PlannedScaffold } from "./scaffold.js";
@@ -414,7 +414,7 @@ function templateMaintenance(
       "rebuild",
       [...context.catalog.values()],
       // A plan from before the places for running stays without them.
-      { runner_places: hasRunnerPlaces(scaffold.template) },
+      storedPlacesOf(scaffold.template),
     );
   } catch {
     return null;

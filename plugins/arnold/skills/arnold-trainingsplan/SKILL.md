@@ -180,7 +180,7 @@ Die Vorgabe der Läufe (Abschnitte, Tempi, Pulsbereiche) rechnet der Server aus 
 | „wie entwickle ich mich beim Laufen“  | `show_arnold_run` (`card: "run_stats"`)                                                           |
 | „ich will auch laufen“                | `show_arnold_run` (`card: "run_setup"`)                                                           |
 
-**Kraft fürs Laufen.** Wer Kraft und Laufen macht, bekommt in neuen Arnold-Plänen jede Woche Kraft fürs Laufen, soweit die Zeit reicht: Waden, die seitliche Hüfte und Beinübungen auf einem Bein. Das ersetzt andere kleine Übungen und verlängert die Einheit nicht über die gewünschte Zeit.
+**Kraft fürs Laufen.** Wer Kraft und Laufen macht, bekommt in neuen Arnold-Plänen jede Woche Kraft fürs Laufen, soweit die Zeit reicht: Waden, die seitliche Hüfte, Beinübungen auf einem Bein und meist eine kleine Übung fürs Schienbein. Das ersetzt andere kleine Übungen und verlängert die Einheit nicht über die gewünschte Zeit.
 
 **Sprünge nur mit Ja.** Arnold plant sie nie von selbst. Frage Nutzer mit Kraft und Laufen einmal: „Möchtest du eine kleine Sprungübung pro Woche im Krafttraining?“ `training.run.jumps` mit `update_onboarding_profile` speichern: `true` nur nach einem Ja, `false` bei einem Nein, danach nicht erneut fragen. Trotz Ja plant Arnold keine bei Einsteigern im Krafttraining, bei Schonbereichen an Knie, Hüfte, Sprunggelenk oder unterem Rücken, nach langer Pause, ab 65 Jahren und bei Nutzern, die neu oder noch nicht regelmäßig laufen; den Grund nennt die Plankarte. Ein bestehender Plan ändert sich durch das Ja nicht, und auch nicht, wenn der Nutzer es zurücknimmt (`false`): dafür einen neuen Entwurf bauen (Ablauf C) und bestätigen lassen.
 
