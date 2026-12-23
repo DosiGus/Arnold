@@ -65,6 +65,7 @@ import {
   cadenceOffers,
   cadencePlan,
   cycleEndLocal,
+  fullWeekTrainingDays,
   type CadenceInput,
 } from "../../analytics/planner/cadence.js";
 import {
@@ -437,6 +438,9 @@ async function build(
     });
   }
 
+  const declaredSince = profile
+    ? declarationSince(dataset, plan, profile.days_per_week, zone)
+    : activated;
   const base: Omit<CadenceInput, "offers"> = {
     today_local: today,
     plan_activated_local: activated,
@@ -446,13 +450,18 @@ async function build(
     declared_vs_actual: profile
       ? {
           declared_per_week: profile.days_per_week,
-          actual_per_week: trainingDaysPerWeek(dataset, today),
+          actual_per_week: fullWeekTrainingDays(
+            trainingDates(dataset, today),
+            declaredSince,
+            today,
+          ),
+          since_local: declaredSince,
         }
       : null,
   };
   const receipts: CadenceInput["offers"] = [];
-  for (const { kind, dueDays } of cadencePlan(base))
-    for (const cycle of cadenceCycles(kind, activated, today, dueDays))
+  for (const { kind, dueDays, from_local } of cadencePlan(base))
+    for (const cycle of cadenceCycles(kind, from_local, today, dueDays))
       if (declined && (await declined(cycle.offer_id)))
         receipts.push({
           kind,
@@ -645,23 +654,57 @@ async function stepOffer(
   }
 }
 
-/** Training days (strength or run) in each of the last four 7-day blocks, newest first. */
-function trainingDaysPerWeek(dataset: ArnoldDataset, today: string): number[] {
-  const done = dataset.workouts.filter(
-    (w) =>
-      w.status === "completed" &&
-      (isStrengthWorkout(w) || isRunWorkout(w)) &&
-      compareDate(w.workout_date_local, today) <= 0,
-  );
-  return [0, 1, 2, 3].map((i) => {
-    const to = addDays(today, -7 * i);
-    const from = addDays(to, -6);
-    return new Set(
-      done
-        .map((w) => w.workout_date_local)
-        .filter((d) => compareDate(d, from) >= 0 && compareDate(d, to) <= 0),
-    ).size;
-  });
+/** Calendar days with a completed strength training or run, up to today. */
+function trainingDates(dataset: ArnoldDataset, today: string): string[] {
+  return dataset.workouts
+    .filter(
+      (w) =>
+        w.status === "completed" &&
+        (isStrengthWorkout(w) || isRunWorkout(w)) &&
+        compareDate(w.workout_date_local, today) <= 0,
+    )
+    .map((w) => w.workout_date_local);
+}
+
+/**
+ * Local day since which the declared days per week have applied: the first
+ * activation of the unbroken row of versions, newest first, that belong to the
+ * same plan family and were built for the same number of days. A small change
+ * makes a new version of the family and starts nothing anew.
+ */
+function declarationSince(
+  dataset: ArnoldDataset,
+  plan: ArnoldDataset["plans"][number],
+  declared: number,
+  zone: string,
+): string {
+  const activated = dataset.plans
+    .filter((p) => p.activated_at_utc !== null)
+    .sort((a, b) => (a.activated_at_utc! < b.activated_at_utc! ? 1 : -1));
+  let since = plan.activated_at_utc!;
+  for (const version of activated) {
+    if (version.plan_version_id === plan.plan_version_id) continue;
+    if (version.activated_at_utc! > plan.activated_at_utc!) continue;
+    if (
+      version.plan_family_id !== plan.plan_family_id ||
+      declaredDaysOf(version) !== declared
+    )
+      break;
+    since = version.activated_at_utc!;
+  }
+  return localDay(since, zone);
+}
+
+/** Days per week a version's scaffold was built for; null without one. */
+function declaredDaysOf(
+  version: ArnoldDataset["plans"][number],
+): number | null {
+  try {
+    const scaffold = asStored(version.week_scaffold ?? null);
+    return scaffold?.kind === "planned" ? scaffold.profile.days_per_week : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
