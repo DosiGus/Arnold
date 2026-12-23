@@ -540,6 +540,33 @@ describe("answers changed after the setup (B7)", () => {
     expect((await s.store.read()).runProfiles[0]!.longest_run_4w_min).toBe(90);
   });
 
+  as("keeps it as well when the running answers were removed", async () => {
+    const s = await done();
+    const row = (await s.store.read()).runProfiles[0]!;
+    s.ok(
+      await s.runtime.runs.execute(
+        "update_run_profile",
+        {
+          ...id(),
+          expected_row_revision: row.row_revision,
+          longest_run_4w_min: 90,
+        },
+        ME,
+      ),
+    );
+    s.ok(
+      await s.save({
+        training: {
+          secondary_goals: [],
+          modules: { ...MIXED!.modules, running: false },
+          run: null,
+        },
+      } as OnboardingProfilePatch),
+    );
+    s.ok(await restore(s));
+    expect((await s.store.read()).runProfiles[0]!.longest_run_4w_min).toBe(90);
+  });
+
   as("takes a mobility answer back as well", async () => {
     const s = await done(STRENGTH);
     s.ok(

@@ -49,22 +49,22 @@ async function restoreRun(
   to: OnboardingRun | undefined,
   context: unknown,
 ) {
-  if (same(from, to)) return;
+  // Removing the running answers altogether wrote nothing into the profile,
+  // so there is nothing to undo.
+  if (!from || same(from, to)) return;
   const row = (await runs.dataset(context)).runProfiles[0];
   // Without a profile the change never reached it: nothing to undo.
   if (!row) return;
   const stored: Fields = storedRunFields(row);
   const target: Fields = to ? setupRunFields(to) : NEUTRAL;
-  // Running answers removed altogether left the profile as it was, so there
-  // is nothing to compare with: all earlier answers come back.
-  const wrote: Fields | null = from ? setupRunFields(from) : null;
-  const untouched = (key: string) => !wrote || same(stored[key], wrote[key]);
+  const wrote: Fields = setupRunFields(from);
+  const untouched = (key: string) => same(stored[key], wrote[key]);
   const keys = [
-    ...new Set([...Object.keys(wrote ?? {}), ...Object.keys(target)]),
+    ...new Set([...Object.keys(wrote), ...Object.keys(target)]),
   ].filter(
     (key) =>
       !same(stored[key], target[key]) &&
-      !(wrote && same(wrote[key], target[key])) &&
+      !same(wrote[key], target[key]) &&
       (GOAL_FIELDS.includes(key)
         ? GOAL_FIELDS.every(untouched)
         : untouched(key)),
@@ -89,12 +89,12 @@ async function restoreMobility(
   to: MobilityPreference | undefined,
   context: unknown,
 ) {
-  if (same(from, to)) return;
+  if (!from || same(from, to)) return;
   const row = (await mobility.dataset(context)).mobilityProfiles?.[0];
   if (!row) return;
   const stored = mobilityProfileView(row).preference ?? undefined;
   const target: MobilityPreference = to ?? { wants: false };
-  if (from && !same(sorted(stored), sorted(from))) return;
+  if (!same(sorted(stored), sorted(from))) return;
   const response = await mobility.updateProfile(
     {
       request_id: `setup-mobility-back-${row.mobility_profile_id}-r${row.row_revision}`,

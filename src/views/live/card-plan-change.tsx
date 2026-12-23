@@ -22,6 +22,7 @@ import {
 import type { PlanChangeGroup } from "../../shared/plan-change-rows.js";
 import type { WatchDelivery } from "../../shared/watch-contract.js";
 import { useArnoldTool } from "../arnold-client.js";
+import { AnswersKept } from "../onboarding/answers-kept.js";
 import {
   adjustmentInput,
   adjustmentModel,
@@ -102,15 +103,7 @@ export function ChangeGroups({ groups }: { groups: PlanChangeGroup[] }) {
   ));
 }
 
-export function PlanChangeCard({
-  onBack,
-  onAsk,
-  onChanged,
-  afterDecline,
-}: Props & {
-  /** Shown once a draft was not taken over, e.g. to reset changed answers. */
-  afterDecline?: React.ReactNode;
-}) {
+export function PlanChangeCard({ onBack, onAsk, onChanged }: Props) {
   const context = useArnoldTool("get_plan_editor_context", PlanContextSchema);
   const compare = useArnoldTool(
     "compare_plan_versions",
@@ -187,7 +180,7 @@ export function PlanChangeCard({
               done.kind === "applied" ? (line ?? undefined) : undefined
             }
           />
-          {done.kind === "declined" && afterDecline}
+          {done.kind === "declined" && <AnswersKept onChanged={onChanged} />}
         </Card>
       </DataLLM>
     );
