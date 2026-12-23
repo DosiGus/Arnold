@@ -106,4 +106,14 @@ describe("today and result", () => {
       logMobilityInput({ id: "s-1", kind: "morning" }, TZ, "r-2", true),
     ).toMatchObject({ confirm_duplicate: true });
   });
+
+  it("names how many exercises were done only when it was a part", () => {
+    expect(
+      logMobilityInput(
+        { id: "s-1", kind: "morning", exercisesDone: 2 },
+        TZ,
+        "r-3",
+      ),
+    ).toMatchObject({ exercises_done: 2 });
+  });
 });

@@ -113,7 +113,7 @@ for (const theme of ["light", "dark"] as const) {
         .click();
       await expect(app.getByText(/^läuft \d:\d\d$/)).toBeVisible();
 
-      // The optional question: hint, eleven fields, skip.
+      // The optional question: hint, eleven fields.
       await expect(
         app.getByText("Wie anstrengend war die Einheit?"),
       ).toBeVisible();
@@ -127,9 +127,10 @@ for (const theme of ["light", "dark"] as const) {
       const seven = group.getByRole("button", { name: "Anstrengung 7 von 10" });
       await seven.click();
       await expect(seven).toHaveAttribute("aria-pressed", "true");
+      // Voluntary: no button of its own that sounds like leaving.
       await expect(
         app.getByRole("button", { name: "Überspringen" }),
-      ).toBeVisible();
+      ).toHaveCount(0);
 
       await page.waitForTimeout(600);
       await page.locator("iframe").screenshot({
@@ -167,7 +168,7 @@ for (const theme of ["light", "dark"] as const) {
   });
 }
 
-test("skipping the question and ticking without a start store neither", async ({
+test("leaving the question open and ticking without a start store neither", async ({
   page,
 }) => {
   await withServer(async (base) => {
@@ -176,7 +177,7 @@ test("skipping the question and ticking without a start store neither", async ({
       .getByRole("textbox", { name: "Demo Plank Satz 1 Sekunden" })
       .fill("50");
     await app.getByRole("checkbox", { name: "Satz erledigt" }).first().click();
-    await app.getByRole("button", { name: "Überspringen" }).click();
+    await app.getByRole("button", { name: "Training beenden" }).click();
     await expect(app.getByText("Training gespeichert.")).toBeVisible();
     const workouts = await saved(page);
     expect(workouts).toHaveLength(1);
@@ -198,7 +199,7 @@ test("the running set survives leaving the card", async ({ page }) => {
       .getByRole("button", { name: "Demo Plank Satz 1 starten" })
       .click();
     await expect(app.getByText(/^läuft \d:\d\d$/)).toBeVisible();
-    await app.getByRole("button", { name: "Dashboard" }).click();
+    await app.getByRole("button", { name: "Dashboard", exact: true }).click();
     await expect(
       app.getByRole("heading", { name: "Dein Überblick" }),
     ).toBeVisible();

@@ -2,30 +2,22 @@ import { Alert } from "@openai/apps-sdk-ui/components/Alert";
 import { Badge } from "@openai/apps-sdk-ui/components/Badge";
 import { Button } from "@openai/apps-sdk-ui/components/Button";
 import { Checkbox } from "@openai/apps-sdk-ui/components/Checkbox";
-import { ChevronLeft, Play } from "@openai/apps-sdk-ui/components/Icon";
+import { ChevronLeft } from "@openai/apps-sdk-ui/components/Icon";
 import { Input } from "@openai/apps-sdk-ui/components/Input";
 import { SegmentedControl } from "@openai/apps-sdk-ui/components/SegmentedControl";
 import { Select } from "@openai/apps-sdk-ui/components/Select";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { HealthData } from "../demo/dashboard.js";
 import {
   PLACE_LABEL,
   type OnboardingView,
   type PlanDay,
-  type PlanKind,
 } from "../demo/model.js";
 import { PlanOverview } from "./steps.js";
 import type { GoalChoice, GoalFormUnit, LiveGoal } from "../model/goals.js";
 import { clock } from "../model/dashboard.js";
 import type { LiveSeries } from "../model/stats.js";
-import {
-  runningText,
-  setDuration,
-  startSet,
-  tick,
-  type SaveOutcome,
-  type SaveQuestion,
-} from "../model/training.js";
+import type { SavedValues } from "../model/training.js";
 import type { EffortAnswer } from "../../shared/workout-contract.js";
 
 /* -------------------------------------------------------------- shared */
@@ -58,13 +50,13 @@ export function ScreenHeader({
   );
 }
 
-const Box = ({ children }: { children: React.ReactNode }) => (
+export const Box = ({ children }: { children: React.ReactNode }) => (
   <section className="flex flex-col gap-3 rounded-2xl border border-subtle bg-surface p-4">
     {children}
   </section>
 );
 
-function Bar({
+export function Bar({
   value,
   label = "Fortschritt",
 }: {
@@ -139,8 +131,24 @@ export type SetRow = {
   kg: string;
   reps: string;
   done: boolean;
-  /** Already saved in an open training; shown, not changeable here. */
-  stored?: boolean;
+  /** Stable while the card is open. */
+  id?: string;
+  /** One-sided exercises: which side this row is. */
+  side?: "left" | "right";
+  /** The user changed the proposed values. */
+  typed?: boolean;
+  /** Added by the user beyond the plan. */
+  extra?: boolean;
+  /** The stored set behind the row, and what it holds. */
+  setId?: string;
+  revision?: number;
+  number?: number;
+  saved?: SavedValues;
+  /** The user said yes to exactly these values. */
+  confirmed?: boolean;
+  /** Arnold asked about these values, or refused them (why). */
+  asked?: boolean;
+  refused?: string;
   /**
    * The answer to "Wie viele wären noch gegangen?", kept on the last set of
    * the exercise. Absent: not answered, and nothing is assumed.
@@ -155,13 +163,6 @@ export type SetRow = {
   startedAt?: string;
   endedAt?: string;
 };
-
-/** The three answers of the effort question, in the order shown. */
-const EFFORT_CHOICES: readonly { value: EffortAnswer; label: string }[] = [
-  { value: "none", label: "Keine" },
-  { value: "some", label: "1–2" },
-  { value: "plenty", label: "3 oder mehr" },
-];
 
 /** The optional question after the training: 0 = not at all, 10 = maximal. */
 export function SessionRpeAsk({
@@ -204,381 +205,6 @@ export function SessionRpeAsk({
   );
 }
 
-export function TrainingScreen({
-  view,
-  kind,
-  onBack,
-  liveDay,
-  initialRows,
-  onFinish,
-  onRowsChange,
-  notice,
-  holds,
-  initialRpe,
-  onRpeChange,
-}: {
-  view: OnboardingView;
-  kind: PlanKind;
-  onBack: () => void;
-  /** Arnold's session for today (live); without it the template's demo plan. */
-  liveDay?: PlanDay;
-  /** Arnold's proposal per set (live). */
-  initialRows?: Record<string, SetRow[]>;
-  /**
-   * Saves the training; resolves with null when stored, an error text, or a
-   * question the user has to answer first.
-   */
-  onFinish?: (
-    rows: Record<string, SetRow[]>,
-    sessionRpe: number | null,
-  ) => Promise<SaveOutcome>;
-  /** Every change of the rows, so unsaved ticks survive leaving the screen. */
-  onRowsChange?: (rows: Record<string, SetRow[]>) => void;
-  /** A hint above the sets (live), e.g. an open training being continued. */
-  notice?: string;
-  /**
-   * Hold exercises (id → target seconds, null when unknown): their sets
-   * count seconds. Absent: every exercise counts repetitions.
-   */
-  holds?: Record<string, number | null>;
-  /** The answer to the session question kept in the draft (live). */
-  initialRpe?: number | null;
-  onRpeChange?: (rpe: number | null) => void;
-}) {
-  const day: PlanDay | undefined =
-    liveDay ??
-    view.plan?.days.find((d) => d.kind === kind) ??
-    view.plan?.days[0];
-  const [saving, setSaving] = useState(false);
-  const [failure, setFailure] = useState<string | null>(null);
-  const [question, setQuestion] = useState<SaveQuestion | null>(null);
-  const [sets, setSets] = useState<Record<string, SetRow[]>>(
-    () =>
-      initialRows ??
-      Object.fromEntries(
-        (day?.exercises ?? []).map((e) => [
-          e.id,
-          Array.from({ length: e.sets ?? 1 }, () => ({
-            kg: e.kg === null ? "" : String(e.kg).replace(".", ","),
-            reps: e.reps.replace(/\D/g, ""),
-            done: false,
-          })),
-        ]),
-      ),
-  );
-  const [saved, setSaved] = useState(false);
-  const [rpe, setRpe] = useState<number | null>(initialRpe ?? null);
-  const [now, setNow] = useState(() => new Date());
-  const running = Object.values(sets).some((r) =>
-    r.some((x) => x.startedAt && !x.done && !x.stored),
-  );
-  useEffect(() => {
-    if (!running) return;
-    const timer = setInterval(() => setNow(new Date()), 1000);
-    return () => clearInterval(timer);
-  }, [running]);
-  const total = Object.values(sets).reduce((n, r) => n + r.length, 0);
-  const done = Object.values(sets).reduce(
-    (n, r) => n + r.filter((x) => x.done).length,
-    0,
-  );
-  const patch = (id: string, i: number, p: Partial<SetRow>) =>
-    change(id, i, (r) => ({ ...r, ...p }));
-  const change = (id: string, i: number, f: (row: SetRow) => SetRow) => {
-    const next = {
-      ...sets,
-      [id]: sets[id].map((r, k) => (k === i ? f(r) : r)),
-    };
-    setSets(next);
-    onRowsChange?.(next);
-    // An answer must never apply to values that were changed meanwhile.
-    setQuestion(null);
-    setFailure(null);
-  };
-  const settle = (write: () => Promise<SaveOutcome>) => {
-    if (saving) return;
-    setSaving(true);
-    void write().then((outcome) => {
-      setSaving(false);
-      setFailure(typeof outcome === "string" ? outcome : null);
-      setQuestion(
-        outcome !== null && typeof outcome !== "string" ? outcome : null,
-      );
-      if (outcome === null) setSaved(true);
-    });
-  };
-
-  if (!day)
-    return (
-      <div className="flex flex-col gap-5">
-        <ScreenHeader title="Training" onBack={onBack} />
-        <Box>
-          <p className="m-0 text-secondary">
-            Ohne Plan gibt es kein Training für heute. Erstelle zuerst deinen
-            Plan.
-          </p>
-        </Box>
-      </div>
-    );
-
-  if (day.kind !== "strength")
-    return <SessionChecklist day={day} onBack={onBack} />;
-
-  return (
-    <div className="flex flex-col gap-4">
-      <ScreenHeader
-        title={day.name}
-        onBack={onBack}
-        aside={
-          <Badge color="secondary" variant="soft" pill>
-            {done} von {total} Sätzen
-          </Badge>
-        }
-      />
-      <p className="m-0 text-secondary">
-        {day.focus}. Auf der Uhr trainierst du ohne Handy, hier erfasst du Sätze
-        von Hand.
-      </p>
-      {notice && <Alert color="info" variant="soft" title={notice} />}
-      <Bar value={total ? done / total : 0} />
-      {day.exercises.map((e) => {
-        const hold = holds?.[e.id];
-        return (
-          <Box key={e.id}>
-            <div className="flex items-baseline justify-between gap-3">
-              <h3 className="heading-xs m-0">{e.name}</h3>
-              <span className="text-sm text-secondary">
-                {hold !== undefined
-                  ? hold === null
-                    ? "Halteübung"
-                    : `${e.sets ?? "?"} × ${hold} s halten`
-                  : `Ziel ${e.sets ?? "?"} × ${e.reps}`}
-                {e.effort ? ` · ${e.effort}` : ""}
-              </span>
-            </div>
-            {e.schemeHint && (
-              <p className="m-0 text-sm text-secondary">{e.schemeHint}</p>
-            )}
-            {e.warmup && (
-              <p className="m-0 text-sm text-secondary">
-                Aufwärmen: {e.warmup}
-              </p>
-            )}
-            <ul className="m-0 flex list-none flex-col gap-2 p-0">
-              {sets[e.id]?.map((r, i) => (
-                <li key={i} className="flex items-center gap-2">
-                  <span className="w-12 shrink-0 text-sm text-secondary">
-                    Satz {i + 1}
-                  </span>
-                  {hold !== undefined ? (
-                    <Input
-                      aria-label={`${e.name} Satz ${i + 1} Sekunden`}
-                      inputMode="numeric"
-                      value={r.seconds ?? ""}
-                      disabled={r.stored}
-                      endAdornment="s"
-                      onChange={(ev) =>
-                        patch(e.id, i, { seconds: ev.target.value })
-                      }
-                    />
-                  ) : e.bodyweight ? (
-                    <span className="w-full text-sm text-secondary">
-                      Körpergewicht
-                    </span>
-                  ) : (
-                    <Input
-                      aria-label={`${e.name} Satz ${i + 1} Gewicht`}
-                      inputMode="decimal"
-                      value={r.kg}
-                      disabled={r.stored}
-                      endAdornment="kg"
-                      placeholder="offen"
-                      onChange={(ev) => patch(e.id, i, { kg: ev.target.value })}
-                    />
-                  )}
-                  {hold === undefined && (
-                    <Input
-                      aria-label={`${e.name} Satz ${i + 1} Wiederholungen`}
-                      inputMode="numeric"
-                      value={r.reps}
-                      disabled={r.stored}
-                      endAdornment="×"
-                      onChange={(ev) =>
-                        patch(e.id, i, { reps: ev.target.value })
-                      }
-                    />
-                  )}
-                  {/* Voluntary: without a start the beginning stays empty. */}
-                  {!r.stored && !r.done && !r.startedAt && onFinish && (
-                    <Button
-                      color="secondary"
-                      variant="ghost"
-                      size="sm"
-                      uniform
-                      aria-label={`${e.name} Satz ${i + 1} starten`}
-                      title="Satz starten"
-                      onClick={() =>
-                        change(e.id, i, (row) => startSet(row, new Date()))
-                      }
-                    >
-                      <Play className="size-4" />
-                    </Button>
-                  )}
-                  {runningText(r, now) && (
-                    <span className="shrink-0 whitespace-nowrap text-sm font-medium text-info">
-                      {runningText(r, now)}
-                    </span>
-                  )}
-                  {setDuration(r) && (
-                    <span
-                      className="shrink-0 text-sm text-secondary"
-                      aria-label={`Satzdauer ${setDuration(r)}`}
-                    >
-                      {setDuration(r)}
-                    </span>
-                  )}
-                  <Checkbox
-                    aria-label="Satz erledigt"
-                    checked={r.done}
-                    disabled={r.stored}
-                    onCheckedChange={(v) =>
-                      change(e.id, i, (row) => tick(row, v, new Date()))
-                    }
-                  />
-                </li>
-              ))}
-            </ul>
-            {(() => {
-              // Asked once per exercise, after its last set is ticked (after the
-              // first, when that is the heavy one). Optional: without an answer
-              // Arnold steers by repetitions alone.
-              const rows = sets[e.id] ?? [];
-              const last = e.effortAfterFirst ? 0 : rows.length - 1;
-              if (rows.length === 0 || !rows[last].done || rows[last].stored)
-                return null;
-              const question = e.effortAfterFirst
-                ? "Wie viele wären beim schweren Satz noch gegangen?"
-                : "Wie viele wären noch gegangen?";
-              return (
-                <div
-                  className="flex flex-col gap-2"
-                  role="group"
-                  aria-label={`${e.name}: ${question}`}
-                >
-                  <span className="text-sm text-secondary">{question}</span>
-                  <div className="grid auto-cols-fr grid-flow-col gap-2">
-                    {EFFORT_CHOICES.map(({ value, label }) => {
-                      const chosen = rows[last].effort === value;
-                      return (
-                        <Button
-                          key={value}
-                          color={chosen ? "primary" : "secondary"}
-                          variant={chosen ? "solid" : "soft"}
-                          size="sm"
-                          block
-                          aria-pressed={chosen}
-                          onClick={() =>
-                            patch(e.id, last, {
-                              effort: chosen ? undefined : value,
-                            })
-                          }
-                        >
-                          {label}
-                        </Button>
-                      );
-                    })}
-                  </div>
-                </div>
-              );
-            })()}
-          </Box>
-        );
-      })}
-      {onFinish && done > 0 && !saved && (
-        <Box>
-          <SessionRpeAsk
-            value={rpe}
-            onChange={(v) => {
-              setRpe(v);
-              onRpeChange?.(v);
-            }}
-          />
-        </Box>
-      )}
-      {failure && <Alert color="danger" variant="soft" title={failure} />}
-      {saved ? (
-        <Box>
-          {onFinish ? (
-            <p className="m-0 font-medium">Training gespeichert.</p>
-          ) : (
-            <>
-              <p className="m-0 font-medium">Training gespeichert (Test).</p>
-              <p className="m-0 text-sm text-secondary">
-                In dieser Vorschau wird nichts dauerhaft abgelegt.
-              </p>
-            </>
-          )}
-        </Box>
-      ) : question ? (
-        <>
-          <Alert color="warning" variant="soft" title={question.question} />
-          {question.choices.map(({ label, kind, run }) => (
-            <Button
-              key={label}
-              color={kind === "primary" ? "primary" : "secondary"}
-              variant={
-                kind === "primary"
-                  ? "solid"
-                  : kind === "soft"
-                    ? "soft"
-                    : "ghost"
-              }
-              block
-              disabled={saving}
-              loading={saving && kind === "primary"}
-              onClick={() => (run ? settle(run) : setQuestion(null))}
-            >
-              {label}
-            </Button>
-          ))}
-        </>
-      ) : (
-        <>
-          <Button
-            color="primary"
-            size="lg"
-            block
-            disabled={done === 0 || saving}
-            loading={saving}
-            onClick={() => {
-              if (!onFinish) return setSaved(true);
-              settle(() => onFinish(sets, rpe));
-            }}
-          >
-            Training beenden
-          </Button>
-          {onFinish && done > 0 && (
-            <Button
-              color="secondary"
-              variant="ghost"
-              block
-              disabled={saving}
-              onClick={() => {
-                // Skipping the question is an answer: nothing is rated.
-                setRpe(null);
-                onRpeChange?.(null);
-                settle(() => onFinish(sets, null));
-              }}
-            >
-              Überspringen
-            </Button>
-          )}
-        </>
-      )}
-    </div>
-  );
-}
-
 export function SessionChecklist({
   day,
   onBack,
@@ -591,9 +217,11 @@ export function SessionChecklist({
     initial: Record<string, boolean>;
     onChange: (done: Record<string, boolean>) => void;
     /** Resolves with an error text, or null when stored. */
-    onFinish: () => Promise<string | null>;
+    onFinish: (count: number) => Promise<string | null>;
     /** Saved already (today): no button. */
     saved: boolean;
+    /** How many exercises were stored; null when that is not known. */
+    savedCount: number | null;
   };
 }) {
   const [done, setDone] = useState<Record<string, boolean>>(
@@ -603,15 +231,16 @@ export function SessionChecklist({
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const saved = stored || (live?.saved ?? false);
-  const count = saved
-    ? day.exercises.length
-    : day.exercises.filter((e) => done[e.id]).length;
+  const total = day.exercises.length;
+  const ticked = day.exercises.filter((e) => done[e.id]).length;
+  // Stored in full unless Arnold says otherwise. Which ones a part was is
+  // only known here, right after saving.
+  const count = !saved ? ticked : stored ? ticked : (live?.savedCount ?? total);
+  const whole = saved && count === total;
   const change = (next: Record<string, boolean>) => {
     setDone(next);
     live?.onChange(next);
   };
-  // Arnold stores a routine as a whole; the demo takes any number of ticks.
-  const ready = live ? count === day.exercises.length : count > 0;
   return (
     <div className="flex flex-col gap-4">
       <ScreenHeader
@@ -635,7 +264,7 @@ export function SessionChecklist({
               <span className="flex flex-col">
                 <span
                   className={
-                    saved || done[e.id] ? "text-secondary line-through" : ""
+                    whole || done[e.id] ? "text-secondary line-through" : ""
                   }
                 >
                   {e.name}
@@ -643,11 +272,14 @@ export function SessionChecklist({
                 {e.detail && (
                   <span className="text-sm text-secondary">{e.detail}</span>
                 )}
+                {e.hint && (
+                  <span className="text-sm text-secondary">{e.hint}</span>
+                )}
               </span>
               <Checkbox
                 aria-label={`${e.name} erledigt`}
-                checked={saved || !!done[e.id]}
-                disabled={saved}
+                checked={whole || !!done[e.id]}
+                disabled={saved || saving}
                 onCheckedChange={(v) => change({ ...done, [e.id]: v })}
               />
             </li>
@@ -658,21 +290,35 @@ export function SessionChecklist({
       {saved ? (
         <Box>
           <p className="m-0 font-medium">
-            {live ? "Routine gespeichert." : "Gespeichert (Test)."}
+            {!live
+              ? "Gespeichert (Test)."
+              : whole
+                ? "Routine gespeichert."
+                : `Routine gespeichert: ${count} von ${total} Übungen.`}
           </p>
+          {live && (
+            <Button color="secondary" variant="soft" block onClick={onBack}>
+              Zum Dashboard
+            </Button>
+          )}
         </Box>
       ) : (
         <>
-          {live && !ready && (
+          {live && count < total && (
             <>
-              <p className="m-0 text-sm text-secondary">
-                Arnold speichert die Routine als Ganzes: Hake alle Übungen ab,
-                dann kannst du speichern.
-              </p>
+              {count > 0 && (
+                <p className="m-0 text-sm text-secondary">
+                  {total - count === 1
+                    ? "Eine Übung ist noch offen."
+                    : `${total - count} Übungen sind noch offen.`}{" "}
+                  Du kannst trotzdem speichern.
+                </p>
+              )}
               <Button
                 color="secondary"
                 variant="soft"
                 block
+                disabled={saving}
                 onClick={() =>
                   change(
                     Object.fromEntries(day.exercises.map((e) => [e.id, true])),
@@ -687,13 +333,13 @@ export function SessionChecklist({
             color="primary"
             size="lg"
             block
-            disabled={!ready || saving}
+            disabled={count === 0 || saving}
             loading={saving}
             onClick={() => {
               if (!live) return setSaved(true);
               if (saving) return;
               setSaving(true);
-              void live.onFinish().then((error) => {
+              void live.onFinish(count).then((error) => {
                 setSaving(false);
                 setFailure(error);
                 if (!error) setSaved(true);
@@ -1581,4 +1227,4 @@ export function HealthScreen({
 }
 
 /* Reused by the chat cards (src/views/live/card-*.tsx). */
-export { Box, Chart };
+export { Chart };

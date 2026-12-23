@@ -4,7 +4,7 @@ import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { callTool } from "./helpers";
 import { open } from "./host";
-import { berlinToday } from "../fixtures/berlin-today";
+import { berlinToday, berlinYesterday } from "../fixtures/berlin-today";
 import type { AddressInfo } from "node:net";
 import { createHttpApp } from "../../src/server/http";
 import { newTrackerDataset } from "../../src/server/account/catalog";
@@ -284,8 +284,9 @@ test("a finished training stays on screen and counts for today", async ({
   await expect(app.getByText("Training gespeichert.")).toBeVisible();
   await page.waitForTimeout(500);
   await expect(title).toHaveText(session);
+  await expect(app.getByText("1 Übung · 1 Satz")).toBeVisible();
   // The overview was read again; the card still names the saved session.
-  await app.getByRole("button", { name: "Dashboard" }).click();
+  await app.getByRole("button", { name: "Zum Dashboard" }).click();
   await expect(app.getByText("Krafttraining · 1 Arbeitssatz")).toBeVisible();
   await expect(app.getByText(session, { exact: true })).toBeVisible();
   // The recap of this training stays until the user dismisses it.
@@ -355,7 +356,9 @@ test("an unusual value and a second training are asked about", async ({
     .getByRole("checkbox")
     .click();
   await finish.click();
-  await expect(app.getByText(/Ungewöhnlich hoch: 800 kg/)).toBeVisible();
+  await expect(
+    app.getByText(/Ungewöhnlich hoch: 800 kg/).first(),
+  ).toBeVisible();
   await shot(page, "ask-unusual");
   await app.getByRole("button", { name: "Wert ändern" }).click();
   await weight.fill("100");
@@ -389,8 +392,10 @@ test("an unusual value and a second training are asked about", async ({
 test("an open training is discarded after a second tap", async ({ page }) => {
   await open(page, DEMO, "?card=today");
   const [next] = (await today(page)).proposals;
+  // Yesterday's: one of today would simply go on.
   await callTool(page, "start_workout", {
     ...savedToday(),
+    workout_date_local: berlinYesterday(),
     session_name: next!.session_name,
     plan_version_id: next!.plan_version_id,
     session_id: next!.session_id,
@@ -401,6 +406,29 @@ test("an open training is discarded after a second tap", async ({ page }) => {
   await app.getByRole("button", { name: "Wirklich verwerfen?" }).click();
   await expect(app.getByRole("textbox").first()).toBeVisible();
   await expect(app.getByText(/offenes Training/)).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test("ticked sets are there again after a reload; the training can be thrown away", async ({
+  page,
+}) => {
+  const first = await open(page, DEMO, "?card=today");
+  const row = (app: typeof first.app) => app.getByRole("listitem").first();
+  await row(first.app).getByRole("textbox").first().fill("20");
+  await row(first.app).getByRole("textbox").last().fill("6");
+  await row(first.app).getByRole("checkbox").click();
+  await expect(
+    first.app.getByText("Abgehakte Sätze sind gespeichert."),
+  ).toBeVisible();
+  const { app, errors } = await open(page, DEMO, "?card=today");
+  await expect(row(app).getByRole("checkbox")).toBeChecked();
+  await expect(row(app).getByRole("textbox").last()).toHaveValue("6");
+  await shot(page, "training-again");
+  await app.getByRole("button", { name: "Training verwerfen" }).click();
+  await app.getByRole("button", { name: "Wirklich verwerfen?" }).click();
+  await expect(
+    app.getByRole("heading", { name: "Dein Überblick" }),
+  ).toBeVisible();
   expect(errors).toEqual([]);
 });
 
@@ -416,15 +444,17 @@ test("a stored set is corrected and discarded in the history", async ({
   const count = await reps.count();
   await reps.first().fill("3");
   await shot(page, "set-edit");
-  await editor.getByRole("button", { name: /speichern$/ }).click();
-  await expect(editor.getByRole("button", { name: /speichern$/ })).toHaveCount(
+  await editor.getByRole("button", { name: /^Speichern/ }).click();
+  await expect(editor.getByRole("button", { name: /^Speichern/ })).toHaveCount(
     0,
   );
   await expect(reps.first()).toHaveValue("3");
-  const discard = editor.getByRole("button", { name: /verwerfen$/ }).last();
+  const discard = editor
+    .getByRole("button", { name: /^Satz entfernen/ })
+    .last();
   await discard.click();
   await expect(reps).toHaveCount(count);
-  await editor.getByRole("button", { name: /wirklich verwerfen\?$/ }).click();
+  await editor.getByRole("button", { name: /^Wirklich entfernen/ }).click();
   await expect(reps).toHaveCount(count - 1);
   expect(errors).toEqual([]);
 });

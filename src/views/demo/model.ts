@@ -202,6 +202,8 @@ export type PlanExercise = {
   muscle?: string;
   /** Free text for runs, mobility and morning routine (instead of sets × reps). */
   detail?: string;
+  /** How it is done, in a few words (mobility and morning routine). */
+  hint?: string;
 };
 export type PlanKind = "strength" | "run" | "mobility" | "morning";
 export type PlanDay = {
