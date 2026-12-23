@@ -1,4 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { catalogRow } from "../src/server/account/catalog";
+import { planFixtureDataset } from "../src/server/plan/fixture";
+import { STARTER_EXERCISES } from "../src/shared/exercise-starter-catalog";
 import {
   draft,
   exerciseNames,
@@ -37,6 +40,50 @@ const refuse = async (
   });
 
 describe("editing exercises inside a plan", () => {
+  it("a jump for a jump takes the repetitions of its kind", async () => {
+    const empty = planFixtureDataset("empty");
+    const jumps = STARTER_EXERCISES.filter((e) =>
+      ["pogo-hops", "box-jump"].includes(e.exercise_id),
+    ).map((e) => catalogRow(e, "2026-01-01T00:00:00Z"));
+    const swap = async (
+      from: string,
+      to: string,
+      reps: [number, number],
+      stated: Record<string, unknown> = {},
+    ) => {
+      const h = harness("empty", {
+        dataset: { ...empty, exercises: [...empty.exercises, ...jumps] },
+      });
+      let version = await draft(h, [
+        session("Beine", [from], {
+          target_sets: 2,
+          rep_min: reps[0],
+          rep_max: reps[1],
+        }),
+      ]);
+      version = await edit(h, version, {
+        type: "replace_plan_exercise",
+        plan_item_id: itemOf(version, from, "Beine").plan_item_id,
+        new_exercise_id: to,
+        ...stated,
+      });
+      const { target_sets, rep_min, rep_max } = itemOf(version, to, "Beine");
+      return [target_sets, rep_min, rep_max];
+    };
+    // Never 2 × 10 to 15 box jumps after one tap.
+    expect(await swap("pogo-hops", "box-jump", [10, 15])).toEqual([2, 4, 8]);
+    expect(await swap("pogo-hops", "box-jump", [8, 12])).toEqual([2, 4, 8]);
+    expect(await swap("box-jump", "pogo-hops", [4, 8])).toEqual([2, 10, 15]);
+    // The user's own lower or stated repetitions stay.
+    expect(await swap("pogo-hops", "box-jump", [3, 5])).toEqual([2, 3, 5]);
+    expect(
+      await swap("pogo-hops", "box-jump", [10, 15], {
+        rep_min: 6,
+        rep_max: 10,
+      }),
+    ).toEqual([2, 6, 10]);
+  });
+
   it("adds an exercise to a named session", async () => {
     const h = harness("empty");
     let version = await draft(h, [session("Push", ["plan-fx-bench"])]);

@@ -917,6 +917,8 @@ export type OnboardingRun = z.infer<typeof OnboardingRunSchema>;
 
 const OnboardingRunPatchSchema = OnboardingRunSchema.extend({
   reference: OnboardingRunSchema.shape.reference.nullable(),
+  /** `null` removes the answer, as if never asked. */
+  jumps: OnboardingRunSchema.shape.jumps.nullable(),
 });
 
 /**

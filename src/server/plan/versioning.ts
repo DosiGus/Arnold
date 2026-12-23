@@ -30,6 +30,7 @@ import {
   validateOverride,
 } from "../../analytics/plan-rules/overrides.js";
 import type { Override } from "../../analytics/planner/types.js";
+import { JUMP_REPS } from "../../analytics/planner/constants.js";
 import { traitsOf } from "../../analytics/planner/exercise-traits.js";
 import { catalogForPlanner } from "./planner-profile.js";
 import {
@@ -394,6 +395,33 @@ function followMeasure(
   fields.rep_min = peer?.rep_min ?? REPS_AFTER_HOLD[0];
   fields.rep_max = peer?.rep_max ?? REPS_AFTER_HOLD[1];
   fields.target_rir = peer?.target_rir ?? fields.target_rir;
+}
+
+/**
+ * A jump for a jump: small hops and jumps for height are different doses, so
+ * the repetitions follow the kind of jump unless the user has set their own
+ * lower ones. Two sets of 10 to 15 hops never become as many box jumps.
+ */
+function followJump(
+  ctx: EditContext,
+  exerciseId: string,
+  current: ArnoldPlanItem,
+  fields: Record<string, unknown>,
+): void {
+  const jumpOf = (id: string) => {
+    const [entry] = catalogForPlanner({ exercises: [catalogEntry(ctx, id)] });
+    const plyo = traitsOf(entry!).plyo;
+    return plyo && (plyo.contact_class === "low" ? "low" : "high");
+  };
+  const from = jumpOf(current.exercise_id);
+  const to = jumpOf(exerciseId);
+  if (from === null || to === null || from === to) return;
+  const { rep_min, rep_max } = current;
+  if (rep_min == null || rep_max == null) return;
+  const planned =
+    rep_min === JUMP_REPS[from][0] && rep_max === JUMP_REPS[from][1];
+  if (!planned && !(to === "high" && rep_max > JUMP_REPS.high[1])) return;
+  [fields.rep_min, fields.rep_max] = JUMP_REPS[to];
 }
 
 /**
@@ -1821,8 +1849,10 @@ export function applyEdit(
         stated.target_seconds === undefined &&
         stated.rep_min === undefined &&
         stated.rep_max === undefined
-      )
+      ) {
         followMeasure(model, ctx, new_exercise_id, state.current, fields);
+        followJump(ctx, new_exercise_id, state.current, fields);
+      }
       const replaced = itemFrom(
         ctx,
         model.plan.plan_version_id,

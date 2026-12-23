@@ -923,6 +923,9 @@ export const RUNNER_PLACE_SETS = 2;
 /** min: from this session time a muscle group may fall one set below its minimum for the side of the hip (without priority on running) or for wished jumps. Source: owner 23.12.2026. */
 export const RUNNER_GIVE_SET_FROM_MIN = 45;
 
+/** min: a session with at least this much time left takes a new place for running before another place gives way; two short sets need about that. Source: owner 23.12.2026. */
+export const RUNNER_ROOM_FROM_MIN = 3;
+
 /** reps of a planned jump exercise by contact class; two sets stay far below LIGHT_PLYO_CONTACTS_MAX. Source: owner 23.12.2026, F90. */
 export const JUMP_REPS = { low: [10, 15], high: [4, 8] } as const;
 
@@ -2254,6 +2257,11 @@ export const CONSTANT_META = {
     unit: "min",
     source: "owner 23.12.2026",
     evidence: "faustregel",
+  },
+  RUNNER_ROOM_FROM_MIN: {
+    unit: "min",
+    source: "owner 23.12.2026",
+    evidence: "produkt",
   },
   JUMP_REPS: {
     unit: "reps",

@@ -1495,10 +1495,6 @@ function antagonists(a: Pattern, b: Pattern): boolean {
   return knee.has(a) && knee.has(b) && a !== b;
 }
 
-const placeOf = (input: SessionSlotsInput): Place =>
-  input.place ??
-  (input.profile.environment === "mixed" ? "home" : input.profile.environment);
-
 /** The rows of the session with the places given to running. */
 function withRunnerPlaces(
   specs: SlotSpec[],
@@ -1513,9 +1509,6 @@ function withRunnerPlaces(
     if (own >= 0) {
       out[at] = runnerSpec(place, specs[at]);
     } else out.push({ ...runnerSpec(place), slot_id: id });
-    // A rope is no part of the equipment list: only a gym surely has one.
-    if (place === "jump" && placeOf(input) !== "gym")
-      out[at] = { ...out[at]!, extra: { exclude_ids: ["jump-rope"] } };
   }
   return out;
 }

@@ -3135,19 +3135,25 @@ export function planTemplate(
           out[g as VolumeGroup] = (out[g as VolumeGroup] ?? 0) + (v ?? 0);
       return out;
     };
+    const beforeHard = (s: SessionTemplate): boolean =>
+      s.weekday !== null &&
+      placedRuns.some(
+        (r) =>
+          r.weekday === (s.weekday! % 7) + 1 && (r.counts_as_hard || r.long),
+      );
     // Kevin 23.12.2026: jumps only after the user's own yes, once a week. A
-    // heavy leg day first; a light day never before a hard or long run.
+    // heavy leg day first; a light day never before a hard or long run, a
+    // day without leg sets never.
     const jumps =
       profile.run?.jumps === true &&
       jumpBlockOf(profile, strengthLevel) === null;
-    const jumpOrderOf = (s: SessionTemplate): number | null => {
+    const jumpOrderOf = (
+      s: SessionTemplate,
+      pass: SessionPass,
+    ): number | null => {
       if (s.leg_load !== "heavy" && s.leg_load !== "light") return null;
-      const before =
-        s.weekday !== null &&
-        placedRuns.some(
-          (r) =>
-            r.weekday === (s.weekday! % 7) + 1 && (r.counts_as_hard || r.long),
-        );
+      if (!((legSetsOf(itemsOf(s, pass), musclesOf) ?? 0) > 0)) return null;
+      const before = beforeHard(s);
       if (s.leg_load === "light") return before ? null : 1;
       return before ? 2 : 0;
     };
@@ -3188,7 +3194,11 @@ export function planTemplate(
               s.leg_load === "light"
                 ? LEG_DAY_CAP_LIGHT
                 : (volume.day_leg_caps[at] ?? 0),
-            jump_order: jumpOrderOf(s),
+            jump_order: jumpOrderOf(s, pass),
+            before_hard: beforeHard(s),
+            room_min:
+              s.budget_min * TIME_PLANNER_TARGET -
+              (pass.results.get(s.session_key)!.time.minutes ?? Infinity),
             free_id: `${s.session_key}-r${
               1 + s.slots.filter((x) => x.slot_id.includes("-r")).length
             }`,
@@ -3205,6 +3215,12 @@ export function planTemplate(
                   isLegExercise(exercise.exercise_id),
                 credits,
                 serves: servesOf(exercise, traitsOf(exercise)),
+                arms:
+                  slot.role === "accessory" && (credits.arms ?? 0) >= 1 - 1e-9
+                    ? exercise.primary_muscles.filter(
+                        (m) => m === "biceps" || m === "triceps",
+                      )
+                    : [],
                 leg_choice:
                   slot.filter.unilateral_or_machine === true ||
                   slot.filter.squat_unilateral_only === true ||
@@ -3436,11 +3452,13 @@ export function planTemplate(
   // leg_load stays the planned upper bound (OR-40); the downward recount per
   // week is W2-09b (B-12). Only a light day whose leg slot fell away for time
   // is what F27 calls `none` (0 leg sets), so it says so (W2-09a, known 6).
+  // Jumps are leg work too.
   // B-01 (W3-09c): a template name used twice takes its weekday.
   const sessions = distinctSessionNames(final.sessions)
     .map((session) =>
       session.leg_load === "light" &&
       !session.supplementary &&
+      !session.slots.some((x) => x.pattern === "plyo" && x.sets_target > 0) &&
       legSetsOf(itemsOf(session, final), musclesOf) === 0
         ? { ...session, leg_load: "none" as const }
         : session,

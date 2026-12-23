@@ -192,6 +192,9 @@ const NO_JUMPS_DE: Record<JumpBlock, string> = {
     "Sprünge stehen noch nicht im Plan: Dafür brauchst du erst etwas Erfahrung im Krafttraining.",
   protected:
     "Sprünge stehen nicht im Plan, weil du ein Gelenk oder den unteren Rücken schonst.",
+  age: "Sprünge stehen nicht im Plan: Ab 65 Jahren plant Arnold keine.",
+  new_runner:
+    "Sprünge stehen noch nicht im Plan: Dafür solltest du erst eine Weile regelmäßig laufen.",
   break:
     "Sprünge stehen noch nicht im Plan: Nach deiner Pause gewöhnst du dich erst wieder ans Training.",
 };

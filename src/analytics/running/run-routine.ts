@@ -27,8 +27,8 @@ import {
   mobilityExercise,
   type MobilityExerciseId,
 } from "../../shared/mobility-catalog.js";
-import { NO_JUMP_AREAS, protectedAreasOf } from "../planner/candidates.js";
-import { OLDER_AGE_YEARS } from "../planner/constants.js";
+import { protectedAreasOf } from "../planner/candidates.js";
+import { noJumpsReasonOf } from "../planner/jump-rules.js";
 import type { BodyArea, StoredScaffold } from "../planner/types.js";
 
 /** First planner version ("pl-<n>") whose plans have the routine. */
@@ -172,8 +172,7 @@ const plannerGeneration = (version: string) =>
 
 /**
  * The person behind a plan, or null when the plan has no run routine. Cautious
- * where something is unknown: no jumps for new or returning runners, from 65
- * on, and with a spared ankle, knee, hip or lower back.
+ * where something is unknown; who gets no jumps says `noJumpsReasonOf`.
  */
 export function runRoutineContext(
   scaffold: StoredScaffold | null | undefined,
@@ -184,22 +183,13 @@ export function runRoutineContext(
   const { profile, template } = scaffold;
   const run = profile.run;
   const areas = protectedAreasOf(profile);
-  const gentle =
-    run === null ||
-    run.run_level === null ||
-    run.run_level === "beginner" ||
-    run.run_gap === "3to12m" ||
-    run.run_gap === "gt12m" ||
-    run.runs_regularly === false ||
-    profile.inactive_3m === true ||
-    (profile.age_years !== null && profile.age_years >= OLDER_AGE_YEARS) ||
-    areas.some((area) => NO_JUMP_AREAS.includes(area));
   return {
-    drills: gentle
-      ? "gentle"
-      : run.run_level === "advanced" && run.runs_regularly === true
-        ? "full"
-        : "standard",
+    drills:
+      noJumpsReasonOf(profile) !== null
+        ? "gentle"
+        : run?.run_level === "advanced" && run.runs_regularly === true
+          ? "full"
+          : "standard",
     protected_areas: areas,
     feet: template.mobility.some((m) => m.kind === "warmup" && m.require_feet),
   };

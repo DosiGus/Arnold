@@ -82,6 +82,7 @@ const PLANNED_FILES = [
     "template-volume",
     "template-fill",
     "template-runner",
+    "jump-rules",
     "template-runs",
     "template-slots",
     "candidates",

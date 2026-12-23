@@ -394,6 +394,10 @@ export function alternativesFor(
     if (profile && !equipmentOk(other, input.place ?? null, profile)) continue;
     if (input.possible && !input.possible(other)) continue;
     const fits = place === null || fitsSlot(place, other, o);
+    // The place for jumps is planned with many small contacts: a jump onto a
+    // box or a squat jump is another dose, so one tap never offers it.
+    if (place?.pattern === "plyo" && !(fits && o.plyo?.contact_class === "low"))
+      continue;
     // Another movement on a place the week counts on would leave it empty.
     if (
       !fits &&
