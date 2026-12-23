@@ -6,6 +6,7 @@
  * revision and the request id like for any other run profile write.
  */
 import type { OnboardingRun } from "../../shared/onboarding-contract.js";
+import type { ArnoldRunProfile } from "../../shared/arnold-schema-v1.js";
 import type { RunService } from "../run/service.js";
 import {
   RUN_ENVIRONMENT_WITHOUT_ANSWER,
@@ -25,7 +26,7 @@ export const RUN_GOAL_WITHOUT_ANSWER = "fitness" as const;
  * contract's. The long-run limit goes along only in planner v2 (W4-01); the
  * old route's run service refuses it.
  */
-function wanted(run: OnboardingRun) {
+export function setupRunFields(run: OnboardingRun) {
   return {
     goal: run.goal ?? RUN_GOAL_WITHOUT_ANSWER,
     // Planning settings only: a cautious start from the running status when
@@ -53,6 +54,28 @@ function wanted(run: OnboardingRun) {
   };
 }
 
+/** The stored values of the same fields, the reference as one. */
+export const storedRunFields = (row: ArnoldRunProfile) => ({
+  goal: row.goal,
+  runs_per_week: row.runs_per_week,
+  base_minutes_per_week: row.base_minutes_per_week,
+  longest_run_4w_min: row.longest_run_4w_min,
+  preferred_environment: row.preferred_environment,
+  race_date: row.race_date,
+  target_time_s: row.target_time_s,
+  long_run_minutes_max: row.long_run_minutes_max,
+  long_run_minutes_firm: row.long_run_minutes_firm,
+  reference:
+    row.reference_distance_m === null
+      ? null
+      : {
+          distance_m: row.reference_distance_m,
+          time_s: row.reference_time_s,
+          date: row.reference_date,
+          source: row.reference_source,
+        },
+});
+
 /**
  * Writes the setup's run answers into the user's run profile: creates it, or
  * changes the existing one on its current revision. Repeating the call after
@@ -71,7 +94,7 @@ export async function recordSetupRunProfile(
   changed?: readonly string[],
 ): Promise<void> {
   const existing = (await runs.dataset(context)).runProfiles[0] ?? null;
-  const all = wanted(run);
+  const all = setupRunFields(run);
   const fields: Partial<typeof all> =
     changed && existing
       ? Object.fromEntries(
@@ -87,17 +110,7 @@ export async function recordSetupRunProfile(
       : all;
   if (!Object.keys(fields).length) return;
   if (existing) {
-    const stored: Record<string, unknown> = {
-      goal: existing.goal,
-      runs_per_week: existing.runs_per_week,
-      base_minutes_per_week: existing.base_minutes_per_week,
-      longest_run_4w_min: existing.longest_run_4w_min,
-      preferred_environment: existing.preferred_environment,
-      race_date: existing.race_date,
-      target_time_s: existing.target_time_s,
-      long_run_minutes_max: existing.long_run_minutes_max,
-      long_run_minutes_firm: existing.long_run_minutes_firm,
-    };
+    const stored: Record<string, unknown> = storedRunFields(existing);
     const sameReference =
       !fields.reference ||
       (existing.reference_distance_m === fields.reference.distance_m &&

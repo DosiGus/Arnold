@@ -23,8 +23,8 @@ export function AnswersKeptNotice({
       <Alert
         color="success"
         variant="soft"
-        title="Deine Angaben sind zurückgesetzt."
-        description="Sie passen wieder zu deinem aktiven Plan."
+        title="Deine Trainingsangaben sind zurückgesetzt."
+        description="Training, Laufen und Mobility passen wieder zu deinem aktiven Plan. Deine Angaben zur Person sind unverändert."
       />
     );
   return (
@@ -33,7 +33,7 @@ export function AnswersKeptNotice({
         color="info"
         variant="soft"
         title="Deine geänderten Angaben bleiben gespeichert."
-        description="Der nächste neue Plan richtet sich danach. Willst du das nicht, setze sie auf den Stand deines aktiven Plans zurück."
+        description="Der nächste neue Plan richtet sich danach. Zurücksetzen nimmt alle Änderungen an Training, Laufen und Mobility zurück, die du seit deinem aktiven Plan gemacht hast. Gewicht, Größe, Alter und geschonte Bereiche bleiben."
       />
       <Button
         color="secondary"
@@ -42,7 +42,7 @@ export function AnswersKeptNotice({
         loading={busy}
         onClick={onRestore}
       >
-        Angaben zurücksetzen
+        Trainingsangaben zurücksetzen
       </Button>
     </div>
   );

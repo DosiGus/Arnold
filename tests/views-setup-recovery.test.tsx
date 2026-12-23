@@ -268,7 +268,9 @@ describe("answers kept after a no (B7)", () => {
         <AnswersKeptNotice restored={restored} busy={false} onRestore={noop} />,
       );
     expect(notice(false)).toContain("bleiben gespeichert");
-    expect(notice(false)).toContain("Angaben zurücksetzen");
+    expect(notice(false)).toContain("Trainingsangaben zurücksetzen");
+    // Says exactly what goes back and what stays.
+    expect(notice(false)).toContain("Gewicht, Größe, Alter");
     expect(notice(true)).toContain("zurückgesetzt");
     expect(notice(true)).not.toContain("<button");
   });

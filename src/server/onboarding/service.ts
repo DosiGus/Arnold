@@ -73,6 +73,7 @@ import {
   type OnboardingProfile,
   type OnboardingProfilePatch,
   type OnboardingRun,
+  type Training,
   type OnboardingResponse,
   type OnboardingState,
   type OnboardingStep,
@@ -283,6 +284,16 @@ export interface OnboardingServiceOptions {
     context: unknown,
     /** A finished setup was changed: only these run answers are written. */
     changed?: readonly string[],
+  ) => Promise<void>;
+  /**
+   * Takes the run and the mobility profile back from the answers `from` to
+   * those of `to`, only where they still hold what `from` wrote. Throws when
+   * a service refused.
+   */
+  restoreProfiles?: (
+    from: Training,
+    to: Training,
+    context: unknown,
   ) => Promise<void>;
   /**
    * Hands the mobility answer to the mobility service once the setup is
@@ -502,6 +513,19 @@ function answersHash(profile: OnboardingProfile): string {
     )
     .digest("hex");
 }
+
+/** The plan is confirmed, only the finish is missing. */
+const awaitsFinish = (session: OnboardingRecord["session"]) =>
+  session.confirmed_plan_reference !== null &&
+  (session.status === "PLAN_CONFIRMED" || session.status === "READY_TO_FINISH");
+
+/**
+ * What can be taken back to the active plan: the training answers a plan is
+ * built from. Never the person: weight, height, age and spared areas are
+ * facts about the body, not wishes for a plan.
+ */
+const trainingHash = (profile: OnboardingProfile) =>
+  answersHash({ ...profile, person: {} });
 
 /**
  * A built draft whose answers have changed since: rebuild, never confirm.
@@ -1666,7 +1690,9 @@ export class OnboardingService {
    * and fixture deployments have their data already and answer false.
    *
    * Fails closed: if the account cannot be established, the answer is "set up
-   * first", never a tracker for an unknown caller.
+   * first", never a tracker for an unknown caller. A confirmed setup is
+   * finished on the way only for a caller who may (`mayFinish`): a token that
+   * only reads, and the watch, never activate a plan.
    */
   async setupRequired(context?: unknown): Promise<boolean> {
     if (!this.options.access.perOwner) return false;
@@ -1685,6 +1711,21 @@ export class OnboardingService {
       return !complete;
     } catch {
       return true;
+    }
+  }
+
+  /**
+   * True when only the finish is missing: the plan is confirmed, but this
+   * caller could not finish the setup. Decides the wording, never access.
+   */
+  async setupAwaitsFinish(context?: unknown): Promise<boolean> {
+    if (!this.options.access.perOwner) return false;
+    try {
+      const { subject } = await this.establish(context);
+      const latest = await this.options.repository.findLatestByOwner(subject);
+      return latest !== undefined && awaitsFinish(latest.session);
+    } catch {
+      return false;
     }
   }
 
@@ -1718,12 +1759,9 @@ export class OnboardingService {
     record: OnboardingRecord,
     context: unknown,
   ): Promise<boolean> {
-    const { status, confirmed_plan_reference: confirmed } = record.session;
-    if (
-      !confirmed ||
-      (status !== "PLAN_CONFIRMED" && status !== "READY_TO_FINISH")
-    )
-      return false;
+    const confirmed = record.session.confirmed_plan_reference;
+    if (!confirmed || !awaitsFinish(record.session)) return false;
+    if (!this.options.access.mayFinish(context)) return false;
     const request = {
       request_id: `setup-open-${confirmed.plan_version_id}-${confirmed.row_revision}`,
     };
@@ -2108,7 +2146,7 @@ export class OnboardingService {
             }
           : { type: "GO_BACK", step: input.step! };
         const previous =
-          finished && patch && answersHash(before) !== answersHash(profile)
+          finished && patch && trainingHash(before) !== trainingHash(profile)
             ? await this.answersOfActivePlan(record)
             : record.previous_answers;
 
@@ -2207,14 +2245,18 @@ export class OnboardingService {
     return (
       record.session.status === "COMPLETED" &&
       kept !== undefined &&
-      answersHash(kept.profile) !== answersHash(record.session.profile) &&
+      trainingHash(kept.profile) !== trainingHash(record.session.profile) &&
       kept.active_plan_version_id === (await this.activePlanVersionId())
     );
   }
 
   /**
-   * Takes changed answers of a finished setup back to those the active plan
-   * was built from, the run and mobility profile included.
+   * Takes the training answers of a finished setup back to those the active
+   * plan was built from, the run and mobility profile included as far as they
+   * still hold what the changed answers wrote. The person stays as it is.
+   *
+   * The profiles come first: an interrupted attempt leaves the offer open,
+   * and repeating it finds them done.
    */
   private async restorePreviousAnswers(
     record: OnboardingRecord,
@@ -2222,64 +2264,70 @@ export class OnboardingService {
     input: { request_id: string; expected_revision?: number },
     context: unknown,
   ) {
-    const replayed = this.replay(record, input.request_id);
-    let stored = record;
-    // What the hand-over compares with; after a lost answer it writes all.
-    let runKeys: string[] | undefined;
-    if (!replayed) {
-      this.assertRevision(record, input.expected_revision);
-      const kept = record.previous_answers;
-      if (!kept || !(await this.answersRestorable(record)))
-        throw fail(
-          "VALIDATION_ERROR",
-          "Es gibt keine früheren Angaben, die zu deinem aktiven Plan gehören. Es wurde nichts geändert.",
-        );
-      const before = record.session.profile;
-      const { health_notice: _old, ...person } = kept.profile.person;
-      const notice = before.person.health_notice;
-      const profile: OnboardingProfile = {
-        ...kept.profile,
-        person: { ...person, ...(notice ? { health_notice: notice } : {}) },
-        revision: before.revision + 1,
-        updated_at_utc: this.now(),
-      };
-      const run = (p: OnboardingProfile) =>
-        (p.training.run ?? {}) as Record<string, unknown>;
-      runKeys = Object.keys(run(profile)).filter(
-        (key) =>
-          canonical(run(profile)[key] ?? null) !==
-          canonical(run(before)[key] ?? null),
+    if (this.replay(record, input.request_id))
+      return { state: await this.project(record), replayed: true };
+    this.assertRevision(record, input.expected_revision);
+    const kept = record.previous_answers;
+    if (!kept || !(await this.answersRestorable(record)))
+      throw fail(
+        "VALIDATION_ERROR",
+        "Es gibt keine früheren Angaben, die zu deinem aktiven Plan gehören. Es wurde nichts geändert.",
       );
-      stored = await this.commit(
-        record,
-        {
-          type: "SAVE_PROFILE",
-          profile_complete: isProfileComplete(profile),
-          path: profile.path,
-        },
-        {
-          principal,
-          operationId: input.request_id,
-          auditEvent: "ONBOARDING_PROFILE_UPDATED",
-          reason: "Geänderte Angaben zurückgesetzt.",
-          mutate: ({ previous_answers: _done, ...next }) => ({
-            ...next,
-            session: { ...next.session, profile },
-          }),
-        },
+    const before = record.session.profile;
+    const {
+      goal_opt_out: _goals,
+      added_goals: _added,
+      skipped_questions: _skipped,
+      ...training
+    } = kept.profile.training;
+    const { goal_opt_out, added_goals, skipped_questions } = before.training;
+    const profile: OnboardingProfile = {
+      path: kept.profile.path,
+      person: before.person,
+      training: {
+        ...training,
+        ...(goal_opt_out ? { goal_opt_out } : {}),
+        ...(added_goals ? { added_goals } : {}),
+        ...(skipped_questions ? { skipped_questions } : {}),
+      },
+      revision: before.revision + 1,
+      updated_at_utc: this.now(),
+    };
+    try {
+      if (!this.options.restoreProfiles)
+        throw new Error("no run and mobility service");
+      await this.options.restoreProfiles(
+        before.training,
+        profile.training,
+        context,
+      );
+    } catch (error) {
+      logServerError("setup: profiles not restored", error);
+      throw new OnboardingError(
+        "PLAN_WRITE_UNAVAILABLE",
+        "Deine Angaben konnten noch nicht zurückgesetzt werden. Bitte gleich noch einmal versuchen.",
+        true,
       );
     }
-    if (!runKeys || runKeys.length)
-      await this.applyRunProfile(stored.session, context, runKeys);
-    await this.applyMobilityProfile(
-      stored.session,
-      context,
-      `-r${stored.applied[input.request_id]}`,
+    const stored = await this.commit(
+      record,
+      {
+        type: "SAVE_PROFILE",
+        profile_complete: isProfileComplete(profile),
+        path: profile.path,
+      },
+      {
+        principal,
+        operationId: input.request_id,
+        auditEvent: "ONBOARDING_PROFILE_UPDATED",
+        reason: "Geänderte Angaben zurückgesetzt.",
+        mutate: ({ previous_answers: _done, ...next }) => ({
+          ...next,
+          session: { ...next.session, profile },
+        }),
+      },
     );
-    return {
-      state: await this.project(stored),
-      ...(replayed ? { replayed: true } : {}),
-    };
+    return { state: await this.project(stored) };
   }
 
   /**
@@ -2674,8 +2722,7 @@ export class OnboardingService {
           input,
           response.result.plan.version,
         );
-        if (PROPOSED in record.applied)
-          await this.archiveReplacedProposals(stored, context);
+        await this.archiveReplacedProposals(stored, context);
         // Own exercises of this proposal are new in the catalog now.
         return {
           state: await this.project(
@@ -2773,28 +2820,33 @@ export class OnboardingService {
   /**
    * Discards the setup's own proposals that a later one replaced or that the
    * finished setup left behind: an open draft nobody asked for would stand in
-   * the way of every later plan change. Only drafts this setup created count
-   * (by the receipts of its requests); a draft the user made stays. Cleaning
-   * up never fails the step it belongs to; the next one tries again.
+   * the way of every later plan change. Only drafts a setup created count, by
+   * the stored receipts (`onb-plan-…`), so also those of a cancelled or
+   * expired setup and of a step whose session was never saved; a draft the
+   * user made stays. So does an earlier setup's proposal the user worked on
+   * since, and anything edited after the finish (`finished`): no proposal
+   * took its place. Cleaning up never fails the step it belongs to; the next
+   * one tries again.
    */
   private async archiveReplacedProposals(
     record: OnboardingRecord,
     context: unknown,
+    finished = false,
   ) {
     const plans = this.options.plans;
     if (!plans) return;
+    const began = Date.parse(record.session.created_at_utc);
     const { plan_draft_reference: draft, confirmed_plan_reference: confirmed } =
       record.session;
     const kept = new Set(
       [draft, confirmed].flatMap((ref) => (ref ? [ref.plan_version_id] : [])),
     );
     try {
-      const open = await plans.openDraftsOf(
-        Object.keys(record.applied).map((id) => `onb-plan-${id}`),
-        kept,
-        context,
-      );
-      for (const { plan_version_id, row_revision } of open) {
+      const open = await plans.openDraftsOf("onb-plan-", kept, context);
+      for (const draft of open) {
+        const own = !finished && Date.parse(draft.created_at_utc) >= began;
+        if (draft.edited && !own) continue;
+        const { plan_version_id, row_revision } = draft;
         const done = await plans.archivePlanDraft(
           {
             request_id: `onb-replaced-${plan_version_id}-${row_revision}`,
@@ -3003,8 +3055,7 @@ export class OnboardingService {
       response.result!.plan!.version,
       builtInHintKeys(response.result!.validation?.findings ?? []),
     );
-    if (PROPOSED in record.applied)
-      await this.archiveReplacedProposals(stored, context);
+    await this.archiveReplacedProposals(stored, context);
     return { state: await this.project(stored, catalog) };
   }
 
@@ -3372,7 +3423,7 @@ export class OnboardingService {
         await this.applyRunProfile(record.session, context);
         await this.applyMobilityProfile(record.session, context);
         await this.applySetupGoals(record.session, null, context);
-        await this.archiveReplacedProposals(record, context);
+        await this.archiveReplacedProposals(record, context, true);
         return {
           state: await this.project(record),
           replayed: true,

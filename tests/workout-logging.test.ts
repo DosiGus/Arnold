@@ -87,6 +87,7 @@ function faulty(
     audit: memory.audit,
     read: () => memory.read(),
     hasOperation: (id) => memory.hasOperation(id),
+    plansCreatedBy: (prefix) => memory.plansCreatedBy(prefix),
     async write(work) {
       writes++;
       const failing = pending;
@@ -966,6 +967,7 @@ describe("additional safety boundaries", () => {
       audit: empty.audit,
       read: () => empty.read(),
       hasOperation: (id) => empty.hasOperation(id),
+      plansCreatedBy: (prefix) => empty.plansCreatedBy(prefix),
       write: (work) =>
         empty.write((tx) =>
           work({

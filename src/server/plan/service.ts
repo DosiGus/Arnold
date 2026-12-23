@@ -2851,35 +2851,39 @@ export class TrainingPlanService {
     return this.execute("activate_training_plan", input, context);
   }
   /**
-   * The open drafts these requests created, by the stored receipts, without
-   * the versions in `except`. How the setup tells its own proposals from
-   * drafts the user made elsewhere.
+   * The open drafts created by requests with this id prefix, by the stored
+   * receipts, without the versions in `except`. How the setup tells its own
+   * proposals from drafts the user made elsewhere. `edited`: changed since.
    */
   async openDraftsOf(
-    requestIds: readonly string[],
+    requestPrefix: string,
     except: ReadonlySet<string>,
     context?: unknown,
   ) {
     await this.actor(context);
+    // The data first: within one request it is read anyway.
     const open = draftPlans(
       hideTemporary(await this.options.store.read()),
     ).filter((plan) => !except.has(plan.plan_version_id));
     if (!open.length) return [];
-    const created = await this.options.store.write(async (tx) => {
-      const ids = new Set<string>();
-      for (const requestId of requestIds) {
-        const result = (await tx.operation(requestId))?.result;
-        if (result && "plan" in result && result.plan)
-          ids.add(result.plan.version.plan_version_id);
-      }
-      return ids;
-    });
+    const created = new Set(
+      await this.options.store.plansCreatedBy(requestPrefix),
+    );
     return open
       .filter((plan) => created.has(plan.plan_version_id))
-      .map(({ plan_version_id, row_revision }) => ({
-        plan_version_id,
-        row_revision,
-      }));
+      .map(
+        ({
+          plan_version_id,
+          row_revision,
+          created_at_utc,
+          updated_at_utc,
+        }) => ({
+          plan_version_id,
+          row_revision,
+          created_at_utc,
+          edited: Date.parse(updated_at_utc) > Date.parse(created_at_utc),
+        }),
+      );
   }
 
   archivePlanDraft(input: unknown, context?: unknown) {

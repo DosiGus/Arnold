@@ -2224,7 +2224,7 @@ export const OnboardingToolInputs = {
         .literal(true)
         .optional()
         .describe(
-          "Nur nach der Einrichtung und allein: nimmt geänderte Angaben zurück auf den Stand des aktiven Plans.",
+          "Nur nach der Einrichtung und allein: nimmt geänderte Angaben zu Training, Laufen und Mobility zurück auf den Stand des aktiven Plans; Angaben zur Person (Gewicht, Schonbereiche) bleiben.",
         ),
     })
     .refine(

@@ -20,6 +20,7 @@ import { createHash, randomBytes } from "node:crypto";
 import type { OnboardingErrorCode } from "../../shared/onboarding-contract.js";
 import type { OnboardingRecord } from "./repository.js";
 import { currentArnoldContext } from "../auth/guarded-server.js";
+import { ARNOLD_SCOPES } from "../auth/scopes.js";
 import type { AuthenticatedArnoldContext } from "../auth/identity.js";
 
 export class OnboardingAccessError extends Error {
@@ -64,6 +65,11 @@ export interface OnboardingAccessControl {
     record: OnboardingRecord,
     context: unknown,
   ): Promise<OnboardingPrincipal>;
+  /**
+   * Whether this caller may finish a confirmed setup, which activates the
+   * plan. Read from the verified token only; a missing statement is a no.
+   */
+  mayFinish(context: unknown): boolean;
 }
 
 /** A 256-bit URL-safe secret. Only its hash is stored; it is never handed out. */
@@ -90,6 +96,10 @@ export class FixtureOnboardingAccessControl implements OnboardingAccessControl {
 
   async establish(_context?: unknown) {
     return this.principal();
+  }
+
+  mayFinish(_context?: unknown) {
+    return true;
   }
 
   async authorize(record: OnboardingRecord, _context?: unknown) {
@@ -122,6 +132,9 @@ export class DenyOnboardingAccessControl implements OnboardingAccessControl {
   async establish(_context?: unknown): Promise<OnboardingPrincipal> {
     this.deny();
   }
+  mayFinish(_context?: unknown) {
+    return false;
+  }
   async authorize(
     _record: OnboardingRecord,
     _context?: unknown,
@@ -144,6 +157,15 @@ export class AuthenticatedOnboardingAccessControl implements OnboardingAccessCon
         "Verifizierte Anmeldung für dieses Konto erforderlich.",
       );
     return { subject: caller.userId, kind: "authenticated", verified: true };
+  }
+  /** The scope `finish_arnold_setup` asks for. The watch never holds it. */
+  mayFinish(context?: unknown) {
+    const caller = (context ?? currentArnoldContext()) as
+      Partial<AuthenticatedArnoldContext> | undefined;
+    return (
+      caller?.userId === this.userId &&
+      caller.scopes?.includes(ARNOLD_SCOPES.plan) === true
+    );
   }
   async authorize(record: OnboardingRecord, context?: unknown) {
     const principal = await this.establish(context);

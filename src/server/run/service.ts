@@ -479,8 +479,13 @@ export class RunService {
       ...set("preferred_environment", input.preferred_environment),
       ...set("base_minutes_per_week", input.base_minutes_per_week),
       ...set("longest_run_4w_min", input.longest_run_4w_min),
-      ...set("long_run_minutes_max", input.long_run_minutes_max),
-      ...set("long_run_minutes_firm", input.long_run_minutes_firm),
+      // Null removes the limit; the row then holds no value.
+      ...(input.long_run_minutes_max === null
+        ? { long_run_minutes_max: undefined }
+        : set("long_run_minutes_max", input.long_run_minutes_max)),
+      ...(input.long_run_minutes_firm === null
+        ? { long_run_minutes_firm: undefined }
+        : set("long_run_minutes_firm", input.long_run_minutes_firm)),
       ...set("alarm_settings", input.alarm_settings),
       updated_at_utc: now,
       row_revision: base.row_revision + 1,

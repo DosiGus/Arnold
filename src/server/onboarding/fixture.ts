@@ -14,6 +14,7 @@
 import { recordSetupGoals } from "../workout/setup-goals.js";
 import { logStartWeight } from "../workout/start-weight.js";
 import { recordSetupRunProfile } from "./run-profile.js";
+import { restoreSetupProfiles } from "./restore-profiles.js";
 import { recordSetupMobilityProfile } from "../mobility/setup.js";
 import { randomUUID } from "node:crypto";
 import type { ArnoldDataset } from "../../shared/arnold-schema-v1.js";
@@ -85,6 +86,8 @@ export function createFixtureOnboarding(
       recordSetupGoals(planning.service, goals, sessionId, context),
     recordRunProfile: (run, sessionId, context, changed) =>
       recordSetupRunProfile(planning.runs, run, sessionId, context, changed),
+    restoreProfiles: (from, to, context) =>
+      restoreSetupProfiles(planning.runs, planning.mobility, from, to, context),
     recordMobilityProfile: (preference, sessionId, context, hasMat) =>
       recordSetupMobilityProfile(
         planning.mobility,

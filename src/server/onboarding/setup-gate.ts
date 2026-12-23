@@ -47,7 +47,8 @@ export const SETUP_GATED_TOOLS: ReadonlySet<string> = new Set([
 
 /**
  * Open during the setup, but the training itself: with a confirmed plan the
- * first of these calls finishes the setup as the gated ones do, so "zeig mir
+ * first of these calls finishes the setup as the gated ones do (for a caller
+ * who may activate a plan), so "zeig mir
  * meinen Plan" never answers with a plan that still waits. They never refuse.
  */
 export const SETUP_SETTLING_TOOLS: ReadonlySet<string> = new Set([
@@ -66,6 +67,13 @@ export const SETUP_SETTLING_TOOLS: ReadonlySet<string> = new Set([
 
 export const SETUP_REQUIRED_TEXT =
   "SETUP_REQUIRED: Arnold ist für dieses Konto noch nicht eingerichtet. Zuerst show_arnold_onboarding aufrufen: Der Nutzer wählt dort, ob Arnold seinen Plan erstellt oder er seinen eigenen übernimmt. Danach stehen Trainingsüberblick und Training zur Verfügung.";
+
+/**
+ * The plan is confirmed, but this caller could not finish the setup: its
+ * token lacks arnold.plan, or the confirmed plan was changed since.
+ */
+export const SETUP_AWAITS_FINISH_TEXT =
+  "SETUP_REQUIRED: Der Plan ist bestätigt, aber die Einrichtung ist noch nicht abgeschlossen. Sie geht in Arnold im Chat zu Ende: show_arnold_onboarding aufrufen und dort abschließen. Mit diesem Aufruf wurde nichts aktiviert. Danach stehen Trainingsüberblick und Training zur Verfügung.";
 
 /** A goal named during the setup is kept with the answers (`added_goals`). */
 export const GOAL_DURING_SETUP_TEXT =
@@ -106,7 +114,9 @@ export function gateUntilSetUp(
               text:
                 name === "create_training_goal"
                   ? GOAL_DURING_SETUP_TEXT
-                  : SETUP_REQUIRED_TEXT,
+                  : (await onboarding.setupAwaitsFinish(context))
+                    ? SETUP_AWAITS_FINISH_TEXT
+                    : SETUP_REQUIRED_TEXT,
             },
           ],
           _meta: {

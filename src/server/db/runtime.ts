@@ -47,6 +47,7 @@ import { MobilityService } from "../mobility/service.js";
 import { recordSetupMobilityProfile } from "../mobility/setup.js";
 import { logStartWeight } from "../workout/start-weight.js";
 import { recordSetupRunProfile } from "../onboarding/run-profile.js";
+import { restoreSetupProfiles } from "../onboarding/restore-profiles.js";
 import type { StoredDataItem } from "../../shared/account-contract.js";
 import type { Database } from "./database.js";
 import type { PostgresIdentityRepository } from "./identity.js";
@@ -449,6 +450,8 @@ export class DatabaseUserRuntime {
         recordSetupGoals(this.service, goals, sessionId, context),
       recordRunProfile: (run, sessionId, context, changed) =>
         recordSetupRunProfile(this.runs, run, sessionId, context, changed),
+      restoreProfiles: (from, to, context) =>
+        restoreSetupProfiles(this.runs, this.mobility, from, to, context),
       recordMobilityProfile: (preference, sessionId, context, hasMat) =>
         recordSetupMobilityProfile(
           this.mobility,
@@ -474,7 +477,7 @@ export class DatabaseUserRuntime {
           if (await this.onboarding.setupRequired(context))
             throw new WriteError(
               "PERMISSION_DENIED",
-              "Zuerst die Einrichtung abschließen.",
+              "Zuerst die Einrichtung in Arnold im Chat abschließen.",
             );
           return actor;
         },
