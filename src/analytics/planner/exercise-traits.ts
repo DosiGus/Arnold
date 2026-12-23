@@ -100,7 +100,8 @@ function derivePattern(exercise: PlannerExercise): Pattern {
   if (kind === "plyometric") return "plyo";
   if (family === "carry") return "carry";
   if (family === "squat" || family === "lunge") return "squat";
-  if (family === "press" && group === "legs") return "squat";
+  if (family === "press" && (group === "legs" || group === "glutes"))
+    return "squat";
   if (family === "hinge") {
     if (
       compound &&
@@ -118,21 +119,80 @@ function derivePattern(exercise: PlannerExercise): Pattern {
   if (family === "extension" && group === "legs") return "knee_extension";
   if (primary.includes("calves")) return "calves";
   if (group === "core" && kind === "strength") return "core";
-  return primary.length > 0 &&
+  if (
+    primary.length > 0 &&
     primary.every((muscle) => LOWER_ISOLATION_MUSCLES.has(muscle))
-    ? "isolation_lower"
-    : "isolation_upper";
+  )
+    return "isolation_lower";
+  return (compound || family === "hold") && !SMALL_FAMILIES.has(family)
+    ? (MUSCLE_COMPOUND[primary[0] ?? ""] ?? "isolation_upper")
+    : (LEG_ISOLATION[primary[0] ?? ""] ?? "isolation_upper");
 }
+
+/**
+ * An own exercise with several joints whose family says nothing: the first
+ * main muscle names the movement (a landmine press for the shoulders).
+ */
+const MUSCLE_COMPOUND: Readonly<Record<string, Pattern>> = {
+  chest: "push_horizontal",
+  triceps: "push_horizontal",
+  shoulders: "push_vertical",
+  lats: "pull_vertical",
+  upper_back: "pull_horizontal",
+  lower_back: "hinge",
+  hamstrings: "hinge",
+  glutes: "hip_extension",
+  quads: "squat",
+};
+/** Leg and hip work of one joint is never upper body work. */
+const LEG_ISOLATION: Readonly<Record<string, Pattern>> = {
+  quads: "knee_extension",
+  hamstrings: "knee_flexion",
+  glutes: "hip_extension",
+  lower_back: "hip_extension",
+};
+/** Families that name a small movement whatever the joints say. */
+const SMALL_FAMILIES: ReadonlySet<string> = new Set([
+  "raise",
+  "fly",
+  "curl",
+  "shrug",
+  "rotation",
+]);
+
+/** Shoulder part and trunk type an own exercise's stated movement implies. */
+const DELT_OF_FAMILY: Readonly<Record<string, ExerciseTraits["delt_head"]>> = {
+  raise: "side",
+  fly: "rear",
+  pull: "rear",
+};
+const CORE_OF_FAMILY: Readonly<Record<string, ExerciseTraits["core_type"]>> = {
+  flexion: "flexion",
+  rotation: "anti_rotation",
+  stability: "anti_extension",
+  hold: "anti_extension",
+};
+/** Hold time of an own hold nobody gave a time for (as the plank's). */
+const OWN_HOLD_S = 30;
+
+const THIGHS: ReadonlySet<string> = new Set(["quads", "hamstrings"]);
 
 /**
  * Leg damage of an own exercise (L-01, AB-01): `high` with a leg muscle in
  * `primary_muscles`, with `kind` other than strength, or without any muscle
- * information (unknown is not 0); otherwise `none`.
+ * information (unknown is not 0); otherwise `none`. A stated isolation or
+ * hold is less, as in the table: calves, hips and glutes `low`, thighs
+ * `medium`.
  */
-function deriveLegDamage(exercise: PlannerExercise): "none" | "high" {
+function deriveLegDamage(
+  exercise: PlannerExercise,
+): ExerciseTraits["leg_damage"] {
   if (exercise.primary_muscles.length === 0) return "high";
   if (exercise.kind !== null && exercise.kind !== "strength") return "high";
-  return exercise.primary_muscles.some(isLegMuscle) ? "high" : "none";
+  if (!exercise.primary_muscles.some(isLegMuscle)) return "none";
+  if (exercise.mechanic !== "isolation" && exercise.family_key !== "hold")
+    return "high";
+  return exercise.primary_muscles.some((m) => THIGHS.has(m)) ? "medium" : "low";
 }
 
 /**
@@ -173,23 +233,33 @@ function buildTraits(exercise: PlannerExercise): ExerciseTraits {
     };
   }
   const pattern = derivePattern(exercise);
+  const family = exercise.family_key;
+  const hold = family === "hold";
   return {
     exercise_id: exercise.exercise_id,
     pattern,
     leg_damage: deriveLegDamage(exercise),
     area_load: {},
-    core_type: null,
+    core_type: pattern === "core" ? (CORE_OF_FAMILY[family] ?? null) : null,
     runner_slot_types: [],
-    measure: "reps",
-    hold_s: null,
+    measure: hold ? "seconds" : "reps",
+    hold_s: hold ? OWN_HOLD_S : null,
     plyo: null,
-    delt_head: null,
+    delt_head:
+      pattern === "isolation_upper" &&
+      exercise.primary_muscles.includes("shoulders")
+        ? (DELT_OF_FAMILY[family] ?? null)
+        : null,
     push_angle: pattern === "push_vertical" ? "vertical" : null,
     isolation_group:
       pattern === "isolation_upper"
         ? isolationGroupOf(exercise.exercise_id, exercise.primary_muscles)
         : null,
-    main_ok: compound && exercise.kind === "strength" && !NOT_MAIN.has(pattern),
+    main_ok:
+      compound &&
+      !hold &&
+      exercise.kind === "strength" &&
+      !NOT_MAIN.has(pattern),
     compound,
     unilateral,
     long_setup: longSetup,

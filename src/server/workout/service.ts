@@ -9,6 +9,7 @@ import {
   ArnoldSetSchema,
   ArnoldWorkoutSchema,
   type ArnoldDataset,
+  type ArnoldExercise,
   type ArnoldPlanCardioSession,
   type ArnoldSet,
   type ArnoldWorkout,
@@ -27,6 +28,11 @@ import {
   type WriteResponse,
   type WriteResult,
 } from "../../shared/workout-contract.js";
+import {
+  classified,
+  isUnclassified,
+  ownExerciseFields,
+} from "./own-exercise.js";
 import {
   STORAGE_RETRY_MESSAGE,
   commitWrite,
@@ -106,6 +112,13 @@ function weekStart(date: string): string {
 const HOLD_ONLY =
   "Sekunden (duration_s) gibt es nur bei Halteübungen; Wiederholungen und Sekunden in einem Satz gehen nicht. Bei einer Halteübung Wiederholungen 0 angeben.";
 
+/** The exercise row; an unknown id stands for itself. */
+const exerciseIn = (data: ArnoldDataset, exercise_id: string) =>
+  data.exercises.find((e) => e.exercise_id === exercise_id) ?? {
+    exercise_id,
+    family_key: "",
+  };
+
 /**
  * A set as it is saved. A hold exercise (plan hold time, or measured in
  * seconds) stores `reps = 0` and `duration_s`; reps alone mean seconds (old
@@ -123,7 +136,8 @@ function holdSet<
   const item = spec.plan_item_id
     ? data.planItems.find((i) => i.plan_item_id === spec.plan_item_id)
     : undefined;
-  if (isHoldExercise(spec.exercise_id, item)) return asHoldSet(spec);
+  if (isHoldExercise(exerciseIn(data, spec.exercise_id), item))
+    return asHoldSet(spec);
   if (spec.duration_s !== undefined && spec.reps > 0)
     throw new WriteError("VALIDATION_ERROR", HOLD_ONLY);
   return spec;
@@ -139,7 +153,8 @@ function holdChanges(
     ? data.planItems.find((i) => i.plan_item_id === before.plan_item_id)
     : undefined;
   const hold =
-    before.duration_s !== undefined || isHoldExercise(before.exercise_id, item);
+    before.duration_s !== undefined ||
+    isHoldExercise(exerciseIn(data, before.exercise_id), item);
   if (hold) {
     if (changes.duration_s !== undefined) return { ...changes, reps: 0 };
     if (changes.reps !== undefined && changes.reps > 0)
@@ -242,6 +257,9 @@ const AUDITED_FIELDS = [
   "default_execution_mode",
   "default_implement_count",
   "kind",
+  "primary_muscles",
+  "secondary_muscles",
+  "family_key",
   "target_value",
   "measured_on",
   "weight_kg",
@@ -1570,18 +1588,46 @@ export class WorkoutLoggingService {
       case "create_exercise": {
         const { request_id: _request, ...input } =
           WriteInputs.create_exercise.parse(raw);
+        const stated = ownExerciseFields(input);
+        if (!stated.ok)
+          throw new WriteError("VALIDATION_ERROR", stated.message);
+        const { fields } = stated;
+        const sameName = (e: ArnoldExercise) =>
+          [e.name_de, e.name_en].some(
+            (n) =>
+              n &&
+              [input.name_de, input.name_en].some(
+                (v) => v && normalize(n) === normalize(v),
+              ),
+          );
         const matches = data.exercises.filter(
           (e) =>
-            [e.name_de, e.name_en].some(
-              (n) =>
-                n &&
-                [input.name_de, input.name_en].some(
-                  (v) => v && normalize(n) === normalize(v),
-                ),
-            ) ||
-            (normalize(e.family_key) === normalize(input.family_key) &&
-              normalize(e.variant_key) === normalize(input.variant_key)),
+            sameName(e) ||
+            (normalize(e.family_key) === normalize(fields.family_key) &&
+              normalize(e.variant_key) === normalize(fields.variant_key)),
         );
+        // The same own exercise, now with the muscles it lacked: completed,
+        // never a second one. Nothing that was stated before changes.
+        const known = matches.length === 1 ? matches[0]! : undefined;
+        if (
+          known &&
+          sameName(known) &&
+          isUnclassified(known) &&
+          fields.primary_muscles
+        ) {
+          result.exercise = ArnoldExerciseSchema.parse(
+            classified(known, fields, input, now),
+          );
+          result.warnings.push(
+            "Die Übung gab es schon; Muskeln und Bewegung sind jetzt ergänzt.",
+          );
+          changes.push({
+            table: "exercises",
+            before: known,
+            after: result.exercise,
+          });
+          break;
+        }
         if (matches.length)
           throw new WriteError(
             "EXERCISE_MATCH_FOUND",
@@ -1589,19 +1635,8 @@ export class WorkoutLoggingService {
             false,
             matches.map((e) => e.exercise_id),
           );
-        if (
-          (input.default_execution_mode === "unilateral" &&
-            input.default_implement_count !== 1) ||
-          (input.default_execution_mode === "alternating" &&
-            input.default_implement_count > 2)
-        )
-          throw new WriteError(
-            "VALIDATION_ERROR",
-            "Übungsdefaults sind widersprüchlich.",
-          );
         result.exercise = ArnoldExerciseSchema.parse({
-          ...input,
-          name_en: input.name_en ?? null,
+          ...fields,
           ...technical,
           exercise_id: this.id(),
           status: "active",

@@ -422,6 +422,8 @@ export function rankedCandidates(
   for (const exercise of catalog) {
     const traits = traitsOf(exercise);
     const preferred = preferredIds.has(exercise.exercise_id);
+    // An own exercise comes into a plan when the user names it, never by itself.
+    if (traits.derived && !preferred) continue;
     if (!fitsSlot(slot, exercise, traits)) continue;
     if (!profileOk(slot, exercise, traits, profile, preferred)) continue;
     const why: string[] = [`pattern:${traits.pattern}`];

@@ -119,7 +119,11 @@ import type {
   OverrideInput,
   PlanValidationIssue,
 } from "../../shared/plan-contract.js";
-import { buildPlanFromPicks, type BuiltPlan } from "./build-from-picks.js";
+import {
+  buildPlanFromPicks,
+  easePullUps,
+  type BuiltPlan,
+} from "./build-from-picks.js";
 import {
   asStored,
   checkTimezone,
@@ -147,6 +151,7 @@ import { mobilityValidationIssues } from "./mobility-validation.js";
 import { localDay } from "../run/views.js";
 import {
   applyEdit,
+  assertMusclesKnown,
   assertWeekdays,
   buildNewPlan,
   deriveDraft,
@@ -1083,7 +1088,7 @@ export class TrainingPlanService {
     if (input.custom_exercises?.length)
       throw planError(
         "VALIDATION_ERROR",
-        "Eigene Übungen (custom_exercises) gibt es nur in einem Plan ohne Wochengerüst. Es wurde nichts gespeichert.",
+        "custom_exercises gibt es nur in einem Plan ohne Wochengerüst. Hier die eigene Übung zuerst mit create_exercise anlegen (mit primary_muscles) und ihre exercise_id in picks für den Platz angeben. Es wurde nichts gespeichert.",
       );
     if (input.origin === "imported")
       throw planError(
@@ -1156,7 +1161,22 @@ export class TrainingPlanService {
         );
       if (build.status !== "ok") throw plannerFailed();
       scaffold = build.scaffold;
-      built = buildPlanFromPicks(scaffold, input.picks ?? [], catalog);
+      const picks = input.picks ?? [];
+      assertMusclesKnown(
+        dataset.exercises,
+        picks.map((pick) => pick.exercise_id),
+      );
+      built = easePullUps(
+        buildPlanFromPicks(scaffold, picks, catalog),
+        scaffold,
+        catalog,
+        found.known_pull_up,
+        new Set(
+          picks
+            .filter((pick) => pick.rep_min != null || pick.rep_max != null)
+            .map((pick) => pick.slot_id),
+        ),
+      );
     } catch (error) {
       if (error instanceof PlanError) throw error;
       throw plannerFailed();

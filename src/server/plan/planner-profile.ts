@@ -100,7 +100,13 @@ export interface PlannerProfileRaw {
 
 /** Festlegungen zu 4.3 Nr. 3: a profile, or the required answers it lacks. */
 export type PlannerProfileResult =
-  { ok: true; profile: PlannerProfile } | { ok: false; missing: string[] };
+  | {
+      ok: true;
+      profile: PlannerProfile;
+      /** Pull-ups in a row as the user said; null: nobody asked or knows. */
+      known_pull_up?: { added_kg: number; reps: number } | null;
+    }
+  | { ok: false; missing: string[] };
 
 /**
  * Supplies the caller's planner profile to the plan service (Handbuch 4.6
@@ -788,6 +794,17 @@ export function plannerProfileFor(
 
 const STARTER = new Map(STARTER_EXERCISES.map((e) => [e.exercise_id, e]));
 
+/** Other everyday words for a piece of equipment ("Kurzhantel", "SZ-Stange"). */
+const EQUIPMENT_WORDS: Partial<Record<Equipment, RegExp>> = {
+  dumbbells: /kurzhantel|dumbbell/,
+  barbell: /langhantel|sz-stange/,
+  bench: /(flach|schräg)bank/,
+  kettlebell: /kugelhantel/,
+  dip_bars: /dip-?(station|ständer)|barren/,
+  resistance_bands: /(widerstands|fitness|mini|loop)-?b[aä]nd|(^|\s)bänder/,
+  box: /(^|[\s,])box($|[\s,])|plyobox/,
+};
+
 /**
  * Requirements of an own exercise from its free equipment text. Unknown
  * equipment is a requirement no home has, so the exercise is only offered
@@ -802,7 +819,8 @@ function needsOf(exercise: ArnoldExercise): string[] {
   const found = EQUIPMENT.filter(
     (key) =>
       text.includes(key.replace(/_/g, " ")) ||
-      text.includes(EQUIPMENT_LABEL[key].toLowerCase()),
+      text.includes(EQUIPMENT_LABEL[key].toLowerCase()) ||
+      EQUIPMENT_WORDS[key]?.test(text),
   );
   if (/maschine|machine/.test(text)) return [...found, "machine"];
   if (/kabel|cable/.test(text)) return [...found, "cable"];
