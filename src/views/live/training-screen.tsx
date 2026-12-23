@@ -547,45 +547,62 @@ function SetLine({
           : "flex flex-col gap-2"
       }
     >
-      <div ref={fields} className="flex items-center gap-2">
+      {/* Three digits and a comma must fit at 320 px: a cut-off "105" reads as
+          "10". The weight gets the larger share, and there the running time
+          moves to a line of its own. */}
+      <div
+        ref={fields}
+        className="flex items-center gap-2 max-[360px]:flex-wrap max-[360px]:gap-1.5"
+      >
         <span className="flex w-12 shrink-0 flex-col text-sm text-secondary">
           Satz {number}
           {row.side && <span className="text-xs">{SIDE[row.side].trim()}</span>}
         </span>
         {hold ? (
-          <Input
-            aria-label={`${name} Sekunden`}
-            inputMode="numeric"
-            value={row.seconds ?? ""}
-            disabled={disabled}
-            invalid={invalid}
-            endAdornment="s"
-            onChange={(e) => edit({ seconds: e.target.value })}
-          />
+          <div className="min-w-0 flex-[3]">
+            <Input
+              aria-label={`${name} Sekunden`}
+              inputMode="numeric"
+              value={row.seconds ?? ""}
+              disabled={disabled}
+              invalid={invalid}
+              gutterSize="2xs"
+              endAdornment="s"
+              onChange={(e) => edit({ seconds: e.target.value })}
+            />
+          </div>
         ) : bodyweight ? (
-          <span className="w-full text-sm text-secondary">Körpergewicht</span>
+          <span className="min-w-0 flex-[3] text-sm text-secondary">
+            Körpergewicht
+          </span>
         ) : (
-          <Input
-            aria-label={`${name} Gewicht`}
-            inputMode="decimal"
-            value={row.kg}
-            disabled={disabled}
-            invalid={invalid}
-            endAdornment="kg"
-            placeholder="offen"
-            onChange={(e) => edit({ kg: e.target.value })}
-          />
+          <div className="min-w-0 flex-[3]">
+            <Input
+              aria-label={`${name} Gewicht`}
+              inputMode="decimal"
+              value={row.kg}
+              disabled={disabled}
+              invalid={invalid}
+              gutterSize="2xs"
+              endAdornment="kg"
+              placeholder="offen"
+              onChange={(e) => edit({ kg: e.target.value })}
+            />
+          </div>
         )}
         {!hold && (
-          <Input
-            aria-label={`${name} Wiederholungen`}
-            inputMode="numeric"
-            value={row.reps}
-            disabled={disabled}
-            invalid={invalid}
-            endAdornment="×"
-            onChange={(e) => edit({ reps: e.target.value })}
-          />
+          <div className="min-w-0 flex-[2]">
+            <Input
+              aria-label={`${name} Wiederholungen`}
+              inputMode="numeric"
+              value={row.reps}
+              disabled={disabled}
+              invalid={invalid}
+              gutterSize="2xs"
+              endAdornment="×"
+              onChange={(e) => edit({ reps: e.target.value })}
+            />
+          </div>
         )}
         {/* Voluntary: without a start the beginning stays empty. */}
         {!row.done && !row.startedAt && (
@@ -603,13 +620,13 @@ function SetLine({
           </Button>
         )}
         {runningText(row, now) && (
-          <span className="shrink-0 text-sm font-medium whitespace-nowrap text-info">
+          <span className="shrink-0 text-sm font-medium whitespace-nowrap text-info max-[360px]:order-last max-[360px]:w-full max-[360px]:text-right">
             {runningText(row, now)}
           </span>
         )}
         {duration && (
           <span
-            className="shrink-0 text-sm text-secondary"
+            className="shrink-0 text-sm text-secondary max-[360px]:order-last max-[360px]:w-full max-[360px]:text-right"
             aria-label={`Satzdauer ${duration}`}
           >
             {duration}
