@@ -493,6 +493,8 @@ export const ArnoldHomeSchema = z.object({
       planned_runs: z.array(HomeRunDaySchema),
       next_run: HomeRunDaySchema.nullable(),
       has_run_plan: z.boolean(),
+      /** ISO weekdays (1 = Monday) of the plan's runs. Absent: older server. */
+      plan_run_weekdays: z.array(z.number().int().min(1).max(7)).optional(),
     })
     .nullable()
     .optional(),

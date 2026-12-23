@@ -45,5 +45,13 @@ export function homeRunsOf(data: ArnoldDataset): HomeRunInputs {
       distance_m: done ? run.distance_m : null,
     });
   }
-  return { has_run_plan: activeRunPlan(data) !== null, runs };
+  const plan = activeRunPlan(data);
+  const weekdays = (plan?.sessions ?? [])
+    .map((s) => s.preferred_weekday)
+    .filter((d) => d !== null);
+  return {
+    has_run_plan: plan !== null,
+    runs,
+    ...(weekdays.length ? { plan_weekdays: weekdays } : {}),
+  };
 }

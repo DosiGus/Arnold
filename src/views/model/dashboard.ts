@@ -390,6 +390,11 @@ function today(view: ArnoldDashboardView): DashboardToday[] {
   return out;
 }
 
+const listOf = (names: readonly string[]): string =>
+  names.length < 2
+    ? names.join("")
+    : `${names.slice(0, -1).join(", ")} und ${names.at(-1)}`;
+
 function todayNote(
   view: ArnoldDashboardView,
   rows: readonly DashboardToday[],
@@ -409,8 +414,11 @@ function todayNote(
           .filter(Boolean)
           .join(" · ")}`,
       };
+    const days = (day.plan_run_weekdays ?? []).map((d) => WEEKDAY_LONG[d - 1]!);
     return {
-      text: "Deine Läufe sind noch auf keinen Tag gelegt.",
+      text: days.length
+        ? `Laut Plan läufst du ${listOf(days)}. Die Läufe dieser Woche sind noch nicht eingetragen.`
+        : "Deine Läufe sind noch auf keinen Tag gelegt.",
       action: { label: "Laufwoche planen", ask: "Plane meine Laufwoche." },
     };
   }
