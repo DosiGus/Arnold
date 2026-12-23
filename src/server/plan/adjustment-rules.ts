@@ -240,7 +240,14 @@ export interface AdjustmentRequest {
    * The days of a week or range: only the sessions that fall on them are
    * adjusted. Absent: every session.
    */
-  period?: { start: string; end: string };
+  period?: AdjustmentPeriodDays;
+}
+
+export interface AdjustmentPeriodDays {
+  start: string;
+  end: string;
+  /** Already trained in a week (`trainedInWeek`): not due again in it. */
+  done?: TrainedInWeek;
 }
 
 /** A lighter week keeps this share of an exercise's sets, rounded up. */
@@ -338,33 +345,84 @@ const weekdayOfSession = (session: AdjustedSession): number | null =>
 export const hasWeekdays = (sessions: readonly AdjustedSession[]) =>
   sessions.every((s) => weekdayOfSession(s) !== null);
 
+export interface TrainedInWeek {
+  /** Monday of that week. */
+  week: string;
+  session_ids: ReadonlySet<string>;
+}
+
+/**
+ * The sessions of `sessions` that the week of `day` needs no more: trained up
+ * to that day, as often as the plan has them in a week. Only workouts stored by
+ * `asOf` count, so a card reads the same after later training.
+ */
+export function trainedInWeek(
+  workouts: ArnoldDataset["workouts"],
+  sessions: readonly AdjustedSession[],
+  daysPerWeek: number | null,
+  day: string,
+  asOf: string,
+): TrainedInWeek {
+  const week = weekStart(day);
+  // With usual weekdays each session comes once; else the rotation may repeat.
+  const perWeek = hasWeekdays(sessions)
+    ? 1
+    : Math.max(1, Math.ceil((daysPerWeek ?? 0) / sessions.length));
+  const times = new Map<string, number>();
+  for (const w of workouts)
+    if (
+      (w.activity_type ?? "strength") === "strength" &&
+      w.status === "completed" &&
+      w.session_id !== null &&
+      w.workout_date_local <= day &&
+      weekStart(w.workout_date_local) === week &&
+      w.created_at_utc <= asOf
+    )
+      times.set(w.session_id, (times.get(w.session_id) ?? 0) + 1);
+  return {
+    week,
+    session_ids: new Set(
+      sessions
+        .map((s) => s.session_id)
+        .filter((id) => (times.get(id) ?? 0) >= perWeek),
+    ),
+  };
+}
+
 /**
  * The sessions that fall on the days of a period, at most one week of them.
  * With usual weekdays: those on one of the days, in the order of the days.
  * Without (own and old plans): as many as the days hold at the plan's pace,
  * from the front of `sessions` (the caller puts the next one due first).
+ * A session already trained takes no place in the week it was trained.
  */
 export function sessionsInPeriod(
   sessions: AdjustedSession[],
-  period: { start: string; end: string },
+  period: AdjustmentPeriodDays,
 ): AdjustedSession[] {
   const days = daysBetween(period.start, period.end) + 1;
+  const trained = (id: string, date: string) =>
+    period.done?.week === weekStart(date) && period.done.session_ids.has(id);
   if (!hasWeekdays(sessions))
-    return sessions.slice(
-      0,
-      Math.max(1, Math.ceil((sessions.length * Math.min(days, 7)) / 7)),
-    );
-  const weekdays = Array.from({ length: Math.min(days, 7) }, (_, i) => {
+    return sessions
+      .filter((s) => !trained(s.session_id, period.end))
+      .slice(
+        0,
+        Math.max(1, Math.ceil((sessions.length * Math.min(days, 7)) / 7)),
+      );
+  const picked: AdjustedSession[] = [];
+  for (let i = 0; i < days; i++) {
     const date = addDays(period.start, i);
-    return daysBetween(weekStart(date), date) + 1;
-  });
-  return sessions
-    .filter((s) => weekdays.includes(weekdayOfSession(s)!))
-    .sort(
-      (a, b) =>
-        weekdays.indexOf(weekdayOfSession(a)!) -
-        weekdays.indexOf(weekdayOfSession(b)!),
-    );
+    const weekday = daysBetween(weekStart(date), date) + 1;
+    for (const s of sessions)
+      if (
+        weekdayOfSession(s) === weekday &&
+        !picked.includes(s) &&
+        !trained(s.session_id, date)
+      )
+        picked.push(s);
+  }
+  return picked;
 }
 
 /**
@@ -795,11 +853,11 @@ export function adjustedSessionsV2(
       primary: [...e.primary_muscles],
       secondary: [...e.secondary_muscles],
     };
-  // Today: the rest of the active plan stays as it is. Otherwise the other
-  // sessions of the period, as already cut or still to be cut, and those
-  // outside the period as they are.
+  // Today and a named session: the rest of the active plan stays as it is.
+  // Otherwise the other sessions of the period, as already cut or still to be
+  // cut, and those outside the period as they are.
   const rest =
-    request.kind === "today"
+    request.kind === "today" || sessionId !== null
       ? sessions.filter((s) => s.session_id !== list[0]!.session_id)
       : null;
   const outside =

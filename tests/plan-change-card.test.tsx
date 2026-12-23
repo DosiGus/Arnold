@@ -28,7 +28,32 @@ import {
   planDecisionNote,
   type AdjustmentModel,
 } from "../src/views/model/plan-change";
-import { ChangeGroups } from "../src/views/live/card-plan-change";
+import {
+  ChangeGroups,
+  PlanChangeCard,
+} from "../src/views/live/card-plan-change";
+
+/** The card's three reads, answered by the test. */
+const host = vi.hoisted(() => ({
+  answers: {} as Record<string, () => unknown>,
+  load: null as null | (() => Promise<unknown>),
+  state: { data: null as unknown, failed: false },
+}));
+vi.mock("../src/views/arnold-client", async (original) => ({
+  ...(await original<object>()),
+  useArnoldTool: (name: string) => ({
+    call: async () => host.answers[name]!(),
+    pending: false,
+  }),
+}));
+// Static rendering runs no effects: the test runs the card's load itself.
+vi.mock("../src/views/live/card-kit", async (original) => ({
+  ...(await original<object>()),
+  useLoad: (load: () => Promise<unknown>) => {
+    host.load = load;
+    return { ...host.state, reload: async () => {} };
+  },
+}));
 
 vi.mock("skybridge/web", () => ({
   DataLLM: ({ children }: { children: unknown }) => children,
@@ -429,3 +454,65 @@ describe("C6: the chat learns what was tapped", () => {
     );
   });
 });
+
+describe("C4: the rendered card offers only what will work", () => {
+  /** Renders, loads as `useLoad` does, and renders what came of it. */
+  async function opened(check: () => unknown) {
+    host.answers = {
+      get_plan_editor_context: () => ({
+        active_plan_version_id: "a",
+        drafts: [{ plan_version_id: "d" }],
+        can_write: true,
+      }),
+      compare_plan_versions: () =>
+        comparison([change("plan_renamed", { before: "A", after: "B" })]),
+      validate_training_plan: check,
+    };
+    host.state = { data: null, failed: false };
+    const render = () =>
+      renderToStaticMarkup(
+        <PlanChangeCard onBack={noop} onAsk={noop} onChanged={noop} />,
+      );
+    render();
+    try {
+      host.state = { data: await host.load!(), failed: false };
+    } catch {
+      host.state = { data: null, failed: true };
+    }
+    return render();
+  }
+  const buttons = (page: string) =>
+    [...page.matchAll(/<button[^>]*>(.*?)<\/button>/gs)].map((m) =>
+      m[1]!.replace(/<[^>]+>/g, ""),
+    );
+
+  it("offers to take over a draft the check lets through", async () => {
+    const page = await opened(() => validation({}));
+    expect(buttons(page)).toContain("Übernehmen");
+  });
+
+  it("offers „Mit Arnold anpassen“ and the reason for a blocked one", async () => {
+    const page = await opened(() =>
+      validation({
+        valid: false,
+        activatable: false,
+        findings: [finding("hard", "Grund aus der Prüfung.", "So geht es.")],
+      }),
+    );
+    expect(page).toContain("Grund aus der Prüfung. So geht es.");
+    expect(buttons(page)).toContain("Mit Arnold anpassen");
+    expect(buttons(page)).toContain("Nicht übernehmen");
+    expect(buttons(page)).not.toContain("Übernehmen");
+  });
+
+  it("shows the load error, not the button, when the check fails", async () => {
+    const page = await opened(() => {
+      throw new Error("offline");
+    });
+    expect(page).toContain("Das lässt sich gerade nicht laden.");
+    expect(buttons(page)).toContain("Erneut versuchen");
+    expect(buttons(page)).not.toContain("Übernehmen");
+  });
+});
+
+const noop = () => {};

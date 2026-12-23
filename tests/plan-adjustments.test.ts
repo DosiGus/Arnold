@@ -5,10 +5,11 @@
  * The clock is fixed in every test; no test depends on the time or zone of
  * the machine it runs on.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { harness, type Harness } from "./fixtures/arnold-plan";
 import { planFixtureDataset } from "../src/server/plan/fixture";
 import { adjustmentModel } from "../src/views/model/plan-change";
+import type { ShortenRequest } from "../src/analytics/planner/types";
 import {
   adjustmentPeriod,
   appliesAt,
@@ -35,6 +36,20 @@ import {
   type ArnoldPlanAdjustment,
   type ArnoldPlanItem,
 } from "../src/shared/arnold-schema-v1";
+
+/** What `shorten` was asked with: the only trace of the other sessions' sets. */
+const cuts: ShortenRequest[] = [];
+vi.mock("../src/analytics/planner/shorten", async (original) => {
+  const real =
+    await original<typeof import("../src/analytics/planner/shorten")>();
+  return {
+    ...real,
+    shorten: (request: ShortenRequest) => {
+      cuts.push(request);
+      return real.shorten(request);
+    },
+  };
+});
 
 // Tuesday, 17 November 2026, 10:00 in Berlin.
 const NOW = "2026-11-17T09:00:00Z";
@@ -846,17 +861,22 @@ describe("time adjustments (W6-02)", () => {
 
 describe("an adjustment over days touches only their sessions (Befund C5)", () => {
   // Push Monday, Pull Thursday, Legs Saturday; NOW is a Tuesday.
-  const weekdays = () => {
+  const weekdays = (
+    other: Record<string, number> = {},
+    exercise: (e: ArnoldExercise) => ArnoldExercise = (e) => e,
+  ) => {
     const data = planFixtureDataset("active_ppl");
     const day: Record<string, number> = {
       "pfx-s-push": 1,
       "pfx-s-pull": 4,
       "pfx-s-legs": 6,
+      ...other,
     };
     return harness("active_ppl", {
       now: NOW,
       dataset: {
         ...data,
+        exercises: data.exercises.map(exercise),
         planItems: data.planItems.map((i) =>
           i.plan_version_id === "pfx-v2"
             ? { ...i, preferred_weekday: day[i.session_id] }
@@ -943,6 +963,121 @@ describe("an adjustment over days touches only their sessions (Befund C5)", () =
       true,
     );
     expect(view.sessions[0]!.minutes!).toBeLessThanOrEqual(20);
+  });
+
+  /** Logs today's (Tuesday's) training of one session through the service. */
+  async function train(h: Harness, sessionId: string) {
+    const trackerId = (await h.dataset()).config.tracker_id;
+    const logging = new WorkoutLoggingService({
+      mode: "fixture",
+      trackerId,
+      store: h.store,
+      authorization: new FixtureAuthorizationGuard(trackerId),
+      clock: () => new Date(NOW),
+    });
+    const logged = await logging.execute("log_workout", {
+      request_id: rid(),
+      workout_date_local: "2026-11-17",
+      timezone: TZ,
+      plan_version_id: "pfx-v2",
+      session_id: sessionId,
+      source: "ui",
+    });
+    expect(logged.error, logged.error?.message).toBeNull();
+  }
+  // Push Tuesday, Pull Thursday, Legs Saturday.
+  const tuesdayPush = () => weekdays({ "pfx-s-push": 2 });
+  const names = (v: { sessions: { session_name: string }[] }) =>
+    v.sessions.map((s) => s.session_name);
+
+  it("trained today: the rest of the week starts tomorrow", async () => {
+    const h = tuesdayPush();
+    await train(h, "pfx-s-push");
+    const view = await create(h, {
+      kind: "week",
+      sessions_per_week: 1,
+      minutes_per_session: 30,
+    });
+    expect(view.adjustment.start_date_local).toBe("2026-11-18");
+    expect(names(view)).toEqual(["Pull"]);
+    // Done is done: the trained session is not struck out.
+    expect(view.changes.map((c) => c.session_id)).not.toContain("pfx-s-push");
+  });
+
+  it("trained today: a range of today alone is refused like „today“", async () => {
+    const h = tuesdayPush();
+    await train(h, "pfx-s-push");
+    const before = await h.dataset();
+    for (const extra of [{}, { session_id: "pfx-s-legs" }]) {
+      const refused = await write(h, "create_plan_adjustment", {
+        request_id: rid(),
+        timezone: TZ,
+        ...oneDay("2026-11-17"),
+        ...extra,
+      });
+      expect(refused.error?.code).toBe("ALREADY_TRAINED_TODAY");
+    }
+    expect(await h.dataset()).toEqual(before);
+  });
+
+  it("a session trained early takes no place this week, but again next week", async () => {
+    // Thursday's Pull is done on Tuesday already.
+    const h = weekdays();
+    await train(h, "pfx-s-pull");
+    const week = await create(h, {
+      kind: "week",
+      sessions_per_week: 1,
+      minutes_per_session: 30,
+    });
+    expect(names(week)).toEqual(["Legs"]);
+    expect(week.changes.map((c) => c.session_id)).not.toContain("pfx-s-pull");
+    // Over the week's end it is due again, in the order of the days.
+    const over = await create(h, {
+      kind: "range",
+      start_date_local: "2026-11-18",
+      end_date_local: "2026-11-27",
+      minutes_per_session: 30,
+    });
+    expect(names(over)).toEqual(["Legs", "Push", "Pull"]);
+  });
+
+  it("a range across the week's end takes the days of both weeks", async () => {
+    // Saturday to Monday.
+    const view = await create(weekdays(), {
+      kind: "range",
+      start_date_local: "2026-11-21",
+      end_date_local: "2026-11-23",
+      minutes_per_session: 30,
+    });
+    expect(names(view)).toEqual(["Legs", "Push"]);
+  });
+
+  it("without weekdays a trained session takes no place either", async () => {
+    const h = harness("active_ppl", { now: NOW });
+    await train(h, "pfx-s-push");
+    const view = await create(h, { kind: "week", minutes_per_session: 30 });
+    expect(names(view).sort()).toEqual(["Legs", "Pull"]);
+    expect(view.changes.map((c) => c.session_id)).not.toContain("pfx-s-push");
+  });
+
+  it("a named session on one day does not count twice in the week", async () => {
+    // Legs named on Thursday (Pull's day): the other sessions of the week are
+    // Push and Pull, the same as when Legs is due on its own Saturday.
+    // The fixture's exercises name no muscles; give the squat its own.
+    const squatting = () =>
+      weekdays({}, (e) =>
+        e.exercise_id === "plan-fx-squat"
+          ? { ...e, primary_muscles: ["quads" as const] }
+          : e,
+      );
+    cuts.length = 0;
+    await create(squatting(), {
+      ...oneDay("2026-11-19", 30),
+      session_id: "pfx-s-legs",
+    });
+    await create(squatting(), oneDay("2026-11-21", 30));
+    expect(cuts).toHaveLength(2);
+    expect(cuts[0]!.week_sets_other).toEqual(cuts[1]!.week_sets_other);
   });
 
   it("says before the yes that a session cannot be made short enough", async () => {
