@@ -19,12 +19,15 @@ export const RUN_EXPERIENCES = [
 ] as const;
 export type RunExperience = (typeof RUN_EXPERIENCES)[number];
 
+/** Running for less than this is a beginner (owner: under one year). */
+export const BEGINNER_UNDER_MONTHS = 12;
+
 /**
- * Experience as the plan engine uses it. A beginner has under three months of
- * running experience or runs under about 15 km a week (spec "Wochenplanung";
- * 90 minutes a week at an easy pace); an advanced runner has at least two
- * years and at least four hours a week. Unknown input counts as beginner:
- * the cautious reading, never the other way round.
+ * Experience as the run engine uses it. A beginner has run for less than a
+ * year (owner's rule); how little they ran lately says nothing about that, a
+ * break is a re-entry (`weekContext`). An advanced runner has at least two
+ * years and at least four hours a week. Unknown months count as beginner: the
+ * cautious reading, never the other way round.
  */
 export function runExperience(profile: {
   readonly running_experience_months: number | null;
@@ -32,9 +35,8 @@ export function runExperience(profile: {
 }): RunExperience {
   const months = profile.running_experience_months;
   const minutes = profile.base_minutes_per_week;
-  if (months === null || minutes === null) return "beginner";
-  if (months < 3 || minutes < 90) return "beginner";
-  if (months >= 24 && minutes >= 240) return "advanced";
+  if (months === null || months < BEGINNER_UNDER_MONTHS) return "beginner";
+  if (months >= 24 && minutes !== null && minutes >= 240) return "advanced";
   return "intermediate";
 }
 

@@ -9,6 +9,7 @@ import {
 import {
   modulesOf,
   normalizeKnownLoads,
+  type AddedGoal,
   type OnboardingProfile,
 } from "./onboarding-contract.js";
 
@@ -28,6 +29,24 @@ export function suggestionsForSetup(
     today,
   });
 }
+
+/** A goal the finish creates: a kept suggestion or one the user named. */
+export type SetupGoal = Pick<
+  SuggestedGoal,
+  "key" | "exercise_id" | "run_distance_m" | "target_value"
+> & { kind: AddedGoal["kind"] };
+
+/** The goals named during the setup, keyed like the suggestions. */
+export const addedSetupGoals = (
+  training: OnboardingProfile["training"],
+): SetupGoal[] =>
+  (training.added_goals ?? []).map((goal) => ({
+    key: `${goal.kind}:${goal.exercise_id ?? goal.run_distance_m ?? "self"}`,
+    kind: goal.kind,
+    exercise_id: goal.exercise_id ?? null,
+    run_distance_m: goal.run_distance_m ?? null,
+    target_value: goal.target_value,
+  }));
 
 /** The suggestions the user kept: all but the deselected ones. */
 export const chosenSetupGoals = (

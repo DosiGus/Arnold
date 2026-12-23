@@ -433,6 +433,13 @@ export const MobilityToolInputs = {
     workout_date_local: z.iso.date().optional(),
     /** Only what the user said; absent means unknown, never 0. */
     minutes: int.min(1).max(MOBILITY_LIMITS.logMinutesMax).optional(),
+    exercises_done: int
+      .min(1)
+      .max(MOBILITY_LIMITS.resultItems)
+      .optional()
+      .describe(
+        "Nur wenn der Nutzer nicht alle Übungen der geplanten Routine gemacht hat: wie viele er gemacht hat. Weglassen heißt alle.",
+      ),
     /** Only after the user said yes to logging the same routine twice that day. */
     confirm_duplicate: z.boolean().optional(),
     /** Zone of the user; decides "today" when no date is given. */

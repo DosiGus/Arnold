@@ -26,6 +26,7 @@ vi.mock("skybridge/web", () => ({
   useToolInfo: () => ({ isPending: true }),
   useOpenExternal: () => () => {},
   useSendFollowUpMessage: () => () => {},
+  useViewState: (initial: unknown) => [initial, () => {}],
 }));
 
 const noop = () => {};

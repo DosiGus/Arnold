@@ -13,6 +13,7 @@ import {
   useArnoldTool,
 } from "../arnold-client.js";
 import type { PlanChangeRow } from "../../shared/plan-change-rows.js";
+import { DOUBLE_TAP_MS } from "../model/onboarding.js";
 import { requestIds } from "../model/writes.js";
 import { Box, ScreenHeader } from "../onboarding/screens.js";
 
@@ -174,6 +175,21 @@ export function LoadError({
       </Button>
     </Card>
   );
+}
+
+/**
+ * False for a moment after a question appears (or changes), so the second
+ * half of a double tap cannot answer it.
+ */
+export function useArmed(question: unknown): boolean {
+  const [armed, setArmed] = useState<unknown>(null);
+  useEffect(() => {
+    setArmed(null);
+    if (!question) return;
+    const timer = setTimeout(() => setArmed(() => question), DOUBLE_TAP_MS);
+    return () => clearTimeout(timer);
+  }, [question]);
+  return !!question && armed === question;
 }
 
 /** One read when the card opens, and again on `reload`. */

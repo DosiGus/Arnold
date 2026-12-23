@@ -254,6 +254,7 @@ describe("rate_workout before the account is set up", () => {
     let ran = false;
     gateUntilSetUp(server, {
       setupRequired: async () => true,
+      setupAwaitsFinish: async () => false,
     } as unknown as OnboardingService).registerTool(
       "rate_workout",
       {},

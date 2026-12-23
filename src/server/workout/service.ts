@@ -1038,6 +1038,25 @@ export class WorkoutLoggingService {
             "VALIDATION_ERROR",
             "Startzeit passt nicht zum angegebenen lokalen Trainingsdatum.",
           );
+        // Two cards (or card and chat) must not open the same training twice.
+        const running = data.workouts.filter(
+          (w) =>
+            w.status === "in_progress" &&
+            isStrengthWorkout(w) &&
+            w.workout_date_local === input.workout_date_local &&
+            (session !== null
+              ? w.session_id === session
+              : w.session_id === null &&
+                normalize(w.session_name_snapshot ?? "") ===
+                  normalize(input.session_name)),
+        );
+        if (running.length && !input.confirm_duplicate)
+          throw new WriteError(
+            "DUPLICATE_WORKOUT",
+            `„${input.session_name}“ läuft für ${input.workout_date_local} schon. Es wurde nichts gespeichert. Mit dieser workout_id weitermachen (log_workout_sets); nur wenn der Nutzer ausdrücklich ein zweites Training will, mit confirm_duplicate: true erneut senden.`,
+            false,
+            running.map((w) => `workout_id=${w.workout_id}`),
+          );
         result.workout = ArnoldWorkoutSchema.parse({
           ...technical,
           workout_id: this.id(),
@@ -1124,6 +1143,22 @@ export class WorkoutLoggingService {
                 )
                 .map((s) => s.set_number),
             ) + 1;
+          // A named set number is one place in the training: whoever sends it
+          // again (another card, a retry under a new id) must not add a set.
+          if (
+            spec.set_number !== undefined &&
+            same.some(
+              (s) =>
+                s.status === "active" &&
+                s.set_number === number &&
+                s.side === spec.side &&
+                s.set_type === spec.set_type,
+            )
+          )
+            throw new WriteError(
+              "REVISION_CONFLICT",
+              `Satz ${number} von „${exercise.name_de}“ ist schon gespeichert. Es wurde nichts gespeichert. Datensatz erneut laden.`,
+            );
           const row = this.validateSet(
             {
               ...spec,
@@ -1243,6 +1278,31 @@ export class WorkoutLoggingService {
             "VALIDATION_ERROR",
             "Workout-Ende liegt vor dem lokalen Trainingstag.",
           );
+        // The same session is already saved for that day (the watch or the chat
+        // was faster): ask, as log_workout does.
+        if (operation === "complete_workout") {
+          const finish = WriteInputs.complete_workout.parse(raw);
+          const name = before.session_name_snapshot ?? "";
+          const twins = data.workouts.filter(
+            (w) =>
+              w.status === "completed" &&
+              isStrengthWorkout(w) &&
+              w.workout_date_local === before.workout_date_local &&
+              normalize(w.session_name_snapshot ?? "") === normalize(name),
+          );
+          if (isStrengthWorkout(before) && twins.length) {
+            if (!finish.confirm_duplicate)
+              throw new WriteError(
+                "DUPLICATE_WORKOUT",
+                `„${name}“ ist für ${before.workout_date_local} schon gespeichert (workout_id ${twins.map((w) => w.workout_id).join(", ")}). Das laufende Training ist noch offen, seine Sätze bleiben. Den Nutzer fragen: zusätzlich abschließen (confirm_duplicate: true), danach auf Wunsch das frühere zurücknehmen (void_workout), oder das laufende abbrechen (cancel_workout).`,
+                false,
+                twins.map((w) => `workout_id=${w.workout_id}`),
+              );
+            result.warnings.push(
+              `Für diesen Tag sind jetzt ${twins.length + 1} Trainings „${name}“ gespeichert.`,
+            );
+          }
+        }
         result.workout = ArnoldWorkoutSchema.parse({
           ...before,
           status: operation === "complete_workout" ? "completed" : "cancelled",

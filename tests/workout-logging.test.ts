@@ -87,6 +87,7 @@ function faulty(
     audit: memory.audit,
     read: () => memory.read(),
     hasOperation: (id) => memory.hasOperation(id),
+    plansCreatedBy: (prefix) => memory.plansCreatedBy(prefix),
     async write(work) {
       writes++;
       const failing = pending;
@@ -419,7 +420,7 @@ describe("sets and execution semantics", () => {
         workout_id: w.workout_id,
         sets: [setInput({ set_number: 1 })],
       }),
-      "VALIDATION_ERROR",
+      "REVISION_CONFLICT",
     );
     code(
       await r.service.logWorkoutSets({
@@ -777,7 +778,14 @@ describe("idempotency, concurrency and recovery", () => {
     const f = faulty(undefined, "unreachable");
     const svc = custom(f.store);
     code(await svc.startWorkout(startInput()), "STORAGE_UNAVAILABLE");
-    ok(await svc.startWorkout(startInput({ request_id: "different" })));
+    ok(
+      await svc.startWorkout(
+        startInput({
+          request_id: "different",
+          session_name: "Anderes Training",
+        }),
+      ),
+    );
     ok(await svc.startWorkout(startInput()));
     expect((await f.memory.read()).workouts).toHaveLength(2);
   });
@@ -966,6 +974,7 @@ describe("additional safety boundaries", () => {
       audit: empty.audit,
       read: () => empty.read(),
       hasOperation: (id) => empty.hasOperation(id),
+      plansCreatedBy: (prefix) => empty.plansCreatedBy(prefix),
       write: (work) =>
         empty.write((tx) =>
           work({
@@ -998,5 +1007,101 @@ describe("additional safety boundaries", () => {
     expect(replay.replayed).toBe(true);
     expect(replay.result?.sets[0].load_kg).toBe(70);
     expect((await r.store.read()).sets[0].load_kg).toBe(80);
+  });
+});
+
+describe("a training written set by set from a card", () => {
+  const today = (r: { store: ArnoldStore }) =>
+    r.store
+      .read()
+      .then((d) =>
+        d.workouts.filter((w) => w.workout_date_local === "2026-10-20"),
+      );
+
+  it("the same session does not run twice on one day without a yes", async () => {
+    const r = await running();
+    const again = await r.service.startWorkout(
+      startInput({ request_id: "start-2" }),
+    );
+    code(again, "DUPLICATE_WORKOUT");
+    expect(again.error?.details).toEqual([
+      `workout_id=${r.workout.workout_id}`,
+    ]);
+    ok(
+      await r.service.startWorkout(
+        startInput({ request_id: "start-3", confirm_duplicate: true }),
+      ),
+    );
+    // Another day or another session is no duplicate.
+    ok(
+      await r.service.startWorkout(
+        startInput({
+          request_id: "start-4",
+          workout_date_local: "2026-10-21",
+        }),
+      ),
+    );
+    expect(await today(r)).toHaveLength(2);
+  });
+
+  it("a named set number is stored once; without one the next is taken", async () => {
+    const r = await running();
+    const log = (request_id: string, extra = {}) =>
+      r.service.logWorkoutSets({
+        request_id,
+        workout_id: r.workout.workout_id,
+        sets: [setInput(extra)],
+      });
+    const [set] = ok(await log("a", { set_number: 1 })).sets;
+    code(await log("b", { set_number: 1 }), "REVISION_CONFLICT");
+    expect(ok(await log("c")).sets[0]!.set_number).toBe(2);
+    // A voided set gives its place back.
+    ok(
+      await r.service.voidSet({
+        request_id: "void",
+        set_id: set!.set_id,
+        expected_row_revision: set!.row_revision,
+      }),
+    );
+    ok(await log("d", { set_number: 1 }));
+  });
+
+  it("finishing asks when the session is already saved and never takes the old one back itself", async () => {
+    const r = await withSet();
+    const finish = (
+      request_id: string,
+      w: { workout_id: string; row_revision: number },
+      extra = {},
+    ) =>
+      r.service.completeWorkout({
+        request_id,
+        workout_id: w.workout_id,
+        expected_row_revision: w.row_revision,
+        ...extra,
+      });
+    const first = ok(await finish("done-1", r.workout)).workout!;
+    const second = ok(
+      await r.service.startWorkout(startInput({ request_id: "start-2" })),
+    ).workout!;
+    ok(
+      await r.service.logWorkoutSets({
+        request_id: "sets-2",
+        workout_id: second.workout_id,
+        sets: [setInput({ load_kg: 75 })],
+      }),
+    );
+    const asked = await finish("done-2", second);
+    code(asked, "DUPLICATE_WORKOUT");
+    expect(asked.error?.details).toEqual([`workout_id=${first.workout_id}`]);
+    // Its annotation says "only adds": taking back is void_workout's.
+    code(
+      await finish("done-3", second, { replaces_workout_id: first.workout_id }),
+      "VALIDATION_ERROR",
+    );
+    ok(await finish("done-4", second, { confirm_duplicate: true }));
+    expect((await today(r)).map((w) => w.status)).toEqual([
+      "completed",
+      "completed",
+    ]);
   });
 });

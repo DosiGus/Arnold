@@ -70,8 +70,8 @@ const CARD_BROKE =
 
 /**
  * What the card says when a call failed, by what failed:
- * - Arnold refused: its own words (a refused confirmation is worded for
- *   ChatGPT and names tools, so the card words that one itself);
+ * - Arnold refused: its own words (a refused proposal is worded for ChatGPT
+ *   and names tools, so the card words that one itself);
  * - Arnold's answer did not fit the contract: said as such;
  * - the host refused, ran out of time or lost the connection: that, with what
  *   to do (`build`: tap the button again);
@@ -84,7 +84,12 @@ export function setupErrorText(e: unknown, action?: "build"): string {
     return e.message;
   }
   if (!(e instanceof ArnoldCallError)) return CARD_BROKE;
-  if (e.code === "PLAN_PROPOSAL_INVALID")
+  // A refused confirmation says why in plain words; any other refused
+  // proposal is worded for ChatGPT.
+  if (
+    e.code === "PLAN_PROPOSAL_INVALID" &&
+    !e.message.startsWith("Der Plan lässt sich so nicht bestätigen.")
+  )
     return "Der Plan hat noch offene Punkte und lässt sich so nicht bestätigen. Ändere die genannte Einheit oder lass den Plan neu erstellen.";
   if (e.code === "CONTRACT_MISMATCH")
     return "Arnold hat in einer Form geantwortet, die diese Karte nicht versteht. Öffne die Karte im Chat neu und versuche es noch einmal.";
@@ -201,6 +206,15 @@ export function useSetup(
     opened.current = initial;
     if (freshnessOf(confirmed.current, initial) > 0) accept(initial);
   }, [initial, accept]);
+
+  // A chat shows its old cards with the result they once got: read what is
+  // stored now, so a finished setup does not stand there as an open step.
+  const { call: readNow } = readTool;
+  useEffect(() => {
+    readNow()
+      .then(accept)
+      .catch(() => undefined);
+  }, [readNow, accept]);
 
   // Made once: the calls of a tool and `accept` keep their identity.
   const [taps] = useState(() =>

@@ -2,8 +2,15 @@ import { Alert } from "@openai/apps-sdk-ui/components/Alert";
 import { Button } from "@openai/apps-sdk-ui/components/Button";
 import { Checkbox } from "@openai/apps-sdk-ui/components/Checkbox";
 import { Input } from "@openai/apps-sdk-ui/components/Input";
-import { useEffect, useRef, useState } from "react";
-import { DataLLM, useSendFollowUpMessage } from "skybridge/web";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import { DataLLM, useSendFollowUpMessage, useViewState } from "skybridge/web";
 import { PlanContextSchema } from "../../shared/plan-contract.js";
 import {
   WorkoutContextSchema,
@@ -11,43 +18,47 @@ import {
   type SessionProposal,
   type WorkoutContext,
 } from "../../shared/workout-contract.js";
-import { ArnoldCallError, localDate, useArnoldTool } from "../arnold-client.js";
-import type { OnboardingView, PlanKind } from "../demo/model.js";
+import {
+  ArnoldCallError,
+  localDate,
+  newRequestId,
+  useArnoldTool,
+} from "../arnold-client.js";
+import type { PlanKind } from "../demo/model.js";
 import { shortDate } from "../model/dashboard.js";
 import {
   cardMessage,
   cardioInput,
   cardioTitle,
   cardioUnitsOf,
-  hasSetTimes,
-  holdsOf,
-  logWorkoutInput,
-  newSetsOf,
-  openWorkoutOf,
+  exercisesForWorkout,
+  openTrainingOf,
+  openWorkoutsOf,
   proposalFor,
-  resumeRows,
-  rowsOf,
-  rpeInput,
-  savedTwinId,
-  trainingDayOf,
-  unusualQuestion,
   type CardioUnit,
-  type SaveOutcome,
-  type TrainingDraft,
+  type SessionExercise,
 } from "../model/training.js";
 import {
-  ScreenHeader,
-  SessionRpeAsk,
-  TrainingScreen,
-} from "../onboarding/screens.js";
+  TrainingSync,
+  UnsavedSchema,
+  type TrainingCalls,
+  type Unsaved,
+} from "../model/training-sync.js";
+import { ScreenHeader, SessionRpeAsk } from "../onboarding/screens.js";
+import { deviceZone, useArmed } from "./card-kit.js";
 import { dataChanged } from "./data-changed.js";
 import { draftOf, dropDraft } from "./drafts.js";
 import { LiveMobilityScreen } from "./mobility.js";
+import { TrainingScreen } from "./training-screen.js";
+
+type OpenWorkout = WorkoutContext["workouts"][number];
 
 type Props = {
-  view: OnboardingView;
   kind: PlanKind;
   sessionId: string | null;
+  /** A watch is paired. */
+  watch: boolean;
+  backup: Backup;
   onBack: () => void;
 };
 
@@ -83,33 +94,97 @@ const failureText = (e: unknown) =>
     ? cardMessage(e.message)
     : "Das Training ließ sich nicht speichern.";
 
-const refusedAs = (e: unknown, code: string) =>
-  e instanceof ArnoldCallError && e.code === code;
-
-/** Unusual values are stored only after the explicit yes. */
-const askUnusual = (
-  question: string,
-  confirmed: () => Promise<SaveOutcome>,
-): SaveOutcome => ({
-  question,
-  choices: [
-    { label: "Ja, so speichern", kind: "primary", run: confirmed },
-    { label: "Wert ändern", kind: "soft" },
-  ],
-});
+type Backup = {
+  read: () => Unsaved | null;
+  write: (unsaved: Unsaved | null) => void;
+};
 
 /**
- * "Training beenden" saves the ticked sets with one `log_workout`. A training
- * left open (started in the chat) is continued with `log_workout_sets` and
- * `complete_workout`.
+ * Ticks that did not reach Arnold yet, in the host's card state: they survive
+ * a reload of the card. Belongs above the screens, so it still hears that
+ * they were stored after the user went back.
  */
-function LiveStrength({ view, kind, sessionId, onBack }: Props) {
+export function useTrainingBackup(): Backup {
+  const [state, setState] = useViewState<{ unsaved_training?: unknown }>({});
+  const latest = useRef({ state, setState });
+  latest.current = { state, setState };
+  return useMemo(
+    () => ({
+      read: () =>
+        UnsavedSchema.safeParse(latest.current.state?.unsaved_training).data ??
+        null,
+      write: (unsaved) => {
+        const { state: now, setState: set } = latest.current;
+        if (
+          JSON.stringify(now?.unsaved_training ?? null) ===
+          JSON.stringify(unsaved)
+        )
+          return;
+        set((s) => ({ ...s, unsaved_training: unsaved }));
+      },
+    }),
+    [],
+  );
+}
+
+/** Values only typed so far belong to exactly this version of the session. */
+const sameSession = (t: TrainingSync, p: SessionProposal | null) =>
+  t.session.plan_version_id === p?.plan_version_id &&
+  t.session.session_id === p?.session_id;
+
+/** The training of this card; "back" and in again finds it as it was. */
+const RUNNING = "training";
+
+/**
+ * Strength training: opens today's session, or goes on with one that is
+ * already open. Every tick is stored right away (model/training-sync.ts).
+ */
+function LiveStrength({ sessionId, watch, backup, onBack }: Props) {
   const sendFollowUp = useSendFollowUpMessage();
-  const read = useArnoldTool("get_next_workout", WorkoutContextSchema);
-  const log = useArnoldTool("log_workout", WriteResponseSchema);
-  const begin = useArnoldTool("start_workout", WriteResponseSchema);
-  const addSets = useArnoldTool("log_workout_sets", WriteResponseSchema);
-  const finish = useArnoldTool("complete_workout", WriteResponseSchema);
+  const { call } = useArnoldTool("get_next_workout", WorkoutContextSchema);
+  const { call: start_workout } = useArnoldTool(
+    "start_workout",
+    WriteResponseSchema,
+  );
+  const { call: log_workout_sets } = useArnoldTool(
+    "log_workout_sets",
+    WriteResponseSchema,
+  );
+  const { call: update_set } = useArnoldTool("update_set", WriteResponseSchema);
+  const { call: void_set } = useArnoldTool("void_set", WriteResponseSchema);
+  const { call: complete_workout } = useArnoldTool(
+    "complete_workout",
+    WriteResponseSchema,
+  );
+  const { call: cancel_workout } = useArnoldTool(
+    "cancel_workout",
+    WriteResponseSchema,
+  );
+  const { call: void_workout } = useArnoldTool(
+    "void_workout",
+    WriteResponseSchema,
+  );
+  const calls = useMemo<TrainingCalls>(() => {
+    const tools = {
+      start_workout,
+      log_workout_sets,
+      update_set,
+      void_set,
+      complete_workout,
+      cancel_workout,
+      void_workout,
+    };
+    return { write: (tool, args) => tools[tool](args), read: call };
+  }, [
+    start_workout,
+    log_workout_sets,
+    update_set,
+    void_set,
+    complete_workout,
+    cancel_workout,
+    void_workout,
+    call,
+  ]);
   const plan = useArnoldTool("get_plan_editor_context", PlanContextSchema);
   /** Own cardio units of today the plan answer carries; none: nothing shown. */
   const [cardio, setCardio] = useState<CardioUnit[]>([]);
@@ -122,23 +197,175 @@ function LiveStrength({ view, kind, sessionId, onBack }: Props) {
       )
       .catch(() => setCardio([]));
   }, [readPlan]);
-  const cancel = useArnoldTool("cancel_workout", WriteResponseSchema);
+  const [context, setContext] = useState<WorkoutContext | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [training, setTraining] = useState<TrainingSync | null>(null);
+  const [notice, setNotice] = useState<string | undefined>();
+  /** The open training the user has to decide about. */
+  const [asking, setAsking] = useState<OpenWorkout | null>(null);
+  /** Its discarding, kept so that a second try is the same write. */
+  const discarding = useRef<TrainingSync | null>(null);
+  const [discardLost, setDiscardLost] = useState(false);
   /** Discarding an open training takes a second tap. */
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [discardFailed, setDiscardFailed] = useState<string | null>(null);
-  const discardId = useRef(crypto.randomUUID());
-  const [context, setContext] = useState<WorkoutContext | null>(null);
-  const [failed, setFailed] = useState(false);
-  /** Answer to "continue the open training?"; null while not asked. */
-  const [resume, setResume] = useState<boolean | null>(null);
-  /** The session on screen: saving moves `sessionId` on to the next one. */
-  const shown = useRef<string | null>(null);
-  const { call } = read;
-  useEffect(() => {
-    call()
-      .then(setContext)
-      .catch(() => setFailed(true));
+  const [busy, setBusy] = useState(false);
+  const discardArmed = useArmed(confirmDiscard);
+
+  const create = (
+    session: TrainingSync["session"],
+    exercises: readonly SessionExercise[],
+    more: { separate?: boolean; date?: string } = {},
+  ) =>
+    new TrainingSync({
+      session,
+      exercises,
+      calls,
+      requestId: newRequestId,
+      today: localDate,
+      timezone: deviceZone(),
+      ...more,
+    });
+
+  /** Shows a training and keeps it, with everything not stored yet. */
+  const show = (next: TrainingSync) => {
+    const draft = draftOf<TrainingSync>(RUNNING);
+    draft.value = next;
+    let phase = next.snapshot().phase;
+    next.subscribe(() => {
+      if (draftOf<TrainingSync>(RUNNING).value !== next) return;
+      backup.write(next.unsaved());
+      const now = next.snapshot().phase;
+      if (now === phase) return;
+      phase = now;
+      if (now === "saved" || now === "discarded") dropDraft(RUNNING);
+      dataChanged();
+    });
+    backup.write(next.unsaved());
+    setAsking(null);
+    setTraining(next);
+  };
+
+  const resumed = async (c: WorkoutContext, open: OpenWorkout) => {
+    const proposal =
+      c.proposals.find((p) => p.session_id === open.session_id) ?? null;
+    const next = create(
+      {
+        plan_version_id: open.plan_version_id,
+        session_id: open.session_id,
+        session_name:
+          open.session_name_snapshot ?? proposal?.session_name ?? "Training",
+      },
+      exercisesForWorkout(proposal, open, c.plan_items),
+    );
+    await next.open(open.workout_id);
+    return next;
+  };
+
+  const resume = async (c: WorkoutContext, open: OpenWorkout) => {
+    const next = await resumed(c, open);
+    const unsaved = backup.read();
+    const mine =
+      unsaved?.date === open.workout_date_local &&
+      unsaved.session === next.session.session_name;
+    if (unsaved && mine) next.restore(unsaved, c.exercises);
+    setNotice(
+      open.workout_date_local === localDate()
+        ? undefined
+        : `Fortgesetzt: Training vom ${shortDate(open.workout_date_local)}.`,
+    );
+    show(next);
+    if (mine) void next.work();
+  };
+
+  const begin = (c: WorkoutContext, separate: boolean) => {
+    const unsaved = backup.read();
+    if (unsaved) {
+      // Ticks of this card that never arrived come first, on their own day.
+      const p = c.proposals.find((x) => x.session_name === unsaved.session);
+      const next = create(
+        {
+          plan_version_id: p?.plan_version_id ?? null,
+          session_id: p?.session_id ?? null,
+          session_name: unsaved.session,
+        },
+        p?.exercises ?? [],
+        { separate, date: unsaved.date },
+      );
+      next.restore(unsaved, c.exercises);
+      setNotice(
+        unsaved.date === localDate()
+          ? undefined
+          : `Training vom ${shortDate(unsaved.date)}.`,
+      );
+      return show(next);
+    }
+    const proposal = proposalFor(c, sessionId);
+    setAsking(null);
+    if (proposal) show(create(proposal, proposal.exercises, { separate }));
+  };
+
+  const load = useCallback(async () => {
+    setFailed(false);
+    try {
+      const c = await call();
+      setContext(c);
+      const today = localDate();
+      const kept = draftOf<TrainingSync>(RUNNING).value;
+      const state = kept?.snapshot();
+      if (
+        kept &&
+        ((state?.phase === "closed" && kept.loose() > 0) ||
+          (state?.phase === "open" &&
+            (state.date ?? today) === today &&
+            (state.workoutId ||
+              kept.unsaved() ||
+              (kept.touched() &&
+                sameSession(kept, proposalFor(c, sessionId))))))
+      ) {
+        // Without an answer the ticks still show, and are sent again.
+        if (state?.phase === "open" && state.workoutId)
+          await kept.open(state.workoutId).catch(() => undefined);
+        setTraining(kept);
+        return void kept.work();
+      }
+      const unsaved = backup.read();
+      if (unsaved) {
+        // Ticks that never arrived go first: into the training they belong
+        // to, else as one of their own. No other training may push them out.
+        const home = openWorkoutsOf(c).find(
+          (w) =>
+            w.workout_date_local === unsaved.date &&
+            w.session_name_snapshot === unsaved.session,
+        );
+        return home ? await resume(c, home) : begin(c, false);
+      }
+      const open = await openTrainingOf(
+        c,
+        proposalFor(c, sessionId)?.session_id ?? null,
+        today,
+        call,
+      );
+      if (!open) return begin(c, false);
+      if (!open.ask) return await resume(c, open.workout);
+      setAsking(open.workout);
+    } catch {
+      setFailed(true);
+    }
+    // One look when the screen opens; later answers must not swap the
+    // training on screen for the next session.
   }, [call]);
+  useEffect(() => {
+    void load();
+  }, [load]);
+  // Leaving: what was typed last goes out, the overview shows the new sets.
+  useEffect(
+    () => () => {
+      training?.leave();
+      if (training?.snapshot().workoutId) dataChanged();
+    },
+    [training],
+  );
 
   const message = (children: React.ReactNode) => (
     <div className="flex flex-col gap-4">
@@ -148,260 +375,157 @@ function LiveStrength({ view, kind, sessionId, onBack }: Props) {
   );
   if (failed)
     return message(
-      <Alert
-        color="danger"
-        variant="soft"
-        title="Dein Training lässt sich gerade nicht laden."
-      />,
-    );
-  if (!context)
-    return message(
-      <p className="m-0 text-secondary">Training wird geladen …</p>,
-    );
-
-  const open = openWorkoutOf(context);
-  const openProposal = open
-    ? context.proposals.find((p) => p.session_id === open.session_id)
-    : undefined;
-  if (open && openProposal) {
-    if (resume === null)
-      return message(
-        <>
-          <p className="m-0 text-secondary">
-            Du hast ein offenes Training vom{" "}
-            {shortDate(open.workout_date_local)} ({openProposal.session_name}).
-          </p>
-          <Button color="primary" block onClick={() => setResume(true)}>
-            Fortsetzen
-          </Button>
-          <Button
-            color="secondary"
-            variant="soft"
-            block
-            onClick={() => setResume(false)}
-          >
-            Neues Training
-          </Button>
-          <Button
-            color="danger"
-            variant={confirmDiscard ? "soft" : "ghost"}
-            block
-            loading={cancel.pending}
-            onClick={() => {
-              if (!confirmDiscard) return setConfirmDiscard(true);
-              setDiscardFailed(null);
-              cancel
-                .call({
-                  request_id: discardId.current,
-                  workout_id: open.workout_id,
-                  expected_row_revision: open.row_revision,
-                })
-                .then(() => {
-                  dropDraft(`resume:${open.workout_id}`);
-                  dataChanged();
-                  return call().then(setContext);
-                })
-                .catch((e) => {
-                  setDiscardFailed(failureText(e));
-                })
-                .finally(() => setConfirmDiscard(false));
-            }}
-          >
-            {confirmDiscard ? "Wirklich verwerfen?" : "Offenes verwerfen"}
-          </Button>
-          {discardFailed && (
-            <Alert color="danger" variant="soft" title={discardFailed} />
-          )}
-        </>,
-      );
-    if (resume)
-      return (
-        <ResumedTraining
-          view={view}
-          kind={kind}
-          onBack={onBack}
-          workoutId={open.workout_id}
-          proposal={openProposal}
-        />
-      );
-  }
-
-  const proposal = proposalFor(context, shown.current ?? sessionId);
-  shown.current ??= proposal?.session_id ?? null;
-  if (!proposal)
-    return message(
       <>
-        <p className="m-0 text-secondary">
-          Dein Plan hat gerade keine Krafteinheit.
-        </p>
+        <Alert
+          color="danger"
+          variant="soft"
+          title="Dein Training lässt sich gerade nicht laden."
+        />
         <Button
           color="secondary"
           variant="soft"
           block
-          onClick={() => void sendFollowUp("Was steht heute an?")}
+          onClick={() => void load()}
         >
-          Im Chat fragen
+          Erneut versuchen
         </Button>
       </>,
     );
-  const key = `workout:${localDate()}:${proposal.plan_version_id}:${proposal.session_id}`;
-  const draft = draftOf<TrainingDraft>(key);
-  const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  /**
-   * Set times only travel with `log_workout_sets`: when a set was started the
-   * training is stored as start, sets, complete. Each step has its own
-   * request id, so a repeat after a lost answer is the same write.
-   */
-  const withTimes = async (
-    rows: TrainingDraft["rows"],
-    rpe: number | null,
-  ): Promise<SaveOutcome> => {
-    const built = newSetsOf(proposal, rows);
-    if (!built.ok) return built.error;
-    const attempt = async (confirmed: boolean): Promise<SaveOutcome> => {
-      try {
-        const started = await begin.call({
-          request_id: `${draft.requestId}-start`,
-          workout_date_local: localDate(),
-          timezone,
-          session_name: proposal.session_name,
-          plan_version_id: proposal.plan_version_id,
-          session_id: proposal.session_id,
-        });
-        const workout = started.result?.workout;
-        if (!workout) return "Das Training ließ sich nicht speichern.";
-        const added = await addSets.call({
-          request_id: `${draft.requestId}-sets${confirmed ? "-unusual" : ""}`,
-          workout_id: workout.workout_id,
-          sets: built.sets,
-          ...(confirmed ? { confirm_unusual_values: true } : {}),
-        });
-        await finish.call({
-          request_id: `${draft.requestId}-done`,
-          workout_id: workout.workout_id,
-          expected_row_revision:
-            added.result?.workout?.row_revision ?? workout.row_revision,
-          ...rpeInput(rpe),
-        });
-        dropDraft(key);
-        dataChanged();
-        return null;
-      } catch (e) {
-        return refusedAs(e, "CONFIRMATION_REQUIRED")
-          ? askUnusual(unusualQuestion(proposal, rows), () => attempt(true))
-          : failureText(e);
-      }
-    };
-    return attempt(false);
-  };
-  return (
-    <div className="flex flex-col gap-4">
-      <DataLLM content={cardText(proposal)}>
+  if (context && training)
+    return (
+      <div className="flex flex-col gap-4">
+        <RunningText training={training} />
         <TrainingScreen
-          view={view}
-          kind={kind}
+          training={training}
+          catalog={context.exercises}
+          watch={watch}
+          notice={notice}
           onBack={onBack}
-          liveDay={trainingDayOf(proposal)}
-          holds={holdsOf(proposal)}
-          initialRows={draft.value?.rows ?? rowsOf(proposal)}
-          initialRpe={draft.value?.rpe ?? null}
-          onRowsChange={(rows) => {
-            draft.value = { rows, rpe: draft.value?.rpe ?? null };
-          }}
-          onRpeChange={(rpe) => {
-            draft.value = { rows: draft.value?.rows ?? rowsOf(proposal), rpe };
-          }}
-          onFinish={async (rows, rpe) => {
-            if (hasSetTimes(rows)) return withTimes(rows, rpe);
-            const built = logWorkoutInput(proposal, rows, {
-              requestId: draft.requestId,
-              date: localDate(),
-              timezone,
-              sessionRpe: rpe,
-            });
-            if (!built.ok) return built.error;
-            // Every answer of the user is a new input with its own request id.
-            const attempt = async (
-              extra: Record<string, unknown>,
-              answered: string,
-            ): Promise<SaveOutcome> => {
-              try {
-                await log.call({
-                  ...built.input,
-                  ...extra,
-                  request_id: `${draft.requestId}${answered}`,
-                });
-                dropDraft(key);
-                dataChanged();
-                return null;
-              } catch (e) {
-                if (refusedAs(e, "CONFIRMATION_REQUIRED"))
-                  return askUnusual(unusualQuestion(proposal, rows), () =>
-                    attempt(
-                      { ...extra, confirm_unusual_values: true },
-                      `${answered}-unusual`,
-                    ),
-                  );
-                if (refusedAs(e, "DUPLICATE_WORKOUT"))
-                  return askDuplicate(
-                    (e as ArnoldCallError).details,
-                    extra,
-                    answered,
-                  );
-                return failureText(e);
-              }
-            };
-            const askDuplicate = async (
-              details: readonly string[],
-              extra: Record<string, unknown>,
-              answered: string,
-            ): Promise<SaveOutcome> => {
-              const id = savedTwinId(details);
-              // Replacing needs the saved training's current revision.
-              let twin: WorkoutContext["workout"] = null;
-              try {
-                if (id) twin = (await call({ workout_id: id })).workout;
-              } catch (e) {
-                return failureText(e);
-              }
-              const replace = twin && {
-                label: "Gespeichertes ersetzen",
-                kind: "primary" as const,
-                run: () =>
-                  attempt(
-                    {
-                      ...extra,
-                      replaces_workout_id: twin.workout_id,
-                      expected_row_revision: twin.row_revision,
-                    },
-                    `${answered}-replace`,
-                  ),
-              };
-              return {
-                question: `„${proposal.session_name}“ ist für heute schon gespeichert.`,
-                choices: [
-                  ...(replace ? [replace] : []),
-                  {
-                    label: "Zusätzlich speichern",
-                    kind: "soft",
-                    run: () =>
-                      attempt(
-                        { ...extra, confirm_duplicate: true },
-                        `${answered}-again`,
-                      ),
-                  },
-                  { label: "Abbrechen", kind: "ghost" },
-                ],
-              };
-            };
-            return attempt({}, "");
-          }}
         />
-      </DataLLM>
-      {cardio.map((unit) => (
-        <LiveCardio key={unit.sessionId} unit={unit} />
-      ))}
-    </div>
+        {cardio.map((unit) => (
+          <LiveCardio key={unit.sessionId} unit={unit} />
+        ))}
+      </div>
+    );
+  if (context && asking)
+    return message(
+      <>
+        <p className="m-0 text-secondary">
+          Du hast ein offenes Training vom{" "}
+          {shortDate(asking.workout_date_local)} (
+          {asking.session_name_snapshot ?? "Training"}).
+        </p>
+        <Button
+          color="primary"
+          block
+          disabled={busy || discardLost}
+          onClick={() => {
+            setBusy(true);
+            resume(context, asking)
+              .catch(() => setFailed(true))
+              .finally(() => setBusy(false));
+          }}
+        >
+          Fortsetzen
+        </Button>
+        <Button
+          color="secondary"
+          variant="soft"
+          block
+          disabled={busy || discardLost}
+          onClick={() => begin(context, true)}
+        >
+          Neues Training
+        </Button>
+        <Button
+          color="danger"
+          variant={confirmDiscard ? "soft" : "ghost"}
+          block
+          loading={busy}
+          disabled={confirmDiscard && !discardArmed}
+          onClick={() => {
+            if (!confirmDiscard) return setConfirmDiscard(true);
+            setDiscardFailed(null);
+            setBusy(true);
+            (discarding.current
+              ? Promise.resolve(discarding.current)
+              : resumed(context, asking)
+            )
+              .then((t) => {
+                discarding.current = t;
+                return t.discard();
+              })
+              .then((error) => {
+                // Without an answer it may be gone already: only another try
+                // tells, so the other two ways wait for it.
+                setDiscardLost(
+                  discarding.current?.snapshot().pending === "discard",
+                );
+                if (error) return setDiscardFailed(error);
+                discarding.current = null;
+                setAsking(null);
+                dataChanged();
+                return load();
+              })
+              .catch(() =>
+                setDiscardFailed(
+                  "Das Verwerfen kam nicht an. Versuche es noch einmal.",
+                ),
+              )
+              .finally(() => {
+                setBusy(false);
+                setConfirmDiscard(false);
+              });
+          }}
+        >
+          {confirmDiscard ? "Wirklich verwerfen?" : "Offenes verwerfen"}
+        </Button>
+        {discardFailed && (
+          <Alert color="danger" variant="soft" title={discardFailed} />
+        )}
+      </>,
+    );
+  if (!context || proposalFor(context, sessionId))
+    return message(
+      <p className="m-0 text-secondary">Training wird geladen …</p>,
+    );
+  return message(
+    <>
+      <p className="m-0 text-secondary">
+        Dein Plan hat gerade keine Krafteinheit.
+      </p>
+      <Button
+        color="secondary"
+        variant="soft"
+        block
+        onClick={() => void sendFollowUp("Was steht heute an?")}
+      >
+        Im Chat fragen
+      </Button>
+    </>,
+  );
+}
+
+/** What the chat knows of the card: above all, not to log the sets again. */
+function RunningText({ training }: { training: TrainingSync }) {
+  const { phase, rows, date } = useSyncExternalStore(
+    training.subscribe,
+    training.snapshot,
+    training.snapshot,
+  );
+  const all = Object.values(rows).flat();
+  const done = all.filter((r) => r.done).length;
+  const name = training.session.session_name;
+  return (
+    <DataLLM
+      content={
+        phase === "saved"
+          ? `Trainingskarte: ${name} beendet, ${done} Sätze gespeichert.`
+          : phase === "open"
+            ? `Trainingskarte: ${name}${date ? ` vom ${date}` : ""}, ${done} von ${all.length} Sätzen abgehakt. Die Karte speichert jeden abgehakten Satz selbst, nicht noch einmal eintragen.`
+            : `Trainingskarte: ${name}, nicht mehr offen.`
+      }
+    />
   );
 }
 
@@ -505,19 +629,6 @@ function LiveCardio({ unit }: { unit: CardioUnit }) {
               >
                 Cardio speichern
               </Button>
-              <Button
-                color="secondary"
-                variant="ghost"
-                block
-                disabled={log.pending}
-                onClick={() => {
-                  setRpe(null);
-                  keep({ rpe: null });
-                  void save(null);
-                }}
-              >
-                Überspringen
-              </Button>
             </>
           )}
           {!done && failure && (
@@ -526,104 +637,5 @@ function LiveCardio({ unit }: { unit: CardioUnit }) {
         </>
       )}
     </section>
-  );
-}
-
-const cardText = (proposal: SessionProposal) =>
-  `Trainingskarte: ${proposal.session_name} mit ${proposal.exercises.length} Übungen, Werte aus Arnolds Vorschlag.`;
-
-function ResumedTraining({
-  view,
-  kind,
-  onBack,
-  workoutId,
-  proposal,
-}: {
-  view: OnboardingView;
-  kind: PlanKind;
-  onBack: () => void;
-  workoutId: string;
-  proposal: SessionProposal;
-}) {
-  const read = useArnoldTool("get_next_workout", WorkoutContextSchema);
-  const add = useArnoldTool("log_workout_sets", WriteResponseSchema);
-  const complete = useArnoldTool("complete_workout", WriteResponseSchema);
-  const [context, setContext] = useState<WorkoutContext | null>(null);
-  const [failed, setFailed] = useState(false);
-  const { call } = read;
-  useEffect(() => {
-    call({ workout_id: workoutId })
-      .then(setContext)
-      .catch(() => setFailed(true));
-  }, [call, workoutId]);
-  const workout = context?.workout;
-  if (failed || (context && !workout))
-    return (
-      <Alert
-        color="danger"
-        variant="soft"
-        title="Dein Training lässt sich gerade nicht laden."
-      />
-    );
-  if (!context || !workout)
-    return <p className="m-0 text-secondary">Training wird geladen …</p>;
-  const key = `resume:${workoutId}`;
-  const draft = draftOf<TrainingDraft>(key);
-  return (
-    <DataLLM content={cardText(proposal)}>
-      <TrainingScreen
-        view={view}
-        kind={kind}
-        onBack={onBack}
-        liveDay={trainingDayOf(proposal)}
-        holds={holdsOf(proposal)}
-        initialRows={draft.value?.rows ?? resumeRows(proposal, context.sets)}
-        initialRpe={draft.value?.rpe ?? null}
-        notice={`Fortgesetzt: Training vom ${shortDate(workout.workout_date_local)} – grau abgehakte Sätze sind schon gespeichert.`}
-        onRowsChange={(rows) => {
-          draft.value = { rows, rpe: draft.value?.rpe ?? null };
-        }}
-        onRpeChange={(rpe) => {
-          draft.value = {
-            rows: draft.value?.rows ?? resumeRows(proposal, context.sets),
-            rpe,
-          };
-        }}
-        onFinish={async (rows, rpe) => {
-          const built = newSetsOf(proposal, rows);
-          if (!built.ok) return built.error;
-          const attempt = async (confirmed: boolean): Promise<SaveOutcome> => {
-            try {
-              let revision = workout.row_revision;
-              if (built.sets.length) {
-                const res = await add.call({
-                  request_id: `${draft.requestId}-sets${confirmed ? "-unusual" : ""}`,
-                  workout_id: workoutId,
-                  sets: built.sets,
-                  ...(confirmed ? { confirm_unusual_values: true } : {}),
-                });
-                revision = res.result?.workout?.row_revision ?? revision;
-              }
-              await complete.call({
-                request_id: `${draft.requestId}-done`,
-                workout_id: workoutId,
-                expected_row_revision: revision,
-                ...rpeInput(rpe),
-              });
-              dropDraft(key);
-              dataChanged();
-              return null;
-            } catch (e) {
-              return refusedAs(e, "CONFIRMATION_REQUIRED")
-                ? askUnusual(unusualQuestion(proposal, rows), () =>
-                    attempt(true),
-                  )
-                : failureText(e);
-            }
-          };
-          return attempt(false);
-        }}
-      />
-    </DataLLM>
   );
 }

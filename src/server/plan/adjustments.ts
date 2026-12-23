@@ -44,7 +44,7 @@ import { recoveryFor } from "../../shared/write-recovery.js";
 import { formatShortDay } from "../../shared/arnold-format.js";
 import { prepareAnalyticsInput } from "../../analytics/eligibility.js";
 import { nextSession } from "../../analytics/home.js";
-import { addDays, daysBetween } from "../../analytics/period.js";
+import { addDays, daysBetween, weekStart } from "../../analytics/period.js";
 import {
   WriteError,
   fingerprint,
@@ -61,11 +61,15 @@ import { PlanError } from "./errors.js";
 import {
   adjustedSessionsV2,
   adjustmentPeriod,
+  adjustmentBudget,
   appliesAt,
+  hasWeekdays,
   overlapping,
   runningAdjustment,
   sessionMinutesV2,
+  sessionsInPeriod,
   sessionsOfVersion,
+  trainedInWeek,
   type AdjustedSession,
   type AdjustmentContentError,
   type ShortenedSession,
@@ -152,22 +156,62 @@ export function adjustmentView(
   const sessions = sessionsOfVersion(dataset.planItems, temp.plan_version_id);
   const tempProjection = projectVersion(dataset, temp);
   const baseProjection = projectVersion(dataset, base);
-  // Runs and mobility stay as they are (UX-008 c); "today" compares just the
-  // one session.
-  const shown = new Set(sessions.map((s) => s.session_id));
+  // Runs and mobility stay as they are (UX-008 c). Only the sessions of the
+  // adjusted days are compared: the others are not touched by it. The month's
+  // full-body sessions stand in for the whole plan.
+  const touched = new Set(sessions.map((s) => s.session_id));
+  if (adjustment.kind === "week" || adjustment.kind === "range") {
+    const planned = sessionsOfVersion(dataset.planItems, base.plan_version_id);
+    // What was trained before the adjustment was made is not part of it.
+    const done = trainedInWeek(
+      dataset.workouts,
+      planned,
+      base.days_per_week,
+      localDayOf(new Date(adjustment.created_at_utc), adjustment.timezone),
+      adjustment.created_at_utc,
+    );
+    const period = {
+      start: adjustment.start_date_local,
+      end: adjustment.end_date_local,
+      done,
+    };
+    // Without weekdays the days cannot be told again later; a session that
+    // was left out for fewer days is then still named.
+    if (hasWeekdays(planned))
+      for (const s of sessionsInPeriod(planned, period))
+        touched.add(s.session_id);
+    else if (adjustment.sessions_per_week !== null)
+      for (const s of planned)
+        if (
+          weekStart(period.end) !== done.week ||
+          !done.session_ids.has(s.session_id)
+        )
+          touched.add(s.session_id);
+  }
+  // Session settings are not carried into a temporary version (register).
+  const withoutSettings = (list: typeof baseProjection.sessions) =>
+    list.map((s) => ({
+      ...s,
+      preferred_weekday: null,
+      cardio_finisher_min: null,
+    }));
   const from = {
     ...baseProjection,
     run_sessions: undefined,
     mobility_sessions: undefined,
-    sessions:
-      adjustment.kind === "today"
-        ? baseProjection.sessions.filter((s) => shown.has(s.session_id))
-        : baseProjection.sessions,
+    cardio_sessions: undefined,
+    sessions: withoutSettings(
+      adjustment.kind === "month"
+        ? baseProjection.sessions
+        : baseProjection.sessions.filter((s) => touched.has(s.session_id)),
+    ),
   };
   const to = {
     ...tempProjection,
     run_sessions: undefined,
     mobility_sessions: undefined,
+    cardio_sessions: undefined,
+    sessions: withoutSettings(tempProjection.sessions),
   };
   return {
     adjustment,
@@ -178,8 +222,7 @@ export function adjustmentView(
       minutes: sessionMinutesV2(
         session.items,
         catalog,
-        adjustment.minutes_per_session ??
-          (adjustment.kind === "month" ? 30 : null),
+        adjustmentBudget(adjustment),
       ),
       exercises: session.items.map((item) => ({
         exercise_id: item.exercise_id,
@@ -399,6 +442,27 @@ export class PlanAdjustmentService {
         );
     } else ({ start, end, capped } = adjustmentPeriod(input.kind, today));
 
+    // A day already trained on has nothing left to adjust: "today" says so,
+    // and a period from today on starts tomorrow. The month replaces the plan
+    // by its own sessions and keeps its days.
+    const trainedToday =
+      input.kind !== "month" &&
+      start === today &&
+      dataset.workouts.some(
+        (w) =>
+          (w.activity_type ?? "strength") === "strength" &&
+          w.status === "completed" &&
+          w.workout_date_local === today,
+      );
+    if (trainedToday) {
+      if (end === today)
+        throw fail(
+          "ALREADY_TRAINED_TODAY",
+          "Heute wurde schon trainiert. Es gibt heute nichts mehr zu kürzen.",
+        );
+      start = addDays(today, 1);
+    }
+
     const taken = overlapping(dataset, start, end);
     if (taken) throw overlapError(taken);
 
@@ -412,40 +476,36 @@ export class PlanAdjustmentService {
           `Die Übung „${id}“ gibt es im Katalog nicht.`,
         );
 
-    // "today": already trained today, or nothing due, is said, not adjusted.
     const next = nextSession(prepareAnalyticsInput(dataset, ALL), today);
-    if (input.kind === "today") {
-      const trained = dataset.workouts.some(
-        (w) =>
-          (w.activity_type ?? "strength") === "strength" &&
-          w.status === "completed" &&
-          w.workout_date_local === today,
+    if (
+      input.session_id !== undefined &&
+      input.kind !== "today" &&
+      !(input.kind === "range" && start === end)
+    )
+      throw fail(
+        "VALIDATION_ERROR",
+        "session_id gilt nur für einen einzelnen Tag: diese Einheit statt der vorgesehenen anpassen.",
       );
-      if (trained)
-        throw fail(
-          "ALREADY_TRAINED_TODAY",
-          "Heute wurde schon trainiert. Es gibt heute nichts mehr zu kürzen.",
-        );
-    }
-    if (input.session_id !== undefined) {
-      if (input.kind !== "today")
-        throw fail(
-          "VALIDATION_ERROR",
-          "session_id gilt nur bei kind today: diese Einheit statt der fälligen kürzen.",
-        );
-    }
+    const baseSessions = sessionsOfVersion(
+      dataset.planItems,
+      base.plan_version_id,
+    );
+    const done = trainedInWeek(
+      dataset.workouts,
+      baseSessions,
+      base.days_per_week,
+      today,
+      nowIso,
+    );
     const request = {
       kind: input.kind,
+      period: { start, end, done },
       minutes_per_session: input.minutes_per_session ?? null,
       sessions_per_week: input.sessions_per_week ?? null,
       replacements: input.replacements ?? [],
       remove_exercise_ids: input.remove_exercise_ids ?? [],
       lighter: input.lighter === true,
     };
-    const baseSessions = sessionsOfVersion(
-      dataset.planItems,
-      base.plan_version_id,
-    );
     const dueId =
       next && next.plan_version_id === base.plan_version_id
         ? next.session_id
@@ -494,6 +554,13 @@ export class PlanAdjustmentService {
       throw fail(
         "NO_SESSION_TODAY",
         "Heute ist keine Krafteinheit geplant. Es gibt nichts zu kürzen.",
+      );
+    if (sessions === "NO_SESSION_IN_PERIOD")
+      throw fail(
+        start === today && end === today
+          ? "NO_SESSION_TODAY"
+          : "VALIDATION_ERROR",
+        `${start === end ? `Am ${dayLabel(start)}` : `Vom ${dayLabel(start)} bis ${dayLabel(end)}`} steht keine Krafteinheit in deinem Plan. ${done.session_ids.size ? "Was diese Woche schon trainiert ist, zählt nicht mehr. " : ""}Es wurde nichts angelegt. Willst du trotzdem trainieren, sag, welche Einheit du an einem einzelnen Tag machst.`,
       );
     if (sessions === "NO_SESSION_LEFT")
       throw fail(

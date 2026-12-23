@@ -1,6 +1,6 @@
 /**
  * "Satz korrigieren" on a stored training: the sets from `get_next_workout`, each
- * saved with `update_set` or discarded with `void_set` (after a second tap,
+ * saved with `update_set` or removed with `void_set` (after a second tap,
  * as the tool's confirmation rule asks). Arnold keeps a discarded set as
  * voided; nothing is deleted.
  */
@@ -19,7 +19,13 @@ import {
   voidSetInput,
   type SetForm,
 } from "../model/set-edit.js";
-import { Note, useCardWrite, useLoad, WriteAlert } from "./card-kit.js";
+import {
+  Note,
+  useArmed,
+  useCardWrite,
+  useLoad,
+  WriteAlert,
+} from "./card-kit.js";
 import { dataChanged } from "./data-changed.js";
 
 export function SetEditor({
@@ -143,6 +149,8 @@ function SetFields({
     (form.hold ? seconds !== form.seconds : reps !== form.reps);
   /** Arnold asks before it stores an unusually high value. */
   const unusual = update.error?.code === "CONFIRMATION_REQUIRED";
+  const armed = useArmed(unusual);
+  const removeArmed = useArmed(confirming);
   const onFail = (f: { code: string }) => {
     if (f.code === "REVISION_CONFLICT") onConflict();
   };
@@ -219,20 +227,24 @@ function SetFields({
           variant={confirming ? "soft" : "ghost"}
           size="sm"
           aria-label={
-            confirming ? `${name} wirklich verwerfen?` : `${name} verwerfen`
+            confirming
+              ? `Wirklich entfernen? ${name}`
+              : `Satz entfernen: ${name}`
           }
-          disabled={busy}
+          disabled={busy || (confirming && !removeArmed)}
           onClick={() => void remove()}
         >
-          {confirming ? "Wirklich verwerfen?" : "Verwerfen"}
+          {confirming ? "Wirklich entfernen?" : "Satz entfernen"}
         </Button>
         {dirty && (
           <Button
             color="primary"
             size="sm"
-            aria-label={unusual ? `${name} so speichern` : `${name} speichern`}
+            aria-label={
+              unusual ? `Ja, so speichern: ${name}` : `Speichern: ${name}`
+            }
             loading={update.pending}
-            disabled={busy}
+            disabled={busy || (unusual && !armed)}
             onClick={() => void save(unusual)}
           >
             {unusual ? "Ja, so speichern" : "Speichern"}

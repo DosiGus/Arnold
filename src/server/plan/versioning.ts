@@ -1181,7 +1181,7 @@ export function unitWeekdays(model: DraftModel): Map<string, number | null> {
   return out;
 }
 
-const DAY_NAMES = [
+export const DAY_NAMES = [
   "Montag",
   "Dienstag",
   "Mittwoch",
@@ -1199,6 +1199,10 @@ const DAY_SUFFIX = (() => {
   const nth = `(?:${ORDINALS.join("|")})`;
   return new RegExp(`^(.+?)(?: \\(${day}\\)|, ${nth} am ${day}| ${day})$`);
 })();
+
+/** "Oberkörper" for "Oberkörper Montag". */
+export const nameWithoutDay = (name: string): string =>
+  DAY_SUFFIX.exec(name)?.[1] ?? name;
 
 /**
  * The planner tells units of one name apart by their weekday ("Oberkörper

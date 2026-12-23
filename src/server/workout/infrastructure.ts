@@ -475,6 +475,11 @@ export interface ArnoldStore {
    * a failing read throws, it never answers "no".
    */
   hasOperation(requestId: string): Promise<boolean>;
+  /**
+   * The plan versions created by requests whose id starts with this prefix,
+   * by the stored receipts. Read only.
+   */
+  plansCreatedBy(requestPrefix: string): Promise<readonly string[]>;
   /** Audit events that belong to no data write (the setup conversation). */
   readonly audit: AuditLogRepository;
 }
@@ -495,6 +500,13 @@ export class InMemoryArnoldStore implements ArnoldStore {
   }
   async hasOperation(requestId: string) {
     return this.operations.has(requestId);
+  }
+  async plansCreatedBy(requestPrefix: string) {
+    return [...this.operations].flatMap(([id, { result }]) =>
+      id.startsWith(requestPrefix) && "plan" in result && result.plan
+        ? [result.plan.version.plan_version_id]
+        : [],
+    );
   }
   write<T>(work: (tx: ArnoldTransaction) => Promise<T>): Promise<T> {
     return this.queue.exclusive("store", async () => {

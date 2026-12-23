@@ -9,10 +9,6 @@ import {
   type PlanWriteResponse,
   type TrainingPlanVersion,
 } from "../../shared/plan-contract.js";
-import {
-  PLAN_RULE_CODES_HARD,
-  PLAN_RULE_CODES_OVERRIDABLE,
-} from "../../analytics/planner/constants.js";
 import { cardWords } from "../../shared/card-words.js";
 import { ruleFromDetails } from "../model/plan-v2.js";
 import {
@@ -53,18 +49,9 @@ export function editErrorText(e: unknown): string {
   if (e instanceof HostCallError) return e.message;
   const code = e instanceof ArnoldCallError ? e.code : "UNKNOWN";
   if (e instanceof ArnoldCallError && code === "PLAN_INVALID") {
-    // Planner v2: the refusal names the rule and says if an exception goes.
+    // The refusal names the reason and what to do about it.
     const rule = ruleFromDetails(e.details);
-    if (rule) {
-      const ending = (
-        PLAN_RULE_CODES_OVERRIDABLE as readonly string[]
-      ).includes(rule.code)
-        ? "Wenn du es trotzdem willst, sag im Chat, warum: Dann speichere ich es als Ausnahme."
-        : (PLAN_RULE_CODES_HARD as readonly string[]).includes(rule.code)
-          ? "Dafür gibt es keine Ausnahme."
-          : "";
-      return `Das geht so nicht: ${rule.text} ${ending}`.trim();
-    }
+    if (rule) return `Das geht so nicht: ${rule.text}`;
   }
   switch (code) {
     case "OVERRIDE_NOT_ALLOWED":

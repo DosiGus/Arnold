@@ -42,8 +42,12 @@ import { BriefWeekSchema, SlotPickSchema } from "./planner-contract.js";
 import { PlanExplanationSchema } from "./plan-explanation.js";
 import { toolErrorSchema } from "./write-recovery.js";
 import {
+  ArnoldGoalKindSchema,
   ArnoldIdSchema,
   ArnoldUtcTimestampSchema,
+  GOAL_TARGET_MAX,
+  GoalRunDistanceSchema,
+  isExerciseGoalKind,
 } from "./arnold-schema-v1.js";
 import {
   EQUIPMENT,
@@ -460,6 +464,55 @@ export const GoalKeySchema = z
   .regex(
     /^(exercise_load|exercise_reps|run_time_for_distance):[a-z0-9-]{1,60}$/,
   );
+
+/**
+ * A goal the user named during the setup. Goals cannot be created before the
+ * setup is finished, so it is kept with the answers and created then.
+ */
+export const AddedGoalSchema = z
+  .strictObject({
+    kind: ArnoldGoalKindSchema,
+    /** Only for exercise_load and exercise_reps. */
+    exercise_id: z.string().min(1).max(80).optional(),
+    /** Metres; only for run_time_for_distance. */
+    run_distance_m: GoalRunDistanceSchema.optional(),
+    /** kg, repetitions, km, minutes or (run_time_for_distance) seconds. */
+    target_value: z.number().positive(),
+  })
+  .superRefine((goal, ctx) => {
+    const issue = (path: string, message: string) =>
+      ctx.addIssue({ code: "custom", path: [path], message });
+    if (isExerciseGoalKind(goal.kind) !== (goal.exercise_id !== undefined))
+      issue(
+        "exercise_id",
+        "exercise_id gehört genau zu exercise_load und exercise_reps.",
+      );
+    if (
+      (goal.kind === "run_time_for_distance") !==
+      (goal.run_distance_m !== undefined)
+    )
+      issue(
+        "run_distance_m",
+        "run_distance_m gehört genau zu run_time_for_distance.",
+      );
+    if (goal.target_value > GOAL_TARGET_MAX[goal.kind])
+      issue(
+        "target_value",
+        `Der Zielwert ist zu groß (höchstens ${GOAL_TARGET_MAX[goal.kind]}).`,
+      );
+    if (
+      (goal.kind === "exercise_reps" ||
+        goal.kind === "run_time_for_distance") &&
+      !Number.isInteger(goal.target_value)
+    )
+      issue("target_value", "Wiederholungen und Sekunden sind ganze Zahlen.");
+  });
+export type AddedGoal = z.infer<typeof AddedGoalSchema>;
+export const ADDED_GOALS_MAX = 10;
+
+const SkippedQuestionSchema = z
+  .string()
+  .regex(/^[a-zA-Z]{1,30}:[a-zA-Z]{1,40}$/);
 
 /** One stored answer in the current form; an old bare number counts as 9 reps. */
 export function knownLoadEntry(
@@ -954,6 +1007,10 @@ export const TrainingSchema = z.strictObject({
    * are created when the setup is finished.
    */
   goal_opt_out: z.array(GoalKeySchema).max(20).optional(),
+  /** Goals the user named besides the suggestions; created at the finish. */
+  added_goals: z.array(AddedGoalSchema).max(ADDED_GOALS_MAX).optional(),
+  /** Voluntary questions of the card passed over, "strength:protect". */
+  skipped_questions: z.array(SkippedQuestionSchema).max(40).optional(),
   /**
    * Strength status as the card asks it. When complete it decides
    * `experience` (`experienceOf`); a chat answer may set `experience` alone.
@@ -1236,6 +1293,17 @@ export const TrainingPatchSchema = z
     known_pull_up: KnownPullUpSchema.nullable().optional(),
     /** Replaces the stored list; [] or null selects all suggestions again. */
     goal_opt_out: z.array(GoalKeySchema).max(20).nullable().optional(),
+    /** Replaces the stored list: always send all of them; [] removes them. */
+    added_goals: z
+      .array(AddedGoalSchema)
+      .max(ADDED_GOALS_MAX)
+      .nullable()
+      .optional()
+      .describe(
+        "Messbare Ziele, die der Nutzer vor dem Abschluss nennt (100 kg Kniebeuge, 5 km in 25 Minuten). Immer die ganze Liste; exercise_id aus find_exercises. Arnold legt sie beim Abschluss an.",
+      ),
+    /** The card's own note; replaces the stored list. */
+    skipped_questions: z.array(SkippedQuestionSchema).max(40).optional(),
     /** Replaces the stored status; experience follows it once complete. */
     strength_background: StrengthBackgroundSchema.nullable().optional(),
     /** Replaces the stored places; environment follows them. */
@@ -1950,6 +2018,11 @@ export const OnboardingStateSchema = z.strictObject({
    * it cannot be confirmed, only rebuilt.
    */
   plan_outdated: z.literal(true).optional(),
+  /**
+   * Set when answers were changed after the setup and the active plan is still
+   * the one from before: `restore_previous` takes them back.
+   */
+  answers_restorable: z.literal(true).optional(),
   /** Which events the state machine would accept right now. Drives the UI. */
   allowed_events: z.array(z.string()),
   /**
@@ -2143,10 +2216,23 @@ export const OnboardingToolInputs = {
       ...expected,
       profile: OnboardingProfilePatchSchema.optional(),
       step: OnboardingStepSchema.optional(),
+      /**
+       * Only after the setup: takes the answers back to those the active plan
+       * was built from. Alone, without `profile` or `step`.
+       */
+      restore_previous: z
+        .literal(true)
+        .optional()
+        .describe(
+          "Nur nach der Einrichtung und allein: nimmt geänderte Angaben zu Training, Laufen und Mobility zurück auf den Stand des aktiven Plans; Angaben zur Person (Gewicht, Schonbereiche) bleiben.",
+        ),
     })
     .refine(
-      (input) => input.profile !== undefined || input.step !== undefined,
-      "Entweder Angaben oder ein Schritt müssen übergeben werden.",
+      (input) =>
+        input.restore_previous
+          ? input.profile === undefined && input.step === undefined
+          : input.profile !== undefined || input.step !== undefined,
+      "Entweder Angaben oder ein Schritt müssen übergeben werden; restore_previous steht allein.",
     ),
   get_onboarding_brief: z.object({}),
   request_onboarding_plan: z.object({

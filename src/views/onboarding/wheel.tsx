@@ -1,7 +1,74 @@
-import { useLayoutEffect, useRef, type ReactNode } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 
 /** Height of one number; five are visible, the middle one is chosen. */
 const ITEM = 36;
+
+/** After this long without movement the wheel rests. */
+export const WHEEL_REST_MS = 150;
+
+/**
+ * Keeps the wheel's position and the stored value together. While the user
+ * scrolls, the position leads and names the value; at rest the value leads: a
+ * value the app changed or did not take brings the wheel to where it is.
+ */
+export function wheelSync(pick: (index: number) => void) {
+  let el: { scrollTop: number } | null = null;
+  let index = 0;
+  let held = false;
+  let resting: ReturnType<typeof setTimeout> | undefined;
+  // The scroll event of an own correction is no choice of the user's.
+  let corrected: number | null = null;
+  const position = () => Math.round((el?.scrollTop ?? 0) / ITEM);
+  const align = () => {
+    if (!el || held || resting !== undefined || position() === index) return;
+    el.scrollTop = index * ITEM;
+    corrected = position();
+  };
+  const rest = () => {
+    clearTimeout(resting);
+    resting = setTimeout(() => {
+      resting = undefined;
+      align();
+    }, WHEEL_REST_MS);
+  };
+  return {
+    attach: (node: { scrollTop: number } | null) => {
+      el = node;
+    },
+    /** The stored value's place; called after every render. */
+    show: (next: number) => {
+      index = next;
+      align();
+    },
+    scrolled: () => {
+      const at = position();
+      if (corrected === at) return;
+      corrected = null;
+      rest();
+      pick(at);
+    },
+    /** A finger on the wheel: nothing moves under it. */
+    hold: (down: boolean) => {
+      held = down;
+      if (!down) rest();
+    },
+    stop: () => clearTimeout(resting),
+  };
+}
+
+/** The place of a value; one that is not listed stands at its neighbour. */
+export const wheelIndexOf = (values: readonly number[], value: number) =>
+  values.reduce(
+    (best, v, i) =>
+      Math.abs(v - value) < Math.abs(values[best]! - value) ? i : best,
+    0,
+  );
 
 /**
  * A scroll wheel for one number, as in the iPhone timer. It takes no text
@@ -23,7 +90,7 @@ export function Wheel({
   valueText?: (v: number) => string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  const index = Math.max(0, values.indexOf(value));
+  const index = wheelIndexOf(values, value);
   const at = (i: number) => Math.max(0, Math.min(values.length - 1, i));
   const pick = (i: number) => {
     const next = values[at(i)];
@@ -33,12 +100,15 @@ export function Wheel({
     if (ref.current) ref.current.scrollTop = at(i) * ITEM;
     pick(i);
   };
-  // Only the wheel itself scrolls, never the page around it. Once: afterwards
-  // the wheel's position leads.
-  const first = useRef(index);
+  // Only the wheel itself scrolls, never the page around it.
+  const latest = useRef(pick);
+  latest.current = pick;
+  const [sync] = useState(() => wheelSync((i) => latest.current(i)));
   useLayoutEffect(() => {
-    if (ref.current) ref.current.scrollTop = first.current * ITEM;
-  }, []);
+    sync.attach(ref.current);
+    sync.show(index);
+  });
+  useEffect(() => () => sync.stop(), [sync]);
   const keys: Record<string, number> = {
     ArrowUp: index + 1,
     ArrowDown: index - 1,
@@ -57,7 +127,10 @@ export function Wheel({
       aria-valuemin={values[0]}
       aria-valuemax={values[values.length - 1]}
       aria-valuetext={valueText(value)}
-      onScroll={(e) => pick(Math.round(e.currentTarget.scrollTop / ITEM))}
+      onScroll={sync.scrolled}
+      onTouchStart={() => sync.hold(true)}
+      onTouchEnd={() => sync.hold(false)}
+      onTouchCancel={() => sync.hold(false)}
       onKeyDown={(e) => {
         const to = keys[e.key];
         if (to === undefined) return;

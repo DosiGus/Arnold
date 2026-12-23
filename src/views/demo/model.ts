@@ -3,6 +3,8 @@
  * place are required; person data, modules and wishes are optional).
  * Rule kept from Arnold: an unknown load is unknown, never 0 or a guess.
  */
+import type { AddedGoal } from "../../shared/onboarding-contract.js";
+
 export const GOALS = [
   "muscle_gain",
   "strength",
@@ -132,6 +134,10 @@ export type Profile = {
   runRef?: { distance_m: number; time_s: number; date: string };
   /** Keys of suggested goals the user deselected. */
   goalOptOut?: string[];
+  /** Goals the user named; created when the setup is finished. */
+  addedGoals?: AddedGoal[];
+  /** Voluntary questions passed over, "strength:protect". */
+  skipped?: string[];
 };
 
 /** A weight and its clean repetitions, as the card asks it. */
@@ -202,6 +208,8 @@ export type PlanExercise = {
   muscle?: string;
   /** Free text for runs, mobility and morning routine (instead of sets × reps). */
   detail?: string;
+  /** How it is done, in a few words (mobility and morning routine). */
+  hint?: string;
 };
 export type PlanKind = "strength" | "run" | "mobility" | "morning";
 export type PlanDay = {

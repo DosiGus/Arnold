@@ -24,8 +24,8 @@ Von oben nach unten: „Dein Überblick“; einmalig der **Rückblick** auf ein 
 
 ## Weitere Ansichten
 
-- **Training:** Arnolds Vorschlag je Satz (Gewicht, Wiederholungen, Haken), Fortschrittsbalken, „Training beenden“. Fehlendes Gewicht steht als „offen“. Ein offenes Training lässt sich fortsetzen.
-- **Einheiten:** je Training ein Kasten zum Aufklappen; „Satz korrigieren“ öffnet die Sätze mit Feldern, „Speichern“ (nur bei Änderung) und „Verwerfen“.
+- **Training:** Arnolds Vorschlag je Satz (Gewicht, Wiederholungen, Haken), Fortschrittsbalken, „Training beenden“, danach eine kurze Zusammenfassung mit „Zum Dashboard“. Jeder Haken wird sofort gespeichert. Nur für heute: „Satz hinzufügen“, „Tauschen“, „Übung hinzufügen“ mit Suche. Rückfragen stehen direkt am Satz und sind einen Moment gesperrt, damit ein Doppeltipp sie nicht beantwortet. Fehlendes Gewicht steht als „offen“. Das offene Training von heute geht einfach weiter, bei einem älteren fragt die Karte.
+- **Einheiten:** je Training ein Kasten zum Aufklappen; „Satz korrigieren“ öffnet die Sätze mit Feldern, „Speichern“ (nur bei Änderung) und „Satz entfernen“.
 - **Ziele:** Liste mit Balken, Formular für Arnolds Zielarten, Körpergewicht eintragen und den letzten Eintrag verwerfen.
 - **Chat-Karten** (Lauf, Mobility, Planänderung, Anpassung, Verlauf, Uhr, Konto): eine Aufgabe je Karte; bei Änderungen nur alt → neu.
 - **Einrichtung:** Begrüßung mit zwei Wegen, Fragen, Plan prüfen, Uhr; Stepper mit vier Schritten (Texte sind abgenommen). „Aktuelle Leistung“ Kraft wählt Gewicht (2,5-kg-Schritte) und Wiederholungen an zwei Scrollrädern (`onboarding/wheel.tsx`), ohne Tippfeld und ohne Tastatur.

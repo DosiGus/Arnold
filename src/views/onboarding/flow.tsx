@@ -40,6 +40,10 @@ const STEP_INDEX = {
   done: 4,
 } as const;
 
+/** The sentence "Ziel hinzufügen" sends to the chat. */
+const GOAL_SENTENCE =
+  "Ich möchte ein weiteres Ziel hinzufügen. Frag mich, welches, und merke es für den Abschluss der Einrichtung vor.";
+
 /**
  * The setup itself, from a stored state. Shown by the setup card and by the
  * overview card of an account that is not set up yet.
@@ -101,7 +105,14 @@ export function Flow({
         chosen && !view.plan?.days.some((d) => d.kind === kind),
     );
   // The user may send their own plan again, or ChatGPT is still adding.
-  const expecting = (own && view.phase === "plan") || missingKinds;
+  // A goal asked for in the chat: read the state until it is there.
+  const addedGoals = view.profile.addedGoals?.length ?? 0;
+  const [goalAskedAt, setGoalAskedAt] = useState<number | null>(null);
+  const goalAsked = goalAskedAt !== null && addedGoals <= goalAskedAt;
+  const expecting =
+    (own && view.phase === "plan") ||
+    missingKinds ||
+    (goalAsked && phase === "plan");
   const { watch } = s;
   useEffect(() => watch(expecting), [watch, expecting]);
 
@@ -265,6 +276,11 @@ export function Flow({
                 onRebuild={() => void s.createPlan(true)}
                 onBack={() => setEditing(true)}
                 onAsk={(t) => void sendFollowUp(t)}
+                goalAsked={goalAsked}
+                onAskGoal={() => {
+                  setGoalAskedAt(addedGoals);
+                  void sendFollowUp(GOAL_SENTENCE);
+                }}
               />
             )}
             {key === "wearable" && (

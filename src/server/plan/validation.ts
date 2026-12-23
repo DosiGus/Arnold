@@ -32,6 +32,8 @@ import type {
 } from "../../shared/plan-contract.js";
 import { findPlan, projectVersion } from "./domain.js";
 
+type PlanFinding = NonNullable<PlanValidationResult["findings"]>[number];
+
 type Draft = Pick<PlanValidationIssue, "code" | "message"> &
   Partial<PlanValidationIssue>;
 
@@ -652,6 +654,70 @@ export function validateProjection(
     // "activatable" again, which keeps a double activation out of the UI.
     activatable: errors.length === 0 && version.status === "draft",
   };
+}
+
+/**
+ * What keeps a plan from being taken over, one sentence each: where, why and
+ * what the user can do about it. Open findings of the plan check first, then
+ * the structural errors. Empty when nothing blocks.
+ */
+export function blockingReasons(
+  version: Pick<TrainingPlanVersion, "sessions">,
+  validation: PlanValidationResult,
+): { code: string; text: string }[] {
+  const placeOf = (f: PlanFinding): string => {
+    const session = version.sessions.find(
+      (s) => s.session_id === f.scope.session_id,
+    );
+    const exercise = session?.exercises.find(
+      (e) => e.plan_item_id === f.data.plan_item_id,
+    );
+    const names = [session?.session_name, exercise?.exercise_name].filter(
+      (name) => name !== undefined,
+    );
+    return names.length ? `${names.join(", ")}: ` : "";
+  };
+  return [
+    ...(validation.findings ?? [])
+      .filter(
+        (f) =>
+          f.class === "hard" ||
+          (f.class === "overridable" && f.status === "open"),
+      )
+      .map((f) => ({
+        code: f.code,
+        text: [
+          `${placeOf(f)}${f.message_de}`,
+          f.fix_hint_de,
+          f.class === "overridable"
+            ? "Willst du es trotzdem, sag im Chat, warum."
+            : null,
+        ]
+          .filter(Boolean)
+          .join(" "),
+      })),
+    ...validation.errors
+      .filter((e) => e.code !== "PLAN_RULE_VIOLATION")
+      .map((e) => ({ code: e.code, text: e.message })),
+  ];
+}
+
+/** The refusal in one text: the first reason, and that there are more. */
+export function refusalText(
+  start: string,
+  reasons: readonly { text: string }[],
+): string {
+  const more = reasons.length - 1;
+  return [
+    `${start} ${reasons[0]?.text ?? "Dem Plan fehlt noch etwas."}`,
+    more > 0
+      ? more === 1
+        ? "Dazu kommt ein weiterer Punkt."
+        : `Dazu kommen ${more} weitere Punkte.`
+      : null,
+  ]
+    .filter(Boolean)
+    .join(" ");
 }
 
 /** Validates a stored version by id. */

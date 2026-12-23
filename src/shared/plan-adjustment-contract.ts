@@ -105,7 +105,7 @@ export const PlanAdjustmentInputs = {
       session_id: id
         .optional()
         .describe(
-          "Nur bei kind today: diese Einheit statt der fälligen kürzen.",
+          "Nur für einen einzelnen Tag (kind today, oder range mit gleichem Anfang und Ende): diese Einheit statt der vorgesehenen anpassen.",
         ),
     })
     .superRefine((input, ctx) => {

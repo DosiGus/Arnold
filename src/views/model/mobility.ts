@@ -28,6 +28,27 @@ export const KIND_LABEL: Record<MobilityKind, string> = {
 const NAMES = new Map<string, string>(
   MOBILITY_CATALOG.map((e) => [e.id, e.name_de]),
 );
+/** How each exercise is done, in a few words. */
+const CUES = new Map<string, string>(
+  MOBILITY_CATALOG.map((e) => [e.id, e.cue_de]),
+);
+const cueOf = (id: string) => CUES.get(id);
+
+/**
+ * How many exercises of a routine done today were stored; null when the
+ * overview does not say.
+ */
+export const savedExercises = (
+  overview: MobilityOverview,
+  routine: Pick<Routine, "kind" | "session_name">,
+): number | null =>
+  overview.recent.find(
+    (r) =>
+      r.kind === routine.kind &&
+      r.session_name === routine.session_name &&
+      r.date_local === overview.today.date_local &&
+      r.exercises_total > 0,
+  )?.exercises_done ?? null;
 
 export function mobilityTodayModel(overview: MobilityOverview) {
   return {
@@ -50,6 +71,7 @@ export function mobilityTodayModel(overview: MobilityOverview) {
         value: `${ex.sides === 2 ? "2 Seiten" : "1 Seite"} · ${
           ex.reps === null ? `${ex.seconds_per_side} s` : `${ex.reps} Wdh.`
         }`,
+        ...(cueOf(ex.exercise_id) ? { note: cueOf(ex.exercise_id) } : {}),
       })),
     })),
   };
@@ -61,7 +83,13 @@ export function mobilityTodayModel(overview: MobilityOverview) {
  * midnight still counts for it.
  */
 export const logMobilityInput = (
-  item: { id: string; kind: MobilityKind; date?: string },
+  item: {
+    id: string;
+    kind: MobilityKind;
+    date?: string;
+    /** Only when fewer than all exercises were done. */
+    exercisesDone?: number;
+  },
   timezone: string,
   requestId: string,
   confirmDuplicate = false,
@@ -71,6 +99,7 @@ export const logMobilityInput = (
   session_id: item.id,
   ...(item.date ? { workout_date_local: item.date } : {}),
   timezone,
+  ...(item.exercisesDone ? { exercises_done: item.exercisesDone } : {}),
   ...(confirmDuplicate ? { confirm_duplicate: true } : {}),
 });
 
@@ -164,6 +193,7 @@ export function routineDay(routine: Routine): PlanDay {
           item.reps !== null
             ? `${item.reps} Wdh.${side}`
             : `${item.seconds_per_side} s${side}`,
+        ...(cueOf(item.exercise_id) ? { hint: cueOf(item.exercise_id) } : {}),
       };
     }),
   };

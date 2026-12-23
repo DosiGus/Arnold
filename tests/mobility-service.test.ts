@@ -524,6 +524,35 @@ describe("log_mobility", () => {
     expect(other.error?.code).toBe("DUPLICATE_OPERATION");
   });
 
+  it("stores a routine done in part as such, never more than it has", async () => {
+    const h = harness();
+    await withMobilityPlan(h);
+    const log = (extra: object) =>
+      h.mobility.logMobility(
+        {
+          request_id: rid(),
+          kind: "morning" as const,
+          timezone: BERLIN,
+          ...extra,
+        },
+        undefined,
+      );
+    expect((await log({ exercises_done: M.length + 1 })).error?.code).toBe(
+      "VALIDATION_ERROR",
+    );
+    const { workout_id } = await log({ exercises_done: 1 });
+    expect(
+      (await h.dataset()).mobilityResults!.find(
+        (r) => r.workout_id === workout_id,
+      ),
+    ).toMatchObject({
+      exercises_total: M.length,
+      exercises_done: 1,
+      exercises_skipped: M.length - 1,
+      ended_early: false,
+    });
+  });
+
   it("takes the morning routine of the plan when no session_id is given", async () => {
     const h = harness();
     await withMobilityPlan(h);
