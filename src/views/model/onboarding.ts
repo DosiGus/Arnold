@@ -584,7 +584,18 @@ export function patchOf(
 
   // The days in total follow from the answers wherever they can (23.12.2026:
   // asked once, never twice). A tap on the total itself always wins.
-  const total = change.days === undefined ? derivedDaysOf(next) : null;
+  // Only taps on the days move it: an answer given in the chat stays until
+  // the user touches the days in the card.
+  const dayTap = [
+    "trainingDays",
+    "runDays",
+    "runsPerWeek",
+    "daysChange",
+    "strength",
+    "run",
+  ].some((key) => has(change, key));
+  const total =
+    dayTap && change.days === undefined ? derivedDaysOf(next) : null;
   if (total !== null && total !== current.training.days_per_week)
     training.days_per_week = total;
 
@@ -816,8 +827,8 @@ const standQuestions = (
     id: "recent",
     title:
       area === "run"
-        ? "Läufe in den letzten 3 Monaten"
-        : "Trainiert in den letzten 3 Monaten",
+        ? "Wie oft bist du in den letzten 3 Monaten gelaufen?"
+        : "Wie hast du in den letzten 3 Monaten trainiert?",
     short: "Letzte 3 Monate",
     answer: labelOf(
       area === "run" ? STAND_RECENT_RUN : STAND_RECENT,
@@ -826,7 +837,10 @@ const standQuestions = (
   },
   {
     id: "years",
-    title: "Erfahrung insgesamt",
+    title:
+      area === "run"
+        ? "Wie lange läufst du schon?"
+        : "Wie lange trainierst du schon?",
     short: "Erfahrung",
     answer: labelOf(STAND_YEARS, stand?.years),
   },
@@ -834,7 +848,7 @@ const standQuestions = (
     ? [
         {
           id: "pause",
-          title: "Letzte längere Pause",
+          title: "Wie lang war deine letzte längere Pause?",
           short: "Pause",
           answer: labelOf(STAND_PAUSE, stand?.pause),
         },
@@ -1238,7 +1252,7 @@ const ROW: Partial<Record<RequiredProfileField, [string, string]>> = {
   "training.mobility_focus": ["mobilityFocus", "Hauptziel Mobility"],
   "training.job": ["job", "Alltag"],
   "training.morning_minutes": ["morningMinutes", "Dauer der Morgenroutine"],
-  "training.days_per_week": ["days", "Tage pro Woche insgesamt"],
+  "training.days_per_week": ["days", "Trainingstage"],
   "training.session_minutes": ["minutes", "Minuten pro Training"],
   "training.environment": ["places", "Ort"],
   "person.health_notice": ["healthNotice", "Gesundheitshinweis"],
@@ -1273,7 +1287,7 @@ function cardRows(state: OnboardingState): RequiredRow[] {
       : [
           "training.days_per_week",
           "days",
-          "Tage pro Woche insgesamt",
+          "Trainingstage",
           p.days !== undefined,
         ],
     [
@@ -1401,7 +1415,8 @@ export function dayNoteOf(p: CardProfile): {
       : null;
   return {
     label: settled ? daySummary(budget) : dayBudgetLabel(budget),
-    extra: settled ? DAYS_BESIDES_DE : null,
+    // Only said where it applies: with mobility or the morning routine.
+    extra: settled && (p.mobility || p.morning) ? DAYS_BESIDES_DE : null,
     message: budget.message_de ?? open,
     advice: dayAdviceOf(p),
     blocked: dayBudgetBlocks(budget),
