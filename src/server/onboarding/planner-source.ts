@@ -111,7 +111,10 @@ export function createPlannerProfileSource(
       };
       // "Today" is a local day of the dataset's zone (W6-08), never UTC.
       raw.today_local = localDay(now().toISOString(), checkTimezone(dataset));
-      return plannerProfileFor(raw);
+      const result = plannerProfileFor(raw);
+      return result.ok
+        ? { ...result, known_pull_up: setup.training.known_pull_up ?? null }
+        : result;
     },
   };
 }

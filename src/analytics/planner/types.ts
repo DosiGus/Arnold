@@ -371,7 +371,7 @@ export interface ExerciseTraits {
   exercise_id: string;
   /** Explizit aus der Tabelle; Ableitung (E3 2.2) nur für eigene Übungen. */
   pattern: Pattern;
-  /** Tabelle; eigene Übung ohne Eintrag: high bei Beinmuskel in primary oder kind ≠ strength, sonst none. */
+  /** Tabelle; eigene Übung ohne Eintrag: high bei Beinmuskel in primary (Isolation und Halten weniger) oder kind ≠ strength, sonst none. */
   leg_damage: LegDamage;
   /** Bereichsbelastung; fehlt = niedrig. reviewed = fachlich geprüft (E3-10). */
   area_load: Partial<
