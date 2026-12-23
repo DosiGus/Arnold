@@ -22,9 +22,9 @@ class HomeDelegate extends PairingDelegate {
         _run = run;
     }
 
-    function onSelect() as Boolean {
+    function pressStart() as Boolean {
         if (!_controller.isPaired()) {
-            return PairingDelegate.onSelect();
+            return PairingDelegate.pressStart();
         }
         if (_launcher.activeName() == null) {
             var rows = _run.stops(_sync, _picker);
@@ -98,11 +98,11 @@ class HomeDelegate extends PairingDelegate {
         return _launcher.sender();
     }
 
-    function onNextPage() as Boolean {
+    function pressDown() as Boolean {
         return move(1);
     }
 
-    function onPreviousPage() as Boolean {
+    function pressUp() as Boolean {
         return move(-1);
     }
 
@@ -116,5 +116,10 @@ class HomeDelegate extends PairingDelegate {
         _run.move(_run.stops(_sync, _picker), _sync, delta);
         WatchUi.requestUpdate();
         return true;
+    }
+
+    // The dots at the right edge open the account menu on a watch without UP and DOWN; any other tap is START.
+    function touch(x as Number, y as Number) as Boolean {
+        return _controller.isPaired() && Touch.isMenuTap(x, y) ? onMenu() : TouchDelegate.touch(x, y);
     }
 }

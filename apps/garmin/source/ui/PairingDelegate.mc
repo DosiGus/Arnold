@@ -3,15 +3,15 @@ import Toybox.WatchUi;
 
 // Buttons of the pairing screen: START connects (or opens the menu when
 // connected), BACK cancels a running pairing, MENU opens the account menu.
-class PairingDelegate extends WatchUi.BehaviorDelegate {
+class PairingDelegate extends TouchDelegate {
     private var _controller as PairingController;
 
     function initialize(controller as PairingController) {
-        BehaviorDelegate.initialize();
+        TouchDelegate.initialize();
         _controller = controller;
     }
 
-    function onSelect() as Boolean {
+    function pressStart() as Boolean {
         if (_controller.state == PairingController.STATE_UNPAIRED) {
             _controller.start();
         } else if (_controller.state == PairingController.STATE_READY) {

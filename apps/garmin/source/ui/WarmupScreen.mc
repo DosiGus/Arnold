@@ -20,7 +20,7 @@ module WarmupScreen {
         f.leftUnit = TrainingText.text(Rez.Strings.TrKg);
         f.right = (step.reps as Number).toString();
         f.rightUnit = TrainingText.text(Rez.Strings.TrRepsUnit);
-        f.bottom = TrainingText.text(Rez.Strings.WarmupSkip);
+        f.bottom = Touch.hint(Rez.Strings.WarmupSkip, Rez.Strings.WarmupSkipTouch);
         return f;
     }
 }

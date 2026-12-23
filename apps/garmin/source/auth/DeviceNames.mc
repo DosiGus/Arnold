@@ -72,7 +72,25 @@ module DeviceNames {
             "006-B4105-00" => "MARQ (Gen 2)",
             "006-B4472-00" => "MARQ (Gen 2)",
             "006-B4124-00" => "MARQ (Gen 2)",
-            "006-B5000-00" => "MARQ (Gen 3)"
+            "006-B5000-00" => "MARQ (Gen 3)",
+            "006-B3703-00" => "Venu 2",
+            "006-B3950-00" => "Venu 2",
+            "006-B4171-00" => "Venu 2",
+            "006-B4180-00" => "Venu 2",
+            "006-B3851-00" => "Venu 2 Plus",
+            "006-B4017-00" => "Venu 2 Plus",
+            "006-B3704-00" => "Venu 2S",
+            "006-B3949-00" => "Venu 2S",
+            "006-B4175-00" => "Venu 2S",
+            "006-B4181-00" => "Venu 2S",
+            "006-B4260-00" => "Venu 3",
+            "006-B4261-00" => "Venu 3S",
+            "006-B4644-00" => "Venu 4 41 mm",
+            "006-B4643-00" => "Venu 4 45 mm",
+            "006-B4944-00" => "D2 Air X15",
+            "006-B4426-00" => "vivoactive 5",
+            "006-B4625-00" => "vivoactive 6",
+            "006-B4125-00" => "D2 Air X10"
         } as Dictionary<String, String>;
         var name = names[partNumber];
         if (name instanceof String) {

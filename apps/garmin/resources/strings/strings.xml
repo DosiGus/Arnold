@@ -74,6 +74,7 @@
     <string id="TrHeartRate">$1$ bpm</string>
     <string id="WarmupOf">Warm-up $1$ of $2$</string>
     <string id="WarmupSkip">DOWN: skip</string>
+    <string id="WarmupSkipTouch">Swipe up: skip</string>
     <string id="TrRest">Rest</string>
     <string id="TrNextSet">Next: set $1$ of $2$</string>
     <string id="TrNextExercise">Next: $1$</string>
@@ -91,6 +92,7 @@
     <string id="SumSave">START: save</string>
     <string id="SumNothing">Nothing to save</string>
     <string id="SumDiscardHint">Hold UP: discard</string>
+    <string id="SumDiscardTouch">Hold display: discard</string>
     <string id="SumSaved">Saved on the watch</string>
     <string id="SumSending">Sending …</string>
     <string id="SumWaiting">Will be sent when the phone is back</string>
@@ -243,6 +245,7 @@
     <string id="RunSaveFailed">The watch could not save the run</string>
     <string id="RunCorrectTitle">Correct distance?</string>
     <string id="RunCorrectHint">UP, DOWN: 10 m · START: OK</string>
+    <string id="RunCorrectTouch">− and +: 10 m · START: OK</string>
     <string id="RunEffortTitle">How hard was it?</string>
     <string id="RunEffortOf">$1$ of 10</string>
     <string id="RunEffort1">very easy</string>
@@ -327,6 +330,7 @@
     <string id="CardSaved">Saved</string>
     <string id="CardSent">Sent</string>
     <string id="CardNextHint">DOWN: next time</string>
+    <string id="CardNextTouch">Swipe up: next time</string>
     <string id="CardDoneHint">START: done</string>
     <string id="CardWaiting">Waiting for the phone</string>
     <string id="CardCardio">Cardio</string>

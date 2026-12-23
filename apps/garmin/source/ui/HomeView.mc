@@ -82,6 +82,9 @@ class HomeView extends WatchUi.View {
         } else {
             PairingLayout.draw(dc, PairingScreen.lines(dc, _controller));
         }
+        if (_controller.isPaired()) {
+            Touch.drawMenuDots(dc);
+        }
     }
 
     // Loads the plan when the app opens and after connecting (again).

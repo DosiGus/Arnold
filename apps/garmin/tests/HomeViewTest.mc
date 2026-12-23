@@ -53,15 +53,15 @@ function startOnMobilityRowsOpensThePreviewOrTheChoice(logger as Logger) as Bool
     var pairing = rig.plan.pairing;
     var launcher = new TestLauncher(new Journal(pairing.store), pairing.clock, new RecordingSignals(), PlayerRig.senderFor(pairing.store, pairing.clock));
     var delegate = new HomeDelegate(pairing.controller, rig.plan.sync, new SessionPicker(), launcher, rig.home);
-    Test.assert(delegate.onSelect());                        // the open morning routine is selected
+    Test.assert(delegate.pressStart());                        // the open morning routine is selected
     Expect.equal(opener.previews.size(), 1);
     Expect.equal(opener.previews[0], new MobilityRig().id(1));
     Expect.equal(rig.opener.requests.size(), 0);             // no run was opened
     var rows = MobHomeRig.rows(rig);
     while (rig.home.selectedStop(rows, rig.plan.sync).kind != HomeStop.STOP_MOBILITY_PICK) {
-        Test.assert(delegate.onNextPage());
+        Test.assert(delegate.pressDown());
     }
-    Test.assert(delegate.onSelect());
+    Test.assert(delegate.pressStart());
     Expect.equal(opener.picks, 1);
     Expect.equal(opener.previews.size(), 1);
     Expect.equal(MobHomeRig.rows(rig).size(), rows.size());  // the choice stays on the row after the screen refreshes
