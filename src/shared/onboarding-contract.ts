@@ -70,6 +70,7 @@ import {
   RunEnvironmentSchema,
   RunGoalSchema,
   RunReferenceSourceSchema,
+  RunRoutineSchema,
 } from "./run-contract.js";
 import {
   MobilityAreaSchema,
@@ -1825,6 +1826,18 @@ export const PlanInsightsSchema = z.strictObject({
    * sessions, uncovered movements), in everyday words. Absent: nothing.
    */
   limits_de: z.array(z.string().min(1).max(300)).max(6).optional(),
+  /**
+   * Warm-up, drills and voluntary mobility of the plan's runs; runs with the
+   * same routine share an entry. Absent: the plan has none.
+   */
+  run_routines: z
+    .array(
+      z.strictObject({
+        session_ids: z.array(id).min(1),
+        routine: RunRoutineSchema,
+      }),
+    )
+    .optional(),
 });
 export type PlanInsights = z.infer<typeof PlanInsightsSchema>;
 

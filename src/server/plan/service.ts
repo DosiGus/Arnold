@@ -144,6 +144,7 @@ interface OwnExercises {
 }
 import { validateProjection, validatePlanVersion } from "./validation.js";
 import { mobilityValidationIssues } from "./mobility-validation.js";
+import { planRunRoutineText } from "../run/routine.js";
 import { localDay } from "../run/views.js";
 import {
   applyEdit,
@@ -726,6 +727,23 @@ export class TrainingPlanService {
     plan: TrainingPlanVersion;
     validation: PlanValidationResult | null;
   }> {
+    return (await this.getPlanForChat(input, actorContext)).result;
+  }
+
+  /**
+   * The same version, and what belongs around its runs in words for the chat
+   * ("" for a plan without a run routine). One read for both.
+   */
+  async getPlanForChat(
+    input: { plan_version_id?: string; include_removed?: boolean } = {},
+    actorContext?: unknown,
+  ): Promise<{
+    result: {
+      plan: TrainingPlanVersion;
+      validation: PlanValidationResult | null;
+    };
+    run_routines: string;
+  }> {
     const dataset = hideTemporary(await this.options.store.read());
     const plan = input.plan_version_id
       ? findPlan(dataset, input.plan_version_id)
@@ -741,16 +759,22 @@ export class TrainingPlanService {
       includeRemoved: input.include_removed,
     });
     return {
-      plan: version,
-      validation:
-        plan.status === "draft"
-          ? this.checked(
-              version,
-              dataset,
-              undefined,
-              await this.storedRules(dataset, plan, actorContext),
-            )
-          : null,
+      result: {
+        plan: version,
+        validation:
+          plan.status === "draft"
+            ? this.checked(
+                version,
+                dataset,
+                undefined,
+                await this.storedRules(dataset, plan, actorContext),
+              )
+            : null,
+      },
+      run_routines: planRunRoutineText(
+        plan.week_scaffold,
+        version.run_sessions,
+      ),
     };
   }
 

@@ -141,10 +141,13 @@ export function registerPlanTools(
     },
     async (input) => {
       try {
-        const result = await plans.getPlan(input, actorContext);
+        const { result, run_routines } = await plans.getPlanForChat(
+          input,
+          actorContext,
+        );
         return ok(
           result,
-          `${result.plan.name} (Version ${result.plan.version_no}, Status ${result.plan.status}): ${result.plan.session_count} Trainingseinheiten, ${result.plan.exercise_count} Übungen.`,
+          `${result.plan.name} (Version ${result.plan.version_no}, Status ${result.plan.status}): ${result.plan.session_count} Trainingseinheiten, ${result.plan.exercise_count} Übungen.${run_routines}`,
         );
       } catch (error) {
         return failure(error);

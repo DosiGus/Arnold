@@ -391,6 +391,11 @@ export function draftSummary(state: OnboardingState): string {
       `Anders als gewünscht, dem Nutzer offen sagen: ${limits.join(" ")}`,
     );
 
+  if (state.plan_insights?.run_routines)
+    parts.push(
+      "Zu den Läufen gehören ein kurzes Aufwärmen vorher, vor schnellen Läufen das Lauf-ABC, und freiwillige Mobility danach. Die Übungen stehen in der Karte beim Lauf.",
+    );
+
   if (state.progress.can_confirm_plan)
     parts.push(
       "Der Entwurf kann bestätigt werden, aber nur auf ausdrücklichen Wunsch des Nutzers; selbst nicht bestätigen.",

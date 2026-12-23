@@ -213,6 +213,7 @@ import {
   canonical,
   type PlannedScaffold,
 } from "../plan/scaffold.js";
+import { groupedRunRoutines } from "../run/routine.js";
 import { localDay } from "../run/views.js";
 import type {
   PlanWriteResponse,
@@ -1162,7 +1163,11 @@ export class OnboardingService {
         ),
       });
       const draft = row.status === "draft";
-      const checked = planUnderCheck(plan, { slot_ids }, dataset.exercises);
+      const checked = planUnderCheck(
+        plan,
+        { slot_ids, scaffold },
+        dataset.exercises,
+      );
       const context = {
         week_state: draft ? draftWeekState(state, scaffold.profile) : state,
         version_state: draft ? ("draft" as const) : ("active" as const),
@@ -1429,6 +1434,7 @@ export class OnboardingService {
       (id) =>
         dataset.exercises.find((e) => e.exercise_id === id)?.name_de ?? null,
     );
+    const runRoutines = groupedRunRoutines(scaffold, plan.run_sessions);
     return {
       version: PLAN_INSIGHTS_VERSION,
       weekly_sets,
@@ -1441,6 +1447,14 @@ export class OnboardingService {
       summary,
       ...(why ? { why_de: why } : {}),
       ...(limits.length ? { limits_de: limits } : {}),
+      ...(runRoutines.length
+        ? {
+            run_routines: runRoutines.map((r) => ({
+              session_ids: r.sessions.map((s) => s.session_id),
+              routine: r.routine,
+            })),
+          }
+        : {}),
     };
   }
 
