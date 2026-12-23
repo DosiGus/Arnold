@@ -207,6 +207,15 @@ class RunSession {
         LAP_SKIP       // ends a timed or distance segment early: the screen asks first
     }
 
+    // The drills: they come at one place of the run, are offered for a while and then never again.
+    enum DrillState {
+        DRILLS_WAIT,
+        DRILLS_CALL,   // due since this second: the alarms say it once
+        DRILLS_DUE,
+        DRILLS_OVER
+    }
+
+    const DRILLS_OPEN_S as Number = 180;
     const JOURNAL_EVERY_S as Number = 30;
     const KM_CM as Number = 100000;
 
@@ -229,8 +238,11 @@ class RunSession {
     var correctedCm as Number;     // the distance the user corrected, -1 without one (RUN-018)
     var calories as Number;        // -1 = the watch does not know
     var effect10 as Number;        // aerobic training effect in tenths, -1 = unknown
+    var drills as Dictionary or Null;   // the running drills of the prescription (RunRoutine), null without
     var alerts as RunAlertLink;    // the alarms of the run (RUN-017); muted via setMuted/isMuted (run settings, RUN-016)
 
+    private var _drillState as Number;
+    private var _drillFrom as Number;   // timer when the drills came due
     private var _parts as RunParts;
     private var _segT as Number;   // timer at the start of the segment (seconds, whole run)
     private var _segD as Number;   // distance at the start of the segment (cm)
@@ -260,6 +272,9 @@ class RunSession {
             c.uuid = runUuid;   // the heart rate series belongs to this run
         }
         plan = new RunSegments(body);
+        drills = RunRoutine.part(body, "d");
+        _drillState = drills != null && (drills as Dictionary)["at"] instanceof Array ? DRILLS_WAIT : DRILLS_OVER;
+        _drillFrom = 0;
         calc = new RunTick();
         calc.setZones(runParts.zones);
         reading = new RunReading();
@@ -358,6 +373,9 @@ class RunSession {
         _savedSplits = calc.splitCount;
         if (ordinal > plan.count()) {
             ordinal = plan.count();
+        }
+        if (drillsReached()) {
+            _drillState = DRILLS_OVER;    // the moment was before the interruption
         }
         var extra = _parts.journal.readExtra(uuid);
         if (extra != null) {
@@ -557,6 +575,7 @@ class RunSession {
         sumSegment();
         withHealth(:tick);
         follow();
+        followDrills();
         alerts.second(self);
         _since++;
         if (_since >= JOURNAL_EVERY_S) {
@@ -573,6 +592,59 @@ class RunSession {
         endSegment(true);
         follow();
         return true;
+    }
+
+    hidden function drillsReached() as Boolean {
+        if (_drillState == DRILLS_OVER) {
+            return false;
+        }
+        var at = (drills as Dictionary)["at"] as Array;
+        return ordinal > (at[0] as Number) || (ordinal == (at[0] as Number) && segmentSeconds() >= (at[1] as Number));
+    }
+
+    hidden function followDrills() as Void {
+        if (_drillState == DRILLS_WAIT) {
+            if (drillsReached()) {
+                _drillState = isPlanDone() ? DRILLS_OVER : DRILLS_CALL;
+                _drillFrom = calc.timerS;
+            }
+        } else if (_drillState != DRILLS_OVER && calc.timerS - _drillFrom > DRILLS_OPEN_S) {
+            _drillState = DRILLS_OVER;
+        }
+    }
+
+    // True once, in the second the drills come due.
+    function drillsCalled() as Boolean {
+        if (_drillState != DRILLS_CALL) {
+            return false;
+        }
+        _drillState = DRILLS_DUE;
+        return true;
+    }
+
+    // The pause menu offers the drills.
+    function drillsDue() as Boolean {
+        return _drillState == DRILLS_CALL || _drillState == DRILLS_DUE;
+    }
+
+    // The user does the drills now. The segment they come before starts after them: what was run of it so far
+    // goes to the segment before, so no second and no metre of the run is lost.
+    function takeDrills() as Void {
+        if (!drillsDue()) {
+            return;
+        }
+        _drillState = DRILLS_OVER;
+        var at = (drills as Dictionary)["at"] as Array;
+        if (ordinal != (at[0] as Number) || (at[1] as Number) > 0 || results.size() == 0) {
+            return;
+        }
+        var before = results[results.size() - 1];
+        before[2] += calc.timerS - _segT;
+        before[3] += (calc.distanceCm - _segD) / 100;
+        _segT = calc.timerS;
+        _segD = calc.distanceCm;
+        resetSegmentSums();
+        writeJournal();
     }
 
     // Mute (or unmute) the alarm signals for this run; the hint line stays.

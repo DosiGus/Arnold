@@ -16,6 +16,7 @@ class RunAlertHint {
 // alarms that touches the watch; `RunAlerts` itself stays pure.
 class RunAlertLink {
     const HINT_S as Number = 5;
+    const DRILLS_S as Number = 20;   // it asks for a key
     const NEWS_S as Number = 10;   // the zones hint is new to the user: longer
 
     var alerts as RunAlerts;
@@ -60,6 +61,12 @@ class RunAlertLink {
             if (event.audible && !played) {
                 played = true;
                 signals.runAlert(pattern(event.type));
+            }
+        }
+        if (session.drillsCalled()) {
+            _hint = new RunAlertHint(RunAlertText.text(Rez.Strings.RunAlDrills), alerts.seconds() + DRILLS_S);
+            if (!played && !muted) {
+                signals.runAlert(Signals.RUN_CHANGE);
             }
         }
     }

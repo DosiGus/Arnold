@@ -6,7 +6,7 @@ import Toybox.Lang;
 //   run:up        { "d": today by the server, "ld": local day number when it was loaded,
 //                   "hc": heart rate consent, "at": load time,
 //                   "runs": [{ "id", "d", "n", "m", "tag" }] }       at most 7 entries
-//   run:p:<id>    { "tag": tag it was loaded with, "at": time, "p": prescription }
+//   run:p:<id>    { "tag": tag it was loaded with, "at": time, "p": prescription, with "rt": see RunRoutine }
 //
 // Starting a run works from here without a connection: the prescriptions of today
 // and the next six days are loaded ahead. The size is bounded by the server
@@ -238,7 +238,12 @@ class RunCache {
             || !(body["id"] as String).equals(id)) {
             return false;
         }
-        var record = { "tag" => tag, "at" => now, "p" => body["p"] };
+        var prescription = body["p"] as Dictionary;
+        var routine = RunRoutine.compact(body["rt"] as Object or Null);
+        if (routine != null) {
+            prescription["rt"] = routine;
+        }
+        var record = { "tag" => tag, "at" => now, "p" => prescription };
         _store.setValue(StoreKeys.runPrescription(id), record as Application.Storage.ValueType);
         return true;
     }

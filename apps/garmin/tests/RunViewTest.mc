@@ -24,6 +24,23 @@ class FakeRunNav extends RunNav {
         choices.add(list);
     }
 
+    var guided as Array<Dictionary> = [] as Array<Dictionary>;
+    var done as (Method() as Void) or Null = null;
+
+    function replaceChoices(list as RunChoices) as Void {
+        calls.add("replace");
+    }
+
+    function guide(part as Dictionary, finished as Method() as Void, ticker as RunTicker or Null) as Void {
+        calls.add("guide");
+        guided.add(part);
+        done = finished;
+    }
+
+    function preStart(model as PreStartModel, sensors as RunSensors) as Void {
+        calls.add("prestart");
+    }
+
     var flows as Array<RunEndFlow> = [] as Array<RunEndFlow>;
 
     function show(flow as RunEndFlow) as Void {

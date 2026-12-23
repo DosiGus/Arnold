@@ -65,7 +65,9 @@ import {
   WorkoutLoggingService,
   type LoggingOptions,
 } from "../workout/service.js";
-import { watchEntry, watchSegments } from "./watch.js";
+import { watchEntry, watchRoutine, watchSegments } from "./watch.js";
+import type { WatchLanguage } from "../watch/router.js";
+import { routineOfPlannedRun, routineOfSession } from "./routine.js";
 import { defaultFocus, strengthAround } from "./week.js";
 import {
   experienceOf,
@@ -1011,6 +1013,7 @@ export class RunService {
     context: unknown,
     timezone: string,
     now: Date = this.clock()(),
+    lang: WatchLanguage = "de",
   ): Promise<WatchRunsUpcoming> {
     const actor = await this.actor(context);
     const data = await this.options.store.read();
@@ -1030,11 +1033,20 @@ export class RunService {
           a.created_at_utc.localeCompare(b.created_at_utc),
       )
       .flatMap((w) => {
-        const prescription = data.runs.find(
-          (r) => r.workout_id === w.workout_id,
-        )?.prescription;
-        return prescription
-          ? [watchEntry(w.workout_id, w.workout_date_local, prescription)]
+        const run = data.runs.find((r) => r.workout_id === w.workout_id);
+        return run?.prescription
+          ? [
+              watchEntry(
+                w.workout_id,
+                w.workout_date_local,
+                run.prescription,
+                watchRoutine(
+                  run.prescription,
+                  routineOfPlannedRun(data, w, run),
+                  lang,
+                ),
+              ),
+            ]
           : [];
       })
       .slice(0, 7);
@@ -1055,6 +1067,11 @@ export class RunService {
               session.plan_run_session_id,
               undefined,
               plan.prescription,
+              watchRoutine(
+                plan.prescription,
+                routineOfSession(data, session),
+                lang,
+              ),
             )
           : null,
     });
@@ -1070,6 +1087,7 @@ export class RunService {
     id: string,
     timezone: string,
     now: Date = this.clock()(),
+    lang: WatchLanguage = "de",
   ): Promise<WatchRunDetail | null> {
     await this.actor(context);
     const data = await this.options.store.read();
@@ -1079,31 +1097,36 @@ export class RunService {
         w.activity_type === "run" &&
         w.status === "planned",
     );
-    let prescription =
-      (planned &&
-        data.runs.find((r) => r.workout_id === planned.workout_id)
-          ?.prescription) ||
-      null;
+    const run =
+      planned && data.runs.find((r) => r.workout_id === planned.workout_id);
+    let prescription = run?.prescription ?? null;
+    let routine =
+      planned && run && prescription
+        ? routineOfPlannedRun(data, planned, run)
+        : null;
     if (!prescription) {
       const session = data.planRunSessions.find(
         (s) => s.plan_run_session_id === id && s.status === "active",
       );
-      prescription = session
-        ? (this.sessionPrescription(
+      if (session) {
+        prescription =
+          this.sessionPrescription(
             data,
             session,
             localDay(now.toISOString(), timezone),
-          )?.prescription ?? null)
-        : null;
+          )?.prescription ?? null;
+        routine = routineOfSession(data, session);
+      }
     }
-    return prescription
-      ? WatchRunDetailSchema.parse({
-          api_version: RUN_WATCH_API_VERSION,
-          min_app_version: WATCH_MIN_APP_VERSION,
-          id,
-          p: prescription,
-        })
-      : null;
+    if (!prescription) return null;
+    const rt = watchRoutine(prescription, routine, lang);
+    return WatchRunDetailSchema.parse({
+      api_version: RUN_WATCH_API_VERSION,
+      min_app_version: WATCH_MIN_APP_VERSION,
+      id,
+      p: prescription,
+      ...(rt ? { rt } : {}),
+    });
   }
 
   /**

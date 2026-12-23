@@ -456,11 +456,48 @@ export const WatchRunsUpcomingSchema = z
   });
 export type WatchRunsUpcoming = z.infer<typeof WatchRunsUpcomingSchema>;
 
+/**
+ * One exercise of the warm-up or the running drills: n=name, h=cue, s=sides,
+ * t=seconds per side, r=about so many repetitions (null for a flow). Name and
+ * cue in the language of the watch.
+ */
+export const WatchRunExerciseSchema = z.strictObject({
+  n: z.string().min(1).max(40),
+  h: z.string().max(60).optional(),
+  s: z.union([z.literal(1), z.literal(2)]),
+  t: int.min(5).max(300),
+  r: int.min(1).max(100).nullable(),
+});
+const watchRunPart = {
+  m: int.min(1).max(60),
+  ex: z.array(WatchRunExerciseSchema).min(1).max(8),
+};
+
+/**
+ * What belongs around the run (app 0.5.0 on, older apps skip the key):
+ * b=warm-up before the start, d=running drills. `at` says when the drills
+ * come: [segment in execution order, seconds into it]; null before the start
+ * (a race). Shown only, never part of the run or its result.
+ */
+export const WatchRunRoutineSchema = z.strictObject({
+  b: z.strictObject(watchRunPart).nullable(),
+  d: z
+    .strictObject({
+      at: z
+        .tuple([nonneg.max(RUN_LIMITS.maxSegments - 1), nonneg.max(3600)])
+        .nullable(),
+      ...watchRunPart,
+    })
+    .nullable(),
+});
+export type WatchRunRoutine = z.infer<typeof WatchRunRoutineSchema>;
+
 /** `GET /runs/:id`: the prescription of one planned run or plan session. */
 export const WatchRunDetailSchema = z.strictObject({
   ...envelope,
   id: RunIdSchema,
   p: RunPrescriptionSchema,
+  rt: WatchRunRoutineSchema.optional(),
 });
 export type WatchRunDetail = z.infer<typeof WatchRunDetailSchema>;
 

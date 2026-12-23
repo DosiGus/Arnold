@@ -170,6 +170,28 @@ class RunNav {
         WatchUi.pushView(view, new RunChoiceDelegate(choices, view), WatchUi.SLIDE_UP);
     }
 
+    // The same place on the screen stack, the next question.
+    function replaceChoices(choices as RunChoices) as Void {
+        var view = new RunChoiceView(choices);
+        WatchUi.switchToView(view, new RunChoiceDelegate(choices, view), WatchUi.SLIDE_LEFT);
+    }
+
+    // The guided warm-up or drills take the place of the list on top. In a run `ticker` gives the beat; `done` says it is over.
+    function guide(part as Dictionary, done as Method() as Void, ticker as RunTicker or Null) as Void {
+        var store = new KeyValueStore();
+        var player = RunRoutine.player(part, new PairingClock(), new MobilitySignals(new Signals(store), new Settings(store)));
+        var view = new RunGuideView(player, done, ticker == null);
+        if (ticker != null) {
+            (ticker as RunTicker).follow(view);
+        }
+        player.begin();
+        WatchUi.switchToView(view, new RunGuideDelegate(view), WatchUi.SLIDE_LEFT);
+    }
+
+    function preStart(model as PreStartModel, sensors as RunSensors) as Void {
+        WatchUi.switchToView(new PreStartView(model, sensors), new PreStartDelegate(model, sensors, new RunStarter(sensors)), WatchUi.SLIDE_LEFT);
+    }
+
     // After SAVE: the run display gives way to the next step of the end (distance, effort, summary; RUN-018).
     function show(flow as RunEndFlow) as Void {
         WatchUi.switchToView(new RunEndView(flow), new RunEndDelegate(flow, self), WatchUi.SLIDE_IMMEDIATE);

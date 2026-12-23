@@ -420,6 +420,11 @@ class PreStartLauncher {
     function open(request as PreStartRequest) as Void {
         var model = new PreStartModel(request);
         var sensors = new RunSensors(new GpsCapability());
+        var warmup = new RunWarmupChoices(model, sensors, new RunNav());
+        if (warmup.hasSteps()) {
+            warmup.open();    // the pre-start screen takes its place afterwards
+            return;
+        }
         var view = new PreStartView(model, sensors);
         WatchUi.pushView(view, new PreStartDelegate(model, sensors, new RunStarter(sensors)), WatchUi.SLIDE_LEFT);
     }
