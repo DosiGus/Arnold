@@ -117,6 +117,8 @@ export type HomeRunInputs = Readonly<{
   /** The active plan that applies now has run sessions. */
   has_run_plan: boolean;
   runs: readonly HomeRunDay[];
+  /** ISO weekdays (1 = Monday) the plan names for its runs; absent: none. */
+  plan_weekdays?: readonly number[];
 }>;
 
 /** One completed training of a day, strength or run. */
@@ -142,6 +144,8 @@ export type HomeToday = Readonly<{
   /** The first planned run after the day. */
   next_run: HomeRunDay | null;
   has_run_plan: boolean;
+  /** ISO weekdays the plan names for its runs, ascending; empty: none. */
+  plan_run_weekdays: readonly number[];
 }>;
 
 export type HomeAnalytics = Readonly<{
@@ -519,6 +523,9 @@ function todayOf(
     planned_runs: Object.freeze(planned.filter((r) => r.date === date)),
     next_run: planned.find((r) => compareDate(r.date, date) > 0) ?? null,
     has_run_plan: runs.has_run_plan,
+    plan_run_weekdays: Object.freeze(
+      [...new Set(runs.plan_weekdays ?? [])].sort((a, b) => a - b),
+    ),
   });
 }
 
