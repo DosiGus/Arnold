@@ -480,8 +480,9 @@ describe("B08: strength beginner, experienced runner, 10 km", () => {
       expect(w.leg_sets_week).toBe(
         n <= 2 ? t.leg_sets_per_week! - 1 : t.leg_sets_per_week,
       );
+      // The ramp weeks may lie their one set below the window.
       expect(w.leg_sets_week!).toBeGreaterThanOrEqual(
-        t.weekly_sets.legs!.allowed_min,
+        t.weekly_sets.legs!.allowed_min - (n <= 2 ? 1 : 0),
       );
       expect(w.leg_sets_week!).toBeLessThanOrEqual(
         t.weekly_sets.legs!.allowed_max,

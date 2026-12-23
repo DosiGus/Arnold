@@ -367,6 +367,9 @@ export const CORE: Record<string, Row> = {
   "medicine-ball-rotational-throw": row(0.06, "core", "medicineBall"),
   "lat-pulldown-crunch": row(0.35, "core", "cable"),
   "face-away-cable-crunch": row(0.3, "core", "cable"),
+  "cable-side-bend": row(0.2, "core", "cable"),
+  "low-to-high-cable-wood-chop": row(0.12, "core", "cable"),
+  "lying-cable-knee-raise": row(0.12, "core", "cable"),
 };
 
 /** Every exercise Arnold can estimate, resolved to its own figure. */

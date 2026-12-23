@@ -189,10 +189,10 @@ const OLD_WORDS = [
 ];
 
 describe("trait table: catalog link (I-23, AB-55)", () => {
-  test("every one of the 384 catalog exercises has exactly one row, and no other row exists", () => {
-    expect(STARTER_EXERCISES).toHaveLength(384);
-    expect(EXERCISE_TRAIT_ROWS).toHaveLength(384);
-    expect(TRAIT_TABLE_SIZE).toBe(384);
+  test("every one of the 388 catalog exercises has exactly one row, and no other row exists", () => {
+    expect(STARTER_EXERCISES).toHaveLength(388);
+    expect(EXERCISE_TRAIT_ROWS).toHaveLength(388);
+    expect(TRAIT_TABLE_SIZE).toBe(388);
     expect(new Set(EXERCISE_TRAIT_ROWS.map((r) => r.exercise_id))).toEqual(
       new Set(STARTER_EXERCISES.map((e) => e.exercise_id)),
     );

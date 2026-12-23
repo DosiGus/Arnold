@@ -146,6 +146,7 @@ const PLANNER_READS = [
   "shared/weekdays",
   "shared/mobility-catalog",
   "shared/exercise-starter-catalog",
+  "shared/exercise-tiers",
   "analytics/period",
 ];
 

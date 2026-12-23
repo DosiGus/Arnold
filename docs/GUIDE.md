@@ -210,6 +210,8 @@ Karte, Chat und Sprache arbeiten auf demselben Serverzustand; der Text jedes Too
 
 Eine Quelle für alle Konten; jedes Konto trägt sie als eigene Zeilen, weil Pläne und Sätze darauf verweisen. Beim ersten Zugriff nach einer neuen `CATALOG_VERSION` ergänzt `ensureStarterCatalog` Fehlendes und korrigiert Namen und Einordnung. Nie angefasst werden eigene Übungen, der Status und die Art, wie eine vorhandene Übung gemessen wird; nur eine unmögliche Ausführung (einseitig mit zwei Hanteln) wird berichtigt, weil kein Plan und kein Satz sie annimmt. Haupt- und Nebenmuskeln zählen im Volumen voll bzw. halb.
 
+**Rangfolge** (`src/shared/exercise-tiers.ts`): 100 Kern-Übungen Kraft und 50 Mobility, aus denen Arnold zuerst plant; „auf Wunsch“ sind Sonderformen, die ein Plan nur im Notfall nimmt; alles andere ist Auswahl. Eine Reihenfolge, kein Filter: Wünsche gehen immer vor, und jeder Platz bleibt füllbar. Kein Katalogfeld, also ohne `CATALOG_VERSION` änderbar. Bei Ziel Muskelaufbau oder Kraft stehen am Bauchplatz Kern-Übungen mit Gewicht vorn. Bestehende Pläne ändern sich nicht.
+
 ## Authentifizierung und Zugriff
 
 Arnold ist **Resource Server**, kein Authorization Server: Es prüft Tokens von WorkOS AuthKit. Einzige Ausnahme sind eigene, eng begrenzte **Gerätetoken für die Garmin-Uhr** (`arn_w_…`, nur als SHA-256 gespeichert, nur die Scopes `arnold.watch.read`/`arnold.watch.write`, sofort widerrufbar). Grund: Eine Uhr kann keinen Browser-Login durchlaufen, und stündlich zu erneuernde WorkOS-Token über das Handy wären unzuverlässig; die Kopplung bestätigt deshalb der angemeldete Nutzer in ChatGPT.
