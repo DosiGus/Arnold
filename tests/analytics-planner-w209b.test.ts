@@ -238,6 +238,27 @@ describe("run limits from the state (B-09, B-10)", () => {
     );
   });
 
+  test("B-09: after a week with little running no run is cut to a few minutes (23.12.2026)", () => {
+    const three = runOnly(
+      { days_per_week: 3 },
+      { runs_per_week: 3, run_level: "intermediate" },
+    );
+    const { w } = weekOf(three, {
+      last_week_run_minutes: 30,
+      run_build_week: 2,
+    });
+    const runs = w.days.flatMap((d) => d.runs);
+    expect(runs).toHaveLength(3);
+    // Interval runs and the long run become easy runs of a usual length:
+    // not 9 minutes of intervals beside a long run at full length.
+    for (const r of runs) {
+      expect(r.minutes).toBeGreaterThanOrEqual(20);
+      expect(r.minutes).toBeLessThanOrEqual(45);
+      expect(r.counts_as_hard).toBe(false);
+      expect(r.long).toBe(false);
+    }
+  });
+
   test("B-09: re-entry after 20 days turns the long run into base when the factor needs it", () => {
     const t = tplOf(adv);
     const std = planWeek(t, standardStateFor(t, MON), adv);
