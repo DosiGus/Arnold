@@ -8,6 +8,7 @@
  * which stores it only with the consent.
  */
 import {
+  CARDIO_AFTER_STRENGTH,
   WatchCardioRequestSchema,
   WatchWorkoutResponseSchema,
   type WatchCardioRequest,
@@ -25,7 +26,6 @@ import {
 } from "./router.js";
 
 /** Names of sessions the plan does not name; the chat reads them in German. */
-const AFTER_STRENGTH = "Cardio nach dem Krafttraining";
 const FREE = "Cardio";
 
 /** The log_workout input of a session; minutes are whole and at least one. */
@@ -54,7 +54,9 @@ export function mapCardio(
           plan_version_id: planned.plan_version_id,
           session_id: planned.session_id,
         }
-      : { session_name: request.after_strength ? AFTER_STRENGTH : FREE }),
+      : {
+          session_name: request.after_strength ? CARDIO_AFTER_STRENGTH : FREE,
+        }),
     // Cardio after strength never ticks off a planned session, so its device,
     // which the service would match, is left out.
     ...(request.mod && !request.after_strength

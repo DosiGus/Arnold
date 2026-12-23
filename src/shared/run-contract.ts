@@ -13,6 +13,7 @@
  * the health consent (D-RUN-07).
  */
 import { z } from "zod";
+import { CardioModalitySchema } from "./planner-contract.js";
 
 // This module is a leaf: arnold-schema-v1.ts builds the stored run rows from
 // it, so it must not import that file (or watch-contract.ts, which does).
@@ -1175,12 +1176,25 @@ export const RunWeekPlanUnitSchema = z.strictObject({
 });
 export type RunWeekPlanUnit = z.infer<typeof RunWeekPlanUnitSchema>;
 
+/** A done cardio training of a day; never counted as a run. */
+export const RunWeekCardioSchema = z.strictObject({
+  workout_id: RunIdSchema,
+  name: z.string(),
+  status: z.literal("completed"),
+  /** Kind of device or activity; null = not known. */
+  modality: CardioModalitySchema.nullable(),
+  /** Minutes done; null = unknown (never 0). */
+  minutes: z.number().int().positive().nullable(),
+});
+export type RunWeekCardio = z.infer<typeof RunWeekCardioSchema>;
+
 export const RunWeekDaySchema = z.strictObject({
   date: toolDate,
   weekday: z.number().int().min(1).max(7),
   is_today: z.boolean(),
   runs: z.array(RunWeekRunSchema),
   strength: z.array(RunWeekStrengthSchema),
+  cardio: z.array(RunWeekCardioSchema).optional(),
   /** Open units of the plan on this day; a day with one is not free. */
   planned: z.array(RunWeekPlanUnitSchema).optional(),
 });

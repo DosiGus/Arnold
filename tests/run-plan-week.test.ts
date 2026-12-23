@@ -294,3 +294,135 @@ describe("the run card for today", () => {
     expect(at(WEEK)).toBeNull();
   });
 });
+
+/*
+ * Coordinator finding 23.12.2026: a done cardio training was nowhere in the
+ * week: its plan unit counted as done and the day looked free.
+ */
+describe("done cardio in the week", () => {
+  const today = () =>
+    new Date().toLocaleDateString("sv", { timeZone: "Europe/Berlin" });
+  const AFTER = "Cardio nach dem Krafttraining";
+  const stamp = {
+    created_at_utc: "2026-03-01T08:00:00Z",
+    updated_at_utc: "2026-03-01T08:00:00Z",
+    row_revision: 1,
+  };
+  /** A done cardio training of today; `unit` is the plan's cardio today. */
+  function withCardio(input: {
+    name: string;
+    session_id?: string;
+    minutes?: number;
+    modality?: "bike";
+    unit?: boolean;
+    strength?: boolean;
+  }) {
+    const data = withWeekdays(input.strength ?? false) as unknown as Record<
+      string,
+      unknown[]
+    >;
+    return {
+      ...data,
+      planCardioSessions: input.unit
+        ? [
+            {
+              plan_cardio_session_id: "c-1",
+              plan_version_id: "pfx-v2",
+              session_id: "pfx-s-bike",
+              session_order: 4,
+              session_name: "Rad locker",
+              preferred_weekday:
+                new Date(`${today()}T00:00:00Z`).getUTCDay() || 7,
+              minutes: 30,
+              intensity: "easy",
+              modality: "bike",
+              status: "active",
+              row_revision: 1,
+            },
+          ]
+        : [],
+      workouts: [
+        ...data.workouts!,
+        workout({
+          workout_id: "w-cardio",
+          activity_type: "cardio",
+          workout_date_local: today(),
+          plan_version_id: input.session_id ? "pfx-v2" : null,
+          session_id: input.session_id ?? null,
+          session_name_snapshot: input.name,
+        }),
+      ],
+      cardioResults: [
+        {
+          ...stamp,
+          workout_id: "w-cardio",
+          activity_type: "cardio",
+          ...(input.minutes === undefined ? {} : { minutes: input.minutes }),
+          ...(input.modality ? { modality: input.modality } : {}),
+          ...(input.session_id
+            ? { plan_version_id: "pfx-v2", session_id: input.session_id }
+            : {}),
+          result_source: "watch",
+        },
+      ],
+    } as never;
+  }
+  const todayOf = async (dataset: never) => {
+    const week = await weekOf(dataset);
+    const day = weekDays(week.days, week.open_units, week.today).find(
+      (d) => d.today,
+    )!;
+    return { week, day };
+  };
+
+  it("stands on its day with kind and minutes, and is no run", async () => {
+    const { week, day } = await todayOf(
+      withCardio({ name: "Cardio", minutes: 25, modality: "bike" }),
+    );
+    expect(day.items.filter((i) => i.name === "Cardio")).toMatchObject([
+      { detail: "Rad · 25 Min.", status: "Gemacht", done: true },
+    ]);
+    expect(week.summary).toMatchObject({
+      runs_completed: 0,
+      runs_planned: 0,
+      run_minutes_completed: 0,
+    });
+    expect(week.days.find((d) => d.is_today)!.runs).toEqual([]);
+  });
+
+  it("shows the plan's cardio once when it is done", async () => {
+    const { week, day } = await todayOf(
+      withCardio({
+        name: "Rad locker",
+        session_id: "pfx-s-bike",
+        minutes: 30,
+        unit: true,
+      }),
+    );
+    expect(day.items.filter((i) => i.name === "Rad locker")).toMatchObject([
+      { status: "Gemacht" },
+    ]);
+    expect(week.days.flatMap((d) => d.planned ?? [])).not.toContainEqual(
+      expect.objectContaining({ kind: "cardio" }),
+    );
+  });
+
+  it("keeps cardio after strength with that day and the plan's cardio open", async () => {
+    const { day } = await todayOf(
+      withCardio({ name: AFTER, minutes: 10, unit: true, strength: true }),
+    );
+    const names = day.items.map((i) => i.name);
+    expect(names.indexOf(AFTER)).toBeGreaterThan(names.indexOf("Legs"));
+    expect(day.items.filter((i) => i.name === "Rad locker")).toMatchObject([
+      { status: "Geplant" },
+    ]);
+  });
+
+  it("names no minutes that nobody knows", async () => {
+    const { day } = await todayOf(withCardio({ name: "Cardio" }));
+    expect(day.items.find((i) => i.name === "Cardio")).toMatchObject({
+      detail: "",
+      status: "Gemacht",
+    });
+  });
+});
