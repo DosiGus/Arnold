@@ -340,23 +340,23 @@ class RunEndView extends WatchUi.View {
     }
 }
 
-class RunEndDelegate extends StepDelegate {
+class RunEndDelegate extends TouchDelegate {
     private var _flow as RunEndFlow;
     private var _nav as RunNav;
 
     function initialize(flow as RunEndFlow, nav as RunNav) {
-        StepDelegate.initialize();
+        TouchDelegate.initialize();
         _flow = flow;
         _nav = nav;
     }
 
-    function onNextPage() as Boolean {
+    function pressDown() as Boolean {
         _flow.move(1);
         WatchUi.requestUpdate();
         return true;
     }
 
-    function onPreviousPage() as Boolean {
+    function pressUp() as Boolean {
         _flow.move(-1);
         WatchUi.requestUpdate();
         return true;
@@ -366,7 +366,7 @@ class RunEndDelegate extends StepDelegate {
         return _flow.step != RunEndFlow.STEP_SUMMARY;
     }
 
-    function onSelect() as Boolean {
+    function pressStart() as Boolean {
         _flow.confirm(_nav);
         return true;
     }
@@ -374,5 +374,13 @@ class RunEndDelegate extends StepDelegate {
     function onBack() as Boolean {
         _flow.back(_nav);
         return true;
+    }
+
+    function touch(x as Number, y as Number) as Boolean {
+        return isStepping() ? TouchDelegate.touchStep(x, y) : TouchDelegate.touch(x, y);
+    }
+
+    function swipe(direction as WatchUi.SwipeDirection) as Boolean {
+        return isStepping() ? TouchDelegate.swipeStep(direction) : TouchDelegate.swipe(direction);
     }
 }

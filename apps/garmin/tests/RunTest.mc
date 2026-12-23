@@ -430,17 +430,17 @@ class RunKeys {
 
     function down() as Void {
         presses++;
-        Test.assert(delegate.onNextPage());
+        Test.assert(delegate.pressDown());
     }
 
     function up() as Void {
         presses++;
-        Test.assert(delegate.onPreviousPage());
+        Test.assert(delegate.pressUp());
     }
 
     function start() as Void {
         presses++;
-        Test.assert(delegate.onSelect());
+        Test.assert(delegate.pressStart());
     }
 
     function opened() as Number {

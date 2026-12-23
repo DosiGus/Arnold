@@ -42,29 +42,29 @@ module EditScreen {
 }
 
 // Buttons of the adjust screen.
-class EditDelegate extends StepDelegate {
+class EditDelegate extends TouchDelegate {
     private var _session as TrainingSession;
     private var _adjust as SetAdjust;
 
     function initialize(session as TrainingSession, adjust as SetAdjust) {
-        StepDelegate.initialize();
+        TouchDelegate.initialize();
         _session = session;
         _adjust = adjust;
     }
 
-    function onPreviousPage() as Boolean {
+    function pressUp() as Boolean {
         _adjust.up();
         WatchUi.requestUpdate();
         return true;
     }
 
-    function onNextPage() as Boolean {
+    function pressDown() as Boolean {
         _adjust.down();
         WatchUi.requestUpdate();
         return true;
     }
 
-    function onSelect() as Boolean {
+    function pressStart() as Boolean {
         if (_adjust.next()) {
             complete();
         }
@@ -92,6 +92,14 @@ class EditDelegate extends StepDelegate {
             _session.editSet(_adjust.setIndex, _adjust.reps, _adjust.loadG, false);
             WatchUi.popView(WatchUi.SLIDE_RIGHT);
         }
+    }
+
+    function touch(x as Number, y as Number) as Boolean {
+        return touchStep(x, y);
+    }
+
+    function swipe(direction as WatchUi.SwipeDirection) as Boolean {
+        return swipeStep(direction);
     }
 }
 

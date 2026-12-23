@@ -697,17 +697,17 @@ function trainingViewDrawsEveryState(logger as Logger) as Boolean {
 function trainingDelegateFollowsTheKeys(logger as Logger) as Boolean {
     var rig = new PlayerRig(false);
     var delegate = new TrainingDelegate(rig.session, rig.sender);
-    Test.assert(delegate.onSelect());                    // preview -> set
+    Test.assert(delegate.pressStart());                    // preview -> set
     Expect.equal(rig.session.state, TrainingSession.STATE_SET);
-    Test.assert(delegate.onSelect());                    // set -> rest
+    Test.assert(delegate.pressStart());                    // set -> rest
     Expect.equal(rig.session.state, TrainingSession.STATE_REST);
-    Test.assert(delegate.onPreviousPage());              // UP: +15 s
+    Test.assert(delegate.pressUp());              // UP: +15 s
     Expect.equal(rig.session.restRemaining(), 135);
-    Test.assert(delegate.onNextPage());                  // DOWN: -15 s
+    Test.assert(delegate.pressDown());                  // DOWN: -15 s
     Expect.equal(rig.session.restRemaining(), 120);
-    Test.assert(delegate.onSelect());                    // START ends the rest
+    Test.assert(delegate.pressStart());                    // START ends the rest
     Expect.equal(rig.session.state, TrainingSession.STATE_SET);
-    Test.assert(delegate.onNextPage());                  // DOWN on a set: reserved, changes nothing
+    Test.assert(delegate.pressDown());                  // DOWN on a set: reserved, changes nothing
     Expect.equal(rig.session.state, TrainingSession.STATE_SET);
     Test.assert(delegate.onMenu());
     Expect.equal(rig.journal.events(rig.session.uuid).size(), 1);   // only the one set confirmed with START
@@ -1207,11 +1207,11 @@ function theRampIsSkippedWithOnePressAndSurvivesARestart(logger as Logger) as Bo
     again.continueWorkout();
     Expect.equal(again.warmupIndex(), 1);
     var delegate = new TrainingDelegate(again, rig.sender);
-    delegate.onSelect();
+    delegate.pressStart();
     Expect.equal(again.warmupIndex(), 2);
-    delegate.onPreviousPage();
+    delegate.pressUp();
     Expect.equal(again.warmupIndex(), 1);
-    delegate.onNextPage();
+    delegate.pressDown();
     Expect.equal(again.state, TrainingSession.STATE_SET);
     var after = rig.restart() as TrainingSession;
     Expect.equal(after.state, TrainingSession.STATE_SET);

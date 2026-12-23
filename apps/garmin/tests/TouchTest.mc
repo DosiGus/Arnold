@@ -1,5 +1,6 @@
 import Toybox.Graphics;
 import Toybox.Lang;
+import Toybox.System;
 import Toybox.Test;
 import Toybox.WatchUi;
 
@@ -40,6 +41,32 @@ function aTapNeverConfirmsASetOrEndsARest(logger as Logger) as Boolean {
     return true;
 }
 
+// The watch asks onSelect and onNextPage first, for a finger as for a key. On a touch display they must be refused,
+// or onKey, onTap and onSwipe are never called (found in the simulator: a tap confirmed the set).
+(:test)
+function aTouchDisplayIsAskedWhatReallyHappened(logger as Logger) as Boolean {
+    try {
+        var rig = new PlayerRig(false);
+        var delegate = new TrainingDelegate(rig.session, rig.sender);
+        rig.session.confirmPreview();
+        Touch.forcedScreen = true;
+        Test.assert(!delegate.onSelect() && !delegate.onNextPage() && !delegate.onPreviousPage());
+        Expect.equal(rig.session.state, TrainingSession.STATE_SET);
+        Test.assert(delegate.key(WatchUi.KEY_ENTER));        // the key still confirms
+        Expect.equal(rig.session.state, TrainingSession.STATE_REST);
+        Test.assert(delegate.key(WatchUi.KEY_UP));
+        Expect.equal(rig.session.restRemaining(), 135);
+        Test.assert(delegate.key(WatchUi.KEY_DOWN));
+        Expect.equal(rig.session.restRemaining(), 120);
+        Touch.forcedScreen = false;
+        Test.assert(delegate.onSelect());                    // without touch as before
+        Expect.equal(rig.session.state, TrainingSession.STATE_SET);
+    } finally {
+        Touch.forcedScreen = null;
+    }
+    return true;
+}
+
 (:test)
 function valuesChangeWithMinusPlusAndSwipes(logger as Logger) as Boolean {
     TouchRig.both(new Lang.Method(TouchChecks, :values));
@@ -74,10 +101,10 @@ function aTapInAListMeansTheLineUnderTheFinger(logger as Logger) as Boolean {
         Expect.equal(view.choiceAt((rows[i] + rows[i + 1]) / 2), i);
     }
     var delegate = new RunChoiceDelegate(menu, view);
-    Test.assert(delegate.tappedAt(0));                       // above the list: nothing
+    Test.assert(delegate.touch(0, 0));                       // above the list: nothing
     Expect.equal(rig.session.state, RunSession.STATE_PAUSED);
     Expect.equal(nav.choices.size(), 1);
-    Test.assert(delegate.tappedAt((rows[2] + rows[3]) / 2)); // "Discard" asks, although "Continue" was selected
+    Test.assert(delegate.touch(0, (rows[2] + rows[3]) / 2)); // "Discard" asks, although "Continue" was selected
     Expect.equal(nav.choices.size(), 2);
     Expect.equal(rig.session.state, RunSession.STATE_PAUSED);
     return true;
@@ -86,22 +113,22 @@ function aTapInAListMeansTheLineUnderTheFinger(logger as Logger) as Boolean {
 (:test)
 module TouchChecks {
     function training(only as Boolean) as Void {
+        var c = System.getDeviceSettings().screenWidth / 2;
         var rig = new PlayerRig(false);
         var delegate = new TrainingDelegate(rig.session, rig.sender);
-        Test.assert(!delegate.tapped(false));                // the preview: a tap is START
-        delegate.onSelect();
+        Test.assert(delegate.touch(c, c));                   // the preview: a tap is START
         Expect.equal(rig.session.state, TrainingSession.STATE_SET);
-        Test.assert(delegate.tapped(false));                 // swallowed
+        Test.assert(delegate.touch(c, c));                   // swallowed
         Expect.equal(rig.session.state, TrainingSession.STATE_SET);
         Test.assert(!delegate.held());
         Expect.equal(rig.journal.events(rig.session.uuid).size(), 0);
-        delegate.onSelect();
+        delegate.pressStart();
         Expect.equal(rig.session.state, TrainingSession.STATE_REST);
-        Test.assert(delegate.tapped(false));
+        Test.assert(delegate.touch(c, c));
         Expect.equal(rig.session.state, TrainingSession.STATE_REST);
-        Test.assert(delegate.swiped(WatchUi.SWIPE_UP));      // up is longer
+        Test.assert(delegate.swipe(WatchUi.SWIPE_UP));      // up is longer
         Expect.equal(rig.session.restRemaining(), 135);
-        Test.assert(delegate.swiped(WatchUi.SWIPE_DOWN));
+        Test.assert(delegate.swipe(WatchUi.SWIPE_DOWN));
         Expect.equal(rig.session.restRemaining(), 120);
     }
 
@@ -111,18 +138,22 @@ module TouchChecks {
         var adjust = new SetAdjust(rig.session.currentSet() as PlannedSet, rig.session.exercise(), SetAdjust.FIELD_REPS);
         var edit = new EditDelegate(rig.session, adjust);
         var reps = adjust.reps;
-        Test.assert(edit.tapped(Touch.ZONE_PLUS));
+        var w = System.getDeviceSettings().screenWidth;
+        if (only) {
+            Test.assert(edit.touch(w - 20, w / 2));
+            Expect.equal(adjust.reps, reps + 1);
+            Test.assert(edit.touch(20, w / 2));
+            Expect.equal(adjust.reps, reps);
+            Test.assert(edit.touch(w / 2, w / 2));           // on the number: nothing
+            Expect.equal(adjust.reps, reps);
+            Expect.equal(adjust.field, SetAdjust.FIELD_REPS);
+        }
+        Test.assert(edit.swipe(WatchUi.SWIPE_UP));
         Expect.equal(adjust.reps, reps + 1);
-        Test.assert(edit.tapped(Touch.ZONE_MINUS));
+        Test.assert(edit.swipe(WatchUi.SWIPE_DOWN));
         Expect.equal(adjust.reps, reps);
-        Test.assert(edit.tapped(Touch.ZONE_NONE));           // on the number: nothing
-        Expect.equal(adjust.reps, reps);
-        Test.assert(edit.swiped(WatchUi.SWIPE_UP));
-        Expect.equal(adjust.reps, reps + 1);
-        Test.assert(edit.swiped(WatchUi.SWIPE_DOWN));
-        Expect.equal(adjust.reps, reps);
-        Test.assert(!edit.swiped(WatchUi.SWIPE_RIGHT));      // stays BACK
-        Test.assert(edit.tapped(Touch.ZONE_OK));             // the bottom line: on to the weight
+        Test.assert(!edit.swipe(WatchUi.SWIPE_RIGHT));      // stays BACK
+        Test.assert(edit.touch(w / 2, w * 85 / 100));        // the bottom line: on to the weight
         Expect.equal(adjust.field, SetAdjust.FIELD_LOAD);
     }
 

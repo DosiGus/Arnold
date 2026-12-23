@@ -111,42 +111,29 @@ class RunChoiceView extends WatchUi.View {
     }
 }
 
-class RunChoiceDelegate extends WatchUi.BehaviorDelegate {
+class RunChoiceDelegate extends TouchDelegate {
     private var _choices as RunChoices;
     private var _view as RunChoiceView;
 
     function initialize(choices as RunChoices, view as RunChoiceView) {
-        BehaviorDelegate.initialize();
+        TouchDelegate.initialize();
         _choices = choices;
         _view = view;
     }
 
-    function onNextPage() as Boolean {
+    function pressDown() as Boolean {
         _view.move(1);
         WatchUi.requestUpdate();
         return true;
     }
 
-    function onPreviousPage() as Boolean {
+    function pressUp() as Boolean {
         _view.move(-1);
         WatchUi.requestUpdate();
         return true;
     }
 
-    function onTap(event as WatchUi.ClickEvent) as Boolean {
-        return tappedAt(event.getCoordinates()[1]);
-    }
-
-    function tappedAt(y as Number) as Boolean {
-        var index = _view.choiceAt(y);
-        if (index < 0) {
-            return true;   // beside the choices: nothing
-        }
-        _view.select(index);
-        return onSelect();
-    }
-
-    function onSelect() as Boolean {
+    function pressStart() as Boolean {
         _choices.onChoose(_view.selected());
         WatchUi.requestUpdate();
         return true;
@@ -154,6 +141,16 @@ class RunChoiceDelegate extends WatchUi.BehaviorDelegate {
 
     function onBack() as Boolean {
         _choices.onCancel();
+        return true;
+    }
+
+    // The line under the finger, not the selected one; beside the choices nothing happens.
+    function touch(x as Number, y as Number) as Boolean {
+        var index = _view.choiceAt(y);
+        if (index >= 0) {
+            _view.select(index);
+            pressStart();
+        }
         return true;
     }
 }

@@ -58,17 +58,20 @@ class TrainingView extends WatchUi.View {
         WatchUi.requestUpdate();
     }
 
+    hidden function drawWithMenu(dc as Dc, face as InstrumentFace) as Void {
+        face.menu = Touch.only();
+        Instrument.draw(dc, face);
+    }
+
     function onUpdate(dc as Dc) as Void {
         if (_session.state == TrainingSession.STATE_WARMUP) {
             SummaryScroll.first = 0;
-            Instrument.draw(dc, WarmupScreen.face(_session));
-            Touch.drawMenuDots(dc);
+            drawWithMenu(dc, WarmupScreen.face(_session));
             return;
         }
         if (_session.state == TrainingSession.STATE_SET || _session.state == TrainingSession.STATE_REST) {
             SummaryScroll.first = 0;
-            Instrument.draw(dc, TrainingScreen.face(_session, LiveHeart.current(), TrainingPages.current(_session)));
-            Touch.drawMenuDots(dc);
+            drawWithMenu(dc, TrainingScreen.face(_session, LiveHeart.current(), TrainingPages.current(_session)));
             return;
         }
         if (_session.isFinished()) {
@@ -77,9 +80,10 @@ class TrainingView extends WatchUi.View {
             if (face != null) {
                 var last = SummaryScreen.pageCount(_session, _sender) - 1;
                 SummaryScroll.first = SummaryScroll.first > last ? last : SummaryScroll.first;
-                Instrument.draw(dc, face as InstrumentFace);
                 if (_sender.phaseOf(_session.uuid) == OutboxSender.PHASE_NONE) {
-                    Touch.drawMenuDots(dc);   // discard
+                    drawWithMenu(dc, face as InstrumentFace);   // discard
+                } else {
+                    Instrument.draw(dc, face as InstrumentFace);
                 }
                 return;
             }

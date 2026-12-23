@@ -223,29 +223,29 @@ class EffortView extends WatchUi.View {
     }
 }
 
-class EffortDelegate extends StepDelegate {
+class EffortDelegate extends TouchDelegate {
     private var _session as TrainingSession;
     private var _flow as EffortFlow;
 
     function initialize(session as TrainingSession, flow as EffortFlow) {
-        StepDelegate.initialize();
+        TouchDelegate.initialize();
         _session = session;
         _flow = flow;
     }
 
-    function onPreviousPage() as Boolean {
+    function pressUp() as Boolean {
         _flow.up();
         WatchUi.requestUpdate();
         return true;
     }
 
-    function onNextPage() as Boolean {
+    function pressDown() as Boolean {
         _flow.down();
         WatchUi.requestUpdate();
         return true;
     }
 
-    function onSelect() as Boolean {
+    function pressStart() as Boolean {
         return answer(_flow.value);
     }
 
@@ -258,6 +258,14 @@ class EffortDelegate extends StepDelegate {
         _session.answerEffort(value);
         WatchUi.popView(WatchUi.SLIDE_RIGHT);
         return true;
+    }
+
+    function touch(x as Number, y as Number) as Boolean {
+        return touchStep(x, y);
+    }
+
+    function swipe(direction as WatchUi.SwipeDirection) as Boolean {
+        return swipeStep(direction);
     }
 }
 

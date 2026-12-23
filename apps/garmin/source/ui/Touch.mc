@@ -8,7 +8,7 @@ import Toybox.WatchUi;
 //    three dots at the right edge that open the menu, hints that name a gesture instead of a key. START and BACK
 //    exist on every watch. Watches with five buttons keep their screens as they are.
 //  - The rule for every touch watch: while a training runs, a tap never counts as START (a sleeve or a drop of
-//    sweat must not confirm a set). The delegates ask `Touch.zone` what was meant and swallow the rest.
+//    sweat must not confirm a set). See TouchDelegate.
 // The zones are plain numbers, so tests tap without an event.
 module Touch {
     enum Zone {
@@ -25,6 +25,7 @@ module Touch {
     const NUMBER_PERCENT as Number = 62;      // width left for the number between "-" and "+"
 
     var forced as Boolean or Null = null;     // tests: as if the watch had no UP and DOWN (or had them)
+    var forcedScreen as Boolean or Null = null;   // tests: as if the display took fingers
     var _only as Boolean or Null = null;
 
     // True on a watch without UP and DOWN.
@@ -58,16 +59,19 @@ module Touch {
         return x * 100 >= width * (100 - MENU_PERCENT) && y * 100 >= height * 36 && y * 100 <= height * 64;
     }
 
-    function zoneOf(event as WatchUi.ClickEvent) as Zone {
-        var at = event.getCoordinates();
+    function zoneAt(x as Number, y as Number) as Zone {
         var settings = System.getDeviceSettings();
-        return zone(at[0], at[1], settings.screenWidth, settings.screenHeight);
+        return zone(x, y, settings.screenWidth, settings.screenHeight);
     }
 
-    function isMenuTap(event as WatchUi.ClickEvent) as Boolean {
-        var at = event.getCoordinates();
+    function isMenuTap(x as Number, y as Number) as Boolean {
         var settings = System.getDeviceSettings();
-        return only() && onMenuDots(at[0], at[1], settings.screenWidth, settings.screenHeight);
+        return only() && onMenuDots(x, y, settings.screenWidth, settings.screenHeight);
+    }
+
+    // True while the display takes fingers. Asked every time: the user can switch touch off.
+    function screen() as Boolean {
+        return forcedScreen != null ? forcedScreen as Boolean : System.getDeviceSettings().isTouchScreen;
     }
 
     // A swipe on a value: up is more, down is less. (As a page turn up would be "next page", so less.) 0: no such swipe.
@@ -128,43 +132,97 @@ module Touch {
     }
 }
 
-// The input of a screen where a value is changed. The screen itself defines onPreviousPage (more), onNextPage (less)
-// and onSelect (take it), as for the keys; this adds the fingers.
-class StepDelegate extends WatchUi.BehaviorDelegate {
+// Keys and fingers told apart. A watch reports a tap as onSelect and a swipe as onNextPage or onPreviousPage before
+// anything else; a delegate that takes those can no longer tell a sleeve from the START key, and its onTap is never
+// called. So on a touch display this class refuses them, and the watch then reports what really happened: onKey,
+// onTap or onSwipe. Screens define pressStart, pressUp and pressDown, and `touch` or `swipe` where fingers mean
+// something else than those. Without a touch display everything is as in a BehaviorDelegate.
+class TouchDelegate extends WatchUi.BehaviorDelegate {
     function initialize() {
         BehaviorDelegate.initialize();
     }
 
-    // False while the screen shows something else than a value: taps and swipes then keep their usual meaning.
-    hidden function isStepping() as Boolean {
-        return true;
+    function pressStart() as Boolean {
+        return false;
     }
 
-    // Up is more, down is less (as page turns they would be the other way round).
-    function onSwipe(event as WatchUi.SwipeEvent) as Boolean {
-        return swiped(event.getDirection());
+    function pressUp() as Boolean {
+        return false;
     }
 
-    function swiped(direction as WatchUi.SwipeDirection) as Boolean {
-        var step = isStepping() ? Touch.stepOf(direction) : 0;
+    function pressDown() as Boolean {
+        return false;
+    }
+
+    // A tap: START.
+    function touch(x as Number, y as Number) as Boolean {
+        return pressStart();
+    }
+
+    // A swipe turns the page: up is DOWN, down is UP.
+    function swipe(direction as WatchUi.SwipeDirection) as Boolean {
+        if (direction == WatchUi.SWIPE_UP) {
+            return pressDown();
+        }
+        return direction == WatchUi.SWIPE_DOWN ? pressUp() : false;
+    }
+
+    // `touch` of a screen with a value to change. Without UP and DOWN: "-", "+" and the bottom line, elsewhere nothing.
+    function touchStep(x as Number, y as Number) as Boolean {
+        if (!Touch.only()) {
+            return pressStart();
+        }
+        var zone = Touch.zoneAt(x, y);
+        if (zone == Touch.ZONE_PLUS) {
+            return pressUp();
+        }
+        if (zone == Touch.ZONE_MINUS) {
+            return pressDown();
+        }
+        return zone == Touch.ZONE_OK ? pressStart() : true;
+    }
+
+    // `swipe` of a screen with a value to change: up is more, down is less.
+    function swipeStep(direction as WatchUi.SwipeDirection) as Boolean {
+        var step = Touch.stepOf(direction);
         if (step == 0) {
             return false;
         }
-        return step > 0 ? onPreviousPage() : onNextPage();
+        return step > 0 ? pressUp() : pressDown();
     }
 
-    // Without UP and DOWN: "-", "+" and the bottom line; a tap elsewhere does nothing.
+    function onSelect() as Boolean {
+        return Touch.screen() ? false : pressStart();
+    }
+
+    function onNextPage() as Boolean {
+        return Touch.screen() ? false : pressDown();
+    }
+
+    function onPreviousPage() as Boolean {
+        return Touch.screen() ? false : pressUp();
+    }
+
+    function onKey(event as WatchUi.KeyEvent) as Boolean {
+        return Touch.screen() ? key(event.getKey()) : false;
+    }
+
+    function key(code as WatchUi.Key) as Boolean {
+        if (code == WatchUi.KEY_ENTER) {
+            return pressStart();
+        }
+        if (code == WatchUi.KEY_DOWN) {
+            return pressDown();
+        }
+        return code == WatchUi.KEY_UP ? pressUp() : false;
+    }
+
     function onTap(event as WatchUi.ClickEvent) as Boolean {
-        return Touch.only() && isStepping() ? tapped(Touch.zoneOf(event)) : false;
+        var at = event.getCoordinates();
+        return touch(at[0], at[1]);
     }
 
-    function tapped(zone as Touch.Zone) as Boolean {
-        if (zone == Touch.ZONE_PLUS) {
-            return onPreviousPage();
-        }
-        if (zone == Touch.ZONE_MINUS) {
-            return onNextPage();
-        }
-        return zone == Touch.ZONE_OK ? onSelect() : true;
+    function onSwipe(event as WatchUi.SwipeEvent) as Boolean {
+        return swipe(event.getDirection());
     }
 }

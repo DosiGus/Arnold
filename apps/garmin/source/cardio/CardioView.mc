@@ -103,15 +103,15 @@ class CardioView extends WatchUi.View {
 
 // Keys. Running: START pauses and goes on, BACK ends it with a question. Effort: UP and DOWN change the value, START
 // takes it, BACK skips it. Summary: START saves, BACK discards with a question.
-class CardioDelegate extends StepDelegate {
+class CardioDelegate extends TouchDelegate {
     private var _session as CardioSession;
 
     function initialize(session as CardioSession) {
-        StepDelegate.initialize();
+        TouchDelegate.initialize();
         _session = session;
     }
 
-    function onSelect() as Boolean {
+    function pressStart() as Boolean {
         if (_session.phase == CardioSession.PH_RUN) {
             _session.toggle();
         } else if (_session.phase == CardioSession.PH_EFFORT) {
@@ -130,12 +130,7 @@ class CardioDelegate extends StepDelegate {
         return _session.phase == CardioSession.PH_EFFORT;
     }
 
-    // A tap while the time runs is swallowed: it must not pause.
-    function onTap(event as WatchUi.ClickEvent) as Boolean {
-        return _session.phase == CardioSession.PH_RUN ? true : StepDelegate.onTap(event);
-    }
-
-    function onPreviousPage() as Boolean {
+    function pressUp() as Boolean {
         if (_session.phase == CardioSession.PH_EFFORT) {
             _session.effort.up();
             WatchUi.requestUpdate();
@@ -143,7 +138,7 @@ class CardioDelegate extends StepDelegate {
         return true;
     }
 
-    function onNextPage() as Boolean {
+    function pressDown() as Boolean {
         if (_session.phase == CardioSession.PH_EFFORT) {
             _session.effort.down();
             WatchUi.requestUpdate();
@@ -175,6 +170,18 @@ class CardioDelegate extends StepDelegate {
 
     hidden function ask(message as ResourceId, answer as WatchUi.ConfirmationDelegate) as Void {
         WatchUi.pushView(new WatchUi.Confirmation(HomeScreen.text(message)), answer, WatchUi.SLIDE_UP);
+    }
+
+    // A tap while the time runs is swallowed: it must not pause.
+    function touch(x as Number, y as Number) as Boolean {
+        if (_session.phase == CardioSession.PH_RUN) {
+            return true;
+        }
+        return isStepping() ? touchStep(x, y) : TouchDelegate.touch(x, y);
+    }
+
+    function swipe(direction as WatchUi.SwipeDirection) as Boolean {
+        return isStepping() ? swipeStep(direction) : TouchDelegate.swipe(direction);
     }
 }
 
