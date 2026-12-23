@@ -105,16 +105,20 @@ export function runSetupOf(data: ArnoldDataset) {
 /**
  * The run profile the engine reads. A profile without "how long you run"
  * (written by an earlier setup) takes it from the setup's answer: the planner
- * knows two stages, and "experienced" means at least a year.
+ * knows two stages, "beginner" (under a year, so 0 months) and "advanced"
+ * (at least a year).
  */
 export function effectiveRunProfile(
   data: ArnoldDataset,
 ): ArnoldRunProfile | null {
   const row = data.runProfiles[0] ?? null;
   if (!row || row.running_experience_months !== null) return row;
-  return runSetupOf(data)?.run_level === "advanced"
-    ? { ...row, running_experience_months: BEGINNER_UNDER_MONTHS }
-    : row;
+  const level = runSetupOf(data)?.run_level;
+  if (!level) return row;
+  return {
+    ...row,
+    running_experience_months: level === "advanced" ? BEGINNER_UNDER_MONTHS : 0,
+  };
 }
 
 /** The runs of the history as the week rules and the adaptation read them. */
@@ -549,7 +553,9 @@ export function strengthOfDays(data: ArnoldDataset, from: string, to: string) {
     .filter(
       (w) =>
         isStrengthWorkout(w) &&
-        (w.status === "completed" || w.status === "planned") &&
+        (w.status === "completed" ||
+          w.status === "planned" ||
+          w.status === "in_progress") &&
         compareDate(w.workout_date_local, from) >= 0 &&
         compareDate(w.workout_date_local, to) <= 0,
     )
@@ -558,7 +564,12 @@ export function strengthOfDays(data: ArnoldDataset, from: string, to: string) {
       workout: {
         workout_id: w.workout_id,
         name: w.session_name_snapshot ?? null,
-        status: w.status as "planned" | "completed",
+        // Started, not finished: still to do, and the same session.
+        status:
+          w.status === "completed"
+            ? ("completed" as const)
+            : ("planned" as const),
+        ...(w.status === "in_progress" ? { started: true } : {}),
         ...(w.status === "completed"
           ? legLoadOfWorkout(data, w.workout_id)
           : { working_sets: null, leg_sets: null, heavy_legs: null }),
@@ -668,9 +679,7 @@ function openUnitsOfWeek(
         : w.activity_type === "run" || w.activity_type === "cardio"
           ? w.activity_type
           : null;
-      return kind === null ||
-        w.status === "voided" ||
-        w.status === "in_progress"
+      return kind === null || w.status === "voided"
         ? []
         : [
             {
@@ -679,6 +688,7 @@ function openUnitsOfWeek(
                 w.session_id ?? cardioSession.get(w.workout_id) ?? null,
               name: w.session_name_snapshot ?? null,
               date: w.workout_date_local,
+              completed: w.status === "completed",
             } as const,
           ];
     }),

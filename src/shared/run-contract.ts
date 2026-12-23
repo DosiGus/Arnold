@@ -1141,6 +1141,8 @@ export const RunWeekStrengthSchema = z.strictObject({
   workout_id: RunIdSchema,
   name: z.string().nullable(),
   status: z.enum(["planned", "completed"]),
+  /** True for a workout that is running: started, not finished. */
+  started: z.boolean().optional(),
   working_sets: z.number().int().nonnegative().nullable(),
   leg_sets: z.number().int().nonnegative().nullable(),
   /** From six working sets for the legs; null = unknown. */

@@ -217,6 +217,8 @@ export interface WeekContext {
   /** The seven days from today. */
   readonly window: readonly string[];
   readonly experience: RunExperience;
+  /** Whose run lengths apply: a beginner's after a break without a run yet. */
+  readonly length_experience: RunExperience;
   readonly beginner_first_weeks: boolean;
   readonly focus: TrainingFocus;
   /** Full days without a run before today; null without any run. */
@@ -439,7 +441,8 @@ export function weekContext(input: WeekContextInput): WeekContext {
   /* reference volume and cap */
   // Back after a break without a run yet: start like a beginner does.
   const returning = last === null && reentry === "restart";
-  const fallback = profileVolume(profile, returning ? "beginner" : experience);
+  const length_experience: RunExperience = returning ? "beginner" : experience;
+  const fallback = profileVolume(profile, length_experience);
   let partly_unknown = false;
   let reference: { minutes: number; basis: VolumeBasis };
   let cap: number;
@@ -574,7 +577,7 @@ export function weekContext(input: WeekContextInput): WeekContext {
   )
     longest =
       profile.longest_run_4w_min > 0 ? profile.longest_run_4w_min : null;
-  const longDef = CONTINUOUS_MINUTES.long.span[experience].def;
+  const longDef = CONTINUOUS_MINUTES.long.span[length_experience].def;
   const growthCap =
     longest === null ? longDef : Math.floor(longest + LONG_GROWTH_MAX_MIN);
   // Tester round 2: the user's upper limit of the long run always holds,
@@ -659,6 +662,7 @@ export function weekContext(input: WeekContextInput): WeekContext {
     today,
     window,
     experience,
+    length_experience,
     beginner_first_weeks,
     focus,
     pause_days: pause,

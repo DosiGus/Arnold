@@ -74,6 +74,37 @@ describe("openPlanUnits", () => {
     ).toEqual([]);
   });
 
+  it("counts runs done on other days for the closest open runs", () => {
+    const units = [unit("run", "tue", 2, 1), unit("run", "thu", 4, 2)];
+    const free = (date: string, completed = true) => ({
+      kind: "run" as const,
+      session_id: null,
+      name: null,
+      date,
+      completed,
+    });
+    // Monday and Wednesday instead of Tuesday and Thursday.
+    expect(
+      open({ units, trainings: [free(WEEK), free("2026-03-04")] }),
+    ).toEqual([]);
+    // One run counts once: the closest one.
+    expect(open({ units, trainings: [free("2026-03-06")] })).toEqual([
+      ["tue", "03", "missed"],
+    ]);
+    // The same day comes first, also for the later run.
+    expect(
+      open({ units, trainings: [free(WEEK), free("2026-03-03")] }),
+    ).toEqual([]);
+    // Only done runs move; they take no strength unit.
+    expect(open({ units, trainings: [free(WEEK, false)] })).toHaveLength(2);
+    expect(
+      open({
+        units: [unit("strength", "upper", 1), unit("cardio", "bike", 5)],
+        trainings: [free("2026-03-03")],
+      }),
+    ).toHaveLength(2);
+  });
+
   it("starts on the day the plan starts", () => {
     expect(open({ since: TODAY }).map((u) => u[0])).toEqual(["legs", "long"]);
     expect(open({ since: "2026-03-20" })).toEqual([]);
@@ -217,6 +248,25 @@ describe("get_run_week shows the plan", () => {
     expect(names).not.toContain("Legs");
     expect(week.summary.strength_completed).toBe(1);
     expect(week.summary.strength_open).toBe(names.length);
+  });
+
+  it("does not list a strength session again while it is running", async () => {
+    const data = withWeekdays(true) as unknown as {
+      workouts: { workout_id: string; status: string }[];
+    };
+    data.workouts.find((w) => w.workout_id === "w-done")!.status =
+      "in_progress";
+    const week = await weekOf(data as never);
+    expect(week.days.flatMap((d) => d.planned ?? [])).not.toContainEqual(
+      expect.objectContaining({ name: "Legs" }),
+    );
+    const today = weekDays(week.days, week.open_units, week.today).find(
+      (d) => d.today,
+    )!;
+    expect(today.items.filter((i) => i.name === "Legs")).toMatchObject([
+      { status: "Begonnen" },
+    ]);
+    expect(week.summary.strength_completed).toBe(0);
   });
 
   it("names sessions without a weekday and calls no day free then", async () => {

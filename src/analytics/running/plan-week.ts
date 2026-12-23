@@ -1,4 +1,4 @@
-import { addDays, compareDate } from "../period.js";
+import { addDays, compareDate, daysBetween } from "../period.js";
 
 /**
  * The units of the plan that are not done yet in one calendar week (Monday to
@@ -40,6 +40,8 @@ export interface PlanWeekTraining {
   readonly session_id: string | null;
   readonly name: string | null;
   readonly date: string;
+  /** True when it was really done, not only planned or called off. */
+  readonly completed?: boolean;
 }
 
 export interface OpenPlanUnit {
@@ -111,11 +113,29 @@ export function openPlanUnits(input: OpenPlanUnitsInput): OpenPlanUnit[] {
     else if (t.kind !== "strength") unlinked.push(t);
   }
   // A run or cardio entered without a plan unit counts for that day's one.
+  const openOfKind = (kind: PlanUnitKind) =>
+    [...base.values()]
+      .filter((u) => u.kind === kind && !done.has(key(u)))
+      .filter((u) => {
+        const date = dayOf(u.weekday);
+        return date === null || compareDate(date, since) >= 0;
+      })
+      .sort((a, b) => a.order - b.order);
+  const later: PlanWeekTraining[] = [];
   for (const t of unlinked) {
-    const unit = [...base.values()].find(
-      (u) =>
-        u.kind === t.kind && !done.has(key(u)) && dayOf(u.weekday) === t.date,
-    );
+    const unit = openOfKind(t.kind).find((u) => dayOf(u.weekday) === t.date);
+    if (unit) done.add(key(unit));
+    else if (t.kind === "run" && t.completed) later.push(t);
+  }
+  // A run done on another day counts for the closest open run of the week.
+  for (const t of later) {
+    if (compareDate(t.date, since) < 0) continue;
+    // A unit without a day is further than any day of the week.
+    const distance = (u: PlanWeekUnit) => {
+      const date = dayOf(u.weekday);
+      return date === null ? 7 : Math.abs(daysBetween(date, t.date));
+    };
+    const unit = openOfKind("run").sort((a, b) => distance(a) - distance(b))[0];
     if (unit) done.add(key(unit));
   }
 

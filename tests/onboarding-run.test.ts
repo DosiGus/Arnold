@@ -464,8 +464,11 @@ describe("the hand-over to the run profile", () => {
     expect(await stored()).toBe(30);
     await write("gt3", "b");
     expect(await stored()).toBe(36);
+    // "Under a year" is an answer too: 0, not unknown; a number it allows stays.
     await write("lt1", "c");
-    expect(await stored()).toBeNull();
+    expect(await stored()).toBe(0);
+    await write("lt1", "d");
+    expect(await stored()).toBe(0);
   });
 
   it("leaves the run profile alone when running is not chosen", async () => {

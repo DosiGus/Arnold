@@ -220,7 +220,7 @@ export function scheduleRunWeek(input: ScheduleRunWeekInput): RunWeekSchedule {
     ...input,
     has_strength: input.has_strength ?? (input.strength_days ?? []).length > 0,
   });
-  const exp = context.experience;
+  const exp = context.length_experience;
   const strength = input.strength_days ?? [];
   const notes: WeekNote[] = [...context.notes];
   const dropped: { session_id: string; reason: string }[] = [];
@@ -350,7 +350,8 @@ export function scheduleRunWeek(input: ScheduleRunWeekInput): RunWeekSchedule {
    * after little running a week holds usual easy runs, not runs of a few
    * minutes and none fewer. When even that many shortest easy runs are above
    * the week's volume, interval and long runs are easy runs of usual length
-   * and the volume cap no longer cuts. The taper keeps its own rules.
+   * and the volume cap no longer cuts. A deload week shortens step by step
+   * below, and the taper keeps its own rules.
    */
   const easySpan = CONTINUOUS_MINUTES.base.span[exp];
   const fixedTotal = fixedPlan.reduce(
@@ -359,13 +360,12 @@ export function scheduleRunWeek(input: ScheduleRunWeekInput): RunWeekSchedule {
   );
   const little =
     context.phase !== "taper" &&
+    !context.deload &&
     items.length > 0 &&
     fixedTotal + items.length * easySpan.min > context.volume.minutes;
   if (little) {
-    let converted = false;
     for (const item of items) {
       if (isHardRun(item.type) || item.type === "long") {
-        converted = true;
         for (let i = notes.length - 1; i >= 0; i--)
           if (notes[i].session_id === item.session.session_id)
             notes.splice(i, 1);
@@ -385,16 +385,6 @@ export function scheduleRunWeek(input: ScheduleRunWeekInput): RunWeekSchedule {
             item.type === "recovery" ? "recovery" : "base"
           ].span[exp].min;
     }
-    const why =
-      context.reentry === "new"
-        ? "Zum Start"
-        : context.reentry === "none"
-          ? "Du bist zuletzt wenig gelaufen"
-          : "Nach der Pause";
-    notes.push({
-      code: "adaptation",
-      text: `${why}: ${items.length === 1 ? "Dein Lauf bleibt im Plan, kurz und locker" : `Deine ${items.length} Läufe bleiben im Plan, alle kurz und locker`}.${converted ? " Intervalle und lange Läufe kommen wieder, wenn du mehr läufst." : ""}`,
-    });
   }
 
   /* too many hard sessions for this week: easy instead */
@@ -654,7 +644,7 @@ export function scheduleRunWeek(input: ScheduleRunWeekInput): RunWeekSchedule {
         notes.push({
           code: "session_converted",
           session_id: longRun.session.session_id,
-          text: `${longRun.session.session_name}: diese Woche ein Grundlagenlauf statt des langen Laufs. Der Wochenumfang ist auf ${context.volume.minutes} Minuten begrenzt.`,
+          text: `${longRun.session.session_name}: diese Woche ein Grundlagenlauf statt des langen Laufs, die Woche hat weniger Umfang.`,
         });
         longRun.type = "base";
         longRun.level = 0;
@@ -686,11 +676,15 @@ export function scheduleRunWeek(input: ScheduleRunWeekInput): RunWeekSchedule {
             victim.level = 0;
             victim.minutes = easySpan.min;
           } else {
-            keepsRuns = true;
-            notes.push({
-              code: "adaptation",
-              text: `Deine ${items.length} Läufe bleiben im Plan, alle kurz und locker: zusammen ${Math.round(total)} Minuten.`,
-            });
+            // Strides have no span of their own: down to the shortest easy
+            // run before the week counts as smallest.
+            const strides = items.find(
+              (item) =>
+                item.type === "strides" &&
+                (item.minutes === null || item.minutes > easySpan.min),
+            );
+            if (strides) strides.minutes = easySpan.min;
+            else keepsRuns = true;
           }
           continue;
         }
@@ -744,6 +738,27 @@ export function scheduleRunWeek(input: ScheduleRunWeekInput): RunWeekSchedule {
       }
     }
     break;
+  }
+
+  // The user's runs all stay: say what that adds up to and why it is more
+  // than the volume alone would give.
+  if (context.phase !== "taper" && items.length > 0) {
+    const total = Math.round(
+      fixedMinutes + items.reduce((sum, item) => sum + minutesOf(item), 0),
+    );
+    if (little || total > context.volume.minutes + 1e-6)
+      keptNotes(context, {
+        runs: items.length,
+        fixed: fixedPlan.length,
+        total,
+        converted: items.some(
+          (item) =>
+            item.type !== item.session.run_type &&
+            (isHardRun(item.session.run_type) ||
+              item.session.run_type === "long"),
+        ),
+        notes,
+      });
   }
 
   // Runs longer than their stored start: say so, with the reason.
@@ -831,6 +846,71 @@ export function scheduleRunWeek(input: ScheduleRunWeekInput): RunWeekSchedule {
     notes: [...said, ...check.notes],
     check,
   };
+}
+
+/** From this multiple of the volume on, fewer runs are offered. */
+const MUCH_ABOVE_VOLUME = 1.5;
+
+/**
+ * The notes of a week whose runs all stay although they are short: the true
+ * reason, the minutes they add up to, and, far above the volume, that fewer
+ * runs are the user's choice. A deload week says how much it really eases.
+ */
+function keptNotes(
+  context: WeekContext,
+  week: {
+    runs: number;
+    fixed: number;
+    total: number;
+    converted: boolean;
+    notes: WeekNote[];
+  },
+) {
+  const { runs, total, notes } = week;
+  const { minutes: cap, reference_minutes: before, basis } = context.volume;
+  const why = context.deload
+    ? "Entlastungswoche"
+    : context.reentry === "new"
+      ? "Zum Start"
+      : context.reentry !== "none"
+        ? "Nach der Pause"
+        : basis === "previous_week" || basis === "before_deload"
+          ? `In den sieben Tagen davor waren es ${before} Minuten`
+          : "Dein Ausgangsumfang ist klein";
+  const kept =
+    runs === 1
+      ? "Dein Lauf bleibt im Plan, kurz und locker"
+      : `Deine ${runs} Läufe bleiben im Plan, alle kurz und locker`;
+  const sum = week.fixed
+    ? `mit den schon geplanten Läufen ${total} Minuten`
+    : `zusammen ${total} Minuten`;
+  const over = total > cap + 1e-6;
+  const reason = !over
+    ? ""
+    : context.deload
+      ? total < before
+        ? ` Weil kein Lauf wegfällt und keiner kürzer wird, sind es ${total} statt ${before} Minuten in den sieben Tagen davor.`
+        : ` Weil kein Lauf wegfällt und keiner kürzer wird, sind es nicht weniger als die ${before} Minuten davor.`
+      : ` Nach dem Umfang allein wären es ${cap}, aber kein Lauf fällt weg und keiner wird noch kürzer.`;
+  const back = !week.converted
+    ? ""
+    : context.deload
+      ? " Intervalle und lange Läufe kommen nach der Entlastungswoche wieder."
+      : " Intervalle und lange Läufe kommen wieder, wenn du mehr läufst.";
+  // The context's note names the usual cut of a deload week: untrue here.
+  if (context.deload && over) {
+    const i = notes.findIndex((n) => n.code === "deload");
+    if (i >= 0) notes.splice(i, 1);
+  }
+  notes.push({
+    code: context.deload && over ? "deload" : "adaptation",
+    text: `${why}: ${kept}, ${sum}.${reason}${back}`,
+  });
+  if (runs > 1 && total >= MUCH_ABOVE_VOLUME * cap)
+    notes.push({
+      code: "adaptation",
+      text: "Das ist deutlich mehr, als für diese Woche sonst vorgesehen wäre. Wenn es dir zu viel ist, kannst du weniger Läufe pro Woche wählen.",
+    });
 }
 
 /* ----------------------------------------------------------- placement */

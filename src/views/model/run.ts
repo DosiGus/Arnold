@@ -448,7 +448,12 @@ export function weekDays(
         key: s.workout_id,
         name: s.name ?? "Krafttraining",
         detail: s.working_sets === null ? "" : `${s.working_sets} Arbeitssätze`,
-        status: s.status === "completed" ? "Gemacht" : "Geplant",
+        status:
+          s.status === "completed"
+            ? "Gemacht"
+            : s.started
+              ? "Begonnen"
+              : "Geplant",
         done: s.status === "completed",
         resultId: null,
       })),
