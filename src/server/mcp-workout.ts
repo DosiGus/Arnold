@@ -22,7 +22,7 @@ import { DeclineTrainingOfferInputSchema } from "../shared/workout-contract.js";
 
 const descriptions: Record<WriteOperation, string> = {
   start_workout:
-    "Nur für das Eintragen Satz für Satz während des Trainings; nach dem Training log_workout verwenden. Startet eine Trainingseinheit, optional mit einer unveränderten Planversion. workout_date_local ist das lokale Kalenderdatum des Nutzers (für „gestern“ der gestrige Tag); ein Datum in der Zukunft wird abgelehnt. Gleiche request_id für Retries verwenden.",
+    "Nur für das Eintragen Satz für Satz während des Trainings; nach dem Training log_workout verwenden. Startet eine Trainingseinheit, optional mit einer unveränderten Planversion. workout_date_local ist das lokale Kalenderdatum des Nutzers (für „gestern“ der gestrige Tag); ein Datum in der Zukunft wird abgelehnt. Läuft die Einheit für den Tag schon, sagt Arnold das: mit der genannten workout_id weitermachen. Gleiche request_id für Retries verwenden.",
   log_workout_sets:
     "Speichert einen oder mehrere tatsächliche Sätze als geprüften Batch. Nur aufrufen, wenn Übung, Wiederholungen und Gewicht (oder Körpergewicht) genannt sind; fehlt etwas oder widersprechen sich die Angaben, zuerst nachfragen. Lastbasis, Wiederholungsbasis, Geräteanzahl, Ausführung und Seite sind ausdrücklich erforderlich; nichts wird verdoppelt oder geraten (Kurzhanteln: load_basis per_implement, implement_count 2). Nennt der Nutzer kein Gewicht, danach fragen; ein unbekanntes Gewicht nie als load_kg 0 senden. 0 kg speichert Arnold bei Hantel, Stange oder Gerät nur nach ausdrücklicher Bestätigung; bei Körpergewicht ist kein Gewicht nötig. Anstrengung als rir, nicht als rpe. Über 500 kg oder über 100 Wiederholungen verlangt Arnold eine Bestätigung: dann beim Nutzer nachfragen und nur nach ausdrücklichem Ja mit confirm_unusual_values: true erneut senden.",
   update_set:
@@ -30,7 +30,7 @@ const descriptions: Record<WriteOperation, string> = {
   void_set:
     "Storniert einen Satz anhand set_id und expected_row_revision; er zählt danach nicht mehr, bleibt aber im Verlauf. Bei mehreren möglichen Sätzen zuerst fragen, welcher gemeint ist. Bei Retry dieselbe request_id verwenden.",
   complete_workout:
-    "Schließt ein laufendes Training mit mindestens einem aktiven Satz ab. expected_row_revision ist erforderlich; Endzeit nur angeben, wenn bekannt.",
+    "Schließt ein laufendes Training mit mindestens einem aktiven Satz ab. expected_row_revision ist erforderlich; Endzeit nur angeben, wenn bekannt. Ist dieselbe Einheit für den Tag schon gespeichert, sagt Arnold das: den Nutzer fragen, ob ersetzen, zusätzlich speichern oder abbrechen.",
   cancel_workout:
     "Bricht ein geplantes oder laufendes Training ab. Sätze und historische Referenzen bleiben erhalten.",
   log_workout:

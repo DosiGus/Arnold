@@ -419,7 +419,7 @@ describe("sets and execution semantics", () => {
         workout_id: w.workout_id,
         sets: [setInput({ set_number: 1 })],
       }),
-      "VALIDATION_ERROR",
+      "REVISION_CONFLICT",
     );
     code(
       await r.service.logWorkoutSets({
@@ -777,7 +777,14 @@ describe("idempotency, concurrency and recovery", () => {
     const f = faulty(undefined, "unreachable");
     const svc = custom(f.store);
     code(await svc.startWorkout(startInput()), "STORAGE_UNAVAILABLE");
-    ok(await svc.startWorkout(startInput({ request_id: "different" })));
+    ok(
+      await svc.startWorkout(
+        startInput({
+          request_id: "different",
+          session_name: "Anderes Training",
+        }),
+      ),
+    );
     ok(await svc.startWorkout(startInput()));
     expect((await f.memory.read()).workouts).toHaveLength(2);
   });
@@ -998,5 +1005,118 @@ describe("additional safety boundaries", () => {
     expect(replay.replayed).toBe(true);
     expect(replay.result?.sets[0].load_kg).toBe(70);
     expect((await r.store.read()).sets[0].load_kg).toBe(80);
+  });
+});
+
+describe("a training written set by set from a card", () => {
+  const today = (r: { store: ArnoldStore }) =>
+    r.store
+      .read()
+      .then((d) =>
+        d.workouts.filter((w) => w.workout_date_local === "2026-10-20"),
+      );
+
+  it("the same session does not run twice on one day without a yes", async () => {
+    const r = await running();
+    const again = await r.service.startWorkout(
+      startInput({ request_id: "start-2" }),
+    );
+    code(again, "DUPLICATE_WORKOUT");
+    expect(again.error?.details).toEqual([
+      `workout_id=${r.workout.workout_id}`,
+    ]);
+    ok(
+      await r.service.startWorkout(
+        startInput({ request_id: "start-3", confirm_duplicate: true }),
+      ),
+    );
+    // Another day or another session is no duplicate.
+    ok(
+      await r.service.startWorkout(
+        startInput({
+          request_id: "start-4",
+          workout_date_local: "2026-10-21",
+        }),
+      ),
+    );
+    expect(await today(r)).toHaveLength(2);
+  });
+
+  it("a named set number is stored once; without one the next is taken", async () => {
+    const r = await running();
+    const log = (request_id: string, extra = {}) =>
+      r.service.logWorkoutSets({
+        request_id,
+        workout_id: r.workout.workout_id,
+        sets: [setInput(extra)],
+      });
+    const [set] = ok(await log("a", { set_number: 1 })).sets;
+    code(await log("b", { set_number: 1 }), "REVISION_CONFLICT");
+    expect(ok(await log("c")).sets[0]!.set_number).toBe(2);
+    // A voided set gives its place back.
+    ok(
+      await r.service.voidSet({
+        request_id: "void",
+        set_id: set!.set_id,
+        expected_row_revision: set!.row_revision,
+      }),
+    );
+    ok(await log("d", { set_number: 1 }));
+  });
+
+  it("finishing asks when the session is already saved; replacing voids the old one", async () => {
+    const r = await withSet();
+    const finish = (
+      request_id: string,
+      w: { workout_id: string; row_revision: number },
+      extra = {},
+    ) =>
+      r.service.completeWorkout({
+        request_id,
+        workout_id: w.workout_id,
+        expected_row_revision: w.row_revision,
+        ...extra,
+      });
+    const first = ok(await finish("done-1", r.workout)).workout!;
+    const second = ok(
+      await r.service.startWorkout(startInput({ request_id: "start-2" })),
+    ).workout!;
+    ok(
+      await r.service.logWorkoutSets({
+        request_id: "sets-2",
+        workout_id: second.workout_id,
+        sets: [setInput({ load_kg: 75 })],
+      }),
+    );
+    const asked = await finish("done-2", second);
+    code(asked, "DUPLICATE_WORKOUT");
+    expect(asked.error?.details).toEqual([`workout_id=${first.workout_id}`]);
+    code(
+      await finish("done-3", second, {
+        replaces_workout_id: first.workout_id,
+        replaced_row_revision: first.row_revision + 1,
+      }),
+      "REVISION_CONFLICT",
+    );
+    ok(
+      await finish("done-4", second, {
+        replaces_workout_id: first.workout_id,
+        replaced_row_revision: first.row_revision,
+      }),
+    );
+    expect((await today(r)).map((w) => w.status)).toEqual([
+      "voided",
+      "completed",
+    ]);
+    const data = await r.store.read();
+    expect(
+      data.sets.filter((s) => s.status === "active").map((s) => s.load_kg),
+    ).toEqual([75]);
+    expect(
+      [...r.store.audit.events.values()]
+        .filter((e) => e.operation_id === "done-4")
+        .map((e) => e.event_type)
+        .sort(),
+    ).toEqual(["SET_VOIDED", "WORKOUT_COMPLETED", "WORKOUT_VOIDED"]);
   });
 });
