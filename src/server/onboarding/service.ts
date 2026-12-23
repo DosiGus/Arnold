@@ -206,6 +206,7 @@ import {
   type BuiltPlan,
 } from "../plan/build-from-picks.js";
 import {
+  keptDayNotes,
   asStored,
   checkTimezone,
   draftWeekState,
@@ -1430,6 +1431,8 @@ export class OnboardingService {
     );
     const items = input.plan.sessions.flatMap((s) => s.items);
     const weeklyRuns = runs.filter((r) => !r.is_race);
+    // A rebuild first says which of the user's days it kept.
+    const keptDays = keptDayNotes(row);
     const limits = planLimitsOf(
       scaffold.template,
       scaffold.profile,
@@ -1491,7 +1494,9 @@ export class OnboardingService {
         : {}),
       summary,
       ...(why ? { why_de: why } : {}),
-      ...(limits.length ? { limits_de: limits } : {}),
+      ...(limits.length || keptDays.length
+        ? { limits_de: [...keptDays, ...limits].slice(0, 6) }
+        : {}),
     };
   }
 

@@ -95,8 +95,11 @@ export function keptDayMoves(
     if (session_id !== undefined) was.set(session_id, weekday);
     if (weekday === planned.weekday) continue;
     const name = nameWithoutDay(session.session_name);
-    if (session_id === undefined) out.dropped.push({ name, weekday });
-    else wishes.push({ session_id, name, weekday });
+    if (session_id === undefined) {
+      // Only a kind of session the new week still has can be moved there.
+      if (next.template.sessions.some((s) => s.template === planned.template))
+        out.dropped.push({ name, weekday });
+    } else wishes.push({ session_id, name, weekday });
   }
 
   const start = new Map(

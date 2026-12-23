@@ -491,6 +491,22 @@ describe("C4: the rendered card offers only what will work", () => {
     expect(buttons(page)).toContain("Übernehmen");
   });
 
+  it("says above the changes which training days a rebuild kept", async () => {
+    const line = "Wie in deinem bisherigen Plan gelegt: Oberkörper am Freitag.";
+    const load = opened(() => validation({}));
+    const compare = host.answers.compare_plan_versions!;
+    host.answers.compare_plan_versions = () => ({
+      ...(compare() as object),
+      kept_days: [line],
+    });
+    const page = await load;
+    expect(page).toContain("Deine Trainingstage");
+    expect(page).toContain(line);
+    expect(await opened(() => validation({}))).not.toContain(
+      "Deine Trainingstage",
+    );
+  });
+
   it("offers „Mit Arnold anpassen“ and the reason for a blocked one", async () => {
     const page = await opened(() =>
       validation({

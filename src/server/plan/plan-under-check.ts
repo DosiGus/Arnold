@@ -109,7 +109,12 @@ export function changedSinceBuilt(
   plan: ArnoldPlanVersion,
   plans: readonly ArnoldPlanVersion[],
 ): boolean {
-  if (plan.row_revision > 1 || builtInFindings(plan) !== undefined) return true;
+  if (
+    plan.row_revision > 1 ||
+    (plan.week_scaffold?.kind === "planned" &&
+      plan.week_scaffold.kept_days?.taken === true)
+  )
+    return true;
   const unitsOf = (p: ArnoldPlanVersion) =>
     p.week_scaffold?.kind === "planned"
       ? Object.values(p.week_scaffold.bindings)
@@ -131,18 +136,33 @@ export const builtInFindings = (
     ? plan.week_scaffold.built_in_findings
     : undefined;
 
-/** The version with these built-in findings; `undefined` takes the field off. */
-export function withBuiltInFindings(
+/** What the user is told about their days in this new build; nothing once it is edited or active. */
+export const keptDayNotes = (plan: ArnoldPlanVersion): readonly string[] =>
+  plan.status === "draft" && plan.week_scaffold?.kind === "planned"
+    ? (plan.week_scaffold.kept_days?.notes ?? [])
+    : [];
+
+/**
+ * The version with these built-in findings, off when there are none, and
+ * with what is known of the user's days: only a new build passes them.
+ */
+export function withBuildRecord(
   plan: ArnoldPlanVersion,
-  keys: readonly string[] | undefined,
+  findings: readonly string[],
+  keptDays?: { taken: boolean; notes: string[] },
 ): ArnoldPlanVersion {
   if (plan.week_scaffold?.kind !== "planned") return plan;
-  const { built_in_findings: _before, ...scaffold } = plan.week_scaffold;
+  const {
+    built_in_findings: _findings,
+    kept_days: _days,
+    ...scaffold
+  } = plan.week_scaffold;
   return {
     ...plan,
     week_scaffold: {
       ...scaffold,
-      ...(keys === undefined ? {} : { built_in_findings: [...keys] }),
+      ...(findings.length ? { built_in_findings: [...findings] } : {}),
+      ...(keptDays?.notes.length ? { kept_days: keptDays } : {}),
     },
   };
 }

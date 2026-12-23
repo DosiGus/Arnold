@@ -212,6 +212,12 @@ describe("a finished account changes its answers", () => {
     const next = await a.draft();
     expect(next.error, JSON.stringify(next.error)).toBeNull();
     expect(await days(next.version.plan_version_id)).toEqual(wanted);
+    // What the card "Planänderung" says above the changes.
+    const compared = await a.plans.compare({
+      from_plan_version_id: version.plan_version_id,
+      to_plan_version_id: next.version.plan_version_id,
+    });
+    expect(compared.kept_days?.[0]).toContain("Wie in deinem bisherigen Plan");
   });
 
   test("the chat's way without weekdays: profile_changes hold exactly or ask", async () => {
