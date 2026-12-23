@@ -211,8 +211,8 @@ function sessionLoadOf(input: SessionLoadInput): SessionLoad {
 /**
  * Load of one calendar week Mon-Sun by `workout_date_local` (F82, U-b-39).
  * The week load is the sum of the known unit loads (a lower bound while some
- * are unknown; `known_share` is their share by count); null when none is
- * known. `finding` is set only above 1.2 x the reference, only once per week
+ * are unknown; `known_share` is their share by count); null when none besides
+ * mobility is known. `finding` is set only above 1.2 x the reference, only once per week
  * (the caller says so) and never blocks (I-20). There is no acute-to-chronic
  * ratio (R-F82-04): `ratio` is the week against its own reference, nothing
  * else, and no code reads it for decisions. `low_weeks_in_row` counts the
@@ -237,13 +237,14 @@ export function weekLoad(input: {
     .map(sessionLoadOf)
     .sort((a, b) => compareDate(a.date_local, b.date_local));
   const known = sessions.filter((s) => s.load_au !== null);
-  const week_load_au =
-    known.length === 0
-      ? null
-      : round(
-          known.reduce((sum, s) => sum + (s.load_au ?? 0), 0),
-          1,
-        );
+  // Mobility is 0 AU by rule, so on its own it says nothing about the week:
+  // with the other units' load unknown, the week's load is unknown, not 0.
+  const week_load_au = !known.some((s) => s.kind !== "mobility")
+    ? null
+    : round(
+        known.reduce((sum, s) => sum + (s.load_au ?? 0), 0),
+        1,
+      );
   const reference =
     input.reference_load_au !== null &&
     Number.isFinite(input.reference_load_au) &&

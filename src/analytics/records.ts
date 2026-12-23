@@ -35,9 +35,11 @@ type Candidate = Readonly<{
 /**
  * Walks candidates in chronological order and keeps the best value per group.
  *
- * A record is only announced when a previous reference value was actually
- * beaten: the first valid value is reported as `initial`, a strictly higher one
- * as `improvement`. Repeating an existing record is not a new record; the
+ * A record is only announced when a value of an EARLIER workout was actually
+ * beaten: every value of the first workout of a group is a starting point
+ * (`initial`), also a later set that is higher than the one before it; a
+ * higher value in a later workout is an `improvement` over the best one before
+ * that workout. Repeating an existing record is not a new record; the
  * earliest occurrence keeps the date and the occurrence counter grows. Equal
  * values on the same calendar date are therefore resolved by the stable set
  * order (workout start, exercise order, set number, set id).
@@ -51,14 +53,27 @@ function walk(
     string,
     { record: PersonalRecord; occurrences: number }
   >();
+  /** The best value per group before the workout now being walked. */
+  const earlier = new Map<
+    string,
+    { workout_id: string; value: number | null }
+  >();
   const events: PersonalRecord[] = [];
   for (const candidate of candidates) {
     const current = best.get(candidate.group);
+    let baseline = earlier.get(candidate.group);
+    if (baseline?.workout_id !== candidate.workout_id) {
+      baseline = {
+        workout_id: candidate.workout_id,
+        value: current?.record.value ?? null,
+      };
+      earlier.set(candidate.group, baseline);
+    }
     if (current && candidate.value <= current.record.value) {
       if (candidate.value === current.record.value) current.occurrences += 1;
       continue;
     }
-    const previous = current?.record.value ?? null;
+    const previous = baseline.value;
     const record: PersonalRecord = Object.freeze({
       metric,
       exercise_id: candidate.exercise_id,

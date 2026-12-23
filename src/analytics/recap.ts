@@ -42,6 +42,8 @@ export type RecapSuggestion = Readonly<{
   last_load_kg: number | null;
   next_reps: number;
   last_reps: number;
+  /** The set that changes (1 based, per side); absent: the first one. */
+  set_number?: number;
 }>;
 
 /**
@@ -65,7 +67,7 @@ export type RecapProposal = Readonly<{
     exercise_name: string;
     source: string;
     conventions: { load_basis: ArnoldLoadBasis };
-    sets: readonly { reps: number; load_kg: number | null }[];
+    sets: readonly { reps: number; load_kg: number | null; side?: string }[];
     progression?: Readonly<{
       decision: "increase" | "more_reps" | "top_reached" | "reduce";
       last_sets: readonly { reps: number; load_kg: number | null }[];
@@ -227,9 +229,39 @@ export function computeRunRecap(
 
 const DECISION_RANK = { increase: 0, reduce: 1, more_reps: 2 } as const;
 
+/**
+ * The first set whose weight or repetitions differ from last time, with both
+ * values; null when the proposal repeats last time set for set.
+ */
+function changedSet(
+  next: RecapProposal["exercises"][number]["sets"],
+  last: readonly { reps: number; load_kg: number | null }[],
+) {
+  const index = next.findIndex((set, i) => {
+    const before = last[i];
+    return (
+      before !== undefined &&
+      (set.reps !== before.reps || set.load_kg !== before.load_kg)
+    );
+  });
+  if (index < 0) return null;
+  const set = next[index]!;
+  // With one side at a time, both sides of a set share its number.
+  const number = next
+    .slice(0, index + 1)
+    .filter((s) => s.side === set.side).length;
+  return {
+    next_load_kg: set.load_kg,
+    last_load_kg: last[index]!.load_kg,
+    next_reps: set.reps,
+    last_reps: last[index]!.reps,
+    ...(number > 1 ? { set_number: number } : {}),
+  };
+}
+
 export function computeRecap(
   dataset: Pick<ArnoldDataset, "workouts" | "sets" | "exercises">,
-  home: Pick<HomeAnalytics, "records" | "streak" | "next_session">,
+  home: Pick<HomeAnalytics, "records" | "streak">,
   proposals: readonly RecapProposal[],
   referenceDate: string | null,
 ): RecapCore | null {
@@ -294,13 +326,14 @@ export function computeRecap(
         exercise.source !== "progression" ||
         !p ||
         p.decision === "top_reached" ||
-        !trained.has(exercise.exercise_id) ||
-        !exercise.sets.length ||
-        !p.last_sets.length
+        !trained.has(exercise.exercise_id)
       )
         continue;
       const rank = DECISION_RANK[p.decision];
       if (rank >= best) continue;
+      // Nothing new to say: another exercise may still have something.
+      const change = changedSet(exercise.sets, p.last_sets);
+      if (!change) continue;
       best = rank;
       next_session_id = proposal.session_id;
       suggestion = {
@@ -308,10 +341,7 @@ export function computeRecap(
         exercise_name: exercise.exercise_name,
         decision: p.decision,
         load_basis: exercise.conventions.load_basis,
-        next_load_kg: exercise.sets[0].load_kg,
-        last_load_kg: p.last_sets[0].load_kg,
-        next_reps: exercise.sets[0].reps,
-        last_reps: p.last_sets[0].reps,
+        ...change,
       };
     }
 
