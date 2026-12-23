@@ -512,8 +512,19 @@ export const ArnoldHomeSchema = z.object({
       session_id: ArnoldIdSchema,
       session_name: z.string().min(1),
       exercise_count: count,
-      /** The planned day; null or absent for a plan without fixed weekdays. */
+      /**
+       * The planned day; past for a missed session offered to catch up; null
+       * or absent for a plan without fixed weekdays.
+       */
       date: isoDate.nullable().optional(),
+      /** Only with a missed session above: the next planned one. */
+      following: z
+        .object({
+          session_id: ArnoldIdSchema,
+          session_name: z.string().min(1),
+          date: isoDate,
+        })
+        .optional(),
     })
     .nullable(),
   streak: z.object({

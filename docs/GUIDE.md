@@ -126,7 +126,7 @@ Alles kommt aus `src/analytics` (`home.ts`, `scores.ts`, `goals.ts`, `run-record
 
 - **Serie:** Wochen am Stück mit erreichtem Wochenziel des aktiven Plans, egal an welchen Tagen. Die laufende Woche bricht sie nie. Ohne Plan keine Serie.
 - **Rekorde:** nur Verbesserungen aus abgeschlossenen Trainings gegenüber früheren Trainings (das erste Training einer Übung ist der Ausgangswert); je Übung und Training höchstens einer. Laufzeiten nur gemessen, Laufband zählt nicht für Strecken.
-- **Nächste Krafteinheit:** Haben alle Einheiten einen festen Wochentag, zählt der Kalender (`schedule.ts`): Verpasstes wird nicht nachgeholt. Sonst zählt die Reihenfolge. Mobility nach dem Krafttraining gehört nur zur heute geplanten oder gemachten Einheit.
+- **Nächste Krafteinheit:** Haben alle Einheiten einen festen Wochentag, zählt der Kalender (`schedule.ts`), sonst die Reihenfolge. Der Plan verschiebt nichts: Eine in dieser Kalenderwoche verpasste, noch offene Einheit wird an Tagen ohne Krafteinheit zuerst zum Nachholen angeboten, und Karte, Chat, Trainingskarte, „heute kürzer“ und Uhr nennen dann sie. Zwei Einheiten am selben Tag kommen nacheinander. Während einer Anpassung auf Zeit kommen die Wochentage aus der Basisversion; die Einheit einer „heute“-Anpassung gehört zu ihrem Tag. Die Uhr rechnet mit dem Tag ihrer gekoppelten Zeitzone. Mobility nach dem Krafttraining gehört nur zur heute geplanten oder gemachten Einheit.
 - **Ziele** speichern Art, Bezug, Ziel- und Startwert; der Stand wird immer berechnet. Je Art und Bezug ein aktives Ziel.
 - **Scores:** Die Erholung nutzt Uhr- und Garmin-Werte nur mit Einwilligung `garmin_health`. Zu wenig Daten heißt `insufficient_data` mit Grund, nie 0.
 - Ein zweiter Gewichtseintrag am selben Tag verwirft den ersten.

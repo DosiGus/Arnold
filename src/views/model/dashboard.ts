@@ -367,8 +367,13 @@ function today(view: ArnoldDashboardView): DashboardToday[] {
       state: "done",
     });
   const next = view.home.next_session;
-  // A unit planned for another day is not today's (see `upcoming`).
-  if (next && !strengthDone.length && !upcomingOf(view))
+  // A unit planned for another day is not today's (see `upcoming`). After a
+  // training only a second one of the same day still is.
+  if (
+    next &&
+    !upcomingOf(view) &&
+    (!strengthDone.length || (day && next.date === day.date))
+  )
     out.push({
       id: next.session_id,
       kind: "strength",
@@ -409,15 +414,45 @@ function today(view: ArnoldDashboardView): DashboardToday[] {
   return out;
 }
 
-/** The next strength session when the calendar puts it on a later day. */
+const longWeekday = (iso: string): string =>
+  WEEKDAY_LONG[(new Date(`${iso}T00:00:00Z`).getUTCDay() + 6) % 7]!;
+
+/**
+ * The next strength session when the calendar puts it on another day, and a
+ * missed one of this week before it.
+ */
 function upcomingOf(view: ArnoldDashboardView): DashboardData["upcoming"] {
   const next = view.home.next_session;
   if (view.reference?.source !== "timezone" || !next?.date) return undefined;
   if (next.date === view.reference.date) return undefined;
-  const day = new Date(`${next.date}T00:00:00Z`).getUTCDay();
+  const planned = next.following ?? { ...next, date: next.date };
+  const day = view.home.today;
+  const trained = day?.done.some((s) => s.kind === "strength") === true;
+  // "Frei" next to a mobility row would contradict it.
+  const mobility = (view.home.mobility?.today?.length ?? 0) > 0;
   return {
-    name: next.session_name,
-    when: `${WEEKDAY_LONG[(day + 6) % 7]}, ${shortDate(next.date)}`,
+    name: planned.session_name,
+    when: `${longWeekday(planned.date)}, ${shortDate(planned.date)}`,
+    sessionId: planned.session_id,
+    ...(trained
+      ? {}
+      : {
+          title: !day?.free
+            ? "Heute steht kein Krafttraining an"
+            : mobility
+              ? "Heute kein Kraft- oder Lauftraining"
+              : "Heute ist frei",
+          startable: true as const,
+        }),
+    ...(next.following
+      ? {
+          missed: {
+            name: next.session_name,
+            weekday: longWeekday(next.date),
+            sessionId: next.session_id,
+          },
+        }
+      : {}),
   };
 }
 
@@ -433,9 +468,13 @@ function todayNote(
   if (!view.active_plan) return undefined;
   const day =
     view.reference?.source === "timezone" ? view.home.today : undefined;
-  if (day?.has_run_plan && !rows.some((t) => t.kind === "run"))
-    return runNote(view, day);
-  if (day?.cardio_planned) return { text: "Heute steht Cardio im Plan." };
+  const cardio = day?.cardio_planned ? "Heute steht Cardio im Plan." : null;
+  if (day?.has_run_plan && !rows.some((t) => t.kind === "run")) {
+    const run = runNote(view, day);
+    // The cardio of the day is said first, never replaced by the runs.
+    return cardio ? { ...run, text: `${cardio} ${run.text}` } : run;
+  }
+  if (cardio) return { text: cardio };
   return rows.length || upcomingOf(view)
     ? undefined
     : { text: "Heute steht nichts an." };
@@ -542,10 +581,7 @@ export function dashboardModel(view: ArnoldDashboardView): DashboardModel {
   const adjusted = adjustmentHint(view);
   const planning = planningNotes(view);
   const upcoming = upcomingOf(view);
-  const free =
-    view.reference?.source === "timezone" && view.home.today?.free === true;
   return {
-    ...(free ? { freeDay: true } : {}),
     ...(upcoming ? { upcoming } : {}),
     ...(planning ? { planning } : {}),
     ...(recap ? { recap } : {}),

@@ -357,29 +357,43 @@ const WEEKDAY_LONG = [
 ];
 
 /**
- * The same as the card's "Heute ist frei": the next strength unit belongs to
- * a later day. Null when it is today's, or no day is known.
+ * The same as the card's day line: the next strength unit belongs to another
+ * day, a missed one of this week first. Null when it is today's, or no day is
+ * known.
  */
-function laterUnitHint(
+export function laterUnitHint(
   view: ReturnType<typeof buildDashboardView>,
   day: ReferenceDay,
 ): string | null {
   const next = view.home.next_session;
   if (day.source !== "timezone" || !next?.date || next.date === day.date)
     return null;
-  const [, month, date] = next.date.split("-").map(Number);
-  const weekday = WEEKDAY_LONG[new Date(`${next.date}T00:00:00Z`).getUTCDay()];
-  const state = view.home.today?.free
-    ? "Heute ist frei"
-    : "Heute steht kein Krafttraining an";
-  return `${state}: das so sagen, keine Einheit als heutige nennen. Nächste Einheit ist „${next.session_name}“ am ${weekday}, ${date}.${month}.; sie lässt sich trotzdem heute starten.`;
+  const on = (iso: string) => {
+    const [, month, date] = iso.split("-").map(Number);
+    const weekday = WEEKDAY_LONG[new Date(`${iso}T00:00:00Z`).getUTCDay()];
+    return `${weekday}, ${date}.${month}.`;
+  };
+  const planned = next.following ?? { ...next, date: next.date };
+  const upcoming = `Nächste Einheit ist „${planned.session_name}“ am ${on(planned.date)}`;
+  const today = view.home.today;
+  if (today?.done.some((s) => s.kind === "strength"))
+    return `${upcoming}. Heute wurde schon Kraft trainiert: kein weiteres Krafttraining für heute anbieten.`;
+  const state = !today?.free
+    ? "Heute steht kein Krafttraining an"
+    : view.home.mobility?.today?.length
+      ? "Heute steht kein Kraft- oder Lauftraining an"
+      : "Heute ist frei";
+  const missed = next.following
+    ? ` Verpasst wurde „${next.session_name}“ (${on(next.date)}): zuerst zum Nachholen anbieten.`
+    : "";
+  return `${state}: das so sagen, keine Einheit als heutige nennen.${missed} ${upcoming}; sie lässt sich trotzdem heute starten.`;
 }
 
 /**
  * What the chat says under the start screen: the next step in one or two
  * short sentences. The card shows every number, so the chat repeats none.
  */
-function welcomeHint(
+export function welcomeHint(
   view: ReturnType<typeof buildDashboardView>,
   day: ReferenceDay,
 ): string {
@@ -393,8 +407,13 @@ function welcomeHint(
     "Startansicht geöffnet. Begrüße den Nutzer in höchstens zwei kurzen, vorlesbaren Sätzen, per du, ohne Liste, ohne Zahlen aus der Karte und ohne Knöpfe oder Kacheln zu erklären.";
   if (view.state === "empty_history" || view.state === "empty_catalog")
     return `${lead} Es gibt noch kein gespeichertes Training: zum ersten Training einladen.${later ? ` ${later}` : ""}`;
-  if (trainedToday)
-    return `${lead} Heute wurde schon trainiert: kurz anerkennen, kein weiteres Training vorschlagen.`;
+  if (trainedToday) {
+    // A second unit of the same day is still today's.
+    if (next && view.home.next_session?.date === day.date)
+      return `${lead} Heute wurde schon trainiert: kurz anerkennen. „${next}“ steht heute noch an.`;
+    const strength = view.home.today?.done.some((s) => s.kind === "strength");
+    return `${lead} Heute wurde schon trainiert: kurz anerkennen, kein weiteres Training vorschlagen.${strength && later ? ` ${later}` : ""}`;
+  }
   if (later) return `${lead} ${later}`;
   if (next)
     return `${lead} Als Nächstes steht „${next}“ an: dazu einladen, bei „Heute“ auf „Starten“ zu tippen.`;

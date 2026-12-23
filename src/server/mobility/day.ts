@@ -202,8 +202,8 @@ export type MobilityDueToday = Readonly<{
 
 /**
  * The strength sessions a routine can follow on `today`: the ones trained
- * today; without a training yet, the one planned for today. A plan without
- * fixed weekdays plans no day, so there it is the next one.
+ * today, and the one still planned for today (a second one of the day too).
+ * A plan without fixed weekdays plans no day, so there it is the next one.
  */
 function strengthOfDay(inputs: MobilityDayInputs, today: string) {
   const trained = new Set(
@@ -212,12 +212,13 @@ function strengthOfDay(inputs: MobilityDayInputs, today: string) {
       .map((d) => d.session_id),
   );
   const schedule = inputs.strength_schedule;
+  if (schedule && hasFixedDays(schedule.sessions)) {
+    const due = scheduledSession(schedule, today)?.next;
+    if (due?.date === today) trained.add(due.session_id);
+    return trained;
+  }
   if (trained.size || schedule?.done.some((d) => d.date_local === today))
     return trained;
-  if (schedule && hasFixedDays(schedule.sessions)) {
-    const due = scheduledSession(schedule, today);
-    return new Set(due?.date === today ? [due.session_id] : []);
-  }
   return new Set(
     inputs.next_strength_session_id ? [inputs.next_strength_session_id] : [],
   );

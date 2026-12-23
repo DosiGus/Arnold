@@ -279,7 +279,7 @@ function Overview({ focused }: { focused: boolean }) {
         />
       ) : (
         <DataLLM
-          content={`Arnold-Überblick: Woche ${d.week.done}${d.week.goal === null ? "" : ` von ${d.week.goal}`} Trainingstagen, ${d.goals.length} Ziele, ${d.freeDay ? "heute ist frei, " : ""}nächstes Training ${d.upcoming ? `${d.upcoming.name} (${d.upcoming.when})` : (d.next?.name ?? "keins geplant")}.`}
+          content={`Arnold-Überblick: Woche ${d.week.done}${d.week.goal === null ? "" : ` von ${d.week.goal}`} Trainingstagen, ${d.goals.length} Ziele, ${d.upcoming?.title ? `${d.upcoming.title.toLowerCase()}, ` : ""}${d.upcoming?.missed ? `verpasst ${d.upcoming.missed.name} (${d.upcoming.missed.weekday}), ` : ""}nächstes Training ${d.upcoming ? `${d.upcoming.name} (${d.upcoming.when})` : (d.next?.name ?? "keins geplant")}.`}
         >
           <AppShell
             initial={

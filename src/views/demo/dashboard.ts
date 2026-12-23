@@ -22,13 +22,21 @@ export type DashboardData = {
   hasPlan: boolean;
   next: { name: string; sub: string; sessionId?: string } | null;
   today: DashboardToday[];
-  /** Nothing is planned today: "Heute ist frei". */
-  freeDay?: boolean;
   /**
    * The next strength session when it is not today's (plans with fixed
-   * weekdays). It can still be started.
+   * weekdays).
    */
-  upcoming?: { name: string; when: string };
+  upcoming?: {
+    name: string;
+    when: string;
+    sessionId: string;
+    /** What the day is; absent once strength was trained today. */
+    title?: string;
+    /** Absent once strength was trained today: nothing to start then. */
+    startable?: true;
+    /** A session of this week that was missed: offered first. */
+    missed?: { name: string; weekday: string; sessionId: string };
+  };
   /** What else to say about today (nothing planned, next run). */
   todayNote?: { text: string; action?: { label: string; ask: string } };
   /** Mobility "Dranbleiben" in one line. */

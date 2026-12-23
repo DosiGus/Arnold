@@ -7,6 +7,8 @@ import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { buildHomeAnalytics } from "../src/analytics";
+import { strengthScheduleOf } from "../src/analytics/home";
+import { laterUnitHint, welcomeHint } from "../src/server/mcp-arnold";
 import { weekLoad } from "../src/analytics/planner/week-load";
 import { computeRecap } from "../src/analytics/recap";
 import { scheduledSession } from "../src/analytics/schedule";
@@ -79,30 +81,40 @@ const viewOn = (data: ArnoldDataset, today: string): ArnoldDashboardView => ({
 
 describe("the next unit by the calendar (E5)", () => {
   it("names the planned day, and a missed session is not today's", () => {
-    // Wednesday, Monday was missed: Thursday is next, today is free.
+    // Wednesday, Monday was missed: the plan does not move, Monday's is
+    // offered to catch up and Thursday stays the next one.
     const home = buildHomeAnalytics(weekPlan(), {
       reference_date: "2026-11-04",
     });
     expect(home.next_session).toMatchObject({
-      session_id: "lower",
-      date: "2026-11-05",
+      session_id: "upper",
+      date: "2026-11-02",
+      following: { session_id: "lower", date: "2026-11-05" },
     });
   });
 
-  it("says that today is free, with the next unit below, still startable", () => {
+  it("on a free day offers the missed session first, then the next one", () => {
     const d = dashboardModel(viewOn(weekPlan(), "2026-11-04"));
-    expect(d.freeDay).toBe(true);
     expect(d.today.filter((t) => t.kind === "strength")).toEqual([]);
     expect(d.upcoming).toEqual({
       name: "Unterkörper",
       when: "Donnerstag, 5. Nov.",
+      sessionId: "lower",
+      title: "Heute ist frei",
+      startable: true,
+      missed: { name: "Oberkörper", weekday: "Montag", sessionId: "upper" },
     });
+    // The training card and "Heute kürzer" take the unit offered first.
+    expect(d.next?.sessionId).toBe("upper");
     const page = html(<Dashboard d={d} onAsk={noop} go={noop} />);
     expect(page).toContain("Heute ist frei");
     expect(page).toContain(
       "Nächste Einheit: Unterkörper (Donnerstag, 5. Nov.)",
     );
-    expect(page).toContain("Trotzdem starten");
+    expect(page.indexOf("Verpasst: Oberkörper nachholen")).toBeGreaterThan(0);
+    expect(page.indexOf("Verpasst: Oberkörper nachholen")).toBeLessThan(
+      page.indexOf("Trotzdem starten"),
+    );
   });
 
   it("keeps the unit of the day, and moves on once it is trained", () => {
@@ -112,8 +124,16 @@ describe("the next unit by the calendar (E5)", () => {
     const after = dashboardModel(
       viewOn(weekPlan([upperDone("2026-11-02")]), "2026-11-02"),
     );
-    expect(after.upcoming?.name).toBe("Unterkörper");
-    expect(after.freeDay).toBeUndefined();
+    // After the training of today: named, with nothing to start.
+    expect(after.upcoming).toEqual({
+      name: "Unterkörper",
+      when: "Donnerstag, 5. Nov.",
+      sessionId: "lower",
+    });
+    const page = html(<Dashboard d={after} onAsk={noop} go={noop} />);
+    expect(page).toContain("Nächste Einheit: Unterkörper");
+    expect(page).not.toContain("Trotzdem starten");
+    expect(page).not.toContain("Heute steht kein Krafttraining an");
   });
 
   it("counts a session trained the evening before as done", () => {
@@ -131,8 +151,8 @@ describe("the next unit by the calendar (E5)", () => {
       ],
     };
     expect(scheduledSession(schedule, "2026-11-02")).toEqual({
-      session_id: "lower",
-      date: "2026-11-05",
+      next: { session_id: "lower", date: "2026-11-05" },
+      missed: null,
     });
   });
 
@@ -148,7 +168,6 @@ describe("the next unit by the calendar (E5)", () => {
     const d = dashboardModel(viewOn(data, "2026-11-04"));
     expect(d.next?.name).toBe("Oberkörper");
     expect(d.upcoming).toBeUndefined();
-    expect(d.freeDay).toBeUndefined();
   });
 });
 
@@ -458,5 +477,178 @@ describe("a new page starts at its top (E9)", () => {
     const second = toTopOnChange(first, "goals", doc);
     toTopOnChange(second, "dashboard", doc);
     expect(calls).toEqual([{ block: "start" }, { block: "start" }]);
+  });
+});
+
+describe("a plan on Monday and Thursday, day by day", () => {
+  const on = (today: string, done: Record<string, unknown>[]) => {
+    const next = buildHomeAnalytics(weekPlan(done), {
+      reference_date: today,
+    }).next_session!;
+    return [next.session_id, next.date, next.following?.session_id ?? null];
+  };
+  const caughtUp = upperDone("2026-11-03");
+  const lowerDone = workout({
+    workout_id: "w-lower",
+    workout_date_local: "2026-11-05",
+    plan_version_id: "plan-v1",
+    session_id: "lower",
+    session_name_snapshot: "Unterkörper",
+  });
+
+  it("proposes no session twice and leaves none out of reach", () => {
+    // Monday missed: offered on the free Tuesday.
+    expect(on("2026-11-03", [])).toEqual(["upper", "2026-11-02", "lower"]);
+    // Caught up: Thursday is next, nothing is missing.
+    expect(on("2026-11-03", [caughtUp])).toEqual(["lower", "2026-11-05", null]);
+    expect(on("2026-11-04", [caughtUp])).toEqual(["lower", "2026-11-05", null]);
+    expect(on("2026-11-05", [caughtUp])).toEqual(["lower", "2026-11-05", null]);
+    expect(on("2026-11-05", [caughtUp, lowerDone])).toEqual([
+      "upper",
+      "2026-11-09",
+      null,
+    ]);
+    expect(on("2026-11-09", [caughtUp, lowerDone])).toEqual([
+      "upper",
+      "2026-11-09",
+      null,
+    ]);
+  });
+
+  it("keeps the missed one within reach until the week ends", () => {
+    expect(on("2026-11-06", [lowerDone])).toEqual([
+      "upper",
+      "2026-11-02",
+      "upper",
+    ]);
+    // A new week: nothing from the last one is carried over.
+    expect(on("2026-11-09", [])).toEqual(["upper", "2026-11-09", null]);
+  });
+
+  it("calls nothing missed that lies before the plan began", () => {
+    const fresh = dataset({
+      exercises: [exercise()],
+      plans: [plan({ activated_at_utc: "2026-11-04T08:00:00Z" })],
+      planItems: [planItem(UPPER), planItem(LOWER)],
+    });
+    expect(
+      buildHomeAnalytics(fresh, { reference_date: "2026-11-04" }).next_session,
+    ).toMatchObject({ session_id: "lower", date: "2026-11-05" });
+  });
+});
+
+describe("two sessions on one weekday", () => {
+  const sessions = [
+    { session_id: "a", session_name: "Drücken", weekday: 3 },
+    { session_id: "b", session_name: "Ziehen", weekday: 3 },
+  ];
+  const done = (id: string) => ({
+    date_local: "2026-11-04",
+    session_id: id,
+    session_name: null,
+  });
+  const next = (ids: string[]) =>
+    scheduledSession({ sessions, done: ids.map(done) }, "2026-11-04")!.next;
+
+  it("offers the second once the first is done", () => {
+    expect(next([])).toEqual({ session_id: "a", date: "2026-11-04" });
+    expect(next(["a"])).toEqual({ session_id: "b", date: "2026-11-04" });
+    expect(next(["b"])).toEqual({ session_id: "a", date: "2026-11-04" });
+    expect(next(["a", "b"])).toEqual({ session_id: "a", date: "2026-11-11" });
+  });
+
+  it("shows the second as today's next to the done first one", () => {
+    const data = dataset({
+      exercises: [exercise()],
+      plans: [plan({ activated_at_utc: "2026-10-26T08:00:00Z" })],
+      planItems: [
+        planItem({ ...UPPER, preferred_weekday: 3 }),
+        planItem({ ...LOWER, preferred_weekday: 3 }),
+      ],
+      workouts: [upperDone("2026-11-04")],
+      sets: [set({ workout_id: "w-2026-11-04" })],
+    });
+    const d = dashboardModel(viewOn(data, "2026-11-04"));
+    expect(
+      d.today.filter((t) => t.kind === "strength").map((t) => t.state),
+    ).toEqual(["done", "next"]);
+    expect(d.upcoming).toBeUndefined();
+  });
+});
+
+describe("weekdays of a session", () => {
+  it("come from the first position that names one", () => {
+    const data = dataset({
+      exercises: [exercise()],
+      plans: [plan()],
+      planItems: [
+        planItem({ ...UPPER, preferred_weekday: undefined }),
+        planItem({ ...UPPER, plan_item_id: "i-2", exercise_order: 2 }),
+      ],
+    });
+    expect(strengthScheduleOf(data).sessions[0]!.weekday).toBe(1);
+  });
+});
+
+describe("what the chat says about the day", () => {
+  const day = (date: string) => ({
+    date,
+    timezone: "Europe/Berlin",
+    source: "timezone" as const,
+    recap_until: date,
+  });
+
+  it("names the missed session before the next one", () => {
+    const hint = laterUnitHint(
+      viewOn(weekPlan(), "2026-11-04"),
+      day("2026-11-04"),
+    );
+    expect(hint).toContain("Heute ist frei");
+    expect(hint).toMatch(
+      /Verpasst wurde „Oberkörper“.*Nächste Einheit ist „Unterkörper“/,
+    );
+  });
+
+  it("offers no second start after today's training", () => {
+    const view = viewOn(weekPlan([upperDone("2026-11-02")]), "2026-11-02");
+    const hint = welcomeHint(view, day("2026-11-02"));
+    expect(hint).toContain("Nächste Einheit ist „Unterkörper“");
+    expect(hint).not.toContain("trotzdem");
+    expect(hint).not.toContain("Heute ist frei");
+  });
+});
+
+describe("the day line next to other things", () => {
+  const withToday = (
+    today: Record<string, unknown>,
+    mobility: unknown[] = [],
+  ) => {
+    const base = viewOn(weekPlan(), "2026-11-04");
+    return dashboardModel({
+      ...base,
+      home: {
+        ...base.home,
+        mobility: { today: mobility } as never,
+        today: { ...base.home.today!, ...today },
+      },
+    });
+  };
+
+  it("does not call a day with mobility free", () => {
+    const d = withToday({ free: true }, [
+      { kind: "morning", name: "Morgenroutine", minutes: 10, done: false },
+    ]);
+    expect(d.upcoming?.title).toBe("Heute kein Kraft- oder Lauftraining");
+  });
+
+  it("keeps the cardio of the day next to the note about runs", () => {
+    const d = withToday({
+      free: false,
+      cardio_planned: true,
+      has_run_plan: true,
+      plan_run_weekdays: [2],
+    });
+    expect(d.todayNote?.text).toMatch(/^Heute steht Cardio im Plan\. .*Läufe/);
+    expect(d.todayNote?.action?.label).toBe("Laufwoche planen");
   });
 });

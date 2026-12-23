@@ -125,8 +125,11 @@ export function AppShell({
 
   const [screen, setScreen] = useState<Screen>(initial);
   const [kind, setKind] = useState<PlanKind>("strength");
-  const go = (next: Screen, k?: PlanKind) => {
+  /** A session the user picked for the training card (a missed one). */
+  const [picked, setPicked] = useState<string | null>(null);
+  const go = (next: Screen, k?: PlanKind, sessionId?: string) => {
     if (k) setKind(k);
+    setPicked(sessionId ?? null);
     setScreen(next);
   };
   const back = () => setScreen("dashboard");
@@ -166,7 +169,7 @@ export function AppShell({
         <LiveTrainingScreen
           view={view}
           kind={kind}
-          sessionId={dashboard?.next?.sessionId ?? null}
+          sessionId={picked ?? dashboard?.next?.sessionId ?? null}
           onBack={back}
         />
       )}

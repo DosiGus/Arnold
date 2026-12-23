@@ -244,31 +244,40 @@ function TodayNote({
 }
 
 /**
- * The next strength session when today is not its day: said as such, and
- * still startable.
+ * The next strength session when today is not its day: said as such, a missed
+ * one offered first, and no start once strength was trained today.
  */
 function Upcoming({
-  free,
   unit,
   onStart,
 }: {
-  free: boolean;
   unit: NonNullable<DashboardData["upcoming"]>;
-  onStart: () => void;
+  onStart: (sessionId: string) => void;
 }) {
+  const { missed } = unit;
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-col gap-0.5">
-        <p className="m-0 font-medium">
-          {free ? "Heute ist frei" : "Heute steht kein Krafttraining an"}
-        </p>
+        {unit.title && <p className="m-0 font-medium">{unit.title}</p>}
         <p className="m-0 text-sm text-secondary">
           Nächste Einheit: {unit.name} ({unit.when})
         </p>
       </div>
-      <Button color="secondary" variant="soft" block onClick={onStart}>
-        Trotzdem starten
-      </Button>
+      {missed && (
+        <Button color="primary" block onClick={() => onStart(missed.sessionId)}>
+          Verpasst: {missed.name} nachholen
+        </Button>
+      )}
+      {unit.startable && (
+        <Button
+          color="secondary"
+          variant="soft"
+          block
+          onClick={() => onStart(unit.sessionId)}
+        >
+          Trotzdem starten
+        </Button>
+      )}
     </div>
   );
 }
@@ -567,7 +576,7 @@ export function Dashboard({
   d: DashboardData & { planning?: PlanningNotes };
   /** Sends a sentence to the chat (the model answers with the right tool). */
   onAsk: (sentence: string) => void;
-  go: (screen: Screen, kind?: PlanKind) => void;
+  go: (screen: Screen, kind?: PlanKind, sessionId?: string) => void;
 }) {
   return (
     <Animate
@@ -782,9 +791,8 @@ export function Dashboard({
               <>
                 {d.upcoming && (
                   <Upcoming
-                    free={d.freeDay === true}
                     unit={d.upcoming}
-                    onStart={() => go("training", "strength")}
+                    onStart={(id) => go("training", "strength", id)}
                   />
                 )}
                 {(d.todayNote || !d.upcoming) && (
@@ -879,9 +887,8 @@ export function Dashboard({
               <div className="mt-3 flex flex-col gap-2">
                 {d.upcoming && (
                   <Upcoming
-                    free={d.freeDay === true}
                     unit={d.upcoming}
-                    onStart={() => go("training", "strength")}
+                    onStart={(id) => go("training", "strength", id)}
                   />
                 )}
                 {d.todayNote && <TodayNote note={d.todayNote} onAsk={onAsk} />}

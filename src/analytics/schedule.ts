@@ -25,7 +25,11 @@ export type StrengthSchedule = Readonly<{
   sessions: readonly ScheduleSession[];
   /** Completed strength trainings. */
   done: readonly ScheduleDone[];
+  /** Day the plan began; an earlier day of this week was never missed. */
+  since?: string | null;
 }>;
+
+export type ScheduledUnit = Readonly<{ session_id: string; date: string }>;
 
 const isoWeekdayOf = (date: string): number =>
   new Date(`${date}T00:00:00Z`).getUTCDay() || 7;
@@ -35,38 +39,69 @@ export const hasFixedDays = (sessions: readonly ScheduleSession[]): boolean =>
   sessions.length > 0 && sessions.every((s) => s.weekday !== null);
 
 /**
- * The next strength session by the calendar, today included, with its day.
- * A missed session is not moved: the plan goes on. A session already trained
- * for that day (in the same week, or the evening before) is done; after any
- * strength training today the next one comes from tomorrow on. Null for a
- * plan without fixed days, where the order of the sessions decides.
+ * The strength sessions by the calendar. `next` is the planned one, today
+ * included. A session already trained for its day (in the same week, or the
+ * evening before) is done. After a strength training today the next one comes
+ * from tomorrow on, unless that training was one of today's sessions and a
+ * second one of today is still open. `missed` is the first open session of
+ * this week's earlier days; it is offered only on a day without a session of
+ * its own, the plan itself does not move. Null for a plan without fixed days,
+ * where the order of the sessions decides.
  */
 export function scheduledSession(
   schedule: StrengthSchedule,
   today: string,
-): { session_id: string; date: string } | null {
+): { next: ScheduledUnit; missed: ScheduledUnit | null } | null {
   const { sessions, done } = schedule;
   if (!hasFixedDays(sessions)) return null;
-  const trainedToday = done.some((d) => d.date_local === today);
-  // Two weeks are enough: every session has a day in each of them.
-  for (let offset = trainedToday ? 1 : 0; offset <= 14; offset += 1) {
-    const date = addDays(today, offset);
-    const weekday = isoWeekdayOf(date);
+  const known = new Set(sessions.map((s) => s.session_id));
+  // By id; by name only for a training of a session the plan no longer has.
+  const trains = (d: ScheduleDone, s: ScheduleSession) =>
+    d.session_id === s.session_id ||
+    ((d.session_id === null || !known.has(d.session_id)) &&
+      d.session_name === s.session_name);
+  const openOn = (date: string, until: string) => {
     const monday = weekStart(date);
     const eve = addDays(date, -1);
     const from = compareDate(monday, eve) < 0 ? monday : eve;
-    const open = sessions.find(
+    const weekday = isoWeekdayOf(date);
+    return sessions.find(
       (s) =>
         s.weekday === weekday &&
         !done.some(
           (d) =>
             compareDate(d.date_local, from) >= 0 &&
-            compareDate(d.date_local, date) <= 0 &&
-            (d.session_id === s.session_id ||
-              d.session_name === s.session_name),
+            compareDate(d.date_local, until) <= 0 &&
+            trains(d, s),
         ),
     );
-    if (open) return { session_id: open.session_id, date };
+  };
+
+  const doneToday = done.filter((d) => d.date_local === today);
+  const secondOfToday = sessions.some(
+    (s) =>
+      s.weekday === isoWeekdayOf(today) && doneToday.some((d) => trains(d, s)),
+  );
+  let next: ScheduledUnit | null = null;
+  // Two weeks are enough: every session has a day in each of them.
+  const first = doneToday.length && !secondOfToday ? 1 : 0;
+  for (let offset = first; offset <= 14 && !next; offset += 1) {
+    const date = addDays(today, offset);
+    const open = openOn(date, date);
+    if (open) next = { session_id: open.session_id, date };
   }
-  return null;
+  if (!next) return null;
+
+  let missed: ScheduledUnit | null = null;
+  if (!doneToday.length && next.date !== today)
+    for (
+      let date = weekStart(today);
+      compareDate(date, today) < 0 && !missed;
+      date = addDays(date, 1)
+    ) {
+      if (schedule.since && compareDate(date, schedule.since) < 0) continue;
+      const open = openOn(date, today);
+      if (open) missed = { session_id: open.session_id, date };
+    }
+  return { next, missed };
 }
