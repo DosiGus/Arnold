@@ -331,7 +331,7 @@ export function TrainingScreen({
         </>
       ) : (
         <>
-          {done > 0 && done < total && (
+          {done > 0 && done < total && !training.unsaved()?.sets.length && (
             <p className="m-0 text-center text-sm text-secondary">
               {openSetsText(total - done)}
             </p>
@@ -652,7 +652,11 @@ function SetLine({
             size="sm"
             block
             aria-label={`Wert ändern: ${name}`}
-            onClick={() => fields.current?.querySelector("input")?.focus()}
+            onClick={() => {
+              const input = fields.current?.querySelector("input");
+              input?.focus();
+              input?.select(); // typing replaces the doubtful value
+            }}
           >
             Wert ändern
           </Button>
