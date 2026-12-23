@@ -32,15 +32,21 @@ import { watchLine } from "../model/plan-change.js";
 import { planGoalLines } from "../model/plan-goals.js";
 import { planExtrasOf } from "../model/plan-v2.js";
 import { withRunWeek } from "../model/plan-runs.js";
+import { DayPicker } from "../onboarding/proposal-week.js";
 import { PlanScreen, ScreenHeader } from "../onboarding/screens.js";
 import { PlanVersionContext } from "../onboarding/proposal-exercises.js";
 import { PlanOverview } from "../onboarding/steps.js";
 import {
   createPlanEditor,
   editErrorText,
+  UNCHECKED,
+  type Checked,
   type DraftRef,
   type PlanEdit,
 } from "../onboarding/use-plan-edit.js";
+
+const OPEN_DRAFT =
+  "Es gibt schon einen offenen Entwurf. Öffne ihn und ändere dort weiter, oder verwirf ihn dort.";
 
 const refOf = (plan: TrainingPlanVersion): DraftRef => ({
   plan_version_id: plan.plan_version_id,
@@ -109,6 +115,9 @@ export function LivePlanScreen({
   const draftMade = useRef<DraftRef | null>(null);
   const [pending, setPending] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
+  // Why "übernehmen" or "verwerfen" failed: said at those buttons.
+  const [decideError, setDecideError] = useState<string | null>(null);
+  const [checked, setChecked] = useState<Checked>(UNCHECKED);
   const [starting, setStarting] = useState(false);
   const [openDraftId, setOpenDraftId] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<{
@@ -158,6 +167,7 @@ export function LivePlanScreen({
         reload,
         onPending: setPending,
         onError: setEditError,
+        onChecked: setChecked,
       }),
     [call, writeDraft, reload],
   );
@@ -167,6 +177,8 @@ export function LivePlanScreen({
       const shown = cardNow.current?.plan;
       if (!shown) return false;
       setOutcome(null);
+      setOpenDraftId(null);
+      setDecideError(null);
       if (shown.status === "draft") return draftEditor.edit(edits);
       if (shown.status !== "active" || startingNow.current) return false;
       startingNow.current = true;
@@ -176,19 +188,25 @@ export function LivePlanScreen({
         const open = (await readContext()).drafts[0];
         if (open) {
           setOpenDraftId(open.plan_version_id);
+          setEditError(OPEN_DRAFT);
           return false;
         }
-        const made = written(
+        const result = written(
           "create_plan_version",
           await createVersion({
             request_id: newRequestId(),
             source_plan_version_id: shown.plan_version_id,
           }),
-        ).result?.plan?.version;
+        ).result;
+        const made = result?.plan?.version;
         const mapped = made ? editsForDraft(edits, shown, made) : null;
         if (!made || !mapped)
           throw new ArnoldCallError("create_plan_version", "UNKNOWN", "");
-        draftMade.current = refOf(made);
+        // With the check of the untouched copy: what the change brings is new.
+        draftMade.current = {
+          ...refOf(made),
+          validation: result?.validation ?? null,
+        };
         shownId.current = made.plan_version_id;
         const ok = await draftEditor.edit(mapped);
         setVersionId(made.plan_version_id);
@@ -209,8 +227,19 @@ export function LivePlanScreen({
       pending: pending || starting,
       error: editError,
       clearError: () => setEditError(null),
+      brought: checked.brought,
+      recover: openDraftId
+        ? {
+            label: "Entwurf öffnen",
+            run: () => {
+              setVersionId(openDraftId);
+              setOpenDraftId(null);
+              setEditError(null);
+            },
+          }
+        : null,
     }),
-    [edit, pending, starting, editError],
+    [edit, pending, starting, editError, checked, openDraftId],
   );
   // The answer to "übernehmen" or "verwerfen" stands at the top: go there.
   const top = useRef<HTMLDivElement>(null);
@@ -223,6 +252,7 @@ export function LivePlanScreen({
     if (!shown || shown.status !== "draft" || deciding) return;
     setDeciding(true);
     setEditError(null);
+    setDecideError(null);
     try {
       const base = {
         request_id: newRequestId(),
@@ -245,6 +275,7 @@ export function LivePlanScreen({
             )
           : written("archive_plan_draft", await archive(base));
       draftMade.current = null;
+      setChecked(UNCHECKED);
       setOutcome({
         kind,
         watch: kind === "applied" ? watchLine(answer.watch_delivery) : null,
@@ -254,7 +285,7 @@ export function LivePlanScreen({
       setVersionId(undefined);
       setAttempt((n) => n + 1);
     } catch (e) {
-      setEditError(editErrorText(e));
+      setDecideError(editErrorText(e));
       await reload().catch(() => undefined);
     } finally {
       setDeciding(false);
@@ -315,13 +346,14 @@ export function LivePlanScreen({
     card.plan_insights,
     card.load_estimates,
   );
-  const plan = stored && week ? withRunWeek(stored, week) : stored;
+  const draft = card.plan?.status === "draft";
+  // The run week speaks of the active plan: a draft may have moved its runs.
+  const plan = stored && week && !draft ? withRunWeek(stored, week) : stored;
   const live: OnboardingView = {
     ...view,
     plan,
     profile: card.profile ? cardProfileOf(card.profile) : view.profile,
   };
-  const draft = card.plan?.status === "draft";
   // Rows with the three dots: on the active plan and on a draft.
   const canEdit =
     card.plan?.status === "active" || card.plan?.status === "draft";
@@ -358,26 +390,6 @@ export function LivePlanScreen({
               description={outcome.watch ?? undefined}
             />
           )}
-          {openDraftId && !draft && (
-            <Alert
-              color="info"
-              variant="soft"
-              title="Es gibt schon einen offenen Entwurf."
-              description="Bearbeite ihn weiter oder verwirf ihn, bevor du hier etwas änderst."
-              actions={
-                <Button
-                  color="secondary"
-                  variant="soft"
-                  onClick={() => {
-                    setVersionId(openDraftId);
-                    setOpenDraftId(null);
-                  }}
-                >
-                  Entwurf öffnen
-                </Button>
-              }
-            />
-          )}
           {draft && (
             <Alert
               color="info"
@@ -398,12 +410,24 @@ export function LivePlanScreen({
               // Seen right where the change was made: the card scrolls with
               // the page, so nothing can stay fixed at its edge.
               dayPicker={
-                draft
-                  ? () => (
-                      <p className="m-0 text-sm text-secondary">
-                        Entwurf: Deine Änderungen gelten erst, wenn du sie unten
-                        übernimmst.
-                      </p>
+                canEdit
+                  ? (d) => (
+                      <>
+                        <DayPicker
+                          state={{
+                            plan: card.plan,
+                            plan_validation: draft ? checked.validation : null,
+                          }}
+                          sessionId={d.id}
+                          editor={editor}
+                        />
+                        {draft && (
+                          <p className="m-0 px-4 pb-3 text-sm text-secondary">
+                            Entwurf: Deine Änderungen gelten erst, wenn du sie
+                            unten übernimmst.
+                          </p>
+                        )}
+                      </>
                     )
                   : undefined
               }
@@ -415,6 +439,14 @@ export function LivePlanScreen({
               <p className="m-0 text-center text-sm text-secondary">
                 Entwurf: gilt erst, wenn du ihn übernimmst.
               </p>
+              {decideError && (
+                <Alert
+                  color="danger"
+                  variant="soft"
+                  title={decideError}
+                  description="Versuch es noch einmal. Nennt die Meldung eine Stelle, ändere sie zuerst."
+                />
+              )}
               <Button
                 color="primary"
                 size="lg"

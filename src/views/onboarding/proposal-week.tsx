@@ -4,6 +4,8 @@
  * once; the card shows what the server holds.
  */
 import { Alert } from "@openai/apps-sdk-ui/components/Alert";
+import { Button } from "@openai/apps-sdk-ui/components/Button";
+import { ChevronDown } from "@openai/apps-sdk-ui/components/Icon";
 import { LoadingDots } from "@openai/apps-sdk-ui/components/Indicator";
 import { Select } from "@openai/apps-sdk-ui/components/Select";
 import { useRef, useState } from "react";
@@ -11,9 +13,10 @@ import type { OnboardingState } from "../../shared/onboarding-contract.js";
 import type { Plan } from "../demo/model.js";
 import {
   cardioEdit,
+  dayChoiceOf,
   hasCardioFinisher,
-  moveUnitEdits,
   WEEKDAY_NAMES,
+  WEEKDAY_SHORT,
   weekStripOf,
   weekUnitsOf,
 } from "../model/onboarding.js";
@@ -26,15 +29,14 @@ import {
   type PlanExtras,
   type WeekKind,
 } from "../model/plan-v2.js";
-import { useFieldError } from "./proposal-exercises.js";
-import type { usePlanEdit } from "./use-plan-edit.js";
+import {
+  EditAlert,
+  useFieldError,
+  type ProposalEditor,
+} from "./proposal-exercises.js";
+import type { PlanEdit } from "./use-plan-edit.js";
 
 const WEEK = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
-
-const DAY_OPTIONS = WEEKDAY_NAMES.map((label, i) => ({
-  value: String(i + 1),
-  label,
-}));
 
 /** One entry of the week strip; own cardio is the fourth kind. */
 export type StripEntry = { kind: WeekKind; label: string };
@@ -134,29 +136,12 @@ export function PlanV2Week({
   );
 }
 
-/** Route v2: one session to a day, no exchange with another session. */
-function moveOneEdit(
-  units: { id: string; day: number | null }[],
-  id: string,
-  day: number,
-) {
-  const unit = units.find((u) => u.id === id);
-  if (!unit || unit.day === day) return [];
-  return [
-    {
-      type: "set_session_weekday" as const,
-      session_id: id,
-      preferred_weekday: day,
-    },
-  ];
-}
-
 function CardioCard({
   unit,
   editor,
 }: {
   unit: CardioUnit;
-  editor?: ReturnType<typeof usePlanEdit>;
+  editor?: ProposalEditor;
 }) {
   const field = useFieldError(editor);
   return (
@@ -216,7 +201,7 @@ export function PlanV2Details({
   editor,
 }: {
   extras: PlanExtras;
-  editor?: ReturnType<typeof usePlanEdit>;
+  editor?: ProposalEditor;
 }) {
   const { cardio, wishes } = extras;
   if (!cardio.length && !wishes.length) return null;
@@ -281,22 +266,35 @@ export function ConfirmBlockers({ lines }: { lines: string[] }) {
   );
 }
 
-/** The weekday of one session, chosen in its timeline card (fixed days only). */
+/** What the day field reads: the setup's state, or the plan screen's card. */
+export type DayPickerState = Pick<
+  OnboardingState,
+  "plan" | "plan_validation"
+> & { proposal?: OnboardingState["proposal"] };
+
+/**
+ * The weekday of one session, chosen in its timeline card (fixed days only),
+ * in the setup's proposal and on the plan screen. The days unfold inside the
+ * card: a floating menu scrolled the page to itself.
+ */
 export function DayPicker({
   state,
   sessionId,
   editor,
 }: {
-  state: OnboardingState;
+  state: DayPickerState;
   sessionId: string;
-  editor: ReturnType<typeof usePlanEdit>;
+  editor: ProposalEditor;
 }) {
   const { edit, pending, clearError } = editor;
   // A refused move says why right at the field, never silently jumps back;
   // the card's general error box then leaves it out.
   const field = useFieldError(editor);
   // The day as chosen, until the server's answer is back (never a jump back).
-  const [picked, setPicked] = useState<string | null>(null);
+  const [picked, setPicked] = useState<number | null>(null);
+  const [open, setOpen] = useState(false);
+  // A day with a session of the same kind: trade or both, the user says.
+  const [asked, setAsked] = useState<number | null>(null);
   const draft = state.plan;
   if (!draft) return null;
   const units = weekUnitsOf(draft);
@@ -304,67 +302,137 @@ export function DayPicker({
   const fixed =
     state.proposal?.fixed_weekdays ?? units.some((x) => x.day !== null);
   if (!u || !fixed) return null;
-  const v2 =
-    planExtrasOf(draft, state.plan_insights, state.plan_validation)?.days !=
-    null;
   const blockers = confirmBlockersOf(state.plan_validation);
-  const blocked = blockers.length > 0;
+  const brought = editor.brought ?? [];
+  const shown = picked ?? u.day;
+  const move = (day: number, edits: PlanEdit[]) => {
+    setAsked(null);
+    clearError();
+    setPicked(day);
+    const done = edit(edits);
+    field.track(done);
+    void done.then(() => setPicked(null));
+  };
+  const choose = (day: number) => {
+    setOpen(false);
+    const choice = dayChoiceOf(units, u.id, day);
+    if (choice.taken) setAsked(day);
+    else if (choice.move.length) move(day, [...choice.move]);
+  };
+  const choice = asked === null ? null : dayChoiceOf(units, u.id, asked);
   return (
     <div
       role="group"
       aria-label={`Tag für ${u.name}`}
-      className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-subtle px-4 py-2"
+      className="flex flex-col gap-2 border-t border-subtle px-4 py-2"
     >
-      <span className="text-sm text-secondary">Tag</span>
-      <div className="w-36 shrink-0">
-        <Select
-          block
-          size="2xl"
+      <div className="flex items-center justify-between gap-3">
+        <span className="text-sm text-secondary">Tag</span>
+        <button
+          type="button"
+          aria-haspopup="listbox"
+          aria-expanded={open}
           disabled={pending}
-          placeholder="Tag wählen"
-          triggerClassName="min-h-11"
-          options={DAY_OPTIONS}
-          value={picked ?? (u.day === null ? "" : String(u.day))}
-          onChange={(o) => {
-            const edits = v2
-              ? moveOneEdit(units, u.id, Number(o.value))
-              : moveUnitEdits(units, u.id, Number(o.value));
-            if (!edits.length) return;
-            clearError();
-            setPicked(o.value);
-            const done = edit(edits);
-            field.track(done);
-            void done.then(() => setPicked(null));
+          onClick={() => {
+            setAsked(null);
+            setOpen(!open);
           }}
-        />
-      </div>
-      {field.text !== null && (
-        <div className="basis-full">
-          <Alert
-            color="danger"
-            variant="soft"
-            title="Der Tag wurde nicht geändert"
-            description={field.text}
+          className="flex min-h-11 w-36 shrink-0 cursor-pointer items-center justify-between gap-2 rounded-full border border-default px-4 text-sm transition-colors hover:bg-secondary-soft focus-visible:outline-2 disabled:cursor-default disabled:opacity-40 motion-reduce:transition-none"
+        >
+          {shown === null ? "Tag wählen" : WEEKDAY_NAMES[shown - 1]}
+          <ChevronDown
+            aria-hidden
+            className={`size-4 shrink-0 text-secondary ${open ? "rotate-180" : ""}`}
           />
+        </button>
+      </div>
+      {open && (
+        <div
+          role="listbox"
+          aria-label={`Tage für ${u.name}`}
+          className="grid grid-cols-4 gap-1"
+        >
+          {WEEKDAY_NAMES.map((name, i) => (
+            <button
+              key={name}
+              type="button"
+              role="option"
+              aria-selected={shown === i + 1}
+              aria-label={name}
+              onClick={() => choose(i + 1)}
+              className={`min-h-11 cursor-pointer rounded-lg text-sm focus-visible:outline-2 ${shown === i + 1 ? "bg-primary-solid text-primary-solid" : "bg-secondary-soft"}`}
+            >
+              {WEEKDAY_SHORT[i]}
+            </button>
+          ))}
         </div>
       )}
-      {blocked && !pending && field.text === null && (
-        <div className="basis-full">
-          <Alert
-            color="warning"
-            variant="soft"
-            title="So lässt sich der Plan noch nicht bestätigen"
-            description={
-              <ul className="m-0 flex list-disc flex-col gap-1 pl-4">
-                {blockers.map((line) => (
-                  <li key={line}>{line}</li>
-                ))}
-              </ul>
-            }
-          />
+      {choice?.taken && asked !== null && (
+        <div className="flex flex-col gap-2 rounded-xl bg-secondary-soft p-3">
+          <p className="m-0 text-sm">
+            Am {WEEKDAY_NAMES[asked - 1]} liegt schon {choice.taken.name}.
+          </p>
+          {choice.swap && (
+            <Button
+              color="primary"
+              block
+              onClick={() => move(asked, choice.swap!)}
+            >
+              Tage tauschen
+            </Button>
+          )}
+          <Button
+            color="secondary"
+            variant="outline"
+            block
+            onClick={() => move(asked, [...choice.move])}
+          >
+            Beide am {WEEKDAY_NAMES[asked - 1]}
+          </Button>
+          <Button
+            color="secondary"
+            variant="ghost"
+            block
+            onClick={() => setAsked(null)}
+          >
+            Abbrechen
+          </Button>
         </div>
+      )}
+      {field.text !== null && (
+        <EditAlert
+          editor={editor}
+          title="Der Tag wurde nicht geändert"
+          text={field.text}
+        />
+      )}
+      {brought.length > 0 && !pending && field.text === null && (
+        <Alert
+          color="info"
+          variant="soft"
+          title="Gut zu wissen"
+          description={<Lines lines={brought} />}
+        />
+      )}
+      {blockers.length > 0 && !pending && field.text === null && (
+        <Alert
+          color="warning"
+          variant="soft"
+          title="So lässt sich der Plan noch nicht bestätigen"
+          description={<Lines lines={blockers} />}
+        />
       )}
     </div>
+  );
+}
+
+function Lines({ lines }: { lines: readonly string[] }) {
+  return (
+    <ul className="m-0 flex list-disc flex-col gap-1 pl-4">
+      {lines.map((line) => (
+        <li key={line}>{line}</li>
+      ))}
+    </ul>
   );
 }
 
@@ -377,7 +445,7 @@ export function ProposalWeek({
   /** The card's plan: Arnold's example week and the morning routine. */
   plan: Plan;
   /** The proposal's one edit queue, shared with the rest of the card. */
-  editor: ReturnType<typeof usePlanEdit>;
+  editor: ProposalEditor;
 }) {
   const { pending } = editor;
   const draft = state.plan!;
@@ -434,7 +502,7 @@ export function ProposalWeek({
 /** Cardio after every strength session, offered on each card as optional. */
 export function cardioFinisherOf(
   state: OnboardingState,
-  editor: ReturnType<typeof usePlanEdit>,
+  editor: ProposalEditor,
 ) {
   const draft = state.plan;
   if (
@@ -457,7 +525,7 @@ export function cardioFinisherOf(
 /** The cardio tick as tapped, until the server has caught up with the taps. */
 export function useCardioFinisher(
   state: OnboardingState,
-  editor: ReturnType<typeof usePlanEdit>,
+  editor: ProposalEditor,
 ) {
   const [tapped, setTapped] = useState<boolean | null>(null);
   const turn = useRef(0);

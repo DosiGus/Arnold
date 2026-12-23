@@ -419,6 +419,34 @@ export function stripKindsOf(
   ]);
 }
 
+/**
+ * The hints a change brought: what the check says after it and did not say
+ * before, each with its way out. Without a check from before, nothing: the
+ * standing hints of a plan are not news.
+ */
+export function broughtHints(
+  before: PlanValidationResult | null | undefined,
+  after: PlanValidationResult | null | undefined,
+): string[] {
+  if (!before || !after) return [];
+  const keyOf = (f: Finding) => `${f.code}|${scopeKey(f.scope)}`;
+  const had = new Set((before.findings ?? []).map(keyOf));
+  return [
+    ...new Set(
+      (after.findings ?? [])
+        .filter((f) => f.class === "hint" && !had.has(keyOf(f)))
+        .map((f) =>
+          [
+            `${findingSubject(f)}${f.message_de}${findingDetail(f)}`,
+            f.fix_hint_de,
+          ]
+            .filter(Boolean)
+            .join(" "),
+        ),
+    ),
+  ];
+}
+
 const RULE_TEXT_START = /^PLAN_RULE_VIOLATION: ([a-z_0-9]+): (.*)$/;
 
 /** The rule a refused activation names, from the write error's details. */

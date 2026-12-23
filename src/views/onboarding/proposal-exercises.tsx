@@ -3,9 +3,11 @@ import { Button } from "@openai/apps-sdk-ui/components/Button";
 import {
   DotsVertical,
   Flag,
+  Plus,
   Sparkles,
 } from "@openai/apps-sdk-ui/components/Icon";
 import { LoadingDots } from "@openai/apps-sdk-ui/components/Indicator";
+import { Input } from "@openai/apps-sdk-ui/components/Input";
 import {
   createContext,
   useContext,
@@ -14,9 +16,18 @@ import {
   useState,
   useSyncExternalStore,
   type PointerEvent,
+  type ReactNode,
 } from "react";
 import { ExerciseAlternativesSchema } from "../../shared/exercise-alternatives-contract.js";
+import type { StarterExercise } from "../../shared/exercise-starter-catalog.js";
 import { useArnoldTool } from "../arnold-client.js";
+import {
+  CHOICES_SHOWN,
+  newExerciseTargets,
+  searchChoices,
+  suggestedChoices,
+  type Choice,
+} from "../model/exercise-choice.js";
 import {
   doubleTapGuard,
   holdSecondsOf,
@@ -27,7 +38,7 @@ import {
   type ProposalRow,
   type ProposalSession,
 } from "../model/onboarding.js";
-import type { PlanEdit } from "./use-plan-edit.js";
+import { nextStepOf, type PlanEdit } from "./use-plan-edit.js";
 import { Wheel, WheelGroup, WheelUnit } from "./wheel.js";
 
 /** What the proposal card needs from `usePlanEdit`. */
@@ -36,12 +47,19 @@ export type ProposalEditor = {
   pending: boolean;
   error: string | null;
   clearError: () => void;
+  /** A way out of the current error that the card can offer itself. */
+  recover?: { label: string; run: () => void } | null;
+  /** Hints of the server's check that the last change brought. */
+  brought?: readonly string[];
 };
 
-/** The one open panel of the card: weight, sets and reps, or a swap list. */
+/**
+ * The one open panel of the card: menu, weight, sets and reps, swap list,
+ * removal to confirm, or a session's list of exercises to add.
+ */
 export type OpenPanel = {
   id: string;
-  mode: "menu" | "load" | "reps" | "swap";
+  mode: "menu" | "load" | "reps" | "swap" | "remove" | "add";
 } | null;
 
 const sessionIdOf = (s: ProposalSession) => s.sessionId;
@@ -219,43 +237,47 @@ function HoldEditor({
  */
 export const PlanVersionContext = createContext<string | undefined>(undefined);
 
-function SwapList({
-  row,
+/**
+ * The one list for swapping and adding: Arnold's suggestions, a search over
+ * the exercises open to the user, and a way back.
+ */
+export function ExerciseChooser({
+  title,
+  suggestions,
+  failed,
+  offered,
+  present,
   onPick,
+  onCancel,
 }: {
-  row: ProposalRow;
+  title: string;
+  /** Undefined while they load. */
+  suggestions: readonly Choice[] | undefined;
+  failed?: boolean;
+  offered: readonly StarterExercise[];
+  /** The session's exercises: none of them is offered. */
+  present: ReadonlySet<string>;
   onPick: (exerciseId: string) => void;
+  onCancel: () => void;
 }) {
-  const tool = useArnoldTool(
-    "get_exercise_alternatives",
-    ExerciseAlternativesSchema,
-  );
-  const { call } = tool;
-  const planVersionId = useContext(PlanVersionContext);
-  const [list, setList] =
-    useState<
-      { exercise_id: string; name_de: string; equipment_label: string | null }[]
-    >();
-  const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    let live = true;
-    call({
-      plan_item_id: row.id,
-      ...(planVersionId ? { plan_version_id: planVersionId } : {}),
-    })
-      .then((res) => live && setList(res.alternatives))
-      .catch(() => live && setFailed(true));
-    return () => {
-      live = false;
-    };
-  }, [call, row.id, planVersionId]);
+  const [search, setSearch] = useState("");
+  const searching = search.trim() !== "";
+  const hits = searching ? searchChoices(search, offered, present) : [];
+  const list = searching ? hits.slice(0, CHOICES_SHOWN) : suggestions;
   return (
-    <div className="flex flex-col gap-1 pt-1 pb-3">
-      <p className="m-0 text-sm font-medium">Ähnliche Übungen</p>
-      {failed ? (
+    <div className="flex flex-col gap-2 pt-1 pb-3">
+      <p className="m-0 text-sm font-medium">{title}</p>
+      <Input
+        type="search"
+        aria-label="Übung suchen"
+        placeholder="Übung suchen"
+        value={search}
+        onChange={(e) => setSearch(e.target.value)}
+      />
+      {failed && !searching ? (
         <p className="m-0 text-sm text-secondary">
-          Die Vorschläge lassen sich gerade nicht laden. Bitte versuch es noch
-          einmal.
+          Die Vorschläge lassen sich gerade nicht laden. Such nach dem Namen
+          oder versuch es noch einmal.
         </p>
       ) : !list ? (
         <span
@@ -265,9 +287,10 @@ function SwapList({
           <LoadingDots /> Lädt Vorschläge
         </span>
       ) : list.length === 0 ? (
-        <p className="m-0 text-sm text-secondary">
-          Keine passende Alternative. Sag mir im Chat, was du stattdessen
-          möchtest.
+        <p role="status" className="m-0 text-sm text-secondary">
+          {searching
+            ? "Keine passende Übung gefunden. Sag mir im Chat, welche du meinst."
+            : "Keine passende Alternative. Such nach dem Namen oder sag es mir im Chat."}
         </p>
       ) : (
         <ul className="m-0 flex list-none flex-col p-0">
@@ -289,7 +312,125 @@ function SwapList({
           ))}
         </ul>
       )}
+      {hits.length > CHOICES_SHOWN && (
+        <p className="m-0 text-sm text-secondary">
+          Mehr Treffer: Tipp genauer.
+        </p>
+      )}
+      <Button color="secondary" variant="ghost" block onClick={onCancel}>
+        Abbrechen
+      </Button>
     </div>
+  );
+}
+
+function SwapList({
+  row,
+  offered,
+  present,
+  onPick,
+  onCancel,
+}: {
+  row: ProposalRow;
+  offered: readonly StarterExercise[];
+  present: ReadonlySet<string>;
+  onPick: (exerciseId: string) => void;
+  onCancel: () => void;
+}) {
+  const tool = useArnoldTool(
+    "get_exercise_alternatives",
+    ExerciseAlternativesSchema,
+  );
+  const { call } = tool;
+  const planVersionId = useContext(PlanVersionContext);
+  const [list, setList] = useState<Choice[]>();
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let live = true;
+    call({
+      plan_item_id: row.id,
+      ...(planVersionId ? { plan_version_id: planVersionId } : {}),
+    })
+      .then((res) => live && setList(res.alternatives))
+      .catch(() => live && setFailed(true));
+    return () => {
+      live = false;
+    };
+  }, [call, row.id, planVersionId]);
+  return (
+    <ExerciseChooser
+      title="Ähnliche Übungen"
+      suggestions={list}
+      failed={failed}
+      offered={offered}
+      present={present}
+      onPick={onPick}
+      onCancel={onCancel}
+    />
+  );
+}
+
+/** The second tap before an exercise leaves the plan. */
+function RemoveConfirm({
+  row,
+  last,
+  onRemove,
+  onCancel,
+}: {
+  row: ProposalRow;
+  /** The session's only exercise: the session goes with it. */
+  last: boolean;
+  onRemove: () => void;
+  onCancel: () => void;
+}) {
+  return (
+    <div
+      role="group"
+      aria-label={`${row.name} entfernen`}
+      className="mb-2 flex flex-col gap-2 rounded-xl bg-secondary-soft p-3"
+    >
+      <p className="m-0 text-sm">
+        {row.name} aus dieser Einheit entfernen?
+        {last &&
+          " Es ist die letzte Übung: Dann fällt die ganze Einheit aus dem Plan."}
+      </p>
+      <div className="grid grid-cols-2 gap-2">
+        <Button color="danger" variant="soft" block onClick={onRemove}>
+          Wirklich entfernen
+        </Button>
+        <Button color="secondary" variant="ghost" block onClick={onCancel}>
+          Abbrechen
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** A refused change, said where the user tapped, with the way on. */
+export function EditAlert({
+  editor,
+  title,
+  text,
+}: {
+  editor: Pick<ProposalEditor, "recover">;
+  title: string;
+  text: string;
+}) {
+  const next = nextStepOf(text);
+  return (
+    <Alert
+      color="danger"
+      variant="soft"
+      title={title}
+      description={next ? `${text} ${next}` : text}
+      actions={
+        editor.recover ? (
+          <Button color="secondary" variant="soft" onClick={editor.recover.run}>
+            {editor.recover.label}
+          </Button>
+        ) : undefined
+      }
+    />
   );
 }
 
@@ -306,7 +447,11 @@ function Row({
   onReps,
   onHold,
   onSwap,
+  onRemove,
   onReorder,
+  offered,
+  present,
+  error,
   selected,
   placing,
   dragging,
@@ -324,6 +469,11 @@ function Row({
   onReps: (v: { sets: number; repMin: number; repMax: number }) => void;
   onHold: (v: { sets: number; seconds: number }) => void;
   onSwap: (exerciseId: string) => void;
+  onRemove: () => void;
+  offered: readonly StarterExercise[];
+  present: ReadonlySet<string>;
+  /** The refusal of this row's last change, shown under it. */
+  error?: ReactNode;
   /** "Position tauschen": this row is picked up. */
   onReorder: () => void;
   /** This row is the picked-up one. */
@@ -341,7 +491,7 @@ function Row({
     load.kind === "bodyweight"
       ? null
       : `${load.text}${load.suffix ? ` ${load.suffix}` : ""}`;
-  const open = (m: "menu" | "load" | "reps" | "swap") =>
+  const open = (m: NonNullable<OpenPanel>["mode"]) =>
     setPanel(mode === m ? null : { id: row.id, mode: m });
   return (
     <li
@@ -407,9 +557,18 @@ function Row({
           {pillText === null ? (
             load.text
           ) : (
-            <span className="rounded-full bg-secondary-soft px-2.5 py-1">
-              {pillText}
-            </span>
+            // It looks like a button, so it is one: the weight wheel.
+            <button
+              type="button"
+              aria-expanded={mode === "load"}
+              aria-label={`${pillText}, Gewicht ändern für ${row.name}`}
+              onClick={() => open("load")}
+              className="group flex min-h-11 cursor-pointer items-center rounded-full focus-visible:outline-2"
+            >
+              <span className="rounded-full bg-secondary-soft px-2.5 py-1 group-hover:bg-secondary-soft-hover">
+                {pillText}
+              </span>
+            </button>
           )}
         </span>
       </div>
@@ -436,6 +595,11 @@ function Row({
                 ? "Sätze und Sekunden"
                 : "Sätze und Wiederholungen",
               run: () => open("reps"),
+              show: true,
+            },
+            {
+              label: "Übung entfernen",
+              run: () => open("remove"),
               show: true,
             },
           ]
@@ -491,12 +655,27 @@ function Row({
       {mode === "swap" && (
         <SwapList
           row={row}
+          offered={offered}
+          present={present}
+          onCancel={() => setPanel(null)}
           onPick={(id) => {
             setPanel(null);
             onSwap(id);
           }}
         />
       )}
+      {mode === "remove" && (
+        <RemoveConfirm
+          row={row}
+          last={count < 2}
+          onCancel={() => setPanel(null)}
+          onRemove={() => {
+            setPanel(null);
+            onRemove();
+          }}
+        />
+      )}
+      {error && <div className="pb-3">{error}</div>}
     </li>
   );
 }
@@ -532,6 +711,10 @@ export function ProposalExercises({
   const [drag, setDrag] = useState<{ id: string; gap: number } | null>(null);
   const list = useRef<HTMLUListElement>(null);
   const [oneTap] = useState(() => doubleTapGuard());
+  // A refused change says why where it was tapped: at the exercise (its
+  // catalog id survives the draft copy of the plan screen) or at "add".
+  const field = useFieldError(editor);
+  const [failedAt, setFailedAt] = useState<string | null>(null);
 
   const byId = new Map(session.rows.map((r) => [r.id, r]));
   const rows =
@@ -539,11 +722,23 @@ export function ProposalExercises({
       ? order.map((id) => byId.get(id)!)
       : session.rows;
   const ids = rows.map((r) => r.id);
+  const present = new Set(rows.flatMap((r) => r.exerciseId ?? []));
+  const addPanel = `add:${session.sessionId}`;
+  const adding = panel?.id === addPanel;
+  const errorAt = (at: string) =>
+    field.text !== null && failedAt === at ? (
+      <EditAlert editor={editor} title="Nicht gespeichert" text={field.text} />
+    ) : undefined;
+  const placed = rows.some((r) => r.exerciseId === failedAt);
 
-  const save = async (id: string, edits: PlanEdit[]) => {
+  const save = async (id: string, edits: PlanEdit[], at?: string) => {
     setSaving((s) => new Set(s).add(id));
+    editor.clearError();
+    setFailedAt(at ?? byId.get(id)?.exerciseId ?? id);
+    const done = editor.edit(edits);
+    field.track(done);
     try {
-      await editor.edit(edits);
+      await done;
     } finally {
       setSaving((s) => {
         const next = new Set(s);
@@ -654,6 +849,14 @@ export function ProposalExercises({
             row={row}
             goal={row.exerciseId ? goals?.get(row.exerciseId) : undefined}
             count={rows.length}
+            offered={session.offered}
+            present={present}
+            error={row.exerciseId ? errorAt(row.exerciseId) : undefined}
+            onRemove={() =>
+              void save(row.id, [
+                { type: "remove_plan_exercise", plan_item_id: row.id },
+              ])
+            }
             saving={saving.has(row.id)}
             panel={panel}
             setPanel={setPanel}
@@ -715,6 +918,46 @@ export function ProposalExercises({
         ])}
         {marker(rows.length)}
       </ul>
+      {!picked && (
+        <div className="flex flex-col gap-2 border-t border-subtle py-2">
+          {adding ? (
+            <ExerciseChooser
+              title="Übung hinzufügen"
+              suggestions={suggestedChoices(session.offered, present)}
+              offered={session.offered}
+              present={present}
+              onCancel={() => setPanel(null)}
+              onPick={(exerciseId) => {
+                setPanel(null);
+                void save(
+                  addPanel,
+                  [
+                    {
+                      type: "add_plan_exercise",
+                      session_id: sessionIdOf(session),
+                      exercise_id: exerciseId,
+                      ...newExerciseTargets(exerciseId, rows),
+                    },
+                  ],
+                  "add",
+                );
+              }}
+            />
+          ) : (
+            <Button
+              color="secondary"
+              variant="soft"
+              block
+              loading={saving.has(addPanel)}
+              onClick={() => setPanel({ id: addPanel, mode: "add" })}
+            >
+              <Plus className="size-4" /> Übung hinzufügen
+            </Button>
+          )}
+          {errorAt("add")}
+          {failedAt !== "add" && !placed && errorAt(failedAt ?? "")}
+        </div>
+      )}
     </div>
   );
 }
@@ -733,6 +976,7 @@ export function MissingLoads({
   editor: ProposalEditor;
 }) {
   const [busy, setBusy] = useState(false);
+  const field = useFieldError(editor);
   if (!count) return null;
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-secondary-soft px-3 py-2">
@@ -749,13 +993,23 @@ export function MissingLoads({
           loading={busy}
           onClick={() => {
             setBusy(true);
-            void editor
-              .edit([{ type: "estimate_plan_loads" }])
-              .finally(() => setBusy(false));
+            editor.clearError();
+            const done = editor.edit([{ type: "estimate_plan_loads" }]);
+            field.track(done);
+            void done.finally(() => setBusy(false));
           }}
         >
           <Sparkles className="size-4" /> Arnold schätzen lassen
         </Button>
+      )}
+      {field.text !== null && (
+        <div className="basis-full">
+          <EditAlert
+            editor={editor}
+            title="Nicht gespeichert"
+            text={field.text}
+          />
+        </div>
       )}
     </div>
   );
@@ -858,10 +1112,22 @@ export function EditError({ editor }: { editor: ProposalEditor }) {
       color="danger"
       variant="soft"
       title={editor.error}
+      description={nextStepOf(editor.error)}
       actions={
-        <Button color="secondary" variant="ghost" onClick={editor.clearError}>
-          Schließen
-        </Button>
+        <>
+          {editor.recover && (
+            <Button
+              color="secondary"
+              variant="soft"
+              onClick={editor.recover.run}
+            >
+              {editor.recover.label}
+            </Button>
+          )}
+          <Button color="secondary" variant="ghost" onClick={editor.clearError}>
+            Schließen
+          </Button>
+        </>
       }
     />
   );

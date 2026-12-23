@@ -15,6 +15,8 @@ import {
   MIN_AGE_YEARS,
 } from "../../analytics/planner/constants.js";
 import { canEstimateStartLoad } from "../../analytics/start-load.js";
+import { localToday } from "../onboarding/local-today.js";
+import { offeredExercisesOf } from "./exercise-choice.js";
 import { RUN_CARD_TEXT, runCardName } from "../../shared/run-card-text.js";
 import { cardWords } from "../../shared/card-words.js";
 import { holdSchemeOf, supersetLabelsOf } from "./plan-v2.js";
@@ -39,6 +41,7 @@ import {
   STARTER_EXERCISES,
   type Equipment,
   type MuscleGroup,
+  type StarterExercise,
 } from "../../shared/exercise-starter-catalog.js";
 import {
   AgeInputSchema,
@@ -1492,6 +1495,30 @@ const splitLabel = (raw: string | null) => {
 
 const mobilityName = new Map(MOBILITY_CATALOG.map((e) => [e.id, e.name_de]));
 
+/**
+ * The muscle groups a session is for, by planned sets: a group with less than
+ * half the sets of the biggest one is a side dish ("Unterkörper" with one arm
+ * exercise is not named after the arms).
+ */
+function focusOf(
+  items: readonly {
+    exercise_primary_muscle: string;
+    target_sets: number | null;
+  }[],
+): string {
+  const sets = new Map<string, number>();
+  for (const { exercise_primary_muscle: muscle, target_sets } of items)
+    if (muscle && muscle !== "nicht angegeben")
+      sets.set(muscle, (sets.get(muscle) ?? 0) + (target_sets ?? 1));
+  const most = Math.max(0, ...sets.values());
+  return [...sets]
+    .filter(([, n]) => n * 2 >= most)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 3)
+    .map(([muscle]) => muscle)
+    .join(", ");
+}
+
 /** The card's plan from the stored draft plus Arnold's figures. */
 export const cardPlanOf = (state: OnboardingState): Plan | null =>
   cardPlanFrom(state.plan, state.plan_insights, state.load_estimates);
@@ -1517,17 +1544,11 @@ export function cardPlanFrom(
           sets: item.target_sets,
           reps: reps(item.rep_min, item.rep_max),
           kg,
-          estimated:
-            kg !== null &&
-            est !== undefined &&
-            [est.lighter, est.normal, est.heavier].includes(kg),
+          estimated: kg !== null && est?.normal === kg,
           muscle: item.exercise_primary_muscle,
         };
       });
-      const focus = [...new Set(items.map((i) => i.exercise_primary_muscle))]
-        .filter((m) => m && m !== "nicht angegeben")
-        .slice(0, 3)
-        .join(", ");
+      const focus = focusOf(items);
       return {
         id: session.session_id,
         kind: "strength" as const,
@@ -1963,15 +1984,19 @@ export function goalsWithoutExerciseOf(
   const inPlan = new Set(
     plan.days.flatMap((d) => d.exercises.map((e) => e.exerciseId)),
   );
-  return Object.entries(GOAL_LABEL_OF)
-    .filter(
-      ([id]) =>
-        !inPlan.has(id) &&
-        suggestionsForSetup(state.session.profile.training, [id], today).some(
-          (g) => g.exercise_id === id,
-        ),
-    )
-    .map(([, label]) => label);
+  return (
+    Object.entries(GOAL_LABEL_OF)
+      .filter(
+        ([id]) =>
+          !inPlan.has(id) &&
+          suggestionsForSetup(state.session.profile.training, [id], today).some(
+            (g) => g.exercise_id === id,
+          ),
+      )
+      // The catalog's full name: a dumbbell press in the plan does not make
+      // "Schulterdrücken" missing, the barbell one is.
+      .map(([id, label]) => starterExercise(id)?.name_de ?? label)
+  );
 }
 
 /**
@@ -2142,6 +2167,8 @@ export type ProposalSession = {
   /** "Aufwärmen: 5 Min. locker, dann …"; null without a warm-up. */
   warmup: string | null;
   rows: ProposalRow[];
+  /** What the lists offer to swap in or add (`offeredExercisesOf`). */
+  offered: readonly StarterExercise[];
 };
 
 /** "8 × 27,5 kg und 3 × 40 kg" */
@@ -2226,6 +2253,7 @@ export function proposalSessionsOf(
   const details = new Map(
     (state.proposal?.sessions ?? []).map((s) => [s.session_id, s]),
   );
+  const offered = offeredExercisesOf(profile, localToday());
   for (const session of state.plan.sessions) {
     const items = session.exercises.filter((e) => e.status === "active");
     if (!items.length) continue;
@@ -2237,8 +2265,14 @@ export function proposalSessionsOf(
     out.set(session.session_id, {
       sessionId: session.session_id,
       warmup: extra ? warmupLineOf(extra.warmup, items[0]!.plan_item_id) : null,
+      offered,
       rows: items.map((item) => {
         const m = meta.get(item.plan_item_id);
+        // The plan screen has no proposal details: the catalog names the
+        // equipment, so a band never reads "Körpergewicht".
+        const equipment =
+          m?.equipment_label ??
+          starterExercise(item.exercise_id)?.equipment_label;
         // A hold exercise counts seconds (W7-02); a superset gets its bracket.
         const scheme =
           item.target_seconds != null
@@ -2249,18 +2283,14 @@ export function proposalSessionsOf(
           id: item.plan_item_id,
           exerciseId: item.exercise_id,
           name: item.exercise_name,
-          detail: [
-            bracket ? `Supersatz ${bracket}` : null,
-            m?.equipment_label,
-            scheme,
-          ]
+          detail: [bracket ? `Supersatz ${bracket}` : null, equipment, scheme]
             .filter(Boolean)
             .join(" · "),
           loadNote: loadNoteOf(
             m?.lightest_kg,
             item.target_load_basis,
             bodyKnown,
-            m?.equipment_label,
+            equipment,
           ),
           sparedNote: sparedNoteOf(
             (m as WithSparedAreas | undefined)?.spared_areas,
@@ -2284,7 +2314,7 @@ export function proposalSessionsOf(
               m?.can_have_load ?? item.target_load_basis !== "bodyweight_only",
             estimated: estimated.has(item.plan_item_id),
             basis: item.target_load_basis,
-            equipment: m?.equipment_label,
+            equipment,
           }),
         };
       }),
@@ -2648,6 +2678,25 @@ export function moveUnitEdits(units: WeekUnit[], id: string, day: number) {
     weekdayEdit(id, day),
     ...(other ? [weekdayEdit(other.id, unit.day)] : []),
   ];
+}
+
+/**
+ * What a chosen day can do: move this session there alone (two on one day),
+ * or, when a session of the same kind is there already (`taken`), trade days
+ * with it. Without an own day there is nothing to trade.
+ */
+export function dayChoiceOf(units: WeekUnit[], id: string, day: number) {
+  const unit = units.find((u) => u.id === id);
+  if (!unit || unit.day === day)
+    return { taken: null, move: [], swap: null } as const;
+  const taken =
+    units.find((u) => u.id !== id && u.kind === unit.kind && u.day === day) ??
+    null;
+  return {
+    taken,
+    move: [weekdayEdit(id, day)],
+    swap: taken && unit.day !== null ? moveUnitEdits(units, id, day) : null,
+  };
 }
 
 const SHORT_PREFIX: [RegExp, string][] = [
