@@ -7,7 +7,6 @@ import { EMPTY, viewOf } from "../src/views/demo/model";
 import {
   cardViewOf,
   editedSinceProposal,
-  notesError,
   stepBackOf,
 } from "../src/views/model/onboarding";
 import {
@@ -29,11 +28,11 @@ vi.mock("skybridge/web", () => ({
 
 const noop = () => {};
 
-const profileScreen = (notes: string) =>
+const profileScreen = () =>
   renderToStaticMarkup(
     <ProfileStep
       view={viewOf({
-        profile: { ...EMPTY, strength: true, notes },
+        profile: { ...EMPTY, strength: true },
         plan: null,
         confirmed: false,
         wearable: "open",
@@ -45,19 +44,18 @@ const profileScreen = (notes: string) =>
     />,
   );
 
-describe("U3: wishes over the limit", () => {
-  it("names the count and the limit, spaces around not counted", () => {
-    expect(notesError("a".repeat(600))).toBeNull();
-    expect(notesError(`  ${"a".repeat(600)}  `)).toBeNull();
-    expect(notesError("a".repeat(601))).toContain("601 Zeichen");
-    expect(notesError("a".repeat(601))).toContain("600");
-  });
-
-  it("says it at the field and at the button", () => {
-    const long = profileScreen("Knie ".repeat(130));
-    expect(long).toContain("Zeichen, höchstens 600");
-    expect(long).toContain("Bitte kürze erst");
-    expect(profileScreen("Knie schonen")).not.toContain("Bitte kürze erst");
+describe("the short setup page (23.12.2026)", () => {
+  it("asks the areas first and keeps the voluntary rest folded", () => {
+    const page = profileScreen();
+    expect(page).toContain("Was möchtest du machen?");
+    expect(page).toContain("Genauer machen");
+    // Folded: the body data is not on the page until it is opened.
+    expect(page).not.toContain("Gewicht");
+    // Gone: the total above the areas, the free wishes, the height.
+    for (const gone of ["insgesamt trainieren", "Wünsche", "Größe"])
+      expect(page).not.toContain(gone);
+    for (const area of ["Krafttraining", "Laufen", "Mobility", "Morgenroutine"])
+      expect(page).toContain(area);
   });
 });
 

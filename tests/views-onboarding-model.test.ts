@@ -33,7 +33,6 @@ import {
   sessionMinutesOf,
   phaseOf,
   placeByDayAsked,
-  questionNumberOf,
   weekdaysText,
   toggleExercise,
 } from "../src/views/model/onboarding";
@@ -339,27 +338,37 @@ describe("planner v2: the new setup questions (W7-01)", () => {
     trainingDays: ["mon", "wed"],
     places: ["gym", "home"],
   };
-  const ids = (area: "strength" | "run", p: CardProfile) =>
-    areaQuestions(area, p).map((q) => q.id);
+  const ids = (
+    area: "strength" | "run",
+    p: CardProfile,
+    part: "main" | "extra" = "main",
+  ) => areaQuestions(area, p, part).map((q) => q.id);
 
-  it("asks them in this order", () => {
+  it("asks them in this order: the short main run, then the voluntary rest", () => {
+    // The focus muscles come second (Kevin, 23.12.2026), never among the rest.
     expect(ids("strength", strength)).toEqual([
       "goals",
+      "focusAreas",
       "recent",
       "years",
-      "focusRegion",
-      "focusAreas",
       "days",
       "minutes",
       "places",
       "equipment",
-      "placeByDay",
-      "cardioMinutes",
-      "job",
       "protect",
+    ]);
+    expect(ids("strength", strength, "extra")).toEqual([
       "performance",
       "exercises",
+      "placeByDay",
+      "job",
     ]);
+    // Dropped on 23.12.2026: the planner never used them.
+    for (const gone of ["focusRegion", "cardioMinutes", "strengthCount"])
+      expect([
+        ...ids("strength", strength),
+        ...ids("strength", strength, "extra"),
+      ]).not.toContain(gone);
     const run = {
       ...strength,
       strength: false,
@@ -371,11 +380,16 @@ describe("planner v2: the new setup questions (W7-01)", () => {
       "recent",
       "years",
       "runDays",
+      "protect",
+    ]);
+    expect(ids("run", run, "extra")).toEqual([
       "longestRun",
       "longRun",
-      "protect",
       "performance",
     ]);
+    // Every voluntary question is voluntary, and the main run asks none of them.
+    for (const q of areaQuestions("run", run, "extra"))
+      expect(q).toMatchObject({ optional: true, extra: true });
   });
 
   it("asks the longest run only of someone who has been running, and stores it", () => {
@@ -387,16 +401,24 @@ describe("planner v2: the new setup questions (W7-01)", () => {
       [undefined, false],
     ] as const)
       expect(
-        ids("run", {
-          ...run,
-          runStand: recent && { recent },
-        } as CardProfile).includes("longestRun"),
+        ids(
+          "run",
+          {
+            ...run,
+            runStand: recent && { recent },
+          } as CardProfile,
+          "extra",
+        ).includes("longestRun"),
         String(recent),
       ).toBe(asked);
-    const question = areaQuestions("run", {
-      ...run,
-      runStand: { recent: "gt10" },
-    } as CardProfile).find((q) => q.id === "longestRun")!;
+    const question = areaQuestions(
+      "run",
+      {
+        ...run,
+        runStand: { recent: "gt10" },
+      } as CardProfile,
+      "extra",
+    ).find((q) => q.id === "longestRun")!;
     expect(question).toMatchObject({ optional: true, answer: null });
     const patch = patchOf(
       emptyProfile() as never,
@@ -453,25 +475,16 @@ describe("planner v2: the new setup questions (W7-01)", () => {
 
   it("asks the endurance only for fat loss and the place per day only for mixed places and fixed days", () => {
     const v2 = strength;
-    expect(ids("strength", { ...v2, goals: ["muscle_gain"] })).not.toContain(
-      "cardioMinutes",
-    );
     expect(placeByDayAsked(v2)).toBe(true);
     expect(placeByDayAsked({ ...v2, places: ["gym"] })).toBe(false);
     expect(placeByDayAsked({ ...v2, trainingDays: undefined })).toBe(false);
     expect(placeByDayAsked({ ...v2, daysChange: true })).toBe(false);
     // Spare areas and the Alltag are asked once: with mobility the Alltag
     // belongs to it, and the spare areas go to the first chosen area.
-    expect(ids("strength", { ...v2, mobility: true })).not.toContain("job");
+    expect(ids("strength", { ...v2, mobility: true }, "extra")).not.toContain(
+      "job",
+    );
     expect(ids("run", { ...v2, run: true })).not.toContain("protect");
-  });
-
-  it("keeps a zero as an answer and an empty field as unknown", () => {
-    const q = (p: CardProfile) =>
-      areaQuestions("strength", p).find((x) => x.id === "cardioMinutes")!
-        .answer;
-    expect(q(strength)).toBeNull();
-    expect(q({ ...strength, cardioMinutes: 0 })).toBe("0 Min./Woche");
   });
 
   it("stores every new answer through the v2 service and reads it back", async () => {
@@ -636,43 +649,38 @@ describe("one question at a time", () => {
       areaQuestions("strength", { ...p, ...c });
     // Strength with running: weekdays, or a count of the changing days.
     expect(strength({}).find((q) => q.id === "days")).toMatchObject({
-      title: "An welchen Tagen?",
+      title: "An welchen Tagen trainierst du?",
       answer: null,
     });
-    expect(strength({}).map((q) => q.id)).not.toContain("strengthCount");
     expect(
       strength({ trainingDays: ["mon", "thu"] }).find((q) => q.id === "days")
         ?.answer,
     ).toBe("Mo, Do");
-    const changing = strength({ daysChange: true });
-    expect(changing.find((q) => q.id === "days")?.answer).toBe("Wechselnd");
-    expect(changing.find((q) => q.id === "strengthCount")).toMatchObject({
-      title: "Wie viele davon Krafttraining?",
-      answer: null,
-    });
-    expect(
-      strength({ daysChange: true, strengthDays: 3 }).find(
-        (q) => q.id === "strengthCount",
-      )?.answer,
-    ).toBe("3 Tage");
-    // Strength alone: the count is the total, nothing extra is asked.
+    // Changing days: the question holds the counts too, and stays open until
+    // the total and (with running) the strength days are said.
+    const days = (c: Partial<CardProfile>) =>
+      strength({ daysChange: true, ...c }).find((q) => q.id === "days")?.answer;
+    expect(days({})).toBeNull();
+    expect(days({ days: 5 })).toBeNull();
+    expect(days({ days: 5, strengthDays: 3 })).toBe(
+      "Wechselnd, 5 Tage, 3× Kraft",
+    );
+    // Strength alone: the total is all there is to say.
     const alone = areaQuestions("strength", {
       ...p,
       run: false,
       daysChange: true,
       days: 4,
     });
-    expect(alone.map((q) => q.id)).not.toContain("strengthCount");
-    expect(alone.find((q) => q.id === "days")).toMatchObject({
-      answer: "Wechselnd, 4 Tage",
-      optional: true,
-    });
+    expect(alone.find((q) => q.id === "days")?.answer).toBe(
+      "Wechselnd, 4 Tage",
+    );
     // Running: weekdays, or with changing days a count of runs.
     const runQ = (c: Partial<CardProfile>) =>
       areaQuestions("run", { ...base, ...c }).find((q) => q.id === "runDays")!;
     expect(runQ({ runDays: ["tue", "fri"] }).answer).toBe("Di, Fr");
     expect(runQ({ daysChange: true, runDays: ["tue"] })).toMatchObject({
-      title: "Wie viele Läufe?",
+      title: "Wie oft läufst du pro Woche?",
       answer: null,
     });
     expect(runQ({ daysChange: true, runsPerWeek: 2 }).answer).toBe(
@@ -692,7 +700,7 @@ describe("one question at a time", () => {
     expect(view.canCreatePlan).toBe(false);
     const open = () =>
       view.required.filter((r) => !r.value).map((r) => r.label);
-    expect(open()).toEqual(["Tage pro Woche insgesamt", "Lauftage"]);
+    expect(open()).toEqual(["Trainingstage", "Lauftage"]);
     expect(view.answered).toBe(view.total - 2);
 
     s = await tap({ days: 4, runsPerWeek: 3 } as Partial<Profile>);
@@ -741,9 +749,9 @@ describe("liked and avoided exercises", () => {
     morning: false,
   };
   const question = (p: Parameters<typeof areaQuestions>[1]) =>
-    areaQuestions("strength", p).at(-1)!;
+    areaQuestions("strength", p, "extra").find((q) => q.id === "exercises")!;
 
-  it("asks last, voluntarily, and counts both lists in the line", () => {
+  it("asks voluntarily, and counts both lists in the line", () => {
     expect(question(strength)).toMatchObject({
       id: "exercises",
       optional: true,
@@ -908,52 +916,40 @@ describe("one count for the setup editor (tester findings M1, N2, N3)", () => {
     places: ["gym", "home"],
   };
 
-  it("counts the questions of the chosen areas only, answered or passed over", () => {
-    // The days in total (under "Über dich") count with strength and running.
-    const total = areaQuestions("strength", base).length + 1;
+  it("counts what the plan needs, over the chosen areas only", () => {
+    const needed = (area: "strength" | "run", p: CardProfile) =>
+      areaQuestions(area, p).filter((q) => !q.optional);
     expect(editorProgress(base)).toEqual({
-      done: areaQuestions("strength", base).filter((q) => q.answer !== null)
-        .length,
-      total,
+      done: needed("strength", base).filter((q) => q.answer !== null).length,
+      total: needed("strength", base).length,
     });
-    expect(editorProgress({ ...base, days: 4 }).done).toBe(
-      editorProgress(base).done + 1,
-    );
     // Running ticked adds its questions, and only while it is ticked.
     const both = { ...base, run: true };
     expect(editorProgress(both).total).toBe(
-      total + areaQuestions("run", both).length,
+      needed("strength", both).length + needed("run", both).length,
     );
-    expect(editorProgress({ ...both, run: false }).total).toBe(total);
     expect(editorProgress({ ...base, strength: false }).total).toBe(0);
-    // A passed-over voluntary question is done.
-    const before = editorProgress(base).done;
-    expect(editorProgress(base, new Set(["strength:protect"])).done).toBe(
-      before + 1,
+    // A voluntary answer never moves the badge.
+    expect(editorProgress({ ...base, focusAreas: ["chest"] })).toEqual(
+      editorProgress(base),
     );
-    expect(editorProgress(base, new Set(["run:performance"])).done).toBe(
-      before,
-    );
+    expect(
+      editorProgress({ ...base, lifts: { squat: { kg: 80, reps: 5 } } }),
+    ).toEqual(editorProgress(base));
   });
 
-  it("never lets the same answer drift: a dependent question moves only the total", () => {
-    // Choosing "fat loss" first asks for the endurance minutes, dropping it
-    // takes that question away again; the done questions keep their number.
-    const withCardio = editorProgress(base);
-    const without = editorProgress({ ...base, goals: ["muscle_gain"] });
-    expect(withCardio.total).toBe(without.total + 1);
-    expect(withCardio.done).toBe(without.done);
-  });
-
-  it("numbers the open question as the done ones plus itself, never beyond the total", () => {
-    const p = { done: 6, total: 15 };
-    // An open question without an answer is number 7 ...
-    expect(questionNumberOf(p, false)).toBe(7);
-    // ... and stays 7 after its first tap (it is done then, the badge says 7).
-    expect(questionNumberOf({ done: 7, total: 15 }, true)).toBe(7);
-    // The last question is "15 von 15", never "16 von 15".
-    expect(questionNumberOf({ done: 14, total: 15 }, false)).toBe(15);
-    expect(questionNumberOf({ done: 15, total: 15 }, false)).toBe(15);
+  it("is full exactly when every area is complete", () => {
+    const done: CardProfile = {
+      ...base,
+      strengthStand: { recent: "regular", years: "1to3" },
+      minutes: 60,
+      equipment: [],
+    };
+    const p = editorProgress(done);
+    expect(p.done).toBe(p.total);
+    expect(areaComplete("strength", done)).toBe(true);
+    const open = editorProgress({ ...done, minutes: undefined });
+    expect(open.done).toBe(open.total - 1);
   });
 
   it("says which questions allow several answers", () => {
@@ -999,23 +995,19 @@ describe("one count for the setup editor (tester findings M1, N2, N3)", () => {
       mobility: true,
       morning: true,
       runGoals: ["fitness"] as never,
-      cardioMinutes: 120,
       mobilityFocus: ["posture"] as never,
       morningMinutes: 10,
     };
     expect(rows(all)).toContain("Lauftage");
-    expect(rows(all)).toContain("Dauer");
+    expect(rows(all)).toContain("Bereiche");
     const off = rows({
       ...all,
       run: false,
       mobility: false,
       morning: false,
     });
-    for (const gone of ["Lauftage", "Langer Lauf", "Dauer", "Wann"])
+    for (const gone of ["Lauftage", "Schwerpunkt", "Bereiche", "Wann"])
       expect(off).not.toContain(gone);
-    // The cardio of the fat-loss question says it is today's, not running.
-    expect(off).toContain("Cardio bisher");
-    expect(off).not.toContain("Ausdauer");
   });
 });
 

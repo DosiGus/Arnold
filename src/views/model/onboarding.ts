@@ -47,7 +47,6 @@ import {
   environmentOfPlaces,
   experienceOf,
   FOCUS_AREA_LABEL,
-  FREE_TEXT_MAX,
   HeightSchema,
   KNOWN_LOAD_INPUT_MAX_KG,
   type KnownLoadLift,
@@ -401,14 +400,6 @@ export function personNumber(
   };
 }
 
-/** Why the wishes cannot be stored as typed; null when they can. */
-export function notesError(text: string): string | null {
-  const length = text.trim().length;
-  return length > FREE_TEXT_MAX
-    ? `Das sind ${length} Zeichen, höchstens ${FREE_TEXT_MAX} passen. Bitte kürze den Text.`
-    : null;
-}
-
 const has = (o: object, key: string) =>
   Object.prototype.hasOwnProperty.call(o, key);
 
@@ -615,6 +606,10 @@ export function derivedDaysOf(p: CardProfile): number | null {
   if (!p.strength && !p.run) return null;
   if (p.daysChange === true)
     return !p.strength && p.runsPerWeek !== undefined ? p.runsPerWeek : null;
+  // Every chosen area needs its weekdays first: a count on one side (from the
+  // chat) or an open question leaves the total as it is.
+  if (p.strength && !p.trainingDays?.length) return null;
+  if (p.run && !p.runDays?.length) return null;
   const days = new Set<Weekday>([
     ...(p.strength ? (p.trainingDays ?? []) : []),
     ...(p.run ? (p.runDays ?? []) : []),
@@ -1177,27 +1172,7 @@ export function areaQuestions(
 export const extraAreasOf = (p: CardProfile): AreaId[] =>
   AREA_IDS.filter((a) => p[a] && areaQuestions(a, p, "extra").length > 0);
 
-/**
- * The count the editor shows everywhere: all questions of the chosen areas
- * plus the days in total, answered or passed over ("area:id" in `skipped`)
- * counting as done. Areas that
- * are not chosen add nothing, so a switched-off area leaves no rows behind.
- */
 export type EditorProgress = { done: number; total: number };
-
-export function areaProgress(
-  area: AreaId,
-  p: CardProfile,
-  skipped: ReadonlySet<string> = new Set(),
-): EditorProgress {
-  let done = 0;
-  let total = 0;
-  for (const q of areaQuestions(area, p)) {
-    total += 1;
-    if (q.answer !== null || skipped.has(`${area}:${q.id}`)) done += 1;
-  }
-  return { done, total };
-}
 
 /**
  * The badge above the editor: the answers the plan cannot do without, over
@@ -1217,17 +1192,6 @@ export function editorProgress(p: CardProfile): EditorProgress {
   }
   return { done, total };
 }
-
-/**
- * "Frage x von n" for the open question of one area (`areaProgress`): the
- * others done so far in it plus this one. Taps on a multiple choice or a look
- * back at an answered line do not move it; only a new or a gone question
- * changes `total`.
- */
-export const questionNumberOf = (
-  progress: EditorProgress,
-  openIsDone: boolean,
-) => Math.min(progress.total, progress.done - (openIsDone ? 1 : 0) + 1);
 
 /** Every question that is not voluntary has an answer. */
 export const areaComplete = (area: AreaId, p: CardProfile) =>

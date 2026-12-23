@@ -5,13 +5,11 @@
  */
 import { describe, expect, it } from "vitest";
 import {
-  areaProgress,
   areaQuestions,
   cardGoalsOf,
   cardPlanFrom,
   editorProgress,
   noGoalsReasonOf,
-  questionNumberOf,
   dayNoteOf,
   type CardProfile,
 } from "../src/views/model/onboarding";
@@ -41,11 +39,14 @@ describe("2: the days are checked before the plan is asked for", () => {
     // Once the week is settled it stands there in one line (22.12.2026).
     expect(note({})).toMatchObject({
       label: "2× Kraft, 2× Laufen, 3 Ruhetage",
-      extra:
-        "Mobility und Morgenroutine kommen dazu und zählen nicht als Trainingstag.",
+      extra: null,
       message: null,
       blocked: false,
     });
+    // Said only where it applies: with mobility or the morning routine.
+    expect(note({ mobility: true }).extra).toBe(
+      "Mobility und Morgenroutine kommen dazu und zählen nicht als Trainingstag.",
+    );
     // A run on a strength weekday comes after the strength: no day of its own.
     expect(note({ runDays: ["mon", "fri"] }).label).toBe(
       "3 von 4 Tagen vergeben",
@@ -127,78 +128,6 @@ describe("2: the days are checked before the plan is asked for", () => {
     expect(dayNoteOf({ ...both, strength: false, run: false })).toMatchObject({
       blocked: false,
     });
-  });
-});
-
-describe("9: 'Frage x von n' counts the area, the badge all areas", () => {
-  const p: CardProfile = {
-    ...base,
-    run: true,
-    goals: ["muscle_gain"],
-    runGoals: ["fitness"],
-  };
-
-  it("sums the areas to the badge", () => {
-    const a = areaProgress("strength", p);
-    const r = areaProgress("run", p);
-    expect(a.total).toBe(areaQuestions("strength", p).length);
-    expect(r.total).toBe(areaQuestions("run", p).length);
-    // ... and the days in total, asked under "Über dich" for both areas.
-    expect(editorProgress(p)).toEqual({
-      done: a.done + r.done,
-      total: a.total + r.total + 1,
-    });
-    expect(editorProgress({ ...p, days: 4 })).toEqual({
-      done: a.done + r.done + 1,
-      total: a.total + r.total + 1,
-    });
-    // Mobility alone has no days to count.
-    const mobility = { ...p, strength: false, run: false, mobility: true };
-    expect(editorProgress(mobility).total).toBe(
-      areaQuestions("mobility", mobility).length,
-    );
-  });
-
-  it("starts every area at question 1 and does not move with the other area", () => {
-    const strengthOnly = { ...base };
-    const first = questionNumberOf(
-      areaProgress("strength", strengthOnly),
-      false,
-    );
-    expect(first).toBe(1 + areaProgress("strength", strengthOnly).done);
-    // Running ticked besides: the strength count is the same.
-    expect(areaProgress("strength", p)).toEqual(
-      areaProgress("strength", strengthOnly),
-    );
-    // A passed-over question of one area does not count in the other.
-    const skipped = new Set(["strength:exercises"]);
-    expect(areaProgress("run", p, skipped)).toEqual(areaProgress("run", p));
-    expect(areaProgress("strength", p, skipped).done).toBe(
-      areaProgress("strength", p).done + 1,
-    );
-  });
-});
-
-describe("7: the cardio question is today's cardio, and only for fat loss", () => {
-  const rows = (p: CardProfile) =>
-    areaQuestions("strength", p).map((q) => q.short);
-
-  it("is asked with the goal fat loss only and says Cardio bisher", () => {
-    expect(rows({ ...base, goals: ["fat_loss"] })).toContain("Cardio bisher");
-    expect(rows({ ...base, goals: ["muscle_gain"] })).not.toContain(
-      "Cardio bisher",
-    );
-    // Also with the answer stored and running off: the goal decides.
-    expect(
-      rows({ ...base, goals: ["muscle_gain"], cardioMinutes: 120, run: false }),
-    ).not.toContain("Cardio bisher");
-    const q = areaQuestions("strength", {
-      ...base,
-      goals: ["fat_loss"],
-      cardioMinutes: 120,
-    }).find((x) => x.id === "cardioMinutes")!;
-    expect(q.answer).toBe("120 Min./Woche");
-    expect(q.title).toContain("Cardio");
   });
 });
 
