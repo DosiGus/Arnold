@@ -39,8 +39,30 @@ const FOCUS_DE: Record<string, string> = {
   calves: "Waden",
 };
 
-const namesOf = (focus: readonly string[]) =>
-  focus.map((g) => FOCUS_DE[g]).filter((n): n is string => !!n);
+/** The finer parts of a focus group, in the words of the setup. */
+const DETAIL_DE: Record<string, { group: string; name: string }> = {
+  back_width: { group: "back", name: "Rücken Breite" },
+  back_thickness: { group: "back", name: "Rücken Dicke" },
+  shoulders_side: { group: "shoulders", name: "Schulter seitlich" },
+  shoulders_rear: { group: "shoulders", name: "Schulter hinten" },
+  biceps: { group: "arms", name: "Bizeps" },
+  triceps: { group: "arms", name: "Trizeps" },
+};
+
+/**
+ * The focus by name. A group the user chose by a part of it ("Bizeps") is
+ * named by that part, as they said it, not by the whole group ("Arme").
+ */
+const namesOf = (focus: readonly string[], detail: readonly string[] = []) =>
+  focus
+    .flatMap((g) => {
+      const parts = detail
+        .map((d) => DETAIL_DE[d])
+        .filter((d) => d?.group === g)
+        .map((d) => d!.name);
+      return parts.length ? parts : [FOCUS_DE[g]];
+    })
+    .filter((n): n is string => !!n);
 
 /**
  * The sentence on the focus, "" without one. `gained` names the groups the
@@ -50,13 +72,20 @@ const namesOf = (focus: readonly string[]) =>
 function focusClause(
   focus: readonly string[],
   gained: readonly string[] | null,
+  detail: readonly string[] = [],
 ): string {
-  const names = namesOf(focus);
+  const names = namesOf(focus, detail);
   if (names.length === 0) return "";
   if (gained === null)
     return ` Dein Schwerpunkt ${joinDe(names)} bekommt mehr Sätze, soweit sie in deine Woche passen.`;
-  const more = namesOf(focus.filter((g) => gained.includes(g)));
-  const same = namesOf(focus.filter((g) => !gained.includes(g)));
+  const more = namesOf(
+    focus.filter((g) => gained.includes(g)),
+    detail,
+  );
+  const same = namesOf(
+    focus.filter((g) => !gained.includes(g)),
+    detail,
+  );
   return [
     more.length
       ? ` Dein Schwerpunkt ${joinDe(more)} bekommt mehr Sätze als ohne Schwerpunkt.`
@@ -94,6 +123,8 @@ export interface PlanWeekFacts {
   sets_in_range: boolean;
   /** Focus groups the plan gives more sets than without; null = unproven. */
   focus_gained?: readonly string[] | null;
+  /** Finer parts of the focus as chosen (biceps, back_width ...). */
+  focus_detail?: readonly string[];
 }
 
 /** The facts of a template's own week, before any edit. */
@@ -185,6 +216,7 @@ function growSentence(
   inRange: boolean,
   gained: readonly string[] | null,
   allEasy: boolean,
+  detail: readonly string[] = [],
 ): string {
   const level: Level | null = t.levels.strength;
   if (t.sessions.length === 0)
@@ -194,7 +226,7 @@ function growSentence(
   const grow = beginner
     ? "Arnold steigert langsam, sobald die Technik sitzt."
     : "Sobald du bei einer Übung die höchste angegebene Wiederholungszahl schaffst, erhöht Arnold dort das Gewicht.";
-  return `${amount ? `${amount} ` : ""}${grow}${focusClause(focus, gained)}`;
+  return `${amount ? `${amount} ` : ""}${grow}${focusClause(focus, gained, detail)}`;
 }
 
 /**
@@ -221,6 +253,7 @@ export function planWhyOf(
       facts?.sets_in_range ?? true,
       facts?.focus_gained ?? null,
       facts?.hard_runs === 0,
+      facts?.focus_detail ?? [],
     ),
   ];
 }

@@ -362,12 +362,29 @@ const OWN_CHOICE_HINTS: ReadonlySet<string> = new Set([
   "strength_priority_run_volume_high",
 ]);
 
+/**
+ * The hints Arnold's own proposal already had before the user changed it
+ * (those that do not follow from an answer). They stay out of the card after
+ * an edit too: only what the edit brought is the user's to look at.
+ */
+export function builtInHintKeys(
+  validation: PlanValidationResult | null,
+): string[] {
+  return (validation?.findings ?? [])
+    .filter((f) => f.class === "hint" && !OWN_CHOICE_HINTS.has(f.code))
+    .map((f) => `${f.code}|${scopeKey(f.scope)}`);
+}
+
 /** Null when the plan carries nothing of route v2. */
 export function planExtrasOf(
   plan: TrainingPlanVersion | null,
   insights: PlanInsights | null,
   validation: PlanValidationResult | null = null,
-  opts: { ownChoicesOnly?: boolean } = {},
+  opts: {
+    ownChoicesOnly?: boolean;
+    /** Keys of `builtInHintKeys`: hints to leave out. */
+    hidden?: ReadonlySet<string>;
+  } = {},
 ): PlanExtras | null {
   if (!plan) return null;
   const items = new Map<string, ItemExtra>();
@@ -390,12 +407,19 @@ export function planExtrasOf(
       ({ session_id, minutes, budget }) => [session_id, { minutes, budget }],
     ),
   );
+  // Two hints on the same thing with the same advice: the one with the
+  // figures stays.
+  const hardShare = (validation?.findings ?? []).some(
+    (f) => f.code === "hard_share_high" && f.class === "hint",
+  );
   const { findings, wishes } = findingsAndWishes(
     (validation?.findings ?? []).filter(
       (f) =>
-        !opts.ownChoicesOnly ||
-        f.class !== "hint" ||
-        OWN_CHOICE_HINTS.has(f.code),
+        !(hardShare && f.code === "easy_share_min" && f.class === "hint") &&
+        (f.class !== "hint" ||
+          OWN_CHOICE_HINTS.has(f.code) ||
+          (!opts.ownChoicesOnly &&
+            !opts.hidden?.has(`${f.code}|${scopeKey(f.scope)}`))),
     ),
     plan.overrides ?? [],
   );

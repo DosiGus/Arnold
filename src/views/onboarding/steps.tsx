@@ -139,6 +139,7 @@ import {
   cardioLine,
   confirmBlockersOf,
   planExtrasOf,
+  builtInHintKeys,
   type CardioUnit,
   type FindingRow,
   type PlanExtras,
@@ -2554,7 +2555,9 @@ export function PlanOverview({
   const dayCard = (d: PlanDay, n: number | null, morning: string | null) => {
     const open = openId === d.id;
     const editable = editing?.sessions.get(d.id);
-    const duration = extras?.strengthOverBudget?.get(d.id);
+    // A few minutes over are inside the estimate: said from five on.
+    const over = extras?.strengthOverBudget?.get(d.id);
+    const duration = over && over.minutes - over.budget >= 5 ? over : null;
     return (
       <div
         className={`overflow-hidden rounded-2xl border bg-surface ${CARD_BORDER[d.kind] ?? "border-subtle"}`}
@@ -2951,11 +2954,36 @@ export function PlanStep({
   // Arnold's own proposal as built: only hints that follow from the answers.
   const untouched =
     view.profile.path === "arnold_plan" && !editedSinceProposal(state);
+  // What the proposal already had stays out after an edit as well: the
+  // card then shows only what the change brought. Kept for the tab, so a
+  // reload does not bring them all up.
+  const builtInKey = `arnold.hints.${state.plan?.plan_version_id ?? ""}`;
+  const builtIn = useMemo(() => {
+    if (untouched) {
+      const keys = builtInHintKeys(state.plan_validation);
+      try {
+        sessionStorage.setItem(builtInKey, JSON.stringify(keys));
+      } catch {
+        // No storage in this frame: after a reload every hint is shown.
+      }
+      return new Set(keys);
+    }
+    try {
+      const kept: unknown = JSON.parse(
+        sessionStorage.getItem(builtInKey) ?? "[]",
+      );
+      return new Set(
+        Array.isArray(kept) ? kept.filter((k) => typeof k === "string") : [],
+      );
+    } catch {
+      return new Set<string>();
+    }
+  }, [untouched, builtInKey, state.plan_validation]);
   const planExtras = planExtrasOf(
     state.plan,
     state.plan_insights,
     state.plan_validation,
-    { ownChoicesOnly: untouched },
+    { ownChoicesOnly: untouched, hidden: builtIn },
   );
   const strength = view.profile.strength;
   const blockers = confirmBlockersOf(state.plan_validation);

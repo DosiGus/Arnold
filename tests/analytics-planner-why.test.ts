@@ -90,6 +90,28 @@ describe("the plan in two sentences (Kevin, 05.12.2026)", () => {
     expect(say(null)).not.toMatch(/Rumpf|Gesäß/);
   });
 
+  test("a focus chosen by a part is named by that part, not by its group", () => {
+    const t = planTemplate(
+      p0({ strength_level: "advanced", days_per_week: 3 }),
+      "onboarding",
+      CATALOG,
+    );
+    const second = planWhyOf(t, 60, null, ["arms", "chest"], {
+      strength_sessions: 3,
+      strength_days: 3,
+      runs: 0,
+      rest_days: 4,
+      heavy_leg_days: [],
+      minutes: 60,
+      leg_spacing_kept: true,
+      sets_in_range: true,
+      focus_gained: ["arms", "chest"],
+      focus_detail: ["biceps"],
+    })![1];
+    expect(second).toContain("Dein Schwerpunkt Bizeps und Brust bekommt");
+    expect(second).not.toContain("Arme");
+  });
+
   test("the planner's own week counts as no gain without a focus (N5)", () => {
     const profile = p0({ strength_level: "advanced", days_per_week: 3 });
     expect(

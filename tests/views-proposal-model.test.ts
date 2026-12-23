@@ -6,6 +6,7 @@ import {
   cardioLine,
   compressFindings,
   findingsAndWishes,
+  builtInHintKeys,
   planExtrasOf,
   stripKindsOf,
 } from "../src/views/model/plan-v2.js";
@@ -391,6 +392,59 @@ describe("planExtrasOf (route v2)", () => {
           : {}),
       })),
     }) as unknown as Parameters<typeof planExtrasOf>[1];
+
+  describe("hints of the card", () => {
+    const hint = (code: string, scope: Record<string, unknown> = {}) => ({
+      code,
+      class: "hint",
+      status: "open",
+      message_de: code,
+      scope,
+    });
+    const check = (...findings: unknown[]) =>
+      ({ findings }) as unknown as NonNullable<
+        Parameters<typeof planExtrasOf>[2]
+      >;
+    const shown = (
+      validation: NonNullable<Parameters<typeof planExtrasOf>[2]>,
+      opts: Parameters<typeof planExtrasOf>[3],
+    ) =>
+      (planExtrasOf(plan(), week(true), validation, opts)?.findings ?? []).map(
+        (f) => f.key.split("|")[0],
+      );
+    const built = check(
+      hint("frequency_below_two", { muscle_group: "legs" }),
+      hint("cardio_gap"),
+    );
+
+    it("the untouched proposal shows only what follows from an answer", () => {
+      expect(shown(built, { ownChoicesOnly: true })).toEqual(["cardio_gap"]);
+    });
+
+    it("after an edit the hints the proposal already had stay out, a new one shows", () => {
+      const hidden = new Set(builtInHintKeys(built));
+      const edited = check(
+        hint("frequency_below_two", { muscle_group: "legs" }),
+        hint("sets_per_session_high", { muscle_group: "arms" }),
+        hint("cardio_gap"),
+      );
+      expect(shown(edited, { hidden })).toEqual([
+        "sets_per_session_high",
+        "cardio_gap",
+      ]);
+      // Without the kept keys (own plan, storage gone) every hint is shown.
+      expect(shown(edited, {})).toHaveLength(3);
+    });
+
+    it("two run hints with the same advice: the one with the figures stays", () => {
+      expect(
+        shown(check(hint("hard_share_high"), hint("easy_share_min")), {}),
+      ).toEqual(["hard_share_high"]);
+      expect(shown(check(hint("easy_share_min")), {})).toEqual([
+        "easy_share_min",
+      ]);
+    });
+  });
 
   it("gives hold time in seconds and superset brackets A1/A2, none for a group of one", () => {
     const x = planExtrasOf(plan(), week(true))!;
