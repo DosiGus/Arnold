@@ -11,7 +11,12 @@ import { candidatesFor } from "../src/analytics/planner/candidates.js";
 import { catalogForPlanner } from "../src/server/plan/planner-profile.js";
 import { planAlternatives } from "../src/server/plan/swaps.js";
 import { buildSession, watchPlanView } from "../src/server/watch/plan.js";
-import { proposeActivePlan } from "../src/server/workout/proposal.js";
+import {
+  asCounted,
+  isHoldExercise,
+  proposeActivePlan,
+  proposeExercise,
+} from "../src/server/workout/proposal.js";
 import { WorkoutLoggingService } from "../src/server/workout/service.js";
 import type { StoredScaffold } from "../src/analytics/planner/types.js";
 import { appDatabase, newAccount } from "./fixtures/arnold-db.js";
@@ -378,6 +383,89 @@ describe("what create_exercise makes of the words", () => {
       "bench",
       "dumbbells",
     ]);
+  });
+});
+
+describe("an older own exercise", () => {
+  const old = (over: Record<string, unknown> = {}) => ({
+    name_de: "Turm halten",
+    name_en: "Tower",
+    family_key: "sled",
+    variant_key: "old",
+    equipment: "Schlitten",
+    primary_muscle: "Bauch",
+    default_load_basis: "total",
+    default_execution_mode: "bilateral_simultaneous",
+    default_implement_count: 1,
+    ...over,
+  });
+
+  it("is completed by its own German name only", async () => {
+    const c = await setup();
+    const made = (await c.create(old())).result!.exercise!;
+    // The new name is the old one's English name: ask, do not merge.
+    const crossed = await c.create({
+      name_de: "Tower",
+      equipment: "Schlitten",
+      primary_muscles: ["abs"],
+    });
+    expect(crossed.error?.code).toBe("EXERCISE_MATCH_FOUND");
+    expect(
+      (await c.data()).exercises.find(
+        (e) => e.exercise_id === made.exercise_id,
+      ),
+    ).toEqual(made);
+  });
+
+  it("says that it stays in repetitions when a hold is asked for", async () => {
+    const c = await setup();
+    await c.create(old());
+    const done = await c.create({
+      name_de: "Turm halten",
+      equipment: "Schlitten",
+      primary_muscles: ["abs"],
+      measure: "seconds",
+    });
+    expect(done.result!.exercise!.family_key).toBe("sled");
+    const text = done.result!.warnings.join(" ");
+    expect(text).toContain("weiter in Wiederholungen");
+    expect(text).toContain("target_seconds");
+    expect(text).not.toContain("Bewegung");
+  });
+
+  it("with the free text family hold stays in repetitions where they are planned or logged", () => {
+    const own = { exercise_id: "own-old", family_key: "hold" };
+    expect(isHoldExercise(own, { rep_min: 8, rep_max: 12 })).toBe(false);
+    expect(isHoldExercise(own, { target_seconds: 30 })).toBe(true);
+    expect(isHoldExercise(own)).toBe(true);
+    const logged = { exercise_id: "own-old", status: "active", reps: 10 };
+    expect(isHoldExercise(asCounted({ sets: [logged] } as never, own))).toBe(
+      false,
+    );
+    // A catalog hold: repetitions of an old plan mean seconds, as before.
+    expect(
+      isHoldExercise(
+        { exercise_id: "plank", family_key: "hold" },
+        { rep_min: 30, rep_max: 45 },
+      ),
+    ).toBe(true);
+  });
+
+  it("proposes the planned repetitions for it", async () => {
+    const c = await setup();
+    const own = (await c.create(old({ family_key: "hold" }))).result!.exercise!;
+    const data = await c.data();
+    const shown = proposeExercise(data, own, {
+      ...data.planItems[0]!,
+      exercise_id: own.exercise_id,
+      target_sets: 3,
+      rep_min: 8,
+      rep_max: 12,
+      target_seconds: undefined,
+    });
+    expect(shown.sets).toHaveLength(3);
+    expect(shown.sets.every((x) => x.reps >= 8 && !x.duration_s)).toBe(true);
+    expect(shown.missing).not.toContain("reps");
   });
 });
 

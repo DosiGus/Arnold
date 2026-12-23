@@ -7,7 +7,11 @@ import { describe, expect, it } from "vitest";
 import { cappedPullUpReps, pullUpTooHard } from "../src/analytics/start-load";
 import { withStartLoads } from "../src/server/onboarding/start-loads";
 import type { OnboardingProfile } from "../src/shared/onboarding-contract";
-import { proposedPlan, STRENGTH } from "./helpers/v2-proposal";
+import { shownPullUps } from "../src/server/plan/shown-pull-ups";
+import { planAlternatives } from "../src/server/plan/swaps";
+import { FREE_PULL_UPS } from "../src/analytics/start-load";
+import type { StoredScaffold } from "../src/analytics/planner/types";
+import { proposedPlan, rid, STRENGTH } from "./helpers/v2-proposal";
 
 const profile = {
   person: {},
@@ -175,5 +179,129 @@ describe("a beginner whose pull-up number nobody knows", () => {
       equipment: ["pull_up_bar", "dumbbells", "bench"],
     });
     expect(pullUps(ids).length).toBeGreaterThan(0);
+  });
+});
+
+describe("a beginner who does pull-ups in training", () => {
+  const beginner = async (reps: number | null) => {
+    const c = await proposedPlan({ ...STRENGTH, experience: "beginner" }, true);
+    if (reps !== null) {
+      const logged = await c.runtime.service.execute("log_workout", {
+        request_id: rid(),
+        workout_date_local: "2026-12-01",
+        timezone: "Europe/Berlin",
+        session_name: "Freies Training",
+        exercises: [
+          {
+            exercise_id: "pull-up",
+            sets: [{ reps }, { reps }, { reps }],
+          },
+        ],
+      });
+      expect(logged.ok, JSON.stringify(logged.error)).toBe(true);
+    }
+    const data = await c.runtime.store.read();
+    const scaffold = data.plans.at(-1)!.week_scaffold as Extract<
+      StoredScaffold,
+      { kind: "planned" }
+    >;
+    const slot = scaffold.template.sessions
+      .flatMap((s) => s.slots)
+      .find((s) => s.pattern === "pull_vertical")!;
+    const built = await c.runtime.plans.createTrainingPlan({
+      request_id: rid(),
+      name: "Neuer Plan",
+      origin: "ai_proposal",
+      sessions: [],
+      picks: [{ slot_id: slot.slot_id, exercise_id: "pull-up" }],
+    });
+    expect(built.ok, JSON.stringify(built.error)).toBe(true);
+    const id = built.result!.plan!.version.plan_version_id;
+    const after = await c.runtime.store.read();
+    const item = after.planItems.find(
+      (i) => i.plan_version_id === id && i.slot_id === slot.slot_id,
+    )!;
+    return { c, data, item, warnings: built.result!.warnings.join(" ") };
+  };
+
+  it("keeps the picked pull-up, and is offered it as a swap", async () => {
+    const { data, item, warnings } = await beginner(8);
+    expect(item.exercise_id).toBe("pull-up");
+    expect(warnings).not.toContain("ersetzt");
+    expect(shownPullUps(data)).toEqual({ reps: 8 });
+    const pulldown = data.planItems.find((i) =>
+      i.exercise_id.includes("pulldown"),
+    )!;
+    const offered = planAlternatives(data, pulldown, { limit: 6 });
+    expect(offered.some((e) => FREE_PULL_UPS.has(e.exercise_id))).toBe(true);
+  });
+
+  it("keeps them in the setup's own build too", async () => {
+    const c = await proposedPlan(
+      {
+        ...STRENGTH,
+        experience: "beginner",
+        environment: "home",
+        equipment: ["pull_up_bar", "dumbbells", "bench"],
+      },
+      true,
+    );
+    const pullUps = async () =>
+      (await c.state())
+        .plan!.sessions.flatMap((s) => s.exercises)
+        .filter((e) => FREE_PULL_UPS.has(e.exercise_id)).length;
+    expect(await pullUps()).toBe(0);
+    const logged = await c.runtime.service.execute("log_workout", {
+      request_id: rid(),
+      workout_date_local: "2026-12-01",
+      timezone: "Europe/Berlin",
+      session_name: "Freies Training",
+      exercises: [{ exercise_id: "pull-up", sets: [{ reps: 8 }] }],
+    });
+    expect(logged.ok, JSON.stringify(logged.error)).toBe(true);
+    const again = await c.service.buildPlanProposal({
+      request_id: rid(),
+      rebuild: true,
+    });
+    expect(again.ok, JSON.stringify(again.error)).toBe(true);
+    expect(await pullUps()).toBeGreaterThan(0);
+  });
+
+  it.each([null, 2])("is told when it is replaced (logged: %s)", async (n) => {
+    const { data, item, warnings } = await beginner(n);
+    expect(FREE_PULL_UPS.has(item.exercise_id)).toBe(false);
+    expect(warnings).toContain("wurde durch");
+    expect(warnings).toContain("Klimmzüge schafft");
+    expect(shownPullUps(data)).toBeNull();
+  });
+
+  it("counts pull-ups of the routine trained by, and outweighs an old figure", () => {
+    const plan = (status: string) => ({
+      plan_version_id: "p1",
+      plan_family_id: "f",
+      status,
+    });
+    const data = (workouts: unknown[], status = "active") =>
+      ({
+        plans: [plan(status)],
+        planItems: [
+          { plan_version_id: "p1", status: "active", exercise_id: "chin-up" },
+        ],
+        sets: [],
+        workouts,
+      }) as never;
+    const done = {
+      workout_id: "w",
+      status: "completed",
+      plan_version_id: "p1",
+    };
+    expect(shownPullUps(data([done]))).not.toBeNull();
+    expect(shownPullUps(data([]))).toBeNull();
+    expect(shownPullUps(data([done], "draft"))).toBeNull();
+    expect(
+      pullUpTooHard(planned("pull-up"), { added_kg: 0, reps: 2 }, true, {
+        reps: 8,
+      }),
+    ).toBe(false);
   });
 });

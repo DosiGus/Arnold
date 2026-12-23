@@ -244,9 +244,17 @@ function distanceByGroup(
 
 /* ------------------------------------------------------------ how alike? */
 
+/** Body weight on a piece of equipment (inverted row under the barbell). */
+const BODYWEIGHT_ONLY: ReadonlySet<string> = new Set(
+  STARTER_EXERCISES.filter((e) => e.load_basis === "bodyweight_only").map(
+    (e) => e.exercise_id,
+  ),
+);
+
 /** Weight that goes up step by step; "machine" also stands for an ab wheel. */
 function isLoaded(e: PlannerExercise, t: ExerciseTraits): boolean {
   const trunk = t.pattern === "core";
+  if (!trunk && BODYWEIGHT_ONLY.has(e.exercise_id)) return false;
   return e.needs.some(
     (n) =>
       n === "cable" ||
@@ -339,6 +347,9 @@ export function alternativesFor(
           .flatMap((e) => e.needs),
   );
   const inGym = usual.has("machine") || usual.has("cable");
+  /** Needs something the plan does not use so far. */
+  const elsewhere = (e: PlannerExercise) =>
+    usual.size > 0 && !inGym && !e.needs.every((n) => usual.has(n));
   const atGym = profile
     ? (input.place ?? profile.environment) === "gym"
     : inGym;
@@ -397,6 +408,16 @@ export function alternativesFor(
     const wantsLoad =
       atGym && !["core", "carry", "isolation_lower"].includes(s.pattern);
     const tier = exerciseTier(id);
+    const lighter = (loaded || wantsLoad) && !isLoaded(other, o);
+    // Without a profile, nobody said what is there: a weight for a weight
+    // counts more than equipment the plan is known to have, and a bodyweight
+    // exercise, which needs none, is no better known for that. For the calves
+    // the bent or straight knee counts more than the weight.
+    const guess =
+      profile || ["core", "carry", "isolation_lower"].includes(s.pattern)
+        ? 0
+        : (loaded && lighter ? (s.pattern === "calves" ? 0.5 : 1.5) : 0) +
+          (elsewhere(other) ? 1 : 0);
     rows.push({
       exercise: other,
       own,
@@ -405,7 +426,7 @@ export function alternativesFor(
         flag(!fits),
         flag(o.measure !== measure),
         // A special variant of the same work comes before another movement.
-        away + (tier === "on_request" && !wished ? 2.5 : 0),
+        away + (tier === "on_request" && !wished ? 2.5 : 0) + guess,
         flag(!wished),
         flag(
           profile !== null &&
@@ -415,12 +436,10 @@ export function alternativesFor(
               profile,
             ),
         ),
-        flag(
-          usual.size > 0 && !inGym && !other.needs.every((n) => usual.has(n)),
-        ),
+        flag(elsewhere(other)),
         s.pattern === "core"
           ? flag(loaded !== isLoaded(other, o))
-          : flag((loaded || wantsLoad) && !isLoaded(other, o)),
+          : flag(lighter),
         areas.filter((area) => o.area_load[area]?.level === "medium").length,
         flag(tier !== "core"),
         ...muscleGap(source, other),

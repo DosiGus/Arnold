@@ -242,6 +242,55 @@ describe("the list itself", () => {
   });
 });
 
+describe("a plan without a scaffold", () => {
+  const LOADED = ["barbell", "dumbbells", "kettlebell", "cable", "machine"];
+  const swaps = (plan: string[], id: string) =>
+    ids(id, { planIds: new Set(plan), exclude: new Set(plan) });
+  const BARBELL = [
+    "squat",
+    "bench-press",
+    "barbell-row",
+    "overhead-press",
+    "deadlift",
+  ];
+  const DUMBBELL = [
+    "goblet-squat",
+    "dumbbell-bench-press",
+    "one-arm-row",
+    "dumbbell-shoulder-press",
+    "dumbbell-romanian-deadlift",
+  ];
+  const MIXED = ["squat", "bench-press", "dumbbell-row", "push-up"];
+
+  it.each([
+    ["barbell", BARBELL],
+    ["dumbbells", DUMBBELL],
+    ["mixed", MIXED.slice(0, 3)],
+  ])("a weight for a weight: %s", (_name, plan) => {
+    for (const id of plan)
+      for (const other of swaps([...plan], id).slice(0, 3))
+        expect(
+          byId.get(other)!.needs.some((n) => LOADED.includes(n)) &&
+            other !== "inverted-row",
+          `${id} → ${other}`,
+        ).toBe(true);
+    for (const id of plan.filter((e) => e.includes("bench")))
+      expect(swaps([...plan], id).join()).not.toContain("push-up");
+  });
+
+  it("starts with the equipment the plan uses", () => {
+    expect(swaps(BARBELL, "bench-press").slice(0, 2)).toEqual([
+      "incline-bench-press",
+      "close-grip-bench-press",
+    ]);
+    expect(swaps(BARBELL, "squat")[0]).toBe("front-squat");
+    expect(swaps(DUMBBELL, "dumbbell-bench-press").slice(0, 2)).toEqual([
+      "incline-dumbbell-press",
+      "dumbbell-floor-press",
+    ]);
+  });
+});
+
 describe("own exercises", () => {
   it("get suggestions from their muscles and movement", () => {
     const found = alternativesFor({

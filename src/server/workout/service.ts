@@ -59,7 +59,12 @@ import {
   type MarkRecapSeenOutput,
 } from "../../shared/recap-contract.js";
 import { buildGoalChange, isGoalOperation } from "./goals.js";
-import { asHoldSet, isHoldExercise, proposeSession } from "./proposal.js";
+import {
+  asCounted,
+  asHoldSet,
+  isHoldExercise,
+  proposeSession,
+} from "./proposal.js";
 import { applyChanges, missingLabel } from "./log-workout.js";
 
 /**
@@ -114,10 +119,13 @@ const HOLD_ONLY =
 
 /** The exercise row; an unknown id stands for itself. */
 const exerciseIn = (data: ArnoldDataset, exercise_id: string) =>
-  data.exercises.find((e) => e.exercise_id === exercise_id) ?? {
-    exercise_id,
-    family_key: "",
-  };
+  asCounted(
+    data,
+    data.exercises.find((e) => e.exercise_id === exercise_id) ?? {
+      exercise_id,
+      family_key: "",
+    },
+  );
 
 /**
  * A set as it is saved. A hold exercise (plan hold time, or measured in
@@ -1606,12 +1614,12 @@ export class WorkoutLoggingService {
             (normalize(e.family_key) === normalize(fields.family_key) &&
               normalize(e.variant_key) === normalize(fields.variant_key)),
         );
-        // The same own exercise, now with the muscles it lacked: completed,
+        // The same own exercise (exactly its German name), now with the muscles it lacked: completed,
         // never a second one. Nothing that was stated before changes.
         const known = matches.length === 1 ? matches[0]! : undefined;
         if (
           known &&
-          sameName(known) &&
+          normalize(known.name_de) === normalize(input.name_de) &&
           isUnclassified(known) &&
           fields.primary_muscles
         ) {
@@ -1619,7 +1627,11 @@ export class WorkoutLoggingService {
             classified(known, fields, input, now),
           );
           result.warnings.push(
-            "Die Übung gab es schon; Muskeln und Bewegung sind jetzt ergänzt.",
+            fields.family_key === "hold" && known.family_key !== "hold"
+              ? "Die Übung gab es schon; die Muskeln sind jetzt ergänzt. Sie zählt weiter in Wiederholungen, weil sie so angelegt ist. Sekunden gehen an der Planposition (target_seconds)."
+              : input.movement
+                ? "Die Übung gab es schon; Muskeln und Bewegung sind jetzt ergänzt."
+                : "Die Übung gab es schon; die Muskeln sind jetzt ergänzt.",
           );
           changes.push({
             table: "exercises",

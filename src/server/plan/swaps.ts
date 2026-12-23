@@ -30,8 +30,12 @@ import type {
 } from "../../analytics/planner/types.js";
 import { FREE_PULL_UPS } from "../../analytics/start-load.js";
 import { catalogForPlanner } from "./planner-profile.js";
+import { shownPullUps } from "./shown-pull-ups.js";
 
-type Data = Pick<ArnoldDataset, "plans" | "planItems" | "exercises" | "sets">;
+type Data = Pick<
+  ArnoldDataset,
+  "plans" | "planItems" | "exercises" | "sets" | "workouts"
+>;
 
 /** The planner's view of an account's exercises, once per dataset read. */
 const CATALOGS = new WeakMap<
@@ -81,12 +85,9 @@ function slotOf(
   );
 }
 
-/** A set of pull-ups this long says the user can do them. */
-const PULL_UP_SHOWN_REPS = 3;
-
 /**
  * Pull-ups are no suggestion for a beginner nobody has seen doing them: not
- * trained, not in the plan, not asked for.
+ * trained, not in this plan, not asked for.
  */
 function openPullUps(
   data: Data,
@@ -95,16 +96,7 @@ function openPullUps(
   wished: readonly string[],
 ): string[] {
   const ids = [...FREE_PULL_UPS];
-  if (
-    !beginner ||
-    ids.some((id) => planIds.has(id)) ||
-    data.sets.some(
-      (s) =>
-        s.status === "active" &&
-        FREE_PULL_UPS.has(s.exercise_id) &&
-        s.reps >= PULL_UP_SHOWN_REPS,
-    )
-  )
+  if (!beginner || ids.some((id) => planIds.has(id)) || shownPullUps(data))
     return [];
   return ids.filter((id) => !wished.includes(id));
 }

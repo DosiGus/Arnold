@@ -119,6 +119,7 @@ import type {
   OverrideInput,
   PlanValidationIssue,
 } from "../../shared/plan-contract.js";
+import { shownPullUps } from "./shown-pull-ups.js";
 import {
   buildPlanFromPicks,
   easePullUps,
@@ -176,6 +177,8 @@ export interface CreateFromScaffoldInput {
   request_id: string;
   scaffold: StoredScaffold;
   built: BuiltPlan;
+  /** Said with the result: what the build changed about the picks. */
+  notes?: readonly string[];
   overrides: OverrideInput[];
   origin: "manual" | "ai_proposal" | "imported" | "clone";
   /** Name of the new plan; "Trainingsplan" when absent. */
@@ -1162,6 +1165,7 @@ export class TrainingPlanService {
     const now = new Date(this.now());
     let scaffold: PlannedScaffold;
     let built: BuiltPlan;
+    const notes: string[] = [];
     try {
       const build = buildStoredScaffold({
         profile,
@@ -1200,6 +1204,18 @@ export class TrainingPlanService {
             .filter((pick) => pick.rep_min != null || pick.rep_max != null)
             .map((pick) => pick.slot_id),
         ),
+        shownPullUps(dataset),
+        (slotId, from, to) => {
+          if (
+            !picks.some((p) => p.slot_id === slotId && p.exercise_id === from)
+          )
+            return;
+          const name = (id: string) =>
+            catalog.find((e) => e.exercise_id === id)?.name_de ?? id;
+          notes.push(
+            `„${name(from)}“ wurde durch „${name(to)}“ ersetzt, weil ${found.known_pull_up ? "die genannte Klimmzug-Zahl dafür nicht reicht" : "nicht bekannt ist, ob der Nutzer Klimmzüge schafft"}. Das dem Nutzer sagen. Will er die Übung trotzdem, sie im Entwurf mit replace_plan_exercise einsetzen.`,
+          );
+        },
       );
     } catch (error) {
       if (error instanceof PlanError) throw error;
@@ -1218,6 +1234,7 @@ export class TrainingPlanService {
         request_id: input.request_id,
         scaffold,
         built,
+        ...(notes.length ? { notes } : {}),
         overrides: input.overrides ?? [],
         origin: input.origin ?? "manual",
         name: input.name,
@@ -1358,7 +1375,7 @@ export class TrainingPlanService {
     now: string,
   ): CommitPlan<PlanWriteResult> {
     const { built } = input;
-    const warnings: string[] = [];
+    const warnings: string[] = [...(input.notes ?? [])];
     const ctx: EditContext = { dataset, now, id: () => this.newId() };
     // B-01: names as built, each once; no numbering.
     assertUniqueNames(built);

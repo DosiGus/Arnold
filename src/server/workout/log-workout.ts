@@ -13,6 +13,7 @@ import { WriteError } from "./infrastructure.js";
 import {
   asHoldSet,
   conventionsFor,
+  asCounted,
   isHoldExercise,
   proposeExercise,
   sidesFor,
@@ -253,7 +254,7 @@ export function applyChanges(
         slot.target_sets ??
         Math.max(1, Math.round(slot.sets.length / oldSides));
       // A hold takes over the seconds of the old position; else the reps.
-      const holdSwap = isHoldExercise(next);
+      const holdSwap = isHoldExercise(asCounted(data, next));
       const oldSeconds = slot.sets[0]?.duration_s ?? slot.target_seconds;
       const reps = holdSwap
         ? 0

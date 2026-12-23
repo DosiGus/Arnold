@@ -192,6 +192,7 @@ import {
 } from "../../analytics/start-load.js";
 import { MAX_ALTERNATIVES } from "../../analytics/planner/alternatives.js";
 import { planAlternatives } from "../plan/swaps.js";
+import { shownPullUps } from "../plan/shown-pull-ups.js";
 import type { IsoWeekday, VolumeGroup } from "../../analytics/planner/types.js";
 import {
   buildPlanFromPicks,
@@ -1831,7 +1832,12 @@ export class OnboardingService {
           ...(training?.avoided_exercise_ids ?? []),
           // A pull-up the user's own maximum cannot carry (N6).
           ...[...FREE_PULL_UPS].filter((exercise_id) =>
-            pullUpTooHard({ ...item, exercise_id }, pullUps),
+            pullUpTooHard(
+              { ...item, exercise_id },
+              pullUps,
+              false,
+              shownPullUps(dataset),
+            ),
           ),
         ],
         pullUpsKnown: pullUps != null,
@@ -2648,6 +2654,7 @@ export class OnboardingService {
         exercises,
         profile.training.known_pull_up,
         named,
+        shownPullUps(dataset),
       );
       const loaded: BuiltPlan = {
         ...eased,

@@ -296,12 +296,18 @@ export const PULL_UPS_FOR_BEGINNERS: readonly string[] = [
   "australian-pull-up",
 ];
 
+/** Pull-ups the user does in training; `reps` is the best logged set. */
+export interface ShownPullUps {
+  reps: number;
+}
+
 /**
  * Whether the user's own maximum is too small for this pull-up: with added
  * weight the place's lowest repetitions and its reserve must stay below the
  * bodyweight maximum; without, at least a few repetitions must fit under it.
  * A figure with added weight is not too hard. No figure at all: too hard for
- * a beginner (Kevin 23.12.2026), otherwise not.
+ * a beginner (Kevin 23.12.2026), otherwise not. What the user has done in
+ * training (`shown`) outweighs both: the setup's figure may be old.
  */
 export function pullUpTooHard(
   item: {
@@ -311,7 +317,13 @@ export function pullUpTooHard(
   },
   known: { added_kg: number; reps: number } | null | undefined,
   beginner = false,
+  shown: ShownPullUps | null = null,
 ): boolean {
+  if (shown) {
+    if (BODYWEIGHT_PULL_UPS.has(item.exercise_id)) return false;
+    const reps = Math.max(shown.reps, known?.reps ?? 0);
+    known = { added_kg: known?.added_kg ?? 0, reps };
+  }
   if (!known) return beginner && FREE_PULL_UPS.has(item.exercise_id);
   if (known.added_kg > 0) return false;
   const reserve = item.target_rir ?? 1;

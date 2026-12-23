@@ -30,6 +30,7 @@ import {
   EASIER_PULL_UPS,
   PULL_UPS_FOR_BEGINNERS,
   pullUpTooHard,
+  type ShownPullUps,
 } from "../../analytics/start-load.js";
 import { RUN_TYPE_NAMES } from "../../analytics/running/catalog.js";
 import type {
@@ -594,6 +595,8 @@ export function buildPlanFromPicks(
  * A beginner whose number nobody knows counts as not able to do one yet, and
  * gets the pulldown first. Pull-ups the user asked for stay: preferred ones.
  * A pick alone is no such wish, the assistant names one for every place.
+ * Pull-ups the user does in training (`shown`) stay as well. `onEased` hears
+ * of every exchange.
  */
 export function easePullUps(
   built: BuiltPlan,
@@ -601,6 +604,8 @@ export function easePullUps(
   catalog: readonly PlannerExercise[],
   known: { added_kg: number; reps: number } | null | undefined,
   keep: ReadonlySet<string>,
+  shown: ShownPullUps | null = null,
+  onEased: (slotId: string, from: string, to: string) => void = () => {},
 ): BuiltPlan {
   const beginner =
     (scaffold.template.levels.strength ?? "beginner") === "beginner";
@@ -622,7 +627,7 @@ export function easePullUps(
           if (
             !slot ||
             keep.has(item.slot_id) ||
-            !pullUpTooHard(item, known, beginner) ||
+            !pullUpTooHard(item, known, beginner, shown) ||
             (!known && wished.has(item.exercise_id))
           )
             return item;
@@ -633,12 +638,18 @@ export function easePullUps(
               return (
                 !taken.has(id) &&
                 traitsOf(exercise).measure === "reps" &&
-                !pullUpTooHard({ ...item, exercise_id: id }, known, beginner)
+                !pullUpTooHard(
+                  { ...item, exercise_id: id },
+                  known,
+                  beginner,
+                  shown,
+                )
               );
             });
           const next = easier.find((id) => options.includes(id)) ?? options[0];
           if (next === undefined) return item;
           taken.add(next);
+          onEased(item.slot_id, item.exercise_id, next);
           return { ...item, exercise_id: next };
         }),
       };
