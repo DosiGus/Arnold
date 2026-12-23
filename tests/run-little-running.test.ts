@@ -56,6 +56,25 @@ describe("a week after little running", () => {
       if (months !== null) expect(texts).not.toContain("Einsteiger");
     });
 
+  it("keeps a run with strides at usual length too", () => {
+    const schedule = scheduleRunWeek(
+      scheduleInput({
+        profile: profile({
+          runs_per_week: 2,
+          running_experience_months: 12,
+          base_minutes_per_week: null,
+        }),
+        focus: "strength",
+        history: LITTLE,
+        sessions: [session(1, "strides", [45, 45]), TWO[1]!],
+      }),
+    );
+    expect(schedule.dropped).toEqual([]);
+    // The strides themselves add seconds, not the 45 minutes of the plan.
+    for (const r of schedule.runs) expect(r.minutes).toBeLessThanOrEqual(31);
+    expect(schedule.check.violations).toEqual([]);
+  });
+
   it("claims no replacement for a session that is left out", () => {
     // Race taper: the one case where a run still falls away for the volume.
     const schedule = scheduleRunWeek(

@@ -377,9 +377,13 @@ export function scheduleRunWeek(input: ScheduleRunWeekInput): RunWeekSchedule {
         item.type = "base";
         item.level = 0;
       }
-      // The usual shortest easy run of the experience.
-      if (item.type === "base" || item.type === "recovery")
-        item.minutes = CONTINUOUS_MINUTES[item.type].span[exp].min;
+      // The usual shortest easy run of the experience (run-walk has its own
+      // steps).
+      if (item.type !== "run_walk")
+        item.minutes =
+          CONTINUOUS_MINUTES[
+            item.type === "recovery" ? "recovery" : "base"
+          ].span[exp].min;
     }
     const why =
       context.reentry === "new"
