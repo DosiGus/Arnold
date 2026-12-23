@@ -2,6 +2,12 @@ import {
   PLAN_RULE_CODES,
   type PlanRuleCode,
 } from "../analytics/planner/types.js";
+import {
+  PLAN_VALIDATION_CODES,
+  type PlanValidationCode,
+} from "../shared/plan-contract.js";
+
+type FindingCode = PlanRuleCode | PlanValidationCode;
 
 /**
  * One log line per MCP tool call, for operating a hosted Arnold.
@@ -22,7 +28,7 @@ export interface ToolLogEvent {
   user?: string;
   code?: string;
   /** Codes of the findings that refused a plan (`findingCodes`). */
-  findings?: PlanRuleCode[];
+  findings?: FindingCode[];
   /** Onboarding status and step after the call, when the result has them. */
   onboarding?: { status?: string; step?: string };
 }
@@ -105,26 +111,27 @@ const PERSONAL_FINDINGS: ReadonlySet<PlanRuleCode> = new Set([
 
 /**
  * The codes of the planner's findings in the details of a refusal ("code:
- * message"), each once. Only codes of the rule register pass, never the
- * message behind them.
+ * message"), each once. Only codes of the rule register and of the plan
+ * check pass, never the message behind them.
  */
-export function findingCodes(details: unknown): PlanRuleCode[] {
+export function findingCodes(details: unknown): FindingCode[] {
   if (!Array.isArray(details)) return [];
   const found = new Set(
     details.map((line) =>
       typeof line === "string" ? line.split(":")[0]!.trim() : "",
     ),
   );
-  return PLAN_RULE_CODES.filter(
-    (code) => found.has(code) && !PERSONAL_FINDINGS.has(code),
-  );
+  return [
+    ...PLAN_RULE_CODES.filter((code) => !PERSONAL_FINDINGS.has(code)),
+    ...PLAN_VALIDATION_CODES,
+  ].filter((code) => found.has(code));
 }
 
 /** Reads the error code and onboarding position out of a tool result. */
 export function describeResult(result: unknown): {
   isError: boolean;
   code?: string;
-  findings?: PlanRuleCode[];
+  findings?: FindingCode[];
   onboarding?: { status?: string; step?: string };
 } {
   const value = result as {

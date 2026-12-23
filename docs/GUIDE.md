@@ -208,7 +208,7 @@ Karte, Chat und Sprache arbeiten auf demselben Serverzustand; der Text jedes Too
 
 ### Übungskatalog (`src/shared/exercise-starter-catalog.ts`)
 
-Eine Quelle für alle Konten; jedes Konto trägt sie als eigene Zeilen, weil Pläne und Sätze darauf verweisen. Beim ersten Zugriff nach einer neuen `CATALOG_VERSION` ergänzt `ensureStarterCatalog` Fehlendes und korrigiert Namen und Einordnung. Nie angefasst werden eigene Übungen, der Status und die Art, wie eine vorhandene Übung gemessen wird. Haupt- und Nebenmuskeln zählen im Volumen voll bzw. halb.
+Eine Quelle für alle Konten; jedes Konto trägt sie als eigene Zeilen, weil Pläne und Sätze darauf verweisen. Beim ersten Zugriff nach einer neuen `CATALOG_VERSION` ergänzt `ensureStarterCatalog` Fehlendes und korrigiert Namen und Einordnung. Nie angefasst werden eigene Übungen, der Status und die Art, wie eine vorhandene Übung gemessen wird; nur eine unmögliche Ausführung (einseitig mit zwei Hanteln) wird berichtigt, weil kein Plan und kein Satz sie annimmt. Haupt- und Nebenmuskeln zählen im Volumen voll bzw. halb.
 
 ## Authentifizierung und Zugriff
 
