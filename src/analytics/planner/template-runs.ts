@@ -568,8 +568,21 @@ export function planTemplateRuns(input: TemplateRunsInput): TemplateRuns {
     // Stresstest r2 (A): runs after strength are easy; hard and long runs
     // stay on the own days.
     const own = runs - tail;
+    // Click test 23.12.2026: with one run on a day of its own and the rest
+    // fixed short after strength, the share rule (R-F46, R-F48) would cut the
+    // "long" run under what the user already runs. Then it is a plain easy
+    // run of the usual length, not a long run in name only.
+    const share = longShareMax(runs, level);
+    const longCut =
+      own === 1 &&
+      tail > 0 &&
+      tailMinutes !== null &&
+      input.race_distance !== "half_marathon" &&
+      Math.floor((share / (1 - share)) * tail * tailMinutes.run_min) <
+        (input.longest_run_min ?? 0);
     const long =
       own >= 1 &&
+      !longCut &&
       hasLongRun(runs, input.race_distance, input.run_focus?.distance ?? false);
     maxHard = maxHardRuns({
       runs_per_week: runs,
@@ -596,7 +609,7 @@ export function planTemplateRuns(input: TemplateRunsInput): TemplateRuns {
       0,
       Math.min(
         enduranceFocus && runs >= 3 ? maxHard - 1 : maxHard,
-        own - (long ? 1 : 0) - (enduranceFocus ? 1 : 0),
+        own - (long || longCut ? 1 : 0) - (enduranceFocus ? 1 : 0),
       ),
     );
     const hardTypes = hardTypesFor(

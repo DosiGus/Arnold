@@ -1943,8 +1943,12 @@ export function planTemplate(
       .filter((r) => r.counts_as_hard)
       .map((r) => r.weekday!),
   });
+  // Strength days without a run first; one with a run after it before a
+  // rest day gets a session of its own (click test 23.12.2026: "an
+  // Trainingstagen" must not open a day of its own while strength days are left).
   const afterDays = drafts
-    .filter((s) => s.family !== "runner" && s.combined === null)
+    .filter((s) => s.family !== "runner")
+    .sort((x, y) => Number(x.combined !== null) - Number(y.combined !== null))
     .map((s) => s.day);
   let restI = 0;
   let afterI = 0;

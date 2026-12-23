@@ -695,7 +695,17 @@ function AnswerInput({
         <Choice
           label={`${standName}: letzte 3 Monate`}
           value={stand?.recent}
-          onChange={(recent) => pickStand({ ...stand, recent })}
+          onChange={(recent) =>
+            pickStand({
+              ...stand,
+              recent,
+              // Three months without training are a pause of three months.
+              ...(recent === "none" &&
+              (stand?.pause === "none" || stand?.pause === "lt3m")
+                ? { pause: undefined }
+                : {}),
+            })
+          }
           options={area === "run" ? STAND_RECENT_RUN : STAND_RECENT}
         />
       );
@@ -714,7 +724,13 @@ function AnswerInput({
           label={`${standName}: Pause`}
           value={stand?.pause}
           onChange={(pause) => pickStand({ ...stand, pause })}
-          options={STAND_PAUSE}
+          options={
+            stand?.recent === "none"
+              ? STAND_PAUSE.filter(
+                  (o) => o.value !== "none" && o.value !== "lt3m",
+                )
+              : STAND_PAUSE
+          }
         />
       );
     case "focusAreas":
@@ -2463,13 +2479,19 @@ export function PlanOverview({
             </span>
           )}
           <span className="flex min-w-0 flex-1 flex-col">
-            <span className="heading-xs m-0">{d.name}</span>
-            <span className="truncate text-sm text-secondary">{d.focus}</span>
+            <span className="heading-xs m-0 [overflow-wrap:anywhere]">
+              {d.name}
+            </span>
+            <span className="line-clamp-2 text-sm text-secondary">
+              {d.focus}
+            </span>
           </span>
-          <Badge color="secondary" variant="soft" pill>
-            {d.summary ??
-              `${d.exercises.length} ${d.exercises.length === 1 ? "Übung" : "Übungen"}`}
-          </Badge>
+          <span className="shrink-0">
+            <Badge color="secondary" variant="soft" pill>
+              {d.summary ??
+                `${d.exercises.length} ${d.exercises.length === 1 ? "Übung" : "Übungen"}`}
+            </Badge>
+          </span>
           <ChevronDown
             className={`size-4 shrink-0 text-secondary transition-transform duration-300 ${open ? "rotate-180" : ""}`}
           />
@@ -2635,7 +2657,20 @@ export function PlanOverview({
   if (sum && sum.restWeekdays.length > 0 && sum.restWeekdays.length < 7)
     facts.push([
       "Ruhetage",
-      sum.restWeekdays.map((d) => DAY[d - 1]).join(", "),
+      sum.restWeekdays
+        .map(
+          (d) =>
+            DAY[d - 1] +
+            // Mobility never counts as a training day; said where it lies.
+            (plan.days.some(
+              (x) =>
+                x.kind === "mobility" &&
+                (x.weekdays?.includes(d) || x.weekday === d),
+            )
+              ? " (nur Mobility)"
+              : ""),
+        )
+        .join(", "),
     ]);
   if (
     plan.days.some(

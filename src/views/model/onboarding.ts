@@ -855,7 +855,10 @@ const standQuestions = (
     ? [
         {
           id: "pause",
-          title: "Wie lang war deine letzte längere Pause?",
+          title:
+            stand?.recent === "none"
+              ? "Wie lange pausierst du schon?"
+              : "Wie lang war deine letzte längere Pause?",
           short: "Pause",
           answer: labelOf(STAND_PAUSE, stand?.pause),
         },
@@ -1528,31 +1531,64 @@ export function cardPlanFrom(
       };
     })
     .filter((day) => day.exercises.length > 0);
-  const runs: PlanDay[] = (plan.run_sessions ?? [])
-    .filter((r) => r.status === "active")
-    .map((r) => {
-      const rows = runRowsOf(r);
-      return {
-        id: r.session_id,
-        kind: "run" as const,
-        // A name the user or ChatGPT chose stays; the generic one is replaced.
-        name: runCardName(r.session_name, r.run_type),
-        focus: RUN_CARD_TEXT[r.run_type].purpose,
-        weekday: r.preferred_weekday ?? null,
-        runType: r.run_type,
-        ...(rows.summary ? { summary: rows.summary } : {}),
-        exercises: rows.items.map((item, i) => ({
-          id: `${r.plan_run_session_id}-${i}`,
-          name: item.name,
-          sets: null,
-          reps: "",
-          kg: null,
-          estimated: false,
-          detail: item.detail,
-          ...(item.note ? { note: item.note } : {}),
-        })),
-      };
-    });
+  const activeRuns = (plan.run_sessions ?? []).filter(
+    (r) => r.status === "active",
+  );
+  // This week's minutes of a run on a day of its own, when the week starts
+  // it shorter than the plan holds it (after little running last week). The
+  // card then says both, so its minutes match the ones above the plan.
+  const thisWeekOf = (r: (typeof activeRuns)[number]): number | null => {
+    const day = r.preferred_weekday;
+    const planned = r.template.minutes?.[0];
+    if (!insights || day == null || planned == null) return null;
+    const entry = insights.week[day - 1];
+    if (
+      !entry ||
+      entry.kinds.includes("strength") ||
+      activeRuns.filter((o) => o.preferred_weekday === day).length !== 1
+    )
+      return null;
+    const minutes = entry.minutes;
+    return typeof minutes === "number" && minutes > 0 && minutes < planned
+      ? minutes
+      : null;
+  };
+  const runs: PlanDay[] = activeRuns.map((r) => {
+    const rows = runRowsOf(r);
+    const now = thisWeekOf(r);
+    if (now !== null) {
+      rows.items = rows.items.map((item) =>
+        item.name === "Dauer"
+          ? {
+              ...item,
+              detail: `Diese Woche ${now} Min., später ${item.detail}`,
+              note: "Du startest kürzer, weil du zuletzt wenig gelaufen bist.",
+            }
+          : item,
+      );
+      rows.summary = `${now} Min.`;
+    }
+    return {
+      id: r.session_id,
+      kind: "run" as const,
+      // A name the user or ChatGPT chose stays; the generic one is replaced.
+      name: runCardName(r.session_name, r.run_type),
+      focus: RUN_CARD_TEXT[r.run_type].purpose,
+      weekday: r.preferred_weekday ?? null,
+      runType: r.run_type,
+      ...(rows.summary ? { summary: rows.summary } : {}),
+      exercises: rows.items.map((item, i) => ({
+        id: `${r.plan_run_session_id}-${i}`,
+        name: item.name,
+        sets: null,
+        reps: "",
+        kg: null,
+        estimated: false,
+        detail: item.detail,
+        ...(item.note ? { note: item.note } : {}),
+      })),
+    };
+  });
   const mobility: PlanDay[] = (plan.mobility_sessions ?? [])
     .filter((m) => m.status === "active")
     .map((m) => ({

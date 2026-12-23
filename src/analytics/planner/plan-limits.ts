@@ -21,7 +21,6 @@ import type {
 } from "./types.js";
 import { joinDe, WEEKDAY_DE } from "./why.js";
 
-
 export interface PlanLimitFacts {
   /** Runs of the plan, the race not counted. */
   runs: number;

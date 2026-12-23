@@ -44,7 +44,7 @@ export const STAND_RECENT = [
 ] as const;
 export const STAND_RECENT_RUN = [
   { value: "gt10", label: "Mehr als 10" },
-  { value: "lt10", label: "Weniger als 10" },
+  { value: "lt10", label: "Bis zu 10" },
   { value: "none", label: "Gar nicht" },
 ] as const;
 export const STAND_YEARS = [
