@@ -231,7 +231,16 @@ export function estimateStartLoad(input: StartLoadInput): number | null {
   return round(row, kg);
 }
 
-const BODYWEIGHT_PULL_UPS = new Set(["pull-up", "chin-up"]);
+const BODYWEIGHT_PULL_UPS = new Set([
+  "pull-up",
+  "chin-up",
+  "neutral-grip-pull-up",
+]);
+/** Every pull-up without help: what someone has to be able to do first. */
+export const FREE_PULL_UPS: ReadonlySet<string> = new Set([
+  ...BODYWEIGHT_PULL_UPS,
+  "weighted-pull-up",
+]);
 
 /**
  * Repetitions of a pull-up position against the user's own maximum: a range
@@ -275,10 +284,24 @@ export const EASIER_PULL_UPS: readonly string[] = [
 ];
 
 /**
+ * What a beginner gets whose number of pull-ups nobody knows: the pulldown
+ * first, then help from a machine or a band, then the way down only.
+ */
+export const PULL_UPS_FOR_BEGINNERS: readonly string[] = [
+  "lat-pulldown",
+  "neutral-grip-lat-pulldown",
+  "close-grip-lat-pulldown",
+  "band-lat-pulldown",
+  ...EASIER_PULL_UPS,
+  "australian-pull-up",
+];
+
+/**
  * Whether the user's own maximum is too small for this pull-up: with added
  * weight the place's lowest repetitions and its reserve must stay below the
  * bodyweight maximum; without, at least a few repetitions must fit under it.
- * Unknown (no figure, or one with added weight) is not too hard.
+ * A figure with added weight is not too hard. No figure at all: too hard for
+ * a beginner (Kevin 23.12.2026), otherwise not.
  */
 export function pullUpTooHard(
   item: {
@@ -287,8 +310,10 @@ export function pullUpTooHard(
     target_rir?: number | null;
   },
   known: { added_kg: number; reps: number } | null | undefined,
+  beginner = false,
 ): boolean {
-  if (!known || known.added_kg > 0) return false;
+  if (!known) return beginner && FREE_PULL_UPS.has(item.exercise_id);
+  if (known.added_kg > 0) return false;
   const reserve = item.target_rir ?? 1;
   if (item.exercise_id === "weighted-pull-up")
     return known.reps <= (item.rep_min ?? 1) + reserve;

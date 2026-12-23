@@ -146,15 +146,7 @@ import { keepNamedLifts } from "./named-lifts.js";
 import { createPlannerProfileSource } from "./planner-source.js";
 import { warmupSets } from "../../analytics/warmup.js";
 import { weightStep } from "../../analytics/progression.js";
-import { similarExercises } from "../../shared/exercise-alternatives.js";
-import {
-  highLoadIds,
-  mediumLoadAreas,
-} from "../../analytics/planner/exercise-traits.js";
-import {
-  equipmentOk,
-  placeOfWeekday,
-} from "../../analytics/planner/candidates.js";
+import { mediumLoadAreas } from "../../analytics/planner/exercise-traits.js";
 import { activeTempAreas } from "../../analytics/planner/protect-temp.js";
 import {
   ExerciseAlternativesInputSchema,
@@ -169,7 +161,6 @@ import {
   MUSCLE_LABEL,
   type Muscle,
   type MuscleGroup,
-  STARTER_EXERCISES,
   exercisesFor,
   starterExercise,
 } from "../../shared/exercise-starter-catalog.js";
@@ -193,7 +184,13 @@ import { planWhyOf } from "../../analytics/planner/why.js";
 import { planLimitsOf } from "../../analytics/planner/plan-limits.js";
 import { countsAsHard } from "../../analytics/planner/run-classes.js";
 import { focusGainOf } from "../../analytics/planner/focus-gain.js";
-import { cappedPullUpReps, pullUpTooHard } from "../../analytics/start-load.js";
+import {
+  cappedPullUpReps,
+  FREE_PULL_UPS,
+  pullUpTooHard,
+} from "../../analytics/start-load.js";
+import { MAX_ALTERNATIVES } from "../../analytics/planner/alternatives.js";
+import { planAlternatives } from "../plan/swaps.js";
 import type { IsoWeekday, VolumeGroup } from "../../analytics/planner/types.js";
 import {
   buildPlanFromPicks,
@@ -1725,7 +1722,7 @@ export class OnboardingService {
 
   /**
    * What the proposal card offers to swap one exercise of the setup's draft
-   * for (OBP-005): up to six similar catalog exercises that fit where the
+   * for (OBP-005): up to six similar exercises that fit where the
    * user trains, without the other exercises of the session and without the
    * avoided ones. A read.
    */
@@ -1778,69 +1775,56 @@ export class OnboardingService {
     const item = session.exercises.find(
       (e) => e.plan_item_id === input.plan_item_id,
     )!;
+    const dataset = await this.options.read();
+    const row = dataset.planItems.find(
+      (i) =>
+        i.plan_item_id === item.plan_item_id &&
+        i.plan_version_id === plan.plan_version_id,
+    );
+    if (!row) throw fail("PLAN_NOT_FOUND", "Dieser Plan ist nicht abrufbar.");
+    // The plan's own profile says where and with what it was built. A plan
+    // without one takes the setup's equipment; without a setup nothing is
+    // known, so nothing is left out for it.
     const training = record?.session.profile.training;
-    // Without a setup nothing is known about place and equipment: no filter.
-    const possible = record
-      ? await this.possibleFor(record, plan, session)
+    const possible = training
+      ? exercisesFor(training.environment, training.equipment ?? [])
       : null;
-    const exclude = [
-      ...session.exercises
-        .filter((e) => e.status === "active")
-        .map((e) => e.exercise_id),
-      ...(training?.avoided_exercise_ids ?? []),
-      // Too much load for an area the user protects: the plan could not be
-      // confirmed with it.
-      ...(record
-        ? highLoadIds(await this.protectedNow(record.session.profile))
-        : []),
-      // A pull-up the user's own maximum cannot carry (N6).
-      ...["pull-up", "chin-up", "weighted-pull-up"].filter((exercise_id) =>
-        pullUpTooHard({ ...item, exercise_id }, training?.known_pull_up),
-      ),
-      // Not possible where the user trains: the setup's own filter.
-      ...(possible
-        ? STARTER_EXERCISES.filter((e) => !possible.has(e.exercise_id)).map(
-            (e) => e.exercise_id,
-          )
-        : []),
-    ];
+    const here = new Set(possible?.map((e) => e.exercise_id));
+    const planned =
+      dataset.plans.find((p) => p.plan_version_id === plan.plan_version_id)
+        ?.week_scaffold?.kind === "planned";
+    const pullUps = training?.known_pull_up;
     return ExerciseAlternativesSchema.parse({
       plan_item_id: item.plan_item_id,
-      alternatives: similarExercises(item.exercise_id, { exclude }),
+      alternatives: planAlternatives(dataset, row, {
+        limit: MAX_ALTERNATIVES,
+        exclude: [
+          ...(training?.avoided_exercise_ids ?? []),
+          // A pull-up the user's own maximum cannot carry (N6).
+          ...[...FREE_PULL_UPS].filter((exercise_id) =>
+            pullUpTooHard({ ...item, exercise_id }, pullUps),
+          ),
+        ],
+        pullUpsKnown: pullUps != null,
+        // Too much load for an area the user protects now: the plan could
+        // not be confirmed with it.
+        ...(record
+          ? { spared: await this.protectedNow(record.session.profile) }
+          : {}),
+        ...(possible && !planned
+          ? {
+              possible: (e: { exercise_id: string }) =>
+                here.has(e.exercise_id) ||
+                starterExercise(e.exercise_id) === undefined,
+            }
+          : {}),
+      }).map((e) => ({
+        exercise_id: e.exercise_id,
+        name_de: e.name_de,
+        equipment_label:
+          starterExercise(e.exercise_id)?.equipment_label ?? e.equipment,
+      })),
     });
-  }
-
-  /**
-   * The exercises that can be done where this session takes place: with a
-   * planned week the place the check measures it by (mixed places: the day's
-   * place, else the smallest common set), else the setup's own filter.
-   */
-  private async possibleFor(
-    record: OnboardingRecord,
-    plan: TrainingPlanVersion,
-    session: TrainingPlanVersion["sessions"][number],
-  ): Promise<ReadonlySet<string>> {
-    const row = (await this.options.read()).plans.find(
-      (p) => p.plan_version_id === plan.plan_version_id,
-    );
-    const scaffold = asStored(row?.week_scaffold ?? null);
-    const training = record.session.profile.training;
-    if (scaffold?.kind !== "planned")
-      return new Set(
-        exercisesFor(training.environment, training.equipment ?? []).map(
-          (e) => e.exercise_id,
-        ),
-      );
-    const checked = scaffold.profile;
-    const place = placeOfWeekday(
-      checked,
-      (session.preferred_weekday ?? null) as IsoWeekday | null,
-    );
-    return new Set(
-      STARTER_EXERCISES.filter((e) => equipmentOk(e, place, checked)).map(
-        (e) => e.exercise_id,
-      ),
-    );
   }
 
   /**

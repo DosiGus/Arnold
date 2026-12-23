@@ -1,100 +1,307 @@
-/** Catalog alternatives: the right exercises, filtered by what is possible. */
+/**
+ * What an exercise can be swapped for: one ranking for the plan card and the
+ * watch. Whole catalog, own exercises, and plans without a scaffold.
+ */
 import { describe, expect, it } from "vitest";
-import { similarExercises } from "../src/shared/exercise-alternatives";
+import {
+  alternativesFor,
+  type AlternativesInput,
+} from "../src/analytics/planner/alternatives.js";
+import { equipmentOk } from "../src/analytics/planner/candidates.js";
+import { traitsOf } from "../src/analytics/planner/exercise-traits.js";
+import type {
+  PlannerExercise,
+  PlannerProfile,
+} from "../src/analytics/planner/types.js";
+import { catalogRow } from "../src/server/account/catalog.js";
+import { catalogForPlanner } from "../src/server/plan/planner-profile.js";
+import type { ArnoldExercise } from "../src/shared/arnold-schema-v1.js";
 import {
   CATALOG_4_NEW_IDS,
-  EXERCISE_LEVELS,
   FEATURED_EXERCISES,
   STARTER_EXERCISES,
-  starterExercise,
-} from "../src/shared/exercise-starter-catalog";
+} from "../src/shared/exercise-starter-catalog.js";
+import { exerciseTier } from "../src/shared/exercise-tiers.js";
 
-const ids = (...args: Parameters<typeof similarExercises>) =>
-  similarExercises(...args).map((e) => e.exercise_id);
+const rows = STARTER_EXERCISES.map((e) =>
+  catalogRow(e, "2026-01-01T00:00:00Z"),
+);
+const catalog = catalogForPlanner({ exercises: rows });
+const byId = new Map(catalog.map((e) => [e.exercise_id, e]));
+const profile = (over: Partial<PlannerProfile> = {}) =>
+  ({
+    environment: "gym",
+    equipment: [],
+    protect_areas: [],
+    protect_areas_temp: [],
+    avoided_exercise_ids: [],
+    preferred_exercise_ids: [],
+    strength_level: "intermediate",
+    primary_goal: "muscle_gain",
+    secondary_goals: [],
+    modules: { running: false },
+    ...over,
+  }) as unknown as PlannerProfile;
+const gym = profile();
+const home = profile({ environment: "home", equipment: ["dumbbells"] });
+const ids = (exerciseId: string, over: Partial<AlternativesInput> = {}) =>
+  alternativesFor({ catalog, exerciseId, ...over }).map((e) => e.exercise_id);
+const first3 = (id: string, p: PlannerProfile) =>
+  ids(id, { profile: p }).slice(0, 3);
 
-describe("similar exercises", () => {
-  it("offers dumbbell press and chest press for the bench press", () => {
-    expect(ids("bench-press")).toEqual(
-      expect.arrayContaining(["dumbbell-bench-press", "chest-press-machine"]),
-    );
-    expect(similarExercises("bench-press")).toContainEqual({
-      exercise_id: "dumbbell-bench-press",
-      name_de: "Bankdrücken mit Kurzhanteln",
-      equipment_label: "Kurzhantel",
-    });
+const own = (over: Partial<ArnoldExercise>): PlannerExercise[] =>
+  catalogForPlanner({
+    exercises: [
+      ...rows,
+      {
+        ...rows[0]!,
+        exercise_id: "own-1",
+        name_de: "Eigene",
+        name_en: null,
+        family_key: "press",
+        variant_key: "own",
+        equipment: "Kurzhanteln",
+        primary_muscle: "Brust",
+        kind: undefined,
+        mechanic: undefined,
+        level: undefined,
+        primary_muscles: undefined,
+        secondary_muscles: undefined,
+        ...over,
+      },
+    ],
   });
 
-  it("offers the lat pulldown first for pull-ups", () => {
-    expect(ids("pull-up")[0]).toBe("lat-pulldown");
+describe("what a coach would offer", () => {
+  it.each([
+    ["bench-press", "dumbbell-bench-press"],
+    ["overhead-press", "dumbbell-shoulder-press"],
+    ["lat-pulldown", "close-grip-lat-pulldown"],
+    ["pull-up", "lat-pulldown"],
+    ["leg-press", "hack-squat"],
+    ["romanian-deadlift", "dumbbell-romanian-deadlift"],
+    ["leg-curl", "seated-leg-curl"],
+    ["lateral-raise", "cable-lateral-raise"],
+    ["face-pull", "cable-rear-delt-fly"],
+    ["adductor-machine", "cable-hip-adduction"],
+  ])("gym: %s → among the first three %s", (id, expected) => {
+    expect(first3(id, gym)).toContain(expected);
   });
 
-  it("offers the other rear shoulder exercises first for the face pull", () => {
-    expect(ids("face-pull").slice(0, 4).sort()).toEqual([
-      "band-pull-apart",
-      "cable-rear-delt-fly",
-      "rear-delt-raise",
-      "reverse-fly-machine",
-    ]);
+  it.each([
+    ["bench-press", "dumbbell-floor-press"],
+    ["leg-press", "goblet-squat"],
+    ["lat-pulldown", "one-arm-row"],
+    ["leg-curl", "slider-leg-curl"],
+    ["dumbbell-curl", "hammer-curl"],
+  ])("home with dumbbells: %s → among the first three %s", (id, expected) => {
+    expect(first3(id, home)).toContain(expected);
   });
 
-  it("always has something for a featured exercise", () => {
-    for (const e of FEATURED_EXERCISES)
-      expect(ids(e.exercise_id).length, e.exercise_id).toBeGreaterThan(0);
+  it("never the nonsense of the two old lists", () => {
+    // The watch had an archer push-up for the leg press and a calf raise for
+    // the lateral raise (same `press` and `raise` family).
+    expect(ids("leg-press")).not.toContain("archer-push-up");
+    expect(ids("lateral-raise")).not.toContain("eccentric-calf-raise");
+    expect(ids("leg-curl")).not.toContain("bayesian-curl");
+    expect(ids("triceps-pushdown")).not.toContain("leg-extension");
   });
 
-  it("keeps its rules for every exercise of the catalog", () => {
-    for (const source of STARTER_EXERCISES) {
-      const found = ids(source.exercise_id);
+  it("keeps the bent knee for the soleus", () => {
+    expect(ids("seated-calf-raise")[0]).toBe("seated-dumbbell-calf-raise");
+    expect(ids("seated-calf-raise")).toContain("bent-knee-calf-raise");
+  });
+});
+
+describe("rules for every exercise of the catalog", () => {
+  const UPPER = new Set(["chest", "back", "shoulders", "arms"]);
+  const pushes = ["push_horizontal", "push_vertical"];
+  const pulls = ["pull_horizontal", "pull_vertical"];
+  // A carry is trunk work on the move.
+  const trunk = (t: { pattern: string }) =>
+    t.pattern === "core" || t.pattern === "carry";
+
+  it("never the opposite, another region, or a jump for no jump", () => {
+    for (const source of catalog) {
+      const s = traitsOf(source);
+      const found = alternativesFor({
+        catalog,
+        exerciseId: source.exercise_id,
+      });
       expect(found.length, source.exercise_id).toBeLessThanOrEqual(6);
-      expect(found, source.exercise_id).not.toContain(source.exercise_id);
-      expect(ids(source.exercise_id)).toEqual(found);
-      for (const id of found) {
-        const other = starterExercise(id)!;
-        expect(
-          other.primary_muscles.some((m) => source.primary_muscles.includes(m)),
-          `${source.exercise_id} → ${id}`,
-        ).toBe(true);
-        expect(
-          EXERCISE_LEVELS.indexOf(other.level),
-          `${source.exercise_id} → ${id}`,
-        ).toBeLessThanOrEqual(EXERCISE_LEVELS.indexOf(source.level) + 1);
+      expect(found).not.toContain(source);
+      for (const other of found) {
+        const o = traitsOf(other);
+        const pair = `${source.exercise_id} → ${other.exercise_id}`;
+        if (pushes.includes(s.pattern))
+          expect(pulls, pair).not.toContain(o.pattern);
+        if (pulls.includes(s.pattern))
+          expect(pushes, pair).not.toContain(o.pattern);
+        // The lower back is hinge and trunk: superman hold for back extension.
+        if (!source.primary_muscles.includes("lower_back"))
+          expect(trunk(s), pair).toBe(trunk(o));
+        expect(s.pattern === "plyo", pair).toBe(o.pattern === "plyo");
+        // The deadlift is filed under back and is a leg exercise all the same.
+        if (
+          UPPER.has(source.muscle_group) &&
+          source.kind === "strength" &&
+          s.pattern !== "hinge"
+        )
+          expect(other.muscle_group, pair).not.toBe("legs");
+        if (
+          source.muscle_group === "legs" &&
+          source.kind !== "power" &&
+          s.pattern !== "hinge"
+        )
+          expect(UPPER.has(other.muscle_group), pair).toBe(false);
       }
     }
   });
 
-  it("offers only what the available equipment allows", () => {
-    const bodyweight = ids("bench-press", { available: [] });
-    expect(bodyweight).toContain("push-up");
-    for (const id of bodyweight) expect(starterExercise(id)!.needs).toEqual([]);
-    for (const id of ids("bench-press", { available: ["dumbbells"] }))
+  it("only what the equipment allows", () => {
+    for (const source of catalog)
+      for (const other of alternativesFor({
+        catalog,
+        exerciseId: source.exercise_id,
+        profile: home,
+      }))
+        expect(
+          equipmentOk(other, null, home),
+          `${source.exercise_id} → ${other.exercise_id}`,
+        ).toBe(true);
+  });
+
+  it("nothing that loads a spared area highly, nothing avoided", () => {
+    const spared = profile({
+      protect_areas: ["knee"],
+      avoided_exercise_ids: ["hip-thrust"],
+    } as Partial<PlannerProfile>);
+    for (const source of catalog)
+      for (const other of alternativesFor({
+        catalog,
+        exerciseId: source.exercise_id,
+        profile: spared,
+      })) {
+        expect(traitsOf(other).area_load.knee?.level).not.toBe("high");
+        expect(other.exercise_id).not.toBe("hip-thrust");
+      }
+  });
+
+  it("always has something for a featured exercise in the gym", () => {
+    for (const e of FEATURED_EXERCISES)
       expect(
-        starterExercise(id)!.needs.every((need) => need === "dumbbells"),
-        id,
-      ).toBe(true);
+        ids(e.exercise_id, { profile: gym }).length,
+        e.exercise_id,
+      ).toBeGreaterThan(0);
+  });
+
+  it("only the same measure where the place needs it", () => {
+    for (const source of catalog)
+      for (const other of alternativesFor({
+        catalog,
+        exerciseId: source.exercise_id,
+        sameMeasure: true,
+      }))
+        expect(traitsOf(other).measure).toBe(traitsOf(source).measure);
+  });
+
+  it("offers what came later, but on request only where little else fits", () => {
+    // Changed on purpose: exercises added after catalog 3 were never offered
+    // for an older one. Now what is close counts, not when it was added.
+    const offered = STARTER_EXERCISES.slice(0, 182).flatMap((e) =>
+      ids(e.exercise_id, { profile: gym }),
+    );
+    expect(offered.some((id) => CATALOG_4_NEW_IDS.has(id))).toBe(true);
+    for (const id of ["bench-press", "squat", "dumbbell-curl", "leg-curl"])
+      for (const other of ids(id, { profile: gym }))
+        expect(exerciseTier(other), `${id} → ${other}`).not.toBe("on_request");
+  });
+});
+
+describe("the list itself", () => {
+  it("is the same every time, and the watch's three are its start", () => {
+    const six = ids("bench-press", { profile: gym });
+    expect(ids("bench-press", { profile: gym })).toEqual(six);
+    expect(
+      alternativesFor(
+        { catalog, exerciseId: "bench-press", profile: gym },
+        3,
+      ).map((e) => e.exercise_id),
+    ).toEqual(six.slice(0, 3));
   });
 
   it("leaves out what is excluded and moves up the next one", () => {
     const first = ids("bench-press");
-    const next = ids("bench-press", { exclude: first });
+    const next = ids("bench-press", { exclude: new Set(first) });
     expect(next.length).toBeGreaterThan(0);
     for (const id of next) expect(first).not.toContain(id);
   });
 
   it("has nothing for an unknown id", () => {
-    expect(similarExercises("custom-landmine-press")).toEqual([]);
+    expect(ids("custom-landmine-press")).toEqual([]);
   });
 });
 
-describe("catalog 4 as a swap", () => {
-  it("is not offered for an old exercise, but for a new one", () => {
-    for (const source of STARTER_EXERCISES.slice(0, 182))
-      for (const found of similarExercises(source.exercise_id))
-        expect(
-          CATALOG_4_NEW_IDS.has(found.exercise_id),
-          source.exercise_id,
-        ).toBe(false);
-    expect(
-      similarExercises("band-face-pull").map((a) => a.exercise_id),
-    ).not.toHaveLength(0);
+describe("own exercises", () => {
+  it("get suggestions from their muscles and movement", () => {
+    const found = alternativesFor({
+      catalog: own({
+        primary_muscles: ["chest"],
+        kind: "strength",
+        mechanic: "compound",
+      }),
+      exerciseId: "own-1",
+      profile: gym,
+    });
+    expect(found.length).toBeGreaterThanOrEqual(3);
+    for (const e of found) expect(e.primary_muscles).toContain("chest");
   });
+
+  it("are offered where they fit, after the catalog's", () => {
+    const list = (id: string, limit?: number) =>
+      alternativesFor(
+        {
+          catalog: own({
+            primary_muscles: ["chest"],
+            kind: "strength",
+            mechanic: "compound",
+          }),
+          exerciseId: id,
+          profile: gym,
+        },
+        limit,
+      ).map((e) => e.exercise_id);
+    expect(list("bench-press").at(-1)).toBe("own-1");
+    expect(list("bench-press", 3)).not.toContain("own-1");
+    expect(list("squat")).not.toContain("own-1");
+    expect(list("barbell-row")).not.toContain("own-1");
+  });
+
+  it("still get something without any muscle, and are never offered then", () => {
+    const list = own({});
+    expect(
+      alternativesFor({ catalog: list, exerciseId: "own-1" }).length,
+    ).toBeGreaterThan(0);
+    for (const source of catalog)
+      expect(
+        alternativesFor({
+          catalog: list,
+          exerciseId: source.exercise_id,
+          profile: gym,
+        }).map((e) => e.exercise_id),
+      ).not.toContain("own-1");
+  });
+});
+
+it("is quick enough for every position of a watch directory", () => {
+  const start = performance.now();
+  for (let i = 0; i < 40; i++)
+    alternativesFor({
+      catalog,
+      exerciseId: catalog[i]!.exercise_id,
+      profile: gym,
+    });
+  // About 1 ms each when written; the limit only catches a new order of cost.
+  expect(performance.now() - start).toBeLessThan(1_000);
+  expect(byId.size).toBe(STARTER_EXERCISES.length);
 });

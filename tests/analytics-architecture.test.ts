@@ -10,7 +10,6 @@ const REQUIRE_ALL_PLANNED = false;
 /** Files that exist today (relative to src/analytics, with subfolders). */
 const EXISTING_FILES = [
   "activity.ts",
-  "alternatives.ts",
   "dashboard.ts",
   "eligibility.ts",
   "goal-suggestions.ts",
@@ -84,6 +83,7 @@ const PLANNED_FILES = [
     "template-runs",
     "template-slots",
     "candidates",
+    "alternatives",
     "week",
     "shorten",
     "week-load",

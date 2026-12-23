@@ -117,3 +117,63 @@ describe("a maximum too small for the pull-up (N6)", () => {
     expect(swapped.rep_max).toBeLessThanOrEqual(6 - (swapped.target_rir ?? 1));
   });
 });
+
+describe("a beginner whose pull-up number nobody knows", () => {
+  const PULL_UPS = [
+    "pull-up",
+    "chin-up",
+    "neutral-grip-pull-up",
+    "weighted-pull-up",
+  ];
+  const planOf = async (over: Record<string, unknown>) => {
+    const c = await proposedPlan({ ...STRENGTH, ...over }, true);
+    return (await c.state())
+      .plan!.sessions.flatMap((s) =>
+        s.exercises.filter((e) => e.status === "active"),
+      )
+      .map((e) => e.exercise_id);
+  };
+  const pullUps = (ids: string[]) => ids.filter((id) => PULL_UPS.includes(id));
+
+  it("is too hard without a number, for a beginner only", () => {
+    expect(pullUpTooHard(planned("pull-up"), null, true)).toBe(true);
+    expect(pullUpTooHard(planned("pull-up"), null, false)).toBe(false);
+    expect(pullUpTooHard(planned("lat-pulldown"), null, true)).toBe(false);
+    // A stated number counts, whatever the experience says.
+    expect(
+      pullUpTooHard(planned("pull-up"), { added_kg: 0, reps: 15 }, true),
+    ).toBe(false);
+  });
+
+  it("gets the pulldown in the gym", async () => {
+    const ids = await planOf({ experience: "beginner" });
+    expect(pullUps(ids)).toEqual([]);
+    expect(ids.some((id) => id.includes("pulldown"))).toBe(true);
+  });
+
+  it("gets a bar exercise that can be made easier at home", async () => {
+    const ids = await planOf({
+      experience: "beginner",
+      environment: "home",
+      equipment: ["pull_up_bar", "resistance_bands"],
+    });
+    expect(pullUps(ids)).toEqual([]);
+  });
+
+  it("keeps pull-ups that were asked for", async () => {
+    const ids = await planOf({
+      experience: "beginner",
+      preferred_exercise_ids: ["pull-up"],
+    });
+    expect(ids).toContain("pull-up");
+  });
+
+  it("leaves the plan of an advanced user alone", async () => {
+    const ids = await planOf({
+      experience: "advanced",
+      environment: "home",
+      equipment: ["pull_up_bar", "dumbbells", "bench"],
+    });
+    expect(pullUps(ids).length).toBeGreaterThan(0);
+  });
+});
