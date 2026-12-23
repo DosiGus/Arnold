@@ -300,6 +300,8 @@ export interface PlannerProfile {
      * absent or null = unknown.
      */
     runs_regularly?: boolean | null;
+    /** Kevin 23.12.2026: the user said yes to jumps; absent = not asked or no. */
+    jumps?: boolean;
   } | null;
   /** Mobility-Teil; null ohne Mobility. */
   mobility: {
