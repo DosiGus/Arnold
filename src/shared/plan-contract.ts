@@ -452,6 +452,8 @@ export const PlanChangeSchema = z.strictObject({
   before: z.string().nullable(),
   after: z.string().nullable(),
   label: z.string(),
+  /** What a new exercise or unit brings, in words: "3 × 40 s". */
+  detail: z.string().optional(),
 });
 export type PlanChange = z.infer<typeof PlanChangeSchema>;
 
@@ -475,6 +477,15 @@ export const PlanVersionComparisonSchema = z.strictObject({
   }),
   /** Plain-language lines, already ordered for display. */
   headline: z.array(z.string()),
+  /** The units of `to`, each with its usual weekday (1 = Monday) or null. */
+  week: z
+    .array(
+      z.strictObject({
+        weekday: z.number().int().min(1).max(7).nullable(),
+        name: z.string(),
+      }),
+    )
+    .optional(),
 });
 export type PlanVersionComparison = z.infer<typeof PlanVersionComparisonSchema>;
 

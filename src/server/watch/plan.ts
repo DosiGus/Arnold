@@ -40,7 +40,11 @@ import {
 } from "../../shared/watch-contract.js";
 import { prepareAnalyticsInput } from "../../analytics/eligibility.js";
 import { nextSession } from "../../analytics/home.js";
-import { trainingView } from "../plan/adjustment-rules.js";
+import {
+  adjustmentBudget,
+  minutesWithin,
+  trainingView,
+} from "../plan/adjustment-rules.js";
 import { similarExercises } from "../../analytics/alternatives.js";
 import { swapAllowed } from "./swaps.js";
 import { weightStep } from "../../analytics/progression.js";
@@ -50,7 +54,6 @@ import {
 } from "../../analytics/goals.js";
 import { WARMUP_BASE_MIN } from "../../analytics/planner/constants.js";
 import { traitsOf } from "../../analytics/planner/exercise-traits.js";
-import { estimateSessionTime } from "../../analytics/planner/session-time.js";
 import type { SessionTimeInput } from "../../analytics/planner/types.js";
 import {
   pastSessions,
@@ -287,7 +290,8 @@ function plannerExercise(exercise: ArnoldExercise) {
  * Way v2: the minutes of one day from the single time model (OR-22, whole
  * minutes rounded up). The watch knows no budget, no combined run and no
  * mobility, so those stay out; the finisher is the longest one the plan names.
- * null when a position is unknown (never a guess).
+ * null when a position is unknown (never a guess). A session of a running
+ * adjustment reads like on its card: against the minutes it was cut to.
  */
 function sessionMinutesV2(
   dataset: ArnoldDataset,
@@ -326,15 +330,24 @@ function sessionMinutesV2(
       exercise_order: item.exercise_order,
     });
   }
-  return estimateSessionTime({
-    items: rows,
-    warmup_sets_main: null,
-    general_warmup_min: WARMUP_BASE_MIN,
-    cardio_finisher_min: finishers.length ? Math.max(...finishers) : null,
-    mobility_after_min: null,
-    combine_run_min: null,
-    budget_min: null,
-  }).minutes;
+  const adjustment = dataset.planAdjustments.find((a) =>
+    proposal.exercises.some(
+      (e) =>
+        items.get(e.plan_item_id ?? "")?.plan_version_id === a.plan_version_id,
+    ),
+  );
+  return minutesWithin(
+    {
+      items: rows,
+      warmup_sets_main: null,
+      general_warmup_min: WARMUP_BASE_MIN,
+      cardio_finisher_min: finishers.length ? Math.max(...finishers) : null,
+      mobility_after_min: null,
+      combine_run_min: null,
+      budget_min: null,
+    },
+    adjustment ? adjustmentBudget(adjustment) : null,
+  );
 }
 
 /** What the plan routes read: the data and, per cardio session, when it was last done. */

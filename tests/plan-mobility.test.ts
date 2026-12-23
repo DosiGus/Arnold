@@ -27,7 +27,7 @@ import {
   type TrainingPlanVersion,
 } from "../src/shared/plan-contract";
 import { PlanAdjustmentWriteResponseSchema } from "../src/shared/plan-adjustment-contract";
-import { planChangeRows } from "../src/shared/plan-change-rows";
+import { planChangeGroups } from "../src/shared/plan-change-rows";
 import {
   canonical,
   changedDataset,
@@ -1179,14 +1179,12 @@ describe("comparison and change rows", () => {
     ).toBe(true);
     expect(comparison.summary.sessions_added).toBe(2);
 
-    const rows = planChangeRows(comparison.changes);
-    expect(rows.map((r) => r.label)).toEqual(
-      expect.arrayContaining(["Neue Morgenroutine", "Neue Mobility-Einheit"]),
-    );
-    expect(rows.find((r) => r.label === "Neue Morgenroutine")).toMatchObject({
-      before: "nicht dabei",
-      after: "Morgenroutine",
+    const groups = planChangeGroups(comparison.changes);
+    expect(groups.find((g) => g.title === "Morgenroutine")).toMatchObject({
+      status: "new",
+      added: ["10 Minuten", "5 Übungen"],
     });
+    expect(groups.find((g) => g.title === "Beweglichkeit")?.status).toBe("new");
 
     // A later draft: length, days, exercises, name and removal.
     h.advance();
@@ -1226,11 +1224,15 @@ describe("comparison and change rows", () => {
       /Übungen geändert \(10 Min\., 5 Übungen → 15 Min\., 6 Übungen\)/,
     );
     expect(text).toMatch(/Platz Sa → nach "Push"/);
-    const nextRows = planChangeRows(next.changes);
-    expect(nextRows.some((r) => r.label === "Morgenroutine umbenannt")).toBe(
-      true,
-    );
-    expect(nextRows.some((r) => /· Dauer$/.test(r.label))).toBe(true);
+    const morningRows = planChangeGroups(next.changes).find(
+      (g) => g.title === "Früh",
+    )!.rows;
+    expect(morningRows).toMatchObject([
+      { label: "Name", before: "Morgenroutine", after: "Früh" },
+      { label: "Dauer", before: "10 Minuten", after: "15 Minuten" },
+      { label: "Tage", before: "Montag, Mittwoch, Freitag", after: "Dienstag" },
+      { label: "Übungen" },
+    ]);
 
     h.advance();
     const last = (
@@ -1250,9 +1252,9 @@ describe("comparison and change rows", () => {
     expect(removal.changes.map((c) => c.label)).toEqual([
       'Morgenroutine "Früh" entfernt',
     ]);
-    expect(
-      planChangeRows(removal.changes).map((r) => [r.label, r.after]),
-    ).toEqual([["Morgenroutine", "entfällt"]]);
+    expect(planChangeGroups(removal.changes)).toMatchObject([
+      { title: "Früh", status: "gone" },
+    ]);
   });
 
   it("reports no change for an unchanged mobility session", async () => {

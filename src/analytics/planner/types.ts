@@ -1277,6 +1277,8 @@ export interface ShortenRequest {
   /** "range" (bestehender Wert in plan-adjustment-contract.ts) wird wie "week" je betroffener Einheit behandelt. */
   scope: "today" | "week" | "month" | "range";
   available_min: number;
+  /** Der Nutzer hat die Minuten selbst genannt: dann gewinnt die Zeit auch über mehrere Tage. */
+  time_is_firm?: boolean;
   session: SessionTimeInput;
   goal: PrimaryGoal;
   priority: Priority;
