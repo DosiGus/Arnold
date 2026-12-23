@@ -150,6 +150,11 @@ export type SetRow = {
   asked?: boolean;
   refused?: string;
   /**
+   * The row shows what is stored; this is what was entered here and never
+   * stored, because another card or the chat was faster. The user decides.
+   */
+  conflict?: Pick<SetRow, "kg" | "reps" | "seconds" | "effort"> | "removed";
+  /**
    * The answer to "Wie viele wären noch gegangen?", kept on the last set of
    * the exercise. Absent: not answered, and nothing is assumed.
    */

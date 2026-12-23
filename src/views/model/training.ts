@@ -441,20 +441,40 @@ export const continuesToday = (
   open.workout_date_local === today &&
   (sessionId === null || open.session_id === sessionId);
 
-/** The latest strength training that was started and never finished. */
-export function openWorkoutOf(
-  context: WorkoutContext,
-): WorkoutContext["workouts"][number] | null {
-  return (
-    context.workouts
-      .filter(
-        (w) =>
-          w.status === "in_progress" &&
-          (w.activity_type === undefined || w.activity_type === "strength"),
-      )
-      .sort((a, b) => b.created_at_utc.localeCompare(a.created_at_utc))[0] ??
-    null
-  );
+type OpenWorkout = WorkoutContext["workouts"][number];
+
+/** Strength trainings that were started and never finished, latest first. */
+export function openWorkoutsOf(
+  context: Pick<WorkoutContext, "workouts">,
+): OpenWorkout[] {
+  return context.workouts
+    .filter(
+      (w) =>
+        w.status === "in_progress" &&
+        (w.activity_type === undefined || w.activity_type === "strength"),
+    )
+    .sort((a, b) => b.created_at_utc.localeCompare(a.created_at_utc));
+}
+
+/**
+ * The open training to go on with (`ask` false) or to ask about. One without
+ * a set is nothing to ask about (a tick taken back at once leaves it): today's
+ * is used again, any other passed over.
+ */
+export async function openTrainingOf(
+  context: Pick<WorkoutContext, "workouts">,
+  sessionId: string | null,
+  today: string,
+  read: (args: { workout_id: string }) => Promise<Pick<WorkoutContext, "sets">>,
+): Promise<{ workout: OpenWorkout; ask: boolean } | null> {
+  const all = openWorkoutsOf(context);
+  const now = all.find((w) => continuesToday(w, sessionId, today));
+  if (now) return { workout: now, ask: false };
+  for (const workout of all) {
+    const { sets } = await read({ workout_id: workout.workout_id });
+    if (sets.some((s) => s.status === "active")) return { workout, ask: true };
+  }
+  return null;
 }
 
 type StoredSet = WorkoutContext["sets"][number];
@@ -569,12 +589,32 @@ export function cardMessage(message: string): string {
 
 /** What stands between a ticked row and saving it. */
 export type RowIssue = {
-  /** `wrong`: the value cannot be stored. `ask`: it needs the user's yes. */
-  kind: "wrong" | "ask";
+  /**
+   * `wrong`: the value cannot be stored. `ask`: it needs the user's yes.
+   * `conflict`: something else was stored meanwhile; the user chooses.
+   */
+  kind: "wrong" | "ask" | "conflict";
   text: string;
-  /** Label of the yes; only for `ask`. */
+  /** Label of the yes (`ask`), or of what was entered here (`conflict`). */
   yes?: string;
+  /** `conflict`: what is stored. */
+  keep?: string;
 };
+
+/** "8 × 62,5 kg", "10 Wdh.", "45 s": the values of a row in words. */
+export function rowText(
+  e: ProposedExercise,
+  r: Pick<SetRow, "kg" | "reps" | "seconds">,
+): string {
+  const kg = r.kg.trim();
+  const bare = e.conventions.load_basis === "bodyweight_only" || !kg;
+  if (isHold(e)) return `${r.seconds?.trim()} s${bare ? "" : ` · ${kg} kg`}`;
+  return bare ? `${r.reps.trim()} Wdh.` : `${r.reps.trim()} × ${kg} kg`;
+}
+
+/** Load and amount are the same; the effort is not compared. */
+export const sameAmount = (a: SavedValues, b: SavedValues) =>
+  a.kg === b.kg && a.reps === b.reps && a.seconds === b.seconds;
 
 /** A value Arnold stores only with `confirm_unusual_values`. */
 export function needsConfirmation(e: ProposedExercise, row: SetRow): boolean {
@@ -591,6 +631,22 @@ export function needsConfirmation(e: ProposedExercise, row: SetRow): boolean {
 
 export function issueOf(e: ProposedExercise, row: SetRow): RowIssue | null {
   if (!row.done) return null;
+  if (row.conflict) {
+    const keep = rowText(e, row);
+    return row.conflict === "removed"
+      ? {
+          kind: "conflict",
+          text: `Gespeichert ist inzwischen ${keep}. Hier war der Satz zurückgenommen.`,
+          keep: "Behalten",
+          yes: "Satz entfernen",
+        }
+      : {
+          kind: "conflict",
+          text: `Gespeichert ist ${keep}, hier stand ${rowText(e, row.conflict)}. Was stimmt?`,
+          keep,
+          yes: rowText(e, row.conflict),
+        };
+  }
   const m = measured(e, row);
   if (!m.ok) return { kind: "wrong", text: m.error };
   if (row.refused) return { kind: "wrong", text: row.refused };
@@ -733,17 +789,7 @@ export function summaryOf(
         key: keyOf(e),
         name: e.exercise_name,
         sets: done.length,
-        line: done
-          .map((r) => {
-            const kg = r.kg.trim();
-            const bare = e.conventions.load_basis === "bodyweight_only" || !kg;
-            if (isHold(e))
-              return `${r.seconds?.trim()} s${bare ? "" : ` · ${kg} kg`}`;
-            return bare
-              ? `${r.reps.trim()} Wdh.`
-              : `${r.reps.trim()} × ${kg} kg`;
-          })
-          .join(" · "),
+        line: done.map((r) => rowText(e, r)).join(" · "),
       },
     ];
   });

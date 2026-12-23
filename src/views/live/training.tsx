@@ -31,9 +31,9 @@ import {
   cardioInput,
   cardioTitle,
   cardioUnitsOf,
-  continuesToday,
   exercisesForWorkout,
-  openWorkoutOf,
+  openTrainingOf,
+  openWorkoutsOf,
   proposalFor,
   type CardioUnit,
   type SessionExercise,
@@ -160,6 +160,10 @@ function LiveStrength({ sessionId, watch, backup, onBack }: Props) {
     "cancel_workout",
     WriteResponseSchema,
   );
+  const { call: void_workout } = useArnoldTool(
+    "void_workout",
+    WriteResponseSchema,
+  );
   const calls = useMemo<TrainingCalls>(() => {
     const tools = {
       start_workout,
@@ -168,6 +172,7 @@ function LiveStrength({ sessionId, watch, backup, onBack }: Props) {
       void_set,
       complete_workout,
       cancel_workout,
+      void_workout,
     };
     return { write: (tool, args) => tools[tool](args), read: call };
   }, [
@@ -177,6 +182,7 @@ function LiveStrength({ sessionId, watch, backup, onBack }: Props) {
     void_set,
     complete_workout,
     cancel_workout,
+    void_workout,
     call,
   ]);
   const plan = useArnoldTool("get_plan_editor_context", PlanContextSchema);
@@ -197,6 +203,9 @@ function LiveStrength({ sessionId, watch, backup, onBack }: Props) {
   const [notice, setNotice] = useState<string | undefined>();
   /** The open training the user has to decide about. */
   const [asking, setAsking] = useState<OpenWorkout | null>(null);
+  /** Its discarding, kept so that a second try is the same write. */
+  const discarding = useRef<TrainingSync | null>(null);
+  const [discardLost, setDiscardLost] = useState(false);
   /** Discarding an open training takes a second tap. */
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [discardFailed, setDiscardFailed] = useState<string | null>(null);
@@ -306,37 +315,40 @@ function LiveStrength({ sessionId, watch, backup, onBack }: Props) {
       const state = kept?.snapshot();
       if (
         kept &&
-        state?.phase === "open" &&
-        (state.date ?? today) === today &&
-        (state.workoutId ||
-          kept.unsaved() ||
-          (kept.touched() && sameSession(kept, proposalFor(c, sessionId))))
+        ((state?.phase === "closed" && kept.loose() > 0) ||
+          (state?.phase === "open" &&
+            (state.date ?? today) === today &&
+            (state.workoutId ||
+              kept.unsaved() ||
+              (kept.touched() &&
+                sameSession(kept, proposalFor(c, sessionId))))))
       ) {
         // Without an answer the ticks still show, and are sent again.
-        if (state.workoutId)
+        if (state?.phase === "open" && state.workoutId)
           await kept.open(state.workoutId).catch(() => undefined);
         setTraining(kept);
         return void kept.work();
       }
-      const open = openWorkoutOf(c);
       const unsaved = backup.read();
-      const belongs =
-        !!open &&
-        unsaved?.date === open.workout_date_local &&
-        unsaved.session === open.session_name_snapshot;
-      // Ticks that never arrived go first: into the training they belong to,
-      // else as one of their own. No other training may push them out.
-      if (!open || (unsaved && !belongs)) return begin(c, false);
-      if (belongs) return await resume(c, open);
-      if (
-        continuesToday(
-          open,
-          proposalFor(c, sessionId)?.session_id ?? null,
-          today,
-        )
-      )
-        return await resume(c, open);
-      setAsking(open);
+      if (unsaved) {
+        // Ticks that never arrived go first: into the training they belong
+        // to, else as one of their own. No other training may push them out.
+        const home = openWorkoutsOf(c).find(
+          (w) =>
+            w.workout_date_local === unsaved.date &&
+            w.session_name_snapshot === unsaved.session,
+        );
+        return home ? await resume(c, home) : begin(c, false);
+      }
+      const open = await openTrainingOf(
+        c,
+        proposalFor(c, sessionId)?.session_id ?? null,
+        today,
+        call,
+      );
+      if (!open) return begin(c, false);
+      if (!open.ask) return await resume(c, open.workout);
+      setAsking(open.workout);
     } catch {
       setFailed(true);
     }
@@ -406,7 +418,7 @@ function LiveStrength({ sessionId, watch, backup, onBack }: Props) {
         <Button
           color="primary"
           block
-          disabled={busy}
+          disabled={busy || discardLost}
           onClick={() => {
             setBusy(true);
             resume(context, asking)
@@ -420,7 +432,7 @@ function LiveStrength({ sessionId, watch, backup, onBack }: Props) {
           color="secondary"
           variant="soft"
           block
-          disabled={busy}
+          disabled={busy || discardLost}
           onClick={() => begin(context, true)}
         >
           Neues Training
@@ -435,10 +447,22 @@ function LiveStrength({ sessionId, watch, backup, onBack }: Props) {
             if (!confirmDiscard) return setConfirmDiscard(true);
             setDiscardFailed(null);
             setBusy(true);
-            resumed(context, asking)
-              .then((t) => t.discard())
+            (discarding.current
+              ? Promise.resolve(discarding.current)
+              : resumed(context, asking)
+            )
+              .then((t) => {
+                discarding.current = t;
+                return t.discard();
+              })
               .then((error) => {
+                // Without an answer it may be gone already: only another try
+                // tells, so the other two ways wait for it.
+                setDiscardLost(
+                  discarding.current?.snapshot().pending === "discard",
+                );
                 if (error) return setDiscardFailed(error);
+                discarding.current = null;
                 setAsking(null);
                 dataChanged();
                 return load();

@@ -73,6 +73,7 @@ async function card(
         void_set: () => service.voidSet(input),
         complete_workout: () => service.completeWorkout(input),
         cancel_workout: () => service.cancelWorkout(input),
+        void_workout: () => service.execute("void_workout", input),
       }[tool]();
       if (fault === "lost") throw new Error("timeout");
       if (!answer.ok) throw answer.error;
@@ -551,5 +552,197 @@ describe("a training without a plan behind it", () => {
     t.tick(rows(t, key)[1]!.id!, true);
     await idle(t);
     expect(active(runtime).map((s) => s.set_number)).toEqual([1, 2]);
+  });
+});
+
+describe("an end without an answer", () => {
+  const ready = async () => {
+    const c = await card();
+    fill(c.training);
+    c.training.tick(rows(c.training)[0]!.id!, true);
+    await idle(c.training);
+    return c;
+  };
+  const sentIds = (c: Awaited<ReturnType<typeof ready>>, tool: string) =>
+    new Set(
+      c.sent.filter((s) => s.tool === tool).map((s) => s.args.request_id),
+    );
+
+  it.each(["finish", "discard"] as const)(
+    "%s can be tapped again, also long after the last automatic try",
+    async (way) => {
+      const c = await ready();
+      c.faults.push(...Array<Fault>(40).fill("down"));
+      await c.training[way]();
+      expect(c.training.snapshot()).toMatchObject({
+        closing: false,
+        pending: way,
+        ending: true,
+      });
+      await vi.advanceTimersByTimeAsync(3_600_000);
+      expect(c.training.snapshot().closing).toBe(false);
+      c.faults.length = 0;
+      expect(await c.training[way]()).toBeNull();
+      expect(
+        sentIds(c, way === "finish" ? "complete_workout" : "cancel_workout")
+          .size,
+      ).toBe(1);
+      expect(trainings(c.runtime).map((w) => w.status)).toEqual([
+        way === "finish" ? "completed" : "cancelled",
+      ]);
+    },
+  );
+
+  it("replacing takes the old training back only after the new one is saved", async () => {
+    const first = await ready();
+    await first.training.finish();
+    const c = await card(first.runtime);
+    fill(c.training);
+    c.training.tick(rows(c.training)[1]!.id!, true);
+    const asked = (await c.training.finish()) as SaveQuestion;
+    // complete arrives, void does not.
+    const run = asked.choices[0]!.run!;
+    c.faults.push("lost", "down");
+    expect(await run()).toContain("kam nicht an");
+    expect(trainings(c.runtime).map((w) => w.status)).toEqual([
+      "completed",
+      "completed",
+    ]);
+    c.faults.length = 0;
+    c.faults.push("down");
+    await c.training.finish();
+    expect(await c.training.finish()).toBeNull();
+    expect(trainings(c.runtime).map((w) => w.status)).toEqual([
+      "voided",
+      "completed",
+    ]);
+  });
+});
+
+describe("two cards and the same set", () => {
+  /** One set stored with 50 kg, open on card A and card B. */
+  const both = async () => {
+    const a = await card();
+    fill(a.training, BENCH, "50");
+    a.training.tick(rows(a.training)[0]!.id!, true);
+    await idle(a.training);
+    const b = await card(a.runtime);
+    await b.training.open(trainings(a.runtime)[0]!.workout_id);
+    return { a, b };
+  };
+  const change = async (c: Awaited<ReturnType<typeof card>>, kg: string) => {
+    c.training.edit(rows(c.training)[0]!.id!, { kg });
+    await vi.advanceTimersByTimeAsync(1000);
+  };
+  const issue = (t: TrainingSync) =>
+    t.issue(t.snapshot().exercises[0]!, rows(t)[0]!);
+
+  it("an old value from the card state asks instead of overwriting a newer one", async () => {
+    const { a, b } = await both();
+    a.faults.push(...Array<Fault>(5).fill("down"));
+    await change(a, "60");
+    const unsaved = a.training.unsaved()!;
+    await change(b, "72,5");
+    const again = await card(a.runtime);
+    await again.training.open(trainings(a.runtime)[0]!.workout_id);
+    again.training.restore(unsaved, again.context.exercises);
+    await idle(again.training);
+    expect(active(a.runtime)).toMatchObject([{ load_kg: 72.5 }]);
+    expect(rows(again.training)[0]!.kg).toBe("72,5");
+    expect(issue(again.training)).toMatchObject({
+      kind: "conflict",
+      keep: "8 × 72,5 kg",
+      yes: "8 × 60 kg",
+    });
+    // Undecided it is still backed up, and the training does not end.
+    expect(again.training.unsaved()?.sets).toMatchObject([{ kg: "60" }]);
+    expect(await again.training.finish()).toContain("Was stimmt?");
+    again.training.resolve(rows(again.training)[0]!.id!, true);
+    await idle(again.training);
+    expect(active(a.runtime)).toMatchObject([{ load_kg: 60 }]);
+    expect(again.training.unsaved()).toBeNull();
+  });
+
+  it("the stored value can be kept", async () => {
+    const { a, b } = await both();
+    await change(b, "72,5");
+    await change(a, "60");
+    await idle(a.training);
+    expect(issue(a.training)?.kind).toBe("conflict");
+    a.training.resolve(rows(a.training)[0]!.id!, false);
+    expect(await a.training.finish()).toBeNull();
+    expect(active(a.runtime)).toMatchObject([{ load_kg: 72.5 }]);
+  });
+
+  it("a set changed elsewhere is not removed without asking", async () => {
+    const { a, b } = await both();
+    await change(b, "72,5");
+    a.training.tick(rows(a.training)[0]!.id!, false);
+    await idle(a.training);
+    expect(active(a.runtime)).toHaveLength(1);
+    expect(issue(a.training)?.kind).toBe("conflict");
+    a.training.resolve(rows(a.training)[0]!.id!, true);
+    await idle(a.training);
+    expect(active(a.runtime)).toHaveLength(0);
+  });
+
+  it("the summary shows what is stored, not what this card last saw", async () => {
+    const { a, b } = await both();
+    await change(b, "72,5");
+    b.training.edit(rows(b.training)[1]!.id!, { kg: "70", reps: "8" });
+    b.training.tick(rows(b.training)[1]!.id!, true);
+    await idle(b.training);
+    expect(await a.training.finish()).toBeNull();
+    const { exercises, rows: all } = a.training.snapshot();
+    expect(summaryOf(exercises, all)).toMatchObject({
+      text: "1 Übung · 2 Sätze",
+      items: [{ line: expect.stringContaining("8 × 72,5 kg") }],
+    });
+  });
+
+  it("the own value after a lost answer is no conflict", async () => {
+    const { a } = await both();
+    a.faults.push("lost");
+    await change(a, "60");
+    await change(a, "62,5");
+    await a.training.open(trainings(a.runtime)[0]!.workout_id);
+    await idle(a.training);
+    expect(issue(a.training)).toBeNull();
+    expect(active(a.runtime)).toMatchObject([{ load_kg: 62.5 }]);
+  });
+});
+
+describe("nothing left behind, nothing lost", () => {
+  it("a tick taken back at once leaves a training the next tick uses again", async () => {
+    const c = await card();
+    fill(c.training);
+    const id = rows(c.training)[0]!.id!;
+    c.training.tick(id, true);
+    c.training.tick(id, false);
+    await idle(c.training);
+    expect(active(c.runtime)).toHaveLength(0);
+    const next = await card(c.runtime);
+    fill(next.training);
+    next.training.tick(rows(next.training)[0]!.id!, true);
+    await idle(next.training);
+    expect(trainings(c.runtime)).toHaveLength(1);
+    expect(active(c.runtime)).toHaveLength(1);
+  });
+
+  it("ticks of a training closed elsewhere stay backed up until decided", async () => {
+    const a = await card();
+    fill(a.training);
+    a.training.tick(rows(a.training)[0]!.id!, true);
+    await idle(a.training);
+    const b = await card(a.runtime);
+    await b.training.open(trainings(a.runtime)[0]!.workout_id);
+    await b.training.finish();
+    a.training.tick(rows(a.training)[1]!.id!, true);
+    await idle(a.training);
+    expect(a.training.snapshot().phase).toBe("closed");
+    expect(a.training.unsaved()?.sets).toMatchObject([{ set: 2, kg: "60" }]);
+    a.training.abandon();
+    expect(a.training.unsaved()).toBeNull();
+    expect(a.training.snapshot().phase).toBe("discarded");
   });
 });

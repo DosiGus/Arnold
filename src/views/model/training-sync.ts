@@ -14,6 +14,8 @@
  * - Every set names its number. A place that is already taken (another card,
  *   an earlier try) is refused by the server; the stored set is then read
  *   and joined with the row.
+ * - A value stored elsewhere meanwhile wins over an older one from here; the
+ *   user is asked which is right.
  * - A row keeps its tick until Arnold confirmed the opposite.
  *
  * Opening a training only reads.
@@ -36,6 +38,7 @@ import {
   needsConfirmation,
   rowsOf,
   rpeInput,
+  sameAmount,
   savedTwinId,
   setInput,
   setNumberAt,
@@ -58,7 +61,8 @@ type Tool =
   | "update_set"
   | "void_set"
   | "complete_workout"
-  | "cancel_workout";
+  | "cancel_workout"
+  | "void_workout";
 
 export type TrainingCalls = {
   write: (tool: Tool, args: Args) => Promise<WriteResponse>;
@@ -99,6 +103,10 @@ export type TrainingState = {
   saving: boolean;
   /** The end is on its way or has no answer yet: nothing can be changed. */
   ending: boolean;
+  /** An attempt to end is running right now. */
+  closing: boolean;
+  /** An end without an answer: the same button sends it again. */
+  pending: "finish" | "discard" | null;
   /** Why ticks are not stored yet; the ticks stay. */
   failure: string | null;
   /** The row the user has to look at; `n` counts the requests. */
@@ -128,6 +136,14 @@ export type Unsaved = z.infer<typeof UnsavedSchema>;
 const RETRY_MS = [4_000, 10_000, 30_000, 60_000];
 const TYPING_MS = 900;
 const NOT_SAVED = "Noch nicht gespeichert. Deine Haken bleiben hier stehen.";
+const END_LOST = "Das Beenden kam nicht an. Tippe noch einmal darauf.";
+const DISCARD_LOST = "Das Verwerfen kam nicht an. Versuche es noch einmal.";
+const lostText = (tool: Tool) =>
+  tool === "complete_workout" || tool === "void_workout"
+    ? END_LOST
+    : tool === "cancel_workout"
+      ? DISCARD_LOST
+      : NOT_SAVED;
 /** The row changed elsewhere, or the training did: read it again. */
 const STALE = new Set([
   "REVISION_CONFLICT",
@@ -161,6 +177,8 @@ export class TrainingSync {
   private twins: readonly string[] | null = null;
   private stopping = false;
   private finishing = false;
+  /** The saved training this one takes the place of, once it is finished. */
+  private replacing: { id: string; revision: number } | null = null;
   private ids = 0;
 
   constructor(
@@ -194,6 +212,8 @@ export class TrainingSync {
       date: options.date ?? null,
       saving: false,
       ending: false,
+      closing: false,
+      pending: null,
       failure: null,
       attention: null,
     };
@@ -260,7 +280,13 @@ export class TrainingSync {
     this.mapRow(id, (r) => {
       done = r.done;
       // A yes or a refusal never applies to other values.
-      const { confirmed: _c, asked: _a, refused: _r, ...rest } = r;
+      const {
+        confirmed: _c,
+        asked: _a,
+        refused: _r,
+        conflict: _x,
+        ...rest
+      } = r;
       return { ...rest, ...values, typed: true };
     });
     if (!done) return void this.typing.delete(id);
@@ -279,7 +305,7 @@ export class TrainingSync {
   tick(id: string, done: boolean) {
     this.typing.delete(id);
     this.mapRow(id, (r) => {
-      const { asked: _a, refused: _r, ...rest } = r;
+      const { asked: _a, refused: _r, conflict: _x, ...rest } = r;
       return tick(rest, done, this.now());
     });
     if (done) this.fillFollowing(id);
@@ -316,6 +342,18 @@ export class TrainingSync {
   /** "Ja, so speichern": exactly these values. */
   confirm(id: string) {
     this.mapRow(id, (r) => ({ ...r, confirmed: true }));
+    void this.work();
+  }
+
+  /** Two values for one set: what was entered here, or what is stored. */
+  resolve(id: string, mine: boolean) {
+    this.mapRow(id, (r) => {
+      const { conflict, confirmed: _c, ...rest } = r;
+      if (!mine || !conflict) return { ...rest, confirmed: true };
+      return conflict === "removed"
+        ? { ...rest, done: false }
+        : { ...rest, ...conflict };
+    });
     void this.work();
   }
 
@@ -429,6 +467,8 @@ export class TrainingSync {
   /** Continues a training Arnold already has. Reads only. */
   async open(workoutId: string): Promise<void> {
     await this.active;
+    // An end without an answer is asked for again, not guessed from here.
+    if (this.pendingEnd()) return;
     const context = await this.options.calls.read({ workout_id: workoutId });
     this.take(workoutId, context);
   }
@@ -442,6 +482,11 @@ export class TrainingSync {
     });
     this.merge(context.sets);
     if (workout?.status === "in_progress") return;
+    this.op = null;
+    if (workout?.status === "completed" && this.finishing && !this.missing())
+      return this.patch({ phase: "saved", failure: null });
+    if (workout?.status === "cancelled" && this.stopping)
+      return this.patch({ phase: "discarded", failure: null });
     const lost = this.loose();
     this.patch({
       phase: "closed",
@@ -479,11 +524,11 @@ export class TrainingSync {
       const known = list.find((r) => r.setId === s.set_id);
       if (known) {
         if (known.revision === s.row_revision) continue;
-        // Changed elsewhere; what was typed here since then goes first.
         const mine = !known.done || changesOf(exercise, known) !== null;
+        const moved = !sameAmount(known.saved!, stored.saved!);
         this.mapRow(known.id!, (r) =>
           mine
-            ? { ...r, revision: s.row_revision, saved: stored.saved }
+            ? this.join(exercise, r, stored, moved)
             : { ...stored, id: r.id },
         );
         continue;
@@ -498,16 +543,39 @@ export class TrainingSync {
       else
         this.mapRow(at.id!, (r) =>
           r.done
-            ? {
-                ...r,
-                setId: stored.setId,
-                revision: stored.revision,
-                number: stored.number,
-                saved: stored.saved,
-              }
+            ? this.join(exercise, r, stored, true)
             : { ...stored, id: r.id },
         );
     }
+  }
+
+  /**
+   * A row with input of its own meets the stored set. The input goes on where
+   * nothing else was stored; a value someone else stored meanwhile is neither
+   * overwritten nor hidden: it shows, and the user chooses.
+   */
+  private join(
+    exercise: SessionExercise,
+    r: SetRow,
+    stored: SetRow,
+    foreign: boolean,
+  ): SetRow {
+    const theirs = stored.saved!;
+    // Written by this card, only the answer is missing.
+    const sent = this.op?.rows.find((x) => x.id === r.id)?.values;
+    if (foreign && !(sent && sameAmount(sent, theirs))) {
+      if (!r.done) return { ...stored, id: r.id, conflict: "removed" };
+      const mine = valuesOf(exercise, r);
+      if (mine && !sameAmount(mine, theirs))
+        return { ...stored, id: r.id, conflict: entered(r) };
+    }
+    return {
+      ...r,
+      setId: stored.setId,
+      revision: stored.revision,
+      number: stored.number,
+      saved: theirs,
+    };
   }
 
   /** The exercise a stored set belongs to; one unknown here is put in. */
@@ -560,20 +628,30 @@ export class TrainingSync {
 
   unsaved(): Unsaved | null {
     const { phase, exercises } = this.state;
-    if (phase !== "open") return null;
+    if (phase !== "open" && phase !== "closed") return null;
+    const open = phase === "open";
     const sets = this.entries()
       .filter(
         ({ exercise, row }) =>
-          row.done && (!row.setId || changesOf(exercise, row) !== null),
+          row.done &&
+          (!row.setId ||
+            // A correction belongs to its training; that one is closed.
+            (open &&
+              (changesOf(exercise, row) !== null ||
+                typeof row.conflict === "object"))),
       )
-      .map(({ exercise, list, row, index }) => ({
-        exercise: exercise.exercise_name,
-        set: row.number ?? setNumberAt(list, index),
-        ...(row.side ? { side: row.side } : {}),
-        kg: row.kg,
-        reps: row.reps,
-        ...(row.seconds !== undefined ? { seconds: row.seconds } : {}),
-      }));
+      .map(({ exercise, list, row, index }) => {
+        const mine = typeof row.conflict === "object" ? row.conflict : row;
+        return {
+          exercise: exercise.exercise_name,
+          set: row.number ?? setNumberAt(list, index),
+          ...(row.side ? { side: row.side } : {}),
+          kg: mine.kg,
+          reps: mine.reps,
+          ...(mine.seconds !== undefined ? { seconds: mine.seconds } : {}),
+        };
+      });
+    if (!open && !sets.length) return null;
     const added = exercises
       .filter(
         (e) =>
@@ -617,19 +695,28 @@ export class TrainingSync {
       const place = () => {
         const list = this.state.rows[key] ?? [];
         return list.find(
-          (r, i) => r.side === s.side && setNumberAt(list, i) === s.set,
+          (r, i) =>
+            r.side === s.side && (r.number ?? setNumberAt(list, i)) === s.set,
         );
       };
       for (let n = 0; n < 30 && !place(); n++) this.addSet(key);
       const row = place();
       if (row)
-        this.mapRow(row.id!, ({ confirmed: _c, ...r }) => ({
-          ...r,
-          kg: s.kg,
-          reps: s.reps,
-          ...(s.seconds !== undefined ? { seconds: s.seconds } : {}),
-          done: true,
-        }));
+        this.mapRow(row.id!, ({ confirmed: _c, ...r }) => {
+          const mine: SetRow = {
+            ...r,
+            kg: s.kg,
+            reps: s.reps,
+            ...(s.seconds !== undefined ? { seconds: s.seconds } : {}),
+            done: true,
+          };
+          if (!r.setId) return mine;
+          // The set is stored by now, perhaps newer than this old input.
+          const values = valuesOf(exercise, mine);
+          return !values || sameAmount(values, r.saved!)
+            ? row
+            : { ...row, conflict: entered(mine) };
+        });
     }
     const open = this.missing();
     if (open && !this.state.workoutId)
@@ -642,6 +729,10 @@ export class TrainingSync {
 
   /** Sends what is missing. Safe to call at any time. */
   work(): Promise<void> {
+    this.retries = 0;
+    return this.run();
+  }
+  private run(): Promise<void> {
     if (this.busy) return this.active;
     if (this.state.phase !== "open") return Promise.resolve();
     if (!this.op && !this.next()) {
@@ -672,7 +763,7 @@ export class TrainingSync {
         } catch (e) {
           const refusal = refusalOf(e);
           if (isUnclear(refusal)) {
-            this.fail(NOT_SAVED, true);
+            this.fail(lostText(op.tool), true);
             break;
           }
           this.op = null;
@@ -683,22 +774,28 @@ export class TrainingSync {
       // In the same step as the last look for work: a tap after this point
       // starts a new round, one before it was seen.
       this.busy = false;
-      this.patch({ saving: false, ending: this.isEnding() });
+      this.patch({ saving: false, ...this.end() });
     }
   }
 
-  private isEnding = () =>
-    this.finishing ||
-    this.stopping ||
-    this.op?.tool === "complete_workout" ||
-    this.op?.tool === "cancel_workout";
+  private pendingEnd = (): TrainingState["pending"] =>
+    this.op?.tool === "complete_workout" || this.op?.tool === "void_workout"
+      ? "finish"
+      : this.op?.tool === "cancel_workout"
+        ? "discard"
+        : null;
+  private end = () => {
+    const closing = this.finishing || this.stopping;
+    const pending = this.pendingEnd();
+    return { closing, pending, ending: closing || pending !== null };
+  };
 
   private fail(message: string, again: boolean) {
     this.patch({ failure: message });
     if (!again) return;
     const wait = RETRY_MS[Math.min(this.retries, RETRY_MS.length - 1)]!;
     if (this.retries++ < 20)
-      this.retryTimer = setTimeout(() => void this.work(), wait);
+      this.retryTimer = setTimeout(() => void this.run(), wait);
   }
 
   private write(tool: Tool, args: Args, rows: Op["rows"] = []): Op {
@@ -843,12 +940,30 @@ export class TrainingSync {
         this.mapRow(op.rows[0]!.id, this.unsavedRow);
         return;
       case "complete_workout":
+        this.completed();
+        return;
+      case "void_workout":
         this.patch({ phase: "saved" });
         return;
       case "cancel_workout":
         this.patch({ phase: "discarded" });
         return;
     }
+  }
+
+  /**
+   * Finished. Only now the training it replaces is taken back: whatever
+   * happens in between, one of the two is always there.
+   */
+  private completed() {
+    const old = this.replacing;
+    this.replacing = null;
+    if (!old) return this.patch({ phase: "saved" });
+    this.op = this.write("void_workout", {
+      workout_id: old.id,
+      expected_row_revision: old.revision,
+      correction_reason: "Durch ein neues Training desselben Tages ersetzt.",
+    });
   }
 
   /** A definite no. True: go on with the next write. */
@@ -860,6 +975,14 @@ export class TrainingSync {
     const { code, message = "", details = [] } = refusal;
     if (op.tool === "complete_workout" && code === "DUPLICATE_WORKOUT") {
       this.twins = details;
+      return false;
+    }
+    if (op.tool === "void_workout") {
+      this.patch({
+        phase: "saved",
+        failure:
+          "Das frühere Training ließ sich nicht entfernen. Du findest beide in deinen Einheiten.",
+      });
       return false;
     }
     const known =
@@ -879,13 +1002,14 @@ export class TrainingSync {
           op.tool === "complete_workout" &&
           context.workout?.status === "completed"
         ) {
-          this.patch({ phase: "saved" });
-          return false;
+          this.merge(context.sets);
+          this.completed();
+          return true;
         }
         this.take(id, context);
         return true;
       } catch {
-        this.fail(NOT_SAVED, true);
+        this.fail(lostText(op.tool), true);
         return false;
       }
     }
@@ -924,39 +1048,57 @@ export class TrainingSync {
     return null;
   }
 
-  async finish(answer: Args = {}): Promise<SaveOutcome> {
+  async finish(
+    answer: Args = {},
+    replacing: { id: string; revision: number } | null = null,
+  ): Promise<SaveOutcome> {
+    if (!this.op) this.replacing = replacing;
     this.finishing = true;
-    this.patch({ ending: true });
+    this.patch(this.end());
     try {
       return await this.close(answer);
     } finally {
       this.finishing = false;
-      this.patch({ ending: this.isEnding() });
+      this.patch(this.end());
     }
   }
   private async close(answer: Args): Promise<SaveOutcome> {
     if (this.typingTimer) clearTimeout(this.typingTimer);
     this.typing.clear();
-    const wrong = this.showIssue();
+    const wrong = this.pendingEnd() ? null : this.showIssue();
     if (wrong) return wrong;
-    // Everything ticked is stored first; the training closes after that.
-    await this.work();
-    const refused = this.phase() === "open" ? this.showIssue() : null;
-    if (refused) return refused;
-    for (let n = 0; n < 3 && this.phase() === "open"; n++) {
+    for (let n = 0; n < 4; n++) {
+      // Everything ticked is stored first; the training closes after that.
+      await this.work();
+      if (this.phase() !== "open") break;
+      const refused = this.showIssue();
+      if (refused) return refused;
       if (this.op || this.missing()) return this.state.failure ?? NOT_SAVED;
-      if (!this.state.workoutId) return "Hake zuerst einen Satz ab.";
+      const id = this.state.workoutId;
+      if (!id) return "Hake zuerst einen Satz ab.";
+      // One look before the end: the summary shows what is stored, also what
+      // another card or the chat changed meanwhile.
+      try {
+        this.take(id, await this.options.calls.read({ workout_id: id }));
+      } catch {
+        return END_LOST;
+      }
+      if (this.phase() !== "open") break;
+      const changed = this.showIssue();
+      if (changed) return changed;
+      if (this.missing()) continue;
       this.twins = null;
       this.op = this.write("complete_workout", {
-        workout_id: this.state.workoutId,
+        workout_id: id,
         expected_row_revision: this.revision,
         ...rpeInput(this.state.rpe),
         ...answer,
       });
       await this.work();
       if (this.twins) return this.askTwin(this.twins);
-      if (this.op) return "Das Beenden kam nicht an. Tippe noch einmal darauf.";
-      if (this.state.failure) return this.state.failure;
+      if (this.op) return END_LOST;
+      if (this.phase() === "open" && this.state.failure)
+        return this.state.failure;
     }
     return this.phase() === "saved"
       ? null
@@ -967,27 +1109,26 @@ export class TrainingSync {
   /** The same session is already saved for the day, e.g. by the watch. */
   private async askTwin(details: readonly string[]): Promise<SaveOutcome> {
     const id = savedTwinId(details);
-    let revision: number | undefined;
+    let twin: WorkoutContext["workout"] = null;
     try {
       if (id)
-        revision = (await this.options.calls.read({ workout_id: id })).workout
-          ?.row_revision;
+        twin = (await this.options.calls.read({ workout_id: id })).workout;
     } catch {
-      return "Das Beenden kam nicht an. Tippe noch einmal darauf.";
+      return END_LOST;
     }
     return {
-      question: `„${this.options.session.session_name}“ ist für ${this.state.date === this.options.today() ? "heute" : "diesen Tag"} schon gespeichert.`,
+      question: `„${this.options.session.session_name}“ ist für ${this.state.date === this.options.today() ? "heute" : "diesen Tag"} schon gespeichert.${twin?.client_session_id ? " Beim Ersetzen fallen die Messwerte der Uhr weg." : ""}`,
       choices: [
-        ...(id && revision
+        ...(id && twin
           ? [
               {
                 label: "Gespeichertes ersetzen",
                 kind: "primary" as const,
                 run: () =>
-                  this.finish({
-                    replaces_workout_id: id,
-                    replaced_row_revision: revision,
-                  }),
+                  this.finish(
+                    { confirm_duplicate: true },
+                    { id, revision: twin.row_revision },
+                  ),
               },
             ]
           : []),
@@ -1004,7 +1145,7 @@ export class TrainingSync {
   /** Throws the training away; its sets no longer count. */
   async discard(): Promise<string | null> {
     this.stopping = true;
-    this.patch({ ending: true });
+    this.patch(this.end());
     try {
       if (this.typingTimer) clearTimeout(this.typingTimer);
       // A write without an answer first: it may have opened the training.
@@ -1024,12 +1165,17 @@ export class TrainingSync {
       }
       if (this.phase() === "discarded") return null;
       return this.phase() === "open"
-        ? "Das Verwerfen kam nicht an. Versuche es noch einmal."
+        ? DISCARD_LOST
         : "Dieses Training ist inzwischen beendet. Du findest es in deinen Einheiten.";
     } finally {
       this.stopping = false;
-      this.patch({ ending: this.isEnding() });
+      this.patch(this.end());
     }
+  }
+
+  /** The user does not want the ticks of a training closed elsewhere. */
+  abandon() {
+    if (this.state.phase === "closed") this.patch({ phase: "discarded" });
   }
 
   /** The ticks of a training closed elsewhere become one of their own. */
@@ -1037,6 +1183,7 @@ export class TrainingSync {
     if (this.state.phase !== "closed") return;
     this.options = { ...this.options, separate: true };
     this.revision = 0;
+    this.op = null;
     this.patch({
       phase: "open",
       workoutId: null,
@@ -1058,6 +1205,14 @@ export class TrainingSync {
     this.typed();
   }
 }
+
+/** What the user entered in a row. */
+const entered = ({ kg, reps, seconds, effort }: SetRow) => ({
+  kg,
+  reps,
+  ...(seconds !== undefined ? { seconds } : {}),
+  ...(effort ? { effort } : {}),
+});
 
 /** Open rows of a swapped exercise, shaped like its stored set. */
 const extraSetRows = (e: SessionExercise, count: number): SetRow[] => {

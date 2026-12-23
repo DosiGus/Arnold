@@ -7,11 +7,15 @@ import {
 } from "../src/shared/mobility-catalog";
 import type {
   ProposedExercise,
+  WorkoutContext,
   WriteResponse,
 } from "../src/shared/workout-contract";
 import { TrainingScreen } from "../src/views/live/training-screen";
 import { routineDay, type Routine } from "../src/views/model/mobility";
-import { TrainingSync } from "../src/views/model/training-sync";
+import {
+  TrainingSync,
+  type TrainingCalls,
+} from "../src/views/model/training-sync";
 import { SessionChecklist } from "../src/views/onboarding/screens";
 
 vi.mock("skybridge/web", () => ({
@@ -60,7 +64,30 @@ const training = (answers: boolean) =>
     today: () => "2026-12-20",
     timezone: "Europe/Berlin",
     calls: {
-      read: () => Promise.reject(new Error("unused")),
+      // The one look before the end: the first set, as it was sent.
+      read: async () =>
+        ({
+          workout: {
+            status: "in_progress",
+            row_revision: 1,
+            workout_date_local: "2026-12-20",
+          },
+          sets: [
+            {
+              set_id: "set-0",
+              row_revision: 1,
+              status: "active",
+              plan_item_id: "pi-bench",
+              exercise_id: "bench",
+              exercise_order: 1,
+              set_number: 1,
+              reps: 8,
+              load_kg: 60,
+              rir: null,
+              side: "both",
+            },
+          ],
+        }) as unknown as WorkoutContext,
       write: (_tool, args) =>
         answers
           ? Promise.resolve({
@@ -140,6 +167,30 @@ describe("the running training", () => {
     expect(page).toContain("8 × 60 kg");
     expect(page).toContain("Zum Dashboard");
   });
+});
+
+it("says when a finished training counts, and leaves the end free to tap again", async () => {
+  const t = training(true);
+  t.tick(row(t, 0), true);
+  await t.work();
+  expect(html(t)).toContain("sobald du das Training beendest");
+  // The end gets no answer.
+  const lost = training(true);
+  const calls = (
+    lost as unknown as { options: { calls: { write: TrainingCalls["write"] } } }
+  ).options.calls;
+  const write = calls.write;
+  calls.write = (tool, args) =>
+    tool === "complete_workout"
+      ? Promise.reject(new Error("timeout"))
+      : write(tool, args);
+  lost.tick(row(lost, 0), true);
+  await lost.finish();
+  const page = html(lost);
+  expect(page).toContain("Das Beenden kam nicht an");
+  const end = page.lastIndexOf("Training beenden");
+  const button = page.slice(page.lastIndexOf("<button", end), end);
+  expect(button).not.toMatch(/\sdisabled(=""|\s|>)|data-loading="true"/);
 });
 
 describe("the routine checklist", () => {

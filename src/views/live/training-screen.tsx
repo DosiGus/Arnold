@@ -75,7 +75,7 @@ export function TrainingScreen({
     training.snapshot,
     training.snapshot,
   );
-  const { exercises, rows, phase, ending } = state;
+  const { exercises, rows, phase, ending, closing, pending } = state;
   const [message, setMessage] = useState<string | null>(null);
   const [question, setQuestion] = useState<SaveQuestion | null>(null);
   const [discarding, setDiscarding] = useState(false);
@@ -142,6 +142,9 @@ export function TrainingScreen({
           <p role="status" className="m-0 font-medium">
             Training gespeichert.
           </p>
+          {state.failure && (
+            <Alert color="warning" variant="soft" title={state.failure} />
+          )}
           <p className="m-0 text-secondary">{summary.text}</p>
           <ul
             aria-label="Zusammenfassung"
@@ -183,7 +186,15 @@ export function TrainingScreen({
             Als eigenes Training speichern
           </Button>
         )}
-        <Button color="secondary" variant="soft" block onClick={onBack}>
+        <Button
+          color="secondary"
+          variant="soft"
+          block
+          onClick={() => {
+            training.abandon();
+            onBack();
+          }}
+        >
           {phase === "closed" && training.loose() > 0
             ? "Nicht speichern"
             : "Zum Dashboard"}
@@ -273,20 +284,23 @@ export function TrainingScreen({
             ? "Wird gespeichert …"
             : training.unsaved()?.sets.length
               ? "Noch nicht alles gespeichert."
-              : "Abgehakte Sätze sind gespeichert."}
+              : "Abgehakte Sätze sind gespeichert. In Woche, Rekorden und Fortschritt zählen sie, sobald du das Training beendest."}
         </p>
       )}
-      {state.failure && !ending && (
+      {state.failure && !closing && (
         <>
           <Alert color="danger" variant="soft" title={state.failure} />
-          <Button
-            color="secondary"
-            variant="soft"
-            block
-            onClick={() => void training.work()}
-          >
-            Erneut speichern
-          </Button>
+          {/* An end is sent again with its own button below. */}
+          {!pending && (
+            <Button
+              color="secondary"
+              variant="soft"
+              block
+              onClick={() => void training.work()}
+            >
+              Erneut speichern
+            </Button>
+          )}
         </>
       )}
       {message && message !== state.failure && (
@@ -326,8 +340,8 @@ export function TrainingScreen({
             color="primary"
             size="lg"
             block
-            disabled={done === 0}
-            loading={ending && !discarding}
+            disabled={done === 0 || pending === "discard"}
+            loading={closing && !discarding}
             onClick={() => void settle(() => training.finish())}
           >
             Training beenden
@@ -337,7 +351,9 @@ export function TrainingScreen({
               color="danger"
               variant={discarding ? "soft" : "ghost"}
               block
-              disabled={ending || (discarding && !discardArmed)}
+              disabled={
+                closing || pending === "finish" || (discarding && !discardArmed)
+              }
               onClick={() => {
                 setMessage(null);
                 if (!discarding) return setDiscarding(true);
@@ -610,6 +626,24 @@ function SetLine({
         <p role="alert" className="m-0 text-sm text-danger">
           {issue.text}
         </p>
+      )}
+      {issue?.kind === "conflict" && (
+        <div className="grid grid-cols-2 gap-2">
+          {[false, true].map((mine) => (
+            <Button
+              key={String(mine)}
+              color={mine ? "secondary" : "primary"}
+              variant={mine ? "soft" : "solid"}
+              size="sm"
+              block
+              aria-label={`${mine ? issue.yes : issue.keep}: ${name}`}
+              disabled={!armed || disabled}
+              onClick={() => change(() => training.resolve(id, mine))}
+            >
+              {mine ? issue.yes : issue.keep}
+            </Button>
+          ))}
+        </div>
       )}
       {issue?.kind === "ask" && (
         <div className="grid grid-cols-2 gap-2">

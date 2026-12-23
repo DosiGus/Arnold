@@ -13,7 +13,8 @@ import {
   cardMessage,
   effortRow,
   issueOf,
-  openWorkoutOf,
+  openTrainingOf,
+  openWorkoutsOf,
   rowsOf,
   savedTwinId,
   setInput,
@@ -201,7 +202,49 @@ describe("an open training", () => {
         w("new", "in_progress", "2026-11-20T10:00:00Z"),
       ],
     } as unknown as WorkoutContext;
-    expect(openWorkoutOf(context)?.workout_id).toBe("new");
+    expect(openWorkoutsOf(context).map((x) => x.workout_id)).toEqual([
+      "new",
+      "old",
+    ]);
+  });
+});
+
+describe("which open training counts", () => {
+  const w = (workout_id: string, date: string, created: string) => ({
+    workout_id,
+    status: "in_progress",
+    session_id: "s-1",
+    workout_date_local: date,
+    created_at_utc: created,
+  });
+  const find = (workouts: unknown[], filled: string[]) =>
+    openTrainingOf(
+      { workouts } as unknown as WorkoutContext,
+      "s-1",
+      "2026-12-20",
+      async ({ workout_id }) => ({
+        sets: (filled.includes(workout_id)
+          ? [{ status: "active" }]
+          : [{ status: "voided" }]) as WorkoutContext["sets"],
+      }),
+    );
+  const today = w("today", "2026-12-20", "2026-12-20T10:00:00Z");
+  const yesterday = w("yesterday", "2026-12-19", "2026-12-19T10:00:00Z");
+  const older = w("older", "2026-12-18", "2026-12-18T10:00:00Z");
+
+  it("asks only about one with sets, however many empty ones there are", async () => {
+    expect(await find([yesterday], [])).toBeNull();
+    expect(await find([yesterday, older], ["older"])).toMatchObject({
+      workout: { workout_id: "older" },
+      ask: true,
+    });
+  });
+
+  it("uses today's again, also when it is empty", async () => {
+    expect(await find([yesterday, today], ["yesterday"])).toMatchObject({
+      workout: { workout_id: "today" },
+      ask: false,
+    });
   });
 });
 
