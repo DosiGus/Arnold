@@ -2098,8 +2098,10 @@ function PlanExplanationRow({
                 <ul className="m-0 flex list-none flex-col gap-2 p-0">
                   {findings.map((f) => (
                     <li key={f.key} className="flex flex-col gap-0.5 text-sm">
-                      <span className="text-secondary">{f.message}</span>
-                      {f.hint && <span className="text-xs">{f.hint}</span>}
+                      <span>{f.message}</span>
+                      {f.hint && (
+                        <span className="text-secondary">{f.hint}</span>
+                      )}
                     </li>
                   ))}
                 </ul>
