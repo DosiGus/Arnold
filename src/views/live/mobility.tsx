@@ -14,6 +14,7 @@ import {
   logMobilityInput,
   routineDay,
   routinesOf,
+  savedExercises,
 } from "../model/mobility.js";
 import { ScreenHeader, SessionChecklist } from "../onboarding/screens.js";
 import { dataChanged } from "./data-changed.js";
@@ -87,6 +88,7 @@ export function LiveMobilityScreen({
     );
   const key = `mobility:${overview.today.date_local}:${routine.session_id}`;
   const draft = draftOf<Record<string, boolean>>(key);
+  const total = routine.template.items.length;
   return (
     <DataLLM
       content={`Routinen-Karte: ${routine.session_name}, heute ${routine.done ? "erledigt" : "offen"}.`}
@@ -99,10 +101,11 @@ export function LiveMobilityScreen({
           live={{
             initial: draft.value ?? {},
             saved: routine.done,
+            savedCount: savedExercises(overview, routine),
             onChange: (done) => {
               draft.value = done;
             },
-            onFinish: async () => {
+            onFinish: async (count) => {
               try {
                 await log.call(
                   logMobilityInput(
@@ -110,9 +113,11 @@ export function LiveMobilityScreen({
                       id: routine.session_id,
                       kind: routine.kind,
                       date: overview.today.date_local,
+                      ...(count < total ? { exercisesDone: count } : {}),
                     },
                     timezone,
-                    draft.requestId,
+                    // Another number of exercises is another write.
+                    `${draft.requestId}-${count}`,
                   ),
                 );
               } catch (e) {
