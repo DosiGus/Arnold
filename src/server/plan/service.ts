@@ -169,6 +169,7 @@ import {
   rebindSessions,
   settleRunAnchors,
   followWeekdayNames,
+  nameWithoutDay,
   unitWeekdays,
   type DraftModel,
   DAY_NAMES,
@@ -198,7 +199,7 @@ export interface CreateFromScaffoldInput {
   explanation?: PlanExplanation;
   /**
    * The version this build replaces, for the days the user moved units to.
-   * Absent: the newest version of `plan_family_id` that is not archived.
+   * Absent: the active version of `plan_family_id`, never a draft.
    */
   previous_plan_version_id?: string;
   /** Builds and checks only; nothing is written (proposal in the setup). */
@@ -620,20 +621,58 @@ export class TrainingPlanService {
     };
   }
 
-  /** The hard findings of a version judged as Arnold's own build. */
-  private hardFindings(
+  /** The findings of a version judged as Arnold's own build. */
+  private buildFindings(
     dataset: ArnoldDataset,
     plan: ArnoldPlanVersion,
     profile: PlannerProfile | null,
-  ): string[] {
+  ) {
     const rules = this.rulesFor(dataset, plan, dataset.planItems, profile);
     if (rules?.scaffold?.kind !== "planned") return [];
     return this.evaluate(projectVersion(dataset, plan), dataset, {
       ...rules,
       context: { ...rules.context, user_changed: false },
-    })
-      .findings.filter((f) => f.class === "hard")
+    }).findings;
+  }
+
+  /** The hard ones of `buildFindings`, as keys. */
+  private hardFindings(
+    dataset: ArnoldDataset,
+    plan: ArnoldPlanVersion,
+    profile: PlannerProfile | null,
+  ): string[] {
+    return this.buildFindings(dataset, plan, profile)
+      .filter((f) => f.class === "hard")
       .map(findingKey);
+  }
+
+  /**
+   * A plan of its own has no scaffold, so nothing would hold what the build
+   * broke: such a draft is not copied into one until it is fixed.
+   */
+  private assertNothingBuiltIn(
+    dataset: ArnoldDataset,
+    source: ArnoldPlanVersion,
+    profile: PlannerProfile | null,
+  ) {
+    if (source.status === "active") return;
+    const builtIn = this.builtInOf(dataset, source, profile);
+    if (!builtIn.length) return;
+    const projected = projectVersion(dataset, source);
+    const reasons = blockingReasons(
+      projected,
+      this.checked(
+        projected,
+        dataset,
+        undefined,
+        this.rulesFor(dataset, source, dataset.planItems, profile),
+      ),
+    ).filter(({ code }) => builtIn.some((key) => key.startsWith(`${code}|`)));
+    throw planError(
+      "PLAN_INVALID",
+      `${refusalText("Aus diesem Entwurf entsteht noch kein eigener Plan.", reasons)} Behebe das zuerst im Entwurf und kopiere ihn dann. Es wurde nichts gespeichert.`,
+      reasons.map(({ code, text }) => `PLAN_RULE_VIOLATION: ${code}: ${text}`),
+    );
   }
 
   /** What is built in to a stored version: recorded, or all of an untouched build. */
@@ -1357,24 +1396,102 @@ export class TrainingPlanService {
     }
   }
 
-  /** The moves of `keptDayMoves` for a new build; none without a version before. */
-  private keptDays(
+  /**
+   * Puts the sessions of a new build on the days the user gave them in the
+   * version before. They are the user's choice, so only what this build broke
+   * on its own locks. A week the user never saw (another session makes room)
+   * is taken only when it breaks nothing. Returns what the user is told.
+   */
+  private keepDays(
     input: CreateFromScaffoldInput,
     dataset: ArnoldDataset,
     model: DraftModel,
-  ): DayMove[] {
-    const family = dataset.plans.filter(
-      (p) => p.plan_family_id === input.plan_family_id,
-    );
+    profile: PlannerProfile,
+    ctx: EditContext,
+    now: string,
+  ): string[] {
+    // A draft left lying was never the user's plan: only the active version,
+    // or the one the caller names.
     const previous =
       input.previous_plan_version_id !== undefined
         ? findPlan(dataset, input.previous_plan_version_id)
-        : family
-            .filter((p) => p.status !== "archived")
-            .sort((a, b) => b.version_no - a.version_no)[0];
-    return previous
-      ? keptDayMoves(model, previous, projectVersion(dataset, previous))
-      : [];
+        : dataset.plans.find(
+            (p) =>
+              p.status === "active" &&
+              p.plan_family_id === input.plan_family_id,
+          );
+    if (!previous) return [];
+    const { groups, dropped } = keptDayMoves(
+      model,
+      previous,
+      projectVersion(dataset, previous),
+    );
+    const move = (target: DraftModel, moves: readonly DayMove[]) => {
+      const before = unitWeekdays(target);
+      moveUnits(target, moves, ctx);
+      settleRunAnchors(target, before);
+      followWeekdayNames(target, before);
+      finalizeModel(target, now);
+    };
+    const findings = (of: DraftModel, codes: readonly string[] = []) =>
+      this.buildFindings(this.candidateDataset(dataset, of), of.plan, profile)
+        .filter((f) => f.class === "hard" || codes.includes(f.code))
+        .map(findingKey);
+    const builtIn = findings(model);
+    const taken: DayMove[] = [];
+    for (const { moves } of groups.filter((g) => g.asBefore)) {
+      move(model, moves);
+      taken.push(...moves);
+    }
+    for (const { moves } of groups.filter((g) => !g.asBefore)) {
+      const trial = structuredClone(model);
+      move(trial, moves);
+      const legs = ["heavy_legs_back_to_back"];
+      const before = findings(model, legs);
+      if (findings(trial, legs).every((key) => before.includes(key))) {
+        move(model, moves);
+        taken.push(...moves);
+      } else
+        dropped.push(
+          ...moves
+            .filter((m) => m.wished)
+            .map((m) => ({
+              name: nameWithoutDay(model.sessionNames.get(m.session_id)!),
+              weekday: m.weekday,
+            })),
+        );
+    }
+    if (taken.length)
+      model.plan = withBuiltInFindings(
+        model.plan,
+        builtInAfter(builtIn, builtIn, findings(model), [
+          { type: "set_session_weekday" },
+        ]),
+      );
+    const list = (items: readonly { name: string; weekday: number }[]) =>
+      items
+        .map(({ name, weekday }) => `${name} am ${DAY_NAMES[weekday - 1]}`)
+        .join(", ");
+    const named = (wished: boolean) =>
+      list(
+        taken
+          .filter((m) => m.wished === wished)
+          .map((m) => ({
+            name: nameWithoutDay(model.sessionNames.get(m.session_id)!),
+            weekday: m.weekday,
+          })),
+      );
+    return [
+      ...(named(true)
+        ? [`Wie in deinem bisherigen Plan gelegt: ${named(true)}.`]
+        : []),
+      ...(named(false) ? [`Dafür mitverschoben: ${named(false)}.`] : []),
+      ...(dropped.length
+        ? [
+            `Nicht übernommen, weil es nicht in die neue Woche passt: ${list(dropped)}. Du kannst die Einheit im neuen Plan selbst verschieben.`,
+          ]
+        : []),
+    ];
   }
 
   /** Rows, check and audit of `createFromScaffold` (Handbuch 4.6). */
@@ -1627,46 +1744,18 @@ export class TrainingPlanService {
       ...(overrides.length ? { overrides } : {}),
     };
 
-    let changes = finalizeModel(model, now);
-    // The days the user gave single units in the version before stay. They
-    // are the user's choice, so only what this build broke on its own locks.
-    const moves = this.keptDays(input, dataset, model);
-    if (moves.length) {
-      const builtIn = this.hardFindings(
-        this.candidateDataset(dataset, model),
-        model.plan,
-        scaffold.profile,
-      );
-      const before = unitWeekdays(model);
-      moveUnits(model, moves, ctx);
-      settleRunAnchors(model, before);
-      followWeekdayNames(model, before);
-      changes = finalizeModel(model, now);
-      const after = this.hardFindings(
-        this.candidateDataset(dataset, model),
-        model.plan,
-        scaffold.profile,
-      );
-      model.plan = withBuiltInFindings(
-        model.plan,
-        builtInAfter(builtIn, builtIn, after, [
-          { type: "set_session_weekday" },
-        ]),
-      );
-      changes[0] = {
-        table: "plans",
-        before: model.planOriginal,
-        after: model.plan,
-      };
-      warnings.push(
-        `Wie in deinem bisherigen Plan gelegt: ${moves
-          .filter((m) => m.wished)
-          .map(
-            (m) =>
-              `${model.sessionNames.get(m.session_id)} am ${DAY_NAMES[m.weekday - 1]}`,
-          )
-          .join(", ")}.`,
-      );
+    const changes = finalizeModel(model, now);
+    const kept = this.keepDays(
+      input,
+      dataset,
+      model,
+      scaffold.profile,
+      ctx,
+      now,
+    );
+    if (kept.length) {
+      warnings.push(...kept);
+      changes.splice(0, changes.length, ...finalizeModel(model, now));
     }
     // B-14 (OR-76): an exception with a quantity takes the number of its
     // finding when the caller names none; finalizeModel puts the version's
@@ -1827,6 +1916,8 @@ export class TrainingPlanService {
           "PLAN_VERSION_NOT_FOUND",
           "Die Quell-Planversion existiert nicht.",
         );
+      if (parsed.as_new_family)
+        this.assertNothingBuiltIn(dataset, source, profile);
       model = deriveDraft(ctx, source, {
         asNewFamily: parsed.as_new_family,
         name: parsed.name,

@@ -1200,6 +1200,10 @@ const DAY_SUFFIX = (() => {
   return new RegExp(`^(.+?)(?: \\(${day}\\)|, ${nth} am ${day}| ${day})$`);
 })();
 
+/** "Oberkörper" for "Oberkörper Montag". */
+export const nameWithoutDay = (name: string): string =>
+  DAY_SUFFIX.exec(name)?.[1] ?? name;
+
 /**
  * The planner tells units of one name apart by their weekday ("Oberkörper
  * Montag", "Lockerer Lauf (Samstag)"). A unit that moved takes its new day's
