@@ -146,6 +146,7 @@ import { validateProjection, validatePlanVersion } from "./validation.js";
 import { mobilityValidationIssues } from "./mobility-validation.js";
 import { localDay } from "../run/views.js";
 import { pastSessions } from "../workout/proposal.js";
+import { startLoadFromHistory } from "../../analytics/start-load.js";
 import {
   applyEdit,
   assertWeekdays,
@@ -443,31 +444,6 @@ export type DraftStartLoads = {
 export type DraftStartLoadsProvider = (
   context: unknown,
 ) => Promise<DraftStartLoads | null>;
-
-/**
- * The heaviest working weight of the newest training with this exercise,
- * measured the way the position is; lighter weeks do not count. Null without
- * one: unknown stays unknown, never 0.
- */
-function lastWorkingLoad(
-  dataset: ArnoldDataset,
-  item: ArnoldPlanItem,
-): number | null {
-  const last = pastSessions(dataset, item.exercise_id, {}, 3).find(
-    (s) => !s.lighter,
-  );
-  const loads = (last?.sets ?? []).flatMap((set) =>
-    set.load_basis === item.target_load_basis &&
-    set.load_basis !== "bodyweight_only" &&
-    set.execution_mode === item.target_execution_mode &&
-    set.implement_count === item.target_implement_count &&
-    set.load_kg !== null &&
-    set.load_kg > 0
-      ? [set.load_kg]
-      : [],
-  );
-  return loads.length ? Math.max(...loads) : null;
-}
 
 export class TrainingPlanService {
   readonly mode: WriteMode;
@@ -1691,10 +1667,20 @@ export class TrainingPlanService {
       dataset,
       now,
       id: () => this.newId(),
-      // The user's own history goes before any estimate.
+      // The user's own recent history goes before any estimate.
       ...(operation === "update_plan_draft"
         ? {
-            ownLoad: (item: ArnoldPlanItem) => lastWorkingLoad(dataset, item),
+            ownLoad: (item: ArnoldPlanItem) =>
+              startLoadFromHistory({
+                sessions: pastSessions(
+                  dataset,
+                  item.exercise_id,
+                  {},
+                  Number.MAX_SAFE_INTEGER,
+                ),
+                position: item,
+                today: localDay(now, checkTimezone(dataset)),
+              }),
           }
         : {}),
       ...(startLoads ? { startLoad: startLoads.estimate } : {}),

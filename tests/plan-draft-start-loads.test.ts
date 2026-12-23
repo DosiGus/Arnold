@@ -6,6 +6,7 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { newTrackerDataset } from "../src/server/account/catalog";
+import { startLoadFromHistory } from "../src/analytics/start-load";
 import { createFixtureOnboarding } from "../src/server/onboarding/fixture";
 import { planFixtureDataset } from "../src/server/plan/fixture";
 import type {
@@ -75,14 +76,19 @@ async function draftOfActivePlan() {
   expect(finished.state!.session.status).toBe("COMPLETED");
 
   /** Logs one training, as the chat does. */
-  const train = async (exerciseId: string, loadKg: number) => {
+  const train = async (
+    exerciseId: string,
+    loadKg: number,
+    reps = 8,
+    date = "2026-12-01",
+  ) => {
     const logged = await runtime.service.execute("log_workout", {
       request_id: rid(),
-      workout_date_local: "2026-12-01",
+      workout_date_local: date,
       timezone: "Europe/Berlin",
       session_name: "Frei",
       exercises: [
-        { exercise_id: exerciseId, set_count: 3, reps: 8, load_kg: loadKg },
+        { exercise_id: exerciseId, set_count: 3, reps, load_kg: loadKg },
       ],
     });
     expect(logged.ok, logged.error?.message).toBe(true);
@@ -136,6 +142,25 @@ describe("start weights in a draft of the active plan", () => {
     expect(item("dumbbell-row").target_load_kg).toBe(34);
   });
 
+  it("never takes a heavy single or an old training for a target", async () => {
+    const { edit, item, train, draft } = await draftOfActivePlan();
+    const add = (exercise_id: string) =>
+      edit({
+        type: "add_plan_exercise",
+        session_id: draft().sessions[0]!.session_id,
+        exercise_id,
+        target_sets: 3,
+        rep_min: 8,
+        rep_max: 12,
+      });
+    await train("deadlift", 180, 1);
+    await add("deadlift");
+    expect(item("deadlift").target_load_kg).not.toBe(180);
+    await train("barbell-row", 120, 8, "2021-05-01");
+    await add("barbell-row");
+    expect(item("barbell-row").target_load_kg).not.toBe(120);
+  });
+
   it("leaves an exercise without any basis open, never 0", async () => {
     const { edit, item, draft } = await draftOfActivePlan();
     await edit({
@@ -173,5 +198,76 @@ describe("the figures marked as estimated", () => {
     };
     expect(own("normal")).toBe(true);
     expect(own("heavier")).toBe(false);
+  });
+});
+
+describe("the start weight from history", () => {
+  const set = (load_kg: number, reps: number, load_basis = "total") => ({
+    load_kg,
+    reps,
+    load_basis,
+    execution_mode: "bilateral_simultaneous",
+    implement_count: 1,
+  });
+  const position = {
+    rep_min: 8,
+    target_load_basis: "total",
+    target_execution_mode: "bilateral_simultaneous",
+    target_implement_count: 1,
+  };
+  const today = "2026-12-03";
+
+  it("takes the newest session that reached the range", () => {
+    const sessions = [
+      { date: "2026-12-01", sets: [set(150, 3)] },
+      { date: "2026-11-20", sets: [set(100, 8), set(105, 6)] },
+    ];
+    expect(startLoadFromHistory({ sessions, position, today })).toBe(100);
+  });
+
+  it("ends after twelve weeks", () => {
+    const on = (date: string) =>
+      startLoadFromHistory({
+        sessions: [{ date, sets: [set(100, 8)] }],
+        position,
+        today,
+      });
+    expect(on("2026-09-10")).toBe(100);
+    expect(on("2026-09-09")).toBeNull();
+  });
+
+  it("reads less help as harder", () => {
+    const sessions = [
+      {
+        date: "2026-12-01",
+        sets: [set(30, 8, "assistance"), set(20, 8, "assistance")],
+      },
+    ];
+    expect(
+      startLoadFromHistory({
+        sessions,
+        position: { ...position, target_load_basis: "assistance" },
+        today,
+      }),
+    ).toBe(20);
+  });
+
+  it("counts held seconds for a hold", () => {
+    const sessions = [
+      {
+        date: "2026-12-01",
+        sets: [
+          { ...set(24, 0), duration_s: 40 },
+          { ...set(32, 0), duration_s: 15 },
+        ],
+      },
+    ];
+    expect(
+      startLoadFromHistory({
+        sessions,
+        position: { ...position, rep_min: null, target_seconds: 30 },
+        today,
+      }),
+    ).toBe(24);
   });
 });

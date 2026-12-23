@@ -37,6 +37,7 @@ import {
   type Group,
   type Row,
 } from "./start-load-table.js";
+import { addDays } from "./period.js";
 import { REP_WIDTH_BODYWEIGHT } from "./planner/constants.js";
 
 export const ANCHORS: Record<AnchorGroup, readonly AnchorLift[]> = {
@@ -296,4 +297,68 @@ export function pullUpTooHard(
     BODYWEIGHT_PULL_UPS.has(item.exercise_id) &&
     known.reps - reserve < PULL_UP_MIN_TOP_REPS
   );
+}
+
+/** Older training says too little about today's strength (12 weeks). */
+export const HISTORY_LOAD_MAX_AGE_DAYS = 84;
+
+/** One working set, as far as it says what a weight was worth. */
+export type HistorySet = {
+  reps: number;
+  duration_s?: number | null;
+  load_kg: number | null;
+  load_basis: string;
+  execution_mode: string;
+  implement_count: number;
+};
+
+/**
+ * The start weight from the user's own training: the hardest weight of the
+ * newest session of the last 12 weeks that reached the position's bottom of
+ * the range (its hold time), measured the way the position is. A heavy single
+ * is no weight for eight repetitions. With assistance less help is harder.
+ * Lighter weeks do not count. Null without such a set: unknown stays unknown.
+ */
+export function startLoadFromHistory(input: {
+  /** Newest first. */
+  sessions: readonly {
+    date: string;
+    lighter?: boolean;
+    sets: readonly HistorySet[];
+  }[];
+  position: {
+    rep_min: number | null;
+    target_seconds?: number | null;
+    target_load_basis: string | null;
+    target_execution_mode: string | null;
+    target_implement_count: number | null;
+  };
+  /** Local calendar day. */
+  today: string;
+}): number | null {
+  const { position } = input;
+  if (position.target_load_basis === "bodyweight_only") return null;
+  const from = addDays(input.today, -HISTORY_LOAD_MAX_AGE_DAYS);
+  const reached = (set: HistorySet) =>
+    position.target_seconds != null
+      ? (set.duration_s ?? set.reps) >= position.target_seconds
+      : set.reps >= (position.rep_min ?? 1);
+  for (const session of input.sessions) {
+    if (session.lighter || session.date < from) continue;
+    const loads = session.sets.flatMap((set) =>
+      set.load_basis === position.target_load_basis &&
+      set.execution_mode === position.target_execution_mode &&
+      set.implement_count === position.target_implement_count &&
+      set.load_kg !== null &&
+      set.load_kg > 0 &&
+      reached(set)
+        ? [set.load_kg]
+        : [],
+    );
+    if (loads.length)
+      return position.target_load_basis === "assistance"
+        ? Math.min(...loads)
+        : Math.max(...loads);
+  }
+  return null;
 }
