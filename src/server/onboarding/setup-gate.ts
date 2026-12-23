@@ -9,7 +9,9 @@
  * so the model usually opens the onboarding before it ever gets here.
  *
  * Plan tools are deliberately *not* gated: the onboarding's own plan editor
- * uses them on the draft. Onboarding and account tools are never gated.
+ * uses them on the draft. Neither is `find_exercises`: it reads the catalog
+ * only, and the chat needs it for exercise wishes and goals during the setup.
+ * Onboarding and account tools are never gated.
  * Deployments without a verified account (fixture) report
  * "set up" and are unaffected; see `OnboardingService.setupRequired`.
  */
@@ -22,7 +24,6 @@ export const SETUP_GATED_TOOLS: ReadonlySet<string> = new Set([
   "get_arnold_dashboard",
   "get_arnold_workouts",
   "get_arnold_exercise_progress",
-  "find_exercises",
   "get_next_workout",
   "get_workout",
   "start_workout",
@@ -44,8 +45,31 @@ export const SETUP_GATED_TOOLS: ReadonlySet<string> = new Set([
   "void_body_weight",
 ]);
 
+/**
+ * Open during the setup, but the training itself: with a confirmed plan the
+ * first of these calls finishes the setup as the gated ones do, so "zeig mir
+ * meinen Plan" never answers with a plan that still waits. They never refuse.
+ */
+export const SETUP_SETTLING_TOOLS: ReadonlySet<string> = new Set([
+  "get_training_plan",
+  "list_training_plans",
+  "create_training_plan",
+  "create_plan_version",
+  "create_plan_adjustment",
+  "get_plan_card",
+  "get_run_week",
+  "get_run_profile",
+  "show_arnold_run",
+  "get_mobility_overview",
+  "show_arnold_mobility",
+]);
+
 export const SETUP_REQUIRED_TEXT =
   "SETUP_REQUIRED: Arnold ist für dieses Konto noch nicht eingerichtet. Zuerst show_arnold_onboarding aufrufen: Der Nutzer wählt dort, ob Arnold seinen Plan erstellt oder er seinen eigenen übernimmt. Danach stehen Trainingsüberblick und Training zur Verfügung.";
+
+/** A goal named during the setup is kept with the answers (`added_goals`). */
+export const GOAL_DURING_SETUP_TEXT =
+  "SETUP_REQUIRED: Die Einrichtung läuft noch, deshalb wurde das Ziel nicht angelegt. Es jetzt mit update_onboarding_profile in training.added_goals speichern (bereits gemerkte Ziele mitschicken); Arnold legt es beim Abschluss der Einrichtung an. Dem Nutzer sagen, dass das Ziel vorgemerkt ist.";
 
 type RegisterTool = (
   name: string,
@@ -66,12 +90,25 @@ export function gateUntilSetUp(
 ): McpServer {
   const original = server.registerTool.bind(server) as unknown as RegisterTool;
   const patched: RegisterTool = (name, config, handler) => {
+    if (SETUP_SETTLING_TOOLS.has(name))
+      return original(name, config, async (...args: unknown[]) => {
+        await onboarding.settleConfirmedSetup(context);
+        return handler(...args);
+      });
     if (!SETUP_GATED_TOOLS.has(name)) return original(name, config, handler);
     const gated = async (...args: unknown[]) => {
       if (await onboarding.setupRequired(context))
         return {
           isError: true,
-          content: [{ type: "text" as const, text: SETUP_REQUIRED_TEXT }],
+          content: [
+            {
+              type: "text" as const,
+              text:
+                name === "create_training_goal"
+                  ? GOAL_DURING_SETUP_TEXT
+                  : SETUP_REQUIRED_TEXT,
+            },
+          ],
           _meta: {
             arnold: {
               code: "SETUP_REQUIRED",

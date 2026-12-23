@@ -28,7 +28,10 @@ function recordingServer() {
 }
 
 const onboardingThatSays = (required: boolean) =>
-  ({ setupRequired: async () => required }) as unknown as OnboardingService;
+  ({
+    setupRequired: async () => required,
+    settleConfirmedSetup: async () => {},
+  }) as unknown as OnboardingService;
 
 function register(required: boolean) {
   const { server, handlers } = recordingServer();
@@ -40,6 +43,8 @@ function register(required: boolean) {
     "update_plan_draft",
     "show_arnold_onboarding",
     "connect_google_account",
+    "find_exercises",
+    "create_training_goal",
   ])
     gated.registerTool(name, {}, async () => ({ content: [], ran: name }));
   return handlers;
@@ -61,12 +66,23 @@ describe("before the account is set up", () => {
     }
   });
 
+  it("sends a goal to the answers of the setup instead of losing it", async () => {
+    const result = (await handlers.get("create_training_goal")!()) as {
+      isError: boolean;
+      content: { text: string }[];
+    };
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toContain("training.added_goals");
+  });
+
   it("keeps the onboarding, its plan editor and Google open", async () => {
     for (const name of [
       "get_training_plan",
       "update_plan_draft",
       "show_arnold_onboarding",
       "connect_google_account",
+      // B4: the chat looks up exercise wishes and goals in the setup.
+      "find_exercises",
     ])
       expect(await handlers.get(name)!()).toMatchObject({ ran: name });
   });

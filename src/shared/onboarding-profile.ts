@@ -1200,7 +1200,8 @@ export function mergeProfile(
       else if (reference !== undefined) run.reference = reference;
       if (run.aims?.length === 0) delete run.aims;
       training.run = run;
-    } else training[key] = Array.isArray(value) ? unique(value) : value;
+    } else
+      training[key] = Array.isArray(value) ? unique<unknown>(value) : value;
   }
 
   // Mobility is stored as sent: the patch schema refuses an answer missing a

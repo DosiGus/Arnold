@@ -2850,6 +2850,38 @@ export class TrainingPlanService {
   activateTrainingPlan(input: unknown, context?: unknown) {
     return this.execute("activate_training_plan", input, context);
   }
+  /**
+   * The open drafts these requests created, by the stored receipts, without
+   * the versions in `except`. How the setup tells its own proposals from
+   * drafts the user made elsewhere.
+   */
+  async openDraftsOf(
+    requestIds: readonly string[],
+    except: ReadonlySet<string>,
+    context?: unknown,
+  ) {
+    await this.actor(context);
+    const open = draftPlans(
+      hideTemporary(await this.options.store.read()),
+    ).filter((plan) => !except.has(plan.plan_version_id));
+    if (!open.length) return [];
+    const created = await this.options.store.write(async (tx) => {
+      const ids = new Set<string>();
+      for (const requestId of requestIds) {
+        const result = (await tx.operation(requestId))?.result;
+        if (result && "plan" in result && result.plan)
+          ids.add(result.plan.version.plan_version_id);
+      }
+      return ids;
+    });
+    return open
+      .filter((plan) => created.has(plan.plan_version_id))
+      .map(({ plan_version_id, row_revision }) => ({
+        plan_version_id,
+        row_revision,
+      }));
+  }
+
   archivePlanDraft(input: unknown, context?: unknown) {
     return this.execute("archive_plan_draft", input, context);
   }
