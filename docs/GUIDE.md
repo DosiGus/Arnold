@@ -205,7 +205,7 @@ Karte, Chat und Sprache arbeiten auf demselben Serverzustand; der Text jedes Too
 - **Angaben zurücksetzen** (`restore_previous`) nimmt nach der Einrichtung alle Änderungen an Training, Laufen und Mobility seit dem aktiven Plan zurück, auch im Lauf- und Mobility-Profil, soweit dort noch steht, was die Änderung schrieb. Angaben zur Person bleiben.
 - Die Einrichtung gehört dem Konto: höchstens eine offene, in jedem Chat fortsetzbar, nach dem Abschluss nie wieder. Bis dahin antworten Dashboard und Training mit `SETUP_REQUIRED`. Ein Ziel, das vorher genannt wird, merkt sich `training.added_goals`; angelegt wird es beim Abschluss.
 - Unterbrochene Schritte lassen sich mit derselben `request_id` und der ursprünglichen Revision wiederholen.
-- **Startgewichte** schätzt nur der Server (`src/analytics/start-load.ts`, vorsichtig, mit „≈“), nie das Modell.
+- **Startgewichte** schätzt nur der Server (`src/analytics/start-load.ts`, vorsichtig, mit „≈“), nie das Modell. Das gilt auch für Entwürfe nach der Einrichtung; ein in den letzten 12 Wochen im Wiederholungsbereich bewegtes Gewicht geht der Schätzung vor (`startLoadFromHistory`).
 - Schonbereiche sind eine Trainingsvorliebe, keine Diagnose.
 
 ### Übungskatalog (`src/shared/exercise-starter-catalog.ts`)

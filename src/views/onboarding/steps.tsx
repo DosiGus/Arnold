@@ -1744,14 +1744,17 @@ function VolumeChart({ plan }: { plan: Plan }) {
   );
   const judged = rows.filter(([m, n]) => stateOf(m, n) !== "none");
   const outside = judged.filter(([m, n]) => stateOf(m, n) !== "ok");
+  // Groups without a range have their row too: the count says which it means.
+  const unjudged = rows.length - judged.length;
   const countOf = (state: "solid" | "low" | "high") =>
     judged.filter(([m, n]) => stateOf(m, n) === state).length;
   const summary = judged.length
     ? [
-        `${judged.length - outside.length} von ${judged.length} im Zielbereich`,
+        `${judged.length - outside.length} von ${judged.length}${unjudged ? " mit Ziel" : ""} im Zielbereich`,
         countOf("solid") > 0 && `${countOf("solid")} solide Basis`,
         countOf("low") > 0 && `${countOf("low")} wenig`,
         countOf("high") > 0 && `${countOf("high")} darüber`,
+        unjudged > 0 && `${unjudged} ohne Ziel`,
       ]
         .filter(Boolean)
         .join(" · ")

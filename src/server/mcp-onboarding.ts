@@ -576,7 +576,7 @@ export function registerOnboardingTools(
     "get_exercise_alternatives",
     {
       description:
-        "Nur für die Vorschlagskarte der Einrichtung: bis zu sechs ähnliche Übungen für eine Übung des Planentwurfs (plan_item_id), passend zu Trainingsort und Geräten, ohne Übungen derselben Einheit und ohne gemiedene Übungen. Ändert nichts; getauscht wird mit update_plan_draft und replace_plan_exercise.",
+        "Nur für die Plan-Karten: zu einer Übung (plan_item_id) bis zu sechs ähnliche, und in offered alle wählbaren Übungen zum Tauschen oder, mit session_id, zum Hinzufügen; passend zu Trainingsort und Geräten, ohne Übungen derselben Einheit und ohne gemiedene Übungen. Ändert nichts; geändert wird mit update_plan_draft.",
       inputSchema: ExerciseAlternativesInputSchema,
       outputSchema: ExerciseAlternativesSchema,
       _meta: { ui: { visibility: ["app"] } },
@@ -589,9 +589,11 @@ export function registerOnboardingTools(
         );
         return ok(
           found,
-          found.alternatives.length
-            ? `${found.alternatives.length} Alternativen.`
-            : "Keine passende Alternative.",
+          !found.plan_item_id
+            ? `${found.offered.length} Übungen zur Auswahl.`
+            : found.alternatives.length
+              ? `${found.alternatives.length} Alternativen.`
+              : "Keine passende Alternative.",
         );
       } catch (error) {
         return failure(error);

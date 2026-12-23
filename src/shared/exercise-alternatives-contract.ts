@@ -1,24 +1,32 @@
 /**
- * `get_exercise_alternatives` (OBP-005, app only): what the setup's proposal
- * card offers when the user swaps one exercise of the draft. Read only; the
- * swap itself is `update_plan_draft` with `replace_plan_exercise`.
+ * `get_exercise_alternatives` (OBP-005, app only): what the plan's cards offer
+ * when the user swaps or adds an exercise. Read only; the change itself is
+ * `update_plan_draft` with `replace_plan_exercise` or `add_plan_exercise`.
  */
 import { z } from "zod";
 import { ArnoldIdSchema } from "./arnold-schema-v1.js";
 
-export const ExerciseAlternativesInputSchema = z.strictObject({
-  /** A position of the setup's draft, or of the plan version named below. */
-  plan_item_id: ArnoldIdSchema,
-  /** The plan screen of the dashboard: the user's own version the position is in. */
-  plan_version_id: ArnoldIdSchema.optional(),
-});
+export const ExerciseAlternativesInputSchema = z
+  .strictObject({
+    /** Swapping: a position of the setup's draft, or of the version below. */
+    plan_item_id: ArnoldIdSchema.optional(),
+    /** Adding: the session the exercise would join. */
+    session_id: ArnoldIdSchema.optional(),
+    /** The plan screen of the dashboard: the user's own version. */
+    plan_version_id: ArnoldIdSchema.optional(),
+  })
+  .refine(
+    (input) =>
+      (input.plan_item_id === undefined) !== (input.session_id === undefined),
+    { message: "Genau eines: plan_item_id oder session_id." },
+  );
 export type ExerciseAlternativesInput = z.infer<
   typeof ExerciseAlternativesInputSchema
 >;
 
 export const ExerciseAlternativesSchema = z.strictObject({
-  plan_item_id: ArnoldIdSchema,
-  /** Up to six, best first; none fit the place, the session or the avoided. */
+  plan_item_id: ArnoldIdSchema.optional(),
+  /** Up to six, best first; empty when adding, or when none fits. */
   alternatives: z
     .array(
       z.strictObject({
@@ -28,5 +36,21 @@ export const ExerciseAlternativesSchema = z.strictObject({
       }),
     )
     .max(6),
+  /**
+   * Every exercise the user may pick here, by the same filters: what the
+   * card's search looks through. The card knows the catalog's names; only
+   * the user's own exercises carry theirs.
+   */
+  offered: z
+    .array(
+      z.strictObject({
+        exercise_id: ArnoldIdSchema,
+        /** A hold exercise: its usual seconds. */
+        hold_s: z.number().int().positive().optional(),
+        name_de: z.string().optional(),
+        equipment_label: z.string().optional(),
+      }),
+    )
+    .default([]),
 });
 export type ExerciseAlternatives = z.infer<typeof ExerciseAlternativesSchema>;

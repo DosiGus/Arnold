@@ -153,6 +153,7 @@ import { weightStep } from "../../analytics/progression.js";
 import { similarExercises } from "../../shared/exercise-alternatives.js";
 import {
   highLoadIds,
+  traitRowOf,
   mediumLoadAreas,
 } from "../../analytics/planner/exercise-traits.js";
 import {
@@ -546,6 +547,37 @@ function planOutdated(session: OnboardingRecord["session"]): boolean {
   );
 }
 
+/**
+ * The exercises a card may offer, of the same sort of work: the catalog's and
+ * the user's own (one that states no kind counts as strength).
+ */
+function offeredOf(
+  excluded: ReadonlySet<string>,
+  fast: boolean,
+  catalog: readonly ArnoldExercise[],
+) {
+  const starters = STARTER_EXERCISES.filter(
+    (e) => !excluded.has(e.exercise_id) && (e.kind !== "strength") === fast,
+  ).map(({ exercise_id }) => {
+    const hold_s = traitRowOf(exercise_id)?.hold_s;
+    return { exercise_id, ...(hold_s ? { hold_s } : {}) };
+  });
+  const own = catalog
+    .filter(
+      (e) =>
+        e.status === "active" &&
+        !excluded.has(e.exercise_id) &&
+        !starterExercise(e.exercise_id) &&
+        ((e.kind ?? "strength") !== "strength") === fast,
+    )
+    .map((e) => ({
+      exercise_id: e.exercise_id,
+      name_de: e.name_de,
+      equipment_label: e.equipment,
+    }));
+  return [...starters, ...own];
+}
+
 export class OnboardingService {
   readonly mode: "fixture" | "production";
 
@@ -559,8 +591,8 @@ export class OnboardingService {
   }
 
   /**
-   * The start weights for the draft of the caller's open setup, or null when
-   * there is no open setup with a draft. The identity comes from the context
+   * The start weights for the caller's drafts, from the answers of their open
+   * or finished setup, or null without one. The identity comes from the context
    * (token), never from an argument; a failing identity throws.
    */
   private async draftStartLoads(
@@ -570,14 +602,15 @@ export class OnboardingService {
     const record = await this.options.repository.findLatestByOwner(
       principal.subject,
     );
-    if (!record || !this.resumable(record)) return null;
-    if (record.session.status === "COMPLETED") return null;
+    // A cancelled or expired setup gives no answers to estimate from.
+    if (
+      !record ||
+      (record.session.status !== "COMPLETED" && !this.resumable(record))
+    )
+      return null;
     await this.options.access.authorize(record, context);
-    const draft = record.session.plan_draft_reference;
-    if (!draft) return null;
     const profile = record.session.profile;
     return {
-      plan_version_id: draft.plan_version_id,
       estimate: (item, exercise) => startLoadFor(profile, exercise, item),
       reps: (item) => cappedPullUpReps(item, profile.training.known_pull_up),
     };
@@ -1849,10 +1882,10 @@ export class OnboardingService {
   }
 
   /**
-   * What the proposal card offers to swap one exercise of the setup's draft
-   * for (OBP-005): up to six similar catalog exercises that fit where the
-   * user trains, without the other exercises of the session and without the
-   * avoided ones. A read.
+   * What the plan's cards offer to swap or add (OBP-005): for a swap up to
+   * six similar catalog exercises, and in both cases every exercise the user
+   * may pick: one that fits where this session takes place, is not in it, not
+   * avoided and not too much for a spared area. A read.
    */
   async exerciseAlternatives(
     raw: unknown,
@@ -1891,18 +1924,23 @@ export class OnboardingService {
         );
     }
     const session = plan.sessions.find((s) =>
-      s.exercises.some(
-        (e) => e.plan_item_id === input.plan_item_id && e.status === "active",
-      ),
+      input.session_id
+        ? s.session_id === input.session_id
+        : s.exercises.some(
+            (e) =>
+              e.plan_item_id === input.plan_item_id && e.status === "active",
+          ),
     );
     if (!session)
       throw fail(
         "VALIDATION_ERROR",
-        "Diese Übung gehört nicht zum Planentwurf der Einrichtung.",
+        input.session_id
+          ? "Diese Einheit gehört nicht zum Plan."
+          : "Diese Übung gehört nicht zum Planentwurf der Einrichtung.",
       );
     const item = session.exercises.find(
       (e) => e.plan_item_id === input.plan_item_id,
-    )!;
+    );
     const training = record?.session.profile.training;
     // Without a setup nothing is known about place and equipment: no filter.
     const possible = record
@@ -1930,8 +1968,16 @@ export class OnboardingService {
         : []),
     ];
     return ExerciseAlternativesSchema.parse({
-      plan_item_id: item.plan_item_id,
-      alternatives: similarExercises(item.exercise_id, { exclude }),
+      ...(item ? { plan_item_id: item.plan_item_id } : {}),
+      alternatives: item ? similarExercises(item.exercise_id, { exclude }) : [],
+      offered: offeredOf(
+        new Set(exclude),
+        // Jumps and fast lifts are dosed differently: they are swapped for
+        // each other, never added with strength sets and repetitions.
+        ((item && starterExercise(item.exercise_id)?.kind) ?? "strength") !==
+          "strength",
+        await this.readCatalog(),
+      ),
     });
   }
 

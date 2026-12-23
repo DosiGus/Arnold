@@ -177,6 +177,8 @@ export function withPlannedSets(
 export interface ProposalOptions {
   /** Only workouts on or before this calendar day. */
   before?: string;
+  /** Only workouts on or after this calendar day. */
+  from?: string;
   /** Leave out this workout, the one being replaced. */
   excludeWorkoutId?: string;
   /** false: last time's values as they were, without a recommendation. */
@@ -209,13 +211,14 @@ export function sidesFor(
 }
 
 /** Completed workouts, newest first; the same day falls back to creation. */
-function completedNewestFirst(data: Data, before?: string) {
+function completedNewestFirst(data: Data, before?: string, from?: string) {
   return data.workouts
     .filter(
       (w) =>
         w.status === "completed" &&
         isStrengthWorkout(w) &&
-        (before === undefined || w.workout_date_local <= before),
+        (before === undefined || w.workout_date_local <= before) &&
+        (from === undefined || w.workout_date_local >= from),
     )
     .sort(
       (a, b) =>
@@ -240,7 +243,11 @@ export function pastSessions(
 ): { date: string; sets: ArnoldSet[]; lighter: boolean }[] {
   const found: { date: string; sets: ArnoldSet[]; lighter: boolean }[] = [];
   const lighter = lighterVersions(data);
-  for (const workout of completedNewestFirst(data, options.before)) {
+  for (const workout of completedNewestFirst(
+    data,
+    options.before,
+    options.from,
+  )) {
     if (found.length >= limit) break;
     if (workout.workout_id === options.excludeWorkoutId) continue;
     const sets = data.sets

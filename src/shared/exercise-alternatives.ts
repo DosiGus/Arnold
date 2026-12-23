@@ -26,7 +26,8 @@ export type ExerciseAlternative = Pick<
   "exercise_id" | "name_de" | "equipment_label"
 >;
 
-const levelOf = (e: StarterExercise) => EXERCISE_LEVELS.indexOf(e.level);
+const levelOf = (e: Pick<StarterExercise, "level">) =>
+  EXERCISE_LEVELS.indexOf(e.level);
 
 /** How many of the source's primary muscles the candidate trains too. */
 const sharedPrimaries = (source: StarterExercise, other: StarterExercise) =>
@@ -61,25 +62,40 @@ const opposed = (a: StarterExercise, b: StarterExercise) => {
   return from !== undefined && to !== undefined && from !== to;
 };
 
+/**
+ * How usual an exercise is in a gym, from the catalog's own fields, compared
+ * in order (higher first): the basic lifts (`featured`), then the easier
+ * level, then the catalog before its later special variants.
+ */
+export const commonness = (
+  e: Pick<StarterExercise, "exercise_id" | "featured" | "level">,
+): number[] => [
+  Number(e.featured),
+  -levelOf(e),
+  Number(!LATER_CATALOG_IDS.has(e.exercise_id)),
+];
+
 /** Compared in order, higher is better. */
 function rank(source: StarterExercise, other: StarterExercise): number[] {
   return [
     Number(pattern(other) === pattern(source)),
     Number(!opposed(source, other)),
+    // The same muscles first; among equally close ones the usual exercise.
     sharedPrimaries(source, other) / source.primary_muscles.length,
     // Less if it is mostly for something else (a get-up for the shoulders).
     sharedPrimaries(source, other) / other.primary_muscles.length,
+    ...commonness(other),
+    Number(other.mechanic === source.mechanic),
     // Sets apart movements of one muscle: a face pull is not a press.
     Number(
       source.secondary_muscles.some((m) => other.secondary_muscles.includes(m)),
     ),
-    Number(other.mechanic === source.mechanic),
     Number(other.muscle_group === source.muscle_group),
-    Number(other.featured),
   ];
 }
 
-const compare = (a: number[], b: number[]) => {
+/** Sorts two rank lists, higher first. */
+export const compareRanks = (a: number[], b: number[]) => {
   const at = a.findIndex((value, i) => value !== b[i]);
   return at < 0 ? 0 : b[at] - a[at];
 };
@@ -109,7 +125,7 @@ export function similarExercises(
       levelOf(other) <= levelOf(source) + 1 &&
       (!available || other.needs.every((need) => available.has(need))),
   )
-    .sort((a, b) => compare(rank(source, a), rank(source, b)))
+    .sort((a, b) => compareRanks(rank(source, a), rank(source, b)))
     .slice(0, MAX_ALTERNATIVES)
     .map(({ exercise_id, name_de, equipment_label }) => ({
       exercise_id,
