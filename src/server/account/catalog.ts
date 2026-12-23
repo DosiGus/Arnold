@@ -21,6 +21,7 @@ export const catalogRequestId = (version = CATALOG_VERSION) =>
  * catalog's to set and to correct. How an exercise is loaded and executed
  * (load basis, execution, implements) is NOT among them: once a row exists
  * those belong to the account, because logged sets were measured that way.
+ * Only an impossible execution is corrected (`executionPossible`).
  */
 function catalogFields(exercise: StarterExercise) {
   return {
@@ -56,6 +57,18 @@ export function catalogRow(
   });
 }
 
+/**
+ * One-sided work has one implement, alternating at most two: the rule of the
+ * plan check and of every logged set. The first catalog broke it for two
+ * split squats, so a plan with them was refused in the accounts of that time.
+ * No set can have been logged that way, which is why such a row is corrected.
+ */
+const executionPossible = (row: ArnoldExercise) =>
+  row.default_execution_mode === "unilateral"
+    ? row.default_implement_count === 1
+    : row.default_execution_mode !== "alternating" ||
+      row.default_implement_count <= 2;
+
 const same = (a: unknown, b: unknown) =>
   JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
@@ -79,7 +92,15 @@ export function catalogChanges(
       changes.push({ before: null, after: catalogRow(exercise, timestamp) });
       continue;
     }
-    const fields = catalogFields(exercise);
+    const fields = {
+      ...catalogFields(exercise),
+      ...(executionPossible(before)
+        ? {}
+        : {
+            default_execution_mode: exercise.execution_mode,
+            default_implement_count: exercise.implement_count,
+          }),
+    };
     const differs = Object.entries(fields).some(
       ([key, value]) => !same(before[key as keyof ArnoldExercise], value),
     );

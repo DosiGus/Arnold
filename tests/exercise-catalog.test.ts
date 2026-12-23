@@ -404,7 +404,7 @@ describe("catalog 4", () => {
   const byId = new Map(STARTER_EXERCISES.map((e) => [e.exercise_id, e]));
 
   it("has 320 active exercises: the 182 of before, in place, and 138 new", () => {
-    expect(CATALOG_VERSION).toBe(5);
+    expect(CATALOG_VERSION).toBe(6);
     expect(STARTER_EXERCISES).toHaveLength(320);
     expect(STARTER_EXERCISES.slice(0, 182).map((e) => e.exercise_id)).toEqual(
       CATALOG_3_IDS,
@@ -557,6 +557,30 @@ describe("bringing an account up to date", () => {
       default_implement_count: 2,
       status: "retired",
     });
+  });
+
+  it("corrects an execution no set and no plan accepts", () => {
+    // As the first catalog wrote both split squats: one-sided, two dumbbells.
+    // Every plan with one of them was refused (Kevin 23.12.2026).
+    const ids = ["bulgarian-split-squat", "dumbbell-split-squat"];
+    const old = ids.map((id) => ({ ...row(id), default_implement_count: 2 }));
+    const changes = catalogChanges(old, LATER);
+    for (const id of ids)
+      expect(changes.find((c) => c.after.exercise_id === id)?.after).toEqual({
+        ...row(id),
+        row_revision: 2,
+        updated_at_utc: LATER,
+      });
+    // The catalog itself has no such row.
+    for (const { after } of catalogChanges([], STAMP)) {
+      if (after.default_execution_mode === "unilateral")
+        expect(after.default_implement_count, after.exercise_id).toBe(1);
+      if (after.default_execution_mode === "alternating")
+        expect(
+          after.default_implement_count,
+          after.exercise_id,
+        ).toBeLessThanOrEqual(2);
+    }
   });
 
   it("leaves the user's own exercises alone", () => {
