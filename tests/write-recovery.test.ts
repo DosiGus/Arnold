@@ -51,6 +51,7 @@ function setup() {
     audit: memory.audit,
     read: () => memory.read(),
     hasOperation: (id) => memory.hasOperation(id),
+    plansCreatedBy: (prefix) => memory.plansCreatedBy(prefix),
     async write(work) {
       const next = fault;
       fault = undefined;

@@ -166,9 +166,11 @@ describe("dataset reads per call", () => {
       ok = (await service.submitPlanProposal(proposal())).ok;
     });
     expect(ok).toBe(true);
-    // The catalog once, and the draft, its place in the week and its check
-    // for the answer. The write itself reads inside its transaction.
-    expect(submit).toBeLessThanOrEqual(5);
+    // The catalog once, the open drafts this proposal may replace, and the
+    // draft, its place in the week and its check for the answer; the database
+    // store reads once for all after the write. The write itself reads inside
+    // its transaction.
+    expect(submit).toBeLessThanOrEqual(6);
     expect(
       await count(() => service.getOnboardingState({})),
     ).toBeLessThanOrEqual(5);

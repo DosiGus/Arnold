@@ -42,6 +42,7 @@ import {
 } from "../../shared/exercise-starter-catalog.js";
 import {
   AgeInputSchema,
+  type AddedGoal,
   BODY_AREA_LABEL,
   BodyWeightSchema,
   environmentOfPlaces,
@@ -287,6 +288,8 @@ export function cardProfileOf(p: OnboardingProfile): CardProfile {
       ? { pullUp: { kg: t.known_pull_up.added_kg, reps: t.known_pull_up.reps } }
       : {}),
     ...(t.goal_opt_out?.length ? { goalOptOut: t.goal_opt_out } : {}),
+    ...(t.added_goals?.length ? { addedGoals: t.added_goals } : {}),
+    ...(t.skipped_questions?.length ? { skipped: t.skipped_questions } : {}),
     ...(t.run?.reference
       ? {
           runRef: {
@@ -568,6 +571,8 @@ export function patchOf(
     training.goal_opt_out = change.goalOptOut?.length
       ? change.goalOptOut
       : null;
+  if (has(change, "addedGoals")) training.added_goals = change.addedGoals ?? [];
+  if (has(change, "skipped")) training.skipped_questions = change.skipped ?? [];
   if (has(change, "pullUp"))
     training.known_pull_up = change.pullUp
       ? { added_kg: change.pullUp.kg, reps: change.pullUp.reps }
@@ -1847,10 +1852,9 @@ export function phaseOf(state: OnboardingState, wearable: Wearable): Phase {
   const s = state.session;
   switch (s.status) {
     case "COMPLETED":
-      // The watch step stays until the watch is paired or skipped.
-      return wearable === "later" || wearable === "paired"
-        ? "done"
-        : "wearable";
+      // Finished: only a pairing the user is in the middle of stays open. A
+      // card opened again never returns to the step that is long done.
+      return wearable === "connect" ? "wearable" : "done";
     case "PLAN_CONFIRMED":
     case "READY_TO_FINISH":
       return "wearable";
@@ -2039,6 +2043,33 @@ export function cardGoalsOf(
               to: formatRunTime(g.target_value),
             },
   );
+}
+
+/** A goal the user named during the setup, in words. */
+export function addedGoalText(goal: AddedGoal): string {
+  const value = String(goal.target_value).replace(".", ",");
+  switch (goal.kind) {
+    case "exercise_load":
+    case "exercise_reps": {
+      const id = goal.exercise_id!;
+      const name =
+        GOAL_LABEL_OF[id] ?? starterExercise(id)?.name_de ?? "Eigene Übung";
+      return `${name}: ${value} ${goal.kind === "exercise_load" ? "kg" : "Wiederholungen"}`;
+    }
+    case "body_weight":
+      return `Körpergewicht: ${value} kg`;
+    case "run_distance":
+      return `Laufstrecke: ${value} km`;
+    case "run_duration":
+      return `Laufdauer: ${value} Minuten`;
+    case "run_time_for_distance": {
+      const metres = goal.run_distance_m!;
+      const distance =
+        RUN_DISTANCE_LABEL[metres] ??
+        `${String(metres / 1000).replace(".", ",")} km`;
+      return `${distance} in ${formatRunTime(goal.target_value)}`;
+    }
+  }
 }
 
 /** True while ChatGPT is building the plan the card asked for. */

@@ -446,6 +446,19 @@ export class PostgresArnoldStore implements ArnoldStore {
     return found.rowCount === 1;
   }
 
+  async plansCreatedBy(requestPrefix: string): Promise<readonly string[]> {
+    const found = await this.db.asUser(this.userId, (client) =>
+      client.query<{ plan_version_id: string }>(
+        `select distinct result #>> '{plan,version,plan_version_id}' as plan_version_id
+           from arnold.operations
+          where user_id = $1 and starts_with(request_id, $2)
+            and result #>> '{plan,version,plan_version_id}' is not null`,
+        [this.userId, requestPrefix],
+      ),
+    );
+    return found.rows.map((row) => row.plan_version_id);
+  }
+
   async write<T>(work: (tx: ArnoldTransaction) => Promise<T>): Promise<T> {
     const { userId, trackerId } = this;
     // Nothing read before this write is handed out after it, whether it

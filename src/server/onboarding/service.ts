@@ -33,10 +33,11 @@
  */
 import { builtInHintKeys } from "../../shared/plan-hint-keys.js";
 import { createHash } from "node:crypto";
-import type { SuggestedGoal } from "../../analytics/goal-suggestions.js";
 import {
+  addedSetupGoals,
   chosenSetupGoals,
   suggestionsForSetup,
+  type SetupGoal,
 } from "../../shared/setup-goals.js";
 import { SETUP_TIME_ZONE } from "../workout/start-weight.js";
 import { logServerError } from "../tool-log.js";
@@ -60,6 +61,7 @@ import {
   WEEKDAYS,
   PlanCardInputSchema,
   PlanCardSchema,
+  type AddedGoal,
   type HandoffStatus,
   type PlanCard,
   type PlanInsights,
@@ -71,6 +73,7 @@ import {
   type OnboardingProfile,
   type OnboardingProfilePatch,
   type OnboardingRun,
+  type Training,
   type OnboardingResponse,
   type OnboardingState,
   type OnboardingStep,
@@ -284,6 +287,16 @@ export interface OnboardingServiceOptions {
     changed?: readonly string[],
   ) => Promise<void>;
   /**
+   * Takes the run and the mobility profile back from the answers `from` to
+   * those of `to`, only where they still hold what `from` wrote. Throws when
+   * a service refused.
+   */
+  restoreProfiles?: (
+    from: Training,
+    to: Training,
+    context: unknown,
+  ) => Promise<void>;
+  /**
    * Hands the mobility answer to the mobility service once the setup is
    * finished and the plan is active. Called whenever the profile holds a
    * mobility answer, a "no" included, so the question is never asked again.
@@ -302,7 +315,7 @@ export interface OnboardingServiceOptions {
    * finished. Absent where a deployment keeps no training data.
    */
   recordSetupGoals?: (
-    goals: readonly SuggestedGoal[],
+    goals: readonly SetupGoal[],
     onboardingSessionId: string,
     context: unknown,
   ) => Promise<void>;
@@ -477,12 +490,18 @@ export const PLAN_OUTDATED =
 
 /**
  * The answers a plan is built from, as one hash. Not part of it: the health
- * notice and the deselected goals, which the plan card itself changes.
+ * notice, the goals (deselected or added) and the questions passed over,
+ * which do not shape the plan.
  * An empty list says the same as no answer.
  */
 function answersHash(profile: OnboardingProfile): string {
   const { health_notice: _notice, ...person } = profile.person;
-  const { goal_opt_out: _goals, ...training } = profile.training;
+  const {
+    goal_opt_out: _goals,
+    added_goals: _added,
+    skipped_questions: _skipped,
+    ...training
+  } = profile.training;
   const answered = (part: object) =>
     Object.fromEntries(
       Object.entries(part).filter(
@@ -495,6 +514,19 @@ function answersHash(profile: OnboardingProfile): string {
     )
     .digest("hex");
 }
+
+/** The plan is confirmed, only the finish is missing. */
+const awaitsFinish = (session: OnboardingRecord["session"]) =>
+  session.confirmed_plan_reference !== null &&
+  (session.status === "PLAN_CONFIRMED" || session.status === "READY_TO_FINISH");
+
+/**
+ * What can be taken back to the active plan: the training answers a plan is
+ * built from. Never the person: weight, height, age and spared areas are
+ * facts about the body, not wishes for a plan.
+ */
+const trainingHash = (profile: OnboardingProfile) =>
+  answersHash({ ...profile, person: {} });
 
 /**
  * A built draft whose answers have changed since: rebuild, never confirm.
@@ -1061,6 +1093,9 @@ export class OnboardingService {
         : {}),
       ...(plan && planOutdated(session)
         ? { plan_outdated: true as const }
+        : {}),
+      ...((await this.answersRestorable(record))
+        ? { answers_restorable: true as const }
         : {}),
       exercise_choices: exerciseChoices(session.profile),
       load_estimates: plan
@@ -1656,7 +1691,9 @@ export class OnboardingService {
    * and fixture deployments have their data already and answer false.
    *
    * Fails closed: if the account cannot be established, the answer is "set up
-   * first", never a tracker for an unknown caller.
+   * first", never a tracker for an unknown caller. A confirmed setup is
+   * finished on the way only for a caller who may (`mayFinish`): a token that
+   * only reads, and the watch, never activate a plan.
    */
   async setupRequired(context?: unknown): Promise<boolean> {
     if (!this.options.access.perOwner) return false;
@@ -1667,10 +1704,77 @@ export class OnboardingService {
       const latest = await this.options.repository.findLatestByOwner(
         principal.subject,
       );
-      return latest?.session.status !== "COMPLETED";
+      if (!latest) return true;
+      const complete =
+        latest.session.status === "COMPLETED" ||
+        (await this.finishConfirmed(latest, context));
+      if (complete) this.settled.add(principal.subject);
+      return !complete;
     } catch {
       return true;
     }
+  }
+
+  /**
+   * True when only the finish is missing: the plan is confirmed, but this
+   * caller could not finish the setup. Decides the wording, never access.
+   */
+  async setupAwaitsFinish(context?: unknown): Promise<boolean> {
+    if (!this.options.access.perOwner) return false;
+    try {
+      const { subject } = await this.establish(context);
+      const latest = await this.options.repository.findLatestByOwner(subject);
+      return latest !== undefined && awaitsFinish(latest.session);
+    } catch {
+      return false;
+    }
+  }
+
+  /** Owners whose setup is known to be completed; that never changes back. */
+  private readonly settled = new Set<string>();
+
+  /**
+   * Finishes a confirmed setup before a tool that is open during the setup
+   * shows or changes the plan. It decides nothing about access and never
+   * fails; a completed setup is looked up once per process.
+   */
+  async settleConfirmedSetup(context?: unknown): Promise<void> {
+    if (!this.options.access.perOwner) return;
+    try {
+      const { subject } = await this.establish(context);
+      if (this.settled.has(subject)) return;
+      await this.setupRequired(context);
+    } catch {
+      // The tool itself refuses a caller who cannot be established.
+    }
+  }
+
+  /**
+   * A confirmed plan makes Arnold usable; the watch step after it is an offer.
+   * Whoever leaves the card there and asks for the training gets the setup
+   * finished on the way, with all checks of `finishSetup`. True once the
+   * setup is completed; a plan that is not (or no longer) confirmed stays
+   * where it is.
+   */
+  private async finishConfirmed(
+    record: OnboardingRecord,
+    context: unknown,
+  ): Promise<boolean> {
+    const confirmed = record.session.confirmed_plan_reference;
+    if (!confirmed || !awaitsFinish(record.session)) return false;
+    if (!this.options.access.mayFinish(context)) return false;
+    const request = {
+      request_id: `setup-open-${confirmed.plan_version_id}-${confirmed.row_revision}`,
+    };
+    const first = await this.finishSetup(request, context);
+    // Another call may have finished it, or only the hand-over of the run or
+    // mobility answers failed: a second finish settles both.
+    const done = first.ok ? first : await this.finishSetup(request, context);
+    if (done.ok) return true;
+    const now = await this.options.repository.findLatestByOwner(
+      record.owner_subject,
+    );
+    return now?.session.status === "COMPLETED";
   }
 
   private async establish(context: unknown): Promise<OnboardingPrincipal> {
@@ -1900,7 +2004,7 @@ export class OnboardingService {
       "update_onboarding_profile",
       raw,
       context,
-      async (input) => {
+      async (input, catalog) => {
         const { record, principal } = await this.open(
           context,
           input.request_id,
@@ -1909,6 +2013,8 @@ export class OnboardingService {
         // that operation has already advanced the revision.
         const patch = input.profile;
         const finished = record.session.status === "COMPLETED";
+        if (input.restore_previous)
+          return this.restorePreviousAnswers(record, principal, input, context);
         if (this.replay(record, input.request_id)) {
           // The answers were stored, the profiles may not have been.
           if (finished)
@@ -1988,6 +2094,12 @@ export class OnboardingService {
           : before;
         // Planner v2 plans only for adults; the answer is not stored then.
         this.assertAdult(profile);
+        if (patch?.training?.added_goals?.length)
+          await this.assertGoalsPossible(
+            patch.training.added_goals,
+            finished,
+            catalog,
+          );
 
         // Only field names and enum or numeric training answers reach the audit
         // trail. Person data and free text are personal and are recorded as
@@ -2034,6 +2146,10 @@ export class OnboardingService {
               path: profile.path,
             }
           : { type: "GO_BACK", step: input.step! };
+        const previous =
+          finished && patch && trainingHash(before) !== trainingHash(profile)
+            ? await this.answersOfActivePlan(record)
+            : record.previous_answers;
 
         const stored = await this.commit(record, event, {
           principal,
@@ -2048,6 +2164,7 @@ export class OnboardingService {
           healthNotice: notice,
           mutate: (next) => ({
             ...next,
+            ...(previous ? { previous_answers: previous } : {}),
             session: { ...next.session, profile },
           }),
         });
@@ -2061,6 +2178,157 @@ export class OnboardingService {
         return { state: await this.project(stored) };
       },
     );
+  }
+
+  /**
+   * Refuses a goal that could not be created at the finish, while the user is
+   * still there to correct it. After the setup goals have their own tool.
+   */
+  private async assertGoalsPossible(
+    goals: readonly AddedGoal[],
+    finished: boolean,
+    catalog: Catalog,
+  ) {
+    if (finished)
+      throw fail(
+        "VALIDATION_ERROR",
+        "Die Einrichtung ist abgeschlossen: Ziele jetzt mit create_training_goal anlegen. Es wurde nichts gespeichert.",
+      );
+    const exercises = await catalog();
+    for (const goal of goals) {
+      if (goal.exercise_id === undefined) continue;
+      const exercise = exercises.find(
+        (e) => e.exercise_id === goal.exercise_id && e.status === "active",
+      );
+      if (!exercise)
+        throw fail(
+          "VALIDATION_ERROR",
+          "Die Übung zu diesem Ziel gibt es nicht. Die exercise_id mit find_exercises suchen. Es wurde nichts gespeichert.",
+          [`exercise_id=${goal.exercise_id}`],
+        );
+      if (
+        goal.kind === "exercise_load" &&
+        (exercise.default_load_basis === "bodyweight_only" ||
+          exercise.default_load_basis === "assistance")
+      )
+        throw fail(
+          "VALIDATION_ERROR",
+          "Für eine Übung mit Körpergewicht oder Unterstützung ein Wiederholungsziel (exercise_reps) setzen. Es wurde nichts gespeichert.",
+        );
+    }
+  }
+
+  private async activePlanVersionId(): Promise<string | null> {
+    return (
+      (await this.options.plans?.list({ statuses: ["active"] }))
+        ?.active_plan_version_id ?? null
+    );
+  }
+
+  /**
+   * What to keep before a finished setup changes: the answers of the active
+   * plan. Several changes in a row keep the first state; once another plan
+   * is active, the answers from before this change are the ones to keep.
+   */
+  private async answersOfActivePlan(
+    record: OnboardingRecord,
+  ): Promise<OnboardingRecord["previous_answers"]> {
+    const active = await this.activePlanVersionId();
+    const kept = record.previous_answers;
+    return kept && kept.active_plan_version_id === active
+      ? kept
+      : { active_plan_version_id: active, profile: record.session.profile };
+  }
+
+  /** True while the kept answers still belong to the active plan. */
+  private async answersRestorable(record: OnboardingRecord) {
+    const kept = record.previous_answers;
+    return (
+      record.session.status === "COMPLETED" &&
+      kept !== undefined &&
+      trainingHash(kept.profile) !== trainingHash(record.session.profile) &&
+      kept.active_plan_version_id === (await this.activePlanVersionId())
+    );
+  }
+
+  /**
+   * Takes the training answers of a finished setup back to those the active
+   * plan was built from, the run and mobility profile included as far as they
+   * still hold what the changed answers wrote. The person stays as it is.
+   *
+   * The profiles come first: an interrupted attempt leaves the offer open,
+   * and repeating it finds them done.
+   */
+  private async restorePreviousAnswers(
+    record: OnboardingRecord,
+    principal: OnboardingPrincipal,
+    input: { request_id: string; expected_revision?: number },
+    context: unknown,
+  ) {
+    if (this.replay(record, input.request_id))
+      return { state: await this.project(record), replayed: true };
+    this.assertRevision(record, input.expected_revision);
+    const kept = record.previous_answers;
+    if (!kept || !(await this.answersRestorable(record)))
+      throw fail(
+        "VALIDATION_ERROR",
+        "Es gibt keine früheren Angaben, die zu deinem aktiven Plan gehören. Es wurde nichts geändert.",
+      );
+    const before = record.session.profile;
+    const {
+      goal_opt_out: _goals,
+      added_goals: _added,
+      skipped_questions: _skipped,
+      ...training
+    } = kept.profile.training;
+    const { goal_opt_out, added_goals, skipped_questions } = before.training;
+    const profile: OnboardingProfile = {
+      path: kept.profile.path,
+      person: before.person,
+      training: {
+        ...training,
+        ...(goal_opt_out ? { goal_opt_out } : {}),
+        ...(added_goals ? { added_goals } : {}),
+        ...(skipped_questions ? { skipped_questions } : {}),
+      },
+      revision: before.revision + 1,
+      updated_at_utc: this.now(),
+    };
+    try {
+      if (!this.options.restoreProfiles)
+        throw new Error("no run and mobility service");
+      await this.options.restoreProfiles(
+        before.training,
+        profile.training,
+        context,
+      );
+    } catch (error) {
+      logServerError("setup: profiles not restored", error);
+      throw new OnboardingError(
+        "PLAN_WRITE_UNAVAILABLE",
+        "Deine Angaben konnten noch nicht zurückgesetzt werden. Bitte gleich noch einmal versuchen.",
+        true,
+      );
+    }
+    const stored = await this.commit(
+      record,
+      {
+        type: "SAVE_PROFILE",
+        profile_complete: isProfileComplete(profile),
+        path: profile.path,
+      },
+      {
+        principal,
+        operationId: input.request_id,
+        auditEvent: "ONBOARDING_PROFILE_UPDATED",
+        reason: "Geänderte Angaben zurückgesetzt.",
+        mutate: ({ previous_answers: _done, ...next }) => ({
+          ...next,
+          session: { ...next.session, profile },
+        }),
+      },
+    );
+    return { state: await this.project(stored) };
   }
 
   /**
@@ -2266,8 +2534,10 @@ export class OnboardingService {
           context,
           input.request_id,
         );
-        if (this.replay(record, input.request_id))
+        if (this.replay(record, input.request_id)) {
+          await this.archiveReplacedProposals(record, context);
           return { state: await this.project(record, catalog), replayed: true };
+        }
         this.assertRevision(record, input.expected_revision, input.request_id);
         const { profile, plan_draft_reference, status } = record.session;
         if (!canBuildOnboardingPlanDirectly(profile))
@@ -2342,11 +2612,13 @@ export class OnboardingService {
         );
         // A lost acknowledgement must replay the original operation even though
         // that operation has already advanced the revision.
-        if (this.replay(record, input.request_id))
+        if (this.replay(record, input.request_id)) {
+          await this.archiveReplacedProposals(record, context);
           return {
             state: await this.project(record, catalog),
             replayed: true,
           };
+        }
         this.assertRevision(record, input.expected_revision, input.request_id);
         if (this.sentTwice(record, input.origin))
           return {
@@ -2451,6 +2723,7 @@ export class OnboardingService {
           input,
           response.result.plan.version,
         );
+        await this.archiveReplacedProposals(stored, context);
         // Own exercises of this proposal are new in the catalog now.
         return {
           state: await this.project(
@@ -2543,6 +2816,52 @@ export class OnboardingService {
         }),
       },
     );
+  }
+
+  /**
+   * Discards the setup's own proposals that a later one replaced or that the
+   * finished setup left behind: an open draft nobody asked for would stand in
+   * the way of every later plan change. Only drafts a setup created count, by
+   * the stored receipts (`onb-plan-…`), so also those of a cancelled or
+   * expired setup and of a step whose session was never saved; a draft the
+   * user made stays. So does an earlier setup's proposal the user worked on
+   * since, and anything edited after the finish (`finished`): no proposal
+   * took its place. Cleaning up never fails the step it belongs to; the next
+   * one tries again.
+   */
+  private async archiveReplacedProposals(
+    record: OnboardingRecord,
+    context: unknown,
+    finished = false,
+  ) {
+    const plans = this.options.plans;
+    if (!plans) return;
+    const began = Date.parse(record.session.created_at_utc);
+    const { plan_draft_reference: draft, confirmed_plan_reference: confirmed } =
+      record.session;
+    const kept = new Set(
+      [draft, confirmed].flatMap((ref) => (ref ? [ref.plan_version_id] : [])),
+    );
+    try {
+      const open = await plans.openDraftsOf("onb-plan-", kept, context);
+      for (const draft of open) {
+        const own = !finished && Date.parse(draft.created_at_utc) >= began;
+        if (draft.edited && !own) continue;
+        const { plan_version_id, row_revision } = draft;
+        const done = await plans.archivePlanDraft(
+          {
+            request_id: `onb-replaced-${plan_version_id}-${row_revision}`,
+            plan_version_id,
+            expected_row_revision: row_revision,
+            reason: "In der Einrichtung durch einen neuen Vorschlag ersetzt.",
+          },
+          context,
+        );
+        if (!done.ok) throw new Error(done.error?.message);
+      }
+    } catch (error) {
+      logServerError("setup: replaced proposal not archived", error);
+    }
   }
 
   /**
@@ -2744,6 +3063,7 @@ export class OnboardingService {
       response.result!.plan!.version,
       builtInHintKeys(response.result!.validation?.findings ?? []),
     );
+    await this.archiveReplacedProposals(stored, context);
     return { state: await this.project(stored, catalog) };
   }
 
@@ -3113,6 +3433,8 @@ export class OnboardingService {
         // it holds.
         await this.applyRunProfile(record.session, context);
         await this.applyMobilityProfile(record.session, context);
+        await this.applySetupGoals(record.session, null, context);
+        await this.archiveReplacedProposals(record, context, true);
         return {
           state: await this.project(record),
           replayed: true,
@@ -3196,6 +3518,7 @@ export class OnboardingService {
         confirmed.plan_version_id,
         context,
       );
+      await this.archiveReplacedProposals(done, context);
       const weight = done.session.profile.person.body_weight_kg;
       if (weight !== undefined && this.options.recordStartWeight)
         // A convenience on top of a finished setup: the setup is stored and
@@ -3213,37 +3536,56 @@ export class OnboardingService {
   }
 
   /**
-   * Creates the suggested goals the user kept. Like the start weight a
-   * convenience on top of a finished setup: a refusal leaves the setup
-   * finished. The request ids make a repeated finish create each at most once.
+   * Creates the suggested goals the user kept and the goals named during the
+   * setup. Like the start weight an addition to a finished setup: a refusal
+   * leaves the setup finished. The request ids make a repeated finish create
+   * each at most once; without a plan version only the named goals are
+   * repeated, the suggestions belong to the first finish.
    */
   private async applySetupGoals(
     session: OnboardingRecord["session"],
-    planVersionId: string,
+    planVersionId: string | null,
     context: unknown,
   ) {
-    if (!this.options.recordSetupGoals) return;
+    const record = this.options.recordSetupGoals;
+    if (!record) return;
+    const training = session.profile.training;
+    const named = addedSetupGoals(training);
+    const suggested = planVersionId
+      ? await this.keptSuggestions(training, planVersionId)
+      : [];
+    // One target per exercise or distance: the user's own figure wins.
+    const goals: SetupGoal[] = [
+      ...named,
+      ...suggested.filter((s) => !named.some((g) => g.key === s.key)),
+    ];
+    if (!goals.length) return;
+    const write = () => record(goals, session.onboarding_session_id, context);
+    await write()
+      .catch(write)
+      .catch((error) => logServerError("setup: goals not stored", error));
+  }
+
+  private async keptSuggestions(
+    training: OnboardingProfile["training"],
+    planVersionId: string,
+  ) {
     const stored = await this.options.plans
       ?.getPlan({ plan_version_id: planVersionId })
       .catch(() => null);
-    if (!stored) return;
+    if (!stored) return [];
     const exerciseIds = stored.plan.sessions.flatMap((s) =>
       s.exercises
         .filter((e) => e.status === "active")
         .map((e) => e.exercise_id),
     );
-    const training = session.profile.training;
     const today = new Intl.DateTimeFormat("en-CA", {
       timeZone: SETUP_TIME_ZONE,
     }).format(this.clock());
-    const goals = chosenSetupGoals(
+    return chosenSetupGoals(
       suggestionsForSetup(training, exerciseIds, today),
       training,
     );
-    if (!goals.length) return;
-    await this.options
-      .recordSetupGoals(goals, session.onboarding_session_id, context)
-      .catch(() => undefined);
   }
 
   /**

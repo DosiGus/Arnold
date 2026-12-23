@@ -685,9 +685,9 @@ export const RunWriteInputs = {
       base_minutes_per_week: int.min(0).max(3000).nullable().optional(),
       longest_run_4w_min: int.min(0).max(600).nullable().optional(),
       /** Planner v2 (W1-03): longest single run wanted, 30 to 240 minutes. */
-      long_run_minutes_max: int.min(30).max(240).optional(),
+      long_run_minutes_max: int.min(30).max(240).nullable().optional(),
       /** True: a hard limit, not a wish (AB-24). */
-      long_run_minutes_firm: z.boolean().optional(),
+      long_run_minutes_firm: z.boolean().nullable().optional(),
       alarm_settings: RunAlarmSettingsSchema.nullable().optional(),
     })
     .refine(

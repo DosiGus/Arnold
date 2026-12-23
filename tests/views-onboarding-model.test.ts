@@ -246,7 +246,8 @@ describe("card taps → service → card", () => {
         ? done
         : await onboarding.finishSetup({ request_id: rid() });
     expect(finished.state!.session.status).toBe("COMPLETED");
-    expect(cardViewOf(finished.state!, "open").phase).toBe("wearable");
+    // B8: an old card opened again does not fall back to the watch step.
+    expect(cardViewOf(finished.state!, "open").phase).toBe("done");
     // Choosing "Uhr koppeln" keeps the step until paired or skipped.
     expect(cardViewOf(finished.state!, "connect").phase).toBe("wearable");
     expect(cardViewOf(finished.state!, "paired").phase).toBe("done");

@@ -1,17 +1,19 @@
 /**
  * The goals a finished setup keeps (`suggestSetupGoals`), created like any
  * goal: through the workout service's write path with request id, audit and
- * receipt. A goal that already exists stays as it is.
+ * receipt. A goal that already exists stays as it is; one that is refused does
+ * not keep the others from being created.
  */
-import type { SuggestedGoal } from "../../analytics/goal-suggestions.js";
+import type { SetupGoal } from "../../shared/setup-goals.js";
 import type { WorkoutLoggingService } from "./service.js";
 
 export async function recordSetupGoals(
   service: WorkoutLoggingService,
-  goals: readonly SuggestedGoal[],
+  goals: readonly SetupGoal[],
   onboardingSessionId: string,
   context: unknown,
 ) {
+  let refused: string | undefined;
   for (const goal of goals) {
     const response = await service.execute(
       "create_training_goal",
@@ -26,6 +28,7 @@ export async function recordSetupGoals(
       context,
     );
     if (!response.ok && response.error?.code !== "GOAL_EXISTS")
-      throw new Error(response.error?.message ?? "Ziel nicht gespeichert.");
+      refused ??= response.error?.message ?? "Ziel nicht gespeichert.";
   }
+  if (refused !== undefined) throw new Error(refused);
 }
