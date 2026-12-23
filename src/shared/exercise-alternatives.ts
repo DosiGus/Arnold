@@ -77,12 +77,12 @@ function rank(source: StarterExercise, other: StarterExercise): number[] {
   return [
     Number(pattern(other) === pattern(source)),
     Number(!opposed(source, other)),
-    // Usual ones before special variants; the finer fit sorts within them.
-    Number(other.mechanic === source.mechanic),
-    ...commonness(other),
+    // The same muscles first; among equally close ones the usual exercise.
     sharedPrimaries(source, other) / source.primary_muscles.length,
     // Less if it is mostly for something else (a get-up for the shoulders).
     sharedPrimaries(source, other) / other.primary_muscles.length,
+    ...commonness(other),
+    Number(other.mechanic === source.mechanic),
     // Sets apart movements of one muscle: a face pull is not a press.
     Number(
       source.secondary_muscles.some((m) => other.secondary_muscles.includes(m)),
