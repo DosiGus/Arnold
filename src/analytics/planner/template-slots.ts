@@ -693,6 +693,11 @@ export interface SessionSlotsInput {
   catalog: readonly PlannerExercise[];
   /** Resolved strength level (W2-06); null counts as beginner. */
   level: Level | null;
+  /**
+   * Full strength sessions of the week (23.12.2026). With fewer than three
+   * the main groups need every place: no arm place is held for them.
+   */
+  strength_sessions?: number;
   weekday: IsoWeekday | null;
   leg_load: LegLoadLevel;
   place: Place | null;
@@ -1700,30 +1705,17 @@ export function sessionSlots(input: SessionSlotsInput): SessionSlotsResult {
     // before anything of the table itself is cut (no step of its own: the
     // session is as it would have been without them).
     const working = () => built.reduce((n, b) => n + b.slot.sets_target, 0);
-    // Below a long session its compound places stay ahead of isolation
-    // without focus: arms, calves and core go first, last first.
-    if (
-      input.budget_min < LONG_SESSION_FROM_MIN &&
-      built.some((b) => compoundEarly(b.spec))
-    )
-      for (const b of [...built].reverse())
-        if (
-          b.slot.role === "accessory" &&
-          b.spec.from_min === undefined &&
-          !isFocus(profile, b.top) &&
-          !kept(b) &&
-          over(TIME_PLANNER_TARGET)
-        )
-          drop(b);
-    // Of two early compound places the one goes first whose side (push or
-    // pull) the session's own places already train more: three days then
-    // do not all add a press and leave the back behind. Else last first.
+    // Which main group a compound place trains first: of two early compound
+    // places the one stays whose group the session's own places train less
+    // (three days then do not all add the same and leave a group behind).
     const sideOf = (b: Built) =>
-      b.slot.pattern.startsWith("push")
-        ? "push"
-        : b.slot.pattern.startsWith("pull")
-          ? "pull"
-          : null;
+      b.slot.pattern === "push_horizontal"
+        ? "chest"
+        : b.slot.pattern === "push_vertical"
+          ? "shoulders"
+          : b.slot.pattern.startsWith("pull")
+            ? "back"
+            : null;
     const ownSideSets = (b: Built) =>
       sideOf(b) === null
         ? 0
@@ -1731,6 +1723,50 @@ export function sessionSlots(input: SessionSlotsInput): SessionSlotsResult {
             .filter((x) => x.spec.from_min === undefined)
             .filter((x) => sideOf(x) === sideOf(b))
             .reduce((n, x) => n + x.slot.sets_target, 0);
+    // Below a long session its compound places stay ahead of isolation
+    // without focus: calves, core and further arm places go first, last
+    // first. The first of them (the arms in most tables) stays while an
+    // early compound place at two sets makes room for it: main groups
+    // first, but not a plan without any direct arm work (Kevin 23.12.2026).
+    if (
+      input.budget_min < LONG_SESSION_FROM_MIN &&
+      built.some((b) => compoundEarly(b.spec))
+    ) {
+      const loose = built.filter(
+        (b) =>
+          b.slot.role === "accessory" &&
+          b.spec.from_min === undefined &&
+          !isFocus(profile, b.top) &&
+          !kept(b),
+      );
+      // One early compound place a session: the one whose side the
+      // session's own places train less (the later one on a tie).
+      const early = built.filter((b) => compoundEarly(b.spec) && !kept(b));
+      // On a tie the chest: the tables give it the fewest places a week.
+      const rank = (b: Built) =>
+        ownSideSets(b) * 2 + (sideOf(b) === "chest" ? 0 : 1);
+      const stay = early.reduce<Built | null>(
+        (best, b) => (best === null || rank(b) < rank(best) ? b : best),
+        null,
+      );
+      for (const b of early) if (b !== stay) drop(b);
+      // Two strength days cannot reach the range of the main groups: there
+      // no isolation place is held back.
+      const hold = (input.strength_sessions ?? 3) >= 3 ? 1 : 0;
+      const first = hold ? loose[0] : undefined;
+      const rest = loose.slice(hold);
+      for (const b of rest.reverse()) if (over(TIME_PLANNER_TARGET)) drop(b);
+      for (const b of built)
+        if (
+          compoundEarly(b.spec) &&
+          b.slot.sets_target > 2 &&
+          over(TIME_PLANNER_TARGET)
+        ) {
+          b.slot.sets_target = 2;
+          b.slot.sets_min = Math.min(b.slot.sets_min, 2);
+        }
+      if (first && over(TIME_PLANNER_TARGET)) drop(first);
+    }
     const longPlaces = [...built].reverse();
     if (input.budget_min < LONG_SESSION_FROM_MIN)
       longPlaces.sort((x, y) => ownSideSets(y) - ownSideSets(x));

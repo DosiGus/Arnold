@@ -1708,6 +1708,9 @@ const KIND_LABEL = {
 const setsOf = (plan: Plan): [string, number][] =>
   (plan.weeklySets ?? []).map((r) => [r.muscle, r.sets]);
 
+/** Weekly sets from which a group below its range still counts as solid. */
+const SOLID_SETS_FROM = 5;
+
 function VolumeChart({ plan }: { plan: Plan }) {
   const rows = setsOf(plan);
   const ranges = new Map(
@@ -1715,7 +1718,10 @@ function VolumeChart({ plan }: { plan: Plan }) {
   );
   const stateOf = (muscle: string, n: number) => {
     const [min, max] = ranges.get(muscle) ?? [null, null];
-    if (min !== null && n < min) return "low" as const;
+    // Three stages (Kevin 23.12.2026): under the range is no failure. From
+    // five weekly sets on a group is trained on a solid base.
+    if (min !== null && n < min)
+      return n >= SOLID_SETS_FROM ? ("solid" as const) : ("low" as const);
     if (max !== null && n > max) return "high" as const;
     return min !== null || max !== null ? ("ok" as const) : ("none" as const);
   };
@@ -1723,21 +1729,28 @@ function VolumeChart({ plan }: { plan: Plan }) {
   const BAR = "bg-[var(--color-text-primary)]";
   const STATE_TEXT = {
     ok: "im Bereich",
-    low: "unter dem Bereich",
+    solid: "solide Basis",
+    low: "wenig",
     high: "über dem Bereich",
     none: "",
   } as const;
   const [open, setOpen] = useState(false);
   const judged = rows.filter(([m, n]) => stateOf(m, n) !== "none");
   const outside = judged.filter(([m, n]) => stateOf(m, n) !== "ok");
+  const countOf = (state: "solid" | "low" | "high") =>
+    judged.filter(([m, n]) => stateOf(m, n) === state).length;
   const summary = judged.length
-    ? `${judged.length - outside.length} von ${judged.length} Muskelgruppen im Zielbereich`
+    ? [
+        `${judged.length - outside.length} von ${judged.length} im Zielbereich`,
+        countOf("solid") > 0 && `${countOf("solid")} solide Basis`,
+        countOf("low") > 0 && `${countOf("low")} wenig`,
+        countOf("high") > 0 && `${countOf("high")} darüber`,
+      ]
+        .filter(Boolean)
+        .join(" · ")
     : "Direkte Arbeitssätze pro Muskelgruppe";
   const outsideText = outside
-    .map(
-      ([m, n]) =>
-        `${m}: ${stateOf(m, n) === "low" ? "unter dem Rahmen" : "über dem Rahmen"}`,
-    )
+    .map(([m, n]) => `${m}: ${STATE_TEXT[stateOf(m, n)]}`)
     .join(" · ");
   // Without strength sessions there are no sets to count.
   if (!rows.length || !plan.days.some((d) => d.kind === "strength"))

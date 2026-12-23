@@ -1910,7 +1910,12 @@ export function planTemplate(
     templateVolume({
       primary_goal: profile.primary_goal,
       secondary_goals: profile.secondary_goals,
-      level: strengthLevel ?? "beginner",
+      // The finer level only where the planner itself plans as experienced
+      // (a re-entry or an unknown level keeps the beginner rows).
+      level:
+        strengthLevel === "advanced" && profile.volume_level === "intermediate"
+          ? "intermediate"
+          : (strengthLevel ?? "beginner"),
       priority,
       running,
       focus_muscle_groups: profile.focus_muscle_groups,
@@ -2091,6 +2096,7 @@ export function planTemplate(
         profile,
         catalog,
         level: strengthLevel,
+        strength_sessions: drafts.filter((d) => d.family !== "runner").length,
         weekday: s.day,
         leg_load: s.leg,
         place,

@@ -69,7 +69,7 @@ const BASE = {
 
 describe("weekly sets at 60 minutes", () => {
   it("three days of 60 minutes reach the range for the upper body", async () => {
-    const { rows, minutes } = await setsOf(BASE);
+    const { rows, minutes, exercises } = await setsOf(BASE);
     const by = new Map(rows.map((r) => [r.label, r.sets]));
     for (const group of ["Rücken", "Brust", "Schultern"])
       expect(by.get(group), group).toBeGreaterThanOrEqual(12);
@@ -79,6 +79,13 @@ describe("weekly sets at 60 minutes", () => {
         (r.max === null || r.sets <= r.max),
     );
     expect(inRange.length).toBeGreaterThanOrEqual(4);
+    // One to three years: the range is 10 to 16, not 12 to 20.
+    for (const r of rows) expect(r.max ?? 0, r.label).toBeLessThanOrEqual(18);
+    // Not a plan without any direct arm work.
+    expect(
+      exercises.some((id) => /curl|triceps|pushdown/.test(id)),
+      exercises.join(", "),
+    ).toBe(true);
     // The asked time still holds.
     for (const m of minutes) expect(m).toBeLessThanOrEqual(60);
   });
