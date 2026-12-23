@@ -62,11 +62,13 @@ class TrainingView extends WatchUi.View {
         if (_session.state == TrainingSession.STATE_WARMUP) {
             SummaryScroll.first = 0;
             Instrument.draw(dc, WarmupScreen.face(_session));
+            Touch.drawMenuDots(dc);
             return;
         }
         if (_session.state == TrainingSession.STATE_SET || _session.state == TrainingSession.STATE_REST) {
             SummaryScroll.first = 0;
             Instrument.draw(dc, TrainingScreen.face(_session, LiveHeart.current(), TrainingPages.current(_session)));
+            Touch.drawMenuDots(dc);
             return;
         }
         if (_session.isFinished()) {
@@ -76,6 +78,9 @@ class TrainingView extends WatchUi.View {
                 var last = SummaryScreen.pageCount(_session, _sender) - 1;
                 SummaryScroll.first = SummaryScroll.first > last ? last : SummaryScroll.first;
                 Instrument.draw(dc, face as InstrumentFace);
+                if (_sender.phaseOf(_session.uuid) == OutboxSender.PHASE_NONE) {
+                    Touch.drawMenuDots(dc);   // discard
+                }
                 return;
             }
         }

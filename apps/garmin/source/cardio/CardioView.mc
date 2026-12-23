@@ -94,6 +94,7 @@ class CardioView extends WatchUi.View {
             Instrument.draw(dc, CardioScreen.face(_session, LiveHeart.current()));
         } else if (_session.phase == CardioSession.PH_EFFORT) {
             PairingLayout.draw(dc, EffortScreen.named(dc, _session.goal.name(), _session.effort));
+            Touch.drawSteps(dc);
         } else {
             PairingLayout.draw(dc, CardioScreen.summary(_session));
         }
@@ -102,11 +103,11 @@ class CardioView extends WatchUi.View {
 
 // Keys. Running: START pauses and goes on, BACK ends it with a question. Effort: UP and DOWN change the value, START
 // takes it, BACK skips it. Summary: START saves, BACK discards with a question.
-class CardioDelegate extends WatchUi.BehaviorDelegate {
+class CardioDelegate extends StepDelegate {
     private var _session as CardioSession;
 
     function initialize(session as CardioSession) {
-        BehaviorDelegate.initialize();
+        StepDelegate.initialize();
         _session = session;
     }
 
@@ -123,6 +124,15 @@ class CardioDelegate extends WatchUi.BehaviorDelegate {
         }
         WatchUi.requestUpdate();
         return true;
+    }
+
+    hidden function isStepping() as Boolean {
+        return _session.phase == CardioSession.PH_EFFORT;
+    }
+
+    // A tap while the time runs is swallowed: it must not pause.
+    function onTap(event as WatchUi.ClickEvent) as Boolean {
+        return _session.phase == CardioSession.PH_RUN ? true : StepDelegate.onTap(event);
     }
 
     function onPreviousPage() as Boolean {

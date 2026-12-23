@@ -98,6 +98,11 @@ class HomeDelegate extends PairingDelegate {
         return _launcher.sender();
     }
 
+    // The dots at the right edge open the account menu on a watch without UP and DOWN; any other tap is START.
+    function onTap(event as WatchUi.ClickEvent) as Boolean {
+        return _controller.isPaired() && Touch.isMenuTap(event) ? onMenu() : false;
+    }
+
     function onNextPage() as Boolean {
         return move(1);
     }

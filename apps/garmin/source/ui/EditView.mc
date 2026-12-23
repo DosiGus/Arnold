@@ -16,6 +16,7 @@ class EditView extends WatchUi.View {
 
     function onUpdate(dc as Dc) as Void {
         PairingLayout.draw(dc, EditScreen.lines(dc, _session, _adjust));
+        Touch.drawSteps(dc);
     }
 }
 
@@ -33,7 +34,7 @@ module EditScreen {
             : (unknown ? Rez.Strings.EditLoadPick : Rez.Strings.EditLoad);
         out.add(new PairingLine(TrainingText.text(label), Graphics.FONT_XTINY, unknown ? Instrument.WARN : Instrument.LABEL));
         var value = onReps ? adjust.reps.toString() : TrainingText.kg(adjust.loadG, TrainingText.separator());
-        out.add(PairingLayout.numberLine(dc, value, Graphics.COLOR_WHITE));
+        out.add(PairingLayout.stepLine(dc, value, Graphics.COLOR_WHITE));
         out.add(new PairingLine(onReps ? TrainingText.text(Rez.Strings.TrRepsUnit) : TrainingText.text(Rez.Strings.TrKg), Graphics.FONT_SMALL, Graphics.COLOR_WHITE));
         out.add(new PairingLine(TrainingText.text(onReps ? Rez.Strings.EditNextHint : Rez.Strings.EditDoneHint), Graphics.FONT_XTINY, Instrument.LABEL).skippable());
         return out;
@@ -41,12 +42,12 @@ module EditScreen {
 }
 
 // Buttons of the adjust screen.
-class EditDelegate extends WatchUi.BehaviorDelegate {
+class EditDelegate extends StepDelegate {
     private var _session as TrainingSession;
     private var _adjust as SetAdjust;
 
     function initialize(session as TrainingSession, adjust as SetAdjust) {
-        BehaviorDelegate.initialize();
+        StepDelegate.initialize();
         _session = session;
         _adjust = adjust;
     }

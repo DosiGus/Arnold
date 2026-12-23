@@ -5,6 +5,7 @@ import Toybox.WatchUi;
 // Buttons of the training (UMSETZUNG 7.4, 07 D-32): START confirms, BACK asks
 // "pause training?", UP and DOWN change the rest by 15 s, UP held is the menu
 // (GAR-B3-05; UP and DOWN on a set are the correction and adjust screens, also GAR-B3-05).
+// Touch: a tap never confirms a set, a rest or a warm-up step; swipes do what UP and DOWN do, on a rest up is longer.
 class TrainingDelegate extends WatchUi.BehaviorDelegate {
     private var _session as TrainingSession;
     private var _sender as OutboxSender;
@@ -65,11 +66,51 @@ class TrainingDelegate extends WatchUi.BehaviorDelegate {
     }
 
     function onSwipe(event as WatchUi.SwipeEvent) as Boolean {
-        var direction = event.getDirection();
+        return swiped(event.getDirection());
+    }
+
+    function swiped(direction as WatchUi.SwipeDirection) as Boolean {
         if (direction == WatchUi.SWIPE_LEFT || direction == WatchUi.SWIPE_RIGHT) {
             return turnPage();
         }
+        if (_session.state == TrainingSession.STATE_REST) {
+            var step = Touch.stepOf(direction);
+            if (step != 0) {
+                return adjustRest(step * _session.REST_STEP_S);
+            }
+        }
         return false;
+    }
+
+    // While the workout runs only the menu dots react (watches without UP and DOWN); every other tap is swallowed,
+    // so sweat or a sleeve cannot confirm a set. On the preview and the summary a tap is START.
+    function onTap(event as WatchUi.ClickEvent) as Boolean {
+        return tapped(Touch.isMenuTap(event));
+    }
+
+    function tapped(onDots as Boolean) as Boolean {
+        if (onDots && menuDots()) {
+            return onMenu();
+        }
+        return isRunning();
+    }
+
+    // Holding the display opens the menu where no dots can be shown (preview, the summary as text).
+    function onHold(event as WatchUi.ClickEvent) as Boolean {
+        return held();
+    }
+
+    function held() as Boolean {
+        return Touch.only() && !isRunning() ? onMenu() : false;
+    }
+
+    hidden function isRunning() as Boolean {
+        return _session.state == TrainingSession.STATE_WARMUP || _session.state == TrainingSession.STATE_SET
+            || _session.state == TrainingSession.STATE_REST;
+    }
+
+    hidden function menuDots() as Boolean {
+        return isRunning() || (_session.isFinished() && _sender.phaseOf(_session.uuid) == OutboxSender.PHASE_NONE);
     }
 
     hidden function turnPage() as Boolean {

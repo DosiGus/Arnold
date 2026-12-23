@@ -200,23 +200,23 @@ module RunEndScreens {
     function correct(dc as Dc, flow as RunEndFlow) as Array<PairingLine> {
         var out = [] as Array<PairingLine>;
         out.add(new PairingLine(HomeScreen.text(Rez.Strings.RunCorrectTitle), Graphics.FONT_TINY, Instrument.LABEL));
-        distanceLines(dc, out, flow.distanceCm, false);
-        out.add(new PairingLine(HomeScreen.text(Rez.Strings.RunCorrectHint), Graphics.FONT_XTINY, Instrument.TRACK).skippable());
+        distanceLines(dc, out, flow.distanceCm, false, true);
+        out.add(new PairingLine(Touch.hint(Rez.Strings.RunCorrectHint, Rez.Strings.RunCorrectTouch), Graphics.FONT_XTINY, Instrument.TRACK).skippable());
         return out;
     }
 
     // The distance as digits in the Instrument font with its unit ("km", "km (est.)") in grey below.
-    function distanceLines(dc as Dc, out as Array<PairingLine>, cm as Number, estimated as Boolean) as Void {
+    function distanceLines(dc as Dc, out as Array<PairingLine>, cm as Number, estimated as Boolean, changing as Boolean) as Void {
         var number = RunText.km(cm);
         var full = RunText.distance(cm, estimated);
-        out.add(PairingLayout.numberLine(dc, number, Graphics.COLOR_WHITE));
+        out.add(changing ? PairingLayout.stepLine(dc, number, Graphics.COLOR_WHITE) : PairingLayout.numberLine(dc, number, Graphics.COLOR_WHITE));
         out.add(new PairingLine(full.substring(number.length() + 1, full.length()) as String, Graphics.FONT_TINY, Instrument.LABEL));
     }
 
     function effort(dc as Dc, flow as RunEndFlow) as Array<PairingLine> {
         var out = [] as Array<PairingLine>;
         out.add(new PairingLine(HomeScreen.text(Rez.Strings.RunEffortTitle), Graphics.FONT_TINY, Instrument.LABEL));
-        out.add(PairingLayout.numberLine(dc, flow.effort.toString(), Graphics.COLOR_WHITE));
+        out.add(PairingLayout.stepLine(dc, flow.effort.toString(), Graphics.COLOR_WHITE));
         out.add(new PairingLine(RunEffort.word(flow.effort), Graphics.FONT_MEDIUM, Graphics.COLOR_WHITE));
         out.add(new PairingLine(Lang.format(HomeScreen.text(Rez.Strings.RunEffortOf), [flow.effort]), Graphics.FONT_XTINY, Instrument.LABEL).skippable());
         out.add(new PairingLine(HomeScreen.text(Rez.Strings.RunEffortHint), Graphics.FONT_XTINY, Instrument.TRACK).skippable());
@@ -228,7 +228,7 @@ module RunEndScreens {
         var session = flow.session;
         var out = [] as Array<PairingLine>;
         if (flow.page == 0) {
-            distanceLines(dc, out, session.resultDistanceCm(), session.distanceIsEstimated() && session.correctedCm < 0);
+            distanceLines(dc, out, session.resultDistanceCm(), session.distanceIsEstimated() && session.correctedCm < 0, false);
             out.add(new PairingLine(Lang.format(HomeScreen.text(Rez.Strings.RunSumTime), [RunText.clock(session.calc.timerS)]), Graphics.FONT_MEDIUM, Graphics.COLOR_WHITE));
             out.add(new PairingLine(Lang.format(HomeScreen.text(Rez.Strings.RunSegAvg), [RunText.pace(RunSummary.averagePace(session))]), Graphics.FONT_SMALL, Graphics.COLOR_WHITE));
             if (session.effort > 0) {
@@ -334,15 +334,18 @@ class RunEndView extends WatchUi.View {
 
     function onUpdate(dc as Dc) as Void {
         PairingLayout.draw(dc, RunEndScreens.lines(dc, _flow));
+        if (_flow.step != RunEndFlow.STEP_SUMMARY) {
+            Touch.drawSteps(dc);
+        }
     }
 }
 
-class RunEndDelegate extends WatchUi.BehaviorDelegate {
+class RunEndDelegate extends StepDelegate {
     private var _flow as RunEndFlow;
     private var _nav as RunNav;
 
     function initialize(flow as RunEndFlow, nav as RunNav) {
-        BehaviorDelegate.initialize();
+        StepDelegate.initialize();
         _flow = flow;
         _nav = nav;
     }
@@ -357,6 +360,10 @@ class RunEndDelegate extends WatchUi.BehaviorDelegate {
         _flow.move(-1);
         WatchUi.requestUpdate();
         return true;
+    }
+
+    hidden function isStepping() as Boolean {
+        return _flow.step != RunEndFlow.STEP_SUMMARY;
     }
 
     function onSelect() as Boolean {

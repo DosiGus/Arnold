@@ -27,6 +27,11 @@ class MobilityDelegate extends WatchUi.BehaviorDelegate {
         return true;
     }
 
+    // A tap during the routine is swallowed (hands and sleeves touch the display on the floor); on the summary it is START.
+    function onTap(event as WatchUi.ClickEvent) as Boolean {
+        return _player.phase != MobilityPlayer.PH_END;
+    }
+
     function onNextPage() as Boolean {
         _player.skip();
         WatchUi.requestUpdate();

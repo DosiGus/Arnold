@@ -94,6 +94,7 @@ class RunPauseChoices extends RunChoices {
     const CONTINUE as Number = 0;
     const SAVE as Number = 1;
     const DISCARD as Number = 2;
+    const SETTINGS as Number = 3;   // only without UP and DOWN: there the settings have no key of their own
 
     private var _controller as RunController;
 
@@ -107,7 +108,11 @@ class RunPauseChoices extends RunChoices {
     }
 
     function labels() as Array<String> {
-        return [HomeScreen.text(Rez.Strings.RunContinue), HomeScreen.text(Rez.Strings.RunSave), HomeScreen.text(Rez.Strings.RunDiscard)] as Array<String>;
+        var out = [HomeScreen.text(Rez.Strings.RunContinue), HomeScreen.text(Rez.Strings.RunSave), HomeScreen.text(Rez.Strings.RunDiscard)] as Array<String>;
+        if (Touch.only()) {
+            out.add(HomeScreen.text(Rez.Strings.RunSettingsTitle));
+        }
+        return out;
     }
 
     function onChoose(index as Number) as Void {
@@ -116,6 +121,8 @@ class RunPauseChoices extends RunChoices {
             _nav.pop();
         } else if (index == SAVE) {
             _controller.save();
+        } else if (index == SETTINGS) {
+            _controller.onSettings();
         } else {
             _nav.openChoices(new RunAskChoices(_controller, _nav, RunAskChoices.ACTION_DISCARD));
         }
