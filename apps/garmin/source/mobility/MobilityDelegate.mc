@@ -4,15 +4,15 @@ import Toybox.WatchUi;
 // Keys of the mobility player (MOB-009). START: pause and go on (on the summary: save). DOWN: leave the
 // exercise out. BACK: end the routine, with a question (on the summary: discard, with a question).
 // A question pauses the player; "no" goes on again unless the user had paused it already.
-class MobilityDelegate extends WatchUi.BehaviorDelegate {
+class MobilityDelegate extends TouchDelegate {
     private var _player as MobilityPlayer;
 
     function initialize(player as MobilityPlayer) {
-        BehaviorDelegate.initialize();
+        TouchDelegate.initialize();
         _player = player;
     }
 
-    function onSelect() as Boolean {
+    function pressStart() as Boolean {
         if (_player.phase != MobilityPlayer.PH_END) {
             _player.toggle();
         } else if (_player.isSaved()) {
@@ -27,13 +27,13 @@ class MobilityDelegate extends WatchUi.BehaviorDelegate {
         return true;
     }
 
-    function onNextPage() as Boolean {
+    function pressDown() as Boolean {
         _player.skip();
         WatchUi.requestUpdate();
         return true;
     }
 
-    function onPreviousPage() as Boolean {
+    function pressUp() as Boolean {
         return true;
     }
 
@@ -56,6 +56,11 @@ class MobilityDelegate extends WatchUi.BehaviorDelegate {
 
     hidden function ask(message as ResourceId, answer as WatchUi.ConfirmationDelegate) as Void {
         WatchUi.pushView(new WatchUi.Confirmation(MobilityPreviewScreen.text(message)), answer, WatchUi.SLIDE_UP);
+    }
+
+    // A tap during the routine is swallowed (hands and sleeves touch the display on the floor); on the summary it is START.
+    function touch(x as Number, y as Number) as Boolean {
+        return _player.phase != MobilityPlayer.PH_END ? true : TouchDelegate.touch(x, y);
     }
 }
 

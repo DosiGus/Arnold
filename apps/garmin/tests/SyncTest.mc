@@ -438,10 +438,10 @@ function trainingDelegateSavesAndSendsOnStartOnTheSummary(logger as Logger) as B
     var rig = new PlayerRig(false);
     rig.finishDay();
     var delegate = new TrainingDelegate(rig.session, rig.sender);
-    Test.assert(delegate.onSelect());
+    Test.assert(delegate.pressStart());
     Expect.equal(rig.outbox.count(), 1);
     Expect.equal(rig.transport.sentCount(), 1);
-    Test.assert(delegate.onSelect());                     // a second press does nothing more
+    Test.assert(delegate.pressStart());                     // a second press does nothing more
     Expect.equal(rig.transport.sentCount(), 1);
     Expect.equal(rig.outbox.count(), 1);
     return true;

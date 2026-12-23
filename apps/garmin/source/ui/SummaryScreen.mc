@@ -89,7 +89,7 @@ module SummaryScreen {
         if (f.body.size() == 0) {
             pair(f, session);
         }
-        f.bottom = TrainingText.text(next.size() > 0 ? Rez.Strings.CardNextHint : Rez.Strings.CardDoneHint);
+        f.bottom = next.size() > 0 ? Touch.hint(Rez.Strings.CardNextHint, Rez.Strings.CardNextTouch) : TrainingText.text(Rez.Strings.CardDoneHint);
         f.bottomColor = Instrument.LABEL;
         return f;
     }
@@ -156,7 +156,7 @@ module SummaryScreen {
             return out;
         }
         out.add(new PairingLine(TrainingText.text(Rez.Strings.SumNothing), Graphics.FONT_MEDIUM, Graphics.COLOR_WHITE));
-        out.add(new PairingLine(TrainingText.text(Rez.Strings.SumDiscardHint), Graphics.FONT_XTINY, gray));
+        out.add(new PairingLine(Touch.hint(Rez.Strings.SumDiscardHint, Rez.Strings.SumDiscardTouch), Graphics.FONT_XTINY, gray));
         return out;
     }
 
@@ -199,7 +199,7 @@ module EffortScreen {
         var out = [] as Array<PairingLine>;
         out.add(new PairingLine(TrainingText.shortName(name, 20), Graphics.FONT_XTINY, Instrument.LABEL));
         out.add(new PairingLine(TrainingText.text(Rez.Strings.RunEffortTitle), Graphics.FONT_TINY, Graphics.COLOR_WHITE));
-        out.add(PairingLayout.numberLine(dc, flow.value.toString(), Graphics.COLOR_WHITE));
+        out.add(PairingLayout.stepLine(dc, flow.value.toString(), Graphics.COLOR_WHITE));
         out.add(new PairingLine(RunEffort.word(flow.value), Graphics.FONT_MEDIUM, Graphics.COLOR_WHITE));
         out.add(new PairingLine(Lang.format(TrainingText.text(Rez.Strings.RunEffortOf), [flow.value]), Graphics.FONT_XTINY, Instrument.LABEL).skippable());
         out.add(new PairingLine(TrainingText.text(Rez.Strings.RunEffortHint), Graphics.FONT_XTINY, Instrument.TRACK).skippable());
@@ -219,32 +219,33 @@ class EffortView extends WatchUi.View {
 
     function onUpdate(dc as Dc) as Void {
         PairingLayout.draw(dc, EffortScreen.lines(dc, _session, _flow));
+        Touch.drawSteps(dc);
     }
 }
 
-class EffortDelegate extends WatchUi.BehaviorDelegate {
+class EffortDelegate extends TouchDelegate {
     private var _session as TrainingSession;
     private var _flow as EffortFlow;
 
     function initialize(session as TrainingSession, flow as EffortFlow) {
-        BehaviorDelegate.initialize();
+        TouchDelegate.initialize();
         _session = session;
         _flow = flow;
     }
 
-    function onPreviousPage() as Boolean {
+    function pressUp() as Boolean {
         _flow.up();
         WatchUi.requestUpdate();
         return true;
     }
 
-    function onNextPage() as Boolean {
+    function pressDown() as Boolean {
         _flow.down();
         WatchUi.requestUpdate();
         return true;
     }
 
-    function onSelect() as Boolean {
+    function pressStart() as Boolean {
         return answer(_flow.value);
     }
 
@@ -257,6 +258,14 @@ class EffortDelegate extends WatchUi.BehaviorDelegate {
         _session.answerEffort(value);
         WatchUi.popView(WatchUi.SLIDE_RIGHT);
         return true;
+    }
+
+    function touch(x as Number, y as Number) as Boolean {
+        return touchStep(x, y);
+    }
+
+    function swipe(direction as WatchUi.SwipeDirection) as Boolean {
+        return swipeStep(direction);
     }
 }
 

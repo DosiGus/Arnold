@@ -41,6 +41,7 @@ class InstrumentFace {
     var startMark as Boolean = false;                    // a short thick arc at the START button
     var pages as Number = 0;                             // dots at the left edge: how many cards, which one is shown
     var page as Number = 0;
+    var menu as Boolean = false;                         // the menu dots stand at the right edge: the pair keeps clear of them
 
     var ring as Ring = RING_NONE;
     var segments as Number = 0;       // RING_SEGMENTS: how many, how many are done, how far the current one is (0..1000)
@@ -61,6 +62,8 @@ module Instrument {
     const OK as Number = 0x55FF55;        // only for "in target" / "done"
     const WARN as Number = 0xFFAA00;      // only for "attention", always with a word
     const PAIR_WIDTH as Number = 212;
+    const PAIR_WIDTH_MENU as Number = 200;
+    const PAIR_SHIFT_MENU as Number = 5;
     const PAIR_GAP as Number = 14;
     const BOTTOM_WIDTH as Number = 176;   // inside the ring at the height of the bottom line
     // The goal above the task: its text, its bar, and the lower rows of the task then.
@@ -122,7 +125,11 @@ module Instrument {
 
     // True if both values and the line between them fit inside the ring in this font.
     function pairFits(dc as Dc, left as String, right as String, font as Graphics.FontType) as Boolean {
-        return dc.getTextWidthInPixels(left, font) + dc.getTextWidthInPixels(right, font) + 2 * scale(dc, PAIR_GAP) <= scale(dc, PAIR_WIDTH);
+        return pairFitsIn(dc, left, right, font, PAIR_WIDTH);
+    }
+
+    function pairFitsIn(dc as Dc, left as String, right as String, font as Graphics.FontType, width as Number) as Boolean {
+        return dc.getTextWidthInPixels(left, font) + dc.getTextWidthInPixels(right, font) + 2 * scale(dc, PAIR_GAP) <= scale(dc, width);
     }
 
     // A measure of the 260 px grid on this display.
@@ -141,6 +148,9 @@ module Instrument {
             arc(dc, START_FROM, START_LENGTH, Graphics.COLOR_WHITE, scale(dc, 6));
         }
         drawDots(dc, face);
+        if (face.menu) {
+            Touch.drawMenuDots(dc);
+        }
         drawGoal(dc, face);
         drawTop(dc, face);
         if (face.hero != null) {
@@ -236,10 +246,11 @@ module Instrument {
         var left = face.left as String;
         var right = face.right as String;
         var gap = scale(dc, PAIR_GAP);
+        var room = face.menu ? PAIR_WIDTH_MENU : PAIR_WIDTH;
         var font = bigFont();
-        if (!pairFits(dc, left, right, font)) {
+        if (!pairFitsIn(dc, left, right, font, room)) {
             font = midFont();
-            if (!pairFits(dc, left, right, font)) {
+            if (!pairFitsIn(dc, left, right, font, room)) {
                 font = smallFont();
             }
         }
@@ -247,7 +258,7 @@ module Instrument {
         var rightWidth = dc.getTextWidthInPixels(right, font);
         var ascent = Graphics.getFontAscent(font);
         var top = scale(dc, 158) - ascent;
-        var x = dc.getWidth() / 2 - (leftWidth + rightWidth + 2 * gap) / 2;
+        var x = dc.getWidth() / 2 - (leftWidth + rightWidth + 2 * gap) / 2 - (face.menu ? scale(dc, PAIR_SHIFT_MENU) : 0);
         var line = x + leftWidth + gap;
         dc.setColor(face.leftColor, Graphics.COLOR_TRANSPARENT);
         dc.drawText(x, top, font, left, Graphics.TEXT_JUSTIFY_LEFT);
