@@ -5,6 +5,7 @@
 import { describe, expect, it } from "vitest";
 import {
   CATALOG_4_NEW_IDS,
+  CATALOG_7_NEW_IDS,
   CATALOG_VERSION,
   EQUIPMENT,
   FEATURED_EXERCISES,
@@ -327,6 +328,7 @@ describe("catalog data", () => {
       "Ab Wheel": ["machine"],
       Gymnastikball: ["machine"],
       "Hyperextension-Bank": ["machine"],
+      "Cambered Bar": ["machine"],
     };
     for (const e of STARTER_EXERCISES) {
       const required = LABEL_NEEDS[e.equipment_label];
@@ -403,9 +405,9 @@ describe("catalog data", () => {
 describe("catalog 4", () => {
   const byId = new Map(STARTER_EXERCISES.map((e) => [e.exercise_id, e]));
 
-  it("has 320 active exercises: the 182 of before, in place, and 138 new", () => {
-    expect(CATALOG_VERSION).toBe(6);
-    expect(STARTER_EXERCISES).toHaveLength(320);
+  it("keeps the 182 of before and the 138 new in place, and adds catalog 7 at the end", () => {
+    expect(CATALOG_VERSION).toBe(7);
+    expect(STARTER_EXERCISES).toHaveLength(384);
     expect(STARTER_EXERCISES.slice(0, 182).map((e) => e.exercise_id)).toEqual(
       CATALOG_3_IDS,
     );
@@ -413,6 +415,7 @@ describe("catalog 4", () => {
     // `source: neu` rows of the feature table when the catalog was made).
     expect(STARTER_EXERCISES.slice(182).map((e) => e.exercise_id)).toEqual([
       ...CATALOG_4_NEW_IDS,
+      ...CATALOG_7_NEW_IDS,
     ]);
     expect(CATALOG_4_NEW_IDS.size).toBe(138);
   });

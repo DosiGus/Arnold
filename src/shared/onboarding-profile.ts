@@ -61,7 +61,7 @@ import {
   trainsAtHome,
 } from "./onboarding-contract.js";
 import {
-  CATALOG_4_NEW_IDS,
+  LATER_CATALOG_IDS,
   exercisesFor,
   starterExercise,
 } from "./exercise-starter-catalog.js";
@@ -841,7 +841,7 @@ export function exerciseBudget(minutes: number): { min: number; max: number } {
 
 /**
  * The exercises the brief of an own plan offers for copying it. Catalog 4
- * stays out unless the user prefers one of them, to keep the brief small; a
+ * and later stays out unless the user prefers one of them, to keep the brief small; a
  * plan may still use any active exercise. An Arnold plan needs none: the
  * server fills its places itself.
  */
@@ -854,7 +854,7 @@ function briefCatalog(
   return exercises.filter(
     (exercise) =>
       exercise.status === "active" &&
-      (!CATALOG_4_NEW_IDS.has(exercise.exercise_id) ||
+      (!LATER_CATALOG_IDS.has(exercise.exercise_id) ||
         preferred.has(exercise.exercise_id)),
   );
 }

@@ -19,7 +19,10 @@ import type {
   PlannerProfile,
   SessionTemplateKey,
 } from "../src/analytics/planner/types";
-import { STARTER_EXERCISES } from "../src/shared/exercise-starter-catalog";
+import {
+  CATALOG_7_NEW_IDS,
+  STARTER_EXERCISES,
+} from "../src/shared/exercise-starter-catalog";
 import { mulberry32 } from "./analytics-running-week-helpers";
 
 const CATALOG: PlannerExercise[] = STARTER_EXERCISES.map((e) => ({
@@ -507,8 +510,12 @@ function rawSlot(
   return { slot: { ...s, filter: { ...s.filter, place: where.place } }, p };
 }
 
+/** The table of the handbook counts the catalog before catalog 7. */
+const HANDBOOK_CATALOG = CATALOG.filter(
+  (e) => !CATALOG_7_NEW_IDS.has(e.exercise_id),
+);
 const count = (slot: PlannedSlot, p: PlannerProfile) =>
-  rankedCandidates(slot, p, CATALOG, []).length;
+  rankedCandidates(slot, p, HANDBOOK_CATALOG, []).length;
 
 describe("candidatesFor: counts against Handbuch 6.3 (OR-35)", () => {
   for (const [template, rows] of Object.entries(TABLE_63)) {

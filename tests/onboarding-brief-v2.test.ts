@@ -41,8 +41,9 @@ const STAMP = "2026-12-03T10:00:00Z";
  * (the mobility planner is not part of the switch, Teil 3.5 W1-05). The
  * brief of route v1 with the gym catalog is above 40 000.
  */
-// 23.12.2026: 27 000 since a session of 60 minutes holds a sixth place.
-const BRIEF_V2_MAX_CHARS = 27_000;
+// Raised with catalog 7 (more places of a week have eight candidates) and,
+// 23.12.2026, with the sixth place of a 60 minute session.
+const BRIEF_V2_MAX_CHARS = 30_000;
 
 const NOTICE = {
   acknowledge: true,
