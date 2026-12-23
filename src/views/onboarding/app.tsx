@@ -13,7 +13,11 @@ import { dashboardModel } from "../model/dashboard.js";
 import type { OnboardingView, PlanKind } from "../demo/model.js";
 import { Dashboard, type Screen } from "./dashboard.js";
 import { LivePlanScreen } from "../live/plan.js";
-import { LiveTrainingScreen, useTrainingBackup } from "../live/training.js";
+import {
+  LiveTrainingScreen,
+  useOpenReplacement,
+  useTrainingBackup,
+} from "../live/training.js";
 import { LiveGoalsScreen } from "../live/goals.js";
 import { LiveStatsScreen } from "../live/stats.js";
 import { LiveHealthScreen } from "../live/health.js";
@@ -122,6 +126,7 @@ export function AppShell({
 
   const trainingBackup = useTrainingBackup();
   const [screen, setScreen] = useState<Screen>(initial);
+  const replaceFailure = useOpenReplacement(trainingBackup, screen);
   const [kind, setKind] = useState<PlanKind>("strength");
   const go = (next: Screen, k?: PlanKind) => {
     if (k) setKind(k);
@@ -145,6 +150,9 @@ export function AppShell({
           title="Der Stand ließ sich nicht neu laden und ist nicht ganz aktuell."
         />
       )}
+      {replaceFailure && (
+        <Alert color="warning" variant="soft" title={replaceFailure} />
+      )}
       {screen === "dashboard" &&
         (dashboard ? (
           <Dashboard
@@ -167,7 +175,7 @@ export function AppShell({
             source?.watch_delivery === "delivered" ||
             source?.watch_delivery === "pending"
           }
-          backup={trainingBackup}
+          backup={trainingBackup.backup}
           onBack={back}
         />
       )}

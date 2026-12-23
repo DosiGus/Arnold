@@ -1103,5 +1103,34 @@ describe("a training written set by set from a card", () => {
       "completed",
       "completed",
     ]);
+    // Another day never stands in for this one.
+    const other = ok(
+      await r.service.startWorkout(
+        startInput({ request_id: "start-3", workout_date_local: "2026-07-10" }),
+      ),
+    ).workout!;
+    ok(
+      await r.service.logWorkoutSets({
+        request_id: "sets-3",
+        workout_id: other.workout_id,
+        sets: [setInput()],
+      }),
+    );
+    ok(await finish("done-5", other));
+    const back = (request_id: string, by?: string) =>
+      r.service.execute("void_workout", {
+        request_id,
+        workout_id: first.workout_id,
+        expected_row_revision: first.row_revision,
+        correction_reason: "Ersetzt.",
+        ...(by ? { replaced_by_workout_id: by } : {}),
+      });
+    code(await back("back-1", other.workout_id), "INVALID_STATUS_TRANSITION");
+    // Without a watch recording the staying training is not touched.
+    const kept = (await today(r)).find(
+      (w) => w.workout_id === second.workout_id,
+    );
+    ok(await back("back-2", second.workout_id));
+    expect(await today(r)).toMatchObject([{ status: "voided" }, kept]);
   });
 });

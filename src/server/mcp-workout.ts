@@ -38,7 +38,7 @@ const descriptions: Record<WriteOperation, string> = {
   rate_workout:
     "Trägt die Anstrengung der ganzen Einheit (session_rpe von 0 bis 10) für ein abgeschlossenes Kraft- oder Cardio-Training nach, z. B. „das Training war eine 7“. Nur mit der Zahl des Nutzers, nie schätzen. Das erste Setzen braucht keine Begründung; einen schon gespeicherten anderen Wert überschreibt nur ein ausdrücklich autorisierter Korrekturvorgang. Läufe bewertet rate_run. expected_row_revision ist optional; dieselbe request_id wiederholt die Quittung.",
   void_workout:
-    "Nimmt ein gespeichertes oder laufendes Training vollständig zurück: Status verworfen, alle Sätze storniert, nichts wird physisch gelöscht. Nur auf ausdrücklichen Wunsch, z. B. wenn ein Training doppelt oder versehentlich eingetragen wurde. correction_reason kurz angeben.",
+    "Nimmt ein gespeichertes oder laufendes Training vollständig zurück: Status verworfen, alle Sätze storniert, nichts wird physisch gelöscht. Nur auf ausdrücklichen Wunsch, z. B. wenn ein Training doppelt oder versehentlich eingetragen wurde. correction_reason kurz angeben. Bleibt dafür ein anderes Krafttraining desselben Tages, dessen Kennung als replaced_by_workout_id mitsenden: Es übernimmt die Messwerte der Uhr.",
   create_exercise:
     "Erstellt eine genaue Übungsvariante nach Dublettenprüfung. Verändert keinen Trainingsplan. Bei möglichen Katalogtreffern erfolgt keine automatische Neuanlage.",
   create_training_goal:

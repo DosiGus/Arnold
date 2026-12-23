@@ -77,6 +77,9 @@ type Refusal = {
   details?: readonly string[];
 };
 
+/** A saved training that gives way to this one. */
+type Replaced = { id: string; revision: number; createdAt: string };
+
 type Op = {
   tool: Tool;
   args: Args;
@@ -133,6 +136,73 @@ export const UnsavedSchema = z.object({
 });
 export type Unsaved = z.infer<typeof UnsavedSchema>;
 
+/**
+ * A replacement that is not through: the new training may be finished while
+ * the old one still counts. For the host's card state, so readable and
+ * without ids: the times both were created tell the two apart.
+ */
+export const ReplacementSchema = z.object({
+  date: z.iso.date(),
+  session: z.string(),
+  old_created_at: z.string().min(1),
+  new_created_at: z.string().min(1),
+});
+export type Replacement = z.infer<typeof ReplacementSchema>;
+
+const VOID_REFUSED =
+  "Das frühere Training ließ sich nicht entfernen. Sag im Chat, welches von beiden weg soll.";
+const takeBack = (old: { id: string; revision: number }, by: string) => ({
+  workout_id: old.id,
+  expected_row_revision: old.revision,
+  correction_reason: "Durch ein neues Training desselben Tages ersetzt.",
+  replaced_by_workout_id: by,
+});
+
+/**
+ * Catches up on a replacement the reload of the card cut off. The user has
+ * already decided, so nothing is asked again, and nothing is taken back
+ * unless the new training is really finished. Returns what the user should
+ * know; throws without a definite answer, then it is still to be done.
+ */
+export async function finishReplacement(
+  open: Replacement,
+  calls: TrainingCalls & {
+    /** Ids of the completed trainings of a day. */
+    completedOn: (date: string) => Promise<readonly string[]>;
+  },
+  requestId: string,
+): Promise<{ done: boolean; failure: string | null }> {
+  const find = async () => {
+    const day = await Promise.all(
+      (await calls.completedOn(open.date)).map(
+        async (id) => (await calls.read({ workout_id: id })).workout,
+      ),
+    );
+    const at = (time: string) =>
+      day.find((w) => w?.status === "completed" && w.created_at_utc === time) ??
+      null;
+    return { old: at(open.old_created_at), by: at(open.new_created_at) };
+  };
+  const { old, by } = await find();
+  // Already through, or the new training never got finished.
+  if (!old || !by || old === by) return { done: false, failure: null };
+  try {
+    await calls.write("void_workout", {
+      request_id: requestId,
+      ...takeBack(
+        { id: old.workout_id, revision: old.row_revision },
+        by.workout_id,
+      ),
+    });
+    return { done: true, failure: null };
+  } catch (e) {
+    if (isUnclear(refusalOf(e))) throw e;
+    // Another card may have been faster.
+    const now = await find();
+    return { done: !now.old, failure: now.old && now.by ? VOID_REFUSED : null };
+  }
+}
+
 const RETRY_MS = [4_000, 10_000, 30_000, 60_000];
 const TYPING_MS = 900;
 const NOT_SAVED = "Noch nicht gespeichert. Deine Haken bleiben hier stehen.";
@@ -178,7 +248,9 @@ export class TrainingSync {
   private stopping = false;
   private finishing = false;
   /** The saved training this one takes the place of, once it is finished. */
-  private replacing: { id: string; revision: number } | null = null;
+  private replacing: Replaced | null = null;
+  /** When this training was created, as Arnold stored it. */
+  private createdAt: string | null = null;
   private ids = 0;
 
   constructor(
@@ -476,6 +548,7 @@ export class TrainingSync {
   private take(workoutId: string, context: WorkoutContext) {
     const workout = context.workout;
     if (workout) this.revision = workout.row_revision;
+    if (workout) this.createdAt = workout.created_at_utc;
     this.patch({
       workoutId,
       date: workout?.workout_date_local ?? this.state.date,
@@ -624,6 +697,19 @@ export class TrainingSync {
           changesOf(exercise, row) !== null
         : !!row.setId,
     ).length;
+  }
+
+  /** The replacement on its way, until the old training is taken back. */
+  replacement(): Replacement | null {
+    const { phase, date } = this.state;
+    if (phase !== "open" || !this.replacing || !this.createdAt || !date)
+      return null;
+    return {
+      date,
+      session: this.options.session.session_name,
+      old_created_at: this.replacing.createdAt,
+      new_created_at: this.createdAt,
+    };
   }
 
   unsaved(): Unsaved | null {
@@ -956,14 +1042,11 @@ export class TrainingSync {
    * happens in between, one of the two is always there.
    */
   private completed() {
-    const old = this.replacing;
-    this.replacing = null;
-    if (!old) return this.patch({ phase: "saved" });
-    this.op = this.write("void_workout", {
-      workout_id: old.id,
-      expected_row_revision: old.revision,
-      correction_reason: "Durch ein neues Training desselben Tages ersetzt.",
-    });
+    if (!this.replacing) return this.patch({ phase: "saved" });
+    this.op = this.write(
+      "void_workout",
+      takeBack(this.replacing, this.state.workoutId!),
+    );
   }
 
   /** A definite no. True: go on with the next write. */
@@ -978,10 +1061,13 @@ export class TrainingSync {
       return false;
     }
     if (op.tool === "void_workout") {
+      // Taken back elsewhere meanwhile is just as good.
+      const old = await this.options.calls
+        .read({ workout_id: String(op.args.workout_id) })
+        .catch(() => null);
       this.patch({
         phase: "saved",
-        failure:
-          "Das frühere Training ließ sich nicht entfernen. Du findest beide in deinen Einheiten.",
+        failure: old?.workout?.status === "voided" ? null : VOID_REFUSED,
       });
       return false;
     }
@@ -1050,7 +1136,7 @@ export class TrainingSync {
 
   async finish(
     answer: Args = {},
-    replacing: { id: string; revision: number } | null = null,
+    replacing: Replaced | null = null,
   ): Promise<SaveOutcome> {
     if (!this.op) this.replacing = replacing;
     this.finishing = true;
@@ -1117,7 +1203,7 @@ export class TrainingSync {
       return END_LOST;
     }
     return {
-      question: `„${this.options.session.session_name}“ ist für ${this.state.date === this.options.today() ? "heute" : "diesen Tag"} schon gespeichert.${twin?.client_session_id ? " Beim Ersetzen fallen die Messwerte der Uhr weg." : ""}`,
+      question: `„${this.options.session.session_name}“ ist für ${this.state.date === this.options.today() ? "heute" : "diesen Tag"} schon gespeichert.`,
       choices: [
         ...(id && twin
           ? [
@@ -1127,7 +1213,11 @@ export class TrainingSync {
                 run: () =>
                   this.finish(
                     { confirm_duplicate: true },
-                    { id, revision: twin.row_revision },
+                    {
+                      id,
+                      revision: twin.row_revision,
+                      createdAt: twin.created_at_utc,
+                    },
                   ),
               },
             ]
@@ -1183,6 +1273,8 @@ export class TrainingSync {
     if (this.state.phase !== "closed") return;
     this.options = { ...this.options, separate: true };
     this.revision = 0;
+    this.createdAt = null;
+    this.replacing = null;
     this.op = null;
     this.patch({
       phase: "open",

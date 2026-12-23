@@ -11,6 +11,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { DataLLM, useSendFollowUpMessage, useViewState } from "skybridge/web";
+import { ArnoldWorkoutHistoryViewSchema } from "../../shared/arnold-view.js";
 import { PlanContextSchema } from "../../shared/plan-contract.js";
 import {
   WorkoutContextSchema,
@@ -39,8 +40,11 @@ import {
   type SessionExercise,
 } from "../model/training.js";
 import {
+  finishReplacement,
+  ReplacementSchema,
   TrainingSync,
   UnsavedSchema,
+  type Replacement,
   type TrainingCalls,
   type Unsaved,
 } from "../model/training-sync.js";
@@ -97,6 +101,9 @@ const failureText = (e: unknown) =>
 type Backup = {
   read: () => Unsaved | null;
   write: (unsaved: Unsaved | null) => void;
+  /** A finished training whose predecessor is not taken back yet. */
+  readReplacement: () => Replacement | null;
+  writeReplacement: (open: Replacement | null) => void;
 };
 
 /**
@@ -104,27 +111,98 @@ type Backup = {
  * a reload of the card. Belongs above the screens, so it still hears that
  * they were stored after the user went back.
  */
-export function useTrainingBackup(): Backup {
-  const [state, setState] = useViewState<{ unsaved_training?: unknown }>({});
+export function useTrainingBackup(): {
+  backup: Backup;
+  /** Whether a replacement is open; the host may hand its state over late. */
+  replacementOpen: boolean;
+} {
+  const [state, setState] = useViewState<{
+    unsaved_training?: unknown;
+    open_replacement?: unknown;
+  }>({});
   const latest = useRef({ state, setState });
   latest.current = { state, setState };
-  return useMemo(
-    () => ({
+  const backup = useMemo<Backup>(() => {
+    const write = (
+      key: "unsaved_training" | "open_replacement",
+      value: Unsaved | Replacement | null,
+    ) => {
+      const { state: now, setState: set } = latest.current;
+      if (JSON.stringify(now?.[key] ?? null) === JSON.stringify(value)) return;
+      set((s) => ({ ...s, [key]: value }));
+    };
+    return {
       read: () =>
         UnsavedSchema.safeParse(latest.current.state?.unsaved_training).data ??
         null,
-      write: (unsaved) => {
-        const { state: now, setState: set } = latest.current;
-        if (
-          JSON.stringify(now?.unsaved_training ?? null) ===
-          JSON.stringify(unsaved)
-        )
-          return;
-        set((s) => ({ ...s, unsaved_training: unsaved }));
-      },
-    }),
-    [],
+      write: (unsaved) => write("unsaved_training", unsaved),
+      readReplacement: () =>
+        ReplacementSchema.safeParse(latest.current.state?.open_replacement)
+          .data ?? null,
+      writeReplacement: (open) => write("open_replacement", open),
+    };
+  }, []);
+  return { backup, replacementOpen: !!state?.open_replacement };
+}
+
+/**
+ * Catches up on a replacement a reload cut off, as soon as the card opens;
+ * without an answer again with the next screen. Returns what the user has to
+ * know if it is refused.
+ */
+export function useOpenReplacement(
+  { backup, replacementOpen }: ReturnType<typeof useTrainingBackup>,
+  screen: string,
+): string | null {
+  const { call: read } = useArnoldTool(
+    "get_next_workout",
+    WorkoutContextSchema,
   );
+  const { call: list } = useArnoldTool(
+    "get_arnold_workouts",
+    ArnoldWorkoutHistoryViewSchema,
+  );
+  const { call: void_workout } = useArnoldTool(
+    "void_workout",
+    WriteResponseSchema,
+  );
+  const [failure, setFailure] = useState<string | null>(null);
+  const requestId = useRef<string | null>(null);
+  const busy = useRef(false);
+  useEffect(() => {
+    const open = replacementOpen ? backup.readReplacement() : null;
+    // A training still in memory sends its own write again.
+    if (!open || busy.current || draftOf<TrainingSync>(RUNNING).value) return;
+    busy.current = true;
+    requestId.current ??= newRequestId();
+    finishReplacement(
+      open,
+      {
+        read,
+        write: (_tool, args) => void_workout(args),
+        completedOn: async (date) =>
+          (
+            await list({
+              from: date,
+              to: date,
+              workout_statuses: ["completed"],
+              limit: 200,
+            })
+          ).workouts.map((w) => w.workout_id),
+      },
+      requestId.current,
+    )
+      .then((result) => {
+        requestId.current = null;
+        backup.writeReplacement(null);
+        setFailure(result.failure);
+        if (result.done) dataChanged();
+      })
+      // No answer: the note stays in the card state for the next try.
+      .catch(() => undefined)
+      .finally(() => (busy.current = false));
+  }, [backup, replacementOpen, screen, read, list, void_workout]);
+  return failure;
 }
 
 /** Values only typed so far belong to exactly this version of the session. */
@@ -232,9 +310,14 @@ function LiveStrength({ sessionId, watch, backup, onBack }: Props) {
     const draft = draftOf<TrainingSync>(RUNNING);
     draft.value = next;
     let phase = next.snapshot().phase;
+    let replacing = false;
     next.subscribe(() => {
       if (draftOf<TrainingSync>(RUNNING).value !== next) return;
       backup.write(next.unsaved());
+      // Only its own note: one from before a reload is not this training's.
+      const replacement = next.replacement();
+      if (replacement || replacing) backup.writeReplacement(replacement);
+      replacing = !!replacement;
       const now = next.snapshot().phase;
       if (now === phase) return;
       phase = now;

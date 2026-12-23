@@ -326,6 +326,8 @@ export const AuditEventSchema = z.object({
     // A whole workout saved in one step, and a saved one taken back.
     "WORKOUT_LOGGED",
     "WORKOUT_VOIDED",
+    // The watch recording of a replaced training went to the new one.
+    "WORKOUT_RECORDING_MOVED",
     // Own cardio saved (the result row of the workout), and a session RPE
     // added afterwards (W5-02). Values only, never free text.
     "CARDIO_LOGGED",
