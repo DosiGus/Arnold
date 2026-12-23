@@ -14,8 +14,8 @@
  * content (monotone). Cuts only lower sets, drop exercises, or reduce
  * finisher, warm-up and rest; nothing is added, so the leg load can only
  * fall. The scope (`week`, `month`, `range`) does not change the result of one
- * session (R-F65-02); only `today` cuts on until it fits: the caller shortens every session of the
- * period with the same minutes.
+ * session (R-F65-02); only `today` and a time the user named cut on until it
+ * fits: the caller shortens every session of the period with the same minutes.
  */
 import {
   MAIN_GROUPS,
@@ -387,9 +387,10 @@ export function shorten(request: ShortenRequest): ShortenResult {
   // Owner 22.12.2026: "heute nur 20 Minuten" never gives a longer session.
   // When the weekly minimum and the focus held cuts back, the time wins: sets
   // of the others down to the floor, then the exercises, the first main lift
-  // last with two sets. Without a main lift the first compound stays. Only for
-  // today: over a week or longer the weekly minimum of a muscle counts more.
-  if (request.scope === "today" && over()) {
+  // last with two sets. Without a main lift the first compound stays. The same
+  // holds over several days for minutes the user named (`time_is_firm`); only
+  // without them does the weekly minimum of a muscle count more.
+  if ((request.scope === "today" || request.time_is_firm) && over()) {
     const order = [...items].sort(
       (a, b) => a.exercise_order - b.exercise_order,
     );

@@ -7,6 +7,8 @@
  */
 import { describe, expect, it } from "vitest";
 import { harness, type Harness } from "./fixtures/arnold-plan";
+import { planFixtureDataset } from "../src/server/plan/fixture";
+import { adjustmentModel } from "../src/views/model/plan-change";
 import {
   adjustmentPeriod,
   appliesAt,
@@ -839,5 +841,118 @@ describe("time adjustments (W6-02)", () => {
       expect(r.target_sets).not.toBeNull();
       expect(r.rest_seconds).not.toBeNull();
     }
+  });
+});
+
+describe("an adjustment over days touches only their sessions (Befund C5)", () => {
+  // Push Monday, Pull Thursday, Legs Saturday; NOW is a Tuesday.
+  const weekdays = () => {
+    const data = planFixtureDataset("active_ppl");
+    const day: Record<string, number> = {
+      "pfx-s-push": 1,
+      "pfx-s-pull": 4,
+      "pfx-s-legs": 6,
+    };
+    return harness("active_ppl", {
+      now: NOW,
+      dataset: {
+        ...data,
+        planItems: data.planItems.map((i) =>
+          i.plan_version_id === "pfx-v2"
+            ? { ...i, preferred_weekday: day[i.session_id] }
+            : i,
+        ),
+      },
+    });
+  };
+  const oneDay = (date: string, minutes = 20) => ({
+    kind: "range",
+    start_date_local: date,
+    end_date_local: date,
+    minutes_per_session: minutes,
+  });
+
+  it("„Donnerstag nur 20 Minuten“: that session alone, in about 20 minutes", async () => {
+    const h = weekdays();
+    const view = await create(h, oneDay("2026-11-19"));
+    expect(view.sessions.map((s) => s.session_name)).toEqual(["Pull"]);
+    expect(view.sessions[0]!.minutes!).toBeLessThanOrEqual(20);
+    expect(view.shortened![0]).toMatchObject({ fits: true });
+    // Nothing of the other days is named or struck out.
+    expect(view.changes.length).toBeGreaterThan(0);
+    expect(view.changes.map((c) => c.session_id)).not.toContain("pfx-s-push");
+    expect(view.changes.map((c) => c.session_id)).not.toContain("pfx-s-legs");
+    expect(view.changes.map((c) => c.field)).not.toContain("preferred_weekday");
+    expect(adjustmentModel(view).tooLong).toEqual([]);
+
+    // Training and watch get that session on that day, nothing else.
+    await confirm(h, view.adjustment);
+    const during = trainingView(
+      await h.dataset(),
+      new Date("2026-11-19T09:00:00Z"),
+    );
+    const days = buildDirectory(during, "de").days;
+    expect(days.map((d) => d.id)).toEqual(["pfx-s-pull"]);
+    // The watch names the same minutes as the card.
+    expect(days[0]!.m).toBe(view.sessions[0]!.minutes);
+  });
+
+  it("the rest of the week holds the days that are left, each in the time", async () => {
+    const view = await create(weekdays(), {
+      kind: "week",
+      minutes_per_session: 20,
+    });
+    expect(view.sessions.map((s) => s.session_name)).toEqual(["Pull", "Legs"]);
+    for (const s of view.sessions) expect(s.minutes!).toBeLessThanOrEqual(20);
+    expect(view.changes.map((c) => c.session_id)).not.toContain("pfx-s-push");
+  });
+
+  it("says so for a day without a session and writes nothing", async () => {
+    const h = weekdays();
+    const before = await h.dataset();
+    const today = await write(h, "create_plan_adjustment", {
+      request_id: rid(),
+      timezone: TZ,
+      ...oneDay("2026-11-17"),
+    });
+    expect(today.error?.code).toBe("NO_SESSION_TODAY");
+    const later = await write(h, "create_plan_adjustment", {
+      request_id: rid(),
+      timezone: TZ,
+      ...oneDay("2026-11-18"),
+    });
+    expect(later.error?.code).toBe("VALIDATION_ERROR");
+    expect(later.error?.message).toContain(
+      "Am Mi. 18.11. steht keine Krafteinheit in deinem Plan.",
+    );
+    expect(await h.dataset()).toEqual(before);
+    // The user may still name the session for that one day.
+    const named = await create(h, {
+      ...oneDay("2026-11-18"),
+      session_id: "pfx-s-legs",
+    });
+    expect(named.sessions.map((s) => s.session_name)).toEqual(["Legs"]);
+  });
+
+  it("without weekdays one day holds the session due next", async () => {
+    const h = harness("active_ppl", { now: NOW });
+    const due = nextSession(prepareAnalyticsInput(await h.dataset(), ALL))!;
+    const view = await create(h, oneDay("2026-11-18"));
+    expect(view.sessions.map((s) => s.session_id)).toEqual([due.session_id]);
+    expect(view.changes.every((c) => c.session_id === due.session_id)).toBe(
+      true,
+    );
+    expect(view.sessions[0]!.minutes!).toBeLessThanOrEqual(20);
+  });
+
+  it("says before the yes that a session cannot be made short enough", async () => {
+    const view = await create(weekdays(), oneDay("2026-11-19"));
+    const long = {
+      ...view,
+      sessions: view.sessions.map((s) => ({ ...s, minutes: 32 })),
+    };
+    expect(adjustmentModel(long).tooLong).toEqual([
+      "Pull dauert etwa 32 Minuten, nicht 20. Kürzer kann Arnold die Einheit nicht sicher machen.",
+    ]);
   });
 });
