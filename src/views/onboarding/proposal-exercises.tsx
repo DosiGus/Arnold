@@ -339,7 +339,9 @@ function Row({
           className="absolute inset-0 z-10 cursor-pointer rounded-xl bg-transparent focus-visible:outline-2"
         />
       )}
-      <div className="flex items-center gap-1 py-1.5">
+      {/* Narrow cards: the weight moves under the name instead of squeezing
+          it into a column of a few letters (23.12.2026). */}
+      <div className="flex flex-wrap items-center gap-x-1 gap-y-0.5 py-1.5">
         <button
           type="button"
           aria-expanded={mode === "menu"}
@@ -349,7 +351,7 @@ function Row({
         >
           <DotsVertical className="size-4" />
         </button>
-        <span className="flex min-w-0 flex-1 flex-col">
+        <span className="flex min-w-[min(11rem,60%)] flex-1 flex-col">
           <span lang="de" className="break-words hyphens-auto">
             {row.name}
           </span>
@@ -372,7 +374,7 @@ function Row({
           )}
         </span>
         <span
-          className={`shrink-0 text-sm tabular-nums ${pillText === null || load.kind === "open" ? "text-secondary" : "font-medium"}`}
+          className={`ml-auto shrink-0 pl-9 text-sm tabular-nums ${pillText === null || load.kind === "open" ? "text-secondary" : "font-medium"}`}
         >
           {pillText === null ? (
             load.text

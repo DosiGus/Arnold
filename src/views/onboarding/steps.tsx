@@ -1853,13 +1853,13 @@ function VolumeChart({ plan }: { plan: Plan }) {
                     {list.map((x) => (
                       <li
                         key={x.id}
-                        className="flex items-baseline justify-between gap-3 text-sm"
+                        className="grid grid-cols-[1.75rem_minmax(0,1fr)_auto] items-baseline gap-2 text-sm"
                       >
-                        <span className="min-w-0">
+                        <span className="text-xs text-secondary">{x.day}</span>
+                        <span lang="de" className="hyphens-auto break-words">
                           {x.name}
-                          <span className="text-secondary"> · {x.day}</span>
                         </span>
-                        <span className="shrink-0 tabular-nums text-secondary">
+                        <span className="tabular-nums text-secondary">
                           {x.sets} {x.sets === 1 ? "Satz" : "Sätze"}
                           {x.full ? "" : " · hilft mit"}
                         </span>
