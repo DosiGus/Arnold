@@ -836,6 +836,9 @@ function homeView(
           planned_runs: home.today.planned_runs.map(runDay),
           next_run: home.today.next_run ? runDay(home.today.next_run) : null,
           has_run_plan: home.today.has_run_plan,
+          ...(home.today.plan_run_weekdays.length
+            ? { plan_run_weekdays: [...home.today.plan_run_weekdays] }
+            : {}),
         }
       : null,
     week_sessions: home.week_sessions.map(doneSession),

@@ -36,6 +36,7 @@
  * "the user released exactly this plan". Only the finishing step, which
  * activates that plan, can complete a setup.
  */
+import { BUILT_IN_HINT_KEY_MAX, BUILT_IN_HINTS_MAX } from "./plan-hint-keys.js";
 import { z } from "zod";
 import { BriefWeekSchema, SlotPickSchema } from "./planner-contract.js";
 import { PlanExplanationSchema } from "./plan-explanation.js";
@@ -1415,6 +1416,15 @@ export const OnboardingPlanProposalSchema = z.strictObject({
    * for a plan the user brought and for drafts stored before it existed.
    */
   answers_hash: z.string().max(64).optional(),
+  /**
+   * The hints Arnold's own proposal had as built (`builtInHintKeys`). The
+   * card leaves them out after an edit too. Absent for an own plan and for
+   * drafts stored before it existed: then every hint shows after an edit.
+   */
+  built_in_hints: z
+    .array(z.string().max(BUILT_IN_HINT_KEY_MAX))
+    .max(BUILT_IN_HINTS_MAX)
+    .optional(),
 });
 export type OnboardingPlanProposal = z.infer<
   typeof OnboardingPlanProposalSchema

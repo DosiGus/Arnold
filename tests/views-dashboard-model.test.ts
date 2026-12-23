@@ -96,6 +96,19 @@ describe("today on the overview", () => {
     );
   });
 
+  it("names the plan's run days while the week's runs are not entered", () => {
+    const d = dashboardModel(
+      view(
+        { has_run_plan: true, plan_run_weekdays: [2, 6] },
+        { next_session: null },
+      ),
+    );
+    expect(d.todayNote).toEqual({
+      text: "Laut Plan läufst du Dienstag und Samstag. Die Läufe dieser Woche sind noch nicht eingetragen.",
+      action: { label: "Laufwoche planen", ask: "Plane meine Laufwoche." },
+    });
+  });
+
   it("keeps strength open after a run and never marks the next unit done", () => {
     const d = dashboardModel(view({ done: [doneRun] }));
     expect(d.today.map((t) => [t.kind, t.state, t.sub])).toEqual([

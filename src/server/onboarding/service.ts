@@ -31,6 +31,7 @@
  * Onboarding state lives in its own repository, never in the six Arnold tables
  * (`CONFIG.onboarding_storage = BACKEND_ONLY`).
  */
+import { builtInHintKeys } from "../../shared/plan-hint-keys.js";
 import { createHash } from "node:crypto";
 import type { SuggestedGoal } from "../../analytics/goal-suggestions.js";
 import {
@@ -1168,8 +1169,21 @@ export class OnboardingService {
         { slot_ids, scaffold },
         dataset.exercises,
       );
+      // The card shows the plan's whole week, not what is left of it: an
+      // active plan is read from the Monday too, with nothing done yet. Its
+      // start moves to that Monday only in the week it started in, so later
+      // weeks keep their place in the build-up.
+      const whole = draftWeekState(state, scaffold.profile);
       const context = {
-        week_state: draft ? draftWeekState(state, scaffold.profile) : state,
+        week_state: draft
+          ? whole
+          : {
+              ...whole,
+              plan_start_date:
+                state.plan_start_date < state.week_start_local
+                  ? state.plan_start_date
+                  : whole.plan_start_date,
+            },
         version_state: draft ? ("draft" as const) : ("active" as const),
         hints_already_reported: [],
       };
@@ -1380,6 +1394,7 @@ export class OnboardingService {
             (r.max === null || r.sets <= r.max),
         ),
         focus_gained: focusGain(scaffold, dataset, active),
+        focus_detail: scaffold.profile.focus_detail ?? [],
       },
     );
     const items = input.plan.sessions.flatMap((s) => s.items);
@@ -2499,6 +2514,8 @@ export class OnboardingService {
     principal: OnboardingPrincipal,
     input: SubmitProposalInput,
     version: TrainingPlanVersion,
+    /** Hints of the proposal as built, for the card (`builtInHintKeys`). */
+    builtInHints: string[] | null = null,
   ): Promise<OnboardingRecord> {
     return this.commit(
       current,
@@ -2533,6 +2550,7 @@ export class OnboardingService {
               ...(input.origin === "ai_proposal"
                 ? { answers_hash: answersHash(next.session.profile) }
                 : {}),
+              ...(builtInHints ? { built_in_hints: builtInHints } : {}),
             },
           },
         }),
@@ -2730,6 +2748,7 @@ export class OnboardingService {
       principal,
       input,
       response.result!.plan!.version,
+      builtInHintKeys(response.result!.validation?.findings ?? []),
     );
     return { state: await this.project(stored, catalog) };
   }

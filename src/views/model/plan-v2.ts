@@ -7,6 +7,7 @@
  * Without these fields (own or old plans) `planExtrasOf` returns null and the card
  * looks as it always did.
  */
+import { OWN_CHOICE_HINTS, scopeKey } from "../../shared/plan-hint-keys.js";
 import type { PlanInsights } from "../../shared/onboarding-contract.js";
 import type {
   TrainingPlanCardioSession,
@@ -138,13 +139,6 @@ export function cardioUnitsOf(plan: TrainingPlanVersion): CardioUnit[] {
 /** "Rad · locker · 30 Min." */
 export const cardioLine = (c: CardioUnit) =>
   `${MODALITY_TEXT[c.modality]} · ${INTENSITY_TEXT[c.intensity]} · ${c.minutes} Min.`;
-
-const scopeKey = (scope: object) =>
-  JSON.stringify(
-    Object.entries(scope)
-      .filter(([, v]) => v !== undefined)
-      .sort(([a], [b]) => a.localeCompare(b)),
-  );
 
 type Finding = NonNullable<PlanValidationResult["findings"]>[number];
 
@@ -347,27 +341,16 @@ export function dayLoadsOf(
   }));
 }
 
-/**
- * Hints that follow from what the user chose. On Arnold's own, unchanged
- * proposal only these are shown: the other hints would have Arnold find
- * fault with a plan it built itself (click test 23.12.2026). After an edit,
- * and on an own plan, every hint is shown.
- */
-const OWN_CHOICE_HINTS: ReadonlySet<string> = new Set([
-  "cardio_gap",
-  "low_time_slow_progress",
-  "feasibility",
-  "protect_area_medium_intensity",
-  "protect_area_high_load_unreviewed",
-  "strength_priority_run_volume_high",
-]);
-
 /** Null when the plan carries nothing of route v2. */
 export function planExtrasOf(
   plan: TrainingPlanVersion | null,
   insights: PlanInsights | null,
   validation: PlanValidationResult | null = null,
-  opts: { ownChoicesOnly?: boolean } = {},
+  opts: {
+    ownChoicesOnly?: boolean;
+    /** Keys stored with the proposal (`builtInHintKeys`): hints to leave out. */
+    hidden?: ReadonlySet<string>;
+  } = {},
 ): PlanExtras | null {
   if (!plan) return null;
   const items = new Map<string, ItemExtra>();
@@ -390,12 +373,19 @@ export function planExtrasOf(
       ({ session_id, minutes, budget }) => [session_id, { minutes, budget }],
     ),
   );
+  // Two hints on the same thing with the same advice: the one with the
+  // figures stays.
+  const hardShare = (validation?.findings ?? []).some(
+    (f) => f.code === "hard_share_high" && f.class === "hint",
+  );
   const { findings, wishes } = findingsAndWishes(
     (validation?.findings ?? []).filter(
       (f) =>
-        !opts.ownChoicesOnly ||
-        f.class !== "hint" ||
-        OWN_CHOICE_HINTS.has(f.code),
+        !(hardShare && f.code === "easy_share_min" && f.class === "hint") &&
+        (f.class !== "hint" ||
+          OWN_CHOICE_HINTS.has(f.code) ||
+          (!opts.ownChoicesOnly &&
+            !opts.hidden?.has(`${f.code}|${scopeKey(f.scope)}`))),
     ),
     plan.overrides ?? [],
   );

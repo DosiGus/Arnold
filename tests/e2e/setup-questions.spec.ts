@@ -402,8 +402,8 @@ for (const [theme, account] of [
           name: "Trainingsstand Laufen: letzte 3 Monate",
         })
         .getByRole("radio"),
-    ).toHaveText(["Mehr als 10", "Bis zu 10", "Gar nicht"]);
-    await radio("Mehr als 10");
+    ).toHaveText(["Mehr als 10 Läufe", "Bis zu 10 Läufe", "Gar nicht"]);
+    await radio("Mehr als 10 Läufe");
     await arrived("Wie lange läufst du schon?");
     await radio("1 bis 3 Jahre");
     await arrived("An welchen Tagen läufst du?");

@@ -1573,7 +1573,7 @@ export function cardPlanFrom(
           ? {
               ...item,
               detail: `Diese Woche ${now} Min., später ${item.detail}`,
-              note: "Du startest kürzer, weil du zuletzt wenig gelaufen bist.",
+              note: "Diese Woche kürzer, damit der Lauf zu deinen letzten Wochen passt.",
             }
           : item,
       );
