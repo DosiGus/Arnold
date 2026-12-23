@@ -108,6 +108,8 @@ test("the plan marks the exercise of a goal", async ({ page }) => {
   await app
     .getByRole("button", { expanded: false })
     .filter({ hasText: /Übung/ })
+    // Not a row of the weekly sets, which opens its exercises too.
+    .filter({ hasNotText: /Übungen zeigen/ })
     .first()
     .click();
   await expect(
