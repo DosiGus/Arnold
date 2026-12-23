@@ -11,6 +11,8 @@ import {
 } from "../src/shared/workout-contract";
 import { proposeActivePlan } from "../src/server/workout/proposal";
 import {
+  finishReplacement,
+  ReplacementSchema,
   TrainingSync,
   UnsavedSchema,
   type TrainingCalls,
@@ -28,8 +30,8 @@ const TODAY = "2026-12-20";
 const BENCH = "fixture-item-1";
 
 type Runtime = ReturnType<typeof createFixtureLogging>;
-/** What happens to the next writes: `lost` is stored without an answer. */
-type Fault = "down" | "lost";
+/** What happens to the next writes: `lost` is stored without an answer, `fine` works. */
+type Fault = "down" | "lost" | "fine";
 
 /** `get_next_workout`, as mcp-workout.ts answers it. */
 async function readContext(
@@ -103,7 +105,16 @@ async function card(
       timezone: "Europe/Berlin",
       ...more,
     });
-  return { runtime, context, proposal, faults, sent, make, training: make() };
+  return {
+    runtime,
+    context,
+    proposal,
+    faults,
+    sent,
+    make,
+    calls,
+    training: make(),
+  };
 }
 
 const rows = (t: TrainingSync, key = BENCH) => t.snapshot().rows[key]!;
@@ -616,6 +627,118 @@ describe("an end without an answer", () => {
       "voided",
       "completed",
     ]);
+  });
+});
+
+describe("a reload between finishing and taking back", () => {
+  /** Changes the nth training of today behind the service's back. */
+  const change = (
+    runtime: Runtime,
+    n: number,
+    values: Partial<ArnoldDataset["workouts"][number]>,
+  ) => {
+    const id = trainings(runtime)[n]!.workout_id;
+    const store = runtime.store as unknown as { dataset: ArnoldDataset };
+    store.dataset = {
+      ...store.dataset,
+      workouts: store.dataset.workouts.map((w) =>
+        w.workout_id === id ? { ...w, ...values } : w,
+      ),
+    };
+  };
+  /** The new training is finished, taking back the old one never arrived. */
+  const cut = async (fault: Fault) => {
+    const one = async (runtime?: Runtime) => {
+      const c = await card(runtime);
+      fill(c.training);
+      c.training.tick(rows(c.training)[0]!.id!, true);
+      await idle(c.training);
+      return c;
+    };
+    const first = await one();
+    await first.training.finish();
+    // As if the watch had recorded it.
+    change(first.runtime, 0, {
+      client_session_id: "recording-1",
+      created_at_utc: `${TODAY}T07:00:00.000Z`,
+    });
+    const c = await one(first.runtime);
+    const asked = (await c.training.finish()) as SaveQuestion;
+    expect(asked.question).not.toContain("Uhr");
+    expect(c.training.replacement()).toBeNull();
+    const notes: unknown[] = [];
+    c.training.subscribe(() => notes.push(c.training.replacement()));
+    c.faults.push("lost", "fine", fault);
+    await asked.choices[0]!.run!();
+    // Known before the end goes out, not only once it has arrived.
+    expect(notes[0]).not.toBeNull();
+    c.faults.push(...Array<Fault>(9).fill("down"));
+    await c.training.finish();
+    const note = ReplacementSchema.parse(
+      JSON.parse(JSON.stringify(c.training.replacement())),
+    );
+    for (const w of trainings(c.runtime))
+      expect(JSON.stringify(note)).not.toContain(w.workout_id);
+    const next = await card(first.runtime);
+    const catchUp = (requestId = "again") =>
+      finishReplacement(
+        note,
+        {
+          ...next.calls,
+          completedOn: async (date) =>
+            data(next.runtime)
+              .workouts.filter(
+                (w) =>
+                  w.workout_date_local === date && w.status === "completed",
+              )
+              .map((w) => w.workout_id),
+        },
+        requestId,
+      );
+    return { next, catchUp, runtime: first.runtime };
+  };
+  const statuses = (runtime: Runtime) =>
+    trainings(runtime).map((w) => [w.status, w.client_session_id ?? null]);
+  const REPLACED = [
+    ["voided", "recording-1"],
+    ["completed", "recording-1"],
+  ];
+
+  it("is caught up on without asking again, with the watch's recording", async () => {
+    const { next, catchUp, runtime } = await cut("down");
+    expect(statuses(runtime).map(([s]) => s)).toEqual([
+      "completed",
+      "completed",
+    ]);
+    // Without an answer it stays to be done, with the same request.
+    next.faults.push("down");
+    await expect(catchUp()).rejects.toThrow("timeout");
+    next.faults.push("lost");
+    await expect(catchUp()).rejects.toThrow("timeout");
+    expect(await catchUp()).toEqual({ done: false, failure: null });
+    expect(statuses(runtime)).toEqual(REPLACED);
+    expect(new Set(next.sent.map((s) => s.args.request_id)).size).toBe(1);
+  });
+
+  it("does nothing when only the answer was lost", async () => {
+    const { next, catchUp, runtime } = await cut("lost");
+    expect(await catchUp()).toEqual({ done: false, failure: null });
+    expect(next.sent).toEqual([]);
+    expect(statuses(runtime)).toEqual(REPLACED);
+  });
+
+  it("never takes the old one back while the new one is not finished", async () => {
+    const { next, catchUp, runtime } = await cut("down");
+    change(runtime, 1, { status: "cancelled" });
+    expect(await catchUp()).toEqual({ done: false, failure: null });
+    expect(next.sent).toEqual([]);
+  });
+
+  it("a refusal says what to do in the chat", async () => {
+    const { next, catchUp } = await cut("down");
+    next.calls.write = () =>
+      Promise.reject({ code: "AUTHORIZATION_REQUIRED", retryable: false });
+    expect((await catchUp()).failure).toContain("Sag im Chat");
   });
 });
 

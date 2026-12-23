@@ -630,6 +630,95 @@ describe("POST /workouts (GAR-B2-06)", () => {
     });
   });
 
+  it("hands the recording to the training that replaces it; a resend adds nothing", async () => {
+    const a = await athlete(),
+      bob = await athlete();
+    const post = await serve([a, bob]);
+    const body = request(a);
+    const upload = async (who: typeof a, what: object) =>
+      WatchWorkoutResponseSchema.parse(
+        await (await post(who.token, what)).json(),
+      );
+    const old = await upload(a, body);
+    const foreign = await upload(bob, request(bob));
+    const write = (tool: string, input: object) =>
+      a.logging.execute(tool as "void_workout", {
+        request_id: randomUUID(),
+        ...input,
+      });
+    // The card: started, one set, finished next to the watch's training.
+    const started = await write("start_workout", {
+      workout_date_local: day,
+      timezone: "Europe/Berlin",
+      plan_version_id: a.plan,
+      session_id: a.session,
+      session_name: "Oberkörper",
+    });
+    expect(started.ok, JSON.stringify(started.error)).toBe(true);
+    const id = started.result!.workout!.workout_id;
+    const logged = await write("log_workout_sets", {
+      workout_id: id,
+      sets: [
+        {
+          exercise_id: "bench-press",
+          plan_item_id: a.bench,
+          exercise_order: 1,
+          set_type: "working",
+          reps: 8,
+          reps_basis: "total",
+          load_kg: 60,
+          load_basis: "total",
+          implement_count: 1,
+          execution_mode: "bilateral_simultaneous",
+          side: "both",
+        },
+      ],
+    });
+    expect(logged.ok, JSON.stringify(logged.error)).toBe(true);
+    const back = (replaced_by_workout_id: string) =>
+      write("void_workout", {
+        workout_id: old.workout_id,
+        expected_row_revision: 1,
+        correction_reason: "Ersetzt.",
+        replaced_by_workout_id,
+      });
+    // Not finished yet, itself, or another account's: nothing happens.
+    expect((await back(id)).error?.code).toBe("INVALID_STATUS_TRANSITION");
+    expect((await back(old.workout_id)).error?.code).toBe(
+      "INVALID_STATUS_TRANSITION",
+    );
+    expect((await back(foreign.workout_id)).error?.code).toBe(
+      "WORKOUT_NOT_FOUND",
+    );
+    const workout = async (key: string) =>
+      (await a.store.read()).workouts.find((w) => w.workout_id === key)!;
+    const finished = await write("complete_workout", {
+      workout_id: id,
+      expected_row_revision: (await workout(id)).row_revision,
+      confirm_duplicate: true,
+    });
+    expect(finished.ok, JSON.stringify(finished.error)).toBe(true);
+    expect((await workout(old.workout_id)).status).toBe("completed");
+    const done = await back(id);
+    expect(done.ok, JSON.stringify(done.error)).toBe(true);
+    expect((await workout(old.workout_id)).status).toBe("voided");
+    expect(await workout(id)).toMatchObject({
+      status: "completed",
+      client_session_id: body.session_uuid,
+    });
+    // The same upload again, and the same recording as a new request.
+    const resent = await post(a.token, body);
+    expect(resent.status).toBe(200);
+    expect(await resent.json()).toMatchObject({ replayed: true });
+    const again = await post(a.token, {
+      ...body,
+      request_id: `gw_${randomUUID()}`,
+    });
+    expect(again.ok).toBe(false);
+    const all = (await a.store.read()).workouts;
+    expect(all.map((w) => w.status).sort()).toEqual(["completed", "voided"]);
+  });
+
   it("answers SETUP_REQUIRED and refuses offsets that fit no zone", async () => {
     const a = await athlete();
     const blocked = await serve([a], () => true);

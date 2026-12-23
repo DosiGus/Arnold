@@ -222,9 +222,23 @@ function eventType(
           ? "WORKOUT_VOIDED"
           : "WORKOUT_LOGGED";
   if (operation === "void_workout")
-    return table === "sets" ? "SET_VOIDED" : "WORKOUT_VOIDED";
+    return table === "sets"
+      ? "SET_VOIDED"
+      : (change.after as ArnoldWorkout).status === "voided"
+        ? "WORKOUT_VOIDED"
+        : "WORKOUT_RECORDING_MOVED";
   return events[operation];
 }
+
+/**
+ * The watch recording of a training that takes the place of another one: its
+ * own, else the one of the replaced training (07 D-09). Recording and health
+ * data hang on this id, so they follow without a second write.
+ */
+const recordingAfterReplacing = (
+  own: string | null | undefined,
+  replaced: ArnoldWorkout | undefined,
+) => own ?? replaced?.client_session_id;
 
 /** Fields whose before/after values an audit event records. */
 const AUDITED_FIELDS = [
@@ -1495,10 +1509,10 @@ export class WorkoutLoggingService {
             false,
             twins.map((w) => `workout_id=${w.workout_id}`),
           );
-        // A replacement keeps the recording's client session (07 D-09), so
-        // the watch's recording and health data follow without a second write.
-        const clientSessionId =
-          internal?.watch.client_session_id ?? replaced?.client_session_id;
+        const clientSessionId = recordingAfterReplacing(
+          internal?.watch.client_session_id,
+          replaced,
+        );
         const workout = ArnoldWorkoutSchema.parse({
           ...technical,
           workout_id: this.id(),
@@ -1621,7 +1635,36 @@ export class WorkoutLoggingService {
             "INVALID_STATUS_TRANSITION",
             "Nur ein laufendes oder abgeschlossenes Training kann verworfen werden.",
           );
+        const by = input.replaced_by_workout_id
+          ? this.workout(data, input.replaced_by_workout_id)
+          : undefined;
+        if (
+          by &&
+          (by.workout_id === before.workout_id ||
+            by.workout_date_local !== before.workout_date_local ||
+            [by, before].some(
+              (w) => w.status !== "completed" || !isStrengthWorkout(w),
+            ))
+        )
+          throw new WriteError(
+            "INVALID_STATUS_TRANSITION",
+            "Ersetzen geht nur zwischen zwei abgeschlossenen Krafttrainings desselben Tages. Es wurde nichts geändert.",
+          );
         result.workout = this.voidWorkout(data, before, now, changes);
+        // After the voided row: only one completed training may hold it.
+        const recording =
+          by && recordingAfterReplacing(by.client_session_id, before);
+        if (by && recording && recording !== by.client_session_id)
+          changes.push({
+            table: "workouts",
+            before: by,
+            after: ArnoldWorkoutSchema.parse({
+              ...by,
+              client_session_id: recording,
+              updated_at_utc: now,
+              row_revision: by.row_revision + 1,
+            }),
+          });
         result.sets = changes
           .filter((c) => c.table === "sets")
           .map((c) => c.after as ArnoldSet);

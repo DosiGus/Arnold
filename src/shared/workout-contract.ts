@@ -458,6 +458,11 @@ export const WriteInputs = {
     workout_id: id,
     expected_row_revision: z.number().int().positive(),
     correction_reason: text,
+    replaced_by_workout_id: id
+      .optional()
+      .describe(
+        "Nur beim Ersetzen: das abgeschlossene Krafttraining desselben Tages, das bleibt. Es übernimmt die Messwerte der Uhr.",
+      ),
   }),
   create_exercise: z.strictObject({
     ...request,
