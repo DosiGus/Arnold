@@ -22,6 +22,7 @@ import type { ArnoldDashboardView } from "../src/shared/arnold-view";
 import { toTopOnChange } from "../src/views/live/scroll-top";
 import { dashboardModel } from "../src/views/model/dashboard";
 import { suggestionText } from "../src/views/model/recap";
+import { openTrainingOf } from "../src/views/model/training";
 import { Dashboard } from "../src/views/onboarding/dashboard";
 import { CATALOG, MON, p0 } from "./analytics-week-planner-fixtures";
 import {
@@ -51,15 +52,20 @@ const LOWER = {
   session_order: 2,
   preferred_weekday: 4,
 };
-const weekPlan = (workouts: Record<string, unknown>[] = []) =>
+const weekPlan = (
+  workouts: Record<string, unknown>[] = [],
+  sets?: Record<string, unknown>[],
+) =>
   dataset({
     exercises: [exercise()],
     plans: [plan({ activated_at_utc: "2026-10-26T08:00:00Z" })],
     planItems: [planItem(UPPER), planItem(LOWER)],
     workouts,
-    sets: workouts.map((w, i) =>
-      set({ set_id: `s-${i}`, workout_id: w.workout_id }),
-    ),
+    sets:
+      sets ??
+      workouts.map((w, i) =>
+        set({ set_id: `s-${i}`, workout_id: w.workout_id }),
+      ),
   });
 const upperDone = (date: string) =>
   workout({
@@ -142,18 +148,49 @@ describe("the next unit by the calendar (E5)", () => {
         { session_id: "upper", session_name: "Oberkörper", weekday: 1 },
         { session_id: "lower", session_name: "Unterkörper", weekday: 4 },
       ],
-      done: [
-        {
-          date_local: "2026-11-01",
-          session_id: "upper",
-          session_name: "Oberkörper",
-        },
-      ],
+      // That week's Monday was trained on its day: Sunday is for the new one.
+      done: ["2026-10-26", "2026-11-01"].map((date_local) => ({
+        date_local,
+        session_id: "upper",
+        session_name: "Oberkörper",
+      })),
     };
     expect(scheduledSession(schedule, "2026-11-02")).toEqual({
       next: { session_id: "lower", date: "2026-11-05" },
       missed: null,
     });
+  });
+
+  it("does not let a catch-up on Sunday swallow the Monday after it", () => {
+    const sessions = [
+      { session_id: "upper", session_name: "Oberkörper", weekday: 1 },
+      { session_id: "lower", session_name: "Unterkörper", weekday: 4 },
+    ];
+    const done = (...dates: string[]) =>
+      dates.map((date_local) => ({
+        date_local,
+        session_id: "upper",
+        session_name: "Oberkörper",
+      }));
+    const on = (today: string, ...dates: string[]) =>
+      scheduledSession(
+        { sessions, done: done(...dates), since: "2026-10-01" },
+        today,
+      )?.next;
+    // Monday 26.10. was missed, so Sunday 1.11. made up for it.
+    expect(on("2026-11-01", "2026-11-01")?.date).toBe("2026-11-02");
+    expect(on("2026-11-02", "2026-11-01")).toEqual({
+      session_id: "upper",
+      date: "2026-11-02",
+    });
+    // Two catch-ups in a row stay catch-ups.
+    expect(on("2026-11-09", "2026-11-01", "2026-11-08")?.date).toBe(
+      "2026-11-09",
+    );
+    // With the old week's session done, Sunday counts ahead.
+    expect(on("2026-11-02", "2026-10-28", "2026-11-01")?.session_id).toBe(
+      "lower",
+    );
   });
 
   it("goes by the order for a plan without fixed days", () => {
@@ -650,5 +687,165 @@ describe("the day line next to other things", () => {
     });
     expect(d.todayNote?.text).toMatch(/^Heute steht Cardio im Plan\. .*Läufe/);
     expect(d.todayNote?.action?.label).toBe("Laufwoche planen");
+  });
+});
+
+describe("an open training", () => {
+  const open = (date: string, more: Record<string, unknown> = {}) =>
+    workout({
+      workout_id: `open-${date}`,
+      workout_date_local: date,
+      status: "in_progress",
+      plan_version_id: "plan-v1",
+      session_id: "upper",
+      session_name_snapshot: "Oberkörper",
+      ...more,
+    });
+  const sets = (
+    w: Record<string, unknown>,
+    ...statuses: ("active" | "voided")[]
+  ) =>
+    statuses.map((status, i) =>
+      set({
+        set_id: `${String(w.workout_id)}-${i}`,
+        workout_id: w.workout_id,
+        set_number: i + 1,
+        status,
+      }),
+    );
+  const data = (
+    workouts: Record<string, unknown>[],
+    rows: Record<string, unknown>[],
+  ) => weekPlan(workouts, rows);
+
+  it("is listed with its sets and counts in no figure", () => {
+    const now = open("2026-11-02");
+    const view = viewOn(
+      data([now], sets(now, "active", "voided")),
+      "2026-11-02",
+    );
+    expect(view.home.open_trainings).toEqual([
+      {
+        workout_id: "open-2026-11-02",
+        session_id: "upper",
+        name: "Oberkörper",
+        date: "2026-11-02",
+        sets: 1,
+      },
+    ]);
+    const without = viewOn(data([], []), "2026-11-02");
+    expect(view.kpis).toEqual(without.kpis);
+    expect(view.totals.workouts_in_period).toBe(0);
+    expect(view.totals.sets_in_period).toBe(0);
+    expect(view.home.today?.done).toEqual([]);
+    expect(view.home.streak).toEqual(without.home.streak);
+    expect(view.home.week_sessions).toEqual([]);
+  });
+
+  it("is never shown without an active set", () => {
+    const empty = open("2026-11-02");
+    const undone = open("2026-11-01");
+    const view = viewOn(
+      data([empty, undone], sets(undone, "voided")),
+      "2026-11-02",
+    );
+    expect(view.home.open_trainings).toBeUndefined();
+    expect(dashboardModel(view).openTrainings).toBeUndefined();
+  });
+
+  it("stands for today's unit under Heute, with its way back", () => {
+    const now = open("2026-11-02");
+    const view = viewOn(data([now], sets(now, "active")), "2026-11-02");
+    const d = dashboardModel(view);
+    expect(d.openTrainings).toEqual([
+      {
+        workoutId: "open-2026-11-02",
+        sessionId: "upper",
+        title: "Oberkörper",
+        sub: "1 Satz gespeichert · noch nicht beendet",
+      },
+    ]);
+    // Not a second time as the next unit, and nothing calls the day free.
+    expect(d.today).toEqual([]);
+    expect(d.todayNote).toBeUndefined();
+    const card = html(<Dashboard d={d} onAsk={noop} go={noop} />);
+    expect(card).toContain("Oberkörper ist offen");
+    expect(card).toContain("Weitermachen");
+    expect(card).not.toContain("Heute steht nichts an");
+  });
+
+  it("carries its date when it is older", () => {
+    const old = open("2026-10-29", { session_id: "lower" });
+    const view = viewOn(
+      data([old], sets(old, "active", "active")),
+      "2026-11-04",
+    );
+    const [row] = dashboardModel(view).openTrainings!;
+    expect(row!.sub).toBe(
+      "2 Sätze gespeichert · vom Do, 29. Okt. · noch nicht beendet",
+    );
+    expect(dashboardModel(view).upcoming?.title).toBe("Heute ist frei");
+  });
+
+  it("is told to the chat", () => {
+    const now = open("2026-11-02");
+    const view = viewOn(data([now], sets(now, "active")), "2026-11-02");
+    const day = {
+      date: "2026-11-02",
+      source: "timezone",
+      timezone: "Europe/Berlin",
+    } as Parameters<typeof welcomeHint>[1];
+    expect(welcomeHint(view, day)).toContain(
+      "Offen ist noch das Krafttraining „Oberkörper“ von heute, 1 Satz gespeichert",
+    );
+    expect(welcomeHint(view, day)).not.toContain("Als Nächstes");
+    const later = { ...day, date: "2026-11-05" };
+    expect(
+      welcomeHint(
+        viewOn(data([now], sets(now, "active")), "2026-11-05"),
+        later,
+      ),
+    ).toContain("vom 2.11.");
+  });
+
+  it("opens as tapped, without a question", async () => {
+    const old = open("2026-10-29", { session_id: "lower" });
+    const context = { workouts: [old] } as unknown as Parameters<
+      typeof openTrainingOf
+    >[0];
+    const read = async () => ({ sets: sets(old, "active") }) as never;
+    expect(
+      await openTrainingOf(context, "upper", "2026-11-04", read),
+    ).toMatchObject({ ask: true });
+    expect(
+      await openTrainingOf(
+        context,
+        "upper",
+        "2026-11-04",
+        read,
+        "open-2026-10-29",
+      ),
+    ).toMatchObject({ ask: false, workout: { workout_id: "open-2026-10-29" } });
+  });
+});
+
+describe("the very first training, still open", () => {
+  it("is on the start screen too", () => {
+    const now = workout({
+      workout_id: "first",
+      workout_date_local: "2026-11-02",
+      status: "in_progress",
+      plan_version_id: "plan-v1",
+      session_id: "upper",
+      session_name_snapshot: "Oberkörper",
+    });
+    const view = viewOn(
+      weekPlan([now], [set({ workout_id: "first" })]),
+      "2026-11-02",
+    );
+    const card = html(
+      <Dashboard d={dashboardModel(view)} onAsk={noop} go={noop} />,
+    );
+    expect(card).toContain("Oberkörper ist offen");
   });
 });

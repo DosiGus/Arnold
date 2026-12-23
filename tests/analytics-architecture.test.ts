@@ -45,6 +45,7 @@ const EXISTING_FILES = [
   "running/metrics/splits.ts",
   "running/metrics/types.ts",
   "running/metrics/week.ts",
+  "running/plan-week.ts",
   "running/prescription.ts",
   "running/run-walk-step.ts",
   "running/schedule.ts",

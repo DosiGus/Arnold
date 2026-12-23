@@ -15,6 +15,7 @@ import {
   type PlanAdjustmentWriteOperation,
 } from "../src/shared/plan-adjustment-contract";
 import type { ArnoldDataset } from "../src/shared/arnold-schema-v1";
+import { workout } from "./fixtures/arnold-analytics";
 import { harness, type Harness } from "./fixtures/arnold-plan";
 
 // Tuesday, 17 November 2026, 10:00 in Berlin. Monday's session was missed.
@@ -133,15 +134,51 @@ describe('"heute kürzer" on a day without a session', () => {
 });
 
 describe("during an adjustment for a while", () => {
-  it("still reads the calendar from the plan it stands in for", async () => {
+  it("offers no session of the plan that the adjustment left out", async () => {
     const { data, during } = await adjust({
       kind: "week",
       minutes_per_session: 30,
     });
+    // Monday's session lies before the adjustment and is not part of it.
     expect(next(during, "2026-11-17")).toMatchObject({
+      session_id: sessionId(data, 2),
+      date: "2026-11-19",
+    });
+    expect(next(during, "2026-11-17").following).toBeUndefined();
+  });
+
+  it("goes back to the plan after its last day", async () => {
+    const { data, view, during } = await adjust({
+      kind: "week",
+      minutes_per_session: 30,
+    });
+    const end = view.adjustment.end_date_local;
+    expect(end).toBe("2026-11-22");
+    // Both sessions of the adjustment are trained.
+    const done = [
+      [2, "2026-11-19"],
+      [3, "2026-11-21"],
+    ] as const;
+    const trained = {
+      ...during,
+      workouts: [
+        ...during.workouts,
+        ...done.map(([order, date]) =>
+          workout({
+            workout_id: `w-${date}`,
+            workout_date_local: date,
+            session_id: sessionId(data, order),
+          }),
+        ),
+      ],
+    } as ArnoldDataset;
+    const after = next(trained, "2026-11-21");
+    expect(after).toMatchObject({
       session_id: sessionId(data, 1),
-      date: "2026-11-16",
-      following: { session_id: sessionId(data, 2), date: "2026-11-19" },
+      date: "2026-11-23",
+      after_adjustment: true,
+      plan_version_id: data.plans.find((p) => p.status === "active")!
+        .plan_version_id,
     });
   });
 });

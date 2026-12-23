@@ -126,11 +126,21 @@ export function AppShell({
   const trainingBackup = useTrainingBackup();
   const [screen, setScreen] = useState<Screen>(initial);
   const [kind, setKind] = useState<PlanKind>("strength");
-  /** A session the user picked for the training card (a missed one). */
+  /**
+   * What the user picked for the training card: a session (a missed one) or
+   * an open training to go on with.
+   */
   const [picked, setPicked] = useState<string | null>(null);
-  const go = (next: Screen, k?: PlanKind, sessionId?: string) => {
+  const [resumed, setResumed] = useState<string | null>(null);
+  const go = (
+    next: Screen,
+    k?: PlanKind,
+    sessionId?: string,
+    workoutId?: string,
+  ) => {
     if (k) setKind(k);
     setPicked(sessionId ?? null);
+    setResumed(workoutId ?? null);
     setScreen(next);
   };
   const back = () => setScreen("dashboard");
@@ -170,6 +180,7 @@ export function AppShell({
         <LiveTrainingScreen
           kind={kind}
           sessionId={picked ?? dashboard?.next?.sessionId ?? null}
+          workoutId={resumed}
           watch={
             source?.watch_delivery === "delivered" ||
             source?.watch_delivery === "pending"

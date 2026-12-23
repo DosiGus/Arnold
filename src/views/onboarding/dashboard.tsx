@@ -243,6 +243,36 @@ function TodayNote({
   );
 }
 
+/** A training that was started and not finished, quietly, with its way back. */
+function OpenTrainings({
+  items,
+  onResume,
+}: {
+  items: NonNullable<DashboardData["openTrainings"]>;
+  onResume: (sessionId: string | null, workoutId: string) => void;
+}) {
+  return items.map((t) => (
+    <div
+      key={t.workoutId}
+      className="flex items-center justify-between gap-3 rounded-xl border border-subtle px-3 py-2"
+    >
+      <span className="flex min-w-0 flex-col">
+        <span className="font-medium break-words">{t.title} ist offen</span>
+        <span className="text-sm break-words text-secondary">{t.sub}</span>
+      </span>
+      <Button
+        color="secondary"
+        variant="soft"
+        size="sm"
+        pill
+        onClick={() => onResume(t.sessionId, t.workoutId)}
+      >
+        Weitermachen
+      </Button>
+    </div>
+  ));
+}
+
 /**
  * The next strength session when today is not its day: said as such, a missed
  * one offered first, and no start once strength was trained today.
@@ -576,7 +606,12 @@ export function Dashboard({
   d: DashboardData & { planning?: PlanningNotes };
   /** Sends a sentence to the chat (the model answers with the right tool). */
   onAsk: (sentence: string) => void;
-  go: (screen: Screen, kind?: PlanKind, sessionId?: string) => void;
+  go: (
+    screen: Screen,
+    kind?: PlanKind,
+    sessionId?: string,
+    workoutId?: string,
+  ) => void;
 }) {
   return (
     <Animate
@@ -787,6 +822,14 @@ export function Dashboard({
 
         {d.today.length === 0 && (
           <Card title="Heute">
+            {d.openTrainings && (
+              <OpenTrainings
+                items={d.openTrainings}
+                onResume={(session, workout) =>
+                  go("training", "strength", session ?? undefined, workout)
+                }
+              />
+            )}
             {d.hasPlan ? (
               <>
                 {d.upcoming && (
@@ -795,7 +838,7 @@ export function Dashboard({
                     onStart={(id) => go("training", "strength", id)}
                   />
                 )}
-                {(d.todayNote || !d.upcoming) && (
+                {(d.todayNote || (!d.upcoming && !d.openTrainings)) && (
                   <TodayNote
                     note={d.todayNote ?? { text: "Heute steht nichts an." }}
                     onAsk={onAsk}
@@ -828,6 +871,16 @@ export function Dashboard({
             defaultOpen
             summary={`${d.today.filter((t) => t.state === "done").length} von ${d.today.length} erledigt`}
           >
+            {d.openTrainings && (
+              <div className="mb-3 flex flex-col gap-2">
+                <OpenTrainings
+                  items={d.openTrainings}
+                  onResume={(session, workout) =>
+                    go("training", "strength", session ?? undefined, workout)
+                  }
+                />
+              </div>
+            )}
             <ol className="m-0 flex list-none flex-col p-0">
               {d.today.map((t, i) => {
                 const last = i === d.today.length - 1;

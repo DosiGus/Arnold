@@ -523,10 +523,25 @@ export const ArnoldHomeSchema = z.object({
           session_id: ArnoldIdSchema,
           session_name: z.string().min(1),
           date: isoDate,
+          after_adjustment: z.boolean().optional(),
         })
         .optional(),
+      /** From the plan after a running adjustment: not startable today. */
+      after_adjustment: z.boolean().optional(),
     })
     .nullable(),
+  /** Started, not finished strength trainings with sets; counted nowhere. */
+  open_trainings: z
+    .array(
+      z.object({
+        workout_id: ArnoldIdSchema,
+        session_id: ArnoldIdSchema.nullable(),
+        name: z.string().nullable(),
+        date: isoDate,
+        sets: count,
+      }),
+    )
+    .optional(),
   streak: z.object({
     weekly_goal: z.number().int().positive().nullable(),
     current: count.nullable(),

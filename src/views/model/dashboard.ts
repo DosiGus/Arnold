@@ -368,10 +368,12 @@ function today(view: ArnoldDashboardView): DashboardToday[] {
     });
   const next = view.home.next_session;
   // A unit planned for another day is not today's (see `upcoming`). After a
-  // training only a second one of the same day still is.
+  // training only a second one of the same day still is, and an open training
+  // of the unit stands for it (see `openTrainings`).
   if (
     next &&
     !upcomingOf(view) &&
+    !openToday(view).some((o) => o.session_id === next.session_id) &&
     (!strengthDone.length || (day && next.date === day.date))
   )
     out.push({
@@ -414,6 +416,33 @@ function today(view: ArnoldDashboardView): DashboardToday[] {
   return out;
 }
 
+/** Open trainings of today; without the user's zone none counts as today's. */
+function openToday(view: ArnoldDashboardView) {
+  return view.reference?.source === "timezone"
+    ? (view.home.open_trainings ?? []).filter(
+        (o) => o.date === view.reference!.date,
+      )
+    : [];
+}
+
+function openTrainings(
+  view: ArnoldDashboardView,
+): DashboardData["openTrainings"] {
+  const today = openToday(view);
+  return view.home.open_trainings?.map((o) => ({
+    workoutId: o.workout_id,
+    sessionId: o.session_id,
+    title: o.name ?? "Training",
+    sub: [
+      `${o.sets} ${o.sets === 1 ? "Satz" : "Sätze"} gespeichert`,
+      today.includes(o) ? null : `vom ${weekdayDate(o.date)}`,
+      "noch nicht beendet",
+    ]
+      .filter(Boolean)
+      .join(" · "),
+  }));
+}
+
 const longWeekday = (iso: string): string =>
   WEEKDAY_LONG[(new Date(`${iso}T00:00:00Z`).getUTCDay() + 6) % 7]!;
 
@@ -428,13 +457,19 @@ function upcomingOf(view: ArnoldDashboardView): DashboardData["upcoming"] {
   const planned = next.following ?? { ...next, date: next.date };
   const day = view.home.today;
   const trained = day?.done.some((s) => s.kind === "strength") === true;
+  // An open training of today is what the day is about: no "free", and no
+  // second button for the same unit.
+  const open = openToday(view);
+  const isOpen = (id: string) => open.some((o) => o.session_id === id);
+  const startable =
+    !trained && !planned.after_adjustment && !isOpen(planned.session_id);
   // "Frei" next to a mobility row would contradict it.
   const mobility = (view.home.mobility?.today?.length ?? 0) > 0;
   return {
     name: planned.session_name,
     when: `${longWeekday(planned.date)}, ${shortDate(planned.date)}`,
     sessionId: planned.session_id,
-    ...(trained
+    ...(trained || open.length
       ? {}
       : {
           title: !day?.free
@@ -442,9 +477,9 @@ function upcomingOf(view: ArnoldDashboardView): DashboardData["upcoming"] {
             : mobility
               ? "Heute kein Kraft- oder Lauftraining"
               : "Heute ist frei",
-          startable: true as const,
         }),
-    ...(next.following
+    ...(startable ? { startable: true as const } : {}),
+    ...(next.following && !isOpen(next.session_id)
       ? {
           missed: {
             name: next.session_name,
@@ -475,7 +510,7 @@ function todayNote(
     return cardio ? { ...run, text: `${cardio} ${run.text}` } : run;
   }
   if (cardio) return { text: cardio };
-  return rows.length || upcomingOf(view)
+  return rows.length || upcomingOf(view) || openToday(view).length
     ? undefined
     : { text: "Heute steht nichts an." };
 }
@@ -581,7 +616,9 @@ export function dashboardModel(view: ArnoldDashboardView): DashboardModel {
   const adjusted = adjustmentHint(view);
   const planning = planningNotes(view);
   const upcoming = upcomingOf(view);
+  const open = openTrainings(view);
   return {
+    ...(open?.length ? { openTrainings: open } : {}),
     ...(upcoming ? { upcoming } : {}),
     ...(planning ? { planning } : {}),
     ...(recap ? { recap } : {}),

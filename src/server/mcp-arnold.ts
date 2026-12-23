@@ -375,6 +375,9 @@ export function laterUnitHint(
   };
   const planned = next.following ?? { ...next, date: next.date };
   const upcoming = `Nächste Einheit ist „${planned.session_name}“ am ${on(planned.date)}`;
+  // An open training of today is what the day is about.
+  if (view.home.open_trainings?.some((o) => o.date === day.date))
+    return `${upcoming}.`;
   const today = view.home.today;
   if (today?.done.some((s) => s.kind === "strength"))
     return `${upcoming}. Heute wurde schon Kraft trainiert: kein weiteres Krafttraining für heute anbieten.`;
@@ -386,7 +389,28 @@ export function laterUnitHint(
   const missed = next.following
     ? ` Verpasst wurde „${next.session_name}“ (${on(next.date)}): zuerst zum Nachholen anbieten.`
     : "";
-  return `${state}: das so sagen, keine Einheit als heutige nennen.${missed} ${upcoming}; sie lässt sich trotzdem heute starten.`;
+  const start = planned.after_adjustment
+    ? "."
+    : "; sie lässt sich trotzdem heute starten.";
+  return `${state}: das so sagen, keine Einheit als heutige nennen.${missed} ${upcoming}${start}`;
+}
+
+/**
+ * An unfinished training with stored sets, so the chat knows it as the card
+ * does. Null without one.
+ */
+export function openTrainingHint(
+  view: ReturnType<typeof buildDashboardView>,
+  day: ReferenceDay,
+): string | null {
+  const open = view.home.open_trainings?.[0];
+  if (!open) return null;
+  const [, month, date] = open.date.split("-").map(Number);
+  const when =
+    day.source === "timezone" && open.date === day.date
+      ? "von heute"
+      : `vom ${date}.${month}.`;
+  return `Offen ist noch das Krafttraining „${open.name ?? "Training"}“ ${when}, ${open.sets} ${open.sets === 1 ? "Satz" : "Sätze"} gespeichert, nicht beendet und noch nirgends mitgezählt: in der Trainingskarte weiterführen oder beenden.`;
 }
 
 /**
@@ -397,14 +421,31 @@ export function welcomeHint(
   view: ReturnType<typeof buildDashboardView>,
   day: ReferenceDay,
 ): string {
+  const open = openTrainingHint(view, day);
+  // Going on with today's open training is the next step.
+  if (
+    day.source === "timezone" &&
+    view.home.open_trainings?.some((o) => o.date === day.date)
+  )
+    return `${WELCOME} ${open}`;
+  const greeting = greetingHint(view, day);
+  return open ? `${greeting} ${open}` : greeting;
+}
+
+const WELCOME =
+  "Startansicht geöffnet. Begrüße den Nutzer in höchstens zwei kurzen, vorlesbaren Sätzen, per du, ohne Liste, ohne Zahlen aus der Karte und ohne Knöpfe oder Kacheln zu erklären.";
+
+function greetingHint(
+  view: ReturnType<typeof buildDashboardView>,
+  day: ReferenceDay,
+): string {
   const next = view.home.next_session?.session_name;
   const later = laterUnitHint(view, day);
   // Without a known zone nothing counts as "today".
   const trainedToday =
     day.source === "timezone" &&
     view.weeks.some((w) => w.trained_dates.includes(day.date));
-  const lead =
-    "Startansicht geöffnet. Begrüße den Nutzer in höchstens zwei kurzen, vorlesbaren Sätzen, per du, ohne Liste, ohne Zahlen aus der Karte und ohne Knöpfe oder Kacheln zu erklären.";
+  const lead = WELCOME;
   if (view.state === "empty_history" || view.state === "empty_catalog")
     return `${lead} Es gibt noch kein gespeichertes Training: zum ersten Training einladen.${later ? ` ${later}` : ""}`;
   if (trainedToday) {
@@ -693,7 +734,12 @@ export function createArnoldMcpServer(
           );
         const workouts = view.kpis.find((k) => k.key === "workouts")?.value;
         // The training card answers "what is on today?" too.
-        const later = input.card === "today" ? laterUnitHint(view, day) : null;
+        const later =
+          input.card === "today"
+            ? [laterUnitHint(view, day), openTrainingHint(view, day)]
+                .filter(Boolean)
+                .join(" ")
+            : null;
         return result(
           view,
           view.state === "empty_history"
@@ -772,7 +818,9 @@ export function createArnoldMcpServer(
           now,
         );
         const volume = view.kpis.find((k) => k.key === "nominal_volume");
-        const later = laterUnitHint(view, day);
+        const later = [laterUnitHint(view, day), openTrainingHint(view, day)]
+          .filter(Boolean)
+          .join(" ");
         return result(
           view,
           `Trainingsüberblick (${sourceLabel}): ${view.totals.workouts_in_period} Einheiten, ${view.totals.sets_in_period} Sätze${

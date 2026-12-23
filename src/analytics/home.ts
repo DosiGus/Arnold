@@ -92,6 +92,14 @@ export type HomeExerciseBest = Readonly<{
   best_reps: number | null;
 }>;
 
+export type HomeOpenTraining = Readonly<{
+  workout_id: string;
+  session_id: string | null;
+  name: string | null;
+  date: string;
+  sets: number;
+}>;
+
 export type HomeNextSession = Readonly<{
   plan_version_id: string;
   session_id: string;
@@ -110,7 +118,13 @@ export type HomeNextSession = Readonly<{
     session_id: string;
     session_name: string;
     date: string;
+    after_adjustment?: true;
   }>;
+  /**
+   * The unit above comes from the plan after a running adjustment: what is in
+   * force today cannot start it.
+   */
+  after_adjustment?: true;
 }>;
 
 /** One planned or completed run, as the start screen reads it. */
@@ -183,6 +197,11 @@ export type HomeAnalytics = Readonly<{
   today: HomeToday | null;
   /** Completed trainings of the reference date's week, oldest first. */
   week_sessions: readonly HomeDoneSession[];
+  /**
+   * Strength trainings started and not finished that hold at least one set,
+   * latest first. They count in no other figure.
+   */
+  open_trainings: readonly HomeOpenTraining[];
   /** The plan session after the last one trained; the first one to begin with. */
   next_session: HomeNextSession | null;
   streak: HomeStreak;
@@ -477,6 +496,11 @@ function calendarPlan(
     active;
   let plan_version_id = active.plan_version_id;
   let sessions = sessionsOf(plan_version_id);
+  let then: {
+    from: string;
+    plan_version_id: string;
+    sessions: ReturnType<typeof sessionsOf>;
+  } | null = null;
   if (adjustment && base !== active) {
     const planned = sessionsOf(base.plan_version_id);
     const today = adjustment.kind === "today";
@@ -496,6 +520,12 @@ function calendarPlan(
         session.weekday = today
           ? isoWeekdayOf(adjustment.start_date_local)
           : (planned.get(id)?.weekday ?? null);
+      // After its last day the plan itself counts again.
+      then = {
+        from: addDays(adjustment.end_date_local, 1),
+        plan_version_id: base.plan_version_id,
+        sessions: planned,
+      };
     }
   }
   // The day the plan family began: a small change starts no new plan.
@@ -503,7 +533,12 @@ function calendarPlan(
     .filter((p) => p.plan_family_id === base.plan_family_id)
     .flatMap((p) => (p.activated_at_utc ? [p.activated_at_utc] : []))
     .sort()[0];
-  return { plan_version_id, sessions, since: since?.slice(0, 10) ?? null };
+  return {
+    plan_version_id,
+    sessions,
+    since: since?.slice(0, 10) ?? null,
+    then,
+  };
 }
 
 export function nextSession(
@@ -553,25 +588,41 @@ export function nextSession(
     today === null
       ? null
       : scheduledSession(strengthScheduleOf(input.dataset), today);
-  const entry = (id: string | undefined) => ordered.find(([x]) => x === id);
+  /** The session of a calendar pick, from the plan that counts on its day. */
+  const entry = (pick: { session_id: string; date: string }) => {
+    const later =
+      plan.then && compareDate(pick.date, plan.then.from) >= 0
+        ? plan.then
+        : null;
+    const found = later
+      ? later.sessions.get(pick.session_id)
+      : plan.sessions.get(pick.session_id);
+    return found ? { id: pick.session_id, session: found, later } : null;
+  };
   // A missed session stands first on a day without one; the next planned one
   // follows it.
   const offered = due?.missed ?? due?.next;
-  const [session_id, next] =
-    entry(offered?.session_id) ?? ordered[(index + 1) % ordered.length];
-  const after = due?.missed ? entry(due.next.session_id) : undefined;
+  const rotation = ordered[(index + 1) % ordered.length];
+  const chosen = (offered && entry(offered)) || {
+    id: rotation[0],
+    session: rotation[1],
+    later: null,
+  };
+  const after = due?.missed ? entry(due.next) : null;
   return Object.freeze({
-    plan_version_id: plan.plan_version_id,
-    session_id,
-    session_name: next.name,
-    exercise_count: next.exercises.size,
+    plan_version_id: chosen.later?.plan_version_id ?? plan.plan_version_id,
+    session_id: chosen.id,
+    session_name: chosen.session.name,
+    exercise_count: chosen.session.exercises.size,
     date: offered?.date ?? null,
+    ...(chosen.later ? { after_adjustment: true as const } : {}),
     ...(after
       ? {
           following: Object.freeze({
-            session_id: after[0],
-            session_name: after[1].name,
+            session_id: after.id,
+            session_name: after.session.name,
             date: due!.next.date,
+            ...(after.later ? { after_adjustment: true as const } : {}),
           }),
         }
       : {}),
@@ -586,12 +637,22 @@ export function strengthScheduleOf(
   dataset: Parameters<typeof calendarPlan>[0],
 ): StrengthSchedule {
   const plan = calendarPlan(dataset);
-  return {
-    sessions: [...(plan?.sessions ?? [])].map(([session_id, s]) => ({
+  const listed = (sessions: ReadonlyMap<string, CalendarSession>) =>
+    [...sessions].map(([session_id, s]) => ({
       session_id,
       session_name: s.name,
       weekday: s.weekday,
-    })),
+    }));
+  return {
+    sessions: listed(plan?.sessions ?? new Map()),
+    ...(plan?.then
+      ? {
+          then: {
+            from: plan.then.from,
+            sessions: listed(plan.then.sessions),
+          },
+        }
+      : {}),
     since: plan?.since ?? null,
     done: dataset.workouts
       .filter((w) => isStrengthWorkout(w) && w.status === "completed")
@@ -601,6 +662,30 @@ export function strengthScheduleOf(
         session_name: w.session_name_snapshot,
       })),
   };
+}
+
+function openTrainingsOf(input: PreparedInput): HomeOpenTraining[] {
+  const sets = new Map<string, number>();
+  for (const set of input.dataset.sets)
+    if (set.status === "active")
+      sets.set(set.workout_id, (sets.get(set.workout_id) ?? 0) + 1);
+  return input.dataset.workouts
+    .filter(
+      (w) =>
+        w.status === "in_progress" &&
+        isStrengthWorkout(w) &&
+        sets.has(w.workout_id),
+    )
+    .sort((a, b) => b.created_at_utc.localeCompare(a.created_at_utc))
+    .map((w) =>
+      Object.freeze({
+        workout_id: w.workout_id,
+        session_id: w.session_id,
+        name: w.session_name_snapshot,
+        date: w.workout_date_local,
+        sets: sets.get(w.workout_id)!,
+      }),
+    );
 }
 
 /** Completed strength workouts and runs between two calendar days. */
@@ -830,6 +915,7 @@ export function computeHome(
           ),
     ),
     next_session: next,
+    open_trainings: Object.freeze(openTrainingsOf(input)),
     streak: streakOf(input, weeklyGoal, runs),
     workouts_this_year:
       year === null

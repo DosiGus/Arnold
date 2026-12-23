@@ -466,8 +466,12 @@ export async function openTrainingOf(
   sessionId: string | null,
   today: string,
   read: (args: { workout_id: string }) => Promise<Pick<WorkoutContext, "sets">>,
+  /** The one the user tapped to go on with: taken without a question. */
+  wanted: string | null = null,
 ): Promise<{ workout: OpenWorkout; ask: boolean } | null> {
   const all = openWorkoutsOf(context);
+  const tapped = all.find((w) => w.workout_id === wanted);
+  if (tapped) return { workout: tapped, ask: false };
   const now = all.find((w) => continuesToday(w, sessionId, today));
   if (now) return { workout: now, ask: false };
   for (const workout of all) {

@@ -22,6 +22,13 @@ export type DashboardData = {
   hasPlan: boolean;
   next: { name: string; sub: string; sessionId?: string } | null;
   today: DashboardToday[];
+  /** Started, not finished trainings with sets, latest first. */
+  openTrainings?: {
+    workoutId: string;
+    sessionId: string | null;
+    title: string;
+    sub: string;
+  }[];
   /**
    * The next strength session when it is not today's (plans with fixed
    * weekdays).

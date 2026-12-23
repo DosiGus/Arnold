@@ -858,6 +858,9 @@ function homeView(
       : null,
     week_sessions: home.week_sessions.map(doneSession),
     next_session: home.next_session && nextSessionView(home.next_session),
+    ...(home.open_trainings.length
+      ? { open_trainings: home.open_trainings.map((t) => ({ ...t })) }
+      : {}),
     streak: {
       ...home.streak,
       weeks: home.streak.weeks.map((w) => ({ ...w })),
