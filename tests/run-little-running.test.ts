@@ -411,3 +411,87 @@ describe("an unknown number of months", () => {
     expect(said(5)).toContain("Einsteiger:");
   });
 });
+
+/*
+ * Coordinator finding 23.12.2026: converted runs stayed at their shortest
+ * length, the week stood at runs × 30 minutes below the cap for good and the
+ * interval and long runs never came back.
+ */
+describe("sixteen weeks and more after little running", () => {
+  const plan = (count: number) => {
+    const types =
+      count === 2
+        ? (["base", "long"] as const)
+        : count === 3
+          ? (["base", "intervals", "long"] as const)
+          : (["base", "intervals", "base", "base", "long"] as const);
+    return types.map((type, i) =>
+      session(
+        i + 1,
+        type,
+        type === "intervals" ? null : type === "long" ? [45, 60] : [30, 40],
+      ),
+    );
+  };
+  const kinds = [
+    ["a re-entry", 12, [], true],
+    ["a beginner", 3, [], false],
+    ["experience with little volume", 36, LITTLE, false],
+  ] as const;
+
+  for (const [who, months, before, returning] of kinds)
+    for (const count of [2, 3, 5])
+      it(`grows until the plan is back: ${who}, ${count} runs`, () => {
+        const sessions = plan(count);
+        let history = [...before];
+        let today = TODAY;
+        const back = new Map<string, number>();
+        for (let week = 1; week <= 24; week++) {
+          const s = scheduleRunWeek({
+            ...scheduleInput({
+              today,
+              profile: profile({
+                runs_per_week: count,
+                running_experience_months: months,
+                base_minutes_per_week: null,
+              }),
+              history,
+              sessions,
+            }),
+            returning,
+          });
+          const at = `week ${week}`;
+          const cap = s.context.volume.minutes;
+          const total = minutesOfWeek(s);
+          expect(s.check.violations, at).toEqual([]);
+          expect(s.dropped, at).toEqual([]);
+          // Above the cap only as far as the shortest runs add up to.
+          if (total > cap)
+            for (const r of s.runs)
+              expect(r.minutes, at).toBeLessThanOrEqual(30);
+          // Every run is a sensible one.
+          for (const r of s.runs) expect(r.minutes, at).toBeLessThanOrEqual(75);
+          const waiting = s.runs.some(
+            (r) =>
+              r.run_type !== r.session_run_type &&
+              ["intervals", "long"].includes(r.session_run_type),
+          );
+          // No standing still below the cap while the plan is not back.
+          if (waiting && !s.context.deload)
+            expect(total, at).toBeGreaterThanOrEqual(cap - 1);
+          for (const r of s.runs)
+            if (r.run_type === r.session_run_type && !back.has(r.run_type))
+              back.set(r.run_type, week);
+          history = history.concat(
+            s.runs.map((r) => ({
+              workout_date_local: r.date,
+              run_type: r.run_type,
+              status: "completed" as const,
+              timer_s: Math.round(r.minutes * 60),
+            })),
+          );
+          today = addDays(today, 7);
+        }
+        for (const s of sessions) expect(back.has(s.run_type)).toBe(true);
+      });
+});
