@@ -3,6 +3,8 @@ import { Button } from "@openai/apps-sdk-ui/components/Button";
 import { DotsVertical, Sparkles } from "@openai/apps-sdk-ui/components/Icon";
 import { LoadingDots } from "@openai/apps-sdk-ui/components/Indicator";
 import {
+  createContext,
+  useContext,
   useEffect,
   useRef,
   useState,
@@ -207,6 +209,12 @@ function HoldEditor({
 
 /* ----------------------------------------------------------------- swap */
 
+/**
+ * The plan version the rows belong to, where it is not the setup's draft
+ * (the dashboard's plan screen); undefined in the setup.
+ */
+export const PlanVersionContext = createContext<string | undefined>(undefined);
+
 function SwapList({
   row,
   onPick,
@@ -219,6 +227,7 @@ function SwapList({
     ExerciseAlternativesSchema,
   );
   const { call } = tool;
+  const planVersionId = useContext(PlanVersionContext);
   const [list, setList] =
     useState<
       { exercise_id: string; name_de: string; equipment_label: string | null }[]
@@ -226,13 +235,16 @@ function SwapList({
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     let live = true;
-    call({ plan_item_id: row.id })
+    call({
+      plan_item_id: row.id,
+      ...(planVersionId ? { plan_version_id: planVersionId } : {}),
+    })
       .then((res) => live && setList(res.alternatives))
       .catch(() => live && setFailed(true));
     return () => {
       live = false;
     };
-  }, [call, row.id]);
+  }, [call, row.id, planVersionId]);
   return (
     <div className="flex flex-col gap-1 pt-1 pb-3">
       <p className="m-0 text-sm font-medium">Ähnliche Übungen</p>

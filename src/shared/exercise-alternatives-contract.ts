@@ -7,8 +7,10 @@ import { z } from "zod";
 import { ArnoldIdSchema } from "./arnold-schema-v1.js";
 
 export const ExerciseAlternativesInputSchema = z.strictObject({
-  /** A position of the setup's draft. */
+  /** A position of the setup's draft, or of the plan version named below. */
   plan_item_id: ArnoldIdSchema,
+  /** The plan screen of the dashboard: the user's own version the position is in. */
+  plan_version_id: ArnoldIdSchema.optional(),
 });
 export type ExerciseAlternativesInput = z.infer<
   typeof ExerciseAlternativesInputSchema

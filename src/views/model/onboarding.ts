@@ -2205,7 +2205,10 @@ export function proposalLoadOf(args: {
  * are Arnold's figures.
  */
 export function proposalSessionsOf(
-  state: OnboardingState,
+  state: Pick<OnboardingState, "plan" | "load_estimates"> & {
+    session?: { profile: OnboardingState["session"]["profile"] } | null;
+    proposal?: OnboardingState["proposal"];
+  },
 ): Map<string, ProposalSession> {
   const out = new Map<string, ProposalSession>();
   if (!state.plan) return out;

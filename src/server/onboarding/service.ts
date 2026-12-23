@@ -1726,12 +1726,31 @@ export class OnboardingService {
     const input = ExerciseAlternativesInputSchema.parse(raw);
     const { record } = await this.open(context);
     const draft = record.session.plan_draft_reference;
-    const { plan } = draft ? await this.referencedPlan(record) : { plan: null };
-    if (!draft || !plan || plan.plan_version_id !== draft.plan_version_id)
-      throw fail(
-        "PLAN_PROPOSAL_REQUIRED",
-        "Für diese Einrichtung liegt kein Planentwurf vor.",
-      );
+    let plan: TrainingPlanVersion | null = null;
+    if (input.plan_version_id) {
+      // The dashboard's plan screen: a version of the user's own plans (the
+      // plan service reads only the signed-in user's data).
+      try {
+        plan =
+          (
+            await this.options.plans?.getPlan(
+              { plan_version_id: input.plan_version_id },
+              context,
+            )
+          )?.plan ?? null;
+      } catch {
+        plan = null;
+      }
+      if (!plan)
+        throw fail("PLAN_NOT_FOUND", "Dieser Plan ist nicht abrufbar.");
+    } else {
+      plan = draft ? (await this.referencedPlan(record)).plan : null;
+      if (!draft || !plan || plan.plan_version_id !== draft.plan_version_id)
+        throw fail(
+          "PLAN_PROPOSAL_REQUIRED",
+          "Für diese Einrichtung liegt kein Planentwurf vor.",
+        );
+    }
     const session = plan.sessions.find((s) =>
       s.exercises.some(
         (e) => e.plan_item_id === input.plan_item_id && e.status === "active",
@@ -3527,10 +3546,31 @@ function planInsights(
   const notes = new Map(
     (plan.explanation?.volume_notes ?? []).map((n) => [n.muscle_group, n.note]),
   );
+  // The positions behind each figure, also for a plan without a planned
+  // week (own, imported, older): here a set counts for the main muscle only.
+  const groupOfItem = (
+    item: TrainingPlanVersion["sessions"][number]["exercises"][number],
+  ) =>
+    muscles.get(item.exercise_id) ??
+    muscleGroupOf(item.exercise_primary_muscle);
+  const activeItems = plan.sessions.flatMap((session) =>
+    session.exercises.filter((item) => item.status === "active"),
+  );
   return {
     ...insights,
     weekly_sets: insights.weekly_sets.map((row) => ({
       ...row,
+      exercises: activeItems
+        .filter(
+          (item) =>
+            (item.target_sets ?? 0) > 0 &&
+            groupOfItem(item) === row.muscle_group,
+        )
+        .map((item) => ({
+          plan_item_id: item.plan_item_id,
+          sets: item.target_sets as number,
+          counted: item.target_sets as number,
+        })),
       label:
         MUSCLE_GROUP_LABEL[
           row.muscle_group as keyof typeof MUSCLE_GROUP_LABEL
