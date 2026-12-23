@@ -145,6 +145,7 @@ interface OwnExercises {
 import { validateProjection, validatePlanVersion } from "./validation.js";
 import { mobilityValidationIssues } from "./mobility-validation.js";
 import { localDay } from "../run/views.js";
+import { pastSessions } from "../workout/proposal.js";
 import {
   applyEdit,
   assertWeekdays,
@@ -435,7 +436,6 @@ const CHANGE_EVENT: Partial<
  * profile; the plan service never reads the setup itself.
  */
 export type DraftStartLoads = {
-  plan_version_id: string;
   estimate: (item: ArnoldPlanItem, exercise: ArnoldExercise) => number | null;
   /** Repetitions the user's own figures allow for it; null = as they are. */
   reps?: (item: ArnoldPlanItem) => { rep_min: number; rep_max: number } | null;
@@ -444,13 +444,39 @@ export type DraftStartLoadsProvider = (
   context: unknown,
 ) => Promise<DraftStartLoads | null>;
 
+/**
+ * The heaviest working weight of the newest training with this exercise,
+ * measured the way the position is; lighter weeks do not count. Null without
+ * one: unknown stays unknown, never 0.
+ */
+function lastWorkingLoad(
+  dataset: ArnoldDataset,
+  item: ArnoldPlanItem,
+): number | null {
+  const last = pastSessions(dataset, item.exercise_id, {}, 3).find(
+    (s) => !s.lighter,
+  );
+  const loads = (last?.sets ?? []).flatMap((set) =>
+    set.load_basis === item.target_load_basis &&
+    set.load_basis !== "bodyweight_only" &&
+    set.execution_mode === item.target_execution_mode &&
+    set.implement_count === item.target_implement_count &&
+    set.load_kg !== null &&
+    set.load_kg > 0
+      ? [set.load_kg]
+      : [],
+  );
+  return loads.length ? Math.max(...loads) : null;
+}
+
 export class TrainingPlanService {
   readonly mode: WriteMode;
   private startLoads: DraftStartLoadsProvider | null = null;
 
   /**
-   * Lets edits of the open setup's draft fill unknown weights with Arnold's
-   * estimate (replace, add, estimate_plan_loads). Set once by the onboarding
+   * Lets edits of a draft fill unknown weights with Arnold's estimate from the
+   * answers of the setup (replace, add, estimate_plan_loads). Set once by the
+   * onboarding
    * service that shares this plan service.
    */
   useDraftStartLoads(provider: DraftStartLoadsProvider) {
@@ -977,7 +1003,7 @@ export class TrainingPlanService {
         )
           return await this.rebuild(create, raw, context);
       }
-      const startLoads = await this.draftStartLoads(operation, input, context);
+      const startLoads = await this.draftStartLoads(operation, context);
       // Route v2: the profile for the check, before the transaction.
       const profile = await this.checkProfile(context);
       const outcome = await commitWrite<PlanWriteResult>({
@@ -1608,20 +1634,20 @@ export class TrainingPlanService {
   }
 
   /**
-   * The setup's start weights when this write edits the open setup's draft.
-   * Read before the transaction; the fingerprint stays over the input, so a
-   * repeated request replays its stored result. A failing read of the setup
-   * fails the write (closed), it never drops the estimate silently.
+   * The start weights for an edit of a draft: the setup's proposal and every
+   * later draft of the same account, estimated from its stored answers; null
+   * without a setup to estimate from. Read before the transaction; the
+   * fingerprint stays over the input, so a repeated request replays its stored
+   * result. A failing read of the setup fails the write (closed), it never
+   * drops the estimate silently.
    */
   private async draftStartLoads(
     operation: PlanWriteOperation,
-    input: Record<string, unknown>,
     context: unknown,
   ): Promise<DraftStartLoads | null> {
     if (operation !== "update_plan_draft" || !this.startLoads) return null;
-    let found: DraftStartLoads | null;
     try {
-      found = await this.startLoads(context);
+      return await this.startLoads(context);
     } catch (error) {
       if (error instanceof PlanError) throw error;
       throw planError(
@@ -1629,9 +1655,6 @@ export class TrainingPlanService {
         "Die Einrichtung zu diesem Entwurf ist nicht zugänglich.",
       );
     }
-    return found && found.plan_version_id === input.plan_version_id
-      ? found
-      : null;
   }
 
   /**
@@ -1668,6 +1691,12 @@ export class TrainingPlanService {
       dataset,
       now,
       id: () => this.newId(),
+      // The user's own history goes before any estimate.
+      ...(operation === "update_plan_draft"
+        ? {
+            ownLoad: (item: ArnoldPlanItem) => lastWorkingLoad(dataset, item),
+          }
+        : {}),
       ...(startLoads ? { startLoad: startLoads.estimate } : {}),
       ...(startLoads?.reps ? { cappedReps: startLoads.reps } : {}),
     };

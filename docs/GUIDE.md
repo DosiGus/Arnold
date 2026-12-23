@@ -203,7 +203,7 @@ Karte, Chat und Sprache arbeiten auf demselben Serverzustand; der Text jedes Too
 - **Bestätigen** gilt genau einer Planrevision; `finishSetup` aktiviert sie. Scheitert nur der Abschluss, holt `finish_arnold_setup` ihn nach. Die Karte schließt mit `finish_later` erst nach dem Uhr-Schritt ab, bis dahin geht jeder Schritt zurück.
 - Die Einrichtung gehört dem Konto: höchstens eine offene, in jedem Chat fortsetzbar, nach dem Abschluss nie wieder. Bis dahin antworten Dashboard und Training mit `SETUP_REQUIRED`.
 - Unterbrochene Schritte lassen sich mit derselben `request_id` und der ursprünglichen Revision wiederholen.
-- **Startgewichte** schätzt nur der Server (`src/analytics/start-load.ts`, vorsichtig, mit „≈“), nie das Modell.
+- **Startgewichte** schätzt nur der Server (`src/analytics/start-load.ts`, vorsichtig, mit „≈“), nie das Modell. Das gilt auch für Entwürfe nach der Einrichtung; das zuletzt trainierte Gewicht geht der Schätzung vor.
 - Schonbereiche sind eine Trainingsvorliebe, keine Diagnose.
 
 ### Übungskatalog (`src/shared/exercise-starter-catalog.ts`)

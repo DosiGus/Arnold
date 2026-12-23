@@ -525,8 +525,8 @@ export class OnboardingService {
   }
 
   /**
-   * The start weights for the draft of the caller's open setup, or null when
-   * there is no open setup with a draft. The identity comes from the context
+   * The start weights for the caller's drafts, from the answers of their open
+   * or finished setup, or null without one. The identity comes from the context
    * (token), never from an argument; a failing identity throws.
    */
   private async draftStartLoads(
@@ -536,14 +536,15 @@ export class OnboardingService {
     const record = await this.options.repository.findLatestByOwner(
       principal.subject,
     );
-    if (!record || !this.resumable(record)) return null;
-    if (record.session.status === "COMPLETED") return null;
+    // A cancelled or expired setup gives no answers to estimate from.
+    if (
+      !record ||
+      (record.session.status !== "COMPLETED" && !this.resumable(record))
+    )
+      return null;
     await this.options.access.authorize(record, context);
-    const draft = record.session.plan_draft_reference;
-    if (!draft) return null;
     const profile = record.session.profile;
     return {
-      plan_version_id: draft.plan_version_id,
       estimate: (item, exercise) => startLoadFor(profile, exercise, item),
       reps: (item) => cappedPullUpReps(item, profile.training.known_pull_up),
     };

@@ -140,9 +140,14 @@ export type EditContext = {
   now: string;
   id: () => string;
   /**
-   * Arnold's start weight for a position, set only while the draft of an open
-   * setup is edited (OBP-005); null when Arnold has none. Absent: no
-   * estimates, a new or replaced exercise keeps an unknown weight unknown.
+   * The weight the user last trained a new or replaced position with; null
+   * without history. Goes before `startLoad`.
+   */
+  ownLoad?: (item: ArnoldPlanItem) => number | null;
+  /**
+   * Arnold's start weight for a position from the setup's answers (OBP-005);
+   * null when Arnold has none. Absent (no setup): no estimates, an exercise
+   * without history keeps an unknown weight unknown.
    */
   startLoad?: (item: ArnoldPlanItem, exercise: ArnoldExercise) => number | null;
   /**
@@ -163,9 +168,11 @@ function withStartLoad(
   row: ArnoldPlanItem,
   stated: number | null | undefined,
 ): ArnoldPlanItem {
-  if (!ctx.startLoad || stated !== undefined || row.target_load_kg !== null)
-    return row;
-  const kg = ctx.startLoad(row, catalogEntry(ctx, row.exercise_id));
+  if (stated !== undefined || row.target_load_kg !== null) return row;
+  const kg =
+    ctx.ownLoad?.(row) ??
+    ctx.startLoad?.(row, catalogEntry(ctx, row.exercise_id)) ??
+    null;
   return kg === null ? row : withTargets(ctx, row, { target_load_kg: kg });
 }
 
@@ -1837,7 +1844,7 @@ export function applyEdit(
       if (!ctx.startLoad)
         throw fail(
           "VALIDATION_ERROR",
-          "Startgewichte schätzt Arnold nur im Planentwurf einer offenen Einrichtung. Hier Zielgewichte mit update_plan_exercise_targets setzen.",
+          "Zum Schätzen fehlen Arnold deine Angaben aus der Einrichtung. Trag das Gewicht selbst ein.",
         );
       for (const ids of model.sessionItems.values())
         for (const id of ids) {

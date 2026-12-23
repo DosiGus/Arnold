@@ -1960,10 +1960,10 @@ export const OnboardingStateSchema = z.strictObject({
   /** The splits that fit the chosen number of days, `auto` first. */
   split_options: z.array(SplitSchema),
   /**
-   * Arnold's start-weight estimates for the exercises of the draft, at the
-   * three levels of the "Startgewichte" switch. The card compares a stored
-   * weight with these to tell an estimate from the user's own value; it never
-   * computes a weight itself.
+   * Arnold's start-weight estimates for the positions whose stored weight is
+   * still the one Arnold fills in (`normal`), with the step below and above.
+   * An entry marks the weight as estimated ("≈"); the card never computes a
+   * weight itself.
    */
   load_estimates: z
     .array(
