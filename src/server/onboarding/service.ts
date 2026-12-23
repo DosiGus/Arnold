@@ -165,6 +165,10 @@ import { wantsFatLoss } from "../../shared/onboarding-profile.js";
 import {
   MUSCLE_GROUPS,
   MUSCLE_GROUP_LABEL,
+  MUSCLE_GROUP_OF,
+  MUSCLE_LABEL,
+  type Muscle,
+  type MuscleGroup,
   STARTER_EXERCISES,
   exercisesFor,
   starterExercise,
@@ -3607,13 +3611,44 @@ function planInsights(
  * The muscle group key of a catalog entry. The tracker stores the German
  * label (account/catalog); a key is taken as it is. Anything else is unknown.
  */
-function muscleGroupOf(primary: string | null | undefined): string | null {
+/** Everyday names own and imported plans use for a muscle. */
+const MUSCLE_ALIAS: Record<string, MuscleGroup> = {
+  lat: "back",
+  latissimus: "back",
+  trapez: "back",
+  rückenstrecker: "back",
+  quadrizeps: "legs",
+  beinbeuger: "legs",
+  oberschenkel: "legs",
+  gesäß: "glutes",
+  rumpf: "core",
+  bauchmuskeln: "core",
+  schulter: "shoulders",
+  unterarm: "arms",
+  wade: "legs",
+};
+
+/**
+ * The muscle group a stored muscle name counts for: a group ("arms",
+ * "Arme"), a single muscle ("biceps", "Bizeps": own and imported plans name
+ * those) or an everyday name. Null stays unknown, never a guess.
+ */
+export function muscleGroupOf(
+  primary: string | null | undefined,
+): string | null {
   if (!primary) return null;
-  if ((MUSCLE_GROUPS as readonly string[]).includes(primary)) return primary;
-  const entry = Object.entries(MUSCLE_GROUP_LABEL).find(
-    ([, label]) => label === primary,
+  const name = primary.trim();
+  if ((MUSCLE_GROUPS as readonly string[]).includes(name)) return name;
+  const lower = name.toLowerCase();
+  const group = Object.entries(MUSCLE_GROUP_LABEL).find(
+    ([key, label]) => key === lower || label.toLowerCase() === lower,
   );
-  return entry ? entry[0] : null;
+  if (group) return group[0];
+  const muscle = (Object.keys(MUSCLE_LABEL) as Muscle[]).find(
+    (key) => key === lower || MUSCLE_LABEL[key].toLowerCase() === lower,
+  );
+  if (muscle) return MUSCLE_GROUP_OF[muscle];
+  return MUSCLE_ALIAS[lower] ?? null;
 }
 
 /* ------------------------------------------------- editable proposal (OBP-005) */

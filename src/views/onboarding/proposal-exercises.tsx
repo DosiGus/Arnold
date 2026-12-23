@@ -341,7 +341,7 @@ function Row({
       data-row={row.id}
       data-selected={selected || undefined}
       onPointerDown={selected ? onDragStart : undefined}
-      className={`relative border-b border-subtle last:border-b-0 ${selected ? `cursor-grab touch-none rounded-xl ring-2 ring-[var(--color-text-primary)] ring-inset select-none ${dragging ? "bg-secondary-soft" : ""}` : ""}`}
+      className={`relative border-b border-subtle last:border-b-0 ${selected ? `-mx-2 cursor-grab touch-none rounded-xl px-2 ring-2 ring-[var(--color-text-primary)] ring-inset select-none ${dragging ? "bg-secondary-soft" : ""}` : ""}`}
     >
       {placing && !selected && (
         <button
