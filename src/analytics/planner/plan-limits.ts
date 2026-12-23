@@ -20,9 +20,7 @@ import type {
   WeekTemplate,
 } from "./types.js";
 import { joinDe, WEEKDAY_DE } from "./why.js";
-import { CONTINUOUS_MINUTES } from "../running/catalog.js";
 
-/** Minutes a long run grows per level (`grownMinutesMax`). */
 
 export interface PlanLimitFacts {
   /** Runs of the plan, the race not counted. */
