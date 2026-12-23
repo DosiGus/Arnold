@@ -2,7 +2,8 @@
  * Candidates for one slot of a session (ARN-WP, W2-05; Handbuch 4.3, 6.3).
  *
  * `candidatesFor` lists up to eight catalog exercises that may fill a slot,
- * best first. Filters (E3 3.1, F32, F72): `kind strength` only, equipment of
+ * best first. Filters (E3 3.1, F32, F72): `kind strength` only (a jump place,
+ * pattern `plyo`: jumps of the core list only), equipment of
  * the place, level, avoided exercises, no `area_load high` in a protected
  * area, no jumps or fast lifts when knee, hip, lower back or ankle are
  * protected (R-F72-05), `main_ok` on main, no hold exercises on main and
@@ -125,7 +126,12 @@ export function fitsSlot(
   traits: ExerciseTraits,
 ): boolean {
   const f = slot.filter;
-  if (exercise.status !== "active" || exercise.kind !== "strength")
+  // Only a place made for jumps takes them, and only the common ones.
+  const jump =
+    f.patterns.includes("plyo") &&
+    exercise.kind === "plyometric" &&
+    exerciseTier(exercise.exercise_id) === "core";
+  if (exercise.status !== "active" || (exercise.kind !== "strength" && !jump))
     return false;
   if (!f.patterns.includes(traits.pattern)) return false;
   if (f.main_ok === true && !traits.main_ok) return false;
@@ -147,7 +153,8 @@ export function fitsSlot(
   }
   if (
     f.primary_muscles_any &&
-    traits.pattern === "isolation_upper" &&
+    (traits.pattern === "isolation_upper" ||
+      traits.pattern === "isolation_lower") &&
     !f.primary_muscles_any.some((m) => exercise.primary_muscles.includes(m))
   )
     return false;

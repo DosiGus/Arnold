@@ -917,6 +917,15 @@ export const RACE_EVE_RUN_MIN = [15, 20] as const;
 /** sets: lowest sets of a non-main slot when the week fit lowers it, and of a restored slot (OR-53 Nr. 6, W2-09b). Source: R-F26-02, R-F23-03. */
 export const SLOT_SETS_FLOOR = 2;
 
+/** sets: a new place for running takes this many (R-F26-03: runner slots of two sets). Source: owner 23.12.2026, R-F26-03. */
+export const RUNNER_PLACE_SETS = 2;
+
+/** min: from this session time a muscle group may fall one set below its minimum for the side of the hip (without priority on running) or for wished jumps. Source: owner 23.12.2026. */
+export const RUNNER_GIVE_SET_FROM_MIN = 45;
+
+/** reps of a planned jump exercise by contact class; two sets stay far below LIGHT_PLYO_CONTACTS_MAX. Source: owner 23.12.2026, F90. */
+export const JUMP_REPS = { low: [10, 15], high: [4, 8] } as const;
+
 /** steps: upper bound of the focus loop in the week fit (OR-53 Nr. 6, W2-09b); a loop guard, no training value. Source: W2-09a. */
 export const FOCUS_FIT_MAX_STEPS = 200;
 
@@ -2234,6 +2243,21 @@ export const CONSTANT_META = {
   SLOT_SETS_FLOOR: {
     unit: "sets",
     source: "R-F26-02, R-F23-03",
+    evidence: "faustregel",
+  },
+  RUNNER_PLACE_SETS: {
+    unit: "sets",
+    source: "owner 23.12.2026, R-F26-03",
+    evidence: "faustregel",
+  },
+  RUNNER_GIVE_SET_FROM_MIN: {
+    unit: "min",
+    source: "owner 23.12.2026",
+    evidence: "faustregel",
+  },
+  JUMP_REPS: {
+    unit: "reps",
+    source: "owner 23.12.2026, F90",
     evidence: "faustregel",
   },
   FOCUS_FIT_MAX_STEPS: {

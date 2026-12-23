@@ -6,26 +6,14 @@
  * first candidate. Pure, no I/O.
  */
 import { candidatesFor } from "./candidates.js";
-import { planTemplate } from "./template.js";
+import { planTemplate, type PlanTemplateOptions } from "./template.js";
+import { FOCUS_MUSCLES } from "./template-volume.js";
 import type {
   PlannerExercise,
   PlannerMode,
   PlannerProfile,
   StrengthRunnerSlotType,
 } from "./types.js";
-
-const FOCUS_MUSCLES: Record<string, readonly string[]> = {
-  chest: ["chest"],
-  back: ["lats", "upper_back", "traps"],
-  shoulders: ["shoulders"],
-  arms: ["biceps", "triceps", "forearms"],
-  legs: ["quads", "hamstrings", "glutes", "adductors", "abductors"],
-  legs_front: ["quads", "adductors"],
-  legs_back: ["hamstrings"],
-  glutes: ["glutes"],
-  core: ["abs"],
-  calves: ["calves"],
-};
 
 export interface FocusPosition {
   exercise_id: string;
@@ -39,6 +27,7 @@ export function focusGainOf(
   mode: PlannerMode,
   catalog: readonly PlannerExercise[],
   planned: readonly FocusPosition[],
+  options: PlanTemplateOptions = {},
 ): string[] {
   if (profile.focus_muscle_groups.length === 0) return [];
   const plain: PlannerProfile = {
@@ -49,7 +38,7 @@ export function focusGainOf(
   const byId = new Map(catalog.map((e) => [e.exercise_id, e]));
   const baseline: FocusPosition[] = [];
   const used: StrengthRunnerSlotType[] = [];
-  for (const session of planTemplate(plain, mode, catalog).sessions) {
+  for (const session of planTemplate(plain, mode, catalog, options).sessions) {
     const taken = new Set<string>();
     for (const slot of session.slots) {
       if (slot.sets_target <= 0) continue;

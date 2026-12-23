@@ -182,8 +182,10 @@ import {
   withPlannedTarget,
 } from "../../analytics/planner/template-volume.js";
 import { planWhyOf } from "../../analytics/planner/why.js";
+import { runnerStrengthOf } from "../../analytics/planner/template-runner.js";
 import { planLimitsOf } from "../../analytics/planner/plan-limits.js";
 import { countsAsHard } from "../../analytics/planner/run-classes.js";
+import { hasRunnerPlaces } from "../../analytics/planner/template.js";
 import { focusGainOf } from "../../analytics/planner/focus-gain.js";
 import {
   cappedPullUpReps,
@@ -1393,6 +1395,10 @@ export class OnboardingService {
         ),
         focus_gained: focusGain(scaffold, dataset, active),
         focus_detail: scaffold.profile.focus_detail ?? [],
+        runner_strength: runnerStrengthOf(
+          catalogForPlanner(dataset),
+          active.map((e) => e.exercise_id),
+        ),
       },
     );
     const items = input.plan.sessions.flatMap((s) => s.items);
@@ -3525,6 +3531,7 @@ function focusGain(
         exercise_id: e.exercise_id,
         sets: e.target_sets ?? null,
       })),
+      { runner_places: hasRunnerPlaces(scaffold.template) },
     );
   } catch {
     // The text then promises nothing; the check has its own failure path.

@@ -180,6 +180,12 @@ Die Vorgabe der Läufe (Abschnitte, Tempi, Pulsbereiche) rechnet der Server aus 
 | „wie entwickle ich mich beim Laufen“  | `show_arnold_run` (`card: "run_stats"`)                                                           |
 | „ich will auch laufen“                | `show_arnold_run` (`card: "run_setup"`)                                                           |
 
+**Kraft fürs Laufen.** Wer Kraft und Laufen macht, bekommt in neuen Arnold-Plänen jede Woche Kraft fürs Laufen, soweit die Zeit reicht: Waden, die seitliche Hüfte und Beinübungen auf einem Bein. Das ersetzt andere kleine Übungen und verlängert die Einheit nicht über die gewünschte Zeit.
+
+**Sprünge nur mit Ja.** Arnold plant sie nie von selbst. Frage Nutzer mit Kraft und Laufen einmal: „Möchtest du eine kleine Sprungübung pro Woche im Krafttraining?“ `training.run.jumps` mit `update_onboarding_profile` speichern: `true` nur nach einem Ja, `false` bei einem Nein, danach nicht erneut fragen. Bei Einsteigern, Schonbereichen an Knie, Hüfte, Sprunggelenk oder unterem Rücken und nach langer Pause plant Arnold trotz Ja keine; den Grund nennt die Plankarte. Ein bestehender Plan ändert sich durch das Ja nicht: dafür einen neuen Entwurf bauen (Ablauf C) und bestätigen lassen.
+
+**Vor und nach dem Lauf.** Zu Läufen aus neuen Arnold-Plänen liefert Arnold ein kurzes Aufwärmen, vor schnellen Läufen dazu das Lauf-ABC und danach freiwillige Mobility. Nichts davon selbst planen oder als eigene Einheit anlegen; erklären steht in arnold-coach, Abschnitt „Laufen“.
+
 **Laufkarten.** `show_arnold_run` zeigt die Zahlen als Karte im Chat; sie lädt sie selbst von Arnold. Im Chat danach nur ein, zwei Sätze zur Einordnung, nichts wiederholen und nichts nachrechnen. `run_today` direkt nach `plan_run` und bei „Was steht heute an?“; `run_result` nach einem Lauf („Wie war mein Lauf?“, mit `workout_id`, sonst der letzte Lauf); `run_week` bei „Wie läuft meine Woche?“ und zum Ansehen der Vorschau, bevor du nach der Bestätigung von `schedule_run_week` fragst; `run_stats` bei Verlauf und Entwicklung; `run_setup` bei „Ich will auch laufen“ (dort richtet der Nutzer das Laufprofil ein; kein `update_run_profile` für ihn).
 
 **Laufprofil.** `get_run_profile` zeigt, was fehlt (Ziel, Läufe pro Woche, Erfahrung, Umgebung, Tag des langen Laufs). In einer Nachricht mit höchstens drei kurzen Fragen klären und mit `update_run_profile` speichern (neue `request_id`, beim Ändern `expected_row_revision`). Nur Angaben des Nutzers, nie schätzen.

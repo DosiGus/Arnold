@@ -902,6 +902,16 @@ export const OnboardingRunSchema = z.strictObject({
   aims: z.array(RunAimSchema).max(RUN_AIMS.length).optional(),
   /** The weekdays the user picked for running (05.12.2026); the planner puts the runs there. */
   weekdays: z.array(WeekdaySchema).max(7).optional(),
+  /**
+   * Jumps in the strength training (Kevin 23.12.2026): true only after the
+   * user's own yes; absent = never asked. Arnold plans none without it.
+   */
+  jumps: z
+    .boolean()
+    .optional()
+    .describe(
+      "Eine kleine Sprungübung pro Woche im Krafttraining fürs Laufen. Wer läuft, wird einmal gefragt: true nur nach ausdrücklichem Ja, false bei Nein. Ohne Ja plant Arnold keine Sprünge.",
+    ),
 });
 export type OnboardingRun = z.infer<typeof OnboardingRunSchema>;
 

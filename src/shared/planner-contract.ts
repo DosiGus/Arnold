@@ -313,6 +313,8 @@ export const PlannerProfileSchema = z.object({
         .optional(),
       /** More than 10 runs in the last three months; absent or null = unknown. */
       runs_regularly: z.boolean().nullable().optional(),
+      /** The user's yes to jumps; absent = not asked or no. */
+      jumps: z.boolean().optional(),
     })
     .nullable(),
   mobility: z
