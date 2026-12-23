@@ -163,6 +163,31 @@ describe("a plan built against the rules", () => {
     expect(hard(renamed.validation)).toContain(CODE);
   });
 
+  it.each([
+    ["in its family", {}],
+    ["as a plan of its own", { as_new_family: true }],
+  ])("stays locked when archived first and then copied %s", async (_n, how) => {
+    const { h, plan } = await broken();
+    const archived = await h.write("archive_plan_draft", {
+      request_id: rid(),
+      plan_version_id: plan.plan_version_id,
+      expected_row_revision: plan.row_revision,
+    });
+    expect(archived.error).toBeNull();
+    const copy = await h.write("create_plan_version", {
+      request_id: rid(),
+      source_plan_version_id: plan.plan_version_id,
+      ...how,
+    });
+    if ("as_new_family" in how) {
+      expect(copy.error?.code).toBe("PLAN_INVALID");
+      return;
+    }
+    const version = copy.result!.plan!.version;
+    expect(hard(copy.result!.validation!)).toContain(CODE);
+    expect((await activate(h, version)).error?.code).toBe("PLAN_INVALID");
+  });
+
   it("is not copied into a plan of its own until it is fixed", async () => {
     const { h, plan, bad } = await broken();
     const own = (v: TrainingPlanVersion) =>
@@ -401,6 +426,40 @@ describe("a new build keeps the user's days", () => {
     expect(next.said).not.toContain("Wie in deinem bisherigen Plan");
   });
 
+  it("tells the card until the draft is edited", async () => {
+    const t = await afterMoves([[0, 4]]);
+    const { version } = await t.again({
+      previous_plan_version_id: t.moved.plan_version_id,
+    });
+    const told = async () =>
+      (
+        await t.h.plans.compare({
+          from_plan_version_id: t.moved.plan_version_id,
+          to_plan_version_id: version.plan_version_id,
+        })
+      ).kept_days;
+    expect(await told()).toEqual([
+      "Wie in deinem bisherigen Plan gelegt: Oberkörper am Donnerstag.",
+      "Dafür mitverschoben: Oberkörper am Montag.",
+    ]);
+    await edit(t.h, version, [rename(version)]);
+    expect(await told()).toBeUndefined();
+  });
+
+  it("says nothing about a session the new week does not have", async () => {
+    const t = await afterMoves([[1, 6]]);
+    const next = await t.h.plans.createFromScaffold(
+      // Full body only: no upper or lower day.
+      inputOf(scaffoldOf("B01"), {
+        request_id: rid(),
+        plan_family_id: t.plan.plan_family_id,
+        previous_plan_version_id: t.moved.plan_version_id,
+      }),
+    );
+    expect(next.error).toBeNull();
+    expect(next.result!.warnings.join(" ")).not.toContain("Nicht übernommen");
+  });
+
   it("takes a harmless trade and names the session that moved along", async () => {
     const t = await afterMoves([[0, 4]]);
     const next = await t.again({
@@ -470,5 +529,11 @@ describe("a new build keeps the user's days", () => {
     const next = (await c.state()).plan!;
     expect(next.plan_version_id).not.toBe(plan.plan_version_id);
     expect(await daysBySession(read, next)).toEqual(wanted);
+    // Said above the plan, and gone once the user edits it.
+    const limits = async () =>
+      ((await c.state()).plan_insights?.limits_de ?? []).join(" ");
+    expect(await limits()).toContain("Wie in deinem bisherigen Plan gelegt:");
+    expect((await c.edit([rename(next)])).error).toBeNull();
+    expect(await limits()).not.toContain("bisherigen Plan");
   });
 });

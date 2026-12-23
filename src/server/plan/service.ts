@@ -133,7 +133,8 @@ import {
   checkTimezone,
   draftWeekState,
   planUnderCheck,
-  withBuiltInFindings,
+  keptDayNotes,
+  withBuildRecord,
   type CheckRules,
 } from "./plan-under-check.js";
 import {
@@ -932,14 +933,18 @@ export class TrainingPlanService {
         "PLAN_VERSION_NOT_FOUND",
         "Mindestens eine der beiden Planversionen existiert nicht.",
       );
-    return comparePlanVersions(
-      projectVersion(dataset, from),
-      projectVersion(dataset, to),
-      {
-        from: summarizeVersion(dataset, from),
-        to: summarizeVersion(dataset, to),
-      },
-    );
+    const notes = keptDayNotes(to);
+    return {
+      ...comparePlanVersions(
+        projectVersion(dataset, from),
+        projectVersion(dataset, to),
+        {
+          from: summarizeVersion(dataset, from),
+          to: summarizeVersion(dataset, to),
+        },
+      ),
+      ...(notes.length ? { kept_days: [...notes] } : {}),
+    };
   }
 
   /** Everything the editor needs for one render. */
@@ -1400,7 +1405,8 @@ export class TrainingPlanService {
    * Puts the sessions of a new build on the days the user gave them in the
    * version before. They are the user's choice, so only what this build broke
    * on its own locks. A week the user never saw (another session makes room)
-   * is taken only when it breaks nothing. Returns what the user is told.
+   * is taken only when it breaks nothing. Records both in the scaffold and returns
+   * what the user is told.
    */
   private keepDays(
     input: CreateFromScaffoldInput,
@@ -1420,12 +1426,9 @@ export class TrainingPlanService {
               p.status === "active" &&
               p.plan_family_id === input.plan_family_id,
           );
-    if (!previous) return [];
-    const { groups, dropped } = keptDayMoves(
-      model,
-      previous,
-      projectVersion(dataset, previous),
-    );
+    const { groups, dropped } = previous
+      ? keptDayMoves(model, previous, projectVersion(dataset, previous))
+      : { groups: [], dropped: [] };
     const move = (target: DraftModel, moves: readonly DayMove[]) => {
       const before = unitWeekdays(target);
       moveUnits(target, moves, ctx);
@@ -1461,17 +1464,14 @@ export class TrainingPlanService {
             })),
         );
     }
-    if (taken.length)
-      model.plan = withBuiltInFindings(
-        model.plan,
-        builtInAfter(builtIn, builtIn, findings(model), [
-          { type: "set_session_weekday" },
-        ]),
-      );
     const list = (items: readonly { name: string; weekday: number }[]) =>
       items
-        .map(({ name, weekday }) => `${name} am ${DAY_NAMES[weekday - 1]}`)
-        .join(", ");
+        .slice(0, 3)
+        .map(
+          ({ name, weekday }) =>
+            `${name.length > 30 ? `${name.slice(0, 29)}…` : name} am ${DAY_NAMES[weekday - 1]}`,
+        )
+        .join(", ") + (items.length > 3 ? " und weitere" : "");
     const named = (wished: boolean) =>
       list(
         taken
@@ -1481,7 +1481,7 @@ export class TrainingPlanService {
             weekday: m.weekday,
           })),
       );
-    return [
+    const notes = [
       ...(named(true)
         ? [`Wie in deinem bisherigen Plan gelegt: ${named(true)}.`]
         : []),
@@ -1492,6 +1492,16 @@ export class TrainingPlanService {
           ]
         : []),
     ];
+    model.plan = withBuildRecord(
+      model.plan,
+      taken.length
+        ? builtInAfter(builtIn, builtIn, findings(model), [
+            { type: "set_session_weekday" },
+          ])
+        : builtIn,
+      { taken: taken.length > 0, notes },
+    );
+    return notes;
   }
 
   /** Rows, check and audit of `createFromScaffold` (Handbuch 4.6). */
@@ -1745,18 +1755,10 @@ export class TrainingPlanService {
     };
 
     const changes = finalizeModel(model, now);
-    const kept = this.keepDays(
-      input,
-      dataset,
-      model,
-      scaffold.profile,
-      ctx,
-      now,
+    warnings.push(
+      ...this.keepDays(input, dataset, model, scaffold.profile, ctx, now),
     );
-    if (kept.length) {
-      warnings.push(...kept);
-      changes.splice(0, changes.length, ...finalizeModel(model, now));
-    }
+    changes.splice(0, changes.length, ...finalizeModel(model, now));
     // B-14 (OR-76): an exception with a quantity takes the number of its
     // finding when the caller names none; finalizeModel puts the version's
     // own row first.
@@ -1987,11 +1989,7 @@ export class TrainingPlanService {
 
     const changes = finalizeModel(model, now);
     if (builtIn && model.plan.week_scaffold?.kind === "planned") {
-      const keys = builtIn();
-      model.plan = withBuiltInFindings(
-        model.plan,
-        keys.length ? keys : undefined,
-      );
+      model.plan = withBuildRecord(model.plan, builtIn());
       // finalizeModel puts the version's own row first.
       changes[0] = {
         table: "plans",

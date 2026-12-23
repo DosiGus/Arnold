@@ -51,6 +51,8 @@ export type PlanChangeModel = {
   groups: PlanChangeGroup[];
   /** The new week in short, after a rebuild; else empty. */
   week: ReturnType<typeof planWeekRows>;
+  /** Which of the user's days a rebuild kept and which not. */
+  keptDays: string[];
   /** Why the draft cannot be taken over as it is; empty when it can. */
   blockers: string[];
   /** What the check points out without blocking. */
@@ -97,6 +99,7 @@ export function planChangeModel(
     week: isRebuild(comparison.changes)
       ? planWeekRows(comparison.week ?? [])
       : [],
+    keptDays: comparison.kept_days ?? [],
     ...checkOf(validation),
     canWrite: context.can_write,
   };

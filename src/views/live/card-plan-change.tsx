@@ -262,6 +262,20 @@ export function PlanChangeCard({ onBack, onAsk, onChanged }: Props) {
             }
           />
         )}
+        {model.keptDays.length > 0 && (
+          <Alert
+            color="info"
+            variant="soft"
+            title="Deine Trainingstage"
+            description={
+              <ul className="m-0 flex flex-col gap-1 pl-4">
+                {model.keptDays.map((line) => (
+                  <li key={line}>{line}</li>
+                ))}
+              </ul>
+            }
+          />
+        )}
         {model.week.length > 0 && (
           <Box>
             <h3 className="heading-xs m-0">Die neue Woche</h3>

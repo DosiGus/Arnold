@@ -728,6 +728,9 @@ export const StoredScaffoldSchema = z.discriminatedUnion("kind", [
     reference_load_au: z.number().nullable(),
     bindings: z.record(z.string(), z.string()),
     built_in_findings: z.array(z.string()).optional(),
+    kept_days: z
+      .object({ taken: z.boolean(), notes: z.array(z.string()) })
+      .optional(),
     created_at_utc: z.string(),
   }),
   z.object({

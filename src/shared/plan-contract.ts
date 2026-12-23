@@ -477,6 +477,8 @@ export const PlanVersionComparisonSchema = z.strictObject({
   }),
   /** Plain-language lines, already ordered for display. */
   headline: z.array(z.string()),
+  /** A new build: which of the user's days it kept and which not; absent for none. */
+  kept_days: z.array(z.string()).optional(),
   /** The units of `to`, each with its usual weekday (1 = Monday) or null. */
   week: z
     .array(

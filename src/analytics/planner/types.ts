@@ -830,6 +830,13 @@ export type StoredScaffold =
       bindings: Record<string, string>;
       /** Harte Befunde (`findingKey`), die Arnold oder das Modell gebaut hat, nicht der Nutzer; fehlt = keine. */
       built_in_findings?: string[];
+      /** Neubau mit den Tagen, die der Nutzer im vorigen Plan gewählt hat; bis zur ersten Änderung. */
+      kept_days?: {
+        /** Mindestens ein Tag wurde übernommen: die Lage ist seine Wahl. */
+        taken: boolean;
+        /** Was ihm dazu gesagt wird. */
+        notes: string[];
+      };
       created_at_utc: string;
     }
   | {
