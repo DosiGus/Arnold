@@ -1669,8 +1669,8 @@ export class OnboardingService {
    * draft, with Arnold's figures and the saved answers it was built from.
    * Without a stored setup the figures carry no range (experience unknown).
    */
-  async planCard(raw: unknown, context?: unknown): Promise<PlanCard> {
-    const input = PlanCardInputSchema.parse(raw);
+  /** The signed-in user's own setup record, null without one. */
+  private async ownRecord(context?: unknown) {
     const principal = await this.establish(context);
     const record = await this.options.repository.findLatestByOwner(
       principal.subject,
@@ -1683,6 +1683,12 @@ export class OnboardingService {
           throw fail(error.code, error.message);
         throw fail("PERMISSION_DENIED", "Zugriff verweigert.");
       }
+    return record;
+  }
+
+  async planCard(raw: unknown, context?: unknown): Promise<PlanCard> {
+    const input = PlanCardInputSchema.parse(raw);
+    const record = await this.ownRecord(context);
     const profile = record?.session.profile ?? null;
     const empty = {
       plan: null,
@@ -1724,8 +1730,12 @@ export class OnboardingService {
     context?: unknown,
   ): Promise<ExerciseAlternatives> {
     const input = ExerciseAlternativesInputSchema.parse(raw);
-    const { record } = await this.open(context);
-    const draft = record.session.plan_draft_reference;
+    // The dashboard's plan screen also serves an account without a setup
+    // (own, imported or older plan): then there is no record to read.
+    const record = input.plan_version_id
+      ? await this.ownRecord(context)
+      : (await this.open(context)).record;
+    const draft = record?.session.plan_draft_reference;
     let plan: TrainingPlanVersion | null = null;
     if (input.plan_version_id) {
       // The dashboard's plan screen: a version of the user's own plans (the
@@ -1744,7 +1754,7 @@ export class OnboardingService {
       if (!plan)
         throw fail("PLAN_NOT_FOUND", "Dieser Plan ist nicht abrufbar.");
     } else {
-      plan = draft ? (await this.referencedPlan(record)).plan : null;
+      plan = draft && record ? (await this.referencedPlan(record)).plan : null;
       if (!draft || !plan || plan.plan_version_id !== draft.plan_version_id)
         throw fail(
           "PLAN_PROPOSAL_REQUIRED",
@@ -1764,24 +1774,31 @@ export class OnboardingService {
     const item = session.exercises.find(
       (e) => e.plan_item_id === input.plan_item_id,
     )!;
-    const training = record.session.profile.training;
-    const possible = await this.possibleFor(record, plan, session);
+    const training = record?.session.profile.training;
+    // Without a setup nothing is known about place and equipment: no filter.
+    const possible = record
+      ? await this.possibleFor(record, plan, session)
+      : null;
     const exclude = [
       ...session.exercises
         .filter((e) => e.status === "active")
         .map((e) => e.exercise_id),
-      ...(training.avoided_exercise_ids ?? []),
+      ...(training?.avoided_exercise_ids ?? []),
       // Too much load for an area the user protects: the plan could not be
       // confirmed with it.
-      ...highLoadIds(await this.protectedNow(record.session.profile)),
+      ...(record
+        ? highLoadIds(await this.protectedNow(record.session.profile))
+        : []),
       // A pull-up the user's own maximum cannot carry (N6).
       ...["pull-up", "chin-up", "weighted-pull-up"].filter((exercise_id) =>
-        pullUpTooHard({ ...item, exercise_id }, training.known_pull_up),
+        pullUpTooHard({ ...item, exercise_id }, training?.known_pull_up),
       ),
       // Not possible where the user trains: the setup's own filter.
-      ...STARTER_EXERCISES.filter((e) => !possible.has(e.exercise_id)).map(
-        (e) => e.exercise_id,
-      ),
+      ...(possible
+        ? STARTER_EXERCISES.filter((e) => !possible.has(e.exercise_id)).map(
+            (e) => e.exercise_id,
+          )
+        : []),
     ];
     return ExerciseAlternativesSchema.parse({
       plan_item_id: item.plan_item_id,

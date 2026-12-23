@@ -212,6 +212,11 @@ export function LivePlanScreen({
     }),
     [edit, pending, starting, editError],
   );
+  // The answer to "übernehmen" or "verwerfen" stands at the top: go there.
+  const top = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (outcome) top.current?.scrollIntoView({ block: "start" });
+  }, [outcome]);
   const [deciding, setDeciding] = useState(false);
   const decide = async (kind: "applied" | "discarded") => {
     const shown = cardNow.current?.plan;
@@ -336,7 +341,7 @@ export function LivePlanScreen({
       }
     >
       {live.plan ? (
-        <div className="flex flex-col gap-5">
+        <div ref={top} className="flex flex-col gap-5">
           <ScreenHeader
             title={draft ? "Dein Planentwurf" : "Dein Plan"}
             onBack={onBack}
@@ -388,11 +393,26 @@ export function LivePlanScreen({
               onAsk={onAsk}
               goals={goals}
               editing={sessions ? { sessions, editor } : undefined}
+              // Seen right where the change was made: the card scrolls with
+              // the page, so nothing can stay fixed at its edge.
+              dayPicker={
+                draft
+                  ? () => (
+                      <p className="m-0 text-sm text-secondary">
+                        Entwurf: Deine Änderungen gelten erst, wenn du sie unten
+                        übernimmst.
+                      </p>
+                    )
+                  : undefined
+              }
               extras={planExtrasOf(card.plan, card.plan_insights)}
             />
           </PlanVersionContext.Provider>
           {draft && (
-            <div className="flex flex-col gap-2">
+            <div className="flex flex-col gap-2 rounded-2xl border border-subtle bg-surface p-3">
+              <p className="m-0 text-center text-sm text-secondary">
+                Entwurf: gilt erst, wenn du ihn übernimmst.
+              </p>
               <Button
                 color="primary"
                 size="lg"
@@ -414,25 +434,21 @@ export function LivePlanScreen({
               </Button>
             </div>
           )}
-          <Button
-            color="secondary"
-            variant="soft"
-            size="lg"
-            block
-            onClick={() =>
-              onAsk(
-                draft
-                  ? "Ich möchte diesen Planentwurf anpassen."
-                  : "Ich möchte meinen Plan anpassen.",
-              )
-            }
-          >
-            {draft ? "Entwurf anpassen" : "Plan anpassen"}
-          </Button>
+          {!draft && (
+            <Button
+              color="secondary"
+              variant="soft"
+              size="lg"
+              block
+              onClick={() => onAsk("Ich möchte meinen Plan anpassen.")}
+            >
+              Plan im Chat anpassen
+            </Button>
+          )}
           <p className="m-0 text-center text-sm text-secondary">
             {draft
               ? "Du kannst den Entwurf auch im Chat weiter anpassen."
-              : "Oder sag im Chat: „Tausche Kniebeuge gegen Beinpresse.“"}
+              : "Oder ändere eine Übung direkt über die drei Punkte."}
           </p>
         </div>
       ) : (
