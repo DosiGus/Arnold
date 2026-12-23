@@ -8,6 +8,11 @@ import { CardioModalitySchema } from "./planner-contract.js";
 
 /** Watch API v1. Integers on the wire are grams, seconds or whole minutes. */
 export const WATCH_API_VERSION = 1;
+/**
+ * Name of a cardio session the watch records right after strength training.
+ * It belongs to that training: it never ticks off a cardio unit of the plan.
+ */
+export const CARDIO_AFTER_STRENGTH = "Cardio nach dem Krafttraining";
 export const WATCH_MIN_APP_VERSION = "1.0.0";
 export const WATCH_BODY_LIMIT_BYTES = 64 * 1024;
 export const WATCH_PLAN_BUDGET_BYTES = {

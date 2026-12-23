@@ -148,7 +148,7 @@ export function registerRunTools(
     "get_run_week",
     {
       description:
-        "Zeigt die Trainingswoche (Montag bis Sonntag) mit Laufen und Kraft: geplant, erledigt, verpasst, dazu in days[].planned und open_units (ohne festen Tag) die offenen Einheiten laut Plan, noch nicht eingetragen (ein Tag damit ist nicht frei), die Laufeinheiten mit aktueller Stufe und Arnolds nächste Vorschläge (nur Vorschau, nichts wird gespeichert). Alle Zahlen kommen fertig von Arnold; unbekannte Werte sind null, nie 0. timezone angeben. Nichts selbst nachrechnen oder planen.",
+        "Zeigt die Trainingswoche (Montag bis Sonntag) mit Laufen und Kraft: geplant, erledigt, verpasst, fertiges Cardio in days[].cardio (kein Lauf), dazu in days[].planned und open_units (ohne festen Tag) die offenen Einheiten laut Plan, noch nicht eingetragen (ein Tag damit ist nicht frei), die Laufeinheiten mit aktueller Stufe und Arnolds nächste Vorschläge (nur Vorschau, nichts wird gespeichert). Alle Zahlen kommen fertig von Arnold; unbekannte Werte sind null, nie 0. timezone angeben. Nichts selbst nachrechnen oder planen.",
       inputSchema: GetRunWeekInputSchema,
       outputSchema: RunWeekResponseSchema,
     },

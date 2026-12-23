@@ -31,7 +31,9 @@ import {
   type WeekRunProfile,
   type WeekSessionInput,
 } from "../../analytics/running/index.js";
+import { CARDIO_AFTER_STRENGTH } from "../../shared/watch-contract.js";
 import {
+  isCardioWorkout,
   isStrengthWorkout,
   type ArnoldDataset,
   type ArnoldPlanRunSession,
@@ -676,7 +678,13 @@ function openUnitsOfWeek(
         : w.activity_type === "run" || w.activity_type === "cardio"
           ? w.activity_type
           : null;
-      return kind === null || w.status === "voided"
+      // Cardio right after strength is part of that training, not the
+      // plan's own cardio unit.
+      const finisher =
+        kind === "cardio" &&
+        w.session_id === null &&
+        w.session_name_snapshot === CARDIO_AFTER_STRENGTH;
+      return kind === null || finisher || w.status === "voided"
         ? []
         : [
             {
@@ -744,7 +752,32 @@ export function planUnits(
   return { open, byDate };
 }
 
-/** The days [from, to] with stored runs and strength, for both week tools. */
+/** Done cardio trainings of the days [from, to]; runs are not among them. */
+function cardioOfDays(data: ArnoldDataset, from: string, to: string) {
+  const results = new Map(
+    (data.cardioResults ?? []).map((r) => [r.workout_id, r]),
+  );
+  return data.workouts
+    .filter(
+      (w) =>
+        isCardioWorkout(w) &&
+        w.status === "completed" &&
+        compareDate(w.workout_date_local, from) >= 0 &&
+        compareDate(w.workout_date_local, to) <= 0,
+    )
+    .map((w) => ({
+      date: w.workout_date_local,
+      workout: {
+        workout_id: w.workout_id,
+        name: w.session_name_snapshot ?? "Cardio",
+        status: "completed" as const,
+        modality: results.get(w.workout_id)?.modality ?? null,
+        minutes: results.get(w.workout_id)?.minutes ?? null,
+      },
+    }));
+}
+
+/** The days [from, to] with stored runs, strength and cardio, for both week tools. */
 export function weekDays(
   data: ArnoldDataset,
   from: string,
@@ -755,6 +788,7 @@ export function weekDays(
   planned: ReadonlyMap<string, RunWeekPlanUnit[]> = new Map(),
 ) {
   const strength = strengthOfDays(data, from, to);
+  const cardio = cardioOfDays(data, from, to);
   const days = [];
   for (let date = from; compareDate(date, to) <= 0; date = addDays(date, 1)) {
     const runs = [
@@ -772,6 +806,7 @@ export function weekDays(
       is_today: date === today,
       runs,
       strength: strength.filter((s) => s.date === date).map((s) => s.workout),
+      cardio: cardio.filter((c) => c.date === date).map((c) => c.workout),
       planned: planned.get(date) ?? [],
     });
   }

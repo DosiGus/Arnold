@@ -17,6 +17,7 @@ import type {
   ScheduleRunWeekResult,
 } from "../../shared/run-contract.js";
 import { clock, kmText } from "./dashboard.js";
+import { MODALITY_TEXT } from "./plan-v2.js";
 
 export const RUN_TYPE_LABEL: Record<RunType, string> = {
   recovery: "Regenerationslauf",
@@ -455,6 +456,19 @@ export function weekDays(
               ? "Begonnen"
               : "Geplant",
         done: s.status === "completed",
+        resultId: null,
+      })),
+      ...(day.cardio ?? []).map((c) => ({
+        key: c.workout_id,
+        name: c.name,
+        detail: [
+          c.modality === null ? null : MODALITY_TEXT[c.modality],
+          c.minutes === null ? null : minutesText(c.minutes),
+        ]
+          .filter(Boolean)
+          .join(" · "),
+        status: "Gemacht",
+        done: true,
         resultId: null,
       })),
       ...(day.planned ?? []).map(planItem),
