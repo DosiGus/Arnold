@@ -25,10 +25,14 @@ describe("the plan in two sentences (Kevin, 05.12.2026)", () => {
     expect(why).not.toBeNull();
     expect(why).toHaveLength(2);
     expect(why![0]).toMatch(
-      /^\d Krafttage à 90 Minuten und 2 Läufe pro Woche: /,
+      /^\d Krafttage, je 90 Minuten und 2 Läufe pro Woche\. /,
     );
-    expect(why![0]).toContain("nie am Tag vor, nach oder mit einem harten");
-    expect(why![1]).toMatch(/^Du startest mit \d+ bis \d+ Sätzen/);
+    expect(why![0]).toContain(
+      "immer mit einem Tag Abstand zu harten und langen Läufen",
+    );
+    expect(why![1]).toMatch(/bekommen je \d+( bis \d+)? Sätze pro Woche\./);
+    // Everyday words: none of the trainer's shorthand.
+    expect(why!.join(" ")).not.toMatch(/schwere Beine|obere Ende| à /);
   });
 
   test("a beginner hears that Arnold grows slowly", () => {
@@ -39,9 +43,10 @@ describe("the plan in two sentences (Kevin, 05.12.2026)", () => {
     );
     const why = planWhyOf(t, 60)!;
     expect(why[0]).toMatch(
-      /^3 Krafttage à 60 Minuten pro Woche mit 4 Ruhetagen/,
+      /^3 Krafttage pro Woche, je 60 Minuten, dazu 4 Ruhetage zur Erholung\./,
     );
-    expect(why[1]).toMatch(/^Als Neuer startest du/);
+    expect(why[1]).toMatch(/^Zum Einstieg /);
+    expect(why[1]).toContain("Arnold steigert langsam");
   });
 
   test("the focus is named in the second sentence", () => {
@@ -51,7 +56,7 @@ describe("the plan in two sentences (Kevin, 05.12.2026)", () => {
       CATALOG,
     );
     const why = planWhyOf(t, 60, null, ["back", "shoulders"])!;
-    expect(why[1]).toContain("Schwerpunkt Rücken und Schultern");
+    expect(why[1]).toContain("Dein Schwerpunkt Rücken und Schultern");
     expect(planWhyOf(t, 60)![1]).not.toContain("Schwerpunkt");
   });
 
@@ -76,9 +81,11 @@ describe("the plan in two sentences (Kevin, 05.12.2026)", () => {
         ...facts,
         focus_gained,
       })![1];
-    expect(say(["core"])).toContain("Schwerpunkt Bauch: dort mehr Sätze.");
+    expect(say(["core"])).toContain(
+      "Dein Schwerpunkt Bauch bekommt mehr Sätze als ohne Schwerpunkt.",
+    );
     expect(say(["core"])).toContain("Für Po ist kaum mehr Platz");
-    expect(say([])).not.toContain("dort mehr Sätze");
+    expect(say([])).not.toContain("bekommt mehr Sätze");
     expect(say(null)).toContain("soweit sie in deine Woche passen");
     expect(say(null)).not.toMatch(/Rumpf|Gesäß/);
   });

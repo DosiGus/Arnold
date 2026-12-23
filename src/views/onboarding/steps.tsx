@@ -2085,9 +2085,13 @@ function PlanExplanationRow({
             }
           >
             {why && (
-              <p className="m-0 text-sm" data-testid="plan-why">
-                {why}
-              </p>
+              <div className="flex flex-col gap-2" data-testid="plan-why">
+                {(plan.why ?? []).map((line) => (
+                  <p key={line} className="m-0 text-sm">
+                    {line}
+                  </p>
+                ))}
+              </div>
             )}
             {findings.length > 0 && (
               <ReportSection title="Worauf du achten kannst">
