@@ -14,6 +14,7 @@ import { starterExercise } from "../../shared/exercise-starter-catalog.js";
 import { warmupSets } from "../../analytics/warmup.js";
 import {
   changedTargets,
+  positionDistance,
   countsForPosition,
   repsAtNewLoad,
   type PositionTargets,
@@ -475,6 +476,43 @@ function filledLoads(
 }
 
 /**
+ * The position a rebuilt plan took this weight from: in the plan in force when
+ * it was drafted, the nearest position of the exercise with the same weight.
+ * A rebuild gives every session a new id, so the session does not tell.
+ */
+function takenOverFrom(
+  data: Data,
+  item: ArnoldPlanItem,
+): ArnoldPlanItem | undefined {
+  if (item.target_load_kg === null) return undefined;
+  const plans = data.plans ?? [];
+  const drafted = plans.find(
+    (p) => p.plan_version_id === item.plan_version_id,
+  )?.created_at_utc;
+  if (drafted === undefined) return undefined;
+  const source = plans
+    .filter(
+      (p) =>
+        p.plan_version_id !== item.plan_version_id &&
+        p.status !== "temporary" &&
+        p.activated_at_utc !== null &&
+        p.activated_at_utc < drafted &&
+        (p.retired_at_utc === null || p.retired_at_utc >= drafted),
+    )
+    .sort((a, b) => (a.activated_at_utc! < b.activated_at_utc! ? 1 : -1))[0];
+  return data.planItems
+    .filter(
+      (i) =>
+        i.plan_version_id === source?.plan_version_id &&
+        i.exercise_id === item.exercise_id &&
+        i.status === "active" &&
+        i.session_id !== item.session_id &&
+        i.target_load_kg === item.target_load_kg,
+    )
+    .sort((a, b) => positionDistance(a, item) - positionDistance(b, item))[0];
+}
+
+/**
  * The weight or hold time the user changed in the plan since `item` was last
  * trained (`changedTargets`); empty when there is none, or when the last
  * session already had it.
@@ -494,15 +532,6 @@ function changedSince(
     sets
       .map((s) => (s.plan_item_id ? items.get(s.plan_item_id) : undefined))
       .find((i) => i && (sessionId ?? i.session_id) === i.session_id);
-  // Nothing to compare with: no older version has this position.
-  if (
-    ![...items.values()].some(
-      (i) =>
-        i.session_id === item.session_id &&
-        i.plan_version_id !== item.plan_version_id,
-    )
-  )
-    return {};
   const every = pastSessions(
     data,
     item.exercise_id,
@@ -514,13 +543,27 @@ function changedSince(
   // does not tell. A lighter week holds the weights back: it does not try the
   // new one.
   const wordedAt = (i: ArnoldPlanItem) => wordingTime(data, i.plan_version_id);
-  const before = every
+  const trained = every
     .filter((s) => !s.lighter)
     .flatMap((s) => positionOf(s.sets, item.session_id) ?? [])
     .reduce<ArnoldPlanItem | undefined>(
       (a, b) => (a && wordedAt(a) >= wordedAt(b) ? a : b),
       undefined,
     );
+  // Never trained in this session: compare with the first wording. The same
+  // weight still counts if a rebuilt plan took it over before it was trained.
+  const first = trained
+    ? undefined
+    : [...items.values()]
+        .filter((i) => i.session_id === item.session_id)
+        .reduce((a, b) => (wordedAt(b) < wordedAt(a) ? b : a), item);
+  if (first && first.target_load_kg === item.target_load_kg) {
+    const source = takenOverFrom(data, first);
+    if (!source) return {};
+    const { load_kg } = changedSince(data, source, last, options);
+    return load_kg === undefined ? {} : { load_kg };
+  }
+  const before = trained ?? first;
   if (
     !before ||
     before.plan_version_id === item.plan_version_id ||

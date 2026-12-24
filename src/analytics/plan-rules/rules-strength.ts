@@ -20,6 +20,7 @@ import {
   equipmentOk,
   placeOfWeekday,
   protectedAreasOf,
+  startsEasy,
   tooHardFor,
 } from "../planner/candidates.js";
 import {
@@ -841,8 +842,15 @@ const SESSION_RULE: PlanRule = {
         const compounds = known.filter(isCompound).length;
         const isolations = known.filter(isIsolation).length;
         const unknownMechanic = known.length - compounds - isolations;
+        // Someone new does the bridge as their hinge: the compound steps after
+        // it are held back on purpose (`aboveEasyStart`), so none is asked for.
+        const easyHinge =
+          input.profile !== null &&
+          startsEasy(input.profile, isBeginner(input) ? "beginner" : null) &&
+          known.some((i) => i.traits.pattern === "hip_extension");
         if (
           compounds === 0 &&
+          !easyHinge &&
           unknownMechanic === 0 &&
           template?.supplementary !== true
         )

@@ -674,6 +674,52 @@ describe("a weight or hold time the user changed in the plan", () => {
     expect(bench(await r.store.read(), "neu").sets[0]!.load_kg).toBe(40);
   });
 
+  it("a weight changed before a rebuild still applies in the rebuilt plan, once", async () => {
+    // Trained at 40, lowered to 35, rebuilt (new sessions) before training it.
+    const plans = [
+      V1_OLD,
+      plan("v2", 2, "2026-10-15T08:00:00Z", "2026-10-16T08:00:00Z"),
+      plan("v3", 3, "2026-10-16T08:00:00Z"),
+    ];
+    const rebuilt = async (lowered: number, target: number) =>
+      changed(
+        await trained(),
+        [
+          item("v2", "mo", { target_load_kg: lowered }),
+          item("v3", "neu", { target_load_kg: target }),
+        ],
+        plans,
+      );
+    const load = async (r: Awaited<ReturnType<typeof rebuilt>>) =>
+      bench(await r.store.read(), "neu").sets[0]!.load_kg;
+    const r = await rebuilt(35, 35);
+    expect(await load(r)).toBe(35);
+    await log(r, "2026-10-20", {
+      session_id: "neu",
+      exercises: [at("v3-neu-fixture-bench", 37.5, 9, 9, 9)],
+    });
+    expect(await load(r)).toBe(37.5);
+    // Not changed by the user, or not taken over: the history goes on.
+    expect(await load(await rebuilt(40, 40))).toBe(40);
+    expect(await load(await rebuilt(40, 55))).toBe(40);
+  });
+
+  it("a weight changed after a rebuild applies before the new day was trained", async () => {
+    const r = changed(
+      await trained(),
+      [
+        item("v2", "neu", { target_load_kg: 40 }),
+        item("v3", "neu", { target_load_kg: 35 }),
+      ],
+      [
+        V1_OLD,
+        plan("v2", 2, "2026-10-15T08:00:00Z", "2026-10-16T08:00:00Z"),
+        plan("v3", 3, "2026-10-16T08:00:00Z"),
+      ],
+    );
+    expect(bench(await r.store.read(), "neu").sets[0]!.load_kg).toBe(35);
+  });
+
   it("two days with the same range take the new weight once", async () => {
     const r = changed(await trained(), [
       item("v1", "sa", { target_load_kg: 40 }),

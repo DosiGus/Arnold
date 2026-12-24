@@ -946,6 +946,25 @@ describe("session structure", () => {
     expect(codes(check({ plan: one }))).not.toContain("no_compound");
   });
 
+  test("no_compound: the easy bridge is enough for someone new, not for others", () => {
+    const found = (strength_last_training: "never" | "current") => {
+      const profile = p0({
+        age_years: 30,
+        strength_level: "beginner",
+        strength_last_training,
+      });
+      const scaffold = scaffoldOf(profile);
+      const plan = setItems(planOf(scaffold), 0, () =>
+        ["glute-bridge", "calf-raise"].map((id, n) =>
+          itemOf(id, { plan_item_id: `i${n}`, exercise_order: n + 1 }),
+        ),
+      );
+      return codes(check({ plan, scaffold, profile }));
+    };
+    expect(found("never")).not.toContain("no_compound");
+    expect(found("current")).toContain("no_compound");
+  });
+
   test("no_compound: the supplementary runner session has no compound duty (G-12)", () => {
     const b08 = B_CASES.find((c) => c.id === "B08")!.profile;
     const scaffold = scaffoldOf(b08);
