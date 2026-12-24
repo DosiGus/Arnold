@@ -157,6 +157,30 @@ describe("the running training", () => {
       expect(page).toContain(label);
   });
 
+  it("names exercise and set at every tick", () => {
+    const page = html(training(false));
+    for (const n of [1, 2, 3])
+      expect(page).toContain(
+        `aria-label="Satz erledigt: Bankdrücken Satz ${n}"`,
+      );
+  });
+
+  it("puts the cardio of the day above the buttons at the end", () => {
+    const page = renderToStaticMarkup(
+      <TrainingScreen
+        training={training(false)}
+        catalog={[]}
+        watch={false}
+        extra={<p>Cardio heute</p>}
+        onBack={noop}
+      />,
+    );
+    expect(page.indexOf("Cardio heute")).toBeGreaterThan(-1);
+    expect(page.indexOf("Cardio heute")).toBeLessThan(
+      page.indexOf("Training beenden"),
+    );
+  });
+
   it("ends with a summary and the way to the dashboard", async () => {
     const t = training(true);
     t.tick(row(t, 0), true);

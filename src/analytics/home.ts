@@ -153,6 +153,47 @@ export type HomeRunInputs = Readonly<{
     weekdays: readonly number[];
     done_dates: readonly string[];
   }>;
+  /** The own cardio units and what was done; absent: none at all. */
+  own_cardio?: HomeCardio;
+}>;
+
+export type HomeCardio = Readonly<{
+  /** The units of the plan that applies now, in plan order. */
+  units: readonly Readonly<{
+    plan_version_id: string;
+    session_id: string;
+    name: string;
+    /** ISO weekday; null: the plan names no day. */
+    weekday: number | null;
+    minutes: number;
+    intensity: "easy" | "moderate" | "hard";
+    modality: string;
+  }>[];
+  done: readonly Readonly<{
+    workout_id: string;
+    date: string;
+    /** The planned unit it was; null for free cardio. */
+    session_id: string | null;
+    name: string;
+    minutes: number | null;
+    /** On top of the plan: it never stands for a planned unit. */
+    extra: boolean;
+  }>[];
+}>;
+
+/** One own cardio unit of the day: done, or still to do. */
+export type HomeCardioDay = Readonly<{
+  done: boolean;
+  name: string;
+  /** Done: the recorded minutes, null when unknown. Else the planned ones. */
+  minutes: number | null;
+  session_id: string | null;
+  /** To do only: what the write needs to name the unit. */
+  plan_version_id?: string;
+  intensity?: "easy" | "moderate" | "hard";
+  modality?: string;
+  /** Done only. */
+  workout_id?: string;
 }>;
 
 /** One completed training of a day, strength or run. */
@@ -189,6 +230,8 @@ export type HomeToday = Readonly<{
   free: boolean;
   /** Own cardio is planned today and not done yet. */
   cardio_planned: boolean;
+  /** Own cardio done today, then the units still to do; null: none at all. */
+  cardio: readonly HomeCardioDay[] | null;
 }>;
 
 export type HomeAnalytics = Readonly<{
@@ -741,6 +784,42 @@ function doneBetween(
   );
 }
 
+/**
+ * The own cardio of a day. A unit is to do on its weekday, or on any day when
+ * the plan names none, until it was done in that week. Free cardio of the day
+ * stands for a unit of the plan, unless it came on top.
+ */
+function cardioOf(cardio: HomeCardio, date: string, weekday: number) {
+  const ids = new Set(cardio.units.map((u) => u.session_id));
+  const doneIds = new Set(
+    cardio.done
+      .filter((d) => weekStart(d.date) === weekStart(date))
+      .map((d) => d.session_id),
+  );
+  const today = cardio.done.filter((d) => d.date === date);
+  const free = today.filter(
+    (d) => !d.extra && (d.session_id === null || !ids.has(d.session_id)),
+  ).length;
+  const due = cardio.units
+    .filter(
+      (u) =>
+        (u.weekday === null || u.weekday === weekday) &&
+        !doneIds.has(u.session_id),
+    )
+    .slice(free);
+  return {
+    fixedDue: due.some((u) => u.weekday !== null),
+    rows: Object.freeze([
+      ...today.map(({ workout_id, session_id, name, minutes }): HomeCardioDay =>
+        Object.freeze({ done: true, workout_id, session_id, name, minutes }),
+      ),
+      ...due.map(({ weekday: _day, ...unit }): HomeCardioDay =>
+        Object.freeze({ done: false, ...unit }),
+      ),
+    ]),
+  };
+}
+
 function todayOf(
   input: PreparedInput,
   runs: HomeRunInputs,
@@ -766,9 +845,13 @@ function todayOf(
     plannedToday.length > 0 ||
     (!runs.runs.some((r) => inWeek(r.date)) &&
       (runs.plan_weekdays ?? []).includes(weekday));
-  const cardioDone = runs.cardio?.done_dates.includes(date) ?? false;
-  const cardioPlanned =
-    !cardioDone && (runs.cardio?.weekdays.includes(weekday) ?? false);
+  const own = runs.own_cardio && cardioOf(runs.own_cardio, date, weekday);
+  const cardioDone = own
+    ? own.rows.some((c) => c.done)
+    : (runs.cardio?.done_dates.includes(date) ?? false);
+  const cardioPlanned = own
+    ? own.fixedDue
+    : !cardioDone && (runs.cardio?.weekdays.includes(weekday) ?? false);
   return Object.freeze({
     date,
     done: Object.freeze(done),
@@ -783,6 +866,7 @@ function todayOf(
       !cardioPlanned &&
       !cardioDone,
     cardio_planned: cardioPlanned,
+    cardio: own?.rows ?? null,
     has_run_plan: runs.has_run_plan,
     plan_run_weekdays: Object.freeze(
       [...new Set(runs.plan_weekdays ?? [])].sort((a, b) => a - b),

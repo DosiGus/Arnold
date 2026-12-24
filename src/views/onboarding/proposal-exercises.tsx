@@ -288,6 +288,7 @@ function useOffered(at: { plan_item_id: string } | { session_id: string }) {
  */
 export function ExerciseChooser({
   title,
+  note,
   suggestions,
   offered,
   present,
@@ -297,6 +298,8 @@ export function ExerciseChooser({
   onCancel,
 }: {
   title: string;
+  /** Said under the title, e.g. that the plan stays as it is. */
+  note?: string;
   /** Undefined while they load. */
   suggestions: readonly Choice[] | undefined;
   offered: readonly Candidate[] | undefined;
@@ -321,6 +324,7 @@ export function ExerciseChooser({
   return (
     <div className="flex flex-col gap-2 pt-1 pb-3">
       <p className="m-0 text-sm font-medium">{title}</p>
+      {note && <p className="m-0 text-sm text-secondary">{note}</p>}
       <Input
         type="search"
         aria-label="Übung suchen"
@@ -332,10 +336,11 @@ export function ExerciseChooser({
       <p role="status" className="sr-only">
         {count}
       </p>
-      {failed ? (
+      {/* What there is to search in stays searchable without suggestions. */}
+      {failed && !searching ? (
         <div className="flex flex-col gap-2">
           <p className="m-0 text-sm text-secondary">
-            Die Übungen lassen sich gerade nicht laden. Versuch es noch einmal
+            Die Übungen lassen sich gerade nicht laden. Versuche es noch einmal
             oder sag es mir im Chat.
           </p>
           <Button color="secondary" variant="soft" block onClick={onRetry}>

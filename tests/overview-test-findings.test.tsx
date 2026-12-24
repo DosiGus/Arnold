@@ -119,7 +119,7 @@ describe("the next unit by the calendar (E5)", () => {
     );
     expect(page.indexOf("Verpasst: Oberkörper nachholen")).toBeGreaterThan(0);
     expect(page.indexOf("Verpasst: Oberkörper nachholen")).toBeLessThan(
-      page.indexOf("Trotzdem starten"),
+      page.indexOf("Unterkörper schon heute starten"),
     );
   });
 
@@ -138,7 +138,7 @@ describe("the next unit by the calendar (E5)", () => {
     });
     const page = html(<Dashboard d={after} onAsk={noop} go={noop} />);
     expect(page).toContain("Nächste Einheit: Unterkörper");
-    expect(page).not.toContain("Trotzdem starten");
+    expect(page).not.toContain("schon heute starten");
     expect(page).not.toContain("Heute steht kein Krafttraining an");
   });
 
@@ -687,6 +687,127 @@ describe("the day line next to other things", () => {
     });
     expect(d.todayNote?.text).toMatch(/^Heute steht Cardio im Plan\. .*Läufe/);
     expect(d.todayNote?.action?.label).toBe("Laufwoche planen");
+  });
+});
+
+describe("one main button and the cardio of the day", () => {
+  const cardio = [
+    {
+      done: false,
+      name: "Rad locker",
+      minutes: 30,
+      session_id: "c-1",
+      plan_version_id: "plan-v1",
+      intensity: "easy",
+      modality: "bike",
+    },
+  ];
+  const model = (
+    day: string,
+    today: Record<string, unknown> = {},
+    more: Record<string, unknown> = {},
+    workouts: Record<string, unknown>[] = [],
+  ) => {
+    const base = viewOn(weekPlan(workouts), day);
+    return dashboardModel({
+      ...base,
+      home: {
+        ...base.home,
+        ...more,
+        today: { ...base.home.today!, ...today },
+      },
+    } as ArnoldDashboardView);
+  };
+  const page = (d: ReturnType<typeof model>) =>
+    html(<Dashboard d={d} onAsk={noop} go={noop} />);
+  /** Texts of the main buttons on the page. */
+  const mains = (d: ReturnType<typeof model>) =>
+    [
+      ...page(d).matchAll(
+        /<button[^>]*data-color="primary"[^>]*>(.*?)<\/button>/g,
+      ),
+    ].map((m) => m[1]!.replace(/<[^>]+>/g, ""));
+  const MOBILITY = {
+    mobility: {
+      today: [{ kind: "session", name: "Hüfte", minutes: 15, done: false }],
+    },
+  };
+  const OPEN = {
+    open_trainings: [
+      {
+        workout_id: "o",
+        session_id: "upper",
+        name: "Oberkörper",
+        date: "2026-11-04",
+        sets: 2,
+      },
+    ],
+  };
+
+  it("gives cardio its own row with a button", () => {
+    const d = model("2026-11-03", { cardio_planned: true, cardio }, {}, [
+      upperDone("2026-11-02"),
+    ]);
+    expect(d.today).toEqual([
+      {
+        id: "c-1",
+        kind: "cardio",
+        title: "Rad locker",
+        sub: "Rad, locker · 30 Min.",
+        state: "next",
+      },
+    ]);
+    expect(d.todayNote).toBeUndefined();
+    expect(mains(d)).toEqual(["Eintragen"]);
+  });
+
+  it("shows it as done without a button", () => {
+    const done = { done: true, name: "Rad", minutes: 28, session_id: "c-1" };
+    const d = model("2026-11-03", { cardio: [done] });
+    expect(d.today).toMatchObject([{ state: "done", sub: "28 Min." }]);
+    expect(page(d)).not.toContain("Eintragen");
+  });
+
+  it("has exactly one main button in every state", () => {
+    const week = [upperDone("2026-11-02")];
+    // Missed on Monday; then with cardio and mobility next to it.
+    expect(mains(model("2026-11-04"))).toEqual([
+      "Verpasst: Oberkörper nachholen",
+    ]);
+    expect(mains(model("2026-11-04", { cardio }, MOBILITY))).toEqual([
+      "Verpasst: Oberkörper nachholen",
+    ]);
+    expect(mains(model("2026-11-04", { cardio }, OPEN))).toEqual([
+      "Weitermachen",
+    ]);
+    expect(mains(model("2026-11-02"))).toEqual(["Starten"]);
+    expect(mains(model("2026-11-03", {}, {}, week))).toEqual([
+      "Unterkörper schon heute starten",
+    ]);
+    expect(mains(model("2026-11-03", {}, MOBILITY, week))).toEqual(["Starten"]);
+  });
+
+  it("says that the day is free above the mobility", () => {
+    const text = page(model("2026-11-04", { free: true }, MOBILITY));
+    const title = text.indexOf("Heute kein Kraft- oder Lauftraining");
+    expect(title).toBeGreaterThan(-1);
+    expect(title).toBeLessThan(text.indexOf("Hüfte"));
+  });
+
+  it("ends a sentence after a month with one dot", () => {
+    const run = { ...upperDone("2026-11-02"), kind: "run", date: "2026-11-02" };
+    const d = model(
+      "2026-11-04",
+      { has_run_plan: true },
+      { week_sessions: [run] },
+    );
+    expect(d.todayNote?.text).toContain("2. Nov. Weitere Läufe");
+  });
+
+  it("does not promise a record after the first training", () => {
+    const text = page(model("2026-11-02"));
+    expect(text).toContain("gegenüber einem früheren Training steigerst");
+    expect(text).not.toContain("Nach deinem ersten Training");
   });
 });
 

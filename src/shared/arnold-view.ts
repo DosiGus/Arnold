@@ -481,6 +481,19 @@ export const HomeDoneSessionSchema = z.object({
 });
 export type HomeDoneSession = z.infer<typeof HomeDoneSessionSchema>;
 
+/** One own cardio unit of the day; planned minutes until it is done. */
+export const HomeCardioDaySchema = z.object({
+  done: z.boolean(),
+  name: z.string().min(1),
+  minutes: finiteNumber.nonnegative().nullable(),
+  session_id: ArnoldIdSchema.nullable(),
+  plan_version_id: ArnoldIdSchema.optional(),
+  intensity: z.enum(["easy", "moderate", "hard"]).optional(),
+  modality: z.string().optional(),
+  workout_id: ArnoldIdSchema.optional(),
+});
+export type HomeCardioDay = z.infer<typeof HomeCardioDaySchema>;
+
 export const ArnoldHomeSchema = z.object({
   /**
    * The reference day per kind of training (src/analytics/home.ts). Absent in
@@ -501,6 +514,11 @@ export const ArnoldHomeSchema = z.object({
       free: z.boolean().optional(),
       /** Own cardio planned today and not done. Absent: older server. */
       cardio_planned: z.boolean().optional(),
+      /**
+       * Own cardio of the day: done, then still to do (also units without a
+       * weekday). Absent: none at all, or an older server.
+       */
+      cardio: z.array(HomeCardioDaySchema).optional(),
     })
     .nullable()
     .optional(),

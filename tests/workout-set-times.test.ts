@@ -606,6 +606,23 @@ describe("own cardio", () => {
     );
   });
 
+  it("the same planned unit twice a day needs a yes, whatever the minutes", async () => {
+    const r = createFixtureLogging(holdDataset());
+    const unit = { session_id: "fixture-cardio-1", modality: "bike" };
+    ok(
+      await r.service.execute("log_workout", cardio({ ...unit, minutes: 30 })),
+    );
+    const again = cardio({ ...unit, minutes: 25 });
+    code(await r.service.execute("log_workout", again), "DUPLICATE_WORKOUT");
+    ok(
+      await r.service.execute("log_workout", {
+        ...again,
+        request_id: rid(),
+        confirm_duplicate: true,
+      }),
+    );
+  });
+
   it("refuses a cardio session id that is not in the plan", async () => {
     const r = createFixtureLogging(holdDataset());
     code(

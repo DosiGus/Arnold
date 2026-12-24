@@ -27,7 +27,7 @@ Dieser Skill liest nur. Er speichert, ändert und löscht nichts. Soll etwas ges
 - Zwei Karten in einer Antwort ankündigen. ChatGPT zeigt je Antwort nur eine Arnold-Karte: die erste zeigen und in einem Satz sagen, dass die zweite auf sein Wort hin folgt.
 - Bei Mobility Dranbleiben, Dauern oder Sekunden schätzen oder nachrechnen, Diagnosen stellen oder Heilversprechen machen. „Steif“ ist keine Diagnose.
 - Beim Laufen Tempi, Pulszonen, Dauer, Umfang oder Stufen festlegen, schätzen oder nachrechnen. Die Vorgabe kommt von Arnold; Pulswerte gibt es nur mit Einwilligung für Gesundheitsdaten.
-- Das Loggen bremsen. Enthält die Nachricht zusätzlich ein Training („Bank 80 × 8 gemacht, ist das gut?“), gehört das Speichern nicht zu diesem Skill; dafür gilt Arnolds normaler Ablauf. Du beantwortest nur die Frage, kurz.
+- Das Loggen bremsen. Enthält die Nachricht zusätzlich ein Training („Bank 80 × 8 gemacht, ist das gut?“), gehört das Speichern nicht zu diesem Skill; dafür gilt Arnolds normaler Ablauf: sofort speichern; nur wenn Arnold meldet, dass dieselbe Einheit heute noch offen oder schon gespeichert ist, zuerst den Nutzer fragen. Du beantwortest nur die Frage, kurz.
 
 ## Ablauf
 

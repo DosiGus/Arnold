@@ -285,9 +285,9 @@ describe("what the card says when Arnold asks back", () => {
 /* ------------------------------------------------ W5-06: holds, set times */
 
 import {
+  cardioDayOf,
   cardioInput,
   cardioTitle,
-  cardioUnitsOf,
   holdsOf,
   isHold,
   rpeInput,
@@ -298,7 +298,6 @@ import {
   utcNow,
 } from "../src/views/model/training";
 import { draftOf, dropDraft } from "../src/views/live/drafts";
-import type { PlanContext } from "../src/shared/plan-contract";
 
 const bodyweight = {
   load_basis: "bodyweight_only",
@@ -487,68 +486,40 @@ describe("a draft survives leaving the card", () => {
 });
 
 describe("cardio unit", () => {
-  const context = {
-    plan: {
+  const view = (source: string, cardio?: unknown[]) =>
+    ({
+      reference: { date: "2026-12-03", timezone: "Europe/Berlin", source },
+      home: { today: { cardio } },
+    }) as unknown as Parameters<typeof cardioDayOf>[0];
+  const rows = [
+    { done: true, name: "Rudern", minutes: null, session_id: null },
+    {
+      done: false,
+      name: "Cardio",
+      minutes: 30,
+      session_id: "s-cardio",
       plan_version_id: "pv-2",
-      cardio_sessions: [
-        {
-          plan_cardio_session_id: "c1",
-          session_id: "s-cardio",
-          session_name: "Cardio",
-          session_order: 2,
-          minutes: 30,
-          intensity: "easy",
-          modality: "bike",
-          status: "active",
-          row_revision: 1,
-        },
-        {
-          plan_cardio_session_id: "c2",
-          session_id: "s-cardio-2",
-          session_name: "Rudern",
-          session_order: 3,
-          preferred_weekday: 2,
-          minutes: 20,
-          intensity: "hard",
-          modality: "rowing",
-          status: "active",
-          row_revision: 1,
-        },
-        {
-          plan_cardio_session_id: "c3",
-          session_id: "s-cardio-3",
-          session_name: "Alt",
-          session_order: 4,
-          minutes: 20,
-          intensity: "hard",
-          modality: "rowing",
-          status: "removed",
-          row_revision: 1,
-        },
-      ],
+      intensity: "easy",
+      modality: "bike",
     },
-  } as unknown as PlanContext;
+  ];
 
-  it("shows only what the answer carries and what is due", () => {
-    expect(cardioUnitsOf(null, 1)).toEqual([]);
-    expect(
-      cardioUnitsOf(
-        { plan: { plan_version_id: "x" } } as unknown as PlanContext,
-        1,
-      ),
-    ).toEqual([]);
-    expect(cardioUnitsOf(context, 1).map((c) => c.sessionId)).toEqual([
-      "s-cardio",
-    ]);
-    expect(cardioUnitsOf(context, 2).map((c) => c.sessionId)).toEqual([
-      "s-cardio",
-      "s-cardio-2",
-    ]);
+  it("shows only what the answer carries, and only as today's", () => {
+    const none = { units: [], done: [] };
+    expect(cardioDayOf(undefined)).toEqual(none);
+    expect(cardioDayOf(view("timezone"))).toEqual(none);
+    expect(cardioDayOf(view("latest_data", rows))).toEqual(none);
+    const day = cardioDayOf(view("timezone", rows));
+    expect(day.units.map((c) => c.sessionId)).toEqual(["s-cardio"]);
+    expect(day.done).toMatchObject([{ name: "Rudern", minutes: null }]);
   });
 
   it("is titled and stored as one cardio workout with minutes as typed", () => {
-    const unit = cardioUnitsOf(context, 1)[0]!;
+    const unit = cardioDayOf(view("timezone", rows)).units[0]!;
     expect(cardioTitle(unit)).toBe("Cardio: Rad, locker");
+    expect(
+      cardioInput(unit, "28", { ...saveOptions, again: true }),
+    ).toMatchObject({ input: { confirm_duplicate: true } });
     const built = cardioInput(unit, "28", { ...saveOptions, sessionRpe: 4 });
     expect(built).toEqual({
       ok: true,

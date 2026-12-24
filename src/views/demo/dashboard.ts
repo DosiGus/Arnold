@@ -4,11 +4,16 @@
  * computes it). Unknown stays unknown: no weight is shown as 0.
  */
 import type { RecapModel } from "../model/recap.js";
+import type { PlanKind } from "./model.js";
+
+/** What the training screen can open: the plan's kinds and own cardio. */
+export type TrainingKind = PlanKind | "cardio";
 
 export type DashboardToday = {
-  kind: "strength" | "run" | "mobility" | "morning";
+  kind: TrainingKind;
   title: string;
   sub: string;
+  /** `next`: the one row whose button is the main one of "Heute". */
   state: "next" | "open" | "done";
   /** Distinct per row; the kind alone is not (two runs on one day). */
   id?: string;
