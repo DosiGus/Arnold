@@ -39,6 +39,9 @@ import {
 } from "./start-load-table.js";
 import { addDays } from "./period.js";
 import { REP_WIDTH_BODYWEIGHT } from "./planner/constants.js";
+import { EASIER_PULL_UPS, FREE_PULL_UPS } from "./planner/ladder.js";
+
+export { EASIER_PULL_UPS, FREE_PULL_UPS };
 
 export const ANCHORS: Record<AnchorGroup, readonly AnchorLift[]> = {
   push: [
@@ -237,12 +240,6 @@ const BODYWEIGHT_PULL_UPS = new Set([
   "chin-up",
   "neutral-grip-pull-up",
 ]);
-/** Every pull-up without help: what someone has to be able to do first. */
-export const FREE_PULL_UPS: ReadonlySet<string> = new Set([
-  ...BODYWEIGHT_PULL_UPS,
-  "weighted-pull-up",
-]);
-
 /**
  * Repetitions of a pull-up position against the user's own maximum: a range
  * from goal and role may ask for more than the user can do ("10–16" at a
@@ -276,13 +273,6 @@ export function cappedPullUpReps(
 
 /** Fewer repetitions than this on a set is no training range for a pull-up. */
 const PULL_UP_MIN_TOP_REPS = 3;
-
-/** Pull-ups with help, easiest first to offer in place of one too hard. */
-export const EASIER_PULL_UPS: readonly string[] = [
-  "assisted-pull-up-machine",
-  "band-assisted-pull-up",
-  "negative-pull-up",
-];
 
 /**
  * What a beginner gets whose number of pull-ups nobody knows: the pulldown

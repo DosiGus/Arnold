@@ -284,6 +284,8 @@ export const PlannerProfileSchema = z.object({
   job: z.enum(["sitting", "moving", "physical", "mixed"]).nullable(),
   age_years: z.number().nullable(),
   start_load_reach: z.record(z.string(), z.number()).optional(),
+  /** A beginner who can do pull-ups; absent = not known. */
+  pull_ups_known: z.literal(true).optional(),
   health_notice: z
     .object({ text_version: z.string(), adult_confirmed: z.literal(true) })
     .nullable(),

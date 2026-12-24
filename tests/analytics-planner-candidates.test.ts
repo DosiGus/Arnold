@@ -95,7 +95,12 @@ const PLACES: Record<string, { place: Place; equipment: string[] }> = {
   draußen: { place: "outdoor", equipment: [] },
 };
 
-/** Handbuch 6.3 (OR-35), "alle (davon Anfänger)" per place, in slot order. */
+/**
+ * Handbuch 6.3 (OR-35), "alle (davon Anfänger)" per place, in slot order. The
+ * beginner counts are those since catalog 9: without pike and raised-feet
+ * push-ups, dips, negative and free pull-ups; a dropped movement counts its
+ * neighbour.
+ */
 const TABLE_63: Record<string, Array<Record<string, [number, number]>>> = {
   fb_a: [
     {
@@ -106,11 +111,11 @@ const TABLE_63: Record<string, Array<Record<string, [number, number]>>> = {
       draußen: [9, 5],
     },
     {
-      Studio: [28, 22],
-      Körpergewicht: [7, 5],
-      "KH + Bank": [11, 8],
-      Kettlebell: [8, 6],
-      draußen: [10, 7],
+      Studio: [28, 19],
+      Körpergewicht: [7, 4],
+      "KH + Bank": [11, 7],
+      Kettlebell: [8, 5],
+      draußen: [10, 4],
     },
     {
       Studio: [17, 11],
@@ -143,18 +148,18 @@ const TABLE_63: Record<string, Array<Record<string, [number, number]>>> = {
       draußen: [1, 1],
     },
     {
-      Studio: [15, 7],
-      Körpergewicht: [2, 1],
-      "KH + Bank": [7, 3],
-      Kettlebell: [4, 1],
-      draußen: [2, 1],
+      Studio: [15, 6],
+      Körpergewicht: [2, 4],
+      "KH + Bank": [7, 2],
+      Kettlebell: [4, 5],
+      draußen: [2, 4],
     },
     {
-      Studio: [11, 10],
+      Studio: [11, 7],
       Körpergewicht: [0, 0],
       "KH + Bank": [0, 0],
       Kettlebell: [0, 0],
-      draußen: [4, 3],
+      draußen: [4, 1],
     },
     {
       Studio: [26, 14],
@@ -173,25 +178,25 @@ const TABLE_63: Record<string, Array<Record<string, [number, number]>>> = {
   ],
   fb_light: [
     {
-      Studio: [28, 22],
-      Körpergewicht: [7, 5],
-      "KH + Bank": [11, 8],
-      Kettlebell: [8, 6],
-      draußen: [10, 7],
+      Studio: [28, 19],
+      Körpergewicht: [7, 4],
+      "KH + Bank": [11, 7],
+      Kettlebell: [8, 5],
+      draußen: [10, 4],
     },
     {
-      Studio: [28, 21],
+      Studio: [28, 18],
       Körpergewicht: [0, 0],
       "KH + Bank": [4, 3],
       Kettlebell: [1, 0],
-      draußen: [5, 4],
+      draußen: [5, 1],
     },
     {
-      Studio: [15, 7],
-      Körpergewicht: [2, 1],
-      "KH + Bank": [7, 3],
-      Kettlebell: [4, 1],
-      draußen: [2, 1],
+      Studio: [15, 6],
+      Körpergewicht: [2, 4],
+      "KH + Bank": [7, 2],
+      Kettlebell: [4, 5],
+      draußen: [2, 4],
     },
     {
       Studio: [50, 40],
@@ -210,32 +215,32 @@ const TABLE_63: Record<string, Array<Record<string, [number, number]>>> = {
   ],
   upper: [
     {
-      Studio: [28, 22],
-      Körpergewicht: [7, 5],
-      "KH + Bank": [11, 8],
-      Kettlebell: [8, 6],
-      draußen: [10, 7],
+      Studio: [28, 19],
+      Körpergewicht: [7, 4],
+      "KH + Bank": [11, 7],
+      Kettlebell: [8, 5],
+      draußen: [10, 4],
     },
     {
-      Studio: [28, 21],
+      Studio: [28, 18],
       Körpergewicht: [0, 0],
       "KH + Bank": [4, 3],
       Kettlebell: [1, 0],
-      draußen: [5, 4],
+      draußen: [5, 1],
     },
     {
-      Studio: [15, 7],
-      Körpergewicht: [2, 1],
-      "KH + Bank": [7, 3],
-      Kettlebell: [4, 1],
-      draußen: [2, 1],
+      Studio: [15, 6],
+      Körpergewicht: [2, 4],
+      "KH + Bank": [7, 2],
+      Kettlebell: [4, 5],
+      draußen: [2, 4],
     },
     {
-      Studio: [28, 21],
+      Studio: [28, 18],
       Körpergewicht: [0, 0],
       "KH + Bank": [4, 3],
       Kettlebell: [1, 0],
-      draußen: [5, 4],
+      draußen: [5, 1],
     },
     {
       // Fifth place: a second chest press at another angle (depends on slot 1,
@@ -345,18 +350,18 @@ const TABLE_63: Record<string, Array<Record<string, [number, number]>>> = {
   ],
   push: [
     {
-      Studio: [28, 22],
-      Körpergewicht: [7, 5],
-      "KH + Bank": [11, 8],
-      Kettlebell: [8, 6],
-      draußen: [10, 7],
+      Studio: [28, 19],
+      Körpergewicht: [7, 4],
+      "KH + Bank": [11, 7],
+      Kettlebell: [8, 5],
+      draußen: [10, 4],
     },
     {
-      Studio: [15, 7],
-      Körpergewicht: [2, 1],
-      "KH + Bank": [7, 3],
-      Kettlebell: [4, 1],
-      draußen: [2, 1],
+      Studio: [15, 6],
+      Körpergewicht: [2, 4],
+      "KH + Bank": [7, 2],
+      Kettlebell: [4, 5],
+      draußen: [2, 4],
     },
     {
       Studio: [28, 22],
@@ -382,11 +387,11 @@ const TABLE_63: Record<string, Array<Record<string, [number, number]>>> = {
   ],
   pull: [
     {
-      Studio: [11, 10],
+      Studio: [11, 7],
       Körpergewicht: [0, 0],
       "KH + Bank": [0, 0],
       Kettlebell: [0, 0],
-      draußen: [4, 3],
+      draußen: [4, 1],
     },
     {
       Studio: [17, 11],

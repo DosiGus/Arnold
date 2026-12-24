@@ -11,7 +11,11 @@
  * steps up. Lighter sessions count neither for nor against the streak. An
  * unknown value (null) never counts as reached; fewer than two qualifying
  * sessions at the top stay on the step (`too_few_sessions`).
+ *
+ * The ladders also say what is too hard to choose: `harderThanAvoided` and
+ * `aboveEasyStart` (used by candidates.ts and alternatives.ts).
  */
+import { traitRowOf } from "./exercise-traits.js";
 
 export type LadderId =
   | "squat"
@@ -131,6 +135,97 @@ export const LADDERS: Readonly<Record<LadderId, readonly string[]>> = {
     "single-leg-hop",
   ],
 };
+
+/** Forms that are on no ladder, by the step they are at least as hard as. */
+const HARDER_FORMS: Readonly<Record<string, string>> = {
+  "band-push-up": "push-up",
+  "deficit-push-up": "push-up",
+  "weighted-push-up": "push-up",
+  "weighted-dips": "dips",
+  "dumbbell-single-leg-deadlift": "bodyweight-single-leg-deadlift",
+};
+/** Steps whose weight can be set as light as wanted: no harder form. */
+const FREE_WEIGHT_STEPS: ReadonlySet<string> = new Set([
+  "barbell-calf-raise",
+  "standing-calf-raise-machine",
+  "seated-dumbbell-calf-raise",
+  "seated-calf-raise",
+  "cable-hip-adduction",
+  "adductor-machine",
+  "dumbbell-side-bend",
+]);
+/**
+ * The last step someone new to strength training starts on. Only ladders
+ * whose next step is too hard for many beginners without a weight.
+ */
+const EASY_START_LAST: Partial<Record<LadderId, string>> = {
+  push_horizontal: "incline-push-up",
+  hinge: "elevated-single-leg-bridge",
+};
+
+/** The steps after `id` on `ladder`, with the forms as hard as one of them. */
+function stepsAfter(ladder: readonly string[], id: string): string[] {
+  const later = ladder.slice(ladder.indexOf(id) + 1);
+  return [
+    ...later,
+    ...Object.keys(HARDER_FORMS).filter((form) => {
+      const step = HARDER_FORMS[form]!;
+      return step === id || later.includes(step);
+    }),
+  ];
+}
+
+/**
+ * What someone who avoids these exercises does not get instead: the harder
+ * steps of the same movement (no push-up with raised feet for an avoided
+ * push-up). Avoiding one of the easy starting forms (wall, knees, raised
+ * hands) says nothing about the push-up itself.
+ */
+export function harderThanAvoided(
+  avoided: readonly string[],
+): ReadonlySet<string> {
+  const out = new Set<string>();
+  for (const id of avoided) {
+    const pattern = traitRowOf(id)?.pattern;
+    for (const ladder of Object.values(LADDERS)) {
+      if (!ladder.includes(id)) continue;
+      if (
+        ladder === LADDERS.push_horizontal &&
+        ladder.indexOf(id) <= ladder.indexOf(EASY_START_LAST.push_horizontal!)
+      )
+        continue;
+      for (const step of stepsAfter(ladder, id))
+        if (
+          traitRowOf(step)?.pattern === pattern &&
+          !FREE_WEIGHT_STEPS.has(step)
+        )
+          out.add(step);
+    }
+  }
+  return out;
+}
+
+const ABOVE_EASY_START: ReadonlySet<string> = new Set(
+  Object.entries(EASY_START_LAST).flatMap(([ladder, last]) =>
+    stepsAfter(LADDERS[ladder as LadderId], last),
+  ),
+);
+/** Harder than the steps someone new to strength training starts on. */
+export const aboveEasyStart = (id: string): boolean => ABOVE_EASY_START.has(id);
+
+/** Every pull-up without help: what someone has to be able to do first. */
+export const FREE_PULL_UPS: ReadonlySet<string> = new Set([
+  "pull-up",
+  "chin-up",
+  "neutral-grip-pull-up",
+  "weighted-pull-up",
+]);
+/** Pull-ups with help, easiest first to offer in place of one too hard. */
+export const EASIER_PULL_UPS: readonly string[] = [
+  "assisted-pull-up-machine",
+  "band-assisted-pull-up",
+  "negative-pull-up",
+];
 
 /** Sessions in a row at the top of the range (F88-02). */
 export const LADDER_STREAK_SESSIONS = 2;

@@ -19,6 +19,7 @@ import {
   FEW_CANDIDATES_BELOW,
   NO_JUMP_AREAS,
   protectedAreasOf,
+  onlyTooHard,
   rankedCandidates,
   type RankedCandidate,
   type PlannedSlot,
@@ -1513,6 +1514,13 @@ function withRunnerPlaces(
   return out;
 }
 
+/** What takes a beginner's place whose own movement is too hard so far. */
+const EASIER_MOVEMENT: Partial<Record<Pattern, Pattern>> = {
+  push_vertical: "push_horizontal",
+  pull_vertical: "pull_horizontal",
+  hinge: "hip_extension",
+};
+
 /* ----------------------------------------------------------------- Main entry */
 
 const slotIdOf = (input: { session_key: string }, index: number): string =>
@@ -1608,6 +1616,29 @@ export function sessionSlots(input: SessionSlotsInput): SessionSlotsResult {
         ...ranked.filter((c) => !c.preferred),
         ...ranked.filter((c) => c.preferred),
       ];
+    // Every exercise of the movement is too hard for this beginner (pike
+    // push-ups, pull-ups): the neighbouring movement keeps the place.
+    const near = EASIER_MOVEMENT[spec.patterns[0]!];
+    if (
+      ranked.length === 0 &&
+      spec.patterns.length === 1 &&
+      near !== undefined &&
+      onlyTooHard(slot, profile, input.catalog)
+    ) {
+      const nearSpec = { ...spec, patterns: [near] };
+      const nearSlot = slotOf(
+        input,
+        nearSpec,
+        index,
+        built[0]?.slot.slot_id ?? null,
+      );
+      const nearRanked = rankedFor(nearSlot, input, firstTop, usedIds);
+      if (nearRanked.length > 0) {
+        spec = nearSpec;
+        slot = nearSlot;
+        ranked = nearRanked;
+      }
+    }
     // Stresstest r2 (C): a focus place without a fitting exercise.
     if (ranked.length === 0 && plainSpec.fallback === null) return;
     if (ranked.length === 0 && plainSpec.fallback) {
