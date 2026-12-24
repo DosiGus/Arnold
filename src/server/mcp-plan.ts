@@ -387,7 +387,7 @@ function adjustmentText(payload: PlanAdjustmentWriteResponse): string {
   if (payload.operation === "create_plan_adjustment")
     return `Entwurf angelegt: ${dayLabel(a.start_date_local)} bis ${dayLabel(a.end_date_local)}, ${view.sessions.length} Einheit(en). Noch nicht wirksam. Jetzt die Karte plan_adjustment zeigen; wirksam erst nach Klick oder ausdrücklichem Ja. ${view.spared_hints ? `Dem Nutzer vorher sagen: ${view.spared_hints.join(" ")} ` : ""}${back}`;
   if (payload.operation === "confirm_plan_adjustment")
-    return `Anpassung gilt vom ${dayLabel(a.start_date_local)} bis ${dayLabel(a.end_date_local)}. ${back}`;
+    return `Anpassung gilt vom ${dayLabel(a.start_date_local)} bis ${dayLabel(a.end_date_local)} ${back}`;
   return "Anpassung abgesagt. Es gilt wieder der normale Plan.";
 }
 
