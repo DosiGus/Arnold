@@ -129,6 +129,8 @@ Wichtig:
       or record #> '{session,profile,training}' ?| array['added_goals', 'skipped_questions'];
   ```
   Verloren gehen: in einer offenen Einrichtung vorgemerkte Ziele, der Vermerk übersprungener Fragen (sie werden wieder gestellt) und das Angebot, geänderte Angaben auf den aktiven Plan zurückzusetzen. Pläne, Trainings, angelegte Ziele und alle übrigen Angaben bleiben. Bei jedem anderen Rollback ist nichts zu tun.
+- **Nach einem Rückbau auf einen Stand vor dem 24.12.2026** zeigt die Übersicht begonnene, nicht beendete Trainings nicht an; ihre Sätze bleiben gespeichert. Zum Nachsehen im SQL-Editor: `select workout_id, session_name_snapshot, workout_date_local from arnold.workouts where status = 'in_progress';`
+- **Karten, die beim Deploy oder Rollback noch offen sind**, passen kurz nicht zum Server und melden, dass sich etwas nicht laden oder speichern lässt. Karte neu öffnen genügt; gespeicherte Daten gehen nicht verloren.
 - Solange der Traffic festgehalten ist, bekommt eine neue Revision keinen Traffic. Darum stellt das Deploy-Skript ihn immer auf `--to-latest`.
 
 ## Sicherung und Wiederherstellung

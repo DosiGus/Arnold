@@ -11,19 +11,20 @@ Stand 1.3 (November 2026). Alle Zahlen kommen aus der Arnold-Auswertung auf dem 
 
 ## `get_arnold_dashboard`
 
-| Feld                      | Bedeutung                                                                                                                                                               |
-| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `home.next_session`       | Die nächste Einheit laut Plan                                                                                                                                           |
-| `home.streak`             | Wochenziel (`weekly_goal` = Trainingstage des Plans), aktuelle und längste Serie in Wochen, Trainingstage der letzten Wochen                                            |
-| `home.strength_change`    | Durchschnittliche Kraftveränderung in Prozent seit `since`, über `exercises` Übungen                                                                                    |
-| `home.muscle_groups`      | Je Muskelgruppe: `sets_per_week` (direkte Arbeitssätze pro Woche, Mittel der letzten 28 Tage, nach der groben Muskelgruppe der Übung), `strength_change_pct`, `records` |
-| `home.records`, `records` | Bestleistungen mit Datum                                                                                                                                                |
-| `home.run_records`        | Laufrekorde: längster Lauf (`m`), längste Dauer, schnellster Kilometer, beste 5 und 10 km (`s`), je mit Datum; `value: null` heißt noch nicht gemessen, nie 0           |
-| `home.goals`              | Ziele mit Fortschritt und, wenn berechenbar, `eta_weeks`; Laufziele in `km`, `min` oder `s` (bei `s` ist kleiner besser)                                                |
-| `home.latest_body_weight` | Letztes eingetragenes Körpergewicht                                                                                                                                     |
-| `kpis`                    | Kennzahlen des Zeitraums mit `value`, `status`, `note`                                                                                                                  |
-| `exercises`               | Übungen des Plans und schon trainierte, mit `exercise_id`, `logged_sets`, `last_trained_on`; jede andere mit `find_exercises`                                           |
-| `data_quality`            | Ob und wie gut die Daten auswertbar sind                                                                                                                                |
+| Feld                      | Bedeutung                                                                                                                                                                                                  |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `home.next_session`       | Die nächste Einheit laut Plan. Liegt `date` vor heute, ist sie verpasst: zum Nachholen anbieten; `following` nennt die danach. `after_adjustment`: erst nach einer Anpassung auf Zeit, heute nicht starten |
+| `home.open_trainings`     | Begonnene, nicht beendete Trainings: weiterführen oder beenden, kein zweites eintragen                                                                                                                     |
+| `home.streak`             | Wochenziel (`weekly_goal` = Trainingstage des Plans), aktuelle und längste Serie in Wochen, Trainingstage der letzten Wochen                                                                               |
+| `home.strength_change`    | Durchschnittliche Kraftveränderung in Prozent seit `since`, über `exercises` Übungen                                                                                                                       |
+| `home.muscle_groups`      | Je Muskelgruppe: `sets_per_week` (direkte Arbeitssätze pro Woche, Mittel der letzten 28 Tage, nach der groben Muskelgruppe der Übung), `strength_change_pct`, `records`                                    |
+| `home.records`, `records` | Bestleistungen mit Datum                                                                                                                                                                                   |
+| `home.run_records`        | Laufrekorde: längster Lauf (`m`), längste Dauer, schnellster Kilometer, beste 5 und 10 km (`s`), je mit Datum; `value: null` heißt noch nicht gemessen, nie 0                                              |
+| `home.goals`              | Ziele mit Fortschritt und, wenn berechenbar, `eta_weeks`; Laufziele in `km`, `min` oder `s` (bei `s` ist kleiner besser)                                                                                   |
+| `home.latest_body_weight` | Letztes eingetragenes Körpergewicht                                                                                                                                                                        |
+| `kpis`                    | Kennzahlen des Zeitraums mit `value`, `status`, `note`                                                                                                                                                     |
+| `exercises`               | Übungen des Plans und schon trainierte, mit `exercise_id`, `logged_sets`, `last_trained_on`; jede andere mit `find_exercises`                                                                              |
+| `data_quality`            | Ob und wie gut die Daten auswertbar sind                                                                                                                                                                   |
 
 `sets_per_week` zählt nur direkte Sätze nach der Katalog-Muskelgruppe. Mittrainierte Muskeln (Trizeps beim Bankdrücken) fehlen darin. Vergleiche mit dem Volumenrahmen aus `trainingswissenschaft.md` deshalb nur grob.
 
