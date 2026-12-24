@@ -8,7 +8,8 @@ import Toybox.WatchUi;
 // and a ring that runs down over the phase. Plain data, so tests read it.
 module MobilityScreen {
     const NAME_CHARS as Number = 16;   // one grey line of the top
-    const CUE_CHARS as Number = 20;    // the cue at the bottom, in the smaller font if needed
+    const CUE_CHARS as Number = 18;    // the cue at the bottom, in the smaller font if needed
+    const CUE_PAGE_S as Number = 4;    // a longer cue comes in parts, one after the other
     const NEXT_CHARS as Number = 14;   // the next name under the number
 
     function face(player as MobilityPlayer) as InstrumentFace {
@@ -40,10 +41,12 @@ module MobilityScreen {
                     f.hero = (reps as Number).toString();
                 }
                 var cue = ex["h"];
-                f.bottom = cue instanceof String ? SetScreen.ellipsize(cue as String, CUE_CHARS) : null;
+                f.bottom = cue instanceof String ? cuePart(cue as String, total - left) : null;
             }
         }
-        if (paused) {
+        if (paused && player.phase == MobilityPlayer.PH_NEXT) {
+            f.top = [MobilityPreviewScreen.text(Rez.Strings.MobPaused)] as Array<String>;   // the name keeps its two lines
+        } else if (paused) {
             f.bottom = MobilityPreviewScreen.text(Rez.Strings.MobPaused);
             f.bottomColor = Instrument.WARN;
         }
@@ -57,6 +60,44 @@ module MobilityScreen {
         f.timeFrom = 360 - length;
         f.ringColor = paused ? Instrument.LABEL : Graphics.COLOR_WHITE;
         return f;
+    }
+
+    // The part of the cue to show after `seconds` of the exercise. Cues are longer than the line, so they come in parts.
+    function cuePart(cue as String, seconds as Number) as String {
+        var parts = cueParts(cue);
+        return parts[(seconds < 0 ? 0 : seconds) / CUE_PAGE_S % parts.size()];
+    }
+
+    // The cue in parts that fit the line: after a comma where that leaves both sides whole, else at a space.
+    function cueParts(cue as String) as Array<String> {
+        var out = [] as Array<String>;
+        var rest = cue;
+        while (rest.length() > CUE_CHARS) {
+            var cut = 0;
+            for (var i = CUE_CHARS; i > 0; i--) {
+                if (!(rest.substring(i, i + 1) as String).equals(" ")) {
+                    continue;
+                }
+                if ((rest.substring(i - 1, i) as String).equals(",")) {
+                    cut = i;
+                    break;
+                }
+                if (cut == 0) {
+                    cut = i;
+                }
+            }
+            if (cut == 0) {
+                break;    // one word longer than the line
+            }
+            var head = rest.substring(0, cut) as String;
+            if ((head.substring(cut - 1, cut) as String).equals(",")) {
+                head = head.substring(0, cut - 1) as String;
+            }
+            out.add(head);
+            rest = rest.substring(cut + 1, rest.length()) as String;
+        }
+        out.add(SetScreen.ellipsize(rest, CUE_CHARS));
+        return out;
     }
 
     // "Left", "Reps", "Left · Reps"; null for one side without repetitions.

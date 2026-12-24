@@ -261,3 +261,32 @@ function theFaceShowsNameSideCountdownAndARingThatRunsDown(logger as Logger) as 
     Expect.equal(paused.heroColor, Instrument.LABEL);
     return true;
 }
+
+(:test)
+function aLongCueComesInPartsAndIsNeverCut(logger as Logger) as Boolean {
+    Expect.equal(MobilityScreen.cueParts("Ruhig atmen").size(), 1);
+    var two = MobilityScreen.cueParts("Knie auf Hüfthöhe, aufrecht bleiben");
+    Expect.equal(two.size(), 2);
+    Expect.equal(two[0], "Knie auf Hüfthöhe");
+    Expect.equal(two[1], "aufrecht bleiben");
+    var three = MobilityScreen.cueParts("Fuß anheben, langsam in beide Richtungen");
+    Expect.equal(three.size(), 3);
+    Expect.equal(three[2], "Richtungen");
+    Expect.equal(MobilityScreen.cuePart("Knie auf Hüfthöhe, aufrecht bleiben", 3), two[0]);
+    Expect.equal(MobilityScreen.cuePart("Knie auf Hüfthöhe, aufrecht bleiben", 4), two[1]);
+    Expect.equal(MobilityScreen.cuePart("Knie auf Hüfthöhe, aufrecht bleiben", 8), two[0]);
+    return true;
+}
+
+(:test)
+function theNameStaysWholeInThePauseBeforeAnExercise(logger as Logger) as Boolean {
+    var rig = new MobPlayRig([[1, 20, null]] as Array);
+    var ex = rig.player.exercise() as Dictionary;
+    ex["n"] = "Beinpendel vor/zurück";
+    rig.player.toggle();
+    var f = MobilityScreen.face(rig.player);
+    Expect.equal(f.top[0], MobilityPreviewScreen.text(Rez.Strings.MobPaused));
+    Expect.equal(f.sub, "Beinpendel");
+    Expect.equal(f.bottom, "vor/zurück");
+    return true;
+}

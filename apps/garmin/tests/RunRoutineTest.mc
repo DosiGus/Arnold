@@ -76,8 +76,10 @@ function drillsTakenBeforeTheIntervalMoveNothing(logger as Logger) as Boolean {
     sim.session.takeDrills();
     sim.session.resume();
     Test.assertEqual(sim.session.segmentRemainingSeconds() as Number, 10);
+    Test.assert(sim.session.alerts.currentHint() == null);
     sim.seconds(10);
     Test.assertEqual(sim.session.segmentNumber(), 2);
+    Test.assert(sim.session.alerts.currentHint() != null);    // the change to the interval shows again
     Test.assertEqual(sim.session.results[0][2], 30);
     return true;
 }
@@ -180,6 +182,7 @@ function drillsComeAfterTheWarmupAndTheIntervalStartsAfterThem(logger as Logger)
     (nav.done as Method() as Void).invoke();
     Test.assertEqual(sim.session.state, RunSession.STATE_RUNNING);
     Expect.equal(nav.said(), "open,guide,pop");
+    Test.assert(sim.session.alerts.currentHint() == null);    // the call is over with the drills
     // the interval has its full 20 s, the six seconds went to the warm-up
     Test.assertEqual(sim.session.segmentRemainingSeconds() as Number, 20);
     Test.assertEqual(sim.session.results[0][2], 36);

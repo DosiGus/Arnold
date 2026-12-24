@@ -208,8 +208,12 @@ export function caseOf(
   profile: PlannerProfile,
   state: PlannerState | null = null,
   mode: "onboarding" | "rebuild" = "onboarding",
+  /** The week of this profile and mode, where the caller has planned it. */
+  template?: WeekTemplate,
 ): PlanCase {
-  const scaffold = scaffoldOf(profile, mode);
+  const scaffold = template
+    ? scaffoldFromTemplate(profile, template)
+    : scaffoldOf(profile, mode);
   return { id, profile, scaffold, plan: planOf(scaffold), state };
 }
 

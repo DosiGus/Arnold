@@ -647,6 +647,7 @@ class RunSession {
             return;
         }
         _drillState = DRILLS_OVER;
+        alerts.drillsTaken();
         var at = (drills as Dictionary)["at"] as Array;
         if (ordinal != (at[0] as Number) || (at[1] as Number) > 0 || results.size() == 0) {
             return;

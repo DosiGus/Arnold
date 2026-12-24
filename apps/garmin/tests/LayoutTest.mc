@@ -692,6 +692,12 @@ function mobilityPlayerStatesFitEveryDisplay(logger as Logger) as Boolean {
     MobPlayLayout.check(dc, MobilityScreen.face(two.player), "next");
     two.go(5 + 7);
     MobPlayLayout.check(dc, MobilityScreen.face(two.player), "left");
+    var parts = MobilityScreen.cueParts(MobPlayLayout.CUE);
+    for (var i = 0; i < parts.size(); i++) {
+        var face = MobilityScreen.face(two.player);
+        face.bottom = parts[i];
+        MobPlayLayout.check(dc, face, "cue part " + i);
+    }
     two.go(13);
     MobPlayLayout.check(dc, MobilityScreen.face(two.player), "switch");
     two.go(3 + 1);

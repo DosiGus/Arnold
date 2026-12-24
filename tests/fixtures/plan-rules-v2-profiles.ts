@@ -74,8 +74,9 @@ export function tryCase(
   mode: "onboarding" | "rebuild" = "onboarding",
 ): PlanCase | null {
   try {
-    if (plan(profile, mode).status !== "ok") return null;
-    return caseOf(id, profile, state, mode);
+    const template = plan(profile, mode);
+    if (template.status !== "ok") return null;
+    return caseOf(id, profile, state, mode, template);
   } catch (e) {
     if (e instanceof PlannerInputError) return null;
     throw e;
