@@ -3,6 +3,7 @@ import { test, expect, type FrameLocator, type Page } from "@playwright/test";
 import { spawn, type ChildProcess } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
+import { afterStep } from "./helpers";
 import { open } from "./host";
 
 /**
@@ -124,6 +125,7 @@ for (const [theme, account] of [
     const arrived = async (name: string) => {
       await expect(question(name)).toBeFocused();
       await shown(name);
+      await afterStep(page);
     };
     const radio = (name: string) =>
       app.getByRole("radio", { name, exact: true }).click();
@@ -265,6 +267,7 @@ for (const [theme, account] of [
     );
     await audit(page, app, `v2-schonen-${theme}`);
     await button("Weiter").click();
+    await afterStep(page);
 
     // Strength alone has everything the plan needs: the area folds, done.
     await expect(button("Krafttraining aufklappen")).toBeVisible();
@@ -377,6 +380,7 @@ for (const [theme, account] of [
     await button("Weiter").click();
     await arrived("Wie sieht dein Alltag aus?");
     await skip();
+    await afterStep(page);
     // Every voluntary question is passed: the lines stay, none is open.
     await expect(app.getByRole("heading", { level: 4 })).toHaveCount(0);
     await expect(
@@ -422,6 +426,7 @@ for (const [theme, account] of [
     await arrived("Was ist dir wichtiger?");
     await audit(page, app, `v2-schwerpunkt-${theme}`);
     await radio("Beides gleich");
+    await afterStep(page);
     // Every required answer is there; running folds as well.
     await expect(button("Laufen aufklappen")).toBeVisible();
     await expect(create).toBeEnabled();
