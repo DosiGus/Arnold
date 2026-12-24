@@ -21,6 +21,8 @@
  *     `isError` with a machine-readable code and the unchanged state, never a
  *     cheerful message about something that did not happen.
  */
+import { formatShortDay } from "../shared/arnold-format.js";
+import { highLoadSentences, unknownLoadSentence } from "./plan/spared-areas.js";
 import {
   HEALTH_NOTICE_ADULT_DE,
   HEALTH_NOTICE_TEXT_DE,
@@ -43,6 +45,7 @@ import { registerAppTool } from "@modelcontextprotocol/ext-apps/server";
 import { cardForState } from "../shared/onboarding-card.js";
 import {
   BODY_AREA_LABEL,
+  SPARED_AREA_DE,
   GOAL_LABEL,
   ONBOARDING_CONTRACT,
   ONBOARDING_SCHEMA_VERSION,
@@ -203,12 +206,15 @@ export function completeFigures(
   return `${training.primary_goal ? GOAL_LABEL[training.primary_goal] : "—"}, ${training.days_per_week} Tage pro Woche, ${training.session_minutes} Minuten je Einheit`;
 }
 
-function summarize(state: OnboardingState): string {
+export function summarize(state: OnboardingState): string {
   const { session, progress, handoff } = state;
   const training = session.profile.training;
   const where = `${STATUS_LABEL[session.status]} · Schritt "${STEP_LABEL[session.current_step]}"`;
   if (session.status === "COMPLETED")
-    return "Arnold ist eingerichtet: Der bestätigte Plan ist aktiv. Die Einrichtung läuft nur einmal; Angaben ändert update_onboarding_profile. Für Trainingsüberblick und Training show_arnold_dashboard verwenden; Planänderungen über die Plan-Werkzeuge.";
+    return (
+      "Arnold ist eingerichtet: Der bestätigte Plan ist aktiv. Die Einrichtung läuft nur einmal; Angaben ändert update_onboarding_profile. Für Trainingsüberblick und Training show_arnold_dashboard verwenden; Planänderungen über die Plan-Werkzeuge." +
+      sparedHint(state)
+    );
   if (session.status === "CANCELLED" || session.status === "EXPIRED")
     return `${where}. Eine neue Einrichtung über show_arnold_onboarding öffnen.`;
   if (session.status === "READY_TO_FINISH")
@@ -256,6 +262,50 @@ function summarize(state: OnboardingState): string {
     .join(
       ", ",
     )}. Nennt der Nutzer Angaben, alles Erkannte in einem Aufruf mit update_onboarding_profile speichern, nichts raten.${questions}`;
+}
+
+/**
+ * What the areas spared today mean for the active plan and for adjustments
+ * for a while, for the chat.
+ */
+function sparedHint(state: OnboardingState): string {
+  const spared = state.spared_areas;
+  if (!spared) return "";
+  const { areas, high_load, unknown, notes, adjustments = [] } = spared;
+  const rebuild = state.session.profile.path === "arnold_plan";
+  return ` ${[
+    ...(high_load.length
+      ? [
+          `Dem Nutzer sagen: Im aktiven Plan gilt: ${highLoadSentences(high_load).join(" ")} Der Plan ändert sich nicht von allein. Anbieten: diese Übungen gegen schonendere tauschen (create_plan_version, dann update_plan_draft mit replace_plan_exercise)${rebuild ? " oder den Plan neu bauen (create_training_plan mit picks: [])" : ""}. Nichts davon ohne sein Ja.`,
+        ]
+      : [
+          `Im aktiven Plan ist keine Übung bekannt, die ${joined(areas.map((a) => SPARED_AREA_DE[a]))} stark belastet.`,
+        ]),
+    ...(unknown.length ? [unknownLoadSentence(unknown, areas)] : []),
+    ...adjustments.flatMap((a) => {
+      const start = formatShortDay(a.start_date_local);
+      const end = formatShortDay(a.end_date_local);
+      const days =
+        start === end
+          ? `am ${start}`
+          : a.running
+            ? `bis ${end}`
+            : `vom ${start} bis ${end}`;
+      return [
+        ...(a.high_load.length
+          ? [
+              `Dem Nutzer sagen: In der Anpassung ${days} gilt ${a.running ? "gerade" : "dann"}: ${highLoadSentences(a.high_load).join(" ")} Auch sie ändert sich nicht von allein. Anbieten: die Anpassung absagen (cancel_plan_adjustment), dann gilt der aktive Plan, oder sie danach ohne diese Übungen neu anlegen (create_plan_adjustment). Nichts davon ohne sein Ja.`,
+            ]
+          : []),
+        ...(a.unknown.length
+          ? [
+              `In der Anpassung ${days}: ${unknownLoadSentence(a.unknown, areas)}`,
+            ]
+          : []),
+      ];
+    }),
+    ...notes,
+  ].join(" ")}`;
 }
 
 /** Shapes a write response into an MCP result. */
@@ -628,7 +678,7 @@ export function registerOnboardingTools(
     "update_onboarding_profile",
     {
       description:
-        "Speichert, was der Nutzer per Sprache oder im Chat nennt (Button-Eingaben der App werden selbst gespeichert). Alles Genannte in EINEM Aufruf („Kraft und Laufen, viermal die Woche“ = primary_goal, secondary_goals, days_per_week als Tage insgesamt); nichts raten, nichts mit Standardwerten füllen: Fehlendes steht in open_questions und wird höchstens dreimal je Runde erfragt. path: arnold_plan oder own_plan. Pflichtangaben bei arnold_plan: Ziel (training.primary_goal), Erfahrung (experience, oder strength_background {recent regular/irregular/none, years lt1/1to3/gt3, pause none/lt3m/3to12m/gt12m nur bei nicht regelmäßig} – daraus leitet Arnold experience vorsichtig ab), Tage pro Woche insgesamt, Kraft und Ausdauer zusammen (days_per_week), Minuten pro Einheit (session_minutes), Ort (environment oder places [gym, home, outdoor]; mehrere = gemischt). Module in training.modules {strength, running, mobility, morning_routine}; je Modul zusätzlich Pflicht: Laufen = training.run mit aims (fitness, faster, longer; mehrere) und background (recent gt10 = mehr als 10 Läufe in 3 Monaten, lt10, none; years; pause nur wenn nicht mehr als 10); runs_per_week, base_minutes_per_week, longest_run_4w_min und preferred_environment nur, wenn der Nutzer sie nennt (nie schätzen); Mobility = training.mobility ({wants:false} oder {wants:true, morning, sessions, stiff_areas}; stiff_areas aus neck, shoulders, upper_back, lower_back, hips, hamstrings, calves_ankles, wrists, eine leere Liste ist eine Antwort; steif heißt nicht Schmerz) plus die Einheiten (sessions: placement own_days, after_strength oder arnold_decides, per_week 1–3, minutes 15, 20 oder 30); Morgenroutine = mobility.morning (weekdays, minutes 5, 10 oder 15) und training.. Kartenmodus (modules.mobility_sessions gesetzt, so speichert die Karte): Mobility = mobility_focus (neck, lower_back, hips, knees, ankles, general) und job (sitting, moving, physical, mixed), optional mobility_placement (own_days, after_strength); Morgenroutine = morning_minutes; Arnold baut daraus training.mobility mit Standardwerten. Freiwillig: person (age_years, sex, height_cm, body_weight_kg, protect_areas – keine Diagnosen; Schmerzbereiche gehören nach protect_areas, nicht zu stiff_areas), secondary_goals (max. 3), equipment, split, focus_muscle_groups (max. 3), preferred_exercise_ids und avoided_exercise_ids aus den exercise_choices, notes. null entfernt eine freiwillige Angabe. Übergebene Felder werden zusammengeführt, nicht übergebene bleiben. Einheit verschieben: nur im Plan (set_session_weekday). Bei Kraft plus Laufen sind Krafttage und Läufe ebenfalls Pflicht, als Wochentage je Bereich (training_days, run.weekdays) oder als Anzahl (strength_days_per_week, run.runs_per_week), dazu der Schwerpunkt (priority_override strength, running oder balanced). Das bestimmt der Nutzer, der Plan hält sich genau daran: fragen und empfehlen, nie selbst festlegen; ein Lauf an einem Krafttag kommt nach dem Krafttraining, jeder andere belegt einen der Tage; die Summe muss zu den Tagen passen, sonst entsteht kein Plan. Mit step allein wird nur zu einem früheren Schritt gewechselt. Eine Änderung nach der Planbestätigung macht die Bestätigung ungültig. Nach abgeschlossener Einrichtung ändert der Aufruf nur die Angaben, nie den aktiven Plan: danach create_training_plan mit picks [] und plan_family_id des aktiven Plans aufrufen, Entwurf zur Bestätigung zeigen." +
+        "Speichert, was der Nutzer per Sprache oder im Chat nennt (Button-Eingaben der App werden selbst gespeichert). Alles Genannte in EINEM Aufruf („Kraft und Laufen, viermal die Woche“ = primary_goal, secondary_goals, days_per_week als Tage insgesamt); nichts raten, nichts mit Standardwerten füllen: Fehlendes steht in open_questions und wird höchstens dreimal je Runde erfragt. path: arnold_plan oder own_plan. Pflichtangaben bei arnold_plan: Ziel (training.primary_goal), Erfahrung (experience, oder strength_background {recent regular/irregular/none, years lt1/1to3/gt3, pause none/lt3m/3to12m/gt12m nur bei nicht regelmäßig; noch nie = none + pause never} – daraus leitet Arnold experience ab), Tage pro Woche insgesamt, Kraft und Ausdauer zusammen (days_per_week), Minuten pro Einheit (session_minutes), Ort (environment oder places [gym, home, outdoor]; mehrere = gemischt). Module in training.modules {strength, running, mobility, morning_routine}; je Modul zusätzlich Pflicht: Laufen = training.run mit aims (fitness, faster, longer; mehrere) und background (recent gt10 = mehr als 10 Läufe in 3 Monaten, lt10, none; years; pause nur bei lt10/none); runs_per_week, base_minutes_per_week, longest_run_4w_min und preferred_environment nur, wenn der Nutzer sie nennt (nie schätzen); Mobility = training.mobility ({wants:false} oder {wants:true, morning, sessions, stiff_areas}; stiff_areas aus neck, shoulders, upper_back, lower_back, hips, hamstrings, calves_ankles, wrists, eine leere Liste ist eine Antwort; steif heißt nicht Schmerz) plus die Einheiten (sessions: placement own_days, after_strength oder arnold_decides, per_week 1–3, minutes 15, 20 oder 30); Morgenroutine = mobility.morning (weekdays, minutes 5, 10 oder 15) und training.. Kartenmodus (modules.mobility_sessions gesetzt, so speichert die Karte): Mobility = mobility_focus (neck, lower_back, hips, knees, ankles, general) und job (sitting, moving, physical, mixed), optional mobility_placement (own_days, after_strength); Morgenroutine = morning_minutes; Arnold baut daraus training.mobility mit Standardwerten. Freiwillig: person (age_years, sex, height_cm, body_weight_kg, protect_areas – keine Diagnosen; Schmerzbereiche gehören nach protect_areas, nicht zu stiff_areas), secondary_goals (max. 3), equipment, split, focus_muscle_groups (max. 3), preferred_exercise_ids und avoided_exercise_ids aus den exercise_choices, notes. null entfernt eine freiwillige Angabe. Übergebene Felder werden zusammengeführt, andere bleiben. Einheit verschieben: nur im Plan (set_session_weekday). Bei Kraft plus Laufen sind Krafttage und Läufe ebenfalls Pflicht, als Wochentage je Bereich (training_days, run.weekdays) oder als Anzahl (strength_days_per_week, run.runs_per_week), dazu der Schwerpunkt (priority_override strength, running oder balanced). Das bestimmt der Nutzer, der Plan hält sich genau daran: fragen und empfehlen, nie selbst festlegen; ein Lauf an einem Krafttag kommt nach dem Krafttraining, jeder andere belegt einen der Tage; die Summe muss zu den Tagen passen, sonst entsteht kein Plan. Mit step allein wird nur zu einem früheren Schritt gewechselt. Eine Änderung nach der Planbestätigung macht die Bestätigung ungültig. Nach abgeschlossener Einrichtung ändert der Aufruf nur die Angaben, nie den aktiven Plan: danach create_training_plan mit picks [] und plan_family_id des aktiven Plans aufrufen, Entwurf zur Bestätigung zeigen." +
         PROFILE_QUESTIONS_V2,
       inputSchema: OnboardingToolInputs.update_onboarding_profile,
       outputSchema: OnboardingResponseSchema,

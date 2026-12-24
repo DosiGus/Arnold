@@ -24,6 +24,7 @@
  */
 import { traitsOf } from "../../analytics/planner/exercise-traits.js";
 import type {
+  BodyArea,
   CheckContext,
   IsoWeekday,
   Override,
@@ -49,8 +50,9 @@ import { catalogForPlanner } from "./planner-profile.js";
 /**
  * The fifth parameter of `checked` (Handbuch 4.6). `null` there means route
  * v1. The planner profile is resolved before the synchronous `checked`
- * (OR-55 F16): in planned mode the scaffold's own profile counts, in
- * analysis mode this one (null without a completed setup).
+ * (OR-55 F16): in planned mode the scaffold's own profile counts (with the
+ * areas spared today), in analysis mode this one (null without a completed
+ * setup).
  */
 export interface CheckRules {
   scaffold: StoredScaffold | null;
@@ -60,6 +62,14 @@ export interface CheckRules {
   context: CheckContext;
   /** The account's planner profile for analysis mode; null = none. */
   profile: PlannerProfile | null;
+  /** The areas spared today; null = unknown, then the plan's own count. */
+  spared: readonly BodyArea[] | null;
+}
+
+/** What the check takes from the setup: the profile, and what is spared today. */
+export interface CheckAnswers {
+  profile: PlannerProfile | null;
+  spared: readonly BodyArea[] | null;
 }
 
 type Item = PlanUnderCheck["sessions"][number]["items"][number];

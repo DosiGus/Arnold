@@ -730,7 +730,14 @@ export const PERSON_BASICS = [
 export const STRENGTH_RECENT = ["regular", "irregular", "none"] as const;
 export const RUN_RECENT = ["gt10", "lt10", "none"] as const;
 export const BACKGROUND_YEARS = ["lt1", "1to3", "gt3"] as const;
-export const BACKGROUND_PAUSES = ["none", "lt3m", "3to12m", "gt12m"] as const;
+/** `never` (24.12.2026): not a break, the user has never done it before. */
+export const BACKGROUND_PAUSES = [
+  "none",
+  "lt3m",
+  "3to12m",
+  "gt12m",
+  "never",
+] as const;
 const backgroundShape = {
   years: z.enum(BACKGROUND_YEARS).optional(),
   pause: z.enum(BACKGROUND_PAUSES).optional(),
@@ -764,11 +771,16 @@ const trainedRegularly = (b: TrainingBackground) =>
 export const backgroundNeedsPause = (b: TrainingBackground | undefined) =>
   b?.recent !== undefined && !trainedRegularly(b);
 
+/** Never done before: that answers the years and the break as well. */
+export const isBackgroundNever = (b: TrainingBackground | undefined) =>
+  b?.recent === "none" && b.pause === "never";
+
 /** All parts the card asks are answered. */
 export const isBackgroundComplete = (b: TrainingBackground | undefined) =>
-  b?.recent !== undefined &&
-  b.years !== undefined &&
-  (!backgroundNeedsPause(b) || b.pause !== undefined);
+  isBackgroundNever(b) ||
+  (b?.recent !== undefined &&
+    b.years !== undefined &&
+    (!backgroundNeedsPause(b) || b.pause !== undefined));
 
 /**
  * The strength level a complete training status stands for. Cautious on
@@ -781,6 +793,7 @@ export function experienceOf(
   b: TrainingBackground | undefined,
 ): ExperienceLevel | null {
   if (!b || !isBackgroundComplete(b)) return null;
+  if (isBackgroundNever(b)) return "beginner";
   if (b.years === "lt1") return "beginner";
   return b.years === "gt3" ? "advanced" : "intermediate";
 }
@@ -2048,6 +2061,47 @@ export const OnboardingStateSchema = z.strictObject({
    * the one from before: `restore_previous` takes them back.
    */
   answers_restorable: z.literal(true).optional(),
+  /**
+   * After the setup, with an area spared today: what of the active plan loads
+   * it highly, which own exercises Arnold cannot judge, and what to say about
+   * a temporary area. The plan never changes by itself.
+   */
+  spared_areas: z
+    .strictObject({
+      areas: z.array(BodyAreaSchema),
+      high_load: z.array(
+        z.strictObject({
+          exercise_id: ArnoldIdSchema,
+          name_de: z.string(),
+          areas: z.array(BodyAreaSchema),
+        }),
+      ),
+      /** Names of own exercises without load data. */
+      unknown: z.array(z.string()),
+      /**
+       * Confirmed adjustments for a while that are not over and load a spared
+       * area highly with something the active plan does not have.
+       */
+      adjustments: z
+        .array(
+          z.strictObject({
+            start_date_local: z.iso.date(),
+            end_date_local: z.iso.date(),
+            running: z.boolean(),
+            high_load: z.array(
+              z.strictObject({
+                exercise_id: ArnoldIdSchema,
+                name_de: z.string(),
+                areas: z.array(BodyAreaSchema),
+              }),
+            ),
+            unknown: z.array(z.string()),
+          }),
+        )
+        .optional(),
+      notes: z.array(z.string()),
+    })
+    .optional(),
   /** Which events the state machine would accept right now. Drives the UI. */
   allowed_events: z.array(z.string()),
   /**
@@ -2423,6 +2477,18 @@ export const BODY_AREA_LABEL: Record<BodyArea, string> = {
   hip: "Hüfte",
   knee: "Knie",
   ankle: "Sprunggelenk",
+};
+
+/** A spared area in the accusative ("belastet dein Knie"). */
+export const SPARED_AREA_DE: Record<BodyArea, string> = {
+  shoulder: "deine Schulter",
+  elbow: "deinen Ellbogen",
+  wrist: "dein Handgelenk",
+  neck: "deinen Nacken",
+  lower_back: "deinen unteren Rücken",
+  hip: "deine Hüfte",
+  knee: "dein Knie",
+  ankle: "dein Sprunggelenk",
 };
 
 export const WEEKDAY_LABEL: Record<Weekday, string> = {

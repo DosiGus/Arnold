@@ -284,6 +284,8 @@ export const PlannerProfileSchema = z.object({
   job: z.enum(["sitting", "moving", "physical", "mixed"]).nullable(),
   age_years: z.number().nullable(),
   start_load_reach: z.record(z.string(), z.number()).optional(),
+  /** A beginner who can do pull-ups; absent = not known. */
+  pull_ups_known: z.literal(true).optional(),
   health_notice: z
     .object({ text_version: z.string(), adult_confirmed: z.literal(true) })
     .nullable(),
@@ -305,7 +307,7 @@ export const PlannerProfileSchema = z.object({
       long_run_minutes_max: z.number().nullable(),
       long_run_minutes_firm: z.boolean().nullable(),
       run_level: LevelSchema.nullable(),
-      run_gap: z.enum(["none", "lt3m", "3to12m", "gt12m"]).nullable(),
+      run_gap: z.enum(["none", "lt3m", "3to12m", "gt12m", "never"]).nullable(),
       /** Stresstest 14: the card's running goals; absent = none named. */
       aims: z
         .array(z.enum(["fitness", "faster", "longer"]))
@@ -805,6 +807,7 @@ export const CheckContextSchema = z.object({
   hints_already_reported: z.array(PlanRuleCodeSchema),
   user_changed: z.boolean().optional(),
   built_in_findings: z.array(z.string()).readonly().optional(),
+  trained_item_ids: z.array(z.string()).readonly().optional(),
 });
 
 export const EvaluationResultSchema = z.object({

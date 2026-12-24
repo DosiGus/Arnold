@@ -203,6 +203,48 @@ describe("run week tools", () => {
     expect(names).toContain("schedule_run_week");
   });
 
+  it("does not bring a run back that was called off", async () => {
+    const { call } = await start();
+    await setup(call, [
+      { ...SESSIONS[0], preferred_weekday: weekdayOf(today) },
+    ]);
+    const show = async () =>
+      RunWeekResponseSchema.parse(
+        (await call("get_run_week", { timezone: tz })).structuredContent,
+      );
+    expect((await show()).suggestions).toHaveLength(1);
+    const preview = await week(call, {});
+    const stored = await week(call, {
+      confirm: true,
+      request_id: "rw-off-1",
+      preview_hash: preview.result!.preview_hash,
+    });
+    expect(stored.ok, JSON.stringify(stored.error)).toBe(true);
+    const day = (await show()).days.find((d) => d.runs.length)!;
+    const run = day.runs[0]!;
+    const off = RunWriteResponseSchema.parse(
+      (
+        await call("cancel_planned_run", {
+          request_id: "rw-off-2",
+          workout_id: run.workout_id,
+          expected_row_revision: 1,
+        })
+      ).structuredContent,
+    );
+    expect(off.ok, JSON.stringify(off.error)).toBe(true);
+    const after = await show();
+    expect(after.suggestions).toEqual([]);
+    expect(after.summary).toMatchObject({ runs_planned: 0, runs_open: 0 });
+    expect(
+      [
+        ...(after.open_units ?? []),
+        ...after.days
+          .filter((d) => d.date === day.date)
+          .flatMap((d) => d.planned ?? []),
+      ].filter((u) => u.kind === "run"),
+    ).toEqual([]);
+  });
+
   it("shows the plan's runs on their days until they are entered", async () => {
     const { call } = await start();
     await setup(call);

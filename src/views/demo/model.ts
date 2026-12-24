@@ -38,7 +38,7 @@ export type Job = (typeof JOBS)[number];
 export type Stand = {
   recent?: "regular" | "irregular" | "none" | "gt10" | "lt10";
   years?: "lt1" | "1to3" | "gt3";
-  pause?: "none" | "lt3m" | "3to12m" | "gt12m";
+  pause?: "none" | "lt3m" | "3to12m" | "gt12m" | "never";
 };
 export const STAND_RECENT = [
   { value: "regular", label: "Regelmäßig" },
@@ -55,31 +55,44 @@ export const STAND_YEARS = [
   { value: "1to3", label: "1 bis 3 Jahre" },
   { value: "gt3", label: "Über 3 Jahre" },
 ] as const;
+/** Only after "Gar nicht": it answers the years and the break in one. */
+export const STAND_NEVER = { value: "never", label: "Noch nie" } as const;
 export const STAND_PAUSE = [
   { value: "none", label: "Keine" },
   { value: "lt3m", label: "Unter 3 Monate" },
   { value: "3to12m", label: "3 bis 12 Monate" },
   { value: "gt12m", label: "Über 1 Jahr" },
 ] as const;
+export const standNever = (st?: Stand) =>
+  st?.recent === "none" && st.pause === "never";
 /** The pause question only matters when training was not regular lately. */
 export const standNeedsPause = (st?: Stand) =>
-  !!st?.recent && st.recent !== "regular" && st.recent !== "gt10";
+  !!st?.recent &&
+  st.recent !== "regular" &&
+  st.recent !== "gt10" &&
+  !standNever(st);
 export const standDone = (st?: Stand) =>
-  !!st?.recent && !!st.years && (!standNeedsPause(st) || !!st.pause);
+  standNever(st) ||
+  (!!st?.recent && !!st.years && (!standNeedsPause(st) || !!st.pause));
 const label = <T extends string>(
   list: readonly { value: T; label: string }[],
   v?: T,
 ) => list.find((o) => o.value === v)?.label;
 export const standText = (st?: Stand) =>
-  standDone(st)
-    ? [
-        label(STAND_RECENT, st!.recent) ?? label(STAND_RECENT_RUN, st!.recent),
-        label(STAND_YEARS, st!.years),
-        standNeedsPause(st) ? `Pause: ${label(STAND_PAUSE, st!.pause)}` : null,
-      ]
-        .filter(Boolean)
-        .join(", ")
-    : null;
+  standNever(st)
+    ? STAND_NEVER.label
+    : standDone(st)
+      ? [
+          label(STAND_RECENT, st!.recent) ??
+            label(STAND_RECENT_RUN, st!.recent),
+          label(STAND_YEARS, st!.years),
+          standNeedsPause(st)
+            ? `Pause: ${label(STAND_PAUSE, st!.pause)}`
+            : null,
+        ]
+          .filter(Boolean)
+          .join(", ")
+      : null;
 export type Goal = (typeof GOALS)[number];
 export type Level = (typeof LEVELS)[number];
 export type Place = (typeof PLACES)[number];

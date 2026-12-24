@@ -39,6 +39,9 @@ import {
 } from "./start-load-table.js";
 import { addDays } from "./period.js";
 import { REP_WIDTH_BODYWEIGHT } from "./planner/constants.js";
+import { EASIER_PULL_UPS, FREE_PULL_UPS } from "./planner/ladder.js";
+
+export { EASIER_PULL_UPS, FREE_PULL_UPS };
 
 export const ANCHORS: Record<AnchorGroup, readonly AnchorLift[]> = {
   push: [
@@ -237,12 +240,6 @@ const BODYWEIGHT_PULL_UPS = new Set([
   "chin-up",
   "neutral-grip-pull-up",
 ]);
-/** Every pull-up without help: what someone has to be able to do first. */
-export const FREE_PULL_UPS: ReadonlySet<string> = new Set([
-  ...BODYWEIGHT_PULL_UPS,
-  "weighted-pull-up",
-]);
-
 /**
  * Repetitions of a pull-up position against the user's own maximum: a range
  * from goal and role may ask for more than the user can do ("10–16" at a
@@ -276,13 +273,6 @@ export function cappedPullUpReps(
 
 /** Fewer repetitions than this on a set is no training range for a pull-up. */
 const PULL_UP_MIN_TOP_REPS = 3;
-
-/** Pull-ups with help, easiest first to offer in place of one too hard. */
-export const EASIER_PULL_UPS: readonly string[] = [
-  "assisted-pull-up-machine",
-  "band-assisted-pull-up",
-  "negative-pull-up",
-];
 
 /**
  * What a beginner gets whose number of pull-ups nobody knows: the pulldown
@@ -401,4 +391,56 @@ export function startLoadFromHistory(input: {
         : Math.max(...loads);
   }
   return null;
+}
+
+/** A planned position, as far as its weight can stand for another one. */
+type PlannedLoad = {
+  rep_min: number | null;
+  rep_max: number | null;
+  target_seconds?: number | null;
+  target_load_kg: number | null;
+  target_load_basis: string | null;
+  target_execution_mode: string | null;
+  target_implement_count: number | null;
+};
+
+/**
+ * The weight the plan before had for this exercise, measured the way the new
+ * position is and never for more repetitions (or a longer hold) than it was
+ * planned for. The same repetitions go first. An estimate does not count: the
+ * user's own training goes before it, and without any it is worked out anew.
+ * Null without one.
+ */
+export function startLoadFromPlan<P extends PlannedLoad>(input: {
+  /** The positions of the plan before with this exercise. */
+  positions: readonly P[];
+  position: Omit<PlannedLoad, "target_load_kg">;
+  isEstimate: (position: P) => boolean;
+}): number | null {
+  const { position } = input;
+  const most = (p: Omit<PlannedLoad, "target_load_kg">) =>
+    p.target_seconds ?? p.rep_max ?? p.rep_min;
+  const same = (p: P) =>
+    p.rep_min === position.rep_min &&
+    p.rep_max === position.rep_max &&
+    (p.target_seconds ?? null) === (position.target_seconds ?? null);
+  const fits = (p: P) => {
+    const before = most(p);
+    const now = most(position);
+    return (
+      (p.target_seconds == null) === (position.target_seconds == null) &&
+      before !== null &&
+      now !== null &&
+      now <= before
+    );
+  };
+  const usable = input.positions.filter(
+    (p) =>
+      p.target_load_kg !== null &&
+      !input.isEstimate(p) &&
+      p.target_load_basis === position.target_load_basis &&
+      p.target_execution_mode === position.target_execution_mode &&
+      p.target_implement_count === position.target_implement_count,
+  );
+  return (usable.find(same) ?? usable.find(fits))?.target_load_kg ?? null;
 }

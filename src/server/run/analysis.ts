@@ -24,6 +24,7 @@ import type {
 } from "../../shared/run-contract.js";
 import { RunAnalysisResponseSchema } from "../../shared/run-contract.js";
 import { runInputsOf } from "../../analytics/run-records.js";
+import { shorterLengthsOf } from "./prescribe.js";
 import { routineOfPlannedRun } from "./routine.js";
 import { localDay, runView } from "./views.js";
 import type { z } from "zod";
@@ -95,6 +96,8 @@ export function analyseRuns(
     if (workout.status !== "completed")
       notes.push("Der Lauf ist nicht abgeschlossen: keine Kennzahlen.");
     const routine = routineOfPlannedRun(data, workout, run);
+    const shorter =
+      workout.status === "planned" ? shorterLengthsOf(data, run) : null;
     return RunAnalysisResponseSchema.parse({
       view: "run",
       reference_date: workout.workout_date_local,
@@ -102,6 +105,7 @@ export function analyseRuns(
         view: runView(workout, run, segments),
         metrics: JSON.parse(JSON.stringify(metrics)),
         ...(routine ? { routine } : {}),
+        ...(shorter ? { shorter } : {}),
       },
       weeks: [],
       load_ratio: null,
@@ -117,7 +121,7 @@ export function analyseRuns(
   // The 7:28 ratio looks back from the reference day, never into the future.
   const ratio = loadRatio(runs, reference > today ? today : reference);
   if (ratio.value === null)
-    notes.push("Das 7:28-Verhältnis ist noch nicht bekannt (siehe reason).");
+    notes.push("Das 7:28-Verhältnis ist noch nicht bekannt.");
   if (weeks.every((w) => w.run_count === 0))
     notes.push("In diesem Zeitraum gibt es keine abgeschlossenen Läufe.");
   return RunAnalysisResponseSchema.parse({

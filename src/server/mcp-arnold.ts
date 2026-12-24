@@ -18,6 +18,7 @@ import {
   withReview,
   type DatasetWithWeekLoadExtras,
 } from "./workout/recap.js";
+import type { DatasetWithTrainingRuns } from "./workout/training-runs.js";
 import {
   isTimeZone,
   referenceDay,
@@ -518,18 +519,18 @@ export function createArnoldMcpServer(
   const load = async (): Promise<DatasetSnapshot> => {
     const snapshot = await source.load();
     const viewed = trainingView(snapshot.dataset, clock());
-    // W6-03b: the week-load extras are not enumerable; a training view that
-    // copied the dataset must not lose them.
-    const extras = (snapshot.dataset as DatasetWithWeekLoadExtras)
-      .weekLoadExtras;
+    // W6-03b: the week-load extras and the runs are not enumerable; a training
+    // view that copied the dataset must not lose them.
+    const { weekLoadExtras, trainingRuns } =
+      snapshot.dataset as DatasetWithWeekLoadExtras & DatasetWithTrainingRuns;
+    const carried = Object.fromEntries(
+      Object.entries({ weekLoadExtras, trainingRuns })
+        .filter(([, value]) => value !== undefined)
+        .map(([key, value]) => [key, { value, enumerable: false }]),
+    );
     const dataset =
-      extras && viewed !== snapshot.dataset
-        ? Object.freeze(
-            Object.defineProperty({ ...viewed }, "weekLoadExtras", {
-              value: extras,
-              enumerable: false,
-            }),
-          )
+      Object.keys(carried).length && viewed !== snapshot.dataset
+        ? Object.freeze(Object.defineProperties({ ...viewed }, carried))
         : viewed;
     return { ...snapshot, dataset };
   };
@@ -611,6 +612,17 @@ export function createArnoldMcpServer(
     source.watchDelivery
       ? { ...view, watch_delivery: await source.watchDelivery(dataset) }
       : view;
+  /** Advice on an area spared for more than a week; never fails a card. */
+  const spareNotes = async (dataset: ArnoldDataset): Promise<string[]> => {
+    try {
+      return (await onboarding?.spareNotes(dataset, actorContext)) ?? [];
+    } catch {
+      return [];
+    }
+  };
+  /** The areas spared today; rejects when unreadable, null without a setup. */
+  const sparedToday = (dataset: ArnoldDataset) => async () =>
+    (await onboarding?.sparedToday(dataset, actorContext)) ?? null;
   const context = (snapshot: DatasetSnapshot) => ({
     generatedAt: snapshot.fetchedAt,
     mode: {
@@ -693,6 +705,8 @@ export function createArnoldMcpServer(
                   {
                     reference_date: day.date,
                   },
+                  undefined,
+                  day.timezone,
                 ),
                 day.recap_until,
                 logging,
@@ -710,6 +724,7 @@ export function createArnoldMcpServer(
             day.date,
             source,
             declinedChecker(source, logging),
+            sparedToday(snapshot.dataset),
           ),
           now,
         );
@@ -740,6 +755,13 @@ export function createArnoldMcpServer(
                 .filter(Boolean)
                 .join(" ")
             : null;
+        const spared =
+          input.card && input.card !== "today"
+            ? []
+            : await spareNotes(snapshot.dataset);
+        const checkUp = spared.length
+          ? ` Dem Nutzer einmal sagen: ${spared.join(" ")}`
+          : "";
         return result(
           view,
           view.state === "empty_history"
@@ -752,7 +774,7 @@ export function createArnoldMcpServer(
                       ? ` ${later}`
                       : ""
                     : ` ${welcomeHint(view, day)}`
-                }`,
+                }${checkUp}`,
         );
       } catch (error) {
         return failure(error);
@@ -797,6 +819,8 @@ export function createArnoldMcpServer(
                     weekly_goal_training_days:
                       input.weekly_goal_training_days ?? null,
                   },
+                  undefined,
+                  day.timezone,
                 ),
                 day.recap_until,
                 logging,
@@ -814,6 +838,7 @@ export function createArnoldMcpServer(
             day.date,
             source,
             declinedChecker(source, logging),
+            sparedToday(snapshot.dataset),
           ),
           now,
         );

@@ -83,6 +83,8 @@ export type ScoreHealthInput =
 export type ScoreInput = Readonly<{
   reference_date: string | null;
   weekly_goal: number | null;
+  /** The goal of one week, where it differs (an adjustment for a while). */
+  week_goal?: (week: string) => number | null;
   /** Calendar days of completed workouts of either kind. */
   training_dates: readonly string[];
   /** Working sets of completed strength workouts. */
@@ -195,7 +197,10 @@ const inRange = (date: string, from: string, to: string) =>
 // ---------------------------------------------------------------- Konstanz
 
 export function consistencyScore(
-  input: Pick<ScoreInput, "reference_date" | "weekly_goal" | "training_dates">,
+  input: Pick<
+    ScoreInput,
+    "reference_date" | "weekly_goal" | "week_goal" | "training_dates"
+  >,
 ): ConsistencyScore {
   const empty = {
     weekly_goal: input.weekly_goal,
@@ -219,17 +224,20 @@ export function consistencyScore(
     days.add(date);
     daysByWeek.set(week, days);
   }
-  const weeks: number[] = [];
+  const goal = input.weekly_goal;
+  const weeks: { days: number; goal: number }[] = [];
   for (let i = 1; i <= CONSISTENCY_WEEKS; i += 1) {
     const week = addDays(current, -7 * i);
     if (compareDate(week, earliest) < 0) break;
-    weeks.push(daysByWeek.get(week)?.size ?? 0);
+    weeks.push({
+      days: daysByWeek.get(week)?.size ?? 0,
+      goal: input.week_goal?.(week) ?? goal ?? 0,
+    });
   }
-  const goal = input.weekly_goal;
   const counted = {
     weekly_goal: goal,
     weeks_counted: weeks.length,
-    weeks_goal_met: goal ? weeks.filter((d) => d >= goal).length : 0,
+    weeks_goal_met: goal ? weeks.filter((w) => w.days >= w.goal).length : 0,
   };
   if (!goal)
     return {
@@ -247,7 +255,9 @@ export function consistencyScore(
     };
   return {
     status: "ok",
-    value: roundScore(mean(weeks.map((d) => Math.min(1, d / goal))) * 100),
+    value: roundScore(
+      mean(weeks.map((w) => Math.min(1, w.days / w.goal))) * 100,
+    ),
     reason: null,
     ...counted,
   };
@@ -710,6 +720,7 @@ export function scoreInputOf(
   options: Readonly<{
     reference_date: string | null;
     weekly_goal: number | null;
+    week_goal?: ScoreInput["week_goal"];
     runs: readonly ScoreRunInput[];
     run_dates: readonly string[];
     health: ScoreHealthInput;
@@ -741,6 +752,7 @@ export function scoreInputOf(
   return {
     reference_date: options.reference_date,
     weekly_goal: options.weekly_goal,
+    ...(options.week_goal ? { week_goal: options.week_goal } : {}),
     training_dates: [...dates].sort(compareDate),
     sets,
     runs: options.runs,

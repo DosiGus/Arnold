@@ -424,13 +424,31 @@ export class RunWeekService {
       try {
         const setup = buildWeekSetup(data, today, undefined);
         const schedule = proposeWeek(setup);
-        for (const run of schedule.runs)
+        // A run called off does not come back by itself; planning the week
+        // anew (`schedule_run_week`) may still propose it.
+        const calledOff = new Set(
+          data.workouts
+            .filter(
+              (w) =>
+                w.activity_type === "run" &&
+                w.status === "cancelled" &&
+                w.plan_version_id === setup.plan.plan_version_id &&
+                w.workout_date_local >= today &&
+                w.workout_date_local < addDays(today, WINDOW_DAYS),
+            )
+            .map((w) => w.session_id),
+        );
+        for (const run of schedule.runs.filter(
+          (r) => !calledOff.has(r.session_id),
+        ))
           suggestions.push({
             ...proposedRun(run, setup.sessions),
             date: run.date,
           });
         for (const d of schedule.dropped) leftOut.add(d.session_id);
-        for (const n of schedule.notes)
+        for (const n of schedule.notes.filter(
+          (n) => !n.session_id || !calledOff.has(n.session_id),
+        ))
           notes.push({
             code: n.code,
             text: n.text,

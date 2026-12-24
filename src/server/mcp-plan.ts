@@ -27,6 +27,7 @@ import {
   PlanWriteResponseSchema,
   TrainingPlanListSchema,
   TrainingPlanVersionSchema,
+  type PlanAdjustmentEffect,
   type PlanWriteOperation,
 } from "../shared/plan-contract.js";
 import { toPlanError } from "./plan/errors.js";
@@ -119,6 +120,12 @@ const CREATE_TRAINING_PLAN_V2 =
  */
 const EDITOR_CONTEXT_V2 =
   "Dazu slots: die Plätze des Wochengerüsts aus dem aktuellen Profil (slot_id, session_key, Muster, Rolle, Sätze, Wiederholungen oder Haltezeit) mit je bis zu 8 Kandidaten, bester zuerst; daraus wählt create_training_plan seine picks. Ohne abgeschlossene Einrichtung oder bei einem eigenen Plan bleibt slots leer. planner_route nennt den Weg.";
+
+/** What becomes of an adjustment for a while; the user has to hear it. */
+const adjustmentEffects = (effects: readonly PlanAdjustmentEffect[] = []) =>
+  effects.length
+    ? ` Dem Nutzer sagen: ${effects.map((e) => e.message).join(" ")}`
+    : "";
 
 export function registerPlanTools(
   server: McpServer,
@@ -214,8 +221,11 @@ export function registerPlanTools(
     },
     async (input) => {
       try {
-        const result = await plans.compare(input);
-        return ok(result, result.headline.join(" · "));
+        const result = await plans.compare(input, actorContext);
+        return ok(
+          result,
+          `${result.headline.join(" · ")}${adjustmentEffects(result.adjustments)}`,
+        );
       } catch (error) {
         return failure(error);
       }
@@ -269,7 +279,11 @@ export function registerPlanTools(
           } catch {
             canWrite = false;
           }
-        const list = await plans.adjustments.list(input, canWrite);
+        const list = await plans.adjustments.list(
+          input,
+          canWrite,
+          actorContext,
+        );
         const running = list.running?.adjustment;
         return ok(
           list,
@@ -321,7 +335,7 @@ export function registerPlanTools(
                 : payload.replayed
                   ? "Bereits bestätigter Vorgang; keine weitere Änderung."
                   : payload.result?.activation
-                    ? `Plan "${version?.name}" ist aktiv. Vorherige Version archiviert: ${payload.result.activation.archived_plan_version_id ?? "keine"}.`
+                    ? `Plan "${version?.name}" ist aktiv. Vorherige Version archiviert: ${payload.result.activation.archived_plan_version_id ?? "keine"}.${adjustmentEffects(payload.result.activation.adjustments)}`
                     : `Entwurf gespeichert und verifiziert. Revision ${version?.row_revision}. ${
                         payload.result?.validation?.valid
                           ? "Der Entwurf ist aktivierbar."
@@ -352,7 +366,7 @@ const ADJUSTMENT_DESCRIPTIONS: Record<PlanAdjustmentWriteOperation, string> = {
   create_plan_adjustment:
     "Legt eine Anpassung auf Zeit als ENTWURF an: für einen Zeitraum gilt statt des aktiven Plans eine angepasste Fassung, danach ohne Zutun wieder der normale Plan. Der aktive Plan wird nie verändert. Beispiele: „Ich habe heute nur 20 Minuten“ → kind today, minutes_per_session 20 (Arnold kürzt die heutige Einheit selbst: Grundübungen zuerst, weniger Sätze und Pausen). „Ich habe diese Woche wenig Zeit“ → kind week (bis Sonntag), sessions_per_week und/oder minutes_per_session nur nennen, wenn der Nutzer sie sagt, sonst einmal fragen. „Ich habe diesen Monat keine Zeit“ → kind month (bis Monatsende, höchstens 56 Tage): kurze Ganzkörper-Einheiten zum Stand halten. Urlaub → kind range mit Anfang und Ende, Übungen für die Geräte vor Ort mit replacements bzw. remove_exercise_ids. „Ich brauche eine leichtere Woche“ oder ein Ja zu Arnolds Hinweis (get_next_workout.advice.lighter_week) → kind range von heute bis heute plus 6 Tage mit lighter true: gleiche Übungen, etwa halb so viele Sätze, nichts wird gesteigert; nie von selbst und nie nach Kalender vorschlagen. Keine Zahlen erfinden. Danach die Karte plan_adjustment mit show_arnold_dashboard zeigen; wirksam wird sie erst mit confirm_plan_adjustment nach Klick oder ausdrücklichem Ja. Überschneidet sich der Zeitraum mit einer bestätigten Anpassung, wird abgelehnt. Wurde heute schon trainiert oder ist heute nichts geplant, sagt das Ergebnis es; dann nichts anlegen.",
   confirm_plan_adjustment:
-    "Macht einen Anpassungs-Entwurf wirksam. Nur nach Klick in der Karte oder einem ausdrücklichen Ja des Nutzers im Chat, nie von selbst. Braucht plan_adjustment_id und expected_row_revision aus create_plan_adjustment bzw. get_plan_adjustments.",
+    "Macht einen Anpassungs-Entwurf wirksam. Nur nach Klick in der Karte oder einem ausdrücklichen Ja des Nutzers im Chat, nie von selbst. Braucht plan_adjustment_id und expected_row_revision aus create_plan_adjustment bzw. get_plan_adjustments. Belastet eine neu getauschte Übung eine geschonte Stelle stark, lehnt Arnold ab: eine andere Übung anbieten oder, nur wenn der Nutzer nach dem Hinweis dabei bleibt, die Anpassung mit seinem Wortlaut in spared_area_wording neu anlegen und die Karte zeigen.",
   cancel_plan_adjustment:
     "Sagt eine Anpassung auf Zeit ab, auch eine laufende: ab sofort gilt wieder der normale Plan. Ändern heißt absagen und neu anlegen.",
 };
@@ -371,9 +385,9 @@ function adjustmentText(payload: PlanAdjustmentWriteResponse): string {
   const a = view.adjustment;
   const back = `Ab ${dayLabel(view.normal_from)} gilt wieder dein normaler Plan.`;
   if (payload.operation === "create_plan_adjustment")
-    return `Entwurf angelegt: ${dayLabel(a.start_date_local)} bis ${dayLabel(a.end_date_local)}, ${view.sessions.length} Einheit(en). Noch nicht wirksam. Jetzt die Karte plan_adjustment zeigen; wirksam erst nach Klick oder ausdrücklichem Ja. ${back}`;
+    return `Entwurf angelegt: ${dayLabel(a.start_date_local)} bis ${dayLabel(a.end_date_local)}, ${view.sessions.length} Einheit(en). Noch nicht wirksam. Jetzt die Karte plan_adjustment zeigen; wirksam erst nach Klick oder ausdrücklichem Ja. ${view.spared_hints ? `Dem Nutzer vorher sagen: ${view.spared_hints.join(" ")} ` : ""}${back}`;
   if (payload.operation === "confirm_plan_adjustment")
-    return `Anpassung gilt vom ${dayLabel(a.start_date_local)} bis ${dayLabel(a.end_date_local)}. ${back}`;
+    return `Anpassung gilt vom ${dayLabel(a.start_date_local)} bis ${dayLabel(a.end_date_local)} ${back}`;
   return "Anpassung abgesagt. Es gilt wieder der normale Plan.";
 }
 

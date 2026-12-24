@@ -17,6 +17,7 @@ import {
   isCardioWorkout,
   strengthTrainingView,
 } from "../../shared/arnold-schema-v1.js";
+import type { BodyArea } from "../../shared/onboarding-contract.js";
 import type {
   ArnoldDataset,
   ArnoldExercise,
@@ -156,7 +157,7 @@ function activePlan(dataset: ArnoldDataset) {
 }
 
 function sessionBody(
-  dataset: ArnoldDataset,
+  dataset: WatchPlanData,
   proposal: SessionProposal,
   lang: WatchLanguage,
 ): WatchPlanSession {
@@ -192,9 +193,12 @@ function sessionBody(
     // position: a hold instead of repetitions would count ten seconds.
     const alternatives = planAlternatives(dataset, item, {
       limit: MAX_ALTERNATIVES,
+      ...(dataset.spared ? { spared: dataset.spared } : {}),
       sameMeasure: true,
     }).map((alt) => add(alt, proposeExercise(dataset, alt, undefined)));
-    const last = pastSessions(dataset, exercise.exercise_id)[0];
+    const last = pastSessions(dataset, exercise.exercise_id, {
+      position: item,
+    })[0];
     const hint = progressionHint(proposed.progression, lang);
     const lastText = last
       ? lastTimeText(last.sets, proposed.conventions.load_basis, lang)
@@ -237,7 +241,7 @@ function sessionBody(
 
 /** One day of the active plan. */
 export function buildSession(
-  dataset: ArnoldDataset,
+  dataset: WatchPlanData,
   sessionId: string,
   lang: WatchLanguage,
 ): WatchPlanSession {
@@ -351,6 +355,8 @@ function sessionMinutesV2(
 /** What the plan routes read: the data and, per cardio session, when it was last done. */
 export type WatchPlanData = ArnoldDataset & {
   readonly cardioDone?: ReadonlyMap<string, string>;
+  /** The areas spared today; absent = those the plan was built with. */
+  readonly spared?: readonly BodyArea[];
 };
 
 /** The own cardio sessions of the active plan (at most seven). */
@@ -420,9 +426,10 @@ function directoryCore(
   dataset: WatchPlanData,
   lang: WatchLanguage,
   today: string | null,
+  zone: string | null,
 ) {
   const { plan, proposals } = activePlan(dataset);
-  const next = nextSession(prepareAnalyticsInput(dataset, ALL), today);
+  const next = nextSession(prepareAnalyticsInput(dataset, ALL), today, zone);
   const nextId =
     next && proposals.some((p) => p.session_id === next.session_id)
       ? next.session_id
@@ -473,9 +480,11 @@ export function planMark(
   dataset: WatchPlanData,
   /** The watch's local day; only `next` can change with it. */
   today: string | null = null,
+  /** The zone that day was read in. */
+  zone: string | null = null,
 ): string {
   return createHash("sha256")
-    .update(JSON.stringify(directoryCore(dataset, "de", today)))
+    .update(JSON.stringify(directoryCore(dataset, "de", today, zone)))
     .digest("hex")
     .slice(0, 16);
 }
@@ -485,13 +494,14 @@ export function buildDirectory(
   dataset: WatchPlanData,
   lang: WatchLanguage,
   today: string | null = null,
+  zone: string | null = null,
 ): WatchPlanDirectory {
-  const core = directoryCore(dataset, lang, today);
+  const core = directoryCore(dataset, lang, today, zone);
   return WatchPlanDirectorySchema.parse({
     ...watchEnvelope(),
     p: core.p,
     next: core.next,
-    v: planMark(dataset, today),
+    v: planMark(dataset, today, zone),
     // Not part of the mark: it says what this server can do, not what the plan is.
     cr: 1,
     days: core.days,
@@ -546,8 +556,12 @@ export function buildRecent(dataset: ArnoldDataset, lang: WatchLanguage) {
  * plan's own cardio sessions and when each was last done. A plan without
  * cardio gives exactly the plain strength view.
  */
-export function watchPlanView(dataset: ArnoldDataset): WatchPlanData {
-  const strength = strengthTrainingView(dataset);
+export function watchPlanView(
+  dataset: ArnoldDataset,
+  spared: readonly BodyArea[] | null = null,
+): WatchPlanData {
+  const view = strengthTrainingView(dataset);
+  const strength: WatchPlanData = spared ? { ...view, spared } : view;
   const cardio = dataset.planCardioSessions;
   if (!cardio?.length) return strength;
   const done = new Map<string, string>();
@@ -578,14 +592,16 @@ export async function dataFor(runtime: DatabaseArnoldRuntime, call: WatchCall) {
   const now = runtime.options.now
     ? new Date(runtime.options.now())
     : new Date();
-  return trainingView(watchPlanView(await user.store.read()), now);
+  const dataset = await user.store.read();
+  const spared = await user.onboarding.sparedToday(dataset, context);
+  return trainingView(watchPlanView(dataset, spared), now);
 }
 
-/** The calendar day of the paired watch; null when its zone is not known. */
+/** Calendar day and zone of the paired watch; null when the zone is not known. */
 async function watchToday(
   runtime: DatabaseArnoldRuntime,
   call: WatchCall,
-): Promise<string | null> {
+): Promise<[day: string | null, zone: string | null]> {
   const { context, deviceId } = call.principal!;
   const zone = await runtime.options.db.asUser(
     context.userId,
@@ -600,7 +616,8 @@ async function watchToday(
   const now = runtime.options.now
     ? new Date(runtime.options.now())
     : new Date();
-  return localDayOrNull(now, zone);
+  const day = localDayOrNull(now, zone);
+  return [day, day === null ? null : zone!];
 }
 
 /** 304 when the watch already has exactly this body. */
@@ -657,7 +674,7 @@ export function planRoutes(runtime: DatabaseArnoldRuntime): WatchRoute[] {
           buildDirectory(
             await dataFor(runtime, call),
             call.lang,
-            await watchToday(runtime, call),
+            ...(await watchToday(runtime, call)),
           ),
         ),
     },

@@ -17,6 +17,7 @@ import {
   RunWriteResponseSchema,
   ScheduleRunWeekResponseSchema,
   type RunProfileResponse,
+  type RunWriteResponse,
   type ScheduleRunWeekResult,
 } from "../../shared/run-contract.js";
 import {
@@ -30,6 +31,7 @@ import {
   lastCompletedRun,
   minutesText,
   missingText,
+  cancelInput,
   experienceAnswer,
   moveInput,
   openItems,
@@ -41,8 +43,9 @@ import {
   runResultModel,
   runStatsModel,
   runTodayModel,
+  savedLength,
   shortenInput,
-  shorterChoices,
+  shorterText,
   upcomingRun,
   weekDays,
   thisWeekOf,
@@ -50,6 +53,7 @@ import {
   type RunDraft,
   type RunTodayModel,
 } from "../model/run.js";
+import { STALE_CODES } from "../model/plan-change.js";
 import { RunRoutineFolds } from "../onboarding/run-routine.js";
 import {
   Actions,
@@ -61,9 +65,11 @@ import {
   LoadError,
   Note,
   Rows,
+  useArmed,
   useCardWrite,
   useLoad,
   WriteAlert,
+  type WriteFailure,
 } from "./card-kit.js";
 
 type Open = (card: RunCard, workoutId?: string) => void;
@@ -104,6 +110,37 @@ const Other = ({ label, onClick }: { label: string; onClick: () => void }) => (
   </Button>
 );
 
+/** What the last write did; it outlives the reload that shows the new run. */
+type Notice = {
+  color: "success" | "warning";
+  title: string;
+  description?: string;
+};
+
+const NoticeAlert = ({ notice }: { notice: Notice | null }) =>
+  notice && <Alert variant="soft" {...notice} />;
+
+/** The run step by step, as Arnold words it. */
+const Steps = ({ steps }: { steps: string[] }) =>
+  steps.length > 0 && (
+    <Box>
+      <h3 className="heading-xs m-0">So läufst du</h3>
+      <ol aria-label="Ablauf" className="m-0 flex list-none flex-col p-0">
+        {steps.map((step, i) => (
+          <li
+            key={i}
+            className="border-b border-subtle py-2 first:pt-0 last:border-b-0 last:pb-0"
+          >
+            {step}
+          </li>
+        ))}
+      </ol>
+    </Box>
+  );
+
+const stepsNote = (steps: string[]) =>
+  steps.length ? ` Ablauf: ${steps.join("; ")}.` : "";
+
 function Today({ onBack, onOpen }: CardProps) {
   const week = useArnoldTool("get_run_week", RunWeekResponseSchema);
   const analysis = useArnoldTool("get_run_analysis", RunAnalysisResponseSchema);
@@ -126,7 +163,7 @@ function Today({ onBack, onOpen }: CardProps) {
     };
   });
   // Survives the reload after a write, which remounts the run below.
-  const [saved, setSaved] = useState<string | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
   const title = "Heutiger Lauf";
   if (load.failed)
     return (
@@ -142,10 +179,12 @@ function Today({ onBack, onOpen }: CardProps) {
   if (open)
     return (
       <DataLLM
-        content={`Laufkarte: Heute steht „${open.name}“ an (${open.detail}), noch nicht eingetragen und nicht gespeichert.`}
+        content={`Laufkarte: Heute steht „${open.name}“ an (${open.detail}), noch nicht eingetragen und nicht gespeichert.${stepsNote(open.steps)}`}
       >
         <Card title={open.name} subtitle="Heute" onBack={onBack}>
+          <NoticeAlert notice={notice} />
           <Note>{open.detail}</Note>
+          <Steps steps={open.steps} />
           <Note>Dieser Lauf ist noch nicht eingetragen.</Note>
           <Other label="Woche ansehen" onClick={() => onOpen("run_week")} />
         </Card>
@@ -155,6 +194,7 @@ function Today({ onBack, onOpen }: CardProps) {
     return (
       <DataLLM content="Laufkarte: Heute ist kein Lauf geplant.">
         <Card title="Heute ist kein Lauf geplant" onBack={onBack}>
+          <NoticeAlert notice={notice} />
           <Note>Plane einen Lauf im Chat oder deine Laufwoche hier.</Note>
           <Other label="Woche ansehen" onClick={() => onOpen("run_week")} />
         </Card>
@@ -168,8 +208,8 @@ function Today({ onBack, onOpen }: CardProps) {
       onBack={onBack}
       onOpen={onOpen}
       reload={load.reload}
-      saved={saved}
-      setSaved={setSaved}
+      notice={notice}
+      setNotice={setNotice}
     />
   );
 }
@@ -180,39 +220,61 @@ function TodayRun({
   onBack,
   onOpen,
   reload,
-  saved,
-  setSaved,
+  notice,
+  setNotice,
 }: CardProps & {
   model: RunTodayModel;
   today: string;
   reload: () => Promise<void>;
-  saved: string | null;
-  setSaved: (text: string | null) => void;
+  notice: Notice | null;
+  setNotice: (notice: Notice | null) => void;
 }) {
   const write = useCardWrite("update_planned_run", RunWriteResponseSchema);
-  const [mode, setMode] = useState<"shorter" | "move" | null>(null);
-  const [minutes, setMinutes] = useState<number | null>(null);
+  const cancel = useCardWrite("cancel_planned_run", RunWriteResponseSchema);
+  const [mode, setMode] = useState<"shorter" | "move" | "cancel" | null>(null);
+  const armed = useArmed(mode === "cancel");
+  /** The wish sent for the chosen length. */
+  const [ask, setAsk] = useState<number | null>(null);
+  const chosen = m.shorter?.lengths.find((l) => l.ask === ask);
   const [day, setDay] = useState("");
   const close = () => {
     write.clear();
+    cancel.clear();
     setMode(null);
   };
+  const show = (next: "shorter" | "move" | "cancel") => {
+    close();
+    setNotice(null);
+    setAsk(null);
+    setDay(m.date > localDate() ? m.date : "");
+    setMode(next);
+  };
+  /** The run changed since the card opened: show it as it is now. */
+  const onFail = (failure: WriteFailure) => {
+    if (!STALE_CODES.includes(failure.code)) return;
+    close();
+    setNotice({
+      color: "warning",
+      title: "Der Lauf wurde inzwischen geändert.",
+      description: "Hier ist der aktuelle Stand; gespeichert ist noch nichts.",
+    });
+    void reload();
+  };
   const finish = async (
+    tool: typeof write,
     key: unknown,
     input: (id: string) => Record<string, unknown>,
-    done: string,
+    done: (answer: RunWriteResponse) => Omit<Notice, "color">,
   ) => {
-    const answer = await write.send(key, input);
+    const answer = await tool.send(key, input, onFail);
     if (!answer?.ok) return;
-    setSaved(done);
+    setNotice({ color: "success", ...done(answer) });
     setMode(null);
     await reload();
   };
-  const choices =
-    m.plannedMinutes === null ? [] : shorterChoices(m.plannedMinutes);
   return (
     <DataLLM
-      content={`Laufkarte: ${m.heading} „${m.title}“ (${m.subtitle}), Status ${m.status}, workout_id ${m.workoutId}.`}
+      content={`Laufkarte: ${m.heading} „${m.title}“ (${m.subtitle}), Status ${m.status}, workout_id ${m.workoutId}.${stepsNote(m.steps)}`}
     >
       <Card
         title={m.title}
@@ -226,37 +288,72 @@ function TodayRun({
             <Note key={h}>{h}</Note>
           ))}
         </Box>
+        <Steps steps={m.steps} />
         {m.routine && (
           <Box>
             <RunRoutineFolds routine={m.routine} />
           </Box>
         )}
-        {saved && <Alert color="success" variant="soft" title={saved} />}
-        {mode === "shorter" && (
+        <NoticeAlert notice={notice} />
+        {mode === "shorter" && m.shorter && (
           <Box>
             <h3 className="heading-xs m-0">Neue Dauer</h3>
-            <Choice
-              label="Neue Dauer"
-              options={choices.map((v) => ({
-                value: v,
-                label: minutesText(v),
-              }))}
-              value={minutes}
-              onChange={setMinutes}
-            />
-            <Note>
-              Arnold berechnet Abschnitte, Tempi und Pulsbereiche neu.
-            </Note>
+            {m.shorter.lengths.length > 0 && (
+              <>
+                <Choice
+                  label="Neue Dauer"
+                  options={m.shorter.lengths.map((l) => ({
+                    value: l.ask,
+                    label: minutesText(l.minutes),
+                  }))}
+                  value={ask}
+                  onChange={setAsk}
+                />
+                <Note>Der Rhythmus bleibt, nur der Hauptteil wird kürzer.</Note>
+              </>
+            )}
+            <Note>{shorterText(m.shorter)}</Note>
             <WriteAlert error={write.error} />
+            {m.shorter.lengths.length > 0 ? (
+              <Actions
+                label="Kürzer speichern"
+                loading={write.pending}
+                disabled={!chosen}
+                onClick={() =>
+                  void finish(
+                    write,
+                    ["shorter", ask],
+                    (id) => shortenInput(m, ask!, id),
+                    (answer) => savedLength(answer, chosen!.minutes),
+                  )
+                }
+                secondary={{ label: "Abbrechen", onClick: close }}
+              />
+            ) : (
+              <Other label="Abbrechen" onClick={close} />
+            )}
+            <Note>Reicht die Zeit nicht?</Note>
+            <div className="grid auto-cols-fr grid-flow-col gap-2">
+              <Other label="Verschieben" onClick={() => show("move")} />
+              <Other label="Absagen" onClick={() => show("cancel")} />
+            </div>
+          </Box>
+        )}
+        {mode === "cancel" && (
+          <Box>
+            <h3 className="heading-xs m-0">Lauf wirklich absagen?</h3>
+            <Note>Der Lauf fällt aus. Dein Plan bleibt, wie er ist.</Note>
+            <WriteAlert error={cancel.error} />
             <Actions
-              label="Kürzer speichern"
-              loading={write.pending}
-              disabled={minutes === null}
+              label="Ja, absagen"
+              loading={cancel.pending}
+              disabled={!armed}
               onClick={() =>
                 void finish(
-                  ["shorter", minutes],
-                  (id) => shortenInput(m, minutes!, id),
-                  "Gekürzt und gespeichert.",
+                  cancel,
+                  "cancel",
+                  (id) => cancelInput(m, id),
+                  () => ({ title: "Der Lauf ist abgesagt." }),
                 )
               }
               secondary={{ label: "Abbrechen", onClick: close }}
@@ -280,9 +377,10 @@ function TodayRun({
               disabled={!day || day === m.date}
               onClick={() =>
                 void finish(
+                  write,
                   ["move", day],
                   (id) => moveInput(m, day, deviceZone(), id),
-                  "Verschoben und gespeichert.",
+                  () => ({ title: "Verschoben und gespeichert." }),
                 )
               }
               secondary={{ label: "Abbrechen", onClick: close }}
@@ -297,12 +395,8 @@ function TodayRun({
                 variant="soft"
                 size="lg"
                 block
-                disabled={choices.length === 0}
-                onClick={() => {
-                  setSaved(null);
-                  setMinutes(null);
-                  setMode("shorter");
-                }}
+                disabled={!m.shorter}
+                onClick={() => show("shorter")}
               >
                 Kürzer
               </Button>
@@ -311,11 +405,7 @@ function TodayRun({
                 variant="soft"
                 size="lg"
                 block
-                onClick={() => {
-                  setSaved(null);
-                  setDay(m.date > localDate() ? m.date : "");
-                  setMode("move");
-                }}
+                onClick={() => show("move")}
               >
                 Verschieben
               </Button>
@@ -709,6 +799,7 @@ function Setup({ onBack, onOpen }: CardProps) {
   const read = useArnoldTool("get_run_profile", RunProfileResponseSchema);
   const load = useLoad(() => read.call({ timezone: deviceZone() }));
   const [saved, setSaved] = useState(false);
+  const [stale, setStale] = useState(false);
   const title = "Laufprofil";
   if (load.failed)
     return (
@@ -725,6 +816,8 @@ function Setup({ onBack, onOpen }: CardProps) {
       data={load.data}
       saved={saved}
       setSaved={setSaved}
+      stale={stale}
+      setStale={setStale}
       onBack={onBack}
       onOpen={onOpen}
       reload={load.reload}
@@ -736,6 +829,8 @@ function ProfileForm({
   data,
   saved,
   setSaved,
+  stale,
+  setStale,
   onBack,
   onOpen,
   reload,
@@ -743,12 +838,15 @@ function ProfileForm({
   data: RunProfileResponse;
   saved: boolean;
   setSaved: (saved: boolean) => void;
+  stale: boolean;
+  setStale: (stale: boolean) => void;
   reload: () => Promise<void>;
 }) {
   const [draft, setDraft] = useState<RunDraft>(() => runDraft(data.profile));
   const write = useCardWrite("update_run_profile", RunWriteResponseSchema);
   const set = (patch: Partial<RunDraft>) => {
     setSaved(false);
+    setStale(false);
     setDraft((d) => ({ ...d, ...patch }));
   };
   const built = runProfileInput(data.profile, draft);
@@ -818,6 +916,14 @@ function ProfileForm({
           <Alert color="warning" variant="soft" title={built.hint} />
         )}
         <WriteAlert error={write.error} />
+        {stale && (
+          <Alert
+            color="warning"
+            variant="soft"
+            title="Dein Laufprofil wurde inzwischen geändert."
+            description="Hier ist der aktuelle Stand; gespeichert ist noch nichts."
+          />
+        )}
         {saved && <Alert color="success" variant="soft" title="Gespeichert." />}
         <Actions
           label="Speichern"
@@ -825,10 +931,16 @@ function ProfileForm({
           disabled={!built.ok}
           onClick={async () => {
             if (!built.ok) return;
-            const answer = await write.send(built.input, (request_id) => ({
-              ...built.input,
-              request_id,
-            }));
+            const answer = await write.send(
+              built.input,
+              (request_id) => ({ ...built.input, request_id }),
+              (failure) => {
+                if (!STALE_CODES.includes(failure.code)) return;
+                write.clear();
+                setStale(true);
+                void reload();
+              },
+            );
             if (!answer?.ok) return;
             setSaved(true);
             await reload();

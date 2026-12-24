@@ -6,7 +6,10 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { newTrackerDataset } from "../src/server/account/catalog";
-import { startLoadFromHistory } from "../src/analytics/start-load";
+import {
+  startLoadFromHistory,
+  startLoadFromPlan,
+} from "../src/analytics/start-load";
 import { createFixtureOnboarding } from "../src/server/onboarding/fixture";
 import { planFixtureDataset } from "../src/server/plan/fixture";
 import type {
@@ -172,6 +175,105 @@ describe("start weights in a draft of the active plan", () => {
       rep_max: 12,
     });
     expect(item("push-up").target_load_kg).toBeNull();
+  });
+});
+
+describe("start weights in a new plan without places", () => {
+  const plan = async (exercises: Record<string, unknown>[]) => {
+    const made = await draftOfActivePlan();
+    return {
+      ...made,
+      create: async () => {
+        const created = await made.runtime.plans.createTrainingPlan({
+          request_id: rid(),
+          name: "Neu",
+          origin: "imported",
+          sessions: [{ session_name: "Ganz", exercises }],
+        });
+        expect(created.ok, created.error?.message).toBe(true);
+        return created.result!.plan!.version.sessions[0]!.exercises.map(
+          (e) => e.target_load_kg,
+        );
+      },
+    };
+  };
+
+  it("fills an unstated weight, never one stated or left empty on purpose", async () => {
+    const { create } = await plan([
+      ex("squat"),
+      { ...ex("bench-press"), target_load_kg: 62.5 },
+      { ...ex("barbell-row"), target_load_kg: null },
+      ex("push-up"),
+    ]);
+    const [squat, bench, row, pushUp] = await create();
+    expect(squat).toBeGreaterThan(0);
+    expect([bench, row, pushUp]).toEqual([62.5, null, null]);
+  });
+
+  it("takes the weight last trained for an exercise the plan did not have", async () => {
+    const { create, train } = await plan([ex("dumbbell-row")]);
+    await train("dumbbell-row", 34);
+    expect(await create()).toEqual([34]);
+  });
+
+  it("names the last training, not a gap, where a weight is left empty", async () => {
+    const { runtime, edit, item, train, draft } = await draftOfActivePlan();
+    const empty = () =>
+      edit({
+        type: "update_plan_exercise_targets",
+        plan_item_id: item("bench-press").plan_item_id,
+        targets: { target_load_kg: null },
+      });
+    const load = async () => {
+      const active = (await runtime.plans.context({})).active_plan_version_id!;
+      const { changes } = await runtime.plans.compare({
+        from_plan_version_id: active,
+        to_plan_version_id: draft().plan_version_id,
+      });
+      return changes.find((c) => c.field === "target_load_kg")!.after;
+    };
+    await empty();
+    expect(await load()).toBeNull();
+    await train("bench-press", 60);
+    expect(await load()).toBe("wie zuletzt trainiert");
+  });
+});
+
+describe("the weight of the plan before", () => {
+  const position = (more: object = {}) => ({
+    exercise_id: "squat",
+    rep_min: 8,
+    rep_max: 10,
+    target_load_kg: 80,
+    target_load_basis: "total",
+    target_execution_mode: "bilateral_simultaneous",
+    target_implement_count: 1,
+    ...more,
+  });
+  const from = (old: object[], now: object = {}, estimated = false) =>
+    startLoadFromPlan({
+      positions: old.map((o) => position(o)),
+      position: position(now),
+      isEstimate: () => estimated,
+    });
+
+  it("stays for the same or fewer repetitions, never for more", () => {
+    expect(from([{}])).toBe(80);
+    expect(from([{}], { rep_min: 5, rep_max: 6 })).toBe(80);
+    expect(from([{}], { rep_min: 12, rep_max: 15 })).toBeNull();
+    // Of several, the one for the same repetitions.
+    expect(from([{ rep_max: 12, target_load_kg: 70 }, {}])).toBe(80);
+  });
+
+  it("does not count when it was only an estimate", () => {
+    expect(from([{}], {}, true)).toBeNull();
+    expect(from([{}], { rep_min: 5, rep_max: 6 }, true)).toBeNull();
+  });
+
+  it("does not count when measured differently or unknown", () => {
+    expect(from([{ target_load_basis: "per_implement" }])).toBeNull();
+    expect(from([{ target_load_kg: null }])).toBeNull();
+    expect(from([])).toBeNull();
   });
 });
 

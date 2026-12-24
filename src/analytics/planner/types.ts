@@ -264,6 +264,11 @@ export interface PlannerProfile {
    * mehr Wiederholungen hat. Fehlt das Feld oder die Übung darin, wird nicht geprüft.
    */
   start_load_reach?: Record<string, number>;
+  /**
+   * Beginners only: the user named enough pull-ups or does them in training
+   * (`pullUpTooHard`). Absent = not known, then none is planned.
+   */
+  pull_ups_known?: true;
   /** Gesundheitshinweis bestätigt (nur Textversion, D-170); null → missing_required_input. */
   health_notice: { text_version: string; adult_confirmed: true } | null;
   /** R-F64-07, Standard true. */
@@ -292,7 +297,7 @@ export interface PlannerProfile {
     /** R-F101-05: Nutzer nennt feste Grenze; null = weich. */
     long_run_minutes_firm: boolean | null;
     run_level: Level | null;
-    run_gap: "none" | "lt3m" | "3to12m" | "gt12m" | null;
+    run_gap: "none" | "lt3m" | "3to12m" | "gt12m" | "never" | null;
     /** Laufziele der Karte (fit, schneller, länger); fehlt = keine Angabe. */
     aims?: Array<"fitness" | "faster" | "longer">;
     /**
@@ -1081,6 +1086,8 @@ export interface CheckContext {
   user_changed?: boolean;
   /** `findingKey` der Befunde, die schon im Bau steckten: sie bleiben hart, bis sie behoben sind. */
   built_in_findings?: readonly string[];
+  /** plan_item_id der Übungen, die schon im aktiven Plan stehen: belasten sie einen Schonbereich, ist das ein Hinweis, keine Sperre. */
+  trained_item_ids?: readonly string[];
 }
 
 export interface EvaluationResult {

@@ -19,6 +19,7 @@
  * `PlannerInputError` (`own_plan` or mode `analysis`).
  * Pure and deterministic: no I/O, no clock, no randomness.
  */
+import { isLongBreak } from "./jump-rules.js";
 import {
   fixedDaysLeaveNoRestDay,
   NEEDS_REST_DAY_DE,
@@ -1201,7 +1202,7 @@ export function planTemplate(
       ? null
       : run.run_gap === "none" || run.run_gap === "lt3m"
         ? true
-        : run.run_gap === "3to12m" || run.run_gap === "gt12m"
+        : isLongBreak(run.run_gap)
           ? false
           : (run.longest_run_4w_min ?? run.base_minutes_per_week ?? 0) > 0
             ? true

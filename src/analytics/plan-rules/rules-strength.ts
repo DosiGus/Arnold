@@ -20,6 +20,8 @@ import {
   equipmentOk,
   placeOfWeekday,
   protectedAreasOf,
+  startsEasy,
+  tooHardFor,
 } from "../planner/candidates.js";
 import {
   PROTECT_AREA_MEDIUM_REPS_MIN,
@@ -39,7 +41,6 @@ import { isWorkingItem, legSetsOf } from "../planner/set-count.js";
 import type {
   BodyArea,
   ExerciseTraits,
-  Level,
   Pattern,
   Place,
   PlannerExercise,
@@ -374,7 +375,9 @@ const CHOICE_RULE: PlanRule = {
  * R-F72-09: also a reviewed `high` exercise below the conditions of an
  * override, RIR `PROTECT_AREA_OVERRIDE_RIR_MIN` and
  * `PROTECT_AREA_OVERRIDE_REPS_MIN` repetitions, so the hint stays once the
- * block is overridden).
+ * block is overridden). An exercise of the active plan
+ * (`context.trained_item_ids`) never blocks: an area named later must not
+ * keep the user from editing the plan, so it is said as the unreviewed hint.
  */
 const PROTECT_RULE: PlanRule = {
   codes: [
@@ -418,33 +421,37 @@ const PROTECT_RULE: PlanRule = {
         : tooHardKept(item)
           ? areaWith(item, (l) => l.level === "high" && l.reviewed)
           : null;
+    const trained = new Set(input.context.trained_item_ids ?? []);
     const out: Raw[] = [];
     for (const session of input.plan.sessions) {
       const group = (
         code: PlanRuleCode,
-        test: (load: {
-          level: "medium" | "high";
-          reviewed: boolean;
-        }) => boolean,
+        test: (
+          load: { level: "medium" | "high"; reviewed: boolean },
+          item: Item,
+        ) => boolean,
       ) => {
         const hits = session.items.filter(
-          (item) => areaWith(item, test) !== null,
+          (item) => areaWith(item, (l) => test(l, item)) !== null,
         );
         const first = hits[0];
         return first === undefined
           ? []
           : perSession(code, session, hits, {
-              area: areaWith(first, test),
+              area: areaWith(first, (l) => test(l, first)),
             });
       };
       out.push(
         ...group(
           "protect_area_high_load",
-          (l) => l.level === "high" && l.reviewed,
+          (l, item) =>
+            l.level === "high" && l.reviewed && !trained.has(item.plan_item_id),
         ),
         ...group(
           "protect_area_high_load_unreviewed",
-          (l) => l.level === "high" && !l.reviewed,
+          (l, item) =>
+            l.level === "high" &&
+            (!l.reviewed || trained.has(item.plan_item_id)),
         ),
       );
       const intense = session.items.filter(
@@ -518,10 +525,6 @@ const CATALOG_TRAITS: ReadonlyArray<{
   traits: ExerciseTraits;
 }> = CATALOG.map((exercise) => ({ exercise, traits: traitsOf(exercise) }));
 
-const LEVELS: readonly Level[] = ["beginner", "intermediate", "advanced"];
-const levelRank = (level: string | null): number =>
-  Math.max(0, LEVELS.indexOf(level as Level));
-
 /**
  * Is there a permissible substitute in the catalog for one of the patterns
  * (R-F75-05 "Ersatz vorhanden", R-F32-06, E3-6)? A strength exercise with
@@ -538,16 +541,17 @@ function substituteExists(
   if (profile === null) return true;
   const avoided = new Set(profile.avoided_exercise_ids);
   const areas = protectedAreasOf(profile);
-  const level = levelRank(
-    input.scaffold?.template.levels.strength ?? profile.strength_level ?? null,
-  );
+  const level =
+    input.scaffold?.template.levels.strength ??
+    profile.strength_level ??
+    "beginner";
   return CATALOG_TRAITS.some(
     ({ exercise, traits }) =>
       exercise.kind === "strength" &&
       traits.measure === "reps" &&
       patterns.includes(traits.pattern) &&
       !avoided.has(exercise.exercise_id) &&
-      levelRank(exercise.level) <= level &&
+      !tooHardFor(exercise, profile, level) &&
       !areas.some((area) => traits.area_load[area]?.level === "high") &&
       places.some((place) => equipmentOk(exercise, place, profile)),
   );
@@ -838,8 +842,15 @@ const SESSION_RULE: PlanRule = {
         const compounds = known.filter(isCompound).length;
         const isolations = known.filter(isIsolation).length;
         const unknownMechanic = known.length - compounds - isolations;
+        // Someone new does the bridge as their hinge: the compound steps after
+        // it are held back on purpose (`aboveEasyStart`), so none is asked for.
+        const easyHinge =
+          input.profile !== null &&
+          startsEasy(input.profile, isBeginner(input) ? "beginner" : null) &&
+          known.some((i) => i.traits.pattern === "hip_extension");
         if (
           compounds === 0 &&
+          !easyHinge &&
           unknownMechanic === 0 &&
           template?.supplementary !== true
         )

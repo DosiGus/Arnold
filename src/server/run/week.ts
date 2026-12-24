@@ -18,6 +18,7 @@ import {
   BEGINNER_UNDER_MONTHS,
   openPlanUnits,
   referenceTempoZones,
+  runSteps,
   scheduleRunWeek,
   strengthDays,
   weekdayOf,
@@ -270,6 +271,10 @@ export function plannerInput(
     fixed_runs,
     paces: zones.value,
     hr_zones: null,
+    plan_runs: (activeRunPlan(data)?.sessions ?? []).map((s) => ({
+      run_type: s.run_type,
+      level: s.template.level,
+    })),
     returning: ["3to12m", "gt12m"].includes(runSetupOf(data)?.run_gap ?? ""),
   };
 }
@@ -502,6 +507,7 @@ export function proposedRun(
       (row?.template.minutes != null &&
         (run.minutes < row.template.minutes[0] ||
           run.minutes > row.template.minutes[1])),
+    steps: runSteps(run.plan.prescription),
   };
 }
 
@@ -544,6 +550,9 @@ export function storedRun(
     distance_m: done ? run.distance_m : null,
     rpe: done ? run.rpe : null,
     changed: false,
+    ...(workout.status === "planned" && !missed && run.prescription
+      ? { steps: runSteps(run.prescription) }
+      : {}),
   };
 }
 

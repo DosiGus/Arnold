@@ -17,6 +17,7 @@ import type {
   PlanAdjustmentView,
 } from "../../shared/plan-adjustment-contract.js";
 import type {
+  PlanAdjustmentEffect,
   PlanContext,
   PlanValidationResult,
   PlanVersionComparison,
@@ -53,12 +54,21 @@ export type PlanChangeModel = {
   week: ReturnType<typeof planWeekRows>;
   /** Which of the user's days a rebuild kept and which not. */
   keptDays: string[];
+  /** What taking it over does to an adjustment for a while. */
+  adjustments: PlanAdjustmentEffect[];
   /** Why the draft cannot be taken over as it is; empty when it can. */
   blockers: string[];
   /** What the check points out without blocking. */
   hints: string[];
   canWrite: boolean;
 };
+
+/** True while the plan taken over does not count yet: an adjustment goes on. */
+export const waitsForAdjustment = (effects: readonly PlanAdjustmentEffect[]) =>
+  effects.some((e) => e.outcome === "unchanged" && e.running);
+
+const effectsNote = (effects: readonly PlanAdjustmentEffect[] = []) =>
+  effects.map((e) => ` ${e.message}`).join("");
 
 const BLOCKED =
   "Dieser Entwurf lässt sich so nicht übernehmen. Lass ihn dir von Arnold im Chat anpassen.";
@@ -100,6 +110,7 @@ export function planChangeModel(
       ? planWeekRows(comparison.week ?? [])
       : [],
     keptDays: comparison.kept_days ?? [],
+    adjustments: comparison.adjustments ?? [],
     ...checkOf(validation),
     canWrite: context.can_write,
   };
@@ -115,15 +126,17 @@ export function planChangeNote(model: PlanChangeModel): string {
     model.blockers.length
       ? `Er lässt sich so nicht übernehmen: ${model.blockers.join(" ")}`
       : "Nur der Klick des Nutzers auf „Übernehmen“ oder ein ausdrückliches Ja im Chat aktiviert ihn."
-  }`;
+  }${effectsNote(model.adjustments)}`;
 }
 
 export const planDecisionNote = (
   decision: "applied" | "declined",
-  model: Pick<PlanChangeModel, "name">,
+  model: Pick<PlanChangeModel, "name"> & {
+    adjustments?: readonly PlanAdjustmentEffect[];
+  },
 ) =>
   decision === "applied"
-    ? `Plan-Änderungskarte: Der Nutzer hat soeben in der Karte „Übernehmen“ getippt. „${model.name}“ ist gespeichert und gilt jetzt als aktiver Plan. Nicht noch einmal bestätigen oder aktivieren.`
+    ? `Plan-Änderungskarte: Der Nutzer hat soeben in der Karte „Übernehmen“ getippt. „${model.name}“ ist gespeichert und ${waitsForAdjustment(model.adjustments ?? []) ? "übernommen" : "gilt jetzt als aktiver Plan"}. Nicht noch einmal bestätigen oder aktivieren.${effectsNote(model.adjustments)}`
     : `Plan-Änderungskarte: Der Nutzer hat soeben in der Karte „Nicht übernehmen“ getippt. Der Entwurf „${model.name}“ ist verworfen, der bisherige Plan gilt weiter.`;
 
 /**
@@ -255,6 +268,7 @@ export function adjustmentModel(view: PlanAdjustmentView): AdjustmentModel {
     groups: planChangeGroups(view.changes),
     tooLong: tooLong(view),
     hints: [
+      ...(view.spared_hints ?? []),
       a.lighter
         ? "Gleiche Übungen, etwa halb so viele Sätze. Arnold steigert in dieser Zeit nichts; danach geht es weiter wie davor."
         : null,

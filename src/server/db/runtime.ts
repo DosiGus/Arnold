@@ -389,7 +389,10 @@ export class DatabaseUserRuntime {
       }),
       watchRecordings: (ids) => watchRecordings(db, userId, ids),
       // OR-41, OR-55 F9: the delivery mark follows the server's way.
-      watchDelivery: (dataset) => watchDelivery(db, userId, dataset),
+      watchDelivery: (dataset) =>
+        watchDelivery(db, userId, dataset, new Date(), () =>
+          this.onboarding.sparedToday(dataset),
+        ),
       scoreHealth: (referenceDate, now) =>
         readScoreHealth(db, userId, referenceDate, now),
       // W6-04b: values for watch offers; consent, current text and the

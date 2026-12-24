@@ -340,6 +340,23 @@ function levelPlan(
 const runWalkTotalSeconds = (exp: RunExperience, run: number, walk: number) =>
   2 * RUN_WALK_BUFFER_S + RUN_WALK.reps[exp] * (run + walk);
 
+/** Minutes of a run-walk unit as it starts: level 0, all repetitions. */
+export const runWalkStartMinutes = (exp: RunExperience) =>
+  runWalkTotalSeconds(exp, RUN_WALK.run_s[exp].def, RUN_WALK.walk_s[exp].def) /
+  60;
+
+/**
+ * Minutes of the shortest run-walk unit of a level that is no shorter than a
+ * beginner's shortest easy run: the level stays, only repetitions go.
+ */
+export function runWalkShortestMinutes(exp: RunExperience, level: number) {
+  const { run, walk } = runWalkLevel(exp, level).values;
+  const buffers = 2 * RUN_WALK_BUFFER_S;
+  const least = CONTINUOUS_MINUTES.base.span.beginner.min * 60;
+  const reps = Math.max(3, Math.ceil((least - buffers) / (run + walk)));
+  return (buffers + reps * (run + walk)) / 60;
+}
+
 /** Run-walk levels end before the session would exceed its largest total. */
 function runWalkLevel(exp: RunExperience, level: number) {
   const { dims } = levelPlan("run_walk", exp, false);
@@ -487,11 +504,17 @@ function adjust(
     ctx.adjustments.push({ field, requested, applied, reason });
 }
 
-/** Level of the type; a requested duration or distance replaces the level. */
+/**
+ * Level of the type; a requested duration or distance replaces the level. Not
+ * for run-walk: there the level is the rhythm, the duration the repetitions.
+ */
 function useLevel(ctx: Context, byDistance = false) {
   const info = resolveLevel(ctx.type, ctx.exp, ctx.level, byDistance);
   ctx.levelCeiling = info.ceiling;
-  if (ctx.minutes !== null || ctx.meters !== null) {
+  if (
+    ctx.type !== "run_walk" &&
+    (ctx.minutes !== null || ctx.meters !== null)
+  ) {
     if (ctx.level > 0)
       addNote(
         ctx,

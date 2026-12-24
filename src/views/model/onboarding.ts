@@ -44,6 +44,7 @@ import {
   AgeInputSchema,
   type AddedGoal,
   BODY_AREA_LABEL,
+  SPARED_AREA_DE,
   BodyWeightSchema,
   environmentOfPlaces,
   experienceOf,
@@ -93,11 +94,13 @@ import {
   RUN_GOAL_LABEL,
   RUN_REF_DISTANCES,
   RUN_REF_WHEN,
+  STAND_NEVER,
   STAND_PAUSE,
   STAND_RECENT,
   STAND_RECENT_RUN,
   STAND_YEARS,
   standNeedsPause,
+  standNever,
   type CardGoal,
   type CardLift,
   type Goal,
@@ -854,7 +857,9 @@ const standQuestions = (
         ? "Wie lange läufst du schon?"
         : "Wie lange trainierst du schon?",
     short: "Erfahrung",
-    answer: labelOf(STAND_YEARS, stand?.years),
+    answer: standNever(stand)
+      ? STAND_NEVER.label
+      : labelOf(STAND_YEARS, stand?.years),
   },
   ...(standNeedsPause(stand)
     ? [
@@ -2373,18 +2378,6 @@ export function proposalSessionsOf(
   }
   return out;
 }
-
-/** A spared area in the accusative, as "Belastet … etwas" needs it. */
-const SPARED_AREA_DE: Record<BodyArea, string> = {
-  shoulder: "deine Schulter",
-  elbow: "deinen Ellbogen",
-  wrist: "dein Handgelenk",
-  neck: "deinen Nacken",
-  lower_back: "deinen unteren Rücken",
-  hip: "deine Hüfte",
-  knee: "dein Knie",
-  ankle: "dein Sprunggelenk",
-};
 
 /**
  * The hint under an exercise that loads a spared area moderately (owner

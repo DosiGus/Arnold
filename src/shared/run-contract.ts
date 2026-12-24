@@ -993,6 +993,8 @@ export const RunViewSchema = z.strictObject({
         pace: z.boolean(),
         lo: z.boolean(),
       }),
+      /** What to do, step by step, in words; only while the run is planned. */
+      steps: z.array(z.string()).optional(),
     })
     .nullable(),
   result: z
@@ -1114,6 +1116,19 @@ export const RunAnalysisResponseSchema = z.strictObject({
       metrics: z.record(z.string(), z.unknown()),
       /** A planned run of a plan that has it (planner pl-2 on). */
       routine: RunRoutineSchema.optional(),
+      /**
+       * A planned run with a planned time: the lengths it can be shortened to
+       * (longest first; `minutes` is what gets stored, `ask` the value to send
+       * for it) and why it ends there.
+       */
+      shorter: z
+        .strictObject({
+          lengths: z.array(
+            z.strictObject({ minutes: positive, ask: positive }),
+          ),
+          limit_reason: z.string().nullable(),
+        })
+        .optional(),
     })
     .nullable(),
   weeks: z.array(
@@ -1213,6 +1228,8 @@ export const RunWeekRunSchema = z.strictObject({
   rpe: z.number().int().nullable(),
   /** Why Arnold changed the session for this week (shortened, converted …). */
   changed: z.boolean(),
+  /** What to do, step by step, in words; planned and proposed runs only. */
+  steps: z.array(z.string()).optional(),
 });
 export type RunWeekRun = z.infer<typeof RunWeekRunSchema>;
 

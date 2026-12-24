@@ -33,6 +33,7 @@ import {
   ArnoldExerciseSchema,
   type ArnoldDataset,
   type ArnoldExercise,
+  type ArnoldPlanAdjustment,
   type ArnoldPlanItem,
   type ArnoldPlanVersion,
 } from "../../shared/arnold-schema-v1.js";
@@ -129,6 +130,8 @@ import {
   easePullUps,
   type BuiltPlan,
 } from "./build-from-picks.js";
+import { carryAdjustments } from "./adjustment-carry.js";
+import { currentAdjustments } from "./adjustment-rules.js";
 import { keptDayMoves, moveUnits, type DayMove } from "./kept-days.js";
 import {
   asStored,
@@ -140,6 +143,7 @@ import {
   planUnderCheck,
   keptDayNotes,
   withBuildRecord,
+  type CheckAnswers,
   type CheckRules,
 } from "./plan-under-check.js";
 import {
@@ -164,13 +168,17 @@ import {
   validatePlanVersion,
 } from "./validation.js";
 import { mobilityValidationIssues } from "./mobility-validation.js";
+import { sparedAreaIssues, trainedItemIds } from "./spared-areas.js";
+import { sparingToday } from "../../analytics/planner/protect-temp.js";
 import { planRunRoutineText } from "../run/routine.js";
 import { localDay } from "../run/views.js";
 import { pastSessions } from "../workout/proposal.js";
+import { PROGRESSION_HISTORY } from "../../analytics/progression.js";
 import { addDays } from "../../analytics/period.js";
 import {
   HISTORY_LOAD_MAX_AGE_DAYS,
   startLoadFromHistory,
+  startLoadFromPlan,
 } from "../../analytics/start-load.js";
 import {
   applyEdit,
@@ -440,6 +448,9 @@ export interface PlanServiceOptions {
   id?: () => string;
 }
 
+/** What stands for a weight the plan leaves to the last training. */
+const LAST_TRAINED = "wie zuletzt trainiert";
+
 /** Top-level audit event per operation. */
 const TOP_EVENT = {
   create_training_plan: "PLAN_CREATED",
@@ -586,7 +597,11 @@ export class TrainingPlanService {
     // Fail closed: never check without the rule inputs.
     if (rules === null) throw plannerFailed();
     const evaluation = this.evaluate(version, dataset, rules);
-    const extra = mobilityValidationIssues(version, dataset);
+    const areas = rules.spared ?? [];
+    const extra = [
+      ...mobilityValidationIssues(version, dataset, { protectedAreas: areas }),
+      ...sparedAreaIssues(version, dataset.exercises, areas, evaluation.mode),
+    ];
     const blocking = (f: Finding) =>
       f.class === "hard" || (f.class === "overridable" && f.status === "open");
     const violations = evaluation.findings
@@ -627,7 +642,7 @@ export class TrainingPlanService {
         this.options.planRules ?? PLAN_RULE_SET,
         planUnderCheck(version, rules, dataset.exercises),
         rules.scaffold,
-        planned ? planned.profile : rules.profile,
+        planned ? sparingToday(planned.profile, rules.spared) : rules.profile,
         // Analysis mode takes no exceptions (Handbuch 4.6, AB-37).
         planned ? rules.overrides : [],
         rules.context,
@@ -652,9 +667,9 @@ export class TrainingPlanService {
   private buildFindings(
     dataset: ArnoldDataset,
     plan: ArnoldPlanVersion,
-    profile: PlannerProfile | null,
+    answers: CheckAnswers,
   ) {
-    const rules = this.rulesFor(dataset, plan, dataset.planItems, profile);
+    const rules = this.rulesFor(dataset, plan, dataset.planItems, answers);
     if (rules?.scaffold?.kind !== "planned") return [];
     return this.evaluate(projectVersion(dataset, plan), dataset, {
       ...rules,
@@ -666,9 +681,9 @@ export class TrainingPlanService {
   private hardFindings(
     dataset: ArnoldDataset,
     plan: ArnoldPlanVersion,
-    profile: PlannerProfile | null,
+    answers: CheckAnswers,
   ): string[] {
-    return this.buildFindings(dataset, plan, profile)
+    return this.buildFindings(dataset, plan, answers)
       .filter((f) => f.class === "hard")
       .map(findingKey);
   }
@@ -680,10 +695,10 @@ export class TrainingPlanService {
   private assertNothingBuiltIn(
     dataset: ArnoldDataset,
     source: ArnoldPlanVersion,
-    profile: PlannerProfile | null,
+    answers: CheckAnswers,
   ) {
     if (source.status === "active") return;
-    const builtIn = this.builtInOf(dataset, source, profile);
+    const builtIn = this.builtInOf(dataset, source, answers);
     if (!builtIn.length) return;
     const projected = projectVersion(dataset, source);
     const reasons = blockingReasons(
@@ -692,7 +707,7 @@ export class TrainingPlanService {
         projected,
         dataset,
         undefined,
-        this.rulesFor(dataset, source, dataset.planItems, profile),
+        this.rulesFor(dataset, source, dataset.planItems, answers),
       ),
     ).filter(({ code }) => builtIn.some((key) => key.startsWith(`${code}|`)));
     throw planError(
@@ -706,13 +721,13 @@ export class TrainingPlanService {
   private builtInOf(
     dataset: ArnoldDataset,
     plan: ArnoldPlanVersion,
-    profile: PlannerProfile | null,
+    answers: CheckAnswers,
   ): readonly string[] {
     return (
       builtInFindings(plan) ??
       (changedSinceBuilt(plan, dataset.plans)
         ? []
-        : this.hardFindings(dataset, plan, profile))
+        : this.hardFindings(dataset, plan, answers))
     );
   }
 
@@ -723,7 +738,7 @@ export class TrainingPlanService {
    * required answers counts as none (the four profile rules fall away).
    * A failing supplier fails the call, it never turns into "no profile".
    */
-  private async checkProfile(context: unknown): Promise<PlannerProfile | null> {
+  private async checkAnswers(context: unknown): Promise<CheckAnswers> {
     if (!this.profileSource) throw plannerFailed();
     let found;
     try {
@@ -735,7 +750,15 @@ export class TrainingPlanService {
         "Die Einrichtung zu diesem Plan ist nicht zugänglich.",
       );
     }
-    return found !== null && found.ok ? found.profile : null;
+    return {
+      profile: found !== null && found.ok ? found.profile : null,
+      spared: found?.spared ?? null,
+    };
+  }
+
+  /** The areas the user spares today; null without a setup (unknown). */
+  async sparedToday(context: unknown): Promise<CheckAnswers["spared"]> {
+    return (await this.checkAnswers(context)).spared;
   }
 
   /**
@@ -749,7 +772,7 @@ export class TrainingPlanService {
     dataset: ArnoldDataset,
     plan: ArnoldPlanVersion,
     items: readonly ArnoldPlanItem[],
-    profile: PlannerProfile | null,
+    answers: CheckAnswers,
   ): CheckRules | null {
     // Stored key order in both paths: the write path checks the model before
     // it passes through jsonb, the read path what came back (asStored).
@@ -801,8 +824,10 @@ export class TrainingPlanService {
         hints_already_reported: [],
         user_changed: changedSinceBuilt(plan, dataset.plans),
         built_in_findings: [...(builtInFindings(plan) ?? [])],
+        trained_item_ids: trainedItemIds(dataset, plan, items),
       },
-      profile: asStored(profile),
+      profile: asStored(answers.profile),
+      spared: answers.spared,
     };
   }
 
@@ -812,8 +837,8 @@ export class TrainingPlanService {
     plan: ArnoldPlanVersion,
     context: unknown,
   ): Promise<CheckRules | null> {
-    const profile = await this.checkProfile(context);
-    return this.rulesFor(dataset, plan, dataset.planItems, profile);
+    const answers = await this.checkAnswers(context);
+    return this.rulesFor(dataset, plan, dataset.planItems, answers);
   }
 
   private newId(): string {
@@ -970,11 +995,15 @@ export class TrainingPlanService {
     );
   }
 
-  async compare(input: {
-    from_plan_version_id: string;
-    to_plan_version_id: string;
-  }): Promise<PlanVersionComparison> {
-    const dataset = hideTemporary(await this.options.store.read());
+  async compare(
+    input: {
+      from_plan_version_id: string;
+      to_plan_version_id: string;
+    },
+    actorContext?: unknown,
+  ): Promise<PlanVersionComparison> {
+    const stored = await this.options.store.read();
+    const dataset = hideTemporary(stored);
     const from = findPlan(dataset, input.from_plan_version_id);
     const to = findPlan(dataset, input.to_plan_version_id);
     if (!from || !to)
@@ -983,16 +1012,46 @@ export class TrainingPlanService {
         "Mindestens eine der beiden Planversionen existiert nicht.",
       );
     const notes = keptDayNotes(to);
+    const adjustments =
+      from.status === "active" &&
+      to.status === "draft" &&
+      currentAdjustments(stored, new Date(this.now())).length
+        ? carryAdjustments(
+            stored,
+            to,
+            this.now(),
+            () => "preview",
+            await this.sparedToday(actorContext),
+          ).map((c) => c.effect)
+        : [];
+    const comparison = comparePlanVersions(
+      projectVersion(dataset, from),
+      projectVersion(dataset, to),
+      {
+        from: summarizeVersion(dataset, from),
+        to: summarizeVersion(dataset, to),
+      },
+    );
     return {
-      ...comparePlanVersions(
-        projectVersion(dataset, from),
-        projectVersion(dataset, to),
-        {
-          from: summarizeVersion(dataset, from),
-          to: summarizeVersion(dataset, to),
-        },
+      ...comparison,
+      // Without a weight in the plan the training proposes the last one: a
+      // gap would be the wrong thing to show.
+      changes: comparison.changes.map((c) =>
+        c.field === "target_load_kg" &&
+        c.after === null &&
+        c.exercise_id !== null &&
+        pastSessions(dataset, c.exercise_id, {}, PROGRESSION_HISTORY).some(
+          (s) => !s.lighter && s.sets.some((set) => set.load_kg !== null),
+        )
+          ? {
+              ...c,
+              after: LAST_TRAINED,
+              label: c.label.replace(/nicht gesetzt$/, LAST_TRAINED),
+            }
+          : c,
       ),
       ...(notes.length ? { kept_days: [...notes] } : {}),
+      ...(adjustments.length ? { adjustments } : {}),
     };
   }
 
@@ -1070,7 +1129,7 @@ export class TrainingPlanService {
     dataset: ArnoldDataset,
     actorContext: unknown,
   ): Promise<EditorSlot[]> {
-    const profile = await this.checkProfile(actorContext);
+    const { profile } = await this.checkAnswers(actorContext);
     if (profile === null || profile.path !== "arnold_plan") return [];
     const catalog = catalogForPlanner(dataset);
     const now = new Date(this.now());
@@ -1142,7 +1201,7 @@ export class TrainingPlanService {
       }
       const startLoads = await this.draftStartLoads(operation, context);
       // Route v2: the profile for the check, before the transaction.
-      const profile = await this.checkProfile(context);
+      const answers = await this.checkAnswers(context);
       const outcome = await commitWrite<PlanWriteResult>({
         trackerId: this.options.trackerId,
         store: this.options.store,
@@ -1158,7 +1217,8 @@ export class TrainingPlanService {
             actor,
             now,
             startLoads,
-            profile,
+            answers,
+            dataset,
           ),
       });
       return PlanWriteResponseSchema.parse({
@@ -1377,6 +1437,7 @@ export class TrainingPlanService {
           : { explanation: input.explanation }),
       },
       context,
+      await this.draftStartLoads("create_training_plan", context),
     );
   }
 
@@ -1397,6 +1458,8 @@ export class TrainingPlanService {
   async createFromScaffold(
     input: CreateFromScaffoldInput,
     context?: unknown,
+    /** Estimates for weights nobody stated; the setup fills in its own. */
+    startLoads: DraftStartLoads | null = null,
   ): Promise<PlanWriteResponse> {
     const operation = "create_training_plan" as const;
     const requestId =
@@ -1421,6 +1484,7 @@ export class TrainingPlanService {
           dataset,
           actor,
           this.now(),
+          startLoads,
         );
         return PlanWriteResponseSchema.parse({
           ok: true,
@@ -1468,6 +1532,7 @@ export class TrainingPlanService {
             hideTemporary(dataset),
             actor,
             now,
+            startLoads,
           ),
       });
       return PlanWriteResponseSchema.parse({
@@ -1533,7 +1598,10 @@ export class TrainingPlanService {
       finalizeModel(target, now);
     };
     const findings = (of: DraftModel, codes: readonly string[] = []) =>
-      this.buildFindings(this.candidateDataset(dataset, of), of.plan, profile)
+      this.buildFindings(this.candidateDataset(dataset, of), of.plan, {
+        profile,
+        spared: null,
+      })
         .filter((f) => f.class === "hard" || codes.includes(f.code))
         .map(findingKey);
     const builtIn = findings(model);
@@ -1607,10 +1675,16 @@ export class TrainingPlanService {
     dataset: ArnoldDataset,
     actor: Actor,
     now: string,
+    startLoads: DraftStartLoads | null,
   ): CommitPlan<PlanWriteResult> {
     const { built } = input;
     const warnings: string[] = [...(input.notes ?? [])];
-    const ctx: EditContext = { dataset, now, id: () => this.newId() };
+    const ctx: EditContext = {
+      dataset,
+      now,
+      id: () => this.newId(),
+      ...this.loadsFor(dataset, now, startLoads, true),
+    };
     // B-01: names as built, each once; no numbering.
     assertUniqueNames(built);
     // A-1: every unit of the scaffold plan has its weekday (the planner
@@ -1858,7 +1932,12 @@ export class TrainingPlanService {
     // B-14 (OR-76): an exception with a quantity takes the number of its
     // finding when the caller names none; finalizeModel puts the version's
     // own row first.
-    if (this.fillOverrideValues(dataset, model, scaffold.profile))
+    if (
+      this.fillOverrideValues(dataset, model, {
+        profile: scaffold.profile,
+        spared: null,
+      })
+    )
       changes[0] = { table: "plans", before: null, after: model.plan };
     const candidate = this.candidateDataset(dataset, model);
     const projected = projectVersion(candidate, model.plan);
@@ -1870,7 +1949,7 @@ export class TrainingPlanService {
         candidate,
         model.plan,
         [...model.items.values()].map((state) => state.current),
-        scaffold.profile,
+        { profile: scaffold.profile, spared: null },
       ),
     );
     this.assertStorable(validation);
@@ -1907,7 +1986,7 @@ export class TrainingPlanService {
   }
 
   /**
-   * The start weights for an edit of a draft: the setup's proposal and every
+   * The start weights for a new plan or an edit of a draft: the setup's proposal and every
    * later draft of the same account, estimated from its stored answers; null
    * without a setup to estimate from. Read before the transaction; the
    * fingerprint stays over the input, so a repeated request replays its stored
@@ -1918,7 +1997,12 @@ export class TrainingPlanService {
     operation: PlanWriteOperation,
     context: unknown,
   ): Promise<DraftStartLoads | null> {
-    if (operation !== "update_plan_draft" || !this.startLoads) return null;
+    if (
+      (operation !== "update_plan_draft" &&
+        operation !== "create_training_plan") ||
+      !this.startLoads
+    )
+      return null;
     try {
       return await this.startLoads(context);
     } catch (error) {
@@ -1928,6 +2012,64 @@ export class TrainingPlanService {
         "Die Einrichtung zu diesem Entwurf ist nicht zugänglich.",
       );
     }
+  }
+
+  /**
+   * Where a position without a weight takes one from: in a new plan the
+   * active plan first (its weights stay, unless they were only estimated),
+   * then the user's own recent history, and only then the estimate.
+   */
+  private loadsFor(
+    dataset: ArnoldDataset,
+    now: string,
+    startLoads: DraftStartLoads | null,
+    newPlan: boolean,
+  ): Partial<EditContext> {
+    const today = localDay(now, checkTimezone(dataset));
+    const active = newPlan ? activePlan(dataset) : null;
+    const planned = active
+      ? dataset.planItems.filter(
+          (i) =>
+            i.plan_version_id === active.plan_version_id &&
+            i.status === "active",
+        )
+      : [];
+    const exercises = new Map(dataset.exercises.map((e) => [e.exercise_id, e]));
+    const isEstimate = (item: ArnoldPlanItem) => {
+      const exercise = exercises.get(item.exercise_id);
+      return (
+        !!exercise &&
+        startLoads?.estimate(item, exercise) === item.target_load_kg
+      );
+    };
+    return {
+      ...(planned.length
+        ? {
+            planLoad: (item: ArnoldPlanItem) =>
+              startLoadFromPlan({
+                positions: planned.filter(
+                  (i) => i.exercise_id === item.exercise_id,
+                ),
+                position: item,
+                isEstimate,
+              }),
+          }
+        : {}),
+      ownLoad: (item: ArnoldPlanItem) =>
+        startLoadFromHistory({
+          sessions: pastSessions(
+            dataset,
+            item.exercise_id,
+            // Nothing older counts, so nothing older is searched.
+            { from: addDays(today, -HISTORY_LOAD_MAX_AGE_DAYS) },
+            Number.MAX_SAFE_INTEGER,
+          ),
+          position: item,
+          today,
+        }),
+      ...(startLoads ? { startLoad: startLoads.estimate } : {}),
+      ...(startLoads?.reps ? { cappedReps: startLoads.reps } : {}),
+    };
   }
 
   /**
@@ -1943,7 +2085,9 @@ export class TrainingPlanService {
     actor: Actor,
     now: string,
     startLoads: DraftStartLoads | null = null,
-    profile: PlannerProfile | null = null,
+    answers: CheckAnswers = { profile: null, spared: null },
+    /** With the temporary versions, for the adjustments an activation moves. */
+    stored: ArnoldDataset = dataset,
   ): CommitPlan<PlanWriteResult> {
     const warnings: string[] = [];
     // B11: the user's own exercises are created in the same write as the plan.
@@ -1964,30 +2108,15 @@ export class TrainingPlanService {
       dataset,
       now,
       id: () => this.newId(),
-      // The user's own recent history goes before any estimate.
-      ...(operation === "update_plan_draft"
-        ? {
-            ownLoad: (item: ArnoldPlanItem) =>
-              startLoadFromHistory({
-                sessions: pastSessions(
-                  dataset,
-                  item.exercise_id,
-                  // Nothing older counts, so nothing older is searched.
-                  {
-                    from: addDays(
-                      localDay(now, checkTimezone(dataset)),
-                      -HISTORY_LOAD_MAX_AGE_DAYS,
-                    ),
-                  },
-                  Number.MAX_SAFE_INTEGER,
-                ),
-                position: item,
-                today: localDay(now, checkTimezone(dataset)),
-              }),
-          }
+      ...(operation === "update_plan_draft" ||
+      operation === "create_training_plan"
+        ? this.loadsFor(
+            dataset,
+            now,
+            startLoads,
+            operation === "create_training_plan",
+          )
         : {}),
-      ...(startLoads ? { startLoad: startLoads.estimate } : {}),
-      ...(startLoads?.reps ? { cappedReps: startLoads.reps } : {}),
     };
 
     if (
@@ -2000,7 +2129,8 @@ export class TrainingPlanService {
         dataset,
         actor,
         now,
-        profile,
+        answers,
+        stored,
       );
 
     let model: DraftModel;
@@ -2034,14 +2164,14 @@ export class TrainingPlanService {
           "Die Quell-Planversion existiert nicht.",
         );
       if (parsed.as_new_family)
-        this.assertNothingBuiltIn(dataset, source, profile);
+        this.assertNothingBuiltIn(dataset, source, answers);
       model = deriveDraft(ctx, source, {
         asNewFamily: parsed.as_new_family,
         name: parsed.name,
       });
       basedOn = source.plan_version_id;
       changeSource = projectVersion(dataset, source);
-      builtIn = () => this.builtInOf(dataset, source, profile);
+      builtIn = () => this.builtInOf(dataset, source, answers);
       if (!model.sessionOrder.length && !model.runOrder.length)
         throw planError(
           "VALIDATION_ERROR",
@@ -2076,12 +2206,12 @@ export class TrainingPlanService {
       basedOn = null;
       builtIn = () =>
         builtInAfter(
-          this.builtInOf(dataset, plan, profile),
-          this.hardFindings(dataset, plan, profile),
+          this.builtInOf(dataset, plan, answers),
+          this.hardFindings(dataset, plan, answers),
           this.hardFindings(
             this.candidateDataset(dataset, model),
             model.plan,
-            profile,
+            answers,
           ),
           parsed.edits,
         );
@@ -2118,8 +2248,8 @@ export class TrainingPlanService {
     // An exception with a quantity first takes the number of its finding as
     // `value`, or keeps a smaller one (B-14, OR-78), so the check below sees
     // what will be stored.
-    const filled = this.fillOverrideValues(dataset, model, profile);
-    const unusedCodes = this.dropUnusedOverrides(dataset, model, profile);
+    const filled = this.fillOverrideValues(dataset, model, answers);
+    const unusedCodes = this.dropUnusedOverrides(dataset, model, answers);
     // finalizeModel puts the version's own row first.
     if (unusedCodes.length || filled)
       changes[0] = {
@@ -2141,7 +2271,7 @@ export class TrainingPlanService {
         dataset,
         model.plan,
         [...model.items.values()].map((state) => state.current),
-        profile,
+        answers,
       ),
     );
     // A draft may be saved while incomplete, with findings of the plan check
@@ -2187,7 +2317,7 @@ export class TrainingPlanService {
   private fillOverrideValues(
     dataset: ArnoldDataset,
     model: DraftModel,
-    profile: PlannerProfile | null,
+    answers: CheckAnswers,
   ): boolean {
     const keyOf = (o: Override) => `${o.code}|${scopeKey(o.scope)}`;
     const kept = new Set((model.planOriginal?.overrides ?? []).map(keyOf));
@@ -2200,7 +2330,7 @@ export class TrainingPlanService {
       dataset,
       model.plan,
       [...model.items.values()].map((state) => state.current),
-      profile,
+      answers,
     );
     if (rules === null) return false;
     const findings = this.evaluate(
@@ -2244,7 +2374,7 @@ export class TrainingPlanService {
   private dropUnusedOverrides(
     dataset: ArnoldDataset,
     model: DraftModel,
-    profile: PlannerProfile | null,
+    answers: CheckAnswers,
   ): string[] {
     const keyOf = (o: Override) => `${o.code}|${scopeKey(o.scope)}`;
     const kept = new Set((model.planOriginal?.overrides ?? []).map(keyOf));
@@ -2254,7 +2384,7 @@ export class TrainingPlanService {
       dataset,
       model.plan,
       [...model.items.values()].map((state) => state.current),
-      profile,
+      answers,
     );
     if (rules === null) return [];
     const unused = new Set(
@@ -2456,7 +2586,8 @@ export class TrainingPlanService {
     dataset: ArnoldDataset,
     actor: Actor,
     now: string,
-    profile: PlannerProfile | null = null,
+    answers: CheckAnswers = { profile: null, spared: null },
+    stored: ArnoldDataset = dataset,
   ): CommitPlan<PlanWriteResult> {
     const parsed =
       operation === "activate_training_plan"
@@ -2571,7 +2702,7 @@ export class TrainingPlanService {
       projected,
       dataset,
       undefined,
-      this.rulesFor(dataset, plan, dataset.planItems, profile),
+      this.rulesFor(dataset, plan, dataset.planItems, answers),
     );
     if (!validation.valid) {
       const reasons = blockingReasons(projected, validation);
@@ -2663,6 +2794,51 @@ export class TrainingPlanService {
       ),
     );
 
+    // A confirmed adjustment for a while follows the new plan in the same
+    // write; one that cannot is named in the answer.
+    const carried = carryAdjustments(
+      stored,
+      plan,
+      now,
+      () => this.newId(),
+      answers.spared,
+    );
+    for (const { before, after, effect, changes: rows } of carried) {
+      changes.push(...rows);
+      if (effect.outcome === "unchanged") continue;
+      const event = (
+        type: AuditEvent["event_type"],
+        a: ArnoldPlanAdjustment,
+        previous: number | null,
+        next: number,
+        fields: Record<string, { before: unknown; after: unknown }>,
+      ) =>
+        this.event(type, a.plan_adjustment_id, parsed.request_id, actor, now, {
+          previous,
+          next,
+          fields,
+        });
+      audit.push(
+        event(
+          "PLAN_ADJUSTMENT_CANCELLED",
+          before,
+          before.row_revision,
+          before.row_revision + 1,
+          { status: { before: before.status, after: "cancelled" } },
+        ),
+      );
+      if (after)
+        audit.push(
+          event("PLAN_ADJUSTMENT_CREATED", after, null, 1, {
+            status: { before: null, after: after.status },
+            base_plan_version_id: {
+              before: before.base_plan_version_id,
+              after: after.base_plan_version_id,
+            },
+          }),
+        );
+    }
+
     return {
       changes,
       result: {
@@ -2690,6 +2866,9 @@ export class TrainingPlanService {
               : null,
           archived_at_utc: archivedAt,
           verified: true,
+          ...(carried.length
+            ? { adjustments: carried.map((c) => c.effect) }
+            : {}),
         },
         validation: { ...validation, status: "active", activatable: false },
         changes: [],

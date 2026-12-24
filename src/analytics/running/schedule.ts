@@ -19,7 +19,13 @@ import {
   type SpacingEntry,
 } from "../planner/spacing.js";
 import { isHardRun, legLoadOn, type StrengthDay } from "./interference.js";
-import { buildRunPrescription, type RunPlan } from "./prescription.js";
+import {
+  buildRunPrescription,
+  runWalkShortestMinutes,
+  runWalkStartMinutes,
+  type RunPlan,
+} from "./prescription.js";
+import { POST_RACE_FIRST_RUN_MAX_MIN } from "../planner/constants.js";
 import type { TempoZones } from "./vdot.js";
 import type { HrZones } from "./zones.js";
 import {
@@ -34,8 +40,10 @@ import {
   dayLabel,
   EASY_SHARE_MIN,
   floor5,
+  inRecovery,
   LONG_GROWTH_MAX_MIN,
   longShareMax,
+  minutesBetween,
   weekContext,
   weekdayOf,
   type WeekContext,
@@ -156,6 +164,11 @@ interface Item {
   plan: Extract<RunPlan, { ok: true }> | null;
   /** Longest the run may be this week from its stored minutes; absent = no range. */
   upper?: number;
+  /** Longest at all this week (the first run after a race); absent = no such limit. */
+  most?: number;
+  /** Level before this week, and whether the adaptation raised it now. */
+  readonly before: number;
+  readonly raised: boolean;
 }
 
 const spanOf = (type: RunType, exp: WeekContext["experience"]) =>
@@ -219,8 +232,17 @@ export function scheduleRunWeek(input: ScheduleRunWeekInput): RunWeekSchedule {
   const context = weekContext({
     ...input,
     has_strength: input.has_strength ?? (input.strength_days ?? []).length > 0,
+    plan_runs:
+      input.plan_runs ??
+      input.sessions.map((s) => ({
+        run_type: s.run_type,
+        level: s.level ?? s.template.level,
+      })),
   });
   const exp = context.length_experience;
+  /** Run-walk keeps its rhythm in a deload week, the other runs get shorter. */
+  const expOf = (type: RunType) =>
+    type === "run_walk" ? context.walk_experience : exp;
   const strength = input.strength_days ?? [];
   const notes: WeekNote[] = [...context.notes];
   const dropped: { session_id: string; reason: string }[] = [];
@@ -272,6 +294,8 @@ export function scheduleRunWeek(input: ScheduleRunWeekInput): RunWeekSchedule {
       text: `${dayLabel(context.race_date)}: Wettkampftag. Arnold plant an diesem Tag nichts anderes und am Vortag keine harte Einheit.`,
     });
   }
+  // The day after a race is free of running (F103), as in the planner's week.
+  for (const r of context.recoveries) occupied.add(addDays(r.date, 1));
   const freeDays = window.filter((date) => !occupied.has(date));
   for (const run of fixed)
     notes.push({
@@ -316,14 +340,26 @@ export function scheduleRunWeek(input: ScheduleRunWeekInput): RunWeekSchedule {
     const decision = adaptRunLevel({
       run_type: session.run_type,
       level: session.level ?? session.template.level,
-      experience: exp,
+      experience: expOf(session.run_type),
       environment,
       has_paces: (input.paces ?? null) !== null,
       pain_next_day: input.pain_next_day ?? null,
       zone_source: input.hr_zones?.source,
       history,
     });
-    if (
+    // A deload week keeps the run-walk level and takes repetitions away; the
+    // step up comes with the week after.
+    const wait =
+      context.deload &&
+      session.run_type === "run_walk" &&
+      (decision.decision === "next" || decision.ask_pain_next_day);
+    if (wait)
+      notes.push({
+        code: "adaptation",
+        session_id: session.session_id,
+        text: `${session.session_name}: In der Entlastungswoche bleibt deine Stufe gleich, nur mit weniger Wiederholungen.`,
+      });
+    else if (
       decision.decision !== "hold" ||
       decision.ask_pain_next_day ||
       decision.easy_too_hard ||
@@ -337,7 +373,9 @@ export function scheduleRunWeek(input: ScheduleRunWeekInput): RunWeekSchedule {
     return {
       session,
       type: session.run_type,
-      level: decision.level,
+      level: wait ? decision.previous_level : decision.level,
+      before: decision.previous_level,
+      raised: !wait && decision.decision === "next",
       minutes: null,
       environment,
       date: null,
@@ -390,8 +428,19 @@ export function scheduleRunWeek(input: ScheduleRunWeekInput): RunWeekSchedule {
 
   /* too many hard sessions for this week: easy instead */
   const fixedHard = fixedPlan.filter((run) => isHardRun(run.run_type)).length;
+  /** The note of a level the run does not have this week after all. */
+  const dropRaise = (item: Item) => {
+    if (!item.raised) return;
+    for (let i = notes.length - 1; i >= 0; i--)
+      if (
+        notes[i]!.code === "adaptation" &&
+        notes[i]!.session_id === item.session.session_id
+      )
+        notes.splice(i, 1);
+  };
   const convert = (item: Item, why: string) => {
     const to: RunType = context.beginner_first_weeks ? "strides" : "base";
+    dropRaise(item);
     notes.push({
       code: "session_converted",
       session_id: item.session.session_id,
@@ -414,30 +463,64 @@ export function scheduleRunWeek(input: ScheduleRunWeekInput): RunWeekSchedule {
     }
 
   /* placement */
+  const AFTER_RACE = "Nach dem Wettkampf erholst du dich erst.";
+  const recovering = (dates: readonly string[]) =>
+    dates.some((date) => inRecovery(context.recoveries, date));
   for (;;) {
     if (place(items, freeDays, context, input, history, fixedPlan, strength))
       break;
     const hard = [...items].reverse().find((item) => isHardRun(item.type));
+    const long = items.find((item) => item.type === "long");
     if (hard)
       convert(
         hard,
-        "Kein Tag erfüllt die Abstandsregeln (48 Stunden zwischen harten Einheiten, nicht nach dem langen Lauf oder einem schweren Beintag).",
+        recovering(freeDays)
+          ? AFTER_RACE
+          : "Kein Tag erfüllt die Abstandsregeln (48 Stunden zwischen harten Einheiten, nicht nach dem langen Lauf oder einem schweren Beintag).",
       );
+    else if (long && recovering(freeDays)) convert(long, AFTER_RACE);
     else {
       const last = items.pop()!;
       drop(last.session, "Kein passender Tag frei.");
     }
   }
 
+  /* the first run after a race: easy and short (F103) */
+  for (const race of context.recoveries) {
+    const after = (date: string) => compareDate(date, race.date) > 0;
+    const first = items
+      .filter((item) => after(item.date!))
+      .sort((a, b) => compareDate(a.date!, b.date!))[0];
+    const earlier = [
+      ...history.map((run) => run.workout_date_local),
+      ...fixed.map((run) => run.date),
+    ].some((date) => after(date) && compareDate(date, first?.date ?? date) < 0);
+    if (!first || earlier) continue;
+    if (!["base", "recovery", "run_walk"].includes(first.type))
+      convert(first, AFTER_RACE);
+    first.most = POST_RACE_FIRST_RUN_MAX_MIN;
+  }
+
   /* minutes: volume, long run, 80/20 */
   const build = (item: Item) => {
+    buildPlain(item);
+    const long = () => (item.plan?.summary.total_s ?? 0) > item.most! * 60;
+    if (item.most === undefined || !long()) return;
+    // Whole repetitions can end a little over the wanted minutes.
+    for (let minutes = item.most; minutes > item.most - 5; minutes--) {
+      item.minutes = minutes;
+      buildPlain(item);
+      if (!long()) return;
+    }
+  };
+  const buildPlain = (item: Item) => {
     const planOf = (environment: RunEnvironment) =>
       buildRunPrescription({
         run_type: item.type,
         environment,
-        experience: exp,
+        experience: expOf(item.type),
         experience_known:
-          exp === context.experience &&
+          expOf(item.type) === context.experience &&
           input.profile.running_experience_months !== null,
         level: item.level,
         minutes: item.minutes,
@@ -464,16 +547,19 @@ export function scheduleRunWeek(input: ScheduleRunWeekInput): RunWeekSchedule {
     ) {
       build(item);
       const total = (item.plan?.summary.total_s ?? 0) / 60;
-      const upper = grownMinutesMax({
-        run_type: item.type,
-        range,
-        level: item.level,
-        growth: item.session.growth,
-        context,
-      });
+      const upper = Math.min(
+        grownMinutesMax({
+          run_type: item.type,
+          range,
+          level: item.level,
+          growth: item.session.growth,
+          context,
+        }),
+        item.most ?? Number.POSITIVE_INFINITY,
+      );
       item.upper = upper;
       if (total > upper) item.minutes = upper;
-      else if (total < range[0]) item.minutes = range[0];
+      else if (total < range[0]) item.minutes = Math.min(range[0], upper);
     }
   }
   // A run without a duration (a free run without a target) is unknown, not 0
@@ -492,6 +578,52 @@ export function scheduleRunWeek(input: ScheduleRunWeekInput): RunWeekSchedule {
     (sum, run) => sum + (run.intense_minutes ?? 0),
     0,
   );
+  /**
+   * Shortest a run-walk unit gets, its level kept: the length the units start
+   * with in a new plan or where the user ran as much lately (a missed run
+   * takes nothing away), else and in a deload week or taper the fewest
+   * repetitions.
+   */
+  const walkExp = context.walk_experience;
+  const usedTo = Math.max(
+    ...[0, 7, 14, 21].map(
+      (ago) =>
+        minutesBetween(
+          history,
+          addDays(today, -ago - 7),
+          addDays(today, -ago - 1),
+        ).minutes,
+    ),
+  );
+  const startFits =
+    context.reentry === "new" ||
+    fixedMinutes + items.length * runWalkStartMinutes(walkExp) <= usedTo;
+  const leastRepeats = (item: Item) => {
+    const least = runWalkShortestMinutes(walkExp, item.level);
+    return context.deload || context.phase === "taper" || !startFits
+      ? least
+      : Math.max(
+          least,
+          Math.min(
+            runWalkStartMinutes(walkExp),
+            item.session.template.minutes?.[0] ?? Number.POSITIVE_INFINITY,
+          ),
+        );
+  };
+  /** Its minutes with one repetition less; null at the shortest. */
+  const fewerRepeats = (item: Item): number | null => {
+    const from = minutesOf(item);
+    const least = leastRepeats(item);
+    const probe: Item = { ...item };
+    for (let m = Math.ceil(from) - 1; m >= Math.floor(least); m--) {
+      probe.minutes = m;
+      build(probe);
+      const minutes = minutesOf(probe);
+      if (minutes < least - 1e-6) return null;
+      if (minutes < from - 1e-6) return minutes;
+    }
+    return null;
+  };
   const removeItem = (item: Item, reason: string) => {
     items.splice(items.indexOf(item), 1);
     drop(item.session, reason);
@@ -548,6 +680,20 @@ export function scheduleRunWeek(input: ScheduleRunWeekInput): RunWeekSchedule {
     return false;
   };
 
+  // Little running: the other runs are at their shortest length already,
+  // run-walk units give repetitions until the volume fits.
+  if (little) {
+    items.forEach(build);
+    for (;;) {
+      if (totalMinutes() <= context.volume.minutes + 1e-6) break;
+      const longest = items
+        .filter((i) => i.type === "run_walk" && fewerRepeats(i) !== null)
+        .sort((a, b) => minutesOf(b) - minutesOf(a))[0];
+      if (!longest) break;
+      longest.minutes = fewerRepeats(longest);
+      build(longest);
+    }
+  }
   // Little running: the runs are already at their usual shortest length.
   let keepsRuns = little;
   for (let guard = 0; guard < 1000; guard++) {
@@ -580,13 +726,19 @@ export function scheduleRunWeek(input: ScheduleRunWeekInput): RunWeekSchedule {
       return spanOf(item.type, exp)?.min ?? null;
     };
     const slackOf = (item: Item) => {
+      if (item.type === "run_walk")
+        return fewerRepeats(item) === null
+          ? 0
+          : minutesOf(item) - leastRepeats(item);
       const minimum = minimumOf(item);
       return minimum === null ? 0 : Math.max(0, minutesOf(item) - minimum);
     };
     // Level as built (the prescription caps it at the run type's ceiling);
     // continuous runs are shortened by minutes, not by level.
     const levelOf = (item: Item) =>
-      spanOf(item.type, exp) !== null || item.type === "tempo"
+      spanOf(item.type, exp) !== null ||
+      item.type === "tempo" ||
+      item.type === "run_walk"
         ? 0
         : item.plan!.summary.level;
     const shortenLong = (item: Item, limit: number, why: string) => {
@@ -712,7 +864,9 @@ export function scheduleRunWeek(input: ScheduleRunWeekInput): RunWeekSchedule {
         (item) => slackOf(item) > 0 || levelOf(item) > 0,
       );
       if (shrinkable) {
-        if (slackOf(shrinkable) > 0) {
+        if (shrinkable.type === "run_walk")
+          shrinkable.minutes = fewerRepeats(shrinkable);
+        else if (slackOf(shrinkable) > 0) {
           const cut = Math.min(slackOf(shrinkable), Math.ceil(over / 5) * 5);
           shrinkable.minutes = minutesOf(shrinkable) - cut;
         } else {
@@ -840,7 +994,12 @@ export function scheduleRunWeek(input: ScheduleRunWeekInput): RunWeekSchedule {
       item.type !== item.session.run_type &&
       (isHardRun(item.session.run_type) || item.session.run_type === "long"),
   );
-  if (waiting && context.phase !== "taper" && !context.deload) {
+  if (
+    waiting &&
+    context.phase !== "taper" &&
+    !context.deload &&
+    !context.after_race
+  ) {
     const easy = items.filter(
       (item) => item.type === "base" || item.type === "strides",
     );
@@ -891,6 +1050,24 @@ export function scheduleRunWeek(input: ScheduleRunWeekInput): RunWeekSchedule {
         ),
         notes,
       });
+  }
+
+  // A level the volume or the easy share took back at once: neither the step
+  // up nor more than one note, and none when the level is that of last week.
+  for (const item of items) {
+    const own = (n: WeekNote) =>
+      n.code === "level_lowered" && n.session_id === item.session.session_id;
+    if (!notes.some(own)) continue;
+    dropRaise(item);
+    let keep =
+      item.type !== item.session.run_type ||
+      item.plan === null ||
+      item.plan.summary.level < item.before;
+    for (let i = notes.length - 1; i >= 0; i--) {
+      if (!own(notes[i]!)) continue;
+      if (!keep) notes.splice(i, 1);
+      keep = false;
+    }
   }
 
   // Runs longer than their stored start: say so, with the reason.
@@ -1003,13 +1180,15 @@ function keptNotes(
   const { minutes: cap, reference_minutes: before, basis } = context.volume;
   const why = context.deload
     ? "Entlastungswoche"
-    : context.reentry === "new"
-      ? "Zum Start"
-      : context.reentry !== "none"
-        ? "Nach der Pause"
-        : basis === "previous_week" || basis === "before_deload"
-          ? `In den sieben Tagen davor waren es ${before} Minuten`
-          : "Dein Ausgangsumfang ist klein";
+    : context.after_race
+      ? "Nach dem Wettkampf"
+      : context.reentry === "new"
+        ? "Zum Start"
+        : context.reentry !== "none"
+          ? "Nach der Pause"
+          : basis === "previous_week" || basis === "before_deload"
+            ? `In den sieben Tagen davor waren es ${before} Minuten`
+            : "Dein Ausgangsumfang ist klein";
   const kept =
     runs === 1
       ? "Dein Lauf bleibt im Plan, kurz und locker"
@@ -1029,7 +1208,9 @@ function keptNotes(
     ? ""
     : context.deload
       ? " Intervalle und lange Läufe kommen nach der Entlastungswoche wieder."
-      : " Intervalle und lange Läufe kommen wieder, wenn du mehr läufst.";
+      : context.after_race
+        ? " Intervalle und lange Läufe kommen wieder, wenn du dich erholt hast."
+        : " Intervalle und lange Läufe kommen wieder, wenn du mehr läufst.";
   // The context's note names the usual cut of a deload week: untrue here.
   if (context.deload && over) {
     const i = notes.findIndex((n) => n.code === "deload");
@@ -1133,6 +1314,11 @@ function place(
     );
   };
   const ok = (item: Item, date: string) => {
+    if (
+      (isHardRun(item.type) || item.type === "long") &&
+      inRecovery(context.recoveries, date)
+    )
+      return false;
     if (isHardRun(item.type)) {
       if (
         hardDates().some((d) =>

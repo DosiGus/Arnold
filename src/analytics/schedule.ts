@@ -4,6 +4,7 @@
  * The overview, the training card, the chat text and the mobility after
  * strength all read this one answer.
  */
+import { leftOutOn } from "./adjusted-days.js";
 import { addDays, compareDate, weekStart } from "./period.js";
 
 export type ScheduleSession = Readonly<{
@@ -32,6 +33,15 @@ export type StrengthSchedule = Readonly<{
    * for a while is over.
    */
   then?: Readonly<{ from: string; sessions: readonly ScheduleSession[] }>;
+  /**
+   * Days on which an adjustment for a while applied, with the sessions it
+   * kept: what it left out was not due there.
+   */
+  adjusted?: readonly Readonly<{
+    from: string;
+    to: string;
+    session_ids: ReadonlySet<string>;
+  }>[];
 }>;
 
 export type ScheduledUnit = Readonly<{ session_id: string; date: string }>;
@@ -93,12 +103,16 @@ export function scheduledSession(
       trainedAhead(s, before)
     );
   };
+  const dueOn = (s: ScheduleSession, date: string) =>
+    !leftOutOn(schedule.adjusted ?? [], date, s.session_id);
   const openOn = (date: string, until: string) => {
     const monday = weekStart(date);
     const weekday = isoWeekdayOf(date);
     return sessionsOn(date).find(
       (s) =>
         s.weekday === weekday &&
+        // Only for days gone by; the days ahead go by `sessionsOn`.
+        (compareDate(date, today) >= 0 || dueOn(s, date)) &&
         !trainedBetween(s, monday, until) &&
         !(weekday === 1 && trainedAhead(s, monday)),
     );

@@ -336,9 +336,25 @@ export function planLimitsOf(
     );
 
   // Movements no exercise of the week covers.
-  const missing = noticesOf("pattern_week_uncovered")
+  const uncovered = noticesOf("pattern_week_uncovered")
     .map((n) => String(n.data.patterns).split(",") as Pattern[])
     .filter((need) => !need.some((p) => facts.patterns.has(p)));
+  // The bar is there, only pull-ups are too hard for this beginner so far:
+  // rows take their place (`EASIER_MOVEMENT`).
+  const pullUpsTooHard =
+    template.levels.strength === "beginner" &&
+    profile.pull_ups_known !== true &&
+    (profile.environment === "outdoor" ||
+      (profile.environment === "home" &&
+        profile.equipment.includes("pull_up_bar"))) &&
+    facts.patterns.has("pull_horizontal");
+  const missing = uncovered.filter(
+    (need) => !(pullUpsTooHard && need.includes("pull_vertical")),
+  );
+  if (missing.length < uncovered.length && facts.strength_sessions > 0)
+    out.push(
+      "Klimmzüge sind für den Anfang meist noch zu schwer, darum stehen Ruderübungen im Plan. Mit einem Widerstandsband geht auch Ziehen von oben.",
+    );
   if (missing.length > 0 && facts.strength_sessions > 0) {
     const names = [
       ...new Set(

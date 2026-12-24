@@ -101,9 +101,21 @@ export type OfferNote = {
   /** "Move" has no button of its own: it is talked through in the chat. */
   talk: { label: string; sentence: string } | null;
   noLabel: string;
+  /** The advice to see a doctor: comes before every other offer. */
+  urgent?: true;
   /** Only a note (no question): shown with "Verstanden", nothing is sent. */
   notice?: boolean;
 };
+
+/**
+ * The offer the overview shows: the first of this visit (`first`), but the
+ * advice to see a doctor as soon as it is there.
+ */
+export const offerToShow = (
+  offers: readonly OfferNote[],
+  first: string | undefined,
+): OfferNote | undefined =>
+  offers.find((o) => o.urgent) ?? offers.find((o) => o.offerId === first);
 
 /** Offer id of the one-time offer for old plans (`plan_rules_offer`). */
 export const PLAN_RULES_OFFER_ID = "plan-rules-offer";
@@ -168,16 +180,38 @@ export function planRulesOfferNote(
     : null;
 }
 
-const REVIEW_TITLE: Record<ReviewOfferView["kind"], string> = {
-  ladder_step: "Nächste Stufe?",
-  plateau: "Es stockt bei einer Übung",
+const REVIEW_TITLE: Record<
+  Exclude<ReviewOfferView["kind"], "ladder_step" | "plateau" | "lighter_week">,
+  string
+> = {
   plan_review: "Plan prüfen?",
   exercise_refresh: "Übungen auffrischen?",
   plan_rebuild: "Plan neu aufbauen?",
   declared_mismatch: "Passt dein Plan noch?",
   step_goal: "Dein Schrittziel",
-  lighter_week: "Leichtere Woche?",
 };
+
+/** The title says what the offer is about: the exercise, and never a lighter
+ * week above a text that offers none. */
+function reviewTitle(o: ReviewOfferView, exercise: string | null): string {
+  switch (o.kind) {
+    case "ladder_step":
+      return exercise ? `Nächste Stufe bei „${exercise}“?` : "Nächste Stufe?";
+    case "plateau":
+      if (o.finding === "lighter_week") return "Leichtere Woche?";
+      return exercise
+        ? `Es stockt bei „${exercise}“`
+        : "Es stockt bei einer Übung";
+    case "lighter_week":
+      return o.signal === "lighter_week"
+        ? "Leichtere Woche?"
+        : o.signal === "check_up"
+          ? "Lass es abklären"
+          : "Kurz notiert";
+    default:
+      return REVIEW_TITLE[o.kind];
+  }
+}
 
 /**
  * A review offer (W6-07, W6-10) as a card. The server's sentence is shown
@@ -196,18 +230,18 @@ export function reviewOfferNote(
   const sentence =
     o.swap && swapFrom && swapTo
       ? `Ja, ich möchte ${swapFrom} gegen ${swapTo} tauschen.`
-      : o.kind === "lighter_week"
+      : o.kind === "lighter_week" || o.finding === "lighter_week"
         ? "Ja, ich möchte eine leichtere Woche."
         : o.kind === "step_goal"
           ? "Ja, ich möchte das Schrittziel besprechen."
-          : "Ja, ich möchte das Angebot von Arnold besprechen.";
+          : o.kind === "plateau" && swapFrom
+            ? `Ja, ich möchte besprechen, wie es bei ${swapFrom} weitergeht.`
+            : "Ja, ich möchte das Angebot von Arnold besprechen.";
   return {
     offerId: o.offer_id,
     tag: notice ? "Hinweis" : "Angebot",
-    title:
-      o.kind === "lighter_week" && o.signal === "check_up"
-        ? "Lass es abklären"
-        : REVIEW_TITLE[o.kind],
+    ...(o.signal === "check_up" ? { urgent: true as const } : {}),
+    title: reviewTitle(o, swapFrom),
     text: o.message_de,
     basis: null,
     yes: null,
@@ -345,6 +379,6 @@ export function recapModel(view: ArnoldDashboardView): RecapModel | null {
 export function adjustmentHint(view: ArnoldDashboardView): string | null {
   const a = view.adjustment;
   return a
-    ? `Anpassung auf Zeit bis ${formatShortDay(a.end_date_local)}. Ab ${formatShortDay(a.normal_from)} gilt wieder dein normaler Plan.`
+    ? `Anpassung auf Zeit bis ${formatShortDay(a.end_date_local)} Ab ${formatShortDay(a.normal_from)} gilt wieder dein normaler Plan.`
     : null;
 }

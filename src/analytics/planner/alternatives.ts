@@ -22,7 +22,9 @@ import {
   NO_JUMP_AREAS,
   protectedAreasOf,
   startsBelowEquipment,
+  startsEasy,
 } from "./candidates.js";
+import { aboveEasyStart, harderThanAvoided } from "./ladder.js";
 import { traitsOf } from "./exercise-traits.js";
 import type {
   BodyArea,
@@ -314,6 +316,15 @@ export function alternativesFor(
   const classified = source.primary_muscles.length > 0;
   const preferred = new Set(profile?.preferred_exercise_ids ?? []);
   const avoided = new Set(profile?.avoided_exercise_ids ?? []);
+  // The planner's own limits: no harder step of what is avoided, and an easy
+  // start as long as the exercise itself is one.
+  const userLevel =
+    input.slot?.filter.level_max ?? profile?.strength_level ?? null;
+  const harder = harderThanAvoided([...avoided], userLevel);
+  const easy =
+    profile !== null &&
+    startsEasy(profile, userLevel) &&
+    !aboveEasyStart(input.exerciseId);
   const areas = [
     ...new Set([
       ...(profile ? protectedAreasOf(profile) : []),
@@ -386,7 +397,13 @@ export function alternativesFor(
       !(other.kind === "strength" || isJumpOrLift(other))
     )
       continue;
-    if (!wished && levelOf(other.level) > level) continue;
+    if (
+      !wished &&
+      (levelOf(other.level) > level ||
+        harder.has(id) ||
+        (easy && aboveEasyStart(id)))
+    )
+      continue;
     if (input.sameMeasure && o.measure !== measure) continue;
     if (DAMAGE.indexOf(o.leg_damage) > damage) continue;
     if (noJumps && isJumpOrLift(other)) continue;

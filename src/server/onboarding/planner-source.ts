@@ -22,7 +22,11 @@ import {
   type PlannerProfileRaw,
   type PlannerProfileSource,
 } from "../plan/planner-profile.js";
+import { sparedAreasOn } from "../../analytics/planner/protect-temp.js";
 import type { OnboardingAccessControl } from "./access.js";
+import { PULL_UP_ID } from "../../analytics/goal-suggestions.js";
+import { pullUpTooHard } from "../../analytics/start-load.js";
+import { shownPullUps } from "../plan/shown-pull-ups.js";
 import { checkTimezone } from "../plan/plan-under-check.js";
 import { localDay } from "../run/views.js";
 import {
@@ -110,11 +114,29 @@ export function createPlannerProfileSource(
           : null,
       };
       // "Today" is a local day of the dataset's zone (W6-08), never UTC.
-      raw.today_local = localDay(now().toISOString(), checkTimezone(dataset));
+      const today = localDay(now().toISOString(), checkTimezone(dataset));
+      raw.today_local = today;
       const result = plannerProfileFor(raw);
-      return result.ok
-        ? { ...result, known_pull_up: setup.training.known_pull_up ?? null }
-        : result;
+      const spared = sparedAreasOn(setup.person, today);
+      if (!result.ok) return { ...result, spared };
+      const known = setup.training.known_pull_up ?? null;
+      // The same judgement as in the plan's own build (`easePullUps`).
+      const canPullUp =
+        result.profile.strength_level === "beginner" &&
+        !pullUpTooHard(
+          { exercise_id: PULL_UP_ID },
+          known,
+          true,
+          shownPullUps(dataset),
+        );
+      return {
+        ...result,
+        spared,
+        profile: canPullUp
+          ? { ...result.profile, pull_ups_known: true }
+          : result.profile,
+        known_pull_up: known,
+      };
     },
   };
 }

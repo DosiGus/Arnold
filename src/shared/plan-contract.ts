@@ -457,6 +457,21 @@ export const PlanChangeSchema = z.strictObject({
 });
 export type PlanChange = z.infer<typeof PlanChangeSchema>;
 
+/**
+ * What taking a version over does to a confirmed adjustment for a while
+ * (UX-008): it follows the change, falls away, or goes on without it.
+ */
+export const PlanAdjustmentEffectSchema = z.strictObject({
+  outcome: z.enum(["carried", "ended", "unchanged"]),
+  /** True while the adjustment applies today. */
+  running: z.boolean(),
+  start_date_local: z.iso.date(),
+  end_date_local: z.iso.date(),
+  /** For the user, true before and after the yes. */
+  message: z.string(),
+});
+export type PlanAdjustmentEffect = z.infer<typeof PlanAdjustmentEffectSchema>;
+
 export const PlanVersionComparisonSchema = z.strictObject({
   from: TrainingPlanVersionSummarySchema,
   to: TrainingPlanVersionSummarySchema,
@@ -479,6 +494,8 @@ export const PlanVersionComparisonSchema = z.strictObject({
   headline: z.array(z.string()),
   /** A new build: which of the user's days it kept and which not; absent for none. */
   kept_days: z.array(z.string()).optional(),
+  /** Draft against active plan: what taking it over does to adjustments for a while. */
+  adjustments: z.array(PlanAdjustmentEffectSchema).optional(),
   /** The units of `to`, each with its usual weekday (1 = Monday) or null. */
   week: z
     .array(
@@ -530,6 +547,9 @@ export const PLAN_VALIDATION_CODES = [
   "PLAN_RULE_HINT",
   "INVALID_HOLD",
   "INVALID_SUPERSET",
+  // An area spared today: high load in a plan without a scaffold, own
+  // exercises Arnold cannot judge. A hint, never a block.
+  "SPARED_AREA_HINT",
 ] as const;
 export const PlanValidationCodeSchema = z.enum(PLAN_VALIDATION_CODES);
 export type PlanValidationCode = z.infer<typeof PlanValidationCodeSchema>;
@@ -579,6 +599,8 @@ export const PlanActivationResultSchema = z.strictObject({
   archived_at_utc: ArnoldUtcTimestampSchema.nullable(),
   /** Only ever true once both rows are stored in one transaction. */
   verified: z.literal(true),
+  /** What became of the confirmed adjustments for a while; absent for none. */
+  adjustments: z.array(PlanAdjustmentEffectSchema).optional(),
 });
 export type PlanActivationResult = z.infer<typeof PlanActivationResultSchema>;
 

@@ -70,6 +70,8 @@ export type RecapProposal = Readonly<{
     sets: readonly { reps: number; load_kg: number | null; side?: string }[];
     progression?: Readonly<{
       decision: "increase" | "more_reps" | "top_reached" | "reduce";
+      /** The training the recommendation is built on. */
+      last_date?: string;
       last_sets: readonly { reps: number; load_kg: number | null }[];
     }>;
   }>[];
@@ -294,7 +296,7 @@ export function computeRecap(
   );
   const goal = home.streak.weekly_goal;
   let week_goal: RecapCore["week_goal"] = null;
-  if (goal !== null && week?.goal_met) {
+  if (goal !== null && week?.goal_met && week.training_days >= goal) {
     const sameDayOther = dataset.workouts.some(
       (w) =>
         w.workout_id !== workout.workout_id &&
@@ -316,6 +318,15 @@ export function computeRecap(
       )
       .map((s) => s.exercise_id),
   );
+  // An exercise planned twice for different ranges: only the position this
+  // training belongs to has something new to say.
+  const builtOn = new Set(
+    proposals.flatMap((p) =>
+      p.exercises
+        .filter((e) => e.progression?.last_date === workout.workout_date_local)
+        .map((e) => e.exercise_id),
+    ),
+  );
   let suggestion: RecapCore["suggestion"] = null;
   let next_session_id: string | null = null;
   let best = Infinity;
@@ -326,7 +337,9 @@ export function computeRecap(
         exercise.source !== "progression" ||
         !p ||
         p.decision === "top_reached" ||
-        !trained.has(exercise.exercise_id)
+        !trained.has(exercise.exercise_id) ||
+        (builtOn.has(exercise.exercise_id) &&
+          p.last_date !== workout.workout_date_local)
       )
         continue;
       const rank = DECISION_RANK[p.decision];

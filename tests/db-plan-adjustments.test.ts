@@ -6,6 +6,7 @@
  */
 import { NO_SETUP } from "./helpers/no-setup";
 import { randomUUID } from "node:crypto";
+import type { PlanAdjustmentWriteOperation } from "../src/shared/plan-adjustment-contract";
 import { readFile } from "node:fs/promises";
 import pg from "pg";
 import { afterAll, describe, expect, inject, it } from "vitest";
@@ -306,6 +307,53 @@ describe("plan_adjustments through the plan service", () => {
     const bobs = await bob.store.read();
     expect(bobs.planAdjustments).toEqual([]);
     expect(bobs.plans.some((p) => p.status === "temporary")).toBe(false);
+  });
+
+  it("carries a confirmed adjustment over to a newly activated plan in one write", async () => {
+    const account = await newAccount(db);
+    const plans = plansAt(account);
+    const base = await activePlan(plans);
+    const adjust = (operation: PlanAdjustmentWriteOperation, input: object) =>
+      plans.adjustments.execute(operation, {
+        request_id: randomUUID(),
+        ...input,
+      });
+    const made = await adjust("create_plan_adjustment", {
+      timezone: "Europe/Berlin",
+      kind: "today",
+      minutes_per_session: 40,
+    });
+    const a = made.result!.plan_adjustment.adjustment;
+    await adjust("confirm_plan_adjustment", {
+      plan_adjustment_id: a.plan_adjustment_id,
+      expected_row_revision: a.row_revision,
+    });
+    const copy = await plans.createPlanVersion({
+      request_id: randomUUID(),
+      source_plan_version_id: base,
+    });
+    const draft = copy.result!.plan!.version;
+    const activated = await plans.activateTrainingPlan({
+      request_id: randomUUID(),
+      plan_version_id: draft.plan_version_id,
+      expected_row_revision: draft.row_revision,
+      confirmation: {
+        plan_version_id: draft.plan_version_id,
+        row_revision: draft.row_revision,
+        confirmed: true,
+      },
+    });
+    expect(activated.error).toBeNull();
+    expect(activated.result!.activation!.adjustments).toMatchObject([
+      { outcome: "carried" },
+    ]);
+    const data = await account.store.read();
+    expect(
+      data.planAdjustments.map((x) => [x.status, x.base_plan_version_id]),
+    ).toEqual([
+      ["cancelled", base],
+      ["confirmed", draft.plan_version_id],
+    ]);
   });
 });
 

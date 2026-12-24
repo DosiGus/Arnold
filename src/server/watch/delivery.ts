@@ -7,6 +7,7 @@
  * read error or with a watch app that cannot confirm, the answer is
  * `unknown`, never `delivered`.
  */
+import type { BodyArea } from "../../shared/onboarding-contract.js";
 import type { ArnoldDataset } from "../../shared/arnold-schema-v1.js";
 import {
   WATCH_ACK_MIN_APP_VERSION,
@@ -83,11 +84,13 @@ export function deliveryOf(
 export function currentPlanMark(
   dataset: ArnoldDataset,
   today: string | null = null,
+  spared: readonly BodyArea[] | null = null,
+  zone: string | null = null,
 ): string | null {
   try {
     // The watch routes never see runs or planned workouts (RUN-003); they do
     // see the plan's own cardio sessions (W5-03), so the mark must too.
-    return planMark(watchPlanView(dataset), today);
+    return planMark(watchPlanView(dataset, spared), today, zone);
   } catch {
     return null;
   }
@@ -132,15 +135,26 @@ export async function watchDelivery(
   userId: string,
   dataset: ArnoldDataset,
   now: Date = new Date(),
+  /** The areas spared today, as the watch's plan has them. */
+  sparedToday: () => Promise<readonly BodyArea[] | null> = async () => null,
 ): Promise<WatchDelivery> {
   try {
+    const spared = await sparedToday();
     const watches = await readWatchReceipts(db, userId);
     return deliveryOf(
-      currentPlanMark(dataset),
-      watches.map((w) => ({
-        ...w,
-        current_mark: currentPlanMark(dataset, localDayOrNull(now, w.timezone)),
-      })),
+      currentPlanMark(dataset, null, spared),
+      watches.map((w) => {
+        const today = localDayOrNull(now, w.timezone);
+        return {
+          ...w,
+          current_mark: currentPlanMark(
+            dataset,
+            today,
+            spared,
+            today === null ? null : w.timezone,
+          ),
+        };
+      }),
       currentMobilityMark(dataset),
     );
   } catch {

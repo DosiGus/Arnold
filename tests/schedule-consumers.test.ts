@@ -4,6 +4,7 @@
  * Thursday and Saturday; synthetic data, fixed clock.
  */
 import { describe, expect, it } from "vitest";
+import { leftOutOn } from "../src/analytics/adjusted-days";
 import { nextSession } from "../src/analytics/home";
 import { prepareAnalyticsInput } from "../src/analytics/eligibility";
 import { trainingView } from "../src/server/plan/adjustment-rules";
@@ -172,6 +173,72 @@ describe("during an adjustment for a while", () => {
     });
   });
 
+  it.each([false, true])(
+    "what it left out is not missed after it (called off early: %s)",
+    async (calledOff) => {
+      const data = fixedDays();
+      const h = harness("active_ppl", {
+        now: "2026-11-16T05:00:00Z",
+        dataset: data,
+      });
+      const { adjustment } = await write(h, "create_plan_adjustment", {
+        timezone: "Europe/Berlin",
+        kind: "range",
+        start_date_local: "2026-11-16",
+        end_date_local: "2026-11-19",
+        sessions_per_week: 1,
+      });
+      const confirmed = await write(h, "confirm_plan_adjustment", {
+        plan_adjustment_id: adjustment.plan_adjustment_id,
+        expected_row_revision: adjustment.row_revision,
+      });
+      const stored = await h.dataset();
+      const kept = new Set(
+        stored.planItems
+          .filter((i) => i.plan_version_id === adjustment.plan_version_id)
+          .map((i) => i.session_id),
+      );
+      const left = [1, 2]
+        .map((order) => sessionId(data, order))
+        .filter((id) => !kept.has(id));
+      expect(left.length).toBeGreaterThan(0);
+      const after = calledOff
+        ? {
+            ...stored,
+            planAdjustments: stored.planAdjustments.map((a) => ({
+              ...a,
+              status: "cancelled" as const,
+              // 00:30 on Friday in Berlin, still Thursday in UTC.
+              cancelled_at_utc: "2026-11-19T23:30:00Z",
+            })),
+          }
+        : stored;
+      expect(confirmed.adjustment.status).toBe("confirmed");
+      const view = trainingView(after, new Date("2026-11-20T09:00:00Z"));
+      // What the adjustment kept was trained; only the rest is in question.
+      const trained = {
+        ...view,
+        workouts: [
+          ...view.workouts,
+          ...[...kept].map((session_id, i) =>
+            workout({
+              workout_id: `kept-${i}`,
+              workout_date_local: "2026-11-16",
+              plan_version_id: adjustment.plan_version_id,
+              session_id,
+            }),
+          ),
+        ],
+      } as ArnoldDataset;
+      const friday = nextSession(
+        prepareAnalyticsInput(trained, ALL),
+        "2026-11-20",
+        "Europe/Berlin",
+      )!;
+      expect(friday.date! >= "2026-11-20").toBe(true);
+    },
+  );
+
   it("goes back to the plan after its last day", async () => {
     const { data, view, during } = await adjust({
       kind: "week",
@@ -206,4 +273,56 @@ describe("during an adjustment for a while", () => {
         .plan_version_id,
     });
   });
+});
+
+describe("a plan set up shortly after midnight", () => {
+  // 00:30 on Tuesday in Berlin is still Monday in UTC.
+  const setUp = (): ArnoldDataset => {
+    const data = fixedDays();
+    return {
+      ...data,
+      plans: data.plans
+        .filter((p) => p.status === "active")
+        .map((p) => ({ ...p, activated_at_utc: "2026-11-16T23:30:00Z" })),
+    };
+  };
+
+  it("has missed nothing of the day before", () => {
+    const data = setUp();
+    const on = (zone: string | null) =>
+      nextSession(prepareAnalyticsInput(data, ALL), "2026-11-17", zone);
+    expect(on("Europe/Berlin")).toMatchObject({
+      session_id: sessionId(data, 2),
+      date: "2026-11-19",
+    });
+    // Without a known zone the UTC day is all there is.
+    expect(on(null)).toMatchObject({ session_id: sessionId(data, 1) });
+    // The watch names the same unit.
+    expect(buildDirectory(data, "de", "2026-11-17", "Europe/Berlin").next).toBe(
+      sessionId(data, 2),
+    );
+  });
+});
+
+it("a replaced adjustment: before the change of the plan both speak, in any order", () => {
+  const old = {
+    from: "2026-11-16",
+    to: "2026-11-17",
+    session_ids: new Set(["a"]),
+  };
+  // Its successor keeps the first day and now holds another session.
+  const made = {
+    from: "2026-11-16",
+    to: "2026-11-22",
+    session_ids: new Set(["b"]),
+  };
+  for (const days of [
+    [old, made],
+    [made, old],
+  ]) {
+    expect(leftOutOn(days, "2026-11-17", "b")).toBe(true);
+    expect(leftOutOn(days, "2026-11-18", "b")).toBe(false);
+    expect(leftOutOn(days, "2026-11-18", "a")).toBe(true);
+    expect(leftOutOn(days, "2026-11-23", "a")).toBe(false);
+  }
 });

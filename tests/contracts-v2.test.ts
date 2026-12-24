@@ -293,6 +293,7 @@ describe("W1-03 contracts: lists only grow at the end", () => {
       "PLAN_RULE_HINT",
       "INVALID_HOLD",
       "INVALID_SUPERSET",
+      "SPARED_AREA_HINT",
     ]);
     expect(
       PLAN_VALIDATION_CODES.slice(0, OLD_PLAN_VALIDATION_CODES.length),

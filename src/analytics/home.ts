@@ -10,6 +10,7 @@ import {
   isStrengthWorkout,
   type ArnoldLoadBasis,
 } from "../shared/arnold-schema-v1.js";
+import { adjustedDaysOf, weekGoalOf } from "./adjusted-days.js";
 import { weekActivity, weekStreak, type RunDays } from "./activity.js";
 import type { PreparedInput } from "./eligibility.js";
 import { goalProgress, type GoalProgress } from "./goals.js";
@@ -17,6 +18,7 @@ import {
   addDays,
   compareDate,
   isSingleDayAdjustment,
+  localDateOf,
   monthKey,
   weekStart,
 } from "./period.js";
@@ -287,7 +289,12 @@ function streakOf(
   // strength-only.
   const reference = (runs?.input ?? input).referenceDate;
   const weeks = weekActivity(input, runs);
-  const streak = weekStreak(weeks, reference, weeklyGoal);
+  // The current week is measured as the card shows it, by today's goal.
+  const thisWeek = reference === null ? null : weekStart(reference);
+  const earlier = weekGoalOf(input.dataset, weeklyGoal);
+  const goalOf = (week: string) =>
+    week === thisWeek ? weeklyGoal : earlier(week);
+  const streak = weekStreak(weeks, reference, weeklyGoal, goalOf);
   const byWeek = new Map(weeks.map((w) => [w.week_start, w]));
   const anchor = reference ?? input.dataLastDate ?? weeks.at(-1)?.week_start;
   const strip: HomeStreakWeek[] = [];
@@ -300,7 +307,7 @@ function streakOf(
         Object.freeze({
           week_start: week,
           training_days: days,
-          goal_met: weeklyGoal !== null && days >= weeklyGoal,
+          goal_met: weeklyGoal !== null && days >= goalOf(week)!,
           is_current_week: i === 0 && reference !== null,
         }),
       );
@@ -508,6 +515,8 @@ type CalendarSession = {
 function calendarPlan(
   dataset: Pick<PreparedInput["dataset"], "plans" | "planItems" | "workouts"> &
     Partial<Pick<PreparedInput["dataset"], "planAdjustments">>,
+  /** The user's zone, for the day the plan began; null: its UTC day. */
+  timezone: string | null = null,
 ) {
   const active = dataset.plans.find((p) => p.status === "active");
   if (!active) return null;
@@ -585,7 +594,7 @@ function calendarPlan(
   return {
     plan_version_id,
     sessions,
-    since: since?.slice(0, 10) ?? null,
+    since: since ? localDateOf(since, timezone) : null,
     then,
   };
 }
@@ -597,8 +606,10 @@ export function nextSession(
    * calendar; without it the order of the sessions decides.
    */
   today: string | null = null,
+  /** The zone `today` was read in. */
+  timezone: string | null = null,
 ): HomeNextSession | null {
-  const plan = calendarPlan(input.dataset);
+  const plan = calendarPlan(input.dataset, timezone);
   if (!plan) return null;
   const ordered = [...plan.sessions];
   if (!ordered.length) return null;
@@ -636,7 +647,7 @@ export function nextSession(
   const due =
     today === null
       ? null
-      : scheduledSession(strengthScheduleOf(input.dataset), today);
+      : scheduledSession(strengthScheduleOf(input.dataset, timezone), today);
   /** The session of a calendar pick, from the plan that counts on its day. */
   const entry = (pick: { session_id: string; date: string }) => {
     const later =
@@ -684,8 +695,10 @@ export function nextSession(
  */
 export function strengthScheduleOf(
   dataset: Parameters<typeof calendarPlan>[0],
+  timezone: string | null = null,
 ): StrengthSchedule {
-  const plan = calendarPlan(dataset);
+  const plan = calendarPlan(dataset, timezone);
+  const adjusted = adjustedDaysOf(dataset);
   const listed = (sessions: ReadonlyMap<string, CalendarSession>) =>
     [...sessions].map(([session_id, s]) => ({
       session_id,
@@ -703,6 +716,7 @@ export function strengthScheduleOf(
         }
       : {}),
     since: plan?.since ?? null,
+    ...(adjusted.length ? { adjusted } : {}),
     done: dataset.workouts
       .filter((w) => isStrengthWorkout(w) && w.status === "completed")
       .map((w) => ({
@@ -892,6 +906,8 @@ export function computeHome(
   dayRuns: HomeRunInputs = { has_run_plan: false, runs: [] },
   /** The day the caller asks about; null: no day is "today". */
   askedDay: string | null = null,
+  /** The zone of that day; null when it is not known. */
+  timezone: string | null = null,
 ): HomeAnalytics {
   const reference = input.referenceDate ?? input.dataLastDate;
   const completed = input.completedWorkouts;
@@ -989,7 +1005,7 @@ export function computeHome(
   const lastWeight = weights.at(-1);
 
   // Only a day someone asked for counts as today, never the last data day.
-  const next = nextSession(input, askedDay);
+  const next = nextSession(input, askedDay, timezone);
   return Object.freeze({
     reference_date: input.referenceDate,
     today:
