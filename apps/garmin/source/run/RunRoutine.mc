@@ -210,7 +210,7 @@ class RunWarmupChoices extends RunChoices {
 
     function onChoose(index as Number) as Void {
         if (index == 0) {
-            _nav.guide(part(), method(:next), null);
+            _nav.guide(part(), method(:next), null, false);
         } else {
             next();
         }

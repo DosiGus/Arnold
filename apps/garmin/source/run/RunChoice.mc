@@ -177,9 +177,11 @@ class RunNav {
     }
 
     // The guided warm-up or drills take the place of the list on top. In a run `ticker` gives the beat; `done` says it is over.
-    function guide(part as Dictionary, done as Method() as Void, ticker as RunTicker or Null) as Void {
+    function guide(part as Dictionary, done as Method() as Void, ticker as RunTicker or Null, muted as Boolean) as Void {
         var store = new KeyValueStore();
-        var player = RunRoutine.player(part, new PairingClock(), new MobilitySignals(new Signals(store), new Settings(store)));
+        var signals = new MobilitySignals(new Signals(store), new Settings(store));
+        signals.muted = muted;
+        var player = RunRoutine.player(part, new PairingClock(), signals);
         var view = new RunGuideView(player, done, ticker == null);
         if (ticker != null) {
             (ticker as RunTicker).follow(view);

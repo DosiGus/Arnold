@@ -477,7 +477,7 @@ const watchRunPart = {
  * What belongs around the run (app 0.5.0 on, older apps skip the key):
  * b=warm-up before the start, d=running drills. `at` says when the drills
  * come: [segment in execution order, seconds into it]; null before the start
- * (a race). Shown only, never part of the run or its result.
+ * (a race without a warm-up segment). Shown only, never part of the run or its result.
  */
 export const WatchRunRoutineSchema = z.strictObject({
   b: z.strictObject(watchRunPart).nullable(),

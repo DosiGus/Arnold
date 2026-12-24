@@ -18,9 +18,9 @@ module RoutineRig {
         };
     }
 
-    // Warm-up 10 s, two times work 20 s and 10 s easy.
+    // Warm-up 30 s, two times work 20 s and 10 s easy.
     function body(at as Array or Null) as Dictionary {
-        var out = RunSim.prescription([[0, 1, 10, 0, 0, 0], RunSim.timed(20), [2, 1, 10, 0, 0, 0]] as Array, [[1, 2, 2]] as Array);
+        var out = RunSim.prescription([[0, 1, 30, 0, 0, 0], RunSim.timed(20), [2, 1, 10, 0, 0, 0]] as Array, [[1, 2, 2]] as Array);
         out["rt"] = RunRoutine.compact(routine(at));
         return out;
     }
@@ -40,6 +40,45 @@ function routineIsStoredWithThePrescription(logger as Logger) as Boolean {
     var stored = rig.cache.prescription("r1");
     Test.assertEqual((RunRoutine.part(stored, "b") as Dictionary)["m"] as Number, 3);
     Test.assertEqual(((RunRoutine.part(stored, "d") as Dictionary)["ex"] as Array).size(), 2);
+    return true;
+}
+
+// The copy an app before 0.5.0 stored under the same tag has no routine: it is asked for again, in full.
+(:test)
+function copyOfAnOlderAppIsLoadedAgain(logger as Logger) as Boolean {
+    var rig = new RunRig();
+    var list = [rig.entry("r1", 0, "Intervalle", 50, 1)] as Array;
+    rig.open(list, true);
+    var answer = rig.prescription("r1", "Intervalle");
+    rig.plan.pairing.transport.respond(200, answer);
+    var store = rig.plan.pairing.store;
+    var old = store.getValue(StoreKeys.runPrescription("r1")) as Dictionary;
+    old.remove("f");
+    store.setValue(StoreKeys.runPrescription("r1"), old as Toybox.Application.Storage.ValueType);
+    Test.assert(rig.cache.prescription("r1") != null);    // without a connection it still starts the run
+    rig.sync.start();
+    rig.plan.pairing.transport.respond(200, rig.upcoming(list, true));
+    Test.assert(rig.lastUrl().find("/runs/r1") != null);
+    Test.assert(rig.lastHeader("If-None-Match") == null);
+    answer = rig.prescription("r1", "Intervalle");
+    answer["rt"] = RoutineRig.routine([1, 0] as Array);
+    rig.plan.pairing.transport.respond(200, answer);
+    Test.assert(RunRoutine.part(rig.cache.prescription("r1"), "b") != null);
+    Test.assertEqual(rig.cache.prescriptionState(rig.cache.runs()[0]), RunCache.PRESCRIPTION_LOADED);
+    return true;
+}
+
+(:test)
+function drillsTakenBeforeTheIntervalMoveNothing(logger as Logger) as Boolean {
+    var sim = new RunSim(RoutineRig.body([1, 0] as Array), 0, false);
+    sim.seconds(20);
+    sim.session.pause();
+    sim.session.takeDrills();
+    sim.session.resume();
+    Test.assertEqual(sim.session.segmentRemainingSeconds() as Number, 10);
+    sim.seconds(10);
+    Test.assertEqual(sim.session.segmentNumber(), 2);
+    Test.assertEqual(sim.session.results[0][2], 30);
     return true;
 }
 
@@ -124,10 +163,12 @@ function drillsComeAfterTheWarmupAndTheIntervalStartsAfterThem(logger as Logger)
     var sim = new RunSim(RoutineRig.body([1, 0] as Array), 0, false);
     var nav = new FakeRunNav();
     var controller = new RunController(sim.session, nav, true, null);
-    sim.seconds(9);
+    sim.seconds(14);
     Test.assert(!sim.session.drillsDue());
-    sim.seconds(1);
+    sim.seconds(1);    // 15 s before the end of the warm-up: time to come to a stop
     Test.assert(sim.session.drillsDue());
+    Expect.equal((sim.session.alerts.currentHint() as RunAlertHint).text, HomeScreen.text(Rez.Strings.RunAlDrills));
+    sim.seconds(15);   // the countdown and the change do not take the line away
     Expect.equal((sim.session.alerts.currentHint() as RunAlertHint).text, HomeScreen.text(Rez.Strings.RunAlDrills));
     sim.seconds(6);    // six seconds into the interval the user presses START
     controller.onStart();
@@ -141,7 +182,7 @@ function drillsComeAfterTheWarmupAndTheIntervalStartsAfterThem(logger as Logger)
     Expect.equal(nav.said(), "open,guide,pop");
     // the interval has its full 20 s, the six seconds went to the warm-up
     Test.assertEqual(sim.session.segmentRemainingSeconds() as Number, 20);
-    Test.assertEqual(sim.session.results[0][2], 16);
+    Test.assertEqual(sim.session.results[0][2], 36);
     Test.assert(!sim.session.drillsDue());
     sim.seconds(20);
     Test.assertEqual(sim.session.segmentNumber(), 3);
@@ -175,10 +216,10 @@ function drillsInAnEasyStartKeepTheSegment(logger as Logger) as Boolean {
 
 (:test)
 function drillsAreOfferedForAWhileAndNotAfterARestart(logger as Logger) as Boolean {
-    var body = RunSim.prescription([[0, 1, 10, 0, 0, 0], RunSim.timed(900)] as Array, null);
+    var body = RunSim.prescription([[0, 1, 30, 0, 0, 0], RunSim.timed(900)] as Array, null);
     body["rt"] = RunRoutine.compact(RoutineRig.routine([1, 0] as Array));
     var sim = new RunSim(body, 0, false);
-    sim.seconds(10 + 180);
+    sim.seconds(15 + 180);
     Test.assert(sim.session.drillsDue());
     sim.seconds(1);
     Test.assert(!sim.session.drillsDue());
@@ -253,7 +294,7 @@ function routineTextsFitTheDisplay(logger as Logger) as Boolean {
         list.next();
     }
     var sim = new RunSim(RoutineRig.body([1, 0] as Array), 0, false);
-    sim.seconds(11);
+    sim.seconds(16);
     ViewRig.checkFace(dc, RunFaces.first(sim.session), "drills hint");
     sim.session.pause();
     var menu = new RunPauseChoices(new RunController(sim.session, new FakeRunNav(), true, null), new FakeRunNav());

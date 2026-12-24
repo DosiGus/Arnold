@@ -6,7 +6,8 @@ import Toybox.Lang;
 //   run:up        { "d": today by the server, "ld": local day number when it was loaded,
 //                   "hc": heart rate consent, "at": load time,
 //                   "runs": [{ "id", "d", "n", "m", "tag" }] }       at most 7 entries
-//   run:p:<id>    { "tag": tag it was loaded with, "at": time, "p": prescription, with "rt": see RunRoutine }
+//   run:p:<id>    { "tag": tag it was loaded with, "at": time, "p": prescription, with "rt": see RunRoutine,
+//                   "f": format 2 (app 0.5.0). A copy an older app stored has no routine: it still starts a run, but is loaded again }
 //
 // Starting a run works from here without a connection: the prescriptions of today
 // and the next six days are loaded ahead. The size is bounded by the server
@@ -22,6 +23,7 @@ class RunCache {
     }
 
     const MAX_RUNS as Number = 7;
+    const FORMAT as Number = 2;
     static const DEFAULT_MAX_RUN_S as Number = 36000;
     const MAX_SEGMENTS as Number = 80;
 
@@ -204,14 +206,15 @@ class RunCache {
         if (stored == null) {
             return PRESCRIPTION_MISSING;
         }
-        var tag = (stored as Dictionary)["tag"] as String;
-        return tag.equals(entry["tag"] as String) ? PRESCRIPTION_LOADED : PRESCRIPTION_STALE;
+        var tag = prescriptionTag(entry["id"] as String);
+        return tag != null && (tag as String).equals(entry["tag"] as String) ? PRESCRIPTION_LOADED : PRESCRIPTION_STALE;
     }
 
-    // The tag a stored prescription was loaded with, or null.
+    // The tag a stored prescription was loaded with; null without one and for the copy of an older app (so it is
+    // asked for without If-None-Match and comes in full).
     function prescriptionTag(id as String) as String or Null {
         var stored = readPrescription(id);
-        return stored == null ? null : (stored as Dictionary)["tag"] as String;
+        return stored == null || !isCurrentFormat(stored as Dictionary) ? null : (stored as Dictionary)["tag"] as String;
     }
 
     // The prescription of a run (compact form of GET /runs/:id), or null if not stored.
@@ -243,7 +246,7 @@ class RunCache {
         if (routine != null) {
             prescription["rt"] = routine;
         }
-        var record = { "tag" => tag, "at" => now, "p" => prescription };
+        var record = { "tag" => tag, "at" => now, "p" => prescription, "f" => FORMAT };
         _store.setValue(StoreKeys.runPrescription(id), record as Application.Storage.ValueType);
         return true;
     }
@@ -251,10 +254,10 @@ class RunCache {
     // The server confirmed (304) that the stored prescription is still current.
     function confirmPrescription(id as String, tag as String, now as Number) as Void {
         var stored = readPrescription(id);
-        if (stored == null) {
+        if (stored == null || !isCurrentFormat(stored as Dictionary)) {
             return;
         }
-        var record = { "tag" => tag, "at" => now, "p" => (stored as Dictionary)["p"] };
+        var record = { "tag" => tag, "at" => now, "p" => (stored as Dictionary)["p"], "f" => FORMAT };
         _store.setValue(StoreKeys.runPrescription(id), record as Application.Storage.ValueType);
     }
 
@@ -265,6 +268,14 @@ class RunCache {
             _store.deleteValue(StoreKeys.runPrescription(all[i]["id"] as String));
         }
         _store.deleteValue(StoreKeys.RUN_UPCOMING);
+    }
+
+    hidden function isCurrentFormat(record as Dictionary) as Boolean {
+        var format = record["f"];
+        if (!(format instanceof Number)) {
+            return false;
+        }
+        return (format as Number) == FORMAT;
     }
 
     hidden function readPrescription(id as String) as Dictionary or Null {

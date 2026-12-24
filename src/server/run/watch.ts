@@ -41,7 +41,7 @@ export function prescriptionTag(
 /** Easy minutes before the drills of a run without a warm-up segment. */
 const EASY_START_S = 300;
 
-/** Where in the run the drills come; null before the start (a race). */
+/** Where in the run the drills come; null before the start (a race without a warm-up segment). */
 function drillsAt(
   prescription: RunPrescription,
   when: NonNullable<RunRoutine["drills"]>["when"],

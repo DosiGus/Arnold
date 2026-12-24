@@ -85,7 +85,7 @@ class RunController {
         }
         session.pause();    // also out of the auto pause, which would end by itself while jogging the drills
         session.takeDrills();
-        _nav.guide(part as Dictionary, method(:drillsDone), _ticker);
+        _nav.guide(part as Dictionary, method(:drillsDone), _ticker, session.isMuted());
     }
 
     function drillsDone() as Void {

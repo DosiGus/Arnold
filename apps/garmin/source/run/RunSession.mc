@@ -216,6 +216,8 @@ class RunSession {
     }
 
     const DRILLS_OPEN_S as Number = 180;
+    const DRILLS_LEAD_S as Number = 15;    // called a little before the segment they come before: a stride lasts 15 s
+    const DRILLS_LEAD_M as Number = 50;
     const JOURNAL_EVERY_S as Number = 30;
     const KM_CM as Number = 100000;
 
@@ -602,9 +604,20 @@ class RunSession {
         return ordinal > (at[0] as Number) || (ordinal == (at[0] as Number) && segmentSeconds() >= (at[1] as Number));
     }
 
+    // The last seconds (or metres) of the segment before the drills.
+    hidden function drillsNear() as Boolean {
+        var at = (drills as Dictionary)["at"] as Array;
+        if (ordinal != (at[0] as Number) - 1 || (at[1] as Number) > 0) {
+            return false;
+        }
+        var seconds = segmentRemainingSeconds();
+        var metres = segmentRemainingMeters();
+        return (seconds != null && (seconds as Number) <= DRILLS_LEAD_S) || (metres != null && (metres as Number) <= DRILLS_LEAD_M);
+    }
+
     hidden function followDrills() as Void {
         if (_drillState == DRILLS_WAIT) {
-            if (drillsReached()) {
+            if (drillsReached() || drillsNear()) {
                 _drillState = isPlanDone() ? DRILLS_OVER : DRILLS_CALL;
                 _drillFrom = calc.timerS;
             }
@@ -644,6 +657,7 @@ class RunSession {
         _segT = calc.timerS;
         _segD = calc.distanceCm;
         resetSegmentSums();
+        alerts.alerts.restartSegment();
         writeJournal();
     }
 

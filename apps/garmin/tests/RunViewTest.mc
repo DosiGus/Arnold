@@ -31,7 +31,7 @@ class FakeRunNav extends RunNav {
         calls.add("replace");
     }
 
-    function guide(part as Dictionary, finished as Method() as Void, ticker as RunTicker or Null) as Void {
+    function guide(part as Dictionary, finished as Method() as Void, ticker as RunTicker or Null, muted as Boolean) as Void {
         calls.add("guide");
         guided.add(part);
         done = finished;

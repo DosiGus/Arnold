@@ -26,6 +26,7 @@ class RunAlertLink {
     private var _input as RunAlertInput;
     private var _settings as Settings;
     private var _hint as RunAlertHint or Null;
+    private var _drillsUntil as Number = 0;   // until then the hint line belongs to the drills
 
     function initialize(prescription as Dictionary or Null, hrZones as Array<Number> or Null, settings as Settings) {
         var params = new RunAlertParams(prescription, hrZones);
@@ -53,6 +54,9 @@ class RunAlertLink {
             var event = alerts.eventAt(i);
             if (event.shown && !shown) {
                 shown = true;
+                if (alerts.seconds() < _drillsUntil) {
+                    continue;
+                }
                 _hint = new RunAlertHint(RunAlertText.of(event), alerts.seconds() + (event.type == RunAlertEvent.NO_ZONES ? NEWS_S : HINT_S));
                 if (event.type == RunAlertEvent.NO_ZONES) {
                     _settings.setTold(StoreKeys.TOLD_NO_ZONES);   // said once, not in every run
@@ -64,7 +68,8 @@ class RunAlertLink {
             }
         }
         if (session.drillsCalled()) {
-            _hint = new RunAlertHint(RunAlertText.text(Rez.Strings.RunAlDrills), alerts.seconds() + DRILLS_S);
+            _drillsUntil = alerts.seconds() + DRILLS_S;
+            _hint = new RunAlertHint(RunAlertText.text(Rez.Strings.RunAlDrills), _drillsUntil);
             if (!played && !muted) {
                 signals.runAlert(Signals.RUN_CHANGE);
             }
