@@ -76,6 +76,14 @@ class RunAlertLink {
         }
     }
 
+    // The drills are taken: their line goes, the next events show again.
+    function drillsTaken() as Void {
+        if (alerts.seconds() < _drillsUntil) {
+            _hint = null;
+        }
+        _drillsUntil = 0;
+    }
+
     // The hint to show now, or null when the last one is over (or there was none).
     function currentHint() as RunAlertHint or Null {
         var hint = _hint;
