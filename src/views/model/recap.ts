@@ -107,6 +107,16 @@ export type OfferNote = {
   notice?: boolean;
 };
 
+/**
+ * The offer the overview shows: the first of this visit (`first`), but the
+ * advice to see a doctor as soon as it is there.
+ */
+export const offerToShow = (
+  offers: readonly OfferNote[],
+  first: string | undefined,
+): OfferNote | undefined =>
+  offers.find((o) => o.urgent) ?? offers.find((o) => o.offerId === first);
+
 /** Offer id of the one-time offer for old plans (`plan_rules_offer`). */
 export const PLAN_RULES_OFFER_ID = "plan-rules-offer";
 

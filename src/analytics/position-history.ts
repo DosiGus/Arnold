@@ -77,19 +77,23 @@ export interface StatedTargets {
  * is the position as it was then. A weight copied into a new version is
  * equal, so it is no change. Where no weight stood before, Arnold may have
  * filled it in: he takes the weight of the user's own training first
- * (`filled`), so only a figure that differs from it is the user's. Without
- * such a weight it could be an estimate, and it does not count.
+ * (`filled`: what that was at each moment the draft was open), so only a
+ * figure that differs from all of them is the user's. If there was a moment
+ * without such a weight it could be an estimate, and it does not count.
  */
 export function changedTargets(
   position: StatedTargets,
   before: StatedTargets,
-  filled: () => number | null,
+  filled: () => readonly (number | null)[],
 ): { load_kg?: number; seconds?: number } {
   const out: { load_kg?: number; seconds?: number } = {};
   const load = position.target_load_kg;
   if (load !== null && load > 0 && load !== before.target_load_kg) {
-    const own = before.target_load_kg === null ? filled() : undefined;
-    if (own === undefined || (own !== null && own !== load)) out.load_kg = load;
+    if (
+      before.target_load_kg !== null ||
+      filled().every((own) => own !== null && own !== load)
+    )
+      out.load_kg = load;
   }
   if (
     position.target_seconds !== undefined &&

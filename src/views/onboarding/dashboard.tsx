@@ -23,7 +23,12 @@ import type {
 import { dataChanged } from "../live/data-changed.js";
 import { deviceZone, useCardWrite, WriteAlert } from "../live/card-kit.js";
 import type { PlanningNotes } from "../model/dashboard.js";
-import type { HintNote, OfferNote, ShortenedNote } from "../model/recap.js";
+import {
+  offerToShow,
+  type HintNote,
+  type OfferNote,
+  type ShortenedNote,
+} from "../model/recap.js";
 import { NO_RECORDS } from "./screens.js";
 
 /** `decline_training_offer` answers with the receipt; only "ok" is read. */
@@ -631,9 +636,10 @@ export function Dashboard({
 }) {
   const open = !!d.openTrainings;
   // One offer per visit: the first. Once answered none takes its place, also
-  // when the overview loads again.
+  // when the overview loads again. Only the advice to see a doctor does not
+  // wait for the next visit.
   const [firstOffer] = useState(() => d.planning?.offers[0]?.offerId);
-  const offer = d.planning?.offers.find((o) => o.offerId === firstOffer);
+  const offer = offerToShow(d.planning?.offers ?? [], firstOffer);
   const dayTitle = d.upcoming?.title && (
     <p className="m-0 font-medium">{d.upcoming.title}</p>
   );

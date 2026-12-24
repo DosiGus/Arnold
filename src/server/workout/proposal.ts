@@ -25,6 +25,8 @@ import {
   startLoadFromHistory,
 } from "../../analytics/start-load.js";
 import { traitsOf } from "../../analytics/planner/exercise-traits.js";
+import { checkTimezone } from "../plan/plan-under-check.js";
+import { localDayOf } from "../reference-day.js";
 import {
   isZeroExternalLoad,
   type ProposedExercise,
@@ -232,6 +234,8 @@ export interface ProposalOptions {
   excludeWorkoutId?: string;
   /** false: last time's values as they were, without a recommendation. */
   progression?: boolean;
+  /** Only workouts recorded by this instant (UTC). */
+  recordedBy?: string;
   /** Only sets that count for this position of a plan. */
   position?: ArnoldPlanItem;
 }
@@ -393,6 +397,8 @@ export function pastSessions(
   )) {
     if (found.length >= limit) break;
     if (workout.workout_id === options.excludeWorkoutId) continue;
+    if (options.recordedBy && workout.created_at_utc > options.recordedBy)
+      continue;
     const done = (byWorkout.get(workout.workout_id) ?? []).sort(
       (a, b) => a.set_number - b.set_number,
     );
@@ -407,6 +413,65 @@ export function pastSessions(
       });
   }
   return found;
+}
+
+/**
+ * When the targets of a version were settled: a plan with its activation, an
+ * adjustment for a while when it was made (a copy of the plan of that moment,
+ * also when it is confirmed or shown as the active plan later).
+ */
+function wordingTime(data: Data, versionId: string): string {
+  const plan = data.plans?.find((p) => p.plan_version_id === versionId);
+  const copy = (data.planAdjustments ?? []).some(
+    (a) => a.plan_version_id === versionId,
+  );
+  return (copy ? null : plan?.activated_at_utc) ?? plan?.created_at_utc ?? "";
+}
+
+/**
+ * What Arnold would have filled into this open position from the training
+ * recorded by then: when the first draft with today's weight was made, and
+ * after every training until its version applied. A training recorded later
+ * cannot have been known. `after` is the wording that still had no weight.
+ */
+function filledLoads(
+  data: Data,
+  item: ArnoldPlanItem,
+  after: string,
+  until: string,
+): (number | null)[] {
+  const versions = new Set(
+    data.planItems
+      .filter(
+        (i) =>
+          i.session_id === item.session_id &&
+          i.exercise_id === item.exercise_id &&
+          i.target_load_kg === item.target_load_kg &&
+          wordingTime(data, i.plan_version_id) > after,
+      )
+      .map((i) => i.plan_version_id),
+  );
+  const drafted = (data.plans ?? [])
+    .filter((p) => versions.has(p.plan_version_id))
+    .map((p) => p.created_at_utc)
+    .sort()[0];
+  if (drafted === undefined) return [null];
+  const zone = checkTimezone(data);
+  const moments = data.workouts
+    .map((w) => w.created_at_utc)
+    .filter((at) => at > drafted && at <= until);
+  return [...new Set([drafted, ...moments])].map((at) =>
+    startLoadFromHistory({
+      sessions: pastSessions(
+        data,
+        item.exercise_id,
+        { recordedBy: at },
+        Number.MAX_SAFE_INTEGER,
+      ),
+      position: item,
+      today: localDayOf(new Date(at), zone),
+    }),
+  );
 }
 
 /**
@@ -444,23 +509,26 @@ function changedSince(
     { ...options, position: undefined },
     Number.MAX_SAFE_INTEGER,
   );
-  // A lighter week holds the weights back: it does not try the new one.
+  // The latest wording of the position that was trained. An adjustment made
+  // before a plan change keeps the old wording, so the day of the training
+  // does not tell. A lighter week holds the weights back: it does not try the
+  // new one.
+  const wordedAt = (i: ArnoldPlanItem) => wordingTime(data, i.plan_version_id);
   const before = every
     .filter((s) => !s.lighter)
-    .map((s) => positionOf(s.sets, item.session_id))
-    .find((i) => i !== undefined);
-  if (!before || before.plan_version_id === item.plan_version_id) return {};
-  const created = data.plans?.find(
-    (p) => p.plan_version_id === item.plan_version_id,
-  )?.created_at_utc;
+    .flatMap((s) => positionOf(s.sets, item.session_id) ?? [])
+    .reduce<ArnoldPlanItem | undefined>(
+      (a, b) => (a && wordedAt(a) >= wordedAt(b) ? a : b),
+      undefined,
+    );
+  if (
+    !before ||
+    before.plan_version_id === item.plan_version_id ||
+    wordedAt(item) <= wordedAt(before)
+  )
+    return {};
   const changed = changedTargets(item, before, () =>
-    created === undefined
-      ? null
-      : startLoadFromHistory({
-          sessions: every,
-          position: item,
-          today: created.slice(0, 10),
-        }),
+    filledLoads(data, item, wordedAt(before), wordedAt(item)),
   );
   // Trained already: with this weight, or at the position's twin that got
   // the same change.
@@ -689,6 +757,44 @@ export function proposeExercise(
       item && options.progression !== false
         ? changedSince(data, item, last, options)
         : {};
+    // A lighter week: last time's weight, at most the bottom of the range. A
+    // change that makes it easier counts; a harder one waits for the first
+    // normal session.
+    if (lighterWeek) {
+      const bottom = item!.rep_min ?? item!.rep_max;
+      const stated = conventionsFor(exercise, item);
+      const load =
+        stated.load_basis === conventions.load_basis &&
+        stated.execution_mode === conventions.execution_mode &&
+        stated.implement_count === conventions.implement_count
+          ? changed.load_kg
+          : undefined;
+      const easier =
+        conventions.load_basis === "assistance" ? Math.max : Math.min;
+      const sets = lastSets.map((s): ProposedSet => ({
+        ...s,
+        reps: bottom ? Math.min(s.reps, bottom) : s.reps,
+        ...(load !== undefined && s.load_kg !== null
+          ? { load_kg: easier(s.load_kg, load) }
+          : {}),
+        ...(changed.seconds !== undefined && s.duration_s !== undefined
+          ? { duration_s: Math.min(s.duration_s, changed.seconds) }
+          : {}),
+      }));
+      const eased = sets.some(
+        (s, i) =>
+          s.load_kg !== lastSets[i]!.load_kg ||
+          s.duration_s !== lastSets[i]!.duration_s,
+      );
+      return {
+        ...base,
+        conventions,
+        ...planned(sets),
+        source: eased ? "plan" : "last_time",
+        last_date: last.date,
+        missing: [],
+      };
+    }
     if (item && changed.load_kg !== undefined) {
       const stated = conventionsFor(exercise, item);
       const loads = last.sets.flatMap((s) =>
@@ -704,7 +810,7 @@ export function proposeExercise(
         rep_min: item.rep_min,
         rep_max: item.rep_max,
         last_reps: Math.min(...last.sets.map((s) => s.reps)),
-        harder: harder || lighterWeek,
+        harder,
       });
       const seconds = changed.seconds ?? first.duration_s;
       const sides = sidesFor(stated.execution_mode);
@@ -743,23 +849,6 @@ export function proposeExercise(
         last_date: last.date,
         missing: [],
       };
-    // A lighter week: last time's weight, at most the bottom of the range.
-    if (lighterWeek) {
-      const bottom = item!.rep_min ?? item!.rep_max;
-      return {
-        ...base,
-        conventions,
-        ...planned(
-          lastSets.map((s) => ({
-            ...s,
-            reps: bottom ? Math.min(s.reps, bottom) : s.reps,
-          })),
-        ),
-        source: "last_time",
-        last_date: last.date,
-        missing: [],
-      };
-    }
     // The first normal session is the last one, so it holds lastSets' values.
     const next =
       item && options.progression !== false && !plyometric && !hold
