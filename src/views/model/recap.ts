@@ -379,6 +379,6 @@ export function recapModel(view: ArnoldDashboardView): RecapModel | null {
 export function adjustmentHint(view: ArnoldDashboardView): string | null {
   const a = view.adjustment;
   return a
-    ? `Anpassung auf Zeit bis ${formatShortDay(a.end_date_local)}. Ab ${formatShortDay(a.normal_from)} gilt wieder dein normaler Plan.`
+    ? `Anpassung auf Zeit bis ${formatShortDay(a.end_date_local)} Ab ${formatShortDay(a.normal_from)} gilt wieder dein normaler Plan.`
     : null;
 }
