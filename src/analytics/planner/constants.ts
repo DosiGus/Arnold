@@ -1016,7 +1016,7 @@ export const RUNNER_MOBILITY_MIN_ART7 = 1;
 /** exercises per routine, otherwise per run warm-up. Source: O3, U-b-20. */
 export const RUNNER_FOOT_MIN = 1;
 
-/** slots/week (types 1-4, 6). Source: D-074, O3. */
+/** slots/week (types 1-4, 6; the small shin place comes on top). Source: D-074, O3. */
 export const RUNNER_STRENGTH_SLOTS = {
   running: { min: 4, max: 6 },
   balanced: { min: 3, max: 4 },

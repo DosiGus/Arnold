@@ -125,7 +125,8 @@ export type DeltHead = "front" | "side" | "rear";
 export type PushAngle = "flat" | "incline" | "decline" | "vertical";
 /** Läufer-Art 1–7 (F111, D-123). Merkmal einer Übung: 1–6. 7 nur Mobility. */
 export type RunnerSlotType = 1 | 2 | 3 | 4 | 5 | 6 | 7;
-/** Arten, die einen Kraftplatz belegen dürfen (O3: Art 5 nie, Art 7 nie). */
+/** Arten, die einen Kraftplatz belegen dürfen (Art 7 nie). Art 5 (Schienbein) bekommt seit
+ *  23.12.2026 einen kleinen Platz (template-runner.ts), erkannt am Muskel. */
 export type StrengthRunnerSlotType = 1 | 2 | 3 | 4 | 6;
 /** Schonbereiche (E6 4.9 BODY_AREAS, ankle angehängt). */
 export type BodyArea =

@@ -5,7 +5,7 @@ import {
   WEEKLY_SET_RANGES,
 } from "../src/analytics/planner/constants";
 import {
-  LEG_SLOT_PATTERNS,
+  carriesLegSets,
   droppedDays,
   groupSetsOfWeek,
 } from "./analytics-week-planner-fixtures";
@@ -483,7 +483,7 @@ describe("B08: strength beginner, experienced runner, 10 km", () => {
       // and at most five leg sets on the heavy day that is light until week 5.
       const expected = t.sessions.reduce((week, s) => {
         const day = s.slots
-          .filter((x) => LEG_SLOT_PATTERNS.has(x.pattern))
+          .filter(carriesLegSets)
           .reduce(
             (sum, x) =>
               sum + (n <= 2 ? Math.min(2, x.sets_target) : x.sets_target),
@@ -512,15 +512,6 @@ describe("B08: strength beginner, experienced runner, 10 km", () => {
   test("a lowered day keeps at most 5 leg sets with RIR >= 3 on its leg slots", () => {
     const t = template(B08H);
     const w = planWeek(t, stateOf(t, {}, 1), B08H);
-    const legPatterns = [
-      "squat",
-      "hinge",
-      "hip_extension",
-      "knee_flexion",
-      "knee_extension",
-      "isolation_lower",
-      "plyo",
-    ];
     const lowered = w.days.filter(
       (d) => t.days[d.weekday - 1]!.leg_load === "heavy",
     );
@@ -530,11 +521,11 @@ describe("B08: strength beginner, experienced runner, 10 km", () => {
       const session = t.sessions.find(
         (s) => s.session_key === day.strength!.session_key,
       )!;
-      const legSlots = day.strength!.slots.filter((s) =>
-        legPatterns.includes(
-          session.slots.find((x) => x.slot_id === s.slot_id)!.pattern,
-        ),
-      );
+      // The shin counts no leg sets (23.12.2026).
+      const legSlots = day.strength!.slots.filter((s) => {
+        const slot = session.slots.find((x) => x.slot_id === s.slot_id)!;
+        return carriesLegSets(slot) || slot.pattern === "plyo";
+      });
       expect(
         legSlots.reduce((n, s) => n + s.sets_target, 0),
       ).toBeLessThanOrEqual(5);
