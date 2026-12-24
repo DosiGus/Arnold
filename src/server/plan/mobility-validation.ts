@@ -12,9 +12,9 @@
  *     wants to go easy on; the hint says "gently and without pain". It is a
  *     preference, never a diagnosis, and the exercise stays.
  *
- * Protected areas (`protect_areas`) live in the onboarding profile, not in the
- * stored dataset, so the caller passes them in; without them that hint is
- * simply not made. Nothing here guesses.
+ * Protected areas live in the onboarding profile, not in the stored dataset,
+ * so the caller passes in those spared today; without them that hint is simply
+ * not made. Nothing here guesses.
  */
 import type { ArnoldDataset } from "../../shared/arnold-schema-v1.js";
 import {
@@ -39,6 +39,17 @@ export const PROTECTED_AREA_TO_MOBILITY: Readonly<
   wrist: "wrists",
   ankle: "calves_ankles",
 });
+
+/**
+ * The knee is no area of the mobility catalog; these exercises load it (deep
+ * bend under body weight or pressure on the kneecap). Arnold never picks them
+ * for a spared knee; chosen by the user they stay, with the hint.
+ */
+export const KNEE_LOADING_MOBILITY: ReadonlySet<string> = new Set([
+  "mob_couch_stretch",
+  "mob_cossack_squat",
+  "mob_shin_box",
+]);
 
 const AREA_TEXT: Readonly<Record<MobilityArea, string>> = Object.freeze({
   neck: "Nacken",
@@ -111,16 +122,24 @@ export function mobilityValidationIssues(
       return mapped ? [mapped] : [];
     }),
   );
-  if (protectedAreas.size)
+  const knee = options.protectedAreas?.includes("knee") ?? false;
+  if (protectedAreas.size || knee)
     for (const session of sessions) {
-      const touched = [...areasOf(session)].filter((area) =>
-        protectedAreas.has(area),
-      );
+      const touched = [...areasOf(session)]
+        .filter((area) => protectedAreas.has(area))
+        .map((area) => AREA_TEXT[area]);
+      if (
+        knee &&
+        session.template.exercise_ids.some((id) =>
+          KNEE_LOADING_MOBILITY.has(id),
+        )
+      )
+        touched.push("Knie");
       if (touched.length)
         found.push(
           issue(
             "MOBILITY_PROTECTED_AREA",
-            `"${session.session_name}" enthält Übungen für ${touched.map((area) => AREA_TEXT[area]).join(", ")}, die du schonen willst. Dort nur sanft und schmerzfrei ausführen.`,
+            `"${session.session_name}" enthält Übungen für ${touched.join(", ")}, die du schonen willst. Dort nur sanft und schmerzfrei ausführen.`,
             session,
           ),
         );

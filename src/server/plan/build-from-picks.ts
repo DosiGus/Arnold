@@ -23,7 +23,10 @@ import {
   type RirRow,
 } from "../../analytics/planner/constants.js";
 import { chooseMobilityExercises } from "./mobility-sessions.js";
-import { PROTECTED_AREA_TO_MOBILITY } from "./mobility-validation.js";
+import {
+  KNEE_LOADING_MOBILITY,
+  PROTECTED_AREA_TO_MOBILITY,
+} from "./mobility-validation.js";
 import { LEG_PATTERNS } from "../../analytics/planner/template-slots.js";
 import { traitsOf } from "../../analytics/planner/exercise-traits.js";
 import {
@@ -512,18 +515,18 @@ export function buildPlanFromPicks(
   // Mobility exercises chosen by Arnold: the morning routine first, the
   // sessions then avoid its exercises and differ from each other.
   const morningIds = new Set<string>();
-  const protectedMobility = protectedAreasOf(scaffold.profile).flatMap(
-    (area) => {
-      const mapped = PROTECTED_AREA_TO_MOBILITY[area];
-      return mapped ? [mapped] : [];
-    },
-  );
+  const spared = protectedAreasOf(scaffold.profile);
+  const protectedMobility = spared.flatMap((area) => {
+    const mapped = PROTECTED_AREA_TO_MOBILITY[area];
+    return mapped ? [mapped] : [];
+  });
   let sessionTurn = 0;
   const mobility: BuiltMobilitySession[] = t.mobility.map((m) => {
     const exercise_ids =
       chooseMobilityExercises(m, {
         avoid: m.kind === "morning" ? new Set() : morningIds,
         protectedAreas: protectedMobility,
+        ...(spared.includes("knee") ? { exclude: KNEE_LOADING_MOBILITY } : {}),
         turn: m.kind === "morning" || m.kind === "warmup" ? 0 : sessionTurn++,
       }) ?? [];
     if (m.kind === "morning") for (const id of exercise_ids) morningIds.add(id);

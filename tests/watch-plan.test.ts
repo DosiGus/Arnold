@@ -944,7 +944,10 @@ describe("watch plan routes (GAR-B2-04)", () => {
     const runtime = {
       options: { db, auth, identities },
       forUser: async () => ({
-        onboarding: { setupRequired: async () => setupRequired },
+        onboarding: {
+          setupRequired: async () => setupRequired,
+          sparedToday: async () => null,
+        },
         store: { read: async () => dataset ?? demoHistoryDataset(TODAY) },
       }),
       exclusive: <T>(_c: unknown, action: () => Promise<T>) => action(),

@@ -12,7 +12,7 @@
  * (workout_date_local logic), never a UTC conversion.
  */
 import { PROTECT_AREA_TEMP_DAYS } from "./constants.js";
-import type { BodyArea } from "./types.js";
+import type { BodyArea, PlannerProfile } from "./types.js";
 
 export interface TempProtectEntry {
   area: BodyArea;
@@ -78,6 +78,35 @@ export function activeTempAreas(
     ),
   ].sort();
 }
+
+/** All areas spared today, fixed and temporary; without duplicates. */
+export function sparedAreasOn(
+  person: {
+    protect_areas?: readonly BodyArea[];
+    protect_areas_temp?: readonly TempProtectEntry[];
+  },
+  today_local: string,
+): BodyArea[] {
+  return [
+    ...new Set([
+      ...(person.protect_areas ?? []),
+      ...activeTempAreas(person.protect_areas_temp ?? [], today_local),
+    ]),
+  ].sort();
+}
+
+/**
+ * The profile a plan was built with, sparing what is spared today: a scaffold
+ * keeps the answers of its day, but an area named later counts at once and a
+ * temporary one lapses. Unknown (null) keeps the plan's own areas.
+ */
+export const sparingToday = (
+  profile: PlannerProfile,
+  areas: readonly BodyArea[] | null | undefined,
+): PlannerProfile =>
+  areas == null
+    ? profile
+    : { ...profile, protect_areas: [...areas], protect_areas_temp: [] };
 
 /** Sets an area for 14 days; setting it again renews instead of doubling. */
 export function addTempArea(

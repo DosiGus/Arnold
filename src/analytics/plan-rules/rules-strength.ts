@@ -374,7 +374,9 @@ const CHOICE_RULE: PlanRule = {
  * R-F72-09: also a reviewed `high` exercise below the conditions of an
  * override, RIR `PROTECT_AREA_OVERRIDE_RIR_MIN` and
  * `PROTECT_AREA_OVERRIDE_REPS_MIN` repetitions, so the hint stays once the
- * block is overridden).
+ * block is overridden). An exercise of the active plan
+ * (`context.trained_item_ids`) never blocks: an area named later must not
+ * keep the user from editing the plan, so it is said as the unreviewed hint.
  */
 const PROTECT_RULE: PlanRule = {
   codes: [
@@ -418,33 +420,37 @@ const PROTECT_RULE: PlanRule = {
         : tooHardKept(item)
           ? areaWith(item, (l) => l.level === "high" && l.reviewed)
           : null;
+    const trained = new Set(input.context.trained_item_ids ?? []);
     const out: Raw[] = [];
     for (const session of input.plan.sessions) {
       const group = (
         code: PlanRuleCode,
-        test: (load: {
-          level: "medium" | "high";
-          reviewed: boolean;
-        }) => boolean,
+        test: (
+          load: { level: "medium" | "high"; reviewed: boolean },
+          item: Item,
+        ) => boolean,
       ) => {
         const hits = session.items.filter(
-          (item) => areaWith(item, test) !== null,
+          (item) => areaWith(item, (l) => test(l, item)) !== null,
         );
         const first = hits[0];
         return first === undefined
           ? []
           : perSession(code, session, hits, {
-              area: areaWith(first, test),
+              area: areaWith(first, (l) => test(l, first)),
             });
       };
       out.push(
         ...group(
           "protect_area_high_load",
-          (l) => l.level === "high" && l.reviewed,
+          (l, item) =>
+            l.level === "high" && l.reviewed && !trained.has(item.plan_item_id),
         ),
         ...group(
           "protect_area_high_load_unreviewed",
-          (l) => l.level === "high" && !l.reviewed,
+          (l, item) =>
+            l.level === "high" &&
+            (!l.reviewed || trained.has(item.plan_item_id)),
         ),
       );
       const intense = session.items.filter(

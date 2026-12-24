@@ -45,6 +45,9 @@ import { formatShortDay } from "../../shared/arnold-format.js";
 import { prepareAnalyticsInput } from "../../analytics/eligibility.js";
 import { nextSession } from "../../analytics/home.js";
 import { addDays, daysBetween, weekStart } from "../../analytics/period.js";
+import { drawbackOf } from "../../analytics/plan-rules/overrides.js";
+import { sparingToday } from "../../analytics/planner/protect-temp.js";
+import type { BodyArea } from "../../analytics/planner/types.js";
 import {
   WriteError,
   fingerprint,
@@ -79,6 +82,12 @@ import { catalogForPlanner } from "./planner-profile.js";
 import { PLANNER_FAILED_MESSAGE } from "./errors.js";
 import { DEFAULT_TARGET_RIR } from "../../analytics/progression.js";
 import { POSITION_FIELDS } from "../../shared/plan-item-fields.js";
+import {
+  highLoadSentences,
+  sparedAreaLoads,
+  trainedItemIds,
+  unknownLoadSentence,
+} from "./spared-areas.js";
 import type { TrainingPlanService } from "./service.js";
 
 class AdjustmentError extends Error {
@@ -142,6 +151,7 @@ export function adjustmentView(
   now: Date,
   capped = false,
   shortened: readonly ShortenedSession[] = [],
+  spared: readonly BodyArea[] | null = null,
 ): PlanAdjustmentView {
   const exercises = new Map(dataset.exercises.map((e) => [e.exercise_id, e]));
   const catalog = new Map(
@@ -213,6 +223,30 @@ export function adjustmentView(
     cardio_sessions: undefined,
     sessions: withoutSettings(tempProjection.sessions),
   };
+  const items = sessions.flatMap((s) => s.items);
+  const loads = sparedAreaLoads(
+    items.map((i) => i.exercise_id),
+    dataset.exercises,
+    spared ?? [],
+  );
+  // Of the own exercises only a newly chosen one is worth the sentence.
+  const unknown = loads.unknown.filter((e) =>
+    items.some(
+      (i) =>
+        i.exercise_id === e.exercise_id && i.source.notes === REPLACED_NOTE,
+    ),
+  );
+  const sparedHints = [
+    ...highLoadSentences(loads.high),
+    ...(unknown.length
+      ? [
+          unknownLoadSentence(
+            unknown.map((e) => e.name_de),
+            spared ?? [],
+          ),
+        ]
+      : []),
+  ];
   return {
     adjustment,
     base_plan_name: base.name,
@@ -259,7 +293,50 @@ export function adjustmentView(
           })),
         }
       : {}),
+    ...(sparedHints.length ? { spared_hints: sparedHints } : {}),
   };
+}
+
+/**
+ * The swaps of an adjustment that need the user's own words, as in the plan
+ * itself: a newly chosen exercise with a reviewed high load on a spared area,
+ * over a plan with a week scaffold.
+ */
+function sparedBlock(
+  dataset: ArnoldDataset,
+  adjustment: ArnoldPlanAdjustment,
+  spared: readonly BodyArea[] | null,
+): string[] {
+  const base = dataset.plans.find(
+    (p) => p.plan_version_id === adjustment.base_plan_version_id,
+  );
+  if (base?.week_scaffold?.kind !== "planned") return [];
+  // The user's own words, given when the adjustment was made.
+  const temp = dataset.plans.find(
+    (p) => p.plan_version_id === adjustment.plan_version_id,
+  );
+  if (temp?.overrides?.some((o) => o.code === "protect_area_high_load"))
+    return [];
+  const trained = new Set(
+    trainedItemIds(
+      dataset,
+      { plan_version_id: adjustment.plan_version_id },
+      dataset.planItems,
+    ),
+  );
+  const chosen = dataset.planItems.filter(
+    (i) =>
+      i.plan_version_id === adjustment.plan_version_id &&
+      i.notes === REPLACED_NOTE &&
+      !trained.has(i.plan_item_id),
+  );
+  return highLoadSentences(
+    sparedAreaLoads(
+      chosen.map((i) => i.exercise_id),
+      dataset.exercises,
+      spared ?? [],
+    ).high.filter((l) => l.reviewed),
+  );
 }
 
 /** Marks a swapped exercise in the temporary version (it has no own column). */
@@ -286,9 +363,14 @@ export class PlanAdjustmentService {
 
   /* ------------------------------------------------------------------ reads */
 
-  async list(raw: unknown = {}, canWrite = true): Promise<PlanAdjustmentList> {
+  async list(
+    raw: unknown = {},
+    canWrite = true,
+    context?: unknown,
+  ): Promise<PlanAdjustmentList> {
     const input = GetPlanAdjustmentsInputSchema.parse(raw ?? {});
     const dataset = await this.options.store.read();
+    const spared = await this.plans.sparedToday(context);
     const now = this.clock();
     const open = (dataset.planAdjustments ?? []).filter((a) =>
       input.plan_adjustment_id
@@ -300,14 +382,16 @@ export class PlanAdjustmentService {
       throw fail("ADJUSTMENT_NOT_FOUND", "Diese Anpassung gibt es nicht.");
     const running = runningAdjustment(dataset, now);
     return PlanAdjustmentListSchema.parse({
-      running: running ? adjustmentView(dataset, running, now, false) : null,
+      running: running
+        ? adjustmentView(dataset, running, now, false, [], spared)
+        : null,
       adjustments: open
         .sort(
           (a, b) =>
             (a.start_date_local < b.start_date_local ? -1 : 1) ||
             (a.created_at_utc < b.created_at_utc ? 1 : -1),
         )
-        .map((a) => adjustmentView(dataset, a, now, false)),
+        .map((a) => adjustmentView(dataset, a, now, false, [], spared)),
       can_write: canWrite,
       max_days: PLAN_ADJUSTMENT_MAX_DAYS,
     });
@@ -330,6 +414,7 @@ export class PlanAdjustmentService {
     try {
       const actor = await this.plans.actor(context);
       const input = PlanAdjustmentInputs[operation].parse(raw);
+      const spared = await this.plans.sparedToday(context);
       const outcome = await commitWrite<PlanAdjustmentResult>({
         trackerId: this.options.trackerId,
         store: this.options.store,
@@ -344,6 +429,7 @@ export class PlanAdjustmentService {
                 dataset,
                 actor,
                 now,
+                spared,
               )
             : this.buildStatus(
                 operation,
@@ -351,6 +437,7 @@ export class PlanAdjustmentService {
                 dataset,
                 actor,
                 now,
+                spared,
               ),
       });
       return PlanAdjustmentWriteResponseSchema.parse({
@@ -412,6 +499,7 @@ export class PlanAdjustmentService {
     dataset: ArnoldDataset,
     actor: Actor,
     nowIso: string,
+    spared: readonly BodyArea[] | null,
   ) {
     const now = new Date(nowIso);
     const today = localDayOf(now, input.timezone);
@@ -548,7 +636,12 @@ export class PlanAdjustmentService {
         {
           goal: base.goal_key ?? null,
           scaffold:
-            base.week_scaffold?.kind === "planned" ? base.week_scaffold : null,
+            base.week_scaffold?.kind === "planned"
+              ? {
+                  ...base.week_scaffold,
+                  profile: sparingToday(base.week_scaffold.profile, spared),
+                }
+              : null,
           catalog: new Map(
             catalogForPlanner(dataset).map((e) => [e.exercise_id, e]),
           ),
@@ -600,7 +693,7 @@ export class PlanAdjustmentService {
 
     // The temporary version: own family, the base's name, never activated.
     const planVersionId = this.newId();
-    const version: ArnoldPlanVersion = ArnoldPlanVersionSchema.parse({
+    let version: ArnoldPlanVersion = ArnoldPlanVersionSchema.parse({
       plan_version_id: planVersionId,
       plan_family_id: this.newId(),
       version_no: 1,
@@ -650,6 +743,32 @@ export class PlanAdjustmentService {
       updated_at_utc: nowIso,
       row_revision: 1,
     });
+    const withVersion = () =>
+      ({
+        ...dataset,
+        plans: [...dataset.plans, version],
+        planItems: [...dataset.planItems, ...items],
+        planAdjustments: [...(dataset.planAdjustments ?? []), adjustment],
+      }) as ArnoldDataset;
+    // The user's words are kept only where a swap needs them, as in a plan.
+    if (
+      input.spared_area_wording !== undefined &&
+      sparedBlock(withVersion(), adjustment, spared).length
+    )
+      version = ArnoldPlanVersionSchema.parse({
+        ...version,
+        overrides: [
+          {
+            code: "protect_area_high_load",
+            scope: {},
+            user_wording: input.spared_area_wording,
+            drawback_de: drawbackOf("protect_area_high_load", {}),
+            created_at: nowIso,
+            plan_version: planVersionId,
+          },
+        ],
+      });
+    const next_dataset = withVersion();
     const changes: EntityChange[] = [
       { table: "plans", before: null, after: version },
       ...items.map((after): EntityChange => ({
@@ -659,12 +778,6 @@ export class PlanAdjustmentService {
       })),
       { table: "planAdjustments", before: null, after: adjustment },
     ];
-    const next_dataset = {
-      ...dataset,
-      plans: [...dataset.plans, version],
-      planItems: [...dataset.planItems, ...items],
-      planAdjustments: [...(dataset.planAdjustments ?? []), adjustment],
-    } as ArnoldDataset;
     return {
       changes,
       result: {
@@ -674,6 +787,7 @@ export class PlanAdjustmentService {
           now,
           capped,
           shortened,
+          spared,
         ),
       },
       audit: [
@@ -706,6 +820,7 @@ export class PlanAdjustmentService {
     dataset: ArnoldDataset,
     actor: Actor,
     nowIso: string,
+    spared: readonly BodyArea[] | null,
   ) {
     const now = new Date(nowIso);
     const before = (dataset.planAdjustments ?? []).find(
@@ -751,6 +866,12 @@ export class PlanAdjustmentService {
         before.plan_adjustment_id,
       );
       if (taken) throw overlapError(taken);
+      const block = sparedBlock(dataset, before, spared);
+      if (block.length)
+        throw fail(
+          "VALIDATION_ERROR",
+          `${block.join(" ")} Du willst das schonen. Nimm eine schonendere Übung, oder sag im Chat ausdrücklich, dass du es trotzdem so willst. Es wurde nichts geändert.`,
+        );
     } else if (before.status === "cancelled")
       throw fail(
         "INVALID_STATUS_TRANSITION",
@@ -776,7 +897,14 @@ export class PlanAdjustmentService {
         { table: "planAdjustments", before, after } satisfies EntityChange,
       ],
       result: {
-        plan_adjustment: adjustmentView(next_dataset, after, now, false),
+        plan_adjustment: adjustmentView(
+          next_dataset,
+          after,
+          now,
+          false,
+          [],
+          spared,
+        ),
       },
       audit: [
         this.event(

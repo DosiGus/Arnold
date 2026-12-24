@@ -805,6 +805,7 @@ export const CheckContextSchema = z.object({
   hints_already_reported: z.array(PlanRuleCodeSchema),
   user_changed: z.boolean().optional(),
   built_in_findings: z.array(z.string()).readonly().optional(),
+  trained_item_ids: z.array(z.string()).readonly().optional(),
 });
 
 export const EvaluationResultSchema = z.object({

@@ -44,6 +44,7 @@ import {
   AgeInputSchema,
   type AddedGoal,
   BODY_AREA_LABEL,
+  SPARED_AREA_DE,
   BodyWeightSchema,
   environmentOfPlaces,
   experienceOf,
@@ -2373,18 +2374,6 @@ export function proposalSessionsOf(
   }
   return out;
 }
-
-/** A spared area in the accusative, as "Belastet … etwas" needs it. */
-const SPARED_AREA_DE: Record<BodyArea, string> = {
-  shoulder: "deine Schulter",
-  elbow: "deinen Ellbogen",
-  wrist: "dein Handgelenk",
-  neck: "deinen Nacken",
-  lower_back: "deinen unteren Rücken",
-  hip: "deine Hüfte",
-  knee: "dein Knie",
-  ankle: "dein Sprunggelenk",
-};
 
 /**
  * The hint under an exercise that loads a spared area moderately (owner

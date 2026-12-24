@@ -530,6 +530,9 @@ export const PLAN_VALIDATION_CODES = [
   "PLAN_RULE_HINT",
   "INVALID_HOLD",
   "INVALID_SUPERSET",
+  // An area spared today: high load in a plan without a scaffold, own
+  // exercises Arnold cannot judge. A hint, never a block.
+  "SPARED_AREA_HINT",
 ] as const;
 export const PlanValidationCodeSchema = z.enum(PLAN_VALIDATION_CODES);
 export type PlanValidationCode = z.infer<typeof PlanValidationCodeSchema>;

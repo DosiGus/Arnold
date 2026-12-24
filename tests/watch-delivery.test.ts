@@ -32,6 +32,8 @@ import {
   DatabaseUserRuntime,
   type DatabaseArnoldRuntime,
 } from "../src/server/db/runtime.js";
+import { withArnoldContext } from "../src/server/auth/guarded-server.js";
+import type { AuthenticatedArnoldContext } from "../src/server/auth/identity.js";
 import type { AuthSurface } from "../src/server/auth/router.js";
 import {
   hashWatchToken,
@@ -220,7 +222,10 @@ describe("POST /plan/ack and watch_delivery (real Postgres)", () => {
         ...(now ? { now: () => Date.parse(now) } : {}),
       },
       forUser: async () => ({
-        onboarding: { setupRequired: async () => false },
+        onboarding: {
+          setupRequired: async () => false,
+          sparedToday: async () => null,
+        },
         store: { read: async () => state.dataset },
       }),
       exclusive: <T>(_c: unknown, action: () => Promise<T>) => action(),
@@ -410,7 +415,12 @@ describe("POST /plan/ack and watch_delivery (real Postgres)", () => {
         false,
       );
     const delivery = async () =>
-      (await runtime()).source.watchDelivery!(state.dataset);
+      // As every request: inside the caller's verified context, which the
+      // account's setup (the areas spared today) is read with.
+      withArnoldContext(
+        { userId: account.userId } as AuthenticatedArnoldContext,
+        async () => (await runtime()).source.watchDelivery!(state.dataset),
+      );
     expect(await delivery()).toBe("delivered");
   });
 

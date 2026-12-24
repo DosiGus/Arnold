@@ -107,6 +107,16 @@ export const PlanAdjustmentInputs = {
         .describe(
           "Nur für einen einzelnen Tag (kind today, oder range mit gleichem Anfang und Ende): diese Einheit statt der vorgesehenen anpassen.",
         ),
+      spared_area_wording: z
+        .string()
+        .trim()
+        // As long as an exception in a plan (OVERRIDE_USER_WORDS_LEN).
+        .min(5)
+        .max(200)
+        .optional()
+        .describe(
+          "Nur wenn eine getauschte Übung eine geschonte Stelle stark belastet und der Nutzer sie nach dem Hinweis trotzdem will: sein eigener Wortlaut. Nie selbst formulieren.",
+        ),
     })
     .superRefine((input, ctx) => {
       const range = input.kind === "range";
@@ -207,6 +217,8 @@ export const PlanAdjustmentViewSchema = z.strictObject({
       }),
     )
     .optional(),
+  /** What loads an area the user spares today, in words; absent without. */
+  spared_hints: z.array(z.string()).optional(),
 });
 export type PlanAdjustmentView = z.infer<typeof PlanAdjustmentViewSchema>;
 

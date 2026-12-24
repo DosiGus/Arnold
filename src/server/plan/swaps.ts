@@ -21,6 +21,7 @@ import {
   type AlternativesInput,
 } from "../../analytics/planner/alternatives.js";
 import { placeOfWeekday } from "../../analytics/planner/candidates.js";
+import { sparingToday } from "../../analytics/planner/protect-temp.js";
 import { traitsOf } from "../../analytics/planner/exercise-traits.js";
 import type {
   IsoWeekday,
@@ -109,6 +110,7 @@ export function planAlternatives(
     limit: number;
     /** More to leave out than the plan itself says (current answers). */
     exclude?: Iterable<string>;
+    /** The areas spared today; absent = those the plan was built with. */
     spared?: AlternativesInput["spared"];
     /** Equipment where the plan has no scaffold but the setup names it. */
     possible?: AlternativesInput["possible"];
@@ -128,7 +130,10 @@ export function planAlternatives(
     (p) => p.plan_version_id === item.plan_version_id,
   )?.week_scaffold;
   const scaffold = stored?.kind === "planned" ? stored : null;
-  const profile = scaffold?.profile ?? null;
+  // What is spared today counts, not what was when the plan was built.
+  const profile = scaffold
+    ? sparingToday(scaffold.profile, options.spared)
+    : null;
   const level =
     scaffold?.template?.levels.strength ?? profile?.strength_level ?? null;
   const found = alternativesFor(
