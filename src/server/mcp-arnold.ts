@@ -620,6 +620,9 @@ export function createArnoldMcpServer(
       return [];
     }
   };
+  /** The areas spared today; rejects when unreadable, null without a setup. */
+  const sparedToday = (dataset: ArnoldDataset) => async () =>
+    (await onboarding?.sparedToday(dataset, actorContext)) ?? null;
   const context = (snapshot: DatasetSnapshot) => ({
     generatedAt: snapshot.fetchedAt,
     mode: {
@@ -721,6 +724,7 @@ export function createArnoldMcpServer(
             day.date,
             source,
             declinedChecker(source, logging),
+            sparedToday(snapshot.dataset),
           ),
           now,
         );
@@ -834,6 +838,7 @@ export function createArnoldMcpServer(
             day.date,
             source,
             declinedChecker(source, logging),
+            sparedToday(snapshot.dataset),
           ),
           now,
         );

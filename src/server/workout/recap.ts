@@ -27,7 +27,7 @@ import { isStrengthWorkout } from "../../shared/arnold-schema-v1.js";
 import type { WeekLoadView } from "../../shared/recap-contract.js";
 import type { ArnoldDataSource } from "../arnold-source.js";
 import { restHintFor } from "./rest-review.js";
-import { reviewOffersFor } from "./review-offers.js";
+import { reviewOffersFor, type SparedToday } from "./review-offers.js";
 
 /** A dataset that may carry the week-load extras (W6-03b). */
 export type DatasetWithWeekLoadExtras = Readonly<{
@@ -284,6 +284,7 @@ export async function withReview<T extends ArnoldDashboardView>(
   source: Pick<ArnoldDataSource, "watchRecordings"> | undefined,
   /** Reads the receipt of a declined offer; null when nothing can answer (W6-07). */
   declined?: ((offerId: string) => Promise<boolean>) | null,
+  sparedToday?: SparedToday,
 ): Promise<T> {
   if (view.state !== "ready") return view;
   let week_load: WeekLoadView | undefined;
@@ -298,6 +299,7 @@ export async function withReview<T extends ArnoldDashboardView>(
     referenceDate,
     source,
     declined,
+    sparedToday,
   );
   const recap = view.recap
     ? {

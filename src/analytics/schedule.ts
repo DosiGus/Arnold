@@ -4,6 +4,7 @@
  * The overview, the training card, the chat text and the mobility after
  * strength all read this one answer.
  */
+import { leftOutOn } from "./adjusted-days.js";
 import { addDays, compareDate, weekStart } from "./period.js";
 
 export type ScheduleSession = Readonly<{
@@ -102,12 +103,8 @@ export function scheduledSession(
       trainedAhead(s, before)
     );
   };
-  const dueOn = (s: ScheduleSession, date: string) => {
-    const a = schedule.adjusted?.find(
-      (d) => compareDate(d.from, date) <= 0 && compareDate(date, d.to) <= 0,
-    );
-    return !a || a.session_ids.has(s.session_id);
-  };
+  const dueOn = (s: ScheduleSession, date: string) =>
+    !leftOutOn(schedule.adjusted ?? [], date, s.session_id);
   const openOn = (date: string, until: string) => {
     const monday = weekStart(date);
     const weekday = isoWeekdayOf(date);
