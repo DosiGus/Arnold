@@ -305,7 +305,7 @@ export const PlannerProfileSchema = z.object({
       long_run_minutes_max: z.number().nullable(),
       long_run_minutes_firm: z.boolean().nullable(),
       run_level: LevelSchema.nullable(),
-      run_gap: z.enum(["none", "lt3m", "3to12m", "gt12m"]).nullable(),
+      run_gap: z.enum(["none", "lt3m", "3to12m", "gt12m", "never"]).nullable(),
       /** Stresstest 14: the card's running goals; absent = none named. */
       aims: z
         .array(z.enum(["fitness", "faster", "longer"]))

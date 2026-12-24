@@ -93,11 +93,13 @@ import {
   RUN_GOAL_LABEL,
   RUN_REF_DISTANCES,
   RUN_REF_WHEN,
+  STAND_NEVER,
   STAND_PAUSE,
   STAND_RECENT,
   STAND_RECENT_RUN,
   STAND_YEARS,
   standNeedsPause,
+  standNever,
   type CardGoal,
   type CardLift,
   type Goal,
@@ -854,7 +856,9 @@ const standQuestions = (
         ? "Wie lange läufst du schon?"
         : "Wie lange trainierst du schon?",
     short: "Erfahrung",
-    answer: labelOf(STAND_YEARS, stand?.years),
+    answer: standNever(stand)
+      ? STAND_NEVER.label
+      : labelOf(STAND_YEARS, stand?.years),
   },
   ...(standNeedsPause(stand)
     ? [

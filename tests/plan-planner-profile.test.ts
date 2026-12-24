@@ -30,6 +30,7 @@ import {
   type PlannerProfileRaw,
 } from "../src/server/plan/planner-profile";
 import { planFixtureDataset } from "../src/server/plan/fixture";
+import { PlannerProfileSchema } from "../src/shared/planner-contract";
 import { PlanWriteInputs } from "../src/shared/plan-contract";
 import {
   ArnoldDatasetSchema,
@@ -303,6 +304,35 @@ describe("plannerProfileFor (pure translation)", () => {
       sessions_per_week: 2,
       placement: "own_days",
     });
+  });
+
+  it("no run in three months is a break of three months, whatever the answer; never is never", () => {
+    const of = (pause: "none" | "lt3m" | "3to12m" | "gt12m" | "never") =>
+      profileOf(
+        raw({
+          setup: setup({
+            strength_background: { recent: "none", years: "lt1", pause },
+            modules: { running: true, mobility: false, morning_routine: false },
+            run: {
+              aims: ["fitness"],
+              background: { recent: "none", years: "lt1", pause },
+            },
+          }),
+        }),
+      );
+    for (const [pause, gap] of [
+      ["none", "3to12m"],
+      ["lt3m", "3to12m"],
+      ["3to12m", "3to12m"],
+      ["gt12m", "gt12m"],
+      ["never", "never"],
+    ] as const) {
+      const p = of(pause);
+      expect(p.run!.run_gap, pause).toBe(gap);
+      expect(p.strength_last_training, pause).toBe(gap);
+      expect(p.run!.run_level, pause).toBe("beginner");
+      expect(PlannerProfileSchema.safeParse(p).success, pause).toBe(true);
+    }
   });
 
   it("derives inactive_3m and the last strength training only from known answers", () => {
