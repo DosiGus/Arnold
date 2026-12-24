@@ -46,10 +46,12 @@ import {
   MORNING_MINUTES,
   PLACE_LABEL,
   PLACES,
+  STAND_NEVER,
   STAND_PAUSE,
   STAND_RECENT,
   STAND_RECENT_RUN,
   STAND_YEARS,
+  standNever,
   type Stand as StandValue,
   RUN_GOAL_LABEL,
   RUN_GOALS,
@@ -713,6 +715,10 @@ function AnswerInput({
               (stand?.pause === "none" || stand?.pause === "lt3m")
                 ? { pause: undefined }
                 : {}),
+              // "Noch nie" no longer holds: both its answers are open again.
+              ...(recent !== "none" && standNever(stand)
+                ? { years: undefined, pause: undefined }
+                : {}),
             })
           }
           options={area === "run" ? STAND_RECENT_RUN : STAND_RECENT}
@@ -722,9 +728,23 @@ function AnswerInput({
       return (
         <Choice
           label={`${standName}: Dauer`}
-          value={stand?.years}
-          onChange={(years) => pickStand({ ...stand, years })}
-          options={STAND_YEARS}
+          value={standNever(stand) ? STAND_NEVER.value : stand?.years}
+          onChange={(years) =>
+            pickStand(
+              years === STAND_NEVER.value
+                ? { ...stand, years: "lt1", pause: STAND_NEVER.value }
+                : {
+                    ...stand,
+                    years,
+                    ...(standNever(stand) ? { pause: undefined } : {}),
+                  },
+            )
+          }
+          options={
+            stand?.recent === "none"
+              ? [STAND_NEVER, ...STAND_YEARS]
+              : STAND_YEARS
+          }
         />
       );
     case "pause":
@@ -1980,7 +2000,8 @@ function volumeStatus(
 function considered(p: Profile): string[] {
   const out: string[] = [];
   if (p.goals?.length) out.push(...p.goals.map((g) => GOAL_LABEL[g]));
-  if (p.strengthStand?.years)
+  if (standNever(p.strengthStand)) out.push("Noch keine Erfahrung");
+  else if (p.strengthStand?.years)
     out.push(
       {
         lt1: "Unter 1 Jahr Erfahrung",

@@ -11,6 +11,8 @@ import {
   TEMPO_MINUTES,
   WARMUP_S,
   checkRunWeek,
+  inRecovery,
+  runWalkShortestMinutes,
   scheduleRunWeek,
   weekPlanRun,
   type AdaptationRun,
@@ -248,6 +250,10 @@ describe("property: scheduleRunWeek never breaks a week rule", () => {
                 exp
               ].min +
                 1e-6;
+          else if (type === "run_walk")
+            // its level stays, only repetitions go
+            atMinimum =
+              run.minutes <= runWalkShortestMinutes(exp, run.level) + 1e-6;
           else atMinimum = run.level === 0;
           if (!atMinimum)
             failures.push(
@@ -255,6 +261,15 @@ describe("property: scheduleRunWeek never breaks a week rule", () => {
             );
         }
       }
+
+      // F103: nothing hard and no long run in the days after a race or test
+      if (schedule.context.recoveries.length > 0) seen.add("recovery");
+      for (const run of schedule.runs)
+        if (
+          (HARD.includes(run.run_type) || run.run_type === "long") &&
+          inRecovery(schedule.context.recoveries, run.date)
+        )
+          failures.push(`#${index}: ${run.run_type} right after a race`);
 
       // structure: distinct days inside the window, within the weekly run count
       const dates = schedule.runs.map((run) => run.date);
@@ -301,6 +316,7 @@ describe("property: scheduleRunWeek never breaks a week rule", () => {
       "dropped_by_volume",
       "session_converted",
       "hard_on_leg_day",
+      "recovery",
     ])
       expect(seen, situation).toContain(situation);
   }, 120_000);

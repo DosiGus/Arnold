@@ -167,7 +167,8 @@ export function checkRunWeek(
         ? true
         : r.minutes !== null &&
           !isHardRun(r.run_type) &&
-          // The others have no minutes to cut (free run, strides, run-walk).
+          // The others have no minutes to cut (free run, strides) or, as
+          // run-walk, only whole repetitions.
           ((r.run_type !== "base" && r.run_type !== "recovery") ||
             r.minutes <=
               CONTINUOUS_MINUTES[r.run_type].span[context.experience].min +
