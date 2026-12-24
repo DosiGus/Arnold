@@ -24,7 +24,6 @@ const EXISTING_FILES = [
   "mobility/adherence.ts",
   "mobility/timing.ts",
   "period.ts",
-  "position-history.ts",
   "plan-insights.ts",
   "plans.ts",
   "progress.ts",
