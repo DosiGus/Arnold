@@ -65,7 +65,7 @@ import {
 } from "../workout/service.js";
 import { watchEntry, watchRoutine, watchSegments } from "./watch.js";
 import type { WatchLanguage } from "../watch/router.js";
-import { prescribeRun, type RunWish } from "./prescribe.js";
+import { changePlannedRun, prescribeRun, type RunWish } from "./prescribe.js";
 import { routineOfPlannedRun, routineOfSession } from "./routine.js";
 import { defaultFocus, strengthAround } from "./week.js";
 import { localDay, plannedTotals, profileView, runView } from "./views.js";
@@ -697,10 +697,27 @@ export class RunService {
       input.run_type !== undefined ||
       (input.environment !== undefined &&
         input.environment !== before.run.environment);
-    let plan: Extract<RunPlan, { ok: true }> | null = null;
     let environment = input.environment ?? before.run.environment;
     const runType = input.run_type ?? before.run.run_type;
-    if (rebuild) {
+    // Another length or place for the same kind of run changes it in place.
+    const changed =
+      rebuild &&
+      runType === before.run.run_type &&
+      input.meters === undefined &&
+      input.fast_finish === undefined
+        ? changePlannedRun(
+            data,
+            before.run,
+            { environment, minutes: input.minutes },
+            today,
+          )
+        : null;
+    let plan: Pick<
+      ArnoldRun,
+      "prescription" | "rationale" | "rules_version"
+    > | null = changed;
+    if (changed) result.warnings.push(...changed.warnings);
+    else if (rebuild) {
       let length = { minutes: input.minutes, meters: input.meters };
       if (length.minutes === undefined && length.meters === undefined) {
         // Only the environment changes: keep the planned length.
@@ -720,7 +737,7 @@ export class RunService {
             "Dieser Lauf hat keine feste Länge: für die Änderung minutes oder meters angeben.",
           );
       }
-      ({ plan, environment } = this.prescribe(
+      const built = this.prescribe(
         data,
         {
           run_type: runType,
@@ -730,7 +747,13 @@ export class RunService {
         },
         today,
         result.warnings,
-      ));
+      );
+      environment = built.environment;
+      plan = {
+        prescription: built.plan.prescription,
+        rationale: built.plan.rationale.join("\n"),
+        rules_version: built.plan.rules_version,
+      };
     }
     const prescription = plan?.prescription ?? before.run.prescription;
     const samePlace =
@@ -742,7 +765,7 @@ export class RunService {
           run_type: runType,
           environment,
           prescription: plan.prescription,
-          rationale: plan.rationale.join("\n"),
+          rationale: plan.rationale,
           rules_version: plan.rules_version,
         }
       : { environment };

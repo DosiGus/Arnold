@@ -97,7 +97,7 @@ export function analyseRuns(
       notes.push("Der Lauf ist nicht abgeschlossen: keine Kennzahlen.");
     const routine = routineOfPlannedRun(data, workout, run);
     const shorter =
-      workout.status === "planned" ? shorterLengthsOf(data, run, today) : null;
+      workout.status === "planned" ? shorterLengthsOf(data, run) : null;
     return RunAnalysisResponseSchema.parse({
       view: "run",
       reference_date: workout.workout_date_local,

@@ -309,9 +309,7 @@ function TodayRun({
                   value={ask}
                   onChange={setAsk}
                 />
-                <Note>
-                  Arnold berechnet Abschnitte, Tempi und Pulsbereiche neu.
-                </Note>
+                <Note>Der Rhythmus bleibt, nur der Hauptteil wird kürzer.</Note>
               </>
             )}
             <Note>{shorterText(m.shorter)}</Note>

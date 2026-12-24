@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   buildRunPrescription,
   referenceTempoZones,
+  resizeRun,
   RUN_EXPERIENCES,
   runSteps,
   shorterRunLengths,
@@ -15,11 +16,14 @@ import {
 import {
   RUN_TYPES,
   RunAnalysisResponseSchema,
+  RunPrescriptionSchema,
   RunWeekResponseSchema,
   RunWriteResponseSchema,
   type RunEnvironment,
+  type RunPrescription,
   type RunType,
 } from "../src/shared/run-contract";
+import { plannedTotals } from "../src/server/run/views";
 import {
   planRunToday,
   runTodayModel,
@@ -104,53 +108,89 @@ describe("the steps of a run", () => {
 });
 
 describe("shorter lengths", () => {
-  it("are exactly what gets stored, for every kind and experience", () => {
-    // The test over a distance has no planned time: nothing to shorten.
-    for (const run_type of RUN_TYPES.filter((t) => t !== "test"))
-      for (const experience of RUN_EXPERIENCES) {
-        const input = { run_type, experience, environment: "outdoor" } as const;
-        const planned = Math.round(
-          (plan(run_type, input).summary.total_s ?? 0) / 60,
-        );
-        if (!planned) continue;
-        const { lengths } = shorterRunLengths(input, planned);
-        for (const { minutes, ask } of lengths) {
-          expect(minutes).toBeLessThan(planned);
-          const stored = plan(run_type, { ...input, minutes: ask });
-          expect(Math.round(stored.summary.total_s! / 60)).toBe(minutes);
-          // An offered length is never reported as Arnold's correction.
-          expect(stored.adjustments).toEqual([]);
+  const minutesOf = (p: RunPrescription) =>
+    Math.round(plannedTotals(p).total_s! / 60);
+  /** The repeated part of a run, without how often it is repeated. */
+  const rhythm = (p: RunPrescription) =>
+    p.rp ? p.s.slice(p.rp[0]![0], p.rp[0]![1] + 1) : null;
+
+  it("are exactly what gets stored and keep the rhythm, at every level", () => {
+    for (const run_type of RUN_TYPES)
+      for (const experience of RUN_EXPERIENCES)
+        for (const level of [0, 1, 3, 5]) {
+          const { prescription } = plan(run_type, { experience, level });
+          // A test over a distance has no planned time: nothing to shorten.
+          if (plannedTotals(prescription).total_s === null) continue;
+          const at = `${run_type} ${experience} ${level}`;
+          const planned = minutesOf(prescription);
+          const { lengths, limit_reason } = shorterRunLengths(
+            prescription,
+            experience,
+          );
+          for (const { minutes, ask } of lengths) {
+            const stored = resizeRun(prescription, experience, ask)!;
+            expect(minutes, at).toBeLessThan(planned);
+            expect(minutesOf(stored.prescription), at).toBe(minutes);
+            expect(stored.minutes, at).toBe(minutes);
+            // An offered length is never reported as Arnold's correction.
+            expect(stored.reason, at).toBeNull();
+            if (run_type !== "strides")
+              expect(rhythm(stored.prescription), at).toEqual(
+                rhythm(prescription),
+              );
+            RunPrescriptionSchema.parse(stored.prescription);
+          }
+          // Nothing shorter exists than the last one offered.
+          expect(limit_reason, at).not.toBeNull();
+          expect(resizeRun(prescription, experience, 1)!.minutes, at).toBe(
+            lengths.at(-1)?.minutes ?? planned,
+          );
         }
-        // Nothing shorter exists than the last one offered.
-        const least = plan(run_type, { ...input, minutes: 1 });
-        expect(Math.round(least.summary.total_s! / 60)).toBe(
-          lengths.at(-1)?.minutes ?? planned,
-        );
-      }
   });
 
-  it("stop at the fartlek's limit and say why", () => {
-    const input = {
-      run_type: "fartlek",
-      experience: "intermediate",
-      environment: "outdoor",
-    } as const;
-    expect(shorterRunLengths(input, 36)).toEqual({
-      lengths: [
-        { minutes: 34, ask: 34 },
-        { minutes: 32, ask: 32 },
-      ],
-      limit_reason: "6 bis 10 Wiederholungen für diese Laufart und Erfahrung.",
+  it("keep the level of a run-walk", () => {
+    const { prescription } = plan("run_walk", {
+      experience: "beginner",
+      level: 5,
+      minutes: 42,
     });
-    expect(shorterRunLengths(input, 32).lengths).toEqual([]);
+    expect(runSteps(prescription)[1]).toContain("8 × 3:30 Min.");
+    const { lengths } = shorterRunLengths(prescription, "beginner");
+    expect(lengths[0]!.minutes).toBe(38);
+    const short = resizeRun(prescription, "beginner", lengths[0]!.ask)!;
+    expect(runSteps(short.prescription)[1]).toContain("7 × 3:30 Min.");
+  });
+
+  it("keep the faster finish of a long run", () => {
+    const { prescription } = plan("long", {
+      experience: "advanced",
+      minutes: 90,
+      fast_finish: true,
+    });
+    expect(prescription.s).toHaveLength(2);
+    const short = resizeRun(prescription, "advanced", 75)!.prescription;
+    expect(minutesOf(short)).toBe(75);
+    expect(short.s[1]).toEqual(prescription.s[1]);
+  });
+
+  it("never name a limit above the planned run", () => {
+    // A deload week plans an experienced runner 20 minutes; usual least is 30.
+    const { prescription } = plan("base", {
+      experience: "beginner",
+      minutes: 20,
+    });
+    const shorter = shorterRunLengths(prescription, "advanced");
+    expect(shorter.lengths).toEqual([]);
+    expect(shorter.limit_reason).not.toMatch(/\d/);
   });
 
   it("come in steps of five on a steady run, down to its limit", () => {
+    const { prescription } = plan("base", {
+      experience: "beginner",
+      minutes: 42,
+    });
     expect(
-      shorterRunLengths(
-        { run_type: "base", experience: "beginner", environment: "outdoor" },
-        42,
-      ).lengths.map((l) => l.minutes),
+      shorterRunLengths(prescription, "beginner").lengths.map((l) => l.minutes),
     ).toEqual([40, 35, 30, 25, 20]);
   });
 });
@@ -227,6 +267,40 @@ describe("the card against the tools", () => {
     const saved = savedLength(answer, 10);
     expect(saved.title).toBe(`Gekürzt auf ${real} Min.`);
     expect(saved.description).toContain("Gewünscht: 10 Minuten");
+  });
+
+  it("keeps a short run as it is when only the place changes", async () => {
+    // Planned at a beginner's 20 minutes, then the profile says experienced.
+    await plannedRun("base", 20);
+    const profile = await server.read(
+      "update_run_profile",
+      RunWriteResponseSchema,
+      {
+        request_id: randomUUID(),
+        goal: "10k",
+        running_experience_months: 36,
+        base_minutes_per_week: 260,
+      },
+    );
+    expect(profile.ok).toBe(true);
+    const { m } = await model();
+    expect(m.plannedMinutes).toBe(20);
+    expect(m.shorter!.lengths).toEqual([]);
+    const answer = await server.read(
+      "update_planned_run",
+      RunWriteResponseSchema,
+      {
+        request_id: randomUUID(),
+        workout_id: m.workoutId,
+        expected_row_revision: m.rowRevision,
+        environment: "treadmill",
+      },
+    );
+    expect(answer.result!.run).toMatchObject({
+      environment: "treadmill",
+      planned: { total_s: 1200 },
+    });
+    expect(answer.result!.warnings.join()).not.toContain("Gewünscht");
   });
 
   it("gives steps to planned runs only", async () => {

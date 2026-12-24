@@ -996,7 +996,7 @@ function buildRunWalk(ctx: Context) {
         "minutes",
         Math.round(requested / 60),
         Math.round(total / 60),
-        `${RUN_WALK.min_minutes} bis ${RUN_WALK.max_minutes[exp]} Minuten Gesamtdauer in ganzen Durchgängen für diese Erfahrung.`,
+        `${RUN_WALK.min_minutes} bis ${RUN_WALK.max_minutes[exp]} Minuten Gesamtdauer für diese Erfahrung.`,
       );
   }
   const b = ctx.builder;

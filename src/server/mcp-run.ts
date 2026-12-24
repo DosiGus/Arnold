@@ -31,7 +31,7 @@ const NEVER =
 const descriptions: Record<RunWriteOperation, string> = {
   update_run_profile: `Legt das Laufprofil an oder ändert es (Ziel, Wettkampfdatum, Referenzleistung, Erfahrung, Läufe pro Woche, Umgebung, Alarme). Nur Angaben des Nutzers, nie schätzen. Beim Ändern expected_row_revision aus get_run_profile. ${NEVER}`,
   plan_run: `Plant einen Lauf, z. B. „heute 45 Minuten Zone 2“ (run_type base, minutes 45). Standardtag ist heute in der Zeitzone des Nutzers (timezone angeben). Arnold berechnet die Vorgabe (Abschnitte, Tempi, Pulsbereiche, Alarme) aus dem Laufprofil; die Uhr-App lädt sie. Nur run_type, environment und Dauer (minutes) oder Distanz (meters) übergeben. Gibt es am Tag schon einen geplanten Lauf dieser Art, den Nutzer fragen. ${NEVER}`,
-  update_planned_run: `Ändert einen geplanten, noch nicht gelaufenen Lauf (Tag, Art, Umgebung, Dauer oder Distanz); Arnold berechnet die Vorgabe neu. Jede Laufart hat eine Mindestdauer: dem Nutzer die Dauer und die Hinweise aus der Antwort nennen, nicht den Wunsch. Anhand workout_id und expected_row_revision aus get_run_analysis oder plan_run. ${NEVER}`,
+  update_planned_run: `Ändert einen geplanten, noch nicht gelaufenen Lauf (Tag, Art, Umgebung, Dauer oder Distanz); Arnold berechnet die Vorgabe neu; bei gleicher Art und neuer Dauer oder Umgebung bleiben Stufe und Rhythmus. Jede Laufart hat eine Mindestdauer: dem Nutzer die Dauer und die Hinweise aus der Antwort nennen, nicht den Wunsch. Anhand workout_id und expected_row_revision aus get_run_analysis oder plan_run. ${NEVER}`,
   cancel_planned_run:
     "Sagt einen geplanten Lauf ab (Status abgesagt, nichts wird gelöscht). Vorher beim Nutzer nachfragen. workout_id und expected_row_revision erforderlich.",
   log_run:
