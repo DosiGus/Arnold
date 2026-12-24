@@ -173,7 +173,7 @@ function drillsComeAfterTheWarmupAndTheIntervalStartsAfterThem(logger as Logger)
     sim.seconds(6);    // six seconds into the interval the user presses START
     controller.onStart();
     var menu = nav.last();
-    Expect.equal(menu.labels()[0], RunRoutine.drillsLabel(sim.session.drills as Dictionary));
+    Expect.equal(menu.labels()[0], HomeScreen.text(Rez.Strings.RunDrills));
     menu.onChoose(0);
     Test.assert(sim.session.isPaused());
     Test.assertEqual(nav.guided[0]["m"] as Number, 2);

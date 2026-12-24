@@ -229,7 +229,7 @@
     <string id="RunOpenSeg">offen</string>
     <string id="RunPageOf">$1$/$2$</string>
     <string id="RunWarmup">Aufwärmen · $1$ Min.</string>
-    <string id="RunDrills">Lauf-ABC · $1$ Min.</string>
+    <string id="RunDrills">Lauf-ABC</string>
     <string id="RunDrillsFirst">Nach dem Einlaufen: Lauf-ABC · $1$ Min.</string>
     <string id="RunGuideStart">Los</string>
     <string id="RunGuideSkip">Überspringen</string>

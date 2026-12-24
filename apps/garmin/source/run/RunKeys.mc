@@ -121,7 +121,7 @@ class RunPauseChoices extends RunChoices {
     function initialize(controller as RunController, nav as RunNav) {
         RunChoices.initialize(nav);
         _controller = controller;
-        _drills = controller.session.drillsDue() ? RunRoutine.drillsLabel(controller.session.drills as Dictionary) : null;
+        _drills = controller.session.drillsDue() ? HomeScreen.text(Rez.Strings.RunDrills) : null;
     }
 
     function title() as String {

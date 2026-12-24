@@ -87,11 +87,6 @@ module RunRoutine {
         return out;
     }
 
-    // "Drills · 3 min"
-    function drillsLabel(part as Dictionary) as String {
-        return Lang.format(HomeScreen.text(Rez.Strings.RunDrills), [part["m"] as Number]);
-    }
-
     // The guided part: the player of the mobility routines, without a recording and without a journal.
     function player(part as Dictionary, clock as PairingClock, signals as MobilitySignals) as MobilityPlayer {
         return new MobilityPlayer("", "session", part, clock, signals, new Recorder("", new RecorderBackend()));

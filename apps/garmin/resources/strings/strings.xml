@@ -229,7 +229,7 @@
     <string id="RunOpenSeg">open</string>
     <string id="RunPageOf">$1$/$2$</string>
     <string id="RunWarmup">Warm-up · $1$ min</string>
-    <string id="RunDrills">Drills · $1$ min</string>
+    <string id="RunDrills">Drills</string>
     <string id="RunDrillsFirst">After jogging in: drills · $1$ min</string>
     <string id="RunGuideStart">Start</string>
     <string id="RunGuideSkip">Skip</string>
