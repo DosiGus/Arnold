@@ -147,6 +147,31 @@ describe("during an adjustment for a while", () => {
     expect(next(during, "2026-11-17").following).toBeUndefined();
   });
 
+  it("a single later day holds its unit on that day, as „today“ does", async () => {
+    const data = fixedDays();
+    const h = harness("active_ppl", { now: NOW, dataset: data });
+    const view = await write(h, "create_plan_adjustment", {
+      timezone: "Europe/Berlin",
+      kind: "range",
+      start_date_local: "2026-11-18",
+      end_date_local: "2026-11-18",
+      minutes_per_session: 20,
+      session_id: sessionId(data, 3),
+    });
+    await write(h, "confirm_plan_adjustment", {
+      plan_adjustment_id: view.adjustment.plan_adjustment_id,
+      expected_row_revision: view.adjustment.row_revision,
+    });
+    const during = trainingView(
+      await h.dataset(),
+      new Date("2026-11-18T09:00:00Z"),
+    );
+    expect(next(during, "2026-11-18")).toMatchObject({
+      session_id: sessionId(data, 3),
+      date: "2026-11-18",
+    });
+  });
+
   it("goes back to the plan after its last day", async () => {
     const { data, view, during } = await adjust({
       kind: "week",

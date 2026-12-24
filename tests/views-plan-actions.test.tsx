@@ -221,7 +221,7 @@ async function screen(options: { weekdays?: boolean } = {}) {
     card.until(
       () =>
         writes().length >= count &&
-        card.root.text.includes("Änderungen übernehmen") &&
+        card.root.text.includes("Nicht übernehmen") &&
         card.root.all(
           (n) => n.type === "button" && n.props["aria-disabled"] === true,
         ).length === 0,
@@ -297,9 +297,9 @@ describe("the day field on the active plan (G3)", () => {
     const now = await s.stored();
     expect([now["Drücken"]!.day, now["Beine"]!.day]).toEqual([2, null]);
     // With one dated session the plan goes on everywhere once it counts.
-    await s.card.tap("Änderungen übernehmen");
+    await s.card.tap("Übernehmen");
     await s.card.until(
-      () => s.card.root.text.includes("Dein Plan ist geändert."),
+      () => s.card.root.text.includes("„Zweier“ gilt ab jetzt."),
       "the change is applied",
     );
     for (const [tool, args] of [
@@ -444,6 +444,80 @@ describe("refusals stand where the user tapped (G4)", () => {
     await s.card.until(
       () => s.card.root.text.includes("Dein Planentwurf"),
       "the draft is shown",
+    );
+  });
+});
+
+describe("the yes or no to a draft on the plan screen", () => {
+  const changed = async () => {
+    const s = await screen();
+    const field = await s.open("Drücken");
+    await s.card.tap("Montag", field);
+    await s.card.tap("Dienstag", field);
+    await s.settle();
+    return s;
+  };
+
+  it("asks once more before it discards, in the words of the card", async () => {
+    const s = await changed();
+    await s.card.tap("Nicht übernehmen");
+    expect(s.calls.some((c) => c.name === "archive_plan_draft")).toBe(false);
+    // Locked for a moment against the second half of a double tap.
+    await s.card.until(
+      () =>
+        s.card.root.all(
+          (n) =>
+            n.type === "button" &&
+            n.text === "Wirklich verwerfen?" &&
+            !n.props.disabled,
+        ).length > 0,
+      "the question can be answered",
+    );
+    await s.card.tap("Wirklich verwerfen?");
+    await s.card.until(
+      () =>
+        s.card.root.text.includes(
+          "Der Entwurf ist verworfen. Dein Plan bleibt, wie er ist.",
+        ),
+      "the draft is discarded",
+    );
+    expect(await s.draft()).toBeNull();
+  });
+
+  it("locks a draft the check refuses before the tap", async () => {
+    const s = await screen();
+    const active = (await s.runtime.store.read()).plans.find(
+      (p) => p.status === "active",
+    )!;
+    await s.runtime.plans.createPlanVersion({
+      request_id: rid(),
+      source_plan_version_id: active.plan_version_id,
+    });
+    s.instead.set("validate_training_plan", async () => {
+      const real = await s.answer("validate_training_plan", {
+        plan_version_id: (await s.draft())!.plan_version_id,
+        timezone: "Europe/Berlin",
+      });
+      return {
+        ...real,
+        structuredContent: {
+          ...(real.structuredContent as object),
+          valid: false,
+          activatable: false,
+        },
+      };
+    });
+    const field = await s.open("Drücken");
+    await s.card.tap("Montag", field);
+    await s.card.tap("Dienstag", field);
+    await s.card.until(() => alerts(field).length > 0, "the open draft");
+    await s.card.tap("Entwurf öffnen", field);
+    await s.card.until(
+      () => s.card.root.text.includes("Mit Arnold anpassen"),
+      "the draft is locked",
+    );
+    expect(s.card.root.text).toContain(
+      "So lässt sich der Entwurf nicht übernehmen.",
     );
   });
 });

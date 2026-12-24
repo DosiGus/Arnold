@@ -64,7 +64,7 @@ const BLOCKED =
   "Dieser Entwurf lässt sich so nicht übernehmen. Lass ihn dir von Arnold im Chat anpassen.";
 
 /** The server's own check of the draft, in the words it uses. */
-function checkOf(validation: PlanValidationResult | undefined) {
+export function checkOf(validation: PlanValidationResult | null | undefined) {
   if (!validation) return { blockers: [], hints: [] };
   const reasons = validation.activatable ? [] : confirmBlockersOf(validation);
   const found = findingsAndWishes(
@@ -120,7 +120,7 @@ export function planChangeNote(model: PlanChangeModel): string {
 
 export const planDecisionNote = (
   decision: "applied" | "declined",
-  model: PlanChangeModel,
+  model: Pick<PlanChangeModel, "name">,
 ) =>
   decision === "applied"
     ? `Plan-Änderungskarte: Der Nutzer hat soeben in der Karte „Übernehmen“ getippt. „${model.name}“ ist gespeichert und gilt jetzt als aktiver Plan. Nicht noch einmal bestätigen oder aktivieren.`
@@ -198,12 +198,22 @@ export type AdjustmentModel = {
 };
 
 function title(view: PlanAdjustmentView): string {
-  const { kind, reason, lighter } = view.adjustment;
+  const { kind, reason, lighter, minutes_per_session } = view.adjustment;
+  // One day that is not "today" is neither a week nor "for a while".
+  const oneDay =
+    kind === "range" &&
+    view.adjustment.start_date_local === view.adjustment.end_date_local;
+  if (lighter && oneDay) return "Ein leichterer Tag";
   if (lighter) return kind === "today" ? "Heute leichter" : "Leichtere Woche";
   if (kind === "today") return "Heute kürzer";
   if (kind === "week") return "Diese Woche";
   if (kind === "month") return "Diesen Monat: Stand halten";
-  return reason ?? "Für eine Weile";
+  if (reason) return reason;
+  if (oneDay)
+    return minutes_per_session === null
+      ? "Ein anderer Tag"
+      : "Ein kürzerer Tag";
+  return "Für eine Weile";
 }
 
 /** The minutes a session should fit: asked for, or the month's 30. */

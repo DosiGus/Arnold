@@ -28,7 +28,7 @@ export interface PlanWeekUnit {
 export interface PlanWeekAdjustment {
   readonly start: string;
   readonly end: string;
-  /** "Only today": its unit is due on its day, whatever its weekday. */
+  /** One single day: its unit is due on that day, whatever its weekday. */
   readonly today_only: boolean;
   /** The strength units it trains instead; runs stay as planned. */
   readonly units: readonly PlanWeekUnit[];
@@ -176,7 +176,7 @@ export function openPlanUnits(input: OpenPlanUnitsInput): OpenPlanUnit[] {
       const u = a.units.find((x) => key(x) === id);
       return u ? [{ a, u }] : [];
     });
-    // "Only today" first: its unit is due today.
+    // A single day first: its unit is due on that day.
     const now = changed.find(
       (c) => c.a.today_only && compareDate(c.a.end, today) >= 0,
     );

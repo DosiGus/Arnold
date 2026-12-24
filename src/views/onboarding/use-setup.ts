@@ -147,9 +147,9 @@ export function useSetup(
   const [local, setLocal] = useState<Taps>({});
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [error, setError] = useState<string | null>(openingError ?? null);
-  // Whether `error` is the refusal of the plan build: it is said at the
-  // button that asked for it, not in the box at the top of the card.
-  const [buildFailed, setBuildFailed] = useState(false);
+  // The action `error` belongs to: a refused build or confirmation is said
+  // at the button that asked for it, not in the box at the top of the card.
+  const [failed, setFailed] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const creating = useRef(false);
   const buildRequest = useRef<BuildCache>(null);
@@ -229,7 +229,7 @@ export function useSetup(
       saved: () => setError(null),
       failed: (e) => {
         reportCardFault(e);
-        setBuildFailed(false);
+        setFailed(null);
         setError(`${setupErrorText(e)} Das wurde nicht gespeichert.`);
       },
     }),
@@ -259,14 +259,18 @@ export function useSetup(
       setBusy(name);
       try {
         if (timer.current) clearTimeout(timer.current);
-        if (!(await flush())) return false;
+        if (!(await flush())) {
+          // The tap that could not be stored also stopped the confirmation.
+          if (name === "confirm") setFailed(name);
+          return false;
+        }
         accept(await call());
         setError(null);
-        setBuildFailed(false);
+        setFailed(null);
         return true;
       } catch (e) {
         reportCardFault(e);
-        setBuildFailed(name === "plan");
+        setFailed(name);
         setError(setupErrorText(e, name === "plan" ? "build" : undefined));
         // A card behind the stored state (changed in the chat) would repeat
         // the same refused call for ever: show what is stored now. The same
@@ -352,7 +356,9 @@ export function useSetup(
     state,
     error,
     /** The refusal of the last plan build, while it still stands. */
-    buildError: buildFailed ? error : null,
+    buildError: failed === "plan" ? error : null,
+    /** The refusal of the last confirmation, while it still stands. */
+    confirmError: failed === "confirm" ? error : null,
     busy,
     building,
     buildingDirect,

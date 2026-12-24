@@ -7,6 +7,7 @@ import {
   MobilityOverviewSchema,
   type MobilityOverview,
 } from "../../shared/mobility-contract.js";
+import { cardRefusal } from "../../shared/card-words.js";
 import { ArnoldCallError, useArnoldTool } from "../arnold-client.js";
 import type { PlanKind } from "../demo/model.js";
 import {
@@ -37,6 +38,8 @@ export function LiveMobilityScreen({
   const [overview, setOverview] = useState<MobilityOverview | null>(null);
   const [failed, setFailed] = useState(false);
   const [picked, setPicked] = useState<string | null>(null);
+  /** The routine Arnold had already stored when "Fertig" was tapped. */
+  const [already, setAlready] = useState<string | null>(null);
   const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const { call } = read;
   useEffect(() => {
@@ -89,13 +92,31 @@ export function LiveMobilityScreen({
   const key = `mobility:${overview.today.date_local}:${routine.session_id}`;
   const draft = draftOf<Record<string, boolean>>(key);
   const total = routine.template.items.length;
+  const markDone = (from: MobilityOverview) => {
+    dropDraft(key);
+    setPicked(routine.session_id);
+    setOverview({
+      ...from,
+      today: {
+        ...from.today,
+        items: from.today.items.map((i) =>
+          i.session_id === routine.session_id ? { ...i, done: true } : i,
+        ),
+      },
+    });
+    dataChanged();
+  };
   return (
     <DataLLM
       content={`Routinen-Karte: ${routine.session_name}, heute ${routine.done ? "erledigt" : "offen"}.`}
     >
       <div className="flex flex-col gap-4">
+        {already === key && (
+          <Alert color="success" variant="soft" title="Schon gespeichert." />
+        )}
         <SessionChecklist
-          key={key}
+          // Shown anew when stored elsewhere: with what is stored, not the ticks.
+          key={already === key ? `${key}:stored` : key}
           day={routineDay(routine)}
           onBack={onBack}
           live={{
@@ -121,24 +142,16 @@ export function LiveMobilityScreen({
                   ),
                 );
               } catch (e) {
-                return e instanceof ArnoldCallError
-                  ? e.message
-                  : "Die Routine ließ sich nicht speichern.";
+                const failed = "Die Routine ließ sich nicht speichern.";
+                if (!(e instanceof ArnoldCallError)) return failed;
+                if (e.code !== "DUPLICATE_MOBILITY")
+                  return cardRefusal(e.message, failed);
+                const stored = await call({ timezone }).catch(() => overview);
+                setAlready(key);
+                markDone(stored);
+                return null;
               }
-              dropDraft(key);
-              setPicked(routine.session_id);
-              setOverview({
-                ...overview,
-                today: {
-                  ...overview.today,
-                  items: overview.today.items.map((i) =>
-                    i.session_id === routine.session_id
-                      ? { ...i, done: true }
-                      : i,
-                  ),
-                },
-              });
-              dataChanged();
+              markDone(overview);
               return null;
             },
           }}

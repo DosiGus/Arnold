@@ -1547,6 +1547,16 @@ export function cardPlanFrom(
           reps: reps(item.rep_min, item.rep_max),
           kg,
           estimated: kg !== null && est?.normal === kg,
+          // Added weight is optional: without one it is the body alone.
+          ...(kg === null &&
+          (item.target_load_basis === "bodyweight_only" ||
+            item.target_load_basis === "added")
+            ? {
+                noWeight: noWeightText(
+                  starterExercise(item.exercise_id)?.equipment_label,
+                ),
+              }
+            : {}),
           muscle: item.exercise_primary_muscle,
         };
       });
@@ -1585,6 +1595,7 @@ export function cardPlanFrom(
   };
   const runs: PlanDay[] = activeRuns.map((r) => {
     const rows = runRowsOf(r);
+    const planDuration = rows.items.find((i) => i.name === "Dauer")?.detail;
     const now = thisWeekOf(r);
     if (now !== null) {
       rows.items = rows.items.map((item) =>
@@ -1607,6 +1618,7 @@ export function cardPlanFrom(
       weekday: r.preferred_weekday ?? null,
       runType: r.run_type,
       ...(rows.summary ? { summary: rows.summary } : {}),
+      ...(planDuration ? { planDuration } : {}),
       exercises: rows.items.map((item, i) => ({
         id: `${r.plan_run_session_id}-${i}`,
         name: item.name,
@@ -2233,6 +2245,10 @@ export function warmupLineOf(
   return `${start}. ${later ? w.note.replace("Vor der ersten Übung", `Vor ${w.exercise_name}`) : w.note}`;
 }
 
+/** What stands where an exercise has no weight: a band is no body weight. */
+const noWeightText = (equipment: string | null | undefined) =>
+  equipment === "Widerstandsband" ? "Band" : "Körpergewicht";
+
 /** The pill of one position: estimate, set weight, open or bodyweight. */
 export function proposalLoadOf(args: {
   kg: number | null;
@@ -2245,7 +2261,7 @@ export function proposalLoadOf(args: {
   if (!args.canHaveLoad)
     return {
       kind: "bodyweight",
-      text: args.equipment === "Widerstandsband" ? "Band" : "Körpergewicht",
+      text: noWeightText(args.equipment),
     };
   const suffix = args.basis === "per_implement" ? "je Hantel" : null;
   if (args.kg === null)

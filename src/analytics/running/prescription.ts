@@ -77,6 +77,11 @@ export interface RunPlanInput {
   readonly run_type: RunType;
   readonly environment: RunEnvironment;
   readonly experience: RunExperience;
+  /**
+   * False when the lengths of a beginner only stand in (coming back from a
+   * break, or nobody said how long): then no text calls the user one.
+   */
+  readonly experience_known?: boolean;
   /** Duration of the whole run in minutes (not together with `meters`). */
   readonly minutes?: number | null;
   /** Distance in metres (not together with `minutes`). */
@@ -435,6 +440,8 @@ interface Context {
   readonly type: RunType;
   readonly env: RunEnvironment;
   readonly exp: RunExperience;
+  /** False: `exp` only stands in, the user is not called a beginner. */
+  readonly expKnown: boolean;
   readonly level: number;
   /** Tempo zones usable for targets (null on a treadmill or without a reference). */
   readonly paces: TempoZones | null;
@@ -638,7 +645,9 @@ function buildContinuous(
         ctx,
         "fast_finish_ignored",
         ctx.exp === "beginner"
-          ? "Einsteiger laufen den langen Lauf gleichmäßig locker; der schnellere Schluss entfällt."
+          ? ctx.expKnown
+            ? "Einsteiger laufen den langen Lauf gleichmäßig locker; der schnellere Schluss entfällt."
+            : "Zum vorsichtigen Einstieg bleibt der lange Lauf gleichmäßig locker; der schnellere Schluss entfällt."
           : "Ein schnellerer Schluss lohnt erst ab 60 Minuten Laufzeit.",
       );
     } else {
@@ -1308,6 +1317,7 @@ export function buildRunPrescription(input: RunPlanInput): RunPlan {
     type,
     env,
     exp,
+    expKnown: input.experience_known ?? true,
     level: Math.floor(level),
     paces: env === "treadmill" ? null : (input.paces ?? null),
     minutes: minutes === null ? null : Math.max(1, Math.round(minutes)),
@@ -1341,7 +1351,9 @@ export function buildRunPrescription(input: RunPlanInput): RunPlan {
     addNote(
       ctx,
       "beginner_hard",
-      "Harte Einheit für Einsteiger: bewusst kurz und mit Grenzen; höchstens eine harte Einheit pro Woche.",
+      ctx.expKnown
+        ? "Harte Einheit für Einsteiger: bewusst kurz und mit Grenzen; höchstens eine harte Einheit pro Woche."
+        : "Harte Einheit zum vorsichtigen Einstieg: bewusst kurz und mit Grenzen; höchstens eine harte Einheit pro Woche.",
     );
 
   BUILDERS[type](ctx);

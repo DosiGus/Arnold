@@ -12,6 +12,7 @@ import {
   compareDate,
   daysBetween,
   weekStart,
+  isSingleDayAdjustment,
 } from "../../analytics/period.js";
 import {
   BEGINNER_UNDER_MONTHS,
@@ -633,12 +634,25 @@ function openUnitsOfWeek(
   const runs = activeRunPlan(data)?.sessions ?? [];
   const adjustments = (data.planAdjustments ?? [])
     .filter((a) => a.status === "confirmed")
-    .map((a) => ({
-      start: a.start_date_local,
-      end: a.end_date_local,
-      today_only: a.kind === "today",
-      units: strengthUnits(data, a.plan_version_id),
-    }));
+    .map((a) => {
+      // The temporary version keeps no weekdays: they come from the plan it
+      // stands in for, by session id.
+      const planned = new Map(
+        strengthUnits(data, a.base_plan_version_id).map((u) => [
+          u.session_id,
+          u.weekday,
+        ]),
+      );
+      return {
+        start: a.start_date_local,
+        end: a.end_date_local,
+        today_only: isSingleDayAdjustment(a),
+        units: strengthUnits(data, a.plan_version_id).map((u) => ({
+          ...u,
+          weekday: u.weekday ?? planned.get(u.session_id) ?? null,
+        })),
+      };
+    });
   const inWeek = data.workouts.filter(
     (w) =>
       compareDate(w.workout_date_local, week_start) >= 0 &&
@@ -684,7 +698,10 @@ function openUnitsOfWeek(
         kind === "cardio" &&
         w.session_id === null &&
         w.session_name_snapshot === CARDIO_AFTER_STRENGTH;
-      return kind === null || finisher || w.status === "voided"
+      // A discarded strength workout leaves its unit open; a run or cardio
+      // called off stays called off.
+      const discarded = kind === "strength" && w.status === "cancelled";
+      return kind === null || finisher || discarded || w.status === "voided"
         ? []
         : [
             {

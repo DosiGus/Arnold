@@ -484,6 +484,17 @@ export class TrainingPlanService {
   useDraftStartLoads(provider: DraftStartLoadsProvider) {
     this.startLoads = provider;
   }
+  private leftoverCleanup:
+    ((created: string, context: unknown) => Promise<void>) | null = null;
+  /**
+   * What a new draft leaves behind: the setup side archives its own proposals
+   * nobody took up. Set once by the onboarding service; never fails a write.
+   */
+  useLeftoverCleanup(
+    cleanup: (created: string, context: unknown) => Promise<void>,
+  ) {
+    this.leftoverCleanup = cleanup;
+  }
   /** W3-06: the caller's planner profile, supplied by the setup side. */
   private profileSource: PlannerProfileSource | null = null;
   /**
@@ -1048,6 +1059,24 @@ export class TrainingPlanService {
   /* ----------------------------------------------------------------- writes */
 
   async execute(
+    operation: PlanWriteOperation,
+    raw: unknown,
+    context?: unknown,
+  ): Promise<PlanWriteResponse> {
+    const response = await this.write(operation, raw, context);
+    const created = response.result?.plan?.version.plan_version_id;
+    if (
+      created &&
+      (operation === "create_training_plan" ||
+        operation === "create_plan_version") &&
+      // The setup clears up after its own proposals itself.
+      !response.request_id.startsWith("onb-plan-")
+    )
+      await this.leftoverCleanup?.(created, context);
+    return response;
+  }
+
+  private async write(
     operation: PlanWriteOperation,
     raw: unknown,
     context?: unknown,
@@ -2378,6 +2407,21 @@ export class TrainingPlanService {
         "PLAN_VERSION_NOT_FOUND",
         "Diese Planversion existiert nicht.",
       );
+    // Taken over in the card a moment ago, and the chat confirms the revision
+    // it still knows: activating is the one step since, so exactly that one
+    // applies. After any other change the refusals below stand.
+    if (
+      operation === "activate_training_plan" &&
+      plan.status === "active" &&
+      plan.row_revision === parsed.expected_row_revision + 1 &&
+      "confirmation" in parsed &&
+      parsed.confirmation.plan_version_id === plan.plan_version_id &&
+      parsed.confirmation.row_revision === parsed.expected_row_revision
+    )
+      throw planError(
+        "INVALID_STATUS_TRANSITION",
+        "Dieser Plan gilt schon. Es ist nichts mehr zu tun.",
+      );
     const target =
       operation === "activate_training_plan" ? "active" : "archived";
     if (
@@ -3133,11 +3177,14 @@ export class TrainingPlanService {
           row_revision,
           created_at_utc,
           updated_at_utc,
+          week_scaffold,
         }) => ({
           plan_version_id,
           row_revision,
           created_at_utc,
           edited: Date.parse(updated_at_utc) > Date.parse(created_at_utc),
+          // Built by Arnold from the answers; not a plan the user brought.
+          planned: week_scaffold?.kind === "planned",
         }),
       );
   }

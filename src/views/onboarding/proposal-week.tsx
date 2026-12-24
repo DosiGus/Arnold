@@ -433,7 +433,13 @@ export function DayPicker({
         <Alert
           color="warning"
           variant="soft"
-          title="So lässt sich der Plan noch nicht bestätigen"
+          title={
+            // The plan screen's button is "Übernehmen", the setup's "Plan
+            // bestätigen".
+            always
+              ? "So lässt sich der Entwurf nicht übernehmen"
+              : "So lässt sich der Plan noch nicht bestätigen"
+          }
           description={<Lines lines={blockers} />}
         />
       )}

@@ -436,6 +436,9 @@ export function scheduleRunWeek(input: ScheduleRunWeekInput): RunWeekSchedule {
         run_type: item.type,
         environment,
         experience: exp,
+        experience_known:
+          exp === context.experience &&
+          input.profile.running_experience_months !== null,
         level: item.level,
         minutes: item.minutes,
         paces: input.paces ?? null,

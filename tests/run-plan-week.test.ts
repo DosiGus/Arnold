@@ -13,12 +13,15 @@ import {
   createFixturePlanning,
   planFixtureDataset,
 } from "../src/server/plan/fixture";
+import { planUnits } from "../src/server/run/week";
 import { RunWeekResponseSchema } from "../src/shared/run-contract";
 import {
   weekDays,
   weekHeading,
   openItems,
   planRunToday,
+  previewModel,
+  thisWeekOf,
 } from "../src/views/model/run";
 import { workout } from "./fixtures/arnold-analytics";
 import { cardServer } from "./fixtures/views-cards";
@@ -424,5 +427,198 @@ describe("done cardio in the week", () => {
       detail: "",
       status: "Gemacht",
     });
+  });
+});
+
+describe("a run that is another one this week", () => {
+  const planned = (session_id: string, name: string, run_type: string) => ({
+    kind: "run",
+    session_id,
+    name,
+    run_type,
+    minutes_min: 47,
+    minutes_max: 47,
+    status: "planned",
+    adjusted: false,
+  });
+  const week = {
+    today: TODAY,
+    week_start: WEEK,
+    week_end: "2026-03-08",
+    sessions: [],
+    days: [
+      {
+        date: TODAY,
+        runs: [],
+        strength: [],
+        planned: [planned("s-1", "Fahrtspiel", "fartlek")],
+      },
+      {
+        date: "2026-03-06",
+        runs: [],
+        strength: [],
+        planned: [planned("s-2", "Langer Lauf", "long")],
+      },
+    ],
+    suggestions: [
+      {
+        session_id: "s-1",
+        date: TODAY,
+        run_type: "base",
+        minutes: 30,
+        minutes_reserved: false,
+      },
+    ],
+    notes: [{ code: "session_dropped", session_id: "s-2", text: "Pause." }],
+  } as never as Parameters<typeof thisWeekOf>[0];
+  const rows = weekDays(week.days, [], TODAY, [], thisWeekOf(week)).map(
+    (d) => d.items[0]!,
+  );
+
+  it("stands there as it counts, the plan's kind only behind it", () => {
+    expect(rows[0]).toMatchObject({
+      name: "Lockerer Dauerlauf",
+      detail: "30 Min. · im Plan: Fahrtspiel, 47 Min.",
+      status: "Geplant",
+    });
+    expect(planRunToday(week)).toMatchObject({ name: "Lockerer Dauerlauf" });
+  });
+
+  it("is never planned and left out at once", () => {
+    expect(rows[1]).toMatchObject({
+      name: "Langer Lauf",
+      detail: "im Plan: 47 Min.",
+      status: "Nicht eingeplant",
+    });
+  });
+});
+
+describe("a step of a run", () => {
+  it("is said in words, never as bare numbers", () => {
+    const { notes } = previewModel({
+      from: WEEK,
+      to: "2026-03-08",
+      days: [],
+      open_units: [],
+      levels: [
+        { session_id: "s-1", session_name: "Tempolauf", from: 0, to: 1 },
+      ],
+      dropped: [],
+      notes: [],
+    } as never);
+    expect(notes).toContain(
+      "Tempolauf: etwas schwerer als bisher (eine Stufe höher).",
+    );
+  });
+});
+
+describe("the plan's units and what the user changed", () => {
+  // Monday 2 March 2026; Push Monday, Pull Wednesday, Legs Friday.
+  const at = (over: object = {}) =>
+    ({ ...(withWeekdays(false) as object), ...over }) as never;
+  const base = withWeekdays(false) as {
+    plans: { plan_version_id: string }[];
+    planItems: { plan_version_id: string; session_id: string }[];
+    workouts: object[];
+  };
+  const shown = (data: never) => {
+    const { open, byDate } = planUnits(
+      data,
+      WEEK,
+      "2026-03-08",
+      WEEK,
+      "Europe/Berlin",
+      ["strength"],
+    );
+    return {
+      open: open.map((u) => u.name),
+      days: Object.fromEntries(
+        [...byDate].map(([d, units]) => [d.slice(8), units.map((u) => u.name)]),
+      ),
+    };
+  };
+  /** A confirmed adjustment; its version keeps no weekdays. */
+  const adjusted = (over: object, only?: string) => {
+    const active = base.plans.find((p) => p.plan_version_id === "pfx-v2")!;
+    return at({
+      plans: [
+        ...base.plans,
+        {
+          ...active,
+          plan_version_id: "temp",
+          plan_family_id: "temp-family",
+          status: "temporary",
+          activated_at_utc: null,
+        },
+      ],
+      planItems: [
+        ...base.planItems,
+        ...base.planItems
+          .filter(
+            (i) =>
+              i.plan_version_id === "pfx-v2" &&
+              (!only || i.session_id === only),
+          )
+          .map((i) => ({
+            ...i,
+            plan_version_id: "temp",
+            preferred_weekday: null,
+          })),
+      ],
+      planAdjustments: [
+        {
+          plan_adjustment_id: "pa",
+          plan_version_id: "temp",
+          base_plan_version_id: "pfx-v2",
+          status: "confirmed",
+          ...over,
+        },
+      ],
+    });
+  };
+  const usual = { "02": ["Push"], "04": ["Pull"], "06": ["Legs"] };
+
+  it("keep their days during an adjustment for a while", () => {
+    for (const kind of ["week", "range"])
+      expect(
+        shown(
+          adjusted({
+            kind,
+            start_date_local: WEEK,
+            end_date_local: "2026-03-08",
+          }),
+        ),
+      ).toEqual({ open: [], days: usual });
+  });
+
+  it("stand on the one day an adjustment is for, also a later one", () => {
+    const { days } = shown(
+      adjusted(
+        {
+          kind: "range",
+          start_date_local: "2026-03-03",
+          end_date_local: "2026-03-03",
+        },
+        "pfx-s-legs",
+      ),
+    );
+    expect(days["03"]).toEqual(["Legs"]);
+    expect(days["06"]).toBeUndefined();
+  });
+
+  it("stay open after a discarded strength workout", () => {
+    const cancelled = {
+      ...workout({
+        workout_id: "w-gone",
+        workout_date_local: WEEK,
+        plan_version_id: "pfx-v2",
+        session_id: "pfx-s-push",
+        session_name_snapshot: "Push",
+      }),
+      status: "cancelled",
+    };
+    expect(shown(at({ workouts: [...base.workouts, cancelled] })).days).toEqual(
+      usual,
+    );
   });
 });

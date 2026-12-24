@@ -92,7 +92,7 @@ export function editErrorText(e: unknown): string {
         : "So passt die Cardio-Einheit nicht in den Plan.";
     case "REVISION_CONFLICT":
     case "STALE_CONFIRMATION":
-      return "Der Plan wurde gerade an anderer Stelle geändert. Du siehst jetzt den aktuellen Stand, bitte versuch es noch einmal.";
+      return "Der Plan wurde gerade an anderer Stelle geändert. Du siehst jetzt den aktuellen Stand, bitte versuche es noch einmal.";
     case "PLAN_NOT_EDITABLE":
     case "INVALID_STATUS_TRANSITION":
       return NOT_EDITABLE;
@@ -112,10 +112,10 @@ export function editErrorText(e: unknown): string {
       return "Du bist nicht mehr angemeldet. Bitte öffne Arnold neu.";
     default:
       if (!(e instanceof ArnoldCallError))
-        return "In der Karte ist etwas schiefgegangen. Versuch es noch einmal. Hilft das nicht, öffne die Karte im Chat neu.";
+        return "In der Karte ist etwas schiefgegangen. Versuche es noch einmal. Hilft das nicht, öffne die Karte im Chat neu.";
       return (
         serverReason(e) ??
-        "Das hat nicht geklappt. Bitte versuch es noch einmal."
+        "Das hat nicht geklappt. Bitte versuche es noch einmal."
       );
   }
 }

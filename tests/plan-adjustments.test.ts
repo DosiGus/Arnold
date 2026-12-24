@@ -230,6 +230,15 @@ describe("the three cases of the owner", () => {
     });
     expect(started.ok, started.error?.message).toBe(true);
     const workout = started.result!.workout!;
+    const due = (extra: object = {}) =>
+      write(h, "create_plan_adjustment", {
+        request_id: rid(),
+        timezone: TZ,
+        kind: "today",
+        minutes_per_session: 20,
+        session_id: "pfx-s-pull",
+        ...extra,
+      });
     const logged = await logging.logWorkoutSets({
       request_id: "w-today-set",
       workout_id: workout.workout_id,
@@ -248,6 +257,12 @@ describe("the three cases of the owner", () => {
       ],
     });
     expect(logged.ok, logged.error?.message).toBe(true);
+    // Begun and with a set: it says so and makes no second one.
+    const open = await due();
+    expect(open.error?.message).toContain("„Pull“ läuft heute schon");
+    expect((await h.dataset()).planAdjustments ?? []).toHaveLength(0);
+    // Another unit is not in the way.
+    expect((await due({ session_id: "pfx-s-legs" })).error).toBeNull();
     const current = (await h.dataset()).workouts.find(
       (w) => w.workout_id === workout.workout_id,
     )!;
@@ -537,6 +552,26 @@ describe("confirm, return, cancel", () => {
         trainingView(await h.dataset(), new Date("2026-11-18T06:00:00Z")),
       ),
     ).toBe(normalMark);
+  });
+
+  it("a repeated yes with the revision from before says that it applies", async () => {
+    const h = harness("active_ppl", { now: NOW });
+    const view = await create(h, { kind: "week", minutes_per_session: 30 });
+    await confirm(h, view.adjustment);
+    const again = (expected_row_revision: number) =>
+      write(h, "confirm_plan_adjustment", {
+        request_id: rid(),
+        plan_adjustment_id: view.adjustment.plan_adjustment_id,
+        expected_row_revision,
+      });
+    expect((await again(view.adjustment.row_revision)).error).toMatchObject({
+      code: "INVALID_STATUS_TRANSITION",
+      message: "Diese Anpassung gilt schon. Es ist nichts mehr zu tun.",
+    });
+    // Any other revision is still a conflict.
+    expect((await again(view.adjustment.row_revision + 5)).error?.code).toBe(
+      "REVISION_CONFLICT",
+    );
   });
 
   it("cancels at once, also while running", async () => {
