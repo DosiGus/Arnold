@@ -161,6 +161,12 @@ module ThreeHours {
     function part(index as Number, logger as Logger) as Boolean {
         if (index == 0) {
             var body = RunSim.prescription([RunSim.timed(60), RunSim.timed(60)] as Array, [[0, 1, 40]] as Array);
+            // with the largest warm-up and drills a planned run brings (five exercises each)
+            var exercises = [] as Array<Dictionary>;
+            for (var e = 0; e < 5; e++) {
+                exercises.add({ "n" => "Beinschwingen vor und zurück", "h" => "Aufrecht bleiben, locker aus der Hüfte schwingen", "s" => 2, "t" => 30, "r" => 12 } as Dictionary);
+            }
+            body["rt"] = RunRoutine.compact({ "b" => { "m" => 5, "ex" => exercises }, "d" => { "at" => [1, 0], "m" => 5, "ex" => exercises } });
             rig = new RunSim(body, 0, true);
             (rig as RunSim).source.speed = 400;
             next = 0;

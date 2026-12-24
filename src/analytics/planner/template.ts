@@ -85,6 +85,7 @@ import {
   type FillSession,
 } from "./template-fill.js";
 import {
+  isShinPlace,
   jumpBlockOf,
   runnerMovesFor,
   runnerNeedsOf,
@@ -1070,6 +1071,8 @@ export interface PlanTemplateOptions {
    * compared with a plan stored before they existed (`hasRunnerPlaces`).
    */
   runner_places?: boolean;
+  /** False: the same for a stored week without a place for the shin. */
+  shin_place?: boolean;
 }
 
 /** Whether a stored week holds places given to running. */
@@ -1079,6 +1082,17 @@ export const hasRunnerPlaces = (template: Pick<WeekTemplate, "sessions">) =>
       !s.supplementary &&
       s.slots.some((x) => x.runner_slot_type !== null || x.pattern === "plyo"),
   );
+
+/**
+ * The options that compare a stored week with one built like it. Where the
+ * shin found no place, leaving it out builds the same week.
+ */
+export const storedPlacesOf = (
+  template: Pick<WeekTemplate, "sessions">,
+): PlanTemplateOptions => {
+  const shin_place = template.sessions.some((s) => s.slots.some(isShinPlace));
+  return { runner_places: shin_place || hasRunnerPlaces(template), shin_place };
+};
 
 export function planTemplate(
   input: PlannerProfile,
@@ -3166,7 +3180,10 @@ export function planTemplate(
     // No group falls below its weekly minimum, or further below it. Where
     // that leaves no way (short sessions, one or two strength days), a group
     // may give one set, never down to where the week counts as too little.
-    const floorOf = (give: number): RunnerWeekView["floor"] =>
+    const floorOf = (
+      give: number,
+      start: Partial<Record<VolumeGroup, number>>,
+    ): RunnerWeekView["floor"] =>
       Object.fromEntries(
         groups.map((g) => {
           const now = roundHalfUp(start[g] ?? 0);
@@ -3179,9 +3196,13 @@ export function planTemplate(
           ];
         }),
       );
-    const viewOf = (pass: SessionPass, give = 0): RunnerWeekView => ({
+    const viewOf = (
+      pass: SessionPass,
+      give = 0,
+      from = start,
+    ): RunnerWeekView => ({
       planned: plannedIn(pass),
-      floor: floorOf(give),
+      floor: floorOf(give, from),
       sessions: pass.sessions
         .filter((s) => !s.supplementary)
         .map((s) => {
@@ -3215,6 +3236,7 @@ export function planTemplate(
                   isLegExercise(exercise.exercise_id),
                 credits,
                 serves: servesOf(exercise, traitsOf(exercise)),
+                muscles: exercise.primary_muscles,
                 arms:
                   slot.role === "accessory" && (credits.arms ?? 0) >= 1 - 1e-9
                     ? exercise.primary_muscles.filter(
@@ -3244,7 +3266,13 @@ export function planTemplate(
     const failed = new Set<RunnerNeed>();
     while (same) {
       const view = viewOf(current);
-      const need = runnerNeedsOf(priority, view, failed, jumps)[0];
+      const need = runnerNeedsOf(
+        priority,
+        view,
+        failed,
+        jumps,
+        options.shin_place !== false,
+      )[0];
       if (need === undefined) break;
       const before = {
         reps: repsIn(current),
@@ -3262,7 +3290,13 @@ export function planTemplate(
           ? [1]
           : []),
       ].flatMap((give) => {
-        const from = viewOf(current, give);
+        // The shin leaves the groups where the other work for running put
+        // them; that work goes by the week before it.
+        const from = viewOf(
+          current,
+          give,
+          need === "shin" ? plannedIn(current) : start,
+        );
         return runnerMovesFor(need, from, priority).map((move) => ({
           move,
           floor: from.floor,

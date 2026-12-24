@@ -41,6 +41,7 @@ const scaffoldOf = (
     kind: options.kind ?? "planned",
     planner_version: options.version ?? "pl-2",
     profile: {
+      modules: { strength: true, running: true },
       protect_areas: [],
       protect_areas_temp: [],
       age_years: 35,
@@ -147,6 +148,23 @@ describe("the routine around a run", () => {
           .drills,
       ),
     ).toEqual(FULL);
+  });
+
+  it("without strength training the shin comes after the run", () => {
+    const only = scaffoldOf({
+      modules: { strength: false, running: true } as PlannerProfile["modules"],
+    });
+    for (const type of RUN_TYPES) {
+      const { after } = routineOf(type, only);
+      expect(after.items[0], type).toMatchObject({
+        exercise_id: "mob_tib_raise_wall",
+        seconds: 40,
+        sides: 1,
+      });
+      expect(after.items).toHaveLength(4);
+      expect(after.minutes).toBe(5);
+      expect(ids(routineOf(type).after)).not.toContain("mob_tib_raise_wall");
+    }
   });
 
   it("right after strength the user is warm: no mobility before, drills stay", () => {

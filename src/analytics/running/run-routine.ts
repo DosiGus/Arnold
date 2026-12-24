@@ -49,6 +49,8 @@ export interface RunRoutineContext {
    * exercise (`MobilitySlot.require_feet`).
    */
   readonly feet: boolean;
+  /** No strength training, so the shin is trained after the run. */
+  readonly shin: boolean;
 }
 
 export interface RunRoutineRun {
@@ -97,8 +99,14 @@ const DRILLS: Readonly<Record<DrillLevel, readonly Row[]>> = {
   ],
 };
 
-/** Calves, hip flexors, hamstrings; without kneeling or bending if spared. */
-const afterRows = (areas: readonly BodyArea[]): readonly Row[] => [
+/**
+ * The shin where no strength training holds it (Kevin 23.12.2026), then
+ * calves, hip flexors, hamstrings; without kneeling or bending if spared. */
+const afterRows = (
+  areas: readonly BodyArea[],
+  shin: boolean,
+): readonly Row[] => [
+  ...(shin ? [["mob_tib_raise_wall", 40] as const] : []),
   ["mob_calf_wall", 30],
   [
     areas.includes("knee") ? "mob_split_stance_hip" : "mob_kneeling_hip_flexor",
@@ -163,7 +171,7 @@ export function runRoutine(
     drills: drills
       ? { when: drillsWhen(run), ...partOf(DRILLS[context.drills]) }
       : null,
-    after: partOf(afterRows(context.protected_areas)),
+    after: partOf(afterRows(context.protected_areas, context.shin)),
   };
 }
 
@@ -191,6 +199,7 @@ export function runRoutineContext(
           ? "full"
           : "standard",
     protected_areas: areas,
+    shin: !profile.modules.strength,
     feet: template.mobility.some((m) => m.kind === "warmup" && m.require_feet),
   };
 }

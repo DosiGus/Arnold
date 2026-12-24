@@ -84,6 +84,7 @@ import {
   racePhaseOf,
   runWalkMinutes,
 } from "./template-runs.js";
+import { isShinPlace } from "./template-runner.js";
 import { LEG_SET_PATTERNS } from "./template-slots.js";
 import { focusGroupsOf } from "./template-volume.js";
 import { plannedRpeOf, strengthLoadMinutes } from "./week-load.js";
@@ -295,7 +296,9 @@ const SUM_EPSILON = 1e-9;
 /** Half a set: a fractional sum at or above `T − 0.5` rounds half up to T (G-16). */
 const HALF_SET = 0.5;
 const isHardRun = (r: DayRun) => r.counts_as_hard && !r.is_race;
-const isLegSetPattern = (p: Pattern) => LEG_SET_PATTERNS.includes(p);
+/** The place for the shin has a leg pattern but counts no leg sets. */
+const isLegSetSlot = (slot: SessionSlot) =>
+  LEG_SET_PATTERNS.includes(slot.pattern) && !isShinPlace(slot);
 
 /** Minimum minutes of a continuous run type (CONTINUOUS_MINUTES); interval types have none (0). */
 function typeMinimum(runType: string, level: Level | null): number {
@@ -1078,7 +1081,7 @@ export function planWeek(
           after += c * Math.min(slot.sets_target, RAMP_SETS_PER_EXERCISE);
           continue;
         }
-        if (isLegSetPattern(slot.pattern) || slot.pattern === "plyo") continue;
+        if (isLegSetSlot(slot) || slot.pattern === "plyo") continue;
         const own = PATTERN_GROUP[slot.pattern];
         if (own !== undefined && own !== g && template.weekly_sets[own])
           continue;
@@ -1161,7 +1164,7 @@ export function planWeek(
   const setsOf = (x: DayDraft): DaySlot[] =>
     (x.session?.slots ?? []).map((slot: SessionSlot) => {
       let sets = slot.sets_target;
-      const legSet = isLegSetPattern(slot.pattern);
+      const legSet = isLegSetSlot(slot);
       if (slot.pattern === "plyo") {
         if (legFactor < 1) sets = Math.max(1, roundHalfUp(sets * legFactor));
         if (ramp) sets = Math.min(sets, RAMP_SETS_PER_EXERCISE);
@@ -1203,7 +1206,7 @@ export function planWeek(
     for (const x of live) {
       if (x.session === null) continue;
       x.session.slots.forEach((slot, i) => {
-        if (isLegSetPattern(slot.pattern) || slot.pattern === "plyo") return;
+        if (isLegSetSlot(slot) || slot.pattern === "plyo") return;
         const n = x.slots[i]!.sets_target;
         if (creditOf(slot, g) < 1) return;
         if (down ? n <= 1 : n >= slot.sets_target) return;
@@ -1250,7 +1253,7 @@ export function planWeek(
 
   const legIdxOf = (s: SessionTemplate | null) =>
     (s?.slots ?? [])
-      .map((slot, i) => (isLegSetPattern(slot.pattern) ? i : -1))
+      .map((slot, i) => (isLegSetSlot(slot) ? i : -1))
       .filter((i) => i >= 0);
   const legSetsOfDraft = (x: DayDraft) =>
     legIdxOf(x.session).reduce((s, i) => s + x.slots[i]!.sets_target, 0);
@@ -1299,7 +1302,7 @@ export function planWeek(
       x.leg_load !== "heavy";
     x.slots = x.slots.map((s, i) => {
       const slot = x.session!.slots[i]!;
-      const leg = isLegSetPattern(slot.pattern) || slot.pattern === "plyo";
+      const leg = isLegSetSlot(slot) || slot.pattern === "plyo";
       let rir = slot.target_rir;
       if (rir !== null) {
         rir += extraRir + (leg && legBeforeHard ? 1 : 0);
@@ -1392,7 +1395,7 @@ export function planWeek(
       // A K-h day lowered here keeps the light caps (R-F6-03, F83).
       heavy.slots = heavy.slots.map((s, i) => {
         const slot = heavy.session!.slots[i]!;
-        const leg = isLegSetPattern(slot.pattern) || slot.pattern === "plyo";
+        const leg = isLegSetSlot(slot) || slot.pattern === "plyo";
         return leg && s.target_rir !== null
           ? { ...s, target_rir: Math.max(s.target_rir, LIGHT_LEG_RIR_MIN) }
           : s;
@@ -1409,7 +1412,7 @@ export function planWeek(
     if (!(earlyLegBlock && hardRunOn(x.day + 2))) continue;
     x.slots = x.slots.map((s, i) => {
       const slot = x.session!.slots[i]!;
-      const leg = isLegSetPattern(slot.pattern) || slot.pattern === "plyo";
+      const leg = isLegSetSlot(slot) || slot.pattern === "plyo";
       return leg && s.target_rir !== null
         ? {
             ...s,
@@ -1634,7 +1637,7 @@ function lowerLegSets(
   target: number,
 ): void {
   const legIdx = source
-    .map((s, i) => (isLegSetPattern(s.pattern) ? i : -1))
+    .map((s, i) => (isLegSetSlot(s) ? i : -1))
     .filter((i) => i >= 0);
   const sum = () => legIdx.reduce((s, i) => s + slots[i]!.sets_target, 0);
   while (sum() > target) {
@@ -1664,7 +1667,7 @@ function lowerLegSets(
  */
 function capLegSets(source: readonly SessionSlot[], slots: DaySlot[]): void {
   const legIdx = source
-    .map((s, i) => (isLegSetPattern(s.pattern) ? i : -1))
+    .map((s, i) => (isLegSetSlot(s) ? i : -1))
     .filter((i) => i >= 0);
   const sum = () => legIdx.reduce((s, i) => s + slots[i]!.sets_target, 0);
   while (sum() > LEG_DAY_CAP_LIGHT) {

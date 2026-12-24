@@ -8,6 +8,7 @@ class MobilitySignals {
     static const NEXT as Number = 21;
     static const FINISHED as Number = 22;
 
+    var muted as Boolean = false;   // the drills of a run whose alarms are muted
     private var _signals as Signals;
     private var _settings as Settings;
 
@@ -29,6 +30,9 @@ class MobilitySignals {
     }
 
     hidden function fire(pattern as Number, steps as Array<Number>, loud as Boolean) as Void {
+        if (muted) {
+            return;
+        }
         _signals.outputPattern(pattern, steps, loud, _settings.isOn(Settings.VIBRATION), _settings.isOn(Settings.TONE));
     }
 }

@@ -197,7 +197,7 @@ import { planWhyOf } from "../../analytics/planner/why.js";
 import { runnerStrengthOf } from "../../analytics/planner/template-runner.js";
 import { planLimitsOf } from "../../analytics/planner/plan-limits.js";
 import { countsAsHard } from "../../analytics/planner/run-classes.js";
-import { hasRunnerPlaces } from "../../analytics/planner/template.js";
+import { storedPlacesOf } from "../../analytics/planner/template.js";
 import { focusGainOf } from "../../analytics/planner/focus-gain.js";
 import {
   cappedPullUpReps,
@@ -4037,7 +4037,7 @@ function focusGain(
         exercise_id: e.exercise_id,
         sets: e.target_sets ?? null,
       })),
-      { runner_places: hasRunnerPlaces(scaffold.template) },
+      storedPlacesOf(scaffold.template),
     );
   } catch {
     // The text then promises nothing; the check has its own failure path.

@@ -109,11 +109,12 @@ export const matches = (header: string | string[] | undefined, tag: string) =>
 async function upcoming(runtime: DatabaseArnoldRuntime, call: WatchCall) {
   const { user, context, timezone } = await userOf(runtime, call);
   const body = withinBudget(
-    await user.runs.upcoming(context, timezone),
+    await user.runs.upcoming(context, timezone, undefined, call.lang),
     RUN_WATCH_BUDGET_BYTES.upcoming,
   );
   const tag = etagOf(body);
-  const headers = { ETag: tag };
+  // Names and cues of the exercises are in the language of the watch.
+  const headers = { ETag: tag, Vary: "Accept-Language" };
   return matches(call.headers["if-none-match"], tag)
     ? { status: 304, headers }
     : { body, headers };
@@ -124,13 +125,14 @@ async function detail(runtime: DatabaseArnoldRuntime, call: WatchCall) {
   const { user, context, timezone } = await userOf(runtime, call);
   // A stranger's or malformed id looks like a missing one.
   const found = id.success
-    ? await user.runs.detail(context, id.data, timezone)
+    ? await user.runs.detail(context, id.data, timezone, undefined, call.lang)
     : null;
   if (!found) throw new WatchApiError("VALIDATION_ERROR", 404, false, {}, "id");
   const body = withinBudget(found, RUN_WATCH_BUDGET_BYTES.prescription);
-  // The tag in the upcoming list is the tag of this prescription.
-  const tag = `"${prescriptionTag(found.p)}"`;
-  const headers = { ETag: tag };
+  // The tag in the upcoming list is the tag of this answer.
+  const tag = `"${prescriptionTag(found.p, found.rt)}"`;
+  // Names and cues of the exercises are in the language of the watch.
+  const headers = { ETag: tag, Vary: "Accept-Language" };
   return matches(call.headers["if-none-match"], tag)
     ? { status: 304, headers }
     : { body, headers };

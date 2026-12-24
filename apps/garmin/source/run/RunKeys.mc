@@ -77,6 +77,25 @@ class RunController {
         _nav.leave(_afterPreStart);                   // the run display (and the pre-start screen)
     }
 
+    // The drills from the pause menu: the run stands still while they are shown, then it goes on by itself.
+    function drills() as Void {
+        var part = session.drills;
+        if (part == null) {
+            return;
+        }
+        session.pause();    // also out of the auto pause, which would end by itself while jogging the drills
+        session.takeDrills();
+        _nav.guide(part as Dictionary, method(:drillsDone), _ticker, session.isMuted());
+    }
+
+    function drillsDone() as Void {
+        if (_ticker != null) {
+            (_ticker as RunTicker).follow(null);
+        }
+        session.resume();
+        _nav.pop();
+    }
+
     // Yes to "Skip segment?".
     function skip() as Void {
         session.nextSegment();
@@ -97,10 +116,12 @@ class RunPauseChoices extends RunChoices {
     const SETTINGS as Number = 3;   // only without UP and DOWN: there the settings have no key of their own
 
     private var _controller as RunController;
+    private var _drills as String or Null;   // first line while the drills are due
 
     function initialize(controller as RunController, nav as RunNav) {
         RunChoices.initialize(nav);
         _controller = controller;
+        _drills = controller.session.drillsDue() ? HomeScreen.text(Rez.Strings.RunDrills) : null;
     }
 
     function title() as String {
@@ -112,11 +133,14 @@ class RunPauseChoices extends RunChoices {
         if (Touch.only()) {
             out.add(HomeScreen.text(Rez.Strings.RunSettingsTitle));
         }
-        return out;
+        return _drills == null ? out : ([_drills as String] as Array<String>).addAll(out);
     }
 
-    function onChoose(index as Number) as Void {
-        if (index == CONTINUE) {
+    function onChoose(line as Number) as Void {
+        var index = _drills == null ? line : line - 1;
+        if (index < 0) {
+            _controller.drills();
+        } else if (index == CONTINUE) {
             _controller.session.resume();
             _nav.pop();
         } else if (index == SAVE) {
