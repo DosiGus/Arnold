@@ -141,6 +141,7 @@ function runnerClause(has: ReadonlySet<RunnerNeed> | undefined): string {
   const names = [
     ...(has?.has("calf") ? ["Wadenübungen"] : []),
     ...(has?.has("hip") ? ["Übungen für die seitliche Hüfte"] : []),
+    ...(has?.has("shin") ? ["Schienbeinübungen"] : []),
     ...(has?.has("single") ? ["Beinübungen auf einem Bein"] : []),
     ...(has?.has("jump") ? ["kleine Sprünge"] : []),
   ];

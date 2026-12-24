@@ -109,6 +109,11 @@ class RunAlerts {
         return _slots[index];
     }
 
+    // The segment begins again (the drills came in between): its countdown is still to come.
+    function restartSegment() as Void {
+        _countdownDone = false;
+    }
+
     // One second of running. Returns the number of events (see eventAt).
     function update(input as RunAlertInput) as Number {
         _now++;

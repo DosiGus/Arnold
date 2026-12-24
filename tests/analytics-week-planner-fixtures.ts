@@ -5,6 +5,7 @@
  * output back (week codes, spacing pairs, leg-load recomputation).
  */
 import { planTemplate } from "../src/analytics/planner/template";
+import { isShinPlace } from "../src/analytics/planner/template-runner";
 import { LEG_SET_PATTERNS } from "../src/analytics/planner/template-slots";
 import {
   isForbiddenForPlanner,
@@ -22,6 +23,7 @@ import type {
   PrimaryGoal,
   VolumeGroup,
   WeekTemplate,
+  SessionSlot,
 } from "../src/analytics/planner/types";
 import { standardStateFor } from "../src/analytics/planner/week";
 import { STARTER_EXERCISES } from "../src/shared/exercise-starter-catalog";
@@ -250,6 +252,9 @@ export function forbiddenPairs(t: WeekTemplate): string[] {
  * patterns plus `isolation_lower`; a slot is named after its representative).
  */
 export const LEG_SLOT_PATTERNS: ReadonlySet<string> = new Set(LEG_SET_PATTERNS);
+/** The place for the shin has such a pattern but holds no leg sets. */
+export const carriesLegSets = (slot: Pick<SessionSlot, "pattern" | "filter">) =>
+  LEG_SLOT_PATTERNS.has(slot.pattern) && !isShinPlace(slot);
 export type LegLevel = "none" | "light" | "heavy";
 const LEG_RANK: Record<LegLevel, number> = { none: 0, light: 1, heavy: 2 };
 export const legRank = (l: LegLevel): number => LEG_RANK[l];
@@ -264,7 +269,7 @@ export function legLoadFromSlots(
   let lowRir = false;
   let unknown = false;
   for (const slot of s.slots) {
-    if (!LEG_SLOT_PATTERNS.has(slot.pattern)) continue;
+    if (!carriesLegSets(slot)) continue;
     sets += slot.sets_target;
     if (slot.sets_target > 0) {
       // A hold row has no RIR target: null has no effect there (CountedItem).
@@ -310,7 +315,7 @@ export function legSetsOfPlannedDay(
   let sum = 0;
   for (const slot of d.strength.slots) {
     const def = s.slots.find((x) => x.slot_id === slot.slot_id);
-    if (def && LEG_SLOT_PATTERNS.has(def.pattern)) sum += slot.sets_target;
+    if (def && carriesLegSets(def)) sum += slot.sets_target;
   }
   return sum;
 }

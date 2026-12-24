@@ -11,6 +11,8 @@
  *   calf    one calf place (types 1 and 2)
  *   hip     one place for the side of the hip and the pelvis (type 4)
  *   soleus  where calves come twice, one of them with a bent knee (type 2)
+ *   shin    one small place for the front of the shin (type 5; Kevin
+ *           23.12.2026, before that O3 kept it to the mobility)
  *   adductor  one place, only where a small group has more than it needs
  *
  *   jump    one jump exercise, only after the user's own yes (`run.jumps`)
@@ -21,7 +23,8 @@
  * a wish, a focus, trunk work, the last place for the biceps or the triceps,
  * the last place of a weekly movement, or a muscle group's weekly minimum.
  * Where the session has time left, a new place comes before all of that.
- * New calf work goes on the day before a hard or long run only where every
+ * The shin only takes free time, single sets, or a small place whose muscles
+ * the week trains elsewhere too. New calf and shin work goes on the day before a hard or long run only where every
  * strength day is one. Where nothing may give way the week stays as it is; the
  * step never blocks a plan.
  *
@@ -48,6 +51,7 @@ import type {
   PlannerExercise,
   PlannerProfile,
   Priority,
+  SessionSlot,
   SlotRole,
   VolumeGroup,
 } from "./types.js";
@@ -59,11 +63,12 @@ export type RunnerPlace =
   | "calf"
   | "soleus"
   | "hip"
+  | "shin"
   | "adductor"
   | "jump";
 
 export type RunnerNeed =
-  "single" | "calf" | "hip" | "soleus" | "adductor" | "jump";
+  "single" | "calf" | "hip" | "soleus" | "shin" | "adductor" | "jump";
 
 /** The row of a place given to running; `base` is the table's row, if any. */
 export function runnerSpec(place: RunnerPlace, base?: SlotSpec): SlotSpec {
@@ -88,6 +93,13 @@ export function runnerSpec(place: RunnerPlace, base?: SlotSpec): SlotSpec {
         patterns: ["plyo"],
         extra: { exclude_ids: ["jump-rope"] },
       };
+    case "shin":
+      // Known by its muscle: the stored slot types stay 1 to 4 and 6.
+      return {
+        ...small,
+        patterns: ["isolation_lower"],
+        extra: { primary_muscles_any: ["tibialis"] },
+      };
     default:
       return {
         ...small,
@@ -99,6 +111,10 @@ export function runnerSpec(place: RunnerPlace, base?: SlotSpec): SlotSpec {
       };
   }
 }
+
+/** The place given to the shin, in a built or a stored week. */
+export const isShinPlace = (slot: Pick<SessionSlot, "filter">): boolean =>
+  slot.filter?.primary_muscles_any?.includes("tibialis") === true;
 
 /** What an exercise does for a runner. */
 export function servesOf(
@@ -113,6 +129,7 @@ export function servesOf(
     if (traits.runner_slot_types.includes(2)) out.add("soleus");
   }
   if (exercise.primary_muscles.includes("abductors")) out.add("hip");
+  if (exercise.primary_muscles.includes("tibialis")) out.add("shin");
   if (exercise.primary_muscles.includes("adductors")) out.add("adductor");
   return out;
 }
@@ -139,6 +156,8 @@ export interface RunnerSlotView {
   leg: boolean;
   credits: Partial<Record<VolumeGroup, number>>;
   serves: ReadonlySet<RunnerNeed>;
+  /** The muscles the exercise is made for. */
+  muscles: readonly string[];
   /** The arm muscles a direct arm exercise is made for, else empty. */
   arms: readonly string[];
   /** The table asks for a one-legged exercise or a free leg choice here. */
@@ -187,6 +206,7 @@ export function runnerNeedsOf(
   view: RunnerWeekView,
   failed: ReadonlySet<RunnerNeed>,
   jumps = false,
+  shin = true,
 ): RunnerNeed[] {
   const slots = view.sessions.flatMap((s) => s.slots);
   const has = (need: RunnerNeed) => slots.some((s) => s.serves.has(need));
@@ -204,6 +224,7 @@ export function runnerNeedsOf(
     out.push("soleus");
   // The wished jumps take free time before the inner thigh does.
   if (jumps && !has("jump")) out.push("jump");
+  if (shin && !has("shin")) out.push("shin");
   if (priority !== "strength" && view.sessions.length >= 3 && !has("adductor"))
     out.push("adductor");
   return out.filter((n) => !failed.has(n));
@@ -231,6 +252,7 @@ const PLACE_OF: Readonly<Record<RunnerNeed, readonly RunnerPlace[]>> = {
   calf: ["calf"],
   hip: ["hip"],
   soleus: ["soleus"],
+  shin: ["shin"],
   adductor: ["adductor"],
   jump: ["jump"],
 };
@@ -267,7 +289,8 @@ export function runnerMovesFor(
 ): RunnerMove[] {
   const moves: RunnerMove[] = [];
   const all = view.sessions.flatMap((s) => s.slots);
-  const legPlace = need !== "calf" && need !== "soleus" && need !== "jump";
+  // Calves, shin and jumps count no leg sets.
+  const legPlace = need === "single" || need === "hip" || need === "adductor";
   const push = (cost: number, move: Omit<RunnerMove, "cost">) =>
     moves.push({ ...move, cost });
   const freeDay = view.sessions.some((s) => !s.before_hard);
@@ -282,7 +305,8 @@ export function runnerMovesFor(
   for (const session of view.sessions) {
     if (need === "jump" && session.jump_order === null) continue;
     // Tired calves cost the fast run of the next day more than they give.
-    if (need === "calf" && session.before_hard && freeDay) continue;
+    if ((need === "calf" || need === "shin") && session.before_hard && freeDay)
+      continue;
     // The better day first, whatever its place costs.
     const day =
       need === "jump"
@@ -343,10 +367,18 @@ export function runnerMovesFor(
         // Nor does the hinge or the hip thrust go for the inner thigh: a
         // runner has more from it.
         if (
-          need === "adductor" &&
+          (need === "adductor" || need === "shin") &&
           (slot.serves.size > 0 ||
             slot.pattern === "hinge" ||
             slot.pattern === "hip_extension")
+        )
+          continue;
+        // The shin takes a place only from what the week trains twice.
+        if (
+          need === "shin" &&
+          !slot.muscles.every((m) =>
+            all.some((x) => x !== slot && x.muscles.includes(m)),
+          )
         )
           continue;
         // Work for running gives way only where the week has it twice.
@@ -376,7 +408,7 @@ export function runnerMovesFor(
           if (legPlaces + 1 > LEG_DAY_CAP_LIGHT) continue;
         }
         const most =
-          need === "jump" || need === "adductor"
+          need === "jump" || need === "adductor" || need === "shin"
             ? RUNNER_PLACE_SETS
             : slot.sets;
         for (const sets of new Set([Math.min(most, 3), SLOT_SETS_FLOOR])) {
@@ -437,7 +469,8 @@ export function runnerMovesFor(
           const now = left.get(s.slot_id)!;
           const floor = s.role === "main" ? 3 : SLOT_SETS_FLOOR;
           if (s.fixed || now <= floor) return false;
-          if (s.role === "main" && priority === "strength") return false;
+          if (s.role === "main" && (priority === "strength" || need === "shin"))
+            return false;
           return spare({ ...view, planned }, s, 1);
         })
         .map((s) => ({

@@ -180,27 +180,35 @@ describe("corpus", () => {
 });
 
 describe("P1 determinism", () => {
-  test("twice the same, and independent of the order of the array fields", () => {
-    for (const c of CORPUS) {
-      if (c.t === null) continue;
-      expect(JSON.stringify(plan(c.profile, c.mode)), c.where).toBe(
-        JSON.stringify(c.t),
-      );
-      const p = c.profile;
-      const shuffled: PlannerProfile = {
-        ...p,
-        secondary_goals: [...p.secondary_goals].reverse(),
-        protect_areas: [...p.protect_areas].reverse(),
-        focus_muscle_groups: [...p.focus_muscle_groups].reverse(),
-        avoided_exercise_ids: [...p.avoided_exercise_ids].reverse(),
-        training_days: p.training_days ? [...p.training_days].reverse() : null,
-      };
-      expect(JSON.stringify(plan(shuffled, c.mode)), c.where).toBe(
-        JSON.stringify(c.t),
-      );
-    }
-    // Two full plans per corpus case; CI took 13.8 of 15 s before W2-09f.
-  }, 60_000);
+  // Two full plans per corpus case, about 3200: in four parts, since one test
+  // for all of them came up to its 60 s on a busy CI machine.
+  const PARTS = 4;
+  test.each(Array.from({ length: PARTS }, (_, part) => part))(
+    "twice the same, and independent of the order of the array fields (part %i)",
+    (part) => {
+      for (const [i, c] of CORPUS.entries()) {
+        if (i % PARTS !== part || c.t === null) continue;
+        expect(JSON.stringify(plan(c.profile, c.mode)), c.where).toBe(
+          JSON.stringify(c.t),
+        );
+        const p = c.profile;
+        const shuffled: PlannerProfile = {
+          ...p,
+          secondary_goals: [...p.secondary_goals].reverse(),
+          protect_areas: [...p.protect_areas].reverse(),
+          focus_muscle_groups: [...p.focus_muscle_groups].reverse(),
+          avoided_exercise_ids: [...p.avoided_exercise_ids].reverse(),
+          training_days: p.training_days
+            ? [...p.training_days].reverse()
+            : null,
+        };
+        expect(JSON.stringify(plan(shuffled, c.mode)), c.where).toBe(
+          JSON.stringify(c.t),
+        );
+      }
+    },
+    60_000,
+  );
 });
 
 describe("P2 to P4 days, rest days, fixed days", () => {

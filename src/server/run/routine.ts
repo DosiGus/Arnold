@@ -103,6 +103,17 @@ export function routineOfPlannedRun(
   );
 }
 
+/** The routine of a run session of a plan, before it is a planned run. */
+export const routineOfSession = (
+  data: ArnoldDataset,
+  session: Session & { plan_version_id: string },
+): RunRoutine | null =>
+  planRunRoutines(
+    data.plans.find((p) => p.plan_version_id === session.plan_version_id)
+      ?.week_scaffold,
+    [session],
+  )[0]?.routine ?? null;
+
 const listed = (part: RunRoutinePart) =>
   `${part.minutes} Min. (${part.items
     .map((i) => `${i.name} ${i.seconds} s${i.sides === 2 ? " je Seite" : ""}`)

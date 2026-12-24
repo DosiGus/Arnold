@@ -8,6 +8,7 @@ import Toybox.WatchUi;
 class RunTicker {
     private var _session as RunSession;
     private var _timer as Timer.Timer or Null;
+    private var _guide as RunGuideView or Null = null;   // the drills on top of the run display
 
     function initialize(session as RunSession) {
         _session = session;
@@ -28,6 +29,11 @@ class RunTicker {
         }
     }
 
+    // The guided drills get their seconds from here while they are on screen.
+    function follow(guide as RunGuideView or Null) as Void {
+        _guide = guide;
+    }
+
     function isRunning() as Boolean {
         return _timer != null;
     }
@@ -35,6 +41,9 @@ class RunTicker {
     // One second.
     function onSecond() as Void {
         _session.tick();
+        if (_guide != null) {
+            (_guide as RunGuideView).onTick();
+        }
         WatchUi.requestUpdate();
     }
 }

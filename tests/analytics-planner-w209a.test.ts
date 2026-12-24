@@ -15,7 +15,7 @@ import {
   B19,
   B_CASES,
   CATALOG,
-  LEG_SLOT_PATTERNS,
+  carriesLegSets,
   legLoadFromSlots,
   legRank,
   p0,
@@ -32,7 +32,7 @@ const tpl = (id: string): WeekTemplate => {
 const slotLegSets = (t: WeekTemplate, key: string): number =>
   t.sessions
     .find((s) => s.session_key === key)!
-    .slots.filter((x) => LEG_SLOT_PATTERNS.has(x.pattern))
+    .slots.filter(carriesLegSets)
     .reduce((a, x) => a + x.sets_target, 0);
 const WEEK_PATTERNS = [
   ["squat"],
@@ -204,7 +204,7 @@ describe("W2-09a regression, review part A", () => {
           legRank(legLoadFromSlots(t, s.session_key).level),
         ).toBeLessThanOrEqual(legRank("light"));
         for (const x of s.slots)
-          if (LEG_SLOT_PATTERNS.has(x.pattern) && x.target_rir !== null)
+          if (carriesLegSets(x) && x.target_rir !== null)
             expect(x.target_rir).toBeGreaterThanOrEqual(3);
       }
     }

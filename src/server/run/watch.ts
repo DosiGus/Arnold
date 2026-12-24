@@ -9,19 +9,97 @@ import {
   RUN_LIMITS,
   RUN_SEGMENT_KINDS,
   RUN_TARGET_TYPES,
+  RUN_WATCH_BUDGET_BYTES,
   RunSegmentStatusSchema,
+  jsonBytes,
   type RunPrescription,
+  type RunRoutine,
+  type RunRoutinePart,
   type WatchRunRequest,
+  type WatchRunRoutine,
 } from "../../shared/run-contract.js";
+import { mobilityExercise } from "../../shared/mobility-catalog.js";
+import type { WatchLanguage } from "../watch/router.js";
 import type { ResultSegment } from "./result.js";
 import { expandPrescription, plannedTotals } from "./views.js";
 
-/** Short stable tag of a prescription (the ETag of `GET /runs/:id`). */
-export function prescriptionTag(prescription: RunPrescription): string {
+/**
+ * Short stable tag of what `GET /runs/:id` answers (its ETag): the
+ * prescription and, where the run has one, the routine around it. Without a
+ * routine it is the tag of the prescription alone, as before app 0.5.0.
+ */
+export function prescriptionTag(
+  prescription: RunPrescription,
+  routine: WatchRunRoutine | null = null,
+): string {
   return createHash("sha256")
-    .update(JSON.stringify(prescription))
+    .update(JSON.stringify(routine ? [prescription, routine] : prescription))
     .digest("base64url")
     .slice(0, 12);
+}
+
+/** Easy minutes before the drills of a run without a warm-up segment. */
+const EASY_START_S = 300;
+
+/** Where in the run the drills come; null before the start (a race without a warm-up segment). */
+function drillsAt(
+  prescription: RunPrescription,
+  when: NonNullable<RunRoutine["drills"]>["when"],
+): [number, number] | null {
+  const segments = expandPrescription(prescription);
+  if (when === "strides") {
+    const first = segments.findIndex((s) => s.repetition !== null);
+    if (first > 0) return [first, 0];
+  }
+  if (when === "run_in") {
+    const first = segments.findIndex(
+      ({ tuple }) => RUN_SEGMENT_KINDS[tuple[0]] !== "warmup",
+    );
+    return first > 0 ? [first, 0] : null;
+  }
+  return [0, EASY_START_S];
+}
+
+/**
+ * Warm-up and running drills as the watch shows them. The voluntary mobility
+ * after the run stays on the card. They never cost the run: what does not fit
+ * the budget goes without the cues, then not at all.
+ */
+export function watchRoutine(
+  prescription: RunPrescription,
+  routine: RunRoutine | null,
+  lang: WatchLanguage,
+): WatchRunRoutine | null {
+  if (!routine || (!routine.before && !routine.drills)) return null;
+  const build = (cues: boolean): WatchRunRoutine => {
+    const part = (p: RunRoutinePart) => ({
+      m: p.minutes,
+      ex: p.items.map((item) => {
+        const exercise = mobilityExercise(item.exercise_id);
+        if (!exercise) throw new Error("unknown mobility exercise");
+        return {
+          n: lang === "de" ? exercise.name_de : exercise.name_en,
+          ...(cues
+            ? { h: lang === "de" ? exercise.cue_de : exercise.cue_en }
+            : {}),
+          s: item.sides,
+          t: item.seconds,
+          r: item.reps ?? null,
+        };
+      }),
+    });
+    return {
+      b: routine.before && part(routine.before),
+      d: routine.drills && {
+        at: drillsAt(prescription, routine.drills.when),
+        ...part(routine.drills),
+      },
+    };
+  };
+  // What the answer carries besides the two parts (envelope, id, keys).
+  const room =
+    RUN_WATCH_BUDGET_BYTES.prescription - 250 - jsonBytes(prescription);
+  return [build(true), build(false)].find((r) => jsonBytes(r) <= room) ?? null;
 }
 
 /**
@@ -32,6 +110,7 @@ export function watchEntry(
   id: string,
   date: string | undefined,
   prescription: RunPrescription,
+  routine: WatchRunRoutine | null,
 ) {
   const totals = plannedTotals(prescription);
   return {
@@ -48,7 +127,7 @@ export function watchEntry(
         ? null
         : Math.min(RUN_LIMITS.maxMeters, totals.distance_m),
     e: prescription.e,
-    tag: prescriptionTag(prescription),
+    tag: prescriptionTag(prescription, routine),
   };
 }
 
