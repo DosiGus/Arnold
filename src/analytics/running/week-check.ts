@@ -41,6 +41,8 @@ export interface WeekPlanRun {
   /** Planned minutes above zone 2 (`intenseMinutes`); null = unknown. */
   readonly intense_minutes: number | null;
   readonly session_id?: string | null;
+  /** A run that was planned before and stays as it is. */
+  readonly fixed?: boolean;
 }
 
 export const WEEK_RULE_CODES = [
@@ -155,20 +157,21 @@ export function checkRunWeek(
 
   /* volume */
   const total = sum(runs.map((r) => r.minutes));
-  // Owner 22.12.2026: after a break the user's number of runs stays. Easy runs
-  // at their minimum are the smallest such week, also above the lower volume.
+  // Owner 22./23.12.2026: the user's number of runs stays, also after little
+  // running. Easy runs at their minimum are the smallest such week, also
+  // above the lower volume; runs planned before stay as they are.
   const smallest =
-    context.reentry !== "none" &&
-    context.reentry !== "new" &&
     context.phase !== "taper" &&
-    runs.every(
-      (r) =>
-        r.minutes !== null &&
-        !isHardRun(r.run_type) &&
-        // The others have no minutes to cut (free run, strides, run-walk).
-        ((r.run_type !== "base" && r.run_type !== "recovery") ||
-          r.minutes <=
-            CONTINUOUS_MINUTES[r.run_type].span[context.experience].min + EPS),
+    runs.every((r) =>
+      r.fixed
+        ? true
+        : r.minutes !== null &&
+          !isHardRun(r.run_type) &&
+          // The others have no minutes to cut (free run, strides, run-walk).
+          ((r.run_type !== "base" && r.run_type !== "recovery") ||
+            r.minutes <=
+              CONTINUOUS_MINUTES[r.run_type].span[context.experience].min +
+                EPS),
     );
   const cap = smallest
     ? Math.max(context.volume.minutes, total.total)

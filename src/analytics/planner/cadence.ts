@@ -23,12 +23,38 @@ import {
   PLAN_REBUILD_WEEKS,
   PLAN_REVIEW_WEEKS,
 } from "./constants.js";
-import { addDays, daysBetween } from "../period.js";
+import { addDays, compareDate, daysBetween, weekStart } from "../period.js";
 
 /** Largest gap between the declared and the real sessions per week that is not "clear" (R-F87-05). */
 export const DECLARED_MISMATCH_MIN_GAP = 2;
 /** Weeks of real data for R-F87-05. */
 export const DECLARED_MISMATCH_WEEKS = 4;
+
+/**
+ * Days with training in each full calendar week (Monday to Sunday) since
+ * `since_local`, newest first, at most `DECLARED_MISMATCH_WEEKS`. The running
+ * week and a week that began before `since_local` are not full and do not
+ * count, so a new plan has no figures yet instead of weeks of nothing.
+ */
+export function fullWeekTrainingDays(
+  dates: readonly string[],
+  since_local: string,
+  today_local: string,
+): number[] {
+  const out: number[] = [];
+  const days = new Set(dates);
+  for (let i = 1; i <= DECLARED_MISMATCH_WEEKS; i += 1) {
+    const monday = addDays(weekStart(today_local), -7 * i);
+    if (compareDate(monday, since_local) < 0) break;
+    const sunday = addDays(monday, 6);
+    out.push(
+      [...days].filter(
+        (d) => compareDate(d, monday) >= 0 && compareDate(d, sunday) <= 0,
+      ).length,
+    );
+  }
+  return out;
+}
 
 export type CadenceOfferKind =
   "plan_review" | "exercise_refresh" | "plan_rebuild" | "declared_mismatch";
@@ -45,6 +71,12 @@ export interface CadenceInput {
   declared_vs_actual: {
     declared_per_week: number;
     actual_per_week: number[];
+    /**
+     * Local day this declaration has applied since: the start of the plan
+     * family, which small changes (a new version) keep. Its offer cycles count
+     * from here, so a decline stays known. Absent: the activation day.
+     */
+    since_local?: string;
   } | null;
   /** From the receipts of `decline_training_offer`. */
   offers: Array<{
@@ -133,21 +165,23 @@ function pausedUntil(
 }
 
 /**
- * Which offers are on the table today, before any decline: kind and the day
- * (since activation) their cycles count from. The server asks the decline
- * receipts for exactly these cycles.
+ * Which offers are on the table today, before any decline: kind, the day the
+ * count starts (`from_local`) and the day since then their cycles count from.
+ * The server asks the decline receipts for exactly these cycles.
  */
 export function cadencePlan(
   input: Omit<CadenceInput, "offers">,
-): Array<{ kind: CadenceOfferKind; dueDays: number }> {
+): Array<{ kind: CadenceOfferKind; dueDays: number; from_local: string }> {
   const sinceDays = daysBetween(input.plan_activated_local, input.today_local);
   if (sinceDays < 0) return [];
-  const out: Array<{ kind: CadenceOfferKind; dueDays: number }> = [];
+  const from_local = input.plan_activated_local;
+  const out: ReturnType<typeof cadencePlan> = [];
   const rebuildDue = cadenceDueDays("plan_rebuild", input.beginner);
   if (input.suggest_rebuild_from_plateaus || input.beginner_limits_ended) {
     out.push({
       kind: "plan_rebuild",
       dueDays: sinceDays >= rebuildDue ? rebuildDue : 0,
+      from_local,
     });
   } else {
     // The latest reached threshold wins; the rebuild comes first on a tie.
@@ -158,7 +192,11 @@ export function cadencePlan(
           cadenceDueDays(b, input.beginner) - cadenceDueDays(a, input.beginner),
       )[0];
     if (timed)
-      out.push({ kind: timed, dueDays: cadenceDueDays(timed, input.beginner) });
+      out.push({
+        kind: timed,
+        dueDays: cadenceDueDays(timed, input.beginner),
+        from_local,
+      });
   }
   const d = input.declared_vs_actual;
   if (
@@ -171,7 +209,11 @@ export function cadencePlan(
         (n) => n >= d.declared_per_week + DECLARED_MISMATCH_MIN_GAP,
       ))
   )
-    out.push({ kind: "declared_mismatch", dueDays: 0 });
+    out.push({
+      kind: "declared_mismatch",
+      dueDays: 0,
+      from_local: d.since_local ?? from_local,
+    });
   return out;
 }
 
@@ -180,13 +222,8 @@ export function cadenceOffers(input: CadenceInput): CadenceOffer[] {
     Math.max(0, daysBetween(input.plan_activated_local, input.today_local)) / 7,
   );
   const out: CadenceOffer[] = [];
-  for (const { kind, dueDays } of cadencePlan(input)) {
-    const cycles = cadenceCycles(
-      kind,
-      input.plan_activated_local,
-      input.today_local,
-      dueDays,
-    );
+  for (const { kind, dueDays, from_local } of cadencePlan(input)) {
+    const cycles = cadenceCycles(kind, from_local, input.today_local, dueDays);
     const current = cycles[cycles.length - 1];
     if (!current) continue;
     const until = pausedUntil(input, kind);

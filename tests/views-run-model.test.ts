@@ -13,6 +13,7 @@ import {
   ScheduleRunWeekResponseSchema,
 } from "../src/shared/run-contract";
 import {
+  experienceAnswer,
   lastCompletedRun,
   missingText,
   moveInput,
@@ -167,6 +168,12 @@ describe("server hints", () => {
         "Erst Laufeinheiten ergänzen (update_plan_draft mit add_run_session) und aktivieren.",
       ),
     ).toBe("Erst Laufeinheiten ergänzen und aktivieren.");
+    // A sentence only the chat can act on stays out of the card.
+    expect(
+      plainText(
+        "Es gibt noch kein Laufprofil. Erst mit update_run_profile Ziel, Erfahrung und Läufe pro Woche festhalten (Angaben des Nutzers, nie schätzen).",
+      ),
+    ).toBe("Es gibt noch kein Laufprofil.");
     expect(plainText("Pause (90 s) einhalten.")).toBe(
       "Pause (90 s) einhalten.",
     );
@@ -221,5 +228,43 @@ describe("profile", () => {
     expect(
       runProfileInput(stored, { ...runDraft(stored), months: "x" }),
     ).toMatchObject({ ok: false, hint: expect.stringContaining("1200") });
+  });
+});
+
+describe("how long, as the setup asked it", () => {
+  const data = (months: number | null, said?: string) =>
+    ({
+      profile: {
+        goal: "fitness",
+        runs_per_week: 3,
+        preferred_environment: "outdoor",
+        race_date: null,
+        running_experience_months: months,
+        row_revision: 1,
+      },
+      derived: said ? { experience_said: said } : {},
+    }) as never;
+  const card = (months: number | null, said?: string) => {
+    const d = data(months, said) as Parameters<typeof experienceAnswer>[0];
+    return { draft: runDraft(d.profile), answer: experienceAnswer(d), d };
+  };
+
+  it("shows the answer as text, never a number the user did not enter", () => {
+    expect(card(12).draft.months).toBe("");
+    expect(card(12).answer).toBe("mindestens 1 Jahr");
+    expect(card(36).answer).toBe("mindestens 3 Jahre");
+    expect(card(null, "under_1_year").draft.months).toBe("");
+    expect(card(null, "under_1_year").answer).toBe("unter 1 Jahr");
+    expect(card(null).answer).toBeNull();
+    expect(card(30).draft.months).toBe("30");
+  });
+
+  it("keeps the answer when something else is saved", () => {
+    const { d, draft } = card(12);
+    const saved = runProfileInput(d.profile, { ...draft, perWeek: 4 });
+    expect(saved).toMatchObject({ ok: true });
+    expect(saved.ok && saved.input).not.toHaveProperty(
+      "running_experience_months",
+    );
   });
 });

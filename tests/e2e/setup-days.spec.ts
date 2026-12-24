@@ -6,7 +6,7 @@ import { newTrackerDataset } from "../../src/server/account/catalog";
 import { createFixtureOnboarding } from "../../src/server/onboarding/fixture";
 import { HEALTH_NOTICE_TEXT_VERSION } from "../../src/shared/health-notice";
 import { NEEDS_REST_DAY_DE } from "../../src/shared/weekdays";
-import { callTool } from "./helpers";
+import { afterStep, callTool } from "./helpers";
 import { open } from "./host";
 
 /**
@@ -132,6 +132,7 @@ for (const theme of ["light", "dark"] as const)
       const skip = async (name: string) => {
         await expect(question(name)).toBeVisible();
         await button("Überspringen").click();
+        await afterStep(page);
         await expect(question(name)).toHaveCount(0);
       };
 
@@ -156,6 +157,7 @@ for (const theme of ["light", "dark"] as const)
       // Nothing is counted while the running days are still open.
       await expect(app.getByText(/Tagen vergeben/)).toHaveCount(0);
       await button("Weiter").click();
+      await afterStep(page);
       await skip("Gibt es Bereiche, die du schonen willst?");
 
       // Running: the next area opens by itself once strength is done. A run
@@ -173,6 +175,7 @@ for (const theme of ["light", "dark"] as const)
       // What comes first is the last open answer.
       await expect(create).toBeDisabled();
       await button("Weiter").click();
+      await afterStep(page);
       await expect(question("Was ist dir wichtiger?")).toBeVisible();
       await app
         .getByRole("radiogroup", { name: "Schwerpunkt" })
@@ -380,6 +383,7 @@ test("changing weekdays: a count of strength days and of runs, no weekdays", asy
     const skip = async (name: string) => {
       await expect(question(name)).toBeVisible();
       await button("Überspringen").click();
+      await afterStep(page);
       await expect(question(name)).toHaveCount(0);
     };
 
@@ -412,6 +416,7 @@ test("changing weekdays: a count of strength days and of runs, no weekdays", asy
     // The count moves on with "Weiter", so the tally stays in view first.
     await expect(app.getByText("3 von 4 Tagen vergeben")).toBeVisible();
     await button("Weiter").click();
+    await afterStep(page);
     await skip("Gibt es Bereiche, die du schonen willst?");
 
     // Running: with changing days a count of runs instead of weekdays.

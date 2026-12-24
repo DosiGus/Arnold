@@ -6,15 +6,12 @@ import {
 import {
   PlanWriteResponseSchema,
   type PlanEdit as ContractPlanEdit,
+  type PlanValidationResult,
   type PlanWriteResponse,
   type TrainingPlanVersion,
 } from "../../shared/plan-contract.js";
-import {
-  PLAN_RULE_CODES_HARD,
-  PLAN_RULE_CODES_OVERRIDABLE,
-} from "../../analytics/planner/constants.js";
 import { cardWords } from "../../shared/card-words.js";
-import { ruleFromDetails } from "../model/plan-v2.js";
+import { broughtHints, ruleFromDetails } from "../model/plan-v2.js";
 import {
   ArnoldCallError,
   HostCallError,
@@ -33,7 +30,17 @@ export type DraftRef = {
   plan_version_id: string;
   row_revision: number;
   plan?: TrainingPlanVersion;
+  /** The server's check of exactly this state, where it is known. */
+  validation?: PlanValidationResult | null;
 };
+
+/** What the server's check says after the last change. */
+export type Checked = {
+  validation: PlanValidationResult | null;
+  /** Hints the change brought (`broughtHints`). */
+  brought: string[];
+};
+export const UNCHECKED: Checked = { validation: null, brought: [] };
 
 /**
  * The server's own reason for a refusal, when it reads as a sentence for the
@@ -48,23 +55,25 @@ export function serverReason(e: unknown): string | null {
   return /[.!?]$/.test(text) ? text : `${text}.`;
 }
 
+const NOT_EDITABLE = "Dieser Plan lässt sich hier nicht mehr ändern.";
+const DOES_NOT_FIT = "Diese Änderung passt so nicht in den Plan.";
+
+/** The way on for the two refusals that do not name one themselves. */
+export const nextStepOf = (error: string): string | undefined =>
+  error === DOES_NOT_FIT
+    ? "Wähle etwas anderes oder sag mir im Chat, was du vorhast."
+    : error === NOT_EDITABLE
+      ? "Öffne die Karte im Chat neu."
+      : undefined;
+
 /** What the user reads when a change could not be stored. */
 export function editErrorText(e: unknown): string {
   if (e instanceof HostCallError) return e.message;
   const code = e instanceof ArnoldCallError ? e.code : "UNKNOWN";
   if (e instanceof ArnoldCallError && code === "PLAN_INVALID") {
-    // Planner v2: the refusal names the rule and says if an exception goes.
+    // The refusal names the reason and what to do about it.
     const rule = ruleFromDetails(e.details);
-    if (rule) {
-      const ending = (
-        PLAN_RULE_CODES_OVERRIDABLE as readonly string[]
-      ).includes(rule.code)
-        ? "Wenn du es trotzdem willst, sag im Chat, warum: Dann speichere ich es als Ausnahme."
-        : (PLAN_RULE_CODES_HARD as readonly string[]).includes(rule.code)
-          ? "Dafür gibt es keine Ausnahme."
-          : "";
-      return `Das geht so nicht: ${rule.text} ${ending}`.trim();
-    }
+    if (rule) return `Das geht so nicht: ${rule.text}`;
   }
   switch (code) {
     case "OVERRIDE_NOT_ALLOWED":
@@ -83,10 +92,10 @@ export function editErrorText(e: unknown): string {
         : "So passt die Cardio-Einheit nicht in den Plan.";
     case "REVISION_CONFLICT":
     case "STALE_CONFIRMATION":
-      return "Der Plan wurde gerade an anderer Stelle geändert. Du siehst jetzt den aktuellen Stand, bitte versuch es noch einmal.";
+      return "Der Plan wurde gerade an anderer Stelle geändert. Du siehst jetzt den aktuellen Stand, bitte versuche es noch einmal.";
     case "PLAN_NOT_EDITABLE":
     case "INVALID_STATUS_TRANSITION":
-      return "Dieser Plan lässt sich hier nicht mehr ändern.";
+      return NOT_EDITABLE;
     case "PLAN_ITEM_NOT_FOUND":
     case "SESSION_NOT_FOUND":
     case "PLAN_VERSION_NOT_FOUND":
@@ -97,16 +106,16 @@ export function editErrorText(e: unknown): string {
     case "EXERCISE_NOT_FOUND":
     case "EXERCISE_AMBIGUOUS":
       // The server says what does not fit; that is what the user needs.
-      return serverReason(e) ?? "Diese Änderung passt so nicht in den Plan.";
+      return serverReason(e) ?? DOES_NOT_FIT;
     case "AUTH_REQUIRED":
     case "PERMISSION_DENIED":
       return "Du bist nicht mehr angemeldet. Bitte öffne Arnold neu.";
     default:
       if (!(e instanceof ArnoldCallError))
-        return "In der Karte ist etwas schiefgegangen. Versuch es noch einmal. Hilft das nicht, öffne die Karte im Chat neu.";
+        return "In der Karte ist etwas schiefgegangen. Versuche es noch einmal. Hilft das nicht, öffne die Karte im Chat neu.";
       return (
         serverReason(e) ??
-        "Das hat nicht geklappt. Bitte versuch es noch einmal."
+        "Das hat nicht geklappt. Bitte versuche es noch einmal."
       );
   }
 }
@@ -193,6 +202,7 @@ export function createPlanEditor(io: {
   requestId?: () => string;
   onPending: (pending: boolean) => void;
   onError: (text: string | null) => void;
+  onChecked?: (checked: Checked) => void;
 }) {
   const id = io.requestId ?? newRequestId;
   let queue: Promise<unknown> = Promise.resolve();
@@ -213,6 +223,11 @@ export function createPlanEditor(io: {
   };
 
   const send = async (draft: DraftRef, edits: PlanEdit[]) => {
+    const before =
+      draft.validation ??
+      (written?.plan_version_id === draft.plan_version_id
+        ? written.validation
+        : null);
     const res = await io.write({
       request_id: id(),
       plan_version_id: draft.plan_version_id,
@@ -226,12 +241,18 @@ export function createPlanEditor(io: {
         res.error?.message ?? "",
       );
     const plan = res.result?.plan;
+    const validation = res.result?.validation ?? null;
     if (plan)
       written = {
         plan_version_id: plan.version.plan_version_id,
         row_revision: plan.version.row_revision,
         plan: plan.version,
+        validation,
       };
+    io.onChecked?.({
+      validation,
+      brought: broughtHints(before, validation),
+    });
   };
 
   const one = async (edits: PlanEdit[]): Promise<boolean> => {
@@ -283,6 +304,7 @@ const draftOf = (state: OnboardingState | null): DraftRef | null =>
         plan_version_id: state.plan.plan_version_id,
         row_revision: state.plan.row_revision,
         plan: state.plan,
+        validation: state.plan_validation,
       }
     : null;
 
@@ -298,6 +320,7 @@ export function usePlanEdit(args: {
 }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [checked, setChecked] = useState<Checked>(UNCHECKED);
   const writeTool = useArnoldTool("update_plan_draft", PlanWriteResponseSchema);
   const readTool = useArnoldTool("get_onboarding_state", OnboardingStateSchema);
   const latest = useRef(args);
@@ -314,6 +337,7 @@ export function usePlanEdit(args: {
         reload: () => latest.current.reload(),
         onPending: setPending,
         onError: setError,
+        onChecked: setChecked,
       }),
     [write, read],
   );
@@ -321,6 +345,7 @@ export function usePlanEdit(args: {
     edit: editor.edit,
     pending,
     error,
+    brought: checked.brought,
     clearError: useCallback(() => setError(null), []),
   };
 }

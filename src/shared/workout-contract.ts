@@ -334,6 +334,12 @@ export const WriteInputs = {
       .datetime()
       .refine((v) => v.endsWith("Z"))
       .optional(),
+    confirm_duplicate: z
+      .literal(true)
+      .optional()
+      .describe(
+        "Nur nach ausdrücklichem Ja: ein zweites laufendes Training derselben Einheit am selben Tag.",
+      ),
     source,
   }),
   log_workout_sets: z.strictObject({
@@ -369,6 +375,12 @@ export const WriteInputs = {
       .refine((v) => v.endsWith("Z"))
       .optional(),
     session_rpe: SessionRpeSchema.optional(),
+    confirm_duplicate: z
+      .literal(true)
+      .optional()
+      .describe(
+        "Nur nach ausdrücklichem Ja: dieselbe Einheit ist für den Tag schon gespeichert und wird zusätzlich abgeschlossen.",
+      ),
   }),
   cancel_workout: z.strictObject({
     ...request,
@@ -480,6 +492,11 @@ export const WriteInputs = {
     workout_id: id,
     expected_row_revision: z.number().int().positive(),
     correction_reason: text,
+    replaced_by_workout_id: id
+      .optional()
+      .describe(
+        "Nur beim Ersetzen: dasselbe Training, das es ersetzt (gleiche Einheit, gleicher Tag, abgeschlossen). Es übernimmt die Messwerte der Uhr.",
+      ),
   }),
   create_exercise: z.strictObject({
     ...request,

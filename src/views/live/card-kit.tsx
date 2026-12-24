@@ -2,6 +2,7 @@
  * Shared pieces of the chat cards: header, rows, loading and write states.
  * They show what Arnold answered and compute nothing.
  */
+import { cardRefusal } from "../../shared/card-words.js";
 import { Alert } from "@openai/apps-sdk-ui/components/Alert";
 import { Badge } from "@openai/apps-sdk-ui/components/Badge";
 import { Button } from "@openai/apps-sdk-ui/components/Button";
@@ -13,6 +14,7 @@ import {
   useArnoldTool,
 } from "../arnold-client.js";
 import type { PlanChangeRow } from "../../shared/plan-change-rows.js";
+import { DOUBLE_TAP_MS } from "../model/onboarding.js";
 import { requestIds } from "../model/writes.js";
 import { Box, ScreenHeader } from "../onboarding/screens.js";
 
@@ -176,6 +178,21 @@ export function LoadError({
   );
 }
 
+/**
+ * False for a moment after a question appears (or changes), so the second
+ * half of a double tap cannot answer it.
+ */
+export function useArmed(question: unknown): boolean {
+  const [armed, setArmed] = useState<unknown>(null);
+  useEffect(() => {
+    setArmed(null);
+    if (!question) return;
+    const timer = setTimeout(() => setArmed(() => question), DOUBLE_TAP_MS);
+    return () => clearTimeout(timer);
+  }, [question]);
+  return !!question && armed === question;
+}
+
 /** One read when the card opens, and again on `reload`. */
 export function useLoad<T>(
   load: () => Promise<T>,
@@ -267,7 +284,7 @@ export function WriteAlert({ error }: { error: WriteFailure | null }) {
     <Alert
       color="danger"
       variant="soft"
-      title={error.message}
+      title={cardRefusal(error.message)}
       description={
         error.retryable
           ? "Ein erneuter Versuch speichert nichts doppelt."
@@ -289,10 +306,10 @@ export function Actions({
   onClick: () => void;
   loading?: boolean;
   disabled?: boolean;
-  secondary?: { label: string; onClick: () => void };
+  secondary?: { label: string; onClick: () => void; disabled?: boolean };
 }) {
   return (
-    <div className="grid auto-cols-fr grid-flow-col gap-2">
+    <div className="grid auto-cols-fr grid-flow-col gap-2 max-[360px]:grid-flow-row">
       <Button
         color="primary"
         size="lg"
@@ -309,7 +326,7 @@ export function Actions({
           variant="soft"
           size="lg"
           block
-          disabled={loading}
+          disabled={loading || secondary.disabled}
           onClick={secondary.onClick}
         >
           {secondary.label}

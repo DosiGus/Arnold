@@ -3,6 +3,9 @@
  * Arnold and are only chosen and written out in German here; a missing value
  * is "–" with its reason, never 0.
  */
+import { cardRefusal } from "../../shared/card-words.js";
+import { addDays } from "../../analytics/period.js";
+import { RUN_CARD_TEXT, runCardName } from "../../shared/run-card-text.js";
 import {
   formatNumber,
   formatShortDay,
@@ -17,6 +20,8 @@ import type {
   ScheduleRunWeekResult,
 } from "../../shared/run-contract.js";
 import { clock, kmText } from "./dashboard.js";
+import { leftOutOf } from "./plan-runs.js";
+import { MODALITY_TEXT } from "./plan-v2.js";
 
 export const RUN_TYPE_LABEL: Record<RunType, string> = {
   recovery: "Regenerationslauf",
@@ -158,6 +163,13 @@ export function runTodayModel(
   if (!view) return null;
   const planned = view.planned?.total_s ?? null;
   const plannedMinutes = planned === null ? null : Math.round(planned / 60);
+  const stored = week.days
+    .flatMap((d) => d.runs)
+    .find((r) => r.workout_id === view.workout_id);
+  const inPlan =
+    view.status === "planned" && stored
+      ? planNameOf({ ...stored, run_type: view.run_type }, week.sessions)
+      : null;
   return {
     workoutId: view.workout_id,
     rowRevision: view.row_revision,
@@ -167,7 +179,9 @@ export function runTodayModel(
       view.workout_date_local === week.today
         ? "Heutiger Lauf"
         : "Nächster Lauf",
-    title: view.name ?? RUN_TYPE_LABEL[view.run_type],
+    title: inPlan
+      ? RUN_CARD_TEXT[view.run_type].title
+      : (view.name ?? RUN_TYPE_LABEL[view.run_type]),
     subtitle: `${formatShortDay(view.workout_date_local)} · ${ENVIRONMENT_LABEL[view.environment]}`,
     status: view.status === "completed" ? "Gelaufen" : "Geplant",
     completed: view.status === "completed",
@@ -185,13 +199,23 @@ export function runTodayModel(
             },
           ]
         : []),
-      ...(level !== null
-        ? [{ key: "level", label: "Stufe", value: String(level) }]
+      ...(level !== null && !inPlan
+        ? [
+            {
+              key: "level",
+              label: "Stufe",
+              value: level === 0 ? "Einstieg" : String(level),
+            },
+          ]
         : []),
     ] as Row[],
     hints: [
       view.hint,
-      changed ? "Arnold hat diese Einheit für diese Woche angepasst." : null,
+      inPlan
+        ? `Diese Woche statt „${inPlan}“ aus deinem Plan.`
+        : changed
+          ? "Arnold hat diese Einheit für diese Woche angepasst."
+          : null,
     ].filter((h): h is string => !!h),
     routine: analysis.run?.routine ?? null,
   };
@@ -367,7 +391,58 @@ const WEEKDAY = [
   "Sonntag",
 ];
 
-function runDetail(run: WeekRun): string {
+/** The step of a session in words: 0 is where everyone starts. */
+const levelText = (level: number) =>
+  level === 0 ? "Einstiegsstufe" : `Stufe ${level}`;
+
+/** What Arnold's proposal makes of the plan's runs this week. */
+type ThisWeek = {
+  /** The proposed run per session of the plan. */
+  runs: Map<string, Week["suggestions"][number]>;
+  /** Sessions Arnold leaves out. */
+  leftOut: Set<string>;
+  /** First and last day the proposal speaks of within this week. */
+  from: string;
+  to: string;
+};
+
+/** Reads it off the answer; null where there is no proposal to speak of. */
+export function thisWeekOf(week: Week): ThisWeek | null {
+  if (!week.suggestions || week.week_end < week.today) return null;
+  const end = addDays(week.today, 6);
+  const from = week.week_start > week.today ? week.week_start : week.today;
+  const to = week.week_end < end ? week.week_end : end;
+  return {
+    runs: new Map(
+      week.suggestions.flatMap((r) =>
+        r.session_id !== null && r.date >= from && r.date <= to
+          ? [[r.session_id, r] as const]
+          : [],
+      ),
+    ),
+    leftOut: leftOutOf(week),
+    from,
+    to,
+  };
+}
+
+type PlanSessions = Week["sessions"];
+
+/**
+ * The plan's name of a run that is another kind this week; null where the run
+ * is what the plan says (or it has no plan session).
+ */
+function planNameOf(
+  run: { session_id: string | null; run_type: RunType },
+  sessions: PlanSessions,
+): string | null {
+  const session = sessions.find((s) => s.session_id === run.session_id);
+  return session && session.run_type !== run.run_type
+    ? runCardName(session.session_name, session.run_type)
+    : null;
+}
+
+function runDetail(run: WeekRun, inPlan: string | null): string {
   const parts =
     run.status === "completed"
       ? [
@@ -382,80 +457,251 @@ function runDetail(run: WeekRun): string {
   const known = parts.filter(Boolean).join(" · ") || UNKNOWN;
   return [
     known,
-    run.level === null ? null : `Stufe ${run.level}`,
-    run.changed ? "angepasst" : null,
+    // The level belongs to the plan's kind of run, not to its replacement.
+    run.level === null || inPlan ? null : levelText(run.level),
+    inPlan ? `im Plan: ${inPlan}` : run.changed ? "angepasst" : null,
   ]
     .filter(Boolean)
     .join(" · ");
 }
 
-export function weekDays(days: Week["days"]) {
+type PlanUnit = NonNullable<Day["planned"]>[number];
+
+/**
+ * A unit of the plan that is not entered yet; never shown as a stored one.
+ * A run that is another one this week stands there as it counts now, with the
+ * plan's kind behind it.
+ */
+function planItem(
+  unit: PlanUnit,
+  week: ThisWeek | null = null,
+  date: string | null = null,
+) {
+  const { minutes_min: lo, minutes_max: hi } = unit;
+  const planned =
+    lo == null || hi == null
+      ? null
+      : lo === hi
+        ? minutesText(lo)
+        : `${Math.round(lo)}–${minutesText(hi)}`;
+  const item = {
+    key: `plan-${unit.kind}-${unit.session_id}`,
+    name: unit.name,
+    detail: ["laut Plan", planned, unit.adjusted ? "angepasst" : null]
+      .filter(Boolean)
+      .join(" · "),
+    status: unit.status === "missed" ? "Nicht eingetragen" : "Geplant",
+    done: false,
+    resultId: null as string | null,
+  };
+  const ahead =
+    week !== null &&
+    unit.kind === "run" &&
+    unit.status === "planned" &&
+    (date === null || (date >= week.from && date <= week.to));
+  if (!ahead) return item;
+  if (week.leftOut.has(unit.session_id))
+    return {
+      ...item,
+      detail: planned ? `im Plan: ${planned}` : "",
+      status: "Nicht eingeplant",
+    };
+  const run = week.runs.get(unit.session_id);
+  if (!run) return item;
+  const converted = unit.run_type !== null && run.run_type !== unit.run_type;
+  const minutes =
+    run.minutes === null || run.minutes_reserved
+      ? null
+      : Math.round(run.minutes);
+  const other =
+    minutes !== null &&
+    (lo == null ||
+      hi == null ||
+      minutes < Math.round(lo) ||
+      minutes > Math.round(hi));
+  const day =
+    date !== null && run.date !== date
+      ? `Vorschlag: ${formatShortDay(run.date)}`
+      : null;
+  if (!converted && !other)
+    return day ? { ...item, detail: `${item.detail} · ${day}` } : item;
+  const inPlan = [converted ? unit.name : null, planned]
+    .filter(Boolean)
+    .join(", ");
+  return {
+    ...item,
+    name: converted ? RUN_CARD_TEXT[run.run_type].title : unit.name,
+    detail: [
+      minutes === null ? null : minutesText(minutes),
+      day,
+      inPlan ? `im Plan: ${inPlan}` : null,
+    ]
+      .filter(Boolean)
+      .join(" · "),
+  };
+}
+
+/** The open units of the plan without a fixed day. */
+export const openItems = (
+  units: Week["open_units"],
+  week: ThisWeek | null = null,
+) => (units ?? []).map((u) => planItem(u, week));
+
+/**
+ * `open` are the units without a day: while there are some, a day from
+ * `today` on with nothing on it is not called free. `sessions` are the plan's
+ * runs, `week` what the proposal makes of them (`thisWeekOf`).
+ */
+export function weekDays(
+  days: Week["days"],
+  open: Week["open_units"] = [],
+  today: string | null = null,
+  sessions: PlanSessions = [],
+  week: ThisWeek | null = null,
+) {
   return days.map((day) => ({
     date: day.date,
     name: WEEKDAY[day.weekday - 1]!,
-    day: formatShortDay(day.date),
+    // The weekday stands before it in full.
+    day: formatShortDay(day.date).replace(/^\S+ /, ""),
     today: day.is_today,
+    empty:
+      open.length > 0 && (today === null || day.date >= today)
+        ? "Nichts fest geplant"
+        : "Frei",
     items: [
-      ...day.runs.map((run, i) => ({
-        key: run.workout_id ?? `${run.session_id}-${i}`,
-        name: run.name || RUN_TYPE_LABEL[run.run_type],
-        detail: runDetail(run),
-        status: RUN_STATUS[run.status],
-        done: run.status === "completed",
-        resultId: run.status === "completed" ? run.workout_id : null,
-      })),
+      ...day.runs.map((run, i) => {
+        const inPlan =
+          run.status === "proposed" || run.status === "planned"
+            ? planNameOf(run, sessions)
+            : null;
+        return {
+          key: run.workout_id ?? `${run.session_id}-${i}`,
+          name: inPlan
+            ? RUN_CARD_TEXT[run.run_type].title
+            : run.name || RUN_TYPE_LABEL[run.run_type],
+          detail: runDetail(run, inPlan),
+          status: RUN_STATUS[run.status],
+          done: run.status === "completed",
+          resultId: run.status === "completed" ? run.workout_id : null,
+        };
+      }),
       ...day.strength.map((s) => ({
         key: s.workout_id,
         name: s.name ?? "Krafttraining",
-        detail: s.working_sets === null ? "" : `${s.working_sets} Arbeitssätze`,
-        status: s.status === "completed" ? "Gemacht" : "Geplant",
+        detail:
+          s.working_sets === null
+            ? ""
+            : `${s.working_sets} ${s.working_sets === 1 ? "Satz" : "Sätze"}`,
+        status:
+          s.status === "completed"
+            ? "Gemacht"
+            : s.started
+              ? "Begonnen"
+              : "Geplant",
         done: s.status === "completed",
         resultId: null,
       })),
+      ...(day.cardio ?? []).map((c) => ({
+        key: c.workout_id,
+        name: c.name,
+        detail: [
+          c.modality === null ? null : MODALITY_TEXT[c.modality],
+          c.minutes === null ? null : minutesText(c.minutes),
+        ]
+          .filter(Boolean)
+          .join(" · "),
+        status: "Gemacht",
+        done: true,
+        resultId: null,
+      })),
+      ...(day.planned ?? []).map((u) => planItem(u, week, day.date)),
     ],
   }));
 }
 
-/** Server hints name tools for the model; the user does not need them. */
-export const plainText = (text: string) =>
-  text.replace(/\s*\([^()]*\b[a-z]+(_[a-z]+)+\b[^()]*\)/g, "");
+/**
+ * The plan's run of today that nothing is entered for yet, as it counts this
+ * week; null also when Arnold leaves it out.
+ */
+export function planRunToday(week: Week) {
+  const now = thisWeekOf(week);
+  const unit = week.days
+    .find((d) => d.date === week.today)
+    ?.planned?.find((u) => u.kind === "run" && !now?.leftOut.has(u.session_id));
+  return unit ? planItem(unit, now, week.today) : null;
+}
+
+/** A note about a run, with the name the run has on the card. */
+function noteText(
+  n: { text: string; session_id?: string },
+  sessions: PlanSessions,
+): string {
+  const session = sessions.find((s) => s.session_id === n.session_id);
+  const text = plainText(n.text);
+  return session && text.startsWith(`${session.session_name}: `)
+    ? `${runCardName(session.session_name, session.run_type)}${text.slice(session.session_name.length)}`
+    : text;
+}
+
+/** Server hints also tell the chat what to do; those sentences stay out. */
+export const plainText = (text: string) => cardRefusal(text, "");
 
 export function weekHeading(week: Week) {
   const s = week.summary;
   return {
     title: `${formatShortDay(week.week_start)} bis ${formatShortDay(week.week_end)}`,
     // "planned" counts what is still open, so it is not a total.
-    subtitle: `Läufe: ${s.runs_completed} gelaufen, ${s.runs_planned} offen · Kraft: ${s.strength_completed} gemacht, ${s.strength_planned} offen`,
+    subtitle: `Läufe: ${s.runs_completed} gelaufen, ${s.runs_open ?? s.runs_planned} offen · Kraft: ${s.strength_completed} gemacht, ${s.strength_open ?? s.strength_planned} offen`,
     missed:
       s.runs_missed > 0
         ? `${s.runs_missed} ${s.runs_missed === 1 ? "Lauf" : "Läufe"} verpasst.`
         : null,
+    // A session left out is said too: else the card hides what the chat says.
     notes: week.notes
-      .filter((n) => n.code !== "session_dropped")
-      .map((n) => plainText(n.text)),
+      .map((n) =>
+        n.code === "session_dropped"
+          ? `Nicht eingeplant – ${noteText(n, week.sessions)}`
+          : noteText(n, week.sessions),
+      )
+      .filter(Boolean),
   };
 }
 
 /** Arnold's proposal for the next days; nothing of it is stored yet. */
-export function previewModel(result: ScheduleRunWeekResult) {
+export function previewModel(
+  result: ScheduleRunWeekResult,
+  sessions: PlanSessions = [],
+) {
   return {
     title: `${formatShortDay(result.from)} bis ${formatShortDay(result.to)}`,
     subtitle: "Noch nichts gespeichert.",
-    days: weekDays(result.days).map((d) => ({
-      ...d,
-      // A preview has no stored results to open.
-      items: d.items.map((i) => ({ ...i, resultId: null })),
-    })),
+    open: openItems(result.open_units),
+    days: weekDays(result.days, result.open_units, result.from, sessions).map(
+      (d) => ({
+        ...d,
+        // A preview has no stored results to open.
+        items: d.items.map((i) => ({ ...i, resultId: null })),
+      }),
+    ),
     notes: [
-      ...result.levels.map(
-        (l) => `${l.session_name}: Stufe ${l.from} → ${l.to}`,
+      ...result.levels.map((l) =>
+        noteText(
+          {
+            session_id: l.session_id,
+            text: `${l.session_name}: ${l.to > l.from ? "etwas schwerer als bisher (eine Stufe höher)" : "etwas leichter als bisher (eine Stufe niedriger)"}.`,
+          },
+          sessions,
+        ),
       ),
       ...result.dropped.map(
-        (d) => `Nicht eingeplant – ${d.session_name}: ${d.reason}`,
+        (d) =>
+          `Nicht eingeplant – ${noteText({ session_id: d.session_id, text: `${d.session_name}: ${d.reason}` }, sessions)}`,
       ),
       ...result.notes
         .filter((n) => n.code !== "session_dropped")
-        .map((n) => n.text),
+        .map((n) => noteText(n, sessions))
+        .filter(Boolean),
     ],
     violations: result.violations,
   };
@@ -589,12 +835,35 @@ export type RunDraft = {
   raceDate: string;
 };
 
+/*
+ * The setup asks "how long" in three steps, not in months: 12 and 36 stand for
+ * "at least one year" and "three years or more". They are shown as that, never
+ * as a number the user entered.
+ */
+const MONTHS_AS_ANSWER: Record<number, string> = {
+  12: "mindestens 1 Jahr",
+  36: "mindestens 3 Jahre",
+};
+const shownMonths = (profile: RunProfileResponse["profile"]) => {
+  const months = profile?.running_experience_months ?? null;
+  return months !== null && months in MONTHS_AS_ANSWER ? null : months;
+};
+
+/** What Arnold knows about "how long" where the months field stays empty. */
+export function experienceAnswer(data: RunProfileResponse): string | null {
+  const months = data.profile?.running_experience_months ?? null;
+  if (months !== null) return MONTHS_AS_ANSWER[months] ?? null;
+  const said = data.derived.experience_said;
+  if (!said) return null;
+  return said === "under_1_year" ? "unter 1 Jahr" : "mindestens 1 Jahr";
+}
+
 export function runDraft(profile: RunProfileResponse["profile"]): RunDraft {
   return {
     goal: profile?.goal ?? null,
     perWeek: profile?.runs_per_week ?? null,
     environment: profile?.preferred_environment ?? null,
-    months: profile?.running_experience_months?.toString() ?? "",
+    months: shownMonths(profile)?.toString() ?? "",
     raceDate: profile?.race_date ?? "",
   };
 }
@@ -623,8 +892,8 @@ export function runProfileInput(
     input.runs_per_week = draft.perWeek;
   if (draft.environment && draft.environment !== profile?.preferred_environment)
     input.preferred_environment = draft.environment;
-  if (months !== (profile?.running_experience_months ?? null))
-    input.running_experience_months = months;
+  // An empty field over an answer of the setup changes nothing.
+  if (months !== shownMonths(profile)) input.running_experience_months = months;
   if (date !== (profile?.race_date ?? null)) input.race_date = date;
   if (!profile) {
     if (!draft.goal || draft.perWeek === null || !draft.environment)

@@ -219,6 +219,17 @@ describe("", () => {
         },
       });
       expect(error.code).toBe("INVALID_STATUS_TRANSITION");
+      // The chat repeats the yes the card already gave: it applies.
+      const repeated = await h.fails("activate_training_plan", {
+        request_id: "act3",
+        plan_version_id: version.plan_version_id,
+        expected_row_revision: version.row_revision,
+        confirmation: confirm(version),
+      });
+      expect(repeated).toMatchObject({
+        code: "INVALID_STATUS_TRANSITION",
+        message: "Dieser Plan gilt schon. Es ist nichts mehr zu tun.",
+      });
     });
 
     it("refuses a different payload under an already used request id", async () => {

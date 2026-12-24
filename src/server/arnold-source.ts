@@ -24,7 +24,8 @@ import {
 import { weekLoadExtrasOf } from "../analytics/planner/week-load.js";
 import type { DatasetWithWeekLoadExtras } from "./workout/recap.js";
 import { trainingView } from "./plan/adjustment-rules.js";
-import { homeRunsOf, type DatasetWithHomeRuns } from "./run/home-days.js";
+import { homeDaysOf } from "./home-cardio.js";
+import type { DatasetWithHomeRuns } from "./run/home-days.js";
 import { scoreRunsOf, type ScoreHealthInput } from "../analytics/scores.js";
 import type { Recovery } from "../shared/write-recovery.js";
 import type { HealthDayInput } from "../analytics/health-summary.js";
@@ -226,9 +227,9 @@ export function storeSource(
         : strength;
       // The start screen also needs planned runs and whether the plan that
       // applies now has run sessions.
-      const homeRuns = homeRunsOf(trainingView(parsed.data, new Date()));
+      const homeRuns = homeDaysOf(trainingView(parsed.data, new Date()));
       const withRuns: DatasetWithRunDays & DatasetWithHomeRuns =
-        homeRuns.has_run_plan || homeRuns.runs.length
+        homeRuns.has_run_plan || homeRuns.runs.length || homeRuns.own_cardio
           ? { ...withDays, homeRuns }
           : withDays;
       // MOB-005: the mobility facts travel next to the strength view, as the

@@ -209,7 +209,7 @@ describe("POST /plan/ack and watch_delivery (real Postgres)", () => {
   const sha = (v: string) => createHash("sha256").update(v).digest();
 
   /** One paired watch for a fresh account; `state.dataset` is what the user has. */
-  async function serve() {
+  async function serve(now?: string) {
     const account = await newAccount(db);
     const state = { dataset: demoHistoryDataset(TODAY) };
     const runtime = {
@@ -217,6 +217,7 @@ describe("POST /plan/ack and watch_delivery (real Postgres)", () => {
         db,
         auth: { assertActive: async () => {} },
         identities: new PostgresIdentityRepository(db),
+        ...(now ? { now: () => Date.parse(now) } : {}),
       },
       forUser: async () => ({
         onboarding: { setupRequired: async () => false },
@@ -270,6 +271,36 @@ describe("POST /plan/ack and watch_delivery (real Postgres)", () => {
     const delivery = () => watchDelivery(db, account.userId, state.dataset);
     return { account, state, call, delivery };
   }
+
+  it("takes the next session from the watch's own day and confirms it so", async () => {
+    // 23:30 UTC on Wednesday is already Thursday where the watch was paired.
+    const now = "2026-11-18T23:30:00Z";
+    const { account, state, call } = await serve(now);
+    const active = state.dataset.plans.find((p) => p.status === "active")!;
+    state.dataset = ArnoldDatasetSchema.parse({
+      ...state.dataset,
+      planItems: state.dataset.planItems.map((i) =>
+        i.plan_version_id === active.plan_version_id
+          ? { ...i, preferred_weekday: [1, 4, 6][i.session_order - 1] }
+          : i,
+      ),
+    });
+    const ofOrder = (order: number) =>
+      state.dataset.planItems.find(
+        (i) =>
+          i.plan_version_id === active.plan_version_id &&
+          i.session_order === order,
+      )!.session_id;
+    const delivery = () =>
+      watchDelivery(db, account.userId, state.dataset, new Date(now));
+
+    const directory = WatchPlanDirectorySchema.parse(
+      await (await call("/plan", { version: "0.2.0" })).json(),
+    );
+    expect(directory.next).toBe(ofOrder(2));
+    await call("/plan/ack", { method: "POST", body: { v: directory.v } });
+    expect(await delivery()).toBe("delivered");
+  });
 
   it("goes pending → delivered only after the watch confirms, and back to pending on a plan change", async () => {
     const { state, call, delivery } = await serve();

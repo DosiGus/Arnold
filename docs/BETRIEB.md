@@ -119,6 +119,18 @@ Wenn ein neuer Stand Fehler macht: Traffic zurück auf die vorherige Revision. D
 Wichtig:
 
 - Ein Rollback tauscht nur den Code. Die Datenbank bleibt, wie der neue Stand sie geschrieben hat. Hat der neue Stand eine Migration gebracht, startet ein alter Stand nicht mehr (falsche Schemaversion); dann vorwärts reparieren statt zurückrollen.
+- **Zurück auf einen Stand ohne `previous_answers`, `added_goals` und `skipped_questions`** (vor den Einrichtungs-Korrekturen vom 23.12.2026): Der alte Stand liest die Einrichtungsdaten streng und lehnt unbekannte Felder ab. Konten, in denen eines der Felder steht, kämen nicht mehr in Arnold. Dann erst den Traffic umstellen (sonst schreibt der neue Stand die Felder wieder), danach im SQL-Editor als Datenbankbesitzer:
+  ```sql
+  update arnold.onboarding_sessions
+     set record = (record - 'previous_answers')
+           #- '{session,profile,training,added_goals}'
+           #- '{session,profile,training,skipped_questions}'
+   where record ? 'previous_answers'
+      or record #> '{session,profile,training}' ?| array['added_goals', 'skipped_questions'];
+  ```
+  Verloren gehen: in einer offenen Einrichtung vorgemerkte Ziele, der Vermerk übersprungener Fragen (sie werden wieder gestellt) und das Angebot, geänderte Angaben auf den aktiven Plan zurückzusetzen. Pläne, Trainings, angelegte Ziele und alle übrigen Angaben bleiben. Bei jedem anderen Rollback ist nichts zu tun.
+- **Nach einem Rückbau auf einen Stand vor dem 24.12.2026** zeigt die Übersicht begonnene, nicht beendete Trainings nicht an; ihre Sätze bleiben gespeichert. Zum Nachsehen im SQL-Editor: `select workout_id, session_name_snapshot, workout_date_local from arnold.workouts where status = 'in_progress';`
+- **Karten, die beim Deploy oder Rollback noch offen sind**, passen kurz nicht zum Server und melden, dass sich etwas nicht laden oder speichern lässt. Karte neu öffnen genügt; gespeicherte Daten gehen nicht verloren.
 - Solange der Traffic festgehalten ist, bekommt eine neue Revision keinen Traffic. Darum stellt das Deploy-Skript ihn immer auf `--to-latest`.
 
 ## Sicherung und Wiederherstellung

@@ -6,6 +6,7 @@
 import { RUN_TYPE_NAMES } from "../../analytics/running/catalog.js";
 import type { HomeRunDay, HomeRunInputs } from "../../analytics/home.js";
 import {
+  isCardioWorkout,
   isRunWorkout,
   type ArnoldDataset,
 } from "../../shared/arnold-schema-v1.js";
@@ -46,6 +47,7 @@ export function homeRunsOf(data: ArnoldDataset): HomeRunInputs {
     });
   }
   const plan = activeRunPlan(data);
+  const cardio = cardioDaysOf(data);
   const weekdays = (plan?.sessions ?? [])
     .map((s) => s.preferred_weekday)
     .filter((d) => d !== null);
@@ -53,5 +55,25 @@ export function homeRunsOf(data: ArnoldDataset): HomeRunInputs {
     has_run_plan: plan !== null,
     runs,
     ...(weekdays.length ? { plan_weekdays: weekdays } : {}),
+    ...(cardio ? { cardio } : {}),
+  };
+}
+
+/** Own cardio of the active plan and the days it was done; null without any. */
+function cardioDaysOf(data: ArnoldDataset): HomeRunInputs["cardio"] | null {
+  const active = data.plans.find((p) => p.status === "active");
+  const weekdays = (data.planCardioSessions ?? []).flatMap((s) =>
+    s.plan_version_id === active?.plan_version_id &&
+    s.status === "active" &&
+    s.preferred_weekday !== undefined
+      ? [s.preferred_weekday]
+      : [],
+  );
+  if (!weekdays.length) return null;
+  return {
+    weekdays,
+    done_dates: data.workouts
+      .filter((w) => isCardioWorkout(w) && w.status === "completed")
+      .map((w) => w.workout_date_local),
   };
 }

@@ -23,6 +23,7 @@ import { localDay, profileResponse } from "./run/views.js";
 import { RunNotFoundError, analyseRuns } from "./run/analysis.js";
 import type { RunService } from "./run/service.js";
 import { RunWeekService } from "./run/week-service.js";
+import { effectiveRunProfile, runSetupOf } from "./run/week.js";
 
 const NEVER =
   "ChatGPT legt NIE selbst Tempi, Pulszonen, Umfänge oder Intensität fest und rechnet nichts aus: nur weitergeben, was der Nutzer gesagt hat; Arnold berechnet die Vorgabe. Fehlt eine Angabe, den Nutzer fragen.";
@@ -77,6 +78,8 @@ export function registerRunTools(
           profileResponse(
             dataset.runProfiles[0] ?? null,
             localDay(new Date().toISOString(), timezone ?? "UTC"),
+            effectiveRunProfile(dataset),
+            runSetupOf(dataset)?.run_level ?? null,
           ),
         );
         return {
@@ -145,7 +148,7 @@ export function registerRunTools(
     "get_run_week",
     {
       description:
-        "Zeigt die Trainingswoche (Montag bis Sonntag) mit Laufen und Kraft: geplant, erledigt, verpasst, dazu die Laufeinheiten des aktiven Plans mit aktueller Stufe und Arnolds nächste Vorschläge (nur Vorschau, nichts wird gespeichert). Alle Zahlen kommen fertig von Arnold; unbekannte Werte sind null, nie 0. timezone angeben. Nichts selbst nachrechnen oder planen.",
+        "Zeigt die Trainingswoche (Montag bis Sonntag) mit Laufen und Kraft: geplant, erledigt, verpasst, fertiges Cardio in days[].cardio (kein Lauf), dazu in days[].planned und open_units (ohne festen Tag) die offenen Einheiten laut Plan, noch nicht eingetragen (ein Tag damit ist nicht frei), die Laufeinheiten mit aktueller Stufe und Arnolds nächste Vorschläge (nur Vorschau, nichts wird gespeichert). Alle Zahlen kommen fertig von Arnold; unbekannte Werte sind null, nie 0. timezone angeben. Nichts selbst nachrechnen oder planen.",
       inputSchema: GetRunWeekInputSchema,
       outputSchema: RunWeekResponseSchema,
     },

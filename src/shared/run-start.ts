@@ -32,6 +32,18 @@ export function runsPerWeekOf(
   return recent === "gt10" ? 3 : 2;
 }
 
+/**
+ * Months of running behind the card's "how long" answer: the least the answer
+ * says. Under a year names no number (0 would say "just starting").
+ */
+export function runningMonthsOf(
+  run: Pick<OnboardingRun, "background"> | undefined,
+): number | null {
+  const years = run?.background?.years;
+  if (years === "1to3") return 12;
+  return years === "gt3" ? 36 : null;
+}
+
 /** Where runs are planned when the user named no place: outside. */
 export const RUN_ENVIRONMENT_WITHOUT_ANSWER = "outdoor" as const;
 

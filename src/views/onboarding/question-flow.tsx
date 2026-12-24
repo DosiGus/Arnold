@@ -1,8 +1,38 @@
 import { Button } from "@openai/apps-sdk-ui/components/Button";
 import { Animate } from "@openai/apps-sdk-ui/components/Transition";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type MouseEvent,
+  type ReactNode,
+} from "react";
 import type { CardQuestion } from "../model/onboarding.js";
 import { OptionalBadge } from "./parts.js";
+
+/**
+ * After the step to the next question a second tap at the same place would
+ * choose whatever stands there now. So taps right after a step do nothing.
+ */
+export const STEP_LOCK_MS = 400;
+export function stepLock(now: () => number = Date.now) {
+  let moved = -Infinity;
+  return {
+    moved: () => {
+      moved = now();
+    },
+    /** `detail` is 0 for keyboard and screen reader: they always count. */
+    swallows: (click: { detail: number }) =>
+      click.detail > 0 && now() - moved < STEP_LOCK_MS,
+  };
+}
+/** One for the card: the step can also lead into the next area. */
+const lock = stepLock();
+export const swallowSecondTap = (e: MouseEvent) => {
+  if (!lock.swallows(e)) return;
+  e.preventDefault();
+  e.stopPropagation();
+};
 
 export type FlowControls = {
   /** On to the next open question. */
@@ -42,7 +72,7 @@ export function QuestionFlow({
   render,
 }: {
   questions: CardQuestion[];
-  /** Voluntary questions passed over; kept while the card is open. */
+  /** Voluntary questions passed over; stored with the answers. */
   skipped: ReadonlySet<string>;
   onSkip: (id: string) => void;
   onDone: () => void;
@@ -71,6 +101,7 @@ export function QuestionFlow({
   useEffect(() => () => clearTimeout(timer.current), []);
   const advanced = useRef(false);
   const next = () => {
+    lock.moved();
     clearTimeout(timer.current);
     timer.current = setTimeout(() => {
       advanced.current = true;

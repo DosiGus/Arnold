@@ -70,8 +70,8 @@ const CARD_BROKE =
 
 /**
  * What the card says when a call failed, by what failed:
- * - Arnold refused: its own words (a refused confirmation is worded for
- *   ChatGPT and names tools, so the card words that one itself);
+ * - Arnold refused: its own words (a refused proposal is worded for ChatGPT
+ *   and names tools, so the card words that one itself);
  * - Arnold's answer did not fit the contract: said as such;
  * - the host refused, ran out of time or lost the connection: that, with what
  *   to do (`build`: tap the button again);
@@ -84,7 +84,12 @@ export function setupErrorText(e: unknown, action?: "build"): string {
     return e.message;
   }
   if (!(e instanceof ArnoldCallError)) return CARD_BROKE;
-  if (e.code === "PLAN_PROPOSAL_INVALID")
+  // A refused confirmation says why in plain words; any other refused
+  // proposal is worded for ChatGPT.
+  if (
+    e.code === "PLAN_PROPOSAL_INVALID" &&
+    !e.message.startsWith("Der Plan lässt sich so nicht bestätigen.")
+  )
     return "Der Plan hat noch offene Punkte und lässt sich so nicht bestätigen. Ändere die genannte Einheit oder lass den Plan neu erstellen.";
   if (e.code === "CONTRACT_MISMATCH")
     return "Arnold hat in einer Form geantwortet, die diese Karte nicht versteht. Öffne die Karte im Chat neu und versuche es noch einmal.";
@@ -142,9 +147,9 @@ export function useSetup(
   const [local, setLocal] = useState<Taps>({});
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [error, setError] = useState<string | null>(openingError ?? null);
-  // Whether `error` is the refusal of the plan build: it is said at the
-  // button that asked for it, not in the box at the top of the card.
-  const [buildFailed, setBuildFailed] = useState(false);
+  // The action `error` belongs to: a refused build or confirmation is said
+  // at the button that asked for it, not in the box at the top of the card.
+  const [failed, setFailed] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const creating = useRef(false);
   const buildRequest = useRef<BuildCache>(null);
@@ -202,6 +207,15 @@ export function useSetup(
     if (freshnessOf(confirmed.current, initial) > 0) accept(initial);
   }, [initial, accept]);
 
+  // A chat shows its old cards with the result they once got: read what is
+  // stored now, so a finished setup does not stand there as an open step.
+  const { call: readNow } = readTool;
+  useEffect(() => {
+    readNow()
+      .then(accept)
+      .catch(() => undefined);
+  }, [readNow, accept]);
+
   // Made once: the calls of a tool and `accept` keep their identity.
   const [taps] = useState(() =>
     tapSaves({
@@ -215,7 +229,7 @@ export function useSetup(
       saved: () => setError(null),
       failed: (e) => {
         reportCardFault(e);
-        setBuildFailed(false);
+        setFailed(null);
         setError(`${setupErrorText(e)} Das wurde nicht gespeichert.`);
       },
     }),
@@ -245,14 +259,18 @@ export function useSetup(
       setBusy(name);
       try {
         if (timer.current) clearTimeout(timer.current);
-        if (!(await flush())) return false;
+        if (!(await flush())) {
+          // The tap that could not be stored also stopped the confirmation.
+          if (name === "confirm") setFailed(name);
+          return false;
+        }
         accept(await call());
         setError(null);
-        setBuildFailed(false);
+        setFailed(null);
         return true;
       } catch (e) {
         reportCardFault(e);
-        setBuildFailed(name === "plan");
+        setFailed(name);
         setError(setupErrorText(e, name === "plan" ? "build" : undefined));
         // A card behind the stored state (changed in the chat) would repeat
         // the same refused call for ever: show what is stored now. The same
@@ -338,7 +356,9 @@ export function useSetup(
     state,
     error,
     /** The refusal of the last plan build, while it still stands. */
-    buildError: buildFailed ? error : null,
+    buildError: failed === "plan" ? error : null,
+    /** The refusal of the last confirmation, while it still stands. */
+    confirmError: failed === "confirm" ? error : null,
     busy,
     building,
     buildingDirect,

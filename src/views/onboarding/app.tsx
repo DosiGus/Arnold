@@ -10,20 +10,28 @@ import { useArnoldTool } from "../arnold-client.js";
 import { PlanAdjustmentCard } from "../live/card-plan-change.js";
 import { onDataChanged } from "../live/data-changed.js";
 import { dashboardModel } from "../model/dashboard.js";
-import type { OnboardingView, PlanKind } from "../demo/model.js";
+import type { OnboardingView } from "../demo/model.js";
 import { Dashboard, type Screen } from "./dashboard.js";
 import { LivePlanScreen } from "../live/plan.js";
-import { LiveTrainingScreen } from "../live/training.js";
+import {
+  LiveTrainingScreen,
+  useOpenReplacement,
+  useTrainingBackup,
+} from "../live/training.js";
 import { LiveGoalsScreen } from "../live/goals.js";
 import { LiveStatsScreen } from "../live/stats.js";
 import { LiveHealthScreen } from "../live/health.js";
 import { LiveSettingsScreen } from "../live/settings.js";
-import type { DashboardData } from "../demo/dashboard.js";
+import { HistoryCard } from "../live/card-history.js";
+import { useTopOnChange } from "../live/scroll-top.js";
+import type { DashboardData, TrainingKind } from "../demo/dashboard.js";
+import { cardioDayOf } from "../model/training.js";
 import { recordsScreenModel, runRecordsScreenModel } from "../model/records.js";
 import { RecordsScreen, ScreenHeader } from "./screens.js";
 
 const SCREEN_TITLE: Partial<Record<Screen, string>> = {
   records: "Rekorde",
+  history: "Deine Einheiten",
   goals: "Ziele",
   stats: "Trainingsentwicklung",
 };
@@ -95,12 +103,17 @@ export function AppShell({
   );
   const [loaded, setLoaded] = useState<ArnoldDashboardView | null>(null);
   const [failed, setFailed] = useState(false);
-  const reload = useCallback(() => {
+  /** Rejects when it failed, for a screen that says so itself. */
+  const read = useCallback(() => {
     setFailed(false);
     return call({ timezone: Intl.DateTimeFormat().resolvedOptions().timeZone })
       .then(setLoaded)
-      .catch(() => setFailed(true));
+      .catch((e: unknown) => {
+        setFailed(true);
+        throw e;
+      });
   }, [call]);
+  const reload = useCallback(() => read().catch(() => undefined), [read]);
   useEffect(() => {
     if (!own) return;
     void reload();
@@ -110,7 +123,7 @@ export function AppShell({
   const source = givenSource ?? loaded ?? undefined;
   const dashboard =
     givenDashboard ?? (source ? dashboardModel(source) : undefined);
-  const onRefresh = givenRefresh ?? reload;
+  const onRefresh = givenRefresh ?? read;
 
   const { call: markRecapSeen } = useArnoldTool(
     "mark_recap_seen",
@@ -120,13 +133,29 @@ export function AppShell({
   const recapSeen = (workoutId: string) =>
     void markRecapSeen({ workout_id: workoutId }).catch(() => undefined);
 
+  const trainingBackup = useTrainingBackup();
   const [screen, setScreen] = useState<Screen>(initial);
-  const [kind, setKind] = useState<PlanKind>("strength");
-  const go = (next: Screen, k?: PlanKind) => {
+  const replaceFailure = useOpenReplacement(trainingBackup, screen);
+  const [kind, setKind] = useState<TrainingKind>("strength");
+  /**
+   * What the user picked for the training card: a session (a missed one) or
+   * an open training to go on with.
+   */
+  const [picked, setPicked] = useState<string | null>(null);
+  const [resumed, setResumed] = useState<string | null>(null);
+  const go = (
+    next: Screen,
+    k?: TrainingKind,
+    sessionId?: string,
+    workoutId?: string,
+  ) => {
     if (k) setKind(k);
+    setPicked(sessionId ?? null);
+    setResumed(workoutId ?? null);
     setScreen(next);
   };
   const back = () => setScreen("dashboard");
+  useTopOnChange(screen);
   const waiting = (
     <Waiting
       screen={screen}
@@ -137,12 +166,15 @@ export function AppShell({
   );
   return (
     <div key={screen} className="flex flex-col gap-4">
-      {own && failed && source && (
+      {own && failed && source && screen !== "goals" && (
         <Alert
           color="warning"
           variant="soft"
           title="Der Stand ließ sich nicht neu laden und ist nicht ganz aktuell."
         />
+      )}
+      {replaceFailure && (
+        <Alert color="warning" variant="soft" title={replaceFailure} />
       )}
       {screen === "dashboard" &&
         (dashboard ? (
@@ -160,9 +192,15 @@ export function AppShell({
       )}
       {screen === "training" && (
         <LiveTrainingScreen
-          view={view}
           kind={kind}
-          sessionId={dashboard?.next?.sessionId ?? null}
+          sessionId={picked ?? dashboard?.next?.sessionId ?? null}
+          workoutId={resumed}
+          cardio={cardioDayOf(source)}
+          watch={
+            source?.watch_delivery === "delivered" ||
+            source?.watch_delivery === "pending"
+          }
+          backup={trainingBackup.backup}
           onBack={back}
         />
       )}
@@ -172,6 +210,17 @@ export function AppShell({
             onBack={back}
             records={recordsScreenModel(source.home)}
             runRecords={runRecordsScreenModel(source.home)}
+          />
+        ) : (
+          waiting
+        ))}
+      {screen === "history" &&
+        (source ? (
+          <HistoryCard
+            source={source}
+            workoutId={null}
+            onBack={back}
+            onAsk={onAsk}
           />
         ) : (
           waiting

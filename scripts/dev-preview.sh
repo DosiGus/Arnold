@@ -29,7 +29,8 @@ trap cleanup EXIT INT TERM
 # Erst einmal vollständig bauen, damit der Server sofort eine Oberfläche hat.
 npm run build:ui --silent
 for view in onboarding dashboard host; do
-  VIEW=$view npx vite build --watch -c vite.views.config.ts --logLevel warn &
+  # The three watchers write to separate folders, so Vite's lock is not needed.
+  VIEW=$view npx vite build --watch --bypass-lock -c vite.views.config.ts --logLevel warn &
   pids+=($!)
 done
 

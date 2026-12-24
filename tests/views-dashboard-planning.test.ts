@@ -45,8 +45,8 @@ describe("overview notes", () => {
 
   it("week load: figures of the server, only with a finding", () => {
     const n = planningNotes(view({ week_load: load() }));
-    expect(n?.weekLoad?.text).toContain("1.580 AU");
-    expect(n?.weekLoad?.text).toContain("1.200 AU");
+    expect(n?.weekLoad?.text).toContain("130 % von dem, was dein Plan vorsah");
+    expect(n?.weekLoad?.text).not.toContain("AU");
     expect(
       planningNotes(view({ week_load: load({ finding: null }) })),
     ).toBeNull();
@@ -174,7 +174,7 @@ describe("recap notes", () => {
       rest_hint: { exercise_id: "e-1", kind: "long_rests", message_de: "x" },
     });
     expect(m?.hint?.kind).toBe("week_load");
-    expect(m?.weekLoad).toBe("1.580 AU");
+    expect(m?.weekLoad).toBe("130 % deiner Planwoche");
   });
 
   it("rest hint when the week is fine; nothing without data", () => {

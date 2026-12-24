@@ -23,7 +23,8 @@ import {
   mobilityDueToday,
   type DatasetWithMobility,
 } from "./mobility/day.js";
-import { homeRunsOf, type DatasetWithHomeRuns } from "./run/home-days.js";
+import { homeDaysOf } from "./home-cardio.js";
+import type { DatasetWithHomeRuns } from "./run/home-days.js";
 import {
   buildArnoldDashboardAnalytics,
   buildHomeAnalytics,
@@ -774,6 +775,14 @@ function homeMobility(
   };
 }
 
+/** A plan without fixed days carries no `date` at all. */
+function nextSessionView({
+  date,
+  ...next
+}: NonNullable<HomeAnalytics["next_session"]>) {
+  return date ? { ...next, date } : next;
+}
+
 function homeView(
   dataset: ArnoldDataset,
   names: ReadonlyMap<string, string>,
@@ -839,10 +848,23 @@ function homeView(
           ...(home.today.plan_run_weekdays.length
             ? { plan_run_weekdays: [...home.today.plan_run_weekdays] }
             : {}),
+          ...(home.today.week_planned_runs.length
+            ? {
+                week_planned_runs: home.today.week_planned_runs.map(runDay),
+              }
+            : {}),
+          ...(home.today.free ? { free: true } : {}),
+          ...(home.today.cardio_planned ? { cardio_planned: true } : {}),
+          ...(home.today.cardio
+            ? { cardio: home.today.cardio.map((c) => ({ ...c })) }
+            : {}),
         }
       : null,
     week_sessions: home.week_sessions.map(doneSession),
-    next_session: home.next_session,
+    next_session: home.next_session && nextSessionView(home.next_session),
+    ...(home.open_trainings.length
+      ? { open_trainings: home.open_trainings.map((t) => ({ ...t })) }
+      : {}),
     streak: {
       ...home.streak,
       weeks: home.streak.weeks.map((w) => ({ ...w })),
@@ -1173,7 +1195,7 @@ export function buildDashboardView(
         // The weekly goal is the plan's training days (server instructions).
         weekly_goal_training_days: activePlan?.days_per_week ?? null,
         day_runs:
-          (dataset as DatasetWithHomeRuns).homeRuns ?? homeRunsOf(dataset),
+          (dataset as DatasetWithHomeRuns).homeRuns ?? homeDaysOf(dataset),
       }),
     ),
     // Copied, not computed: every figure comes from src/analytics/scores.ts.

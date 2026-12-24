@@ -40,7 +40,12 @@ import {
 } from "../../shared/watch-contract.js";
 import { prepareAnalyticsInput } from "../../analytics/eligibility.js";
 import { nextSession } from "../../analytics/home.js";
-import { trainingView } from "../plan/adjustment-rules.js";
+import { localDayOrNull } from "../reference-day.js";
+import {
+  adjustmentBudget,
+  minutesWithin,
+  trainingView,
+} from "../plan/adjustment-rules.js";
 import { planAlternatives } from "../plan/swaps.js";
 import { weightStep } from "../../analytics/progression.js";
 import {
@@ -49,7 +54,6 @@ import {
 } from "../../analytics/goals.js";
 import { WARMUP_BASE_MIN } from "../../analytics/planner/constants.js";
 import { traitsOf } from "../../analytics/planner/exercise-traits.js";
-import { estimateSessionTime } from "../../analytics/planner/session-time.js";
 import type { SessionTimeInput } from "../../analytics/planner/types.js";
 import {
   pastSessions,
@@ -284,7 +288,8 @@ function plannerExercise(exercise: ArnoldExercise) {
  * Way v2: the minutes of one day from the single time model (OR-22, whole
  * minutes rounded up). The watch knows no budget, no combined run and no
  * mobility, so those stay out; the finisher is the longest one the plan names.
- * null when a position is unknown (never a guess).
+ * null when a position is unknown (never a guess). A session of a running
+ * adjustment reads like on its card: against the minutes it was cut to.
  */
 function sessionMinutesV2(
   dataset: ArnoldDataset,
@@ -323,15 +328,24 @@ function sessionMinutesV2(
       exercise_order: item.exercise_order,
     });
   }
-  return estimateSessionTime({
-    items: rows,
-    warmup_sets_main: null,
-    general_warmup_min: WARMUP_BASE_MIN,
-    cardio_finisher_min: finishers.length ? Math.max(...finishers) : null,
-    mobility_after_min: null,
-    combine_run_min: null,
-    budget_min: null,
-  }).minutes;
+  const adjustment = dataset.planAdjustments.find((a) =>
+    proposal.exercises.some(
+      (e) =>
+        items.get(e.plan_item_id ?? "")?.plan_version_id === a.plan_version_id,
+    ),
+  );
+  return minutesWithin(
+    {
+      items: rows,
+      warmup_sets_main: null,
+      general_warmup_min: WARMUP_BASE_MIN,
+      cardio_finisher_min: finishers.length ? Math.max(...finishers) : null,
+      mobility_after_min: null,
+      combine_run_min: null,
+      budget_min: null,
+    },
+    adjustment ? adjustmentBudget(adjustment) : null,
+  );
 }
 
 /** What the plan routes read: the data and, per cardio session, when it was last done. */
@@ -402,9 +416,13 @@ function weekdayOf(
  * only when the plan has cardio sessions, so a plan without them hashes and
  * reads exactly as before.
  */
-function directoryCore(dataset: WatchPlanData, lang: WatchLanguage) {
+function directoryCore(
+  dataset: WatchPlanData,
+  lang: WatchLanguage,
+  today: string | null,
+) {
   const { plan, proposals } = activePlan(dataset);
-  const next = nextSession(prepareAnalyticsInput(dataset, ALL));
+  const next = nextSession(prepareAnalyticsInput(dataset, ALL), today);
   const nextId =
     next && proposals.some((p) => p.session_id === next.session_id)
       ? next.session_id
@@ -448,11 +466,16 @@ function directoryCore(dataset: WatchPlanData, lang: WatchLanguage) {
  * UX-007: the plan mark over exactly what the watch loads: the directory,
  * whose per-day tags cover every day's content (exercises, proposals, "last
  * time"). Always computed in German, so a watch in English confirms the same
- * mark. Throws `NO_ACTIVE_PLAN` like the directory. Pure: no clock, no I/O.
+ * mark. Throws `NO_ACTIVE_PLAN` like the directory. Pure: no clock, no I/O: the day
+ * comes in, and the mark moves with it only when another session is next.
  */
-export function planMark(dataset: WatchPlanData): string {
+export function planMark(
+  dataset: WatchPlanData,
+  /** The watch's local day; only `next` can change with it. */
+  today: string | null = null,
+): string {
   return createHash("sha256")
-    .update(JSON.stringify(directoryCore(dataset, "de")))
+    .update(JSON.stringify(directoryCore(dataset, "de", today)))
     .digest("hex")
     .slice(0, 16);
 }
@@ -461,13 +484,14 @@ export function planMark(dataset: WatchPlanData): string {
 export function buildDirectory(
   dataset: WatchPlanData,
   lang: WatchLanguage,
+  today: string | null = null,
 ): WatchPlanDirectory {
-  const core = directoryCore(dataset, lang);
+  const core = directoryCore(dataset, lang, today);
   return WatchPlanDirectorySchema.parse({
     ...watchEnvelope(),
     p: core.p,
     next: core.next,
-    v: planMark(dataset),
+    v: planMark(dataset, today),
     // Not part of the mark: it says what this server can do, not what the plan is.
     cr: 1,
     days: core.days,
@@ -557,6 +581,28 @@ export async function dataFor(runtime: DatabaseArnoldRuntime, call: WatchCall) {
   return trainingView(watchPlanView(await user.store.read()), now);
 }
 
+/** The calendar day of the paired watch; null when its zone is not known. */
+async function watchToday(
+  runtime: DatabaseArnoldRuntime,
+  call: WatchCall,
+): Promise<string | null> {
+  const { context, deviceId } = call.principal!;
+  const zone = await runtime.options.db.asUser(
+    context.userId,
+    async (c) =>
+      (
+        await c.query<{ timezone: string | null }>(
+          "select timezone from arnold.watch_devices where user_id = $1 and device_id = $2 and status = 'active'",
+          [context.userId, deviceId],
+        )
+      ).rows[0]?.timezone,
+  );
+  const now = runtime.options.now
+    ? new Date(runtime.options.now())
+    : new Date();
+  return localDayOrNull(now, zone);
+}
+
 /** 304 when the watch already has exactly this body. */
 function withETag(call: WatchCall, body: unknown): WatchReply {
   const tag = etagOf(body);
@@ -606,7 +652,14 @@ export function planRoutes(runtime: DatabaseArnoldRuntime): WatchRoute[] {
       method: "GET",
       path: "/plan",
       handler: async (call) =>
-        withETag(call, buildDirectory(await dataFor(runtime, call), call.lang)),
+        withETag(
+          call,
+          buildDirectory(
+            await dataFor(runtime, call),
+            call.lang,
+            await watchToday(runtime, call),
+          ),
+        ),
     },
     {
       method: "GET",

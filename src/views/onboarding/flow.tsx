@@ -40,6 +40,10 @@ const STEP_INDEX = {
   done: 4,
 } as const;
 
+/** The sentence "Ziel hinzufügen" sends to the chat. */
+const GOAL_SENTENCE =
+  "Ich möchte ein weiteres Ziel hinzufügen. Frag mich, welches, und merke es für den Abschluss der Einrichtung vor.";
+
 /**
  * The setup itself, from a stored state. Shown by the setup card and by the
  * overview card of an account that is not set up yet.
@@ -101,7 +105,14 @@ export function Flow({
         chosen && !view.plan?.days.some((d) => d.kind === kind),
     );
   // The user may send their own plan again, or ChatGPT is still adding.
-  const expecting = (own && view.phase === "plan") || missingKinds;
+  // A goal asked for in the chat: read the state until it is there.
+  const addedGoals = view.profile.addedGoals?.length ?? 0;
+  const [goalAskedAt, setGoalAskedAt] = useState<number | null>(null);
+  const goalAsked = goalAskedAt !== null && addedGoals <= goalAskedAt;
+  const expecting =
+    (own && view.phase === "plan") ||
+    missingKinds ||
+    (goalAsked && phase === "plan");
   const { watch } = s;
   useEffect(() => watch(expecting), [watch, expecting]);
 
@@ -130,11 +141,13 @@ export function Flow({
   // ends by itself, with the plan or with the reason.
   const locked =
     key === "building" && (s.buildingDirect || s.buildHint === null);
-  // The refusal of the plan build stands at the button that asked for it.
+  // A refusal stands at the button that asked for it.
+  const planError = s.confirmError ?? s.buildError;
   const alert =
-    key === "profile" &&
-    (s.buildError !== null ||
-      (s.error !== null && s.error === dayNoteOf(view.profile).message))
+    (key === "plan" && planError !== null) ||
+    (key === "profile" &&
+      (s.buildError !== null ||
+        (s.error !== null && s.error === dayNoteOf(view.profile).message)))
       ? null
       : s.error;
   const onBack =
@@ -260,11 +273,17 @@ export function Flow({
                 state={s.state}
                 reload={s.reload}
                 busy={s.busy}
+                error={planError}
                 update={s.update}
                 onConfirm={() => void s.confirmPlan()}
                 onRebuild={() => void s.createPlan(true)}
                 onBack={() => setEditing(true)}
                 onAsk={(t) => void sendFollowUp(t)}
+                goalAsked={goalAsked}
+                onAskGoal={() => {
+                  setGoalAskedAt(addedGoals);
+                  void sendFollowUp(GOAL_SENTENCE);
+                }}
               />
             )}
             {key === "wearable" && (

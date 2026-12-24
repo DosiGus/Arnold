@@ -448,3 +448,63 @@ describe("today and the week, per kind", () => {
     });
   });
 });
+
+describe("own cardio of the day", () => {
+  const unit = (session_id: string, weekday: number | null) => ({
+    plan_version_id: "p",
+    session_id,
+    name: "Rad",
+    weekday,
+    minutes: 30,
+    intensity: "easy" as const,
+    modality: "bike",
+  });
+  const done = (date: string, session_id: string | null, extra = false) => ({
+    workout_id: `w-${date}`,
+    date,
+    session_id,
+    name: "Rad",
+    minutes: null,
+    extra,
+  });
+  /** Tuesday, 3 February 2026. */
+  const today = (
+    units: ReturnType<typeof unit>[],
+    finished: ReturnType<typeof done>[] = [],
+  ) =>
+    buildHomeAnalytics(dataset({ workouts: [] }), {
+      reference_date: "2026-02-03",
+      day_runs: {
+        has_run_plan: false,
+        runs: [],
+        own_cardio: { units, done: finished },
+      },
+    }).today!;
+  const open = (t: ReturnType<typeof today>) =>
+    t.cardio!.filter((c) => !c.done).map((c) => c.session_id);
+
+  test("is due on its weekday, or on any day without one", () => {
+    const t = today([unit("tue", 2), unit("wed", 3), unit("any", null)]);
+    expect(open(t)).toEqual(["tue", "any"]);
+    expect(t.cardio_planned).toBe(true);
+    expect(today([unit("any", null)]).cardio_planned).toBe(false);
+  });
+
+  test("is no longer due once done in the week, and again the week after", () => {
+    expect(open(today([unit("tue", 2)], [done("2026-02-02", "tue")]))).toEqual(
+      [],
+    );
+    expect(open(today([unit("tue", 2)], [done("2026-02-01", "tue")]))).toEqual([
+      "tue",
+    ]);
+  });
+
+  test("free cardio of the day stands for a unit, cardio after strength does not", () => {
+    const free = today([unit("tue", 2)], [done("2026-02-03", null)]);
+    expect(open(free)).toEqual([]);
+    expect(free.cardio).toMatchObject([{ done: true, minutes: null }]);
+    expect(
+      open(today([unit("tue", 2)], [done("2026-02-03", null, true)])),
+    ).toEqual(["tue"]);
+  });
+});

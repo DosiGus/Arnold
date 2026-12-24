@@ -831,6 +831,15 @@ export type StoredScaffold =
       reference_load_au: number | null;
       /** Schlüssel mit Präfix, damit sich die Räume nicht berühren: "s:<session_key>", "r:<run_slot_id>", "c:<cardio_slot_id>", "m:<mobility_slot_id>" → session_id der Planversion. */
       bindings: Record<string, string>;
+      /** Harte Befunde (`findingKey`), die Arnold oder das Modell gebaut hat, nicht der Nutzer; fehlt = keine. */
+      built_in_findings?: string[];
+      /** Neubau mit den Tagen, die der Nutzer im vorigen Plan gewählt hat; bis zur ersten Änderung. */
+      kept_days?: {
+        /** Mindestens ein Tag wurde übernommen: die Lage ist seine Wahl. */
+        taken: boolean;
+        /** Was ihm dazu gesagt wird. */
+        notes: string[];
+      };
       created_at_utc: string;
     }
   | {
@@ -1068,6 +1077,10 @@ export interface CheckContext {
   version_state: "draft" | "active";
   /** Bereits gemeldete Hinweise (R-F79-05). Der Server speichert dazu nichts und übergibt immer []; die Prüfung ist bei jedem Lesen gleich. „Einmal nennen“ ist Sache des Gesprächs (Skill, W4-05). */
   hints_already_reported: PlanRuleCode[];
+  /** Der Nutzer hat diesen Plan geändert: `USER_CHANGE_HINTS` sperren nicht, sie weisen hin. */
+  user_changed?: boolean;
+  /** `findingKey` der Befunde, die schon im Bau steckten: sie bleiben hart, bis sie behoben sind. */
+  built_in_findings?: readonly string[];
 }
 
 export interface EvaluationResult {
@@ -1280,6 +1293,8 @@ export interface ShortenRequest {
   /** "range" (bestehender Wert in plan-adjustment-contract.ts) wird wie "week" je betroffener Einheit behandelt. */
   scope: "today" | "week" | "month" | "range";
   available_min: number;
+  /** Der Nutzer hat die Minuten selbst genannt: dann gewinnt die Zeit auch über mehrere Tage. */
+  time_is_firm?: boolean;
   session: SessionTimeInput;
   goal: PrimaryGoal;
   priority: Priority;

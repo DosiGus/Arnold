@@ -79,7 +79,7 @@ describe("plan change card", () => {
   it("shows the difference and activates it with one input", async () => {
     await draft("Neuer Plan");
     const m = await model();
-    expect(m.rows).toContainEqual(
+    expect(m.groups.flatMap((g) => g.rows)).toContainEqual(
       expect.objectContaining({ label: "Planname", after: "Neuer Plan" }),
     );
     const done = await server.read(
@@ -161,6 +161,27 @@ describe("adjustment card", () => {
     );
   });
 
+  it("names a single later day as a day, not „für eine Weile“", () => {
+    const named = (over: object) =>
+      adjustmentModel({
+        adjustment: {
+          kind: "range",
+          start_date_local: "2026-11-18",
+          end_date_local: "2026-11-18",
+          reason: null,
+          minutes_per_session: 20,
+          ...over,
+        },
+        sessions: [],
+        changes: [],
+        normal_from: "2026-11-19",
+      } as never).title;
+    expect(named({})).toBe("Ein kürzerer Tag");
+    expect(named({ lighter: true })).toBe("Ein leichterer Tag");
+    expect(named({ minutes_per_session: null })).toBe("Ein anderer Tag");
+    expect(named({ end_date_local: "2026-11-20" })).toBe("Für eine Weile");
+  });
+
   it("names a lighter week and says what it means", async () => {
     const created = await server.read(
       "create_plan_adjustment",
@@ -177,7 +198,7 @@ describe("adjustment card", () => {
     expect(m.title).toBe("Leichtere Woche");
     expect(m.hints[0]).toContain("halb so viele Sätze");
     // Fewer sets show up as old → new rows.
-    expect(m.rows.length).toBeGreaterThan(0);
+    expect(m.groups.length).toBeGreaterThan(0);
     await server.read(
       "cancel_plan_adjustment",
       PlanAdjustmentWriteResponseSchema,

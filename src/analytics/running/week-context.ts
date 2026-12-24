@@ -143,6 +143,12 @@ export interface WeekContextInput {
   readonly has_strength?: boolean;
   /** First day of the race block (e.g. when the goal was set); null = today. */
   readonly block_start?: string | null;
+  /**
+   * The user said the last months held no running (setup: a break of three
+   * months or more). Without any run yet that is a re-entry, not a fresh
+   * start; once runs exist the history says it.
+   */
+  readonly returning?: boolean;
 }
 
 /* ---------------------------------------------------------------- output */
@@ -211,6 +217,10 @@ export interface WeekContext {
   /** The seven days from today. */
   readonly window: readonly string[];
   readonly experience: RunExperience;
+  /** Whose run lengths apply: a beginner's while coming back from a break. */
+  readonly length_experience: RunExperience;
+  /** Shortest easy run while coming back from a break; null = the usual one. */
+  readonly short_run_minutes: number | null;
   readonly beginner_first_weeks: boolean;
   readonly focus: TrainingFocus;
   /** Full days without a run before today; null without any run. */
@@ -370,6 +380,72 @@ function blocks(runs: readonly WeekHistoryRun[], today: string, count: number) {
   );
 }
 
+/** A break is over after this long; then the usual lengths apply in any case. */
+const SHORT_RUNS_MAX_DAYS = 84;
+/** Weeks of running after a break with the shorter runs in any case. */
+const SHORT_RUNS_DAYS = 28;
+
+/**
+ * The first day of running after the last break: today while the break lasts,
+ * else the run that ended it. A break named in the setup counts from the
+ * first run Arnold knows. Null without a break.
+ */
+function returnedOn(
+  runs: readonly WeekHistoryRun[],
+  today: string,
+  paused: boolean,
+  returning: boolean,
+): string | null {
+  if (paused) return today;
+  const days = [...new Set(runs.map((r) => day(r.workout_date_local)))].sort(
+    compareDate,
+  );
+  for (let i = days.length - 1; i > 0; i--)
+    if (daysBetween(days[i - 1]!, days[i]!) - 1 > REENTRY.short.over_days)
+      return days[i]!;
+  return returning ? (days[0] ?? today) : null;
+}
+
+/** A beginner's shortest easy run: the shortest Arnold plans. */
+const SHORTEST_EASY_MIN = CONTINUOUS_MINUTES.base.span.beginner.min;
+
+/**
+ * The shortest easy run while coming back from a break or in a deload week:
+ * as much of the week's volume as each run can take, from a beginner's
+ * shortest up to the usual one, so it grows only as the volume grows. After a
+ * break it ends as soon as the volume carries the usual length, or after four
+ * weeks of running at that length. Null = the usual one.
+ */
+function shortRunMinutes(input: {
+  runs: readonly WeekHistoryRun[];
+  today: string;
+  returned: string | null;
+  volume: number;
+  runs_per_week: number;
+  experience: RunExperience;
+  deload: boolean;
+}): number | null {
+  const usual = CONTINUOUS_MINUTES.base.span[input.experience].min;
+  const each = Math.floor(input.volume / input.runs_per_week);
+  if (usual <= SHORTEST_EASY_MIN || each >= usual) return null;
+  // Else a deload week of usual lengths would not ease anything.
+  if (input.deload) return Math.max(SHORTEST_EASY_MIN, each);
+  if (input.returned === null) return null;
+  const since = daysBetween(input.returned, input.today);
+  if (since >= SHORT_RUNS_MAX_DAYS) return null;
+  if (since >= SHORT_RUNS_DAYS) {
+    const week = minutesBetween(
+      input.runs,
+      addDays(input.today, -7),
+      addDays(input.today, -1),
+    );
+    const timed = week.runs - week.unknown;
+    // Back at the usual length already: it stays.
+    if (timed > 0 && week.minutes / timed >= usual) return null;
+  }
+  return Math.max(SHORTEST_EASY_MIN, each);
+}
+
 export function weekContext(input: WeekContextInput): WeekContext {
   const today = day(input.today);
   const profile = input.profile;
@@ -390,7 +466,9 @@ export function weekContext(input: WeekContextInput): WeekContext {
   const pause = last === null ? null : daysBetween(last, today) - 1;
   const reentry: Reentry =
     pause === null
-      ? "new"
+      ? input.returning
+        ? "restart"
+        : "new"
       : pause > REENTRY.restart.over_days
         ? "restart"
         : pause > REENTRY.long.over_days
@@ -429,7 +507,9 @@ export function weekContext(input: WeekContextInput): WeekContext {
     phase === "none" || phase === "race_over" ? null : profile.race_date;
 
   /* reference volume and cap */
-  const fallback = profileVolume(profile, experience);
+  // Back after a break without a run yet: start like a beginner does.
+  const returning = last === null && reentry === "restart";
+  const fallback = profileVolume(profile, returning ? "beginner" : experience);
   let partly_unknown = false;
   let reference: { minutes: number; basis: VolumeBasis };
   let cap: number;
@@ -444,7 +524,9 @@ export function weekContext(input: WeekContextInput): WeekContext {
     reasons.push(
       reentry === "new"
         ? "Neue Ausgangslage aus dem Laufprofil (noch keine Läufe bei Arnold)."
-        : `Über ${REENTRY.restart.over_days} Tage ohne Lauf: neue Ausgangslage aus dem Laufprofil, eine Woche ohne harte Einheit.`,
+        : returning
+          ? "Du steigst nach einer Pause wieder ein: vorsichtiger Start, eine Woche ohne harte Einheit."
+          : `Über ${REENTRY.restart.over_days} Tage ohne Lauf: neue Ausgangslage aus dem Laufprofil, eine Woche ohne harte Einheit.`,
     );
   } else if (reentry === "long" || reentry === "short") {
     const before = minutesBetween(runs, addDays(last!, -6), last!);
@@ -478,7 +560,15 @@ export function weekContext(input: WeekContextInput): WeekContext {
       blockKnown[0] <= DELOAD_DETECT_SHARE * blockKnown[1];
     if (phase === "taper") {
       // handled below
-    } else if (isBuild(0) && isBuild(1) && isBuild(2)) {
+    } else if (
+      isBuild(0) &&
+      isBuild(1) &&
+      isBuild(2) &&
+      // A week that keeps all runs and still cannot come out easier is no
+      // deload: it would be asked for again every week and nothing would grow.
+      profile.runs_per_week * SHORTEST_EASY_MIN <=
+        DELOAD_DETECT_SHARE * reference.minutes
+    ) {
       deload = true;
       cap = reference.minutes * DELOAD_FACTOR;
       reasons.push(
@@ -547,6 +637,23 @@ export function weekContext(input: WeekContextInput): WeekContext {
   if (reentry === "short" || reentry === "long" || reentry === "restart")
     notes.push({ code: "reentry", text: reasons[0] });
 
+  const short_run_minutes = shortRunMinutes({
+    runs,
+    today,
+    returned: returnedOn(
+      runs,
+      today,
+      reentry !== "none" && reentry !== "new",
+      input.returning === true,
+    ),
+    volume: Math.max(0, Math.floor(cap)),
+    runs_per_week: profile.runs_per_week,
+    experience,
+    deload,
+  });
+  const length_experience: RunExperience =
+    short_run_minutes === null ? experience : "beginner";
+
   /* longest run of the last four weeks */
   const recent = runs.filter(
     (run) => compareDate(run.workout_date_local, addDays(today, -28)) >= 0,
@@ -562,7 +669,7 @@ export function weekContext(input: WeekContextInput): WeekContext {
   )
     longest =
       profile.longest_run_4w_min > 0 ? profile.longest_run_4w_min : null;
-  const longDef = CONTINUOUS_MINUTES.long.span[experience].def;
+  const longDef = CONTINUOUS_MINUTES.long.span[length_experience].def;
   const growthCap =
     longest === null ? longDef : Math.floor(longest + LONG_GROWTH_MAX_MIN);
   // Tester round 2: the user's upper limit of the long run always holds,
@@ -586,10 +693,15 @@ export function weekContext(input: WeekContextInput): WeekContext {
     } else if (value === max_hard && value < MAX_HARD_RUNS)
       hardReasons.push(why);
   };
+  // Without a number of months the plan is cautious and calls nobody a
+  // beginner: the setup may well have said how long, without a number.
+  const unknown = months === null;
   if (experience === "beginner")
     limit(
       MAX_HARD_RUNS_BEGINNER,
-      "Einsteiger: höchstens eine harte Einheit pro Woche.",
+      unknown
+        ? "Arnold plant vorsichtig: höchstens eine harte Einheit pro Woche."
+        : "Einsteiger: höchstens eine harte Einheit pro Woche.",
     );
   if (focus === "strength")
     limit(
@@ -604,7 +716,9 @@ export function weekContext(input: WeekContextInput): WeekContext {
   if (beginner_first_weeks)
     limit(
       0,
-      "Die ersten vier Wochen als Einsteiger: nur Steigerungen, keine harte Einheit.",
+      unknown
+        ? "Die ersten vier Wochen: nur Steigerungen, keine harte Einheit."
+        : "Die ersten vier Wochen als Einsteiger: nur Steigerungen, keine harte Einheit.",
     );
   if (reentry === "long" || reentry === "restart")
     limit(
@@ -614,7 +728,7 @@ export function weekContext(input: WeekContextInput): WeekContext {
   if (beginner_first_weeks)
     notes.push({
       code: "beginner_first_weeks",
-      text: "In den ersten vier Wochen als Einsteiger gibt es statt harter Einheiten nur Steigerungen am Ende lockerer Läufe.",
+      text: `In den ersten vier Wochen${unknown ? "" : " als Einsteiger"} gibt es statt harter Einheiten nur Steigerungen am Ende lockerer Läufe.`,
     });
   if (focus === "strength" && max_hard >= 1)
     notes.push({
@@ -640,6 +754,8 @@ export function weekContext(input: WeekContextInput): WeekContext {
     today,
     window,
     experience,
+    length_experience,
+    short_run_minutes,
     beginner_first_weeks,
     focus,
     pause_days: pause,

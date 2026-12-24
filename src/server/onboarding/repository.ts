@@ -25,6 +25,7 @@
  */
 import { z } from "zod";
 import {
+  OnboardingProfileSchema,
   OnboardingSessionRecordSchema,
   type OnboardingSessionRecord,
 } from "../../shared/onboarding-contract.js";
@@ -54,6 +55,17 @@ export const OnboardingRecordSchema = z.strictObject({
   owner_subject: z.string().min(1),
   /** Request ids already applied, with the revision they produced. Idempotency. */
   applied: z.record(z.string(), z.number().int().positive()),
+  /**
+   * The answers the active plan was built from, kept when a finished setup is
+   * changed, so the user can take the change back. Never leaves the server.
+   */
+  previous_answers: z
+    .strictObject({
+      /** The plan that was active then; another one makes this obsolete. */
+      active_plan_version_id: z.string().nullable(),
+      profile: OnboardingProfileSchema,
+    })
+    .optional(),
 });
 export type OnboardingRecord = z.infer<typeof OnboardingRecordSchema>;
 

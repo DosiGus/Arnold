@@ -293,6 +293,74 @@ describe("log_workout: a whole workout in one step", () => {
     expect(second.warnings[0]).toContain("2 Trainings „Demo Push“");
   });
 
+  it("asks when the same session is still open with a set", async () => {
+    const r = createFixtureLogging();
+    const seed = ok(await r.service.execute("log_workout", firstTime()));
+    const { workout, sets } = seed;
+    const day = "2026-10-21";
+    const open = ok(
+      await r.service.execute("start_workout", {
+        request_id: "open",
+        workout_date_local: day,
+        timezone: workout!.timezone,
+        plan_version_id: workout!.plan_version_id,
+        session_id: workout!.session_id,
+        session_name: workout!.session_name_snapshot,
+      }),
+    ).workout!;
+    const log = (extra = {}) =>
+      r.service.execute(
+        "log_workout",
+        firstTime({ workout_date_local: day, ...extra }),
+      );
+    const s = sets[0]!;
+    ok(
+      await r.service.execute("log_workout_sets", {
+        request_id: "open-set",
+        workout_id: open.workout_id,
+        sets: [
+          {
+            exercise_id: s.exercise_id,
+            plan_item_id: s.plan_item_id,
+            exercise_order: 1,
+            set_type: "working",
+            reps: s.reps,
+            reps_basis: s.reps_basis,
+            load_kg: s.load_kg,
+            load_basis: s.load_basis,
+            implement_count: s.implement_count,
+            execution_mode: s.execution_mode,
+            side: s.side,
+          },
+        ],
+      }),
+    );
+    const asked = code(await log(), "DUPLICATE_WORKOUT");
+    expect(asked.details).toEqual([`workout_id=${open.workout_id}`]);
+    ok(await log({ confirm_duplicate: true }));
+  });
+
+  it("an open session without a set stands in nobody's way", async () => {
+    const r = createFixtureLogging();
+    const { workout } = ok(await r.service.execute("log_workout", firstTime()));
+    ok(
+      await r.service.execute("start_workout", {
+        request_id: "empty",
+        workout_date_local: "2026-10-21",
+        timezone: workout!.timezone,
+        plan_version_id: workout!.plan_version_id,
+        session_id: workout!.session_id,
+        session_name: workout!.session_name_snapshot,
+      }),
+    );
+    ok(
+      await r.service.execute(
+        "log_workout",
+        firstTime({ workout_date_local: "2026-10-21" }),
+      ),
+    );
+  });
+
   it("never carries a weight over to a swapped or added exercise", async () => {
     const r = createFixtureLogging();
     // History: rows with 22 kg per dumbbell.

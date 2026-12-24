@@ -27,12 +27,19 @@ function recordingServer() {
   return { server: server as unknown as McpServer, handlers };
 }
 
-const onboardingThatSays = (required: boolean) =>
-  ({ setupRequired: async () => required }) as unknown as OnboardingService;
+const onboardingThatSays = (required: boolean, awaitsFinish = false) =>
+  ({
+    setupRequired: async () => required,
+    setupAwaitsFinish: async () => awaitsFinish,
+    settleConfirmedSetup: async () => {},
+  }) as unknown as OnboardingService;
 
-function register(required: boolean) {
+function register(required: boolean, awaitsFinish = false) {
   const { server, handlers } = recordingServer();
-  const gated = gateUntilSetUp(server, onboardingThatSays(required));
+  const gated = gateUntilSetUp(
+    server,
+    onboardingThatSays(required, awaitsFinish),
+  );
   for (const name of [
     "show_arnold_dashboard",
     "start_workout",
@@ -40,6 +47,8 @@ function register(required: boolean) {
     "update_plan_draft",
     "show_arnold_onboarding",
     "connect_google_account",
+    "find_exercises",
+    "create_training_goal",
   ])
     gated.registerTool(name, {}, async () => ({ content: [], ran: name }));
   return handlers;
@@ -61,12 +70,33 @@ describe("before the account is set up", () => {
     }
   });
 
+  it("says that only the finish in the chat is missing", async () => {
+    const result = (await register(true, true).get("start_workout")!()) as {
+      isError: boolean;
+      content: { text: string }[];
+    };
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toMatch(/^SETUP_REQUIRED: Der Plan ist be/);
+    expect(result.content[0].text).toContain("in Arnold im Chat zu Ende");
+  });
+
+  it("sends a goal to the answers of the setup instead of losing it", async () => {
+    const result = (await handlers.get("create_training_goal")!()) as {
+      isError: boolean;
+      content: { text: string }[];
+    };
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toContain("training.added_goals");
+  });
+
   it("keeps the onboarding, its plan editor and Google open", async () => {
     for (const name of [
       "get_training_plan",
       "update_plan_draft",
       "show_arnold_onboarding",
       "connect_google_account",
+      // B4: the chat looks up exercise wishes and goals in the setup.
+      "find_exercises",
     ])
       expect(await handlers.get(name)!()).toMatchObject({ ran: name });
   });

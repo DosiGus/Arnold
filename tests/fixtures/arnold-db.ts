@@ -96,6 +96,8 @@ export async function logOneSet(
     workout_date_local: "2026-10-29",
     timezone: "Europe/Berlin",
     session_name: "Testeinheit",
+    // Tests start the same session more than once on purpose.
+    confirm_duplicate: true,
   });
   if (!started.ok) throw new Error(started.error!.message);
   const workoutId = started.result!.workout!.workout_id;

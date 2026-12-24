@@ -86,9 +86,10 @@ describe("catalog", () => {
         base_minutes_per_week: minutes,
       });
     expect(e(null, 200)).toBe("beginner");
-    expect(e(12, null)).toBe("beginner");
-    expect(e(2, 300)).toBe("beginner");
-    expect(e(36, 89)).toBe("beginner");
+    // Beginner is under a year of running, whatever the weekly minutes.
+    expect(e(11, 300)).toBe("beginner");
+    expect(e(12, null)).toBe("intermediate");
+    expect(e(36, 89)).toBe("intermediate");
     expect(e(12, 120)).toBe("intermediate");
     expect(e(23, 400)).toBe("intermediate");
     expect(e(24, 239)).toBe("intermediate");
@@ -538,6 +539,24 @@ describe("safety limits and requests", () => {
     );
     expect(converted.notes.map((n) => n.code)).toContain("distance_converted");
     expect(converted.summary.time_is_estimate).toBe(true);
+  });
+
+  it("calls nobody a beginner who is only planned like one", () => {
+    const said = (experience_known?: boolean) =>
+      [
+        plan(base("tempo", "outdoor", "beginner", { experience_known })),
+        plan(
+          base("long", "outdoor", "beginner", {
+            experience_known,
+            fast_finish: true,
+          }),
+        ),
+      ]
+        .flatMap((p) => p.notes.map((n) => n.text))
+        .join(" ");
+    expect(said().match(/Einsteiger/g)).toHaveLength(2);
+    expect(said(false)).not.toContain("Einsteiger");
+    expect(said(false).match(/vorsichtigen Einstieg/g)).toHaveLength(2);
   });
 
   it("limits beginners and flags hard sessions", () => {

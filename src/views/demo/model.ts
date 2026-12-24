@@ -3,6 +3,7 @@
  * place are required; person data, modules and wishes are optional).
  * Rule kept from Arnold: an unknown load is unknown, never 0 or a guess.
  */
+import type { AddedGoal } from "../../shared/onboarding-contract.js";
 import type { RunRoutine } from "../../shared/run-contract.js";
 
 export const GOALS = [
@@ -134,6 +135,10 @@ export type Profile = {
   runRef?: { distance_m: number; time_s: number; date: string };
   /** Keys of suggested goals the user deselected. */
   goalOptOut?: string[];
+  /** Goals the user named; created when the setup is finished. */
+  addedGoals?: AddedGoal[];
+  /** Voluntary questions passed over, "strength:protect". */
+  skipped?: string[];
 };
 
 /** A weight and its clean repetitions, as the card asks it. */
@@ -187,6 +192,8 @@ export type PlanExercise = {
   estimated: boolean;
   /** Trained with bodyweight: there is no weight to type. */
   bodyweight?: boolean;
+  /** Plan: what stands instead of a weight ("Körpergewicht", "Band"). */
+  noWeight?: string;
   /** Small explanatory line under the row (a run's "so läuft es"). */
   note?: string;
   /** The plan's effort target in words, e.g. "2 in Reserve"; absent without one. */
@@ -204,6 +211,8 @@ export type PlanExercise = {
   muscle?: string;
   /** Free text for runs, mobility and morning routine (instead of sets × reps). */
   detail?: string;
+  /** How it is done, in a few words (mobility and morning routine). */
+  hint?: string;
 };
 export type PlanKind = "strength" | "run" | "mobility" | "morning";
 export type PlanDay = {
@@ -222,6 +231,8 @@ export type PlanDay = {
   summary?: string;
   /** What belongs around a run, as the server gives it; absent without. */
   routine?: RunRoutine;
+  /** A run's duration as the plan holds it, whatever this week makes of it. */
+  planDuration?: string;
 };
 /**
  * Why the plan looks the way it does. Written by the model from the saved

@@ -729,6 +729,10 @@ export const StoredScaffoldSchema = z.discriminatedUnion("kind", [
     standard_week: WeekScaffoldSchema,
     reference_load_au: z.number().nullable(),
     bindings: z.record(z.string(), z.string()),
+    built_in_findings: z.array(z.string()).optional(),
+    kept_days: z
+      .object({ taken: z.boolean(), notes: z.array(z.string()) })
+      .optional(),
     created_at_utc: z.string(),
   }),
   z.object({
@@ -799,6 +803,8 @@ export const CheckContextSchema = z.object({
   week_state: PlannerStateSchema.nullable(),
   version_state: z.enum(["draft", "active"]),
   hints_already_reported: z.array(PlanRuleCodeSchema),
+  user_changed: z.boolean().optional(),
+  built_in_findings: z.array(z.string()).readonly().optional(),
 });
 
 export const EvaluationResultSchema = z.object({

@@ -92,7 +92,7 @@ describe("cadenceOffers", () => {
       "2026-10-13:cadence-plan_review:move",
     );
     expect(cadencePlan(input(42))).toEqual([
-      { kind: "plan_review", dueDays: 42 },
+      { kind: "plan_review", dueDays: 42, from_local: "2026-09-01" },
     ]);
     expect(cadenceCycles("plan_review", START, addDays(START, 41), 42)).toEqual(
       [],

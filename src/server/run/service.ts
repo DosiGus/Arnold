@@ -68,7 +68,7 @@ import {
 import { watchEntry, watchRoutine, watchSegments } from "./watch.js";
 import type { WatchLanguage } from "../watch/router.js";
 import { routineOfPlannedRun, routineOfSession } from "./routine.js";
-import { defaultFocus, strengthAround } from "./week.js";
+import { defaultFocus, effectiveRunProfile, strengthAround } from "./week.js";
 import {
   experienceOf,
   localDay,
@@ -481,8 +481,13 @@ export class RunService {
       ...set("preferred_environment", input.preferred_environment),
       ...set("base_minutes_per_week", input.base_minutes_per_week),
       ...set("longest_run_4w_min", input.longest_run_4w_min),
-      ...set("long_run_minutes_max", input.long_run_minutes_max),
-      ...set("long_run_minutes_firm", input.long_run_minutes_firm),
+      // Null removes the limit; the row then holds no value.
+      ...(input.long_run_minutes_max === null
+        ? { long_run_minutes_max: undefined }
+        : set("long_run_minutes_max", input.long_run_minutes_max)),
+      ...(input.long_run_minutes_firm === null
+        ? { long_run_minutes_firm: undefined }
+        : set("long_run_minutes_firm", input.long_run_minutes_firm)),
       ...set("alarm_settings", input.alarm_settings),
       updated_at_utc: now,
       row_revision: base.row_revision + 1,
@@ -512,15 +517,17 @@ export class RunService {
     const profile = data.runProfiles[0] ?? null;
     if (!profile)
       warnings.push(
-        "Noch kein Laufprofil: Arnold plant vorsichtig als Einsteiger und ohne Tempovorgaben. Das Laufprofil (Erfahrung, Referenzleistung) mit update_run_profile ergänzen.",
+        "Noch kein Laufprofil: Arnold plant vorsichtig und ohne Tempovorgaben. Das Laufprofil (Erfahrung, Referenzleistung) mit update_run_profile ergänzen.",
       );
     const environment =
       want.environment ?? profile?.preferred_environment ?? "outdoor";
     const zones = referenceTempoZones(referenceOf(profile), today);
+    const read = effectiveRunProfile(data);
     const plan = buildRunPrescription({
       run_type: want.run_type,
       environment,
-      experience: experienceOf(profile),
+      experience: experienceOf(read),
+      experience_known: read?.running_experience_months != null,
       minutes: want.minutes ?? null,
       meters: want.meters ?? null,
       level: want.level ?? 0,

@@ -225,52 +225,74 @@ export function useArnoldTool<S extends z.ZodType>(name: string, schema: S) {
   );
 }
 
+export type OpeningResult<T> =
+  | { status: "pending" }
+  /** Something arrived, but not (yet) the whole answer. */
+  | { status: "incomplete" }
+  | { status: "ok"; data: T }
+  | { status: "error"; error: ArnoldCallError };
+
 /**
- * The result of the tool that opened this view, read like any other answer.
- * `data` is undefined while the host has not delivered it yet.
+ * Reads what the host has delivered so far. The host can hand over a result
+ * without its metadata or cut short; that is no failure of Arnold's, and a
+ * later delivery may complete it. An error is only what Arnold itself
+ * reported (`_meta.arnold.code`): the host's hook does not pass `isError` on.
  */
+export function openingResultOf<S extends z.ZodType>(
+  tool: string,
+  schema: S,
+  info: { isPending: boolean; output?: unknown; responseMetadata?: unknown },
+  cardMetaKey?: string,
+): OpeningResult<z.infer<S>> {
+  if (info.isPending) return { status: "pending" };
+  const meta = (info.responseMetadata ?? undefined) as ToolMeta | undefined;
+  const arnold = arnoldMeta(meta);
+  try {
+    return {
+      status: "ok",
+      data: readResult(tool, schema, {
+        structuredContent:
+          (cardMetaKey && arnold?.[cardMetaKey]) || info.output || undefined,
+        meta,
+      }),
+    };
+  } catch (e) {
+    if (typeof arnold?.code !== "string") return { status: "incomplete" };
+    return {
+      status: "error",
+      error: new ArnoldCallError(
+        tool,
+        arnold.code,
+        e instanceof ArnoldCallError && e.code !== "CONTRACT_MISMATCH"
+          ? e.message
+          : "Das hat nicht geklappt.",
+        arnold.retryable === true,
+      ),
+    };
+  }
+}
+
+/** The result of the tool that opened this view, read like any other answer. */
 export function useOpeningResult<S extends z.ZodType>(
   tool: string,
   schema: S,
   cardMetaKey?: string,
-):
-  | { status: "pending" }
-  | { status: "ok"; data: z.infer<S> }
-  | { status: "error"; error: ArnoldCallError } {
-  const info = useToolInfo<{
+): OpeningResult<z.infer<S>> {
+  const { isPending, output, responseMetadata } = useToolInfo<{
     input: Record<string, unknown>;
     output: Record<string, unknown>;
     responseMetadata: Record<string, unknown>;
   }>();
-  return useMemo(() => {
-    if (info.isPending) return { status: "pending" as const };
-    try {
-      return {
-        status: "ok" as const,
-        data: readResult(tool, schema, {
-          structuredContent:
-            (cardMetaKey && arnoldMeta(info.responseMetadata)?.[cardMetaKey]) ||
-            info.output,
-          meta: info.responseMetadata,
-        }),
-      };
-    } catch (e) {
-      return {
-        status: "error" as const,
-        error:
-          e instanceof ArnoldCallError
-            ? e
-            : new ArnoldCallError(tool, "TOOL_ERROR", String(e)),
-      };
-    }
-  }, [
-    info.isPending,
-    info.output,
-    info.responseMetadata,
-    tool,
-    schema,
-    cardMetaKey,
-  ]);
+  return useMemo(
+    () =>
+      openingResultOf(
+        tool,
+        schema,
+        { isPending, output, responseMetadata },
+        cardMetaKey,
+      ),
+    [isPending, output, responseMetadata, tool, schema, cardMetaKey],
+  );
 }
 
 /** A fresh request id for one write (retries reuse it). */

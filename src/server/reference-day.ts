@@ -37,6 +37,14 @@ export function localDayOf(now: Date, timeZone: string): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone }).format(now);
 }
 
+/** The same, or null without a zone `Intl` knows. */
+export function localDayOrNull(
+  now: Date,
+  timeZone: string | null | undefined,
+): string | null {
+  return timeZone && isTimeZone(timeZone) ? localDayOf(now, timeZone) : null;
+}
+
 export function referenceDay(
   now: Date,
   timezone?: string | null,

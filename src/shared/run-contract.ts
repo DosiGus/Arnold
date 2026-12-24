@@ -13,6 +13,7 @@
  * the health consent (D-RUN-07).
  */
 import { z } from "zod";
+import { CardioModalitySchema } from "./planner-contract.js";
 
 // This module is a leaf: arnold-schema-v1.ts builds the stored run rows from
 // it, so it must not import that file (or watch-contract.ts, which does).
@@ -722,9 +723,9 @@ export const RunWriteInputs = {
       base_minutes_per_week: int.min(0).max(3000).nullable().optional(),
       longest_run_4w_min: int.min(0).max(600).nullable().optional(),
       /** Planner v2 (W1-03): longest single run wanted, 30 to 240 minutes. */
-      long_run_minutes_max: int.min(30).max(240).optional(),
+      long_run_minutes_max: int.min(30).max(240).nullable().optional(),
       /** True: a hard limit, not a wish (AB-24). */
-      long_run_minutes_firm: z.boolean().optional(),
+      long_run_minutes_firm: z.boolean().nullable().optional(),
       alarm_settings: RunAlarmSettingsSchema.nullable().optional(),
     })
     .refine(
@@ -1047,6 +1048,12 @@ export type RunProfileView = z.infer<typeof RunProfileViewSchema>;
 /** What Arnold derived from the profile; none of it is ever set by the model. */
 export const RunProfileDerivedSchema = z.strictObject({
   experience: z.enum(["beginner", "intermediate", "advanced"]),
+  /**
+   * What the setup said about how long the user has run; absent = nothing.
+   * The setup asks in steps: `running_experience_months` of 12 or 36 from it
+   * means "at least", not an exact number.
+   */
+  experience_said: z.enum(["under_1_year", "1_year_or_more"]).optional(),
   reference_valid: z.boolean(),
   reference_reason: z.string().nullable(),
   reference_valid_until: toolDate.nullable(),
@@ -1213,11 +1220,45 @@ export const RunWeekStrengthSchema = z.strictObject({
   workout_id: RunIdSchema,
   name: z.string().nullable(),
   status: z.enum(["planned", "completed"]),
+  /** True for a workout that is running: started, not finished. */
+  started: z.boolean().optional(),
   working_sets: z.number().int().nonnegative().nullable(),
   leg_sets: z.number().int().nonnegative().nullable(),
   /** From six working sets for the legs; null = unknown. */
   heavy_legs: z.boolean().nullable(),
 });
+
+/**
+ * A unit of the active plan that is not done and not stored yet: it comes
+ * from the plan, not from an entry.
+ */
+export const RunWeekPlanUnitSchema = z.strictObject({
+  kind: z.enum(["strength", "run", "cardio"]),
+  session_id: z.string(),
+  name: z.string(),
+  /** `missed`: its day is over and nothing is entered for it. */
+  status: z.enum(["planned", "missed"]),
+  /** True when an adjustment for a while changes this unit. */
+  adjusted: z.boolean(),
+  /** Runs only. */
+  run_type: RunTypeSchema.nullable(),
+  /** Planned minutes of a run or cardio session; null = not stated. */
+  minutes_min: z.number().nonnegative().nullable(),
+  minutes_max: z.number().nonnegative().nullable(),
+});
+export type RunWeekPlanUnit = z.infer<typeof RunWeekPlanUnitSchema>;
+
+/** A done cardio training of a day; never counted as a run. */
+export const RunWeekCardioSchema = z.strictObject({
+  workout_id: RunIdSchema,
+  name: z.string(),
+  status: z.literal("completed"),
+  /** Kind of device or activity; null = not known. */
+  modality: CardioModalitySchema.nullable(),
+  /** Minutes done; null = unknown (never 0). */
+  minutes: z.number().int().positive().nullable(),
+});
+export type RunWeekCardio = z.infer<typeof RunWeekCardioSchema>;
 
 export const RunWeekDaySchema = z.strictObject({
   date: toolDate,
@@ -1225,6 +1266,9 @@ export const RunWeekDaySchema = z.strictObject({
   is_today: z.boolean(),
   runs: z.array(RunWeekRunSchema),
   strength: z.array(RunWeekStrengthSchema),
+  cardio: z.array(RunWeekCardioSchema).optional(),
+  /** Open units of the plan on this day; a day with one is not free. */
+  planned: z.array(RunWeekPlanUnitSchema).optional(),
 });
 
 export const RunWeekSessionSchema = z.strictObject({
@@ -1247,6 +1291,8 @@ export const ScheduleRunWeekResultSchema = z.strictObject({
   /** Names the proposal; send it back unchanged with confirm: true. */
   preview_hash: z.string(),
   days: z.array(RunWeekDaySchema),
+  /** Open units of the plan without a fixed day. */
+  open_units: z.array(RunWeekPlanUnitSchema).optional(),
   dropped: z.array(
     z.strictObject({
       session_id: z.string(),
@@ -1287,6 +1333,8 @@ export const RunWeekResponseSchema = z.strictObject({
   week_start: toolDate,
   week_end: toolDate,
   days: z.array(RunWeekDaySchema),
+  /** Open units of the plan without a fixed day. */
+  open_units: z.array(RunWeekPlanUnitSchema).optional(),
   summary: z.strictObject({
     runs_planned: z.number().int(),
     runs_completed: z.number().int(),
@@ -1295,6 +1343,12 @@ export const RunWeekResponseSchema = z.strictObject({
     strength_completed: z.number().int(),
     /** Minutes of completed runs; null when one of them has no time. */
     run_minutes_completed: z.number().nullable(),
+    /**
+     * Still to do this week: stored as planned plus open in the plan. The
+     * `*_planned` counts above are the stored ones only.
+     */
+    runs_open: z.number().int().optional(),
+    strength_open: z.number().int().optional(),
   }),
   /** The run sessions of the active plan with their current level. */
   sessions: z.array(RunWeekSessionSchema),

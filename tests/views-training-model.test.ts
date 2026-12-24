@@ -1,25 +1,26 @@
 /**
  * The training card's model (src/views/model/training.ts): Arnold's proposal
- * becomes the card's rows, ticked sets become one log_workout input; unknown
- * weights stay unknown, untouched exercises are skipped, bad input is named.
+ * becomes the card's rows, a ticked row becomes one set; unknown weights stay
+ * unknown and bad input is named. Saving: views-training-sync.test.ts.
  */
 import { describe, expect, it } from "vitest";
 import {
   LogSetSchema,
-  LogWorkoutExerciseSchema,
   type SessionProposal,
   type WorkoutContext,
 } from "../src/shared/workout-contract";
 import {
   cardMessage,
-  logWorkoutInput,
-  newSetsOf,
-  openWorkoutOf,
-  resumeRows,
+  effortRow,
+  issueOf,
+  openTrainingOf,
+  openWorkoutsOf,
   rowsOf,
   savedTwinId,
+  setInput,
+  storedRow,
+  summaryOf,
   trainingDayOf,
-  unusualQuestion,
 } from "../src/views/model/training";
 
 const conventions = {
@@ -67,12 +68,6 @@ const proposal: SessionProposal = {
   ],
 };
 
-const options = {
-  requestId: "r-1",
-  date: "2026-11-26",
-  timezone: "Europe/Berlin",
-};
-
 describe("training card model", () => {
   it("shows Arnold's proposal set by set, an unknown weight empty", () => {
     const day = trainingDayOf(proposal);
@@ -90,28 +85,21 @@ describe("training card model", () => {
     });
   });
 
-  it("sends the ticked sets as typed, skips untouched exercises", () => {
-    const rows = rowsOf(proposal);
-    rows["pi-bench"]![0] = { kg: "65", reps: "9", done: true };
-    rows["pi-bench"]![1] = { kg: "62,5", reps: "8", done: false };
-    const built = logWorkoutInput(proposal, rows, options);
-    expect(built).toEqual({
-      ok: true,
-      input: {
-        request_id: "r-1",
-        workout_date_local: "2026-11-26",
-        timezone: "Europe/Berlin",
-        plan_version_id: "pv-1",
-        session_id: "s-1",
-        exercises: [
-          { plan_item_id: "pi-bench", sets: [{ reps: 9, load_kg: 65 }] },
-          { plan_item_id: "pi-dips", skip: true },
-        ],
-      },
+  it("sends a ticked set as typed, at its place in the plan", () => {
+    const sent = setInput(
+      proposal.exercises[0]!,
+      { kg: "62,5", reps: "9", done: true },
+      2,
+    );
+    expect(LogSetSchema.parse(sent)).toMatchObject({
+      plan_item_id: "pi-bench",
+      set_number: 2,
+      set_type: "working",
+      reps: 9,
+      load_kg: 62.5,
+      side: "both",
     });
-    if (built.ok)
-      for (const e of built.input.exercises as unknown[])
-        expect(LogWorkoutExerciseSchema.safeParse(e).success).toBe(true);
+    expect(sent).not.toHaveProperty("rir");
   });
 
   it("shows the plan's effort target next to the goal, only when the plan has one", () => {
@@ -130,26 +118,14 @@ describe("training card model", () => {
       expect(e).not.toHaveProperty("effort");
   });
 
-  it("sends the effort answer of an exercise as repetitions in reserve", () => {
-    const rows = rowsOf(proposal);
-    rows["pi-bench"]![0] = { kg: "65", reps: "9", done: true };
-    rows["pi-bench"]![1] = { kg: "65", reps: "8", done: true, effort: "some" };
-    rows["pi-dips"]![0] = { kg: "", reps: "10", done: true, effort: "none" };
-    const built = logWorkoutInput(proposal, rows, options);
-    if (!built.ok) throw new Error(built.error);
-    expect(built.input.exercises).toEqual([
-      {
-        plan_item_id: "pi-bench",
-        sets: [
-          { reps: 9, load_kg: 65 },
-          { reps: 8, load_kg: 65 },
-        ],
-        effort_rir: 1,
-      },
-      { plan_item_id: "pi-dips", sets: [{ reps: 10 }], effort_rir: 0 },
-    ]);
-    for (const e of built.input.exercises as unknown[])
-      expect(LogWorkoutExerciseSchema.safeParse(e).success).toBe(true);
+  it("sends the effort answer as repetitions in reserve", () => {
+    const rir = (effort: "none" | "some" | "plenty") =>
+      setInput(
+        proposal.exercises[0]!,
+        { kg: "65", reps: "8", done: true, effort },
+        1,
+      )!.rir;
+    expect([rir("none"), rir("some"), rir("plenty")]).toEqual([0, 1, 3]);
   });
 
   it("shows the warm-up sets in words and asks about the heavy first set", () => {
@@ -175,98 +151,45 @@ describe("training card model", () => {
     expect(dips).not.toHaveProperty("warmup");
     expect(dips).not.toHaveProperty("effortAfterFirst");
 
-    // The answer sits on the first row and is sent although more sets follow.
-    const rows = rowsOf(heavy);
-    rows["pi-bench"]![0] = { kg: "65", reps: "5", done: true, effort: "none" };
-    rows["pi-bench"]![1] = { kg: "57,5", reps: "5", done: true };
-    const built = logWorkoutInput(heavy, rows, options);
-    if (!built.ok) throw new Error(built.error);
-    expect((built.input.exercises as unknown[])[0]).toMatchObject({
-      effort_rir: 0,
-    });
-    // An answer on the last row belongs to nothing here.
-    rows["pi-bench"]![0] = { kg: "65", reps: "5", done: true };
-    rows["pi-bench"]![1] = {
-      kg: "57,5",
-      reps: "5",
-      done: true,
-      effort: "some",
-    };
-    const other = logWorkoutInput(heavy, rows, options);
-    if (!other.ok) throw new Error(other.error);
-    expect((other.input.exercises as unknown[])[0]).not.toHaveProperty(
-      "effort_rir",
-    );
-  });
-
-  it("sends no effort without an answer or when the last set was not done", () => {
-    const rows = rowsOf(proposal);
-    rows["pi-bench"]![0] = { kg: "65", reps: "9", done: true };
-    // An answer left on a set that was unticked again does not count.
-    rows["pi-bench"]![1] = {
-      kg: "65",
-      reps: "8",
-      done: false,
-      effort: "plenty",
-    };
-    rows["pi-dips"]![0] = { kg: "", reps: "10", done: true };
-    const built = logWorkoutInput(proposal, rows, options);
-    if (!built.ok) throw new Error(built.error);
-    for (const e of built.input.exercises as Record<string, unknown>[])
-      expect(e).not.toHaveProperty("effort_rir");
-  });
-
-  it("puts the effort answer on the last set of a continued training", () => {
-    const rows = rowsOf(proposal);
-    rows["pi-bench"]![0] = { kg: "65", reps: "9", done: true };
-    rows["pi-bench"]![1] = {
-      kg: "65",
-      reps: "8",
-      done: true,
-      effort: "plenty",
-    };
-    const built = newSetsOf(proposal, rows);
-    if (!built.ok) throw new Error(built.error);
-    expect(built.sets.map((s) => s.rir)).toEqual([undefined, 3]);
-    for (const set of built.sets)
-      expect(LogSetSchema.safeParse(set).success).toBe(true);
+    // The answer sits on the first row although more sets follow.
+    expect([effortRow(3, true), effortRow(3, false)]).toEqual([0, 2]);
   });
 
   it("never sends a bodyweight set with a weight of 0", () => {
+    const dips = { kg: "", reps: "10", done: true };
+    expect(setInput(proposal.exercises[1]!, dips, 1)).toMatchObject({
+      reps: 10,
+      load_kg: null,
+    });
+    expect(issueOf(proposal.exercises[1]!, dips)).toBeNull();
+  });
+
+  it("sums up what was done, a bodyweight set without a weight", () => {
     const rows = rowsOf(proposal);
+    rows["pi-bench"]![0]!.done = true;
     rows["pi-dips"]![0]!.done = true;
-    const built = logWorkoutInput(proposal, rows, options);
-    expect(built.ok && built.input.exercises).toContainEqual({
-      plan_item_id: "pi-dips",
-      sets: [{ reps: 10 }],
+    expect(summaryOf(proposal.exercises, rows)).toMatchObject({
+      text: "2 Übungen · 2 Sätze",
+      items: [{ line: "8 × 62,5 kg" }, { line: "10 Wdh." }],
     });
   });
 
-  it("names a ticked set without repetitions or with a wrong weight", () => {
-    const rows = rowsOf(proposal);
-    rows["pi-bench"]![0] = { kg: "60", reps: "", done: true };
-    expect(logWorkoutInput(proposal, rows, options)).toEqual({
-      ok: false,
-      error:
-        "Bei Bankdrücken fehlen die Wiederholungen eines erledigten Satzes.",
-    });
-    rows["pi-bench"]![0] = { kg: "sechzig", reps: "8", done: true };
-    expect(logWorkoutInput(proposal, rows, options).ok).toBe(false);
+  it("names a ticked set that cannot be stored; an open one is no problem", () => {
+    const bench = proposal.exercises[0]!;
+    const text = (kg: string, reps: string, done = true) =>
+      issueOf(bench, { kg, reps, done })?.text ?? null;
+    expect(text("60", "")).toBe(
+      "Bei Bankdrücken fehlen die Wiederholungen eines erledigten Satzes.",
+    );
+    expect(text("", "8")).toBe(
+      "Bei Bankdrücken fehlt das Gewicht eines erledigten Satzes.",
+    );
+    expect(text("sechzig", "8")).toContain("keine Zahl");
+    expect(text("", "", false)).toBeNull();
   });
 });
 
 describe("an open training", () => {
-  const stored = [
-    {
-      status: "active",
-      plan_item_id: "pi-bench",
-      exercise_id: "bench",
-      set_number: 1,
-      load_kg: 60,
-      reps: 9,
-    },
-  ] as unknown as WorkoutContext["sets"];
-
   it("is the latest unfinished strength training", () => {
     const w = (id: string, status: string, created_at_utc: string) => ({
       workout_id: id,
@@ -279,25 +202,48 @@ describe("an open training", () => {
         w("new", "in_progress", "2026-11-20T10:00:00Z"),
       ],
     } as unknown as WorkoutContext;
-    expect(openWorkoutOf(context)?.workout_id).toBe("new");
+    expect(openWorkoutsOf(context).map((x) => x.workout_id)).toEqual([
+      "new",
+      "old",
+    ]);
+  });
+});
+
+describe("which open training counts", () => {
+  const w = (workout_id: string, date: string, created: string) => ({
+    workout_id,
+    status: "in_progress",
+    session_id: "s-1",
+    workout_date_local: date,
+    created_at_utc: created,
+  });
+  const find = (workouts: unknown[], filled: string[]) =>
+    openTrainingOf(
+      { workouts } as unknown as WorkoutContext,
+      "s-1",
+      "2026-12-20",
+      async ({ workout_id }) => ({
+        sets: (filled.includes(workout_id)
+          ? [{ status: "active" }]
+          : [{ status: "voided" }]) as WorkoutContext["sets"],
+      }),
+    );
+  const today = w("today", "2026-12-20", "2026-12-20T10:00:00Z");
+  const yesterday = w("yesterday", "2026-12-19", "2026-12-19T10:00:00Z");
+  const older = w("older", "2026-12-18", "2026-12-18T10:00:00Z");
+
+  it("asks only about one with sets, however many empty ones there are", async () => {
+    expect(await find([yesterday], [])).toBeNull();
+    expect(await find([yesterday, older], ["older"])).toMatchObject({
+      workout: { workout_id: "older" },
+      ask: true,
+    });
   });
 
-  it("keeps stored sets and sends only the newly ticked ones", () => {
-    const rows = resumeRows(proposal, stored);
-    expect(rows["pi-bench"]).toEqual([
-      { kg: "60", reps: "9", done: true, stored: true },
-      { kg: "62,5", reps: "8", done: false },
-    ]);
-    expect(newSetsOf(proposal, rows)).toEqual({ ok: true, sets: [] });
-    rows["pi-bench"]![1]!.done = true;
-    const built = newSetsOf(proposal, rows);
-    if (!built.ok) throw new Error(built.error);
-    expect(built.sets).toHaveLength(1);
-    expect(LogSetSchema.parse(built.sets[0])).toMatchObject({
-      plan_item_id: "pi-bench",
-      reps: 8,
-      load_kg: 62.5,
-      set_type: "working",
+  it("uses today's again, also when it is empty", async () => {
+    expect(await find([yesterday, today], ["yesterday"])).toMatchObject({
+      workout: { workout_id: "today" },
+      ask: false,
     });
   });
 });
@@ -314,24 +260,17 @@ describe("what the card says when Arnold asks back", () => {
     );
   });
 
-  it("names the unusually high ticked values only", () => {
-    const rows = rowsOf(proposal);
-    const key = Object.keys(rows)[0]!;
-    rows[key]![0] = { kg: "800", reps: "8", done: true };
-    expect(unusualQuestion(proposal, rows)).toBe(
-      "Ungewöhnlich hoch: 800 kg bei Bankdrücken. Stimmt das?",
-    );
-    rows[key]![0] = { kg: "800", reps: "8", done: false };
-    expect(unusualQuestion(proposal, rows)).toBe(
-      "Ein Wert ist ungewöhnlich hoch. Stimmt er?",
-    );
-  });
-
-  it("asks about a weight of 0 kg on a barbell", () => {
-    const rows = rowsOf(proposal);
-    const key = Object.keys(rows)[0]!;
-    rows[key]![0] = { kg: "0", reps: "8", done: true };
-    expect(unusualQuestion(proposal, rows)).toBe(
+  it("names the unusual values and asks for exactly them", () => {
+    const bench = proposal.exercises[0]!;
+    const row = { kg: "800", reps: "8", done: true };
+    expect(issueOf(bench, row)).toEqual({
+      kind: "ask",
+      text: "Ungewöhnlich hoch: 800 kg bei Bankdrücken. Stimmt das?",
+      yes: "Ja, so speichern",
+    });
+    expect(issueOf(bench, { ...row, confirmed: true })).toBeNull();
+    expect(issueOf(bench, { ...row, done: false })).toBeNull();
+    expect(issueOf(bench, { ...row, kg: "0" })?.text).toBe(
       "0 kg bei Bankdrücken. Stimmt das?",
     );
   });
@@ -346,10 +285,9 @@ describe("what the card says when Arnold asks back", () => {
 /* ------------------------------------------------ W5-06: holds, set times */
 
 import {
+  cardioDayOf,
   cardioInput,
   cardioTitle,
-  cardioUnitsOf,
-  hasSetTimes,
   holdsOf,
   isHold,
   rpeInput,
@@ -358,10 +296,8 @@ import {
   startSet,
   tick,
   utcNow,
-  type TrainingDraft,
 } from "../src/views/model/training";
 import { draftOf, dropDraft } from "../src/views/live/drafts";
-import type { PlanContext } from "../src/shared/plan-contract";
 
 const bodyweight = {
   load_basis: "bodyweight_only",
@@ -438,66 +374,44 @@ describe("hold exercises count seconds", () => {
   });
 
   it("stores duration_s with reps 0, never repetitions", () => {
-    const rows = rowsOf(holdProposal);
-    rows["pi-plank"]![0] = {
-      ...rows["pi-plank"]![0]!,
+    const row = {
+      ...rowsOf(holdProposal)["pi-plank"]![0]!,
       seconds: "50",
       done: true,
     };
-    const built = logWorkoutInput(holdProposal, rows, saveOptions);
-    expect(built.ok && built.input.exercises).toEqual([
-      { plan_item_id: "pi-plank", sets: [{ reps: 0, duration_s: 50 }] },
-      { plan_item_id: "pi-raise", skip: true },
-    ]);
-    expect(
-      LogWorkoutExerciseSchema.safeParse(
-        built.ok && (built.input.exercises as unknown[])[0],
-      ).success,
-    ).toBe(true);
+    const sent = setInput(holdProposal.exercises[0]!, row, 1);
+    expect(LogSetSchema.parse(sent)).toMatchObject({ reps: 0, duration_s: 50 });
   });
 
-  it("a ticked hold without seconds is named, not stored", () => {
-    const rows = rowsOf(holdProposal);
-    rows["pi-plank"]![0] = {
-      ...rows["pi-plank"]![0]!,
-      seconds: "",
-      done: true,
-    };
-    expect(logWorkoutInput(holdProposal, rows, saveOptions)).toEqual({
-      ok: false,
-      error: "Bei Plank fehlen die Sekunden eines erledigten Satzes.",
-    });
-  });
-
-  it("asks about a hold above ten minutes before storing it", () => {
-    const rows = rowsOf(holdProposal);
-    rows["pi-plank"]![0] = {
-      ...rows["pi-plank"]![0]!,
-      seconds: "700",
-      done: true,
-    };
-    expect(unusualQuestion(holdProposal, rows)).toContain(
-      "700 Sekunden bei Plank",
+  it("a ticked hold without seconds is named, one above ten minutes asked about", () => {
+    const issue = (seconds: string) =>
+      issueOf(holdProposal.exercises[0]!, {
+        kg: "",
+        reps: "0",
+        seconds,
+        done: true,
+      })?.text;
+    expect(issue("")).toBe(
+      "Bei Plank fehlen die Sekunden eines erledigten Satzes.",
     );
+    expect(issue("700")).toContain("700 Sekunden bei Plank");
   });
 
   it("a stored hold set comes back as seconds when an open training is continued", () => {
-    const stored = [
-      {
-        set_id: "st1",
-        exercise_id: "plank",
-        plan_item_id: "pi-plank",
-        set_number: 1,
-        status: "active",
-        reps: 0,
-        duration_s: 40,
-        load_kg: null,
-        started_at_utc: "2026-12-03T17:00:00Z",
-        ended_at_utc: "2026-12-03T17:00:40Z",
-      },
-    ] as unknown as WorkoutContext["sets"];
-    const row = resumeRows(holdProposal, stored)["pi-plank"]![0]!;
-    expect(row).toMatchObject({ seconds: "40", done: true, stored: true });
+    const stored = {
+      set_id: "st1",
+      exercise_id: "plank",
+      plan_item_id: "pi-plank",
+      set_number: 1,
+      status: "active",
+      reps: 0,
+      duration_s: 40,
+      load_kg: null,
+      started_at_utc: "2026-12-03T17:00:00Z",
+      ended_at_utc: "2026-12-03T17:00:40Z",
+    } as unknown as WorkoutContext["sets"][number];
+    const row = storedRow(stored);
+    expect(row).toMatchObject({ seconds: "40", done: true, setId: "st1" });
     expect(setDuration(row)).toBe("0:40");
   });
 });
@@ -536,147 +450,76 @@ describe("set times come from the user's taps, never from estimates", () => {
     );
   });
 
-  it("only started sets send started_at_utc/ended_at_utc to log_workout_sets", () => {
-    const rows = rowsOf(holdProposal);
-    rows["pi-plank"]![0] = tick(
-      startSet(rows["pi-plank"]![0]!, T0),
-      true,
-      at(48),
-    );
-    rows["pi-plank"]![1] = tick(rows["pi-plank"]![1]!, true, at(120));
-    expect(hasSetTimes(rows)).toBe(true);
-    const built = newSetsOf(holdProposal, rows);
-    expect(built.ok).toBe(true);
-    if (!built.ok) return;
-    expect(built.sets).toHaveLength(2);
-    expect(built.sets[0]).toMatchObject({
-      reps: 0,
+  it("only a started set sends its times", () => {
+    const [first, second] = rowsOf(holdProposal)["pi-plank"]!;
+    const send = (row: typeof first) =>
+      setInput(holdProposal.exercises[0]!, row!, 1)!;
+    const timed = send(tick(startSet(first!, T0), true, at(48)));
+    expect(LogSetSchema.parse(timed)).toMatchObject({
       duration_s: 45,
       started_at_utc: "2026-12-03T17:00:00Z",
       ended_at_utc: "2026-12-03T17:00:48Z",
     });
-    expect(built.sets[1]).not.toHaveProperty("started_at_utc");
-    expect(built.sets[1]).not.toHaveProperty("ended_at_utc");
-    for (const set of built.sets)
-      expect(LogSetSchema.safeParse(set).success).toBe(true);
-  });
-
-  it("without any start the plain log_workout path stays", () => {
-    const rows = rowsOf(holdProposal);
-    rows["pi-plank"]![0] = tick(rows["pi-plank"]![0]!, true, at(48));
-    expect(hasSetTimes(rows)).toBe(false);
+    const plain = send(tick(second!, true, at(120)));
+    expect(plain).not.toHaveProperty("started_at_utc");
+    expect(plain).not.toHaveProperty("ended_at_utc");
   });
 });
 
-describe("session RPE is optional", () => {
-  const ticked = () => {
-    const rows = rowsOf(proposal);
-    const first = Object.keys(rows)[0]!;
-    rows[first]![0] = { ...rows[first]![0]!, done: true };
-    return rows;
-  };
-
-  it("is sent only when chosen, 0 included", () => {
-    expect(rpeInput(null)).toEqual({});
-    expect(rpeInput(undefined)).toEqual({});
-    expect(rpeInput(0)).toEqual({ session_rpe: 0 });
-    for (const [rpe, sent] of [
-      [null, false],
-      [0, true],
-      [7, true],
-    ] as const) {
-      const built = logWorkoutInput(proposal, ticked(), {
-        ...saveOptions,
-        sessionRpe: rpe,
-      });
-      expect(built.ok && "session_rpe" in built.input).toBe(sent);
-    }
-  });
+it("the session's effort is sent only when chosen, 0 included", () => {
+  expect(rpeInput(null)).toEqual({});
+  expect(rpeInput(undefined)).toEqual({});
+  expect(rpeInput(0)).toEqual({ session_rpe: 0 });
 });
 
-describe("the running training survives leaving the card", () => {
-  it("rows and the answer stay in the draft until a confirmed write", () => {
+describe("a draft survives leaving the card", () => {
+  it("keeps value and request id until a confirmed write", () => {
     const key = "test:w5-06";
-    const draft = draftOf<TrainingDraft>(key);
-    const rows = rowsOf(holdProposal);
-    rows["pi-plank"]![0] = startSet(rows["pi-plank"]![0]!, T0);
-    draft.value = { rows, rpe: 6 };
-    // The card was left and opened again: the same draft, same request id.
-    const again = draftOf<TrainingDraft>(key);
-    expect(again.requestId).toBe(draft.requestId);
-    expect(again.value?.rows["pi-plank"]![0]!.startedAt).toBe(
-      "2026-12-03T17:00:00Z",
-    );
-    expect(again.value?.rpe).toBe(6);
+    const draft = draftOf<{ rpe: number }>(key);
+    draft.value = { rpe: 6 };
+    const again = draftOf<{ rpe: number }>(key);
+    expect(again).toBe(draft);
     dropDraft(key);
-    expect(draftOf<TrainingDraft>(key).value).toBeNull();
+    expect(draftOf<{ rpe: number }>(key)).toMatchObject({ value: null });
     dropDraft(key);
   });
 });
 
 describe("cardio unit", () => {
-  const context = {
-    plan: {
+  const view = (source: string, cardio?: unknown[]) =>
+    ({
+      reference: { date: "2026-12-03", timezone: "Europe/Berlin", source },
+      home: { today: { cardio } },
+    }) as unknown as Parameters<typeof cardioDayOf>[0];
+  const rows = [
+    { done: true, name: "Rudern", minutes: null, session_id: null },
+    {
+      done: false,
+      name: "Cardio",
+      minutes: 30,
+      session_id: "s-cardio",
       plan_version_id: "pv-2",
-      cardio_sessions: [
-        {
-          plan_cardio_session_id: "c1",
-          session_id: "s-cardio",
-          session_name: "Cardio",
-          session_order: 2,
-          minutes: 30,
-          intensity: "easy",
-          modality: "bike",
-          status: "active",
-          row_revision: 1,
-        },
-        {
-          plan_cardio_session_id: "c2",
-          session_id: "s-cardio-2",
-          session_name: "Rudern",
-          session_order: 3,
-          preferred_weekday: 2,
-          minutes: 20,
-          intensity: "hard",
-          modality: "rowing",
-          status: "active",
-          row_revision: 1,
-        },
-        {
-          plan_cardio_session_id: "c3",
-          session_id: "s-cardio-3",
-          session_name: "Alt",
-          session_order: 4,
-          minutes: 20,
-          intensity: "hard",
-          modality: "rowing",
-          status: "removed",
-          row_revision: 1,
-        },
-      ],
+      intensity: "easy",
+      modality: "bike",
     },
-  } as unknown as PlanContext;
+  ];
 
-  it("shows only what the answer carries and what is due", () => {
-    expect(cardioUnitsOf(null, 1)).toEqual([]);
-    expect(
-      cardioUnitsOf(
-        { plan: { plan_version_id: "x" } } as unknown as PlanContext,
-        1,
-      ),
-    ).toEqual([]);
-    expect(cardioUnitsOf(context, 1).map((c) => c.sessionId)).toEqual([
-      "s-cardio",
-    ]);
-    expect(cardioUnitsOf(context, 2).map((c) => c.sessionId)).toEqual([
-      "s-cardio",
-      "s-cardio-2",
-    ]);
+  it("shows only what the answer carries, and only as today's", () => {
+    const none = { units: [], done: [] };
+    expect(cardioDayOf(undefined)).toEqual(none);
+    expect(cardioDayOf(view("timezone"))).toEqual(none);
+    expect(cardioDayOf(view("latest_data", rows))).toEqual(none);
+    const day = cardioDayOf(view("timezone", rows));
+    expect(day.units.map((c) => c.sessionId)).toEqual(["s-cardio"]);
+    expect(day.done).toMatchObject([{ name: "Rudern", minutes: null }]);
   });
 
   it("is titled and stored as one cardio workout with minutes as typed", () => {
-    const unit = cardioUnitsOf(context, 1)[0]!;
+    const unit = cardioDayOf(view("timezone", rows)).units[0]!;
     expect(cardioTitle(unit)).toBe("Cardio: Rad, locker");
+    expect(
+      cardioInput(unit, "28", { ...saveOptions, again: true }),
+    ).toMatchObject({ input: { confirm_duplicate: true } });
     const built = cardioInput(unit, "28", { ...saveOptions, sessionRpe: 4 });
     expect(built).toEqual({
       ok: true,

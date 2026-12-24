@@ -112,3 +112,17 @@ export function monthsBetween(from: string, to: string): string[] {
   }
   return months;
 }
+
+/**
+ * True for an adjustment of one single day ("only today", or a range that
+ * starts and ends on the same day): its units are due on that day, whatever
+ * weekday the plan gives them. A month keeps its own sessions, also on its
+ * last day.
+ */
+export const isSingleDayAdjustment = (a: {
+  readonly kind: string;
+  readonly start_date_local: string;
+  readonly end_date_local: string;
+}): boolean =>
+  a.kind === "today" ||
+  (a.kind !== "month" && a.start_date_local === a.end_date_local);

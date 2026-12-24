@@ -28,7 +28,7 @@ import {
 } from "../../shared/arnold-schema-v1.js";
 import { exerciseBudget } from "../../shared/onboarding-profile.js";
 import { TRAINING_GOALS } from "../../shared/onboarding-contract.js";
-import { addDays, weekStart } from "../../analytics/period.js";
+import { addDays, daysBetween, weekStart } from "../../analytics/period.js";
 import {
   SHORTEN_MIN_STRENGTH_MIN,
   WARMUP_BASE_MIN,
@@ -239,6 +239,18 @@ export interface AdjustmentRequest {
   remove_exercise_ids: readonly string[];
   /** A lighter week: about half the sets of every exercise. */
   lighter?: boolean;
+  /**
+   * The days of a week or range: only the sessions that fall on them are
+   * adjusted. Absent: every session.
+   */
+  period?: AdjustmentPeriodDays;
+}
+
+export interface AdjustmentPeriodDays {
+  start: string;
+  end: string;
+  /** Already trained in a week (`trainedInWeek`): not due again in it. */
+  done?: TrainedInWeek;
 }
 
 /** A lighter week keeps this share of an exercise's sets, rounded up. */
@@ -325,6 +337,95 @@ function withEquipment(
 function fromNext(sessions: AdjustedSession[], firstId: string | null) {
   const at = sessions.findIndex((s) => s.session_id === firstId);
   return at <= 0 ? sessions : [...sessions.slice(at), ...sessions.slice(0, at)];
+}
+
+/** The usual ISO weekday of a session (1 = Monday), or null. */
+const weekdayOfSession = (session: AdjustedSession): number | null =>
+  session.items.find((i) => i.source.preferred_weekday != null)?.source
+    .preferred_weekday ?? null;
+
+/** True when every session has its usual weekday (plans from the planner). */
+export const hasWeekdays = (sessions: readonly AdjustedSession[]) =>
+  sessions.every((s) => weekdayOfSession(s) !== null);
+
+export interface TrainedInWeek {
+  /** Monday of that week. */
+  week: string;
+  session_ids: ReadonlySet<string>;
+}
+
+/**
+ * The sessions of `sessions` that the week of `day` needs no more: trained up
+ * to that day, as often as the plan has them in a week. Only workouts stored by
+ * `asOf` count, so a card reads the same after later training.
+ */
+export function trainedInWeek(
+  workouts: ArnoldDataset["workouts"],
+  sessions: readonly AdjustedSession[],
+  daysPerWeek: number | null,
+  day: string,
+  asOf: string,
+): TrainedInWeek {
+  const week = weekStart(day);
+  // With usual weekdays each session comes once; else the rotation may repeat.
+  const perWeek = hasWeekdays(sessions)
+    ? 1
+    : Math.max(1, Math.ceil((daysPerWeek ?? 0) / sessions.length));
+  const times = new Map<string, number>();
+  for (const w of workouts)
+    if (
+      (w.activity_type ?? "strength") === "strength" &&
+      w.status === "completed" &&
+      w.session_id !== null &&
+      w.workout_date_local <= day &&
+      weekStart(w.workout_date_local) === week &&
+      w.created_at_utc <= asOf
+    )
+      times.set(w.session_id, (times.get(w.session_id) ?? 0) + 1);
+  return {
+    week,
+    session_ids: new Set(
+      sessions
+        .map((s) => s.session_id)
+        .filter((id) => (times.get(id) ?? 0) >= perWeek),
+    ),
+  };
+}
+
+/**
+ * The sessions that fall on the days of a period, at most one week of them.
+ * With usual weekdays: those on one of the days, in the order of the days.
+ * Without (own and old plans): as many as the days hold at the plan's pace,
+ * from the front of `sessions` (the caller puts the next one due first).
+ * A session already trained takes no place in the week it was trained.
+ */
+export function sessionsInPeriod(
+  sessions: AdjustedSession[],
+  period: AdjustmentPeriodDays,
+): AdjustedSession[] {
+  const days = daysBetween(period.start, period.end) + 1;
+  const trained = (id: string, date: string) =>
+    period.done?.week === weekStart(date) && period.done.session_ids.has(id);
+  if (!hasWeekdays(sessions))
+    return sessions
+      .filter((s) => !trained(s.session_id, period.end))
+      .slice(
+        0,
+        Math.max(1, Math.ceil((sessions.length * Math.min(days, 7)) / 7)),
+      );
+  const picked: AdjustedSession[] = [];
+  for (let i = 0; i < days; i++) {
+    const date = addDays(period.start, i);
+    const weekday = daysBetween(weekStart(date), date) + 1;
+    for (const s of sessions)
+      if (
+        weekdayOfSession(s) === weekday &&
+        !picked.includes(s) &&
+        !trained(s.session_id, date)
+      )
+        picked.push(s);
+  }
+  return picked;
 }
 
 /**
@@ -476,7 +577,10 @@ function templateMaintenance(
 }
 
 export type AdjustmentContentError =
-  "NO_SESSION_TODAY" | "NOTHING_TO_ADJUST" | "NO_SESSION_LEFT";
+  | "NO_SESSION_TODAY"
+  | "NO_SESSION_IN_PERIOD"
+  | "NOTHING_TO_ADJUST"
+  | "NO_SESSION_LEFT";
 
 /* ------------------------------------------------------------- shorten */
 
@@ -581,7 +685,20 @@ export function sessionMinutesV2(
   catalog: ReadonlyMap<string, PlannerExercise>,
   budgetMin: number | null = null,
 ): number | null {
-  const input = sessionTimeInput(items, catalog, null);
+  return minutesWithin(sessionTimeInput(items, catalog, null), budgetMin);
+}
+
+/** The minutes a session of this adjustment was cut to fit; null: no budget. */
+export const adjustmentBudget = (
+  adjustment: Pick<ArnoldPlanAdjustment, "kind" | "minutes_per_session">,
+) =>
+  adjustment.minutes_per_session ?? (adjustment.kind === "month" ? 30 : null);
+
+/** The one reading of a session against a budget, for card and watch. */
+export function minutesWithin(
+  input: SessionTimeInput,
+  budgetMin: number | null,
+): number | null {
   const full = estimateSessionTime(input).minutes;
   if (budgetMin === null || full === null || full <= budgetMin) return full;
   return estimateSessionTime({ ...input, general_warmup_min: WARMUP_SHORT_MIN })
@@ -637,10 +754,12 @@ function applyShortened(
  * The sessions of an adjustment, from the base plan's sessions.
  *
  * today: the next session due, shortened to the minutes.
- * week:  the next `sessions_per_week` sessions (or all), each shortened.
+ * week:  the sessions of the remaining days (`sessionsInPeriod`), at most
+ *        `sessions_per_week` of them, each shortened.
  * month: `sessions_per_week` (default 2) short full-body sessions of
  *        `minutes_per_session` (default 30) that hold the level.
- * range: the plan with fewer days and/or shorter sessions, as asked.
+ * range: the sessions on those days, with fewer days and/or shorter sessions,
+ *        as asked. A single day may name its session (`sessionId`).
  * Equipment swaps and removals apply first in every case; a lighter week
  * halves the sets before anything is shortened.
  *
@@ -668,19 +787,17 @@ export function adjustedSessionsV2(
     request.minutes_per_session ?? (request.kind === "month" ? 30 : null);
   let list: AdjustedSession[];
   let maintenanceSource: "template" | "pool" | undefined;
-  if (request.kind === "today") {
-    if (sessionId !== null) {
-      const chosen = sessions.find((s) => s.session_id === sessionId);
-      if (!chosen)
-        return base.some((s) => s.session_id === sessionId)
-          ? "NO_SESSION_LEFT"
-          : "SESSION_NOT_FOUND";
-      list = [chosen];
-    } else {
-      if (!nextSessionId || sessions[0]!.session_id !== nextSessionId)
-        return "NO_SESSION_TODAY";
-      list = [sessions[0]!];
-    }
+  if (sessionId !== null) {
+    const chosen = sessions.find((s) => s.session_id === sessionId);
+    if (!chosen)
+      return base.some((s) => s.session_id === sessionId)
+        ? "NO_SESSION_LEFT"
+        : "SESSION_NOT_FOUND";
+    list = [chosen];
+  } else if (request.kind === "today") {
+    if (!nextSessionId || sessions[0]!.session_id !== nextSessionId)
+      return "NO_SESSION_TODAY";
+    list = [sessions[0]!];
   } else if (request.kind === "month") {
     // Full-body sessions; each one is cut below. Only one position may stay
     // the main lift of a session.
@@ -722,10 +839,14 @@ export function adjustedSessionsV2(
       request.remove_exercise_ids.length > 0 ||
       request.lighter === true;
     if (!changed) return "NOTHING_TO_ADJUST";
+    const inPeriod = request.period
+      ? sessionsInPeriod(sessions, request.period)
+      : sessions;
+    if (!inPeriod.length) return "NO_SESSION_IN_PERIOD";
     list =
       request.sessions_per_week === null
-        ? sessions
-        : sessions.slice(0, request.sessions_per_week);
+        ? inPeriod
+        : inPeriod.slice(0, request.sessions_per_week);
   }
   if (minutes === null) return { sessions: list, shortened: [] };
   const scaffold = context.scaffold ?? null;
@@ -737,22 +858,34 @@ export function adjustedSessionsV2(
       primary: [...e.primary_muscles],
       secondary: [...e.secondary_muscles],
     };
-  // Today: the rest of the active plan stays as it is. Otherwise the other
-  // sessions of the period, as already cut or still to be cut.
+  // Today and a named session: the rest of the active plan stays as it is.
+  // Otherwise the other sessions of the period, as already cut or still to be
+  // cut, and those outside the period as they are.
   const rest =
-    request.kind === "today"
+    request.kind === "today" || sessionId !== null
       ? sessions.filter((s) => s.session_id !== list[0]!.session_id)
       : null;
+  const outside =
+    request.kind !== "month" && request.period
+      ? sessions.filter(
+          (s) =>
+            !sessionsInPeriod(sessions, request.period!).some(
+              (p) => p.session_id === s.session_id,
+            ),
+        )
+      : [];
   const current = list.map((s) => s.items);
   const shortened: ShortenedSession[] = [];
   const cutSessions: AdjustedSession[] = [];
   for (const [i, session] of list.entries()) {
     const others = rest
       ? rest.map((s) => s.items)
-      : current.filter((_, j) => j !== i);
+      : [...current.filter((_, j) => j !== i), ...outside.map((s) => s.items)];
     const cut = shorten({
       scope: request.kind,
       available_min: minutes,
+      // A time the user named is kept over several days, too.
+      time_is_firm: request.minutes_per_session !== null,
       session: sessionTimeInput(session.items, context.catalog, minutes),
       goal: scaffold ? scaffold.profile.primary_goal : goalOf(context.goal),
       priority: scaffold ? scaffold.template.priority : "strength",

@@ -452,6 +452,8 @@ export const PlanChangeSchema = z.strictObject({
   before: z.string().nullable(),
   after: z.string().nullable(),
   label: z.string(),
+  /** What a new exercise or unit brings, in words: "3 × 40 s". */
+  detail: z.string().optional(),
 });
 export type PlanChange = z.infer<typeof PlanChangeSchema>;
 
@@ -475,6 +477,17 @@ export const PlanVersionComparisonSchema = z.strictObject({
   }),
   /** Plain-language lines, already ordered for display. */
   headline: z.array(z.string()),
+  /** A new build: which of the user's days it kept and which not; absent for none. */
+  kept_days: z.array(z.string()).optional(),
+  /** The units of `to`, each with its usual weekday (1 = Monday) or null. */
+  week: z
+    .array(
+      z.strictObject({
+        weekday: z.number().int().min(1).max(7).nullable(),
+        name: z.string(),
+      }),
+    )
+    .optional(),
 });
 export type PlanVersionComparison = z.infer<typeof PlanVersionComparisonSchema>;
 
@@ -670,9 +683,10 @@ export const PlanEditSchema = z.discriminatedUnion("type", [
   }),
   z.strictObject({
     /**
-     * Fills every position without a weight with Arnold's start-weight
-     * estimate ("Arnold schätzen lassen", OBP-005). Only for the draft of an
-     * open setup; positions Arnold cannot estimate stay without a weight.
+     * Fills every position without a weight with the one last trained, else
+     * Arnold's start-weight estimate ("Arnold schätzen lassen", OBP-005).
+     * Needs the answers of a setup; positions Arnold cannot estimate stay
+     * without a weight.
      */
     type: z.literal("estimate_plan_loads"),
   }),

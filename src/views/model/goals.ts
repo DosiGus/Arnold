@@ -14,7 +14,13 @@ import type {
   ArnoldDashboardView,
   HomeGoal,
 } from "../../shared/arnold-view.js";
-import { goalValueText, kmText, num, shortDate } from "./dashboard.js";
+import {
+  goalFigures,
+  goalValueText,
+  kmText,
+  num,
+  shortDate,
+} from "./dashboard.js";
 
 export const BODY_WEIGHT = "body_weight";
 export const RUNNING = "running";
@@ -36,6 +42,8 @@ export type LiveGoal = {
   name: string;
   current: string;
   target: string;
+  /** Between the two; absent: " / ". */
+  separator?: string;
   /** The target as typed text, to prefill the change form. */
   targetText: string;
   unit: GoalUnit;
@@ -64,9 +72,7 @@ export function goalRows(home: ArnoldDashboardView["home"]): LiveGoal[] {
     id: g.goal_id,
     revision: g.row_revision,
     name: g.name,
-    current:
-      g.current_value === null ? "–" : goalValueText(g.current_value, g.unit),
-    target: goalValueText(g.target_value, g.unit),
+    ...goalFigures(g),
     targetText: editText(g),
     unit: UNIT[g.unit],
     progress: g.progress,
@@ -222,7 +228,7 @@ export function goalErrorText(code: string, fallback: string): string {
   if (code === "GOAL_EXISTS")
     return "Dafür gibt es schon ein Ziel. Tipp es in der Liste an, um den Zielwert zu ändern.";
   if (code === "REVISION_CONFLICT")
-    return "Das Ziel wurde inzwischen geändert. Die Liste ist jetzt aktuell, versuch es noch einmal.";
+    return "Das Ziel wurde inzwischen geändert. Die Liste ist jetzt aktuell, versuche es noch einmal.";
   return fallback;
 }
 

@@ -203,16 +203,13 @@ describe("the plan edit queue", () => {
     expect(seen).toEqual([1, 4]);
   });
 
-  it("names the rule of a refused activation and says if an exception goes (W7-02)", () => {
+  it("says the reason of a refused activation as the server words it (W7-02)", () => {
     const refused = (code: string) =>
       new ArnoldCallError("activate_plan", "PLAN_INVALID", "", false, [
-        `PLAN_RULE_VIOLATION: ${code}: Der Lauf liegt am Beintag.`,
+        `PLAN_RULE_VIOLATION: ${code}: Kein Ruhetag. Nimm eine Einheit heraus.`,
       ]);
-    expect(editErrorText(refused("run_inside_heavy_leg_session"))).toMatch(
-      /^Das geht so nicht: Der Lauf liegt am Beintag\. .*Ausnahme/,
-    );
     expect(editErrorText(refused("no_rest_day"))).toBe(
-      "Das geht so nicht: Der Lauf liegt am Beintag. Dafür gibt es keine Ausnahme.",
+      "Das geht so nicht: Kein Ruhetag. Nimm eine Einheit heraus.",
     );
     expect(
       editErrorText(new ArnoldCallError("t", "OVERRIDE_NOT_ALLOWED", "")),
@@ -224,7 +221,7 @@ describe("the plan edit queue", () => {
 
   it("knows a German sentence for an unknown failure", () => {
     expect(editErrorText(new ArnoldCallError("t", "SOMETHING_NEW", ""))).toBe(
-      "Das hat nicht geklappt. Bitte versuch es noch einmal.",
+      "Das hat nicht geklappt. Bitte versuche es noch einmal.",
     );
     // A fault in the card itself is told apart from a refusal.
     expect(editErrorText(new Error("boom"))).toMatch(

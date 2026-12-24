@@ -25,7 +25,10 @@ export type RecapModel = {
   lines: string[];
   /** "Nächstes Mal: …"; null without a suggestion from the server. */
   suggestion: string | null;
-  /** "1.240 AU"; null while the server does not know the week's load. */
+  /**
+   * The week's load against the plan in plain words; null while it says
+   * nothing (unknown, or not every unit known).
+   */
   weekLoad?: string | null;
   /** At most one hint (OR-77): the week's load first, else the rest times. */
   hint?: HintNote | null;
@@ -40,27 +43,34 @@ export type HintNote = {
   footnote: string | null;
 };
 
-/** 1240 → "1.240" (German thousands point; a figure of the server). */
-export const auText = (n: number) =>
-  String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+/** The server's ratio of the week against the plan, as "45 %". */
+const shareText = (ratio: number) => `${Math.round(ratio * 100)} %`;
+
+/**
+ * "Belastung bisher" of the recap. A share of the plan says something; a bare
+ * figure would not. With units of unknown load the share would be too low, so
+ * the line is left out.
+ */
+export function weekLoadText(w: WeekLoadView | undefined): string | null {
+  return !w || w.ratio === null || w.week_load_au === null || w.known_share < 1
+    ? null
+    : `${shareText(w.ratio)} deiner Planwoche`;
+}
 
 /** The week-load hint; only when the server found the week above its reference. */
 export function weekLoadNote(w: WeekLoadView | undefined): HintNote | null {
   if (!w || w.finding === null) return null;
-  const known = w.week_load_au === null ? null : `${auText(w.week_load_au)} AU`;
-  const plan =
-    w.reference_load_au === null ? null : `${auText(w.reference_load_au)} AU`;
   return {
     kind: "week_load",
     title: "Diese Woche ist deutlich voller als dein Plan.",
     text:
-      known && plan
-        ? `Bisher ${known}, dein Plan sah ca. ${plan} vor. Gönn dir einen ruhigen Tag.`
-        : "Gönn dir einen ruhigen Tag.",
+      w.ratio === null
+        ? "Gönn dir einen ruhigen Tag."
+        : `Bisher etwa ${shareText(w.ratio)} von dem, was dein Plan vorsah. Gönn dir einen ruhigen Tag.`,
     footnote:
       w.known_share < 1
-        ? "AU = Anstrengung × Minuten. Nicht für alle Einheiten gibt es Angaben."
-        : "AU = Anstrengung × Minuten",
+        ? "Gemessen an Anstrengung und Dauer. Nicht für alle Einheiten gibt es Angaben."
+        : "Gemessen an Anstrengung und Dauer.",
   };
 }
 
@@ -272,13 +282,18 @@ function recordText(r: Record_): string {
 /** "Nächstes Mal: …" from the server's progression; nothing is computed. */
 export function suggestionText(s: NonNullable<ArnoldRecap["suggestion"]>) {
   const weighed =
-    s.decision !== "more_reps" &&
     s.next_load_kg !== null &&
-    s.last_load_kg !== null;
+    s.last_load_kg !== null &&
+    s.next_load_kg !== s.last_load_kg;
+  // Without a change the line says nothing and is left out.
+  if (!weighed && s.next_reps === s.last_reps) return null;
   const hantel = s.load_basis === "per_implement" ? " pro Hantel" : "";
+  const what = s.set_number
+    ? `${s.exercise_name}, Satz ${s.set_number}:`
+    : s.exercise_name;
   return weighed
-    ? `Nächstes Mal: ${s.exercise_name} ${num(s.next_load_kg!)} kg${hantel} statt ${num(s.last_load_kg!)} kg`
-    : `Nächstes Mal: ${s.exercise_name} ${s.next_reps} statt ${s.last_reps} Wiederholungen`;
+    ? `Nächstes Mal: ${what} ${num(s.next_load_kg!)} kg${hantel} statt ${num(s.last_load_kg!)} kg`
+    : `Nächstes Mal: ${what} ${s.next_reps} statt ${s.last_reps} Wiederholungen`;
 }
 
 function detailText(recap: ArnoldRecap): string | null {
@@ -321,10 +336,7 @@ export function recapModel(view: ArnoldDashboardView): RecapModel | null {
         : []),
     ],
     suggestion: recap.suggestion ? suggestionText(recap.suggestion) : null,
-    weekLoad:
-      recap.week_load?.week_load_au == null
-        ? null
-        : `${auText(recap.week_load.week_load_au)} AU`,
+    weekLoad: weekLoadText(recap.week_load),
     hint: weekLoadNote(recap.week_load) ?? restHintNote(recap.rest_hint),
   };
 }

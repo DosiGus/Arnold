@@ -204,6 +204,7 @@ for (const [theme, account] of [
     ];
     await dayOf("Beinfokus").click();
     await app.getByRole("option", { name: names[before[1]! - 1]! }).click();
+    await app.getByRole("button", { name: "Tage tauschen" }).click();
     await expect.poll(stored).toEqual([before[1], before[0], before[2]]);
     await openCard("Rückenfokus");
     await expect(dayOf("Rückenfokus")).toContainText(names[before[0]! - 1]!);

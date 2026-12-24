@@ -27,3 +27,11 @@ export async function callTool(
     { name, args },
   );
 }
+
+/**
+ * In the setup card, taps right after the step to the next question do
+ * nothing: the second half of a double tap would choose whatever stands there
+ * now (`STEP_LOCK_MS` in src/views/onboarding/question-flow.tsx, 400 ms).
+ * A person reads the question first; the tests wait this long.
+ */
+export const afterStep = (page: Page) => page.waitForTimeout(450);

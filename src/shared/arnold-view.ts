@@ -481,6 +481,19 @@ export const HomeDoneSessionSchema = z.object({
 });
 export type HomeDoneSession = z.infer<typeof HomeDoneSessionSchema>;
 
+/** One own cardio unit of the day; planned minutes until it is done. */
+export const HomeCardioDaySchema = z.object({
+  done: z.boolean(),
+  name: z.string().min(1),
+  minutes: finiteNumber.nonnegative().nullable(),
+  session_id: ArnoldIdSchema.nullable(),
+  plan_version_id: ArnoldIdSchema.optional(),
+  intensity: z.enum(["easy", "moderate", "hard"]).optional(),
+  modality: z.string().optional(),
+  workout_id: ArnoldIdSchema.optional(),
+});
+export type HomeCardioDay = z.infer<typeof HomeCardioDaySchema>;
+
 export const ArnoldHomeSchema = z.object({
   /**
    * The reference day per kind of training (src/analytics/home.ts). Absent in
@@ -495,6 +508,17 @@ export const ArnoldHomeSchema = z.object({
       has_run_plan: z.boolean(),
       /** ISO weekdays (1 = Monday) of the plan's runs. Absent: older server. */
       plan_run_weekdays: z.array(z.number().int().min(1).max(7)).optional(),
+      /** Runs saved for this week and not done. Absent: older server. */
+      week_planned_runs: z.array(HomeRunDaySchema).optional(),
+      /** Nothing planned or done today (plans with fixed weekdays only). */
+      free: z.boolean().optional(),
+      /** Own cardio planned today and not done. Absent: older server. */
+      cardio_planned: z.boolean().optional(),
+      /**
+       * Own cardio of the day: done, then still to do (also units without a
+       * weekday). Absent: none at all, or an older server.
+       */
+      cardio: z.array(HomeCardioDaySchema).optional(),
     })
     .nullable()
     .optional(),
@@ -506,8 +530,36 @@ export const ArnoldHomeSchema = z.object({
       session_id: ArnoldIdSchema,
       session_name: z.string().min(1),
       exercise_count: count,
+      /**
+       * The planned day; past for a missed session offered to catch up; null
+       * or absent for a plan without fixed weekdays.
+       */
+      date: isoDate.nullable().optional(),
+      /** Only with a missed session above: the next planned one. */
+      following: z
+        .object({
+          session_id: ArnoldIdSchema,
+          session_name: z.string().min(1),
+          date: isoDate,
+          after_adjustment: z.boolean().optional(),
+        })
+        .optional(),
+      /** From the plan after a running adjustment: not startable today. */
+      after_adjustment: z.boolean().optional(),
     })
     .nullable(),
+  /** Started, not finished strength trainings with sets; counted nowhere. */
+  open_trainings: z
+    .array(
+      z.object({
+        workout_id: ArnoldIdSchema,
+        session_id: ArnoldIdSchema.nullable(),
+        name: z.string().nullable(),
+        date: isoDate,
+        sets: count,
+      }),
+    )
+    .optional(),
   streak: z.object({
     weekly_goal: z.number().int().positive().nullable(),
     current: count.nullable(),

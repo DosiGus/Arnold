@@ -19,6 +19,7 @@ import {
   type OfferNote,
   type ShortenedNote,
 } from "./recap.js";
+import { cardioDayOf, cardioKind } from "./training.js";
 
 const WEEKDAYS = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
 const WEEKDAY_LONG = [
@@ -50,6 +51,10 @@ export function shortDate(iso: string): string {
   const [, m, d] = iso.split("-").map(Number);
   return `${d}. ${MONTHS[(m ?? 1) - 1]}`;
 }
+
+/** Ends a sentence; a shortened month ("22. Dez.") brings its own dot. */
+export const sentence = (text: string): string =>
+  text.endsWith(".") ? text : `${text}.`;
 
 /** German number: 62.5 → "62,5". */
 export const num = (n: number) =>
@@ -179,12 +184,30 @@ function scores(view: ArnoldDashboardView): Score[] {
   ];
 }
 
+type HomeGoal = ArnoldDashboardView["home"]["goals"][number];
+
+/**
+ * A goal's two figures. Without a measured value the start value stands
+ * there, or that there is none yet; a dash would not say which.
+ */
+export function goalFigures(g: HomeGoal) {
+  const target = goalValueText(g.target_value, g.unit);
+  return g.current_value === null
+    ? {
+        current:
+          g.start_value === null
+            ? "noch kein Wert"
+            : `Start ${goalValueText(g.start_value, g.unit)}`,
+        separator: " · ",
+        target: `Ziel ${target}`,
+      }
+    : { current: goalValueText(g.current_value, g.unit), target };
+}
+
 function goals(view: ArnoldDashboardView): DashboardData["goals"] {
   return view.home.goals.map((g) => ({
     name: g.name,
-    current:
-      g.current_value === null ? "–" : goalValueText(g.current_value, g.unit),
-    target: goalValueText(g.target_value, g.unit),
+    ...goalFigures(g),
     progress: g.progress,
   }));
 }
@@ -331,8 +354,8 @@ function week(view: ArnoldDashboardView): DashboardData["week"] {
 
 /**
  * "Heute", per kind: what the server says was done today (with the real name),
- * the runs planned for today, the next strength session of the plan and the
- * mobility routines of the day. Without the user's time zone nothing counts as
+ * the runs planned for today, the next strength session of the plan, own
+ * cardio and the mobility routines of the day. Without the user's time zone nothing counts as
  * today's.
  */
 function today(view: ArnoldDashboardView): DashboardToday[] {
@@ -349,13 +372,21 @@ function today(view: ArnoldDashboardView): DashboardToday[] {
       state: "done",
     });
   const next = view.home.next_session;
-  if (next && !strengthDone.length)
+  // A unit planned for another day is not today's (see `upcoming`). After a
+  // training only a second one of the same day still is, and an open training
+  // of the unit stands for it (see `openTrainings`).
+  if (
+    next &&
+    !upcomingOf(view) &&
+    !openToday(view).some((o) => o.session_id === next.session_id) &&
+    (!strengthDone.length || (day && next.date === day.date))
+  )
     out.push({
       id: next.session_id,
       kind: "strength",
       title: next.session_name,
       sub: `Nächste Einheit · ${next.exercise_count} ${next.exercise_count === 1 ? "Übung" : "Übungen"}`,
-      state: "next",
+      state: "open",
     });
   for (const s of day?.done.filter((x) => x.kind === "run") ?? [])
     out.push({
@@ -371,8 +402,25 @@ function today(view: ArnoldDashboardView): DashboardToday[] {
       kind: "run",
       title: r.name,
       sub: plannedDetail(r) || "für heute geplant",
-      state: out.some((t) => t.state === "next") ? "open" : "next",
+      state: "open",
       ask: "Zeig mir meinen heutigen Lauf.",
+    });
+  const cardio = cardioDayOf(view);
+  for (const c of cardio.done)
+    out.push({
+      id: c.id,
+      kind: "cardio",
+      title: c.name,
+      sub: c.minutes === null ? "erledigt" : `${c.minutes} Min.`,
+      state: "done",
+    });
+  for (const c of cardio.units)
+    out.push({
+      id: c.sessionId,
+      kind: "cardio",
+      title: c.name,
+      sub: `${cardioKind(c)} · ${c.minutes} Min.`,
+      state: "open",
     });
   for (const m of (known ? view.home.mobility?.today : undefined) ?? [])
     out.push({
@@ -387,7 +435,90 @@ function today(view: ArnoldDashboardView): DashboardToday[] {
           : `${m.minutes} Min.`,
       state: m.done ? "done" : "open",
     });
+  // One main button: an open training or a missed one has it, else the first
+  // thing still to do.
+  if (!view.home.open_trainings?.length && !upcomingOf(view)?.missed) {
+    const first = out.find((t) => t.state === "open");
+    if (first) first.state = "next";
+  }
   return out;
+}
+
+/** Open trainings of today; without the user's zone none counts as today's. */
+function openToday(view: ArnoldDashboardView) {
+  return view.reference?.source === "timezone"
+    ? (view.home.open_trainings ?? []).filter(
+        (o) => o.date === view.reference!.date,
+      )
+    : [];
+}
+
+function openTrainings(
+  view: ArnoldDashboardView,
+): DashboardData["openTrainings"] {
+  const today = openToday(view);
+  return view.home.open_trainings?.map((o) => ({
+    workoutId: o.workout_id,
+    sessionId: o.session_id,
+    title: o.name ?? "Training",
+    sub: [
+      `${o.sets} ${o.sets === 1 ? "Satz" : "Sätze"} gespeichert`,
+      today.includes(o) ? null : `vom ${weekdayDate(o.date)}`,
+      "noch nicht beendet",
+    ]
+      .filter(Boolean)
+      .join(" · "),
+  }));
+}
+
+const longWeekday = (iso: string): string =>
+  WEEKDAY_LONG[(new Date(`${iso}T00:00:00Z`).getUTCDay() + 6) % 7]!;
+
+/**
+ * The next strength session when the calendar puts it on another day, and a
+ * missed one of this week before it.
+ */
+function upcomingOf(view: ArnoldDashboardView): DashboardData["upcoming"] {
+  const next = view.home.next_session;
+  if (view.reference?.source !== "timezone" || !next?.date) return undefined;
+  if (next.date === view.reference.date) return undefined;
+  const planned = next.following ?? { ...next, date: next.date };
+  const day = view.home.today;
+  const trained = day?.done.some((s) => s.kind === "strength") === true;
+  // An open training of today is what the day is about: no "free", and no
+  // second button for the same unit.
+  const open = openToday(view);
+  const isOpen = (id: string) => open.some((o) => o.session_id === id);
+  const startable =
+    !trained && !planned.after_adjustment && !isOpen(planned.session_id);
+  // "Frei" next to a mobility row would contradict it.
+  const mobility = (view.home.mobility?.today?.length ?? 0) > 0;
+  return {
+    name: planned.session_name,
+    when: `${longWeekday(planned.date)}, ${shortDate(planned.date)}`,
+    sessionId: planned.session_id,
+    ...(trained || open.length
+      ? {}
+      : {
+          title: !day?.free
+            ? "Heute steht kein Krafttraining an"
+            : mobility
+              ? "Heute kein Kraft- oder Lauftraining"
+              : "Heute ist frei",
+        }),
+    ...(startable ? { startable: true as const } : {}),
+    // Begun on an earlier day and still open: "Weitermachen" stands for it.
+    ...(next.following &&
+    !view.home.open_trainings?.some((o) => o.session_id === next.session_id)
+      ? {
+          missed: {
+            name: next.session_name,
+            weekday: longWeekday(next.date),
+            sessionId: next.session_id,
+          },
+        }
+      : {}),
+  };
 }
 
 const listOf = (names: readonly string[]): string =>
@@ -402,27 +533,63 @@ function todayNote(
   if (!view.active_plan) return undefined;
   const day =
     view.reference?.source === "timezone" ? view.home.today : undefined;
-  const hasRun = rows.some((t) => t.kind === "run");
-  if (day?.has_run_plan && !hasRun) {
-    if (day.next_run)
-      return {
-        text: `Heute ist kein Lauf geplant. Nächster Lauf: ${[
-          weekdayDate(day.next_run.date),
-          day.next_run.name,
-          plannedDetail(day.next_run),
-        ]
-          .filter(Boolean)
-          .join(" · ")}`,
-      };
-    const days = (day.plan_run_weekdays ?? []).map((d) => WEEKDAY_LONG[d - 1]!);
-    return {
-      text: days.length
-        ? `Laut Plan läufst du ${listOf(days)}. Die Läufe dieser Woche sind noch nicht eingetragen.`
-        : "Deine Läufe sind noch auf keinen Tag gelegt.",
-      action: { label: "Laufwoche planen", ask: "Plane meine Laufwoche." },
-    };
+  // An older server names the cardio without its unit: then only this line.
+  const cardio =
+    day?.cardio_planned && !rows.some((t) => t.kind === "cardio")
+      ? "Heute steht Cardio im Plan."
+      : null;
+  if (day?.has_run_plan && !rows.some((t) => t.kind === "run")) {
+    const run = runNote(view, day);
+    // The cardio of the day is said first, never replaced by the runs.
+    return cardio ? { ...run, text: `${cardio} ${run.text}` } : run;
   }
-  return rows.length ? undefined : { text: "Heute steht nichts an." };
+  if (cardio) return { text: cardio };
+  return rows.length || upcomingOf(view) || openToday(view).length
+    ? undefined
+    : { text: "Heute steht nichts an." };
+}
+
+const PLAN_RUN_WEEK = {
+  label: "Laufwoche planen",
+  ask: "Plane meine Laufwoche.",
+};
+
+/** The running of the week on a day without a run. */
+function runNote(
+  view: ArnoldDashboardView,
+  day: NonNullable<ArnoldDashboardView["home"]["today"]>,
+): NonNullable<DashboardData["todayNote"]> {
+  if (day.next_run)
+    return {
+      text: `Heute ist kein Lauf geplant. Nächster Lauf: ${[
+        weekdayDate(day.next_run.date),
+        day.next_run.name,
+        plannedDetail(day.next_run),
+      ]
+        .filter(Boolean)
+        .join(" · ")}`,
+    };
+  const days = day.plan_run_weekdays ?? [];
+  const done = (view.home.week_sessions ?? []).filter((s) => s.kind === "run");
+  // As many runs as the plan names days: nothing is missing this week.
+  if (days.length && done.length >= days.length)
+    return { text: "Deine Läufe für diese Woche sind geschafft." };
+  if (done.length)
+    return {
+      text: `Diese Woche schon gelaufen: ${sentence(listOf(done.map((s) => weekdayDate(s.date))))} Weitere Läufe sind noch nicht eingetragen.`,
+      action: PLAN_RUN_WEEK,
+    };
+  if (day.week_planned_runs?.length)
+    return {
+      text: "Für den Rest der Woche ist kein Lauf mehr eingetragen.",
+      action: PLAN_RUN_WEEK,
+    };
+  return {
+    text: days.length
+      ? `Laut Plan läufst du ${listOf(days.map((d) => WEEKDAY_LONG[d - 1]!))}. Die Läufe dieser Woche sind noch nicht eingetragen.`
+      : "Deine Läufe sind noch auf keinen Tag gelegt.",
+    action: PLAN_RUN_WEEK,
+  };
 }
 
 /** "Dranbleiben" of mobility; nothing planned stays unsaid, never 0 %. */
@@ -482,7 +649,11 @@ export function dashboardModel(view: ArnoldDashboardView): DashboardModel {
   const recap = recapModel(view);
   const adjusted = adjustmentHint(view);
   const planning = planningNotes(view);
+  const upcoming = upcomingOf(view);
+  const open = openTrainings(view);
   return {
+    ...(open?.length ? { openTrainings: open } : {}),
+    ...(upcoming ? { upcoming } : {}),
     ...(planning ? { planning } : {}),
     ...(recap ? { recap } : {}),
     ...(adjusted ? { adjustmentHint: adjusted } : {}),

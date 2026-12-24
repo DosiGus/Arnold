@@ -80,7 +80,71 @@ function change(
     before: parts.before ?? null,
     after: parts.after ?? null,
     label,
+    ...(parts.detail ? { detail: parts.detail } : {}),
   };
+}
+
+/** "3 × 8–12", "3 × 40 s", "3 Sätze": what a position asks for. */
+function targetText(exercise: PlannedExercise): string | undefined {
+  const { target_sets: sets, rep_min, rep_max, target_seconds } = exercise;
+  const reps = [...new Set([rep_min, rep_max])].filter((v) => v !== null);
+  const each = target_seconds
+    ? `${target_seconds} s`
+    : reps.length
+      ? reps.join("–")
+      : null;
+  if (sets === null) return each ?? undefined;
+  if (each === null) return `${sets} ${sets === 1 ? "Satz" : "Sätze"}`;
+  return `${sets} × ${each}`;
+}
+
+const DAY = [
+  "Montag",
+  "Dienstag",
+  "Mittwoch",
+  "Donnerstag",
+  "Freitag",
+  "Samstag",
+  "Sonntag",
+];
+
+/** The settings stored on a strength session: its day and its cardio. */
+function compareSettings(
+  source: TrainingSession,
+  target: TrainingSession,
+): PlanChange[] {
+  const fields = [
+    [
+      "preferred_weekday",
+      (s: TrainingSession) =>
+        s.preferred_weekday ? DAY[s.preferred_weekday - 1]! : null,
+      "kein fester Tag",
+    ],
+    [
+      "cardio_finisher_min",
+      (s: TrainingSession) =>
+        s.cardio_finisher_min ? `${s.cardio_finisher_min} Min.` : null,
+      "kein Cardio am Ende",
+    ],
+  ] as const;
+  return fields.flatMap(([field, value, none]) => {
+    const before = value(source);
+    const after = value(target);
+    if (before === after) return [];
+    return [
+      change(
+        "targets_changed",
+        `${target.session_name}: ${before ?? none} → ${after ?? none}`,
+        {
+          session_id: target.session_id,
+          session_name: target.session_name,
+          field,
+          before,
+          after,
+        },
+      ),
+    ];
+  });
 }
 
 /** Pairs sessions of two versions. Identity first, then name, as described above. */
@@ -221,6 +285,12 @@ export function diffVersions(
           session_id: session.session_id,
           session_name: session.session_name,
           after: session.session_name,
+          detail: activeOf(session)
+            .map((e) => {
+              const text = targetText(e);
+              return text ? `${e.exercise_name} (${text})` : e.exercise_name;
+            })
+            .join(" · "),
         },
       ),
     );
@@ -252,6 +322,7 @@ export function diffVersions(
           },
         ),
       );
+    changes.push(...compareSettings(source, target));
     // Compare the rank among existing sessions, not the raw stored number: a
     // gap left by a removed session is not a reordering the user performed.
     const beforeRank = fromSessions.indexOf(source) + 1;
@@ -284,6 +355,7 @@ export function diffVersions(
             exercise_id: exercise.exercise_id,
             exercise_name: exercise.exercise_name,
             after: exercise.exercise_name,
+            detail: targetText(exercise),
           },
         ),
       );
@@ -316,6 +388,7 @@ export function diffVersions(
             field: "exercise_id",
             before: old.exercise_name,
             after: next.exercise_name,
+            detail: targetText(next),
           },
         ),
       );
@@ -410,6 +483,31 @@ export function diffOverrides(
 const count = (changes: readonly PlanChange[], kind: PlanChange["kind"]) =>
   changes.filter((c) => c.kind === kind).length;
 
+/** A moved day is no changed target; the headline names it on its own. */
+const movedDays = (changes: readonly PlanChange[]) =>
+  changes.filter((c) => c.field === "preferred_weekday").length;
+
+/** The units of a version with their usual weekday, as the card lists them. */
+function weekOf(
+  version: TrainingPlanVersion,
+): NonNullable<PlanVersionComparison["week"]> {
+  const units = [
+    ...version.sessions.filter((s) => activeOf(s).length > 0),
+    ...(version.run_sessions ?? []).filter((s) => s.status === "active"),
+    ...(version.cardio_sessions ?? []).filter((s) => s.status === "active"),
+  ].map((s) => ({
+    weekday: s.preferred_weekday ?? null,
+    name: s.session_name,
+  }));
+  // A mobility session on a day of its own is a day of the week, too.
+  const mobility = (version.mobility_sessions ?? []).flatMap((s) =>
+    s.status === "active" && s.kind === "session" && s.placement === "own_day"
+      ? s.weekdays.map((weekday) => ({ weekday, name: s.session_name }))
+      : [],
+  );
+  return [...units, ...mobility];
+}
+
 /** The comparison as the tool and the UI consume it. */
 export function comparePlanVersions(
   from: TrainingPlanVersion,
@@ -429,12 +527,13 @@ export function comparePlanVersions(
     exercises_removed: count(changes, "exercise_removed"),
     exercises_replaced: count(changes, "exercise_replaced"),
     exercises_reordered: count(changes, "exercise_reordered"),
-    targets_changed: count(changes, "targets_changed"),
+    targets_changed: count(changes, "targets_changed") - movedDays(changes),
     execution_changed: count(changes, "execution_changed"),
     total: changes.length,
   };
   const headline: string[] = [];
   for (const [value, singular, plural] of [
+    [movedDays(changes), "Tag gewechselt", "Tage gewechselt"],
     [
       summary.sessions_added,
       "Trainingseinheit hinzugefügt",
@@ -479,5 +578,6 @@ export function comparePlanVersions(
     changes,
     summary,
     headline,
+    week: weekOf(to),
   };
 }

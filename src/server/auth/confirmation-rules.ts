@@ -147,6 +147,8 @@ export const CONFIRMATION_RULES: Readonly<Record<string, ConfirmationEntry>> = {
   },
 
   // Plan
+  // Reads. In one case the reads of SETUP_SETTLING_TOOLS also finish a setup
+  // whose plan the user has already confirmed: no new decision, so no question.
   get_training_plan: read,
   list_training_plans: read,
   validate_training_plan: read,

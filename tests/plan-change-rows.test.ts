@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { planChangeRows } from "../src/shared/plan-change-rows";
+import { planChangeGroups } from "../src/shared/plan-change-rows";
 import {
   PLAN_CHANGE_KINDS,
   type PlanChange,
@@ -22,9 +22,9 @@ const change = (
   ...parts,
 });
 
-describe("planChangeRows", () => {
+describe("planChangeGroups", () => {
   it("shows a moved training day as position old → new", () => {
-    const [row] = planChangeRows([
+    const [group] = planChangeGroups([
       change("session_reordered", {
         session_name: "Pull",
         field: "session_order",
@@ -32,15 +32,16 @@ describe("planChangeRows", () => {
         after: "1",
       }),
     ]);
-    expect(row).toMatchObject({
-      label: "Pull verschoben",
-      before: "Position 2",
-      after: "Position 1",
+    expect(group).toMatchObject({
+      title: "Pull",
+      rows: [
+        { label: "Reihenfolge", before: "Position 2", after: "Position 1" },
+      ],
     });
   });
 
   it("shows a swapped exercise under its training day", () => {
-    const [row] = planChangeRows([
+    const [group] = planChangeGroups([
       change("exercise_replaced", {
         session_name: "Push",
         exercise_name: "Schrägbankdrücken",
@@ -48,30 +49,29 @@ describe("planChangeRows", () => {
         after: "Schrägbankdrücken",
       }),
     ]);
-    expect(row).toMatchObject({
-      label: "Push",
-      before: "Bankdrücken",
-      after: "Schrägbankdrücken",
+    expect(group).toMatchObject({
+      title: "Push",
+      status: "changed",
+      rows: [{ before: "Bankdrücken", after: "Schrägbankdrücken" }],
     });
   });
 
-  it("names added and removed things with a plain counterpart", () => {
-    const rows = planChangeRows([
+  it("names added and removed things under their unit", () => {
+    const groups = planChangeGroups([
       change("exercise_added", { session_name: "Push", after: "Dips" }),
       change("exercise_removed", { session_name: "Push", before: "Flys" }),
-      change("session_added", { after: "Arme" }),
-      change("session_removed", { before: "Beine" }),
+      change("session_added", { session_name: "Arme", after: "Arme" }),
+      change("session_removed", { session_name: "Beine", before: "Beine" }),
     ]);
-    expect(rows.map((r) => [r.before, r.after])).toEqual([
-      ["nicht dabei", "Dips"],
-      ["Flys", "entfällt"],
-      ["nicht dabei", "Arme"],
-      ["Beine", "entfällt"],
+    expect(groups).toMatchObject([
+      { title: "Push", status: "changed", added: ["Dips"], removed: ["Flys"] },
+      { title: "Arme", status: "new" },
+      { title: "Beine", status: "gone" },
     ]);
   });
 
-  it("labels a target change with day, exercise and a readable field", () => {
-    const [row] = planChangeRows([
+  it("labels a target change with exercise and a readable field", () => {
+    const [group] = planChangeGroups([
       change("targets_changed", {
         session_name: "Push",
         exercise_name: "Bankdrücken",
@@ -80,15 +80,13 @@ describe("planChangeRows", () => {
         after: "4",
       }),
     ]);
-    expect(row).toMatchObject({
-      label: "Push · Bankdrücken · Sätze",
-      before: "3",
-      after: "4",
-    });
+    expect(group!.rows).toMatchObject([
+      { label: "Bankdrücken · Sätze", before: "3", after: "4" },
+    ]);
   });
 
   it("says 'nicht gesetzt' for a missing side, never null", () => {
-    const [row] = planChangeRows([
+    const [group] = planChangeGroups([
       change("targets_changed", {
         session_name: "Push",
         exercise_name: "Bankdrücken",
@@ -97,20 +95,18 @@ describe("planChangeRows", () => {
         after: "60 kg",
       }),
     ]);
-    expect(row.before).toBe("nicht gesetzt");
+    expect(group!.rows[0]!.before).toBe("nicht gesetzt");
   });
 
-  it("maps every change kind to exactly one row with unique keys", () => {
-    const rows = planChangeRows(PLAN_CHANGE_KINDS.map((kind) => change(kind)));
-    expect(rows).toHaveLength(PLAN_CHANGE_KINDS.length);
-    expect(new Set(rows.map((r) => r.key)).size).toBe(rows.length);
-    for (const row of rows) {
-      expect(row.label).not.toBe("");
-      expect(`${row.before}${row.after}`).not.toMatch(/null|undefined/);
+  it("shows every change kind, without null or undefined", () => {
+    for (const kind of PLAN_CHANGE_KINDS) {
+      const groups = planChangeGroups([change(kind, { session_name: "Push" })]);
+      expect(groups, kind).toHaveLength(1);
+      expect(JSON.stringify(groups), kind).not.toMatch(/: ?null|undefined/);
     }
   });
 
-  it("gives an empty comparison no rows", () => {
-    expect(planChangeRows([])).toEqual([]);
+  it("gives an empty comparison no groups", () => {
+    expect(planChangeGroups([])).toEqual([]);
   });
 });

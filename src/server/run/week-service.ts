@@ -46,6 +46,7 @@ import {
   activeRunPlan,
   buildWeekSetup,
   levelChanges,
+  planUnits,
   previewHash,
   previewResult,
   proposeWeek,
@@ -212,7 +213,7 @@ export class RunWeekService {
       mode: "preview",
       request_id: null,
       replayed: false,
-      result: previewResult(data, setup, schedule),
+      result: previewResult(data, setup, schedule, input.timezone),
       error: null,
     });
   }
@@ -337,9 +338,14 @@ export class RunWeekService {
   ): ScheduleRunWeekResult {
     const active = activeRunPlan(data);
     const to = addDays(today, WINDOW_DAYS - 1);
-    const profile = data.runProfiles[0];
-    const setup = profile ? buildWeekSetup(data, today, input.focus) : null;
+    const setup = data.runProfiles[0]
+      ? buildWeekSetup(data, today, input.focus)
+      : null;
     const context = setup ? weekContext(setup.input) : null;
+    const plan = planUnits(data, today, to, today, input.timezone, [
+      "strength",
+      "cardio",
+    ]);
     return {
       rules_version: RUN_RULES_VERSION,
       from: today,
@@ -349,7 +355,16 @@ export class RunWeekService {
       volume_cap_minutes: context?.volume.minutes ?? 0,
       max_hard: context?.max_hard ?? 0,
       preview_hash: input.preview_hash!,
-      days: weekDays(data, today, to, today, active?.sessions ?? []),
+      days: weekDays(
+        data,
+        today,
+        to,
+        today,
+        active?.sessions ?? [],
+        [],
+        plan.byDate,
+      ),
+      open_units: plan.open,
       dropped: [],
       notes: notes.map((text) => ({ code: "note", text })),
       levels: [],
@@ -379,7 +394,26 @@ export class RunWeekService {
     const to = addDays(from, 6);
     const active = activeRunPlan(data);
     const sessions = active?.sessions ?? [];
-    const days = weekDays(data, from, to, today, sessions);
+    const plan = planUnits(data, from, to, today, input.timezone);
+    const days = weekDays(data, from, to, today, sessions, [], plan.byDate);
+    /** Runs Arnold leaves out in the seven days from today on. */
+    const leftOut = new Set<string>();
+    const openOf = (kind: "strength" | "run") =>
+      [
+        ...days.flatMap((d) =>
+          d.planned.map((u) => ({
+            ...u,
+            ahead: d.date >= today && d.date < addDays(today, WINDOW_DAYS),
+          })),
+        ),
+        ...plan.open.map((u) => ({ ...u, ahead: from <= today })),
+      ].filter(
+        (u) =>
+          u.kind === kind &&
+          // A day gone by in the running week can still be made up.
+          to >= today &&
+          !(kind === "run" && u.ahead && leftOut.has(u.session_id)),
+      ).length;
     const runs = days.flatMap((d) => d.runs);
     const count = (status: RunWeekRun["status"]) =>
       runs.filter((r) => r.status === status).length;
@@ -395,6 +429,7 @@ export class RunWeekService {
             ...proposedRun(run, setup.sessions),
             date: run.date,
           });
+        for (const d of schedule.dropped) leftOut.add(d.session_id);
         for (const n of schedule.notes)
           notes.push({
             code: n.code,
@@ -412,6 +447,7 @@ export class RunWeekService {
       week_start: from,
       week_end: to,
       days,
+      open_units: plan.open,
       summary: {
         runs_planned: count("planned"),
         runs_completed: completed.length,
@@ -428,6 +464,13 @@ export class RunWeekService {
         run_minutes_completed: completed.some((r) => r.timer_s === null)
           ? null
           : completed.reduce((sum, r) => sum + (r.timer_s ?? 0), 0) / 60,
+        runs_open: count("planned") + openOf("run"),
+        strength_open:
+          days.reduce(
+            (n, d) =>
+              n + d.strength.filter((s) => s.status === "planned").length,
+            0,
+          ) + openOf("strength"),
       },
       sessions: sessions.map((s) => ({
         session_id: s.session_id,

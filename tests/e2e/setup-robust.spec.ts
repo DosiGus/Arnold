@@ -6,7 +6,7 @@ import { newTrackerDataset } from "../../src/server/account/catalog";
 import { createFixtureOnboarding } from "../../src/server/onboarding/fixture";
 import { HEALTH_NOTICE_TEXT_VERSION } from "../../src/shared/health-notice";
 import { mergeModelOutput } from "../../src/shared/model-output-contract";
-import { callTool } from "./helpers";
+import { afterStep, callTool } from "./helpers";
 import { NEEDS_REST_DAY_DE as NEEDS_REST_DAY } from "../../src/shared/weekdays";
 import { open } from "./host";
 
@@ -420,7 +420,7 @@ test("K1: no answer in time, a lost connection and a blocked build each say what
   );
 });
 
-test("H3: an accepted day move stays on the field, a rule it breaks is named there", async ({
+test("H3: an accepted day move stays on the field, a rule it breaks is a hint there and locks nothing", async ({
   page,
 }) => {
   await serve(page, async (base) => {
@@ -455,11 +455,20 @@ test("H3: an accepted day move stays on the field, a rule it breaks is named the
     await expect(group.getByText("Der Tag wurde nicht geändert")).toHaveCount(
       0,
     );
-    // A rule the move breaks stands at the field, and the confirm is locked.
-    const confirm = app.getByRole("button", { name: "Plan bestätigen" });
-    await expect(confirm).toBeDisabled();
+    // A day that is none of the training days named is the user's own choice:
+    // the rule stands at the field as a hint, the plan can be confirmed as is.
+    await expect(group.getByText("Gut zu wissen")).toBeVisible();
     await expect(
-      group.getByText("So lässt sich der Plan noch nicht bestätigen"),
+      group.getByText(/nicht zu deinen angegebenen Trainingstagen gehört/),
+    ).toBeVisible();
+    await expect(
+      app.getByText("So lässt sich der Plan noch nicht bestätigen"),
+    ).toHaveCount(0);
+    const confirm = app.getByRole("button", { name: "Plan bestätigen" });
+    await expect(confirm).toBeEnabled();
+    await confirm.click();
+    await expect(
+      app.getByRole("heading", { name: "Mit der Garmin-Uhr trainieren" }),
     ).toBeVisible();
     expect(errors).toEqual([]);
   });
@@ -526,32 +535,37 @@ test("H3: a refused day move says why at the field and does not jump back silent
   });
 });
 
-test("H3: a refusal outside a field still stands in the card's error box, once", async ({
-  page,
-}) => {
-  await serve(page, async (base) => {
-    await intercept(page, "update_plan_draft", async (_n, route, id) => {
-      await route.fulfill({
-        contentType: "application/json",
-        body: JSON.stringify({
-          jsonrpc: "2.0",
-          id,
-          result: {
-            isError: true,
-            content: [{ type: "text", text: "VALIDATION_ERROR" }],
-            structuredContent: {
-              ok: false,
-              error: {
-                code: "VALIDATION_ERROR",
-                message: "Diese Übung lässt sich hier nicht ändern.",
-                recovery: "ask_user",
-                details: [],
-              },
+/** Turns down every change of the plan with this message. */
+const refuseEdits = (page: Page, message: string) =>
+  intercept(page, "update_plan_draft", (_n, route, id) =>
+    route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id,
+        result: {
+          isError: true,
+          content: [{ type: "text", text: "VALIDATION_ERROR" }],
+          structuredContent: {
+            ok: false,
+            error: {
+              code: "VALIDATION_ERROR",
+              message,
+              recovery: "ask_user",
+              details: [],
             },
           },
-        }),
-      });
-    });
+        },
+      }),
+    }),
+  );
+
+test("H3: a refused change of an exercise stands at the exercise, once", async ({
+  page,
+}) => {
+  const refusal = "Diese Übung lässt sich hier nicht ändern.";
+  await serve(page, async (base) => {
+    await refuseEdits(page, refusal);
     const { app, errors } = await open(
       page,
       base,
@@ -564,24 +578,84 @@ test("H3: a refusal outside a field still stands in the card's error box, once",
     await app
       .getByRole("button", { name: /Ganzkörper Beine vorn/, expanded: false })
       .click();
-    const rows = app.getByRole("list", { name: "Übungen" });
-    await rows
-      .getByRole("button", { name: /^Aktionen für / })
+    const first = app
+      .getByRole("list", { name: "Übungen" })
       .first()
-      .click();
+      .locator(":scope > li[data-row]")
+      .first();
+    await first.getByRole("button", { name: /^Aktionen für / }).click();
     await app
       .getByRole("button", { name: "Sätze und Wiederholungen", exact: true })
       .first()
       .click();
     await app.getByRole("button", { name: "Übernehmen" }).click();
-    await expect(
-      app.getByText("Diese Übung lässt sich hier nicht ändern."),
-    ).toHaveCount(1);
-    await expect(app.getByRole("button", { name: "Schließen" })).toHaveCount(1);
+    const alert = first.getByRole("alert");
+    await expect(alert).toContainText("Nicht gespeichert");
+    await expect(alert).toContainText(refusal);
+    // And only there: the card's general error box does not say it again.
+    await expect(app.getByText(refusal)).toHaveCount(1);
+    await expect(app.getByRole("button", { name: "Schließen" })).toHaveCount(0);
     // No day field claims it: it is not a day's refusal.
     await expect(app.getByText("Der Tag wurde nicht geändert")).toHaveCount(0);
     expect(errors).toEqual([]);
   });
+});
+
+test("H3: a refusal outside a field still stands in the card's error box, once", async ({
+  page,
+}) => {
+  const refusal = "Das Cardio lässt sich hier nicht ändern.";
+  await serve(
+    page,
+    async (base) => {
+      await refuseEdits(page, refusal);
+      const { app, errors } = await open(
+        page,
+        base,
+        "?tool=show_arnold_onboarding",
+      );
+      await app
+        .getByRole("button", { name: "Trainingsplan erstellen" })
+        .click();
+      // The cardio tick after a session has no place of its own for a refusal.
+      const cardio = app
+        .getByRole("checkbox", { name: /lockeres Cardio danach/ })
+        .first();
+      const before = await cardio.isChecked();
+      await cardio.click();
+      await expect(app.getByText(refusal)).toHaveCount(1);
+      const close = app.getByRole("button", { name: "Schließen" });
+      await expect(close).toHaveCount(1);
+      await expect(app.getByText("Der Tag wurde nicht geändert")).toHaveCount(
+        0,
+      );
+      // The tick shows what is stored, and the box can be put away.
+      await expect(cardio).toBeChecked({ checked: before });
+      await close.click();
+      await expect(app.getByText(refusal)).toHaveCount(0);
+      expect(errors).toEqual([]);
+    },
+    {
+      training: {
+        modules: {
+          strength: true,
+          running: false,
+          mobility: false,
+          morning_routine: false,
+        },
+        primary_goal: "fat_loss",
+        days_per_week: 2,
+        training_days: ["mon", "thu"],
+        session_minutes: 30,
+        places: ["gym"],
+        strength_background: {
+          recent: "irregular",
+          years: "lt1",
+          pause: "none",
+        },
+      },
+    },
+  );
 });
 
 /** Four days in total, changing: three strength days and three runs (one on a day of its own). The card lets it pass. */
@@ -661,6 +735,7 @@ test("R2-K 1/2: a refused plan says why at the button and the editor stays as it
           app.getByRole("heading", { level: 4, name }),
         ).toBeVisible();
         await skip.click();
+        await afterStep(page);
       }
       await unfold.click();
       await expect(row(/^Fokus Übersprungen/)).toBeVisible();
@@ -702,6 +777,7 @@ test("R2-K 1/2: a refused plan says why at the button and the editor stays as it
         )
         .toBe(2);
       await app.getByRole("button", { name: "Weiter", exact: true }).click();
+      await afterStep(page);
 
       // Taps keep working, and the plan can be asked for again.
       await unfold.click();
@@ -823,8 +899,10 @@ test("R2-K 6: after a refusal the card shows what is stored, also when the host 
     ).toBeVisible();
     await app.getByRole("button", { name: "Krafttraining aufklappen" }).click();
     const skip = app.getByRole("button", { name: "Überspringen" });
-    for (let n = 0; n < 12 && (await skip.count()) > 0; n++)
+    for (let n = 0; n < 12 && (await skip.count()) > 0; n++) {
       await skip.first().click();
+      await afterStep(page);
+    }
     await app.getByRole("button", { name: "Krafttraining aufklappen" }).click();
     // The stored 60 minutes, not the 30 the card held before.
     await expect(
@@ -919,10 +997,12 @@ for (const theme of ["light", "dark"] as const)
             path: `${process.env.SHOT}-angaben-${theme}.png`,
           });
         await button("Weiter").click();
+        await afterStep(page);
         // Nothing is open any more, so the area folds; its lines stay.
         await button("Laufen aufklappen").click();
         await edit(/^Wichtiger Kraft/);
         await pick("Schwerpunkt", "Laufen");
+        await afterStep(page);
         // Nothing was sent so far.
         expect(
           ((await state(page)) as any).session.profile.training.days_per_week,

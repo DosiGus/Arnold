@@ -162,6 +162,64 @@ describe("a finished account changes its answers", () => {
     expect(after.sets).toEqual(data.sets);
   });
 
+  test("sessions the user swapped stay swapped in the new draft", async () => {
+    const a = await finished();
+    const days = async (id: string) =>
+      (await a.plans.getPlan({ plan_version_id: id })).plan.sessions
+        .map((s) => [
+          s.session_name.replace(/ \S*(tag|woch)$/, ""),
+          s.preferred_weekday,
+        ])
+        .sort();
+    const { plan } = await a.plans.getPlan({
+      plan_version_id: await a.activeId(),
+    });
+    const copy: any = await a.plans.execute("create_plan_version", {
+      request_id: randomUUID(),
+      source_plan_version_id: plan.plan_version_id,
+    });
+    const v = copy.result.plan.version;
+    const [x, y] = v.sessions;
+    const swapped: any = await a.plans.execute("update_plan_draft", {
+      request_id: randomUUID(),
+      plan_version_id: v.plan_version_id,
+      expected_row_revision: v.row_revision,
+      edits: [
+        [x.session_id, y.preferred_weekday],
+        [y.session_id, x.preferred_weekday],
+      ].map(([session_id, preferred_weekday]) => ({
+        type: "set_session_weekday",
+        session_id,
+        preferred_weekday,
+      })),
+    });
+    const version = swapped.result.plan.version;
+    const active: any = await a.plans.execute("activate_training_plan", {
+      request_id: randomUUID(),
+      plan_version_id: version.plan_version_id,
+      expected_row_revision: version.row_revision,
+      confirmation: {
+        plan_version_id: version.plan_version_id,
+        row_revision: version.row_revision,
+        confirmed: true,
+      },
+    });
+    expect(active.error, JSON.stringify(active.error)).toBeNull();
+    const wanted = await days(version.plan_version_id);
+    expect(wanted).not.toEqual(await days(plan.plan_version_id));
+
+    await a.change({ minutes: 45 });
+    const next = await a.draft();
+    expect(next.error, JSON.stringify(next.error)).toBeNull();
+    expect(await days(next.version.plan_version_id)).toEqual(wanted);
+    // What the card "Planänderung" says above the changes.
+    const compared = await a.plans.compare({
+      from_plan_version_id: version.plan_version_id,
+      to_plan_version_id: next.version.plan_version_id,
+    });
+    expect(compared.kept_days?.[0]).toContain("Wie in deinem bisherigen Plan");
+  });
+
   test("the chat's way without weekdays: profile_changes hold exactly or ask", async () => {
     const a = await finished();
     const open = await a.draft({ profile_changes: { days_per_week: 6 } });

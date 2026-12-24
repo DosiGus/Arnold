@@ -23,6 +23,8 @@
  * 5. Planned mode: an overridable finding covered by an override is
  *    `overridden_pending` in a draft and `overridden` in an active version
  *    (U-b-32); an override without effect becomes `override_unused`.
+ *    With `context.user_changed` the codes of `USER_CHANGE_HINTS` are hints
+ *    (`asUserChange`).
  * 6. Analysis mode: the five data rules stay hard (U-b-30); everything else
  *    is a hint with status `analysis`, sorted by weight, at most three
  *    (U-b-31); codes without weight are not shown.
@@ -53,6 +55,7 @@ import { planWeek, standardStateFor } from "../planner/week.js";
 import {
   ANALYSIS_HINTS_MAX,
   PROFILE_RULE_CODES,
+  USER_CHANGE_HINTS,
   registerIndexOf,
   specOf,
 } from "./codes.js";
@@ -307,6 +310,57 @@ function complete(raw: RawFinding): Finding {
   };
 }
 
+/** One finding by code and place, whatever the revision of the plan. */
+export const findingKey = (f: Pick<Finding, "code" | "scope">): string =>
+  `${f.code}|${scopeKey(f.scope)}`;
+
+const USER_CHANGE_ORDER = Object.keys(USER_CHANGE_HINTS) as PlanRuleCode[];
+
+/**
+ * The findings of a plan the user changed: what follows from the user's own
+ * choice becomes a hint. One change often breaks several rules at once (legs
+ * moved to another day: other day, fewer days, more leg load, next to the
+ * long run), so of the distances and comparisons only one is said, the
+ * distance first: it is the one with a reason. A finding that was built in
+ * (`builtIn`) is not the user's and stays as registered.
+ */
+function asUserChange(
+  ranked: readonly Ranked[],
+  builtIn: readonly string[],
+): Ranked[] {
+  const changeOf = ({ finding }: Ranked) =>
+    builtIn.includes(findingKey(finding))
+      ? undefined
+      : USER_CHANGE_HINTS[finding.code];
+  const kindOf = (item: Ranked) => changeOf(item)?.kind;
+  const place = ({ finding }: Ranked) =>
+    USER_CHANGE_ORDER.indexOf(finding.code);
+  const said =
+    ranked.find((r) => kindOf(r) === "spacing") ??
+    ranked
+      .filter((r) => kindOf(r) === "comparison")
+      .sort((a, b) => place(a) - place(b))[0];
+  return ranked.flatMap((item) => {
+    const change = changeOf(item);
+    if (change === undefined) return [item];
+    if (change.kind !== "choice" && item !== said) return [];
+    return [
+      {
+        ...item,
+        finding: {
+          ...item.finding,
+          class: "hint" as const,
+          message_de: change.text_de ?? item.finding.message_de,
+          fix_hint_de:
+            change.fix_hint_de === undefined
+              ? item.finding.fix_hint_de
+              : change.fix_hint_de,
+        },
+      },
+    ];
+  });
+}
+
 /** `evaluatePlan` with an explicit rule set (tests inject rules here). */
 export function evaluatePlanWith(
   rules: readonly PlanRule[],
@@ -371,7 +425,11 @@ export function evaluatePlanWith(
 
   let findings: Ranked[];
   if (mode === "planned") {
-    findings = ranked
+    findings = (
+      context.user_changed === true
+        ? asUserChange(ranked, context.built_in_findings ?? [])
+        : ranked
+    )
       .filter(
         ({ finding }) =>
           finding.class !== "hint" ||

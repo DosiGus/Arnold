@@ -63,7 +63,7 @@ import {
 import { ArnoldDashboardViewSchema } from "../src/shared/arnold-view";
 import { PLAN_RULE_CODES } from "../src/analytics/planner/constants";
 import { missingRequiredFields } from "../src/shared/onboarding-profile";
-import { planChangeRows } from "../src/shared/plan-change-rows";
+import { planChangeGroups } from "../src/shared/plan-change-rows";
 import type { PlanChange } from "../src/shared/plan-contract";
 import { asCard } from "./fixtures/card-view";
 
@@ -367,16 +367,17 @@ describe("OR-13: change rows for the new change kinds", () => {
       after: null,
       label: "x",
     });
-    const rows = planChangeRows([
+    const [group] = planChangeGroups([
       change("override_recorded"),
       change("override_removed"),
       change("superset_changed"),
     ]);
-    expect(rows).toHaveLength(3);
-    expect(rows.map((row) => row.label)).toEqual([
-      "Ausnahme gespeichert",
-      "Ausnahme entfernt",
-      "Push · Bankdrücken · Supersatz geändert",
+    expect(group!.notes).toEqual([
+      "Ausnahme gespeichert: Auf deinen Wunsch",
+      "Ausnahme entfernt: Auf deinen Wunsch",
+    ]);
+    expect(group!.rows.map((row) => row.label)).toEqual([
+      "Bankdrücken · Supersatz",
     ]);
   });
 });

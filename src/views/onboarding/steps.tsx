@@ -99,6 +99,7 @@ import {
   WEEKDAY_SHORT,
   doubleRunDaysOf,
   doubleStrengthDaysOf,
+  addedGoalText,
   editedSinceProposal,
   estimableLoadsOf,
   firstUnitNameOf,
@@ -114,6 +115,7 @@ import {
   type Equipment,
 } from "../../shared/exercise-starter-catalog.js";
 import {
+  type AddedGoal,
   BODY_AREA_LABEL,
   BODY_AREAS,
   FOCUS_AREA_LABEL,
@@ -153,7 +155,7 @@ import {
   Section,
 } from "./parts.js";
 import { ExerciseQuestion } from "./exercise-picker.js";
-import { QuestionFlow } from "./question-flow.js";
+import { QuestionFlow, swallowSecondTap } from "./question-flow.js";
 
 type Props = {
   view: OnboardingView;
@@ -1244,14 +1246,14 @@ function EditsLostWarning() {
       color="warning"
       variant="soft"
       title="Deine Änderungen gehen verloren"
-      description="Ein neuer Plan ersetzt diesen Vorschlag samt allem, was du daran geändert hast."
+      description="Ein neuer Plan ersetzt diesen Vorschlag samt dem, was du daran geändert hast. Nur verschobene Krafttage bleiben, wenn sie noch passen."
     />
   );
 }
 
 /**
- * Where the user is in the editor: the open area, whether it opened by itself
- * and the voluntary questions passed over. Kept by the card, not by the
+ * Where the user is in the editor: the open area and whether it opened by
+ * itself. Kept by the card, not by the
  * editor: while the plan is asked for, the editor is replaced by the wait, and
  * a refusal brings the user back to the same place with the same answers.
  */
@@ -1259,16 +1261,13 @@ export function useEditorUi() {
   const [openArea, setOpenArea] = useState<AreaId | null>(null);
   // Whether the open area opened by itself, after the one before was done.
   const [followed, setFollowed] = useState(false);
-  const [skipped, setSkipped] = useState<ReadonlySet<string>>(new Set());
   return {
     openArea,
     followed,
-    skipped,
     show: (area: AreaId | null, byItself = false) => {
       setFollowed(byItself);
       setOpenArea(area);
     },
-    skip: (key: string) => setSkipped((s) => new Set(s).add(key)),
   };
 }
 export type EditorUi = ReturnType<typeof useEditorUi>;
@@ -1299,7 +1298,8 @@ export function ProfileStep({
   const [asked, setAsked] = useState(false);
   const p: CardProfile = view.profile;
   const own = useEditorUi();
-  const { openArea, followed, skipped, show, skip } = kept ?? own;
+  const { openArea, followed, show } = kept ?? own;
+  const skipped = p.skipped ?? [];
   const missing = view.required
     .filter((r) => r.value === null)
     .map((r) => r.label);
@@ -1321,7 +1321,7 @@ export function ProfileStep({
   const overall = editorProgress(p);
   const skippedOf = (area: AreaId) =>
     new Set(
-      [...skipped].flatMap((key) =>
+      skipped.flatMap((key) =>
         key.startsWith(`${area}:`) ? [key.slice(area.length + 1)] : [],
       ),
     );
@@ -1329,7 +1329,9 @@ export function ProfileStep({
     <QuestionFlow
       questions={areaQuestions(area, p, part)}
       skipped={skippedOf(area)}
-      onSkip={(id) => skip(`${area}:${id}`)}
+      onSkip={(id) =>
+        update({ skipped: [...new Set([...skipped, `${area}:${id}`])] })
+      }
       onDone={() => {
         if (part === "main") show(nextArea(area, p), true);
       }}
@@ -1343,7 +1345,7 @@ export function ProfileStep({
   const [more, setMore] = useState(false);
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-6" onClickCapture={swallowSecondTap}>
       {!finished && (
         <div className="flex items-center justify-between gap-3">
           <h2 className="heading-lg m-0">Dein Training</h2>
@@ -1743,14 +1745,17 @@ function VolumeChart({ plan }: { plan: Plan }) {
   );
   const judged = rows.filter(([m, n]) => stateOf(m, n) !== "none");
   const outside = judged.filter(([m, n]) => stateOf(m, n) !== "ok");
+  // Groups without a range have their row too: the count says which it means.
+  const unjudged = rows.length - judged.length;
   const countOf = (state: "solid" | "low" | "high") =>
     judged.filter(([m, n]) => stateOf(m, n) === state).length;
   const summary = judged.length
     ? [
-        `${judged.length - outside.length} von ${judged.length} im Zielbereich`,
+        `${judged.length - outside.length} von ${judged.length}${unjudged ? " mit Ziel" : ""} im Zielbereich`,
         countOf("solid") > 0 && `${countOf("solid")} solide Basis`,
         countOf("low") > 0 && `${countOf("low")} wenig`,
         countOf("high") > 0 && `${countOf("high")} darüber`,
+        unjudged > 0 && `${unjudged} ohne Ziel`,
       ]
         .filter(Boolean)
         .join(" · ")
@@ -2295,16 +2300,24 @@ function PlanExplanationRow({
  */
 function GoalsProposal({
   goals,
+  added,
   chosen,
   onToggle,
+  onRemove,
   onAsk,
+  asked,
   missing = [],
   noneReason = null,
 }: {
   goals: CardGoal[];
+  /** Goals named in the chat, created with the others. */
+  added: readonly AddedGoal[];
   chosen: (key: string) => boolean;
   onToggle: (key: string) => void;
-  onAsk?: (sentence: string) => void;
+  onRemove: (goal: AddedGoal) => void;
+  onAsk?: () => void;
+  /** The request went to the chat; the goal has not arrived yet. */
+  asked: boolean;
   /** Lifts with a stated figure whose exercise is not in the plan. */
   missing?: string[];
   /** Why there is no goal at all (`noGoalsReasonOf`); null: nothing to say. */
@@ -2315,14 +2328,57 @@ function GoalsProposal({
       Ohne Ziel, weil die Übung nicht im Plan steht: {missing.join(", ")}.
     </p>
   );
+  const named = added.length > 0 && (
+    <ul
+      aria-label="Vorgemerkte Ziele"
+      className="m-0 flex list-none flex-col p-0"
+    >
+      {added.map((goal) => (
+        <li
+          key={addedGoalText(goal)}
+          className="flex min-h-11 items-center justify-between gap-3 text-sm"
+        >
+          <span className="min-w-0">{addedGoalText(goal)}</span>
+          <Button
+            color="secondary"
+            variant="ghost"
+            size="sm"
+            pill
+            aria-label={`${addedGoalText(goal)} entfernen`}
+            onClick={() => onRemove(goal)}
+          >
+            Entfernen
+          </Button>
+        </li>
+      ))}
+    </ul>
+  );
+  const add = onAsk && (
+    <div className="flex flex-col gap-2">
+      <Button color="secondary" variant="soft" block onClick={onAsk}>
+        Ziel hinzufügen
+      </Button>
+      <p role="status" className="m-0 text-sm text-secondary empty:hidden">
+        {asked
+          ? "Weiter im Chat: Schreib dort dein Ziel, zum Beispiel „100 kg Kniebeuge“. Danach steht es hier."
+          : ""}
+      </p>
+    </div>
+  );
   if (!goals.length)
-    return noneReason ? (
+    return noneReason || named ? (
       <div
-        className="flex flex-col gap-0.5 rounded-2xl border border-subtle bg-surface p-4"
+        className="flex flex-col gap-3 rounded-2xl border border-subtle bg-surface p-4"
         data-testid="goals-missing"
       >
-        <h3 className="heading-xs m-0">Deine Ziele</h3>
-        <p className="m-0 text-sm text-secondary">{noneReason}</p>
+        <div className="flex flex-col gap-0.5">
+          <h3 className="heading-xs m-0">Deine Ziele</h3>
+          {noneReason && !named && (
+            <p className="m-0 text-sm text-secondary">{noneReason}</p>
+          )}
+        </div>
+        {named}
+        {add}
       </div>
     ) : (
       note || null
@@ -2356,15 +2412,11 @@ function GoalsProposal({
           </div>
         ))}
         footer={
-          onAsk && (
-            <Button
-              color="secondary"
-              variant="soft"
-              block
-              onClick={() => onAsk("Ich möchte ein weiteres Ziel hinzufügen.")}
-            >
-              Ziel hinzufügen
-            </Button>
+          (named || add) && (
+            <div className="flex flex-col gap-2">
+              {named}
+              {add}
+            </div>
           )
         }
       />
@@ -2666,7 +2718,7 @@ export function PlanOverview({
                     {e.detail || extras?.items.get(e.id)?.hold ? null : e.kg ===
                       null ? (
                       <span className="text-sm text-secondary">
-                        Gewicht offen
+                        {e.noWeight ?? "Gewicht offen"}
                       </span>
                     ) : (
                       <>
@@ -2923,11 +2975,14 @@ export function PlanStep({
   state,
   reload,
   busy,
+  error = null,
   update,
   onConfirm,
   onRebuild,
   onBack,
   onAsk,
+  onAskGoal,
+  goalAsked = false,
 }: {
   view: OnboardingView;
   /** The stored setup state: the proposal the rows edit (OBP-006). */
@@ -2935,12 +2990,18 @@ export function PlanStep({
   /** Reads the stored state again after an edit. */
   reload: () => Promise<void>;
   busy: string | null;
+  /** Why the last confirmation or rebuild was refused, said at the button. */
+  error?: string | null;
   /** Stores a goal (de)selection with the other answers. */
   update: (p: Partial<Profile>) => void;
   onConfirm: () => void;
   onRebuild: () => void;
   onBack: () => void;
   onAsk?: (sentence: string) => void;
+  /** Asks for another goal in the chat. */
+  onAskGoal?: () => void;
+  /** Asked, and the goal has not arrived yet. */
+  goalAsked?: boolean;
 }) {
   const plan = view.plan!;
   const editor = usePlanEdit({ state, reload });
@@ -3056,7 +3117,16 @@ export function PlanStep({
 
       {/* Without strength the proposal starts empty; ChatGPT fills it. */}
       <GoalsProposal
-        onAsk={onAsk}
+        onAsk={onAskGoal}
+        asked={goalAsked}
+        added={view.profile.addedGoals ?? []}
+        onRemove={(goal) =>
+          update({
+            addedGoals: (view.profile.addedGoals ?? []).filter(
+              (g) => g !== goal,
+            ),
+          })
+        }
         goals={view.goals}
         missing={goalsWithoutExerciseOf(state, plan, localToday())}
         noneReason={noGoalsReasonOf(state, plan, localToday())}
@@ -3074,6 +3144,11 @@ export function PlanStep({
         <ConfirmBlockers lines={outdated ? [] : blockers} />
         {outdated && <OutdatedNotice />}
         {askRebuild && <EditsLostWarning />}
+        {error && (
+          <div role="alert">
+            <Alert color="danger" variant="soft" title={error} />
+          </div>
+        )}
         {outdated ? (
           <Button
             color="primary"

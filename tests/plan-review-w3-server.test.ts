@@ -317,7 +317,8 @@ function recorder(seen: (PlannerState | null)[]): PlanRule {
 
 describe("a draft is checked against the whole week of its start (B-12)", () => {
   it("Monday and Friday give the same findings; Friday cannot activate around a hard lock", async () => {
-    // GUTACHTEN-W3-teil-B P13: two extra hard runs on Tuesday and Wednesday.
+    // GUTACHTEN-W3-teil-B P13: two extra hard runs on Tuesday and Wednesday;
+    // more runs on the free days leave no rest day, which stays hard.
     const profile = withRun(
       { run_placement: "split", days_per_week: 5 },
       { runs_per_week: 2 },
@@ -337,14 +338,17 @@ describe("a draft is checked against the whole week of its start (B-12)", () => 
         run_type: "tempo",
         preferred_weekday: 3,
       },
+      ...[1, 4, 5, 6, 7].map((preferred_weekday) => ({
+        type: "add_run_session",
+        session_name: `Locker ${"abcdefg"[preferred_weekday - 1]}`,
+        run_type: "base",
+        preferred_weekday,
+      })),
     ]);
     expect(r.error, JSON.stringify(r.error)).toBeNull();
     v = r.result!.plan!.version;
     const monday = r.result!.validation!;
-    expect(blocks(monday.findings)).toContain("run_sessions_mismatch");
-    expect(
-      monday.findings!.find((f) => f.code === "run_sessions_mismatch")!.class,
-    ).toBe("hard");
+    expect(blocks(monday.findings)).toContain("no_rest_day");
 
     s.h.advance(4 * DAY); // Friday
     const friday = await s.h.plans.validate({
@@ -370,7 +374,7 @@ describe("a draft is checked against the whole week of its start (B-12)", () => 
     });
     expect(act.ok).toBe(false);
     expect(act.error!.code).toBe("PLAN_INVALID");
-    expect(act.error!.details.join(" ")).toContain("run_sessions_mismatch");
+    expect(act.error!.details.join(" ")).toContain("no_rest_day");
   });
 
   it("passes the week from Monday for a draft and the current week for an active version", async () => {

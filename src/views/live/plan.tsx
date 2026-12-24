@@ -13,7 +13,10 @@ import {
 } from "../../shared/run-contract.js";
 import {
   PlanContextSchema,
+  PlanValidationResultSchema,
+  PlanVersionComparisonSchema,
   PlanWriteResponseSchema,
+  type PlanValidationResult,
   type TrainingPlanVersion,
 } from "../../shared/plan-contract.js";
 import {
@@ -28,19 +31,33 @@ import {
   cardProfileOf,
   proposalSessionsOf,
 } from "../model/onboarding.js";
-import { watchLine } from "../model/plan-change.js";
+import { checkOf, planDecisionNote, watchLine } from "../model/plan-change.js";
 import { planGoalLines } from "../model/plan-goals.js";
 import { planExtrasOf } from "../model/plan-v2.js";
 import { withRunWeek } from "../model/plan-runs.js";
+import { DayPicker } from "../onboarding/proposal-week.js";
 import { PlanScreen, ScreenHeader } from "../onboarding/screens.js";
 import { PlanVersionContext } from "../onboarding/proposal-exercises.js";
 import { PlanOverview } from "../onboarding/steps.js";
 import {
   createPlanEditor,
   editErrorText,
+  UNCHECKED,
+  type Checked,
   type DraftRef,
   type PlanEdit,
 } from "../onboarding/use-plan-edit.js";
+import {
+  DraftDecision,
+  DraftNotices,
+  DraftOutcome,
+} from "./card-plan-change.js";
+import { deviceZone, Note } from "./card-kit.js";
+
+const OPEN_DRAFT =
+  "Es gibt schon einen offenen Entwurf. Öffne ihn und ändere dort weiter, oder verwirf ihn dort.";
+
+type DraftCopy = { from: TrainingPlanVersion; to: TrainingPlanVersion };
 
 const refOf = (plan: TrainingPlanVersion): DraftRef => ({
   plan_version_id: plan.plan_version_id,
@@ -103,16 +120,20 @@ export function LivePlanScreen({
 
   /* ----------------------------------------------------------- editing */
   // An active plan is never written: the first change makes a draft of it,
-  // the change goes there, and only "Änderungen übernehmen" makes it count.
+  // the change goes there, and only "Übernehmen" makes it count.
   const cardNow = useRef(card);
   cardNow.current = card;
   const draftMade = useRef<DraftRef | null>(null);
   const [pending, setPending] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
+  // Why taking the draft over or discarding it failed: said at those buttons.
+  const [decideError, setDecideError] = useState<string | null>(null);
+  const [checked, setChecked] = useState<Checked>(UNCHECKED);
   const [starting, setStarting] = useState(false);
   const [openDraftId, setOpenDraftId] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<{
-    kind: "applied" | "discarded";
+    kind: "applied" | "declined";
+    name: string;
     watch: string | null;
   } | null>(null);
   const { call: writeDraft } = useArnoldTool(
@@ -158,46 +179,67 @@ export function LivePlanScreen({
         reload,
         onPending: setPending,
         onError: setEditError,
+        onChecked: setChecked,
       }),
     [call, writeDraft, reload],
   );
-  const startingNow = useRef(false);
+  // The draft being made from the active plan. A tap that arrives meanwhile
+  // waits for it and follows the first change into the draft.
+  const making = useRef<Promise<DraftCopy | null> | null>(null);
   const edit = useCallback(
     async (edits: PlanEdit[]): Promise<boolean> => {
       const shown = cardNow.current?.plan;
       if (!shown) return false;
       setOutcome(null);
+      setOpenDraftId(null);
+      setDecideError(null);
       if (shown.status === "draft") return draftEditor.edit(edits);
-      if (shown.status !== "active" || startingNow.current) return false;
-      startingNow.current = true;
+      if (shown.status !== "active") return false;
+      if (making.current) {
+        const copy = await making.current;
+        const later = copy && editsForDraft(edits, copy.from, copy.to);
+        return later ? draftEditor.edit(later) : false;
+      }
+      let done: (copy: DraftCopy | null) => void = () => {};
+      making.current = new Promise((resolve) => (done = resolve));
       setStarting(true);
       try {
         // A draft that is already open is finished first: never two.
         const open = (await readContext()).drafts[0];
         if (open) {
           setOpenDraftId(open.plan_version_id);
+          setEditError(OPEN_DRAFT);
           return false;
         }
-        const made = written(
+        const result = written(
           "create_plan_version",
           await createVersion({
             request_id: newRequestId(),
             source_plan_version_id: shown.plan_version_id,
           }),
-        ).result?.plan?.version;
+        ).result;
+        const made = result?.plan?.version;
         const mapped = made ? editsForDraft(edits, shown, made) : null;
         if (!made || !mapped)
           throw new ArnoldCallError("create_plan_version", "UNKNOWN", "");
-        draftMade.current = refOf(made);
+        // With the check of the untouched copy: what the change brings is new.
+        draftMade.current = {
+          ...refOf(made),
+          validation: result?.validation ?? null,
+        };
         shownId.current = made.plan_version_id;
-        const ok = await draftEditor.edit(mapped);
+        const first = draftEditor.edit(mapped);
+        // Only now: the waiting taps queue behind the first change.
+        done({ from: shown, to: made });
+        const ok = await first;
         setVersionId(made.plan_version_id);
         return ok;
       } catch (e) {
         setEditError(editErrorText(e));
         return false;
       } finally {
-        startingNow.current = false;
+        done(null);
+        making.current = null;
         setStarting(false);
       }
     },
@@ -209,20 +251,79 @@ export function LivePlanScreen({
       pending: pending || starting,
       error: editError,
       clearError: () => setEditError(null),
+      brought: checked.brought,
+      recover: openDraftId
+        ? {
+            label: "Entwurf öffnen",
+            run: () => {
+              setVersionId(openDraftId);
+              setOpenDraftId(null);
+              setEditError(null);
+            },
+          }
+        : null,
     }),
-    [edit, pending, starting, editError],
+    [edit, pending, starting, editError, checked, openDraftId],
   );
+  // A draft opened here is checked as on the card "Planänderung": what locks
+  // it is said before the tap. After an edit the edit's own check counts.
+  const { call: validate } = useArnoldTool(
+    "validate_training_plan",
+    PlanValidationResultSchema,
+  );
+  const { call: compare } = useArnoldTool(
+    "compare_plan_versions",
+    PlanVersionComparisonSchema,
+  );
+  const [opened, setOpened] = useState<{
+    id: string;
+    validation: PlanValidationResult | null;
+    keptDays: string[];
+  } | null>(null);
+  const draftId =
+    card?.plan?.status === "draft" ? card.plan.plan_version_id : null;
+  useEffect(() => {
+    if (!draftId) return;
+    let live = true;
+    void Promise.all([
+      // Without an answer nothing is locked here; the server still checks.
+      validate({ plan_version_id: draftId, timezone: deviceZone() }).catch(
+        () => null,
+      ),
+      readContext()
+        .then(async ({ active_plan_version_id: from }) =>
+          from
+            ? ((
+                await compare({
+                  from_plan_version_id: from,
+                  to_plan_version_id: draftId,
+                })
+              ).kept_days ?? [])
+            : [],
+        )
+        .catch(() => []),
+    ]).then(([validation, keptDays]) => {
+      if (live) setOpened({ id: draftId, validation, keptDays });
+    });
+    return () => {
+      live = false;
+    };
+  }, [draftId, attempt, validate, compare, readContext]);
+  const openedNow = opened?.id === draftId ? opened : null;
+  const validation = checked.validation ?? openedNow?.validation ?? null;
+  const check = checkOf(validation);
   // The answer to "übernehmen" or "verwerfen" stands at the top: go there.
   const top = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (outcome) top.current?.scrollIntoView({ block: "start" });
   }, [outcome]);
   const [deciding, setDeciding] = useState(false);
-  const decide = async (kind: "applied" | "discarded") => {
+  const decide = async (kind: "applied" | "declined") => {
     const shown = cardNow.current?.plan;
     if (!shown || shown.status !== "draft" || deciding) return;
     setDeciding(true);
     setEditError(null);
+    setDecideError(null);
     try {
       const base = {
         request_id: newRequestId(),
@@ -235,7 +336,7 @@ export function LivePlanScreen({
               "activate_training_plan",
               await activate({
                 ...base,
-                // The user's own tap on "Änderungen übernehmen".
+                // The user's own tap on "Übernehmen".
                 confirmation: {
                   plan_version_id: shown.plan_version_id,
                   row_revision: shown.row_revision,
@@ -245,8 +346,10 @@ export function LivePlanScreen({
             )
           : written("archive_plan_draft", await archive(base));
       draftMade.current = null;
+      setChecked(UNCHECKED);
       setOutcome({
         kind,
+        name: shown.name,
         watch: kind === "applied" ? watchLine(answer.watch_delivery) : null,
       });
       // Back to the plan that counts now.
@@ -254,7 +357,7 @@ export function LivePlanScreen({
       setVersionId(undefined);
       setAttempt((n) => n + 1);
     } catch (e) {
-      setEditError(editErrorText(e));
+      setDecideError(editErrorText(e));
       await reload().catch(() => undefined);
     } finally {
       setDeciding(false);
@@ -315,13 +418,14 @@ export function LivePlanScreen({
     card.plan_insights,
     card.load_estimates,
   );
-  const plan = stored && week ? withRunWeek(stored, week) : stored;
+  const draft = card.plan?.status === "draft";
+  // The run week speaks of the active plan: a draft may have moved its runs.
+  const plan = stored && week && !draft ? withRunWeek(stored, week) : stored;
   const live: OnboardingView = {
     ...view,
     plan,
     profile: card.profile ? cardProfileOf(card.profile) : view.profile,
   };
-  const draft = card.plan?.status === "draft";
   // Rows with the three dots: on the active plan and on a draft.
   const canEdit =
     card.plan?.status === "active" || card.plan?.status === "draft";
@@ -335,9 +439,11 @@ export function LivePlanScreen({
   return (
     <DataLLM
       content={
-        card.plan
-          ? `Plan-Karte: ${card.plan.name}, ${card.plan.session_count} Trainingseinheiten, Status ${card.plan.status}.`
-          : "Plan-Karte: noch kein Trainingsplan."
+        outcome
+          ? planDecisionNote(outcome.kind, outcome)
+          : card.plan
+            ? `Plan-Karte: ${card.plan.name}, ${card.plan.session_count} Trainingseinheiten, Status ${card.plan.status}.${draft && check.blockers.length ? ` Der Entwurf lässt sich so nicht übernehmen: ${check.blockers.join(" ")}` : ""}`
+            : "Plan-Karte: noch kein Trainingsplan."
       }
     >
       {live.plan ? (
@@ -347,35 +453,9 @@ export function LivePlanScreen({
             onBack={onBack}
           />
           {outcome && (
-            <Alert
-              color={outcome.kind === "applied" ? "success" : "info"}
-              variant="soft"
-              title={
-                outcome.kind === "applied"
-                  ? "Dein Plan ist geändert."
-                  : "Die Änderungen sind verworfen. Dein Plan bleibt, wie er war."
-              }
-              description={outcome.watch ?? undefined}
-            />
-          )}
-          {openDraftId && !draft && (
-            <Alert
-              color="info"
-              variant="soft"
-              title="Es gibt schon einen offenen Entwurf."
-              description="Bearbeite ihn weiter oder verwirf ihn, bevor du hier etwas änderst."
-              actions={
-                <Button
-                  color="secondary"
-                  variant="soft"
-                  onClick={() => {
-                    setVersionId(openDraftId);
-                    setOpenDraftId(null);
-                  }}
-                >
-                  Entwurf öffnen
-                </Button>
-              }
+            <DraftOutcome
+              {...outcome}
+              onChanged={() => setAttempt((n) => n + 1)}
             />
           )}
           {draft && (
@@ -398,12 +478,25 @@ export function LivePlanScreen({
               // Seen right where the change was made: the card scrolls with
               // the page, so nothing can stay fixed at its edge.
               dayPicker={
-                draft
-                  ? () => (
-                      <p className="m-0 text-sm text-secondary">
-                        Entwurf: Deine Änderungen gelten erst, wenn du sie unten
-                        übernimmst.
-                      </p>
+                canEdit
+                  ? (d) => (
+                      <>
+                        <DayPicker
+                          state={{
+                            plan: card.plan,
+                            plan_validation: draft ? validation : null,
+                          }}
+                          sessionId={d.id}
+                          editor={editor}
+                          always
+                        />
+                        {draft && (
+                          <p className="m-0 px-4 pb-3 text-sm text-secondary">
+                            Entwurf: Deine Änderungen gelten erst, wenn du sie
+                            unten übernimmst.
+                          </p>
+                        )}
+                      </>
                     )
                   : undefined
               }
@@ -415,25 +508,30 @@ export function LivePlanScreen({
               <p className="m-0 text-center text-sm text-secondary">
                 Entwurf: gilt erst, wenn du ihn übernimmst.
               </p>
-              <Button
-                color="primary"
-                size="lg"
-                block
-                loading={deciding}
+              <DraftNotices
+                blockers={check.blockers}
+                keptDays={openedNow?.keptDays ?? []}
+              />
+              {check.hints.map((hint) => (
+                <Note key={hint}>Hinweis: {hint}</Note>
+              ))}
+              {decideError && (
+                <Alert
+                  color="danger"
+                  variant="soft"
+                  title={decideError}
+                  description="Versuche es noch einmal. Nennt die Meldung eine Stelle, ändere sie zuerst."
+                />
+              )}
+              <DraftDecision
+                name={card.plan!.name}
+                blocked={check.blockers.length > 0}
+                applying={deciding}
                 disabled={deciding || editor.pending}
-                onClick={() => void decide("applied")}
-              >
-                Änderungen übernehmen
-              </Button>
-              <Button
-                color="secondary"
-                variant="ghost"
-                block
-                disabled={deciding || editor.pending}
-                onClick={() => void decide("discarded")}
-              >
-                Verwerfen
-              </Button>
+                onApply={() => void decide("applied")}
+                onDecline={() => void decide("declined")}
+                onAsk={onAsk}
+              />
             </div>
           )}
           {!draft && (

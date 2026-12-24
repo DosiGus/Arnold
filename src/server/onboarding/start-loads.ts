@@ -137,9 +137,10 @@ export function withStartLoads(
 }
 
 /**
- * The three levels of the "Startgewichte" switch, per draft position whose
- * stored weight is one of them, i.e. still Arnold's estimate. A weight the
- * user set to something else, or cleared, has no entry (OBP-005).
+ * The three levels of the "Startgewichte" switch, per position whose stored
+ * weight is the one Arnold fills in (`startLoadFor`), i.e. still Arnold's
+ * estimate. A weight the user set to something else, or cleared, has no entry
+ * (OBP-005).
  */
 export function loadEstimates(
   plan: TrainingPlanVersion | null,
@@ -157,12 +158,12 @@ export function loadEstimates(
       // Below the equipment's lightest there is no lighter level.
       const lighter = at("lighter") ?? normal;
       const heavier = at("heavier");
-      const stored = item.target_load_kg;
+      // Only the figure Arnold fills in counts as estimated: a step up or
+      // down from it is the user's own weight ("≈" would be wrong there).
       return lighter !== null &&
         normal !== null &&
         heavier !== null &&
-        stored !== null &&
-        [lighter, normal, heavier].includes(stored)
+        item.target_load_kg === normal
         ? [{ plan_item_id: item.plan_item_id, lighter, normal, heavier }]
         : [];
     }),

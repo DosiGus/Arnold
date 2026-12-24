@@ -655,6 +655,15 @@ export class MobilityService {
       );
 
     const total = plan?.template.exercise_ids.length ?? 0;
+    // Fewer than planned is stored as such; the rest counts as left out.
+    const done = input.exercises_done ?? total;
+    if (input.exercises_done !== undefined && (!plan || done > total))
+      throw new MobilityError(
+        "VALIDATION_ERROR",
+        plan
+          ? `Die Routine hat nur ${total} Übungen. Es wurde nichts gespeichert.`
+          : "exercises_done gibt es nur für eine Routine aus dem Plan. Es wurde nichts gespeichert.",
+      );
     return this.writeResult(now, changes, {
       date,
       timezone,
@@ -667,8 +676,8 @@ export class MobilityService {
       timer_s: input.minutes === undefined ? null : input.minutes * 60,
       elapsed_s: null,
       total,
-      done: total,
-      skipped: 0,
+      done,
+      skipped: total - done,
       ended_early: false,
       items: [],
       started_at_utc: null,

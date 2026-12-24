@@ -35,6 +35,8 @@ export const RecapSuggestionSchema = z.strictObject({
   /** Repetitions of the first set next time and last time. */
   next_reps: count,
   last_reps: count,
+  /** The set that changes (1 based, per side); absent: the first one. */
+  set_number: z.number().int().positive().optional(),
 });
 
 /** Facts of a new run (UX-014); a value the server does not know is left out. */
