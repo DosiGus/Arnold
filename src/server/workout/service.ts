@@ -39,6 +39,8 @@ import {
   type WatchRecordingRow,
   type WatchSetTiming,
 } from "../plan/commit.js";
+import { trainingView } from "../plan/adjustment-rules.js";
+import { localDayOf } from "../reference-day.js";
 import {
   WriteError,
   canonical,
@@ -386,6 +388,46 @@ function planForDay(data: ArnoldDataset, date: string) {
       p.activated_at_utc !== null &&
       p.activated_at_utc.slice(0, 10) <= date,
   );
+}
+
+/**
+ * The plan version a session id refers to on a local day. A session keeps its
+ * id across versions, so the id alone names several: the confirmed adjustment
+ * covering the day, else the version in force on it, else (a day before the
+ * plan began, or a session it no longer has) the newest one with the session.
+ */
+function versionForDay(
+  data: ArnoldDataset,
+  versionIds: ReadonlySet<string>,
+  date: string,
+  timezone: string,
+): string | undefined {
+  const adjustment = (data.planAdjustments ?? []).find(
+    (a) =>
+      a.status === "confirmed" &&
+      a.start_date_local <= date &&
+      date <= a.end_date_local &&
+      versionIds.has(a.plan_version_id),
+  );
+  if (adjustment) return adjustment.plan_version_id;
+  const known = data.plans.filter(
+    (p) =>
+      versionIds.has(p.plan_version_id) &&
+      trainablePlan(data, p.plan_version_id),
+  );
+  const activated = known
+    .filter((p) => p.activated_at_utc !== null)
+    .sort((a, b) => b.activated_at_utc!.localeCompare(a.activated_at_utc!));
+  const chosen =
+    activated.find(
+      (p) => localDayOf(new Date(p.activated_at_utc!), timezone) <= date,
+    ) ??
+    activated[0] ??
+    [...known].sort((a, b) =>
+      b.created_at_utc.localeCompare(a.created_at_utc),
+    )[0];
+  // Only a draft has it: named, so the caller refuses it as one.
+  return chosen?.plan_version_id ?? [...versionIds][0];
 }
 
 /** The recording row of a watch upload (start and end are checked before). */
@@ -810,22 +852,55 @@ export class WorkoutLoggingService {
   }
   /**
    * Resolves the plan version and session of a workout. A session alone
-   * belongs to its plan version; a name alone matches one session of the plan
-   * that was active on that day.
+   * belongs to the version of its day (`versionForDay`), unless the call says
+   * which one it means: the training it replaces, or positions of the plan
+   * the user sees now (a past day told with them). A name alone matches one
+   * session of the plan that was active on that day.
    */
   private planSession(
     data: ArnoldDataset,
     planVersionId: string | null,
     sessionId: string | null,
     sessionName: string | undefined,
-    date: string,
+    day: {
+      date: string;
+      timezone: string;
+      now: string;
+      replaced: ArnoldWorkout | undefined;
+      planItemIds: readonly string[];
+    },
   ) {
+    const { date, replaced } = day;
     let plan = planVersionId,
       session = sessionId;
-    if (!plan && session)
-      plan =
-        data.planItems.find((i) => i.session_id === session)?.plan_version_id ??
-        null;
+    if (!plan && session) {
+      const rows = data.planItems.filter((i) => i.session_id === session);
+      const active = rows.filter((i) => i.status === "active");
+      const shown = trainingView(data, new Date(day.now)).plans.find(
+        (p) => p.status === "active",
+      )?.plan_version_id;
+      if (replaced?.session_id === session && replaced.plan_version_id)
+        plan = replaced.plan_version_id;
+      else if (
+        shown !== undefined &&
+        active.some(
+          (i) =>
+            i.plan_version_id === shown &&
+            day.planItemIds.includes(i.plan_item_id),
+        )
+      )
+        plan = shown;
+      else
+        plan =
+          versionForDay(
+            data,
+            new Set(
+              (active.length ? active : rows).map((i) => i.plan_version_id),
+            ),
+            date,
+            day.timezone,
+          ) ?? null;
+    }
     if (!plan && !session && sessionName) {
       const active = planForDay(data, date);
       const matches = new Set(
@@ -873,18 +948,23 @@ export class WorkoutLoggingService {
       session_name?: string;
       modality?: string;
       workout_date_local: string;
+      timezone: string;
     },
   ): ArnoldPlanCardioSession | undefined {
     const active = (data.planCardioSessions ?? []).filter(
       (s) => s.status === "active",
     );
     if (input.session_id) {
-      const found = active.find(
-        (s) =>
-          s.session_id === input.session_id &&
-          (!input.plan_version_id ||
-            s.plan_version_id === input.plan_version_id),
-      );
+      const rows = active.filter((s) => s.session_id === input.session_id);
+      const version =
+        input.plan_version_id ??
+        versionForDay(
+          data,
+          new Set(rows.map((s) => s.plan_version_id)),
+          input.workout_date_local,
+          input.timezone,
+        );
+      const found = rows.find((s) => s.plan_version_id === version);
       if (!found || !trainablePlan(data, found.plan_version_id))
         throw new WriteError(
           "VALIDATION_ERROR",
@@ -1466,7 +1546,15 @@ export class WorkoutLoggingService {
           input.plan_version_id ?? null,
           input.session_id ?? null,
           input.session_name,
-          input.workout_date_local,
+          {
+            date: input.workout_date_local,
+            timezone: input.timezone,
+            now,
+            replaced,
+            planItemIds: (input.exercises ?? []).flatMap((e) =>
+              e.plan_item_id ? [e.plan_item_id] : [],
+            ),
+          },
         );
         // Always the newest values, also when a past day is logged: that is
         // what the card and get_next_workout show. "Alles wie letztes Mal" keeps

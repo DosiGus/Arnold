@@ -12,6 +12,18 @@ import {
 } from "../../analytics/progression.js";
 import { starterExercise } from "../../shared/exercise-starter-catalog.js";
 import { warmupSets } from "../../analytics/warmup.js";
+import {
+  changedTargets,
+  countsForPosition,
+  repsAtNewLoad,
+  type PositionTargets,
+} from "../../analytics/position-history.js";
+import {
+  ANCHOR_LIFTS,
+  KNOWN_REPS_MAX,
+  estimateStartLoad,
+  startLoadFromHistory,
+} from "../../analytics/start-load.js";
 import { traitsOf } from "../../analytics/planner/exercise-traits.js";
 import {
   isZeroExternalLoad,
@@ -29,6 +41,15 @@ import {
  *      the plan gives a repetition range;
  *   2. else last time's working sets as they were;
  *   3. else the plan's own targets.
+ *
+ * An exercise that stands in the plan twice with different repetition ranges
+ * has one history per position (src/analytics/position-history.ts), so the
+ * light day never takes the heavy day's weight. A position without a history
+ * of its own starts with the plan's weight, else with what the user's sets of
+ * the other position say about its range, else the weight is asked for.
+ *
+ * A weight or hold time the user changed in the plan since the position was
+ * last trained applies the next time; from then on the progression goes on.
  *
  * The plan sets the number of sets: after a shortened or lighter session, or
  * after the plan gained or lost a set, the proposal has the plan's count
@@ -63,7 +84,7 @@ type Data = Pick<
   ArnoldDataset,
   "workouts" | "sets" | "exercises" | "planItems"
 > &
-  Partial<Pick<ArnoldDataset, "planAdjustments">>;
+  Partial<Pick<ArnoldDataset, "planAdjustments" | "plans">>;
 
 /** The temporary plan versions that are lighter weeks. */
 function lighterVersions(data: Data): Set<string> {
@@ -211,6 +232,8 @@ export interface ProposalOptions {
   excludeWorkoutId?: string;
   /** false: last time's values as they were, without a recommendation. */
   progression?: boolean;
+  /** Only sets that count for this position of a plan. */
+  position?: ArnoldPlanItem;
 }
 
 /** The conventions of a set come from the plan item, else from the exercise. */
@@ -258,10 +281,90 @@ function completedNewestFirst(data: Data, before?: string, from?: string) {
 }
 
 /**
+ * Every position of an exercise in a plan version. An adjustment for a while
+ * may hold only some of the days, so the others of its plan count as well.
+ */
+function positionsOf(
+  data: Data,
+  items: readonly ArnoldPlanItem[],
+  versionId: string,
+): ArnoldPlanItem[] {
+  const own = items.filter(
+    (i) => i.plan_version_id === versionId && i.status === "active",
+  );
+  const base = (data.planAdjustments ?? []).find(
+    (a) => a.plan_version_id === versionId,
+  )?.base_plan_version_id;
+  if (base === undefined) return own;
+  const sessions = new Set(own.map((i) => i.session_id));
+  return [
+    ...own,
+    ...items.filter(
+      (i) =>
+        i.plan_version_id === base &&
+        i.status === "active" &&
+        !sessions.has(i.session_id),
+    ),
+  ];
+}
+
+/** Sets outside a position: what they were for is what was done. */
+const asDone = (sets: readonly ArnoldSet[]): PositionTargets => {
+  const reps = sets.map((s) => s.reps);
+  const held = Math.max(...sets.map((s) => s.duration_s ?? 0));
+  return {
+    session_id: null,
+    rep_min: Math.min(...reps),
+    rep_max: Math.max(...reps),
+    ...(held > 0 ? { target_seconds: held } : {}),
+  };
+};
+
+/** Whether the sets of one past workout count for `position`. */
+function setsForPosition(
+  data: Data,
+  position: ArnoldPlanItem,
+): (sets: ArnoldSet[]) => ArnoldSet[] {
+  const items = data.planItems.filter(
+    (i) => i.exercise_id === position.exercise_id,
+  );
+  const byId = new Map(items.map((i) => [i.plan_item_id, i]));
+  const now = positionsOf(data, items, position.plan_version_id).filter(
+    (i) => i.plan_item_id !== position.plan_item_id,
+  );
+  const then = new Map<string, ArnoldPlanItem[]>();
+  const thenOf = (versionId: string) => {
+    if (!then.has(versionId))
+      then.set(versionId, positionsOf(data, items, versionId));
+    return then.get(versionId)!;
+  };
+  return (sets) => {
+    const parts = new Map<ArnoldPlanItem | undefined, ArnoldSet[]>();
+    for (const set of sets) {
+      const item = set.plan_item_id ? byId.get(set.plan_item_id) : undefined;
+      parts.set(item, [...(parts.get(item) ?? []), set]);
+    }
+    const counted = new Set(
+      [...parts].flatMap(([item, part]) =>
+        countsForPosition(
+          position,
+          item ?? asDone(part),
+          now,
+          item ? thenOf(item.plan_version_id) : [],
+        )
+          ? part
+          : [],
+      ),
+    );
+    return sets.filter((s) => counted.has(s));
+  };
+}
+
+/**
  * The working sets of the newest completed workouts that have this exercise,
  * newest first, at most `limit` of them. A set with 0 kg on a barbell,
  * dumbbell or machine says nothing about the weight and is left out, so no
- * proposal ever repeats it.
+ * proposal ever repeats it. With `position`, only the sets that count for it.
  */
 export function pastSessions(
   data: Data,
@@ -271,6 +374,18 @@ export function pastSessions(
 ): { date: string; sets: ArnoldSet[]; lighter: boolean }[] {
   const found: { date: string; sets: ArnoldSet[]; lighter: boolean }[] = [];
   const lighter = lighterVersions(data);
+  const counting = options.position
+    ? setsForPosition(data, options.position)
+    : (sets: ArnoldSet[]) => sets;
+  const byWorkout = new Map<string, ArnoldSet[]>();
+  for (const s of data.sets)
+    if (
+      s.exercise_id === exerciseId &&
+      s.status === "active" &&
+      s.set_type === "working" &&
+      !isZeroExternalLoad(s)
+    )
+      byWorkout.set(s.workout_id, [...(byWorkout.get(s.workout_id) ?? []), s]);
   for (const workout of completedNewestFirst(
     data,
     options.before,
@@ -278,16 +393,10 @@ export function pastSessions(
   )) {
     if (found.length >= limit) break;
     if (workout.workout_id === options.excludeWorkoutId) continue;
-    const sets = data.sets
-      .filter(
-        (s) =>
-          s.workout_id === workout.workout_id &&
-          s.exercise_id === exerciseId &&
-          s.status === "active" &&
-          s.set_type === "working" &&
-          !isZeroExternalLoad(s),
-      )
-      .sort((a, b) => a.set_number - b.set_number);
+    const done = (byWorkout.get(workout.workout_id) ?? []).sort(
+      (a, b) => a.set_number - b.set_number,
+    );
+    const sets = done.length ? counting(done) : done;
     if (sets.length)
       found.push({
         date: workout.workout_date_local,
@@ -298,6 +407,134 @@ export function pastSessions(
       });
   }
   return found;
+}
+
+/**
+ * The weight or hold time the user changed in the plan since `item` was last
+ * trained (`changedTargets`); empty when there is none, or when the last
+ * session already had it.
+ */
+function changedSince(
+  data: Data,
+  item: ArnoldPlanItem,
+  last: { sets: ArnoldSet[] },
+  options: ProposalOptions,
+): { load_kg?: number; seconds?: number } {
+  const items = new Map(
+    data.planItems
+      .filter((i) => i.exercise_id === item.exercise_id)
+      .map((i) => [i.plan_item_id, i]),
+  );
+  const positionOf = (sets: readonly ArnoldSet[], sessionId?: string) =>
+    sets
+      .map((s) => (s.plan_item_id ? items.get(s.plan_item_id) : undefined))
+      .find((i) => i && (sessionId ?? i.session_id) === i.session_id);
+  // Nothing to compare with: no older version has this position.
+  if (
+    ![...items.values()].some(
+      (i) =>
+        i.session_id === item.session_id &&
+        i.plan_version_id !== item.plan_version_id,
+    )
+  )
+    return {};
+  const every = pastSessions(
+    data,
+    item.exercise_id,
+    { ...options, position: undefined },
+    Number.MAX_SAFE_INTEGER,
+  );
+  // A lighter week holds the weights back: it does not try the new one.
+  const before = every
+    .filter((s) => !s.lighter)
+    .map((s) => positionOf(s.sets, item.session_id))
+    .find((i) => i !== undefined);
+  if (!before || before.plan_version_id === item.plan_version_id) return {};
+  const created = data.plans?.find(
+    (p) => p.plan_version_id === item.plan_version_id,
+  )?.created_at_utc;
+  const changed = changedTargets(item, before, () =>
+    created === undefined
+      ? null
+      : startLoadFromHistory({
+          sessions: every,
+          position: item,
+          today: created.slice(0, 10),
+        }),
+  );
+  // Trained already: with this weight, or at the position's twin that got
+  // the same change.
+  const twin = positionOf(last.sets);
+  if (
+    changed.load_kg !== undefined &&
+    (last.sets.some((s) => s.load_kg === changed.load_kg) ||
+      twin?.target_load_kg === changed.load_kg)
+  )
+    delete changed.load_kg;
+  if (
+    changed.seconds !== undefined &&
+    (last.sets.some((s) => s.duration_s === changed.seconds) ||
+      twin?.target_seconds === changed.seconds)
+  )
+    delete changed.seconds;
+  return changed;
+}
+
+/**
+ * A weight for a position that was never trained, from the user's sets of the
+ * exercise at another position: what already reached its range, else the
+ * conversion of the start weights. Null: unknown, so the user is asked.
+ */
+function loadFromOtherPosition(
+  data: Data,
+  exercise: ArnoldExercise,
+  item: ArnoldPlanItem,
+  conventions: SetConventions,
+  options: ProposalOptions,
+): number | null {
+  const sessions = pastSessions(
+    data,
+    exercise.exercise_id,
+    { ...options, position: undefined },
+    PROGRESSION_HISTORY,
+  );
+  const newest = sessions.find((s) => !s.lighter);
+  if (!newest) return null;
+  const reached = startLoadFromHistory({
+    sessions,
+    position: {
+      rep_min: item.rep_min,
+      rep_max: item.rep_max,
+      target_seconds: item.target_seconds,
+      target_load_basis: conventions.load_basis,
+      target_execution_mode: conventions.execution_mode,
+      target_implement_count: conventions.implement_count,
+    },
+    today: newest.date,
+  });
+  if (reached !== null) return reached;
+  const anchor = ANCHOR_LIFTS.find((id) => id === exercise.exercise_id);
+  const top = item.rep_max ?? item.rep_min;
+  if (!anchor || top === null) return null;
+  const known = newest.sets
+    .filter(
+      (s) =>
+        s.load_kg !== null &&
+        s.reps > 0 &&
+        s.reps <= KNOWN_REPS_MAX &&
+        s.load_basis === exercise.default_load_basis &&
+        s.load_basis === conventions.load_basis &&
+        s.execution_mode === conventions.execution_mode &&
+        s.implement_count === conventions.implement_count,
+    )
+    .sort((a, b) => b.load_kg! - a.load_kg! || b.reps - a.reps)[0];
+  return known
+    ? estimateStartLoad({
+        exercise_id: anchor,
+        reps: top,
+        known: { [anchor]: { kg: known.load_kg!, reps: known.reps } },
+      })
+    : null;
 }
 
 /** Same load basis, execution and implements: the sets measure the same thing. */
@@ -338,7 +575,7 @@ export function proposeExercise(
   const all = pastSessions(
     data,
     exercise.exercise_id,
-    options,
+    { ...options, position: item },
     PROGRESSION_HISTORY,
   );
   // Never build on a lighter week: without a normal session the plan's own
@@ -447,6 +684,65 @@ export function proposeExercise(
       });
     }
     const planned = (sets: ProposedSet[]) => finish(sets, conventions);
+    // The user set another weight or hold time since: that applies once.
+    const changed =
+      item && options.progression !== false
+        ? changedSince(data, item, last, options)
+        : {};
+    if (item && changed.load_kg !== undefined) {
+      const stated = conventionsFor(exercise, item);
+      const loads = last.sets.flatMap((s) =>
+        s.load_kg === null ? [] : [s.load_kg],
+      );
+      const harder =
+        stated.load_basis !== conventions.load_basis || !loads.length
+          ? true
+          : stated.load_basis === "assistance"
+            ? changed.load_kg < Math.min(...loads)
+            : changed.load_kg > Math.max(...loads);
+      const reps = repsAtNewLoad({
+        rep_min: item.rep_min,
+        rep_max: item.rep_max,
+        last_reps: Math.min(...last.sets.map((s) => s.reps)),
+        harder: harder || lighterWeek,
+      });
+      const seconds = changed.seconds ?? first.duration_s;
+      const sides = sidesFor(stated.execution_mode);
+      const count =
+        item.target_sets ??
+        Math.ceil(
+          last.sets.length / sidesFor(conventions.execution_mode).length,
+        );
+      return {
+        ...base,
+        conventions: stated,
+        ...finish(
+          Array.from({ length: count }, () =>
+            sides.map((side): ProposedSet => ({
+              reps: hold ? 0 : (reps ?? 0),
+              load_kg: changed.load_kg!,
+              side,
+              ...(hold && seconds !== undefined ? { duration_s: seconds } : {}),
+            })),
+          ).flat(),
+          stated,
+        ),
+        source: "plan",
+        last_date: last.date,
+        missing: [],
+      };
+    }
+    if (hold && changed.seconds !== undefined)
+      return {
+        ...base,
+        conventions,
+        ...planned(
+          lastSets.map((s) => ({ ...s, duration_s: changed.seconds! })),
+        ),
+        source: "plan",
+        last_date: last.date,
+        missing: [],
+      };
     // A lighter week: last time's weight, at most the bottom of the range.
     if (lighterWeek) {
       const bottom = item!.rep_min ?? item!.rep_max;
@@ -507,7 +803,10 @@ export function proposeExercise(
       load_basis: conventions.load_basis,
     })
       ? null
-      : (item?.target_load_kg ?? null);
+      : (item?.target_load_kg ??
+        (item
+          ? loadFromOtherPosition(data, exercise, item, conventions, options)
+          : null));
   const missing: ProposedExercise["missing"] = [];
   if (count === null) missing.push("sets");
   if (reps === null) missing.push("reps");

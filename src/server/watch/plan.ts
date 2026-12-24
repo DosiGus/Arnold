@@ -194,7 +194,9 @@ function sessionBody(
       limit: MAX_ALTERNATIVES,
       sameMeasure: true,
     }).map((alt) => add(alt, proposeExercise(dataset, alt, undefined)));
-    const last = pastSessions(dataset, exercise.exercise_id)[0];
+    const last = pastSessions(dataset, exercise.exercise_id, {
+      position: item,
+    })[0];
     const hint = progressionHint(proposed.progression, lang);
     const lastText = last
       ? lastTimeText(last.sets, proposed.conventions.load_basis, lang)
