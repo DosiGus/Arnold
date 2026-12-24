@@ -13,7 +13,8 @@
  *
  * The active plan is never written. The temporary version is frozen from the
  * moment it is created; changing an adjustment means cancelling it and
- * creating a new one.
+ * creating a new one. A new active plan does the same for a confirmed one
+ * (adjustment-carry.ts, written with the activation).
  */
 import {
   PLAN_ADJUSTMENT_MAX_DAYS,
@@ -143,6 +144,25 @@ const ALL = {
   set_types: null,
   workout_statuses: null,
 } as const;
+
+/**
+ * The adjustment that took this one's place when the plan changed
+ * (adjustment-carry.ts): same days, made at the same moment.
+ */
+function successorOf(
+  dataset: ArnoldDataset,
+  adjustment: ArnoldPlanAdjustment,
+): ArnoldPlanAdjustment | undefined {
+  if (adjustment.status !== "cancelled") return undefined;
+  return (dataset.planAdjustments ?? []).find(
+    (a) =>
+      a.status === "confirmed" &&
+      a.created_at_utc === adjustment.created_at_utc &&
+      a.kind === adjustment.kind &&
+      a.start_date_local === adjustment.start_date_local &&
+      a.end_date_local === adjustment.end_date_local,
+  );
+}
 
 /** The display of one adjustment: sessions, old → new, the way back. */
 export function adjustmentView(
@@ -340,7 +360,7 @@ function sparedBlock(
 }
 
 /** Marks a swapped exercise in the temporary version (it has no own column). */
-const REPLACED_NOTE = "Getauscht für diesen Zeitraum";
+export const REPLACED_NOTE = "Getauscht für diesen Zeitraum";
 
 export class PlanAdjustmentService {
   constructor(
@@ -372,9 +392,13 @@ export class PlanAdjustmentService {
     const dataset = await this.options.store.read();
     const spared = await this.plans.sparedToday(context);
     const now = this.clock();
+    const asked = (dataset.planAdjustments ?? []).find(
+      (a) => a.plan_adjustment_id === input.plan_adjustment_id,
+    );
+    const wanted = asked && (successorOf(dataset, asked) ?? asked);
     const open = (dataset.planAdjustments ?? []).filter((a) =>
       input.plan_adjustment_id
-        ? a.plan_adjustment_id === input.plan_adjustment_id
+        ? a === wanted
         : a.status !== "cancelled" &&
           localDayOf(now, a.timezone) <= a.end_date_local,
     );
@@ -695,42 +719,20 @@ export class PlanAdjustmentService {
         "Für den Zeitraum ist nichts angegeben, was sich ändern soll: Minuten pro Einheit, Trainingstage pro Woche oder Übungen zum Tauschen.",
       );
 
-    // The temporary version: own family, the base's name, never activated.
-    const planVersionId = this.newId();
-    let version: ArnoldPlanVersion = ArnoldPlanVersionSchema.parse({
-      plan_version_id: planVersionId,
-      plan_family_id: this.newId(),
-      version_no: 1,
-      name: base.name,
-      split_key: base.split_key,
-      status: "temporary",
-      goal_key: base.goal_key,
-      days_per_week:
-        input.kind === "today"
-          ? base.days_per_week
-          : input.sessions_per_week !== undefined || input.kind === "month"
-            ? sessions.length
-            : base.days_per_week,
-      activated_at_utc: null,
-      retired_at_utc: null,
-      created_at_utc: nowIso,
-      updated_at_utc: nowIso,
-      row_revision: 1,
+    const { version: made, items } = temporaryPlan({
+      base,
+      sessions,
+      kind: input.kind,
+      sessions_per_week: input.sessions_per_week ?? null,
+      lighter: input.lighter === true,
+      exercises,
+      now: nowIso,
+      id: () => this.newId(),
     });
-    const items = sessions.flatMap((session, k) =>
-      itemRows(
-        session,
-        k,
-        planVersionId,
-        input.kind,
-        exercises,
-        () => this.newId(),
-        input.lighter === true,
-      ),
-    );
+    let version = made;
     const adjustment = ArnoldPlanAdjustmentSchema.parse({
       plan_adjustment_id: this.newId(),
-      plan_version_id: planVersionId,
+      plan_version_id: version.plan_version_id,
       base_plan_version_id: base.plan_version_id,
       kind: input.kind,
       start_date_local: start,
@@ -768,7 +770,7 @@ export class PlanAdjustmentService {
             user_wording: input.spared_area_wording,
             drawback_de: drawbackOf("protect_area_high_load", {}),
             created_at: nowIso,
-            plan_version: planVersionId,
+            plan_version: version.plan_version_id,
           },
         ],
       });
@@ -844,7 +846,10 @@ export class PlanAdjustmentService {
         "INVALID_STATUS_TRANSITION",
         "Diese Anpassung gilt schon. Es ist nichts mehr zu tun.",
       );
-    if (before.row_revision !== input.expected_row_revision)
+    if (
+      before.row_revision !== input.expected_row_revision ||
+      successorOf(dataset, before)
+    )
       throw fail(
         "REVISION_CONFLICT",
         "Die Anpassung wurde inzwischen geändert. Neu laden und noch einmal versuchen.",
@@ -862,6 +867,11 @@ export class PlanAdjustmentService {
         throw fail(
           "VALIDATION_ERROR",
           "Der Zeitraum dieser Anpassung ist schon vorbei.",
+        );
+      if (activePlan(dataset)?.plan_version_id !== before.base_plan_version_id)
+        throw fail(
+          "VALIDATION_ERROR",
+          "Dein Plan hat sich seit diesem Vorschlag geändert. Leg die Anpassung neu an, dann passt sie zum neuen Plan. Es wurde nichts geändert.",
         );
       const taken = overlapping(
         dataset,
@@ -975,6 +985,54 @@ function adjustedFields(
     else out.superset_group = item.superset_group;
   }
   return out;
+}
+
+/**
+ * The temporary version of an adjustment and its positions: own family, the
+ * base's name, never activated.
+ */
+export function temporaryPlan(input: {
+  base: ArnoldPlanVersion;
+  sessions: readonly AdjustedSession[];
+  kind: ArnoldPlanAdjustment["kind"];
+  sessions_per_week: number | null;
+  lighter: boolean;
+  exercises: ReadonlyMap<string, ArnoldExercise>;
+  now: string;
+  id: () => string;
+}): { version: ArnoldPlanVersion; items: ArnoldPlanItem[] } {
+  const { base, sessions, kind } = input;
+  const planVersionId = input.id();
+  const version = ArnoldPlanVersionSchema.parse({
+    plan_version_id: planVersionId,
+    plan_family_id: input.id(),
+    version_no: 1,
+    name: base.name,
+    split_key: base.split_key,
+    status: "temporary",
+    goal_key: base.goal_key,
+    days_per_week:
+      kind !== "today" && (input.sessions_per_week !== null || kind === "month")
+        ? sessions.length
+        : base.days_per_week,
+    activated_at_utc: null,
+    retired_at_utc: null,
+    created_at_utc: input.now,
+    updated_at_utc: input.now,
+    row_revision: 1,
+  });
+  const items = sessions.flatMap((session, k) =>
+    itemRows(
+      session,
+      k,
+      planVersionId,
+      kind,
+      input.exercises,
+      input.id,
+      input.lighter,
+    ),
+  );
+  return { version, items };
 }
 
 /** The plan rows of one adjusted session in the temporary version. */

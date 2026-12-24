@@ -142,6 +142,11 @@ export type EditContext = {
   now: string;
   id: () => string;
   /**
+   * The weight the active plan has for the exercise; only for a new plan,
+   * whose weights stay. Goes before `ownLoad`.
+   */
+  planLoad?: (item: ArnoldPlanItem) => number | null;
+  /**
    * The weight the user last trained a new or replaced position with; null
    * without history. Goes before `startLoad`.
    */
@@ -172,6 +177,7 @@ function withStartLoad(
 ): ArnoldPlanItem {
   if (stated !== undefined || row.target_load_kg !== null) return row;
   const kg =
+    ctx.planLoad?.(row) ??
     ctx.ownLoad?.(row) ??
     ctx.startLoad?.(row, catalogEntry(ctx, row.exercise_id)) ??
     null;
@@ -715,6 +721,8 @@ function addSession(
   ctx: EditContext,
   input: TrainingSessionInput,
   sessionId = ctx.id(),
+  /** A new plan: weights nobody stated are filled in. */
+  fillLoads = false,
 ): string {
   if (nameTaken(model, input.session_name))
     throw fail(
@@ -744,13 +752,16 @@ function addSession(
         (b.exercise_order ?? Number.MAX_SAFE_INTEGER),
     )
     .entries()) {
-    const row = itemFrom(
+    const planned = itemFrom(
       ctx,
       model.plan.plan_version_id,
       session,
       spec,
       index + 1,
     );
+    const row = fillLoads
+      ? withStartLoad(ctx, planned, spec.target_load_kg)
+      : planned;
     model.items.set(row.plan_item_id, { original: null, current: row });
     ids.push(row.plan_item_id);
   }
@@ -2768,6 +2779,7 @@ export function buildNewPlan(
       explanation: input.explanation,
     }),
   );
-  for (const session of input.sessions) addSession(model, ctx, session);
+  for (const session of input.sessions)
+    addSession(model, ctx, session, ctx.id(), true);
   return model;
 }

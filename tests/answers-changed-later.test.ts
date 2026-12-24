@@ -269,4 +269,92 @@ describe("a finished account changes its answers", () => {
     await a.change({ minutes: 45 });
     expect((await a.store.read()).runProfiles[0]).toEqual(run);
   });
+
+  test("the new draft keeps the weights and fills new ones like the setup", async () => {
+    const a = await finished();
+    const planOf = async (id: string) =>
+      (await a.plans.getPlan({ plan_version_id: id })).plan;
+    const rows = (plan: Awaited<ReturnType<typeof planOf>>) =>
+      plan.sessions.flatMap((s) => s.exercises);
+    const old = await planOf(await a.activeId());
+    const loaded = rows(old).filter((e) => e.target_load_kg !== null);
+    expect(loaded.length).toBeGreaterThan(3);
+
+    // The user's own weight for one exercise, taken over into the plan.
+    const own = loaded.find(
+      (e) =>
+        rows(old).filter((x) => x.exercise_id === e.exercise_id).length < 2,
+    )!;
+    const copy: any = await a.plans.createPlanVersion({
+      request_id: randomUUID(),
+      source_plan_version_id: old.plan_version_id,
+    });
+    const draft = copy.result.plan.version;
+    const position = rows(draft).find(
+      (e) => e.exercise_id === own.exercise_id,
+    )!;
+    const edited: any = await a.plans.updatePlanDraft({
+      request_id: randomUUID(),
+      plan_version_id: draft.plan_version_id,
+      expected_row_revision: draft.row_revision,
+      edits: [
+        {
+          type: "update_plan_exercise_targets",
+          plan_item_id: position.plan_item_id,
+          targets: { target_load_kg: 33 },
+        },
+      ],
+    });
+    const { plan_version_id, row_revision } = edited.result.plan.version;
+    const activated: any = await a.plans.activateTrainingPlan({
+      request_id: randomUUID(),
+      plan_version_id,
+      expected_row_revision: row_revision,
+      confirmation: { plan_version_id, row_revision, confirmed: true },
+    });
+    expect(activated.error, JSON.stringify(activated.error)).toBeNull();
+
+    // The card's rebuild, with nothing changed.
+    const { error, version } = await a.draft();
+    expect(error, JSON.stringify(error)).toBeNull();
+    const now = rows(await planOf(version.plan_version_id));
+    for (const e of loaded) {
+      const again = now.filter((x) => x.exercise_id === e.exercise_id);
+      for (const x of again)
+        expect(x.target_load_kg, e.exercise_id).not.toBeNull();
+    }
+    expect(
+      now.find((x) => x.exercise_id === own.exercise_id)!.target_load_kg,
+    ).toBe(33);
+    // Arnold's estimates stay marked, the user's weight is not one.
+    const card = await a.service.planCard({
+      plan_version_id: version.plan_version_id,
+    });
+    const marked = new Set(card.load_estimates.map((e) => e.plan_item_id));
+    expect(marked.size).toBeGreaterThan(2);
+    expect(
+      now.some(
+        (x) => x.exercise_id === own.exercise_id && marked.has(x.plan_item_id),
+      ),
+    ).toBe(false);
+    const compared = await a.plans.compare({
+      from_plan_version_id: plan_version_id,
+      to_plan_version_id: version.plan_version_id,
+    });
+    expect(
+      compared.changes.filter((c) => c.field === "target_load_kg"),
+    ).toEqual([]);
+
+    // Another week: what is new there gets a start weight, too.
+    await a.change({ days: 6, trainingDays: ["mon", "tue", "thu", "fri"] });
+    const wider = await a.draft();
+    const card2 = await a.service.planCard({
+      plan_version_id: wider.version.plan_version_id,
+    });
+    const known = new Set(rows(old).map((e) => e.exercise_id));
+    const fresh = rows(card2.plan!).filter(
+      (e) => !known.has(e.exercise_id) && e.target_load_kg !== null,
+    );
+    expect(fresh.length).toBeGreaterThan(0);
+  });
 });

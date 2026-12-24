@@ -16,6 +16,7 @@ import {
   PlanValidationResultSchema,
   PlanVersionComparisonSchema,
   PlanWriteResponseSchema,
+  type PlanAdjustmentEffect,
   type PlanValidationResult,
   type TrainingPlanVersion,
 } from "../../shared/plan-contract.js";
@@ -135,6 +136,7 @@ export function LivePlanScreen({
     kind: "applied" | "declined";
     name: string;
     watch: string | null;
+    adjustments: PlanAdjustmentEffect[];
   } | null>(null);
   const { call: writeDraft } = useArnoldTool(
     "update_plan_draft",
@@ -279,9 +281,14 @@ export function LivePlanScreen({
     id: string;
     validation: PlanValidationResult | null;
     keptDays: string[];
+    adjustments: PlanAdjustmentEffect[];
   } | null>(null);
   const draftId =
     card?.plan?.status === "draft" ? card.plan.plan_version_id : null;
+  // An edit may change what becomes of an adjustment for a while: ask again.
+  const revision = opened?.adjustments.length
+    ? card?.plan?.row_revision
+    : undefined;
   useEffect(() => {
     if (!draftId) return;
     let live = true;
@@ -293,22 +300,26 @@ export function LivePlanScreen({
       readContext()
         .then(async ({ active_plan_version_id: from }) =>
           from
-            ? ((
-                await compare({
-                  from_plan_version_id: from,
-                  to_plan_version_id: draftId,
-                })
-              ).kept_days ?? [])
-            : [],
+            ? await compare({
+                from_plan_version_id: from,
+                to_plan_version_id: draftId,
+              })
+            : null,
         )
-        .catch(() => []),
-    ]).then(([validation, keptDays]) => {
-      if (live) setOpened({ id: draftId, validation, keptDays });
+        .catch(() => null),
+    ]).then(([validation, compared]) => {
+      if (live)
+        setOpened({
+          id: draftId,
+          validation,
+          keptDays: compared?.kept_days ?? [],
+          adjustments: compared?.adjustments ?? [],
+        });
     });
     return () => {
       live = false;
     };
-  }, [draftId, attempt, validate, compare, readContext]);
+  }, [draftId, attempt, revision, validate, compare, readContext]);
   const openedNow = opened?.id === draftId ? opened : null;
   const validation = checked.validation ?? openedNow?.validation ?? null;
   const check = checkOf(validation);
@@ -351,6 +362,7 @@ export function LivePlanScreen({
         kind,
         name: shown.name,
         watch: kind === "applied" ? watchLine(answer.watch_delivery) : null,
+        adjustments: answer.result?.activation?.adjustments ?? [],
       });
       // Back to the plan that counts now.
       shownId.current = undefined;
@@ -455,6 +467,7 @@ export function LivePlanScreen({
           {outcome && (
             <DraftOutcome
               {...outcome}
+              onAsk={onAsk}
               onChanged={() => setAttempt((n) => n + 1)}
             />
           )}
@@ -511,6 +524,7 @@ export function LivePlanScreen({
               <DraftNotices
                 blockers={check.blockers}
                 keptDays={openedNow?.keptDays ?? []}
+                adjustments={openedNow?.adjustments ?? []}
               />
               {check.hints.map((hint) => (
                 <Note key={hint}>Hinweis: {hint}</Note>
