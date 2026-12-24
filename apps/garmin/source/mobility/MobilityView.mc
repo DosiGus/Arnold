@@ -8,7 +8,7 @@ import Toybox.WatchUi;
 // and a ring that runs down over the phase. Plain data, so tests read it.
 module MobilityScreen {
     const NAME_CHARS as Number = 16;   // one grey line of the top
-    const CUE_CHARS as Number = 20;    // the cue at the bottom, in the smaller font if needed
+    const CUE_CHARS as Number = 18;    // the cue at the bottom, in the smaller font if needed
     const CUE_PAGE_S as Number = 4;    // a longer cue comes in parts, one after the other
     const NEXT_CHARS as Number = 14;   // the next name under the number
 
