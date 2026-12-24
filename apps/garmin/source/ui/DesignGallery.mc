@@ -149,9 +149,15 @@ class DesignGalleryView extends WatchUi.View {
     function onUpdate(dc as Dc) as Void {
         if (_index >= DesignFaces.FACES) {
             PairingLayout.draw(dc, DesignLines.at(dc, _index - DesignFaces.FACES));
+            if (_index >= DesignFaces.FACES + 3) {
+                Touch.drawSteps(dc);
+            }
             return;
         }
-        Instrument.draw(dc, DesignFaces.at(_index));
+        var face = DesignFaces.at(_index);
+        // the training screens on a watch without UP and DOWN
+        face.menu = Touch.only() && (_index < 2 || (_index >= 8 && _index <= 12) || _index == 25);
+        Instrument.draw(dc, face);
     }
 }
 
@@ -181,7 +187,7 @@ class DesignGalleryDelegate extends WatchUi.BehaviorDelegate {
 (:designGallery)
 module DesignLines {
     function count() as Number {
-        return 3;
+        return 5;
     }
 
     function line(text as String, font as Graphics.FontType, color as Graphics.ColorType) as PairingLine {
@@ -205,8 +211,17 @@ module DesignLines {
             out.add(line("GPS gut", Graphics.FONT_TINY, Instrument.OK));
             out.add(line("Puls 58", Graphics.FONT_TINY, Instrument.LABEL));
             out.add(line("START drücken", Graphics.FONT_TINY, Instrument.TRACK).skippable());
+        } else if (index == 3) {   // changing the weight (touch: with minus and plus)
+            out.add(line("Gewicht", Graphics.FONT_XTINY, Instrument.LABEL));
+            out.add(PairingLayout.stepLine(dc, "102,5", white));
+            out.add(line("kg", Graphics.FONT_SMALL, white));
+            out.add(line("START: fertig", Graphics.FONT_XTINY, Instrument.LABEL).skippable());
+        } else if (index == 4) {   // the effort after a workout
+            out.add(line("Wie anstrengend?", Graphics.FONT_TINY, Instrument.LABEL));
+            out.add(PairingLayout.stepLine(dc, "7", white));
+            out.add(line("Anstrengend", Graphics.FONT_MEDIUM, white));
         } else {                   // run summary, page 1
-            RunEndScreens.distanceLines(dc, out, 842000, false);
+            RunEndScreens.distanceLines(dc, out, 842000, false, false);
             out.add(line("Zeit 52:41", Graphics.FONT_MEDIUM, white));
             out.add(line("Ø 6:15 /km", Graphics.FONT_SMALL, white));
             out.add(line("An Arnold gesendet", Graphics.FONT_XTINY, Instrument.OK).skippable());

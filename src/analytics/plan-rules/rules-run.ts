@@ -336,6 +336,8 @@ const mobilityRule: PlanRule = {
         let seconds = 0;
         let unknown = false;
         for (const m of plan.mobility) {
+          // Loose swings before a run are no stretching time.
+          if (m.kind === "warmup") continue;
           const times = Math.max(1, m.weekdays.length);
           for (const e of m.exercises) {
             if (!e.areas.includes(area)) continue;

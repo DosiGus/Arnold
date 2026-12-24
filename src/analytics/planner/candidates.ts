@@ -2,7 +2,8 @@
  * Candidates for one slot of a session (ARN-WP, W2-05; Handbuch 4.3, 6.3).
  *
  * `candidatesFor` lists up to eight catalog exercises that may fill a slot,
- * best first. Filters (E3 3.1, F32, F72): `kind strength` only, equipment of
+ * best first. Filters (E3 3.1, F32, F72): `kind strength` only (a jump place,
+ * pattern `plyo`: jumps of the core list only), equipment of
  * the place, level, avoided exercises, no `area_load high` in a protected
  * area, no jumps or fast lifts when knee, hip, lower back or ankle are
  * protected (R-F72-05), `main_ok` on main, no hold exercises on main and
@@ -11,6 +12,7 @@
  * (R-F31-01). Pure: no clock, no randomness, no I/O.
  */
 import { FEATURED_EXERCISES } from "../../shared/exercise-starter-catalog.js";
+import { exerciseTier } from "../../shared/exercise-tiers.js";
 import { LEG_MUSCLES } from "./constants.js";
 import { traitsOf } from "./exercise-traits.js";
 import type {
@@ -124,7 +126,12 @@ export function fitsSlot(
   traits: ExerciseTraits,
 ): boolean {
   const f = slot.filter;
-  if (exercise.status !== "active" || exercise.kind !== "strength")
+  // Only a place made for jumps takes them, and only the common ones.
+  const jump =
+    f.patterns.includes("plyo") &&
+    exercise.kind === "plyometric" &&
+    exerciseTier(exercise.exercise_id) === "core";
+  if (exercise.status !== "active" || (exercise.kind !== "strength" && !jump))
     return false;
   if (!f.patterns.includes(traits.pattern)) return false;
   if (f.main_ok === true && !traits.main_ok) return false;
@@ -146,7 +153,8 @@ export function fitsSlot(
   }
   if (
     f.primary_muscles_any &&
-    traits.pattern === "isolation_upper" &&
+    (traits.pattern === "isolation_upper" ||
+      traits.pattern === "isolation_lower") &&
     !f.primary_muscles_any.some((m) => exercise.primary_muscles.includes(m))
   )
     return false;
@@ -282,6 +290,78 @@ export function spreadKey(
   return h;
 }
 
+/** Equipment whose weight goes up step by step. */
+const LOADED: ReadonlySet<string> = new Set([
+  "machine",
+  "cable",
+  "barbell",
+  "dumbbells",
+]);
+const BARS: ReadonlySet<string> = new Set(["pull_up_bar", "dip_bars"]);
+
+/**
+ * In a gym a bodyweight, band or kettlebell form comes after the loaded ones,
+ * also for calves and small muscles (was: calf raises without weight next to
+ * the calf machine). Trunk work has its own rule (`trunkRank`); pull-ups and
+ * dips stay equal to machines except for beginners.
+ */
+function substituteInGym(
+  exercise: PlannerExercise,
+  traits: ExerciseTraits,
+  slot: PlannedSlot,
+  profile: PlannerProfile,
+): boolean {
+  const place =
+    slot.filter.place ??
+    (profile.environment === "mixed" ? "home" : profile.environment);
+  if (place !== "gym") return false;
+  if (traits.pattern === "core" || traits.pattern === "carry") return false;
+  // A bridge beats a kickback machine for a spared back: the ranking below
+  // already puts the loaded hip thrust first where nothing is spared.
+  if (traits.pattern === "hip_extension") return false;
+  if (exercise.needs.some((n) => LOADED.has(n))) return false;
+  const barWork =
+    exercise.needs.length > 0 && exercise.needs.every((n) => BARS.has(n));
+  if (barWork) return slot.filter.level_max === "beginner" && traits.compound;
+  return true;
+}
+
+/** Weights and cables; "machine" also stands for an ab wheel or a ball. */
+const TRUNK_LOAD: ReadonlySet<string> = new Set([
+  "cable",
+  "barbell",
+  "dumbbells",
+]);
+
+/** Muscle or strength is what the user trains for. */
+const wantsMuscle = (profile: PlannerProfile): boolean =>
+  [profile.primary_goal, ...profile.secondary_goals].some(
+    (goal) => goal === "muscle_gain" || goal === "strength",
+  );
+
+/**
+ * Trunk work for a user who wants muscle (Kevin 23.12.2026): core exercises
+ * with weight first, so the abs progress like any other muscle; among them
+ * those that bend the trunk before those that turn or hold it, unless the
+ * place leads with another trunk type. 0 = first.
+ */
+function trunkRank(
+  exercise: PlannerExercise,
+  traits: ExerciseTraits,
+  slot: PlannedSlot,
+  profile: PlannerProfile,
+): number {
+  if (traits.pattern !== "core" || !wantsMuscle(profile)) return 0;
+  const loaded =
+    exerciseTier(exercise.exercise_id) === "core" &&
+    exercise.needs.some((n) => TRUNK_LOAD.has(n));
+  if (!loaded) return 2;
+  const types = slot.filter.core_types;
+  // The other trunk day of a core focus: any loaded one.
+  if (types !== null && types[0] !== "flexion") return 0;
+  return traits.core_type === "flexion" ? 0 : 1;
+}
+
 interface Scored {
   exercise: PlannerExercise;
   traits: ExerciseTraits;
@@ -349,6 +429,8 @@ export function rankedCandidates(
   for (const exercise of catalog) {
     const traits = traitsOf(exercise);
     const preferred = preferredIds.has(exercise.exercise_id);
+    // An own exercise comes into a plan when the user names it, never by itself.
+    if (traits.derived && !preferred) continue;
     if (!fitsSlot(slot, exercise, traits)) continue;
     if (!profileOk(slot, exercise, traits, profile, preferred)) continue;
     const why: string[] = [`pattern:${traits.pattern}`];
@@ -358,7 +440,9 @@ export function rankedCandidates(
     );
     const freshRunner =
       profile.modules.running &&
-      slot.role !== "main" &&
+      // Small places and runner places only: on a secondary lift the bonus put
+      // renegade rows before the standard row (Kevin 23.12.2026).
+      (slot.role === "accessory" || slot.runner_slot_type !== null) &&
       runnerTypes.some((t) => !used.has(t));
     if (freshRunner) why.push(`runner_type:${runnerTypes.join("+")}`);
     const mediumAreas = protectedAreas.filter(
@@ -380,6 +464,9 @@ export function rankedCandidates(
       slot.runner_slot_type !== null || slot.filter.patterns.length !== 2
         ? 0
         : Math.max(0, slot.filter.patterns.indexOf(traits.pattern));
+    const tier = exerciseTier(exercise.exercise_id);
+    const trunk = trunkRank(exercise, traits, slot, profile);
+    const trunkOnly = slot.filter.patterns.every((p) => p === "core");
     scored.push({
       exercise,
       traits,
@@ -393,6 +480,7 @@ export function rankedCandidates(
         // runner type first (R-F26-04).
         slot.role === "accessory" ? 0 : patternRank,
         preferred ? 0 : 1,
+        !preferred && tier === "on_request" ? 1 : 0,
         startsBelowEquipment(
           exercise.exercise_id,
           slot.reps_max ?? slot.reps_min,
@@ -400,7 +488,14 @@ export function rankedCandidates(
         )
           ? 1
           : 0,
+        // Before the spared area: only high load is ruled out there, so the
+        // chest press comes before the wall push-up.
+        substituteInGym(exercise, traits, slot, profile) ? 1 : 0,
+        // A place for the trunk alone: before the runner bonus. Where the trunk
+        // shares the place, the bonus keeps it in a runner's plan.
+        trunkOnly ? trunk : 0,
         freshRunner ? 0 : 1,
+        trunkOnly ? 0 : trunk,
         mediumAreas.length,
         trainsItsPattern(exercise, traits) ? 0 : 1,
         // Stresstest 22: the planner knows two stages, so 1–3 years count as
@@ -421,7 +516,8 @@ export function rankedCandidates(
         profile.environment !== "outdoor"
           ? 1
           : 0,
-        STAPLES.has(exercise.exercise_id) ? 0 : 1,
+        tier === "core" ? 0 : 1,
+        slot.role !== "accessory" && !STAPLES.has(exercise.exercise_id) ? 1 : 0,
       ],
     });
   }

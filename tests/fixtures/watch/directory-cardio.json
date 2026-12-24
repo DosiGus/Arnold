@@ -3,24 +3,24 @@
   "min_app_version": "1.0.0",
   "p": "fixture-plan-v1",
   "next": "fixture-push",
-  "v": "11d765a2c414ee7a",
-  "cr": 1,
+  "v": "3aa052c9bfca4e62",
   "days": [
     {
       "id": "fixture-push",
       "n": "Demo Push",
       "c": 2,
       "m": 15,
-      "tag": "\"e31baa01444f1d38e9fe960844d36b54f8b61769330995f59ffac3d3a77e23bc\""
+      "tag": "\"9b2b6f328570c7b235a893de484e7a1b6c7711dafbd986e449d4297065f4d3d7\""
     },
     {
       "id": "fixture-hold",
       "n": "Demo Halten",
       "c": 2,
       "m": 12,
-      "tag": "\"871a7253fa3a9c63bf0e61989f0a1a7fd812b31dfd8f9b7b5c5983b9f6b31fbc\""
+      "tag": "\"24717f770f7b4046cb4e06306bb9dc8a160058140593d112b6e099f4d6f41ecc\""
     }
   ],
+  "cr": 1,
   "cardio": [
     {
       "wd": 3,

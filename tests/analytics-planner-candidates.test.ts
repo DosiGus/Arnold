@@ -21,6 +21,7 @@ import type {
 } from "../src/analytics/planner/types";
 import {
   CATALOG_7_NEW_IDS,
+  CATALOG_8_NEW_IDS,
   STARTER_EXERCISES,
 } from "../src/shared/exercise-starter-catalog";
 import { mulberry32 } from "./analytics-running-week-helpers";
@@ -512,7 +513,9 @@ function rawSlot(
 
 /** The table of the handbook counts the catalog before catalog 7. */
 const HANDBOOK_CATALOG = CATALOG.filter(
-  (e) => !CATALOG_7_NEW_IDS.has(e.exercise_id),
+  (e) =>
+    !CATALOG_7_NEW_IDS.has(e.exercise_id) &&
+    !CATALOG_8_NEW_IDS.has(e.exercise_id),
 );
 const count = (slot: PlannedSlot, p: PlannerProfile) =>
   rankedCandidates(slot, p, HANDBOOK_CATALOG, []).length;

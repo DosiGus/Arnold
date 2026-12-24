@@ -1194,10 +1194,13 @@ export function mergeProfile(
     else if (value === null || (Array.isArray(value) && value.length === 0))
       delete training[key];
     else if (key === "run" && patch.training?.run) {
-      const { reference, ...answers } = patch.training.run;
+      const { reference, jumps, ...answers } = patch.training.run;
       const run = { ...before.training.run, ...answers };
       if (reference === null) delete run.reference;
       else if (reference !== undefined) run.reference = reference;
+      // Taken back: the row has no key, as if never asked.
+      if (jumps === null) delete run.jumps;
+      else if (jumps !== undefined) run.jumps = jumps;
       if (run.aims?.length === 0) delete run.aims;
       training.run = run;
     } else

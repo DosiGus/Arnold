@@ -22,34 +22,6 @@
         "b": "bodyweight_only"
       },
       "s": [[2, 40, null]]
-    },
-    {
-      "id": "fixture-bench",
-      "n": "Demo Bankdrücken",
-      "g": 2500,
-      "l": {
-        "b": "total"
-      },
-      "s": []
-    },
-    {
-      "id": "fixture-curl",
-      "n": "Demo Curls alternierend",
-      "g": 2000,
-      "l": {
-        "b": "per_implement",
-        "s": "pro Hantel"
-      },
-      "s": []
-    },
-    {
-      "id": "fixture-pullup",
-      "n": "Demo Klimmzüge",
-      "g": 2500,
-      "l": {
-        "b": "bodyweight_only"
-      },
-      "s": []
     }
   ],
   "items": [
@@ -58,7 +30,6 @@
       "c": 0,
       "r": 60,
       "rr": null,
-      "a": [2, 3, 4],
       "hs": 30,
       "sg": 1
     },
@@ -67,7 +38,6 @@
       "c": 1,
       "r": 60,
       "rr": null,
-      "a": [2, 3, 4],
       "hs": 40,
       "sg": 1
     }

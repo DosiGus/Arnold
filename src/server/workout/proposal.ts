@@ -10,6 +10,7 @@ import {
   recommendProgression,
   weightStep,
 } from "../../analytics/progression.js";
+import { starterExercise } from "../../shared/exercise-starter-catalog.js";
 import { warmupSets } from "../../analytics/warmup.js";
 import { traitsOf } from "../../analytics/planner/exercise-traits.js";
 import {
@@ -76,20 +77,28 @@ function lighterVersions(data: Data): Set<string> {
 /**
  * True for a hold exercise (plank, wall sit): the plan item gives a hold time,
  * or the exercise is measured in seconds (`traitsOf(...).measure`). Such sets
- * are saved with `reps = 0` and `duration_s`. Own exercises count as holds
- * only through their plan item.
+ * are saved with `reps = 0` and `duration_s`. An own exercise is a hold
+ * through its plan item or as the movement `hold`.
  */
 export function isHoldExercise(
-  exerciseId: string,
-  item?: Pick<ArnoldPlanItem, "target_seconds">,
+  exercise: Pick<ArnoldExercise, "exercise_id" | "family_key">,
+  item?: Pick<ArnoldPlanItem, "target_seconds"> &
+    Partial<Pick<ArnoldPlanItem, "rep_min" | "rep_max">>,
 ): boolean {
   if (item?.target_seconds !== undefined) return true;
+  // "hold" may be free text of an older own exercise: a position that counts
+  // repetitions decides. (On a catalog hold, reps mean seconds, as ever.)
+  if (
+    (item?.rep_min != null || item?.rep_max != null) &&
+    starterExercise(exercise.exercise_id) === undefined
+  )
+    return false;
   return (
     traitsOf({
-      exercise_id: exerciseId,
+      exercise_id: exercise.exercise_id,
       name_de: "",
       status: "active",
-      family_key: "",
+      family_key: exercise.family_key,
       muscle_group: "",
       primary_muscles: [],
       secondary_muscles: [],
@@ -100,6 +109,25 @@ export function isHoldExercise(
       default_execution_mode: null,
     }).measure === "seconds"
   );
+}
+
+/**
+ * An own exercise as its logged sets count it: with repetitions logged, the
+ * family "hold" was only a word (older versions took any text there).
+ */
+export function asCounted<
+  E extends Pick<ArnoldExercise, "exercise_id" | "family_key">,
+>(data: Pick<ArnoldDataset, "sets">, exercise: E): E {
+  return exercise.family_key === "hold" &&
+    starterExercise(exercise.exercise_id) === undefined &&
+    data.sets.some(
+      (s) =>
+        s.exercise_id === exercise.exercise_id &&
+        s.status === "active" &&
+        s.reps > 0,
+    )
+    ? { ...exercise, family_key: "" }
+    : exercise;
 }
 
 /**
@@ -318,7 +346,7 @@ export function proposeExercise(
   const last = all.find((s) => !s.lighter);
   const lighterWeek =
     item !== undefined && lighterVersions(data).has(item.plan_version_id);
-  const hold = isHoldExercise(exercise.exercise_id, item);
+  const hold = isHoldExercise(asCounted(data, exercise), item);
   const base = {
     plan_item_id: item?.plan_item_id ?? null,
     exercise_id: exercise.exercise_id,

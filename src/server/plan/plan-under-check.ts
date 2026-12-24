@@ -14,6 +14,10 @@
  * so it comes from `rules.slot_ids`: in the write path from the model that
  * is not stored yet, in the read path from the stored rows (Handbuch 4.6).
  *
+ * The warm-up of the runs is not stored: with the scaffold of a plan that has
+ * it (`run/routine.ts`), each run brings its mobility and drills as an entry
+ * of kind `warmup`, so the check sees the real exercises.
+ *
  * Known gap (OR-58, contract change pending): the ground contacts of jump
  * drills in a mobility warm-up are not part of `PlanUnderCheck.mobility`, so
  * they do not reach the leg load.
@@ -39,6 +43,7 @@ import type {
   PlanEdit,
   TrainingPlanVersion,
 } from "../../shared/plan-contract.js";
+import { planRunRoutines } from "../run/routine.js";
 import { catalogForPlanner } from "./planner-profile.js";
 
 /**
@@ -302,7 +307,7 @@ const isoDay = (value: number | null | undefined): IsoWeekday | null =>
 /** The check input of one version (Handbuch 4.4, 4.6). */
 export function planUnderCheck(
   version: TrainingPlanVersion,
-  rules: Pick<CheckRules, "slot_ids">,
+  rules: Pick<CheckRules, "slot_ids"> & Partial<Pick<CheckRules, "scaffold">>,
   exercises: readonly ArnoldExercise[],
 ): PlanUnderCheck {
   const planner = new Map<string, PlannerExercise>(
@@ -448,6 +453,35 @@ export function planUnderCheck(
         }),
       };
     });
+
+  for (const { session, routine } of planRunRoutines(
+    rules.scaffold,
+    activeRuns,
+  )) {
+    const parts = [routine.before, routine.drills].filter((p) => p !== null);
+    if (!parts.length) continue;
+    const run = runs.find((r) => r.session_id === session.session_id)!;
+    mobility.push({
+      session_id: session.session_id,
+      kind: "warmup",
+      weekdays: run.weekday === null ? [] : [run.weekday],
+      minutes: parts.reduce((sum, p) => sum + p.minutes, 0),
+      after_session_id: null,
+      before_session_id: session.session_id,
+      exercises: parts.flatMap((p) =>
+        p.items.map((item) => {
+          const entry = mobilityExercise(item.exercise_id)!;
+          return {
+            exercise_id: item.exercise_id,
+            areas: [...entry.areas],
+            mode: entry.mode,
+            seconds: item.seconds,
+            timing_use: entry.timing_use,
+          };
+        }),
+      ),
+    });
+  }
 
   return {
     plan_version_id: version.plan_version_id,

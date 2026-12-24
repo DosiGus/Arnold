@@ -895,6 +895,39 @@ export const RunErrorCodeSchema = z.enum(RUN_ERROR_CODES);
 export type RunErrorCode = z.infer<typeof RunErrorCodeSchema>;
 
 const nullableInt = int.nullable();
+
+/**
+ * The exercises around a planned run (`src/analytics/running/run-routine.ts`):
+ * mobility before, running drills before the fast part, voluntary mobility
+ * afterwards. Derived on every read, never stored and never part of the
+ * minutes of the run. Seconds are per side; the cue text is in the catalog.
+ */
+export const RunRoutineItemSchema = z.strictObject({
+  exercise_id: z.string(),
+  name: z.string(),
+  seconds: positive,
+  sides: z.union([z.literal(1), z.literal(2)]),
+  /** About so many repetitions per side; absent for holds and flows. */
+  reps: positive.optional(),
+});
+export type RunRoutineItem = z.infer<typeof RunRoutineItemSchema>;
+export const RunRoutinePartSchema = z.strictObject({
+  minutes: positive,
+  items: z.array(RunRoutineItemSchema).min(1),
+});
+export type RunRoutinePart = z.infer<typeof RunRoutinePartSchema>;
+export const RunRoutineSchema = z.strictObject({
+  /** Null right after strength training: the user is warm already. */
+  before: RunRoutinePartSchema.nullable(),
+  /** Running drills ("Lauf-ABC"): after the running-in, never cold. */
+  drills: RunRoutinePartSchema.extend({
+    when: z.enum(["run_in", "easy_start", "strides"]),
+  }).nullable(),
+  /** Always voluntary. */
+  after: RunRoutinePartSchema,
+});
+export type RunRoutine = z.infer<typeof RunRoutineSchema>;
+
 /** A value Arnold does not have, and why. */
 export const RunUnknownSchema = z.strictObject({
   field: z.string(),
@@ -1042,6 +1075,8 @@ export const RunAnalysisResponseSchema = z.strictObject({
     .strictObject({
       view: RunViewSchema,
       metrics: z.record(z.string(), z.unknown()),
+      /** A planned run of a plan that has it (planner pl-2 on). */
+      routine: RunRoutineSchema.optional(),
     })
     .nullable(),
   weeks: z.array(

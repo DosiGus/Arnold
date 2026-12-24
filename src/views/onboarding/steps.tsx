@@ -34,6 +34,7 @@ import {
   type OpenPanel,
   type ProposalEditor,
 } from "./proposal-exercises.js";
+import { RunRoutineFolds } from "./run-routine.js";
 import { usePlanEdit } from "./use-plan-edit.js";
 import {
   GOAL_LABEL,
@@ -2736,6 +2737,11 @@ export function PlanOverview({
             </ul>
           )}
         </AnimateLayout>
+        {open && d.routine && (
+          <div className="border-t border-subtle px-4 py-3">
+            <RunRoutineFolds routine={d.routine} />
+          </div>
+        )}
         {open && dayPicker?.(d)}
         {finisher && d.kind === "strength" && (
           <div className="px-4 pb-3">

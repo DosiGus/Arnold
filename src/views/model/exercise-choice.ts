@@ -3,13 +3,11 @@
  * server offers (`get_exercise_alternatives`, which alone decides what is
  * allowed), usual exercises first, and the targets a new exercise starts with.
  */
-import {
-  commonness,
-  compareRanks,
-} from "../../shared/exercise-alternatives.js";
 import type { ExerciseAlternatives } from "../../shared/exercise-alternatives-contract.js";
 import { searchKey } from "../../shared/exercise-search.js";
 import {
+  EXERCISE_LEVELS,
+  LATER_CATALOG_IDS,
   starterExercise,
   type MuscleGroup,
   type StarterExercise,
@@ -58,6 +56,25 @@ export function candidatesOf(
       : [];
   });
 }
+
+/**
+ * How usual an exercise is in a gym, from the catalog's own fields, compared
+ * in order (higher first): the basic lifts (`featured`), then the easier
+ * level, then the catalog before its later special variants.
+ */
+const commonness = (
+  e: Pick<StarterExercise, "exercise_id" | "featured" | "level">,
+): number[] => [
+  Number(e.featured),
+  -EXERCISE_LEVELS.indexOf(e.level),
+  Number(!LATER_CATALOG_IDS.has(e.exercise_id)),
+];
+
+/** Sorts two rank lists, higher first. */
+const compareRanks = (a: number[], b: number[]) => {
+  const at = a.findIndex((value, i) => value !== b[i]);
+  return at < 0 ? 0 : b[at] - a[at];
+};
 
 /** Basic lifts first, then easier, then older catalog; ties keep its order. */
 const usualFirst = (list: readonly Candidate[]) =>

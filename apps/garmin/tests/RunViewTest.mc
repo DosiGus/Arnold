@@ -320,7 +320,7 @@ function startAndStopOpenThePauseMenu(logger as Logger) as Boolean {
     var menu = nav.last();
     Test.assert(menu.title().equals(HomeScreen.text(Rez.Strings.RunPaused)));
     var labels = menu.labels();
-    Test.assertEqual(labels.size(), 3);
+    Test.assertEqual(labels.size(), Touch.only() ? 4 : 3);
     Test.assert(labels[0].equals(HomeScreen.text(Rez.Strings.RunContinue)) && labels[1].equals(HomeScreen.text(Rez.Strings.RunSave)) && labels[2].equals(HomeScreen.text(Rez.Strings.RunDiscard)));
     Test.assertEqual(menu.first(), 0);
     // BACK in the menu: it closes, the run stays paused (START opens the menu again)

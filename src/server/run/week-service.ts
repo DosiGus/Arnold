@@ -39,6 +39,7 @@ import {
   type AuditEvent,
   type EntityChange,
 } from "../workout/infrastructure.js";
+import { planRunRoutineText } from "./routine.js";
 import { errorBody, type RunService } from "./service.js";
 import {
   WINDOW_DAYS,
@@ -374,6 +375,17 @@ export class RunWeekService {
   /* ------------------------------------------------------------- view */
 
   async view(raw: unknown, context?: unknown): Promise<RunWeekResponse> {
+    return (await this.viewForChat(raw, context)).week;
+  }
+
+  /**
+   * The week, and what belongs around the plan's runs in words for the chat
+   * ("" for a plan without a run routine). One read for both.
+   */
+  async viewForChat(
+    raw: unknown,
+    context?: unknown,
+  ): Promise<{ week: RunWeekResponse; run_routines: string }> {
     await this.runs.actor(context);
     const input = GetRunWeekInputSchema.parse(raw);
     const data = await this.runs.options.store.read();
@@ -418,7 +430,7 @@ export class RunWeekService {
         notes.push({ code: "no_suggestions", text: error.message });
       }
     }
-    return RunWeekResponseSchema.parse({
+    const week = RunWeekResponseSchema.parse({
       today,
       week_start: from,
       week_end: to,
@@ -458,5 +470,9 @@ export class RunWeekService {
       suggestions,
       notes,
     });
+    return {
+      week,
+      run_routines: planRunRoutineText(active?.plan.week_scaffold, sessions),
+    };
   }
 }

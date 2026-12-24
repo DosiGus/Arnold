@@ -24,6 +24,7 @@ import type {
 } from "../../shared/run-contract.js";
 import { RunAnalysisResponseSchema } from "../../shared/run-contract.js";
 import { runInputsOf } from "../../analytics/run-records.js";
+import { routineOfPlannedRun } from "./routine.js";
 import { localDay, runView } from "./views.js";
 import type { z } from "zod";
 
@@ -93,12 +94,14 @@ export function analyseRuns(
     );
     if (workout.status !== "completed")
       notes.push("Der Lauf ist nicht abgeschlossen: keine Kennzahlen.");
+    const routine = routineOfPlannedRun(data, workout, run);
     return RunAnalysisResponseSchema.parse({
       view: "run",
       reference_date: workout.workout_date_local,
       run: {
         view: runView(workout, run, segments),
         metrics: JSON.parse(JSON.stringify(metrics)),
+        ...(routine ? { routine } : {}),
       },
       weeks: [],
       load_ratio: null,

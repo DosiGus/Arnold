@@ -610,8 +610,21 @@ describe("measure of a pick (B-03)", () => {
   it("a repetitions exercise on a hold place gets the role's range, a hold on a reps place its seconds", () => {
     let holdPlace = false;
     let repsPlace = false;
-    for (let i = 0; i < 40 && !(holdPlace && repsPlace); i++) {
-      const s = setup(randomProfileOf("free", i));
+    // Holds are rarer since abs with weight come first (23.12.2026).
+    for (let i = 0; i < 300 && !(holdPlace && repsPlace); i++) {
+      const profile = randomProfileOf("free", i);
+      // Some random profiles contradict themselves: no scaffold, no check.
+      if (
+        buildStoredScaffold({
+          profile,
+          mode: "onboarding",
+          catalog: CATALOG,
+          plan_start_local: MONDAY.slice(0, 10),
+          now: new Date(MONDAY),
+        }).status !== "ok"
+      )
+        continue;
+      const s = setup(profile);
       const slots = s.scaffold.template.sessions.flatMap((x) => x.slots);
       const itemOf = (
         plan: ReturnType<typeof buildPlanFromPicks>,

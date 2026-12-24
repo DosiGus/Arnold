@@ -1583,7 +1583,11 @@ export function cardPlanFrom(
       ? minutes
       : null;
   };
+  const routineOf = (sessionId: string) =>
+    insights?.run_routines?.find((g) => g.session_ids.includes(sessionId))
+      ?.routine;
   const runs: PlanDay[] = activeRuns.map((r) => {
+    const routine = routineOf(r.session_id);
     const rows = runRowsOf(r);
     const now = thisWeekOf(r);
     if (now !== null) {
@@ -1607,6 +1611,7 @@ export function cardPlanFrom(
       weekday: r.preferred_weekday ?? null,
       runType: r.run_type,
       ...(rows.summary ? { summary: rows.summary } : {}),
+      ...(routine ? { routine } : {}),
       exercises: rows.items.map((item, i) => ({
         id: `${r.plan_run_session_id}-${i}`,
         name: item.name,

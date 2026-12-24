@@ -5,7 +5,6 @@
  */
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { similarExercises } from "../src/shared/exercise-alternatives";
 import { STARTER_EXERCISES } from "../src/shared/exercise-starter-catalog";
 import {
   candidatesOf,
@@ -52,20 +51,6 @@ const before = (list: string[], a: string, b: string) => {
   expect(list).toContain(a);
   if (list.includes(b)) expect(list.indexOf(a)).toBeLessThan(list.indexOf(b));
 };
-
-describe("swap list: closest muscles, then usual ones (G2)", () => {
-  it("puts the usual lift before the rare one of the same muscles", () => {
-    before(ids(similarExercises("deadlift")), "romanian-deadlift", "rack-pull");
-    expect(ids(similarExercises("barbell-row"))[0]).toBe("one-arm-row");
-    expect(ids(similarExercises("pendlay-row"))).toContain("barbell-row");
-  });
-
-  it("keeps the closest muscles before the more usual lift", () => {
-    const list = ids(similarExercises("hip-thrust"));
-    expect(list).toContain("glute-bridge");
-    before(list, "glute-bridge", "romanian-deadlift");
-  });
-});
 
 /** The server's offer of these catalog exercises, as the card reads it. */
 const offerOf = (exerciseIds: readonly string[]) =>

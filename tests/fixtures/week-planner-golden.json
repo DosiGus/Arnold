@@ -3,8 +3,8 @@
     "priority": "strength",
     "template": ["Kh", "R", "Kl", "R", "Kh", "R", "R"],
     "standard_week": ["Kh", "R", "Kl", "R", "Kh", "R", "R"],
-    "leg_sets": [5, 0, 2, 0, 5, 0, 0],
-    "leg_sets_per_week": 12,
+    "leg_sets": [5, 0, 3, 0, 5, 0, 0],
+    "leg_sets_per_week": 13,
     "hard_units": 2,
     "runs": [],
     "sessions": ["1:fb_a:heavy", "3:fb_light:light", "5:fb_b:heavy"],
@@ -32,7 +32,7 @@
     "priority": "strength",
     "template": ["Kl", "R", "Kl", "R", "Kh", "R", "Le"],
     "standard_week": ["Kl", "R", "Kl", "R", "Kh", "R", "Le"],
-    "leg_sets": [3, 0, 3, 0, 7, 0, 0],
+    "leg_sets": [2, 0, 3, 0, 8, 0, 0],
     "leg_sets_per_week": 13,
     "hard_units": 1,
     "runs": [
@@ -50,7 +50,7 @@
     "priority": "strength",
     "template": ["Kl", "R", "Kl", "R", "Kh", "R", "Le"],
     "standard_week": ["Kl", "R", "Kl", "R", "Kh", "R", "Le"],
-    "leg_sets": [3, 0, 3, 0, 7, 0, 0],
+    "leg_sets": [2, 0, 3, 0, 8, 0, 0],
     "leg_sets_per_week": 13,
     "hard_units": 1,
     "runs": [
@@ -68,8 +68,8 @@
     "priority": "balanced",
     "template": ["K0", "Kh", "K0", "Lh", "Kl", "Le", "R"],
     "standard_week": ["K0", "Kh", "K0", "Lh", "Kl", "Le", "R"],
-    "leg_sets": [0, 8, 0, 0, 5, 0, 0],
-    "leg_sets_per_week": 13,
+    "leg_sets": [0, 11, 0, 0, 5, 0, 0],
+    "leg_sets_per_week": 16,
     "hard_units": 2,
     "runs": [
       {
@@ -96,8 +96,8 @@
     "priority": "running",
     "template": ["Lh", "Kl", "Kh", "R", "Le", "Llang", "R"],
     "standard_week": ["Lh", "Kl", "Kh", "R", "Le", "Llang", "R"],
-    "leg_sets": [0, 3, 7, 0, 0, 0, 0],
-    "leg_sets_per_week": 10,
+    "leg_sets": [0, 4, 7, 0, 0, 0, 0],
+    "leg_sets_per_week": 11,
     "hard_units": 2,
     "runs": [
       {
@@ -146,7 +146,7 @@
       "5:lower_light:light"
     ],
     "feasibility": "ok:",
-    "notices": ["superset_for_time"]
+    "notices": []
   },
   "B07-combine": {
     "priority": "strength",
@@ -181,8 +181,8 @@
     "priority": "running",
     "template": ["Lh", "Le+Kr", "R", "Kh", "R", "Llang", "R"],
     "standard_week": ["Lh", "Kl+Le", "R", "Kh", "R", "Llang", "R"],
-    "leg_sets": [0, 2, 0, 5, 0, 0, 0],
-    "leg_sets_per_week": 7,
+    "leg_sets": [0, 2, 0, 7, 0, 0, 0],
+    "leg_sets_per_week": 9,
     "hard_units": 2,
     "runs": [
       {
@@ -209,7 +209,7 @@
     "priority": "strength",
     "template": ["K0", "Kh", "K0", "Kh", "K0", "Kh", "R"],
     "standard_week": ["K0", "Kh", "K0", "Kh", "K0", "Kl", "R"],
-    "leg_sets": [0, 8, 0, 6, 0, 2, 0],
+    "leg_sets": [0, 6, 0, 8, 0, 2, 0],
     "leg_sets_per_week": 16,
     "hard_units": 3,
     "runs": [],
@@ -228,7 +228,7 @@
     "priority": "strength",
     "template": ["K0", "Kh", "K0", "Kh", "K0", "Kh", "R"],
     "standard_week": ["K0", "Kh", "K0", "Kh", "K0", "Kl", "R"],
-    "leg_sets": [0, 8, 0, 6, 0, 2, 0],
+    "leg_sets": [0, 6, 0, 8, 0, 2, 0],
     "leg_sets_per_week": 16,
     "hard_units": 3,
     "runs": [],
@@ -259,8 +259,8 @@
     "priority": "strength",
     "template": ["Kh", "R", "K0+Le", "R", "Kl+Le", "R", "R"],
     "standard_week": ["Kh", "R", "K0+Le", "R", "Kl+Le", "R", "R"],
-    "leg_sets": [8, 0, 0, 0, 3, 0, 0],
-    "leg_sets_per_week": 11,
+    "leg_sets": [8, 0, 0, 0, 4, 0, 0],
+    "leg_sets_per_week": 12,
     "hard_units": 1,
     "runs": [
       {
@@ -322,7 +322,7 @@
     "priority": "strength",
     "template": ["Kl", "R", "Kl", "R", "Kh", "R", "Le"],
     "standard_week": ["Kl", "R", "Kl", "R", "Kh", "R", "Le"],
-    "leg_sets": [3, 0, 3, 0, 7, 0, 0],
+    "leg_sets": [2, 0, 3, 0, 8, 0, 0],
     "leg_sets_per_week": 13,
     "hard_units": 1,
     "runs": [
@@ -340,7 +340,7 @@
     "priority": "strength",
     "template": ["Kl", "R", "Kl", "R", "Kh", "R", "Le"],
     "standard_week": ["Kl", "R", "Kl", "R", "Kh", "R", "Le"],
-    "leg_sets": [3, 0, 3, 0, 7, 0, 0],
+    "leg_sets": [2, 0, 3, 0, 8, 0, 0],
     "leg_sets_per_week": 13,
     "hard_units": 1,
     "runs": [
@@ -589,8 +589,8 @@
     "priority": "balanced",
     "template": ["Kl", "Le", "R", "R", "Lh", "R", "Kh"],
     "standard_week": ["Kl", "Le", "R", "R", "Lh", "R", "Kh"],
-    "leg_sets": [3, 0, 0, 0, 0, 0, 6],
-    "leg_sets_per_week": 9,
+    "leg_sets": [2, 0, 0, 0, 0, 0, 6],
+    "leg_sets_per_week": 8,
     "hard_units": 2,
     "runs": [
       {
@@ -629,8 +629,8 @@
     "priority": "balanced",
     "template": ["Kh", "R", "Le", "R", "Kl", "R", "R"],
     "standard_week": ["Kh", "R", "Le", "R", "Kl", "R", "R"],
-    "leg_sets": [7, 0, 0, 0, 3, 0, 0],
-    "leg_sets_per_week": 10,
+    "leg_sets": [7, 0, 0, 0, 2, 0, 0],
+    "leg_sets_per_week": 9,
     "hard_units": 1,
     "runs": [
       {
@@ -647,8 +647,8 @@
     "priority": "balanced",
     "template": ["Kh", "R", "Le", "R", "Kl", "R", "R"],
     "standard_week": ["Kh", "R", "Le", "R", "Kl", "R", "R"],
-    "leg_sets": [7, 0, 0, 0, 3, 0, 0],
-    "leg_sets_per_week": 10,
+    "leg_sets": [7, 0, 0, 0, 2, 0, 0],
+    "leg_sets_per_week": 9,
     "hard_units": 1,
     "runs": [
       {
@@ -693,8 +693,8 @@
     "priority": "running",
     "template": ["Lh", "Kl", "Kh", "R", "Le", "Llang", "R"],
     "standard_week": ["Lh", "Kl", "Kh", "R", "Le", "Llang", "R"],
-    "leg_sets": [0, 3, 7, 0, 0, 0, 0],
-    "leg_sets_per_week": 10,
+    "leg_sets": [0, 4, 7, 0, 0, 0, 0],
+    "leg_sets_per_week": 11,
     "hard_units": 2,
     "runs": [
       {
@@ -726,7 +726,7 @@
     "hard_units": 2,
     "runs": [],
     "sessions": ["1:fb_a:heavy", "3:fb_light:light", "5:fb_b:heavy"],
-    "feasibility": "tight:strength_sets_below_minimum",
+    "feasibility": "ok:",
     "notices": [
       "pattern_week_uncovered",
       "pattern_week_uncovered",
@@ -764,8 +764,8 @@
     "priority": "balanced",
     "template": ["Kl", "Le", "R", "R", "Lh", "R", "Kh"],
     "standard_week": ["Kl", "Le", "R", "R", "Lh", "R", "Kh"],
-    "leg_sets": [2, 0, 0, 0, 0, 0, 5],
-    "leg_sets_per_week": 7,
+    "leg_sets": [4, 0, 0, 0, 0, 0, 5],
+    "leg_sets_per_week": 9,
     "hard_units": 2,
     "runs": [
       {
@@ -799,8 +799,8 @@
     "priority": "balanced",
     "template": ["Kl", "Le", "R", "R", "Le", "R", "Kh"],
     "standard_week": ["Kl", "Le", "R", "R", "Le", "R", "Kh"],
-    "leg_sets": [4, 0, 0, 0, 0, 0, 6],
-    "leg_sets_per_week": 10,
+    "leg_sets": [4, 0, 0, 0, 0, 0, 7],
+    "leg_sets_per_week": 11,
     "hard_units": 1,
     "runs": [
       {
@@ -822,7 +822,7 @@
     "priority": "strength",
     "template": ["Kl", "R", "Kl", "R", "Kh", "R", "Le"],
     "standard_week": ["Kl", "R", "Kl", "R", "Kh", "R", "Le"],
-    "leg_sets": [3, 0, 3, 0, 7, 0, 0],
+    "leg_sets": [2, 0, 3, 0, 8, 0, 0],
     "leg_sets_per_week": 13,
     "hard_units": 1,
     "runs": [

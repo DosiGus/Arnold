@@ -150,7 +150,6 @@ import { keepNamedLifts } from "./named-lifts.js";
 import { createPlannerProfileSource } from "./planner-source.js";
 import { warmupSets } from "../../analytics/warmup.js";
 import { weightStep } from "../../analytics/progression.js";
-import { similarExercises } from "../../shared/exercise-alternatives.js";
 import {
   highLoadIds,
   traitRowOf,
@@ -174,8 +173,8 @@ import {
   MUSCLE_LABEL,
   type Muscle,
   type MuscleGroup,
-  STARTER_EXERCISES,
   exercisesFor,
+  STARTER_EXERCISES,
   starterExercise,
 } from "../../shared/exercise-starter-catalog.js";
 import {
@@ -195,10 +194,19 @@ import {
   withPlannedTarget,
 } from "../../analytics/planner/template-volume.js";
 import { planWhyOf } from "../../analytics/planner/why.js";
+import { runnerStrengthOf } from "../../analytics/planner/template-runner.js";
 import { planLimitsOf } from "../../analytics/planner/plan-limits.js";
 import { countsAsHard } from "../../analytics/planner/run-classes.js";
+import { hasRunnerPlaces } from "../../analytics/planner/template.js";
 import { focusGainOf } from "../../analytics/planner/focus-gain.js";
-import { cappedPullUpReps, pullUpTooHard } from "../../analytics/start-load.js";
+import {
+  cappedPullUpReps,
+  FREE_PULL_UPS,
+  pullUpTooHard,
+} from "../../analytics/start-load.js";
+import { MAX_ALTERNATIVES } from "../../analytics/planner/alternatives.js";
+import { planAlternatives } from "../plan/swaps.js";
+import { shownPullUps } from "../plan/shown-pull-ups.js";
 import type { IsoWeekday, VolumeGroup } from "../../analytics/planner/types.js";
 import {
   buildPlanFromPicks,
@@ -220,6 +228,7 @@ import {
   canonical,
   type PlannedScaffold,
 } from "../plan/scaffold.js";
+import { groupedRunRoutines } from "../run/routine.js";
 import { localDay } from "../run/views.js";
 import type {
   PlanWriteResponse,
@@ -1233,7 +1242,11 @@ export class OnboardingService {
         ),
       });
       const draft = row.status === "draft";
-      const checked = planUnderCheck(plan, { slot_ids }, dataset.exercises);
+      const checked = planUnderCheck(
+        plan,
+        { slot_ids, scaffold },
+        dataset.exercises,
+      );
       // The card shows the plan's whole week, not what is left of it: an
       // active plan is read from the Monday too, with nothing done yet. Its
       // start moves to that Monday only in the week it started in, so later
@@ -1460,6 +1473,10 @@ export class OnboardingService {
         ),
         focus_gained: focusGain(scaffold, dataset, active),
         focus_detail: scaffold.profile.focus_detail ?? [],
+        runner_strength: runnerStrengthOf(
+          catalogForPlanner(dataset),
+          active.map((e) => e.exercise_id),
+        ),
       },
     );
     const items = input.plan.sessions.flatMap((s) => s.items);
@@ -1516,6 +1533,7 @@ export class OnboardingService {
       (id) =>
         dataset.exercises.find((e) => e.exercise_id === id)?.name_de ?? null,
     );
+    const runRoutines = groupedRunRoutines(scaffold, plan.run_sessions);
     return {
       version: PLAN_INSIGHTS_VERSION,
       weekly_sets,
@@ -1529,6 +1547,14 @@ export class OnboardingService {
       ...(why ? { why_de: why } : {}),
       ...(limits.length || keptDays.length
         ? { limits_de: [...keptDays, ...limits].slice(0, 6) }
+        : {}),
+      ...(runRoutines.length
+        ? {
+            run_routines: runRoutines.map((r) => ({
+              session_ids: r.sessions.map((s) => s.session_id),
+              routine: r.routine,
+            })),
+          }
         : {}),
     };
   }
@@ -1941,37 +1967,79 @@ export class OnboardingService {
     const item = session.exercises.find(
       (e) => e.plan_item_id === input.plan_item_id,
     );
+    const dataset = await this.options.read();
+    const row = item
+      ? dataset.planItems.find(
+          (i) =>
+            i.plan_item_id === item.plan_item_id &&
+            i.plan_version_id === plan.plan_version_id,
+        )
+      : null;
+    if (item && !row)
+      throw fail("PLAN_NOT_FOUND", "Dieser Plan ist nicht abrufbar.");
+    // The plan's own profile says where and with what it was built. A plan
+    // without one takes the setup's equipment; without a setup nothing is
+    // known, so nothing is left out for it.
     const training = record?.session.profile.training;
+    const planned =
+      dataset.plans.find((p) => p.plan_version_id === plan.plan_version_id)
+        ?.week_scaffold?.kind === "planned";
     // Without a setup nothing is known about place and equipment: no filter.
     const possible = record
       ? await this.possibleFor(record, plan, session)
       : null;
-    const exclude = [
-      ...session.exercises
-        .filter((e) => e.status === "active")
-        .map((e) => e.exercise_id),
-      ...(training?.avoided_exercise_ids ?? []),
-      // Too much load for an area the user protects: the plan could not be
-      // confirmed with it.
-      ...(record
-        ? highLoadIds(await this.protectedNow(record.session.profile))
-        : []),
-      // A pull-up the user's own maximum cannot carry (N6).
-      ...["pull-up", "chin-up", "weighted-pull-up"].filter((exercise_id) =>
-        pullUpTooHard({ ...item, exercise_id }, training?.known_pull_up),
+    const spared = record
+      ? await this.protectedNow(record.session.profile)
+      : [];
+    const pullUps = training?.known_pull_up;
+    // A pull-up the user's own maximum cannot carry (N6).
+    const tooHard = [...FREE_PULL_UPS].filter((exercise_id) =>
+      pullUpTooHard(
+        { ...item, exercise_id },
+        pullUps,
+        false,
+        shownPullUps(dataset),
       ),
-      // Not possible where the user trains: the setup's own filter.
-      ...(possible
-        ? STARTER_EXERCISES.filter((e) => !possible.has(e.exercise_id)).map(
-            (e) => e.exercise_id,
-          )
-        : []),
-    ];
+    );
     return ExerciseAlternativesSchema.parse({
       ...(item ? { plan_item_id: item.plan_item_id } : {}),
-      alternatives: item ? similarExercises(item.exercise_id, { exclude }) : [],
+      alternatives: row
+        ? planAlternatives(dataset, row, {
+            limit: MAX_ALTERNATIVES,
+            exclude: [...(training?.avoided_exercise_ids ?? []), ...tooHard],
+            pullUpsKnown: pullUps != null,
+            // Too much load for an area the user protects now: the plan could
+            // not be confirmed with it.
+            ...(record ? { spared } : {}),
+            ...(possible && !planned
+              ? {
+                  possible: (e: { exercise_id: string }) =>
+                    possible.has(e.exercise_id) ||
+                    starterExercise(e.exercise_id) === undefined,
+                }
+              : {}),
+          }).map((e) => ({
+            exercise_id: e.exercise_id,
+            name_de: e.name_de,
+            equipment_label:
+              starterExercise(e.exercise_id)?.equipment_label ?? e.equipment,
+          }))
+        : [],
       offered: offeredOf(
-        new Set(exclude),
+        new Set([
+          ...session.exercises
+            .filter((e) => e.status === "active")
+            .map((e) => e.exercise_id),
+          ...(training?.avoided_exercise_ids ?? []),
+          ...highLoadIds(spared),
+          ...tooHard,
+          // Not possible where this session takes place.
+          ...(possible
+            ? STARTER_EXERCISES.filter((e) => !possible.has(e.exercise_id)).map(
+                (e) => e.exercise_id,
+              )
+            : []),
+        ]),
         // Jumps and fast lifts are dosed differently: they are swapped for
         // each other, never added with strength sets and repetitions.
         ((item && starterExercise(item.exercise_id)?.kind) ?? "strength") !==
@@ -3021,6 +3089,7 @@ export class OnboardingService {
         exercises,
         profile.training.known_pull_up,
         named,
+        shownPullUps(dataset),
       );
       const loaded: BuiltPlan = {
         ...eased,
@@ -3924,6 +3993,7 @@ function focusGain(
         exercise_id: e.exercise_id,
         sets: e.target_sets ?? null,
       })),
+      { runner_places: hasRunnerPlaces(scaffold.template) },
     );
   } catch {
     // The text then promises nothing; the check has its own failure path.

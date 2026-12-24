@@ -9,7 +9,7 @@
  *
  * Nothing is computed here: proposals come from proposeSession (progression,
  * else last time, else plan), the next day from nextSession, alternatives
- * from similarExercises, steps from weightStep. Unknown values stay unknown
+ * from planAlternatives (the plan card's list), steps from weightStep. Unknown values stay unknown
  * (null, and named in `x`), never 0.
  */
 import { createHash } from "node:crypto";
@@ -46,8 +46,7 @@ import {
   minutesWithin,
   trainingView,
 } from "../plan/adjustment-rules.js";
-import { similarExercises } from "../../analytics/alternatives.js";
-import { swapAllowed } from "./swaps.js";
+import { planAlternatives } from "../plan/swaps.js";
 import { weightStep } from "../../analytics/progression.js";
 import {
   exerciseGoalMarks,
@@ -166,7 +165,6 @@ function sessionBody(
     dataset.planItems.map((i) => [i.plan_item_id, i]),
   );
   const goals = exerciseGoalMarks(dataset);
-  const allowed = swapAllowed(dataset, proposal.plan_version_id);
   const cat: WatchCatalogEntry[] = [];
   const index = new Map<string, number>();
   const add = (exercise: ArnoldExercise, proposed: ProposedExercise) => {
@@ -190,13 +188,12 @@ function sessionBody(
   // exercise planned twice on one day keeps its first position's proposal.
   const main = planned.map(({ exercise, proposed }) => add(exercise, proposed));
   const sessionItems = planned.map(({ proposed, exercise, item }, i) => {
-    const alternatives = similarExercises(
-      dataset.exercises,
-      exercise.exercise_id,
-    )
-      .filter(allowed)
-      .slice(0, MAX_ALTERNATIVES)
-      .map((alt) => add(alt, proposeExercise(dataset, alt, undefined)));
+    // The card's list, so both say the same. The watch keeps the unit of the
+    // position: a hold instead of repetitions would count ten seconds.
+    const alternatives = planAlternatives(dataset, item, {
+      limit: MAX_ALTERNATIVES,
+      sameMeasure: true,
+    }).map((alt) => add(alt, proposeExercise(dataset, alt, undefined)));
     const last = pastSessions(dataset, exercise.exercise_id)[0];
     const hint = progressionHint(proposed.progression, lang);
     const lastText = last

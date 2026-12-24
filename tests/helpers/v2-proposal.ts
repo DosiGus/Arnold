@@ -48,7 +48,8 @@ export const MIXED: Training = {
   run_placement: "combine",
 };
 
-export async function proposedPlan(training: Training) {
+/** `built`: Arnold builds the plan itself, as the setup does in the chat. */
+export async function proposedPlan(training: Training, built = false) {
   const dataset = {
     ...planFixtureDataset("empty"),
     exercises: STARTER_EXERCISES.map((e) =>
@@ -79,24 +80,29 @@ export async function proposedPlan(training: Training) {
     },
   });
   if (!saved.ok) throw new Error(`profile: ${JSON.stringify(saved.error)}`);
-  const asked = await service.requestPlanProposal({ request_id: rid() });
-  if (!asked.ok) throw new Error(`request: ${JSON.stringify(asked.error)}`);
-  const brief = (await service.getBrief({})) as OnboardingBrief;
-  const picks = (brief.week_plan?.sessions ?? []).flatMap((s) =>
-    s.slots.flatMap((x) =>
-      x.candidates.length
-        ? [{ slot_id: x.slot_id, exercise_id: x.candidates[0]!.exercise_id }]
-        : [],
-    ),
-  );
-  const done = await service.submitPlanProposal({
-    request_id: rid(),
-    name: "Arnold-Plan",
-    origin: "ai_proposal",
-    sessions: [],
-    picks,
-  });
-  if (!done.ok) throw new Error(`submit: ${JSON.stringify(done.error)}`);
+  if (built) {
+    const own = await service.buildPlanProposal({ request_id: rid() });
+    if (!own.ok) throw new Error(`build: ${JSON.stringify(own.error)}`);
+  } else {
+    const asked = await service.requestPlanProposal({ request_id: rid() });
+    if (!asked.ok) throw new Error(`request: ${JSON.stringify(asked.error)}`);
+    const brief = (await service.getBrief({})) as OnboardingBrief;
+    const picks = (brief.week_plan?.sessions ?? []).flatMap((s) =>
+      s.slots.flatMap((x) =>
+        x.candidates.length
+          ? [{ slot_id: x.slot_id, exercise_id: x.candidates[0]!.exercise_id }]
+          : [],
+      ),
+    );
+    const done = await service.submitPlanProposal({
+      request_id: rid(),
+      name: "Arnold-Plan",
+      origin: "ai_proposal",
+      sessions: [],
+      picks,
+    });
+    if (!done.ok) throw new Error(`submit: ${JSON.stringify(done.error)}`);
+  }
 
   const state = () => service.getOnboardingState({});
   /** One `update_plan_draft` call against the current revision. */

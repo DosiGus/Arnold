@@ -8,6 +8,11 @@ import {
 } from "./recap-contract.js";
 import { StrengthAdviceSchema } from "../analytics/strength-advice.js";
 import {
+  EXERCISE_KINDS,
+  EXERCISE_MECHANICS,
+  MUSCLES,
+} from "./exercise-starter-catalog.js";
+import {
   ArnoldBodyWeightSchema,
   ArnoldGoalKindSchema,
   ArnoldGoalSchema,
@@ -22,6 +27,35 @@ import {
   ArnoldLoadBasisSchema,
   ArnoldExecutionModeSchema,
 } from "./arnold-schema-v1.js";
+
+/**
+ * The movements of the catalog (`family_key`): what an own exercise is
+ * described with, so the planner and the swaps read it like any other.
+ */
+export const OWN_MOVEMENTS = [
+  "press",
+  "fly",
+  "raise",
+  "extension",
+  "curl",
+  "pull",
+  "row",
+  "shrug",
+  "squat",
+  "lunge",
+  "hinge",
+  "abduction",
+  "adduction",
+  "flexion",
+  "rotation",
+  "stability",
+  "hold",
+  "carry",
+  "jump",
+  "throw",
+  "olympic",
+] as const;
+export type OwnMovement = (typeof OWN_MOVEMENTS)[number];
 
 const request = { request_id: z.string().min(1).max(128) };
 /** Session RPE, 0 to 10 (ARN-WP). Only what the user said, never estimated. */
@@ -468,14 +502,56 @@ export const WriteInputs = {
     ...request,
     name_de: text,
     name_en: text.nullable().optional(),
-    family_key: text,
-    variant_key: text,
-    equipment: text,
-    primary_muscle: text,
-    default_load_basis: ArnoldExerciseSchema.unwrap().shape.default_load_basis,
+    equipment: text.describe(
+      "Gerät mit diesen Wörtern: Körpergewicht, Kurzhanteln, Langhantel, Hantelbank, Kettlebell, Klimmzugstange, Dip-Barren, Widerstandsbänder, Box, Medizinball, Maschine, Kabelzug; mehrere mit Komma.",
+    ),
+    primary_muscles: z
+      .array(z.enum(MUSCLES))
+      .min(1)
+      .max(4)
+      .optional()
+      .describe(
+        "Hauptmuskeln, der wichtigste zuerst. Nötig, damit die Übung in einen Arnold-Plan kann und ihre Sätze zählen. Ist es nicht eindeutig, den Nutzer fragen, nie raten.",
+      ),
+    secondary_muscles: z
+      .array(z.enum(MUSCLES))
+      .max(8)
+      .optional()
+      .describe("Deutlich mittrainierte Muskeln; sie zählen halb."),
+    movement: z
+      .enum(OWN_MOVEMENTS)
+      .optional()
+      .describe(
+        "Bewegung: press Drücken, fly Fliegende, raise Heben (Seitheben, Wadenheben), extension Strecken, curl Beugen, pull Ziehen von oben, row Rudern, squat Kniebeuge, lunge Ausfallschritt, hinge Hüftbeuge, flexion Crunch, stability Rumpf stabil, hold Halten, carry Tragen, jump Sprung, throw Wurf, olympic schneller Lift.",
+      ),
+    measure: z
+      .enum(["reps", "seconds"])
+      .optional()
+      .describe("seconds nur bei Halteübungen; sonst Wiederholungen."),
+    unilateral: z
+      .boolean()
+      .optional()
+      .describe("true: jede Seite einzeln, Wiederholungen pro Seite."),
+    kind: z
+      .enum(EXERCISE_KINDS)
+      .optional()
+      .describe("Ohne Angabe strength, bei Sprung und Wurf plyometric."),
+    mechanic: z
+      .enum(EXERCISE_MECHANICS)
+      .optional()
+      .describe("Nur nötig, wenn movement es nicht sagt."),
+    default_load_basis: ArnoldExerciseSchema.unwrap()
+      .shape.default_load_basis.optional()
+      .describe(
+        "Wie das Gewicht zählt; ohne Angabe nach dem Gerät (Kurzhanteln pro Hantel, Maschine und Kabel wie angezeigt).",
+      ),
+    // Older calls name these; the fields above say the same more clearly.
+    family_key: text.optional(),
+    variant_key: text.optional(),
+    primary_muscle: text.optional(),
     default_execution_mode:
-      ArnoldExerciseSchema.unwrap().shape.default_execution_mode,
-    default_implement_count: z.number().int().positive(),
+      ArnoldExerciseSchema.unwrap().shape.default_execution_mode.optional(),
+    default_implement_count: z.number().int().positive().optional(),
   }),
   create_training_goal: z.strictObject({
     ...request,

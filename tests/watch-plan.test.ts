@@ -8,7 +8,8 @@ import express from "express";
 import type { Server } from "node:http";
 import { createHash, randomUUID } from "node:crypto";
 import { catalogForPlanner } from "../src/server/plan/planner-profile.js";
-import { swapAllowed } from "../src/server/watch/swaps.js";
+import { planAlternatives } from "../src/server/plan/swaps.js";
+import { catalogRow } from "../src/server/account/catalog.js";
 import { STARTER_EXERCISES } from "../src/shared/exercise-starter-catalog.js";
 import { readFileSync } from "node:fs";
 import {
@@ -510,14 +511,24 @@ describe("watch plan with hold, superset and cardio (W5-03)", () => {
     // The directory carries the tags of the days, so its mark moved with them.
     const demo = demoHistoryDataset(TODAY);
     const directory = buildDirectory(demo, "de");
-    expect(directory.v).toBe("df8436e4befece0a");
-    expect(sha16(directory)).toBe("80fabc2c8a9e3c09");
+    // The swaps (a) changed on purpose with the ranking shared with the plan
+    // card; everything else of a day is what it was before that (these three
+    // hashes were taken from the code before). A new mark makes the watch load
+    // the days again.
+    expect(directory.v).toBe("5a6b0c6fb776ba56");
+    expect(sha16(directory)).toBe("32304d838169bf41");
     expect(
       directory.days.map((d) => {
-        const day = buildSession(demo, d.id, "de");
-        return sha16({ ...day, items: day.items.map(({ w: _w, ...i }) => i) });
+        const { cat, ...day } = buildSession(demo, d.id, "de");
+        return sha16({
+          ...day,
+          items: day.items.map(({ w: _w, a: _a, c, ...i }) => ({
+            ...i,
+            c: cat[c],
+          })),
+        });
       }),
-    ).toEqual(["da5350cdd3f7dd27", "0dad8b6c962180fe", "6c5f3516aa732cb6"]);
+    ).toEqual(["4f59f3066556bb57", "d20901469a277e50", "1469ac9a165fa424"]);
     const text = JSON.stringify([
       directory,
       ...directory.days.map((d) => buildSession(demo, d.id, "de")),
@@ -686,6 +697,9 @@ describe("watch plan with hold, superset and cardio (W5-03)", () => {
                     protect_areas: [],
                     protect_areas_temp: [],
                     avoided_exercise_ids: [],
+                    preferred_exercise_ids: [],
+                    secondary_goals: [],
+                    modules: { running: false },
                     ...over,
                   },
                 },
@@ -704,36 +718,63 @@ describe("watch plan with hold, superset and cardio (W5-03)", () => {
     expect(swaps(limited({ avoided_exercise_ids: [free[0]] }))).not.toContain(
       free[0],
     );
-    // The whole catalog against one limit at a time.
-    const all = STARTER_EXERCISES.map(
-      (e) =>
-        ({
-          ...demo.exercises[0]!,
-          exercise_id: e.exercise_id,
-        }) as (typeof demo.exercises)[number],
-    );
-    const allowed = (over: Record<string, unknown>) =>
+    // The whole catalog against one limit at a time, for a squat.
+    const rows = STARTER_EXERCISES.map((e) => catalogRow(e, ts));
+    const item = {
+      ...demo.planItems.find(
+        (i) =>
+          i.plan_version_id === active.plan_version_id && i.status === "active",
+      )!,
+      exercise_id: "squat",
+      target_seconds: undefined,
+    };
+    const offered = (over: Record<string, unknown>) =>
       catalogForPlanner({
-        exercises: all.filter(
-          swapAllowed(limited(over), active.plan_version_id),
+        exercises: planAlternatives(
+          { ...limited(over), exercises: rows, planItems: [item] },
+          item,
+          { limit: 6 },
         ),
       });
-    const heavyKnee = (list: ReturnType<typeof allowed>) =>
+    const heavyKnee = (list: ReturnType<typeof offered>) =>
       list.filter((e) => traitsOf(e).area_load.knee?.level === "high").length;
-    expect(allowed({})).toHaveLength(all.length);
-    expect(heavyKnee(allowed({}))).toBeGreaterThan(0);
+    expect(heavyKnee(offered({}))).toBeGreaterThan(0);
     for (const field of ["protect_areas", "protect_areas_temp"]) {
-      const left = allowed({ [field]: ["knee"] });
+      const left = offered({ [field]: ["knee"] });
+      expect(left.length).toBeGreaterThan(0);
       expect(heavyKnee(left)).toBe(0);
-      expect(left).toHaveLength(all.length - heavyKnee(allowed({})));
     }
-    // At home only what the equipment allows; "mixed" does not say where.
-    const home = allowed({ environment: "home", equipment: ["dumbbells"] });
-    expect(home.length).toBeGreaterThan(0);
-    expect(home.every((e) => e.needs.every((n) => n === "dumbbells"))).toBe(
-      true,
-    );
-    expect(allowed({ environment: "mixed" })).toHaveLength(all.length);
+    // At home only what the equipment allows. "mixed" without a place for the
+    // day: only what works at both, as the plan check and the card do (before,
+    // the watch then ignored the equipment).
+    for (const environment of ["home", "mixed"]) {
+      const some = offered({ environment, equipment: ["dumbbells"] });
+      expect(some.length).toBeGreaterThan(0);
+      expect(some.every((e) => e.needs.every((n) => n === "dumbbells"))).toBe(
+        true,
+      );
+    }
+  });
+
+  it("shows the first three of the plan card's list, in the same unit", () => {
+    const demo = demoHistoryDataset(TODAY);
+    const { days } = buildDirectory(demo, "de");
+    let compared = 0;
+    for (const { id } of days) {
+      const day = buildSession(demo, id, "de");
+      for (const shown of day.items) {
+        const item = demo.planItems.find((i) => i.plan_item_id === shown.id)!;
+        const card = planAlternatives(demo, item, {
+          limit: 6,
+          sameMeasure: true,
+        }).map((e) => e.exercise_id);
+        expect((shown.a ?? []).map((c) => day.cat[c]!.id)).toEqual(
+          card.filter((e) => day.cat.some((c) => c.id === e)).slice(0, 3),
+        );
+        compared += card.length;
+      }
+    }
+    expect(compared).toBeGreaterThan(0);
   });
 
   it("cardio moves the plan mark; without it the mark is the strength one", () => {

@@ -77,6 +77,7 @@
     <string id="TrHeartRate">$1$ bpm</string>
     <string id="WarmupOf">Aufwärmen $1$ von $2$</string>
     <string id="WarmupSkip">DOWN: überspringen</string>
+    <string id="WarmupSkipTouch">Hochwischen: überspringen</string>
     <string id="TrRest">Pause</string>
     <string id="TrNextSet">Danach: Satz $1$ von $2$</string>
     <string id="TrNextExercise">Danach: $1$</string>
@@ -91,6 +92,7 @@
     <string id="SumSave">START: speichern</string>
     <string id="SumNothing">Nichts zu speichern</string>
     <string id="SumDiscardHint">HOCH halten: verwerfen</string>
+    <string id="SumDiscardTouch">Display halten: verwerfen</string>
     <string id="SumSaved">Auf der Uhr gespeichert</string>
     <string id="SumSending">Wird gesendet …</string>
     <string id="SumWaiting">Wird gesendet, sobald das Handy da ist</string>
@@ -243,6 +245,7 @@
     <string id="RunSaveFailed">Die Uhr konnte den Lauf nicht speichern</string>
     <string id="RunCorrectTitle">Distanz korrigieren?</string>
     <string id="RunCorrectHint">Hoch, Runter: 10 m · START: OK</string>
+    <string id="RunCorrectTouch">− und +: 10 m · START: OK</string>
     <string id="RunEffortTitle">Wie anstrengend?</string>
     <string id="RunEffortOf">$1$ von 10</string>
     <string id="RunEffort1">sehr leicht</string>
@@ -327,6 +330,7 @@
     <string id="CardSaved">Gespeichert</string>
     <string id="CardSent">Gesendet</string>
     <string id="CardNextHint">RUNTER: nächstes Mal</string>
+    <string id="CardNextTouch">Hochwischen: nächstes Mal</string>
     <string id="CardDoneHint">START: fertig</string>
     <string id="CardWaiting">Wartet aufs Handy</string>
     <string id="CardCardio">Cardio</string>

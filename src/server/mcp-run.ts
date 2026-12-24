@@ -154,9 +154,14 @@ export function registerRunTools(
     },
     async (input) => {
       try {
-        const payload = await week.view(input, actorContext);
+        const { week: payload, run_routines } = await week.viewForChat(
+          input,
+          actorContext,
+        );
         return {
-          content: [{ type: "text" as const, text: "Trainingswoche." }],
+          content: [
+            { type: "text" as const, text: `Trainingswoche.${run_routines}` },
+          ],
           structuredContent: payload,
         };
       } catch {

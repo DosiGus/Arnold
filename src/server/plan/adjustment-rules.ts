@@ -38,7 +38,10 @@ import { traitsOf } from "../../analytics/planner/exercise-traits.js";
 import { fractionalSets } from "../../analytics/planner/set-count.js";
 import { estimateSessionTime } from "../../analytics/planner/session-time.js";
 import { shorten } from "../../analytics/planner/shorten.js";
-import { planTemplate } from "../../analytics/planner/template.js";
+import {
+  hasRunnerPlaces,
+  planTemplate,
+} from "../../analytics/planner/template.js";
 import type { PlannedScaffold } from "./scaffold.js";
 import type {
   PlannerExercise,
@@ -511,6 +514,8 @@ function templateMaintenance(
       },
       "rebuild",
       [...context.catalog.values()],
+      // A plan from before the places for running stays without them.
+      { runner_places: hasRunnerPlaces(scaffold.template) },
     );
   } catch {
     return null;

@@ -26,7 +26,12 @@ import { chooseMobilityExercises } from "./mobility-sessions.js";
 import { PROTECTED_AREA_TO_MOBILITY } from "./mobility-validation.js";
 import { LEG_PATTERNS } from "../../analytics/planner/template-slots.js";
 import { traitsOf } from "../../analytics/planner/exercise-traits.js";
-import { EASIER_PULL_UPS, pullUpTooHard } from "../../analytics/start-load.js";
+import {
+  EASIER_PULL_UPS,
+  PULL_UPS_FOR_BEGINNERS,
+  pullUpTooHard,
+  type ShownPullUps,
+} from "../../analytics/start-load.js";
 import { RUN_TYPE_NAMES } from "../../analytics/running/catalog.js";
 import type {
   CardioSlot,
@@ -586,6 +591,12 @@ export function buildPlanFromPicks(
  * A pull-up the user's own maximum cannot carry gives way to an easier
  * candidate of its place (stress test round 2, N6): one with help first.
  * Without any, it stays. `keep` names places the user set the numbers of.
+ *
+ * A beginner whose number nobody knows counts as not able to do one yet, and
+ * gets the pulldown first. Pull-ups the user asked for stay: preferred ones.
+ * A pick alone is no such wish, the assistant names one for every place.
+ * Pull-ups the user does in training (`shown`) stay as well. `onEased` hears
+ * of every exchange.
  */
 export function easePullUps(
   built: BuiltPlan,
@@ -593,7 +604,13 @@ export function easePullUps(
   catalog: readonly PlannerExercise[],
   known: { added_kg: number; reps: number } | null | undefined,
   keep: ReadonlySet<string>,
+  shown: ShownPullUps | null = null,
+  onEased: (slotId: string, from: string, to: string) => void = () => {},
 ): BuiltPlan {
+  const beginner =
+    (scaffold.template.levels.strength ?? "beginner") === "beginner";
+  const wished = new Set(scaffold.profile.preferred_exercise_ids);
+  const easier = known ? EASIER_PULL_UPS : PULL_UPS_FOR_BEGINNERS;
   const slots = new Map(
     scaffold.template.sessions.flatMap((s) =>
       s.slots.map((slot) => [slot.slot_id, slot] as const),
@@ -607,7 +624,12 @@ export function easePullUps(
         ...session,
         exercises: session.exercises.map((item) => {
           const slot = slots.get(item.slot_id);
-          if (!slot || keep.has(item.slot_id) || !pullUpTooHard(item, known))
+          if (
+            !slot ||
+            keep.has(item.slot_id) ||
+            !pullUpTooHard(item, known, beginner, shown) ||
+            (!known && wished.has(item.exercise_id))
+          )
             return item;
           const options = candidatesFor(slot, scaffold.profile, catalog, [])
             .map((c) => c.exercise_id)
@@ -616,13 +638,18 @@ export function easePullUps(
               return (
                 !taken.has(id) &&
                 traitsOf(exercise).measure === "reps" &&
-                !pullUpTooHard({ ...item, exercise_id: id }, known)
+                !pullUpTooHard(
+                  { ...item, exercise_id: id },
+                  known,
+                  beginner,
+                  shown,
+                )
               );
             });
-          const next =
-            EASIER_PULL_UPS.find((id) => options.includes(id)) ?? options[0];
+          const next = easier.find((id) => options.includes(id)) ?? options[0];
           if (next === undefined) return item;
           taken.add(next);
+          onEased(item.slot_id, item.exercise_id, next);
           return { ...item, exercise_id: next };
         }),
       };

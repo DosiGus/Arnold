@@ -4,6 +4,7 @@
  * Rule kept from Arnold: an unknown load is unknown, never 0 or a guess.
  */
 import type { AddedGoal } from "../../shared/onboarding-contract.js";
+import type { RunRoutine } from "../../shared/run-contract.js";
 
 export const GOALS = [
   "muscle_gain",
@@ -226,6 +227,8 @@ export type PlanDay = {
   runType?: string;
   /** Replaces the exercise count on the card (a run's duration). */
   summary?: string;
+  /** What belongs around a run, as the server gives it; absent without. */
+  routine?: RunRoutine;
 };
 /**
  * Why the plan looks the way it does. Written by the model from the saved

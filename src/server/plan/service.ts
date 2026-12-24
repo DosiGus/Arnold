@@ -123,7 +123,12 @@ import type {
   OverrideInput,
   PlanValidationIssue,
 } from "../../shared/plan-contract.js";
-import { buildPlanFromPicks, type BuiltPlan } from "./build-from-picks.js";
+import { shownPullUps } from "./shown-pull-ups.js";
+import {
+  buildPlanFromPicks,
+  easePullUps,
+  type BuiltPlan,
+} from "./build-from-picks.js";
 import { keptDayMoves, moveUnits, type DayMove } from "./kept-days.js";
 import {
   asStored,
@@ -159,6 +164,7 @@ import {
   validatePlanVersion,
 } from "./validation.js";
 import { mobilityValidationIssues } from "./mobility-validation.js";
+import { planRunRoutineText } from "../run/routine.js";
 import { localDay } from "../run/views.js";
 import { pastSessions } from "../workout/proposal.js";
 import { addDays } from "../../analytics/period.js";
@@ -168,6 +174,7 @@ import {
 } from "../../analytics/start-load.js";
 import {
   applyEdit,
+  assertMusclesKnown,
   assertWeekdays,
   buildNewPlan,
   deriveDraft,
@@ -193,6 +200,8 @@ export interface CreateFromScaffoldInput {
   request_id: string;
   scaffold: StoredScaffold;
   built: BuiltPlan;
+  /** Said with the result: what the build changed about the picks. */
+  notes?: readonly string[];
   overrides: OverrideInput[];
   origin: "manual" | "ai_proposal" | "imported" | "clone";
   /** Name of the new plan; "Trainingsplan" when absent. */
@@ -824,6 +833,23 @@ export class TrainingPlanService {
     plan: TrainingPlanVersion;
     validation: PlanValidationResult | null;
   }> {
+    return (await this.getPlanForChat(input, actorContext)).result;
+  }
+
+  /**
+   * The same version, and what belongs around its runs in words for the chat
+   * ("" for a plan without a run routine). One read for both.
+   */
+  async getPlanForChat(
+    input: { plan_version_id?: string; include_removed?: boolean } = {},
+    actorContext?: unknown,
+  ): Promise<{
+    result: {
+      plan: TrainingPlanVersion;
+      validation: PlanValidationResult | null;
+    };
+    run_routines: string;
+  }> {
     const dataset = hideTemporary(await this.options.store.read());
     const plan = input.plan_version_id
       ? findPlan(dataset, input.plan_version_id)
@@ -839,16 +865,22 @@ export class TrainingPlanService {
       includeRemoved: input.include_removed,
     });
     return {
-      plan: version,
-      validation:
-        plan.status === "draft"
-          ? this.checked(
-              version,
-              dataset,
-              undefined,
-              await this.storedRules(dataset, plan, actorContext),
-            )
-          : null,
+      result: {
+        plan: version,
+        validation:
+          plan.status === "draft"
+            ? this.checked(
+                version,
+                dataset,
+                undefined,
+                await this.storedRules(dataset, plan, actorContext),
+              )
+            : null,
+      },
+      run_routines: planRunRoutineText(
+        plan.week_scaffold,
+        version.run_sessions,
+      ),
     };
   }
 
@@ -1185,7 +1217,7 @@ export class TrainingPlanService {
     if (input.custom_exercises?.length)
       throw planError(
         "VALIDATION_ERROR",
-        "Eigene Übungen (custom_exercises) gibt es nur in einem Plan ohne Wochengerüst. Es wurde nichts gespeichert.",
+        "custom_exercises gibt es nur in einem Plan ohne Wochengerüst. Hier die eigene Übung zuerst mit create_exercise anlegen (mit primary_muscles) und ihre exercise_id in picks für den Platz angeben. Es wurde nichts gespeichert.",
       );
     if (input.origin === "imported")
       throw planError(
@@ -1235,6 +1267,7 @@ export class TrainingPlanService {
     const now = new Date(this.now());
     let scaffold: PlannedScaffold;
     let built: BuiltPlan;
+    const notes: string[] = [];
     try {
       const build = buildStoredScaffold({
         profile,
@@ -1258,7 +1291,34 @@ export class TrainingPlanService {
         );
       if (build.status !== "ok") throw plannerFailed();
       scaffold = build.scaffold;
-      built = buildPlanFromPicks(scaffold, input.picks ?? [], catalog);
+      const picks = input.picks ?? [];
+      assertMusclesKnown(
+        dataset.exercises,
+        picks.map((pick) => pick.exercise_id),
+      );
+      built = easePullUps(
+        buildPlanFromPicks(scaffold, picks, catalog),
+        scaffold,
+        catalog,
+        found.known_pull_up,
+        new Set(
+          picks
+            .filter((pick) => pick.rep_min != null || pick.rep_max != null)
+            .map((pick) => pick.slot_id),
+        ),
+        shownPullUps(dataset),
+        (slotId, from, to) => {
+          if (
+            !picks.some((p) => p.slot_id === slotId && p.exercise_id === from)
+          )
+            return;
+          const name = (id: string) =>
+            catalog.find((e) => e.exercise_id === id)?.name_de ?? id;
+          notes.push(
+            `„${name(from)}“ wurde durch „${name(to)}“ ersetzt, weil ${found.known_pull_up ? "die genannte Klimmzug-Zahl dafür nicht reicht" : "nicht bekannt ist, ob der Nutzer Klimmzüge schafft"}. Das dem Nutzer sagen. Will er die Übung trotzdem, sie im Entwurf mit replace_plan_exercise einsetzen.`,
+          );
+        },
+      );
     } catch (error) {
       if (error instanceof PlanError) throw error;
       throw plannerFailed();
@@ -1276,6 +1336,7 @@ export class TrainingPlanService {
         request_id: input.request_id,
         scaffold,
         built,
+        ...(notes.length ? { notes } : {}),
         overrides: input.overrides ?? [],
         origin: input.origin ?? "manual",
         name: input.name,
@@ -1519,7 +1580,7 @@ export class TrainingPlanService {
     now: string,
   ): CommitPlan<PlanWriteResult> {
     const { built } = input;
-    const warnings: string[] = [];
+    const warnings: string[] = [...(input.notes ?? [])];
     const ctx: EditContext = { dataset, now, id: () => this.newId() };
     // B-01: names as built, each once; no numbering.
     assertUniqueNames(built);

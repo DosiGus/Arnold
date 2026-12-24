@@ -1,3 +1,4 @@
+import { CLASSIFICATION_COLUMNS, isUnclassified } from "./own-exercise.js";
 import { createHash, randomBytes } from "node:crypto";
 import { z } from "zod";
 import {
@@ -636,6 +637,21 @@ const field = (row: object | null, key: string) =>
 export const createdAt = (row: Entity): string | undefined =>
   "created_at_utc" in row ? row.created_at_utc : undefined;
 
+/** Only what `create_exercise` adds to an own exercise without muscles. */
+function onlyClassified(before: ArnoldExercise, after: ArnoldExercise) {
+  const free = new Set<string>([
+    ...CLASSIFICATION_COLUMNS,
+    "updated_at_utc",
+    "row_revision",
+  ]);
+  return (
+    isUnclassified(before) &&
+    [...new Set([...Object.keys(before), ...Object.keys(after)])].every(
+      (key) => free.has(key) || field(before, key) === field(after, key),
+    )
+  );
+}
+
 /** True when two run session rows differ only in `template.level` (and the revision). */
 function onlyLevelChanged(
   before: ArnoldPlanRunSession,
@@ -737,17 +753,23 @@ export function changedDataset(
         "Der Inhalt einer aktivierten oder archivierten Planversion ist unveränderlich.",
       );
     if (change.before) {
-      if (change.table === "exercises")
+      // An exercise stays what it is. The one exception: an own exercise gets
+      // the muscles nobody had stated (`create_exercise`, same name).
+      if (
+        change.table === "exercises" &&
+        !onlyClassified(change.before, change.after)
+      )
         throw new WriteError(
           "PERMISSION_DENIED",
           "Task 004 erlaubt keine Änderung bestehender Katalog-IDs.",
         );
-      for (const key of STABLE_COLUMNS[change.table])
-        if (field(change.before, key) !== field(change.after, key))
-          throw new WriteError(
-            "PERMISSION_DENIED",
-            "Historische Identitäten und Referenzen sind unveränderlich.",
-          );
+      if (change.table !== "exercises")
+        for (const key of STABLE_COLUMNS[change.table])
+          if (field(change.before, key) !== field(change.after, key))
+            throw new WriteError(
+              "PERMISSION_DENIED",
+              "Historische Identitäten und Referenzen sind unveränderlich.",
+            );
     }
     if (!change.before && change.after.row_revision !== 1)
       throw new WriteError(

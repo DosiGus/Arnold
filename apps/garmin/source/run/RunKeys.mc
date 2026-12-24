@@ -94,6 +94,7 @@ class RunPauseChoices extends RunChoices {
     const CONTINUE as Number = 0;
     const SAVE as Number = 1;
     const DISCARD as Number = 2;
+    const SETTINGS as Number = 3;   // only without UP and DOWN: there the settings have no key of their own
 
     private var _controller as RunController;
 
@@ -107,7 +108,11 @@ class RunPauseChoices extends RunChoices {
     }
 
     function labels() as Array<String> {
-        return [HomeScreen.text(Rez.Strings.RunContinue), HomeScreen.text(Rez.Strings.RunSave), HomeScreen.text(Rez.Strings.RunDiscard)] as Array<String>;
+        var out = [HomeScreen.text(Rez.Strings.RunContinue), HomeScreen.text(Rez.Strings.RunSave), HomeScreen.text(Rez.Strings.RunDiscard)] as Array<String>;
+        if (Touch.only()) {
+            out.add(HomeScreen.text(Rez.Strings.RunSettingsTitle));
+        }
+        return out;
     }
 
     function onChoose(index as Number) as Void {
@@ -116,6 +121,8 @@ class RunPauseChoices extends RunChoices {
             _nav.pop();
         } else if (index == SAVE) {
             _controller.save();
+        } else if (index == SETTINGS) {
+            _controller.onSettings();
         } else {
             _nav.openChoices(new RunAskChoices(_controller, _nav, RunAskChoices.ACTION_DISCARD));
         }
@@ -189,17 +196,17 @@ class RunSettingsChoices extends RunChoices {
 }
 
 // The keys of the run display, handed to the controller.
-class RunDelegate extends WatchUi.BehaviorDelegate {
+class RunDelegate extends TouchDelegate {
     private var _controller as RunController;
     private var _view as RunView;
 
     function initialize(controller as RunController, view as RunView) {
-        BehaviorDelegate.initialize();
+        TouchDelegate.initialize();
         _controller = controller;
         _view = view;
     }
 
-    function onSelect() as Boolean {
+    function pressStart() as Boolean {
         _controller.onStart();
         return true;
     }
@@ -210,7 +217,7 @@ class RunDelegate extends WatchUi.BehaviorDelegate {
             _controller.onLap();
             return true;
         }
-        return BehaviorDelegate.onKey(event);
+        return TouchDelegate.onKey(event);
     }
 
     function onBack() as Boolean {
@@ -218,13 +225,13 @@ class RunDelegate extends WatchUi.BehaviorDelegate {
         return true;
     }
 
-    function onNextPage() as Boolean {
+    function pressDown() as Boolean {
         _view.movePage(1);
         WatchUi.requestUpdate();
         return true;
     }
 
-    function onPreviousPage() as Boolean {
+    function pressUp() as Boolean {
         _view.movePage(-1);
         WatchUi.requestUpdate();
         return true;
@@ -236,7 +243,7 @@ class RunDelegate extends WatchUi.BehaviorDelegate {
     }
 
     // A tap in the rain or with a sleeve must not pause the run.
-    function onTap(event as WatchUi.ClickEvent) as Boolean {
+    function touch(x as Number, y as Number) as Boolean {
         return true;
     }
 }

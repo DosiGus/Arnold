@@ -49,6 +49,7 @@ import {
   type RunDraft,
   type RunTodayModel,
 } from "../model/run.js";
+import { RunRoutineFolds } from "../onboarding/run-routine.js";
 import {
   Actions,
   Box,
@@ -225,6 +226,11 @@ function TodayRun({
             <Note key={h}>{h}</Note>
           ))}
         </Box>
+        {m.routine && (
+          <Box>
+            <RunRoutineFolds routine={m.routine} />
+          </Box>
+        )}
         {saved && <Alert color="success" variant="soft" title={saved} />}
         {mode === "shorter" && (
           <Box>

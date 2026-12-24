@@ -5,7 +5,8 @@ import Toybox.WatchUi;
 // Buttons of the training (UMSETZUNG 7.4, 07 D-32): START confirms, BACK asks
 // "pause training?", UP and DOWN change the rest by 15 s, UP held is the menu
 // (GAR-B3-05; UP and DOWN on a set are the correction and adjust screens, also GAR-B3-05).
-class TrainingDelegate extends WatchUi.BehaviorDelegate {
+// Touch: a tap never confirms a set, a rest or a warm-up step; swipes do what UP and DOWN do, on a rest up is longer.
+class TrainingDelegate extends TouchDelegate {
     private var _session as TrainingSession;
     private var _sender as OutboxSender;
     private var _downSince as Number = -1;   // when DOWN went down (ms); a long press turns the page
@@ -13,12 +14,12 @@ class TrainingDelegate extends WatchUi.BehaviorDelegate {
     const LONG_PRESS_MS as Number = 500;
 
     function initialize(session as TrainingSession, sender as OutboxSender) {
-        BehaviorDelegate.initialize();
+        TouchDelegate.initialize();
         _session = session;
         _sender = sender;
     }
 
-    function onSelect() as Boolean {
+    function pressStart() as Boolean {
         if (_session.state == TrainingSession.STATE_PREVIEW) {
             _session.confirmPreview();
         } else if (_session.state == TrainingSession.STATE_WARMUP) {
@@ -64,12 +65,22 @@ class TrainingDelegate extends WatchUi.BehaviorDelegate {
         return false;
     }
 
-    function onSwipe(event as WatchUi.SwipeEvent) as Boolean {
-        var direction = event.getDirection();
-        if (direction == WatchUi.SWIPE_LEFT || direction == WatchUi.SWIPE_RIGHT) {
-            return turnPage();
-        }
-        return false;
+    // Holding the display opens the menu where no dots can be shown (preview, the summary as text).
+    function onHold(event as WatchUi.ClickEvent) as Boolean {
+        return held();
+    }
+
+    function held() as Boolean {
+        return Touch.only() && !isRunning() ? onMenu() : false;
+    }
+
+    hidden function isRunning() as Boolean {
+        return _session.state == TrainingSession.STATE_WARMUP || _session.state == TrainingSession.STATE_SET
+            || _session.state == TrainingSession.STATE_REST;
+    }
+
+    hidden function menuDots() as Boolean {
+        return isRunning() || (_session.isFinished() && _sender.phaseOf(_session.uuid) == OutboxSender.PHASE_NONE);
     }
 
     hidden function turnPage() as Boolean {
@@ -81,7 +92,7 @@ class TrainingDelegate extends WatchUi.BehaviorDelegate {
         return true;
     }
 
-    function onNextPage() as Boolean {
+    function pressDown() as Boolean {
         if (_downSince >= 0 && System.getTimer() - _downSince >= LONG_PRESS_MS) {
             _downSince = -1;
             if (turnPage()) {
@@ -108,7 +119,7 @@ class TrainingDelegate extends WatchUi.BehaviorDelegate {
         return adjustRest(-_session.REST_STEP_S);
     }
 
-    function onPreviousPage() as Boolean {
+    function pressUp() as Boolean {
         if (_session.isFinished()) {
             SummaryScroll.by(-1);
             WatchUi.requestUpdate();
@@ -162,6 +173,23 @@ class TrainingDelegate extends WatchUi.BehaviorDelegate {
             WatchUi.requestUpdate();
         }
         return true;
+    }
+
+    // While the workout runs only the menu dots react (watches without UP and DOWN); every other tap is swallowed,
+    // so sweat or a sleeve cannot confirm a set. On the preview and the summary a tap is START.
+    function touch(x as Number, y as Number) as Boolean {
+        if (menuDots() && Touch.isMenuTap(x, y)) {
+            return onMenu();
+        }
+        return isRunning() ? true : TouchDelegate.touch(x, y);
+    }
+
+    // Left turns the page (right is BACK on every watch); on a rest up is longer. Otherwise as UP and DOWN.
+    function swipe(direction as WatchUi.SwipeDirection) as Boolean {
+        if (direction == WatchUi.SWIPE_LEFT || direction == WatchUi.SWIPE_RIGHT) {
+            return turnPage();
+        }
+        return _session.state == TrainingSession.STATE_REST ? swipeStep(direction) : TouchDelegate.swipe(direction);
     }
 }
 
