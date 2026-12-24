@@ -23,6 +23,10 @@ import {
 } from "./mobility/day.js";
 import { weekLoadExtrasOf } from "../analytics/planner/week-load.js";
 import type { DatasetWithWeekLoadExtras } from "./workout/recap.js";
+import {
+  trainingRunsOf,
+  type DatasetWithTrainingRuns,
+} from "./workout/training-runs.js";
 import { trainingView } from "./plan/adjustment-rules.js";
 import { homeDaysOf } from "./home-cardio.js";
 import type { DatasetWithHomeRuns } from "./run/home-days.js";
@@ -256,9 +260,16 @@ export function storeSource(
       // lower bound (no cardio, no run effort), never to a wrong value.
       const dataset: DatasetWithRunDays &
         DatasetWithMobility &
-        DatasetWithWeekLoadExtras = { ...withMobility };
+        DatasetWithWeekLoadExtras &
+        DatasetWithTrainingRuns = { ...withMobility };
       Object.defineProperty(dataset, "weekLoadExtras", {
         value: weekLoadExtrasOf(parsed.data),
+        enumerable: false,
+      });
+      // The offers judge planned and done runs too; without them every
+      // planned run would look missed.
+      Object.defineProperty(dataset, "trainingRuns", {
+        value: trainingRunsOf(parsed.data),
         enumerable: false,
       });
       return {

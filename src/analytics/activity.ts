@@ -205,6 +205,8 @@ export function weekStreak(
   weeks: readonly WeekActivity[],
   referenceDate: string | null,
   weeklyGoalTrainingDays: number | null,
+  /** The goal of one week, where it differs (an adjustment for a while). */
+  goalOf: (week: string) => number | null = () => weeklyGoalTrainingDays,
 ) {
   const currentWeek = referenceDate === null ? null : weekStart(referenceDate);
   const byWeek = new Map(weeks.map((week) => [week.week_start, week]));
@@ -225,7 +227,8 @@ export function weekStreak(
       includes_current_week: false,
     });
 
-  const met = (week: string) => (byWeek.get(week)?.training_days ?? 0) >= goal;
+  const met = (week: string) =>
+    (byWeek.get(week)?.training_days ?? 0) >= (goalOf(week) ?? goal);
   const earliest = weeks[0]?.week_start ?? null;
   const currentGoalMet = currentWeek === null ? false : met(currentWeek);
   const lastCompleted =

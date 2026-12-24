@@ -85,11 +85,12 @@ export function currentPlanMark(
   dataset: ArnoldDataset,
   today: string | null = null,
   spared: readonly BodyArea[] | null = null,
+  zone: string | null = null,
 ): string | null {
   try {
     // The watch routes never see runs or planned workouts (RUN-003); they do
     // see the plan's own cardio sessions (W5-03), so the mark must too.
-    return planMark(watchPlanView(dataset, spared), today);
+    return planMark(watchPlanView(dataset, spared), today, zone);
   } catch {
     return null;
   }
@@ -142,14 +143,18 @@ export async function watchDelivery(
     const watches = await readWatchReceipts(db, userId);
     return deliveryOf(
       currentPlanMark(dataset, null, spared),
-      watches.map((w) => ({
-        ...w,
-        current_mark: currentPlanMark(
-          dataset,
-          localDayOrNull(now, w.timezone),
-          spared,
-        ),
-      })),
+      watches.map((w) => {
+        const today = localDayOrNull(now, w.timezone);
+        return {
+          ...w,
+          current_mark: currentPlanMark(
+            dataset,
+            today,
+            spared,
+            today === null ? null : w.timezone,
+          ),
+        };
+      }),
       currentMobilityMark(dataset),
     );
   } catch {

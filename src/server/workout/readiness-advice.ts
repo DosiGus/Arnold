@@ -45,6 +45,7 @@ import { localDayOf } from "../reference-day.js";
 import { selectDailyHealth } from "../health/sync.js";
 import { z } from "zod";
 import { WriteError } from "./infrastructure.js";
+import { withTrainingRuns } from "./training-runs.js";
 import {
   PLAN_RULES_OFFER_ID,
   offerDeclinedRequestId,
@@ -274,7 +275,8 @@ export async function readinessOfferFor(
   parts: ReadinessOfferParts,
 ): Promise<ReadinessOfferView | undefined> {
   try {
-    const { dataset, source, logging, now } = parts;
+    const { source, logging, now } = parts;
+    const dataset = withTrainingRuns(parts.dataset);
     const data = (source as OfferSource).readinessData;
     if (!data || runningAdjustment(dataset, now)) return undefined;
     const plan = dataset.plans.find((p) => p.status === "active");

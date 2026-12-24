@@ -426,9 +426,10 @@ function directoryCore(
   dataset: WatchPlanData,
   lang: WatchLanguage,
   today: string | null,
+  zone: string | null,
 ) {
   const { plan, proposals } = activePlan(dataset);
-  const next = nextSession(prepareAnalyticsInput(dataset, ALL), today);
+  const next = nextSession(prepareAnalyticsInput(dataset, ALL), today, zone);
   const nextId =
     next && proposals.some((p) => p.session_id === next.session_id)
       ? next.session_id
@@ -479,9 +480,11 @@ export function planMark(
   dataset: WatchPlanData,
   /** The watch's local day; only `next` can change with it. */
   today: string | null = null,
+  /** The zone that day was read in. */
+  zone: string | null = null,
 ): string {
   return createHash("sha256")
-    .update(JSON.stringify(directoryCore(dataset, "de", today)))
+    .update(JSON.stringify(directoryCore(dataset, "de", today, zone)))
     .digest("hex")
     .slice(0, 16);
 }
@@ -491,13 +494,14 @@ export function buildDirectory(
   dataset: WatchPlanData,
   lang: WatchLanguage,
   today: string | null = null,
+  zone: string | null = null,
 ): WatchPlanDirectory {
-  const core = directoryCore(dataset, lang, today);
+  const core = directoryCore(dataset, lang, today, zone);
   return WatchPlanDirectorySchema.parse({
     ...watchEnvelope(),
     p: core.p,
     next: core.next,
-    v: planMark(dataset, today),
+    v: planMark(dataset, today, zone),
     // Not part of the mark: it says what this server can do, not what the plan is.
     cr: 1,
     days: core.days,
@@ -593,11 +597,11 @@ export async function dataFor(runtime: DatabaseArnoldRuntime, call: WatchCall) {
   return trainingView(watchPlanView(dataset, spared), now);
 }
 
-/** The calendar day of the paired watch; null when its zone is not known. */
+/** Calendar day and zone of the paired watch; null when the zone is not known. */
 async function watchToday(
   runtime: DatabaseArnoldRuntime,
   call: WatchCall,
-): Promise<string | null> {
+): Promise<[day: string | null, zone: string | null]> {
   const { context, deviceId } = call.principal!;
   const zone = await runtime.options.db.asUser(
     context.userId,
@@ -612,7 +616,8 @@ async function watchToday(
   const now = runtime.options.now
     ? new Date(runtime.options.now())
     : new Date();
-  return localDayOrNull(now, zone);
+  const day = localDayOrNull(now, zone);
+  return [day, day === null ? null : zone!];
 }
 
 /** 304 when the watch already has exactly this body. */
@@ -669,7 +674,7 @@ export function planRoutes(runtime: DatabaseArnoldRuntime): WatchRoute[] {
           buildDirectory(
             await dataFor(runtime, call),
             call.lang,
-            await watchToday(runtime, call),
+            ...(await watchToday(runtime, call)),
           ),
         ),
     },

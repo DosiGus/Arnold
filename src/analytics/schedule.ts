@@ -32,6 +32,15 @@ export type StrengthSchedule = Readonly<{
    * for a while is over.
    */
   then?: Readonly<{ from: string; sessions: readonly ScheduleSession[] }>;
+  /**
+   * Days on which an adjustment for a while applied, with the sessions it
+   * kept: what it left out was not due there.
+   */
+  adjusted?: readonly Readonly<{
+    from: string;
+    to: string;
+    session_ids: ReadonlySet<string>;
+  }>[];
 }>;
 
 export type ScheduledUnit = Readonly<{ session_id: string; date: string }>;
@@ -93,12 +102,20 @@ export function scheduledSession(
       trainedAhead(s, before)
     );
   };
+  const dueOn = (s: ScheduleSession, date: string) => {
+    const a = schedule.adjusted?.find(
+      (d) => compareDate(d.from, date) <= 0 && compareDate(date, d.to) <= 0,
+    );
+    return !a || a.session_ids.has(s.session_id);
+  };
   const openOn = (date: string, until: string) => {
     const monday = weekStart(date);
     const weekday = isoWeekdayOf(date);
     return sessionsOn(date).find(
       (s) =>
         s.weekday === weekday &&
+        // Only for days gone by; the days ahead go by `sessionsOn`.
+        (compareDate(date, today) >= 0 || dueOn(s, date)) &&
         !trainedBetween(s, monday, until) &&
         !(weekday === 1 && trainedAhead(s, monday)),
     );

@@ -975,6 +975,8 @@ export function buildDashboardView(
   context: PresenterContext,
   options: AnalyticsOptions = {},
   recentLimit = 5,
+  /** The zone `reference_date` was read in; null when it is not known. */
+  timezone: string | null = null,
 ): ArnoldDashboardView {
   const analytics = buildArnoldDashboardAnalytics(dataset, options);
   const plans = new Map(dataset.plans.map((p) => [p.plan_version_id, p]));
@@ -1196,6 +1198,7 @@ export function buildDashboardView(
         weekly_goal_training_days: activePlan?.days_per_week ?? null,
         day_runs:
           (dataset as DatasetWithHomeRuns).homeRuns ?? homeDaysOf(dataset),
+        timezone,
       }),
     ),
     // Copied, not computed: every figure comes from src/analytics/scores.ts.

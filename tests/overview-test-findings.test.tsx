@@ -123,6 +123,35 @@ describe("the next unit by the calendar (E5)", () => {
     );
   });
 
+  it("shows one offer at a time, below „Heute“, and never as the main button", () => {
+    const d = dashboardModel({
+      ...viewOn(weekPlan(), "2026-11-04"),
+      review_offers: [
+        {
+          kind: "plan_review",
+          offer_id: "first",
+          message_de: "Erstes Angebot.",
+        },
+        {
+          kind: "exercise_refresh",
+          offer_id: "second",
+          message_de: "Zweites Angebot.",
+        },
+      ],
+    });
+    expect(d.planning?.offers).toHaveLength(2);
+    const page = html(<Dashboard d={d} onAsk={noop} go={noop} />);
+    expect(page).toContain("Erstes Angebot.");
+    expect(page).not.toContain("Zweites Angebot.");
+    expect(page.indexOf("Verpasst: Oberkörper nachholen")).toBeLessThan(
+      page.indexOf("Erstes Angebot."),
+    );
+    // The one main button belongs to the training.
+    expect(
+      page.match(/data-color="primary"[^>]*data-variant="solid"/g),
+    ).toHaveLength(1);
+  });
+
   it("keeps the unit of the day, and moves on once it is trained", () => {
     const monday = dashboardModel(viewOn(weekPlan(), "2026-11-02"));
     expect(monday.upcoming).toBeUndefined();

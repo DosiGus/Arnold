@@ -611,7 +611,7 @@ function mobilityNote(view: ArnoldDashboardView): string | undefined {
 export type PlanningNotes = {
   weekLoad: HintNote | null;
   restHint: HintNote | null;
-  /** Today's offer from the watch values, then the one-time offer. */
+  /** The most important first; the card shows one at a time. */
   offers: OfferNote[];
   shortened: ShortenedNote[];
 };
@@ -621,6 +621,9 @@ export type DashboardModel = DashboardData & { planning?: PlanningNotes };
 
 /** Only what the answer carries: an old server shows nothing new. */
 export function planningNotes(view: ArnoldDashboardView): PlanningNotes | null {
+  // The advice to see a doctor comes before everything; a mere note never
+  // keeps back what the user can answer.
+  const rank = (o: OfferNote) => (o.urgent ? 0 : o.notice ? 2 : 1);
   const notes: PlanningNotes = {
     weekLoad: weekLoadNote(view.week_load),
     restHint: restHintNote(view.rest_hint),
@@ -629,7 +632,8 @@ export function planningNotes(view: ArnoldDashboardView): PlanningNotes | null {
       planRulesOfferNote(view.plan_rules_offer),
     ]
       .filter((o) => o !== null)
-      .concat(reviewOfferNotes(view)),
+      .concat(reviewOfferNotes(view))
+      .sort((a, b) => rank(a) - rank(b)),
     shortened: shortenedNotes(view),
   };
   return notes.weekLoad ||

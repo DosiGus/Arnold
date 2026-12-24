@@ -9,8 +9,13 @@ import type { ArnoldDataset } from "../src/shared/arnold-schema-v1";
 import type { ArnoldDashboardView } from "../src/shared/arnold-view";
 
 const TODAY = "2026-10-14"; // day 43 after the activation: the conversation is due
+const NAMES: Record<string, string> = {
+  "push-up": "Liegestütz",
+  "decline-push-up": "Liegestütz mit erhöhten Füßen",
+};
 const exercise = (id: string) => ({
   exercise_id: id,
+  name_de: NAMES[id],
   status: "active",
   default_load_basis: "bodyweight_only",
 });
@@ -83,6 +88,67 @@ describe("reviewOffersFor", () => {
       },
     });
     for (const o of offers) expect(ReviewOfferViewSchema.parse(o)).toEqual(o);
+  });
+  test("names the exercise and the next step", async () => {
+    const step = (await reviewOffersFor(dataset(), TODAY, undefined)).find(
+      (o) => o.kind === "ladder_step",
+    );
+    expect(step?.message_de).toBe(
+      "Du hast „Liegestütz“ zweimal an der Obergrenze geschafft. Möchtest du auf „Liegestütz mit erhöhten Füßen“ wechseln?",
+    );
+  });
+  test("an exercise on three days is one offer, and no plateau as well", async () => {
+    const data = dataset();
+    const three = {
+      ...data,
+      planItems: [1, 2, 3].map((n) => ({
+        ...data.planItems[0]!,
+        plan_item_id: `pi-${n}`,
+        session_id: `s${n}`,
+      })),
+      // Weeks at the same best: a plateau, if it were not at the top.
+      workouts: [
+        "2026-08-10",
+        "2026-08-24",
+        "2026-09-07",
+        "2026-09-14",
+        "2026-09-21",
+        "2026-09-28",
+        "2026-10-05",
+        "2026-10-12",
+      ].map((date, i) => workout(`w${i}`, date)),
+      sets: Array.from({ length: 8 }, (_, i) =>
+        sets(`w${i}`, [15, 15, 15]),
+      ).flat(),
+    } as unknown as ArnoldDataset;
+    const about = (await reviewOffersFor(three, TODAY, undefined)).filter(
+      (o) => o.exercise_id === "push-up",
+    );
+    expect(about.map((o) => o.kind)).toEqual(["ladder_step"]);
+  });
+  test("a plateau names its exercise too", async () => {
+    const data = dataset();
+    const flat = {
+      ...data,
+      workouts: [
+        "2026-08-10",
+        "2026-08-24",
+        "2026-09-07",
+        "2026-09-14",
+        "2026-09-21",
+        "2026-09-28",
+        "2026-10-05",
+        "2026-10-12",
+      ].map((date, i) => workout(`w${i}`, date)),
+      sets: Array.from({ length: 8 }, (_, i) =>
+        sets(`w${i}`, [11, 10, 10]),
+      ).flat(),
+    } as unknown as ArnoldDataset;
+    const plateau = (await reviewOffersFor(flat, TODAY, undefined)).filter(
+      (o) => o.kind === "plateau",
+    );
+    expect(plateau).toHaveLength(1);
+    expect(plateau[0]!.message_de).toContain("„Liegestütz“");
   });
   test("no ladder offer when the top was not reached twice", async () => {
     const offers = await reviewOffersFor(dataset(false), TODAY, undefined);
