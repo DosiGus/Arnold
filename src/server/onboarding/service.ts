@@ -165,6 +165,7 @@ import {
   tempAreaNotes,
 } from "../../analytics/planner/protect-temp.js";
 import { sparedAreaLoads } from "../plan/spared-areas.js";
+import { appliesAt, currentAdjustments } from "../plan/adjustment-rules.js";
 import {
   ExerciseAlternativesInputSchema,
   ExerciseAlternativesSchema,
@@ -2153,8 +2154,9 @@ export class OnboardingService {
   }
 
   /**
-   * What the active plan means for the areas spared today. Only after the
-   * setup: before it the plan is built around them. The plan stays as it is.
+   * What the active plan, and every adjustment for a while that runs or is to
+   * come, means for the areas spared today. Only after the setup: before it
+   * the plan is built around them. Nothing changes by itself.
    */
   private async sparedAreas(
     profile: OnboardingProfile,
@@ -2166,25 +2168,38 @@ export class OnboardingService {
     const areas = sparedAreasOn(profile.person, today);
     if (!areas.length) return undefined;
     const active = dataset.plans.find((p) => p.status === "active");
-    const { high, unknown } = sparedAreaLoads(
+    const idsOf = (version: string | undefined) =>
       dataset.planItems
-        .filter(
-          (i) =>
-            i.plan_version_id === active?.plan_version_id &&
-            i.status === "active",
-        )
-        .map((i) => i.exercise_id),
-      dataset.exercises,
-      areas,
-    );
+        .filter((i) => i.plan_version_id === version && i.status === "active")
+        .map((i) => i.exercise_id);
+    const loadsOf = (ids: readonly string[]) => {
+      const { high, unknown } = sparedAreaLoads(ids, dataset.exercises, areas);
+      return {
+        high_load: high.map(({ exercise_id, name_de, areas }) => ({
+          exercise_id,
+          name_de,
+          areas,
+        })),
+        unknown: unknown.map((e) => e.name_de),
+      };
+    };
+    const planned = idsOf(active?.plan_version_id);
+    const now = this.clock();
+    const adjustments = currentAdjustments(dataset, now)
+      .map((a) => ({
+        start_date_local: a.start_date_local,
+        end_date_local: a.end_date_local,
+        running: appliesAt(a, now),
+        // What the active plan has as well is said there.
+        ...loadsOf(
+          idsOf(a.plan_version_id).filter((id) => !planned.includes(id)),
+        ),
+      }))
+      .filter((a) => a.high_load.length || a.unknown.length);
     return {
       areas,
-      high_load: high.map(({ exercise_id, name_de, areas }) => ({
-        exercise_id,
-        name_de,
-        areas,
-      })),
-      unknown: unknown.map((e) => e.name_de),
+      ...loadsOf(planned),
+      ...(adjustments.length ? { adjustments } : {}),
       notes: sparedNotesOf(profile.person, today),
     };
   }

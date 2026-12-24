@@ -131,6 +131,7 @@ import {
   type BuiltPlan,
 } from "./build-from-picks.js";
 import { carryAdjustments } from "./adjustment-carry.js";
+import { currentAdjustments } from "./adjustment-rules.js";
 import { keptDayMoves, moveUnits, type DayMove } from "./kept-days.js";
 import {
   asStored,
@@ -994,10 +995,13 @@ export class TrainingPlanService {
     );
   }
 
-  async compare(input: {
-    from_plan_version_id: string;
-    to_plan_version_id: string;
-  }): Promise<PlanVersionComparison> {
+  async compare(
+    input: {
+      from_plan_version_id: string;
+      to_plan_version_id: string;
+    },
+    actorContext?: unknown,
+  ): Promise<PlanVersionComparison> {
     const stored = await this.options.store.read();
     const dataset = hideTemporary(stored);
     const from = findPlan(dataset, input.from_plan_version_id);
@@ -1009,10 +1013,16 @@ export class TrainingPlanService {
       );
     const notes = keptDayNotes(to);
     const adjustments =
-      from.status === "active" && to.status === "draft"
-        ? carryAdjustments(stored, to, this.now(), () => "preview").map(
-            (c) => c.effect,
-          )
+      from.status === "active" &&
+      to.status === "draft" &&
+      currentAdjustments(stored, new Date(this.now())).length
+        ? carryAdjustments(
+            stored,
+            to,
+            this.now(),
+            () => "preview",
+            await this.sparedToday(actorContext),
+          ).map((c) => c.effect)
         : [];
     const comparison = comparePlanVersions(
       projectVersion(dataset, from),
@@ -2006,8 +2016,8 @@ export class TrainingPlanService {
 
   /**
    * Where a position without a weight takes one from: in a new plan the
-   * active plan first (its weights stay), then the user's own recent
-   * history, and only then the estimate.
+   * active plan first (its weights stay, unless they were only estimated),
+   * then the user's own recent history, and only then the estimate.
    */
   private loadsFor(
     dataset: ArnoldDataset,
@@ -2786,7 +2796,13 @@ export class TrainingPlanService {
 
     // A confirmed adjustment for a while follows the new plan in the same
     // write; one that cannot is named in the answer.
-    const carried = carryAdjustments(stored, plan, now, () => this.newId());
+    const carried = carryAdjustments(
+      stored,
+      plan,
+      now,
+      () => this.newId(),
+      answers.spared,
+    );
     for (const { before, after, effect, changes: rows } of carried) {
       changes.push(...rows);
       if (effect.outcome === "unchanged") continue;

@@ -308,6 +308,35 @@ describe("a plan change while an adjustment runs", () => {
     expect(said.after).toMatchObject([{ outcome: "unchanged" }]);
   });
 
+  it("still does not guess when it saves time as well", async () => {
+    const h = fixedDays();
+    await adjust(h, {
+      ...THREE_WEEKS,
+      minutes_per_session: 40,
+      // The main exercise is never cut for time: this was the user.
+      remove_exercise_ids: ["plan-fx-squat"],
+    });
+    const said = await change(h, swap("plan-fx-row", "plan-fx-squat"));
+    expect(said.after).toMatchObject([{ outcome: "unchanged" }]);
+  });
+
+  it("takes in what it had only cut for time, and says so", async () => {
+    const h = fixedDays();
+    const all = await trained(h, NOW);
+    await adjust(h, { ...THREE_WEEKS, minutes_per_session: 15 });
+    const during = await trained(h, NOW);
+    const cut = all["pfx-s-legs"]!.find(
+      (id) => !Object.values(during).flat().includes(id),
+    )!;
+    const main = during["pfx-s-pull"]![0]!;
+    const said = await change(h, swap(main, cut));
+    expect(said.after).toMatchObject([{ outcome: "carried" }]);
+    expect(said.after[0]!.message).toContain("Wieder dabei: ");
+    const now = await trained(h, NOW);
+    expect(now["pfx-s-pull"]).toContain(cut);
+    expect(now["pfx-s-legs"]).not.toContain(cut);
+  });
+
   it("goes on without an exercise the plan drops", async () => {
     const h = fixedDays();
     await adjust(h, { ...THREE_WEEKS, minutes_per_session: 40 });
@@ -342,7 +371,9 @@ describe("a plan change while an adjustment runs", () => {
       expect(list).toMatchObject([
         { outcome: "unchanged", running: true, end_date_local: "2026-11-30" },
       ]);
-    expect(said.after[0]!.message).toMatch(/Mo\. 30\.11\..*Di\. 01\.12\./);
+    expect(said.after[0]!.message).toMatch(
+      /Mo\. 30\.11\..*Di\. 01\.12\.(?!\.)/,
+    );
     expect(await trained(h, NOW)).toEqual(before);
   });
 

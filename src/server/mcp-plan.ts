@@ -221,7 +221,7 @@ export function registerPlanTools(
     },
     async (input) => {
       try {
-        const result = await plans.compare(input);
+        const result = await plans.compare(input, actorContext);
         return ok(
           result,
           `${result.headline.join(" · ")}${adjustmentEffects(result.adjustments)}`,
