@@ -247,6 +247,7 @@ const TARGET_COUNT: Readonly<
  *   - the duties of the place first (feet, calf/ankle and hip for runners),
  *     then the areas in their order, round robin, then anything that fits;
  *   - exercises for an area the user protects and did not call stiff last;
+ *   - `exclude` (exercises that load a spared joint) never;
  *   - `avoid` (the morning routine's exercises) only when enough remain;
  *   - `turn` rotates the choice inside an area, so two sessions differ.
  *
@@ -259,6 +260,8 @@ export function chooseMobilityExercises(
   options: {
     avoid?: ReadonlySet<string>;
     protectedAreas?: readonly string[];
+    /** Exercises that load a spared joint: never chosen. */
+    exclude?: ReadonlySet<string>;
     turn?: number;
   } = {},
 ): string[] | null {
@@ -284,6 +287,7 @@ export function chooseMobilityExercises(
   const fits = ids.filter((id) => {
     const exercise = mobilityExercise(id);
     if (!exercise || exercise.contacts_per_min !== undefined) return false;
+    if (options.exclude?.has(id)) return false;
     return kind === "session" || !MOBILITY_INTENSE_IDS.has(id);
   });
   const avoid = options.avoid ?? new Set<string>();

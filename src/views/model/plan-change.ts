@@ -255,6 +255,7 @@ export function adjustmentModel(view: PlanAdjustmentView): AdjustmentModel {
     groups: planChangeGroups(view.changes),
     tooLong: tooLong(view),
     hints: [
+      ...(view.spared_hints ?? []),
       a.lighter
         ? "Gleiche Übungen, etwa halb so viele Sätze. Arnold steigert in dieser Zeit nichts; danach geht es weiter wie davor."
         : null,

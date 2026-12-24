@@ -21,6 +21,7 @@
  *     `isError` with a machine-readable code and the unchanged state, never a
  *     cheerful message about something that did not happen.
  */
+import { highLoadSentences, unknownLoadSentence } from "./plan/spared-areas.js";
 import {
   HEALTH_NOTICE_ADULT_DE,
   HEALTH_NOTICE_TEXT_DE,
@@ -43,6 +44,7 @@ import { registerAppTool } from "@modelcontextprotocol/ext-apps/server";
 import { cardForState } from "../shared/onboarding-card.js";
 import {
   BODY_AREA_LABEL,
+  SPARED_AREA_DE,
   GOAL_LABEL,
   ONBOARDING_CONTRACT,
   ONBOARDING_SCHEMA_VERSION,
@@ -203,12 +205,15 @@ export function completeFigures(
   return `${training.primary_goal ? GOAL_LABEL[training.primary_goal] : "—"}, ${training.days_per_week} Tage pro Woche, ${training.session_minutes} Minuten je Einheit`;
 }
 
-function summarize(state: OnboardingState): string {
+export function summarize(state: OnboardingState): string {
   const { session, progress, handoff } = state;
   const training = session.profile.training;
   const where = `${STATUS_LABEL[session.status]} · Schritt "${STEP_LABEL[session.current_step]}"`;
   if (session.status === "COMPLETED")
-    return "Arnold ist eingerichtet: Der bestätigte Plan ist aktiv. Die Einrichtung läuft nur einmal; Angaben ändert update_onboarding_profile. Für Trainingsüberblick und Training show_arnold_dashboard verwenden; Planänderungen über die Plan-Werkzeuge.";
+    return (
+      "Arnold ist eingerichtet: Der bestätigte Plan ist aktiv. Die Einrichtung läuft nur einmal; Angaben ändert update_onboarding_profile. Für Trainingsüberblick und Training show_arnold_dashboard verwenden; Planänderungen über die Plan-Werkzeuge." +
+      sparedHint(state)
+    );
   if (session.status === "CANCELLED" || session.status === "EXPIRED")
     return `${where}. Eine neue Einrichtung über show_arnold_onboarding öffnen.`;
   if (session.status === "READY_TO_FINISH")
@@ -256,6 +261,25 @@ function summarize(state: OnboardingState): string {
     .join(
       ", ",
     )}. Nennt der Nutzer Angaben, alles Erkannte in einem Aufruf mit update_onboarding_profile speichern, nichts raten.${questions}`;
+}
+
+/** What the areas spared today mean for the active plan, for the chat. */
+function sparedHint(state: OnboardingState): string {
+  const spared = state.spared_areas;
+  if (!spared) return "";
+  const { areas, high_load, unknown, notes } = spared;
+  const rebuild = state.session.profile.path === "arnold_plan";
+  return ` ${[
+    ...(high_load.length
+      ? [
+          `Dem Nutzer sagen: Im aktiven Plan gilt: ${highLoadSentences(high_load).join(" ")} Der Plan ändert sich nicht von allein. Anbieten: diese Übungen gegen schonendere tauschen (create_plan_version, dann update_plan_draft mit replace_plan_exercise)${rebuild ? " oder den Plan neu bauen (create_training_plan mit picks: [])" : ""}. Nichts davon ohne sein Ja.`,
+        ]
+      : [
+          `Im aktiven Plan ist keine Übung bekannt, die ${joined(areas.map((a) => SPARED_AREA_DE[a]))} stark belastet.`,
+        ]),
+    ...(unknown.length ? [unknownLoadSentence(unknown, areas)] : []),
+    ...notes,
+  ].join(" ")}`;
 }
 
 /** Shapes a write response into an MCP result. */

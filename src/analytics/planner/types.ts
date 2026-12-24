@@ -1081,6 +1081,8 @@ export interface CheckContext {
   user_changed?: boolean;
   /** `findingKey` der Befunde, die schon im Bau steckten: sie bleiben hart, bis sie behoben sind. */
   built_in_findings?: readonly string[];
+  /** plan_item_id der Übungen, die schon im aktiven Plan stehen: belasten sie einen Schonbereich, ist das ein Hinweis, keine Sperre. */
+  trained_item_ids?: readonly string[];
 }
 
 export interface EvaluationResult {

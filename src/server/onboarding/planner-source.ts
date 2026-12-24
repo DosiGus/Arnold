@@ -22,6 +22,7 @@ import {
   type PlannerProfileRaw,
   type PlannerProfileSource,
 } from "../plan/planner-profile.js";
+import { sparedAreasOn } from "../../analytics/planner/protect-temp.js";
 import type { OnboardingAccessControl } from "./access.js";
 import { checkTimezone } from "../plan/plan-under-check.js";
 import { localDay } from "../run/views.js";
@@ -110,11 +111,17 @@ export function createPlannerProfileSource(
           : null,
       };
       // "Today" is a local day of the dataset's zone (W6-08), never UTC.
-      raw.today_local = localDay(now().toISOString(), checkTimezone(dataset));
+      const today = localDay(now().toISOString(), checkTimezone(dataset));
+      raw.today_local = today;
       const result = plannerProfileFor(raw);
+      const spared = sparedAreasOn(setup.person, today);
       return result.ok
-        ? { ...result, known_pull_up: setup.training.known_pull_up ?? null }
-        : result;
+        ? {
+            ...result,
+            spared,
+            known_pull_up: setup.training.known_pull_up ?? null,
+          }
+        : { ...result, spared };
     },
   };
 }

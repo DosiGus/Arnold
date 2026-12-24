@@ -99,14 +99,18 @@ export interface PlannerProfileRaw {
 }
 
 /** Festlegungen zu 4.3 Nr. 3: a profile, or the required answers it lacks. */
-export type PlannerProfileResult =
+export type PlannerProfileResult = {
+  /** Areas spared today, also where the answers make no profile. */
+  spared?: readonly BodyArea[];
+} & (
   | {
       ok: true;
       profile: PlannerProfile;
       /** Pull-ups in a row as the user said; null: nobody asked or knows. */
       known_pull_up?: { added_kg: number; reps: number } | null;
     }
-  | { ok: false; missing: string[] };
+  | { ok: false; missing: string[] }
+);
 
 /**
  * Supplies the caller's planner profile to the plan service (Handbuch 4.6

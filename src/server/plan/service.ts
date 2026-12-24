@@ -140,6 +140,7 @@ import {
   planUnderCheck,
   keptDayNotes,
   withBuildRecord,
+  type CheckAnswers,
   type CheckRules,
 } from "./plan-under-check.js";
 import {
@@ -164,6 +165,8 @@ import {
   validatePlanVersion,
 } from "./validation.js";
 import { mobilityValidationIssues } from "./mobility-validation.js";
+import { sparedAreaIssues, trainedItemIds } from "./spared-areas.js";
+import { sparingToday } from "../../analytics/planner/protect-temp.js";
 import { planRunRoutineText } from "../run/routine.js";
 import { localDay } from "../run/views.js";
 import { pastSessions } from "../workout/proposal.js";
@@ -586,7 +589,11 @@ export class TrainingPlanService {
     // Fail closed: never check without the rule inputs.
     if (rules === null) throw plannerFailed();
     const evaluation = this.evaluate(version, dataset, rules);
-    const extra = mobilityValidationIssues(version, dataset);
+    const areas = rules.spared ?? [];
+    const extra = [
+      ...mobilityValidationIssues(version, dataset, { protectedAreas: areas }),
+      ...sparedAreaIssues(version, dataset.exercises, areas, evaluation.mode),
+    ];
     const blocking = (f: Finding) =>
       f.class === "hard" || (f.class === "overridable" && f.status === "open");
     const violations = evaluation.findings
@@ -627,7 +634,7 @@ export class TrainingPlanService {
         this.options.planRules ?? PLAN_RULE_SET,
         planUnderCheck(version, rules, dataset.exercises),
         rules.scaffold,
-        planned ? planned.profile : rules.profile,
+        planned ? sparingToday(planned.profile, rules.spared) : rules.profile,
         // Analysis mode takes no exceptions (Handbuch 4.6, AB-37).
         planned ? rules.overrides : [],
         rules.context,
@@ -652,9 +659,9 @@ export class TrainingPlanService {
   private buildFindings(
     dataset: ArnoldDataset,
     plan: ArnoldPlanVersion,
-    profile: PlannerProfile | null,
+    answers: CheckAnswers,
   ) {
-    const rules = this.rulesFor(dataset, plan, dataset.planItems, profile);
+    const rules = this.rulesFor(dataset, plan, dataset.planItems, answers);
     if (rules?.scaffold?.kind !== "planned") return [];
     return this.evaluate(projectVersion(dataset, plan), dataset, {
       ...rules,
@@ -666,9 +673,9 @@ export class TrainingPlanService {
   private hardFindings(
     dataset: ArnoldDataset,
     plan: ArnoldPlanVersion,
-    profile: PlannerProfile | null,
+    answers: CheckAnswers,
   ): string[] {
-    return this.buildFindings(dataset, plan, profile)
+    return this.buildFindings(dataset, plan, answers)
       .filter((f) => f.class === "hard")
       .map(findingKey);
   }
@@ -680,10 +687,10 @@ export class TrainingPlanService {
   private assertNothingBuiltIn(
     dataset: ArnoldDataset,
     source: ArnoldPlanVersion,
-    profile: PlannerProfile | null,
+    answers: CheckAnswers,
   ) {
     if (source.status === "active") return;
-    const builtIn = this.builtInOf(dataset, source, profile);
+    const builtIn = this.builtInOf(dataset, source, answers);
     if (!builtIn.length) return;
     const projected = projectVersion(dataset, source);
     const reasons = blockingReasons(
@@ -692,7 +699,7 @@ export class TrainingPlanService {
         projected,
         dataset,
         undefined,
-        this.rulesFor(dataset, source, dataset.planItems, profile),
+        this.rulesFor(dataset, source, dataset.planItems, answers),
       ),
     ).filter(({ code }) => builtIn.some((key) => key.startsWith(`${code}|`)));
     throw planError(
@@ -706,13 +713,13 @@ export class TrainingPlanService {
   private builtInOf(
     dataset: ArnoldDataset,
     plan: ArnoldPlanVersion,
-    profile: PlannerProfile | null,
+    answers: CheckAnswers,
   ): readonly string[] {
     return (
       builtInFindings(plan) ??
       (changedSinceBuilt(plan, dataset.plans)
         ? []
-        : this.hardFindings(dataset, plan, profile))
+        : this.hardFindings(dataset, plan, answers))
     );
   }
 
@@ -723,7 +730,7 @@ export class TrainingPlanService {
    * required answers counts as none (the four profile rules fall away).
    * A failing supplier fails the call, it never turns into "no profile".
    */
-  private async checkProfile(context: unknown): Promise<PlannerProfile | null> {
+  private async checkAnswers(context: unknown): Promise<CheckAnswers> {
     if (!this.profileSource) throw plannerFailed();
     let found;
     try {
@@ -735,7 +742,15 @@ export class TrainingPlanService {
         "Die Einrichtung zu diesem Plan ist nicht zugänglich.",
       );
     }
-    return found !== null && found.ok ? found.profile : null;
+    return {
+      profile: found !== null && found.ok ? found.profile : null,
+      spared: found?.spared ?? null,
+    };
+  }
+
+  /** The areas the user spares today; null without a setup (unknown). */
+  async sparedToday(context: unknown): Promise<CheckAnswers["spared"]> {
+    return (await this.checkAnswers(context)).spared;
   }
 
   /**
@@ -749,7 +764,7 @@ export class TrainingPlanService {
     dataset: ArnoldDataset,
     plan: ArnoldPlanVersion,
     items: readonly ArnoldPlanItem[],
-    profile: PlannerProfile | null,
+    answers: CheckAnswers,
   ): CheckRules | null {
     // Stored key order in both paths: the write path checks the model before
     // it passes through jsonb, the read path what came back (asStored).
@@ -801,8 +816,10 @@ export class TrainingPlanService {
         hints_already_reported: [],
         user_changed: changedSinceBuilt(plan, dataset.plans),
         built_in_findings: [...(builtInFindings(plan) ?? [])],
+        trained_item_ids: trainedItemIds(dataset, plan, items),
       },
-      profile: asStored(profile),
+      profile: asStored(answers.profile),
+      spared: answers.spared,
     };
   }
 
@@ -812,8 +829,8 @@ export class TrainingPlanService {
     plan: ArnoldPlanVersion,
     context: unknown,
   ): Promise<CheckRules | null> {
-    const profile = await this.checkProfile(context);
-    return this.rulesFor(dataset, plan, dataset.planItems, profile);
+    const answers = await this.checkAnswers(context);
+    return this.rulesFor(dataset, plan, dataset.planItems, answers);
   }
 
   private newId(): string {
@@ -1070,7 +1087,7 @@ export class TrainingPlanService {
     dataset: ArnoldDataset,
     actorContext: unknown,
   ): Promise<EditorSlot[]> {
-    const profile = await this.checkProfile(actorContext);
+    const { profile } = await this.checkAnswers(actorContext);
     if (profile === null || profile.path !== "arnold_plan") return [];
     const catalog = catalogForPlanner(dataset);
     const now = new Date(this.now());
@@ -1142,7 +1159,7 @@ export class TrainingPlanService {
       }
       const startLoads = await this.draftStartLoads(operation, context);
       // Route v2: the profile for the check, before the transaction.
-      const profile = await this.checkProfile(context);
+      const answers = await this.checkAnswers(context);
       const outcome = await commitWrite<PlanWriteResult>({
         trackerId: this.options.trackerId,
         store: this.options.store,
@@ -1158,7 +1175,7 @@ export class TrainingPlanService {
             actor,
             now,
             startLoads,
-            profile,
+            answers,
           ),
       });
       return PlanWriteResponseSchema.parse({
@@ -1533,7 +1550,10 @@ export class TrainingPlanService {
       finalizeModel(target, now);
     };
     const findings = (of: DraftModel, codes: readonly string[] = []) =>
-      this.buildFindings(this.candidateDataset(dataset, of), of.plan, profile)
+      this.buildFindings(this.candidateDataset(dataset, of), of.plan, {
+        profile,
+        spared: null,
+      })
         .filter((f) => f.class === "hard" || codes.includes(f.code))
         .map(findingKey);
     const builtIn = findings(model);
@@ -1858,7 +1878,12 @@ export class TrainingPlanService {
     // B-14 (OR-76): an exception with a quantity takes the number of its
     // finding when the caller names none; finalizeModel puts the version's
     // own row first.
-    if (this.fillOverrideValues(dataset, model, scaffold.profile))
+    if (
+      this.fillOverrideValues(dataset, model, {
+        profile: scaffold.profile,
+        spared: null,
+      })
+    )
       changes[0] = { table: "plans", before: null, after: model.plan };
     const candidate = this.candidateDataset(dataset, model);
     const projected = projectVersion(candidate, model.plan);
@@ -1870,7 +1895,7 @@ export class TrainingPlanService {
         candidate,
         model.plan,
         [...model.items.values()].map((state) => state.current),
-        scaffold.profile,
+        { profile: scaffold.profile, spared: null },
       ),
     );
     this.assertStorable(validation);
@@ -1943,7 +1968,7 @@ export class TrainingPlanService {
     actor: Actor,
     now: string,
     startLoads: DraftStartLoads | null = null,
-    profile: PlannerProfile | null = null,
+    answers: CheckAnswers = { profile: null, spared: null },
   ): CommitPlan<PlanWriteResult> {
     const warnings: string[] = [];
     // B11: the user's own exercises are created in the same write as the plan.
@@ -2000,7 +2025,7 @@ export class TrainingPlanService {
         dataset,
         actor,
         now,
-        profile,
+        answers,
       );
 
     let model: DraftModel;
@@ -2034,14 +2059,14 @@ export class TrainingPlanService {
           "Die Quell-Planversion existiert nicht.",
         );
       if (parsed.as_new_family)
-        this.assertNothingBuiltIn(dataset, source, profile);
+        this.assertNothingBuiltIn(dataset, source, answers);
       model = deriveDraft(ctx, source, {
         asNewFamily: parsed.as_new_family,
         name: parsed.name,
       });
       basedOn = source.plan_version_id;
       changeSource = projectVersion(dataset, source);
-      builtIn = () => this.builtInOf(dataset, source, profile);
+      builtIn = () => this.builtInOf(dataset, source, answers);
       if (!model.sessionOrder.length && !model.runOrder.length)
         throw planError(
           "VALIDATION_ERROR",
@@ -2076,12 +2101,12 @@ export class TrainingPlanService {
       basedOn = null;
       builtIn = () =>
         builtInAfter(
-          this.builtInOf(dataset, plan, profile),
-          this.hardFindings(dataset, plan, profile),
+          this.builtInOf(dataset, plan, answers),
+          this.hardFindings(dataset, plan, answers),
           this.hardFindings(
             this.candidateDataset(dataset, model),
             model.plan,
-            profile,
+            answers,
           ),
           parsed.edits,
         );
@@ -2118,8 +2143,8 @@ export class TrainingPlanService {
     // An exception with a quantity first takes the number of its finding as
     // `value`, or keeps a smaller one (B-14, OR-78), so the check below sees
     // what will be stored.
-    const filled = this.fillOverrideValues(dataset, model, profile);
-    const unusedCodes = this.dropUnusedOverrides(dataset, model, profile);
+    const filled = this.fillOverrideValues(dataset, model, answers);
+    const unusedCodes = this.dropUnusedOverrides(dataset, model, answers);
     // finalizeModel puts the version's own row first.
     if (unusedCodes.length || filled)
       changes[0] = {
@@ -2141,7 +2166,7 @@ export class TrainingPlanService {
         dataset,
         model.plan,
         [...model.items.values()].map((state) => state.current),
-        profile,
+        answers,
       ),
     );
     // A draft may be saved while incomplete, with findings of the plan check
@@ -2187,7 +2212,7 @@ export class TrainingPlanService {
   private fillOverrideValues(
     dataset: ArnoldDataset,
     model: DraftModel,
-    profile: PlannerProfile | null,
+    answers: CheckAnswers,
   ): boolean {
     const keyOf = (o: Override) => `${o.code}|${scopeKey(o.scope)}`;
     const kept = new Set((model.planOriginal?.overrides ?? []).map(keyOf));
@@ -2200,7 +2225,7 @@ export class TrainingPlanService {
       dataset,
       model.plan,
       [...model.items.values()].map((state) => state.current),
-      profile,
+      answers,
     );
     if (rules === null) return false;
     const findings = this.evaluate(
@@ -2244,7 +2269,7 @@ export class TrainingPlanService {
   private dropUnusedOverrides(
     dataset: ArnoldDataset,
     model: DraftModel,
-    profile: PlannerProfile | null,
+    answers: CheckAnswers,
   ): string[] {
     const keyOf = (o: Override) => `${o.code}|${scopeKey(o.scope)}`;
     const kept = new Set((model.planOriginal?.overrides ?? []).map(keyOf));
@@ -2254,7 +2279,7 @@ export class TrainingPlanService {
       dataset,
       model.plan,
       [...model.items.values()].map((state) => state.current),
-      profile,
+      answers,
     );
     if (rules === null) return [];
     const unused = new Set(
@@ -2456,7 +2481,7 @@ export class TrainingPlanService {
     dataset: ArnoldDataset,
     actor: Actor,
     now: string,
-    profile: PlannerProfile | null = null,
+    answers: CheckAnswers = { profile: null, spared: null },
   ): CommitPlan<PlanWriteResult> {
     const parsed =
       operation === "activate_training_plan"
@@ -2571,7 +2596,7 @@ export class TrainingPlanService {
       projected,
       dataset,
       undefined,
-      this.rulesFor(dataset, plan, dataset.planItems, profile),
+      this.rulesFor(dataset, plan, dataset.planItems, answers),
     );
     if (!validation.valid) {
       const reasons = blockingReasons(projected, validation);

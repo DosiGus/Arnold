@@ -159,7 +159,11 @@ import {
   equipmentOk,
   placeOfWeekday,
 } from "../../analytics/planner/candidates.js";
-import { activeTempAreas } from "../../analytics/planner/protect-temp.js";
+import {
+  sparedAreasOn,
+  tempAreaNotes,
+} from "../../analytics/planner/protect-temp.js";
+import { sparedAreaLoads } from "../plan/spared-areas.js";
 import {
   ExerciseAlternativesInputSchema,
   ExerciseAlternativesSchema,
@@ -525,6 +529,18 @@ function answersHash(profile: OnboardingProfile): string {
     )
     .digest("hex");
 }
+
+/**
+ * What to say about the temporary areas today. Arnold has no record of
+ * pain-free sessions, so it never claims any: only the advice from day 8 on.
+ */
+const sparedNotesOf = (
+  person: OnboardingProfile["person"] | undefined,
+  today: string,
+): string[] =>
+  tempAreaNotes(person?.protect_areas_temp ?? [], today, {}).map(
+    (n) => n.message_de,
+  );
 
 /** The plan is confirmed, only the finish is missing. */
 const awaitsFinish = (session: OnboardingRecord["session"]) =>
@@ -1095,6 +1111,10 @@ export class OnboardingService {
       isExpired(record.session, this.clock());
     const { plan, validation } = await this.referencedPlan(record);
     const handoff = this.handoffFor(record, plan);
+    const spared =
+      record.session.status === "COMPLETED"
+        ? await this.sparedAreas(record.session.profile)
+        : undefined;
     const machine = this.machineState(record);
     const session = expired
       ? { ...record.session, status: "EXPIRED" as const }
@@ -1143,6 +1163,7 @@ export class OnboardingService {
       ...((await this.answersRestorable(record))
         ? { answers_restorable: true as const }
         : {}),
+      ...(spared ? { spared_areas: spared } : {}),
       exercise_choices: exerciseChoices(session.profile),
       load_estimates: plan
         ? loadEstimates(plan, session.profile, await catalog())
@@ -2090,11 +2111,71 @@ export class OnboardingService {
    * counts by the local day of the account's zone; unreadable data throws.
    */
   private async protectedNow(profile: OnboardingProfile) {
+    if (!profile.person.protect_areas_temp?.length)
+      return profile.person.protect_areas ?? [];
+    return sparedAreasOn(profile.person, this.dayOf(await this.options.read()));
+  }
+
+  private dayOf(dataset: ArnoldDataset) {
+    return localDay(this.clock().toISOString(), checkTimezone(dataset));
+  }
+
+  /**
+   * The areas the caller spares today, for readers that hold the data already
+   * (the watch). Null without a setup: then nothing is known.
+   */
+  async sparedToday(
+    dataset: ArnoldDataset,
+    context?: unknown,
+  ): Promise<BodyArea[] | null> {
+    const person = (await this.ownRecord(context))?.session.profile.person;
+    return person ? sparedAreasOn(person, this.dayOf(dataset)) : null;
+  }
+
+  /** From day 8 of a temporary area on: the advice to have it checked. */
+  async spareNotes(
+    dataset: ArnoldDataset,
+    context?: unknown,
+  ): Promise<string[]> {
+    const person = (await this.ownRecord(context))?.session.profile.person;
+    return sparedNotesOf(person, this.dayOf(dataset));
+  }
+
+  /**
+   * What the active plan means for the areas spared today. Only after the
+   * setup: before it the plan is built around them. The plan stays as it is.
+   */
+  private async sparedAreas(
+    profile: OnboardingProfile,
+  ): Promise<OnboardingState["spared_areas"]> {
     const { protect_areas = [], protect_areas_temp = [] } = profile.person;
-    if (!protect_areas_temp.length) return protect_areas;
-    const zone = checkTimezone(await this.options.read());
-    const today = localDay(this.clock().toISOString(), zone);
-    return [...protect_areas, ...activeTempAreas(protect_areas_temp, today)];
+    if (!protect_areas.length && !protect_areas_temp.length) return undefined;
+    const dataset = await this.options.read();
+    const today = this.dayOf(dataset);
+    const areas = sparedAreasOn(profile.person, today);
+    if (!areas.length) return undefined;
+    const active = dataset.plans.find((p) => p.status === "active");
+    const { high, unknown } = sparedAreaLoads(
+      dataset.planItems
+        .filter(
+          (i) =>
+            i.plan_version_id === active?.plan_version_id &&
+            i.status === "active",
+        )
+        .map((i) => i.exercise_id),
+      dataset.exercises,
+      areas,
+    );
+    return {
+      areas,
+      high_load: high.map(({ exercise_id, name_de, areas }) => ({
+        exercise_id,
+        name_de,
+        areas,
+      })),
+      unknown: unknown.map((e) => e.name_de),
+      notes: sparedNotesOf(profile.person, today),
+    };
   }
 
   async getOnboardingState(

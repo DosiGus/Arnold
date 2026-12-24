@@ -17,6 +17,7 @@ import {
   isCardioWorkout,
   strengthTrainingView,
 } from "../../shared/arnold-schema-v1.js";
+import type { BodyArea } from "../../shared/onboarding-contract.js";
 import type {
   ArnoldDataset,
   ArnoldExercise,
@@ -156,7 +157,7 @@ function activePlan(dataset: ArnoldDataset) {
 }
 
 function sessionBody(
-  dataset: ArnoldDataset,
+  dataset: WatchPlanData,
   proposal: SessionProposal,
   lang: WatchLanguage,
 ): WatchPlanSession {
@@ -192,6 +193,7 @@ function sessionBody(
     // position: a hold instead of repetitions would count ten seconds.
     const alternatives = planAlternatives(dataset, item, {
       limit: MAX_ALTERNATIVES,
+      ...(dataset.spared ? { spared: dataset.spared } : {}),
       sameMeasure: true,
     }).map((alt) => add(alt, proposeExercise(dataset, alt, undefined)));
     const last = pastSessions(dataset, exercise.exercise_id)[0];
@@ -237,7 +239,7 @@ function sessionBody(
 
 /** One day of the active plan. */
 export function buildSession(
-  dataset: ArnoldDataset,
+  dataset: WatchPlanData,
   sessionId: string,
   lang: WatchLanguage,
 ): WatchPlanSession {
@@ -351,6 +353,8 @@ function sessionMinutesV2(
 /** What the plan routes read: the data and, per cardio session, when it was last done. */
 export type WatchPlanData = ArnoldDataset & {
   readonly cardioDone?: ReadonlyMap<string, string>;
+  /** The areas spared today; absent = those the plan was built with. */
+  readonly spared?: readonly BodyArea[];
 };
 
 /** The own cardio sessions of the active plan (at most seven). */
@@ -546,8 +550,12 @@ export function buildRecent(dataset: ArnoldDataset, lang: WatchLanguage) {
  * plan's own cardio sessions and when each was last done. A plan without
  * cardio gives exactly the plain strength view.
  */
-export function watchPlanView(dataset: ArnoldDataset): WatchPlanData {
-  const strength = strengthTrainingView(dataset);
+export function watchPlanView(
+  dataset: ArnoldDataset,
+  spared: readonly BodyArea[] | null = null,
+): WatchPlanData {
+  const view = strengthTrainingView(dataset);
+  const strength: WatchPlanData = spared ? { ...view, spared } : view;
   const cardio = dataset.planCardioSessions;
   if (!cardio?.length) return strength;
   const done = new Map<string, string>();
@@ -578,7 +586,9 @@ export async function dataFor(runtime: DatabaseArnoldRuntime, call: WatchCall) {
   const now = runtime.options.now
     ? new Date(runtime.options.now())
     : new Date();
-  return trainingView(watchPlanView(await user.store.read()), now);
+  const dataset = await user.store.read();
+  const spared = await user.onboarding.sparedToday(dataset, context);
+  return trainingView(watchPlanView(dataset, spared), now);
 }
 
 /** The calendar day of the paired watch; null when its zone is not known. */

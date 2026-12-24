@@ -2048,6 +2048,26 @@ export const OnboardingStateSchema = z.strictObject({
    * the one from before: `restore_previous` takes them back.
    */
   answers_restorable: z.literal(true).optional(),
+  /**
+   * After the setup, with an area spared today: what of the active plan loads
+   * it highly, which own exercises Arnold cannot judge, and what to say about
+   * a temporary area. The plan never changes by itself.
+   */
+  spared_areas: z
+    .strictObject({
+      areas: z.array(BodyAreaSchema),
+      high_load: z.array(
+        z.strictObject({
+          exercise_id: ArnoldIdSchema,
+          name_de: z.string(),
+          areas: z.array(BodyAreaSchema),
+        }),
+      ),
+      /** Names of own exercises without load data. */
+      unknown: z.array(z.string()),
+      notes: z.array(z.string()),
+    })
+    .optional(),
   /** Which events the state machine would accept right now. Drives the UI. */
   allowed_events: z.array(z.string()),
   /**
@@ -2423,6 +2443,18 @@ export const BODY_AREA_LABEL: Record<BodyArea, string> = {
   hip: "Hüfte",
   knee: "Knie",
   ankle: "Sprunggelenk",
+};
+
+/** A spared area in the accusative ("belastet dein Knie"). */
+export const SPARED_AREA_DE: Record<BodyArea, string> = {
+  shoulder: "deine Schulter",
+  elbow: "deinen Ellbogen",
+  wrist: "dein Handgelenk",
+  neck: "deinen Nacken",
+  lower_back: "deinen unteren Rücken",
+  hip: "deine Hüfte",
+  knee: "dein Knie",
+  ankle: "dein Sprunggelenk",
 };
 
 export const WEEKDAY_LABEL: Record<Weekday, string> = {

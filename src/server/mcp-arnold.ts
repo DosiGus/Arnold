@@ -611,6 +611,14 @@ export function createArnoldMcpServer(
     source.watchDelivery
       ? { ...view, watch_delivery: await source.watchDelivery(dataset) }
       : view;
+  /** Advice on an area spared for more than a week; never fails a card. */
+  const spareNotes = async (dataset: ArnoldDataset): Promise<string[]> => {
+    try {
+      return (await onboarding?.spareNotes(dataset, actorContext)) ?? [];
+    } catch {
+      return [];
+    }
+  };
   const context = (snapshot: DatasetSnapshot) => ({
     generatedAt: snapshot.fetchedAt,
     mode: {
@@ -740,6 +748,13 @@ export function createArnoldMcpServer(
                 .filter(Boolean)
                 .join(" ")
             : null;
+        const spared =
+          input.card && input.card !== "today"
+            ? []
+            : await spareNotes(snapshot.dataset);
+        const checkUp = spared.length
+          ? ` Dem Nutzer einmal sagen: ${spared.join(" ")}`
+          : "";
         return result(
           view,
           view.state === "empty_history"
@@ -752,7 +767,7 @@ export function createArnoldMcpServer(
                       ? ` ${later}`
                       : ""
                     : ` ${welcomeHint(view, day)}`
-                }`,
+                }${checkUp}`,
         );
       } catch (error) {
         return failure(error);
