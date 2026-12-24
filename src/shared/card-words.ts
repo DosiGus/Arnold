@@ -33,3 +33,25 @@ export function cardWords(text: string): string {
       })
   );
 }
+
+/** Words only the chat can act on: tool and field names, revisions, "den Nutzer". */
+const FOR_THE_CHAT =
+  /[a-z]+_[a-z_]+|\bRevision\b|\bMCP\b|\b(?:[Dd]en|[Dd]er|[Dd]em) Nutzer\b/;
+
+/**
+ * A refusal of the server as a card shows it. Server texts also tell ChatGPT
+ * what to do next ("Den Nutzer fragen …"); those sentences stay out.
+ */
+export function cardRefusal(
+  message: string,
+  otherwise = "Das hat gerade nicht geklappt.",
+): string {
+  return (
+    cardWords(message)
+      .replace(/\s*\([^()]*\b[a-z]+(?:_[a-z]+)+\b[^()]*\)/g, "")
+      .split(/(?<=[.!?])\s+/)
+      .filter((sentence) => !FOR_THE_CHAT.test(sentence))
+      .join(" ")
+      .trim() || otherwise
+  );
+}

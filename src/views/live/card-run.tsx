@@ -8,6 +8,7 @@ import { Button } from "@openai/apps-sdk-ui/components/Button";
 import { Input } from "@openai/apps-sdk-ui/components/Input";
 import { useState } from "react";
 import { DataLLM } from "skybridge/web";
+import { cardRefusal } from "../../shared/card-words.js";
 import type { RunCard } from "../../shared/run-card-contract.js";
 import {
   RunAnalysisResponseSchema,
@@ -32,7 +33,6 @@ import {
   experienceAnswer,
   moveInput,
   openItems,
-  plainText,
   planRunToday,
   previewModel,
   RUN_GOALS,
@@ -45,6 +45,7 @@ import {
   shorterChoices,
   upcomingRun,
   weekDays,
+  thisWeekOf,
   weekHeading,
   type RunDraft,
   type RunTodayModel,
@@ -141,12 +142,11 @@ function Today({ onBack, onOpen }: CardProps) {
   if (open)
     return (
       <DataLLM
-        content={`Laufkarte: Heute steht laut Plan „${open.name}“ an, noch nicht eingetragen und nicht gespeichert.`}
+        content={`Laufkarte: Heute steht „${open.name}“ an (${open.detail}), noch nicht eingetragen und nicht gespeichert.`}
       >
-        <Card title={open.name} subtitle="Heute laut Plan" onBack={onBack}>
-          <Note>
-            Dieser Lauf steht in deinem Plan und ist noch nicht eingetragen.
-          </Note>
+        <Card title={open.name} subtitle="Heute" onBack={onBack}>
+          <Note>{open.detail}</Note>
+          <Note>Dieser Lauf ist noch nicht eingetragen.</Note>
           <Other label="Woche ansehen" onClick={() => onOpen("run_week")} />
         </Card>
       </DataLLM>
@@ -519,7 +519,7 @@ function Week({ onBack, onOpen }: CardProps) {
   } | null>(null);
   const failed = (e: unknown) =>
     e instanceof ArnoldCallError
-      ? plainText(e.message)
+      ? cardRefusal(e.message)
       : "Das hat gerade nicht geklappt. Versuche es noch einmal.";
 
   const requestPreview = async (note?: string) => {
@@ -584,7 +584,10 @@ function Week({ onBack, onOpen }: CardProps) {
     );
   if (!load.data) return <Loading title={title} onBack={onBack} />;
   const head = weekHeading(load.data);
-  const next = preview ? previewModel(preview.result) : null;
+  const next = preview
+    ? previewModel(preview.result, load.data.sessions)
+    : null;
+  const thisWeek = thisWeekOf(load.data);
   return (
     <DataLLM
       content={
@@ -604,9 +607,15 @@ function Week({ onBack, onOpen }: CardProps) {
           days={
             next
               ? next.days
-              : weekDays(load.data.days, load.data.open_units, load.data.today)
+              : weekDays(
+                  load.data.days,
+                  load.data.open_units,
+                  load.data.today,
+                  load.data.sessions,
+                  thisWeek,
+                )
           }
-          open={next ? next.open : openItems(load.data.open_units)}
+          open={next ? next.open : openItems(load.data.open_units, thisWeek)}
           onResult={(id) => onOpen("run_result", id)}
         />
         {(next ? next.notes : head.notes).map((n) => (

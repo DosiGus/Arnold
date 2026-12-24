@@ -886,7 +886,7 @@ export function createArnoldMcpServer(
     "get_health_data",
     {
       description:
-        "Nur für die Health-Data-Karte: Garmin-Tageswerte der letzten sieben Tage (Ruhepuls, HRV, Body Battery, Schlaf, Aktivität, Fitness) mit Arnolds Durchschnitten. Nur mit aktiver Einwilligung garmin_health, sonst status no_consent ohne Werte. Unbekannte Werte sind null, nie 0.",
+        "Nur für die Karte „Health Data“: Garmin-Tageswerte der letzten sieben Tage (Ruhepuls, HRV, Body Battery, Schlaf, Aktivität, Fitness) mit Arnolds Durchschnitten. Nur mit aktiver Einwilligung garmin_health, sonst status no_consent ohne Werte. Unbekannte Werte sind null, nie 0.",
       inputSchema: HealthDataInputSchema,
       outputSchema: HealthDataSchema,
       _meta: { ui: { visibility: ["app"] } },

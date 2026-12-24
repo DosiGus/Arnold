@@ -141,11 +141,13 @@ export function Flow({
   // ends by itself, with the plan or with the reason.
   const locked =
     key === "building" && (s.buildingDirect || s.buildHint === null);
-  // The refusal of the plan build stands at the button that asked for it.
+  // A refusal stands at the button that asked for it.
+  const planError = s.confirmError ?? s.buildError;
   const alert =
-    key === "profile" &&
-    (s.buildError !== null ||
-      (s.error !== null && s.error === dayNoteOf(view.profile).message))
+    (key === "plan" && planError !== null) ||
+    (key === "profile" &&
+      (s.buildError !== null ||
+        (s.error !== null && s.error === dayNoteOf(view.profile).message)))
       ? null
       : s.error;
   const onBack =
@@ -271,6 +273,7 @@ export function Flow({
                 state={s.state}
                 reload={s.reload}
                 busy={s.busy}
+                error={planError}
                 update={s.update}
                 onConfirm={() => void s.confirmPlan()}
                 onRebuild={() => void s.createPlan(true)}

@@ -48,6 +48,7 @@ import {
   LoadError,
   Note,
   Rows,
+  useArmed,
   useCardWrite,
   useLoad,
   WriteAlert,
@@ -101,6 +102,122 @@ export function ChangeGroups({ groups }: { groups: PlanChangeGroup[] }) {
       {g.rows.length > 0 && <ChangeRows rows={g.rows} />}
     </Box>
   ));
+}
+
+/** Why a draft cannot be taken over, and what became of the user's days. */
+export function DraftNotices({
+  blockers,
+  keptDays,
+}: Pick<PlanChangeModel, "blockers" | "keptDays">) {
+  return (
+    <>
+      {blockers.length > 0 && (
+        <Alert
+          color="warning"
+          variant="soft"
+          title="So lässt sich der Entwurf nicht übernehmen."
+          description={
+            <ul className="m-0 flex flex-col gap-1 pl-4">
+              {blockers.map((reason) => (
+                <li key={reason}>{reason}</li>
+              ))}
+            </ul>
+          }
+        />
+      )}
+      {keptDays.length > 0 && (
+        <Alert
+          color="info"
+          variant="soft"
+          title="Deine Trainingstage"
+          description={
+            <ul className="m-0 flex flex-col gap-1 pl-4">
+              {keptDays.map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+          }
+        />
+      )}
+    </>
+  );
+}
+
+/**
+ * The user's yes or no to a draft, the same on every way to it: a locked
+ * draft leads to the chat, and discarding asks once more.
+ */
+export function DraftDecision({
+  name,
+  blocked,
+  applying,
+  disabled = false,
+  onApply,
+  onDecline,
+  onAsk,
+}: {
+  name: string;
+  blocked: boolean;
+  applying: boolean;
+  disabled?: boolean;
+  onApply: () => void;
+  onDecline: () => void;
+  onAsk: (sentence: string) => void;
+}) {
+  const [discarding, setDiscarding] = useState(false);
+  const armed = useArmed(discarding);
+  return (
+    <Actions
+      label={blocked ? "Mit Arnold anpassen" : "Übernehmen"}
+      loading={applying}
+      disabled={disabled}
+      onClick={() => {
+        setDiscarding(false);
+        if (!blocked) return onApply();
+        onAsk(
+          `Mein Planentwurf „${name}“ lässt sich nicht übernehmen. Was können wir ändern?`,
+        );
+      }}
+      secondary={{
+        label: discarding ? "Wirklich verwerfen?" : "Nicht übernehmen",
+        disabled: disabled || (discarding && !armed),
+        onClick: () => {
+          if (!discarding) return setDiscarding(true);
+          setDiscarding(false);
+          onDecline();
+        },
+      }}
+    />
+  );
+}
+
+/** What stands on the card once the user has decided about a draft. */
+export function DraftOutcome({
+  kind,
+  name,
+  watch,
+  onChanged,
+}: {
+  kind: "applied" | "declined";
+  name: string;
+  watch: string | null;
+  onChanged: () => void;
+}) {
+  return (
+    <>
+      <Alert
+        color={kind === "applied" ? "success" : "info"}
+        variant="soft"
+        title={
+          kind === "applied"
+            ? `„${name}“ gilt ab jetzt.`
+            : "Der Entwurf ist verworfen. Dein Plan bleibt, wie er ist."
+        }
+        description={kind === "applied" ? (watch ?? undefined) : undefined}
+      />
+      {kind === "declined" && <AnswersKept onChanged={onChanged} />}
+    </>
+  );
 }
 
 export function PlanChangeCard({ onBack, onAsk, onChanged }: Props) {
@@ -164,23 +281,15 @@ export function PlanChangeCard({ onBack, onAsk, onChanged }: Props) {
   };
 
   if (done) {
-    const line = watchLine(done.watch);
     return (
       <DataLLM content={planDecisionNote(done.kind, done.model)}>
         <Card title={title} onBack={onBack}>
-          <Alert
-            color={done.kind === "applied" ? "success" : "info"}
-            variant="soft"
-            title={
-              done.kind === "applied"
-                ? `„${done.model.name}“ gilt ab jetzt.`
-                : "Der Entwurf ist verworfen. Dein Plan bleibt, wie er ist."
-            }
-            description={
-              done.kind === "applied" ? (line ?? undefined) : undefined
-            }
+          <DraftOutcome
+            kind={done.kind}
+            name={done.model.name}
+            watch={watchLine(done.watch)}
+            onChanged={onChanged}
           />
-          {done.kind === "declined" && <AnswersKept onChanged={onChanged} />}
         </Card>
       </DataLLM>
     );
@@ -223,11 +332,6 @@ export function PlanChangeCard({ onBack, onAsk, onChanged }: Props) {
       </DataLLM>
     );
   const model = load.data.model;
-  const blocked = model.blockers.length > 0;
-  const declineAction = {
-    label: "Nicht übernehmen",
-    onClick: () => void send("declined", model),
-  };
   return (
     <DataLLM content={planChangeNote(model)}>
       <Card
@@ -248,34 +352,7 @@ export function PlanChangeCard({ onBack, onAsk, onChanged }: Props) {
             description="Hier ist der aktuelle Unterschied; übernommen ist noch nichts."
           />
         )}
-        {blocked && (
-          <Alert
-            color="warning"
-            variant="soft"
-            title="So lässt sich der Entwurf nicht übernehmen."
-            description={
-              <ul className="m-0 flex flex-col gap-1 pl-4">
-                {model.blockers.map((reason) => (
-                  <li key={reason}>{reason}</li>
-                ))}
-              </ul>
-            }
-          />
-        )}
-        {model.keptDays.length > 0 && (
-          <Alert
-            color="info"
-            variant="soft"
-            title="Deine Trainingstage"
-            description={
-              <ul className="m-0 flex flex-col gap-1 pl-4">
-                {model.keptDays.map((line) => (
-                  <li key={line}>{line}</li>
-                ))}
-              </ul>
-            }
-          />
-        )}
+        <DraftNotices blockers={model.blockers} keptDays={model.keptDays} />
         {model.week.length > 0 && (
           <Box>
             <h3 className="heading-xs m-0">Die neue Woche</h3>
@@ -288,18 +365,14 @@ export function PlanChangeCard({ onBack, onAsk, onChanged }: Props) {
         ))}
         <WriteAlert error={apply.error ?? decline.error} />
         {model.canWrite ? (
-          <Actions
-            label={blocked ? "Mit Arnold anpassen" : "Übernehmen"}
-            loading={apply.pending}
+          <DraftDecision
+            name={model.name}
+            blocked={model.blockers.length > 0}
+            applying={apply.pending}
             disabled={decline.pending}
-            onClick={() =>
-              blocked
-                ? onAsk(
-                    `Mein Planentwurf „${model.name}“ lässt sich nicht übernehmen. Was können wir ändern?`,
-                  )
-                : void send("applied", model)
-            }
-            secondary={declineAction}
+            onApply={() => void send("applied", model)}
+            onDecline={() => void send("declined", model)}
+            onAsk={onAsk}
           />
         ) : (
           <Note>Übernehmen ist in dieser Ansicht nicht möglich.</Note>

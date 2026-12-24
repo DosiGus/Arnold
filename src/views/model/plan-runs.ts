@@ -4,8 +4,8 @@
  * The line stands once, on the duration row, and the day's head names the same
  * minutes. Only values the server gives; without them the day stays as it was.
  */
-import { RUN_TYPE_NAMES } from "../../analytics/running/catalog.js";
-import type { RunWeekResponse } from "../../shared/run-contract.js";
+import { RUN_CARD_TEXT } from "../../shared/run-card-text.js";
+import type { RunType, RunWeekResponse } from "../../shared/run-contract.js";
 import type { Plan } from "../demo/model.js";
 import { kmText, weekdayDate } from "./dashboard.js";
 
@@ -48,37 +48,61 @@ export function runLines(week: RunWeekResponse): Map<string, string> {
   return new Map([...runsBySession(week)].map(([id, x]) => [id, x.line]));
 }
 
+/** The sessions Arnold's proposal leaves out. */
+export const leftOutOf = (week: RunWeekResponse): Set<string> =>
+  new Set(
+    (week.notes ?? []).flatMap((n) =>
+      n.code === "session_dropped" && n.session_id ? [n.session_id] : [],
+    ),
+  );
+
+/**
+ * The plan's run days as they count this week. What the plan itself holds
+ * stands behind it, once, so the two never read as two answers.
+ */
 export function withRunWeek(plan: Plan, week: RunWeekResponse): Plan {
   const lines = runsBySession(week);
+  const leftOut = leftOutOf(week);
   return {
     ...plan,
     days: plan.days.map((day) => {
-      const found = day.kind === "run" ? lines.get(day.id) : undefined;
-      if (!found || !day.exercises.length) return day;
+      if (day.kind !== "run" || !day.exercises.length) return day;
+      const found = lines.get(day.id);
+      if (!found && !leftOut.has(day.id)) return day;
       const at = Math.max(
         0,
         day.exercises.findIndex((e) => e.name === "Dauer"),
       );
+      const planned =
+        (day.planDuration ?? day.exercises[at]!.detail)?.replace(/\.$/, "") ??
+        null;
+      const type = day.runType as RunType | undefined;
       // This week's run may be of another kind (e.g. easy after little running).
-      const kind =
-        day.runType && found.run.run_type !== day.runType
-          ? ` Diese Woche: ${RUN_TYPE_NAMES[found.run.run_type]}.`
-          : "";
+      const other =
+        found && type && found.run.run_type !== type
+          ? RUN_CARD_TEXT[found.run.run_type].title
+          : null;
+      const inPlan = [
+        other && type ? RUN_CARD_TEXT[type].title : null,
+        planned === found?.minutes?.replace(/\.$/, "") ? null : planned,
+      ].filter((p) => p !== null);
+      const note = [
+        other ? `Diese Woche: ${other}.` : null,
+        inPlan.length ? `Im Plan: ${inPlan.join(", ")}.` : null,
+      ]
+        .filter((p) => p !== null)
+        .join(" ");
+      const out = "Diese Woche nicht eingeplant";
       return {
         ...day,
-        summary: found.minutes ?? day.summary,
-        exercises: day.exercises.map((e, i) => {
-          if (i !== at) return e;
-          const before =
-            e.detail && e.detail !== found.minutes
-              ? `Im Plan: ${e.detail.replace(/\.$/, "")}.`
-              : "";
-          return {
-            ...e,
-            detail: found.line,
-            note: `${before}${kind}`.trim() || e.note,
-          };
-        }),
+        ...(other ? { focus: `Diese Woche: ${other}` } : {}),
+        ...(found ? {} : { focus: out }),
+        summary: found?.minutes ?? day.planDuration ?? day.summary,
+        exercises: day.exercises.map((e, i) =>
+          i === at
+            ? { ...e, detail: found?.line ?? out, note: note || e.note }
+            : e,
+        ),
       };
     }),
   };

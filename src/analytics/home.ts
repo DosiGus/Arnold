@@ -13,7 +13,13 @@ import {
 import { weekActivity, weekStreak, type RunDays } from "./activity.js";
 import type { PreparedInput } from "./eligibility.js";
 import { goalProgress, type GoalProgress } from "./goals.js";
-import { addDays, compareDate, monthKey, weekStart } from "./period.js";
+import {
+  addDays,
+  compareDate,
+  isSingleDayAdjustment,
+  monthKey,
+  weekStart,
+} from "./period.js";
 import { computeRecords } from "./records.js";
 import { computeRunRecords, type RunRecord } from "./run-records.js";
 import { scheduledSession, type StrengthSchedule } from "./schedule.js";
@@ -496,8 +502,8 @@ type CalendarSession = {
 /**
  * The sessions the calendar reading goes by: those of the active plan, in
  * plan order. An adjustment for a while keeps no weekdays, so they come from
- * the plan it stands in for, by session id. A "today" adjustment holds the
- * unit of its day; once that day is trained, the plan itself counts again.
+ * the plan it stands in for, by session id. An adjustment of one day
+ * holds the unit of that day; once that day is trained, the plan itself counts again.
  */
 function calendarPlan(
   dataset: Pick<PreparedInput["dataset"], "plans" | "planItems" | "workouts"> &
@@ -546,7 +552,7 @@ function calendarPlan(
   } | null = null;
   if (adjustment && base !== active) {
     const planned = sessionsOf(base.plan_version_id);
-    const today = adjustment.kind === "today";
+    const today = isSingleDayAdjustment(adjustment);
     const trained =
       today &&
       dataset.workouts.some(

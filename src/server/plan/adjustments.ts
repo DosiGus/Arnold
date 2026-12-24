@@ -510,6 +510,31 @@ export class PlanAdjustmentService {
       next && next.plan_version_id === base.plan_version_id
         ? next.session_id
         : null;
+    // A unit already begun today is not cut into a second one next to it.
+    const wanted = baseSessions.find(
+      (s) => s.session_id === (input.session_id ?? dueId),
+    );
+    const begun =
+      start === today &&
+      end === today &&
+      wanted !== undefined &&
+      dataset.workouts.some(
+        (w) =>
+          (w.activity_type ?? "strength") === "strength" &&
+          w.status === "in_progress" &&
+          w.workout_date_local === today &&
+          (w.session_id === null
+            ? w.session_name_snapshot === wanted.session_name
+            : w.session_id === wanted.session_id) &&
+          dataset.sets.some(
+            (s) => s.workout_id === w.workout_id && s.status === "active",
+          ),
+      );
+    if (begun)
+      throw fail(
+        "VALIDATION_ERROR",
+        `„${wanted.session_name}“ läuft heute schon und hat eingetragene Sätze. Mach dort weiter und beende das Training, wenn deine Zeit um ist. Es wurde nichts geändert.`,
+      );
     let sessions: AdjustedSession[] | AdjustmentContentError;
     let shortened: ShortenedSession[] = [];
     let outcome: ReturnType<typeof adjustedSessionsV2>;
@@ -688,6 +713,18 @@ export class PlanAdjustmentService {
     );
     if (!before)
       throw fail("ADJUSTMENT_NOT_FOUND", "Diese Anpassung gibt es nicht.");
+    // Confirmed in the card a moment ago, and the chat confirms the revision it
+    // still knows: exactly that one applies, nothing was changed since.
+    if (
+      operation === "confirm_plan_adjustment" &&
+      before.status === "confirmed" &&
+      before.row_revision === input.expected_row_revision + 1 &&
+      localDayOf(now, before.timezone) <= before.end_date_local
+    )
+      throw fail(
+        "INVALID_STATUS_TRANSITION",
+        "Diese Anpassung gilt schon. Es ist nichts mehr zu tun.",
+      );
     if (before.row_revision !== input.expected_row_revision)
       throw fail(
         "REVISION_CONFLICT",

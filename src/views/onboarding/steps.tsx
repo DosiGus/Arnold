@@ -2718,7 +2718,7 @@ export function PlanOverview({
                     {e.detail || extras?.items.get(e.id)?.hold ? null : e.kg ===
                       null ? (
                       <span className="text-sm text-secondary">
-                        Gewicht offen
+                        {e.noWeight ?? "Gewicht offen"}
                       </span>
                     ) : (
                       <>
@@ -2975,6 +2975,7 @@ export function PlanStep({
   state,
   reload,
   busy,
+  error = null,
   update,
   onConfirm,
   onRebuild,
@@ -2989,6 +2990,8 @@ export function PlanStep({
   /** Reads the stored state again after an edit. */
   reload: () => Promise<void>;
   busy: string | null;
+  /** Why the last confirmation or rebuild was refused, said at the button. */
+  error?: string | null;
   /** Stores a goal (de)selection with the other answers. */
   update: (p: Partial<Profile>) => void;
   onConfirm: () => void;
@@ -3141,6 +3144,11 @@ export function PlanStep({
         <ConfirmBlockers lines={outdated ? [] : blockers} />
         {outdated && <OutdatedNotice />}
         {askRebuild && <EditsLostWarning />}
+        {error && (
+          <div role="alert">
+            <Alert color="danger" variant="soft" title={error} />
+          </div>
+        )}
         {outdated ? (
           <Button
             color="primary"

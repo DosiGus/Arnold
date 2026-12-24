@@ -285,6 +285,39 @@ describe("a proposal nothing in the session points to (B1)", () => {
     expect(await s.drafts()).toEqual([next.plan_version_id]);
   });
 
+  as(
+    "goes with a later draft of a finished account, only when Arnold's and unedited",
+    async () => {
+      for (const edited of [false, true]) {
+        const s = await setup();
+        const left = await s.build();
+        // An older server left it open: the clean-up did not run.
+        const archive = s.plans.archivePlanDraft.bind(s.plans);
+        s.plans.archivePlanDraft = async () => {
+          throw new Error("unterbrochen");
+        };
+        const plan = await s.build({ rebuild: true });
+        await s.confirm();
+        await s.finish();
+        s.plans.archivePlanDraft = archive;
+        if (edited) await edit(s, left.plan_version_id);
+        expect(await s.drafts()).toEqual([left.plan_version_id]);
+        const made = s.ok(
+          await s.plans.createPlanVersion(
+            { ...id(), source_plan_version_id: plan.plan_version_id },
+            ME,
+          ),
+        ).result!.plan!.version;
+        expect((await s.drafts()).sort()).toEqual(
+          (edited
+            ? [left.plan_version_id, made.plan_version_id]
+            : [made.plan_version_id]
+          ).sort(),
+        );
+      }
+    },
+  );
+
   as("never touches the active plan", async () => {
     const s = await setup();
     const plan = await s.build();

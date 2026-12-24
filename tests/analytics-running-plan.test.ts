@@ -541,6 +541,24 @@ describe("safety limits and requests", () => {
     expect(converted.summary.time_is_estimate).toBe(true);
   });
 
+  it("calls nobody a beginner who is only planned like one", () => {
+    const said = (experience_known?: boolean) =>
+      [
+        plan(base("tempo", "outdoor", "beginner", { experience_known })),
+        plan(
+          base("long", "outdoor", "beginner", {
+            experience_known,
+            fast_finish: true,
+          }),
+        ),
+      ]
+        .flatMap((p) => p.notes.map((n) => n.text))
+        .join(" ");
+    expect(said().match(/Einsteiger/g)).toHaveLength(2);
+    expect(said(false)).not.toContain("Einsteiger");
+    expect(said(false).match(/vorsichtigen Einstieg/g)).toHaveLength(2);
+  });
+
   it("limits beginners and flags hard sessions", () => {
     for (const type of HARD_RUN_TYPES)
       expect(

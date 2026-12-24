@@ -3,7 +3,7 @@
  * week's line stands once. Synthetic data only.
  */
 import { describe, expect, it } from "vitest";
-import { RUN_TYPE_NAMES } from "../src/analytics/running/catalog";
+import { RUN_CARD_TEXT } from "../src/shared/run-card-text";
 import { withRunWeek } from "../src/views/model/plan-runs";
 
 const run = {
@@ -44,8 +44,24 @@ describe("withRunWeek", () => {
     expect(texts[1]).toBe("4–6 von 10");
     expect(texts.filter((t) => t!.startsWith("Vorschlag"))).toHaveLength(1);
     expect(day!.exercises[0]!.note).toBe(
-      `Im Plan: 47 Min. Diese Woche: ${RUN_TYPE_NAMES.base}.`,
+      `Diese Woche: ${RUN_CARD_TEXT.base.title}. Im Plan: ${RUN_CARD_TEXT.fartlek.title}, 47 Min.`,
     );
+    // The head says what counts this week, never the plan's kind alone.
+    expect(day!.focus).toBe(`Diese Woche: ${RUN_CARD_TEXT.base.title}`);
+  });
+
+  it("says one thing about a run left out this week", () => {
+    const [day] = withRunWeek(plan, {
+      today: "2026-03-02",
+      days: [],
+      suggestions: [],
+      notes: [{ code: "session_dropped", session_id: "s-run", text: "x" }],
+    } as never).days;
+    expect(day!.focus).toBe("Diese Woche nicht eingeplant");
+    expect(day!.exercises[0]).toMatchObject({
+      detail: "Diese Woche nicht eingeplant",
+      note: "Im Plan: 47 Min.",
+    });
   });
 
   it("keeps the plan's duration when the week's is unknown", () => {

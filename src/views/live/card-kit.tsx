@@ -2,6 +2,7 @@
  * Shared pieces of the chat cards: header, rows, loading and write states.
  * They show what Arnold answered and compute nothing.
  */
+import { cardRefusal } from "../../shared/card-words.js";
 import { Alert } from "@openai/apps-sdk-ui/components/Alert";
 import { Badge } from "@openai/apps-sdk-ui/components/Badge";
 import { Button } from "@openai/apps-sdk-ui/components/Button";
@@ -283,7 +284,7 @@ export function WriteAlert({ error }: { error: WriteFailure | null }) {
     <Alert
       color="danger"
       variant="soft"
-      title={error.message}
+      title={cardRefusal(error.message)}
       description={
         error.retryable
           ? "Ein erneuter Versuch speichert nichts doppelt."
@@ -305,7 +306,7 @@ export function Actions({
   onClick: () => void;
   loading?: boolean;
   disabled?: boolean;
-  secondary?: { label: string; onClick: () => void };
+  secondary?: { label: string; onClick: () => void; disabled?: boolean };
 }) {
   return (
     <div className="grid auto-cols-fr grid-flow-col gap-2">
@@ -325,7 +326,7 @@ export function Actions({
           variant="soft"
           size="lg"
           block
-          disabled={loading}
+          disabled={loading || secondary.disabled}
           onClick={secondary.onClick}
         >
           {secondary.label}

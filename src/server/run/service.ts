@@ -520,10 +520,12 @@ export class RunService {
     const environment =
       want.environment ?? profile?.preferred_environment ?? "outdoor";
     const zones = referenceTempoZones(referenceOf(profile), today);
+    const read = effectiveRunProfile(data);
     const plan = buildRunPrescription({
       run_type: want.run_type,
       environment,
-      experience: experienceOf(effectiveRunProfile(data)),
+      experience: experienceOf(read),
+      experience_known: read?.running_experience_months != null,
       minutes: want.minutes ?? null,
       meters: want.meters ?? null,
       level: want.level ?? 0,

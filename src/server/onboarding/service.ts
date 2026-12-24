@@ -597,6 +597,9 @@ export class OnboardingService {
     options.plans?.useDraftStartLoads((context) =>
       this.draftStartLoads(context),
     );
+    options.plans?.useLeftoverCleanup((created, context) =>
+      this.archiveLeftovers(created, context),
+    );
   }
 
   /**
@@ -2980,6 +2983,47 @@ export class OnboardingService {
       }
     } catch (error) {
       logServerError("setup: replaced proposal not archived", error);
+    }
+  }
+
+  /**
+   * A later draft replaces what a finished setup left open (accounts set up
+   * before the finish cleaned up). Stricter than above, since no step of the
+   * setup stands behind it: only what Arnold built from the answers and nobody
+   * changed since; nothing while a setup is still open.
+   */
+  private async archiveLeftovers(created: string, context: unknown) {
+    const plans = this.options.plans;
+    if (!plans) return;
+    try {
+      const record = await this.ownRecord(context);
+      // The finished session itself is deleted after a while.
+      const finished = record
+        ? record.session.status === "COMPLETED"
+        : await this.accountSetUp();
+      if (!finished) return;
+      const kept = new Set([
+        created,
+        ...[
+          record?.session.plan_draft_reference,
+          record?.session.confirmed_plan_reference,
+        ].flatMap((ref) => (ref ? [ref.plan_version_id] : [])),
+      ]);
+      for (const left of await plans.openDraftsOf("onb-plan-", kept, context)) {
+        if (!left.planned || left.edited || left.row_revision !== 1) continue;
+        const done = await plans.archivePlanDraft(
+          {
+            request_id: `onb-leftover-${left.plan_version_id}`,
+            plan_version_id: left.plan_version_id,
+            expected_row_revision: left.row_revision,
+            reason: "Vorschlag der Einrichtung, durch einen neuen ersetzt.",
+          },
+          context,
+        );
+        if (!done.ok) throw new Error(done.error?.message);
+      }
+    } catch (error) {
+      logServerError("setup: left over proposal not archived", error);
     }
   }
 
