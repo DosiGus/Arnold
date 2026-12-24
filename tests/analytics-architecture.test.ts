@@ -27,6 +27,7 @@ const EXISTING_FILES = [
   "plan-insights.ts",
   "plans.ts",
   "progress.ts",
+  "position-history.ts",
   "progression.ts",
   "quality.ts",
   "recap.ts",
