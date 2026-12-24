@@ -3,6 +3,7 @@
  * here that the engine or the metrics own (paces and zones come from
  * src/analytics/running); a value that is not there is null with a reason.
  */
+import { runSteps } from "../../analytics/running/run-steps.js";
 import { paceSecondsPerKm } from "../../analytics/running/metrics/index.js";
 import {
   referenceTempoZones,
@@ -125,6 +126,7 @@ export function runView(
             segments: p.s.length,
             has_pace_targets: p.s.some((s) => s[3] === 2),
             alarms: { hr: !!p.a?.hi, pace: !!p.a?.pace, lo: !!p.a?.lo },
+            ...(workout.status === "planned" ? { steps: runSteps(p) } : {}),
           }
         : null,
     result:

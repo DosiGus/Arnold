@@ -9,11 +9,9 @@
  */
 import { z } from "zod";
 import {
-  buildRunPrescription,
   dayLabel,
   isHardRun,
   legLoadOn,
-  referenceTempoZones,
   runInterference,
   strengthDays,
   type RunPlan,
@@ -67,16 +65,10 @@ import {
 } from "../workout/service.js";
 import { watchEntry, watchRoutine, watchSegments } from "./watch.js";
 import type { WatchLanguage } from "../watch/router.js";
+import { prescribeRun, type RunWish } from "./prescribe.js";
 import { routineOfPlannedRun, routineOfSession } from "./routine.js";
-import { defaultFocus, effectiveRunProfile, strengthAround } from "./week.js";
-import {
-  experienceOf,
-  localDay,
-  plannedTotals,
-  profileView,
-  referenceOf,
-  runView,
-} from "./views.js";
+import { defaultFocus, strengthAround } from "./week.js";
+import { localDay, plannedTotals, profileView, runView } from "./views.js";
 import {
   findDuplicateRun,
   requirePair,
@@ -503,14 +495,7 @@ export class RunService {
    */
   private prescribe(
     data: ArnoldDataset,
-    want: {
-      run_type: RunType;
-      environment?: RunEnvironment;
-      minutes?: number;
-      meters?: number;
-      fast_finish?: boolean;
-      level?: number;
-    },
+    want: RunWish,
     today: string,
     warnings: string[],
   ): { plan: Extract<RunPlan, { ok: true }>; environment: RunEnvironment } {
@@ -519,28 +504,14 @@ export class RunService {
       warnings.push(
         "Noch kein Laufprofil: Arnold plant vorsichtig und ohne Tempovorgaben. Das Laufprofil (Erfahrung, Referenzleistung) mit update_run_profile ergänzen.",
       );
-    const environment =
-      want.environment ?? profile?.preferred_environment ?? "outdoor";
-    const zones = referenceTempoZones(referenceOf(profile), today);
-    const read = effectiveRunProfile(data);
-    const plan = buildRunPrescription({
-      run_type: want.run_type,
-      environment,
-      experience: experienceOf(read),
-      experience_known: read?.running_experience_months != null,
-      minutes: want.minutes ?? null,
-      meters: want.meters ?? null,
-      level: want.level ?? 0,
-      paces: zones.value,
-      pace_reason: zones.reason,
-      hr_zones: null,
-      fast_finish: want.fast_finish,
-      alarms: profile?.alarm_settings
-        ? { hr: profile.alarm_settings.hr, pace: profile.alarm_settings.pace }
-        : null,
-    });
+    const { plan, environment } = prescribeRun(data, want, today);
     if (!plan.ok) throw new WriteError("VALIDATION_ERROR", plan.message);
-    for (const a of plan.adjustments) warnings.push(a.reason);
+    for (const a of plan.adjustments)
+      warnings.push(
+        a.field === "minutes" && want.minutes !== undefined
+          ? `Gewünscht: ${a.requested} Minuten, geplant: ${a.applied} Minuten. ${a.reason}`
+          : a.reason,
+      );
     for (const n of plan.notes) warnings.push(n.text);
     return { plan, environment };
   }

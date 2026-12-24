@@ -25,7 +25,6 @@ import {
   runStatsModel,
   runTodayModel,
   shortenInput,
-  shorterChoices,
   upcomingRun,
   weekDays,
   weekHeading,
@@ -76,12 +75,12 @@ describe("today", () => {
     const m = await todayModel();
     expect(m).toMatchObject({ heading: "Heutiger Lauf", canChange: true });
     expect(m.plannedMinutes).toBeGreaterThan(0);
-    const shorter = shorterChoices(m.plannedMinutes!)[0]!;
-    expect(shorter).toBeLessThan(m.plannedMinutes!);
+    const shorter = m.shorter!.lengths[0]!;
+    expect(shorter.minutes).toBeLessThan(m.plannedMinutes!);
     const done = await server.read(
       "update_planned_run",
       RunWriteResponseSchema,
-      shortenInput(m, shorter, randomUUID()),
+      shortenInput(m, shorter.ask, randomUUID()),
     );
     expect(done.ok).toBe(true);
     const next = await todayModel();
@@ -93,11 +92,6 @@ describe("today", () => {
       moveInput(next, tomorrow.toISOString().slice(0, 10), TZ, randomUUID()),
     );
     expect(moved.ok).toBe(true);
-  });
-
-  it("offers only shorter lengths", () => {
-    expect(shorterChoices(22)).toEqual([20, 15, 10, 5]);
-    expect(shorterChoices(5)).toEqual([]);
   });
 });
 

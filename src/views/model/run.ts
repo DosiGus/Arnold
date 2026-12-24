@@ -17,6 +17,7 @@ import type {
   RunProfileResponse,
   RunType,
   RunWeekResponse,
+  RunWriteResponse,
   ScheduleRunWeekResult,
 } from "../../shared/run-contract.js";
 import { clock, kmText } from "./dashboard.js";
@@ -218,16 +219,39 @@ export function runTodayModel(
           : null,
     ].filter((h): h is string => !!h),
     routine: analysis.run?.routine ?? null,
+    /** What to do, step by step, as Arnold words it. */
+    steps: view.planned?.steps ?? [],
+    /** The lengths Arnold really stores; null when there are none to offer. */
+    shorter: analysis.run?.shorter ?? null,
   };
 }
 export type RunTodayModel = NonNullable<ReturnType<typeof runTodayModel>>;
 
-/** The choices of "Kürzer": below the planned length, in steps of five. */
-export function shorterChoices(plannedMinutes: number): number[] {
-  const out: number[] = [];
-  for (let m = Math.ceil(plannedMinutes / 5) * 5 - 5; m >= 5; m -= 5)
-    out.push(m);
-  return out;
+/** Where "Kürzer" ends, with Arnold's reason. */
+export function shorterText(
+  shorter: NonNullable<RunTodayModel["shorter"]>,
+): string {
+  const least = shorter.lengths.at(-1)?.minutes;
+  const why = shorter.limit_reason?.replace(/\.$/, "");
+  return `${
+    least === undefined ? "Kürzer" : `Kürzer als ${minutesText(least)}`
+  } geht dieser Lauf nicht${why ? ` (${why})` : ""}.`;
+}
+
+/** What was stored after "Kürzer": the length in the answer, not the wish. */
+export function savedLength(
+  answer: RunWriteResponse,
+  /** The length the card offered. */
+  offered: number,
+): { title: string; description?: string } {
+  const total = answer.result?.run?.planned?.total_s ?? null;
+  if (total === null) return { title: "Gekürzt und gespeichert." };
+  const minutes = Math.round(total / 60);
+  const why = plainText((answer.result?.warnings ?? []).join(" "));
+  return {
+    title: `Gekürzt auf ${minutesText(minutes)}`,
+    ...(minutes !== offered && why ? { description: why } : {}),
+  };
 }
 
 export const shortenInput = (
@@ -240,6 +264,12 @@ export const shortenInput = (
   expected_row_revision: m.rowRevision,
   run_type: m.runType,
   minutes,
+});
+
+export const cancelInput = (m: RunTodayModel, requestId: string) => ({
+  request_id: requestId,
+  workout_id: m.workoutId,
+  expected_row_revision: m.rowRevision,
 });
 
 export const moveInput = (
@@ -483,7 +513,7 @@ function planItem(
       ? null
       : lo === hi
         ? minutesText(lo)
-        : `${Math.round(lo)}–${minutesText(hi)}`;
+        : `${Math.round(lo)}–${Math.round(hi)} Min.`;
   const item = {
     key: `plan-${unit.kind}-${unit.session_id}`,
     name: unit.name,
@@ -629,7 +659,12 @@ export function planRunToday(week: Week) {
   const unit = week.days
     .find((d) => d.date === week.today)
     ?.planned?.find((u) => u.kind === "run" && !now?.leftOut.has(u.session_id));
-  return unit ? planItem(unit, now, week.today) : null;
+  return unit
+    ? {
+        ...planItem(unit, now, week.today),
+        steps: now?.runs.get(unit.session_id)?.steps ?? [],
+      }
+    : null;
 }
 
 /** A note about a run, with the name the run has on the card. */
