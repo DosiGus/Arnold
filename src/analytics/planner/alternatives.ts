@@ -318,13 +318,12 @@ export function alternativesFor(
   const avoided = new Set(profile?.avoided_exercise_ids ?? []);
   // The planner's own limits: no harder step of what is avoided, and an easy
   // start as long as the exercise itself is one.
-  const harder = harderThanAvoided([...avoided]);
+  const userLevel =
+    input.slot?.filter.level_max ?? profile?.strength_level ?? null;
+  const harder = harderThanAvoided([...avoided], userLevel);
   const easy =
     profile !== null &&
-    startsEasy(
-      profile,
-      input.slot?.filter.level_max ?? profile.strength_level,
-    ) &&
+    startsEasy(profile, userLevel) &&
     !aboveEasyStart(input.exerciseId);
   const areas = [
     ...new Set([

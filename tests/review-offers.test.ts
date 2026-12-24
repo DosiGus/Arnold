@@ -180,6 +180,8 @@ describe("reviewOffersFor", () => {
     };
     expect(await kindsFor([])).toContain("ladder_step");
     expect(await kindsFor(["push-up"])).not.toContain("ladder_step");
+    // Below the user's stage: only the avoided form itself is off.
+    expect(await kindsFor(["wall-push-up"])).toContain("ladder_step");
   });
   test("no ladder offer when the top was not reached twice", async () => {
     const offers = await reviewOffersFor(dataset(false), TODAY, undefined);

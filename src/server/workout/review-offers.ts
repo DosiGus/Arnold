@@ -310,7 +310,10 @@ async function build(
   }
   // What the user avoids is no next step, and nothing harder of its kind.
   const avoided = new Set(profile?.avoided_exercise_ids ?? []);
-  for (const id of harderThanAvoided([...avoided]))
+  for (const id of harderThanAvoided(
+    [...avoided],
+    beginner ? "beginner" : "advanced",
+  ))
     if (!favourites.has(id)) avoided.add(id);
   const allowed = (id: string) => {
     if (avoided.has(id)) return false;

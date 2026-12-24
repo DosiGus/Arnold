@@ -16,6 +16,7 @@
  * `aboveEasyStart` (used by candidates.ts and alternatives.ts).
  */
 import { traitRowOf } from "./exercise-traits.js";
+import type { Level } from "./types.js";
 
 export type LadderId =
   | "squat"
@@ -163,6 +164,24 @@ const EASY_START_LAST: Partial<Record<LadderId, string>> = {
   hinge: "elevated-single-leg-bridge",
 };
 
+/**
+ * The last step below what an experienced user trains with. Who avoids one of
+ * these is past it (or bored by it), so only the exercise itself goes. Ladders
+ * without an entry have no such step: a pike push-up is no warm-up form.
+ */
+const ENTRY_LAST: Partial<Record<LadderId, string>> = {
+  ...EASY_START_LAST,
+  squat: "band-squat",
+  dips: "band-assisted-dip",
+  pull_vertical: "band-assisted-pull-up",
+  pull_horizontal: "band-row",
+  core_anti_extension: "plank",
+  core_lateral: "side-plank",
+  runner_calf: "calf-raise",
+  runner_soleus: "bent-knee-calf-raise",
+  runner_adductor: "side-lying-hip-adduction",
+};
+
 /** The steps after `id` on `ladder`, with the forms as hard as one of them. */
 function stepsAfter(ladder: readonly string[], id: string): string[] {
   const later = ladder.slice(ladder.indexOf(id) + 1);
@@ -178,21 +197,25 @@ function stepsAfter(ladder: readonly string[], id: string): string[] {
 /**
  * What someone who avoids these exercises does not get instead: the harder
  * steps of the same movement (no push-up with raised feet for an avoided
- * push-up). Avoiding one of the easy starting forms (wall, knees, raised
- * hands) says nothing about the push-up itself.
+ * push-up). An experienced user who avoids an entry step (`ENTRY_LAST`) keeps
+ * the harder ones; a beginner or an unknown level does not. The easy push-ups
+ * (wall, knees, raised hands) say nothing about the push-up for anyone.
  */
 export function harderThanAvoided(
   avoided: readonly string[],
+  level: Level | null,
 ): ReadonlySet<string> {
+  const experienced = level !== null && level !== "beginner";
   const out = new Set<string>();
   for (const id of avoided) {
     const pattern = traitRowOf(id)?.pattern;
-    for (const ladder of Object.values(LADDERS)) {
+    for (const [name, ladder] of Object.entries(LADDERS)) {
       if (!ladder.includes(id)) continue;
-      if (
-        ladder === LADDERS.push_horizontal &&
-        ladder.indexOf(id) <= ladder.indexOf(EASY_START_LAST.push_horizontal!)
-      )
+      const entry =
+        experienced || name === "push_horizontal"
+          ? ENTRY_LAST[name as LadderId]
+          : undefined;
+      if (entry !== undefined && ladder.indexOf(id) <= ladder.indexOf(entry))
         continue;
       for (const step of stepsAfter(ladder, id))
         if (

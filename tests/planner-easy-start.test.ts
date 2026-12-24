@@ -183,24 +183,78 @@ describe("a beginner's bodyweight exercises", () => {
 
 describe("an avoided exercise", () => {
   test("rules out the harder steps of the same movement, not the easier ones", () => {
-    const harder = harderThanAvoided(["push-up"]);
+    const harder = harderThanAvoided(["push-up"], "advanced");
     for (const id of ["decline-push-up", "archer-push-up", "deficit-push-up"])
       expect(harder.has(id), id).toBe(true);
     for (const id of ["wall-push-up", "knee-push-up", "bench-press"])
       expect(harder.has(id), id).toBe(false);
     // An easy form disliked says nothing about the push-up.
-    expect(harderThanAvoided(["wall-push-up"]).size).toBe(0);
+    expect(harderThanAvoided(["wall-push-up"], "beginner").size).toBe(0);
     // Another movement on the same ladder, and a weight set as light as wanted.
     expect(
-      harderThanAvoided(["glute-bridge"]).has("bodyweight-single-leg-deadlift"),
+      harderThanAvoided(["glute-bridge"], "beginner").has(
+        "bodyweight-single-leg-deadlift",
+      ),
     ).toBe(false);
     expect(
-      harderThanAvoided(["calf-raise"]).has("standing-calf-raise-machine"),
+      harderThanAvoided(["calf-raise"], "beginner").has(
+        "standing-calf-raise-machine",
+      ),
     ).toBe(false);
   });
 
+  const ENTRY: [string, string][] = [
+    ["glute-bridge", "single-leg-glute-bridge"],
+    ["calf-raise", "single-leg-calf-raise"],
+    ["bodyweight-squat", "split-squat"],
+    ["plank", "hollow-hold"],
+    ["negative-pull-up", "weighted-pull-up"],
+  ];
+  test("below the user's stage only the exercise itself goes", () => {
+    for (const [avoided, harder] of ENTRY) {
+      expect(harderThanAvoided([avoided], "advanced").size, avoided).toBe(0);
+      for (const level of ["beginner", null] as const)
+        expect(harderThanAvoided([avoided], level).has(harder), avoided).toBe(
+          true,
+        );
+    }
+    // At the user's own stage the harder steps still go.
+    expect(harderThanAvoided(["pull-up"], "advanced")).toContain(
+      "weighted-pull-up",
+    );
+    expect(harderThanAvoided(["pike-push-up"], "advanced")).toContain(
+      "handstand-push-up",
+    );
+  });
+
+  test("plan and swap list keep the harder steps for the experienced only", () => {
+    const avoided_exercise_ids = ENTRY.map(([id]) => id);
+    const at = (level: Partial<PlannerProfile>) => {
+      const { p, offered } = weekOf({
+        ...level,
+        ...PLACES[2],
+        avoided_exercise_ids,
+      });
+      const swaps = alternativesFor({
+        catalog: CATALOG,
+        exerciseId: "bent-knee-calf-raise",
+        profile: p,
+      }).map((e) => e.exercise_id);
+      return { offered: offered.flat(), swaps };
+    };
+    const experienced = at({ strength_level: "advanced" });
+    expect(experienced.offered).toContain("weighted-pull-up");
+    expect(experienced.offered).toContain("split-squat");
+    expect(experienced.swaps).toContain("single-leg-calf-raise");
+    const beginner = at(TRAINING);
+    expect(beginner.offered).not.toContain("split-squat");
+    expect(beginner.swaps).not.toContain("single-leg-calf-raise");
+    for (const id of avoided_exercise_ids)
+      expect([...experienced.offered, ...experienced.swaps]).not.toContain(id);
+  });
+
   test("no plan and no swap takes a harder step instead", () => {
-    const harder = harderThanAvoided(["push-up"]);
+    const harder = harderThanAvoided(["push-up"], "advanced");
     for (const level of [NEW, TRAINING, { strength_level: "advanced" }])
       for (const place of PLACES)
         for (const variation_seed of SEEDS) {

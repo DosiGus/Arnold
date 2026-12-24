@@ -55,6 +55,7 @@ import {
   OnboardingStateSchema,
   OnboardingToolInputs,
   canBuildOnboardingPlanDirectly,
+  experienceOf,
   modulesOf,
   splitsForDays,
   stepForStatus,
@@ -2033,7 +2034,12 @@ export class OnboardingService {
             limit: MAX_ALTERNATIVES,
             exclude: [
               ...(training?.avoided_exercise_ids ?? []),
-              ...harderThanAvoided(training?.avoided_exercise_ids ?? []),
+              ...harderThanAvoided(
+                training?.avoided_exercise_ids ?? [],
+                experienceOf(training?.strength_background) ??
+                  training?.experience ??
+                  null,
+              ),
               ...tooHard,
             ],
             pullUpsKnown: pullUps != null,
