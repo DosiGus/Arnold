@@ -265,8 +265,8 @@ describe("the weight of the plan before", () => {
     expect(from([{ rep_max: 12, target_load_kg: 70 }, {}])).toBe(80);
   });
 
-  it("is worked out anew when it was an estimate for other repetitions", () => {
-    expect(from([{}], {}, true)).toBe(80);
+  it("does not count when it was only an estimate", () => {
+    expect(from([{}], {}, true)).toBeNull();
     expect(from([{}], { rep_min: 5, rep_max: 6 }, true)).toBeNull();
   });
 

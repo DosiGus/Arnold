@@ -407,8 +407,9 @@ type PlannedLoad = {
 /**
  * The weight the plan before had for this exercise, measured the way the new
  * position is and never for more repetitions (or a longer hold) than it was
- * planned for. The same repetitions go first. An estimate made for other
- * repetitions does not count: it is worked out anew. Null without one.
+ * planned for. The same repetitions go first. An estimate does not count: the
+ * user's own training goes before it, and without any it is worked out anew.
+ * Null without one.
  */
 export function startLoadFromPlan<P extends PlannedLoad>(input: {
   /** The positions of the plan before with this exercise. */
@@ -430,13 +431,13 @@ export function startLoadFromPlan<P extends PlannedLoad>(input: {
       (p.target_seconds == null) === (position.target_seconds == null) &&
       before !== null &&
       now !== null &&
-      now <= before &&
-      !input.isEstimate(p)
+      now <= before
     );
   };
   const usable = input.positions.filter(
     (p) =>
       p.target_load_kg !== null &&
+      !input.isEstimate(p) &&
       p.target_load_basis === position.target_load_basis &&
       p.target_execution_mode === position.target_execution_mode &&
       p.target_implement_count === position.target_implement_count,

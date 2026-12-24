@@ -546,4 +546,187 @@ describe("an adjustment for a while", () => {
       ),
     );
   });
+
+  /** Made and confirmed; `more` overrides what `range` gives. */
+  const adjust = async (a: Account, more: object) => {
+    const made = a.ok(
+      await a.plans.adjustments.execute(
+        "create_plan_adjustment",
+        { ...range("", ""), replacements: undefined, ...more },
+        ME,
+      ),
+    ).result!.plan_adjustment;
+    a.ok(
+      await a.plans.adjustments.execute(
+        "confirm_plan_adjustment",
+        confirmInput(made),
+        ME,
+      ),
+    );
+    return made;
+  };
+  const onto = (from: string, to: string) => ({
+    replacements: [{ from_exercise_id: from, to_exercise_id: to }],
+  });
+  /** What the card says before, and the answer after taking a draft over. */
+  const takeOver = async (
+    a: Account,
+    draft: { plan_version_id: string; row_revision: number },
+  ) => {
+    const compared = await a.plans.compare(
+      {
+        from_plan_version_id: (await a.active()).plan_version_id,
+        to_plan_version_id: draft.plan_version_id,
+      },
+      ME,
+    );
+    const done = a.ok(await a.activate(draft)).result!;
+    expect(done.activation!.adjustments).toEqual(compared.adjustments);
+    return compared.adjustments!;
+  };
+  /** The plan built anew from today's answers: new session ids. */
+  const rebuild = async (a: Account) => {
+    const { name, plan_family_id } = await a.active();
+    return a.ok(
+      await a.plans.execute(
+        "create_training_plan",
+        { ...id(), name, plan_family_id, sessions: [], picks: [] },
+        ME,
+      ),
+    ).result!.plan!.version;
+  };
+  const inAdjustment = async (a: Account) => {
+    const { adjustments } = await a.plans.adjustments.list({}, true, ME);
+    return adjustments
+      .filter((v) => v.adjustment.status === "confirmed")
+      .flatMap((v) => v.sessions.flatMap((s) => s.exercises))
+      .map((e) => e.exercise_id);
+  };
+  const fewerSets = async (a: Account, not: string) => {
+    const draft = await a.derive();
+    const other = items(draft).find((e) => e.exercise_id !== not)!;
+    return (
+      await a.edit(draft, [
+        {
+          type: "update_plan_exercise_targets",
+          plan_item_id: other.plan_item_id,
+          targets: { target_sets: 2 },
+        },
+      ])
+    ).plan!.version;
+  };
+
+  it("is named with a new report, running or to come, with the way out", async () => {
+    for (const [start, days] of [
+      [START, /bis So\. 10\.01\./],
+      ["2026-12-28", /vom Mo\. 28\.12\. bis So\. 10\.01\./],
+    ] as const) {
+      const a = await account();
+      const from = items(await a.active())[0]!.exercise_id;
+      await adjust(a, { ...onto(from, "squat"), start_date_local: start });
+      const state = await a.save({
+        person: { protect_areas_temp: [{ area: "knee", set_local: START }] },
+      });
+      expect(state.spared_areas?.high_load).toEqual([]);
+      expect(state.spared_areas?.adjustments).toMatchObject([
+        {
+          running: start === START,
+          high_load: [{ exercise_id: "squat", areas: ["knee"] }],
+        },
+      ]);
+      const text = summarize(state);
+      expect(text).toMatch(/In der Anpassung .*dein Knie stark/);
+      expect(text).toMatch(days);
+      expect(text).toMatch(/absagen \(cancel_plan_adjustment/);
+    }
+  });
+
+  it("is not named for what the active plan has as well", async () => {
+    const a = await account({}, WITH_SQUAT);
+    await adjust(a, { lighter: true });
+    const state = await a.save({ person: { protect_areas: ["knee"] } });
+    expect(state.spared_areas?.high_load.length).toBeGreaterThan(0);
+    expect(state.spared_areas?.adjustments).toBeUndefined();
+  });
+
+  it("carries a swap confirmed earlier and says what it loads", async () => {
+    const a = await account();
+    const from = items(await a.active()).find(
+      (e) => !high(e.exercise_id, "lower_back"),
+    )!.exercise_id;
+    await adjust(a, onto(from, "deadlift"));
+    await a.save({ person: { protect_areas: ["lower_back"] } });
+    const [effect] = await takeOver(a, await fewerSets(a, from));
+    expect(effect!.outcome).toBe("carried");
+    expect(effect!.message).toMatch(/Kreuzheben.*deinen unteren Rücken stark/);
+    expect(effect!.message).toMatch(/sag die Anpassung ab/);
+    expect(await inAdjustment(a)).toContain("deadlift");
+  });
+
+  it("says nothing about load without a spared area", async () => {
+    const a = await account();
+    const from = items(await a.active())[0]!.exercise_id;
+    await adjust(a, onto(from, "squat"));
+    const [effect] = await takeOver(a, await fewerSets(a, from));
+    expect(effect!.message).not.toMatch(/stark/);
+  });
+
+  it("follows a plan built anew around a sore knee when it only saves time", async () => {
+    for (const how of [
+      { minutes_per_session: 30 },
+      { sessions_per_week: 2 },
+      { lighter: true },
+    ]) {
+      const a = await account({}, WITH_SQUAT);
+      expect((await a.active()).sessions.length).toBeGreaterThan(1);
+      await adjust(a, how);
+      expect(await inAdjustment(a)).toContain("squat");
+      await a.save({
+        person: { protect_areas_temp: [{ area: "knee", set_local: START }] },
+      });
+      const [effect] = await takeOver(a, await rebuild(a));
+      expect(effect!.outcome, JSON.stringify(how)).toBe("carried");
+      const now = await inAdjustment(a);
+      expect(now.length).toBeGreaterThan(0);
+      expect(now.filter((e) => high(e, "knee"))).toEqual([]);
+      const plan = items(await a.active()).map((e) => e.exercise_id);
+      expect(now.every((e) => plan.includes(e))).toBe(true);
+      expect(effect!.message).not.toMatch(/stark/);
+    }
+  });
+
+  it("names what a copy that stays as it is loads highly", async () => {
+    const a = await account({}, WITH_SQUAT);
+    const plan = items(await a.active()).map((e) => e.exercise_id);
+    const from = plan.find((e) => e !== "squat")!;
+    const to = STARTER_EXERCISES.map((e) => e.exercise_id).find(
+      (e) =>
+        !plan.includes(e) && !high(e, "knee") && traitRowOf(e) !== undefined,
+    )!;
+    // A month with a swap cannot be worked out again.
+    await adjust(a, {
+      ...onto(from, to),
+      kind: "month",
+      start_date_local: undefined,
+      end_date_local: undefined,
+    });
+    expect(await inAdjustment(a)).toContain("squat");
+    await a.save({ person: { protect_areas: ["knee"] } });
+    const [effect] = await takeOver(a, await rebuild(a));
+    expect(effect!.outcome).toBe("unchanged");
+    expect(effect!.message).toMatch(/dein Knie stark/);
+  });
+
+  it("is worked out again when it was made around an area named later", async () => {
+    for (const how of [
+      { minutes_per_session: 30 },
+      { kind: "month", start_date_local: undefined, end_date_local: undefined },
+    ]) {
+      const a = await account({}, WITH_SQUAT);
+      await a.save({ person: { protect_areas: ["knee"] } });
+      await adjust(a, how);
+      const [effect] = await takeOver(a, await fewerSets(a, "squat"));
+      expect(effect!.outcome, JSON.stringify(how)).toBe("carried");
+    }
+  });
 });

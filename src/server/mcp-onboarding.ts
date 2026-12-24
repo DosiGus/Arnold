@@ -21,6 +21,7 @@
  *     `isError` with a machine-readable code and the unchanged state, never a
  *     cheerful message about something that did not happen.
  */
+import { formatShortDay } from "../shared/arnold-format.js";
 import { highLoadSentences, unknownLoadSentence } from "./plan/spared-areas.js";
 import {
   HEALTH_NOTICE_ADULT_DE,
@@ -263,11 +264,14 @@ export function summarize(state: OnboardingState): string {
     )}. Nennt der Nutzer Angaben, alles Erkannte in einem Aufruf mit update_onboarding_profile speichern, nichts raten.${questions}`;
 }
 
-/** What the areas spared today mean for the active plan, for the chat. */
+/**
+ * What the areas spared today mean for the active plan and for adjustments
+ * for a while, for the chat.
+ */
 function sparedHint(state: OnboardingState): string {
   const spared = state.spared_areas;
   if (!spared) return "";
-  const { areas, high_load, unknown, notes } = spared;
+  const { areas, high_load, unknown, notes, adjustments = [] } = spared;
   const rebuild = state.session.profile.path === "arnold_plan";
   return ` ${[
     ...(high_load.length
@@ -278,6 +282,28 @@ function sparedHint(state: OnboardingState): string {
           `Im aktiven Plan ist keine Übung bekannt, die ${joined(areas.map((a) => SPARED_AREA_DE[a]))} stark belastet.`,
         ]),
     ...(unknown.length ? [unknownLoadSentence(unknown, areas)] : []),
+    ...adjustments.flatMap((a) => {
+      const start = formatShortDay(a.start_date_local);
+      const end = formatShortDay(a.end_date_local);
+      const days =
+        start === end
+          ? `am ${start}`
+          : a.running
+            ? `bis ${end}`
+            : `vom ${start} bis ${end}`;
+      return [
+        ...(a.high_load.length
+          ? [
+              `Dem Nutzer sagen: In der Anpassung ${days} gilt ${a.running ? "gerade" : "dann"}: ${highLoadSentences(a.high_load).join(" ")} Auch sie ändert sich nicht von allein. Anbieten: die Anpassung absagen (cancel_plan_adjustment), dann gilt der aktive Plan, oder sie danach ohne diese Übungen neu anlegen (create_plan_adjustment). Nichts davon ohne sein Ja.`,
+            ]
+          : []),
+        ...(a.unknown.length
+          ? [
+              `In der Anpassung ${days}: ${unknownLoadSentence(a.unknown, areas)}`,
+            ]
+          : []),
+      ];
+    }),
     ...notes,
   ].join(" ")}`;
 }

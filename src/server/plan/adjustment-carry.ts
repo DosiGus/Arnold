@@ -13,7 +13,9 @@
  *
  * Swaps and removals are not stored with an adjustment, only their result.
  * They are read off the copy and count only when they give exactly this copy
- * again from its own plan. Pure: no clock, no I/O.
+ * again from its own plan. What the shorter time alone explains counts as cut
+ * for time, not as left out by the user: it may come back where the changed
+ * plan puts it anew, and the user is told. Pure: no clock, no I/O.
  */
 import {
   ArnoldPlanAdjustmentSchema,
@@ -28,6 +30,8 @@ import type { PlanAdjustmentEffect } from "../../shared/plan-contract.js";
 import { prepareAnalyticsInput } from "../../analytics/eligibility.js";
 import { nextSession } from "../../analytics/home.js";
 import { addDays, daysBetween, weekStart } from "../../analytics/period.js";
+import { sparingToday } from "../../analytics/planner/protect-temp.js";
+import type { BodyArea } from "../../analytics/planner/types.js";
 import type { EntityChange } from "../workout/infrastructure.js";
 import { localDayOf } from "../reference-day.js";
 import {
@@ -41,6 +45,7 @@ import {
 } from "./adjustment-rules.js";
 import { REPLACED_NOTE, temporaryPlan } from "./adjustments.js";
 import { catalogForPlanner } from "./planner-profile.js";
+import { highLoadSentences, sparedAreaLoads } from "./spared-areas.js";
 
 export interface CarriedAdjustment {
   before: ArnoldPlanAdjustment;
@@ -92,13 +97,20 @@ const contentOf = (items: readonly ArnoldPlanItem[]) =>
     .sort()
     .join("\n");
 
+interface WorkedOut {
+  sessions: AdjustedSession[];
+  /** Exercises the copy lacked and that are in it now. */
+  back: string[];
+}
+
 /** One adjustment, worked out again for `next`; null: not safely possible. */
 function workOut(
   dataset: ArnoldDataset,
   a: ArnoldPlanAdjustment,
   next: ArnoldPlanVersion,
   now: Date,
-): AdjustedSession[] | "ended" | null {
+  spared: readonly BodyArea[] | null,
+): WorkedOut | "ended" | null {
   const exercises = new Map(dataset.exercises.map((e) => [e.exercise_id, e]));
   const catalog = new Map(
     catalogForPlanner(dataset).map((e) => [e.exercise_id, e]),
@@ -159,6 +171,7 @@ function workOut(
     removed: readonly string[],
     due: string | null,
     only: string | null,
+    areas: readonly BodyArea[] | null = spared,
   ): Outcome | null => {
     const request: Request = {
       kind: a.kind,
@@ -181,7 +194,12 @@ function workOut(
         {
           goal: plan.goal_key ?? null,
           scaffold:
-            plan.week_scaffold?.kind === "planned" ? plan.week_scaffold : null,
+            plan.week_scaffold?.kind === "planned"
+              ? {
+                  ...plan.week_scaffold,
+                  profile: sparingToday(plan.week_scaffold.profile, areas),
+                }
+              : null,
           catalog,
         },
         only,
@@ -201,41 +219,46 @@ function workOut(
   const starts = month
     ? [...old.map((s) => s.session_id), null]
     : [copy[0]!.session_id];
-  const removals = [[], absent, ...absent.map((id) => [id])];
-  let found: { removed: string[]; due: string | null } | null = null;
-  search: for (const removed of removals)
-    for (const due of starts) {
-      const again = run(old, base, removed, due, only);
-      if (!again || typeof again === "string") continue;
-      const { items } = temporaryPlan({
-        base,
-        sessions: again.sessions,
-        kind: a.kind,
-        sessions_per_week: a.sessions_per_week,
-        lighter: a.lighter === true,
-        exercises,
-        now: a.created_at_utc,
-        id: () => "again",
-      });
-      if (contentOf(items) !== wanted) continue;
-      found = { removed, due };
-      break search;
-    }
+  const replay = (removed: string[]) => {
+    // Made with the areas spared today, or before one of them was named.
+    for (const areas of [spared, null])
+      for (const due of starts) {
+        const again = run(old, base, removed, due, only, areas);
+        if (!again || typeof again === "string") continue;
+        const { items } = temporaryPlan({
+          base,
+          sessions: again.sessions,
+          kind: a.kind,
+          sessions_per_week: a.sessions_per_week,
+          lighter: a.lighter === true,
+          exercises,
+          now: a.created_at_utc,
+          id: () => "again",
+        });
+        if (contentOf(items) === wanted) return { removed, due };
+      }
+    return null;
+  };
+  // Nothing left out, else exactly one exercise, else all it lacks: several
+  // single ones that would do are not told apart.
+  let found = replay([]);
+  if (!found) {
+    const single = absent.flatMap((id) => replay([id]) ?? []);
+    found = single.length === 1 ? single[0]! : replay(absent);
+  }
   if (!found) return null;
 
-  // An exercise the adjustment had left out and the user now puts somewhere
-  // new: nobody can tell which of the two counts.
+  // An exercise the user had left out and now puts somewhere new: nobody can
+  // tell which of the two counts. One only cut for time may come back there.
   const had = new Map(old.map((s) => [s.session_id, exercisesOf([s])]));
-  if (
-    fresh.some((s) =>
-      s.items.some(
-        (i) =>
-          absent.includes(i.exercise_id) &&
-          !had.get(s.session_id)?.has(i.exercise_id),
-      ),
-    )
-  )
-    return null;
+  const placed = new Set(
+    fresh.flatMap((s) =>
+      s.items
+        .map((i) => i.exercise_id)
+        .filter((id) => absent.includes(id) && !had.get(s.session_id)?.has(id)),
+    ),
+  );
+  if (found.removed.some((id) => placed.has(id))) return null;
 
   const stays = (id: string | null) =>
     id !== null && fresh.some((s) => s.session_id === id) ? id : null;
@@ -278,7 +301,8 @@ function workOut(
     }
   }
 
-  // What the adjustment had left out stays out, also when there is room now.
+  // What the adjustment lacked at a place stays out there, also when there is
+  // room now.
   const removed = new Set(found.removed);
   for (;;) {
     const outcome = run(fresh, next, [...removed], due, one);
@@ -287,8 +311,9 @@ function workOut(
     if (!outcome || typeof outcome === "string") return null;
     const shown = outcome.sessions;
     const back = [...exercisesOf(shown)].filter((id) => absent.includes(id));
-    if (back.length) {
-      for (const id of back) removed.add(id);
+    const kept = back.filter((id) => !placed.has(id));
+    if (kept.length) {
+      for (const id of kept) removed.add(id);
       continue;
     }
     // Swapped or left out for the place or a complaint: exercises it never
@@ -302,7 +327,7 @@ function workOut(
       return null;
     // A swap may meet an exercise the changed plan has there already.
     const twice = shown.some((s) => exercisesOf([s]).size < s.items.length);
-    return twice ? null : shown;
+    return twice ? null : { sessions: shown, back };
   }
 }
 
@@ -311,7 +336,14 @@ function messageOf(
   outcome: PlanAdjustmentEffect["outcome"],
   a: ArnoldPlanAdjustment,
   running: boolean,
+  /** Names of exercises the adjustment lacked and has now. */
+  back: readonly string[],
+  /** What it loads highly today, and whether the changed plan has it, too. */
+  loads: { sentences: readonly string[]; onlyHere: boolean },
 ): string {
+  const high = loads.sentences.length
+    ? ` Achtung, in der Anpassung gilt: ${loads.sentences.join(" ")}`
+    : "";
   const start = formatShortDay(a.start_date_local);
   const end = formatShortDay(a.end_date_local);
   const days =
@@ -321,13 +353,16 @@ function messageOf(
         ? `bis ${end}`
         : `vom ${start} bis ${end}`;
   if (outcome === "carried")
-    return `Deine Anpassung ${days} bleibt. Die Änderung gilt auch dort.`;
+    return `Deine Anpassung ${days} bleibt. Die Änderung gilt auch dort.${
+      back.length ? ` Wieder dabei: ${back.join(", ")}.` : ""
+    }${high}${high && loads.onlyHere ? " Willst du das nicht, sag die Anpassung ab." : ""}`;
   if (outcome === "ended")
     return `Deine Anpassung ${days} fällt weg, weil dann keine passende Einheit mehr im Plan steht.`;
   const from = formatShortDay(addDays(a.end_date_local, 1));
-  return running
-    ? `Bis ${end} gilt noch deine Anpassung, und zwar ohne diese Änderung. Dein geänderter Plan gilt ab ${from}. Soll er sofort gelten, sag die Anpassung ab.`
+  const kept = running
+    ? `Bis ${end} gilt noch deine Anpassung, und zwar ohne diese Änderung. Dein geänderter Plan gilt ab ${from} Soll er sofort gelten, sag die Anpassung ab.`
     : `${start === end ? `Am ${start}` : `Vom ${start} bis ${end}`} gilt deine Anpassung, und zwar ohne diese Änderung. Soll dein geänderter Plan auch dann gelten, sag die Anpassung ab.`;
+  return `${kept}${high}`;
 }
 
 /**
@@ -340,8 +375,13 @@ export function carryAdjustments(
   next: ArnoldPlanVersion,
   nowIso: string,
   id: () => string,
+  /** The areas the user spares today; null: unknown. */
+  spared: readonly BodyArea[] | null,
 ): CarriedAdjustment[] {
   const now = new Date(nowIso);
+  const exercises = new Map(dataset.exercises.map((e) => [e.exercise_id, e]));
+  const idsOf = (version: string) =>
+    exercisesOf(sessionsOfVersion(dataset.planItems, version));
   const active: ArnoldPlanVersion = {
     ...next,
     status: "active",
@@ -350,22 +390,44 @@ export function carryAdjustments(
   return currentAdjustments(dataset, now)
     .filter((a) => a.base_plan_version_id !== next.plan_version_id)
     .map((before): CarriedAdjustment => {
-      const sessions = workOut(dataset, before, active, now);
+      const worked = workOut(dataset, before, active, now, spared);
       const outcome =
-        sessions === null
+        worked === null
           ? "unchanged"
-          : sessions === "ended"
+          : worked === "ended"
             ? "ended"
             : "carried";
+      const { sessions, back } =
+        worked === null || worked === "ended"
+          ? { sessions: [], back: [] }
+          : worked;
       const running = appliesAt(before, now);
+      // The version that applies on its days from now on.
+      const { high } = sparedAreaLoads(
+        outcome === "unchanged"
+          ? idsOf(before.plan_version_id)
+          : exercisesOf(sessions),
+        dataset.exercises,
+        spared ?? [],
+      );
+      const planned = idsOf(next.plan_version_id);
       const effect: PlanAdjustmentEffect = {
         outcome,
         running,
         start_date_local: before.start_date_local,
         end_date_local: before.end_date_local,
-        message: messageOf(outcome, before, running),
+        message: messageOf(
+          outcome,
+          before,
+          running,
+          back.map((e) => exercises.get(e)?.name_de ?? e),
+          {
+            sentences: highLoadSentences(high),
+            onlyHere: high.some((l) => !planned.has(l.exercise_id)),
+          },
+        ),
       };
-      if (sessions === null)
+      if (outcome === "unchanged")
         return { before, after: null, effect, changes: [] };
       const cancelled = ArnoldPlanAdjustmentSchema.parse({
         ...before,
@@ -379,7 +441,7 @@ export function carryAdjustments(
         before,
         after: cancelled,
       };
-      if (sessions === "ended")
+      if (outcome === "ended")
         return { before, after: null, effect, changes: [end] };
       const { version: made, items } = temporaryPlan({
         base: active,
@@ -387,7 +449,7 @@ export function carryAdjustments(
         kind: before.kind,
         sessions_per_week: before.sessions_per_week,
         lighter: before.lighter === true,
-        exercises: new Map(dataset.exercises.map((e) => [e.exercise_id, e])),
+        exercises,
         now: nowIso,
         id,
       });

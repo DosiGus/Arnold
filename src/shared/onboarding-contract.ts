@@ -2078,6 +2078,27 @@ export const OnboardingStateSchema = z.strictObject({
       ),
       /** Names of own exercises without load data. */
       unknown: z.array(z.string()),
+      /**
+       * Confirmed adjustments for a while that are not over and load a spared
+       * area highly with something the active plan does not have.
+       */
+      adjustments: z
+        .array(
+          z.strictObject({
+            start_date_local: z.iso.date(),
+            end_date_local: z.iso.date(),
+            running: z.boolean(),
+            high_load: z.array(
+              z.strictObject({
+                exercise_id: ArnoldIdSchema,
+                name_de: z.string(),
+                areas: z.array(BodyAreaSchema),
+              }),
+            ),
+            unknown: z.array(z.string()),
+          }),
+        )
+        .optional(),
       notes: z.array(z.string()),
     })
     .optional(),
