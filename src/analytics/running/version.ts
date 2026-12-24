@@ -32,8 +32,11 @@
  * an unknown longest run (`grownMinutesMax`).
  *
  * 1.6.0 (24.12.2026): a deload week keeps the run-walk level and takes
- * repetitions away; no second deload before three more build weeks, also when
- * the user ran the first in full. After a race or test (3, 5 or 7 days for
+ * repetitions away, also for the experienced (same rhythm); no second deload
+ * before three more build weeks, also when the user ran the first in full. Only
+ * weeks with runs Arnold prescribed count as offered a deload: after three or
+ * more of the user's own build weeks it is due at once. More run-walk runs a
+ * week than before start with fewer repetitions. After a race or test (3, 5 or 7 days for
  * 5 km, 10 km, half marathon) nothing hard and no long run, no run the day
  * after, the first one easy and at most 30 minutes, 80 % of the usual volume,
  * as in the planner's week (F103).

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   runLevelCeiling,
   scheduleRunWeek,
+  weekContext,
   type AdaptationRun,
 } from "../src/analytics/running/index.js";
 import { addDays } from "../src/analytics/period.js";
@@ -151,5 +152,143 @@ describe("the notes of a session whose stage is taken back in the same week", ()
     const own = week.notes.filter((n) => n.session_id === "s-2");
     expect(own.map((n) => n.text).join(" ")).not.toContain("nächste Stufe");
     expect(new Set(own.map((n) => n.text)).size).toBe(own.length);
+  });
+});
+
+/** `weeks` full weeks of 4 × 50 minutes before today, planned or the user's own. */
+const fullWeeks = (weeks: number, planned: boolean, today = TODAY) =>
+  Array.from({ length: weeks }, (_, w) =>
+    [1, 3, 5, 7].map((d) =>
+      run(w * 7 + d, 50, "base", today, {
+        planned_minutes: planned ? 50 : null,
+      }),
+    ),
+  ).flat();
+const deloadOn = (today: string, history: AdaptationRun[]) =>
+  weekContext({ today, profile: profile(), history }).deload;
+
+describe("the 3:1 cycle over any history", () => {
+  it("is due after three or more build weeks Arnold did not plan", () => {
+    for (let weeks = 1; weeks <= 30; weeks++)
+      expect(deloadOn(TODAY, fullWeeks(weeks, false)), `${weeks}`).toBe(
+        weeks >= 3,
+      );
+  });
+
+  it("comes every fourth week, also after a year, when the user runs on in full", () => {
+    const due: number[] = [];
+    for (let weeks = 1; weeks <= 60; weeks++)
+      if (deloadOn(TODAY, fullWeeks(weeks, true))) due.push(weeks);
+    expect(due).toEqual(Array.from({ length: 15 }, (_, i) => 3 + i * 4));
+  });
+
+  for (const own of [1, 2, 3, 4, 5, 6, 8, 9, 10, 12, 25, 26, 27, 30])
+    it(`${own} own weeks, then planned by Arnold and run in full: first at once, then every fourth`, () => {
+      const start = TODAY;
+      let history = fullWeeks(own, false);
+      const due: number[] = [];
+      for (let w = 0; w < 12; w++) {
+        const today = addDays(start, w * 7);
+        if (deloadOn(today, history)) due.push(w);
+        history = history.concat(fullWeeks(1, true, addDays(today, 7)));
+      }
+      const first = Math.max(0, 3 - own);
+      expect(due).toEqual([first, first + 4, first + 8].filter((w) => w < 12));
+    });
+
+  it("says the same from Monday to Thursday, whatever is done by then", () => {
+    for (const weeks of [2, 3, 4, 7]) {
+      const history = fullWeeks(weeks, true);
+      for (let shift = 0; shift < 4; shift++) {
+        const today = addDays(TODAY, shift);
+        const done = shift > 1 ? [run(-1, 38, "base", TODAY)] : [];
+        expect(
+          deloadOn(today, [...history, ...done]),
+          `${weeks}/${shift}`,
+        ).toBe(deloadOn(TODAY, history));
+      }
+    }
+  });
+
+  it("has the same rhythm for whoever plans on another weekday", () => {
+    for (let weekday = 0; weekday < 7; weekday++) {
+      let history: AdaptationRun[] = [];
+      const due: number[] = [];
+      for (let w = 0; w < 16; w++) {
+        const today = addDays(TODAY, weekday + w * 7);
+        if (deloadOn(today, history)) due.push(w);
+        history = history.concat(fullWeeks(1, true, addDays(today, 7)));
+      }
+      expect(due.length, `${weekday}: ${due}`).toBeGreaterThanOrEqual(3);
+      for (let i = 1; i < due.length; i++)
+        expect(due[i]! - due[i - 1]!, `${weekday}: ${due}`).toBe(4);
+    }
+  });
+});
+
+describe("run-walk units when the week changes", () => {
+  const rhythm = (s: ReturnType<typeof scheduleRunWeek>) =>
+    s.runs[0]!.plan.prescription.s.slice(1, 3).map((x) => x[2]);
+
+  it("two runs become four: fewer repetitions instead of twice the volume", () => {
+    const history = [0, 1, 2, 3].flatMap((w) =>
+      [2, 5].map((d) => run(w * 7 + d, w === 2 ? 26 : 36, "run_walk")),
+    );
+    let level = 5;
+    let past = history;
+    let before = 72;
+    for (let w = 0; w < 6; w++) {
+      const today = addDays(TODAY, w * 7);
+      const s = scheduleRunWeek({
+        today,
+        profile: profile({
+          runs_per_week: 4,
+          running_experience_months: null,
+          base_minutes_per_week: null,
+        }),
+        history: past,
+        sessions: [1, 2, 3, 4].map((i) =>
+          session(i, "run_walk", [30, 30], { level }),
+        ),
+        pain_next_day: false,
+      });
+      expect(s.runs).toHaveLength(4);
+      // The first week cannot get under four times the shortest unit.
+      expect(total(s), `week ${w + 1}`).toBeLessThanOrEqual(
+        w === 0 ? 4 * 22 : before * 1.1 + 1e-6,
+      );
+      expect(s.runs[0]!.level).toBe(5);
+      if (!s.context.deload) before = total(s);
+      level = s.runs[0]!.level;
+      past = past.concat(
+        s.runs.map((r) => ({
+          ...run(0, r.minutes, "run_walk", r.date),
+          planned_minutes: r.minutes,
+        })),
+      );
+    }
+  });
+
+  it("one missed run does not shorten the units of the next week", () => {
+    const history = [0, 1, 2].flatMap((w) =>
+      (w === 0 ? [2, 5] : [2, 4, 6]).map((d) => run(w * 7 + d, 34, "run_walk")),
+    );
+    const s = scheduleRunWeek({
+      today: TODAY,
+      profile: profile({ runs_per_week: 3, running_experience_months: 3 }),
+      history,
+      sessions: [1, 2, 3].map((i) =>
+        session(i, "run_walk", [30, 30], { level: 2 }),
+      ),
+    });
+    for (const r of s.runs) expect(r.minutes).toBeGreaterThanOrEqual(30);
+  });
+
+  it("an easier week keeps the rhythm of an experienced runner too", () => {
+    const weeks = runWalkWeeks(3, 16, { months: 24 });
+    const easier = weeks.flatMap((s, i) => (s.context.deload ? [i] : []));
+    expect(easier.length).toBeGreaterThan(1);
+    for (const i of easier)
+      expect(rhythm(weeks[i]!), `week ${i + 1}`).toEqual(rhythm(weeks[i - 1]!));
   });
 });
