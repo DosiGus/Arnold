@@ -507,7 +507,9 @@ function upcomingOf(view: ArnoldDashboardView): DashboardData["upcoming"] {
               : "Heute ist frei",
         }),
     ...(startable ? { startable: true as const } : {}),
-    ...(next.following && !isOpen(next.session_id)
+    // Begun on an earlier day and still open: "Weitermachen" stands for it.
+    ...(next.following &&
+    !view.home.open_trainings?.some((o) => o.session_id === next.session_id)
       ? {
           missed: {
             name: next.session_name,

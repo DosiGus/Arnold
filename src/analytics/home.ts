@@ -870,7 +870,9 @@ function todayOf(
       !done.length &&
       !runDue &&
       !cardioPlanned &&
-      !cardioDone,
+      !cardioDone &&
+      // Cardio without a weekday is offered today too.
+      !own?.rows.some((c) => !c.done),
     cardio_planned: cardioPlanned,
     cardio: own?.rows ?? null,
     has_run_plan: runs.has_run_plan,

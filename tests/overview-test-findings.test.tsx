@@ -744,6 +744,35 @@ describe("one main button and the cardio of the day", () => {
     ],
   };
 
+  it("calls no day free that still offers cardio without a weekday", () => {
+    const freeOn = (due: boolean) =>
+      buildHomeAnalytics(weekPlan(), {
+        reference_date: "2026-11-04",
+        day_runs: {
+          has_run_plan: false,
+          runs: [],
+          own_cardio: {
+            units: !due
+              ? []
+              : [
+                  {
+                    plan_version_id: "pv",
+                    intensity: "easy",
+                    modality: "bike",
+                    session_id: "c-any",
+                    name: "Rad locker",
+                    weekday: null,
+                    minutes: 30,
+                  },
+                ],
+            done: [],
+          },
+        },
+      }).today?.free;
+    expect(freeOn(true)).toBe(false);
+    expect(freeOn(false)).toBe(true);
+  });
+
   it("gives cardio its own row with a button", () => {
     const d = model("2026-11-03", { cardio_planned: true, cardio }, {}, [
       upperDone("2026-11-02"),
@@ -893,6 +922,16 @@ describe("an open training", () => {
     expect(card).toContain("Oberkörper ist offen");
     expect(card).toContain("Weitermachen");
     expect(card).not.toContain("Heute steht nichts an");
+  });
+
+  it("is not offered as missed too when it was begun on an earlier day", () => {
+    const monday = open("2026-11-02");
+    const d = dashboardModel(
+      viewOn(data([monday], sets(monday, "active")), "2026-11-04"),
+    );
+    expect(d.openTrainings).toHaveLength(1);
+    expect(d.upcoming).toMatchObject({ name: "Unterkörper" });
+    expect(d.upcoming?.missed).toBeUndefined();
   });
 
   it("carries its date when it is older", () => {
