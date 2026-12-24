@@ -161,7 +161,7 @@ const FREE_WEIGHT_STEPS: ReadonlySet<string> = new Set([
  */
 const EASY_START_LAST: Partial<Record<LadderId, string>> = {
   push_horizontal: "incline-push-up",
-  hinge: "elevated-single-leg-bridge",
+  hinge: "single-leg-glute-bridge",
 };
 
 /**
@@ -171,6 +171,7 @@ const EASY_START_LAST: Partial<Record<LadderId, string>> = {
  */
 const ENTRY_LAST: Partial<Record<LadderId, string>> = {
   ...EASY_START_LAST,
+  hinge: "elevated-single-leg-bridge",
   squat: "band-squat",
   dips: "band-assisted-dip",
   pull_vertical: "band-assisted-pull-up",

@@ -36,6 +36,7 @@ const TOO_HARD_FOR_NEW = [
   "chin-up",
   "negative-dip",
   "dips",
+  "elevated-single-leg-bridge",
   "bodyweight-single-leg-deadlift",
   "dumbbell-single-leg-deadlift",
 ];
