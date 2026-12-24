@@ -13,8 +13,14 @@
  */
 import { FEATURED_EXERCISES } from "../../shared/exercise-starter-catalog.js";
 import { exerciseTier } from "../../shared/exercise-tiers.js";
-import { LEG_MUSCLES } from "./constants.js";
+import { LEG_MUSCLES, OLDER_AGE_YEARS } from "./constants.js";
 import { traitsOf } from "./exercise-traits.js";
+import {
+  aboveEasyStart,
+  EASIER_PULL_UPS,
+  FREE_PULL_UPS,
+  harderThanAvoided,
+} from "./ladder.js";
 import type {
   IsoWeekday,
   BodyArea,
@@ -185,6 +191,69 @@ export function fitsSlot(
   return true;
 }
 
+/**
+ * Starts bodyweight work on an easy step (wall, knees, raised hands): a
+ * beginner who has not trained in the last three months (or never said so),
+ * and every beginner from `OLDER_AGE_YEARS` on.
+ */
+export const startsEasy = (
+  profile: PlannerProfile,
+  level: Level | null,
+): boolean =>
+  level === "beginner" &&
+  ((profile.age_years !== null && profile.age_years >= OLDER_AGE_YEARS) ||
+    (profile.strength_last_training !== "current" &&
+      profile.strength_last_training !== "lt3m"));
+
+/** Once per list of avoided exercises: every candidate asks. */
+const HARDER = new WeakMap<readonly string[], ReadonlySet<string>>();
+function harderStepsOf(profile: PlannerProfile): ReadonlySet<string> {
+  const avoided = profile.avoided_exercise_ids;
+  let found = HARDER.get(avoided);
+  if (!found) HARDER.set(avoided, (found = harderThanAvoided(avoided)));
+  return found;
+}
+
+/**
+ * Too hard for this user to be chosen by Arnold: above the level, a harder
+ * step of what the user avoids, a pull-up nobody knows a beginner can do, or
+ * a step above the easy start. An exercise the user asked for is not judged
+ * here (R-F31-06).
+ */
+export function tooHardFor(
+  exercise: { exercise_id: string; level: string | null },
+  profile: PlannerProfile,
+  level: Level | null,
+): boolean {
+  const id = exercise.exercise_id;
+  return (
+    (level !== null && levelRank(exercise.level) > LEVEL_RANK[level]) ||
+    harderStepsOf(profile).has(id) ||
+    (level === "beginner" &&
+      profile.pull_ups_known !== true &&
+      FREE_PULL_UPS.has(id)) ||
+    (startsEasy(profile, level) && aboveEasyStart(id))
+  );
+}
+
+/**
+ * Whether the only thing between the user and this place is that every
+ * exercise for it is too hard: then a neighbouring movement takes the place.
+ */
+export const onlyTooHard = (
+  slot: PlannedSlot,
+  profile: PlannerProfile,
+  catalog: readonly PlannerExercise[],
+): boolean =>
+  catalog.some((exercise) => {
+    const traits = traitsOf(exercise);
+    return (
+      !traits.derived &&
+      fitsSlot(slot, exercise, traits) &&
+      profileOk(slot, exercise, traits, profile, true)
+    );
+  });
+
 /** Profile rules every candidate must meet (F32 ranks 2–4, F72). */
 function profileOk(
   slot: PlannedSlot,
@@ -196,11 +265,7 @@ function profileOk(
   if (profile.avoided_exercise_ids.includes(exercise.exercise_id)) return false;
   if (!equipmentOk(exercise, slot.filter.place, profile)) return false;
   // R-F31-06: a preferred exercise may sit above the level.
-  if (
-    !preferred &&
-    slot.filter.level_max !== null &&
-    levelRank(exercise.level) > LEVEL_RANK[slot.filter.level_max]
-  )
+  if (!preferred && tooHardFor(exercise, profile, slot.filter.level_max))
     return false;
   const excluded = new Set<BodyArea>([
     ...slot.filter.exclude_high_area,
@@ -464,6 +529,20 @@ export function rankedCandidates(
       slot.runner_slot_type !== null || slot.filter.patterns.length !== 2
         ? 0
         : Math.max(0, slot.filter.patterns.indexOf(traits.pattern));
+    // An easy start: squats on two legs before lunges, the wall push-up first
+    // only for older users; and the pulldown before a pull-up with help while
+    // nobody knows that the beginner can do any.
+    const steep =
+      (slot.role !== "accessory" &&
+        startsEasy(profile, slot.filter.level_max) &&
+        ((traits.pattern === "squat" &&
+          traits.unilateral &&
+          exercise.needs.length === 0) ||
+          (exercise.exercise_id === "wall-push-up" &&
+            (profile.age_years ?? 0) < OLDER_AGE_YEARS))) ||
+      (slot.filter.level_max === "beginner" &&
+        profile.pull_ups_known !== true &&
+        EASIER_PULL_UPS.includes(exercise.exercise_id));
     const tier = exerciseTier(exercise.exercise_id);
     const trunk = trunkRank(exercise, traits, slot, profile);
     const trunkOnly = slot.filter.patterns.every((p) => p === "core");
@@ -504,6 +583,7 @@ export function rankedCandidates(
         aboveLevel ? 1 : 0,
         slot.role === "accessory" ? patternRank : 0,
         slot.role !== "accessory" && !traits.compound ? 1 : 0,
+        steep ? 1 : 0,
         bodyweightLift ? 1 : 0,
         light ? DAMAGE_RANK[traits.leg_damage] : 0,
         // Kevin 05.12.2026: before the alphabet decides, where equipment

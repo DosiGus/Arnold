@@ -205,6 +205,7 @@ import {
   pullUpTooHard,
 } from "../../analytics/start-load.js";
 import { MAX_ALTERNATIVES } from "../../analytics/planner/alternatives.js";
+import { harderThanAvoided } from "../../analytics/planner/ladder.js";
 import { planAlternatives } from "../plan/swaps.js";
 import { shownPullUps } from "../plan/shown-pull-ups.js";
 import type { IsoWeekday, VolumeGroup } from "../../analytics/planner/types.js";
@@ -2009,7 +2010,11 @@ export class OnboardingService {
       alternatives: row
         ? planAlternatives(dataset, row, {
             limit: MAX_ALTERNATIVES,
-            exclude: [...(training?.avoided_exercise_ids ?? []), ...tooHard],
+            exclude: [
+              ...(training?.avoided_exercise_ids ?? []),
+              ...harderThanAvoided(training?.avoided_exercise_ids ?? []),
+              ...tooHard,
+            ],
             pullUpsKnown: pullUps != null,
             // Too much load for an area the user protects now: the plan could
             // not be confirmed with it.

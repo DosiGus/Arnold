@@ -52,6 +52,7 @@ import { proposeActivePlan } from "./proposal.js";
 import { asStored, checkTimezone } from "../plan/plan-under-check.js";
 import { catalogForPlanner, plannerStateFor } from "../plan/planner-profile.js";
 import {
+  harderThanAvoided,
   LADDERS,
   ladderStep,
   type LadderSession,
@@ -280,8 +281,12 @@ async function build(
     ? new Map(catalogForPlanner(dataset).map((e) => [e.exercise_id, e]))
     : null;
   const protectedAreas = profile ? protectedAreasOf(profile) : [];
+  // What the user avoids is no next step, and nothing harder of its kind.
+  const avoided = new Set(profile?.avoided_exercise_ids ?? []);
+  for (const id of harderThanAvoided([...avoided]))
+    if (!favourites.has(id)) avoided.add(id);
   const allowed = (id: string) => {
-    if (!activeIds.has(id)) return false;
+    if (!activeIds.has(id) || avoided.has(id)) return false;
     if (!profile || !planner)
       return (starterExercise(id)?.needs ?? ["?"]).every((n) => have.has(n));
     // With a profile: its equipment and its protected areas (also the

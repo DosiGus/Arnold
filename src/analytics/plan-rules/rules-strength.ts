@@ -20,6 +20,7 @@ import {
   equipmentOk,
   placeOfWeekday,
   protectedAreasOf,
+  tooHardFor,
 } from "../planner/candidates.js";
 import {
   PROTECT_AREA_MEDIUM_REPS_MIN,
@@ -39,7 +40,6 @@ import { isWorkingItem, legSetsOf } from "../planner/set-count.js";
 import type {
   BodyArea,
   ExerciseTraits,
-  Level,
   Pattern,
   Place,
   PlannerExercise,
@@ -518,10 +518,6 @@ const CATALOG_TRAITS: ReadonlyArray<{
   traits: ExerciseTraits;
 }> = CATALOG.map((exercise) => ({ exercise, traits: traitsOf(exercise) }));
 
-const LEVELS: readonly Level[] = ["beginner", "intermediate", "advanced"];
-const levelRank = (level: string | null): number =>
-  Math.max(0, LEVELS.indexOf(level as Level));
-
 /**
  * Is there a permissible substitute in the catalog for one of the patterns
  * (R-F75-05 "Ersatz vorhanden", R-F32-06, E3-6)? A strength exercise with
@@ -538,16 +534,17 @@ function substituteExists(
   if (profile === null) return true;
   const avoided = new Set(profile.avoided_exercise_ids);
   const areas = protectedAreasOf(profile);
-  const level = levelRank(
-    input.scaffold?.template.levels.strength ?? profile.strength_level ?? null,
-  );
+  const level =
+    input.scaffold?.template.levels.strength ??
+    profile.strength_level ??
+    "beginner";
   return CATALOG_TRAITS.some(
     ({ exercise, traits }) =>
       exercise.kind === "strength" &&
       traits.measure === "reps" &&
       patterns.includes(traits.pattern) &&
       !avoided.has(exercise.exercise_id) &&
-      levelRank(exercise.level) <= level &&
+      !tooHardFor(exercise, profile, level) &&
       !areas.some((area) => traits.area_load[area]?.level === "high") &&
       places.some((place) => equipmentOk(exercise, place, profile)),
   );

@@ -264,6 +264,11 @@ export interface PlannerProfile {
    * mehr Wiederholungen hat. Fehlt das Feld oder die Übung darin, wird nicht geprüft.
    */
   start_load_reach?: Record<string, number>;
+  /**
+   * Beginners only: the user named enough pull-ups or does them in training
+   * (`pullUpTooHard`). Absent = not known, then none is planned.
+   */
+  pull_ups_known?: true;
   /** Gesundheitshinweis bestätigt (nur Textversion, D-170); null → missing_required_input. */
   health_notice: { text_version: string; adult_confirmed: true } | null;
   /** R-F64-07, Standard true. */

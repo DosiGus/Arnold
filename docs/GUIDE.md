@@ -160,6 +160,8 @@ Verbindliche Regeln (Owner-Entscheidungen, nicht nebenbei ändern):
 - **Geräte zuhause** sind eine Pflichtfrage, sobald Zuhause ein Ort ist; `[]` heißt „keine Geräte“. Fehlt damit eine Bewegung der Woche und gibt es ein Studio, plant Arnold die Kraft dort.
 - Das Zeitbudget gilt für den Kraftblock. Mobility, Cardio-Ausklang und angehängter Lauf kommen obendrauf.
 - Einsteiger ist nur, wer weniger als ein Jahr trainiert hat. Eine Pause heißt Wiedereinstieg.
+- **Leichter Start** (24.12.2026, `tooHardFor` in `candidates.ts`): Einsteiger, die in den letzten drei Monaten nicht trainiert haben oder nichts dazu sagen, und alle Einsteiger ab 65 beginnen Körpergewichtsübungen auf einer leichten Stufe: Wand-, Knie- oder erhöhte Liegestütze statt normaler, Brücken statt einbeinigem Kreuzheben, Kniebeugen vor Ausfallschritten. Klimmzüge plant Arnold bei Einsteigern nur, wenn bekannt ist, dass sie sie schaffen (`pull_ups_known`). Ist an einem Platz deshalb alles zu schwer, übernimmt die Nachbarbewegung (`EASIER_MOVEMENT`), damit nichts ausfällt. Den Aufstieg macht „Nächste Stufe“ (`ladder.ts`).
+- **Gemiedene Übung:** Auch die schwereren Stufen derselben Bewegung auf der Leiter fallen weg (`harderThanAvoided`), leichtere und andere Bewegungen bleiben. Das gilt für Plan, Tauschliste und „Nächste Stufe“. Eine Lieblingsübung und was der Nutzer selbst einsetzt, bleibt immer möglich.
 - Schonbereiche schließen nur hohe Belastung aus; mittlere bleibt mit Hinweis im Plan.
 - Arnold lässt nichts still weg: Was vom Wunsch abweicht, steht in Alltagssprache auf der Plankarte (`plan-limits.ts`), die Begründung in zwei Sätzen (`why.ts`).
 - Alle Zahlen stehen mit Einheit, Quelle und Beleggrad in `constants.ts`. Eine Änderung dort ist eine Regeländerung.

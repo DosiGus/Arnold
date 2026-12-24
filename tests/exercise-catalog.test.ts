@@ -408,7 +408,7 @@ describe("catalog 4", () => {
   const byId = new Map(STARTER_EXERCISES.map((e) => [e.exercise_id, e]));
 
   it("keeps the 182 of before and the 138 new in place, and adds catalogs 7 and 8 at the end", () => {
-    expect(CATALOG_VERSION).toBe(8);
+    expect(CATALOG_VERSION).toBe(9);
     expect(STARTER_EXERCISES).toHaveLength(388);
     expect(STARTER_EXERCISES.slice(0, 182).map((e) => e.exercise_id)).toEqual(
       CATALOG_3_IDS,

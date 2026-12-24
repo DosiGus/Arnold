@@ -1,5 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { reviewOffersFor } from "../src/server/workout/review-offers";
+import { buildStoredScaffold } from "../src/server/plan/scaffold";
+import { CATALOG, p0 } from "./analytics-week-planner-fixtures";
 import { withReview } from "../src/server/workout/recap";
 import {
   ArnoldRecapSchema,
@@ -83,6 +85,33 @@ describe("reviewOffersFor", () => {
       },
     });
     for (const o of offers) expect(ReviewOfferViewSchema.parse(o)).toEqual(o);
+  });
+  test("the next step is never harder than what the user avoids", async () => {
+    const kindsFor = async (avoided_exercise_ids: string[]) => {
+      const data = dataset();
+      const built = buildStoredScaffold({
+        profile: p0({ environment: "home", avoided_exercise_ids }),
+        mode: "rebuild",
+        catalog: CATALOG,
+        plan_start_local: "2026-09-01",
+        now: new Date("2026-09-01T08:00:00Z"),
+      });
+      if (built.status !== "ok") throw new Error(built.status);
+      const names = new Map(CATALOG.map((e) => [e.exercise_id, e]));
+      const store = {
+        ...data,
+        exercises: data.exercises.map((e) => ({
+          ...e,
+          ...names.get(e.exercise_id),
+        })),
+        plans: [{ ...data.plans[0], week_scaffold: built.scaffold }],
+      } as unknown as ArnoldDataset;
+      return (await reviewOffersFor(store, TODAY, undefined)).map(
+        (o) => o.kind,
+      );
+    };
+    expect(await kindsFor([])).toContain("ladder_step");
+    expect(await kindsFor(["push-up"])).not.toContain("ladder_step");
   });
   test("no ladder offer when the top was not reached twice", async () => {
     const offers = await reviewOffersFor(dataset(false), TODAY, undefined);
