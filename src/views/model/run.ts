@@ -3,6 +3,7 @@
  * Arnold and are only chosen and written out in German here; a missing value
  * is "–" with its reason, never 0.
  */
+import { cardRefusal } from "../../shared/card-words.js";
 import { addDays } from "../../analytics/period.js";
 import { RUN_CARD_TEXT, runCardName } from "../../shared/run-card-text.js";
 import {
@@ -561,7 +562,8 @@ export function weekDays(
   return days.map((day) => ({
     date: day.date,
     name: WEEKDAY[day.weekday - 1]!,
-    day: formatShortDay(day.date),
+    // The weekday stands before it in full.
+    day: formatShortDay(day.date).replace(/^\S+ /, ""),
     today: day.is_today,
     empty:
       open.length > 0 && (today === null || day.date >= today)
@@ -587,7 +589,10 @@ export function weekDays(
       ...day.strength.map((s) => ({
         key: s.workout_id,
         name: s.name ?? "Krafttraining",
-        detail: s.working_sets === null ? "" : `${s.working_sets} Arbeitssätze`,
+        detail:
+          s.working_sets === null
+            ? ""
+            : `${s.working_sets} ${s.working_sets === 1 ? "Satz" : "Sätze"}`,
         status:
           s.status === "completed"
             ? "Gemacht"
@@ -639,9 +644,8 @@ function noteText(
     : text;
 }
 
-/** Server hints name tools for the model; the user does not need them. */
-export const plainText = (text: string) =>
-  text.replace(/\s*\([^()]*\b[a-z]+(_[a-z]+)+\b[^()]*\)/g, "");
+/** Server hints also tell the chat what to do; those sentences stay out. */
+export const plainText = (text: string) => cardRefusal(text, "");
 
 export function weekHeading(week: Week) {
   const s = week.summary;
@@ -654,11 +658,13 @@ export function weekHeading(week: Week) {
         ? `${s.runs_missed} ${s.runs_missed === 1 ? "Lauf" : "Läufe"} verpasst.`
         : null,
     // A session left out is said too: else the card hides what the chat says.
-    notes: week.notes.map((n) =>
-      n.code === "session_dropped"
-        ? `Nicht eingeplant – ${noteText(n, week.sessions)}`
-        : noteText(n, week.sessions),
-    ),
+    notes: week.notes
+      .map((n) =>
+        n.code === "session_dropped"
+          ? `Nicht eingeplant – ${noteText(n, week.sessions)}`
+          : noteText(n, week.sessions),
+      )
+      .filter(Boolean),
   };
 }
 
@@ -694,7 +700,8 @@ export function previewModel(
       ),
       ...result.notes
         .filter((n) => n.code !== "session_dropped")
-        .map((n) => noteText(n, sessions)),
+        .map((n) => noteText(n, sessions))
+        .filter(Boolean),
     ],
     violations: result.violations,
   };

@@ -168,6 +168,12 @@ describe("server hints", () => {
         "Erst Laufeinheiten ergänzen (update_plan_draft mit add_run_session) und aktivieren.",
       ),
     ).toBe("Erst Laufeinheiten ergänzen und aktivieren.");
+    // A sentence only the chat can act on stays out of the card.
+    expect(
+      plainText(
+        "Es gibt noch kein Laufprofil. Erst mit update_run_profile Ziel, Erfahrung und Läufe pro Woche festhalten (Angaben des Nutzers, nie schätzen).",
+      ),
+    ).toBe("Es gibt noch kein Laufprofil.");
     expect(plainText("Pause (90 s) einhalten.")).toBe(
       "Pause (90 s) einhalten.",
     );

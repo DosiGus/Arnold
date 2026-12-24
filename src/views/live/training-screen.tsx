@@ -577,7 +577,7 @@ function SetLine({
             />
           </div>
         ) : bodyweight ? (
-          <span className="min-w-0 flex-[3] text-sm text-secondary">
+          <span className="shrink-0 text-sm text-secondary max-[360px]:text-xs">
             Körpergewicht
           </span>
         ) : (
