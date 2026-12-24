@@ -168,6 +168,8 @@ Kürzel wie „Handbuch 4.3“, „F64“, „R-F76-01“ oder „OR-55“ in de
 
 Angebote nach der Planung (Uhrwerte, Überlastung, Plateau, Umbau, Kürzen) liegen in `readiness.ts`, `overload.ts`, `plateau.ts`, `cadence.ts`, `shorten.ts`. Sie sind immer Angebote; der Nutzer sagt zuerst Ja.
 
+**Ablauf und Kürzen eines Laufs:** `run-steps.ts` sagt die gespeicherte Vorgabe Schritt für Schritt in Alltagssprache (`steps` in Laufwoche, Vorschau und Einzellauf, nur für geplante Läufe); so geht jeder Lauf auch ohne Uhr. Jede Laufart hat eine Mindestdauer (`catalog.ts`). `shorter-lengths.ts` fragt die Engine, welche kürzeren Dauern wirklich entstehen; die Laufkarte bietet nur diese an. Wünscht jemand im Chat weniger, plant Arnold die Mindestdauer und sagt es in `warnings` und im Antworttext.
+
 **Rund um den Lauf** (`src/analytics/running/run-routine.ts`): Läufe aus Plänen ab `PLANNER_VERSION` pl-2 bringen ein kurzes Aufwärmen, vor schnellen Teilen das Lauf-ABC (nach dem Einlaufen) und freiwillige Mobility danach mit, ohne Krafttraining im Plan auch eine Übung fürs Schienbein. Nichts davon ist gespeichert: Es folgt bei jedem Lesen aus dem Lauf und dem Profil im Wochengerüst. Pläne ohne Gerüst oder mit pl-1 bekommen nichts. Die Minuten zählen nie zur Laufzeit oder zum Zeitbudget. Neulinge, Wiedereinsteiger, ab 65 und bei geschontem Knie, Sprunggelenk, Hüfte oder unterem Rücken ohne Sprungübungen. Die Mobility danach steht nur auf der Karte; Aufwärmen und Lauf-ABC zeigt auch die Uhr (siehe Uhr-Schnittstelle).
 
 ### Fortschritt: Gewicht fürs nächste Training (`src/analytics/progression.ts`)

@@ -11,4 +11,6 @@ export * from "./easy-effort.js";
 export * from "./run-walk-step.js";
 export * from "./schedule.js";
 export * from "./shorten-run.js";
+export * from "./shorter-lengths.js";
+export * from "./run-steps.js";
 export * from "./plan-week.js";

@@ -18,6 +18,7 @@ import {
   BEGINNER_UNDER_MONTHS,
   openPlanUnits,
   referenceTempoZones,
+  runSteps,
   scheduleRunWeek,
   strengthDays,
   weekdayOf,
@@ -502,6 +503,7 @@ export function proposedRun(
       (row?.template.minutes != null &&
         (run.minutes < row.template.minutes[0] ||
           run.minutes > row.template.minutes[1])),
+    steps: runSteps(run.plan.prescription),
   };
 }
 
@@ -544,6 +546,9 @@ export function storedRun(
     distance_m: done ? run.distance_m : null,
     rpe: done ? run.rpe : null,
     changed: false,
+    ...(workout.status === "planned" && !missed && run.prescription
+      ? { steps: runSteps(run.prescription) }
+      : {}),
   };
 }
 
