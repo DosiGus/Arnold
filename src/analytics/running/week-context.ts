@@ -71,8 +71,6 @@ export const LONG_GROWTH_MAX_MIN = 15;
 export const VOLUME_GROWTH_MAX = 0.1;
 /** Build weeks before a deload week (3:1). */
 export const BUILD_WEEKS = 3;
-/** Weeks the 3:1 cycle looks back at, at most. */
-const CYCLE_LOOKBACK_WEEKS = 26;
 /** Volume of a deload week relative to the week before (−25 %). */
 export const DELOAD_FACTOR = 0.75;
 /** A week at or under this share of the week before counts as easier (deload, pause). */
@@ -140,6 +138,8 @@ export interface WeekHistoryRun {
   readonly timer_s: number | null;
   /** Only read for a test or race: which distance it was. */
   readonly distance_m?: number | null;
+  /** Minutes Arnold prescribed; null or absent = the user's own run. */
+  readonly planned_minutes?: number | null;
 }
 
 /** A run of the plan, as far as the shortest possible week needs it. */
@@ -251,6 +251,8 @@ export interface WeekContext {
   readonly experience: RunExperience;
   /** Whose run lengths apply: a beginner's while coming back from a break. */
   readonly length_experience: RunExperience;
+  /** Whose run-walk rhythm applies: as above, but a deload never changes it. */
+  readonly walk_experience: RunExperience;
   /** Shortest easy run while coming back from a break; null = the usual one. */
   readonly short_run_minutes: number | null;
   readonly beginner_first_weeks: boolean;
@@ -400,12 +402,7 @@ function profileVolume(profile: WeekRunProfile, experience: RunExperience) {
     : { minutes: DEFAULT_START_MINUTES[experience], basis: "default" as const };
 }
 
-/**
- * Seven-day blocks before today: block 1 is the seven days right before
- * today. A block is a build block when it is not easier than the block
- * before (over 80 % of it) and has running time; the 3:1 cycle asks for a
- * deload after three build blocks in a row, and then not before three more.
- */
+/** Seven-day blocks before today: block 1 is the seven days right before it. */
 function blocks(runs: readonly WeekHistoryRun[], today: string, count: number) {
   return Array.from({ length: count }, (_, i) =>
     minutesBetween(
@@ -414,6 +411,56 @@ function blocks(runs: readonly WeekHistoryRun[], today: string, count: number) {
       addDays(today, -7 * i - 1),
     ),
   );
+}
+
+/**
+ * Build weeks since the last deload, before the week that is being planned.
+ * Calendar weeks, so that the answer stays the same during a week; from
+ * Friday on the coming week is the one being planned. A deload ends the
+ * count when the week really was easier, or when it was due in a week with
+ * runs Arnold prescribed: then it was proposed and the user ran on in full,
+ * and it must not come back every week. A week without a prescription was
+ * never offered one, so there it stays due (imported runs).
+ */
+function buildWeeks(
+  runs: readonly WeekHistoryRun[],
+  history: readonly WeekHistoryRun[],
+  today: string,
+  canEase: (before: number) => boolean,
+): { built: number; before: number } {
+  const next = weekStart(addDays(today, 3));
+  const minutes: number[] = [];
+  const add = (index: number, value: number) => {
+    while (minutes.length <= index) minutes.push(0);
+    minutes[index]! += value;
+  };
+  const indexOf = (date: string) => daysBetween(weekStart(date), next) / 7 - 1;
+  for (const run of runs) {
+    const index = indexOf(run.workout_date_local);
+    if (index >= 0 && run.timer_s !== null) add(index, run.timer_s / 60);
+  }
+  // The running week is not over yet: the last seven days stand for it.
+  if (compareDate(next, today) > 0 && minutes.length > 0)
+    minutes[0] = minutesBetween(
+      runs,
+      addDays(today, -7),
+      addDays(today, -1),
+    ).minutes;
+  const prescribed = new Set(
+    history
+      .filter((run) => run.planned_minutes != null && run.status !== "voided")
+      .map((run) => indexOf(run.workout_date_local)),
+  );
+  let built = 0;
+  for (let i = minutes.length - 1; i >= 0; i -= 1) {
+    const before = minutes[i + 1] ?? 0;
+    if (minutes[i]! <= DELOAD_DETECT_SHARE * before || minutes[i] === 0)
+      built = 0;
+    else if (built >= BUILD_WEEKS && canEase(before) && prescribed.has(i))
+      built = 0;
+    else built += 1;
+  }
+  return { built, before: minutes[0] ?? 0 };
 }
 
 /** Up to this distance (warm-up included) a test counts as a 5 km race. */
@@ -635,8 +682,7 @@ export function weekContext(input: WeekContextInput): WeekContext {
   let reference: { minutes: number; basis: VolumeBasis };
   let cap: number;
   let deload = false;
-  const past = blocks(runs, today, CYCLE_LOOKBACK_WEEKS);
-  const [b1, b2] = past;
+  const [b1, b2] = blocks(runs, today, 2);
   const known = (b: { minutes: number; runs: number; unknown: number }) =>
     b.runs > b.unknown;
 
@@ -670,12 +716,7 @@ export function weekContext(input: WeekContextInput): WeekContext {
       ? { minutes: prev.minutes, basis: "previous_week" }
       : fallback;
     cap = reference.minutes * (1 + VOLUME_GROWTH_MAX);
-    const blockKnown = past.map((b) => (known(b) ? b.minutes : 0));
-    const isBuild = (i: number) =>
-      blockKnown[i] > 0 &&
-      (blockKnown[i + 1] === undefined ||
-        blockKnown[i + 1] === 0 ||
-        blockKnown[i] > DELOAD_DETECT_SHARE * blockKnown[i + 1]);
+    const blockKnown = [b1, b2].map((b) => (known(b) ? b.minutes : 0));
     const lastWasEasier =
       blockKnown[0] > 0 &&
       blockKnown[1] > 0 &&
@@ -689,20 +730,14 @@ export function weekContext(input: WeekContextInput): WeekContext {
     );
     const canEase = (before: number) =>
       shortest <= DELOAD_DETECT_SHARE * before;
-    // The build weeks since the last deload that was due: one the user ran in
-    // full counts as had, else it would come back every week.
-    let streak = 0;
-    while (streak < blockKnown.length - 1 && isBuild(streak)) streak += 1;
-    let built = 0;
-    for (let i = streak - 1; i >= 0; i -= 1)
-      built =
-        built >= BUILD_WEEKS && canEase(blockKnown[i + 1]!) ? 0 : built + 1;
+    const cycle = buildWeeks(runs, input.history, today, canEase);
     if (phase === "taper") {
       // handled below
     } else if (pastRace) {
       // handled below, and no deload on top
-    } else if (built >= BUILD_WEEKS && canEase(reference.minutes)) {
+    } else if (cycle.built >= BUILD_WEEKS && canEase(cycle.before)) {
       deload = true;
+      reference = { minutes: cycle.before, basis: "previous_week" };
       cap = reference.minutes * DELOAD_FACTOR;
       reasons.push(
         `Nach ${BUILD_WEEKS} Aufbauwochen folgt eine Entlastungswoche mit ${Math.round((1 - DELOAD_FACTOR) * 100)} % weniger Umfang.`,
@@ -799,7 +834,7 @@ export function weekContext(input: WeekContextInput): WeekContext {
   if (reentry === "short" || reentry === "long" || reentry === "restart")
     notes.push({ code: "reentry", text: reasons[0] });
 
-  const short_run_minutes = shortRunMinutes({
+  const shortRuns = {
     runs,
     today,
     returned: returnedOn(
@@ -812,9 +847,19 @@ export function weekContext(input: WeekContextInput): WeekContext {
     runs_per_week: profile.runs_per_week,
     experience,
     deload,
-  });
+  };
+  const short_run_minutes = shortRunMinutes(shortRuns);
   const length_experience: RunExperience =
     short_run_minutes === null ? experience : "beginner";
+  const walk_experience: RunExperience = !deload
+    ? length_experience
+    : shortRunMinutes({
+          ...shortRuns,
+          volume: Math.floor(reference.minutes),
+          deload: false,
+        }) === null
+      ? experience
+      : "beginner";
 
   /* longest run of the last four weeks */
   const recent = runs.filter(
@@ -919,6 +964,7 @@ export function weekContext(input: WeekContextInput): WeekContext {
     window,
     experience,
     length_experience,
+    walk_experience,
     short_run_minutes,
     beginner_first_weeks,
     focus,

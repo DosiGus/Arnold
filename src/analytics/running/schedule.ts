@@ -43,6 +43,7 @@ import {
   inRecovery,
   LONG_GROWTH_MAX_MIN,
   longShareMax,
+  minutesBetween,
   weekContext,
   weekdayOf,
   type WeekContext,
@@ -239,6 +240,9 @@ export function scheduleRunWeek(input: ScheduleRunWeekInput): RunWeekSchedule {
       })),
   });
   const exp = context.length_experience;
+  /** Run-walk keeps its rhythm in a deload week, the other runs get shorter. */
+  const expOf = (type: RunType) =>
+    type === "run_walk" ? context.walk_experience : exp;
   const strength = input.strength_days ?? [];
   const notes: WeekNote[] = [...context.notes];
   const dropped: { session_id: string; reason: string }[] = [];
@@ -336,7 +340,7 @@ export function scheduleRunWeek(input: ScheduleRunWeekInput): RunWeekSchedule {
     const decision = adaptRunLevel({
       run_type: session.run_type,
       level: session.level ?? session.template.level,
-      experience: exp,
+      experience: expOf(session.run_type),
       environment,
       has_paces: (input.paces ?? null) !== null,
       pain_next_day: input.pain_next_day ?? null,
@@ -514,9 +518,9 @@ export function scheduleRunWeek(input: ScheduleRunWeekInput): RunWeekSchedule {
       buildRunPrescription({
         run_type: item.type,
         environment,
-        experience: exp,
+        experience: expOf(item.type),
         experience_known:
-          exp === context.experience &&
+          expOf(item.type) === context.experience &&
           input.profile.running_experience_months !== null,
         level: item.level,
         minutes: item.minutes,
@@ -575,13 +579,37 @@ export function scheduleRunWeek(input: ScheduleRunWeekInput): RunWeekSchedule {
     0,
   );
   /**
-   * Shortest a run-walk unit gets, its level kept. Only a deload week and the
-   * taper go below the length the units start with.
+   * Shortest a run-walk unit gets, its level kept: the length the units start
+   * with in a new plan or where the user ran as much lately (a missed run
+   * takes nothing away), else and in a deload week or taper the fewest
+   * repetitions.
    */
-  const leastRepeats = (item: Item) =>
-    context.deload || context.phase === "taper"
-      ? runWalkShortestMinutes(exp, item.level)
-      : runWalkStartMinutes(exp);
+  const walkExp = context.walk_experience;
+  const usedTo = Math.max(
+    ...[0, 7, 14, 21].map(
+      (ago) =>
+        minutesBetween(
+          history,
+          addDays(today, -ago - 7),
+          addDays(today, -ago - 1),
+        ).minutes,
+    ),
+  );
+  const startFits =
+    context.reentry === "new" ||
+    fixedMinutes + items.length * runWalkStartMinutes(walkExp) <= usedTo;
+  const leastRepeats = (item: Item) => {
+    const least = runWalkShortestMinutes(walkExp, item.level);
+    return context.deload || context.phase === "taper" || !startFits
+      ? least
+      : Math.max(
+          least,
+          Math.min(
+            runWalkStartMinutes(walkExp),
+            item.session.template.minutes?.[0] ?? Number.POSITIVE_INFINITY,
+          ),
+        );
+  };
   /** Its minutes with one repetition less; null at the shortest. */
   const fewerRepeats = (item: Item): number | null => {
     const from = minutesOf(item);
@@ -652,6 +680,20 @@ export function scheduleRunWeek(input: ScheduleRunWeekInput): RunWeekSchedule {
     return false;
   };
 
+  // Little running: the other runs are at their shortest length already,
+  // run-walk units give repetitions until the volume fits.
+  if (little) {
+    items.forEach(build);
+    for (;;) {
+      if (totalMinutes() <= context.volume.minutes + 1e-6) break;
+      const longest = items
+        .filter((i) => i.type === "run_walk" && fewerRepeats(i) !== null)
+        .sort((a, b) => minutesOf(b) - minutesOf(a))[0];
+      if (!longest) break;
+      longest.minutes = fewerRepeats(longest);
+      build(longest);
+    }
+  }
   // Little running: the runs are already at their usual shortest length.
   let keepsRuns = little;
   for (let guard = 0; guard < 1000; guard++) {
