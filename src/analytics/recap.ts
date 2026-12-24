@@ -294,7 +294,7 @@ export function computeRecap(
   );
   const goal = home.streak.weekly_goal;
   let week_goal: RecapCore["week_goal"] = null;
-  if (goal !== null && week?.goal_met) {
+  if (goal !== null && week?.goal_met && week.training_days >= goal) {
     const sameDayOther = dataset.workouts.some(
       (w) =>
         w.workout_id !== workout.workout_id &&

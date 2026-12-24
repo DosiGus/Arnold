@@ -476,7 +476,11 @@ export class PlanAdjustmentService {
           `Die Übung „${id}“ gibt es im Katalog nicht.`,
         );
 
-    const next = nextSession(prepareAnalyticsInput(dataset, ALL), today);
+    const next = nextSession(
+      prepareAnalyticsInput(dataset, ALL),
+      today,
+      input.timezone,
+    );
     if (
       input.session_id !== undefined &&
       input.kind !== "today" &&

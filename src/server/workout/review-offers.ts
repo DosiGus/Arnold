@@ -18,10 +18,12 @@ import {
   healthValuesCurrent,
   newestHeartDay,
 } from "../../analytics/health-freshness.js";
+import { adjustedDaysOf } from "../../analytics/adjusted-days.js";
 import {
   addDays,
   compareDate,
   daysBetween,
+  localDateOf as localDay,
   weekStart,
 } from "../../analytics/period.js";
 import {
@@ -42,13 +44,14 @@ import { stepTarget, type StepDay } from "../../analytics/planner/steps.js";
 import { planWeek } from "../../analytics/planner/week.js";
 import type {
   PlannerProfile,
-  PlannerState,
   StoredScaffold,
   WeekScaffold,
 } from "../../analytics/planner/types.js";
 import { EASY_CHECK_TYPES } from "../../analytics/running/easy-effort.js";
 import { strengthAdviceFor } from "./advice.js";
+import { missedUnitsIn14 } from "./missed-units.js";
 import { proposeActivePlan } from "./proposal.js";
+import { withTrainingRuns } from "./training-runs.js";
 import { asStored, checkTimezone } from "../plan/plan-under-check.js";
 import { catalogForPlanner, plannerStateFor } from "../plan/planner-profile.js";
 import {
@@ -59,6 +62,7 @@ import {
 import {
   detectPlateaus,
   type PlateauExerciseInput,
+  type PlateauFinding,
 } from "../../analytics/planner/plateau.js";
 import {
   cadenceCycles,
@@ -94,16 +98,6 @@ export const MAX_REVIEW_OFFERS = 5;
 const BEGINNER_WEEKS = 12;
 
 type Declined = ((offerId: string) => Promise<boolean>) | null | undefined;
-
-/** `YYYY-MM-DD` of an instant in a time zone (never a UTC calculation). */
-function localDay(utc: string, timeZone: string): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date(utc));
-}
 
 const bestOf = (
   sets: ArnoldDataset["sets"],
@@ -146,7 +140,12 @@ export async function reviewOffersFor(
   declined?: Declined,
 ): Promise<ReviewOfferView[]> {
   try {
-    return await build(dataset, referenceDate, source, declined);
+    return await build(
+      withTrainingRuns(dataset),
+      referenceDate,
+      source,
+      declined,
+    );
   } catch {
     return [];
   }
@@ -188,7 +187,11 @@ async function build(
   const lastLighter = [...lighterWeeks].sort((a, b) =>
     compareDate(b.end_date_local, a.end_date_local),
   )[0];
-  const missedIn14 = missedIn14Of(dataset, profileCtx, today);
+  const missedIn14 = profileCtx
+    ? missedUnitsIn14(dataset, plan, today, zone, (version, monday, began) =>
+        weekOfVersion(dataset, version, monday, zone, began),
+      )
+    : null;
   const overload = overloadSignals({
     today_local: today,
     l1: advice?.lighter_week.suggested ?? false,
@@ -258,6 +261,11 @@ async function build(
   const items = dataset.planItems.filter(
     (i) => i.plan_version_id === plan.plan_version_id && i.status === "active",
   );
+  const names = new Map(
+    dataset.exercises.map((e) => [e.exercise_id, e.name_de]),
+  );
+  const named = (id: string | null | undefined) =>
+    (id && names.get(id) && `„${names.get(id)}“`) || null;
   const stillOpen = async (id: string) => {
     if (!declined) return true;
     return !(await declined(id));
@@ -296,13 +304,17 @@ async function build(
   const offers: ReviewOfferView[] = [];
   const plateauInputs: PlateauExerciseInput[] = [];
   const itemOf = new Map<string, (typeof items)[number]>();
+  /** At the top of the range: such an exercise is no plateau as well. */
+  const steppingUp = new Set<string>();
 
   for (const item of items) {
+    // The same exercise on another day: its history was read already.
+    const second = itemOf.has(item.exercise_id);
     const onLadder = Object.values(LADDERS).some((l) =>
       l.includes(item.exercise_id),
     );
     if (!onLadder) continue;
-    itemOf.set(item.exercise_id, item);
+    if (!second) itemOf.set(item.exercise_id, item);
     const isHold = item.target_seconds !== undefined;
     const bodyweight =
       dataset.exercises.find((e) => e.exercise_id === item.exercise_id)
@@ -347,13 +359,16 @@ async function build(
     });
     if (step.status === "step_up" && step.to_id) {
       const id = `${week}:ladder-${step.from_id}-${step.to_id}:swap`;
-      if (await stillOpen(id))
+      // An exercise of several training days is one offer, not one per day.
+      const known = steppingUp.has(item.exercise_id);
+      steppingUp.add(item.exercise_id);
+      const [from, to] = [named(step.from_id), named(step.to_id)];
+      if (!known && (await stillOpen(id)))
         offers.push({
           kind: "ladder_step",
           offer_id: id,
           exercise_id: step.from_id,
-          message_de:
-            "Du hast diese Übung zweimal an der Obergrenze geschafft. Möchtest du auf die nächste Stufe wechseln?",
+          message_de: `Du hast ${from ?? "diese Übung"} zweimal an der Obergrenze geschafft. Möchtest du auf ${to ?? "die nächste Stufe"} wechseln?`,
           swap: {
             plan_item_id: item.plan_item_id,
             from_exercise_id: step.from_id,
@@ -361,6 +376,7 @@ async function build(
           },
         });
     }
+    if (second) continue;
     const ladder = Object.values(LADDERS).find((l) =>
       l.includes(item.exercise_id),
     )!;
@@ -410,7 +426,7 @@ async function build(
       strained: advice?.lighter_week.strained ?? 0,
     },
     volume_room: {},
-    exercises: plateauInputs,
+    exercises: plateauInputs.filter((p) => !steppingUp.has(p.exercise_id)),
   });
   for (const f of plateau.findings) {
     const suffix = f.kind === "lighter_week" ? "lighter" : "swap";
@@ -425,7 +441,7 @@ async function build(
       offer_id: id,
       exercise_id: f.exercise_id,
       finding: f.kind,
-      message_de: f.message_de,
+      message_de: plateauText(f, named(f.exercise_id), named(to)),
       ...(f.kind === "swap_variant" && item && to
         ? {
             swap: {
@@ -438,26 +454,35 @@ async function build(
     });
   }
 
-  const declaredSince = profile
-    ? declarationSince(dataset, plan, profile.days_per_week, zone)
-    : activated;
+  const declared = declaredDaysOf(plan);
+  const declaredSince =
+    declared === null
+      ? activated
+      : declarationSince(dataset, plan, declared, zone);
+  // Fewer days agreed on for a while are no deviation: count from after them.
+  const countedSince = adjustedDaysOf(dataset).reduce((since, a) => {
+    if (compareDate(a.from, today) > 0) return since;
+    const after = addDays(a.to, 1);
+    return compareDate(after, since) > 0 ? after : since;
+  }, declaredSince);
   const base: Omit<CadenceInput, "offers"> = {
     today_local: today,
     plan_activated_local: activated,
     beginner,
     beginner_limits_ended: false,
     suggest_rebuild_from_plateaus: plateau.suggest_rebuild,
-    declared_vs_actual: profile
-      ? {
-          declared_per_week: profile.days_per_week,
-          actual_per_week: fullWeekTrainingDays(
-            trainingDates(dataset, today),
-            declaredSince,
-            today,
-          ),
-          since_local: declaredSince,
-        }
-      : null,
+    declared_vs_actual:
+      declared !== null
+        ? {
+            declared_per_week: declared,
+            actual_per_week: fullWeekTrainingDays(
+              trainingDates(dataset, today),
+              countedSince,
+              today,
+            ),
+            since_local: declaredSince,
+          }
+        : null,
   };
   const receipts: CadenceInput["offers"] = [];
   for (const { kind, dueDays, from_local } of cadencePlan(base))
@@ -493,6 +518,19 @@ async function build(
   return [...lead, ...own, ...cadence, ...tail].slice(0, MAX_REVIEW_OFFERS);
 }
 
+/** The finding's sentence with the exercise it is about, as far as known. */
+function plateauText(
+  f: PlateauFinding,
+  exercise: string | null,
+  variant: string | null,
+): string {
+  // The lighter week is about many exercises, not about one.
+  if (!exercise || f.kind === "lighter_week") return f.message_de;
+  return f.kind === "swap_variant" && variant
+    ? `Bei ${exercise} gibt es seit einigen Wochen kein neues Bestes. Möchtest du stattdessen ${variant} ausprobieren?`
+    : `${exercise}: ${f.message_de}`;
+}
+
 /* ------------------------------------------------------------- W6-10 */
 
 type Planned = Extract<StoredScaffold, { kind: "planned" }>;
@@ -500,10 +538,8 @@ type Planned = Extract<StoredScaffold, { kind: "planned" }>;
 interface PlanContext {
   profile: PlannerProfile;
   planned: Planned;
-  state: PlannerState;
   /** The planned week that contains today. */
   week: WeekScaffold | null;
-  weekOn(day: string): WeekScaffold | null;
 }
 
 /** A moment whose local day in the zone is `day` (the zone may be far from UTC). */
@@ -529,32 +565,46 @@ function planContext(
   try {
     const scaffold = asStored(plan.week_scaffold ?? null);
     if (!scaffold || scaffold.kind !== "planned") return null;
+    return {
+      profile: scaffold.profile,
+      planned: scaffold,
+      week: weekOfVersion(
+        dataset,
+        plan,
+        today,
+        zone,
+        localDay(plan.activated_at_utc ?? "", zone),
+      ),
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The week of a plan version as it stood on `day`: the state comes from what
+ * was trained up to that day, so an earlier week is planned as it was then.
+ * Null without a planned scaffold.
+ */
+function weekOfVersion(
+  dataset: ArnoldDataset,
+  version: ArnoldDataset["plans"][number],
+  day: string,
+  zone: string,
+  plan_start_local: string,
+): WeekScaffold | null {
+  try {
+    const scaffold = asStored(version.week_scaffold ?? null);
+    if (scaffold?.kind !== "planned") return null;
     const state = plannerStateFor({
       template: scaffold.template,
       profile: scaffold.profile,
       dataset: { workouts: dataset.workouts, runs: dataset.runs ?? [] },
       timezone: zone,
-      now: instantOf(today, zone),
-      plan_start_local: localDay(plan.activated_at_utc ?? "", zone),
+      now: instantOf(day, zone),
+      plan_start_local,
     });
-    const weekOn = (day: string): WeekScaffold | null => {
-      try {
-        return planWeek(
-          scaffold.template,
-          { ...state, today_local: day },
-          scaffold.profile,
-        );
-      } catch {
-        return null;
-      }
-    };
-    return {
-      profile: scaffold.profile,
-      planned: scaffold,
-      state,
-      week: weekOn(today),
-      weekOn,
-    };
+    return planWeek(scaffold.template, state, scaffold.profile);
   } catch {
     return null;
   }
@@ -695,71 +745,20 @@ function declarationSince(
   return localDay(since, zone);
 }
 
-/** Days per week a version's scaffold was built for; null without one. */
+/**
+ * Training days per week a version's scaffold was built for, strength and
+ * runs together as they are counted when done; null without one.
+ */
 function declaredDaysOf(
   version: ArnoldDataset["plans"][number],
 ): number | null {
   try {
     const scaffold = asStored(version.week_scaffold ?? null);
-    return scaffold?.kind === "planned" ? scaffold.profile.days_per_week : null;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Planned strength and run units of past days that the week's completed
- * training does not cover (counted per kind and week, so a unit done a day
- * late is not missed), over 14 days, for the overload signal L4 (R-F86-06).
- * Missed units are not moved or made up: the plan just goes on. Unknown
- * (null) without a stored plan.
- */
-function missedIn14Of(
-  dataset: ArnoldDataset,
-  ctx: PlanContext | null,
-  today: string,
-): number | null {
-  if (!ctx) return null;
-  const done = dataset.workouts.filter(
-    (w) =>
-      w.status === "completed" && compareDate(w.workout_date_local, today) <= 0,
-  );
-  const doneIn = (
-    from: string,
-    to: string,
-    pick: (w: (typeof done)[0]) => boolean,
-  ) =>
-    done.filter(
-      (w) =>
-        pick(w) &&
-        compareDate(w.workout_date_local, from) >= 0 &&
-        compareDate(w.workout_date_local, to) <= 0,
-    ).length;
-  try {
-    const windowFrom = addDays(today, -13);
-    let in14 = 0;
-    const mondays = new Set(
-      [-13, -7, -1, 0].map((d) => weekStart(addDays(today, d))),
-    );
-    for (const monday of mondays) {
-      const week = monday === weekStart(today) ? ctx.week : ctx.weekOn(monday);
-      if (!week) return null;
-      const from = compareDate(monday, windowFrom) < 0 ? windowFrom : monday;
-      const to =
-        compareDate(addDays(monday, 6), today) < 0 ? addDays(monday, 6) : today;
-      const days = week.days.filter(
-        (d) =>
-          !d.skipped &&
-          compareDate(d.date_local, from) >= 0 &&
-          compareDate(d.date_local, today) < 0,
-      );
-      const plannedS = days.filter((d) => d.strength).length;
-      const plannedR = days.reduce((n, d) => n + d.runs.length, 0);
-      in14 +=
-        Math.max(0, plannedS - doneIn(from, to, isStrengthWorkout)) +
-        Math.max(0, plannedR - doneIn(from, to, isRunWorkout));
-    }
-    return in14;
+    return scaffold?.kind === "planned"
+      ? scaffold.template.days.filter(
+          (d) => d.session_key !== null || d.run_slot_ids.length > 0,
+        ).length
+      : null;
   } catch {
     return null;
   }

@@ -236,7 +236,7 @@ describe("review offers (W7-03c)", () => {
   });
 
   it("a note or the advice to see a doctor is only a hint", () => {
-    const [note, check, lighter] = notes([
+    const [check, lighter, note] = notes([
       offer({ kind: "lighter_week", signal: "note" }),
       offer({ kind: "lighter_week", signal: "check_up" }),
       offer({ kind: "lighter_week", signal: "lighter_week" }),
@@ -245,6 +245,51 @@ describe("review offers (W7-03c)", () => {
     expect(check).toMatchObject({ notice: true, title: "Lass es abklären" });
     expect(lighter!.notice).toBeUndefined();
     expect(lighter!.talk).not.toBeNull();
+  });
+
+  it("names the exercise in the title, which is the card's label too", () => {
+    const [a, b] = view({}).exercises;
+    const [step, stuck, week, unknown] = notes([
+      offer({
+        kind: "ladder_step",
+        exercise_id: a!.exercise_id,
+        swap: {
+          plan_item_id: "pi-1",
+          from_exercise_id: a!.exercise_id,
+          to_exercise_id: b!.exercise_id,
+        },
+      }),
+      offer({
+        kind: "plateau",
+        offer_id: "p-1",
+        finding: "add_set",
+        exercise_id: b!.exercise_id,
+      }),
+      offer({ kind: "plateau", offer_id: "p-2", finding: "lighter_week" }),
+      offer({ kind: "plateau", offer_id: "p-3", exercise_id: "gone" }),
+    ]);
+    expect(step!.title).toBe(`Nächste Stufe bei „${a!.name}“?`);
+    expect(stuck!.title).toBe(`Es stockt bei „${b!.name}“`);
+    expect(week!.title).toBe("Leichtere Woche?");
+    expect(unknown!.title).toBe("Es stockt bei einer Übung");
+  });
+
+  it("asks „Leichtere Woche?“ only where one is offered", () => {
+    const [lighter, note] = notes([
+      offer({ kind: "lighter_week", offer_id: "l", signal: "lighter_week" }),
+      offer({ kind: "lighter_week", offer_id: "n", signal: "note" }),
+    ]);
+    expect(lighter!.title).toBe("Leichtere Woche?");
+    expect(note!.title).not.toContain("Leichtere Woche");
+  });
+
+  it("puts the advice to see a doctor first and a mere note last", () => {
+    const out = notes([
+      offer({ kind: "lighter_week", offer_id: "note", signal: "note" }),
+      offer({ kind: "plan_review", offer_id: "review" }),
+      offer({ kind: "lighter_week", offer_id: "check", signal: "check_up" }),
+    ]);
+    expect(out.map((o) => o.offerId)).toEqual(["check", "review", "note"]);
   });
 
   it("the recap's own list is used when the overview has none", () => {

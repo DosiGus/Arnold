@@ -49,6 +49,17 @@ export function daysBetween(from: string, to: string): number {
   return Math.round((stampOf(to) - stampOf(from)) / DAY_MS);
 }
 
+/**
+ * The local calendar day of a stored instant (a plan was activated, an
+ * adjustment cancelled) in a zone. Only for instants that carry no local day
+ * of their own; without a zone the UTC day is all there is.
+ */
+export function localDateOf(utc: string, timeZone: string | null): string {
+  return timeZone === null
+    ? utc.slice(0, 10)
+    : new Intl.DateTimeFormat("en-CA", { timeZone }).format(new Date(utc));
+}
+
 /** Monday of the week containing `date`; the week start doubles as the stable week key. */
 export function weekStart(date: string): string {
   const stamp = stampOf(date);

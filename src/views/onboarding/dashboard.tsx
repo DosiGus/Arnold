@@ -505,7 +505,8 @@ function OfferCard({
         )}
         {offer.yes && (
           <Button
-            color="primary"
+            color="secondary"
+            variant="soft"
             block
             loading={adjust.pending}
             disabled={busy}
@@ -516,7 +517,8 @@ function OfferCard({
         )}
         {offer.talk && (
           <Button
-            color="primary"
+            color="secondary"
+            variant="soft"
             block
             disabled={busy}
             onClick={() => onAsk(offer.talk!.sentence)}
@@ -527,7 +529,7 @@ function OfferCard({
         {!offer.notice && (
           <Button
             color="secondary"
-            variant="soft"
+            variant="ghost"
             block
             loading={decline.pending}
             disabled={busy}
@@ -628,6 +630,10 @@ export function Dashboard({
   ) => void;
 }) {
   const open = !!d.openTrainings;
+  // One offer per visit: the first. Once answered none takes its place, also
+  // when the overview loads again.
+  const [firstOffer] = useState(() => d.planning?.offers[0]?.offerId);
+  const offer = d.planning?.offers.find((o) => o.offerId === firstOffer);
   const dayTitle = d.upcoming?.title && (
     <p className="m-0 font-medium">{d.upcoming.title}</p>
   );
@@ -670,11 +676,6 @@ export function Dashboard({
           </div>
         )}
 
-        {d.planning?.offers.map((o) => (
-          <OfferCard key={o.offerId} offer={o} onAsk={onAsk} />
-        ))}
-        {d.planning?.weekLoad && <HintCard hint={d.planning.weekLoad} />}
-        {d.planning?.restHint && <HintCard hint={d.planning.restHint} />}
         {d.planning && d.planning.shortened.length > 0 && (
           <ShortenedCard
             items={d.planning.shortened}
@@ -986,6 +987,11 @@ export function Dashboard({
             )}
           </Fold>
         )}
+
+        {/* Below "Heute": the day comes first, offers and hints after it. */}
+        {offer && <OfferCard key={offer.offerId} offer={offer} onAsk={onAsk} />}
+        {d.planning?.weekLoad && <HintCard hint={d.planning.weekLoad} />}
+        {d.planning?.restHint && <HintCard hint={d.planning.restHint} />}
 
         <Peek
           title="Ziele"

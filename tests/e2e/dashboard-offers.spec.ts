@@ -15,7 +15,9 @@ import { open } from "./host";
  * scaffold on a day with a planned unit and a week above its reference, which
  * the server only produces on certain days; so the test adds those three
  * invented fields to the overview's answer on the way to the card (the card
- * reads them like any other). Writes never reach the server: the test records
+ * reads them like any other). The card shows one offer at a time, the watch
+ * offer before the others, so the tests of a review offer leave that one out;
+ * a no is not followed by the next offer. Writes never reach the server: the test records
  * the request and answers it.
  */
 test.use({ viewport: { width: 375, height: 812 } });
@@ -53,7 +55,7 @@ const REST_HINT = {
 type Call = { name: string; args: Record<string, unknown> };
 
 /** Adds the invented fields to the overview and answers the writes itself. */
-async function intercept(page: Page) {
+async function intercept(page: Page, watchOffer = true) {
   const calls: Call[] = [];
   const reviewIds: string[] = [];
   await page.route("**/mcp", async (route) => {
@@ -103,7 +105,12 @@ async function intercept(page: Page) {
     }
     const view = payload.result?.structuredContent;
     if (view) {
-      view.readiness_offer = READINESS;
+      if (watchOffer) view.readiness_offer = READINESS;
+      else {
+        // The one-time offer for old plans would come first as well.
+        delete view.readiness_offer;
+        delete view.plan_rules_offer;
+      }
       view.week_load = WEEK_LOAD;
       view.rest_hint = REST_HINT;
       reviewIds.splice(
@@ -142,52 +149,49 @@ const libraryColour = (html: string) =>
   /class="_TriggerText_/.test(html);
 
 for (const theme of ["light", "dark"] as const) {
-  test(`offers and hints pass Axe at 375 px (${theme})`, async ({
-    page,
-  }, info) => {
-    await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
-    await intercept(page);
-    const { app, errors } = await open(
+  for (const watchOffer of [true, false])
+    test(`${watchOffer ? "watch" : "review"} offer and hints pass Axe at 375 px (${theme})`, async ({
       page,
-      base(info.project.name),
-      `?theme=${theme}`,
-    );
-    await expect(
-      app.getByRole("region", { name: "Heute leichter?" }),
-    ).toBeVisible();
-    await expect(
-      app.getByText("Diese Woche ist deutlich voller als dein Plan."),
-    ).toBeVisible();
-    await expect(
-      app.getByText("Deine Pausen sind meist kürzer als geplant."),
-    ).toBeVisible();
-    // At least one review offer of the server, each with the chat button.
-    const review = reviewCard(app);
-    await expect(review).toBeVisible();
-    await expect(
-      review.getByRole("button", { name: "Im Chat besprechen" }),
-    ).toBeVisible();
-    await app.locator("body").evaluate((body, dark) => {
-      body.style.background = dark ? "#212121" : "#ffffff";
-    }, theme === "dark");
-    await page.waitForTimeout(600);
-    const axe = await new AxeBuilder({ page })
-      .include(["iframe", "body"])
-      .disableRules(["region", "page-has-heading-one", "landmark-one-main"])
-      .analyze();
-    const found = axe.violations.flatMap((v) =>
-      v.nodes
-        .filter((n) => !(v.id === "color-contrast" && libraryColour(n.html)))
-        .map((n) => `${v.id}: ${n.html.slice(0, 200)} ${n.failureSummary}`),
-    );
-    expect(found).toEqual([]);
-    expect(axe.passes.length).toBeGreaterThan(0);
-    if (info.project.name !== "webkit")
-      await page
-        .locator("iframe")
-        .screenshot({ path: `${SHOTS}/overview-${theme}.png` });
-    expect(errors).toEqual([]);
-  });
+    }, info) => {
+      await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
+      await intercept(page, watchOffer);
+      const { app, errors } = await open(
+        page,
+        base(info.project.name),
+        `?theme=${theme}`,
+      );
+      // One offer at a time: the watch offer, or a review offer of the server.
+      const watch = app.getByRole("region", { name: "Heute leichter?" });
+      const review = reviewCard(app);
+      await expect(watchOffer ? watch : review).toBeVisible();
+      await expect(watchOffer ? review : watch).toHaveCount(0);
+      await expect(
+        app.getByText("Diese Woche ist deutlich voller als dein Plan."),
+      ).toBeVisible();
+      await expect(
+        app.getByText("Deine Pausen sind meist kürzer als geplant."),
+      ).toBeVisible();
+      await app.locator("body").evaluate((body, dark) => {
+        body.style.background = dark ? "#212121" : "#ffffff";
+      }, theme === "dark");
+      await page.waitForTimeout(600);
+      const axe = await new AxeBuilder({ page })
+        .include(["iframe", "body"])
+        .disableRules(["region", "page-has-heading-one", "landmark-one-main"])
+        .analyze();
+      const found = axe.violations.flatMap((v) =>
+        v.nodes
+          .filter((n) => !(v.id === "color-contrast" && libraryColour(n.html)))
+          .map((n) => `${v.id}: ${n.html.slice(0, 200)} ${n.failureSummary}`),
+      );
+      expect(found).toEqual([]);
+      expect(axe.passes.length).toBeGreaterThan(0);
+      if (info.project.name !== "webkit")
+        await page.locator("iframe").screenshot({
+          path: `${SHOTS}/overview-${watchOffer ? "watch" : "review"}-${theme}.png`,
+        });
+      expect(errors).toEqual([]);
+    });
 }
 
 test("a no on the watch offer declines it with its id", async ({
@@ -198,6 +202,8 @@ test("a no on the watch offer declines it with its id", async ({
   const offer = app.getByRole("region", { name: "Heute leichter?" });
   await offer.getByRole("button", { name: "Nein, wie geplant" }).click();
   await expect(offer).toHaveCount(0);
+  // No other offer takes its place in this view.
+  await expect(reviewCard(app)).toHaveCount(0);
   expect(calls).toHaveLength(1);
   expect(calls[0]!.name).toBe("decline_training_offer");
   expect(calls[0]!.args).toMatchObject({ offer_id: READINESS.offer_id });
@@ -227,13 +233,14 @@ test("a yes on the watch offer sends the prepared adjustment", async ({
 test("a no on a review offer declines it with the server's offer id", async ({
   page,
 }, info) => {
-  const { calls, reviewIds } = await intercept(page);
+  const { calls, reviewIds } = await intercept(page, false);
   const { app, errors } = await open(page, base(info.project.name));
   const offer = reviewCard(app);
   await expect(offer).toBeVisible();
   const title = (await offer.getByRole("heading").textContent())!;
   await offer.getByRole("button", { name: "Nein danke" }).click();
   await expect(app.getByRole("region", { name: title })).toHaveCount(0);
+  await expect(reviewCard(app)).toHaveCount(0);
   expect(calls).toHaveLength(1);
   expect(calls[0]!.name).toBe("decline_training_offer");
   expect(reviewIds).toContain(calls[0]!.args.offer_id);
@@ -243,7 +250,7 @@ test("a no on a review offer declines it with the server's offer id", async ({
 test("a yes on a review offer writes nothing: it goes to the chat", async ({
   page,
 }, info) => {
-  const { calls } = await intercept(page);
+  const { calls } = await intercept(page, false);
   const { app } = await open(page, base(info.project.name));
   await reviewCard(app)
     .getByRole("button", { name: "Im Chat besprechen" })

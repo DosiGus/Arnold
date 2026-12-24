@@ -11,6 +11,7 @@ import {
   runTrainingDatesOf,
   type DatasetWithRunDays,
 } from "./activity.js";
+import { weekGoalOf } from "./adjusted-days.js";
 import { prepareAnalyticsInput, type PreparedInput } from "./eligibility.js";
 import { isCalendarDate } from "./period.js";
 import { computePlanAdherence } from "./plans.js";
@@ -171,6 +172,8 @@ export function buildHomeAnalytics(
     weekly_goal_training_days?: number | null;
     /** Planned and completed runs, for "today" and the week. */
     day_runs?: HomeRunInputs;
+    /** The zone `reference_date` was read in. */
+    timezone?: string | null;
   } = {},
 ): HomeAnalytics {
   const input = prepareAnalytics(dataset, {
@@ -188,6 +191,7 @@ export function buildHomeAnalytics(
     completedRunsOf(dataset as DatasetWithRunInputs),
     options.day_runs,
     options.reference_date ?? null,
+    options.timezone ?? null,
   );
 }
 
@@ -218,6 +222,7 @@ export function buildScores(
     scoreInputOf(input, {
       reference_date: options.reference_date,
       weekly_goal: options.weekly_goal_training_days,
+      week_goal: weekGoalOf(dataset, options.weekly_goal_training_days),
       runs,
       run_dates: runTrainingDatesOf(carried),
       health: options.health,
