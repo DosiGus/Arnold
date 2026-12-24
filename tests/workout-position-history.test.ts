@@ -12,6 +12,7 @@ import {
   proposeActivePlan,
   proposeSession,
 } from "../src/server/workout/proposal";
+import { trainingView } from "../src/server/plan/adjustment-rules";
 import { computeRecap } from "../src/analytics/recap";
 import { buildSession } from "../src/server/watch/plan";
 import {
@@ -97,17 +98,28 @@ const at = (itemId: string, load: number, ...reps: number[]) => ({
   plan_item_id: itemId,
   sets: reps.map((n) => ({ reps: n, load_kg: load })),
 });
+/** The data as if every training had been recorded on its evening. */
+const recorded = (data: ArnoldDataset) =>
+  ArnoldDatasetSchema.parse({
+    ...data,
+    workouts: data.workouts.map((w) => ({
+      ...w,
+      created_at_utc: `${w.workout_date_local}T18:00:00Z`,
+    })),
+  });
 /** The same data with a second plan version in force. */
 const changed = (
   data: ArnoldDataset,
   items: Item[],
   plans: Plan[] = [V1_OLD, V2],
+  planAdjustments: Adjustment[] = [],
 ) =>
   createFixtureLogging(
     ArnoldDatasetSchema.parse({
       ...data,
       plans,
       planItems: [...data.planItems, ...items],
+      planAdjustments,
     }),
   );
 const bench = (data: ArnoldDataset, session: string) =>
@@ -116,6 +128,44 @@ const bench = (data: ArnoldDataset, session: string) =>
     .exercises.find((e) => e.exercise_id === "fixture-bench")!;
 const values = (e: { sets: { reps: number; load_kg: number | null }[] }) =>
   e.sets.map((s) => [s.reps, s.load_kg]);
+
+type Adjustment = NonNullable<ArnoldDataset["planAdjustments"]>[number];
+/** The temporary version of an adjustment, made at `created`. */
+const temporary = (id: string, created: string): Plan => ({
+  ...V2,
+  plan_version_id: id,
+  plan_family_id: `${id}-family`,
+  version_no: 1,
+  status: "temporary",
+  created_at_utc: created,
+  updated_at_utc: created,
+  activated_at_utc: null,
+});
+const adjusting = (
+  version: string,
+  basis: string,
+  start: string,
+  end: string,
+  more: Partial<Adjustment> = {},
+): Adjustment => ({
+  plan_adjustment_id: `adj-${version}`,
+  plan_version_id: version,
+  base_plan_version_id: basis,
+  kind: "range",
+  start_date_local: start,
+  end_date_local: end,
+  timezone: TZ,
+  minutes_per_session: 20,
+  sessions_per_week: null,
+  reason: null,
+  status: "confirmed",
+  confirmed_at_utc: "2026-10-18T08:00:00Z",
+  cancelled_at_utc: null,
+  created_at_utc: "2026-10-18T08:00:00Z",
+  updated_at_utc: "2026-10-18T08:00:00Z",
+  row_revision: 1,
+  ...more,
+});
 
 describe("log_workout with a session id after a plan change", () => {
   const load = { target_load_kg: 40 };
@@ -185,32 +235,8 @@ describe("log_workout with a session id after a plan change", () => {
   });
 
   it("an adjustment for a while counts on its days only", async () => {
-    const temp: Plan = {
-      ...V2,
-      plan_version_id: "temp",
-      plan_family_id: "temp-family",
-      version_no: 1,
-      status: "temporary",
-      activated_at_utc: null,
-    };
-    const adjustment = {
-      plan_adjustment_id: "adj",
-      plan_version_id: "temp",
-      base_plan_version_id: "v2",
-      kind: "range",
-      start_date_local: "2026-10-19",
-      end_date_local: "2026-10-21",
-      timezone: TZ,
-      minutes_per_session: 20,
-      sessions_per_week: null,
-      reason: null,
-      status: "confirmed",
-      confirmed_at_utc: "2026-10-18T08:00:00Z",
-      cancelled_at_utc: null,
-      created_at_utc: "2026-10-18T08:00:00Z",
-      updated_at_utc: "2026-10-18T08:00:00Z",
-      row_revision: 1,
-    } as NonNullable<ArnoldDataset["planAdjustments"]>[number];
+    const temp = temporary("temp", "2026-10-18T08:00:00Z");
+    const adjustment = adjusting("temp", "v2", "2026-10-19", "2026-10-21");
     const all = make(
       [V1_OLD, V2, temp],
       [
@@ -272,6 +298,113 @@ describe("log_workout with a session id after a plan change", () => {
       minutes: 30,
     });
     expect(saved.workout!.plan_version_id).toBe("v2");
+  });
+});
+
+describe("the plan of a day, by session id and by name", () => {
+  const load = { target_load_kg: 40 };
+  /** The version a training of `date` is saved under, both ways. */
+  const versions = async (
+    all: ArnoldDataset,
+    date: string,
+    session = "mo",
+    timezone = TZ,
+  ) => {
+    const by = async (input: Record<string, unknown>) =>
+      (await log(createFixtureLogging(all), date, { timezone, ...input }))
+        .workout!.plan_version_id;
+    return [
+      await by({ session_id: session }),
+      await by({ session_name: session }),
+    ];
+  };
+
+  it("days before a plan change belong to the adjustment that ran then", async () => {
+    const changeAt = "2026-10-21T10:00:00Z";
+    const all = make(
+      [
+        plan("v2", 2, "2026-10-01T08:00:00Z", changeAt),
+        plan("v3", 3, changeAt),
+        temporary("t1", "2026-10-18T08:00:00Z"),
+        temporary("t2", changeAt),
+      ],
+      ["v2", "v3", "t1", "t2"].map((v) => item(v, "mo", load)),
+      {
+        planAdjustments: [
+          // As stored: the successor may well be read first.
+          adjusting("t2", "v3", "2026-10-19", "2026-10-25", {
+            confirmed_at_utc: changeAt,
+            updated_at_utc: changeAt,
+          }),
+          adjusting("t1", "v2", "2026-10-19", "2026-10-25", {
+            status: "cancelled",
+            cancelled_at_utc: changeAt,
+            updated_at_utc: changeAt,
+          }),
+        ],
+      },
+    );
+    expect(await versions(all, "2026-10-18")).toEqual(["v2", "v2"]);
+    expect(await versions(all, "2026-10-20")).toEqual(["t1", "t1"]);
+    // The day of the change belongs to what applies from then on.
+    expect(await versions(all, "2026-10-21")).toEqual(["t2", "t2"]);
+    expect(await versions(all, "2026-10-26")).toEqual(["v3", "v3"]);
+  });
+
+  it("an adjustment the user called off counts until the day before", async () => {
+    const all = make(
+      [V1_OLD, V2, temporary("t1", "2026-10-18T08:00:00Z")],
+      [item("v2", "mo", load), item("v2", "sa", load), item("t1", "mo", load)],
+      {
+        planAdjustments: [
+          adjusting("t1", "v2", "2026-10-19", "2026-10-25", {
+            status: "cancelled",
+            cancelled_at_utc: "2026-10-23T10:00:00Z",
+            updated_at_utc: "2026-10-23T10:00:00Z",
+          }),
+        ],
+      },
+    );
+    expect(await versions(all, "2026-10-22")).toEqual(["t1", "t1"]);
+    expect(await versions(all, "2026-10-23")).toEqual(["v2", "v2"]);
+    // Left out by the adjustment: the plan below it, both ways.
+    expect(await versions(all, "2026-10-22", "sa")).toEqual(["v2", "v2"]);
+  });
+
+  it("a name finds the version of a day before the last change, by the local day", async () => {
+    const rows = [item("v1", "mo", load), item("v2", "mo", load)];
+    expect(await versions(make([V1_OLD, V2], rows), "2026-10-10")).toEqual([
+      "v1",
+      "v1",
+    ]);
+    const switched = (at: string) =>
+      make([plan("v1", 1, V1.activated_at_utc!, at), plan("v2", 2, at)], rows);
+    // 00:30 in Berlin is still the day before in UTC.
+    expect(
+      await versions(switched("2026-10-15T22:30:00Z"), "2026-10-15"),
+    ).toEqual(["v1", "v1"]);
+    // 21:00 in New York is already the next day in UTC.
+    expect(
+      await versions(
+        switched("2026-10-16T01:00:00Z"),
+        "2026-10-15",
+        "mo",
+        "America/New_York",
+      ),
+    ).toEqual(["v2", "v2"]);
+  });
+
+  it("a name the plan of the day no longer has stays a free training", async () => {
+    const all = make(
+      [V1_OLD, V2],
+      [item("v1", "sa", load), item("v2", "mo", load)],
+    );
+    const saved = await log(createFixtureLogging(all), "2026-10-20", {
+      session_name: "sa",
+      exercises: [{ exercise_id: "fixture-pullup", set_count: 2, reps: 6 }],
+    });
+    expect(saved.workout!.plan_version_id).toBeNull();
+    expect(saved.sets).toHaveLength(2);
   });
 });
 
@@ -431,7 +564,7 @@ describe("a weight or hold time the user changed in the plan", () => {
       session_id: "mo",
       exercises: [at(mo, 40, ...reps)],
     });
-    return r.store.read();
+    return recorded(await r.store.read());
   }
 
   it("applies the next time, then the progression goes on", async () => {
@@ -498,6 +631,42 @@ describe("a weight or hold time the user changed in the plan", () => {
     expect(await load(55, [6, 6, 6])).toBe(40);
   });
 
+  it("a weight filled in earlier is no change after more training", async () => {
+    const first = createFixtureLogging(await trained(null));
+    await log(first, "2026-10-13", {
+      session_id: "mo",
+      exercises: [at(mo, 42.5, 9, 9, 9)],
+    });
+    const data = recorded(await first.store.read());
+    // Drafted before the second training, in force after it; then copied.
+    const draft = { ...V2, created_at_utc: "2026-10-12T08:00:00Z" };
+    const load = async (target: number, copied = false) =>
+      bench(
+        await changed(
+          data,
+          (copied ? ["v2", "v3"] : ["v2"]).map((v) =>
+            item(v, "mo", { target_load_kg: target }),
+          ),
+          copied
+            ? [
+                V1_OLD,
+                {
+                  ...draft,
+                  status: "archived",
+                  updated_at_utc: "2026-10-16T08:00:00Z",
+                  retired_at_utc: "2026-10-16T08:00:00Z",
+                },
+                plan("v3", 3, "2026-10-16T08:00:00Z"),
+              ]
+            : [V1_OLD, draft],
+        ).store.read(),
+        "mo",
+      ).sets[0]!.load_kg;
+    expect(await load(40)).toBe(42.5);
+    expect(await load(40, true)).toBe(42.5);
+    expect(await load(45)).toBe(45);
+  });
+
   it("a rebuilt plan with new sessions is no change by the user", async () => {
     const r = changed(await trained(), [
       item("v2", "neu", { target_load_kg: 55 }),
@@ -516,6 +685,95 @@ describe("a weight or hold time the user changed in the plan", () => {
       exercises: [at("v2-mo-fixture-bench", 47.5, 9, 9, 9)],
     });
     expect(values(bench(await r.store.read(), "sa"))[0]).toEqual([10, 47.5]);
+  });
+
+  it("a lighter week never goes above last time; a lighter weight counts", async () => {
+    const week = async (target: number) => {
+      const data = await changed(
+        await trained(),
+        [
+          item("v2", "mo", { target_load_kg: target }),
+          item("t1", "mo", { target_load_kg: target, target_sets: 2 }),
+        ],
+        [V1_OLD, V2, temporary("t1", "2026-10-18T08:00:00Z")],
+        [adjusting("t1", "v2", "2026-10-19", "2026-10-25", { lighter: true })],
+      ).store.read();
+      return {
+        during: proposeActivePlan(
+          trainingView(data, new Date("2026-10-20T10:00:00Z")),
+        )[0]!.exercises[0]!,
+        after: bench(data, "mo"),
+        data,
+      };
+    };
+    const raised = await week(50);
+    expect(values(raised.during)).toEqual([
+      [8, 40],
+      [8, 40],
+    ]);
+    expect(raised.during.source).toBe("last_time");
+    expect(values(raised.after)[0]).toEqual([8, 50]);
+    // Trained in the lighter week: the change still waits for a normal one.
+    const r = createFixtureLogging(raised.data);
+    await log(r, "2026-10-20", { session_id: "mo" });
+    expect(values(bench(await r.store.read(), "mo"))[0]).toEqual([8, 50]);
+
+    const lowered = await week(35);
+    expect(values(lowered.during)[0]).toEqual([8, 35]);
+  });
+
+  it("a lighter week holds no longer than last time", async () => {
+    const hold = (seconds: number) => ({
+      exercise_id: "fixture-pullup",
+      rep_min: null,
+      rep_max: null,
+      target_seconds: seconds,
+      target_load_basis: "bodyweight_only" as const,
+    });
+    const r = createFixtureLogging(make([V1], [item("v1", "mo", hold(30))]));
+    await log(r, "2026-10-10", { session_id: "mo" });
+    const seconds = async (target: number) => {
+      const data = await changed(
+        await r.store.read(),
+        [item("v2", "mo", hold(target)), item("t1", "mo", hold(target))],
+        [V1_OLD, V2, temporary("t1", "2026-10-18T08:00:00Z")],
+        [adjusting("t1", "v2", "2026-10-19", "2026-10-25", { lighter: true })],
+      ).store.read();
+      return proposeSession(data, "t1", "mo")!.exercises[0]!.sets[0]!
+        .duration_s;
+    };
+    expect(await seconds(60)).toBe(30);
+    expect(await seconds(20)).toBe(20);
+  });
+
+  it("an older adjustment does not bring the old weight back", async () => {
+    const next = changed(
+      await trained(60),
+      [
+        item("v2", "mo", { target_load_kg: 45 }),
+        item("t1", "mo", { target_load_kg: 60 }),
+      ],
+      [V1_OLD, V2, temporary("t1", "2026-10-14T08:00:00Z")],
+      [
+        // Confirmed after the change, still made before it.
+        adjusting("t1", "v1", "2026-10-26", "2026-11-01", {
+          created_at_utc: "2026-10-14T08:00:00Z",
+          confirmed_at_utc: "2026-10-16T08:00:00Z",
+        }),
+      ],
+    );
+    const first = await log(next, "2026-10-19", { session_id: "mo" });
+    expect(first.sets[0]!.load_kg).toBe(45);
+    const during = proposeActivePlan(
+      trainingView(await next.store.read(), new Date("2026-10-27T10:00:00Z")),
+    )[0]!.exercises[0]!;
+    expect(values(during)[0]).toEqual([9, 45]);
+    // Trained under the old copy: the plan's change is not new afterwards.
+    await log(next, "2026-10-27", {
+      session_id: "mo",
+      exercises: [at("t1-mo-fixture-bench", 47.5, 9, 9, 9)],
+    });
+    expect(values(bench(await next.store.read(), "mo"))[0]).toEqual([10, 47.5]);
   });
 
   it("a new hold time applies the next time", async () => {
@@ -582,7 +840,9 @@ describe("position history rules", () => {
   });
   it("an opened weight is no change", () => {
     expect(
-      changedTargets({ target_load_kg: null }, { target_load_kg: 40 }, () => 1),
+      changedTargets({ target_load_kg: null }, { target_load_kg: 40 }, () => [
+        1,
+      ]),
     ).toEqual({});
   });
 });

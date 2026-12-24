@@ -12,7 +12,7 @@ import type {
   WeekLoadView,
 } from "../src/shared/recap-contract";
 import { dashboardModel, planningNotes } from "../src/views/model/dashboard";
-import { recapModel } from "../src/views/model/recap";
+import { recapModel, offerToShow } from "../src/views/model/recap";
 
 const base = buildDashboardView(
   demoHistoryDataset("2026-11-03"),
@@ -290,6 +290,24 @@ describe("review offers (W7-03c)", () => {
       offer({ kind: "lighter_week", offer_id: "check", signal: "check_up" }),
     ]);
     expect(out.map((o) => o.offerId)).toEqual(["check", "review", "note"]);
+  });
+
+  it("the advice to see a doctor shows at once, also when it comes with a reload", () => {
+    const review = offer({ kind: "plan_review", offer_id: "review" });
+    const other = offer({ kind: "exercise_refresh", offer_id: "other" });
+    const check = offer({
+      kind: "lighter_week",
+      offer_id: "check",
+      signal: "check_up",
+    });
+    const first = notes([review, other])[0]!.offerId;
+    const shown = (...list: Parameters<typeof notes>[0]) =>
+      offerToShow(notes(list), first)?.offerId;
+    expect(shown(review, other)).toBe("review");
+    expect(shown(review, other, check)).toBe("check");
+    // Answered: no other offer takes the place in this visit.
+    expect(shown(other)).toBeUndefined();
+    expect(offerToShow(notes([check]), undefined)?.offerId).toBe("check");
   });
 
   it("the recap's own list is used when the overview has none", () => {

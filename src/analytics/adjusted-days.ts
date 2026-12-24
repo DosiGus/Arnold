@@ -3,7 +3,10 @@
  * after it is over. What it left out on these days was never due, so nobody
  * missed it. Pure, no clock.
  */
-import type { ArnoldDataset } from "../shared/arnold-schema-v1.js";
+import type {
+  ArnoldDataset,
+  ArnoldPlanAdjustment,
+} from "../shared/arnold-schema-v1.js";
 import {
   addDays,
   compareDate,
@@ -23,6 +26,39 @@ export type AdjustedDays = Readonly<{
 }>;
 
 /**
+ * The last day an adjustment applied: one called off early ends the day
+ * before that. Null when it never applied.
+ */
+function lastDayOf(a: ArnoldPlanAdjustment): string | null {
+  if (a.confirmed_at_utc === null) return null;
+  let to = a.end_date_local;
+  if (a.status === "cancelled") {
+    if (a.cancelled_at_utc === null) return null;
+    const last = addDays(localDateOf(a.cancelled_at_utc, a.timezone), -1);
+    if (compareDate(last, to) < 0) to = last;
+  }
+  return compareDate(to, a.start_date_local) < 0 ? null : to;
+}
+
+/**
+ * True when this very adjustment stood in for the plan on `date`. It does so
+ * from the day it was confirmed: the successor after a plan change keeps the
+ * first day of the old one, but the days before the change belong to that.
+ * The day of the change (or of calling it off) belongs to what applies from
+ * then on, as the day a plan is activated belongs to the new plan. So at most
+ * one adjustment answers for a day.
+ */
+export function stoodInOn(a: ArnoldPlanAdjustment, date: string): boolean {
+  const to = lastDayOf(a);
+  return (
+    to !== null &&
+    compareDate(a.start_date_local, date) <= 0 &&
+    compareDate(localDateOf(a.confirmed_at_utc!, a.timezone), date) <= 0 &&
+    compareDate(date, to) <= 0
+  );
+}
+
+/**
  * Every adjustment that applied or applies, by its days. One of a single day
  * leaves nothing out ("today shorter") and is not listed.
  */
@@ -31,14 +67,8 @@ export function adjustedDaysOf(
     Partial<Pick<ArnoldDataset, "planAdjustments">>,
 ): AdjustedDays[] {
   return (dataset.planAdjustments ?? []).flatMap((a) => {
-    if (a.confirmed_at_utc === null || isSingleDayAdjustment(a)) return [];
-    let to = a.end_date_local;
-    if (a.status === "cancelled") {
-      if (a.cancelled_at_utc === null) return [];
-      const last = addDays(localDateOf(a.cancelled_at_utc, a.timezone), -1);
-      if (compareDate(last, to) < 0) to = last;
-    }
-    if (compareDate(to, a.start_date_local) < 0) return [];
+    const to = lastDayOf(a);
+    if (to === null || isSingleDayAdjustment(a)) return [];
     return [
       {
         from: a.start_date_local,
