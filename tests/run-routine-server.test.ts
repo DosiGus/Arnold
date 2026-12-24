@@ -180,7 +180,7 @@ describe("on the watch", () => {
   ) =>
     runRoutine(
       { run_type, is_race, after_strength: false },
-      { drills, protected_areas: [], feet: true },
+      { drills, protected_areas: [], feet: true, shin: false },
     );
 
   it("says at which place of the run the drills come", () => {
