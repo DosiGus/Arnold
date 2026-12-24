@@ -309,7 +309,7 @@ export function Actions({
   secondary?: { label: string; onClick: () => void; disabled?: boolean };
 }) {
   return (
-    <div className="grid auto-cols-fr grid-flow-col gap-2">
+    <div className="grid auto-cols-fr grid-flow-col gap-2 max-[360px]:grid-flow-row">
       <Button
         color="primary"
         size="lg"

@@ -99,7 +99,7 @@ function LoadEditor({
         <Button color="primary" block onClick={() => onSave(value)}>
           Übernehmen
         </Button>
-        <div className="grid grid-cols-2 gap-2">
+        <div className="flex flex-col gap-2">
           <Button
             color="secondary"
             variant="soft"
@@ -480,7 +480,7 @@ function RemoveConfirm({
         {last &&
           " Es ist die letzte Übung: Dann fällt die ganze Einheit aus dem Plan."}
       </p>
-      <div className="grid grid-cols-2 gap-2">
+      <div className="flex flex-col gap-2">
         <Button color="danger" variant="soft" block onClick={onRemove}>
           Wirklich entfernen
         </Button>
