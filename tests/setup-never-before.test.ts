@@ -84,4 +84,31 @@ describe("the answer „Noch nie“ on the card", () => {
     expect(r.saved.ok).toBe(true);
     expect(r.done.ok).toBe(true);
   });
+
+  it("starts someone who never trained on easy steps at home", async () => {
+    const offeredFor = async (strengthStand: unknown) => {
+      const r = await stressPlan({
+        card: {
+          ...CARD_STRENGTH,
+          places: ["home"],
+          equipment: [],
+          strengthStand,
+        } as Partial<CardProfile>,
+      });
+      expect(r.done.ok).toBe(true);
+      return r.brief.week_plan.sessions.flatMap((s: any) =>
+        s.slots.flatMap((x: any) =>
+          x.candidates.map((c: any) => c.exercise_id),
+        ),
+      ) as string[];
+    };
+    const never = await offeredFor(NEVER);
+    expect(never).toContain("knee-push-up");
+    expect(never).not.toContain("push-up");
+    expect(never).not.toContain("bodyweight-single-leg-deadlift");
+    // A beginner who trains already is offered the push-up.
+    expect(await offeredFor({ recent: "regular", years: "lt1" })).toContain(
+      "push-up",
+    );
+  });
 });

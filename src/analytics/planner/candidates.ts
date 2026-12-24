@@ -205,12 +205,20 @@ export const startsEasy = (
     (profile.strength_last_training !== "current" &&
       profile.strength_last_training !== "lt3m"));
 
-/** Once per list of avoided exercises: every candidate asks. */
-const HARDER = new WeakMap<readonly string[], ReadonlySet<string>>();
-function harderStepsOf(profile: PlannerProfile): ReadonlySet<string> {
+/** Once per list of avoided exercises and level: every candidate asks. */
+const HARDER = new WeakMap<
+  readonly string[],
+  Map<Level | null, ReadonlySet<string>>
+>();
+function harderStepsOf(
+  profile: PlannerProfile,
+  level: Level | null,
+): ReadonlySet<string> {
   const avoided = profile.avoided_exercise_ids;
-  let found = HARDER.get(avoided);
-  if (!found) HARDER.set(avoided, (found = harderThanAvoided(avoided)));
+  let byLevel = HARDER.get(avoided);
+  if (!byLevel) HARDER.set(avoided, (byLevel = new Map()));
+  let found = byLevel.get(level);
+  if (!found) byLevel.set(level, (found = harderThanAvoided(avoided, level)));
   return found;
 }
 
@@ -228,7 +236,7 @@ export function tooHardFor(
   const id = exercise.exercise_id;
   return (
     (level !== null && levelRank(exercise.level) > LEVEL_RANK[level]) ||
-    harderStepsOf(profile).has(id) ||
+    harderStepsOf(profile, level).has(id) ||
     (level === "beginner" &&
       profile.pull_ups_known !== true &&
       FREE_PULL_UPS.has(id)) ||
