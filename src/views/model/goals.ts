@@ -228,7 +228,7 @@ export function goalErrorText(code: string, fallback: string): string {
   if (code === "GOAL_EXISTS")
     return "Dafür gibt es schon ein Ziel. Tipp es in der Liste an, um den Zielwert zu ändern.";
   if (code === "REVISION_CONFLICT")
-    return "Das Ziel wurde inzwischen geändert. Die Liste ist jetzt aktuell, versuch es noch einmal.";
+    return "Das Ziel wurde inzwischen geändert. Die Liste ist jetzt aktuell, versuche es noch einmal.";
   return fallback;
 }
 

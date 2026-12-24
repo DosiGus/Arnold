@@ -23,7 +23,8 @@ import {
   mobilityDueToday,
   type DatasetWithMobility,
 } from "./mobility/day.js";
-import { homeRunsOf, type DatasetWithHomeRuns } from "./run/home-days.js";
+import { homeDaysOf } from "./home-cardio.js";
+import type { DatasetWithHomeRuns } from "./run/home-days.js";
 import {
   buildArnoldDashboardAnalytics,
   buildHomeAnalytics,
@@ -854,6 +855,9 @@ function homeView(
             : {}),
           ...(home.today.free ? { free: true } : {}),
           ...(home.today.cardio_planned ? { cardio_planned: true } : {}),
+          ...(home.today.cardio
+            ? { cardio: home.today.cardio.map((c) => ({ ...c })) }
+            : {}),
         }
       : null,
     week_sessions: home.week_sessions.map(doneSession),
@@ -1191,7 +1195,7 @@ export function buildDashboardView(
         // The weekly goal is the plan's training days (server instructions).
         weekly_goal_training_days: activePlan?.days_per_week ?? null,
         day_runs:
-          (dataset as DatasetWithHomeRuns).homeRuns ?? homeRunsOf(dataset),
+          (dataset as DatasetWithHomeRuns).homeRuns ?? homeDaysOf(dataset),
       }),
     ),
     // Copied, not computed: every figure comes from src/analytics/scores.ts.

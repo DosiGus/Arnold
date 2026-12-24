@@ -197,6 +197,7 @@ export function SessionRpeAsk({
               variant={chosen ? "solid" : "soft"}
               size="sm"
               block
+              className="min-h-11"
               aria-pressed={chosen}
               aria-label={`Anstrengung ${n} von 10`}
               onClick={() => onChange(chosen ? null : n)}
@@ -382,6 +383,10 @@ function RecordList({ rows }: { rows: RecordRow[] }) {
   );
 }
 
+/** A record needs an earlier training to be compared with. */
+export const NO_RECORDS =
+  "Noch keine Rekorde. Sie stehen hier, sobald du dich gegenüber einem früheren Training steigerst.";
+
 export function RecordsScreen({
   onBack,
   records,
@@ -403,9 +408,7 @@ export function RecordsScreen({
           <RecordList rows={records} />
         ) : (
           <span className="text-sm text-secondary">
-            {running
-              ? "Noch keine Rekorde beim Krafttraining."
-              : "Noch keine Rekorde. Nach deinem ersten Training stehen sie hier."}
+            {running ? "Noch keine Rekorde beim Krafttraining." : NO_RECORDS}
           </span>
         )}
       </Box>
@@ -509,9 +512,12 @@ function WeightBox({ live }: { live: GoalsLive }) {
 
 export function GoalsScreen({
   onBack,
+  notice,
   live,
 }: {
   onBack: () => void;
+  /** Stands above the list. */
+  notice?: React.ReactNode;
   live: GoalsLive;
 }) {
   const goals = live.goals;
@@ -542,6 +548,7 @@ export function GoalsScreen({
   return (
     <div className="flex flex-col gap-5">
       <ScreenHeader title="Ziele" onBack={onBack} />
+      {notice}
       <Box>
         {goals.length ? (
           <ul className="m-0 flex list-none flex-col gap-4 p-0">

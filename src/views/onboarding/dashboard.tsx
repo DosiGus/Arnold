@@ -15,12 +15,16 @@ import {
 import { useLayoutEffect, useRef, useState } from "react";
 import { z } from "zod";
 import { PlanAdjustmentWriteResponseSchema } from "../../shared/plan-adjustment-contract.js";
-import type { PlanKind } from "../demo/model.js";
-import type { DashboardData, DashboardToday } from "../demo/dashboard.js";
+import type {
+  DashboardData,
+  DashboardToday,
+  TrainingKind,
+} from "../demo/dashboard.js";
 import { dataChanged } from "../live/data-changed.js";
 import { deviceZone, useCardWrite, WriteAlert } from "../live/card-kit.js";
 import type { PlanningNotes } from "../model/dashboard.js";
 import type { HintNote, OfferNote, ShortenedNote } from "../model/recap.js";
+import { NO_RECORDS } from "./screens.js";
 
 /** `decline_training_offer` answers with the receipt; only "ok" is read. */
 const DeclineAnswerSchema = z.looseObject({ ok: z.boolean() });
@@ -28,6 +32,7 @@ const DeclineAnswerSchema = z.looseObject({ ok: z.boolean() });
 const KIND_LABEL: Record<DashboardToday["kind"], string> = {
   strength: "Krafttraining",
   run: "Laufen",
+  cardio: "Cardio",
   mobility: "Mobility",
   morning: "Morgenroutine",
 };
@@ -243,7 +248,10 @@ function TodayNote({
   );
 }
 
-/** A training that was started and not finished, quietly, with its way back. */
+/**
+ * A training that was started and not finished. Going on with the latest one
+ * is the main button of the day.
+ */
 function OpenTrainings({
   items,
   onResume,
@@ -251,7 +259,7 @@ function OpenTrainings({
   items: NonNullable<DashboardData["openTrainings"]>;
   onResume: (sessionId: string | null, workoutId: string) => void;
 }) {
-  return items.map((t) => (
+  return items.map((t, i) => (
     <div
       key={t.workoutId}
       className="flex items-center justify-between gap-3 rounded-xl border border-subtle px-3 py-2"
@@ -261,10 +269,11 @@ function OpenTrainings({
         <span className="text-sm break-words text-secondary">{t.sub}</span>
       </span>
       <Button
-        color="secondary"
-        variant="soft"
+        color={i ? "secondary" : "primary"}
+        variant={i ? "soft" : "solid"}
         size="sm"
         pill
+        className="min-h-11"
         onClick={() => onResume(t.sessionId, t.workoutId)}
       >
         Weitermachen
@@ -279,33 +288,38 @@ function OpenTrainings({
  */
 function Upcoming({
   unit,
+  taken,
   onStart,
 }: {
   unit: NonNullable<DashboardData["upcoming"]>;
+  /** Something else of the day has the main button. */
+  taken: boolean;
   onStart: (sessionId: string) => void;
 }) {
   const { missed } = unit;
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex flex-col gap-0.5">
-        {unit.title && <p className="m-0 font-medium">{unit.title}</p>}
-        <p className="m-0 text-sm text-secondary">
-          Nächste Einheit: {unit.name} ({unit.when})
-        </p>
-      </div>
+      <p className="m-0 text-sm text-secondary">
+        Nächste Einheit: {unit.name} ({unit.when})
+      </p>
       {missed && (
-        <Button color="primary" block onClick={() => onStart(missed.sessionId)}>
+        <Button
+          color={taken ? "secondary" : "primary"}
+          variant={taken ? "soft" : "solid"}
+          block
+          onClick={() => onStart(missed.sessionId)}
+        >
           Verpasst: {missed.name} nachholen
         </Button>
       )}
       {unit.startable && (
         <Button
-          color="secondary"
-          variant="soft"
+          color={taken || missed ? "secondary" : "primary"}
+          variant={missed ? "ghost" : taken ? "soft" : "solid"}
           block
           onClick={() => onStart(unit.sessionId)}
         >
-          Trotzdem starten
+          {unit.name} schon heute starten
         </Button>
       )}
     </div>
@@ -608,11 +622,15 @@ export function Dashboard({
   onAsk: (sentence: string) => void;
   go: (
     screen: Screen,
-    kind?: PlanKind,
+    kind?: TrainingKind,
     sessionId?: string,
     workoutId?: string,
   ) => void;
 }) {
+  const open = !!d.openTrainings;
+  const dayTitle = d.upcoming?.title && (
+    <p className="m-0 font-medium">{d.upcoming.title}</p>
+  );
   return (
     <Animate
       initial={{ opacity: 0, y: 10 }}
@@ -832,9 +850,11 @@ export function Dashboard({
             )}
             {d.hasPlan ? (
               <>
+                {dayTitle}
                 {d.upcoming && (
                   <Upcoming
                     unit={d.upcoming}
+                    taken={open}
                     onStart={(id) => go("training", "strength", id)}
                   />
                 )}
@@ -854,7 +874,8 @@ export function Dashboard({
                   Du hast noch keinen Plan. Arnold baut dir einen.
                 </p>
                 <Button
-                  color="primary"
+                  color={open ? "secondary" : "primary"}
+                  variant={open ? "soft" : "solid"}
                   block
                   onClick={() => onAsk("Erstelle meinen Plan.")}
                 >
@@ -881,6 +902,7 @@ export function Dashboard({
                 />
               </div>
             )}
+            {dayTitle && <div className="mb-3">{dayTitle}</div>}
             <ol className="m-0 flex list-none flex-col p-0">
               {d.today.map((t, i) => {
                 const last = i === d.today.length - 1;
@@ -924,11 +946,22 @@ export function Dashboard({
                           variant={next ? "solid" : "soft"}
                           size="sm"
                           pill
+                          className="min-h-11"
                           onClick={() =>
-                            t.ask ? onAsk(t.ask) : go("training", t.kind)
+                            t.ask
+                              ? onAsk(t.ask)
+                              : go(
+                                  "training",
+                                  t.kind,
+                                  t.kind === "cardio" ? t.id : undefined,
+                                )
                           }
                         >
-                          {t.ask ? "Ansehen" : "Starten"}
+                          {t.ask
+                            ? "Ansehen"
+                            : t.kind === "cardio"
+                              ? "Eintragen"
+                              : "Starten"}
                         </Button>
                       )}
                     </span>
@@ -941,6 +974,7 @@ export function Dashboard({
                 {d.upcoming && (
                   <Upcoming
                     unit={d.upcoming}
+                    taken={open || d.today.some((t) => t.state === "next")}
                     onStart={(id) => go("training", "strength", id)}
                   />
                 )}
@@ -985,7 +1019,7 @@ export function Dashboard({
         <Peek
           title="Rekorde"
           summary={d.records.length ? `Letzte ${d.records.length}` : ""}
-          empty="Noch keine Rekorde. Nach deinem ersten Training stehen sie hier."
+          empty={NO_RECORDS}
           rows={d.records.map((r) => (
             <div
               key={r.exercise}

@@ -19,6 +19,7 @@ import {
   type OfferNote,
   type ShortenedNote,
 } from "./recap.js";
+import { cardioDayOf, cardioKind } from "./training.js";
 
 const WEEKDAYS = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
 const WEEKDAY_LONG = [
@@ -50,6 +51,10 @@ export function shortDate(iso: string): string {
   const [, m, d] = iso.split("-").map(Number);
   return `${d}. ${MONTHS[(m ?? 1) - 1]}`;
 }
+
+/** Ends a sentence; a shortened month ("22. Dez.") brings its own dot. */
+export const sentence = (text: string): string =>
+  text.endsWith(".") ? text : `${text}.`;
 
 /** German number: 62.5 → "62,5". */
 export const num = (n: number) =>
@@ -349,8 +354,8 @@ function week(view: ArnoldDashboardView): DashboardData["week"] {
 
 /**
  * "Heute", per kind: what the server says was done today (with the real name),
- * the runs planned for today, the next strength session of the plan and the
- * mobility routines of the day. Without the user's time zone nothing counts as
+ * the runs planned for today, the next strength session of the plan, own
+ * cardio and the mobility routines of the day. Without the user's time zone nothing counts as
  * today's.
  */
 function today(view: ArnoldDashboardView): DashboardToday[] {
@@ -381,7 +386,7 @@ function today(view: ArnoldDashboardView): DashboardToday[] {
       kind: "strength",
       title: next.session_name,
       sub: `Nächste Einheit · ${next.exercise_count} ${next.exercise_count === 1 ? "Übung" : "Übungen"}`,
-      state: "next",
+      state: "open",
     });
   for (const s of day?.done.filter((x) => x.kind === "run") ?? [])
     out.push({
@@ -397,8 +402,25 @@ function today(view: ArnoldDashboardView): DashboardToday[] {
       kind: "run",
       title: r.name,
       sub: plannedDetail(r) || "für heute geplant",
-      state: out.some((t) => t.state === "next") ? "open" : "next",
+      state: "open",
       ask: "Zeig mir meinen heutigen Lauf.",
+    });
+  const cardio = cardioDayOf(view);
+  for (const c of cardio.done)
+    out.push({
+      id: c.id,
+      kind: "cardio",
+      title: c.name,
+      sub: c.minutes === null ? "erledigt" : `${c.minutes} Min.`,
+      state: "done",
+    });
+  for (const c of cardio.units)
+    out.push({
+      id: c.sessionId,
+      kind: "cardio",
+      title: c.name,
+      sub: `${cardioKind(c)} · ${c.minutes} Min.`,
+      state: "open",
     });
   for (const m of (known ? view.home.mobility?.today : undefined) ?? [])
     out.push({
@@ -413,6 +435,12 @@ function today(view: ArnoldDashboardView): DashboardToday[] {
           : `${m.minutes} Min.`,
       state: m.done ? "done" : "open",
     });
+  // One main button: an open training or a missed one has it, else the first
+  // thing still to do.
+  if (!view.home.open_trainings?.length && !upcomingOf(view)?.missed) {
+    const first = out.find((t) => t.state === "open");
+    if (first) first.state = "next";
+  }
   return out;
 }
 
@@ -503,7 +531,11 @@ function todayNote(
   if (!view.active_plan) return undefined;
   const day =
     view.reference?.source === "timezone" ? view.home.today : undefined;
-  const cardio = day?.cardio_planned ? "Heute steht Cardio im Plan." : null;
+  // An older server names the cardio without its unit: then only this line.
+  const cardio =
+    day?.cardio_planned && !rows.some((t) => t.kind === "cardio")
+      ? "Heute steht Cardio im Plan."
+      : null;
   if (day?.has_run_plan && !rows.some((t) => t.kind === "run")) {
     const run = runNote(view, day);
     // The cardio of the day is said first, never replaced by the runs.
@@ -542,7 +574,7 @@ function runNote(
     return { text: "Deine Läufe für diese Woche sind geschafft." };
   if (done.length)
     return {
-      text: `Diese Woche schon gelaufen: ${listOf(done.map((s) => weekdayDate(s.date)))}. Weitere Läufe sind noch nicht eingetragen.`,
+      text: `Diese Woche schon gelaufen: ${sentence(listOf(done.map((s) => weekdayDate(s.date))))} Weitere Läufe sind noch nicht eingetragen.`,
       action: PLAN_RUN_WEEK,
     };
   if (day.week_planned_runs?.length)

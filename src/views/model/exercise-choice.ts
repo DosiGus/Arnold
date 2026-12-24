@@ -8,6 +8,8 @@ import { searchKey } from "../../shared/exercise-search.js";
 import {
   EXERCISE_LEVELS,
   LATER_CATALOG_IDS,
+  MUSCLE_GROUP_LABEL,
+  MUSCLE_LABEL,
   starterExercise,
   type MuscleGroup,
   type StarterExercise,
@@ -27,6 +29,7 @@ export type Candidate = Choice &
     name_en?: string | null;
     mechanic?: StarterExercise["mechanic"];
     muscle_group?: MuscleGroup;
+    primary_muscles?: StarterExercise["primary_muscles"];
     /** A hold exercise: its usual seconds. */
     hold_s?: number;
   };
@@ -81,8 +84,9 @@ const usualFirst = (list: readonly Candidate[]) =>
   [...list].sort((a, b) => compareRanks(commonness(a), commonness(b)));
 
 /**
- * The exercises whose German or English name or equipment holds every word of
- * the query. The exercise named exactly stands first, then the usual ones.
+ * The exercises whose German or English name, equipment or muscle holds every
+ * word of the query. The exercise named exactly stands first, then those found
+ * without the muscle, among them the usual ones.
  */
 export function searchChoices(
   query: string,
@@ -92,15 +96,23 @@ export function searchChoices(
   const wanted = searchKey(query);
   if (!wanted) return [];
   const words = wanted.split(" ");
-  const hits = offered.filter((e) => {
-    if (present.has(e.exercise_id)) return false;
-    const text = searchKey(
-      `${e.name_de} ${e.name_en ?? ""} ${e.equipment_label}`,
-    );
-    return words.every((w) => text.includes(w));
-  });
+  const holds = (text: string) => {
+    const key = searchKey(text);
+    return words.every((w) => key.includes(w));
+  };
+  const named = (e: Candidate) =>
+    `${e.name_de} ${e.name_en ?? ""} ${e.equipment_label}`;
+  const muscles = (e: Candidate) =>
+    [
+      e.muscle_group && MUSCLE_GROUP_LABEL[e.muscle_group],
+      ...(e.primary_muscles ?? []).map((m) => MUSCLE_LABEL[m]),
+    ].join(" ");
+  const hits = offered.filter(
+    (e) => !present.has(e.exercise_id) && holds(`${named(e)} ${muscles(e)}`),
+  );
   const rank = (e: Candidate) => [
     Number(searchKey(e.name_de) === wanted),
+    Number(holds(named(e))),
     Number(e.featured),
     Number(searchKey(e.name_de).startsWith(wanted)),
     ...commonness(e),

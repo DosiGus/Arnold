@@ -260,6 +260,21 @@ const isSavedTwin = (w: ArnoldWorkout, date: string, name: string | null) =>
   w.workout_date_local === date &&
   normalize(w.session_name_snapshot ?? "") === normalize(name ?? "");
 
+/** The same strength session, started for the same day and still open. */
+const isRunningTwin = (
+  w: ArnoldWorkout,
+  date: string,
+  session: string | null,
+  name: string,
+) =>
+  w.status === "in_progress" &&
+  isStrengthWorkout(w) &&
+  w.workout_date_local === date &&
+  (session !== null
+    ? w.session_id === session
+    : w.session_id === null &&
+      normalize(w.session_name_snapshot ?? "") === normalize(name));
+
 /**
  * The watch recording of a training that takes the place of another one: its
  * own, else the one of the replaced training (07 D-09). Recording and health
@@ -956,10 +971,15 @@ export class WorkoutLoggingService {
     );
     const twins = data.workouts.filter((w) => {
       const r = results.get(w.workout_id);
+      if (
+        w.status !== "completed" ||
+        !isCardioWorkout(w) ||
+        w.workout_date_local !== input.workout_date_local
+      )
+        return false;
+      // The same planned unit twice a day is asked about, whatever its minutes.
+      if (match && w.session_id === match.session_id) return true;
       return (
-        w.status === "completed" &&
-        isCardioWorkout(w) &&
-        w.workout_date_local === input.workout_date_local &&
         normalize(w.session_name_snapshot ?? "") === normalize(name) &&
         r?.minutes === input.minutes &&
         r?.intensity === input.intensity &&
@@ -1086,16 +1106,13 @@ export class WorkoutLoggingService {
             "Startzeit passt nicht zum angegebenen lokalen Trainingsdatum.",
           );
         // Two cards (or card and chat) must not open the same training twice.
-        const running = data.workouts.filter(
-          (w) =>
-            w.status === "in_progress" &&
-            isStrengthWorkout(w) &&
-            w.workout_date_local === input.workout_date_local &&
-            (session !== null
-              ? w.session_id === session
-              : w.session_id === null &&
-                normalize(w.session_name_snapshot ?? "") ===
-                  normalize(input.session_name)),
+        const running = data.workouts.filter((w) =>
+          isRunningTwin(
+            w,
+            input.workout_date_local,
+            session,
+            input.session_name,
+          ),
         );
         if (running.length && !input.confirm_duplicate)
           throw new WriteError(
@@ -1534,6 +1551,27 @@ export class WorkoutLoggingService {
             `„${name}“ ist für ${input.workout_date_local} schon gespeichert (workout_id ${twins.map((w) => w.workout_id).join(", ")}). Es wurde nichts gespeichert. Den Nutzer fragen: das gespeicherte Training ersetzen (replaces_workout_id mit expected_row_revision), zusätzlich speichern (confirm_duplicate: true) oder nichts tun.`,
             false,
             twins.map((w) => `workout_id=${w.workout_id}`),
+          );
+        // Begun in the card and told in the chat: the open training holds
+        // sets already. A watch upload is always kept, and an open training
+        // without a set stands in nobody's way.
+        const running =
+          internal || replaced
+            ? []
+            : data.workouts.filter(
+                (w) =>
+                  isRunningTwin(w, input.workout_date_local, session, name) &&
+                  data.sets.some(
+                    (s) =>
+                      s.workout_id === w.workout_id && s.status === "active",
+                  ),
+              );
+        if (running.length && !input.confirm_duplicate)
+          throw new WriteError(
+            "DUPLICATE_WORKOUT",
+            `„${name}“ ist für ${input.workout_date_local} noch offen und hat schon Sätze (workout_id ${running.map((w) => w.workout_id).join(", ")}). Es wurde nichts gespeichert. Den Nutzer fragen: das offene Training weiterführen (fehlende Sätze mit log_workout_sets, dann complete_workout) oder ein zweites speichern (confirm_duplicate: true).`,
+            false,
+            running.map((w) => `workout_id=${w.workout_id}`),
           );
         const clientSessionId = recordingAfterReplacing(
           internal?.watch.client_session_id,

@@ -19,7 +19,7 @@ import {
   type WorkoutContext,
 } from "../../shared/workout-contract.js";
 import { traitRowOf } from "../../analytics/planner/exercise-traits.js";
-import type { PlanContext } from "../../shared/plan-contract.js";
+import type { ArnoldDashboardView } from "../../shared/arnold-view.js";
 import type { PlanDay } from "../demo/model.js";
 import { clock } from "./dashboard.js";
 import type { SetRow } from "../onboarding/screens.js";
@@ -707,36 +707,60 @@ const MODALITY_LABEL: Record<string, string> = {
 };
 const INTENSITY_LABEL = { easy: "locker", moderate: "mittel", hard: "hart" };
 
+/** "Rad, locker". */
+export const cardioKind = (c: Pick<CardioUnit, "modality" | "intensity">) =>
+  `${MODALITY_LABEL[c.modality] ?? "Cardio"}, ${INTENSITY_LABEL[c.intensity]}`;
+
 /** "Cardio: Rad, locker". */
 export const cardioTitle = (c: Pick<CardioUnit, "modality" | "intensity">) =>
-  `Cardio: ${MODALITY_LABEL[c.modality] ?? "Cardio"}, ${INTENSITY_LABEL[c.intensity]}`;
+  `Cardio: ${cardioKind(c)}`;
+
+/** The own cardio of today: what is still to do, and what is done. */
+export interface CardioDay {
+  units: CardioUnit[];
+  done: {
+    id: string;
+    sessionId: string | null;
+    name: string;
+    minutes: number | null;
+  }[];
+}
 
 /**
- * The cardio units the answer carries that are due: active, on today's
- * weekday (1 = Monday) or without a fixed day. Empty when the answer has
- * none: nothing is shown then.
+ * Today's own cardio as the dashboard answer carries it. Without the user's
+ * time zone nothing counts as today's.
  */
-export function cardioUnitsOf(
-  context: PlanContext | null,
-  weekday: number,
-): CardioUnit[] {
-  const plan = context?.plan;
-  if (!plan) return [];
-  return (plan.cardio_sessions ?? [])
-    .filter(
-      (c) =>
-        c.status === "active" &&
-        (c.preferred_weekday == null || c.preferred_weekday === weekday),
-    )
-    .sort((a, b) => a.session_order - b.session_order)
-    .map((c) => ({
-      sessionId: c.session_id,
-      planVersionId: plan.plan_version_id,
-      name: c.session_name,
-      minutes: c.minutes,
-      intensity: c.intensity,
-      modality: c.modality,
-    }));
+export function cardioDayOf(
+  view: Pick<ArnoldDashboardView, "home" | "reference"> | null | undefined,
+): CardioDay {
+  const rows =
+    view?.reference?.source === "timezone"
+      ? (view.home.today?.cardio ?? [])
+      : [];
+  return {
+    units: rows.flatMap((c) =>
+      !c.done && c.session_id && c.plan_version_id && c.minutes && c.intensity
+        ? [
+            {
+              sessionId: c.session_id,
+              planVersionId: c.plan_version_id,
+              name: c.name,
+              minutes: c.minutes,
+              intensity: c.intensity,
+              modality: c.modality ?? "other",
+            },
+          ]
+        : [],
+    ),
+    done: rows
+      .filter((c) => c.done)
+      .map((c, i) => ({
+        id: c.workout_id ?? `cardio-done-${i}`,
+        sessionId: c.session_id,
+        name: c.name,
+        minutes: c.minutes,
+      })),
+  };
 }
 
 /** The `log_workout` arguments of a done cardio unit; minutes as typed. */
@@ -748,6 +772,8 @@ export function cardioInput(
     date: string;
     timezone: string;
     sessionRpe?: number | null;
+    /** The user's yes to a second entry of the same unit today. */
+    again?: boolean;
   },
 ): { ok: true; input: Record<string, unknown> } | { ok: false; error: string } {
   const minutes = number(minutesText);
@@ -774,6 +800,7 @@ export function cardioInput(
       intensity: unit.intensity,
       modality: unit.modality,
       ...rpeInput(options.sessionRpe),
+      ...(options.again ? { confirm_duplicate: true } : {}),
     },
   };
 }

@@ -10,7 +10,7 @@ import { useArnoldTool } from "../arnold-client.js";
 import { PlanAdjustmentCard } from "../live/card-plan-change.js";
 import { onDataChanged } from "../live/data-changed.js";
 import { dashboardModel } from "../model/dashboard.js";
-import type { OnboardingView, PlanKind } from "../demo/model.js";
+import type { OnboardingView } from "../demo/model.js";
 import { Dashboard, type Screen } from "./dashboard.js";
 import { LivePlanScreen } from "../live/plan.js";
 import {
@@ -24,7 +24,8 @@ import { LiveHealthScreen } from "../live/health.js";
 import { LiveSettingsScreen } from "../live/settings.js";
 import { HistoryCard } from "../live/card-history.js";
 import { useTopOnChange } from "../live/scroll-top.js";
-import type { DashboardData } from "../demo/dashboard.js";
+import type { DashboardData, TrainingKind } from "../demo/dashboard.js";
+import { cardioDayOf } from "../model/training.js";
 import { recordsScreenModel, runRecordsScreenModel } from "../model/records.js";
 import { RecordsScreen, ScreenHeader } from "./screens.js";
 
@@ -102,12 +103,17 @@ export function AppShell({
   );
   const [loaded, setLoaded] = useState<ArnoldDashboardView | null>(null);
   const [failed, setFailed] = useState(false);
-  const reload = useCallback(() => {
+  /** Rejects when it failed, for a screen that says so itself. */
+  const read = useCallback(() => {
     setFailed(false);
     return call({ timezone: Intl.DateTimeFormat().resolvedOptions().timeZone })
       .then(setLoaded)
-      .catch(() => setFailed(true));
+      .catch((e: unknown) => {
+        setFailed(true);
+        throw e;
+      });
   }, [call]);
+  const reload = useCallback(() => read().catch(() => undefined), [read]);
   useEffect(() => {
     if (!own) return;
     void reload();
@@ -117,7 +123,7 @@ export function AppShell({
   const source = givenSource ?? loaded ?? undefined;
   const dashboard =
     givenDashboard ?? (source ? dashboardModel(source) : undefined);
-  const onRefresh = givenRefresh ?? reload;
+  const onRefresh = givenRefresh ?? read;
 
   const { call: markRecapSeen } = useArnoldTool(
     "mark_recap_seen",
@@ -130,7 +136,7 @@ export function AppShell({
   const trainingBackup = useTrainingBackup();
   const [screen, setScreen] = useState<Screen>(initial);
   const replaceFailure = useOpenReplacement(trainingBackup, screen);
-  const [kind, setKind] = useState<PlanKind>("strength");
+  const [kind, setKind] = useState<TrainingKind>("strength");
   /**
    * What the user picked for the training card: a session (a missed one) or
    * an open training to go on with.
@@ -139,7 +145,7 @@ export function AppShell({
   const [resumed, setResumed] = useState<string | null>(null);
   const go = (
     next: Screen,
-    k?: PlanKind,
+    k?: TrainingKind,
     sessionId?: string,
     workoutId?: string,
   ) => {
@@ -160,7 +166,7 @@ export function AppShell({
   );
   return (
     <div key={screen} className="flex flex-col gap-4">
-      {own && failed && source && (
+      {own && failed && source && screen !== "goals" && (
         <Alert
           color="warning"
           variant="soft"
@@ -189,6 +195,7 @@ export function AppShell({
           kind={kind}
           sessionId={picked ?? dashboard?.next?.sessionId ?? null}
           workoutId={resumed}
+          cardio={cardioDayOf(source)}
           watch={
             source?.watch_delivery === "delivered" ||
             source?.watch_delivery === "pending"

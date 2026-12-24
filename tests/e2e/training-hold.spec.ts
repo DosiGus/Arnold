@@ -15,12 +15,15 @@ import { open } from "./host";
  */
 test.use({ viewport: { width: 375, height: 900 } });
 
-async function withServer<T>(run: (base: string) => Promise<T>): Promise<T> {
+async function withServer<T>(
+  run: (base: string) => Promise<T>,
+  dataset = planFixtureDataset("hold_cardio"),
+): Promise<T> {
   const server = createHttpApp({
     allowedHosts: ["127.0.0.1"],
     allowedOrigins: [],
     workoutRuntime: createFixtureOnboarding({
-      dataset: planFixtureDataset("hold_cardio"),
+      dataset,
     }),
   }).listen(0, "127.0.0.1");
   try {
@@ -104,7 +107,7 @@ for (const theme of ["light", "dark"] as const) {
         .click();
       await expect(app.getByText(/^läuft \d:\d\d$/)).toBeVisible();
       await app
-        .getByRole("checkbox", { name: "Satz erledigt" })
+        .getByRole("checkbox", { name: "Satz erledigt: Demo Plank Satz 1" })
         .first()
         .click();
       await expect(app.getByLabel(/^Satzdauer \d:\d\d$/)).toBeVisible();
@@ -176,7 +179,10 @@ test("leaving the question open and ticking without a start store neither", asyn
     await app
       .getByRole("textbox", { name: "Demo Plank Satz 1 Sekunden" })
       .fill("50");
-    await app.getByRole("checkbox", { name: "Satz erledigt" }).first().click();
+    await app
+      .getByRole("checkbox", { name: "Satz erledigt: Demo Plank Satz 1" })
+      .first()
+      .click();
     await app.getByRole("button", { name: "Training beenden" }).click();
     await expect(app.getByText("Training gespeichert.")).toBeVisible();
     const workouts = await saved(page);
@@ -212,51 +218,15 @@ test("the running set survives leaving the card", async ({ page }) => {
 test("an own cardio unit is ticked with minutes and the question", async ({
   page,
 }) => {
+  // Without a weekday the unit is due on whatever day this runs.
+  const plan = planFixtureDataset("hold_cardio");
+  const dataset = {
+    ...plan,
+    planCardioSessions: plan.planCardioSessions!.map(
+      ({ preferred_weekday: _day, ...unit }) => unit,
+    ),
+  };
   await withServer(async (base) => {
-    // The plan answer does not carry cardio units yet: the card's own field
-    // is added to the answer here, as the server will send it.
-    await page.addInitScript(() => {
-      const original = window.fetch.bind(window);
-      const patch = (json: string) => {
-        const message = JSON.parse(json);
-        const plan = message?.result?.structuredContent?.plan;
-        if (plan)
-          plan.cardio_sessions = [
-            {
-              plan_cardio_session_id: "pfx-c-1",
-              session_id: "pfx-s-cardio",
-              session_name: "Cardio",
-              session_order: 2,
-              minutes: 30,
-              intensity: "easy",
-              modality: "bike",
-              status: "active",
-              row_revision: 1,
-            },
-          ];
-        return JSON.stringify(message);
-      };
-      window.fetch = async (input, init) => {
-        const response = await original(input, init);
-        if (init?.method !== "POST") return response;
-        const text = await response.clone().text();
-        if (!text.includes("active_plan_version_id")) return response;
-        const body = text.startsWith("{")
-          ? patch(text)
-          : text
-              .split("\n")
-              .map((line) =>
-                line.startsWith("data: {")
-                  ? `data: ${patch(line.slice(6))}`
-                  : line,
-              )
-              .join("\n");
-        return new Response(body, {
-          status: response.status,
-          headers: response.headers,
-        });
-      };
-    });
     const sent: Record<string, unknown>[] = [];
     page.on("request", (request) => {
       const body = request.postData();
@@ -266,9 +236,12 @@ test("an own cardio unit is ticked with minutes and the question", async ({
       if (call?.params?.name === "log_workout")
         sent.push(call.params.arguments);
     });
-    const { app, errors } = await open(page, base, "?card=today");
+    const { app, errors } = await open(page, base, "");
+    // Its own row on the overview leads to the cardio alone.
+    await app.getByRole("button", { name: "Eintragen" }).click();
+    await expect(app.getByRole("heading", { name: "Rumpf" })).toHaveCount(0);
     await expect(app.getByText("Cardio: Rad, locker")).toBeVisible();
-    await expect(app.getByText("geplant 30 min")).toBeVisible();
+    await expect(app.getByText("geplant 30 Min.")).toBeVisible();
     const minutes = app.getByRole("textbox", {
       name: "Cardio: Rad, locker Minuten",
     });
@@ -292,5 +265,5 @@ test("an own cardio unit is ticked with minutes and the question", async ({
       session_id: "pfx-s-cardio",
     });
     expect(errors).toEqual([]);
-  });
+  }, dataset);
 });

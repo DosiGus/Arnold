@@ -61,6 +61,7 @@ export function TrainingScreen({
   catalog,
   watch,
   notice,
+  extra,
   onBack,
 }: {
   training: TrainingSync;
@@ -68,6 +69,8 @@ export function TrainingScreen({
   /** A watch is paired: only then the card speaks of it. */
   watch: boolean;
   notice?: string;
+  /** Stands above the buttons at the end (the own cardio of the day). */
+  extra?: ReactNode;
   onBack: () => void;
 }) {
   const state = useSyncExternalStore(
@@ -160,6 +163,7 @@ export function TrainingScreen({
             ))}
           </ul>
         </Box>
+        {extra}
         <Button color="primary" size="lg" block onClick={onBack}>
           Zum Dashboard
         </Button>
@@ -270,6 +274,7 @@ export function TrainingScreen({
           Übung hinzufügen
         </Button>
       )}
+      {extra}
       {done > 0 && (
         <Box>
           <SessionRpeAsk
@@ -633,7 +638,7 @@ function SetLine({
           </span>
         )}
         <Checkbox
-          aria-label="Satz erledigt"
+          aria-label={`Satz erledigt: ${name}`}
           checked={row.done}
           disabled={disabled}
           onCheckedChange={(v) => change(() => training.tick(id, v))}

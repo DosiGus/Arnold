@@ -1,3 +1,6 @@
+import { Alert } from "@openai/apps-sdk-ui/components/Alert";
+import { Button } from "@openai/apps-sdk-ui/components/Button";
+import { useState } from "react";
 import { DataLLM } from "skybridge/web";
 import type { ArnoldDashboardView } from "../../shared/arnold-view.js";
 import { WriteResponseSchema } from "../../shared/workout-contract.js";
@@ -43,6 +46,18 @@ export function LiveGoalsScreen({
   const weigh = useArnoldTool("log_body_weight", WriteResponseSchema);
   const discard = useArnoldTool("void_body_weight", WriteResponseSchema);
 
+  /** Stored, but the list could not be read again. */
+  const [stale, setStale] = useState(false);
+  const [reading, setReading] = useState(false);
+  const refresh = async () => {
+    setReading(true);
+    await onRefresh().then(
+      () => setStale(false),
+      () => setStale(true),
+    );
+    setReading(false);
+  };
+
   const write = async (
     call: (args: Record<string, unknown>) => Promise<unknown>,
     built:
@@ -52,7 +67,7 @@ export function LiveGoalsScreen({
     if (!built.ok) return built.error;
     try {
       await call(built.input);
-      await onRefresh().catch(() => undefined);
+      await refresh();
       return null;
     } catch (e) {
       if (e instanceof ArnoldCallError) {
@@ -71,6 +86,26 @@ export function LiveGoalsScreen({
     >
       <GoalsScreen
         onBack={onBack}
+        notice={
+          stale && (
+            <>
+              <Alert
+                color="warning"
+                variant="soft"
+                title="Gespeichert. Die Anzeige ist noch auf dem alten Stand."
+              />
+              <Button
+                color="secondary"
+                variant="soft"
+                block
+                loading={reading}
+                onClick={() => void refresh()}
+              >
+                Anzeige neu laden
+              </Button>
+            </>
+          )
+        }
         live={{
           goals,
           latestWeight: latestWeightText(source),
