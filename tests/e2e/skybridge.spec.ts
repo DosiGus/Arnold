@@ -393,13 +393,32 @@ test("an open training is discarded after a second tap", async ({ page }) => {
   await open(page, DEMO, "?card=today");
   const [next] = (await today(page)).proposals;
   // Yesterday's: one of today would simply go on.
-  await callTool(page, "start_workout", {
+  const started = await callTool(page, "start_workout", {
     ...savedToday(),
     workout_date_local: berlinYesterday(),
     session_name: next!.session_name,
     plan_version_id: next!.plan_version_id,
     session_id: next!.session_id,
   });
+  // With a set in it: an empty one is passed over without a question.
+  const logged = await callTool(page, "log_workout_sets", {
+    request_id: crypto.randomUUID(),
+    workout_id: started.result.workout.workout_id,
+    sets: [
+      {
+        exercise_id: "bench-press",
+        set_type: "working",
+        reps: 5,
+        reps_basis: "total",
+        load_kg: 60,
+        load_basis: "total",
+        implement_count: 1,
+        execution_mode: "bilateral_simultaneous",
+        side: "both",
+      },
+    ],
+  });
+  expect(logged.ok, JSON.stringify(logged.error)).toBe(true);
   const { app, errors } = await open(page, DEMO, "?card=today");
   await app.getByRole("button", { name: "Offenes verwerfen" }).click();
   await shot(page, "discard-open");
