@@ -60,14 +60,28 @@ export function adjustedDaysOf(
   });
 }
 
-/** The adjustment that stood in for the plan on `date`, if any. */
-export const adjustedOn = (
-  days: readonly AdjustedDays[],
+type LeavingOut = Omit<AdjustedDays, "days_per_week">;
+
+/**
+ * The adjustments that stood in for the plan on `date`. After a change of the
+ * plan there are two for the days before it: the one called off by the change
+ * and its successor, which keeps the first day.
+ */
+export const adjustedOn = <T extends LeavingOut>(
+  days: readonly T[],
   date: string,
-): AdjustedDays | undefined =>
-  days.find(
+): T[] =>
+  days.filter(
     (a) => compareDate(a.from, date) <= 0 && compareDate(date, a.to) <= 0,
   );
+
+/** True when an adjustment left the session out on `date`: it was not due. */
+export const leftOutOn = (
+  days: readonly LeavingOut[],
+  date: string,
+  session_id: string,
+): boolean =>
+  adjustedOn(days, date).some((a) => !a.session_ids.has(session_id));
 
 /**
  * The training days that make a week count: the plan's weekly goal, and in a

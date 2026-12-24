@@ -320,8 +320,8 @@ const asDone = (sets: readonly ArnoldSet[]): PositionTargets => {
   };
 };
 
-/** Whether the sets of one past workout count for `position`. */
-function setsForPosition(
+/** Which sets of one past workout count for `position`. */
+export function setsForPosition(
   data: Data,
   position: ArnoldPlanItem,
 ): (sets: ArnoldSet[]) => ArnoldSet[] {

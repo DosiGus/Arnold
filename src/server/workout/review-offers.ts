@@ -42,7 +42,9 @@ import {
 } from "../../analytics/planner/overload.js";
 import { stepTarget, type StepDay } from "../../analytics/planner/steps.js";
 import { planWeek } from "../../analytics/planner/week.js";
+import { sparingToday } from "../../analytics/planner/protect-temp.js";
 import type {
+  BodyArea,
   PlannerProfile,
   StoredScaffold,
   WeekScaffold,
@@ -50,7 +52,7 @@ import type {
 import { EASY_CHECK_TYPES } from "../../analytics/running/easy-effort.js";
 import { strengthAdviceFor } from "./advice.js";
 import { missedUnitsIn14 } from "./missed-units.js";
-import { proposeActivePlan } from "./proposal.js";
+import { proposeActivePlan, setsForPosition } from "./proposal.js";
 import { withTrainingRuns } from "./training-runs.js";
 import { asStored, checkTimezone } from "../plan/plan-under-check.js";
 import { catalogForPlanner, plannerStateFor } from "../plan/planner-profile.js";
@@ -77,6 +79,7 @@ import {
   isRunWorkout,
   isStrengthWorkout,
   type ArnoldDataset,
+  type ArnoldPlanItem,
 } from "../../shared/arnold-schema-v1.js";
 import { starterExercise } from "../../shared/exercise-starter-catalog.js";
 import type { ReviewOfferView } from "../../shared/recap-contract.js";
@@ -97,6 +100,8 @@ export type OfferSourcePart = Partial<
 export const MAX_REVIEW_OFFERS = 5;
 /** Weeks of history a user counts as a beginner for (R-F97-07, F102). */
 const BEGINNER_WEEKS = 12;
+
+export type SparedToday = () => Promise<readonly BodyArea[] | null>;
 
 type Declined = ((offerId: string) => Promise<boolean>) | null | undefined;
 
@@ -139,6 +144,8 @@ export async function reviewOffersFor(
   referenceDate: string,
   source: OfferSourcePart | undefined,
   declined?: Declined,
+  /** The areas spared today; null: not known, then those of the plan. */
+  sparedToday?: SparedToday,
 ): Promise<ReviewOfferView[]> {
   try {
     return await build(
@@ -146,6 +153,7 @@ export async function reviewOffersFor(
       referenceDate,
       source,
       declined,
+      sparedToday,
     );
   } catch {
     return [];
@@ -157,6 +165,7 @@ async function build(
   today: string,
   source: OfferSourcePart | undefined,
   declined: Declined,
+  sparedToday: SparedToday | undefined,
 ): Promise<ReviewOfferView[]> {
   const plan = dataset.plans.find((p) => p.status === "active");
   if (!plan || plan.activated_at_utc === null) return [];
@@ -285,54 +294,67 @@ async function build(
       .filter((e) => e.status === "active")
       .map((e) => e.exercise_id),
   );
-  const planner = profile
-    ? new Map(catalogForPlanner(dataset).map((e) => [e.exercise_id, e]))
-    : null;
-  const protectedAreas = profile ? protectedAreasOf(profile) : [];
+  const planner = new Map(
+    catalogForPlanner(dataset).map((e) => [e.exercise_id, e]),
+  );
+  // What is spared today, not on the day the plan was built. Unreadable: no
+  // other exercise is offered at all.
+  let areas: readonly BodyArea[] | null;
+  try {
+    const spared = (await sparedToday?.()) ?? null;
+    areas = profile
+      ? protectedAreasOf(sparingToday(profile, spared))
+      : (spared ?? []);
+  } catch {
+    areas = null;
+  }
   // What the user avoids is no next step, and nothing harder of its kind.
   const avoided = new Set(profile?.avoided_exercise_ids ?? []);
   for (const id of harderThanAvoided([...avoided]))
     if (!favourites.has(id)) avoided.add(id);
   const allowed = (id: string) => {
-    if (!activeIds.has(id) || avoided.has(id)) return false;
-    if (!profile || !planner)
-      return (starterExercise(id)?.needs ?? ["?"]).every((n) => have.has(n));
-    // With a profile: its equipment and its protected areas (also the
-    // temporary ones) decide, as for the planner.
+    if (avoided.has(id)) return false;
     const exercise = planner.get(id);
-    if (!exercise || !equipmentOk(exercise, null, profile)) return false;
-    const load = traitsOf(exercise).area_load;
-    return !protectedAreas.some((area) => load[area] !== undefined);
+    if (!activeIds.has(id) || !exercise || areas === null) return false;
+    const load = areas.length ? traitsOf(exercise).area_load : {};
+    if (areas.some((area) => load[area] !== undefined)) return false;
+    // With a profile its equipment decides, as for the planner.
+    return profile
+      ? equipmentOk(exercise, null, profile)
+      : (starterExercise(id)?.needs ?? ["?"]).every((n) => have.has(n));
   };
 
   const rest = await restHintFor(dataset, source, today);
   const offers: ReviewOfferView[] = [];
   const plateauInputs: PlateauExerciseInput[] = [];
-  const itemOf = new Map<string, (typeof items)[number]>();
+  /** The position of each plateau input, in the same order. */
+  const positions: (typeof items)[number][] = [];
   /** At the top of the range: such an exercise is no plateau as well. */
   const steppingUp = new Set<string>();
 
   for (const item of items) {
-    // The same exercise on another day: its history was read already.
-    const second = itemOf.has(item.exercise_id);
     const onLadder = Object.values(LADDERS).some((l) =>
       l.includes(item.exercise_id),
     );
     if (!onLadder) continue;
-    if (!second) itemOf.set(item.exercise_id, item);
     const isHold = item.target_seconds !== undefined;
     const bodyweight =
       dataset.exercises.find((e) => e.exercise_id === item.exercise_id)
         ?.default_load_basis === "bodyweight_only";
+    // A heavy and a light day of one exercise have each their own history.
+    const counting = setsForPosition(dataset, item);
     const rows = workouts
       .map((w) => ({
         w,
-        sets: dataset.sets.filter(
-          (s) =>
-            s.workout_id === w.workout_id &&
-            s.exercise_id === item.exercise_id &&
-            s.status === "active" &&
-            s.set_type !== "warmup",
+        // Not only working sets: a best done to failure is a best, too.
+        sets: counting(
+          dataset.sets.filter(
+            (s) =>
+              s.workout_id === w.workout_id &&
+              s.exercise_id === item.exercise_id &&
+              s.status === "active" &&
+              s.set_type !== "warmup",
+          ),
         ),
       }))
       .filter((r) => r.sets.length > 0);
@@ -373,7 +395,7 @@ async function build(
           kind: "ladder_step",
           offer_id: id,
           exercise_id: step.from_id,
-          message_de: `Du hast ${from ?? "diese Übung"} zweimal an der Obergrenze geschafft. Möchtest du auf ${to ?? "die nächste Stufe"} wechseln?`,
+          message_de: `Du hast ${from ?? "diese Übung"}${rangeNote(item, items)} zweimal an der Obergrenze geschafft. Möchtest du auf ${to ?? "die nächste Stufe"} wechseln?`,
           swap: {
             plan_item_id: item.plan_item_id,
             from_exercise_id: step.from_id,
@@ -381,7 +403,6 @@ async function build(
           },
         });
     }
-    if (second) continue;
     const ladder = Object.values(LADDERS).find((l) =>
       l.includes(item.exercise_id),
     )!;
@@ -397,6 +418,7 @@ async function build(
           ? ("10-15" as const)
           : null;
     const first = rows[rows.length - 1]?.w.workout_date_local ?? today;
+    positions.push(item);
     plateauInputs.push({
       exercise_id: item.exercise_id,
       weeks_in_plan: Math.floor(daysBetween(first, today) / 7),
@@ -407,7 +429,7 @@ async function build(
         lighter: lighterOn(w.workout_date_local),
       })),
       last_reduction_local: lastReduction,
-      verdict: verdicts.get(item.exercise_id) ?? null,
+      verdict: verdicts.get(item.plan_item_id) ?? null,
       rest_finding: rest?.exercise_id === item.exercise_id ? rest.kind : null,
       favourite: favourites.has(item.exercise_id),
       swap_candidate: isHold ? null : swap_candidate,
@@ -417,37 +439,54 @@ async function build(
 
   const since = addDays(today, -27);
   const sessionsPerWeek = new Set(items.map((i) => i.session_id)).size;
-  const plateau = detectPlateaus({
-    today_local: today,
-    planned_last_4_weeks: sessionsPerWeek * 4,
-    done_last_4_weeks: workouts.filter(
-      (w) => compareDate(w.workout_date_local, since) >= 0,
-    ).length,
-    reentry_active: reentry,
-    beginner,
-    weeks_since_start: weeksSinceFirst,
-    fatigue: {
-      judged: advice?.lighter_week.judged ?? 0,
-      strained: advice?.lighter_week.strained ?? 0,
-    },
-    volume_room: {},
-    exercises: plateauInputs.filter((p) => !steppingUp.has(p.exercise_id)),
+  const judge = (exercises: PlateauExerciseInput[]) =>
+    detectPlateaus({
+      today_local: today,
+      planned_last_4_weeks: sessionsPerWeek * 4,
+      done_last_4_weeks: workouts.filter(
+        (w) => compareDate(w.workout_date_local, since) >= 0,
+      ).length,
+      reentry_active: reentry,
+      beginner,
+      weeks_since_start: weeksSinceFirst,
+      fatigue: {
+        judged: advice?.lighter_week.judged ?? 0,
+        strained: advice?.lighter_week.strained ?? 0,
+      },
+      volume_room: {},
+      exercises,
+    });
+  // One position speaks for its exercise: the first that is stuck, else the
+  // first. So an exercise counts once, however many days it has.
+  const speaking = new Map<string, number>();
+  plateauInputs.forEach((p, i) => {
+    if (steppingUp.has(p.exercise_id)) return;
+    const known = speaking.get(p.exercise_id);
+    const stuck = (at: number) =>
+      judge([plateauInputs[at]!]).findings.length > 0;
+    if (known === undefined || (!stuck(known) && stuck(i)))
+      speaking.set(p.exercise_id, i);
   });
+  const plateau = judge([...speaking.values()].map((i) => plateauInputs[i]!));
   for (const f of plateau.findings) {
     const suffix = f.kind === "lighter_week" ? "lighter" : "swap";
     const id = `${week}:plateau-${f.exercise_id}-${f.kind}:${suffix}`;
     if (!(await stillOpen(id))) continue;
-    const item = itemOf.get(f.exercise_id);
-    const to = plateauInputs.find(
-      (p) => p.exercise_id === f.exercise_id,
-    )?.swap_candidate;
+    const at = speaking.get(f.exercise_id)!;
+    const item = positions[at]!;
+    const to = plateauInputs[at]!.swap_candidate;
     offers.push({
       kind: "plateau",
       offer_id: id,
       exercise_id: f.exercise_id,
       finding: f.kind,
-      message_de: plateauText(f, named(f.exercise_id), named(to)),
-      ...(f.kind === "swap_variant" && item && to
+      message_de: plateauText(
+        f,
+        named(f.exercise_id),
+        named(to),
+        rangeNote(item, items),
+      ),
+      ...(f.kind === "swap_variant" && to
         ? {
             swap: {
               plan_item_id: item.plan_item_id,
@@ -523,17 +562,34 @@ async function build(
   return [...lead, ...own, ...cadence, ...tail].slice(0, MAX_REVIEW_OFFERS);
 }
 
+/**
+ * " (5–6 Wiederholungen)" where the exercise stands in the week a second time
+ * with another range, so it is clear which day is meant; else empty.
+ */
+function rangeNote(item: ArnoldPlanItem, items: readonly ArnoldPlanItem[]) {
+  const { rep_min: lo, rep_max: hi, target_seconds } = item;
+  if (target_seconds !== undefined || lo === null || hi === null) return "";
+  const other = items.some(
+    (i) =>
+      i.exercise_id === item.exercise_id &&
+      (i.rep_min !== lo || i.rep_max !== hi),
+  );
+  if (!other) return "";
+  return ` (${lo === hi ? lo : `${lo}–${hi}`} Wiederholungen)`;
+}
+
 /** The finding's sentence with the exercise it is about, as far as known. */
 function plateauText(
   f: PlateauFinding,
   exercise: string | null,
   variant: string | null,
+  range: string,
 ): string {
   // The lighter week is about many exercises, not about one.
   if (!exercise || f.kind === "lighter_week") return f.message_de;
   return f.kind === "swap_variant" && variant
-    ? `Bei ${exercise} gibt es seit einigen Wochen kein neues Bestes. Möchtest du stattdessen ${variant} ausprobieren?`
-    : `${exercise}: ${f.message_de}`;
+    ? `Bei ${exercise}${range} gibt es seit einigen Wochen kein neues Bestes. Möchtest du stattdessen ${variant} ausprobieren?`
+    : `${exercise}${range}: ${f.message_de}`;
 }
 
 /* ------------------------------------------------------------- W6-10 */
@@ -625,13 +681,14 @@ function adviceOf(dataset: ArnoldDataset, today: string, zone: string) {
 }
 
 /** The verdict of the progression per exercise (read only). */
+/** By position. */
 function verdictsOf(dataset: ArnoldDataset) {
   const out = new Map<string, NonNullable<PlateauExerciseInput["verdict"]>>();
   try {
     for (const session of proposeActivePlan(dataset))
       for (const e of session.exercises)
-        if (e.progression)
-          out.set(e.exercise_id, {
+        if (e.progression && e.plan_item_id)
+          out.set(e.plan_item_id, {
             decision: e.progression.decision,
             reason: e.progression.reason,
             stalled_sessions: e.progression.stalled_sessions,

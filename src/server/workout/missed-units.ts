@@ -13,7 +13,11 @@
  *
  * Unknown (null) without a stored week scaffold.
  */
-import { adjustedDaysOf, adjustedOn } from "../../analytics/adjusted-days.js";
+import {
+  adjustedDaysOf,
+  adjustedOn,
+  leftOutOn,
+} from "../../analytics/adjusted-days.js";
 import {
   addDays,
   compareDate,
@@ -142,14 +146,14 @@ export function missedUnitsIn14(
         units = unitsOf(dataset, version, week, monday);
         weeks.set(version, units);
       }
-      const adjustment = adjustedOn(adjusted, date);
+      const stoodIn = adjustedOn(adjusted, date).length > 0;
       planned.push(
         ...units.filter(
           (u) =>
             u.date === date &&
-            (!adjustment ||
-              (u.kind === "strength" &&
-                adjustment.session_ids.has(u.session_id))),
+            (u.kind === "strength"
+              ? !leftOutOn(adjusted, date, u.session_id)
+              : !stoodIn),
         ),
       );
     }

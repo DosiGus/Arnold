@@ -4,6 +4,7 @@
  * Thursday and Saturday; synthetic data, fixed clock.
  */
 import { describe, expect, it } from "vitest";
+import { leftOutOn } from "../src/analytics/adjusted-days";
 import { nextSession } from "../src/analytics/home";
 import { prepareAnalyticsInput } from "../src/analytics/eligibility";
 import { trainingView } from "../src/server/plan/adjustment-rules";
@@ -301,4 +302,27 @@ describe("a plan set up shortly after midnight", () => {
       sessionId(data, 2),
     );
   });
+});
+
+it("a replaced adjustment: before the change of the plan both speak, in any order", () => {
+  const old = {
+    from: "2026-11-16",
+    to: "2026-11-17",
+    session_ids: new Set(["a"]),
+  };
+  // Its successor keeps the first day and now holds another session.
+  const made = {
+    from: "2026-11-16",
+    to: "2026-11-22",
+    session_ids: new Set(["b"]),
+  };
+  for (const days of [
+    [old, made],
+    [made, old],
+  ]) {
+    expect(leftOutOn(days, "2026-11-17", "b")).toBe(true);
+    expect(leftOutOn(days, "2026-11-18", "b")).toBe(false);
+    expect(leftOutOn(days, "2026-11-18", "a")).toBe(true);
+    expect(leftOutOn(days, "2026-11-23", "a")).toBe(false);
+  }
 });

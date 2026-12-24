@@ -156,7 +156,41 @@ async function setUp(start: string, running: boolean) {
       (await call("get_arnold_dashboard", { timezone: TZ })).review_offers ??
         [],
     ).includes(MISSED);
-  return { call, train, hinted };
+  /** Another exercise target in a new version, taken over at once. */
+  const changePlan = async () => {
+    const version = async (name: string, args: Json) =>
+      (await call(name, { request_id: rid(), ...args })).result.plan.version;
+    const { plan } = await call("get_training_plan");
+    const draft = await version("create_plan_version", {
+      source_plan_version_id: plan.plan_version_id,
+    });
+    const item = draft.sessions[0].exercises[0];
+    const edited = await version("update_plan_draft", {
+      plan_version_id: draft.plan_version_id,
+      expected_row_revision: draft.row_revision,
+      edits: [
+        {
+          type: "update_plan_exercise_targets",
+          plan_item_id: item.plan_item_id,
+          targets: { rest_seconds: item.rest_seconds + 15 },
+        },
+      ],
+    });
+    const done = await call("activate_training_plan", {
+      request_id: rid(),
+      plan_version_id: edited.plan_version_id,
+      expected_row_revision: edited.row_revision,
+      confirmation: {
+        plan_version_id: edited.plan_version_id,
+        row_revision: edited.row_revision,
+        confirmed: true,
+      },
+    });
+    expect(done.result.activation.adjustments).toMatchObject([
+      { outcome: "carried" },
+    ]);
+  };
+  return { call, train, hinted, changePlan };
 }
 
 /** Every day of `weeks` weeks: train (or not), then ask. Days with the hint. */
@@ -246,41 +280,55 @@ describe("missed units, asked every day", () => {
     60_000,
   );
 
-  it("a holiday week agreed on with one session: never, and the goal of that week is the agreed one", async () => {
-    const user = await setUp(MONDAY, false);
-    const [from, to] = [addDays(MONDAY, 14), addDays(MONDAY, 20)];
-    const streak: number[] = [];
-    const { hints } = await live(
-      user,
-      MONDAY,
-      42,
-      // Only the first session of the holiday week.
-      (date) => date <= from || date > to,
-      async (date) => {
-        if (date === addDays(from, -1)) {
-          const made = (
-            await user.call("create_plan_adjustment", {
+  it.each([false, true])(
+    "a holiday week agreed on with one session (plan changed in it: %s): never, and the streak holds",
+    async (changed) => {
+      const user = await setUp(MONDAY, false);
+      const [from, to] = [addDays(MONDAY, 14), addDays(MONDAY, 20)];
+      const streak: number[] = [];
+      const next: unknown[] = [];
+      const { hints } = await live(
+        user,
+        MONDAY,
+        42,
+        // Only the first session of the holiday week.
+        (date) => date <= from || date > to,
+        async (date) => {
+          if (date === addDays(from, -1)) {
+            const made = (
+              await user.call("create_plan_adjustment", {
+                request_id: rid(),
+                timezone: TZ,
+                kind: "range",
+                start_date_local: from,
+                end_date_local: to,
+                sessions_per_week: 1,
+              })
+            ).result.plan_adjustment.adjustment;
+            await user.call("confirm_plan_adjustment", {
               request_id: rid(),
-              timezone: TZ,
-              kind: "range",
-              start_date_local: from,
-              end_date_local: to,
-              sessions_per_week: 1,
-            })
-          ).result.plan_adjustment.adjustment;
-          await user.call("confirm_plan_adjustment", {
-            request_id: rid(),
-            plan_adjustment_id: made.plan_adjustment_id,
-            expected_row_revision: made.row_revision,
+              plan_adjustment_id: made.plan_adjustment_id,
+              expected_row_revision: made.row_revision,
+            });
+          }
+          // Wednesday: the adjustment is called off and made again.
+          if (changed && date === addDays(from, 2)) await user.changePlan();
+          const view = await user.call("get_arnold_dashboard", {
+            timezone: TZ,
           });
-        }
-        const view = await user.call("get_arnold_dashboard", { timezone: TZ });
-        streak.push(view.home.streak.current);
-      },
-    );
-    // It only ever grows: 0 to 5 full weeks, and the current one once done.
-    expect(streak).toEqual([...streak].sort((a, b) => a - b));
-    expect(streak.at(-1)).toBe(6);
-    expect(hints).toEqual([]);
-  }, 60_000);
+          streak.push(view.home.streak.current);
+          if (date > from && date <= to)
+            next.push(view.home.next_session?.date);
+        },
+      );
+      // It only ever grows: 0 to 5 full weeks, and the current one once done.
+      expect(streak).toEqual([...streak].sort((a, b) => a - b));
+      expect(streak.at(-1)).toBe(6);
+      expect(hints).toEqual([]);
+      expect(next.every((d) => typeof d === "string")).toBe(true);
+      // Nothing of the holiday week is offered to be caught up.
+      expect(next.filter((d) => typeof d === "string" && d <= to)).toEqual([]);
+    },
+    60_000,
+  );
 });

@@ -1,7 +1,9 @@
 import { describe, expect, test } from "vitest";
+import { scaffoldOf } from "./analytics-plan-rules-fixtures";
 import { reviewOffersFor } from "../src/server/workout/review-offers";
 import { buildStoredScaffold } from "../src/server/plan/scaffold";
 import { CATALOG, p0 } from "./analytics-week-planner-fixtures";
+import { addDays } from "../src/analytics/period";
 import { withReview } from "../src/server/workout/recap";
 import {
   ArnoldRecapSchema,
@@ -399,5 +401,125 @@ describe("withReview carries review_offers", () => {
         ],
       }).success,
     ).toBe(true);
+  });
+});
+
+describe("areas spared today", () => {
+  const swaps = async (
+    data: ArnoldDataset,
+    spared?: () => Promise<("wrist" | "knee")[] | null>,
+  ) =>
+    (await reviewOffersFor(data, TODAY, undefined, null, spared)).flatMap(
+      (o) => (o.swap ? [o.swap.to_exercise_id] : []),
+    );
+  /** The plan was built while the wrist was spared for a while. */
+  const builtSparing = () => {
+    const data = dataset();
+    const week_scaffold = scaffoldOf(p0({ protect_areas_temp: ["wrist"] }));
+    return {
+      ...data,
+      plans: [{ ...data.plans[0]!, week_scaffold }],
+    } as unknown as ArnoldDataset;
+  };
+
+  test("a step onto an area named after the setup is not offered", async () => {
+    expect(await swaps(dataset(), async () => null)).toEqual([
+      "decline-push-up",
+    ]);
+    expect(await swaps(dataset(), async () => ["knee"])).toEqual([
+      "decline-push-up",
+    ]);
+    expect(await swaps(dataset(), async () => ["wrist"])).toEqual([]);
+  });
+  test("a lapsed one no longer blocks; unknown keeps the plan's own", async () => {
+    expect(await swaps(builtSparing(), async () => null)).toEqual([]);
+    expect(await swaps(builtSparing(), async () => [])).toEqual([
+      "decline-push-up",
+    ]);
+  });
+  test("unreadable: no other exercise is offered", async () => {
+    const unreadable = async () => {
+      throw new Error("down");
+    };
+    expect(await swaps(dataset(), unreadable)).toEqual([]);
+  });
+});
+
+describe("one exercise on a heavy and a light day", () => {
+  const DATES = [
+    "2026-08-10",
+    "2026-08-24",
+    "2026-09-07",
+    "2026-09-14",
+    "2026-09-21",
+    "2026-09-28",
+    "2026-10-05",
+    "2026-10-12",
+  ];
+  /** Monday 5–6, Thursday 12–15; the repetitions of each day, oldest first. */
+  const twoDays = (heavy: number[], light: number[]) => {
+    const data = dataset();
+    const day = (id: string, reps: number[], shift: number) =>
+      DATES.map((date, i) => ({
+        w: workout(`${id}${i}`, addDays(date, shift)),
+        s: sets(`${id}${i}`, [reps[i]!, reps[i]!, reps[i]!]).map((s) => ({
+          ...s,
+          plan_item_id: id,
+        })),
+      }));
+    const all = [...day("heavy", heavy, -4), ...day("light", light, 0)];
+    return {
+      ...data,
+      planItems: [
+        { id: "heavy", lo: 5, hi: 6 },
+        { id: "light", lo: 12, hi: 15 },
+      ].map(({ id, lo, hi }) => ({
+        ...data.planItems[0]!,
+        plan_item_id: id,
+        session_id: `s-${id}`,
+        rep_min: lo,
+        rep_max: hi,
+      })),
+      workouts: all.map((x) => x.w),
+      sets: all.flatMap((x) => x.s),
+    } as unknown as ArnoldDataset;
+  };
+  const about = async (data: ArnoldDataset) =>
+    (await reviewOffersFor(data, TODAY, undefined)).filter(
+      (o) => o.exercise_id === "push-up",
+    );
+  const same = (reps: number) => DATES.map(() => reps);
+
+  test("light sets do not lift the heavy day: the step is for the light one", async () => {
+    // Heavy: 5 of 6, never at the top. Light: at its top every time.
+    const offers = await about(twoDays(same(5), same(15)));
+    expect(offers).toHaveLength(1);
+    expect(offers[0]).toMatchObject({
+      kind: "ladder_step",
+      swap: { plan_item_id: "light" },
+    });
+    expect(offers[0]!.message_de).toContain("(12–15 Wiederholungen)");
+  });
+  test("a stuck heavy day is seen beside a light day that improves", async () => {
+    const offers = await about(
+      twoDays(same(5), [12, 12, 12, 12, 13, 13, 14, 14]),
+    );
+    expect(offers).toHaveLength(1);
+    expect(offers[0]!.kind).toBe("plateau");
+    expect(offers[0]!.message_de).toContain("(5–6 Wiederholungen)");
+    if (offers[0]!.swap) expect(offers[0]!.swap.plan_item_id).toBe("heavy");
+  });
+  test("both days stuck are one offer", async () => {
+    expect(await about(twoDays(same(5), same(12)))).toHaveLength(1);
+  });
+  test("a best done to failure is a best: no plateau", async () => {
+    const data = twoDays(same(5), [12, 12, 12, 12, 13, 13, 14, 14]);
+    const best = {
+      ...data,
+      sets: data.sets.map((s) =>
+        s.set_id === "heavy7-2" ? { ...s, set_type: "failure", reps: 6 } : s,
+      ),
+    } as ArnoldDataset;
+    expect(await about(best)).toEqual([]);
   });
 });
