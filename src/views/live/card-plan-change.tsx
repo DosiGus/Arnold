@@ -18,6 +18,7 @@ import {
   PlanValidationResultSchema,
   PlanVersionComparisonSchema,
   PlanWriteResponseSchema,
+  type PlanAdjustmentEffect,
 } from "../../shared/plan-contract.js";
 import type { PlanChangeGroup } from "../../shared/plan-change-rows.js";
 import type { WatchDelivery } from "../../shared/watch-contract.js";
@@ -35,6 +36,7 @@ import {
   planChangeNote,
   planDecisionNote,
   STALE_CODES,
+  waitsForAdjustment,
   watchLine,
   type PlanChangeModel,
 } from "../model/plan-change.js";
@@ -108,7 +110,8 @@ export function ChangeGroups({ groups }: { groups: PlanChangeGroup[] }) {
 export function DraftNotices({
   blockers,
   keptDays,
-}: Pick<PlanChangeModel, "blockers" | "keptDays">) {
+  adjustments,
+}: Pick<PlanChangeModel, "blockers" | "keptDays" | "adjustments">) {
   return (
     <>
       {blockers.length > 0 && (
@@ -139,7 +142,27 @@ export function DraftNotices({
           }
         />
       )}
+      <AdjustmentEffects effects={adjustments} />
     </>
+  );
+}
+
+/** What the plan change does to an adjustment for a while. */
+function AdjustmentEffects({ effects }: { effects: PlanAdjustmentEffect[] }) {
+  if (!effects.length) return null;
+  return (
+    <Alert
+      color={effects.every((e) => e.outcome === "carried") ? "info" : "warning"}
+      variant="soft"
+      title="Deine Anpassung auf Zeit"
+      description={
+        <ul className="m-0 flex flex-col gap-1 pl-4">
+          {effects.map((e) => (
+            <li key={e.start_date_local}>{e.message}</li>
+          ))}
+        </ul>
+      }
+    />
   );
 }
 
@@ -196,11 +219,15 @@ export function DraftOutcome({
   kind,
   name,
   watch,
+  adjustments,
+  onAsk,
   onChanged,
 }: {
   kind: "applied" | "declined";
   name: string;
   watch: string | null;
+  adjustments: PlanAdjustmentEffect[];
+  onAsk: (sentence: string) => void;
   onChanged: () => void;
 }) {
   return (
@@ -210,11 +237,26 @@ export function DraftOutcome({
         variant="soft"
         title={
           kind === "applied"
-            ? `„${name}“ gilt ab jetzt.`
+            ? waitsForAdjustment(adjustments)
+              ? `„${name}“ ist übernommen.`
+              : `„${name}“ gilt ab jetzt.`
             : "Der Entwurf ist verworfen. Dein Plan bleibt, wie er ist."
         }
         description={kind === "applied" ? (watch ?? undefined) : undefined}
       />
+      <AdjustmentEffects effects={adjustments} />
+      {adjustments.some((e) => e.outcome === "unchanged") && (
+        <Button
+          color="secondary"
+          variant="soft"
+          block
+          onClick={() =>
+            onAsk("Sag meine Anpassung auf Zeit ab, damit mein Plan gilt.")
+          }
+        >
+          Anpassung absagen
+        </Button>
+      )}
       {kind === "declined" && <AnswersKept onChanged={onChanged} />}
     </>
   );
@@ -255,6 +297,7 @@ export function PlanChangeCard({ onBack, onAsk, onChanged }: Props) {
     kind: "applied" | "declined";
     model: PlanChangeModel;
     watch?: WatchDelivery;
+    adjustments: PlanAdjustmentEffect[];
   } | null>(null);
   const [stale, setStale] = useState(false);
   const title = "Planänderung";
@@ -276,18 +319,30 @@ export function PlanChangeCard({ onBack, onAsk, onChanged }: Props) {
       },
     );
     if (!answer?.ok) return;
-    setDone({ kind, model, watch: answer.watch_delivery });
+    setDone({
+      kind,
+      model,
+      watch: answer.watch_delivery,
+      adjustments: answer.result?.activation?.adjustments ?? [],
+    });
     onChanged();
   };
 
   if (done) {
     return (
-      <DataLLM content={planDecisionNote(done.kind, done.model)}>
+      <DataLLM
+        content={planDecisionNote(done.kind, {
+          name: done.model.name,
+          adjustments: done.adjustments,
+        })}
+      >
         <Card title={title} onBack={onBack}>
           <DraftOutcome
             kind={done.kind}
             name={done.model.name}
             watch={watchLine(done.watch)}
+            adjustments={done.adjustments}
+            onAsk={onAsk}
             onChanged={onChanged}
           />
         </Card>
@@ -352,7 +407,11 @@ export function PlanChangeCard({ onBack, onAsk, onChanged }: Props) {
             description="Hier ist der aktuelle Unterschied; übernommen ist noch nichts."
           />
         )}
-        <DraftNotices blockers={model.blockers} keptDays={model.keptDays} />
+        <DraftNotices
+          blockers={model.blockers}
+          keptDays={model.keptDays}
+          adjustments={model.adjustments}
+        />
         {model.week.length > 0 && (
           <Box>
             <h3 className="heading-xs m-0">Die neue Woche</h3>

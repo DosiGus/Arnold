@@ -27,6 +27,7 @@ import {
   PlanWriteResponseSchema,
   TrainingPlanListSchema,
   TrainingPlanVersionSchema,
+  type PlanAdjustmentEffect,
   type PlanWriteOperation,
 } from "../shared/plan-contract.js";
 import { toPlanError } from "./plan/errors.js";
@@ -119,6 +120,12 @@ const CREATE_TRAINING_PLAN_V2 =
  */
 const EDITOR_CONTEXT_V2 =
   "Dazu slots: die Plätze des Wochengerüsts aus dem aktuellen Profil (slot_id, session_key, Muster, Rolle, Sätze, Wiederholungen oder Haltezeit) mit je bis zu 8 Kandidaten, bester zuerst; daraus wählt create_training_plan seine picks. Ohne abgeschlossene Einrichtung oder bei einem eigenen Plan bleibt slots leer. planner_route nennt den Weg.";
+
+/** What becomes of an adjustment for a while; the user has to hear it. */
+const adjustmentEffects = (effects: readonly PlanAdjustmentEffect[] = []) =>
+  effects.length
+    ? ` Dem Nutzer sagen: ${effects.map((e) => e.message).join(" ")}`
+    : "";
 
 export function registerPlanTools(
   server: McpServer,
@@ -215,7 +222,10 @@ export function registerPlanTools(
     async (input) => {
       try {
         const result = await plans.compare(input);
-        return ok(result, result.headline.join(" · "));
+        return ok(
+          result,
+          `${result.headline.join(" · ")}${adjustmentEffects(result.adjustments)}`,
+        );
       } catch (error) {
         return failure(error);
       }
@@ -321,7 +331,7 @@ export function registerPlanTools(
                 : payload.replayed
                   ? "Bereits bestätigter Vorgang; keine weitere Änderung."
                   : payload.result?.activation
-                    ? `Plan "${version?.name}" ist aktiv. Vorherige Version archiviert: ${payload.result.activation.archived_plan_version_id ?? "keine"}.`
+                    ? `Plan "${version?.name}" ist aktiv. Vorherige Version archiviert: ${payload.result.activation.archived_plan_version_id ?? "keine"}.${adjustmentEffects(payload.result.activation.adjustments)}`
                     : `Entwurf gespeichert und verifiziert. Revision ${version?.row_revision}. ${
                         payload.result?.validation?.valid
                           ? "Der Entwurf ist aktivierbar."

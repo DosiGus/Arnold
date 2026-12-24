@@ -134,6 +134,52 @@ describe("adjustment tools over MCP", () => {
     expect(textOf(cancelled)).toContain("normale Plan");
   });
 
+  it("tells the chat what a plan change does to it, before and after the yes", async () => {
+    const made = PlanAdjustmentWriteResponseSchema.parse(
+      (
+        await call("create_plan_adjustment", {
+          request_id: "mcp-a",
+          timezone: "Europe/Berlin",
+          kind: "month",
+          replacements: [
+            {
+              from_exercise_id: "plan-fx-squat",
+              to_exercise_id: "plan-fx-split-squat",
+            },
+          ],
+        })
+      ).structuredContent,
+    ).result!.plan_adjustment.adjustment;
+    await call("confirm_plan_adjustment", {
+      request_id: "mcp-b",
+      plan_adjustment_id: made.plan_adjustment_id,
+      expected_row_revision: made.row_revision,
+    });
+    const copy = await call("create_plan_version", {
+      request_id: "mcp-c",
+      source_plan_version_id: "pfx-v2",
+    });
+    const { plan_version_id, row_revision } = (copy.structuredContent as any)
+      .result.plan.version;
+    const told = "Bis Mo. 30.11. gilt noch deine Anpassung";
+    expect(
+      textOf(
+        await call("compare_plan_versions", {
+          from_plan_version_id: "pfx-v2",
+          to_plan_version_id: plan_version_id,
+        }),
+      ),
+    ).toContain(told);
+    const activated = await call("activate_training_plan", {
+      request_id: "mcp-d",
+      plan_version_id,
+      expected_row_revision: row_revision,
+      confirmation: { plan_version_id, row_revision, confirmed: true },
+    });
+    expect(activated.isError, textOf(activated)).toBeFalsy();
+    expect(textOf(activated)).toContain(told);
+  });
+
   it("answers a refusal as an MCP error with code and text", async () => {
     const refused = await call("create_plan_adjustment", {
       request_id: "mcp-4",

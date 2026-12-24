@@ -402,3 +402,54 @@ export function startLoadFromHistory(input: {
   }
   return null;
 }
+
+/** A planned position, as far as its weight can stand for another one. */
+type PlannedLoad = {
+  rep_min: number | null;
+  rep_max: number | null;
+  target_seconds?: number | null;
+  target_load_kg: number | null;
+  target_load_basis: string | null;
+  target_execution_mode: string | null;
+  target_implement_count: number | null;
+};
+
+/**
+ * The weight the plan before had for this exercise, measured the way the new
+ * position is and never for more repetitions (or a longer hold) than it was
+ * planned for. The same repetitions go first. An estimate made for other
+ * repetitions does not count: it is worked out anew. Null without one.
+ */
+export function startLoadFromPlan<P extends PlannedLoad>(input: {
+  /** The positions of the plan before with this exercise. */
+  positions: readonly P[];
+  position: Omit<PlannedLoad, "target_load_kg">;
+  isEstimate: (position: P) => boolean;
+}): number | null {
+  const { position } = input;
+  const most = (p: Omit<PlannedLoad, "target_load_kg">) =>
+    p.target_seconds ?? p.rep_max ?? p.rep_min;
+  const same = (p: P) =>
+    p.rep_min === position.rep_min &&
+    p.rep_max === position.rep_max &&
+    (p.target_seconds ?? null) === (position.target_seconds ?? null);
+  const fits = (p: P) => {
+    const before = most(p);
+    const now = most(position);
+    return (
+      (p.target_seconds == null) === (position.target_seconds == null) &&
+      before !== null &&
+      now !== null &&
+      now <= before &&
+      !input.isEstimate(p)
+    );
+  };
+  const usable = input.positions.filter(
+    (p) =>
+      p.target_load_kg !== null &&
+      p.target_load_basis === position.target_load_basis &&
+      p.target_execution_mode === position.target_execution_mode &&
+      p.target_implement_count === position.target_implement_count,
+  );
+  return (usable.find(same) ?? usable.find(fits))?.target_load_kg ?? null;
+}

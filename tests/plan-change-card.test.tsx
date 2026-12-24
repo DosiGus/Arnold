@@ -16,6 +16,7 @@ import {
   planWeekRows,
 } from "../src/shared/plan-change-rows";
 import type {
+  PlanAdjustmentEffect,
   PlanChange,
   PlanRunSession,
   PlanValidationResult,
@@ -30,6 +31,8 @@ import {
 } from "../src/views/model/plan-change";
 import {
   ChangeGroups,
+  DraftNotices,
+  DraftOutcome,
   PlanChangeCard,
 } from "../src/views/live/card-plan-change";
 
@@ -413,6 +416,63 @@ describe("C4: a draft that cannot be taken over says why first", () => {
       validation({ activatable: false }),
     )!;
     expect(model.blockers).toHaveLength(1);
+  });
+});
+
+describe("a plan change while an adjustment for a while runs", () => {
+  const effect = (
+    outcome: PlanAdjustmentEffect["outcome"],
+    message: string,
+  ): PlanAdjustmentEffect => ({
+    outcome,
+    running: true,
+    start_date_local: "2026-11-17",
+    end_date_local: "2026-12-07",
+    message,
+  });
+  const kept = effect("unchanged", "Bis Mo. 07.12. gilt noch deine Anpassung.");
+  const outcome = (adjustments: PlanAdjustmentEffect[]) =>
+    renderToStaticMarkup(
+      <DraftOutcome
+        kind="applied"
+        name="Zweier"
+        watch={null}
+        adjustments={adjustments}
+        onAsk={() => {}}
+        onChanged={() => {}}
+      />,
+    );
+
+  it("says before the yes what becomes of it", () => {
+    const model = planChangeModel(context, {
+      ...comparison([change("plan_renamed", { before: "A", after: "B" })]),
+      adjustments: [kept],
+    })!;
+    expect(renderToStaticMarkup(<DraftNotices {...model} />)).toContain(
+      kept.message,
+    );
+    expect(planChangeNote(model)).toContain(kept.message);
+  });
+
+  it("never claims that a plan counts now while the adjustment goes on", () => {
+    const html = outcome([kept]);
+    expect(html).not.toContain("gilt ab jetzt");
+    expect(html).toContain(kept.message);
+    expect(html).toContain("Anpassung absagen");
+    const note = planDecisionNote("applied", {
+      name: "Zweier",
+      adjustments: [kept],
+    });
+    expect(note).not.toContain("gilt jetzt");
+    expect(note).toContain(kept.message);
+  });
+
+  it("says that the plan counts when the adjustment follows", () => {
+    const html = outcome([effect("carried", "Die Änderung gilt auch dort.")]);
+    expect(html).toContain("gilt ab jetzt");
+    expect(html).toContain("Die Änderung gilt auch dort.");
+    expect(html).not.toContain("Anpassung absagen");
+    expect(outcome([])).not.toContain("Anpassung");
   });
 });
 
