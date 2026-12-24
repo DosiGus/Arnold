@@ -730,7 +730,14 @@ export const PERSON_BASICS = [
 export const STRENGTH_RECENT = ["regular", "irregular", "none"] as const;
 export const RUN_RECENT = ["gt10", "lt10", "none"] as const;
 export const BACKGROUND_YEARS = ["lt1", "1to3", "gt3"] as const;
-export const BACKGROUND_PAUSES = ["none", "lt3m", "3to12m", "gt12m"] as const;
+/** `never` (24.12.2026): not a break, the user has never done it before. */
+export const BACKGROUND_PAUSES = [
+  "none",
+  "lt3m",
+  "3to12m",
+  "gt12m",
+  "never",
+] as const;
 const backgroundShape = {
   years: z.enum(BACKGROUND_YEARS).optional(),
   pause: z.enum(BACKGROUND_PAUSES).optional(),
@@ -764,11 +771,16 @@ const trainedRegularly = (b: TrainingBackground) =>
 export const backgroundNeedsPause = (b: TrainingBackground | undefined) =>
   b?.recent !== undefined && !trainedRegularly(b);
 
+/** Never done before: that answers the years and the break as well. */
+export const isBackgroundNever = (b: TrainingBackground | undefined) =>
+  b?.recent === "none" && b.pause === "never";
+
 /** All parts the card asks are answered. */
 export const isBackgroundComplete = (b: TrainingBackground | undefined) =>
-  b?.recent !== undefined &&
-  b.years !== undefined &&
-  (!backgroundNeedsPause(b) || b.pause !== undefined);
+  isBackgroundNever(b) ||
+  (b?.recent !== undefined &&
+    b.years !== undefined &&
+    (!backgroundNeedsPause(b) || b.pause !== undefined));
 
 /**
  * The strength level a complete training status stands for. Cautious on
@@ -781,6 +793,7 @@ export function experienceOf(
   b: TrainingBackground | undefined,
 ): ExperienceLevel | null {
   if (!b || !isBackgroundComplete(b)) return null;
+  if (isBackgroundNever(b)) return "beginner";
   if (b.years === "lt1") return "beginner";
   return b.years === "gt3" ? "advanced" : "intermediate";
 }

@@ -10,7 +10,7 @@ import type { PlannerProfile } from "./types.js";
 /** Why someone gets no jumps, the reason that lasts longest first. */
 export type NoJumpsReason = "protected" | "age" | "break" | "new_runner";
 
-/** More than three months without training. */
+/** More than three months without training, or never any. */
 export const isLongBreak = (gap: string | null | undefined): boolean =>
   gap === "3to12m" || gap === "gt12m" || gap === "never";
 
@@ -24,6 +24,7 @@ export function noJumpsReasonOf(profile: PlannerProfile): NoJumpsReason | null {
     return "protected";
   if (profile.age_years !== null && profile.age_years >= OLDER_AGE_YEARS)
     return "age";
+  if (run?.run_gap === "never") return "new_runner";
   if (profile.inactive_3m === true || isLongBreak(run?.run_gap)) return "break";
   if (
     run === null ||

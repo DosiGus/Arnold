@@ -292,7 +292,7 @@ export interface PlannerProfile {
     /** R-F101-05: Nutzer nennt feste Grenze; null = weich. */
     long_run_minutes_firm: boolean | null;
     run_level: Level | null;
-    run_gap: "none" | "lt3m" | "3to12m" | "gt12m" | null;
+    run_gap: "none" | "lt3m" | "3to12m" | "gt12m" | "never" | null;
     /** Laufziele der Karte (fit, schneller, länger); fehlt = keine Angabe. */
     aims?: Array<"fitness" | "faster" | "longer">;
     /**

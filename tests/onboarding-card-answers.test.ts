@@ -16,6 +16,7 @@ import { recordSetupRunProfile } from "../src/server/onboarding/run-profile";
 import {
   CARD_MOBILITY_DEFAULTS,
   experienceOf,
+  isBackgroundComplete,
   OnboardingProfileSchema,
   OnboardingRunSchema,
   stiffAreasOf,
@@ -100,6 +101,27 @@ describe("training status → experience", () => {
       expect(experienceOf({ ...r, years: "1to3" })).toBe("intermediate");
       expect(experienceOf({ ...r, years: "gt3" })).toBe("advanced");
     }
+  });
+
+  it("„noch nie“ is a whole answer: a beginner, without years or a break", () => {
+    for (const b of [
+      { recent: "none", pause: "never" },
+      { recent: "none", years: "lt1", pause: "never" },
+    ] as const) {
+      expect(isBackgroundComplete(b)).toBe(true);
+      expect(experienceOf(b)).toBe("beginner");
+    }
+    // It says nothing beside runs of the last months.
+    expect(isBackgroundComplete({ recent: "lt10", pause: "never" })).toBe(
+      false,
+    );
+    const p = merged(empty(), {
+      training: {
+        ...BASICS,
+        strength_background: { recent: "none", years: "lt1", pause: "never" },
+      },
+    });
+    expect(p.training.experience).toBe("beginner");
   });
 
   it("sets experience from the card and opens it again when the status changes", () => {

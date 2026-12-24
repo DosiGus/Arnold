@@ -63,6 +63,7 @@ import {
   runOnlyMinutesOf,
   type OnboardingProfile,
   type RunBackground,
+  type TrainingBackground,
   type StrengthBackground,
   type Weekday,
 } from "../../shared/onboarding-contract.js";
@@ -173,8 +174,19 @@ function lastTrainingOf(
   if (!b) return null;
   if (b.last_training) return b.last_training;
   if (b.recent === "regular") return "current";
-  if (b.recent === undefined || b.pause === undefined) return null;
-  return b.pause === "none" ? "current" : b.pause;
+  if (b.recent === undefined) return null;
+  const pause = breakOf(b);
+  return pause === "none" ? "current" : pause;
+}
+
+/**
+ * The break as answered; nothing in the last three months is a break of at
+ * least three months, also where the answer says "none" or less.
+ */
+function breakOf(b: TrainingBackground) {
+  if (b.recent === "none" && (b.pause === "none" || b.pause === "lt3m"))
+    return "3to12m";
+  return b.pause ?? null;
 }
 
 /**
@@ -241,7 +253,7 @@ function runGapOf(
 ): NonNullable<PlannerProfile["run"]>["run_gap"] {
   if (!b) return null;
   if (b.recent === "gt10") return "none";
-  return b.pause ?? null;
+  return breakOf(b);
 }
 
 function runOf(raw: PlannerProfileRaw): PlannerProfile["run"] {

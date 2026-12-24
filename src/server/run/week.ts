@@ -271,6 +271,10 @@ export function plannerInput(
     fixed_runs,
     paces: zones.value,
     hr_zones: null,
+    plan_runs: (activeRunPlan(data)?.sessions ?? []).map((s) => ({
+      run_type: s.run_type,
+      level: s.template.level,
+    })),
     returning: ["3to12m", "gt12m"].includes(runSetupOf(data)?.run_gap ?? ""),
   };
 }
