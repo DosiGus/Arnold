@@ -7,6 +7,12 @@ import {
   weekStart,
 } from "../period.js";
 import {
+  POST_RACE_FIRST_RUN_MAX_MIN,
+  POST_RACE_NO_HARD_DAYS,
+  POST_RACE_VOLUME_FACTOR,
+} from "../planner/constants.js";
+import { runWalkShortestMinutes } from "./prescription.js";
+import {
   CONTINUOUS_MINUTES,
   runExperience,
   type RunExperience,
@@ -65,6 +71,8 @@ export const LONG_GROWTH_MAX_MIN = 15;
 export const VOLUME_GROWTH_MAX = 0.1;
 /** Build weeks before a deload week (3:1). */
 export const BUILD_WEEKS = 3;
+/** Weeks the 3:1 cycle looks back at, at most. */
+const CYCLE_LOOKBACK_WEEKS = 26;
 /** Volume of a deload week relative to the week before (−25 %). */
 export const DELOAD_FACTOR = 0.75;
 /** A week at or under this share of the week before counts as easier (deload, pause). */
@@ -130,6 +138,14 @@ export interface WeekHistoryRun {
   readonly status:
     "planned" | "in_progress" | "completed" | "cancelled" | "voided";
   readonly timer_s: number | null;
+  /** Only read for a test or race: which distance it was. */
+  readonly distance_m?: number | null;
+}
+
+/** A run of the plan, as far as the shortest possible week needs it. */
+export interface PlanRunShape {
+  readonly run_type: RunType;
+  readonly level: number;
 }
 
 export interface WeekContextInput {
@@ -149,6 +165,11 @@ export interface WeekContextInput {
    * start; once runs exist the history says it.
    */
   readonly returning?: boolean;
+  /**
+   * The run sessions of the plan: how short a deload week can get. Absent =
+   * every run can be a beginner's shortest easy run.
+   */
+  readonly plan_runs?: readonly PlanRunShape[];
 }
 
 /* ---------------------------------------------------------------- output */
@@ -162,6 +183,7 @@ export type VolumeBasis =
   | "before_deload"
   | "before_pause"
   | "before_taper"
+  | "before_race"
   | "profile"
   | "default";
 
@@ -184,6 +206,7 @@ export const WEEK_NOTE_CODES = [
   "taper",
   "race_day",
   "race_over",
+  "post_race",
   "beginner_first_weeks",
   "strength_focus",
   "hard_on_leg_day",
@@ -212,6 +235,15 @@ export interface VolumeCap {
   readonly reasons: readonly string[];
 }
 
+/** The days after a race or test (F103): nothing hard and no long run. */
+export interface RaceRecovery {
+  /** Day of the race. */
+  readonly date: string;
+  readonly distance: RaceGoal;
+  /** Last day without a hard or long run. */
+  readonly until: string;
+}
+
 export interface WeekContext {
   readonly today: string;
   /** The seven days from today. */
@@ -229,6 +261,10 @@ export interface WeekContext {
   readonly phase: WeekPhase;
   readonly race_date: string | null;
   readonly deload: boolean;
+  /** Races and tests whose recovery reaches into the window. */
+  readonly recoveries: readonly RaceRecovery[];
+  /** True when a race behind the user lowers the volume of this week. */
+  readonly after_race: boolean;
   readonly volume: VolumeCap;
   /** Longest run of the last four weeks; null = unknown. */
   readonly longest_4w_min: number | null;
@@ -368,7 +404,7 @@ function profileVolume(profile: WeekRunProfile, experience: RunExperience) {
  * Seven-day blocks before today: block 1 is the seven days right before
  * today. A block is a build block when it is not easier than the block
  * before (over 80 % of it) and has running time; the 3:1 cycle asks for a
- * deload after three build blocks in a row.
+ * deload after three build blocks in a row, and then not before three more.
  */
 function blocks(runs: readonly WeekHistoryRun[], today: string, count: number) {
   return Array.from({ length: count }, (_, i) =>
@@ -379,6 +415,64 @@ function blocks(runs: readonly WeekHistoryRun[], today: string, count: number) {
     ),
   );
 }
+
+/** Up to this distance (warm-up included) a test counts as a 5 km race. */
+const TEST_5K_MAX_M = 9000;
+const TEST_10K_MAX_M = 18_000;
+/** The same without a distance (treadmill), in seconds. */
+const TEST_5K_MAX_S = 50 * 60;
+const TEST_10K_MAX_S = 90 * 60;
+
+/** The race distance of a test run; unknown = the longest (cautious). */
+function testDistance(run: WeekHistoryRun): RaceGoal {
+  const of = (value: number, short: number, middle: number): RaceGoal =>
+    value <= short ? "5k" : value <= middle ? "10k" : "half_marathon";
+  if (run.distance_m) return of(run.distance_m, TEST_5K_MAX_M, TEST_10K_MAX_M);
+  if (run.timer_s !== null)
+    return of(run.timer_s, TEST_5K_MAX_S, TEST_10K_MAX_S);
+  return "half_marathon";
+}
+
+/**
+ * Races whose recovery reaches into the window: the race day of the profile
+ * (as the planner reads it, also without a stored run) and completed tests.
+ * One per day, the longer recovery.
+ */
+function raceRecoveries(
+  profile: WeekRunProfile,
+  history: readonly WeekHistoryRun[],
+  window: readonly string[],
+): RaceRecovery[] {
+  const today = window[0]!;
+  const byDay = new Map<string, RaceRecovery>();
+  const add = (date: string, distance: RaceGoal) => {
+    const until = addDays(date, POST_RACE_NO_HARD_DAYS[distance]);
+    if (compareDate(until, today) < 0) return;
+    if (compareDate(date, window[window.length - 1]!) >= 0) return;
+    const known = byDay.get(date);
+    if (!known || compareDate(known.until, until) < 0)
+      byDay.set(date, { date, distance, until });
+  };
+  if (isRace(profile.goal) && profile.race_date !== null)
+    add(day(profile.race_date), profile.goal);
+  for (const run of history)
+    if (
+      run.run_type === "test" &&
+      run.status === "completed" &&
+      compareDate(day(run.workout_date_local), today) <= 0
+    )
+      add(run.workout_date_local, testDistance(run));
+  return [...byDay.values()].sort((a, b) => compareDate(a.date, b.date));
+}
+
+/** True on a day without hard and long runs after a race. */
+export const inRecovery = (
+  recoveries: readonly RaceRecovery[],
+  date: string,
+): boolean =>
+  recoveries.some(
+    (r) => compareDate(date, r.date) > 0 && compareDate(date, r.until) <= 0,
+  );
 
 /** A break is over after this long; then the usual lengths apply in any case. */
 const SHORT_RUNS_MAX_DAYS = 84;
@@ -408,6 +502,26 @@ function returnedOn(
 
 /** A beginner's shortest easy run: the shortest Arnold plans. */
 const SHORTEST_EASY_MIN = CONTINUOUS_MINUTES.base.span.beginner.min;
+
+/**
+ * Minutes of the shortest week that keeps all runs: easy runs at a beginner's
+ * shortest, run-walk units with the fewest repetitions of their level.
+ */
+function shortestWeek(
+  runs_per_week: number,
+  experience: RunExperience,
+  plan_runs: readonly PlanRunShape[],
+): number {
+  let minutes = 0;
+  for (let i = 0; i < runs_per_week; i += 1) {
+    const run = plan_runs[i];
+    minutes +=
+      run?.run_type === "run_walk"
+        ? runWalkShortestMinutes(experience, run.level)
+        : SHORTEST_EASY_MIN;
+  }
+  return minutes;
+}
 
 /**
  * The shortest easy run while coming back from a break or in a deload week:
@@ -506,6 +620,13 @@ export function weekContext(input: WeekContextInput): WeekContext {
   const race_date =
     phase === "none" || phase === "race_over" ? null : profile.race_date;
 
+  /* after a race: F103, the same rule as the planner's week */
+  const recoveries = raceRecoveries(profile, input.history, window);
+  const pastRace =
+    phase === "taper"
+      ? undefined
+      : [...recoveries].reverse().find((r) => compareDate(r.date, today) <= 0);
+
   /* reference volume and cap */
   // Back after a break without a run yet: start like a beginner does.
   const returning = last === null && reentry === "restart";
@@ -514,7 +635,8 @@ export function weekContext(input: WeekContextInput): WeekContext {
   let reference: { minutes: number; basis: VolumeBasis };
   let cap: number;
   let deload = false;
-  const [b1, b2, b3, b4] = blocks(runs, today, 4);
+  const past = blocks(runs, today, CYCLE_LOOKBACK_WEEKS);
+  const [b1, b2] = past;
   const known = (b: { minutes: number; runs: number; unknown: number }) =>
     b.runs > b.unknown;
 
@@ -548,7 +670,7 @@ export function weekContext(input: WeekContextInput): WeekContext {
       ? { minutes: prev.minutes, basis: "previous_week" }
       : fallback;
     cap = reference.minutes * (1 + VOLUME_GROWTH_MAX);
-    const blockKnown = [b1, b2, b3, b4].map((b) => (known(b) ? b.minutes : 0));
+    const blockKnown = past.map((b) => (known(b) ? b.minutes : 0));
     const isBuild = (i: number) =>
       blockKnown[i] > 0 &&
       (blockKnown[i + 1] === undefined ||
@@ -558,17 +680,28 @@ export function weekContext(input: WeekContextInput): WeekContext {
       blockKnown[0] > 0 &&
       blockKnown[1] > 0 &&
       blockKnown[0] <= DELOAD_DETECT_SHARE * blockKnown[1];
+    // A week that keeps all runs and still cannot come out easier is no
+    // deload: it would be asked for again every week and nothing would grow.
+    const shortest = shortestWeek(
+      profile.runs_per_week,
+      experience,
+      input.plan_runs ?? [],
+    );
+    const canEase = (before: number) =>
+      shortest <= DELOAD_DETECT_SHARE * before;
+    // The build weeks since the last deload that was due: one the user ran in
+    // full counts as had, else it would come back every week.
+    let streak = 0;
+    while (streak < blockKnown.length - 1 && isBuild(streak)) streak += 1;
+    let built = 0;
+    for (let i = streak - 1; i >= 0; i -= 1)
+      built =
+        built >= BUILD_WEEKS && canEase(blockKnown[i + 1]!) ? 0 : built + 1;
     if (phase === "taper") {
       // handled below
-    } else if (
-      isBuild(0) &&
-      isBuild(1) &&
-      isBuild(2) &&
-      // A week that keeps all runs and still cannot come out easier is no
-      // deload: it would be asked for again every week and nothing would grow.
-      profile.runs_per_week * SHORTEST_EASY_MIN <=
-        DELOAD_DETECT_SHARE * reference.minutes
-    ) {
+    } else if (pastRace) {
+      // handled below, and no deload on top
+    } else if (built >= BUILD_WEEKS && canEase(reference.minutes)) {
       deload = true;
       cap = reference.minutes * DELOAD_FACTOR;
       reasons.push(
@@ -620,6 +753,35 @@ export function weekContext(input: WeekContextInput): WeekContext {
       text: `Tapering: ${taper.days} Tage vor dem Wettkampf ${Math.round((1 - taper.factor) * 100)} % weniger Umfang, die Intensität bleibt.`,
     });
   }
+
+  // A pause before today has its own, at least as cautious volume.
+  if (pastRace && (reentry === "none" || reentry === "new")) {
+    // The usual volume is the one before the race, and before its taper.
+    const usualEnd =
+      phase === "race_over" && pastRace.date === profile.race_date
+        ? addDays(pastRace.date, -TAPER[pastRace.distance].days)
+        : pastRace.date;
+    const before = minutesBetween(
+      runs,
+      addDays(usualEnd, -7),
+      addDays(usualEnd, -1),
+    );
+    if (known(before)) {
+      reference = { minutes: before.minutes, basis: "before_race" };
+      partly_unknown = before.unknown > 0;
+    }
+    cap = reference.minutes * POST_RACE_VOLUME_FACTOR;
+    reasons.length = 0;
+    reasons.push(
+      `Nach dem Wettkampf: ${Math.round((1 - POST_RACE_VOLUME_FACTOR) * 100)} % weniger Umfang als sonst.`,
+    );
+  }
+  for (const r of recoveries)
+    notes.push({
+      code: "post_race",
+      date: r.date,
+      text: `Nach dem Wettkampf oder Test am ${dayLabel(r.date)} erholst du dich erst: bis ${dayLabel(r.until)} nichts Hartes und kein langer Lauf. Der erste Lauf danach ist locker und höchstens ${POST_RACE_FIRST_RUN_MAX_MIN} Minuten lang.`,
+    });
 
   if (reference.basis === "default" || reference.basis === "profile")
     notes.push({
@@ -713,6 +875,8 @@ export function weekContext(input: WeekContextInput): WeekContext {
       MAX_HARD_RUNS_BASE_PHASE,
       "Grundlagenphase: höchstens eine harte Einheit.",
     );
+  if (window.every((date) => inRecovery(recoveries, date)))
+    limit(0, "Nach dem Wettkampf erst erholen: keine harte Einheit.");
   if (beginner_first_weeks)
     limit(
       0,
@@ -763,6 +927,8 @@ export function weekContext(input: WeekContextInput): WeekContext {
     phase,
     race_date,
     deload,
+    recoveries,
+    after_race: pastRace !== undefined,
     volume: {
       minutes: Math.max(0, Math.floor(cap)),
       reference_minutes: Math.round(reference.minutes),
