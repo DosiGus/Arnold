@@ -201,9 +201,12 @@ const BUDGET: Record<string, { bytes: number; queries: number }> = {
   "get_onboarding_state with a draft": { bytes: 36_000, queries: 8 },
   confirm_onboarding_plan: { bytes: 32_000, queries: 90 },
   finish_arnold_setup: { bytes: 32_000, queries: 9 },
-  show_arnold_dashboard: { bytes: 12_000, queries: 15 },
-  get_arnold_dashboard: { bytes: 12_000, queries: 15 },
-  get_next_workout: { bytes: 36_000, queries: 8 },
+  // On a strength day (the profile trains mon, wed, fri) the overview and the
+  // next workout also read the consent to readiness hints, in a transaction of
+  // its own (3 statements).
+  show_arnold_dashboard: { bytes: 12_000, queries: 16 },
+  get_arnold_dashboard: { bytes: 12_000, queries: 16 },
+  get_next_workout: { bytes: 36_000, queries: 10 },
   get_training_plan: { bytes: 18_000, queries: 5 },
   get_plan_editor_context: { bytes: 65_000, queries: 12 },
   get_plan_card: { bytes: 22_000, queries: 8 },

@@ -171,14 +171,25 @@ export function healthModel(s: HealthSummaryView): HealthData {
   };
 }
 
-/** One clear sentence for a screen without values. */
+/**
+ * One clear sentence for a screen without values. Null when a warning below
+ * already says why nothing arrives: the same thing is not said twice.
+ */
 export function healthEmptyText(
   status: "consented" | "no_consent" | "not_connected",
-): string {
+  freshness?: HealthFreshnessView,
+): string | null {
   if (status === "not_connected")
     return "Für dein Konto kann Arnold noch keine Gesundheitswerte aus Garmin abrufen.";
   if (status === "no_consent")
     return "Du hast Arnold noch nicht erlaubt, Messwerte deiner Uhr zu speichern.";
+  if (
+    freshness &&
+    (freshness.stale ||
+      freshness.fetch === "failing" ||
+      freshness.fetch === "key_refused")
+  )
+    return null;
   return "In den letzten sieben Tagen sind noch keine Werte deiner Uhr angekommen.";
 }
 
@@ -215,7 +226,7 @@ export function healthNotices(
   else if (f.stale)
     notices.push({
       warning: true,
-      text: `Es kommen keine neuen Werte an. Bitte die Uhr mit Garmin Connect synchronisieren.${last}`,
+      text: `Von deiner Uhr kommen keine neuen Werte an. Bitte synchronisiere sie mit Garmin Connect.${last}`,
     });
   const days = f.key_days_left;
   if (days !== null && f.key_expires_on) {

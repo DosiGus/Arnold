@@ -12,6 +12,7 @@ import { afterAll, describe, expect, inject, it } from "vitest";
 import { migrate } from "../src/server/db/migrate";
 import { rollbackTo, versionsFrom } from "./fixtures/migrations";
 import {
+  chooseFrom,
   DailyHealthSync,
   readDailyHealth,
   readDailyHealthRange,
@@ -538,6 +539,79 @@ describe("DailyHealthSync with extended values", () => {
     expect(second).toContain("2026-11-10");
     expect(second).not.toContain("2026-11-09");
     expect(second).not.toContain("2026-11-08");
+  });
+
+  it("fetches the weeks again that the watch delivers late", async () => {
+    const alice = await newAccount(db);
+    await grantConsent(alice);
+    const dates = Array.from({ length: 35 }, (_, i) =>
+      new Date(Date.parse("2026-10-13T00:00:00Z") + i * 86_400_000)
+        .toISOString()
+        .slice(0, 10),
+    );
+    const has = (synced: boolean, d: string) =>
+      synced ? d >= "2026-11-05" : d === "2026-11-05";
+    // First worn on 5 November, then not synchronised: Garmin sends an empty
+    // shell and the fitness age for every day.
+    const answer = (synced: boolean, detailDates: string[]) => ({
+      ok: true as const,
+      days: dates.map((d) => ({
+        ...blank(d),
+        fitness_age: 30,
+        steps: has(synced, d) ? 5000 : null,
+      })),
+      raw: dates.flatMap((d) => [
+        {
+          local_date: d,
+          endpoint: "body_battery_daily",
+          payload: { charged: has(synced, d) ? 40 : null },
+        },
+        ...(detailDates.includes(d)
+          ? [{ local_date: d, endpoint: "daily_sleep", payload: { synced } }]
+          : []),
+      ]),
+    });
+    const t = setup(
+      alice,
+      [
+        answer(false, dates),
+        answer(false, dates.slice(-3)),
+        answer(true, dates.slice(-3)),
+      ],
+      { detailEndpoints: ["daily_sleep"] },
+    );
+    await t.sync.refresh(alice.userId);
+    t.advance(7);
+    await t.sync.refresh(alice.userId);
+    // The gap stays in the range, but its details are not asked every time.
+    expect(t.calls[1].from).toBe("2026-11-05");
+    expect(t.calls[1].options?.detailDates).toHaveLength(3);
+    t.advance(7);
+    await t.sync.refresh(alice.userId);
+    expect(t.calls[2].from).toBe("2026-11-05");
+    const days = await readDailyHealth(db, alice.userId, "2026-11-05");
+    expect(days.map((d) => d.steps)).toEqual(Array(12).fill(5000));
+    // Delivered now: the details of those days are asked again, newest first.
+    t.advance(7);
+    await t.sync.refresh(alice.userId);
+    const asked = t.calls[3].options?.detailDates ?? [];
+    expect(asked).toContain("2026-11-13");
+    expect(asked).toContain("2026-11-07");
+    expect(asked).toHaveLength(10);
+  });
+
+  it("starts the day before the oldest gap, not at the newest stored day", () => {
+    const from = (first: string | null, ...measured: string[]) =>
+      chooseFrom("2026-11-01", "2026-11-10", first, new Set(measured));
+    expect(from(null)).toBe("2026-11-01");
+    // Values returned after a gap do not hide it.
+    expect(from("2026-11-04", "2026-11-04", "2026-11-05", "2026-11-09")).toBe(
+      "2026-11-05",
+    );
+    // Days before the first measured day are no gap.
+    expect(from("2026-11-09", "2026-11-09", "2026-11-10")).toBe("2026-11-10");
+    // Measured before the window, nothing since.
+    expect(from("2026-09-01")).toBe("2026-11-01");
   });
 
   it("never lets an empty marker replace a real answer, a real answer replaces it", async () => {
