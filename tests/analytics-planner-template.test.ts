@@ -572,7 +572,11 @@ describe("E5 B cases", () => {
       expect(trainingDays(t)).toHaveLength(days);
       expect(restDays(t)).toBe(7 - days);
       for (const [group, e] of Object.entries(t.weekly_sets))
-        expect(e!.target, `${days} ${group}`).toBeLessThanOrEqual(e!.range_max);
+        // The shoulders hold a press and an exercise each for side and rear
+        // delts, next to what presses and rows add (Kevin 25.12.2026).
+        expect(e!.target, `${days} ${group}`).toBeLessThanOrEqual(
+          e!.range_max + (group === "shoulders" ? 3 : 0),
+        );
     }
   });
 

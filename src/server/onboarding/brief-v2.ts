@@ -99,13 +99,15 @@ const VARIETY_TOP = 4;
 /**
  * Moves one of the first `VARIETY_TOP` candidates to the front: the one the
  * seed points at, else the next that leads no other place of the week yet.
- * The others keep their order. Changes `candidates` and `leads`.
+ * The others keep their order. Without `turn` the first one stays, unless it
+ * leads another place already. Changes `candidates` and `leads`.
  */
 export function varied(
   candidates: Candidate[],
   seed: number,
   leads: Set<string>,
   anchors: ReadonlySet<string> = new Set(),
+  turn = true,
 ): void {
   // An exercise the user stated a weight or a maximum for leads its place:
   // goals and start weights hang on it, so variety must not turn it away.
@@ -131,7 +133,7 @@ export function varied(
       : candidates.slice(0, VARIETY_TOP).map((_, i) => i);
   const top = pool.length;
   if (top === 0) return;
-  const start = Math.abs(Math.trunc(seed)) % top;
+  const start = turn ? Math.abs(Math.trunc(seed)) % top : 0;
   let pick = pool[start]!;
   for (let k = 0; k < top; k += 1) {
     const i = pool[(start + k) % top]!;
@@ -217,7 +219,16 @@ function briefWeek(
           // others their first five.
           .slice(0, sets === 0 ? OPTIONAL_CANDIDATES : PLACE_CANDIDATES)
           .map((c) => ({ ...c, why: c.why.filter((w) => w !== own) }));
-        varied(candidates, seed + place * 7919, leads, anchors);
+        // Only small places turn: the planner's first choice for a large
+        // lift is the better exercise, not one of four equals (25.12.2026:
+        // a goblet squat led a plan for maximum strength).
+        varied(
+          candidates,
+          seed + place * 7919,
+          leads,
+          anchors,
+          slot.role === "accessory",
+        );
         place += 1;
         slots.push({
           slot_id: slot.slot_id,

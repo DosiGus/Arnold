@@ -128,7 +128,7 @@ describe("OR-61 Nr. 3: the ramp may leave T below the lower bound, with a notice
   test("beginner, first week: 2 sets per exercise put an upper group below range_min, ramp_below_range names it", () => {
     let found = 0;
     for (const goal of ["muscle_gain", "strength", "general_fitness"] as const)
-      for (const days of [3, 4, 5, 6]) {
+      for (const days of [2, 3, 4, 5, 6]) {
         const p = p0({
           primary_goal: goal,
           strength_level: "beginner",
@@ -232,12 +232,12 @@ describe("OR-61 Nr. 5: sharp tests of surviving mutations (review of PR 58)", ()
     // own start, the legs at 20. The focus clears the median of chest, back
     // and legs, so the margin is no longer unreachable.
     expect([T("chest"), T("back"), T("shoulders"), T("legs")]).toEqual([
-      15, 14, 32, 20,
+      15, 11, 32, 20,
     ]);
     expect(codes(t)).not.toContain("focus_margin_unreachable");
   });
 
-  test("focus median counts the legs: muscle_gain, 3 days, focus chest at 22, back 12, shoulders 18", () => {
+  test("focus median counts the legs: muscle_gain, 3 days, focus chest at 22, back 12, shoulders 15", () => {
     const t = plan(
       p0({
         primary_goal: "muscle_gain",
@@ -250,7 +250,7 @@ describe("OR-61 Nr. 5: sharp tests of surviving mutations (review of PR 58)", ()
     // cap and clears the median of the other groups with the split legs.
     expect(t.weekly_sets.chest!.target).toBe(22);
     expect(t.weekly_sets.back!.target).toBe(12);
-    expect(t.weekly_sets.shoulders!.target).toBe(18);
+    expect(t.weekly_sets.shoulders!.target).toBe(15);
   });
 
   test("F71 stage 3 with a shoulders focus: slotShare reads the isolation credit (mutation: counted → false)", () => {
@@ -266,16 +266,16 @@ describe("OR-61 Nr. 5: sharp tests of surviving mutations (review of PR 58)", ()
     expect(w.weekly_sets_target).toMatchObject({
       chest: 10,
       back: 10,
-      shoulders: 28,
+      shoulders: 27,
     });
     expect(
       w.days.map((d) => d.strength?.slots.map((s) => s.sets_target) ?? null),
     ).toEqual([
-      [3, 1, 1, 4, 2, 3, 3],
-      [3, 2, 2, 2, 2],
+      [3, 2, 1, 4, 2, 4, 3, 2],
+      [2, 2, 2, 1, 3, 3, 2],
       null,
-      [3, 1, 4, 2, 4, 3],
-      [3, 2, 2, 2, 3],
+      [3, 2, 4, 1, 2, 4, 3],
+      [3, 2, 2, 3, 2, 2],
       null,
       null,
     ]);

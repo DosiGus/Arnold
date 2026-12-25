@@ -298,6 +298,18 @@ export const PLAN_ITEM_FIELDS: readonly PlanItemFieldSpec[] = [
     compare: null,
     row_label: null,
   },
+  // Migration 018: belongs to the weight and goes with it.
+  {
+    field: "load_confirmed",
+    kind: "server",
+    on_duplicate: true,
+    on_replace: "clear",
+    on_adjustment: "null_if_replaced",
+    absent_when_null: true,
+    catalog_default: null,
+    compare: null,
+    row_label: null,
+  },
 ];
 
 const SPEC_BY_FIELD = new Map<string, PlanItemFieldSpec>(

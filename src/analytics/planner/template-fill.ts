@@ -12,7 +12,11 @@
  *
  * Pure: it picks, `planTemplate` builds and measures.
  */
-import { SESSION_WORKING_SETS_MAX, SLOT_SETS_FLOOR } from "./constants.js";
+import {
+  SESSION_WORKING_SETS_MAX,
+  SLOT_SETS_FLOOR,
+  WEEKLY_SETS_HARD_CAP_NO_WISH,
+} from "./constants.js";
 import type { SlotRole, VolumeGroup } from "./types.js";
 
 /** Working sets of one exercise at most. Source: R-F23-03 (2–4). */
@@ -30,6 +34,8 @@ export interface FillSlot {
   credits: Partial<Record<VolumeGroup, number>>;
   /** Trains a weekly movement no place of the week trains yet. */
   needed?: boolean;
+  /** Small muscle it trains directly (side delts, hamstring curl, ...). */
+  small?: string | null;
 }
 
 export interface FillSession {
@@ -41,14 +47,23 @@ export interface FillSession {
 export interface FillLimits {
   /** Sets a group may reach in the week. */
   week_max: Partial<Record<VolumeGroup, number>>;
+  /** Lower end of the weekly range: far below it a group comes first. */
+  week_min?: Partial<Record<VolumeGroup, number>>;
   /** Groups counted with half credits too (they have a weekly target). */
   with_target: ReadonlySet<VolumeGroup>;
   /** Fractional sets of one group in one session. */
   session_group_cap: number;
   focus: readonly VolumeGroup[];
+  /** Sets of a small muscle's exercise at most (without a focus on it). */
+  small_max?: number;
+  /** Direct sets of a small muscle in the week at most. */
+  small_week_max?: Readonly<Record<string, number>>;
   /** Sets a focus keeps above the median of the other groups. */
   focus_margin: number;
 }
+
+/** Below this share of its weekly minimum a main group goes before small ones. */
+const FILL_STARVED_SHARE = 0.6;
 
 const FULL = 1 - 1e-9;
 const entriesOf = (slot: FillSlot) =>
@@ -80,7 +95,8 @@ const medianOf = (values: number[]): number => {
 
 /**
  * The next set (or new place with two sets) for one session, or null when a
- * limit stops every one. Order: a movement the week leaves out, sets within the slot table, then a new
+ * limit stops every one. Order: a movement the week leaves out, a small
+ * muscle no place trains directly, sets within the slot table, then a new
  * place, then up to four sets; inside each the group with most room left to
  * its weekly limit, a focus first.
  */
@@ -119,10 +135,43 @@ export function nextFill(
     });
   };
 
+  // Small muscles the week trains directly already.
+  const direct = new Set(
+    sessions.flatMap((s) =>
+      s.slots.flatMap((x) => (x.sets > 0 && x.small ? [x.small] : [])),
+    ),
+  );
+  const directSets = (small: string) =>
+    sessions.reduce(
+      (n, s) =>
+        n + s.slots.reduce((m, x) => m + (x.small === small ? x.sets : 0), 0),
+      0,
+    );
   const options = session.slots.flatMap((slot) => {
     if (banned.has(slot.slot_id)) return [];
     const sets = slot.sets === 0 ? SLOT_SETS_FLOOR : slot.sets + 1;
     const add = sets - slot.sets;
+    if (
+      slot.small &&
+      limits.small_max !== undefined &&
+      sets > Math.max(limits.small_max, slot.table_max) &&
+      !entriesOf(slot).some(([g, v]) => v >= FULL && isFocus(g))
+    )
+      return [];
+    const weekMax = slot.small
+      ? limits.small_week_max?.[slot.small]
+      : undefined;
+    if (weekMax !== undefined && directSets(slot.small!) + add > weekMax)
+      return [];
+    // One exercise per small muscle and day (three triceps exercises stood in
+    // a beginner's session); a focus may have more.
+    if (
+      slot.sets === 0 &&
+      slot.small &&
+      !entriesOf(slot).some(([g, v]) => v >= FULL && isFocus(g)) &&
+      session.slots.some((s) => s.sets > 0 && s.small === slot.small)
+    )
+      return [];
     if (sets > Math.max(SETS_PER_EXERCISE_MAX, slot.table_max)) return [];
     if (working + add > SESSION_WORKING_SETS_MAX) return [];
     if (slot.leg && legs + add > session.leg_cap) return [];
@@ -131,7 +180,10 @@ export function nextFill(
     if (main.length === 0) return [];
     for (const [g, v] of credits) {
       const counted = v >= FULL || limits.with_target.has(g);
-      const max = limits.week_max[g] ?? Number.POSITIVE_INFINITY;
+      // Half credits of a row or press fill no shoulder: they only stop at
+      // the cap of every group.
+      const own = limits.week_max[g] ?? Number.POSITIVE_INFINITY;
+      const max = v >= FULL ? own : Math.max(own, WEEKLY_SETS_HARD_CAP_NO_WISH);
       if (counted && (totals.get(g) ?? 0) + v * add > max + 1e-9) return [];
       if (
         limits.with_target.has(g) &&
@@ -147,15 +199,26 @@ export function nextFill(
       }),
     );
     // Beyond the table compounds come first, isolation last.
+    const starved =
+      slot.sets === 0 &&
+      main.some(
+        ([g]) =>
+          (totals.get(g) ?? 0) <
+          FILL_STARVED_SHARE * (limits.week_min?.[g] ?? 0),
+      );
     const step = slot.needed
       ? -1
-      : slot.sets === 0
-        ? 1
-        : sets <= slot.table_max
-          ? 0
-          : slot.role === "accessory"
-            ? 3
-            : 2;
+      : starved
+        ? -0.75
+        : slot.sets === 0 && slot.small && !direct.has(slot.small)
+          ? -0.5
+          : slot.sets === 0
+            ? 1
+            : sets <= slot.table_max
+              ? 0
+              : slot.role === "accessory"
+                ? 3
+                : 2;
     return [
       { slot, sets, step, room, focus: main.some(([g]) => isFocus(g)) ? 0 : 1 },
     ];

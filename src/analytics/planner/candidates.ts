@@ -222,6 +222,43 @@ function harderStepsOf(
   return found;
 }
 
+/** Raises on a bar: grip and shoulders give out before the trunk. */
+const HANGING_CORE: ReadonlySet<string> = new Set([
+  "hanging-knee-raise",
+  "hanging-leg-raise",
+  "weighted-hanging-leg-raise",
+]);
+/** On one leg, overhead on the hands: balance and shoulders limit them. */
+const UNSTEADY: ReadonlySet<string> = new Set([
+  "pike-push-up",
+  "elevated-pike-push-up",
+  "single-leg-deadlift",
+  "dumbbell-single-leg-deadlift",
+  "bodyweight-single-leg-deadlift",
+  "bodyweight-bulgarian-split-squat",
+  "bodyweight-reverse-lunge",
+  "split-squat",
+  "step-down",
+]);
+const SINGLE_LEG_HINGE: ReadonlySet<string> = new Set([
+  "single-leg-deadlift",
+  "dumbbell-single-leg-deadlift",
+  "bodyweight-single-leg-deadlift",
+]);
+/** Only where nothing else fits the place. */
+const lastChoice = (
+  id: string,
+  profile: PlannerProfile,
+  slot: PlannedSlot,
+): boolean =>
+  (id === "band-good-morning" &&
+    ((slot.filter.level_max ?? "beginner") === "beginner" ||
+      protectedAreasOf(profile).includes("lower_back"))) ||
+  ((HANGING_CORE.has(id) || UNSTEADY.has(id)) &&
+    (profile.age_years ?? 0) >= OLDER_AGE_YEARS) ||
+  // Standing on one leg is the hip's hardest work.
+  (SINGLE_LEG_HINGE.has(id) && protectedAreasOf(profile).includes("hip"));
+
 /**
  * Too hard for this user to be chosen by Arnold: above the level, a harder
  * step of what the user avoids, a pull-up nobody knows a beginner can do, or
@@ -240,7 +277,9 @@ export function tooHardFor(
     (level === "beginner" &&
       profile.pull_ups_known !== true &&
       FREE_PULL_UPS.has(id)) ||
-    (startsEasy(profile, level) && aboveEasyStart(id))
+    (startsEasy(profile, level) && aboveEasyStart(id)) ||
+    // Expert review 25.12.2026: grip and shoulders give out before the trunk.
+    (level === "beginner" && HANGING_CORE.has(id))
   );
 }
 
@@ -372,6 +411,24 @@ const LOADED: ReadonlySet<string> = new Set([
 ]);
 const BARS: ReadonlySet<string> = new Set(["pull_up_bar", "dip_bars"]);
 
+const placeOfSlot = (slot: PlannedSlot, profile: PlannerProfile) =>
+  slot.filter.place ??
+  (profile.environment === "mixed" ? "home" : profile.environment);
+
+/** Fine for learning the squat, too light to lead an experienced user's day. */
+const LIGHT_MAIN_LIFTS: ReadonlySet<string> = new Set([
+  "goblet-squat",
+  "kettlebell-goblet-squat",
+]);
+/** What a plan for maximum strength trains heavy. */
+const STRENGTH_LIFTS: ReadonlySet<string> = new Set([
+  "squat",
+  "front-squat",
+  "bench-press",
+  "deadlift",
+  "overhead-press",
+]);
+
 /**
  * In a gym a bodyweight, band or kettlebell form comes after the loaded ones,
  * also for calves and small muscles (was: calf raises without weight next to
@@ -384,10 +441,7 @@ function substituteInGym(
   slot: PlannedSlot,
   profile: PlannerProfile,
 ): boolean {
-  const place =
-    slot.filter.place ??
-    (profile.environment === "mixed" ? "home" : profile.environment);
-  if (place !== "gym") return false;
+  if (placeOfSlot(slot, profile) !== "gym") return false;
   if (traits.pattern === "core" || traits.pattern === "carry") return false;
   // A bridge beats a kickback machine for a spared back: the ranking below
   // already puts the loaded hip thrust first where nothing is spared.
@@ -395,7 +449,8 @@ function substituteInGym(
   if (exercise.needs.some((n) => LOADED.has(n))) return false;
   const barWork =
     exercise.needs.length > 0 && exercise.needs.every((n) => BARS.has(n));
-  if (barWork) return slot.filter.level_max === "beginner" && traits.compound;
+  // A shoulder-blade pull is no back exercise next to a cable.
+  if (barWork) return slot.filter.level_max === "beginner" || !traits.compound;
   return true;
 }
 
@@ -523,7 +578,9 @@ export function rankedCandidates(
     );
     for (const a of mediumAreas) why.push(`protect_area_medium:${a}`);
     if (light) why.push(`leg_damage:${traits.leg_damage}`);
-    const aboveLevel = levelRank(exercise.level) >= LEVEL_RANK.advanced;
+    const aboveLevel =
+      levelRank(exercise.level) >= LEVEL_RANK.advanced ||
+      exercise.exercise_id === "weighted-hanging-leg-raise";
     if (aboveLevel) why.push(ABOVE_LEVEL_WHY);
     // Main and secondary: external load before bodyweight and bands (F32
     // rank 5 sense; A-11: no band press as the gym's bench press).
@@ -533,10 +590,30 @@ export function rankedCandidates(
     // "/" in the slot table (two patterns): the first is the slot's own, the
     // other the fallback (upper slot 4 = the other plane, R-F26-05). Runner
     // slots and "any leg pattern" slots take every pattern alike.
+    const listed = slot.filter.patterns;
+    // A curl on a towel or a ball is no reason to skip the loaded hip thrust.
+    const unloadedCurl =
+      listed.length === 2 &&
+      listed[0] === "knee_flexion" &&
+      traits.pattern === "knee_flexion" &&
+      !exercise.needs.some((n) => LOADED.has(n));
+    const loadedKneeExtension =
+      traits.pattern === "knee_extension" &&
+      exercise.needs.some((n) => LOADED.has(n));
     const patternRank =
-      slot.runner_slot_type !== null || slot.filter.patterns.length !== 2
+      slot.runner_slot_type !== null
         ? 0
-        : Math.max(0, slot.filter.patterns.indexOf(traits.pattern));
+        : listed.length === 2
+          ? unloadedCurl
+            ? listed.length
+            : Math.max(0, listed.indexOf(traits.pattern))
+          : // The light full-body day: front thigh before the rest.
+            listed[0] === "knee_extension" && listed.length > 2
+            ? (traits.pattern === "squat" && traits.measure === "reps") ||
+              loadedKneeExtension
+              ? 0
+              : 1
+            : 0;
     // An easy start: squats on two legs before lunges, the wall push-up first
     // only for older users; and the pulldown before a pull-up with help while
     // nobody knows that the beginner can do any.
@@ -551,6 +628,26 @@ export function rankedCandidates(
       (slot.filter.level_max === "beginner" &&
         profile.pull_ups_known !== true &&
         EASIER_PULL_UPS.includes(exercise.exercise_id));
+    const experienced =
+      slot.filter.level_max !== null && slot.filter.level_max !== "beginner";
+    // The first lift of an experienced user is one that takes real weight; for
+    // the goal strength the barbell lifts themselves (25.12.2026).
+    const mainRank =
+      slot.role === "accessory" || !experienced
+        ? 0
+        : slot.role === "main" &&
+            LIGHT_MAIN_LIFTS.has(exercise.exercise_id) &&
+            placeOfSlot(slot, profile) === "gym"
+          ? 2
+          : profile.primary_goal === "strength" &&
+              !STRENGTH_LIFTS.has(exercise.exercise_id)
+            ? 1
+            : 0;
+    // In a gym the pulldown until the user named a number of pull-ups.
+    const unknownPullUp =
+      profile.pull_ups_known !== true &&
+      FREE_PULL_UPS.has(exercise.exercise_id) &&
+      placeOfSlot(slot, profile) === "gym";
     const tier = exerciseTier(exercise.exercise_id);
     const trunk = trunkRank(exercise, traits, slot, profile);
     const trunkOnly = slot.filter.patterns.every((p) => p === "core");
@@ -580,6 +677,10 @@ export function rankedCandidates(
         substituteInGym(exercise, traits, slot, profile) ? 1 : 0,
         // A place for the trunk alone: before the runner bonus. Where the trunk
         // shares the place, the bonus keeps it in a runner's plan.
+        // A hinge from the back alone, and raises on the bar for older users:
+        // only where nothing else fits (expert review 25.12.2026); lifts on one
+        // leg likewise for older users and a hip to protect.
+        !preferred && lastChoice(exercise.exercise_id, profile, slot) ? 1 : 0,
         trunkOnly ? trunk : 0,
         freshRunner ? 0 : 1,
         trunkOnly ? 0 : trunk,
@@ -591,7 +692,8 @@ export function rankedCandidates(
         aboveLevel ? 1 : 0,
         slot.role === "accessory" ? patternRank : 0,
         slot.role !== "accessory" && !traits.compound ? 1 : 0,
-        steep ? 1 : 0,
+        steep || unknownPullUp ? 1 : 0,
+        mainRank,
         bodyweightLift ? 1 : 0,
         light ? DAMAGE_RANK[traits.leg_damage] : 0,
         // Kevin 05.12.2026: before the alphabet decides, where equipment

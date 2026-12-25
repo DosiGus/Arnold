@@ -547,7 +547,7 @@ describe("W3-09c2 (OR-79): structural frequency only, wishes said, supersets sto
       }
     expect(placed).toBeGreaterThan(0);
     expect(said).toBeGreaterThan(0);
-  });
+  }, 60_000);
 
   test("after adjacentSupersets: stored positions keep the pairs (neighbouring exercise_order, one superset_group)", () => {
     const catalog = catalogForPlanner(

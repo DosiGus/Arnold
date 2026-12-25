@@ -99,7 +99,8 @@ const PLACES: Record<string, { place: Place; equipment: string[] }> = {
  * Handbuch 6.3 (OR-35), "alle (davon Anfänger)" per place, in slot order. The
  * beginner counts are those since catalog 9: without pike and raised-feet
  * push-ups, dips, negative and free pull-ups; a dropped movement counts its
- * neighbour.
+ * neighbour. Since 25.12.2026 the free place of fb_a is for the side delts,
+ * that of fb_light for the arms, and beginners get no raises on a bar.
  */
 const TABLE_63: Record<string, Array<Record<string, [number, number]>>> = {
   fb_a: [
@@ -132,9 +133,9 @@ const TABLE_63: Record<string, Array<Record<string, [number, number]>>> = {
       draußen: [6, 4],
     },
     {
-      Studio: [45, 39],
+      Studio: [6, 6],
       Körpergewicht: [0, 0],
-      "KH + Bank": [17, 13],
+      "KH + Bank": [2, 2],
       Kettlebell: [0, 0],
       draußen: [0, 0],
     },
@@ -169,11 +170,11 @@ const TABLE_63: Record<string, Array<Record<string, [number, number]>>> = {
       draußen: [8, 4],
     },
     {
-      Studio: [65, 49],
+      Studio: [65, 48],
       Körpergewicht: [18, 14],
       "KH + Bank": [31, 24],
       Kettlebell: [20, 14],
-      draußen: [22, 16],
+      draußen: [22, 15],
     },
   ],
   fb_light: [
@@ -206,11 +207,11 @@ const TABLE_63: Record<string, Array<Record<string, [number, number]>>> = {
       draußen: [11, 9],
     },
     {
-      Studio: [82, 64],
+      Studio: [65, 48],
       Körpergewicht: [18, 14],
-      "KH + Bank": [37, 29],
+      "KH + Bank": [31, 24],
       Kettlebell: [20, 14],
-      draußen: [22, 16],
+      draußen: [22, 15],
     },
   ],
   upper: [
@@ -341,11 +342,11 @@ const TABLE_63: Record<string, Array<Record<string, [number, number]>>> = {
       draußen: [6, 6],
     },
     {
-      Studio: [37, 25],
+      Studio: [37, 24],
       Körpergewicht: [18, 14],
       "KH + Bank": [20, 16],
       Kettlebell: [20, 14],
-      draußen: [22, 16],
+      draußen: [22, 15],
     },
   ],
   push: [
@@ -422,11 +423,11 @@ const TABLE_63: Record<string, Array<Record<string, [number, number]>>> = {
       draußen: [0, 0],
     },
     {
-      Studio: [37, 25],
+      Studio: [37, 24],
       Körpergewicht: [18, 14],
       "KH + Bank": [20, 16],
       Kettlebell: [20, 14],
-      draußen: [22, 16],
+      draußen: [22, 15],
     },
   ],
   runner_strength: [
@@ -495,9 +496,7 @@ function rawSlot(
     // A place only the fill opens exists once it has sets (22.12.2026).
     ...(TEMPLATE_SLOTS[template][index]?.from_min === Number.POSITIVE_INFINITY
       ? {
-          sets_by_slot: Object.fromEntries(
-            TEMPLATE_SLOTS[template].map((_, i) => [`S1-${i + 1}`, 2]),
-          ),
+          sets_by_slot: { [`S1-${index + 1}`]: 2 },
         }
       : {}),
   };

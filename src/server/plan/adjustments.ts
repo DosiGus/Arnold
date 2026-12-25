@@ -976,7 +976,7 @@ function adjustedFields(
         value = kept;
     }
     // Fields a row leaves out when empty are copied only when the base had them.
-    if (spec.absent_when_null && value === undefined) continue;
+    if (spec.absent_when_null && value == null) continue;
     out[spec.field] = value;
   }
   // Route v2: `shorten` may have dissolved a superset (null) or kept it.

@@ -165,6 +165,8 @@ export const ARNOLD_TABLE_HEADERS = {
     "superset_group",
     "target_seconds",
     "slot_id",
+    // Migration 018: the user stands behind the weight (nullable).
+    "load_confirmed",
   ],
   WORKOUTS: [
     "workout_id",
@@ -692,6 +694,11 @@ export const ArnoldPlanItemSchema = z
     target_seconds: z.number().int().min(5).max(600).optional(),
     /** The place of the exercise in the week template (016). Absent: unbound. */
     slot_id: z.string().min(1).max(40).optional(),
+    /**
+     * The user stated or trained this weight (018), so it is no estimate even
+     * where it equals one. Absent: not stated.
+     */
+    load_confirmed: z.literal(true).optional(),
   })
   .superRefine((row, ctx) => {
     if (

@@ -2039,6 +2039,7 @@ export class TrainingPlanService {
       const exercise = exercises.get(item.exercise_id);
       return (
         !!exercise &&
+        !item.load_confirmed &&
         startLoads?.estimate(item, exercise) === item.target_load_kg
       );
     };

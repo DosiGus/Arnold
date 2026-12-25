@@ -296,6 +296,8 @@ for (const id of [
  *  - neck: crunch family (head and neck flexion), pike push-ups, superman hold.
  */
 const OWNER_AREA_LOAD_R2: Record<string, string[]> = {
+  // 25.12.2026: like the leg press on two legs.
+  hip: ["single-leg-leg-press"],
   shoulder: [
     "incline-push-up",
     "band-chest-press",
@@ -399,6 +401,8 @@ const OWNER_AREA_LOAD_R2: Record<string, string[]> = {
     "pull-up",
   ],
   wrist: [
+    // 25.12.2026: rests on the hand.
+    "bird-dog",
     "dumbbell-shoulder-press",
     "seated-dumbbell-press",
     "arnold-press",
@@ -590,7 +594,7 @@ describe("trait table equals the source after re-keying (Handbuch 6.2)", () => {
     });
     expect(
       SOURCE_ROWS.filter((r) => Object.keys(r.area_load).length > 0),
-    ).toHaveLength(258); // 201 in the source, terminal-knee-extension (09.12.2026) and 56 from the review of round 2
+    ).toHaveLength(259); // Bird dog (25.12.2026), 201 in the source, terminal-knee-extension (09.12.2026) and 56 from the review of round 2
     expect(SOURCE_ROWS.filter((r) => r.hold_s !== null)).toHaveLength(25);
     expect(SOURCE_ROWS.filter((r) => r.main_ok)).toHaveLength(133);
   });

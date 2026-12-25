@@ -42,8 +42,9 @@ const STAMP = "2026-12-03T10:00:00Z";
  * brief of route v1 with the gym catalog is above 40 000.
  */
 // Raised with catalog 7 (more places of a week have eight candidates) and,
-// 23.12.2026, with the sixth place of a 60 minute session.
-const BRIEF_V2_MAX_CHARS = 30_000;
+// 23.12.2026, with the sixth place of a 60 minute session; 25.12.2026 with
+// the places for side and rear delts, triceps and biceps.
+const BRIEF_V2_MAX_CHARS = 32_000;
 
 const NOTICE = {
   acknowledge: true,

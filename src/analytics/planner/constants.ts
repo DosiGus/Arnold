@@ -314,6 +314,13 @@ export const MAIN_GROUPS_LEG_SPLIT = [
 /** set. Source: F22, Ist. */
 export const SECONDARY_SET_WEIGHT = 0.5;
 
+/**
+ * set. Source: Kevin 25.12.2026. Presses reach the front, rows the rear part
+ * of the shoulder only; at half a set each they filled the shoulders' week
+ * and pushed the direct side and rear delt work out of the plan.
+ */
+export const SHOULDER_HELP_SET_WEIGHT = 1 / 3;
+
 /** RIR. Source: terms. */
 export const WORKING_SET_RIR_MAX = 4;
 
@@ -396,6 +403,77 @@ export const WEEKLY_SETS_HARD_CAP_NO_WISH = 20;
 /** sets/week of a chosen focus group (fractional, 05.12.2026): the focus is the wish that lifts the cap of 20. Source: Kevin. */
 export const WEEKLY_SETS_CAP_FOCUS = 32;
 
+/**
+ * sets/week. Source: expert review 25.12.2026: direct arm work of a beginner
+ * without an arm focus; before, arms filled a week whose back had four sets.
+ */
+export const ARM_SETS_BEGINNER_MAX = 10;
+
+/**
+ * sets/week: least direct sets per small muscle, by strength days (three or
+ * more, two) and minutes (from 75, 60, 45, below). Someone new gets two less.
+ * Source: Kevin 25.12.2026 (side and rear delts and triceps on their own),
+ * numbers from the expert review of the same day.
+ */
+export const BALANCE_MIN_SETS = {
+  many: {
+    long: {
+      "delt:side": 6,
+      triceps: 4,
+      "delt:rear": 4,
+      biceps: 4,
+      knee_flexion: 2,
+      core: 2,
+    },
+    hour: {
+      "delt:side": 4,
+      triceps: 3,
+      "delt:rear": 2,
+      biceps: 2,
+      knee_flexion: 2,
+      core: 2,
+    },
+    short: { "delt:side": 2, triceps: 2, "delt:rear": 2 },
+    tiny: { "delt:side": 2 },
+  },
+  two: {
+    long: {
+      chest: 6,
+      "delt:side": 2,
+      triceps: 2,
+      "delt:rear": 2,
+      knee_flexion: 2,
+      biceps: 2,
+      core: 2,
+    },
+    hour: {
+      chest: 6,
+      "delt:side": 2,
+      triceps: 2,
+      "delt:rear": 2,
+      knee_flexion: 2,
+    },
+    short: { chest: 5, "delt:side": 2, knee_flexion: 2 },
+    tiny: { chest: 5 },
+  },
+} as const;
+/** share of the weekly minimum a group keeps when it gives sets away. */
+export const BALANCE_FLOOR_SHARE = {
+  many: 1,
+  short: 0.8,
+  two: 0.65,
+  two_long: 1,
+} as const;
+/** years. Source: expert review 25.12.2026: calf raises in every week from here. */
+export const CALVES_FROM_AGE = 60;
+/** builds. Source: loop guard. */
+export const BALANCE_MAX_BUILDS = 60;
+/** sets/week without a focus on the arms. Source: expert review 25.12.2026. */
+export const ARM_MUSCLE_DIRECT_SETS_MAX = 8;
+
+/** sets/exercise. Source: expert review 25.12.2026: curls, raises, calves. */
+export const SMALL_SETS_BEGINNER_MAX = 3;
+
 /** share. Source: F80. */
 export const TOLERANCE_SHARE = 0.15;
 
@@ -474,6 +552,12 @@ export const REP_WIDTH_WEIGHTED = [2, 5] as const;
 
 /** reps. Source: F39, U-a-22. */
 export const REP_WIDTH_BODYWEIGHT = [4, 10] as const;
+
+/**
+ * reps. Source: expert review 25.12.2026: large movements without any weight
+ * for experienced users.
+ */
+export const UNLOADED_REPS: NumberPair = [10, 20];
 
 /** reps. Source: F34. */
 export const REP_EXTREME_MIN = 3;
@@ -1617,6 +1701,11 @@ export const CONSTANT_META = {
     evidence: "produkt",
   },
   SECONDARY_SET_WEIGHT: { unit: "set", source: "F22, Ist", evidence: "belegt" },
+  SHOULDER_HELP_SET_WEIGHT: {
+    unit: "set",
+    source: "Kevin 25.12.2026",
+    evidence: "faustregel",
+  },
   WORKING_SET_RIR_MAX: { unit: "RIR", source: "terms", evidence: "produkt" },
   PLANNER_TARGET_RIR_MAX: {
     unit: "RIR (planner limit; storage limit TARGET_RIR_MAX = 5 stays in arnold-schema-v1)",
@@ -1756,6 +1845,41 @@ export const CONSTANT_META = {
     source: "Kevin",
     evidence: "produkt",
   },
+  BALANCE_MIN_SETS: {
+    unit: "sets/week",
+    source: "Kevin 25.12.2026, Fachprüfung",
+    evidence: "produkt",
+  },
+  BALANCE_FLOOR_SHARE: {
+    unit: "ratio",
+    source: "Fachprüfung 25.12.2026",
+    evidence: "faustregel",
+  },
+  CALVES_FROM_AGE: {
+    unit: "years",
+    source: "Fachprüfung 25.12.2026",
+    evidence: "faustregel",
+  },
+  BALANCE_MAX_BUILDS: {
+    unit: "steps",
+    source: "loop guard",
+    evidence: "produkt",
+  },
+  ARM_MUSCLE_DIRECT_SETS_MAX: {
+    unit: "sets/week",
+    source: "Fachprüfung 25.12.2026",
+    evidence: "faustregel",
+  },
+  SMALL_SETS_BEGINNER_MAX: {
+    unit: "sets/exercise",
+    source: "Fachprüfung 25.12.2026",
+    evidence: "faustregel",
+  },
+  ARM_SETS_BEGINNER_MAX: {
+    unit: "sets/week",
+    source: "Fachprüfung 25.12.2026",
+    evidence: "faustregel",
+  },
   TOLERANCE_SHARE: { unit: "share", source: "F80", evidence: "faustregel" },
   TOLERANCE_MIN: { unit: "sets", source: "F80", evidence: "faustregel" },
   FOCUS_BONUS_SHARE: { unit: "share", source: "F20", evidence: "faustregel" },
@@ -1814,6 +1938,11 @@ export const CONSTANT_META = {
   REP_WIDTH_WEIGHTED: {
     unit: "reps",
     source: "F39, U-a-22",
+    evidence: "faustregel",
+  },
+  UNLOADED_REPS: {
+    unit: "reps",
+    source: "Fachprüfung 25.12.2026, F39",
     evidence: "faustregel",
   },
   REP_WIDTH_BODYWEIGHT: {

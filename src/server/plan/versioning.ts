@@ -168,7 +168,8 @@ export type EditContext = {
 
 /**
  * A position without a weight, with Arnold's estimate where there is one.
- * A weight the caller stated (null included) is never touched.
+ * A weight the caller stated (null included) is never touched. A weight from
+ * the plan before or the own history is no estimate and says so.
  */
 function withStartLoad(
   ctx: EditContext,
@@ -176,13 +177,28 @@ function withStartLoad(
   stated: number | null | undefined,
 ): ArnoldPlanItem {
   if (stated !== undefined || row.target_load_kg !== null) return row;
+  const known = ctx.planLoad?.(row) ?? ctx.ownLoad?.(row) ?? null;
   const kg =
-    ctx.planLoad?.(row) ??
-    ctx.ownLoad?.(row) ??
-    ctx.startLoad?.(row, catalogEntry(ctx, row.exercise_id)) ??
-    null;
-  return kg === null ? row : withTargets(ctx, row, { target_load_kg: kg });
+    known ?? ctx.startLoad?.(row, catalogEntry(ctx, row.exercise_id)) ?? null;
+  return kg === null
+    ? row
+    : withTargets(ctx, row, {
+        target_load_kg: kg,
+        load_confirmed: known === null ? null : true,
+      });
 }
+
+/**
+ * A weight stated in an edit is the user's own, also where it equals
+ * Arnold's estimate; an edit that leaves the weight out changes nothing here.
+ */
+const confirming = (stated: Record<string, unknown>) =>
+  stated.target_load_kg === undefined
+    ? stated
+    : {
+        ...stated,
+        load_confirmed: stated.target_load_kg === null ? null : true,
+      };
 
 const fail = planError;
 
@@ -1803,7 +1819,7 @@ export function applyEdit(
           ctx,
           model.plan.plan_version_id,
           session,
-          spec,
+          confirming(spec) as typeof spec,
           ids.length + 1,
         ),
         edit.target_load_kg,
@@ -1835,7 +1851,11 @@ export function applyEdit(
         // Same movement: this is a retargeting, not a replacement, and the
         // position keeps its identity.
         const before = state.current.superset_group ?? null;
-        state.current = withTargets(ctx, state.current, clean(targets));
+        state.current = withTargets(
+          ctx,
+          state.current,
+          confirming(clean(targets)),
+        );
         applyGroupChange(model, state.current.plan_item_id, before);
         return;
       }
@@ -1851,7 +1871,7 @@ export function applyEdit(
       // becomes a tombstone so the historical reference stays resolvable.
       // Sets and repetitions stay; in the setup's draft an unknown weight
       // becomes Arnold's estimate for the new exercise (OBP-005).
-      const fields = replacementFields(state.current, targets);
+      const fields = replacementFields(state.current, confirming(targets));
       // Seconds or repetitions follow the movement the caller states: a
       // stated hold clears repetitions, stated repetitions clear the hold.
       const stated = targets as Record<string, unknown>;
@@ -1959,7 +1979,11 @@ export function applyEdit(
     case "update_plan_exercise_targets": {
       const state = requireItem(model, edit.plan_item_id);
       const before = state.current.superset_group ?? null;
-      state.current = withTargets(ctx, state.current, clean(edit.targets));
+      state.current = withTargets(
+        ctx,
+        state.current,
+        confirming(clean(edit.targets)),
+      );
       applyGroupChange(model, state.current.plan_item_id, before);
       return;
     }

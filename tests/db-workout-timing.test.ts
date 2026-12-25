@@ -277,8 +277,8 @@ async function storeStrength(account: Account) {
 
 describe("schema version", () => {
   it("is 17 in the server and in the migration files, and 1.3.0 in the data schema", () => {
-    expect(EXPECTED_SCHEMA_VERSION).toBe(17);
-    expect(Math.max(...versionsFrom(1))).toBe(17);
+    expect(EXPECTED_SCHEMA_VERSION).toBeGreaterThanOrEqual(17);
+    expect(Math.max(...versionsFrom(1))).toBe(EXPECTED_SCHEMA_VERSION);
     expect(ARNOLD_SCHEMA_VERSION).toBe("1.3.0");
     expect(ARNOLD_COMPATIBLE_SCHEMA_VERSIONS).toEqual([
       "1.0.0",
@@ -298,7 +298,7 @@ describe("schema version", () => {
     const rows = await asOwner((c) =>
       c.query("select max(version)::int as v from arnold.schema_migrations"),
     );
-    expect(rows.rows[0].v).toBe(17);
+    expect(rows.rows[0].v).toBe(EXPECTED_SCHEMA_VERSION);
   });
 });
 
@@ -1252,7 +1252,7 @@ describe("rollback script 017 → 16 → 17", () => {
     });
     try {
       await migrate(url.toString());
-      expect(await version()).toBe(17);
+      expect(await version()).toBe(EXPECTED_SCHEMA_VERSION);
       expect(await columnsOf("sets")).toEqual(
         expect.arrayContaining([
           "duration_s",
@@ -1404,14 +1404,14 @@ describe("rollback script 017 → 16 → 17", () => {
       expect(await version()).toBe(16);
       // A server built for schema 17 refuses to start on schema 16.
       await expect(local.assertReady()).rejects.toThrow(
-        /Version 16, erwartet 17/,
+        new RegExp(`Version 16, erwartet ${EXPECTED_SCHEMA_VERSION}`),
       );
       // A second run refuses instead of half-applying.
       await expect(exec(script)).rejects.toThrow(/not applied/);
 
       // 017 applies again, on top of the data that stayed.
       expect(await migrate(url.toString())).toEqual(versionsFrom(17));
-      expect(await version()).toBe(17);
+      expect(await version()).toBe(EXPECTED_SCHEMA_VERSION);
       expect(await tableExists("cardio_results")).toBe(true);
       expect(
         (

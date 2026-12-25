@@ -160,6 +160,8 @@ export const PlannedExerciseSchema = z.strictObject({
   exercise_active: z.boolean(),
   exercise_order: positiveInt,
   ...PlannedExerciseTargetsSchema.shape,
+  /** The user stated or trained this weight (018). Absent: not stated. */
+  load_confirmed: itemRow.load_confirmed,
   status: itemRow.status,
   row_revision: positiveInt,
 });

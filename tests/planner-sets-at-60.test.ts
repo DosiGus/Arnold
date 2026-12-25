@@ -72,7 +72,9 @@ describe("weekly sets at 60 minutes", () => {
     const { rows, minutes, exercises } = await setsOf(BASE);
     const by = new Map(rows.map((r) => [r.label, r.sets]));
     for (const group of ["Rücken", "Brust", "Schultern"])
-      expect(by.get(group), group).toBeGreaterThanOrEqual(12);
+      // 10 to 16 at one to three years; the time also holds side and rear
+      // delts and triceps on their own (Kevin 25.12.2026).
+      expect(by.get(group), group).toBeGreaterThanOrEqual(10);
     const inRange = rows.filter(
       (r) =>
         (r.min === null || r.sets >= r.min) &&

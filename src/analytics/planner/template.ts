@@ -48,6 +48,10 @@ import {
   LEG_DAY_CAP_LIGHT,
   LEG_MUSCLES,
   RUNNER_STRENGTH_MIN,
+  ARM_SETS_BEGINNER_MAX,
+  SMALL_SETS_BEGINNER_MAX,
+  ARM_MUSCLE_DIRECT_SETS_MAX,
+  BALANCE_MAX_BUILDS,
   CALF_SETS_PER_WEEK,
   CORE_SETS_PER_WEEK,
   CORE_SETS_PER_WEEK_BEGINNER,
@@ -68,6 +72,14 @@ import {
   WEEKLY_SETS_CAP_FOCUS,
 } from "./constants.js";
 import { traitsOf } from "./exercise-traits.js";
+import {
+  balanceFloors,
+  balanceMovesFor,
+  balanceNeedsOf,
+  nextBalanceNeed,
+  type BalanceKind,
+  type BalanceSession,
+} from "./template-balance.js";
 import { fractionalSets, legSetsOf } from "./set-count.js";
 import { isLegDemandingRun } from "./run-classes.js";
 import {
@@ -845,7 +857,8 @@ function effectiveSplitOf(
 /**
  * Session families per strength days (F15, F16, F17, U-a-46). `heavy_ok`
  * marks the days that may carry heavy legs: lower and leg days, and every
- * second full-body day (F9 patterns: K-h, K-l, K-h).
+ * second full-body day (F9 patterns: K-h, K-l, K-h), of two days without runs
+ * both.
  */
 function familyListsOf(
   k: number,
@@ -856,7 +869,13 @@ function familyListsOf(
   const full = (n: number): FamilyList => ({
     families: Array.from({ length: n }, (_, i) => ({
       family: "full" as Family,
-      heavy_ok: priority === "running" ? i === 0 : i % 2 === 0,
+      // Two days carry the legs both times, one led by the knee, one by the
+      // hip (25.12.2026; was: a full day and a light one).
+      // With runs the second day stays light, as the runs load the legs too.
+      heavy_ok:
+        priority === "running"
+          ? i === 0
+          : (n === 2 && !profile.modules.running) || i % 2 === 0,
     })),
     fixed: false,
   });
@@ -1074,6 +1093,8 @@ export interface PlanTemplateOptions {
   runner_places?: boolean;
   /** False: the same for a stored week without a place for the shin. */
   shin_place?: boolean;
+  /** False: without the step for the small muscles (template-balance.ts), to look at the steps before it on their own. */
+  balance?: boolean;
 }
 
 /** Whether a stored week holds places given to running. */
@@ -1665,8 +1686,11 @@ export function planTemplate(
     const heavyOk = list.families.filter((f) => f.heavy_ok).length;
     const hInit =
       heavyDaysMax === null ? heavyOk : Math.min(heavyOk, heavyDaysMax);
+    // Two full-body days in a row: the second one lighter on the legs.
     const hMin = !withRuns
-      ? hInit
+      ? counts.k === 2
+        ? Math.min(1, hInit)
+        : hInit
       : priority === "running" || (combinedRuns.length > 0 && ctx.runWeekdays)
         ? 0
         : Math.min(1, hInit);
@@ -2142,6 +2166,24 @@ export function planTemplate(
         catalog,
         level: strengthLevel,
         strength_sessions: drafts.filter((d) => d.family !== "runner").length,
+        leg_days: drafts.filter(
+          (d) =>
+            d.leg === "heavy" && (d.family === "lower" || d.family === "legs"),
+        ).length,
+        leg_day_no: drafts
+          .filter(
+            (d) =>
+              d.leg === "heavy" &&
+              (d.family === "lower" || d.family === "legs"),
+          )
+          .indexOf(s),
+        overhead_elsewhere:
+          template === "upper"
+            ? upperSeen % 2 === 0
+            : template === "fb_light" &&
+              (count > 1 ||
+                drafts.filter((d) => d.family === "full" && d.leg === "heavy")
+                  .length >= 2),
         weekday: s.day,
         leg_load: s.leg,
         place,
@@ -2244,6 +2286,20 @@ export function planTemplate(
     for (const [g, v] of Object.entries(credit))
       if (v !== null && v !== undefined) out[g as VolumeGroup] = v;
     return out;
+  };
+  /** The small muscle an exercise trains on its own; null for a compound. */
+  const smallWorkOf = (id: string): string | null => {
+    const exercise = byId.get(id);
+    if (!exercise) return null;
+    const t = traitsOf(exercise);
+    if (["knee_flexion", "knee_extension", "calves"].includes(t.pattern))
+      return t.pattern;
+    if (t.pattern !== "isolation_upper") return null;
+    if (t.delt_head) return `delt:${t.delt_head}`;
+    return (
+      exercise.primary_muscles.find((m) => m === "biceps" || m === "triceps") ??
+      null
+    );
   };
   const isLegExercise = (id: string) =>
     musclesOf(id).primary.some((m) =>
@@ -2855,7 +2911,10 @@ export function planTemplate(
       volume.focus.groups.includes(g)
         ? WEEKLY_SETS_CAP_FOCUS
         : manyBeginnerDays
-          ? (volume.weekly_sets[g]?.range_max ?? WEEKLY_SETS_HARD_CAP_NO_WISH)
+          ? (volume.weekly_sets[g]?.range_max ?? WEEKLY_SETS_HARD_CAP_NO_WISH) +
+            // Press, side and rear delts at two sets each, next to what the
+            // presses and rows add (Kevin 25.12.2026).
+            (g === "shoulders" ? SLOT_SETS_FLOOR : 0)
           : WEEKLY_SETS_HARD_CAP_NO_WISH;
     const group = [...totals.entries()]
       .filter(([g, v]) => v > capOf(g) + 1e-9)
@@ -2867,6 +2926,8 @@ export function planTemplate(
     // first (lateral raise before bench press).
     const ownFirst = volume.focus.groups.includes(group);
     const roleRank = { accessory: 0, secondary: 1, main: 2 } as const;
+    const ownWork = (c: (typeof carriers)[number]) =>
+      (c.credits[group] ?? 0) >= 1 - 1e-9 ? 1 : 0;
     const focusOf = (c: (typeof carriers)[number]) =>
       volume.focus.groups.some((f) => (c.credits[f] ?? 0) >= 1 - 1e-9) ? 1 : 0;
     const next = carriers
@@ -2884,8 +2945,12 @@ export function planTemplate(
               ((a.credits[group] ?? 0) >= 1 - 1e-9 ? 1 : 0)
             : 0) ||
           focusOf(a) - focusOf(b) ||
-          // The focus keeps its isolation work (lateral raise) longest.
-          (ownFirst ? -1 : 1) *
+          // The group's own exercises give way, not the rows and presses that
+          // only help it (25.12.2026: the shoulders' cap cut the back).
+          ownWork(b) - ownWork(a) ||
+          // A focus keeps its isolation work (lateral raise) longest, and so
+          // do the shoulders at any time (Kevin 25.12.2026).
+          (ownFirst || group === "shoulders" ? -1 : 1) *
             (roleRank[a.slot.role] - roleRank[b.slot.role]) ||
           b.slot.sets_target - a.slot.sets_target ||
           (a.slot.slot_id < b.slot.slot_id ? -1 : 1),
@@ -2922,6 +2987,14 @@ export function planTemplate(
             );
           }),
       ).length;
+    // The day that trains the group most often gives a place away; else the
+    // last day of the week lost all its pulls and kept one press.
+    const placesThatDay = (c: (typeof carriers)[number]) => {
+      const day = final.sessions.find((x) => x.slots.includes(c.slot));
+      return carriers.filter(
+        (x) => day?.slots.includes(x.slot) && ownWork(x) === 1,
+      ).length;
+    };
     const out = carriers
       .filter(
         (c) =>
@@ -2947,7 +3020,10 @@ export function planTemplate(
       .sort(
         (a, b) =>
           focusOf(a) - focusOf(b) ||
-          roleRank[a.slot.role] - roleRank[b.slot.role] ||
+          ownWork(b) - ownWork(a) ||
+          placesThatDay(b) - placesThatDay(a) ||
+          (group === "shoulders" ? -1 : 1) *
+            (roleRank[a.slot.role] - roleRank[b.slot.role]) ||
           (a.slot.slot_id < b.slot.slot_id ? 1 : -1),
       )[0];
     if (out === undefined) break;
@@ -2977,7 +3053,11 @@ export function planTemplate(
     const names = profile.focus_muscle_groups;
     const legFactor = volume.leg_factor;
     const weekMax: FillLimits["week_max"] = {
-      arms: WEEKLY_SETS_HARD_CAP_NO_WISH,
+      // Someone new trains the arms with every row and press already.
+      arms:
+        (strengthLevel ?? "beginner") === "beginner"
+          ? ARM_SETS_BEGINNER_MAX
+          : WEEKLY_SETS_HARD_CAP_NO_WISH,
       // F55, F89: small groups stay in their own range; a focus on them has
       // its places already.
       calves: CALF_SETS_PER_WEEK.max,
@@ -3004,10 +3084,24 @@ export function planTemplate(
     }
     const limits: FillLimits = {
       week_max: weekMax,
+      week_min: Object.fromEntries(
+        Object.entries(volume.weekly_sets).map(([g, e]) => [g, e!.range_min]),
+      ),
       with_target: new Set(Object.keys(volume.weekly_sets) as VolumeGroup[]),
       session_group_cap: volume.session_group_cap,
       focus: volume.focus.groups,
       focus_margin: names.length > 0 ? FOCUS_MARGIN_SETS : 0,
+      ...((strengthLevel ?? "beginner") === "beginner"
+        ? { small_max: SMALL_SETS_BEGINNER_MAX }
+        : {}),
+      ...(names.includes("arms")
+        ? {}
+        : {
+            small_week_max: {
+              biceps: ARM_MUSCLE_DIRECT_SETS_MAX,
+              triceps: ARM_MUSCLE_DIRECT_SETS_MAX,
+            },
+          }),
     };
     const ratioOf = (pass: SessionPass, key: string) =>
       pass.results.get(key)?.time.budget_ratio ?? null;
@@ -3050,6 +3144,7 @@ export function planTemplate(
               openNeeds.some((need) =>
                 need.includes(traitsOf(byId.get(id)!).pattern),
               ),
+            small: smallWorkOf(id),
           });
           return {
             leg_cap: volume.day_leg_caps[at] ?? 0,
@@ -3125,8 +3220,8 @@ export function planTemplate(
   // running (template-runner.ts). Places of the finished week are given to
   // it; a try that changes anything else, takes longer or costs a group its
   // minimum is dropped.
+  const runnerPlaces: Record<string, RunnerPlace> = {};
   if (both && options.runner_places !== false) {
-    const runnerPlaces: Record<string, RunnerPlace> = {};
     const setsIn = (pass: SessionPass): Record<string, number> =>
       Object.fromEntries(
         pass.sessions.flatMap((s) =>
@@ -3342,7 +3437,9 @@ export function planTemplate(
           ) &&
           groups.every(
             (g) =>
-              roundHalfUp(planned[g] ?? 0) >= floor[g]! &&
+              // The wished jumps may take one small place below it.
+              roundHalfUp(planned[g] ?? 0) >=
+                floor[g]! - (need === "jump" ? SLOT_SETS_FLOOR : 0) &&
               (planned[g] ?? 0) <=
                 Math.max(
                   view.planned[g] ?? 0,
@@ -3355,11 +3452,13 @@ export function planTemplate(
                   (need === "hip" && g.startsWith("legs")
                     ? RUNNER_PLACE_SETS
                     : 0) &&
-              (frequency.get(g) ?? 0) >=
-                Math.min(
-                  BEGINNER_GROUP_FREQUENCY,
-                  before.frequency.get(g) ?? 0,
-                ),
+              // Presses train the shoulders on the other day too.
+              ((need === "jump" && g === "shoulders") ||
+                (frequency.get(g) ?? 0) >=
+                  Math.min(
+                    BEGINNER_GROUP_FREQUENCY,
+                    before.frequency.get(g) ?? 0,
+                  )),
           );
         if (!ok) continue;
         sets = next;
@@ -3371,6 +3470,229 @@ export function planTemplate(
       if (!taken) failed.add(need);
     }
     if (Object.keys(runnerPlaces).length > 0) final = current;
+  }
+  // Kevin 25.12.2026: every small muscle gets its own sets
+  // (template-balance.ts), from free time or from what the week has most of, after
+  // the strength for running has its places.
+  {
+    const beginner = (strengthLevel ?? "beginner") === "beginner";
+    // Arms, trunk and calves have no range: 20 direct sets at most (OR-64).
+    const smallGroupsWithin = (pass: SessionPass): boolean => {
+      const direct = new Map<VolumeGroup, number>();
+      for (const s of pass.sessions) {
+        const reps = pass.results.get(s.session_key)!.representatives;
+        for (const x of s.slots)
+          for (const [g, v] of Object.entries(
+            creditOf(reps[x.slot_id] ?? ""),
+          ) as Array<[VolumeGroup, number]>)
+            if (v >= 1 - 1e-9 && !(g in volume.weekly_sets))
+              direct.set(g, (direct.get(g) ?? 0) + x.sets_target);
+      }
+      return [...direct.values()].every(
+        (n) => n <= WEEKLY_SETS_HARD_CAP_NO_WISH,
+      );
+    };
+    const wanted =
+      options.balance === false
+        ? []
+        : balanceNeedsOf(profile, fullCount, beginner);
+    const groups = Object.keys(volume.weekly_sets) as VolumeGroup[];
+    const setsIn = (pass: SessionPass): Record<string, number> =>
+      Object.fromEntries(
+        pass.sessions.flatMap((s) =>
+          s.slots.map((x) => [x.slot_id, x.sets_target] as const),
+        ),
+      );
+    const plannedIn = (pass: SessionPass) => {
+      const out: Partial<Record<VolumeGroup, number>> = {};
+      for (const s of pass.sessions)
+        for (const [g, v] of Object.entries(
+          fractionalSets(itemsOf(s, pass), musclesOf, volume.leg_split),
+        ))
+          out[g as VolumeGroup] = (out[g as VolumeGroup] ?? 0) + (v ?? 0);
+      return out;
+    };
+    const kindOf = (id: string): string | null => {
+      const exercise = byId.get(id);
+      if (!exercise) return null;
+      const t = traitsOf(exercise);
+      if (t.pattern === "core") return "core";
+      if (t.pattern === "calves") return "calves";
+      if (
+        t.pattern === "isolation_lower" &&
+        exercise.primary_muscles.includes("abductors")
+      )
+        return "abductors";
+      return (
+        smallWorkOf(id) ??
+        ((creditOf(id).chest ?? 0) >= 1 - 1e-9 ? "chest" : null)
+      );
+    };
+    const viewOf = (pass: SessionPass): BalanceSession[] => {
+      const patterns = new Map<Pattern, number>();
+      for (const s of pass.sessions)
+        for (const x of s.slots)
+          if (x.sets_target > 0)
+            patterns.set(x.pattern, (patterns.get(x.pattern) ?? 0) + 1);
+      return pass.sessions
+        .filter((s) => !s.supplementary && s.budget_min > 0)
+        .map((s) => {
+          const result = pass.results.get(s.session_key)!;
+          const slotOf = (slot: SessionSlot, id: string, sets: number) => ({
+            slot_id: slot.slot_id,
+            sets,
+            role: slot.role,
+            kind: kindOf(id),
+            credits: creditOf(id),
+            focus:
+              // Strength for running stays as it was placed.
+              (both &&
+                (slot.slot_id in runnerPlaces ||
+                  servesOf(byId.get(id)!, traitsOf(byId.get(id)!)).size > 0)) ||
+              wishes.has(id) ||
+              volume.focus.groups.some(
+                (g) => (creditOf(id)[g] ?? 0) >= 1 - 1e-9,
+              ) ||
+              (byId.get(id)?.primary_muscles ?? []).some((m) =>
+                focusMuscles.has(m),
+              ),
+            keep: keep.has(slot.slot_id),
+            twin: (patterns.get(slot.pattern) ?? 0) > 1,
+          });
+          return {
+            session_key: s.session_key,
+            ratio: result.time.budget_ratio ?? 1,
+            slots: [
+              ...s.slots.map((x) =>
+                slotOf(x, result.representatives[x.slot_id]!, x.sets_target),
+              ),
+              ...result.offers
+                .filter((o) => o.only_if_needed !== true)
+                .map((o) => slotOf(o.slot, o.exercise_id, 0)),
+            ],
+          };
+        });
+    };
+    const focusMuscles = new Set(
+      profile.focus_muscle_groups.flatMap((g) => FOCUS_MUSCLES[g] ?? []),
+    );
+    const wishes = new Set(profile.preferred_exercise_ids);
+    const keepNow = new Set([...keep, ...Object.keys(runnerPlaces)]);
+    let sets: Record<string, number> = { ...restoredSets, ...setsIn(final) };
+    for (const id of Object.keys(sets))
+      if (!(id in setsIn(final))) sets[id] = 0;
+    let current =
+      wanted.length > 0
+        ? buildSessions(sets, keepNow, prefer, true, runnerPlaces)
+        : final;
+    // The same sets build the same week; anything else keeps the old one.
+    const same =
+      JSON.stringify(setsIn(current)) === JSON.stringify(setsIn(final));
+    const failed = new Set<BalanceKind>();
+    const start = plannedIn(current);
+    const floor = balanceFloors(
+      start,
+      rangeMin,
+      volume.focus.groups,
+      fullCount,
+      profile.session_minutes,
+    );
+    let builds = 0;
+    while (wanted.length > 0 && same && builds < BALANCE_MAX_BUILDS) {
+      const view = viewOf(current);
+      const need = nextBalanceNeed(view, wanted, failed);
+      if (need === null) break;
+      const before = plannedIn(current);
+      const patterns = weekPatterns(current);
+      const often = frequencyIn(current);
+      let taken = false;
+      for (const move of balanceMovesFor(
+        need,
+        wanted,
+        view,
+        before,
+        rangeMin,
+        floor,
+        profile.primary_goal === "strength",
+      )) {
+        if (builds >= BALANCE_MAX_BUILDS) break;
+        builds += 1;
+        const next = { ...sets, ...move.sets };
+        const nextKeep = new Set([...keepNow, move.slot_id]);
+        const trial = buildSessions(next, nextKeep, prefer, true, runnerPlaces);
+        const now = setsIn(trial);
+        const planned = plannedIn(trial);
+        const trained = weekPatterns(trial);
+        const frequency = frequencyIn(trial);
+        const capOf = (g: VolumeGroup) =>
+          volume.focus.groups.includes(g)
+            ? WEEKLY_SETS_CAP_FOCUS
+            : beginner
+              ? volume.weekly_sets[g]!.range_max +
+                (g === "shoulders" ? SLOT_SETS_FLOOR : 0)
+              : WEEKLY_SETS_HARD_CAP_NO_WISH;
+        const ok =
+          Object.entries(next).every(([id, n]) => (now[id] ?? 0) === n) &&
+          smallGroupsWithin(trial) &&
+          // The place really trains the muscle that was short.
+          trial.sessions.some(
+            (s) =>
+              kindOf(
+                trial.results.get(s.session_key)!.representatives[
+                  move.slot_id
+                ] ?? "",
+              ) === need.kind,
+          ) &&
+          trial.sessions.every((s, i) => {
+            const a = trial.results.get(s.session_key)!;
+            const b = current.results.get(s.session_key)!;
+            const legs = legSetsOf(itemsOf(s, trial), musclesOf) ?? Infinity;
+            const legsBefore =
+              legSetsOf(itemsOf(current.sessions[i]!, current), musclesOf) ??
+              Infinity;
+            const legCap =
+              s.leg_load === "light"
+                ? LEG_DAY_CAP_LIGHT
+                : (volume.day_leg_caps[
+                    drafts.findIndex((d) => d.key === s.session_key)
+                  ] ?? 0);
+            return (
+              legs <= Math.max(legsBefore, legCap) &&
+              ((a.time.budget_ratio ?? 2) <= TIME_PLANNER_TARGET + 1e-9 ||
+                (a.time.minutes ?? 0) <= (b.time.minutes ?? 0)) &&
+              a.steps.length <= b.steps.length &&
+              Object.entries(b.representatives).every(
+                ([id, rep]) =>
+                  (now[id] ?? 0) === 0 || a.representatives[id] === rep,
+              )
+            );
+          }) &&
+          needs.every(
+            (n) =>
+              !n.some((p) => patterns.has(p)) || n.some((p) => trained.has(p)),
+          ) &&
+          groups.every(
+            (g) =>
+              (planned[g] ?? 0) >= (floor[g] ?? 0) - 1e-9 &&
+              (planned[g] ?? 0) <= Math.max(before[g] ?? 0, capOf(g)) + 1e-9 &&
+              (frequency.get(g) ?? 0) >= Math.min(2, often.get(g) ?? 0),
+          );
+        if (!ok) continue;
+        keep.add(move.slot_id);
+        keepNow.add(move.slot_id);
+        sets = next;
+        current = trial;
+        taken = true;
+        break;
+      }
+      // What found no room before may find it in the changed week.
+      if (taken) failed.clear();
+      else failed.add(need.kind);
+    }
+    if (same && builds > 0) {
+      final = current;
+      Object.assign(restoredSets, sets);
+    }
   }
   // OR-53 Nr. 2 (W2-09b), OR-65 W2-09e (b): a weekly pattern counts only
   // where a slot of the final pass really carries it (representative with

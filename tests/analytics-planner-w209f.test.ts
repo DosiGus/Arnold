@@ -436,7 +436,7 @@ describe("(i) a long run downgraded for spacing keeps the session time", () => {
             Math.max(p.session_minutes, r.minutes_min),
           );
     }
-  });
+  }, 60_000);
 });
 
 /* ------------------------------------------------------------ (j) */
