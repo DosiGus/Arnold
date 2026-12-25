@@ -106,10 +106,11 @@ export function HealthEmpty({
   onBack: () => void;
   onConsent: () => void;
 }) {
+  const why = healthEmptyText(status, freshness);
   return (
     <div className="flex flex-col gap-5">
       <ScreenHeader title="Gesundheitsdaten" onBack={onBack} />
-      <Alert color="info" variant="soft" title={healthEmptyText(status)} />
+      {why !== null && <Alert color="info" variant="soft" title={why} />}
       <HealthNotices freshness={freshness} />
       {status !== "not_connected" && (
         <Button

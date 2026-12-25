@@ -217,6 +217,18 @@ describe("the state of the Garmin values", () => {
     });
     expect(refused).toContain("nimmt den Schlüssel nicht mehr an");
     expect(refused).toContain("Die Werte vom 1. Dez. sind die letzten.");
+    expect(refused).not.toContain("noch keine Werte");
+    // Nothing arrives: one notice, not two that say the same.
+    const stale = screen({
+      fetch: "ok",
+      last_value_date: "2026-12-01",
+      stale: true,
+      key_days_left: null,
+      key_expires_on: null,
+      key_expiring: false,
+    });
+    expect(stale).toContain("Von deiner Uhr kommen keine neuen Werte an.");
+    expect(stale).not.toContain("noch keine Werte");
   });
 });
 
