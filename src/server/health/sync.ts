@@ -10,14 +10,18 @@
  * user comes from the verified login, never from a tool argument.
  *
  * First fetch: the last 35 days (enough for the 28-day median). Later: from
- * the newest stored day (it may have been incomplete) to today.
+ * the day before the oldest gap in those 35 days (that day may have been
+ * incomplete) to today. A gap is a day without a value the watch measured:
+ * a watch that was not synchronised for weeks delivers those days late, and
+ * Garmin sends the fitness age for them all the same.
  *
  * Single-day endpoints (sleep stages, fitness age, training ...) are asked
  * only for the last 3 days, plus a backfill of at most BACKFILL_PER_FETCH
  * further days of the last 35 (BACKFILL_DAYS) for which no single-day endpoint has a stored
  * answer yet (first fetch, gaps, days from before the extended values
  * existed). A day for which Garmin had nothing is stored as EMPTY_ANSWER, so
- * it is not asked again on every fetch. That keeps the number of Garmin
+ * it is not asked again on every fetch; only when the range answers of that
+ * day have changed since (it was delivered late). That keeps the number of Garmin
  * requests per fetch small; the supplier caps it as well.
  *
  * After every successful fetch the stored answers of the last
@@ -73,6 +77,30 @@ const consentToDaily = (row: { text_version: string } | undefined) =>
   row !== undefined && coversDailyValues(row.text_version);
 
 const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+
+/** Values only a worn and synchronised watch delivers (not the fitness age). */
+const MEASURED = `coalesce(resting_hr_bpm, stress_avg, body_battery_high,
+  sleep_seconds, hrv_last_night_ms, steps, kcal_total) is not null`;
+
+/**
+ * The first day to fetch: the day before the oldest gap between `earliest`
+ * and `today`, never before `earliest`. Days before the very first measured
+ * day are no gap. `measured` holds the measured days from `earliest` on.
+ */
+export function chooseFrom(
+  earliest: string,
+  today: string,
+  firstMeasured: string | null,
+  measured: Set<string>,
+) {
+  if (firstMeasured === null) return earliest;
+  const next = (d: string) => isoDay(Date.parse(`${d}T00:00:00Z`) + DAY_MS);
+  let from = firstMeasured > earliest ? firstMeasured : earliest;
+  if (from > today) return earliest;
+  while (from < today && measured.has(from) && measured.has(next(from)))
+    from = next(from);
+  return from;
+}
 
 /**
  * The days for which the single-day endpoints are asked: the last
@@ -170,6 +198,8 @@ export class DailyHealthSync {
 
   private async run(userId: string): Promise<DailyHealthRefresh> {
     const { db, source, config } = this.options;
+    const now = this.now();
+    const earliest = isoDay(now - (FIRST_FETCH_DAYS - 1) * DAY_MS);
     const state = await db.asUser(userId, async (c) => {
       const consent = await c.query<{ text_version: string }>(
         `select text_version from arnold.health_consents
@@ -180,31 +210,41 @@ export class DailyHealthSync {
         `select last_attempt_at from arnold.health_daily_sync where user_id = $1`,
         [userId],
       );
-      const newest = await c.query<{ d: string | null }>(
-        `select max(local_date) as d from arnold.health_daily where user_id = $1`,
+      const first = await c.query<{ d: string | null }>(
+        `select min(local_date) as d from arnold.health_daily
+          where user_id = $1 and ${MEASURED}`,
         [userId],
       );
+      const measured = await c.query<{ d: string }>(
+        `select local_date as d from arnold.health_daily
+          where user_id = $1 and local_date >= $2 and ${MEASURED}`,
+        [userId, earliest],
+      );
       // Only answers of the single-day endpoints count: the required range
-      // answers are stored for every day of the fetched range.
+      // answers are stored for every day of the fetched range. An answer from
+      // before the range answers last changed is out of date.
       const rawDays = await c.query<{ d: string }>(
-        `select distinct local_date as d from arnold.health_daily_raw
+        `select local_date as d from arnold.health_daily_raw
           where user_id = $1 and local_date >= $2
-            and ($3::text[] is null or endpoint = any($3::text[]))`,
+          group by local_date
+         having $3::text[] is null
+             or max(received_at) filter (where endpoint = any($3::text[]))
+                >= coalesce(max(received_at) filter (where endpoint <> all($3::text[])), '-infinity')`,
         [
           userId,
-          isoDay(this.now() - (BACKFILL_DAYS - 1) * DAY_MS),
+          isoDay(now - (BACKFILL_DAYS - 1) * DAY_MS),
           source.detailEndpoints ? [...source.detailEndpoints] : null,
         ],
       );
       return {
         consent: consentToDaily(consent.rows[0]),
         lastAttempt: sync.rows[0]?.last_attempt_at ?? null,
-        newest: newest.rows[0]?.d ?? null,
+        firstMeasured: first.rows[0]?.d ?? null,
+        measured: new Set(measured.rows.map((r) => r.d)),
         rawDays: new Set(rawDays.rows.map((r) => r.d)),
       };
     });
     if (!state.consent) return { ran: false, why: "no_consent" };
-    const now = this.now();
     if (
       state.lastAttempt &&
       now - state.lastAttempt.getTime() < config.refreshHours * 3_600_000
@@ -214,14 +254,10 @@ export class DailyHealthSync {
     // Garmin's days are the user's local days; the UTC date is today or
     // yesterday for them, so the next fetch picks up the rest.
     const to = isoDay(now);
-    const earliest = isoDay(now - (FIRST_FETCH_DAYS - 1) * DAY_MS);
     const detailDates = chooseDetailDates(to, state.rawDays);
     // The range also has to reach the backfilled days.
     const oldest = detailDates[detailDates.length - 1];
-    let from =
-      state.newest && state.newest > earliest && state.newest <= to
-        ? state.newest
-        : earliest;
+    let from = chooseFrom(earliest, to, state.firstMeasured, state.measured);
     if (oldest < from) from = oldest;
 
     const result = await source.fetchDays(from, to, { detailDates });
@@ -249,7 +285,13 @@ export class DailyHealthSync {
             await storeDay(c, userId, source.kind, day);
             stored++;
           }
-          for (const entry of raw) await storeRaw(c, userId, entry);
+          for (const entry of raw)
+            await storeRaw(
+              c,
+              userId,
+              entry,
+              source.detailEndpoints?.includes(entry.endpoint) ?? false,
+            );
           reread = await rereadStored(c, userId, source, earliest);
         }
       }
@@ -359,26 +401,38 @@ async function rereadStored(
 
 /**
  * Stores one cleaned Garmin answer (replacing the one of the same day and
- * endpoint; EMPTY_ANSWER never replaces a real answer). In a savepoint: an
+ * endpoint; EMPTY_ANSWER never replaces a real answer). `received_at` says
+ * when a single-day endpoint was last asked, and when a range answer last
+ * changed: that is how a day delivered late is noticed. In a savepoint: an
  * answer the database refuses (size, text it cannot hold) is dropped on its
  * own and never takes the day values with it.
  * The missing consent is no refused answer: it surfaces.
  */
-async function storeRaw(c: Queryable, userId: string, entry: DailyHealthRaw) {
+async function storeRaw(
+  c: Queryable,
+  userId: string,
+  entry: DailyHealthRaw,
+  detail: boolean,
+) {
   await c.query("savepoint health_raw");
   try {
     await c.query(
       `insert into arnold.health_daily_raw (user_id, local_date, endpoint, payload, received_at)
        values ($1, $2, $3, $4::jsonb, now())
        on conflict (user_id, local_date, endpoint) do update set
-         payload = excluded.payload, received_at = excluded.received_at
-       where not $5::boolean`,
+         payload = case when $5::boolean then arnold.health_daily_raw.payload
+                        else excluded.payload end,
+         received_at = excluded.received_at
+       where $6::boolean
+          or (not $5::boolean
+              and arnold.health_daily_raw.payload is distinct from excluded.payload)`,
       [
         userId,
         entry.local_date,
         entry.endpoint,
         JSON.stringify(entry.payload),
         isEmptyAnswer(entry.payload),
+        detail,
       ],
     );
     await c.query("release savepoint health_raw");

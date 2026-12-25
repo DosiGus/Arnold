@@ -63,7 +63,7 @@ describe("health freshness", () => {
     expect(notices({ last_value_date: "2026-12-18" })).toEqual([
       {
         warning: true,
-        text: "Es kommen keine neuen Werte an. Bitte die Uhr mit Garmin Connect synchronisieren. Die Werte vom 18. Dez. sind die letzten.",
+        text: "Von deiner Uhr kommen keine neuen Werte an. Bitte synchronisiere sie mit Garmin Connect. Die Werte vom 18. Dez. sind die letzten.",
       },
     ]);
   });
