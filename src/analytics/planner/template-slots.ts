@@ -69,6 +69,7 @@ import {
   type NumberPair,
   type RirValue,
   REP_WIDTH_BODYWEIGHT,
+  UNLOADED_REPS,
 } from "./constants.js";
 import { estimateSessionTime } from "./session-time.js";
 import { runnerSpec, type RunnerPlace } from "./template-runner.js";
@@ -156,6 +157,14 @@ export const LEG_SET_PATTERNS: readonly Pattern[] = [
   ...LEG_PATTERNS,
   "isolation_lower",
 ];
+/** Leg place of a light full-body day: the front thigh leads (candidates.ts). */
+const LIGHT_DAY_LEGS: readonly Pattern[] = [
+  "knee_extension",
+  "squat",
+  "hip_extension",
+  "knee_flexion",
+  "hinge",
+];
 /** Runner slots take any strength pattern of their runner type (E3 3.1). */
 const RUNNER_PATTERNS: readonly Pattern[] = [
   ...LEG_PATTERNS,
@@ -174,6 +183,12 @@ const ARMS: SlotFilterExtra = { isolation_groups: ["arms"] };
 const SHOULDER_ARMS: SlotFilterExtra = {
   isolation_groups: ["shoulder", "arms"],
 };
+
+const FLOOR_DEADLIFTS: readonly string[] = [
+  "deadlift",
+  "sumo-deadlift",
+  "trap-bar-deadlift",
+];
 
 const LOWER_HEAVY: SlotSpec[] = [
   { patterns: ["squat"], role: "main", sets: [3, 4], main_ok: true },
@@ -256,6 +271,15 @@ const fillDelt = (head: DeltHead): SlotSpec =>
   });
 const fillOne = (pattern: Pattern): SlotSpec =>
   filler({ patterns: [pattern], role: "accessory", sets: [2, 3] });
+/** Only for a hip to protect (`balanceNeedsOf`). */
+const fillAbductors: SlotSpec = {
+  ...filler({
+    patterns: ["isolation_lower"],
+    role: "accessory",
+    sets: [2, 3],
+    extra: { primary_muscles_any: ["abductors"] },
+  }),
+};
 // R-F79: no core or shoulder isolation on a heavy leg day, and no further
 // leg place: a lighter week (F71) must still bring the day down to a light
 // one (at most 5 leg sets). Both arm muscles instead. Shared by lower_heavy
@@ -294,8 +318,12 @@ export const TEMPLATE_SLOTS: Readonly<
     { patterns: ["squat"], role: "main", sets: [3, 4], main_ok: true },
     { patterns: ["push_horizontal"], role: "secondary", sets: [3, 3] },
     { patterns: ["pull_horizontal"], role: "secondary", sets: [3, 3] },
+    // The leg curl first (25.12.2026): squat, deadlift and hip thrust leave
+    // the short head of the hamstrings out, and the glutes had twice the sets
+    // of the front thigh. Without a machine the hip extension stays first
+    // (`unloadedCurl` in candidates.ts).
     {
-      patterns: ["hip_extension", "knee_flexion"],
+      patterns: ["knee_flexion", "hip_extension"],
       role: "secondary",
       sets: [2, 3],
     },
@@ -329,6 +357,9 @@ export const TEMPLATE_SLOTS: Readonly<
     fillArm("biceps"),
     fillOne("squat"),
     fillOne("hip_extension"),
+    fillArm("triceps"),
+    fillDelt("rear"),
+    fillAbductors,
   ],
   fb_b: [
     { patterns: ["hinge"], role: "main", sets: [3, 4], main_ok: true },
@@ -362,6 +393,10 @@ export const TEMPLATE_SLOTS: Readonly<
     fillOne("core"),
     fillOne("hip_extension"),
     fillOne("squat"),
+    fillArm("triceps"),
+    fillArm("biceps"),
+    fillDelt("rear"),
+    fillAbductors,
   ],
   // E3-8: five slots after the pattern of fb_a/fb_b.
   fb_c: [
@@ -399,6 +434,10 @@ export const TEMPLATE_SLOTS: Readonly<
     fillOne("knee_extension"),
     fillOne("hip_extension"),
     fillOne("squat"),
+    fillArm("triceps"),
+    fillArm("biceps"),
+    fillDelt("rear"),
+    fillOne("knee_flexion"),
   ],
   fb_light: [
     {
@@ -465,6 +504,13 @@ export const TEMPLATE_SLOTS: Readonly<
       }),
       only_if_needed: true,
     },
+    fillArm("biceps"),
+    filler({
+      patterns: ["knee_flexion"],
+      role: "accessory",
+      sets: [2, 3],
+      leg_low_medium: true,
+    }),
   ],
   // Kevin 05.12.2026: a second chest press at another angle, so two upper
   // days reach the weekly range (one press alone capped chest at 8).
@@ -525,6 +571,8 @@ export const TEMPLATE_SLOTS: Readonly<
     fillDelt("side"),
     fillDelt("rear"),
     fillOne("calves"),
+    fillArm("triceps"),
+    fillArm("biceps"),
   ],
   lower_heavy: LOWER_HEAVY_DAY,
   lower_light: LOWER_LIGHT_DAY,
@@ -715,6 +763,12 @@ export interface SessionSlotsInput {
    * the main groups need every place: no arm place is held for them.
    */
   strength_sessions?: number;
+  /** Another day of the week holds the overhead press. */
+  overhead_elsewhere?: boolean;
+  /** Heavy leg days of the week. */
+  leg_days?: number;
+  /** Which of them this day is, from 0; -1 = none. */
+  leg_day_no?: number;
   weekday: IsoWeekday | null;
   leg_load: LegLoadLevel;
   place: Place | null;
@@ -827,6 +881,8 @@ function repsOf(
     if (beginner) return [...(row.main_beginner ?? REP_RANGE_BEGINNER)];
     return [...row.main];
   }
+  // A leg curl is no heavy lift, whichever place it stands on.
+  if (pattern === "knee_flexion") return [...row.accessory];
   if (beginner && role === "secondary") return [...REP_RANGE_BEGINNER];
   return [...row[role]];
 }
@@ -907,10 +963,17 @@ interface Built {
 function deltHeadsOf(
   profile: Partial<Pick<PlannerProfile, "focus_detail">>,
   place: "shoulder" | "extra",
+  template?: SessionTemplateKey,
 ): DeltHead[] {
   const detail = profile.focus_detail ?? [];
   const side = detail.includes("shoulders_side");
   const rear = detail.includes("shoulders_rear");
+  // A full-body day has this one place only: it goes to the chosen head, and
+  // to both in turn without a choice.
+  if (template !== undefined && FULL_BODY_TEMPLATES.has(template)) {
+    if (side !== rear) return [side ? "side" : "rear"];
+    return [template === "fb_a" ? "side" : "rear"];
+  }
   // One head chosen: the shoulder place takes it, the free isolation place
   // the other head, so a session never holds two lateral raises (Kevin).
   if (side && !rear) return place === "shoulder" ? ["side"] : ["rear"];
@@ -925,6 +988,8 @@ function deltHeadsOf(
 const CORE_KEEP_FROM_MIN = 60;
 /** The same for the core place a full-body day keeps (it adds no place). */
 const CORE_KEEP_FULL_BODY_FROM_MIN = 45;
+/** Side and rear delt places are kept against time from this session time. */
+const SMALL_KEEP_FROM_MIN = 60;
 
 /** Specs of a template for this session, with plane swap and the 48-h rule. */
 export function specsOf(
@@ -934,7 +999,24 @@ export function specsOf(
     leg_day_within_48h?: boolean;
     leg_load?: LegLoadLevel;
     wave_day?: "A" | "B" | null;
-    profile?: Pick<PlannerProfile, "focus_muscle_groups" | "focus_detail">;
+    /** Full strength sessions of the week. */
+    strength_sessions?: number;
+    /** Another day of the week holds the overhead press. */
+    overhead_elsewhere?: boolean;
+    profile?: Pick<PlannerProfile, "focus_muscle_groups" | "focus_detail"> &
+      Partial<
+        Pick<
+          PlannerProfile,
+          | "protect_areas"
+          | "environment"
+          | "primary_goal"
+          | "preferred_exercise_ids"
+        >
+      >;
+    /** Heavy leg days of the week. */
+    leg_days?: number;
+    /** Which of them this day is, from 0; -1 = none. */
+    leg_day_no?: number;
   } = {},
 ): SlotSpec[] {
   // E3 3.1 "/": one of both, alternating between sessions of the same kind
@@ -973,6 +1055,8 @@ export function specsOf(
     for (const [i, spec] of specs.entries())
       if (
         spec.role === "accessory" &&
+        // A place with a head of its own (the fillers) keeps it.
+        spec.delt_heads === undefined &&
         (spec.extra?.isolation_groups ?? []).join() === "shoulder"
       )
         specs[i] = {
@@ -1089,6 +1173,178 @@ export function specsOf(
   // 05.12.2026: the leg place of the light full-body day follows the chosen
   // leg focus (front chain, calves, back chain); without it the place
   // would fall to the hip extension and the front legs would get nothing.
+  // 25.12.2026: with a hinge day in the week the light day trains the front
+  // thigh; one or two days keep every leg movement open.
+  if (template === "fb_light" && (options.strength_sessions ?? 0) >= 3)
+    for (const [i, spec] of specs.entries())
+      if (spec.leg_low_medium && spec.patterns.length > 2)
+        specs[i] = { ...spec, patterns: [...LIGHT_DAY_LEGS] };
+  // One single day needs its hip hinge more than a curl.
+  if (template === "fb_a" && options.strength_sessions === 1)
+    specs[3] = { ...specs[3]!, patterns: ["hinge", "hip_extension"] };
+  else if (template === "fb_a" && focusNames.includes("glutes"))
+    specs[3] = { ...specs[3]!, patterns: ["hip_extension", "knee_flexion"] };
+  // Without a focus the free places of a full-body week share the small
+  // muscles: side delts on the first day, arms on the light one.
+  if (focusNames.length === 0)
+    for (const [i, spec] of specs.entries())
+      if (
+        spec.extra?.isolation_groups?.join() === "shoulder,arms" &&
+        (template === "fb_a" || template === "fb_light")
+      )
+        specs[i] = {
+          ...spec,
+          extra: template === "fb_a" ? SHOULDER : ARMS,
+          ...(template === "fb_a" ? { delt_heads: ["side"] } : {}),
+          ...(template === "fb_a" && (options.strength_sessions ?? 0) >= 3
+            ? { keep_for_week_from_min: SMALL_KEEP_FROM_MIN }
+            : {}),
+          fallback: spec,
+        };
+  // A back focus on a full-body day is one more row or pulldown, no shrug
+  // (25.12.2026: the week had fewer rows with the focus than without it).
+  if (fullBody && focusNames.length === 1 && focusNames[0] === "back") {
+    const at = specs.findIndex(
+      (sp) =>
+        sp.role === "accessory" &&
+        sp.from_min === undefined &&
+        (sp.patterns.includes("isolation_upper") || sp.patterns[0] === "core"),
+    );
+    if (at >= 0)
+      specs[at] = {
+        patterns: [template === "fb_a" ? "pull_vertical" : "pull_horizontal"],
+        role: "secondary",
+        sets: [3, 4],
+        fallback: specs[at]!,
+      };
+  }
+  // Two heavy full-body days have no light leg place for a calves focus.
+  if (
+    focusNames.includes("calves") &&
+    (options.strength_sessions ?? 3) <= 2 &&
+    (template === "fb_a" || template === "fb_b")
+  ) {
+    const at = specs.findIndex(
+      (sp) =>
+        sp.role === "accessory" &&
+        sp.from_min === undefined &&
+        !sp.patterns.includes("calves"),
+    );
+    const calves: SlotSpec = {
+      patterns: ["calves"],
+      role: "accessory",
+      sets: [3, 4],
+      keep_for_week_from_min: 0,
+    };
+    if (at >= 0) specs[at] = calves;
+  }
+  if (!(options.profile?.protect_areas ?? []).includes("hip"))
+    for (const [i, spec] of specs.entries())
+      if (spec.extra?.primary_muscles_any?.join() === "abductors")
+        specs[i] = { ...spec, only_if_needed: true };
+  // Deadlifts from the floor once a week: the other hinge day is a lighter
+  // hinge (expert review 25.12.2026). With the goal strength the second leg
+  // day leads with the deadlift, which came tired after the squat before.
+  const strengthGoal = options.profile?.primary_goal === "strength";
+  const legDay = template === "lower_heavy" || template === "legs_heavy";
+  // Two leg days may come from two templates (lower and legs), each its first.
+  const secondLegDay =
+    options.wave_day === "B" || (legDay && (options.leg_day_no ?? 0) > 0);
+  if (
+    !(options.profile?.preferred_exercise_ids ?? []).some((id) =>
+      FLOOR_DEADLIFTS.includes(id),
+    ) &&
+    (strengthGoal && legDay
+      ? !secondLegDay && (options.leg_days ?? 1) > 1
+      : secondLegDay)
+  )
+    for (const [i, spec] of specs.entries())
+      if (spec.patterns[0] === "hinge")
+        specs[i] = {
+          ...spec,
+          extra: { ...spec.extra, exclude_ids: [...FLOOR_DEADLIFTS] },
+        };
+  if (strengthGoal && legDay && secondLegDay) {
+    specs[0] = { ...specs[0]!, patterns: ["hinge"] };
+    specs[1] = { ...specs[1]!, patterns: ["squat"] };
+  }
+  // A lower back to protect: hip thrust or pull through before a hinge.
+  if ((options.profile?.protect_areas ?? []).includes("lower_back"))
+    for (const [i, spec] of specs.entries())
+      if (spec.patterns.join() === "hinge")
+        specs[i] = {
+          ...spec,
+          patterns: ["hip_extension", "hinge"],
+          // In a gym with weight: a bridge without any is no lift next to a
+          // loaded leg press; the hip thrust loads the back only medium.
+          ...(spec.role === "main" && options.profile?.environment === "gym"
+            ? {
+                extra: {
+                  ...spec.extra,
+                  exclude_ids: ["elevated-single-leg-bridge"],
+                },
+              }
+            : {}),
+        };
+  // A protected back or hip: the trunk place that holds still stays in every
+  // week (expert review 25.12.2026: sparing alone builds nothing up).
+  if (
+    template === "fb_b" &&
+    (options.profile?.protect_areas ?? []).some(
+      (a) => a === "lower_back" || a === "hip",
+    )
+  ) {
+    const at = specs.findIndex((sp) => sp.patterns[0] === "core");
+    if (at >= 0)
+      specs[at] = {
+        patterns: ["core"],
+        role: "accessory",
+        sets: [2, 3],
+        core_types: ["anti_extension", "anti_rotation", "lateral"],
+        fallback: specs[at]!,
+        keep_for_week_from_min: 30,
+      };
+  }
+  // Kevin 25.12.2026: side and rear delts get their own exercise in a week of
+  // three days or more; the presses and rows do not stand in for them. One
+  // overhead press a week is enough for the front, so the second one makes
+  // room.
+  if (
+    (options.strength_sessions ?? 0) >= 3 &&
+    !focusNames.includes("shoulders") &&
+    (template === "upper" || template === "fb_light")
+  ) {
+    const headOf = (head: DeltHead, sets: [number, number]): SlotSpec => ({
+      patterns: ["isolation_upper"],
+      role: "accessory",
+      sets,
+      extra: SHOULDER,
+      delt_heads: [head],
+      keep_for_week_from_min: SMALL_KEEP_FROM_MIN,
+    });
+    const press = specs.findIndex((sp) => sp.patterns[0] === "push_vertical");
+    // A shoulder to protect gets no overhead press on these days either.
+    const second =
+      press >= 0 &&
+      (options.overhead_elsewhere === true ||
+        (options.profile?.protect_areas ?? []).includes("shoulder"));
+    if (template === "upper") {
+      const own = specs.findIndex(
+        (sp) => sp.extra === SHOULDER && sp.from_min === undefined,
+      );
+      if (own >= 0)
+        specs[own] = {
+          ...specs[own]!,
+          ...(second ? { delt_heads: ["rear"] } : {}),
+          keep_for_week_from_min: SMALL_KEEP_FROM_MIN,
+        };
+    }
+    if (second)
+      specs[press] = {
+        ...headOf(template === "upper" ? "side" : "rear", [2, 3]),
+        fallback: specs[press]!,
+      };
+  }
   if (template === "fb_light") {
     const legFocus = options.profile?.focus_muscle_groups ?? [];
     const legPatterns: Pattern[] | null = legFocus.includes("calves")
@@ -1294,6 +1550,17 @@ const BODY_ONLY_NEEDS: ReadonlySet<string> = new Set([
   "box",
 ]);
 
+/** Large movements a body alone loads too little for six to ten repetitions. */
+const UNLOADED_REPS_PATTERNS: ReadonlySet<Pattern> = new Set([
+  "squat",
+  "hinge",
+  "hip_extension",
+  "push_horizontal",
+]);
+/** Single-leg squats and archer push-ups are hard enough as they are. */
+const levelIsOpen = (exercise: PlannerExercise): boolean =>
+  exercise.level !== "advanced";
+
 /** Sets values that depend on the representative (first) candidate. */
 function finishSlot(input: SessionSlotsInput, b: Built): void {
   const { profile } = input;
@@ -1341,6 +1608,18 @@ function finishSlot(input: SessionSlotsInput, b: Built): void {
       slot.reps_min = PROTECT_AREA_MEDIUM_REPS_MIN;
       slot.reps_max = PROTECT_AREA_MEDIUM_REPS_MIN + width;
     }
+    // 25.12.2026: six to ten lunges or push-ups without weight are no work for
+    // someone with a year of training; more repetitions are (R-F39).
+    if (
+      !beginner &&
+      slot.reps_min !== null &&
+      slot.reps_max !== null &&
+      slot.reps_max < UNLOADED_REPS[1] &&
+      UNLOADED_REPS_PATTERNS.has(top.traits.pattern) &&
+      levelIsOpen(top.exercise) &&
+      top.exercise.needs.every((need) => need === "bench" || need === "box")
+    )
+      [slot.reps_min, slot.reps_max] = UNLOADED_REPS;
     // OR-65 W2-09e (f), R-F80-10, U-a-22: a bodyweight exercise (nothing
     // but bar, dip bars, bench or box) progresses by repetitions, so its
     // range is at least REP_WIDTH_BODYWEIGHT[0] wide (at most [1]). It
@@ -1593,7 +1872,7 @@ export function sessionSlots(input: SessionSlotsInput): SessionSlotsResult {
         // A shoulder focus takes the rear delts here (reverse fly, face
         // pull); the shoulder slot takes the side delts (lateral raise).
         ...(profile.focus_muscle_groups.includes("shoulders")
-          ? { delt_heads: deltHeadsOf(profile, "extra") }
+          ? { delt_heads: deltHeadsOf(profile, "extra", template) }
           : {}),
       };
       const focusSlot = slotOf(
@@ -1838,9 +2117,11 @@ export function sessionSlots(input: SessionSlotsInput): SessionSlotsResult {
       // One early compound place a session: the one whose side the
       // session's own places train less (the later one on a tie).
       const early = built.filter((b) => compoundEarly(b.spec) && !kept(b));
-      // On a tie the chest: the tables give it the fewest places a week.
+      // On a tie the chest: the tables give it the fewest places a week. With
+      // one or two days the pull, which otherwise fell behind the presses.
+      const onTie = (input.strength_sessions ?? 3) <= 2 ? "back" : "chest";
       const rank = (b: Built) =>
-        ownSideSets(b) * 2 + (sideOf(b) === "chest" ? 0 : 1);
+        ownSideSets(b) * 2 + (sideOf(b) === onTie ? 0 : 1);
       const stay = early.reduce<Built | null>(
         (best, b) => (best === null || rank(b) < rank(best) ? b : best),
         null,

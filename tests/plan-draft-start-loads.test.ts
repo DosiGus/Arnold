@@ -164,6 +164,29 @@ describe("start weights in a draft of the active plan", () => {
     expect(item("barbell-row").target_load_kg).not.toBe(120);
   });
 
+  it("drops the mark of an estimate once the user confirms the same weight", async () => {
+    const { service, edit, item, draft } = await draftOfActivePlan();
+    await edit({
+      type: "replace_plan_exercise",
+      plan_item_id: item("bench-press").plan_item_id,
+      new_exercise_id: "incline-dumbbell-press",
+    });
+    const estimated = async () =>
+      (
+        await service.planCard({
+          plan_version_id: draft().plan_version_id,
+        })
+      ).load_estimates.map((e) => e.plan_item_id);
+    const press = item("incline-dumbbell-press");
+    expect(await estimated()).toContain(press.plan_item_id);
+    await edit({
+      type: "update_plan_exercise_targets",
+      plan_item_id: press.plan_item_id,
+      targets: { target_load_kg: press.target_load_kg },
+    });
+    expect(await estimated()).not.toContain(press.plan_item_id);
+  });
+
   it("leaves an exercise without any basis open, never 0", async () => {
     const { edit, item, draft } = await draftOfActivePlan();
     await edit({

@@ -51,6 +51,7 @@ const SAMPLE: Record<PlanItemField, unknown> = {
   target_seconds: 45,
   superset_group: 2,
   slot_id: "slot-a",
+  load_confirmed: true,
 };
 
 /**
@@ -58,7 +59,12 @@ const SAMPLE: Record<PlanItemField, unknown> = {
  * W3-07 follow), so tests that go through `create_training_plan` leave them
  * out; they are tested at the dataset level in db-planner-v2.test.ts.
  */
-const DATASET_ONLY = ["target_seconds", "superset_group", "slot_id"];
+const DATASET_ONLY = [
+  "target_seconds",
+  "superset_group",
+  "slot_id",
+  "load_confirmed",
+];
 const TOOL_FIELDS = PLAN_ITEM_FIELDS.filter(
   (spec) => !DATASET_ONLY.includes(spec.field),
 );
@@ -121,6 +127,7 @@ describe("register of plan position fields (I-08)", () => {
       "target_seconds",
       "superset_group",
       "slot_id",
+      "load_confirmed",
     ]);
   });
 
@@ -315,6 +322,7 @@ describe("a field with on_duplicate survives every copy path", () => {
       true,
     );
     expect(out.target_load_kg).toBeNull();
+    expect(out).not.toHaveProperty("load_confirmed");
     expect(out.target_implement_count).toBeNull();
     expect(out.target_load_basis).toBeNull();
     expect(out.target_sets).toBe(2);

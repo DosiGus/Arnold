@@ -88,7 +88,10 @@ export type StartLoadInput = {
   experience?: "beginner" | "intermediate" | "advanced" | null;
   known?: KnownLoads;
   level?: StartLoadLevel;
+  /** How long the strength training has rested. */
+  pause?: StartLoadPause | null;
 };
+export type StartLoadPause = "none" | "lt3m" | "3to12m" | "gt12m" | "never";
 
 /** Relative strength to an intermediate man, per sex and body half. */
 const SEX: Record<string, { upper: number; lower: number }> = {
@@ -103,6 +106,16 @@ const DEFAULT_BODY_WEIGHT: Record<string, number> = {
   other: 72,
 };
 const EXPERIENCE = { beginner: 0.6, intermediate: 1, advanced: 1.25 } as const;
+/**
+ * After a break the first weights are lighter (expert review 25.12.2026,
+ * rule of thumb): the strength of before comes back fast, tendons and sore
+ * muscles need the weeks. Only the estimate: the plan itself stays that of an
+ * experienced user (Kevin 05.12.2026), and a weight the user names stays.
+ */
+const PAUSE: Partial<Record<StartLoadPause, number>> = {
+  "3to12m": 0.85,
+  gt12m: 0.7,
+};
 const LEVEL: Record<StartLoadLevel, number> = {
   lighter: 0.85,
   normal: 1,
@@ -228,6 +241,10 @@ export function estimateStartLoad(input: StartLoadInput): number | null {
     row.ratio *
     SEX[sex][half] *
     EXPERIENCE[input.experience ?? "beginner"] *
+    // Without experience the estimate is a beginner's already.
+    (input.experience === "beginner"
+      ? 1
+      : ((input.pause && PAUSE[input.pause]) ?? 1)) *
     ageFactor(input.age_years) *
     repFactor(reps) *
     CAUTION *

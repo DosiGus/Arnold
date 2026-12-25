@@ -456,7 +456,9 @@ describe("an older own exercise", () => {
     const own = (await c.create(old({ family_key: "hold" }))).result!.exercise!;
     const data = await c.data();
     const shown = proposeExercise(data, own, {
+      // The rows come in no order: the first may be done one side at a time.
       ...data.planItems[0]!,
+      target_execution_mode: "bilateral_simultaneous",
       exercise_id: own.exercise_id,
       target_sets: 3,
       rep_min: 8,

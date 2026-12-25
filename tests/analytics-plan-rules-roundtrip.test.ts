@@ -92,6 +92,8 @@ const ALLOWED_HINTS_STANDARD: ReadonlySet<PlanRuleCode> = new Set([
   "runner_no_leg_or_calf",
   "runner_slot_unfilled",
   "time_budget_long",
+  // 25.12.2026: 90 minutes with three focus groups fill a day with 32 sets.
+  "session_sets_max",
 ]);
 
 /** State sweep: planWeek shortens easy runs after heavy legs, the stored plan keeps its length. */

@@ -425,6 +425,23 @@ describe("derived values count the checked week (W3-01c)", () => {
     );
   });
 
+  test("another weekday alone changes no sets of a lighter week (25.12.2026)", () => {
+    const lighter = {
+      ...partialState(MON),
+      lighter_week: "strength" as const,
+    };
+    const setsOf = (p: PlanUnderCheck, over: Partial<CheckContext> = {}) =>
+      deriveRuleInput(p, SCAFFOLD, PROFILE, ctx(over)).weekly_sets;
+    const moved = structuredClone(PLAN);
+    const session = moved.sessions.find(
+      (s) => s.session_id === first?.session_id,
+    ) as PlanUnderCheck["sessions"][number];
+    session.weekday = 7;
+    const kept = setsOf(PLAN, { week_state: lighter });
+    expect(sum(kept)).toBeLessThan(sum(setsOf(PLAN)));
+    expect(setsOf(moved, { week_state: lighter })).toEqual(kept);
+  });
+
   test("a changed or duplicated position keeps its stored sets", () => {
     const state = partialState(addDays(MON, day));
     const items = (first as PlanUnderCheck["sessions"][number]).items;

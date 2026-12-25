@@ -54,7 +54,7 @@ const EXECUTION_FIELDS = comparisonFields("execution") as readonly (readonly [
 
 type Field = Exclude<
   PlanItemField,
-  "preferred_weekday" | "cardio_finisher_min" | "slot_id"
+  "preferred_weekday" | "cardio_finisher_min" | "slot_id" | "load_confirmed"
 >;
 
 /** Field values as the user sees them, so a change line needs no decoding. */

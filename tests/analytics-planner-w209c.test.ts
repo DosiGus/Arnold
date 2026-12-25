@@ -48,6 +48,8 @@ const strengthDays = (w: WeekScaffold) =>
  * The week meets the rule value of a group: chest and shoulders exactly; back
  * also counts the hinge (lower back), a leg slot that follows the leg rules,
  * so there T is the slots and stays within the tolerance of the rule value.
+ * The shoulders hold side and rear delts of their own (25.12.2026), so their
+ * least sets per place may lie a set above it.
  */
 const expectRuleT = (
   t: WeekTemplate,
@@ -57,7 +59,7 @@ const expectRuleT = (
 ) => {
   const T = w.weekly_sets_target[g]!;
   expect(T, g).toBe(roundHalfUp(groupSetsOfWeek(t, w, g)));
-  if (g === "back")
+  if (g === "back" || g === "shoulders")
     expect(withinSetTolerance(T, rule), `${g} ${T} vs ${rule}`).toBe(true);
   else expect(T, g).toBe(rule);
 };
@@ -108,7 +110,11 @@ describe("OR-53 Nr. 1: the slots of a main group add up to T", () => {
 /** As the check: a focus target above 20 (05.12.2026) is its own upper bound. */
 const withinTolerance = (sets: number, T: number): boolean =>
   withinSetTolerance(sets, T) ||
-  (T > 20 && sets <= T && sets >= T - Math.max(2, Math.floor(0.15 * T + 0.5)));
+  // The target is the rounded sum: the check compares rounded sets.
+  withinSetTolerance(roundHalfUp(sets), T) ||
+  (T > 20 &&
+    roundHalfUp(sets) <= T &&
+    sets >= T - Math.max(2, Math.floor(0.15 * T + 0.5)));
 
 describe("OR-54 Nr. 1: week T follows the units and slots that remain", () => {
   const states: Array<[string, Partial<PlannerState>]> = [
@@ -272,10 +278,10 @@ describe("OR-54 Nr. 2: sharp tests of the W2-09b rules", () => {
   // OR-108 (TB-1): the combined run no longer takes minutes from the strength
   // block, so the strength load is higher than the former 400 AU. 512 since the
   // upper day has a second chest press (05.12.2026).
-  test("B-14: the planned load of B11 (combine) is pinned at 598 AU (586 before the small shin place, 23.12.2026)", () => {
+  test("B-14: the planned load of B11 (combine) is pinned at 623 AU (598 before the sets for the small muscles, 25.12.2026)", () => {
     const p = byId("B11");
     const t = tplOf(p);
-    expect(planWeek(t, stateOf(t), p).planned_load_au).toBe(598);
+    expect(planWeek(t, stateOf(t), p).planned_load_au).toBe(623);
   });
 });
 

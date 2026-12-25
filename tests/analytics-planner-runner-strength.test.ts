@@ -49,7 +49,10 @@ const servesIn = (t: WeekTemplate) => runnerStrengthOf(CATALOG, idsOf(t));
 const has = (t: WeekTemplate, ...needs: RunnerNeed[]) =>
   needs.every((n) => servesIn(t).has(n));
 const before = (p: PlannerProfile) =>
-  planTemplate(p, "rebuild", CATALOG, { runner_places: false });
+  planTemplate(p, "rebuild", CATALOG, { runner_places: false, balance: false });
+/** The step for running on its own: the small muscles come after it. */
+const planOnly = (p: PlannerProfile) =>
+  planTemplate(p, "rebuild", CATALOG, { balance: false });
 const patternsOf = (t: WeekTemplate, pattern: string) =>
   t.sessions.flatMap((s) => s.slots.filter((x) => x.pattern === pattern));
 
@@ -136,7 +139,7 @@ describe("strength for running", () => {
               focus_muscle_groups: strength > 2 ? ["chest"] : [],
             });
             const old = before(p);
-            const t = plan(p);
+            const t = planOnly(p);
             const name = JSON.stringify([
               place,
               strength,
@@ -179,7 +182,7 @@ describe("strength for running", () => {
   test("a week without running is the same with and without the step", () => {
     for (const days_per_week of [2, 3, 4]) {
       const p = p0({ days_per_week, strength_level: "advanced" });
-      expect(plan(p)).toEqual(before(p));
+      expect(planOnly(p)).toEqual(before(p));
       expect(hasRunnerPlaces(plan(p))).toBe(false);
     }
   });
@@ -310,7 +313,7 @@ const buildWeeks = (jumps: boolean) =>
               { ...place, session_minutes, primary_goal },
               { jumps },
             );
-            return { t: plan(p), old: before(p), name: JSON.stringify(p) };
+            return { p, t: plan(p), old: before(p), name: JSON.stringify(p) };
           }),
         ),
       ),
@@ -388,9 +391,11 @@ describe("what gives way, and where", () => {
           .filter((m) => m === "biceps" || m === "triceps"),
       );
     for (const jumps of [false, true])
-      for (const { t, old, name } of weeks(jumps))
-        expect([...muscles(t)].sort(), name).toEqual([...muscles(old)].sort());
-  });
+      for (const { p, old, name } of weeks(jumps))
+        expect([...muscles(planOnly(p))].sort(), name).toEqual(
+          [...muscles(old)].sort(),
+        );
+  }, 60_000);
 
   test("the inner thigh never takes the place of a hinge or a hip thrust", () => {
     const slot = (
@@ -456,16 +461,20 @@ describe("what gives way, and where", () => {
     );
     // Compared without the shin, which fills what time the jumps leave.
     const built = (x: PlannerProfile) =>
-      planTemplate(x, "rebuild", CATALOG, { shin_place: false });
+      planTemplate(x, "rebuild", CATALOG, {
+        shin_place: false,
+        balance: false,
+      });
     const t = built(p);
     const without = built({ ...p, run: { ...p.run!, jumps: false } });
     expect(patternsOf(t, "plyo")).toHaveLength(1);
-    // Every other place of the week is still there, none shorter.
+    // Every other place of the week is still there, none shorter; only the
+    // calves come in what time the jumps leave.
     const setsOf = (x: WeekTemplate) =>
       main(x).map((s) => [
         s.session_key,
         s.slots
-          .filter((y) => y.pattern !== "plyo")
+          .filter((y) => y.pattern !== "plyo" && y.pattern !== "calves")
           .reduce((n, y) => n + y.sets_target, 0),
       ]);
     expect(setsOf(t)).toEqual(setsOf(without));
@@ -511,7 +520,7 @@ describe("the shin (Kevin 23.12.2026)", () => {
         .map((slot) => ({ s, slot })),
     );
   const without = (p: PlannerProfile) =>
-    planTemplate(p, "rebuild", CATALOG, { shin_place: false });
+    planTemplate(p, "rebuild", CATALOG, { shin_place: false, balance: false });
 
   test("one small place in most weeks, never before a fast run while another day is free", () => {
     let normal = 0;
@@ -551,7 +560,7 @@ describe("the shin (Kevin 23.12.2026)", () => {
               preferred_exercise_ids: ["leg-extension"],
             });
             const old = without(p);
-            const t = plan(p);
+            const t = planOnly(p);
             const name = JSON.stringify([place, strength, session_minutes]);
             expect(shinIn(old), name).toHaveLength(0);
             if (shinIn(t).length === 0) continue;
@@ -614,9 +623,12 @@ describe("the shin (Kevin 23.12.2026)", () => {
       runner_places: true,
       shin_place: false,
     });
-    expect(planTemplate(p, "rebuild", CATALOG, storedPlacesOf(old))).toEqual(
-      old,
-    );
+    expect(
+      planTemplate(p, "rebuild", CATALOG, {
+        ...storedPlacesOf(old),
+        balance: false,
+      }),
+    ).toEqual(old);
     expect(shinIn(plan(p))).toHaveLength(1);
     expect(storedPlacesOf(plan(p)).shin_place).toBe(true);
   });

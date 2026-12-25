@@ -676,7 +676,11 @@ describe("weekly_sets_below_minimum and volume_below_range (G-11, R-F64-03/-04, 
   });
 
   test("ramp week: no volume hint for a group the ramp lowered (OR-61 Nr. 3); without the notice it would be one", () => {
-    const beginner = p0({ strength_level: "beginner", days_per_week: 3 });
+    const beginner = p0({
+      strength_level: "beginner",
+      days_per_week: 3,
+      session_minutes: 45,
+    });
     const t = plan(beginner, "rebuild");
     const scaffold = { ...scaffoldOf(beginner), template: t };
     const state = { ...standardStateFor(t, MON), plan_start_date: MON };

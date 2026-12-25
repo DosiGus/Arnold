@@ -358,12 +358,12 @@ describe("B01 to B37, one by one (E5 1.3)", () => {
   // strength days one heavy and one light leg day stay (G-2; E5 B12 "both
   // K-l" is aligned). Monday holds 3 + 2 = 5 leg sets, Thursday 2; the label
   // heavy is the planned upper bound of the template (OR-40).
-  test("B12 one heavy and one light leg day (OR-56, G-2)", () => {
+  test("B12 two strength days a week: legs on both, heavy on both (25.12.2026)", () => {
     const loads = tplOf("B12")
       .sessions.filter((s) => !s.supplementary)
       .map((s) => s.leg_load)
       .sort();
-    expect(loads).toEqual(["heavy", "light"]);
+    expect(loads).toEqual(["heavy", "heavy"]);
   });
 
   test("B13 half marathon in 6 weeks, 2 days, no running background: unrealistic, still run-walk, never adjacent", () => {
@@ -532,10 +532,10 @@ describe("B01 to B37, one by one (E5 1.3)", () => {
       expect(s.planned_min ?? s.budget_min).toBeLessThanOrEqual(45 * 1.2);
   });
 
-  test("B24 split legs: 11 + 12 on the two chains, the leg sets add up", () => {
+  test("B24 split legs: 12 + 11 on the two chains, the leg sets add up", () => {
     const t = tplOf("B02");
-    expect(t.weekly_sets.legs_front!.target).toBe(11);
-    expect(t.weekly_sets.legs_back!.target).toBe(12);
+    expect(t.weekly_sets.legs_front!.target).toBe(12);
+    expect(t.weekly_sets.legs_back!.target).toBe(11);
     expect(t.days.reduce((s, d) => s + d.leg_sets, 0)).toBe(23);
   });
 

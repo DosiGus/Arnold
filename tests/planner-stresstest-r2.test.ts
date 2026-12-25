@@ -403,7 +403,11 @@ describe("stresstest r2 C: an arm focus keeps the core in the week", () => {
       profile: { focus_muscle_groups: ["arms"], focus_detail: ["biceps"] },
     } as any);
     expect(specs.some((s) => s.patterns.join() === "core")).toBe(true);
-    const arm = specs.find((s) => s.extra?.primary_muscles_any?.length);
+    const arm = specs.find(
+      (s) =>
+        s.extra?.primary_muscles_any?.length &&
+        s.from_min !== Number.POSITIVE_INFINITY,
+    );
     expect(arm?.extra?.primary_muscles_any).toEqual(["biceps"]);
     // Without a fitting arm exercise this place is not created.
     expect(arm?.fallback).toBeNull();

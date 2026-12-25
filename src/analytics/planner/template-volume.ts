@@ -41,7 +41,7 @@ import {
   RUN_MINUTES_ASSUMED_PER_RUN,
   SECONDARY_GOAL_MUSCLE_BONUS,
   SESSION_CAP_FRACTIONAL,
-  SECONDARY_SET_WEIGHT,
+  SHOULDER_HELP_SET_WEIGHT,
   SETS_BELOW_MINIMUM_HINT,
   SLOT_SETS_FLOOR,
   TOLERANCE_MIN,
@@ -995,9 +995,9 @@ export function fitWeekSets(input: FitInput): Record<string, number> {
         // the shoulders' cap.
         (!focusGroup && dropOwnCompound(g)) ||
         (!focusGroup && dropAccessory(g, true)) ||
-        lowerOnce(g, 0, true, SECONDARY_SET_WEIGHT) ||
+        lowerOnce(g, 0, true, SHOULDER_HELP_SET_WEIGHT) ||
         // A hinge credits back as a primary muscle (lower_back): it gives way too.
-        lowerOnce(g, 0, true, SECONDARY_SET_WEIGHT, true) ||
+        lowerOnce(g, 0, true, SHOULDER_HELP_SET_WEIGHT, true) ||
         dropAccessory(g))
     );
     if (input.focus.includes(g)) continue;

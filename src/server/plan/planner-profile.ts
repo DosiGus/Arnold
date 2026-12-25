@@ -526,6 +526,7 @@ function startLoadReachOf(
       age_years: setup.person.age_years ?? null,
       experience,
       known: (known ?? {}) as KnownLoads,
+      pause: setup.training.strength_background?.pause ?? null,
     });
     if (reach < 30) out[exercise.exercise_id] = reach;
   }

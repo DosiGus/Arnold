@@ -234,16 +234,18 @@ const FULL = 1 - 1e-9;
 const groupsOf = (slot: RunnerSlotView) =>
   Object.entries(slot.credits) as Array<[VolumeGroup, number]>;
 
-/** Whether the week stays at every group's minimum without these sets. */
+/** Whether the week stays at the minimum of the group a slot trains without these sets. */
 function spare(
   view: RunnerWeekView,
   slot: RunnerSlotView,
   sets: number,
+  below = 0.5,
 ): boolean {
   return groupsOf(slot).every(([g, v]) => {
     const floor = view.floor[g];
-    if (floor === undefined) return true;
-    return (view.planned[g] ?? 0) - v * sets >= floor - 0.5;
+    // What a press only helps along holds no set of it back.
+    if (floor === undefined || v < FULL) return true;
+    return (view.planned[g] ?? 0) - v * sets >= floor - below;
   });
 }
 
@@ -414,7 +416,9 @@ export function runnerMovesFor(
         for (const sets of new Set([Math.min(most, 3), SLOT_SETS_FLOOR])) {
           const legs = legSets - (slot.leg ? slot.sets : 0) + sets;
           if (legPlace && legs > session.leg_cap) continue;
-          if (!spare(view, slot, slot.sets)) continue;
+          // The jumps are the user's own wish: a small place may go for them.
+          const below = need === "jump" && slot.role === "accessory" ? 2 : 0.5;
+          if (!spare(view, slot, slot.sets, below)) continue;
           // An adductor place only from what a group has beyond its need.
           if (
             need === "adductor" &&

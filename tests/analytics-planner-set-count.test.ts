@@ -41,7 +41,8 @@ describe("volumeGroupOf (AB-10, AB-11, W-10, W-19)", () => {
     expect(volumeGroupOf("lats", false)).toBe("back");
     expect(volumeGroupOf("upper_back", false)).toBe("back");
     expect(volumeGroupOf("traps", false)).toBe("back");
-    expect(volumeGroupOf("lower_back", false)).toBe("back");
+    // A squat or deadlift is no back set (25.12.2026).
+    expect(volumeGroupOf("lower_back", false)).toBeNull();
     expect(volumeGroupOf("shoulders", false)).toBe("shoulders");
     expect(volumeGroupOf("biceps", false)).toBe("arms");
     expect(volumeGroupOf("triceps", false)).toBe("arms");
@@ -86,9 +87,9 @@ describe("volumeGroupOf (AB-10, AB-11, W-10, W-19)", () => {
 });
 
 describe("fractionalSets (F22, R-F22-01 to R-F22-04)", () => {
-  test("primary 1.0, secondary 0.5 per set", () => {
+  test("primary 1.0, secondary 0.5 per set, the shoulders a third", () => {
     const result = fractionalSets([item("bench-press", 3)], muscles, false);
-    expect(result).toEqual({ chest: 3, shoulders: 1.5, arms: 1.5 });
+    expect(result).toEqual({ chest: 3, shoulders: 1, arms: 1.5 });
   });
 
   test("at most 1.0 per group and set (secondary muscles and primary overlap)", () => {
@@ -100,9 +101,9 @@ describe("fractionalSets (F22, R-F22-01 to R-F22-04)", () => {
           }
         : muscles(id);
     const result = fractionalSets([item("x", 2)], synthetic, false);
-    // Three arm muscles: 3 x 0.5 is capped at 1.0 per set. Two primary leg
+    // Three arm muscles that only help count half a set together. Two primary leg
     // muscles and a secondary one stay at 1.0 per set.
-    expect(result).toEqual({ arms: 2, legs: 2 });
+    expect(result).toEqual({ arms: 1, legs: 2 });
     for (const value of Object.values(result))
       expect(value).toBeLessThanOrEqual(2);
   });

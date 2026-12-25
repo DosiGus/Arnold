@@ -114,12 +114,15 @@ export function sessionsOf(
  */
 /**
  * Fields the dataset carries that `PlannedExercise` never shows: `slot_id` is
- * the server's alone (OR-09). Hold time and superset are shown since W1-03.
+ * the server's alone (OR-09), `load_confirmed` appears only where it is true. Hold time and superset are shown since W1-03.
  */
-const NOT_DISPLAYED: ReadonlySet<string> = new Set(["slot_id"]);
+const NOT_DISPLAYED: ReadonlySet<string> = new Set([
+  "slot_id",
+  "load_confirmed",
+]);
 type DisplayedField = Exclude<
   PlanItemField,
-  "preferred_weekday" | "cardio_finisher_min" | "slot_id"
+  "preferred_weekday" | "cardio_finisher_min" | "slot_id" | "load_confirmed"
 >;
 function targetValuesOf(item: ArnoldPlanItem) {
   const row = item as unknown as Record<string, unknown>;
@@ -146,6 +149,7 @@ export function plannedExercise(
     exercise_active: exercise?.status === "active",
     exercise_order: item.exercise_order,
     ...targetValuesOf(item),
+    ...(item.load_confirmed ? { load_confirmed: true as const } : {}),
     status: item.status,
     row_revision: item.row_revision,
   };

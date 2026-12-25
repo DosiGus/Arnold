@@ -2,7 +2,7 @@
  * Set counting of the planner (ARN-WP, W2-01; Handbuch 4.2, F22, F27, F106).
  * Two separate counts that must not be mixed up (U-a-6):
  * - `fractionalSets`: weekly volume per volume group, 1.0 for the group of a
- *   primary muscle, 0.5 per secondary muscle, at most 1.0 per group and set.
+ *   primary muscle, 0.5 for a group that only helps.
  * - `legSetsOf`: whole sets of every exercise with a leg muscle in
  *   `primary_muscles` (R-F27-01), no fractions, independent of `muscle_group`.
  * Unknown is not 0: a missing number of sets makes the result `null`.
@@ -12,6 +12,7 @@ import {
   HOLD_WORKING_SET_SHARE,
   LEG_MUSCLES,
   SECONDARY_SET_WEIGHT,
+  SHOULDER_HELP_SET_WEIGHT,
   WORKING_SET_RIR_MAX,
 } from "./constants.js";
 import { traitRowOf } from "./exercise-traits.js";
@@ -23,7 +24,8 @@ const OTHER_GROUP: Readonly<Record<string, VolumeGroup>> = {
   lats: "back",
   upper_back: "back",
   traps: "back",
-  lower_back: "back",
+  // lower_back is no group: a squat or deadlift loads it, but does not replace
+  // a row or a pulldown (25.12.2026; before, leg days filled the back's sets).
   shoulders: "shoulders",
   biceps: "arms",
   triceps: "arms",
@@ -121,7 +123,7 @@ export function legSetsOf(
 /**
  * Fractional weekly sets per volume group (F22, R-F22-01): the group of a
  * primary muscle gets 1.0 per set, a group reached only through secondary
- * muscles 0.5 per secondary muscle, at most 1.0 per group and set. All leg
+ * muscles 0.5 (shoulders a third), however many of them. The lower back is no group. All leg
  * muscles together give at most 1.0 per set. With `legSplit` the legs fall
  * into `legs_front` and `legs_back`; the first leg muscle decides the chain of
  * a primary credit, and their sum is the unsplit `legs` (R-F106-04). A group is `null` when an exercise touching it
@@ -149,7 +151,16 @@ export function fractionalSets(
         given = Math.min(weight, legCreditLeft);
         legCreditLeft -= given;
       } else {
-        given = Math.min(weight, 1 - (credit.get(group) ?? 0));
+        // Muscles that only help give their group half a set together (the
+        // shoulders a third), however many of them the catalog names (traps
+        // and upper back of a deadlift).
+        const most =
+          weight === 1
+            ? 1
+            : group === "shoulders"
+              ? SHOULDER_HELP_SET_WEIGHT
+              : SECONDARY_SET_WEIGHT;
+        given = Math.min(weight, most - (credit.get(group) ?? 0));
       }
       if (given > 0) credit.set(group, (credit.get(group) ?? 0) + given);
     };

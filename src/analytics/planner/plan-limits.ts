@@ -282,6 +282,15 @@ export function planLimitsOf(
       );
   }
 
+  if (
+    facts.strength_sessions > 0 &&
+    template.levels.strength !== "beginner" &&
+    profile.strength_last_training === "gt12m"
+  )
+    out.push(
+      "Nach deiner langen Pause schätzt Arnold die Startgewichte niedriger. Geht ein Satz leicht, nimm beim nächsten Mal mehr.",
+    );
+
   // Days.
   const units = facts.strength_sessions + facts.runs;
   out.push(...beginnerLines(template, facts));

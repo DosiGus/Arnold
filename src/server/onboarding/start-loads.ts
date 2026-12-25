@@ -59,6 +59,7 @@ function inputFor(
     age_years: profile.person.age_years ?? null,
     experience: profile.training.experience,
     known: profile.training.known_loads ?? {},
+    pause: profile.training.strength_background?.pause ?? null,
     level,
   };
 }
@@ -139,7 +140,7 @@ export function withStartLoads(
 /**
  * The three levels of the "Startgewichte" switch, per position whose stored
  * weight is the one Arnold fills in (`startLoadFor`), i.e. still Arnold's
- * estimate. A weight the user set to something else, or cleared, has no entry
+ * estimate. A weight the user set, confirmed (018) or cleared has no entry
  * (OBP-005).
  */
 export function loadEstimates(
@@ -163,6 +164,7 @@ export function loadEstimates(
       return lighter !== null &&
         normal !== null &&
         heavier !== null &&
+        !item.load_confirmed &&
         item.target_load_kg === normal
         ? [{ plan_item_id: item.plan_item_id, lighter, normal, heavier }]
         : [];

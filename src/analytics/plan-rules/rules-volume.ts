@@ -25,6 +25,7 @@ import {
   SESSION_WORKING_SETS_MAX,
   SETS_BELOW_MINIMUM_HINT,
   WEEKLY_SETS_HARD_CAP_NO_WISH,
+  roundHalfUp,
 } from "../planner/constants.js";
 import {
   fractionalSets,
@@ -139,18 +140,20 @@ export interface WeekValues {
 }
 
 /**
- * The positions as the checked week has them (W3-01c, like the runs of
- * OR-62 F1): a position bound to a template slot (`slot_id` of its own bound
+ * The positions as the checked week has them (W3-01c, like the runs of OR-62
+ * F1): a position bound to a template slot (`slot_id` of its own bound
  * session) that the user left as it was created (sets and RIR of the stored
- * standard week or of the template slot), in a session on its template
- * weekday, counts with the week's sets and RIR of that slot (ramp, F71
- * stages, lighter week, taper, `reentry_strength`, `start_low_volume`, the
- * heavy → light cap). A slot or session the week does not hold (skipped day
- * of a partial week, dropped unit) counts 0 sets. Only the first position of
- * a slot (session order, `exercise_order`) is the slot's own; a duplicate, a
- * changed or moved position, one without binding, and every position without
- * a week keep their stored values (cautious: own changes are measured as
- * stored). Keyed by `plan_item_id`; positions with stored values are absent.
+ * standard week or of the template slot) counts with the week's sets and RIR
+ * of that slot (ramp, F71 stages, lighter week, taper, `reentry_strength`,
+ * `start_low_volume`, the heavy → light cap). A slot or session the week does
+ * not hold (skipped day of a partial week, dropped unit) counts 0 sets.
+ * Another weekday alone changes no sets (25.12.2026): the reduced first weeks
+ * count for it as well. Only the first position of a slot (session order,
+ * `exercise_order`) is the slot's own; a duplicate, a changed position, one
+ * without binding, a session on another weekday whose own day the week does
+ * not hold, and every position without a week keep their stored values
+ * (cautious: own changes are measured as stored). Keyed by `plan_item_id`;
+ * positions with stored values are absent.
  */
 export function weekValuesOf(
   input: Pick<RuleInput, "plan" | "scaffold" | "week">,
@@ -199,7 +202,7 @@ export function weekValuesOf(
       }) => item.sets === x.sets_target && item.target_rir === x.target_rir;
       const standard = standardSlots.get(slot.slot_id);
       if (
-        moved ||
+        (moved && weekDay === undefined) ||
         !(asCreated(slot) || (standard !== undefined && asCreated(standard)))
       )
         continue;
@@ -533,7 +536,9 @@ const toleranceRule: PlanRule = {
         low = Math.min(low, wide.low);
         high = Math.max(high, wide.high);
       }
-      const above = sets > high + EPS;
+      // The target is the rounded sum, so thirds and halves above it are no
+      // set too many.
+      const above = roundHalfUp(sets) > high + EPS;
       if (above || sets < low - EPS)
         out.push(
           finding(
