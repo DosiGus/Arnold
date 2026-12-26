@@ -96,6 +96,11 @@ export interface RunPlanInput {
   readonly hr_zones?: HrZones | null;
   /** Long run only: the last 10–15 minutes faster. */
   readonly fast_finish?: boolean;
+  /**
+   * The one hard run of a taper week: the same intensity with this share of
+   * the repetitions (or of the minutes at threshold).
+   */
+  readonly work_share?: number | null;
   /** Alarm settings of the run profile; both on by default. */
   readonly alarms?: { readonly hr: boolean; readonly pace: boolean } | null;
 }
@@ -357,27 +362,19 @@ export function runWalkShortestMinutes(exp: RunExperience, level: number) {
   return (buffers + reps * (run + walk)) / 60;
 }
 
-/** Run-walk levels end before the session would exceed its largest total. */
-function runWalkLevel(exp: RunExperience, level: number) {
-  const { dims } = levelPlan("run_walk", exp, false);
-  let ceiling = 0;
-  for (let k = 1; k <= 200; k += 1) {
-    const step = stepLevels(dims, "together", k);
-    if (step.applied < k) break;
-    if (
-      runWalkTotalSeconds(exp, step.values.run, step.values.walk) >
-      RUN_WALK.max_minutes[exp] * 60
-    )
-      break;
-    ceiling = k;
-  }
-  const applied = Math.min(Math.max(0, Math.floor(level)), ceiling);
-  return {
-    values: stepLevels(dims, "together", applied).values,
-    applied,
-    ceiling,
-  };
-}
+/**
+ * Run-walk levels go on until the running part is at its longest; where all
+ * repetitions would exceed the session's largest total, there are fewer.
+ * After the last level the user runs without a break (`firstContinuousMinutes`).
+ */
+const runWalkLevel = (exp: RunExperience, level: number) =>
+  stepLevels(levelPlan("run_walk", exp, false).dims, "together", level);
+
+/** Repetitions of a run-walk unit that fit into its largest total. */
+const runWalkMostReps = (exp: RunExperience, run: number, walk: number) =>
+  Math.floor(
+    (RUN_WALK.max_minutes[exp] * 60 - 2 * RUN_WALK_BUFFER_S) / (run + walk),
+  );
 
 function resolveLevel(
   type: RunType,
@@ -465,6 +462,7 @@ interface Context {
   minutes: number | null;
   meters: number | null;
   readonly fastFinish: boolean;
+  readonly workShare: number | null;
   readonly builder: Builder;
   readonly notes: RunPlanNote[];
   readonly adjustments: RunPlanAdjustment[];
@@ -563,6 +561,9 @@ function fitReps(
   fixed: number,
   standard: number,
 ): number {
+  // At least two: one repetition alone is no interval session.
+  if (ctx.workShare !== null)
+    return Math.max(2, Math.round(standard * ctx.workShare));
   const requested = requestedSeconds(ctx);
   if (requested === null) return standard;
   const fitted = clamp(
@@ -778,6 +779,8 @@ function buildTempo(ctx: Context) {
         `Schwellenteil ${span.min} bis ${span.max} Minuten für diese Erfahrung.`,
       );
   }
+  if (ctx.workShare !== null)
+    minutes = Math.max(5, Math.round(minutes * ctx.workShare));
   const b = ctx.builder;
   b.add(KIND.warmup, secs(warm), WARMUP_TARGET);
   b.add(
@@ -974,12 +977,10 @@ function buildRunWalk(ctx: Context) {
   const run = info.values.run;
   const walk = info.values.walk;
   const fixed = 2 * RUN_WALK_BUFFER_S;
-  let reps = RUN_WALK.reps[exp];
+  const most = runWalkMostReps(exp, run, walk);
+  let reps = Math.min(RUN_WALK.reps[exp], most);
   const requested = requestedSeconds(ctx);
   if (requested !== null) {
-    const most = Math.floor(
-      (RUN_WALK.max_minutes[exp] * 60 - fixed) / (run + walk),
-    );
     const least = Math.max(
       3,
       Math.ceil((RUN_WALK.min_minutes * 60 - fixed) / (run + walk)),
@@ -1346,6 +1347,7 @@ export function buildRunPrescription(input: RunPlanInput): RunPlan {
     minutes: minutes === null ? null : Math.max(1, Math.round(minutes)),
     meters: metersAsked === null ? null : Math.max(1, Math.round(metersAsked)),
     fastFinish: input.fast_finish === true,
+    workShare: input.work_share ?? null,
     builder,
     notes: [],
     adjustments: [],

@@ -160,20 +160,18 @@ export function checkRunWeek(
   // Owner 22./23.12.2026: the user's number of runs stays, also after little
   // running. Easy runs at their minimum are the smallest such week, also
   // above the lower volume; runs planned before stay as they are.
-  const smallest =
-    context.phase !== "taper" &&
-    runs.every((r) =>
-      r.fixed
-        ? true
-        : r.minutes !== null &&
-          !isHardRun(r.run_type) &&
-          // The others have no minutes to cut (free run, strides) or, as
-          // run-walk, only whole repetitions.
-          ((r.run_type !== "base" && r.run_type !== "recovery") ||
-            r.minutes <=
-              CONTINUOUS_MINUTES[r.run_type].span[context.experience].min +
-                EPS),
-    );
+  // The taper keeps its one short hard run beside them (F47).
+  const smallest = runs.every((r) =>
+    r.fixed
+      ? true
+      : r.minutes !== null &&
+        (context.phase === "taper" || !isHardRun(r.run_type)) &&
+        // The others have no minutes to cut (free run, strides) or, as
+        // run-walk, only whole repetitions.
+        ((r.run_type !== "base" && r.run_type !== "recovery") ||
+          r.minutes <=
+            CONTINUOUS_MINUTES[r.run_type].span[context.experience].min + EPS),
+  );
   const cap = smallest
     ? Math.max(context.volume.minutes, total.total)
     : context.volume.minutes;
@@ -375,7 +373,7 @@ export function checkRunWeek(
 
   /* long run: share of the week (limit by number of runs) and growth */
   const longs = runs.filter((r) => r.run_type === "long");
-  const shareMax = longShareMax(runs.length);
+  const shareMax = longShareMax(runs.length, context.experience);
   const sharePct = Math.round(shareMax * 100);
   const shareOver = longs.filter(
     (r) =>

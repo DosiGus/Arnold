@@ -406,6 +406,31 @@ describe("focus of the run week (E5 W4-5, Fehler 3)", () => {
     expect(buildWeekSetup(data, "2026-06-03").input.focus).toBe("strength");
   });
 
+  it("the run week knows since when the plan runs and how long its runs are", async () => {
+    const { data, plan } = await activeFitRunPlan();
+    const input = (over: typeof data) =>
+      buildWeekSetup(over, "2026-06-24", undefined, "Europe/Berlin").input;
+    expect(input(data).block_start).toBe("2026-06-01");
+    // A newer version of the same plan does not start the block again.
+    const newer = {
+      ...data,
+      plans: [
+        ...data.plans.map((p) =>
+          p.plan_version_id === plan.plan_version_id
+            ? { ...p, activated_at_utc: "2026-06-20T08:00:00.000Z" }
+            : p,
+        ),
+        {
+          ...plan,
+          plan_version_id: "older",
+          status: "superseded" as const,
+        },
+      ],
+    } as typeof data;
+    expect(input(newer).block_start).toBe("2026-06-01");
+    expect(input(data).plan_minutes).toBeGreaterThan(0);
+  });
+
   it("keeps defaultFocus for plans without a scaffold", async () => {
     const { data } = await activeFitRunPlan();
     const old = {

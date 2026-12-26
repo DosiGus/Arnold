@@ -1,5 +1,10 @@
 import type { RunEnvironment, RunType } from "../../shared/run-contract.js";
-import { compareDate } from "../period.js";
+import { compareDate, daysBetween } from "../period.js";
+import {
+  FIRST_CONTINUOUS_RUN_MIN,
+  FIRST_CONTINUOUS_RUN_STEP_MAX,
+  FIRST_CONTINUOUS_RUN_TARGET,
+} from "../planner/constants.js";
 import { decoupling, runFulfilment } from "./metrics/run.js";
 import type { RunInput, RunSegmentInput } from "./metrics/types.js";
 import { RUN_TYPE_RPE, type RunExperience } from "./catalog.js";
@@ -78,6 +83,11 @@ export interface LevelDecision {
    * danach?" is missing for the step up (Arnold asks; `pain_next_day`).
    */
   readonly ask_pain_next_day: boolean;
+  /**
+   * Run-walk: the last level went well (R-F96-06), from now on the unit is
+   * an easy run without walking breaks (`firstContinuousMinutes`).
+   */
+  readonly runs_continuously: boolean;
 }
 
 export interface AdaptationInput {
@@ -194,6 +204,49 @@ export function decouplingPercent(run: AdaptationRun): number | null {
   return value === null ? null : value.percent;
 }
 
+/** The runs without walking breaks since the last run-walk unit, newest first. */
+function continuousSince(history: readonly AdaptationRun[]) {
+  const runs = completed(history).sort(newestFirst);
+  const last = runs.findIndex((run) => run.run_type === "run_walk");
+  return runs
+    .slice(0, Math.max(0, last))
+    .filter(
+      (run) =>
+        CONTINUOUS_AFTER_WALK.includes(run.run_type) &&
+        run.timer_s !== null &&
+        run.timer_s >= FIRST_CONTINUOUS_RUN_MIN[0] * 60,
+    );
+}
+const CONTINUOUS_AFTER_WALK: readonly RunType[] = ["base", "long", "strides"];
+
+/**
+ * Minutes of the next runs after the last run-walk level (R-F96-06): the
+ * first one 20 minutes without a break, then at most 3 minutes more for every
+ * run done (two of them count a week) up to 30. Null from there on: then the
+ * week's volume lengthens it like any easy run. Runs that felt hard keep the
+ * length.
+ */
+export function firstContinuousMinutes(
+  history: readonly AdaptationRun[],
+  today: string,
+): number | null {
+  const runs = continuousSince(history);
+  if (runs.length === 0) return FIRST_CONTINUOUS_RUN_MIN[1];
+  const longest = Math.max(...runs.map((run) => run.timer_s! / 60));
+  if (longest >= FIRST_CONTINUOUS_RUN_TARGET) return null;
+  const expected = RUN_TYPE_RPE.base.expected!;
+  const well = runs.filter(
+    (run) =>
+      daysBetween(run.workout_date_local, today) <= 7 &&
+      (run.rpe ?? expected) < expected + ADAPT_BACK_RPE_OVER,
+  ).length;
+  return Math.min(
+    FIRST_CONTINUOUS_RUN_TARGET,
+    Math.max(FIRST_CONTINUOUS_RUN_MIN[1], Math.floor(longest)) +
+      Math.min(ADAPT_RUNS, well) * FIRST_CONTINUOUS_RUN_STEP_MAX,
+  );
+}
+
 export function adaptRunLevel(input: AdaptationInput): LevelDecision {
   const type = input.run_type;
   const previous = Math.max(0, Math.floor(input.level));
@@ -227,6 +280,7 @@ export function adaptRunLevel(input: AdaptationInput): LevelDecision {
     decoupling_percent: null,
     suggest_walk_breaks: false,
     ask_pain_next_day: false,
+    runs_continuously: false,
     ...extra,
   });
 
@@ -234,6 +288,15 @@ export function adaptRunLevel(input: AdaptationInput): LevelDecision {
   if (ceiling === 0 || expected === null) {
     reasons.push("Diese Laufart wird nicht in Stufen gesteigert.");
     return decide("hold");
+  }
+  if (
+    type === "run_walk" &&
+    previous >= ceiling &&
+    runs.length > 0 &&
+    continuousSince(input.history).length > 0
+  ) {
+    reasons.push("Du läufst jetzt ohne Gehpausen durch.");
+    return decide("hold", { runs_continuously: true });
   }
   if (runs.length < ADAPT_RUNS) {
     reasons.push(
@@ -322,7 +385,13 @@ export function adaptRunLevel(input: AdaptationInput): LevelDecision {
     );
 
   if (next && blockers.length === 0) {
-    if (previous >= ceiling) {
+    if (previous >= ceiling && walk?.decision === "next") {
+      reasons.push(
+        "Die letzte Lauf-Geh-Stufe ist zweimal gut geschafft: Jetzt läufst du ohne Gehpausen durch, zuerst kurz.",
+      );
+      return decide("hold", { ...extra, runs_continuously: true });
+    }
+    if (previous >= ceiling && !walk) {
       reasons.push("Zweimal gut erfüllt, aber die höchste Stufe ist erreicht.");
       return decide("hold", extra);
     }

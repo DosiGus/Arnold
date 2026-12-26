@@ -41,10 +41,12 @@ import {
   MAX_HARD_RUNS_BASE_PHASE,
   PLANNER_TARGET_RIR_MAX,
   PLYO_BLOCK_WEEKS,
+  POST_RACE_EASED_DAYS,
   POST_RACE_FIRST_RUN_MAX_MIN,
   POST_RACE_NO_HARD_DAYS,
   POST_RACE_VOLUME_FACTOR,
   RACE_EVE_RUN_MIN,
+  RACE_LAST_DAYS_RUN_MAX_MIN,
   RAMP_SETS_PER_EXERCISE,
   RAMP_WEEKS,
   READINESS_LIGHTER_SETS_FACTOR,
@@ -82,6 +84,8 @@ import {
   type RaceDistance,
   raceSlot,
   racePhaseOf,
+  lastLongDaysBefore,
+  runLengthLevelOf,
   runWalkMinutes,
 } from "./template-runs.js";
 import { isShinPlace } from "./template-runner.js";
@@ -399,6 +403,8 @@ export function planWeek(
 
   const strengthLevel = template.levels.strength;
   const runLevel = template.levels.run;
+  const runLengths =
+    runLevel === null ? null : runLengthLevelOf(profile?.run, runLevel);
   const unitsOn = (weekday: number) => {
     const td = template.days[weekday - 1]!;
     return (
@@ -471,9 +477,13 @@ export function planWeek(
 
   // ---------------------------------------------- after the race (F103, G-8)
   // B-07 (W2-09b): a known race day before this week locks it as well.
-  const postRace: { day: number; n: number } | null =
+  const postRace: { day: number; n: number; eased: number } | null =
     raceDay !== null && raceDist !== null && raceDay <= sunday
-      ? { day: raceDay, n: POST_RACE_NO_HARD_DAYS[raceDist] }
+      ? {
+          day: raceDay,
+          n: POST_RACE_NO_HARD_DAYS[raceDist],
+          eased: POST_RACE_EASED_DAYS[raceDist],
+        }
       : state.days_since_race !== null
         ? {
             day: today - state.days_since_race,
@@ -481,11 +491,18 @@ export function planWeek(
             n: POST_RACE_NO_HARD_DAYS[
               state.last_race_distance ?? "half_marathon"
             ],
+            eased:
+              POST_RACE_EASED_DAYS[state.last_race_distance ?? "half_marathon"],
           }
         : null;
   const postRaceLocked = (d: number) =>
     postRace !== null && d > postRace.day && d <= postRace.day + postRace.n;
   const postRaceWeek = days.some(postRaceLocked);
+  // The week behind the locked days is not a full one yet (R-F103-04).
+  const postRaceEased =
+    !postRaceWeek &&
+    postRace !== null &&
+    days.some((d) => d > postRace.day && d <= postRace.day + postRace.eased);
 
   // ---------------------------------------------- other week states
   const hasRuns = template.runs.length > 0;
@@ -561,13 +578,15 @@ export function planWeek(
       inTaperWindow(d) && (taperFactor ?? false),
       reentryRunFactor ?? false,
       postRaceWeek && POST_RACE_VOLUME_FACTOR,
+      postRaceEased && POST_RACE_VOLUME_FACTOR * (1 + VOLUME_GROWTH_MAX),
     );
 
   // ---------------------------------------------- max hard runs and units (F44, F83)
   let maxHardRuns = template.max_hard_runs;
   if (phase === "base")
     maxHardRuns = Math.min(maxHardRuns, MAX_HARD_RUNS_BASE_PHASE);
-  if (phase === "taper") maxHardRuns = Math.min(maxHardRuns, 1);
+  if (phase === "taper" || postRaceEased)
+    maxHardRuns = Math.min(maxHardRuns, 1);
   if (physicalEarly) maxHardRuns = Math.min(maxHardRuns, 1);
   if (
     lighter === "overload" ||
@@ -594,6 +613,11 @@ export function planWeek(
     raceDay !== null &&
     d < raceDay &&
     raceDay - d < TAPER_LAST_HARD_DAYS_BEFORE;
+  const longLockedOn = (d: number) =>
+    raceDay !== null &&
+    raceDist !== null &&
+    d < raceDay &&
+    raceDay - d < lastLongDaysBefore(raceDist);
   const hardLockedOn = (d: number) =>
     maxHardRuns === 0 || first28(d) || postRaceLocked(d) || nearRace(d);
   const heavyLockedOn = (d: number) =>
@@ -693,7 +717,9 @@ export function planWeek(
         }
         if (run.counts_as_hard && hardLockedOn(d)) run = easyOf(run);
         // Last 2 days before the race only easy (R-F47-04); after it easy (R-F103-03).
-        if (run.long && (nearRace(d) || postRaceLocked(d))) run = easyOf(run);
+        // The last long run lies ten days or more before the race (R-F47-06).
+        if (run.long && (longLockedOn(d) || postRaceLocked(d)))
+          run = easyOf(run);
         if (!runWalkReentry && runFactor < 1) {
           // K2 / B-09 (OR-51): in the taper and the re-entry a long run that
           // the factor pushes under its minimum becomes `base`.
@@ -701,14 +727,14 @@ export function planWeek(
             run.long &&
             reentryOrTaper(d) &&
             Math.floor(run.minutes * runFactor) <
-              typeMinimum(run.run_type, runLevel)
+              typeMinimum(run.run_type, runLengths)
           )
             run = easyOf(run);
           // Volume factor (F46, F47, F103); never under the minimum of the run type (R-F47-03, U-a-42).
           run.minutes = Math.min(
             run.minutes,
             Math.max(
-              typeMinimum(run.run_type, runLevel),
+              typeMinimum(run.run_type, runLengths),
               Math.floor(run.minutes * runFactor),
             ),
           );
@@ -719,8 +745,11 @@ export function planWeek(
         // OR-71 (W3-09c): a run the cap shortens is `downgraded`, so the
         // check counts it with the week's minutes (effectiveRuns), not with
         // the stored template length.
+        // Two days before the race a short easy run at most (R-F47-04).
+        if (nearRace(d) && run.minutes > RACE_LAST_DAYS_RUN_MAX_MIN)
+          run = easyOf(run, RACE_LAST_DAYS_RUN_MAX_MIN);
         if (singleCap !== null && !run.is_race && run.minutes > singleCap) {
-          if (run.long && singleCap < typeMinimum(run.run_type, runLevel))
+          if (run.long && singleCap < typeMinimum(run.run_type, runLengths))
             run = easyOf(run);
           run = { ...run, minutes: singleCap, downgraded: true };
         }
@@ -815,7 +844,8 @@ export function planWeek(
 
   // First run after the race: easy, at most 30 min (R-F103-03).
   if (postRace !== null) {
-    const first = live.find((x) => x.day > postRace.day && x.runs.length > 0);
+    // Only while the recovery lasts: later no run is the first one after it.
+    const first = live.find((x) => postRaceLocked(x.day) && x.runs.length > 0);
     if (first)
       first.runs = first.runs.map((r) =>
         r.minutes > POST_RACE_FIRST_RUN_MAX_MIN || r.counts_as_hard || r.long
@@ -840,10 +870,10 @@ export function planWeek(
     const total = plain.reduce((s, r) => s + r.minutes, 0);
     if (total > cap && total > 0) {
       const f = cap / total;
-      const easyMin = typeMinimum("base", runLevel);
+      const easyMin = typeMinimum("base", runLengths);
       for (const r of plain) {
         const scaled = Math.floor(r.minutes * f);
-        const min = typeMinimum(r.run_type, runLevel);
+        const min = typeMinimum(r.run_type, runLengths);
         // Click test 23.12.2026: a run with intervals has no minimum and
         // was cut to a few minutes, while the long run kept its own and so
         // all of its length. After a week with little running both are an

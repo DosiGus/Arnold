@@ -206,7 +206,7 @@ export class RunWeekService {
   ): Promise<ScheduleRunWeekResponse> {
     const data = await this.runs.options.store.read();
     const today = localDay(this.clock()().toISOString(), input.timezone);
-    const setup = buildWeekSetup(data, today, input.focus);
+    const setup = buildWeekSetup(data, today, input.focus, input.timezone);
     const schedule = proposeWeek(setup, input.pain_next_day);
     return ScheduleRunWeekResponseSchema.parse({
       ok: true,
@@ -240,7 +240,12 @@ export class RunWeekService {
       clock: this.clock(),
       build: (dataset, now) => {
         const today = localDay(now, input.timezone);
-        const setup = buildWeekSetup(dataset, today, input.focus);
+        const setup = buildWeekSetup(
+          dataset,
+          today,
+          input.focus,
+          input.timezone,
+        );
         const schedule = proposeWeek(setup, input.pain_next_day);
         if (previewHash(setup, schedule) !== input.preview_hash)
           throw new WriteError(
@@ -339,7 +344,7 @@ export class RunWeekService {
     const active = activeRunPlan(data);
     const to = addDays(today, WINDOW_DAYS - 1);
     const setup = data.runProfiles[0]
-      ? buildWeekSetup(data, today, input.focus)
+      ? buildWeekSetup(data, today, input.focus, input.timezone)
       : null;
     const context = setup ? weekContext(setup.input) : null;
     const plan = planUnits(data, today, to, today, input.timezone, [
@@ -422,7 +427,7 @@ export class RunWeekService {
     const suggestions: RunWeekResponse["suggestions"] = [];
     if (to >= today) {
       try {
-        const setup = buildWeekSetup(data, today, undefined);
+        const setup = buildWeekSetup(data, today, undefined, input.timezone);
         const schedule = proposeWeek(setup);
         // A run called off does not come back by itself; planning the week
         // anew (`schedule_run_week`) may still propose it.

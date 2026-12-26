@@ -20,7 +20,9 @@
 import type { RunType } from "../../shared/run-contract.js";
 import {
   ASSUMED_EASY_PACE_S_PER_KM,
+  BEGINNER_UNDER_MONTHS,
   CONTINUOUS_MINUTES,
+  runExperience,
 } from "../running/catalog.js";
 import { standardRunPlan } from "../running/prescription.js";
 import { intenseMinutes } from "../running/week-check.js";
@@ -60,6 +62,8 @@ import {
   LONG_RUN_FROM_MIN_EXPERIENCED,
   TOLERANCE_SHARE,
   TAPER,
+  EASY_RUN_USUAL_MAX_MIN,
+  TAPER_LAST_LONG_DAYS_BEFORE,
   TAPER_MIN_RUN_SHARE,
   VOLUME_GROWTH_LOW_BASE_BELOW_MIN,
   VOLUME_GROWTH_LOW_BASE_MAX_ADD,
@@ -79,6 +83,7 @@ import type {
   IsoWeekday,
   Level,
   Place,
+  PlannerProfile,
   PrimaryGoal,
   Priority,
   RunGoal,
@@ -193,6 +198,46 @@ export function runFocusOf(
   };
 }
 
+/**
+ * Whose run lengths a plan gets (26.12.2026): the way the run week reads the
+ * profile (`runExperience`), so the plan card and the first week name the
+ * same minutes. The planner's two stages stay for everything else. After a
+ * break of more than three months a beginner's lengths, as the run week
+ * starts then. A profile without `experience_months` (a plan built before)
+ * keeps the lengths of its stage.
+ */
+export function runLengthLevelOf(
+  run:
+    | Pick<
+        NonNullable<PlannerProfile["run"]>,
+        "base_minutes_per_week" | "run_gap" | "experience_months"
+      >
+    | null
+    | undefined,
+  run_level: Level,
+): Level {
+  if (run?.experience_months === undefined || run_level === "beginner")
+    return run_level;
+  if (run.run_gap === "3to12m" || run.run_gap === "gt12m") return "beginner";
+  return runExperience({
+    // "Experienced" means at least a year (`effectiveRunProfile`).
+    running_experience_months: run.experience_months ?? BEGINNER_UNDER_MONTHS,
+    base_minutes_per_week: run.base_minutes_per_week,
+  });
+}
+
+/**
+ * Longest a normal run on its own day may get. The minutes per training are
+ * the strength block's (owner, 05.12.2026), so they never cap a run: up to
+ * an hour (short runs last about 40 to 60 minutes), or the minutes if they
+ * are more.
+ */
+export const ownRunBudget = (sessionMinutes: number, level: Level): number =>
+  Math.max(
+    sessionMinutes,
+    Math.min(EASY_RUN_USUAL_MAX_MIN, CONTINUOUS_MINUTES.base.span[level].max),
+  );
+
 /** Budget of the long run (R-F101-02, U-b-5): the user's limit, else `max(session_minutes, 90)`. */
 export const longRunBudget = (
   sessionMinutes: number,
@@ -288,6 +333,10 @@ export function taperWeek(input: {
   return { factor, min_runs: taperMinRuns(input.usual_runs) };
 }
 
+/** Days before a race from which on no long run lies (R-F47-06); a shorter taper sets it. */
+export const lastLongDaysBefore = (distance: RaceDistance): number =>
+  Math.min(TAPER_LAST_LONG_DAYS_BEFORE, TAPER[distance].days);
+
 /** At least 80 % of the usual runs, rounded up (R-F47-04, U-a-33). */
 export const taperMinRuns = (usualRuns: number): number =>
   Math.ceil(TAPER_MIN_RUN_SHARE * usualRuns - 1e-9);
@@ -302,6 +351,13 @@ export interface TemplateRunsInput {
   readonly priority: Priority;
   /** Resolved run level (unknown → beginner, R-F1-08). */
   readonly run_level: Level;
+  /** Whose lengths the runs get (`runLengthLevelOf`); absent = `run_level`. */
+  readonly length_level?: Level;
+  /**
+   * Longest normal run on its own day (`ownRunBudget`); absent = the session
+   * minutes, as in plans built before 26.12.2026.
+   */
+  readonly own_run_budget_min?: number;
   readonly run_goal: RunGoal | null;
   /** Stresstest 14: the goal's focus without a race; absent = none. */
   readonly run_focus?: RunFocus;
@@ -459,6 +515,8 @@ function lowerTo(drafts: Draft[], limit: number, order: Draft[][]) {
  */
 export function planTemplateRuns(input: TemplateRunsInput): TemplateRuns {
   const level = input.run_level;
+  const lengths = input.length_level ?? level;
+  const ownBudget = input.own_run_budget_min ?? input.session_minutes;
   const cap = singleRunCap(input.longest_run_min);
   const longBudget = longRunBudget(
     input.session_minutes,
@@ -624,15 +682,15 @@ export function planTemplateRuns(input: TemplateRunsInput): TemplateRuns {
     // so the long run is never the shortest of the week.
     const longMax = input.long_run_minutes_max;
     const otherBudget = Math.min(
-      input.session_minutes,
+      ownBudget,
       longMax ?? Number.POSITIVE_INFINITY,
     );
     let n = 0;
     for (let i = 0; i < hard; i++) {
       const type = hardTypes[i % hardTypes.length]!;
-      const std = standardOf(type, level);
+      const std = standardOf(type, lengths);
       const span = isContinuous(type)
-        ? CONTINUOUS_MINUTES[type].span[level]
+        ? CONTINUOUS_MINUTES[type].span[lengths]
         : null;
       const max = Math.min(
         span?.max ?? std.total,
@@ -648,13 +706,13 @@ export function planTemplateRuns(input: TemplateRunsInput): TemplateRuns {
         min,
         max,
         planned: clamp(std.total, min, max),
-        budget: input.session_minutes,
+        budget: ownBudget,
         work: std.work,
       });
     }
     for (let i = hard + (long ? 1 : 0); i < own; i++)
       drafts.push(
-        easyDraft(`R${++n}`, level, cap, otherBudget, {
+        easyDraft(`R${++n}`, lengths, cap, otherBudget, {
           placement,
           // Without a hard run the easy runs may grow to their span, so the
           // long run keeps its length (long share, F48).
@@ -670,9 +728,14 @@ export function planTemplateRuns(input: TemplateRunsInput): TemplateRuns {
           }),
         );
     if (long) {
-      const span = CONTINUOUS_MINUTES.long.span[level];
+      const span = CONTINUOUS_MINUTES.long.span[lengths];
+      // Ten runs or fewer in three months: the shortest long run first.
+      const start =
+        input.length_level !== undefined && input.regular_runner === false
+          ? span.min
+          : span.def;
       const max = Math.min(
-        cap ?? span.def,
+        cap ?? start,
         longBudget,
         Math.max(span.max, HM_PEAK_LONG_MAX_MIN),
       );

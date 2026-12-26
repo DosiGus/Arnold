@@ -306,6 +306,13 @@ export interface PlannerProfile {
      * absent or null = unknown.
      */
     runs_regularly?: boolean | null;
+    /**
+     * Months of running as the setup's answer names them at least (12 or 36,
+     * null = under a year or not said). Sets the run lengths of the plan the
+     * way the run week reads them (`runLengthLevelOf`); absent = a plan from
+     * before 26.12.2026, whose lengths stay as they were built.
+     */
+    experience_months?: number | null;
     /** Kevin 23.12.2026: the user said yes to jumps; absent = not asked or no. */
     jumps?: boolean;
   } | null;

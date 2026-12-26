@@ -16,8 +16,11 @@ import {
 } from "../../analytics/period.js";
 import {
   BEGINNER_UNDER_MONTHS,
+  isHardRun,
   openPlanUnits,
+  planStartMinutes,
   referenceTempoZones,
+  runExperience,
   runSteps,
   scheduleRunWeek,
   strengthDays,
@@ -50,7 +53,10 @@ import type {
 } from "../../shared/run-contract.js";
 import { runCardName } from "../../shared/run-card-text.js";
 import { sessionsOfVersion } from "../plan/adjustment-rules.js";
-import { MAX_HARD_RUNS_STRENGTH_FOCUS } from "../../analytics/planner/constants.js";
+import {
+  MAX_HARD_RUNS_STRENGTH_FOCUS,
+  POST_RACE_NO_HARD_DAYS,
+} from "../../analytics/planner/constants.js";
 import { fingerprint, WriteError } from "../workout/infrastructure.js";
 import { runInputs } from "./analysis.js";
 import { localDay, plannedTotals, referenceOf } from "./views.js";
@@ -249,6 +255,31 @@ export const weekSessionInputs = (
     growth: growth.get(s.session_id) ?? null,
   }));
 
+/**
+ * The first day the active plan holds: the earliest activation of its family,
+ * so a new version during the block does not start the block again. Null
+ * without an active plan.
+ */
+function planSince(
+  data: ArnoldDataset,
+  timezone: string,
+  version_id?: string,
+): string | null {
+  const plan = activePlan(data);
+  if (!plan) return null;
+  const first = data.plans
+    .filter(
+      (p) =>
+        p.plan_family_id === plan.plan_family_id &&
+        p.activated_at_utc !== null &&
+        p.status !== "temporary" &&
+        (version_id === undefined || p.plan_version_id === version_id),
+    )
+    .map((p) => p.activated_at_utc!)
+    .sort()[0];
+  return first === undefined ? null : localDay(first, timezone);
+}
+
 /** The planner input for a window starting today, from the stored data. */
 export function plannerInput(
   data: ArnoldDataset,
@@ -257,8 +288,10 @@ export function plannerInput(
   sessions: readonly WeekSessionInput[],
   fixed_runs: readonly FixedRunInput[],
   focus?: TrainingFocus,
+  timezone?: string,
 ): WeekPlannerInput {
   const strength = strengthDays(data);
+  const active = activeRunPlan(data);
   const zones = referenceTempoZones(referenceOf(profile), today);
   return {
     today,
@@ -271,7 +304,12 @@ export function plannerInput(
     fixed_runs,
     paces: zones.value,
     hr_zones: null,
-    plan_runs: (activeRunPlan(data)?.sessions ?? []).map((s) => ({
+    block_start: timezone === undefined ? null : planSince(data, timezone),
+    plan_minutes: planStartMinutes(
+      active?.sessions ?? [],
+      runExperience(profile),
+    ),
+    plan_runs: (active?.sessions ?? []).map((s) => ({
       run_type: s.run_type,
       level: s.template.level,
     })),
@@ -348,6 +386,7 @@ export function buildWeekSetup(
   data: ArnoldDataset,
   today: string,
   focus?: TrainingFocus,
+  timezone?: string,
 ): WeekSetup {
   const profile = effectiveRunProfile(data);
   if (!profile)
@@ -411,6 +450,7 @@ export function buildWeekSetup(
     todo,
     fixed_runs,
     focus ?? scaffoldFocus(active.plan) ?? undefined,
+    timezone,
   );
   return {
     today,
@@ -627,17 +667,11 @@ function openUnitsOfWeek(
   // A past week only counts when this very version held it from its start;
   // the running week counts from the day the plan began.
   const past = compareDate(week_end, today) < 0;
-  const first = data.plans
-    .filter(
-      (p) =>
-        p.plan_family_id === plan.plan_family_id &&
-        p.activated_at_utc !== null &&
-        p.status !== "temporary" &&
-        (!past || p.plan_version_id === plan.plan_version_id),
-    )
-    .map((p) => p.activated_at_utc!)
-    .sort()[0]!;
-  const since = localDay(first, timezone);
+  const since = planSince(
+    data,
+    timezone,
+    past ? plan.plan_version_id : undefined,
+  )!;
   if (past && compareDate(since, week_start) > 0) return [];
 
   const runs = activeRunPlan(data)?.sessions ?? [];
@@ -673,7 +707,18 @@ function openUnitsOfWeek(
   const cardioSession = new Map(
     (data.cardioResults ?? []).map((r) => [r.workout_id, r.session_id]),
   );
+  const profile = data.runProfiles[0];
   const open = openPlanUnits({
+    race:
+      profile && profile.goal !== "fitness" && profile.race_date !== null
+        ? {
+            date: profile.race_date,
+            until: addDays(
+              profile.race_date,
+              POST_RACE_NO_HARD_DAYS[profile.goal],
+            ),
+          }
+        : null,
     week_start,
     today,
     since,
@@ -685,6 +730,7 @@ function openUnitsOfWeek(
         name: runCardName(s.session_name, s.run_type),
         weekday: s.preferred_weekday,
         order: s.session_order,
+        demanding: isHardRun(s.run_type) || s.run_type === "long",
       })),
       ...cardio.map((s) => ({
         kind: "cardio" as const,

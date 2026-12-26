@@ -54,6 +54,13 @@ export function canonical(value: unknown): string {
   return JSON.stringify(value);
 }
 
+/** `experience_months` only repeats an answer: a draft from before it stays valid. */
+function answersOf(profile: PlannerProfile): PlannerProfile {
+  if (!profile.run) return profile;
+  const { experience_months: _months, ...run } = profile.run;
+  return { ...profile, run };
+}
+
 /**
  * R-F77-01: sha256 over the canonical JSON of the profile, with the set
  * fields sorted first (Festlegungen zu 4.3 Nr. 4), so the order in which
@@ -61,7 +68,7 @@ export function canonical(value: unknown): string {
  */
 export function inputsHash(profile: PlannerProfile): string {
   return createHash("sha256")
-    .update(canonical(normalizedProfile(profile)))
+    .update(canonical(answersOf(normalizedProfile(profile))))
     .digest("hex");
 }
 
