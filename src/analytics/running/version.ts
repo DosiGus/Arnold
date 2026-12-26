@@ -40,5 +40,15 @@
  * 5 km, 10 km, half marathon) nothing hard and no long run, no run the day
  * after, the first one easy and at most 30 minutes, 80 % of the usual volume,
  * as in the planner's week (F103).
+ *
+ * 1.7.0 (26.12.2026): one taper for planner and run week (`TAPER`), day by day
+ * and always from the usual volume before it; one hard run stays with half the
+ * repetitions, the race is one of the week's runs, no long run in the last ten
+ * days, short easy runs in the last two. A deload shortens the easy runs first
+ * and is never the week before the taper. After a race the volume comes back
+ * step by step. Without a named weekly volume the first week is the plan's own
+ * (`planStartMinutes`). Under 90 minutes a week up to 20 % more. Run-walk goes
+ * on past the longest unit with fewer repetitions and ends in running without
+ * breaks (`firstContinuousMinutes`).
  */
-export const RUN_RULES_VERSION = "1.6.0";
+export const RUN_RULES_VERSION = "1.7.0";

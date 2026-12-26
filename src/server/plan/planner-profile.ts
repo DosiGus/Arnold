@@ -22,7 +22,10 @@ import { WEEKDAYS } from "../../shared/weekdays.js";
 import { traitRowOf } from "../../analytics/planner/exercise-traits.js";
 import { activeTempAreas } from "../../analytics/planner/protect-temp.js";
 import { startLoadReach, type KnownLoads } from "../../analytics/start-load.js";
-import { explicitRunsPerWeekOf } from "../../shared/run-start.js";
+import {
+  explicitRunsPerWeekOf,
+  runningMonthsOf,
+} from "../../shared/run-start.js";
 import type {
   BodyArea,
   IsoWeekday,
@@ -292,6 +295,9 @@ function runOf(raw: PlannerProfileRaw): PlannerProfile["run"] {
     ...(setup?.background?.recent !== undefined
       ? { runs_regularly: setup.background.recent === "gt10" }
       : {}),
+    // How long the runs are, the same way the run week reads it.
+    experience_months:
+      stored?.running_experience_months ?? runningMonthsOf(setup) ?? null,
     // Stresstest 14: the card's running goals shape the runs.
     ...(setup?.aims?.length ? { aims: [...setup.aims] } : {}),
     // Only a yes changes the week; the inputs of all others stay as they were.

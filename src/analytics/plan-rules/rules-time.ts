@@ -21,7 +21,7 @@ import {
   TIME_HINT_ABOVE,
   TIME_OVERRIDABLE_ABOVE,
 } from "../planner/constants.js";
-import { longRunBudget } from "../planner/template-runs.js";
+import { longRunBudget, ownRunBudget } from "../planner/template-runs.js";
 import type { PlanRule, RuleInput, RunSlot } from "../planner/types.js";
 import { boundTemplates, finding, hasNotice } from "./rules-volume.js";
 
@@ -174,7 +174,10 @@ const budgetRule: PlanRule = {
         profile !== null
           ? long
             ? longRunBudget(profile.session_minutes, max)
-            : profile.session_minutes
+            : ownRunBudget(
+                profile.session_minutes,
+                profile.run?.run_level ?? "beginner",
+              )
           : (slot?.budget_min ?? null);
       if (budget === null || budget <= 0) continue;
       push(

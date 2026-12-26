@@ -153,8 +153,8 @@ export const PENALTY_HARD_X2_BEGINNER = 15;
 /** points. Source: F11. */
 export const PENALTY_PLYO_BEFORE_HARD = 10;
 
-/** points. Source: F11. */
-export const PENALTY_LONG_RUN_WEEKDAY_MISSED = 10;
+/** points (long run off its named day, or on a workday although the user may run at the weekend; above two runs in a row plus a chain of days, below a run next to heavy legs). Source: F11, R-F11-02, 26.12.2026. */
+export const PENALTY_LONG_RUN_WEEKDAY_MISSED = 40;
 
 /** points per run off the user's running weekdays (05.12.2026): above every soft cost, below the guard rails (forbidden pairs). Source: Kevin. */
 export const PENALTY_RUN_WEEKDAY_MISSED = 200;
@@ -920,6 +920,18 @@ export const TAPER_LAST_HARD_DAYS_BEFORE = 3;
 /** days. Source: F47. */
 export const TAPER_LAST_EASY_DAYS_BEFORE = 2;
 
+/** min (a normal run on its own day in the plan). Source: Kevin 22.12.2026 (short runs about 40 to 60 minutes). */
+export const EASY_RUN_USUAL_MAX_MIN = 60;
+
+/** days (the last long run lies at least this far before a race, a shorter taper sets it). Source: R-F47-06 (10–14 days). */
+export const TAPER_LAST_LONG_DAYS_BEFORE = 10;
+
+/** share (repetitions of the one hard run that stays in the taper). Source: R-F47-04. */
+export const TAPER_HARD_REPS_SHARE = 0.5;
+
+/** min (longest easy run two days before a race). Source: 26.12.2026, R-F47-04. */
+export const RACE_LAST_DAYS_RUN_MAX_MIN = 30;
+
 /** factor. Source: F40. */
 export const TAPER_STRENGTH_SETS = 0.6;
 
@@ -941,6 +953,13 @@ export const POST_RACE_FIRST_RUN_MAX_MIN = 30;
 
 /** factor. Source: F103. */
 export const POST_RACE_VOLUME_FACTOR = 0.8;
+
+/** days after a race until the usual volume is back: twice the days without hard runs; between the two 10 % more than POST_RACE_VOLUME_FACTOR and one hard run. Source: R-F103-04, 26.12.2026. */
+export const POST_RACE_EASED_DAYS = {
+  "5k": 6,
+  "10k": 10,
+  half_marathon: 14,
+} as const;
 
 /** weeks. Source: F47. */
 export const RACE_BLOCK_MIN_WEEKS = {
@@ -2301,6 +2320,26 @@ export const CONSTANT_META = {
     source: "F47",
     evidence: "faustregel",
   },
+  EASY_RUN_USUAL_MAX_MIN: {
+    unit: "min (a normal run on its own day in the plan)",
+    source: "Kevin 22.12.2026",
+    evidence: "produkt",
+  },
+  TAPER_LAST_LONG_DAYS_BEFORE: {
+    unit: "days (the last long run lies at least this far before a race, a shorter taper sets it)",
+    source: "R-F47-06",
+    evidence: "faustregel",
+  },
+  TAPER_HARD_REPS_SHARE: {
+    unit: "share (repetitions of the one hard run that stays in the taper)",
+    source: "R-F47-04",
+    evidence: "faustregel",
+  },
+  RACE_LAST_DAYS_RUN_MAX_MIN: {
+    unit: "min (longest easy run two days before a race)",
+    source: "26.12.2026, R-F47-04",
+    evidence: "faustregel",
+  },
   TAPER_STRENGTH_SETS: {
     unit: "factor",
     source: "F40",
@@ -2325,6 +2364,11 @@ export const CONSTANT_META = {
   POST_RACE_VOLUME_FACTOR: {
     unit: "factor",
     source: "F103",
+    evidence: "faustregel",
+  },
+  POST_RACE_EASED_DAYS: {
+    unit: "days after a race until the usual volume is back",
+    source: "R-F103-04, 26.12.2026",
     evidence: "faustregel",
   },
   RACE_BLOCK_MIN_WEEKS: {

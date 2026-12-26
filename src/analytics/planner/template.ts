@@ -109,6 +109,8 @@ import {
 } from "./template-runner.js";
 import {
   longShareMax,
+  ownRunBudget,
+  runLengthLevelOf,
   needsRunWalk,
   planTemplateCardio,
   planTemplateRuns,
@@ -570,6 +572,8 @@ interface Placement {
  */
 export const PENALTY_AVOIDABLE_CHAIN = 15;
 
+const DAYS_OF_A_YEAR = 365;
+
 /** Above every soft cost together: a broken distance is the last choice. */
 const PENALTY_UNAVOIDABLE = 10_000;
 const PENALTY_NAMED_DAY_MISSED = 1_000_000;
@@ -594,6 +598,8 @@ export function chainCostOf(
     ? PENALTY_AVOIDABLE_CHAIN
     : 0;
 }
+
+const weekend = (day: IsoWeekday) => day === SATURDAY || day === SUNDAY;
 
 const gapOf = (from: IsoWeekday, to: IsoWeekday) => (to - from + 7) % 7;
 
@@ -687,11 +693,16 @@ function search(blocks: Block[], ctx: SearchContext): Placement | null {
           runDay +
           (day === ctx.longWeekday ? 0 : PENALTY_LONG_RUN_WEEKDAY_MISSED)
         );
-      // The user's running days decide; else R-F11-02: Saturday, then Sunday.
-      if (ctx.runWeekdays !== null) return runDay;
-      return day === SATURDAY || day === SUNDAY
-        ? 0
-        : PENALTY_LONG_RUN_WEEKDAY_MISSED;
+      // R-F11-02: Saturday, then Sunday; also among the user's running days
+      // when one of them is at the weekend.
+      if (ctx.runWeekdays !== null)
+        return (
+          runDay +
+          (weekend(day) || ![...ctx.runWeekdays].some(weekend)
+            ? 0
+            : PENALTY_LONG_RUN_WEEKDAY_MISSED)
+        );
+      return weekend(day) ? 0 : PENALTY_LONG_RUN_WEEKDAY_MISSED;
     }),
   );
   let best: Placement | null = null;
@@ -1233,7 +1244,9 @@ export function planTemplate(
     needsRunWalk({
       run_level: runLevel,
       ran_last_3m: ranLast3m,
-      pause_days: null,
+      // Over a year without running: walking breaks for everyone (R-F96-01).
+      // After 3 to 12 months short easy runs, as the run week starts then.
+      pause_days: run?.run_gap === "gt12m" ? DAYS_OF_A_YEAR : null,
       wish: false,
     });
   const runsWanted: number | null = run?.runs_per_week ?? null;
@@ -1450,6 +1463,11 @@ export function planTemplate(
 
   // ---------------------------------------------------- runs (W2-04)
   const raceDistance = raceDistanceOf(raceKm);
+  const runLengths = runLengthLevelOf(run, runLevel ?? "beginner");
+  const ownBudget =
+    run?.experience_months !== undefined
+      ? ownRunBudget(profile.session_minutes, runLengths)
+      : profile.session_minutes;
   const runPlacementForRuns: RunPlacement = counts.combined
     ? "combine"
     : "split";
@@ -1459,6 +1477,9 @@ export function planTemplate(
     run_placement: runPlacementForRuns,
     priority,
     run_level: runLevel ?? "beginner",
+    ...(run?.experience_months !== undefined
+      ? { length_level: runLengths, own_run_budget_min: ownBudget }
+      : {}),
     run_goal: run?.goal ?? null,
     run_focus: runFocusOf(run?.goal ?? null, run?.aims),
     race_distance: raceDistance,
@@ -1813,10 +1834,7 @@ export function planTemplate(
       // OR-67 W2-09f (i): a long run downgraded to an easy run is no long
       // run any more, so the session time is its budget (R-F63-04): its
       // minutes come down to the session (was 66 min at a budget of 30).
-      next.runs[r] = withinSessionBudget(
-        easyRunOf(next.runs[r]!),
-        profile.session_minutes,
-      );
+      next.runs[r] = withinSessionBudget(easyRunOf(next.runs[r]!), ownBudget);
     }
     return next;
   };

@@ -1,4 +1,5 @@
 import { addDays, compareDate, daysBetween } from "../period.js";
+import { TAPER_LAST_HARD_DAYS_BEFORE } from "../planner/constants.js";
 
 /**
  * The units of the plan that are not done yet in one calendar week (Monday to
@@ -22,6 +23,15 @@ export interface PlanWeekUnit {
   /** 1 = Monday … 7 = Sunday; null = no fixed day. */
   readonly weekday: number | null;
   readonly order: number;
+  /** A hard or a long run; absent = no. */
+  readonly demanding?: boolean;
+}
+
+/** The race in the run profile, as far as the week view needs it. */
+export interface PlanWeekRace {
+  readonly date: string;
+  /** Last day without hard and long runs after it (F103). */
+  readonly until: string;
 }
 
 /** A confirmed adjustment for a while that touches the week. */
@@ -65,6 +75,25 @@ export interface OpenPlanUnitsInput {
   readonly units: readonly PlanWeekUnit[];
   readonly adjustments?: readonly PlanWeekAdjustment[];
   readonly trainings: readonly PlanWeekTraining[];
+  /** A race near this week; absent or null = none. */
+  readonly race?: PlanWeekRace | null;
+}
+
+/**
+ * Units that give way to the race (F47, F103): nothing on the race day, no
+ * run the day before and the day after, nothing hard or long in the last two
+ * days and while recovering. They are neither open nor missed.
+ */
+function givesWay(unit: PlanWeekUnit, date: string, race: PlanWeekRace) {
+  const left = daysBetween(date, race.date);
+  if (left === 0) return true;
+  if (unit.kind !== "run") return false;
+  if (Math.abs(left) === 1) return true;
+  return (
+    unit.demanding === true &&
+    left < TAPER_LAST_HARD_DAYS_BEFORE &&
+    compareDate(date, race.until) <= 0
+  );
 }
 
 const key = (u: { kind: PlanUnitKind; session_id: string }) =>
@@ -151,6 +180,7 @@ export function openPlanUnits(input: OpenPlanUnitsInput): OpenPlanUnit[] {
   const out: (OpenPlanUnit & { order: number })[] = [];
   const add = (u: PlanWeekUnit, date: string | null, adjusted: boolean) => {
     if (date !== null && compareDate(date, since) < 0) return;
+    if (date !== null && input.race && givesWay(u, date, input.race)) return;
     out.push({
       kind: u.kind,
       session_id: u.session_id,

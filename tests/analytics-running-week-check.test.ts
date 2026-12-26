@@ -6,6 +6,7 @@ import {
   blockPhase,
   checkRunWeek,
   intenseMinutes,
+  longShareMax,
   weekContext,
   weekPlanRun,
   type StrengthDay,
@@ -360,7 +361,7 @@ describe("hard runs: 48 h, after the long run, after heavy legs", () => {
 });
 
 describe("long run", () => {
-  it("is at most 30 / 35 / 40 / 50 % of the week at 5+ / 4 / 3 / 2 runs", () => {
+  it("is at most 30 / 35 / 40 / 57.5 % of the week at 5+ / 4 / 3 / 2 runs", () => {
     /** A week of `count` runs: a long run of `long` minutes, the rest 100 minutes in total. */
     const week = (count: number, long: number) => {
       const others = count - 1;
@@ -377,7 +378,8 @@ describe("long run", () => {
       [5, 42.857],
       [4, 53.846],
       [3, 66.667],
-      [2, 100],
+      // two runs of an experienced runner: 57.5 %, as in the plan
+      [2, 135.294],
     ];
     for (const [count, edge] of cases) {
       expect(
@@ -391,7 +393,8 @@ describe("long run", () => {
     }
     // the limit in the result follows the number of runs
     expect(rule(week(3, 60), "long_share").limit).toBe(0.4);
-    expect(rule(week(2, 60), "long_share").limit).toBe(0.5);
+    expect(rule(week(2, 60), "long_share").limit).toBeCloseTo(0.575);
+    expect(longShareMax(2, "beginner")).toBe(0.5);
   });
 
   it("has no share limit for a single run, and reports unknown minutes", () => {
@@ -492,9 +495,11 @@ describe("phases, tapering, race day", () => {
   });
 
   it.each([
-    ["5k", 5, 0.7],
-    ["10k", 8, 0.65],
-    ["half_marathon", 12, 0.6],
+    // Day by day (F47): the days in the taper, in the race week of a half
+    // marathon, and after the race count with their own factor.
+    ["5k", 5, (6 * 0.6 + 0.8) / 7],
+    ["10k", 8, 0.55],
+    ["half_marathon", 12, (6 * 0.7 + 0.5) / 7],
   ] as const)(
     "tapers %s: volume factor %s of the week before the taper",
     (goal, race, factor) => {
@@ -507,7 +512,7 @@ describe("phases, tapering, race day", () => {
       expect(ctx.phase).toBe("taper");
       expect(ctx.notes.map((n) => n.code)).toContain("taper");
       expect(ctx.volume.basis).toBe("before_taper");
-      expect(ctx.volume.minutes).toBe(Math.floor(160 * factor));
+      expect(ctx.volume.minutes).toBe(Math.floor(160 * factor + 1e-6));
       // taper keeps the intensity: hard runs stay allowed
       expect(ctx.max_hard).toBeGreaterThan(0);
     },

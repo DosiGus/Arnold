@@ -21,7 +21,7 @@ import {
   steadyHistory,
 } from "./analytics-running-week-helpers.js";
 
-/** One run of 29 minutes yesterday, nothing else: the week may hold 31. */
+/** One run of 29 minutes yesterday, nothing else: the week may hold 34. */
 const LITTLE = [run(1, 29, "free")];
 const TWO = [session(1, "fartlek", [20, 20]), session(2, "long", [47, 47])];
 
@@ -43,7 +43,7 @@ describe("a week after little running", () => {
           sessions: TWO,
         }),
       );
-      expect(schedule.context.volume.minutes).toBe(31);
+      expect(schedule.context.volume.minutes).toBe(34);
       expect(schedule.dropped).toEqual([]);
       expect(schedule.runs.map((r) => r.run_type)).toEqual(["base", "base"]);
       // The usual shortest easy run of the experience, not a few minutes.
@@ -76,12 +76,12 @@ describe("a week after little running", () => {
   });
 
   it("claims no replacement for a session that is left out", () => {
-    // Race taper: the one case where a run still falls away for the volume.
+    // The race is one of the week's runs: another one makes room for it.
     const schedule = scheduleRunWeek(
       scheduleInput({
         profile: profile({
           goal: "10k",
-          race_date: addDays(TODAY, 8),
+          race_date: addDays(TODAY, 5),
           runs_per_week: 3,
         }),
         history: steadyHistory(2, 15, 2),
@@ -239,20 +239,20 @@ describe("the reason and the sum of a week whose runs all stay", () => {
           }),
         ),
       );
-    // 60 minutes against 31
+    // 60 minutes against 34
     expect(of(2)).toContain(
-      "In den sieben Tagen davor waren es 29 Minuten: Deine 2 Läufe bleiben im Plan, alle kurz und locker, zusammen 60 Minuten. Nach dem Umfang allein wären es 31",
+      "In den sieben Tagen davor waren es 29 Minuten: Deine 2 Läufe bleiben im Plan, alle kurz und locker, zusammen 60 Minuten. Nach dem Umfang allein wären es 34",
     );
     expect(of(2)).toContain(FEWER);
-    // one run at 30 against 31: nothing to say about the sum
+    // one run at 30 against 34: nothing to say about the sum
     expect(of(1)).not.toContain("Nach dem Umfang allein");
     expect(of(1)).not.toContain(FEWER);
-    // 60 against 55: above, but not far above
+    // 60 against 54: above, but not far above
     const near = texts(
       scheduleRunWeek(
         scheduleInput({
           profile: profile({ runs_per_week: 2 }),
-          history: [run(1, 50)],
+          history: [run(1, 45)],
           sessions: base(2),
         }),
       ),

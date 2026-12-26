@@ -7,10 +7,17 @@ import {
   weekStart,
 } from "../period.js";
 import {
+  POST_RACE_EASED_DAYS,
   POST_RACE_FIRST_RUN_MAX_MIN,
   POST_RACE_NO_HARD_DAYS,
   POST_RACE_VOLUME_FACTOR,
+  RACE_EVE_RUN_MIN,
+  RACE_LAST_DAYS_RUN_MAX_MIN,
+  TAPER,
+  TAPER_LAST_HARD_DAYS_BEFORE,
+  TOLERANCE_SHARE,
 } from "../planner/constants.js";
+import { weekVolumeCap } from "../planner/template-runs.js";
 import { runWalkShortestMinutes } from "./prescription.js";
 import {
   CONTINUOUS_MINUTES,
@@ -60,9 +67,19 @@ export const LONG_SHARE_MAX_BY_RUNS = {
   4: 0.35,
   5: 0.3,
 } as const;
-/** Long run share limit for a week with `runCount` runs (planned runs in the window). */
-export function longShareMax(runCount: number): number {
+/**
+ * Long run share limit for a week with `runCount` runs (planned runs in the
+ * window). With two runs an experienced runner gets the tolerance the planner
+ * gives (`template-runs.ts`): at half of the week the long run could never be
+ * longer than the other one.
+ */
+export function longShareMax(
+  runCount: number,
+  experience: RunExperience = "beginner",
+): number {
   const n = Math.max(1, Math.min(5, Math.floor(runCount)));
+  if (n === 2 && experience !== "beginner")
+    return LONG_SHARE_MAX_BY_RUNS[2] * (1 + TOLERANCE_SHARE);
   return LONG_SHARE_MAX_BY_RUNS[n as 1 | 2 | 3 | 4 | 5];
 }
 /** Long run: minutes longer than the longest run of the last four weeks, at most. */
@@ -82,12 +99,6 @@ export const REENTRY = {
   short: { over_days: 7, factor: 0.8 },
   long: { over_days: 14, factor: 0.65 },
   restart: { over_days: 28 },
-} as const;
-/** Tapering before a race: days and volume factor (gleiche Intensität). */
-export const TAPER = {
-  "5k": { days: 7, factor: 0.7 },
-  "10k": { days: 10, factor: 0.65 },
-  half_marathon: { days: 14, factor: 0.6 },
 } as const;
 /** Block phases: weeks of peak and build before the taper. */
 export const PEAK_WEEKS = 2;
@@ -170,6 +181,12 @@ export interface WeekContextInput {
    * every run can be a beginner's shortest easy run.
    */
   readonly plan_runs?: readonly PlanRunShape[];
+  /**
+   * Minutes of the plan's own week as it starts (`planStartMinutes`). Where
+   * nobody named a weekly volume the first week is that week, so the plan
+   * card and the first week say the same. Null = unknown: the cautious default.
+   */
+  readonly plan_minutes?: number | null;
 }
 
 /* ---------------------------------------------------------------- output */
@@ -185,6 +202,7 @@ export type VolumeBasis =
   | "before_taper"
   | "before_race"
   | "profile"
+  | "plan"
   | "default";
 
 export interface WeekNote {
@@ -262,6 +280,8 @@ export interface WeekContext {
   readonly reentry: Reentry;
   readonly phase: WeekPhase;
   readonly race_date: string | null;
+  /** Distance of the race ahead; null without one. */
+  readonly race_goal: RaceGoal | null;
   readonly deload: boolean;
   /** Races and tests whose recovery reaches into the window. */
   readonly recoveries: readonly RaceRecovery[];
@@ -336,6 +356,20 @@ export function minutesBetween(
   return { minutes, runs: count, unknown };
 }
 
+/**
+ * Longest easy run on a day right before a race (F47, F103): short two days
+ * before, 15 to 20 minutes the day before. Null on every other day.
+ */
+export function raceEveMinutes(
+  race_date: string | null,
+  date: string,
+): number | null {
+  if (race_date === null) return null;
+  const left = daysBetween(date, race_date);
+  if (left <= 0 || left >= TAPER_LAST_HARD_DAYS_BEFORE) return null;
+  return left === 1 ? RACE_EVE_RUN_MIN[1] : RACE_LAST_DAYS_RUN_MAX_MIN;
+}
+
 const isRace = (goal: RunGoal): goal is RaceGoal => goal !== "fitness";
 
 /* ----------------------------------------------------------------- phase */
@@ -394,12 +428,65 @@ export const phaseName = (phase: WeekPhase) => PHASE_NAMES[phase];
 
 /* --------------------------------------------------------------- context */
 
-/** Start volume from the profile, else the default of the experience. */
-function profileVolume(profile: WeekRunProfile, experience: RunExperience) {
+/** Start volume from the profile, else the plan's own week, else the default of the experience. */
+function profileVolume(
+  profile: WeekRunProfile,
+  experience: RunExperience,
+  plan_minutes: number | null,
+) {
   const minutes = profile.base_minutes_per_week;
-  return minutes !== null && Number.isFinite(minutes) && minutes > 0
-    ? { minutes, basis: "profile" as const }
+  if (minutes !== null && Number.isFinite(minutes) && minutes > 0)
+    return { minutes, basis: "profile" as const };
+  return plan_minutes !== null && plan_minutes > 0
+    ? { minutes: plan_minutes, basis: "plan" as const }
     : { minutes: DEFAULT_START_MINUTES[experience], basis: "default" as const };
+}
+
+/**
+ * Share of the usual volume in the window before a race, day by day (F47):
+ * a day before the taper counts in full, a day in it with the taper's
+ * factor, a day after the race with that of the recovery. The race itself
+ * is not part of the volume.
+ */
+function taperShare(
+  goal: RaceGoal,
+  race_date: string,
+  window: readonly string[],
+  usual_minutes: number,
+): number {
+  const { days } = taperOf(goal, usual_minutes);
+  const factor = (date: string) => {
+    const left = daysBetween(date, race_date);
+    if (left < 0) return POST_RACE_VOLUME_FACTOR;
+    return left > days ? 1 : taperOf(goal, usual_minutes, left).factor;
+  };
+  return window.reduce((sum, date) => sum + factor(date), 0) / window.length;
+}
+
+/** Taper days and factor of a distance (F47); little volume tapers shorter (R-F47-08). */
+function taperOf(goal: RaceGoal, usual_minutes: number, days_left = Infinity) {
+  if (usual_minutes < TAPER.low_volume.below_min_per_week)
+    return TAPER.low_volume;
+  const taper = TAPER[goal];
+  // The race week is the race day and the six days before it.
+  return "factor_last_week" in taper && days_left < 7
+    ? { days: taper.days, factor: taper.factor_last_week }
+    : taper;
+}
+
+/**
+ * The usual week up to and including `last_day`: the seven days, or the ones
+ * before them when these were easier (a deload week is not the usual one).
+ */
+function usualWeek(runs: readonly WeekHistoryRun[], last_day: string) {
+  const week = (ago: number) =>
+    minutesBetween(
+      runs,
+      addDays(last_day, -7 * ago - 6),
+      addDays(last_day, -7 * ago),
+    );
+  const [last, before] = [week(0), week(1)];
+  return last.minutes <= DELOAD_DETECT_SHARE * before.minutes ? before : last;
 }
 
 /** Seven-day blocks before today: block 1 is the seven days right before it. */
@@ -478,6 +565,53 @@ function testDistance(run: WeekHistoryRun): RaceGoal {
   if (run.timer_s !== null)
     return of(run.timer_s, TEST_5K_MAX_S, TEST_10K_MAX_S);
   return "half_marathon";
+}
+
+/**
+ * Does the taper begin on one of these days? Then it is the easier week, and
+ * a deload right before it would only cost a week of the race block.
+ */
+function taperStartsWithin(
+  profile: WeekRunProfile,
+  usual_minutes: number,
+  window: readonly string[],
+): boolean {
+  if (!isRace(profile.goal) || profile.race_date === null) return false;
+  const start = addDays(
+    day(profile.race_date),
+    -taperOf(profile.goal, usual_minutes).days,
+  );
+  return (
+    compareDate(start, window[0]!) >= 0 &&
+    // Also on the day after the window: the taper is the very next week.
+    daysBetween(window[window.length - 1]!, start) <= 1
+  );
+}
+
+/** Races and tests up to today, the newest first (the race day also without a stored run). */
+function pastRaces(
+  profile: WeekRunProfile,
+  history: readonly WeekHistoryRun[],
+  today: string,
+): { date: string; distance: RaceGoal }[] {
+  const races = history
+    .filter(
+      (run) =>
+        run.run_type === "test" &&
+        run.status === "completed" &&
+        compareDate(day(run.workout_date_local), today) < 0,
+    )
+    .map((run) => ({
+      date: run.workout_date_local,
+      distance: testDistance(run),
+    }));
+  if (
+    isRace(profile.goal) &&
+    profile.race_date !== null &&
+    compareDate(profile.race_date, today) < 0
+  )
+    races.push({ date: profile.race_date, distance: profile.goal });
+  return races.sort((a, b) => compareDate(b.date, a.date));
 }
 
 /**
@@ -584,13 +718,14 @@ function shortRunMinutes(input: {
   volume: number;
   runs_per_week: number;
   experience: RunExperience;
-  deload: boolean;
+  /** A deload or taper week. */
+  eased: boolean;
 }): number | null {
   const usual = CONTINUOUS_MINUTES.base.span[input.experience].min;
   const each = Math.floor(input.volume / input.runs_per_week);
   if (usual <= SHORTEST_EASY_MIN || each >= usual) return null;
-  // Else a deload week of usual lengths would not ease anything.
-  if (input.deload) return Math.max(SHORTEST_EASY_MIN, each);
+  // Else a deload or taper week of usual lengths would not ease anything.
+  if (input.eased) return Math.max(SHORTEST_EASY_MIN, each);
   if (input.returned === null) return null;
   const since = daysBetween(input.returned, input.today);
   if (since >= SHORT_RUNS_MAX_DAYS) return null;
@@ -674,10 +809,33 @@ export function weekContext(input: WeekContextInput): WeekContext {
       ? undefined
       : [...recoveries].reverse().find((r) => compareDate(r.date, today) <= 0);
 
+  /** The race whose recovery is over, but not yet the way back to the usual volume. */
+  const easedRace =
+    phase === "taper" || pastRace !== undefined
+      ? undefined
+      : pastRaces(profile, input.history, today).find(
+          (r) =>
+            compareDate(
+              today,
+              addDays(r.date, POST_RACE_EASED_DAYS[r.distance]),
+            ) <= 0,
+        );
+
   /* reference volume and cap */
+  // The usual volume is the one before the race, and before its taper.
+  const beforeRace = (race: Pick<RaceRecovery, "date" | "distance">) => {
+    const last = usualWeek(runs, addDays(race.date, -1));
+    const untapered = usualWeek(
+      runs,
+      addDays(race.date, -TAPER[race.distance].days - 1),
+    );
+    return untapered.minutes > last.minutes ? untapered : last;
+  };
   // Back after a break without a run yet: start like a beginner does.
   const returning = last === null && reentry === "restart";
-  const fallback = profileVolume(profile, returning ? "beginner" : experience);
+  const fallback = returning
+    ? profileVolume(profile, "beginner", null)
+    : profileVolume(profile, experience, input.plan_minutes ?? null);
   let partly_unknown = false;
   let reference: { minutes: number; basis: VolumeBasis };
   let cap: number;
@@ -688,7 +846,17 @@ export function weekContext(input: WeekContextInput): WeekContext {
 
   if (reentry === "new" || reentry === "restart") {
     reference = fallback;
-    cap = fallback.minutes;
+    // The plan was built up to a little over the named volume: it starts there.
+    cap =
+      reentry === "new" && fallback.basis === "profile"
+        ? Math.max(
+            fallback.minutes,
+            Math.min(
+              input.plan_minutes ?? 0,
+              weekVolumeCap(fallback.minutes) ?? 0,
+            ),
+          )
+        : fallback.minutes;
     reasons.push(
       reentry === "new"
         ? "Neue Ausgangslage aus dem Laufprofil (noch keine Läufe bei Arnold)."
@@ -715,7 +883,14 @@ export function weekContext(input: WeekContextInput): WeekContext {
     reference = prev
       ? { minutes: prev.minutes, basis: "previous_week" }
       : fallback;
-    cap = reference.minutes * (1 + VOLUME_GROWTH_MAX);
+    // Little volume may grow a little faster (F46): 20 %, at most 15 minutes.
+    // Not on the way back from a break, and run-walk grows by its own steps.
+    const back = returnedOn(runs, today, false, input.returning === true);
+    cap =
+      (back !== null && daysBetween(back, today) < SHORT_RUNS_MAX_DAYS) ||
+      (input.plan_runs ?? []).some((run) => run.run_type === "run_walk")
+        ? reference.minutes * (1 + VOLUME_GROWTH_MAX)
+        : (weekVolumeCap(reference.minutes) ?? reference.minutes);
     const blockKnown = [b1, b2].map((b) => (known(b) ? b.minutes : 0));
     const lastWasEasier =
       blockKnown[0] > 0 &&
@@ -735,7 +910,11 @@ export function weekContext(input: WeekContextInput): WeekContext {
       // handled below
     } else if (pastRace) {
       // handled below, and no deload on top
-    } else if (cycle.built >= BUILD_WEEKS && canEase(cycle.before)) {
+    } else if (
+      cycle.built >= BUILD_WEEKS &&
+      canEase(cycle.before) &&
+      !taperStartsWithin(profile, reference.minutes, window)
+    ) {
       deload = true;
       reference = { minutes: cycle.before, basis: "previous_week" };
       cap = reference.minutes * DELOAD_FACTOR;
@@ -758,49 +937,78 @@ export function weekContext(input: WeekContextInput): WeekContext {
         text: "Die Vorwoche war leichter: Arnold plant wieder den Umfang der Woche davor, ohne zusätzliche Steigerung.",
       });
     } else if (phase === "peak") {
+      // Also after a peak week that had to be a little shorter.
       cap = reference.minutes;
       reasons.push("Spitzenphase: Umfang halten, keine weitere Steigerung.");
     } else {
       reasons.push(
-        `Höchstens ${Math.round(VOLUME_GROWTH_MAX * 100)} % mehr Umfang als in den sieben Tagen davor.`,
+        reference.minutes > 0 &&
+          Math.floor(cap) >
+            Math.floor(reference.minutes * (1 + VOLUME_GROWTH_MAX))
+          ? "Bei wenig Umfang höchstens 20 % und 15 Minuten mehr als in den sieben Tagen davor."
+          : `Höchstens ${Math.round(VOLUME_GROWTH_MAX * 100)} % mehr Umfang als in den sieben Tagen davor.`,
       );
     }
   }
 
-  if (phase === "taper" && profile.race_date !== null && isRace(profile.goal)) {
-    const taper = TAPER[profile.goal];
-    const taperStart = addDays(profile.race_date, -taper.days);
+  // The taper (F47). Its factor always acts on the usual week from before the
+  // taper, once: never on a week that was already tapered, and not on top of
+  // a re-entry (the smaller of the two holds).
+  if (race_date !== null && isRace(profile.goal)) {
+    const goal = profile.goal;
+    const plain = usualWeek(runs, addDays(today, -1));
+    const begun = (usual: number) =>
+      addDays(race_date, -taperOf(goal, usual).days);
+    const start = begun(known(plain) ? plain.minutes : reference.minutes);
     const before =
-      compareDate(taperStart, today) <= 0
-        ? minutesBetween(runs, addDays(taperStart, -7), addDays(taperStart, -1))
-        : null;
-    if (before !== null && known(before)) {
-      reference = { minutes: before.minutes, basis: "before_taper" };
-      partly_unknown = before.unknown > 0;
+      compareDate(start, today) < 0
+        ? usualWeek(runs, addDays(start, -1))
+        : plain;
+    const usual = known(before)
+      ? before.minutes
+      : reference.basis === "previous_week"
+        ? // Began inside the taper: undo what last week was already reduced by.
+          reference.minutes /
+          taperShare(
+            goal,
+            race_date,
+            window.map((date) => addDays(date, -7)),
+            reference.minutes,
+          )
+        : reference.minutes;
+    const share = taperShare(goal, race_date, window, usual);
+    const taperCap = usual * share;
+    // Before the first taper day the week is planned as usual.
+    if (phase === "taper" || share < 1 - 1e-9) {
+      const resuming = reentry === "short" || reentry === "long";
+      if (phase === "taper") {
+        if (known(before)) {
+          reference = { minutes: before.minutes, basis: "before_taper" };
+          partly_unknown = before.unknown > 0;
+        }
+        cap =
+          resuming || reentry === "restart" || reentry === "new"
+            ? Math.min(cap, taperCap)
+            : taperCap;
+        reasons.push(
+          `Tapering vor dem Wettkampf: ${Math.round((1 - share) * 100)} % weniger Umfang bei gleicher Intensität.`,
+        );
+        notes.push({
+          code: "taper",
+          text: `Tapering: Vor dem Wettkampf läufst du diese Woche ${Math.round((1 - share) * 100)} % weniger als sonst.`,
+        });
+      } else if (!deload) {
+        cap = Math.min(cap, taperCap);
+        reasons.push(
+          "In dieser Woche beginnt das Tapering vor dem Wettkampf: etwas weniger Umfang.",
+        );
+      }
     }
-    const taperCap = reference.minutes * taper.factor;
-    cap = Math.min(cap, taperCap);
-    reasons.push(
-      `Tapering vor dem Wettkampf: ${Math.round((1 - taper.factor) * 100)} % weniger Umfang bei gleicher Intensität.`,
-    );
-    notes.push({
-      code: "taper",
-      text: `Tapering: ${taper.days} Tage vor dem Wettkampf ${Math.round((1 - taper.factor) * 100)} % weniger Umfang, die Intensität bleibt.`,
-    });
   }
 
   // A pause before today has its own, at least as cautious volume.
   if (pastRace && (reentry === "none" || reentry === "new")) {
-    // The usual volume is the one before the race, and before its taper.
-    const usualEnd =
-      phase === "race_over" && pastRace.date === profile.race_date
-        ? addDays(pastRace.date, -TAPER[pastRace.distance].days)
-        : pastRace.date;
-    const before = minutesBetween(
-      runs,
-      addDays(usualEnd, -7),
-      addDays(usualEnd, -1),
-    );
+    const before = beforeRace(pastRace);
     if (known(before)) {
       reference = { minutes: before.minutes, basis: "before_race" };
       partly_unknown = before.unknown > 0;
@@ -811,6 +1019,25 @@ export function weekContext(input: WeekContextInput): WeekContext {
       `Nach dem Wettkampf: ${Math.round((1 - POST_RACE_VOLUME_FACTOR) * 100)} % weniger Umfang als sonst.`,
     );
   }
+  // The week behind the recovery is no full one yet (R-F103-04): 10 % more
+  // than in it, one hard run, and no deload on top.
+  if (easedRace && (reentry === "none" || reentry === "new")) {
+    const before = beforeRace(easedRace);
+    if (known(before)) {
+      deload = false;
+      reference = { minutes: before.minutes, basis: "before_race" };
+      partly_unknown = before.unknown > 0;
+      cap =
+        reference.minutes * POST_RACE_VOLUME_FACTOR * (1 + VOLUME_GROWTH_MAX);
+      reasons.length = 0;
+      reasons.push(
+        "Nach dem Wettkampf steigt der Umfang schrittweise: diese Woche noch etwas weniger als sonst.",
+      );
+      for (let i = notes.length - 1; i >= 0; i--)
+        if (["deload", "return_after_deload"].includes(notes[i]!.code))
+          notes.splice(i, 1);
+    }
+  }
   for (const r of recoveries)
     notes.push({
       code: "post_race",
@@ -818,13 +1045,19 @@ export function weekContext(input: WeekContextInput): WeekContext {
       text: `Nach dem Wettkampf oder Test am ${dayLabel(r.date)} erholst du dich erst: bis ${dayLabel(r.until)} nichts Hartes und kein langer Lauf. Der erste Lauf danach ist locker und höchstens ${POST_RACE_FIRST_RUN_MAX_MIN} Minuten lang.`,
     });
 
-  if (reference.basis === "default" || reference.basis === "profile")
+  if (
+    reference.basis === "default" ||
+    reference.basis === "profile" ||
+    reference.basis === "plan"
+  )
     notes.push({
       code: "assumed_volume",
       text:
         reference.basis === "profile"
           ? `Ausgangsumfang aus dem Laufprofil: ${Math.round(reference.minutes)} Minuten pro Woche.`
-          : `Ausgangsumfang unbekannt: Arnold beginnt vorsichtig mit ${reference.minutes} Minuten pro Woche. Trag deinen Umfang im Laufprofil ein.`,
+          : reference.basis === "plan"
+            ? `Wie viel du bisher läufst, ist nicht bekannt: Arnold beginnt mit den Laufzeiten deines Plans, ${Math.round(reference.minutes)} Minuten pro Woche. Ist dir das zu viel oder zu wenig, sag, wie viele Minuten du sonst läufst.`
+            : `Ausgangsumfang unbekannt: Arnold beginnt vorsichtig mit ${reference.minutes} Minuten pro Woche. Trag deinen Umfang im Laufprofil ein.`,
     });
   if (partly_unknown)
     notes.push({
@@ -846,17 +1079,17 @@ export function weekContext(input: WeekContextInput): WeekContext {
     volume: Math.max(0, Math.floor(cap)),
     runs_per_week: profile.runs_per_week,
     experience,
-    deload,
+    eased: deload || phase === "taper",
   };
   const short_run_minutes = shortRunMinutes(shortRuns);
   const length_experience: RunExperience =
     short_run_minutes === null ? experience : "beginner";
-  const walk_experience: RunExperience = !deload
+  const walk_experience: RunExperience = !shortRuns.eased
     ? length_experience
     : shortRunMinutes({
           ...shortRuns,
           volume: Math.floor(reference.minutes),
-          deload: false,
+          eased: false,
         }) === null
       ? experience
       : "beginner";
@@ -915,6 +1148,9 @@ export function weekContext(input: WeekContextInput): WeekContext {
       MAX_HARD_RUNS_STRENGTH_FOCUS,
       "Hauptziel Kraft: höchstens eine harte Laufeinheit pro Woche.",
     );
+  if (phase === "taper") limit(1, "Tapering: eine kurze harte Einheit.");
+  if (easedRace)
+    limit(1, "Kurz nach dem Wettkampf: höchstens eine harte Einheit.");
   if (phase === "base")
     limit(
       MAX_HARD_RUNS_BASE_PHASE,
@@ -972,11 +1208,12 @@ export function weekContext(input: WeekContextInput): WeekContext {
     reentry,
     phase,
     race_date,
+    race_goal: race_date !== null && isRace(profile.goal) ? profile.goal : null,
     deload,
     recoveries,
     after_race: pastRace !== undefined,
     volume: {
-      minutes: Math.max(0, Math.floor(cap)),
+      minutes: Math.max(0, Math.floor(cap + 1e-6)),
       reference_minutes: Math.round(reference.minutes),
       basis: reference.basis,
       partly_unknown,
