@@ -9,7 +9,7 @@
     "runs": [],
     "sessions": ["1:fb_a:heavy", "3:fb_light:light", "5:fb_b:heavy"],
     "feasibility": "ok:",
-    "notices": []
+    "notices": ["superset_for_time"]
   },
   "B02": {
     "priority": "strength",
@@ -44,7 +44,7 @@
     ],
     "sessions": ["1:fb_light:light", "3:fb_light:light", "5:fb_a:heavy"],
     "feasibility": "ok:",
-    "notices": []
+    "notices": ["superset_for_time"]
   },
   "B04": {
     "priority": "strength",
@@ -62,7 +62,7 @@
     ],
     "sessions": ["1:fb_light:light", "3:fb_light:light", "5:fb_a:heavy"],
     "feasibility": "ok:",
-    "notices": ["assumed_run_placement_split"]
+    "notices": ["assumed_run_placement_split", "superset_for_time"]
   },
   "B05": {
     "priority": "balanced",
@@ -118,7 +118,7 @@
     ],
     "sessions": ["2:fb_light:light", "3:fb_a:heavy"],
     "feasibility": "ok:",
-    "notices": ["runs_over_week_limit"]
+    "notices": ["runs_over_week_limit", "superset_for_time"]
   },
   "B07-4+2": {
     "priority": "strength",
@@ -352,7 +352,7 @@
     ],
     "sessions": ["1:fb_light:light", "3:fb_light:light", "5:fb_a:heavy"],
     "feasibility": "ok:",
-    "notices": []
+    "notices": ["superset_for_time"]
   },
   "B15": {
     "priority": "strength",
@@ -364,7 +364,7 @@
     "runs": [],
     "sessions": ["1:fb_a:heavy", "3:fb_light:light", "5:fb_b:heavy"],
     "feasibility": "ok:",
-    "notices": []
+    "notices": ["superset_for_time"]
   },
   "B17": {
     "priority": "running",
@@ -623,7 +623,7 @@
       "5:lower_heavy:heavy"
     ],
     "feasibility": "ok:",
-    "notices": ["superset_for_time"]
+    "notices": ["superset_for_time", "superset_for_time"]
   },
   "B25": {
     "priority": "balanced",
@@ -715,7 +715,7 @@
     ],
     "sessions": ["2:fb_light:light", "3:fb_a:heavy"],
     "feasibility": "ok:",
-    "notices": []
+    "notices": ["superset_for_time"]
   },
   "B29": {
     "priority": "strength",
@@ -781,7 +781,7 @@
     ],
     "sessions": ["1:fb_light:light", "7:fb_a:heavy"],
     "feasibility": "ok:",
-    "notices": []
+    "notices": ["superset_for_time"]
   },
   "B32": {
     "priority": "strength",
@@ -816,7 +816,7 @@
     ],
     "sessions": ["1:fb_light:light", "7:fb_a:heavy"],
     "feasibility": "ok:",
-    "notices": []
+    "notices": ["superset_for_time"]
   },
   "B37": {
     "priority": "strength",
@@ -834,6 +834,6 @@
     ],
     "sessions": ["1:fb_light:light", "3:fb_light:light", "5:fb_a:heavy"],
     "feasibility": "ok:",
-    "notices": []
+    "notices": ["superset_for_time"]
   }
 }

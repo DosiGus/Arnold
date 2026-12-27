@@ -13,6 +13,7 @@ import {
   BALANCE_FLOOR_SHARE,
   BALANCE_MIN_SETS,
   CALVES_FROM_AGE,
+  FOCUS_SMALL_MIN_SETS,
   SLOT_SETS_FLOOR,
 } from "./constants.js";
 import type { PlannerProfile, SlotRole, VolumeGroup } from "./types.js";
@@ -411,4 +412,79 @@ export function hamstringMovesFor(
     }
   }
   return [...free, ...traded];
+}
+
+/** The small muscles that count their own exercises only. */
+const SMALL_KINDS: readonly BalanceKind[] = [
+  "delt:side",
+  "delt:rear",
+  "biceps",
+  "triceps",
+  "calves",
+  "core",
+];
+
+/**
+ * Small muscles that still miss sets of their own at the very end, the chosen
+ * focus first: from 45 minutes and three days (or an hour and two days) none
+ * stays empty, a focus reaches `FOCUS_SMALL_MIN_SETS`. What these sets need comes
+ * from time that is left, never from another muscle.
+ */
+export function openSmallNeeds(
+  sessions: readonly BalanceSession[],
+  profile: Pick<
+    PlannerProfile,
+    "session_minutes" | "focus_muscle_groups" | "focus_detail"
+  >,
+  strengthDays: number,
+): BalanceNeed[] {
+  const totals = balanceTotals(sessions);
+  const names = profile.focus_muscle_groups;
+  const detail = profile.focus_detail ?? [];
+  const part = (parent: string, name: string, other: string) =>
+    detail.includes(name) ||
+    (names.includes(parent) && !detail.includes(other));
+  const chosen: Partial<Record<BalanceKind, boolean>> = {
+    "delt:side": detail.includes("shoulders_side"),
+    "delt:rear": detail.includes("shoulders_rear"),
+    biceps: part("arms", "biceps", "triceps"),
+    triceps: part("arms", "triceps", "biceps"),
+    calves: names.includes("calves"),
+    core: names.includes("core"),
+  };
+  const m = profile.session_minutes;
+  const all = strengthDays >= 3 ? m >= 45 : strengthDays === 2 && m >= 60;
+  return SMALL_KINDS.flatMap((kind) => {
+    const sets =
+      chosen[kind] === true
+        ? strengthDays >= 2
+          ? FOCUS_SMALL_MIN_SETS.many
+          : FOCUS_SMALL_MIN_SETS.one
+        : all
+          ? SLOT_SETS_FLOOR
+          : 0;
+    return (totals.get(kind) ?? 0) < sets ? [{ kind, sets }] : [];
+  }).sort((a, b) => b.sets - a.sets);
+}
+
+/** Places for one more small exercise or set, the day with fewest of it first. */
+export function smallMovesFor(
+  need: BalanceNeed,
+  sessions: readonly BalanceSession[],
+): BalanceMove[] {
+  const here = (s: BalanceSession) =>
+    s.slots.reduce((n, x) => n + (x.kind === need.kind ? x.sets : 0), 0);
+  return [...sessions]
+    .sort((a, b) => here(a) - here(b) || a.ratio - b.ratio)
+    .flatMap((session) => {
+      const own = session.slots.filter((x) => x.kind === need.kind);
+      const held = own.filter((x) => x.sets > 0);
+      // One exercise per small muscle and day.
+      return (held.length > 0 ? held.filter((x) => x.sets < 3) : own).map(
+        (x) => ({
+          slot_id: x.slot_id,
+          sets: { [x.slot_id]: x.sets === 0 ? SLOT_SETS_FLOOR : x.sets + 1 },
+        }),
+      );
+    });
 }

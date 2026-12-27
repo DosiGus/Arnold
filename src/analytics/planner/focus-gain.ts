@@ -6,6 +6,7 @@
  * first candidate. Pure, no I/O.
  */
 import { candidatesFor } from "./candidates.js";
+import { traitsOf } from "./exercise-traits.js";
 import { planTemplate, type PlanTemplateOptions } from "./template.js";
 import { FOCUS_MUSCLES } from "./template-volume.js";
 import type {
@@ -14,6 +15,38 @@ import type {
   PlannerProfile,
   StrengthRunnerSlotType,
 } from "./types.js";
+
+/** What a chosen part of a focus trains directly. */
+const PART_TRAINS: Record<
+  string,
+  { group: string; test: (e: PlannerExercise) => boolean }
+> = {
+  back_width: {
+    group: "back",
+    test: (e) =>
+      e.primary_muscles.includes("lats") ||
+      traitsOf(e).pattern === "pull_vertical",
+  },
+  back_thickness: {
+    group: "back",
+    test: (e) =>
+      e.primary_muscles.includes("upper_back") ||
+      traitsOf(e).pattern === "pull_horizontal",
+  },
+  shoulders_side: {
+    group: "shoulders",
+    test: (e) => traitsOf(e).delt_head === "side",
+  },
+  shoulders_rear: {
+    group: "shoulders",
+    test: (e) => traitsOf(e).delt_head === "rear",
+  },
+  biceps: { group: "arms", test: (e) => e.primary_muscles.includes("biceps") },
+  triceps: {
+    group: "arms",
+    test: (e) => e.primary_muscles.includes("triceps"),
+  },
+};
 
 export interface FocusPosition {
   exercise_id: string;
@@ -65,7 +98,21 @@ export function focusGainOf(
       0,
     );
   };
+  // A chosen part without any exercise of its own gained nothing, whatever the
+  // rest of its group got (stress test 27.12.2026: width with dumbbells only).
+  const partEmpty = (name: string) =>
+    (profile.focus_detail ?? []).some((detail) => {
+      const part = PART_TRAINS[detail];
+      return (
+        part?.group === name &&
+        !planned.some((p) => {
+          const exercise = byId.get(p.exercise_id);
+          return exercise !== undefined && p.sets !== 0 && part.test(exercise);
+        })
+      );
+    });
   return profile.focus_muscle_groups.filter(
-    (name) => direct(planned, name) > direct(baseline, name),
+    (name) =>
+      direct(planned, name) > direct(baseline, name) && !partEmpty(name),
   );
 }
