@@ -2409,7 +2409,7 @@ function GoalsProposal({
       <div className="flex flex-col gap-0.5">
         <h3 className="heading-xs m-0">Deine Ziele</h3>
         <p className="m-0 text-sm text-secondary">
-          Aus deiner aktuellen Leistung. Abwählen mit einem Tipp.
+          Aus deinen Angaben. Abwählen mit einem Tipp.
         </p>
       </div>
       <Peek
@@ -2428,7 +2428,9 @@ function GoalsProposal({
               label={g.label}
             />
             <span className="text-right text-secondary">{g.from}</span>
-            <span className="text-center text-secondary">→</span>
+            <span className="text-center text-secondary">
+              {g.from ? "→" : ""}
+            </span>
             <span className="font-medium">{g.to}</span>
           </div>
         ))}
@@ -2764,22 +2766,33 @@ export function PlanOverview({
                     {e.note && (
                       <span className="text-xs text-secondary">{e.note}</span>
                     )}
-                    <span className="flex flex-wrap items-center gap-1.5">
-                      {extras?.items.get(e.id)?.superset && (
-                        <Badge color="info" variant="soft" size="sm">
-                          Supersatz {extras.items.get(e.id)!.superset}
+                    {e.steps?.map((step, i) => (
+                      <span
+                        key={`${i}-${step}`}
+                        className="text-sm text-secondary"
+                      >
+                        {step}
+                      </span>
+                    ))}
+                    {!e.steps && (
+                      <span className="flex flex-wrap items-center gap-1.5">
+                        {extras?.items.get(e.id)?.superset && (
+                          <Badge color="info" variant="soft" size="sm">
+                            Supersatz {extras.items.get(e.id)!.superset}
+                          </Badge>
+                        )}
+                        <Badge color="secondary" variant="outline" size="sm">
+                          {extras?.items.get(e.id)?.hold ??
+                            e.detail ??
+                            `${e.sets ?? "?"} × ${e.reps}`}
                         </Badge>
-                      )}
-                      <Badge color="secondary" variant="outline" size="sm">
-                        {extras?.items.get(e.id)?.hold ??
-                          e.detail ??
-                          `${e.sets ?? "?"} × ${e.reps}`}
-                      </Badge>
-                    </span>
+                      </span>
+                    )}
                   </span>
                   <span className="shrink-0 text-right tabular-nums">
-                    {e.detail || extras?.items.get(e.id)?.hold ? null : e.kg ===
-                      null ? (
+                    {e.steps ||
+                    e.detail ||
+                    extras?.items.get(e.id)?.hold ? null : e.kg === null ? (
                       <span className="text-sm text-secondary">
                         {e.noWeight ?? "Gewicht offen"}
                       </span>
@@ -2826,9 +2839,11 @@ export function PlanOverview({
   // Head tiles: goal, days of strength and runs, minutes of one session.
   // Mobility and morning routine never count.
   const sum = plan.summary;
-  const goalText = profile?.goals?.length
-    ? profile.goals.map((g) => GOAL_LABEL[g]).join(", ")
-    : null;
+  const goalText =
+    [
+      ...(profile?.race ? [profile.race] : []),
+      ...(profile?.goals ?? []).map((g) => GOAL_LABEL[g]),
+    ].join(", ") || null;
   // Units, so two sessions on one day stay two.
   const counts = headCountsOf(plan);
   const both = !!counts && counts.runs > 0 && counts.strength > 0;

@@ -124,6 +124,8 @@ export type Profile = {
   weight?: number;
   sex?: Sex;
   goals?: Goal[];
+  /** The race named in the chat, "Halbmarathon am 21.03.2027". */
+  race?: string;
   strengthStand?: Stand;
   days?: number;
   minutes?: number;
@@ -224,6 +226,8 @@ export type PlanExercise = {
   muscle?: string;
   /** Free text for runs, mobility and morning routine (instead of sets × reps). */
   detail?: string;
+  /** What a run is made of, one line each; shown instead of `detail`. */
+  steps?: string[];
   /** How it is done, in a few words (mobility and morning routine). */
   hint?: string;
 };

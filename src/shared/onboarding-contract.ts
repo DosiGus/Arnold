@@ -463,7 +463,7 @@ export type KnownPullUp = z.infer<typeof KnownPullUpSchema>;
 export const GoalKeySchema = z
   .string()
   .regex(
-    /^(exercise_load|exercise_reps|run_time_for_distance):[a-z0-9-]{1,60}$/,
+    /^(exercise_load|exercise_reps|run_time_for_distance|run_distance):[a-z0-9-]{1,60}$/,
   );
 
 /**
@@ -1073,6 +1073,11 @@ export const TrainingSchema = z.strictObject({
    */
   strength_days_per_week: DaysPerWeekSchema.optional(),
   current_cardio_minutes_week: z.number().int().min(0).max(1500).optional(),
+  /**
+   * "Nur Maschinen" at the gym (27.12.2026): no barbell, dumbbells or
+   * kettlebell in the plan. Absent = everything the gym has.
+   */
+  machines_only: z.boolean().optional(),
   supersets_allowed: z.boolean().optional(),
   short_rests_by_choice: z.boolean().optional(),
   cardio_finisher_wanted: z.boolean().optional(),
@@ -1352,6 +1357,7 @@ export const TrainingPatchSchema = z
     /** Strength part of the total with changing weekdays (Kevin 09.12.2026). */
     strength_days_per_week: DaysPerWeekSchema.optional(),
     current_cardio_minutes_week: z.number().int().min(0).max(1500).optional(),
+    machines_only: z.boolean().optional(),
     supersets_allowed: z.boolean().optional(),
     short_rests_by_choice: z.boolean().optional(),
     cardio_finisher_wanted: z.boolean().optional(),
@@ -1939,6 +1945,15 @@ export const PlanInsightsSchema = z.strictObject({
         session_ids: z.array(id).min(1),
         routine: RunRoutineSchema,
       }),
+    )
+    .optional(),
+  /**
+   * Blocks and rests of each run that changes its pace, one line per step
+   * (`planRunSteps`), as the first week holds it.
+   */
+  run_steps: z
+    .array(
+      z.strictObject({ session_id: id, steps: z.array(z.string()).min(1) }),
     )
     .optional(),
 });

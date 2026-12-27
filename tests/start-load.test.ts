@@ -125,7 +125,8 @@ describe("estimateStartLoad", () => {
     })!;
     expect(bench).toBeGreaterThan(80);
     expect(bench).toBeLessThanOrEqual(90);
-    // Shoulder press follows the bench press, the squat does not.
+    // Shoulder press follows the bench press, the squat only in part (live
+    // test 27.12.2026).
     expect(
       estimateStartLoad({
         ...man,
@@ -136,9 +137,19 @@ describe("estimateStartLoad", () => {
     ).toBeGreaterThan(
       estimateStartLoad({ ...man, exercise_id: "overhead-press", reps: 10 })!,
     );
-    expect(
-      estimateStartLoad({ ...man, exercise_id: "squat", reps: 10, known }),
-    ).toBe(estimateStartLoad({ ...man, exercise_id: "squat", reps: 10 }));
+    const squat = estimateStartLoad({
+      ...man,
+      exercise_id: "squat",
+      reps: 10,
+    })!;
+    const withBench = estimateStartLoad({
+      ...man,
+      exercise_id: "squat",
+      reps: 10,
+      known,
+    })!;
+    expect(withBench).toBeGreaterThan(squat);
+    expect(withBench).toBeLessThanOrEqual(squat * 1.3 + 2.5);
   });
 
   it("moves with the switch: lighter, normal, heavier", () => {

@@ -13,4 +13,5 @@ export * from "./schedule.js";
 export * from "./shorten-run.js";
 export * from "./resize-run.js";
 export * from "./run-steps.js";
+export * from "./plan-run-steps.js";
 export * from "./plan-week.js";

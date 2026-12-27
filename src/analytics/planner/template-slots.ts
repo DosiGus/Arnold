@@ -681,6 +681,82 @@ export const TEMPLATE_SLOTS: Readonly<
   ],
 };
 
+/** From this session time the core place a full-body day keeps stays (`CORE_KEEP_FROM_MIN`). */
+const CORE_KEEP_FULL_BODY_FROM_MIN = 45;
+/**
+ * The only strength day of a week that is there for running (27.12.2026,
+ * live test: such a day was nearly all upper body). It stays a light leg day
+ * for the runs, but starts with the legs: one leg at a time, the back of the
+ * hip, calves, shin and a trunk that holds still. One press and one pull keep
+ * the upper body.
+ */
+const RUNNER_DAY: SlotSpec[] = [
+  {
+    patterns: ["squat"],
+    role: "main",
+    sets: [3, 3],
+    leg_low_medium: true,
+    runner_slot_type: 3,
+    fallback: {
+      patterns: ["squat", "knee_extension"],
+      role: "secondary",
+      sets: [2, 3],
+      leg_low_medium: true,
+    },
+  },
+  {
+    patterns: ["hip_extension", "hinge", "knee_flexion"],
+    role: "secondary",
+    sets: [2, 2],
+    leg_low_medium: true,
+  },
+  {
+    patterns: ["calves"],
+    role: "accessory",
+    sets: [3, 3],
+    runner_slot_type: 1,
+    keep_for_week_from_min: CORE_KEEP_FULL_BODY_FROM_MIN,
+    fallback: { patterns: ["calves"], role: "accessory", sets: [2, 3] },
+  },
+  {
+    patterns: ["pull_horizontal", "pull_vertical"],
+    role: "secondary",
+    sets: [2, 3],
+  },
+  { patterns: ["push_horizontal"], role: "secondary", sets: [2, 3] },
+  {
+    patterns: ["core"],
+    role: "accessory",
+    sets: [2, 3],
+    core_types: ["lateral", "anti_extension", "anti_rotation"],
+    keep_for_week_from_min: CORE_KEEP_FULL_BODY_FROM_MIN,
+    fallback: { patterns: ["core"], role: "accessory", sets: [2, 3] },
+  },
+  long({
+    patterns: ["calves"],
+    role: "accessory",
+    sets: [2, 2],
+    runner_slot_type: 2,
+  }),
+  filler({
+    patterns: ["isolation_lower"],
+    role: "accessory",
+    sets: [2, 2],
+    extra: { primary_muscles_any: ["tibialis"] },
+  }),
+  filler({ patterns: ["push_vertical"], role: "secondary", sets: [2, 3] }),
+  filler({
+    patterns: ["pull_vertical", "pull_horizontal"],
+    role: "secondary",
+    sets: [2, 3],
+  }),
+  fillOne("core"),
+  fillDelt("side"),
+  fillDelt("rear"),
+  fillArm("triceps"),
+  fillArm("biceps"),
+];
+
 const LIGHT_TEMPLATES: ReadonlySet<SessionTemplateKey> = new Set([
   "fb_light",
   "lower_light",
@@ -993,8 +1069,6 @@ function deltHeadsOf(
  * adds to an upper day is kept against time; below it the main work comes first.
  */
 const CORE_KEEP_FROM_MIN = 60;
-/** The same for the core place a full-body day keeps (it adds no place). */
-const CORE_KEEP_FULL_BODY_FROM_MIN = 45;
 /** Side and rear delt places are kept against time from this session time. */
 const SMALL_KEEP_FROM_MIN = 60;
 
@@ -1024,8 +1098,17 @@ export function specsOf(
     leg_days?: number;
     /** Which of them this day is, from 0; -1 = none. */
     leg_day_no?: number;
+    priority?: Priority;
   } = {},
 ): SlotSpec[] {
+  // A focus of the user keeps the table that carries it.
+  if (
+    template === "fb_light" &&
+    options.priority === "running" &&
+    options.strength_sessions === 1 &&
+    (options.profile?.focus_muscle_groups ?? []).length === 0
+  )
+    return RUNNER_DAY.map((s) => ({ ...s, patterns: [...s.patterns] }));
   // E3 3.1 "/": one of both, alternating between sessions of the same kind
   // (A/B). Day B leads with the second pattern (B24: the unilateral squat and
   // the hip extension of lower_heavy slot 3 alternate between the chains).
@@ -1953,7 +2036,9 @@ export function sessionSlots(input: SessionSlotsInput): SessionSlotsResult {
       ranked.length === 0 &&
       spec.patterns.length === 1 &&
       near !== undefined &&
-      onlyTooHard(slot, profile, input.catalog)
+      // Without free weights no machine bends the hip: a hip extension does.
+      (profile.machines_only === true ||
+        onlyTooHard(slot, profile, input.catalog))
     ) {
       const nearSpec = { ...spec, patterns: [near] };
       const nearSlot = slotOf(

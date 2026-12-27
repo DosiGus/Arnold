@@ -805,6 +805,7 @@ export function plannerProfileFor(
     health_notice: notice
       ? { text_version: notice.text_version, adult_confirmed: true }
       : null,
+    ...(t.machines_only ? { machines_only: true as const } : {}),
     supersets_allowed: t.supersets_allowed ?? true,
     short_rests_by_choice: t.short_rests_by_choice ?? null,
     cardio_finisher_wanted: t.cardio_finisher_wanted ?? null,

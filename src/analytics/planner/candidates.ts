@@ -115,6 +115,34 @@ export function equipmentOk(
   return exercise.needs.every((need) => have.has(need));
 }
 
+const MACHINE_NEEDS: ReadonlySet<string> = new Set(["machine", "cable"]);
+/** A loaded bar of its own, though the catalogue lists the rack as a machine. */
+const LOADED_BARS: ReadonlySet<string> = new Set([
+  "trap-bar-deadlift",
+  "cambered-bar-bench-press",
+]);
+/** Patterns whose exercises without equipment replace no machine. */
+const FLOOR_PATTERNS: ReadonlySet<string> = new Set(["core", "plyo"]);
+
+/**
+ * "Nur Maschinen" (27.12.2026): at the gym only machines and cables, on the
+ * floor only the core and the runners' jumps. A wish, not a lack: an exercise
+ * the user names or adds on their own stays possible (`equipmentOk`).
+ */
+export function fitsMachineWish(
+  exercise: PlannerExercise,
+  place: Place | null,
+  profile: PlannerProfile,
+): boolean {
+  if (!profile.machines_only) return true;
+  const resolved = place ?? profile.environment;
+  if (resolved !== "gym") return true;
+  if (LOADED_BARS.has(exercise.exercise_id)) return false;
+  return exercise.needs.length === 0
+    ? FLOOR_PATTERNS.has(traitsOf(exercise).pattern)
+    : exercise.needs.some((need) => MACHINE_NEEDS.has(need));
+}
+
 /** Areas the user protects now (fixed and temporary, R-F72-08). */
 export function protectedAreasOf(profile: PlannerProfile): BodyArea[] {
   return [
@@ -311,6 +339,11 @@ function profileOk(
 ): boolean {
   if (profile.avoided_exercise_ids.includes(exercise.exercise_id)) return false;
   if (!equipmentOk(exercise, slot.filter.place, profile)) return false;
+  if (
+    !profile.preferred_exercise_ids.includes(exercise.exercise_id) &&
+    !fitsMachineWish(exercise, slot.filter.place, profile)
+  )
+    return false;
   // R-F31-06: a preferred exercise may sit above the level.
   if (!preferred && tooHardFor(exercise, profile, slot.filter.level_max))
     return false;

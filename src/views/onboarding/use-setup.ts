@@ -55,6 +55,41 @@ export function buildClock(
   };
 }
 
+/** Not more often than this does a card read again because it is looked at. */
+export const LOOKED_AT_MS = 5000;
+
+/**
+ * Calls back when the card comes back into view: scrolled to, or its tab
+ * brought to the front. Returns the stop.
+ */
+export function onLookedAt(
+  read: () => void,
+  now: () => number = Date.now,
+): () => void {
+  if (typeof document === "undefined") return () => undefined;
+  let last = now();
+  const look = () => {
+    if (document.visibilityState === "hidden") return;
+    if (now() - last < LOOKED_AT_MS) return;
+    last = now();
+    read();
+  };
+  document.addEventListener("visibilitychange", look);
+  window.addEventListener("focus", look);
+  const seen =
+    typeof IntersectionObserver === "undefined"
+      ? null
+      : new IntersectionObserver((entries) => {
+          if (entries.some((e) => e.isIntersecting)) look();
+        });
+  seen?.observe(document.documentElement);
+  return () => {
+    document.removeEventListener("visibilitychange", look);
+    window.removeEventListener("focus", look);
+    seen?.disconnect();
+  };
+}
+
 /** The sentence the "Plan erstellen" button sends to the chat. */
 export const BUILD_SENTENCE =
   "Erstelle bitte den Trainingsplan aus meinen Angaben und zeige ihn in der Arnold-Plankarte.";
@@ -215,6 +250,20 @@ export function useSetup(
       .then(accept)
       .catch(() => undefined);
   }, [readNow, accept]);
+
+  // A chat keeps its older cards open: whenever this one is looked at again
+  // it shows the stored plan, so no replaced proposal waits there with
+  // "Plan bestätigen" (live test 27.12.2026).
+  useEffect(
+    () =>
+      onLookedAt(() => {
+        if (confirmed.current.session.status === "COMPLETED") return;
+        readNow()
+          .then(accept)
+          .catch(() => undefined);
+      }),
+    [readNow, accept],
+  );
 
   // Made once: the calls of a tool and `accept` keep their identity.
   const [taps] = useState(() =>

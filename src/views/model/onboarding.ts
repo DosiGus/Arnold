@@ -205,6 +205,20 @@ export const DAY_PRIORITY_LABEL: Record<DayPriority, string> = {
   balanced: "Beides gleich",
 };
 
+/** "Halbmarathon am 21.03.2027"; null without a named race. */
+function raceText(run: OnboardingProfile["training"]["run"]): string | null {
+  const name =
+    run?.goal === "half_marathon"
+      ? "Halbmarathon"
+      : run?.race_date !== undefined && run.goal && run.goal !== "fitness"
+        ? { "5k": "5 km", "10k": "10 km" }[run.goal]
+        : null;
+  if (!name) return null;
+  return run?.race_date
+    ? `${name} am ${run.race_date.split("-").reverse().join(".")}`
+    : name;
+}
+
 /** The card's profile from the stored one. */
 export function cardProfileOf(p: OnboardingProfile): CardProfile {
   const t = p.training;
@@ -252,6 +266,7 @@ export function cardProfileOf(p: OnboardingProfile): CardProfile {
       ? { longestRun: t.run.longest_run_4w_min }
       : {}),
     ...(goals.length ? { goals } : {}),
+    ...(raceText(t.run) && modules.running ? { race: raceText(t.run)! } : {}),
     ...(t.strength_background ? { strengthStand: t.strength_background } : {}),
     ...(t.days_per_week !== null ? { days: t.days_per_week } : {}),
     ...(t.strength_days_per_week !== undefined
@@ -1618,6 +1633,13 @@ export function cardPlanFrom(
       );
       rows.summary = `${now} Min.`;
     }
+    const steps =
+      now === null
+        ? insights?.run_steps?.find((s) => s.session_id === r.session_id)?.steps
+        : undefined;
+    // Straight after the duration: what the minutes are made of.
+    if (steps?.length)
+      rows.items.splice(1, 0, { name: "Ablauf", detail: "", steps });
     return {
       id: r.session_id,
       kind: "run" as const,
@@ -1638,9 +1660,16 @@ export function cardPlanFrom(
         estimated: false,
         detail: item.detail,
         ...(item.note ? { note: item.note } : {}),
+        ...(item.steps ? { steps: item.steps } : {}),
       })),
     };
   });
+  const afterStrengthDay = (m: { after_session_id?: string | null }) => {
+    const day = plan.sessions.find(
+      (s) => s.session_id === m.after_session_id,
+    )?.preferred_weekday;
+    return m.after_session_id && day != null ? [day] : null;
+  };
   const mobility: PlanDay[] = (plan.mobility_sessions ?? [])
     .filter((m) => m.status === "active")
     .map((m) => ({
@@ -1648,7 +1677,9 @@ export function cardPlanFrom(
       kind: m.kind === "morning" ? ("morning" as const) : ("mobility" as const),
       name: m.session_name,
       focus: `${m.minutes} Min.`,
-      weekdays: [...m.weekdays],
+      // After strength it lies on that session's day; the stored weekdays
+      // are only the days it could follow one.
+      weekdays: afterStrengthDay(m) ?? [...m.weekdays],
       exercises: m.template.items.map((item, i) => ({
         id: `${m.session_id}-${i}`,
         name: mobilityName.get(item.exercise_id) ?? item.exercise_id,
@@ -1992,6 +2023,10 @@ const RUN_DISTANCE_LABEL: Record<number, string> = {
   10000: "10 km",
   21097: "Halbmarathon",
 };
+/** 21.1 km as a goal is the half marathon's 21,097 m. */
+const raceName = (metres: number) =>
+  RUN_DISTANCE_LABEL[metres === 21_100 ? 21_097 : Math.round(metres)] ??
+  `${String(metres / 1000).replace(".", ",")} km`;
 const kgText = (kg: number) => `${String(kg).replace(".", ",")} kg`;
 
 /**
@@ -2066,7 +2101,7 @@ export function cardGoalsOf(
         ? {
             key: g.key,
             label: GOAL_LABEL_OF[g.exercise_id!] ?? g.exercise_id!,
-            from: kgText(g.from),
+            from: kgText(g.from!),
             to: kgText(g.target_value),
             exerciseId: g.exercise_id!,
           }
@@ -2078,14 +2113,19 @@ export function cardGoalsOf(
               to: `${g.target_value} Wdh.`,
               exerciseId: g.exercise_id!,
             }
-          : {
-              key: g.key,
-              label:
-                RUN_DISTANCE_LABEL[g.run_distance_m!] ??
-                `${g.run_distance_m! / 1000} km`,
-              from: formatRunTime(g.from),
-              to: formatRunTime(g.target_value),
-            },
+          : g.kind === "run_distance"
+            ? {
+                key: g.key,
+                label: raceName(g.target_value * 1000),
+                from: "",
+                to: `${String(g.target_value).replace(".", ",")} km`,
+              }
+            : {
+                key: g.key,
+                label: raceName(g.run_distance_m!),
+                from: g.from === null ? "" : formatRunTime(g.from),
+                to: formatRunTime(g.target_value),
+              },
   );
 }
 
@@ -2576,7 +2616,7 @@ export function runRowsOf(r: {
   };
 }): {
   summary: string;
-  items: { name: string; detail: string; note?: string }[];
+  items: { name: string; detail: string; note?: string; steps?: string[] }[];
 } {
   const t = r.template;
   const items: { name: string; detail: string; note?: string }[] = [];
