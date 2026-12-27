@@ -803,6 +803,11 @@ export interface SessionSlotsInput {
    * An id the table does not have opens a place at the end of the session.
    */
   runner_places?: Readonly<Record<string, RunnerPlace>>;
+  /**
+   * Small places done in turn with another small exercise of the day, so a
+   * muscle without sets of its own finds room and no other gives any.
+   */
+  pair_places?: ReadonlySet<string>;
   /** List the places the session could still open (`offers`). */
   with_offers?: boolean;
   /**
@@ -1799,6 +1804,22 @@ function antagonists(a: Pattern, b: Pattern): boolean {
   return knee.has(a) && knee.has(b) && a !== b;
 }
 
+/** Two small exercises that share no muscle: one rests while the other works. */
+function canTakeTurns(a: Built, b: Built): boolean {
+  const small = (x: Built) =>
+    x.slot.role === "accessory" &&
+    x.slot.superset_with === null &&
+    !x.top.traits.long_setup &&
+    x.top.traits.plyo === null &&
+    (!x.top.traits.compound || x.slot.pattern === "core");
+  const muscles = (x: Built) => [
+    ...x.top.exercise.primary_muscles,
+    ...x.top.exercise.secondary_muscles,
+  ];
+  const other = new Set(muscles(b));
+  return small(a) && small(b) && !muscles(a).some((m) => other.has(m));
+}
+
 /** The rows of the session with the places given to running. */
 function withRunnerPlaces(
   specs: SlotSpec[],
@@ -2073,6 +2094,34 @@ export function sessionSlots(input: SessionSlotsInput): SessionSlotsResult {
     }
     return paired;
   };
+
+  if (
+    supersetsOk &&
+    built.some((b) => input.pair_places?.has(b.slot.slot_id))
+  ) {
+    // The named places first, then further small ones while time is short.
+    const first = built.filter((b) => input.pair_places!.has(b.slot.slot_id));
+    const others = built.filter((b) => !first.includes(b)).reverse();
+    let paired = false;
+    for (const b of [...first, ...others]) {
+      if (b.slot.superset_with !== null) continue;
+      if (!first.includes(b) && !over(TIME_PLANNER_TARGET)) break;
+      const partner = [...built]
+        .reverse()
+        .find((x) => x !== b && canTakeTurns(x, b));
+      if (partner === undefined) continue;
+      b.slot.superset_with = partner.slot.slot_id;
+      partner.slot.superset_with = b.slot.slot_id;
+      b.slot.rest_s = SUPERSET_INTRA_REST_S;
+      partner.slot.rest_s = SUPERSET_INTRA_REST_S;
+      paired = true;
+    }
+    if (paired)
+      notices.push({
+        code: "superset_for_time",
+        data: { session_key: input.session_key, reason: "time" },
+      });
+  }
 
   if (template === "runner_strength") {
     // U-a-16: drop the core slot first, then the unit.
