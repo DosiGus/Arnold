@@ -63,6 +63,8 @@ export interface BalanceMove {
 }
 
 const FULL = 1 - 1e-9;
+/** Sets of one head's exercise per day, as in the slot tables. */
+const DELT_SETS_PER_DAY_MAX = 3;
 /** Steps of one set a session gives at most for one place. */
 const GIVE_STEPS_MAX = 4;
 
@@ -327,4 +329,38 @@ export function balanceMovesFor(
     }
   }
   return out;
+}
+
+/**
+ * The next set for side or rear delts from time that is left: the head with
+ * fewer sets first, in the session with most room, one exercise per head and
+ * day. `same` names the places of that head on the day: where one finds no
+ * room, neither do the others. Null when both reached `wish` or no place is left.
+ */
+export function nextFreeDeltStep(
+  sessions: readonly BalanceSession[],
+  wish: number,
+  full: ReadonlySet<string>,
+): { slot_id: string; sets: number; same: string[] } | null {
+  const totals = balanceTotals(sessions);
+  const heads = (["delt:rear", "delt:side"] as const)
+    .map((kind) => ({ kind, now: totals.get(kind) ?? 0 }))
+    .sort((a, b) => a.now - b.now);
+  for (const { kind, now } of heads)
+    for (const session of [...sessions].sort((a, b) => a.ratio - b.ratio)) {
+      const own = session.slots.filter((x) => x.kind === kind);
+      const held = own.filter((x) => x.sets > 0);
+      for (const slot of held.length > 0 ? held : own) {
+        const sets = slot.sets === 0 ? SLOT_SETS_FLOOR : slot.sets + 1;
+        if (sets > DELT_SETS_PER_DAY_MAX || now + sets - slot.sets > wish)
+          continue;
+        if (!full.has(slot.slot_id))
+          return {
+            slot_id: slot.slot_id,
+            sets,
+            same: own.map((x) => x.slot_id),
+          };
+      }
+    }
+  return null;
 }

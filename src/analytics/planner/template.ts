@@ -52,6 +52,7 @@ import {
   SMALL_SETS_BEGINNER_MAX,
   ARM_MUSCLE_DIRECT_SETS_MAX,
   BALANCE_MAX_BUILDS,
+  DELT_FREE_TIME_SETS,
   CALF_SETS_PER_WEEK,
   CORE_SETS_PER_WEEK,
   CORE_SETS_PER_WEEK_BEGINNER,
@@ -62,6 +63,7 @@ import {
   SETS_BELOW_MINIMUM_HINT,
   SHORT_SESSION_MAX_MIN,
   SHORT_SESSION_MAX_RATIO,
+  SESSION_WORKING_SETS_MAX,
   SLOT_SETS_FLOOR,
   RUNNER_GIVE_SET_FROM_MIN,
   RUNNER_PLACE_SETS,
@@ -71,12 +73,14 @@ import {
   WEEKLY_SETS_HARD_CAP_NO_WISH,
   WEEKLY_SETS_CAP_FOCUS,
 } from "./constants.js";
+import { protectedAreasOf } from "./candidates.js";
 import { traitsOf } from "./exercise-traits.js";
 import {
   balanceFloors,
   balanceMovesFor,
   balanceNeedsOf,
   nextBalanceNeed,
+  nextFreeDeltStep,
   type BalanceKind,
   type BalanceSession,
 } from "./template-balance.js";
@@ -2285,7 +2289,11 @@ export function planTemplate(
       warmup_drill: false,
     }));
   };
-  const creditOf = (id: string): Partial<Record<VolumeGroup, number>> => {
+  /** Credits of one set; `building` as the steps below count them. */
+  const creditOf = (
+    id: string,
+    building = true,
+  ): Partial<Record<VolumeGroup, number>> => {
     const credit = fractionalSets(
       [
         {
@@ -2299,6 +2307,7 @@ export function planTemplate(
       ],
       musclesOf,
       volume.leg_split,
+      building,
     );
     const out: Partial<Record<VolumeGroup, number>> = {};
     for (const [g, v] of Object.entries(credit))
@@ -2820,7 +2829,7 @@ export function planTemplate(
       const out: Partial<Record<VolumeGroup, number>> = {};
       for (const s of final.sessions)
         for (const [g, v] of Object.entries(
-          fractionalSets(itemsOf(s, final), musclesOf, volume.leg_split),
+          fractionalSets(itemsOf(s, final), musclesOf, volume.leg_split, true),
         ))
           out[g as VolumeGroup] = (out[g as VolumeGroup] ?? 0) + (v ?? 0);
       return out;
@@ -3258,7 +3267,7 @@ export function planTemplate(
       const out: Partial<Record<VolumeGroup, number>> = {};
       for (const s of pass.sessions)
         for (const [g, v] of Object.entries(
-          fractionalSets(itemsOf(s, pass), musclesOf, volume.leg_split),
+          fractionalSets(itemsOf(s, pass), musclesOf, volume.leg_split, true),
         ))
           out[g as VolumeGroup] = (out[g as VolumeGroup] ?? 0) + (v ?? 0);
       return out;
@@ -3521,11 +3530,16 @@ export function planTemplate(
           s.slots.map((x) => [x.slot_id, x.sets_target] as const),
         ),
       );
-    const plannedIn = (pass: SessionPass) => {
+    const plannedIn = (pass: SessionPass, building = true) => {
       const out: Partial<Record<VolumeGroup, number>> = {};
       for (const s of pass.sessions)
         for (const [g, v] of Object.entries(
-          fractionalSets(itemsOf(s, pass), musclesOf, volume.leg_split),
+          fractionalSets(
+            itemsOf(s, pass),
+            musclesOf,
+            volume.leg_split,
+            building,
+          ),
         ))
           out[g as VolumeGroup] = (out[g as VolumeGroup] ?? 0) + (v ?? 0);
       return out;
@@ -3606,6 +3620,22 @@ export function planTemplate(
     // The same sets build the same week; anything else keeps the old one.
     const same =
       JSON.stringify(setsIn(current)) === JSON.stringify(setsIn(final));
+    /** A chosen focus stays ahead of the other groups where it was. */
+    const keepsFocusOver = (
+      after: Partial<Record<VolumeGroup, number>>,
+      before: Partial<Record<VolumeGroup, number>>,
+    ): boolean => {
+      const others = groups.filter((g) => !volume.focus.groups.includes(g));
+      const median = (week: Partial<Record<VolumeGroup, number>>) =>
+        medianOf(others.map((g) => week[g] ?? 0));
+      return volume.focus.groups.every(
+        (f) =>
+          !groups.includes(f) ||
+          others.length === 0 ||
+          median(after) <= median(before) + 1e-9 ||
+          (after[f] ?? 0) >= median(after) + FOCUS_MARGIN_SETS - 1e-9,
+      );
+    };
     const failed = new Set<BalanceKind>();
     const start = plannedIn(current);
     const floor = balanceFloors(
@@ -3714,6 +3744,70 @@ export function planTemplate(
       // What found no room before may find it in the changed week.
       if (taken) failed.clear();
       else failed.add(need.kind);
+    }
+    // Kevin 27.12.2026: rows and presses do not stand in for side and rear
+    // delts. What time is left goes to them; no other place gives a set.
+    const wish =
+      same &&
+      wanted.length > 0 &&
+      !volume.focus.groups.includes("shoulders") &&
+      !protectedAreasOf(profile).includes("shoulder")
+        ? beginner || profile.primary_goal === "strength"
+          ? DELT_FREE_TIME_SETS.few
+          : DELT_FREE_TIME_SETS.many
+        : 0;
+    /** A face pull counts for the back too: no group passes its cap. */
+    const staysUnderCap = (
+      after: Partial<Record<VolumeGroup, number>>,
+      before: Partial<Record<VolumeGroup, number>>,
+    ): boolean =>
+      groups.every(
+        (g) =>
+          volume.focus.groups.includes(g) ||
+          roundHalfUp(after[g] ?? 0) <=
+            Math.max(WEEKLY_SETS_HARD_CAP_NO_WISH, roundHalfUp(before[g] ?? 0)),
+      );
+    const full = new Set<string>();
+    while (builds < BALANCE_MAX_BUILDS) {
+      const step = nextFreeDeltStep(viewOf(current), wish, full);
+      if (step === null) break;
+      builds += 1;
+      const next = { ...sets, [step.slot_id]: step.sets };
+      const trial = buildSessions(
+        next,
+        new Set([...keepNow, step.slot_id]),
+        prefer,
+        true,
+        runnerPlaces,
+      );
+      const now = setsIn(trial);
+      const ok =
+        Object.entries(next).every(([id, n]) => (now[id] ?? 0) === n) &&
+        keepsFocusOver(plannedIn(trial), plannedIn(current)) &&
+        staysUnderCap(plannedIn(trial, false), plannedIn(current, false)) &&
+        trial.sessions.every((s) => {
+          const a = trial.results.get(s.session_key)!;
+          const b = current.results.get(s.session_key)!;
+          return (
+            ((a.time.budget_ratio ?? 2) <= TIME_PLANNER_TARGET + 1e-9 ||
+              (a.time.minutes ?? 0) <= (b.time.minutes ?? 0)) &&
+            a.steps.length <= b.steps.length &&
+            s.slots.reduce((n, x) => n + x.sets_target, 0) <=
+              SESSION_WORKING_SETS_MAX &&
+            Object.entries(b.representatives).every(
+              ([id, rep]) =>
+                (now[id] ?? 0) === 0 || a.representatives[id] === rep,
+            )
+          );
+        });
+      if (!ok) {
+        for (const id of step.same) full.add(id);
+        continue;
+      }
+      keep.add(step.slot_id);
+      keepNow.add(step.slot_id);
+      sets = next;
+      current = trial;
     }
     if (same && builds > 0) {
       final = current;
@@ -3857,7 +3951,7 @@ export function planTemplate(
           return {
             ...slot,
             representative_id: id,
-            group_credits: id === null ? {} : creditOf(id),
+            group_credits: id === null ? {} : creditOf(id, false),
           };
         }),
       };

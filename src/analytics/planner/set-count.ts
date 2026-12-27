@@ -123,7 +123,7 @@ export function legSetsOf(
 /**
  * Fractional weekly sets per volume group (F22, R-F22-01): the group of a
  * primary muscle gets 1.0 per set, a group reached only through secondary
- * muscles 0.5 (shoulders a third), however many of them. The lower back is no group. All leg
+ * muscles 0.5 (shoulders a third, from presses only), however many of them. The lower back is no group. All leg
  * muscles together give at most 1.0 per set. With `legSplit` the legs fall
  * into `legs_front` and `legs_back`; the first leg muscle decides the chain of
  * a primary credit, and their sum is the unsplit `legs` (R-F106-04). A group is `null` when an exercise touching it
@@ -134,6 +134,11 @@ export function fractionalSets(
   items: readonly CountedItem[],
   muscles: (id: string) => { primary: string[]; secondary: string[] },
   legSplit: boolean,
+  /**
+   * True only while the planner builds a week: pulls take part in the room of
+   * the shoulders too, so the week gets no further overhead press for them.
+   */
+  pullsHelpShoulders = false,
 ): Partial<Record<VolumeGroup, number | null>> {
   const result: Partial<Record<VolumeGroup, number | null>> = {};
   for (const item of items) {
@@ -165,8 +170,17 @@ export function fractionalSets(
       if (given > 0) credit.set(group, (credit.get(group) ?? 0) + given);
     };
     for (const muscle of new Set(primary)) add(muscle, 1);
+    // Kevin 27.12.2026: only pressing helps the shoulders, their front part.
+    // Rows and pulldowns count nothing; side and rear delts need their own.
+    const helpsShoulders =
+      pullsHelpShoulders ||
+      [...primary, ...secondary].some((m) => m === "chest" || m === "triceps");
     for (const muscle of new Set(secondary))
-      if (!primary.includes(muscle)) add(muscle, SECONDARY_SET_WEIGHT);
+      if (
+        !primary.includes(muscle) &&
+        (muscle !== "shoulders" || helpsShoulders)
+      )
+        add(muscle, SECONDARY_SET_WEIGHT);
     for (const [group, weight] of credit) {
       const before = result[group];
       if (before === null || item.sets === null) result[group] = null;
