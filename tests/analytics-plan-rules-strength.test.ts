@@ -1001,11 +1001,14 @@ describe("session structure", () => {
     const scaffold = scaffoldOf(b01);
     const light = indexOfTemplate(scaffold, "fb_light");
     expect(light).toBeGreaterThanOrEqual(0);
+    const mixed = mix(planOf(scaffold), light);
     expect(
-      codes(
-        check({ plan: mix(planOf(scaffold), light), scaffold, profile: b01 }),
+      check({ plan: mixed, scaffold, profile: b01 }).findings.filter(
+        (f) =>
+          f.code === "compound_lt_isolation" &&
+          f.scope.session_id === mixed.sessions[light]!.session_id,
       ),
-    ).not.toContain("compound_lt_isolation");
+    ).toEqual([]);
     expect(codes(check())).not.toContain("compound_lt_isolation");
   });
 

@@ -1081,5 +1081,6 @@ describe("property test (P2, P3, P4, P7, P10, P17, I-03)", () => {
       expect(t.days, where).toHaveLength(7);
       expect(WeekTemplateSchema.safeParse(t).success, where).toBe(true);
     }
-  });
+    // About 15 seconds on a small machine: 1,000 whole weeks.
+  }, 60_000);
 });

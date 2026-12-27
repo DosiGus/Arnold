@@ -237,6 +237,7 @@ import {
 } from "../plan/scaffold.js";
 import { groupedRunRoutines } from "../run/routine.js";
 import { localDay } from "../run/views.js";
+import { returnWeekMinutes, scaffoldFocus } from "../run/week.js";
 import type {
   PlanWriteResponse,
   TrainingSessionInput,
@@ -1508,6 +1509,17 @@ export class OnboardingService {
     );
     const items = input.plan.sessions.flatMap((s) => s.items);
     const weeklyRuns = runs.filter((r) => !r.is_race);
+    // Once a run is done the history says how the next week starts.
+    const returnWeek = dataset.workouts.some(
+      (w) => w.activity_type === "run" && w.status === "completed",
+    )
+      ? null
+      : returnWeekMinutes(
+          scaffold.profile.run,
+          weeklyRuns,
+          localDay(this.clock().toISOString(), SETUP_TIME_ZONE),
+          scaffoldFocus(row) ?? (strength.length > 0 ? "strength" : "running"),
+        );
     // A rebuild first says which of the user's days it kept.
     const keptDays = keptDayNotes(row);
     const limits = planLimitsOf(
@@ -1537,6 +1549,7 @@ export class OnboardingService {
         ),
         ...longRunFact(weeklyRuns),
         hard_runs: weeklyRuns.filter((r) => countsAsHard(r)).length,
+        ...(returnWeek !== null ? { return_week_min: returnWeek } : {}),
         ...(wanted !== null
           ? { short_strength_min: summed.strength_minutes_per_session! }
           : {}),

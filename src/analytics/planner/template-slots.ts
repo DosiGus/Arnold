@@ -796,11 +796,18 @@ export interface SessionSlotsInput {
   keep_slots?: readonly string[];
   /** W2-09a (A-07): slot_id → pattern its representative should have (a weekly pattern no other slot carries). */
   prefer_patterns?: Readonly<Record<string, Pattern>>;
+  /** Places whose exercise trains the hamstrings next to the glutes (Kevin 27.12.2026). */
+  hamstring_places?: ReadonlySet<string>;
   /**
    * Places given to strength for running (`template-runner.ts`), by slot id.
    * An id the table does not have opens a place at the end of the session.
    */
   runner_places?: Readonly<Record<string, RunnerPlace>>;
+  /**
+   * Small places done in turn with another small exercise of the day, so a
+   * muscle without sets of its own finds room and no other gives any.
+   */
+  pair_places?: ReadonlySet<string>;
   /** List the places the session could still open (`offers`). */
   with_offers?: boolean;
   /**
@@ -1537,6 +1544,22 @@ function rankedFor(
     ranked = ranked.filter((c) => c.traits.pattern === wanted);
     slot.filter.patterns = [wanted];
   }
+  const both = (c: RankedCandidate) =>
+    c.exercise.primary_muscles.includes("hamstrings") &&
+    c.exercise.primary_muscles.includes("glutes");
+  if (input.hamstring_places?.has(slot.slot_id) && ranked.some(both)) {
+    ranked = ranked.filter(both);
+    slot.filter.primary_muscles_any = ["hamstrings"];
+    // A cable or machine loads like the thrust did, a band only without them.
+    const banded = (c: RankedCandidate) =>
+      c.exercise.needs.includes("resistance_bands");
+    ranked = [...ranked.filter((c) => !banded(c)), ...ranked.filter(banded)];
+    // Two legs at once: one leg at a time takes twice the time of a thrust.
+    if (ranked.some((c) => !c.traits.unilateral)) {
+      ranked = ranked.filter((c) => !c.traits.unilateral);
+      slot.filter.unilateral = false;
+    }
+  }
   if (slot.filter.push_angle_differs_from === null || firstTop === null)
     return ranked;
   return ranked.filter((c) => c.traits.push_angle !== firstTop.push_angle);
@@ -1779,6 +1802,22 @@ function antagonists(a: Pattern, b: Pattern): boolean {
   if ((push(a) && pull(b)) || (pull(a) && push(b))) return true;
   const knee = new Set<Pattern>(["knee_extension", "knee_flexion"]);
   return knee.has(a) && knee.has(b) && a !== b;
+}
+
+/** Two small exercises that share no muscle: one rests while the other works. */
+function canTakeTurns(a: Built, b: Built): boolean {
+  const small = (x: Built) =>
+    x.slot.role === "accessory" &&
+    x.slot.superset_with === null &&
+    !x.top.traits.long_setup &&
+    x.top.traits.plyo === null &&
+    (!x.top.traits.compound || x.slot.pattern === "core");
+  const muscles = (x: Built) => [
+    ...x.top.exercise.primary_muscles,
+    ...x.top.exercise.secondary_muscles,
+  ];
+  const other = new Set(muscles(b));
+  return small(a) && small(b) && !muscles(a).some((m) => other.has(m));
 }
 
 /** The rows of the session with the places given to running. */
@@ -2055,6 +2094,34 @@ export function sessionSlots(input: SessionSlotsInput): SessionSlotsResult {
     }
     return paired;
   };
+
+  if (
+    supersetsOk &&
+    built.some((b) => input.pair_places?.has(b.slot.slot_id))
+  ) {
+    // The named places first, then further small ones while time is short.
+    const first = built.filter((b) => input.pair_places!.has(b.slot.slot_id));
+    const others = built.filter((b) => !first.includes(b)).reverse();
+    let paired = false;
+    for (const b of [...first, ...others]) {
+      if (b.slot.superset_with !== null) continue;
+      if (!first.includes(b) && !over(TIME_PLANNER_TARGET)) break;
+      const partner = [...built]
+        .reverse()
+        .find((x) => x !== b && canTakeTurns(x, b));
+      if (partner === undefined) continue;
+      b.slot.superset_with = partner.slot.slot_id;
+      partner.slot.superset_with = b.slot.slot_id;
+      b.slot.rest_s = SUPERSET_INTRA_REST_S;
+      partner.slot.rest_s = SUPERSET_INTRA_REST_S;
+      paired = true;
+    }
+    if (paired)
+      notices.push({
+        code: "superset_for_time",
+        data: { session_key: input.session_key, reason: "time" },
+      });
+  }
 
   if (template === "runner_strength") {
     // U-a-16: drop the core slot first, then the unit.

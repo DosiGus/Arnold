@@ -36,6 +36,11 @@ export interface PlanLimitFacts {
    * range); null without a long run, absent = not known to the caller.
    */
   long_run_min?: number | null;
+  /**
+   * Minutes of the first run week after a break, set only when they stay
+   * clearly below the runs of the plan (`returnWeekMinutes`).
+   */
+  return_week_min?: number;
   /** Runs of the plan that count as hard (fartlek and progression included). */
   hard_runs?: number;
   /**
@@ -258,6 +263,12 @@ export function planLimitsOf(
   // weeks (planWeek, BEGINNER_FIRST_WEEKS_DAYS), the card says so.
   const longLine = longRunLine(template, profile, facts);
   if (longLine !== null) out.push(longLine);
+  // The card shows the runs of the plan; the first week after a break is
+  // shorter (weekContext) and looked like a mistake (stress test 27.12.2026).
+  if (facts.return_week_min !== undefined && facts.runs > 0)
+    out.push(
+      `Nach deiner Laufpause startest du kürzer: In der ersten Woche läufst du zusammen etwa ${facts.return_week_min} Minuten, also weniger als im Plan steht. Danach wird es Schritt für Schritt mehr.`,
+    );
   if (template.levels.run === "beginner" && (facts.hard_runs ?? 0) > 0)
     out.push(
       `Die ersten ${NUMBER_DE[BEGINNER_FIRST_WEEKS_DAYS / 7] ?? BEGINNER_FIRST_WEEKS_DAYS / 7} Wochen läufst du alle Läufe locker, damit sich Sehnen und Gelenke daran gewöhnen. Erst danach kommen schnellere Abschnitte dazu.`,
