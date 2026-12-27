@@ -10,7 +10,7 @@ import { resolve } from "node:path";
 import type { Express } from "express";
 import { EXERCISE_MEDIA } from "../shared/exercise-media.js";
 
-const FILE = /^([a-z0-9]+(?:-[a-z0-9]+)*)\.(mp4|webp)$/;
+const FILE = /^([a-z0-9]+(?:[-_][a-z0-9]+)*)\.(mp4|webp)$/;
 
 /** Exercise id to a short hash over both files. A half pair is an error. */
 export function exerciseMediaTags(dir: string): Record<string, string> {
@@ -34,7 +34,8 @@ export const mediaModule = (tags: Record<string, string>) =>
 export const EXERCISE_MEDIA: Readonly<Record<string, string>> = {
 ${Object.entries(tags)
   .map(
-    ([id, tag]) => `  ${/^[a-z0-9]+$/.test(id) ? id : `"${id}"`}: "${tag}",\n`,
+    ([id, tag]) =>
+      `  ${/^[a-z][a-z0-9_]*$/.test(id) ? id : `"${id}"`}: "${tag}",\n`,
   )
   .join("")}};
 `;

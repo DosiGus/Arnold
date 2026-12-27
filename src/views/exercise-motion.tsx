@@ -9,11 +9,13 @@ import {
 
 /**
  * Arnold's address, written into the card by the server (`ui-resource.ts`).
- * Without it (the local test host) the address is relative to the page.
+ * Without it (the local test host, a test without a page) the address is
+ * relative to the page.
  */
 const origin =
-  document.querySelector<HTMLMetaElement>('meta[name="arnold-media"]')
-    ?.content ?? "";
+  globalThis.document?.querySelector<HTMLMetaElement>(
+    'meta[name="arnold-media"]',
+  )?.content ?? "";
 
 /** The still picture and the loop of an exercise; null when it has none. */
 export function motionOf(exerciseId: string | null | undefined) {
@@ -51,6 +53,40 @@ export function MotionStill({
         <Dumbbell aria-hidden="true" className="size-5" />
       )}
     </span>
+  );
+}
+
+/**
+ * The still picture at the start of a row: a button that opens the exercise's
+ * animation below, or only the neutral sign when there is none.
+ */
+export function MotionButton({
+  exerciseId,
+  name,
+  open,
+  onToggle,
+}: {
+  exerciseId: string | null | undefined;
+  name: string;
+  open: boolean;
+  onToggle: () => void;
+}) {
+  if (!motionOf(exerciseId))
+    return (
+      <span className="shrink-0">
+        <MotionStill exerciseId={exerciseId} />
+      </span>
+    );
+  return (
+    <button
+      type="button"
+      aria-expanded={open}
+      aria-label={`So geht ${name}`}
+      onClick={onToggle}
+      className="shrink-0 cursor-pointer rounded-xl focus-visible:outline-2"
+    >
+      <MotionStill exerciseId={exerciseId} />
+    </button>
   );
 }
 

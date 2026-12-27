@@ -20,6 +20,7 @@ import type {
   WorkoutContext,
 } from "../../shared/workout-contract.js";
 import type { PlanExercise } from "../demo/model.js";
+import { ExerciseMotion, MotionButton, motionOf } from "../exercise-motion.js";
 import {
   effortRow,
   holdsOf,
@@ -405,6 +406,7 @@ function Exercise({
 }) {
   const key = keyOf(exercise);
   const name = exercise.exercise_name;
+  const [motion, setMotion] = useState(false);
   // Without a plan behind it an exercise has no goal to show.
   const goal =
     hold !== undefined
@@ -416,12 +418,25 @@ function Exercise({
         : `Ziel ${shown.sets} × ${shown.reps}`;
   return (
     <Box>
-      <div className="flex items-baseline justify-between gap-3">
-        <h3 className="heading-xs m-0">{name}</h3>
-        <span className="text-sm text-secondary">
-          {[goal, shown.effort].filter(Boolean).join(" · ")}
-        </span>
+      <div className="flex items-center gap-3">
+        {motionOf(exercise.exercise_id) && (
+          <MotionButton
+            exerciseId={exercise.exercise_id}
+            name={name}
+            open={motion}
+            onToggle={() => setMotion(!motion)}
+          />
+        )}
+        <div className="flex min-w-0 flex-1 flex-wrap items-baseline justify-between gap-x-3">
+          <h3 className="heading-xs m-0">{name}</h3>
+          <span className="text-sm text-secondary">
+            {[goal, shown.effort].filter(Boolean).join(" · ")}
+          </span>
+        </div>
       </div>
+      {motion && (
+        <ExerciseMotion exerciseId={exercise.exercise_id} name={name} />
+      )}
       {exercise.added && (
         <p className="m-0 text-sm text-secondary">
           {exercise.replaces

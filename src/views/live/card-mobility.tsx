@@ -21,6 +21,7 @@ import {
 } from "../../shared/mobility-contract.js";
 import { WEEKDAYS } from "../../shared/weekdays.js";
 import { useArnoldTool } from "../arnold-client.js";
+import { ExerciseMotion, MotionButton } from "../exercise-motion.js";
 import {
   adherenceText,
   AREA_LABEL,
@@ -107,6 +108,50 @@ type CardProps = {
   reload: () => Promise<void>;
 };
 
+/** The exercises of a routine; a tap on the picture shows how one goes. */
+function Exercises({
+  label,
+  items,
+}: {
+  label: string;
+  items: ReturnType<typeof mobilityTodayModel>["items"][number]["exercises"];
+}) {
+  const [open, setOpen] = useState<string | null>(null);
+  return (
+    <ul aria-label={label} className="m-0 flex list-none flex-col p-0">
+      {items.map((e) => (
+        <li
+          key={e.key}
+          className="flex flex-col gap-2 border-b border-subtle py-2 first:pt-0 last:border-b-0 last:pb-0"
+        >
+          <div className="flex items-center gap-3">
+            <MotionButton
+              exerciseId={e.exerciseId}
+              name={e.label}
+              open={open === e.key}
+              onToggle={() => setOpen(open === e.key ? null : e.key)}
+            />
+            <span className="flex min-w-0 flex-col">
+              <span lang="de" className="break-words hyphens-auto">
+                {e.label}
+              </span>
+              <span className="text-sm text-secondary tabular-nums">
+                {e.value}
+              </span>
+              {e.note && (
+                <span className="text-xs text-secondary">{e.note}</span>
+              )}
+            </span>
+          </div>
+          {open === e.key && (
+            <ExerciseMotion exerciseId={e.exerciseId} name={e.label} />
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function Today({ overview, onBack, onOpen, reload }: CardProps) {
   const m = mobilityTodayModel(overview);
   const log = useCardWrite("log_mobility", LogMobilityResponseSchema);
@@ -154,7 +199,7 @@ function Today({ overview, onBack, onOpen, reload }: CardProps) {
               </Badge>
             </div>
             <Note>{item.meta}</Note>
-            <Rows label={`Übungen: ${item.name}`} items={item.exercises} />
+            <Exercises label={`Übungen: ${item.name}`} items={item.exercises} />
             {!item.done &&
               (asking === item.id ? (
                 <>

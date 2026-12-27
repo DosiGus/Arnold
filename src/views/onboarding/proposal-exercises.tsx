@@ -20,7 +20,12 @@ import {
 } from "react";
 import { ExerciseAlternativesSchema } from "../../shared/exercise-alternatives-contract.js";
 import { useArnoldTool } from "../arnold-client.js";
-import { ExerciseMotion, motionOf, MotionStill } from "../exercise-motion.js";
+import {
+  ExerciseMotion,
+  MotionButton,
+  motionOf,
+  MotionStill,
+} from "../exercise-motion.js";
 import {
   candidatesOf,
   CHOICES_SHOWN,
@@ -600,21 +605,14 @@ function Row({
       {/* Narrow cards: weight and menu move under the name instead of
           squeezing it into a column of a few letters (23.12.2026). */}
       <div className="flex flex-wrap items-start gap-x-1 gap-y-0.5 py-2">
-        {motion ? (
-          <button
-            type="button"
-            aria-expanded={mode === "motion"}
-            aria-label={`So geht ${row.name}`}
-            onClick={() => open("motion")}
-            className="mr-2 shrink-0 cursor-pointer rounded-xl focus-visible:outline-2"
-          >
-            <MotionStill exerciseId={row.exerciseId} />
-          </button>
-        ) : (
-          <span className="mr-2 shrink-0">
-            <MotionStill exerciseId={row.exerciseId} />
-          </span>
-        )}
+        <span className="mr-2 shrink-0">
+          <MotionButton
+            exerciseId={row.exerciseId}
+            name={row.name}
+            open={mode === "motion"}
+            onToggle={() => open("motion")}
+          />
+        </span>
         <span className="flex min-h-12 min-w-[min(11rem,60%)] flex-1 flex-col justify-center">
           <span className="flex items-center gap-1.5">
             {goal && (

@@ -8,10 +8,12 @@ import { createHttpApp } from "../src/server/http";
 import { EXERCISE_CUES } from "../src/shared/exercise-cues";
 import { EXERCISE_MEDIA } from "../src/shared/exercise-media";
 import { starterExercise } from "../src/shared/exercise-starter-catalog";
+import { MOBILITY_CATALOG } from "../src/shared/mobility-catalog";
 
 const root = resolve(import.meta.dirname, "..");
 const dir = resolve(root, "public/exercises");
 const ids = Object.keys(EXERCISE_MEDIA);
+const mobility = new Set<string>(MOBILITY_CATALOG.map((e) => e.id));
 
 describe("the list of animations", () => {
   it("matches the files (else run scripts/exercise-media.ts)", () => {
@@ -19,7 +21,9 @@ describe("the list of animations", () => {
   });
 
   it("names catalog exercises only, also for the cues", () => {
-    expect(ids.filter((id) => !starterExercise(id))).toEqual([]);
+    expect(
+      ids.filter((id) => !starterExercise(id) && !mobility.has(id)),
+    ).toEqual([]);
     expect(
       Object.keys(EXERCISE_CUES).filter((id) => !ids.includes(id)),
     ).toEqual([]);
