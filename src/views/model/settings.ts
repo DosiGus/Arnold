@@ -9,7 +9,9 @@
  * only, nothing is computed.
  */
 import {
+  DataExportLinkSchema,
   DeleteAccountConfirmSchema,
+  type DataExportLink,
   type DeleteAccountResponse,
 } from "../../shared/account-contract.js";
 import type { ArnoldDashboardView } from "../../shared/arnold-view.js";
@@ -126,6 +128,20 @@ export function deleteConfirmation(
   arnold: Record<string, unknown>,
 ): DeleteConfirmation | null {
   const parsed = DeleteAccountConfirmSchema.safeParse(arnold.delete_account);
+  return parsed.success ? parsed.data : null;
+}
+
+/** What a deletion cannot reach, under the list of what goes. */
+export const DELETE_ELSEWHERE =
+  "Nicht bei Arnold gespeichert und deshalb nicht dabei: deine Chats in ChatGPT und deine Aktivitäten in Garmin Connect.";
+export const LOGIN_REMAINS =
+  "Dein Login mit deiner E-Mail-Adresse bleibt beim Login-Dienst WorkOS bestehen. Schreib uns über „Hilfe und Kontakt“, dann löschen wir ihn.";
+
+/** The download link of `export_arnold_data`, read from `_meta.arnold`. */
+export function dataExportLink(
+  arnold: Record<string, unknown>,
+): DataExportLink | null {
+  const parsed = DataExportLinkSchema.safeParse(arnold.data_export);
   return parsed.success ? parsed.data : null;
 }
 

@@ -183,6 +183,7 @@ describe("every published tool is classified", () => {
       accountServer,
       {} as DatabaseArnoldRuntime,
       "ui://arnold/dashboard-v2-test.html",
+      "https://arnold.test",
     );
     registerWatchTools(
       accountServer,

@@ -6,6 +6,7 @@ import { Database } from "./db/database.js";
 import { PostgresIdentityRepository } from "./db/identity.js";
 import { DatabaseArnoldRuntime } from "./db/runtime.js";
 import { retentionDaysFrom, scheduleRetention } from "./account/retention.js";
+import { loginRemovalFrom } from "./account/login-removal.js";
 import { logServerError } from "./tool-log.js";
 import {
   dailyHealthStartMessage,
@@ -55,10 +56,16 @@ export async function createConfiguredHttpApp(
   });
   await db.assertReady();
   const identities = new PostgresIdentityRepository(db);
+  const loginRemoval = loginRemovalFrom(env);
+  if (!loginRemoval)
+    console.warn(
+      "Konto löschen: WARNUNG, WORKOS_API_KEY fehlt; der Login bei WorkOS bleibt beim Löschen bestehen (docs/BETRIEB.md).",
+    );
   const auth = buildAuthSurface({
     config,
     authorizationServerMetadata: metadata,
     repository: identities,
+    loginRemoval,
   });
   const retentionDays = retentionDaysFrom(env);
   // Daily health values (UX-015): off unless fully configured; the start

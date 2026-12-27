@@ -34,6 +34,8 @@ export const TOOL_ACCESS: Readonly<Record<string, ToolAccessClass>> = {
   delete_arnold_account: "ACCOUNT_MANAGEMENT",
   // Read only, but about the account itself (B7).
   get_arnold_stored_data: "ACCOUNT_MANAGEMENT",
+  // Hands the card a short-lived link to the copy of the caller's own data.
+  export_arnold_data: "ACCOUNT_MANAGEMENT",
   show_arnold_dashboard: "AUTHENTICATED_READ",
 
   // ── mcp-watch.ts — Garmin watch (UMSETZUNG §5) ──

@@ -130,6 +130,8 @@ export const TOOL_PRESENTATION: Readonly<Record<string, ToolPresentation>> = {
 
   // Account and watch
   get_arnold_stored_data: read("Gespeicherte Daten anzeigen"),
+  // Each call issues a new link and ends the one before.
+  export_arnold_data: { ...read("Eigene Daten herunterladen"), once: true },
   delete_arnold_account: { ...change("Arnold-Konto löschen"), once: true },
   pair_garmin_watch: { ...add("Garmin-Uhr verbinden"), once: true },
   list_garmin_watches: read("Verbundene Garmin-Uhren anzeigen"),

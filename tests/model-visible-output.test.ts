@@ -738,7 +738,12 @@ describe("advertised output schemas (D-20)", () => {
       new McpServer({ name: "t", version: "1" }),
     );
     const runtime = {} as Parameters<typeof registerAccountTools>[1];
-    registerAccountTools(server, runtime, "ui://arnold/test.html");
+    registerAccountTools(
+      server,
+      runtime,
+      "ui://arnold/test.html",
+      "https://arnold.test",
+    );
     registerWatchTools(server, runtime, "ui://arnold/test.html");
     const registered = (
       server as unknown as {
@@ -757,6 +762,7 @@ describe("advertised output schemas (D-20)", () => {
       expect.arrayContaining([
         "get_arnold_stored_data",
         "delete_arnold_account",
+        "export_arnold_data",
         "pair_garmin_watch",
         "list_garmin_watches",
       ]),

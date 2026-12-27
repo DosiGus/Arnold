@@ -25,6 +25,11 @@ export const DeleteAccountConfirmSchema = z.strictObject({
   summary: z.strictObject({
     /** German labels of everything Arnold stores about this user. */
     stored_items: z.array(z.string()),
+    /**
+     * Only when the login at the provider (with the e-mail address) stays:
+     * the card then says so and where to ask for its deletion.
+     */
+    login_remains: z.literal(true).optional(),
   }),
   confirmation_token: z.string().min(16),
   expires_at: isoDateTime,
@@ -55,8 +60,26 @@ export const DeleteAccountPublicResponseSchema = z.discriminatedUnion("stage", [
 export const DELETE_ACCOUNT_ERROR_CODES = [
   /** The token is unknown, already used, belongs to someone else or expired. */
   "CONFIRMATION_INVALID",
+  /** The provider did not confirm deleting the login; nothing was deleted. */
+  "LOGIN_REMOVAL_FAILED",
   "STORAGE_UNAVAILABLE",
 ] as const;
+
+/* ------------------------------------------------ copy of the own data */
+
+/**
+ * `export_arnold_data`: the card gets a short-lived link to the download in
+ * `_meta.arnold.data_export`. What the model sees says only that there is one.
+ */
+export const DataExportPublicSchema = z.strictObject({
+  data_export: z.literal("ready"),
+  expires_at: isoDateTime,
+});
+export const DataExportLinkSchema = z.strictObject({
+  url: z.url({ protocol: /^https?$/ }),
+  expires_at: isoDateTime,
+});
+export type DataExportLink = z.infer<typeof DataExportLinkSchema>;
 
 /* ------------------------------------------------------- stored data (B7) */
 

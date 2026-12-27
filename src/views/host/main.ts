@@ -40,6 +40,7 @@ async function start() {
     requested === "show_arnold_run" ||
     requested === "show_arnold_mobility" ||
     requested === "delete_arnold_account" ||
+    requested === "export_arnold_data" ||
     requested === "list_garmin_watches" ||
     requested === "pair_garmin_watch"
       ? requested
@@ -164,9 +165,16 @@ async function start() {
     new PostMessageTransport(iframe.contentWindow!, iframe.contentWindow!),
   );
   // Deny network access inside the app; tools are forwarded through the bridge.
+  // Pictures and videos may come from the origins the resource names; without
+  // a public address the animations come from this local server.
+  const named = (
+    content._meta as
+      { ui?: { csp?: { resourceDomains?: string[] } } } | undefined
+  )?.ui?.csp?.resourceDomains;
+  const media = (named?.length ? named : [location.origin]).join(" ");
   iframe.srcdoc = content.text.replace(
     "<head>",
-    `<head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'">`,
+    `<head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: ${media}; media-src ${media}; font-src data:; connect-src 'none'">`,
   );
   window.addEventListener(
     "pagehide",

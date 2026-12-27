@@ -67,6 +67,7 @@ export function mobilityTodayModel(overview: MobilityOverview) {
       done: item.done,
       exercises: item.template.items.map((ex, i) => ({
         key: `${ex.exercise_id}-${i}`,
+        exerciseId: ex.exercise_id,
         label: NAMES.get(ex.exercise_id) ?? UNKNOWN,
         value: `${ex.sides === 2 ? "2 Seiten" : "1 Seite"} · ${
           ex.reps === null ? `${ex.seconds_per_side} s` : `${ex.reps} Wdh.`
