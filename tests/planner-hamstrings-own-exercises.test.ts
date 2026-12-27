@@ -20,10 +20,6 @@ const slot = (slot_id: string, over: Partial<BalanceSlot>): BalanceSlot => ({
   sets: 3,
   role: "accessory",
   kind: null,
-  credits: {},
-  focus: false,
-  keep: false,
-  twin: false,
   hamstrings: false,
   glutesOnly: false,
   ...over,
@@ -36,23 +32,13 @@ describe("the moves for the hamstrings", () => {
   const curl = slot("curl", { hamstrings: true, sets: 2 });
   const thrust = slot("thrust", { glutesOnly: true });
 
-  test("a hip thrust is no hamstring set; free time comes before a trade", () => {
+  test("a hip thrust is no hamstring set and gives none", () => {
     const week = day(curl, thrust, slot("press", {}));
     expect(hamstringSets(week)).toBe(2);
-    expect(hamstringMovesFor(week).map((m) => m.sets)).toEqual([
-      { curl: 3 },
-      { curl: 3, thrust: 2 },
+    expect(hamstringMovesFor(week)).toEqual([
+      { slot_id: "curl", sets: { curl: 3 }, in_turn: [] },
+      { slot_id: "curl", sets: { curl: 3 }, in_turn: ["curl"] },
     ]);
-  });
-
-  test("a focus on the glutes gives nothing", () => {
-    const week = day(curl, { ...thrust, focus: true });
-    expect(hamstringMovesFor(week).map((m) => m.sets)).toEqual([{ curl: 3 }]);
-  });
-
-  test("a place that has to stay never drops below two sets", () => {
-    const week = day(curl, { ...thrust, sets: 2, keep: true });
-    expect(hamstringMovesFor(week).map((m) => m.sets)).toEqual([{ curl: 3 }]);
   });
 });
 
