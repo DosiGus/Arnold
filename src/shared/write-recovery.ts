@@ -70,6 +70,8 @@ export function recoveryFor(code: string, retryable: boolean): Recovery {
     case "SESSION_EXPIRED":
     case "SESSION_CANCELLED":
     case "CONFIRMATION_INVALID":
+    // The card's token is used up; the user asks for the deletion again.
+    case "LOGIN_REMOVAL_FAILED":
     case "HANDOFF_SUPERSEDED":
       return "start_over";
     case "SCHEMA_MISMATCH":

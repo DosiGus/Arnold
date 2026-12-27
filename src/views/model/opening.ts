@@ -5,7 +5,9 @@
  * arguments. Confirmation tokens come only from `_meta.arnold`.
  */
 import {
+  DataExportPublicSchema,
   DeleteAccountPublicResponseSchema,
+  type DataExportLink,
   type DeleteAccountResponse,
 } from "../../shared/account-contract.js";
 import type { ArnoldDashboardView } from "../../shared/arnold-view.js";
@@ -28,6 +30,7 @@ import {
 import type { Screen } from "../onboarding/dashboard.js";
 import {
   accountErrorText,
+  dataExportLink,
   deleteConfirmation,
   pairConfirmation,
   type DeleteConfirmation,
@@ -49,9 +52,12 @@ export type Opening =
   | {
       kind: "delete";
       items: string[];
+      loginRemains: boolean;
       confirm: DeleteConfirmation | null;
     }
-  | { kind: "deleted" };
+  | { kind: "deleted" }
+  /** `link` is null when the card has none (replayed card). */
+  | { kind: "data_export"; link: DataExportLink | null };
 
 type Meta = Record<string, unknown> | undefined;
 
@@ -93,14 +99,19 @@ export function openingOf(
   const del = DeleteAccountPublicResponseSchema.safeParse(merged);
   if (del.success) {
     if (del.data.stage === "deleted") return { kind: "deleted" };
-    const items = (
-      del.data as Omit<
-        Extract<DeleteAccountResponse, { stage: "confirm" }>,
-        "confirmation_token"
-      >
-    ).summary.stored_items;
-    return { kind: "delete", items, confirm: deleteConfirmation(arnold) };
+    const { summary } = del.data as Omit<
+      Extract<DeleteAccountResponse, { stage: "confirm" }>,
+      "confirmation_token"
+    >;
+    return {
+      kind: "delete",
+      items: summary.stored_items,
+      loginRemains: summary.login_remains === true,
+      confirm: deleteConfirmation(arnold),
+    };
   }
+  if (DataExportPublicSchema.safeParse(merged).success)
+    return { kind: "data_export", link: dataExportLink(arnold) };
   if (typeof input?.user_code === "string" && typeof arnold.code === "string")
     return {
       kind: "pair_failed",

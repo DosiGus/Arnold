@@ -24,6 +24,7 @@ import {
 } from "../live/card-plan-change.js";
 import { RunCards } from "../live/card-run.js";
 import { LivePlanScreen } from "../live/plan.js";
+import { DataCopyCard } from "../live/data-copy.js";
 import { DeleteCard, PairCard, WatchesCard } from "../live/card-watches.js";
 import { dashboardModel } from "../model/dashboard.js";
 import { useTopOnChange } from "../live/scroll-top.js";
@@ -140,10 +141,13 @@ function ChatCard({
       return (
         <DeleteCard
           items={opening.items}
+          loginRemains={opening.loginRemains}
           confirm={opening.confirm}
           onBack={onBack}
         />
       );
+    case "data_export":
+      return <DataCopyCard link={opening.link} onBack={onBack} />;
     case "deleted":
       return <DeleteCard items={[]} confirm={null} deleted onBack={onBack} />;
   }

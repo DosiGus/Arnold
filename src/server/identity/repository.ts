@@ -69,8 +69,11 @@ export interface IdentityRepository {
   /**
    * Deletes the user and every identity connected to it (account deletion).
    * A later login with the same identity creates a new, empty user.
+   *
+   * `beforeCommit` runs once everything is deleted but not final yet; when it
+   * throws, nothing is deleted. Not called for an unknown user.
    */
-  remove(userId: string): Promise<boolean>;
+  remove(userId: string, beforeCommit?: () => Promise<void>): Promise<boolean>;
 }
 
 const nowIso = () => new Date().toISOString();
@@ -169,14 +172,18 @@ abstract class BaseIdentityRepository implements IdentityRepository {
       .map((entry) => ({ ...entry }));
   }
 
-  async remove(userId: string): Promise<boolean> {
-    return this.mutate((state) => {
-      const before = state.users.length;
+  async remove(
+    userId: string,
+    beforeCommit?: () => Promise<void>,
+  ): Promise<boolean> {
+    return this.mutate(async (state) => {
+      if (!state.users.some((entry) => entry.user_id === userId)) return false;
+      await beforeCommit?.();
       state.users = state.users.filter((entry) => entry.user_id !== userId);
       state.identity_connections = state.identity_connections.filter(
         (entry) => entry.user_id !== userId,
       );
-      return state.users.length < before;
+      return true;
     });
   }
 }

@@ -983,7 +983,7 @@ export function SettingsScreen({
   watchBox: React.ReactNode;
   /** Consent for the watch's health values. */
   consentBox: React.ReactNode;
-  /** Contents of the data box (account deletion). */
+  /** Contents of the data box (copy of the data, account deletion). */
   dataBox: React.ReactNode;
 }) {
   const p = view.profile;
@@ -1037,7 +1037,8 @@ export function SettingsScreen({
       <Box>
         <h3 className="heading-xs m-0">Daten</h3>
         <p className="m-0 text-sm text-secondary">
-          Deine Daten gehören dir. Du kannst sie jederzeit löschen.
+          Deine Daten gehören dir. Du kannst sie jederzeit herunterladen oder
+          löschen.
         </p>
         {dataBox}
       </Box>

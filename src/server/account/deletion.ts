@@ -58,10 +58,20 @@ export class DeletionTokens {
   }
 }
 
-/** What the confirmation card lists. German, for the user. */
-export function deletionSummary(): { stored_items: string[] } {
+/**
+ * What the confirmation card lists. German, for the user. `login_remains`
+ * stands only there when the login at WorkOS cannot be deleted from here.
+ */
+export function deletionSummary(removesLogin = false): {
+  stored_items: string[];
+  login_remains?: true;
+} {
   return {
+    ...(removesLogin ? {} : { login_remains: true as const }),
     stored_items: [
+      ...(removesLogin
+        ? ["Dein Login bei WorkOS mit deiner E-Mail-Adresse"]
+        : []),
       "Deine Arnold-Anmeldung (interne Kennung, keine E-Mail-Adresse)",
       "Deine Trainingspläne, Trainings und Sätze",
       "Dein Laufprofil, deine Läufe mit Abschnitten und Zwischenzeiten, Pulszonen und geplante Läufe",

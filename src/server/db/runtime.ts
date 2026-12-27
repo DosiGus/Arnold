@@ -28,6 +28,7 @@ import type { AuthenticatedArnoldContext } from "../auth/identity.js";
 import type { AuthSurface } from "../auth/router.js";
 import { catalogChanges, catalogRequestId } from "../account/catalog.js";
 import { DeletionTokens, deletionSummary } from "../account/deletion.js";
+import { buildDataCopy, ExportLinks } from "../account/export.js";
 import { AuthenticatedOnboardingAccessControl } from "../onboarding/access.js";
 import { OnboardingService } from "../onboarding/service.js";
 import { createPlannerProfileSource } from "../onboarding/planner-source.js";
@@ -63,7 +64,7 @@ export interface DatabaseRuntimeOptions {
   identities: PostgresIdentityRepository;
   /** Retention period in days, as reported to the user. */
   retentionDays: number;
-  /** Clock for deletion tokens; injectable for tests. */
+  /** Clock for deletion tokens and export links; injectable for tests. */
   now?: () => number;
   /** Daily health values (UX-015); absent when the feature is off. */
   dailyHealth?: DailyHealthSync;
@@ -85,11 +86,13 @@ const iso = (value: Date | null | undefined) =>
 export class DatabaseArnoldRuntime {
   readonly synthetic = false;
   readonly deletionTokens: DeletionTokens;
+  readonly exportLinks: ExportLinks;
   private users = new Map<string, Promise<DatabaseUserRuntime>>();
   private requests = new InProcessWriteCoordinator();
 
   constructor(readonly options: DatabaseRuntimeOptions) {
     this.deletionTokens = new DeletionTokens(options.now);
+    this.exportLinks = new ExportLinks(options.now);
     if (options.auth.summary.mode !== "oidc")
       throw new Error("Arnold mit Datenbank benötigt AUTH_MODE=oidc.");
   }
@@ -137,9 +140,16 @@ export class DatabaseArnoldRuntime {
   /** What Arnold keeps about this user: kinds, counts and dates, never content. */
   async storedData(context: AuthenticatedArnoldContext) {
     await this.options.auth.assertActive(context);
+    return {
+      items: await this.storedItems(context.userId),
+      retention_days: this.options.retentionDays,
+    };
+  }
+
+  private async storedItems(userId: string): Promise<StoredDataItem[]> {
     const days = this.options.retentionDays;
-    const account = await this.options.auth.accountDates(context.userId);
-    const counts = await this.options.db.asUser(context.userId, async (c) => {
+    const account = await this.options.auth.accountDates(userId);
+    const counts = await this.options.db.asUser(userId, async (c) => {
       const span = async (table: string, column: string) =>
         (
           await c.query<{
@@ -149,7 +159,7 @@ export class DatabaseArnoldRuntime {
           }>(
             `select count(*)::int as count, min(${column}) as oldest, max(${column}) as newest
                from arnold.${table} where user_id = $1`,
-            [context.userId],
+            [userId],
           )
         ).rows[0];
       return {
@@ -311,7 +321,34 @@ export class DatabaseArnoldRuntime {
         kept: "Bis du dein Konto löschst.",
       },
     );
-    return { items, retention_days: days };
+    return items;
+  }
+
+  /** A short-lived link code for the copy of the user's own data. */
+  async prepareDataCopy(context: AuthenticatedArnoldContext) {
+    await this.options.auth.assertActive(context);
+    return this.exportLinks.issue(context.userId);
+  }
+
+  /**
+   * The copy behind a link code, gzipped; undefined when the code does not
+   * work (any more). The user is the one the code was issued for.
+   */
+  async dataCopy(code: string, createdAt: Date): Promise<Buffer | undefined> {
+    const userId = this.exportLinks.redeem(code);
+    if (!userId) return undefined;
+    // In line with the user's own requests: one copy at a time, and no
+    // chat write half in it.
+    return this.requests.exclusive(userId, async () => {
+      if ((await this.options.identities.byId(userId))?.status !== "ACTIVE")
+        return undefined;
+      return buildDataCopy(
+        this.options.db,
+        userId,
+        await this.storedItems(userId),
+        createdAt,
+      );
+    });
   }
 
   /** First stage of account deletion: what goes, and a token. */
@@ -320,7 +357,7 @@ export class DatabaseArnoldRuntime {
     const { token, expiresAt } = this.deletionTokens.issue(context.userId);
     return {
       stage: "confirm" as const,
-      summary: deletionSummary(),
+      summary: deletionSummary(this.options.auth.removesLogin),
       confirmation_token: token,
       expires_at: expiresAt,
     };
@@ -328,7 +365,9 @@ export class DatabaseArnoldRuntime {
 
   /**
    * Second stage: deletes the account. Every table of the user follows by
-   * cascade in the same statement, so nothing is left half-deleted.
+   * cascade in the same statement, so nothing is left half-deleted. The
+   * login at the provider goes with it (`AuthSurface.removeUser`): when that
+   * fails, nothing is deleted.
    */
   async deleteAccount(
     context: AuthenticatedArnoldContext,
@@ -338,6 +377,7 @@ export class DatabaseArnoldRuntime {
     this.deletionTokens.redeem(context.userId, confirmationToken);
     this.users.delete(context.userId);
     await this.options.auth.removeUser(context.userId);
+    this.exportLinks.forget(context.userId);
     return { stage: "deleted" as const };
   }
 

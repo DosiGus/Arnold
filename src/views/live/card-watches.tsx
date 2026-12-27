@@ -22,6 +22,8 @@ import {
 import { ArnoldCallError, useArnoldTool } from "../arnold-client.js";
 import {
   accountErrorText,
+  DELETE_ELSEWHERE,
+  LOGIN_REMAINS,
   pairConfirmInput,
   type DeleteConfirmation,
 } from "../model/settings.js";
@@ -365,11 +367,14 @@ export function WatchesCard({
 
 export function DeleteCard({
   items,
+  loginRemains = false,
   confirm,
   deleted: alreadyDeleted = false,
   onBack,
 }: {
   items: string[];
+  /** The login at the provider cannot be deleted from here. */
+  loginRemains?: boolean;
   confirm: DeleteConfirmation | null;
   deleted?: boolean;
   onBack: () => void;
@@ -417,6 +422,8 @@ export function DeleteCard({
                 <li key={item}>{item}</li>
               ))}
             </ul>
+            {loginRemains && <p className="m-0">{LOGIN_REMAINS}</p>}
+            <p className="m-0 text-sm text-secondary">{DELETE_ELSEWHERE}</p>
           </Box>
         )}
         {error && <Alert color="danger" variant="soft" title={error} />}

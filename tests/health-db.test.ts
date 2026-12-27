@@ -186,6 +186,7 @@ it("reports 503 with a generic body when the private embedded database is stoppe
     "auth",
     "database",
     "garmin_daily",
+    "login_deletion",
     "release",
     "source",
     "status",
