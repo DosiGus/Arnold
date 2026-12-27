@@ -43,6 +43,11 @@ export const CONFIRMATION_RULES: Readonly<Record<string, ConfirmationEntry>> = {
     reason: "Nicht umkehrbar: alle Arnold-Daten des Nutzers werden gelöscht.",
   },
   get_arnold_stored_data: read,
+  export_arnold_data: {
+    rule: "direct",
+    reason:
+      "Ändert nichts; die Datei gibt es erst nach dem Klick in der Karte und auf der Seite.",
+  },
 
   // Garmin watch (GAR-B2-03)
   pair_garmin_watch: {

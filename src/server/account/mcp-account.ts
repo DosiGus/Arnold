@@ -6,13 +6,18 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { currentArnoldContext } from "../auth/guarded-server.js";
 import { failureText, recoveryFor } from "../../shared/write-recovery.js";
 import {
+  DataExportLinkSchema,
+  DataExportPublicSchema,
   DeleteAccountConfirmSchema,
   DeleteAccountDeletedSchema,
   DeleteAccountInputSchema,
   DeleteAccountPublicResponseSchema,
   StoredDataSchema,
 } from "../../shared/account-contract.js";
+import { logServerError } from "../tool-log.js";
 import { DeletionConfirmationError } from "./deletion.js";
+import { EXPORT_PATH } from "./export-page.js";
+import { LoginRemovalError } from "./login-removal.js";
 import type { DatabaseArnoldRuntime } from "../db/runtime.js";
 
 export function registerAccountTools(
@@ -20,6 +25,8 @@ export function registerAccountTools(
   runtime: DatabaseArnoldRuntime,
   /** The dashboard's current resource URI, which renders the confirmation. */
   resourceUri: string,
+  /** Arnold's public address, for the download link. */
+  publicOrigin: string,
 ) {
   const context = () => {
     const caller = currentArnoldContext();
@@ -44,9 +51,45 @@ export function registerAccountTools(
           content: [
             {
               type: "text" as const,
-              text: "Arnold speichert diese Arten von Daten. Dem Nutzer alle nennen; Anzahl 0 heißt, dass es dazu nichts gibt. Antworten mit seinen Daten gehen außerdem über ChatGPT an OpenAI.",
+              text: "Arnold speichert diese Arten von Daten. Dem Nutzer alle nennen und sagen, dass er alles als Datei bekommen kann (export_arnold_data); Anzahl 0 heißt, dass es dazu nichts gibt. Antworten mit seinen Daten gehen außerdem über ChatGPT an OpenAI.",
             },
           ],
+        };
+      } catch (error) {
+        return accountToolFailure(error);
+      }
+    },
+  );
+  server.registerTool(
+    "export_arnold_data",
+    {
+      inputSchema: z.strictObject({}),
+      outputSchema: DataExportPublicSchema,
+      description:
+        "Wenn der Nutzer eine Kopie seiner Arnold-Daten möchte (Export, Datenauskunft als Datei). Zeigt eine Karte mit einem Knopf; der Download öffnet sich im Browser des Nutzers. Die Inhalte erscheinen nicht im Chat.",
+      _meta: { ui: { resourceUri } },
+    },
+    async () => {
+      try {
+        const { code, expiresAt } = await runtime.prepareDataCopy(context());
+        const url = new URL(EXPORT_PATH, publicOrigin);
+        url.searchParams.set("code", code);
+        const link = DataExportLinkSchema.parse({
+          url: url.toString(),
+          expires_at: expiresAt,
+        });
+        return {
+          structuredContent: DataExportPublicSchema.parse({
+            data_export: "ready",
+            expires_at: expiresAt,
+          }),
+          content: [
+            {
+              type: "text" as const,
+              text: "Die Karte zeigt den Knopf zum Herunterladen. Der Link gilt 10 Minuten; danach dieses Tool erneut aufrufen. Den Link kennt nur die Karte.",
+            },
+          ],
+          _meta: { arnold: { data_export: link } },
         };
       } catch (error) {
         return accountToolFailure(error);
@@ -76,7 +119,7 @@ export function registerAccountTools(
             content: [
               {
                 type: "text" as const,
-                text: "Die Karte zeigt, was gelöscht wird. Gelöscht wird erst nach dem Klick des Nutzers in der Karte. Das Bestätigungstoken nicht selbst senden.",
+                text: `Die Karte zeigt, was gelöscht wird. Gelöscht wird erst nach dem Klick des Nutzers in der Karte. Das Bestätigungstoken nicht selbst senden.${confirm.summary.login_remains ? " Der Login bei WorkOS bleibt dabei bestehen; dem Nutzer das sagen." : ""}`,
               },
             ],
             _meta: { arnold: { delete_account: confirm } },
@@ -103,7 +146,12 @@ export function registerAccountTools(
 
 /** A failed account tool as an MCP error with code and recovery. */
 export function accountToolFailure(error: unknown) {
-  const known = error instanceof DeletionConfirmationError;
+  const known =
+    error instanceof DeletionConfirmationError ||
+    error instanceof LoginRemovalError;
+  // Never silent: a wrong key would otherwise block every deletion unseen.
+  if (error instanceof LoginRemovalError)
+    logServerError("login removal failed", error);
   const code = known ? error.code : "STORAGE_UNAVAILABLE";
   const retryable = !known;
   const recovery = recoveryFor(code, retryable);

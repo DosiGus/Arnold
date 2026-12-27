@@ -167,13 +167,22 @@ export class PostgresIdentityRepository implements IdentityRepository {
   }
 
   /** Deletes the account; every table of the user follows by cascade. */
-  async remove(userId: string): Promise<boolean> {
+  async remove(
+    userId: string,
+    beforeCommit?: () => Promise<void>,
+  ): Promise<boolean> {
     return this.db.asUser(userId, async (client) => {
       const result = await client.query(
         "delete from arnold.users where user_id = $1",
         [userId],
       );
-      return result.rowCount === 1;
+      if (result.rowCount !== 1) return false;
+      if (beforeCommit) {
+        // Deferred checks run now, so the commit has nothing left to refuse.
+        await client.query("set constraints all immediate");
+        await beforeCommit();
+      }
+      return true;
     });
   }
 }

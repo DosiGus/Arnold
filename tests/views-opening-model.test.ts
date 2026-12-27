@@ -134,6 +134,7 @@ describe("openingOf", () => {
     expect(openingOf(visible, undefined, {})).toEqual({
       kind: "delete",
       items: ["12 Trainings"],
+      loginRemains: false,
       confirm: null,
     });
     const meta = {
@@ -150,5 +151,42 @@ describe("openingOf", () => {
     expect(openingOf({ stage: "deleted" }, undefined, {})).toEqual({
       kind: "deleted",
     });
+    expect(
+      openingOf(
+        {
+          ...visible,
+          summary: { ...visible.summary, login_remains: true },
+        },
+        undefined,
+        {},
+      ),
+    ).toMatchObject({ kind: "delete", loginRemains: true });
+  });
+
+  it("reads the copy of the own data, its link only from _meta", () => {
+    const visible = {
+      data_export: "ready",
+      expires_at: "2026-11-26T10:10:00Z",
+    };
+    const link = {
+      url: "https://arnold.test/datenkopie?code=x",
+      expires_at: visible.expires_at,
+    };
+    expect(openingOf(visible, undefined, {})).toEqual({
+      kind: "data_export",
+      link: null,
+    });
+    expect(openingOf(visible, { arnold: { data_export: link } }, {})).toEqual({
+      kind: "data_export",
+      link,
+    });
+    // Nothing but a web address is ever opened.
+    expect(
+      openingOf(
+        visible,
+        { arnold: { data_export: { ...link, url: "javascript:alert(1)" } } },
+        {},
+      ),
+    ).toMatchObject({ link: null });
   });
 });

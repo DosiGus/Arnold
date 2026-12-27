@@ -30,7 +30,7 @@ src/
     workout/infrastructure.ts    Speicher-Schnittstelle (ArnoldStore), Schreibfehler, Audit
     plan/commit.ts        Der eine Schreibablauf für Workouts und Pläne
     db/           Postgres: Verbindung, Speicher, Konten, Einrichtung, Laufzeit pro Nutzer, Migrationen
-    account/      Konto-Tools, Löschbestätigung, Startkatalog, Aufbewahrung
+    account/      Konto-Tools, Löschbestätigung, Login-Löschung, Datenkopie, Startkatalog, Aufbewahrung
     auth/         Bearer-Prüfung (JWKS), Scopes, Zugriffsklassen pro Tool, Discovery-Dokumente
     watch/ health/   Uhr-Schnittstelle, Garmin-Tageswerte
     identity/     Schnittstelle Login → Arnold-Nutzer (In-Memory-Variante für Tests)
@@ -265,13 +265,14 @@ Arnold ist **Resource Server**, kein Authorization Server: Es prüft Tokens von 
 | `AUTHENTICATED_READ`  | `arnold.read`                     | `show_arnold_dashboard`, `get_arnold_workouts`, `get_training_plan`        |
 | `AUTHENTICATED_WRITE` | `arnold.read` + `arnold.write`    | `start_workout`, `log_workout_sets`, `create_exercise`                     |
 | `PLAN_WRITE`          | `arnold.read` + `arnold.plan`     | `create_plan_version`, `update_plan_draft`, `activate_training_plan`       |
-| `ACCOUNT_MANAGEMENT`  | `arnold.account`                  | `get_arnold_stored_data`, `delete_arnold_account`                          |
+| `ACCOUNT_MANAGEMENT`  | `arnold.account`                  | `get_arnold_stored_data`, `export_arnold_data`, `delete_arnold_account`    |
 
 Hinter einem Login verlangen die Einrichtungs-Tools zusätzlich `arnold.plan`. Scopes gelten exakt: kein Scope impliziert einen anderen. Die Prüfung läuft **bei jedem Aufruf**, damit ein gesperrter Nutzer mitten in einer Sitzung sofort draußen ist.
 
 - **Konfiguration scheitert geschlossen** (`src/server/auth/config.ts`): widersprüchliche Einstellungen stoppen den Start. `AUTH_MODE=open` ist nur in `ARNOLD_ENV=development` erlaubt und nur mit synthetischen Daten.
 - **Nutzerkontext** reist über `AsyncLocalStorage`, nie global. POSTs eines Nutzers werden pro Instanz serialisiert.
-- **Konto löschen** läuft zweistufig: der erste Aufruf liefert eine Zusammenfassung und ein kurzlebiges Token nur an die Karte (`_meta`), erst der Klick löscht. Das Konto und alle Zeilen des Nutzers verschwinden in einer Anweisung (Kaskade).
+- **Konto löschen** läuft zweistufig: der erste Aufruf liefert eine Zusammenfassung und ein kurzlebiges Token nur an die Karte (`_meta`), erst der Klick löscht. Das Konto und alle Zeilen des Nutzers verschwinden in einer Anweisung (Kaskade). Vor dem Abschluss dieser Transaktion löscht Arnold den Login beim Anbieter (`account/login-removal.ts`, nur mit `WORKOS_API_KEY`); scheitert das, wird alles zurückgerollt. Noch gültige Token eines gelöschten Logins weist `auth/deleted-logins.ts` ab, sonst entstünde sofort ein neues, leeres Konto.
+- **Datenkopie:** `export_arnold_data` gibt nur der Karte einen kurzlebigen Link (`_meta`). `account/export.ts` schreibt alle Tabellen aus `STORED_DATA_TABLES`; eine neue Nutzertabelle ist damit von selbst dabei. Ein neues Feld mit dem Prüfwert eines Zugangs gehört in `EXPORT_SECRET_PATHS`, ein Test sucht danach.
 
 ## Tools
 

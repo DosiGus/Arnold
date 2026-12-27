@@ -26,7 +26,9 @@ import type { ArnoldAuthConfig } from "./config.js";
 import { ArnoldIdentityResolver } from "./identity.js";
 import { JwksCache } from "./jwks.js";
 import { ALL_ARNOLD_SCOPES } from "./scopes.js";
-import { ArnoldTokenVerifier } from "./token-verifier.js";
+import { ArnoldTokenVerifier, verifiedSubject } from "./token-verifier.js";
+import { DeletedLogins } from "./deleted-logins.js";
+import type { LoginRemoval } from "../account/login-removal.js";
 import { ArnoldToolGuard, type GuardEvent } from "./tool-guard.js";
 import {
   InMemoryIdentityRepository,
@@ -45,6 +47,11 @@ export interface AuthSurfaceOptions {
   /** Overrides the store implied by the configuration. For tests. */
   repository?: IdentityRepository;
   onGuardEvent?: (event: GuardEvent) => void;
+  /**
+   * Deletes the login at the provider together with the account. Absent
+   * without a provider key: then the login stays, and the card says so.
+   */
+  loginRemoval?: LoginRemoval;
   autoProvision?: boolean;
 }
 
@@ -53,6 +60,8 @@ export interface AuthSurface {
   assertActive(context: AuthenticatedArnoldContext): Promise<void>;
   /** Account deletion: forgets the user and its identity connections. */
   removeUser(userId: string): Promise<boolean>;
+  /** Whether `removeUser` also deletes the login at the provider. */
+  readonly removesLogin: boolean;
   /** Dates of the stored account, for get_arnold_stored_data. */
   accountDates(userId: string): Promise<{
     created_at_utc: string;
@@ -154,6 +163,7 @@ export function buildAuthSurface(options: AuthSurfaceOptions): AuthSurface {
       resolveRequest,
       assertActive,
       removeUser: (userId: string) => repository.remove(userId),
+      removesLogin: false,
       accountDates,
       metadataRouter: undefined,
       bearerGate: passThrough,
@@ -176,12 +186,52 @@ export function buildAuthSurface(options: AuthSurfaceOptions): AuthSurface {
       "AUTH_MODE=oidc benötigt validierte Authorization-Server-Metadaten.",
     );
 
-  const verifier = new ArnoldTokenVerifier({
+  const deletedLogins = new DeletedLogins();
+  const tokens = new ArnoldTokenVerifier({
     issuer: oidc.issuer,
     audience: oidc.audience,
     keys: new JwksCache({ jwksUri: oidc.jwksUri }),
     ...(oidc.scopeClaim ? { scopeClaim: oidc.scopeClaim } : {}),
   });
+
+  const verifier = {
+    async verifyAccessToken(token: string) {
+      const info = await tokens.verifyAccessToken(token);
+      const { issuer, subject } = verifiedSubject(info);
+      if (deletedLogins.has(issuer, subject))
+        throw new ArnoldAuthError(
+          "INVALID_TOKEN",
+          "Login wurde mit dem Konto gelöscht.",
+        ).toOAuthError();
+      return info;
+    },
+  };
+
+  /**
+   * The account and its login go together or not at all: the login is deleted
+   * once the rows are gone but not committed. A provider that does not
+   * confirm rolls the rows back, and the user can simply try again.
+   */
+  const removeUser = async (userId: string) => {
+    const { loginRemoval } = options;
+    if (!loginRemoval) return repository.remove(userId);
+    const logins = (await repository.connectionsFor(userId)).filter(
+      (connection) => connection.issuer === oidc.issuer,
+    );
+    try {
+      return await repository.remove(userId, async () => {
+        for (const { issuer, subject } of logins) {
+          await loginRemoval.remove(subject);
+          deletedLogins.add(issuer, subject);
+        }
+      });
+    } catch (error) {
+      // The account is still there; its token must work for the next try.
+      for (const { issuer, subject } of logins)
+        deletedLogins.restore(issuer, subject);
+      throw error;
+    }
+  };
 
   // What a client is told to request. With Arnold's scopes in a separate
   // claim, the issuer only knows its own scope names and refuses unknown ones
@@ -216,7 +266,8 @@ export function buildAuthSurface(options: AuthSurfaceOptions): AuthSurface {
   return {
     resolveRequest,
     assertActive,
-    removeUser: (userId: string) => repository.remove(userId),
+    removeUser,
+    removesLogin: options.loginRemoval !== undefined,
     accountDates,
     metadataRouter,
     bearerGate,

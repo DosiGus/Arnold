@@ -62,4 +62,13 @@ describe("deletion summary", () => {
     expect(summary.stored_items.join(" ")).not.toMatch(/Google/);
     expect(summary).not.toHaveProperty("keeps");
   });
+
+  it("says whether the login at WorkOS goes too or stays", () => {
+    const stays = deletionSummary(false);
+    expect(stays.login_remains).toBe(true);
+    expect(stays.stored_items.join(" ")).not.toMatch(/WorkOS/);
+    const goes = deletionSummary(true);
+    expect(goes).not.toHaveProperty("login_remains");
+    expect(goes.stored_items[0]).toMatch(/Login bei WorkOS.*E-Mail/);
+  });
 });

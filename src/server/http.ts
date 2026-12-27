@@ -30,6 +30,7 @@ import { loadAuthConfig } from "./auth/config.js";
 import { buildAuthSurface, type AuthSurface } from "./auth/router.js";
 import { ArnoldAuthError } from "./auth/errors.js";
 import type { DatabaseArnoldRuntime } from "./db/runtime.js";
+import { mountExportPage } from "./account/export-page.js";
 import { registerAccountTools } from "./account/mcp-account.js";
 import { registerWatchTools } from "./mcp-watch.js";
 import {
@@ -398,6 +399,10 @@ export function createHttpApp(options: ServerOptions = {}) {
         : (options.database?.options.dailyHealthStatus ?? "off"),
       app: "arnold",
       auth: auth.summary.mode,
+      // Whether deleting an account also deletes the login at the provider.
+      ...(options.database
+        ? { login_deletion: auth.removesLogin ? "on" : "off" }
+        : {}),
       // Whether this instance serves made-up data. That is the source's own
       // answer: reporting `false` for a synthetic fixture would tell an
       // operator checking whether real training data is exposed exactly the
@@ -559,7 +564,12 @@ export function createHttpApp(options: ServerOptions = {}) {
       );
       if (options.database) {
         const uri = dashboardResourceUri(uiFiles.dashboard, options.previewUi);
-        registerAccountTools(server, options.database, uri);
+        registerAccountTools(
+          server,
+          options.database,
+          uri,
+          env.ARNOLD_PUBLIC_BASE_URL ?? auth.summary.resource,
+        );
         registerWatchTools(server, options.database, uri);
       }
       try {
@@ -608,6 +618,7 @@ export function createHttpApp(options: ServerOptions = {}) {
       else await withArnoldContext(context!, scoped);
     } else await scoped();
   });
+  if (options.database) mountExportPage(app, { runtime: options.database });
   // The watch API exists only for signed-in users with a database (07 D-07).
   if (options.database && auth.summary.mode === "oidc" && !options.previewUi)
     mountWatchApi(app, { runtime: options.database });
