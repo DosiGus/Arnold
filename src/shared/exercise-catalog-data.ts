@@ -1200,7 +1200,7 @@ export const CATALOG_ENTRIES = [
   },
   {
     exercise_id: "rear-delt-raise",
-    name_de: "Seitheben vorgebeugt",
+    name_de: "Reverse Flys vorgebeugt, hintere Schulter",
     name_en: "Seated Bent-Over Rear Delt Raise",
     muscle_group: "shoulders",
     family_key: "raise",
