@@ -57,6 +57,7 @@ import {
   MAX_HARD_RUNS_STRENGTH_FOCUS,
   POST_RACE_NO_HARD_DAYS,
 } from "../../analytics/planner/constants.js";
+import type { PlannerProfile } from "../../analytics/planner/types.js";
 import { fingerprint, WriteError } from "../workout/infrastructure.js";
 import { runInputs } from "./analysis.js";
 import { localDay, plannedTotals, referenceOf } from "./views.js";
@@ -127,6 +128,11 @@ export function effectiveRunProfile(
     ? { ...row, running_experience_months: BEGINNER_UNDER_MONTHS }
     : row;
 }
+
+/** Three months or more without a run, as said in the setup. */
+const isLongRunBreak = (
+  gap: NonNullable<PlannerProfile["run"]>["run_gap"],
+): boolean => gap === "3to12m" || gap === "gt12m";
 
 /** The runs of the history as the week rules and the adaptation read them. */
 export function historyOf(data: ArnoldDataset): AdaptationRun[] {
@@ -280,6 +286,53 @@ function planSince(
   return first === undefined ? null : localDay(first, timezone);
 }
 
+/** Below this share of the plan's minutes the shorter first week is worth a word. */
+const RETURN_WEEK_WORTH_SAYING = 0.9;
+
+/**
+ * Minutes of the first run week of someone who comes back from a break and has
+ * no run with Arnold yet, as the week planner will build it. Null when it is
+ * about as long as the runs of the plan, or when the plan leaves minutes open.
+ */
+export function returnWeekMinutes(
+  run: PlannerProfile["run"],
+  sessions: Parameters<typeof weekSessionInputs>[0],
+  today: string,
+  focus: TrainingFocus,
+): number | null {
+  if (!run || !isLongRunBreak(run.run_gap) || sessions.length === 0)
+    return null;
+  let planned = 0;
+  for (const { template } of sessions) {
+    if (!template.minutes) return null;
+    planned += template.minutes[0];
+  }
+  const profile: WeekRunProfile = {
+    goal: run.goal,
+    race_date: run.race_date,
+    running_experience_months: run.experience_months ?? null,
+    runs_per_week: sessions.length,
+    long_run_weekday: run.long_run_weekday,
+    preferred_environment: "outdoor",
+    base_minutes_per_week: run.base_minutes_per_week,
+    longest_run_4w_min: run.longest_run_4w_min,
+    long_run_minutes_max: run.long_run_minutes_max,
+  };
+  const week = scheduleRunWeek({
+    today,
+    profile,
+    history: [],
+    focus,
+    returning: true,
+    sessions: weekSessionInputs(sessions),
+    plan_minutes: planStartMinutes(sessions, runExperience(profile)),
+  });
+  const first = week.runs.reduce((sum, r) => sum + (r.minutes ?? 0), 0);
+  return first > 0 && first < planned * RETURN_WEEK_WORTH_SAYING
+    ? Math.round(first / 5) * 5
+    : null;
+}
+
 /** The planner input for a window starting today, from the stored data. */
 export function plannerInput(
   data: ArnoldDataset,
@@ -313,7 +366,7 @@ export function plannerInput(
       run_type: s.run_type,
       level: s.template.level,
     })),
-    returning: ["3to12m", "gt12m"].includes(runSetupOf(data)?.run_gap ?? ""),
+    returning: isLongRunBreak(runSetupOf(data)?.run_gap ?? null),
   };
 }
 

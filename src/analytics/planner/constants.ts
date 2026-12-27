@@ -479,7 +479,21 @@ export const DELT_FREE_TIME_SETS = { few: 4, many: 8 } as const;
  * here. `few`: someone new, a week with runs, or days under an hour. Source:
  * Kevin 27.12.2026 (6); `few` is a rule of thumb, runs load the hamstrings too.
  */
-export const HAMSTRING_MIN_SETS = { few: 4, many: 6 } as const;
+export const HAMSTRING_MIN_SETS = {
+  one_day: 2,
+  few: 4,
+  many: 6,
+  /** Added when the user chose the back of the legs as focus. */
+  focus: 2,
+} as const;
+/**
+ * sets/week: direct sets of a small muscle the user chose as focus (from two
+ * strength days; one day). Source: stress test with invented users 27.12.2026:
+ * a chosen calf focus could end without one calf exercise. Rule of thumb.
+ */
+export const FOCUS_SMALL_MIN_SETS = { many: 4, one: 2 } as const;
+/** exercises/session: no small muscle adds one beyond this. Source: rule of thumb. */
+export const EXERCISES_PER_SESSION_MAX = 10;
 /** builds. Source: loop guard. */
 export const BALANCE_MAX_BUILDS = 60;
 /** sets/week without a focus on the arms. Source: expert review 25.12.2026. */
@@ -1886,6 +1900,16 @@ export const CONSTANT_META = {
   HAMSTRING_MIN_SETS: {
     unit: "sets/week",
     source: "Kevin 27.12.2026",
+    evidence: "faustregel",
+  },
+  FOCUS_SMALL_MIN_SETS: {
+    unit: "sets/week",
+    source: "Faustregel, 27.12.2026",
+    evidence: "faustregel",
+  },
+  EXERCISES_PER_SESSION_MAX: {
+    unit: "exercises",
+    source: "Faustregel, 27.12.2026",
     evidence: "faustregel",
   },
   DELT_FREE_TIME_SETS: {
