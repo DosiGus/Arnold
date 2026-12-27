@@ -60,7 +60,7 @@ async function cardMeta(env: Record<string, string>, withAuth = false) {
     mkdirSync(join(root, "dist/views", view), { recursive: true });
     writeFileSync(
       join(root, "dist/views", view, `${view}.html`),
-      "<html>stub</html>",
+      "<html><head></head>stub</html>",
     );
   }
   const http = createHttpApp({
@@ -88,6 +88,7 @@ async function cardMeta(env: Record<string, string>, withAuth = false) {
     return {
       listed: listed.map((r) => (r._meta as UiMeta | undefined)?.ui),
       read: (read.contents[0]!._meta as UiMeta | undefined)?.ui,
+      html: (read.contents[0] as { text: string }).text,
     };
   } finally {
     await client.close();
@@ -107,9 +108,24 @@ describe("_meta.ui.domain of the card resources", () => {
     expect(meta.listed.length).toBeGreaterThan(0);
     for (const ui of [...meta.listed, meta.read]) {
       expect(ui?.domain).toBe("https://example.test");
-      expect(ui?.csp).toEqual({ connectDomains: [], resourceDomains: [] });
+      // The animations come from Arnold's own address, nothing from elsewhere.
+      expect(ui?.csp).toEqual({
+        connectDomains: [],
+        resourceDomains: ["https://example.test"],
+      });
       expect(ui?.prefersBorder).toBe(false);
     }
+  });
+
+  it("tells the card where the animations are", async () => {
+    const meta = await cardMeta({
+      ARNOLD_ENV: "development",
+      ARNOLD_PUBLIC_BASE_URL: "https://example.test/ignored/path",
+    });
+    expect(meta.html).toContain(
+      '<head><meta name="arnold-media" content="https://example.test">',
+    );
+    expect((await cardMeta({})).html).not.toContain("arnold-media");
   });
 
   it("is set also when the caller passes its own auth (as bootstrap does)", async () => {

@@ -20,6 +20,7 @@ import {
 } from "react";
 import { ExerciseAlternativesSchema } from "../../shared/exercise-alternatives-contract.js";
 import { useArnoldTool } from "../arnold-client.js";
+import { ExerciseMotion, motionOf, MotionStill } from "../exercise-motion.js";
 import {
   candidatesOf,
   CHOICES_SHOWN,
@@ -55,12 +56,12 @@ export type ProposalEditor = {
 };
 
 /**
- * The one open panel of the card: menu, weight, sets and reps, swap list,
- * removal to confirm, or a session's list of exercises to add.
+ * The one open panel of the card: animation, menu, weight, sets and reps,
+ * swap list, removal to confirm, or a session's list of exercises to add.
  */
 export type OpenPanel = {
   id: string;
-  mode: "menu" | "load" | "reps" | "swap" | "remove" | "add";
+  mode: "motion" | "menu" | "load" | "reps" | "swap" | "remove" | "add";
 } | null;
 
 const sessionIdOf = (s: ProposalSession) => s.sessionId;
@@ -367,14 +368,17 @@ export function ExerciseChooser({
               <button
                 type="button"
                 onClick={() => onPick(a.exercise_id)}
-                className="flex min-h-11 w-full flex-col justify-center rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-secondary-soft focus-visible:outline-2 motion-reduce:transition-none"
+                className="flex min-h-11 w-full items-center gap-3 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-secondary-soft focus-visible:outline-2 motion-reduce:transition-none"
               >
-                <span>{a.name_de}</span>
-                {a.equipment_label && (
-                  <span className="text-xs text-secondary">
-                    {a.equipment_label}
-                  </span>
-                )}
+                <MotionStill exerciseId={a.exercise_id} />
+                <span className="flex min-w-0 flex-col">
+                  <span>{a.name_de}</span>
+                  {a.equipment_label && (
+                    <span className="text-xs text-secondary">
+                      {a.equipment_label}
+                    </span>
+                  )}
+                </span>
               </button>
             </li>
           ))}
@@ -575,6 +579,7 @@ function Row({
     load.kind === "bodyweight"
       ? null
       : `${load.text}${load.suffix ? ` ${load.suffix}` : ""}`;
+  const motion = motionOf(row.exerciseId);
   const open = (m: NonNullable<OpenPanel>["mode"]) =>
     setPanel(mode === m ? null : { id: row.id, mode: m });
   return (
@@ -592,19 +597,25 @@ function Row({
           className="absolute inset-0 z-10 cursor-pointer rounded-xl bg-transparent focus-visible:outline-2"
         />
       )}
-      {/* Narrow cards: the weight moves under the name instead of squeezing
-          it into a column of a few letters (23.12.2026). */}
-      <div className="flex flex-wrap items-center gap-x-1 gap-y-0.5 py-1.5">
-        <button
-          type="button"
-          aria-expanded={mode === "menu"}
-          aria-label={`Aktionen für ${row.name}`}
-          onClick={() => open("menu")}
-          className="-ml-2 flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full text-secondary transition-colors hover:bg-secondary-soft focus-visible:outline-2 motion-reduce:transition-none"
-        >
-          <DotsVertical className="size-4" />
-        </button>
-        <span className="flex min-w-[min(11rem,60%)] flex-1 flex-col">
+      {/* Narrow cards: weight and menu move under the name instead of
+          squeezing it into a column of a few letters (23.12.2026). */}
+      <div className="flex flex-wrap items-start gap-x-1 gap-y-0.5 py-2">
+        {motion ? (
+          <button
+            type="button"
+            aria-expanded={mode === "motion"}
+            aria-label={`So geht ${row.name}`}
+            onClick={() => open("motion")}
+            className="mr-2 shrink-0 cursor-pointer rounded-xl focus-visible:outline-2"
+          >
+            <MotionStill exerciseId={row.exerciseId} />
+          </button>
+        ) : (
+          <span className="mr-2 shrink-0">
+            <MotionStill exerciseId={row.exerciseId} />
+          </span>
+        )}
+        <span className="flex min-h-12 min-w-[min(11rem,60%)] flex-1 flex-col justify-center">
           <span className="flex items-center gap-1.5">
             {goal && (
               <Flag
@@ -635,27 +646,61 @@ function Row({
             </span>
           )}
         </span>
-        <span
-          className={`ml-auto shrink-0 pl-9 text-sm tabular-nums ${pillText === null || load.kind === "open" ? "text-secondary" : "font-medium"}`}
-        >
-          {pillText === null ? (
-            load.text
-          ) : (
-            // It looks like a button, so it is one: the weight wheel.
-            <button
-              type="button"
-              aria-expanded={mode === "load"}
-              aria-label={`${pillText}, Gewicht ändern für ${row.name}`}
-              onClick={() => open("load")}
-              className="group flex min-h-11 cursor-pointer items-center rounded-full focus-visible:outline-2"
-            >
-              <span className="rounded-full bg-secondary-soft px-2.5 py-1 group-hover:bg-secondary-soft-hover">
-                {pillText}
-              </span>
-            </button>
-          )}
+        <span className="ml-auto flex shrink-0 items-center">
+          <span
+            className={`text-sm tabular-nums ${pillText === null || load.kind === "open" ? "text-secondary" : "font-medium"}`}
+          >
+            {pillText === null ? (
+              load.text
+            ) : (
+              // It looks like a button, so it is one: the weight wheel.
+              <button
+                type="button"
+                aria-expanded={mode === "load"}
+                aria-label={`${pillText}, Gewicht ändern für ${row.name}`}
+                onClick={() => open("load")}
+                className="group flex min-h-11 cursor-pointer items-center rounded-full focus-visible:outline-2"
+              >
+                <span className="rounded-full bg-secondary-soft px-2.5 py-1 group-hover:bg-secondary-soft-hover">
+                  {pillText}
+                </span>
+              </button>
+            )}
+          </span>
+          <button
+            type="button"
+            aria-expanded={mode === "menu"}
+            aria-label={`Aktionen für ${row.name}`}
+            onClick={() => open("menu")}
+            className="-mr-2 flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full text-secondary transition-colors hover:bg-secondary-soft focus-visible:outline-2 motion-reduce:transition-none"
+          >
+            <DotsVertical className="size-4" />
+          </button>
         </span>
       </div>
+      {mode === "motion" && motion && (
+        <div className="flex flex-col gap-3 pt-1 pb-3">
+          <ExerciseMotion exerciseId={row.exerciseId!} name={row.name} />
+          <div className="flex flex-col gap-2">
+            <Button
+              color="secondary"
+              variant="soft"
+              block
+              onClick={() => open("swap")}
+            >
+              Übung wechseln
+            </Button>
+            <Button
+              color="secondary"
+              variant="ghost"
+              block
+              onClick={() => setPanel(null)}
+            >
+              Schließen
+            </Button>
+          </div>
+        </div>
+      )}
       {mode === "menu" && (
         <ul
           aria-label={`Aktionen für ${row.name}`}
