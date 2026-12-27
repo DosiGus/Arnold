@@ -56,6 +56,8 @@ type Props = {
   /** A watch is paired. */
   watch: boolean;
   backup: Backup;
+  /** The user threw a training away; the text is for the chat. */
+  onDiscarded: (text: string) => void;
   onBack: () => void;
 };
 
@@ -228,6 +230,7 @@ function LiveStrength({
   cardio: cardioToday,
   watch,
   backup,
+  onDiscarded,
   onBack,
 }: Props) {
   const sendFollowUp = useSendFollowUpMessage();
@@ -322,6 +325,9 @@ function LiveStrength({
       noteReplacement(next);
       const now = next.snapshot().phase;
       if (now === phase) return;
+      // From "closed" only loose ticks go; the training itself stands.
+      if (now === "discarded" && phase === "open")
+        onDiscarded(discardedText(next));
       phase = now;
       if (now === "saved" || now === "discarded") dropDraft(RUNNING);
       dataChanged();
@@ -547,7 +553,10 @@ function LiveStrength({
                   discarding.current?.snapshot().pending === "discard",
                 );
                 if (error) return setDiscardFailed(error);
-                if (discarding.current) noteReplacement(discarding.current);
+                if (discarding.current) {
+                  noteReplacement(discarding.current);
+                  onDiscarded(discardedText(discarding.current));
+                }
                 discarding.current = null;
                 setAsking(null);
                 dataChanged();
@@ -591,6 +600,15 @@ function LiveStrength({
       </Button>
     </>,
   );
+}
+
+/**
+ * What the chat learns once a training is thrown away. Until then it read
+ * that the card stores every set, and would go on counting them.
+ */
+function discardedText(training: TrainingSync): string {
+  const { date } = training.snapshot();
+  return `Trainingskarte: Der Nutzer hat das offene Training ${training.session.session_name}${date ? ` vom ${date}` : ""} verworfen, seine Sätze zählen nicht. Ein Training, das die Karte danach als laufend nennt, ist ein neues.`;
 }
 
 /** What the chat knows of the card: above all, not to log the sets again. */

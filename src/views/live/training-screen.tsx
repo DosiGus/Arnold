@@ -6,7 +6,6 @@
 import { Alert } from "@openai/apps-sdk-ui/components/Alert";
 import { Badge } from "@openai/apps-sdk-ui/components/Badge";
 import { Button } from "@openai/apps-sdk-ui/components/Button";
-import { Checkbox } from "@openai/apps-sdk-ui/components/Checkbox";
 import { Play } from "@openai/apps-sdk-ui/components/Icon";
 import { Input } from "@openai/apps-sdk-ui/components/Input";
 import {
@@ -44,6 +43,7 @@ import {
 } from "../onboarding/screens.js";
 import { useArmed } from "./card-kit.js";
 import { ExercisePicker } from "./exercise-picker.js";
+import { TickBox } from "./tick-box.js";
 
 /** The three answers of the effort question, in the order shown. */
 const EFFORT_CHOICES: readonly { value: EffortAnswer; label: string }[] = [
@@ -637,7 +637,9 @@ function SetLine({
             {duration}
           </span>
         )}
-        <Checkbox
+        {/* On narrow phones it grows into the margin, not into the fields. */}
+        <TickBox
+          className="max-[360px]:-mr-1.5"
           aria-label={`Satz erledigt: ${name}`}
           checked={row.done}
           disabled={disabled}

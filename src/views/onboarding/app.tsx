@@ -1,6 +1,7 @@
 import { Alert } from "@openai/apps-sdk-ui/components/Alert";
 import { Button } from "@openai/apps-sdk-ui/components/Button";
 import { useCallback, useEffect, useState } from "react";
+import { DataLLM } from "skybridge/web";
 import {
   ArnoldDashboardViewSchema,
   type ArnoldDashboardView,
@@ -136,6 +137,8 @@ export function AppShell({
   const trainingBackup = useTrainingBackup();
   const [screen, setScreen] = useState<Screen>(initial);
   const replaceFailure = useOpenReplacement(trainingBackup, screen);
+  /** Kept above the screens: discarding leads straight back to the overview. */
+  const [discarded, setDiscarded] = useState<string | null>(null);
   const [kind, setKind] = useState<TrainingKind>("strength");
   /**
    * What the user picked for the training card: a session (a missed one) or
@@ -165,96 +168,104 @@ export function AppShell({
     />
   );
   return (
-    <div key={screen} className="flex flex-col gap-4">
-      {own && failed && source && screen !== "goals" && (
-        <Alert
-          color="warning"
-          variant="soft"
-          title="Der Stand ließ sich nicht neu laden und ist nicht ganz aktuell."
-        />
-      )}
-      {replaceFailure && (
-        <Alert color="warning" variant="soft" title={replaceFailure} />
-      )}
-      {screen === "dashboard" &&
-        (dashboard ? (
-          <Dashboard
-            d={dashboard}
+    <>
+      <DataLLM content={discarded} />
+      <div key={screen} className="flex flex-col gap-4">
+        {own && failed && source && screen !== "goals" && (
+          <Alert
+            color="warning"
+            variant="soft"
+            title="Der Stand ließ sich nicht neu laden und ist nicht ganz aktuell."
+          />
+        )}
+        {replaceFailure && (
+          <Alert color="warning" variant="soft" title={replaceFailure} />
+        )}
+        {screen === "dashboard" &&
+          (dashboard ? (
+            <Dashboard
+              d={dashboard}
+              onAsk={onAsk}
+              go={go}
+              onRecapSeen={recapSeen}
+            />
+          ) : (
+            waiting
+          ))}
+        {screen === "plan" && (
+          <LivePlanScreen view={view} onBack={back} onAsk={onAsk} />
+        )}
+        {screen === "training" && (
+          <LiveTrainingScreen
+            kind={kind}
+            sessionId={picked ?? dashboard?.next?.sessionId ?? null}
+            workoutId={resumed}
+            cardio={cardioDayOf(source)}
+            watch={
+              source?.watch_delivery === "delivered" ||
+              source?.watch_delivery === "pending"
+            }
+            backup={trainingBackup.backup}
+            onDiscarded={setDiscarded}
+            onBack={back}
+          />
+        )}
+        {screen === "records" &&
+          (source ? (
+            <RecordsScreen
+              onBack={back}
+              records={recordsScreenModel(source.home)}
+              runRecords={runRecordsScreenModel(source.home)}
+            />
+          ) : (
+            waiting
+          ))}
+        {screen === "history" &&
+          (source ? (
+            <HistoryCard
+              source={source}
+              workoutId={null}
+              onBack={back}
+              onAsk={onAsk}
+            />
+          ) : (
+            waiting
+          ))}
+        {screen === "goals" &&
+          (source ? (
+            <LiveGoalsScreen
+              source={source}
+              onBack={back}
+              onRefresh={onRefresh}
+            />
+          ) : (
+            waiting
+          ))}
+        {screen === "stats" &&
+          (source ? (
+            <LiveStatsScreen source={source} onBack={back} />
+          ) : (
+            waiting
+          ))}
+        {screen === "adjustment" && (
+          <PlanAdjustmentCard
+            onBack={back}
             onAsk={onAsk}
-            go={go}
-            onRecapSeen={recapSeen}
+            onChanged={() => void onRefresh().catch(() => undefined)}
           />
-        ) : (
-          waiting
-        ))}
-      {screen === "plan" && (
-        <LivePlanScreen view={view} onBack={back} onAsk={onAsk} />
-      )}
-      {screen === "training" && (
-        <LiveTrainingScreen
-          kind={kind}
-          sessionId={picked ?? dashboard?.next?.sessionId ?? null}
-          workoutId={resumed}
-          cardio={cardioDayOf(source)}
-          watch={
-            source?.watch_delivery === "delivered" ||
-            source?.watch_delivery === "pending"
-          }
-          backup={trainingBackup.backup}
-          onBack={back}
-        />
-      )}
-      {screen === "records" &&
-        (source ? (
-          <RecordsScreen
+        )}
+        {screen === "health" && (
+          <LiveHealthScreen onBack={back} onConsent={() => go("settings")} />
+        )}
+        {screen === "settings" && (
+          <LiveSettingsScreen
+            view={view}
+            watchDelivery={source?.watch_delivery}
             onBack={back}
-            records={recordsScreenModel(source.home)}
-            runRecords={runRecordsScreenModel(source.home)}
+            onEditProfile={onEditProfile}
           />
-        ) : (
-          waiting
-        ))}
-      {screen === "history" &&
-        (source ? (
-          <HistoryCard
-            source={source}
-            workoutId={null}
-            onBack={back}
-            onAsk={onAsk}
-          />
-        ) : (
-          waiting
-        ))}
-      {screen === "goals" &&
-        (source ? (
-          <LiveGoalsScreen
-            source={source}
-            onBack={back}
-            onRefresh={onRefresh}
-          />
-        ) : (
-          waiting
-        ))}
-      {screen === "stats" &&
-        (source ? <LiveStatsScreen source={source} onBack={back} /> : waiting)}
-      {screen === "adjustment" && (
-        <PlanAdjustmentCard
-          onBack={back}
-          onAsk={onAsk}
-          onChanged={() => void onRefresh().catch(() => undefined)}
-        />
-      )}
-      {screen === "health" && (
-        <LiveHealthScreen onBack={back} onConsent={() => go("settings")} />
-      )}
-      {screen === "settings" && (
-        <LiveSettingsScreen
-          view={view}
-          watchDelivery={source?.watch_delivery}
-          onBack={back}
-          onEditProfile={onEditProfile}
-        />
-      )}
-    </div>
+        )}
+      </div>
+    </>
   );
 }
