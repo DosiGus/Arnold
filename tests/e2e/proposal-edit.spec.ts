@@ -103,7 +103,15 @@ const upper = async (page: Page) =>
     .exercises.filter((e) => e.status === "active");
 
 /** A proposal with an estimated, a later open and a bodyweight position. */
-async function propose(page: Page) {
+async function propose(
+  page: Page,
+  upperBody = [
+    "bench-press",
+    "dumbbell-shoulder-press",
+    "lat-pulldown",
+    "push-up",
+  ],
+) {
   const write = async (name: string, args: Record<string, unknown>) => {
     const res = await callTool(page, name, {
       request_id: crypto.randomUUID(),
@@ -139,16 +147,12 @@ async function propose(page: Page) {
     sessions: [
       {
         session_name: "Oberkörper",
-        exercises: [
-          ex("bench-press"),
-          ex("dumbbell-shoulder-press"),
-          ex("lat-pulldown"),
-          ex("push-up"),
-        ],
+        exercises: upperBody.map(ex),
       },
       { session_name: "Unterkörper", exercises: [ex("deadlift")] },
     ],
   });
+  if (!upperBody.includes("lat-pulldown")) return;
   // The lat pulldown without a weight: "Gewicht offen".
   const s = await state(page);
   const lat = (await upper(page)).find((e) => e.exercise_name === "Latzug")!;
@@ -308,7 +312,7 @@ for (const [theme, account] of [
       .first();
     await expect(choice).toBeVisible();
     await audit(page, app, `swap-list-${theme}`);
-    const picked = (await choice.locator("span").first().innerText()).trim();
+    const picked = (await choice.innerText()).split("\n")[0]!.trim();
     await choice.click();
     await expect(
       rows.getByRole("button", { name: `Aktionen für ${picked}` }),
@@ -370,5 +374,76 @@ for (const [theme, account] of [
     await expect(
       app.getByRole("heading", { name: "Mit der Garmin-Uhr trainieren" }),
     ).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+
+for (const [theme, account] of [
+  ["light", 1],
+  ["dark", 3],
+] as const)
+  test(`an exercise shows how it goes (${theme})`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: theme });
+    const base = `http://127.0.0.1:${first + account}`;
+    const query = `?tool=show_arnold_onboarding&theme=${theme}`;
+    await open(page, base, query);
+    await propose(page, [
+      "chest-press-machine",
+      "rear-delt-raise",
+      "overhead-press",
+      "dumbbell-triceps-extension",
+      "bench-press",
+      "side-plank",
+    ]);
+    const loaded: string[] = [];
+    page.on("request", (r) => {
+      const path = new URL(r.url()).pathname;
+      if (path.startsWith("/exercises/")) loaded.push(path);
+    });
+    const { app, errors } = await open(page, base, query);
+    await app.locator("body").evaluate((body, dark) => {
+      body.style.background = dark ? "#212121" : "#ffffff";
+    }, theme === "dark");
+    await app.getByRole("button", { name: /Oberkörper/ }).click();
+    const rows = app.getByRole("list", { name: "Übungen" });
+    const press = rows.getByRole("button", { name: "So geht Brustpresse" });
+    await rows.scrollIntoViewIfNeeded();
+    for (const still of await rows.locator("img").all()) {
+      await still.scrollIntoViewIfNeeded();
+      await expect(still).toHaveJSProperty("naturalWidth", 360);
+    }
+    await audit(page, app, `motion-rest-${theme}`);
+    // The loops wait for a tap; the card opens with the small pictures only.
+    expect(loaded.filter((p) => p.endsWith(".mp4"))).toEqual([]);
+
+    await press.tap();
+    await expect(press).toHaveAttribute("aria-expanded", "true");
+    const loop = app.getByRole("button", {
+      name: "Animation anhalten: Brustpresse",
+    });
+    await expect(loop).toBeVisible();
+    await expect(
+      rows.getByText("Brust, dazu Schultern und Trizeps"),
+    ).toBeVisible();
+    await audit(page, app, `motion-open-${theme}`);
+    expect(new Set(loaded.filter((p) => p.endsWith(".mp4")))).toEqual(
+      new Set(["/exercises/chest-press-machine.mp4"]),
+    );
+    await loop.tap();
+    await expect(
+      app.getByRole("button", { name: "Animation abspielen: Brustpresse" }),
+    ).toBeVisible();
+
+    // From here straight to a similar exercise, or back to the list.
+    await rows.getByRole("button", { name: "Übung wechseln" }).tap();
+    await expect(app.getByText("Ähnliche Übungen")).toBeVisible();
+    await expect(app.locator("video")).toHaveCount(0);
+    await rows.getByRole("button", { name: "Abbrechen" }).tap();
+    await press.tap();
+    // One at a time: the next picture closes this one.
+    await rows.getByRole("button", { name: "So geht Seitstütz" }).tap();
+    await expect(press).toHaveAttribute("aria-expanded", "false");
+    await expect(app.locator("video")).toHaveCount(1);
+    await rows.getByRole("button", { name: "Schließen" }).tap();
+    await expect(app.locator("video")).toHaveCount(0);
     expect(errors).toEqual([]);
   });

@@ -1,3 +1,4 @@
+import { registerExerciseMedia } from "./exercise-media.js";
 import { logProtocolStep, logServerError } from "./tool-log.js";
 import { writeModeFromEnv } from "./workout/fixture.js";
 import { createFixtureOnboarding } from "./onboarding/fixture.js";
@@ -448,6 +449,7 @@ export function createHttpApp(options: ServerOptions = {}) {
         },
       );
     });
+  registerExerciseMedia(app, root);
   // The local test host (official AppBridge) is the only page. "/" and
   // "/preview" lead there and keep the query, which chooses the card
   // (`?onboarding=1`, `?card=goals`). Only this one fixed file is ever sent;

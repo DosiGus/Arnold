@@ -12,6 +12,7 @@ import {
   type OnboardingView,
   type PlanDay,
 } from "../demo/model.js";
+import { ExerciseMotion, MotionButton } from "../exercise-motion.js";
 import { PlanOverview } from "./steps.js";
 import type { GoalChoice, GoalFormUnit, LiveGoal } from "../model/goals.js";
 import { TickBox } from "../live/tick-box.js";
@@ -236,6 +237,8 @@ export function SessionChecklist({
   const [stored, setSaved] = useState(false);
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  /** The exercise whose animation is open. */
+  const [shown, setShown] = useState<string | null>(null);
   const saved = stored || (live?.saved ?? false);
   const total = day.exercises.length;
   const ticked = day.exercises.filter((e) => done[e.id]).length;
@@ -265,29 +268,40 @@ export function SessionChecklist({
           {day.exercises.map((e) => (
             <li
               key={e.id}
-              className="flex items-center justify-between gap-3 border-b border-subtle py-3 first:pt-0 last:border-b-0 last:pb-0"
+              className="flex flex-col gap-2 border-b border-subtle py-3 first:pt-0 last:border-b-0 last:pb-0"
             >
-              <span className="flex flex-col">
-                <span
-                  className={
-                    whole || done[e.id] ? "text-secondary line-through" : ""
-                  }
-                >
-                  {e.name}
+              <div className="flex items-center gap-3">
+                <MotionButton
+                  exerciseId={e.id}
+                  name={e.name}
+                  open={shown === e.id}
+                  onToggle={() => setShown(shown === e.id ? null : e.id)}
+                />
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span
+                    className={
+                      whole || done[e.id] ? "text-secondary line-through" : ""
+                    }
+                  >
+                    {e.name}
+                  </span>
+                  {e.detail && (
+                    <span className="text-sm text-secondary">{e.detail}</span>
+                  )}
+                  {e.hint && (
+                    <span className="text-sm text-secondary">{e.hint}</span>
+                  )}
                 </span>
-                {e.detail && (
-                  <span className="text-sm text-secondary">{e.detail}</span>
-                )}
-                {e.hint && (
-                  <span className="text-sm text-secondary">{e.hint}</span>
-                )}
-              </span>
-              <TickBox
-                aria-label={`${e.name} erledigt`}
-                checked={whole || !!done[e.id]}
-                disabled={saved || saving}
-                onCheckedChange={(v) => change({ ...done, [e.id]: v })}
-              />
+                <TickBox
+                  aria-label={`${e.name} erledigt`}
+                  checked={whole || !!done[e.id]}
+                  disabled={saved || saving}
+                  onCheckedChange={(v) => change({ ...done, [e.id]: v })}
+                />
+              </div>
+              {shown === e.id && (
+                <ExerciseMotion exerciseId={e.id} name={e.name} />
+              )}
             </li>
           ))}
         </ul>

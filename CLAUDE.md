@@ -33,5 +33,5 @@ Tests starten eine eingebettete Postgres und nutzen feste Ports: nie zwei Gesamt
 - Nutzer-IDs kommen aus dem geprüften Token, nie aus Tool-Argumenten. Der Server verbindet sich nur als `arnold_app`. Nutzerkontext nur über `AsyncLocalStorage`.
 - Unbekannte Last ist unbekannt, nicht 0. Kalendertage kommen aus `workout_date_local`, nie aus UTC.
 - Keine echten Trainingsdaten, Schlüssel oder `.env`-Inhalte in Repository, Tests, Logs oder Tool-Ergebnissen. Das Repository ist öffentlich.
-- UI ohne externe Schriften oder Assets.
+- UI ohne externe Schriften oder Assets. Einzige nachgeladene Dateien: die Übungsanimationen von Arnolds eigener Adresse (`/exercises/`).
 - Pläne und Berichte nicht als Datei ins Repository.

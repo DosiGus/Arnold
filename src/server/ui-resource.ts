@@ -69,18 +69,31 @@ export const onboardingResourceUri = (file: string | undefined) =>
 
 /**
  * `_meta.ui` of a card resource. `domain` is the app's own origin (from the
- * checked configuration) and is left out when none is configured. The CSP
- * stays empty: one bundle, no external assets.
+ * checked configuration) and is left out when none is configured. The card is
+ * one bundle and may load from that origin alone: the exercise animations
+ * (`exercise-media.ts`). It makes no requests of its own (`connectDomains`).
  */
 export function uiMeta(domain?: string) {
   return {
     ui: {
       prefersBorder: false,
-      csp: { connectDomains: [] as string[], resourceDomains: [] as string[] },
+      csp: {
+        connectDomains: [] as string[],
+        resourceDomains: domain ? [domain] : [],
+      },
       ...(domain ? { domain } : {}),
     },
   };
 }
+
+/** Tells the card where the animations are: its own page has no address. */
+const withMediaOrigin = (html: string, origin: string | undefined) =>
+  origin
+    ? html.replace(
+        "<head>",
+        () => `<head><meta name="arnold-media" content="${origin}">`,
+      )
+    : html;
 
 /** The origin of the configured public address, or undefined when unset. */
 export function uiDomain(
@@ -122,7 +135,9 @@ export function registerUiBundle(
   if (preview) {
     const ws = new URL(preview.origin);
     ws.protocol = ws.protocol === "https:" ? "wss:" : "ws:";
-    UI_META.ui.csp.resourceDomains.push(preview.origin);
+    UI_META.ui.csp.resourceDomains = [
+      ...new Set([...UI_META.ui.csp.resourceDomains, preview.origin]),
+    ];
     UI_META.ui.csp.connectDomains.push(preview.origin, ws.origin);
   }
   const currentUri = resourceUri(kind, file, preview);
@@ -131,9 +146,10 @@ export function registerUiBundle(
       {
         uri,
         mimeType: RESOURCE_MIME_TYPE,
-        text: preview
-          ? await preview.render(kind)
-          : await readFile(file, "utf8"),
+        text: withMediaOrigin(
+          preview ? await preview.render(kind) : await readFile(file, "utf8"),
+          preview?.origin ?? domain,
+        ),
         _meta: UI_META,
       },
     ],

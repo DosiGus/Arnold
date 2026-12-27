@@ -2,6 +2,7 @@ import { ChevronDown } from "@openai/apps-sdk-ui/components/Icon";
 import { AnimateLayout } from "@openai/apps-sdk-ui/components/Transition";
 import { useState } from "react";
 import type { RunRoutine } from "../../shared/run-contract.js";
+import { ExerciseMotion, MotionButton } from "../exercise-motion.js";
 import { runRoutineFolds } from "../model/run-routine.js";
 
 /**
@@ -10,6 +11,8 @@ import { runRoutineFolds } from "../model/run-routine.js";
  */
 export function RunRoutineFolds({ routine }: { routine: RunRoutine }) {
   const [openKey, setOpenKey] = useState<string | null>(null);
+  /** The exercise whose animation is open. */
+  const [shown, setShown] = useState<string | null>(null);
   return (
     <div className="flex flex-col">
       {runRoutineFolds(routine).map((fold) => {
@@ -48,22 +51,43 @@ export function RunRoutineFolds({ routine }: { routine: RunRoutine }) {
                       )}
                       <ul className="m-0 flex list-none flex-col p-0">
                         {part.items.map((item) => (
-                          <li key={item.id} className="flex flex-col py-1.5">
-                            <span className="flex items-baseline justify-between gap-3">
-                              <span
-                                lang="de"
-                                className="min-w-0 hyphens-auto break-words"
-                              >
-                                {item.name}
-                              </span>
-                              <span className="shrink-0 text-right text-sm tabular-nums">
-                                {item.time}
+                          <li
+                            key={item.id}
+                            className="flex flex-col gap-2 py-1.5"
+                          >
+                            <span className="flex items-center gap-3">
+                              <MotionButton
+                                exerciseId={item.id}
+                                name={item.name}
+                                open={shown === item.id}
+                                onToggle={() =>
+                                  setShown(shown === item.id ? null : item.id)
+                                }
+                              />
+                              <span className="flex min-w-0 flex-1 flex-col">
+                                <span className="flex items-baseline justify-between gap-3">
+                                  <span
+                                    lang="de"
+                                    className="min-w-0 hyphens-auto break-words"
+                                  >
+                                    {item.name}
+                                  </span>
+                                  <span className="shrink-0 text-right text-sm tabular-nums">
+                                    {item.time}
+                                  </span>
+                                </span>
+                                {item.cue && (
+                                  <span className="text-sm text-secondary">
+                                    {item.cue}
+                                  </span>
+                                )}
                               </span>
                             </span>
-                            {item.cue && (
-                              <span className="text-sm text-secondary">
-                                {item.cue}
-                              </span>
+                            {shown === item.id && (
+                              <ExerciseMotion
+                                exerciseId={item.id}
+                                name={item.name}
+                              />
                             )}
                           </li>
                         ))}
