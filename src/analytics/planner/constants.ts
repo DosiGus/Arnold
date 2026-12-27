@@ -315,8 +315,9 @@ export const MAIN_GROUPS_LEG_SPLIT = [
 export const SECONDARY_SET_WEIGHT = 0.5;
 
 /**
- * set. Source: Kevin 25.12.2026. Presses reach the front, rows the rear part
- * of the shoulder only; at half a set each they filled the shoulders' week
+ * set. Source: Kevin 25.12.2026, 27.12.2026: only presses give it, for the
+ * front part; side and rear delts count their own exercises. At half a set
+ * each they filled the shoulders' week
  * and pushed the direct side and rear delt work out of the plan.
  */
 export const SHOULDER_HELP_SET_WEIGHT = 1 / 3;
@@ -466,6 +467,12 @@ export const BALANCE_FLOOR_SHARE = {
 } as const;
 /** years. Source: expert review 25.12.2026: calf raises in every week from here. */
 export const CALVES_FROM_AGE = 60;
+/**
+ * sets/week: direct sets side and rear delts may each reach in time that is
+ * left (few: someone new, or strength as the goal). Source: rule of thumb for the
+ * own work Kevin asked for on 27.12.2026; the numbers are not his.
+ */
+export const DELT_FREE_TIME_SETS = { few: 4, many: 8 } as const;
 /** builds. Source: loop guard. */
 export const BALANCE_MAX_BUILDS = 60;
 /** sets/week without a focus on the arms. Source: expert review 25.12.2026. */
@@ -1868,6 +1875,11 @@ export const CONSTANT_META = {
     unit: "sets/week",
     source: "Kevin 25.12.2026, Fachprüfung",
     evidence: "produkt",
+  },
+  DELT_FREE_TIME_SETS: {
+    unit: "sets/week",
+    source: "Faustregel, 27.12.2026",
+    evidence: "faustregel",
   },
   BALANCE_FLOOR_SHARE: {
     unit: "ratio",

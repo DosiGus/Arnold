@@ -356,8 +356,9 @@ describe("direct plan build matrix", () => {
       (r) => r.sets >= r.min! && (r.max === null || r.sets <= r.max),
     );
     // Was 0 of 5 with two days; the front thigh of a two-day week stays short.
+    // So do its shoulders since rows no longer count for them (27.12.2026).
     expect(inRange.length, JSON.stringify(judged)).toBeGreaterThanOrEqual(
-      c.days === 2 && c.minutes === 75 ? 3 : 4,
+      c.days === 2 && c.minutes === 75 ? 2 : 4,
     );
   });
 
