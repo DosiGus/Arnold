@@ -1804,20 +1804,26 @@ function antagonists(a: Pattern, b: Pattern): boolean {
   return knee.has(a) && knee.has(b) && a !== b;
 }
 
-/** Two small exercises that share no muscle: one rests while the other works. */
-function canTakeTurns(a: Built, b: Built): boolean {
-  const small = (x: Built) =>
-    x.slot.role === "accessory" &&
+/**
+ * Two exercises that share no muscle: one rests while the other works. Both
+ * small; with `lift` the first may be a big one next to the main lift.
+ */
+function canTakeTurns(a: Built, b: Built, lift = false): boolean {
+  const free = (x: Built) =>
     x.slot.superset_with === null &&
     !x.top.traits.long_setup &&
-    x.top.traits.plyo === null &&
+    x.top.traits.plyo === null;
+  const small = (x: Built) =>
+    free(x) &&
+    x.slot.role === "accessory" &&
     (!x.top.traits.compound || x.slot.pattern === "core");
   const muscles = (x: Built) => [
     ...x.top.exercise.primary_muscles,
     ...x.top.exercise.secondary_muscles,
   ];
   const other = new Set(muscles(b));
-  return small(a) && small(b) && !muscles(a).some((m) => other.has(m));
+  const first = lift ? free(a) && a.slot.role === "secondary" : small(a);
+  return first && small(b) && !muscles(a).some((m) => other.has(m));
 }
 
 /** The rows of the session with the places given to running. */
@@ -2106,9 +2112,14 @@ export function sessionSlots(input: SessionSlotsInput): SessionSlotsResult {
     for (const b of [...first, ...others]) {
       if (b.slot.superset_with !== null) continue;
       if (!first.includes(b) && !over(TIME_PLANNER_TARGET)) break;
-      const partner = [...built]
-        .reverse()
-        .find((x) => x !== b && canTakeTurns(x, b));
+      const rest = [...built].reverse().filter((x) => x !== b);
+      // A big lift only for a named place, and never with the goal strength:
+      // there it needs its whole rest.
+      const partner =
+        rest.find((x) => canTakeTurns(x, b)) ??
+        (first.includes(b) && !strengthGoal(profile)
+          ? rest.find((x) => canTakeTurns(x, b, true))
+          : undefined);
       if (partner === undefined) continue;
       b.slot.superset_with = partner.slot.slot_id;
       partner.slot.superset_with = b.slot.slot_id;

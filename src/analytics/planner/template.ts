@@ -78,7 +78,6 @@ import {
 import { protectedAreasOf } from "./candidates.js";
 import { traitsOf } from "./exercise-traits.js";
 import {
-  balanceFloors,
   balanceMovesFor,
   balanceNeedsOf,
   hamstringMovesFor,
@@ -3513,8 +3512,8 @@ export function planTemplate(
     if (Object.keys(runnerPlaces).length > 0) final = current;
   }
   // Kevin 25.12.2026: every small muscle gets its own sets
-  // (template-balance.ts), from free time or from what the week has most of, after
-  // the strength for running has its places.
+  // (template-balance.ts), from free time or in turn with another exercise, never
+  // from another muscle, after the strength for running has its places.
   {
     const beginner = (strengthLevel ?? "beginner") === "beginner";
     // Arms, trunk and calves have no range: 20 direct sets at most (OR-64).
@@ -3575,11 +3574,6 @@ export function planTemplate(
       );
     };
     const viewOf = (pass: SessionPass): BalanceSession[] => {
-      const patterns = new Map<Pattern, number>();
-      for (const s of pass.sessions)
-        for (const x of s.slots)
-          if (x.sets_target > 0)
-            patterns.set(x.pattern, (patterns.get(x.pattern) ?? 0) + 1);
       return pass.sessions
         .filter((s) => !s.supplementary && s.budget_min > 0)
         .map((s) => {
@@ -3589,21 +3583,6 @@ export function planTemplate(
             sets,
             role: slot.role,
             kind: kindOf(id),
-            credits: creditOf(id),
-            focus:
-              // Strength for running stays as it was placed.
-              (both &&
-                (slot.slot_id in runnerPlaces ||
-                  servesOf(byId.get(id)!, traitsOf(byId.get(id)!)).size > 0)) ||
-              wishes.has(id) ||
-              volume.focus.groups.some(
-                (g) => (creditOf(id)[g] ?? 0) >= 1 - 1e-9,
-              ) ||
-              (byId.get(id)?.primary_muscles ?? []).some((m) =>
-                focusMuscles.has(m),
-              ),
-            keep: keep.has(slot.slot_id),
-            twin: (patterns.get(slot.pattern) ?? 0) > 1,
             hamstrings: musclesOf(id).primary.includes("hamstrings"),
             glutesOnly:
               traitsOf(byId.get(id)!).pattern === "hip_extension" &&
@@ -3654,15 +3633,17 @@ export function planTemplate(
           (after[f] ?? 0) >= median(after) + FOCUS_MARGIN_SETS - 1e-9,
       );
     };
+    /** No day gets more exercises than anyone keeps track of. */
+    const exercisesWithin = (trial: SessionPass): boolean =>
+      trial.sessions.every(
+        (s, i) =>
+          s.slots.length <=
+          Math.max(
+            EXERCISES_PER_SESSION_MAX,
+            current.sessions[i]!.slots.length,
+          ),
+      );
     const failed = new Set<BalanceKind>();
-    const start = plannedIn(current);
-    const floor = balanceFloors(
-      start,
-      rangeMin,
-      volume.focus.groups,
-      fullCount,
-      profile.session_minutes,
-    );
     let builds = 0;
     while (wanted.length > 0 && same && builds < BALANCE_MAX_BUILDS) {
       const view = viewOf(current);
@@ -3671,20 +3652,23 @@ export function planTemplate(
       const before = plannedIn(current);
       const patterns = weekPatterns(current);
       const often = frequencyIn(current);
+      const missing = !view.some((s) =>
+        s.slots.some((x) => x.kind === need.kind && x.sets > 0),
+      );
       let taken = false;
-      for (const move of balanceMovesFor(
-        need,
-        wanted,
-        view,
-        before,
-        rangeMin,
-        floor,
-        profile.primary_goal === "strength",
-      )) {
+      // Time that is left first, else in turn with another small exercise.
+      for (const move of balanceMovesFor(need, wanted, view)) {
         if (builds >= BALANCE_MAX_BUILDS) break;
+        const turns = move.in_turn.filter((id) => !pairPlaces.has(id));
+        if (
+          move.in_turn.length > 0 &&
+          (!profile.supersets_allowed || turns.length === 0)
+        )
+          continue;
         builds += 1;
+        for (const id of turns) pairPlaces.add(id);
         const next = { ...sets, ...move.sets };
-        const nextKeep = new Set([...keepNow, move.slot_id]);
+        const nextKeep = new Set([...keepNow, move.slot_id, ...move.in_turn]);
         const trial = buildSessions(next, nextKeep, prefer, true, runnerPlaces);
         const now = setsIn(trial);
         const planned = plannedIn(trial);
@@ -3693,11 +3677,7 @@ export function planTemplate(
         // The help of presses and rows never keeps a small muscle from its
         // first own exercise: a beginner's shoulders were "full" without one
         // set for the side or rear delts.
-        const first =
-          need.kind.startsWith("delt:") &&
-          !view.some((s) =>
-            s.slots.some((x) => x.kind === need.kind && x.sets > 0),
-          );
+        const first = need.kind.startsWith("delt:") && missing;
         const capOf = (g: VolumeGroup) =>
           volume.focus.groups.includes(g)
             ? WEEKLY_SETS_CAP_FOCUS
@@ -3708,6 +3688,7 @@ export function planTemplate(
         const ok =
           Object.entries(next).every(([id, n]) => (now[id] ?? 0) === n) &&
           smallGroupsWithin(trial) &&
+          (missing || exercisesWithin(trial)) &&
           // The place really trains the muscle that was short.
           trial.sessions.some(
             (s) =>
@@ -3734,7 +3715,9 @@ export function planTemplate(
               legs <= Math.max(legsBefore, legCap) &&
               ((a.time.budget_ratio ?? 2) <= TIME_PLANNER_TARGET + 1e-9 ||
                 (a.time.minutes ?? 0) <= (b.time.minutes ?? 0)) &&
-              a.steps.length <= b.steps.length &&
+              // The first exercise of a small muscle may cost a pair of two
+              // big lifts in turn; no set and no place is cut for it.
+              (missing || a.steps.length <= b.steps.length) &&
               Object.entries(b.representatives).every(
                 ([id, rep]) =>
                   (now[id] ?? 0) === 0 || a.representatives[id] === rep,
@@ -3747,11 +3730,18 @@ export function planTemplate(
           ) &&
           groups.every(
             (g) =>
-              (planned[g] ?? 0) >= (floor[g] ?? 0) - 1e-9 &&
+              (planned[g] ?? 0) >= (before[g] ?? 0) - 1e-9 &&
               (planned[g] ?? 0) <= Math.max(before[g] ?? 0, capOf(g)) + 1e-9 &&
               (frequency.get(g) ?? 0) >= Math.min(2, often.get(g) ?? 0),
           );
-        if (!ok) continue;
+        if (!ok) {
+          for (const id of turns) pairPlaces.delete(id);
+          continue;
+        }
+        for (const id of move.in_turn) {
+          keep.add(id);
+          keepNow.add(id);
+        }
         keep.add(move.slot_id);
         keepNow.add(move.slot_id);
         sets = next;
@@ -3807,20 +3797,21 @@ export function planTemplate(
         })
       );
     };
-    /** Every movement of the week and each group's least number stay. */
+    /** Every movement of the week and the sets of each group stay. */
     const weekStays = (trial: SessionPass): boolean => {
       const had = weekPatterns(current);
       const has = weekPatterns(trial);
       const often = frequencyIn(current);
       const frequency = frequencyIn(trial);
       const planned = plannedIn(trial);
+      const before = plannedIn(current);
       return (
         needs.every(
           (n) => !n.some((p) => had.has(p)) || n.some((p) => has.has(p)),
         ) &&
         groups.every(
           (g) =>
-            (planned[g] ?? 0) >= (floor[g] ?? 0) - 1e-9 &&
+            (planned[g] ?? 0) >= (before[g] ?? 0) - 1e-9 &&
             (frequency.get(g) ?? 0) >= Math.min(2, often.get(g) ?? 0),
         )
       );
@@ -3861,7 +3852,14 @@ export function planTemplate(
       hamstringsOpen = false;
       for (const move of hamstringMovesFor(viewOf(current))) {
         if (builds >= 2 * BALANCE_MAX_BUILDS) break;
+        const turns = move.in_turn.filter((id) => !pairPlaces.has(id));
+        if (
+          move.in_turn.length > 0 &&
+          (!profile.supersets_allowed || turns.length === 0)
+        )
+          continue;
         builds += 1;
+        for (const id of turns) pairPlaces.add(id);
         const next = { ...sets, ...move.sets };
         const trial = buildSessions(
           next,
@@ -3870,8 +3868,10 @@ export function planTemplate(
           true,
           runnerPlaces,
         );
-        if (!fits(next, trial) || !legsFit(trial) || !weekStays(trial))
+        if (!fits(next, trial) || !legsFit(trial) || !weekStays(trial)) {
+          for (const id of turns) pairPlaces.delete(id);
           continue;
+        }
         keep.add(move.slot_id);
         keepNow.add(move.slot_id);
         sets = next;
@@ -3972,14 +3972,7 @@ export function planTemplate(
           weekStays(trial) &&
           smallGroupsWithin(trial) &&
           kindSets(trial) > had &&
-          trial.sessions.every(
-            (s, i) =>
-              s.slots.length <=
-              Math.max(
-                EXERCISES_PER_SESSION_MAX,
-                current.sessions[i]!.slots.length,
-              ),
-          )
+          exercisesWithin(trial)
         ) {
           keep.add(move.slot_id);
           keepNow.add(move.slot_id);

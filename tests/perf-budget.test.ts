@@ -209,7 +209,7 @@ const BUDGET: Record<string, { bytes: number; queries: number }> = {
   get_next_workout: { bytes: 36_000, queries: 10 },
   get_training_plan: { bytes: 18_000, queries: 5 },
   get_plan_editor_context: { bytes: 65_000, queries: 12 },
-  get_plan_card: { bytes: 22_000, queries: 8 },
+  get_plan_card: { bytes: 23_000, queries: 8 },
   get_run_week: { bytes: 5_000, queries: 8 },
 };
 

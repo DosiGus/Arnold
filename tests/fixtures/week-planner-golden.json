@@ -3,13 +3,13 @@
     "priority": "strength",
     "template": ["Kh", "R", "Kl", "R", "Kh", "R", "R"],
     "standard_week": ["Kh", "R", "Kl", "R", "Kh", "R", "R"],
-    "leg_sets": [5, 0, 2, 0, 3, 0, 0],
-    "leg_sets_per_week": 10,
+    "leg_sets": [5, 0, 2, 0, 5, 0, 0],
+    "leg_sets_per_week": 12,
     "hard_units": 2,
     "runs": [],
     "sessions": ["1:fb_a:heavy", "3:fb_light:light", "5:fb_b:heavy"],
     "feasibility": "ok:",
-    "notices": ["superset_for_time"]
+    "notices": ["superset_for_time", "superset_for_time"]
   },
   "B02": {
     "priority": "strength",
@@ -26,7 +26,7 @@
       "5:lower_heavy:heavy"
     ],
     "feasibility": "ok:",
-    "notices": []
+    "notices": ["superset_for_time"]
   },
   "B03": {
     "priority": "strength",
@@ -44,7 +44,7 @@
     ],
     "sessions": ["1:fb_light:light", "3:fb_light:light", "5:fb_a:heavy"],
     "feasibility": "ok:",
-    "notices": ["superset_for_time"]
+    "notices": ["superset_for_time", "superset_for_time"]
   },
   "B04": {
     "priority": "strength",
@@ -62,14 +62,18 @@
     ],
     "sessions": ["1:fb_light:light", "3:fb_light:light", "5:fb_a:heavy"],
     "feasibility": "ok:",
-    "notices": ["assumed_run_placement_split", "superset_for_time"]
+    "notices": [
+      "assumed_run_placement_split",
+      "superset_for_time",
+      "superset_for_time"
+    ]
   },
   "B05": {
     "priority": "balanced",
     "template": ["K0", "Kh", "K0", "Lh", "Kl", "Le", "R"],
     "standard_week": ["K0", "Kh", "K0", "Lh", "Kl", "Le", "R"],
-    "leg_sets": [0, 12, 0, 0, 5, 0, 0],
-    "leg_sets_per_week": 17,
+    "leg_sets": [0, 13, 0, 0, 5, 0, 0],
+    "leg_sets_per_week": 18,
     "hard_units": 2,
     "runs": [
       {
@@ -90,14 +94,14 @@
       "5:lower_light:light"
     ],
     "feasibility": "tight:race_10k_few_runs",
-    "notices": []
+    "notices": ["superset_for_time", "superset_for_time"]
   },
   "B06": {
     "priority": "running",
     "template": ["Lh", "Kl", "Kh", "R", "Le", "Llang", "R"],
     "standard_week": ["Lh", "Kl", "Kh", "R", "Le", "Llang", "R"],
-    "leg_sets": [0, 4, 7, 0, 0, 0, 0],
-    "leg_sets_per_week": 11,
+    "leg_sets": [0, 4, 8, 0, 0, 0, 0],
+    "leg_sets_per_week": 12,
     "hard_units": 2,
     "runs": [
       {
@@ -118,7 +122,11 @@
     ],
     "sessions": ["2:fb_light:light", "3:fb_a:heavy"],
     "feasibility": "ok:",
-    "notices": ["runs_over_week_limit", "superset_for_time"]
+    "notices": [
+      "runs_over_week_limit",
+      "superset_for_time",
+      "superset_for_time"
+    ]
   },
   "B07-4+2": {
     "priority": "strength",
@@ -152,7 +160,7 @@
     "priority": "strength",
     "template": ["Kh", "K0", "R", "K0+Le", "Kh", "K0+Le", "R"],
     "standard_week": ["Kh", "K0", "R", "K0+Le", "Kh", "K0+Le", "R"],
-    "leg_sets": [7, 0, 0, 0, 9, 0, 0],
+    "leg_sets": [9, 0, 0, 0, 7, 0, 0],
     "leg_sets_per_week": 16,
     "hard_units": 2,
     "runs": [
@@ -247,20 +255,20 @@
     "priority": "strength",
     "template": ["Kh", "K0", "Kl", "R", "R", "R", "R"],
     "standard_week": ["Kh", "K0", "Kl", "R", "R", "R", "R"],
-    "leg_sets": [12, 0, 3, 0, 0, 0, 0],
-    "leg_sets_per_week": 15,
+    "leg_sets": [13, 0, 3, 0, 0, 0, 0],
+    "leg_sets_per_week": 16,
     "hard_units": 1,
     "runs": [],
     "sessions": ["1:lower_heavy:heavy", "2:upper:none", "3:fb_light:light"],
     "feasibility": "ok:",
-    "notices": []
+    "notices": ["superset_for_time"]
   },
   "B11": {
     "priority": "strength",
     "template": ["Kh", "R", "K0+Le", "R", "Kl+Le", "R", "R"],
     "standard_week": ["Kh", "R", "K0+Le", "R", "Kl+Le", "R", "R"],
-    "leg_sets": [8, 0, 0, 0, 3, 0, 0],
-    "leg_sets_per_week": 11,
+    "leg_sets": [8, 0, 0, 0, 5, 0, 0],
+    "leg_sets_per_week": 13,
     "hard_units": 1,
     "runs": [
       {
@@ -276,7 +284,7 @@
     ],
     "sessions": ["1:lower_heavy:heavy", "3:upper:none", "5:fb_light:light"],
     "feasibility": "ok:",
-    "notices": ["superset_for_time"]
+    "notices": ["superset_for_time", "superset_for_time"]
   },
   "B12": {
     "priority": "strength",
@@ -334,7 +342,7 @@
     ],
     "sessions": ["1:fb_light:light", "3:fb_light:light", "5:fb_a:heavy"],
     "feasibility": "ok:",
-    "notices": []
+    "notices": ["superset_for_time", "superset_for_time", "superset_for_time"]
   },
   "B14b": {
     "priority": "strength",
@@ -352,7 +360,7 @@
     ],
     "sessions": ["1:fb_light:light", "3:fb_light:light", "5:fb_a:heavy"],
     "feasibility": "ok:",
-    "notices": ["superset_for_time"]
+    "notices": ["superset_for_time", "superset_for_time"]
   },
   "B15": {
     "priority": "strength",
@@ -641,7 +649,7 @@
     ],
     "sessions": ["1:fb_a:heavy", "5:fb_light:light"],
     "feasibility": "ok:",
-    "notices": []
+    "notices": ["superset_for_time"]
   },
   "B25-40": {
     "priority": "balanced",
@@ -659,7 +667,7 @@
     ],
     "sessions": ["1:fb_a:heavy", "5:fb_light:light"],
     "feasibility": "ok:",
-    "notices": []
+    "notices": ["superset_for_time"]
   },
   "B26": {
     "priority": "running",
@@ -693,8 +701,8 @@
     "priority": "running",
     "template": ["Lh", "Kl", "Kh", "R", "Le", "Llang", "R"],
     "standard_week": ["Lh", "Kl", "Kh", "R", "Le", "Llang", "R"],
-    "leg_sets": [0, 4, 7, 0, 0, 0, 0],
-    "leg_sets_per_week": 11,
+    "leg_sets": [0, 4, 8, 0, 0, 0, 0],
+    "leg_sets_per_week": 12,
     "hard_units": 2,
     "runs": [
       {
@@ -715,7 +723,7 @@
     ],
     "sessions": ["2:fb_light:light", "3:fb_a:heavy"],
     "feasibility": "ok:",
-    "notices": ["superset_for_time"]
+    "notices": ["superset_for_time", "superset_for_time"]
   },
   "B29": {
     "priority": "strength",
@@ -734,7 +742,8 @@
       "slot_dropped_no_candidate",
       "slot_dropped_no_candidate",
       "slot_dropped_no_candidate",
-      "slot_dropped_no_candidate"
+      "slot_dropped_no_candidate",
+      "superset_for_time"
     ]
   },
   "B30": {
@@ -787,13 +796,17 @@
     "priority": "strength",
     "template": ["Kh", "R", "Kl", "R", "Kh", "R", "R"],
     "standard_week": ["Kh", "R", "Kl", "R", "Kh", "R", "R"],
-    "leg_sets": [6, 0, 3, 0, 6, 0, 0],
-    "leg_sets_per_week": 15,
+    "leg_sets": [7, 0, 3, 0, 7, 0, 0],
+    "leg_sets_per_week": 17,
     "hard_units": 2,
     "runs": [],
     "sessions": ["1:fb_a:heavy", "3:fb_light:light", "5:fb_b:heavy"],
     "feasibility": "ok:",
-    "notices": ["slot_dropped_no_candidate"]
+    "notices": [
+      "superset_for_time",
+      "slot_dropped_no_candidate",
+      "superset_for_time"
+    ]
   },
   "B33": {
     "priority": "balanced",
@@ -816,7 +829,7 @@
     ],
     "sessions": ["1:fb_light:light", "7:fb_a:heavy"],
     "feasibility": "ok:",
-    "notices": ["superset_for_time"]
+    "notices": ["superset_for_time", "superset_for_time"]
   },
   "B37": {
     "priority": "strength",
@@ -834,6 +847,6 @@
     ],
     "sessions": ["1:fb_light:light", "3:fb_light:light", "5:fb_a:heavy"],
     "feasibility": "ok:",
-    "notices": ["superset_for_time"]
+    "notices": ["superset_for_time", "superset_for_time"]
   }
 }

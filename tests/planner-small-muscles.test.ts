@@ -13,6 +13,7 @@ import { focusGainOf } from "../src/analytics/planner/focus-gain";
 import { planLimitsOf } from "../src/analytics/planner/plan-limits";
 import { planTemplate } from "../src/analytics/planner/template";
 import {
+  balanceMovesFor,
   openSmallNeeds,
   smallMovesFor,
   type BalanceSession,
@@ -53,10 +54,6 @@ const slot = (slot_id: string, over: Partial<BalanceSlot>): BalanceSlot => ({
   sets: 2,
   role: "accessory",
   kind: null,
-  credits: {},
-  focus: false,
-  keep: false,
-  twin: false,
   hamstrings: false,
   glutesOnly: false,
   ...over,
@@ -97,6 +94,36 @@ describe("what a small muscle still needs", () => {
     expect(smallMovesFor({ kind: "biceps", sets: 4 }, week)).toEqual([
       { slot_id: "b", sets: { b: 2 } },
       { slot_id: "a", sets: { a: 3 } },
+    ]);
+  });
+});
+
+describe("the moves of the balance step (Kevin 27.12.2026: nobody gives)", () => {
+  const week: BalanceSession[] = [
+    {
+      session_key: "s1",
+      ratio: 1,
+      slots: [
+        slot("press", { sets: 4, role: "main", kind: "chest" }),
+        slot("side", { kind: "delt:side", sets: 0 }),
+        slot("curl", { kind: "biceps", sets: 0 }),
+      ],
+    },
+  ];
+  const needs = [
+    { kind: "delt:side", sets: 4 },
+    { kind: "biceps", sets: 2 },
+  ] as const;
+
+  test("free time, then in turn, then two missing muscles in turn", () => {
+    expect(balanceMovesFor(needs[0], needs, week)).toEqual([
+      { slot_id: "side", sets: { side: 2 }, in_turn: [] },
+      { slot_id: "side", sets: { side: 2 }, in_turn: ["side"] },
+      {
+        slot_id: "side",
+        sets: { side: 2, curl: 2 },
+        in_turn: ["side", "curl"],
+      },
     ]);
   });
 });
@@ -151,6 +178,36 @@ describe("the finished week in the gym", () => {
             a!.primary_muscles.filter((m) => b!.primary_muscles.includes(m)),
           ).toEqual([]);
         }
+      }
+  });
+
+  test("no group has fewer sets than without the balance step", () => {
+    const groupSets = (t: WeekTemplate) => {
+      const out = new Map<string, number>();
+      for (const x of t.sessions.flatMap((s) => s.slots)) {
+        const e = byId.get(x.representative_id ?? "");
+        for (const m of e?.primary_muscles ?? [])
+          out.set(m, (out.get(m) ?? 0) + x.sets_target);
+      }
+      return out;
+    };
+    for (const days_per_week of [2, 3, 4])
+      for (const session_minutes of [45, 60, 75]) {
+        const over = {
+          days_per_week,
+          session_minutes,
+          strength_level: "advanced",
+          primary_goal: "muscle_gain",
+        } as const;
+        const without = groupSets(
+          planTemplate(p0(over), "onboarding", CATALOG, { balance: false }),
+        );
+        const having = groupSets(planned(over));
+        for (const [muscle, sets] of without)
+          expect(
+            having.get(muscle) ?? 0,
+            `${muscle}, ${days_per_week} days, ${session_minutes} min`,
+          ).toBeGreaterThanOrEqual(sets);
       }
   });
 

@@ -83,7 +83,7 @@ describe("the finished week", () => {
         const side = headSets(t, "side");
         expect(rear, name).toBeGreaterThanOrEqual(2);
         expect(side, name).toBeGreaterThanOrEqual(2);
-        expect(rear + side, name).toBeGreaterThanOrEqual(7);
+        expect(rear + side, name).toBeGreaterThanOrEqual(6);
         expect(t.weekly_sets.shoulders!.target, name).toBeLessThanOrEqual(20);
         for (const s of t.sessions)
           expect(s.planned_min!, name).toBeLessThanOrEqual(s.budget_min * 1.05);

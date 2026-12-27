@@ -458,13 +458,6 @@ export const BALANCE_MIN_SETS = {
     tiny: { chest: 5 },
   },
 } as const;
-/** share of the weekly minimum a group keeps when it gives sets away. */
-export const BALANCE_FLOOR_SHARE = {
-  many: 1,
-  short: 0.8,
-  two: 0.65,
-  two_long: 1,
-} as const;
 /** years. Source: expert review 25.12.2026: calf raises in every week from here. */
 export const CALVES_FROM_AGE = 60;
 /**
@@ -1915,11 +1908,6 @@ export const CONSTANT_META = {
   DELT_FREE_TIME_SETS: {
     unit: "sets/week",
     source: "Faustregel, 27.12.2026",
-    evidence: "faustregel",
-  },
-  BALANCE_FLOOR_SHARE: {
-    unit: "ratio",
-    source: "Fachprüfung 25.12.2026",
     evidence: "faustregel",
   },
   CALVES_FROM_AGE: {

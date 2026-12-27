@@ -238,7 +238,7 @@ describe("OR-61 Nr. 5: sharp tests of surviving mutations (review of PR 58)", ()
     expect(codes(t)).not.toContain("focus_margin_unreachable");
   });
 
-  test("focus median counts the legs: muscle_gain, 3 days, focus chest at 22, back 12, shoulders 12", () => {
+  test("focus median counts the legs: muscle_gain, 3 days, focus chest at 22, back 13, shoulders 15", () => {
     const t = plan(
       p0({
         primary_goal: "muscle_gain",
@@ -250,8 +250,9 @@ describe("OR-61 Nr. 5: sharp tests of surviving mutations (review of PR 58)", ()
     // Advanced starts in the middle of the range; the focus chest lifts the
     // cap and clears the median of the other groups with the split legs.
     expect(t.weekly_sets.chest!.target).toBe(22);
-    expect(t.weekly_sets.back!.target).toBe(12);
-    expect(t.weekly_sets.shoulders!.target).toBe(12);
+    // No set of the back goes to a small muscle any more (27.12.2026).
+    expect(t.weekly_sets.back!.target).toBe(13);
+    expect(t.weekly_sets.shoulders!.target).toBe(15);
   });
 
   test("F71 stage 3 with a shoulders focus: slotShare reads the isolation credit (mutation: counted → false)", () => {

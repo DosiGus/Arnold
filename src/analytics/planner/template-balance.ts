@@ -5,18 +5,18 @@
  * so a group can be full while one of its muscles has no exercise at all.
  *
  * This step knows a least number of direct sets per small muscle and hands
- * them out: first into free time, then in exchange for sets of what the week
- * has most of. It only proposes; `planTemplate` builds every proposal and
- * takes it when the week keeps its time, its movements and its minimums.
+ * them out: first into free time, then in turn with another exercise. No muscle
+ * gives sets to another (Kevin 27.12.2026). It only proposes; `planTemplate`
+ * builds every proposal and takes it when the week keeps its time, its
+ * movements and its sets.
  */
 import {
-  BALANCE_FLOOR_SHARE,
   BALANCE_MIN_SETS,
   CALVES_FROM_AGE,
   FOCUS_SMALL_MIN_SETS,
   SLOT_SETS_FLOOR,
 } from "./constants.js";
-import type { PlannerProfile, SlotRole, VolumeGroup } from "./types.js";
+import type { PlannerProfile, SlotRole } from "./types.js";
 
 /** What a place trains directly; compounds only count for the chest. */
 export type BalanceKind =
@@ -41,16 +41,9 @@ export interface BalanceSlot {
   sets: number;
   role: SlotRole;
   kind: string | null;
-  credits: Partial<Record<VolumeGroup, number>>;
-  /** Trains a chosen focus: gives nothing. */
-  focus: boolean;
-  /** Must stay in the week, though it may give sets. */
-  keep: boolean;
-  /** Another place of the week trains the same movement. */
-  twin: boolean;
   /** Trains the hamstrings themselves (a hip thrust does not). */
   hamstrings: boolean;
-  /** Trains the glutes alone from the hip: may give for the hamstrings. */
+  /** Trains the glutes alone from the hip. */
   glutesOnly: boolean;
 }
 
@@ -67,25 +60,10 @@ export interface BalanceMove {
   sets: Record<string, number>;
 }
 
-const FULL = 1 - 1e-9;
 /** Sets of one head's exercise per day, as in the slot tables. */
 const DELT_SETS_PER_DAY_MAX = 3;
 /** Sets of one hamstring exercise per day, as in the slot tables. */
 const HAMSTRING_SETS_PER_PLACE_MAX = 4;
-/** Steps of one set a session gives at most for one place. */
-const GIVE_STEPS_MAX = 4;
-
-const isPull = (x: BalanceSlot) =>
-  x.role !== "accessory" && (x.credits.back ?? 0) >= FULL;
-const isLift = (x: BalanceSlot) => x.role !== "accessory";
-const trainsLegs = (x: BalanceSlot) =>
-  (x.credits.legs ?? 0) >= FULL ||
-  (x.credits.legs_front ?? 0) >= FULL ||
-  (x.credits.legs_back ?? 0) >= FULL;
-const isPress = (x: BalanceSlot) =>
-  x.role !== "accessory" &&
-  ((x.credits.chest ?? 0) >= FULL || (x.credits.shoulders ?? 0) >= FULL);
-
 /** Least direct sets of the week, most important first. */
 export function balanceNeedsOf(
   profile: Pick<
@@ -174,57 +152,28 @@ export function nextBalanceNeed(
   return best?.need ?? null;
 }
 
-/** Weekly sets below which no group is taken by an exchange. */
-export function balanceFloors(
-  planned: Partial<Record<VolumeGroup, number>>,
-  rangeMin: Partial<Record<VolumeGroup, number>>,
-  focus: readonly VolumeGroup[],
-  strengthDays: number,
-  minutes: number,
-): Partial<Record<VolumeGroup, number>> {
-  const share =
-    strengthDays <= 2
-      ? minutes >= 75
-        ? BALANCE_FLOOR_SHARE.two_long
-        : BALANCE_FLOOR_SHARE.two
-      : minutes < 60
-        ? BALANCE_FLOOR_SHARE.short
-        : BALANCE_FLOOR_SHARE.many;
-  return Object.fromEntries(
-    (Object.entries(rangeMin) as Array<[VolumeGroup, number]>).map(
-      ([g, min]) => {
-        const now = planned[g] ?? 0;
-        return [g, focus.includes(g) ? now : Math.min(now, min * share)];
-      },
-    ),
-  );
+/** A proposal of `balanceMovesFor`, with the places done in turn. */
+export interface TurnMove extends BalanceMove {
+  in_turn: readonly string[];
 }
 
 /**
- * Proposals for one need: the session with most room first, a new place
- * before a further set, each first without and then with sets given away.
+ * Proposals for one need, the session with fewest of its sets and most room
+ * first. No muscle gives its sets to another (Kevin 27.12.2026): the sets come
+ * from time that is left, else the exercise is done in turn with another one, or
+ * with that of a second muscle that has none either.
  */
 export function balanceMovesFor(
   need: BalanceNeed,
   needs: readonly BalanceNeed[],
   sessions: readonly BalanceSession[],
-  planned: Partial<Record<VolumeGroup, number>>,
-  rangeMin: Partial<Record<VolumeGroup, number>>,
-  floor: Partial<Record<VolumeGroup, number>>,
-  strengthGoal = false,
-): BalanceMove[] {
+): TurnMove[] {
   const totals = balanceTotals(sessions);
-  // A muscle without any set comes before the third or fourth of another.
-  const missing = (totals.get(need.kind) ?? 0) === 0;
-  const least = new Map(
-    needs.map((n) => [
-      n.kind as string,
-      missing ? Math.min(n.sets, SLOT_SETS_FLOOR) : n.sets,
-    ]),
-  );
+  const isMissing = (kind: string) => (totals.get(kind) ?? 0) === 0;
   const here = (s: BalanceSession) =>
     s.slots.reduce((n, x) => n + (x.kind === need.kind ? x.sets : 0), 0);
-  const out: BalanceMove[] = [];
+  const free: TurnMove[] = [];
+  const turn: TurnMove[] = [];
   const order = [...sessions].sort(
     (a, b) => here(a) - here(b) || a.ratio - b.ratio,
   );
@@ -237,105 +186,30 @@ export function balanceMovesFor(
         ? (own.find((x) => x.sets === 0) ?? held.find((x) => x.sets < 3))
         : held.find((x) => x.sets < 3);
     if (!target) continue;
+    const { slot_id } = target;
     const to = target.sets === 0 ? SLOT_SETS_FLOOR : target.sets + 1;
-    const sets: Record<string, number> = { [target.slot_id]: to };
-    out.push({ slot_id: target.slot_id, sets: { ...sets } });
-    const week = { ...planned };
-    for (const [g, v] of Object.entries(target.credits) as Array<
-      [VolumeGroup, number]
-    >)
-      week[g] = (week[g] ?? 0) + v * (to - target.sets);
-    const kinds = new Map(totals);
-    const now = new Map(session.slots.map((x) => [x.slot_id, x.sets]));
-    // Presses and pulls of the week: a pull only gives while the week pulls
-    // more than it presses.
-    let pulls = 0;
-    let presses = 0;
-    for (const s of sessions)
-      for (const x of s.slots) {
-        if (isPull(x)) pulls += x.sets;
-        if (isPress(x)) presses += x.sets;
-      }
-    if (isPress(target)) presses += to - target.sets;
-    for (let step = 0; step < GIVE_STEPS_MAX; step += 1) {
-      const givers = session.slots.flatMap((x) => {
-        const n = now.get(x.slot_id)!;
-        if (x === target || n === 0 || x.focus || x.kind === need.kind)
-          return [];
-        // Pure strength: the main lift gives nothing, the lifts next to it
-        // only a fourth set.
-        if (strengthGoal && (x.role === "main" || (isLift(x) && n <= 3)))
-          return [];
-        // The main lift keeps three sets; a small place whose movement
-        // another place trains may leave as a whole.
-        const give =
-          n > (x.role === "main" ? 3 : SLOT_SETS_FLOOR)
-            ? 1
-            : x.role !== "main" && !x.keep && x.twin
-              ? n
-              : 0;
-        if (give === 0) return [];
-        // Never the last big lift of its day.
-        if (
-          give === n &&
-          x.role === "secondary" &&
-          !session.slots.some(
-            (y) => y !== x && y.role !== "accessory" && now.get(y.slot_id)! > 0,
-          )
-        )
-          return [];
-        // Nor the only leg work of its day.
-        if (
-          give === n &&
-          trainsLegs(x) &&
-          !session.slots.some(
-            (y) => y !== x && trainsLegs(y) && now.get(y.slot_id)! > 0,
-          )
-        )
-          return [];
-        if (isPull(x) && pulls - give < presses) return [];
-        const min = x.kind === null ? undefined : least.get(x.kind);
-        const direct = x.kind === null ? 0 : (kinds.get(x.kind) ?? 0);
-        // A small muscle keeps its least number, or at least its one place.
-        if (x.kind !== null && direct - give < (min ?? 1)) return [];
-        const main = (
-          Object.entries(x.credits) as Array<[VolumeGroup, number]>
-        ).filter(([, v]) => v >= FULL);
-        const ok = main.every(
-          ([g, v]) => (week[g] ?? 0) - v * give >= (floor[g] ?? 0) - 1e-9,
-        );
-        if (!ok) return [];
-        // Where the week has most compared with what it needs.
-        const surplus = Math.min(
-          ...main.map(([g]) =>
-            rangeMin[g] ? (week[g] ?? 0) / rangeMin[g]! : 2,
-          ),
-        );
-        return [{ x, give, surplus: surplus - (give > 1 ? 0.5 : 0) }];
-      });
-      givers.sort(
-        (a, b) =>
-          b.surplus - a.surplus ||
-          now.get(b.x.slot_id)! - now.get(a.x.slot_id)! ||
-          (a.x.slot_id < b.x.slot_id ? 1 : -1),
+    const sets = { [slot_id]: to };
+    free.push({ slot_id, sets, in_turn: [] });
+    turn.push({ slot_id, sets, in_turn: [slot_id] });
+    if (!isMissing(need.kind)) continue;
+    const pairs = needs.flatMap((other) => {
+      if (other.kind === need.kind || !isMissing(other.kind)) return [];
+      const place = session.slots.find(
+        (x) => x.kind === other.kind && x.sets === 0,
       );
-      const best = givers[0];
-      if (!best) break;
-      const n = now.get(best.x.slot_id)! - best.give;
-      now.set(best.x.slot_id, n);
-      sets[best.x.slot_id] = n;
-      for (const [g, v] of Object.entries(best.x.credits) as Array<
-        [VolumeGroup, number]
-      >)
-        week[g] = (week[g] ?? 0) - v * best.give;
-      if (isPull(best.x)) pulls -= best.give;
-      if (isPress(best.x)) presses -= best.give;
-      if (best.x.kind !== null)
-        kinds.set(best.x.kind, (kinds.get(best.x.kind) ?? 0) - best.give);
-      out.push({ slot_id: target.slot_id, sets: { ...sets } });
-    }
+      return place
+        ? [
+            {
+              slot_id,
+              sets: { ...sets, [place.slot_id]: SLOT_SETS_FLOOR },
+              in_turn: [slot_id, place.slot_id],
+            },
+          ]
+        : [];
+    });
+    turn.push(...pairs);
   }
-  return out;
+  return [...free, ...turn];
 }
 
 /**
@@ -380,38 +254,30 @@ export function hamstringSets(sessions: readonly BalanceSession[]): number {
 }
 
 /**
- * Proposals for more hamstring work: first from time that is left, then in
- * exchange for a set of a glute exercise of the same day. No other muscle
- * gives. A further set comes before a new place, the emptiest day first.
+ * Proposals for more hamstring work: from time that is left, else in turn with
+ * another exercise of the day. No muscle gives a set, the glutes neither. A
+ * further set comes before a new place, the emptiest day first.
  */
 export function hamstringMovesFor(
   sessions: readonly BalanceSession[],
-): BalanceMove[] {
-  const free: BalanceMove[] = [];
-  const traded: BalanceMove[] = [];
-  for (const session of [...sessions].sort((a, b) => a.ratio - b.ratio)) {
-    const own = session.slots.filter((x) => x.hamstrings);
-    const targets = [
-      ...own.filter((x) => x.sets > 0 && x.sets < HAMSTRING_SETS_PER_PLACE_MAX),
-      ...own.filter((x) => x.sets === 0),
-    ];
-    for (const target of targets) {
-      const to = target.sets === 0 ? SLOT_SETS_FLOOR : target.sets + 1;
-      const sets = { [target.slot_id]: to };
-      free.push({ slot_id: target.slot_id, sets });
-      for (const giver of session.slots) {
-        if (!giver.glutesOnly || giver.focus || giver.sets === 0) continue;
-        const left = giver.sets - (to - target.sets);
-        // A place keeps its two sets or leaves as a whole; a big lift stays.
-        if (left < SLOT_SETS_FLOOR && (giver.keep || isLift(giver))) continue;
-        traded.push({
-          slot_id: target.slot_id,
-          sets: { ...sets, [giver.slot_id]: left < SLOT_SETS_FLOOR ? 0 : left },
-        });
-      }
-    }
-  }
-  return [...free, ...traded];
+): TurnMove[] {
+  const free = [...sessions]
+    .sort((a, b) => a.ratio - b.ratio)
+    .flatMap((session) => {
+      const own = session.slots.filter((x) => x.hamstrings);
+      return [
+        ...own.filter(
+          (x) => x.sets > 0 && x.sets < HAMSTRING_SETS_PER_PLACE_MAX,
+        ),
+        ...own.filter((x) => x.sets === 0),
+      ];
+    })
+    .map(({ slot_id, sets }) => ({
+      slot_id,
+      sets: { [slot_id]: sets === 0 ? SLOT_SETS_FLOOR : sets + 1 },
+      in_turn: [] as string[],
+    }));
+  return [...free, ...free.map((m) => ({ ...m, in_turn: [m.slot_id] }))];
 }
 
 /** The small muscles that count their own exercises only. */
