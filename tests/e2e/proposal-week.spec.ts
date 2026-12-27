@@ -174,7 +174,21 @@ for (const [theme, account] of [
       // A card that is already open has no closed button: nothing to do.
       if (await card.isVisible()) await card.click();
     };
+    // An open card takes the full width of the timeline and names its day;
+    // the closed cards keep weekday and rail beside them.
+    const list = app.getByRole("list", { name: "Wochenplan" });
+    const monday = list.getByRole("listitem").first();
+    const cardOf = (name: string) =>
+      list.getByRole("button", { name: new RegExp(name) }).first();
+    const inset = async (name: string) =>
+      (await cardOf(name).boundingBox())!.x - (await list.boundingBox())!.x;
+    await expect(monday.getByText("Mo", { exact: true })).toBeVisible();
+    expect(await inset("Beinfokus")).toBeGreaterThan(60);
     await openCard("Beinfokus");
+    await expect(cardOf("Beinfokus")).toContainText("Montag");
+    await expect(monday.getByText("Mo", { exact: true })).toHaveCount(0);
+    expect(await inset("Beinfokus")).toBeLessThan(3);
+    expect(await inset("Rückenfokus")).toBeGreaterThan(60);
     await expect(dayOf("Beinfokus")).toContainText("Montag");
     await expect(days.getByRole("listitem").nth(0)).toContainText("Kraft");
     for (const target of [dayOf("Beinfokus")])
