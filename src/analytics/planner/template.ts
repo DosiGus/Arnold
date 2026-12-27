@@ -3642,10 +3642,18 @@ export function planTemplate(
         const planned = plannedIn(trial);
         const trained = weekPatterns(trial);
         const frequency = frequencyIn(trial);
+        // The help of presses and rows never keeps a small muscle from its
+        // first own exercise: a beginner's shoulders were "full" without one
+        // set for the side or rear delts.
+        const first =
+          need.kind.startsWith("delt:") &&
+          !view.some((s) =>
+            s.slots.some((x) => x.kind === need.kind && x.sets > 0),
+          );
         const capOf = (g: VolumeGroup) =>
           volume.focus.groups.includes(g)
             ? WEEKLY_SETS_CAP_FOCUS
-            : beginner
+            : beginner && !(first && g === "shoulders")
               ? volume.weekly_sets[g]!.range_max +
                 (g === "shoulders" ? SLOT_SETS_FLOOR : 0)
               : WEEKLY_SETS_HARD_CAP_NO_WISH;
