@@ -16,7 +16,7 @@ import { open } from "./host";
  * morning routine to tick off and in the running strength training.
  * 375 px, light and dark; own server on a free port with a new account.
  */
-test.use({ viewport: { width: 375, height: 900 } });
+test.use({ viewport: { width: 375, height: 2600 } });
 const SHOTS = resolve("test-results/exercise-motion");
 mkdirSync(SHOTS, { recursive: true });
 
