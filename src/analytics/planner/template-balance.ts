@@ -47,6 +47,10 @@ export interface BalanceSlot {
   keep: boolean;
   /** Another place of the week trains the same movement. */
   twin: boolean;
+  /** Trains the hamstrings themselves (a hip thrust does not). */
+  hamstrings: boolean;
+  /** Trains the glutes alone from the hip: may give for the hamstrings. */
+  glutesOnly: boolean;
 }
 
 export interface BalanceSession {
@@ -65,6 +69,8 @@ export interface BalanceMove {
 const FULL = 1 - 1e-9;
 /** Sets of one head's exercise per day, as in the slot tables. */
 const DELT_SETS_PER_DAY_MAX = 3;
+/** Sets of one hamstring exercise per day, as in the slot tables. */
+const HAMSTRING_SETS_PER_PLACE_MAX = 4;
 /** Steps of one set a session gives at most for one place. */
 const GIVE_STEPS_MAX = 4;
 
@@ -363,4 +369,46 @@ export function nextFreeDeltStep(
       }
     }
   return null;
+}
+
+/** Sets of the week that train the hamstrings themselves. */
+export function hamstringSets(sessions: readonly BalanceSession[]): number {
+  return sessions
+    .flatMap((s) => s.slots)
+    .reduce((n, x) => n + (x.hamstrings ? x.sets : 0), 0);
+}
+
+/**
+ * Proposals for more hamstring work: first from time that is left, then in
+ * exchange for a set of a glute exercise of the same day. No other muscle
+ * gives. A further set comes before a new place, the emptiest day first.
+ */
+export function hamstringMovesFor(
+  sessions: readonly BalanceSession[],
+): BalanceMove[] {
+  const free: BalanceMove[] = [];
+  const traded: BalanceMove[] = [];
+  for (const session of [...sessions].sort((a, b) => a.ratio - b.ratio)) {
+    const own = session.slots.filter((x) => x.hamstrings);
+    const targets = [
+      ...own.filter((x) => x.sets > 0 && x.sets < HAMSTRING_SETS_PER_PLACE_MAX),
+      ...own.filter((x) => x.sets === 0),
+    ];
+    for (const target of targets) {
+      const to = target.sets === 0 ? SLOT_SETS_FLOOR : target.sets + 1;
+      const sets = { [target.slot_id]: to };
+      free.push({ slot_id: target.slot_id, sets });
+      for (const giver of session.slots) {
+        if (!giver.glutesOnly || giver.focus || giver.sets === 0) continue;
+        const left = giver.sets - (to - target.sets);
+        // A place keeps its two sets or leaves as a whole; a big lift stays.
+        if (left < SLOT_SETS_FLOOR && (giver.keep || isLift(giver))) continue;
+        traded.push({
+          slot_id: target.slot_id,
+          sets: { ...sets, [giver.slot_id]: left < SLOT_SETS_FLOOR ? 0 : left },
+        });
+      }
+    }
+  }
+  return [...free, ...traded];
 }

@@ -473,6 +473,13 @@ export const CALVES_FROM_AGE = 60;
  * own work Kevin asked for on 27.12.2026; the numbers are not his.
  */
 export const DELT_FREE_TIME_SETS = { few: 4, many: 8 } as const;
+/**
+ * sets/week: least sets of exercises that train the hamstrings themselves (leg
+ * curls and hip hinges). A hip thrust trains the glutes and counts nothing
+ * here. `few`: someone new, a week with runs, or days under an hour. Source:
+ * Kevin 27.12.2026 (6); `few` is a rule of thumb, runs load the hamstrings too.
+ */
+export const HAMSTRING_MIN_SETS = { few: 4, many: 6 } as const;
 /** builds. Source: loop guard. */
 export const BALANCE_MAX_BUILDS = 60;
 /** sets/week without a focus on the arms. Source: expert review 25.12.2026. */
@@ -1875,6 +1882,11 @@ export const CONSTANT_META = {
     unit: "sets/week",
     source: "Kevin 25.12.2026, Fachprüfung",
     evidence: "produkt",
+  },
+  HAMSTRING_MIN_SETS: {
+    unit: "sets/week",
+    source: "Kevin 27.12.2026",
+    evidence: "faustregel",
   },
   DELT_FREE_TIME_SETS: {
     unit: "sets/week",

@@ -53,6 +53,7 @@ import {
   ARM_MUSCLE_DIRECT_SETS_MAX,
   BALANCE_MAX_BUILDS,
   DELT_FREE_TIME_SETS,
+  HAMSTRING_MIN_SETS,
   CALF_SETS_PER_WEEK,
   CORE_SETS_PER_WEEK,
   CORE_SETS_PER_WEEK_BEGINNER,
@@ -79,6 +80,8 @@ import {
   balanceFloors,
   balanceMovesFor,
   balanceNeedsOf,
+  hamstringMovesFor,
+  hamstringSets,
   nextBalanceNeed,
   nextFreeDeltStep,
   type BalanceKind,
@@ -2113,6 +2116,8 @@ export function planTemplate(
     restI: number;
   }
   const rankCache: NonNullable<SessionSlotsInput["rank_cache"]> = new Map();
+  /** Places whose hip thrust gave way to an exercise for the hamstrings too. */
+  const hamstringPlaces = new Set<string>();
   const buildSessions = (
     setsBySlot: Readonly<Record<string, number>> | undefined,
     keep: ReadonlySet<string>,
@@ -2228,6 +2233,9 @@ export function planTemplate(
           ? { runner_places: runnerPlaces }
           : {}),
         ...(keep.size > 0 ? { keep_slots: [...keep] } : {}),
+        ...(hamstringPlaces.size > 0
+          ? { hamstring_places: hamstringPlaces }
+          : {}),
         ...(Object.keys(prefer).length > 0 ? { prefer_patterns: prefer } : {}),
       });
       if (
@@ -3590,6 +3598,10 @@ export function planTemplate(
               ),
             keep: keep.has(slot.slot_id),
             twin: (patterns.get(slot.pattern) ?? 0) > 1,
+            hamstrings: musclesOf(id).primary.includes("hamstrings"),
+            glutesOnly:
+              traitsOf(byId.get(id)!).pattern === "hip_extension" &&
+              musclesOf(id).primary.every((m) => m === "glutes"),
           });
           return {
             session_key: s.session_key,
@@ -3745,17 +3757,6 @@ export function planTemplate(
       if (taken) failed.clear();
       else failed.add(need.kind);
     }
-    // Kevin 27.12.2026: rows and presses do not stand in for side and rear
-    // delts. What time is left goes to them; no other place gives a set.
-    const wish =
-      same &&
-      wanted.length > 0 &&
-      !volume.focus.groups.includes("shoulders") &&
-      !protectedAreasOf(profile).includes("shoulder")
-        ? beginner || profile.primary_goal === "strength"
-          ? DELT_FREE_TIME_SETS.few
-          : DELT_FREE_TIME_SETS.many
-        : 0;
     /** A face pull counts for the back too: no group passes its cap. */
     const staysUnderCap = (
       after: Partial<Record<VolumeGroup, number>>,
@@ -3767,21 +3768,17 @@ export function planTemplate(
           roundHalfUp(after[g] ?? 0) <=
             Math.max(WEEKLY_SETS_HARD_CAP_NO_WISH, roundHalfUp(before[g] ?? 0)),
       );
-    const full = new Set<string>();
-    while (builds < BALANCE_MAX_BUILDS) {
-      const step = nextFreeDeltStep(viewOf(current), wish, full);
-      if (step === null) break;
-      builds += 1;
-      const next = { ...sets, [step.slot_id]: step.sets };
-      const trial = buildSessions(
-        next,
-        new Set([...keepNow, step.slot_id]),
-        prefer,
-        true,
-        runnerPlaces,
-      );
+    /**
+     * May the week take these sets? Every place keeps what `next` says, no
+     * day gets longer than asked, no exercise changes and no cap is passed.
+     */
+    const fits = (
+      next: Record<string, number>,
+      trial: SessionPass,
+      swapped: string | null = null,
+    ) => {
       const now = setsIn(trial);
-      const ok =
+      return (
         Object.entries(next).every(([id, n]) => (now[id] ?? 0) === n) &&
         keepsFocusOver(plannedIn(trial), plannedIn(current)) &&
         staysUnderCap(plannedIn(trial, false), plannedIn(current, false)) &&
@@ -3796,11 +3793,134 @@ export function planTemplate(
               SESSION_WORKING_SETS_MAX &&
             Object.entries(b.representatives).every(
               ([id, rep]) =>
-                (now[id] ?? 0) === 0 || a.representatives[id] === rep,
+                id === swapped ||
+                (now[id] ?? 0) === 0 ||
+                a.representatives[id] === rep,
             )
           );
-        });
-      if (!ok) {
+        })
+      );
+    };
+    /** Every movement of the week and each group's least number stay. */
+    const weekStays = (trial: SessionPass): boolean => {
+      const had = weekPatterns(current);
+      const has = weekPatterns(trial);
+      const often = frequencyIn(current);
+      const frequency = frequencyIn(trial);
+      const planned = plannedIn(trial);
+      return (
+        needs.every(
+          (n) => !n.some((p) => had.has(p)) || n.some((p) => has.has(p)),
+        ) &&
+        groups.every(
+          (g) =>
+            (planned[g] ?? 0) >= (floor[g] ?? 0) - 1e-9 &&
+            (frequency.get(g) ?? 0) >= Math.min(2, often.get(g) ?? 0),
+        )
+      );
+    };
+    /** No day gets more leg sets than it may hold. */
+    const legsFit = (trial: SessionPass): boolean =>
+      trial.sessions.every((s, i) => {
+        const legs = legSetsOf(itemsOf(s, trial), musclesOf) ?? Infinity;
+        const before =
+          legSetsOf(itemsOf(current.sessions[i]!, current), musclesOf) ??
+          Infinity;
+        const cap =
+          s.leg_load === "light"
+            ? LEG_DAY_CAP_LIGHT
+            : (volume.day_leg_caps[
+                drafts.findIndex((d) => d.key === s.session_key)
+              ] ?? 0);
+        return legs <= Math.max(before, cap);
+      });
+    // Kevin 27.12.2026: a hip thrust does not stand in for the hamstrings.
+    const hamstringMin =
+      !same || wanted.length === 0 || profile.primary_goal === "strength"
+        ? 0
+        : beginner || both || profile.session_minutes < 60
+          ? HAMSTRING_MIN_SETS.few
+          : HAMSTRING_MIN_SETS.many;
+    let hamstringsOpen = true;
+    while (hamstringsOpen && hamstringSets(viewOf(current)) < hamstringMin) {
+      hamstringsOpen = false;
+      for (const move of hamstringMovesFor(viewOf(current))) {
+        if (builds >= BALANCE_MAX_BUILDS) break;
+        builds += 1;
+        const next = { ...sets, ...move.sets };
+        const trial = buildSessions(
+          next,
+          new Set([...keepNow, move.slot_id]),
+          prefer,
+          true,
+          runnerPlaces,
+        );
+        if (!fits(next, trial) || !legsFit(trial) || !weekStays(trial))
+          continue;
+        keep.add(move.slot_id);
+        keepNow.add(move.slot_id);
+        sets = next;
+        current = trial;
+        hamstringsOpen = true;
+        break;
+      }
+    }
+    // Else a hip thrust gives way to an exercise that trains the hamstrings
+    // too: the glutes keep all their sets. A focus on them keeps one thrust.
+    if (hamstringSets(viewOf(current)) < hamstringMin) {
+      const thrusts = viewOf(current)
+        .flatMap((s) => s.slots)
+        .filter((x) => x.glutesOnly && x.sets > 0);
+      const idIn = (pass: SessionPass, slotId: string): string | undefined =>
+        [...pass.results.values()]
+          .map((r) => r.representatives[slotId])
+          .find((id) => id !== undefined);
+      for (const x of thrusts.length > 1 || !focusMuscles.has("glutes")
+        ? [...thrusts].sort((a, b) => a.sets - b.sets)
+        : []) {
+        if (builds >= BALANCE_MAX_BUILDS) break;
+        if (x.slot_id in runnerPlaces) continue;
+        if (wishes.has(idIn(current, x.slot_id) ?? "")) continue;
+        builds += 1;
+        hamstringPlaces.add(x.slot_id);
+        const trial = buildSessions(sets, keepNow, prefer, true, runnerPlaces);
+        if (
+          fits(sets, trial, x.slot_id) &&
+          legsFit(trial) &&
+          weekStays(trial) &&
+          hamstringSets(viewOf(trial)) > hamstringSets(viewOf(current))
+        ) {
+          current = trial;
+          break;
+        }
+        hamstringPlaces.delete(x.slot_id);
+      }
+    }
+    // Kevin 27.12.2026: rows and presses do not stand in for side and rear
+    // delts. What time is left goes to them; no other place gives a set.
+    const wish =
+      same &&
+      wanted.length > 0 &&
+      !volume.focus.groups.includes("shoulders") &&
+      !protectedAreasOf(profile).includes("shoulder")
+        ? beginner || profile.primary_goal === "strength"
+          ? DELT_FREE_TIME_SETS.few
+          : DELT_FREE_TIME_SETS.many
+        : 0;
+    const full = new Set<string>();
+    while (builds < BALANCE_MAX_BUILDS) {
+      const step = nextFreeDeltStep(viewOf(current), wish, full);
+      if (step === null) break;
+      builds += 1;
+      const next = { ...sets, [step.slot_id]: step.sets };
+      const trial = buildSessions(
+        next,
+        new Set([...keepNow, step.slot_id]),
+        prefer,
+        true,
+        runnerPlaces,
+      );
+      if (!fits(next, trial)) {
         for (const id of step.same) full.add(id);
         continue;
       }

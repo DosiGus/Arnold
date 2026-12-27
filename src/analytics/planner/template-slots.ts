@@ -796,6 +796,8 @@ export interface SessionSlotsInput {
   keep_slots?: readonly string[];
   /** W2-09a (A-07): slot_id → pattern its representative should have (a weekly pattern no other slot carries). */
   prefer_patterns?: Readonly<Record<string, Pattern>>;
+  /** Places whose exercise trains the hamstrings next to the glutes (Kevin 27.12.2026). */
+  hamstring_places?: ReadonlySet<string>;
   /**
    * Places given to strength for running (`template-runner.ts`), by slot id.
    * An id the table does not have opens a place at the end of the session.
@@ -1536,6 +1538,22 @@ function rankedFor(
   if (wanted && ranked.some((c) => c.traits.pattern === wanted)) {
     ranked = ranked.filter((c) => c.traits.pattern === wanted);
     slot.filter.patterns = [wanted];
+  }
+  const both = (c: RankedCandidate) =>
+    c.exercise.primary_muscles.includes("hamstrings") &&
+    c.exercise.primary_muscles.includes("glutes");
+  if (input.hamstring_places?.has(slot.slot_id) && ranked.some(both)) {
+    ranked = ranked.filter(both);
+    slot.filter.primary_muscles_any = ["hamstrings"];
+    // A cable or machine loads like the thrust did, a band only without them.
+    const banded = (c: RankedCandidate) =>
+      c.exercise.needs.includes("resistance_bands");
+    ranked = [...ranked.filter((c) => !banded(c)), ...ranked.filter(banded)];
+    // Two legs at once: one leg at a time takes twice the time of a thrust.
+    if (ranked.some((c) => !c.traits.unilateral)) {
+      ranked = ranked.filter((c) => !c.traits.unilateral);
+      slot.filter.unilateral = false;
+    }
   }
   if (slot.filter.push_angle_differs_from === null || firstTop === null)
     return ranked;
