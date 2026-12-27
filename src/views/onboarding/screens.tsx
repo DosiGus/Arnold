@@ -1,7 +1,6 @@
 import { Alert } from "@openai/apps-sdk-ui/components/Alert";
 import { Badge } from "@openai/apps-sdk-ui/components/Badge";
 import { Button } from "@openai/apps-sdk-ui/components/Button";
-import { Checkbox } from "@openai/apps-sdk-ui/components/Checkbox";
 import { ChevronLeft } from "@openai/apps-sdk-ui/components/Icon";
 import { Input } from "@openai/apps-sdk-ui/components/Input";
 import { SegmentedControl } from "@openai/apps-sdk-ui/components/SegmentedControl";
@@ -15,6 +14,7 @@ import {
 } from "../demo/model.js";
 import { PlanOverview } from "./steps.js";
 import type { GoalChoice, GoalFormUnit, LiveGoal } from "../model/goals.js";
+import { TickBox } from "../live/tick-box.js";
 import { clock } from "../model/dashboard.js";
 import type { LiveSeries } from "../model/stats.js";
 import type { SavedValues } from "../model/training.js";
@@ -282,7 +282,7 @@ export function SessionChecklist({
                   <span className="text-sm text-secondary">{e.hint}</span>
                 )}
               </span>
-              <Checkbox
+              <TickBox
                 aria-label={`${e.name} erledigt`}
                 checked={whole || !!done[e.id]}
                 disabled={saved || saving}

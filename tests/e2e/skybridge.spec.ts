@@ -425,6 +425,12 @@ test("an open training is discarded after a second tap", async ({ page }) => {
   await app.getByRole("button", { name: "Wirklich verwerfen?" }).click();
   await expect(app.getByRole("textbox").first()).toBeVisible();
   await expect(app.getByText(/offenes Training/)).toHaveCount(0);
+  // The chat hears of it, next to the new training that stands there now.
+  const context = page.locator("#host-context");
+  await expect(context).toContainText(
+    `Training ${next!.session_name} vom ${berlinYesterday()} verworfen`,
+  );
+  await expect(context).toContainText("0 von");
   expect(errors).toEqual([]);
 });
 
@@ -443,13 +449,60 @@ test("ticked sets are there again after a reload; the training can be thrown awa
   await expect(row(app).getByRole("checkbox")).toBeChecked();
   await expect(row(app).getByRole("textbox").last()).toHaveValue("6");
   await shot(page, "training-again");
+  const context = page.locator("#host-context");
+  await expect(context).toContainText("nicht noch einmal eintragen");
   await app.getByRole("button", { name: "Training verwerfen" }).click();
   await app.getByRole("button", { name: "Wirklich verwerfen?" }).click();
   await expect(
     app.getByRole("heading", { name: "Dein Überblick" }),
   ).toBeVisible();
+  // Back on the overview the chat still knows: thrown away, nothing counts.
+  await expect(context).toContainText("verworfen, seine Sätze zählen nicht");
+  await expect(context).not.toContainText("nicht noch einmal eintragen");
   expect(errors).toEqual([]);
 });
+
+for (const width of [375, 320])
+  test(`a tick reacts next to its box, and only for its own set (${width} px)`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const { app } = await open(page, DEMO, "?card=today");
+    const ticks = app.getByRole("checkbox", { name: /^Satz erledigt/ });
+    await expect(ticks.nth(2)).toBeVisible();
+    const areas = await ticks.first().evaluate((first) =>
+      [...first.closest("ul")!.querySelectorAll('[role="checkbox"]')].map(
+        (tick) => {
+          tick.scrollIntoView({ block: "center" });
+          const box = tick.getBoundingClientRect();
+          const x = box.x + box.width / 2;
+          const y = box.y + box.height / 2;
+          const reach = (dx: number, dy: number) => {
+            let n = 0;
+            while (
+              n < 60 &&
+              tick.contains(
+                document.elementFromPoint(x + dx * (n + 1), y + dy * (n + 1)),
+              )
+            )
+              n++;
+            return n;
+          };
+          return {
+            width: reach(-1, 0) + reach(1, 0) + 1,
+            height: reach(0, -1) + reach(0, 1) + 1,
+          };
+        },
+      ),
+    );
+    expect(areas.length).toBeGreaterThan(1);
+    for (const area of areas) {
+      expect(area.width).toBeGreaterThanOrEqual(44);
+      expect(area.height).toBeGreaterThanOrEqual(38);
+      // Not into the next set, 40 px further down.
+      expect(area.height).toBeLessThanOrEqual(41);
+    }
+  });
 
 test("a stored set is corrected and discarded in the history", async ({
   page,

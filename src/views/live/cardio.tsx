@@ -5,7 +5,6 @@
  */
 import { Alert } from "@openai/apps-sdk-ui/components/Alert";
 import { Button } from "@openai/apps-sdk-ui/components/Button";
-import { Checkbox } from "@openai/apps-sdk-ui/components/Checkbox";
 import { CheckMd } from "@openai/apps-sdk-ui/components/Icon";
 import { Input } from "@openai/apps-sdk-ui/components/Input";
 import { useState } from "react";
@@ -23,6 +22,7 @@ import { Box, ScreenHeader, SessionRpeAsk } from "../onboarding/screens.js";
 import { deviceZone, useArmed, useCardWrite, WriteAlert } from "./card-kit.js";
 import { dataChanged } from "./data-changed.js";
 import { draftOf, dropDraft } from "./drafts.js";
+import { TickBox } from "./tick-box.js";
 
 type Day = CardioDay & {
   /** Stored from this card, shown as such before the overview knows it. */
@@ -217,7 +217,7 @@ function CardioEntry({
           disabled={log.pending}
           onChange={(ev) => change({ minutes: ev.target.value })}
         />
-        <Checkbox
+        <TickBox
           aria-label="Cardio erledigt"
           checked={typed.done}
           disabled={log.pending}
