@@ -251,6 +251,14 @@ for (const [theme, account] of [
     await expect(rows.locator("[data-selected]")).toHaveCount(0);
     expect((await upper(page))[0]!.exercise_name).toBe("Bankdrücken");
 
+    // Arnold's own number taken over unchanged: the user's word, no "≈" left.
+    const guess = (await upper(page))[0]!.target_load_kg;
+    await choose("Bankdrücken", "Gewicht ändern");
+    await app.getByRole("button", { name: "Übernehmen" }).click();
+    await expect(row("Bankdrücken")).not.toContainText("≈");
+    await expect(row("Schulterdrücken")).toContainText("≈");
+    expect((await upper(page))[0]!.target_load_kg).toBe(guess);
+
     // Weight: the wheel two steps up, then taken over.
     const before = (await upper(page))[0]!.target_load_kg!;
     await choose("Bankdrücken", "Gewicht ändern");

@@ -1746,11 +1746,17 @@ function focusIsolationOf(profile: PlannerProfile): SlotFilterExtra | null {
         isolation_groups: ["chest_back"],
         primary_muscles_any: ["chest"],
       };
-    if (g === "back")
+    if (g === "back") {
+      // Width comes from the lats (straight-arm pulldown, pullover); shrugs
+      // train the neck side of the traps and add none.
+      const detail = profile.focus_detail ?? [];
+      const width =
+        detail.includes("back_width") && !detail.includes("back_thickness");
       return {
         isolation_groups: ["chest_back"],
-        primary_muscles_any: ["lats", "upper_back", "traps"],
+        primary_muscles_any: width ? ["lats"] : ["lats", "upper_back", "traps"],
       };
+    }
     if (g === "shoulders") return { isolation_groups: ["shoulder"] };
   }
   return null;
