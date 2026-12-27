@@ -128,6 +128,9 @@ for (const theme of ["light", "dark"] as const)
         .filter({ hasText: /Tempo|Intervall|Schwelle|schnell/i })
         .first();
       await run.click();
+      // What the minutes are made of, straight under the duration.
+      await expect(app.getByText("Ablauf", { exact: true })).toBeVisible();
+      await expect(app.getByText(/^\d+ Min\. locker einlaufen$/)).toBeVisible();
       const before = app.getByRole("button", { name: /Vorher.*Lauf-ABC/ });
       await expect(before).toHaveAttribute("aria-expanded", "false");
       await before.scrollIntoViewIfNeeded();

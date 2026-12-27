@@ -227,6 +227,14 @@ export function estimateStartLoad(input: StartLoadInput): number | null {
     return round(row, kg);
   }
 
+  return round(
+    row,
+    answersKg(row, input, reps) * CAUTION * level * otherGroupsFactor(input),
+  );
+}
+
+/** The weight the answers alone give, before the caution. */
+function answersKg(row: Row, input: StartLoadInput, reps: number): number {
   const sex =
     input.sex === "male" || input.sex === "female" ? input.sex : "other";
   const bodyWeight =
@@ -236,7 +244,7 @@ export function estimateStartLoad(input: StartLoadInput): number | null {
   // 80 kg is the table's reference; strength scales with mass^(2/3).
   const reference = 80 * Math.pow(bodyWeight / 80, 2 / 3);
   const half = row.group === "legs" ? "lower" : "upper";
-  const kg =
+  return (
     reference *
     row.ratio *
     SEX[sex][half] *
@@ -246,10 +254,32 @@ export function estimateStartLoad(input: StartLoadInput): number | null {
       ? 1
       : ((input.pause && PAUSE[input.pause]) ?? 1)) *
     ageFactor(input.age_years) *
-    repFactor(reps) *
-    CAUTION *
-    level;
-  return round(row, kg);
+    repFactor(reps)
+  );
+}
+
+/**
+ * Whoever names a strong bench press is no beginner on the legs either (live
+ * test 27.12.2026: 26 kg per dumbbell on the bench, 4 kg for split squats).
+ * How far the named weights of the other groups lie from what the answers
+ * give carries over in part: the square root of the smallest, within bounds.
+ */
+const OTHER_GROUPS_MIN = 0.8;
+const OTHER_GROUPS_MAX = 1.3;
+function otherGroupsFactor(input: StartLoadInput): number {
+  const ratios = (Object.keys(ANCHORS) as AnchorGroup[]).flatMap((group) => {
+    for (const anchor of ANCHORS[group]) {
+      const figure = knownFigure(input.known?.[anchor]);
+      if (figure)
+        return [figure.kg / answersKg(TABLE[anchor], input, figure.reps)];
+    }
+    return [];
+  });
+  if (ratios.length === 0) return 1;
+  return Math.min(
+    OTHER_GROUPS_MAX,
+    Math.max(OTHER_GROUPS_MIN, Math.sqrt(Math.min(...ratios))),
+  );
 }
 
 const BODYWEIGHT_PULL_UPS = new Set([

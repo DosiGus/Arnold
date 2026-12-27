@@ -289,6 +289,8 @@ export const PlannerProfileSchema = z.object({
   health_notice: z
     .object({ text_version: z.string(), adult_confirmed: z.literal(true) })
     .nullable(),
+  /** Only machines and cables at the gym; absent = everything. */
+  machines_only: z.literal(true).optional(),
   supersets_allowed: z.boolean(),
   short_rests_by_choice: z.boolean().nullable(),
   cardio_finisher_wanted: z.boolean().nullable(),

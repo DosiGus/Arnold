@@ -271,6 +271,8 @@ export interface PlannerProfile {
   pull_ups_known?: true;
   /** Gesundheitshinweis bestätigt (nur Textversion, D-170); null → missing_required_input. */
   health_notice: { text_version: string; adult_confirmed: true } | null;
+  /** „Nur Maschinen“ im Studio (`fitsMachineWish`); fehlt = alles, was das Studio hat. */
+  machines_only?: true;
   /** R-F64-07, Standard true. */
   supersets_allowed: boolean;
   /** R-F110-06. Quelle: TrainingSchema.short_rests_by_choice (W1-03, optional); null = nicht gesagt, gilt als false. */

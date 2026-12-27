@@ -12,6 +12,7 @@ import {
   BEGINNER_MAX_STRENGTH_DAYS_DEFAULT,
   TAPER,
 } from "./constants.js";
+import { isLongBreak } from "./jump-rules.js";
 import { jumpBlockOf, type JumpBlock } from "./template-runner.js";
 import type {
   IsoWeekday,
@@ -405,9 +406,11 @@ export function planLimitsOf(
       `Im Plan fehlt: ${joinDe(names)}. ${
         noPlacePerDay
           ? `Ohne Ort je Trainingstag plant Arnold nur Übungen, die an all deinen Orten gehen. ${profile.training_days?.length ? "Wähle für jeden Tag den Ort" : "Lege feste Trainingstage fest und wähle für jeden den Ort"}, dann gibt es dort passende Übungen.`
-          : impossible
-            ? "Mit deinem Trainingsort und deinen Angaben gibt es dafür keine passende Übung."
-            : "In dieser Woche ist dafür kein Platz."
+          : impossible && profile.machines_only && profile.environment === "gym"
+            ? "Nur mit Maschinen und deinen Angaben gibt es dafür keine passende Übung."
+            : impossible
+              ? "Mit deinem Trainingsort und deinen Angaben gibt es dafür keine passende Übung."
+              : "In dieser Woche ist dafür kein Platz."
       }${pull ? " Mit einem Widerstandsband oder einer Stange ginge es." : ""}`,
     );
   }
@@ -426,7 +429,13 @@ export function planLimitsOf(
   // The user said yes to jumps and the week has none (Kevin 23.12.2026).
   if (profile.run?.jumps && facts.runs > 0 && !facts.patterns.has("plyo")) {
     const block = jumpBlockOf(profile, template.levels.strength);
-    if (block !== null) out.push(NO_JUMPS_DE[block]);
+    if (block !== null)
+      out.push(
+        // Someone who runs regularly wonders which break is meant.
+        block === "break" && isLongBreak(profile.strength_last_training)
+          ? "Sprünge stehen noch nicht im Plan: Nach deiner Pause beim Krafttraining gewöhnen sich Sehnen und Gelenke erst wieder daran."
+          : NO_JUMPS_DE[block],
+      );
     // Taken out by the user: nothing to explain.
     else if (
       !template.sessions.some((s) => s.slots.some((x) => x.pattern === "plyo"))

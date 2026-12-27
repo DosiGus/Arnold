@@ -13,9 +13,12 @@
  *   - Running: the named time 8 % faster over the same distance, as a
  *     `run_time_for_distance` goal; only from a reference Arnold reads paces
  *     from (recent, 3 to 21.1 km). 30 % would be out of reach for a runner.
+ *   - A race the user named (27.12.2026): the target time over its distance,
+ *     else the distance itself.
  *
- * At most three, mixed: the first lift in the plan, pull-ups, the run, then
- * further lifts.
+ * At most three, mixed: the race, the first lift in the plan, pull-ups, the
+ * run, then further lifts. Where running comes first and there is a running
+ * goal, no lift is suggested: the strength days serve the runs then.
  */
 import { referenceVdot, type RunReference } from "./running/vdot.js";
 
@@ -37,11 +40,15 @@ export const PULL_UP_ID = "pull-up";
 export type SuggestedGoal = Readonly<{
   /** Stable key, also what the card stores when the user deselects it. */
   key: string;
-  kind: "exercise_load" | "exercise_reps" | "run_time_for_distance";
+  kind:
+    | "exercise_load"
+    | "exercise_reps"
+    | "run_time_for_distance"
+    | "run_distance";
   exercise_id: string | null;
   run_distance_m: number | null;
-  /** The user's named value: kg, repetitions or seconds. */
-  from: number;
+  /** The user's named value: kg, repetitions or seconds; null for a race. */
+  from: number | null;
   target_value: number;
 }>;
 
@@ -52,6 +59,10 @@ export type GoalSuggestionInput = {
   run_reference?: RunReference | null;
   /** Running is part of the setup. */
   running: boolean;
+  /** The race the user trains for, with the target time if named. */
+  race?: { distance_m: number; target_time_s: number | null } | null;
+  /** Running comes before strength in this plan. */
+  running_first?: boolean;
   /** Catalog ids of the active exercises in the proposed plan. */
   plan_exercise_ids: readonly string[];
   /** The user's local calendar day. */
@@ -82,6 +93,30 @@ export function suggestSetupGoals(input: GoalSuggestionInput): SuggestedGoal[] {
     });
   }
 
+  const race: SuggestedGoal[] = [];
+  if (input.running && input.race) {
+    const { distance_m, target_time_s } = input.race;
+    race.push(
+      target_time_s !== null
+        ? {
+            key: goalKey("run_time_for_distance", distance_m),
+            kind: "run_time_for_distance",
+            exercise_id: null,
+            run_distance_m: distance_m,
+            from: null,
+            target_value: target_time_s,
+          }
+        : {
+            key: goalKey("run_distance", "self"),
+            kind: "run_distance",
+            exercise_id: null,
+            run_distance_m: null,
+            from: null,
+            target_value: Math.round(distance_m / 100) / 10,
+          },
+    );
+  }
+
   const others: SuggestedGoal[] = [];
   const pullUp = input.known_pull_up;
   if (pullUp && pullUp.added_kg === 0 && inPlan.has(PULL_UP_ID))
@@ -103,6 +138,8 @@ export function suggestSetupGoals(input: GoalSuggestionInput): SuggestedGoal[] {
     ref &&
     ref.distance_m !== null &&
     ref.time_s !== null &&
+    // The user's own target time over this distance stands already.
+    !race.some((g) => g.run_distance_m === ref.distance_m) &&
     referenceVdot(ref, input.today).value !== null
   )
     others.push({
@@ -114,7 +151,10 @@ export function suggestSetupGoals(input: GoalSuggestionInput): SuggestedGoal[] {
       target_value: roundTo(ref.time_s * RUN_GOAL_FACTOR, 5),
     });
 
-  return [...lifts.slice(0, 1), ...others, ...lifts.slice(1)].slice(
+  const runs = [...race, ...others.filter((g) => g.exercise_id === null)];
+  if (input.running_first && runs.length > 0)
+    return runs.slice(0, SUGGESTED_GOALS_MAX);
+  return [...race, ...lifts.slice(0, 1), ...others, ...lifts.slice(1)].slice(
     0,
     SUGGESTED_GOALS_MAX,
   );

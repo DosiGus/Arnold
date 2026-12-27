@@ -402,8 +402,8 @@ const cardioRule: PlanRule = {
     );
     const planned = runs + finishers + cardio;
     if (planned < target)
-      out.push(
-        finding(
+      out.push({
+        ...finding(
           "cardio_gap",
           {},
           {
@@ -412,7 +412,14 @@ const cardioRule: PlanRule = {
             value: target - planned,
           },
         ),
-      );
+        // No run for someone who chose a plan without running.
+        ...(input.scaffold?.profile.modules.running === false
+          ? {
+              fix_hint_de:
+                "Zügiges Gehen, Radfahren oder Schwimmen an einem freien Tag schließt die Lücke.",
+            }
+          : {}),
+      });
     return out;
   },
 };

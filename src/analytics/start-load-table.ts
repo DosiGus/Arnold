@@ -211,13 +211,13 @@ export const DERIVED: Record<string, Derived> = {
   "barbell-lunge": of("squat", 0.45, "barbell"),
   "jump-squat-weighted": of("squat", 0.3, "barbell"),
   "hack-squat": of("leg-press", 0.55, "machine"),
-  "dumbbell-squat": of("goblet-squat", 0.6, "dumbbell"),
+  "dumbbell-squat": of("goblet-squat", 0.75, "dumbbell"),
   "kettlebell-goblet-squat": of("goblet-squat", 0.55, "kettlebell"),
   "kettlebell-thruster": of("goblet-squat", 0.4, "kettlebell"),
-  "dumbbell-lunge": of("goblet-squat", 0.45, "dumbbell"),
-  "reverse-lunge": of("goblet-squat", 0.45, "dumbbell"),
-  "bulgarian-split-squat": of("goblet-squat", 0.4, "dumbbell"),
-  "step-up": of("goblet-squat", 0.35, "dumbbell"),
+  "dumbbell-lunge": of("goblet-squat", 0.55, "dumbbell"),
+  "reverse-lunge": of("goblet-squat", 0.55, "dumbbell"),
+  "bulgarian-split-squat": of("goblet-squat", 0.55, "dumbbell"),
+  "step-up": of("goblet-squat", 0.5, "dumbbell"),
 
   // Leg machines, calves, hips
   "seated-leg-curl": of("leg-curl", 1, "machine"),
@@ -251,11 +251,11 @@ export const DERIVED: Record<string, Derived> = {
   "kettlebell-one-arm-swing": of("romanian-deadlift", 0.3, "kettlebell"),
   "dumbbell-hip-thrust": of("hip-thrust", 0.35, "dumbbell"),
   // Lunge, hinge (per dumbbell or kettlebell)
-  "dumbbell-split-squat": of("goblet-squat", 0.4, "dumbbell"),
+  "dumbbell-split-squat": of("goblet-squat", 0.6, "dumbbell"),
   "kettlebell-front-rack-lunge": of("goblet-squat", 0.45, "kettlebell"),
   "dumbbell-deadlift": of("romanian-deadlift", 0.3, "dumbbell"),
-  "dumbbell-walking-lunge": of("goblet-squat", 0.45, "dumbbell"),
-  "dumbbell-curtsy-lunge": of("goblet-squat", 0.4, "dumbbell"),
+  "dumbbell-walking-lunge": of("goblet-squat", 0.55, "dumbbell"),
+  "dumbbell-curtsy-lunge": of("goblet-squat", 0.5, "dumbbell"),
   // Carries (seconds, not repetitions)
   "suitcase-carry": of("goblet-squat", 1, "dumbbell", "core"),
   "kettlebell-suitcase-carry": of("goblet-squat", 1, "kettlebell", "core"),

@@ -18,6 +18,7 @@ import {
 } from "../../shared/exercise-starter-catalog.js";
 import {
   equipmentOk,
+  fitsMachineWish,
   fitsSlot,
   NO_JUMP_AREAS,
   protectedAreasOf,
@@ -409,6 +410,12 @@ export function alternativesFor(
     if (noJumps && isJumpOrLift(other)) continue;
     if (areas.some((area) => o.area_load[area]?.level === "high")) continue;
     if (profile && !equipmentOk(other, input.place ?? null, profile)) continue;
+    if (
+      profile &&
+      !wished &&
+      !fitsMachineWish(other, input.place ?? null, profile)
+    )
+      continue;
     if (input.possible && !input.possible(other)) continue;
     const fits = place === null || fitsSlot(place, other, o);
     // The place for jumps is planned with many small contacts: a jump onto a

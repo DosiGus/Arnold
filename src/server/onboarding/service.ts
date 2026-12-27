@@ -201,6 +201,8 @@ import {
 } from "../../analytics/planner/template-volume.js";
 import { planWhyOf } from "../../analytics/planner/why.js";
 import { runnerStrengthOf } from "../../analytics/planner/template-runner.js";
+import { planRunSteps } from "../../analytics/running/plan-run-steps.js";
+import { runLengthLevelOf } from "../../analytics/planner/template-runs.js";
 import { planLimitsOf } from "../../analytics/planner/plan-limits.js";
 import { countsAsHard } from "../../analytics/planner/run-classes.js";
 import { storedPlacesOf } from "../../analytics/planner/template.js";
@@ -1574,6 +1576,14 @@ export class OnboardingService {
         dataset.exercises.find((e) => e.exercise_id === id)?.name_de ?? null,
     );
     const runRoutines = groupedRunRoutines(scaffold, plan.run_sessions);
+    const runLevel = runLengthLevelOf(
+      scaffold.profile.run,
+      scaffold.profile.run?.run_level ?? "beginner",
+    );
+    const steps = runs.flatMap((r) => {
+      const found = r.is_race ? null : planRunSteps(r, runLevel);
+      return found ? [{ session_id: r.session_id, steps: found }] : [];
+    });
     return {
       version: PLAN_INSIGHTS_VERSION,
       weekly_sets,
@@ -1596,6 +1606,7 @@ export class OnboardingService {
             })),
           }
         : {}),
+      ...(steps.length ? { run_steps: steps } : {}),
     };
   }
 
