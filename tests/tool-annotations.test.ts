@@ -197,6 +197,7 @@ describe("tool safety hints (default profile)", () => {
     // The account tools exist only in the database profile.
     const connectedOnly = [
       "delete_arnold_account",
+      "export_arnold_data",
       "get_arnold_stored_data",
       "pair_garmin_watch",
       "list_garmin_watches",

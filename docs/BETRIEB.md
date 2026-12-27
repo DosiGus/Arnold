@@ -2,16 +2,16 @@
 
 Kurze Schrittfolgen für Deploy, Rollback, Wiederherstellung und Alarme. Hintergrund zu Profilen und Einrichtung: `docs/GUIDE.md`, Teil 2.
 
-| Was         | Wert                                                                                      |
-| ----------- | ----------------------------------------------------------------------------------------- |
-| Projekt     | `arnold-513219`                                                                           |
-| Region      | `europe-west1`                                                                            |
-| Dienst      | `arnold` (Cloud Run, Profil `arnold_database`, höchstens 1 Instanz)                       |
-| Adresse     | `https://arnold-789221393068.europe-west1.run.app/mcp`                                    |
-| Daten       | Supabase-Projekt `Arnold` (`yjamovwtistjbrnyzkhl`, Frankfurt, Free-Plan), Schema `arnold` |
-| Geheimnisse | Secret Manager: `arnold-database-url`, `arnold-database-ca`, optional `arnold-garmin-*`   |
-| Login       | WorkOS AuthKit                                                                            |
-| CI          | GitHub Actions, `.github/workflows/check.yml`                                             |
+| Was         | Wert                                                                                                             |
+| ----------- | ---------------------------------------------------------------------------------------------------------------- |
+| Projekt     | `arnold-513219`                                                                                                  |
+| Region      | `europe-west1`                                                                                                   |
+| Dienst      | `arnold` (Cloud Run, Profil `arnold_database`, höchstens 1 Instanz)                                              |
+| Adresse     | `https://arnold-789221393068.europe-west1.run.app/mcp`                                                           |
+| Daten       | Supabase-Projekt `Arnold` (`yjamovwtistjbrnyzkhl`, Frankfurt, Free-Plan), Schema `arnold`                        |
+| Geheimnisse | Secret Manager: `arnold-database-url`, `arnold-database-ca`, optional `arnold-garmin-*`, `arnold-workos-api-key` |
+| Login       | WorkOS AuthKit                                                                                                   |
+| CI          | GitHub Actions, `.github/workflows/check.yml`                                                                    |
 
 Alle Befehle setzen `gcloud config set project arnold-513219` voraus.
 
@@ -54,6 +54,25 @@ curl -s https://arnold-789221393068.europe-west1.run.app/health
 - `ARNOLD_MCP_MODERN` (leer = an): beantwortet ChatGPT ohne Handshake, eine Anfrage je Aufruf statt vier. Macht ChatGPT damit Probleme, sofort zurück: `gcloud run services update arnold --region europe-west1 --update-env-vars ARNOLD_MCP_MODERN=off`; dauerhaft `ARNOLD_MCP_MODERN=off` vor den Deploy-Befehl setzen.
 - **Ratengrenze:** 600 Anfragen je Konto und Minute und Instanz (`MCP_LIMITS`), danach 429 mit `Retry-After`. Je Konto, nie je IP, weil viele ChatGPT-Nutzer dieselben IPs haben.
 - **Zeitgrenze:** nach 50 Sekunden 504 (`MCP_TIMEOUT_MS`, Logzeile `MCP_TIMEOUT`). Ein begonnener Schreibvorgang kann danach noch fertig werden; derselbe `request_id` liefert dann das gespeicherte Ergebnis.
+
+## Konto löschen und Datenkopie
+
+**Konto löschen** entfernt alle Zeilen des Nutzers und den Login bei WorkOS (mit der E-Mail-Adresse), beides zusammen oder gar nicht: Bestätigt WorkOS das Löschen nicht, bleibt das Konto unverändert und die Karte sagt es. Dafür braucht der Server den geheimen Schlüssel von WorkOS:
+
+1. Im WorkOS-Dashboard **der Umgebung, deren AuthKit-Domain beim Deploy genannt wird** (Staging und Produktion haben eigene Schlüssel), unter API Keys einen Schlüssel erstellen (`sk_…`).
+2. Hinterlegen; der Befehl wartet auf die Eingabe, Schlüssel ohne Zeilenumbruch einfügen, dann Ctrl-D zweimal:
+   ```bash
+   gcloud secrets create arnold-workos-api-key --replication-policy=automatic --data-file=-
+   ```
+3. Nach Kevins Ja deployen. Das Skript gibt dem Dienstkonto Leserecht und setzt `WORKOS_API_KEY`.
+
+Prüfen: `/health` meldet `login_deletion: on`. Ohne Schlüssel steht dort `off`; dann löscht Arnold nur die eigenen Daten, und die Karte sagt dem Nutzer, dass der Login bleibt und wie er ihn löschen lässt (WorkOS-Dashboard → Users). Der Schlüssel darf alles in dieser WorkOS-Umgebung: nie in Chat, Repository oder Logs.
+
+Scheitert es, steht im Log `login removal failed` mit einem Grund: `login_removal_not_found` heißt fast immer, dass der Schlüssel zu einer anderen WorkOS-Umgebung gehört als der Login; `login_removal_unauthorized`: Schlüssel ungültig; `login_removal_unreachable` und `login_removal_rate_limited`: WorkOS später noch einmal versuchen. Nach dem Wechsel der WorkOS-Umgebung auch dieses Secret erneuern (`gcloud secrets versions add arnold-workos-api-key --data-file=-`).
+
+Garmin: Die Zugänge der Uhren verschwinden mit dem Konto, die Uhr bekommt sofort keinen Zugriff mehr. Hatte das gelöschte Konto die Garmin-Tageswerte, meldet `/health` danach `unavailable:unknown_user`; dann den Garmin-Schlüssel in Garmin Connect widerrufen und beide `arnold-garmin-*`-Secrets löschen, wenn niemand sie mehr braucht.
+
+**Datenkopie** (`export_arnold_data`): Die Karte öffnet `/datenkopie?code=…` im Browser, dort lädt ein Klick alles als eine JSON-Datei. Der Link gilt 10 Minuten und höchstens 5 Abrufe; ein neuer Link oder ein Neustart des Servers beendet ihn. Der Code steht für diese Zeit in den Anfrage-Logs von Cloud Run, die nur der Betreiber lesen kann.
 
 ## Garmin-Tageswerte (persönlicher Schlüssel)
 

@@ -20,7 +20,9 @@ import {
   consentDoneText,
   consentInput,
   consentStatus,
+  DELETE_ELSEWHERE,
   deleteConfirmation,
+  LOGIN_REMAINS,
   planOnWatchText,
   watchStatus,
   type ConsentStatus,
@@ -32,6 +34,7 @@ import {
   GARMIN_STORE_URL,
   WATCH_APP_UNAVAILABLE,
 } from "../onboarding/steps.js";
+import { DataCopyButton } from "./data-copy.js";
 import { WatchPairing } from "./watch-pairing.js";
 
 const errorText = (e: unknown, fallback: string) =>
@@ -423,6 +426,8 @@ function DeleteBox() {
               <li key={item}>{item}</li>
             ))}
           </ul>
+          {confirm.summary.login_remains && <span>{LOGIN_REMAINS}</span>}
+          <span className="text-secondary">{DELETE_ELSEWHERE}</span>
         </div>
       )}
       {error && <Alert color="danger" variant="soft" title={error} />}
@@ -486,8 +491,8 @@ function DeleteBox() {
 
 /**
  * The settings screen on Arnold's account: the real profile from
- * `get_plan_card`, the paired watch, the consent for its health values and
- * the account deletion.
+ * `get_plan_card`, the paired watch, the consent for its health values, the
+ * copy of the own data and the account deletion.
  */
 export function LiveSettingsScreen({
   view,
@@ -513,7 +518,7 @@ export function LiveSettingsScreen({
       .catch(() => setFailed(true));
   }, [call]);
   return (
-    <DataLLM content="Einstellungen-Karte: Profil, Garmin-Uhr, Einwilligung für Messwerte, Daten löschen.">
+    <DataLLM content="Einstellungen-Karte: Profil, Garmin-Uhr, Einwilligung für Messwerte, Daten herunterladen oder löschen.">
       {failed && (
         <Alert
           color="warning"
@@ -527,7 +532,12 @@ export function LiveSettingsScreen({
         onEditProfile={onEditProfile}
         watchBox={<WatchBox delivery={watchDelivery} />}
         consentBox={<ConsentBox />}
-        dataBox={<DeleteBox />}
+        dataBox={
+          <>
+            <DataCopyButton />
+            <DeleteBox />
+          </>
+        }
       />
     </DataLLM>
   );

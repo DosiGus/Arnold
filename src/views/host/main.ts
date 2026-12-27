@@ -40,6 +40,7 @@ async function start() {
     requested === "show_arnold_run" ||
     requested === "show_arnold_mobility" ||
     requested === "delete_arnold_account" ||
+    requested === "export_arnold_data" ||
     requested === "list_garmin_watches" ||
     requested === "pair_garmin_watch"
       ? requested

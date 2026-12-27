@@ -177,6 +177,17 @@ if [[ "$PROFILE" == database ]]; then
   else
     echo "  Garmin-Tageswerte: aus"
   fi
+  # Deleting an account also deletes its login at WorkOS when the API key of
+  # the same WorkOS environment is there (docs/BETRIEB.md).
+  if gcloud secrets describe arnold-workos-api-key --project "$PROJECT" >/dev/null 2>&1; then
+    gcloud secrets add-iam-policy-binding arnold-workos-api-key --project "$PROJECT" \
+      --member="serviceAccount:$RUNTIME_SA" \
+      --role=roles/secretmanager.secretAccessor >/dev/null
+    SECRETS+=",WORKOS_API_KEY=arnold-workos-api-key:latest"
+    echo "  Login beim Löschen eines Kontos: wird bei WorkOS mitgelöscht"
+  else
+    echo "  WARNUNG: Secret arnold-workos-api-key fehlt. Beim Löschen eines Kontos bleibt der Login bei WorkOS bestehen (docs/BETRIEB.md)." >&2
+  fi
   # --set-secrets replaces every secret of the service, so secrets of
   # earlier profiles disappear with this deploy.
   EXTRA+=(--service-account "$RUNTIME_SA" --set-secrets "$SECRETS")
