@@ -2492,10 +2492,53 @@ const CARD_BORDER: Partial<Record<PlanDay["kind"], string>> = {
   morning: "border-[var(--color-text-primary)]",
 };
 
-/** Weekdays on the left, the sessions in week order on a rail (Kevin, 06.12.). */
+/** One line of the week timeline: weekday, rail, card. */
+function TimelineRow({
+  label,
+  busy = true,
+  dot,
+  wide = false,
+  children,
+}: {
+  label?: string;
+  /** False on a rest day: a small dot and a quiet label. */
+  busy?: boolean;
+  dot: string;
+  /** The card is open: it takes the full width, weekday and rail give way. */
+  wide?: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="flex">
+      {!wide && (
+        <div className="mr-3 flex shrink-0 gap-2">
+          <span
+            className={`w-12 pt-4 text-right text-sm ${busy ? "font-medium" : "text-secondary"}`}
+          >
+            {label}
+          </span>
+          <span className="relative w-4">
+            <span className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-secondary-soft" />
+            <span
+              className={`absolute left-1/2 -translate-x-1/2 rounded-full ${busy ? "top-4 size-3" : "top-[1.15rem] size-2"} ${dot}`}
+              aria-hidden="true"
+            />
+          </span>
+        </div>
+      )}
+      <div className={`min-w-0 flex-1 ${busy ? "pb-2.5" : ""}`}>{children}</div>
+    </div>
+  );
+}
+
+/**
+ * Weekdays on the left, the sessions in week order on a rail (Kevin, 06.12.).
+ * An open card takes the full width and names its day itself (27.12.).
+ */
 function WeekTimeline({
   rows,
   routines,
+  openId,
   card,
   cardio = [],
 }: {
@@ -2504,73 +2547,63 @@ function WeekTimeline({
   cardio?: CardioUnit[];
   /** Routines that belong to the week, not to a day: label ("Täglich") and card. */
   routines: { label: string; day: PlanDay }[];
-  card: (d: PlanDay) => React.ReactNode;
+  /** The session whose card is open. */
+  openId: string | null;
+  /** The card of a session; `when` is the day an open card has to name. */
+  card: (d: PlanDay, when: string) => React.ReactNode;
 }) {
-  const rail = (dot: string, top = "top-4", size = "size-3") => (
-    <span className="relative w-4 shrink-0">
-      <span className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-secondary-soft" />
-      <span
-        className={`absolute left-1/2 ${top} ${size} -translate-x-1/2 rounded-full ${dot}`}
-        aria-hidden="true"
-      />
-    </span>
-  );
   return (
     <ol aria-label="Wochenplan" className="m-0 flex list-none flex-col p-0">
       {rows.map((entries, i) => {
         const day = i + 1;
         const units = cardio.filter((c) => c.weekday === day);
-        const busy = entries.length + units.length > 0;
+        // The weekday stands once, at the first card that is not open.
+        const labelled = entries.find((d) => d.id !== openId);
         return (
-          <li key={day} className="flex gap-2">
-            <span
-              className={`w-12 shrink-0 pt-4 text-right text-sm ${busy ? "font-medium" : "text-secondary"}`}
-            >
-              {WEEKDAY_SHORT[i]}
-            </span>
-            <div className="flex min-w-0 flex-1 flex-col">
-              {!busy && (
-                <div className="flex gap-3">
-                  {rail(
-                    "border border-strong bg-surface",
-                    "top-[1.15rem]",
-                    "size-2",
-                  )}
-                  <span className="py-3 text-sm text-secondary">Ruhetag</span>
+          <li key={day}>
+            {entries.length + units.length === 0 && (
+              <TimelineRow
+                label={WEEKDAY_SHORT[i]}
+                busy={false}
+                dot="border border-strong bg-surface"
+              >
+                <span className="block py-3 text-sm text-secondary">
+                  Ruhetag
+                </span>
+              </TimelineRow>
+            )}
+            {entries.map((d) => (
+              <TimelineRow
+                key={d.id}
+                label={d === labelled ? WEEKDAY_SHORT[i] : undefined}
+                dot={DOT[d.kind]}
+                wide={d.id === openId}
+              >
+                {card(d, WEEKDAY_NAMES[i]!)}
+              </TimelineRow>
+            ))}
+            {units.map((c, n) => (
+              <TimelineRow
+                key={c.sessionId}
+                label={!labelled && n === 0 ? WEEKDAY_SHORT[i] : undefined}
+                dot="border-2 border-strong bg-surface"
+              >
+                <div className="flex flex-col rounded-2xl border border-strong bg-surface p-4">
+                  <span className="heading-xs m-0">{c.name}</span>
+                  <span className="text-sm text-secondary">
+                    {cardioLine(c)}
+                  </span>
                 </div>
-              )}
-              {entries.map((d) => (
-                <div key={d.id} className="flex gap-3">
-                  {rail(DOT[d.kind])}
-                  <div className="min-w-0 flex-1 pb-2.5">{card(d)}</div>
-                </div>
-              ))}
-              {units.map((c) => (
-                <div key={c.sessionId} className="flex gap-3">
-                  {rail("border-2 border-strong bg-surface")}
-                  <div className="min-w-0 flex-1 pb-2.5">
-                    <div className="flex flex-col rounded-2xl border border-strong bg-surface p-4">
-                      <span className="heading-xs m-0">{c.name}</span>
-                      <span className="text-sm text-secondary">
-                        {cardioLine(c)}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
+              </TimelineRow>
+            ))}
           </li>
         );
       })}
       {routines.map(({ label, day }) => (
-        <li key={day.id} className="flex gap-2">
-          <span className="w-12 shrink-0 pt-4 text-right text-sm font-medium">
-            {label}
-          </span>
-          <div className="flex min-w-0 flex-1 gap-3">
-            {rail(DOT.morning)}
-            <div className="min-w-0 flex-1 pb-2.5">{card(day)}</div>
-          </div>
+        <li key={day.id}>
+          <TimelineRow label={label} dot={DOT.morning} wide={day.id === openId}>
+            {card(day, label)}
+          </TimelineRow>
         </li>
       ))}
     </ol>
@@ -2625,7 +2658,13 @@ export function PlanOverview({
   const missing = editing ? missingLoadsOf(editing.sessions) : 0;
   const goalOf = (exerciseId?: string) =>
     exerciseId ? goals?.get(exerciseId) : undefined;
-  const dayCard = (d: PlanDay, n: number | null, morning: string | null) => {
+  const dayCard = (
+    d: PlanDay,
+    n: number | null,
+    morning: string | null,
+    /** In the timeline: the day an open card names, its rail being gone. */
+    when?: string,
+  ) => {
     const open = openId === d.id;
     const editable = editing?.sessions.get(d.id);
     // A few minutes over are inside the estimate: said from five on.
@@ -2649,6 +2688,9 @@ export function PlanOverview({
             </span>
           )}
           <span className="flex min-w-0 flex-1 flex-col">
+            {open && when && (
+              <span className="text-sm font-medium">{when}</span>
+            )}
             <span lang="de" className="heading-xs m-0 hyphens-auto break-words">
               {d.name}
             </span>
@@ -2811,21 +2853,12 @@ export function PlanOverview({
   ].filter(Boolean) as { label: string; value: string; wide?: boolean }[];
 
   // What happens next: first unit, rest days, estimated start weights.
-  const DAY = [
-    "Montag",
-    "Dienstag",
-    "Mittwoch",
-    "Donnerstag",
-    "Freitag",
-    "Samstag",
-    "Sonntag",
-  ];
   const facts: [string, string][] = [];
   if (sum?.firstWeekday && sum.firstKind) {
     facts.push([
       "Erste Einheit",
       [
-        DAY[sum.firstWeekday - 1],
+        WEEKDAY_NAMES[sum.firstWeekday - 1],
         firstUnitNameOf(plan),
         sum.firstMinutes ? `ca. ${sum.firstMinutes} Min.` : null,
       ]
@@ -2839,7 +2872,7 @@ export function PlanOverview({
       sum.restWeekdays
         .map(
           (d) =>
-            DAY[d - 1] +
+            WEEKDAY_NAMES[d - 1] +
             // Mobility never counts as a training day; said where it lies.
             (plan.days.some(
               (x) =>
@@ -2927,7 +2960,7 @@ export function PlanOverview({
           key={day}
           color="warning"
           variant="soft"
-          title={`${DAY[day - 1]}: zwei Krafteinheiten`}
+          title={`${WEEKDAY_NAMES[day - 1]}: zwei Krafteinheiten`}
           description="Beide liegen am selben Tag. Besser bekommt jede ihren eigenen Tag."
         />
       ))}
@@ -2936,7 +2969,7 @@ export function PlanOverview({
           key={`run-${day}`}
           color="warning"
           variant="soft"
-          title={`${DAY[day - 1]}: zwei Läufe`}
+          title={`${WEEKDAY_NAMES[day - 1]}: zwei Läufe`}
           description="Beide liegen am selben Tag. Wenn das nicht gewollt ist, verschiebe einen davon."
         />
       ))}
@@ -2954,7 +2987,8 @@ export function PlanOverview({
                   : plan.morningDays.map((n) => WEEKDAY_SHORT[n - 1]).join(" "),
               day: d,
             }))}
-          card={(d) => dayCard(d, null, null)}
+          openId={openId}
+          card={(d, when) => dayCard(d, null, null, when)}
         />
       ) : (
         <div className="flex flex-col gap-2.5">
