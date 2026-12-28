@@ -91,7 +91,8 @@ module Instrument {
     const BODY_LINES as Number = 4;
     const BODY_WIDTH as Number = 184;
     const FOOT_Y as Number = 178;
-    const FOOT_WIDTH as Number = 186;
+    const FOOT_WIDTH as Number = 200;          // the first line; the display is narrower at the second
+    const FOOT_SECOND_WIDTH as Number = 168;
     const FOOT_LINES as Number = 2;
     const START_FROM as Number = 40;      // degrees from twelve o'clock: the START button at the upper right
     const START_LENGTH as Number = 26;
@@ -201,7 +202,13 @@ module Instrument {
     }
 
     function footLines(dc as Dc, value as String) as Array<String> {
-        return PairingLayout.wrap(dc, value, Graphics.FONT_XTINY, scale(dc, FOOT_WIDTH));
+        var all = PairingLayout.wrap(dc, value, Graphics.FONT_XTINY, scale(dc, FOOT_WIDTH));
+        if (all.size() < FOOT_LINES) {
+            return all;
+        }
+        // What is left goes on the second line; cut with dots rather than dropped in silence.
+        var rest = value.substring(all[0].length() + 1, value.length()) as String;
+        return [all[0], PairingLayout.ellipsize(dc, rest, Graphics.FONT_XTINY, scale(dc, FOOT_SECOND_WIDTH))] as Array<String>;
     }
 
     // The thick arc at the key that is due: START, or BACK. Text screens draw it over their lines. It is thicker than

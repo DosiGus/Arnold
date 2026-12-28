@@ -677,7 +677,12 @@ module MobPlayLayout {
         }
         if (f.foot != null) {
             var foot = Instrument.footLines(dc, f.foot as String);
-            Test.assertMessage(foot.size() <= Instrument.FOOT_LINES, message + " cue " + f.foot);
+            var shown = foot[0];
+            for (var n = 1; n < foot.size(); n++) {
+                shown += " " + foot[n];
+            }
+            // the whole cue, nothing cut
+            Test.assertMessage(foot.size() <= Instrument.FOOT_LINES && shown.equals(f.foot), message + " cue " + shown + " | " + dc.getTextWidthInPixels(foot[0], Graphics.FONT_XTINY) + " + " + dc.getTextWidthInPixels(f.foot as String, Graphics.FONT_XTINY) + " px");
             for (var k = 0; k < foot.size(); k++) {
                 // inside the ring, down to the lower edge of the line
                 var below = Instrument.scale(dc, Instrument.FOOT_Y + k * Instrument.BODY_STEP) + dc.getFontHeight(Graphics.FONT_XTINY) * 2 / 5 - dc.getHeight() / 2;
