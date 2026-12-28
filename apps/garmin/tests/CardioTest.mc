@@ -193,7 +193,9 @@ function theCardioAfterStrengthComesUpByItselfUntilItIsDone(logger as Logger) as
     Test.assert(s.save());
     Expect.field(rig.body(s.uuid), "after_strength", true);
     Test.assert(!rig.body(s.uuid).hasKey("order") && !rig.body(s.uuid).hasKey("mod"));
-    Expect.equal(rig.selected().kind, HomeStop.STOP_STRENGTH);
+    // today's training is done: the cardio the plan has for today comes next, not the next strength day
+    Expect.equal(rig.selected().kind, HomeStop.STOP_CARDIO);
+    Test.assert(!(rig.selected().goal as CardioGoal).afterStrength);
     Expect.equal(rig.cardio().size(), 2);                  // the planned sessions are not ticked off by it
     // the next day nothing is left over
     new CardioNotes(rig.store).strengthSaved("d2", day);

@@ -556,6 +556,26 @@ function aPlannedRunIsOneKeyAwayAndTheRestIsInTheList(logger as Logger) as Boole
     return true;
 }
 
+// A plan without weekdays: after today's training the next one is not called today's, and it does not stand in the
+// list of today. The day after it is due again.
+(:test)
+function afterTodaysTrainingTheNextOneIsNotForToday(logger as Logger) as Boolean {
+    var rig = new RunRig();
+    rig.plan.loadAll();
+    var before = HomeScreen.text(Rez.Strings.HomeToday) + " · " + HomeScreen.text(Rez.Strings.CardStrength);
+    Expect.equal(rig.card().head, before);
+    var clock = rig.plan.pairing.clock;
+    var today = RunDate.localDay(clock.nowSeconds(), clock.utcOffsetMinutes());
+    var notes = new CardioNotes(rig.plan.cache.store());
+    notes.strengthSaved("d1", today);
+    Expect.equal(rig.card().name, "Day d2");
+    Expect.equal(rig.card().head, HomeScreen.text(Rez.Strings.HomeNext));
+    Expect.equal(rig.card().due, HomeStop.DUE_LATER);
+    notes.strengthSaved("d1", today - 1);
+    Expect.equal(rig.card().head, before);
+    return true;
+}
+
 // Another strength day: the days of the plan with their minutes, the next one selected; BACK returns to the list.
 (:test)
 function anotherStrengthDayIsChosenByName(logger as Logger) as Boolean {

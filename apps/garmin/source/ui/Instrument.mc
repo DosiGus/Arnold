@@ -68,7 +68,8 @@ module Instrument {
     const PAIR_WIDTH_MENU as Number = 200;
     const PAIR_SHIFT_MENU as Number = 5;
     const PAIR_GAP as Number = 14;
-    const BOTTOM_WIDTH as Number = 152;   // inside the ring at the height of the bottom line
+    const BOTTOM_WIDTH as Number = 162;   // inside the ring at the height of the bottom line
+    const BOTTOM_WIDTH_BACK as Number = 150;   // beside the arc at the BACK key
     // The goal above the task: its text, its bar, and the lower rows of the task then.
     const GOAL_Y as Number = 32;
     const GOAL_BAR_Y as Number = 45;
@@ -174,7 +175,7 @@ module Instrument {
         if (face.bottom != null) {
             // Low on the dial the ring is narrow: a line that would touch it steps down to the smaller font.
             var bottom = face.bottom as String;
-            var width = scale(dc, BOTTOM_WIDTH);
+            var width = scale(dc, face.backMark ? BOTTOM_WIDTH_BACK : BOTTOM_WIDTH);
             var font = fitFont(dc, bottom, Graphics.FONT_TINY, Graphics.FONT_XTINY, width);
             text(dc, dc.getWidth() / 2, scale(dc, 206), font, face.bottomColor, PairingLayout.ellipsize(dc, bottom, font, width + scale(dc, 6)));
         }

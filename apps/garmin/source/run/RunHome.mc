@@ -189,7 +189,23 @@ class RunHome {
         var row = strengthRow(day);
         row.due = StrengthDay.due(day, localDay(), savedDay(plan, day));
         row.head = StrengthDay.head(day, localDay(), row.due);
+        if (!(day["wd"] instanceof Number) && trainedToday(plan, dir as Dictionary)) {
+            // A plan without weekdays: today's training is done, the next one is not for today.
+            row.due = HomeStop.DUE_LATER;
+            row.head = HomeScreen.text(Rez.Strings.HomeNext);
+        }
         return row;
+    }
+
+    hidden function trainedToday(plan as PlanSync, dir as Dictionary) as Boolean {
+        var days = dir["days"] as Array;
+        for (var i = 0; i < days.size(); i++) {
+            var saved = savedDay(plan, days[i] as Dictionary);
+            if (saved != null && (saved as Number) == localDay()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     // Today's training, and the training days that were finished today (with a tick).
