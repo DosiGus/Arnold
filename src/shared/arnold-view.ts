@@ -33,6 +33,7 @@ import {
 } from "./recap-contract.js";
 import { ArnoldScoresSchema } from "./scores-contract.js";
 import { WatchDeliverySchema } from "./watch-contract.js";
+import { ProgressionSchema } from "../analytics/progression.js";
 import {
   AnalyticsReasonSchema,
   ComparabilitySchema,
@@ -801,6 +802,32 @@ export type ArnoldWorkoutHistoryView = z.infer<
 >;
 
 /**
+ * What Arnold proposes for one exercise in one session of the plan. A compact
+ * copy of the proposal, so an answer about a plateau carries the weight that
+ * belongs to it and nobody has to guess one.
+ */
+const ExerciseNextTrainingSchema = z.object({
+  session_id: ArnoldIdSchema,
+  session_name: z.string().min(1),
+  load_basis: ArnoldLoadBasisSchema,
+  sets: z.array(
+    z.object({
+      reps: count,
+      load_kg: z.number().nonnegative().nullable(),
+      side: z.enum(["left", "right", "both", "alternating"]),
+    }),
+  ),
+  /** Why the values differ from last time. */
+  progression: ProgressionSchema.pick({
+    decision: true,
+    reason: true,
+    change_kg: true,
+    stalled_sessions: true,
+  }),
+});
+export type ExerciseNextTraining = z.infer<typeof ExerciseNextTrainingSchema>;
+
+/**
  * Payload of `get_arnold_exercise_progress`.
  *
  * Every number here is taken from the engine's own `ExerciseProgress` — this is
@@ -852,6 +879,13 @@ export const ArnoldExerciseProgressViewSchema = z.object({
     }),
   ),
   notices: z.array(ViewNoticeSchema),
+  /**
+   * Arnold's recommendation for the next training of this exercise, per
+   * session of the active plan: the same values as `get_next_workout`,
+   * whatever period was asked for. Absent without a recommendation (not in
+   * the plan, no history, a lighter week).
+   */
+  next_training: z.array(ExerciseNextTrainingSchema).optional(),
 });
 export type ArnoldExerciseProgressView = z.infer<
   typeof ArnoldExerciseProgressViewSchema
