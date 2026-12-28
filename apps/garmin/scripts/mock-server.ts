@@ -33,6 +33,9 @@
  * UTC date) and GET /runs/:id (prescription, ETag `"<tag>"`; the list carries the tag without quotes,
  * as the server does). Both with If-None-Match, like the plan routes.
  *
+ * Cardio and warm-up (invented): the directory carries cr, two cardio sessions and cf on the next day; the first
+ * exercise of the next day has two warm-up steps (w). POST /cardio is checked like a workout.
+ *
  * Mobility (MOB-008): GET /mobility/today (list of the fixture mobility-today.json; d is today's UTC date, entries
  * without a strength session are on every weekday so the start screen shows them on any day) and GET /mobility/:id
  * (the routine of mobility-routine.json under that id, ETag `"<tag>"`, 304 with If-None-Match). POST /plan/ack takes an
@@ -51,6 +54,8 @@ import { fileURLToPath } from "node:url";
 import { WatchRunRequestSchema } from "../../../src/shared/run-contract.js";
 import {
   WatchCardioRequestSchema,
+  WatchPlanDirectorySchema,
+  WatchPlanSessionSchema,
   WatchWorkoutRequestSchema,
 } from "../../../src/shared/watch-contract.js";
 import { WatchMobilityRequestSchema } from "../../../src/shared/mobility-contract.js";
@@ -171,6 +176,29 @@ const fail = (code: string, message = code): Reply => ({
   body: errorBody(code, message),
 });
 
+/** Invented cardio sessions of the week: one with a weekday, one without (`cardio` of the directory). */
+const MOCK_CARDIO: Json[] = [
+  { m: 30, int: "easy", mod: "bike", o: 1 },
+  { wd: 6, m: 45, int: "moderate", mod: "rowing", o: 2 },
+];
+/** Invented warm-up steps before the first exercise of the next day: [reps, load_g]. */
+const MOCK_WARMUP = [
+  [8, 30_000],
+  [5, 40_000],
+];
+/** Minutes of easy cardio after the next strength day. */
+const MOCK_CARDIO_AFTER = 10;
+
+/** The day with a warm-up in front of its first exercise. */
+function withWarmup(source: Json): Json {
+  return {
+    ...source,
+    items: (source.items as Json[]).map((item, i) =>
+      i === 0 ? { ...item, w: MOCK_WARMUP } : item,
+    ),
+  };
+}
+
 /** Synthetic planned runs: today, tomorrow and in six days (no minutes: a long run set by nothing). */
 function mockRuns() {
   const day = (offset: number) =>
@@ -221,7 +249,9 @@ export function createMockState(fixtures: ReturnType<typeof loadFixtures>) {
   // every other day a copy of the typical one under its own id and name.
   const sessions = new Map<string, Json>();
   days.forEach((day, i) => {
-    const source = i === 1 ? fixtures.extreme : fixtures.typical;
+    const plain = i === 1 ? fixtures.extreme : fixtures.typical;
+    const source =
+      day.id === fixtures.directory.next ? withWarmup(plain) : plain;
     sessions.set(String(day.id), {
       ...source,
       p: fixtures.directory.p,
@@ -234,7 +264,10 @@ export function createMockState(fixtures: ReturnType<typeof loadFixtures>) {
     days: days.map((day) => ({
       ...day,
       tag: etagOf(sessions.get(String(day.id))),
+      ...(day.id === fixtures.directory.next ? { cf: MOCK_CARDIO_AFTER } : {}),
     })),
+    cr: 1,
+    cardio: MOCK_CARDIO,
   };
   const firstDay = sessions.get(String(directory.next)) ?? fixtures.typical;
   const recent = {
@@ -929,6 +962,25 @@ async function selfTest(port: number, fixturesDir: string) {
         "If-None-Match": dir.etag ?? "",
       })
     ).status === 304,
+  );
+  const directoryOk = WatchPlanDirectorySchema.safeParse(dir.body);
+  check(
+    "Verzeichnis mit Cardio nach dem Vertrag",
+    directoryOk.success &&
+      directoryOk.data.cr === 1 &&
+      directoryOk.data.cardio?.length === 2 &&
+      directoryOk.data.days.some((d) => d.cf !== undefined),
+  );
+  const nextDay = await call(
+    "GET",
+    `${BASE}/plan/sessions/${encodeURIComponent(String(dir.body?.next))}`,
+    undefined,
+    auth,
+  );
+  const nextOk = WatchPlanSessionSchema.safeParse(nextDay.body);
+  check(
+    "Tag mit Aufwärmsätzen nach dem Vertrag",
+    nextOk.success && nextOk.data.items[0]?.w?.length === 2,
   );
   const days = dir.body?.days as Json[];
   const day = await call(
