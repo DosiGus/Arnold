@@ -28,6 +28,16 @@ it("says the safety rules within the first 512 characters", () => {
     expect(start).toContain(rule);
 });
 
+it("says within the first 512 characters what a bare call opens", () => {
+  expect(ARNOLD_INSTRUCTIONS.slice(0, 512)).toContain(
+    "Nur „@Arnold“ oder ein Gruß an Arnold: sofort show_arnold_dashboard aufrufen, nie nur Text.",
+  );
+  // Nothing of the safety rules got lost on the way.
+  expect(ARNOLD_INSTRUCTIONS.slice(0, 700)).toContain(
+    "Scharfer oder zunehmender Schmerz oder Schwellung: Bereich nicht belasten, abklären lassen.",
+  );
+});
+
 it("sends training questions to the rules and keeps the limits", () => {
   expect(ARNOLD_INSTRUCTIONS).toContain("get_coaching_knowledge");
   expect(ARNOLD_INSTRUCTIONS).toContain("Keine Ernährungspläne");
