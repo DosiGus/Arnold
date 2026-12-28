@@ -318,6 +318,8 @@ Die Uhr spricht über das Handy direkt mit Arnold, ohne Garmin-Server. Vertrag: 
 
 Bündelt den Server mit den Skills `arnold-trainingsplan` und `arnold-coach`. Skills ersetzen keine Server-Prüfung; die Server-Anweisungen gelten auch ohne Plugin. Die Skills sind Teil des Produkts: verdichten ja, fachliche Aussagen streichen nein. Paket und Testfälle: `plugins/arnold/README.md`.
 
+Wer Arnold nur über den Link verbindet, hat die Skills nicht. Deshalb stehen die Schmerzregeln am Anfang der Server-Anweisungen, und `get_coaching_knowledge` liefert die Fachabschnitte der Skills nach Thema. Quelle bleiben die Skills: nach jeder Änderung daran `npx tsx scripts/coaching-knowledge.ts` ausführen, ein Test prüft den Stand.
+
 # Teil 2 – Betrieb
 
 Alle Variablen mit Kommentar: `.env.example`. Deploy, Rollback, Alarme, Garmin-Schlüssel: `docs/BETRIEB.md`.
