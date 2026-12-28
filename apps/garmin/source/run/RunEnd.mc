@@ -194,7 +194,7 @@ module RunEndScreens {
         if (flow.step == RunEndFlow.STEP_CORRECT) {
             return correct(dc, flow);
         }
-        return flow.step == RunEndFlow.STEP_EFFORT ? effort(dc, flow) : summary(dc, flow);
+        return flow.step == RunEndFlow.STEP_EFFORT ? EffortScreen.lines(dc, flow.effort) : summary(dc, flow);
     }
 
     function correct(dc as Dc, flow as RunEndFlow) as Array<PairingLine> {
@@ -211,16 +211,6 @@ module RunEndScreens {
         var full = RunText.distance(cm, estimated);
         out.add(changing ? PairingLayout.stepLine(dc, number, Graphics.COLOR_WHITE) : PairingLayout.numberLine(dc, number, Graphics.COLOR_WHITE));
         out.add(new PairingLine(full.substring(number.length() + 1, full.length()) as String, Graphics.FONT_TINY, Instrument.LABEL));
-    }
-
-    function effort(dc as Dc, flow as RunEndFlow) as Array<PairingLine> {
-        var out = [] as Array<PairingLine>;
-        out.add(new PairingLine(HomeScreen.text(Rez.Strings.RunEffortTitle), Graphics.FONT_TINY, Instrument.LABEL));
-        out.add(PairingLayout.stepLine(dc, flow.effort.toString(), Graphics.COLOR_WHITE));
-        out.add(new PairingLine(RunEffort.word(flow.effort), Graphics.FONT_MEDIUM, Graphics.COLOR_WHITE));
-        out.add(new PairingLine(Lang.format(HomeScreen.text(Rez.Strings.RunEffortOf), [flow.effort]), Graphics.FONT_XTINY, Instrument.LABEL).skippable());
-        out.add(new PairingLine(HomeScreen.text(Rez.Strings.RunEffortHint), Graphics.FONT_XTINY, Instrument.TRACK).skippable());
-        return out;
     }
 
     // Page 1 as the card every training ends on: the run, its state, distance and time. The state follows the sending;

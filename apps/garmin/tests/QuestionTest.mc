@@ -15,7 +15,7 @@ function backInAQuestionMeansNo(logger as Logger) as Boolean {
     var rig = new PlayerRig(false);
     rig.toFirstSet();
     var keys = new TrainingDelegate(rig.session, rig.sender);
-    keys.onBack();
+    StoppedRig.back(keys);
     StoppedRig.take(nav, Rez.Strings.RunDiscard);
     Expect.equal(nav.last().title(), HomeScreen.text(Rez.Strings.PromptDiscard));
     Expect.equal(nav.last().labels()[nav.last().first()], no);
@@ -102,10 +102,10 @@ function everyScreenOfAWorkoutNamesItsKey(logger as Logger) as Boolean {
         var lines = PairingLayout.arrange(dc, PreviewScreen.lines(dc, rig.session));
         Expect.equal(lines[lines.size() - 1].text, StrengthKeys.hint(rig.session, Rez.Strings.WordGo));
         rig.toFirstSet();
-        Due.named(dc, SetScreen.face(rig.session, null, 0));
+        Due.named(dc, SetScreen.face(rig.session));
         rig.session.confirmSet();
-        Due.named(dc, RestScreen.face(rig.session, null, 0));
-        Due.named(dc, RestScreen.face(rig.session, 120, 1));
+        Due.named(dc, RestScreen.face(rig.session, null));
+        Due.named(dc, RestScreen.face(rig.session, 120));
     }
     return true;
 }

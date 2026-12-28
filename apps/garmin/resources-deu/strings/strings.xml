@@ -107,6 +107,9 @@
     <string id="MenuSkip">Übung überspringen</string>
     <string id="MenuChange">Übung ändern</string>
     <string id="MenuLoad">Gewicht ändern</string>
+    <string id="MenuReps">Wiederholungen ändern</string>
+    <string id="MenuLonger">Pause + 15 Sek.</string>
+    <string id="MenuNoWarmup">Aufwärmen überspringen</string>
     <string id="PromptApplyRest">Für restliche Sätze übernehmen?</string>
     <string id="EditReps">Wiederholungen</string>
     <string id="EditRepsPick">Wdh. wählen</string>
@@ -234,7 +237,6 @@
     <string id="RunCorrectHint">UP, DOWN: 10 m · START: OK</string>
     <string id="RunCorrectTouch">− und +: 10 m · START: OK</string>
     <string id="RunEffortTitle">Wie anstrengend?</string>
-    <string id="RunEffortOf">$1$ von 10</string>
     <string id="RunEffort1">sehr leicht</string>
     <string id="RunEffort2">locker</string>
     <string id="RunEffort3">mittel</string>

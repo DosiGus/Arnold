@@ -1,29 +1,25 @@
 import Toybox.Graphics;
 import Toybox.Lang;
 
-// The rest (PRD 4.3) in the Instrument design: the last set at the top, the countdown as the one big value,
+// The rest (PRD 4.3) in the Instrument design: the heart rate and the last set at the top, the countdown as the one big value,
 // what comes next below it, at the bottom the key that ends the rest, a ring that runs down and ends at twelve o'clock.
-// Page 1 shows the heart rate instead of the countdown.
 module RestScreen {
     const WARN_COLOR_S as Number = 10;
 
-    function face(session as TrainingSession, heartRate as Number or Null, page as Number) as InstrumentFace {
+    function face(session as TrainingSession, heartRate as Number or Null) as InstrumentFace {
         var f = new InstrumentFace();
         var left = session.restRemaining();
         var warn = left <= WARN_COLOR_S;
-        f.top = [TrainingText.text(Rez.Strings.TrRest)] as Array<String>;
+        // "Rest · HR 118"; without a reading only "Rest"
+        var name = TrainingText.text(Rez.Strings.TrRest);
+        f.top = [heartRate == null ? name : name + " · " + SetScreen.heartText(heartRate)] as Array<String>;
         StrengthKeys.mark(f, session, Rez.Strings.WordNext);
-        if (page == 1) {
-            f.hero = heartRate == null ? SetScreen.DASH : (heartRate as Number).toString();
-            f.sub = TrainingText.text(Rez.Strings.UhrBpm);
-        } else {
-            f.hero = TrainingText.clock(left);
-            f.heroColor = warn ? SetScreen.WARN : Graphics.COLOR_WHITE;
-            f.sub = nextText(session);
-            var last = lastSet(session);
-            if (last != null) {
-                f.top.add(last as String);
-            }
+        f.hero = TrainingText.clock(left);
+        f.heroColor = warn ? SetScreen.WARN : Graphics.COLOR_WHITE;
+        f.sub = nextText(session);
+        var last = lastSet(session);
+        if (last != null) {
+            f.top.add(last as String);
         }
         // The time ring runs down: it ends at twelve o'clock, its length is what is left of the whole rest.
         f.ring = InstrumentFace.RING_TIME;

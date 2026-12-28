@@ -107,6 +107,9 @@
     <string id="MenuSkip">Skip exercise</string>
     <string id="MenuChange">Change exercise</string>
     <string id="MenuLoad">Change weight</string>
+    <string id="MenuReps">Change reps</string>
+    <string id="MenuLonger">Rest + 15 s</string>
+    <string id="MenuNoWarmup">Skip warm-up</string>
     <string id="PromptApplyRest">Apply to remaining sets?</string>
     <string id="EditReps">Reps</string>
     <string id="EditRepsPick">Choose reps</string>
@@ -234,7 +237,6 @@
     <string id="RunCorrectHint">UP, DOWN: 10 m · START: OK</string>
     <string id="RunCorrectTouch">− and +: 10 m · START: OK</string>
     <string id="RunEffortTitle">How hard was it?</string>
-    <string id="RunEffortOf">$1$ of 10</string>
     <string id="RunEffort1">very easy</string>
     <string id="RunEffort2">easy</string>
     <string id="RunEffort3">moderate</string>

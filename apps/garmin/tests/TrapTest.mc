@@ -12,7 +12,7 @@ function backFromThePreviewLeavesWithoutAQuestionAndWithoutATrace(logger as Logg
     var backend = new FakeBackend();
     rig.session.attachRecorder(new Recorder(rig.session.uuid, backend));
     var nav = FakeRunNav.catchQuestions();
-    new TrainingDelegate(rig.session, rig.sender).onBack();
+    StoppedRig.back(new TrainingDelegate(rig.session, rig.sender));
     FakeRunNav.release();
     Expect.equal(nav.said(), "pop");
     Expect.equal(backend.calls.size(), 0);
@@ -168,22 +168,22 @@ function backOnTheSummaryAsksToSaveOrDiscard(logger as Logger) as Boolean {
     rig.finishDay();
     var nav = FakeRunNav.catchQuestions();
     var keys = new TrainingDelegate(rig.session, rig.sender);
-    keys.onBack();
+    StoppedRig.back(keys);
     Expect.equal(nav.said(), "open");
     Expect.equal(nav.last().first(), 0);
     Expect.equal(nav.last().labels()[0], HomeScreen.text(Rez.Strings.RunSave));
     nav.last().onCancel();                                       // BACK: the summary again, nothing decided
     Test.assert(!rig.outbox.contains(rig.session.uuid) && rig.journal.activeId() != null);
-    keys.onBack();
+    StoppedRig.back(keys);
     nav.choose(1);                                               // discard asks once, "No" first
     Expect.equal(nav.last().labels()[0], HomeScreen.text(Rez.Strings.RunNo));
     nav.choose(0);
     Test.assert(rig.journal.activeId() != null);
-    keys.onBack();
+    StoppedRig.back(keys);
     nav.choose(0);
     Test.assert(rig.outbox.contains(rig.session.uuid));
     var opened = nav.choices.size();
-    keys.onBack();                                               // saved: it leaves
+    StoppedRig.back(keys);                                               // saved: it leaves
     Expect.equal(nav.choices.size(), opened);
     FakeRunNav.release();
     return true;
@@ -194,7 +194,7 @@ function discardingAWorkoutAsksExactlyOnce(logger as Logger) as Boolean {
     var rig = new PlayerRig(false);
     rig.finishDay();
     var nav = FakeRunNav.catchQuestions();
-    new TrainingDelegate(rig.session, rig.sender).onBack();
+    StoppedRig.back(new TrainingDelegate(rig.session, rig.sender));
     nav.choose(1);
     nav.choose(1);
     Expect.equal(nav.choices.size(), 2);
@@ -202,7 +202,7 @@ function discardingAWorkoutAsksExactlyOnce(logger as Logger) as Boolean {
     var other = new PlayerRig(false);
     other.toFirstSet();
     nav = FakeRunNav.catchQuestions();
-    new TrainingDelegate(other.session, other.sender).onBack();
+    StoppedRig.back(new TrainingDelegate(other.session, other.sender));
     StoppedRig.take(nav, Rez.Strings.RunDiscard);
     nav.choose(1);
     FakeRunNav.release();

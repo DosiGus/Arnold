@@ -8,6 +8,13 @@ import Toybox.WatchUi;
 
 (:test)
 module StoppedRig {
+    // The BACK key as the watch reports it: "back" first and, where that is refused, the key itself.
+    function back(keys as TrainingDelegate or MobilityDelegate or CardioDelegate) as Void {
+        if (!keys.onBack()) {
+            keys.backKey(WatchUi.KEY_ESC);
+        }
+    }
+
     // Takes the line `label` of the list that was opened last.
     function take(nav as FakeRunNav, label as ResourceId) as Void {
         var at = nav.last().labels().indexOf(HomeScreen.text(label));
@@ -44,11 +51,11 @@ function everyTrainingOpensTheSameMenuWhenItStops(logger as Logger) as Boolean {
     var strength = new PlayerRig(false);
     strength.toFirstSet();
     var keys = new TrainingDelegate(strength.session, strength.sender);
-    keys.onBack();
+    StoppedRig.back(keys);
     StoppedRig.check(nav.last(), false);                         // no set yet: nothing to save
     nav.last().onCancel();
     strength.setAndRest();
-    keys.onBack();
+    StoppedRig.back(keys);
     StoppedRig.check(nav.last(), true);
     Test.assert(nav.last().labels().size() <= 7);
     var run = new RunSim(null, 0, false);
@@ -74,7 +81,7 @@ function openingTheMenuLosesNothingOfASetARestOrAHold(logger as Logger) as Boole
     rig.toFirstSet();
     var keys = new TrainingDelegate(rig.session, rig.sender);
     rig.clock.now += 30;
-    keys.onBack();
+    StoppedRig.back(keys);
     rig.clock.now += 100;                                        // the menu stays open for a while
     nav.choose(0);
     rig.clock.now += 5;
@@ -82,7 +89,7 @@ function openingTheMenuLosesNothingOfASetARestOrAHold(logger as Logger) as Boole
     var set = rig.session.doneSets()[0];
     Expect.equal((set["b"] as Number) - (set["a"] as Number), 35);
     rig.clock.now += 20;                                         // the rest stands still too
-    keys.onBack();
+    StoppedRig.back(keys);
     rig.clock.now += 300;
     nav.last().onCancel();
     Expect.equal(rig.session.restRemaining(), 100);
@@ -92,7 +99,7 @@ function openingTheMenuLosesNothingOfASetARestOrAHold(logger as Logger) as Boole
     var plank = new TrainingDelegate(hold.session, PlayerRig.senderFor(hold.store, hold.clock));
     plank.pressStart();
     hold.clock.now += 12;
-    plank.onBack();
+    StoppedRig.back(plank);
     hold.clock.now += 60;
     nav.choose(0);
     Test.assert(hold.session.holdRunning());
@@ -112,7 +119,7 @@ function continueLaterKeepsTheWorkoutOpen(logger as Logger) as Boolean {
     var rig = new PlayerRig(false);
     rig.toFirstSet();
     rig.setAndRest();
-    new TrainingDelegate(rig.session, rig.sender).onBack();
+    StoppedRig.back(new TrainingDelegate(rig.session, rig.sender));
     StoppedRig.take(nav, Rez.Strings.StopLater);
     Expect.equal(nav.said(), "open,pop,pop");                    // the menu and the workout, no question
     Test.assert(rig.session.paused);
@@ -128,7 +135,7 @@ function endAndSaveOfAWorkoutNeedsNoSecondSave(logger as Logger) as Boolean {
     var rig = new PlayerRig(false);
     rig.toFirstSet();
     rig.setAndRest();
-    new TrainingDelegate(rig.session, rig.sender).onBack();
+    StoppedRig.back(new TrainingDelegate(rig.session, rig.sender));
     StoppedRig.take(nav, Rez.Strings.StopSave);
     Test.assert(rig.session.isFinished());
     Test.assert(!TrainingEnd.save(rig.session, rig.sender));     // the effort comes first
@@ -154,7 +161,7 @@ function discardInTheMenuAsksOnceAndNoComesBackToIt(logger as Logger) as Boolean
     var rig = new PlayerRig(false);
     rig.toFirstSet();
     rig.setAndRest();
-    new TrainingDelegate(rig.session, rig.sender).onBack();
+    StoppedRig.back(new TrainingDelegate(rig.session, rig.sender));
     var menu = nav.last();
     StoppedRig.take(nav, Rez.Strings.RunDiscard);
     Expect.equal(nav.last().labels()[0], HomeScreen.text(Rez.Strings.RunNo));
@@ -188,8 +195,8 @@ function changeExerciseHoldsWhatBelongsToTheExercise(logger as Logger) as Boolea
     Test.assert(!rig.session.paused);
     var change = nav.last();
     Expect.equal(change.title(), HomeScreen.text(Rez.Strings.MenuChange));
-    Expect.equal(change.labels()[0], HomeScreen.text(Rez.Strings.MenuLoad));
-    Test.assert(change.labels().size() <= 7);
+    Test.assert(StoppedRig.offers(change, Rez.Strings.MenuLoad));
+    Test.assert(change.labels().size() <= 8);
     Test.assert(!StoppedRig.offers(change, Rez.Strings.RunDiscard) && !StoppedRig.offers(change, Rez.Strings.StopSave));
     StoppedRig.take(nav, Rez.Strings.MenuUndo);
     Expect.equal(rig.session.setsDone(), 0);
@@ -200,7 +207,7 @@ function changeExerciseHoldsWhatBelongsToTheExercise(logger as Logger) as Boolea
     StoppedRig.take(nav, Rez.Strings.MenuRemoveSet);
     Expect.equal(rig.session.exercise().sets.size(), 3);
     // from "Stopped": the workout goes on, the other menu takes its place
-    keys.onBack();
+    StoppedRig.back(keys);
     StoppedRig.take(nav, Rez.Strings.StopChange);
     Test.assert(!rig.session.paused);
     Test.assert(nav.replaced instanceof ChangeChoices);
@@ -260,7 +267,7 @@ function mobilityEndsOnTheSameCardAndIsSavedFromTheMenu(logger as Logger) as Boo
     Expect.equal(f.left as String, "2");
     Expect.equal(f.right as String, "2");
     keys = new MobilityDelegate(whole.player);
-    keys.onBack();
+    StoppedRig.back(keys);
     Expect.equal(nav.last().labels()[0], HomeScreen.text(Rez.Strings.RunSave));
     nav.choose(1);
     nav.choose(1);
@@ -349,6 +356,27 @@ function theMenusFitTheDisplay(logger as Logger) as Boolean {
         view.onUpdate(dc);
         Test.assertMessage(dc.getTextWidthInPixels(list.labels()[k], Graphics.FONT_TINY) <= PairingLayout.bigWidth(dc), list.labels()[k]);
         view.move(1);
+    }
+    FakeRunNav.release();
+    return true;
+}
+
+// A watch without UP and DOWN has what those keys change in "Change exercise".
+(:test)
+function withoutUpAndDownTheMenuChangesRepetitionsAndRest(logger as Logger) as Boolean {
+    var rig = new PlayerRig(false);
+    rig.toFirstSet();
+    var nav = FakeRunNav.catchQuestions();
+    var keys = new TrainingDelegate(rig.session, rig.sender);
+    keys.onMenu();
+    Expect.equal(StoppedRig.offers(nav.last(), Rez.Strings.MenuReps), Touch.only());
+    Test.assert(!StoppedRig.offers(nav.last(), Rez.Strings.MenuLonger));
+    rig.session.confirmSet();
+    keys.onMenu();
+    Expect.equal(StoppedRig.offers(nav.last(), Rez.Strings.MenuLonger), Touch.only());
+    if (Touch.only()) {
+        StoppedRig.take(nav, Rez.Strings.MenuLonger);
+        Expect.equal(rig.session.restRemaining(), 135);
     }
     FakeRunNav.release();
     return true;

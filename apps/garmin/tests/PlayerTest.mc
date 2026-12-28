@@ -656,17 +656,16 @@ function trainingScreensShowWhatTheWorkoutNeeds(logger as Logger) as Boolean {
     Test.assertMessage(preview.find("3") != null, preview);
     Test.assertMessage(preview.find("Heute +2,5 kg") != null, preview);    // the server's hint, unchanged
     rig.toFirstSet();
-    var set = FaceText.joined(SetScreen.face(rig.session, 132, 0));
+    var set = FaceText.joined(SetScreen.face(rig.session));
     Test.assertMessage(set.find("|60|kg|8|Wdh.|") != null || set.find("|60|kg|8|reps|") != null, set);    // the weight is the main number
-    var page2 = FaceText.joined(SetScreen.face(rig.session, 132, 1));
-    Test.assertMessage(page2.find("132") != null, page2);
-    Test.assertMessage(page2.find("Letztes Mal|8 · 8 · 7|") != null, page2);    // the server's text, wrapped in two lines
-    var noPulse = FaceText.joined(SetScreen.face(rig.session, null, 1));
-    Test.assertMessage(noPulse.find("|–|") != null, noPulse);
-    Test.assertMessage(noPulse.find("|0|") == null, noPulse);
+    var notes = PlanScreens.joined(HintsScreen.lines(rig.session.exercise()));
+    Test.assertMessage(notes.find("Letztes Mal 8 · 8 · 7") != null, notes);    // the server's text
     rig.session.confirmSet();
-    var rest = FaceText.joined(RestScreen.face(rig.session, 90, 0));
+    var rest = FaceText.joined(RestScreen.face(rig.session, 90));
     Test.assertMessage(rest.find("2:00") != null, rest);
+    Test.assertMessage(rest.find("90") != null, rest);                          // the heart rate without another key
+    var noPulse = FaceText.joined(RestScreen.face(rig.session, null));
+    Test.assertMessage(noPulse.find("--") == null && noPulse.find("|0|") == null, noPulse);
     return true;
 }
 
@@ -676,16 +675,16 @@ function trainingScreensShowSidesAndOpenValues(logger as Logger) as Boolean {
     rig.toFirstSet();
     for (var i = 0; i < 3; i++) { rig.setAndRest(); }
     rig.session.confirmPreview();
-    var left = FaceText.joined(SetScreen.face(rig.session, null, 0));
+    var left = FaceText.joined(SetScreen.face(rig.session));
     Test.assertMessage(left.find(TrainingText.text(Rez.Strings.TrLeft)) != null, left);
     rig.setAndRest();
-    var right = FaceText.joined(SetScreen.face(rig.session, null, 0));
+    var right = FaceText.joined(SetScreen.face(rig.session));
     Test.assertMessage(right.find(TrainingText.text(Rez.Strings.TrRight)) != null, right);
     rig.setAndRest();
     rig.session.confirmPreview();
     rig.session.confirmSet();
     rig.session.confirmPreview();
-    var open = FaceText.joined(SetScreen.face(rig.session, null, 0));
+    var open = FaceText.joined(SetScreen.face(rig.session));
     Test.assertMessage(open.find(TrainingText.text(Rez.Strings.EditRepsPick)) != null, open);
     return true;
 }
@@ -696,17 +695,17 @@ function trainingViewDrawsEveryState(logger as Logger) as Boolean {
     var rig = new PlayerRig(false);
     PairingLayout.draw(dc, TrainingScreen.lines(dc, rig.session, null, null));    // preview
     rig.toFirstSet();
-    Instrument.draw(dc, TrainingScreen.face(rig.session, 140, 0));                // set
+    Instrument.draw(dc, TrainingScreen.face(rig.session, 140));                // set
     rig.session.confirmSet();
-    Instrument.draw(dc, TrainingScreen.face(rig.session, null, 0));               // rest
+    Instrument.draw(dc, TrainingScreen.face(rig.session, null));               // rest
     rig.clock.now += 112;
-    Instrument.draw(dc, TrainingScreen.face(rig.session, 99, 0));                 // rest, warning colour
+    Instrument.draw(dc, TrainingScreen.face(rig.session, 99));                 // rest, warning colour
     var long = PlayerRig.dayBody(false);
     PlayerRig.change(long, "cat", 0, "n", "Kurzhantel-Schrägbankdrücken eng mit Pause unten");
     var rig2 = new PlayerRig(false);
     rig2.session = TrainingSession.start(long, rig2.journal, rig2.clock, rig2.signals);
     rig2.session.confirmPreview();
-    Instrument.draw(dc, TrainingScreen.face(rig2.session, null, 0));              // long name
+    Instrument.draw(dc, TrainingScreen.face(rig2.session, null));              // long name
     var done = new PlayerRig(false);
     done.toFirstSet();
     for (var i = 0; i < 3; i++) { done.setAndRest(); }
@@ -734,8 +733,11 @@ function trainingDelegateFollowsTheKeys(logger as Logger) as Boolean {
     Expect.equal(rig.session.restRemaining(), 120);
     Test.assert(delegate.pressStart());                    // START ends the rest
     Expect.equal(rig.session.state, TrainingSession.STATE_SET);
-    Test.assert(delegate.pressDown());                  // DOWN on a set: reserved, changes nothing
+    Test.assert(delegate.pressDown());                  // DOWN on a set: one repetition less
     Expect.equal(rig.session.state, TrainingSession.STATE_SET);
+    Expect.equal((rig.session.currentSet() as PlannedSet).reps, 7);
+    Test.assert(delegate.pressUp());
+    Expect.equal((rig.session.currentSet() as PlannedSet).reps, 8);
     Test.assert(delegate.onMenu());
     Expect.equal(rig.journal.events(rig.session.uuid).size(), 1);   // only the one set confirmed with START
     return true;
@@ -1153,22 +1155,22 @@ function theSetScreenShowsTheHoldTargetAndThenTheCountdown(logger as Logger) as 
     var rig = new HoldRig(true);
     var s = rig.session;
     s.confirmPreview();
-    var waiting = SetScreen.face(s, null, 0);
+    var waiting = SetScreen.face(s);
     Expect.equal(waiting.right, "30");
     Expect.equal(waiting.rightUnit, WatchUi.loadResource(Rez.Strings.TrHoldUnit) as String);
     Test.assert(waiting.startMark);
     Test.assert(waiting.hero == null);
     s.startHold();
     rig.go(12);
-    var running = SetScreen.face(s, null, 0);
+    var running = SetScreen.face(s);
     Expect.equal(running.hero, "0:18");
     Expect.equal(running.sub, WatchUi.loadResource(Rez.Strings.TrHold) as String);
     Test.assert(running.ring == InstrumentFace.RING_TIME);
     Test.assert(running.startMark);                          // START ends it early, and the screen says so
     Expect.equal(running.bottom, StrengthKeys.hint(s, Rez.Strings.WordHoldEnd));
     rig.go(14);
-    Expect.equal(SetScreen.face(s, null, 0).hero, "0:04");   // the last seconds turn orange
-    Expect.equal(SetScreen.face(s, null, 0).heroColor, SetScreen.WARN);
+    Expect.equal(SetScreen.face(s).hero, "0:04");   // the last seconds turn orange
+    Expect.equal(SetScreen.face(s).heroColor, SetScreen.WARN);
     return true;
 }
 
@@ -1281,5 +1283,80 @@ function aSwappedExerciseHasNoRampOfTheOldOne(logger as Logger) as Boolean {
     Expect.equal(rig.session.exercise().exerciseId, "ex_d");
     var again = rig.restart() as TrainingSession;
     Expect.equal(again.state, TrainingSession.STATE_SET);
+    return true;
+}
+
+// ---- repetitions with UP and DOWN ----
+
+(:test)
+function theRepetitionsAreCorrectedWithTwoPressesAndSurviveARestart(logger as Logger) as Boolean {
+    var rig = new PlayerRig(false);
+    rig.toFirstSet();
+    var keys = new TrainingDelegate(rig.session, rig.sender);
+    keys.pressDown();                                            // 8 -> 7
+    Expect.equal(SetScreen.face(rig.session).right, "7");
+    keys.pressStart();
+    Expect.field(rig.session.doneSets()[0], "r", 7);
+    Expect.field(rig.session.doneSets()[0], "g", 60000);
+    Expect.equal(rig.session.exercise().sets[1].reps, 8);        // only this set
+    rig.session.endRest();
+    keys.pressUp();
+    keys.pressUp();
+    keys.pressUp();
+    var before = rig.journal.events(rig.session.uuid).size();
+    rig.clock.now += 2;
+    rig.session.tick();                                          // the presses are over: one event for all of them
+    Expect.equal(rig.journal.events(rig.session.uuid).size(), before + 1);
+    var again = rig.restart() as TrainingSession;                // cut off without a word
+    Expect.equal((again.currentSet() as PlannedSet).reps, 11);
+    Expect.equal((again.currentSet() as PlannedSet).loadG, 60000);
+    // "Stopped" right after a press keeps it too, and it never falls below one
+    keys.pressUp();
+    rig.session.pause();
+    again = rig.restart() as TrainingSession;
+    Expect.equal((again.currentSet() as PlannedSet).reps, 12);
+    again.continueWorkout();
+    for (var i = 0; i < 20; i++) {
+        again.changeReps(-1);
+    }
+    Expect.equal((again.currentSet() as PlannedSet).reps, 1);
+    return true;
+}
+
+(:test)
+function anUnknownWeightStaysUnknownWhenTheRepetitionsChange(logger as Logger) as Boolean {
+    var rig = new PlayerRig(false);
+    rig.toFirstSet();
+    rig.session.exercise().sets[0].loadG = null;
+    Test.assert(rig.session.changeReps(1));
+    rig.session.pause();
+    var again = rig.restart() as TrainingSession;
+    again.continueWorkout();
+    Expect.equal((again.currentSet() as PlannedSet).reps, 9);
+    Test.assert((again.currentSet() as PlannedSet).loadG == null);       // unknown, not 0
+    Test.assert(again.setNeedsInput());
+    // unknown repetitions have no number to change: they are chosen
+    again.exercise().sets[0].reps = null;
+    Test.assert(!again.changeReps(1));
+    // a hold changes by five seconds, and not while it runs
+    var hold = new HoldRig(true).session;
+    hold.confirmPreview();
+    Test.assert(hold.changeReps(1));
+    Expect.equal(hold.holdTarget(), 35);
+    hold.startHold();
+    Test.assert(!hold.changeReps(1));
+    Expect.equal(hold.holdTarget(), 35);
+    return true;
+}
+
+(:test)
+function theEffortIsFourLines(logger as Logger) as Boolean {
+    var lines = EffortScreen.lines(LayoutRig.dc(), 5);
+    Expect.equal(lines.size(), 4);
+    Expect.equal(lines[1].text, "5");
+    for (var i = 0; i < lines.size(); i++) {
+        Test.assert(i == 1 || lines[i].text.find("5") == null);          // the number stands there once
+    }
+    Test.assert(LayoutRig.fits(LayoutRig.dc(), lines));
     return true;
 }

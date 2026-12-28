@@ -322,7 +322,7 @@ function theCardioScreensFitTheDisplay(logger as Logger) as Boolean {
     Expect.equal(f.sub, HomeScreen.text(Rez.Strings.CardioHours) + " · " + Lang.format(HomeScreen.text(Rez.Strings.CardioOf), [120]));
     Instrument.draw(dc, f);
     s.finish();
-    PairingLayout.draw(dc, EffortScreen.named(dc, s.goal.name(), s.effort));
+    PairingLayout.draw(dc, EffortScreen.lines(dc, s.effort.value));
     s.answerEffort(null);
     Instrument.draw(dc, CardioScreen.end(s) as InstrumentFace);
     Test.assert(s.save());

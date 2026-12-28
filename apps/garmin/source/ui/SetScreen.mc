@@ -2,7 +2,7 @@ import Toybox.Graphics;
 import Toybox.Lang;
 
 // The set on screen (PRD 4.3) in the Instrument design: the exercise with "Set 2 of 4" at the top, weight | repetitions,
-// at the bottom the key that is due and what it does, a ring of one segment per set. Page 1 holds the heart rate and what was done last time.
+// at the bottom the key that is due and what it does, a ring of one segment per set. What was done last time is in the notes ("Change exercise").
 // The face is plain data (no dc), so tests read it.
 module SetScreen {
     const WARN as Number = 0xFFAA00;
@@ -10,28 +10,13 @@ module SetScreen {
     const HOLD_WARN_S as Number = 5;    // the last seconds of a hold turn orange
     const LINE_CHARS as Number = 16;   // what fits one grey line of the top on 218 px
 
-    // page 0: the set; page 1: heart rate and last time.
-    function face(session as TrainingSession, heartRate as Number or Null, page as Number) as InstrumentFace {
+    function face(session as TrainingSession) as InstrumentFace {
         var f = new InstrumentFace();
         var ex = session.exercise();
         var set = session.currentSet() as PlannedSet;
-        var extra = extraInfo(ex, set);
         f.ring = InstrumentFace.RING_SEGMENTS;
         f.segments = ex.sets.size();
         f.done = session.setIdx;
-        if (page == 1) {
-            heartPage(f, heartRate, ex.lastTime);
-            if (f.top.size() == 0) {
-                f.top = wrap(ex.name, LINE_CHARS);
-            }
-            showGoal(f, ex);
-            due(f, session, ex, set);
-            if (extra != null) {
-                f.bottom = extra;   // the arc still shows the key
-                f.bottomColor = Instrument.LABEL;
-            }
-            return f;
-        }
         heading(f, ex, set, session.setIdx + 1);
         due(f, session, ex, set);
         if (session.holdRunning()) {
@@ -60,8 +45,8 @@ module SetScreen {
     }
 
     // The exercise and which set of it. A short name leaves the second line to the set ("2 of 4 · pro Hantel") and the
-    // place above to the goal. A long name needs both lines: the set takes the place of the goal, which the second page
-    // shows as well.
+    // place above to the goal. A long name needs both lines: the set takes the place of the goal, which stands
+    // in the notes as well.
     function heading(f as InstrumentFace, ex as PlannedExercise, set as PlannedSet, number as Number) as Void {
         var total = ex.sets.size();
         var line = setLine(set, number, total);
@@ -136,35 +121,10 @@ module SetScreen {
         return ex.loadSuffix;
     }
 
-    // The second page of set and rest: the heart rate as the one big value, "-" without a reading (never 0).
-    function heartPage(f as InstrumentFace, heartRate as Number or Null, lastTime as String or Null) as Void {
-        f.top = lastTime == null ? [] as Array<String> : wrapLast(lastTime as String);
-        f.hero = heartRate == null ? DASH : (heartRate as Number).toString();
-        f.sub = TrainingText.text(Rez.Strings.UhrBpm);
-    }
-
     // "HR 132", or "HR --" without a reading (never 0).
     function heartText(heartRate as Number or Null) as String {
         var value = heartRate == null ? TrainingText.text(Rez.Strings.TrNoReading) : (heartRate as Number).toString();
         return Lang.format(TrainingText.text(Rez.Strings.TrHeartRate), [value]);
-    }
-
-    // "Letztes Mal 8 · 8 · 7": the words in the first line, the numbers in the second.
-    function wrapLast(text as String) as Array<String> {
-        for (var i = 1; i < text.length(); i++) {
-            var c = text.substring(i, i + 1) as String;
-            if ("0123456789".find(c) != null) {
-                var head = (text.substring(0, i) as String);
-                while (head.length() > 0 && (head.substring(head.length() - 1, head.length()) as String).equals(" ")) {
-                    head = head.substring(0, head.length() - 1) as String;
-                }
-                if (head.length() > 0 && head.length() <= LINE_CHARS) {
-                    return [head, ellipsize(text.substring(i, text.length()) as String, LINE_CHARS)] as Array<String>;
-                }
-                break;
-            }
-        }
-        return wrap(text, LINE_CHARS);
     }
 
     // A text in at most two lines of `max` characters, broken at a space; too long: the end is cut with "…".

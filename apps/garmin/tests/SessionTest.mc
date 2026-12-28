@@ -127,14 +127,14 @@ function theRestScreenNamesThePartnerAndThePreviewShowsTheShortRest(logger as Lo
     var s = rig.session;
     s.confirmPreview();
     rig.confirm(30);
-    var face = RestScreen.face(s, null, 0);
+    var face = RestScreen.face(s, null);
     var expected = Lang.format(WatchUi.loadResource(Rez.Strings.UhrThenExercise) as String, ["Rudern"]);
     Expect.equal(face.sub, expected);
     rig.next();
     rig.confirm(30);
     rig.next();                                   // back at A, the second set
     rig.confirm(30);
-    Expect.equal(RestScreen.face(s, null, 0).sub, expected);
+    Expect.equal(RestScreen.face(s, null).sub, expected);
     Expect.equal(s.restAfter(0, 0), 60);          // what the preview of A shows
     Expect.equal(s.restAfter(1, 0), 90);
     return true;

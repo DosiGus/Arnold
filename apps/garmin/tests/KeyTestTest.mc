@@ -10,8 +10,11 @@ function noOtherBuildHasTheSwitch(logger as Logger) as Boolean {
     var rig = new PlayerRig(false);
     rig.toFirstSet();
     Test.assert(!StrengthKeys.nextOnBack(rig.session));
-    Test.assert(!new TrainingDelegate(rig.session, rig.sender).backKey(WatchUi.KEY_ESC));
-    Expect.equal(rig.session.setsDone(), 0);
+    var nav = FakeRunNav.catchQuestions();
+    StoppedRig.back(new TrainingDelegate(rig.session, rig.sender));
+    Expect.equal(rig.session.setsDone(), 0);                     // BACK stops, it confirms nothing
+    Expect.equal(nav.last().title(), HomeScreen.text(Rez.Strings.RunPaused));
+    FakeRunNav.release();
     return true;
 }
 
@@ -78,11 +81,11 @@ function withTheSwitchBackGoesOnAndStartLeaves(logger as Logger) as Boolean {
     Test.assert(!keys.onBack());
     Expect.equal(rig.session.setsDone(), 0);
     Expect.equal(nav.calls.size(), 0);
-    // the swipe that follows is taken and turns the page, never a set, never the end of the app
+    // the swipe that follows is taken and does nothing, never a set, never the end of the app
     Test.assert(keys.swipe(WatchUi.SWIPE_RIGHT));
     Test.assert(keys.swipe(WatchUi.SWIPE_RIGHT));
     Expect.equal(rig.session.setsDone(), 0);
-    var face = SetScreen.face(rig.session, null, 0);
+    var face = SetScreen.face(rig.session);
     Test.assert(face.backMark && !face.startMark);
     Test.assert((face.bottom as String).find("BACK: ") == 0);
     // the key: set done, rest over
@@ -113,9 +116,8 @@ function theSwitchOffChangesNothing(logger as Logger) as Boolean {
     var rig = new PlayerRig(false);
     rig.toFirstSet();
     var keys = new TrainingDelegate(rig.session, rig.sender);
-    Test.assert(!keys.backKey(WatchUi.KEY_ESC));
+    StoppedRig.back(keys);
     Expect.equal(rig.session.setsDone(), 0);
-    Test.assert(keys.onBack());
     Expect.equal(nav.last().title(), HomeScreen.text(Rez.Strings.RunPaused));
     nav.choose(0);
     Test.assert(keys.pressStart());

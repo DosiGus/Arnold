@@ -40,6 +40,9 @@ class TrainingSession {
 
     const SUPERSET_INTRA_REST_S as Number = 60;   // F36: the rest between the two exercises of a superset
     const REST_STEP_S as Number = 15;
+    const HOLD_STEP_S as Number = 5;     // UP and DOWN on a hold: its seconds
+    const REPS_MAX as Number = 999;
+    const REPS_SETTLE_S as Number = 2;   // several presses in a row are one journal event
     const REST_MAX_S as Number = 900;
     const WARN_BEFORE_END_S as Number = 10;
     const LATE_SIGNAL_LIMIT_S as Number = 20;   // a rest that ended longer ago ends silently
@@ -54,6 +57,7 @@ class TrainingSession {
     var paused as Boolean;
     var saveWhenDone as Boolean = false;   // ended with "End and save": saved without another key (TrainingEnd)
 
+    private var _repsAt as Number = 0;     // when UP or DOWN last changed the repetitions and the journal does not know it yet; 0: it does
     private var _ran as Number = 0;        // at the last pause: seconds of the set and of the hold on screen
     private var _held as Number = 0;
     private var _journal as Journal;
@@ -446,6 +450,42 @@ class TrainingSession {
         return hasSetsAfter(setIdx);
     }
 
+    // UP and DOWN on a set: one repetition (5 s of a hold) more or less, for this set only. A weight that is unknown stays
+    // unknown. False when there is no number to change. The journal gets the result once the presses are over
+    // (tick) or before whatever comes next (record, pause).
+    function changeReps(direction as Number) as Boolean {
+        var set = currentSet();
+        if (state != STATE_SET || paused || holdRunning() || set == null || (set as PlannedSet).reps == null) {
+            return false;
+        }
+        var step = isHoldSet() ? HOLD_STEP_S : 1;
+        var reps = ((set as PlannedSet).reps as Number) + direction * step;
+        if (reps < step) {
+            reps = (set as PlannedSet).reps as Number < step ? (set as PlannedSet).reps as Number : step;
+        }
+        plan.exercises[exIdx].sets[setIdx].reps = reps > REPS_MAX ? REPS_MAX : reps;
+        _repsAt = _clock.nowSeconds();
+        return true;
+    }
+
+    hidden function keepReps() as Void {
+        if (_repsAt == 0) {
+            return;
+        }
+        var set = currentSet();
+        if (set == null) {
+            _repsAt = 0;
+            return;
+        }
+        var event = { "k" => Journal.EVENT_ADJUST, "e" => exIdx, "s" => setIdx, "r" => set.reps, "d" => 0, "a" => _repsAt, "b" => _repsAt };
+        if (set.loadG != null) {
+            event["g"] = set.loadG;
+        }
+        _repsAt = 0;
+        record(event);
+        saveHead();
+    }
+
     // The values chosen on the adjust screen for the set on screen; `forLater` also
     // changes the sets after it in this exercise. The change is journaled first.
     function adjustSet(reps as Number, loadG as Number, forLater as Boolean) as Boolean {
@@ -655,6 +695,7 @@ class TrainingSession {
                 return true;
             }
         }
+        keepReps();
         place(STATE_FINISHED, plan.exercises.size(), 0, _clock.nowSeconds(), 0);
         return true;
     }
@@ -848,6 +889,9 @@ class TrainingSession {
         if (holdRunning()) {
             return tickHold();
         }
+        if (_repsAt > 0 && _clock.nowSeconds() - _repsAt >= REPS_SETTLE_S) {
+            keepReps();
+        }
         if (state != STATE_REST || paused) {
             return false;
         }
@@ -883,6 +927,7 @@ class TrainingSession {
         if (paused || state == STATE_FINISHED) {
             return;
         }
+        keepReps();
         if (state == STATE_REST) {
             _head["rm"] = restRemaining();
         }
@@ -1056,12 +1101,13 @@ class TrainingSession {
         var last = (event["d"] as Number) == 1 ? sets.size() - 1 : first;
         for (var i = first; i <= last && i < sets.size(); i++) {
             sets[i].reps = event["r"] as Number;
-            sets[i].loadG = event["g"] as Number;
+            sets[i].loadG = event["g"] instanceof Number ? event["g"] as Number : null;
         }
     }
 
     // Appends an event to the journal, then counts it in the head (the caller's next place() saves it).
     hidden function record(event as Dictionary) as Void {
+        keepReps();
         var n = _head["n"] as Number;
         if (_draft == null) {
             _journal.appendEvent(uuid, n, event);   // of a draft: with begin()

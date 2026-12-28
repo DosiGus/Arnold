@@ -116,11 +116,10 @@ function setRestAndEditScreensAreBigAndFit(logger as Logger) as Boolean {
     // set (weight is the main number)
     rig.session.confirmPreview();
     // (set and rest are Instrument faces now: they draw with the numeral fonts; see InstrumentFaceTest)
-    Instrument.draw(dc, SetScreen.face(rig.session, 132, 0));
-    Instrument.draw(dc, SetScreen.face(rig.session, 132, 1));
+    Instrument.draw(dc, SetScreen.face(rig.session));
     rig.session.confirmSet();
-    Instrument.draw(dc, RestScreen.face(rig.session, null, 0));
-    Instrument.draw(dc, RestScreen.face(rig.session, null, 1));
+    Instrument.draw(dc, RestScreen.face(rig.session, null));
+    Instrument.draw(dc, RestScreen.face(rig.session, 188));
     // adjust (reps and weight)
     rig.session.endRest();
     var adjust = new SetAdjust(rig.session.currentSet() as PlannedSet, rig.session.exercise(), SetAdjust.FIELD_REPS);
@@ -229,11 +228,8 @@ function exerciseNameIsOnTopOfSetRestAndEditScreens(logger as Logger) as Boolean
         var prefix = names[i].substring(0, 3) as String;
         var tag = names[i] + " on " + dc.getWidth() + " px";
         rig.session.confirmPreview();
-        var set = SetScreen.face(rig.session, 132, 0);
+        var set = SetScreen.face(rig.session);
         Test.assertMessage(NameRig.faceNameOnTop(dc, set, cut, prefix), "set " + tag);
-        // heart rate unknown: the name is still there
-        var noHeart = SetScreen.face(rig.session, null, 0);
-        Test.assertMessage(NameRig.faceNameOnTop(dc, noHeart, cut, prefix), "set no heart " + tag);
         Instrument.draw(dc, set);
         // edit
         var adjust = new SetAdjust(rig.session.currentSet() as PlannedSet, rig.session.exercise(), SetAdjust.FIELD_REPS);
@@ -242,7 +238,7 @@ function exerciseNameIsOnTopOfSetRestAndEditScreens(logger as Logger) as Boolean
         Test.assertMessage(LayoutRig.mainNumbersAreBig(dc, edit) && LayoutRig.fits(dc, edit), "edit big+fits " + tag);
         // rest after a set of the same exercise: the name of the exercise the rest belongs to
         rig.session.confirmSet();
-        var rest = RestScreen.face(rig.session, null, 0);
+        var rest = RestScreen.face(rig.session, null);
         Test.assertMessage(rest.top[0].equals(TrainingText.text(Rez.Strings.TrRest)), "rest title " + tag);
         Test.assertMessage(rest.bottom != null && (rest.bottom as String).length() <= 16, "rest bottom " + tag);
         Instrument.draw(dc, rest);
@@ -261,7 +257,7 @@ function restBeforeTheNextExerciseShowsBothNames(logger as Logger) as Boolean {
     rig.session.confirmSet();   // last set of the first exercise: the rest belongs to it, the next exercise comes after
     Test.assert(rig.session.state == TrainingSession.STATE_REST);
     Test.assert(!rig.session.nextIsSameExercise());
-    var face = RestScreen.face(rig.session, 120, 0);
+    var face = RestScreen.face(rig.session, 120);
     var width = Instrument.scale(dc, Instrument.CARD_TITLE_WIDTH);
     var drawn = Instrument.fitText(dc, face.sub as String, Graphics.FONT_SMALL, Graphics.FONT_TINY, width);   // as drawHero does
     logger.debug(dc.getWidth() + " px next: " + drawn);
@@ -275,11 +271,11 @@ function restBeforeTheNextExerciseShowsBothNames(logger as Logger) as Boolean {
 function swappedExerciseShowsTheNewName(logger as Logger) as Boolean {
     var rig = NameRig.rig("Bankdrücken", "Rudern");
     rig.toFirstSet();
-    var before = SetScreen.face(rig.session, null, 0);
+    var before = SetScreen.face(rig.session);
     Test.assert(before.top[0].find("Bankdrücken") == 0);
     var swapped = rig.session.exercise();
     swapped.name = "Fliegende";
-    var after = SetScreen.face(rig.session, null, 0);
+    var after = SetScreen.face(rig.session);
     Test.assert(after.top[0].find("Fliegende") == 0);
     return true;
 }

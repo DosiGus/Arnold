@@ -72,7 +72,7 @@ class TrainingView extends WatchUi.View {
         }
         if (_session.state == TrainingSession.STATE_SET || _session.state == TrainingSession.STATE_REST) {
             SummaryScroll.first = 0;
-            drawWithMenu(dc, TrainingScreen.face(_session, LiveHeart.current(), TrainingPages.current(_session)));
+            drawWithMenu(dc, TrainingScreen.face(_session, LiveHeart.current()));
             return;
         }
         if (_session.isFinished()) {
@@ -110,35 +110,15 @@ module SummaryScroll {
     }
 }
 
-// Which page of the set or rest is shown: 0 the values, 1 the heart rate (and last time).
-// Back to page 0 whenever the set, the exercise or the state changes.
-module TrainingPages {
-    var page as Number = 0;
-    var _key as Number = -1;
-
-    function current(session as TrainingSession) as Number {
-        var key = session.state * 10000 + session.exIdx * 100 + session.setIdx;
-        if (key != _key) {
-            _key = key;
-            page = 0;
-        }
-        return page;
-    }
-
-    function toggle(session as TrainingSession) as Void {
-        page = current(session) == 0 ? 1 : 0;
-    }
-}
-
 // Which screen belongs to which state.
 module TrainingScreen {
 
     // The Instrument face of a set or a rest.
-    function face(session as TrainingSession, heartRate as Number or Null, page as Number) as InstrumentFace {
+    function face(session as TrainingSession, heartRate as Number or Null) as InstrumentFace {
         if (session.state == TrainingSession.STATE_SET) {
-            return SetScreen.face(session, heartRate, page);
+            return SetScreen.face(session);
         }
-        return RestScreen.face(session, heartRate, page);
+        return RestScreen.face(session, heartRate);
     }
 
     function lines(dc as Dc, session as TrainingSession, heartRate as Number or Null, sender as OutboxSender or Null) as Array<PairingLine> {

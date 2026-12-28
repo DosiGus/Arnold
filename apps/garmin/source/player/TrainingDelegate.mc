@@ -1,17 +1,14 @@
 import Toybox.Lang;
-import Toybox.System;
 import Toybox.WatchUi;
 
 // Buttons of the training (UMSETZUNG 7.4, 07 D-32): START confirms, BACK stops a workout that has begun ("Stopped",
-// TrainingMenus.mc) and leaves one that was only looked at, UP and DOWN change the rest by 15 s, UP held is "Change
-// exercise" (GAR-B3-05; UP and DOWN on a set are the correction and adjust screens, also GAR-B3-05).
-// Touch: a tap never confirms a set, a rest or a warm-up step; swipes do what UP and DOWN do, on a rest up is longer.
+// TrainingMenus.mc) and leaves one that was only looked at, UP and DOWN change the value on screen (one repetition, 15 s
+// of rest), UP held is "Change exercise".
+// Touch: while the workout runs taps and swipes do nothing; the menu dots open "Change exercise", which has the
+// changes for watches without UP and DOWN.
 class TrainingDelegate extends TouchDelegate {
     private var _session as TrainingSession;
     private var _sender as OutboxSender;
-    private var _downSince as Number = -1;   // when DOWN went down (ms); a long press turns the page
-
-    const LONG_PRESS_MS as Number = 500;
 
     function initialize(session as TrainingSession, sender as OutboxSender) {
         TouchDelegate.initialize();
@@ -57,18 +54,24 @@ class TrainingDelegate extends TouchDelegate {
             Ask.screens().pop();   // only looked at: nothing began, nothing stays
             return true;
         }
-        // Key test: "back" is refused, because a swipe to the right is "back" too. The watch then reports what it really
-        // was: the key (onKey), which goes on, or the swipe, which confirms nothing.
-        return StrengthKeys.nextOnBack(_session) ? false : stop();
+        // A swipe to the right is "back" too, so "back" is refused where there are swipes and where BACK goes on (key
+        // test). The watch then reports what it really was: the key (onKey), or the swipe, which does nothing.
+        return StrengthKeys.nextOnBack(_session) || Touch.screen() ? false : stop();
     }
 
     function onKey(event as WatchUi.KeyEvent) as Boolean {
         return backKey(event.getKey()) || TouchDelegate.onKey(event);
     }
 
-    // The BACK key itself while it is the key that goes on.
+    // The BACK key itself while a workout runs, where onBack refused "back".
     function backKey(code as WatchUi.Key) as Boolean {
-        return code == WatchUi.KEY_ESC && StrengthKeys.nextOnBack(_session) ? next() : false;
+        if (code != WatchUi.KEY_ESC || _session.isDraft() || _session.isFinished()) {
+            return false;
+        }
+        if (StrengthKeys.nextOnBack(_session)) {
+            return next();
+        }
+        return Touch.screen() ? stop() : false;
     }
 
     // Stops a workout that has begun: the time stands still and the menu says what can happen now.
@@ -81,15 +84,6 @@ class TrainingDelegate extends TouchDelegate {
         _session.pause();
         Ask.screens().openChoices(new StrengthStopped(_session, Ask.screens()));
         return true;
-    }
-
-    // The second page of set and rest (heart rate, last time): DOWN held, or a swipe on a touch watch.
-    // UP and DOWN pressed short keep their meaning (set list, adjust, rest +/- 15 s).
-    function onKeyPressed(event as WatchUi.KeyEvent) as Boolean {
-        if (event.getKey() == WatchUi.KEY_DOWN) {
-            _downSince = System.getTimer();
-        }
-        return false;
     }
 
     // Holding the display opens the menu where no dots can be shown (preview, the summary as text).
@@ -110,23 +104,7 @@ class TrainingDelegate extends TouchDelegate {
         return isRunning() || (_session.isFinished() && _sender.phaseOf(_session.uuid) == OutboxSender.PHASE_NONE);
     }
 
-    hidden function turnPage() as Boolean {
-        if (_session.state != TrainingSession.STATE_SET && _session.state != TrainingSession.STATE_REST) {
-            return false;
-        }
-        TrainingPages.toggle(_session);
-        WatchUi.requestUpdate();
-        return true;
-    }
-
     function pressDown() as Boolean {
-        if (_downSince >= 0 && System.getTimer() - _downSince >= LONG_PRESS_MS) {
-            _downSince = -1;
-            if (turnPage()) {
-                return true;
-            }
-        }
-        _downSince = -1;
         if (_session.isFinished()) {
             SummaryScroll.by(1);   // the summary scrolls (found on a Forerunner 255, 15.11.2026)
             WatchUi.requestUpdate();
@@ -138,10 +116,7 @@ class TrainingDelegate extends TouchDelegate {
             return true;
         }
         if (_session.state == TrainingSession.STATE_SET) {
-            if (!_session.holdRunning()) {
-                EditLauncher.open(_session);   // not while a hold counts down
-            }
-            return true;
+            return changeReps(-1);
         }
         return adjustRest(-_session.REST_STEP_S);
     }
@@ -158,10 +133,7 @@ class TrainingDelegate extends TouchDelegate {
             return true;
         }
         if (_session.state == TrainingSession.STATE_SET) {
-            if (!_session.holdRunning()) {
-                SetList.open(_session);
-            }
-            return true;
+            return changeReps(1);
         }
         return adjustRest(_session.REST_STEP_S);
     }
@@ -212,6 +184,15 @@ class TrainingDelegate extends TouchDelegate {
         }
     }
 
+    // One repetition more or less for the set on screen. An unknown number is chosen on the adjust screen.
+    hidden function changeReps(direction as Number) as Boolean {
+        if (!_session.changeReps(direction) && !_session.holdRunning()) {
+            EditLauncher.open(_session);
+        }
+        WatchUi.requestUpdate();
+        return true;
+    }
+
     hidden function adjustRest(delta as Number) as Boolean {
         if (_session.state == TrainingSession.STATE_REST) {
             _session.adjustRest(delta);
@@ -229,12 +210,12 @@ class TrainingDelegate extends TouchDelegate {
         return isRunning() ? true : next();
     }
 
-    // Left turns the page (right is BACK on every watch); on a rest up is longer. Otherwise as UP and DOWN.
+    // Taken and ignored while the workout runs (never left to the watch, which would leave). Otherwise as UP and DOWN.
     function swipe(direction as WatchUi.SwipeDirection) as Boolean {
-        if (direction == WatchUi.SWIPE_LEFT || direction == WatchUi.SWIPE_RIGHT) {
-            return turnPage() || StrengthKeys.nextOnBack(_session);   // key test: never left to the watch, which would leave
+        if (isRunning() || StrengthKeys.nextOnBack(_session)) {
+            return true;
         }
-        return _session.state == TrainingSession.STATE_REST ? swipeStep(direction) : TouchDelegate.swipe(direction);
+        return TouchDelegate.swipe(direction);
     }
 }
 

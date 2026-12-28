@@ -105,13 +105,13 @@ class EditDelegate extends TouchDelegate {
     }
 }
 
-// Opens the adjust screen on a set of the exercise on screen: the set on screen (DOWN, START
+// Opens the adjust screen on a set of the exercise on screen: the set on screen (START
 // on an open value) or one picked in the list of sets. A confirmed set is corrected.
 module EditLauncher {
     function open(session as TrainingSession) as Void {
         if (session.state == TrainingSession.STATE_SET) {
-            var adjust = make(session, session.setIdx);
-            WatchUi.pushView(new EditView(session, adjust), new EditDelegate(session, adjust), WatchUi.SLIDE_LEFT);
+            var screen = reps(session);
+            WatchUi.pushView(screen[0], screen[1], WatchUi.SLIDE_LEFT);
         }
     }
 
@@ -122,6 +122,12 @@ module EditLauncher {
         }
         var target = session.setIdx + 1;
         return session.state == TrainingSession.STATE_REST && target < session.exercise().sets.size() && session.doneSet(target) == null ? target : -1;
+    }
+
+    // The adjust screen on the set on screen, repetitions first.
+    function reps(session as TrainingSession) as [WatchUi.Views, WatchUi.InputDelegates] {
+        var adjust = make(session, session.setIdx);
+        return [new EditView(session, adjust), new EditDelegate(session, adjust)];
     }
 
     // The adjust screen that starts on the weight (unknown repetitions are still asked for first).

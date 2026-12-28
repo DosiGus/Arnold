@@ -344,13 +344,13 @@ module GalleryRig {
         if (index == 10 || index == 11) {
             session.confirmSet();
             clock.now += index == 10 ? 32 : 112;
-            return RestScreen.face(session, 98, 0);
+            return RestScreen.face(session, 98);
         }
         if (index != 9) {
             session.confirmSet();     // set 1 is done, the screen shows set 2
             session.endRest();
         }
-        return SetScreen.face(session, 132, index == 12 ? 1 : 0);
+        return SetScreen.face(session);
     }
 }
 

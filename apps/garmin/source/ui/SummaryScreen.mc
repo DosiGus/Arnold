@@ -185,36 +185,28 @@ class EffortFlow {
     }
 }
 
+// The same four lines after every training: the question, the number, its word, the keys.
 module EffortScreen {
-    function lines(dc as Dc, session as TrainingSession, flow as EffortFlow) as Array<PairingLine> {
-        return named(dc, session.plan.dayName, flow);
-    }
-
-    // The same question for any training with a name (a cardio session).
-    function named(dc as Dc, name as String, flow as EffortFlow) as Array<PairingLine> {
+    function lines(dc as Dc, value as Number) as Array<PairingLine> {
         var out = [] as Array<PairingLine>;
-        out.add(new PairingLine(TrainingText.shortName(name, 20), Graphics.FONT_XTINY, Instrument.LABEL));
-        out.add(new PairingLine(TrainingText.text(Rez.Strings.RunEffortTitle), Graphics.FONT_TINY, Graphics.COLOR_WHITE));
-        out.add(PairingLayout.stepLine(dc, flow.value.toString(), Graphics.COLOR_WHITE));
-        out.add(new PairingLine(RunEffort.word(flow.value), Graphics.FONT_MEDIUM, Graphics.COLOR_WHITE));
-        out.add(new PairingLine(Lang.format(TrainingText.text(Rez.Strings.RunEffortOf), [flow.value]), Graphics.FONT_XTINY, Instrument.LABEL).skippable());
-        out.add(new PairingLine(TrainingText.text(Rez.Strings.RunEffortHint), Graphics.FONT_XTINY, Instrument.TRACK).skippable());
+        out.add(new PairingLine(TrainingText.text(Rez.Strings.RunEffortTitle), Graphics.FONT_TINY, Instrument.LABEL));
+        out.add(PairingLayout.stepLine(dc, value.toString(), Graphics.COLOR_WHITE));
+        out.add(new PairingLine(RunEffort.word(value), Graphics.FONT_MEDIUM, Graphics.COLOR_WHITE));
+        out.add(new PairingLine(TrainingText.text(Rez.Strings.RunEffortHint), Graphics.FONT_XTINY, Instrument.LABEL).skippable());
         return out;
     }
 }
 
 class EffortView extends WatchUi.View {
-    private var _session as TrainingSession;
     private var _flow as EffortFlow;
 
-    function initialize(session as TrainingSession, flow as EffortFlow) {
+    function initialize(flow as EffortFlow) {
         View.initialize();
-        _session = session;
         _flow = flow;
     }
 
     function onUpdate(dc as Dc) as Void {
-        PairingLayout.draw(dc, EffortScreen.lines(dc, _session, _flow));
+        PairingLayout.draw(dc, EffortScreen.lines(dc, _flow.value));
         Instrument.keyArc(dc, false);
         Touch.drawSteps(dc);
     }
@@ -269,6 +261,6 @@ class EffortDelegate extends TouchDelegate {
 module EffortLauncher {
     function open(session as TrainingSession) as Void {
         var flow = new EffortFlow();
-        WatchUi.pushView(new EffortView(session, flow), new EffortDelegate(session, flow), WatchUi.SLIDE_LEFT);
+        WatchUi.pushView(new EffortView(flow), new EffortDelegate(session, flow), WatchUi.SLIDE_LEFT);
     }
 }

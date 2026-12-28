@@ -86,7 +86,7 @@ class CardioView extends WatchUi.View {
         if (_session.phase == CardioSession.PH_RUN) {
             Instrument.draw(dc, CardioScreen.face(_session, LiveHeart.current()));
         } else if (_session.phase == CardioSession.PH_EFFORT) {
-            PairingLayout.draw(dc, EffortScreen.named(dc, _session.goal.name(), _session.effort));
+            PairingLayout.draw(dc, EffortScreen.lines(dc, _session.effort.value));
             Instrument.keyArc(dc, false);
             Touch.drawSteps(dc);
         } else {

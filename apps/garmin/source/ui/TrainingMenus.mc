@@ -58,6 +58,16 @@ class ChangeChoices extends RunChoices {
     function initialize(session as TrainingSession, nav as RunNav) {
         RunChoices.initialize(nav);
         _session = session;
+        // What UP and DOWN change directly, for watches without them.
+        if (Touch.only() && session.state == TrainingSession.STATE_REST) {
+            add(:longer, Rez.Strings.MenuLonger);
+        }
+        if (Touch.only() && session.state == TrainingSession.STATE_SET) {
+            add(:reps, Rez.Strings.MenuReps);
+        }
+        if (Touch.only() && session.state == TrainingSession.STATE_WARMUP) {
+            add(:noWarmup, Rez.Strings.MenuNoWarmup);
+        }
         if (EditLauncher.loadTarget(session) >= 0) {
             add(:load, Rez.Strings.MenuLoad);
         }
@@ -114,6 +124,8 @@ class ChangeChoices extends RunChoices {
     function pick(id as Symbol) as Void {
         if (id == :load) {
             _nav.replaceView(EditLauncher.load(_session));
+        } else if (id == :reps) {
+            _nav.replaceView(EditLauncher.reps(_session));
         } else if (id == :sets) {
             _nav.replaceMenu(SetList.build(_session), new SetListDelegate(_session));
         } else if (id == :swap) {
@@ -132,6 +144,10 @@ class ChangeChoices extends RunChoices {
                 _session.removeLastSet();
             } else if (id == :skip) {
                 _session.skipExercise();
+            } else if (id == :longer) {
+                _session.adjustRest(_session.REST_STEP_S);
+            } else if (id == :noWarmup) {
+                _session.skipWarmup();
             }
             _nav.pop();
         }

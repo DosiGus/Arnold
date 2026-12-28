@@ -126,10 +126,25 @@ module TouchChecks {
         Expect.equal(rig.session.state, TrainingSession.STATE_REST);
         Test.assert(delegate.touch(c, c));
         Expect.equal(rig.session.state, TrainingSession.STATE_REST);
-        Test.assert(delegate.swipe(WatchUi.SWIPE_UP));      // up is longer
-        Expect.equal(rig.session.restRemaining(), 135);
-        Test.assert(delegate.swipe(WatchUi.SWIPE_DOWN));
+        TouchChecks.swipesDoNothing(rig, delegate);
         Expect.equal(rig.session.restRemaining(), 120);
+        rig.session.endRest();
+        TouchChecks.swipesDoNothing(rig, delegate);
+        Expect.equal((rig.session.currentSet() as PlannedSet).reps, 8);
+        Expect.equal(rig.session.setsDone(), 1);
+    }
+
+    // Taken, so the watch does not act on them, and nothing happens: no page, no value, no menu.
+    function swipesDoNothing(rig as PlayerRig, delegate as TrainingDelegate) as Void {
+        var state = rig.session.state;
+        var nav = FakeRunNav.catchQuestions();
+        var all = [WatchUi.SWIPE_UP, WatchUi.SWIPE_DOWN, WatchUi.SWIPE_LEFT, WatchUi.SWIPE_RIGHT] as Array<WatchUi.SwipeDirection>;
+        for (var i = 0; i < all.size(); i++) {
+            Test.assert(delegate.swipe(all[i]));
+        }
+        Expect.equal(rig.session.state, state);
+        Expect.equal(nav.calls.size(), 0);
+        FakeRunNav.release();
     }
 
     function values(only as Boolean) as Void {

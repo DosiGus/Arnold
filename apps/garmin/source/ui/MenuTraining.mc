@@ -83,7 +83,7 @@ class AddExerciseDelegate extends WatchUi.Menu2InputDelegate {
     }
 }
 
-// The notes of the exercise on screen: the progression hint, last time, the plan's own note.
+// The notes of the exercise on screen: the progression hint, the goal, last time, the plan's own note.
 class HintsView extends WatchUi.View {
     private var _session as TrainingSession;
 
@@ -103,6 +103,10 @@ module HintsScreen {
         out.add(new PairingLine(ex.name, Graphics.FONT_XTINY, Instrument.LABEL));
         if (ex.hint != null) {
             out.add(new PairingLine(ex.hint as String, Graphics.FONT_SMALL, Graphics.COLOR_WHITE));
+        }
+        var goal = TrainingText.goalText(ex);
+        if (goal != null) {
+            out.add(new PairingLine(goal as String, Graphics.FONT_XTINY, Graphics.COLOR_WHITE));
         }
         if (ex.lastTime != null) {
             out.add(new PairingLine(ex.lastTime as String, Graphics.FONT_XTINY, Graphics.COLOR_WHITE));
