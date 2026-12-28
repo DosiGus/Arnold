@@ -261,10 +261,11 @@ function restBeforeTheNextExerciseShowsBothNames(logger as Logger) as Boolean {
     Test.assert(rig.session.state == TrainingSession.STATE_REST);
     Test.assert(!rig.session.nextIsSameExercise());
     var face = RestScreen.face(rig.session, 120, 0);
-    var bottom = face.bottom as String;
-    logger.debug(dc.getWidth() + " px bottom: " + bottom);
-    Test.assertMessage(bottom.find("Überz") != null, "next exercise name on the rest screen");
-    Test.assertMessage(dc.getTextWidthInPixels(bottom, Graphics.FONT_TINY) <= Instrument.scale(dc, 190), "next name width");
+    var width = Instrument.scale(dc, Instrument.CARD_TITLE_WIDTH);
+    var drawn = Instrument.fitText(dc, face.sub as String, Graphics.FONT_SMALL, Graphics.FONT_TINY, width);   // as drawHero does
+    logger.debug(dc.getWidth() + " px next: " + drawn);
+    Test.assertMessage(drawn.find("Überz") != null, "next exercise name on the rest screen");
+    Test.assertMessage(dc.getTextWidthInPixels(drawn, Graphics.FONT_TINY) <= width, "next name width");
     Instrument.draw(dc, face);
     return true;
 }
@@ -297,26 +298,6 @@ function ellipsizeKeepsUmlautsWholeAndFits(logger as Logger) as Boolean {
     Test.assert(TrainingText.shortName("Dips", 20).equals("Dips"));
     var system = TrainingText.shortName(NameRig.LONG, 20);
     Test.assert(system.length() == 20 && (system.substring(17, 20) as String).equals("..."));
-    return true;
-}
-
-(:test)
-function dialogsDuringTheWorkoutNameTheExercise(logger as Logger) as Boolean {
-    var rig = NameRig.rig("Bankdrücken", "Rudern");
-    // preview and summary: the question alone
-    var preview = TrainingText.asking(rig.session, Rez.Strings.PromptEnd);
-    Test.assert(preview.find("Bankdrücken") == null);
-    rig.toFirstSet();
-    var set = TrainingText.asking(rig.session, Rez.Strings.PromptEnd);
-    Test.assert(set.find("\nBankdrücken") != null);
-    Test.assert(set.find("\n") != 0 && set.find("Bankdrücken") != 0);   // the question first
-    rig.session.confirmSet();
-    Test.assert(TrainingText.asking(rig.session, Rez.Strings.TrPausePrompt).find(TrainingText.text(Rez.Strings.TrPausePrompt) + "\n") == 0);
-    var longNamed = NameRig.rig(NameRig.LONG, "Rudern");
-    longNamed.toFirstSet();
-    var asked = TrainingText.asking(longNamed.session, Rez.Strings.PromptDiscard);
-    Test.assert(asked.find(TrainingText.text(Rez.Strings.PromptDiscard) + "\n") == 0);   // the question is not pushed out by the name
-    Test.assert((asked.substring((asked.find("\n") as Number) + 1, asked.length()) as String).length() <= 20);
     return true;
 }
 

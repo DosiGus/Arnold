@@ -1,36 +1,28 @@
 import Toybox.Graphics;
 import Toybox.Lang;
 
-// The rest (PRD 4.3) in the Instrument design: the countdown as the one big value, the last set below it,
-// what comes next at the bottom, a ring that runs down and ends at twelve o'clock.
-// Page 1 shows the heart rate instead of the last set.
+// The rest (PRD 4.3) in the Instrument design: the last set at the top, the countdown as the one big value,
+// what comes next below it, at the bottom the key that ends the rest, a ring that runs down and ends at twelve o'clock.
+// Page 1 shows the heart rate instead of the countdown.
 module RestScreen {
     const WARN_COLOR_S as Number = 10;
-    const NEXT_NAME_CHARS as Number = 9;   // "Then: " and the name must fit one line at the bottom
 
     function face(session as TrainingSession, heartRate as Number or Null, page as Number) as InstrumentFace {
         var f = new InstrumentFace();
         var left = session.restRemaining();
         var warn = left <= WARN_COLOR_S;
         f.top = [TrainingText.text(Rez.Strings.TrRest)] as Array<String>;
+        StrengthKeys.mark(f, session, Rez.Strings.WordNext);
         if (page == 1) {
             f.hero = heartRate == null ? SetScreen.DASH : (heartRate as Number).toString();
             f.sub = TrainingText.text(Rez.Strings.UhrBpm);
         } else {
             f.hero = TrainingText.clock(left);
             f.heroColor = warn ? SetScreen.WARN : Graphics.COLOR_WHITE;
-            f.sub = lastSet(session);
-        }
-        var following = session.nextPosition();
-        if (following != null && (following as Array<Number>)[0] == session.exIdx) {
-            f.bottom = Lang.format(TrainingText.text(Rez.Strings.UhrThenSet), [session.setIdx + 2]);
-        } else if (following != null) {
-            // the other exercise of a superset: its name, as at the change of exercise
-            f.bottom = Lang.format(TrainingText.text(Rez.Strings.UhrThenExercise), [SetScreen.ellipsize(session.plan.exercises[(following as Array<Number>)[0]].name, NEXT_NAME_CHARS)]);
-        } else {
-            var next = session.nextExerciseIndex();
-            if (next >= 0) {
-                f.bottom = Lang.format(TrainingText.text(Rez.Strings.UhrThenExercise), [SetScreen.ellipsize(session.plan.exercises[next].name, NEXT_NAME_CHARS)]);
+            f.sub = nextText(session);
+            var last = lastSet(session);
+            if (last != null) {
+                f.top.add(last as String);
             }
         }
         // The time ring runs down: it ends at twelve o'clock, its length is what is left of the whole rest.
@@ -44,6 +36,16 @@ module RestScreen {
         f.timeFrom = 360 - length;
         f.ringColor = warn ? SetScreen.WARN : Graphics.COLOR_WHITE;
         return f;
+    }
+
+    // "Then set 3", or the name of the exercise that follows (in a superset, or after the last set); null at the end.
+    function nextText(session as TrainingSession) as String or Null {
+        var following = session.nextPosition();
+        if (following != null && (following as Array<Number>)[0] == session.exIdx) {
+            return Lang.format(TrainingText.text(Rez.Strings.UhrThenSet), [session.setIdx + 2]);
+        }
+        var next = following != null ? (following as Array<Number>)[0] : session.nextExerciseIndex();
+        return next < 0 ? null : Lang.format(TrainingText.text(Rez.Strings.UhrThenExercise), [session.plan.exercises[next].name]);
     }
 
     // "62,5 kg × 8", without a weight "8 reps"; null if the set is not known.

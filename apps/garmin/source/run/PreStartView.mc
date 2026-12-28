@@ -49,6 +49,8 @@ class PreStartView extends WatchUi.View {
         if (_model.usesGps()) {
             PreStartScreen.drawRing(dc, quality);
         }
+        Instrument.keyArc(dc, false);
+        Instrument.drawStepKeys(dc);
     }
 }
 
@@ -89,36 +91,20 @@ class PreStartDelegate extends WatchUi.BehaviorDelegate {
         return true;
     }
 
-    // Asks whether to start without a GPS signal. YES calls `confirmed`.
-    function askToStart() as Void {
-        WatchUi.pushView(new WatchUi.Confirmation(HomeScreen.text(Rez.Strings.PreNoGpsAsk)), new PreStartQuestion(self), WatchUi.SLIDE_UP);
+    // Starts without a GPS signal only after a yes; no (and BACK) leaves the screen as it was.
+    hidden function askToStart() as Void {
+        Ask.yesNo(Rez.Strings.PreNoGpsAsk, method(:onStartAnyway));
     }
 
-    function confirmed() as Void {
-        begin();
+    function onStartAnyway(yes as Boolean) as Void {
+        if (yes) {
+            begin();
+        }
     }
 
     hidden function begin() as Void {
         _sensors.keep = true;
         _starter.start(_model);
-    }
-}
-
-// The answer to "Start anyway?": YES starts, NO (or BACK) leaves the screen as it was.
-class PreStartQuestion extends WatchUi.ConfirmationDelegate {
-    private var _delegate as PreStartDelegate;
-
-    function initialize(delegate as PreStartDelegate) {
-        ConfirmationDelegate.initialize();
-        _delegate = delegate;
-    }
-
-    function onResponse(response as WatchUi.Confirm) as Boolean {
-        if (response == WatchUi.CONFIRM_YES) {
-            // Not here: the question closes itself after this returns and would take the run display with it.
-            RunLater.call(_delegate.method(:confirmed));
-        }
-        return true;
     }
 }
 

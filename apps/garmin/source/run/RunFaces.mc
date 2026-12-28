@@ -78,7 +78,7 @@ module RunFaces {
                 face.leftColor = WARN;
             }
         }
-        pair(face, heartText(session), "bpm", pace(session.calc.paceDisplay()), "/km");
+        pair(face, heartText(session), HomeScreen.text(Rez.Strings.UhrBpm), pace(session.calc.paceDisplay()), "/km");
         if (type == 2) {
             face.rightColor = fitColor(fit);
         }

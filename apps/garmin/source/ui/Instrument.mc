@@ -39,6 +39,9 @@ class InstrumentFace {
     var centerColor as Graphics.ColorType = Graphics.COLOR_WHITE;
     var body as Array<String> = [] as Array<String>;     // short white lines in the middle: records, next time
     var startMark as Boolean = false;                    // a short thick arc at the START button
+    var backMark as Boolean = false;                     // the same arc at the BACK button
+    var heroUnit as String or Null = null;               // beside the one big value: "45" "min"
+    var more as String or Null = null;                   // small, below the bottom line: what DOWN (or a swipe up) opens
     var pages as Number = 0;                             // dots at the left edge: how many cards, which one is shown
     var page as Number = 0;
     var menu as Boolean = false;                         // the menu dots stand at the right edge: the pair keeps clear of them
@@ -86,6 +89,11 @@ module Instrument {
     const BODY_WIDTH as Number = 184;
     const START_FROM as Number = 40;      // degrees from twelve o'clock: the START button at the upper right
     const START_LENGTH as Number = 26;
+    const BACK_FROM as Number = 114;      // the BACK button at the lower right
+    const TOP_WIDTH as Number = 184;      // two top lines: the first and the second
+    const TOP_SECOND_WIDTH as Number = 200;
+    const MORE_Y as Number = 228;
+    const MORE_WIDTH as Number = 112;
     const DOT_RADIUS as Number = 110;
     const DOT_STEP as Number = 8;         // degrees between two dots
     const DOT_MAX as Number = 9;
@@ -144,8 +152,8 @@ module Instrument {
             dc.setAntiAlias(true);
         }
         drawRing(dc, face);
-        if (face.startMark) {
-            arc(dc, START_FROM, START_LENGTH, Graphics.COLOR_WHITE, scale(dc, 6));
+        if (face.startMark || face.backMark) {
+            keyArc(dc, face.backMark);
         }
         drawDots(dc, face);
         if (face.menu) {
@@ -168,6 +176,41 @@ module Instrument {
             var font = dc.getTextWidthInPixels(bottom, Graphics.FONT_TINY) > scale(dc, BOTTOM_WIDTH) ? Graphics.FONT_XTINY : Graphics.FONT_TINY;
             text(dc, dc.getWidth() / 2, scale(dc, 206), font, face.bottomColor, bottom);
         }
+        if (face.more != null) {
+            drawMore(dc, face.more as String);
+        }
+    }
+
+    // The thick arc at the key that is due: START, or BACK. Text screens draw it over their lines.
+    function keyArc(dc as Dc, back as Boolean) as Void {
+        arc(dc, back ? BACK_FROM : START_FROM, START_LENGTH, Graphics.COLOR_WHITE, scale(dc, 6));
+    }
+
+    // A small arrow and a word: down for the DOWN key, up for a swipe up on a watch without it.
+    function drawMore(dc as Dc, word as String) as Void {
+        var size = scale(dc, 5);
+        var gap = scale(dc, 5);
+        var label = PairingLayout.ellipsize(dc, word, Graphics.FONT_XTINY, scale(dc, MORE_WIDTH) - 2 * size - gap);
+        var y = scale(dc, MORE_Y);
+        var x = dc.getWidth() / 2 - (dc.getTextWidthInPixels(label, Graphics.FONT_XTINY) + 2 * size + gap) / 2;
+        dc.setColor(LABEL, Graphics.COLOR_TRANSPARENT);
+        triangle(dc, x + size, y, size, !Touch.only());
+        dc.drawText(x + 2 * size + gap, y, Graphics.FONT_XTINY, label, Graphics.TEXT_JUSTIFY_LEFT | Graphics.TEXT_JUSTIFY_VCENTER);
+    }
+
+    function triangle(dc as Dc, x as Number, y as Number, size as Number, down as Boolean) as Void {
+        var tip = down ? size : -size;
+        dc.fillPolygon([[x - size, y - tip / 2], [x + size, y - tip / 2], [x, y + tip]]);
+    }
+
+    // Small arrows at the UP and DOWN keys: they change what stands in the middle. Nothing on a watch without them.
+    function drawStepKeys(dc as Dc) as Void {
+        if (Touch.only()) {
+            return;
+        }
+        dc.setColor(LABEL, Graphics.COLOR_TRANSPARENT);
+        triangle(dc, scale(dc, 20), scale(dc, 128), scale(dc, 6), false);
+        triangle(dc, scale(dc, 34), scale(dc, 184), scale(dc, 6), true);
     }
 
     // Centred text (both ways) in a system font.
@@ -201,7 +244,6 @@ module Instrument {
     }
 
     function drawTop(dc as Dc, face as InstrumentFace) as Void {
-        var cx = dc.getWidth() / 2;
         var font = Graphics.FONT_TINY;
         var goal = face.goal != null;
         if (face.title != null) {
@@ -212,8 +254,8 @@ module Instrument {
             return;
         }
         if (face.top.size() >= 2) {
-            text(dc, cx, scale(dc, goal ? GOAL_TOP_Y : 52), font, LABEL, face.top[0]);
-            text(dc, cx, scale(dc, goal ? GOAL_TOP_SECOND_Y : 76), font, LABEL, face.top[1]);
+            fitted(dc, scale(dc, goal ? GOAL_TOP_Y : 52), face.top[0], font, Graphics.FONT_XTINY, scale(dc, TOP_WIDTH), LABEL);
+            fitted(dc, scale(dc, goal ? GOAL_TOP_SECOND_Y : 76), face.top[1], font, Graphics.FONT_XTINY, scale(dc, TOP_SECOND_WIDTH), LABEL);
             return;
         }
         if (face.top.size() == 0) {
@@ -331,7 +373,20 @@ module Instrument {
         var cx = dc.getWidth() / 2;
         var font = heroFont();
         dc.setColor(face.heroColor, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(cx, scale(dc, 160) - Graphics.getFontAscent(font), font, face.hero as String, Graphics.TEXT_JUSTIFY_CENTER);
+        var hero = face.hero as String;
+        if (face.heroUnit == null) {
+            dc.drawText(cx, scale(dc, 160) - Graphics.getFontAscent(font), font, hero, Graphics.TEXT_JUSTIFY_CENTER);
+        } else {
+            // The unit stands on the same line as the digits, both together centred.
+            var unit = face.heroUnit as String;
+            var small = Graphics.FONT_SMALL;
+            var gap = scale(dc, 6);
+            var digits = dc.getTextWidthInPixels(hero, font);
+            var x = cx - (digits + gap + dc.getTextWidthInPixels(unit, small)) / 2;
+            dc.drawText(x, scale(dc, 160) - Graphics.getFontAscent(font), font, hero, Graphics.TEXT_JUSTIFY_LEFT);
+            dc.setColor(LABEL, Graphics.COLOR_TRANSPARENT);
+            dc.drawText(x + digits + gap, scale(dc, 160) - Graphics.getFontAscent(small), small, unit, Graphics.TEXT_JUSTIFY_LEFT);
+        }
         if (face.sub != null) {
             fitted(dc, scale(dc, 181), face.sub as String, Graphics.FONT_SMALL, Graphics.FONT_TINY, scale(dc, CARD_TITLE_WIDTH), Graphics.COLOR_WHITE);
         }

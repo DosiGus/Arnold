@@ -83,15 +83,17 @@ class EditDelegate extends TouchDelegate {
         if (!_adjust.changed()) {
             WatchUi.popView(WatchUi.SLIDE_RIGHT);
         } else if (_session.doneSet(_adjust.setIndex) == null && _session.hasSetsAfter(_adjust.setIndex)) {
-            WatchUi.pushView(
-                new WatchUi.Confirmation(TrainingText.asking(_session, Rez.Strings.PromptApplyRest)),
-                new ApplyRestDelegate(_session, _adjust),
-                WatchUi.SLIDE_UP
-            );
+            Ask.yesNo(Rez.Strings.PromptApplyRest, method(:onApplyRest));
         } else {
             _session.editSet(_adjust.setIndex, _adjust.reps, _adjust.loadG, false);
             WatchUi.popView(WatchUi.SLIDE_RIGHT);
         }
+    }
+
+    // Yes: all later sets of the exercise. No (and BACK): only this set.
+    function onApplyRest(yes as Boolean) as Void {
+        _session.editSet(_adjust.setIndex, _adjust.reps, _adjust.loadG, yes);
+        Ask.screens().pop();   // the adjust screen
     }
 
     function touch(x as Number, y as Number) as Boolean {
@@ -100,25 +102,6 @@ class EditDelegate extends TouchDelegate {
 
     function swipe(direction as WatchUi.SwipeDirection) as Boolean {
         return swipeStep(direction);
-    }
-}
-
-// "Apply to the remaining sets?" yes: all later sets of the exercise, no: only this set.
-class ApplyRestDelegate extends WatchUi.ConfirmationDelegate {
-    private var _session as TrainingSession;
-    private var _adjust as SetAdjust;
-
-    function initialize(session as TrainingSession, adjust as SetAdjust) {
-        ConfirmationDelegate.initialize();
-        _session = session;
-        _adjust = adjust;
-    }
-
-    function onResponse(response as WatchUi.Confirm) as Boolean {
-        _session.editSet(_adjust.setIndex, _adjust.reps, _adjust.loadG, response == WatchUi.CONFIRM_YES);
-        // The confirmation closes itself; this closes the adjust screen below it.
-        WatchUi.popView(WatchUi.SLIDE_IMMEDIATE);
-        return true;
     }
 }
 

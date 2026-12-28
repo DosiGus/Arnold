@@ -11,7 +11,7 @@ module FaceText {
         for (var i = 0; i < f.top.size(); i++) {
             out += f.top[i] + "|";
         }
-        var parts = [f.left, f.leftUnit, f.right, f.rightUnit, f.hero, f.sub, f.bottom] as Array<String or Null>;
+        var parts = [f.left, f.leftUnit, f.right, f.rightUnit, f.hero, f.sub, f.bottom, f.goal] as Array<String or Null>;
         for (var i = 0; i < parts.size(); i++) {
             if (parts[i] != null && !(parts[i] as String).equals("")) {
                 out += (parts[i] as String) + "|";
@@ -54,8 +54,9 @@ function setFaceShowsWeightRepsAndSetNumber(logger as Logger) as Boolean {
     Expect.equal(f.right, "8");
     Expect.equal(f.leftUnit, TrainingText.text(Rez.Strings.TrKg));
     Expect.equal(f.rightUnit, TrainingText.text(Rez.Strings.TrRepsUnit));
-    Expect.equal(f.bottom, Lang.format(TrainingText.text(Rez.Strings.TrSetOf), [1, 3]));
-    Test.assert(f.bottomColor != SetScreen.WARN);
+    Expect.equal(f.top[1], Lang.format(TrainingText.text(Rez.Strings.TrSetOf), [1, 3]));
+    Expect.equal(f.bottom, "START: " + TrainingText.text(Rez.Strings.WordSetDone));
+    Test.assert(f.startMark && !f.backMark && f.bottomColor != SetScreen.WARN);
     Expect.equal(f.ring, InstrumentFace.RING_SEGMENTS);
     Expect.equal(f.segments, 3);
     Expect.equal(f.done, 0);
@@ -63,7 +64,7 @@ function setFaceShowsWeightRepsAndSetNumber(logger as Logger) as Boolean {
     rig.setAndRest();
     var second = SetScreen.face(rig.session, 132, 0);
     Expect.equal(second.done, 1);
-    Test.assert((second.bottom as String).equals(Lang.format(TrainingText.text(Rez.Strings.TrSetOf), [2, 3])));
+    Test.assert(second.top[1].equals(Lang.format(TrainingText.text(Rez.Strings.TrSetOf), [2, 3])));
     return true;
 }
 
@@ -85,20 +86,20 @@ function setFaceMarksOpenValuesInOrangeWithAWord(logger as Logger) as Boolean {
     var f = SetScreen.face(noWeight.session, null, 0);
     Test.assert((f.left as String).equals("–"));
     Expect.equal(f.right, "8");
-    Expect.equal(f.bottom, TrainingText.text(Rez.Strings.UhrWeightOpen));
+    Expect.equal(f.bottom, "START: " + TrainingText.text(Rez.Strings.EditLoadPick));
     Expect.equal(f.bottomColor, SetScreen.WARN);
     // reps unknown
     var noReps = FaceText.rigWith([[2, null, 20000]] as Array, false);
     var g = SetScreen.face(noReps.session, null, 0);
     Expect.equal(g.left, "20");
     Test.assert((g.right as String).equals("–"));
-    Expect.equal(g.bottom, TrainingText.text(Rez.Strings.UhrRepsOpen));
+    Expect.equal(g.bottom, "START: " + TrainingText.text(Rez.Strings.EditRepsPick));
     Expect.equal(g.bottomColor, SetScreen.WARN);
     // both unknown: never a 0
     var none = FaceText.rigWith([[1, null, null]] as Array, false);
     var h = SetScreen.face(none.session, null, 0);
     Test.assert((h.left as String).equals("–") && (h.right as String).equals("–"));
-    Expect.equal(h.bottom, TrainingText.text(Rez.Strings.UhrRepsOpen));
+    Expect.equal(h.bottom, "START: " + TrainingText.text(Rez.Strings.EditRepsPick));
     return true;
 }
 
@@ -109,18 +110,18 @@ function setFaceShowsTheSideAndTheLoadNote(logger as Logger) as Boolean {
     for (var i = 0; i < 3; i++) { rig.setAndRest(); }
     rig.session.confirmPreview();   // Bizeps einarmig: left, then right; "pro Hantel"
     var left = SetScreen.face(rig.session, null, 0);
-    Expect.equal(left.bottom, Lang.format(TrainingText.text(Rez.Strings.UhrSideOf), [TrainingText.text(Rez.Strings.TrLeft), 1, 2]));
+    Expect.equal(left.goal, Lang.format(TrainingText.text(Rez.Strings.UhrSideOf), [TrainingText.text(Rez.Strings.TrLeft), 1, 2]));
     Expect.equal(left.segments, 2);
     Expect.equal(left.top.size(), 2);
     Expect.equal(left.top[1], "pro Hantel");
     rig.setAndRest();
     var right = SetScreen.face(rig.session, null, 0);
-    Expect.equal(right.bottom, Lang.format(TrainingText.text(Rez.Strings.UhrSideOf), [TrainingText.text(Rez.Strings.TrRight), 2, 2]));
+    Expect.equal(right.goal, Lang.format(TrainingText.text(Rez.Strings.UhrSideOf), [TrainingText.text(Rez.Strings.TrRight), 2, 2]));
     Expect.equal(right.done, 1);
     // reps counted per side, both sides at once
     var both = FaceText.rigWith([[1, 8, 60000]] as Array, true);
     var f = SetScreen.face(both.session, null, 0);
-    Expect.equal(f.top[1], TrainingText.text(Rez.Strings.TrPerSide));
+    Expect.equal(f.top[1], Lang.format(TrainingText.text(Rez.Strings.RunOfTotal), [1, 1]) + " · " + TrainingText.text(Rez.Strings.TrPerSide));
     return true;
 }
 
@@ -135,10 +136,13 @@ function setFaceWrapsAndCutsLongNames(logger as Logger) as Boolean {
     Test.assert(cut[0].length() <= SetScreen.LINE_CHARS && cut[1].length() <= SetScreen.LINE_CHARS);
     Test.assert(cut[1].find("…") != null);
     Expect.equal(SetScreen.wrap("Dips", SetScreen.LINE_CHARS).size(), 1);
-    // a long name leaves no room for the load note on the top: it is not drawn twice
+    // a long name keeps both lines, the set stands above it
     var rig = NameRig.rig(NameRig.LONG, "Rudern");
     rig.toFirstSet();
-    Expect.equal(SetScreen.face(rig.session, null, 0).top.size(), 2);
+    var long = SetScreen.face(rig.session, null, 0);
+    Expect.equal(long.top.size(), 2);
+    Test.assert(long.top[1].find("…") != null);
+    Test.assert((long.goal as String).find("1") != null);
     return true;
 }
 
@@ -156,13 +160,13 @@ function setFaceSecondPageShowsTheHeartRateAndLastTime(logger as Logger) as Bool
     var none = SetScreen.face(rig.session, null, 1);
     Expect.equal(none.hero, "–");
     Test.assertMessage(!(none.hero as String).equals("0"), "never 0");
-    // without a last time: the word "Heart rate" on top
+    // without a last time: the exercise on top
     var day = PlayerRig.dayBody(true);
     PlayerRig.change(day, "items", 0, "l", null);
     var plain = new PlayerRig(true);
     plain.session = TrainingSession.start(day, plain.journal, plain.clock, plain.signals);
     plain.toFirstSet();
-    Expect.equal(SetScreen.face(plain.session, 90, 1).top[0], TrainingText.text(Rez.Strings.UhrPulse));
+    Expect.equal(SetScreen.face(plain.session, 90, 1).top[0], "Bankdrücken");
     return true;
 }
 
@@ -174,8 +178,10 @@ function restFaceCountsDownAndShowsTheLastSet(logger as Logger) as Boolean {
     var f = RestScreen.face(rig.session, null, 0);
     Expect.equal(f.top[0], TrainingText.text(Rez.Strings.TrRest));
     Expect.equal(f.hero, "2:00");
-    Expect.equal(f.sub, Lang.format(TrainingText.text(Rez.Strings.UhrLast), ["60", 8]));
-    Expect.equal(f.bottom, Lang.format(TrainingText.text(Rez.Strings.UhrThenSet), [2]));
+    Expect.equal(f.top[1], Lang.format(TrainingText.text(Rez.Strings.UhrLast), ["60", 8]));
+    Expect.equal(f.sub, Lang.format(TrainingText.text(Rez.Strings.UhrThenSet), [2]));
+    Expect.equal(f.bottom, "START: " + TrainingText.text(Rez.Strings.WordNext));
+    Test.assert(f.startMark);
     Expect.equal(f.ring, InstrumentFace.RING_TIME);
     Expect.equal(f.timeLength, 360);
     Expect.equal(f.heroColor, Graphics.COLOR_WHITE);
@@ -231,13 +237,12 @@ function restFaceNamesTheNextSetOrTheNextExercise(logger as Logger) as Boolean {
     rig.toFirstSet();
     rig.session.confirmSet();
     var same = RestScreen.face(rig.session, null, 0);
-    Expect.equal(same.bottom, Lang.format(TrainingText.text(Rez.Strings.UhrThenSet), [2]));
+    Expect.equal(same.sub, Lang.format(TrainingText.text(Rez.Strings.UhrThenSet), [2]));
     rig.session.endRest();
     rig.setAndRest();
     rig.session.confirmSet();   // the last set of the first exercise
     var next = RestScreen.face(rig.session, null, 0);
-    Test.assert((next.bottom as String).find("Bizeps") != null);
-    Test.assert((next.bottom as String).length() <= 16);
+    Test.assert((next.sub as String).find("Bizeps") != null);
     return true;
 }
 
@@ -250,7 +255,7 @@ function restFaceSecondPageShowsTheHeartRate(logger as Logger) as Boolean {
     Expect.equal(f.hero, "98");
     Expect.equal(f.sub, TrainingText.text(Rez.Strings.UhrBpm));
     Expect.equal(f.top[0], TrainingText.text(Rez.Strings.TrRest));
-    Expect.equal(f.bottom, Lang.format(TrainingText.text(Rez.Strings.UhrThenSet), [2]));
+    Test.assert(f.startMark);
     var none = RestScreen.face(rig.session, null, 1);
     Test.assert(!(none.hero as String).equals("0"));
     Test.assert(none.ring == InstrumentFace.RING_TIME);

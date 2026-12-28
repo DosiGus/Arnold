@@ -81,7 +81,7 @@ class ProbeDelegate extends PreStartDelegate {
         questions = 0;
     }
 
-    function askToStart() as Void {
+    hidden function askToStart() as Void {
         questions++;
     }
 }
@@ -234,7 +234,7 @@ function startBeforeGpsAsksFirstAndOnlyYesStarts(logger as Logger) as Boolean {
         Expect.equal(rig.delegate.questions, i + 1);
         Expect.equal(rig.starter.started.size(), 0);          // nothing started without the answer
     }
-    rig.delegate.confirmed();                                     // YES
+    rig.delegate.onStartAnyway(true);                                     // YES
     Expect.equal(rig.starter.started.size(), 1);
     // a usable or good position starts at once; the track needs GPS like outdoors
     var good = new PreStartRig(PreStartRig.planned(2, "Intervalle", 40, PreStartRig.threeSegments()));

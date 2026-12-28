@@ -65,6 +65,9 @@ class MobilityPreviewView extends WatchUi.View {
 
     function onUpdate(dc as Dc) as Void {
         _first = PairingLayout.drawFrom(dc, MobilityPreviewScreen.lines(_cache, _id), _first);
+        if (_cache.routine(_id) != null) {
+            Instrument.keyArc(dc, false);
+        }
     }
 }
 

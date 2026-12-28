@@ -20,6 +20,11 @@ class TrainingDelegate extends TouchDelegate {
     }
 
     function pressStart() as Boolean {
+        return StrengthKeys.nextOnBack(_session) ? stop() : next();
+    }
+
+    // The next step: begin the exercise, set done, end the rest; at the end save.
+    hidden function next() as Boolean {
         if (_session.state == TrainingSession.STATE_PREVIEW) {
             _session.confirmPreview();
         } else if (_session.state == TrainingSession.STATE_WARMUP) {
@@ -52,12 +57,25 @@ class TrainingDelegate extends TouchDelegate {
             Ask.screens().pop();   // only looked at: nothing began, nothing stays
             return true;
         }
-        WatchUi.pushView(
-            new WatchUi.Confirmation(TrainingText.asking(_session, Rez.Strings.TrPausePrompt)),
-            new PauseConfirmDelegate(_session),
-            WatchUi.SLIDE_UP
-        );
+        return stop();
+    }
+
+    // Leaving a workout that has begun.
+    hidden function stop() as Boolean {
+        if (_session.state == TrainingSession.STATE_PREVIEW && _session.setsDone() == 0) {
+            onLeave(true);           // begun but nothing trained (a workout app 0.5.0 left behind): no question either
+            return true;
+        }
+        Ask.yesNo(Rez.Strings.TrPausePrompt, method(:onLeave));
         return true;
+    }
+
+    // "Continue later?" yes: the workout stays open and stands on top of the start screen.
+    function onLeave(yes as Boolean) as Void {
+        if (yes) {
+            _session.pause();
+            Ask.screens().pop();
+        }
     }
 
     // The second page of set and rest (heart rate, last time): DOWN held, or a swipe on a touch watch.
@@ -243,24 +261,6 @@ class SummaryChoices extends RunChoices {
         if (yes) {
             _delegate.discard();
         }
-    }
-}
-
-class PauseConfirmDelegate extends WatchUi.ConfirmationDelegate {
-    private var _session as TrainingSession;
-
-    function initialize(session as TrainingSession) {
-        ConfirmationDelegate.initialize();
-        _session = session;
-    }
-
-    function onResponse(response as WatchUi.Confirm) as Boolean {
-        if (response == WatchUi.CONFIRM_YES) {
-            _session.pause();
-            // The confirmation closes itself; this leaves the training screen too.
-            WatchUi.popView(WatchUi.SLIDE_IMMEDIATE);
-        }
-        return true;
     }
 }
 

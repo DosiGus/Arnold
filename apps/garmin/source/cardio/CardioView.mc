@@ -26,8 +26,10 @@ module CardioScreen {
             f.sub = f.sub == null ? hours : hours + " · " + (f.sub as String);
         }
         if (paused) {
-            f.bottom = HomeScreen.text(Rez.Strings.MobPaused);
-            f.bottomColor = Instrument.WARN;
+            f.goal = HomeScreen.text(Rez.Strings.MobPaused);
+            f.bottom = HomeScreen.text(Rez.Strings.EditNextHint);
+            f.bottomColor = Graphics.COLOR_WHITE;
+            f.startMark = true;
         } else {
             f.bottom = Lang.format(HomeScreen.text(Rez.Strings.TrHeartRate), [heartRate == null ? "--" : (heartRate as Number).toString()]);
         }
@@ -94,9 +96,11 @@ class CardioView extends WatchUi.View {
             Instrument.draw(dc, CardioScreen.face(_session, LiveHeart.current()));
         } else if (_session.phase == CardioSession.PH_EFFORT) {
             PairingLayout.draw(dc, EffortScreen.named(dc, _session.goal.name(), _session.effort));
+            Instrument.keyArc(dc, false);
             Touch.drawSteps(dc);
         } else {
             PairingLayout.draw(dc, CardioScreen.summary(_session));
+            Instrument.keyArc(dc, false);
         }
     }
 }
@@ -149,7 +153,7 @@ class CardioDelegate extends TouchDelegate {
     function onBack() as Boolean {
         if (_session.phase == CardioSession.PH_RUN) {
             // The time goes on behind the question: "no" loses nothing.
-            ask(Rez.Strings.CardioPromptEnd, new CardioAnswer(_session, self, false));
+            Ask.yesNo(Rez.Strings.CardioPromptEnd, method(:onEnd));
         } else if (_session.phase == CardioSession.PH_EFFORT) {
             _session.answerEffort(null);
             WatchUi.requestUpdate();
@@ -159,17 +163,27 @@ class CardioDelegate extends TouchDelegate {
             _session.discard();
             close();
         } else {
-            ask(Rez.Strings.CardioPromptDiscard, new CardioAnswer(_session, self, true));
+            Ask.discard(Rez.Strings.CardioPromptDiscard, method(:onDiscard));
         }
         return true;
     }
 
-    function close() as Void {
-        WatchUi.popView(WatchUi.SLIDE_RIGHT);
+    function onEnd(yes as Boolean) as Void {
+        if (yes) {
+            _session.finish();
+        }
+        WatchUi.requestUpdate();
     }
 
-    hidden function ask(message as ResourceId, answer as WatchUi.ConfirmationDelegate) as Void {
-        WatchUi.pushView(new WatchUi.Confirmation(HomeScreen.text(message)), answer, WatchUi.SLIDE_UP);
+    function onDiscard(yes as Boolean) as Void {
+        if (yes) {
+            _session.discard();
+            close();
+        }
+    }
+
+    function close() as Void {
+        Ask.screens().pop();
     }
 
     // A tap while the time runs is swallowed: it must not pause.
@@ -182,33 +196,6 @@ class CardioDelegate extends TouchDelegate {
 
     function swipe(direction as WatchUi.SwipeDirection) as Boolean {
         return isStepping() ? swipeStep(direction) : TouchDelegate.swipe(direction);
-    }
-}
-
-// "End cardio?" and "Discard cardio?".
-class CardioAnswer extends WatchUi.ConfirmationDelegate {
-    private var _session as CardioSession;
-    private var _delegate as CardioDelegate;
-    private var _discard as Boolean;
-
-    function initialize(session as CardioSession, delegate as CardioDelegate, discarding as Boolean) {
-        ConfirmationDelegate.initialize();
-        _session = session;
-        _delegate = delegate;
-        _discard = discarding;
-    }
-
-    function onResponse(response as WatchUi.Confirm) as Boolean {
-        if (response == WatchUi.CONFIRM_YES) {
-            if (_discard) {
-                _session.discard();
-                RunLater.call(_delegate.method(:close));   // after the question has closed itself
-            } else {
-                _session.finish();
-            }
-        }
-        WatchUi.requestUpdate();
-        return true;
     }
 }
 

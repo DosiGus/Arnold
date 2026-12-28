@@ -59,6 +59,7 @@ class RunChoiceView extends WatchUi.View {
 
     function onUpdate(dc as Dc) as Void {
         PairingLayout.draw(dc, RunChoiceView.lines(_choices, _selected));
+        Instrument.keyArc(dc, false);
         _rows = RunChoiceView.rowEnds(dc, _choices, _selected);
     }
 

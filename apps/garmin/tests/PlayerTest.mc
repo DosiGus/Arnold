@@ -638,9 +638,9 @@ function trainingTextWritesWeightsAsTheServerSentThem(logger as Logger) as Boole
     Expect.equal(TrainingText.clock(125), "2:05");
     Expect.equal(TrainingText.clock(-4), "0:00");
     var set = new PlannedSet(8, 60000, PlannedSet.SIDE_BOTH);
-    Test.assert(TrainingText.repsAndLoad(set).find("8 x 60") == 0);
-    Expect.equal(TrainingText.repsAndLoad(new PlannedSet(8, null, PlannedSet.SIDE_BOTH)), "8 x");
-    Test.assert(TrainingText.repsAndLoad(new PlannedSet(null, 60000, PlannedSet.SIDE_BOTH)).find("?") == 0);
+    Expect.equal(TrainingText.repsAndLoad(set), "60 kg × 8");
+    Expect.equal(TrainingText.repsAndLoad(new PlannedSet(8, null, PlannedSet.SIDE_BOTH)), "8 " + TrainingText.text(Rez.Strings.TrRepsUnit));
+    Expect.equal(TrainingText.repsAndLoad(new PlannedSet(null, 60000, PlannedSet.SIDE_BOTH)), "60 kg × ?");
     Test.assert(TrainingText.sideText(PlannedSet.SIDE_BOTH) == null);
     Test.assert(TrainingText.sideText(PlannedSet.SIDE_LEFT) != null);
     return true;
@@ -685,7 +685,7 @@ function trainingScreensShowSidesAndOpenValues(logger as Logger) as Boolean {
     rig.session.confirmSet();
     rig.session.confirmPreview();
     var open = FaceText.joined(SetScreen.face(rig.session, null, 0));
-    Test.assertMessage(open.find(TrainingText.text(Rez.Strings.UhrRepsOpen)) != null, open);
+    Test.assertMessage(open.find(TrainingText.text(Rez.Strings.EditRepsPick)) != null, open);
     return true;
 }
 
@@ -1160,7 +1160,8 @@ function theSetScreenShowsTheHoldTargetAndThenTheCountdown(logger as Logger) as 
     Expect.equal(running.hero, "0:18");
     Expect.equal(running.sub, WatchUi.loadResource(Rez.Strings.TrHold) as String);
     Test.assert(running.ring == InstrumentFace.RING_TIME);
-    Test.assert(!running.startMark);
+    Test.assert(running.startMark);                          // START ends it early, and the screen says so
+    Expect.equal(running.bottom, StrengthKeys.hint(s, Rez.Strings.WordHoldEnd));
     rig.go(14);
     Expect.equal(SetScreen.face(s, null, 0).hero, "0:04");   // the last seconds turn orange
     Expect.equal(SetScreen.face(s, null, 0).heroColor, SetScreen.WARN);

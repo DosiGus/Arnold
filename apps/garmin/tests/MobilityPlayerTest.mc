@@ -257,7 +257,9 @@ function theFaceShowsNameSideCountdownAndARingThatRunsDown(logger as Logger) as 
     Expect.equal(reps.timeLength, 270);                  // 15 of 20 s
     p.toggle();
     var paused = MobilityScreen.face(p);
-    Expect.equal(paused.bottom, MobilityPreviewScreen.text(Rez.Strings.MobPaused));
+    Expect.equal(paused.goal, MobilityPreviewScreen.text(Rez.Strings.MobPaused));
+    Expect.equal(paused.bottom, MobilityPreviewScreen.text(Rez.Strings.EditNextHint));
+    Test.assert(paused.startMark && !reps.startMark);
     Expect.equal(paused.heroColor, Instrument.LABEL);
     return true;
 }
@@ -285,8 +287,8 @@ function theNameStaysWholeInThePauseBeforeAnExercise(logger as Logger) as Boolea
     ex["n"] = "Beinpendel vor/zurück";
     rig.player.toggle();
     var f = MobilityScreen.face(rig.player);
-    Expect.equal(f.top[0], MobilityPreviewScreen.text(Rez.Strings.MobPaused));
-    Expect.equal(f.sub, "Beinpendel");
-    Expect.equal(f.bottom, "vor/zurück");
+    Expect.equal(f.goal, MobilityPreviewScreen.text(Rez.Strings.MobPaused));
+    Expect.equal(f.top[0], "Beinpendel");
+    Expect.equal(f.top[1], "vor/zurück");
     return true;
 }

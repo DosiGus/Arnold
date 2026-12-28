@@ -34,6 +34,25 @@ class Question extends RunChoices {
     }
 }
 
+// A question whose "No" cannot be taken back (a workout thrown away or given to another account): both lines say what
+// they do, and BACK decides nothing. The question comes again the next time the app opens.
+class DecisionQuestion extends Question {
+    private var _no as String;
+
+    function initialize(nav as RunNav, question as String, no as String, yes as String, answer as Method(yes as Boolean) as Void) {
+        Question.initialize(nav, question, yes, answer);
+        _no = no;
+    }
+
+    function labels() as Array<String> {
+        return [_no, Question.labels()[1]] as Array<String>;
+    }
+
+    function onCancel() as Void {
+        _nav.pop();
+    }
+}
+
 // Asks questions from anywhere. Tests put their own `nav` in and answer what was opened.
 module Ask {
     var nav as RunNav or Null = null;

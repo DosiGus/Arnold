@@ -436,41 +436,13 @@ class PreStartLauncher {
         WatchUi.pushView(view, new PreStartDelegate(model, sensors, new RunStarter(sensors)), WatchUi.SLIDE_LEFT);
     }
 
-    // "Resume run?": YES takes the run up again from the journal (paused, the user starts it with START).
+    // Takes the interrupted run up again from the journal. No question: it opens paused, START goes on, and its menu
+    // offers to save or to discard it. Without a run (damaged, refused) nothing opens.
     function resume() as Void {
-        WatchUi.pushView(new WatchUi.Confirmation(HomeScreen.text(Rez.Strings.RunResumeAsk)), new RunResumeQuestion(self), WatchUi.SLIDE_UP);
-    }
-
-    // RunLater needs a method without a result.
-    function resumeNow() as Void {
-        resumed();
-    }
-
-    // The answer was yes: the run from the journal on the run screen. Without a run (damaged, refused) nothing opens.
-    function resumed() as Boolean {
         var starter = new RunStarter(new RunSensors(new GpsCapability()));
         var session = RunSession.restore(starter.parts());
-        if (session == null) {
-            return false;
+        if (session != null) {
+            starter.open(session as RunSession, false);
         }
-        starter.open(session as RunSession, false);
-        return true;
-    }
-}
-
-class RunResumeQuestion extends WatchUi.ConfirmationDelegate {
-    private var _launcher as PreStartLauncher;
-
-    function initialize(launcher as PreStartLauncher) {
-        ConfirmationDelegate.initialize();
-        _launcher = launcher;
-    }
-
-    function onResponse(response as WatchUi.Confirm) as Boolean {
-        if (response == WatchUi.CONFIRM_YES) {
-            // After the question has closed itself (see RunLater).
-            RunLater.call(_launcher.method(:resumeNow));
-        }
-        return true;
     }
 }

@@ -44,11 +44,16 @@ module MobilityScreen {
                 f.bottom = cue instanceof String ? cuePart(cue as String, total - left) : null;
             }
         }
-        if (paused && player.phase == MobilityPlayer.PH_NEXT) {
-            f.top = [MobilityPreviewScreen.text(Rez.Strings.MobPaused)] as Array<String>;   // the name keeps its two lines
-        } else if (paused) {
-            f.bottom = MobilityPreviewScreen.text(Rez.Strings.MobPaused);
-            f.bottomColor = Instrument.WARN;
+        if (paused) {
+            // "Stopped" above the name, and the key that goes on.
+            f.goal = MobilityPreviewScreen.text(Rez.Strings.MobPaused);
+            if (player.phase == MobilityPlayer.PH_NEXT) {
+                f.top = SetScreen.wrap(ex["n"] as String, NAME_CHARS);   // the name stays whole
+                f.sub = null;
+            }
+            f.bottom = MobilityPreviewScreen.text(Rez.Strings.EditNextHint);
+            f.bottomColor = Graphics.COLOR_WHITE;
+            f.startMark = true;
         }
         // The ring runs down: it ends at twelve o'clock, its length is what is left of the phase.
         f.ring = InstrumentFace.RING_TIME;
@@ -171,6 +176,7 @@ class MobilityView extends WatchUi.View {
     function onUpdate(dc as Dc) as Void {
         if (player.phase == MobilityPlayer.PH_END) {
             PairingLayout.draw(dc, MobilityScreen.summary(player));
+            Instrument.keyArc(dc, false);
         } else {
             Instrument.draw(dc, MobilityScreen.face(player));
         }

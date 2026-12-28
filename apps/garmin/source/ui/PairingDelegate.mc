@@ -83,29 +83,14 @@ class PairingAccountDelegate extends WatchUi.Menu2InputDelegate {
         } else if (item.getId() == :settings) {
             SettingsMenu.open(new Settings(new KeyValueStore()));
         } else if (item.getId() == :signOut) {
-            WatchUi.pushView(
-                new WatchUi.Confirmation(WatchUi.loadResource(Rez.Strings.SignOutConfirm) as String),
-                new SignOutConfirmDelegate(_controller),
-                WatchUi.SLIDE_UP
-            );
+            Ask.yesNo(Rez.Strings.SignOutConfirm, method(:onSignOut));
         }
     }
-}
 
-class SignOutConfirmDelegate extends WatchUi.ConfirmationDelegate {
-    private var _controller as PairingController;
-
-    function initialize(controller as PairingController) {
-        ConfirmationDelegate.initialize();
-        _controller = controller;
-    }
-
-    function onResponse(response as WatchUi.Confirm) as Boolean {
-        if (response == WatchUi.CONFIRM_YES) {
+    function onSignOut(yes as Boolean) as Void {
+        if (yes) {
             _controller.signOut();
-            // The confirmation closes itself; this also closes the menu below it.
-            WatchUi.popView(WatchUi.SLIDE_IMMEDIATE);
+            Ask.screens().pop();   // the menu
         }
-        return true;
     }
 }

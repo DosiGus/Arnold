@@ -4,26 +4,24 @@ import Toybox.Position;
 import Toybox.Test;
 import Toybox.WatchUi;
 
-// Found on a Forerunner 255 (15.11.2026): YES on "start without GPS?" must not open the run display inside
-// onResponse (the question closes itself afterwards and took the run display with it). The start comes a
-// moment later through RunLater.
+// "Start without GPS?": only the yes starts, once; "No" and BACK leave the screen as it was.
 (:test)
-function yesOnTheGpsQuestionStartsAfterTheQuestionHasClosed(logger as Logger) as Boolean {
+function theGpsQuestionStartsOnlyAfterAYes(logger as Logger) as Boolean {
     var rig = new PreStartRig(PreStartRig.planned(0, "Zone 2", 45, PreStartRig.threeSegments()));
     rig.sensors.quality = Position.QUALITY_NOT_AVAILABLE;
-    Test.assert(rig.delegate.onSelect());
-    RunLater.timer = null;
-    var question = new PreStartQuestion(rig.delegate);
-    Test.assert(question.onResponse(WatchUi.CONFIRM_YES));
-    Expect.equal(rig.starter.started.size(), 0);   // not inside onResponse
-    Test.assert(RunLater.timer != null);           // but a moment later
-    rig.delegate.confirmed();                      // what the timer calls
-    Expect.equal(rig.starter.started.size(), 1);   // exactly one start
-    // NO starts nothing and schedules nothing
-    RunLater.timer = null;
-    Test.assert(new PreStartQuestion(rig.delegate).onResponse(WatchUi.CONFIRM_NO));
-    Test.assert(RunLater.timer == null);
+    var nav = FakeRunNav.catchQuestions();
+    var keys = new PreStartDelegate(rig.model, rig.sensors, rig.starter);
+    keys.onSelect();
+    Expect.equal(nav.last().labels()[nav.last().first()], HomeScreen.text(Rez.Strings.RunNo));
+    nav.choose(0);
+    keys.onSelect();
+    nav.last().onCancel();
+    Expect.equal(rig.starter.started.size(), 0);
+    keys.onSelect();
+    nav.choose(1);
+    FakeRunNav.release();
     Expect.equal(rig.starter.started.size(), 1);
+    Expect.equal(nav.count("pop"), 3);              // the question is closed before the run display opens
     return true;
 }
 

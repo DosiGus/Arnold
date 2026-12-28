@@ -1,5 +1,4 @@
 import Toybox.Lang;
-import Toybox.WatchUi;
 
 // The questions the sending can ask the user (UMSETZUNG 3.1, PRD S-04): the same
 // workout is in the history already; unusual values; a workout that was never sent
@@ -20,12 +19,12 @@ module SyncPrompts {
             }
             if (status == Outbox.STATUS_DUPLICATE) {
                 asked[key] = true;
-                ask(Rez.Strings.PromptDuplicate, new SyncAnswerDelegate(sender, ids[i], SyncAnswerDelegate.KIND_DUPLICATE));
+                new SyncAnswer(sender, ids[i], SyncAnswer.KIND_DUPLICATE).ask();
                 return;
             }
             if (status == Outbox.STATUS_UNUSUAL) {
                 asked[key] = true;
-                ask(Rez.Strings.PromptUnusual, new SyncAnswerDelegate(sender, ids[i], SyncAnswerDelegate.KIND_UNUSUAL));
+                new SyncAnswer(sender, ids[i], SyncAnswer.KIND_UNUSUAL).ask();
                 return;
             }
         }
@@ -40,17 +39,14 @@ module SyncPrompts {
                 continue;
             }
             asked[key] = true;
-            ask(Rez.Strings.PromptStale, new SyncAnswerDelegate(sender, stale[i], SyncAnswerDelegate.KIND_STALE));
+            new SyncAnswer(sender, stale[i], SyncAnswer.KIND_STALE).ask();
             return;
         }
     }
-
-    function ask(message as ResourceId, delegate as SyncAnswerDelegate) as Void {
-        WatchUi.pushView(new WatchUi.Confirmation(WatchUi.loadResource(message) as String), delegate, WatchUi.SLIDE_UP);
-    }
 }
 
-class SyncAnswerDelegate extends WatchUi.ConfirmationDelegate {
+// One question about one waiting workout and what its answer does.
+class SyncAnswer {
     enum Kind {
         KIND_DUPLICATE,
         KIND_UNUSUAL,
@@ -62,15 +58,21 @@ class SyncAnswerDelegate extends WatchUi.ConfirmationDelegate {
     private var _kind as Number;
 
     function initialize(sender as OutboxSender, uuid as String, kind as Number) {
-        ConfirmationDelegate.initialize();
         _sender = sender;
         _uuid = uuid;
         _kind = kind;
     }
 
-    function onResponse(response as WatchUi.Confirm) as Boolean {
-        answer(response == WatchUi.CONFIRM_YES);
-        return true;
+    function ask() as Void {
+        var nav = Ask.screens();
+        if (_kind == KIND_DUPLICATE) {
+            nav.openChoices(new DecisionQuestion(nav, HomeScreen.text(Rez.Strings.PromptDuplicate),
+                HomeScreen.text(Rez.Strings.RunDiscard), HomeScreen.text(Rez.Strings.RunSave), method(:answer)));
+        } else if (_kind == KIND_UNUSUAL) {
+            Ask.yesNo(Rez.Strings.PromptUnusual, method(:answer));
+        } else {
+            Ask.discard(Rez.Strings.PromptStale, method(:answer));
+        }
     }
 
     // yes: save anyway / the values are right / discard the old workout.
@@ -106,34 +108,29 @@ module OwnerPrompts {
         var unknown = HeldTrainings.count(store, Owners.OWNER_UNKNOWN);
         if (unknown > 0 && !askedUnknown) {
             askedUnknown = true;
-            var text = Lang.format(WatchUi.loadResource(Rez.Strings.PromptOwnerUnknown) as String, [label]);
-            WatchUi.pushView(new WatchUi.Confirmation(text), new OwnerAnswerDelegate(store, true), WatchUi.SLIDE_UP);
+            var nav = Ask.screens();
+            nav.openChoices(new DecisionQuestion(nav, Lang.format(HomeScreen.text(Rez.Strings.PromptOwnerUnknown), [label]),
+                HomeScreen.text(Rez.Strings.RunNo), HomeScreen.text(Rez.Strings.RunYes), new OwnerAnswer(store, true).method(:answer)));
             return true;
         }
         var foreign = HeldTrainings.count(store, Owners.OWNER_FOREIGN);
         if (HeldTrainings.shouldAskForeign(store, foreign, now)) {
             HeldTrainings.markAsked(store, foreign, now);
-            var question = Lang.format(WatchUi.loadResource(Rez.Strings.PromptOwnerForeign) as String, [foreign]);
-            WatchUi.pushView(new WatchUi.Confirmation(question), new OwnerAnswerDelegate(store, false), WatchUi.SLIDE_UP);
+            Ask.open(Lang.format(HomeScreen.text(Rez.Strings.PromptOwnerForeign), [foreign]), HomeScreen.text(Rez.Strings.AskYesDelete),
+                new OwnerAnswer(store, false).method(:answer));
             return true;
         }
         return false;
     }
 }
 
-class OwnerAnswerDelegate extends WatchUi.ConfirmationDelegate {
+class OwnerAnswer {
     private var _store as KeyValueStore;
     private var _unknown as Boolean;
 
     function initialize(store as KeyValueStore, unknown as Boolean) {
-        ConfirmationDelegate.initialize();
         _store = store;
         _unknown = unknown;
-    }
-
-    function onResponse(response as WatchUi.Confirm) as Boolean {
-        answer(response == WatchUi.CONFIRM_YES);
-        return true;
     }
 
     // Without a stamp: yes sends them to the connected account, no keeps them as another account's.

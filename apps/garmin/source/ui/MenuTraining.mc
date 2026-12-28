@@ -56,7 +56,7 @@ module TrainingMenu {
         return out;
     }
 
-    // "3 sets · 8 x 60 kg": what an exercise proposes; "" when it proposes nothing.
+    // "3 sets · 60 kg × 8": what an exercise proposes; "" when it proposes nothing.
     function proposal(plan as TrainingPlan, entry as Dictionary) as String {
         var sets = plan.expand(entry["s"] as Object or Null);
         if (sets.size() == 0) {
@@ -123,14 +123,18 @@ class TrainingMenuDelegate extends WatchUi.Menu2InputDelegate {
             if (_session.setsDone() == 0) {
                 askDiscard();
             } else {
-                WatchUi.pushView(
-                    new WatchUi.Confirmation(TrainingText.asking(_session, Rez.Strings.PromptEnd)),
-                    new EndConfirmDelegate(_session),
-                    WatchUi.SLIDE_UP
-                );
+                Ask.yesNo(Rez.Strings.PromptEnd, method(:onEnd));
             }
         } else if (id == :discard) {
             askDiscard();
+        }
+    }
+
+    // Yes: the summary of what was done.
+    function onEnd(yes as Boolean) as Void {
+        if (yes) {
+            _session.finishEarly();
+            Ask.screens().pop();   // the menu
         }
     }
 
@@ -145,24 +149,6 @@ class TrainingMenuDelegate extends WatchUi.Menu2InputDelegate {
             Ask.screens().pop();   // the menu
             Ask.screens().pop();   // the training screen
         }
-    }
-}
-
-// "End workout?" yes: the summary of what was done.
-class EndConfirmDelegate extends WatchUi.ConfirmationDelegate {
-    private var _session as TrainingSession;
-
-    function initialize(session as TrainingSession) {
-        ConfirmationDelegate.initialize();
-        _session = session;
-    }
-
-    function onResponse(response as WatchUi.Confirm) as Boolean {
-        if (response == WatchUi.CONFIRM_YES) {
-            _session.finishEarly();
-            WatchUi.popView(WatchUi.SLIDE_IMMEDIATE);   // closes the menu below
-        }
-        return true;
     }
 }
 

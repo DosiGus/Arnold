@@ -95,6 +95,7 @@ class TrainingView extends WatchUi.View {
         } else {
             SummaryScroll.first = 0;
             PairingLayout.draw(dc, lines);
+            Instrument.keyArc(dc, StrengthKeys.nextOnBack(_session));
         }
     }
 }

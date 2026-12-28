@@ -59,7 +59,7 @@ module SummaryScreen {
         f.left = (session.elapsedSeconds() / 60).toString();
         f.leftUnit = TrainingText.text(Rez.Strings.CardMinutes);
         f.right = session.setsDone().toString();
-        f.rightUnit = TrainingText.text(Rez.Strings.CardSets);   // how many were planned: the ring
+        f.rightUnit = TrainingText.text(session.setsDone() == 1 ? Rez.Strings.CardSetOne : Rez.Strings.CardSets);   // how many were planned: the ring
     }
 
     // Page 0: "Push A", "Sent" in green and the record lines of the server (without records: the pair again);
@@ -219,6 +219,7 @@ class EffortView extends WatchUi.View {
 
     function onUpdate(dc as Dc) as Void {
         PairingLayout.draw(dc, EffortScreen.lines(dc, _session, _flow));
+        Instrument.keyArc(dc, false);
         Touch.drawSteps(dc);
     }
 }

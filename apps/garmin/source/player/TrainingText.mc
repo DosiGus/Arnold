@@ -47,7 +47,7 @@ module TrainingText {
         return Lang.format(text(Rez.Strings.TrUnitKg), [kg(set.loadG as Number, separator())]);
     }
 
-    // "8 x 60 kg", "8 x" when the weight is not known, "? x 60 kg" when the repetitions are not known.
+    // "60 kg × 8", "8 reps" when the weight is not known, "60 kg × ?" when the repetitions are not known.
     function repsAndLoad(set as PlannedSet) as String {
         var reps = repsText(set.reps);
         if (set.loadG == null) {
@@ -82,19 +82,6 @@ module TrainingText {
             return name;
         }
         return (name.substring(0, maxChars - 3) as String) + "...";
-    }
-
-    // The question of a dialog during the workout with the exercise it is about below:
-    // "End workout?" newline "Bankdrücken". Without an exercise on screen (preview, summary) the question alone.
-    // The question comes first: the system dialog cuts a long text after two lines (seen in the simulator, a
-    // long exercise name pushed the question out: only "Überzüge am Kabelzug..." was visible), so what is cut
-    // must be the name, never the question.
-    function asking(session as TrainingSession, question as ResourceId) as String {
-        var prompt = text(question);
-        if (session.state == TrainingSession.STATE_PREVIEW || session.state == TrainingSession.STATE_FINISHED) {
-            return prompt;
-        }
-        return prompt + "\n" + shortName(session.exercise().name, 20);
     }
 
     // "2:05"
