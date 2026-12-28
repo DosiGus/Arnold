@@ -376,6 +376,10 @@ class EndRig {
 (:test)
 module EndRigCheck {
     function lines(dc as Dc, flow as RunEndFlow, label as String) as Void {
+        if (flow.step == RunEndFlow.STEP_SUMMARY && flow.page == 0) {
+            card(dc, RunEndScreens.card(flow), label);
+            return;
+        }
         var lines = RunEndScreens.lines(dc, flow);
         Test.assertMessage(LayoutRig.fits(dc, lines), label + " fits: " + ViewRig.heights(dc, lines));
         if (label.find(" page ") != null) {    // the summary pages keep every line on one line, in either language (RUN-030)
@@ -386,6 +390,14 @@ module EndRigCheck {
             Test.assertMessage(dc.getTextWidthInPixels(drawn[i].text, drawn[i].font) <= dc.getWidth(), label + " width of '" + drawn[i].text + "'");
         }
         PairingLayout.draw(dc, lines);
+    }
+
+    // Page 1 is the card: the pair fits in one of its fonts, its units do not touch, the lines are never cut.
+    function card(dc as Dc, f as InstrumentFace, label as String) as Void {
+        Test.assertMessage(Instrument.pairFits(dc, f.left as String, f.right as String, Instrument.smallFont()), label + " pair " + f.left + " " + f.right);
+        Test.assertMessage(dc.getTextWidthInPixels(f.title as String, Graphics.FONT_TINY) <= Instrument.scale(dc, Instrument.CARD_TITLE_WIDTH), label + " title " + f.title);
+        Test.assertMessage(dc.getTextWidthInPixels(f.bottom as String, Graphics.FONT_XTINY) <= Instrument.scale(dc, Instrument.BOTTOM_WIDTH), label + " bottom " + f.bottom);
+        Instrument.draw(dc, f);
     }
 
     // The questions and every page of the summary.
@@ -451,11 +463,13 @@ function theSummaryShowsWhatTheRunTypeHas(logger as Logger) as Boolean {
     free.confirmAll();
     Test.assertEqual(free.flow.pageCount(), 3);
     free.flow.page = 0;
-    var one = EndRigCheck.texts(dc, free.flow);
-    Test.assertMessage(one.find(RunText.km(125000) + "|") != null && one.find("km") != null && one.find(RunText.clock(250)) != null && one.find("3:20") != null, "page 1: " + one);
+    var one = RunEndScreens.card(free.flow);
+    Expect.equal(one.left as String, RunText.km(125000));
+    Expect.equal(one.right as String, "4");
+    Expect.equal(RunText.kmShort(1059000), "10" + HomeScreen.text(Rez.Strings.RunSep) + "5");
     free.flow.page = 1;
     var two = EndRigCheck.texts(dc, free.flow);
-    Test.assertMessage(two.find("140") != null, "page 2 heart rate: " + two);
+    Test.assertMessage(two.find("140") != null && two.find("3:20") != null && two.find("4:10") != null, "page 2 time, pace and heart rate: " + two);
     free.flow.page = 2;
     var three = EndRigCheck.texts(dc, free.flow);
     Test.assertMessage(three.find(Lang.format(HomeScreen.text(Rez.Strings.RunSumKms), [1])) != null, "page 3 kilometres: " + three);

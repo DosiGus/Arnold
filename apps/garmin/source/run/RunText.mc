@@ -21,6 +21,14 @@ module RunText {
         return (hundredths / 100).toString() + HomeScreen.text(Rez.Strings.RunSep) + (hundredths % 100).format("%02d");
     }
 
+    // For a card beside a second value: from 10 km on one decimal, cut, so it never says more than was run.
+    function kmShort(cm as Number) as String {
+        if (cm < 1000000) {
+            return km(cm);
+        }
+        return (cm / 100000).toString() + HomeScreen.text(Rez.Strings.RunSep) + (cm / 10000 % 10).toString();
+    }
+
     // "5,42 km", or "5,42 km (geschätzt)" when the distance is the watch's estimate.
     function distance(cm as Number, estimated as Boolean) as String {
         return Lang.format(HomeScreen.text(estimated ? Rez.Strings.RunKmEst : Rez.Strings.RunKm), [km(cm)]);

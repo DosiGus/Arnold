@@ -115,30 +115,23 @@ module MobilityScreen {
         return side != null ? side : unit;
     }
 
-    // The end: what was done, then START saves and BACK discards.
-    function summary(player as MobilityPlayer) as Array<PairingLine> {
-        var white = Graphics.COLOR_WHITE;
-        var gray = Instrument.LABEL;
-        var out = [] as Array<PairingLine>;
-        out.add(new PairingLine(MobilityPreviewScreen.text(player.endedEarly ? Rez.Strings.MobEnded : Rez.Strings.MobDone), Graphics.FONT_MEDIUM, white));
+    // The end card: minutes and exercises done, one ring segment per exercise. Null without anything to save.
+    function end(player as MobilityPlayer) as InstrumentFace or Null {
         if (!player.canSave()) {
-            out.add(new PairingLine(TrainingText.text(Rez.Strings.SumNothing), Graphics.FONT_XTINY, gray));
-            out.add(new PairingLine(MobilityPreviewScreen.text(Rez.Strings.MobDiscardHint), Graphics.FONT_XTINY, white));
-            return out;
+            return null;
         }
-        out.add(new PairingLine(TrainingText.clock(player.elapsedSeconds()), Graphics.FONT_SMALL, white));
-        out.add(new PairingLine(Lang.format(MobilityPreviewScreen.text(Rez.Strings.MobSumDone), [player.countOf("done"), player.exerciseCount()]), Graphics.FONT_XTINY, gray));
-        var skipped = player.countOf("skipped");
-        if (skipped > 0) {
-            out.add(new PairingLine(Lang.format(MobilityPreviewScreen.text(Rez.Strings.MobSumSkipped), [skipped]), Graphics.FONT_XTINY, gray).skippable());
-        }
+        var f = EndCard.face(player.name, Rez.Strings.MobDone);
+        var done = player.countOf("done");
+        EndCard.pair(f, player.elapsedSeconds(), done, done == 1 ? Rez.Strings.CardExerciseOne : Rez.Strings.CardExercises);
+        f.ring = InstrumentFace.RING_SEGMENTS;
+        f.segments = player.exerciseCount();
+        f.done = done;
         if (player.isSaved()) {
-            out.add(new PairingLine(TrainingText.text(Rez.Strings.SumSaved), Graphics.FONT_XTINY, white));
+            EndCard.saved(f);
         } else {
-            out.add(new PairingLine(TrainingText.text(Rez.Strings.SumSave), Graphics.FONT_XTINY, white));
-            out.add(new PairingLine(MobilityPreviewScreen.text(Rez.Strings.MobDiscardHint), Graphics.FONT_XTINY, gray).skippable());
+            EndCard.open(f);
         }
-        return out;
+        return f;
     }
 }
 
@@ -175,8 +168,10 @@ class MobilityView extends WatchUi.View {
 
     function onUpdate(dc as Dc) as Void {
         if (player.phase == MobilityPlayer.PH_END) {
-            PairingLayout.draw(dc, MobilityScreen.summary(player));
-            Instrument.keyArc(dc, false);
+            var card = MobilityScreen.end(player);
+            if (card != null) {
+                Instrument.draw(dc, card as InstrumentFace);
+            }
         } else {
             Instrument.draw(dc, MobilityScreen.face(player));
         }

@@ -208,8 +208,9 @@ module PairingLayout {
             var width = lines[i].wide ? bigWidth(dc) : textWidth(dc);
             var font = lines[i].font;
             var fallback = lines[i].smaller;
-            if (fallback != null && dc.getTextWidthInPixels(lines[i].text, font) > width && dc.getTextWidthInPixels(lines[i].text, fallback) <= width) {
+            if (fallback != null && dc.getTextWidthInPixels(lines[i].text, font) > width && dc.getTextWidthInPixels(lines[i].text, fallback) <= bigWidth(dc)) {
                 font = fallback;
+                width = bigWidth(dc);   // the menus stand near the middle, where the display is wide
             }
             var parts = wrap(dc, lines[i].text, font, width);
             for (var j = 0; j < parts.size(); j++) {

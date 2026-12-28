@@ -137,13 +137,17 @@ class RunGuideView extends MobilityView {
     }
 }
 
-// START: pause and go on. DOWN: the next exercise. BACK: enough, on to the run (no question: nothing is lost).
+// START: "Stopped", with a line that leaves for the run. DOWN: the next exercise. BACK: enough, on to the run (no question: nothing is lost).
 class RunGuideDelegate extends MobilityDelegate {
     private var _view as RunGuideView;
 
     function initialize(view as RunGuideView) {
         MobilityDelegate.initialize(view.player);
         _view = view;
+    }
+
+    hidden function menu() as RunChoices {
+        return new GuideStopped(_view, Ask.screens());
     }
 
     function onSkip(yes as Boolean) as Void {
@@ -156,6 +160,31 @@ class RunGuideDelegate extends MobilityDelegate {
     function onBack() as Boolean {
         _view.finish();
         return true;
+    }
+}
+
+// Nothing of the warm-up is kept, so there is nothing to save and nothing to throw away.
+class GuideStopped extends StoppedChoices {
+    private var _view as RunGuideView;
+
+    function initialize(view as RunGuideView, nav as RunNav) {
+        StoppedChoices.initialize(nav, Rez.Strings.RunAskDiscard);
+        _view = view;
+        addEnds(false);
+        add(:leave, Rez.Strings.RunGuideSkip);
+    }
+
+    function pick(id as Symbol) as Void {
+        if (id == :leave) {
+            _nav.pop();
+            _view.finish();
+        } else {
+            StoppedChoices.pick(id);
+        }
+    }
+
+    function goOn() as Void {
+        _view.player.resume();
     }
 }
 

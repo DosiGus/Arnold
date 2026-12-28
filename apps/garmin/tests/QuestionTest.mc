@@ -11,32 +11,17 @@ import Toybox.WatchUi;
 function backInAQuestionMeansNo(logger as Logger) as Boolean {
     var nav = FakeRunNav.catchQuestions();
     var no = HomeScreen.text(Rez.Strings.RunNo);
-    // continue later?
+    // discard the workout?
     var rig = new PlayerRig(false);
     rig.toFirstSet();
     var keys = new TrainingDelegate(rig.session, rig.sender);
     keys.onBack();
-    Expect.equal(nav.last().title(), HomeScreen.text(Rez.Strings.TrPausePrompt));
+    StoppedRig.take(nav, Rez.Strings.RunDiscard);
+    Expect.equal(nav.last().title(), HomeScreen.text(Rez.Strings.PromptDiscard));
     Expect.equal(nav.last().labels()[nav.last().first()], no);
     nav.last().onCancel();
     Expect.equal(nav.count("pop"), 1);                           // only the question closed
-    keys.onBack();
-    nav.choose(1);
-    Expect.equal(nav.count("pop"), 3);                           // the question and the workout
     Test.assert(rig.journal.activeId() != null);
-    // end workout?
-    nav = FakeRunNav.catchQuestions();
-    rig = new PlayerRig(false);
-    rig.toFirstSet();
-    rig.setAndRest();
-    var menu = new TrainingMenuDelegate(rig.session);
-    menu.onSelect(new WatchUi.MenuItem("", null, :end, null));
-    Expect.equal(nav.last().labels()[0], no);
-    nav.last().onCancel();
-    Test.assert(!rig.session.isFinished());
-    menu.onSelect(new WatchUi.MenuItem("", null, :end, null));
-    nav.choose(1);
-    Test.assert(rig.session.isFinished());
     FakeRunNav.release();
     return true;
 }
@@ -85,16 +70,25 @@ function backNeverThrowsAWaitingWorkoutAway(logger as Logger) as Boolean {
 }
 
 (:test)
+module CardioRigCheck {
+    // Thrown away: this process no longer counts it as running.
+    function gone(session as CardioSession) as Boolean {
+        return CardioHandover.live == null;
+    }
+}
+
+(:test)
 function cardioAsksInTheSameWay(logger as Logger) as Boolean {
     var nav = FakeRunNav.catchQuestions();
     var session = new CardioPlayRig().session(CardioGoal.free("bike"));
     var keys = new CardioDelegate(session);
-    keys.onBack();
+    keys.pressStart();
+    StoppedRig.take(nav, Rez.Strings.RunDiscard);
     nav.last().onCancel();
     Expect.equal(session.phase, CardioSession.PH_RUN);
-    keys.onBack();
-    nav.choose(1);
-    Test.assert(session.phase != CardioSession.PH_RUN);
+    Test.assert(!CardioRigCheck.gone(session));
+    StoppedRig.take(nav, Rez.Strings.AskYesDiscard);
+    Test.assert(CardioRigCheck.gone(session));
     FakeRunNav.release();
     return true;
 }

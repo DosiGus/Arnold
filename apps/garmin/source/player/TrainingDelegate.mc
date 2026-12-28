@@ -2,9 +2,9 @@ import Toybox.Lang;
 import Toybox.System;
 import Toybox.WatchUi;
 
-// Buttons of the training (UMSETZUNG 7.4, 07 D-32): START confirms, BACK leaves (a workout that has begun after a
-// question, one that was only looked at without), UP and DOWN change the rest by 15 s, UP held is the menu
-// (GAR-B3-05; UP and DOWN on a set are the correction and adjust screens, also GAR-B3-05).
+// Buttons of the training (UMSETZUNG 7.4, 07 D-32): START confirms, BACK stops a workout that has begun ("Stopped",
+// TrainingMenus.mc) and leaves one that was only looked at, UP and DOWN change the rest by 15 s, UP held is "Change
+// exercise" (GAR-B3-05; UP and DOWN on a set are the correction and adjust screens, also GAR-B3-05).
 // Touch: a tap never confirms a set, a rest or a warm-up step; swipes do what UP and DOWN do, on a rest up is longer.
 class TrainingDelegate extends TouchDelegate {
     private var _session as TrainingSession;
@@ -71,22 +71,16 @@ class TrainingDelegate extends TouchDelegate {
         return code == WatchUi.KEY_ESC && StrengthKeys.nextOnBack(_session) ? next() : false;
     }
 
-    // Leaving a workout that has begun.
+    // Stops a workout that has begun: the time stands still and the menu says what can happen now.
     hidden function stop() as Boolean {
         if (_session.state == TrainingSession.STATE_PREVIEW && _session.setsDone() == 0) {
-            onLeave(true);           // begun but nothing trained (a workout app 0.5.0 left behind): no question either
+            _session.pause();        // begun but nothing trained (a workout app 0.5.0 left behind): nothing to decide
+            Ask.screens().pop();
             return true;
         }
-        Ask.yesNo(Rez.Strings.TrPausePrompt, method(:onLeave));
+        _session.pause();
+        Ask.screens().openChoices(new StrengthStopped(_session, Ask.screens()));
         return true;
-    }
-
-    // "Continue later?" yes: the workout stays open and stands on top of the start screen.
-    function onLeave(yes as Boolean) as Void {
-        if (yes) {
-            _session.pause();
-            Ask.screens().pop();
-        }
     }
 
     // The second page of set and rest (heart rate, last time): DOWN held, or a swipe on a touch watch.
@@ -180,7 +174,7 @@ class TrainingDelegate extends TouchDelegate {
         } else if (_session.setsDone() == 0) {
             discard();
         } else {
-            Ask.screens().openChoices(new SummaryChoices(self, Ask.screens()));
+            Ask.screens().openChoices(new EndChoices(Ask.screens(), Rez.Strings.TrFinished, Rez.Strings.PromptDiscard, method(:finish), method(:discard)));
         }
     }
 
@@ -190,14 +184,16 @@ class TrainingDelegate extends TouchDelegate {
         Ask.screens().pop();
     }
 
-    // UP held: on the summary of an unsaved workout the same choice as BACK; during the workout it opens the menu.
+    // UP held: during the workout "Change exercise"; on the end card of an unsaved workout the same choice as BACK.
     function onMenu() as Boolean {
         if (_session.isFinished()) {
             if (_sender.phaseOf(_session.uuid) == OutboxSender.PHASE_NONE) {
                 leaveSummary();
             }
+        } else if (_session.holdRunning()) {
+            stop();   // a hold is stopped before anything about it can change
         } else {
-            TrainingMenu.open(_session);
+            Ask.screens().openChoices(new ChangeChoices(_session, Ask.screens()));
         }
         return true;
     }
@@ -212,7 +208,7 @@ class TrainingDelegate extends TouchDelegate {
                 discard();   // nothing to save: START leaves too
             }
         } else if (phase == OutboxSender.PHASE_SENT) {
-            WatchUi.popView(WatchUi.SLIDE_RIGHT);
+            Ask.screens().pop();
         }
     }
 
@@ -239,39 +235,6 @@ class TrainingDelegate extends TouchDelegate {
             return turnPage() || StrengthKeys.nextOnBack(_session);   // key test: never left to the watch, which would leave
         }
         return _session.state == TrainingSession.STATE_REST ? swipeStep(direction) : TouchDelegate.swipe(direction);
-    }
-}
-
-// BACK on the summary: "Workout done" with "Save" selected first. "Discard" asks once more, with "No" first.
-class SummaryChoices extends RunChoices {
-    private var _delegate as TrainingDelegate;
-
-    function initialize(delegate as TrainingDelegate, nav as RunNav) {
-        RunChoices.initialize(nav);
-        _delegate = delegate;
-    }
-
-    function title() as String {
-        return HomeScreen.text(Rez.Strings.TrFinished);
-    }
-
-    function labels() as Array<String> {
-        return [HomeScreen.text(Rez.Strings.RunSave), HomeScreen.text(Rez.Strings.RunDiscard)] as Array<String>;
-    }
-
-    function onChoose(index as Number) as Void {
-        _nav.pop();
-        if (index == 0) {
-            _delegate.finish();
-        } else {
-            Ask.discard(Rez.Strings.PromptDiscard, method(:onAnswer));
-        }
-    }
-
-    function onAnswer(yes as Boolean) as Void {
-        if (yes) {
-            _delegate.discard();
-        }
     }
 }
 

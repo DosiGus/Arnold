@@ -74,12 +74,10 @@
     <string id="RecActivityName">Arnold</string>
     <string id="RecFieldReps">Reps</string>
     <string id="RecFieldLoad">Weight</string>
-    <string id="TrPausePrompt">Continue later?</string>
     <string id="HomeStartHint">START: workout</string>
     <string id="SumSets">$1$ of $2$ sets</string>
     <string id="SumSave">START: save</string>
     <string id="SumNothing">Nothing to save</string>
-    <string id="SumSaved">Saved on the watch</string>
     <string id="SumSending">Sending …</string>
     <string id="SumWaiting">Will be sent when the phone is back</string>
     <string id="SumSent">All sent</string>
@@ -98,7 +96,6 @@
     <string id="AskYesDiscard">Yes, discard</string>
     <string id="AskOpenTraining">$1$ is still open</string>
     <string id="MobPromptSkip">Skip exercise?</string>
-    <string id="MobSkip">Skip exercise</string>
     <string id="MenuSettings">Settings</string>
     <string id="SetVibration">Vibration</string>
     <string id="SetTone">Tone</string>
@@ -108,11 +105,9 @@
     <string id="MenuSendNow">Send now</string>
     <string id="HomePending">$1$ workout waiting</string>
     <string id="HomePendingMany">$1$ workouts waiting</string>
-    <string id="MenuTitle">Workout</string>
     <string id="MenuSkip">Skip exercise</string>
-    <string id="MenuEnd">End workout</string>
-    <string id="MenuDiscard">Discard workout</string>
-    <string id="PromptEnd">End workout?</string>
+    <string id="MenuChange">Change exercise</string>
+    <string id="MenuLoad">Change weight</string>
     <string id="PromptApplyRest">Apply to remaining sets?</string>
     <string id="EditReps">Reps</string>
     <string id="EditRepsPick">Choose reps</string>
@@ -153,6 +148,9 @@
     <string id="RunSegmentOf">Segment $1$/$2$</string>
     <string id="RunPlanDone">Plan done</string>
     <string id="RunPaused">Paused</string>
+    <string id="StopSave">End and save</string>
+    <string id="StopLater">Continue later</string>
+    <string id="StopChange">Change exercise …</string>
     <string id="RunAutoPaused">Auto pause</string>
     <string id="HomeRunResume">Resume run</string>
     <string id="HomeMobRow">Mobility: $1$</string>
@@ -165,11 +163,6 @@
     <string id="MobSwitch">Switch side</string>
     <string id="MobPaused">Paused</string>
     <string id="MobDone">Mobility done</string>
-    <string id="MobEnded">Mobility ended</string>
-    <string id="MobSumDone">$1$ of $2$ done</string>
-    <string id="MobSumSkipped">$1$ skipped</string>
-    <string id="MobDiscardHint">BACK: discard</string>
-    <string id="MobPromptEnd">End mobility?</string>
     <string id="MobPromptDiscard">Discard mobility?</string>
     <string id="RunType0">Recovery</string>
     <string id="RunType1">Base</string>
@@ -234,6 +227,8 @@
     <string id="RunAutoOn">Auto pause: on</string>
     <string id="RunAutoOff">Auto pause: off</string>
     <string id="RunSaveFailed">The watch could not save the run</string>
+    <string id="RunDone">Run done</string>
+    <string id="RunCardNoFit">Not in Garmin</string>
     <string id="RunCorrectTitle">Correct distance?</string>
     <string id="RunCorrectHint">UP, DOWN: 10 m · START: OK</string>
     <string id="RunCorrectTouch">− and +: 10 m · START: OK</string>
@@ -245,7 +240,6 @@
     <string id="RunEffort4">hard</string>
     <string id="RunEffort5">maximal</string>
     <string id="RunEffortHint">START: OK · BACK: skip</string>
-    <string id="RunSumTime">Time $1$</string>
     <string id="RunSumEffort">Effort $1$ of 10</string>
     <string id="RunSumHeart">Heart rate $1$ · max $2$</string>
     <string id="RunSumNoHeart">No heart rate recorded</string>
@@ -303,6 +297,7 @@
     <string id="RunPhaseWalk">Walk</string>
     <string id="RunUnitLeft">left</string>
     <string id="RunUnitTime">time</string>
+    <string id="RunUnitKm">km</string>
     <string id="RunUnitKmEst">km (est.)</string>
     <string id="RunEffortRange">Effort $1$–$2$</string>
     <string id="RunTargetShort">Goal $1$</string>
@@ -330,8 +325,8 @@
     <string id="CardioModerate">moderate</string>
     <string id="CardioHard">hard</string>
     <string id="CardioOf">of $1$ min</string>
-    <string id="CardioPromptEnd">End cardio?</string>
     <string id="CardioPromptDiscard">Discard cardio?</string>
+    <string id="CardioDone">Cardio done</string>
     <string id="CardioAfter">After training</string>
     <string id="CardioWeekHead">This week</string>
     <string id="CardioPlan">Plan</string>

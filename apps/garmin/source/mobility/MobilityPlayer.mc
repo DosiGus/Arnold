@@ -68,6 +68,7 @@ class MobilityPlayer {
     var sessionId as String;
     var kind as String;       // "morning" or "session"
     var uuid as String;
+    var name as String = "";     // what the end card is called
     var planVersion as String;   // the plan version of the routine ("" when the answer had none)
 
     private var _exercises as Array;
@@ -335,6 +336,11 @@ class MobilityPlayer {
         } else {
             pause();
         }
+    }
+
+    // Something would be left if the routine ended now: an exercise written down, or seconds of the one under way.
+    function hasStarted() as Boolean {
+        return _results.size() > 0 || _spent > 0;
     }
 
     // Something worth saving: at least one exercise is written down.

@@ -629,9 +629,11 @@ module MobPlayLayout {
     }
 
     function summaryFits(dc as Dc, r as MobPlayRig, tag as String) as Void {
-        var lines = MobilityScreen.summary(r.player);
-        Test.assertMessage(LayoutRig.fits(dc, lines) && LayoutRig.litShare(dc, lines) <= 45, tag + " on " + dc.getWidth() + " px");
-        PairingLayout.draw(dc, lines);
+        r.player.name = LONG;
+        var card = MobilityScreen.end(r.player) as InstrumentFace;
+        Test.assertMessage(dc.getTextWidthInPixels(card.title as String, Graphics.FONT_TINY) <= Instrument.scale(dc, Instrument.CARD_TITLE_WIDTH), tag + " on " + dc.getWidth() + " px");
+        Test.assert(Instrument.pairFits(dc, card.left as String, card.right as String, Instrument.smallFont()));
+        Instrument.draw(dc, card);
     }
 }
 
@@ -672,7 +674,7 @@ function mobilityPlayerStatesFitEveryDisplay(logger as Logger) as Boolean {
     MobPlayLayout.summaryFits(dc, early, "early");
     var none = MobPlayLayout.rig(1, null);
     none.player.endEarly();
-    MobPlayLayout.summaryFits(dc, none, "nothing");
+    Test.assert(MobilityScreen.end(none.player) == null);
     return true;
 }
 

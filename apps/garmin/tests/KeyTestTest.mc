@@ -93,10 +93,11 @@ function withTheSwitchBackGoesOnAndStartLeaves(logger as Logger) as Boolean {
     Expect.equal(rig.session.state, TrainingSession.STATE_REST);
     Test.assert(keys.backKey(WatchUi.KEY_ESC));
     Expect.equal(rig.session.state, TrainingSession.STATE_SET);
-    // START asks "Continue later?", confirms nothing
+    // START stops: the menu, confirms nothing
     Test.assert(keys.pressStart());
     Expect.equal(rig.session.setsDone(), 1);
-    Expect.equal(nav.last().title(), HomeScreen.text(Rez.Strings.TrPausePrompt));
+    Expect.equal(nav.last().title(), HomeScreen.text(Rez.Strings.RunPaused));
+    nav.choose(0);
     // at the end both keys mean what they always do
     rig.finishDay();
     Test.assert(!keys.backKey(WatchUi.KEY_ESC));
@@ -115,7 +116,8 @@ function theSwitchOffChangesNothing(logger as Logger) as Boolean {
     Test.assert(!keys.backKey(WatchUi.KEY_ESC));
     Expect.equal(rig.session.setsDone(), 0);
     Test.assert(keys.onBack());
-    Expect.equal(nav.said(), "open");
+    Expect.equal(nav.last().title(), HomeScreen.text(Rez.Strings.RunPaused));
+    nav.choose(0);
     Test.assert(keys.pressStart());
     Expect.equal(rig.session.setsDone(), 1);
     KeyTestRig.end();

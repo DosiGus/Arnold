@@ -29,12 +29,13 @@ class TrainingView extends WatchUi.View {
     }
 
     // Once the workout is finished the optional question comes first (how hard was it, 0 to 10; BACK skips),
-    // then the summary. Asked once: the answer or the skip is a journal event.
+    // then the end card. Asked once: the answer or the skip is a journal event. After "End and save" it is saved then.
     hidden function askEffort() as Void {
-        if (!_asking && _session.needsEffort()) {
+        if (!_asking && TrainingEnd.asks(_session)) {
             _asking = true;
             EffortLauncher.open(_session);
         }
+        TrainingEnd.save(_session, _sender);
     }
 
     // The sending moved on: redraw, and ask what needs an answer.

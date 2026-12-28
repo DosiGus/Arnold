@@ -10,13 +10,11 @@ module CardioScreen {
 
     function face(session as CardioSession, heartRate as Number or Null) as InstrumentFace {
         var f = new InstrumentFace();
-        var paused = session.isPaused();
         var seconds = session.seconds();
         var target = session.targetSeconds();
         var reached = target != null && seconds >= (target as Number);
         f.top = [session.goal.name()] as Array<String>;
         f.hero = seconds < HOURS_FROM_S ? TrainingText.clock(seconds) : (seconds / 3600).toString() + ":" + (seconds / 60 % 60).format("%02d");
-        f.heroColor = paused ? Instrument.LABEL : Graphics.COLOR_WHITE;
         if (target != null) {
             f.sub = Lang.format(HomeScreen.text(Rez.Strings.CardioOf), [session.goal.minutes as Number]);
         }
@@ -25,40 +23,33 @@ module CardioScreen {
             var hours = HomeScreen.text(Rez.Strings.CardioHours);
             f.sub = f.sub == null ? hours : hours + " · " + (f.sub as String);
         }
-        if (paused) {
-            f.goal = HomeScreen.text(Rez.Strings.MobPaused);
-            f.bottom = HomeScreen.text(Rez.Strings.EditNextHint);
-            f.bottomColor = Graphics.COLOR_WHITE;
-            f.startMark = true;
-        } else {
-            f.bottom = Lang.format(HomeScreen.text(Rez.Strings.TrHeartRate), [heartRate == null ? "--" : (heartRate as Number).toString()]);
-        }
+        f.bottom = Lang.format(HomeScreen.text(Rez.Strings.TrHeartRate), [heartRate == null ? "--" : (heartRate as Number).toString()]);
         f.ring = InstrumentFace.RING_TIME;
         if (target != null && seconds > 0) {
             f.timeLength = reached ? 360 : seconds * 360 / (target as Number);
         }
-        f.ringColor = paused ? Instrument.LABEL : (reached ? Instrument.OK : Graphics.COLOR_WHITE);
+        f.ringColor = reached ? Instrument.OK : Graphics.COLOR_WHITE;
         return f;
     }
 
-    function summary(session as CardioSession) as Array<PairingLine> {
-        var white = Graphics.COLOR_WHITE;
-        var gray = Instrument.LABEL;
-        var out = [] as Array<PairingLine>;
-        out.add(new PairingLine(session.goal.name(), Graphics.FONT_MEDIUM, white));
+    // The end card: the time as the one figure, the ring full and green. Null without anything to save.
+    function end(session as CardioSession) as InstrumentFace or Null {
         if (!session.canSave()) {
-            out.add(new PairingLine(HomeScreen.text(Rez.Strings.SumNothing), Graphics.FONT_XTINY, gray));
-            out.add(new PairingLine(HomeScreen.text(Rez.Strings.MobDiscardHint), Graphics.FONT_XTINY, white));
-            return out;
+            return null;
         }
-        out.add(new PairingLine(TrainingText.clock(session.seconds()), Graphics.FONT_SMALL, white));
+        var f = EndCard.face(session.goal.name(), Rez.Strings.CardioDone);
+        var time = EndCard.time(session.seconds());
+        f.hero = time[0];
+        f.heroUnit = time[1];
+        f.ring = InstrumentFace.RING_TIME;
+        f.timeLength = 360;
+        f.ringColor = Instrument.OK;
         if (session.isSaved()) {
-            out.add(new PairingLine(HomeScreen.text(Rez.Strings.SumSaved), Graphics.FONT_XTINY, white));
+            EndCard.saved(f);
         } else {
-            out.add(new PairingLine(HomeScreen.text(Rez.Strings.SumSave), Graphics.FONT_XTINY, white));
-            out.add(new PairingLine(HomeScreen.text(Rez.Strings.MobDiscardHint), Graphics.FONT_XTINY, gray).skippable());
+            EndCard.open(f);
         }
-        return out;
+        return f;
     }
 }
 
@@ -99,16 +90,19 @@ class CardioView extends WatchUi.View {
             Instrument.keyArc(dc, false);
             Touch.drawSteps(dc);
         } else {
-            PairingLayout.draw(dc, CardioScreen.summary(_session));
-            Instrument.keyArc(dc, false);
+            var card = CardioScreen.end(_session);
+            if (card != null) {
+                Instrument.draw(dc, card as InstrumentFace);
+            }
         }
     }
 }
 
-// Keys. Running: START pauses and goes on, BACK ends it with a question. Effort: UP and DOWN change the value, START
-// takes it, BACK skips it. Summary: START saves, BACK discards with a question.
+// Keys. Running: START and BACK stop the time and open "Stopped". Effort: UP and DOWN change the value, START takes it,
+// BACK skips it. End card: START saves, BACK asks "save or discard". After "End and save" it is saved by itself.
 class CardioDelegate extends TouchDelegate {
     private var _session as CardioSession;
+    private var _saveWhenDone as Boolean = false;
 
     function initialize(session as CardioSession) {
         TouchDelegate.initialize();
@@ -117,17 +111,51 @@ class CardioDelegate extends TouchDelegate {
 
     function pressStart() as Boolean {
         if (_session.phase == CardioSession.PH_RUN) {
-            _session.toggle();
+            stop();
         } else if (_session.phase == CardioSession.PH_EFFORT) {
-            _session.answerEffort(_session.effort.value);
+            answer(_session.effort.value);
         } else if (_session.isSaved()) {
             close();
-        } else if (!_session.save()) {
-            _session.discard();
-            close();
+        } else {
+            save();
         }
         WatchUi.requestUpdate();
         return true;
+    }
+
+    hidden function stop() as Void {
+        _session.pause();
+        Ask.screens().openChoices(new CardioStopped(_session, self, Ask.screens()));
+    }
+
+    // "End and save": the effort is asked first, if this session has the question.
+    function finish() as Void {
+        _saveWhenDone = true;
+        _session.finish();
+        saveIfDue();
+    }
+
+    hidden function answer(value as Number or Null) as Void {
+        _session.answerEffort(value);
+        saveIfDue();
+    }
+
+    hidden function saveIfDue() as Void {
+        if (_saveWhenDone && _session.phase == CardioSession.PH_END) {
+            _saveWhenDone = false;
+            save();
+        }
+    }
+
+    function save() as Void {
+        if (!_session.save()) {
+            discard();   // nothing to save
+        }
+    }
+
+    function discard() as Void {
+        _session.discard();
+        close();
     }
 
     hidden function isStepping() as Boolean {
@@ -150,43 +178,40 @@ class CardioDelegate extends TouchDelegate {
         return true;
     }
 
+    // While the time runs "back" is refused: it may be a swipe to the right. The watch then reports the key (onKey).
     function onBack() as Boolean {
         if (_session.phase == CardioSession.PH_RUN) {
-            // The time goes on behind the question: "no" loses nothing.
-            Ask.yesNo(Rez.Strings.CardioPromptEnd, method(:onEnd));
-        } else if (_session.phase == CardioSession.PH_EFFORT) {
-            _session.answerEffort(null);
+            return false;
+        }
+        if (_session.phase == CardioSession.PH_EFFORT) {
+            answer(null);
             WatchUi.requestUpdate();
         } else if (_session.isSaved()) {
             close();
-        } else if (!_session.canSave()) {
-            _session.discard();
-            close();
         } else {
-            Ask.discard(Rez.Strings.CardioPromptDiscard, method(:onDiscard));
+            Ask.screens().openChoices(new EndChoices(Ask.screens(), Rez.Strings.CardioDone, Rez.Strings.CardioPromptDiscard, method(:save), method(:discard)));
         }
         return true;
     }
 
-    function onEnd(yes as Boolean) as Void {
-        if (yes) {
-            _session.finish();
-        }
-        WatchUi.requestUpdate();
+    function onKey(event as WatchUi.KeyEvent) as Boolean {
+        return backKey(event.getKey()) || TouchDelegate.onKey(event);
     }
 
-    function onDiscard(yes as Boolean) as Void {
-        if (yes) {
-            _session.discard();
-            close();
+    // The BACK key itself while the time runs.
+    function backKey(code as WatchUi.Key) as Boolean {
+        if (code != WatchUi.KEY_ESC || _session.phase != CardioSession.PH_RUN) {
+            return false;
         }
+        stop();
+        return true;
     }
 
     function close() as Void {
         Ask.screens().pop();
     }
 
-    // A tap while the time runs is swallowed: it must not pause.
+    // A tap or a swipe while the time runs is swallowed: it must not stop it.
     function touch(x as Number, y as Number) as Boolean {
         if (_session.phase == CardioSession.PH_RUN) {
             return true;
@@ -195,7 +220,35 @@ class CardioDelegate extends TouchDelegate {
     }
 
     function swipe(direction as WatchUi.SwipeDirection) as Boolean {
+        if (_session.phase == CardioSession.PH_RUN) {
+            return true;
+        }
         return isStepping() ? swipeStep(direction) : TouchDelegate.swipe(direction);
+    }
+}
+
+class CardioStopped extends StoppedChoices {
+    private var _session as CardioSession;
+    private var _keys as CardioDelegate;
+
+    function initialize(session as CardioSession, keys as CardioDelegate, nav as RunNav) {
+        StoppedChoices.initialize(nav, Rez.Strings.CardioPromptDiscard);
+        _session = session;
+        _keys = keys;
+        addEnds(session.canSave());
+        add(:discard, Rez.Strings.RunDiscard);
+    }
+
+    function goOn() as Void {
+        _session.resume();
+    }
+
+    function save() as Void {
+        _keys.finish();
+    }
+
+    function discard() as Void {
+        _session.discard();
     }
 }
 

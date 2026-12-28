@@ -28,9 +28,7 @@ module SummaryScreen {
             return null;
         }
         var done = workoutFace(session, TrainingText.text(Rez.Strings.TrFinished));
-        done.bottom = TrainingText.text(Rez.Strings.SumSave);
-        done.bottomColor = Graphics.COLOR_WHITE;
-        done.startMark = true;
+        EndCard.open(done);
         return done;
     }
 
@@ -56,10 +54,8 @@ module SummaryScreen {
 
     // "52 | 18" over "min" and "sets"; the ring shows how many were planned.
     function pair(f as InstrumentFace, session as TrainingSession) as Void {
-        f.left = (session.elapsedSeconds() / 60).toString();
-        f.leftUnit = TrainingText.text(Rez.Strings.CardMinutes);
-        f.right = session.setsDone().toString();
-        f.rightUnit = TrainingText.text(session.setsDone() == 1 ? Rez.Strings.CardSetOne : Rez.Strings.CardSets);   // how many were planned: the ring
+        var sets = session.setsDone();
+        EndCard.pair(f, session.elapsedSeconds(), sets, sets == 1 ? Rez.Strings.CardSetOne : Rez.Strings.CardSets);   // how many were planned: the ring
     }
 
     // Page 0: "Push A", "Sent" in green and the record lines of the server (without records: the pair again);

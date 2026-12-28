@@ -2,6 +2,7 @@ import Toybox.Graphics;
 import Toybox.Lang;
 import Toybox.System;
 import Toybox.Test;
+import Toybox.WatchUi;
 
 // The run display (RUN-016): pages per run type on every display, the keys, the questions, the energy saving
 // picture. The navigation is recorded instead of driven (FakeRunNav), so the keys are tested without a screen stack.
@@ -32,6 +33,14 @@ class FakeRunNav extends RunNav {
     function replaceChoices(list as RunChoices) as Void {
         calls.add("replace");
         replaced = list;
+    }
+
+    function replaceMenu(menu as WatchUi.Menu2, delegate as WatchUi.Menu2InputDelegate) as Void {
+        calls.add("menu");
+    }
+
+    function replaceView(screen as [WatchUi.Views, WatchUi.InputDelegates]) as Void {
+        calls.add("view");
     }
 
     function guide(part as Dictionary, finished as Method() as Void, ticker as RunTicker or Null, muted as Boolean) as Void {
@@ -367,7 +376,7 @@ function startAndStopOpenThePauseMenu(logger as Logger) as Boolean {
     Test.assert(menu.title().equals(HomeScreen.text(Rez.Strings.RunPaused)));
     var labels = menu.labels();
     Test.assertEqual(labels.size(), Touch.only() ? 4 : 3);
-    Test.assert(labels[0].equals(HomeScreen.text(Rez.Strings.RunContinue)) && labels[1].equals(HomeScreen.text(Rez.Strings.RunSave)) && labels[2].equals(HomeScreen.text(Rez.Strings.RunDiscard)));
+    Test.assert(labels[0].equals(HomeScreen.text(Rez.Strings.RunContinue)) && labels[1].equals(HomeScreen.text(Rez.Strings.StopSave)) && labels[2].equals(HomeScreen.text(Rez.Strings.RunDiscard)));
     Test.assertEqual(menu.first(), 0);
     // BACK in the menu: it closes, the run stays paused (START opens the menu again)
     menu.onCancel();

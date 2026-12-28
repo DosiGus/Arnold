@@ -52,7 +52,10 @@ class TrainingSession {
     var setIdx as Number;
     var events as Array<Dictionary>;     // confirmed sets and skipped exercises, in order
     var paused as Boolean;
+    var saveWhenDone as Boolean = false;   // ended with "End and save": saved without another key (TrainingEnd)
 
+    private var _ran as Number = 0;        // at the last pause: seconds of the set and of the hold on screen
+    private var _held as Number = 0;
     private var _journal as Journal;
     private var _clock as PairingClock;
     private var _signals as Signals;
@@ -187,6 +190,11 @@ class TrainingSession {
     // The confirmed sets that count (corrections applied, undone sets left out).
     function doneSets() as Array<Dictionary> {
         return WorkoutEvents.sets(events);
+    }
+
+    // True if the exercise on screen has a confirmed set (its list of sets has something to correct).
+    function hasDoneSetHere() as Boolean {
+        return (state == STATE_SET || state == STATE_REST) && doneCount(exIdx) > 0;
     }
 
     // Number of sets confirmed so far.
@@ -878,13 +886,32 @@ class TrainingSession {
         if (state == STATE_REST) {
             _head["rm"] = restRemaining();
         }
+        _ran = _clock.nowSeconds() - (_head["t"] as Number);
+        _held = holdElapsed();
         if (holdStart() > 0) {
-            _head["hr"] = 0;   // a hold does not wait: it starts over, so t0 is never stretched by a pause
+            _head["hr"] = 0;   // left or cut off here, a hold starts over, so t0 is never stretched by a pause
         }
         paused = true;
         _head["pz"] = 1;
         saveHead();
         syncRecorder();
+    }
+
+    // Out of the menu "Stopped" and on, as if it had not been opened: the set keeps its seconds, a rest goes on by
+    // itself. `keepHold`: so does a running hold; its t0 moves with it, so end minus start stays the time held.
+    function goOn(keepHold as Boolean) as Void {
+        if (!paused) {
+            return;
+        }
+        continueWorkout();
+        if (state == STATE_SET) {
+            var now = _clock.nowSeconds();
+            _head["t"] = now - (_ran > 0 ? _ran : 0);
+            if (keepHold && _held > 0) {
+                _head["hr"] = now - _held;
+            }
+            saveHead();
+        }
     }
 
     // Back into the workout after a pause, a restart or a forced exit.

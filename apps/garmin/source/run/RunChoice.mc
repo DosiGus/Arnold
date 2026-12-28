@@ -114,9 +114,9 @@ class RunChoiceView extends WatchUi.View {
         var labels = choices.labels();
         for (var i = 0; i < labels.size(); i++) {
             if (i == selected) {
-                out.add(new PairingLine(labels[i], Graphics.FONT_MEDIUM, Graphics.COLOR_WHITE));
+                out.add(new PairingLine(labels[i], Graphics.FONT_MEDIUM, Graphics.COLOR_WHITE).shrinks(Graphics.FONT_TINY));
             } else {
-                out.add(new PairingLine(labels[i], Graphics.FONT_SMALL, Graphics.COLOR_LT_GRAY));
+                out.add(new PairingLine(labels[i], Graphics.FONT_SMALL, Graphics.COLOR_LT_GRAY).shrinks(Graphics.FONT_TINY));
             }
         }
         return out;
@@ -129,7 +129,7 @@ class RunChoiceView extends WatchUi.View {
 class ListChoiceView extends RunChoiceView {
     const TITLE_Y as Number = 40;
     const STEP as Number = 56;          // from one entry to the next
-    const WIDTH as Number = 220;
+    const WIDTH as Number = 234;
     const SIDE_WIDTH as Number = 176;
     const TICK as Number = 18;          // the tick and its space
 
@@ -284,6 +284,15 @@ class RunNav {
     function replaceChoices(choices as RunChoices) as Void {
         var view = choices.view();
         WatchUi.switchToView(view, new RunChoiceDelegate(choices, view), WatchUi.SLIDE_LEFT);
+    }
+
+    // The same place on the screen stack: a system list, or a screen with its keys.
+    function replaceMenu(menu as WatchUi.Menu2, delegate as WatchUi.Menu2InputDelegate) as Void {
+        WatchUi.switchToView(menu, delegate, WatchUi.SLIDE_IMMEDIATE);
+    }
+
+    function replaceView(screen as [WatchUi.Views, WatchUi.InputDelegates]) as Void {
+        WatchUi.switchToView(screen[0], screen[1], WatchUi.SLIDE_LEFT);
     }
 
     // The guided warm-up or drills take the place of the list on top. In a run `ticker` gives the beat; `done` says it is over.

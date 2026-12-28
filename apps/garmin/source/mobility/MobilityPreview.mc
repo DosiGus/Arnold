@@ -150,7 +150,7 @@ class MobilityOpener {
         WatchUi.pushView(view, new MobilityPreviewDelegate(view, self, cache, id), WatchUi.SLIDE_LEFT);
     }
 
-    // The player (MOB-009): the preview stays below it, BACK on the summary returns to it.
+    // The player (MOB-009) takes the place of the preview: the end leads back to where the routine was picked.
     function play(cache as MobilityCache, id as String) as Void {
         var entry = cache.item(id);
         var routine = cache.routine(id);
@@ -162,10 +162,11 @@ class MobilityOpener {
         var recorder = new Recorder(Uuid.v4(), new MobilityBackend());
         var signals = new MobilitySignals(new Signals(store), new Settings(store));
         var player = new MobilityPlayer(id, kind, routine as Dictionary, new PairingClock(), signals, recorder);
+        player.name = (entry as Dictionary)["n"] as String;
         var sender = Session.mobilitySender();
         player.connect(new MobilityJournal(store), sender.outbox(), sender.method(:sendAll));
         player.begin();
-        WatchUi.pushView(new MobilityView(player), new MobilityDelegate(player), WatchUi.SLIDE_LEFT);
+        WatchUi.switchToView(new MobilityView(player), new MobilityDelegate(player), WatchUi.SLIDE_LEFT);
     }
 
     function pick(cache as MobilityCache) as Void {

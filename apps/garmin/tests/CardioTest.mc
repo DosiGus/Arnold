@@ -321,14 +321,12 @@ function theCardioScreensFitTheDisplay(logger as Logger) as Boolean {
     Expect.equal(f.hero, "1:40");
     Expect.equal(f.sub, HomeScreen.text(Rez.Strings.CardioHours) + " · " + Lang.format(HomeScreen.text(Rez.Strings.CardioOf), [120]));
     Instrument.draw(dc, f);
-    s.pause();
-    Instrument.draw(dc, CardioScreen.face(s, 128));
     s.finish();
     PairingLayout.draw(dc, EffortScreen.named(dc, s.goal.name(), s.effort));
     s.answerEffort(null);
-    PairingLayout.draw(dc, CardioScreen.summary(s));
+    Instrument.draw(dc, CardioScreen.end(s) as InstrumentFace);
     Test.assert(s.save());
-    PairingLayout.draw(dc, CardioScreen.summary(s));
+    Instrument.draw(dc, CardioScreen.end(s) as InstrumentFace);
     Expect.equal(new CardioBackend("bike").sessionOptions()[:subSport], Activity.SUB_SPORT_INDOOR_CYCLING);
     Expect.equal(new CardioBackend(null).sessionOptions()[:subSport], Activity.SUB_SPORT_CARDIO_TRAINING);
     return true;

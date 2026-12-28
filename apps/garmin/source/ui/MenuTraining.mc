@@ -2,44 +2,8 @@ import Toybox.Graphics;
 import Toybox.Lang;
 import Toybox.WatchUi;
 
-// The workout menu (UP held, UMSETZUNG 7.4): what can be done to the workout in progress.
+// The lists behind the menus of a workout (TrainingMenus.mc): exercises to swap for, exercises to add.
 module TrainingMenu {
-
-    function build(session as TrainingSession) as WatchUi.Menu2 {
-        var menu = new WatchUi.Menu2({ :title => WatchUi.loadResource(Rez.Strings.MenuTitle) as String });
-        if (session.state == TrainingSession.STATE_SET || session.state == TrainingSession.STATE_REST) {
-            menu.addItem(new WatchUi.MenuItem(TrainingText.text(Rez.Strings.MenuSets), null, :sets, null));
-        }
-        if (session.canUndo()) {
-            menu.addItem(new WatchUi.MenuItem(TrainingText.text(Rez.Strings.MenuUndo), null, :undo, null));
-        }
-        if (session.canAddSet()) {
-            menu.addItem(new WatchUi.MenuItem(TrainingText.text(Rez.Strings.MenuAddSet), null, :addSet, null));
-        }
-        if (session.canRemoveSet()) {
-            menu.addItem(new WatchUi.MenuItem(TrainingText.text(Rez.Strings.MenuRemoveSet), null, :removeSet, null));
-        }
-        if (session.canSwap()) {
-            menu.addItem(new WatchUi.MenuItem(TrainingText.text(Rez.Strings.MenuSwap), null, :swap, null));
-        }
-        if (session.state != TrainingSession.STATE_FINISHED) {
-            menu.addItem(new WatchUi.MenuItem(TrainingText.text(Rez.Strings.MenuHints), null, :hints, null));
-            if (TrainingMenu.recentExercises().size() > 0) {
-                menu.addItem(new WatchUi.MenuItem(TrainingText.text(Rez.Strings.MenuAddExercise), null, :addExercise, null));
-            }
-        }
-        if (session.canSkipExercise()) {
-            menu.addItem(new WatchUi.MenuItem(TrainingText.text(Rez.Strings.MenuSkip), null, :skip, null));
-        }
-        menu.addItem(new WatchUi.MenuItem(TrainingText.text(Rez.Strings.MenuEnd), null, :end, null));
-        menu.addItem(new WatchUi.MenuItem(TrainingText.text(Rez.Strings.MenuDiscard), null, :discard, null));
-        return menu;
-    }
-
-    function open(session as TrainingSession) as Void {
-        WatchUi.pushView(build(session), new TrainingMenuDelegate(session), WatchUi.SLIDE_LEFT);
-    }
-
     // The recently trained exercises the plan loaded for "add exercise" (up to 10), from the storage.
     function recentExercises() as Array {
         var recent = new PlanCache(new KeyValueStore()).recent();
@@ -84,71 +48,6 @@ module TrainingMenu {
             menu.addItem(new WatchUi.MenuItem(TrainingText.shortName(entry["n"] as String, 20), proposal(session.plan, entry), i, null));
         }
         return menu;
-    }
-}
-
-class TrainingMenuDelegate extends WatchUi.Menu2InputDelegate {
-    private var _session as TrainingSession;
-
-    function initialize(session as TrainingSession) {
-        Menu2InputDelegate.initialize();
-        _session = session;
-    }
-
-    function onSelect(item as WatchUi.MenuItem) as Void {
-        var id = item.getId();
-        if (id == :sets) {
-            WatchUi.switchToView(SetList.build(_session), new SetListDelegate(_session), WatchUi.SLIDE_IMMEDIATE);
-        } else if (id == :undo) {
-            _session.undoLastSet();
-            WatchUi.popView(WatchUi.SLIDE_IMMEDIATE);
-        } else if (id == :addSet) {
-            _session.addSet();
-            WatchUi.popView(WatchUi.SLIDE_IMMEDIATE);
-        } else if (id == :removeSet) {
-            _session.removeLastSet();
-            WatchUi.popView(WatchUi.SLIDE_IMMEDIATE);
-        } else if (id == :swap) {
-            WatchUi.switchToView(TrainingMenu.swapList(_session), new SwapDelegate(_session), WatchUi.SLIDE_IMMEDIATE);
-        } else if (id == :hints) {
-            WatchUi.switchToView(new HintsView(_session), new HintsDelegate(), WatchUi.SLIDE_IMMEDIATE);
-        } else if (id == :addExercise) {
-            var recent = TrainingMenu.recentExercises();
-            WatchUi.switchToView(TrainingMenu.addList(_session, recent), new AddExerciseDelegate(_session, recent), WatchUi.SLIDE_IMMEDIATE);
-        } else if (id == :skip) {
-            _session.skipExercise();
-            WatchUi.popView(WatchUi.SLIDE_IMMEDIATE);
-        } else if (id == :end) {
-            // Nothing trained yet: there is nothing to save, so ending means discarding.
-            if (_session.setsDone() == 0) {
-                askDiscard();
-            } else {
-                Ask.yesNo(Rez.Strings.PromptEnd, method(:onEnd));
-            }
-        } else if (id == :discard) {
-            askDiscard();
-        }
-    }
-
-    // Yes: the summary of what was done.
-    function onEnd(yes as Boolean) as Void {
-        if (yes) {
-            _session.finishEarly();
-            Ask.screens().pop();   // the menu
-        }
-    }
-
-    // Asked once, "No" first.
-    hidden function askDiscard() as Void {
-        Ask.discard(Rez.Strings.PromptDiscard, method(:onDiscard));
-    }
-
-    function onDiscard(yes as Boolean) as Void {
-        if (yes) {
-            _session.discard();
-            Ask.screens().pop();   // the menu
-            Ask.screens().pop();   // the training screen
-        }
     }
 }
 

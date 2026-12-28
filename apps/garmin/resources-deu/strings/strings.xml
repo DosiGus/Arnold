@@ -74,12 +74,10 @@
     <string id="WarmupSkip">Überspringen</string>
     <string id="TrRest">Pause</string>
     <string id="TrFinished">Training fertig</string>
-    <string id="TrPausePrompt">Später fortsetzen?</string>
     <string id="HomeStartHint">START: Training</string>
     <string id="SumSets">$1$ von $2$ Sätzen</string>
     <string id="SumSave">START: speichern</string>
     <string id="SumNothing">Nichts zu speichern</string>
-    <string id="SumSaved">Auf der Uhr gespeichert</string>
     <string id="SumSending">Wird gesendet …</string>
     <string id="SumWaiting">Wird gesendet, sobald das Handy da ist</string>
     <string id="SumSent">Alles gesendet</string>
@@ -98,7 +96,6 @@
     <string id="AskYesDiscard">Ja, verwerfen</string>
     <string id="AskOpenTraining">$1$ ist noch offen</string>
     <string id="MobPromptSkip">Übung auslassen?</string>
-    <string id="MobSkip">Übung auslassen</string>
     <string id="MenuSettings">Einstellungen</string>
     <string id="SetVibration">Vibration</string>
     <string id="SetTone">Ton</string>
@@ -108,11 +105,9 @@
     <string id="MenuSendNow">Jetzt senden</string>
     <string id="HomePending">$1$ Training wartet</string>
     <string id="HomePendingMany">$1$ Trainings warten</string>
-    <string id="MenuTitle">Training</string>
     <string id="MenuSkip">Übung überspringen</string>
-    <string id="MenuEnd">Training beenden</string>
-    <string id="MenuDiscard">Training verwerfen</string>
-    <string id="PromptEnd">Training beenden?</string>
+    <string id="MenuChange">Übung ändern</string>
+    <string id="MenuLoad">Gewicht ändern</string>
     <string id="PromptApplyRest">Für restliche Sätze übernehmen?</string>
     <string id="EditReps">Wiederholungen</string>
     <string id="EditRepsPick">Wdh. wählen</string>
@@ -125,8 +120,8 @@
     <string id="ListDone">erledigt</string>
     <string id="ListOpen">offen</string>
     <string id="ListNow">jetzt</string>
-    <string id="MenuAddSet">Satz hinzufügen</string>
-    <string id="MenuRemoveSet">Satz entfernen</string>
+    <string id="MenuAddSet">Satz dazu</string>
+    <string id="MenuRemoveSet">Satz weg</string>
     <string id="MenuSwap">Übung tauschen</string>
     <string id="MenuHints">Hinweise</string>
     <string id="MenuAddExercise">Übung hinzufügen</string>
@@ -153,6 +148,9 @@
     <string id="RunSegmentOf">Abschnitt $1$/$2$</string>
     <string id="RunPlanDone">Plan fertig</string>
     <string id="RunPaused">Angehalten</string>
+    <string id="StopSave">Beenden und speichern</string>
+    <string id="StopLater">Später fortsetzen</string>
+    <string id="StopChange">Übung ändern …</string>
     <string id="RunAutoPaused">Auto-Pause</string>
     <string id="HomeRunResume">Lauf fortsetzen</string>
     <string id="HomeMobRow">Mobility: $1$</string>
@@ -165,11 +163,6 @@
     <string id="MobSwitch">Seite wechseln</string>
     <string id="MobPaused">Angehalten</string>
     <string id="MobDone">Mobility fertig</string>
-    <string id="MobEnded">Mobility beendet</string>
-    <string id="MobSumDone">$1$ von $2$ erledigt</string>
-    <string id="MobSumSkipped">$1$ übersprungen</string>
-    <string id="MobDiscardHint">BACK: verwerfen</string>
-    <string id="MobPromptEnd">Mobility beenden?</string>
     <string id="MobPromptDiscard">Mobility verwerfen?</string>
     <string id="RunType0">Regeneration</string>
     <string id="RunType1">Grundlage</string>
@@ -234,6 +227,8 @@
     <string id="RunAutoOn">Auto-Pause: an</string>
     <string id="RunAutoOff">Auto-Pause: aus</string>
     <string id="RunSaveFailed">Die Uhr konnte den Lauf nicht speichern</string>
+    <string id="RunDone">Lauf fertig</string>
+    <string id="RunCardNoFit">Nicht in Garmin</string>
     <string id="RunCorrectTitle">Distanz korrigieren?</string>
     <string id="RunCorrectHint">UP, DOWN: 10 m · START: OK</string>
     <string id="RunCorrectTouch">− und +: 10 m · START: OK</string>
@@ -245,7 +240,6 @@
     <string id="RunEffort4">hart</string>
     <string id="RunEffort5">maximal</string>
     <string id="RunEffortHint">START: OK · BACK: überspringen</string>
-    <string id="RunSumTime">Zeit $1$</string>
     <string id="RunSumEffort">Anstrengung $1$ von 10</string>
     <string id="RunSumHeart">Puls Ø $1$ · max $2$</string>
     <string id="RunSumNoHeart">Kein Puls aufgezeichnet</string>
@@ -303,6 +297,7 @@
     <string id="RunPhaseWalk">Gehen</string>
     <string id="RunUnitLeft">Rest</string>
     <string id="RunUnitTime">Zeit</string>
+    <string id="RunUnitKm">km</string>
     <string id="RunUnitKmEst">km (ca.)</string>
     <string id="RunEffortRange">Anstrengung $1$–$2$</string>
     <string id="RunTargetShort">Ziel $1$</string>
@@ -330,8 +325,8 @@
     <string id="CardioModerate">mittel</string>
     <string id="CardioHard">hart</string>
     <string id="CardioOf">von $1$ Min.</string>
-    <string id="CardioPromptEnd">Cardio beenden?</string>
     <string id="CardioPromptDiscard">Cardio verwerfen?</string>
+    <string id="CardioDone">Cardio fertig</string>
     <string id="CardioAfter">Im Anschluss</string>
     <string id="CardioWeekHead">Diese Woche</string>
     <string id="CardioPlan">Plan</string>

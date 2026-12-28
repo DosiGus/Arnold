@@ -223,24 +223,69 @@ module RunEndScreens {
         return out;
     }
 
-    // Page 1 distance, time, pace; page 2 heart rate and zones; page 3 segments or kilometres (when there are some).
+    // Page 1 as the card every training ends on: the run, its state, distance and time. The state follows the sending;
+    // the watch's estimate says so above, a recording the watch did not keep below.
+    function card(flow as RunEndFlow) as InstrumentFace {
+        var session = flow.session;
+        var f = EndCard.face(runName(session), Rez.Strings.RunDone);
+        var time = EndCard.time(session.calc.timerS);
+        f.left = RunText.kmShort(session.resultDistanceCm());
+        f.leftUnit = HomeScreen.text(session.distanceIsEstimated() && session.correctedCm < 0 ? Rez.Strings.RunUnitKmEst : Rez.Strings.RunUnitKm);
+        f.right = time[0];
+        f.rightUnit = time[1];
+        f.ring = InstrumentFace.RING_TIME;
+        f.timeLength = 360;
+        f.pages = flow.pageCount();
+        f.page = 0;
+        state(f, flow);
+        if (!flow.saved) {
+            f.bottom = HomeScreen.text(Rez.Strings.RunCardNoFit);
+            f.bottomColor = Instrument.WARN;
+        }
+        return f;
+    }
+
+    // "Sent" in green, "Saved" while it waits or is sent, "Not sent" when Arnold refused it.
+    function state(f as InstrumentFace, flow as RunEndFlow) as Void {
+        var sender = flow.sender();
+        var phase = sender == null ? RunSender.PHASE_NONE : (sender as RunSender).phaseOf(flow.session.uuid);
+        f.bottom = HomeScreen.text(Rez.Strings.CardDoneHint);
+        f.bottomColor = Instrument.LABEL;
+        if (phase == RunSender.PHASE_SENT) {
+            f.title = HomeScreen.text(Rez.Strings.CardSent);
+            f.titleColor = Instrument.OK;
+            f.ringColor = Instrument.OK;
+        } else if (phase == RunSender.PHASE_REJECTED) {
+            f.title = HomeScreen.text(Rez.Strings.SumRejected);
+            f.titleColor = Instrument.WARN;
+        } else if (phase != RunSender.PHASE_NONE) {
+            f.title = HomeScreen.text(Rez.Strings.CardSaved);
+            var sending = phase == RunSender.PHASE_SENDING && !(sender as RunSender).isPhoneMissing();
+            f.bottom = HomeScreen.text(sending ? Rez.Strings.SumSending : Rez.Strings.CardWaiting);
+        }
+    }
+
+    function runName(session as RunSession) as String {
+        return session.mode == PreStartRequest.MODE_ZONE2 ? HomeScreen.text(Rez.Strings.HomeFreeZone2) : RunFaces.runTypeName(RunUpload.runKind(session));
+    }
+
+    // Page 2 the exact distance and time, pace, heart rate, zones and the effort; page 3 segments or kilometres (when there are some).
     function summary(dc as Dc, flow as RunEndFlow) as Array<PairingLine> {
         var session = flow.session;
         var out = [] as Array<PairingLine>;
-        if (flow.page == 0) {
-            distanceLines(dc, out, session.resultDistanceCm(), session.distanceIsEstimated() && session.correctedCm < 0, false);
-            out.add(new PairingLine(Lang.format(HomeScreen.text(Rez.Strings.RunSumTime), [RunText.clock(session.calc.timerS)]), Graphics.FONT_MEDIUM, Graphics.COLOR_WHITE));
-            out.add(new PairingLine(Lang.format(HomeScreen.text(Rez.Strings.RunSegAvg), [RunText.pace(RunSummary.averagePace(session))]), Graphics.FONT_SMALL, Graphics.COLOR_WHITE));
+        if (flow.page < 2) {
+            var exact = RunText.distance(session.resultDistanceCm(), session.distanceIsEstimated() && session.correctedCm < 0) + " · " + RunFaces.clock(session.calc.timerS);
+            out.add(new PairingLine(exact, Graphics.FONT_TINY, Graphics.COLOR_WHITE).shrinks(Graphics.FONT_XTINY));
+            out.add(new PairingLine(Lang.format(HomeScreen.text(Rez.Strings.RunSegAvg), [RunText.pace(RunSummary.averagePace(session))]), Graphics.FONT_MEDIUM, Graphics.COLOR_WHITE));
+            heart(session, out);
             if (session.effort > 0) {
                 out.add(new PairingLine(Lang.format(HomeScreen.text(Rez.Strings.RunSumEffort), [session.effort]), Graphics.FONT_XTINY, Instrument.LABEL).skippable());
             }
-            if (!flow.saved) {
-                out.add(new PairingLine(HomeScreen.text(Rez.Strings.RunSaveFailed), Graphics.FONT_XTINY, Instrument.WARN).skippable());
-            }
-        } else if (flow.page == 1) {
-            heart(session, out);
         } else {
             segments(session, out);
+        }
+        if (!flow.saved) {
+            out.add(new PairingLine(HomeScreen.text(Rez.Strings.RunSaveFailed), Graphics.FONT_XTINY, Instrument.WARN).skippable());
         }
         var status = statusLine(flow);
         if (status != null) {
@@ -256,7 +301,7 @@ module RunEndScreens {
             out.add(new PairingLine(HomeScreen.text(Rez.Strings.RunSumNoHeart), Graphics.FONT_SMALL, Instrument.LABEL));
             return;
         }
-        out.add(new PairingLine(Lang.format(HomeScreen.text(Rez.Strings.RunSumHeart), [calc.heartSum / calc.heartN, calc.heartMax]), Graphics.FONT_MEDIUM, Graphics.COLOR_WHITE));
+        out.add(new PairingLine(Lang.format(HomeScreen.text(Rez.Strings.RunSumHeart), [calc.heartSum / calc.heartN, calc.heartMax]), Graphics.FONT_SMALL, Graphics.COLOR_WHITE));
         var z = calc.zoneSeconds;
         out.add(new PairingLine(Lang.format(HomeScreen.text(Rez.Strings.RunSumZonesA), [z[0] / 60, z[1] / 60, z[2] / 60]), Graphics.FONT_SMALL, Instrument.LABEL).shrinks(Graphics.FONT_XTINY));
         out.add(new PairingLine(Lang.format(HomeScreen.text(Rez.Strings.RunSumZonesB), [z[3] / 60, z[4] / 60]), Graphics.FONT_SMALL, Instrument.LABEL).shrinks(Graphics.FONT_XTINY));
@@ -333,6 +378,10 @@ class RunEndView extends WatchUi.View {
     }
 
     function onUpdate(dc as Dc) as Void {
+        if (_flow.step == RunEndFlow.STEP_SUMMARY && _flow.page == 0) {
+            Instrument.draw(dc, RunEndScreens.card(_flow));
+            return;
+        }
         PairingLayout.draw(dc, RunEndScreens.lines(dc, _flow));
         if (_flow.step != RunEndFlow.STEP_SUMMARY) {
             Touch.drawSteps(dc);

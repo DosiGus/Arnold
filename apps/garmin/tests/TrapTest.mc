@@ -202,10 +202,11 @@ function discardingAWorkoutAsksExactlyOnce(logger as Logger) as Boolean {
     var other = new PlayerRig(false);
     other.toFirstSet();
     nav = FakeRunNav.catchQuestions();
-    new TrainingMenuDelegate(other.session).onSelect(new WatchUi.MenuItem("", null, :discard, null));
+    new TrainingDelegate(other.session, other.sender).onBack();
+    StoppedRig.take(nav, Rez.Strings.RunDiscard);
     nav.choose(1);
     FakeRunNav.release();
-    Expect.equal(nav.choices.size(), 1);
+    Expect.equal(nav.choices.size(), 2);                         // the menu and one question
     Expect.equal(nav.count("pop"), 3);                           // the question, the menu, the training
     Expect.equal(other.store.values.size(), 1);
     return true;
@@ -242,14 +243,6 @@ function mobilityLeavesAnExerciseOutOnlyAfterAYes(logger as Logger) as Boolean {
     keys.pressDown();
     nav.choose(1);
     Expect.equal(rig.player.exIdx, 1);
-    // a watch without a DOWN key finds it behind BACK
-    Touch.forced = true;
-    keys.onBack();
-    Expect.equal(nav.last().labels().size(), 3);
-    nav.choose(2);
-    Touch.forced = null;
-    Expect.equal(rig.player.exIdx, 2);
-    Test.assert(!rig.player.isPaused());
     FakeRunNav.release();
     return true;
 }
