@@ -24,7 +24,7 @@ Getestet auf chatgpt.com mit dem bestehenden Arnold-Plugin und den beiden Skills
 - **Loggen (Work):** „Ganzkörper B heute gemacht, alles wie letztes Mal“ wird sofort gespeichert, ohne Coaching.
 - Arnold-Karten werden auch im Work-Modus angezeigt.
 
-Die registrierte MCP-Verbindung in ChatGPT hat die ID `plugin_asdk_app_6ae4ff061f588191a0ecf58dd697efd8`.
+Die registrierte MCP-Verbindung in ChatGPT hat die ID `plugin_asdk_app_6b3252a7682c819181356e6b859c3a00`.
 
 ## Lokal testen
 

@@ -88,7 +88,7 @@ Arnolds Adresse bleibt gleich. Uhr-App, Uhr-Kopplung, Garmin-Tageswerte und Code
     where issuer = '<ALTER_ISSUER>' and subject = '<ALTE_NUTZER_ID>';
    ```
 4. Mit der neuen AuthKit-Domain deployen. Gibt es das Secret `arnold-workos-api-key`, vorher den Schlüssel der neuen Umgebung hinterlegen.
-5. In ChatGPT neu anmelden. ChatGPT weist sich mit einer festen Kennung aus (`https://chatgpt.com/oauth/…/client.json`), die in jeder Umgebung gilt. Hilft Trennen und neu Verbinden nicht, die MCP-Verbindung löschen und neu anlegen. Sie bekommt dann eine neue Kennung: `.app.json` und `plugins/arnold/README.md` anpassen, `version` erhöhen, Paket neu hochladen.
+5. In ChatGPT eine neue MCP-Verbindung anlegen (Plugins → Hinzufügen → „Benutzerdefinierten MCP-Server hinzufügen“). Der bestehende Eintrag behält die alte Login-Adresse; Trennen, neu Verbinden und „Tools aktualisieren“ ändern das nicht (Stand 28.12.2026). Der Name darf nicht schon vergeben sein. In den erweiterten OAuth-Einstellungen muss die neue Domain stehen, Registrierung über CIMD. Dann mit derselben E-Mail anmelden. Der neue Eintrag hat eine neue Kennung: `.app.json` und `plugins/arnold/README.md` anpassen, `version` erhöhen, Paket neu hochladen. Den alten Eintrag erst danach löschen.
 6. Prüfen: `/.well-known/oauth-protected-resource/mcp` nennt die neue Domain, der Plan ist noch da, und in `arnold.users` ist kein Konto dazugekommen.
 
 **Zurück:** mit der alten AuthKit-Domain deployen. Die alte Verknüpfung bleibt dafür stehen, beide Logins führen zum selben Konto. Beim Löschen eines Kontos entfernt Arnold nur den Login der aktuellen Umgebung; den alten im WorkOS-Dashboard von Hand löschen.
