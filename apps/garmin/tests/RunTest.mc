@@ -623,14 +623,20 @@ function theListShowsTheEntryWithItsNeighbours(logger as Logger) as Boolean {
     var view = list.view() as ListChoiceView;
     var count = list.labels().size();
     Expect.equal(view.selected(), count - 1);
-    Expect.equal(view.neighbour(1), 0);
+    Expect.equal(view.neighbour(1), -1);                                // the end of the list: nothing below
     Expect.equal(view.neighbour(-1), count - 2);
     view.onUpdate(dc);
     var height = System.getDeviceSettings().screenHeight;
     Expect.equal(view.choiceAt(height / 2), count - 1);
-    Expect.equal(view.choiceAt(height * 70 / 100), 0);
+    Expect.equal(view.choiceAt(height * 70 / 100), -1);                 // and a tap there does nothing
     Expect.equal(view.choiceAt(height * 30 / 100), count - 2);
     Expect.equal(view.choiceAt(height * 5 / 100), -1);
+    view.move(1);                                                       // the keys go round to the first entry
+    Expect.equal(view.selected(), 0);
+    Expect.equal(view.neighbour(-1), -1);                               // the settings do not stand above it
+    Expect.equal(view.neighbour(1), 1);
+    view.onUpdate(dc);
+    Expect.equal(view.choiceAt(height * 30 / 100), -1);
     var parts = ListChoiceView.apart("Mobility: Hüfte und Rücken · 12 Min.");   // what is too long for a line
     Expect.equal(parts[0], "Mobility");
     Expect.equal(parts[1], "Hüfte und Rücken");

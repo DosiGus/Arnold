@@ -124,7 +124,7 @@ class RunChoiceView extends WatchUi.View {
 }
 
 // A list longer than the display: three entries at a time, the selected one big and white in the middle, its
-// neighbours small and grey. It goes round, so the last entry is one key above the first. A selected entry that is too
+// neighbours small and grey. The keys go round, so the last entry is one key above the first. A selected entry that is too
 // long for one line ("Mobility: Hip and back · 12 min") is taken apart: its kind small above the name, the rest below.
 class ListChoiceView extends RunChoiceView {
     const TITLE_Y as Number = 40;
@@ -137,14 +137,11 @@ class ListChoiceView extends RunChoiceView {
         RunChoiceView.initialize(choices);
     }
 
-    // The entry `offset` below the selected one (-1: above), or -1: none there.
+    // The entry `offset` below the selected one (-1: above), or -1: none there. Nothing stands above the first entry
+    // and below the last one, so the list shows where it begins and ends, although the keys go round.
     function neighbour(offset as Number) as Number {
-        var count = _choices.labels().size();
-        if (count > 2) {
-            return ((_selected + offset) % count + count) % count;
-        }
         var index = _selected + offset;
-        return index >= 0 && index < count ? index : -1;
+        return index >= 0 && index < _choices.labels().size() ? index : -1;
     }
 
     function onUpdate(dc as Dc) as Void {
