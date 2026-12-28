@@ -63,12 +63,16 @@ export type SetupGoal = Pick<
   "key" | "exercise_id" | "run_distance_m" | "target_value"
 > & { kind: AddedGoal["kind"] };
 
+/** A named goal's key, like the suggestions': one goal per exercise or distance. */
+export const addedGoalKey = (goal: AddedGoal) =>
+  `${goal.kind}:${goal.exercise_id ?? goal.run_distance_m ?? "self"}`;
+
 /** The goals named during the setup, keyed like the suggestions. */
 export const addedSetupGoals = (
   training: OnboardingProfile["training"],
 ): SetupGoal[] =>
   (training.added_goals ?? []).map((goal) => ({
-    key: `${goal.kind}:${goal.exercise_id ?? goal.run_distance_m ?? "self"}`,
+    key: addedGoalKey(goal),
     kind: goal.kind,
     exercise_id: goal.exercise_id ?? null,
     run_distance_m: goal.run_distance_m ?? null,

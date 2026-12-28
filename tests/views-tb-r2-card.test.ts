@@ -159,7 +159,7 @@ describe("10: 'Deine Ziele' says why there is no goal", () => {
     );
     expect(cardGoalsOf(state, plan, today)).toEqual([]);
     expect(noGoalsReasonOf(state, plan, today)).toMatch(
-      /Für Ziele fehlt deine aktuelle Leistung/,
+      /Für Zielvorschläge fehlt deine aktuelle Leistung/,
     );
   });
 
