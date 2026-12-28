@@ -31,6 +31,7 @@ import { TRAINING_GOALS } from "../../shared/onboarding-contract.js";
 import { addDays, daysBetween, weekStart } from "../../analytics/period.js";
 import {
   SHORTEN_MIN_STRENGTH_MIN,
+  UNLOADED_REPS,
   WARMUP_BASE_MIN,
   WARMUP_SHORT_MIN,
 } from "../../analytics/planner/constants.js";
@@ -42,6 +43,7 @@ import {
   storedPlacesOf,
   planTemplate,
 } from "../../analytics/planner/template.js";
+import { takesUnloadedReps } from "../../analytics/planner/template-slots.js";
 import type { PlannedScaffold } from "./scaffold.js";
 import type {
   PlannerExercise,
@@ -240,6 +242,12 @@ export interface AdjustmentRequest {
   /** A lighter week: about half the sets of every exercise. */
   lighter?: boolean;
   /**
+   * The user is known to be no beginner: a large movement swapped for one
+   * without weight takes more repetitions (`takesUnloadedReps`). Absent: the
+   * range of the plan stays.
+   */
+  unloaded_reps?: boolean;
+  /**
    * The days of a week or range: only the sessions that fall on them are
    * adjusted. Absent: every session.
    */
@@ -315,7 +323,26 @@ export function sessionsOfVersion(
 function withEquipment(
   sessions: AdjustedSession[],
   request: AdjustmentRequest,
+  catalog: ReadonlyMap<string, PlannerExercise>,
 ): AdjustedSession[] {
+  const repsFor = (source: ArnoldPlanItem, id: string): ArnoldPlanItem => {
+    const exercise = catalog.get(id);
+    if (
+      !request.unloaded_reps ||
+      !exercise ||
+      source.rep_min === null ||
+      source.target_seconds !== undefined
+    )
+      return source;
+    const traits = traitsOf(exercise);
+    if (
+      traits.measure === "seconds" ||
+      !takesUnloadedReps(exercise, traits.pattern, source.rep_max)
+    )
+      return source;
+    const [rep_min, rep_max] = UNLOADED_REPS;
+    return { ...source, rep_min, rep_max };
+  };
   const swap = new Map(
     request.replacements.map((r) => [r.from_exercise_id, r.to_exercise_id]),
   );
@@ -327,7 +354,14 @@ function withEquipment(
         .filter((item) => !removed.has(item.exercise_id))
         .map((item) => {
           const to = swap.get(item.exercise_id);
-          return to ? { ...item, exercise_id: to, replaced: true } : item;
+          return to
+            ? {
+                ...item,
+                source: repsFor(item.source, to),
+                exercise_id: to,
+                replaced: true,
+              }
+            : item;
         }),
     }))
     .filter((session) => session.items.length > 0);
@@ -779,8 +813,12 @@ export function adjustedSessionsV2(
   context: PlannerShortenContext,
   sessionId: string | null = null,
 ): AdjustedSessionsV2 | AdjustmentContentError | AdjustmentV2Error {
-  const sessions = withEquipment(fromNext(base, nextSessionId), request).map(
-    (s) => (request.lighter ? { ...s, items: lightenSession(s.items) } : s),
+  const sessions = withEquipment(
+    fromNext(base, nextSessionId),
+    request,
+    context.catalog,
+  ).map((s) =>
+    request.lighter ? { ...s, items: lightenSession(s.items) } : s,
   );
   if (!sessions.length) return "NO_SESSION_LEFT";
   const minutes =
