@@ -204,6 +204,7 @@ async function runTrackerScenario() {
     dash.plan?.sessions?.[0]?.exercises?.[0]?.exercise_id;
   await call("get_arnold_exercise_progress", { exercise_id: exerciseId });
   await call("find_exercises", { query: "bank" });
+  await call("get_coaching_knowledge", { topic: "pain" });
   await call("get_health_data", { timezone: TZ });
 
   // plans
