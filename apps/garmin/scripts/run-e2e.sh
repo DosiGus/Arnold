@@ -17,7 +17,7 @@ if ! simulator_running; then
   sleep 3
 fi
 prg="$BIN_DIR/test-$device.prg"
-compile "$device" "$prg" -t
+JUNGLE=monkey-test.jungle compile "$device" "$prg" -t
 for attempt in 1 2 3; do
   "$MONKEYDO" "$prg" "$device" -t >"$log" 2>&1 || true
   grep -q 'RUNPAYLOAD laufband-ohne-hr' "$log" && grep -q 'MOBPAYLOAD einheit-frueh-beendet' "$log" \

@@ -1,0 +1,4 @@
+# The unit tests: the product without the address of the real server (AuthConfig.mc). Built and run by scripts/test.sh.
+project.manifest = manifest.xml
+base.sourcePath = source;tests/*.mc
+base.excludeAnnotations = keyTest;garminGate;designGallery;productServer

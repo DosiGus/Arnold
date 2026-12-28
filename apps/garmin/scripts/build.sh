@@ -11,6 +11,7 @@ bash "$(dirname "$0")/check-texts.sh"
 
 for device in "${targets[@]}"; do
   compile "$device" "$BIN_DIR/$device.prg"
+  check_server product "$BIN_DIR/$device.prg"
   echo "ok  $device"
 done
 echo "Build erfolgreich: ${#targets[@]} Geräte"

@@ -2,4 +2,4 @@
 # and of the 30-minute routine does not carry the code of all other tests. Built and run by scripts/test.sh.
 project.manifest = manifest.xml
 base.sourcePath = source;tests/memory
-base.excludeAnnotations = keyTest;garminGate;designGallery
+base.excludeAnnotations = keyTest;garminGate;designGallery;productServer

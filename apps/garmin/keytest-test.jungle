@@ -1,0 +1,6 @@
+# The unit tests of the key test (keytest.jungle), without the address of the real server.
+project.manifest = manifest.xml
+base.sourcePath = source;tests/*.mc
+base.resourcePath = $(base.resourcePath);resources-keytest
+base.lang.deu = $(base.lang.deu);resources-keytest-deu
+base.excludeAnnotations = garminGate;designGallery;keyStandard;productServer
