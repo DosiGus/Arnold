@@ -486,3 +486,81 @@ function aTrainingAnOlderAppVersionStartedIsAskedAboutWhenItIsFinishedNow(logger
     Expect.equal(rig.sentTo("/runs"), 1);
     return true;
 }
+
+// ---- connecting again loads everything anew ----
+
+// The start screen with its three loaders, as HomeView and Session wire them.
+(:test)
+class ReconnectRig {
+    var pairing as PairingRig;
+    var plan as PlanSync;
+    var home as RunHome;
+    var mobility as MobilitySync;
+
+    function initialize() {
+        pairing = new PairingRig(false);
+        pairing.restartPaired();
+        var rejected = pairing.controller.method(:onAuthRejected);
+        plan = new PlanSync(pairing.client, new PlanCache(pairing.store), pairing.clock, rejected);
+        home = new RunHome(new RunSync(pairing.client, new RunCache(pairing.store), pairing.clock, rejected), pairing.clock, new RecordingOpener());
+        mobility = new MobilitySync(pairing.client, new MobilityCache(pairing.store), pairing.clock, rejected);
+        home.mobility = mobility;
+        pairing.controller.setObserver(method(:onChanged));
+        plan.setObserver(method(:onChanged));
+        home.sync.setObserver(method(:onChanged));
+        mobility.setObserver(method(:onChanged));
+        var wipe = new AccountWipe(plan.cache, home.sync.cache, new HealthConsent(pairing.store));
+        wipe.setMobility(mobility.cache);
+        wipe.setLoaders(plan, home.sync, mobility);
+        pairing.controller.setWipeHook(wipe.method(:wipe));
+        onChanged();
+    }
+
+    function onChanged() as Void {
+        HomeLoads.start(pairing.controller, plan, home);
+    }
+
+    // Everything is loaded again after the watch was connected again.
+    function reconnects() as Void {
+        Test.assert(!pairing.controller.isPaired());
+        pairing.showCode();
+        pairing.tick(5);
+        pairing.transport.respond(200, pairing.tokenAnswer());
+        Test.assert(pairing.controller.isPaired());
+        Test.assertMessage(plan.state == PlanSync.SYNC_LOADING, "plan " + plan.state);
+        Test.assertMessage(home.sync.state == RunSync.RUN_LOADING, "runs " + home.sync.state);
+        Test.assertMessage(mobility.state == MobilitySync.MOB_LOADING, "mobility " + mobility.state);
+        // the requests really go out, one after the other
+        var seen = "";
+        for (var i = 0; i < 3; i++) {
+            seen += pairing.lastUrl() + "|";
+            pairing.transport.respond(500, null);
+            pairing.client.kick();
+            pairing.transport.respond(404, null);
+        }
+        Test.assertMessage(seen.find("/plan|") != null, seen);
+    }
+}
+
+(:test)
+function aRejectedTokenAndANewConnectionLoadEverythingWithoutARestart(logger as Logger) as Boolean {
+    var rejection = { "error" => { "code" => "AUTH_REQUIRED", "retryable" => false } };
+    // the plan is rejected first; runs and mobility still wait with the old token
+    var rig = new ReconnectRig();
+    var sent = rig.pairing.transport.sentCount();
+    rig.pairing.transport.respond(401, rejection);
+    Expect.equal(rig.pairing.transport.sentCount(), sent);           // nothing more goes out without a connection
+    Expect.equal(rig.plan.problem, PlanSync.PROBLEM_AUTH);
+    rig.reconnects();
+    // everything was loaded, then a send is rejected: the caches are emptied with the new connection
+    rig = new ReconnectRig();
+    while (rig.pairing.client.isBusy()) {
+        rig.pairing.transport.respond(404, null);
+    }
+    rig.plan.state = PlanSync.SYNC_DONE;
+    rig.home.sync.state = RunSync.RUN_DONE;
+    rig.mobility.state = MobilitySync.MOB_DONE;
+    rig.pairing.controller.onAuthRejected();
+    rig.reconnects();
+    return true;
+}

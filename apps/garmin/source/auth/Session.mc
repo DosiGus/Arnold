@@ -102,6 +102,7 @@ module Session {
             sender.setHealth(new HealthSender(client(), healthOutbox, outbox, consent, clock, pairing().method(:onAuthRejected)));
             var wipe = new AccountWipe(planSync().cache, runSync().cache, consent);
             wipe.setMobility(mobilitySync().cache);
+            wipe.setLoaders(planSync(), runSync(), mobilitySync());
             pairing().setWipeHook(wipe.method(:wipe));
             _launcher = new TrainingLauncher(journal, clock, new Signals(store), sender);
         }
@@ -118,6 +119,7 @@ class AccountWipe {
     private var _runs as RunCache;
     private var _consent as HealthConsent;
     private var _mobility as MobilityCache or Null;
+    private var _loaders as [PlanSync, RunSync, MobilitySync] or Null = null;
 
     function initialize(plan as PlanCache, runs as RunCache, consent as HealthConsent) {
         _plan = plan;
@@ -131,7 +133,18 @@ class AccountWipe {
         _mobility = cache;
     }
 
+    // What fills these caches starts over: they are empty now, whatever it reached before.
+    function setLoaders(plan as PlanSync, runs as RunSync, mobility as MobilitySync) as Void {
+        _loaders = [plan, runs, mobility];
+    }
+
     function wipe() as Void {
+        if (_loaders != null) {
+            var loaders = _loaders as [PlanSync, RunSync, MobilitySync];
+            loaders[0].reset();
+            loaders[1].reset();
+            loaders[2].reset();
+        }
         if (_mobility != null) {
             (_mobility as MobilityCache).clear();
         }

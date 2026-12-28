@@ -85,19 +85,25 @@ class HomeView extends WatchUi.View {
         }
     }
 
-    // Loads the plan when the app opens and after connecting (again).
     hidden function syncIfNeeded() as Void {
-        if (!_controller.isPaired()) {
+        HomeLoads.start(_controller, _sync, _run);
+    }
+}
+
+// Loads the plan, the runs and mobility when the app opens and after connecting (again).
+module HomeLoads {
+    function start(controller as PairingController, plan as PlanSync, run as RunHome) as Void {
+        if (!controller.isPaired()) {
             return;
         }
-        if (_sync.state == PlanSync.SYNC_IDLE || (_sync.state == PlanSync.SYNC_FAILED && _sync.problem == PlanSync.PROBLEM_AUTH)) {
-            _sync.start();
+        if (plan.state == PlanSync.SYNC_IDLE || (plan.state == PlanSync.SYNC_FAILED && plan.problem == PlanSync.PROBLEM_AUTH)) {
+            plan.start();
         }
-        if (_run.sync.state == RunSync.RUN_IDLE || (_run.sync.state == RunSync.RUN_FAILED && _run.sync.problem == RunSync.RUN_PROBLEM_AUTH)) {
-            _run.sync.start();
+        if (run.sync.state == RunSync.RUN_IDLE || (run.sync.state == RunSync.RUN_FAILED && run.sync.problem == RunSync.RUN_PROBLEM_AUTH)) {
+            run.sync.start();
         }
         // MOB-008: also when the server has no mobility (404), the state is then DONE and it is not asked again.
-        var mobility = _run.mobility;
+        var mobility = run.mobility;
         if (mobility != null) {
             var loader = mobility as MobilitySync;
             if (loader.state == MobilitySync.MOB_IDLE || (loader.state == MobilitySync.MOB_FAILED && loader.problem == MobilitySync.MOB_PROBLEM_AUTH)) {
