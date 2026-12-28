@@ -10,6 +10,9 @@ import Toybox.Lang;
 // working set. Which step is on screen is in the head ("w"), so a restart comes back to it. The first working
 // set starts when the ramp is done, so the time of the ramp is not counted as time under that set.
 //
+// Looking at a workout starts nothing: until START on the first preview it is a draft that lives in memory only
+// (`_draft`). It writes no journal, claims no active marker and opens no recording, so BACK leaves without a trace.
+//
 // Every confirmed set is written to the journal (event first, then the head)
 // before the state changes, so a crash or a forced exit loses nothing (PRD S-01,
 // T-09). The rest timer runs on timestamps, so it is right after any hang.
@@ -56,6 +59,7 @@ class TrainingSession {
     private var _head as Dictionary;
     private var _warned as Boolean;
     private var _recorder as Recorder or Null;
+    private var _draft as Dictionary or Null = null;   // the plan day of a workout that has not begun yet; null once it has
 
     // `head` and `events` come from the journal when a workout is resumed.
     function initialize(
@@ -85,7 +89,7 @@ class TrainingSession {
         }
     }
 
-    // Starts a new workout on a copy of the given day and writes it to the journal.
+    // A new workout on a copy of the given day, on its first preview. It begins with START there (see begin).
     static function start(day as Dictionary, journal as Journal, clock as PairingClock, signals as Signals) as TrainingSession {
         var now = clock.nowSeconds();
         var id = Uuid.v4();
@@ -95,10 +99,34 @@ class TrainingSession {
             "a" => now, "o" => Clock.utcOffsetMinutes(), "n" => 0,
             "st" => STATE_PREVIEW, "ex" => 0, "s" => 0, "t" => now, "rl" => 0, "pz" => 0, "rm" => 0
         };
-        journal.begin(id, head, day);
         var session = new TrainingSession(journal, clock, signals, id, training, head, [] as Array<Dictionary>);
+        session.holdBack(day);
         session.beginExercise(0);
         return session;
+    }
+
+    // True while the workout is only looked at: nothing of it is stored.
+    function isDraft() as Boolean {
+        return _draft != null;
+    }
+
+    // The workout is a draft on this day until begin().
+    function holdBack(day as Dictionary) as Void {
+        _draft = day;
+    }
+
+    // The first confirmed step: from here on the workout exists. Its time starts now, not when it was looked at.
+    hidden function begin() as Void {
+        var day = _draft;
+        if (day == null) {
+            return;
+        }
+        var now = _clock.nowSeconds();
+        _head["a"] = now;
+        _head["o"] = Clock.utcOffsetMinutes();
+        (day as Dictionary)["cat"] = plan.catalog.slice(null, null);   // with the exercises added on the preview
+        _draft = null;
+        _journal.begin(uuid, _head, day as Dictionary, events);
     }
 
     // The workout in progress after a restart or a forced exit, or null when there is none
@@ -226,7 +254,9 @@ class TrainingSession {
 
     // The workout is thrown away (discard in the summary).
     function discard() as Void {
-        _journal.discard(uuid);
+        if (_draft == null) {
+            _journal.discard(uuid);
+        }
         if (_recorder != null) {
             (_recorder as Recorder).discard();
         }
@@ -342,6 +372,7 @@ class TrainingSession {
         if (state != STATE_PREVIEW || paused) {
             return;
         }
+        begin();
         var ramp = plan.exercises[exIdx].warmup.size() > 0;
         place(ramp ? STATE_WARMUP : STATE_SET, exIdx, 0, _clock.nowSeconds(), 0);
     }
@@ -373,14 +404,14 @@ class TrainingSession {
             return;
         }
         _head["w"] = next;
-        _journal.saveHead(uuid, _head);
+        saveHead();
     }
 
     // One step back (UP), for a press too many.
     function previousWarmup() as Void {
         if (state == STATE_WARMUP && !paused && warmupIndex() > 0) {
             _head["w"] = warmupIndex() - 1;
-            _journal.saveHead(uuid, _head);
+            saveHead();
         }
     }
 
@@ -426,7 +457,7 @@ class TrainingSession {
         var now = _clock.nowSeconds();
         if (doneSet(target) != null) {
             record({ "k" => Journal.EVENT_CORRECT, "e" => exIdx, "s" => target, "r" => reps, "g" => loadG, "d" => 0, "a" => now, "b" => now });
-            _journal.saveHead(uuid, _head);
+            saveHead();
             return true;
         }
         if (state == STATE_REST && target <= setIdx) {
@@ -438,7 +469,7 @@ class TrainingSession {
         };
         record(event);
         applyAdjust(event);
-        _journal.saveHead(uuid, _head);
+        saveHead();
         return true;
     }
 
@@ -507,7 +538,7 @@ class TrainingSession {
         if (state == STATE_SET || state == STATE_WARMUP) {
             place(STATE_SET, exIdx, 0, now, 0);   // the ramp belongs to the planned exercise, not to the new one
         } else {
-            _journal.saveHead(uuid, _head);
+            saveHead();
         }
         return true;
     }
@@ -525,7 +556,7 @@ class TrainingSession {
         var event = { "k" => Journal.EVENT_ADD_SET, "e" => exIdx, "s" => 0, "d" => 0, "a" => now, "b" => now };
         record(event);
         applyPlanEvent(event);
-        _journal.saveHead(uuid, _head);
+        saveHead();
         return true;
     }
 
@@ -550,7 +581,7 @@ class TrainingSession {
         if (state == STATE_SET && setIdx > last - 1) {
             advance();   // the set on screen was the one removed
         } else {
-            _journal.saveHead(uuid, _head);
+            saveHead();
         }
         return true;
     }
@@ -561,7 +592,7 @@ class TrainingSession {
         if (!(entry["id"] instanceof String) || !(entry["n"] instanceof String) || state == STATE_FINISHED || paused) {
             return false;
         }
-        var catIdx = _journal.appendCatalog(uuid, entry);   // the plan copy first, then the event
+        var catIdx = _draft != null ? plan.catalog.size() : _journal.appendCatalog(uuid, entry);   // the plan copy first, then the event
         if (catIdx < 0) {
             return false;
         }
@@ -570,7 +601,7 @@ class TrainingSession {
         var event = { "k" => Journal.EVENT_ADD_EXERCISE, "e" => plan.exercises.size(), "s" => catIdx, "d" => 0, "a" => now, "b" => now };
         record(event);
         applyPlanEvent(event);
-        _journal.saveHead(uuid, _head);
+        saveHead();
         return true;
     }
 
@@ -692,7 +723,7 @@ class TrainingSession {
             return false;
         }
         _head["hr"] = _clock.nowSeconds();
-        _journal.saveHead(uuid, _head);
+        saveHead();
         return true;
     }
 
@@ -707,7 +738,7 @@ class TrainingSession {
         }
         if (held < 1) {
             _head["hr"] = 0;   // pressed in the same second: it did not start
-            _journal.saveHead(uuid, _head);
+            saveHead();
             return true;
         }
         confirmHold(held);
@@ -757,7 +788,7 @@ class TrainingSession {
         var now = _clock.nowSeconds();
         var given = value == null || (value as Number) < 0 || (value as Number) > 10 ? RPE_SKIPPED : value as Number;
         record({ "k" => Journal.EVENT_RPE, "e" => 0, "s" => 0, "r" => given, "d" => 0, "a" => now, "b" => now });
-        _journal.saveHead(uuid, _head);
+        saveHead();
     }
 
     // Length of the rest on screen in seconds (changes with UP and DOWN); 0 outside a rest.
@@ -791,7 +822,7 @@ class TrainingSession {
             advanceFromRest();
             return;
         }
-        _journal.saveHead(uuid, _head);
+        saveHead();
     }
 
     // START during the rest: on with the next set.
@@ -852,7 +883,7 @@ class TrainingSession {
         }
         paused = true;
         _head["pz"] = 1;
-        _journal.saveHead(uuid, _head);
+        saveHead();
         syncRecorder();
     }
 
@@ -901,7 +932,7 @@ class TrainingSession {
         } else if (events.size() < counted) {
             _head["n"] = events.size();   // an event is damaged: continue with what is readable
         }
-        _journal.saveHead(uuid, _head);
+        saveHead();
         syncRecorder();
         if (state == STATE_REST && restRemaining() <= 0) {
             advanceFromRest();   // the rest ended while the app was closed
@@ -1005,9 +1036,17 @@ class TrainingSession {
     // Appends an event to the journal, then counts it in the head (the caller's next place() saves it).
     hidden function record(event as Dictionary) as Void {
         var n = _head["n"] as Number;
-        _journal.appendEvent(uuid, n, event);
+        if (_draft == null) {
+            _journal.appendEvent(uuid, n, event);   // of a draft: with begin()
+        }
         events.add(event);
         _head["n"] = n + 1;
+    }
+
+    hidden function saveHead() as Void {
+        if (_draft == null) {
+            _journal.saveHead(uuid, _head);
+        }
     }
 
     // Writes the new position to the head before anything is shown.
@@ -1028,13 +1067,13 @@ class TrainingSession {
             _head.remove("w");
         }
         paused = false;
-        _journal.saveHead(uuid, _head);
+        saveHead();
         syncRecorder();
     }
 
     // The recording runs while the workout runs; in a pause and on the summary it stands still.
     hidden function syncRecorder() as Void {
-        if (_recorder == null) {
+        if (_recorder == null || _draft != null) {
             return;
         }
         if (paused || state == STATE_FINISHED) {

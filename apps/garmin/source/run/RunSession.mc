@@ -57,6 +57,7 @@ class FitRunBackend extends RunBackend {
         } else if (environment == PreStartModel.ENV_TRACK) {
             sub = Activity.SUB_SPORT_TRACK;
         }
+        OpenRecording.take(null);   // a strength workout that is still open gives its recording up
         var session = ActivityRecording.createSession({
             :name => WatchUi.loadResource(Rez.Strings.RecRunName) as String,
             :sport => Activity.SPORT_RUNNING,

@@ -146,12 +146,11 @@ class RunGuideDelegate extends MobilityDelegate {
         _view = view;
     }
 
-    function pressDown() as Boolean {
-        MobilityDelegate.pressDown();
+    function onSkip(yes as Boolean) as Void {
+        MobilityDelegate.onSkip(yes);
         if (_view.player.phase == MobilityPlayer.PH_END) {
             _view.finish();
         }
-        return true;
     }
 
     function onBack() as Boolean {

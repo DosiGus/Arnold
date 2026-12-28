@@ -52,6 +52,32 @@ class FakeRunNav extends RunNav {
         calls.add("leave:" + afterPreStart);
     }
 
+    // Every question of the app goes to this nav until the test calls release().
+    static function catchQuestions() as FakeRunNav {
+        var fake = new FakeRunNav();
+        Ask.nav = fake;
+        return fake;
+    }
+
+    static function release() as Void {
+        Ask.nav = null;
+    }
+
+    // Takes line `index` of the question (or list) that was opened last.
+    function choose(index as Number) as Void {
+        last().onChoose(index);
+    }
+
+    function count(call as String) as Number {
+        var n = 0;
+        for (var i = 0; i < calls.size(); i++) {
+            if (calls[i].equals(call)) {
+                n++;
+            }
+        }
+        return n;
+    }
+
     function last() as RunChoices {
         return choices[choices.size() - 1];
     }

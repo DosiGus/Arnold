@@ -22,6 +22,7 @@ class HomeView extends WatchUi.View {
         _picker = picker;
         _launcher = launcher;
         _run = run;
+        _run.training = launcher;
         _clock = new PairingClock();
     }
 
@@ -73,11 +74,8 @@ class HomeView extends WatchUi.View {
     }
 
     function onUpdate(dc as Dc) as Void {
-        var running = _launcher.activeName();
         var pending = _launcher.sender().pendingCount();
-        if (_controller.isPaired() && running != null) {
-            Instrument.draw(dc, HomeCards.heldLine(HomeCards.resume(running as String, pending), pending, _held));
-        } else if (_controller.isPaired()) {
+        if (_controller.isPaired()) {
             Instrument.draw(dc, HomeCards.heldLine(HomeCards.selected(_sync, _run, _picker, _clock.nowSeconds(), pending), pending, _held));
         } else {
             PairingLayout.draw(dc, PairingScreen.lines(dc, _controller));
@@ -246,9 +244,12 @@ module HomeCards {
     }
 
     function face(stop as HomeStop, sync as PlanSync, picker as SessionPicker, now as Number, pending as Number) as InstrumentFace {
+        var kind = stop.kind;
+        if (kind == HomeStop.STOP_OPEN) {
+            return resume(stop.name as String, pending);
+        }
         var f = new InstrumentFace();
         f.startMark = true;
-        var kind = stop.kind;
         if (kind == HomeStop.STOP_STRENGTH) {
             strength(f, stop, sync, picker, now);
         } else if (kind == HomeStop.STOP_RUN) {
@@ -272,7 +273,7 @@ module HomeCards {
         return f;
     }
 
-    // A workout is running (or was interrupted): its card, START continues it.
+    // A workout is still open (left, or interrupted): its card, START continues it.
     function resume(name as String, pending as Number) as InstrumentFace {
         var f = new InstrumentFace();
         f.startMark = true;

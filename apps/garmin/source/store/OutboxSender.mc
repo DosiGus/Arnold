@@ -139,8 +139,13 @@ class OutboxSender {
         reissue(uuid, "confirm_unusual_values");
     }
 
-    // "No, the values are wrong": back to the summary of the workout.
+    // "No, the values are wrong": back to the summary of the workout. While another workout is open there is no room
+    // for it: it stays in the outbox, unsent, and is asked about again when the app opens next.
     function backToSummary(uuid as String) as Void {
+        var open = _journal.activeId();
+        if (open != null && !(open as String).equals(uuid)) {
+            return;
+        }
         _outbox.remove(uuid);
         _journal.setActive(uuid);
         changed();

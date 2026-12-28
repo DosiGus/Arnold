@@ -156,7 +156,7 @@ module SummaryScreen {
             return out;
         }
         out.add(new PairingLine(TrainingText.text(Rez.Strings.SumNothing), Graphics.FONT_MEDIUM, Graphics.COLOR_WHITE));
-        out.add(new PairingLine(Touch.hint(Rez.Strings.SumDiscardHint, Rez.Strings.SumDiscardTouch), Graphics.FONT_XTINY, gray));
+        out.add(new PairingLine(TrainingText.text(Rez.Strings.CardDoneHint), Graphics.FONT_XTINY, gray));
         return out;
     }
 

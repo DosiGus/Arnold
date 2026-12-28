@@ -13,7 +13,8 @@ class HomeStop {
         STOP_MOBILITY,       // a mobility routine of today (id = session id); the open morning routine comes first
         STOP_MOBILITY_PICK,  // the row "Mobility": a short choice of all entries of the plan
         STOP_CARDIO,         // W5-07: a cardio session of the plan; START records it (`goal`), without `goal` it is a note
-        STOP_CARDIO_PICK     // free cardio: the open sessions of the week and the devices
+        STOP_CARDIO_PICK,    // free cardio: the open sessions of the week and the devices
+        STOP_OPEN            // a strength workout that is still open: "Continue: Push A"
     }
 
     enum Due {
@@ -59,12 +60,14 @@ class HomeStop {
 }
 
 // What the start screen shows below "Today" and "Free run", and which row is selected.
-// Free runs are always there, also without a plan and without a connection.
+// Free runs are always there, also without a plan and without a connection. A workout that is still open stands on
+// top and is selected, but locks nothing: every other row can be started.
 // Default selection: the open morning routine (MOB-008), otherwise the first run planned today, otherwise the
 // training, otherwise "Open". What the user chose with UP and DOWN stays.
 class RunHome {
     var sync as RunSync;
     var journal as RunJournal or Null;   // set when the app opens; without it no interrupted run is offered
+    var training as TrainingLauncher or Null = null;   // set with the start screen; without it no open workout is offered
     var mobility as MobilitySync or Null;   // MOB-008: set when the app opens; without it the screen is as it was before mobility
     var mobilityOpener as MobilityOpener;
     var cardioOpener as CardioOpener;
@@ -103,6 +106,10 @@ class RunHome {
         var out = [] as Array<HomeStop>;
         if (hasInterruptedRun()) {
             out.add(new HomeStop(HomeStop.STOP_RUN_RESUME, "", HomeScreen.text(Rez.Strings.HomeRunResume)));
+        }
+        var open = training == null ? null : (training as TrainingLauncher).activeName();
+        if (open != null) {
+            out.add(new HomeStop(HomeStop.STOP_OPEN, "", open as String).with(open as String, null));
         }
         var mobilityRows = mobilityStops(plan);
         var morningRow = mobilityRows.size() > 0 && mobilityRows[0].morning ? mobilityRows[0] : null;
@@ -292,8 +299,8 @@ class RunHome {
                 }
             }
         }
-        if (rows[0].kind == HomeStop.STOP_RUN_RESUME) {
-            return 0;    // a run that was cut off comes first: it is the one thing that must not be lost
+        if (rows[0].kind == HomeStop.STOP_RUN_RESUME || rows[0].kind == HomeStop.STOP_OPEN) {
+            return 0;    // what was cut off comes first: it is the one thing that must not be lost
         }
         for (var f = 0; f < rows.size(); f++) {
             if (rows[f].goal != null && (rows[f].goal as CardioGoal).afterStrength) {

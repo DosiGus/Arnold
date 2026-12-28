@@ -415,6 +415,8 @@ class RunKeys {
     var rig as RunRig;
     var delegate as HomeDelegate;
     var launcher as TestLauncher;
+    var home as RunHome;
+    var picker as SessionPicker = new SessionPicker();
     var presses as Number;
 
     function initialize(runRig as RunRig) {
@@ -423,8 +425,8 @@ class RunKeys {
         launcher = new TestLauncher(new Journal(pairing.store), pairing.clock, new RecordingSignals(), PlayerRig.senderFor(pairing.store, pairing.clock));
         // every RunKeys is a fresh opening of the app: new selection, no workout in progress
         pairing.store.deleteValue(StoreKeys.ACTIVE_SESSION);
-        var home = new RunHome(runRig.sync, pairing.clock, runRig.opener);
-        delegate = new HomeDelegate(pairing.controller, runRig.plan.sync, new SessionPicker(), launcher, home);
+        home = new RunHome(runRig.sync, pairing.clock, runRig.opener);
+        delegate = new HomeDelegate(pairing.controller, runRig.plan.sync, picker, launcher, home);
         presses = 0;
     }
 

@@ -245,23 +245,24 @@ class RunInterruptedChoices extends RunChoices {
 module PreStartScreen {
     const RING_GRAY as Number = Instrument.TRACK;
 
+    // Four lines, so "START: go" always has its place: the run with its minutes, where it happens (UP and DOWN), GPS and
+    // heart rate, the key. The kind of run stands above them where the display has room; a low battery adds a line.
     function lines(dc as Dc, model as PreStartModel, quality as Number, heartRate as Number or Null, battery as Number) as Array<PairingLine> {
         var out = [] as Array<PairingLine>;
         var request = model.request;
-        out.add(new PairingLine(kindText(request), Graphics.FONT_TINY, Instrument.LABEL).skippable());
-        out.add(new PairingLine(nameText(request), Graphics.FONT_SMALL, Graphics.COLOR_WHITE));
-        var summary = summaryText(model);
-        if (summary.length() > 0) {
-            out.add(new PairingLine(summary, Graphics.FONT_TINY, Instrument.LABEL).skippable());
-        }
-        out.add(new PairingLine(environmentText(model.environment), Graphics.FONT_MEDIUM, Graphics.COLOR_WHITE));
-        out.add(new PairingLine(gpsText(model, quality), Graphics.FONT_TINY, gpsColor(model, quality)));
-        out.add(new PairingLine(heartText(request, heartRate), Graphics.FONT_TINY, Instrument.LABEL));
         var minutes = model.minutes();
+        var name = nameText(request);
+        if (minutes != null) {
+            name += " · " + Lang.format(HomeScreen.text(Rez.Strings.HomeMinutes), [minutes as Number]);
+        }
+        out.add(new PairingLine(kindText(request), Graphics.FONT_TINY, Instrument.LABEL).skippable());
+        out.add(new PairingLine(PairingLayout.ellipsize(dc, name, Graphics.FONT_TINY, PairingLayout.textWidth(dc)), Graphics.FONT_TINY, Graphics.COLOR_WHITE));
+        out.add(new PairingLine(environmentText(model.environment), Graphics.FONT_MEDIUM, Graphics.COLOR_WHITE));
+        out.add(new PairingLine(gpsText(model, quality) + " · " + heartText(request, heartRate), Graphics.FONT_TINY, gpsColor(model, quality)).shrinks(Graphics.FONT_XTINY));
         if (RunBattery.isShort(minutes, battery, model.usesGps())) {
             out.add(new PairingLine(Lang.format(HomeScreen.text(Rez.Strings.PreBattery), [minutes as Number]), Graphics.FONT_TINY, Instrument.WARN));
         }
-        out.add(new PairingLine(HomeScreen.text(Rez.Strings.PreStartHint), Graphics.FONT_TINY, Instrument.TRACK).skippable());
+        out.add(new PairingLine(HomeScreen.text(Rez.Strings.PreStartHint), Graphics.FONT_TINY, Graphics.COLOR_WHITE));
         return out;
     }
 
@@ -290,21 +291,6 @@ module PreStartScreen {
             return body == null ? "" : (body as Dictionary)["n"] as String;
         }
         return HomeScreen.text(request.mode == PreStartRequest.MODE_ZONE2 ? Rez.Strings.HomeFreeZone2 : Rez.Strings.HomeFreeOpen);
-    }
-
-    // "45 min · 3 Abschnitte"; unknown parts are left out, nothing for a free run.
-    function summaryText(model as PreStartModel) as String {
-        var text = "";
-        var minutes = model.minutes();
-        if (minutes != null) {
-            text = Lang.format(HomeScreen.text(Rez.Strings.HomeMinutes), [minutes as Number]);
-        }
-        var count = model.segmentCount();
-        if (count > 0) {
-            var parts = count == 1 ? HomeScreen.text(Rez.Strings.PreSegmentOne) : Lang.format(HomeScreen.text(Rez.Strings.PreSegments), [count]);
-            text = text.length() > 0 ? text + " · " + parts : parts;
-        }
-        return text;
     }
 
     function environmentText(environment as Number) as String {

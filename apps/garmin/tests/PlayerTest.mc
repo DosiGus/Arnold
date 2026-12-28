@@ -143,6 +143,19 @@ class PlayerRig {
         return TrainingSession.resume(journal, clock, signals);
     }
 
+    // The workout as app 0.5.0 left it when its preview was opened: begun and in the journal, nothing confirmed.
+    function openedByOldApp() as Void {
+        var plan = new TrainingPlan(day);
+        var now = clock.nowSeconds();
+        var head = {
+            "v" => 1, "d" => plan.dayId, "p" => plan.planVersion, "nm" => plan.dayName,
+            "a" => now, "o" => 60, "n" => 0,
+            "st" => 0, "ex" => 0, "s" => 0, "t" => now, "rl" => 0, "pz" => 0, "rm" => 0, "hr" => 0
+        };
+        journal.begin(Uuid.v4(), head, day, [] as Array<Dictionary>);
+        session = restart() as TrainingSession;
+    }
+
     // PREVIEW to the first set.
     function toFirstSet() as Void {
         session.confirmPreview();
@@ -196,17 +209,25 @@ function trainingPlanKeepsUnknownValuesUnknownAndSkipsBrokenParts(logger as Logg
 }
 
 (:test)
-function trainingStartWritesTheJournalFirst(logger as Logger) as Boolean {
+function trainingBeginsWithStartOnThePreviewAndNotBefore(logger as Logger) as Boolean {
     var rig = new PlayerRig(false);
+    // looked at: nothing on the watch but the connection, also after a restart
+    Test.assert(rig.session.isDraft());
+    Expect.equal(rig.store.values.size(), 1);
+    Test.assert(rig.journal.activeId() == null && rig.restart() == null);
+    rig.clock.now += 300;
+    rig.toFirstSet();
+    Test.assert(!rig.session.isDraft());
+    Expect.equal(rig.session.elapsedSeconds(), 0);   // the time on the preview is no training time
     Expect.equal(rig.journal.activeId(), rig.session.uuid);
     Test.assert(Uuid.isV4(rig.session.uuid));
     var head = rig.journal.readHead(rig.session.uuid) as Dictionary;
-    Expect.field(head, "st", TrainingSession.STATE_PREVIEW);
+    Expect.field(head, "st", TrainingSession.STATE_SET);
     Expect.equal(head["nm"] as String, "Oberkörper A");
     Expect.field(head, "n", 0);
     Test.assert(rig.journal.readPlan(rig.session.uuid) != null);
     Expect.equal(rig.store.values.size(), 5);   // connection, account stamp, active, head, plan copy
-    Expect.equal(rig.session.state, TrainingSession.STATE_PREVIEW);
+    Expect.equal(rig.session.state, TrainingSession.STATE_SET);
     Expect.equal(rig.session.exercise().name, "Bankdrücken");
     return true;
 }
@@ -440,17 +461,20 @@ function trainingIgnoresAnEventThatWasWrittenOnlyInPart(logger as Logger) as Boo
 (:test)
 function trainingUnreadableWorkoutIsRemovedAndDoesNotBlock(logger as Logger) as Boolean {
     var rig = new PlayerRig(false);
+    rig.toFirstSet();
     rig.store.setValue(StoreKeys.sessionHead(rig.session.uuid), "broken");
     Test.assert(rig.restart() == null);
     Test.assert(rig.journal.activeId() == null);
     Expect.equal(rig.store.values.size(), 1);   // only the connection is left
     // missing plan copy
     var other = new PlayerRig(false);
+    other.toFirstSet();
     other.store.deleteValue(StoreKeys.sessionPlan(other.session.uuid));
     Test.assert(other.restart() == null);
     Test.assert(other.journal.activeId() == null);
     // a head that points outside the plan
     var third = new PlayerRig(false);
+    third.toFirstSet();
     var head = third.journal.readHead(third.session.uuid) as Dictionary;
     head["ex"] = 9;
     third.journal.saveHead(third.session.uuid, head);
@@ -528,6 +552,7 @@ function trainingPausedWorkoutCannotBeConfirmed(logger as Logger) as Boolean {
 (:test)
 function trainingResumeWorksWithoutThePlanCache(logger as Logger) as Boolean {
     var rig = new PlayerRig(false);
+    rig.toFirstSet();
     var cache = new PlanCache(rig.store);
     cache.clear();                                       // the plan on the watch is gone (new plan, sign-out)
     var resumed = rig.restart() as TrainingSession;
@@ -583,6 +608,7 @@ function journalDiscardRemovesEverythingOfAWorkout(logger as Logger) as Boolean 
     Test.assert(rig.journal.activeId() == null);
     // another workout's marker is not touched
     var other = new PlayerRig(false);
+    other.toFirstSet();
     other.journal.discard(Uuid.v4());
     Test.assert(other.journal.activeId() != null);
     return true;
@@ -723,6 +749,8 @@ function trainingLauncherStartsContinuesAndNeverDuplicates(logger as Logger) as 
     Test.assert(!launcher.begin(null));                  // nothing to start or continue
     Test.assert(launcher.begin(PlayerRig.dayBody(false)));
     Expect.equal(launcher.shown.size(), 1);
+    Test.assert(launcher.activeName() == null);          // only the preview is open
+    launcher.shown[0].confirmPreview();
     Expect.equal(launcher.activeName(), "Oberkörper A");
     // the app starts again: the workout in progress is continued, another day does not start a second one
     var again = new TestLauncher(journal, new FakeClock(), new RecordingSignals(), PlayerRig.senderFor(store, new FakeClock()));
@@ -1061,7 +1089,7 @@ function aJournalOfAnOlderVersionIsReadAndContinued(logger as Logger) as Boolean
     var now = clock.now;
     var head = { "v" => 1, "d" => "d1", "p" => "plv_1", "nm" => "Oberkörper A", "a" => now, "o" => 0, "n" => 2,
                  "st" => TrainingSession.STATE_REST, "ex" => 0, "s" => 0, "t" => now + 60, "rl" => 120, "pz" => 0, "rm" => 0 };
-    journal.begin(uuid, head, day);
+    journal.begin(uuid, head, day, [] as Array<Dictionary>);
     var keys = ["k", "e", "s", "r", "g", "d", "a", "b", "n"];
     var writes = [
         { "k" => Journal.EVENT_SET, "e" => 0, "s" => 0, "r" => 8, "g" => 60000, "d" => 0, "a" => now, "b" => now + 60 },

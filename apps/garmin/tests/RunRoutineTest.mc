@@ -274,10 +274,17 @@ function guideRunsByItselfAndEndsOnce(logger as Logger) as Boolean {
     // DOWN over the last exercise ends it, BACK ends it at once
     view = new RunGuideView(RunRoutine.player(part, clock, signals), probe.method(:over), false);
     var keys = new RunGuideDelegate(view);
+    var asked = FakeRunNav.catchQuestions();
     keys.pressDown();
+    asked.choose(1);
     Test.assertEqual(probe.times, 1);
     keys.pressDown();
+    asked.choose(0);                                 // "No": the exercise stays
+    Test.assertEqual(probe.times, 1);
+    keys.pressDown();
+    asked.choose(1);
     Test.assertEqual(probe.times, 2);
+    FakeRunNav.release();
     view = new RunGuideView(RunRoutine.player(part, clock, signals), probe.method(:over), false);
     keys = new RunGuideDelegate(view);
     keys.onBack();

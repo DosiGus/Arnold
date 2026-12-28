@@ -91,8 +91,6 @@
     <string id="SumSets">$1$ von $2$ Sätzen</string>
     <string id="SumSave">START: speichern</string>
     <string id="SumNothing">Nichts zu speichern</string>
-    <string id="SumDiscardHint">HOCH halten: verwerfen</string>
-    <string id="SumDiscardTouch">Display halten: verwerfen</string>
     <string id="SumSaved">Auf der Uhr gespeichert</string>
     <string id="SumSending">Wird gesendet …</string>
     <string id="SumWaiting">Wird gesendet, sobald das Handy da ist</string>
@@ -109,7 +107,10 @@
     <string id="PromptOwnerForeign">Trainings anderer Konten: $1$. Löschen?</string>
     <string id="HomeHeld">$1$ für anderes Konto</string>
     <string id="PromptDiscard">Training verwerfen?</string>
-    <string id="PromptDiscard2">Wirklich? Das geht nicht rückgängig.</string>
+    <string id="AskYesDiscard">Ja, verwerfen</string>
+    <string id="AskOpenTraining">$1$ ist noch offen</string>
+    <string id="MobPromptSkip">Übung auslassen?</string>
+    <string id="MobSkip">Übung auslassen</string>
     <string id="MenuSettings">Einstellungen</string>
     <string id="SetVibration">Vibration</string>
     <string id="SetTone">Ton</string>
@@ -155,8 +156,6 @@
     <string id="PreHrOff">Puls aus</string>
     <string id="PreBattery">Akku knapp für $1$ min</string>
     <string id="PreNoGpsAsk">Noch kein GPS. Trotzdem starten?</string>
-    <string id="PreSegments">$1$ Abschnitte</string>
-    <string id="PreSegmentOne">1 Abschnitt</string>
     <string id="PreStartHint">START: los</string>
     <string id="RecRunName">Arnold Lauf</string>
     <string id="RecFieldSegment">Abschnitt</string>

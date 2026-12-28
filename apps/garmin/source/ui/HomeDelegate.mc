@@ -4,8 +4,8 @@ import Toybox.WatchUi;
 // Buttons of the start screen. Not connected: as the pairing screen. Connected:
 // UP and DOWN choose a row (the training, a run planned today, free run, zone 2);
 // START opens it: the training from the stored copy (or loads the plan again when it
-// is missing or failed), a run on the pre-start screen. A workout in progress is
-// continued by START. MENU opens the account menu.
+// is missing or failed), a run on the pre-start screen. A workout in progress has
+// a row of its own and locks none of the others. MENU opens the account menu.
 class HomeDelegate extends PairingDelegate {
     private var _controller as PairingController;
     private var _sync as PlanSync;
@@ -20,24 +20,32 @@ class HomeDelegate extends PairingDelegate {
         _picker = picker;
         _launcher = launcher;
         _run = run;
+        _run.training = launcher;
     }
 
     function pressStart() as Boolean {
         if (!_controller.isPaired()) {
             return PairingDelegate.pressStart();
         }
-        if (_launcher.activeName() == null) {
-            var rows = _run.stops(_sync, _picker);
-            var stop = _run.selectedStop(rows, _sync);
-            if (stop.kind != HomeStop.STOP_STRENGTH) {
-                startRun(stop);
-                return true;
-            }
+        var stop = _run.selectedStop(_run.stops(_sync, _picker), _sync);
+        if (stop.kind == HomeStop.STOP_OPEN) {
+            _run.forgetSelection();
+            _launcher.begin(null);
+            return true;
+        }
+        if (stop.kind != HomeStop.STOP_STRENGTH) {
+            startRun(stop);
+            return true;
         }
         var dir = _sync.cache.directory();
         var day = _picker.selectedDay(dir);
         var body = day == null ? null : _sync.cache.day((day as Dictionary)["id"] as String);
-        // A workout in progress is continued; otherwise the selected day starts, from the stored copy.
+        if (body != null && _launcher.activeName() != null) {
+            // One workout at a time: what happens to the open one is asked, never decided here.
+            Ask.screens().openChoices(new OpenTrainingChoices(_launcher, _run, body as Dictionary, Ask.screens()));
+            return true;
+        }
+        // The selected day opens from the stored copy.
         if (_launcher.begin(body)) {
             _run.forgetSelection();
             return true;
@@ -109,9 +117,6 @@ class HomeDelegate extends PairingDelegate {
     hidden function move(delta as Number) as Boolean {
         if (!_controller.isPaired()) {
             return false;
-        }
-        if (_launcher.activeName() != null) {
-            return true;
         }
         _run.move(_run.stops(_sync, _picker), _sync, delta);
         WatchUi.requestUpdate();

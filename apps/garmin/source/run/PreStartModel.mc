@@ -53,15 +53,6 @@ class PreStartModel {
         return body == null ? null : PreStartModel.minutesOf(body as Dictionary);
     }
 
-    // Segments in a prescription (without repeats), 0 for a free run.
-    function segmentCount() as Number {
-        var body = request.prescription;
-        if (body == null || !((body as Dictionary)["s"] instanceof Array)) {
-            return 0;
-        }
-        return ((body as Dictionary)["s"] as Array).size();
-    }
-
     // Minutes of all segments with a duration in seconds, repeats included, rounded up. Segments
     // set by distance or left open have no known time and are not counted; null if nothing is left.
     static function minutesOf(prescription as Dictionary) as Number or Null {

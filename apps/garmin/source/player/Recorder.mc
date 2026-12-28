@@ -101,6 +101,22 @@ class FitBackend extends RecorderBackend {
     }
 }
 
+// The watch records one activity at a time. A strength workout can be left open while a run, a routine or cardio is
+// started: what is recorded of it so far is then closed (kept when a set is in it) and the workout gets a new
+// recording when it goes on, as after a crash. The journal loses nothing.
+module OpenRecording {
+    var _holder as Recorder or Null = null;
+
+    // `next` is about to record (null: something that is no Recorder, a run).
+    function take(next as Recorder or Null) as Void {
+        var before = _holder;
+        _holder = next;
+        if (before != null && before != next) {
+            (before as Recorder).suspend();
+        }
+    }
+}
+
 // The recording of one workout, in step with the player (GAR-B4-01, UMSETZUNG 7.5):
 // it runs while the workout runs, stands still in a pause and on the summary, is saved
 // with the workout and thrown away with it. A lap per confirmed set.
@@ -116,6 +132,7 @@ class Recorder {
     private var _running as Boolean;   // its timer runs
     private var _closed as Boolean;    // saved, discarded or given up
     private var _laps as Number;
+    private var _lapsBefore as Number = 0;   // laps in recordings that were closed early
     private var _health as HealthCapture or Null;   // health values of this workout (GAR-B4-02), independent of the FIT recording
 
     function initialize(workoutUuid as String, backend as RecorderBackend) {
@@ -162,6 +179,7 @@ class Recorder {
         }
         try {
             if (!_open) {
+                OpenRecording.take(self);
                 if (!_backend.open()) {
                     _closed = true;
                     return;
@@ -190,6 +208,25 @@ class Recorder {
         } catch (e) {
             giveUp();
         }
+    }
+
+    // Another activity needs the watch's one recording: this one ends here. A later resume() opens a new one.
+    function suspend() as Void {
+        pause();
+        if (_closed || !_open) {
+            return;
+        }
+        try {
+            if (_laps > _lapsBefore) {
+                _backend.save();
+            } else {
+                _backend.discard();
+            }
+        } catch (e) {
+            // nothing to do: the training is in the journal
+        }
+        _lapsBefore = _laps;
+        _open = false;
     }
 
     // A set was confirmed.

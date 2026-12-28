@@ -121,7 +121,7 @@ class TrainingMenuDelegate extends WatchUi.Menu2InputDelegate {
         } else if (id == :end) {
             // Nothing trained yet: there is nothing to save, so ending means discarding.
             if (_session.setsDone() == 0) {
-                discard();
+                askDiscard();
             } else {
                 WatchUi.pushView(
                     new WatchUi.Confirmation(TrainingText.asking(_session, Rez.Strings.PromptEnd)),
@@ -130,16 +130,21 @@ class TrainingMenuDelegate extends WatchUi.Menu2InputDelegate {
                 );
             }
         } else if (id == :discard) {
-            discard();
+            askDiscard();
         }
     }
 
-    hidden function discard() as Void {
-        WatchUi.pushView(
-            new WatchUi.Confirmation(TrainingText.asking(_session, Rez.Strings.PromptDiscard)),
-            new DiscardConfirmDelegate(_session, 1, 1),
-            WatchUi.SLIDE_UP
-        );
+    // Asked once, "No" first.
+    hidden function askDiscard() as Void {
+        Ask.discard(Rez.Strings.PromptDiscard, method(:onDiscard));
+    }
+
+    function onDiscard(yes as Boolean) as Void {
+        if (yes) {
+            _session.discard();
+            Ask.screens().pop();   // the menu
+            Ask.screens().pop();   // the training screen
+        }
     }
 }
 

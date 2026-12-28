@@ -316,11 +316,10 @@ function theScreenShowsRunKindContentEnvironmentGpsAndHeartRate(logger as Logger
     }
     var treadmill = new PreStartModel(PreStartRig.planned(1, "Zone 2", 45, PreStartRig.threeSegments()));
     Expect.equal(PreStartScreen.gpsText(treadmill, Position.QUALITY_GOOD), HomeScreen.text(Rez.Strings.PreGpsOff));
-    // a free run: type "free run", name open / zone 2, no content line
+    // a free run: type "free run", name open / zone 2
     var free = new PreStartModel(PreStartRig.free());
     Expect.equal(PreStartScreen.nameText(free.request), HomeScreen.text(Rez.Strings.HomeFreeOpen));
     Expect.equal(PreStartScreen.kindText(free.request), HomeScreen.text(Rez.Strings.RunType13));
-    Expect.equal(PreStartScreen.summaryText(free), "");
     Expect.equal(PreStartScreen.nameText(new PreStartModel(PreStartRig.zone2()).request), HomeScreen.text(Rez.Strings.HomeFreeZone2));
     // GPS wording by quality, and the ring fills in steps
     var gps = [] as Array<String>;

@@ -88,6 +88,8 @@ class RecorderRig {
 (:test)
 function recorderStartsWithTheWorkout(logger as Logger) as Boolean {
     var r = new RecorderRig();
+    Test.assertEqual(0, r.backend.calls.size());    // the preview records nothing
+    r.rig.toFirstSet();
     Test.assert(r.recorder.isRunning());
     Test.assertEqual(1, r.backend.count("open"));
     return true;
@@ -208,8 +210,8 @@ function recorderRefusedByTheWatchLeavesTheWorkoutAlone(logger as Logger) as Boo
     backend.refuseOpen = true;
     var recorder = new Recorder(rig.session.uuid, backend);
     rig.session.attachRecorder(recorder);
-    Test.assert(recorder.isClosed());
     rig.toFirstSet();
+    Test.assert(recorder.isClosed());
     Test.assert(rig.session.confirmSet());
     Test.assertEqual(0, recorder.lapCount());
     return true;

@@ -101,7 +101,7 @@ class AccountRig {
     // A finished strength workout with its health values, a finished run and a finished routine, all waiting.
     function strength() as String {
         var id = Uuid.v4();
-        new Journal(store).begin(id, { "n" => 0, "st" => 0, "ex" => 0, "s" => 0, "t" => clock.now, "nm" => "Tag" }, PlayerRig.dayBody(false));
+        new Journal(store).begin(id, { "n" => 0, "st" => 0, "ex" => 0, "s" => 0, "t" => clock.now, "nm" => "Tag" }, PlayerRig.dayBody(false), [] as Array<Dictionary>);
         outbox.add(id, { "request_id" => "gw_" + id, "session_uuid" => id }, clock.now);
         health.add(id, { "calories_kcal" => 300 }, clock.now);
         new Journal(store).forgetActive();
@@ -297,6 +297,7 @@ function aTrainingStartedForOneAccountAndFinishedUnderAnotherStaysWithTheFirst(l
     var journal = new Journal(rig.store);
     var signals = new RecordingSignals();
     var session = TrainingSession.start(PlayerRig.dayBody(false), journal, rig.clock, signals);
+    session.confirmPreview();
     Expect.equal(new Owners(rig.store).stampOf(session.uuid), TestAccount.KEY_A);
     rig.signOut();
     rig.pairB();
