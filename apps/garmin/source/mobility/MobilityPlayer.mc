@@ -38,10 +38,10 @@ class MobilitySignals {
 }
 
 // One mobility routine being done (MOB-009): the state machine behind the player screen. It knows no screen;
-// the view calls tick() every second and the keys call toggle(), skip() and endEarly().
+// the view calls tick() every second and the keys call next(), adjust(), pause() and endEarly().
 //
-//   next    5 s: the name of the exercise that comes (double buzz), also before the first one
-//   side    t seconds per side; at the end of the first of two sides: switch
+//   next    5 s (10 s before the first one): the exercise that comes, with its cue (double buzz)
+//   side    t seconds per side, 15 s more or less with UP and DOWN; at the end of the first of two sides: switch
 //   switch  3 s: change the side (short buzz), then the second side
 //   end     all done or stopped: the summary
 //
@@ -55,7 +55,12 @@ class MobilityPlayer {
         PH_END
     }
 
+    static const READY_S as Number = 10;
     static const NEXT_S as Number = 5;
+    static const STEP_S as Number = 15;
+    static const SIDE_MIN_S as Number = 5;
+    static const SIDE_MAX_S as Number = 600;    // the longest side the server plans
+    static const DONE_PART as Number = 3;       // left before 1/3 of its time: left out, else done
     static const SWITCH_S as Number = 3;
     static const MAX_CATCHUP_S as Number = 60;
     static const NOTE_EVERY_S as Number = 30;   // the journal is written after every exercise and every 30 s of movement
@@ -74,6 +79,7 @@ class MobilityPlayer {
     private var _exercises as Array;
     private var _results as Array<Dictionary>;
     private var _spent as Number;      // seconds done on the exercise on screen
+    private var _length as Number = 0; // seconds of one side of it, with what UP and DOWN changed
     private var _timerS as Number;     // seconds of movement in all
     private var _elapsedS as Number;   // seconds the player ran (pauses not counted)
     private var _paused as Boolean;
@@ -105,7 +111,7 @@ class MobilityPlayer {
         phase = PH_NEXT;
         exIdx = 0;
         side = 0;
-        remain = NEXT_S;
+        remain = READY_S;
         endedEarly = false;
         _spent = 0;
         _timerS = 0;
@@ -175,12 +181,21 @@ class MobilityPlayer {
         return value instanceof Number ? value as Number : null;
     }
 
-    // The length of the phase on screen, for the ring.
-    function phaseLength() as Number {
-        if (phase == PH_NEXT) {
-            return NEXT_S;
+    // How far the exercise on screen is, in thousandths of its time with all its sides (the ring).
+    function exercisePart() as Number {
+        if (phase == PH_NEXT || phase == PH_END) {
+            return 0;
         }
-        return phase == PH_SWITCH ? SWITCH_S : secondsPerSide();
+        var left = phase == PH_SIDE ? remain : 0;
+        if (side == 0 && sides() == 2) {
+            left += _length;
+        }
+        return _spent * 1000 / (_spent + left > 0 ? _spent + left : 1);
+    }
+
+    // The name of the exercise after this one, or null.
+    function nextName() as String or Null {
+        return exIdx + 1 < _exercises.size() ? (_exercises[exIdx + 1] as Dictionary)["n"] as String : null;
     }
 
     function isPaused() as Boolean {
@@ -245,19 +260,57 @@ class MobilityPlayer {
         if (remain > 0) {
             return;
         }
+        phaseOver();
+    }
+
+    hidden function phaseOver() as Void {
         if (phase == PH_NEXT) {
-            phase = PH_SIDE;
-            remain = secondsPerSide();
+            _length = secondsPerSide();
+            startSide(0);
         } else if (phase == PH_SWITCH) {
-            side = 1;
-            phase = PH_SIDE;
-            remain = secondsPerSide();
+            startSide(1);
         } else if (sides() == 2 && side == 0) {
             phase = PH_SWITCH;
             remain = SWITCH_S;
             _signals.sideSwitch();
         } else {
-            finishExercise("done");
+            finishExercise(doneEnough());
+        }
+    }
+
+    hidden function startSide(which as Number) as Void {
+        side = which;
+        phase = PH_SIDE;
+        remain = _length;
+    }
+
+    // Whoever is ready early has done the exercise; only one left before a third of its planned time was left out.
+    hidden function doneEnough() as String {
+        return _spent * DONE_PART >= secondsPerSide() * sides() ? "done" : "skipped";
+    }
+
+    // BACK: on. While an exercise or the change of sides is announced it starts now, else the next exercise comes.
+    function next() as Void {
+        if (phase == PH_NEXT || phase == PH_SWITCH) {
+            phaseOver();
+        } else if (phase == PH_SIDE) {
+            finishExercise(doneEnough());
+        }
+    }
+
+    // UP and DOWN: this side 15 s longer or shorter, and the other one with it. Down to nothing left: it is over.
+    function adjust(direction as Number) as Void {
+        if (phase != PH_SIDE) {
+            return;
+        }
+        var step = direction * STEP_S;
+        if (step > SIDE_MAX_S - _length) {
+            step = SIDE_MAX_S - _length;
+        }
+        _length = _length + step < SIDE_MIN_S ? SIDE_MIN_S : _length + step;
+        remain += step;
+        if (remain <= 0) {
+            phaseOver();
         }
     }
 
@@ -295,14 +348,7 @@ class MobilityPlayer {
         note();
     }
 
-    // DOWN: the exercise on screen (or announced) is left out.
-    function skip() as Void {
-        if (phase != PH_END) {
-            finishExercise("skipped");
-        }
-    }
-
-    // BACK, answered with yes: the routine ends here. The exercise under way counts as partial,
+    // "End and save": the routine ends here. The exercise under way counts as partial,
     // the ones not reached are not listed.
     function endEarly() as Void {
         if (phase == PH_END) {

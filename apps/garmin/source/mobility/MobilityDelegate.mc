@@ -1,8 +1,9 @@
 import Toybox.Lang;
 import Toybox.WatchUi;
 
-// Keys of the mobility player (MOB-009). START and BACK stop the routine and open "Stopped"; DOWN leaves the exercise
-// out, with a question. Fingers do nothing while it runs (hands and sleeves touch the display on the floor).
+// Keys of the mobility player (MOB-009). START stops the routine and opens "Stopped"; BACK goes on to the next exercise;
+// UP and DOWN make the side 15 s longer or shorter. Fingers do nothing while it runs (hands and sleeves touch the
+// display on the floor), so BACK counts only as the key it is: "back" itself may be a swipe to the right.
 // End card: START saves, BACK asks "save or discard". After "End and save" it is saved by itself.
 class MobilityDelegate extends TouchDelegate {
     hidden var _player as MobilityPlayer;
@@ -34,35 +35,47 @@ class MobilityDelegate extends TouchDelegate {
     }
 
     function pressDown() as Boolean {
-        if (_player.phase != MobilityPlayer.PH_END) {
-            _player.pause();
-            Ask.yesNo(Rez.Strings.MobPromptSkip, method(:onSkip));
-        }
-        return true;
-    }
-
-    // Yes: on with the next exercise. No: on with this one.
-    function onSkip(yes as Boolean) as Void {
-        _player.resume();
-        if (yes) {
-            _player.skip();
-        }
-        WatchUi.requestUpdate();
+        return adjust(-1);
     }
 
     function pressUp() as Boolean {
+        return adjust(1);
+    }
+
+    hidden function adjust(direction as Number) as Boolean {
+        _player.adjust(direction);
+        WatchUi.requestUpdate();
         return true;
     }
 
     function onBack() as Boolean {
         if (_player.phase != MobilityPlayer.PH_END) {
-            stop();
-        } else if (_player.isSaved()) {
+            return false;   // the watch then reports the key (onKey) or the swipe
+        }
+        if (_player.isSaved()) {
             close();
         } else {
             Ask.screens().openChoices(new EndChoices(Ask.screens(), Rez.Strings.MobDone, Rez.Strings.MobPromptDiscard, method(:save), method(:discard)));
         }
         return true;
+    }
+
+    function onKey(event as WatchUi.KeyEvent) as Boolean {
+        return backKey(event.getKey()) || TouchDelegate.onKey(event);
+    }
+
+    // The BACK key itself while the routine runs.
+    function backKey(code as WatchUi.Key) as Boolean {
+        if (code != WatchUi.KEY_ESC || _player.phase == MobilityPlayer.PH_END) {
+            return false;
+        }
+        next();
+        WatchUi.requestUpdate();
+        return true;
+    }
+
+    hidden function next() as Void {
+        _player.next();
     }
 
     // "End and save": the routine ends here, the exercise under way counts as far as it got.

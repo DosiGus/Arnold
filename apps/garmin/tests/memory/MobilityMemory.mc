@@ -41,7 +41,7 @@ function aThirtyMinuteRoutineLeavesNothingBehindAndRedrawsAreFree(logger as Logg
     var rig = new MobMemRig(15, 60);   // 15 exercises, two sides of a minute: 30 minutes of movement
     var view = new MobilityView(rig.player);
     var peak = 0;
-    for (var s = 0; s < 1800 + 15 * 8 + 1; s++) {
+    for (var s = 0; s < 1800 + 15 * 8 + 5 + 1; s++) {
         rig.go(1);
         if (s % 100 == 99) {
             view.onUpdate(dc);

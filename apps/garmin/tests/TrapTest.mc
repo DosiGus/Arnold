@@ -226,23 +226,33 @@ function wrongValuesOfASentWorkoutNeverPushAnOpenOneAside(logger as Logger) as B
 }
 
 (:test)
-function mobilityLeavesAnExerciseOutOnlyAfterAYes(logger as Logger) as Boolean {
+function mobilityGoesOnWithTheBackKeyAndNeverWithASwipe(logger as Logger) as Boolean {
     var rig = new MobPlayRig([[1, 30, null], [1, 30, null], [1, 30, null]] as Array);
     var nav = FakeRunNav.catchQuestions();
     var keys = new MobilityDelegate(rig.player);
-    keys.swipe(WatchUi.SWIPE_UP);
-    keys.swipe(WatchUi.SWIPE_LEFT);
+    rig.go(5 + 12);
+    var swipes = [WatchUi.SWIPE_UP, WatchUi.SWIPE_DOWN, WatchUi.SWIPE_LEFT, WatchUi.SWIPE_RIGHT] as Array<WatchUi.SwipeDirection>;
+    for (var i = 0; i < swipes.size(); i++) {
+        Test.assert(!keys.onBack());                             // "back" is refused: it may be the swipe
+        Test.assert(keys.swipe(swipes[i]));                      // the swipe is taken and does nothing
+    }
+    Test.assert(keys.touch(10, 10));
     Expect.equal(rig.player.exIdx, 0);
-    Expect.equal(nav.choices.size(), 0);
-    keys.pressDown();
-    Expect.equal(rig.player.exIdx, 0);
-    Test.assert(rig.player.isPaused());                          // the time waits for the answer
-    nav.last().onCancel();
-    Expect.equal(rig.player.exIdx, 0);
+    Expect.equal(rig.player.remain, 18);
     Test.assert(!rig.player.isPaused());
-    keys.pressDown();
-    nav.choose(1);
+    Test.assert(keys.backKey(WatchUi.KEY_ESC));                  // the key: the next exercise, without a question
     Expect.equal(rig.player.exIdx, 1);
+    Expect.equal(rig.statuses(), "done:12 ");
+    Test.assert(keys.backKey(WatchUi.KEY_ESC));                  // announced: it starts at once
+    Expect.equal(rig.player.phase, MobilityPlayer.PH_SIDE);
+    keys.pressUp();
+    Expect.equal(rig.player.remain, 45);
+    keys.pressDown();
+    Expect.equal(rig.player.remain, 30);
+    Expect.equal(nav.calls.size(), 0);
+    keys.pressStart();                                           // START stops
+    Test.assert(rig.player.isPaused());
+    Expect.equal(nav.last().title(), HomeScreen.text(Rez.Strings.RunPaused));
     FakeRunNav.release();
     return true;
 }

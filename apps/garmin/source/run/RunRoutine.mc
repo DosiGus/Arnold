@@ -122,7 +122,7 @@ class RunGuideView extends MobilityView {
         WatchUi.requestUpdate();
     }
 
-    // Leaves the guide: over, or ended with BACK.
+    // Leaves the guide: over, or left from the menu.
     function finish() as Void {
         if (!_told) {
             _told = true;
@@ -137,7 +137,7 @@ class RunGuideView extends MobilityView {
     }
 }
 
-// START: "Stopped", with a line that leaves for the run. DOWN: the next exercise. BACK: enough, on to the run (no question: nothing is lost).
+// The keys of a mobility routine. "Stopped" has a line that leaves for the run; after the last exercise the run comes.
 class RunGuideDelegate extends MobilityDelegate {
     private var _view as RunGuideView;
 
@@ -150,16 +150,21 @@ class RunGuideDelegate extends MobilityDelegate {
         return new GuideStopped(_view, Ask.screens());
     }
 
-    function onSkip(yes as Boolean) as Void {
-        MobilityDelegate.onSkip(yes);
+    hidden function next() as Void {
+        MobilityDelegate.next();
+        leaveAtTheEnd();
+    }
+
+    hidden function adjust(direction as Number) as Boolean {
+        MobilityDelegate.adjust(direction);
+        leaveAtTheEnd();
+        return true;
+    }
+
+    hidden function leaveAtTheEnd() as Void {
         if (_view.player.phase == MobilityPlayer.PH_END) {
             _view.finish();
         }
-    }
-
-    function onBack() as Boolean {
-        _view.finish();
-        return true;
     }
 }
 

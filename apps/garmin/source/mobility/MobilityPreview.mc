@@ -2,9 +2,9 @@ import Toybox.Graphics;
 import Toybox.Lang;
 import Toybox.WatchUi;
 
-// What START on a mobility row opens (MOB-008): the overview before the start, with the name, the minutes and
-// the exercises with sides and seconds. START begins the routine in the player (MOB-009). UP and DOWN scroll,
-// BACK goes back. An entry without a loaded routine says so instead of showing an empty list.
+// What START on a mobility row opens (MOB-008): the card before the start, like the one of a workout, with the number
+// of exercises, the minutes and what the signals mean. DOWN shows the exercises with sides and seconds. START begins
+// the routine in the player (MOB-009), BACK goes back. An entry without a loaded routine says so.
 module MobilityPreviewScreen {
 
     function text(id as ResourceId) as String {
@@ -18,6 +18,30 @@ module MobilityPreviewScreen {
             return Lang.format(text(Rez.Strings.MobSecondsSides), [seconds]);
         }
         return Lang.format(text(Rez.Strings.MobSeconds), [seconds]);
+    }
+
+    // The card; null without a loaded routine (then `lines` says so).
+    function face(cache as MobilityCache, id as String) as InstrumentFace or Null {
+        var entry = cache.item(id);
+        var routine = cache.routine(id);
+        if (entry == null || routine == null) {
+            return null;
+        }
+        var count = ((routine as Dictionary)["ex"] as Array).size();
+        var f = EndCard.face(text(Rez.Strings.HomeMobPick), Rez.Strings.HomeMobPick);
+        f.title = (entry as Dictionary)["n"] as String;
+        f.left = count.toString();
+        f.leftUnit = text(count == 1 ? Rez.Strings.CardExerciseOne : Rez.Strings.CardExercises);
+        f.right = ((entry as Dictionary)["m"] as Number).toString();
+        f.rightUnit = text(Rez.Strings.CardMinutes);
+        f.ring = InstrumentFace.RING_SEGMENTS;
+        f.segments = count;
+        f.done = -1;                                   // nothing is under way yet
+        f.startMark = true;
+        f.bottom = text(Rez.Strings.MobSignals);
+        f.bottomColor = Graphics.COLOR_WHITE;
+        f.more = text(Rez.Strings.CardExercises);
+        return f;
     }
 
     function lines(cache as MobilityCache, id as String) as Array<PairingLine> {
@@ -47,7 +71,8 @@ module MobilityPreviewScreen {
 class MobilityPreviewView extends WatchUi.View {
     private var _cache as MobilityCache;
     private var _id as String;
-    private var _first as Number;
+    private var _first as Number;       // first line of the list shown
+    private var _list as Boolean = false;
 
     function initialize(cache as MobilityCache, id as String) {
         View.initialize();
@@ -56,14 +81,28 @@ class MobilityPreviewView extends WatchUi.View {
         _first = 0;
     }
 
+    // DOWN on the card opens the list and scrolls it; UP at its top comes back to the card.
     function scroll(delta as Number) as Void {
-        _first += delta;
-        if (_first < 0) {
+        if (!_list) {
+            _list = delta > 0;
             _first = 0;
+        } else if (_first + delta < 0) {
+            _list = false;
+        } else {
+            _first += delta;
         }
     }
 
+    function showsList() as Boolean {
+        return _list;
+    }
+
     function onUpdate(dc as Dc) as Void {
+        var card = _list ? null : MobilityPreviewScreen.face(_cache, _id);
+        if (card != null) {
+            Instrument.draw(dc, card as InstrumentFace);
+            return;
+        }
         _first = PairingLayout.drawFrom(dc, MobilityPreviewScreen.lines(_cache, _id), _first);
         if (_cache.routine(_id) != null) {
             Instrument.keyArc(dc, false);
@@ -71,6 +110,7 @@ class MobilityPreviewView extends WatchUi.View {
     }
 }
 
+// Fingers: a tap starts, a swipe up is DOWN (the list), as on the card of a workout.
 class MobilityPreviewDelegate extends WatchUi.BehaviorDelegate {
     private var _view as MobilityPreviewView;
     private var _opener as MobilityOpener;

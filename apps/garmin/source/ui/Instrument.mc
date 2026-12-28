@@ -15,6 +15,7 @@ class InstrumentFace {
     var goal as String or Null = null;                   // small line above the top: "Goal 110 kg"
     var goalPermille as Number or Null = null;           // its bar (0..1000); null = unknown, no bar
     var top as Array<String> = [] as Array<String>;      // one or two lines
+    var topColor as Graphics.ColorType = 0xAAAAAA;       // the second of two top lines
     var status as String or Null = null;                 // shown after the first top line: "Zone 2 · Im Ziel"
     var statusColor as Graphics.ColorType = Graphics.COLOR_WHITE;
 
@@ -28,6 +29,7 @@ class InstrumentFace {
     var hero as String or Null = null;                   // one value alone (the rest countdown)
     var heroColor as Graphics.ColorType = Graphics.COLOR_WHITE;
     var sub as String or Null = null;
+    var foot as String or Null = null;                   // small text over two lines below the value, instead of sub and bottom
 
     var bottom as String or Null = null;
     var bottomColor as Graphics.ColorType = Graphics.COLOR_LT_GRAY;
@@ -88,6 +90,9 @@ module Instrument {
     const BODY_STEP as Number = 22;
     const BODY_LINES as Number = 4;
     const BODY_WIDTH as Number = 184;
+    const FOOT_Y as Number = 178;
+    const FOOT_WIDTH as Number = 186;
+    const FOOT_LINES as Number = 2;
     const START_FROM as Number = 40;      // degrees from twelve o'clock: the START button at the upper right
     const START_LENGTH as Number = 26;
     const KEY_GAP as Number = 6;          // degrees between that arc and the ring
@@ -179,9 +184,24 @@ module Instrument {
             var font = fitFont(dc, bottom, Graphics.FONT_TINY, Graphics.FONT_XTINY, width);
             text(dc, dc.getWidth() / 2, scale(dc, 206), font, face.bottomColor, PairingLayout.ellipsize(dc, bottom, font, width + scale(dc, 6)));
         }
+        if (face.foot != null) {
+            drawFoot(dc, face.foot as String);
+        }
         if (face.more != null) {
             drawMore(dc, face.more as String);
         }
+    }
+
+    // At most two lines, clear of the arc at the BACK key; nothing the server sends needs a third (40 characters).
+    function drawFoot(dc as Dc, value as String) as Void {
+        var lines = footLines(dc, value);
+        for (var i = 0; i < lines.size() && i < FOOT_LINES; i++) {
+            text(dc, dc.getWidth() / 2, scale(dc, FOOT_Y + i * BODY_STEP), Graphics.FONT_XTINY, Graphics.COLOR_WHITE, lines[i]);
+        }
+    }
+
+    function footLines(dc as Dc, value as String) as Array<String> {
+        return PairingLayout.wrap(dc, value, Graphics.FONT_XTINY, scale(dc, FOOT_WIDTH));
     }
 
     // The thick arc at the key that is due: START, or BACK. Text screens draw it over their lines. It is thicker than
@@ -261,7 +281,7 @@ module Instrument {
         }
         if (face.top.size() >= 2) {
             fitted(dc, scale(dc, goal ? GOAL_TOP_Y : 52), face.top[0], font, Graphics.FONT_XTINY, scale(dc, TOP_WIDTH), LABEL);
-            fitted(dc, scale(dc, goal ? GOAL_TOP_SECOND_Y : 76), face.top[1], font, Graphics.FONT_XTINY, scale(dc, TOP_SECOND_WIDTH), LABEL);
+            fitted(dc, scale(dc, goal ? GOAL_TOP_SECOND_Y : 76), face.top[1], font, Graphics.FONT_XTINY, scale(dc, TOP_SECOND_WIDTH), face.topColor);
             return;
         }
         if (face.top.size() == 0) {

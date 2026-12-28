@@ -95,7 +95,6 @@
     <string id="PromptDiscard">Discard workout?</string>
     <string id="AskYesDiscard">Yes, discard</string>
     <string id="AskOpenTraining">$1$ is still open</string>
-    <string id="MobPromptSkip">Skip exercise?</string>
     <string id="MenuSettings">Settings</string>
     <string id="SetVibration">Vibration</string>
     <string id="SetTone">Tone</string>
@@ -160,8 +159,10 @@
     <string id="RecMobilityName">Arnold Mobility</string>
     <string id="MobStart">START: begin</string>
     <string id="MobNext">Next up</string>
+    <string id="MobReady">Get ready</string>
+    <string id="MobLast">Last exercise</string>
+    <string id="MobSignals">It buzzes to change</string>
     <string id="MobSwitch">Switch side</string>
-    <string id="MobPaused">Paused</string>
     <string id="MobDone">Mobility done</string>
     <string id="MobPromptDiscard">Discard mobility?</string>
     <string id="RunType0">Recovery</string>

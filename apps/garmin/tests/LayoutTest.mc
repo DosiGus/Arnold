@@ -601,8 +601,8 @@ function mobilityPreviewShowsTheRoutineOrSaysItIsNotLoaded(logger as Logger) as 
 // MOB-009: the mobility player on every display, in every state, with long German texts.
 (:test)
 module MobPlayLayout {
-    const LONG as String = "Äußere Rotation im Hüftgelenk mit Band";
-    const CUE as String = "Schulterblätter zusammenschieben und die Brust weit öffnen";
+    const LONG as String = "Hüftschließer im Gehen";                        // the longest the server sends: 22 characters
+    const CUE as String = "Fersen drücken, Becken hoch, kurz halten";     // 40 characters
 
     function rig(sides as Number, reps as Number or Null) as MobPlayRig {
         var r = new MobPlayRig([[sides, 20, reps], [1, 5, null]] as Array);
@@ -615,13 +615,24 @@ module MobPlayLayout {
     function check(dc as Dc, f as InstrumentFace, tag as String) as Void {
         var message = tag + " on " + dc.getWidth() + " px";
         for (var i = 0; i < f.top.size(); i++) {
-            Test.assertMessage(dc.getTextWidthInPixels(f.top[i], Graphics.FONT_TINY) <= Instrument.scale(dc, 218), message + " top " + f.top[i]);
+            Test.assertMessage(dc.getTextWidthInPixels(f.top[i], Graphics.FONT_XTINY) <= Instrument.scale(dc, i == 0 ? Instrument.TOP_WIDTH : Instrument.TOP_SECOND_WIDTH), message + " top " + f.top[i]);
         }
         if (f.sub != null) {
             Test.assertMessage(dc.getTextWidthInPixels(f.sub as String, Graphics.FONT_SMALL) <= Instrument.scale(dc, 190), message + " sub " + f.sub);
         }
         if (f.bottom != null) {
             Test.assertMessage(dc.getTextWidthInPixels(f.bottom as String, Graphics.FONT_XTINY) <= Instrument.scale(dc, 176), message + " bottom " + f.bottom);
+        }
+        if (f.foot != null) {
+            var foot = Instrument.footLines(dc, f.foot as String);
+            Test.assertMessage(foot.size() <= Instrument.FOOT_LINES, message + " cue " + f.foot);
+            for (var k = 0; k < foot.size(); k++) {
+                // inside the ring, down to the lower edge of the line
+                var below = Instrument.scale(dc, Instrument.FOOT_Y + k * Instrument.BODY_STEP) + dc.getFontHeight(Graphics.FONT_XTINY) * 2 / 5 - dc.getHeight() / 2;
+                var radius = Instrument.scale(dc, 117);
+                var half = Math.sqrt((radius * radius - below * below).toFloat());
+                Test.assertMessage(dc.getTextWidthInPixels(foot[k], Graphics.FONT_XTINY) <= 2 * half, message + " cue line " + k + " " + foot[k]);
+            }
         }
         var hero = f.hero as String;
         Test.assertMessage(hero.find(",") == null && dc.getTextWidthInPixels(hero, Instrument.heroFont()) <= Instrument.scale(dc, 212), message + " hero " + hero);
@@ -644,18 +655,10 @@ function mobilityPlayerStatesFitEveryDisplay(logger as Logger) as Boolean {
     MobPlayLayout.check(dc, MobilityScreen.face(two.player), "next");
     two.go(5 + 7);
     MobPlayLayout.check(dc, MobilityScreen.face(two.player), "left");
-    var parts = MobilityScreen.cueParts(MobPlayLayout.CUE);
-    for (var i = 0; i < parts.size(); i++) {
-        var face = MobilityScreen.face(two.player);
-        face.bottom = parts[i];
-        MobPlayLayout.check(dc, face, "cue part " + i);
-    }
     two.go(13);
     MobPlayLayout.check(dc, MobilityScreen.face(two.player), "switch");
     two.go(3 + 1);
     MobPlayLayout.check(dc, MobilityScreen.face(two.player), "right");
-    two.player.toggle();
-    MobPlayLayout.check(dc, MobilityScreen.face(two.player), "paused");
     var reps = MobPlayLayout.rig(2, 12);
     reps.go(5 + 1);
     MobPlayLayout.check(dc, MobilityScreen.face(reps.player), "reps left");
@@ -668,7 +671,8 @@ function mobilityPlayerStatesFitEveryDisplay(logger as Logger) as Boolean {
     MobPlayLayout.summaryFits(dc, done, "saved");
     var early = MobPlayLayout.rig(1, null);
     early.go(2);
-    early.player.skip();
+    early.player.next();
+    early.player.next();
     early.go(5 + 2);
     early.player.endEarly();
     MobPlayLayout.summaryFits(dc, early, "early");
