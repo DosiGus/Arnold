@@ -5,6 +5,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { inject } from "vitest";
 import { Database } from "../src/server/db/database";
 import { PostgresIdentityRepository } from "../src/server/db/identity";
@@ -263,6 +264,31 @@ describe("accounts", () => {
       subject,
     );
     expect(other.user.user_id).not.toBe(results[0].user.user_id);
+  });
+
+  it("keeps an account when a second login is linked to it (docs/BETRIEB.md)", async () => {
+    const account = await newAccount(db);
+    await logOneSet(account);
+    const repository = new PostgresIdentityRepository(db);
+    const [old] = await repository.connectionsFor(account.userId);
+    const issuer = "https://new-environment.example.com";
+    const subject = `user_${randomUUID().replaceAll("-", "")}`;
+    const sql =
+      /```sql\n\s*(insert into arnold\.identity_connections[\s\S]*?)```/
+        .exec(readFileSync("docs/BETRIEB.md", "utf8"))![1]
+        .replace("<ALTER_ISSUER>", old.issuer)
+        .replace("<ALTE_NUTZER_ID>", old.subject)
+        .replace("<NEUER_ISSUER>", issuer)
+        .replace("<NEUE_NUTZER_ID>", subject);
+    expect((await asOwner((c) => c.query(sql))).rowCount).toBe(1);
+
+    // Both logins lead to the same account: the way there and the way back.
+    for (const login of [{ issuer, subject }, old]) {
+      const resolved = await repository.register(login.issuer, login.subject);
+      expect(resolved.created).toBe(false);
+      expect(resolved.user.user_id).toBe(account.userId);
+    }
+    expect(await count(account.userId, "workouts")).toBe(1);
   });
 
   it("does not write on every request", async () => {

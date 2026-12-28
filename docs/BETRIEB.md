@@ -74,6 +74,25 @@ Garmin: Die Zugänge der Uhren verschwinden mit dem Konto, die Uhr bekommt sofor
 
 **Datenkopie** (`export_arnold_data`): Die Karte öffnet `/datenkopie?code=…` im Browser, dort lädt ein Klick alles als eine JSON-Datei. Der Link gilt 10 Minuten und höchstens 5 Abrufe; ein neuer Link oder ein Neustart des Servers beendet ihn. Der Code steht für diese Zeit in den Anfrage-Logs von Cloud Run, die nur der Betreiber lesen kann.
 
+## WorkOS-Umgebung wechseln (Staging → Produktion)
+
+Arnolds Adresse bleibt gleich. Uhr-App, Uhr-Kopplung, Garmin-Tageswerte und Code hängen nicht an der Umgebung, nur am Arnold-Konto. WorkOS überträgt keine Nutzer zwischen Umgebungen: Ohne Schritt 3 bekommt jeder beim ersten Login ein neues, leeres Konto. Jeder Wechsel des Issuers (auch eine eigene Login-Domain später) braucht dieselben Schritte.
+
+1. **Umgebung freischalten** (Kontoinhaber): WorkOS verlangt dafür ein Zahlungsmittel. Eine eigene Domain ist nicht nötig; die `authkit.app`-Adresse vor dem Wechsel festlegen und danach nicht mehr ändern, sie ist der Issuer.
+2. **Einstellungen übernehmen**: Connect → Configuration (Client ID Metadata Document, Dynamic Client Registration), Resource Indicator mit Arnolds `/mcp`-Adresse als Standard, JWT-Template, siehe `docs/GUIDE.md`, „Hosting auf Google Cloud Run“. Für die Live-Vorschau auch deren Adresse. „Mit Google anmelden“ braucht in der Produktion eigene Google-Zugangsdaten; ohne sie nur Anmeldung per E-Mail anbieten.
+3. **Bestehende Konten verknüpfen, vor dem Deploy**: Den Nutzer in der neuen Umgebung mit derselben E-Mail-Adresse anlegen (Users → Create user) und seine neue Kennung `user_…` eintragen. Als Datenbankbesitzer im SQL-Editor; muss genau eine Zeile melden (`tests/db-security.test.ts` führt genau diese Anweisung aus):
+   ```sql
+   insert into arnold.identity_connections (user_id, issuer, subject)
+   select user_id, '<NEUER_ISSUER>', '<NEUE_NUTZER_ID>'
+     from arnold.identity_connections
+    where issuer = '<ALTER_ISSUER>' and subject = '<ALTE_NUTZER_ID>';
+   ```
+4. Mit der neuen AuthKit-Domain deployen. Gibt es das Secret `arnold-workos-api-key`, vorher den Schlüssel der neuen Umgebung hinterlegen.
+5. In ChatGPT neu anmelden. ChatGPT merkt sich die Registrierung beim alten Login-Dienst; hilft Trennen und neu Verbinden nicht, die MCP-Verbindung löschen und neu anlegen. Sie bekommt dann eine neue Kennung: `.app.json` und `plugins/arnold/README.md` anpassen, `version` erhöhen, Paket neu hochladen.
+6. Prüfen: `/.well-known/oauth-protected-resource/mcp` nennt die neue Domain, der Plan ist noch da, und in `arnold.users` ist kein Konto dazugekommen.
+
+**Zurück:** mit der alten AuthKit-Domain deployen. Die alte Verknüpfung bleibt dafür stehen, beide Logins führen zum selben Konto. Beim Löschen eines Kontos entfernt Arnold nur den Login der aktuellen Umgebung; den alten im WorkOS-Dashboard von Hand löschen.
+
 ## Garmin-Tageswerte (persönlicher Schlüssel)
 
 Arnold holt tägliche Gesundheitswerte (Ruhepuls, Stress, Body Battery, Schlaf, HRV) für **genau ein** Konto aus Garmin Connect, wenn dieser Nutzer die Übersicht öffnet (oder gerade eingewilligt hat) und der letzte Abruf mindestens 6 Stunden her ist. Gespeichert wird nur mit seiner Einwilligung (erteilt nur per Klick in der Karte; der Text für dieses Konto nennt die Tageswerte, der Text für alle anderen nicht); ein Widerruf löscht die Tageswerte. Garmins Personal-Zugang ist nur für die eigenen Daten gedacht, nicht für alle Nutzer.
