@@ -114,9 +114,9 @@ class RunChoiceView extends WatchUi.View {
         var labels = choices.labels();
         for (var i = 0; i < labels.size(); i++) {
             if (i == selected) {
-                out.add(new PairingLine(labels[i], Graphics.FONT_MEDIUM, Graphics.COLOR_WHITE).shrinks(Graphics.FONT_TINY));
+                out.add(new PairingLine(labels[i], Graphics.FONT_MEDIUM, Graphics.COLOR_WHITE).shrinks(Graphics.FONT_TINY).inTheMiddle());
             } else {
-                out.add(new PairingLine(labels[i], Graphics.FONT_SMALL, Graphics.COLOR_LT_GRAY).shrinks(Graphics.FONT_TINY));
+                out.add(new PairingLine(labels[i], Graphics.FONT_SMALL, Graphics.COLOR_LT_GRAY).shrinks(Graphics.FONT_TINY).inTheMiddle());
             }
         }
         return out;
@@ -167,7 +167,7 @@ class ListChoiceView extends RunChoiceView {
         var width = Instrument.scale(dc, offset == 0 ? WIDTH : SIDE_WIDTH);
         var ticked = _choices.ticked(index);
         var tick = ticked ? Instrument.scale(dc, TICK) : 0;
-        var fonts = (offset == 0 ? [Graphics.FONT_MEDIUM, Graphics.FONT_SMALL, Graphics.FONT_TINY] : [Graphics.FONT_TINY, Graphics.FONT_XTINY]) as Array<Graphics.FontType>;
+        var fonts = (offset == 0 ? [Graphics.FONT_MEDIUM, Graphics.FONT_SMALL, Graphics.FONT_TINY, Graphics.FONT_XTINY] : [Graphics.FONT_TINY, Graphics.FONT_XTINY]) as Array<Graphics.FontType>;
         var label = _choices.labels()[index];
         var y = dc.getHeight() / 2 + offset * Instrument.scale(dc, STEP);
         if (dc.getTextWidthInPixels(label, fonts[1]) > width - tick) {

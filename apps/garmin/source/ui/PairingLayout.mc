@@ -8,6 +8,7 @@ class PairingLine {
     var color as Graphics.ColorType;
     var wide as Boolean = false;      // the main number: may use more of the width (it sits in the middle)
     var optional as Boolean = false;  // dropped, last first, when the lines do not fit the display
+    var middle as Boolean = false;    // a menu line: in the smaller font it may use the width of the middle
     var smaller as Graphics.FontType or Null = null;   // used when the text does not fit one line in `font` but does in this one
 
     function initialize(lineText as String, lineFont as Graphics.FontType, lineColor as Graphics.ColorType) {
@@ -24,6 +25,12 @@ class PairingLine {
     // A longer text (a language with longer words) keeps one line in this smaller font instead of wrapping.
     function shrinks(fallback as Graphics.FontType) as PairingLine {
         smaller = fallback;
+        return self;
+    }
+
+    // A menu line near the middle, where the display is wide: the smaller font may use that width.
+    function inTheMiddle() as PairingLine {
+        middle = true;
         return self;
     }
 
@@ -208,9 +215,13 @@ module PairingLayout {
             var width = lines[i].wide ? bigWidth(dc) : textWidth(dc);
             var font = lines[i].font;
             var fallback = lines[i].smaller;
-            if (fallback != null && dc.getTextWidthInPixels(lines[i].text, font) > width && dc.getTextWidthInPixels(lines[i].text, fallback) <= bigWidth(dc)) {
+            var room = lines[i].middle ? bigWidth(dc) : width;
+            if (fallback != null && lines[i].middle) {
+                fallback = fitFont(dc, lines[i].text, room, [fallback, Graphics.FONT_XTINY] as Array<Graphics.FontType>);   // d2 Mach 2: wide letters
+            }
+            if (fallback != null && dc.getTextWidthInPixels(lines[i].text, font) > width && dc.getTextWidthInPixels(lines[i].text, fallback) <= room) {
                 font = fallback;
-                width = bigWidth(dc);   // the menus stand near the middle, where the display is wide
+                width = room;
             }
             var parts = wrap(dc, lines[i].text, font, width);
             for (var j = 0; j < parts.size(); j++) {

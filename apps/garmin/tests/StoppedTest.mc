@@ -354,7 +354,7 @@ function theMenusFitTheDisplay(logger as Logger) as Boolean {
     Test.assert(view instanceof ListChoiceView);
     for (var k = 0; k < list.labels().size(); k++) {
         view.onUpdate(dc);
-        Test.assertMessage(dc.getTextWidthInPixels(list.labels()[k], Graphics.FONT_TINY) <= PairingLayout.bigWidth(dc), list.labels()[k]);
+        Test.assertMessage(dc.getTextWidthInPixels(list.labels()[k], Graphics.FONT_XTINY) <= PairingLayout.bigWidth(dc), list.labels()[k]);
         view.move(1);
     }
     FakeRunNav.release();
