@@ -189,6 +189,28 @@ function apiDropRemovesAQueuedRequest(logger as Logger) as Boolean {
     return true;
 }
 
+// 28.12.2026: refused health values of a run held the next workout back for two minutes.
+(:test)
+function apiDropEndsThePauseOfItsRequestOnly(logger as Logger) as Boolean {
+    var transport = new FakeTransport();
+    var scheduler = new FakeScheduler();
+    var client = new ApiClient("http://mock", transport, scheduler);
+    var calls = new CallRecorder();
+    var refused = new ApiRequest(Communications.HTTP_REQUEST_METHOD_GET, "/a", null, calls.method(:onDone));
+    var other = new ApiRequest(Communications.HTTP_REQUEST_METHOD_GET, "/b", null, calls.method(:onDone));
+    var third = new ApiRequest(Communications.HTTP_REQUEST_METHOD_GET, "/c", null, calls.method(:onDone));
+    client.enqueue(refused);
+    client.enqueue(other);
+    client.enqueue(third);
+    transport.respond(503, null);
+    client.drop(third);
+    Expect.equal(transport.sentCount(), 1);   // the pause belongs to another request
+    client.drop(refused);
+    Expect.equal(transport.sentCount(), 2);
+    Expect.equal(transport.urls[1], "http://mock/b");
+    return true;
+}
+
 (:test)
 function apiDropLetsARequestOnItsWayFinishQuietly(logger as Logger) as Boolean {
     var transport = new FakeTransport();
