@@ -10,7 +10,7 @@ Kurze Schrittfolgen für Deploy, Rollback, Wiederherstellung und Alarme. Hinterg
 | Adresse     | `https://arnold-789221393068.europe-west1.run.app/mcp`                                                           |
 | Daten       | Supabase-Projekt `Arnold` (`yjamovwtistjbrnyzkhl`, Frankfurt, Free-Plan), Schema `arnold`                        |
 | Geheimnisse | Secret Manager: `arnold-database-url`, `arnold-database-ca`, optional `arnold-garmin-*`, `arnold-workos-api-key` |
-| Login       | WorkOS AuthKit                                                                                                   |
+| Login       | WorkOS AuthKit, Umgebung Production (`obedient-liberty-58.authkit.app`)                                          |
 | CI          | GitHub Actions, `.github/workflows/check.yml`                                                                    |
 
 Alle Befehle setzen `gcloud config set project arnold-513219` voraus.
@@ -22,7 +22,7 @@ Während der Beta: nur in ruhigen Zeiten und vorher ankündigen. Ein Deploy setz
 1. Stand auf `main` committen und pushen. Warten, bis die CI für diesen Commit grün ist (oder für den PR-Head mit gleichem Baum, siehe unten). Die CI läuft in parallelen Jobs; der Sammeljob `check` fasst sie zusammen.
 2. Im Haupt-Checkout auf `main`:
    ```bash
-   npm run deploy:cloud-run -- arnold-513219 even-invention-38-staging.authkit.app
+   npm run deploy:cloud-run -- arnold-513219 obedient-liberty-58.authkit.app
    ```
 
 Das Skript bricht ab, wenn
@@ -88,7 +88,7 @@ Arnolds Adresse bleibt gleich. Uhr-App, Uhr-Kopplung, Garmin-Tageswerte und Code
     where issuer = '<ALTER_ISSUER>' and subject = '<ALTE_NUTZER_ID>';
    ```
 4. Mit der neuen AuthKit-Domain deployen. Gibt es das Secret `arnold-workos-api-key`, vorher den Schlüssel der neuen Umgebung hinterlegen.
-5. In ChatGPT neu anmelden. ChatGPT merkt sich die Registrierung beim alten Login-Dienst; hilft Trennen und neu Verbinden nicht, die MCP-Verbindung löschen und neu anlegen. Sie bekommt dann eine neue Kennung: `.app.json` und `plugins/arnold/README.md` anpassen, `version` erhöhen, Paket neu hochladen.
+5. In ChatGPT neu anmelden. ChatGPT weist sich mit einer festen Kennung aus (`https://chatgpt.com/oauth/…/client.json`), die in jeder Umgebung gilt. Hilft Trennen und neu Verbinden nicht, die MCP-Verbindung löschen und neu anlegen. Sie bekommt dann eine neue Kennung: `.app.json` und `plugins/arnold/README.md` anpassen, `version` erhöhen, Paket neu hochladen.
 6. Prüfen: `/.well-known/oauth-protected-resource/mcp` nennt die neue Domain, der Plan ist noch da, und in `arnold.users` ist kein Konto dazugekommen.
 
 **Zurück:** mit der alten AuthKit-Domain deployen. Die alte Verknüpfung bleibt dafür stehen, beide Logins führen zum selben Konto. Beim Löschen eines Kontos entfernt Arnold nur den Login der aktuellen Umgebung; den alten im WorkOS-Dashboard von Hand löschen.
