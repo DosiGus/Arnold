@@ -81,6 +81,7 @@ describe("Arnold v2 MCP surface", () => {
       "get_arnold_dashboard",
       "get_arnold_exercise_progress",
       "get_arnold_workouts",
+      "get_coaching_knowledge",
       "get_health_data",
       "get_next_workout",
       "get_workout",

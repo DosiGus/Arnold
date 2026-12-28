@@ -101,6 +101,7 @@ import {
   WEEKDAY_SHORT,
   doubleRunDaysOf,
   doubleStrengthDaysOf,
+  addedGoalLine,
   addedGoalText,
   editedSinceProposal,
   estimableLoadsOf,
@@ -117,6 +118,7 @@ import {
   type Equipment,
 } from "../../shared/exercise-starter-catalog.js";
 import {
+  ADDED_GOALS_MAX,
   type AddedGoal,
   BODY_AREA_LABEL,
   BODY_AREAS,
@@ -157,6 +159,9 @@ import {
   Section,
 } from "./parts.js";
 import { ExerciseQuestion } from "./exercise-picker.js";
+import { GoalForm } from "./goal-form.js";
+import { goalExercises, withAddedGoal } from "../model/setup-goal-form.js";
+import { addedGoalKey } from "../../shared/setup-goals.js";
 import { QuestionFlow, swallowSecondTap } from "./question-flow.js";
 
 type Props = {
@@ -2325,25 +2330,26 @@ function GoalsProposal({
   chosen,
   onToggle,
   onRemove,
-  onAsk,
-  asked,
+  onAdd,
+  exercises,
   missing = [],
   noneReason = null,
 }: {
   goals: CardGoal[];
-  /** Goals named in the chat, created with the others. */
+  /** Goals the user named, here or in the chat, created with the others. */
   added: readonly AddedGoal[];
   chosen: (key: string) => boolean;
   onToggle: (key: string) => void;
   onRemove: (goal: AddedGoal) => void;
-  onAsk?: () => void;
-  /** The request went to the chat; the goal has not arrived yet. */
-  asked: boolean;
+  onAdd: (goal: AddedGoal) => void;
+  /** What a new goal can be about. */
+  exercises: ReturnType<typeof goalExercises>;
   /** Lifts with a stated figure whose exercise is not in the plan. */
   missing?: string[];
   /** Why there is no goal at all (`noGoalsReasonOf`); null: nothing to say. */
   noneReason?: string | null;
 }) {
+  const [adding, setAdding] = useState(false);
   const note = missing.length > 0 && (
     <p className="m-0 text-sm text-secondary" data-testid="goals-missing">
       Ohne Ziel, weil die Übung nicht im Plan steht: {missing.join(", ")}.
@@ -2374,17 +2380,28 @@ function GoalsProposal({
       ))}
     </ul>
   );
-  const add = onAsk && (
-    <div className="flex flex-col gap-2">
-      <Button color="secondary" variant="soft" block onClick={onAsk}>
-        Ziel hinzufügen
-      </Button>
-      <p role="status" className="m-0 text-sm text-secondary empty:hidden">
-        {asked
-          ? "Weiter im Chat: Schreib dort dein Ziel, zum Beispiel „100 kg Kniebeuge“. Danach steht es hier."
-          : ""}
-      </p>
-    </div>
+  const add = adding ? (
+    <GoalForm
+      exercises={exercises}
+      onCancel={() => setAdding(false)}
+      onSave={(goal) => {
+        setAdding(false);
+        onAdd(goal);
+      }}
+    />
+  ) : added.length < ADDED_GOALS_MAX ? (
+    <Button
+      color="secondary"
+      variant="soft"
+      block
+      onClick={() => setAdding(true)}
+    >
+      Ziel hinzufügen
+    </Button>
+  ) : (
+    <p className="m-0 text-sm text-secondary">
+      Mehr als {ADDED_GOALS_MAX} eigene Ziele gehen nicht. Entferne erst eines.
+    </p>
   );
   if (!goals.length)
     return noneReason || named ? (
@@ -2435,12 +2452,10 @@ function GoalsProposal({
           </div>
         ))}
         footer={
-          (named || add) && (
-            <div className="flex flex-col gap-2">
-              {named}
-              {add}
-            </div>
-          )
+          <div className="flex flex-col gap-2">
+            {named}
+            {add}
+          </div>
         }
       />
       {note}
@@ -3051,8 +3066,6 @@ export function PlanStep({
   onRebuild,
   onBack,
   onAsk,
-  onAskGoal,
-  goalAsked = false,
 }: {
   view: OnboardingView;
   /** The stored setup state: the proposal the rows edit (OBP-006). */
@@ -3068,10 +3081,6 @@ export function PlanStep({
   onRebuild: () => void;
   onBack: () => void;
   onAsk?: (sentence: string) => void;
-  /** Asks for another goal in the chat. */
-  onAskGoal?: () => void;
-  /** Asked, and the goal has not arrived yet. */
-  goalAsked?: boolean;
 }) {
   const plan = view.plan!;
   const editor = usePlanEdit({ state, reload });
@@ -3087,6 +3096,7 @@ export function PlanStep({
   // An outdated draft is only read: edits to it would be thrown away.
   const finisher = useCardioFinisher(state, editor);
   const sessions = useMemo(() => proposalSessionsOf(state), [state]);
+  const exercises = useMemo(() => goalExercises(sessions.values()), [sessions]);
   // Arnold's own proposal as built: only hints that follow from the answers.
   const untouched =
     view.profile.path === "arnold_plan" && !editedSinceProposal(state);
@@ -3106,11 +3116,18 @@ export function PlanStep({
   const blockers = confirmBlockersOf(state.plan_validation);
   const optOut = view.profile.goalOptOut ?? [];
   const chosen = (key: string) => !optOut.includes(key);
-  const goalLines = new Map(
-    view.goals
+  const added = view.profile.addedGoals ?? [];
+  // The user's own figure stands for the suggested one, as at the finish.
+  const named = new Set(added.map(addedGoalKey));
+  const suggested = view.goals.filter((g) => !named.has(g.key));
+  const goalLines = new Map([
+    ...suggested
       .filter((g) => g.exerciseId && chosen(g.key))
-      .map((g) => [g.exerciseId!, `Ziel ${g.to}`]),
-  );
+      .map((g) => [g.exerciseId!, `Ziel ${g.to}`] as const),
+    ...added.flatMap((g) =>
+      g.exercise_id ? [[g.exercise_id, addedGoalLine(g)] as const] : [],
+    ),
+  ]);
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-col gap-3 rounded-2xl border border-subtle bg-surface p-4">
@@ -3187,17 +3204,13 @@ export function PlanStep({
 
       {/* Without strength the proposal starts empty; ChatGPT fills it. */}
       <GoalsProposal
-        onAsk={onAskGoal}
-        asked={goalAsked}
-        added={view.profile.addedGoals ?? []}
+        exercises={exercises}
+        added={added}
+        onAdd={(goal) => update({ addedGoals: withAddedGoal(added, goal) })}
         onRemove={(goal) =>
-          update({
-            addedGoals: (view.profile.addedGoals ?? []).filter(
-              (g) => g !== goal,
-            ),
-          })
+          update({ addedGoals: added.filter((g) => g !== goal) })
         }
-        goals={view.goals}
+        goals={suggested}
         missing={goalsWithoutExerciseOf(state, plan, localToday())}
         noneReason={noGoalsReasonOf(state, plan, localToday())}
         chosen={chosen}

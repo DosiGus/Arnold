@@ -445,5 +445,103 @@ for (const [theme, account] of [
     await expect(app.locator("video")).toHaveCount(1);
     await rows.getByRole("button", { name: "Schließen" }).tap();
     await expect(app.locator("video")).toHaveCount(0);
+
+    // In the list for swapping the picture shows an exercise first; the plan
+    // changes only with the choice (Kevin 28.12.2026).
+    await rows.getByRole("button", { name: "Aktionen für Bankdrücken" }).tap();
+    await rows.getByRole("button", { name: "Übung wechseln" }).tap();
+    await rows.getByRole("searchbox").fill("Kniebeuge");
+    const look = rows.getByRole("button", {
+      name: "So geht Kniebeugen",
+      exact: true,
+    });
+    await look.tap();
+    await expect(app.locator("video")).toHaveCount(1);
+    await expect(look).toHaveAttribute("aria-expanded", "true");
+    await audit(page, app, `swap-look-${theme}`);
+    expect((await upper(page)).map((e) => e.exercise_name)).toContain(
+      "Bankdrücken",
+    );
+    await rows.getByRole("button", { name: "Schließen" }).tap();
+    await expect(app.locator("video")).toHaveCount(0);
+    await look.tap();
+    await rows.getByRole("button", { name: "Diese Übung nehmen" }).tap();
+    await expect(
+      rows.getByRole("button", { name: "Aktionen für Kniebeugen" }),
+    ).toBeVisible();
+    expect((await upper(page)).map((e) => e.exercise_name)).not.toContain(
+      "Bankdrücken",
+    );
+    expect(errors).toEqual([]);
+  });
+
+for (const [theme, account] of [
+  ["light", 1],
+  ["dark", 3],
+] as const)
+  test(`a goal is added in the card (${theme})`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: theme });
+    const base = `http://127.0.0.1:${first + account}`;
+    const query = `?tool=show_arnold_onboarding&theme=${theme}`;
+    await open(page, base, query);
+    await propose(page);
+    const { app, errors } = await open(page, base, query);
+    await app.locator("body").evaluate((body, dark) => {
+      body.style.background = dark ? "#212121" : "#ffffff";
+    }, theme === "dark");
+    const goals = async () =>
+      (
+        (await callTool(page, "get_onboarding_state")) as unknown as {
+          session: { profile: { training: { added_goals?: unknown[] } } };
+        }
+      ).session.profile.training.added_goals ?? [];
+    const form = app.getByRole("group", { name: "Neues Ziel" });
+    const add = app.getByRole("button", { name: "Ziel hinzufügen" });
+    const save = form.getByRole("button", { name: "Ziel speichern" });
+
+    // The plan's exercises stand there at once, the main lift first.
+    await add.tap();
+    const list = form.getByRole("list", { name: "Übungen für ein Ziel" });
+    await expect(list.getByRole("button").first()).toContainText("Bankdrücken");
+    await audit(page, app, `goal-exercises-${theme}`);
+    await list.getByRole("button").first().tap();
+    await expect(save).toBeDisabled();
+    await form.getByRole("textbox", { name: "Zielwert" }).fill("102,5");
+    await audit(page, app, `goal-value-${theme}`);
+    await save.tap();
+    await expect(form).toHaveCount(0);
+    await expect(app.getByText("Bankdrücken: 102,5 kg")).toBeVisible();
+
+    // Any other exercise through the search; body weight counts repetitions.
+    await add.tap();
+    await form.getByRole("searchbox").fill("Klimmzüge");
+    await form
+      .getByRole("list", { name: "Treffer" })
+      .getByRole("button")
+      .first()
+      .tap();
+    await form.getByRole("textbox", { name: "Zielwert" }).fill("0");
+    await save.tap();
+    await expect(form.getByRole("alert")).toContainText("über 0");
+    await form.getByRole("textbox", { name: "Zielwert" }).fill("12");
+    await save.tap();
+
+    await add.tap();
+    await form.getByRole("radio", { name: "Laufen" }).click();
+    await form.getByRole("textbox", { name: "Zielwert" }).fill("25:00");
+    await audit(page, app, `goal-run-${theme}`);
+    await save.tap();
+    await expect(app.getByText("5 km in 25:00")).toBeVisible();
+    await expect.poll(async () => (await goals()).length).toBe(3);
+    expect(await goals()).toContainEqual({
+      kind: "exercise_load",
+      exercise_id: "bench-press",
+      target_value: 102.5,
+    });
+    await audit(page, app, `goal-listed-${theme}`);
+    await app
+      .getByRole("button", { name: "Bankdrücken: 102,5 kg entfernen" })
+      .tap();
+    await expect.poll(async () => (await goals()).length).toBe(2);
     expect(errors).toEqual([]);
   });

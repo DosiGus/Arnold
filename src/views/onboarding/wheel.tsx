@@ -13,28 +13,38 @@ const ITEM = 36;
 export const WHEEL_REST_MS = 150;
 
 /**
- * Keeps the wheel's position and the stored value together. While the user
- * scrolls, the position leads and names the value; at rest the value leads: a
- * value the app changed or did not take brings the wheel to where it is.
+ * Keeps the wheel's position and the stored value together: the row in the
+ * middle is the one that is marked and the one that is stored. The user's
+ * scrolling always leads. A wheel that was scrolled is never put back by the
+ * app: iOS drops such a correction while its own snapping still runs, and the
+ * marked row then stood beside the middle (Kevin 28.12.2026). Only a value
+ * the app changed itself moves the wheel, and only while it rests.
  */
 export function wheelSync(pick: (index: number) => void) {
   let el: { scrollTop: number } | null = null;
+  /** The row that counts: the user's last one, or the app's newer value. */
   let index = 0;
+  /** The app's value at the last render. */
+  let shown: number | null = null;
   let held = false;
   let resting: ReturnType<typeof setTimeout> | undefined;
-  // The scroll event of an own correction is no choice of the user's.
-  let corrected: number | null = null;
   const position = () => Math.round((el?.scrollTop ?? 0) / ITEM);
-  const align = () => {
-    if (!el || held || resting !== undefined || position() === index) return;
-    el.scrollTop = index * ITEM;
-    corrected = position();
+  const follow = () => {
+    const at = position();
+    if (at === index) return;
+    index = at;
+    pick(at);
   };
   const rest = () => {
     clearTimeout(resting);
+    const before = el?.scrollTop;
     resting = setTimeout(() => {
       resting = undefined;
-      align();
+      // The last scroll event may come before the last movement.
+      follow();
+      // A value the app set meanwhile gives way to the row in the middle.
+      if (shown !== index) pick(index);
+      if (!held && el?.scrollTop !== before) rest();
     }, WHEEL_REST_MS);
   };
   return {
@@ -43,15 +53,22 @@ export function wheelSync(pick: (index: number) => void) {
     },
     /** The stored value's place; called after every render. */
     show: (next: number) => {
-      index = next;
-      align();
+      const changed = next !== shown;
+      shown = next;
+      if (held || resting !== undefined) return;
+      if (changed) index = next;
+      if (el && position() !== index) el.scrollTop = index * ITEM;
+    },
+    /** A step by key: the wheel goes there at once. */
+    step: (to: number) => {
+      if (el) el.scrollTop = to * ITEM;
+      follow();
     },
     scrolled: () => {
-      const at = position();
-      if (corrected === at) return;
-      corrected = null;
+      // The app's own movement ends where it already stands.
+      if (el?.scrollTop === index * ITEM && resting === undefined) return;
+      follow();
       rest();
-      pick(at);
     },
     /** A finger on the wheel: nothing moves under it. */
     hold: (down: boolean) => {
@@ -92,13 +109,11 @@ export function Wheel({
   const ref = useRef<HTMLDivElement>(null);
   const index = wheelIndexOf(values, value);
   const at = (i: number) => Math.max(0, Math.min(values.length - 1, i));
+  // Not compared with `value`: two rows can pass before the next render, and
+  // the way back to the first one counts too.
   const pick = (i: number) => {
     const next = values[at(i)];
-    if (next !== undefined && next !== value) onChange(next);
-  };
-  const move = (i: number) => {
-    if (ref.current) ref.current.scrollTop = at(i) * ITEM;
-    pick(i);
+    if (next !== undefined) onChange(next);
   };
   // Only the wheel itself scrolls, never the page around it.
   const latest = useRef(pick);
@@ -135,7 +150,7 @@ export function Wheel({
         const to = keys[e.key];
         if (to === undefined) return;
         e.preventDefault();
-        move(to);
+        sync.step(at(to));
       }}
       className="relative h-[180px] w-20 snap-y snap-mandatory overflow-y-auto overscroll-contain rounded-lg text-center select-none [scrollbar-width:none] focus-visible:outline-2 [&::-webkit-scrollbar]:hidden"
     >
