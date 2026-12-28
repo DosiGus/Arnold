@@ -594,6 +594,30 @@ function mobilityPreviewShowsTheRoutineOrSaysItIsNotLoaded(logger as Logger) as 
     return true;
 }
 
+(:test)
+function theMobilityPreviewIsACardAndDownShowsTheList(logger as Logger) as Boolean {
+    var dc = LayoutRig.dc();
+    var cache = MobHomeRig.load(new RunRig(), [MobHomeRig.morning(false)] as Array);
+    var id = new MobilityRig().id(1);
+    var f = MobilityPreviewScreen.face(cache, id) as InstrumentFace;
+    Expect.equal(f.title, "Morgenroutine");
+    Expect.equal(f.left as String, ((cache.routine(id) as Dictionary)["ex"] as Array).size().toString());
+    Expect.equal(f.right as String, ((cache.item(id) as Dictionary)["m"] as Number).toString());
+    Test.assert(f.startMark && f.more != null);
+    Test.assert(dc.getTextWidthInPixels(f.bottom as String, Graphics.FONT_XTINY) <= Instrument.scale(dc, 200));
+    var view = new MobilityPreviewView(cache, id);
+    var keys = new MobilityPreviewDelegate(view, new MobilityOpener(), cache, id);
+    view.onUpdate(dc);
+    Test.assert(!view.showsList());
+    keys.onNextPage();
+    Test.assert(view.showsList());
+    view.onUpdate(dc);
+    keys.onPreviousPage();
+    Test.assert(!view.showsList());
+    Test.assert(MobilityPreviewScreen.face(cache, "gone") == null);     // not loaded: the text says so
+    return true;
+}
+
 // MOB-009: the mobility player on every display, in every state, with long German texts.
 (:test)
 module MobPlayLayout {
