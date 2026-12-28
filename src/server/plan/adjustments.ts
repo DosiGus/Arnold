@@ -48,7 +48,7 @@ import { nextSession } from "../../analytics/home.js";
 import { addDays, daysBetween, weekStart } from "../../analytics/period.js";
 import { drawbackOf } from "../../analytics/plan-rules/overrides.js";
 import { sparingToday } from "../../analytics/planner/protect-temp.js";
-import type { BodyArea } from "../../analytics/planner/types.js";
+import type { BodyArea, Level } from "../../analytics/planner/types.js";
 import {
   WriteError,
   fingerprint,
@@ -438,7 +438,7 @@ export class PlanAdjustmentService {
     try {
       const actor = await this.plans.actor(context);
       const input = PlanAdjustmentInputs[operation].parse(raw);
-      const spared = await this.plans.sparedToday(context);
+      const { spared, level } = await this.plans.adjustmentAnswers(context);
       const outcome = await commitWrite<PlanAdjustmentResult>({
         trackerId: this.options.trackerId,
         store: this.options.store,
@@ -454,6 +454,7 @@ export class PlanAdjustmentService {
                 actor,
                 now,
                 spared,
+                level,
               )
             : this.buildStatus(
                 operation,
@@ -524,6 +525,7 @@ export class PlanAdjustmentService {
     actor: Actor,
     nowIso: string,
     spared: readonly BodyArea[] | null,
+    level: Level | null,
   ) {
     const now = new Date(nowIso);
     const today = localDayOf(now, input.timezone);
@@ -621,6 +623,7 @@ export class PlanAdjustmentService {
       replacements: input.replacements ?? [],
       remove_exercise_ids: input.remove_exercise_ids ?? [],
       lighter: input.lighter === true,
+      unloaded_reps: level !== null && level !== "beginner",
     };
     const dueId =
       next && next.plan_version_id === base.plan_version_id

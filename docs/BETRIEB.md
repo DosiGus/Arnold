@@ -10,7 +10,7 @@ Kurze Schrittfolgen für Deploy, Rollback, Wiederherstellung und Alarme. Hinterg
 | Adresse     | `https://arnold-789221393068.europe-west1.run.app/mcp`                                                           |
 | Daten       | Supabase-Projekt `Arnold` (`yjamovwtistjbrnyzkhl`, Frankfurt, Free-Plan), Schema `arnold`                        |
 | Geheimnisse | Secret Manager: `arnold-database-url`, `arnold-database-ca`, optional `arnold-garmin-*`, `arnold-workos-api-key` |
-| Login       | WorkOS AuthKit                                                                                                   |
+| Login       | WorkOS AuthKit, Umgebung Production (`obedient-liberty-58.authkit.app`)                                          |
 | CI          | GitHub Actions, `.github/workflows/check.yml`                                                                    |
 
 Alle Befehle setzen `gcloud config set project arnold-513219` voraus.
@@ -22,7 +22,7 @@ Während der Beta: nur in ruhigen Zeiten und vorher ankündigen. Ein Deploy setz
 1. Stand auf `main` committen und pushen. Warten, bis die CI für diesen Commit grün ist (oder für den PR-Head mit gleichem Baum, siehe unten). Die CI läuft in parallelen Jobs; der Sammeljob `check` fasst sie zusammen.
 2. Im Haupt-Checkout auf `main`:
    ```bash
-   npm run deploy:cloud-run -- arnold-513219 even-invention-38-staging.authkit.app
+   npm run deploy:cloud-run -- arnold-513219 obedient-liberty-58.authkit.app
    ```
 
 Das Skript bricht ab, wenn
@@ -73,6 +73,25 @@ Scheitert es, steht im Log `login removal failed` mit einem Grund: `login_remova
 Garmin: Die Zugänge der Uhren verschwinden mit dem Konto, die Uhr bekommt sofort keinen Zugriff mehr. Hatte das gelöschte Konto die Garmin-Tageswerte, meldet `/health` danach `unavailable:unknown_user`; dann den Garmin-Schlüssel in Garmin Connect widerrufen und beide `arnold-garmin-*`-Secrets löschen, wenn niemand sie mehr braucht.
 
 **Datenkopie** (`export_arnold_data`): Die Karte öffnet `/datenkopie?code=…` im Browser, dort lädt ein Klick alles als eine JSON-Datei. Der Link gilt 10 Minuten und höchstens 5 Abrufe; ein neuer Link oder ein Neustart des Servers beendet ihn. Der Code steht für diese Zeit in den Anfrage-Logs von Cloud Run, die nur der Betreiber lesen kann.
+
+## WorkOS-Umgebung wechseln (Staging → Produktion)
+
+Arnolds Adresse bleibt gleich. Uhr-App, Uhr-Kopplung, Garmin-Tageswerte und Code hängen nicht an der Umgebung, nur am Arnold-Konto. WorkOS überträgt keine Nutzer zwischen Umgebungen: Ohne Schritt 3 bekommt jeder beim ersten Login ein neues, leeres Konto. Jeder Wechsel des Issuers (auch eine eigene Login-Domain später) braucht dieselben Schritte.
+
+1. **Umgebung freischalten** (Kontoinhaber): WorkOS verlangt dafür ein Zahlungsmittel. Eine eigene Domain ist nicht nötig; die `authkit.app`-Adresse vor dem Wechsel festlegen und danach nicht mehr ändern, sie ist der Issuer.
+2. **Einstellungen übernehmen**: Connect → Configuration (Client ID Metadata Document, Dynamic Client Registration), Resource Indicator mit Arnolds `/mcp`-Adresse als Standard, JWT-Template, siehe `docs/GUIDE.md`, „Hosting auf Google Cloud Run“. Für die Live-Vorschau auch deren Adresse. „Mit Google anmelden“ braucht in der Produktion eigene Google-Zugangsdaten; ohne sie nur Anmeldung per E-Mail anbieten.
+3. **Bestehende Konten verknüpfen, vor dem Deploy**: Den Nutzer in der neuen Umgebung mit derselben E-Mail-Adresse anlegen (Users → Create user) und seine neue Kennung `user_…` eintragen. Als Datenbankbesitzer im SQL-Editor; muss genau eine Zeile melden (`tests/db-security.test.ts` führt genau diese Anweisung aus):
+   ```sql
+   insert into arnold.identity_connections (user_id, issuer, subject)
+   select user_id, '<NEUER_ISSUER>', '<NEUE_NUTZER_ID>'
+     from arnold.identity_connections
+    where issuer = '<ALTER_ISSUER>' and subject = '<ALTE_NUTZER_ID>';
+   ```
+4. Mit der neuen AuthKit-Domain deployen. Gibt es das Secret `arnold-workos-api-key`, vorher den Schlüssel der neuen Umgebung hinterlegen.
+5. In ChatGPT eine neue MCP-Verbindung anlegen (Plugins → Hinzufügen → „Benutzerdefinierten MCP-Server hinzufügen“). Der bestehende Eintrag behält die alte Login-Adresse; Trennen, neu Verbinden und „Tools aktualisieren“ ändern das nicht (Stand 28.12.2026). Der Name darf nicht schon vergeben sein. In den erweiterten OAuth-Einstellungen muss die neue Domain stehen, Registrierung über CIMD. Dann mit derselben E-Mail anmelden. Der neue Eintrag hat eine neue Kennung: `.app.json` und `plugins/arnold/README.md` anpassen, `version` erhöhen, Paket neu hochladen. Den alten Eintrag erst danach löschen.
+6. Prüfen: `/.well-known/oauth-protected-resource/mcp` nennt die neue Domain, der Plan ist noch da, und in `arnold.users` ist kein Konto dazugekommen.
+
+**Zurück:** mit der alten AuthKit-Domain deployen. Die alte Verknüpfung bleibt dafür stehen, beide Logins führen zum selben Konto. Beim Löschen eines Kontos entfernt Arnold nur den Login der aktuellen Umgebung; den alten im WorkOS-Dashboard von Hand löschen.
 
 ## Garmin-Tageswerte (persönlicher Schlüssel)
 

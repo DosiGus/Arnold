@@ -127,6 +127,17 @@ const adjustmentEffects = (effects: readonly PlanAdjustmentEffect[] = []) =>
     ? ` Dem Nutzer sagen: ${effects.map((e) => e.message).join(" ")}`
     : "";
 
+/**
+ * What follows a saved draft. Without the plugin skills nothing else in the
+ * chat leads from here to the card with the button.
+ */
+const NEXT_AFTER_DRAFT: Partial<Record<PlanWriteOperation, string>> = {
+  create_plan_version:
+    " Jetzt die gewünschten Änderungen mit update_plan_draft eintragen.",
+  update_plan_draft:
+    " Sind alle Änderungen eingetragen und gibt es einen aktiven Plan: jetzt compare_plan_versions (aktiver Plan zu diesem Entwurf) und dann die Karte plan_change mit show_arnold_dashboard zeigen, die Unterschiede nicht nur als Text. Wirksam erst nach Klick oder ausdrücklichem Ja.",
+};
+
 export function registerPlanTools(
   server: McpServer,
   plans?: TrainingPlanService,
@@ -348,7 +359,7 @@ export function registerPlanTools(
                                 ),
                               )
                             : "Noch nicht aktivierbar."
-                      }`,
+                      }${NEXT_AFTER_DRAFT[operation] ?? ""}`,
             },
           ],
         };

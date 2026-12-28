@@ -24,7 +24,7 @@ Getestet auf chatgpt.com mit dem bestehenden Arnold-Plugin und den beiden Skills
 - **Loggen (Work):** „Ganzkörper B heute gemacht, alles wie letztes Mal“ wird sofort gespeichert, ohne Coaching.
 - Arnold-Karten werden auch im Work-Modus angezeigt.
 
-Die registrierte MCP-Verbindung in ChatGPT hat die ID `plugin_asdk_app_6ae4ff061f588191a0ecf58dd697efd8`.
+Die registrierte MCP-Verbindung in ChatGPT hat die ID `plugin_asdk_app_6b3252a7682c819181356e6b859c3a00`.
 
 ## Lokal testen
 
@@ -34,7 +34,7 @@ Die registrierte MCP-Verbindung in ChatGPT hat die ID `plugin_asdk_app_6ae4ff061
 
 Nach Änderungen an den Skills den Plugin-Ordner aktualisieren und die App neu starten. Nach Änderungen an Server-Werkzeugen zusätzlich in ChatGPT „Tools aktualisieren“.
 
-Für ein hochgeladenes Paket (Plugins → Hinzufügen → „Plugin-Archiv hochladen“) übernimmt ChatGPT die Server-Adresse nicht aus `mcp.json`, sondern nur über `.app.json`: Sie verweist mit `asdk_app_…` auf die registrierte MCP-Verbindung (ID oben ohne `plugin_`), `plugin.json` nennt sie unter `extensions.com.openai.apps`. ZIP mit `npm run plugin:pack -- privat` bauen (liegt danach in `dist/plugin/`), `version` vorher erhöhen. Seit 17.11.2026 läuft Arnold so mit beiden Skills (Version 0.3.3). OpenAIs Dokumentation beschreibt den eigenen Upload nicht (Stand 22.12.2026); deshalb bleibt `.app.json` dafür drin.
+Für ein hochgeladenes Paket (Plugins → Hinzufügen → „Plugin-Archiv hochladen“) übernimmt ChatGPT die Server-Adresse nicht aus `mcp.json`, sondern nur über `.app.json`: Sie verweist mit `asdk_app_…` auf die registrierte MCP-Verbindung (ID oben ohne `plugin_`), `plugin.json` nennt sie unter `extensions.com.openai.apps`. ZIP mit `npm run plugin:pack -- privat` bauen (liegt danach in `dist/plugin/`), `version` vorher erhöhen. Ist das Plugin schon da, nicht über „Plugin-Archiv hochladen“ (Fehler „Ein Plugin namens arnold ist bereits vorhanden“), sondern am vorhandenen Plugin: Bearbeiten → Weitere Aktionen → „Neue Version hochladen“. Seit 17.11.2026 läuft Arnold so mit beiden Skills (Version 0.3.3). OpenAIs Dokumentation beschreibt den eigenen Upload nicht (Stand 22.12.2026); deshalb bleibt `.app.json` dafür drin.
 
 Für die öffentliche Einreichung (Portal, „With MCP“) lehnt OpenAI ein Paket mit `apps` oder `.app.json` ab. `npm run plugin:pack -- einreichung` lässt beides weg und nennt, was noch fehlt (Logo, Demo-Video, OAuth-Adressen, eigene Domain).
 

@@ -171,6 +171,7 @@ function workOut(
     removed: readonly string[],
     due: string | null,
     only: string | null,
+    unloaded: boolean,
     areas: readonly BodyArea[] | null = spared,
   ): Outcome | null => {
     const request: Request = {
@@ -184,6 +185,7 @@ function workOut(
       })),
       remove_exercise_ids: removed,
       lighter: a.lighter === true,
+      unloaded_reps: unloaded,
     };
     try {
       return adjustedSessionsV2(
@@ -220,10 +222,16 @@ function workOut(
     ? [...old.map((s) => s.session_id), null]
     : [copy[0]!.session_id];
   const replay = (removed: string[]) => {
-    // Made with the areas spared today, or before one of them was named.
-    for (const areas of [spared, null])
+    // Made with the areas spared today, or before one of them was named; its
+    // swaps with the plan's repetitions, or with those for no weight.
+    for (const [areas, unloaded] of [
+      [spared, false],
+      [null, false],
+      [spared, true],
+      [null, true],
+    ] as const)
       for (const due of starts) {
-        const again = run(old, base, removed, due, only, areas);
+        const again = run(old, base, removed, due, only, unloaded, areas);
         if (!again || typeof again === "string") continue;
         const { items } = temporaryPlan({
           base,
@@ -235,7 +243,7 @@ function workOut(
           now: a.created_at_utc,
           id: () => "again",
         });
-        if (contentOf(items) === wanted) return { removed, due };
+        if (contentOf(items) === wanted) return { removed, due, unloaded };
       }
     return null;
   };
@@ -305,7 +313,7 @@ function workOut(
   // room now.
   const removed = new Set(found.removed);
   for (;;) {
-    const outcome = run(fresh, next, [...removed], due, one);
+    const outcome = run(fresh, next, [...removed], due, one, found.unloaded);
     if (outcome === "NO_SESSION_IN_PERIOD" || outcome === "NO_SESSION_TODAY")
       return "ended";
     if (!outcome || typeof outcome === "string") return null;
