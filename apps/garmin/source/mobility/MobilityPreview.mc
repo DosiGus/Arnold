@@ -3,8 +3,9 @@ import Toybox.Lang;
 import Toybox.WatchUi;
 
 // What START on a mobility row opens (MOB-008): the card before the start, like the one of a workout, with the number
-// of exercises, the minutes and what the signals mean. DOWN shows the exercises with sides and seconds. START begins
-// the routine in the player (MOB-009), BACK goes back. An entry without a loaded routine says so.
+// of exercises (not of sides, as in the player and the list), the minutes and "START: begin". DOWN shows the exercises
+// with sides and seconds. START begins the routine in the player (MOB-009), BACK goes back: from the list to the card,
+// from the card to where it was picked. An entry without a loaded routine says so.
 module MobilityPreviewScreen {
 
     function text(id as ResourceId) as String {
@@ -38,7 +39,7 @@ module MobilityPreviewScreen {
         f.segments = count;
         f.done = -1;                                   // nothing is under way yet
         f.startMark = true;
-        f.bottom = text(Rez.Strings.MobSignals);
+        f.bottom = text(Rez.Strings.MobStart);
         f.bottomColor = Graphics.COLOR_WHITE;
         f.more = text(Rez.Strings.CardExercises);
         return f;
@@ -51,7 +52,7 @@ module MobilityPreviewScreen {
             out.add(new PairingLine(text(Rez.Strings.HomeDayNotLoaded), Graphics.FONT_SMALL, Instrument.WARN));
             return out;
         }
-        out.add(new PairingLine((entry as Dictionary)["n"] as String, Graphics.FONT_SMALL, Graphics.COLOR_WHITE));
+        out.add(new PairingLine((entry as Dictionary)["n"] as String, Graphics.FONT_TINY, Graphics.COLOR_WHITE));
         out.add(new PairingLine(Lang.format(text(Rez.Strings.HomeMinutes), [(entry as Dictionary)["m"] as Number]), Graphics.FONT_XTINY, Instrument.LABEL));
         var routine = cache.routine(id);
         if (routine == null) {
@@ -91,6 +92,10 @@ class MobilityPreviewView extends WatchUi.View {
         } else {
             _first += delta;
         }
+    }
+
+    function closeList() as Void {
+        _list = false;
     }
 
     function showsList() as Boolean {
@@ -144,6 +149,11 @@ class MobilityPreviewDelegate extends WatchUi.BehaviorDelegate {
     }
 
     function onBack() as Boolean {
+        if (_view.showsList()) {
+            _view.closeList();
+            WatchUi.requestUpdate();
+            return true;
+        }
         WatchUi.popView(WatchUi.SLIDE_RIGHT);
         return true;
     }

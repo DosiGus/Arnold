@@ -308,12 +308,25 @@ module Instrument {
         dc.drawText(x + headWidth, y, font, status, Graphics.TEXT_JUSTIFY_LEFT | Graphics.TEXT_JUSTIFY_VCENTER);
     }
 
+    // The middle of the left value, the line, the middle of the right value. A column is as wide as its value or its unit,
+    // whichever is wider: "1 | 0" over "min | exercises" stays two numbers, and no unit crosses the line.
+    function pairPlaces(dc as Dc, face as InstrumentFace, leftWidth as Number, rightWidth as Number) as Array<Number> {
+        var gap = scale(dc, PAIR_GAP);
+        var left = wider(leftWidth, dc.getTextWidthInPixels(face.leftUnit, Graphics.FONT_TINY));
+        var right = wider(rightWidth, dc.getTextWidthInPixels(face.rightUnit, Graphics.FONT_TINY));
+        var x = dc.getWidth() / 2 - (left + right + 2 * gap) / 2 - (face.menu ? scale(dc, PAIR_SHIFT_MENU) : 0);
+        return [x + left / 2, x + left + gap, x + left + 2 * gap + right / 2] as Array<Number>;
+    }
+
+    function wider(a as Number, b as Number) as Number {
+        return a > b ? a : b;
+    }
+
     // Two values, the line between them, a unit under each. The pair is centred as a whole;
     // values too long for the big digits use the smaller ones.
     function drawPair(dc as Dc, face as InstrumentFace) as Void {
         var left = face.left as String;
         var right = face.right as String;
-        var gap = scale(dc, PAIR_GAP);
         var room = face.menu ? PAIR_WIDTH_MENU : PAIR_WIDTH;
         var font = bigFont();
         if (!pairFitsIn(dc, left, right, font, room)) {
@@ -326,17 +339,17 @@ module Instrument {
         var rightWidth = dc.getTextWidthInPixels(right, font);
         var ascent = Graphics.getFontAscent(font);
         var top = scale(dc, 158) - ascent;
-        var x = dc.getWidth() / 2 - (leftWidth + rightWidth + 2 * gap) / 2 - (face.menu ? scale(dc, PAIR_SHIFT_MENU) : 0);
-        var line = x + leftWidth + gap;
+        var at = pairPlaces(dc, face, leftWidth, rightWidth);
+        var line = at[1];
         dc.setColor(face.leftColor, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(x, top, font, left, Graphics.TEXT_JUSTIFY_LEFT);
+        dc.drawText(at[0] - leftWidth / 2, top, font, left, Graphics.TEXT_JUSTIFY_LEFT);
         dc.setColor(face.rightColor, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(line + gap, top, font, right, Graphics.TEXT_JUSTIFY_LEFT);
+        dc.drawText(at[2] - rightWidth / 2, top, font, right, Graphics.TEXT_JUSTIFY_LEFT);
         dc.setColor(TRACK, Graphics.COLOR_TRANSPARENT);
         dc.fillRectangle(line - 1, top + 2, 2, scale(dc, 188) - top - 2);
         var unitY = scale(dc, 178);
-        text(dc, x + leftWidth / 2, unitY, Graphics.FONT_TINY, LABEL, face.leftUnit);
-        text(dc, line + gap + rightWidth / 2, unitY, Graphics.FONT_TINY, LABEL, face.rightUnit);
+        text(dc, at[0], unitY, Graphics.FONT_TINY, LABEL, face.leftUnit);
+        text(dc, at[2], unitY, Graphics.FONT_TINY, LABEL, face.rightUnit);
     }
 
     // One line in the larger font, or in the smaller one when it does not fit; cut with "..." if it still does not.
@@ -395,14 +408,18 @@ module Instrument {
         }
     }
 
+    // The font of the big value has digits only. On a card the title stands right above it ("Gespeichert"): the number is
+    // then as high as the pair on the other cards.
+    function heroFontOf(face as InstrumentFace) as Graphics.FontType {
+        var card = face.title != null && face.heroUnit != null;
+        return card || (face.hero as String).equals(SetScreen.DASH) ? bigFont() : heroFont();
+    }
+
     function drawHero(dc as Dc, face as InstrumentFace) as Void {
         var cx = dc.getWidth() / 2;
-        var font = heroFont();
+        var font = heroFontOf(face);
         dc.setColor(face.heroColor, Graphics.COLOR_TRANSPARENT);
         var hero = face.hero as String;
-        if (hero.equals(SetScreen.DASH)) {
-            font = bigFont();   // the font of the big value has digits only
-        }
         if (face.heroUnit == null) {
             dc.drawText(cx, scale(dc, 160) - Graphics.getFontAscent(font), font, hero, Graphics.TEXT_JUSTIFY_CENTER);
         } else {

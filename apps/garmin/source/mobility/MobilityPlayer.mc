@@ -289,12 +289,11 @@ class MobilityPlayer {
         return _spent * DONE_PART >= secondsPerSide() * sides() ? "done" : "skipped";
     }
 
-    // BACK: on. While an exercise or the change of sides is announced it starts now, else the next exercise comes.
+    // BACK: on, to what would come by itself. What is announced starts now, the first side changes to the second, and after
+    // the last side the next exercise comes. So whoever is ready early on the left does not lose the right.
     function next() as Void {
-        if (phase == PH_NEXT || phase == PH_SWITCH) {
+        if (phase != PH_END) {
             phaseOver();
-        } else if (phase == PH_SIDE) {
-            finishExercise(doneEnough());
         }
     }
 

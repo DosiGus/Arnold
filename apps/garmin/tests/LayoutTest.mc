@@ -604,6 +604,7 @@ function theMobilityPreviewIsACardAndDownShowsTheList(logger as Logger) as Boole
     Expect.equal(f.left as String, ((cache.routine(id) as Dictionary)["ex"] as Array).size().toString());
     Expect.equal(f.right as String, ((cache.item(id) as Dictionary)["m"] as Number).toString());
     Test.assert(f.startMark && f.more != null);
+    Expect.equal(f.bottom, MobilityPreviewScreen.text(Rez.Strings.MobStart));       // the arc has its word
     Test.assert(dc.getTextWidthInPixels(f.bottom as String, Graphics.FONT_XTINY) <= Instrument.scale(dc, 200));
     var view = new MobilityPreviewView(cache, id);
     var keys = new MobilityPreviewDelegate(view, new MobilityOpener(), cache, id);
@@ -614,7 +615,38 @@ function theMobilityPreviewIsACardAndDownShowsTheList(logger as Logger) as Boole
     view.onUpdate(dc);
     keys.onPreviousPage();
     Test.assert(!view.showsList());
+    keys.onNextPage();
+    keys.onBack();                                    // from the list to the card, not out of the routine
+    Test.assert(!view.showsList());
     Test.assert(MobilityPreviewScreen.face(cache, "gone") == null);     // not loaded: the text says so
+    return true;
+}
+
+// 28.12.2026: "1 | 0" over "Min. | Übungen" read as ten, and the unit crossed the line.
+(:test)
+function theUnitsOfAPairStayOnTheirSide(logger as Logger) as Boolean {
+    var dc = LayoutRig.dc();
+    var f = new InstrumentFace();
+    EndCard.pair(f, 65, 0, Rez.Strings.CardExercises);
+    var wide = [dc.getTextWidthInPixels(f.leftUnit, Graphics.FONT_TINY), dc.getTextWidthInPixels(f.rightUnit, Graphics.FONT_TINY)] as Array<Number>;
+    var at = Instrument.pairPlaces(dc, f, dc.getTextWidthInPixels("1", Instrument.bigFont()), dc.getTextWidthInPixels("0", Instrument.bigFont()));
+    Test.assert(at[0] + wide[0] / 2 < at[1]);
+    Test.assert(at[2] - wide[1] / 2 > at[1]);
+    // and inside the ring
+    Test.assert(at[0] - wide[0] / 2 > Instrument.scale(dc, 25));
+    Test.assert(at[2] + wide[1] / 2 < Instrument.scale(dc, 235));
+    return true;
+}
+
+// 28.12.2026: on the end card of a cardio session "Gespeichert" ran into the number.
+(:test)
+function theNumberOfACardStaysBelowItsTitle(logger as Logger) as Boolean {
+    var card = EndCard.face("Cardio", Rez.Strings.CardioDone);
+    card.hero = "38";
+    card.heroUnit = "min";
+    Test.assert(Instrument.heroFontOf(card) == Instrument.bigFont());
+    card.title = null;
+    Test.assert(Instrument.heroFontOf(card) == Instrument.heroFont());     // the start card has no title
     return true;
 }
 

@@ -128,6 +128,7 @@ class RunChoiceView extends WatchUi.View {
 // long for one line ("Mobility: Hip and back · 12 min") is taken apart: its kind small above the name, the rest below.
 class ListChoiceView extends RunChoiceView {
     const TITLE_Y as Number = 40;
+    const TITLE_FIRST_Y as Number = 82; // above the first entry, where no neighbour stands: close to it, as in a short menu
     const STEP as Number = 56;          // from one entry to the next
     const WIDTH as Number = 234;
     const SIDE_WIDTH as Number = 176;
@@ -144,6 +145,10 @@ class ListChoiceView extends RunChoiceView {
         return index >= 0 && index < _choices.labels().size() ? index : -1;
     }
 
+    function titleY() as Number {
+        return neighbour(-1) < 0 ? TITLE_FIRST_Y : TITLE_Y;
+    }
+
     function onUpdate(dc as Dc) as Void {
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_BLACK);
         dc.clear();
@@ -152,7 +157,7 @@ class ListChoiceView extends RunChoiceView {
         }
         var title = _choices.title();
         if (title.length() > 0) {
-            Instrument.text(dc, dc.getWidth() / 2, Instrument.scale(dc, TITLE_Y), Graphics.FONT_TINY, Instrument.LABEL, title);
+            Instrument.text(dc, dc.getWidth() / 2, Instrument.scale(dc, titleY()), Graphics.FONT_TINY, Graphics.COLOR_ORANGE, title);
         }
         for (var offset = -1; offset <= 1; offset++) {
             var index = neighbour(offset);

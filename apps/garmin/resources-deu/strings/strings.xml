@@ -163,8 +163,8 @@
     <string id="MobStart">START: los</string>
     <string id="MobNext">Gleich</string>
     <string id="MobReady">Mach dich bereit</string>
-    <string id="MobLast">Letzte Übung</string>
-    <string id="MobSignals">Vibriert beim Wechsel</string>
+    <string id="MobBack">BACK: $1$</string>
+    <string id="MobBackDone">fertig</string>
     <string id="MobSwitch">Seite wechseln</string>
     <string id="MobDone">Mobility fertig</string>
     <string id="MobPromptDiscard">Mobility verwerfen?</string>
@@ -242,7 +242,7 @@
     <string id="RunEffort3">mittel</string>
     <string id="RunEffort4">hart</string>
     <string id="RunEffort5">maximal</string>
-    <string id="RunEffortHint">START: OK · BACK: überspringen</string>
+    <string id="RunEffortHint">BACK: überspringen</string>
     <string id="RunSumEffort">Anstrengung $1$ von 10</string>
     <string id="RunSumHeart">Puls Ø $1$ · max $2$</string>
     <string id="RunSumNoHeart">Kein Puls aufgezeichnet</string>

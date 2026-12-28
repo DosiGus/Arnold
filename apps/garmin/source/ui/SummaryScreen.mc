@@ -22,6 +22,7 @@ module SummaryScreen {
             var sending = phase == OutboxSender.PHASE_SENDING && !phoneMissing(sender);
             f.bottom = TrainingText.text(sending ? Rez.Strings.SumSending : Rez.Strings.CardWaiting);
             f.bottomColor = Instrument.LABEL;
+            f.startMark = true;
             return f;
         }
         if (phase != OutboxSender.PHASE_NONE || session.setsDone() == 0) {
@@ -185,11 +186,11 @@ class EffortFlow {
     }
 }
 
-// The same four lines after every training: the question, the number, its word, the keys.
+// The same four lines after every training: the question, the number, its word, how to skip it. The arc stands for START.
 module EffortScreen {
     function lines(dc as Dc, value as Number) as Array<PairingLine> {
         var out = [] as Array<PairingLine>;
-        out.add(new PairingLine(TrainingText.text(Rez.Strings.RunEffortTitle), Graphics.FONT_TINY, Instrument.LABEL));
+        out.add(new PairingLine(TrainingText.text(Rez.Strings.RunEffortTitle), Graphics.FONT_XTINY, Instrument.LABEL));
         out.add(PairingLayout.stepLine(dc, value.toString(), Graphics.COLOR_WHITE));
         out.add(new PairingLine(RunEffort.word(value), Graphics.FONT_MEDIUM, Graphics.COLOR_WHITE));
         out.add(new PairingLine(TrainingText.text(Rez.Strings.RunEffortHint), Graphics.FONT_XTINY, Instrument.LABEL).skippable());

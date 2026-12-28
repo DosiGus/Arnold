@@ -141,8 +141,14 @@ function whoeverIsReadyEarlyHasDoneTheExercise(logger as Logger) as Boolean {
     rig.go(5 + 9);
     p.next();               // less than a third: left out
     rig.go(5 + 20);
+    p.next();               // the left side is over: to the right one, not past it
+    Test.assert(p.phase == MobilityPlayer.PH_SWITCH && p.exIdx == 2);
+    p.next();
+    Expect.equal(p.side, 1);
     p.next();               // 20 of 60 s on two sides: done
     p.next();               // announced: starts now
+    p.next();
+    p.next();
     p.next();
     Test.assert(p.phase == MobilityPlayer.PH_END && !p.endedEarly);   // the last one: the routine is over, not ended early
     Expect.equal(rig.statuses(), "done:10 skipped:9 done:20 skipped:0 ");
@@ -282,6 +288,7 @@ function theMiddleIsAlwaysTheTimeAndTheRingTheWholeRoutine(logger as Logger) as 
     Expect.equal(ready.top[1], "Übung 0");
     Expect.equal(ready.foot, "Ruhig atmen");             // the whole cue, before the exercise
     Expect.equal(ready.part, 0);
+    Test.assert(!ready.backMark && !ready.startMark);    // it begins by itself: no arc without its word
     rig.go(5 + 4);
     var side = MobilityScreen.face(p);
     Expect.equal(side.hero, "0:06");                     // the time, although it has repetitions
@@ -289,7 +296,7 @@ function theMiddleIsAlwaysTheTimeAndTheRingTheWholeRoutine(logger as Logger) as 
     Expect.equal(side.top[1], "Übung 0");
     var left = TrainingText.sideText(PlannedSet.SIDE_LEFT) as String;
     Expect.equal(side.sub, left + " · " + Lang.format(TrainingText.text(Rez.Strings.TrRepsOnly), [8]));
-    Expect.equal(side.bottom, Lang.format(MobilityPreviewScreen.text(Rez.Strings.UhrThenExercise), [MobilityPreviewScreen.text(Rez.Strings.MobSwitch)]));
+    Expect.equal(side.bottom, Lang.format(MobilityPreviewScreen.text(Rez.Strings.MobBack), [MobilityPreviewScreen.text(Rez.Strings.MobSwitch)]));
     Test.assert(side.foot == null && side.backMark && !side.startMark);
     Test.assert(side.segments == 2 && side.done == 0 && side.part == 200);     // 4 of 20 s
     rig.go(6);
@@ -297,14 +304,14 @@ function theMiddleIsAlwaysTheTimeAndTheRingTheWholeRoutine(logger as Logger) as 
     rig.go(3 + 4);
     side = MobilityScreen.face(p);
     Expect.equal(side.part, 700);
-    Expect.equal(side.bottom, Lang.format(MobilityPreviewScreen.text(Rez.Strings.UhrThenExercise), ["Übung 1"]));
+    Expect.equal(side.bottom, Lang.format(MobilityPreviewScreen.text(Rez.Strings.MobBack), ["Übung 1"]));
     rig.go(6);
     Expect.equal(MobilityScreen.face(p).top[0], MobilityPreviewScreen.text(Rez.Strings.MobNext));
     rig.go(5 + 5);
     var last = MobilityScreen.face(p);
     Expect.equal(last.hero, "0:15");
     Expect.equal(last.sub, Lang.format(TrainingText.text(Rez.Strings.TrRepsOnly), [12]));
-    Expect.equal(last.bottom, MobilityPreviewScreen.text(Rez.Strings.MobLast));
+    Expect.equal(last.bottom, Lang.format(MobilityPreviewScreen.text(Rez.Strings.MobBack), [MobilityPreviewScreen.text(Rez.Strings.MobBackDone)]));
     Test.assert(last.done == 1 && last.part == 250);
     return true;
 }

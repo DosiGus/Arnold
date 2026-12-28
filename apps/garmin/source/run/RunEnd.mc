@@ -374,6 +374,7 @@ class RunEndView extends WatchUi.View {
         }
         PairingLayout.draw(dc, RunEndScreens.lines(dc, _flow));
         if (_flow.step != RunEndFlow.STEP_SUMMARY) {
+            Instrument.keyArc(dc, false);
             Touch.drawSteps(dc);
         }
     }

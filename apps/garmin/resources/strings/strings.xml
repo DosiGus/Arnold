@@ -163,8 +163,8 @@
     <string id="MobStart">START: begin</string>
     <string id="MobNext">Next up</string>
     <string id="MobReady">Get ready</string>
-    <string id="MobLast">Last exercise</string>
-    <string id="MobSignals">It buzzes to change</string>
+    <string id="MobBack">BACK: $1$</string>
+    <string id="MobBackDone">done</string>
     <string id="MobSwitch">Switch side</string>
     <string id="MobDone">Mobility done</string>
     <string id="MobPromptDiscard">Discard mobility?</string>
@@ -242,7 +242,7 @@
     <string id="RunEffort3">moderate</string>
     <string id="RunEffort4">hard</string>
     <string id="RunEffort5">maximal</string>
-    <string id="RunEffortHint">START: OK · BACK: skip</string>
+    <string id="RunEffortHint">BACK: skip</string>
     <string id="RunSumEffort">Effort $1$ of 10</string>
     <string id="RunSumHeart">Heart rate $1$ · max $2$</string>
     <string id="RunSumNoHeart">No heart rate recorded</string>

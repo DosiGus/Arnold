@@ -331,6 +331,22 @@ function theRunCardFollowsTheSending(logger as Logger) as Boolean {
     return true;
 }
 
+// 28.12.2026: the card said "Sending" and START did nothing. Saved, it goes out by itself and START leaves.
+(:test)
+function startLeavesASavedWorkoutThatWaits(logger as Logger) as Boolean {
+    var nav = FakeRunNav.catchQuestions();
+    var rig = PlayerRig.saved();
+    var keys = new TrainingDelegate(rig.session, rig.sender);
+    Test.assert((SummaryScreen.face(rig.session, rig.sender, 0) as InstrumentFace).startMark);
+    var before = nav.calls.size();
+    keys.finish();
+    Expect.equal(nav.calls.size(), before + 1);
+    Expect.equal(nav.calls[before], "pop");
+    Expect.equal(rig.sender.pendingCount(), 1);      // it still waits, nothing is lost
+    FakeRunNav.release();
+    return true;
+}
+
 // The longest lines on the smallest display, in both languages.
 (:test)
 function theMenusFitTheDisplay(logger as Logger) as Boolean {
@@ -352,6 +368,11 @@ function theMenusFitTheDisplay(logger as Logger) as Boolean {
     var list = new StrengthStopped(strength.session, nav);
     var view = list.view();
     Test.assert(view instanceof ListChoiceView);
+    var long = view as ListChoiceView;
+    Expect.equal(long.titleY(), long.TITLE_FIRST_Y);         // "Stopped" close to "Go on", as in the short menus
+    long.move(1);
+    Expect.equal(long.titleY(), long.TITLE_Y);               // the neighbour stands there now
+    long.move(-1);
     for (var k = 0; k < list.labels().size(); k++) {
         view.onUpdate(dc);
         Test.assertMessage(dc.getTextWidthInPixels(list.labels()[k], Graphics.FONT_XTINY) <= PairingLayout.bigWidth(dc), list.labels()[k]);

@@ -5,8 +5,9 @@ import Toybox.WatchUi;
 
 // What the mobility player shows (MOB-009), in the Instrument design. The middle is always the time. Before an exercise
 // its name and the whole cue, that is when one looks; during it "5 von 12" and the name at the top, the side and the
-// repetitions small below the time, and what comes next. The ring is the whole routine, one segment per exercise.
-// The arc stands at BACK: it goes on. Plain data, so tests read it.
+// repetitions small below the time, and at the arc what BACK goes on to. The ring is the whole routine, one segment
+// per exercise.
+// An announcement runs out by itself: no key is due, so no arc stands there. Plain data, so tests read it.
 module MobilityScreen {
     function face(player as MobilityPlayer) as InstrumentFace {
         var f = new InstrumentFace();
@@ -23,15 +24,16 @@ module MobilityScreen {
                 f.hero = player.remain.toString();
                 f.sub = MobilityPreviewScreen.text(Rez.Strings.MobSwitch);
                 f.bottom = TrainingText.sideText(PlannedSet.SIDE_RIGHT);
+                f.bottomColor = Instrument.LABEL;
             } else {
                 f.hero = TrainingText.clock(player.remain);
                 f.sub = sideAndReps(player);
-                f.bottom = comes(player);
+                f.bottom = onBack(player);
+                f.bottomColor = Graphics.COLOR_WHITE;
+                f.backMark = true;
             }
         }
         f.topColor = Graphics.COLOR_WHITE;
-        f.bottomColor = Instrument.LABEL;
-        f.backMark = true;
         f.ring = InstrumentFace.RING_SEGMENTS;
         f.segments = player.exerciseCount();
         f.done = player.exIdx;
@@ -39,13 +41,10 @@ module MobilityScreen {
         return f;
     }
 
-    // "Then: change sides", "Then: hip flexor", or "Last exercise".
-    function comes(player as MobilityPlayer) as String {
-        if (player.sides() == 2 && player.side == 0) {
-            return Lang.format(MobilityPreviewScreen.text(Rez.Strings.UhrThenExercise), [MobilityPreviewScreen.text(Rez.Strings.MobSwitch)]);
-        }
-        var next = player.nextName();
-        return next == null ? MobilityPreviewScreen.text(Rez.Strings.MobLast) : Lang.format(MobilityPreviewScreen.text(Rez.Strings.UhrThenExercise), [next]);
+    // "BACK: change sides", "BACK: hip flexor", or "BACK: done" in the last exercise.
+    function onBack(player as MobilityPlayer) as String {
+        var next = player.sides() == 2 && player.side == 0 ? MobilityPreviewScreen.text(Rez.Strings.MobSwitch) : player.nextName();
+        return Lang.format(MobilityPreviewScreen.text(Rez.Strings.MobBack), [next == null ? MobilityPreviewScreen.text(Rez.Strings.MobBackDone) : next]);
     }
 
     // "Left", "8 reps", "Left · 8 reps"; null for one side without repetitions.

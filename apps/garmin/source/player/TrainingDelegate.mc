@@ -170,7 +170,7 @@ class TrainingDelegate extends TouchDelegate {
         return true;
     }
 
-    // START on the summary: save and send; after the send, leave.
+    // START on the summary: save and send. Saved it goes out by itself, so START leaves, as after every other training.
     function finish() as Void {
         var phase = _sender.phaseOf(_session.uuid);
         if (phase == OutboxSender.PHASE_NONE) {
@@ -179,7 +179,7 @@ class TrainingDelegate extends TouchDelegate {
             } else if (_session.setsDone() == 0) {
                 discard();   // nothing to save: START leaves too
             }
-        } else if (phase == OutboxSender.PHASE_SENT) {
+        } else if (phase == OutboxSender.PHASE_SENT || phase == OutboxSender.PHASE_QUEUED || phase == OutboxSender.PHASE_SENDING) {
             Ask.screens().pop();
         }
     }

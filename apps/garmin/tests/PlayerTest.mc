@@ -1358,5 +1358,6 @@ function theEffortIsFourLines(logger as Logger) as Boolean {
         Test.assert(i == 1 || lines[i].text.find("5") == null);          // the number stands there once
     }
     Test.assert(LayoutRig.fits(LayoutRig.dc(), lines));
+    Expect.equal(PairingLayout.wrapAll(LayoutRig.dc(), lines).size(), 4);     // in both languages
     return true;
 }

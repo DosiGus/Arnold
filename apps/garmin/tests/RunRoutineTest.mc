@@ -276,8 +276,8 @@ function guideRunsByItselfAndEndsOnce(logger as Logger) as Boolean {
     view = new RunGuideView(RunRoutine.player(part, clock, signals), probe.method(:over), false);
     var keys = new RunGuideDelegate(view);
     var asked = FakeRunNav.catchQuestions();
-    for (var k = 0; k < 3; k++) {
-        Test.assert(keys.backKey(WatchUi.KEY_ESC));  // start, next, start
+    for (var k = 0; k < 5; k++) {
+        Test.assert(keys.backKey(WatchUi.KEY_ESC));  // start, change sides, the other side, next, start
     }
     Test.assertEqual(probe.times, 1);
     Test.assert(keys.backKey(WatchUi.KEY_ESC));
