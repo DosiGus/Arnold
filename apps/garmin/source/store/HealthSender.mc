@@ -41,6 +41,7 @@ class HealthConsent {
 //   - without consent (asked first with GET /device) nothing is sent and the entries are deleted;
 //   - a waiting health request is dropped as soon as the workout sender starts a request;
 //   - WORKOUT_PENDING or no connection: the entry stays and is tried at the next occasion;
+//   - SETUP_REQUIRED (the account is not set up right now): the entry stays too, nothing else is tried now;
 //   - a refusal that cannot succeed (invalid values) deletes the entry, so it never blocks.
 // Missing values are not in the request, never 0. Foreground only (like the ApiClient).
 class HealthSender {
@@ -192,6 +193,9 @@ class HealthSender {
                 _health.setStamp(uuid, OwnerStamps.NOT_MINE);   // not this account's: held with its training
                 next();
                 return;
+            }
+            if (OwnedOutbox.needsSetup(errorCode)) {
+                return;       // it passes: at the next occasion, the others would get the same answer
             }
             // Refused for good (invalid values and the like): dropped, so it cannot block later ones.
             _health.remove(uuid);

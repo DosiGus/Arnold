@@ -45,13 +45,13 @@ class RunOutbox extends OwnedOutbox {
         return true;
     }
 
-    // Refused entries older than 14 days.
+    // Refused entries older than 14 days; never one that only waits for the account to be set up.
     function stale(now as Number) as Array<String> {
         var out = [] as Array<String>;
         var all = ids();
         for (var i = 0; i < all.size(); i++) {
             var entry = get(all[i]) as Dictionary;
-            if ((entry["s"] as Number) == STATUS_REJECTED && now - (entry["t"] as Number) >= STALE_AFTER_S) {
+            if ((entry["s"] as Number) == STATUS_REJECTED && !needsSetup(entry["e"] as Object or Null) && now - (entry["t"] as Number) >= STALE_AFTER_S) {
                 out.add(all[i]);
             }
         }

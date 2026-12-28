@@ -7,6 +7,7 @@ import Toybox.Lang;
 //   no answer / 5xx / no phone                  -> stays; the same request is tried again at the next start of the
 //                                                  app or after the next routine, never by a timer
 //   401                                         -> the pairing path (the token is gone)
+//   SETUP_REQUIRED                              -> stays ready: the account is not set up right now, tried again later
 //   anything else (a refusal)                   -> stays with the server's text, dropped after 14 days
 // Foreground only (the ApiClient uses timers).
 class MobilitySender {
@@ -50,6 +51,7 @@ class MobilitySender {
         if (_current != null) {
             return;
         }
+        _outbox.wake(MobilityOutbox.STATUS_REJECTED, MobilityOutbox.STATUS_READY, false);
         var old = _outbox.stale(_clock.nowSeconds());
         for (var i = 0; i < old.size(); i++) {
             _outbox.remove(old[i]);
@@ -62,6 +64,13 @@ class MobilitySender {
                 return;
             }
         }
+    }
+
+    // "Send now": entries the server refused are tried again too, also those that would be dropped for their age.
+    function sendNow() as Void {
+        _outbox.wake(MobilityOutbox.STATUS_REJECTED, MobilityOutbox.STATUS_READY, true);
+        changed();
+        sendAll();
     }
 
     function onSendDone(uuid as String, code as Number, data as Dictionary or String or Null, outcome as Number) as Void {
@@ -82,6 +91,7 @@ class MobilitySender {
             return;
         }
         e["n"] = (e["n"] as Number) + 1;
+        var setup = false;
         if (outcome == ApiClient.WAITING) {
             if (request != null) {
                 _client.drop(request as ApiRequest);
@@ -96,6 +106,8 @@ class MobilitySender {
             }
             if (errorCode != null && (errorCode as String).equals("ACCOUNT_MISMATCH")) {
                 e["o"] = OwnerStamps.NOT_MINE;   // the server says it is not this account's: held, never dropped
+            } else if (OwnedOutbox.needsSetup(errorCode)) {
+                setup = true;   // stays ready
             } else {
                 e["s"] = MobilityOutbox.STATUS_REJECTED;
                 e["e"] = errorCode == null ? code.toString() : errorCode;
@@ -107,8 +119,8 @@ class MobilitySender {
         }
         _outbox.update(uuid, e);
         changed();
-        // After "no answer" or an expired token the next try waits for the next occasion.
-        if (outcome != ApiClient.WAITING && code != 401) {
+        // After "no answer", an expired token or an account that is not set up the next try waits for the next occasion.
+        if (outcome != ApiClient.WAITING && code != 401 && !setup) {
             sendAll();
         }
     }

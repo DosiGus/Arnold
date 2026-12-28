@@ -66,7 +66,7 @@ class SettingsRootDelegate extends WatchUi.Menu2InputDelegate {
         }
         var id = item.getId();
         if (id == :account) {
-            var pending = _sender == null ? 0 : (_sender as OutboxSender).pendingCount();
+            var pending = _sender == null ? 0 : Uploads.waiting(_sender as OutboxSender, Session.runSender(), Session.mobilitySender());
             WatchUi.pushView(SettingsMenu.account(pending), new AccountDelegate(_controller, _sender), WatchUi.SLIDE_LEFT);
             return;
         }
@@ -90,7 +90,7 @@ class AccountDelegate extends WatchUi.Menu2InputDelegate {
     function onSelect(item as WatchUi.MenuItem) as Void {
         if (item.getId() == :sendNow) {
             if (_sender != null) {
-                (_sender as OutboxSender).sendNow();
+                Uploads.sendNow(_sender as OutboxSender, Session.runSender(), Session.mobilitySender());
             }
             close();
         } else if (item.getId() == :signOut) {
