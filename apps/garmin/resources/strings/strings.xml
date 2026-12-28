@@ -358,4 +358,5 @@
     <string id="HomeRowFree">Run: free</string>
     <string id="SetSignals">Signals</string>
     <string id="SetAccount">Account</string>
+    <string id="HomeOpen">Still open: $1$</string>
 </strings>

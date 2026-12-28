@@ -238,7 +238,7 @@ module HomeCards {
         pendingLine(f, pending);
         var open = run.openName();
         if (open != null) {
-            f.bottom = Lang.format(HomeScreen.text(Rez.Strings.AskOpenTraining), [open as String]);
+            f.bottom = Lang.format(HomeScreen.text(Rez.Strings.HomeOpen), [open as String]);
             f.bottomColor = Instrument.WARN;
         }
         f.more = HomeScreen.text(Rez.Strings.CardioOther);

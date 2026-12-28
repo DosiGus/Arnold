@@ -1,3 +1,5 @@
 <strings>
-    <string id="KeyTestBack">Set done on BACK</string>
+    <string id="KeyTest">Key test</string>
+    <string id="KeyTestBack">Set done: BACK</string>
+    <string id="KeyTestStart">Set done: START</string>
 </strings>

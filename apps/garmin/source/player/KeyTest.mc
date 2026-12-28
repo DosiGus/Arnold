@@ -20,8 +20,8 @@ module KeyTest {
 
     // The switch below the groups of the settings.
     function addTo(menu as WatchUi.Menu2) as Void {
-        var words = { :enabled => HomeScreen.text(Rez.Strings.SetOn), :disabled => HomeScreen.text(Rez.Strings.SetOff) };
-        menu.addItem(new WatchUi.ToggleMenuItem(HomeScreen.text(Rez.Strings.KeyTestBack), words, KEY, isOn(), null));
+        var words = { :enabled => HomeScreen.text(Rez.Strings.KeyTestBack), :disabled => HomeScreen.text(Rez.Strings.KeyTestStart) };
+        menu.addItem(new WatchUi.ToggleMenuItem(HomeScreen.text(Rez.Strings.KeyTest), words, KEY, isOn(), null));
     }
 
     // True if the pressed item was the switch.

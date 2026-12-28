@@ -61,6 +61,7 @@ class PlayerRig {
     // Day: A 3 sets 8 x 60 kg, rest 120 s; B left and right 10 x 20 kg, rest 60 s (per side);
     // C without sets; D one set 5 x 10 kg, rest 0 s. withUnknown adds E with unknown reps and weight.
     function initialize(withUnknown as Boolean) {
+        KeyTestRig.offUnlessSet();
         store = TestAccount.store();
         journal = new Journal(store);
         clock = new FakeClock();
@@ -801,6 +802,7 @@ class HoldRig {
     var session as TrainingSession;
 
     function initialize(withHs as Boolean) {
+        KeyTestRig.offUnlessSet();
         store = TestAccount.store();
         journal = new Journal(store);
         clock = new FakeClock();

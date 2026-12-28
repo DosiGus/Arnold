@@ -1,3 +1,5 @@
 <strings>
-    <string id="KeyTestBack">Satz fertig auf BACK</string>
+    <string id="KeyTest">Tastentest</string>
+    <string id="KeyTestBack">Satz fertig: BACK</string>
+    <string id="KeyTestStart">Satz fertig: START</string>
 </strings>

@@ -25,13 +25,17 @@ module SetScreen {
                 f.top = wrap(ex.name, LINE_CHARS);
             }
             showGoal(f, ex);
-            f.bottom = extra;
+            due(f, session, ex, set);
+            if (extra != null) {
+                f.bottom = extra;   // the arc still shows the key
+                f.bottomColor = Instrument.LABEL;
+            }
             return f;
         }
         heading(f, ex, set, session.setIdx + 1);
+        due(f, session, ex, set);
         if (session.holdRunning()) {
             runningHold(f, session);
-            StrengthKeys.mark(f, session, Rez.Strings.WordHoldEnd);
             return f;
         }
         var dash = DASH;
@@ -39,14 +43,20 @@ module SetScreen {
         f.leftUnit = TrainingText.text(Rez.Strings.TrKg);
         f.right = set.reps == null ? dash : (set.reps as Number).toString();
         f.rightUnit = TrainingText.text(ex.isHold() ? Rez.Strings.TrHoldUnit : Rez.Strings.TrRepsUnit);
-        if (set.reps == null || set.loadG == null) {
+        return f;
+    }
+
+    // The key that is due on a set and what it does.
+    function due(f as InstrumentFace, session as TrainingSession, ex as PlannedExercise, set as PlannedSet) as Void {
+        if (session.holdRunning()) {
+            StrengthKeys.mark(f, session, Rez.Strings.WordHoldEnd);
+        } else if (set.reps == null || set.loadG == null) {
             // An open value: the key opens the choice, never saves the set on its own.
             StrengthKeys.mark(f, session, set.reps == null ? Rez.Strings.EditRepsPick : Rez.Strings.EditLoadPick);
             f.bottomColor = WARN;
         } else {
             StrengthKeys.mark(f, session, ex.isHold() ? Rez.Strings.WordHold : Rez.Strings.WordSetDone);
         }
-        return f;
     }
 
     // The exercise and which set of it. A short name leaves the second line to the set ("2 of 4 · pro Hantel") and the

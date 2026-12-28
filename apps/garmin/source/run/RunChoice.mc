@@ -124,11 +124,12 @@ class RunChoiceView extends WatchUi.View {
 }
 
 // A list longer than the display: three entries at a time, the selected one big and white in the middle, its
-// neighbours small and grey. It goes round, so the last entry is one key above the first.
+// neighbours small and grey. It goes round, so the last entry is one key above the first. A selected entry that is too
+// long for one line ("Mobility: Hip and back · 12 min") is taken apart: its kind small above the name, the rest below.
 class ListChoiceView extends RunChoiceView {
     const TITLE_Y as Number = 40;
-    const STEP as Number = 50;          // from one entry to the next
-    const WIDTH as Number = 208;
+    const STEP as Number = 56;          // from one entry to the next
+    const WIDTH as Number = 220;
     const SIDE_WIDTH as Number = 176;
     const TICK as Number = 18;          // the tick and its space
 
@@ -171,9 +172,17 @@ class ListChoiceView extends RunChoiceView {
         var tick = ticked ? Instrument.scale(dc, TICK) : 0;
         var fonts = (offset == 0 ? [Graphics.FONT_MEDIUM, Graphics.FONT_SMALL, Graphics.FONT_TINY] : [Graphics.FONT_TINY, Graphics.FONT_XTINY]) as Array<Graphics.FontType>;
         var label = _choices.labels()[index];
+        var y = dc.getHeight() / 2 + offset * Instrument.scale(dc, STEP);
+        if (dc.getTextWidthInPixels(label, fonts[1]) > width - tick) {
+            var parts = ListChoiceView.apart(label);
+            label = offset == 0 ? parts[1] : parts[0] + (parts[0].length() > 0 ? ": " : "") + parts[1];
+            if (offset == 0) {
+                Instrument.text(dc, dc.getWidth() / 2, y - Instrument.scale(dc, 22), Graphics.FONT_XTINY, Instrument.LABEL, parts[0]);
+                Instrument.text(dc, dc.getWidth() / 2, y + Instrument.scale(dc, 23), Graphics.FONT_XTINY, Instrument.LABEL, parts[2]);
+            }
+        }
         var font = PairingLayout.fitFont(dc, label, width - tick, fonts);
         var text = PairingLayout.ellipsize(dc, label, font, width - tick);
-        var y = dc.getHeight() / 2 + offset * Instrument.scale(dc, STEP);
         var x = dc.getWidth() / 2 - (dc.getTextWidthInPixels(text, font) + tick) / 2;
         if (ticked) {
             var arm = Instrument.scale(dc, 5);
@@ -185,6 +194,23 @@ class ListChoiceView extends RunChoiceView {
         }
         dc.setColor(offset == 0 ? Graphics.COLOR_WHITE : Instrument.LABEL, Graphics.COLOR_TRANSPARENT);
         dc.drawText(x + tick, y, font, text, Graphics.TEXT_JUSTIFY_LEFT | Graphics.TEXT_JUSTIFY_VCENTER);
+    }
+
+    // "Kind: Name · Rest" as [Kind, Name, Rest]; what is not there is empty.
+    static function apart(label as String) as Array<String> {
+        var kind = "";
+        var rest = "";
+        var at = label.find(": ");
+        if (at != null) {
+            kind = label.substring(0, at) as String;
+            label = label.substring((at as Number) + 2, label.length()) as String;
+        }
+        at = label.find(" · ");
+        if (at != null) {
+            rest = label.substring((at as Number) + 3, label.length()) as String;
+            label = label.substring(0, at) as String;
+        }
+        return [kind, label, rest] as Array<String>;
     }
 
     function choiceAt(y as Number) as Number {

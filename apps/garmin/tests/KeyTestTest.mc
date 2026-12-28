@@ -24,9 +24,22 @@ module KeyTestRig {
         }
     }
 
+    // The tests never read the switch in the storage of the watch or the simulator.
+    function offUnlessSet() as Void {
+        if (KeyTest.store == null) {
+            switched(false);
+        }
+    }
+
     function end() as Void {
-        KeyTest.store = null;
+        switched(false);
         FakeRunNav.release();
+    }
+}
+
+(:keyStandard, :test)
+module KeyTestRig {
+    function offUnlessSet() as Void {
     }
 }
 

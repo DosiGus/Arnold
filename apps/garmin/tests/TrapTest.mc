@@ -91,7 +91,7 @@ function anOpenWorkoutStandsOnTopAndLocksNothing(logger as Logger) as Boolean {
     var home = rig.keys.home;
     home.training = rig.keys.launcher;
     var card = HomeCards.card(rig.run.plan.sync, home, rig.keys.picker, 0, 0, 0);
-    Test.assert((card.bottom as String).find("Oberkörper A") == 0);   // the card says so
+    Test.assert((card.bottom as String).find("Oberkörper A") != null);   // the card says so
     Expect.equal(card.bottomColor, Instrument.WARN);
     Expect.equal(home.list(rig.run.plan.sync, rig.keys.picker)[0].kind, HomeStop.STOP_OPEN);
     rig.keys.goTo(HomeStop.STOP_FREE);

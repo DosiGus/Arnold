@@ -68,7 +68,7 @@ module Instrument {
     const PAIR_WIDTH_MENU as Number = 200;
     const PAIR_SHIFT_MENU as Number = 5;
     const PAIR_GAP as Number = 14;
-    const BOTTOM_WIDTH as Number = 176;   // inside the ring at the height of the bottom line
+    const BOTTOM_WIDTH as Number = 152;   // inside the ring at the height of the bottom line
     // The goal above the task: its text, its bar, and the lower rows of the task then.
     const GOAL_Y as Number = 32;
     const GOAL_BAR_Y as Number = 45;
@@ -89,6 +89,7 @@ module Instrument {
     const BODY_WIDTH as Number = 184;
     const START_FROM as Number = 40;      // degrees from twelve o'clock: the START button at the upper right
     const START_LENGTH as Number = 26;
+    const KEY_GAP as Number = 6;          // degrees between that arc and the ring
     const BACK_FROM as Number = 114;      // the BACK button at the lower right
     const TOP_WIDTH as Number = 184;      // two top lines: the first and the second
     const TOP_SECOND_WIDTH as Number = 200;
@@ -173,17 +174,21 @@ module Instrument {
         if (face.bottom != null) {
             // Low on the dial the ring is narrow: a line that would touch it steps down to the smaller font.
             var bottom = face.bottom as String;
-            var font = dc.getTextWidthInPixels(bottom, Graphics.FONT_TINY) > scale(dc, BOTTOM_WIDTH) ? Graphics.FONT_XTINY : Graphics.FONT_TINY;
-            text(dc, dc.getWidth() / 2, scale(dc, 206), font, face.bottomColor, bottom);
+            var width = scale(dc, BOTTOM_WIDTH);
+            var font = fitFont(dc, bottom, Graphics.FONT_TINY, Graphics.FONT_XTINY, width);
+            text(dc, dc.getWidth() / 2, scale(dc, 206), font, face.bottomColor, PairingLayout.ellipsize(dc, bottom, font, width + scale(dc, 6)));
         }
         if (face.more != null) {
             drawMore(dc, face.more as String);
         }
     }
 
-    // The thick arc at the key that is due: START, or BACK. Text screens draw it over their lines.
+    // The thick arc at the key that is due: START, or BACK. Text screens draw it over their lines. It is thicker than
+    // the ring and stands free of it, so it is still seen when the ring around it is full.
     function keyArc(dc as Dc, back as Boolean) as Void {
-        arc(dc, back ? BACK_FROM : START_FROM, START_LENGTH, Graphics.COLOR_WHITE, scale(dc, 6));
+        var from = back ? BACK_FROM : START_FROM;
+        arc(dc, from - KEY_GAP, START_LENGTH + 2 * KEY_GAP, Graphics.COLOR_BLACK, scale(dc, 12));
+        arc(dc, from, START_LENGTH, Graphics.COLOR_WHITE, scale(dc, 8));
     }
 
     // A small arrow and a word: down for the DOWN key, up for a swipe up on a watch without it.
@@ -374,6 +379,9 @@ module Instrument {
         var font = heroFont();
         dc.setColor(face.heroColor, Graphics.COLOR_TRANSPARENT);
         var hero = face.hero as String;
+        if (hero.equals(SetScreen.DASH)) {
+            font = bigFont();   // the font of the big value has digits only
+        }
         if (face.heroUnit == null) {
             dc.drawText(cx, scale(dc, 160) - Graphics.getFontAscent(font), font, hero, Graphics.TEXT_JUSTIFY_CENTER);
         } else {

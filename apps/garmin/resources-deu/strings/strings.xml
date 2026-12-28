@@ -358,4 +358,5 @@
     <string id="HomeRowFree">Lauf: frei</string>
     <string id="SetSignals">Signale</string>
     <string id="SetAccount">Konto</string>
+    <string id="HomeOpen">Noch offen: $1$</string>
 </strings>

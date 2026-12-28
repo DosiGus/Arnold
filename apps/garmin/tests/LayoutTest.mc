@@ -1,6 +1,7 @@
 import Toybox.Application;
 import Toybox.Graphics;
 import Toybox.Lang;
+import Toybox.Math;
 import Toybox.Position;
 import Toybox.System;
 import Toybox.Test;
@@ -672,5 +673,22 @@ function mobilityPlayerStatesFitEveryDisplay(logger as Logger) as Boolean {
     var none = MobPlayLayout.rig(1, null);
     none.player.endEarly();
     MobPlayLayout.summaryFits(dc, none, "nothing");
+    return true;
+}
+
+// What the keys do stays inside the ring and is never cut.
+(:test)
+function theKeyHintsStayInsideTheRing(logger as Logger) as Boolean {
+    var dc = LayoutRig.dc();
+    var words = [Rez.Strings.WordGo, Rez.Strings.WordNext, Rez.Strings.WordSetDone, Rez.Strings.WordHold, Rez.Strings.WordHoldEnd] as Array<ResourceId>;
+    for (var i = 0; i < words.size(); i++) {
+        var hint = "START: " + HomeScreen.text(words[i]);
+        var font = Instrument.fitFont(dc, hint, Graphics.FONT_TINY, Graphics.FONT_XTINY, Instrument.scale(dc, Instrument.BOTTOM_WIDTH));
+        var width = dc.getTextWidthInPixels(hint, font) * 260 / dc.getWidth();
+        var low = 206 - 130 + dc.getFontHeight(font) * 260 / dc.getWidth() / 3;      // the lower edge of the letters
+        var free = 2 * Math.sqrt(120 * 120 - low * low);
+        logger.debug(hint + ": " + width + " of " + free.toNumber());
+        Test.assert(width <= free);
+    }
     return true;
 }

@@ -157,6 +157,7 @@ function setFaceSecondPageShowsTheHeartRateAndLastTime(logger as Logger) as Bool
     Expect.equal(page.top[0], "Letztes Mal");
     Expect.equal(page.top[1], "8 · 8 · 7");
     Expect.equal(page.ring, InstrumentFace.RING_SEGMENTS);
+    Test.assert(page.startMark);                      // the key that is due is shown on this page too
     var none = SetScreen.face(rig.session, null, 1);
     Expect.equal(none.hero, "–");
     Test.assertMessage(!(none.hero as String).equals("0"), "never 0");

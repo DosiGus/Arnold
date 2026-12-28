@@ -611,6 +611,11 @@ function theListShowsTheEntryWithItsNeighbours(logger as Logger) as Boolean {
     Expect.equal(view.choiceAt(height * 70 / 100), 0);
     Expect.equal(view.choiceAt(height * 30 / 100), count - 2);
     Expect.equal(view.choiceAt(height * 5 / 100), -1);
+    var parts = ListChoiceView.apart("Mobility: Hüfte und Rücken · 12 Min.");   // what is too long for a line
+    Expect.equal(parts[0], "Mobility");
+    Expect.equal(parts[1], "Hüfte und Rücken");
+    Expect.equal(parts[2], "12 Min.");
+    Expect.equal(ListChoiceView.apart("Push A")[1], "Push A");
     return true;
 }
 
