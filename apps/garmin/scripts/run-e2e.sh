@@ -6,20 +6,17 @@
 # Usage: run-e2e.sh [device]   (default fr255)
 set -euo pipefail
 source "$(dirname "$0")/env.sh"
+source "$(dirname "$0")/simulator.sh"
 device="${1:-fr255}"
 repo="$(cd "$APP_DIR/../.." && pwd)"
 log="$BIN_DIR/e2e-$device.log"
 
-simulator_running() { pgrep -f 'ConnectIQ.app/Contents/MacOS/simulator' >/dev/null; }
-if ! simulator_running; then
-  open -g -a "$CIQ_SDK_HOME/bin/ConnectIQ.app"
-  for _ in $(seq 1 30); do simulator_running && break; sleep 1; done
-  sleep 3
-fi
+start_simulator
 prg="$BIN_DIR/test-$device.prg"
 JUNGLE=monkey-test.jungle compile "$device" "$prg" -t
+check_server test "$prg"
 for attempt in 1 2 3; do
-  "$MONKEYDO" "$prg" "$device" -t >"$log" 2>&1 || true
+  run_limited "$SIM_LIMIT" "$log" "$MONKEYDO" "$prg" "$device" -t || { [[ $? -ne 124 ]] || restart_simulator; }
   grep -q 'RUNPAYLOAD laufband-ohne-hr' "$log" && grep -q 'MOBPAYLOAD einheit-frueh-beendet' "$log" \
     && grep -q 'WORKPAYLOAD kraft-neu' "$log" && break
   sleep 3
