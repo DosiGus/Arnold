@@ -2,7 +2,7 @@ import Toybox.Lang;
 import Toybox.WatchUi;
 
 // Buttons of the pairing screen: START connects (or opens the menu when
-// connected), BACK cancels a running pairing, MENU opens the account menu.
+// connected), BACK cancels a running pairing, MENU opens the settings.
 class PairingDelegate extends TouchDelegate {
     private var _controller as PairingController;
 
@@ -40,9 +40,7 @@ class PairingDelegate extends TouchDelegate {
         if (_controller.isSigningOut()) {
             return;
         }
-        var sender = outboxSender();
-        var pending = sender == null ? 0 : (sender as OutboxSender).pendingCount();
-        WatchUi.pushView(PairingAccountMenu.build(pending), new PairingAccountDelegate(_controller, sender), WatchUi.SLIDE_LEFT);
+        WatchUi.pushView(SettingsMenu.root(_controller.accountLabel), new SettingsRootDelegate(_controller, outboxSender()), WatchUi.SLIDE_LEFT);
     }
 
     // The outbox, when the screen has one (the start screen does).
@@ -51,20 +49,32 @@ class PairingDelegate extends TouchDelegate {
     }
 }
 
-// Account menu: sign out of Arnold.
-module PairingAccountMenu {
-    function build(pending as Number) as WatchUi.Menu2 {
-        var menu = new WatchUi.Menu2({ :title => WatchUi.loadResource(Rez.Strings.AppName) as String });
-        if (pending > 0) {
-            menu.addItem(new WatchUi.MenuItem(WatchUi.loadResource(Rez.Strings.MenuSendNow) as String, null, :sendNow, null));
+// The groups of the settings, and what the account group does.
+class SettingsRootDelegate extends WatchUi.Menu2InputDelegate {
+    private var _controller as PairingController;
+    private var _sender as OutboxSender or Null;
+
+    function initialize(controller as PairingController, sender as OutboxSender or Null) {
+        Menu2InputDelegate.initialize();
+        _controller = controller;
+        _sender = sender;
+    }
+
+    function onSelect(item as WatchUi.MenuItem) as Void {
+        var id = item.getId();
+        if (id == :account) {
+            var pending = _sender == null ? 0 : (_sender as OutboxSender).pendingCount();
+            WatchUi.pushView(SettingsMenu.account(pending), new AccountDelegate(_controller, _sender), WatchUi.SLIDE_LEFT);
+            return;
         }
-        menu.addItem(new WatchUi.MenuItem(WatchUi.loadResource(Rez.Strings.MenuSettings) as String, null, :settings, null));
-        menu.addItem(new WatchUi.MenuItem(WatchUi.loadResource(Rez.Strings.MenuSignOut) as String, null, :signOut, null));
-        return menu;
+        var settings = new Settings(new KeyValueStore());
+        var menu = id == :signals ? SettingsMenu.signals(settings) : SettingsMenu.run(settings);
+        WatchUi.pushView(menu, new SettingsDelegate(settings), WatchUi.SLIDE_LEFT);
     }
 }
 
-class PairingAccountDelegate extends WatchUi.Menu2InputDelegate {
+// Both leave the settings as a whole: back to the start screen, which shows what happens.
+class AccountDelegate extends WatchUi.Menu2InputDelegate {
     private var _controller as PairingController;
     private var _sender as OutboxSender or Null;
 
@@ -79,9 +89,7 @@ class PairingAccountDelegate extends WatchUi.Menu2InputDelegate {
             if (_sender != null) {
                 (_sender as OutboxSender).sendNow();
             }
-            WatchUi.popView(WatchUi.SLIDE_IMMEDIATE);
-        } else if (item.getId() == :settings) {
-            SettingsMenu.open(new Settings(new KeyValueStore()));
+            close();
         } else if (item.getId() == :signOut) {
             Ask.yesNo(Rez.Strings.SignOutConfirm, method(:onSignOut));
         }
@@ -90,7 +98,12 @@ class PairingAccountDelegate extends WatchUi.Menu2InputDelegate {
     function onSignOut(yes as Boolean) as Void {
         if (yes) {
             _controller.signOut();
-            Ask.screens().pop();   // the menu
+            close();
         }
+    }
+
+    hidden function close() as Void {
+        Ask.screens().pop();   // the account
+        Ask.screens().pop();   // the groups
     }
 }

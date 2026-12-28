@@ -1,5 +1,6 @@
 import Toybox.Graphics;
 import Toybox.Lang;
+import Toybox.System;
 import Toybox.WatchUi;
 
 // A short list the user chooses from on the run display: the pause menu, the questions (discard, skip, interrupted
@@ -20,6 +21,16 @@ class RunChoices {
         return [] as Array<String>;
     }
 
+    // Whether choice `index` carries a tick (a long list only).
+    function ticked(index as Number) as Boolean {
+        return false;
+    }
+
+    // The view that shows the choices; a long list has its own.
+    function view() as RunChoiceView {
+        return new RunChoiceView(self);
+    }
+
     // The choice that is selected when the list opens.
     function first() as Number {
         return 0;
@@ -35,8 +46,8 @@ class RunChoices {
 }
 
 class RunChoiceView extends WatchUi.View {
-    private var _choices as RunChoices;
-    private var _selected as Number;
+    hidden var _choices as RunChoices;
+    hidden var _selected as Number;
     private var _rows as Array<Number> = [] as Array<Number>;   // where the choices were drawn last
 
     function initialize(choices as RunChoices) {
@@ -112,6 +123,81 @@ class RunChoiceView extends WatchUi.View {
     }
 }
 
+// A list longer than the display: three entries at a time, the selected one big and white in the middle, its
+// neighbours small and grey. It goes round, so the last entry is one key above the first.
+class ListChoiceView extends RunChoiceView {
+    const TITLE_Y as Number = 40;
+    const STEP as Number = 50;          // from one entry to the next
+    const WIDTH as Number = 208;
+    const SIDE_WIDTH as Number = 176;
+    const TICK as Number = 18;          // the tick and its space
+
+    function initialize(choices as RunChoices) {
+        RunChoiceView.initialize(choices);
+    }
+
+    // The entry `offset` below the selected one (-1: above), or -1: none there.
+    function neighbour(offset as Number) as Number {
+        var count = _choices.labels().size();
+        if (count > 2) {
+            return ((_selected + offset) % count + count) % count;
+        }
+        var index = _selected + offset;
+        return index >= 0 && index < count ? index : -1;
+    }
+
+    function onUpdate(dc as Dc) as Void {
+        dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_BLACK);
+        dc.clear();
+        if (dc has :setAntiAlias) {
+            dc.setAntiAlias(true);
+        }
+        var title = _choices.title();
+        if (title.length() > 0) {
+            Instrument.text(dc, dc.getWidth() / 2, Instrument.scale(dc, TITLE_Y), Graphics.FONT_TINY, Instrument.LABEL, title);
+        }
+        for (var offset = -1; offset <= 1; offset++) {
+            var index = neighbour(offset);
+            if (index >= 0) {
+                entry(dc, index, offset);
+            }
+        }
+        Instrument.keyArc(dc, false);
+    }
+
+    hidden function entry(dc as Dc, index as Number, offset as Number) as Void {
+        var width = Instrument.scale(dc, offset == 0 ? WIDTH : SIDE_WIDTH);
+        var ticked = _choices.ticked(index);
+        var tick = ticked ? Instrument.scale(dc, TICK) : 0;
+        var fonts = (offset == 0 ? [Graphics.FONT_MEDIUM, Graphics.FONT_SMALL, Graphics.FONT_TINY] : [Graphics.FONT_TINY, Graphics.FONT_XTINY]) as Array<Graphics.FontType>;
+        var label = _choices.labels()[index];
+        var font = PairingLayout.fitFont(dc, label, width - tick, fonts);
+        var text = PairingLayout.ellipsize(dc, label, font, width - tick);
+        var y = dc.getHeight() / 2 + offset * Instrument.scale(dc, STEP);
+        var x = dc.getWidth() / 2 - (dc.getTextWidthInPixels(text, font) + tick) / 2;
+        if (ticked) {
+            var arm = Instrument.scale(dc, 5);
+            dc.setColor(Instrument.OK, Graphics.COLOR_TRANSPARENT);
+            dc.setPenWidth(Instrument.scale(dc, 3));
+            dc.drawLine(x, y, x + arm, y + arm);
+            dc.drawLine(x + arm, y + arm, x + 5 * arm / 2, y - arm);
+            dc.setPenWidth(1);
+        }
+        dc.setColor(offset == 0 ? Graphics.COLOR_WHITE : Instrument.LABEL, Graphics.COLOR_TRANSPARENT);
+        dc.drawText(x + tick, y, font, text, Graphics.TEXT_JUSTIFY_LEFT | Graphics.TEXT_JUSTIFY_VCENTER);
+    }
+
+    function choiceAt(y as Number) as Number {
+        var settings = System.getDeviceSettings();
+        var half = settings.screenHeight * STEP / 520;
+        var middle = settings.screenHeight / 2;
+        if (y < middle - 3 * half || y > middle + 3 * half) {
+            return -1;
+        }
+        return neighbour(y < middle - half ? -1 : (y > middle + half ? 1 : 0));
+    }
+}
+
 class RunChoiceDelegate extends TouchDelegate {
     private var _choices as RunChoices;
     private var _view as RunChoiceView;
@@ -167,13 +253,13 @@ class RunNav {
     }
 
     function openChoices(choices as RunChoices) as Void {
-        var view = new RunChoiceView(choices);
+        var view = choices.view();
         WatchUi.pushView(view, new RunChoiceDelegate(choices, view), WatchUi.SLIDE_UP);
     }
 
     // The same place on the screen stack, the next question.
     function replaceChoices(choices as RunChoices) as Void {
-        var view = new RunChoiceView(choices);
+        var view = choices.view();
         WatchUi.switchToView(view, new RunChoiceDelegate(choices, view), WatchUi.SLIDE_LEFT);
     }
 

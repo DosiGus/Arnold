@@ -11,6 +11,7 @@ module StoreKeys {
     const OUTBOX_INDEX as String = "out:index";       // ids of the frozen upload requests, oldest first
 
     const RUN_UPCOMING as String = "run:up";   // planned runs of today and the next six days (RUN-012)
+    const RUN_DONE as String = "run:done"; // planned runs finished on this watch today
 
     const MOB_TODAY as String = "mob:up";   // mobility routines of the plan: weekdays, tags (MOB-008)
 

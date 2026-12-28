@@ -764,12 +764,14 @@ function trainingLauncherStartsContinuesAndNeverDuplicates(logger as Logger) as 
 }
 
 (:test)
-function homeShowsAWorkoutInProgress(logger as Logger) as Boolean {
-    var card = HomeCards.resume("Oberkörper A", 0);
+function homeShowsARunThatWasCutOff(logger as Logger) as Boolean {
+    var rig = new RunRig();
+    rig.home.journal = new RunSim(null, 0, false).parts.journal;
+    var card = HomeCards.card(rig.plan.sync, rig.home, new SessionPicker(), 0, 0, 0);
     var texts = HomeCards.joined(card);
     Test.assert(card.startMark);
-    Test.assertMessage(texts.find("Oberkörper A") != null, texts);
-    Test.assertMessage(texts.find(WatchUi.loadResource(Rez.Strings.HomeResume) as String) != null, texts);
+    Test.assertMessage(texts.find(HomeScreen.text(Rez.Strings.HomeRunResume)) != null, texts);
+    Expect.equal(card.bottom, HomeScreen.text(Rez.Strings.EditNextHint));
     return true;
 }
 

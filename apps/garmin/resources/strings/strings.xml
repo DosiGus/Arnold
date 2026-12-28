@@ -41,8 +41,6 @@
     <string id="HomeToday">Today</string>
     <string id="HomeStrengthRow">Strength: $1$</string>
     <string id="HomeRunRow">Run: $1$</string>
-    <string id="HomeFreeRun">Free run</string>
-    <string id="HomeFreeOpen">Open</string>
     <string id="HomeFreeZone2">Zone 2</string>
     <string id="PreStartTitle">Pre-start</string>
     <string id="AgeNow">just now</string>
@@ -77,8 +75,6 @@
     <string id="RecFieldReps">Reps</string>
     <string id="RecFieldLoad">Weight</string>
     <string id="TrPausePrompt">Continue later?</string>
-    <string id="HomeResume">Workout running</string>
-    <string id="HomeResumeHint">START: continue</string>
     <string id="HomeStartHint">START: workout</string>
     <string id="SumSets">$1$ of $2$ sets</string>
     <string id="SumSave">START: save</string>
@@ -90,7 +86,7 @@
     <string id="SumRecords">New records</string>
     <string id="SumNext">Next time</string>
     <string id="SumRejected">Not sent</string>
-    <string id="SumRetryHint">Start screen menu: Send now</string>
+    <string id="SumRetryHint">Settings, account: Send now</string>
     <string id="SumAsking">Please answer</string>
     <string id="PromptDuplicate">Already in your history. Save anyway?</string>
     <string id="PromptUnusual">Unusual values. Are they right?</string>
@@ -159,7 +155,6 @@
     <string id="RunPaused">Paused</string>
     <string id="RunAutoPaused">Auto pause</string>
     <string id="HomeRunResume">Resume run</string>
-    <string id="HomeMobMorning">Morning routine: $1$</string>
     <string id="HomeMobRow">Mobility: $1$</string>
     <string id="HomeMobPick">Mobility</string>
     <string id="MobSeconds">$1$ s</string>
@@ -313,7 +308,6 @@
     <string id="RunTargetShort">Goal $1$</string>
     <string id="CardStrength">Strength</string>
     <string id="CardRun">Run</string>
-    <string id="CardMore">More</string>
     <string id="CardMorning">Morning routine</string>
     <string id="CardExercises">exercises</string>
     <string id="CardExerciseOne">exercise</string>
@@ -338,7 +332,6 @@
     <string id="CardioOf">of $1$ min</string>
     <string id="CardioPromptEnd">End cardio?</string>
     <string id="CardioPromptDiscard">Discard cardio?</string>
-    <string id="CardioFree">Free cardio</string>
     <string id="CardioAfter">After training</string>
     <string id="CardioWeekHead">This week</string>
     <string id="CardioPlan">Plan</string>
@@ -360,4 +353,9 @@
     <string id="WordSetDone">set done</string>
     <string id="WordHold">hold</string>
     <string id="WordHoldEnd">done</string>
+    <string id="HomeContinue">Continue: $1$</string>
+    <string id="HomeOtherDay">Strength: other day</string>
+    <string id="HomeRowFree">Run: free</string>
+    <string id="SetSignals">Signals</string>
+    <string id="SetAccount">Account</string>
 </strings>

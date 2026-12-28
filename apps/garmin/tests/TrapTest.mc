@@ -75,37 +75,31 @@ class OpenRig {
             keys.launcher.shown[0].confirmSet();
             keys.launcher.shown[0].endRest();
         }
-        nav = FakeRunNav.catchQuestions();
+        nav = keys.nav;
     }
 
     function open() as String or Null {
         return new Journal(run.plan.pairing.store).activeId();
     }
 
-    function goTo(kind as Number) as Void {
-        for (var i = 0; i < 12 && selected().kind != kind; i++) {
-            keys.down();
-        }
-        Expect.equal(selected().kind, kind);
-    }
-
-    function selected() as HomeStop {
-        var home = keys.home;
-        return home.selectedStop(home.stops(run.plan.sync, keys.picker), run.plan.sync);
-    }
 }
 
 (:test)
 function anOpenWorkoutStandsOnTopAndLocksNothing(logger as Logger) as Boolean {
     var rig = new OpenRig(1);
     var uuid = rig.open();
-    Expect.equal(rig.selected().kind, HomeStop.STOP_OPEN);
-    rig.goTo(HomeStop.STOP_FREE);
+    var home = rig.keys.home;
+    home.training = rig.keys.launcher;
+    var card = HomeCards.card(rig.run.plan.sync, home, rig.keys.picker, 0, 0, 0);
+    Test.assert((card.bottom as String).find("Oberkörper A") == 0);   // the card says so
+    Expect.equal(card.bottomColor, Instrument.WARN);
+    Expect.equal(home.list(rig.run.plan.sync, rig.keys.picker)[0].kind, HomeStop.STOP_OPEN);
+    rig.keys.goTo(HomeStop.STOP_FREE);
     rig.keys.start();
     Expect.equal(rig.keys.opened(), 1);                          // the free run opens
-    Expect.equal(rig.nav.choices.size(), 0);
+    Expect.equal(rig.nav.choices.size(), 1);                     // only the list, no question
     Expect.equal(rig.open(), uuid);                              // and the workout is still there
-    rig.goTo(HomeStop.STOP_OPEN);
+    rig.keys.goTo(HomeStop.STOP_OPEN);
     rig.keys.start();
     Expect.equal(rig.keys.launcher.shown[1].uuid, uuid);
     Expect.equal(rig.keys.launcher.shown[1].setsDone(), 1);
@@ -118,7 +112,6 @@ function anotherWorkoutAsksWhatHappensToTheOpenOne(logger as Logger) as Boolean 
     // continue
     var rig = new OpenRig(1);
     var uuid = rig.open() as String;
-    rig.goTo(HomeStop.STOP_STRENGTH);
     rig.keys.start();
     Expect.equal(rig.keys.launcher.shown.size(), 1);             // nothing opened yet
     Expect.equal(rig.nav.last().labels().size(), 3);
@@ -128,7 +121,6 @@ function anotherWorkoutAsksWhatHappensToTheOpenOne(logger as Logger) as Boolean 
     rig.nav.choose(0);
     Expect.equal(rig.keys.launcher.shown[1].uuid, uuid);
     // save: it goes to the outbox, the other day opens
-    rig.goTo(HomeStop.STOP_STRENGTH);
     rig.keys.start();
     rig.nav.choose(1);
     Test.assert(new Outbox(rig.run.plan.pairing.store).contains(uuid));
@@ -137,7 +129,6 @@ function anotherWorkoutAsksWhatHappensToTheOpenOne(logger as Logger) as Boolean 
     // discard, without a set in it: two lines, asked once, "No" keeps it
     var empty = new OpenRig(0);
     var other = empty.open();
-    empty.goTo(HomeStop.STOP_STRENGTH);
     empty.keys.start();
     Expect.equal(empty.nav.last().labels().size(), 2);
     empty.nav.choose(1);

@@ -83,14 +83,14 @@ class CardioPlayRig {
     }
 
     function rows() as Array<HomeStop> {
-        return run.home.stops(run.plan.sync, new SessionPicker());
+        return run.home.today(run.plan.sync, new SessionPicker());
     }
 
     function cardio() as Array<HomeStop> {
         var out = [] as Array<HomeStop>;
         var all = rows();
         for (var i = 0; i < all.size(); i++) {
-            if (all[i].kind == HomeStop.STOP_CARDIO) {
+            if (all[i].kind == HomeStop.STOP_CARDIO && !all[i].done) {
                 out.add(all[i]);
             }
         }
@@ -98,7 +98,7 @@ class CardioPlayRig {
     }
 
     function selected() as HomeStop {
-        return run.home.selectedStop(rows(), run.plan.sync);
+        return run.card();
     }
 }
 
@@ -138,7 +138,9 @@ function aPlannedCardioSessionIsRecordedAndSentWithWhatIsKnown(logger as Logger)
     Expect.equal(rig.backend.count("save"), 1);
     Test.assert(rig.journal.activeId() == null);
     logger.debug("WORKPAYLOAD cardio " + RunJson.write(body));
-    // done: its card is gone for this week, also before the directory is loaded again
+    // done: not offered again this week, also before the directory is loaded again; today it stays with a tick
+    Expect.equal(rig.rows()[1].goal == null ? null : (rig.rows()[1].goal as CardioGoal).order, 4);
+    Test.assert(rig.rows()[1].done);
     Expect.equal(rig.cardio().size(), 1);
     Expect.equal(rig.cardio()[0].name, CardioText.modality("walking"));
     return true;
@@ -179,9 +181,9 @@ function theCardioAfterStrengthComesUpByItselfUntilItIsDone(logger as Logger) as
     var row = rig.selected();
     Expect.equal(row.kind, HomeStop.STOP_CARDIO);
     Expect.equal(row.minutes, 15);
-    var face = HomeCards.face(row, rig.run.plan.sync, new SessionPicker(), 0, 0);
+    var face = HomeCards.face(row, rig.run.plan.sync, new SessionPicker(), 0);
     var german = HomeScreen.text(Rez.Strings.CardioBike).equals("Rad");
-    Expect.equal(HomeCards.joined(face), german ? "Im Anschluss|15|Min. · Cardio|locker|" : "After training|15|min · Cardio|easy|");
+    Expect.equal(HomeCards.joined(face), german ? "Im Anschluss|15|Min.|Cardio · locker|START: los|" : "After training|15|min|Cardio · easy|START: go|");
     Test.assert(face.startMark);
     Instrument.draw(LayoutRig.dc(), face);
     var s = rig.session(row.goal as CardioGoal);
@@ -237,18 +239,17 @@ function whatTheServerCallsDoneIsNotOfferedAgainThisWeek(logger as Logger) as Bo
 (:test)
 function freeCardioOffersTheOpenSessionsAndTheDevices(logger as Logger) as Boolean {
     var rig = new CardioPlayRig();
-    var all = rig.rows();
-    Expect.equal(all[all.size() - 1].kind, HomeStop.STOP_CARDIO_PICK);
-    Instrument.draw(LayoutRig.dc(), HomeCards.face(all[all.size() - 1], rig.run.plan.sync, new SessionPicker(), 0, 0));
+    var all = rig.run.list();
+    Expect.equal(all[all.size() - 2].kind, HomeStop.STOP_CARDIO_PICK);   // the last before the settings
     var keys = new RunKeys(rig.run);
     var home = new RunHome(rig.run.sync, rig.clock, rig.run.opener);
     home.cardioOpener = rig.opener;
-    keys.delegate = new HomeDelegate(rig.run.plan.pairing.controller, rig.run.plan.sync, new SessionPicker(), keys.launcher, home);
-    keys.up();                                             // the last card
+    keys.use(home);
+    keys.up();
+    keys.up();
     keys.start();
     Expect.equal((rig.opener.picked as Array<CardioGoal>).size(), 3);   // also Sunday's
-    keys.down();
-    keys.down();                                           // training -> bike
+    keys.down();                                           // the bike of today
     keys.start();
     Expect.equal(rig.opener.started.size(), 1);
     Expect.equal(rig.opener.started[0].order, 4);
@@ -385,9 +386,7 @@ function onARestDayTheStartCardNamesTheDayOfTheNextTraining(logger as Logger) as
         }
         Test.assert(rig.run.plan.cache.putDirectory(dir, rig.clock.now));
         var picker = new SessionPicker();
-        var rows = rig.rows();
-        Expect.equal(rows[0].kind, HomeStop.STOP_STRENGTH);
-        var face = HomeCards.face(rows[0], rig.run.plan.sync, picker, 0, 0);
+        var face = HomeCards.face(rig.run.home.strengthStop(rig.run.plan.sync, picker), rig.run.plan.sync, picker, 0);
         var alone = !(c[2] as String).equals(HomeScreen.text(Rez.Strings.HomeToday));   // any other day
         Expect.equal(face.top[0], alone ? c[2] as String : (c[2] as String) + " · " + HomeScreen.text(Rez.Strings.CardStrength));
         Expect.equal(rig.selected().kind, c[3] as Object or Null);
@@ -416,7 +415,6 @@ function theNewCardTextsStayInsideTheRing(logger as Logger) as Boolean {
     texts.add(HomeScreen.text(Rez.Strings.DayTomorrow));
     texts.add(HomeScreen.text(Rez.Strings.CardioAfter));
     texts.add(HomeScreen.text(Rez.Strings.CardioWeekHead));
-    texts.add(HomeScreen.text(Rez.Strings.CardioFree));
     for (var i = 0; i < texts.size(); i++) {
         var y = 130 - ((i < 9 ? 54 : 68) - half);
         var free = 2 * Math.sqrt(118 * 118 - y * y);

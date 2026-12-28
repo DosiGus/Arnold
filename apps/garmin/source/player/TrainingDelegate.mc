@@ -382,15 +382,13 @@ class TrainingLauncher {
 // It is named, and nothing happens to it without one of these lines.
 class OpenTrainingChoices extends RunChoices {
     private var _launcher as TrainingLauncher;
-    private var _home as RunHome;
     private var _day as Dictionary;
     private var _name as String;
     private var _hasSets as Boolean;
 
-    function initialize(launcher as TrainingLauncher, home as RunHome, day as Dictionary, nav as RunNav) {
+    function initialize(launcher as TrainingLauncher, day as Dictionary, nav as RunNav) {
         RunChoices.initialize(nav);
         _launcher = launcher;
-        _home = home;
         _day = day;
         var open = launcher.activeName();
         _name = open == null ? "" : open as String;
@@ -413,10 +411,10 @@ class OpenTrainingChoices extends RunChoices {
     function onChoose(index as Number) as Void {
         _nav.pop();
         if (index == 0) {
-            open(null);
+            _launcher.begin(null);
         } else if (_hasSets && index == 1) {
             _launcher.saveOpen();
-            open(_day);
+            _launcher.begin(_day);
         } else {
             Ask.discard(Rez.Strings.PromptDiscard, method(:onAnswer));
         }
@@ -425,12 +423,7 @@ class OpenTrainingChoices extends RunChoices {
     function onAnswer(yes as Boolean) as Void {
         if (yes) {
             _launcher.discardOpen();
-            open(_day);
+            _launcher.begin(_day);
         }
-    }
-
-    hidden function open(day as Dictionary or Null) as Void {
-        _home.forgetSelection();
-        _launcher.begin(day);
     }
 }

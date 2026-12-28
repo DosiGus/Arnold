@@ -171,17 +171,18 @@ function aRoutineLostInTheMiddleIsQueuedOnceAsEndedEarly(logger as Logger) as Bo
 function aSentMorningRoutineLeavesTheTopOfTheStartScreen(logger as Logger) as Boolean {
     var rig = MobHomeRig.rigWithRun();
     var cache = MobHomeRig.load(rig, [MobHomeRig.morning(false)] as Array);
-    Test.assert(MobHomeRig.rows(rig)[0].morning);
+    Test.assert(rig.card().morning);
     var outbox = new MobilityOutbox(rig.plan.pairing.store);
     var sender = new MobilitySender(rig.plan.pairing.client, outbox, cache, rig.plan.pairing.clock, new CallCounter().method(:onCall));
     var result = new MobSendRig().result(MobHomeRig.morning(false)["id"] as String, 1);
     result["workout_date_local"] = rig.TODAY;
     outbox.addResult(result, rig.plan.pairing.clock.now);
     sender.sendAll();
-    Test.assert(MobHomeRig.rows(rig)[0].morning);                                   // not yet: it waits for the answer
+    Test.assert(rig.card().morning);                                   // not yet: it waits for the answer
     rig.plan.pairing.transport.respond(201, { "workout_id" => "w1", "replayed" => false });
+    Test.assert(!rig.card().morning);                                               // done: the card goes on, the list ticks it
     var rows = MobHomeRig.rows(rig);
-    Test.assert(!rows[0].morning);                                                  // done: the routine does not stay on top
+    Test.assert(rows[MobHomeRig.indexOfKind(rows, HomeStop.STOP_MOBILITY)].done);
     return true;
 }
 

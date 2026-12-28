@@ -477,7 +477,7 @@ module CardGalleryFaces {
             var morning = new HomeStop(HomeStop.STOP_MOBILITY, "m1", "").with("Hüfte und Rücken", 10);
             HomeCards.timed(f, HomeScreen.text(Rez.Strings.CardMorning), morning);
         } else if (index == 3) {
-            HomeCards.word(f, HomeScreen.text(Rez.Strings.HomeFreeRun), HomeScreen.text(Rez.Strings.HomeFreeZone2));
+            HomeCards.word(f, HomeScreen.text(Rez.Strings.CardRun), HomeScreen.text(Rez.Strings.HomeFreeZone2));
             HomeCards.pendingLine(f, 1);
             f.page = 3;
         } else {

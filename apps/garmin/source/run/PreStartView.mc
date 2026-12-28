@@ -241,7 +241,9 @@ module PreStartScreen {
         if (minutes != null) {
             name += " · " + Lang.format(HomeScreen.text(Rez.Strings.HomeMinutes), [minutes as Number]);
         }
-        out.add(new PairingLine(kindText(request), Graphics.FONT_TINY, Instrument.LABEL).skippable());
+        if (request.mode != PreStartRequest.MODE_FREE) {
+            out.add(new PairingLine(kindText(request), Graphics.FONT_TINY, Instrument.LABEL).skippable());
+        }
         out.add(new PairingLine(PairingLayout.ellipsize(dc, name, Graphics.FONT_TINY, PairingLayout.textWidth(dc)), Graphics.FONT_TINY, Graphics.COLOR_WHITE));
         out.add(new PairingLine(environmentText(model.environment), Graphics.FONT_MEDIUM, Graphics.COLOR_WHITE));
         out.add(new PairingLine(gpsText(model, quality) + " · " + heartText(request, heartRate), Graphics.FONT_TINY, gpsColor(model, quality)).shrinks(Graphics.FONT_XTINY));
@@ -270,13 +272,13 @@ module PreStartScreen {
         return HomeScreen.text(ids[kind]);
     }
 
-    // The name of the prescription, or "Open" / "Zone 2" for a free run.
+    // The name of the prescription, or "Free run" / "Zone 2" for a free run.
     function nameText(request as PreStartRequest) as String {
         if (request.mode == PreStartRequest.MODE_PLANNED) {
             var body = request.prescription;
             return body == null ? "" : (body as Dictionary)["n"] as String;
         }
-        return HomeScreen.text(request.mode == PreStartRequest.MODE_ZONE2 ? Rez.Strings.HomeFreeZone2 : Rez.Strings.HomeFreeOpen);
+        return HomeScreen.text(request.mode == PreStartRequest.MODE_ZONE2 ? Rez.Strings.HomeFreeZone2 : Rez.Strings.RunType13);
     }
 
     function environmentText(environment as Number) as String {

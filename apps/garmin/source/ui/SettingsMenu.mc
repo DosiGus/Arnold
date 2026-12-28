@@ -1,24 +1,46 @@
 import Toybox.Lang;
 import Toybox.WatchUi;
 
-// Settings on the watch (GAR-B3-08, RUN-025): vibration, tone and the warning before the end of a
-// rest, then the kilometre signal, auto pause and heart rate alarms of runs, each on or off.
+// The settings (GAR-B3-08, RUN-025) in groups: signals (vibration, tone, the warning before the end of a rest), run
+// (kilometre signal, auto pause, heart rate alarms) and the account (send now, sign out).
 // A switch is saved the moment it is pressed.
 module SettingsMenu {
-    function build(settings as Settings) as WatchUi.Menu2 {
-        var menu = new WatchUi.Menu2({ :title => WatchUi.loadResource(Rez.Strings.MenuSettings) as String });
-        var labels = { :on => WatchUi.loadResource(Rez.Strings.SetOn) as String, :off => WatchUi.loadResource(Rez.Strings.SetOff) as String };
-        menu.addItem(new WatchUi.ToggleMenuItem(WatchUi.loadResource(Rez.Strings.SetVibration) as String, { :enabled => labels[:on], :disabled => labels[:off] }, Settings.VIBRATION, settings.isOn(Settings.VIBRATION), null));
-        menu.addItem(new WatchUi.ToggleMenuItem(WatchUi.loadResource(Rez.Strings.SetTone) as String, { :enabled => labels[:on], :disabled => labels[:off] }, Settings.TONE, settings.isOn(Settings.TONE), null));
-        menu.addItem(new WatchUi.ToggleMenuItem(WatchUi.loadResource(Rez.Strings.SetWarning) as String, { :enabled => labels[:on], :disabled => labels[:off] }, Settings.WARNING, settings.isOn(Settings.WARNING), null));
-        menu.addItem(new WatchUi.ToggleMenuItem(WatchUi.loadResource(Rez.Strings.SetKmSignal) as String, { :enabled => labels[:on], :disabled => labels[:off] }, Settings.KM_SIGNAL, settings.isOn(Settings.KM_SIGNAL), null));
-        menu.addItem(new WatchUi.ToggleMenuItem(WatchUi.loadResource(Rez.Strings.SetAutoPause) as String, { :enabled => labels[:on], :disabled => labels[:off] }, Settings.AUTO_PAUSE, settings.isOn(Settings.AUTO_PAUSE), null));
-        menu.addItem(new WatchUi.ToggleMenuItem(WatchUi.loadResource(Rez.Strings.SetHrAlarms) as String, { :enabled => labels[:on], :disabled => labels[:off] }, Settings.HR_ALARMS, settings.isOn(Settings.HR_ALARMS), null));
+    function root(account as String) as WatchUi.Menu2 {
+        var menu = new WatchUi.Menu2({ :title => HomeScreen.text(Rez.Strings.MenuSettings) });
+        menu.addItem(new WatchUi.MenuItem(HomeScreen.text(Rez.Strings.SetSignals), null, :signals, null));
+        menu.addItem(new WatchUi.MenuItem(HomeScreen.text(Rez.Strings.CardRun), null, :run, null));
+        menu.addItem(new WatchUi.MenuItem(HomeScreen.text(Rez.Strings.SetAccount), account, :account, null));
         return menu;
     }
 
-    function open(settings as Settings) as Void {
-        WatchUi.pushView(build(settings), new SettingsDelegate(settings), WatchUi.SLIDE_LEFT);
+    function signals(settings as Settings) as WatchUi.Menu2 {
+        var menu = new WatchUi.Menu2({ :title => HomeScreen.text(Rez.Strings.SetSignals) });
+        toggle(menu, settings, Rez.Strings.SetVibration, Settings.VIBRATION);
+        toggle(menu, settings, Rez.Strings.SetTone, Settings.TONE);
+        toggle(menu, settings, Rez.Strings.SetWarning, Settings.WARNING);
+        return menu;
+    }
+
+    function run(settings as Settings) as WatchUi.Menu2 {
+        var menu = new WatchUi.Menu2({ :title => HomeScreen.text(Rez.Strings.CardRun) });
+        toggle(menu, settings, Rez.Strings.SetKmSignal, Settings.KM_SIGNAL);
+        toggle(menu, settings, Rez.Strings.SetAutoPause, Settings.AUTO_PAUSE);
+        toggle(menu, settings, Rez.Strings.SetHrAlarms, Settings.HR_ALARMS);
+        return menu;
+    }
+
+    function account(pending as Number) as WatchUi.Menu2 {
+        var menu = new WatchUi.Menu2({ :title => HomeScreen.text(Rez.Strings.SetAccount) });
+        if (pending > 0) {
+            menu.addItem(new WatchUi.MenuItem(HomeScreen.text(Rez.Strings.MenuSendNow), null, :sendNow, null));
+        }
+        menu.addItem(new WatchUi.MenuItem(HomeScreen.text(Rez.Strings.MenuSignOut), null, :signOut, null));
+        return menu;
+    }
+
+    function toggle(menu as WatchUi.Menu2, settings as Settings, label as ResourceId, id as String) as Void {
+        var words = { :enabled => HomeScreen.text(Rez.Strings.SetOn), :disabled => HomeScreen.text(Rez.Strings.SetOff) };
+        menu.addItem(new WatchUi.ToggleMenuItem(HomeScreen.text(label), words, id, settings.isOn(id), null));
     }
 }
 

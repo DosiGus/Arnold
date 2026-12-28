@@ -27,8 +27,11 @@ class FakeRunNav extends RunNav {
     var guided as Array<Dictionary> = [] as Array<Dictionary>;
     var done as (Method() as Void) or Null = null;
 
+    var replaced as RunChoices or Null = null;
+
     function replaceChoices(list as RunChoices) as Void {
         calls.add("replace");
+        replaced = list;
     }
 
     function guide(part as Dictionary, finished as Method() as Void, ticker as RunTicker or Null, muted as Boolean) as Void {

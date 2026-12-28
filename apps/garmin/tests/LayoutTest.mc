@@ -315,26 +315,28 @@ module HomeRig {
         return runs;
     }
 
-    // every card draws, the shown card is the selected row, "Free run" is one of the cards
+    // the card and every entry of the list draw; "Run: free" is always one of them, the settings come last
     function ok(dc as Dc, rig as RunRig, tag as String) as Boolean {
         var picker = new SessionPicker();
         var now = rig.plan.pairing.clock.nowSeconds();
-        var rows = rig.home.stops(rig.plan.sync, picker);
-        var free = false;
-        for (var i = 0; i < rows.size(); i++) {
-            var card = HomeCards.face(rows[i], rig.plan.sync, picker, now, 2);
+        for (var pending = 0; pending < 3; pending += 2) {
+            var card = HomeCards.card(rig.plan.sync, rig.home, picker, now, pending, 0);
             Instrument.draw(dc, card);
-            var texts = HomeCards.joined(card);
-            Test.assertMessage(texts.length() > 0, tag + " card " + i + " has text");
-            if (texts.find("Frei") != null || texts.find("Open") != null) {
-                free = true;
-            }
+            Test.assertMessage(HomeCards.joined(card).length() > 0 && card.more != null, tag + " card has text");
         }
-        var shown = HomeCards.selected(rig.plan.sync, rig.home, picker, now, 0);
-        Instrument.draw(dc, shown);
-        Test.assertMessage(shown.pages == rows.size(), tag + " one dot per row");
-        Test.assertMessage(shown.page == rig.home.selectedIndex(rows, rig.plan.sync), tag + " the selected row is shown");
-        Test.assertMessage(free, tag + " free run card on " + dc.getWidth() + " px");
+        var keys = new RunKeys(rig);
+        keys.use(rig.home);
+        keys.down();
+        var list = keys.open as RunChoices;
+        var view = list.view() as ListChoiceView;
+        var labels = list.labels();
+        for (var i = 0; i < labels.size(); i++) {
+            Test.assertMessage(labels[i].length() > 0, tag + " entry " + i + " has text");
+            view.onUpdate(dc);
+            view.move(1);
+        }
+        Test.assertMessage(labels.indexOf(HomeScreen.text(Rez.Strings.HomeRowFree)) >= 0, tag + " free run on " + dc.getWidth() + " px");
+        Expect.equal(labels[labels.size() - 1], HomeScreen.text(Rez.Strings.MenuSettings));
         return true;
     }
 }
@@ -354,17 +356,10 @@ function startScreenFitsTheDisplayWithRunsPlanAndWithout(logger as Logger) as Bo
     runs.add(many.entry("r9", 0, "Langer Lauf", null, 1));
     Test.assert(many.cache.putUpcoming(many.upcoming(runs, true), many.plan.pairing.clock.now, 0));
     Test.assert(HomeRig.ok(dc, many, "three runs"));
-    // a run that was cut off as the first row, with three runs, long names and the pending line
+    // a run that was cut off, with three runs, long names and the pending line
     many.home.journal = new RunSim(null, 0, false).parts.journal;
-    var cut = many.home.stops(many.plan.sync, new SessionPicker());
-    Test.assertEqual(cut[0].kind, HomeStop.STOP_RUN_RESUME);
-    Test.assert(HomeRig.ok(dc, many, "resume row"));
-    // moving down through every row keeps the screen valid
-    var rows = many.home.stops(many.plan.sync, new SessionPicker());
-    for (var i = 0; i < rows.size(); i++) {
-        many.home.move(rows, many.plan.sync, 1);
-        Test.assert(HomeRig.ok(dc, many, "selection " + i));
-    }
+    Test.assertEqual(many.card().kind, HomeStop.STOP_RUN_RESUME);
+    Test.assert(HomeRig.ok(dc, many, "resume card"));
     // the plan only (no run), no plan and offline, no plan and setup open
     var planOnly = new RunRig();
     planOnly.plan.loadAll();
@@ -389,12 +384,12 @@ function startScreenCutsLongRunNamesAndKeepsUmlauts(logger as Logger) as Boolean
     var rig = new RunRig();
     rig.plan.loadAll();
     Test.assert(rig.cache.putUpcoming(rig.upcoming(HomeRig.entries(rig, 1, HomeRig.LONG_RUN), true), rig.plan.pairing.clock.now, 0));
-    var rows = rig.home.stops(rig.plan.sync, new SessionPicker());
+    var rows = rig.home.today(rig.plan.sync, new SessionPicker());
     var found = false;
     for (var i = 0; i < rows.size(); i++) {
         if (rows[i].kind == HomeStop.STOP_RUN) {
             found = true;
-            var card = HomeCards.face(rows[i], rig.plan.sync, new SessionPicker(), 0, 0);
+            var card = HomeCards.face(rows[i], rig.plan.sync, new SessionPicker(), 0);
             Test.assert(card.sub != null && (card.sub as String).equals(HomeRig.LONG_RUN));   // the card holds the whole name
             var width = Instrument.scale(dc, Instrument.CARD_TITLE_WIDTH);
             var shown = Instrument.fitText(dc, card.sub as String, Graphics.FONT_SMALL, Graphics.FONT_TINY, width);
@@ -447,29 +442,17 @@ function thePreStartScreenFitsOnEveryDisplay(logger as Logger) as Boolean {
     return true;
 }
 
-// The settings menu shows all six switches on every display (the menu scrolls: the count is what counts).
-(:test)
-function theSettingsMenuHasAllSixSwitches(logger as Logger) as Boolean {
-    var menu = SettingsMenu.build(new Settings(TestAccount.store()));
-    var count = 0;
-    while (menu.getItem(count) != null) {
-        count++;
-    }
-    Test.assertEqual(count, 6);
-    return true;
-}
-
-// MOB-008: the start screen with the mobility rows. The morning routine comes first, today's entries after the runs,
-// the row "Mobility" when more entries wait; everything fits every display and long names are cut.
+// MOB-008: the start screen with the mobility rows. The open morning routine is the card, today's routines
+// are in the list after the runs, then the entry "Mobility"; everything fits every display and long names are cut.
 (:test)
 function startScreenFitsWithMobilityAndHasNoCommaOrLargeLitArea(logger as Logger) as Boolean {
     var dc = LayoutRig.dc();
     var rig = MobHomeRig.rigWithRun();
     MobHomeRig.load(rig, [MobHomeRig.morning(false)] as Array);
     var rows = MobHomeRig.rows(rig);
-    Expect.equal(rows[0].kind, HomeStop.STOP_MOBILITY);
-    Expect.equal(rows[1].kind, HomeStop.STOP_STRENGTH);
-    Test.assert(rows[0].morning && rig.home.selectedStop(rows, rig.plan.sync).morning);
+    Expect.equal(rows[0].kind, HomeStop.STOP_STRENGTH);
+    Expect.equal(rows[2].kind, HomeStop.STOP_MOBILITY);
+    Test.assert(rows[2].morning && rig.card().morning);
     Test.assert(HomeRig.ok(dc, rig, "morning+strength+run"));
     // long names, a routine after the strength session and one for another day (the row "Mobility"), a run cut off
     var more = MobHomeRig.rigWithRun();
@@ -477,13 +460,10 @@ function startScreenFitsWithMobilityAndHasNoCommaOrLargeLitArea(logger as Logger
     more.home.journal = new RunSim(null, 0, false).parts.journal;
     var all = MobHomeRig.rows(more);
     Expect.equal(MobHomeRig.count(all, HomeStop.STOP_MOBILITY), 2);
-    for (var i = 0; i < all.size(); i++) {
-        more.home.move(all, more.plan.sync, 1);
-        Test.assert(HomeRig.ok(dc, more, "mobility selection " + i));
-    }
+    Test.assert(HomeRig.ok(dc, more, "long mobility names"));
     var cut = false;
     for (var j = 0; j < all.size(); j++) {
-        var card = HomeCards.face(all[j], more.plan.sync, new SessionPicker(), 0, 0);
+        var card = HomeCards.face(all[j], more.plan.sync, new SessionPicker(), 0);
         Test.assertMessage(card.hero == null || (card.hero as String).find(",") == null, "no comma in the big number");   // the number font has none
         if (all[j].kind == HomeStop.STOP_MOBILITY && card.sub != null && (card.sub as String).equals(MobHomeRig.LONG_NAME)) {
             var width = Instrument.scale(dc, Instrument.CARD_TITLE_WIDTH);
@@ -513,9 +493,9 @@ function startScreenMorningRuleFollowsTheLocalTime(logger as Logger) as Boolean 
         MobHomeRig.load(rig, [MobHomeRig.morning(false)] as Array);
         var rows = MobHomeRig.rows(rig);
         var expected = check[1] as Boolean;
-        Expect.equal(rows[0].morning, expected);
-        Expect.equal(MobHomeRig.count(rows, HomeStop.STOP_MOBILITY), 1);   // out of the morning it is a normal row of today
-        var selected = rig.home.selectedStop(rows, rig.plan.sync);
+        Expect.equal(rows[2].morning, expected);
+        Expect.equal(MobHomeRig.count(rows, HomeStop.STOP_MOBILITY), 1);   // out of the morning it is a normal entry of today
+        var selected = rig.card();
         Test.assert(expected ? selected.morning : selected.kind == HomeStop.STOP_RUN);
     }
     var rig = new RunRig();                                // local time, not UTC: 02:00 UTC is 04:00 at +02:00
@@ -523,9 +503,9 @@ function startScreenMorningRuleFollowsTheLocalTime(logger as Logger) as Boolean 
     MobHomeRig.setTime(rig, 2 * 3600);
     rig.plan.pairing.clock.offsetMinutes = 120;
     MobHomeRig.load(rig, [MobHomeRig.morning(false)] as Array);
-    Test.assert(MobHomeRig.rows(rig)[0].morning);
+    Test.assert(rig.card().morning);
     MobHomeRig.setTime(rig, 2 * 3600 - 1);
-    Test.assert(!MobHomeRig.rows(rig)[0].morning);
+    Test.assert(!rig.card().morning);
     return true;
 }
 
@@ -534,21 +514,20 @@ function startScreenMorningRoutineIsNotOnTopWhenDoneOrNotToday(logger as Logger)
     var served = MobHomeRig.rigWithRun();                  // done by the server (dn), the list is of today
     MobHomeRig.load(served, [MobHomeRig.morning(true)] as Array);
     var rows = MobHomeRig.rows(served);
-    Test.assert(!rows[0].morning);
-    Expect.equal(rows[0].kind, HomeStop.STOP_STRENGTH);
-    Expect.equal(served.home.selectedStop(rows, served.plan.sync).kind, HomeStop.STOP_RUN);
+    Test.assert(rows[2].done && !rows[2].morning);         // it stays in the list, with a tick
+    Expect.equal(served.card().kind, HomeStop.STOP_RUN);
     var local = MobHomeRig.rigWithRun();                   // done on this watch (dn is still false)
     MobHomeRig.load(local, [MobHomeRig.morning(false)] as Array);
-    Test.assert(MobHomeRig.rows(local)[0].morning);
+    Test.assert(local.card().morning);
     var written = [new MobilityRig().id(1)] as Array<Application.Storage.ValueType>;
     local.plan.pairing.store.setValue(StoreKeys.mobDone(local.TODAY), written as Application.Storage.ValueType);
-    Test.assert(!MobHomeRig.rows(local)[0].morning);
+    Test.assert(!local.card().morning);
     var old = MobHomeRig.rigWithRun();                     // dn of an old list does not count
     MobHomeRig.loadFor(old, [MobHomeRig.morning(true)] as Array, "2026-11-13");
-    Test.assert(MobHomeRig.rows(old)[0].morning);
+    Test.assert(old.card().morning);
     var monday = MobHomeRig.rigWithRun();                  // Mondays only: no morning routine on a Saturday
     MobHomeRig.load(monday, [MobHomeRig.entry(1, "m", "Morgenroutine", 1, null, false)] as Array);
-    Test.assert(!MobHomeRig.rows(monday)[0].morning);
+    Test.assert(!monday.card().morning);
     return true;
 }
 
@@ -560,12 +539,11 @@ function startScreenShowsAnAfterStrengthRoutineOnlyOnTheMatchingStrengthDay(logg
     var rows = MobHomeRig.rows(match);
     Expect.equal(MobHomeRig.count(rows, HomeStop.STOP_MOBILITY), 1);
     Expect.equal(rows[MobHomeRig.indexOfKind(rows, HomeStop.STOP_MOBILITY)].id, id);
-    Expect.equal(MobHomeRig.count(rows, HomeStop.STOP_MOBILITY_PICK), 0);
     var other = MobHomeRig.rigWithRun();                   // another session: not today, "Mobility" keeps it reachable
     MobHomeRig.load(other, [MobHomeRig.entry(2, "s", "Nach Kraft", 127, "d1", false)] as Array);
     var otherRows = MobHomeRig.rows(other);
     Expect.equal(MobHomeRig.count(otherRows, HomeStop.STOP_MOBILITY), 0);
-    Expect.equal(MobHomeRig.count(otherRows, HomeStop.STOP_MOBILITY_PICK), 1);
+    Expect.equal(MobHomeRig.count(other.list(), HomeStop.STOP_MOBILITY_PICK), 1);
     var bare = new RunRig();                               // no plan on the watch: the strength day is unknown
     bare.plan.begin();
     bare.plan.exhaustRetries();
@@ -575,32 +553,22 @@ function startScreenShowsAnAfterStrengthRoutineOnlyOnTheMatchingStrengthDay(logg
 }
 
 (:test)
-function startScreenHasTheMobilityRowOnlyWithFurtherEntries(logger as Logger) as Boolean {
+function theListHasTheMobilityEntryWheneverThePlanHasRoutines(logger as Logger) as Boolean {
     var rig = MobHomeRig.rigWithRun();
-    MobHomeRig.load(rig, [MobHomeRig.entry(1, "s", "Hüfte", 127, null, false), MobHomeRig.entry(2, "s", "Nach Kraft", 127, "d2", false)] as Array);
-    var rows = MobHomeRig.rows(rig);
-    Expect.equal(MobHomeRig.count(rows, HomeStop.STOP_MOBILITY), 2);      // everything is on today: no extra row
-    Expect.equal(MobHomeRig.count(rows, HomeStop.STOP_MOBILITY_PICK), 0);
     MobHomeRig.load(rig, [MobHomeRig.entry(1, "s", "Hüfte", 127, null, false), MobHomeRig.entry(3, "s", "Montag", 1, null, false)] as Array);
-    var more = MobHomeRig.rows(rig);                       // one more for another day: the row "Mobility" after today's entries
-    Expect.equal(MobHomeRig.count(more, HomeStop.STOP_MOBILITY_PICK), 1);
-    var pick = MobHomeRig.indexOfKind(more, HomeStop.STOP_MOBILITY_PICK);
-    Test.assert(MobHomeRig.indexOfKind(more, HomeStop.STOP_MOBILITY) > MobHomeRig.indexOfKind(more, HomeStop.STOP_RUN));
-    Expect.equal(MobHomeRig.indexOfKind(more, HomeStop.STOP_MOBILITY) + 1, pick);
-    Expect.equal(more[pick + 1].kind, HomeStop.STOP_ZONE2);
-    Expect.equal(more[pick].text, HomeScreen.text(Rez.Strings.HomeMobPick));
-    var noRun = new RunRig();                              // without a run today the entries come before the free runs
-    noRun.plan.loadAll();
-    MobHomeRig.load(noRun, [MobHomeRig.entry(1, "s", "Hüfte", 127, null, false), MobHomeRig.entry(3, "s", "Montag", 1, null, false)] as Array);
-    var last = MobHomeRig.rows(noRun);
-    Expect.equal(last[last.size() - 3].kind, HomeStop.STOP_MOBILITY_PICK);
-    Expect.equal(last[last.size() - 2].kind, HomeStop.STOP_FREE);
-    // without a loader and with an empty list the rows are as before
+    var rows = rig.list();
+    Expect.equal(MobHomeRig.count(rows, HomeStop.STOP_MOBILITY), 1);      // today's by name
+    var pick = MobHomeRig.indexOfKind(rows, HomeStop.STOP_MOBILITY_PICK);   // all of them, at the fixed place
+    Expect.equal(rows[pick].text, HomeScreen.text(Rez.Strings.HomeMobPick));
+    Expect.equal(rows[pick - 1].kind, HomeStop.STOP_ZONE2);
+    Expect.equal(rows[pick + 1].kind, HomeStop.STOP_SETTINGS);
+    // without a loader and with an empty list there is none
     var plain = MobHomeRig.rigWithRun();
-    var before = MobHomeRig.rows(plain).size();
+    var before = plain.list().size();
     Expect.equal(plain.home.mobilityStops(plain.plan.sync).size(), 0);
     MobHomeRig.load(plain, [] as Array);
-    Expect.equal(MobHomeRig.rows(plain).size(), before);
+    Expect.equal(plain.list().size(), before);
+    Expect.equal(MobHomeRig.count(plain.list(), HomeStop.STOP_MOBILITY_PICK), 0);
     return true;
 }
 
