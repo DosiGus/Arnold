@@ -48,6 +48,7 @@ export const TOOL_PRESENTATION: Readonly<Record<string, ToolPresentation>> = {
   get_arnold_exercise_progress: read("Übungsverlauf laden"),
   get_health_data: read("Gesundheitsdaten laden"),
   find_exercises: read("Übung im Katalog suchen"),
+  get_coaching_knowledge: read("Trainingswissen nachschlagen"),
 
   // Training
   get_next_workout: read("Nächstes Training laden"),

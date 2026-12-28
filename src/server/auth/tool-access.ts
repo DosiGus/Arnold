@@ -50,6 +50,8 @@ export const TOOL_ACCESS: Readonly<Record<string, ToolAccessClass>> = {
   get_arnold_dashboard: "AUTHENTICATED_READ",
   get_arnold_workouts: "AUTHENTICATED_READ",
   get_arnold_exercise_progress: "AUTHENTICATED_READ",
+  // mcp-knowledge.ts: Arnold's own rules, no user data.
+  get_coaching_knowledge: "AUTHENTICATED_READ",
   // Search in the caller's own exercise catalog.
   find_exercises: "AUTHENTICATED_READ",
   // Health Data card (app only): the caller's own daily Garmin values, only
