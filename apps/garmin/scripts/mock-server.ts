@@ -120,6 +120,24 @@ function loadFixtures(dir: string) {
   };
 }
 
+/** The 30 minute routine of the fixture cut to the minutes of its entry, with the server's 5 s between two exercises and
+ * 3 s between two sides (MOBILITY_TRANSITION_S, MOBILITY_SIDE_SWITCH_S), so card and list of the watch agree. */
+function shortened(routine: Json, item: Json): Json {
+  const ex: Json[] = [];
+  let total = 0;
+  for (const exercise of routine.ex as Json[]) {
+    const sides = Number(exercise.s);
+    const more =
+      Number(exercise.t) * sides +
+      (sides === 2 ? 3 : 0) +
+      (ex.length > 0 ? 5 : 0);
+    if (total + more > Number(item.m) * 60) break;
+    total += more;
+    ex.push(exercise);
+  }
+  return { ...routine, id: item.id, tot: total, ex };
+}
+
 /** Mobility list and routines from the fixtures (MOB-008): null without the fixtures. */
 function mockMobility(fixtures: ReturnType<typeof loadFixtures>) {
   if (!fixtures.mobilityToday || !fixtures.mobilityRoutine) return null;
@@ -136,7 +154,7 @@ function mockMobility(fixtures: ReturnType<typeof loadFixtures>) {
   const routines = new Map<string, Json>(
     items.map((item) => [
       String(item.id),
-      { ...fixtures.mobilityRoutine, id: item.id },
+      shortened(fixtures.mobilityRoutine!, item),
     ]),
   );
   return { list, routines };
@@ -646,7 +664,10 @@ function route(
     const sessionUuid = decodeURIComponent(health[1]!);
     if (!state.healthConsent)
       return fail("CONSENT_REQUIRED", "Keine Einwilligung für Messwerte.");
-    if (!state.workoutSessions.has(sessionUuid))
+    if (
+      !state.workoutSessions.has(sessionUuid) &&
+      !state.runSessions.has(sessionUuid)
+    )
       return fail("WORKOUT_PENDING", "Training noch nicht gespeichert.");
     state.health.set(sessionUuid, body ?? {});
     return {
@@ -1069,7 +1090,8 @@ async function selfTest(port: number, fixturesDir: string) {
     mobRoutine.status === 200 &&
       mobRoutine.etag === `"${String(mobItems[0]!.tag)}"` &&
       mobRoutine.body?.id === mobItems[0]!.id &&
-      Array.isArray(mobRoutine.body?.ex),
+      Array.isArray(mobRoutine.body?.ex) &&
+      Number(mobRoutine.body?.tot) <= Number(mobItems[0]!.m) * 60,
   );
   check(
     "Mobility: 304 mit If-None-Match",
