@@ -9,6 +9,7 @@ import Toybox.Lang;
 //   hout:<id>    { "u": uuid, "b": request, "t": saved at, "n": tries, "o": account stamp }
 class HealthOutbox extends OwnedOutbox {
     const STALE_AFTER_S as Number = 14 * 24 * 3600;
+    const RENEW_AFTER_S as Number = 24 * 3600;
 
     function initialize(store as KeyValueStore) {
         OwnedOutbox.initialize(store);
@@ -48,14 +49,30 @@ class HealthOutbox extends OwnedOutbox {
         }
     }
 
-    // Entries older than 14 days are dropped, whoever they belong to: the values lose their meaning.
+    // Entries older than 14 days are dropped, whoever they belong to: the values lose their meaning. Not while their
+    // training still waits on the watch: the server takes the values only after it, so the 14 days begin once it is gone.
     function prune(now as Number) as Void {
         var all = rawIds();
         for (var i = 0; i < all.size(); i++) {
             var entry = get(all[i]);
-            if (entry == null || now - ((entry as Dictionary)["t"] as Number) >= STALE_AFTER_S) {
+            if (entry == null) {
+                remove(all[i]);
+                continue;
+            }
+            var age = now - ((entry as Dictionary)["t"] as Number);
+            if (trainingWaits(all[i])) {
+                if (age >= RENEW_AFTER_S) {
+                    (entry as Dictionary)["t"] = now;
+                    update(all[i], entry as Dictionary);
+                }
+            } else if (age >= STALE_AFTER_S) {
                 remove(all[i]);
             }
         }
+    }
+
+    // The strength or cardio workout or the run of these values is still in its outbox (of any account).
+    hidden function trainingWaits(id as String) as Boolean {
+        return new Outbox(_store).contains(id) || new RunOutbox(_store).contains(id);
     }
 }

@@ -431,7 +431,10 @@ function healthValuesOfAnotherAccountSurviveAMissingConsentAndGrowOld(logger as 
     var mine = rig.strength();
     rig.health.clear();                              // B has no consent: only B's values go
     Test.assert(rig.health.contains(w) && !rig.health.contains(mine));
-    rig.health.prune(rig.clock.now + 14 * 86400);    // too old: gone, whoever they belong to
+    rig.health.prune(rig.clock.now + 14 * 86400);    // its workout still waits for A: the values stay
+    Test.assert(rig.health.contains(w));
+    new Outbox(rig.store).remove(w);
+    rig.health.prune(rig.clock.now + 28 * 86400);    // without it too old: gone, whoever they belong to
     Test.assert(!rig.health.contains(w));
     return true;
 }

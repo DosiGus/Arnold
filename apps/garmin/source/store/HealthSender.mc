@@ -106,8 +106,13 @@ class HealthSender {
         }
     }
 
-    // The workout sender is about to send: a waiting health request steps aside.
+    // The workout sender is about to send: a waiting health request steps aside. The values of a workout that waited for
+    // weeks are renewed now, before it leaves its outbox.
     function cancel() as Void {
+        try {
+            _health.prune(_clock.nowSeconds());
+        } catch (e) {
+        }
         var request = _current;
         _current = null;
         if (request != null) {
