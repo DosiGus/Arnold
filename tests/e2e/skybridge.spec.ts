@@ -811,6 +811,17 @@ test("current performance is set with wheels, without a keyboard", async ({
   // A scroll, as a swipe ends, moves the figure too.
   await kg.evaluate((e) => (e.scrollTop += 36 * 4));
   await expect(kg).toHaveAttribute("aria-valuenow", "72.5");
+  // One row on and back before the card draws again: the marked row is the
+  // one in the middle (Kevin 28.12.2026).
+  await kg.evaluate(async (e) => {
+    for (const by of [36, -36]) {
+      e.scrollTop += by;
+      e.dispatchEvent(new Event("scroll"));
+    }
+    await new Promise((done) => setTimeout(done, 600));
+  });
+  await expect(kg).toHaveAttribute("aria-valuenow", "72.5");
+  expect(await kg.evaluate((e) => Math.round(e.scrollTop / 36))).toBe(28);
   const reps = app.getByRole("spinbutton", {
     name: "Kniebeuge: Wiederholungen",
   });

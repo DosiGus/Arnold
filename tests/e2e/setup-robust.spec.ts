@@ -854,7 +854,7 @@ test("R2-K 10: without any goal the box 'Deine Ziele' stays and says why", async
     ).toBeVisible();
     await expect(
       app.getByText(
-        "Für Ziele fehlt deine aktuelle Leistung. Trage sie unter „Angaben ändern“ nach.",
+        "Für Zielvorschläge fehlt deine aktuelle Leistung. Trage sie unter „Angaben ändern“ nach.",
       ),
     ).toBeVisible();
     expect(errors).toEqual([]);

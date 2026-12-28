@@ -1,7 +1,7 @@
 /**
  * The setup card against what goes wrong around it: a host that delivers the
  * opening result in parts, a value the app changed under the wheel, a second
- * tap after "Weiter", a question passed over, a goal asked for in the chat
+ * tap after "Weiter", a question passed over, a goal added on the plan card
  * and answers kept after a "no".
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -11,6 +11,7 @@ import { openingResultOf } from "../src/views/arnold-client";
 import { EMPTY, viewOf } from "../src/views/demo/model";
 import {
   addedGoalText,
+  proposalSessionsOf,
   cardProfileOf,
   cardViewOf,
   patchOf,
@@ -24,6 +25,12 @@ import {
   wheelIndexOf,
   wheelSync,
 } from "../src/views/onboarding/wheel";
+import {
+  addedGoalOf,
+  goalExercises,
+  withAddedGoal,
+} from "../src/views/model/setup-goal-form";
+import { AddedGoalSchema } from "../src/shared/onboarding-contract";
 import { mergeProfile } from "../src/shared/onboarding-profile";
 import { emptyProfile } from "./helpers/stresstest-plan";
 import { proposedPlan, STRENGTH } from "./helpers/v2-proposal";
@@ -117,6 +124,9 @@ describe("the wheel (B6)", () => {
       sync,
       picked,
       row: () => top / ROW,
+      drift: (i: number) => {
+        top = i * ROW;
+      },
       scrollTo: (i: number) => {
         top = i * ROW;
         sync.scrolled();
@@ -134,14 +144,36 @@ describe("the wheel (B6)", () => {
     expect(w.picked).toEqual([]);
   });
 
-  it("returns to the stored value when the app did not take the choice", async () => {
+  it("keeps the row in the middle when two rows pass before a render", async () => {
+    const w = wheel(14);
+    // Down to 15 and back to 14, the renders come only afterwards.
+    w.scrollTo(15);
+    w.scrollTo(14);
+    expect(w.picked).toEqual([15, 14]);
+    w.sync.show(15);
+    w.sync.show(14);
+    await vi.runAllTimersAsync();
+    expect(w.row()).toBe(14);
+    expect(w.picked.at(-1)).toBe(14);
+  });
+
+  it("is never put back after the user's scrolling, the row counts", async () => {
     const w = wheel(10);
     w.scrollTo(8);
-    expect(w.picked).toEqual([8]);
-    w.sync.show(10);
+    // A value from elsewhere arrives while the wheel still moves.
+    w.sync.show(12);
+    await vi.runAllTimersAsync();
     expect(w.row()).toBe(8);
+    expect(w.picked.at(-1)).toBe(8);
+  });
+
+  it("notices a last movement that came without a scroll event", async () => {
+    const w = wheel(10);
+    w.scrollTo(11);
+    w.sync.show(11);
+    w.drift(10);
     await vi.advanceTimersByTimeAsync(WHEEL_REST_MS);
-    expect(w.row()).toBe(10);
+    expect(w.picked.at(-1)).toBe(10);
   });
 
   it("never moves under the user's scrolling or finger", async () => {
@@ -209,10 +241,10 @@ describe("the step to the next question (B9)", () => {
   });
 });
 
-describe("a goal asked for on the plan card (B3)", () => {
-  it("says that it goes on in the chat and lists what was named", async () => {
+describe("a goal added on the plan card (B3)", () => {
+  it("offers it in the card, not in the chat, and lists what was named", async () => {
     const c = await proposedPlan(STRENGTH);
-    const page = async (goalAsked: boolean) => {
+    const page = async () => {
       const state = await c.state();
       return renderToStaticMarkup(
         <PlanStep
@@ -224,15 +256,12 @@ describe("a goal asked for on the plan card (B3)", () => {
           onConfirm={noop}
           onRebuild={noop}
           onBack={noop}
-          onAskGoal={noop}
-          goalAsked={goalAsked}
         />,
       );
     };
     // Also where Arnold has no goal to suggest.
-    expect(await page(false)).toContain("Ziel hinzufügen");
-    expect(await page(false)).not.toContain("Weiter im Chat");
-    expect(await page(true)).toContain("Weiter im Chat");
+    expect(await page()).toContain("Ziel hinzufügen");
+    expect(await page()).not.toContain("im Chat: Schreib");
     const saved = await c.service.updateProfile({
       request_id: "ziel",
       profile: {
@@ -244,7 +273,65 @@ describe("a goal asked for on the plan card (B3)", () => {
       },
     });
     expect(saved.ok, JSON.stringify(saved.error)).toBe(true);
-    expect(await page(false)).toContain("Kniebeuge: 100 kg");
+    expect(await page()).toContain("Kniebeuge: 100 kg");
+  });
+
+  it("offers the plan's exercises first and every other one in the search", async () => {
+    const c = await proposedPlan(STRENGTH);
+    const sessions = proposalSessionsOf(await c.state());
+    const { inPlan, all } = goalExercises(sessions.values());
+    const planned = [...sessions.values()].flatMap((s) =>
+      s.rows.filter((r) => !r.hold).map((r) => r.exerciseId),
+    );
+    expect(new Set(inPlan.map((e) => e.exercise_id))).toEqual(new Set(planned));
+    const find = (id: string) => all.find((e) => e.exercise_id === id);
+    expect(find("squat")?.weighted).toBe(true);
+    expect(find("push-up")?.weighted).toBe(false);
+    // Seconds are no goal Arnold knows.
+    expect(find("side-plank")).toBeUndefined();
+  });
+
+  it("turns the form into a goal the server takes", () => {
+    const kg = addedGoalOf({ choice: "squat", unit: "kg", target: "102,5" });
+    expect(kg).toEqual({
+      ok: true,
+      goal: {
+        kind: "exercise_load",
+        exercise_id: "squat",
+        target_value: 102.5,
+      },
+    });
+    const run = addedGoalOf({
+      choice: "running",
+      unit: "5 km",
+      target: "25:00",
+    });
+    expect(run).toEqual({
+      ok: true,
+      goal: {
+        kind: "run_time_for_distance",
+        run_distance_m: 5000,
+        target_value: 1500,
+      },
+    });
+    for (const built of [kg, run])
+      if (built.ok) AddedGoalSchema.parse(built.goal);
+    expect(
+      addedGoalOf({ choice: "body_weight", unit: "kg", target: "viel" }).ok,
+    ).toBe(false);
+  });
+
+  it("replaces a goal for the same thing", () => {
+    const squat = (kg: number) => ({
+      kind: "exercise_load" as const,
+      exercise_id: "squat",
+      target_value: kg,
+    });
+    const weight = { kind: "body_weight" as const, target_value: 80 };
+    expect(withAddedGoal([squat(100), weight], squat(110))).toEqual([
+      weight,
+      squat(110),
+    ]);
   });
 
   it("names every kind of goal in words", () => {

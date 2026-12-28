@@ -20,12 +20,7 @@ import {
 } from "react";
 import { ExerciseAlternativesSchema } from "../../shared/exercise-alternatives-contract.js";
 import { useArnoldTool } from "../arnold-client.js";
-import {
-  ExerciseMotion,
-  MotionButton,
-  motionOf,
-  MotionStill,
-} from "../exercise-motion.js";
+import { ExerciseMotion, MotionButton, motionOf } from "../exercise-motion.js";
 import {
   candidatesOf,
   CHOICES_SHOWN,
@@ -317,6 +312,8 @@ export function ExerciseChooser({
   onCancel: () => void;
 }) {
   const [search, setSearch] = useState("");
+  /** The exercise whose animation is open, to look before choosing. */
+  const [looked, setLooked] = useState<string | null>(null);
   const searching = search.trim() !== "" && offered !== undefined;
   const hits = searching ? searchChoices(search, offered, present) : [];
   const list = searching ? hits.slice(0, CHOICES_SHOWN) : suggestions;
@@ -331,6 +328,9 @@ export function ExerciseChooser({
     <div className="flex flex-col gap-2 pt-1 pb-3">
       <p className="m-0 text-sm font-medium">{title}</p>
       {note && <p className="m-0 text-sm text-secondary">{note}</p>}
+      <p className="m-0 text-sm text-secondary">
+        Bild antippen: ansehen. Namen antippen: nehmen.
+      </p>
       <Input
         type="search"
         aria-label="Übung suchen"
@@ -370,21 +370,54 @@ export function ExerciseChooser({
         <ul className="m-0 flex list-none flex-col p-0">
           {list.map((a) => (
             <li key={a.exercise_id}>
-              <button
-                type="button"
-                onClick={() => onPick(a.exercise_id)}
-                className="flex min-h-11 w-full items-center gap-3 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-secondary-soft focus-visible:outline-2 motion-reduce:transition-none"
-              >
-                <MotionStill exerciseId={a.exercise_id} />
-                <span className="flex min-w-0 flex-col">
-                  <span>{a.name_de}</span>
+              {/* The picture shows the exercise, the name takes it. */}
+              <div className="flex items-center gap-1 py-1.5">
+                <MotionButton
+                  exerciseId={a.exercise_id}
+                  name={a.name_de}
+                  open={looked === a.exercise_id}
+                  onToggle={() =>
+                    setLooked((id) =>
+                      id === a.exercise_id ? null : a.exercise_id,
+                    )
+                  }
+                />
+                <button
+                  type="button"
+                  data-choice={a.exercise_id}
+                  onClick={() => onPick(a.exercise_id)}
+                  className="flex min-h-12 min-w-0 flex-1 cursor-pointer flex-col justify-center rounded-lg px-2 text-left transition-colors hover:bg-secondary-soft focus-visible:outline-2 motion-reduce:transition-none"
+                >
+                  <span className="max-w-full break-words">{a.name_de}</span>
                   {a.equipment_label && (
                     <span className="text-xs text-secondary">
                       {a.equipment_label}
                     </span>
                   )}
-                </span>
-              </button>
+                </button>
+              </div>
+              {looked === a.exercise_id && (
+                <div className="flex flex-col gap-3 pt-1 pb-3">
+                  <ExerciseMotion exerciseId={a.exercise_id} name={a.name_de} />
+                  <div className="flex flex-col gap-2">
+                    <Button
+                      color="primary"
+                      block
+                      onClick={() => onPick(a.exercise_id)}
+                    >
+                      Diese Übung nehmen
+                    </Button>
+                    <Button
+                      color="secondary"
+                      variant="ghost"
+                      block
+                      onClick={() => setLooked(null)}
+                    >
+                      Schließen
+                    </Button>
+                  </div>
+                </div>
+              )}
             </li>
           ))}
         </ul>

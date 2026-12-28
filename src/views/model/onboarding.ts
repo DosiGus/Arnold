@@ -2082,7 +2082,7 @@ export function noGoalsReasonOf(
     !!t.run?.reference;
   return figures
     ? "Gerade gibt es keine Ziele, die zu den Übungen in diesem Plan und deinen Angaben passen."
-    : "Für Ziele fehlt deine aktuelle Leistung. Trage sie unter „Angaben ändern“ nach.";
+    : "Für Zielvorschläge fehlt deine aktuelle Leistung. Trage sie unter „Angaben ändern“ nach.";
 }
 
 /** The suggested goals for the proposed plan, in words. */
@@ -2128,6 +2128,10 @@ export function cardGoalsOf(
               },
   );
 }
+
+/** The goal line at its exercise: "Ziel 100 kg", like a suggested one. */
+export const addedGoalLine = (goal: AddedGoal) =>
+  `Ziel ${goal.kind === "exercise_load" ? kgText(goal.target_value) : `${goal.target_value} Wdh.`}`;
 
 /** A goal the user named during the setup, in words. */
 export function addedGoalText(goal: AddedGoal): string {
