@@ -5,11 +5,11 @@ import Toybox.Lang;
 // end the rest, begin the exercise) and "stop" (leave the workout). The delegate and the hints on the screens both ask
 // here, so a hint never names another key than the one that works.
 // Before the workout has begun (the preview that was only opened), in lists, in questions and at its end START is
-// always the key that goes on and BACK the one that goes back.
+// always the key that goes on and BACK the one that goes back. In between the key test (KeyTest) swaps the two.
 module StrengthKeys {
 
     function nextOnBack(session as TrainingSession) as Boolean {
-        return false;
+        return KeyTest.isOn() && !session.isDraft() && !session.isFinished();
     }
 
     // "START: set done"

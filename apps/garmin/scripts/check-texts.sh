@@ -8,8 +8,8 @@ import re, sys, pathlib
 app = pathlib.Path(sys.argv[1])
 def load(p):
     return dict(re.findall(r'<string id="([^"]*)">(.*?)</string>', p.read_text(encoding="utf-8"), re.S))
-en = load(app / "resources/strings/strings.xml")
-de = load(app / "resources-deu/strings/strings.xml")
+en = load(app / "resources/strings/strings.xml") | load(app / "resources-keytest/strings/strings.xml")
+de = load(app / "resources-deu/strings/strings.xml") | load(app / "resources-keytest-deu/strings/strings.xml")
 errors = []
 for k in sorted(set(en) ^ set(de)):
     errors.append(f"Text {k} gibt es nur in {'eng' if k in en else 'deu'}")

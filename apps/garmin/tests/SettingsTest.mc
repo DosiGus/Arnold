@@ -214,7 +214,6 @@ function settingsHaveThreeGroups(logger as Logger) as Boolean {
     Test.assertEqual(0, root.findItemById(:signals));
     Test.assertEqual(1, root.findItemById(:run));
     Test.assertEqual(2, root.findItemById(:account));
-    Test.assert(root.getItem(3) == null);
     Expect.equal((root.getItem(2) as WatchUi.MenuItem).getSubLabel(), "Arnold · aaaa");
     Test.assertEqual(-1, SettingsMenu.account(0).findItemById(:sendNow));
     Test.assertEqual(0, SettingsMenu.account(0).findItemById(:signOut));

@@ -758,6 +758,11 @@ function aSavedRunIsQueuedOnceAndSentAsTheSameRequest(logger as Logger) as Boole
     // answering the questions again changes nothing (a second tap)
     var again = RunHandover.queue(rig.sim.session, rig.sender, rig.sim.session.services(), true);
     Test.assert(again == false || rig.outbox.count() <= 1);
+    // the start screen knows the planned run is done
+    var session = rig.sim.session;
+    if (session.runId.length() > 0) {
+        Test.assert(new RunCache(rig.sim.parts.journal.store()).isRunDone(session.runId, RunDate.localDay(session.startedAt, rig.sim.parts.clock.utcOffsetMinutes())));
+    }
     return true;
 }
 

@@ -10,6 +10,7 @@ module SettingsMenu {
         menu.addItem(new WatchUi.MenuItem(HomeScreen.text(Rez.Strings.SetSignals), null, :signals, null));
         menu.addItem(new WatchUi.MenuItem(HomeScreen.text(Rez.Strings.CardRun), null, :run, null));
         menu.addItem(new WatchUi.MenuItem(HomeScreen.text(Rez.Strings.SetAccount), account, :account, null));
+        KeyTest.addTo(menu);
         return menu;
     }
 

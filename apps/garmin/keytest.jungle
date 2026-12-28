@@ -1,0 +1,8 @@
+# The key test (28.12.2026): the product, real server included, plus the switch "Set done on BACK" in the settings.
+# For a watch of our own, never for the store.
+# Build only: JUNGLE=keytest.jungle bash apps/garmin/scripts/sideload.sh --build-only fr255
+project.manifest = manifest.xml
+base.sourcePath = source;tests/*.mc
+base.resourcePath = $(base.resourcePath);resources-keytest
+base.lang.deu = $(base.lang.deu);resources-keytest-deu
+base.excludeAnnotations = garminGate;designGallery;keyStandard

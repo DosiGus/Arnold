@@ -57,7 +57,18 @@ class TrainingDelegate extends TouchDelegate {
             Ask.screens().pop();   // only looked at: nothing began, nothing stays
             return true;
         }
-        return stop();
+        // Key test: "back" is refused, because a swipe to the right is "back" too. The watch then reports what it really
+        // was: the key (onKey), which goes on, or the swipe, which confirms nothing.
+        return StrengthKeys.nextOnBack(_session) ? false : stop();
+    }
+
+    function onKey(event as WatchUi.KeyEvent) as Boolean {
+        return backKey(event.getKey()) || TouchDelegate.onKey(event);
+    }
+
+    // The BACK key itself while it is the key that goes on.
+    function backKey(code as WatchUi.Key) as Boolean {
+        return code == WatchUi.KEY_ESC && StrengthKeys.nextOnBack(_session) ? next() : false;
     }
 
     // Leaving a workout that has begun.
@@ -214,18 +225,18 @@ class TrainingDelegate extends TouchDelegate {
     }
 
     // While the workout runs only the menu dots react (watches without UP and DOWN); every other tap is swallowed,
-    // so sweat or a sleeve cannot confirm a set. On the preview and the summary a tap is START.
+    // so sweat or a sleeve cannot confirm a set. On the preview and the summary a tap goes on.
     function touch(x as Number, y as Number) as Boolean {
         if (menuDots() && Touch.isMenuTap(x, y)) {
             return onMenu();
         }
-        return isRunning() ? true : TouchDelegate.touch(x, y);
+        return isRunning() ? true : next();
     }
 
     // Left turns the page (right is BACK on every watch); on a rest up is longer. Otherwise as UP and DOWN.
     function swipe(direction as WatchUi.SwipeDirection) as Boolean {
         if (direction == WatchUi.SWIPE_LEFT || direction == WatchUi.SWIPE_RIGHT) {
-            return turnPage();
+            return turnPage() || StrengthKeys.nextOnBack(_session);   // key test: never left to the watch, which would leave
         }
         return _session.state == TrainingSession.STATE_REST ? swipeStep(direction) : TouchDelegate.swipe(direction);
     }

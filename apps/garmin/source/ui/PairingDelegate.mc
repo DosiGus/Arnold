@@ -61,6 +61,9 @@ class SettingsRootDelegate extends WatchUi.Menu2InputDelegate {
     }
 
     function onSelect(item as WatchUi.MenuItem) as Void {
+        if (KeyTest.took(item)) {
+            return;
+        }
         var id = item.getId();
         if (id == :account) {
             var pending = _sender == null ? 0 : (_sender as OutboxSender).pendingCount();

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Builds the unit tests and runs them in the Connect IQ simulator on each target device. The memory tests (tests/memory)
 # are a build of their own (monkey-memory.jungle) and run once per device, in English.
+# The key test build (keytest.jungle) runs all unit tests once, on the first device, in English.
 # Starts the simulator if it is not running.
 # Usage: test.sh [device ...]   (default: all devices from manifest.xml)
 # Languages: ARNOLD_SIM_LANGS="eng deu" (default, both); each device runs once per language.
@@ -32,6 +33,7 @@ for device in "${targets[@]}"; do
   # The memory build: the app and only the memory tests (tests/memory), so the peak is not the peak of all tests.
   JUNGLE=monkey-memory.jungle compile "$device" "$BIN_DIR/memory-$device.prg" -t
 done
+JUNGLE=keytest.jungle compile "${targets[0]}" "$BIN_DIR/keytest-${targets[0]}.prg" -t
 
 reset_language() { bash "$(dirname "$0")/sim-language.sh" eng "$BIN_DIR/test-${targets[0]}.prg" "${targets[0]}" >/dev/null 2>&1 || true; }
 trap reset_language EXIT
@@ -88,6 +90,17 @@ for lang in "${langs[@]}"; do
         failed=1
       fi
     done
+    device="${targets[0]}"
+    out="$("$MONKEYDO" "$BIN_DIR/keytest-$device.prg" "$device" -t 2>&1 || true)"
+    summary="$(grep -E '^(PASSED|FAILED) \(' <<<"$out" || true)"
+    runs=$((runs + 1))
+    if [[ "$summary" == PASSED* ]]; then
+      echo "ok  $device keytest  $summary"
+    else
+      echo "$out" >&2
+      echo "FEHLER  $device keytest  ${summary:-keine Testergebnisse}" >&2
+      failed=1
+    fi
   fi
 done
 [[ $failed -eq 0 ]] || exit 1
