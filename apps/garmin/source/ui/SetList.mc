@@ -1,7 +1,7 @@
 import Toybox.Lang;
 import Toybox.WatchUi;
 
-// The sets of the exercise on screen (UP on a set): confirmed sets show their values and
+// The sets of the exercise on screen ("Change exercise", sets): confirmed sets show their values and
 // can be corrected, open sets can be given other values (PRD T-04).
 module SetList {
 
@@ -29,9 +29,6 @@ module SetList {
         return menu;
     }
 
-    function open(session as TrainingSession) as Void {
-        WatchUi.pushView(build(session), new SetListDelegate(session), WatchUi.SLIDE_LEFT);
-    }
 }
 
 class SetListDelegate extends WatchUi.Menu2InputDelegate {

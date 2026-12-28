@@ -495,14 +495,10 @@ function authTokenShapeIsChecked(logger as Logger) as Boolean {
     return true;
 }
 
-(:garminProduct, :test)
-function productBuildUsesTheProductionAddress(logger as Logger) as Boolean {
-    var url = AuthConfig.baseUrl();
-    Test.assert(url.find("https://") == 0);
-    Test.assert(url.find("/api/watch/v1") != null);
-    Test.assert(url.find("trycloudflare") == null);
-    Test.assert(url.find("127.0.0.1") == null);
-    Test.assert(url.find("localhost") == null);
+// That the product has the production address, and no test build does, is checked in the built files (env.sh).
+(:noServer, :test)
+function aTestBuildNeverKnowsTheRealServer(logger as Logger) as Boolean {
+    Expect.equal(AuthConfig.baseUrl(), "https://arnold.invalid/api/watch/v1");
     return true;
 }
 

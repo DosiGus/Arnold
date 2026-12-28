@@ -76,6 +76,27 @@ class OwnedOutbox {
         _store.setValue(entryKey(id), entry as Application.Storage.ValueType);
     }
 
+    // The server refused because the account is not set up at the moment. That passes: such an entry is never given up.
+    static function needsSetup(code as Object or Null) as Boolean {
+        return code instanceof String && (code as String).equals("SETUP_REQUIRED");
+    }
+
+    // Makes refused entries of the account connected now ready again, with the same frozen request: all of them, or
+    // only those an older version of the app gave up because the account was not set up.
+    function wake(rejected as Number, ready as Number, all as Boolean) as Void {
+        var mine = ids();
+        for (var i = 0; i < mine.size(); i++) {
+            var entry = get(mine[i]) as Dictionary;
+            var status = entry["s"];
+            if (status instanceof Number && (status as Number) == rejected && (all || needsSetup(entry["e"] as Object or Null))) {
+                entry["s"] = ready;
+                entry.remove("e");
+                entry.remove("m");
+                update(mine[i], entry);
+            }
+        }
+    }
+
     // Changes the stamp of an entry (the user answered whose it is, or the server named the account key).
     function setStamp(id as String, stamp as String) as Void {
         var entry = get(id);

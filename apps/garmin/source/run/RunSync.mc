@@ -55,6 +55,19 @@ class RunSync {
         _observer = observer;
     }
 
+    // The watch is connected again (or signs out): nothing of the old connection counts, everything is loaded anew.
+    function reset() as Void {
+        if (_current != null) {
+            _client.drop(_current as ApiRequest);
+            _current = null;
+        }
+        _generation++;
+        _queue = [] as Array<String>;
+        state = RUN_IDLE;
+        problem = RUN_PROBLEM_NONE;
+        missing = 0;
+    }
+
     // True while a request waits for the phone (Bluetooth link to the phone is down).
     function isPhoneMissing() as Boolean {
         return state == RUN_LOADING && _client.lastCode == RetryPolicy.BLE_CONNECTION_UNAVAILABLE;
@@ -159,8 +172,8 @@ class RunSync {
             return false;
         }
         if (code == 401) {
+            _authRejected.invoke();   // first: whoever hears of the failure must know that the watch is not connected
             fail(RUN_PROBLEM_AUTH);
-            _authRejected.invoke();
             return false;
         }
         if (code == 426) {

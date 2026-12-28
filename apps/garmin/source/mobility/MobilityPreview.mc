@@ -2,9 +2,10 @@ import Toybox.Graphics;
 import Toybox.Lang;
 import Toybox.WatchUi;
 
-// What START on a mobility row opens (MOB-008): the overview before the start, with the name, the minutes and
-// the exercises with sides and seconds. START begins the routine in the player (MOB-009). UP and DOWN scroll,
-// BACK goes back. An entry without a loaded routine says so instead of showing an empty list.
+// What START on a mobility row opens (MOB-008): the card before the start, like the one of a workout, with the number
+// of exercises (not of sides, as in the player and the list), the minutes and "START: begin". DOWN shows the exercises
+// with sides and seconds. START begins the routine in the player (MOB-009), BACK goes back: from the list to the card,
+// from the card to where it was picked. An entry without a loaded routine says so.
 module MobilityPreviewScreen {
 
     function text(id as ResourceId) as String {
@@ -20,6 +21,30 @@ module MobilityPreviewScreen {
         return Lang.format(text(Rez.Strings.MobSeconds), [seconds]);
     }
 
+    // The card; null without a loaded routine (then `lines` says so).
+    function face(cache as MobilityCache, id as String) as InstrumentFace or Null {
+        var entry = cache.item(id);
+        var routine = cache.routine(id);
+        if (entry == null || routine == null) {
+            return null;
+        }
+        var count = ((routine as Dictionary)["ex"] as Array).size();
+        var f = EndCard.face(text(Rez.Strings.HomeMobPick), Rez.Strings.HomeMobPick);
+        f.title = (entry as Dictionary)["n"] as String;
+        f.left = count.toString();
+        f.leftUnit = text(count == 1 ? Rez.Strings.CardExerciseOne : Rez.Strings.CardExercises);
+        f.right = ((entry as Dictionary)["m"] as Number).toString();
+        f.rightUnit = text(Rez.Strings.CardMinutes);
+        f.ring = InstrumentFace.RING_SEGMENTS;
+        f.segments = count;
+        f.done = -1;                                   // nothing is under way yet
+        f.startMark = true;
+        f.bottom = text(Rez.Strings.MobStart);
+        f.bottomColor = Graphics.COLOR_WHITE;
+        f.more = text(Rez.Strings.CardExercises);
+        return f;
+    }
+
     function lines(cache as MobilityCache, id as String) as Array<PairingLine> {
         var out = [] as Array<PairingLine>;
         var entry = cache.item(id);
@@ -27,7 +52,7 @@ module MobilityPreviewScreen {
             out.add(new PairingLine(text(Rez.Strings.HomeDayNotLoaded), Graphics.FONT_SMALL, Instrument.WARN));
             return out;
         }
-        out.add(new PairingLine((entry as Dictionary)["n"] as String, Graphics.FONT_SMALL, Graphics.COLOR_WHITE));
+        out.add(new PairingLine((entry as Dictionary)["n"] as String, Graphics.FONT_TINY, Graphics.COLOR_WHITE));
         out.add(new PairingLine(Lang.format(text(Rez.Strings.HomeMinutes), [(entry as Dictionary)["m"] as Number]), Graphics.FONT_XTINY, Instrument.LABEL));
         var routine = cache.routine(id);
         if (routine == null) {
@@ -47,7 +72,8 @@ module MobilityPreviewScreen {
 class MobilityPreviewView extends WatchUi.View {
     private var _cache as MobilityCache;
     private var _id as String;
-    private var _first as Number;
+    private var _first as Number;       // first line of the list shown
+    private var _list as Boolean = false;
 
     function initialize(cache as MobilityCache, id as String) {
         View.initialize();
@@ -56,18 +82,40 @@ class MobilityPreviewView extends WatchUi.View {
         _first = 0;
     }
 
+    // DOWN on the card opens the list and scrolls it; UP at its top comes back to the card.
     function scroll(delta as Number) as Void {
-        _first += delta;
-        if (_first < 0) {
+        if (!_list) {
+            _list = delta > 0;
             _first = 0;
+        } else if (_first + delta < 0) {
+            _list = false;
+        } else {
+            _first += delta;
         }
     }
 
+    function closeList() as Void {
+        _list = false;
+    }
+
+    function showsList() as Boolean {
+        return _list;
+    }
+
     function onUpdate(dc as Dc) as Void {
+        var card = _list ? null : MobilityPreviewScreen.face(_cache, _id);
+        if (card != null) {
+            Instrument.draw(dc, card as InstrumentFace);
+            return;
+        }
         _first = PairingLayout.drawFrom(dc, MobilityPreviewScreen.lines(_cache, _id), _first);
+        if (_cache.routine(_id) != null) {
+            Instrument.keyArc(dc, false);
+        }
     }
 }
 
+// Fingers: a tap starts, a swipe up is DOWN (the list), as on the card of a workout.
 class MobilityPreviewDelegate extends WatchUi.BehaviorDelegate {
     private var _view as MobilityPreviewView;
     private var _opener as MobilityOpener;
@@ -101,6 +149,11 @@ class MobilityPreviewDelegate extends WatchUi.BehaviorDelegate {
     }
 
     function onBack() as Boolean {
+        if (_view.showsList()) {
+            _view.closeList();
+            WatchUi.requestUpdate();
+            return true;
+        }
         WatchUi.popView(WatchUi.SLIDE_RIGHT);
         return true;
     }
@@ -147,7 +200,7 @@ class MobilityOpener {
         WatchUi.pushView(view, new MobilityPreviewDelegate(view, self, cache, id), WatchUi.SLIDE_LEFT);
     }
 
-    // The player (MOB-009): the preview stays below it, BACK on the summary returns to it.
+    // The player (MOB-009) takes the place of the preview: the end leads back to where the routine was picked.
     function play(cache as MobilityCache, id as String) as Void {
         var entry = cache.item(id);
         var routine = cache.routine(id);
@@ -159,10 +212,11 @@ class MobilityOpener {
         var recorder = new Recorder(Uuid.v4(), new MobilityBackend());
         var signals = new MobilitySignals(new Signals(store), new Settings(store));
         var player = new MobilityPlayer(id, kind, routine as Dictionary, new PairingClock(), signals, recorder);
+        player.name = (entry as Dictionary)["n"] as String;
         var sender = Session.mobilitySender();
         player.connect(new MobilityJournal(store), sender.outbox(), sender.method(:sendAll));
         player.begin();
-        WatchUi.pushView(new MobilityView(player), new MobilityDelegate(player), WatchUi.SLIDE_LEFT);
+        WatchUi.switchToView(new MobilityView(player), new MobilityDelegate(player), WatchUi.SLIDE_LEFT);
     }
 
     function pick(cache as MobilityCache) as Void {

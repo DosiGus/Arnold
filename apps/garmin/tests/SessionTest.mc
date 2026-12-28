@@ -127,14 +127,14 @@ function theRestScreenNamesThePartnerAndThePreviewShowsTheShortRest(logger as Lo
     var s = rig.session;
     s.confirmPreview();
     rig.confirm(30);
-    var face = RestScreen.face(s, null, 0);
-    var expected = Lang.format(WatchUi.loadResource(Rez.Strings.UhrThenExercise) as String, [SetScreen.ellipsize("Rudern", RestScreen.NEXT_NAME_CHARS)]);
-    Expect.equal(face.bottom, expected);
+    var face = RestScreen.face(s, null);
+    var expected = Lang.format(WatchUi.loadResource(Rez.Strings.UhrThenExercise) as String, ["Rudern"]);
+    Expect.equal(face.sub, expected);
     rig.next();
     rig.confirm(30);
     rig.next();                                   // back at A, the second set
     rig.confirm(30);
-    Expect.equal(RestScreen.face(s, null, 0).bottom, expected);
+    Expect.equal(RestScreen.face(s, null).sub, expected);
     Expect.equal(s.restAfter(0, 0), 60);          // what the preview of A shows
     Expect.equal(s.restAfter(1, 0), 90);
     return true;
@@ -330,7 +330,7 @@ function aHoldInASupersetCountsDownAndTheNextHoldStartsClean(logger as Logger) a
     Expect.field(done[0], "h", 30);
     Test.assert(!done[1].hasKey("h"));
     Expect.field(done[2], "h", 12);
-    var sub = RestScreen.face(s, null, 0).sub as String;   // "0 kg × 12 sec": the unit is there
+    var sub = RestScreen.lastSet(s) as String;   // "0 kg × 12 sec": the unit is there
     var unit = WatchUi.loadResource(Rez.Strings.TrHoldUnit) as String;
     Test.assert(sub.length() > unit.length());
     Expect.equal(sub.substring(sub.length() - unit.length(), sub.length()), unit);

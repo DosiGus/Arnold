@@ -22,6 +22,7 @@ class HomeView extends WatchUi.View {
         _picker = picker;
         _launcher = launcher;
         _run = run;
+        _run.training = launcher;
         _clock = new PairingClock();
     }
 
@@ -73,12 +74,9 @@ class HomeView extends WatchUi.View {
     }
 
     function onUpdate(dc as Dc) as Void {
-        var running = _launcher.activeName();
         var pending = _launcher.sender().pendingCount();
-        if (_controller.isPaired() && running != null) {
-            Instrument.draw(dc, HomeCards.heldLine(HomeCards.resume(running as String, pending), pending, _held));
-        } else if (_controller.isPaired()) {
-            Instrument.draw(dc, HomeCards.heldLine(HomeCards.selected(_sync, _run, _picker, _clock.nowSeconds(), pending), pending, _held));
+        if (_controller.isPaired()) {
+            Instrument.draw(dc, HomeCards.card(_sync, _run, _picker, _clock.nowSeconds(), pending, _held));
         } else {
             PairingLayout.draw(dc, PairingScreen.lines(dc, _controller));
         }
@@ -87,19 +85,25 @@ class HomeView extends WatchUi.View {
         }
     }
 
-    // Loads the plan when the app opens and after connecting (again).
     hidden function syncIfNeeded() as Void {
-        if (!_controller.isPaired()) {
+        HomeLoads.start(_controller, _sync, _run);
+    }
+}
+
+// Loads the plan, the runs and mobility when the app opens and after connecting (again).
+module HomeLoads {
+    function start(controller as PairingController, plan as PlanSync, run as RunHome) as Void {
+        if (!controller.isPaired()) {
             return;
         }
-        if (_sync.state == PlanSync.SYNC_IDLE || (_sync.state == PlanSync.SYNC_FAILED && _sync.problem == PlanSync.PROBLEM_AUTH)) {
-            _sync.start();
+        if (plan.state == PlanSync.SYNC_IDLE || (plan.state == PlanSync.SYNC_FAILED && plan.problem == PlanSync.PROBLEM_AUTH)) {
+            plan.start();
         }
-        if (_run.sync.state == RunSync.RUN_IDLE || (_run.sync.state == RunSync.RUN_FAILED && _run.sync.problem == RunSync.RUN_PROBLEM_AUTH)) {
-            _run.sync.start();
+        if (run.sync.state == RunSync.RUN_IDLE || (run.sync.state == RunSync.RUN_FAILED && run.sync.problem == RunSync.RUN_PROBLEM_AUTH)) {
+            run.sync.start();
         }
         // MOB-008: also when the server has no mobility (404), the state is then DONE and it is not asked again.
-        var mobility = _run.mobility;
+        var mobility = run.mobility;
         if (mobility != null) {
             var loader = mobility as MobilitySync;
             if (loader.state == MobilitySync.MOB_IDLE || (loader.state == MobilitySync.MOB_FAILED && loader.problem == MobilitySync.MOB_PROBLEM_AUTH)) {
@@ -230,61 +234,46 @@ module HomeScreen {
     }
 }
 
-// The start screen in the Instrument design: one card per row of RunHome, UP and DOWN turn them,
-// dots at the left edge say which one is shown. START opens the card; the short arc points at the button.
-// The cards are plain data (no dc), so tests read them.
+// The start screen in the Instrument design: one card with what is recommended now. The arc and "START: go" begin it,
+// "Other" below opens the list with everything else. The card is plain data (no dc), so tests read it.
 module HomeCards {
 
-    // The card of the selected row.
-    function selected(sync as PlanSync, run as RunHome, picker as SessionPicker, now as Number, pending as Number) as InstrumentFace {
-        var rows = run.stops(sync, picker);
-        var index = run.selectedIndex(rows, sync);
-        var f = face(rows[index], sync, picker, now, pending);
-        f.pages = rows.size();
-        f.page = index;
+    // The card with what must be known at the bottom: an open workout, workouts that wait, or belong to another account.
+    function card(sync as PlanSync, run as RunHome, picker as SessionPicker, now as Number, pending as Number, held as Number) as InstrumentFace {
+        var f = heldLine(face(run.recommended(sync, picker), sync, picker, now), pending, held);
+        pendingLine(f, pending);
+        var open = run.openName();
+        if (open != null) {
+            f.bottom = Lang.format(HomeScreen.text(Rez.Strings.HomeOpen), [open as String]);
+            f.bottomColor = Instrument.WARN;
+        }
+        f.more = HomeScreen.text(Rez.Strings.CardioOther);
         return f;
     }
 
-    function face(stop as HomeStop, sync as PlanSync, picker as SessionPicker, now as Number, pending as Number) as InstrumentFace {
+    function face(stop as HomeStop, sync as PlanSync, picker as SessionPicker, now as Number) as InstrumentFace {
+        var kind = stop.kind;
         var f = new InstrumentFace();
         f.startMark = true;
-        var kind = stop.kind;
+        f.bottom = HomeScreen.text(Rez.Strings.CardGo);
+        f.bottomColor = Graphics.COLOR_WHITE;
         if (kind == HomeStop.STOP_STRENGTH) {
             strength(f, stop, sync, picker, now);
         } else if (kind == HomeStop.STOP_RUN) {
             timed(f, today(Rez.Strings.CardRun), stop);
         } else if (kind == HomeStop.STOP_CARDIO) {
             cardio(f, stop);
-        } else if (kind == HomeStop.STOP_CARDIO_PICK) {
-            word(f, HomeScreen.text(Rez.Strings.CardioFree), HomeScreen.text(Rez.Strings.CardCardio));
         } else if (kind == HomeStop.STOP_MOBILITY) {
-            timed(f, HomeScreen.text(stop.morning ? Rez.Strings.CardMorning : Rez.Strings.HomeMobPick), stop);
-        } else if (kind == HomeStop.STOP_MOBILITY_PICK) {
-            word(f, HomeScreen.text(Rez.Strings.CardMore), HomeScreen.text(Rez.Strings.HomeMobPick));
-        } else if (kind == HomeStop.STOP_FREE) {
-            word(f, HomeScreen.text(Rez.Strings.HomeFreeRun), HomeScreen.text(Rez.Strings.HomeFreeOpen));
-        } else if (kind == HomeStop.STOP_ZONE2) {
-            word(f, HomeScreen.text(Rez.Strings.HomeFreeRun), HomeScreen.text(Rez.Strings.HomeFreeZone2));
+            timed(f, stop.morning ? HomeScreen.text(Rez.Strings.CardMorning) : today(Rez.Strings.HomeMobPick), stop);
         } else {
-            word(f, HomeScreen.text(Rez.Strings.CardRun), HomeScreen.text(Rez.Strings.HomeRunResume));
+            word(f, HomeScreen.text(Rez.Strings.CardRun), stop.text);
+            f.bottom = HomeScreen.text(Rez.Strings.EditNextHint);
         }
-        pendingLine(f, pending);
         return f;
     }
 
-    // A workout is running (or was interrupted): its card, START continues it.
-    function resume(name as String, pending as Number) as InstrumentFace {
-        var f = new InstrumentFace();
-        f.startMark = true;
-        word(f, HomeScreen.text(Rez.Strings.HomeResume), name);
-        f.bottom = HomeScreen.text(Rez.Strings.HomeResumeHint);
-        f.bottomColor = Graphics.COLOR_WHITE;
-        pendingLine(f, pending);
-        return f;
-    }
-
-    // "Today · Strength" (on a rest day the day it is planned for), the day's name, exercises | minutes, a ring of one dark segment per exercise,
-    // how current the plan is at the bottom. Without a stored plan: why, and what to do.
+    // "Today · Strength" (on a rest day the day it is planned for), the day's name, exercises | minutes, a ring of one dark segment per exercise.
+    // The bottom names the key, or what is wrong with the plan (old, offline, not loaded). Without a stored plan: why, and what to do.
     function strength(f as InstrumentFace, stop as HomeStop, sync as PlanSync, picker as SessionPicker, now as Number) as Void {
         var dir = sync.cache.directory();
         if (dir == null) {
@@ -301,8 +290,10 @@ module HomeCards {
             f.bottomColor = Instrument.WARN;
         } else {
             var status = HomeScreen.statusLine(sync, now);
-            f.bottom = status.text;
-            f.bottomColor = status.color;
+            if (status.color == Instrument.WARN) {
+                f.bottom = status.text;
+                f.bottomColor = status.color;
+            }
         }
     }
 
@@ -325,6 +316,7 @@ module HomeCards {
         var lines = HomeScreen.noPlanLines(sync);
         f.center = lines[0].text;
         f.centerColor = lines[0].color;
+        f.bottom = null;
         if (lines.size() > 1) {
             f.bottom = lines[1].text;
             f.bottomColor = lines[1].color;
@@ -339,21 +331,22 @@ module HomeCards {
             f.center = name;
         } else {
             f.hero = (stop.minutes as Number).toString();
+            f.heroUnit = HomeScreen.text(Rez.Strings.CardMinutes);
             f.sub = name;
-            f.bottom = HomeScreen.text(Rez.Strings.CardGo);
         }
         f.ring = InstrumentFace.RING_TIME;   // the dark track alone: nothing has run yet
     }
 
-    // W5-07: a cardio session: the minutes as the one big value, "min · Bike" under it and the intensity at the bottom.
-    // The START arc only when START records it.
+    // W5-07: a cardio session: the minutes as the one big value, "Bike · easy" under it. START is named only when it
+    // records the session.
     function cardio(f as InstrumentFace, stop as HomeStop) as Void {
         f.top = [stop.head] as Array<String>;
         f.startMark = stop.goal != null;
         f.hero = (stop.minutes as Number).toString();
-        f.sub = HomeScreen.text(Rez.Strings.CardMinutes) + " · " + (stop.name as String);
-        if (!stop.detail.equals("")) {
-            f.bottom = stop.detail;
+        f.heroUnit = HomeScreen.text(Rez.Strings.CardMinutes);
+        f.sub = stop.detail.equals("") ? stop.name : (stop.name as String) + " · " + stop.detail;
+        if (stop.goal == null) {
+            f.bottom = null;
         }
         f.ring = InstrumentFace.RING_TIME;
     }
@@ -393,7 +386,7 @@ module HomeCards {
         for (var i = 0; i < f.top.size(); i++) {
             out += f.top[i] + "|";
         }
-        var parts = [f.title, f.center, f.left, f.leftUnit, f.right, f.rightUnit, f.hero, f.sub, f.bottom] as Array<String or Null>;
+        var parts = [f.title, f.center, f.left, f.leftUnit, f.right, f.rightUnit, f.hero, f.heroUnit, f.sub, f.bottom, f.more] as Array<String or Null>;
         for (var j = 0; j < parts.size(); j++) {
             if (parts[j] != null && !(parts[j] as String).equals("")) {
                 out += (parts[j] as String) + "|";

@@ -46,6 +46,7 @@ class MobPlayRig {
         journal = new MobilityJournal(store);
         player.connect(journal, outbox, null);
         player.begin();
+        player.remain = MobilityPlayer.NEXT_S;   // the ten seconds to get ready have a test of their own
     }
 
     // The clock runs for this many seconds, one tick each.
@@ -119,29 +120,76 @@ function aLateTickDoesNotLoseTimeAndAPauseFreezesIt(logger as Logger) as Boolean
 }
 
 (:test)
-function skipMarksTheExerciseSkippedAndGoesOn(logger as Logger) as Boolean {
-    var rig = new MobPlayRig([[1, 10, null], [1, 10, null], [1, 10, null]] as Array);
+function theFirstExerciseWaitsTenSecondsAndStartsAtOnceWithTheKey(logger as Logger) as Boolean {
+    var rig = new MobPlayRig([[1, 30, null], [1, 30, null]] as Array);
+    var ready = RunRoutine.player({ "ex" => [{ "n" => "A", "s" => 1, "t" => 30, "r" => null }] as Array } as Dictionary, rig.clock, new MobilitySignals(rig.signals, new Settings(rig.store)));
+    Expect.equal(ready.remain, 10);
+    ready.next();
+    Test.assert(ready.phase == MobilityPlayer.PH_SIDE && ready.remain == 30);
+    rig.go(5 + 30);
+    rig.player.next();      // between two exercises as well
+    Test.assert(rig.player.phase == MobilityPlayer.PH_SIDE && rig.player.exIdx == 1 && rig.player.remain == 30);
+    return true;
+}
+
+(:test)
+function whoeverIsReadyEarlyHasDoneTheExercise(logger as Logger) as Boolean {
+    var rig = new MobPlayRig([[1, 30, 8], [1, 30, null], [2, 30, null], [2, 30, null]] as Array);
     var p = rig.player;
-    rig.go(5 + 4);
-    p.skip();             // DOWN while the first runs: skipped after 4 s
-    Test.assert(p.phase == MobilityPlayer.PH_NEXT && p.exIdx == 1 && p.remain == 5);
-    p.skip();             // DOWN while the second is announced: skipped without time
-    Test.assert(p.exIdx == 2);
-    rig.go(5);
-    p.skip();             // the last one: the routine ends, not early
-    Test.assert(p.phase == MobilityPlayer.PH_END && !p.endedEarly);
-    Expect.equal(rig.statuses(), "skipped:4 skipped:0 skipped:0 ");
-    Expect.equal(rig.backend.count("lap"), 1);    // only the exercise that ran for some time
+    rig.go(5 + 10);
+    p.next();               // a third of the time: done, with the seconds that ran
+    rig.go(5 + 9);
+    p.next();               // less than a third: left out
+    rig.go(5 + 20);
+    p.next();               // the left side is over: to the right one, not past it
+    Test.assert(p.phase == MobilityPlayer.PH_SWITCH && p.exIdx == 2);
+    p.next();
+    Expect.equal(p.side, 1);
+    p.next();               // 20 of 60 s on two sides: done
+    p.next();               // announced: starts now
+    p.next();
+    p.next();
+    p.next();
+    Test.assert(p.phase == MobilityPlayer.PH_END && !p.endedEarly);   // the last one: the routine is over, not ended early
+    Expect.equal(rig.statuses(), "done:10 skipped:9 done:20 skipped:0 ");
+    Expect.equal(rig.backend.count("lap"), 3);
     Test.assert(rig.signals.patterns[rig.signals.patterns.size() - 1] == MobilitySignals.FINISHED);
     return true;
 }
 
 (:test)
-function backEndsTheRoutineEarlyAndTheRunningExerciseIsPartial(logger as Logger) as Boolean {
+function upAndDownMakeASideLongerOrShorter(logger as Logger) as Boolean {
+    var rig = new MobPlayRig([[2, 30, null], [1, 20, null]] as Array);
+    var p = rig.player;
+    p.adjust(1);            // announced: nothing to change yet
+    Expect.equal(p.remain, 5);
+    rig.go(5 + 5);
+    p.adjust(1);
+    Expect.equal(p.remain, 40);
+    rig.go(40);
+    p.next();               // the change of sides: on at once
+    Expect.equal(p.side, 1);
+    Expect.equal(p.remain, 45);                    // the other side is as long
+    p.adjust(-1);
+    rig.go(30);
+    Expect.equal(p.exIdx, 1);
+    rig.go(5 + 10);
+    p.adjust(-1);           // nothing left: over, and 10 of 20 s are done
+    Expect.equal(rig.statuses(), "done:75 done:10 ");
+    var long = new MobPlayRig([[1, 590, null]] as Array);
+    long.go(5);
+    long.player.adjust(1);
+    long.player.adjust(1);
+    Expect.equal(long.player.remain, 600);         // never longer than the server plans
+    return true;
+}
+
+(:test)
+function endingTheRoutineEarlyCountsTheRunningExerciseAsPartial(logger as Logger) as Boolean {
     var rig = new MobPlayRig([[1, 10, null], [2, 10, null], [1, 10, null]] as Array);
     var p = rig.player;
     rig.go(5 + 10 + 5 + 4);
-    p.endEarly();         // BACK, yes: in the first side of the second exercise
+    p.endEarly();         // in the first side of the second exercise
     Test.assert(p.phase == MobilityPlayer.PH_END && p.endedEarly);
     Expect.equal(rig.statuses(), "done:10 partial:4 ");   // the third was not reached
     Test.assert(p.canSave());
@@ -231,62 +279,39 @@ function signalsFollowTheSwitchesOfTheSettings(logger as Logger) as Boolean {
 }
 
 (:test)
-function theFaceShowsNameSideCountdownAndARingThatRunsDown(logger as Logger) as Boolean {
-    var rig = new MobPlayRig([[2, 10, null], [1, 20, 12]] as Array);
+function theMiddleIsAlwaysTheTimeAndTheRingTheWholeRoutine(logger as Logger) as Boolean {
+    var rig = new MobPlayRig([[2, 10, 8], [1, 20, 12]] as Array);
     var p = rig.player;
-    var next = MobilityScreen.face(p);                   // 5 s before the first exercise
-    Expect.equal(next.hero, "5");
-    Expect.equal(next.sub, "Übung 0");
-    Expect.equal(next.timeLength, 360);
-    rig.go(3);
-    Expect.equal(MobilityScreen.face(p).timeLength, 144);   // 2 of 5 s left
-    Expect.equal(MobilityScreen.face(p).timeFrom, 216);
-    rig.go(2 + 4);
+    var ready = MobilityScreen.face(p);
+    Expect.equal(ready.hero, "5");
+    Expect.equal(ready.top[0], MobilityPreviewScreen.text(Rez.Strings.MobReady));
+    Expect.equal(ready.top[1], "Übung 0");
+    Expect.equal(ready.foot, "Ruhig atmen");             // the whole cue, before the exercise
+    Expect.equal(ready.part, 0);
+    Test.assert(!ready.backMark && !ready.startMark);    // it begins by itself: no arc without its word
+    rig.go(5 + 4);
     var side = MobilityScreen.face(p);
-    Expect.equal(side.hero, "0:06");
-    Expect.equal(side.top[0], "Übung 0");
-    Expect.equal(side.sub, TrainingText.sideText(PlannedSet.SIDE_LEFT));
-    Expect.equal(side.bottom, "Ruhig atmen");
-    Expect.equal(side.timeLength, 216);                  // 6 of 10 s
-    rig.go(6 + 3 + 4);
-    Expect.equal(MobilityScreen.face(p).sub, TrainingText.sideText(PlannedSet.SIDE_RIGHT));
-    rig.go(6 + 5 + 5);                                   // the second exercise: repetitions with the ring over the time
-    var reps = MobilityScreen.face(p);
-    Expect.equal(reps.hero, "12");
-    Expect.equal(reps.sub, TrainingText.text(Rez.Strings.TrRepsUnit));
-    Expect.equal(reps.timeLength, 270);                  // 15 of 20 s
-    p.toggle();
-    var paused = MobilityScreen.face(p);
-    Expect.equal(paused.bottom, MobilityPreviewScreen.text(Rez.Strings.MobPaused));
-    Expect.equal(paused.heroColor, Instrument.LABEL);
-    return true;
-}
-
-(:test)
-function aLongCueComesInPartsAndIsNeverCut(logger as Logger) as Boolean {
-    Expect.equal(MobilityScreen.cueParts("Ruhig atmen").size(), 1);
-    var two = MobilityScreen.cueParts("Knie auf Hüfthöhe, aufrecht bleiben");
-    Expect.equal(two.size(), 2);
-    Expect.equal(two[0], "Knie auf Hüfthöhe");
-    Expect.equal(two[1], "aufrecht bleiben");
-    var three = MobilityScreen.cueParts("Fuß anheben, langsam in beide Richtungen");
-    Expect.equal(three.size(), 3);
-    Expect.equal(three[2], "Richtungen");
-    Expect.equal(MobilityScreen.cuePart("Knie auf Hüfthöhe, aufrecht bleiben", 3), two[0]);
-    Expect.equal(MobilityScreen.cuePart("Knie auf Hüfthöhe, aufrecht bleiben", 4), two[1]);
-    Expect.equal(MobilityScreen.cuePart("Knie auf Hüfthöhe, aufrecht bleiben", 8), two[0]);
-    return true;
-}
-
-(:test)
-function theNameStaysWholeInThePauseBeforeAnExercise(logger as Logger) as Boolean {
-    var rig = new MobPlayRig([[1, 20, null]] as Array);
-    var ex = rig.player.exercise() as Dictionary;
-    ex["n"] = "Beinpendel vor/zurück";
-    rig.player.toggle();
-    var f = MobilityScreen.face(rig.player);
-    Expect.equal(f.top[0], MobilityPreviewScreen.text(Rez.Strings.MobPaused));
-    Expect.equal(f.sub, "Beinpendel");
-    Expect.equal(f.bottom, "vor/zurück");
+    Expect.equal(side.hero, "0:06");                     // the time, although it has repetitions
+    Expect.equal(side.top[0], Lang.format(MobilityPreviewScreen.text(Rez.Strings.RunOfTotal), [1, 2]));
+    Expect.equal(side.top[1], "Übung 0");
+    var left = TrainingText.sideText(PlannedSet.SIDE_LEFT) as String;
+    Expect.equal(side.sub, left + " · " + Lang.format(TrainingText.text(Rez.Strings.TrRepsOnly), [8]));
+    Expect.equal(side.bottom, Lang.format(MobilityPreviewScreen.text(Rez.Strings.MobBack), [MobilityPreviewScreen.text(Rez.Strings.MobSwitch)]));
+    Test.assert(side.foot == null && side.backMark && !side.startMark);
+    Test.assert(side.segments == 2 && side.done == 0 && side.part == 200);     // 4 of 20 s
+    rig.go(6);
+    Expect.equal(MobilityScreen.face(p).part, 500);
+    rig.go(3 + 4);
+    side = MobilityScreen.face(p);
+    Expect.equal(side.part, 700);
+    Expect.equal(side.bottom, Lang.format(MobilityPreviewScreen.text(Rez.Strings.MobBack), ["Übung 1"]));
+    rig.go(6);
+    Expect.equal(MobilityScreen.face(p).top[0], MobilityPreviewScreen.text(Rez.Strings.MobNext));
+    rig.go(5 + 5);
+    var last = MobilityScreen.face(p);
+    Expect.equal(last.hero, "0:15");
+    Expect.equal(last.sub, Lang.format(TrainingText.text(Rez.Strings.TrRepsOnly), [12]));
+    Expect.equal(last.bottom, Lang.format(MobilityPreviewScreen.text(Rez.Strings.MobBack), [MobilityPreviewScreen.text(Rez.Strings.MobBackDone)]));
+    Test.assert(last.done == 1 && last.part == 250);
     return true;
 }

@@ -1,17 +1,14 @@
 import Toybox.Lang;
-import Toybox.System;
 import Toybox.WatchUi;
 
-// Buttons of the training (UMSETZUNG 7.4, 07 D-32): START confirms, BACK asks
-// "pause training?", UP and DOWN change the rest by 15 s, UP held is the menu
-// (GAR-B3-05; UP and DOWN on a set are the correction and adjust screens, also GAR-B3-05).
-// Touch: a tap never confirms a set, a rest or a warm-up step; swipes do what UP and DOWN do, on a rest up is longer.
+// Buttons of the training (UMSETZUNG 7.4, 07 D-32): START confirms, BACK stops a workout that has begun ("Stopped",
+// TrainingMenus.mc) and leaves one that was only looked at, UP and DOWN change the value on screen (one repetition, 15 s
+// of rest), UP held is "Change exercise".
+// Touch: while the workout runs taps and swipes do nothing; the menu dots open "Change exercise", which has the
+// changes for watches without UP and DOWN.
 class TrainingDelegate extends TouchDelegate {
     private var _session as TrainingSession;
     private var _sender as OutboxSender;
-    private var _downSince as Number = -1;   // when DOWN went down (ms); a long press turns the page
-
-    const LONG_PRESS_MS as Number = 500;
 
     function initialize(session as TrainingSession, sender as OutboxSender) {
         TouchDelegate.initialize();
@@ -20,6 +17,11 @@ class TrainingDelegate extends TouchDelegate {
     }
 
     function pressStart() as Boolean {
+        return StrengthKeys.nextOnBack(_session) ? stop() : next();
+    }
+
+    // The next step: begin the exercise, set done, end the rest; at the end save.
+    hidden function next() as Boolean {
         if (_session.state == TrainingSession.STATE_PREVIEW) {
             _session.confirmPreview();
         } else if (_session.state == TrainingSession.STATE_WARMUP) {
@@ -45,24 +47,43 @@ class TrainingDelegate extends TouchDelegate {
 
     function onBack() as Boolean {
         if (_session.isFinished()) {
-            WatchUi.popView(WatchUi.SLIDE_RIGHT);   // the workout stays in the journal
+            leaveSummary();
             return true;
         }
-        WatchUi.pushView(
-            new WatchUi.Confirmation(TrainingText.asking(_session, Rez.Strings.TrPausePrompt)),
-            new PauseConfirmDelegate(_session),
-            WatchUi.SLIDE_UP
-        );
-        return true;
+        if (_session.isDraft()) {
+            Ask.screens().pop();   // only looked at: nothing began, nothing stays
+            return true;
+        }
+        // A swipe to the right is "back" too, so "back" is refused where there are swipes and where BACK goes on (key
+        // test). The watch then reports what it really was: the key (onKey), or the swipe, which does nothing.
+        return StrengthKeys.nextOnBack(_session) || Touch.screen() ? false : stop();
     }
 
-    // The second page of set and rest (heart rate, last time): DOWN held, or a swipe on a touch watch.
-    // UP and DOWN pressed short keep their meaning (set list, adjust, rest +/- 15 s).
-    function onKeyPressed(event as WatchUi.KeyEvent) as Boolean {
-        if (event.getKey() == WatchUi.KEY_DOWN) {
-            _downSince = System.getTimer();
+    function onKey(event as WatchUi.KeyEvent) as Boolean {
+        return backKey(event.getKey()) || TouchDelegate.onKey(event);
+    }
+
+    // The BACK key itself while a workout runs, where onBack refused "back".
+    function backKey(code as WatchUi.Key) as Boolean {
+        if (code != WatchUi.KEY_ESC || _session.isDraft() || _session.isFinished()) {
+            return false;
         }
-        return false;
+        if (StrengthKeys.nextOnBack(_session)) {
+            return next();
+        }
+        return Touch.screen() ? stop() : false;
+    }
+
+    // Stops a workout that has begun: the time stands still and the menu says what can happen now.
+    hidden function stop() as Boolean {
+        if (_session.state == TrainingSession.STATE_PREVIEW && _session.setsDone() == 0) {
+            _session.pause();        // begun but nothing trained (a workout app 0.5.0 left behind): nothing to decide
+            Ask.screens().pop();
+            return true;
+        }
+        _session.pause();
+        Ask.screens().openChoices(new StrengthStopped(_session, Ask.screens()));
+        return true;
     }
 
     // Holding the display opens the menu where no dots can be shown (preview, the summary as text).
@@ -83,23 +104,7 @@ class TrainingDelegate extends TouchDelegate {
         return isRunning() || (_session.isFinished() && _sender.phaseOf(_session.uuid) == OutboxSender.PHASE_NONE);
     }
 
-    hidden function turnPage() as Boolean {
-        if (_session.state != TrainingSession.STATE_SET && _session.state != TrainingSession.STATE_REST) {
-            return false;
-        }
-        TrainingPages.toggle(_session);
-        WatchUi.requestUpdate();
-        return true;
-    }
-
     function pressDown() as Boolean {
-        if (_downSince >= 0 && System.getTimer() - _downSince >= LONG_PRESS_MS) {
-            _downSince = -1;
-            if (turnPage()) {
-                return true;
-            }
-        }
-        _downSince = -1;
         if (_session.isFinished()) {
             SummaryScroll.by(1);   // the summary scrolls (found on a Forerunner 255, 15.11.2026)
             WatchUi.requestUpdate();
@@ -111,10 +116,7 @@ class TrainingDelegate extends TouchDelegate {
             return true;
         }
         if (_session.state == TrainingSession.STATE_SET) {
-            if (!_session.holdRunning()) {
-                EditLauncher.open(_session);   // not while a hold counts down
-            }
-            return true;
+            return changeReps(-1);
         }
         return adjustRest(-_session.REST_STEP_S);
     }
@@ -131,40 +133,64 @@ class TrainingDelegate extends TouchDelegate {
             return true;
         }
         if (_session.state == TrainingSession.STATE_SET) {
-            if (!_session.holdRunning()) {
-                SetList.open(_session);
-            }
-            return true;
+            return changeReps(1);
         }
         return adjustRest(_session.REST_STEP_S);
     }
 
-    // UP held: on the summary of an unsaved workout it discards (asked twice); during the workout it opens the menu.
+    // BACK on the summary. Saved: leave. Not saved yet: save or discard, so nobody leaves with the workout still open
+    // and believes it was sent. Without a single set there is nothing to decide.
+    hidden function leaveSummary() as Void {
+        if (_sender.phaseOf(_session.uuid) != OutboxSender.PHASE_NONE) {
+            Ask.screens().pop();
+        } else if (_session.setsDone() == 0) {
+            discard();
+        } else {
+            Ask.screens().openChoices(new EndChoices(Ask.screens(), Rez.Strings.TrFinished, Rez.Strings.PromptDiscard, method(:finish), method(:discard)));
+        }
+    }
+
+    // The workout is thrown away and its screen closes.
+    function discard() as Void {
+        _session.discard();
+        Ask.screens().pop();
+    }
+
+    // UP held: during the workout "Change exercise"; on the end card of an unsaved workout the same choice as BACK.
     function onMenu() as Boolean {
         if (_session.isFinished()) {
             if (_sender.phaseOf(_session.uuid) == OutboxSender.PHASE_NONE) {
-                WatchUi.pushView(
-                    new WatchUi.Confirmation(TrainingText.text(Rez.Strings.PromptDiscard)),
-                    new DiscardConfirmDelegate(_session, 1, 0),
-                    WatchUi.SLIDE_UP
-                );
+                leaveSummary();
             }
+        } else if (_session.holdRunning()) {
+            stop();   // a hold is stopped before anything about it can change
         } else {
-            TrainingMenu.open(_session);
+            Ask.screens().openChoices(new ChangeChoices(_session, Ask.screens()));
         }
         return true;
     }
 
-    // START on the summary: save and send; after the send, leave.
+    // START on the summary: save and send. Saved it goes out by itself, so START leaves, as after every other training.
     function finish() as Void {
         var phase = _sender.phaseOf(_session.uuid);
         if (phase == OutboxSender.PHASE_NONE) {
             if (_session.save(_sender.outbox())) {
                 _sender.sendAll();
+            } else if (_session.setsDone() == 0) {
+                discard();   // nothing to save: START leaves too
             }
-        } else if (phase == OutboxSender.PHASE_SENT) {
-            WatchUi.popView(WatchUi.SLIDE_RIGHT);
+        } else if (phase == OutboxSender.PHASE_SENT || phase == OutboxSender.PHASE_QUEUED || phase == OutboxSender.PHASE_SENDING) {
+            Ask.screens().pop();
         }
+    }
+
+    // One repetition more or less for the set on screen. An unknown number is chosen on the adjust screen.
+    hidden function changeReps(direction as Number) as Boolean {
+        if (!_session.changeReps(direction) && !_session.holdRunning()) {
+            EditLauncher.open(_session);
+        }
+        WatchUi.requestUpdate();
+        return true;
     }
 
     hidden function adjustRest(delta as Number) as Boolean {
@@ -176,78 +202,20 @@ class TrainingDelegate extends TouchDelegate {
     }
 
     // While the workout runs only the menu dots react (watches without UP and DOWN); every other tap is swallowed,
-    // so sweat or a sleeve cannot confirm a set. On the preview and the summary a tap is START.
+    // so sweat or a sleeve cannot confirm a set. On the preview and the summary a tap goes on.
     function touch(x as Number, y as Number) as Boolean {
         if (menuDots() && Touch.isMenuTap(x, y)) {
             return onMenu();
         }
-        return isRunning() ? true : TouchDelegate.touch(x, y);
+        return isRunning() ? true : next();
     }
 
-    // Left turns the page (right is BACK on every watch); on a rest up is longer. Otherwise as UP and DOWN.
+    // Taken and ignored while the workout runs (never left to the watch, which would leave). Otherwise as UP and DOWN.
     function swipe(direction as WatchUi.SwipeDirection) as Boolean {
-        if (direction == WatchUi.SWIPE_LEFT || direction == WatchUi.SWIPE_RIGHT) {
-            return turnPage();
-        }
-        return _session.state == TrainingSession.STATE_REST ? swipeStep(direction) : TouchDelegate.swipe(direction);
-    }
-}
-
-// Discarding a finished workout is asked twice.
-class DiscardConfirmDelegate extends WatchUi.ConfirmationDelegate {
-    private var _session as TrainingSession;
-    private var _step as Number;
-    private var _extraPops as Number;   // screens above the training screen (the menu)
-
-    function initialize(session as TrainingSession, step as Number, extraPops as Number) {
-        ConfirmationDelegate.initialize();
-        _session = session;
-        _step = step;
-        _extraPops = extraPops;
-    }
-
-    function onResponse(response as WatchUi.Confirm) as Boolean {
-        if (response != WatchUi.CONFIRM_YES) {
+        if (isRunning() || StrengthKeys.nextOnBack(_session)) {
             return true;
         }
-        if (_step == 1) {
-            // Not here: the question closes itself after this returns and would close the second one with it
-            // (the same hang as RUN-028, seen on a Forerunner 255). The second question comes after (RunLater).
-            RunLater.call(method(:askAgain));
-        } else {
-            _session.discard();
-            for (var i = 0; i <= _extraPops; i++) {
-                WatchUi.popView(WatchUi.SLIDE_IMMEDIATE);
-            }
-        }
-        return true;
-    }
-
-    // The second question of discarding (RunLater needs a method without a result).
-    function askAgain() as Void {
-        WatchUi.pushView(
-            new WatchUi.Confirmation(TrainingText.text(Rez.Strings.PromptDiscard2)),
-            new DiscardConfirmDelegate(_session, 2, _extraPops),
-            WatchUi.SLIDE_UP
-        );
-    }
-}
-
-class PauseConfirmDelegate extends WatchUi.ConfirmationDelegate {
-    private var _session as TrainingSession;
-
-    function initialize(session as TrainingSession) {
-        ConfirmationDelegate.initialize();
-        _session = session;
-    }
-
-    function onResponse(response as WatchUi.Confirm) as Boolean {
-        if (response == WatchUi.CONFIRM_YES) {
-            _session.pause();
-            // The confirmation closes itself; this leaves the training screen too.
-            WatchUi.popView(WatchUi.SLIDE_IMMEDIATE);
-        }
-        return true;
+        return TouchDelegate.swipe(direction);
     }
 }
 
@@ -284,7 +252,39 @@ class TrainingLauncher {
         return (head as Dictionary)["nm"] as String;
     }
 
-    // Continues the workout in progress, otherwise starts a new one on `day`
+    // Ends the workout in progress as it is and sends it (another one is to start). True if it was saved.
+    function saveOpen() as Boolean {
+        var session = TrainingSession.resume(_journal, _clock, _signals);
+        if (session == null) {
+            return false;
+        }
+        var open = session as TrainingSession;
+        open.finishEarly();
+        open.attachRecorder(recorderFor(open.uuid));   // finished: opens no recording, saves the one there is
+        if (!open.save(_sender.outbox())) {
+            return false;
+        }
+        _sender.sendAll();
+        return true;
+    }
+
+    // Throws the workout in progress away (another one is to start).
+    function discardOpen() as Void {
+        var id = _journal.activeId();
+        if (id == null) {
+            return;
+        }
+        recorderFor(id as String).discard();
+        _journal.discard(id as String);
+    }
+
+    // True if the workout in progress has a confirmed set, so there is something to save.
+    function openHasSets() as Boolean {
+        var id = _journal.activeId();
+        return id != null && WorkoutEvents.sets(_journal.events(id as String)).size() > 0;
+    }
+
+    // Continues the workout in progress, otherwise opens a new one on `day`
     // (null: nothing to start). True if a training screen was opened.
     function begin(day as Dictionary or Null) as Boolean {
         var session = TrainingSession.resume(_journal, _clock, _signals);
@@ -330,5 +330,55 @@ class TrainingLauncher {
     function show(session as TrainingSession) as Void {
         session.attachRecorder(recorderFor(session.uuid));
         WatchUi.pushView(new TrainingView(session, _sender), new TrainingDelegate(session, _sender), WatchUi.SLIDE_LEFT);
+    }
+}
+
+// Another training is to start while one is still open: the open one is continued, saved as it is, or discarded.
+// It is named, and nothing happens to it without one of these lines.
+class OpenTrainingChoices extends RunChoices {
+    private var _launcher as TrainingLauncher;
+    private var _day as Dictionary;
+    private var _name as String;
+    private var _hasSets as Boolean;
+
+    function initialize(launcher as TrainingLauncher, day as Dictionary, nav as RunNav) {
+        RunChoices.initialize(nav);
+        _launcher = launcher;
+        _day = day;
+        var open = launcher.activeName();
+        _name = open == null ? "" : open as String;
+        _hasSets = launcher.openHasSets();
+    }
+
+    function title() as String {
+        return Lang.format(HomeScreen.text(Rez.Strings.AskOpenTraining), [TrainingText.shortName(_name, 20)]);
+    }
+
+    function labels() as Array<String> {
+        var out = [HomeScreen.text(Rez.Strings.RunResumeIt)] as Array<String>;
+        if (_hasSets) {
+            out.add(HomeScreen.text(Rez.Strings.RunSave));   // without a set there is nothing to save
+        }
+        out.add(HomeScreen.text(Rez.Strings.RunDiscard));
+        return out;
+    }
+
+    function onChoose(index as Number) as Void {
+        _nav.pop();
+        if (index == 0) {
+            _launcher.begin(null);
+        } else if (_hasSets && index == 1) {
+            _launcher.saveOpen();
+            _launcher.begin(_day);
+        } else {
+            Ask.discard(Rez.Strings.PromptDiscard, method(:onAnswer));
+        }
+    }
+
+    function onAnswer(yes as Boolean) as Void {
+        if (yes) {
+            _launcher.discardOpen();
+            _launcher.begin(_day);
+        }
     }
 }

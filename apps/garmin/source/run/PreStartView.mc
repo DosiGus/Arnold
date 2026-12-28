@@ -49,6 +49,8 @@ class PreStartView extends WatchUi.View {
         if (_model.usesGps()) {
             PreStartScreen.drawRing(dc, quality);
         }
+        Instrument.keyArc(dc, false);
+        Instrument.drawStepKeys(dc);
     }
 }
 
@@ -89,36 +91,20 @@ class PreStartDelegate extends WatchUi.BehaviorDelegate {
         return true;
     }
 
-    // Asks whether to start without a GPS signal. YES calls `confirmed`.
-    function askToStart() as Void {
-        WatchUi.pushView(new WatchUi.Confirmation(HomeScreen.text(Rez.Strings.PreNoGpsAsk)), new PreStartQuestion(self), WatchUi.SLIDE_UP);
+    // Starts without a GPS signal only after a yes; no (and BACK) leaves the screen as it was.
+    hidden function askToStart() as Void {
+        Ask.yesNo(Rez.Strings.PreNoGpsAsk, method(:onStartAnyway));
     }
 
-    function confirmed() as Void {
-        begin();
+    function onStartAnyway(yes as Boolean) as Void {
+        if (yes) {
+            begin();
+        }
     }
 
     hidden function begin() as Void {
         _sensors.keep = true;
         _starter.start(_model);
-    }
-}
-
-// The answer to "Start anyway?": YES starts, NO (or BACK) leaves the screen as it was.
-class PreStartQuestion extends WatchUi.ConfirmationDelegate {
-    private var _delegate as PreStartDelegate;
-
-    function initialize(delegate as PreStartDelegate) {
-        ConfirmationDelegate.initialize();
-        _delegate = delegate;
-    }
-
-    function onResponse(response as WatchUi.Confirm) as Boolean {
-        if (response == WatchUi.CONFIRM_YES) {
-            // Not here: the question closes itself after this returns and would take the run display with it.
-            RunLater.call(_delegate.method(:confirmed));
-        }
-        return true;
     }
 }
 
@@ -245,23 +231,26 @@ class RunInterruptedChoices extends RunChoices {
 module PreStartScreen {
     const RING_GRAY as Number = Instrument.TRACK;
 
+    // Four lines, so "START: go" always has its place: the run with its minutes, where it happens (UP and DOWN), GPS and
+    // heart rate, the key. The kind of run stands above them where the display has room; a low battery adds a line.
     function lines(dc as Dc, model as PreStartModel, quality as Number, heartRate as Number or Null, battery as Number) as Array<PairingLine> {
         var out = [] as Array<PairingLine>;
         var request = model.request;
-        out.add(new PairingLine(kindText(request), Graphics.FONT_TINY, Instrument.LABEL).skippable());
-        out.add(new PairingLine(nameText(request), Graphics.FONT_SMALL, Graphics.COLOR_WHITE));
-        var summary = summaryText(model);
-        if (summary.length() > 0) {
-            out.add(new PairingLine(summary, Graphics.FONT_TINY, Instrument.LABEL).skippable());
-        }
-        out.add(new PairingLine(environmentText(model.environment), Graphics.FONT_MEDIUM, Graphics.COLOR_WHITE));
-        out.add(new PairingLine(gpsText(model, quality), Graphics.FONT_TINY, gpsColor(model, quality)));
-        out.add(new PairingLine(heartText(request, heartRate), Graphics.FONT_TINY, Instrument.LABEL));
         var minutes = model.minutes();
+        var name = nameText(request);
+        if (minutes != null) {
+            name += " · " + Lang.format(HomeScreen.text(Rez.Strings.HomeMinutes), [minutes as Number]);
+        }
+        if (request.mode != PreStartRequest.MODE_FREE) {
+            out.add(new PairingLine(kindText(request), Graphics.FONT_TINY, Instrument.LABEL).skippable());
+        }
+        out.add(new PairingLine(PairingLayout.ellipsize(dc, name, Graphics.FONT_TINY, PairingLayout.textWidth(dc)), Graphics.FONT_TINY, Graphics.COLOR_WHITE));
+        out.add(new PairingLine(environmentText(model.environment), Graphics.FONT_MEDIUM, Graphics.COLOR_WHITE));
+        out.add(new PairingLine(gpsText(model, quality) + " · " + heartText(request, heartRate), Graphics.FONT_TINY, gpsColor(model, quality)).shrinks(Graphics.FONT_XTINY));
         if (RunBattery.isShort(minutes, battery, model.usesGps())) {
             out.add(new PairingLine(Lang.format(HomeScreen.text(Rez.Strings.PreBattery), [minutes as Number]), Graphics.FONT_TINY, Instrument.WARN));
         }
-        out.add(new PairingLine(HomeScreen.text(Rez.Strings.PreStartHint), Graphics.FONT_TINY, Instrument.TRACK).skippable());
+        out.add(new PairingLine(HomeScreen.text(Rez.Strings.PreStartHint), Graphics.FONT_TINY, Graphics.COLOR_WHITE));
         return out;
     }
 
@@ -283,28 +272,13 @@ module PreStartScreen {
         return HomeScreen.text(ids[kind]);
     }
 
-    // The name of the prescription, or "Open" / "Zone 2" for a free run.
+    // The name of the prescription, or "Free run" / "Zone 2" for a free run.
     function nameText(request as PreStartRequest) as String {
         if (request.mode == PreStartRequest.MODE_PLANNED) {
             var body = request.prescription;
             return body == null ? "" : (body as Dictionary)["n"] as String;
         }
-        return HomeScreen.text(request.mode == PreStartRequest.MODE_ZONE2 ? Rez.Strings.HomeFreeZone2 : Rez.Strings.HomeFreeOpen);
-    }
-
-    // "45 min · 3 Abschnitte"; unknown parts are left out, nothing for a free run.
-    function summaryText(model as PreStartModel) as String {
-        var text = "";
-        var minutes = model.minutes();
-        if (minutes != null) {
-            text = Lang.format(HomeScreen.text(Rez.Strings.HomeMinutes), [minutes as Number]);
-        }
-        var count = model.segmentCount();
-        if (count > 0) {
-            var parts = count == 1 ? HomeScreen.text(Rez.Strings.PreSegmentOne) : Lang.format(HomeScreen.text(Rez.Strings.PreSegments), [count]);
-            text = text.length() > 0 ? text + " · " + parts : parts;
-        }
-        return text;
+        return HomeScreen.text(request.mode == PreStartRequest.MODE_ZONE2 ? Rez.Strings.HomeFreeZone2 : Rez.Strings.RunType13);
     }
 
     function environmentText(environment as Number) as String {

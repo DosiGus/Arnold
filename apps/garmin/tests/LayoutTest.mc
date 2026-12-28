@@ -1,6 +1,7 @@
 import Toybox.Application;
 import Toybox.Graphics;
 import Toybox.Lang;
+import Toybox.Math;
 import Toybox.Position;
 import Toybox.System;
 import Toybox.Test;
@@ -115,11 +116,10 @@ function setRestAndEditScreensAreBigAndFit(logger as Logger) as Boolean {
     // set (weight is the main number)
     rig.session.confirmPreview();
     // (set and rest are Instrument faces now: they draw with the numeral fonts; see InstrumentFaceTest)
-    Instrument.draw(dc, SetScreen.face(rig.session, 132, 0));
-    Instrument.draw(dc, SetScreen.face(rig.session, 132, 1));
+    Instrument.draw(dc, SetScreen.face(rig.session));
     rig.session.confirmSet();
-    Instrument.draw(dc, RestScreen.face(rig.session, null, 0));
-    Instrument.draw(dc, RestScreen.face(rig.session, null, 1));
+    Instrument.draw(dc, RestScreen.face(rig.session, null));
+    Instrument.draw(dc, RestScreen.face(rig.session, 188));
     // adjust (reps and weight)
     rig.session.endRest();
     var adjust = new SetAdjust(rig.session.currentSet() as PlannedSet, rig.session.exercise(), SetAdjust.FIELD_REPS);
@@ -228,11 +228,8 @@ function exerciseNameIsOnTopOfSetRestAndEditScreens(logger as Logger) as Boolean
         var prefix = names[i].substring(0, 3) as String;
         var tag = names[i] + " on " + dc.getWidth() + " px";
         rig.session.confirmPreview();
-        var set = SetScreen.face(rig.session, 132, 0);
+        var set = SetScreen.face(rig.session);
         Test.assertMessage(NameRig.faceNameOnTop(dc, set, cut, prefix), "set " + tag);
-        // heart rate unknown: the name is still there
-        var noHeart = SetScreen.face(rig.session, null, 0);
-        Test.assertMessage(NameRig.faceNameOnTop(dc, noHeart, cut, prefix), "set no heart " + tag);
         Instrument.draw(dc, set);
         // edit
         var adjust = new SetAdjust(rig.session.currentSet() as PlannedSet, rig.session.exercise(), SetAdjust.FIELD_REPS);
@@ -241,7 +238,7 @@ function exerciseNameIsOnTopOfSetRestAndEditScreens(logger as Logger) as Boolean
         Test.assertMessage(LayoutRig.mainNumbersAreBig(dc, edit) && LayoutRig.fits(dc, edit), "edit big+fits " + tag);
         // rest after a set of the same exercise: the name of the exercise the rest belongs to
         rig.session.confirmSet();
-        var rest = RestScreen.face(rig.session, null, 0);
+        var rest = RestScreen.face(rig.session, null);
         Test.assertMessage(rest.top[0].equals(TrainingText.text(Rez.Strings.TrRest)), "rest title " + tag);
         Test.assertMessage(rest.bottom != null && (rest.bottom as String).length() <= 16, "rest bottom " + tag);
         Instrument.draw(dc, rest);
@@ -260,11 +257,12 @@ function restBeforeTheNextExerciseShowsBothNames(logger as Logger) as Boolean {
     rig.session.confirmSet();   // last set of the first exercise: the rest belongs to it, the next exercise comes after
     Test.assert(rig.session.state == TrainingSession.STATE_REST);
     Test.assert(!rig.session.nextIsSameExercise());
-    var face = RestScreen.face(rig.session, 120, 0);
-    var bottom = face.bottom as String;
-    logger.debug(dc.getWidth() + " px bottom: " + bottom);
-    Test.assertMessage(bottom.find("Überz") != null, "next exercise name on the rest screen");
-    Test.assertMessage(dc.getTextWidthInPixels(bottom, Graphics.FONT_TINY) <= Instrument.scale(dc, 190), "next name width");
+    var face = RestScreen.face(rig.session, 120);
+    var width = Instrument.scale(dc, Instrument.CARD_TITLE_WIDTH);
+    var drawn = Instrument.fitText(dc, face.sub as String, Graphics.FONT_SMALL, Graphics.FONT_TINY, width);   // as drawHero does
+    logger.debug(dc.getWidth() + " px next: " + drawn);
+    Test.assertMessage(drawn.find("Überz") != null, "next exercise name on the rest screen");
+    Test.assertMessage(dc.getTextWidthInPixels(drawn, Graphics.FONT_TINY) <= width, "next name width");
     Instrument.draw(dc, face);
     return true;
 }
@@ -273,11 +271,11 @@ function restBeforeTheNextExerciseShowsBothNames(logger as Logger) as Boolean {
 function swappedExerciseShowsTheNewName(logger as Logger) as Boolean {
     var rig = NameRig.rig("Bankdrücken", "Rudern");
     rig.toFirstSet();
-    var before = SetScreen.face(rig.session, null, 0);
+    var before = SetScreen.face(rig.session);
     Test.assert(before.top[0].find("Bankdrücken") == 0);
     var swapped = rig.session.exercise();
     swapped.name = "Fliegende";
-    var after = SetScreen.face(rig.session, null, 0);
+    var after = SetScreen.face(rig.session);
     Test.assert(after.top[0].find("Fliegende") == 0);
     return true;
 }
@@ -300,26 +298,6 @@ function ellipsizeKeepsUmlautsWholeAndFits(logger as Logger) as Boolean {
     return true;
 }
 
-(:test)
-function dialogsDuringTheWorkoutNameTheExercise(logger as Logger) as Boolean {
-    var rig = NameRig.rig("Bankdrücken", "Rudern");
-    // preview and summary: the question alone
-    var preview = TrainingText.asking(rig.session, Rez.Strings.PromptEnd);
-    Test.assert(preview.find("Bankdrücken") == null);
-    rig.toFirstSet();
-    var set = TrainingText.asking(rig.session, Rez.Strings.PromptEnd);
-    Test.assert(set.find("\nBankdrücken") != null);
-    Test.assert(set.find("\n") != 0 && set.find("Bankdrücken") != 0);   // the question first
-    rig.session.confirmSet();
-    Test.assert(TrainingText.asking(rig.session, Rez.Strings.TrPausePrompt).find(TrainingText.text(Rez.Strings.TrPausePrompt) + "\n") == 0);
-    var longNamed = NameRig.rig(NameRig.LONG, "Rudern");
-    longNamed.toFirstSet();
-    var asked = TrainingText.asking(longNamed.session, Rez.Strings.PromptDiscard);
-    Test.assert(asked.find(TrainingText.text(Rez.Strings.PromptDiscard) + "\n") == 0);   // the question is not pushed out by the name
-    Test.assert((asked.substring((asked.find("\n") as Number) + 1, asked.length()) as String).length() <= 20);
-    return true;
-}
-
 // The start screen (RUN-012, cards since 30.11.2026): one Instrument card per row, the selected one shown, dots
 // for the rows. Every card draws on this display, the free runs are always there, the dots match the rows.
 (:test)
@@ -334,26 +312,28 @@ module HomeRig {
         return runs;
     }
 
-    // every card draws, the shown card is the selected row, "Free run" is one of the cards
+    // the card and every entry of the list draw; "Run: free" is always one of them, the settings come last
     function ok(dc as Dc, rig as RunRig, tag as String) as Boolean {
         var picker = new SessionPicker();
         var now = rig.plan.pairing.clock.nowSeconds();
-        var rows = rig.home.stops(rig.plan.sync, picker);
-        var free = false;
-        for (var i = 0; i < rows.size(); i++) {
-            var card = HomeCards.face(rows[i], rig.plan.sync, picker, now, 2);
+        for (var pending = 0; pending < 3; pending += 2) {
+            var card = HomeCards.card(rig.plan.sync, rig.home, picker, now, pending, 0);
             Instrument.draw(dc, card);
-            var texts = HomeCards.joined(card);
-            Test.assertMessage(texts.length() > 0, tag + " card " + i + " has text");
-            if (texts.find("Frei") != null || texts.find("Open") != null) {
-                free = true;
-            }
+            Test.assertMessage(HomeCards.joined(card).length() > 0 && card.more != null, tag + " card has text");
         }
-        var shown = HomeCards.selected(rig.plan.sync, rig.home, picker, now, 0);
-        Instrument.draw(dc, shown);
-        Test.assertMessage(shown.pages == rows.size(), tag + " one dot per row");
-        Test.assertMessage(shown.page == rig.home.selectedIndex(rows, rig.plan.sync), tag + " the selected row is shown");
-        Test.assertMessage(free, tag + " free run card on " + dc.getWidth() + " px");
+        var keys = new RunKeys(rig);
+        keys.use(rig.home);
+        keys.down();
+        var list = keys.open as RunChoices;
+        var view = list.view() as ListChoiceView;
+        var labels = list.labels();
+        for (var i = 0; i < labels.size(); i++) {
+            Test.assertMessage(labels[i].length() > 0, tag + " entry " + i + " has text");
+            view.onUpdate(dc);
+            view.move(1);
+        }
+        Test.assertMessage(labels.indexOf(HomeScreen.text(Rez.Strings.HomeRowFree)) >= 0, tag + " free run on " + dc.getWidth() + " px");
+        Expect.equal(labels[labels.size() - 1], HomeScreen.text(Rez.Strings.MenuSettings));
         return true;
     }
 }
@@ -373,17 +353,10 @@ function startScreenFitsTheDisplayWithRunsPlanAndWithout(logger as Logger) as Bo
     runs.add(many.entry("r9", 0, "Langer Lauf", null, 1));
     Test.assert(many.cache.putUpcoming(many.upcoming(runs, true), many.plan.pairing.clock.now, 0));
     Test.assert(HomeRig.ok(dc, many, "three runs"));
-    // a run that was cut off as the first row, with three runs, long names and the pending line
+    // a run that was cut off, with three runs, long names and the pending line
     many.home.journal = new RunSim(null, 0, false).parts.journal;
-    var cut = many.home.stops(many.plan.sync, new SessionPicker());
-    Test.assertEqual(cut[0].kind, HomeStop.STOP_RUN_RESUME);
-    Test.assert(HomeRig.ok(dc, many, "resume row"));
-    // moving down through every row keeps the screen valid
-    var rows = many.home.stops(many.plan.sync, new SessionPicker());
-    for (var i = 0; i < rows.size(); i++) {
-        many.home.move(rows, many.plan.sync, 1);
-        Test.assert(HomeRig.ok(dc, many, "selection " + i));
-    }
+    Test.assertEqual(many.card().kind, HomeStop.STOP_RUN_RESUME);
+    Test.assert(HomeRig.ok(dc, many, "resume card"));
     // the plan only (no run), no plan and offline, no plan and setup open
     var planOnly = new RunRig();
     planOnly.plan.loadAll();
@@ -408,12 +381,12 @@ function startScreenCutsLongRunNamesAndKeepsUmlauts(logger as Logger) as Boolean
     var rig = new RunRig();
     rig.plan.loadAll();
     Test.assert(rig.cache.putUpcoming(rig.upcoming(HomeRig.entries(rig, 1, HomeRig.LONG_RUN), true), rig.plan.pairing.clock.now, 0));
-    var rows = rig.home.stops(rig.plan.sync, new SessionPicker());
+    var rows = rig.home.today(rig.plan.sync, new SessionPicker());
     var found = false;
     for (var i = 0; i < rows.size(); i++) {
         if (rows[i].kind == HomeStop.STOP_RUN) {
             found = true;
-            var card = HomeCards.face(rows[i], rig.plan.sync, new SessionPicker(), 0, 0);
+            var card = HomeCards.face(rows[i], rig.plan.sync, new SessionPicker(), 0);
             Test.assert(card.sub != null && (card.sub as String).equals(HomeRig.LONG_RUN));   // the card holds the whole name
             var width = Instrument.scale(dc, Instrument.CARD_TITLE_WIDTH);
             var shown = Instrument.fitText(dc, card.sub as String, Graphics.FONT_SMALL, Graphics.FONT_TINY, width);
@@ -466,29 +439,17 @@ function thePreStartScreenFitsOnEveryDisplay(logger as Logger) as Boolean {
     return true;
 }
 
-// The settings menu shows all six switches on every display (the menu scrolls: the count is what counts).
-(:test)
-function theSettingsMenuHasAllSixSwitches(logger as Logger) as Boolean {
-    var menu = SettingsMenu.build(new Settings(TestAccount.store()));
-    var count = 0;
-    while (menu.getItem(count) != null) {
-        count++;
-    }
-    Test.assertEqual(count, 6);
-    return true;
-}
-
-// MOB-008: the start screen with the mobility rows. The morning routine comes first, today's entries after the runs,
-// the row "Mobility" when more entries wait; everything fits every display and long names are cut.
+// MOB-008: the start screen with the mobility rows. The open morning routine is the card, today's routines
+// are in the list after the runs, then the entry "Mobility"; everything fits every display and long names are cut.
 (:test)
 function startScreenFitsWithMobilityAndHasNoCommaOrLargeLitArea(logger as Logger) as Boolean {
     var dc = LayoutRig.dc();
     var rig = MobHomeRig.rigWithRun();
     MobHomeRig.load(rig, [MobHomeRig.morning(false)] as Array);
     var rows = MobHomeRig.rows(rig);
-    Expect.equal(rows[0].kind, HomeStop.STOP_MOBILITY);
-    Expect.equal(rows[1].kind, HomeStop.STOP_STRENGTH);
-    Test.assert(rows[0].morning && rig.home.selectedStop(rows, rig.plan.sync).morning);
+    Expect.equal(rows[0].kind, HomeStop.STOP_STRENGTH);
+    Expect.equal(rows[2].kind, HomeStop.STOP_MOBILITY);
+    Test.assert(rows[2].morning && rig.card().morning);
     Test.assert(HomeRig.ok(dc, rig, "morning+strength+run"));
     // long names, a routine after the strength session and one for another day (the row "Mobility"), a run cut off
     var more = MobHomeRig.rigWithRun();
@@ -496,13 +457,10 @@ function startScreenFitsWithMobilityAndHasNoCommaOrLargeLitArea(logger as Logger
     more.home.journal = new RunSim(null, 0, false).parts.journal;
     var all = MobHomeRig.rows(more);
     Expect.equal(MobHomeRig.count(all, HomeStop.STOP_MOBILITY), 2);
-    for (var i = 0; i < all.size(); i++) {
-        more.home.move(all, more.plan.sync, 1);
-        Test.assert(HomeRig.ok(dc, more, "mobility selection " + i));
-    }
+    Test.assert(HomeRig.ok(dc, more, "long mobility names"));
     var cut = false;
     for (var j = 0; j < all.size(); j++) {
-        var card = HomeCards.face(all[j], more.plan.sync, new SessionPicker(), 0, 0);
+        var card = HomeCards.face(all[j], more.plan.sync, new SessionPicker(), 0);
         Test.assertMessage(card.hero == null || (card.hero as String).find(",") == null, "no comma in the big number");   // the number font has none
         if (all[j].kind == HomeStop.STOP_MOBILITY && card.sub != null && (card.sub as String).equals(MobHomeRig.LONG_NAME)) {
             var width = Instrument.scale(dc, Instrument.CARD_TITLE_WIDTH);
@@ -532,9 +490,9 @@ function startScreenMorningRuleFollowsTheLocalTime(logger as Logger) as Boolean 
         MobHomeRig.load(rig, [MobHomeRig.morning(false)] as Array);
         var rows = MobHomeRig.rows(rig);
         var expected = check[1] as Boolean;
-        Expect.equal(rows[0].morning, expected);
-        Expect.equal(MobHomeRig.count(rows, HomeStop.STOP_MOBILITY), 1);   // out of the morning it is a normal row of today
-        var selected = rig.home.selectedStop(rows, rig.plan.sync);
+        Expect.equal(rows[2].morning, expected);
+        Expect.equal(MobHomeRig.count(rows, HomeStop.STOP_MOBILITY), 1);   // out of the morning it is a normal entry of today
+        var selected = rig.card();
         Test.assert(expected ? selected.morning : selected.kind == HomeStop.STOP_RUN);
     }
     var rig = new RunRig();                                // local time, not UTC: 02:00 UTC is 04:00 at +02:00
@@ -542,9 +500,9 @@ function startScreenMorningRuleFollowsTheLocalTime(logger as Logger) as Boolean 
     MobHomeRig.setTime(rig, 2 * 3600);
     rig.plan.pairing.clock.offsetMinutes = 120;
     MobHomeRig.load(rig, [MobHomeRig.morning(false)] as Array);
-    Test.assert(MobHomeRig.rows(rig)[0].morning);
+    Test.assert(rig.card().morning);
     MobHomeRig.setTime(rig, 2 * 3600 - 1);
-    Test.assert(!MobHomeRig.rows(rig)[0].morning);
+    Test.assert(!rig.card().morning);
     return true;
 }
 
@@ -553,21 +511,20 @@ function startScreenMorningRoutineIsNotOnTopWhenDoneOrNotToday(logger as Logger)
     var served = MobHomeRig.rigWithRun();                  // done by the server (dn), the list is of today
     MobHomeRig.load(served, [MobHomeRig.morning(true)] as Array);
     var rows = MobHomeRig.rows(served);
-    Test.assert(!rows[0].morning);
-    Expect.equal(rows[0].kind, HomeStop.STOP_STRENGTH);
-    Expect.equal(served.home.selectedStop(rows, served.plan.sync).kind, HomeStop.STOP_RUN);
+    Test.assert(rows[2].done && !rows[2].morning);         // it stays in the list, with a tick
+    Expect.equal(served.card().kind, HomeStop.STOP_RUN);
     var local = MobHomeRig.rigWithRun();                   // done on this watch (dn is still false)
     MobHomeRig.load(local, [MobHomeRig.morning(false)] as Array);
-    Test.assert(MobHomeRig.rows(local)[0].morning);
+    Test.assert(local.card().morning);
     var written = [new MobilityRig().id(1)] as Array<Application.Storage.ValueType>;
     local.plan.pairing.store.setValue(StoreKeys.mobDone(local.TODAY), written as Application.Storage.ValueType);
-    Test.assert(!MobHomeRig.rows(local)[0].morning);
+    Test.assert(!local.card().morning);
     var old = MobHomeRig.rigWithRun();                     // dn of an old list does not count
     MobHomeRig.loadFor(old, [MobHomeRig.morning(true)] as Array, "2026-11-13");
-    Test.assert(MobHomeRig.rows(old)[0].morning);
+    Test.assert(old.card().morning);
     var monday = MobHomeRig.rigWithRun();                  // Mondays only: no morning routine on a Saturday
     MobHomeRig.load(monday, [MobHomeRig.entry(1, "m", "Morgenroutine", 1, null, false)] as Array);
-    Test.assert(!MobHomeRig.rows(monday)[0].morning);
+    Test.assert(!monday.card().morning);
     return true;
 }
 
@@ -579,12 +536,11 @@ function startScreenShowsAnAfterStrengthRoutineOnlyOnTheMatchingStrengthDay(logg
     var rows = MobHomeRig.rows(match);
     Expect.equal(MobHomeRig.count(rows, HomeStop.STOP_MOBILITY), 1);
     Expect.equal(rows[MobHomeRig.indexOfKind(rows, HomeStop.STOP_MOBILITY)].id, id);
-    Expect.equal(MobHomeRig.count(rows, HomeStop.STOP_MOBILITY_PICK), 0);
     var other = MobHomeRig.rigWithRun();                   // another session: not today, "Mobility" keeps it reachable
     MobHomeRig.load(other, [MobHomeRig.entry(2, "s", "Nach Kraft", 127, "d1", false)] as Array);
     var otherRows = MobHomeRig.rows(other);
     Expect.equal(MobHomeRig.count(otherRows, HomeStop.STOP_MOBILITY), 0);
-    Expect.equal(MobHomeRig.count(otherRows, HomeStop.STOP_MOBILITY_PICK), 1);
+    Expect.equal(MobHomeRig.count(other.list(), HomeStop.STOP_MOBILITY_PICK), 1);
     var bare = new RunRig();                               // no plan on the watch: the strength day is unknown
     bare.plan.begin();
     bare.plan.exhaustRetries();
@@ -594,32 +550,22 @@ function startScreenShowsAnAfterStrengthRoutineOnlyOnTheMatchingStrengthDay(logg
 }
 
 (:test)
-function startScreenHasTheMobilityRowOnlyWithFurtherEntries(logger as Logger) as Boolean {
+function theListHasTheMobilityEntryWheneverThePlanHasRoutines(logger as Logger) as Boolean {
     var rig = MobHomeRig.rigWithRun();
-    MobHomeRig.load(rig, [MobHomeRig.entry(1, "s", "Hüfte", 127, null, false), MobHomeRig.entry(2, "s", "Nach Kraft", 127, "d2", false)] as Array);
-    var rows = MobHomeRig.rows(rig);
-    Expect.equal(MobHomeRig.count(rows, HomeStop.STOP_MOBILITY), 2);      // everything is on today: no extra row
-    Expect.equal(MobHomeRig.count(rows, HomeStop.STOP_MOBILITY_PICK), 0);
     MobHomeRig.load(rig, [MobHomeRig.entry(1, "s", "Hüfte", 127, null, false), MobHomeRig.entry(3, "s", "Montag", 1, null, false)] as Array);
-    var more = MobHomeRig.rows(rig);                       // one more for another day: the row "Mobility" after today's entries
-    Expect.equal(MobHomeRig.count(more, HomeStop.STOP_MOBILITY_PICK), 1);
-    var pick = MobHomeRig.indexOfKind(more, HomeStop.STOP_MOBILITY_PICK);
-    Test.assert(MobHomeRig.indexOfKind(more, HomeStop.STOP_MOBILITY) > MobHomeRig.indexOfKind(more, HomeStop.STOP_RUN));
-    Expect.equal(MobHomeRig.indexOfKind(more, HomeStop.STOP_MOBILITY) + 1, pick);
-    Expect.equal(more[pick + 1].kind, HomeStop.STOP_ZONE2);
-    Expect.equal(more[pick].text, HomeScreen.text(Rez.Strings.HomeMobPick));
-    var noRun = new RunRig();                              // without a run today the entries come before the free runs
-    noRun.plan.loadAll();
-    MobHomeRig.load(noRun, [MobHomeRig.entry(1, "s", "Hüfte", 127, null, false), MobHomeRig.entry(3, "s", "Montag", 1, null, false)] as Array);
-    var last = MobHomeRig.rows(noRun);
-    Expect.equal(last[last.size() - 3].kind, HomeStop.STOP_MOBILITY_PICK);
-    Expect.equal(last[last.size() - 2].kind, HomeStop.STOP_FREE);
-    // without a loader and with an empty list the rows are as before
+    var rows = rig.list();
+    Expect.equal(MobHomeRig.count(rows, HomeStop.STOP_MOBILITY), 1);      // today's by name
+    var pick = MobHomeRig.indexOfKind(rows, HomeStop.STOP_MOBILITY_PICK);   // all of them, at the fixed place
+    Expect.equal(rows[pick].text, HomeScreen.text(Rez.Strings.HomeMobPick));
+    Expect.equal(rows[pick - 1].kind, HomeStop.STOP_ZONE2);
+    Expect.equal(rows[pick + 1].kind, HomeStop.STOP_SETTINGS);
+    // without a loader and with an empty list there is none
     var plain = MobHomeRig.rigWithRun();
-    var before = MobHomeRig.rows(plain).size();
+    var before = plain.list().size();
     Expect.equal(plain.home.mobilityStops(plain.plan.sync).size(), 0);
     MobHomeRig.load(plain, [] as Array);
-    Expect.equal(MobHomeRig.rows(plain).size(), before);
+    Expect.equal(plain.list().size(), before);
+    Expect.equal(MobHomeRig.count(plain.list(), HomeStop.STOP_MOBILITY_PICK), 0);
     return true;
 }
 
@@ -648,11 +594,67 @@ function mobilityPreviewShowsTheRoutineOrSaysItIsNotLoaded(logger as Logger) as 
     return true;
 }
 
+(:test)
+function theMobilityPreviewIsACardAndDownShowsTheList(logger as Logger) as Boolean {
+    var dc = LayoutRig.dc();
+    var cache = MobHomeRig.load(new RunRig(), [MobHomeRig.morning(false)] as Array);
+    var id = new MobilityRig().id(1);
+    var f = MobilityPreviewScreen.face(cache, id) as InstrumentFace;
+    Expect.equal(f.title, "Morgenroutine");
+    Expect.equal(f.left as String, ((cache.routine(id) as Dictionary)["ex"] as Array).size().toString());
+    Expect.equal(f.right as String, ((cache.item(id) as Dictionary)["m"] as Number).toString());
+    Test.assert(f.startMark && f.more != null);
+    Expect.equal(f.bottom, MobilityPreviewScreen.text(Rez.Strings.MobStart));       // the arc has its word
+    Test.assert(dc.getTextWidthInPixels(f.bottom as String, Graphics.FONT_XTINY) <= Instrument.scale(dc, 200));
+    var view = new MobilityPreviewView(cache, id);
+    var keys = new MobilityPreviewDelegate(view, new MobilityOpener(), cache, id);
+    view.onUpdate(dc);
+    Test.assert(!view.showsList());
+    keys.onNextPage();
+    Test.assert(view.showsList());
+    view.onUpdate(dc);
+    keys.onPreviousPage();
+    Test.assert(!view.showsList());
+    keys.onNextPage();
+    keys.onBack();                                    // from the list to the card, not out of the routine
+    Test.assert(!view.showsList());
+    Test.assert(MobilityPreviewScreen.face(cache, "gone") == null);     // not loaded: the text says so
+    return true;
+}
+
+// 28.12.2026: "1 | 0" over "Min. | Übungen" read as ten, and the unit crossed the line.
+(:test)
+function theUnitsOfAPairStayOnTheirSide(logger as Logger) as Boolean {
+    var dc = LayoutRig.dc();
+    var f = new InstrumentFace();
+    EndCard.pair(f, 65, 0, Rez.Strings.CardExercises);
+    var wide = [dc.getTextWidthInPixels(f.leftUnit, Graphics.FONT_TINY), dc.getTextWidthInPixels(f.rightUnit, Graphics.FONT_TINY)] as Array<Number>;
+    var at = Instrument.pairPlaces(dc, f, dc.getTextWidthInPixels("1", Instrument.bigFont()), dc.getTextWidthInPixels("0", Instrument.bigFont()));
+    Test.assert(at[0] + wide[0] / 2 < at[1]);
+    Test.assert(at[2] - wide[1] / 2 > at[1]);
+    // and inside the ring
+    Test.assert(at[0] - wide[0] / 2 > Instrument.scale(dc, 25));
+    Test.assert(at[2] + wide[1] / 2 < Instrument.scale(dc, 235));
+    return true;
+}
+
+// 28.12.2026: on the end card of a cardio session "Gespeichert" ran into the number.
+(:test)
+function theNumberOfACardStaysBelowItsTitle(logger as Logger) as Boolean {
+    var card = EndCard.face("Cardio", Rez.Strings.CardioDone);
+    card.hero = "38";
+    card.heroUnit = "min";
+    Test.assert(Instrument.heroFontOf(card) == Instrument.bigFont());
+    card.title = null;
+    Test.assert(Instrument.heroFontOf(card) == Instrument.heroFont());     // the start card has no title
+    return true;
+}
+
 // MOB-009: the mobility player on every display, in every state, with long German texts.
 (:test)
 module MobPlayLayout {
-    const LONG as String = "Äußere Rotation im Hüftgelenk mit Band";
-    const CUE as String = "Schulterblätter zusammenschieben und die Brust weit öffnen";
+    const LONG as String = "Hüftschließer im Gehen";                        // the longest the server sends: 22 characters
+    const CUE as String = "Fersen drücken, Becken hoch, kurz halten";     // 40 characters
 
     function rig(sides as Number, reps as Number or Null) as MobPlayRig {
         var r = new MobPlayRig([[sides, 20, reps], [1, 5, null]] as Array);
@@ -665,7 +667,7 @@ module MobPlayLayout {
     function check(dc as Dc, f as InstrumentFace, tag as String) as Void {
         var message = tag + " on " + dc.getWidth() + " px";
         for (var i = 0; i < f.top.size(); i++) {
-            Test.assertMessage(dc.getTextWidthInPixels(f.top[i], Graphics.FONT_TINY) <= Instrument.scale(dc, 218), message + " top " + f.top[i]);
+            Test.assertMessage(dc.getTextWidthInPixels(f.top[i], Graphics.FONT_XTINY) <= Instrument.scale(dc, i == 0 ? Instrument.TOP_WIDTH : Instrument.TOP_SECOND_WIDTH), message + " top " + f.top[i]);
         }
         if (f.sub != null) {
             Test.assertMessage(dc.getTextWidthInPixels(f.sub as String, Graphics.FONT_SMALL) <= Instrument.scale(dc, 190), message + " sub " + f.sub);
@@ -673,15 +675,33 @@ module MobPlayLayout {
         if (f.bottom != null) {
             Test.assertMessage(dc.getTextWidthInPixels(f.bottom as String, Graphics.FONT_XTINY) <= Instrument.scale(dc, 176), message + " bottom " + f.bottom);
         }
+        if (f.foot != null) {
+            var foot = Instrument.footLines(dc, f.foot as String);
+            var shown = foot[0];
+            for (var n = 1; n < foot.size(); n++) {
+                shown += " " + foot[n];
+            }
+            // the whole cue, nothing cut
+            Test.assertMessage(foot.size() <= Instrument.FOOT_LINES && shown.equals(f.foot), message + " cue " + shown + " | " + dc.getTextWidthInPixels(foot[0], Graphics.FONT_XTINY) + " + " + dc.getTextWidthInPixels(f.foot as String, Graphics.FONT_XTINY) + " px");
+            for (var k = 0; k < foot.size(); k++) {
+                // inside the ring, down to the lower edge of the line
+                var below = Instrument.scale(dc, Instrument.FOOT_Y + k * Instrument.BODY_STEP) + dc.getFontHeight(Graphics.FONT_XTINY) * 2 / 5 - dc.getHeight() / 2;
+                var radius = Instrument.scale(dc, 117);
+                var half = Math.sqrt((radius * radius - below * below).toFloat());
+                Test.assertMessage(dc.getTextWidthInPixels(foot[k], Graphics.FONT_XTINY) <= 2 * half, message + " cue line " + k + " " + foot[k]);
+            }
+        }
         var hero = f.hero as String;
         Test.assertMessage(hero.find(",") == null && dc.getTextWidthInPixels(hero, Instrument.heroFont()) <= Instrument.scale(dc, 212), message + " hero " + hero);
         Instrument.draw(dc, f);
     }
 
     function summaryFits(dc as Dc, r as MobPlayRig, tag as String) as Void {
-        var lines = MobilityScreen.summary(r.player);
-        Test.assertMessage(LayoutRig.fits(dc, lines) && LayoutRig.litShare(dc, lines) <= 45, tag + " on " + dc.getWidth() + " px");
-        PairingLayout.draw(dc, lines);
+        r.player.name = LONG;
+        var card = MobilityScreen.end(r.player) as InstrumentFace;
+        Test.assertMessage(dc.getTextWidthInPixels(card.title as String, Graphics.FONT_TINY) <= Instrument.scale(dc, Instrument.CARD_TITLE_WIDTH), tag + " on " + dc.getWidth() + " px");
+        Test.assert(Instrument.pairFits(dc, card.left as String, card.right as String, Instrument.smallFont()));
+        Instrument.draw(dc, card);
     }
 }
 
@@ -692,18 +712,10 @@ function mobilityPlayerStatesFitEveryDisplay(logger as Logger) as Boolean {
     MobPlayLayout.check(dc, MobilityScreen.face(two.player), "next");
     two.go(5 + 7);
     MobPlayLayout.check(dc, MobilityScreen.face(two.player), "left");
-    var parts = MobilityScreen.cueParts(MobPlayLayout.CUE);
-    for (var i = 0; i < parts.size(); i++) {
-        var face = MobilityScreen.face(two.player);
-        face.bottom = parts[i];
-        MobPlayLayout.check(dc, face, "cue part " + i);
-    }
     two.go(13);
     MobPlayLayout.check(dc, MobilityScreen.face(two.player), "switch");
     two.go(3 + 1);
     MobPlayLayout.check(dc, MobilityScreen.face(two.player), "right");
-    two.player.toggle();
-    MobPlayLayout.check(dc, MobilityScreen.face(two.player), "paused");
     var reps = MobPlayLayout.rig(2, 12);
     reps.go(5 + 1);
     MobPlayLayout.check(dc, MobilityScreen.face(reps.player), "reps left");
@@ -716,12 +728,30 @@ function mobilityPlayerStatesFitEveryDisplay(logger as Logger) as Boolean {
     MobPlayLayout.summaryFits(dc, done, "saved");
     var early = MobPlayLayout.rig(1, null);
     early.go(2);
-    early.player.skip();
+    early.player.next();
+    early.player.next();
     early.go(5 + 2);
     early.player.endEarly();
     MobPlayLayout.summaryFits(dc, early, "early");
     var none = MobPlayLayout.rig(1, null);
     none.player.endEarly();
-    MobPlayLayout.summaryFits(dc, none, "nothing");
+    Test.assert(MobilityScreen.end(none.player) == null);
+    return true;
+}
+
+// What the keys do stays inside the ring and is never cut.
+(:test)
+function theKeyHintsStayInsideTheRing(logger as Logger) as Boolean {
+    var dc = LayoutRig.dc();
+    var words = [Rez.Strings.WordGo, Rez.Strings.WordNext, Rez.Strings.WordSetDone, Rez.Strings.WordHold, Rez.Strings.WordHoldEnd] as Array<ResourceId>;
+    for (var i = 0; i < words.size(); i++) {
+        var hint = "START: " + HomeScreen.text(words[i]);
+        var font = Instrument.fitFont(dc, hint, Graphics.FONT_TINY, Graphics.FONT_XTINY, Instrument.scale(dc, Instrument.BOTTOM_WIDTH));
+        var width = dc.getTextWidthInPixels(hint, font) * 260 / dc.getWidth();
+        var low = 206 - 130 + dc.getFontHeight(font) * 260 / dc.getWidth() / 3;      // the lower edge of the letters
+        var free = 2 * Math.sqrt(120 * 120 - low * low);
+        logger.debug(hint + ": " + width + " of " + free.toNumber());
+        Test.assert(width <= free);
+    }
     return true;
 }

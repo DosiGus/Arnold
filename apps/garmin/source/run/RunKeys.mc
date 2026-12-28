@@ -109,43 +109,41 @@ class RunController {
     }
 }
 
-class RunPauseChoices extends RunChoices {
-    const CONTINUE as Number = 0;
-    const SAVE as Number = 1;
-    const DISCARD as Number = 2;
-    const SETTINGS as Number = 3;   // only without UP and DOWN: there the settings have no key of their own
-
+// "Stopped" for a run: with the drills first while they are due, and the settings where they have no key of their own
+// (watches without UP and DOWN). BACK closes it, the run stays paused: its screen says so.
+class RunPauseChoices extends StoppedChoices {
     private var _controller as RunController;
-    private var _drills as String or Null;   // first line while the drills are due
 
     function initialize(controller as RunController, nav as RunNav) {
-        RunChoices.initialize(nav);
+        StoppedChoices.initialize(nav, Rez.Strings.RunAskDiscard);
         _controller = controller;
-        _drills = controller.session.drillsDue() ? HomeScreen.text(Rez.Strings.RunDrills) : null;
+        if (controller.session.drillsDue()) {
+            add(:drills, Rez.Strings.RunDrills);
+        }
+        addEnds(true);
+        add(:discard, Rez.Strings.RunDiscard);
+        if (Touch.only()) {
+            add(:settings, Rez.Strings.RunSettingsTitle);
+        }
     }
 
     function title() as String {
-        return HomeScreen.text(_controller.session.state == RunSession.STATE_AUTO_PAUSED ? Rez.Strings.RunAutoPaused : Rez.Strings.RunPaused);
+        return _controller.session.state == RunSession.STATE_AUTO_PAUSED ? HomeScreen.text(Rez.Strings.RunAutoPaused) : StoppedChoices.title();
     }
 
-    function labels() as Array<String> {
-        var out = [HomeScreen.text(Rez.Strings.RunContinue), HomeScreen.text(Rez.Strings.RunSave), HomeScreen.text(Rez.Strings.RunDiscard)] as Array<String>;
-        if (Touch.only()) {
-            out.add(HomeScreen.text(Rez.Strings.RunSettingsTitle));
-        }
-        return _drills == null ? out : ([_drills as String] as Array<String>).addAll(out);
+    function onCancel() as Void {
+        _nav.pop();
     }
 
-    function onChoose(line as Number) as Void {
-        var index = _drills == null ? line : line - 1;
-        if (index < 0) {
-            _controller.drills();
-        } else if (index == CONTINUE) {
+    function pick(id as Symbol) as Void {
+        if (id == :goOn) {
             _controller.session.resume();
             _nav.pop();
-        } else if (index == SAVE) {
+        } else if (id == :save) {
             _controller.save();
-        } else if (index == SETTINGS) {
+        } else if (id == :drills) {
+            _controller.drills();
+        } else if (id == :settings) {
             _controller.onSettings();
         } else {
             _nav.openChoices(new RunAskChoices(_controller, _nav, RunAskChoices.ACTION_DISCARD));
@@ -174,7 +172,8 @@ class RunAskChoices extends RunChoices {
     }
 
     function labels() as Array<String> {
-        return [HomeScreen.text(Rez.Strings.RunNo), HomeScreen.text(Rez.Strings.RunYes)] as Array<String>;
+        var yes = _action == ACTION_DISCARD ? Rez.Strings.AskYesDiscard : Rez.Strings.RunYes;
+        return [HomeScreen.text(Rez.Strings.RunNo), HomeScreen.text(yes)] as Array<String>;
     }
 
     function onChoose(index as Number) as Void {

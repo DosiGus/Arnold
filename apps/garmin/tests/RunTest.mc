@@ -1,6 +1,7 @@
 import Toybox.Application;
 import Toybox.Graphics;
 import Toybox.Lang;
+import Toybox.System;
 import Toybox.Test;
 
 // Records which pre-start screens were opened (instead of pushing a view).
@@ -108,13 +109,20 @@ class RunRig {
         return headers[name];
     }
 
-    // The texts of all cards of the start screen, one after the other.
-    function texts(dc as Dc) as String {
-        var picker = new SessionPicker();
-        var rows = home.stops(plan.sync, picker);
-        var out = "";
+    function card() as HomeStop {
+        return home.recommended(plan.sync, new SessionPicker());
+    }
+
+    function list() as Array<HomeStop> {
+        return home.list(plan.sync, new SessionPicker());
+    }
+
+    // The text of the card, then the entries of the list behind it.
+    function texts() as String {
+        var out = HomeCards.joined(HomeCards.card(plan.sync, home, new SessionPicker(), plan.pairing.clock.nowSeconds(), 0, 0)) + "#";
+        var rows = list();
         for (var i = 0; i < rows.size(); i++) {
-            out += HomeCards.joined(HomeCards.face(rows[i], plan.sync, picker, plan.pairing.clock.nowSeconds(), 0)) + "#";
+            out += rows[i].text + (rows[i].done ? " ok" : "") + "#";
         }
         return out;
     }
@@ -341,31 +349,38 @@ function signingOutWipesThePlannedRuns(logger as Logger) as Boolean {
 }
 
 (:test)
-function startScreenShowsTodaysRunNextToTheTraining(logger as Logger) as Boolean {
-    var dc = LayoutRig.dc();
-    // only a run today (plan loaded): both rows, the run is selected
+function startScreenShowsTodayAndTheRun(logger as Logger) as Boolean {
+    var german = HomeScreen.text(Rez.Strings.CardioBike).equals("Rad");
+    // a run today (plan loaded): it is the card, everything else is in the list
     var rig = new RunRig();
     rig.plan.loadAll();
     Test.assert(rig.cache.putUpcoming(rig.upcoming(rig.threeRuns(1), true), rig.plan.pairing.clock.now, 0));
-    var texts = rig.texts(dc);
-    logger.debug(dc.getWidth() + " px, text width " + PairingLayout.textWidth(dc) + ": " + texts);
-    Test.assert(texts.find("Heute") != null || texts.find("Today") != null);
-    Test.assert(texts.find("45|Zone 2|") != null);                     // the run's card: its minutes big, the name under them
+    var texts = rig.texts();
+    logger.debug(texts);
+    Expect.equal(rig.card().kind, HomeStop.STOP_RUN);
+    Test.assert(texts.find(german ? "Heute · Lauf|45|Min.|Zone 2|" : "Today · Run|45|min|Zone 2|") == 0);
     Test.assert(texts.find("Day d2") != null);                         // the training is there too
     Test.assert(texts.find("Intervalle") == null);                      // tomorrow's run is not "today"
-    var rows = rig.home.stops(rig.plan.sync, new SessionPicker());
-    Expect.equal(rows.size(), 4);                                       // training, free run, run, zone 2 (the free runs flank the run)
-    Expect.equal(rows[0].kind, HomeStop.STOP_STRENGTH);
-    Expect.equal(rows[1].kind, HomeStop.STOP_FREE);
-    Expect.equal(rows[2].kind, HomeStop.STOP_RUN);
-    Expect.equal(rows[3].kind, HomeStop.STOP_ZONE2);
-    Expect.equal(rig.home.selectedIndex(rows, rig.plan.sync), 2);
-    Test.assert(rows[1].labeled && rows[3].labeled && !rows[2].labeled);   // the free rows name themselves: no section header between them
-    Test.assert(texts.find("Free run|Open|") != null || texts.find("Freier Lauf|Frei|") != null);
-    Expect.equal(HomeCards.selected(rig.plan.sync, rig.home, new SessionPicker(), 0, 0).page, 2);   // the run's card is shown
+    var kinds = [HomeStop.STOP_STRENGTH, HomeStop.STOP_DAYS, HomeStop.STOP_FREE, HomeStop.STOP_ZONE2, HomeStop.STOP_SETTINGS] as Array<Number>;
+    var rows = rig.list();
+    Expect.equal(rows.size(), kinds.size());
+    for (var i = 0; i < rows.size(); i++) {
+        Expect.equal(rows[i].kind, kinds[i]);
+    }
+    // the card names the key and what else is there
+    var card = HomeCards.card(rig.plan.sync, rig.home, new SessionPicker(), rig.plan.pairing.clock.now, 0, 0);
+    Test.assert(card.startMark);
+    Expect.equal(card.bottom, HomeScreen.text(Rez.Strings.CardGo));
+    Expect.equal(card.more, HomeScreen.text(Rez.Strings.CardioOther));
+    // done on this watch: the training is next, the run stays with a tick, also when the list has not been loaded again
+    rig.cache.markRunDone("r1", RunDate.dayNumber(rig.TODAY) as Number);
+    Expect.equal(rig.card().kind, HomeStop.STOP_STRENGTH);
+    Expect.equal(rig.list()[0].kind, HomeStop.STOP_RUN);
+    Test.assert(rig.list()[0].done);
+    Test.assert(!rig.cache.isRunDone("r1", (RunDate.dayNumber(rig.TODAY) as Number) + 1));
     // minutes unknown stay unknown, never "0"
     Test.assert(rig.cache.putUpcoming(rig.upcoming([rig.entry("r9", 0, "Langer Lauf", null, 1)] as Array, true), rig.plan.pairing.clock.now, 0));
-    var unknown = rig.texts(dc);
+    var unknown = rig.texts();
     Test.assert(unknown.find("Langer Lauf") != null);
     Test.assert(unknown.find("|0|") == null);                           // no "0" minutes
     return true;
@@ -373,39 +388,37 @@ function startScreenShowsTodaysRunNextToTheTraining(logger as Logger) as Boolean
 
 (:test)
 function startScreenWithoutPlanOrRunsStillOffersFreeRuns(logger as Logger) as Boolean {
-    var dc = LayoutRig.dc();
     var rig = new RunRig();
     rig.plan.begin();
     rig.plan.exhaustRetries();                                          // no plan loaded, offline
-    var rows = rig.home.stops(rig.plan.sync, new SessionPicker());
-    Expect.equal(rows.size(), 3);                                       // (training row says why), free, zone 2
-    Expect.equal(rig.home.selectedIndex(rows, rig.plan.sync), 1);       // free run is the default without a plan
-    var texts = rig.texts(dc);
-    Test.assert(texts.find("Frei") != null || texts.find("Open") != null);
-    Test.assert(texts.find("Zone 2") != null);
+    var rows = rig.list();
+    Expect.equal(rows.size(), 3);                                       // free, zone 2, settings; no other day without a plan
+    Expect.equal(rows[0].kind, HomeStop.STOP_FREE);
+    Expect.equal(rows[1].kind, HomeStop.STOP_ZONE2);
+    Expect.equal(rows[2].kind, HomeStop.STOP_SETTINGS);
+    var card = HomeCards.card(rig.plan.sync, rig.home, new SessionPicker(), 0, 0, 0);
+    Expect.equal(card.center, HomeScreen.text(Rez.Strings.HomeNoPlanLoaded));   // the card says why there is no training
     Expect.equal(rig.plan.sync.state, PlanSync.SYNC_FAILED);
     // setup open: same
     var setup = new RunRig();
     setup.plan.begin();
     setup.plan.pairing.transport.respond(409, setup.plan.errorBody("SETUP_REQUIRED", false));
-    Expect.equal(setup.home.stops(setup.plan.sync, new SessionPicker()).size(), 3);
+    Expect.equal(setup.list().size(), 3);
     return true;
 }
 
 (:test)
-function startScreenKeepsItsSelectionWhenTheRunsRefresh(logger as Logger) as Boolean {
+function anOpenListOpensWhatItShowsAlsoAfterTheRunsRefresh(logger as Logger) as Boolean {
     var rig = new RunRig();
     rig.plan.loadAll();
-    var picker = new SessionPicker();
     Test.assert(rig.cache.putUpcoming(rig.upcoming(rig.threeRuns(1), true), rig.plan.pairing.clock.now, 0));
-    var rows = rig.home.stops(rig.plan.sync, picker);
-    rig.home.move(rows, rig.plan.sync, -1);                             // UP: free run (it sits above the run)
-    Expect.equal(rig.home.selectedStop(rows, rig.plan.sync).kind, HomeStop.STOP_FREE);
-    // new list without a run today: the selection stays on the free run
+    var keys = new RunKeys(rig);
+    keys.goTo(HomeStop.STOP_FREE);
+    // a new list without a run today, one entry fewer above: START still opens the free run that is shown
     Test.assert(rig.cache.putUpcoming(rig.upcoming([rig.entry("r2", 1, "Intervalle", 50, 1)] as Array, true), rig.plan.pairing.clock.now, 0));
-    var after = rig.home.stops(rig.plan.sync, picker);
-    Expect.equal(after.size(), 3);
-    Expect.equal(rig.home.selectedStop(after, rig.plan.sync).kind, HomeStop.STOP_FREE);
+    keys.start();
+    Expect.equal(keys.last().mode, PreStartRequest.MODE_FREE);
+    Expect.equal(keys.nav.said(), "open,pop");                          // the list is closed: BACK leads to the card
     return true;
 }
 
@@ -415,7 +428,12 @@ class RunKeys {
     var rig as RunRig;
     var delegate as HomeDelegate;
     var launcher as TestLauncher;
+    var home as RunHome;
+    var picker as SessionPicker = new SessionPicker();
     var presses as Number;
+    var nav as FakeRunNav;
+    var open as RunChoices or Null = null;      // the list on the screen, null: the card
+    var index as Number = 0;
 
     function initialize(runRig as RunRig) {
         rig = runRig;
@@ -423,24 +441,74 @@ class RunKeys {
         launcher = new TestLauncher(new Journal(pairing.store), pairing.clock, new RecordingSignals(), PlayerRig.senderFor(pairing.store, pairing.clock));
         // every RunKeys is a fresh opening of the app: new selection, no workout in progress
         pairing.store.deleteValue(StoreKeys.ACTIVE_SESSION);
-        var home = new RunHome(runRig.sync, pairing.clock, runRig.opener);
-        delegate = new HomeDelegate(pairing.controller, runRig.plan.sync, new SessionPicker(), launcher, home);
+        home = new RunHome(runRig.sync, pairing.clock, runRig.opener);
+        delegate = new HomeDelegate(pairing.controller, runRig.plan.sync, picker, launcher, home);
         presses = 0;
+        nav = FakeRunNav.catchQuestions();
+    }
+
+    // The start screen on another RunHome (with openers for mobility or cardio).
+    function use(other as RunHome) as Void {
+        home = other;
+        delegate = new HomeDelegate(rig.plan.pairing.controller, rig.plan.sync, picker, launcher, home);
     }
 
     function down() as Void {
-        presses++;
-        Test.assert(delegate.pressDown());
+        move(1);
     }
 
     function up() as Void {
+        move(-1);
+    }
+
+    hidden function move(delta as Number) as Void {
         presses++;
-        Test.assert(delegate.pressUp());
+        Ask.nav = nav;
+        if (open == null) {
+            Test.assert(delta > 0 ? delegate.pressDown() : delegate.pressUp());
+            show(nav.last());
+        } else {
+            var count = (open as RunChoices).labels().size();
+            index = (index + delta + count) % count;
+        }
+    }
+
+    hidden function show(list as RunChoices) as Void {
+        open = list;
+        index = list.first();
     }
 
     function start() as Void {
         presses++;
-        Test.assert(delegate.pressStart());
+        Ask.nav = nav;
+        if (open == null) {
+            Test.assert(delegate.pressStart());
+            return;
+        }
+        var list = open as RunChoices;
+        open = null;
+        nav.replaced = null;
+        list.onChoose(index);
+        if (nav.replaced != null) {
+            show(nav.replaced as RunChoices);
+        }
+    }
+
+    function selected() as String {
+        return (open as RunChoices).labels()[index];
+    }
+
+    // Opens the list and goes down to the first entry of this kind.
+    function goTo(kind as Number) as Void {
+        var rows = home.list(rig.plan.sync, picker);
+        down();
+        for (var i = 0; i < rows.size(); i++) {
+            if (rows[i].kind == kind) {
+                return;
+            }
+            down();
+        }
+        Test.assertMessage(false, "no entry of kind " + kind);
     }
 
     function opened() as Number {
@@ -455,7 +523,7 @@ class RunKeys {
 // From opening the app to the pre-start screen, answers from the stub: the plan and the runs are loaded as
 // the app does when it opens; the keys then lead to the screen.
 (:test)
-function aPlannedRunIsOneKeyAwayAndEachFreeRunTwo(logger as Logger) as Boolean {
+function aPlannedRunIsOneKeyAwayAndTheRestIsInTheList(logger as Logger) as Boolean {
     // run planned today, plan loaded: START opens the run
     var rig = new RunRig();
     rig.plan.loadAll();
@@ -469,45 +537,126 @@ function aPlannedRunIsOneKeyAwayAndEachFreeRunTwo(logger as Logger) as Boolean {
     Expect.equal(keys.last().runId, "r1");
     Expect.equal((keys.last().prescription as Dictionary)["n"] as String, "Zone 2");
     Expect.equal(keys.presses, 1);
-    // free run: UP, START; free run in zone 2: DOWN, START (RUN-027: one key away each, so three keys to the start)
     var free = new RunKeys(rig);
-    free.up();
+    free.goTo(HomeStop.STOP_FREE);
     free.start();
     Expect.equal(free.last().mode, PreStartRequest.MODE_FREE);
-    Expect.equal(free.presses, 2);
     var zone = new RunKeys(rig);
-    zone.down();
+    zone.goTo(HomeStop.STOP_ZONE2);
     zone.start();
     Expect.equal(zone.last().mode, PreStartRequest.MODE_ZONE2);
-    Expect.equal(zone.presses, 2);
-    // the training of the plan is UP, UP, START away and starts as before
+    // the training of today is the first entry: DOWN, START
     var strength = new RunKeys(rig);
-    strength.up();
-    strength.up();
+    strength.down();
     strength.start();
+    Expect.equal(strength.presses, 2);
     Expect.equal(strength.opened(), 3);                                 // (no further run screen)
     Expect.equal(strength.launcher.shown.size(), 1);
     Expect.equal(strength.launcher.shown[0].dayName(), "Day d2");
     return true;
 }
 
+// A plan without weekdays: after today's training the next one is not called today's, and it does not stand in the
+// list of today. The day after it is due again.
 (:test)
-function withoutARunTodayEveryFreeRunIsAtMostTwoKeysAway(logger as Logger) as Boolean {
+function afterTodaysTrainingTheNextOneIsNotForToday(logger as Logger) as Boolean {
     var rig = new RunRig();
     rig.plan.loadAll();
-    var keys = new RunKeys(rig);                                        // training, free, zone 2; selected: training
+    var before = HomeScreen.text(Rez.Strings.HomeToday) + " · " + HomeScreen.text(Rez.Strings.CardStrength);
+    Expect.equal(rig.card().head, before);
+    var clock = rig.plan.pairing.clock;
+    var today = RunDate.localDay(clock.nowSeconds(), clock.utcOffsetMinutes());
+    var notes = new CardioNotes(rig.plan.cache.store());
+    notes.strengthSaved("d1", today);
+    Expect.equal(rig.card().name, "Day d2");
+    Expect.equal(rig.card().head, HomeScreen.text(Rez.Strings.HomeNext));
+    Expect.equal(rig.card().due, HomeStop.DUE_LATER);
+    notes.strengthSaved("d1", today - 1);
+    Expect.equal(rig.card().head, before);
+    return true;
+}
+
+// Another strength day: the days of the plan with their minutes, the next one selected; BACK returns to the list.
+(:test)
+function anotherStrengthDayIsChosenByName(logger as Logger) as Boolean {
+    var rig = new RunRig();
+    rig.plan.loadAll();
+    var keys = new RunKeys(rig);
+    keys.goTo(HomeStop.STOP_DAYS);
+    keys.start();
+    Expect.equal(keys.nav.said(), "open,replace");
+    var days = keys.open as RunChoices;
+    Expect.equal(days.labels().size(), 3);
+    Test.assert(keys.selected().find("Day d2 · ") == 0);
+    days.onCancel();
+    Expect.equal(keys.nav.said(), "open,replace,replace");
+    Expect.equal((keys.nav.replaced as RunChoices).first(), 0);         // the list is back on the entry it left
+    keys.down();
+    keys.start();
+    Expect.equal(keys.launcher.shown.size(), 1);
+    Expect.equal(keys.launcher.shown[0].dayName(), "Day d3");
+    Test.assert(keys.launcher.shown[0].isDraft());
+    // the card goes on recommending the day the plan says is next
+    Expect.equal(rig.card().name, "Day d2");
+    // a day that is not on the watch says so; START asks for the plan again and starts nothing
+    rig.plan.pairing.store.deleteValue(StoreKeys.planDay("d3"));
+    keys.goTo(HomeStop.STOP_DAYS);
+    keys.start();
+    keys.down();
+    Test.assert(keys.selected().find(HomeScreen.text(Rez.Strings.HomeDayNotLoaded)) != null);
+    keys.start();
+    Expect.equal(keys.launcher.shown.size(), 1);
+    Expect.equal(rig.plan.sync.state, PlanSync.SYNC_LOADING);
+    return true;
+}
+
+// The long list draws three entries, goes round, and a finger opens the entry it touches.
+(:test)
+function theListShowsTheEntryWithItsNeighbours(logger as Logger) as Boolean {
+    var dc = LayoutRig.dc();
+    var rig = new RunRig();
+    rig.plan.loadAll();
+    var keys = new RunKeys(rig);
+    keys.up();                                                          // UP opens it at its end: the settings
+    Expect.equal(keys.selected(), HomeScreen.text(Rez.Strings.MenuSettings));
+    var list = keys.open as RunChoices;
+    var view = list.view() as ListChoiceView;
+    var count = list.labels().size();
+    Expect.equal(view.selected(), count - 1);
+    Expect.equal(view.neighbour(1), -1);                                // the end of the list: nothing below
+    Expect.equal(view.neighbour(-1), count - 2);
+    view.onUpdate(dc);
+    var height = System.getDeviceSettings().screenHeight;
+    Expect.equal(view.choiceAt(height / 2), count - 1);
+    Expect.equal(view.choiceAt(height * 70 / 100), -1);                 // and a tap there does nothing
+    Expect.equal(view.choiceAt(height * 30 / 100), count - 2);
+    Expect.equal(view.choiceAt(height * 5 / 100), -1);
+    view.move(1);                                                       // the keys go round to the first entry
+    Expect.equal(view.selected(), 0);
+    Expect.equal(view.neighbour(-1), -1);                               // the settings do not stand above it
+    Expect.equal(view.neighbour(1), 1);
+    view.onUpdate(dc);
+    Expect.equal(view.choiceAt(height * 30 / 100), -1);
+    var parts = ListChoiceView.apart("Mobility: Hüfte und Rücken · 12 Min.");   // what is too long for a line
+    Expect.equal(parts[0], "Mobility");
+    Expect.equal(parts[1], "Hüfte und Rücken");
+    Expect.equal(parts[2], "12 Min.");
+    Expect.equal(ListChoiceView.apart("Push A")[1], "Push A");
+    return true;
+}
+
+(:test)
+function withoutARunTodayTheTrainingIsOneKeyAway(logger as Logger) as Boolean {
+    var rig = new RunRig();
+    rig.plan.loadAll();
+    var keys = new RunKeys(rig);
     keys.start();
     Expect.equal(keys.launcher.shown.size(), 1);
     var free = new RunKeys(rig);
+    free.down();                                                        // the list, on "other day"
     free.down();
     free.start();
     Expect.equal(free.last().mode, PreStartRequest.MODE_FREE);
-    Expect.equal(free.presses, 2);
-    var zone = new RunKeys(rig);
-    zone.up();                                                          // wraps around to the last row
-    zone.start();
-    Expect.equal(zone.last().mode, PreStartRequest.MODE_ZONE2);
-    Expect.equal(zone.presses, 2);
     return true;
 }
 
@@ -520,11 +669,12 @@ function freeRunWorksWithoutPlanListOrConnection(logger as Logger) as Boolean {
     rig.plan.exhaustRetries();                                          // neither did the runs
     Expect.equal(rig.sync.state, RunSync.RUN_FAILED);
     var keys = new RunKeys(rig);
-    keys.start();                                                       // default row: free run
+    keys.down();                                                        // the first entry: free run
+    keys.start();
     Expect.equal(keys.last().mode, PreStartRequest.MODE_FREE);
-    Expect.equal(keys.presses, 1);
+    Expect.equal(keys.presses, 2);
     var zone = new RunKeys(rig);
-    zone.down();
+    zone.goTo(HomeStop.STOP_ZONE2);
     zone.start();
     Expect.equal(zone.last().mode, PreStartRequest.MODE_ZONE2);
     return true;
@@ -550,7 +700,7 @@ function aPlannedRunStartsFromTheStoredPrescriptionWithoutNetwork(logger as Logg
     return true;
 }
 
-// "Resume run?" on the start screen: the row is there while a run is cut off, first and selected, and START asks.
+// "Resume run?" on the start screen: it is the card while a run is cut off, and START asks.
 (:test)
 function anInterruptedRunIsOfferedFirstOnTheStartScreen(logger as Logger) as Boolean {
     var rig = new RunRig();
@@ -564,19 +714,14 @@ function anInterruptedRunIsOfferedFirstOnTheStartScreen(logger as Logger) as Boo
     rig.home.journal = sim.parts.journal;
     Test.assert(rig.home.hasInterruptedRun());
     var keys = new RunKeys(rig);
-    keys.delegate = new HomeDelegate(rig.plan.pairing.controller, rig.plan.sync, new SessionPicker(), keys.launcher, rig.home);
-    var rows = rig.home.stops(rig.plan.sync, new SessionPicker());
-    Expect.equal(rows[0].kind, HomeStop.STOP_RUN_RESUME);
-    Expect.equal(rows[1].kind, HomeStop.STOP_STRENGTH);
-    Expect.equal(rig.home.selectedStop(rows, rig.plan.sync).kind, HomeStop.STOP_RUN_RESUME);
+    keys.use(rig.home);
+    Expect.equal(rig.card().kind, HomeStop.STOP_RUN_RESUME);
     // START asks "Resume run?", opens no pre-start screen
     keys.start();
     Expect.equal(rig.opener.resumes, 1);
     Expect.equal(keys.opened(), 0);
-    // DOWN three times (past the training and the free run) leaves the row; START on the planned run opens the pre-start screen as before
-    keys.down();
-    keys.down();
-    keys.down();
+    // the planned run is in the list meanwhile and opens the pre-start screen as before
+    keys.goTo(HomeStop.STOP_RUN);
     keys.start();
     Expect.equal(rig.opener.resumes, 1);
     Expect.equal(keys.opened(), 1);

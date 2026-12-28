@@ -69,6 +69,11 @@ module Touch {
         return only() && onMenuDots(x, y, settings.screenWidth, settings.screenHeight);
     }
 
+    // True if the tap is on the small line at the bottom ("Other", Instrument.drawMore).
+    function isMoreTap(y as Number) as Boolean {
+        return y * 100 >= System.getDeviceSettings().screenHeight * 84;
+    }
+
     // True while the display takes fingers. Asked every time: the user can switch touch off.
     function screen() as Boolean {
         return forcedScreen != null ? forcedScreen as Boolean : System.getDeviceSettings().isTouchScreen;

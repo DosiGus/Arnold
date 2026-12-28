@@ -268,6 +268,30 @@ class RunCache {
             _store.deleteValue(StoreKeys.runPrescription(all[i]["id"] as String));
         }
         _store.deleteValue(StoreKeys.RUN_UPCOMING);
+        _store.deleteValue(StoreKeys.RUN_DONE);
+    }
+
+    // A planned run was finished on this watch: until the list is loaded again the start screen knows it by this note
+    // ({ "d": local day, "r": ids }). Only the runs of the last day with one are kept.
+    function markRunDone(id as String, localDay as Number) as Void {
+        var ids = doneRuns(localDay);
+        if (ids.indexOf(id) < 0) {
+            ids.add(id);
+            var note = { "d" => localDay, "r" => ids };
+            _store.setValue(StoreKeys.RUN_DONE, note as Application.Storage.ValueType);
+        }
+    }
+
+    function isRunDone(id as String, localDay as Number) as Boolean {
+        return doneRuns(localDay).indexOf(id) >= 0;
+    }
+
+    hidden function doneRuns(localDay as Number) as Array<String> {
+        var note = _store.getValue(StoreKeys.RUN_DONE);
+        if (!(note instanceof Dictionary) || (note as Dictionary)["d"] != localDay || !((note as Dictionary)["r"] instanceof Array)) {
+            return [] as Array<String>;
+        }
+        return ((note as Dictionary)["r"] as Array).slice(null, null) as Array<String>;
     }
 
     hidden function isCurrentFormat(record as Dictionary) as Boolean {

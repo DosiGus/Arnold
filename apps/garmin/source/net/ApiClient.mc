@@ -24,6 +24,7 @@ class ApiClient {
     private var _inFlight as ApiRequest or Null;
     private var _ticket as Number;
     private var _pausing as Boolean;
+    private var _pausedBy as ApiRequest or Null = null;   // the request whose failure started the pause
     private var _token as String or Null;
     private var _clientHeader as String;
     private var _language as String;
@@ -72,18 +73,23 @@ class ApiClient {
         if (_pausing) {
             _scheduler.cancel();
             _pausing = false;
+            _pausedBy = null;
         }
         pump();
     }
 
     // Takes a request out of the queue (its caller no longer wants the answer).
     // A request already on its way is left to finish and then discarded without
-    // calling its callback or trying again.
+    // calling its callback or trying again. The pause after its failure ends with it: the others were not refused.
     function drop(request as ApiRequest) as Void {
         if (_inFlight == request) {
             request.dropped = true;
         } else {
             _queue.remove(request);
+            if (_pausing && _pausedBy == request) {
+                _scheduler.cancel();
+                onPauseOver();
+            }
         }
     }
 
@@ -115,6 +121,7 @@ class ApiClient {
 
     function onPauseOver() as Void {
         _pausing = false;
+        _pausedBy = null;
         pump();
     }
 
@@ -184,6 +191,7 @@ class ApiClient {
             return;
         }
         _pausing = true;
+        _pausedBy = request;
         _scheduler.schedule((delayS as Number) * 1000, method(:onPauseOver));
     }
 

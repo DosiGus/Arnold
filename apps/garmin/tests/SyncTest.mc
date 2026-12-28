@@ -356,22 +356,22 @@ function syncAnswersGoToTheRightPlace(logger as Logger) as Boolean {
     duplicate.session.save(duplicate.outbox);
     duplicate.sender.sendAll();
     duplicate.transport.respond(409, SyncAnswers.error("DUPLICATE_WORKOUT", false, "x"));
-    new SyncAnswerDelegate(duplicate.sender, duplicate.session.uuid, SyncAnswerDelegate.KIND_DUPLICATE).answer(true);
+    new SyncAnswer(duplicate.sender, duplicate.session.uuid, SyncAnswer.KIND_DUPLICATE).answer(true);
     Expect.equal(duplicate.transport.sentCount(), 2);
     var no = PlayerRig.saved();
     no.sender.sendAll();
     no.transport.respond(409, SyncAnswers.error("DUPLICATE_WORKOUT", false, "x"));
-    new SyncAnswerDelegate(no.sender, no.session.uuid, SyncAnswerDelegate.KIND_DUPLICATE).answer(false);
+    new SyncAnswer(no.sender, no.session.uuid, SyncAnswer.KIND_DUPLICATE).answer(false);
     Expect.equal(no.sender.pendingCount(), 0);
     var stale = PlayerRig.saved();
-    new SyncAnswerDelegate(stale.sender, stale.session.uuid, SyncAnswerDelegate.KIND_STALE).answer(false);
+    new SyncAnswer(stale.sender, stale.session.uuid, SyncAnswer.KIND_STALE).answer(false);
     Expect.equal(stale.sender.pendingCount(), 1);         // kept
-    new SyncAnswerDelegate(stale.sender, stale.session.uuid, SyncAnswerDelegate.KIND_STALE).answer(true);
+    new SyncAnswer(stale.sender, stale.session.uuid, SyncAnswer.KIND_STALE).answer(true);
     Expect.equal(stale.sender.pendingCount(), 0);         // discarded
     var unusual = PlayerRig.saved();
     unusual.sender.sendAll();
     unusual.transport.respond(422, SyncAnswers.error("CONFIRMATION_REQUIRED", false, "x"));
-    new SyncAnswerDelegate(unusual.sender, unusual.session.uuid, SyncAnswerDelegate.KIND_UNUSUAL).answer(false);
+    new SyncAnswer(unusual.sender, unusual.session.uuid, SyncAnswer.KIND_UNUSUAL).answer(false);
     Expect.equal(unusual.sender.pendingCount(), 0);
     Expect.equal(unusual.journal.activeId(), unusual.session.uuid);
     return true;

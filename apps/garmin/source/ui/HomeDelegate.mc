@@ -1,11 +1,8 @@
 import Toybox.Lang;
 import Toybox.WatchUi;
 
-// Buttons of the start screen. Not connected: as the pairing screen. Connected:
-// UP and DOWN choose a row (the training, a run planned today, free run, zone 2);
-// START opens it: the training from the stored copy (or loads the plan again when it
-// is missing or failed), a run on the pre-start screen. A workout in progress is
-// continued by START. MENU opens the account menu.
+// Buttons of the start screen. Not connected: as the pairing screen. Connected: START opens what the card recommends,
+// DOWN the list with everything else, UP the same list at its end (the settings), UP held the settings at once.
 class HomeDelegate extends PairingDelegate {
     private var _controller as PairingController;
     private var _sync as PlanSync;
@@ -20,32 +17,68 @@ class HomeDelegate extends PairingDelegate {
         _picker = picker;
         _launcher = launcher;
         _run = run;
+        _run.training = launcher;
     }
 
     function pressStart() as Boolean {
         if (!_controller.isPaired()) {
             return PairingDelegate.pressStart();
         }
-        if (_launcher.activeName() == null) {
-            var rows = _run.stops(_sync, _picker);
-            var stop = _run.selectedStop(rows, _sync);
-            if (stop.kind != HomeStop.STOP_STRENGTH) {
-                startRun(stop);
-                return true;
-            }
-        }
-        var dir = _sync.cache.directory();
-        var day = _picker.selectedDay(dir);
-        var body = day == null ? null : _sync.cache.day((day as Dictionary)["id"] as String);
-        // A workout in progress is continued; otherwise the selected day starts, from the stored copy.
-        if (_launcher.begin(body)) {
-            _run.forgetSelection();
-            return true;
-        }
-        if (_sync.state == PlanSync.SYNC_FAILED || dir == null || body == null) {
-            _sync.start();
-        }
+        openStop(_run.recommended(_sync, _picker));
         return true;
+    }
+
+    // Opens the thing on the card or an entry of the list.
+    function openStop(stop as HomeStop) as Void {
+        if (stop.kind == HomeStop.STOP_OPEN) {
+            _launcher.begin(null);
+        } else if (stop.kind == HomeStop.STOP_SETTINGS) {
+            openMenu();
+        } else if (stop.kind == HomeStop.STOP_STRENGTH) {
+            var days = days();
+            for (var i = 0; i < days.size(); i++) {
+                if (((days[i] as Dictionary)["id"] as String).equals(stop.id)) {
+                    openDay(days[i] as Dictionary);
+                    return;
+                }
+            }
+            _sync.start();   // no plan on the watch: ask for it again
+        } else {
+            startRun(stop);
+        }
+    }
+
+    // The training days of the plan (entries of the directory), and which of them is next.
+    function days() as Array {
+        var dir = _sync.cache.directory();
+        return dir == null ? [] as Array : (dir as Dictionary)["days"] as Array;
+    }
+
+    function nextDay() as Number {
+        var index = _picker.selectedIndex(_sync.cache.directory());
+        return index < 0 ? 0 : index;
+    }
+
+    // "Push A · 55 min"; a day that is not on the watch yet says so.
+    function dayLabel(day as Dictionary) as String {
+        var name = day["n"] as String;
+        if (_sync.cache.dayState(day) == PlanCache.DAY_MISSING) {
+            return name + " · " + HomeScreen.text(Rez.Strings.HomeDayNotLoaded);
+        }
+        return _run.withMinutes(name, day["m"] as Object or Null);
+    }
+
+    // Shows a training day from the stored copy; without one the plan is loaded again.
+    function openDay(day as Dictionary) as Void {
+        var body = _sync.cache.day(day["id"] as String);
+        if (body == null) {
+            _sync.start();
+        } else if (_launcher.activeName() != null) {
+            // One workout at a time: what happens to the open one is asked, never decided here.
+            Ask.screens().openChoices(new OpenTrainingChoices(_launcher, body as Dictionary, Ask.screens()));
+        } else {
+            _launcher.begin(body);
+        }
     }
 
     // A free run opens the pre-start screen at once; a planned run from its stored
@@ -54,7 +87,6 @@ class HomeDelegate extends PairingDelegate {
         if (stop.kind == HomeStop.STOP_CARDIO) {
             // Without a goal a note card (W5-07): the server does not take a recording, so none is made.
             if (stop.goal != null) {
-                _run.forgetSelection();
                 _run.cardioOpener.start(stop.goal as CardioGoal);
             }
         } else if (stop.kind == HomeStop.STOP_CARDIO_PICK) {
@@ -99,27 +131,28 @@ class HomeDelegate extends PairingDelegate {
     }
 
     function pressDown() as Boolean {
-        return move(1);
+        return openList(false);
     }
 
     function pressUp() as Boolean {
-        return move(-1);
+        return openList(true);
     }
 
-    hidden function move(delta as Number) as Boolean {
+    hidden function openList(last as Boolean) as Boolean {
         if (!_controller.isPaired()) {
             return false;
         }
-        if (_launcher.activeName() != null) {
-            return true;
-        }
-        _run.move(_run.stops(_sync, _picker), _sync, delta);
-        WatchUi.requestUpdate();
+        var nav = Ask.screens();
+        nav.openChoices(new HomeList(self, _run.list(_sync, _picker), nav, last));
         return true;
     }
 
-    // The dots at the right edge open the account menu on a watch without UP and DOWN; any other tap is START.
+    // The dots at the right edge open the settings on a watch without UP and DOWN; a tap at the bottom ("Other") opens
+    // the list, any other tap is START.
     function touch(x as Number, y as Number) as Boolean {
-        return _controller.isPaired() && Touch.isMenuTap(x, y) ? onMenu() : TouchDelegate.touch(x, y);
+        if (_controller.isPaired() && Touch.isMenuTap(x, y)) {
+            return onMenu();
+        }
+        return _controller.isPaired() && Touch.isMoreTap(y) ? pressDown() : TouchDelegate.touch(x, y);
     }
 }

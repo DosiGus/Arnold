@@ -67,6 +67,19 @@ class PlanSync {
         _observer = observer;
     }
 
+    // The watch is connected again (or signs out): nothing of the old connection counts, everything is loaded anew.
+    function reset() as Void {
+        if (_current != null) {
+            _client.drop(_current as ApiRequest);
+            _current = null;
+        }
+        _generation++;
+        _queue = [] as Array<String>;
+        state = SYNC_IDLE;
+        problem = PROBLEM_NONE;
+        missingDays = 0;
+    }
+
     // MOB-008: where the mobility mark for the confirmation comes from (MobilitySync.ackMark).
     function setMobilityMark(provider as (Method() as String or Null) or Null) as Void {
         _mobilityMark = provider;
@@ -230,8 +243,8 @@ class PlanSync {
             return false;
         }
         if (code == 401) {
+            _authRejected.invoke();   // first: whoever hears of the failure must know that the watch is not connected
             fail(PROBLEM_AUTH);
-            _authRejected.invoke();
             return false;
         }
         if (code == 426) {

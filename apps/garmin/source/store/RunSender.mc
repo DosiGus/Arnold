@@ -5,6 +5,7 @@ import Toybox.Lang;
 //   confirmed (200 or 201)                      -> entry and journal are removed; the marker run:active goes with the journal
 //   DUPLICATE_WORKOUT / DUPLICATE_OPERATION     -> the run is at Arnold already: counts as sent ("already sent")
 //   no answer / 5xx / no phone                  -> stays, the same request is tried again later (same request_id)
+//   SETUP_REQUIRED                              -> stays ready: the account is not set up right now, tried again later
 //   anything else (a refusal)                   -> stays with the server's text, dropped after 14 days
 // The effort travels in the request of the run. The route that sets it later (PATCH) cannot be called from a Connect IQ
 // watch (the SDK knows GET, POST, PUT and DELETE only), so the effort is asked for before the request is built.
@@ -109,6 +110,7 @@ class RunSender {
         if (_current != null) {
             return;
         }
+        _outbox.wake(RunOutbox.STATUS_REJECTED, RunOutbox.STATUS_READY, false);
         var old = _outbox.stale(_clock.nowSeconds());
         for (var i = 0; i < old.size(); i++) {
             discard(old[i]);
@@ -133,6 +135,13 @@ class RunSender {
         changed();
     }
 
+    // "Send now": entries the server refused are tried again too, also those that would be dropped for their age.
+    function sendNow() as Void {
+        _outbox.wake(RunOutbox.STATUS_REJECTED, RunOutbox.STATUS_READY, true);
+        changed();
+        sendAll();
+    }
+
     function onSendDone(uuid as String, code as Number, data as Dictionary or String or Null, outcome as Number) as Void {
         if (_currentId == null || !(_currentId as String).equals(uuid)) {
             return;
@@ -152,6 +161,7 @@ class RunSender {
             return;
         }
         e["n"] = (e["n"] as Number) + 1;
+        var setup = false;
         if (outcome == ApiClient.WAITING) {
             if (request != null) {
                 _client.drop(request as ApiRequest);
@@ -168,6 +178,8 @@ class RunSender {
             }
             if (errorCode != null && (errorCode as String).equals("ACCOUNT_MISMATCH")) {
                 e["o"] = OwnerStamps.NOT_MINE;   // the server says it is not this account's: held, never dropped
+            } else if (OwnedOutbox.needsSetup(errorCode)) {
+                setup = true;   // stays ready
             } else {
                 e["s"] = RunOutbox.STATUS_REJECTED;
                 e["e"] = errorCode == null ? code.toString() : errorCode;
@@ -179,8 +191,8 @@ class RunSender {
         }
         _outbox.update(uuid, e);
         changed();
-        // After "no answer" or an expired token the next try waits for the next occasion (app start, a new run).
-        if (outcome != ApiClient.WAITING && code != 401) {
+        // After "no answer", an expired token or an account that is not set up the next try waits for the next occasion (app start, a new run).
+        if (outcome != ApiClient.WAITING && code != 401 && !setup) {
             sendAll();
         }
     }

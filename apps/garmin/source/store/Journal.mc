@@ -51,9 +51,13 @@ class Journal {
 
     // Creates a workout: plan copy and head first, the active marker last, so a
     // start that was interrupted never looks like a running workout.
-    function begin(uuid as String, head as Dictionary, planDay as Dictionary) as Void {
+    // `events` happened on the preview, before the first set (an exercise swapped or passed over).
+    function begin(uuid as String, head as Dictionary, planDay as Dictionary, events as Array<Dictionary>) as Void {
         new Owners(_store).claim(uuid);   // whose workout it is, before anything of it exists
         _store.setValue(StoreKeys.sessionPlan(uuid), planDay as Application.Storage.ValueType);
+        for (var i = 0; i < events.size(); i++) {
+            appendEvent(uuid, i, events[i]);
+        }
         _store.setValue(StoreKeys.sessionHead(uuid), head as Application.Storage.ValueType);
         _store.setValue(StoreKeys.ACTIVE_SESSION, uuid);
     }

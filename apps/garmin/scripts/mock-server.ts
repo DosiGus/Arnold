@@ -33,6 +33,9 @@
  * UTC date) and GET /runs/:id (prescription, ETag `"<tag>"`; the list carries the tag without quotes,
  * as the server does). Both with If-None-Match, like the plan routes.
  *
+ * Cardio and warm-up (invented): the directory carries cr, two cardio sessions and cf on the next day; the first
+ * exercise of the next day has two warm-up steps (w). POST /cardio is checked like a workout.
+ *
  * Mobility (MOB-008): GET /mobility/today (list of the fixture mobility-today.json; d is today's UTC date, entries
  * without a strength session are on every weekday so the start screen shows them on any day) and GET /mobility/:id
  * (the routine of mobility-routine.json under that id, ETag `"<tag>"`, 304 with If-None-Match). POST /plan/ack takes an
@@ -51,6 +54,8 @@ import { fileURLToPath } from "node:url";
 import { WatchRunRequestSchema } from "../../../src/shared/run-contract.js";
 import {
   WatchCardioRequestSchema,
+  WatchPlanDirectorySchema,
+  WatchPlanSessionSchema,
   WatchWorkoutRequestSchema,
 } from "../../../src/shared/watch-contract.js";
 import { WatchMobilityRequestSchema } from "../../../src/shared/mobility-contract.js";
@@ -115,6 +120,24 @@ function loadFixtures(dir: string) {
   };
 }
 
+/** The 30 minute routine of the fixture cut to the minutes of its entry, with the server's 5 s between two exercises and
+ * 3 s between two sides (MOBILITY_TRANSITION_S, MOBILITY_SIDE_SWITCH_S), so card and list of the watch agree. */
+function shortened(routine: Json, item: Json): Json {
+  const ex: Json[] = [];
+  let total = 0;
+  for (const exercise of routine.ex as Json[]) {
+    const sides = Number(exercise.s);
+    const more =
+      Number(exercise.t) * sides +
+      (sides === 2 ? 3 : 0) +
+      (ex.length > 0 ? 5 : 0);
+    if (total + more > Number(item.m) * 60) break;
+    total += more;
+    ex.push(exercise);
+  }
+  return { ...routine, id: item.id, tot: total, ex };
+}
+
 /** Mobility list and routines from the fixtures (MOB-008): null without the fixtures. */
 function mockMobility(fixtures: ReturnType<typeof loadFixtures>) {
   if (!fixtures.mobilityToday || !fixtures.mobilityRoutine) return null;
@@ -131,7 +154,7 @@ function mockMobility(fixtures: ReturnType<typeof loadFixtures>) {
   const routines = new Map<string, Json>(
     items.map((item) => [
       String(item.id),
-      { ...fixtures.mobilityRoutine, id: item.id },
+      shortened(fixtures.mobilityRoutine!, item),
     ]),
   );
   return { list, routines };
@@ -170,6 +193,29 @@ const fail = (code: string, message = code): Reply => ({
   status: ERRORS[code]?.[0] ?? 400,
   body: errorBody(code, message),
 });
+
+/** Invented cardio sessions of the week: one with a weekday, one without (`cardio` of the directory). */
+const MOCK_CARDIO: Json[] = [
+  { m: 30, int: "easy", mod: "bike", o: 1 },
+  { wd: 6, m: 45, int: "moderate", mod: "rowing", o: 2 },
+];
+/** Invented warm-up steps before the first exercise of the next day: [reps, load_g]. */
+const MOCK_WARMUP = [
+  [8, 30_000],
+  [5, 40_000],
+];
+/** Minutes of easy cardio after the next strength day. */
+const MOCK_CARDIO_AFTER = 10;
+
+/** The day with a warm-up in front of its first exercise. */
+function withWarmup(source: Json): Json {
+  return {
+    ...source,
+    items: (source.items as Json[]).map((item, i) =>
+      i === 0 ? { ...item, w: MOCK_WARMUP } : item,
+    ),
+  };
+}
 
 /** Synthetic planned runs: today, tomorrow and in six days (no minutes: a long run set by nothing). */
 function mockRuns() {
@@ -221,7 +267,9 @@ export function createMockState(fixtures: ReturnType<typeof loadFixtures>) {
   // every other day a copy of the typical one under its own id and name.
   const sessions = new Map<string, Json>();
   days.forEach((day, i) => {
-    const source = i === 1 ? fixtures.extreme : fixtures.typical;
+    const plain = i === 1 ? fixtures.extreme : fixtures.typical;
+    const source =
+      day.id === fixtures.directory.next ? withWarmup(plain) : plain;
     sessions.set(String(day.id), {
       ...source,
       p: fixtures.directory.p,
@@ -234,7 +282,10 @@ export function createMockState(fixtures: ReturnType<typeof loadFixtures>) {
     days: days.map((day) => ({
       ...day,
       tag: etagOf(sessions.get(String(day.id))),
+      ...(day.id === fixtures.directory.next ? { cf: MOCK_CARDIO_AFTER } : {}),
     })),
+    cr: 1,
+    cardio: MOCK_CARDIO,
   };
   const firstDay = sessions.get(String(directory.next)) ?? fixtures.typical;
   const recent = {
@@ -613,7 +664,10 @@ function route(
     const sessionUuid = decodeURIComponent(health[1]!);
     if (!state.healthConsent)
       return fail("CONSENT_REQUIRED", "Keine Einwilligung für Messwerte.");
-    if (!state.workoutSessions.has(sessionUuid))
+    if (
+      !state.workoutSessions.has(sessionUuid) &&
+      !state.runSessions.has(sessionUuid)
+    )
       return fail("WORKOUT_PENDING", "Training noch nicht gespeichert.");
     state.health.set(sessionUuid, body ?? {});
     return {
@@ -930,6 +984,25 @@ async function selfTest(port: number, fixturesDir: string) {
       })
     ).status === 304,
   );
+  const directoryOk = WatchPlanDirectorySchema.safeParse(dir.body);
+  check(
+    "Verzeichnis mit Cardio nach dem Vertrag",
+    directoryOk.success &&
+      directoryOk.data.cr === 1 &&
+      directoryOk.data.cardio?.length === 2 &&
+      directoryOk.data.days.some((d) => d.cf !== undefined),
+  );
+  const nextDay = await call(
+    "GET",
+    `${BASE}/plan/sessions/${encodeURIComponent(String(dir.body?.next))}`,
+    undefined,
+    auth,
+  );
+  const nextOk = WatchPlanSessionSchema.safeParse(nextDay.body);
+  check(
+    "Tag mit Aufwärmsätzen nach dem Vertrag",
+    nextOk.success && nextOk.data.items[0]?.w?.length === 2,
+  );
   const days = dir.body?.days as Json[];
   const day = await call(
     "GET",
@@ -1017,7 +1090,8 @@ async function selfTest(port: number, fixturesDir: string) {
     mobRoutine.status === 200 &&
       mobRoutine.etag === `"${String(mobItems[0]!.tag)}"` &&
       mobRoutine.body?.id === mobItems[0]!.id &&
-      Array.isArray(mobRoutine.body?.ex),
+      Array.isArray(mobRoutine.body?.ex) &&
+      Number(mobRoutine.body?.tot) <= Number(mobItems[0]!.m) * 60,
   );
   check(
     "Mobility: 304 mit If-None-Match",

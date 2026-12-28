@@ -7,6 +7,7 @@ import Toybox.Lang;
 //   SCHEMA_MISMATCH                       -> counts as sent (the workout was changed in ChatGPT)
 //   DUPLICATE_WORKOUT / CONFIRMATION_REQUIRED -> the user is asked (see SyncPrompts)
 //   no answer / 5xx / no phone            -> stays, tried again later (same request)
+//   SETUP_REQUIRED                        -> stays ready: the account is not set up right now, tried again later
 //   anything else                         -> stays with the server's text, tried again on "Send now"
 // Foreground only (the ApiClient uses timers).
 class OutboxSender {
@@ -105,6 +106,7 @@ class OutboxSender {
         if (_current != null) {
             return;
         }
+        _outbox.wake(Outbox.STATUS_REJECTED, Outbox.STATUS_READY, false);
         var ids = _outbox.ids();
         for (var i = 0; i < ids.size(); i++) {
             var entry = _outbox.get(ids[i]) as Dictionary;
@@ -117,14 +119,7 @@ class OutboxSender {
 
     // "Send now": entries the server refused are tried again too.
     function sendNow() as Void {
-        var ids = _outbox.ids();
-        for (var i = 0; i < ids.size(); i++) {
-            var entry = _outbox.get(ids[i]) as Dictionary;
-            if ((entry["s"] as Number) == Outbox.STATUS_REJECTED) {
-                entry["s"] = Outbox.STATUS_READY;
-                _outbox.update(ids[i], entry);
-            }
-        }
+        _outbox.wake(Outbox.STATUS_REJECTED, Outbox.STATUS_READY, true);
         changed();
         sendAll();
     }
@@ -139,8 +134,13 @@ class OutboxSender {
         reissue(uuid, "confirm_unusual_values");
     }
 
-    // "No, the values are wrong": back to the summary of the workout.
+    // "No, the values are wrong": back to the summary of the workout. While another workout is open there is no room
+    // for it: it stays in the outbox, unsent, and is asked about again when the app opens next.
     function backToSummary(uuid as String) as Void {
+        var open = _journal.activeId();
+        if (open != null && !(open as String).equals(uuid)) {
+            return;
+        }
         _outbox.remove(uuid);
         _journal.setActive(uuid);
         changed();
@@ -187,6 +187,7 @@ class OutboxSender {
             return;
         }
         e["n"] = (e["n"] as Number) + 1;
+        var setup = false;
         if (outcome == ApiClient.WAITING) {
             if (request != null) {
                 _client.drop(request as ApiRequest);
@@ -208,6 +209,8 @@ class OutboxSender {
                 e["s"] = Outbox.STATUS_UNUSUAL;
             } else if (errorCode != null && (errorCode as String).equals("ACCOUNT_MISMATCH")) {
                 e["o"] = OwnerStamps.NOT_MINE;   // the server says it is not this account's: held, not sent again
+            } else if (OwnedOutbox.needsSetup(errorCode)) {
+                setup = true;   // stays ready
             } else {
                 e["s"] = Outbox.STATUS_REJECTED;
                 e["e"] = errorCode == null ? code.toString() : errorCode;
@@ -219,9 +222,9 @@ class OutboxSender {
         }
         _outbox.update(uuid, e);
         changed();
-        // After "no answer" or an expired token the next try waits for the next occasion
+        // After "no answer", an expired token or an account that is not set up the next try waits for the next occasion
         // (app start, "Send now"); the other entries would fail the same way.
-        if (outcome != ApiClient.WAITING && code != 401) {
+        if (outcome != ApiClient.WAITING && code != 401 && !setup) {
             sendAll();
         }
     }

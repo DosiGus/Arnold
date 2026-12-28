@@ -109,14 +109,14 @@ function settingsMenuShowsTheStoredSwitches(logger as Logger) as Boolean {
     var store = new MemoryStore();
     var settings = new Settings(store);
     settings.set(Settings.TONE, false);
-    var menu = SettingsMenu.build(settings);
+    var menu = SettingsMenu.signals(settings);
     Test.assertEqual(0, menu.findItemById(Settings.VIBRATION));
     Test.assertEqual(1, menu.findItemById(Settings.TONE));
     Test.assertEqual(2, menu.findItemById(Settings.WARNING));
-    Test.assertEqual(3, menu.findItemById(Settings.KM_SIGNAL));
-    Test.assertEqual(4, menu.findItemById(Settings.AUTO_PAUSE));
-    Test.assertEqual(5, menu.findItemById(Settings.HR_ALARMS));
-    Test.assert(menu.getItem(6) == null);
+    var run = SettingsMenu.run(settings);
+    Test.assertEqual(0, run.findItemById(Settings.KM_SIGNAL));
+    Test.assertEqual(1, run.findItemById(Settings.AUTO_PAUSE));
+    Test.assertEqual(2, run.findItemById(Settings.HR_ALARMS));
     var vib = menu.getItem(0) as WatchUi.ToggleMenuItem;
     var tone = menu.getItem(1) as WatchUi.ToggleMenuItem;
     var warn = menu.getItem(2) as WatchUi.ToggleMenuItem;
@@ -130,7 +130,7 @@ function settingsMenuShowsTheStoredSwitches(logger as Logger) as Boolean {
 function settingsDelegateSavesAPressedSwitch(logger as Logger) as Boolean {
     var store = new MemoryStore();
     var settings = new Settings(store);
-    var menu = SettingsMenu.build(settings);
+    var menu = SettingsMenu.signals(settings);
     var tone = menu.getItem(1) as WatchUi.ToggleMenuItem;
     tone.setEnabled(false);                                      // what the watch does on press
     new SettingsDelegate(settings).onSelect(tone);
@@ -151,10 +151,10 @@ function runSettingsHaveTheirOwnDefaults(logger as Logger) as Boolean {
     Test.assert(settings.isOn(Settings.HR_ALARMS));
     Test.assert(!new Settings(null).isOn(Settings.AUTO_PAUSE));
     Test.assert(new Settings(null).isOn(Settings.KM_SIGNAL));
-    var menu = SettingsMenu.build(settings);
-    Test.assert((menu.getItem(3) as WatchUi.ToggleMenuItem).isEnabled());
-    Test.assert(!(menu.getItem(4) as WatchUi.ToggleMenuItem).isEnabled());
-    Test.assert((menu.getItem(5) as WatchUi.ToggleMenuItem).isEnabled());
+    var menu = SettingsMenu.run(settings);
+    Test.assert((menu.getItem(0) as WatchUi.ToggleMenuItem).isEnabled());
+    Test.assert(!(menu.getItem(1) as WatchUi.ToggleMenuItem).isEnabled());
+    Test.assert((menu.getItem(2) as WatchUi.ToggleMenuItem).isEnabled());
     return true;
 }
 
@@ -198,11 +198,47 @@ function runSettingsFallBackToTheirDefaultWhenDamaged(logger as Logger) as Boole
 function settingsDelegateSavesAPressedRunSwitch(logger as Logger) as Boolean {
     var store = new MemoryStore();
     var settings = new Settings(store);
-    var menu = SettingsMenu.build(settings);
-    var pause = menu.getItem(4) as WatchUi.ToggleMenuItem;
+    var menu = SettingsMenu.run(settings);
+    var pause = menu.getItem(1) as WatchUi.ToggleMenuItem;
     pause.setEnabled(true);
     new SettingsDelegate(settings).onSelect(pause);
     Test.assert(new Settings(store).isOn(Settings.AUTO_PAUSE));
     Test.assert(new Settings(store).isOn(Settings.KM_SIGNAL));
+    return true;
+}
+
+// The groups: signals, run, account with its label. "Send now" is only there while something waits.
+(:test)
+function settingsHaveThreeGroups(logger as Logger) as Boolean {
+    var root = SettingsMenu.root("Arnold · aaaa");
+    Test.assertEqual(0, root.findItemById(:signals));
+    Test.assertEqual(1, root.findItemById(:run));
+    Test.assertEqual(2, root.findItemById(:account));
+    Expect.equal((root.getItem(2) as WatchUi.MenuItem).getSubLabel(), "Arnold · aaaa");
+    Test.assertEqual(-1, SettingsMenu.account(0).findItemById(:sendNow));
+    Test.assertEqual(0, SettingsMenu.account(0).findItemById(:signOut));
+    Test.assertEqual(0, SettingsMenu.account(2).findItemById(:sendNow));
+    Test.assertEqual(1, SettingsMenu.account(2).findItemById(:signOut));
+    return true;
+}
+
+// Signing out asks, "No" leaves everything as it is; the yes signs out and closes the settings as a whole.
+(:test)
+function signingOutClosesTheSettings(logger as Logger) as Boolean {
+    var rig = new PairingRig(false);
+    rig.restartPaired();
+    var nav = FakeRunNav.catchQuestions();
+    var keys = new AccountDelegate(rig.controller, null);
+    var item = new WatchUi.MenuItem("", null, :signOut, null);
+    keys.onSelect(item);
+    nav.choose(0);
+    Test.assert(rig.controller.isPaired());
+    Expect.equal(nav.count("pop"), 1);
+    keys.onSelect(item);
+    nav.choose(1);
+    Expect.equal(nav.count("pop"), 4);
+    rig.transport.respond(200, { "unpaired" => true });
+    Test.assert(!rig.controller.isPaired());
+    FakeRunNav.release();
     return true;
 }

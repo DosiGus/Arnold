@@ -162,6 +162,7 @@ function editIsIgnoredWhileItDoesNotApply(logger as Logger) as Boolean {
 (:test)
 function skippingTheExerciseOnPreviewIsJournaledAndUploadedAsSkipped(logger as Logger) as Boolean {
     var rig = new PlayerRig(false);
+    rig.openedByOldApp();
     Test.assert(rig.session.canSkipExercise());
     Test.assert(rig.session.skipExercise());
     Expect.equal(rig.session.exercise().name, "Bizeps einarmig");
@@ -259,6 +260,7 @@ function discardingARunningWorkoutLeavesNothingBehind(logger as Logger) as Boole
 (:test)
 function skipWrittenButHeadNotYetSavedIsTakenOverAfterACrash(logger as Logger) as Boolean {
     var rig = new PlayerRig(false);
+    rig.openedByOldApp();
     // The skip event is written, the app dies before the head moves on.
     rig.journal.appendEvent(rig.session.uuid, 0, { "k" => Journal.EVENT_SKIP, "e" => 0, "s" => 0, "d" => 0, "a" => rig.clock.now, "b" => rig.clock.now });
     var resumed = rig.restart() as TrainingSession;
@@ -426,8 +428,8 @@ function swapTakesAnAlternativeWithItsOwnProposalAndKeepsThePlanItem(logger as L
     Expect.equal(rig.session.exercise().restSeconds, 120);       // rest and rep range stay
     Expect.equal(rig.session.exercise().repMin, 6);
     Expect.equal(rig.session.exercise().planItemId, "it_a");
-    Expect.field(rig.journal.events(rig.session.uuid)[0], "k", Journal.EVENT_SWAP);
     rig.toFirstSet();
+    Expect.field(rig.journal.events(rig.session.uuid)[0], "k", Journal.EVENT_SWAP);   // swapped on the preview, written when it began
     rig.setAndRest();
     Test.assert(!rig.session.canSwap());                         // a set of it is confirmed
     rig.session.finishEarly();
@@ -551,6 +553,7 @@ function removeWrittenButHeadNotYetSavedIsTakenOverAfterACrash(logger as Logger)
 (:test)
 function addExerciseGoesToTheEndKeepsItsOwnSetsAndSurvivesACrash(logger as Logger) as Boolean {
     var rig = new PlayerRig(false);
+    rig.openedByOldApp();
     Test.assert(rig.session.addExercise(SwapRig.recent()));
     Expect.equal(rig.session.plan.exerciseCount(), 5);
     Expect.equal(rig.session.plan.exercises[4].name, "Latziehen");

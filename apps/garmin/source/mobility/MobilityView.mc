@@ -3,142 +3,83 @@ import Toybox.Lang;
 import Toybox.Timer;
 import Toybox.WatchUi;
 
-// What the mobility player shows (MOB-009), in the Instrument design like the rest of the strength training:
-// the name at the top, the countdown as the one big value, the side or the unit below it, the cue at the bottom
-// and a ring that runs down over the phase. Plain data, so tests read it.
+// What the mobility player shows (MOB-009), in the Instrument design. The middle is always the time. Before an exercise
+// its name and the whole cue, that is when one looks; during it "5 von 12" and the name at the top, the side and the
+// repetitions small below the time, and at the arc what BACK goes on to. The ring is the whole routine, one segment
+// per exercise.
+// An announcement runs out by itself: no key is due, so no arc stands there. Plain data, so tests read it.
 module MobilityScreen {
-    const NAME_CHARS as Number = 16;   // one grey line of the top
-    const CUE_CHARS as Number = 18;    // the cue at the bottom, in the smaller font if needed
-    const CUE_PAGE_S as Number = 4;    // a longer cue comes in parts, one after the other
-    const NEXT_CHARS as Number = 14;   // the next name under the number
-
     function face(player as MobilityPlayer) as InstrumentFace {
         var f = new InstrumentFace();
         var ex = player.exercise();
-        var left = player.remain;
-        var total = player.phaseLength();
-        var paused = player.isPaused();
-        f.hero = TrainingText.clock(left);
-        f.heroColor = paused ? Instrument.LABEL : Graphics.COLOR_WHITE;
+        var name = ex["n"] as String;
         if (player.phase == MobilityPlayer.PH_NEXT) {
-            // "Next up", the number of seconds, the name of the exercise (two lines if it is long).
-            var name = SetScreen.wrap(ex["n"] as String, NEXT_CHARS);
-            f.top = [MobilityPreviewScreen.text(Rez.Strings.MobNext)] as Array<String>;
-            f.hero = left.toString();
-            f.sub = name[0];
-            f.bottom = name.size() > 1 ? name[1] : null;
-            f.bottomColor = Graphics.COLOR_WHITE;
+            f.top = [MobilityPreviewScreen.text(player.exIdx == 0 ? Rez.Strings.MobReady : Rez.Strings.MobNext), name] as Array<String>;
+            f.hero = player.remain.toString();
+            f.foot = ex["h"] instanceof String ? ex["h"] as String : null;
         } else {
-            f.top = SetScreen.wrap(ex["n"] as String, NAME_CHARS);
+            var place = Lang.format(MobilityPreviewScreen.text(Rez.Strings.RunOfTotal), [player.exIdx + 1, player.exerciseCount()]);
+            f.top = [place, name] as Array<String>;
             if (player.phase == MobilityPlayer.PH_SWITCH) {
-                f.hero = left.toString();
+                f.hero = player.remain.toString();
                 f.sub = MobilityPreviewScreen.text(Rez.Strings.MobSwitch);
                 f.bottom = TrainingText.sideText(PlannedSet.SIDE_RIGHT);
+                f.bottomColor = Instrument.LABEL;
             } else {
-                f.sub = sideAndUnit(player);
-                var reps = player.reps();
-                if (reps != null) {
-                    f.hero = (reps as Number).toString();
-                }
-                var cue = ex["h"];
-                f.bottom = cue instanceof String ? cuePart(cue as String, total - left) : null;
+                f.hero = TrainingText.clock(player.remain);
+                f.sub = sideAndReps(player);
+                f.bottom = onBack(player);
+                f.bottomColor = Graphics.COLOR_WHITE;
+                f.backMark = true;
             }
         }
-        if (paused && player.phase == MobilityPlayer.PH_NEXT) {
-            f.top = [MobilityPreviewScreen.text(Rez.Strings.MobPaused)] as Array<String>;   // the name keeps its two lines
-        } else if (paused) {
-            f.bottom = MobilityPreviewScreen.text(Rez.Strings.MobPaused);
-            f.bottomColor = Instrument.WARN;
-        }
-        // The ring runs down: it ends at twelve o'clock, its length is what is left of the phase.
-        f.ring = InstrumentFace.RING_TIME;
-        var length = 0;
-        if (total > 0 && left > 0) {
-            length = (left > total ? total : left) * 360 / total;
-        }
-        f.timeLength = length;
-        f.timeFrom = 360 - length;
-        f.ringColor = paused ? Instrument.LABEL : Graphics.COLOR_WHITE;
+        f.topColor = Graphics.COLOR_WHITE;
+        f.ring = InstrumentFace.RING_SEGMENTS;
+        f.segments = player.exerciseCount();
+        f.done = player.exIdx;
+        f.part = player.exercisePart();
         return f;
     }
 
-    // The part of the cue to show after `seconds` of the exercise. Cues are longer than the line, so they come in parts.
-    function cuePart(cue as String, seconds as Number) as String {
-        var parts = cueParts(cue);
-        return parts[(seconds < 0 ? 0 : seconds) / CUE_PAGE_S % parts.size()];
+    // "BACK: change sides", "BACK: hip flexor", or "BACK: done" in the last exercise.
+    function onBack(player as MobilityPlayer) as String {
+        var next = player.sides() == 2 && player.side == 0 ? MobilityPreviewScreen.text(Rez.Strings.MobSwitch) : player.nextName();
+        return Lang.format(MobilityPreviewScreen.text(Rez.Strings.MobBack), [next == null ? MobilityPreviewScreen.text(Rez.Strings.MobBackDone) : next]);
     }
 
-    // The cue in parts that fit the line: after a comma where that leaves both sides whole, else at a space.
-    function cueParts(cue as String) as Array<String> {
-        var out = [] as Array<String>;
-        var rest = cue;
-        while (rest.length() > CUE_CHARS) {
-            var cut = 0;
-            for (var i = CUE_CHARS; i > 0; i--) {
-                if (!(rest.substring(i, i + 1) as String).equals(" ")) {
-                    continue;
-                }
-                if ((rest.substring(i - 1, i) as String).equals(",")) {
-                    cut = i;
-                    break;
-                }
-                if (cut == 0) {
-                    cut = i;
-                }
-            }
-            if (cut == 0) {
-                break;    // one word longer than the line
-            }
-            var head = rest.substring(0, cut) as String;
-            if ((head.substring(cut - 1, cut) as String).equals(",")) {
-                head = head.substring(0, cut - 1) as String;
-            }
-            out.add(head);
-            rest = rest.substring(cut + 1, rest.length()) as String;
-        }
-        out.add(SetScreen.ellipsize(rest, CUE_CHARS));
-        return out;
-    }
-
-    // "Left", "Reps", "Left · Reps"; null for one side without repetitions.
-    function sideAndUnit(player as MobilityPlayer) as String or Null {
+    // "Left", "8 reps", "Left · 8 reps"; null for one side without repetitions.
+    function sideAndReps(player as MobilityPlayer) as String or Null {
         var side = player.sides() == 2 ? TrainingText.sideText(player.side == 0 ? PlannedSet.SIDE_LEFT : PlannedSet.SIDE_RIGHT) : null;
-        var unit = player.reps() == null ? null : TrainingText.text(Rez.Strings.TrRepsUnit);
-        if (side != null && unit != null) {
-            return (side as String) + " · " + (unit as String);
+        var count = player.reps();
+        var reps = count == null ? null : Lang.format(TrainingText.text(Rez.Strings.TrRepsOnly), [count as Number]);
+        if (side != null && reps != null) {
+            return (side as String) + " · " + (reps as String);
         }
-        return side != null ? side : unit;
+        return side != null ? side : reps;
     }
 
-    // The end: what was done, then START saves and BACK discards.
-    function summary(player as MobilityPlayer) as Array<PairingLine> {
-        var white = Graphics.COLOR_WHITE;
-        var gray = Instrument.LABEL;
-        var out = [] as Array<PairingLine>;
-        out.add(new PairingLine(MobilityPreviewScreen.text(player.endedEarly ? Rez.Strings.MobEnded : Rez.Strings.MobDone), Graphics.FONT_MEDIUM, white));
+    // The end card: minutes and exercises done, one ring segment per exercise. Null without anything to save.
+    function end(player as MobilityPlayer) as InstrumentFace or Null {
         if (!player.canSave()) {
-            out.add(new PairingLine(TrainingText.text(Rez.Strings.SumNothing), Graphics.FONT_XTINY, gray));
-            out.add(new PairingLine(MobilityPreviewScreen.text(Rez.Strings.MobDiscardHint), Graphics.FONT_XTINY, white));
-            return out;
+            return null;
         }
-        out.add(new PairingLine(TrainingText.clock(player.elapsedSeconds()), Graphics.FONT_SMALL, white));
-        out.add(new PairingLine(Lang.format(MobilityPreviewScreen.text(Rez.Strings.MobSumDone), [player.countOf("done"), player.exerciseCount()]), Graphics.FONT_XTINY, gray));
-        var skipped = player.countOf("skipped");
-        if (skipped > 0) {
-            out.add(new PairingLine(Lang.format(MobilityPreviewScreen.text(Rez.Strings.MobSumSkipped), [skipped]), Graphics.FONT_XTINY, gray).skippable());
-        }
+        var f = EndCard.face(player.name, Rez.Strings.MobDone);
+        var done = player.countOf("done");
+        EndCard.pair(f, player.elapsedSeconds(), done, done == 1 ? Rez.Strings.CardExerciseOne : Rez.Strings.CardExercises);
+        f.ring = InstrumentFace.RING_SEGMENTS;
+        f.segments = player.exerciseCount();
+        f.done = done;
         if (player.isSaved()) {
-            out.add(new PairingLine(TrainingText.text(Rez.Strings.SumSaved), Graphics.FONT_XTINY, white));
+            EndCard.saved(f);
         } else {
-            out.add(new PairingLine(TrainingText.text(Rez.Strings.SumSave), Graphics.FONT_XTINY, white));
-            out.add(new PairingLine(MobilityPreviewScreen.text(Rez.Strings.MobDiscardHint), Graphics.FONT_XTINY, gray).skippable());
+            EndCard.open(f);
         }
-        return out;
+        return f;
     }
 }
 
-// The player screen. A timer every second moves the countdown; while a question or the menu covers the
-// view the timer is off (the question pauses the player).
+// The player screen. A timer every second moves the countdown; while the menu covers the view the timer is off
+// (the menu pauses the player).
 class MobilityView extends WatchUi.View {
     var player as MobilityPlayer;
     private var _timer as Timer.Timer or Null;
@@ -170,7 +111,10 @@ class MobilityView extends WatchUi.View {
 
     function onUpdate(dc as Dc) as Void {
         if (player.phase == MobilityPlayer.PH_END) {
-            PairingLayout.draw(dc, MobilityScreen.summary(player));
+            var card = MobilityScreen.end(player);
+            if (card != null) {
+                Instrument.draw(dc, card as InstrumentFace);
+            }
         } else {
             Instrument.draw(dc, MobilityScreen.face(player));
         }

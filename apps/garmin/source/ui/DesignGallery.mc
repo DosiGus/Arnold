@@ -344,13 +344,13 @@ module GalleryRig {
         if (index == 10 || index == 11) {
             session.confirmSet();
             clock.now += index == 10 ? 32 : 112;
-            return RestScreen.face(session, 98, 0);
+            return RestScreen.face(session, 98);
         }
         if (index != 9) {
             session.confirmSet();     // set 1 is done, the screen shows set 2
             session.endRest();
         }
-        return SetScreen.face(session, 132, index == 12 ? 1 : 0);
+        return SetScreen.face(session);
     }
 }
 
@@ -477,7 +477,7 @@ module CardGalleryFaces {
             var morning = new HomeStop(HomeStop.STOP_MOBILITY, "m1", "").with("Hüfte und Rücken", 10);
             HomeCards.timed(f, HomeScreen.text(Rez.Strings.CardMorning), morning);
         } else if (index == 3) {
-            HomeCards.word(f, HomeScreen.text(Rez.Strings.HomeFreeRun), HomeScreen.text(Rez.Strings.HomeFreeZone2));
+            HomeCards.word(f, HomeScreen.text(Rez.Strings.CardRun), HomeScreen.text(Rez.Strings.HomeFreeZone2));
             HomeCards.pendingLine(f, 1);
             f.page = 3;
         } else {

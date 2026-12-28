@@ -1,6 +1,7 @@
 import Toybox.Graphics;
 import Toybox.Lang;
 import Toybox.Test;
+import Toybox.WatchUi;
 
 // Warm-up and running drills around a planned run: what is stored of the answer, the way to the pre-start screen, the moment
 // in the run, the pause menu and the time that must not get lost.
@@ -261,8 +262,8 @@ function guideRunsByItselfAndEndsOnce(logger as Logger) as Boolean {
     var signals = new MobilitySignals(new RecordingSignals(), new Settings(TestAccount.store()));
     var view = new RunGuideView(RunRoutine.player(part, clock, signals), probe.method(:over), false);
     view.player.begin();
-    // 5 s announcement, 30 s, 3 s change, 30 s, 5 s, 20 s
-    for (var i = 0; i < 92; i++) {
+    // 10 s to get ready, 30 s, 3 s change, 30 s, 5 s, 20 s
+    for (var i = 0; i < 97; i++) {
         clock.now += 1;
         view.onTick();
     }
@@ -271,18 +272,27 @@ function guideRunsByItselfAndEndsOnce(logger as Logger) as Boolean {
     view.onTick();
     view.onTick();
     Test.assertEqual(probe.times, 1);
-    // DOWN over the last exercise ends it, BACK ends it at once
+    // BACK over the last exercise ends it, the menu leaves at once
     view = new RunGuideView(RunRoutine.player(part, clock, signals), probe.method(:over), false);
     var keys = new RunGuideDelegate(view);
-    keys.pressDown();
+    var asked = FakeRunNav.catchQuestions();
+    for (var k = 0; k < 5; k++) {
+        Test.assert(keys.backKey(WatchUi.KEY_ESC));  // start, change sides, the other side, next, start
+    }
     Test.assertEqual(probe.times, 1);
-    keys.pressDown();
+    Test.assert(keys.backKey(WatchUi.KEY_ESC));
     Test.assertEqual(probe.times, 2);
     view = new RunGuideView(RunRoutine.player(part, clock, signals), probe.method(:over), false);
     keys = new RunGuideDelegate(view);
-    keys.onBack();
-    keys.onBack();
+    keys.pressStart();
+    Test.assert(view.player.isPaused());
+    Expect.equal(asked.last().labels().size(), 2);   // nothing to save, nothing to throw away
+    asked.choose(0);
+    Test.assert(!view.player.isPaused());
+    keys.pressStart();
+    asked.choose(1);
     Test.assertEqual(probe.times, 3);
+    FakeRunNav.release();
     return true;
 }
 

@@ -483,7 +483,7 @@ module MobHomeRig {
     }
 
     function rows(rig as RunRig) as Array<HomeStop> {
-        return rig.home.stops(rig.plan.sync, new SessionPicker());
+        return rig.home.today(rig.plan.sync, new SessionPicker());
     }
 
     function count(rows as Array<HomeStop>, kind as Number) as Number {

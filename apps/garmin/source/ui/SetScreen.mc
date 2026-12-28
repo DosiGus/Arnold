@@ -1,8 +1,8 @@
 import Toybox.Graphics;
 import Toybox.Lang;
 
-// The set on screen (PRD 4.3) in the Instrument design: weight | repetitions, "Set 2 of 4" below,
-// a ring of one segment per set. Page 1 holds the heart rate and what was done last time.
+// The set on screen (PRD 4.3) in the Instrument design: the exercise with "Set 2 of 4" at the top, weight | repetitions,
+// at the bottom the key that is due and what it does, a ring of one segment per set. What was done last time is in the notes ("Change exercise").
 // The face is plain data (no dc), so tests read it.
 module SetScreen {
     const WARN as Number = 0xFFAA00;
@@ -10,31 +10,17 @@ module SetScreen {
     const HOLD_WARN_S as Number = 5;    // the last seconds of a hold turn orange
     const LINE_CHARS as Number = 16;   // what fits one grey line of the top on 218 px
 
-    // page 0: the set; page 1: heart rate and last time.
-    function face(session as TrainingSession, heartRate as Number or Null, page as Number) as InstrumentFace {
+    function face(session as TrainingSession) as InstrumentFace {
         var f = new InstrumentFace();
         var ex = session.exercise();
         var set = session.currentSet() as PlannedSet;
-        var extra = extraInfo(ex, set);
         f.ring = InstrumentFace.RING_SEGMENTS;
         f.segments = ex.sets.size();
         f.done = session.setIdx;
-        if (page == 1) {
-            heartPage(f, heartRate, ex.lastTime);
-            f.bottom = extra;
-            return f;
-        }
-        f.goal = TrainingText.goalText(ex);
-        if (f.goal != null) {
-            f.goalPermille = ex.goalPermille;
-        }
-        f.top = wrap(ex.name, LINE_CHARS);
-        if (f.top.size() == 1 && extra != null) {
-            f.top.add(extra as String);   // room for a second grey line: "pro Hantel"
-        }
+        heading(f, ex, set, session.setIdx + 1);
+        due(f, session, ex, set);
         if (session.holdRunning()) {
             runningHold(f, session);
-            f.bottom = setLine(set, session.setIdx + 1, ex.sets.size());
             return f;
         }
         var dash = DASH;
@@ -42,27 +28,63 @@ module SetScreen {
         f.leftUnit = TrainingText.text(Rez.Strings.TrKg);
         f.right = set.reps == null ? dash : (set.reps as Number).toString();
         f.rightUnit = TrainingText.text(ex.isHold() ? Rez.Strings.TrHoldUnit : Rez.Strings.TrRepsUnit);
-        f.startMark = ex.isHold() && set.reps != null && set.loadG != null;   // START begins the hold
-        if (set.reps == null) {
-            f.bottom = TrainingText.text(Rez.Strings.UhrRepsOpen);
-            f.bottomColor = WARN;
-        } else if (set.loadG == null) {
-            f.bottom = TrainingText.text(Rez.Strings.UhrWeightOpen);
-            f.bottomColor = WARN;
-        } else {
-            f.bottom = setLine(set, session.setIdx + 1, ex.sets.size());
-        }
         return f;
     }
 
+    // The key that is due on a set and what it does.
+    function due(f as InstrumentFace, session as TrainingSession, ex as PlannedExercise, set as PlannedSet) as Void {
+        if (session.holdRunning()) {
+            StrengthKeys.mark(f, session, Rez.Strings.WordHoldEnd);
+        } else if (set.reps == null || set.loadG == null) {
+            // An open value: the key opens the choice, never saves the set on its own.
+            StrengthKeys.mark(f, session, set.reps == null ? Rez.Strings.EditRepsPick : Rez.Strings.EditLoadPick);
+            f.bottomColor = WARN;
+        } else {
+            StrengthKeys.mark(f, session, ex.isHold() ? Rez.Strings.WordHold : Rez.Strings.WordSetDone);
+        }
+    }
+
+    // The exercise and which set of it. A short name leaves the second line to the set ("2 of 4 · pro Hantel") and the
+    // place above to the goal. A long name needs both lines: the set takes the place of the goal, which stands
+    // in the notes as well.
+    function heading(f as InstrumentFace, ex as PlannedExercise, set as PlannedSet, number as Number) as Void {
+        var total = ex.sets.size();
+        var line = setLine(set, number, total);
+        var extra = extraInfo(ex, set);
+        f.top = wrap(ex.name, LINE_CHARS);
+        if (f.top.size() > 1) {
+            f.goal = line;
+            return;
+        }
+        if (extra != null && sided(set)) {
+            f.goal = line;                 // "Left · 1 of 2" above, "pro Hantel" below the name
+            f.top.add(extra as String);
+            return;
+        }
+        if (extra != null) {
+            line = Lang.format(TrainingText.text(Rez.Strings.RunOfTotal), [number, total]) + " · " + (extra as String);
+        }
+        f.top.add(line);
+        showGoal(f, ex);
+    }
+
+    function showGoal(f as InstrumentFace, ex as PlannedExercise) as Void {
+        f.goal = TrainingText.goalText(ex);
+        if (f.goal != null) {
+            f.goalPermille = ex.goalPermille;
+        }
+    }
+
+    function sided(set as PlannedSet) as Boolean {
+        return set.side == PlannedSet.SIDE_LEFT || set.side == PlannedSet.SIDE_RIGHT;
+    }
+
     // A hold that is running: the seconds left as the one big value, a ring that runs down and ends at twelve
-    // o'clock (as in a rest); START ends it early. The name stays on top, "Set 2 of 4" at the bottom.
+    // o'clock (as in a rest); the same key ends it early. The name and the set stay on top.
     function runningHold(f as InstrumentFace, session as TrainingSession) as Void {
         var left = session.holdRemaining();
         var target = session.holdTarget();
         var warn = left <= HOLD_WARN_S;
-        f.goal = null;
-        f.goalPermille = null;
         f.left = null;
         f.right = null;
         f.leftUnit = "";
@@ -78,12 +100,11 @@ module SetScreen {
         f.timeLength = length;
         f.timeFrom = 360 - length;
         f.ringColor = warn ? WARN : Graphics.COLOR_WHITE;
-        f.startMark = false;
     }
 
     // "Set 2 of 4"; one-sided: "Left · 3 of 5".
     function setLine(set as PlannedSet, number as Number, total as Number) as String {
-        if (set.side == PlannedSet.SIDE_LEFT || set.side == PlannedSet.SIDE_RIGHT) {
+        if (sided(set)) {
             return Lang.format(TrainingText.text(Rez.Strings.UhrSideOf), [TrainingText.sideText(set.side) as String, number, total]);
         }
         return Lang.format(TrainingText.text(Rez.Strings.TrSetOf), [number, total]);
@@ -100,35 +121,10 @@ module SetScreen {
         return ex.loadSuffix;
     }
 
-    // The second page of set and rest: the heart rate as the one big value, "-" without a reading (never 0).
-    function heartPage(f as InstrumentFace, heartRate as Number or Null, lastTime as String or Null) as Void {
-        f.top = lastTime == null ? [TrainingText.text(Rez.Strings.UhrPulse)] as Array<String> : wrapLast(lastTime as String);
-        f.hero = heartRate == null ? DASH : (heartRate as Number).toString();
-        f.sub = TrainingText.text(Rez.Strings.UhrBpm);
-    }
-
-    // "132 bpm", or "-- bpm" without a reading (never 0).
+    // "HR 132", or "HR --" without a reading (never 0).
     function heartText(heartRate as Number or Null) as String {
         var value = heartRate == null ? TrainingText.text(Rez.Strings.TrNoReading) : (heartRate as Number).toString();
         return Lang.format(TrainingText.text(Rez.Strings.TrHeartRate), [value]);
-    }
-
-    // "Letztes Mal 8 · 8 · 7": the words in the first line, the numbers in the second.
-    function wrapLast(text as String) as Array<String> {
-        for (var i = 1; i < text.length(); i++) {
-            var c = text.substring(i, i + 1) as String;
-            if ("0123456789".find(c) != null) {
-                var head = (text.substring(0, i) as String);
-                while (head.length() > 0 && (head.substring(head.length() - 1, head.length()) as String).equals(" ")) {
-                    head = head.substring(0, head.length() - 1) as String;
-                }
-                if (head.length() > 0 && head.length() <= LINE_CHARS) {
-                    return [head, ellipsize(text.substring(i, text.length()) as String, LINE_CHARS)] as Array<String>;
-                }
-                break;
-            }
-        }
-        return wrap(text, LINE_CHARS);
     }
 
     // A text in at most two lines of `max` characters, broken at a space; too long: the end is cut with "…".

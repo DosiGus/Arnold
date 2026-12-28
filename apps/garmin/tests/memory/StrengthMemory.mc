@@ -53,11 +53,11 @@ class StrengthMemRig {
             } else if (state == TrainingSession.STATE_SET) {
                 var planned = session.currentSet() as PlannedSet;
                 session.adjustSet(planned.reps as Number, 20000, false);
-                SetScreen.face(session, 120, 0);
+                SetScreen.face(session);
                 if (session.isHoldSet()) {
                     session.startHold();
                     go(10);
-                    SetScreen.face(session, 120, 0);
+                    SetScreen.face(session);
                     go(20);
                 } else {
                     session.confirmSet();
@@ -93,7 +93,7 @@ function aFullStrengthDayWithAFullJournalStaysWithinTheMemory(logger as Logger) 
     Test.assert(rig.session.save(new Outbox(rig.store)));
     logger.debug("strength: after saving " + System.getSystemStats().usedMemory);
     SummaryScreen.workoutFace(rig.session, "x");
-    EffortScreen.lines(dc, rig.session, new EffortFlow());
+    EffortScreen.lines(dc, new EffortFlow().value);
     peak = System.getSystemStats().usedMemory > peak ? System.getSystemStats().usedMemory : peak;
     // the journal still reads after all of it was written
     var again = rig.journal.events(rig.session.uuid);

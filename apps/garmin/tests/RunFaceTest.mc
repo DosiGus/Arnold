@@ -38,7 +38,7 @@ function zoneRunInTargetShowsGreenStatusTimeAndRing(logger as Logger) as Boolean
     Test.assertMessage(f.top[0].equals(Lang.format(FaceRig.text(Rez.Strings.RunActualZone), [2])), f.top[0]);
     Test.assertMessage(FaceRig.text(Rez.Strings.RunInTarget).equals(f.status), FaceRig.s(f.status));
     Test.assertEqual(f.statusColor, 0x55FF55);
-    Test.assertMessage("130".equals(f.left) && "bpm".equals(f.leftUnit) && "/km".equals(f.rightUnit), f.left + "|" + f.leftUnit);
+    Test.assertMessage("130".equals(f.left) && FaceRig.text(Rez.Strings.UhrBpm).equals(f.leftUnit) && "/km".equals(f.rightUnit), f.left + "|" + f.leftUnit);
     Test.assertMessage("5:33".equals(f.right), FaceRig.s(f.right));
     Test.assertEqual(f.leftColor, Graphics.COLOR_WHITE);
     Test.assertMessage(Lang.format(FaceRig.text(Rez.Strings.RunOfTotal), ["12:18", "45:00"]).equals(f.bottom), FaceRig.s(f.bottom));

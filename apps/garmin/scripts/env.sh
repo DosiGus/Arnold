@@ -60,3 +60,13 @@ compile() {
     return 1
   fi
 }
+
+# The address of the real server belongs in product builds only; a test build that has it could write to a real account.
+# Usage: check_server product|test <file.prg>
+check_server() {
+  local found=test
+  grep -aq 'arnold-789221393068' "$2" && found=product
+  [[ "$found" == "$1" ]] && return 0
+  echo "Falsche Server-Adresse im Build: $(basename "$2") ist kein $1-Build." >&2
+  return 1
+}

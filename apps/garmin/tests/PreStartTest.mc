@@ -81,7 +81,7 @@ class ProbeDelegate extends PreStartDelegate {
         questions = 0;
     }
 
-    function askToStart() as Void {
+    hidden function askToStart() as Void {
         questions++;
     }
 }
@@ -234,7 +234,7 @@ function startBeforeGpsAsksFirstAndOnlyYesStarts(logger as Logger) as Boolean {
         Expect.equal(rig.delegate.questions, i + 1);
         Expect.equal(rig.starter.started.size(), 0);          // nothing started without the answer
     }
-    rig.delegate.confirmed();                                     // YES
+    rig.delegate.onStartAnyway(true);                                     // YES
     Expect.equal(rig.starter.started.size(), 1);
     // a usable or good position starts at once; the track needs GPS like outdoors
     var good = new PreStartRig(PreStartRig.planned(2, "Intervalle", 40, PreStartRig.threeSegments()));
@@ -316,11 +316,9 @@ function theScreenShowsRunKindContentEnvironmentGpsAndHeartRate(logger as Logger
     }
     var treadmill = new PreStartModel(PreStartRig.planned(1, "Zone 2", 45, PreStartRig.threeSegments()));
     Expect.equal(PreStartScreen.gpsText(treadmill, Position.QUALITY_GOOD), HomeScreen.text(Rez.Strings.PreGpsOff));
-    // a free run: type "free run", name open / zone 2, no content line
+    // a free run: its name says it all
     var free = new PreStartModel(PreStartRig.free());
-    Expect.equal(PreStartScreen.nameText(free.request), HomeScreen.text(Rez.Strings.HomeFreeOpen));
-    Expect.equal(PreStartScreen.kindText(free.request), HomeScreen.text(Rez.Strings.RunType13));
-    Expect.equal(PreStartScreen.summaryText(free), "");
+    Expect.equal(PreStartScreen.nameText(free.request), HomeScreen.text(Rez.Strings.RunType13));
     Expect.equal(PreStartScreen.nameText(new PreStartModel(PreStartRig.zone2()).request), HomeScreen.text(Rez.Strings.HomeFreeZone2));
     // GPS wording by quality, and the ring fills in steps
     var gps = [] as Array<String>;
@@ -368,56 +366,40 @@ function fromOpeningTheAppToTheStartAreAtMostThreeKeys(logger as Logger) as Bool
     run.delegate.onSelect();
     Expect.equal(run.starter.started.size(), 1);
     Test.assertMessage(planned.presses + 1 <= 3, "planned: " + (planned.presses + 1));
-    // free run (open): UP, START, START (with a run today the free runs flank it)
-    var free = new RunKeys(rig);
-    free.up();
-    free.start();
-    var open = new PreStartRig(free.last());
-    open.sensors.quality = Position.QUALITY_GOOD;
-    open.delegate.onSelect();
-    Expect.equal(open.starter.started.size(), 1);
-    Expect.equal(open.starter.started[0].request.mode, PreStartRequest.MODE_FREE);
-    Test.assertMessage(free.presses + 1 <= 3, "free: " + (free.presses + 1));
     return true;
 }
 
-// Without a run planned today, the free zone 2 run is UP, START, START as well.
+// Counts every key from opening the app to the start of the run. What is planned takes two keys on every day; a free
+// run is a fixed entry of the list and costs the way to it.
 (:test)
-function withoutARunTodayEveryFreeRunNeedsAtMostThreeKeysToStart(logger as Logger) as Boolean {
-    var rig = new RunRig();
-    rig.plan.loadAll();
-    var open = new RunKeys(rig);
-    open.down();
-    open.start();
-    var openRig = new PreStartRig(open.last());
-    openRig.sensors.quality = Position.QUALITY_GOOD;
-    openRig.delegate.onSelect();
-    Expect.equal(openRig.starter.started.size(), 1);
-    Test.assertMessage(open.presses + 1 <= 3, "open: " + (open.presses + 1));
-    var zone = new RunKeys(rig);
-    zone.up();
-    zone.start();
-    var zoneRig = new PreStartRig(zone.last());
-    zoneRig.sensors.quality = Position.QUALITY_GOOD;
-    zoneRig.delegate.onSelect();
-    Expect.equal(zoneRig.starter.started[0].request.mode, PreStartRequest.MODE_ZONE2);
-    Test.assertMessage(zone.presses + 1 <= 3, "zone 2: " + (zone.presses + 1));
+function everyRunStartsInTheKeyCountOfItsRow(logger as Logger) as Boolean {
+    var today = new RunRig();
+    today.plan.loadAll();
+    today.sync.start();
+    today.plan.pairing.transport.respond(200, today.upcoming(today.threeRuns(1), true));
+    today.answerAll(1);
+    Expect.equal(KeyCount.keysToStart(today, null, PreStartRequest.MODE_PLANNED), 2);
+    var none = new RunRig();
+    none.plan.loadAll();
+    var offline = new RunRig();
+    offline.plan.begin();
+    offline.plan.exhaustRetries();
+    var rigs = [today, none, offline] as Array<RunRig>;
+    var most = [5, 4, 3] as Array<Number>;                        // training, other day, free; other day, free; free
+    for (var i = 0; i < rigs.size(); i++) {
+        Expect.equal(KeyCount.keysToStart(rigs[i], HomeStop.STOP_FREE, PreStartRequest.MODE_FREE), most[i]);
+        Expect.equal(KeyCount.keysToStart(rigs[i], HomeStop.STOP_ZONE2, PreStartRequest.MODE_ZONE2), most[i] + 1);
+    }
     return true;
 }
 
-// RUN-027: counts every key from opening the app to the start of the run, for every start screen:
-// the planned run at most two, free run and free run in zone 2 at most three, with and without a run today.
-// moves: -1 = UP, +1 = DOWN; the last two keys are START on the start screen and START in the pre-start screen.
 (:test)
 module KeyCount {
-    function keysToStart(rig as RunRig, moves as Array<Number>, mode as Number) as Number {
+    // kind: the entry of the list, null: the card.
+    function keysToStart(rig as RunRig, kind as Number or Null, mode as Number) as Number {
         var keys = new RunKeys(rig);
-        for (var i = 0; i < moves.size(); i++) {
-            if (moves[i] < 0) {
-                keys.up();
-            } else {
-                keys.down();
-            }
+        if (kind != null) {
+            keys.goTo(kind as Number);
         }
         keys.start();
         var screen = new PreStartRig(keys.last());
@@ -427,44 +409,4 @@ module KeyCount {
         Expect.equal(screen.starter.started[0].request.mode, mode);
         return keys.presses + 1;
     }
-}
-
-(:test)
-function everyRunStartsInTheKeyCountOfItsRow(logger as Logger) as Boolean {
-    // a run planned today: training, free run, run, zone 2
-    var today = new RunRig();
-    today.plan.loadAll();
-    today.sync.start();
-    today.plan.pairing.transport.respond(200, today.upcoming(today.threeRuns(1), true));
-    today.answerAll(1);
-    var planned = KeyCount.keysToStart(today, [] as Array<Number>, PreStartRequest.MODE_PLANNED);
-    var free = KeyCount.keysToStart(today, [-1] as Array<Number>, PreStartRequest.MODE_FREE);
-    var zone = KeyCount.keysToStart(today, [1] as Array<Number>, PreStartRequest.MODE_ZONE2);
-    logger.debug("run today: planned " + planned + ", free " + free + ", zone 2 " + zone);
-    Test.assertMessage(planned <= 2, "planned run: " + planned);
-    Test.assertMessage(free <= 3, "free run, run today: " + free);
-    Test.assertMessage(zone <= 3, "zone 2, run today: " + zone);
-    // the training on such a day (UP, UP, START): three keys, the plan starts as before
-    var strength = new RunKeys(today);
-    strength.up();
-    strength.up();
-    strength.start();
-    Test.assertMessage(strength.presses <= 3, "training, run today: " + strength.presses);
-    Expect.equal(strength.launcher.shown.size(), 1);
-    // no run today: training, free run, zone 2; the training is selected
-    var none = new RunRig();
-    none.plan.loadAll();
-    var freeNone = KeyCount.keysToStart(none, [1] as Array<Number>, PreStartRequest.MODE_FREE);
-    var zoneNone = KeyCount.keysToStart(none, [-1] as Array<Number>, PreStartRequest.MODE_ZONE2);
-    logger.debug("no run today: free " + freeNone + ", zone 2 " + zoneNone);
-    Test.assertMessage(freeNone <= 3, "free run, no run today: " + freeNone);
-    Test.assertMessage(zoneNone <= 3, "zone 2, no run today: " + zoneNone);
-    // no plan (offline), no run: free run is selected, zone 2 one key below
-    var offline = new RunRig();
-    offline.plan.begin();
-    offline.plan.exhaustRetries();
-    var freeOffline = KeyCount.keysToStart(offline, [] as Array<Number>, PreStartRequest.MODE_FREE);
-    var zoneOffline = KeyCount.keysToStart(offline, [1] as Array<Number>, PreStartRequest.MODE_ZONE2);
-    Test.assertMessage(freeOffline <= 3 && zoneOffline <= 3, "offline: " + freeOffline + ", " + zoneOffline);
-    return true;
 }

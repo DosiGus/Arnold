@@ -1,7 +1,8 @@
 import Toybox.Lang;
 
 // One step of the ramp before the first working set: the same two values as a set, named as warm-up in the
-// line above the exercise, a ring of one segment per step. START goes on, DOWN goes straight to the working sets.
+// line above the exercise, a ring of one segment per step. START goes on, DOWN ("Change exercise" on a
+// watch without it) goes straight to the working sets.
 module WarmupScreen {
 
     function face(session as TrainingSession) as InstrumentFace {
@@ -20,7 +21,8 @@ module WarmupScreen {
         f.leftUnit = TrainingText.text(Rez.Strings.TrKg);
         f.right = (step.reps as Number).toString();
         f.rightUnit = TrainingText.text(Rez.Strings.TrRepsUnit);
-        f.bottom = Touch.hint(Rez.Strings.WarmupSkip, Rez.Strings.WarmupSkipTouch);
+        StrengthKeys.mark(f, session, Rez.Strings.WordNext);
+        f.more = Touch.only() ? null : TrainingText.text(Rez.Strings.WarmupSkip);
         return f;
     }
 }

@@ -1,11 +1,12 @@
 import Toybox.Lang;
 import Toybox.WatchUi;
 
-// Keys of the mobility player (MOB-009). START: pause and go on (on the summary: save). DOWN: leave the
-// exercise out. BACK: end the routine, with a question (on the summary: discard, with a question).
-// A question pauses the player; "no" goes on again unless the user had paused it already.
+// Keys of the mobility player (MOB-009). START stops the routine and opens "Stopped"; BACK goes on to the next exercise;
+// UP and DOWN make the side 15 s longer or shorter. Fingers do nothing while it runs (hands and sleeves touch the
+// display on the floor), so BACK counts only as the key it is: "back" itself may be a swipe to the right.
+// End card: START saves, BACK asks "save or discard". After "End and save" it is saved by itself.
 class MobilityDelegate extends TouchDelegate {
-    private var _player as MobilityPlayer;
+    hidden var _player as MobilityPlayer;
 
     function initialize(player as MobilityPlayer) {
         TouchDelegate.initialize();
@@ -14,95 +15,120 @@ class MobilityDelegate extends TouchDelegate {
 
     function pressStart() as Boolean {
         if (_player.phase != MobilityPlayer.PH_END) {
-            _player.toggle();
+            stop();
         } else if (_player.isSaved()) {
             close();
-        } else if (_player.save()) {
-            // saved: the summary says so, the next key leaves
         } else {
-            _player.discard();
-            close();
+            save();
         }
         WatchUi.requestUpdate();
         return true;
     }
 
+    hidden function stop() as Void {
+        _player.pause();
+        Ask.screens().openChoices(menu());
+    }
+
+    hidden function menu() as RunChoices {
+        return new MobilityStopped(_player, self, Ask.screens());
+    }
+
     function pressDown() as Boolean {
-        _player.skip();
-        WatchUi.requestUpdate();
-        return true;
+        return adjust(-1);
     }
 
     function pressUp() as Boolean {
+        return adjust(1);
+    }
+
+    hidden function adjust(direction as Number) as Boolean {
+        _player.adjust(direction);
+        WatchUi.requestUpdate();
         return true;
     }
 
     function onBack() as Boolean {
         if (_player.phase != MobilityPlayer.PH_END) {
-            var wasPaused = _player.isPaused();
-            _player.pause();
-            ask(Rez.Strings.MobPromptEnd, new MobilityEndAnswer(_player, wasPaused));
-        } else if (_player.isSaved()) {
+            return false;   // the watch then reports the key (onKey) or the swipe
+        }
+        if (_player.isSaved()) {
             close();
         } else {
-            ask(Rez.Strings.MobPromptDiscard, new MobilityDiscardAnswer(_player, self));
+            Ask.screens().openChoices(new EndChoices(Ask.screens(), Rez.Strings.MobDone, Rez.Strings.MobPromptDiscard, method(:save), method(:discard)));
         }
         return true;
     }
 
-    function close() as Void {
-        WatchUi.popView(WatchUi.SLIDE_RIGHT);
+    function onKey(event as WatchUi.KeyEvent) as Boolean {
+        return backKey(event.getKey()) || TouchDelegate.onKey(event);
     }
 
-    hidden function ask(message as ResourceId, answer as WatchUi.ConfirmationDelegate) as Void {
-        WatchUi.pushView(new WatchUi.Confirmation(MobilityPreviewScreen.text(message)), answer, WatchUi.SLIDE_UP);
-    }
-
-    // A tap during the routine is swallowed (hands and sleeves touch the display on the floor); on the summary it is START.
-    function touch(x as Number, y as Number) as Boolean {
-        return _player.phase != MobilityPlayer.PH_END ? true : TouchDelegate.touch(x, y);
-    }
-}
-
-// "End routine?"
-class MobilityEndAnswer extends WatchUi.ConfirmationDelegate {
-    private var _player as MobilityPlayer;
-    private var _wasPaused as Boolean;
-
-    function initialize(player as MobilityPlayer, wasPaused as Boolean) {
-        ConfirmationDelegate.initialize();
-        _player = player;
-        _wasPaused = wasPaused;
-    }
-
-    function onResponse(response as WatchUi.Confirm) as Boolean {
-        if (response == WatchUi.CONFIRM_YES) {
-            _player.endEarly();
-        } else if (!_wasPaused) {
-            _player.resume();
+    // The BACK key itself while the routine runs.
+    function backKey(code as WatchUi.Key) as Boolean {
+        if (code != WatchUi.KEY_ESC || _player.phase == MobilityPlayer.PH_END) {
+            return false;
         }
+        next();
         WatchUi.requestUpdate();
         return true;
     }
-}
 
-// "Discard routine?" on the summary: the recording is thrown away. The screen closes a moment later, after the
-// question has closed itself (see RunLater).
-class MobilityDiscardAnswer extends WatchUi.ConfirmationDelegate {
-    private var _player as MobilityPlayer;
-    private var _delegate as MobilityDelegate;
-
-    function initialize(player as MobilityPlayer, delegate as MobilityDelegate) {
-        ConfirmationDelegate.initialize();
-        _player = player;
-        _delegate = delegate;
+    hidden function next() as Void {
+        _player.next();
     }
 
-    function onResponse(response as WatchUi.Confirm) as Boolean {
-        if (response == WatchUi.CONFIRM_YES) {
-            _player.discard();
-            RunLater.call(_delegate.method(:close));
+    // "End and save": the routine ends here, the exercise under way counts as far as it got.
+    function finish() as Void {
+        _player.endEarly();
+        save();
+    }
+
+    function save() as Void {
+        if (!_player.save()) {
+            discard();   // nothing to save
         }
-        return true;
+    }
+
+    function discard() as Void {
+        _player.discard();
+        close();
+    }
+
+    function close() as Void {
+        Ask.screens().pop();
+    }
+
+    function touch(x as Number, y as Number) as Boolean {
+        return _player.phase != MobilityPlayer.PH_END ? true : TouchDelegate.touch(x, y);
+    }
+
+    function swipe(direction as WatchUi.SwipeDirection) as Boolean {
+        return _player.phase != MobilityPlayer.PH_END ? true : TouchDelegate.swipe(direction);
+    }
+}
+
+class MobilityStopped extends StoppedChoices {
+    private var _player as MobilityPlayer;
+    private var _keys as MobilityDelegate;
+
+    function initialize(player as MobilityPlayer, keys as MobilityDelegate, nav as RunNav) {
+        StoppedChoices.initialize(nav, Rez.Strings.MobPromptDiscard);
+        _player = player;
+        _keys = keys;
+        addEnds(player.hasStarted());
+        add(:discard, Rez.Strings.RunDiscard);
+    }
+
+    function goOn() as Void {
+        _player.resume();
+    }
+
+    function save() as Void {
+        _keys.finish();
+    }
+
+    function discard() as Void {
+        _player.discard();
     }
 }

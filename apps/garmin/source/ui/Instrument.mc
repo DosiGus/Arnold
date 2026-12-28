@@ -15,6 +15,7 @@ class InstrumentFace {
     var goal as String or Null = null;                   // small line above the top: "Goal 110 kg"
     var goalPermille as Number or Null = null;           // its bar (0..1000); null = unknown, no bar
     var top as Array<String> = [] as Array<String>;      // one or two lines
+    var topColor as Graphics.ColorType = 0xAAAAAA;       // the second of two top lines
     var status as String or Null = null;                 // shown after the first top line: "Zone 2 · Im Ziel"
     var statusColor as Graphics.ColorType = Graphics.COLOR_WHITE;
 
@@ -28,6 +29,7 @@ class InstrumentFace {
     var hero as String or Null = null;                   // one value alone (the rest countdown)
     var heroColor as Graphics.ColorType = Graphics.COLOR_WHITE;
     var sub as String or Null = null;
+    var foot as String or Null = null;                   // small text over two lines below the value, instead of sub and bottom
 
     var bottom as String or Null = null;
     var bottomColor as Graphics.ColorType = Graphics.COLOR_LT_GRAY;
@@ -39,6 +41,9 @@ class InstrumentFace {
     var centerColor as Graphics.ColorType = Graphics.COLOR_WHITE;
     var body as Array<String> = [] as Array<String>;     // short white lines in the middle: records, next time
     var startMark as Boolean = false;                    // a short thick arc at the START button
+    var backMark as Boolean = false;                     // the same arc at the BACK button
+    var heroUnit as String or Null = null;               // beside the one big value: "45" "min"
+    var more as String or Null = null;                   // small, below the bottom line: what DOWN (or a swipe up) opens
     var pages as Number = 0;                             // dots at the left edge: how many cards, which one is shown
     var page as Number = 0;
     var menu as Boolean = false;                         // the menu dots stand at the right edge: the pair keeps clear of them
@@ -65,7 +70,8 @@ module Instrument {
     const PAIR_WIDTH_MENU as Number = 200;
     const PAIR_SHIFT_MENU as Number = 5;
     const PAIR_GAP as Number = 14;
-    const BOTTOM_WIDTH as Number = 176;   // inside the ring at the height of the bottom line
+    const BOTTOM_WIDTH as Number = 162;   // inside the ring at the height of the bottom line
+    const BOTTOM_WIDTH_BACK as Number = 150;   // beside the arc at the BACK key
     // The goal above the task: its text, its bar, and the lower rows of the task then.
     const GOAL_Y as Number = 32;
     const GOAL_BAR_Y as Number = 45;
@@ -84,8 +90,18 @@ module Instrument {
     const BODY_STEP as Number = 22;
     const BODY_LINES as Number = 4;
     const BODY_WIDTH as Number = 184;
+    const FOOT_Y as Number = 178;
+    const FOOT_WIDTH as Number = 200;          // the first line; the display is narrower at the second
+    const FOOT_SECOND_WIDTH as Number = 168;
+    const FOOT_LINES as Number = 2;
     const START_FROM as Number = 40;      // degrees from twelve o'clock: the START button at the upper right
     const START_LENGTH as Number = 26;
+    const KEY_GAP as Number = 6;          // degrees between that arc and the ring
+    const BACK_FROM as Number = 114;      // the BACK button at the lower right
+    const TOP_WIDTH as Number = 184;      // two top lines: the first and the second
+    const TOP_SECOND_WIDTH as Number = 200;
+    const MORE_Y as Number = 228;
+    const MORE_WIDTH as Number = 112;
     const DOT_RADIUS as Number = 110;
     const DOT_STEP as Number = 8;         // degrees between two dots
     const DOT_MAX as Number = 9;
@@ -144,8 +160,8 @@ module Instrument {
             dc.setAntiAlias(true);
         }
         drawRing(dc, face);
-        if (face.startMark) {
-            arc(dc, START_FROM, START_LENGTH, Graphics.COLOR_WHITE, scale(dc, 6));
+        if (face.startMark || face.backMark) {
+            keyArc(dc, face.backMark);
         }
         drawDots(dc, face);
         if (face.menu) {
@@ -165,9 +181,69 @@ module Instrument {
         if (face.bottom != null) {
             // Low on the dial the ring is narrow: a line that would touch it steps down to the smaller font.
             var bottom = face.bottom as String;
-            var font = dc.getTextWidthInPixels(bottom, Graphics.FONT_TINY) > scale(dc, BOTTOM_WIDTH) ? Graphics.FONT_XTINY : Graphics.FONT_TINY;
-            text(dc, dc.getWidth() / 2, scale(dc, 206), font, face.bottomColor, bottom);
+            var width = scale(dc, face.backMark ? BOTTOM_WIDTH_BACK : BOTTOM_WIDTH);
+            var font = fitFont(dc, bottom, Graphics.FONT_TINY, Graphics.FONT_XTINY, width);
+            text(dc, dc.getWidth() / 2, scale(dc, 206), font, face.bottomColor, PairingLayout.ellipsize(dc, bottom, font, width + scale(dc, 6)));
         }
+        if (face.foot != null) {
+            drawFoot(dc, face.foot as String);
+        }
+        if (face.more != null) {
+            drawMore(dc, face.more as String);
+        }
+    }
+
+    // At most two lines, clear of the arc at the BACK key; nothing the server sends needs a third (40 characters).
+    function drawFoot(dc as Dc, value as String) as Void {
+        var lines = footLines(dc, value);
+        for (var i = 0; i < lines.size() && i < FOOT_LINES; i++) {
+            text(dc, dc.getWidth() / 2, scale(dc, FOOT_Y + i * BODY_STEP), Graphics.FONT_XTINY, Graphics.COLOR_WHITE, lines[i]);
+        }
+    }
+
+    function footLines(dc as Dc, value as String) as Array<String> {
+        var all = PairingLayout.wrap(dc, value, Graphics.FONT_XTINY, scale(dc, FOOT_WIDTH));
+        if (all.size() < FOOT_LINES) {
+            return all;
+        }
+        // What is left goes on the second line; cut with dots rather than dropped in silence.
+        var rest = value.substring(all[0].length() + 1, value.length()) as String;
+        return [all[0], PairingLayout.ellipsize(dc, rest, Graphics.FONT_XTINY, scale(dc, FOOT_SECOND_WIDTH))] as Array<String>;
+    }
+
+    // The thick arc at the key that is due: START, or BACK. Text screens draw it over their lines. It is thicker than
+    // the ring and stands free of it, so it is still seen when the ring around it is full.
+    function keyArc(dc as Dc, back as Boolean) as Void {
+        var from = back ? BACK_FROM : START_FROM;
+        arc(dc, from - KEY_GAP, START_LENGTH + 2 * KEY_GAP, Graphics.COLOR_BLACK, scale(dc, 12));
+        arc(dc, from, START_LENGTH, Graphics.COLOR_WHITE, scale(dc, 8));
+    }
+
+    // A small arrow and a word: down for the DOWN key, up for a swipe up on a watch without it.
+    function drawMore(dc as Dc, word as String) as Void {
+        var size = scale(dc, 5);
+        var gap = scale(dc, 5);
+        var label = PairingLayout.ellipsize(dc, word, Graphics.FONT_XTINY, scale(dc, MORE_WIDTH) - 2 * size - gap);
+        var y = scale(dc, MORE_Y);
+        var x = dc.getWidth() / 2 - (dc.getTextWidthInPixels(label, Graphics.FONT_XTINY) + 2 * size + gap) / 2;
+        dc.setColor(LABEL, Graphics.COLOR_TRANSPARENT);
+        triangle(dc, x + size, y, size, !Touch.only());
+        dc.drawText(x + 2 * size + gap, y, Graphics.FONT_XTINY, label, Graphics.TEXT_JUSTIFY_LEFT | Graphics.TEXT_JUSTIFY_VCENTER);
+    }
+
+    function triangle(dc as Dc, x as Number, y as Number, size as Number, down as Boolean) as Void {
+        var tip = down ? size : -size;
+        dc.fillPolygon([[x - size, y - tip / 2], [x + size, y - tip / 2], [x, y + tip]]);
+    }
+
+    // Small arrows at the UP and DOWN keys: they change what stands in the middle. Nothing on a watch without them.
+    function drawStepKeys(dc as Dc) as Void {
+        if (Touch.only()) {
+            return;
+        }
+        dc.setColor(LABEL, Graphics.COLOR_TRANSPARENT);
+        triangle(dc, scale(dc, 20), scale(dc, 128), scale(dc, 6), false);
+        triangle(dc, scale(dc, 34), scale(dc, 184), scale(dc, 6), true);
     }
 
     // Centred text (both ways) in a system font.
@@ -201,7 +277,6 @@ module Instrument {
     }
 
     function drawTop(dc as Dc, face as InstrumentFace) as Void {
-        var cx = dc.getWidth() / 2;
         var font = Graphics.FONT_TINY;
         var goal = face.goal != null;
         if (face.title != null) {
@@ -212,8 +287,8 @@ module Instrument {
             return;
         }
         if (face.top.size() >= 2) {
-            text(dc, cx, scale(dc, goal ? GOAL_TOP_Y : 52), font, LABEL, face.top[0]);
-            text(dc, cx, scale(dc, goal ? GOAL_TOP_SECOND_Y : 76), font, LABEL, face.top[1]);
+            fitted(dc, scale(dc, goal ? GOAL_TOP_Y : 52), face.top[0], font, Graphics.FONT_XTINY, scale(dc, TOP_WIDTH), LABEL);
+            fitted(dc, scale(dc, goal ? GOAL_TOP_SECOND_Y : 76), face.top[1], font, Graphics.FONT_XTINY, scale(dc, TOP_SECOND_WIDTH), face.topColor);
             return;
         }
         if (face.top.size() == 0) {
@@ -240,12 +315,25 @@ module Instrument {
         dc.drawText(x + headWidth, y, font, status, Graphics.TEXT_JUSTIFY_LEFT | Graphics.TEXT_JUSTIFY_VCENTER);
     }
 
+    // The middle of the left value, the line, the middle of the right value. A column is as wide as its value or its unit,
+    // whichever is wider: "1 | 0" over "min | exercises" stays two numbers, and no unit crosses the line.
+    function pairPlaces(dc as Dc, face as InstrumentFace, leftWidth as Number, rightWidth as Number) as Array<Number> {
+        var gap = scale(dc, PAIR_GAP);
+        var left = wider(leftWidth, dc.getTextWidthInPixels(face.leftUnit, Graphics.FONT_TINY));
+        var right = wider(rightWidth, dc.getTextWidthInPixels(face.rightUnit, Graphics.FONT_TINY));
+        var x = dc.getWidth() / 2 - (left + right + 2 * gap) / 2 - (face.menu ? scale(dc, PAIR_SHIFT_MENU) : 0);
+        return [x + left / 2, x + left + gap, x + left + 2 * gap + right / 2] as Array<Number>;
+    }
+
+    function wider(a as Number, b as Number) as Number {
+        return a > b ? a : b;
+    }
+
     // Two values, the line between them, a unit under each. The pair is centred as a whole;
     // values too long for the big digits use the smaller ones.
     function drawPair(dc as Dc, face as InstrumentFace) as Void {
         var left = face.left as String;
         var right = face.right as String;
-        var gap = scale(dc, PAIR_GAP);
         var room = face.menu ? PAIR_WIDTH_MENU : PAIR_WIDTH;
         var font = bigFont();
         if (!pairFitsIn(dc, left, right, font, room)) {
@@ -258,17 +346,17 @@ module Instrument {
         var rightWidth = dc.getTextWidthInPixels(right, font);
         var ascent = Graphics.getFontAscent(font);
         var top = scale(dc, 158) - ascent;
-        var x = dc.getWidth() / 2 - (leftWidth + rightWidth + 2 * gap) / 2 - (face.menu ? scale(dc, PAIR_SHIFT_MENU) : 0);
-        var line = x + leftWidth + gap;
+        var at = pairPlaces(dc, face, leftWidth, rightWidth);
+        var line = at[1];
         dc.setColor(face.leftColor, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(x, top, font, left, Graphics.TEXT_JUSTIFY_LEFT);
+        dc.drawText(at[0] - leftWidth / 2, top, font, left, Graphics.TEXT_JUSTIFY_LEFT);
         dc.setColor(face.rightColor, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(line + gap, top, font, right, Graphics.TEXT_JUSTIFY_LEFT);
+        dc.drawText(at[2] - rightWidth / 2, top, font, right, Graphics.TEXT_JUSTIFY_LEFT);
         dc.setColor(TRACK, Graphics.COLOR_TRANSPARENT);
         dc.fillRectangle(line - 1, top + 2, 2, scale(dc, 188) - top - 2);
         var unitY = scale(dc, 178);
-        text(dc, x + leftWidth / 2, unitY, Graphics.FONT_TINY, LABEL, face.leftUnit);
-        text(dc, line + gap + rightWidth / 2, unitY, Graphics.FONT_TINY, LABEL, face.rightUnit);
+        text(dc, at[0], unitY, Graphics.FONT_TINY, LABEL, face.leftUnit);
+        text(dc, at[2], unitY, Graphics.FONT_TINY, LABEL, face.rightUnit);
     }
 
     // One line in the larger font, or in the smaller one when it does not fit; cut with "..." if it still does not.
@@ -327,11 +415,31 @@ module Instrument {
         }
     }
 
+    // The font of the big value has digits only. On a card the title stands right above it ("Gespeichert"): the number is
+    // then as high as the pair on the other cards.
+    function heroFontOf(face as InstrumentFace) as Graphics.FontType {
+        var card = face.title != null && face.heroUnit != null;
+        return card || (face.hero as String).equals(SetScreen.DASH) ? bigFont() : heroFont();
+    }
+
     function drawHero(dc as Dc, face as InstrumentFace) as Void {
         var cx = dc.getWidth() / 2;
-        var font = heroFont();
+        var font = heroFontOf(face);
         dc.setColor(face.heroColor, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(cx, scale(dc, 160) - Graphics.getFontAscent(font), font, face.hero as String, Graphics.TEXT_JUSTIFY_CENTER);
+        var hero = face.hero as String;
+        if (face.heroUnit == null) {
+            dc.drawText(cx, scale(dc, 160) - Graphics.getFontAscent(font), font, hero, Graphics.TEXT_JUSTIFY_CENTER);
+        } else {
+            // The unit stands on the same line as the digits, both together centred.
+            var unit = face.heroUnit as String;
+            var small = Graphics.FONT_SMALL;
+            var gap = scale(dc, 6);
+            var digits = dc.getTextWidthInPixels(hero, font);
+            var x = cx - (digits + gap + dc.getTextWidthInPixels(unit, small)) / 2;
+            dc.drawText(x, scale(dc, 160) - Graphics.getFontAscent(font), font, hero, Graphics.TEXT_JUSTIFY_LEFT);
+            dc.setColor(LABEL, Graphics.COLOR_TRANSPARENT);
+            dc.drawText(x + digits + gap, scale(dc, 160) - Graphics.getFontAscent(small), small, unit, Graphics.TEXT_JUSTIFY_LEFT);
+        }
         if (face.sub != null) {
             fitted(dc, scale(dc, 181), face.sub as String, Graphics.FONT_SMALL, Graphics.FONT_TINY, scale(dc, CARD_TITLE_WIDTH), Graphics.COLOR_WHITE);
         }

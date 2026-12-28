@@ -122,7 +122,7 @@ class RunGuideView extends MobilityView {
         WatchUi.requestUpdate();
     }
 
-    // Leaves the guide: over, or ended with BACK.
+    // Leaves the guide: over, or left from the menu.
     function finish() as Void {
         if (!_told) {
             _told = true;
@@ -137,7 +137,7 @@ class RunGuideView extends MobilityView {
     }
 }
 
-// START: pause and go on. DOWN: the next exercise. BACK: enough, on to the run (no question: nothing is lost).
+// The keys of a mobility routine. "Stopped" has a line that leaves for the run; after the last exercise the run comes.
 class RunGuideDelegate extends MobilityDelegate {
     private var _view as RunGuideView;
 
@@ -146,17 +146,50 @@ class RunGuideDelegate extends MobilityDelegate {
         _view = view;
     }
 
-    function pressDown() as Boolean {
-        MobilityDelegate.pressDown();
-        if (_view.player.phase == MobilityPlayer.PH_END) {
-            _view.finish();
-        }
+    hidden function menu() as RunChoices {
+        return new GuideStopped(_view, Ask.screens());
+    }
+
+    hidden function next() as Void {
+        MobilityDelegate.next();
+        leaveAtTheEnd();
+    }
+
+    hidden function adjust(direction as Number) as Boolean {
+        MobilityDelegate.adjust(direction);
+        leaveAtTheEnd();
         return true;
     }
 
-    function onBack() as Boolean {
-        _view.finish();
-        return true;
+    hidden function leaveAtTheEnd() as Void {
+        if (_view.player.phase == MobilityPlayer.PH_END) {
+            _view.finish();
+        }
+    }
+}
+
+// Nothing of the warm-up is kept, so there is nothing to save and nothing to throw away.
+class GuideStopped extends StoppedChoices {
+    private var _view as RunGuideView;
+
+    function initialize(view as RunGuideView, nav as RunNav) {
+        StoppedChoices.initialize(nav, Rez.Strings.RunAskDiscard);
+        _view = view;
+        addEnds(false);
+        add(:leave, Rez.Strings.RunGuideSkip);
+    }
+
+    function pick(id as Symbol) as Void {
+        if (id == :leave) {
+            _nav.pop();
+            _view.finish();
+        } else {
+            StoppedChoices.pick(id);
+        }
+    }
+
+    function goOn() as Void {
+        _view.player.resume();
     }
 }
 

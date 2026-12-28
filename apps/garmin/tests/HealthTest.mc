@@ -487,6 +487,38 @@ function oldHealthEntriesExpireAfterFourteenDays(logger as Logger) as Boolean {
     return true;
 }
 
+(:test)
+function healthValuesStayAsLongAsTheirWorkoutWaits(logger as Logger) as Boolean {
+    var day = 24 * 3600;
+    var values = { "hr" => { "interval_s" => 5, "start_utc" => "2026-11-10T07:00:00Z", "values" => [90] } };
+    // three weeks without a phone, then the workout goes out and the values follow
+    var rig = PlayerRig.saved();
+    var health = new HealthOutbox(rig.store);
+    new HealthConsent(rig.store).set(true, rig.clock.now);
+    rig.sender.setHealth(new HealthSender(rig.client, health, rig.outbox, new HealthConsent(rig.store), rig.clock, rig.rejected.method(:onCall)));
+    var id = rig.session.uuid;
+    health.add(id, values, rig.clock.now);
+    rig.clock.now += 21 * day;
+    rig.sender.sendAll();
+    rig.outbox.remove(id);                                       // it arrived
+    health.prune(rig.clock.now);
+    Test.assert(health.contains(id));
+    health.prune(rig.clock.now + 14 * day);                      // from then on the 14 days count
+    Test.assert(!health.contains(id));
+    // a run that waits
+    var store = TestAccount.store();
+    var runs = new HealthOutbox(store);
+    runs.add("r1", values, 1);
+    runs.add("r2", values, 1);
+    Test.assert(new RunOutbox(store).add("r1", {} as Dictionary, 1));
+    runs.prune(1 + 20 * day);
+    Test.assert(runs.contains("r1") && !runs.contains("r2"));
+    // withdrawing the consent still removes them, waiting or not
+    runs.clear();
+    Test.assert(!runs.contains("r1"));
+    return true;
+}
+
 // Heart rate for display and capture (GAR-B3-09): activity data first, the sensor as a fallback, never 0.
 (:test)
 function liveHeartPrefersTheActivityAndNeverReturnsZero(logger as Logger) as Boolean {
