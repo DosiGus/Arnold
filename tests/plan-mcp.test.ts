@@ -414,6 +414,23 @@ describe("", () => {
       expect(dashboard.active_plan!.session_count).toBe(4);
     });
 
+    it("leads from an edited draft to the comparison and its card", async () => {
+      const draft = await draftViaMcp();
+      const edit = {
+        request_id: "mcp-next",
+        plan_version_id: draft.plan_version_id,
+        expected_row_revision: draft.row_revision,
+        edits: [{ type: "update_plan_metadata", name: "Neuer Name" }],
+      };
+      const text = textOf(await call("update_plan_draft", edit));
+      expect(text).toContain("compare_plan_versions");
+      expect(text).toContain("plan_change");
+      // A repeated request changed nothing and asks for nothing new.
+      expect(textOf(await call("update_plan_draft", edit))).not.toContain(
+        "plan_change",
+      );
+    });
+
     it("reports a write failure as an MCP error with its code", async () => {
       const result = await call("update_plan_draft", {
         request_id: "mcp-bad",

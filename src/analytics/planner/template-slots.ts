@@ -1667,6 +1667,24 @@ const UNLOADED_REPS_PATTERNS: ReadonlySet<Pattern> = new Set([
 const levelIsOpen = (exercise: PlannerExercise): boolean =>
   exercise.level !== "advanced";
 
+/**
+ * 25.12.2026: six to ten lunges or push-ups without weight are no work for
+ * someone with a year of training; more repetitions are (R-F39). True when
+ * such an exercise, planned up to `repsMax`, takes `UNLOADED_REPS` instead.
+ * The caller asks only for users who are no beginners.
+ */
+export const takesUnloadedReps = (
+  exercise: PlannerExercise,
+  pattern: Pattern | null,
+  repsMax: number | null,
+): boolean =>
+  repsMax !== null &&
+  repsMax < UNLOADED_REPS[1] &&
+  pattern !== null &&
+  UNLOADED_REPS_PATTERNS.has(pattern) &&
+  levelIsOpen(exercise) &&
+  exercise.needs.every((need) => need === "bench" || need === "box");
+
 /** Sets values that depend on the representative (first) candidate. */
 function finishSlot(input: SessionSlotsInput, b: Built): void {
   const { profile } = input;
@@ -1714,16 +1732,10 @@ function finishSlot(input: SessionSlotsInput, b: Built): void {
       slot.reps_min = PROTECT_AREA_MEDIUM_REPS_MIN;
       slot.reps_max = PROTECT_AREA_MEDIUM_REPS_MIN + width;
     }
-    // 25.12.2026: six to ten lunges or push-ups without weight are no work for
-    // someone with a year of training; more repetitions are (R-F39).
     if (
       !beginner &&
       slot.reps_min !== null &&
-      slot.reps_max !== null &&
-      slot.reps_max < UNLOADED_REPS[1] &&
-      UNLOADED_REPS_PATTERNS.has(top.traits.pattern) &&
-      levelIsOpen(top.exercise) &&
-      top.exercise.needs.every((need) => need === "bench" || need === "box")
+      takesUnloadedReps(top.exercise, top.traits.pattern, slot.reps_max)
     )
       [slot.reps_min, slot.reps_max] = UNLOADED_REPS;
     // OR-65 W2-09e (f), R-F80-10, U-a-22: a bodyweight exercise (nothing

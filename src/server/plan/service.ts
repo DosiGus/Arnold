@@ -761,6 +761,12 @@ export class TrainingPlanService {
     return (await this.checkAnswers(context)).spared;
   }
 
+  /** What an adjustment for a while needs of the setup; null: unknown. */
+  async adjustmentAnswers(context: unknown) {
+    const { spared, profile } = await this.checkAnswers(context);
+    return { spared, level: profile?.strength_level ?? null };
+  }
+
   /**
    * The fifth parameter of `checked` for one version (Handbuch 4.6): scaffold
    * and exceptions from the plan row, `slot_id` from the position rows (in
