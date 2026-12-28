@@ -255,6 +255,16 @@ describe("descriptions follow the corpus", () => {
     (await client.listTools()).tools.find((tool) => tool.name === name)!
       .description!;
 
+  it("sends a bare call to the start view, and from there to an open setup", async () => {
+    const show = await description("show_arnold_dashboard");
+    const first = show.slice(0, 450);
+    expect(first).toContain("ganz ohne weiteren Text");
+    expect(first).toContain("nie mit einer Auswahl im Text antworten");
+    expect(first).toContain("noch nicht eingerichtet");
+    expect(first).toContain("show_arnold_onboarding");
+    expect(ARNOLD_INSTRUCTIONS).toContain("nie eine Auswahl im Text");
+  });
+
   it("tells ChatGPT to ask instead of guessing", async () => {
     for (const phrase of [
       "Nachfragen statt raten",
